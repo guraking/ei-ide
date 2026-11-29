@@ -269,9 +269,17 @@ GRADLE_HOME_EDIT = GRADLE_HOME_1114.replace(
     "    }\n")
 assert GRADLE_HOME_EDIT != GRADLE_HOME_1114
 # 예전 판이 넣은 수정 → 원문. 값만 바뀐 수정은 이미 손질된 소스에서 원문을 못 찾으므로, 읽은 뒤 먼저 원문으로 되돌린다.
+# 32) 설치본 vmoptions 를 만드는 곳. 1135 까지는 zip64 줄만 넣었으므로, 그 손질이 든 소스는 원문으로 되돌린 뒤 다시 넣는다.
+#     Base64 줄을 zip64 줄 앞에 두어, 지금 손질이 든 소스에는 옛 손질(원문 바로 뒤 zip64)이 보이지 않게 한다.
+VM_OPTIONS_FILE = "platform/build-scripts/src/org/jetbrains/intellij/build/impl/VmOptionsGenerator.kt"
+VM_OPTIONS_ANCHOR = '  "-Djava.util.zip.use.nio.for.zip.file.access=true", // IJPL-149160\n'
+VM_OPTIONS_ZIP64 = '  "-Djdk.util.zip.disableZip64ExtraFieldValidation=true", // Moa IDE: 예전 도구로 묶은 jar 도 연다\n'
+VM_OPTIONS_BASE64 = '  "-XX:-UseBASE64Intrinsics", // Moa IDE: CVE-2026-114938(Java4Shell), AVX-512 VBMI CPU 의 Base64 내장 루틴을 끈다\n'
+
 OLD_EDITS = {FONT_SERVICE_FILE: [(FONT_REGISTER_JAR_ONLY + FONT_ANCHOR, FONT_ANCHOR)],
              AUTOLINK_FILE: [(AUTOLINK_DEPTH2, AUTOLINK_ORIGINAL)],
-             GRADLE_SETTINGS_FILE: [(GRADLE_HOME_1106, GRADLE_HOME_ORIGINAL), (GRADLE_HOME_1114, GRADLE_HOME_ORIGINAL)]}
+             GRADLE_SETTINGS_FILE: [(GRADLE_HOME_1106, GRADLE_HOME_ORIGINAL), (GRADLE_HOME_1114, GRADLE_HOME_ORIGINAL)],
+             VM_OPTIONS_FILE: [(VM_OPTIONS_ANCHOR + VM_OPTIONS_ZIP64, VM_OPTIONS_ANCHOR)]}
 # 수정 전에 지울 옛 줄: 파일 → 줄 정규식. 지금 넣을 줄과 같은 줄은 남긴다.
 STALE_LINES = {DEFAULT_LAF_FILE: re.compile(r'^ *<default-laf [^\n]*/>\n', re.M)}
 
@@ -584,10 +592,9 @@ EDITS = [
      "  var incomingCommitsCheckStrategy: GitIncomingRemoteCheckStrategy by enum<GitIncomingRemoteCheckStrategy>(GitIncomingRemoteCheckStrategy.NONE)  // Moa IDE: 원격 확인은 동기화 창이 한다\n"),
     # 32) JBR 21 부터 jar 의 zip64 덧붙임 칸 크기를 엄격히 검사해, 예전 도구로 묶은 jar(예: aspectjweaver 1.8.10)를 IDE 가 열지 못하고
     #     그 jar 의 클래스가 편집기에서 빨갛게 보인다. 설치본 vmoptions 에 검사를 끄는 JDK 속성을 넣는다(JDK-8302483 이 둔 끄는 길).
-    ("platform/build-scripts/src/org/jetbrains/intellij/build/impl/VmOptionsGenerator.kt",
-     '  "-Djava.util.zip.use.nio.for.zip.file.access=true", // IJPL-149160\n',
-     '  "-Djava.util.zip.use.nio.for.zip.file.access=true", // IJPL-149160\n'
-     '  "-Djdk.util.zip.disableZip64ExtraFieldValidation=true", // Moa IDE: 예전 도구로 묶은 jar 도 연다\n'),
+    #     같은 곳에 -XX:-UseBASE64Intrinsics 도 넣는다. JBR 25 의 Base64 내장 루틴이 AVX-512 VBMI CPU 에서 배열 밖에 쓴다(CVE-2026-114938).
+    #     JetBrains 2026.3.0.1 과 같은 완화다. 런처가 설치본 옵션 뒤에 설정 폴더 옵션을 덧붙이므로 덮어 설치 · 설정 가져오기에도 들어간다.
+    (VM_OPTIONS_FILE, VM_OPTIONS_ANCHOR, VM_OPTIONS_ANCHOR + VM_OPTIONS_BASE64 + VM_OPTIONS_ZIP64),
     # 33) 옛 설정 폴더(EIIDE 등)를 가져올 때 플러그인 폴더에서 옮기지 않을 것: 본체에 든 우리 플러그인 셋의 옛 시험본(본체 판을 가린다)과
     #     JetBrains AI(com.intellij.ml.llm, 라이선스 없이 켜 두면 30초마다 JetBrains 서버에 묻고 실패한다).
     ("platform/platform-impl/initial-config-import/src/com/intellij/openapi/application/ConfigImportHelper.java",
