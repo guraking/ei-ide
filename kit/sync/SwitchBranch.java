@@ -20,6 +20,8 @@ import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.ui.ValidationInfo;
+import com.intellij.openapi.vcs.VcsNotifier;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -37,10 +39,13 @@ import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.util.ui.FormBuilder;
 import git4idea.GitLocalBranch;
+import git4idea.GitUtil;
+import git4idea.repo.GitRemote;
 import git4idea.GitRemoteBranch;
 import git4idea.branch.GitBrancher;
 import git4idea.repo.GitRepository;
 import git4idea.repo.GitRepositoryManager;
+import git4idea.validators.GitRefNameValidator;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -69,6 +74,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -78,8 +84,9 @@ import java.util.TreeSet;
  * 그래서 브랜치마다 열린 편집기 탭을 기억했다 되살리는 IntelliJ 기능(VcsConfiguration.RELOAD_CONTEXT, BranchContextTracker)이 그대로 돈다.
  * 고른 저장소에 커밋 안 한 변경이 있으면 「넣어 두고 바꾸기(Stash) · 가지고 바꾸기 · 그만두기」를 묻는다.
  * 넣어 둔 변경은 STASH_PREFIX 이름표로 남고, 그 브랜치로 돌아오면 꺼낼지 묻는다.
+ * 찾기 칸에 친 이름의 브랜치가 고른 저장소 어디에도 없으면 맨 위에 「새 브랜치 만들기」 줄이 생긴다(create).
  */
-public final class SwitchBranch extends AnAction implements DumbAware {
+public class SwitchBranch extends AnAction implements DumbAware {
   private static final Logger LOG = Logger.getInstance(SwitchBranch.class);
   /** IntelliJ 원래 브랜치 목록 창(「전체 메뉴…」). */
   private static final String STOCK_BRANCHES_ACTION = "Git.Branches";
@@ -92,6 +99,12 @@ public final class SwitchBranch extends AnAction implements DumbAware {
   private static final String REMOTE_HEAD = "HEAD";
   private static final int CHOICE_STASH = 0;
   private static final int CHOICE_CARRY = 1;
+  /** 새 브랜치 출발점: 지금 커밋. 커밋 안 한 변경은 그대로 새 브랜치로 따라간다. */
+  private static final String NEW_BRANCH_START = "HEAD";
+  private static final String NOTIFICATION_ID = "kinggura.sync.newBranch";
+
+  /** Git 메뉴 「새 브랜치…」: 같은 창을 연다. 찾기 칸에 새 이름을 치면 「새 브랜치 만들기」 줄이 생긴다. */
+  public static final class New extends SwitchBranch {}
 
   @Override
   public @NotNull ActionUpdateThread getActionUpdateThread() {
@@ -121,7 +134,8 @@ public final class SwitchBranch extends AnAction implements DumbAware {
       return;
     }
     if (!dialog.isOK() || dialog.branch() == null) return;
-    start(project, dialog.branch(), dialog.chosen());
+    if (dialog.creating()) create(project, dialog.branch(), dialog.chosen());
+    else start(project, dialog.branch(), dialog.chosen());
   }
 
   /** 처음 체크할 저장소: 지금 편집기 파일 · 고른 파일의 저장소. 모르면 전부. */
@@ -150,13 +164,7 @@ public final class SwitchBranch extends AnAction implements DumbAware {
     if (!missing.isEmpty()) {
       Messages.showWarningDialog(project, SyncBundle.message("switchbranch.missing", branch, String.join(", ", missing)), SyncBundle.message("switchbranch.title"));
     }
-    if (targets.isEmpty()) return;
-    for (GitRepository repo : targets) {
-      if (SyncPanel.changing(VfsUtilCore.virtualToIoFile(repo.getRoot()))) {
-        Messages.showWarningDialog(project, SyncBundle.message("sync.repo.working", repo.getRoot().getName()), SyncBundle.message("switchbranch.title"));
-        return;
-      }
-    }
+    if (targets.isEmpty() || busy(project, targets)) return;
     // 편집기에만 있는 고친 내용도 변경으로 보이게 먼저 저장한다(IntelliJ 체크아웃도 처음에 저장한다).
     FileDocumentManager.getInstance().saveAllDocuments();
     // IntelliJ 변경 목록은 저장 직후 아직 새로 읽기 전일 수 있어 git 에 직접 묻는다.
@@ -186,6 +194,126 @@ public final class SwitchBranch extends AnAction implements DumbAware {
         if (!project.isDisposed()) choose(project, branch, targets, dirty);
       }
     }.queue();
+  }
+
+  /** 다른 일(동기화 · Merge Branches · IntelliJ 체크아웃 등)이 작업본을 바꾸는 중인 저장소가 있으면 알리고 true. EDT. */
+  private static boolean busy(Project project, List<GitRepository> targets) {
+    for (GitRepository repo : targets) {
+      if (SyncPanel.changing(VfsUtilCore.virtualToIoFile(repo.getRoot()))) {
+        Messages.showWarningDialog(project, SyncBundle.message("sync.repo.working", repo.getRoot().getName()), SyncBundle.message("switchbranch.title"));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 고른 저장소마다 지금 커밋에서 새 브랜치를 만들어 바꾸고(IntelliJ GitBrancher, 커밋 안 한 변경은 따라감), 서버에 올린다(push -u).
+   * 그 이름(대소문자 무시)의 브랜치가 내 PC 나 서버 목록에 이미 있는 저장소는 건너뛰고 알린다. EDT.
+   */
+  private static void create(Project project, String name, List<GitRepository> chosen) {
+    List<GitRepository> targets = new ArrayList<>();
+    List<String> exists = new ArrayList<>();
+    for (GitRepository repo : chosen) {
+      if (has(branchesOf(repo), name)) exists.add(repo.getRoot().getName());
+      else targets.add(repo);
+    }
+    if (!exists.isEmpty()) {
+      Messages.showWarningDialog(project, SyncBundle.message("newbranch.exists", name, String.join(", ", exists)), SyncBundle.message("switchbranch.title"));
+    }
+    if (targets.isEmpty() || busy(project, targets)) return;
+    GitBrancher.getInstance(project).checkoutNewBranchStartingFrom(name, NEW_BRANCH_START, targets, () -> push(project, name, targets));
+  }
+
+  /**
+   * 새 브랜치로 바뀐 저장소마다 서버에 올리고 추적을 건다(git push -u). 원격 명령이라 저장소마다 차례로 돈다.
+   * 못 올린 저장소는 브랜치가 내 PC 에 남았다고 한 줄씩 알린다. EDT 에서 부른다.
+   */
+  private static void push(Project project, String name, List<GitRepository> targets) {
+    if (project.isDisposed()) return;
+    new Task.Backgroundable(project, SyncBundle.message("newbranch.pushing"), false) {
+      private final List<String> pushed = new ArrayList<>();
+      private final List<String> failed = new ArrayList<>();
+
+      @Override
+      public void run(@NotNull ProgressIndicator indicator) {
+        for (GitRepository repo : targets) {
+          // 체크아웃이 실패한 저장소(IntelliJ 가 이미 알렸다)는 올리지 않는다. 지금 브랜치는 .git 에서 다시 읽어 본다.
+          repo.update();
+          if (!name.equals(repo.getCurrentBranchName())) continue;
+          String repoName = repo.getRoot().getName();
+          GitRemote remote = GitUtil.getDefaultOrFirstRemote(repo.getRemotes());
+          if (remote == null) {
+            failed.add(repoName + ": " + SyncBundle.message("newbranch.noremote"));
+            continue;
+          }
+          File root = VfsUtilCore.virtualToIoFile(repo.getRoot());
+          try {
+            GitRemoteAuth.run(root, SyncPanel.GIT_LONG_TIMEOUT_SEC, true, "push", "-u", remote.getName(), name);
+            pushed.add(repoName);
+          }
+          catch (IOException e) {
+            LOG.warn("새 브랜치를 서버에 올리지 못함: " + root, e);
+            failed.add(repoName + ": " + pushReason(SyncPanel.messageOf(e)));
+            continue;
+          }
+          catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+          }
+          // 개인 브랜치만 받는 clone(fetch refspec 이 좁음)은 push 가 원격 추적 참조를 만들지 않아 IntelliJ 가 추적을 못 본다. 방금 올린 커밋으로 맞춘다.
+          // 실패해도 올리기는 이미 됐으므로 기록만 남긴다(다음 fetch 가 맞춘다).
+          try {
+            SyncPanel.gitWith(root, SyncPanel.GIT_LONG_TIMEOUT_SEC, List.of(), "update-ref", ReverseMerge.remoteRef(remote.getName(), name), "HEAD");
+          }
+          catch (IOException e) {
+            LOG.warn("새 브랜치 올린 뒤 원격 추적 참조를 맞추지 못함 " + root + ": " + e.getMessage());
+          }
+          catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+          }
+          finally {
+            repo.update();
+          }
+        }
+      }
+
+      @Override
+      public void onFinished() {
+        if (project.isDisposed()) return;
+        if (!pushed.isEmpty()) {
+          VcsNotifier.getInstance(project).notifyInfo(NOTIFICATION_ID, SyncBundle.message("switchbranch.title"),
+                                                      SyncBundle.message("newbranch.pushed", name, String.join(", ", pushed)));
+        }
+        if (!failed.isEmpty()) {
+          Messages.showWarningDialog(project, SyncBundle.message("newbranch.push.failed", name, String.join("\n", failed)), SyncBundle.message("switchbranch.title"));
+        }
+      }
+    }.queue();
+  }
+
+  /**
+   * 올리기 실패 원문 → 한국어 한 줄. 올릴 권한 없음(403) · 아는 실패(SyncPanel.reason) · 우리 한국어 오류는 그 글, 모르는 git 영어 원문은 idea.log 를 보라는 안내다.
+   * 원문 전체는 부르는 쪽이 idea.log 에 남긴다.
+   */
+  static String pushReason(String raw) {
+    if (MergeRequest.noUploadRight(raw)) return SyncBundle.message("newbranch.noright");
+    String why = SyncPanel.reason(raw);
+    // reason 은 모르는 실패면 원문 첫 줄을 낸다. 우리 오류(시간 초과 등)는 한국어라 그대로 두고, git 의 영어 원문만 바꾼다.
+    return why.isEmpty() || why.equals(raw.strip().lines().findFirst().orElse("")) && !korean(why) ? SyncBundle.message("newbranch.push.unknown") : why;
+  }
+
+  private static boolean korean(String text) {
+    for (int i = 0; i < text.length(); i++) {
+      if (Character.UnicodeScript.of(text.codePointAt(i)) == Character.UnicodeScript.HANGUL) return true;
+    }
+    return false;
+  }
+
+  /** 새 브랜치로 쓸 수 있는 이름인가(git check-ref-format 규칙, 대소문자 무시 「HEAD」 아님: Windows 에서는 head 도 HEAD 와 같은 파일이다). */
+  static boolean validName(String name) {
+    return !name.isEmpty() && !name.equalsIgnoreCase(NEW_BRANCH_START) && GitRefNameValidator.getInstance().checkInput(name);
   }
 
   /** 변경이 없으면 바로 바꾸고, 있으면 넣어 두기 · 가지고 바꾸기 · 그만두기를 묻는다. EDT. */
@@ -487,12 +615,18 @@ public final class SwitchBranch extends AnAction implements DumbAware {
   /** 저장소 하나의 브랜치: 지금 브랜치(없으면 null), 내 브랜치 이름, 서버 브랜치 이름(원격 이름 뺌). */
   record Branches(@Nullable String current, Collection<String> local, Collection<String> remote) {}
 
-  /** 목록 한 줄. current 는 고른 저장소 가운데 하나라도 지금 그 브랜치, remoteOnly 는 고른 저장소 어디에도 내 브랜치로 없음. */
-  record Entry(String name, boolean current, boolean remoteOnly) {}
+  /**
+   * 목록 한 줄. current 는 고른 저장소 가운데 하나라도 지금 그 브랜치, remoteOnly 는 고른 저장소 어디에도 내 브랜치로 없음,
+   * create 는 「새 브랜치 만들기」 줄(name 은 찾기 칸 글).
+   */
+  record Entry(String name, boolean current, boolean remoteOnly, boolean create) {}
 
   /**
    * 고른 저장소들의 브랜치를 합친 목록: 지금 브랜치 → 내 브랜치 → 서버에만 있는 브랜치(각각 이름순, 대소문자 무시).
    * 서버의 HEAD 는 뺀다. filter 가 비어 있지 않으면 그 글이 들어간 것만(대소문자 무시).
+   * 저장소를 하나 이상 골랐고 filter(앞뒤 빈칸 뺌)와 같은 이름(대소문자 무시)의 브랜치가 없으면 맨 위에 「새 브랜치 만들기」 줄을 둔다.
+   * 대소문자만 다른 이름을 막는 것은 Windows 에서 git 이 브랜치를 파일로 두어 둘을 가르지 못하기 때문이다.
+   * 새 브랜치 이름의 폴더 부분은 fitFolders 로 이미 있는 브랜치의 대소문자에 맞춘다.
    */
   static List<Entry> entries(Collection<Branches> repos, String filter) {
     Set<String> current = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -506,19 +640,71 @@ public final class SwitchBranch extends AnAction implements DumbAware {
       }
     }
     String key = filter.trim().toLowerCase(Locale.ROOT);
+    String typed = fitFolders(repos, filter.trim());
     List<Entry> result = new ArrayList<>();
-    for (String name : current) add(result, key, new Entry(name, true, false));
+    if (!repos.isEmpty() && !typed.isEmpty() && !current.contains(typed) && !local.contains(typed) && !remote.contains(typed)) {
+      result.add(new Entry(typed, false, false, true));
+    }
+    for (String name : current) add(result, key, new Entry(name, true, false, false));
     for (String name : local) {
-      if (!current.contains(name)) add(result, key, new Entry(name, false, false));
+      if (!current.contains(name)) add(result, key, new Entry(name, false, false, false));
     }
     for (String name : remote) {
-      if (!current.contains(name) && !local.contains(name)) add(result, key, new Entry(name, false, true));
+      if (!current.contains(name) && !local.contains(name)) add(result, key, new Entry(name, false, true, false));
     }
     return result;
   }
 
   private static void add(List<Entry> result, String key, Entry entry) {
     if (key.isEmpty() || entry.name().toLowerCase(Locale.ROOT).contains(key)) result.add(entry);
+  }
+
+  /**
+   * 새 브랜치 이름의 폴더 부분(마지막 「/」 앞의 각 단계)을 이미 있는 브랜치 폴더의 대소문자에 맞춘다(예: 서버에 feature/a 가 있으면 Feature/b → feature/b).
+   * Windows 의 git 은 브랜치를 폴더 · 파일로 두어 Feature/ 와 feature/ 를 한 폴더로 합치고, 그러면 fetch 가 cannot lock ref 로 실패한다.
+   * 같은 폴더의 철자가 여럿이면 서버 브랜치에서 가장 많이 쓰인 것(서버에 없으면 내 브랜치에서, 같으면 문자열 순 앞), 없으면 친 그대로다.
+   */
+  static String fitFolders(Collection<Branches> repos, String typed) {
+    List<String> remote = new ArrayList<>();
+    List<String> local = new ArrayList<>();
+    for (Branches repo : repos) {
+      remote.addAll(repo.remote());
+      local.addAll(repo.local());
+    }
+    String[] parts = typed.split("/", -1);
+    StringBuilder fitted = new StringBuilder();
+    for (int depth = 0; depth < parts.length - 1; depth++) {
+      String prefix = fitted + parts[depth] + "/";
+      String best = mostUsedPrefix(remote, prefix);
+      if (best == null) best = mostUsedPrefix(local, prefix);
+      fitted.setLength(0);
+      fitted.append(best != null ? best : prefix);
+    }
+    return fitted + parts[parts.length - 1];
+  }
+
+  /** names 가운데 prefix(대소문자 무시)로 시작하는 이름들의 그 앞부분 철자 중 가장 많은 것. 같으면 문자열 순 앞. 없으면 null. */
+  private static @Nullable String mostUsedPrefix(List<String> names, String prefix) {
+    Map<String, Integer> counts = new TreeMap<>();
+    for (String name : names) {
+      if (name.regionMatches(true, 0, prefix, 0, prefix.length())) counts.merge(name.substring(0, prefix.length()), 1, Integer::sum);
+    }
+    String best = null;
+    for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+      if (best == null || entry.getValue() > counts.get(best)) best = entry.getKey();
+    }
+    return best;
+  }
+
+  /** 저장소에 그 이름(대소문자 무시)의 브랜치가 내 PC 나 서버 목록에 있는가. entries 의 「새 브랜치」 줄 조건과 같다. */
+  static boolean has(Branches repo, String name) {
+    for (String branch : repo.local()) {
+      if (branch.equalsIgnoreCase(name)) return true;
+    }
+    for (String branch : repo.remote()) {
+      if (branch.equalsIgnoreCase(name)) return true;
+    }
+    return false;
   }
 
   private static Branches branchesOf(GitRepository repo) {
@@ -553,7 +739,11 @@ public final class SwitchBranch extends AnAction implements DumbAware {
       setOKButtonText(SyncBundle.message("switchbranch.ok"));
       list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
       list.setCellRenderer(new Renderer());
-      list.addListSelectionListener(e -> setOKActionEnabled(list.getSelectedValue() != null));
+      list.addListSelectionListener(e -> {
+        setOKActionEnabled(list.getSelectedValue() != null);
+        getOKAction().putValue(Action.NAME, SyncBundle.message(creating() ? "newbranch.ok" : "switchbranch.ok"));
+      });
+      search.getTextEditor().getEmptyText().setText(SyncBundle.message("newbranch.hint"));
       list.addMouseListener(new MouseAdapter() {
         @Override
         public void mouseClicked(MouseEvent e) {
@@ -577,6 +767,7 @@ public final class SwitchBranch extends AnAction implements DumbAware {
       ScrollingUtil.installMoveDownAction(list, search.getTextEditor());
       refill();
       init();
+      initValidation();
     }
 
     private void refill() {
@@ -589,8 +780,9 @@ public final class SwitchBranch extends AnAction implements DumbAware {
       for (int i = 0; i < model.size(); i++) {
         if (keep != null && model.get(i).name().equals(keep.name())) at = i;
       }
-      // 찾기 글이 없으면 아무것도 고르지 않는다(열자마자 Enter 로 엉뚱한 브랜치로 바뀌지 않게). 글을 치면 맞는 첫 줄을 고른다.
-      if (at < 0 && !search.getText().isBlank() && !model.isEmpty()) at = 0;
+      // 찾기 글이 없으면 아무것도 고르지 않는다(열자마자 Enter 로 엉뚱한 브랜치로 바뀌지 않게). 글을 치면 맞는 첫 브랜치를 고른다.
+      // 「새 브랜치 만들기」 줄은 맞는 브랜치가 없을 때만 고른다. 찾던 이름 앞부분만 치고 Enter 를 눌러 브랜치가 만들어지지 않게 한다.
+      if (at < 0 && !search.getText().isBlank() && !model.isEmpty()) at = model.size() > 1 && model.get(0).create() ? 1 : 0;
       if (at >= 0) ScrollingUtil.selectItem(list, at);
       else list.clearSelection();
       setOKActionEnabled(list.getSelectedValue() != null);
@@ -608,6 +800,16 @@ public final class SwitchBranch extends AnAction implements DumbAware {
     @Nullable String branch() {
       Entry entry = list.getSelectedValue();
       return entry == null ? null : entry.name();
+    }
+
+    boolean creating() {
+      Entry entry = list.getSelectedValue();
+      return entry != null && entry.create();
+    }
+
+    @Override
+    protected @Nullable ValidationInfo doValidate() {
+      return creating() && !validName(branch()) ? new ValidationInfo(SyncBundle.message("newbranch.invalid"), search) : null;
     }
 
     @Override
@@ -657,9 +859,16 @@ public final class SwitchBranch extends AnAction implements DumbAware {
     }
 
     /** 브랜치 그림 + 이름, 지금 브랜치 · 서버에만 있음은 회색 꼬리표. */
-    private static final class Renderer extends ColoredListCellRenderer<Entry> {
+    private final class Renderer extends ColoredListCellRenderer<Entry> {
       @Override
       protected void customizeCellRenderer(@NotNull JList<? extends Entry> list, Entry entry, int index, boolean selected, boolean focus) {
+        if (entry.create()) {
+          setIcon(AllIcons.General.Add);
+          append(SyncBundle.message("newbranch.row") + " ");
+          append(entry.name());
+          if (!entry.name().equals(search.getText().trim())) append("   " + SyncBundle.message("newbranch.fitted"), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+          return;
+        }
         setIcon(entry.remoteOnly() ? AllIcons.Vcs.BranchNode : AllIcons.Vcs.Branch);
         append(entry.name());
         if (entry.current()) append("   " + SyncBundle.message("switchbranch.tag.current"), SimpleTextAttributes.GRAYED_ATTRIBUTES);

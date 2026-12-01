@@ -122,6 +122,9 @@
     <action id="KingGura.SwitchBranch" class="kinggura.sync.SwitchBranch" icon="AllIcons.Vcs.Branch">
       <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="KingGura.MergeRequest"/>
     </action>
+    <action id="KingGura.NewBranch" class="kinggura.sync.SwitchBranch$New" icon="AllIcons.General.Add">
+      <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="KingGura.SwitchBranch"/>
+    </action>
 
     <!-- 주 메뉴 Moa(kit/menu) › Git · SVN: 데이터베이스 · 코드 만들기(ei-db) 다음. Git 메뉴의 같은 항목은 그대로 둔다. -->
     <group id="KingGura.MoaGit" popup="true">
@@ -131,6 +134,7 @@
       <reference ref="KingGura.ReverseMerge"/>
       <reference ref="KingGura.MergeRequest"/>
       <reference ref="KingGura.SwitchBranch"/>
+      <reference ref="KingGura.NewBranch"/>
       <separator/>
       <action id="KingGura.MoaGitLoginSettings" class="kinggura.sync.MoaMenu$GitLoginPage" icon="AllIcons.General.Settings"/>
       <action id="KingGura.MoaSyncSettings" class="kinggura.sync.MoaMenu$SyncPage" icon="AllIcons.General.Settings"/>
