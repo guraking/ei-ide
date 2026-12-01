@@ -206,7 +206,7 @@ public final class SwitchBranch extends AnAction implements DumbAware {
   }
 
   /**
-   * 한 저장소에서 바꿀 곳. name 은 바꾼 뒤 그 저장소의 브랜치 이름(내 브랜치가 있으면 그 철자), remote 는 서버에만 있을 때 만들 출발점(origin/x), 내 브랜치면 null.
+   * 한 저장소에서 바꿀 곳. name 은 바꾼 뒤 그 저장소의 브랜치 이름(내 브랜치 · 서버 브랜치의 그 저장소 철자), remote 는 서버에만 있을 때 만들 출발점(origin/x), 내 브랜치면 null.
    */
   record Source(String name, @Nullable String remote) {}
 
@@ -226,7 +226,8 @@ public final class SwitchBranch extends AnAction implements DumbAware {
       starts.putIfAbsent(b.getNameForRemoteOperations(), b.getNameForLocalOperations());
     }
     String theirs = match(remote, branch);
-    return theirs == null ? null : new Source(branch, starts.get(theirs));
+    // 서버 철자 그대로 만든다. 목록 철자로 만들면 추적 이름과 달라 git push(push.default=simple)가 멈춘다.
+    return theirs == null ? null : new Source(theirs, starts.get(theirs));
   }
 
   /** names 가운데 branch 와 철자가 같은 것, 없으면 대소문자만 다른 첫 것. 없으면 null. */
