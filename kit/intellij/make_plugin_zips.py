@@ -7,7 +7,7 @@
 
 jar 안의 plugin.xml 만 바꾼다. 클래스는 Moa 본체 jar 와 같다.
   - <idea-version since-build> 를 넣는다. until-build 는 두지 않아 새 판 IntelliJ 에도 설치된다(새 판이 나오면 그 판으로 다시 컴파일해 묶는다).
-  - Moa 본체에만 있는 주 메뉴(kit/menu 의 Source · Search · Project)에 넣던 항목은 IntelliJ 의 같은 자리 메뉴로 옮긴다.
+  - Moa 본체에만 있는 메뉴(kit/menu 의 Source · Search · Project · Moa, 우클릭 Moa ▸)에 넣던 항목은 IntelliJ 의 같은 자리 메뉴로 옮긴다.
 고칠 글을 찾지 못하면 아무 zip 도 쓰지 않는다.
 """
 import re
@@ -22,8 +22,11 @@ PLUGIN_XML = "META-INF/plugin.xml"
 SINCE_BUILD = "263"
 ID_END = "</id>"
 IDEA_VERSION = f'\n  <idea-version since-build="{SINCE_BUILD}"/>'
-# Moa 주 메뉴(kit/menu/apply_menu.py) → IntelliJ 메뉴: Source → Code, Search → Edit › Find, Project → Tools.
-MENU_MAP = {"KG.SourceMenu": "CodeMenu", "KG.SearchMenu": "FindMenuGroup", "KG.ProjectMenu": "ToolsMenu"}
+# Moa 주 메뉴(kit/menu/apply_menu.py) → IntelliJ 메뉴: Source → Code, Search → Edit › Find, Project · Moa → Tools,
+# 우클릭 Moa ▸ 묶음 → 그 우클릭 메뉴 자체(IntelliJ 판은 묶음 없이 예전처럼 펼쳐 둔다).
+MENU_MAP = {"KG.SourceMenu": "CodeMenu", "KG.SearchMenu": "FindMenuGroup", "KG.ProjectMenu": "ToolsMenu",
+            "KG.MoaMenu": "ToolsMenu", "KG.MoaEditorPopup": "EditorPopupMenu", "KG.MoaProjectPopup": "ProjectViewPopupMenu",
+            "KG.MoaConsolePopup": "ConsoleView.PopupMenu", "KG.MoaChangesPopup": "ChangesViewPopupMenu"}
 VERSION = re.compile(r"<version>([^<]+)</version>")
 
 

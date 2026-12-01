@@ -59,7 +59,7 @@ def menu_applied(src):
     xml = module / menu.PLUGIN_XML
     java = KIT / "menu" / "KingGuraMainMenuCustomizer.java"
     target = module / menu.JAVA_DIR / java.name
-    return (xml.is_file() and menu.MARK in read_source(xml)[0] and menu.deps_applied(module)
+    return (xml.is_file() and menu.MARK in read_source(xml)[0] and menu.MOA_MARK in read_source(xml)[0] and menu.deps_applied(module)
             and target.is_file() and target.read_bytes() == java.read_bytes())
 
 
@@ -78,6 +78,7 @@ def missing_steps(root):
     git_retry = load("git-retry/apply_git_retry.py")
     git_status = load("git-status/apply_git_status.py")
     exit_fast = load("exit-fast/apply_exit_fast.py")
+    git_widget = load("git-widget/apply_git_widget.py")
     steps = [
         ("이름 바꾸기(brand)", f'python kit\\customize.py {SRC_DIR} "{PRODUCT_NAME}" brand',
          lambda: edits_applied(src, customize.brand_edits(PRODUCT_NAME))),
@@ -91,6 +92,7 @@ def missing_steps(root):
         ("Git 다시 하기", f"python kit\\git-retry\\apply_git_retry.py {SRC_DIR}", lambda: edits_applied(src, git_retry.EDITS)),
         ("Git status 동시에", f"python kit\\git-status\\apply_git_status.py {SRC_DIR}", lambda: edits_applied(src, git_status.EDITS)),
         ("끄기 빨리", f"python kit\\exit-fast\\apply_exit_fast.py {SRC_DIR}", lambda: edits_applied(src, exit_fast.EDITS)),
+        ("브랜치 단추", f"python kit\\git-widget\\apply_git_widget.py {SRC_DIR}", lambda: edits_applied(src, git_widget.EDITS)),
         ("한국어 팩", "python kit\\ko\\apply_ko.py", lambda: any((root / KO_LIB).glob("*.jar"))),
         ("그림(아이콘 · 시작 화면)", "kit\\brand\\apply_brand.bat",
          lambda: all(same_files(KIT / "brand" / d, src / t) for d, t in BRAND_DIRS.items())),

@@ -126,7 +126,7 @@
             <action id="BootServers.Debug" class="local.bootservers.ServerActions$Debug" icon="AllIcons.Actions.StartDebugger"/>
             <action id="BootServers.Restart" class="local.bootservers.ServerActions$Restart" icon="AllIcons.Actions.Restart"/>
             <action id="BootServers.Stop" class="local.bootservers.ServerActions$Stop" icon="AllIcons.Actions.Suspend"/>
-            <add-to-group group-id="ProjectViewPopupMenu" anchor="first"/>
+            <add-to-group group-id="KG.MoaProjectPopup" anchor="first"/>
         </group>
 
         <!-- 이클립스 Import · Team 메뉴 대응. 인텔리제이 기본 동작을 우클릭 메뉴에 연결만 한다. -->
@@ -136,7 +136,7 @@
             <separator/>
             <reference ref="Git.Init"/>
             <reference ref="Git.Configure.Remotes"/>
-            <add-to-group group-id="ProjectViewPopupMenu" relative-to-action="BootServers.Menu" anchor="after"/>
+            <add-to-group group-id="KG.MoaProjectPopup" relative-to-action="BootServers.Menu" anchor="after"/>
         </group>
 
         <!-- 이클립스 키맵은 Ctrl+F 를 「바꾸기」 에 주므로, 콘솔에서만 켜지는 찾기를 Ctrl+F 에 따로 건다. 이클립스 키맵은 $default 를 물려받는다. -->
@@ -147,9 +147,9 @@
         <action id="KingGura.ProjectViewRefresh" class="local.bootservers.ProjectViewRefreshAction" icon="AllIcons.Actions.Refresh">
             <keyboard-shortcut keymap="Eclipse" first-keystroke="F5"/>
         </action>
-        <!-- 콘솔 우클릭 메뉴: 지금 콘솔 글을 레벨 · 검색어로 거르는 창을 연다. -->
+        <!-- 콘솔 우클릭 Moa ▸: 지금 콘솔 글을 레벨 · 검색어로 거르는 창을 연다. -->
         <action id="KingGura.LogFilter" class="local.bootservers.LogFilterAction" icon="AllIcons.General.Filter">
-            <add-to-group group-id="ConsoleEditorPopupMenu" anchor="first"/>
+            <add-to-group group-id="KG.MoaConsolePopup" anchor="first"/>
         </action>
         <!-- Navigate · Search 메뉴: 스프링 요청 매핑 목록에서 URL 로 컨트롤러 메서드를 찾는다. 이클립스 키맵은 $default 를 물려받는다. -->
         <action id="KingGura.FindUrlMapping" class="local.bootservers.UrlMappingAction" icon="AllIcons.Nodes.PpWeb">
@@ -157,10 +157,8 @@
             <add-to-group group-id="GoToMenu" anchor="first"/>
             <add-to-group group-id="KG.SearchMenu" anchor="last"/>
         </action>
-        <!-- 편집기 우클릭: 커서가 있는 컨트롤러 메서드의 요청 화면(편집기 탭)을 시험 값으로 채워 연다. 매핑 메서드에서만 보인다. -->
-        <action id="KingGura.ApiRequest" class="local.bootservers.ApiRequestAction" icon="AllIcons.Nodes.PpWeb">
-            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
-        </action>
+        <!-- 편집기 우클릭 Moa ▸: 커서가 있는 컨트롤러 메서드의 요청 화면(편집기 탭)을 시험 값으로 채워 연다. 매핑 메서드에서만 보인다. -->
+        <action id="KingGura.ApiRequest" class="local.bootservers.ApiRequestAction" icon="AllIcons.Nodes.PpWeb"/>
         <!-- 도구 메뉴: Send API Request 로 보낸 요청들을 한꺼번에 다시 보내 저장한 응답과 견준다(API 요청 탭 머리 줄 단추와 같은 창). -->
         <action id="KingGura.ApiResend" class="local.bootservers.ApiResendAction" icon="AllIcons.Actions.Rerun">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
@@ -168,19 +166,16 @@
         <!-- Project 메뉴 · 프로젝트 창 우클릭: 소스 · 리소스 · 웹 폴더의 전체 파일과 URL 매핑을 엑셀 한 파일로 저장한다(프로그램 사양서용). -->
         <action id="KingGura.ExportProgramList" class="local.bootservers.ProgramListAction" icon="AllIcons.ToolbarDecorator.Export">
             <add-to-group group-id="KG.ProjectMenu" anchor="last"/>
-            <add-to-group group-id="ProjectViewPopupMenu" relative-to-action="BootServers.Workspace" anchor="after"/>
+            <add-to-group group-id="KG.MoaProjectPopup" relative-to-action="BootServers.Workspace" anchor="after"/>
         </action>
-        <!-- JSP 편집기 우클릭: 이 JSP 를 뷰로 돌려주는 컨트롤러 글로 이동 -->
-        <action id="KingGura.GoToController" class="local.bootservers.GoToControllerAction" icon="AllIcons.Nodes.Class">
-            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
-        </action>
-        <!-- 편집기 우클릭 「표기법 바꾸기」(붙여넣기 묶음 바로 아래): 고른 글 안의 식별자를 카멜 · 파스칼 · 스네이크 · 대문자 스네이크로 바꾼다. 문자열 · 주석은 둔다. -->
+        <!-- JSP 편집기 우클릭 Moa ▸: 이 JSP 를 뷰로 돌려주는 컨트롤러 글로 이동 -->
+        <action id="KingGura.GoToController" class="local.bootservers.GoToControllerAction" icon="AllIcons.Nodes.Class"/>
+        <!-- 편집기 우클릭 Moa ▸ 「표기법 바꾸기」: 고른 글 안의 식별자를 카멜 · 파스칼 · 스네이크 · 대문자 스네이크로 바꾼다. 문자열 · 주석은 둔다. -->
         <group id="KingGura.CaseConvert" popup="true" icon="/icons/ei/caseConvert.svg">
             <action id="KingGura.CaseCamel" class="local.bootservers.CaseConvertActions$Camel" icon="/icons/ei/caseCamel.svg"/>
             <action id="KingGura.CasePascal" class="local.bootservers.CaseConvertActions$Pascal" icon="/icons/ei/casePascal.svg"/>
             <action id="KingGura.CaseSnake" class="local.bootservers.CaseConvertActions$Snake" icon="/icons/ei/caseSnake.svg"/>
             <action id="KingGura.CaseUpperSnake" class="local.bootservers.CaseConvertActions$UpperSnake" icon="/icons/ei/caseUpperSnake.svg"/>
-            <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="EditorToggleColumnMode"/>
         </group>
         <!-- Search 메뉴 · 편집기 우클릭 「작업대」: 정규식 작업대. 편집기에서 고른 글이 시험 글이 된다. -->
         <action id="KingGura.RegexBench" class="local.bootservers.RegexBenchAction" icon="AllIcons.Actions.Regex">
@@ -190,27 +185,69 @@
         <action id="KingGura.JsBench" class="local.bootservers.web.JsBenchAction" icon="AllIcons.Actions.Execute">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
-        <!-- 편집기 우클릭 「작업대」(표기법 바꾸기 아래): 작업대를 한곳에 모은다. 쿼리 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다(DB 콘솔에서만 보임). -->
+        <!-- 편집기 우클릭 Moa ▸ 「작업대」: 작업대를 한곳에 모은다. 쿼리 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다(DB 콘솔에서만 보임). -->
         <group id="KingGura.Workbenches" popup="true" icon="AllIcons.Nodes.Toolbox">
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
-            <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="KingGura.CaseConvert"/>
         </group>
-        <!-- 편집기 · 콘솔 우클릭 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다 -->
+        <!-- 편집기 · 콘솔 우클릭 Moa ▸ 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다 -->
         <group id="KingGura.AiEditor" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
             <action id="KingGura.AiExplain" class="local.bootservers.ai.AiActions$Explain" icon="/icons/ei/aiExplain.svg"/>
             <action id="KingGura.AiFix" class="local.bootservers.ai.AiActions$Fix" icon="/icons/ei/aiFix.svg"/>
             <action id="KingGura.AiAsk" class="local.bootservers.ai.AiActions$Ask" icon="/icons/ei/aiAsk.svg"/>
-            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </group>
         <group id="KingGura.AiConsole" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
             <action id="KingGura.AiConsoleError" class="local.bootservers.ai.AiActions$ConsoleError" icon="/icons/ei/aiConsoleError.svg"/>
-            <add-to-group group-id="ConsoleView.PopupMenu" anchor="last"/>
+            <add-to-group group-id="KG.MoaConsolePopup" anchor="last"/>
         </group>
         <!-- 코드 도구: 요청 값 묶기 -->
         <action id="KingGura.BundleRequestParams" class="local.bootservers.code.ParamBundleAction" icon="AllIcons.Nodes.Class">
-            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <add-to-group group-id="KG.SourceMenu" anchor="last"/>
         </action>
+
+        <!-- 편집기 우클릭 Moa ▸(kit/menu): 위에 서버 · 웹 항목, 아래에 표기법 · 작업대 · AI. 가운데는 ei-db 의 EiDb.MoaEditor. -->
+        <group id="BootServers.MoaEditor">
+            <reference ref="KingGura.ApiRequest"/>
+            <reference ref="KingGura.GoToController"/>
+            <reference ref="KingGura.BundleRequestParams"/>
+            <add-to-group group-id="KG.MoaEditorPopup" anchor="first"/>
+        </group>
+        <group id="BootServers.MoaEditorTools">
+            <separator/>
+            <reference ref="KingGura.CaseConvert"/>
+            <reference ref="KingGura.Workbenches"/>
+            <reference ref="KingGura.AiEditor"/>
+            <add-to-group group-id="KG.MoaEditorPopup" anchor="last"/>
+        </group>
+
+        <!-- 주 메뉴 Moa(kit/menu): 서버 · 작업대 · 글자 · AI. 데이터베이스 · 코드 만들기는 ei-db, Git · SVN 은 kinggura-sync 가 넣는다. -->
+        <group id="BootServers.MoaServer" popup="true">
+            <action id="BootServers.MoaServersWindow" class="local.bootservers.MoaMenu$ServersWindow" icon="AllIcons.Nodes.Services"/>
+            <action id="BootServers.MoaMemoWindow" class="local.bootservers.MoaMenu$MemoWindow" icon="AllIcons.Ide.Readonly"/>
+            <separator/>
+            <reference ref="KingGura.ApiRequest"/>
+            <reference ref="KingGura.ApiResend"/>
+            <reference ref="KingGura.FindUrlMapping"/>
+            <reference ref="KingGura.GoToController"/>
+            <reference ref="KingGura.ExportProgramList"/>
+            <add-to-group group-id="KG.MoaMenu" anchor="first"/>
+        </group>
+        <!-- 쿼리 작업대는 ei-db 가 ei-db-bootservers.xml 에서 맨 앞에 넣는다. -->
+        <group id="BootServers.MoaWorkbenches" popup="true">
+            <reference ref="KingGura.RegexBench"/>
+            <reference ref="KingGura.JsBench"/>
+            <add-to-group group-id="KG.MoaMenu" anchor="last"/>
+        </group>
+        <group id="BootServers.MoaText" popup="true">
+            <reference ref="KingGura.CaseCamel"/>
+            <reference ref="KingGura.CasePascal"/>
+            <reference ref="KingGura.CaseSnake"/>
+            <reference ref="KingGura.CaseUpperSnake"/>
+            <separator/>
+            <reference ref="KingGura.AiExplain"/>
+            <reference ref="KingGura.AiFix"/>
+            <reference ref="KingGura.AiAsk"/>
+            <add-to-group group-id="KG.MoaMenu" anchor="after" relative-to-action="BootServers.MoaWorkbenches"/>
+        </group>
     </actions>
 </idea-plugin>
