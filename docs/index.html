@@ -1059,6 +1059,17 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
     </table>
     <div class="notes" style="grid-template-columns:minmax(0,1fr)"><div class="note"><b>PC 에 Git 이 있으면</b>내장판 대신 PC 의 Git 을 씁니다. Synchronize 창은 Git 설치 폴더의 껍데기(<code>cmd\git.exe</code>)를 건너뛰고 안쪽 <code>mingw64\bin\git.exe</code> 를 바로 불러, 백신이 프로세스마다 검사하는 PC 에서 새로고침이 빨라집니다. 사내 서버 로그인은 Settings(설정) → Version Control(버전 관리) → Git 로그인 테이블에 넣습니다.</div></div>
 
+    <h3>브랜치 바꾸기 · 상단 브랜치 단추</h3>
+    <p class="lead">상단 툴바의 브랜치 단추(예: <code>main</code>)나 Git → 브랜치 바꾸기… 를 누르면 찾기 칸과 브랜치 목록 하나만 있는 창이 뜹니다. 고르고 두 번 누르거나 <kbd>Enter</kbd> 를 누르면 바로 바뀝니다.</p>
+    <table class="keys map" style="margin-bottom:18px">
+      <tr><th>부분</th><th>하는 일</th></tr>
+      <tr><td>브랜치 목록</td><td>지금 브랜치 → 내 브랜치 → 서버에만 있는 브랜치 순. 서버에만 있는 브랜치를 고르면 같은 이름의 추적 브랜치를 만들어 바꿉니다</td></tr>
+      <tr><td>바꿀 저장소</td><td>저장소가 둘 이상일 때만 아래에 보입니다. 처음에는 지금 편집기 파일의 저장소만 체크됩니다. 고른 브랜치가 없는 저장소는 그대로 두고 알려 줍니다</td></tr>
+      <tr><td>커밋 안 한 변경</td><td>넣어 두고 바꾸기(Stash, 이 창으로 그 브랜치에 돌아오면 꺼낼지 묻습니다. 바꾸지 못한 저장소는 곧바로 다시 꺼내 둡니다) · 가지고 바꾸기(겹치는 파일이 있으면 IntelliJ 가 묻습니다) · 그만두기</td></tr>
+      <tr><td>열린 파일</td><td>브랜치마다 열어 둔 편집기 탭을 IntelliJ 가 기억했다가, 떠났던 브랜치로 돌아오면 되살립니다(설정 → 버전 관리, 기본 켬)</td></tr>
+      <tr><td>전체 메뉴…</td><td>왼쪽 아래 단추. IntelliJ 원래 브랜치 목록(새 브랜치 · 머지 · 리베이스 등)을 엽니다. Git → Branches… 로도 엽니다</td></tr>
+    </table>
+
     <h3>Synchronize · Git → Synchronize Workspace</h3>
     <p class="lead">이클립스 Team → Synchronize Workspace 와 같은 창입니다. 프로젝트 안의 Git 리포지토리 여러 개와 SVN 을 리포지토리별로 묶어 들어올 변경(파랑) · 나갈 변경(보라) · 충돌(빨강)을 한눈에 봅니다. 커밋 · 올리기 뒤에는 자동으로 다시 비교합니다. 왼쪽 목록은 처음에 창 너비의 45% 를 차지하고, 끌어 바꾼 폭은 기억합니다. 프로젝트 트리 우클릭 → Git(SVN 은 Subversion) → Synchronize Workspace 로 열면 그 리포지토리만 비교합니다.</p>
     <table class="keys map" style="margin-bottom:18px">
@@ -2265,6 +2276,7 @@ python kit\defender\apply_defender.py intellij-community
 python kit\git-retry\apply_git_retry.py intellij-community
 python kit\git-status\apply_git_status.py intellij-community
 python kit\exit-fast\apply_exit_fast.py intellij-community
+python kit\git-widget\apply_git_widget.py intellij-community
 python kit\ko\apply_ko.py
 python kit\mingit\apply_mingit.py
 python kit\web\apply_web.py
@@ -2283,6 +2295,7 @@ build-windows.bat
       <tr><td><code>kit\git-retry\apply_git_retry.py</code></td><td>보안 프로그램이 Git 을 잠깐 막아 Clone · Push · Fetch 가 실패하면 1 · 2 · 3초 쉬고 세 번까지 다시 하게 손질합니다.</td></tr>
       <tr><td><code>kit\git-status\apply_git_status.py</code></td><td>Commit 창 변경 목록을 새로 읽을 때 저장소마다의 <code>git status</code> 와, 켤 때 저장소 등록을 3개씩 동시에 돌리게 손질합니다. 저장소 등록은 worktree 목록 · 최근 브랜치를 뒤에서 읽어 기다리지 않고, 사용자 이름 · 메일은 git 한 번으로 읽습니다. 결과는 그대로이고 기다리는 시간만 줄어듭니다.</td></tr>
       <tr><td><code>kit\exit-fast\apply_exit_fast.py</code></td><td>자동 빌드가 도는 중에 IDE 를 끄면 그 빌드를 15초 · 10초 기다리던 것을, 끄는 중일 때만 기다리지 않게 손질합니다.</td></tr>
+      <tr><td><code>kit\git-widget\apply_git_widget.py</code></td><td>상단 툴바의 브랜치 단추가 IntelliJ 목록 대신 「브랜치 바꾸기」 창을 열게 손질합니다. IntelliJ 목록은 그 창의 「전체 메뉴…」 로 엽니다.</td></tr>
       <tr><td><code>kit\ko\apply_ko.py</code></td><td>한국어 팩에 우리 번역(kit\ko\override)을 덮어 본체에 넣습니다. 자리표시 · 태그 · 단축 글자 모양이 팩과 다르면 멈춥니다.</td></tr>
       <tr><td><code>kit\mingit\apply_mingit.py</code></td><td>PC 에 Git 이 없을 때 쓸 MinGit 을 받아 넣습니다(판 · SHA-256 고정).</td></tr>
       <tr><td><code>kit\web\apply_web.py</code></td><td>Node.js 와 JavaScript · TypeScript · Vue 언어 서버를 받아 넣습니다. 인터넷이 막힌 PC 에서도 언어 서버가 뜹니다.</td></tr>

@@ -118,5 +118,9 @@
     <action id="KingGura.MergeRequest" class="kinggura.sync.MergeRequest">
       <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="KingGura.ReverseMerge"/>
     </action>
+    <!-- 「브랜치 바꾸기」: 찾기 칸 + 브랜치 목록 하나로 고르면 바로 바꾼다. Moa 는 상단 브랜치 단추도 이 창을 연다(kit/git-widget). -->
+    <action id="KingGura.SwitchBranch" class="kinggura.sync.SwitchBranch" icon="AllIcons.Vcs.Branch">
+      <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="KingGura.MergeRequest"/>
+    </action>
   </actions>
 </idea-plugin>

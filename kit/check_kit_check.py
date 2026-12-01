@@ -41,6 +41,8 @@ def make_source(src):
         texts.setdefault(rel, []).append(old)
     exit_fast = c.load("exit-fast/apply_exit_fast.py")
     texts.setdefault(exit_fast.TARGET, []).extend(old for _, old, _ in exit_fast.EDITS)
+    git_widget = c.load("git-widget/apply_git_widget.py")
+    texts.setdefault(git_widget.TARGET, []).extend(old for _, old, _ in git_widget.EDITS)
     auth = c.load("git-auth/apply_git_auth.py")
     texts.setdefault(auth.TARGET, []).append(auth.ANCHOR)
     menu = c.load("menu/apply_menu.py")
@@ -59,7 +61,8 @@ def apply_all(root):
     run(KIT / "customize.py", src, c.PRODUCT_NAME, "slim")
     for script in ("menu/apply_menu.py", "defaults/apply_defaults.py", "git-auth/apply_git_auth.py",
                    "defender/apply_defender.py", "git-retry/apply_git_retry.py",
-                   "git-status/apply_git_status.py", "exit-fast/apply_exit_fast.py"):
+                   "git-status/apply_git_status.py", "exit-fast/apply_exit_fast.py",
+                   "git-widget/apply_git_widget.py"):
         run(KIT / script, src)
     for folder, target in c.BRAND_DIRS.items():
         shutil.copytree(KIT / "brand" / folder, src / target, dirs_exist_ok=True)
@@ -76,7 +79,7 @@ def main():
         fonts.mkdir()
         (fonts / "Fake.ttf").write_bytes(b"ttf")
         c.compile_plugins.FONT_SOURCE = fonts
-        assert len(c.missing_steps(root)) == 12, c.missing_steps(root)
+        assert len(c.missing_steps(root)) == 13, c.missing_steps(root)
         make_source(root / c.SRC_DIR)
         apply_all(root)
         missing = c.missing_steps(root)
