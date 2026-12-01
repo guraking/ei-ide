@@ -21,6 +21,7 @@ import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vcs.AbstractVcsHelper;
@@ -47,6 +48,7 @@ import com.intellij.vcsUtil.VcsUtil;
 import git4idea.GitVcs;
 import git4idea.branch.GitBranchUtil;
 import git4idea.repo.GitRepository;
+import git4idea.stash.ui.GitStashUIHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -77,6 +79,7 @@ import java.util.concurrent.Future;
  * 고른 두 브랜치는 저장소의 .git/config 에 남겨 다음에 그대로 고른다(ReverseMerge.CONFIG_*).
  */
 public final class ReverseMergeAction extends DumbAwareAction {
+  private static final Logger LOG = Logger.getInstance(ReverseMergeAction.class);
   /** 내 파일 줄 글자색. 동기화 창 · 설명서에서 「주의」에 쓰는 주황. */
   static final JBColor MINE_COLOR = new JBColor(0xB45F06, 0xFF9F0A);
   /** 내 파일 줄 · 「내 파일」 칩의 바탕(옅은 주황). */
@@ -763,6 +766,7 @@ public final class ReverseMergeAction extends DumbAwareAction {
       ProgressManager.getInstance().run(new Task.Backgroundable(project, SyncBundle.message("rmerge.running", from, into), false) {
         private ReverseMerge.Result result;
         private Set<String> conflicts = Set.of();
+        private boolean stashLeft;
 
         @Override
         public void run(@NotNull ProgressIndicator indicator) {
@@ -782,6 +786,7 @@ public final class ReverseMergeAction extends DumbAwareAction {
             if (result != ReverseMerge.Result.MERGED) conflicts = ReverseMerge.conflicts(root);
           }
           catch (IOException ex) {
+            stashLeft = hasOurStash();
             throw new RuntimeException(ex.getMessage(), ex);
           }
           catch (InterruptedException ex) {
@@ -825,14 +830,17 @@ public final class ReverseMergeAction extends DumbAwareAction {
             return;
           }
           if (error.getCause() instanceof ReverseMerge.PushRejectedException) {
-            if (Messages.showOkCancelDialog(project, error.getMessage() + "\n\n" + SyncBundle.message("rmerge.retry.ask", remote + "/" + into),
-                                            SyncBundle.message("rmerge.title"), SyncBundle.message("rmerge.retry.button"), Messages.getCancelButton(),
-                                            Messages.getQuestionIcon()) == Messages.OK) {
-              runMerge(from, tip, into, pushAfter, stash, matchCase);
-            }
+            // 되살리지 못한 Stash 가 남았으면 가운데에 「스태시 보기」를 더한다.
+            String[] buttons = stashLeft
+                               ? new String[]{SyncBundle.message("rmerge.retry.button"), SyncBundle.message("rmerge.stash.view"), Messages.getCancelButton()}
+                               : new String[]{SyncBundle.message("rmerge.retry.button"), Messages.getCancelButton()};
+            int pick = Messages.showDialog(project, error.getMessage() + "\n\n" + SyncBundle.message("rmerge.retry.ask", remote + "/" + into),
+                                           SyncBundle.message("rmerge.title"), buttons, 0, Messages.getQuestionIcon());
+            if (pick == 0) runMerge(from, tip, into, pushAfter, stash, matchCase);
+            else if (stashLeft && pick == 1) openStashTab(project, root);
             return;
           }
-          Messages.showErrorDialog(project, SyncPanel.explained(SyncPanel.messageOf(error)), SyncBundle.message("rmerge.title"));
+          showError(SyncPanel.explained(SyncPanel.messageOf(error)), stashLeft);
         }
       });
     }
@@ -928,6 +936,7 @@ public final class ReverseMergeAction extends DumbAwareAction {
       WriteIntentReadAction.run((Runnable) () -> AbstractVcsHelper.getInstance(project).showMergeDialog(files, GitVcs.getInstance(project).getMergeProvider()));
       ProgressManager.getInstance().run(new Task.Backgroundable(project, SyncBundle.message("rmerge.finishing", from, into), false) {
         private ReverseMerge.Finish finished = ReverseMerge.Finish.LEFT;
+        private boolean stashLeft;
 
         @Override
         public void run(@NotNull ProgressIndicator indicator) {
@@ -938,6 +947,7 @@ public final class ReverseMergeAction extends DumbAwareAction {
             finished = ReverseMerge.finish(root, remote, into, current, pushAfter, stashed);
           }
           catch (IOException ex) {
+            stashLeft = hasOurStash();
             throw new RuntimeException(ex.getMessage(), ex);
           }
           catch (InterruptedException ex) {
@@ -953,16 +963,62 @@ public final class ReverseMergeAction extends DumbAwareAction {
         public void onSuccess() {
           if (finished == ReverseMerge.Finish.DONE) showDone(from, into, pushAfter);
           else if (finished == ReverseMerge.Finish.ABORTED) Messages.showInfoMessage(project, SyncBundle.message("rmerge.aborted", current), SyncBundle.message("rmerge.title"));
-          else Messages.showWarningDialog(project, SyncBundle.message("rmerge.conflict.left", into)
-                                                   + (stashed ? "\n\n" + SyncBundle.message("rmerge.stash.left", current) : ""), SyncBundle.message("rmerge.title"));
+          else if (stashed) showStashLink(SyncBundle.message("rmerge.conflict.left", into) + "\n\n" + SyncBundle.message("rmerge.stash.left", current),
+                                          Messages.getWarningIcon());
+          else Messages.showWarningDialog(project, SyncBundle.message("rmerge.conflict.left", into), SyncBundle.message("rmerge.title"));
         }
 
         @Override
         public void onThrowable(@NotNull Throwable error) {
-          Messages.showErrorDialog(project, SyncPanel.explained(SyncPanel.messageOf(error)), SyncBundle.message("rmerge.title"));
+          showError(SyncPanel.explained(SyncPanel.messageOf(error)), stashLeft);
         }
       });
     }
+
+    /** 이 저장소에 우리 Stash(ReverseMerge.STASH_MESSAGE)가 남아 있는가. 작업 스레드에서 부른다. 읽지 못하면 거짓(단추만 빠진다). */
+    private boolean hasOurStash() {
+      try {
+        return ReverseMerge.ourStash(SyncPanel.git(root, "stash", "list", "--format=%gd%x09%s")) != null;
+      }
+      catch (IOException e) {
+        LOG.info("Merge Branches: stash 목록 읽기 실패 " + root, e);
+        return false;
+      }
+      catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return false;
+      }
+    }
+
+    /** 오류 창. 우리 Stash 가 남았으면 「스태시 보기」 단추를 붙인다. */
+    private void showError(String text, boolean stashLeft) {
+      if (stashLeft) showStashLink(text, Messages.getErrorIcon());
+      else Messages.showErrorDialog(project, text, SyncBundle.message("rmerge.title"));
+    }
+
+    private void showStashLink(String text, Icon icon) {
+      ReverseMergeAction.showStashLink(project, SyncBundle.message("rmerge.title"), text, icon, root);
+    }
+  }
+
+  /**
+   * 넣어 둔 변경이 남았을 때의 안내 창(「스태시 보기」 · 「확인」, 기본은 「확인」). EDT 에서 부른다.
+   * 「스태시 보기」를 누르면 IntelliJ 스태시 탭을 열고 root 저장소의 첫 Stash 를 고른다(root 가 null 이거나 못 찾으면 탭의 첫 줄).
+   */
+  static void showStashLink(Project project, String title, String text, Icon icon, @Nullable File root) {
+    String[] buttons = {SyncBundle.message("rmerge.stash.view"), Messages.getOkButton()};
+    if (Messages.showDialog(project, text, title, buttons, 1, icon) != 0) return;
+    openStashTab(project, root);
+  }
+
+  /** IntelliJ 스태시 탭을 열고 root 저장소의 첫 Stash 를 고른다(root 가 null 이거나 못 찾으면 탭의 첫 줄). EDT 에서 부른다. */
+  static void openStashTab(Project project, @Nullable File root) {
+    GitStashUIHandler stashes = project.getService(GitStashUIHandler.class);
+    if (stashes == null) {
+      LOG.warn("IntelliJ 스태시 탭을 찾지 못함");
+      return;
+    }
+    stashes.showStashes(root == null ? null : LocalFileSystem.getInstance().findFileByIoFile(root));
   }
 
   /** 둥근 바탕의 짧은 숫자 표시(커밋 · 파일 · 내 파일). */

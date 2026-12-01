@@ -100,7 +100,7 @@ final class ReverseMerge {
     return pushError != null && pushError.contains("[rejected]");
   }
 
-  static final String STASH_MESSAGE = "EI Merge Branches";
+  static final String STASH_MESSAGE = "Moa Merge Branches";
   /** 미리 본 커밋(해시)을 합칠 때의 합치기 커밋 메시지. git 이 원격 브랜치를 이름으로 합칠 때 쓰는 문구와 같다(원격/브랜치, into). */
   private static final String MERGE_MESSAGE = "Merge remote-tracking branch '%s' into %s";
   /** 합치기 전에 파일 이름 대소문자를 From(원격/브랜치)에 맞추는 커밋의 메시지. */

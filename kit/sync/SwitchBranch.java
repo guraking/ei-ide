@@ -424,8 +424,12 @@ public class SwitchBranch extends AnAction implements DumbAware {
           return;
         }
         String message = SyncBundle.message("switchbranch.stash.failed", failed);
-        if (!left.isEmpty()) message += "\n\n" + SyncBundle.message("switchbranch.unstash.failed", String.join("\n", left));
-        Messages.showErrorDialog(project, message, SyncBundle.message("switchbranch.title"));
+        if (left.isEmpty()) {
+          Messages.showErrorDialog(project, message, SyncBundle.message("switchbranch.title"));
+          return;
+        }
+        message += "\n\n" + SyncBundle.message("switchbranch.unstash.failed", String.join("\n", left));
+        ReverseMergeAction.showStashLink(project, SyncBundle.message("switchbranch.title"), message, Messages.getErrorIcon(), null);
       }
     }.queue();
   }
@@ -504,8 +508,11 @@ public class SwitchBranch extends AnAction implements DumbAware {
         if (project.isDisposed()) return;
         if (!restored.isEmpty() || !left.isEmpty()) {
           String message = restored.isEmpty() ? "" : SyncBundle.message("switchbranch.restored", String.join(", ", restored));
-          if (!left.isEmpty()) message += (message.isEmpty() ? "" : "\n\n") + SyncBundle.message("switchbranch.unstash.failed", String.join("\n", left));
-          Messages.showWarningDialog(project, message, SyncBundle.message("switchbranch.title"));
+          if (left.isEmpty()) Messages.showWarningDialog(project, message, SyncBundle.message("switchbranch.title"));
+          else {
+            message += (message.isEmpty() ? "" : "\n\n") + SyncBundle.message("switchbranch.unstash.failed", String.join("\n", left));
+            ReverseMergeAction.showStashLink(project, SyncBundle.message("switchbranch.title"), message, Messages.getWarningIcon(), null);
+          }
         }
         if (found.isEmpty()) return;
         List<String> names = new ArrayList<>();
@@ -534,7 +541,8 @@ public class SwitchBranch extends AnAction implements DumbAware {
       @Override
       public void onFinished() {
         if (errors.isEmpty() || project.isDisposed()) return;
-        Messages.showErrorDialog(project, SyncBundle.message("switchbranch.unstash.failed", String.join("\n", errors)), SyncBundle.message("switchbranch.title"));
+        ReverseMergeAction.showStashLink(project, SyncBundle.message("switchbranch.title"),
+                                         SyncBundle.message("switchbranch.unstash.failed", String.join("\n", errors)), Messages.getErrorIcon(), null);
       }
     }.queue();
   }
