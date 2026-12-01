@@ -67,6 +67,14 @@ public class SwitchBranchCheck {
     eq(SwitchBranch.ourStash(list, "main"), null);
     eq(SwitchBranch.ourStash("", "main"), null);
     eq(SwitchBranch.ourStash("stash@{0}\tOn main: Moa switch-branch [main]\r\n", "main"), "stash@{0}");
+    // 충돌로 옮겨 둔 Stash 는 다시 꺼내자고 묻지 않는다.
+    eq(SwitchBranch.ourStash("stash@{0}\t" + SwitchBranch.conflictLabel("main") + "\nstash@{1}\tOn main: Moa switch-branch [main]\n", "main"), "stash@{1}");
+    eq(SwitchBranch.ourStash("stash@{0}\t" + SwitchBranch.conflictLabel("main") + "\n", "main"), null);
+    // 철자가 같은 것 먼저, 없으면 대소문자만 다른 것(윈도우 git 은 같은 브랜치로 본다).
+    eq(SwitchBranch.match(List.of("Feature/x", "feature/x"), "feature/x"), "feature/x");
+    eq(SwitchBranch.match(List.of("Feature/x", "main"), "feature/x"), "Feature/x");
+    eq(SwitchBranch.match(List.of("feature/xy"), "feature/x"), null);
+    eq(SwitchBranch.match(List.of(), "main"), null);
     System.out.println("SwitchBranchCheck 통과");
   }
 

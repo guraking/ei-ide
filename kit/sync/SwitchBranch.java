@@ -72,6 +72,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -92,6 +93,9 @@ public class SwitchBranch extends AnAction implements DumbAware {
   // git stash push -m 이름표. git 이 앞에 「On <브랜치>: 」를 붙인다. 영어로 두어 명령줄 글자 변환을 타지 않는다.
   private static final String STASH_PREFIX = "Moa switch-branch [";
   private static final String STASH_SUFFIX = "]";
+  private static final String CONFLICT_PREFIX = "Moa switch-branch conflict [";
+  // Stash 이름(stash@{n}) 탭 이름표. %gs 는 stash 기록에 적힌 글이라 stash store -m 으로 바꾼 이름표가 보인다(%s 커밋 제목은 그대로다).
+  private static final String STASH_LIST_FORMAT = "--format=%gd%x09%gs";
   private static final String REMOTE_HEAD = "HEAD";
   private static final int CHOICE_STASH = 0;
   private static final int CHOICE_CARRY = 1;
@@ -153,9 +157,9 @@ public class SwitchBranch extends AnAction implements DumbAware {
     List<GitRepository> targets = new ArrayList<>();
     List<String> missing = new ArrayList<>();
     for (GitRepository repo : chosen) {
-      if (branch.equals(repo.getCurrentBranchName())) continue;
-      if (source(repo, branch) != null) targets.add(repo);
-      else missing.add(repo.getRoot().getName());
+      Source source = source(repo, branch);
+      if (source == null) missing.add(repo.getRoot().getName());
+      else if (!source.name().equals(repo.getCurrentBranchName())) targets.add(repo);
     }
     if (!missing.isEmpty()) {
       Messages.showWarningDialog(project, SyncBundle.message("switchbranch.missing", branch, String.join(", ", missing)), SyncBundle.message("switchbranch.title"));
@@ -311,13 +315,38 @@ public class SwitchBranch extends AnAction implements DumbAware {
     else if (choice == CHOICE_STASH) stashThenCheckout(project, branch, targets, dirty);
   }
 
-  /** 그 저장소에서 branch 로 바꿀 출발점: 내 브랜치가 있으면 branch 그대로, 서버에만 있으면 그 서버 브랜치(origin/x), 둘 다 없으면 null. */
-  private static @Nullable String source(GitRepository repo, String branch) {
-    if (repo.getBranches().findLocalBranch(branch) != null) return branch;
-    for (GitRemoteBranch remote : repo.getBranches().getRemoteBranches()) {
-      if (branch.equals(remote.getNameForRemoteOperations())) return remote.getNameForLocalOperations();
+  /**
+   * 한 저장소에서 바꿀 곳. name 은 바꾼 뒤 그 저장소의 브랜치 이름(내 브랜치가 있으면 그 철자), remote 는 서버에만 있을 때 만들 출발점(origin/x), 내 브랜치면 null.
+   */
+  record Source(String name, @Nullable String remote) {}
+
+  /**
+   * 그 저장소에서 branch 로 바꿀 곳. 철자가 같은 것을 먼저 찾고, 없으면 대소문자만 다른 것을 쓴다(윈도우 git 은 Feature/x 와 feature/x 를 같은 브랜치로 본다).
+   * 내 브랜치 → 서버 브랜치 순. 둘 다 없으면 null.
+   */
+  private static @Nullable Source source(GitRepository repo, String branch) {
+    List<String> local = new ArrayList<>();
+    for (GitLocalBranch b : repo.getBranches().getLocalBranches()) local.add(b.getName());
+    String mine = match(local, branch);
+    if (mine != null) return new Source(mine, null);
+    List<String> remote = new ArrayList<>();
+    Map<String, String> starts = new LinkedHashMap<>();
+    for (GitRemoteBranch b : repo.getBranches().getRemoteBranches()) {
+      remote.add(b.getNameForRemoteOperations());
+      starts.putIfAbsent(b.getNameForRemoteOperations(), b.getNameForLocalOperations());
     }
-    return null;
+    String theirs = match(remote, branch);
+    return theirs == null ? null : new Source(branch, starts.get(theirs));
+  }
+
+  /** names 가운데 branch 와 철자가 같은 것, 없으면 대소문자만 다른 첫 것. 없으면 null. */
+  static @Nullable String match(Collection<String> names, String branch) {
+    String loose = null;
+    for (String name : names) {
+      if (name.equals(branch)) return name;
+      if (loose == null && name.equalsIgnoreCase(branch)) loose = name;
+    }
+    return loose;
   }
 
   /**
@@ -385,31 +414,39 @@ public class SwitchBranch extends AnAction implements DumbAware {
   /**
    * IntelliJ 체크아웃(충돌 나는 변경은 IntelliJ Smart Checkout 창이 묻는다). 내 브랜치가 있는 저장소는 그 브랜치로,
    * 서버에만 있는 저장소는 그 서버 브랜치에서 같은 이름의 브랜치를 만들어 바꾼다(git 기본 설정대로 추적이 걸린다).
-   * 출발점마다 한 번씩 돌고, 모두 끝나면 after 를 한 번 부른다. EDT.
+   * 바꿀 곳(Source)이 같은 저장소끼리 묶어 한 묶음씩 차례로 돌린다(동시에 돌면 IntelliJ 묻는 창이 겹친다). 모두 끝나면 after. EDT.
    */
   private static void checkout(Project project, String branch, List<GitRepository> targets, Map<GitRepository, String> stashed) {
-    Map<String, List<GitRepository>> bySource = new LinkedHashMap<>();
+    Map<Source, List<GitRepository>> groups = new LinkedHashMap<>();
+    Map<GitRepository, String> expected = new LinkedHashMap<>();
     for (GitRepository repo : targets) {
-      String from = source(repo, branch);
       // 고른 뒤 그 사이에 브랜치가 지워졌으면 IntelliJ 가 실패를 알리도록 그대로 넘긴다.
-      bySource.computeIfAbsent(from != null ? from : branch, key -> new ArrayList<>()).add(repo);
+      Source source = Objects.requireNonNullElse(source(repo, branch), new Source(branch, null));
+      groups.computeIfAbsent(source, key -> new ArrayList<>()).add(repo);
+      expected.put(repo, source.name());
     }
-    int[] pending = {bySource.size()};
-    Runnable done = () -> {
-      if (--pending[0] == 0) after(project, branch, targets, stashed);
-    };
+    next(project, new ArrayList<>(groups.entrySet()), () -> after(project, branch, expected, stashed));
+  }
+
+  /** groups 의 첫 묶음을 바꾸고, 끝나면(성공 · 실패 모두) 나머지를 바꾼다. 다 바꾸면 done. EDT. */
+  private static void next(Project project, List<Map.Entry<Source, List<GitRepository>>> groups, Runnable done) {
+    if (groups.isEmpty() || project.isDisposed()) {
+      if (!project.isDisposed()) done.run();
+      return;
+    }
+    Map.Entry<Source, List<GitRepository>> group = groups.remove(0);
+    Runnable rest = () -> next(project, groups, done);
     GitBrancher brancher = GitBrancher.getInstance(project);
-    for (Map.Entry<String, List<GitRepository>> group : bySource.entrySet()) {
-      if (group.getKey().equals(branch)) brancher.checkout(branch, false, group.getValue(), done);
-      else brancher.checkoutNewBranchStartingFrom(branch, group.getKey(), group.getValue(), done);
-    }
+    Source source = group.getKey();
+    if (source.remote() == null) brancher.checkout(source.name(), false, group.getValue(), rest);
+    else brancher.checkoutNewBranchStartingFrom(source.name(), source.remote(), group.getValue(), rest);
   }
 
   /**
    * 체크아웃 뒤(성공 · 실패 모두): 바꾸지 못한 저장소에 방금 넣어 둔 변경은 곧바로 꺼내 되돌리고,
    * 바뀐 저장소에 그 브랜치 이름표의 Stash 가 있으면 꺼낼지 묻는다. EDT 에서 부른다.
    */
-  private static void after(Project project, String branch, List<GitRepository> targets, Map<GitRepository, String> stashed) {
+  private static void after(Project project, String chosen, Map<GitRepository, String> expected, Map<GitRepository, String> stashed) {
     if (project.isDisposed()) return;
     new Task.Backgroundable(project, SyncBundle.message("switchbranch.title"), false) {
       private final Map<GitRepository, String> found = new LinkedHashMap<>();
@@ -418,7 +455,9 @@ public class SwitchBranch extends AnAction implements DumbAware {
 
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
-        for (GitRepository repo : targets) {
+        for (Map.Entry<GitRepository, String> target : expected.entrySet()) {
+          GitRepository repo = target.getKey();
+          String branch = target.getValue();
           if (!branch.equals(repo.getCurrentBranchName())) {
             String from = stashed.get(repo);
             if (from == null) continue;
@@ -428,7 +467,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
             continue;
           }
           try {
-            String ref = ourStash(SyncPanel.git(VfsUtilCore.virtualToIoFile(repo.getRoot()), "stash", "list", "--format=%gd%x09%s"), branch);
+            String ref = ourStash(SyncPanel.git(VfsUtilCore.virtualToIoFile(repo.getRoot()), "stash", "list", STASH_LIST_FORMAT), branch);
             if (ref != null) found.put(repo, branch);
           }
           catch (IOException e) {
@@ -452,7 +491,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
         if (found.isEmpty()) return;
         List<String> names = new ArrayList<>();
         for (GitRepository repo : found.keySet()) names.add(repo.getRoot().getName());
-        int answer = Messages.showYesNoDialog(project, SyncBundle.message("switchbranch.unstash.ask", branch, String.join(", ", names)),
+        int answer = Messages.showYesNoDialog(project, SyncBundle.message("switchbranch.unstash.ask", chosen, String.join(", ", names)),
                                               SyncBundle.message("switchbranch.title"), SyncBundle.message("switchbranch.unstash.yes"),
                                               SyncBundle.message("switchbranch.unstash.no"), Messages.getQuestionIcon());
         if (answer == Messages.YES) unstash(project, found);
@@ -483,21 +522,37 @@ public class SwitchBranch extends AnAction implements DumbAware {
 
   /**
    * from 브랜치 이름표의 가장 최근 Stash 를 꺼낸다(git stash pop). 없으면 아무것도 하지 않는다. 백그라운드 스레드.
-   * 실패하면 「저장소: 이유」 한 줄(꺼내다 충돌이 나면 git 은 Stash 를 지우지 않는다), 성공 · 없음은 null.
+   * 실패하면 「저장소: 이유」, 성공 · 없음은 null. 꺼내다 충돌이 나면 git 은 변경을 파일에 풀고 Stash 를 남긴다.
+   * 그때는 같은 변경을 다시 꺼내자고 묻지 않게 그 Stash 를 CONFLICT_LABEL 이름표로 옮겨 둔다(지우지 않고 남겨 되살릴 수 있게).
    */
   private static @Nullable String pop(GitRepository repo, String from) {
     File root = VfsUtilCore.virtualToIoFile(repo.getRoot());
     try {
-      String ref = ourStash(SyncPanel.git(root, "stash", "list", "--format=%gd%x09%s"), from);
+      String ref = ourStash(SyncPanel.git(root, "stash", "list", STASH_LIST_FORMAT), from);
       if (ref == null) return null;
       String work = SyncPanel.beginWork(root);
       try {
-        SyncPanel.git(root, SyncPanel.GIT_LONG_TIMEOUT_SEC, "stash", "pop", ref);
+        String commit = SyncPanel.git(root, "rev-parse", ref).trim();
+        try {
+          SyncPanel.git(root, SyncPanel.GIT_LONG_TIMEOUT_SEC, "stash", "pop", ref);
+          return null;
+        }
+        catch (IOException e) {
+          Set<String> conflicts = ReverseMerge.conflicts(root);
+          if (conflicts.isEmpty()) throw e;
+          LOG.warn("넣어 둔 변경을 꺼내다 충돌: " + root, e);
+          // 지우고 새 이름표로 다시 넣는다(같은 커밋이 맨 위에 있으면 git 이 기록을 더하지 않아 넣고 지우기는 안 된다).
+          // 다시 넣기가 실패해도 커밋은 남으므로 그 번호를 idea.log 에 남긴다.
+          LOG.info("충돌 난 Stash 를 이름표 「" + conflictLabel(from) + "」 로 옮깁니다: " + root + " " + commit);
+          SyncPanel.git(root, "stash", "drop", ref);
+          SyncPanel.git(root, "stash", "store", "-m", conflictLabel(from), commit);
+          return repo.getRoot().getName() + ": " + SyncBundle.message("switchbranch.unstash.conflict", conflictLabel(from),
+                                                                     ReverseMerge.pathList(new ArrayList<>(conflicts)));
+        }
       }
       finally {
         SyncPanel.endWork(work);
       }
-      return null;
     }
     catch (IOException e) {
       LOG.warn("넣어 둔 변경을 꺼내지 못했습니다: " + root, e);
@@ -523,7 +578,12 @@ public class SwitchBranch extends AnAction implements DumbAware {
     return STASH_PREFIX + branch + STASH_SUFFIX;
   }
 
-  /** git stash list --format=%gd%x09%s 출력에서 branch 이름표(stashLabel)로 끝나는 가장 최근 Stash 이름(stash@{n}). 없으면 null. */
+  /** 꺼내다 충돌 난 Stash 의 이름표. stashLabel 로 끝나지 않아 다시 꺼내자고 묻지 않는다. */
+  static String conflictLabel(String branch) {
+    return CONFLICT_PREFIX + branch + STASH_SUFFIX;
+  }
+
+  /** git stash list STASH_LIST_FORMAT 출력에서 branch 이름표(stashLabel)로 끝나는 가장 최근 Stash 이름(stash@{n}). 없으면 null. */
   static @Nullable String ourStash(String list, String branch) {
     String label = stashLabel(branch);
     for (String line : list.split("\n")) {
@@ -660,7 +720,10 @@ public class SwitchBranch extends AnAction implements DumbAware {
       setOKButtonText(SyncBundle.message("switchbranch.ok"));
       list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
       list.setCellRenderer(new Renderer());
-      list.addListSelectionListener(e -> getOKAction().putValue(Action.NAME, SyncBundle.message(creating() ? "newbranch.ok" : "switchbranch.ok")));
+      list.addListSelectionListener(e -> {
+        setOKActionEnabled(list.getSelectedValue() != null);
+        getOKAction().putValue(Action.NAME, SyncBundle.message(creating() ? "newbranch.ok" : "switchbranch.ok"));
+      });
       search.getTextEditor().getEmptyText().setText(SyncBundle.message("newbranch.hint"));
       list.addMouseListener(new MouseAdapter() {
         @Override
@@ -698,16 +761,12 @@ public class SwitchBranch extends AnAction implements DumbAware {
       for (int i = 0; i < model.size(); i++) {
         if (keep != null && model.get(i).name().equals(keep.name())) at = i;
       }
-      // 처음에는 지금 브랜치가 아닌 첫 브랜치를 고른다(지금 브랜치로 바꾸기는 할 일이 없다).
-      // 「새 브랜치 만들기」 줄은 그 줄만 있을 때만 고른다. 찾던 이름 앞부분만 치고 Enter 를 눌러 브랜치가 만들어지지 않게 한다.
-      if (at < 0) {
-        for (int i = 0; i < model.size() && at < 0; i++) {
-          if (!model.get(i).current() && !model.get(i).create()) at = i;
-        }
-      }
-      if (at < 0 && !model.isEmpty()) at = model.size() == 1 || !model.get(0).create() ? 0 : 1;
+      // 찾기 글이 없으면 아무것도 고르지 않는다(열자마자 Enter 로 엉뚱한 브랜치로 바뀌지 않게). 글을 치면 맞는 첫 브랜치를 고른다.
+      // 「새 브랜치 만들기」 줄은 맞는 브랜치가 없을 때만 고른다. 찾던 이름 앞부분만 치고 Enter 를 눌러 브랜치가 만들어지지 않게 한다.
+      if (at < 0 && !search.getText().isBlank() && !model.isEmpty()) at = model.size() > 1 && model.get(0).create() ? 1 : 0;
       if (at >= 0) ScrollingUtil.selectItem(list, at);
-      setOKActionEnabled(!model.isEmpty());
+      else list.clearSelection();
+      setOKActionEnabled(list.getSelectedValue() != null);
     }
 
     List<GitRepository> chosen() {
