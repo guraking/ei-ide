@@ -254,7 +254,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
           }
           catch (IOException e) {
             LOG.warn("새 브랜치를 서버에 올리지 못함: " + root, e);
-            failed.add(repoName + ": " + SyncPanel.reason(SyncPanel.messageOf(e)));
+            failed.add(repoName + ": " + pushReason(SyncPanel.messageOf(e)));
             continue;
           }
           catch (InterruptedException e) {
@@ -291,6 +291,24 @@ public class SwitchBranch extends AnAction implements DumbAware {
         }
       }
     }.queue();
+  }
+
+  /**
+   * 올리기 실패 원문 → 한국어 한 줄. 올릴 권한 없음(403) · 아는 실패(SyncPanel.reason) · 우리 한국어 오류는 그 글, 모르는 git 영어 원문은 idea.log 를 보라는 안내다.
+   * 원문 전체는 부르는 쪽이 idea.log 에 남긴다.
+   */
+  static String pushReason(String raw) {
+    if (MergeRequest.noUploadRight(raw)) return SyncBundle.message("newbranch.noright");
+    String why = SyncPanel.reason(raw);
+    // reason 은 모르는 실패면 원문 첫 줄을 낸다. 우리 오류(시간 초과 등)는 한국어라 그대로 두고, git 의 영어 원문만 바꾼다.
+    return why.isEmpty() || why.equals(raw.strip().lines().findFirst().orElse("")) && !korean(why) ? SyncBundle.message("newbranch.push.unknown") : why;
+  }
+
+  private static boolean korean(String text) {
+    for (int i = 0; i < text.length(); i++) {
+      if (Character.UnicodeScript.of(text.codePointAt(i)) == Character.UnicodeScript.HANGUL) return true;
+    }
+    return false;
   }
 
   /** 새 브랜치로 쓸 수 있는 이름인가(git check-ref-format 규칙, 대소문자 무시 「HEAD」 아님: Windows 에서는 head 도 HEAD 와 같은 파일이다). */

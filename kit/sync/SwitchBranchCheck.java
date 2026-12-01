@@ -51,6 +51,12 @@ public class SwitchBranchCheck {
     // 같은 수면 문자열 순 앞(대문자가 앞).
     eq(SwitchBranch.fitFolders(List.of(new SwitchBranch.Branches(null, List.of(), List.of("Bug/a", "bug/b"))), "BUG/c"), "Bug/c");
 
+    // 올리기 실패 안내: 권한 없음 · 모르는 영어 원문은 한국어 안내로, 한국어 원문은 그대로.
+    eq(SwitchBranch.pushReason("remote: You are not allowed to upload code.\nfatal: unable to access").contains("write_repository"), true);
+    eq(SwitchBranch.pushReason("remote: GitLab: pre-receive hook declined").contains("Show Log"), true);
+    eq(SwitchBranch.pushReason("fatal: unable to access 'https://x/': Could not resolve host: x").contains("Could not"), false);
+    eq(SwitchBranch.pushReason("서버 응답이 없어 멈췄습니다"), "서버 응답이 없어 멈췄습니다");
+
     // 만들 때 다시 보는 저장소별 확인도 같은 규칙.
     eq(SwitchBranch.has(back, "DEVELOP"), true);
     eq(SwitchBranch.has(back, "feature/A"), true);
