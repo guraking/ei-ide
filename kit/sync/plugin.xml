@@ -122,5 +122,8 @@
     <action id="KingGura.SwitchBranch" class="kinggura.sync.SwitchBranch" icon="AllIcons.Vcs.Branch">
       <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="KingGura.MergeRequest"/>
     </action>
+    <action id="KingGura.NewBranch" class="kinggura.sync.SwitchBranch$New" icon="AllIcons.General.Add">
+      <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="KingGura.SwitchBranch"/>
+    </action>
   </actions>
 </idea-plugin>
