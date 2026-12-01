@@ -433,9 +433,21 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
 <section id="find">
   <div class="wrap">
     <h2><span class="no">03</span>기능 찾기 · 메뉴 지도</h2>
-    <p class="lead">Moa IDE 가 더한 기능이 어느 메뉴 · 우클릭 · 창에 있는지 모았습니다. 메뉴 이름은 화면에 보이는 영어 그대로입니다. 우클릭 항목은 쓸 수 있는 파일 · 자리에서만 보입니다. 이름을 알면 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> 로 쳐서 바로 실행할 수도 있습니다.</p>
+    <p class="lead">Moa IDE 가 더한 기능이 어느 메뉴 · 우클릭 · 창에 있는지 모았습니다. 우리 기능은 위 메뉴줄의 <b>Moa</b> 메뉴(Git 과 Window 사이)에 모두 모여 있고, 우클릭 메뉴에서는 <b>Moa ▸</b> 하나에 들어 있습니다. 우클릭 항목은 쓸 수 있는 파일 · 자리에서만 보입니다. 이름을 알면 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> 로 쳐서 바로 실행할 수도 있습니다.</p>
 
-    <h3>위 메뉴줄</h3>
+    <h3>위 메뉴줄 Moa</h3>
+    <table class="keys map">
+      <tr><th>Moa → 묶음</th><th>항목</th></tr>
+      <tr><td>서버</td><td>서버 창 · 보안 메모 창 · API 요청 보내기 · 저장한 API 요청 다시 보내기… · URL 찾기… · 컨트롤러로 가기 · 프로그램 목록을 엑셀로… (<a href="#servers">서버 창</a>)</td></tr>
+      <tr><td>데이터베이스</td><td>데이터베이스 창 · 결과 창 · 코드 흐름 창 · 쿼리 작업대… · 고치기 전 백업 보기… · 바꾼 것 다시 시험… · 느린 곳 찾기 · 호출 흐름 보기 · 바꾸면 영향 보기 · 고치기 전 백업 설정… (<a href="#db">데이터베이스</a>)</td></tr>
+      <tr><td>코드 만들기</td><td>계층 코드 만들기… · 호출 코드 복사 · 동적 조건 만들기… · 페이징 쿼리 만들기 · SELECT 로 resultMap 만들기 · MyBatis 태그 넣기 ▸ · 문자열 SQL 정리… · 칼럼 이름 바꾸기… · DB 바뀐 것 코드에 맞추기… · 기능 묶음 만들기… · JSON 으로 DTO 만들기… · 입력 검증 넣기… · Enum 맞추기 · 주석 만들기 · Swagger 주석 만들기 · 요청 파라미터를 DTO 로 묶기… · 주석 만들기 설정… (<a href="#mybatis">MyBatis</a> · <a href="#code">코드 도구</a>)</td></tr>
+      <tr><td>Git · SVN</td><td>워크스페이스 동기화 · Git Log 창 · 브랜치 머지… · Merge Request 만들기… · 브랜치 바꾸기… · Git 로그인 설정… · 동기화 창 설정… · 커밋 문구 이름표 설정… (<a href="#sync">Git · SVN</a>)</td></tr>
+      <tr><td>작업대</td><td>쿼리 작업대… · 정규식 작업대… · 자바스크립트 작업대…</td></tr>
+      <tr><td>글자 · AI</td><td>카멜 · 파스칼 · 스네이크 · 대문자 스네이크 · AI 설명 · 고치기 · 물어보기…</td></tr>
+    </table>
+    <p>편집기 자리에 맞아야 쓰는 항목(매퍼 문장 위 · 컨트롤러 메서드 위 등)은 편집기에 커서를 두고 Moa 메뉴를 열면 보입니다.</p>
+
+    <h3>위 메뉴줄 (원래 자리)</h3>
     <table class="keys map">
       <tr><th>메뉴 → 항목</th><th>하는 일</th></tr>
       <tr><td>Source → Generate Feature Set…</td><td>테이블 하나로 DTO · 매퍼 · 서비스 · 컨트롤러 한 벌 (<a href="#mybatis">MyBatis</a>)</td></tr>
@@ -448,23 +460,23 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <tr><td>Git → Synchronize Workspace (맨 위)</td><td>Synchronize 창 열기 (<a href="#sync">Git · SVN</a>)</td></tr>
       <tr><td>Git → Merge Branches… (그 아래)</td><td>develop · main 같은 서버 브랜치를 내 개인 브랜치에 머지, 머지 전 미리 보기 (<a href="#sync">Git · SVN</a>)</td></tr>
       <tr><td>Search → Regex Workbench…</td><td>정규식 만들기 · 테스트 (<a href="#regex">코드 도구</a>)</td></tr>
-      <tr><td>Tools → Query Workbench… · JavaScript Workbench…</td><td>고르기만으로 쿼리 만들기 · 자바스크립트 예제 돌려 보기 (<a href="#db">데이터베이스</a> · <a href="#code">코드 도구</a>)</td></tr>
-      <tr><td>Tools → 고치기 전 백업 보기…</td><td>UPDATE · DELETE 전에 남긴 백업으로 되살리기 (<a href="#backup">데이터베이스</a>)</td></tr>
+      <tr><td>Moa → 작업대 → 쿼리 작업대… · 자바스크립트 작업대…</td><td>고르기만으로 쿼리 만들기 · 자바스크립트 예제 돌려 보기 (<a href="#db">데이터베이스</a> · <a href="#code">코드 도구</a>)</td></tr>
+      <tr><td>Moa → 데이터베이스 → 고치기 전 백업 보기…</td><td>UPDATE · DELETE 전에 남긴 백업으로 되살리기 (<a href="#backup">데이터베이스</a>)</td></tr>
       <tr><td>Window → Show View</td><td>아래 「툴 윈도우」 테이블의 창을 다시 열기</td></tr>
     </table>
 
     <h3>프로젝트 트리 우클릭</h3>
     <table class="keys map">
       <tr><th>항목</th><th>하는 일</th></tr>
-      <tr><td>Spring Boot Server ▸ Start Server · Start in Debug · Restart · Stop (맨 위)</td><td>고른 모듈의 스프링 부트 서버. 빌드 파일이 한 단계 아래인 리포지토리 폴더 줄에서도 보입니다 (<a href="#servers">서버 창</a>)</td></tr>
-      <tr><td>Workspace ▸ Module from Existing Sources · Get from Version Control · Create Git Repository · Manage Remotes</td><td>다른 프로젝트 추가 · Git 연결 (<a href="#project">Maven · Gradle</a>)</td></tr>
-      <tr><td>Export Program List to Excel…</td><td>프로그램 목록 엑셀</td></tr>
-      <tr><td>Generate DTO from JSON…</td><td>고른 패키지에 DTO 만들기</td></tr>
+      <tr><td>Moa ▸ 스프링 부트 서버 ▸ 서버 시작 · 디버그로 시작 · 다시 시작 · 멈춤</td><td>고른 모듈의 스프링 부트 서버. 빌드 파일이 한 단계 아래인 리포지토리 폴더 줄에서도 보입니다 (<a href="#servers">서버 창</a>)</td></tr>
+      <tr><td>Moa ▸ 워크스페이스 ▸ Module from Existing Sources · Get from Version Control · Create Git Repository · Manage Remotes</td><td>다른 프로젝트 추가 · Git 연결 (<a href="#project">Maven · Gradle</a>)</td></tr>
+      <tr><td>Moa ▸ 프로그램 목록을 엑셀로…</td><td>프로그램 목록 엑셀</td></tr>
+      <tr><td>Moa ▸ JSON 으로 DTO 만들기…</td><td>고른 패키지에 DTO 만들기</td></tr>
       <tr><td>Git ▸ Synchronize Workspace · Subversion ▸ Synchronize Workspace</td><td>그 리포지토리만 비교하는 Synchronize 창</td></tr>
       <tr><td>Git ▸ Merge Branches…</td><td>그 리포지토리로 역머지 창</td></tr>
       <tr><td>Close Project · Open Project (맨 위, 리포지토리 폴더 줄)</td><td>이클립스처럼 리포지토리 하나만 닫기 · 다시 열기. 닫힌 리포지토리는 인덱스 · 검색 · 컴파일 · 동기화 창 · Git Log 에서 빠지고 트리에 닫힌 아이콘 줄로 남습니다. 파일은 그대로입니다. 빌드 파일이 한 단계 아래에 있는 리포지토리는 리포지토리 폴더 줄에서 닫으면 그 안 모듈이 모두 닫힙니다. 이 리포지토리를 쓰는 다른 Maven 모듈은 닫는 동안 로컬 Maven 리포지토리의 jar 를 씁니다(jar 가 없으면 닫기 전에 묻습니다)</td></tr>
-      <tr><td>Assume Unchanged · No Assume Unchanged (맨 아래)</td><td>내 PC 에서만 고친 파일을 체인지리스트에서 숨기기 · 되돌리기</td></tr>
-      <tr><td>이 PC 에서만 무시 · 이 PC 에서만 무시 풀기 (맨 아래)</td><td>아직 Git 에 안 올린 새 파일 · 폴더를 <code>.git/info/exclude</code> 에 적어 커밋 목록에서 빼기 · 되돌리기. 리포지토리에는 안 올라갑니다</td></tr>
+      <tr><td>Moa ▸ Assume Unchanged · No Assume Unchanged</td><td>내 PC 에서만 고친 파일을 체인지리스트에서 숨기기 · 되돌리기</td></tr>
+      <tr><td>Moa ▸ 이 PC 에서만 무시 · 이 PC 에서만 무시 풀기</td><td>아직 Git 에 안 올린 새 파일 · 폴더를 <code>.git/info/exclude</code> 에 적어 커밋 목록에서 빼기 · 되돌리기. 리포지토리에는 안 올라갑니다</td></tr>
       <tr><td><kbd>F5</kbd> (Reload from Disk)</td><td>고른 프로젝트 · 폴더 · 파일을 디스크에서 다시 읽기</td></tr>
     </table>
 
@@ -472,24 +484,23 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
     <table class="keys map">
       <tr><th>항목 · 보이는 곳</th><th>하는 일</th></tr>
       <tr><td>Run · Run All · Explain Plan · Format SQL · To Upper Case · To Lower Case<br>SQL 콘솔 (맨 위)</td><td>문장 실행 · 전체 실행 · 실행 계획 · 정렬 · 대소문자 (<a href="#db">데이터베이스</a>)</td></tr>
-      <tr><td>Run MyBatis Query · Find Slow Spots · Generate Layer Code… · Copy Call Code · Rename Column… · Generate Dynamic Conditions… · Generate Paging Query · Generate resultMap from SELECT · Insert MyBatis Tag ▸<br>매퍼 XML (맨 위)</td><td>매퍼 문장 실행과 코드 만들기 (<a href="#mybatis">MyBatis</a>)</td></tr>
-      <tr><td>Generate Layer Code…<br>매퍼 인터페이스 메서드</td><td>컨트롤러 · 서비스 · 매퍼 코드</td></tr>
-      <tr><td>Clean Up String SQL…<br>자바</td><td>이어 붙인 문자열 SQL 을 매퍼 문장으로 (<a href="#code">코드 도구</a>)</td></tr>
-      <tr><td>Go to Controller<br>JSP (맨 위)</td><td>그 JSP 를 돌려주는 컨트롤러 메서드로</td></tr>
-      <tr><td>Change Case ▸ Camel · Pascal · Snake · Upper Snake<br>어디서나 (붙여넣기 묶음 아래)</td><td>고른 식별자 표기 바꾸기 (<a href="#extras">메모 · 테마</a>)</td></tr>
-      <tr><td>AI ▸ Explain · Fix · Ask…<br>어디서나 (맨 아래)</td><td>고른 코드를 터미널의 Claude Code 로 (<a href="#servers">서버 창</a>)</td></tr>
-      <tr><td>Bundle Request Parameters into DTO… · Add Input Validation… · Sync Enum<br>컨트롤러 · DTO · enum 안 (맨 아래)</td><td>코드 도구 (<a href="#code">코드 도구</a>)</td></tr>
+      <tr><td>MyBatis 쿼리 실행<br>매퍼 XML (맨 위)</td><td>매퍼 문장 실행 (<a href="#mybatis">MyBatis</a>)</td></tr>
+      <tr><td>Moa ▸ API 요청 보내기 · 컨트롤러로 가기 · 요청 파라미터를 DTO 로 묶기…<br>컨트롤러 메서드 · JSP</td><td>요청 화면 열기 · 그 JSP 를 돌려주는 컨트롤러로 · <code>@RequestParam</code> 묶기 (<a href="#servers">서버 창</a>)</td></tr>
+      <tr><td>Moa ▸ 느린 곳 찾기 · 호출 흐름 보기 · 바꾸면 영향 보기<br>매퍼 XML · 자바</td><td>느린 SQL 자리 · 코드 흐름 창 (<a href="#mybatis">MyBatis</a>)</td></tr>
+      <tr><td>Moa ▸ 계층 코드 만들기… · 호출 코드 복사 · 칼럼 이름 바꾸기… · DB 바뀐 것 코드에 맞추기… · 동적 조건 만들기… · 페이징 쿼리 만들기 · SELECT 로 resultMap 만들기 · MyBatis 태그 넣기 ▸ · 문자열 SQL 정리…<br>매퍼 XML · 매퍼 인터페이스 · 자바</td><td>매퍼 코드 만들기 (<a href="#mybatis">MyBatis</a> · <a href="#code">코드 도구</a>)</td></tr>
+      <tr><td>Moa ▸ 주석 만들기 · Swagger 주석 만들기 · 입력 검증 넣기… · Enum 맞추기<br>자바 · 매퍼 XML · DTO · enum</td><td>코드 도구 (<a href="#code">코드 도구</a>)</td></tr>
+      <tr><td>Moa ▸ 표기법 바꾸기 ▸ · 작업대 ▸ · AI ▸<br>어디서나 (Moa ▸ 맨 아래)</td><td>고른 식별자 표기 바꾸기 · 정규식 · 자바스크립트 · 쿼리 작업대 · 고른 코드를 터미널의 Claude Code 로</td></tr>
     </table>
 
     <h3>콘솔 · 커밋 창 · 탭 우클릭</h3>
     <table class="keys map">
       <tr><th>자리 → 항목</th><th>하는 일</th></tr>
-      <tr><td>실행 · 서버 콘솔 → Run in Database Console · Send to Query Console (맨 위)</td><td>SQL 로그에 값을 채워 실행 · 콘솔로 보내기 (<a href="#mybatis">MyBatis</a>)</td></tr>
-      <tr><td>실행 · 서버 콘솔 → Filter Log (맨 위)</td><td>ERROR · WARN · 글자로 거른 줄 목록 (<a href="#servers">서버 창</a>)</td></tr>
-      <tr><td>실행 · 서버 콘솔 → AI ▸ Find Cause of This Error (맨 아래)</td><td>고른 오류 글을 Claude Code 로</td></tr>
+      <tr><td>실행 · 서버 콘솔 → Moa ▸ 데이터베이스 콘솔에서 실행 · 쿼리 콘솔로 보내기</td><td>SQL 로그에 값을 채워 실행 · 콘솔로 보내기 (<a href="#mybatis">MyBatis</a>)</td></tr>
+      <tr><td>실행 · 서버 콘솔 → Moa ▸ 로그 거르기</td><td>ERROR · WARN · 글자로 거른 줄 목록 (<a href="#servers">서버 창</a>)</td></tr>
+      <tr><td>실행 · 서버 콘솔 → Moa ▸ AI ▸ 이 오류의 원인 찾기</td><td>고른 오류 글을 Claude Code 로</td></tr>
       <tr><td>실행 · 서버 콘솔 → <kbd>Ctrl</kbd>+<kbd>F</kbd> (Find in Console)</td><td>콘솔 출력 검색</td></tr>
-      <tr><td>커밋 창 · 체인지리스트 파일 → Assume Unchanged (맨 아래)</td><td>그 파일을 체인지리스트에서 숨기기</td></tr>
-      <tr><td>커밋 창 · 체인지리스트 새 파일 → 이 PC 에서만 무시 (맨 아래)</td><td>새 파일을 이 PC 에서만 커밋 목록에서 빼기</td></tr>
+      <tr><td>커밋 창 · 체인지리스트 파일 → Moa ▸ Assume Unchanged</td><td>그 파일을 체인지리스트에서 숨기기</td></tr>
+      <tr><td>커밋 창 · 체인지리스트 새 파일 → Moa ▸ 이 PC 에서만 무시</td><td>새 파일을 이 PC 에서만 커밋 목록에서 빼기</td></tr>
       <tr><td>커밋 창 문구 칸 위 → 문구 넣기 (문구 기록 단추 옆)</td><td>체크한 변경을 읽어 무엇을 고쳤는지 메뉴별로 한 줄씩 문구 칸에 넣기. 예: <code>킥오프: 일정 조회 수정, 담당자 저장 추가, 화면 수정</code>. 이름은 메서드 · 클래스 위 한국어 주석 · Swagger 설명 · 화면 맨 위 주석 · 라우터 제목에서 찾고, 없으면 「설정 → 버전 관리 → 커밋 문구 이름표」(kickoff → 킥오프)로 바꿉니다. 이 PC 안에서만 읽습니다</td></tr>
       <tr><td>Result 창 탭 → Compare with Another Result…</td><td>결과 두 개 비교 (<a href="#db">데이터베이스</a>)</td></tr>
     </table>
@@ -842,7 +853,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       </ol>
     </div>
 
-    <h3>API 요청 보내기 · 컨트롤러 우클릭 「Send API Request」</h3>
+    <h3>API 요청 보내기 · 컨트롤러 우클릭 Moa ▸ 「API 요청 보내기」</h3>
     <div class="figure">
       <div>
         <div class="scroll">
@@ -1555,7 +1566,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
     </div>
 
 
-    <h3 id="bench">쿼리 작업대 · Tools → 「Query Workbench…」 · 콘솔 우클릭 「작업대 ▸」</h3>
+    <h3 id="bench">쿼리 작업대 · Moa → 작업대 · 콘솔 우클릭 Moa ▸ 작업대 ▸</h3>
     <p class="lead">SQL 을 잘 몰라도 고르기만으로 쿼리를 만들고, 남이 쓴 쿼리를 쉬운 말로 풀고, 다른 DB 문법으로 바꿉니다. Oracle · PostgreSQL · MySQL 모두 됩니다(MySQL 은 LIKE 를 <code>CONCAT</code>, 끝일 다음 날을 <code>DATE_ADD</code> 로 만듭니다). 마지막에 본 탭으로 열리고, 콘솔에서 문장을 들고 열면 그 접속으로 「쉬운 설명」 탭이 열립니다.</p>
     <div class="cards two">
       <div class="card"><h4>위 줄: 접속 · JOIN 모양 · 값 자리</h4><p>접속 상자는 줄 폭을 다 씁니다. JOIN 모양은 「옛 방식 (+)」 · 「표준 JOIN ON」, 값 자리는 <code>:이름</code> · <code>#{이름}</code>(MyBatis, <code>&lt;</code> · <code>&gt;</code> 가 든 줄은 CDATA 로 감쌈) · 값 그대로. 설명은 마우스를 올리면 나옵니다. PostgreSQL 에서 옛 방식을 고르면 안쪽 조인은 콤마 · WHERE 로, (+) 가 없는 바깥 조인만 LEFT OUTER JOIN 으로 씁니다.</p></div>
@@ -1667,7 +1678,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
       <tr><td><code>#{</code> 코드 컴플리션 · 이동<br>매퍼 XML 문장 안</td><td><code>#{</code> · <code>${</code> 를 치면 parameterType DTO 필드, 없으면 매퍼 메서드 파라미터(<code>@Param</code> 이름 우선)와 bind · foreach 이름이 뜹니다. 이름에서 <kbd>Ctrl</kbd>+클릭 · <kbd>Ctrl</kbd>+<kbd>B</kbd> → 그 필드 · 파라미터로. DTO 에 없는 이름은 경고합니다.</td></tr>
       <tr><td><code>AS</code> 별칭 코드 컴플리션<br>매퍼 XML select 안</td><td><code>AS </code> 를 치면 resultType DTO 필드 가운데 SELECT 에 아직 없는 것이 뜹니다. <code>ORDER_ID</code> 처럼 쳐도 찾고, 필드 이름 그대로 넣습니다.</td></tr>
       <tr><td>Run MyBatis Query <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd><br>매퍼 XML 우클릭 · 문장 옆 ▶</td><td>파라미터를 넣으면 <code>&lt;if&gt;</code> · <code>&lt;foreach&gt;</code> 를 푼 SQL 을 보여 주고 실행해 결과 창에 띄웁니다.</td></tr>
-      <tr><td>Run in Database Console · Send to Query Console<br>실행 · 서버 콘솔 우클릭 맨 위</td><td>MyBatis · log4jdbc 로그의 <code>?</code> 에 값을 채운 SQL 을 바로 실행하거나 콘솔에 붙입니다.</td></tr>
+      <tr><td>Run in Database Console · Send to Query Console<br>실행 · 서버 콘솔 우클릭 Moa ▸</td><td>MyBatis · log4jdbc 로그의 <code>?</code> 에 값을 채운 SQL 을 바로 실행하거나 콘솔에 붙입니다.</td></tr>
       <tr><td>Find Slow Spots<br>매퍼 XML 우클릭</td><td>Run MyBatis Query 와 같은 창에서 값을 받아 그 문장의 느린 단계 · 고칠 법을 결과 창에 보입니다. 실행하지 않습니다.</td></tr>
       <tr><td>Generate Layer Code…<br>매퍼 XML 문장 · 매퍼 메서드 우클릭</td><td>그 문장을 부르는 컨트롤러 · 서비스 · 매퍼 코드, 문장 두 개면 부모-자식 코드를 만듭니다.</td></tr>
       <tr><td>Generate Mapper Skeleton · Generate Feature Set…<br>데이터베이스 창 테이블 우클릭 · Source 메뉴</td><td>테이블 하나로 매퍼 XML · 인터페이스(뼈대), 또는 DTO · 매퍼 · 서비스 · 컨트롤러 한 벌을 만듭니다.</td></tr>
@@ -1697,7 +1708,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
     </div>
 
     <h3>매퍼 XML 우클릭 메뉴 · 무엇을 더할 수 있나</h3>
-    <p class="lead">매퍼 XML 의 select · insert · update · delete 문장 안에서 우클릭하면 맨 위에 MyBatis 항목이 모여 나옵니다. 문장 밖이면 쓸 수 없는 항목은 숨습니다(페이징 · resultMap 은 select 안에서만).</p>
+    <p class="lead">매퍼 XML 의 select · insert · update · delete 문장 안에서 우클릭하면 맨 위에 MyBatis 쿼리 실행이, Moa ▸ 안에 나머지 MyBatis 항목이 모여 나옵니다. 문장 밖이면 쓸 수 없는 항목은 숨습니다(페이징 · resultMap 은 select 안에서만).</p>
     <div class="figure">
       <div>
         <div class="scroll">
@@ -1969,7 +1980,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
       <tr><td>매퍼에 이 필드 넣기<br>DTO 필드에서 전구(<kbd>Alt</kbd>+<kbd>Enter</kbd>)</td><td>DTO 에 필드를 더했는데 같은 이름 칼럼이 DB 에 있으면, 그 DTO 를 쓰는 매퍼의 INSERT · UPDATE · SELECT · resultMap 에 넣을 곳을 같은 미리보기로 보여 줍니다. DB 를 부르지 않고 이미 읽어 둔 칼럼 목록만 봅니다.</td></tr>
       <tr><td>고치기 전과 비교<br>MyBatis 쿼리 실행 창 단추</td><td>매퍼 SELECT 를 고친 뒤 누르면 마지막 커밋의 SQL 과 지금 SQL 을 창에 넣은 값 · 접속으로 둘 다 돌려 결과 비교 창(행 수 · 바뀐 행 · 한쪽에만 있는 행)으로 보여 줍니다. Git · SVN 모두 됩니다. SELECT 만 돌리고, <code>FOR UPDATE</code> 처럼 잠그는 문장은 돌리지 않습니다.</td></tr>
       <tr><td>API 요청 저장 · 다시 보내기<br>API 요청 탭 「다시 보내기…」 · Tools → 「저장한 API 요청 다시 보내기…」</td><td>API 요청 탭에서 보내면 넣은 값과 응답이 저장되고, 다음에 그 컨트롤러에서 탭을 열면 그 값으로 채워집니다(「처음 시험 값으로」로 되돌림). 다시 보내기 창은 저장한 요청을 한꺼번에 보내 「같음 · 상태 바뀜 200 → 500 · 본문 바뀜 · 실패」를 보여 주고, 두 번 누르면 저장한 응답과 이번 응답을 나란히 견줍니다. GET 만 처음부터 체크되고 POST · PUT · DELETE 는 데이터를 바꿀 수 있어 꺼져 있습니다. 비밀번호 · 토큰처럼 보이는 값은 프로젝트 설정 파일이 아니라 IDE 비밀번호 저장소에 둡니다.</td></tr>
-      <tr><td>바꾼 것 다시 시험<br>Git 메뉴 · 커밋 창 툴바 · 커밋 창 우클릭</td><td>커밋하지 않은 변경(저장 안 한 에디터 글 포함)에서 바뀐 매퍼 문장과 자바 메서드를 찾고, 거기서 닿는 API(「바꾸면 영향」과 같은 찾기)를 모읍니다. 바뀐 SELECT 는 「고치기 전과 비교」, 닿는 API 는 저장한 요청 다시 보내기로 한 번에 돌려 달라진 것만 짚습니다. 저장한 요청이 없는 API 는 「API 요청 보내기로 한 번 보내 두세요」로 나옵니다.</td></tr>
+      <tr><td>바꾼 것 다시 시험<br>Git 메뉴 · Moa → 데이터베이스 · 커밋 창 툴바 · 커밋 창 우클릭 Moa ▸</td><td>커밋하지 않은 변경(저장 안 한 에디터 글 포함)에서 바뀐 매퍼 문장과 자바 메서드를 찾고, 거기서 닿는 API(「바꾸면 영향」과 같은 찾기)를 모읍니다. 바뀐 SELECT 는 「고치기 전과 비교」, 닿는 API 는 저장한 요청 다시 보내기로 한 번에 돌려 달라진 것만 짚습니다. 저장한 요청이 없는 API 는 「API 요청 보내기로 한 번 보내 두세요」로 나옵니다.</td></tr>
     </table>
     <p class="lead" style="margin-top:18px">못 하는 것: <code>&lt;trim&gt;</code> 으로 만드는 동적 INSERT · UPDATE, MERGE, 여러 줄 <code>&lt;if&gt;</code> 덩이, UNION 은 「직접 고치세요」로만 알립니다. 다시 시험은 이 PC 의 쿠키 세션을 쓰므로 IDE 를 다시 켠 뒤에는 로그인 요청을 먼저 한 번 보내야 할 수 있습니다.</p>
   </div>
@@ -2102,7 +2113,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
     <p class="lead" style="margin-top:18px">커서를 SQL 문자열 위에 두고 우클릭합니다. <code>dto.getUserId()</code> 는 <code>#{userId}</code> 로 바꾸고, 문장 종류(select · insert · update · delete)는 SQL 첫 낱말로 정합니다. 부등호가 있으면 CDATA 로 감쌉니다. 자바 코드는 바꾸지 않고 창에서 보여 주고 복사만 합니다.</p>
 
 
-    <h3 id="regex">정규식 작업대 · Search → 「Regex Workbench…」 · 에디터 우클릭 「작업대 ▸」</h3>
+    <h3 id="regex">정규식 작업대 · Search · Moa → 작업대 · 에디터 우클릭 Moa ▸ 작업대 ▸</h3>
     <p class="lead">정규식을 외우지 않아도 단추 · 질문 · 예시로 만들고, 테스트 글에 바로 맞춰 보고, 코드에 붙일 글로 복사합니다. 에디터에서 글을 골라 열면 그 글이 테스트 글이 되고, .js · .ts · .vue · .html · .jsp 에서 열면 JavaScript, 그 밖은 Java 문법으로 열립니다. 창 글은 IDE 언어와 상관없이 한국어입니다.</p>
     <div class="figure wide">
       <div>
@@ -2147,7 +2158,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
       <div class="card"><h4>직접 만들기</h4><p>정규식을 치지 않고 조각을 쌓습니다. ＋ 조각(종류에서 고르기 · 정해진 낱말 · 아무 글자 · 이 글자 빼고) · ＋ 묶음(차례로 · 그중 하나)에 몇 번 · 가능한 짧게 · 값 꺼내기(그룹) · 앞에/뒤에 조건을 정합니다. 고칠 점은 빨간 글로 알립니다.</p></div>
     </div>
 
-    <h3 id="jsbench">자바스크립트 작업대 · Tools → 「JavaScript Workbench…」 · 에디터 우클릭 「작업대 ▸」</h3>
+    <h3 id="jsbench">자바스크립트 작업대 · Moa → 작업대 · 에디터 우클릭 Moa ▸ 작업대 ▸</h3>
     <p class="lead">실무 예제 505개를 고르면 바로 돌려 결과를 보여 주고, 고쳐서 다시 돌려 봅니다. 설치본에 든 Node.js 로 돌리므로 인터넷이 없는 PC 에서도 됩니다. 에디터에서 코드를 골라 열면 그 코드가 들어가고, .ts 파일에서 열면 TypeScript 로 엽니다. 에디터 우클릭 「작업대 ▸」 에 쿼리 작업대(DB 콘솔에서만) · 정규식 작업대 · 자바스크립트 작업대가 모여 있습니다.</p>
     <div class="cards two">
       <div class="card"><h4>왼쪽: 예제 · 고르기로 만들기</h4><p><b>예제</b>: 부품 목록 · APQP 일정 · 이슈 · 결재 · 공통코드 · 그리드 저장처럼 실제 업무 화면 데이터로 만든 42묶음. 넣기 · 빼기 · 찾기 · 바꾸기, 그리드 저장, 중복 처리, 두 목록 비교, 묶기 · 집계, 날짜 · 일정, 금액, API 응답 가공, 조회 조건, 트리 · BOM, 엑셀 업로드, 입력 검증, 품질 · 검사, 생산 · 구매 · 재고 등이 있습니다. 맨 앞 묶음은 맨 위 변수(품번 등)만 바꿔 돌려 봅니다. 찾기 칸에 낱말을 치면 거릅니다. 화면(Vue · React) 예제는 같은 일을 Vue 3 와 React 로 짝지어 두었고, axios · 브라우저 예제와 함께 「화면 전용」 이라 복사해서 씁니다. 정규식 예제는 정규식 작업대에 있습니다. <b>고르기로 만들기</b>: 먼저 가운데 입력 데이터에 엑셀 테이블이나 JSON 배열을 붙여 넣으면 칸 이름이 채워집니다. 칸을 골라 거르기 → 중복 빼기 → 묶기 · 집계 → 정렬 → 앞에서 몇 개 코드를 만들고 바로 돌립니다. 데이터를 바꿔 없어진 칸은 「(안 씀)」 으로 돌아갑니다. 묶을 칸만 고르면 개수를 세고, 묶으면 정렬 칸 목록이 묶은 칸 · 집계 칸으로 바뀝니다. 집계할 칸이 빠졌거나 「보다 큼」 에 숫자가 아닌 값을 넣으면 만들지 않고 까닭을 보입니다.</p></div>
@@ -2157,7 +2168,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
     </div>
 
 
-    <h3>표기법 바꾸기 · 에디터 우클릭 「Change Case ▸」</h3>
+    <h3>표기법 바꾸기 · 에디터 우클릭 Moa ▸ 표기법 바꾸기 ▸</h3>
     <table class="keys">
       <tr><th>메뉴</th><th>user_name 을 고르고 누르면</th></tr>
       <tr><td>Camel (userName)</td><td><code>userName</code> · 자바 필드 · 변수</td></tr>
@@ -2180,7 +2191,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
       <tr><td>테마 Moa Graphite · Moa White<br>Settings → Appearance → Theme</td><td>Moa Graphite(기본, 회색 판 · 흰 글자 · 회색 선택 줄)와 Moa White(흰 에디터 · 연회색 창 · 회색 선택 줄). 선택 줄은 회색으로 두고 탭 밑줄 · 입력 칸 테두리 · 주 단추만 파란 강조색을 쓴 글자 대비가 높은 테마이고, 에디터 색도 테마와 같은 이름으로 따라 바뀝니다. 코드 색은 둘 다 키워드 파랑 · 문자열 초록 · 숫자 주황 · 클래스 청록 · 함수 노랑(밝게는 갈색) · 변수 연보라(밝게는 보라) · @애너테이션 황토.</td></tr>
       <tr><td>테마 Moa Dusk · Steel · Ember · Ink · Slate<br>Settings → Appearance → Theme</td><td>판 색과 코드 색이 다른 테마 다섯. 어둡게 넷: Moa Dusk(남보라 저녁 판 · 보라 키워드 · 하늘색 함수) · Moa Steel(강철 회색 판 · 파랑 키워드 · 주황 함수) · Moa Ember(따뜻한 숯 판 · 금빛 키워드 · 하늘색 함수) · Moa Ink(먹빛 남색 판 · 파랑 키워드 · 살구색 함수). 밝게 하나: Moa Slate(푸른 회색 밝은 판 · 파랑 키워드 · 보라 함수). 선택 줄 · 오류 · 경고 · 바뀐 줄 표시는 Moa Graphite · Moa White 와 같은 방식이고, 에디터 색도 테마와 같은 이름으로 따라 바뀝니다.</td></tr>
       <tr><td>새 판 알림<br>IDE 를 켤 때</td><td>이 리포지토리의 최신 릴리스를 보고 새 판이 있으면 오른쪽 아래에 「지금 업데이트」 풍선이 뜹니다. 누르면 설치 파일을 받고, IDE 를 닫은 뒤 설치 화면이 뜹니다. JetBrains 서버에는 묻지 않습니다.</td></tr>
-      <tr><td>Change Case ▸<br>에디터 우클릭 붙여넣기 묶음 아래</td><td>고른 글 안의 식별자를 Camel(userName) · Pascal(UserName) · Snake(user_name) · Upper Snake(USER_NAME) 로. 문자열 · 주석 · 키워드 · 타입 이름은 둡니다.</td></tr>
+      <tr><td>Change Case ▸<br>에디터 우클릭 Moa ▸</td><td>고른 글 안의 식별자를 Camel(userName) · Pascal(UserName) · Snake(user_name) · Upper Snake(USER_NAME) 로. 문자열 · 주석 · 키워드 · 타입 이름은 둡니다.</td></tr>
       <tr><td>메뉴 · 폴더 · 파일 아이콘</td><td>아이콘이 없던 메뉴 · 우클릭 항목, 이름으로 고른 폴더 · 패키지(mapper · controller · service · dto …), 매퍼 XML · application.yml · 엑셀 · 한글 같은 파일에 아이콘이 붙습니다.</td></tr>
       <tr><td>바뀐 폴더 색<br>프로젝트 트리</td><td>바뀐 파일 · 새 파일이 아래에 있는 폴더 · 패키지는 이름과 아이콘이 그 색으로 칠해집니다.</td></tr>
     </table>

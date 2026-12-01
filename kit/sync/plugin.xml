@@ -69,18 +69,18 @@
   </applicationListeners>
 
   <actions>
-    <!-- 커밋 창 · 변경 목록 우클릭에도 동기화 창과 같은 「Assume Unchanged」 를 둔다. -->
+    <!-- 커밋 창 · 변경 목록 우클릭 Moa ▸ 에도 동기화 창과 같은 「Assume Unchanged」 를 둔다. -->
     <action id="KingGura.AssumeUnchanged" class="kinggura.sync.AssumeUnchangedAction" icon="/icons/ei/assumeUnchanged.svg">
-      <add-to-group group-id="ChangesViewPopupMenu" anchor="last"/>
+      <add-to-group group-id="KG.MoaChangesPopup" anchor="first"/>
       <!-- 스테이징을 켜면 커밋 창이 Staged · Unstaged 목록으로 바뀌고 우클릭 메뉴도 이 묶음을 쓴다. -->
       <add-to-group group-id="Git.Stage.Tree.Menu" anchor="last"/>
     </action>
     <!-- 아직 Git 에 올리지 않은 새 파일 · 폴더를 .git/info/exclude 에 적어 이 PC 에서만 커밋 목록에서 뺀다(Assume Unchanged 는 추적 중인 파일에만 걸린다). -->
     <action id="KingGura.LocalExclude" class="kinggura.sync.LocalExcludeAction">
-      <add-to-group group-id="ChangesViewPopupMenu" anchor="last"/>
+      <add-to-group group-id="KG.MoaChangesPopup" anchor="after" relative-to-action="KingGura.AssumeUnchanged"/>
       <add-to-group group-id="Git.Stage.Tree.Menu" anchor="last"/>
     </action>
-    <!-- 프로젝트 트리에서 고른 파일에도 모른 척하기 · 풀기. 모른 척 중인 파일은 변경 목록에 안 뜨므로 풀기는 여기와 동기화 창에 둔다. -->
+    <!-- 프로젝트 트리 우클릭 Moa ▸ 에서 고른 파일에도 모른 척하기 · 풀기. 모른 척 중인 파일은 변경 목록에 안 뜨므로 풀기는 여기와 동기화 창에 둔다. -->
     <group id="KingGura.AssumeGroup">
       <separator/>
       <reference ref="KingGura.AssumeUnchanged"/>
@@ -88,7 +88,7 @@
       <reference ref="KingGura.LocalExclude"/>
       <action id="KingGura.LocalExclude.Undo" class="kinggura.sync.LocalExcludeAction$Undo"/>
       <separator/>
-      <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+      <add-to-group group-id="KG.MoaProjectPopup" anchor="last"/>
     </group>
     <!-- 이클립스 Close Project · Open Project: 저장소 하나만 내리고 다시 올린다. -->
     <!-- 우클릭 메뉴 맨 위(Sync Project 위). 다른 플러그인이 first 로 넣는 항목보다 위에 두려고 CloseRepoAction$MenuFirst 가 넣는다. -->
@@ -122,5 +122,20 @@
     <action id="KingGura.SwitchBranch" class="kinggura.sync.SwitchBranch" icon="AllIcons.Vcs.Branch">
       <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="KingGura.MergeRequest"/>
     </action>
+
+    <!-- 주 메뉴 Moa(kit/menu) › Git · SVN: 데이터베이스 · 코드 만들기(ei-db) 다음. Git 메뉴의 같은 항목은 그대로 둔다. -->
+    <group id="KingGura.MoaGit" popup="true">
+      <reference ref="KingGura.SynchronizeWorkspace"/>
+      <action id="KingGura.MoaHistoryWindow" class="kinggura.sync.MoaMenu$HistoryWindow" icon="AllIcons.Vcs.History"/>
+      <separator/>
+      <reference ref="KingGura.ReverseMerge"/>
+      <reference ref="KingGura.MergeRequest"/>
+      <reference ref="KingGura.SwitchBranch"/>
+      <separator/>
+      <action id="KingGura.MoaGitLoginSettings" class="kinggura.sync.MoaMenu$GitLoginPage" icon="AllIcons.General.Settings"/>
+      <action id="KingGura.MoaSyncSettings" class="kinggura.sync.MoaMenu$SyncPage" icon="AllIcons.General.Settings"/>
+      <action id="KingGura.MoaCommitNamesSettings" class="kinggura.sync.MoaMenu$CommitNamesPage" icon="AllIcons.General.Settings"/>
+      <add-to-group group-id="KG.MoaMenu" anchor="after" relative-to-action="EiDb.MoaCode"/>
+    </group>
   </actions>
 </idea-plugin>

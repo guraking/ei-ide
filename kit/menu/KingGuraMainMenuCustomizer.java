@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * 주 메뉴를 이클립스 순서로 다시 세운다.
- * File · Edit · Source · Refactor · Navigate · Search · Project · Run · (그 밖의 메뉴) · Window · Help
+ * File · Edit · Source · Refactor · Navigate · Search · Project · Run · (그 밖의 메뉴) · Moa · Window · Help
  *
  * View · Code · Build · Tools 메뉴는 주 메뉴에서만 빼고 동작 자체는 등록된 채로 둔다.
  * 그 안의 항목은 Source · Project · Window 메뉴에서 다시 참조하거나, Find Action 으로 계속 쓸 수 있다.
@@ -32,7 +32,10 @@ final class KingGuraMainMenuCustomizer implements ActionConfigurationCustomizer,
   private static final List<String> HEAD = List.of(
     "FileMenu", "EditMenu", "KG.SourceMenu", "RefactoringMenu", "GoToMenu", "KG.SearchMenu", "KG.ProjectMenu", "RunMenu");
   private static final Set<String> HIDDEN = Set.of("ViewMenu", "CodeMenu", "BuildMenu", "ToolsMenu");
-  private static final List<String> TAIL = List.of("WindowMenu", "HelpMenu");
+  private static final List<String> TAIL = List.of("KG.MoaMenu", "WindowMenu", "HelpMenu");
+  /** 우클릭 메뉴의 Moa ▸ 묶음(kit/menu/apply_menu.py). 그 자리에 보일 항목이 없으면 묶음째 숨긴다. */
+  private static final List<String> MOA_POPUPS = List.of(
+    "KG.MoaEditorPopup", "KG.MoaProjectPopup", "KG.MoaConsolePopup", "KG.MoaChangesPopup");
   /** 저장소 폴더를 알아보는 VCS 관리 폴더 이름(Git · SVN). */
   private static final List<String> REPO_DIRS = List.of(".git", ".svn");
 
@@ -61,6 +64,13 @@ final class KingGuraMainMenuCustomizer implements ActionConfigurationCustomizer,
     AnAction navigate = actionManager.getAction("GoToMenu");
     if (navigate != null) {
       navigate.getTemplatePresentation().setText("_Navigate");
+    }
+
+    for (String id : MOA_POPUPS) {
+      AnAction popup = actionManager.getAction(id);
+      if (popup != null) {
+        popup.getTemplatePresentation().setHideGroupIfEmpty(true);
+      }
     }
 
     addProjectRefreshToTreePopup(actionManager);
