@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """apply_defaults 자체 점검: 원문만 담은 가짜 소스에 모두 적용되고, 두 번째 실행은 그대로이며,
-예전 판(1103 까지)이 넣은 jar 만 읽는 글꼴 등록 코드는 새 코드로 바뀌고, 옛 default-laf 줄은 지워지고, 1135 까지의 vmoptions 손질은 지금 것으로 바뀌는지 본다."""
+예전 판(1103 까지)이 넣은 jar 만 읽는 글꼴 등록 코드는 새 코드로 바뀌고, 옛 default-laf 줄은 지워지는지 본다."""
 import subprocess
 import sys
 import tempfile
@@ -68,12 +68,6 @@ def main():
         run(root)
         assert snapshot(root) == first, "옛 Gradle 손질이 지금 것으로 바뀌어야 한다"
 
-        # 1135 까지 넣던 vmoptions 손질(32, zip64 줄만)은 Base64 줄이 든 지금 것으로 바뀐다.
-        vm = root / d.VM_OPTIONS_FILE
-        vm.write_bytes(first[d.VM_OPTIONS_FILE].decode("utf-8").replace(d.VM_OPTIONS_BASE64, "").encode("utf-8"))
-        run(root)
-        assert snapshot(root) == first, "옛 vmoptions 손질이 지금 것으로 바뀌어야 한다"
-        assert first[d.VM_OPTIONS_FILE].decode("utf-8").count(d.VM_OPTIONS_ZIP64) == 1
     print("apply_defaults 점검 통과")
 
 

@@ -13,8 +13,8 @@ setlocal
 set "HERE=%~dp0"
 set "DEST=%APPDATA%\JetBrains\MoaIDE2026.3\plugins"
 set "SRC=%HERE%plugins"
-set "CC_ZIP=https://plugins.jetbrains.com/pluginManager?action=download&id=com.anthropic.code.plugin&build=IC-263.7307.200"
-set "OD_ZIP=https://plugins.jetbrains.com/pluginManager?action=download&id=com.markskelton.one-dark-theme&build=IC-263.7307.200"
+set "CC_ZIP=https://plugins.jetbrains.com/pluginManager?action=download&id=com.anthropic.code.plugin&build=IC-263.8311.190"
+set "OD_ZIP=https://plugins.jetbrains.com/pluginManager?action=download&id=com.markskelton.one-dark-theme&build=IC-263.8311.190"
 
 tasklist /fi "imagename eq idea64.exe" | find /i "idea64.exe" >nul && (
   echo Moa IDE 를 먼저 종료한 뒤 다시 실행하세요.

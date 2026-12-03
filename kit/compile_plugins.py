@@ -33,7 +33,7 @@ from check_update import (KIT, ROOT, JAVA_RELEASE, PLUGIN_SOURCES, MIXED_CHECK_S
                           platform_jars, prefix)
 
 DIST_DIRS = [ROOT / "intellij-community/out/idea-ce/dist.all", ROOT / "intellij-community/out/idea-ce/dist.win.x64"]
-# 지난 빌드의 판 번호가 적힌 파일(「IC-263.7307.N」 꼴).
+# 지난 빌드의 판 번호가 적힌 파일(「IC-263.8311.N」 꼴).
 DIST_BUILD_FILE = DIST_DIRS[0] / "build.txt"
 WORK = ROOT / "tmpjars" / "compile"
 # 플러그인 → jar 에 그대로 넣을 리소스 폴더.
@@ -74,7 +74,7 @@ CLASS_ATTRS = ("implementation", "class", "instance", "serviceImplementation", "
 OUR_CLASS = re.compile(r"(?:local|ei|kinggura)\.[\w.$]+")
 ICON_ATTR = "icon"
 # jar 의 plugin.xml 에 넣는 판(묶은 때 「년.월일.시분」). 같은 id 가 본체와 설정 폴더 plugins 에 함께 있으면 IntelliJ 는 판이 높은 쪽을 띄우고,
-# 판이 없으면 IDE 판(263.7307.N)으로 보아 같을 때 먼저 찾은 설정 폴더 쪽을 띄운다. 묶은 때를 판으로 쓰면 언제나 나중에 묶은 jar 가 뜬다.
+# 판이 없으면 IDE 판(263.8311.N)으로 보아 같을 때 먼저 찾은 설정 폴더 쪽을 띄운다. 묶은 때를 판으로 쓰면 언제나 나중에 묶은 jar 가 뜬다.
 VERSION_STAMP = time.strftime("%Y.%m%d.%H%M")
 ID_END = "</id>"
 # 플러그인 하나의 점검을 동시에 돌릴 JVM 수. 플러그인 셋이 함께 돌므로 코어 수를 나눠 쓴다.
