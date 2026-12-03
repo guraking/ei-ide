@@ -56,7 +56,7 @@ set "SKIP=maven_artifacts,sources_archive,search_index,cross_platform_dist,doc_a
 if not exist logs mkdir logs
 set "LOG=%CD%\logs\build-windows.log"
 
-rem 판 번호 마지막 자리 N(263.7307.N)은 GitHub 마지막 릴리스 번호와 이 PC 의 build-number.txt 가운데 큰 쪽에 1 을 더한다.
+rem 판 번호 마지막 자리 N(263.8311.N)은 GitHub 마지막 릴리스 번호와 이 PC 의 build-number.txt 가운데 큰 쪽에 1 을 더한다.
 rem 데스크탑 · 노트북 어느 쪽에서 빌드해도 다른 PC 가 올린 릴리스 다음 번호가 된다. build-number.txt 는 빌드가 성공했을 때만 올린다(멈추거나 실패한 빌드는 번호를 쓰지 않는다).
 set "LAST=0"
 if exist build-number.txt set /p LAST=<build-number.txt
@@ -68,7 +68,7 @@ if %REL%==0 echo GitHub 마지막 릴리스 번호를 읽지 못해 이 PC 의 build-number.txt
 set /a N=LAST
 if %REL% GTR %N% set /a N=REL
 set /a N+=1
-set "BUILD_NUMBER=263.7307.%N%"
+set "BUILD_NUMBER=263.8311.%N%"
 echo 판 번호: %BUILD_NUMBER%
 echo 빌드를 시작합니다. 기록: %LOG%
 

@@ -1,11 +1,11 @@
 @echo off
 chcp 949 >nul
 rem 위 줄: 이전 실행에서 바뀐 코드 페이지가 남아 있어도 아래 한글 줄을 바르게 읽도록, 한글이 나오기 전에 949 로 맞춘다.
-rem KingGura IDE 소스 받기. 2026.3 과 같은 태그로 intellij-community 와 android 모듈을 받는다.
+rem KingGura IDE 소스 받기. 2026.3.1 과 같은 태그로 intellij-community 와 android 모듈을 받는다.
 rem 이미 받은 것이 있으면 건너뛴다. 10~30분 걸린다.
 setlocal
 cd /d "%~dp0"
-set "TAG=idea/263.7307.200"
+set "TAG=idea/263.8311.190"
 
 where git >nul 2>nul || (
     echo git 이 없습니다. https://git-scm.com 에서 설치한 뒤 다시 실행하세요.

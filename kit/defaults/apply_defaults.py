@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from customize import SLIM_REMOVE  # noqa: E402
 from patchlib import apply_edits  # noqa: E402
 
-# (파일, 바꿀 원문, 바꿀 내용). 원문은 2026.3(263.7307.200) 소스에서 정확히 한 번 나오는 것만 쓴다.
+# (파일, 바꿀 원문, 바꿀 내용). 원문은 2026.3.1(263.8311.190) 소스에서 정확히 한 번 나오는 것만 쓴다.
 BUTTON_UI_FILE = "platform/platform-impl/src/com/intellij/ide/ui/laf/darcula/ui/DarculaButtonUI.java"
 DEFAULT_LAF_FILE = "community-resources/resources/idea/IdeaApplicationInfo.xml"
 DEFAULT_LAF_LINE = '  <default-laf dark="Moa Graphite"/>\n'
@@ -269,17 +269,15 @@ GRADLE_HOME_EDIT = GRADLE_HOME_1114.replace(
     "    }\n")
 assert GRADLE_HOME_EDIT != GRADLE_HOME_1114
 # 예전 판이 넣은 수정 → 원문. 값만 바뀐 수정은 이미 손질된 소스에서 원문을 못 찾으므로, 읽은 뒤 먼저 원문으로 되돌린다.
-# 32) 설치본 vmoptions 를 만드는 곳. 1135 까지는 zip64 줄만 넣었으므로, 그 손질이 든 소스는 원문으로 되돌린 뒤 다시 넣는다.
-#     Base64 줄을 zip64 줄 앞에 두어, 지금 손질이 든 소스에는 옛 손질(원문 바로 뒤 zip64)이 보이지 않게 한다.
-VM_OPTIONS_FILE = "platform/build-scripts/src/org/jetbrains/intellij/build/impl/VmOptionsGenerator.kt"
-VM_OPTIONS_ANCHOR = '  "-Djava.util.zip.use.nio.for.zip.file.access=true", // IJPL-149160\n'
-VM_OPTIONS_ZIP64 = '  "-Djdk.util.zip.disableZip64ExtraFieldValidation=true", // Moa IDE: 예전 도구로 묶은 jar 도 연다\n'
-VM_OPTIONS_BASE64 = '  "-XX:-UseBASE64Intrinsics", // Moa IDE: CVE-2026-114938(Java4Shell), AVX-512 VBMI CPU 의 Base64 내장 루틴을 끈다\n'
+# 32) 모든 제품 vmoptions 에 들어가는 공통 줄 목록. 빌드가 이 파일을 읽어 설치본 vmoptions 를 만든다(# 줄 · 빈 줄은 건너뜀).
+VM_OPTIONS_FILE = "bin/common.vmoptions"
+VM_OPTIONS_ANCHOR = "-Djava.util.zip.use.nio.for.zip.file.access=true\n"
+VM_OPTIONS_ZIP64 = "# Moa IDE: 예전 도구로 묶은 jar 도 연다\n-Djdk.util.zip.disableZip64ExtraFieldValidation=true\n"
+VM_OPTIONS_BASE64 = "# Moa IDE: CVE-2026-114938(Java4Shell), AVX-512 VBMI CPU 의 Base64 내장 루틴을 끈다\n-XX:-UseBASE64Intrinsics\n"
 
 OLD_EDITS = {FONT_SERVICE_FILE: [(FONT_REGISTER_JAR_ONLY + FONT_ANCHOR, FONT_ANCHOR)],
              AUTOLINK_FILE: [(AUTOLINK_DEPTH2, AUTOLINK_ORIGINAL)],
-             GRADLE_SETTINGS_FILE: [(GRADLE_HOME_1106, GRADLE_HOME_ORIGINAL), (GRADLE_HOME_1114, GRADLE_HOME_ORIGINAL)],
-             VM_OPTIONS_FILE: [(VM_OPTIONS_ANCHOR + VM_OPTIONS_ZIP64, VM_OPTIONS_ANCHOR)]}
+             GRADLE_SETTINGS_FILE: [(GRADLE_HOME_1106, GRADLE_HOME_ORIGINAL), (GRADLE_HOME_1114, GRADLE_HOME_ORIGINAL)]}
 # 수정 전에 지울 옛 줄: 파일 → 줄 정규식. 지금 넣을 줄과 같은 줄은 남긴다.
 STALE_LINES = {DEFAULT_LAF_FILE: re.compile(r'^ *<default-laf [^\n]*/>\n', re.M)}
 

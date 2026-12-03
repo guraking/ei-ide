@@ -1,6 +1,6 @@
 # Moa IDE — 작업 안내 (Claude 용)
 
-인텔리제이 커뮤니티 2026.3(태그 `idea/263.7307.200`)을 바탕으로 이클립스 흐름을 얹은 개인 IDE.
+인텔리제이 커뮤니티 2026.3.1(태그 `idea/263.8311.190`)을 바탕으로 이클립스 흐름을 얹은 개인 IDE.
 지금 상태 · 다음 할 일은 `진행상황.md`, 바뀐 내용은 `수정내역.md`, 사용법은 `README.md` · `docs/index.html`.
 
 ## 폴더
@@ -81,7 +81,7 @@ kit\brand\apply_brand.bat
 python kit\compile_plugins.py
 build-windows.bat
 ```
-- 판 번호 `263.7307.N`, N 은 GitHub 마지막 릴리스 번호와 이 PC 의 `build-number.txt` 중 큰 쪽 + 1(1000 이상, 성공한 빌드만 기록). 노트북에서 빌드하는 법은 `docs/노트북-빌드.md`. 결과 `release\moaide-263.7307.N.exe`, 끝나면 GitHub 릴리스로 올림.
+- 판 번호 `263.8311.N`, N 은 GitHub 마지막 릴리스 번호와 이 PC 의 `build-number.txt` 중 큰 쪽 + 1(1000 이상, 성공한 빌드만 기록). 노트북에서 빌드하는 법은 `docs/노트북-빌드.md`. 결과 `release\moaide-263.8311.N.exe`, 끝나면 GitHub 릴리스로 올림.
 - 커뮤니티 새 판: `python kit\check_update.py` (새 소스를 `intellij-community-new` 에 받아 kit 적용 · 플러그인 컴파일 · 판 번호 박힌 곳 보고).
   판을 올리면 `get-source.bat` 의 TAG · `build-windows.bat` 의 판 번호 앞자리를 바꾸고, 옛 `intellij-community` 폴더는 이름을 바꿔 둔 뒤 새로 받는다(`get-source.bat` 은 다른 판 폴더가 있으면 멈춘다).
   글이 맞아 손질이 들어가도 컴파일이 깨질 수 있다(옮겨진 클래스 · 빠진 import). 손질이 넣는 이름을 새 소스에서 하나씩 확인한다.
