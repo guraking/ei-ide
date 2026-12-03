@@ -63,8 +63,25 @@ public class SyncCheck {
     // 대소문자만 다른 경로: 윈도우(대소문자 안 가림)에서는 같은 파일이라 충돌, 리눅스에서는 따로.
     List<SyncPanel.Change> ci = SyncPanel.merge(r, java.util.Map.of("Foo.vue", "M"), java.util.Map.of("foo.vue", "R"), Set.of(), false);
     eq(ci.size(), 1);
-    eq(ci.get(0).kind(), SyncPanel.Kind.CONFLICT);
+    eq(ci.get(0).kind(), SyncPanel.Kind.BOTH);
     eq(SyncPanel.merge(r, java.util.Map.of("Foo.vue", "M"), java.util.Map.of("foo.vue", "R"), Set.of(), true).size(), 2);
+    // 충돌 표시가 남은 파일은 들어올 변경이 있어도 풀지 않은 충돌, 들어올 변경 없이 충돌만 남아도 풀지 않은 충돌.
+    List<SyncPanel.Change> un = SyncPanel.merge(r, java.util.Map.of("a.txt", "M"), java.util.Map.of("a.txt", "M"), Set.of("a.txt", "b.txt"), true);
+    eq(un.size(), 2);
+    eq(un.get(0).kind(), SyncPanel.Kind.UNRESOLVED);
+    eq(un.get(1).kind(), SyncPanel.Kind.UNRESOLVED);
+    // 양쪽에서 모두 지운 충돌(git ls-files -u 에 stage 1 만)만 지운 채 푼다. 한쪽이라도 남겼으면(stage 2 · 3) 아니다.
+    eq(ConflictResolve.bothDeleted("100644 0123abc 1\ta.txt\n"), true);
+    eq(ConflictResolve.bothDeleted("100644 0123abc 1\ta.txt\n100644 4567def 3\ta.txt\n"), false);
+    eq(ConflictResolve.bothDeleted("100644 0123abc 2\ta.txt\n"), false);
+    eq(ConflictResolve.bothDeleted(""), false);
+    // 머지 · 리베이스 · 체리픽 · 되돌리기 중이 아니면(보통 · 떨어진 HEAD) Stash 를 꺼내다 난 충돌로 본다.
+    eq(ConflictResolve.inOperation(com.intellij.dvcs.repo.Repository.State.NORMAL), false);
+    eq(ConflictResolve.inOperation(com.intellij.dvcs.repo.Repository.State.DETACHED), false);
+    eq(ConflictResolve.inOperation(com.intellij.dvcs.repo.Repository.State.MERGING), true);
+    eq(ConflictResolve.inOperation(com.intellij.dvcs.repo.Repository.State.REBASING), true);
+    // 되살리다 충돌 난 Stash 이름표는 다시 꺼낼 Stash(ourStash)로 잡히지 않는다.
+    eq(ReverseMerge.ourStash("stash@{0}\t" + ReverseMerge.CONFLICT_STASH_MESSAGE + "\n"), null);
     // 저장소에 대소문자만 다른 두 이름이 함께 커밋된 것 찾기.
     eq(SyncPanel.caseClashes(SyncPanel.lsFilesPaths("H a/Designchanges.vue\nH a/DesignChanges.vue\nH b.txt\n"), false),
        List.of("a/DesignChanges.vue", "a/Designchanges.vue"));
@@ -198,7 +215,7 @@ public class SyncCheck {
     SyncPanel.Repo r = new SyncPanel.Repo(new File("."), SyncPanel.Vcs.GIT, "main", "origin/main");
     SyncPanel.Repo svn = new SyncPanel.Repo(new File("."), SyncPanel.Vcs.SVN, null, "12");
     eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.ASSUMED, "Assume Unchanged", "a", r))), "원격과 같습니다 · Assume Unchanged 1");
-    eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.OUTGOING, "M", "b", r))), "들어올 0 · 나갈 1 · 충돌 0");
+    eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.OUTGOING, "M", "b", r))), "들어올 0 · 나갈 1 · 둘 다 고침 0 · 풀지 않은 충돌 0");
 
     // 되돌리기 판정: Git 의 A · R · C 는 스테이징만 풀기, 새 파일은 아무것도, SVN 추가는 svn revert 가 파일을 남기므로 되돌리기.
     for (String s : List.of("A", "AM", "AD", "R", "RM", "C")) eq(SyncPanel.undoOf(out(s, r)), SyncPanel.Undo.UNSTAGE);
@@ -294,6 +311,7 @@ public class SyncCheck {
     checkGitUndo();
     checkStability1112();
     checkPullFailures();
+    checkStashConflict();
     checkStability1113();
     checkStabilityC1113();
     checkAmbiguousBranch();
@@ -862,12 +880,59 @@ public class SyncCheck {
   }
 
   /** 받기 실패 글 가르기: 갈라짐 · 덮어쓰기 · 충돌만 받기 창으로, 서버 연결 · 인증 실패는 이유를 보인다. 메시지 없는 예외는 예외 이름. */
+  /**
+   * Stash 를 되살리다 충돌: 충돌 파일을 알리고 Stash 는 충돌 이름표로 옮겨 다시 꺼내지 않는다(Merge Branches · 브랜치 바꾸기 공용 popStash).
+   * 양쪽이 다른 이름으로 옮긴 파일(rename/rename)의 옛 경로는 stage 1 만 남아 bothDeleted 가 참이다.
+   */
+  private static void checkStashConflict() throws Exception {
+    File tmp = java.nio.file.Files.createTempDirectory("stashconflict").toFile();
+    sh(tmp, "git init -q -b main r && cd r && git config user.name t && git config user.email t@t"
+            + " && printf '1\\n' > a.txt && git add a.txt && git commit -q -m one"
+            + " && printf '2\\n' > a.txt && git stash push -q -m '" + ReverseMerge.STASH_MESSAGE + "'"
+            + " && printf '3\\n' > a.txt && git commit -q -am three");
+    File r = new File(tmp, "r");
+    try {
+      ReverseMerge.unstash(r);
+      throw new AssertionError("되살리기 충돌이 UnstashConflictException 으로 오지 않았다");
+    }
+    catch (ReverseMerge.UnstashConflictException expected) {
+      eq(expected.getMessage().contains("a.txt"), true);
+    }
+    eq(ReverseMerge.conflicts(r), Set.of("a.txt"));
+    String list = SyncPanel.git(r, "stash", "list", ReverseMerge.STASH_LIST_FORMAT);
+    eq(list.contains(ReverseMerge.CONFLICT_STASH_MESSAGE), true);
+    eq(ReverseMerge.ourStash(list), null);
+    // 꺼내기 전부터 충돌이 남아 있으면 git 이 꺼내지 않으므로 IOException 이고 이름표도 그대로다.
+    try {
+      ReverseMerge.popStash(r, "stash@{0}", "other label");
+      throw new AssertionError("충돌이 남은 작업본에서 Stash 꺼내기가 실패로 오지 않았다");
+    }
+    catch (IOException expected) {
+      eq(expected instanceof ReverseMerge.UnstashConflictException, false);
+    }
+    eq(SyncPanel.git(r, "stash", "list", ReverseMerge.STASH_LIST_FORMAT), list);
+    // 충돌 없이 꺼내면 빈 집합이고 Stash 는 없어진다.
+    sh(r, "git checkout -q -- . 2>/dev/null; git reset -q --hard && printf '4\\n' > a.txt && git stash push -q -m x");
+    eq(ReverseMerge.popStash(r, "stash@{0}", ReverseMerge.CONFLICT_STASH_MESSAGE), Set.of());
+    eq(SyncPanel.git(r, "stash", "list", "--format=%s").contains("x"), false);
+
+    sh(tmp, "git init -q -b main d && cd d && git config user.name t && git config user.email t@t"
+            + " && printf 'x\\n' > x.txt && git add x.txt && git commit -q -m one && git checkout -q -b other"
+            + " && git mv x.txt z.txt && git commit -q -m z && git checkout -q main && git mv x.txt y.txt && git commit -q -m y"
+            + " && (git merge -q other >/dev/null 2>&1 || true)");
+    File d = new File(tmp, "d");
+    eq(ConflictResolve.bothDeleted(SyncPanel.git(d, "ls-files", "-u", "--", "x.txt")), true);
+    eq(ConflictResolve.bothDeleted(SyncPanel.git(d, "ls-files", "-u", "--", "y.txt")), false);
+  }
+
   private static void checkPullFailures() {
-    eq(SyncPanel.pullNeedsDialog("git merge 실패: fatal: Not possible to fast-forward, aborting."), true);
-    eq(SyncPanel.pullNeedsDialog("git merge 실패: error: Your local changes to the following files would be overwritten by merge:\n\ta.txt"), true);
-    eq(SyncPanel.pullNeedsDialog("git pull 실패: error: Pulling is not possible because you have unmerged files."), true);
-    eq(SyncPanel.pullNeedsDialog("git fetch 실패: fatal: unable to access 'https://git.example.com/a.git/': Could not resolve host: git.example.com"), false);
-    eq(SyncPanel.pullNeedsDialog("git fetch 실패: fatal: Authentication failed for 'https://git.example.com/a.git/'"), false);
+    eq(SyncPanel.pullFallback("git merge 실패: fatal: Not possible to fast-forward, aborting."), SyncPanel.PullFallback.DIALOG);
+    eq(SyncPanel.pullFallback("git merge 실패: error: Your local changes to the following files would be overwritten by merge:\n\ta.txt"), SyncPanel.PullFallback.UPDATE);
+    eq(SyncPanel.pullFallback("git pull 실패: error: Pulling is not possible because you have unmerged files."), SyncPanel.PullFallback.RESOLVE);
+    eq(SyncPanel.pullFallback("git merge 실패: error: Merging is not possible because you have unmerged files."), SyncPanel.PullFallback.RESOLVE);
+    eq(SyncPanel.pullFallback("git merge 실패: fatal: You have not concluded your merge (MERGE_HEAD exists)."), SyncPanel.PullFallback.RESOLVE);
+    eq(SyncPanel.pullFallback("git fetch 실패: fatal: unable to access 'https://git.example.com/a.git/': Could not resolve host: git.example.com"), SyncPanel.PullFallback.NONE);
+    eq(SyncPanel.pullFallback("git fetch 실패: fatal: Authentication failed for 'https://git.example.com/a.git/'"), SyncPanel.PullFallback.NONE);
     eq(SyncPanel.messageOf(new IOException((String) null)), "java.io.IOException");
     eq(SyncPanel.messageOf(new IOException("x")), "x");
   }

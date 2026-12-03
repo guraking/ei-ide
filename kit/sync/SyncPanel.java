@@ -58,7 +58,9 @@ import com.intellij.openapi.vcs.changes.ContentRevision;
 import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.changes.VcsDirtyScopeManager;
 import com.intellij.vcsUtil.VcsUtil;
+import com.intellij.openapi.vcs.update.UpdatedFiles;
 import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowManager;
@@ -99,6 +101,8 @@ import com.intellij.util.ui.tree.TreeUtil;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import git4idea.config.GitVcsApplicationSettings;
 import git4idea.config.GitVcsSettings;
+import git4idea.update.GitUpdateProcess;
+import git4idea.update.GitUpdateResult;
 import git4idea.repo.GitRepository;
 import git4idea.repo.GitRepositoryChangeListener;
 import git4idea.repo.GitRepositoryManager;
@@ -154,12 +158,16 @@ import java.util.regex.Pattern;
  * (gitExecutable · svnExecutable). SVN 은 CLI 만 쓰므로 svn4idea 플러그인이 없어도 동작한다.
  */
 final class SyncPanel extends SimpleToolWindowPanel {
-  /** ASSUMED 는 변경이 아니라 skip-worktree(예전 판은 assume-unchanged)로 모른 척 중인 Git 파일이다. 「모두 보기」에서만 맨 아래 묶음으로 보인다. */
-  enum Kind { CONFLICT, INCOMING, OUTGOING, ASSUMED;
+  /**
+   * UNRESOLVED 는 git · svn 이 충돌 표시를 남긴 파일(지금 풀어야 함), BOTH 는 서버와 내가 같은 파일을 고쳐 받으면 충돌이 날 수 있는 파일이다.
+   * ASSUMED 는 변경이 아니라 skip-worktree(예전 판은 assume-unchanged)로 모른 척 중인 Git 파일이다. 「모두 보기」에서만 맨 아래 묶음으로 보인다.
+   */
+  enum Kind { UNRESOLVED, BOTH, INCOMING, OUTGOING, ASSUMED;
     /** 트리 묶음 줄에 보일 이름. */
     String label() {
       return switch (this) {
-        case CONFLICT -> SyncBundle.message("sync.kind.conflict");
+        case UNRESOLVED -> SyncBundle.message("sync.kind.unresolved");
+        case BOTH -> SyncBundle.message("sync.kind.both");
         case INCOMING -> SyncBundle.message("sync.kind.incoming");
         case OUTGOING -> SyncBundle.message("sync.kind.outgoing");
         case ASSUMED -> SyncBundle.message("sync.kind.assumed");
@@ -283,7 +291,8 @@ final class SyncPanel extends SimpleToolWindowPanel {
   // 위쪽 요약에서 종류별 숫자 앞에 붙는 표시.
   private static final String MARK_INCOMING = "↓";
   private static final String MARK_OUTGOING = "↑";
-  private static final String MARK_CONFLICT = "⚠";
+  private static final String MARK_UNRESOLVED = "⚠";
+  private static final String MARK_BOTH = "↕";
   private static final String SUMMARY_SEP = " · ";
   // Pull Selected 글과 받을 파일 수 사이.
   private static final String COUNT_GAP = "  ";
@@ -388,8 +397,13 @@ final class SyncPanel extends SimpleToolWindowPanel {
   private static final String GITIGNORE_LEADING = "#!";
   static final String VCS_NAME_SVN = "svn";
   private static final String ACTION_PULL = "Git.Pull";
-  // 받기(pullFastForward) 실패 가운데 IntelliJ 받기 창(ACTION_PULL)으로 넘길 것: 내 커밋과 갈라짐 · 저장 안 한 변경과 겹침 · 충돌 중(LANGUAGE=C 영어 문구).
-  private static final List<String> PULL_DIALOG_ERRORS = List.of("Not possible to fast-forward", "would be overwritten", "unmerged", "not concluded your merge", "unresolved conflict");
+  // 받기(pullFastForward) 실패 글(LANGUAGE=C 영어 문구)로 넘길 곳을 가른다(pullFallback). 앞의 것이 먼저다.
+  // 풀지 않은 충돌 · 끝나지 않은 머지: 받기 전에 충돌부터 푼다.
+  private static final List<String> PULL_RESOLVE_ERRORS = List.of("unmerged", "not concluded your merge", "unresolved conflict");
+  // 커밋 안 한 변경과 겹침: Stash 하고 받는 IntelliJ Update Project 로.
+  private static final List<String> PULL_UPDATE_ERRORS = List.of("would be overwritten");
+  // 내 커밋과 갈라짐: IntelliJ 받기 창(ACTION_PULL)으로.
+  private static final List<String> PULL_DIALOG_ERRORS = List.of("Not possible to fast-forward");
   // git 이 남은 잠금 파일 때문에 참조를 바꾸지 못했을 때의 글(refs.c: Unable to create '…lock': File exists).
   private static final String STALE_LOCK_ERROR = ".lock': File exists";
   // 받으려는 브랜치가 서버에 없을 때 git fetch 가 내는 글(fetch-pack: couldn't find remote ref).
@@ -554,7 +568,8 @@ final class SyncPanel extends SimpleToolWindowPanel {
     actions.add(new ModeAction("sync.mode.all", null));
     actions.add(new ModeAction("sync.mode.incoming", Kind.INCOMING));
     actions.add(new ModeAction("sync.mode.outgoing", Kind.OUTGOING));
-    actions.add(new ModeAction("sync.mode.conflict", Kind.CONFLICT));
+    actions.add(new ModeAction("sync.mode.unresolved", Kind.UNRESOLVED));
+    actions.add(new ModeAction("sync.mode.both", Kind.BOTH));
     // IntelliJ 변경 트리와 같은 모두 펼치기 · 모두 접기 · 폴더별 묶기.
     actions.addSeparator();
     DefaultTreeExpander expander = new DefaultTreeExpander(tree);
@@ -625,7 +640,10 @@ final class SyncPanel extends SimpleToolWindowPanel {
     pushButton = actionButton(SyncBundle.message("sync.button.push"), IconLoader.getIcon(PUSH_ICON, SyncPanel.class), ACTION_PUSH, true);
     bottom.add(tint(pushButton, PUSH_BG));
     bottom.add(tint(actionButton(SyncBundle.message("sync.button.commit.push"), null, ACTION_COMMIT, false), PUSH_BG));
-    resolveButton = actionButton(SyncBundle.message("sync.button.resolve"), null, "Git.ResolveConflicts", false);
+    // 충돌 풀기는 IntelliJ Resolve Conflicts 대신 ConflictResolve 로 연다(Stash 충돌의 좌우 · SVN 충돌).
+    resolveButton = new JButton(SyncBundle.message("sync.button.resolve"));
+    resolveButton.setFocusable(false);
+    resolveButton.addActionListener(e -> resolveConflicts());
     bottom.add(tint(resolveButton, RESOLVE_BG));
     // 고른 저장소(없으면 지금 저장소)로 Merge Branches 창을 연다.
     bottom.add(tint(actionButton(SyncBundle.message("sync.button.reverse"), null, ACTION_REVERSE_MERGE, true), MERGE_BG));
@@ -642,8 +660,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
       @Override
       public void customizeCellRenderer(JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
         DefaultMutableTreeNode node = (DefaultMutableTreeNode) value;
-        FileStatus fileStatus = statusColorOf(kindOf(node));
-        Color color = fileStatus == null ? null : fileStatus.getColor();
+        Color color = colorOf(kindOf(node));
         Object item = node.getUserObject();
         setToolTipText(null);
         if (item instanceof Folder folder) {
@@ -953,8 +970,9 @@ final class SyncPanel extends SimpleToolWindowPanel {
   private void addSyncItems(List<AnAction> items, List<Change> targets) {
     List<Change> incoming = targets.stream().filter(c -> c.kind() == Kind.INCOMING).toList();
     List<Change> outgoing = targets.stream().filter(c -> c.kind() == Kind.OUTGOING).toList();
-    boolean conflict = targets.stream().anyMatch(c -> c.kind() == Kind.CONFLICT);
-    if (!incoming.isEmpty() || conflict) items.add(item(SyncBundle.message("sync.menu.pull"), pullButton.getIcon(), pullButton::doClick));
+    boolean conflict = targets.stream().anyMatch(c -> c.kind() == Kind.UNRESOLVED);
+    boolean both = targets.stream().anyMatch(c -> c.kind() == Kind.BOTH);
+    if (!incoming.isEmpty() || both) items.add(item(SyncBundle.message("sync.menu.pull"), pullButton.getIcon(), pullButton::doClick));
     List<Change> svnIncoming = incoming.stream().filter(c -> c.repo().vcs() == Vcs.SVN).toList();
     if (!svnIncoming.isEmpty()) {
       items.add(item(SyncBundle.message("sync.menu.update.files", svnIncoming.size()), null,
@@ -1161,9 +1179,9 @@ final class SyncPanel extends SimpleToolWindowPanel {
     int outgoing = 0;
     boolean conflict = false;
     for (Change c : changes) {
-      if (c.kind() == Kind.CONFLICT) conflict = true;
+      if (c.kind() == Kind.UNRESOLVED) conflict = true;
       if (!targets.contains(c.repo())) continue;
-      if (c.kind() == Kind.INCOMING || c.kind() == Kind.CONFLICT) incoming++;
+      if (c.kind() == Kind.INCOMING || c.kind() == Kind.BOTH) incoming++;
     }
     for (Repo repo : targets) {
       Tracking counts = tracking.get(repo.root());
@@ -2194,24 +2212,33 @@ final class SyncPanel extends SimpleToolWindowPanel {
           Thread.currentThread().interrupt();
           for (File root : roots) refreshPulled(root, befores.get(root), touchedFiles.get(root));
         }
-        // 그냥 받지 못하는 저장소(갈라짐 · 덮어쓰기 · 충돌)만 받기 창으로 넘기고, 다른 실패(서버 연결 · 인증 등)는 이유를 보인다.
+        // 그냥 받지 못하는 저장소는 까닭에 따라 넘긴다(pullFallback): 풀지 않은 충돌은 충돌 창부터, 커밋 안 한 변경과 겹치면 Stash 하고 받는
+        // IntelliJ Update Project(updateWithStash), 내 커밋과 갈라졌으면 IntelliJ 받기 창. 다른 실패(서버 연결 · 인증 등)는 이유를 보인다.
         List<File> toDialog = new ArrayList<>();
+        List<File> toUpdate = new ArrayList<>();
+        List<File> toResolve = new ArrayList<>();
         List<String> names = new ArrayList<>();
         List<String> reasons = new ArrayList<>();
         List<String> details = new ArrayList<>();
         for (Map.Entry<File, String> failure : failed.entrySet()) {
-          if (pullNeedsDialog(failure.getValue())) {
-            toDialog.add(failure.getKey());
-            names.add(failure.getKey().getName());
+          File root = failure.getKey();
+          PullFallback fallback = pullFallback(failure.getValue());
+          // 갈라졌는데 커밋 안 한 변경도 있으면 IntelliJ 받기 창은 Stash 하지 않아 「덮어써진다」로 멈출 수 있다. Stash 하는 쪽으로 받는다.
+          if (fallback == PullFallback.DIALOG && hasUncommitted(root)) fallback = PullFallback.UPDATE;
+          switch (fallback) {
+            case DIALOG -> toDialog.add(root);
+            case UPDATE -> toUpdate.add(root);
+            case RESOLVE -> toResolve.add(root);
+            case NONE -> {
+              reasons.add(root.getName() + ": " + reason(failure.getValue()));
+              details.add(root.getName() + "\n" + failure.getValue());
+            }
           }
-          else {
-            reasons.add(failure.getKey().getName() + ": " + reason(failure.getValue()));
-            details.add(failure.getKey().getName() + "\n" + failure.getValue());
-          }
+          if (fallback != PullFallback.NONE && fallback != PullFallback.RESOLVE) names.add(root.getName());
         }
         int skipped = failed.size() + busyRoots.size();
         String summary = skipped == 0 ? SyncBundle.message("sync.git.pulled", text, roots.size())
-                         : !toDialog.isEmpty() ? SyncBundle.message("sync.git.pulled.partly", text, roots.size() - skipped, String.join(", ", names))
+                         : !names.isEmpty() ? SyncBundle.message("sync.git.pulled.partly", text, roots.size() - skipped, String.join(", ", names))
                          : SyncBundle.message("sync.git.pulled.failed", text, roots.size() - skipped, skipped);
         List<String> lines = new ArrayList<>(busyRoots.values());
         lines.addAll(reasons);
@@ -2237,6 +2264,8 @@ final class SyncPanel extends SimpleToolWindowPanel {
             balloon(project, true, text, String.join("\n", reasons),
                     NotificationAction.createSimple(SyncBundle.message("sync.notify.details"), () -> Messages.showErrorDialog(project, all, text)));
           }
+          if (!toResolve.isEmpty()) askResolveFirst(text, toResolve);
+          if (!toUpdate.isEmpty()) updateWithStash(text, toUpdate);
           if (!toDialog.isEmpty()) runAction(text, ACTION_PULL, rootsContext(toDialog));
         }, ModalityState.nonModal(), project.getDisposed());
       }
@@ -2245,6 +2274,149 @@ final class SyncPanel extends SimpleToolWindowPanel {
         SwingUtilities.invokeLater(this::endPull);
       }
     });
+  }
+
+  /** root 에 커밋 안 한 변경(추적 중인 파일)이 있는가. 작업 스레드에서 부른다. 읽지 못하면 거짓(지금처럼 받기 창으로 넘긴다). */
+  private static boolean hasUncommitted(File root) {
+    try {
+      return !git(root, "status", "--porcelain", "--untracked-files=no").isBlank();
+    }
+    catch (IOException e) {
+      LOG.info("커밋 안 한 변경 확인 실패: " + root, e);
+      return false;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  /** 풀지 않은 충돌이 있어 받지 못한 저장소: 충돌 창부터 열지 묻고, 열면 창을 닫은 뒤 그 저장소들을 다시 비교한다. EDT. */
+  private void askResolveFirst(String text, List<File> roots) {
+    List<String> names = new ArrayList<>();
+    for (File root : roots) names.add(root.getName());
+    int answer = Messages.showYesNoDialog(project, SyncBundle.message("sync.pull.resolve.first", String.join(", ", names)), text,
+                                          SyncBundle.message("sync.button.resolve"), Messages.getCancelButton(), Messages.getWarningIcon());
+    if (answer == Messages.YES) ConflictResolve.open(project, roots, List.of(), () -> recompare(reposOf(roots), false, false));
+  }
+
+  /**
+   * 커밋 안 한 변경과 겹쳐 그냥 받지 못한 Git 저장소를 IntelliJ Update Project 와 같은 방법(GitUpdateProcess)으로 받는다:
+   * 변경을 Stash 해 두고 설정의 받기 방법(머지 · 리베이스)으로 받은 뒤 되살린다. 받다가 · 되살리다 충돌이 나면 IntelliJ 가 충돌 창을 연다
+   * (되살리기 충돌은 왼쪽이 커밋하지 않은 내 변경). 실패는 IntelliJ 가 알림으로 알린다. 끝나면 바뀐 파일을 다시 읽고 그 저장소들을 다시 비교한다. EDT.
+   */
+  private void updateWithStash(String text, List<File> roots) {
+    GitRepositoryManager manager = GitRepositoryManager.getInstance(project);
+    List<GitRepository> repositories = new ArrayList<>();
+    for (File root : roots) {
+      VirtualFile vRoot = LocalFileSystem.getInstance().findFileByIoFile(root);
+      GitRepository repo = vRoot == null ? null : manager.getRepositoryForRootQuick(vRoot);
+      if (repo != null) repositories.add(repo);
+      else LOG.warn("IntelliJ 에 등록되지 않은 Git 저장소라 Stash 하고 받지 못함: " + root);
+    }
+    if (repositories.isEmpty()) {
+      showStatus(SyncBundle.message("sync.update.stash.unregistered", text));
+      return;
+    }
+    new Task.Backgroundable(project, SyncBundle.message("sync.update.stash", text), true) {
+      private GitUpdateResult result;
+
+      @Override
+      public void run(@NotNull ProgressIndicator indicator) {
+        Map<File, String> befores = new LinkedHashMap<>();
+        Map<File, Set<String>> dirty = new LinkedHashMap<>();
+        for (GitRepository repo : repositories) {
+          File root = VfsUtilCore.virtualToIoFile(repo.getRoot());
+          befores.put(root, headOrNull(root));
+          dirty.put(root, dirtyOrEmpty(root));
+        }
+        try {
+          result = new GitUpdateProcess(project, indicator, repositories, UpdatedFiles.create(), null, true, true)
+            .update(GitVcsSettings.getInstance(project).getUpdateMethod());
+        }
+        finally {
+          // Stash · 되살리기로 커밋 안 한 내 파일도 디스크에서 바뀌었으므로 함께 다시 읽는다.
+          for (Map.Entry<File, String> before : befores.entrySet()) {
+            refreshChanged(project, before.getKey(), before.getValue(), dirty.get(before.getKey()));
+          }
+        }
+      }
+
+      @Override
+      public void onFinished() {
+        if (project.isDisposed()) return;
+        if (result != null) {
+          showStatus(SyncBundle.message(result.isSuccess() ? "sync.update.stash.done" : "sync.update.stash.left", text,
+                                        repoNames(repositories)));
+        }
+        recompare(reposOf(roots), false, false);
+      }
+    }.queue();
+  }
+
+  private static String repoNames(List<GitRepository> repositories) {
+    List<String> names = new ArrayList<>();
+    for (GitRepository repo : repositories) names.add(repo.getRoot().getName());
+    return String.join(", ", names);
+  }
+
+  /** roots 에 해당하는 지금 목록의 저장소(목록에 없는 것은 뺀다). */
+  private List<Repo> reposOf(Collection<File> roots) {
+    List<Repo> result = new ArrayList<>();
+    for (Repo repo : repos) {
+      if (roots.contains(repo.root())) result.add(repo);
+    }
+    return result;
+  }
+
+  /** root 의 HEAD 커밋. 읽지 못하면 null(refreshChanged 가 저장소 전체를 다시 읽는다). 작업 스레드. */
+  private static @Nullable String headOrNull(File root) {
+    try {
+      return git(root, "rev-parse", "HEAD").trim();
+    }
+    catch (IOException e) {
+      return null;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+  }
+
+  /** root 의 커밋 안 한 변경이 있는 파일(Stash 로 치우면 디스크에서 바뀐다). 읽지 못하면 빈 집합. 작업 스레드. */
+  private static Set<String> dirtyOrEmpty(File root) {
+    try {
+      return ReverseMerge.lines(git(root, "diff", "--name-only", "--no-renames", "HEAD"));
+    }
+    catch (IOException e) {
+      return Set.of();
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return Set.of();
+    }
+  }
+
+  /**
+   * 「충돌 풀기」: 목록에 풀지 않은 충돌이 있는 저장소 전부를 충돌 창으로 연다(ConflictResolve). 단추가 어느 저장소의 충돌로든 켜지므로 고른 저장소로 좁히지 않는다.
+   * Git 은 열 때 git 으로 다시 읽고, SVN 은 목록의 충돌 파일을 넘긴다. 창을 닫으면 그 저장소들을 다시 비교한다. EDT.
+   */
+  private void resolveConflicts() {
+    Set<File> gitRoots = new LinkedHashSet<>();
+    List<File> svnFiles = new ArrayList<>();
+    Set<File> touched = new LinkedHashSet<>();
+    for (Change c : changes) {
+      if (c.kind() != Kind.UNRESOLVED) continue;
+      touched.add(c.repo().root());
+      if (c.repo().vcs() == Vcs.GIT) gitRoots.add(c.repo().root());
+      else svnFiles.add(new File(c.repo().root(), c.path()));
+    }
+    if (gitRoots.isEmpty() && svnFiles.isEmpty()) {
+      showStatus(SyncBundle.message("sync.resolve.none"));
+      return;
+    }
+    saveAllDocuments();
+    ConflictResolve.open(project, gitRoots, svnFiles, () -> recompare(reposOf(touched), false, false));
   }
 
   /**
@@ -2350,7 +2522,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
       if (repo.vcs() == Vcs.GIT && counts != null && counts.behind() > 0) return true;
     }
     for (Change c : changes) {
-      if ((c.kind() == Kind.INCOMING || c.kind() == Kind.CONFLICT) && targets.contains(c.repo())) return true;
+      if ((c.kind() == Kind.INCOMING || c.kind() == Kind.BOTH) && targets.contains(c.repo())) return true;
     }
     return false;
   }
@@ -2502,7 +2674,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
     });
   }
 
-  /** IDE 동작 하나를 context 로 부른다. 동작이 꺼져 있으면(예: 충돌 해결은 git 이 실제 충돌 상태인 파일이 있을 때만) 아무 일도 없이 끝나므로 이유를 상태줄에 적는다. */
+  /** IDE 동작 하나를 context 로 부른다. 동작이 꺼져 있으면 아무 일도 없이 끝나므로 이유를 상태줄에 적는다. */
   private void runAction(String text, String actionId, DataContext context) {
     AnAction action = ActionManager.getInstance().getAction(actionId);
     if (action == null) {
@@ -2512,8 +2684,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
     AnActionEvent event = AnActionEvent.createFromAnAction(action, null, "KingGuraSynchronize", context);
     ActionUtil.updateAction(action, event);
     if (!event.getPresentation().isEnabled()) {
-      showStatus("Git.ResolveConflicts".equals(actionId)
-        ? SyncBundle.message("sync.action.disabled.resolve", text) : SyncBundle.message("sync.action.disabled", text));
+      showStatus(SyncBundle.message("sync.action.disabled", text));
       return;
     }
     ActionUtil.performActionDumbAwareWithCallbacks(action, event);
@@ -2559,11 +2730,10 @@ final class SyncPanel extends SimpleToolWindowPanel {
     else {
       String lead = "";
       for (Map.Entry<Kind, String> mark : List.of(Map.entry(Kind.INCOMING, MARK_INCOMING), Map.entry(Kind.OUTGOING, MARK_OUTGOING),
-                                                  Map.entry(Kind.CONFLICT, MARK_CONFLICT))) {
+                                                  Map.entry(Kind.BOTH, MARK_BOTH), Map.entry(Kind.UNRESOLVED, MARK_UNRESOLVED))) {
         int n = count.getOrDefault(mark.getKey(), 0);
         if (n == 0) continue;
-        FileStatus color = statusColorOf(mark.getKey());
-        status.append(lead + mark.getValue() + n, new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, color == null ? null : color.getColor()));
+        status.append(lead + mark.getValue() + n, new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, colorOf(mark.getKey())));
         lead = " ";
       }
       if (assumed > 0) status.append(SUMMARY_SEP + Kind.ASSUMED.label() + " " + assumed, SimpleTextAttributes.GRAYED_ATTRIBUTES);
@@ -2608,13 +2778,17 @@ final class SyncPanel extends SimpleToolWindowPanel {
     title.append(list.size() == 1 ? list.get(0).toString() : SyncBundle.message("sync.repo.count", list.size()));
   }
 
-  /** 종류별 글자색으로 쓸 IDE 파일 상태. 모른 척 중 · 저장소 줄은 기본 글자색(null). */
-  private static FileStatus statusColorOf(Kind kind) {
+  /**
+   * 종류별 글자색. 풀지 않은 충돌 · 들어올 · 나갈은 IDE 파일 상태 색(테마를 따름), 둘 다 고침은 「주의」 주황(받기 전 경고라 충돌 빨강과 가른다).
+   * 모른 척 중 · 저장소 줄은 기본 글자색(null).
+   */
+  private static Color colorOf(Kind kind) {
     if (kind == null) return null;
     return switch (kind) {
-      case CONFLICT -> FileStatus.MERGED_WITH_CONFLICTS;
-      case INCOMING -> FileStatus.MODIFIED;
-      case OUTGOING -> FileStatus.MERGE;
+      case UNRESOLVED -> FileStatus.MERGED_WITH_CONFLICTS.getColor();
+      case BOTH -> ReverseMergeAction.MINE_COLOR;
+      case INCOMING -> FileStatus.MODIFIED.getColor();
+      case OUTGOING -> FileStatus.MERGE.getColor();
       case ASSUMED -> null;
     };
   }
@@ -3922,11 +4096,13 @@ final class SyncPanel extends SimpleToolWindowPanel {
     List<Change> result = new ArrayList<>();
     for (String path : new TreeSet<>(incoming.keySet())) {
       String key = pathKey(path, caseSensitiveFs);
-      if (outKeys.contains(key) || unmergedKeys.contains(key)) result.add(new Change(Kind.CONFLICT, SyncBundle.message("sync.status.conflict"), path, repo));
+      // 충돌 표시가 남은 파일은 풀지 않은 충돌, 서버와 내가 같이 고친 파일은 둘 다 고침(받으면 충돌이 날 수 있음).
+      if (unmergedKeys.contains(key)) result.add(new Change(Kind.UNRESOLVED, SyncBundle.message("sync.status.unresolved"), path, repo));
+      else if (outKeys.contains(key)) result.add(new Change(Kind.BOTH, SyncBundle.message("sync.status.both"), path, repo));
       else result.add(new Change(Kind.INCOMING, incoming.get(path), path, repo));
     }
     for (String path : unmerged) {
-      if (!inKeys.contains(pathKey(path, caseSensitiveFs))) result.add(new Change(Kind.CONFLICT, SyncBundle.message("sync.status.unresolved"), path, repo));
+      if (!inKeys.contains(pathKey(path, caseSensitiveFs))) result.add(new Change(Kind.UNRESOLVED, SyncBundle.message("sync.status.unresolved"), path, repo));
     }
     for (String path : new TreeSet<>(outgoing.keySet())) {
       String key = pathKey(path, caseSensitiveFs);
@@ -4025,7 +4201,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
     String tail = assumed > 0 ? " · Assume Unchanged " + assumed : "";
     if (changes.size() == assumed) return "원격과 같습니다" + tail;
     return "들어올 " + count.getOrDefault(Kind.INCOMING, 0) + " · 나갈 " + count.getOrDefault(Kind.OUTGOING, 0)
-           + " · 충돌 " + count.getOrDefault(Kind.CONFLICT, 0) + tail;
+           + " · 둘 다 고침 " + count.getOrDefault(Kind.BOTH, 0) + " · 풀지 않은 충돌 " + count.getOrDefault(Kind.UNRESOLVED, 0) + tail;
   }
 
   /** 저장소가 하나면 종류별 묶음만, 둘 이상이면 저장소 → 종류별 묶음으로 보인다. */
@@ -4553,9 +4729,15 @@ final class SyncPanel extends SimpleToolWindowPanel {
     }
   }
 
-  /** 받기 실패 글(error)이 IntelliJ 받기 창으로 넘길 실패(PULL_DIALOG_ERRORS)면 true. */
-  static boolean pullNeedsDialog(String error) {
-    return containsAny(error, PULL_DIALOG_ERRORS);
+  /** 그냥 받지 못한 저장소를 넘길 곳: 받기 창 · Stash 하고 받기 · 충돌 창부터 · 넘기지 않고 이유만 보임. */
+  enum PullFallback { DIALOG, UPDATE, RESOLVE, NONE }
+
+  /** 받기 실패 글(error)로 넘길 곳을 고른다. 풀지 않은 충돌 → 덮어쓰기 → 갈라짐 차례로 보고, 어느 것도 아니면(서버 연결 · 인증 등) NONE. */
+  static PullFallback pullFallback(String error) {
+    if (containsAny(error, PULL_RESOLVE_ERRORS)) return PullFallback.RESOLVE;
+    if (containsAny(error, PULL_UPDATE_ERRORS)) return PullFallback.UPDATE;
+    if (containsAny(error, PULL_DIALOG_ERRORS)) return PullFallback.DIALOG;
+    return PullFallback.NONE;
   }
 
   /** 예외의 메시지. 메시지가 없으면(null) 예외 이름을 돌려 오류 표시 · 맵에 null 이 들어가지 않게 한다. */
