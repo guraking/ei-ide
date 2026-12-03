@@ -95,7 +95,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
   private static final String STASH_SUFFIX = "]";
   private static final String CONFLICT_PREFIX = "Moa switch-branch conflict [";
   // Stash 이름(stash@{n}) 탭 이름표. %gs 는 stash 기록에 적힌 글이라 stash store -m 으로 바꾼 이름표가 보인다(%s 커밋 제목은 그대로다).
-  private static final String STASH_LIST_FORMAT = "--format=%gd%x09%gs";
+  private static final String STASH_LIST_FORMAT = ReverseMerge.STASH_LIST_FORMAT;
   private static final String REMOTE_HEAD = "HEAD";
   private static final int CHOICE_STASH = 0;
   private static final int CHOICE_CARRY = 1;
@@ -378,6 +378,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
       private final Map<GitRepository, String> stashed = new LinkedHashMap<>();
       private final List<String> left = new ArrayList<>();
       private String failed;
+      private final List<File> conflicted = new ArrayList<>();
 
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
@@ -411,7 +412,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
         }
         if (failed == null) return;
         for (Map.Entry<GitRepository, String> entry : stashed.entrySet()) {
-          String error = pop(entry.getKey(), entry.getValue());
+          String error = pop(entry.getKey(), entry.getValue(), conflicted);
           if (error != null) left.add(error);
         }
       }
@@ -430,6 +431,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
         }
         message += "\n\n" + SyncBundle.message("switchbranch.unstash.failed", String.join("\n", left));
         ReverseMergeAction.showStashLink(project, SyncBundle.message("switchbranch.title"), message, Messages.getErrorIcon(), null);
+        if (!conflicted.isEmpty()) ConflictResolve.open(project, conflicted, List.of(), null);
       }
     }.queue();
   }
@@ -475,6 +477,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
       private final Map<GitRepository, String> found = new LinkedHashMap<>();
       private final List<String> restored = new ArrayList<>();
       private final List<String> left = new ArrayList<>();
+      private final List<File> conflicted = new ArrayList<>();
 
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
@@ -484,7 +487,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
           if (!branch.equals(repo.getCurrentBranchName())) {
             String from = stashed.get(repo);
             if (from == null) continue;
-            String error = pop(repo, from);
+            String error = pop(repo, from, conflicted);
             if (error == null) restored.add(repo.getRoot().getName());
             else left.add(error);
             continue;
@@ -514,6 +517,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
             ReverseMergeAction.showStashLink(project, SyncBundle.message("switchbranch.title"), message, Messages.getWarningIcon(), null);
           }
         }
+        if (!conflicted.isEmpty()) ConflictResolve.open(project, conflicted, List.of(), null);
         if (found.isEmpty()) return;
         List<String> names = new ArrayList<>();
         for (GitRepository repo : found.keySet()) names.add(repo.getRoot().getName());
@@ -529,11 +533,12 @@ public class SwitchBranch extends AnAction implements DumbAware {
   private static void unstash(Project project, Map<GitRepository, String> found) {
     new Task.Backgroundable(project, SyncBundle.message("switchbranch.unstashing"), false) {
       private final List<String> errors = new ArrayList<>();
+      private final List<File> conflicted = new ArrayList<>();
 
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
         for (Map.Entry<GitRepository, String> entry : found.entrySet()) {
-          String error = pop(entry.getKey(), entry.getValue());
+          String error = pop(entry.getKey(), entry.getValue(), conflicted);
           if (error != null) errors.add(error);
         }
       }
@@ -543,6 +548,7 @@ public class SwitchBranch extends AnAction implements DumbAware {
         if (errors.isEmpty() || project.isDisposed()) return;
         ReverseMergeAction.showStashLink(project, SyncBundle.message("switchbranch.title"),
                                          SyncBundle.message("switchbranch.unstash.failed", String.join("\n", errors)), Messages.getErrorIcon(), null);
+        if (!conflicted.isEmpty()) ConflictResolve.open(project, conflicted, List.of(), null);
       }
     }.queue();
   }
@@ -550,32 +556,21 @@ public class SwitchBranch extends AnAction implements DumbAware {
   /**
    * from 브랜치 이름표의 가장 최근 Stash 를 꺼낸다(git stash pop). 없으면 아무것도 하지 않는다. 백그라운드 스레드.
    * 실패하면 「저장소: 이유」, 성공 · 없음은 null. 꺼내다 충돌이 나면 git 은 변경을 파일에 풀고 Stash 를 남긴다.
-   * 그때는 같은 변경을 다시 꺼내자고 묻지 않게 그 Stash 를 CONFLICT_LABEL 이름표로 옮겨 둔다(지우지 않고 남겨 되살릴 수 있게).
+   * 그때는 같은 변경을 다시 꺼내자고 묻지 않게 그 Stash 를 CONFLICT_LABEL 이름표로 옮겨 두고(지우지 않고 남겨 되살릴 수 있게),
+   * 저장소 폴더를 conflicted 에 더한다(부른 쪽이 안내 뒤 충돌 창을 연다).
    */
-  private static @Nullable String pop(GitRepository repo, String from) {
+  private static @Nullable String pop(GitRepository repo, String from, List<File> conflicted) {
     File root = VfsUtilCore.virtualToIoFile(repo.getRoot());
     try {
       String ref = ourStash(SyncPanel.git(root, "stash", "list", STASH_LIST_FORMAT), from);
       if (ref == null) return null;
       String work = SyncPanel.beginWork(root);
       try {
-        String commit = SyncPanel.git(root, "rev-parse", ref).trim();
-        try {
-          SyncPanel.git(root, SyncPanel.GIT_LONG_TIMEOUT_SEC, "stash", "pop", ref);
-          return null;
-        }
-        catch (IOException e) {
-          Set<String> conflicts = ReverseMerge.conflicts(root);
-          if (conflicts.isEmpty()) throw e;
-          LOG.warn("넣어 둔 변경을 꺼내다 충돌: " + root, e);
-          // 지우고 새 이름표로 다시 넣는다(같은 커밋이 맨 위에 있으면 git 이 기록을 더하지 않아 넣고 지우기는 안 된다).
-          // 다시 넣기가 실패해도 커밋은 남으므로 그 번호를 idea.log 에 남긴다.
-          LOG.info("충돌 난 Stash 를 이름표 「" + conflictLabel(from) + "」 로 옮깁니다: " + root + " " + commit);
-          SyncPanel.git(root, "stash", "drop", ref);
-          SyncPanel.git(root, "stash", "store", "-m", conflictLabel(from), commit);
-          return repo.getRoot().getName() + ": " + SyncBundle.message("switchbranch.unstash.conflict", conflictLabel(from),
-                                                                     ReverseMerge.pathList(new ArrayList<>(conflicts)));
-        }
+        Set<String> conflicts = ReverseMerge.popStash(root, ref, conflictLabel(from));
+        if (conflicts.isEmpty()) return null;
+        conflicted.add(root);
+        return repo.getRoot().getName() + ": " + SyncBundle.message("switchbranch.unstash.conflict", conflictLabel(from),
+                                                                   ReverseMerge.pathList(new ArrayList<>(conflicts)));
       }
       finally {
         SyncPanel.endWork(work);

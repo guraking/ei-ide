@@ -24,11 +24,9 @@ import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.text.StringUtil;
-import com.intellij.openapi.vcs.AbstractVcsHelper;
 import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.wm.WindowManager;
-import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.ComboboxSpeedSearch;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.ScreenUtil;
@@ -45,7 +43,6 @@ import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.UIUtil;
 import com.intellij.vcsUtil.VcsUtil;
-import git4idea.GitVcs;
 import git4idea.branch.GitBranchUtil;
 import git4idea.repo.GitRepository;
 import git4idea.stash.ui.GitStashUIHandler;
@@ -765,8 +762,8 @@ public final class ReverseMergeAction extends DumbAwareAction {
     private void runMerge(String from, String tip, String into, boolean pushAfter, boolean stash, boolean matchCase) {
       ProgressManager.getInstance().run(new Task.Backgroundable(project, SyncBundle.message("rmerge.running", from, into), false) {
         private ReverseMerge.Result result;
-        private Set<String> conflicts = Set.of();
         private boolean stashLeft;
+        private Set<String> unstashConflicts = Set.of();
 
         @Override
         public void run(@NotNull ProgressIndicator indicator) {
@@ -783,10 +780,10 @@ public final class ReverseMergeAction extends DumbAwareAction {
               storedInto = into;
             }
             result = ReverseMerge.merge(root, remote, from, tip, into, current, pushAfter, stash, matchCase);
-            if (result != ReverseMerge.Result.MERGED) conflicts = ReverseMerge.conflicts(root);
           }
           catch (IOException ex) {
             stashLeft = hasOurStash();
+            unstashConflicts = leftConflicts();
             throw new RuntimeException(ex.getMessage(), ex);
           }
           catch (InterruptedException ex) {
@@ -806,7 +803,7 @@ public final class ReverseMergeAction extends DumbAwareAction {
             String text = SyncBundle.message("rmerge.conflict", from, into);
             if (stashed) text += "\n\n" + SyncBundle.message("rmerge.stash.kept");
             Messages.showWarningDialog(project, text, SyncBundle.message("rmerge.title"));
-            resolveThenFinish(conflicts, from, into, pushAfter, stashed);
+            resolveThenFinish(from, into, pushAfter, stashed);
             return;
           }
           showDone(from, into, pushAfter);
@@ -841,6 +838,7 @@ public final class ReverseMergeAction extends DumbAwareAction {
             return;
           }
           showError(SyncPanel.explained(SyncPanel.messageOf(error)), stashLeft);
+          resolveLeft(unstashConflicts);
         }
       });
     }
@@ -924,19 +922,19 @@ public final class ReverseMergeAction extends DumbAwareAction {
 
     /**
      * 충돌 파일을 IntelliJ 충돌 해결 창(3-way)으로 연다. 창을 닫은 뒤 충돌이 모두 풀렸으면 합치기 커밋 · 푸시 · 원래 브랜치로 돌아오기를 이어서 한다.
-     * Git 메뉴의 Resolve Conflicts 는 변경 목록이 충돌을 알아챈 뒤에만 파일을 찾으므로, 막 끝난 합치기에서는 git 이 알려 준 충돌 파일을 직접 넘긴다.
+     * Git 메뉴의 Resolve Conflicts 는 변경 목록이 충돌을 알아챈 뒤에만 파일을 찾으므로, 막 끝난 합치기에서는 git 이 알려 준 충돌 파일을 직접 연다(ConflictResolve).
      * 충돌이 남았거나 합치기를 취소했으면 마무리하지 않고 안내만 한다.
      */
-    private void resolveThenFinish(Set<String> paths, String from, String into, boolean pushAfter, boolean stashed) {
-      List<VirtualFile> files = new ArrayList<>();
-      for (String path : paths) {
-        VirtualFile file = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(new File(root, path));
-        if (file != null) files.add(file);
-      }
-      WriteIntentReadAction.run((Runnable) () -> AbstractVcsHelper.getInstance(project).showMergeDialog(files, GitVcs.getInstance(project).getMergeProvider()));
+    private void resolveThenFinish(String from, String into, boolean pushAfter, boolean stashed) {
+      ConflictResolve.open(project, List.of(root), List.of(), () -> finishAfterResolve(from, into, pushAfter, stashed));
+    }
+
+    /** 충돌 창을 닫은 뒤 합치기를 마무리한다(ReverseMerge.finish). 충돌이 남았거나 취소했으면 안내만 한다. EDT 에서 부른다. */
+    private void finishAfterResolve(String from, String into, boolean pushAfter, boolean stashed) {
       ProgressManager.getInstance().run(new Task.Backgroundable(project, SyncBundle.message("rmerge.finishing", from, into), false) {
         private ReverseMerge.Finish finished = ReverseMerge.Finish.LEFT;
         private boolean stashLeft;
+        private Set<String> unstashConflicts = Set.of();
 
         @Override
         public void run(@NotNull ProgressIndicator indicator) {
@@ -948,6 +946,7 @@ public final class ReverseMergeAction extends DumbAwareAction {
           }
           catch (IOException ex) {
             stashLeft = hasOurStash();
+            unstashConflicts = leftConflicts();
             throw new RuntimeException(ex.getMessage(), ex);
           }
           catch (InterruptedException ex) {
@@ -971,14 +970,38 @@ public final class ReverseMergeAction extends DumbAwareAction {
         @Override
         public void onThrowable(@NotNull Throwable error) {
           showError(SyncPanel.explained(SyncPanel.messageOf(error)), stashLeft);
+          resolveLeft(unstashConflicts);
         }
       });
+    }
+
+    /**
+     * 실패 뒤 작업본에 남은 충돌 파일. 합치기 충돌은 실패가 아니라 결과로 오므로, 여기 남은 것은 Stash 를 되살리다 났거나 전부터 있던 충돌이다.
+     * 작업 스레드에서 부른다. 읽지 못하면 빈 집합(충돌 창만 뜨지 않는다).
+     */
+    private Set<String> leftConflicts() {
+      try {
+        return ReverseMerge.conflicts(root);
+      }
+      catch (IOException e) {
+        LOG.info("Merge Branches: 남은 충돌 읽기 실패 " + root, e);
+        return Set.of();
+      }
+      catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return Set.of();
+      }
+    }
+
+    /** 실패 안내 뒤 남은 충돌이 있으면 충돌 창을 연다(Stash 충돌은 왼쪽이 내가 하던 변경). EDT. */
+    private void resolveLeft(Set<String> left) {
+      if (!left.isEmpty()) ConflictResolve.open(project, List.of(root), List.of(), null);
     }
 
     /** 이 저장소에 우리 Stash(ReverseMerge.STASH_MESSAGE)가 남아 있는가. 작업 스레드에서 부른다. 읽지 못하면 거짓(단추만 빠진다). */
     private boolean hasOurStash() {
       try {
-        return ReverseMerge.ourStash(SyncPanel.git(root, "stash", "list", "--format=%gd%x09%s")) != null;
+        return ReverseMerge.ourStash(SyncPanel.git(root, "stash", "list", ReverseMerge.STASH_LIST_FORMAT)) != null;
       }
       catch (IOException e) {
         LOG.info("Merge Branches: stash 목록 읽기 실패 " + root, e);

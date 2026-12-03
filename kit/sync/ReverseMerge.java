@@ -101,6 +101,10 @@ final class ReverseMerge {
   }
 
   static final String STASH_MESSAGE = "Moa Merge Branches";
+  /** 되살리다 충돌 난 Stash 를 옮겨 둘 이름표. STASH_MESSAGE 를 품지 않아 ourStash 가 다시 꺼내지 않는다. */
+  static final String CONFLICT_STASH_MESSAGE = "Moa merge-branches conflict";
+  /** git stash list 형식: 이름(stash@{n}) 탭 reflog 제목. 이름표를 옮긴 Stash(stash store -m)는 커밋 제목이 아니라 reflog 제목만 바뀐다. */
+  static final String STASH_LIST_FORMAT = "--format=%gd%x09%gs";
   /** 미리 본 커밋(해시)을 합칠 때의 합치기 커밋 메시지. git 이 원격 브랜치를 이름으로 합칠 때 쓰는 문구와 같다(원격/브랜치, into). */
   private static final String MERGE_MESSAGE = "Merge remote-tracking branch '%s' into %s";
   /** 합치기 전에 파일 이름 대소문자를 From(원격/브랜치)에 맞추는 커밋의 메시지. */
@@ -936,34 +940,66 @@ final class ReverseMerge {
    * 우리 Stash 가 없으면(이미 꺼냄) 아무것도 하지 않는다. 꺼내지 못하면 Stash 를 그대로 두고 그 안내를 담은 IOException.
    */
   static void unstash(File root) throws IOException, InterruptedException {
-    String ref = ourStash(git(root, "stash", "list", "--format=%gd%x09%s"));
+    String ref = ourStash(git(root, "stash", "list", STASH_LIST_FORMAT));
     if (ref == null) return;
+    Set<String> left;
     try {
-      git(root, GIT_LONG_TIMEOUT_SEC, "stash", "pop", ref);
+      left = popStash(root, ref, CONFLICT_STASH_MESSAGE);
     }
     catch (IOException e) {
-      // 되살리다 3-way 충돌이 나면 git 은 충돌 표시를 남긴 채 Stash 를 지우지 않는다. 다시 Unstash 하면 needs merge 로 실패하므로 충돌 파일을 풀라고 안내한다.
+      throw new IOException(e.getMessage() + "\n" + SyncBundle.message("rmerge.unstash.failed"), e);
+    }
+    // 다시 Unstash 하면 같은 변경이 두 번 들어가므로 충돌 파일을 풀라고 안내한다(부른 쪽이 충돌 창을 연다).
+    if (!left.isEmpty()) throw new UnstashConflictException(SyncBundle.message("rmerge.unstash.conflict", CONFLICT_STASH_MESSAGE, pathList(new ArrayList<>(left))));
+  }
+
+  /**
+   * Stash 하나(ref)를 꺼낸다(git stash pop). 충돌 없이 꺼냈으면 빈 집합.
+   * 꺼내다 3-way 충돌이 나면 git 은 변경을 충돌 표시와 함께 작업본에 풀고 Stash 를 남긴다. 같은 변경을 다시 꺼내자고 하지 않게
+   * 그 Stash 를 conflictLabel 이름표로 옮겨 두고(지우지 않아 되살릴 수 있음) 충돌 파일을 돌려준다.
+   * 충돌 없이 실패하면(Stash 는 그대로) 그 IOException. 이름표 옮기기가 실패해도 충돌 파일은 돌려준다(커밋 번호는 idea.log 에 남긴다).
+   * 꺼내기 전부터 풀지 않은 충돌이 있으면 git 이 꺼내지 않으므로(needs merge) 이름표를 옮기지 않고 그 IOException.
+   */
+  static Set<String> popStash(File root, String ref, String conflictLabel) throws IOException, InterruptedException {
+    String commit = git(root, "rev-parse", ref).trim();
+    boolean conflictedBefore = !conflicts(root).isEmpty();
+    try {
+      git(root, GIT_LONG_TIMEOUT_SEC, "stash", "pop", ref);
+      return Set.of();
+    }
+    catch (IOException e) {
+      if (conflictedBefore) throw e;
       Set<String> left;
       try {
         left = conflicts(root);
       }
       catch (IOException unknown) {
         e.addSuppressed(unknown);
-        left = Set.of();
+        throw e;
       }
-      if (!left.isEmpty()) throw new UnstashConflictException(SyncBundle.message("rmerge.unstash.conflict", pathList(new ArrayList<>(left))), e);
-      throw new IOException(e.getMessage() + "\n" + SyncBundle.message("rmerge.unstash.failed"), e);
+      if (left.isEmpty()) throw e;
+      LOG.warn("Stash 를 꺼내다 충돌: " + root, e);
+      // 지우고 새 이름표로 다시 넣는다(같은 커밋이 맨 위에 있으면 git 이 기록을 더하지 않아 넣고 지우기는 안 된다).
+      LOG.info("충돌 난 Stash 를 이름표 「" + conflictLabel + "」 로 옮깁니다: " + root + " " + commit);
+      try {
+        git(root, "stash", "drop", ref);
+        git(root, "stash", "store", "-m", conflictLabel, commit);
+      }
+      catch (IOException relabel) {
+        LOG.warn("Stash 이름표를 옮기지 못함(커밋 " + commit + "): " + root, relabel);
+      }
+      return left;
     }
   }
 
   /** Stash 를 되살렸지만 충돌 표시가 남았다. 다시 Unstash 하라고 하면 안 되므로 그 안내만 보인다(restore). */
   static final class UnstashConflictException extends IOException {
-    UnstashConflictException(String message, Throwable cause) {
-      super(message, cause);
+    UnstashConflictException(String message) {
+      super(message);
     }
   }
 
-  /** stash list --format=%gd%x09%s 출력에서 우리 Stash(STASH_MESSAGE)의 이름(stash@{n}). 가장 최근 것, 없으면 null. */
+  /** stash list STASH_LIST_FORMAT 출력에서 우리 Stash(STASH_MESSAGE)의 이름(stash@{n}). 가장 최근 것, 없으면 null. */
   static String ourStash(String list) {
     for (String line : list.split("\n")) {
       int tab = line.indexOf('\t');
