@@ -24,7 +24,7 @@ def make_source(src):
     texts = {}
     for rel, old, _ in defaults.EDITS:
         if old != defaults.SVN_BUNDLE_ORIGINAL:  # slim 이 만든다
-            texts.setdefault(rel, []).append(old)
+            texts.setdefault(rel, []).append(old[0] if isinstance(old, tuple) else old)  # 후보 묶음은 첫 원문으로 만든다
     texts.setdefault(APP_INFO, []).append(
         '<names fullname="IntelliJ IDEA" motto="The Leading IDE for Professional Development in Java and Kotlin"/>\n')
     texts.setdefault(PROPS, []).append(
