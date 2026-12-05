@@ -4,7 +4,6 @@
 사용법: python kit\\intellij\\make_plugin_zips.py <넣을 폴더> [플러그인 jar 폴더]
   플러그인 jar 폴더를 주지 않으면 bundled-plugins/<이름>/lib/<이름>.jar(compile_plugins.py 가 만든 본체 jar)를 쓴다.
   결과: <넣을 폴더>/<이름>-<판>.zip, 안은 <이름>/lib/<이름>.jar(IntelliJ 플러그인 zip 모양).
-  EXTRA_DIRS 의 폴더(moa-complete 의 bin · model)는 bundled-plugins/<이름>/ 에서 그대로 <이름>/<폴더>/ 로 넣는다.
 
 jar 안의 plugin.xml 만 바꾼다. 클래스는 Moa 본체 jar 와 같다.
   - <idea-version since-build> 를 넣는다. until-build 는 두지 않아 새 판 IntelliJ 에도 설치된다(새 판이 나오면 그 판으로 다시 컴파일해 묶는다).
@@ -17,9 +16,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NAMES = ["boot-servers", "kinggura-sync", "ei-db", "moa-complete"]
-# jar 밖에 함께 묶을 폴더(bundled-plugins/<이름>/ 아래). Moa 코드 완성은 엔진(bin)과 모델(model)이 플러그인 폴더에 있어야 돈다(Engine.MODEL_DIR).
-EXTRA_DIRS = {"moa-complete": ("bin", "model")}
+NAMES = ["boot-servers", "kinggura-sync", "ei-db"]
 PLUGIN_XML = "META-INF/plugin.xml"
 # 우리 플러그인이 컴파일되는 IntelliJ 판(2026.3)의 앞자리. kit/check_update.py 로 판을 올리면 같이 바꾼다.
 SINCE_BUILD = "263"
@@ -64,20 +61,6 @@ def stock_jar(source, target):
     return version
 
 
-def extra_files(name, base=None):
-    """name 플러그인 zip 에 jar 와 함께 넣을 (파일, zip 안 경로) 목록. 폴더가 없거나 비었으면 멈춘다."""
-    base = base or ROOT / "bundled-plugins" / name
-    files = []
-    for folder in EXTRA_DIRS.get(name, ()):
-        root = base / folder
-        found = sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else []
-        if not found:
-            raise SystemExit(f"{name} zip 에 넣을 폴더가 없거나 비었습니다: {root}")
-        for path in found:
-            files.append((path, f"{name}/{path.relative_to(base).as_posix()}"))
-    return files
-
-
 def main():
     if len(sys.argv) not in (2, 3):
         raise SystemExit(__doc__)
@@ -87,7 +70,6 @@ def main():
     missing = [str(p) for p in sources.values() if not p.is_file()]
     if missing:
         raise SystemExit("jar 가 없습니다. 아무 zip 도 쓰지 않았습니다:\n  " + "\n  ".join(missing))
-    extras = {n: extra_files(n) for n in NAMES}
 
     # 모든 jar 를 먼저 바꿔 본다. 하나라도 실패하면 zip 을 쓰지 않는다.
     out.mkdir(parents=True, exist_ok=True)
@@ -101,8 +83,6 @@ def main():
             part = target.with_name(target.name + ".part")
             with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED) as z:
                 z.write(jar, f"{name}/lib/{name}.jar")
-                for path, arcname in extras[name]:
-                    z.write(path, arcname)
             part.replace(target)
             print(f"만듦: {target}")
     finally:

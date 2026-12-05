@@ -30,10 +30,6 @@ if not exist "bundled-plugins\boot-servers\gradle\gradle-8.14.7\bin\gradle.bat" 
     echo 내장 Gradle 이 없습니다. 먼저 python kit\gradle\apply_gradle.py 를 실행하세요.
     exit /b 1
 )
-if not exist "bundled-plugins\moa-complete\model\model.gguf" (
-    echo 코드 완성 모델이 없습니다. 먼저 python kit\moa-complete\apply_model.py 를 실행하세요.
-    exit /b 1
-)
 findstr /c:"Moa IDE" "intellij-community\community-resources\resources\idea\IdeaApplicationInfo.xml" >nul || (
     echo 이름 바꾸기가 적용되지 않은 소스입니다. 먼저 이름 바꾸기를 적용해야 합니다.
     exit /b 1
@@ -93,7 +89,7 @@ echo 완료. 결과물은 %CD%\out\idea-ce\artifacts 에 있습니다.
 >"%~dp0build-number.txt" echo %N%
 rem 노트북에 가져갈 수 있게 설치 파일을 release 폴더에도 둔다.
 copy /Y "%~dp0intellij-community\out\idea-ce\artifacts\moaide-*.exe" "%~dp0release\" >nul && echo 설치 파일을 release 폴더에도 복사했습니다.
-rem GitHub 릴리스는 파일 하나가 2 GiB 보다 작아야 한다(코드 완성 모델이 약 1 GB). 넘으면 올리지 않고 멈춘다.
+rem GitHub 릴리스는 파일 하나가 2 GiB 보다 작아야 한다. 넘으면 올리지 않고 멈춘다.
 %KIT_PY% "%~dp0kit\check_size.py" "%~dp0release\moaide-%BUILD_NUMBER%.exe" || (
     pause
     exit /b 1

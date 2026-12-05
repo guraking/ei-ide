@@ -387,7 +387,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <div class="note warn"><b>IDE 가 켜져 있으면</b>3번 bat 은 「먼저 종료」만 띄우고 멈춥니다. 끄고 다시 실행하세요.</div>
       <div class="note"><b>인터넷이 없을 때</b>bat 옆 <code>plugins</code> 폴더에 있는 것을 씁니다. 없을 때만 리포지토리 릴리스 · JetBrains 마켓에서 받습니다.</div>
       <div class="note ok"><b>새 판 알림</b>IDE 를 켤 때 이 리포지토리의 최신 릴리스를 보고, 새 판이 있으면 오른쪽 아래에 「지금 업데이트」 풍선이 뜹니다. 누르면 설치 파일을 받고, IDE 를 닫은 뒤 설치 화면이 뜹니다.</div>
-      <div class="note"><b>Moa 를 못 깔 때(IntelliJ 플러그인 판)</b>보안 프로그램이 서명 없는 Moa 설치 파일을 막으면 IntelliJ IDEA 2026.3 이상에 우리 플러그인 넷(서버 창 · 동기화 · 데이터베이스 · Moa 코드 완성)만 넣어 씁니다. zip 넷은 릴리스마다 설치 파일 옆에 함께 올라갑니다. 설정 → 플러그인 → 톱니 → 「디스크에서 플러그인 설치」로 <code>boot-servers-판.zip</code> · <code>kinggura-sync-판.zip</code> · <code>ei-db-판.zip</code> · <code>moa-complete-판.zip</code>(코드 완성, 모델이 들어 있어 1 GB 가까움) 을 차례로 넣고 다시 켭니다. 폴더 열기 자동 연결 · 작업대 · Git 로그인 · 내장 Maven 은 되고, 설치본에 넣은 Gradle · MinGit · SVN 도구 · 오프라인 웹 언어 서버 · 이클립스 단축키 같은 기본값 · 한국어 덮어쓰기 · Clone/Push 다시 하기는 빠집니다. 새 판 알림도 뜨지 않습니다.</div>
+      <div class="note"><b>Moa 를 못 깔 때(IntelliJ 플러그인 판)</b>보안 프로그램이 서명 없는 Moa 설치 파일을 막으면 IntelliJ IDEA 2026.3 이상에 우리 플러그인 셋(서버 창 · 동기화 · 데이터베이스)만 넣어 씁니다. zip 셋은 릴리스마다 설치 파일 옆에 함께 올라갑니다. 설정 → 플러그인 → 톱니 → 「디스크에서 플러그인 설치」로 <code>boot-servers-판.zip</code> · <code>kinggura-sync-판.zip</code> · <code>ei-db-판.zip</code> 을 차례로 넣고 다시 켭니다. 폴더 열기 자동 연결 · 작업대 · Git 로그인 · 내장 Maven 은 되고, 설치본에 넣은 Gradle · MinGit · SVN 도구 · 오프라인 웹 언어 서버 · 이클립스 단축키 같은 기본값 · 한국어 덮어쓰기 · Clone/Push 다시 하기는 빠집니다. 새 판 알림도 뜨지 않습니다.</div>
     </div>
 
     <h3>release 폴더</h3>
@@ -424,7 +424,6 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <div class="card"><h4>업데이트 확인 끔</h4><p>IDE · 플러그인 모두. 새 판은 GitHub 릴리스로만 알립니다.</p><span class="was">JetBrains 서버에 자동 확인</span></div>
       <div class="card"><h4>properties 한글 그대로</h4><p><code>messages_ko.properties</code> 의 <code>\uXXXX</code> 를 한글로 보여 주고, 저장할 때 다시 바꿔 씁니다.</p><span class="was">\uXXXX 그대로</span></div>
       <div class="card"><h4>메뉴 · 폴더 · 파일 아이콘</h4><p>아이콘이 없던 메뉴 · 우클릭 항목, 이름으로 고른 폴더 · 패키지(mapper · static · controller · service · dao …), 엑셀 · 한글 · PDF · 매퍼 XML · application.yml 같은 파일에 아이콘. 켜고 끄는 항목은 체크 표시 그대로.</p><span class="was">글자만 있는 항목이 많음</span></div>
-      <div class="card"><h4>회색 글자 코드 완성</h4><p>치는 동안 · 붙여넣은 뒤 · 자동완성 팝업에서 고른 뒤 커서 뒤에 다음 코드를 회색으로 보여 줍니다(Moa 코드 완성, Qwen2.5-Coder-1.5B 4비트를 이 PC 에서만 돌림, 인터넷 안 씀). <kbd>Tab</kbd> 넣기, <kbd>Ctrl</kbd>+<kbd>→</kbd> 한 단어, <kbd>Esc</kbd> 버리기, <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>\</kbd> 바로 부르기. <code>{</code> 뒤나 빈 줄에서는 8줄까지. 매퍼 인터페이스 ↔ XML · import 한 DTO · 열린 탭을 함께 읽습니다. 설정 → 편집기 → Moa 코드 완성, 아래 상태 줄에서 켜고 끄기. 윈도우만, 따로 지울 수 있는 플러그인입니다.</p><span class="was">없음(Full Line 은 커뮤니티에서 꺼짐)</span></div>
       <div class="card"><h4>설치 옵션 모두 체크</h4><p>설치 화면에서 바탕화면 바로가기 · PATH · 「폴더를 프로젝트로 열기」 · 파일 연결(.java · .gradle · .groovy · .kt · .kts · .pom)이 체크된 채로 뜹니다.</p><span class="was">모두 빈 칸</span></div>
     </div>
   </div>
