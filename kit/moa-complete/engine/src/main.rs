@@ -37,6 +37,8 @@ const META_PREFIX: &str = "moa.";
 const MAX_CONTEXT: usize = 4096;
 /// 한 번에 계산하는 프롬프트 토큰 수. 묶음 사이마다 새 요청이 왔는지 본다.
 const PREFILL_CHUNK: usize = 128;
+/// 프롬프트가 넘칠 때 앞에서 버리는 단위(토큰).
+const TRIM_STEP: usize = 512;
 const MAX_TOKENS_LIMIT: u64 = 256;
 const MAX_LINES_LIMIT: u64 = 32;
 /// 요청이 없음을 뜻하는 id. IDE 는 id 를 1 부터 매긴다.
@@ -380,13 +382,12 @@ enum Outcome {
 /// cancelled() 가 참이 되면 묶음 · 토큰 사이에서 그만둔다(그때까지 계산한 캐시는 남겨 다음 요청이 쓴다).
 fn generate(model: &mut Model, tok: &Tokenizer, req: &Request, cancelled: &dyn Fn() -> bool) -> Result<Outcome> {
     let enc = tok.encode(req.prompt.as_str(), false).map_err(|e| anyhow!("토큰 나누기 실패: {e}"))?;
-    let prompt: Vec<u32> = enc.get_ids().to_vec();
+    let mut prompt: Vec<u32> = enc.get_ids().to_vec();
     if prompt.is_empty() {
         return Ok(Outcome::Done(String::new()));
     }
-    if prompt.len() + req.max_tokens > MAX_CONTEXT {
-        bail!("프롬프트가 깁니다: {} 토큰", prompt.len());
-    }
+    // 한글 주석이 많으면 글자 수 한도 안이어도 토큰이 넘친다. 앞(다른 파일 문맥)부터 버린다.
+    prompt.drain(..front_cut(prompt.len(), req.max_tokens));
     // 마지막 토큰은 늘 다시 계산해야 다음 토큰 점수가 나온다.
     let common = model.cached.iter().zip(&prompt).take_while(|(a, b)| a == b).count().min(prompt.len() - 1);
     model.truncate(common)?;
@@ -421,6 +422,17 @@ fn generate(model: &mut Model, tok: &Tokenizer, req: &Request, cancelled: &dyn F
         text.truncate(bad);
     }
     Ok(Outcome::Done(text))
+}
+
+/// 프롬프트 len 토큰에 max_tokens 를 더 만들 자리를 남기려면 앞에서 버릴 토큰 수.
+/// TRIM_STEP 단위로 올려 버린다. 한 토큰씩 버리면 타자마다 시작이 바뀌어 캐시가 맞지 않는다.
+/// shortcut: 커서 앞 글만으로 넘치면 FIM 표시까지 잘린다(파일 전체가 한글일 때), 그런 일이 보이면 IDE 쪽 글자 한도를 토큰 기준으로 바꾼다.
+fn front_cut(len: usize, max_tokens: usize) -> usize {
+    let limit = MAX_CONTEXT - max_tokens;
+    if len <= limit {
+        return 0;
+    }
+    ((len - limit).div_ceil(TRIM_STEP) * TRIM_STEP).min(len - 1)
 }
 
 /// text 가 max_lines 줄을 넘었거나 빈 줄(블록 끝)이 나왔으면 자를 자리. 아직이면 None.
@@ -597,6 +609,15 @@ mod tests {
         assert_eq!(line_limit("a\nb\nc\n", 2), Some(3));
         assert_eq!(line_limit("a\nb\n\nc", 8), Some(3));
         assert_eq!(line_limit("a\n", 8), None);
+    }
+
+    #[test]
+    fn front_cut_cases() {
+        assert_eq!(front_cut(100, 48), 0);
+        assert_eq!(front_cut(MAX_CONTEXT - 48, 48), 0);
+        assert_eq!(front_cut(MAX_CONTEXT - 47, 48), TRIM_STEP);
+        assert_eq!(front_cut(MAX_CONTEXT - 48 + TRIM_STEP, 48), TRIM_STEP);
+        assert_eq!(front_cut(MAX_CONTEXT - 48 + TRIM_STEP + 1, 48), 2 * TRIM_STEP);
     }
 
     #[test]

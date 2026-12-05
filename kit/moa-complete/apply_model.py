@@ -38,7 +38,7 @@ FILES = {
     "model.safetensors": "535485b26038ac24f4e8a86e1a73ed417d8992e3192f6305b7fcc4fb92efa210",
 }
 # convert 가 바꾸는 방법(층 행렬 Q4_K · 토큰 묻기 Q8_0)이 바뀌면 EXE_SHA256 이 바뀌어 다시 만든다.
-EXE_SHA256 = "1ecbf036d612b7b50a58aba1f99309d6a11ea3b99884ed84706e1ca42a9c6f54"
+EXE_SHA256 = "5278537d9518765c63978aa30a36f243f0e0b8ca5c86fe9dfdbf84333dae0452"
 COPY_FILES = ("tokenizer.json", "LICENSE")
 DOWNLOAD_TIMEOUT_SEC = 600
 CHUNK = 1 << 20
@@ -92,6 +92,9 @@ def main():
     for name, expected in FILES.items():
         fetch(name, expected)
     PLUGIN.mkdir(parents=True, exist_ok=True)
+    # 강제로 끊긴 지난 실행의 임시 폴더가 남으면 설치본에 1 GB 가 더 들어간다.
+    for stale in PLUGIN.glob("moa-model-*"):
+        shutil.rmtree(stale, ignore_errors=True)
     work = Path(tempfile.mkdtemp(prefix="moa-model-", dir=PLUGIN))
     try:
         p = subprocess.run([str(EXE), "convert", str(DOWNLOAD), str(work / "model.gguf")],

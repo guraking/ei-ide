@@ -59,6 +59,8 @@ public final class Engine implements Disposable {
     private static final long FAIL_WINDOW_MS = TimeUnit.MINUTES.toMillis(10);
     /** stderr 마지막 줄을 알림에 넣을 때 최대 길이. */
     private static final int ERROR_TEXT_MAX = 300;
+    /** 끝 번호를 읽으려고 프로세스가 끝나기를 기다리는 시간. */
+    private static final long EXIT_WAIT_SEC = 1;
 
     enum State { NOT_STARTED, LOADING, READY, BUSY, UNAVAILABLE }
 
@@ -377,7 +379,7 @@ public final class Engine implements Disposable {
         if (why == null) {
             // 준비 신호 전에 끝났으면 켜지자마자 끝난 것(보안 프로그램이 막는 경우가 많다).
             why = latch.getCount() > 0 ? Texts.get("engine.exited") + " " + lastStderr
-                    : Texts.get("engine.died", p.isAlive() ? 0 : p.exitValue(), lastStderr);
+                    : Texts.get("engine.died", exitCode(p), lastStderr);
             // complete() 가 준비 신호 뒤에 startError 로 「이미 끝남」을 알아챈다.
             startError = why;
         }
@@ -388,11 +390,22 @@ public final class Engine implements Disposable {
         failed(why);
     }
 
+    /** 끝 번호. 출력이 닫힌 직후에는 아직 안 끝났을 수 있어 잠깐 기다린다. */
+    private static String exitCode(Process p) {
+        try {
+            return p.waitFor(EXIT_WAIT_SEC, TimeUnit.SECONDS) ? Integer.toString(p.exitValue()) : "?";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "?";
+        }
+    }
+
     private void failed(String why) {
         LOG.warn("Moa 코드 완성 계산기를 쓰지 못했습니다: " + why);
         long now = System.currentTimeMillis();
         boolean giveUp;
-        synchronized (this) {
+        lock.lock();
+        try {
             if (now - firstFailAt > FAIL_WINDOW_MS) {
                 firstFailAt = now;
                 fails = 0;
@@ -402,6 +415,8 @@ public final class Engine implements Disposable {
             if (giveUp) {
                 unavailableReason = why;
             }
+        } finally {
+            lock.unlock();
         }
         setState(giveUp ? State.UNAVAILABLE : State.NOT_STARTED);
         if (giveUp && !notified) {
@@ -433,7 +448,7 @@ public final class Engine implements Disposable {
         }
     }
 
-    /** 계산기를 끈다(입력을 닫으면 스스로 끝나고, 끝나지 않으면 죽인다). */
+    /** 계산기를 끈다(바로 끝낸다). */
     void stop() {
         Process p;
         OutputStream in;
@@ -454,14 +469,8 @@ public final class Engine implements Disposable {
         } catch (IOException ignored) {
             // 이미 닫힘
         }
-        try {
-            if (!p.waitFor(2, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-            }
-        } catch (InterruptedException e) {
-            p.destroyForcibly();
-            Thread.currentThread().interrupt();
-        }
+        // 계산기는 남길 것이 없어 바로 끝내도 된다. 기다리지 않아 IDE 끄기를 늦추지 않는다.
+        p.destroyForcibly();
         if (state != State.UNAVAILABLE) {
             setState(State.NOT_STARTED);
         }
