@@ -16,7 +16,7 @@ OLD_LAF_LINE = '  <default-laf dark="EI Glass"/>\n'
 def make(root):
     files = {}
     for rel, old, _ in d.EDITS:
-        files.setdefault(rel, []).append(old)
+        files.setdefault(rel, []).append(old[0] if isinstance(old, tuple) else old)  # 후보 묶음은 첫 원문으로 만든다
     for rel, olds in files.items():
         text = SEPARATOR.join(olds) + "\n"
         if rel == d.DEFAULT_LAF_FILE:

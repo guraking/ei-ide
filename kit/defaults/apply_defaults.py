@@ -20,7 +20,7 @@
   24) 프로젝트 머리글자 아이콘에 한글 같은 JetBrains Mono 에 없는 글자가 오면 대체 글꼴이 있는 Dialog 글꼴로 그린다.
   26) 프로젝트 창 모듈 줄을 모두 폴더 이름만 굵게 그린다(뒤의 [모듈 이름] 을 뺀다).
   27) TextMate html 번들이 .jsp 를 잡지 않게 하여 .jsp 는 언제나 jsp 번들(지시문 · 스크립틀릿 · ${} 을 아는 쪽)이 맡는다.
-  28) 설치 파일(.exe) 압축을 lzma 에서 zlib 로 바꿔 빌드 시간을 줄인다.
+  28) 설치 파일(.exe) 압축은 lzma(IntelliJ 기본)로 둔다. 예전에 zlib 로 바꿔 둔 소스는 lzma 로 되돌린다.
   29) 단추 글자를 글자 상자가 아니라 대문자 · 한글 높이 기준으로 세로 가운데에 둔다(맑은 고딕에서 1~2px 아래로 처지던 것).
   30) 새 설정 폴더(MoaIDE…)로 처음 켤 때, 이름을 바꾸기 전 설정 폴더(EIIDE…)도 가져올 후보로 본다.
   31) IntelliJ 의 20분마다 원격 커밋 확인을 기본으로 끈다.
@@ -544,10 +544,11 @@ EDITS = [
     ("plugins/textmate/lib/bundles/html/package.json",
      '".mdoc",".jsp",".asp"',
      '".mdoc",".asp"'),
-    # 28) NSIS lzma 압축은 한 줄기로 돌아 빌드 1062 에서 9분 52초(전체의 60%)가 걸렸다. zlib 는 몇 배 빠르고 설치 파일이 커진다.
+    # 28) NSIS 압축은 lzma(IntelliJ 기본). zlib 보다 빌드가 몇 분 더 걸리지만 설치 파일이 약 1/4 작다.
+    #     1063~ 판은 zlib 로 바꿔 두었으므로, 그 손질이 남은 소스(get-source 를 다시 안 한 PC)는 lzma 로 되돌린다. 새 소스는 이미 lzma 라 건너뛴다.
     ("build/conf/nsis/idea.nsi",
-     "SetCompressor lzma\n",
-     "SetCompressor zlib\n"),
+     ("SetCompressor zlib\n",),
+     "SetCompressor lzma\n"),
     # 29) 단추 글자의 기준선은 원래 글자 상자(ascent + descent)를 단추 가운데에 두는 값이다. 맑은 고딕처럼 ascent 가 큰 글꼴은
     #     실제 글자가 상자 아래쪽에 앉아 단추 글자가 1~2px 아래로 처진다. 대문자 · 한글이 차지하는 높이(「H가」의 잉크 높이)를
     #     가운데에 맞춘다. 내림 글자(g · y)는 기준선 아래로 내려가는 것이 정상이라 높이에 넣지 않는다. 우리 단추와 IntelliJ 대화 상자 단추 모두에 적용된다.

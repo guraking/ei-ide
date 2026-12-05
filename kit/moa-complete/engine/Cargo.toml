@@ -1,0 +1,18 @@
+[package]
+name = "moa-complete"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+half = "2.7.1"
+safetensors = "0.8.0"
+serde_json = "1.0.154"
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
