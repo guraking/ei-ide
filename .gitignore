@@ -21,3 +21,6 @@ bundled-plugins/pojo2json/
 bundled-plugins/JPA Model/
 bundled-plugins/JPA Buddy/
 bundled-plugins/localization-ko/
+# Moa 코드 완성: 모델은 apply_model.py 가 만든다. 계산기 빌드 결과는 bin 의 exe 하나만 올린다.
+bundled-plugins/moa-complete/model/
+kit/moa-complete/engine/target/

@@ -14,6 +14,7 @@
   - `kit/mingit/apply_mingit.py` 설치본에 넣을 MinGit 을 받아 `bundled-plugins/kinggura-sync/git` 에 푼다(판 · SHA-256 고정, 저장소에는 안 올림). PC 에 Git 이 없을 때만 쓰인다
   - `kit/web/apply_web.py` 설치본에 넣을 Node.js 와 웹 언어 서버(vtsls · Vue · typescript 5)를 받아 `bundled-plugins/boot-servers/web` 에 넣는다(판 · SHA-256 고정, 저장소에는 안 올림). 인터넷이 막힌 PC 에서도 .js · .ts · .vue 언어 서버가 뜬다
   - `kit/gradle/apply_gradle.py` 설치본에 넣을 Gradle 배포본 둘(9 대 · 8 대, 판 · SHA-256 고정)을 받아 `bundled-plugins/boot-servers/gradle` 에 푼다(저장소에는 안 올림). IntelliJ 는 모든 Gradle 프로젝트를 이 Gradle 로 돌린다(wrapper 가 9 보다 낮은 판이면 8 대, apply_defaults 35)
+  - `kit/moa-complete` 회색 글자 코드 완성 플러그인(`local.moacomplete`, Java + Kotlin 제공자 하나). `engine` 은 Rust 계산기(윈도우 exe 는 `bundled-plugins/moa-complete/bin` 에 올림, 만드는 법 `engine/README.md`), `apply_model.py` 가 Qwen2.5-Coder-1.5B(판 · SHA-256 고정)를 받아 `bundled-plugins/moa-complete/model` 에 4비트 모델을 만든다(저장소에는 안 올림), 점검 `PromptCheck.java`
   - `kit/git-auth` IntelliJ Git 이 https 원격에 인증을 환경값으로 넘기는 손질(`apply_git_auth.py`), 점검 `EiGitAuthCheck.java`
   - `kit/git-status` IntelliJ 가 Commit 창 변경 목록을 새로 읽을 때 저장소마다의 `git status` 와 켤 때 저장소 등록을 3개씩 동시에 돌리게 하는 손질(`apply_git_status.py`), 점검 `apply_git_status_check.py`
   - `kit/exit-fast` IDE 를 끄는 중이면 자동 빌드(Build project automatically)를 오래 기다리지 않게 하는 손질(`apply_exit_fast.py`, IntelliJ `BuildManager`), 점검 `apply_exit_fast_check.py`
@@ -77,6 +78,7 @@ python kit\ko\apply_ko.py
 python kit\mingit\apply_mingit.py
 python kit\web\apply_web.py
 python kit\gradle\apply_gradle.py
+python kit\moa-complete\apply_model.py
 kit\brand\apply_brand.bat
 python kit\compile_plugins.py
 build-windows.bat
