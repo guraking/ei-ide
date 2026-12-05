@@ -47,8 +47,6 @@ PLUGIN_SOURCES = {
     "ei-db": "ei-db/src",
     "boot-servers": "boot-servers/src/main/java",
     "kinggura-sync": "sync",
-    # 자바 + MoaInlineProvider.kt 하나(compile_plugins.KOTLIN_COMPILER 로 컴파일)
-    "moa-complete": "moa-complete/src",
 }
 # 한 폴더에 소스 · 점검이 섞인 플러그인. 이 플러그인에서만 *Check.java 를 뺀다(boot-servers 의 UpdateCheck.java 는 실제 코드).
 MIXED_CHECK_SOURCES = {"kinggura-sync"}

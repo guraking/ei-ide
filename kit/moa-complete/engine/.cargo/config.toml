@@ -1,8 +1,0 @@
-# 윈도우 exe 는 리눅스에서 mingw 로 만든다(cargo build --release --target x86_64-pc-windows-gnu).
-# AVX2 · FMA 가 있는 CPU(인텔 4세대 · 2013년 이후)용으로 만든다. 행렬 계산이 이 명령어를 쓸 때만 빠르다.
-[target.x86_64-pc-windows-gnu]
-linker = "x86_64-w64-mingw32-gcc"
-rustflags = ["-C", "target-cpu=x86-64-v3", "-C", "target-feature=+crt-static"]
-
-[target.x86_64-unknown-linux-gnu]
-rustflags = ["-C", "target-cpu=x86-64-v3"]

@@ -36,20 +36,4 @@ for bad in (xml, MOA.replace("<version>2026.1118.0820</version>", "")):
         raise AssertionError("멈춰야 함: " + bad[:80])
     except SystemExit:
         pass
-import tempfile  # noqa: E402
-
-assert m.extra_files("ei-db") == []
-with tempfile.TemporaryDirectory() as tmp:
-    base = Path(tmp)
-    (base / "bin").mkdir()
-    (base / "bin" / "e.exe").write_bytes(b"x")
-    try:
-        m.extra_files("moa-complete", base)
-        raise AssertionError("model 폴더가 없으면 멈춰야 함")
-    except SystemExit:
-        pass
-    (base / "model" / "sub").mkdir(parents=True)
-    (base / "model" / "sub" / "m.gguf").write_bytes(b"y")
-    names = [arc for _, arc in m.extra_files("moa-complete", base)]
-    assert names == ["moa-complete/bin/e.exe", "moa-complete/model/sub/m.gguf"], names
 print("make_plugin_zips_check 통과")

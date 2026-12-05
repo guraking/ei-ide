@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""우리 플러그인(ei-db · boot-servers · kinggura-sync · moa-complete)을 동시에 컴파일 · 점검해 본체 jar 로 넣는다.
+"""우리 플러그인(ei-db · boot-servers · kinggura-sync)을 동시에 컴파일 · 점검해 본체 jar 로 넣는다.
 
 사용법: python kit\\compile_plugins.py [플러그인 이름 ...]
-  이름을 주지 않으면 모두. 예: python kit\\compile_plugins.py kinggura-sync
+  이름을 주지 않으면 셋 다. 예: python kit\\compile_plugins.py kinggura-sync
 
 하는 일
   0. kit 손질 대본 점검(KIT_CHECKS · KIT_JAVA_CHECKS)을 먼저 돌린다. 하나라도 실패하면 컴파일하지 않고 멈춘다.
   플러그인마다 따로 동시에
-  1. kit 소스(.java, 있으면 .kt 도)를 지난 빌드 결과(intellij-community\\out\\idea-ce\\dist.all · dist.win.x64)의 jar 로 컴파일한다.
+  1. kit 소스를 지난 빌드 결과(intellij-community\\out\\idea-ce\\dist.all · dist.win.x64)의 jar 로 컴파일한다.
      지난 빌드가 없거나 get-source.bat 의 판과 앞자리가 다르면 그 판의 플랫폼 jar 묶음을 tmpjars 에 받아 쓴다.
   2. 그 플러그인의 *Check.java 를 컴파일해 모두 돌린다(점검마다 JVM 하나, CHECK_WORKERS 개씩 동시에).
   3. 컴파일 결과 + 리소스 + BUNDLED_LIBS(판 · SHA-256 고정, Maven Central 에서 받아 tmpjars\\libs 에 둠)를 tmpjars\\compile\\<이름>.jar 로 묶는다.
@@ -41,7 +41,6 @@ RESOURCES = {
     "ei-db": KIT / "ei-db/resources",
     "boot-servers": KIT / "boot-servers/src/main/resources",
     "kinggura-sync": KIT / "sync/resources",
-    "moa-complete": KIT / "moa-complete/resources",
 }
 # 리소스 폴더 밖에 있어 jar 의 META-INF 로 넣는 파일.
 META_INF_FILES = {"kinggura-sync": [KIT / "sync/plugin.xml", KIT / "sync/kinggura-sync-svn.xml",
@@ -50,7 +49,6 @@ CHECK_SOURCES = {
     "ei-db": KIT / "ei-db/test",
     "boot-servers": KIT / "boot-servers/src/test/java",
     "kinggura-sync": KIT / "sync",
-    "moa-complete": KIT / "moa-complete/test",
 }
 PLUGIN_XML = "META-INF/plugin.xml"
 # 플러그인 jar 에 클래스째 함께 묶는 라이브러리: (Maven Central 경로, SHA-256). 받은 jar 는 LIB_DIR 에 두고 다음부터 그것을 쓴다.
@@ -66,28 +64,6 @@ BUNDLED_LIBS = {
     ],
 }
 LIB_DIR = ROOT / "tmpjars" / "libs"
-# .kt 소스를 컴파일하는 Kotlin 컴파일러와 그것이 쓰는 jar(컴파일에만 쓰고 플러그인 jar 에 넣지 않는다). 받는 곳 · 확인은 BUNDLED_LIBS 와 같다.
-# IntelliJ 의 Kotlin 인터페이스 중 값 클래스(InlineCompletionProviderID 등)를 쓰는 것은 자바로 구현할 수 없어 그 클래스만 Kotlin 으로 쓴다.
-# 표준 라이브러리 · 코루틴은 IDE 본체 jar 의 것을 classpath 로 쓴다(-no-stdlib).
-KOTLIN_COMPILER = [
-    ("org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21.jar",
-     "ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02"),
-    ("org/jetbrains/kotlin/kotlin-stdlib/2.4.21/kotlin-stdlib-2.4.21.jar",
-     "bd8250210584cb659847dce9cda660f8e9906e5def7fbebcea93dc6dcb6a88a3"),
-    ("org/jetbrains/kotlin/kotlin-script-runtime/2.4.21/kotlin-script-runtime-2.4.21.jar",
-     "a658cf5902a1525a06c264a5e42b437e97a6679ddeef8ca641246f270cf6a013"),
-    ("org/jetbrains/kotlin/kotlin-reflect/1.6.10/kotlin-reflect-1.6.10.jar",
-     "3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203"),
-    ("org/jetbrains/kotlin/kotlin-daemon-embeddable/2.4.21/kotlin-daemon-embeddable-2.4.21.jar",
-     "7b3ef24674e5bcffcadfc4e43202ea314194939ecbcdd90a4770b2f1b04e0d07"),
-    ("org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0/kotlinx-coroutines-core-jvm-1.8.0.jar",
-     "9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5"),
-    ("org/jetbrains/kotlin/kotlin-build-tools-api/2.4.21/kotlin-build-tools-api-2.4.21.jar",
-     "c5cd6a49bd072b529ae10809111c16a7aa0f92147e95d288354017fd65799461"),
-    ("org/jetbrains/annotations/13.0/annotations-13.0.jar",
-     "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"),
-]
-KOTLIN_MAIN = "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler"
 LIB_DOWNLOAD_TIMEOUT_SEC = 300
 # 묶는 라이브러리에서 빼는 것: 그 jar 자신의 매니페스트 · 서명(남으면 우리 jar 가 서명이 깨진 jar 로 읽힌다) · 모듈 정보.
 LIB_SKIP = re.compile(r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))|(.*/)?module-info\.class", re.IGNORECASE)
@@ -212,13 +188,8 @@ def sha256(path):
 
 def bundled_libs(name):
     """name 플러그인에 묶을 라이브러리 jar 들. LIB_DIR 에 없거나 SHA-256 이 다르면 받는다. 받은 것도 다르면 멈춘다."""
-    return maven_jars(BUNDLED_LIBS.get(name, []))
-
-
-def maven_jars(entries):
-    """(Maven Central 경로, SHA-256) 목록의 jar 들. LIB_DIR 에 없거나 SHA-256 이 다르면 받는다. 받은 것도 다르면 멈춘다."""
     jars = []
-    for path, expected in entries:
+    for path, expected in BUNDLED_LIBS.get(name, []):
         jar = LIB_DIR / path.rsplit("/", 1)[1]
         if not jar.is_file() or sha256(jar) != expected:
             LIB_DIR.mkdir(parents=True, exist_ok=True)
@@ -333,18 +304,6 @@ def build(name, javac, jars, work=None):
     log.append(f"컴파일 {len(sources)}개 파일: {'통과' if ok else '실패'}")
     if not ok:
         return name, False, log + text.strip().splitlines()[-30:]
-    kotlin_sources = sorted((KIT / PLUGIN_SOURCES[name]).rglob("*.kt"))
-    if kotlin_sources:
-        # 자바 결과를 classpath 에 두고 .kt 를 같은 폴더로 컴파일한다(.kt 가 자바 클래스를 부르고, 자바는 .kt 를 부르지 않는다).
-        java = javac.with_name("java.exe" if os.name == "nt" else "java")
-        ok, text = run_args(java, work / f"{name}-kotlin.args",
-                            ["-cp", argfile_line(os.pathsep.join(str(j) for j in maven_jars(KOTLIN_COMPILER))), KOTLIN_MAIN,
-                             "-no-stdlib", "-no-reflect", "-jvm-target", JAVA_RELEASE, "-Xjdk-release=" + JAVA_RELEASE,
-                             "-d", argfile_line(classes), "-cp", argfile_line(os.pathsep.join([str(classes)] + jars))]
-                            + [argfile_line(s) for s in kotlin_sources])
-        log.append(f"Kotlin 컴파일 {len(kotlin_sources)}개 파일: {'통과' if ok else '실패'}")
-        if not ok:
-            return name, False, log + [line for line in text.strip().splitlines() if "WARNING" not in line][-30:]
 
     checks = sorted(CHECK_SOURCES[name].rglob("*Check.java"))
     check_classes = work / f"{name}-check"
