@@ -454,6 +454,10 @@ final class SyncPanel extends SimpleToolWindowPanel {
   private static final String SVN_IGNORE_PROP = "svn:ignore";
   // 서버에 붙는 svn 명령은 인증서 · 로그인을 묻지 않고 바로 실패하게 한다. 숨은 콘솔에서 답을 기다리며 시간 제한까지 멈추지 않게 한다.
   private static final String SVN_NO_PROMPT = "--non-interactive";
+  // svn update 가 낸 충돌은 표시만 하고 둔다(--accept postpone). --non-interactive 만 주면 svn 1.10 부터 「추천 해결」을 하며 트리 충돌의 내력을 서버에 묻는데,
+  // svn 1.14 는 그 조회에서 assertion(libsvn_client/conflicts.c, start_rev > end_rev, E235000)으로 멈추는 경우가 있다. 충돌은 동기화 창 충돌 묶음에서 다룬다.
+  private static final String SVN_ACCEPT = "--accept";
+  private static final String SVN_POSTPONE = "postpone";
   // svn propget 이 속성이 없을 때 내는 경고 코드(svn 1.9 부터 종료 코드 1 과 함께 나온다).
   private static final String SVN_PROPERTY_NOT_FOUND = "W200017";
   // git ls-files -v 의 첫 글자: skip-worktree 는 'S', assume-unchanged 는 소문자(h · s 등).
@@ -993,7 +997,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
                      () -> {
                        // 받을 파일에 편집기의 저장 안 한 내용이 있으면 받기 전에 디스크에 쓴다(메모리 · 디스크 내용 다름 창이 뜨지 않게).
                        saveAllDocuments();
-                       runOnRepos(svnIncoming, repo -> List.of("update", "--non-interactive", "--"),
+                       runOnRepos(svnIncoming, repo -> List.of("update", SVN_NO_PROMPT, SVN_ACCEPT, SVN_POSTPONE, "--"),
                                   done -> SyncBundle.message("sync.update.files.done", done));
                      }));
     }
@@ -2675,7 +2679,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
             continue;
           }
           try {
-            run(repo.root(), SVN_UPDATE_TIMEOUT_SEC, "svn", "update", SVN_NO_PROMPT);
+            run(repo.root(), SVN_UPDATE_TIMEOUT_SEC, "svn", "update", SVN_NO_PROMPT, SVN_ACCEPT, SVN_POSTPONE);
           }
           catch (IOException ex) {
             LOG.warn("svn update 실패 [" + repo.root().getName() + "] " + ex.getMessage());
