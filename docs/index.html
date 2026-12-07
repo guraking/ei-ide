@@ -2258,6 +2258,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
     <table class="keys">
       <tr><th>이런 글 · 증상</th><th>먼저 볼 것</th></tr>
       <tr><td>Lombok 오류로 컴파일 실패</td><td>프로젝트 JDK 를 17 · 21 로 둡니다(Lombok 1.18.30 은 24 이상에서 깨짐).</td></tr>
+      <tr><td>SVN 받기가 「E235000 … conflicts.c … start_rev &gt; end_rev」</td><td>svn 1.14 가 트리 충돌의 내력을 묻다 멈추는 버그입니다. 1143 부터 받기는 충돌을 표시만 하고 두므로 나지 않습니다. 남은 충돌은 동기화 창 충돌 묶음에서 풉니다.</td></tr>
       <tr><td>SVN 이 「svn cleanup 하라」</td><td>트리 우클릭 Subversion → Cleanup 뒤 다시 받습니다.</td></tr>
       <tr><td>SVN 문서 저장소에 열지 않은 pptx · xlsx 가 계속 나갈 변경 · 충돌로 쌓임</td><td>문서 보안(DRM)이 받은 파일을 암호화한 것입니다. 동기화 창 「문서 보안으로 바뀐 파일」 묶음으로 모이고, 충돌은 「충돌 풀기」로 서버 것으로 받습니다. 근본 해결은 그 SVN 폴더 · svn.exe 를 DRM 예외로 두는 것입니다.</td></tr>
       <tr><td>받기가 Assume Unchanged 파일 때문에 멈춤</td><td>동기화 창에서 그 파일을 No Assume Unchanged → 받기 → 다시 Assume Unchanged.</td></tr>
