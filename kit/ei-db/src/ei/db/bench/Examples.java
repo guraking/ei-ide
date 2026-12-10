@@ -3,6 +3,7 @@ package ei.db.bench;
 import ei.db.DbKind;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * 실무 쿼리 예제 모음. 인터넷 없이 쓰도록 플러그인 안에 둔다. 표 이름(ORDERS · CUSTOMER 등)은 보기이고 편집기에 넣은 뒤 바꿔 쓴다.
@@ -20,7 +21,7 @@ public final class Examples {
     @Override public String toString() { return title; }
   }
 
-  public static final List<Example> ALL = List.of(
+  private static final List<Example> BASE = List.of(
       new Example("기본 조회", "겹치지 않는 값만 (DISTINCT)", "상태 칼럼에 어떤 값들이 있는지 한 번씩만 봅니다.",
           """
           SELECT DISTINCT
@@ -17035,4 +17036,7 @@ public final class Examples {
           """
           SELECT
                  'PostgreSQL 은 객체를 바꾼 시각을 남기지 않습니다. DDL 이벤트 트리거로 따로 기록해야 합니다.' AS NOTE"""));
+
+  /** 예제 전체: 위 예제 뒤에 통계 · 대시보드 예제(StatExamples)를 붙인다. */
+  public static final List<Example> ALL = Stream.concat(BASE.stream(), StatExamples.ALL.stream()).toList();
 }

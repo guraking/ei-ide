@@ -437,7 +437,12 @@ public class QueryBenchCheck {
       for (String bad : pgOnly) yes(!code.contains(bad), e.title() + ": " + bad + "\n" + my);
       yes(!my.isBlank() && !my.contains("\t"), e.title());
     }
-    for (String title : MysqlExamples.BY_TITLE.keySet()) {
+    // MySQL 글은 제목으로 찾으므로 예제 제목은 겹치지 않아야 한다.
+    java.util.Set<String> titles = new java.util.HashSet<>();
+    for (Examples.Example e : Examples.ALL) yes(titles.add(e.title()), "예제 제목이 겹침: " + e.title());
+    java.util.Set<String> myTitles = new java.util.HashSet<>(MysqlExamples.BY_TITLE.keySet());
+    for (String title : StatExamples.MYSQL.keySet()) yes(myTitles.add(title), "MySQL 글이 두 곳에 있음: " + title);
+    for (String title : myTitles) {
       boolean found = false;
       for (Examples.Example e : Examples.ALL) if (e.title().equals(title)) found = true;
       yes(found, "MySQL 글의 제목이 예제에 없음: " + title);

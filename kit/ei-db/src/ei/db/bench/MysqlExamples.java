@@ -2321,7 +2321,7 @@ final class MysqlExamples {
 
   /** MySQL 로 보일 SQL. 따로 쓴 글이 없으면 PostgreSQL 글을 바꾼다. */
   static String sql(String title, String postgres) {
-    String own = BY_TITLE.get(title);
+    String own = BY_TITLE.getOrDefault(title, StatExamples.MYSQL.get(title));
     return own != null ? own : MysqlConvert.convert(postgres);
   }
 }
