@@ -4,9 +4,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 통계 · 대시보드 예제(Examples.ALL 뒤에 붙는다). 묶음 이름은 모두 「통계 · 」로 시작해 찾기 칸에 「통계」만 쳐도 모인다.
- * 보기 테이블: ORDERS(주문) · CUSTOMER(고객) · ORDER_ITEM(주문 품목) · ORDER_HIST(주문 상태 이력) · EVENT_LOG(화면 이벤트) ·
+ * 통계 · 대시보드 예제와 실무 집계 시나리오 예제(Examples.ALL 뒤에 붙는다). 묶음 이름은 「통계 · 」 또는 「실무 · 」로 시작해
+ * 찾기 칸에 그 말만 쳐도 모인다.
+ * 통계 보기 테이블: ORDERS(주문) · CUSTOMER(고객) · ORDER_ITEM(주문 품목) · ORDER_HIST(주문 상태 이력) · EVENT_LOG(화면 이벤트) ·
  * USER_SESSION(접속 시작 · 끝) · PRICE_HIST(단가 이력). 날짜 칼럼(_DT)은 날짜, 시각 칼럼(_TS)은 시각이다.
+ * 실무 시나리오는 한 업무 화면(대상 고르기 → 판정 → 요약 · 차트 → 숫자를 누르면 뜨는 상세 → 점검)을 같은 기준으로 여러 쿼리에 나눠 둔다.
+ * 쿼리마다 맨 위 「-- [기준]」 주석이 업무 규칙이고, 상세 쿼리는 요약과 같은 판정 식에 조건만 더해 건수가 맞게 한다.
+ * 실무 시나리오는 세 DB 글을 모두 따로 쓴다(MYSQL 에도 들어 있다).
  * Oracle 글은 19c 에서 도는 문법만 쓴다(FROM 없는 SELECT · GROUP BY 별칭 금지). MySQL 은 MYSQL 에 따로 쓴 글, 없으면 PostgreSQL 글을 바꾼 것.
  */
 final class StatExamples {
@@ -30,6 +34,20 @@ final class StatExamples {
   private static final String BASKET = "통계 · 함께 산 상품";
   private static final String RFM = "통계 · 고객 등급 (RFM)";
   private static final String TREND = "통계 · 추세 · 예측";
+  private static final String BIZ_PPAP = "실무 · 개발 부품 승인 현황 (PPAP)";
+  private static final String BIZ_OTD = "실무 · 수주 납기 준수 (OTD)";
+  private static final String BIZ_PPM = "실무 · 협력사 품질 등급 (PPM)";
+  private static final String BIZ_AGING = "실무 · 재고 노화 (선입선출 나이)";
+  private static final String BIZ_APPROVAL = "실무 · 결재 처리 현황 (영업일 기한)";
+  private static final String BIZ_BOM = "실무 · BOM 전개 · 소요량";
+  private static final String BIZ_3WAY = "실무 · 구매 3-way 매칭 (발주 · 입고 · 매입)";
+  private static final String BIZ_OEE = "실무 · 설비 종합 효율 (OEE)";
+  private static final String BIZ_AR = "실무 · 미수채권 연령 (수금 선입선출)";
+  private static final String BIZ_ATTEND = "실무 · 근태 · 주 52시간";
+  private static final String BIZ_SALES = "실무 · 영업 목표 대비 실적";
+  private static final String BIZ_WO = "실무 · 작업지시 진행 · 공정 수율";
+  private static final String BIZ_CLAIM = "실무 · 고객 클레임 처리 (단계 기한 · 재발)";
+  private static final String BIZ_HEAD = "실무 · 인원 현황 (월말 재직 · 퇴사율)";
 
   static final List<Examples.Example> ALL = List.of(
       ex(PERIOD, "회계연도별 합계 (4월에 시작하는 해)", "회계연도가 4월에 시작하면 날짜에서 3달을 빼고 연도를 봅니다. 예: 2026-03-15 → 2025 회계연도. 시작 달이 다르면 3 을 (시작 달 − 1) 로 바꿉니다.",
@@ -3964,10 +3982,10821 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
            GROUP BY
                  m.MM
            ORDER BY
-                 m.MM""")
+                 m.MM"""),
+      ex(BIZ_PPAP, "대상 프로젝트 (P2 · SOP 일정이 기간 안)", "고객 일정의 P2 · SOP 를 사용자 시간대 달로 바꿔 기간 안인 프로젝트. P2_IN · SOP_IN 이 1 이면 그 날짜를 강조해 보이면 됩니다.",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR(FROM_TZ(CAST(m.PLAN_TS AS TIMESTAMP), 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          )
+          SELECT
+                 p.CORP_CD
+               , p.PROJECT_ID
+               , p.PROJECT_NAME
+               , p.P2_DAY
+               , p.SOP_DAY
+               , p.P2_IN
+               , p.SOP_IN
+            FROM PRJ p
+           ORDER BY
+                 p.CORP_CD
+               , p.PROJECT_ID""",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR((m.PLAN_TS AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          )
+          SELECT
+                 p.CORP_CD
+               , p.PROJECT_ID
+               , p.PROJECT_NAME
+               , p.P2_DAY
+               , p.SOP_DAY
+               , p.P2_IN
+               , p.SOP_IN
+            FROM PRJ p
+           ORDER BY
+                 p.CORP_CD
+               , p.PROJECT_ID"""),
+      ex(BIZ_PPAP, "부품 판정 상세 (숫자 누르면 뜨는 팝업)", "요약의 숫자를 누를 때 같은 판정 식에 조건만 더해 엽니다. 그래서 팝업 건수가 누른 숫자와 같습니다. 판정(:judge) · 등급(:grade) · 프로젝트 · 부서 · 토글(:basis = ALL · P2 · SOP)을 비우면 전체.",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 팝업 조건: :judge(APPROVED · CHANGE · UNAPPROVED) · :grade(H · M · L) · :projectId · :deptCd · :corpCd, 토글 :basis.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR(FROM_TZ(CAST(m.PLAN_TS AS TIMESTAMP), 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+               , RISK_GRADE g
+               WHERE x.RN = 1
+                 AND x.STEP_ID = g.STEP_ID(+)
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+               , PRJ p
+               , RISK r
+               WHERE 1 = 1
+                 AND p.PROJECT_ID = j.PROJECT_ID
+                 AND j.PART_NO = r.PART_NO(+)
+                 AND j.SUPPLIER_ID = r.SUPPLIER_ID(+)
+          )
+          SELECT
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_NAME
+               , d.PART_NO
+               , d.SUPPLIER_ID
+               , d.LAST_REV
+               , d.APPROVED_REV
+               , CASE d.JUDGE WHEN 'APPROVED' THEN '승인' WHEN 'CHANGE' THEN '설계변경(미승인)' ELSE '미승인' END AS JUDGE_NM
+               , d.RISK_GRADE
+               , d.P2_DAY
+               , d.SOP_DAY
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+             AND (:judge IS NULL OR d.JUDGE = :judge)
+             AND (:grade IS NULL OR d.RISK_GRADE = :grade)
+             AND (:projectId IS NULL OR d.PROJECT_ID = :projectId)
+             AND (:deptCd IS NULL OR d.DEV_DEPT_CD = :deptCd)
+           ORDER BY
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_NAME
+               , d.PART_NO
+               , d.SUPPLIER_ID""",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 팝업 조건: :judge(APPROVED · CHANGE · UNAPPROVED) · :grade(H · M · L) · :projectId · :deptCd · :corpCd, 토글 :basis.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR((m.PLAN_TS AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_NAME
+               , d.PART_NO
+               , d.SUPPLIER_ID
+               , d.LAST_REV
+               , d.APPROVED_REV
+               , CASE d.JUDGE WHEN 'APPROVED' THEN '승인' WHEN 'CHANGE' THEN '설계변경(미승인)' ELSE '미승인' END AS JUDGE_NM
+               , d.RISK_GRADE
+               , d.P2_DAY
+               , d.SOP_DAY
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+             AND (:judge IS NULL OR d.JUDGE = :judge)
+             AND (:grade IS NULL OR d.RISK_GRADE = :grade)
+             AND (:projectId IS NULL OR d.PROJECT_ID = :projectId)
+             AND (:deptCd IS NULL OR d.DEV_DEPT_CD = :deptCd)
+           ORDER BY
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_NAME
+               , d.PART_NO
+               , d.SUPPLIER_ID"""),
+      ex(BIZ_PPAP, "요약 그리드 (법인 · 부서 · 프로젝트별 + 합계 줄)", "한 줄 = 법인 + 담당 부서 + 프로젝트. 같은 프로젝트라도 부서가 다르면 줄이 나뉩니다. 맨 끝 합계 줄은 토글로 걸러진 줄들의 합입니다.",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 줄: 법인 + 담당 부서 + 프로젝트. 승인율 = 승인 ÷ Total. 합계 줄(ROW_KIND = 'SUM')은 같은 조건의 전체.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR(FROM_TZ(CAST(m.PLAN_TS AS TIMESTAMP), 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+               , RISK_GRADE g
+               WHERE x.RN = 1
+                 AND x.STEP_ID = g.STEP_ID(+)
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+               , PRJ p
+               , RISK r
+               WHERE 1 = 1
+                 AND p.PROJECT_ID = j.PROJECT_ID
+                 AND j.PART_NO = r.PART_NO(+)
+                 AND j.SUPPLIER_ID = r.SUPPLIER_ID(+)
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_ID
+               , d.PROJECT_NAME
+               , d.P2_DAY
+               , d.SOP_DAY
+               , d.P2_IN
+               , d.SOP_IN
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS APPROVED_PCT
+               , SUM(CASE WHEN d.RISK_GRADE = 'H' THEN 1 ELSE 0 END) AS RISK_H
+               , SUM(CASE WHEN d.RISK_GRADE = 'M' THEN 1 ELSE 0 END) AS RISK_M
+               , SUM(CASE WHEN d.RISK_GRADE = 'L' THEN 1 ELSE 0 END) AS RISK_L
+               , SUM(CASE WHEN d.RISK_GRADE = 'None' THEN 1 ELSE 0 END) AS RISK_NONE
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+           GROUP BY
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_ID
+               , d.PROJECT_NAME
+               , d.P2_DAY
+               , d.SOP_DAY
+               , d.P2_IN
+               , d.SOP_IN
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , NULL
+               , '합계'
+               , NULL
+               , NULL
+               , NULL
+               , NULL
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS APPROVED_PCT
+               , SUM(CASE WHEN d.RISK_GRADE = 'H' THEN 1 ELSE 0 END) AS RISK_H
+               , SUM(CASE WHEN d.RISK_GRADE = 'M' THEN 1 ELSE 0 END) AS RISK_M
+               , SUM(CASE WHEN d.RISK_GRADE = 'L' THEN 1 ELSE 0 END) AS RISK_L
+               , SUM(CASE WHEN d.RISK_GRADE = 'None' THEN 1 ELSE 0 END) AS RISK_NONE
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3
+               , 5""",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 줄: 법인 + 담당 부서 + 프로젝트. 승인율 = 승인 ÷ Total. 합계 줄(ROW_KIND = 'SUM')은 같은 조건의 전체.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR((m.PLAN_TS AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_ID
+               , d.PROJECT_NAME
+               , d.P2_DAY
+               , d.SOP_DAY
+               , d.P2_IN
+               , d.SOP_IN
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS APPROVED_PCT
+               , SUM(CASE WHEN d.RISK_GRADE = 'H' THEN 1 ELSE 0 END) AS RISK_H
+               , SUM(CASE WHEN d.RISK_GRADE = 'M' THEN 1 ELSE 0 END) AS RISK_M
+               , SUM(CASE WHEN d.RISK_GRADE = 'L' THEN 1 ELSE 0 END) AS RISK_L
+               , SUM(CASE WHEN d.RISK_GRADE = 'None' THEN 1 ELSE 0 END) AS RISK_NONE
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+           GROUP BY
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_ID
+               , d.PROJECT_NAME
+               , d.P2_DAY
+               , d.SOP_DAY
+               , d.P2_IN
+               , d.SOP_IN
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , NULL
+               , '합계'
+               , NULL
+               , NULL
+               , NULL
+               , NULL
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS APPROVED_PCT
+               , SUM(CASE WHEN d.RISK_GRADE = 'H' THEN 1 ELSE 0 END) AS RISK_H
+               , SUM(CASE WHEN d.RISK_GRADE = 'M' THEN 1 ELSE 0 END) AS RISK_M
+               , SUM(CASE WHEN d.RISK_GRADE = 'L' THEN 1 ELSE 0 END) AS RISK_L
+               , SUM(CASE WHEN d.RISK_GRADE = 'None' THEN 1 ELSE 0 END) AS RISK_NONE
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3
+               , 5"""),
+      ex(BIZ_PPAP, "도넛 (승인 · 설계변경 · 미승인과 가운데 승인율)", "한 줄로 세 구간 건수와 가운데에 쓸 승인율. 미승인 = Total − 승인 − 설계변경 이 되는지 CHECK_OK 로 함께 봅니다.",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 도넛 가운데 승인율 = 승인 ÷ Total(토글로 걸러진 전체).
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR(FROM_TZ(CAST(m.PLAN_TS AS TIMESTAMP), 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+               , RISK_GRADE g
+               WHERE x.RN = 1
+                 AND x.STEP_ID = g.STEP_ID(+)
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+               , PRJ p
+               , RISK r
+               WHERE 1 = 1
+                 AND p.PROJECT_ID = j.PROJECT_ID
+                 AND j.PART_NO = r.PART_NO(+)
+                 AND j.SUPPLIER_ID = r.SUPPLIER_ID(+)
+          )
+          SELECT
+                 COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1) AS APPROVED_PCT
+               , CASE WHEN COUNT(*) - SUM(CASE WHEN d.JUDGE IN ('APPROVED', 'CHANGE') THEN 1 ELSE 0 END)
+                           = SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) THEN 'Y' ELSE 'N' END AS CHECK_OK
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))""",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 도넛 가운데 승인율 = 승인 ÷ Total(토글로 걸러진 전체).
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR((m.PLAN_TS AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1) AS APPROVED_PCT
+               , CASE WHEN COUNT(*) - SUM(CASE WHEN d.JUDGE IN ('APPROVED', 'CHANGE') THEN 1 ELSE 0 END)
+                           = SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) THEN 'Y' ELSE 'N' END AS CHECK_OK
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))"""),
+      ex(BIZ_PPAP, "법인별 쌓은 막대 (승인 % 아래 · 설계변경 % 위)", "법인마다 아래 칸 = 승인 ÷ 법인 Total, 위 칸 = 설계변경 ÷ 법인 Total. 막대 위 숫자는 둘을 더한 값으로 막대 높이와 같습니다(Y축 0~100%).",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 막대: 아래 = 승인 ÷ 법인 Total, 위 = 설계변경(미승인) ÷ 법인 Total, 막대 위 숫자 = (승인 + 설계변경) ÷ 법인 Total.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR(FROM_TZ(CAST(m.PLAN_TS AS TIMESTAMP), 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+               , RISK_GRADE g
+               WHERE x.RN = 1
+                 AND x.STEP_ID = g.STEP_ID(+)
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+               , PRJ p
+               , RISK r
+               WHERE 1 = 1
+                 AND p.PROJECT_ID = j.PROJECT_ID
+                 AND j.PART_NO = r.PART_NO(+)
+                 AND j.SUPPLIER_ID = r.SUPPLIER_ID(+)
+          )
+          SELECT
+                 d.CORP_CD
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_LOW_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_HIGH_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE IN ('APPROVED', 'CHANGE') THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_TOP_LABEL_PCT
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+           GROUP BY
+                 d.CORP_CD
+           ORDER BY
+                 d.CORP_CD""",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 막대: 아래 = 승인 ÷ 법인 Total, 위 = 설계변경(미승인) ÷ 법인 Total, 막대 위 숫자 = (승인 + 설계변경) ÷ 법인 Total.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , TO_CHAR((m.PLAN_TS AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(:tz, 'Asia/Seoul'), 'YYYY-MM-DD') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR ',' || :deptIds || ',' LIKE '%,' || v.DEV_DEPT_CD || ',%')
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 d.CORP_CD
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_LOW_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_HIGH_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE IN ('APPROVED', 'CHANGE') THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_TOP_LABEL_PCT
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+           GROUP BY
+                 d.CORP_CD
+           ORDER BY
+                 d.CORP_CD"""),
+      ex(BIZ_PPAP, "점검: 리비전마다 담당 부서가 다른 부품", "부서는 마지막 리비전으로 잡으므로, 리비전마다 부서가 다르면 요약 줄이 예상과 다른 부서로 갑니다. 그런 부품과 리비전별 부서를 봅니다.",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          SELECT
+                 r.PART_NO
+               , r.SUPPLIER_ID
+               , r.REV_NO
+               , r.DEV_DEPT_CD
+               , CASE WHEN r.REV_NO = MAX(r.REV_NO) OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID) THEN 'Y' ELSE 'N' END AS USED_FOR_SUMMARY
+            FROM PART_REV r
+           WHERE (r.PART_NO, r.SUPPLIER_ID) IN (SELECT
+                                                       x.PART_NO
+                                                     , x.SUPPLIER_ID
+                                                  FROM PART_REV x
+                                                 GROUP BY
+                                                       x.PART_NO
+                                                     , x.SUPPLIER_ID
+                                                HAVING COUNT(DISTINCT x.DEV_DEPT_CD) > 1)
+           ORDER BY
+                 r.PART_NO
+               , r.SUPPLIER_ID
+               , r.REV_NO""",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          SELECT
+                 r.PART_NO
+               , r.SUPPLIER_ID
+               , r.REV_NO
+               , r.DEV_DEPT_CD
+               , CASE WHEN r.REV_NO = MAX(r.REV_NO) OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID) THEN 'Y' ELSE 'N' END AS USED_FOR_SUMMARY
+            FROM PART_REV r
+           WHERE (r.PART_NO, r.SUPPLIER_ID) IN (SELECT
+                                                       x.PART_NO
+                                                     , x.SUPPLIER_ID
+                                                  FROM PART_REV x
+                                                 GROUP BY
+                                                       x.PART_NO
+                                                     , x.SUPPLIER_ID
+                                                HAVING COUNT(DISTINCT x.DEV_DEPT_CD) > 1)
+           ORDER BY
+                 r.PART_NO
+               , r.SUPPLIER_ID
+               , r.REV_NO"""),
+      ex(BIZ_OTD, "수주 줄 판정 상세 (팝업)", "줄마다 마지막 납기 · 완납일 · 판정 · 지연 일수. 요약 숫자를 누르면 :judge(ON_TIME · LATE · OVERDUE · OPEN) · :plantCd · :custId 를 더해 엽니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , TRUNC(COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+               , SHIPPED s
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND l.SO_NO = s.SO_NO(+)
+                 AND l.LINE_NO = s.LINE_NO(+)
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , d.CUST_ID
+               , d.SO_NO
+               , d.LINE_NO
+               , d.ITEM_NO
+               , d.ORDER_QTY
+               , d.SHIP_QTY
+               , d.FIRST_PROMISE_DT
+               , d.LAST_PROMISE_DT
+               , d.CHG_CNT
+               , d.FULL_DT
+               , d.JUDGE
+               , d.LATE_DAYS
+            FROM DETAIL d
+           WHERE (:judge IS NULL OR d.JUDGE = :judge)
+             AND (:custId IS NULL OR d.CUST_ID = :custId)
+           ORDER BY
+                 d.PLANT_CD
+               , d.CUST_ID
+               , d.SO_NO
+               , d.LINE_NO""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , (COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , d.CUST_ID
+               , d.SO_NO
+               , d.LINE_NO
+               , d.ITEM_NO
+               , d.ORDER_QTY
+               , d.SHIP_QTY
+               , d.FIRST_PROMISE_DT
+               , d.LAST_PROMISE_DT
+               , d.CHG_CNT
+               , d.FULL_DT
+               , d.JUDGE
+               , d.LATE_DAYS
+            FROM DETAIL d
+           WHERE (:judge IS NULL OR d.JUDGE = :judge)
+             AND (:custId IS NULL OR d.CUST_ID = :custId)
+           ORDER BY
+                 d.PLANT_CD
+               , d.CUST_ID
+               , d.SO_NO
+               , d.LINE_NO"""),
+      ex(BIZ_OTD, "공장 · 고객별 요약 (+ 합계 줄)", "한 줄 = 공장 + 고객. 진행 중인 줄은 건수만 보이고 준수율 분모에서 뺍니다. 첫 납기 준수율과 나란히 놓으면 납기를 미뤄 맞춘 정도가 보입니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , TRUNC(COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+               , SHIPPED s
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND l.SO_NO = s.SO_NO(+)
+                 AND l.LINE_NO = s.LINE_NO(+)
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.PLANT_CD
+               , d.CUST_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+            FROM DETAIL d
+           GROUP BY
+                 d.PLANT_CD
+               , d.CUST_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+            FROM DETAIL d
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , (COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.PLANT_CD
+               , d.CUST_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+            FROM DETAIL d
+           GROUP BY
+                 d.PLANT_CD
+               , d.CUST_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+            FROM DETAIL d
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3"""),
+      ex(BIZ_OTD, "공장별 납기 준수율 막대 (마지막 납기 · 첫 납기)", "공장마다 두 막대: 마지막 납기 기준과 첫 납기 기준 준수율. 둘 차이(GAP_PCT)가 크면 납기를 자주 미루는 공장입니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , TRUNC(COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+               , SHIPPED s
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND l.SO_NO = s.SO_NO(+)
+                 AND l.LINE_NO = s.LINE_NO(+)
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) - ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS GAP_PCT
+            FROM DETAIL d
+           GROUP BY
+                 d.PLANT_CD
+           ORDER BY
+                 d.PLANT_CD""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , (COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) - ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS GAP_PCT
+            FROM DETAIL d
+           GROUP BY
+                 d.PLANT_CD
+           ORDER BY
+                 d.PLANT_CD"""),
+      ex(BIZ_OTD, "지연 일수 구간 가로표 (공장 × 1~3 · 4~7 · 8~14 · 15일 넘음)", "지연 · 미납 지연 줄만 지연 일수 구간으로 셉니다. 미완납은 기준일까지 늦은 날로 셉니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , TRUNC(COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+               , SHIPPED s
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND l.SO_NO = s.SO_NO(+)
+                 AND l.LINE_NO = s.LINE_NO(+)
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 1 AND 3 THEN 1 ELSE 0 END) AS D01_03
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 4 AND 7 THEN 1 ELSE 0 END) AS D04_07
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 8 AND 14 THEN 1 ELSE 0 END) AS D08_14
+               , SUM(CASE WHEN d.LATE_DAYS > 14 THEN 1 ELSE 0 END) AS D15_OVER
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , MAX(d.LATE_DAYS) AS MAX_LATE_DAYS
+            FROM DETAIL d
+           WHERE d.JUDGE IN ('LATE', 'OVERDUE')
+           GROUP BY
+                 d.PLANT_CD
+           ORDER BY
+                 d.PLANT_CD""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , (COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 1 AND 3 THEN 1 ELSE 0 END) AS D01_03
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 4 AND 7 THEN 1 ELSE 0 END) AS D04_07
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 8 AND 14 THEN 1 ELSE 0 END) AS D08_14
+               , SUM(CASE WHEN d.LATE_DAYS > 14 THEN 1 ELSE 0 END) AS D15_OVER
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , MAX(d.LATE_DAYS) AS MAX_LATE_DAYS
+            FROM DETAIL d
+           WHERE d.JUDGE IN ('LATE', 'OVERDUE')
+           GROUP BY
+                 d.PLANT_CD
+           ORDER BY
+                 d.PLANT_CD"""),
+      ex(BIZ_OTD, "점검: 주문보다 많이 출하 · 납기를 3번 넘게 바꾼 줄", "판정을 믿기 전에 볼 줄들. 초과 출하는 완납으로 치지만 출하 입력 실수일 수 있고, 납기를 자주 바꾼 줄은 마지막 납기 준수율을 부풀립니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , TRUNC(COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+               , SHIPPED s
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND l.SO_NO = s.SO_NO(+)
+                 AND l.LINE_NO = s.LINE_NO(+)
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , d.SO_NO
+               , d.LINE_NO
+               , d.ORDER_QTY
+               , d.SHIP_QTY
+               , d.CHG_CNT
+               , d.FIRST_PROMISE_DT
+               , d.LAST_PROMISE_DT
+               , CASE WHEN d.SHIP_QTY > d.ORDER_QTY THEN '초과 출하' ELSE '납기 변경 많음' END AS ISSUE
+            FROM DETAIL d
+           WHERE d.SHIP_QTY > d.ORDER_QTY
+              OR d.CHG_CNT > 3
+           ORDER BY
+                 d.PLANT_CD
+               , d.SO_NO
+               , d.LINE_NO""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , (COALESCE(s.FULL_DT, TO_DATE(:baseDt, 'YYYY-MM-DD')) - l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , d.SO_NO
+               , d.LINE_NO
+               , d.ORDER_QTY
+               , d.SHIP_QTY
+               , d.CHG_CNT
+               , d.FIRST_PROMISE_DT
+               , d.LAST_PROMISE_DT
+               , CASE WHEN d.SHIP_QTY > d.ORDER_QTY THEN '초과 출하' ELSE '납기 변경 많음' END AS ISSUE
+            FROM DETAIL d
+           WHERE d.SHIP_QTY > d.ORDER_QTY
+              OR d.CHG_CNT > 3
+           ORDER BY
+                 d.PLANT_CD
+               , d.SO_NO
+               , d.LINE_NO"""),
+      ex(BIZ_PPM, "협력사 등급표 (이번 · 전 기간 나란히, 등급 변동)", "협력사 한 줄에 이번 3개월과 전 3개월의 로트 수 · PPM · 첫 검사 합격률 · 등급, 그리고 등급이 올랐는지 내렸는지.",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -2) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+               , LOT_INSP i
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -5)
+                 AND l.RCV_DT < ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), 1)
+                 AND l.LOT_NO = i.LOT_NO(+)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 g.SUPPLIER_ID
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.LOT_CNT END) AS CUR_LOT_CNT
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.PPM END) AS CUR_PPM
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.FIRST_PASS_PCT END) AS CUR_FIRST_PASS_PCT
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) AS CUR_GRADE
+               , MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.PPM END) AS PREV_PPM
+               , MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) AS PREV_GRADE
+               , CASE
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) IS NULL
+                        OR MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) IS NULL
+                        OR MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) = 'N/A'
+                        OR MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) = 'N/A' THEN '-'
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) < MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) THEN '올라감'
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) > MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) THEN '내려감'
+                      ELSE '같음'
+                 END AS GRADE_MOVE
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.UNINSPECTED_CNT END) AS CUR_UNINSPECTED_CNT
+            FROM GRADED g
+           GROUP BY
+                 g.SUPPLIER_ID
+           ORDER BY
+                 g.SUPPLIER_ID""",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-2 month' AS DATE) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-5 month' AS DATE)
+                 AND l.RCV_DT < CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '1 month' AS DATE)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 g.SUPPLIER_ID
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.LOT_CNT END) AS CUR_LOT_CNT
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.PPM END) AS CUR_PPM
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.FIRST_PASS_PCT END) AS CUR_FIRST_PASS_PCT
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) AS CUR_GRADE
+               , MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.PPM END) AS PREV_PPM
+               , MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) AS PREV_GRADE
+               , CASE
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) IS NULL
+                        OR MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) IS NULL
+                        OR MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) = 'N/A'
+                        OR MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) = 'N/A' THEN '-'
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) < MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) THEN '올라감'
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) > MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) THEN '내려감'
+                      ELSE '같음'
+                 END AS GRADE_MOVE
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.UNINSPECTED_CNT END) AS CUR_UNINSPECTED_CNT
+            FROM GRADED g
+           GROUP BY
+                 g.SUPPLIER_ID
+           ORDER BY
+                 g.SUPPLIER_ID"""),
+      ex(BIZ_PPM, "등급별 협력사 수 (도넛, 이번 기간)", "이번 3개월 등급마다 협력사 수와 비율. 로트가 모자란 협력사는 N/A 로 따로 셉니다.",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -2) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+               , LOT_INSP i
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -5)
+                 AND l.RCV_DT < ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), 1)
+                 AND l.LOT_NO = i.LOT_NO(+)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 g.GRADE
+               , COUNT(*) AS SUPPLIER_CNT
+               , ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS PCT
+               , SUM(g.RCV_QTY) AS RCV_QTY
+               , SUM(g.DEFECT_QTY) AS DEFECT_QTY
+            FROM GRADED g
+           WHERE g.PERIOD = 'CUR'
+           GROUP BY
+                 g.GRADE
+           ORDER BY
+                 g.GRADE""",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-2 month' AS DATE) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-5 month' AS DATE)
+                 AND l.RCV_DT < CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '1 month' AS DATE)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 g.GRADE
+               , COUNT(*) AS SUPPLIER_CNT
+               , ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS PCT
+               , SUM(g.RCV_QTY) AS RCV_QTY
+               , SUM(g.DEFECT_QTY) AS DEFECT_QTY
+            FROM GRADED g
+           WHERE g.PERIOD = 'CUR'
+           GROUP BY
+                 g.GRADE
+           ORDER BY
+                 g.GRADE"""),
+      ex(BIZ_PPM, "로트 상세 (협력사 숫자를 누르면 뜨는 팝업)", "등급표의 숫자를 누르면 :supplierId · :period(CUR · PREV)를 넘겨 같은 기준의 로트를 봅니다. 불량 수량은 첫 검사, 판정은 마지막 검사입니다.",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -2) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+               , LOT_INSP i
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -5)
+                 AND l.RCV_DT < ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), 1)
+                 AND l.LOT_NO = i.LOT_NO(+)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 t.SUPPLIER_ID
+               , t.PERIOD
+               , t.LOT_NO
+               , t.PART_NO
+               , t.RCV_DT
+               , t.RCV_QTY
+               , t.FIRST_DEFECT_QTY
+               , t.FIRST_RESULT
+               , COALESCE(t.LAST_RESULT, '미검사') AS LAST_RESULT
+            FROM LOTS t
+           WHERE (:supplierId IS NULL OR t.SUPPLIER_ID = :supplierId)
+             AND (:period IS NULL OR t.PERIOD = :period)
+           ORDER BY
+                 t.SUPPLIER_ID
+               , t.RCV_DT
+               , t.LOT_NO""",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-2 month' AS DATE) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-5 month' AS DATE)
+                 AND l.RCV_DT < CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '1 month' AS DATE)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 t.SUPPLIER_ID
+               , t.PERIOD
+               , t.LOT_NO
+               , t.PART_NO
+               , t.RCV_DT
+               , t.RCV_QTY
+               , t.FIRST_DEFECT_QTY
+               , t.FIRST_RESULT
+               , COALESCE(t.LAST_RESULT, '미검사') AS LAST_RESULT
+            FROM LOTS t
+           WHERE (:supplierId IS NULL OR t.SUPPLIER_ID = :supplierId)
+             AND (:period IS NULL OR t.PERIOD = :period)
+           ORDER BY
+                 t.SUPPLIER_ID
+               , t.RCV_DT
+               , t.LOT_NO"""),
+      ex(BIZ_PPM, "등급 내려간 협력사의 불량 많은 부품 3개", "전 기간보다 등급이 내려간 협력사만 골라, 이번 기간 첫 검사 불량 수량이 많은 부품 3개씩. 시정 요구서를 쓸 때 씁니다.",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -2) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+               , LOT_INSP i
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), -5)
+                 AND l.RCV_DT < ADD_MONTHS(TO_DATE(COALESCE(:baseYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM'), 1)
+                 AND l.LOT_NO = i.LOT_NO(+)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          ), DOWN AS (
+              SELECT
+                     c.SUPPLIER_ID
+                   , p.GRADE AS PREV_GRADE
+                   , c.GRADE AS CUR_GRADE
+                FROM GRADED c
+                   , GRADED p
+               WHERE p.SUPPLIER_ID = c.SUPPLIER_ID
+                 AND c.PERIOD = 'CUR'
+                 AND p.PERIOD = 'PREV'
+                 AND c.GRADE <> 'N/A'
+                 AND p.GRADE <> 'N/A'
+                 AND c.GRADE > p.GRADE
+          ), PART_SUM AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PART_NO
+                   , SUM(t.RCV_QTY) AS RCV_QTY
+                   , SUM(t.FIRST_DEFECT_QTY) AS DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY t.SUPPLIER_ID ORDER BY SUM(t.FIRST_DEFECT_QTY) DESC, t.PART_NO) AS RN
+                FROM LOTS t
+               WHERE t.PERIOD = 'CUR'
+                 AND t.LAST_RESULT IS NOT NULL
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PART_NO
+          )
+          SELECT
+                 w.SUPPLIER_ID
+               , w.PREV_GRADE
+               , w.CUR_GRADE
+               , s.RN
+               , s.PART_NO
+               , s.RCV_QTY
+               , s.DEFECT_QTY
+               , ROUND(1000000.0 * s.DEFECT_QTY / NULLIF(s.RCV_QTY, 0), 0) AS PART_PPM
+            FROM DOWN w
+               , PART_SUM s
+           WHERE s.SUPPLIER_ID = w.SUPPLIER_ID
+             AND s.RN <= 3
+             AND s.DEFECT_QTY > 0
+           ORDER BY
+                 w.SUPPLIER_ID
+               , s.RN""",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-2 month' AS DATE) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '-5 month' AS DATE)
+                 AND l.RCV_DT < CAST(TO_DATE(COALESCE(:baseYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM') + INTERVAL '1 month' AS DATE)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          ), DOWN AS (
+              SELECT
+                     c.SUPPLIER_ID
+                   , p.GRADE AS PREV_GRADE
+                   , c.GRADE AS CUR_GRADE
+                FROM GRADED c
+                   , GRADED p
+               WHERE p.SUPPLIER_ID = c.SUPPLIER_ID
+                 AND c.PERIOD = 'CUR'
+                 AND p.PERIOD = 'PREV'
+                 AND c.GRADE <> 'N/A'
+                 AND p.GRADE <> 'N/A'
+                 AND c.GRADE > p.GRADE
+          ), PART_SUM AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PART_NO
+                   , SUM(t.RCV_QTY) AS RCV_QTY
+                   , SUM(t.FIRST_DEFECT_QTY) AS DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY t.SUPPLIER_ID ORDER BY SUM(t.FIRST_DEFECT_QTY) DESC, t.PART_NO) AS RN
+                FROM LOTS t
+               WHERE t.PERIOD = 'CUR'
+                 AND t.LAST_RESULT IS NOT NULL
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PART_NO
+          )
+          SELECT
+                 w.SUPPLIER_ID
+               , w.PREV_GRADE
+               , w.CUR_GRADE
+               , s.RN
+               , s.PART_NO
+               , s.RCV_QTY
+               , s.DEFECT_QTY
+               , ROUND(1000000.0 * s.DEFECT_QTY / NULLIF(s.RCV_QTY, 0), 0) AS PART_PPM
+            FROM DOWN w
+               , PART_SUM s
+           WHERE s.SUPPLIER_ID = w.SUPPLIER_ID
+             AND s.RN <= 3
+             AND s.DEFECT_QTY > 0
+           ORDER BY
+                 w.SUPPLIER_ID
+               , s.RN"""),
+      ex(BIZ_AGING, "남은 재고의 입고 로트별 나이 · 금액 (상세 팝업)", "품목 · 창고마다 남은 재고를 어느 입고분이 채우는지, 나이와 금액. 가로표 숫자를 누르면 :itemNo · :whCd · :bucket 으로 엽니다.",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+               , RCV_TOT t
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+                 AND o.ITEM_NO = t.ITEM_NO(+)
+                 AND o.WH_CD = t.WH_CD(+)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.RCV_DT
+               , d.QTY
+               , d.UNIT_COST
+               , d.AMT
+               , d.AGE_DAYS
+               , d.AGE_BUCKET
+            FROM DETAIL d
+           WHERE (:itemNo IS NULL OR d.ITEM_NO = :itemNo)
+             AND (:whCd IS NULL OR d.WH_CD = :whCd)
+             AND (:bucket IS NULL OR d.AGE_BUCKET = :bucket)
+           ORDER BY
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.RCV_DT DESC""",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.RCV_DT
+               , d.QTY
+               , d.UNIT_COST
+               , d.AMT
+               , d.AGE_DAYS
+               , d.AGE_BUCKET
+            FROM DETAIL d
+           WHERE (:itemNo IS NULL OR d.ITEM_NO = :itemNo)
+             AND (:whCd IS NULL OR d.WH_CD = :whCd)
+             AND (:bucket IS NULL OR d.AGE_BUCKET = :bucket)
+           ORDER BY
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.RCV_DT DESC"""),
+      ex(BIZ_AGING, "창고별 나이 구간 금액 가로표 (+ 합계 줄)", "창고 한 줄에 나이 구간마다 금액, 나이 모름 수량, 합계. 맨 끝은 전체 합계.",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+               , RCV_TOT t
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+                 AND o.ITEM_NO = t.ITEM_NO(+)
+                 AND o.WH_CD = t.WH_CD(+)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.WH_CD
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D000_030' THEN d.AMT ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D031_090' THEN d.AMT ELSE 0 END) AS AMT_031_090
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D091_180' THEN d.AMT ELSE 0 END) AS AMT_091_180
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) AS AMT_181_365
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS AMT_366_OVER
+               , SUM(CASE WHEN d.AGE_BUCKET = 'UNKNOWN' THEN d.QTY ELSE 0 END) AS UNKNOWN_QTY
+               , SUM(d.AMT) AS TOTAL_AMT
+            FROM DETAIL d
+           GROUP BY
+                 d.WH_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D000_030' THEN d.AMT ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D031_090' THEN d.AMT ELSE 0 END) AS AMT_031_090
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D091_180' THEN d.AMT ELSE 0 END) AS AMT_091_180
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) AS AMT_181_365
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS AMT_366_OVER
+               , SUM(CASE WHEN d.AGE_BUCKET = 'UNKNOWN' THEN d.QTY ELSE 0 END) AS UNKNOWN_QTY
+               , SUM(d.AMT) AS TOTAL_AMT
+            FROM DETAIL d
+           ORDER BY
+                 1 DESC
+               , 2""",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.WH_CD
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D000_030' THEN d.AMT ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D031_090' THEN d.AMT ELSE 0 END) AS AMT_031_090
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D091_180' THEN d.AMT ELSE 0 END) AS AMT_091_180
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) AS AMT_181_365
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS AMT_366_OVER
+               , SUM(CASE WHEN d.AGE_BUCKET = 'UNKNOWN' THEN d.QTY ELSE 0 END) AS UNKNOWN_QTY
+               , SUM(d.AMT) AS TOTAL_AMT
+            FROM DETAIL d
+           GROUP BY
+                 d.WH_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D000_030' THEN d.AMT ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D031_090' THEN d.AMT ELSE 0 END) AS AMT_031_090
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D091_180' THEN d.AMT ELSE 0 END) AS AMT_091_180
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) AS AMT_181_365
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS AMT_366_OVER
+               , SUM(CASE WHEN d.AGE_BUCKET = 'UNKNOWN' THEN d.QTY ELSE 0 END) AS UNKNOWN_QTY
+               , SUM(d.AMT) AS TOTAL_AMT
+            FROM DETAIL d
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      ex(BIZ_AGING, "장기 재고 비중 높은 품목 20개 (181일 넘은 금액 ÷ 재고 금액)", "나이를 아는 재고 금액 중 181일 넘은 금액의 비중이 큰 품목. 비중이 같으면 장기 금액이 큰 순.",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+               , RCV_TOT t
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+                 AND o.ITEM_NO = t.ITEM_NO(+)
+                 AND o.WH_CD = t.WH_CD(+)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , SUM(d.AMT) AS STOCK_AMT
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS OLD_AMT
+               , ROUND(100.0 * (SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END)) / NULLIF(SUM(d.AMT), 0), 1) AS OLD_PCT
+               , MAX(d.AGE_DAYS) AS OLDEST_DAYS
+            FROM DETAIL d
+           WHERE d.AGE_BUCKET <> 'UNKNOWN'
+           GROUP BY
+                 d.ITEM_NO
+          HAVING SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) > 0
+           ORDER BY
+                 OLD_PCT DESC
+               , OLD_AMT DESC
+               , d.ITEM_NO
+           FETCH FIRST 20 ROWS ONLY""",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , SUM(d.AMT) AS STOCK_AMT
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS OLD_AMT
+               , ROUND(100.0 * (SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END)) / NULLIF(SUM(d.AMT), 0), 1) AS OLD_PCT
+               , MAX(d.AGE_DAYS) AS OLDEST_DAYS
+            FROM DETAIL d
+           WHERE d.AGE_BUCKET <> 'UNKNOWN'
+           GROUP BY
+                 d.ITEM_NO
+          HAVING SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) > 0
+           ORDER BY
+                 OLD_PCT DESC
+               , OLD_AMT DESC
+               , d.ITEM_NO
+           FETCH FIRST 20 ROWS ONLY"""),
+      ex(BIZ_AGING, "점검: 입고 기록보다 재고가 많은 품목 (나이 모름)", "현재고가 입고 기록 합보다 많아 나이를 못 정한 수량. 기초 재고 이관 누락이나 입고 취소 뒤 재고를 안 고친 것일 수 있습니다.",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+               , RCV_TOT t
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+                 AND o.ITEM_NO = t.ITEM_NO(+)
+                 AND o.WH_CD = t.WH_CD(+)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.QTY AS UNKNOWN_QTY
+            FROM DETAIL d
+           WHERE d.AGE_BUCKET = 'UNKNOWN'
+           ORDER BY
+                 d.QTY DESC
+               , d.ITEM_NO
+               , d.WH_CD""",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.QTY AS UNKNOWN_QTY
+            FROM DETAIL d
+           WHERE d.AGE_BUCKET = 'UNKNOWN'
+           ORDER BY
+                 d.QTY DESC
+               , d.ITEM_NO
+               , d.WH_CD"""),
+      ex(BIZ_APPROVAL, "결재 단계 상세 (걸린 영업일 · 지연, 팝업)", "문서 · 회차 · 순번마다 시작 · 처리 시각, 걸린 영업일, 지연 여부. :actorId(실제 처리자) · :docId · :lateYn 을 넘기면 그 줄만.",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > TRUNC(COALESCE(s.PREV_TS, s.DRAFT_TS))
+                         AND c.CAL_DT <= COALESCE(TRUNC(s.ACT_TS), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(TO_NUMBER(:slaDays), 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 t.DOC_ID
+               , t.DEPT_CD
+               , t.SUBMIT_NO
+               , t.SEQ
+               , t.APPROVER_ID
+               , t.ACTOR_ID
+               , t.STEP_STATE
+               , t.ACT_CD
+               , t.START_TS
+               , t.ACT_TS
+               , t.BIZ_DAYS
+               , t.LATE_YN
+            FROM DETAIL t
+           WHERE (:actorId IS NULL OR t.ACTOR_ID = :actorId)
+             AND (:docId IS NULL OR t.DOC_ID = :docId)
+             AND (:lateYn IS NULL OR t.LATE_YN = :lateYn)
+           ORDER BY
+                 t.DOC_ID
+               , t.SUBMIT_NO
+               , t.SEQ""",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 t.DOC_ID
+               , t.DEPT_CD
+               , t.SUBMIT_NO
+               , t.SEQ
+               , t.APPROVER_ID
+               , t.ACTOR_ID
+               , t.STEP_STATE
+               , t.ACT_CD
+               , t.START_TS
+               , t.ACT_TS
+               , t.BIZ_DAYS
+               , t.LATE_YN
+            FROM DETAIL t
+           WHERE (:actorId IS NULL OR t.ACTOR_ID = :actorId)
+             AND (:docId IS NULL OR t.DOC_ID = :docId)
+             AND (:lateYn IS NULL OR t.LATE_YN = :lateYn)
+           ORDER BY
+                 t.DOC_ID
+               , t.SUBMIT_NO
+               , t.SEQ"""),
+      ex(BIZ_APPROVAL, "부서별 문서 현황 (완료 · 진행 · 반려 · 지연, + 합계 줄)", "문서 판정은 마지막 상신 회차로. 지연 문서 = 마지막 회차에 기한을 넘긴 단계가 하나라도 있는 문서. 재상신 문서 수도 함께.",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > TRUNC(COALESCE(s.PREV_TS, s.DRAFT_TS))
+                         AND c.CAL_DT <= COALESCE(TRUNC(s.ACT_TS), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(TO_NUMBER(:slaDays), 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , w.DEPT_CD
+               , COUNT(*) AS DOC_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED_CNT
+               , SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_DOC_CNT
+               , ROUND(100.0 * SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS LATE_PCT
+               , SUM(CASE WHEN w.SUBMIT_CNT > 1 THEN 1 ELSE 0 END) AS RESUBMIT_DOC_CNT
+            FROM DOCS w
+           GROUP BY
+                 w.DEPT_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , COUNT(*) AS DOC_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED_CNT
+               , SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_DOC_CNT
+               , ROUND(100.0 * SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS LATE_PCT
+               , SUM(CASE WHEN w.SUBMIT_CNT > 1 THEN 1 ELSE 0 END) AS RESUBMIT_DOC_CNT
+            FROM DOCS w
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2""",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , w.DEPT_CD
+               , COUNT(*) AS DOC_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED_CNT
+               , SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_DOC_CNT
+               , ROUND(100.0 * SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS LATE_PCT
+               , SUM(CASE WHEN w.SUBMIT_CNT > 1 THEN 1 ELSE 0 END) AS RESUBMIT_DOC_CNT
+            FROM DOCS w
+           GROUP BY
+                 w.DEPT_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , COUNT(*) AS DOC_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED_CNT
+               , SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_DOC_CNT
+               , ROUND(100.0 * SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS LATE_PCT
+               , SUM(CASE WHEN w.SUBMIT_CNT > 1 THEN 1 ELSE 0 END) AS RESUBMIT_DOC_CNT
+            FROM DOCS w
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      ex(BIZ_APPROVAL, "결재자별 지연 순위 (위임 결재는 실제 처리자로)", "처리했거나 지금 대기 중인 단계를 실제 처리자별로 모아 지연 건수 · 평균 · 최장 영업일. 지연 많은 순.",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > TRUNC(COALESCE(s.PREV_TS, s.DRAFT_TS))
+                         AND c.CAL_DT <= COALESCE(TRUNC(s.ACT_TS), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(TO_NUMBER(:slaDays), 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 t.ACTOR_ID
+               , COUNT(*) AS STEP_CNT
+               , SUM(CASE WHEN t.STEP_STATE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , SUM(CASE WHEN t.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_CNT
+               , ROUND(AVG(t.BIZ_DAYS), 1) AS AVG_BIZ_DAYS
+               , MAX(t.BIZ_DAYS) AS MAX_BIZ_DAYS
+               , SUM(CASE WHEN t.ACTOR_ID <> t.APPROVER_ID THEN 1 ELSE 0 END) AS DELEGATED_CNT
+               , RANK() OVER (ORDER BY SUM(CASE WHEN t.LATE_YN = 'Y' THEN 1 ELSE 0 END) DESC) AS LATE_RANK
+            FROM DETAIL t
+           WHERE t.STEP_STATE <> 'NONE'
+           GROUP BY
+                 t.ACTOR_ID
+           ORDER BY
+                 LATE_RANK
+               , t.ACTOR_ID""",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 t.ACTOR_ID
+               , COUNT(*) AS STEP_CNT
+               , SUM(CASE WHEN t.STEP_STATE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , SUM(CASE WHEN t.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_CNT
+               , ROUND(AVG(t.BIZ_DAYS), 1) AS AVG_BIZ_DAYS
+               , MAX(t.BIZ_DAYS) AS MAX_BIZ_DAYS
+               , SUM(CASE WHEN t.ACTOR_ID <> t.APPROVER_ID THEN 1 ELSE 0 END) AS DELEGATED_CNT
+               , RANK() OVER (ORDER BY SUM(CASE WHEN t.LATE_YN = 'Y' THEN 1 ELSE 0 END) DESC) AS LATE_RANK
+            FROM DETAIL t
+           WHERE t.STEP_STATE <> 'NONE'
+           GROUP BY
+                 t.ACTOR_ID
+           ORDER BY
+                 LATE_RANK
+               , t.ACTOR_ID"""),
+      ex(BIZ_APPROVAL, "문서 유형별 처리 영업일 (완료 문서, 기안 → 마지막 승인)", "완료된 문서만, 기안일 다음 날부터 마지막 승인일까지 영업일. 재상신이 있으면 처음 기안부터 셉니다.",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > TRUNC(COALESCE(s.PREV_TS, s.DRAFT_TS))
+                         AND c.CAL_DT <= COALESCE(TRUNC(s.ACT_TS), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(TO_NUMBER(:slaDays), 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          ), DONE_DAYS AS (
+              SELECT
+                     w.DOC_TYPE
+                   , w.DOC_ID
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > TRUNC(w.DRAFT_TS)
+                         AND c.CAL_DT <= TRUNC(w.LAST_ACT_TS)) AS BIZ_DAYS
+                FROM DOCS w
+               WHERE w.DOC_STATE = 'DONE'
+          )
+          SELECT
+                 x.DOC_TYPE
+               , COUNT(*) AS DOC_CNT
+               , ROUND(AVG(x.BIZ_DAYS), 1) AS AVG_BIZ_DAYS
+               , MIN(x.BIZ_DAYS) AS MIN_BIZ_DAYS
+               , MAX(x.BIZ_DAYS) AS MAX_BIZ_DAYS
+            FROM DONE_DAYS x
+           GROUP BY
+                 x.DOC_TYPE
+           ORDER BY
+                 x.DOC_TYPE""",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND o.DRAFT_TS < TO_DATE(:toDt, 'YYYY-MM-DD') + INTERVAL '1' DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), TO_DATE(:baseDt, 'YYYY-MM-DD'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          ), DONE_DAYS AS (
+              SELECT
+                     w.DOC_TYPE
+                   , w.DOC_ID
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(w.DRAFT_TS AS DATE)
+                         AND c.CAL_DT <= CAST(w.LAST_ACT_TS AS DATE)) AS BIZ_DAYS
+                FROM DOCS w
+               WHERE w.DOC_STATE = 'DONE'
+          )
+          SELECT
+                 x.DOC_TYPE
+               , COUNT(*) AS DOC_CNT
+               , ROUND(AVG(x.BIZ_DAYS), 1) AS AVG_BIZ_DAYS
+               , MIN(x.BIZ_DAYS) AS MIN_BIZ_DAYS
+               , MAX(x.BIZ_DAYS) AS MAX_BIZ_DAYS
+            FROM DONE_DAYS x
+           GROUP BY
+                 x.DOC_TYPE
+           ORDER BY
+                 x.DOC_TYPE"""),
+      ex(BIZ_APPROVAL, "점검: 앞 순번이 안 끝났는데 뒤 순번이 처리된 결재", "같은 회차에서 앞 순번이 승인 전(미처리 · 반려)인데 뒤 순번에 처리 기록이 있는 줄. 결재선이 순서대로 안 돈 것이라 기한 계산이 틀어집니다.",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          SELECT
+                 b.DOC_ID
+               , b.SUBMIT_NO
+               , b.SEQ
+               , b.ACT_CD
+               , b.ACT_TS
+               , a.SEQ AS PREV_SEQ
+               , a.ACT_CD AS PREV_ACT_CD
+            FROM APPR_LINE a
+               , APPR_LINE b
+           WHERE b.DOC_ID = a.DOC_ID
+             AND b.SUBMIT_NO = a.SUBMIT_NO
+             AND b.SEQ = a.SEQ + 1
+             AND b.ACT_CD IS NOT NULL
+             AND (a.ACT_CD IS NULL OR a.ACT_CD <> 'APPROVE')
+           ORDER BY
+                 b.DOC_ID
+               , b.SUBMIT_NO
+               , b.SEQ""",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          SELECT
+                 b.DOC_ID
+               , b.SUBMIT_NO
+               , b.SEQ
+               , b.ACT_CD
+               , b.ACT_TS
+               , a.SEQ AS PREV_SEQ
+               , a.ACT_CD AS PREV_ACT_CD
+            FROM APPR_LINE a
+               , APPR_LINE b
+           WHERE b.DOC_ID = a.DOC_ID
+             AND b.SUBMIT_NO = a.SUBMIT_NO
+             AND b.SEQ = a.SEQ + 1
+             AND b.ACT_CD IS NOT NULL
+             AND (a.ACT_CD IS NULL OR a.ACT_CD <> 'APPROVE')
+           ORDER BY
+                 b.DOC_ID
+               , b.SUBMIT_NO
+               , b.SEQ"""),
+      ex(BIZ_BOM, "정전개 (기준일 유효 BOM · 손실률 · 팬텀 건너뜀)", "완제품(:topNo) :qty 개를 만들 때 들어가는 품목을 단계 · 경로 · 소요량으로. 같은 품목이 여러 경로로 들어가면 줄이 따로 나옵니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     b.PARENT_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , CAST(COALESCE(TO_NUMBER(:qty), 1) * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM ITEM r
+                   , BOM b
+                   , ITEM c
+               WHERE r.ITEM_NO = :topNo
+                 AND b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(t.PATH || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE '%/' || b.CHILD_NO || '/%'
+          )
+          SELECT
+                 t.LVL
+               , t.PARENT_NO
+               , t.ITEM_NO
+               , i.ITEM_NAME
+               , i.PROC_TYPE
+               , t.QTY_PER
+               , ROUND(t.REQ_QTY, 3) AS REQ_QTY
+               , t.PATH
+            FROM TREE t
+               , ITEM i
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND i.ITEM_TYPE <> 'PH'
+           ORDER BY
+                 t.PATH""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH RECURSIVE TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     b.PARENT_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , CAST(COALESCE(:qty, 1) * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM ITEM r
+                   , BOM b
+                   , ITEM c
+               WHERE r.ITEM_NO = :topNo
+                 AND b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(t.PATH || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE '%/' || b.CHILD_NO || '/%'
+          )
+          SELECT
+                 t.LVL
+               , t.PARENT_NO
+               , t.ITEM_NO
+               , i.ITEM_NAME
+               , i.PROC_TYPE
+               , t.QTY_PER
+               , ROUND(t.REQ_QTY, 3) AS REQ_QTY
+               , t.PATH
+            FROM TREE t
+               , ITEM i
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND i.ITEM_TYPE <> 'PH'
+           ORDER BY
+                 t.PATH"""),
+      ex(BIZ_BOM, "구매품 총소요량 (같은 품목은 경로를 합쳐서)", "정전개 결과 중 구매품(PROC_TYPE = BUY)만, 품목별로 모든 경로의 소요량을 더합니다. 구매 요청 수량의 기초입니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     b.PARENT_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , CAST(COALESCE(TO_NUMBER(:qty), 1) * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM ITEM r
+                   , BOM b
+                   , ITEM c
+               WHERE r.ITEM_NO = :topNo
+                 AND b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(t.PATH || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE '%/' || b.CHILD_NO || '/%'
+          )
+          SELECT
+                 t.ITEM_NO
+               , i.ITEM_NAME
+               , COUNT(*) AS PATH_CNT
+               , ROUND(SUM(t.REQ_QTY), 3) AS TOTAL_REQ_QTY
+            FROM TREE t
+               , ITEM i
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND i.PROC_TYPE = 'BUY'
+           GROUP BY
+                 t.ITEM_NO
+               , i.ITEM_NAME
+           ORDER BY
+                 t.ITEM_NO""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH RECURSIVE TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     b.PARENT_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , CAST(COALESCE(:qty, 1) * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM ITEM r
+                   , BOM b
+                   , ITEM c
+               WHERE r.ITEM_NO = :topNo
+                 AND b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(t.PATH || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE '%/' || b.CHILD_NO || '/%'
+          )
+          SELECT
+                 t.ITEM_NO
+               , i.ITEM_NAME
+               , COUNT(*) AS PATH_CNT
+               , ROUND(SUM(t.REQ_QTY), 3) AS TOTAL_REQ_QTY
+            FROM TREE t
+               , ITEM i
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND i.PROC_TYPE = 'BUY'
+           GROUP BY
+                 t.ITEM_NO
+               , i.ITEM_NAME
+           ORDER BY
+                 t.ITEM_NO"""),
+      ex(BIZ_BOM, "생산 계획으로 부족 수량 (총소요 − 재고 − 발주 잔량)", "기간(:fromDt ~ :toDt) 생산 계획을 완제품별로 더해 BOM 을 펼치고, 구매품마다 총소요에서 재고와 발주 잔량을 뺀 부족 수량. 0 보다 큰 것만.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          -- 6. 총소요 = 기간 생산 계획 합 기준 소요량. 부족 = 총소요 − 재고(STOCK_QTY) − 발주 잔량(OPEN_PO_QTY), 0 보다 큰 것만.
+          WITH PLAN_SUM (ITEM_NO, PLAN_QTY) AS (
+              SELECT
+                     p.ITEM_NO
+                   , SUM(p.PLAN_QTY)
+                FROM PROD_PLAN p
+               WHERE p.PLAN_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+               GROUP BY
+                     p.ITEM_NO
+          ), TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     r.ITEM_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , CAST(r.PLAN_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM PLAN_SUM r
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(t.PATH || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE '%/' || b.CHILD_NO || '/%'
+          )
+          SELECT
+                 t.ITEM_NO
+               , ROUND(SUM(t.REQ_QTY), 3) AS GROSS_QTY
+               , MAX(s.STOCK_QTY) AS STOCK_QTY
+               , MAX(s.OPEN_PO_QTY) AS OPEN_PO_QTY
+               , ROUND(SUM(t.REQ_QTY) - MAX(s.STOCK_QTY) - MAX(s.OPEN_PO_QTY), 3) AS SHORT_QTY
+            FROM TREE t
+               , ITEM i
+               , ITEM_STOCK s
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND s.ITEM_NO = t.ITEM_NO
+             AND i.PROC_TYPE = 'BUY'
+           GROUP BY
+                 t.ITEM_NO
+          HAVING SUM(t.REQ_QTY) - MAX(s.STOCK_QTY) - MAX(s.OPEN_PO_QTY) > 0
+           ORDER BY
+                 SHORT_QTY DESC
+               , t.ITEM_NO""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          -- 6. 총소요 = 기간 생산 계획 합 기준 소요량. 부족 = 총소요 − 재고(STOCK_QTY) − 발주 잔량(OPEN_PO_QTY), 0 보다 큰 것만.
+          WITH RECURSIVE PLAN_SUM (ITEM_NO, PLAN_QTY) AS (
+              SELECT
+                     p.ITEM_NO
+                   , SUM(p.PLAN_QTY)
+                FROM PROD_PLAN p
+               WHERE p.PLAN_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+               GROUP BY
+                     p.ITEM_NO
+          ), TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     r.ITEM_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , CAST(r.PLAN_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM PLAN_SUM r
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(t.PATH || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE '%/' || b.CHILD_NO || '/%'
+          )
+          SELECT
+                 t.ITEM_NO
+               , ROUND(SUM(t.REQ_QTY), 3) AS GROSS_QTY
+               , MAX(s.STOCK_QTY) AS STOCK_QTY
+               , MAX(s.OPEN_PO_QTY) AS OPEN_PO_QTY
+               , ROUND(SUM(t.REQ_QTY) - MAX(s.STOCK_QTY) - MAX(s.OPEN_PO_QTY), 3) AS SHORT_QTY
+            FROM TREE t
+               , ITEM i
+               , ITEM_STOCK s
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND s.ITEM_NO = t.ITEM_NO
+             AND i.PROC_TYPE = 'BUY'
+           GROUP BY
+                 t.ITEM_NO
+          HAVING SUM(t.REQ_QTY) - MAX(s.STOCK_QTY) - MAX(s.OPEN_PO_QTY) > 0
+           ORDER BY
+                 SHORT_QTY DESC
+               , t.ITEM_NO"""),
+      ex(BIZ_BOM, "역전개 (이 부품이 들어가는 완제품까지, 기준일 유효)", "부품(:partNo)에서 위로 올라가 더 위가 없는 품목(완제품)까지. 완제품 1개에 이 부품이 몇 개 들어가는지(손실률 포함)도 함께.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH UP (LVL, ITEM_NO, PATH, PER_QTY) AS (
+              SELECT
+                     1
+                   , b.PARENT_NO
+                   , CAST('/' || b.CHILD_NO || '/' || b.PARENT_NO || '/' AS VARCHAR2(4000))
+                   , CAST(b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM BOM b
+                   , ITEM c
+               WHERE b.CHILD_NO = :partNo
+                 AND c.ITEM_NO = b.PARENT_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     u.LVL + 1
+                   , b.PARENT_NO
+                   , CAST(u.PATH || b.PARENT_NO || '/' AS VARCHAR2(4000))
+                   , CAST(u.PER_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMBER(18, 6))
+                FROM UP u
+                   , BOM b
+                   , ITEM c
+               WHERE b.CHILD_NO = u.ITEM_NO
+                 AND c.ITEM_NO = b.PARENT_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND u.LVL < 10
+                 AND u.PATH NOT LIKE '%/' || b.PARENT_NO || '/%'
+          )
+          SELECT
+                 u.ITEM_NO AS TOP_NO
+               , i.ITEM_NAME
+               , u.LVL
+               , ROUND(u.PER_QTY, 3) AS QTY_PER_TOP
+               , u.PATH
+            FROM UP u
+               , ITEM i
+           WHERE i.ITEM_NO = u.ITEM_NO
+             AND NOT EXISTS (SELECT 1
+                               FROM BOM p
+                              WHERE p.CHILD_NO = u.ITEM_NO
+                                AND p.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                                AND (p.VALID_TO IS NULL OR p.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD')))
+           ORDER BY
+                 u.ITEM_NO
+               , u.PATH""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH RECURSIVE UP (LVL, ITEM_NO, PATH, PER_QTY) AS (
+              SELECT
+                     1
+                   , b.PARENT_NO
+                   , CAST('/' || b.CHILD_NO || '/' || b.PARENT_NO || '/' AS VARCHAR(4000))
+                   , CAST(b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM BOM b
+                   , ITEM c
+               WHERE b.CHILD_NO = :partNo
+                 AND c.ITEM_NO = b.PARENT_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     u.LVL + 1
+                   , b.PARENT_NO
+                   , CAST(u.PATH || b.PARENT_NO || '/' AS VARCHAR(4000))
+                   , CAST(u.PER_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS NUMERIC(18, 6))
+                FROM UP u
+                   , BOM b
+                   , ITEM c
+               WHERE b.CHILD_NO = u.ITEM_NO
+                 AND c.ITEM_NO = b.PARENT_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND u.LVL < 10
+                 AND u.PATH NOT LIKE '%/' || b.PARENT_NO || '/%'
+          )
+          SELECT
+                 u.ITEM_NO AS TOP_NO
+               , i.ITEM_NAME
+               , u.LVL
+               , ROUND(u.PER_QTY, 3) AS QTY_PER_TOP
+               , u.PATH
+            FROM UP u
+               , ITEM i
+           WHERE i.ITEM_NO = u.ITEM_NO
+             AND NOT EXISTS (SELECT 1
+                               FROM BOM p
+                              WHERE p.CHILD_NO = u.ITEM_NO
+                                AND p.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                                AND (p.VALID_TO IS NULL OR p.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD')))
+           ORDER BY
+                 u.ITEM_NO
+               , u.PATH"""),
+      ex(BIZ_BOM, "점검: 순환 BOM (A → B → A)", "기준일 유효 BOM 을 모든 부모에서 펼쳐, 같은 경로에 이미 나온 품목이 다시 나오는 줄. 이런 BOM 은 전개가 끝나지 않습니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          WITH WALK (START_NO, ITEM_NO, PATH, LVL) AS (
+              SELECT
+                     b.PARENT_NO
+                   , b.CHILD_NO
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , 1
+                FROM BOM b
+               WHERE b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     w.START_NO
+                   , b.CHILD_NO
+                   , CAST(w.PATH || b.CHILD_NO || '/' AS VARCHAR2(4000))
+                   , w.LVL + 1
+                FROM WALK w
+                   , BOM b
+               WHERE b.PARENT_NO = w.ITEM_NO
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND w.LVL < 20
+                 AND w.ITEM_NO <> w.START_NO
+          )
+          SELECT DISTINCT
+                 w.START_NO
+               , w.PATH
+            FROM WALK w
+           WHERE w.ITEM_NO = w.START_NO
+           ORDER BY
+                 w.START_NO""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          WITH RECURSIVE WALK (START_NO, ITEM_NO, PATH, LVL) AS (
+              SELECT
+                     b.PARENT_NO
+                   , b.CHILD_NO
+                   , CAST('/' || b.PARENT_NO || '/' || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , 1
+                FROM BOM b
+               WHERE b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+               UNION ALL
+              SELECT
+                     w.START_NO
+                   , b.CHILD_NO
+                   , CAST(w.PATH || b.CHILD_NO || '/' AS VARCHAR(4000))
+                   , w.LVL + 1
+                FROM WALK w
+                   , BOM b
+               WHERE b.PARENT_NO = w.ITEM_NO
+                 AND b.VALID_FROM <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND w.LVL < 20
+                 AND w.ITEM_NO <> w.START_NO
+          )
+          SELECT DISTINCT
+                 w.START_NO
+               , w.PATH
+            FROM WALK w
+           WHERE w.ITEM_NO = w.START_NO
+           ORDER BY
+                 w.START_NO"""),
+      ex(BIZ_BOM, "점검: 같은 부모 · 자식의 효력 기간이 겹친 BOM 줄", "같은 부모 아래 같은 자품목이 기간이 겹쳐 두 줄 살아 있으면 그 기간에 소요량이 두 번 잡힙니다. 끝이 빈 줄은 끝없음으로 봅니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          SELECT
+                 a.PARENT_NO
+               , a.CHILD_NO
+               , a.QTY_PER AS A_QTY_PER
+               , a.VALID_FROM AS A_FROM
+               , a.VALID_TO AS A_TO
+               , b.QTY_PER AS B_QTY_PER
+               , b.VALID_FROM AS B_FROM
+               , b.VALID_TO AS B_TO
+            FROM BOM a
+               , BOM b
+           WHERE b.PARENT_NO = a.PARENT_NO
+             AND b.CHILD_NO = a.CHILD_NO
+             AND b.VALID_FROM > a.VALID_FROM
+             AND (a.VALID_TO IS NULL OR a.VALID_TO > b.VALID_FROM)
+           ORDER BY
+                 a.PARENT_NO
+               , a.CHILD_NO""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          SELECT
+                 a.PARENT_NO
+               , a.CHILD_NO
+               , a.QTY_PER AS A_QTY_PER
+               , a.VALID_FROM AS A_FROM
+               , a.VALID_TO AS A_TO
+               , b.QTY_PER AS B_QTY_PER
+               , b.VALID_FROM AS B_FROM
+               , b.VALID_TO AS B_TO
+            FROM BOM a
+               , BOM b
+           WHERE b.PARENT_NO = a.PARENT_NO
+             AND b.CHILD_NO = a.CHILD_NO
+             AND b.VALID_FROM > a.VALID_FROM
+             AND (a.VALID_TO IS NULL OR a.VALID_TO > b.VALID_FROM)
+           ORDER BY
+                 a.PARENT_NO
+               , a.CHILD_NO"""),
+      ex(BIZ_3WAY, "발주 줄 매칭 판정 상세 (팝업)", "발주 줄마다 순입고 · 매입 수량 · 가중 매입 단가 · 판정 · 차이 금액. 요약 숫자를 누르면 :judge · :supplierId 를 더해 엽니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+               , GR_SUM g
+               , INV_SUM v
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND p.PO_NO = g.PO_NO(+)
+                 AND p.LINE_NO = g.LINE_NO(+)
+                 AND p.PO_NO = v.PO_NO(+)
+                 AND p.LINE_NO = v.LINE_NO(+)
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(TO_NUMBER(:priceTol), 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO
+               , x.ITEM_NO
+               , x.PO_QTY
+               , x.NET_GR_QTY
+               , x.INV_QTY
+               , x.PO_PRICE
+               , x.INV_PRICE
+               , x.PRICE_DIFF_PCT
+               , x.DIFF_AMT
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:judge IS NULL OR x.JUDGE = :judge)
+             AND (:supplierId IS NULL OR x.SUPPLIER_ID = :supplierId)
+           ORDER BY
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO""",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO
+               , x.ITEM_NO
+               , x.PO_QTY
+               , x.NET_GR_QTY
+               , x.INV_QTY
+               , x.PO_PRICE
+               , x.INV_PRICE
+               , x.PRICE_DIFF_PCT
+               , x.DIFF_AMT
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:judge IS NULL OR x.JUDGE = :judge)
+             AND (:supplierId IS NULL OR x.SUPPLIER_ID = :supplierId)
+           ORDER BY
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO"""),
+      ex(BIZ_3WAY, "협력사별 매칭 요약 (+ 합계 줄)", "협력사 한 줄에 판정별 건수, 매칭률(발주만인 줄 뺌), 확인이 필요한 줄(수량 초과 · 단가 차이 · 입고 없음)의 차이 금액.",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+               , GR_SUM g
+               , INV_SUM v
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND p.PO_NO = g.PO_NO(+)
+                 AND p.LINE_NO = g.LINE_NO(+)
+                 AND p.PO_NO = v.PO_NO(+)
+                 AND p.LINE_NO = v.LINE_NO(+)
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(TO_NUMBER(:priceTol), 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.SUPPLIER_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) AS MATCH_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NOT_INVOICED' THEN 1 ELSE 0 END) AS NOT_INVOICED_CNT
+               , SUM(CASE WHEN x.JUDGE = 'QTY_OVER' THEN 1 ELSE 0 END) AS QTY_OVER_CNT
+               , SUM(CASE WHEN x.JUDGE = 'PRICE_DIFF' THEN 1 ELSE 0 END) AS PRICE_DIFF_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NO_GR' THEN 1 ELSE 0 END) AS NO_GR_CNT
+               , SUM(CASE WHEN x.JUDGE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.JUDGE <> 'WAIT' THEN 1 ELSE 0 END), 0), 1) AS MATCH_PCT
+               , SUM(CASE WHEN x.JUDGE IN ('QTY_OVER', 'PRICE_DIFF', 'NO_GR') THEN x.DIFF_AMT ELSE 0 END) AS DIFF_AMT
+            FROM DETAIL x
+           GROUP BY
+                 x.SUPPLIER_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) AS MATCH_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NOT_INVOICED' THEN 1 ELSE 0 END) AS NOT_INVOICED_CNT
+               , SUM(CASE WHEN x.JUDGE = 'QTY_OVER' THEN 1 ELSE 0 END) AS QTY_OVER_CNT
+               , SUM(CASE WHEN x.JUDGE = 'PRICE_DIFF' THEN 1 ELSE 0 END) AS PRICE_DIFF_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NO_GR' THEN 1 ELSE 0 END) AS NO_GR_CNT
+               , SUM(CASE WHEN x.JUDGE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.JUDGE <> 'WAIT' THEN 1 ELSE 0 END), 0), 1) AS MATCH_PCT
+               , SUM(CASE WHEN x.JUDGE IN ('QTY_OVER', 'PRICE_DIFF', 'NO_GR') THEN x.DIFF_AMT ELSE 0 END) AS DIFF_AMT
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2""",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.SUPPLIER_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) AS MATCH_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NOT_INVOICED' THEN 1 ELSE 0 END) AS NOT_INVOICED_CNT
+               , SUM(CASE WHEN x.JUDGE = 'QTY_OVER' THEN 1 ELSE 0 END) AS QTY_OVER_CNT
+               , SUM(CASE WHEN x.JUDGE = 'PRICE_DIFF' THEN 1 ELSE 0 END) AS PRICE_DIFF_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NO_GR' THEN 1 ELSE 0 END) AS NO_GR_CNT
+               , SUM(CASE WHEN x.JUDGE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.JUDGE <> 'WAIT' THEN 1 ELSE 0 END), 0), 1) AS MATCH_PCT
+               , SUM(CASE WHEN x.JUDGE IN ('QTY_OVER', 'PRICE_DIFF', 'NO_GR') THEN x.DIFF_AMT ELSE 0 END) AS DIFF_AMT
+            FROM DETAIL x
+           GROUP BY
+                 x.SUPPLIER_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) AS MATCH_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NOT_INVOICED' THEN 1 ELSE 0 END) AS NOT_INVOICED_CNT
+               , SUM(CASE WHEN x.JUDGE = 'QTY_OVER' THEN 1 ELSE 0 END) AS QTY_OVER_CNT
+               , SUM(CASE WHEN x.JUDGE = 'PRICE_DIFF' THEN 1 ELSE 0 END) AS PRICE_DIFF_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NO_GR' THEN 1 ELSE 0 END) AS NO_GR_CNT
+               , SUM(CASE WHEN x.JUDGE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.JUDGE <> 'WAIT' THEN 1 ELSE 0 END), 0), 1) AS MATCH_PCT
+               , SUM(CASE WHEN x.JUDGE IN ('QTY_OVER', 'PRICE_DIFF', 'NO_GR') THEN x.DIFF_AMT ELSE 0 END) AS DIFF_AMT
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      ex(BIZ_3WAY, "미매입 입고 나이 (협력사 × 0~30 · 31~60 · 61~90 · 90일 넘음, 금액)", "입고는 했는데 아직 매입이 덜 된 줄을 마지막 입고일부터 센 날로 나눠 발주 단가 기준 금액으로. 월말 미착 · 미지급 점검용.",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+               , GR_SUM g
+               , INV_SUM v
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND p.PO_NO = g.PO_NO(+)
+                 AND p.LINE_NO = g.LINE_NO(+)
+                 AND p.PO_NO = v.PO_NO(+)
+                 AND p.LINE_NO = v.LINE_NO(+)
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(TO_NUMBER(:priceTol), 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 0 AND 30 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 31 AND 60 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_031_060
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 61 AND 90 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_061_090
+               , SUM(CASE WHEN x.UNINVOICED_DAYS > 90 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_091_OVER
+               , SUM((x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE) AS TOTAL_AMT
+            FROM DETAIL x
+           WHERE x.JUDGE = 'NOT_INVOICED'
+           GROUP BY
+                 x.SUPPLIER_ID
+           ORDER BY
+                 TOTAL_AMT DESC
+               , x.SUPPLIER_ID""",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 0 AND 30 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 31 AND 60 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_031_060
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 61 AND 90 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_061_090
+               , SUM(CASE WHEN x.UNINVOICED_DAYS > 90 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_091_OVER
+               , SUM((x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE) AS TOTAL_AMT
+            FROM DETAIL x
+           WHERE x.JUDGE = 'NOT_INVOICED'
+           GROUP BY
+                 x.SUPPLIER_ID
+           ORDER BY
+                 TOTAL_AMT DESC
+               , x.SUPPLIER_ID"""),
+      ex(BIZ_3WAY, "점검: 반품이 입고보다 많거나 발주보다 많이 들어온 줄", "순입고가 0 보다 작으면 반품을 잘못 넣은 것이고, 발주 수량보다 많이 들어왔으면 초과 입고 승인 여부를 봐야 합니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+               , GR_SUM g
+               , INV_SUM v
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND p.PO_NO = g.PO_NO(+)
+                 AND p.LINE_NO = g.LINE_NO(+)
+                 AND p.PO_NO = v.PO_NO(+)
+                 AND p.LINE_NO = v.LINE_NO(+)
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(TO_NUMBER(:priceTol), 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO
+               , x.PO_QTY
+               , x.NET_GR_QTY
+               , x.RETURN_QTY
+               , CASE WHEN x.NET_GR_QTY < 0 THEN '반품 > 입고' ELSE '발주보다 많이 입고' END AS ISSUE
+            FROM DETAIL x
+           WHERE x.NET_GR_QTY < 0
+              OR x.NET_GR_QTY > x.PO_QTY
+           ORDER BY
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO""",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO
+               , x.PO_QTY
+               , x.NET_GR_QTY
+               , x.RETURN_QTY
+               , CASE WHEN x.NET_GR_QTY < 0 THEN '반품 > 입고' ELSE '발주보다 많이 입고' END AS ISSUE
+            FROM DETAIL x
+           WHERE x.NET_GR_QTY < 0
+              OR x.NET_GR_QTY > x.PO_QTY
+           ORDER BY
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO"""),
+      ex(BIZ_OEE, "설비 · 일자별 OEE (상세)", "설비 하루마다 가동 가능 · 비가동 분, 양품 · 불량, 가용률 · 성능 · 품질 · OEE. 막대를 누르면 :equipId 로 이 표를 엽니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          WITH DOWN_SUM AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , SUM(ROUND((CAST(LEAST(w.END_TS, p.PLAN_END_TS) AS DATE) - CAST(GREATEST(w.START_TS, p.PLAN_START_TS) AS DATE)) * 1440, 2)) AS DOWN_MIN
+                FROM EQ_PLAN p
+                   , EQ_DOWN w
+               WHERE w.EQUIP_ID = p.EQUIP_ID
+                 AND w.PLANNED_YN = 0
+                 AND w.START_TS < p.PLAN_END_TS
+                 AND w.END_TS > p.PLAN_START_TS
+               GROUP BY
+                     p.EQUIP_ID
+                   , p.WORK_DT
+          ), OUT_SUM AS (
+              SELECT
+                     r.EQUIP_ID
+                   , r.WORK_DT
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(r.NG_QTY) AS NG_QTY
+                   , SUM((r.GOOD_QTY + r.NG_QTY) * c.STD_CT_SEC) AS STD_SEC
+                FROM EQ_RESULT r
+                   , ITEM_CT c
+               WHERE c.ITEM_NO = r.ITEM_NO
+               GROUP BY
+                     r.EQUIP_ID
+                   , r.WORK_DT
+          ), DAYS AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , ROUND((CAST(p.PLAN_END_TS AS DATE) - CAST(p.PLAN_START_TS AS DATE)) * 1440, 2) - p.PLANNED_STOP_MIN AS AVAIL_MIN
+                   , COALESCE(m.DOWN_MIN, 0) AS DOWN_MIN
+                   , COALESCE(o.GOOD_QTY, 0) AS GOOD_QTY
+                   , COALESCE(o.NG_QTY, 0) AS NG_QTY
+                   , COALESCE(o.STD_SEC, 0) AS STD_SEC
+                FROM EQ_PLAN p
+               , DOWN_SUM m
+               , OUT_SUM o
+               WHERE p.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND p.EQUIP_ID = m.EQUIP_ID(+)
+                 AND p.WORK_DT = m.WORK_DT(+)
+                 AND p.EQUIP_ID = o.EQUIP_ID(+)
+                 AND p.WORK_DT = o.WORK_DT(+)
+          )
+          SELECT
+                 x.EQUIP_ID
+               , x.WORK_DT
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+           WHERE (:equipId IS NULL OR x.EQUIP_ID = :equipId)
+           GROUP BY
+                 x.EQUIP_ID
+               , x.WORK_DT
+           ORDER BY
+                 x.EQUIP_ID
+               , x.WORK_DT""",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          WITH DOWN_SUM AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , SUM(ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.END_TS, p.PLAN_END_TS) - GREATEST(w.START_TS, p.PLAN_START_TS))) / 60 AS NUMERIC), 2)) AS DOWN_MIN
+                FROM EQ_PLAN p
+                   , EQ_DOWN w
+               WHERE w.EQUIP_ID = p.EQUIP_ID
+                 AND w.PLANNED_YN = 0
+                 AND w.START_TS < p.PLAN_END_TS
+                 AND w.END_TS > p.PLAN_START_TS
+               GROUP BY
+                     p.EQUIP_ID
+                   , p.WORK_DT
+          ), OUT_SUM AS (
+              SELECT
+                     r.EQUIP_ID
+                   , r.WORK_DT
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(r.NG_QTY) AS NG_QTY
+                   , SUM((r.GOOD_QTY + r.NG_QTY) * c.STD_CT_SEC) AS STD_SEC
+                FROM EQ_RESULT r
+                   , ITEM_CT c
+               WHERE c.ITEM_NO = r.ITEM_NO
+               GROUP BY
+                     r.EQUIP_ID
+                   , r.WORK_DT
+          ), DAYS AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (p.PLAN_END_TS - p.PLAN_START_TS)) / 60 AS NUMERIC), 2) - p.PLANNED_STOP_MIN AS AVAIL_MIN
+                   , COALESCE(m.DOWN_MIN, 0) AS DOWN_MIN
+                   , COALESCE(o.GOOD_QTY, 0) AS GOOD_QTY
+                   , COALESCE(o.NG_QTY, 0) AS NG_QTY
+                   , COALESCE(o.STD_SEC, 0) AS STD_SEC
+                FROM EQ_PLAN p
+            LEFT JOIN DOWN_SUM m
+              ON p.EQUIP_ID = m.EQUIP_ID
+                   AND p.WORK_DT = m.WORK_DT
+            LEFT JOIN OUT_SUM o
+              ON p.EQUIP_ID = o.EQUIP_ID
+                   AND p.WORK_DT = o.WORK_DT
+               WHERE p.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          )
+          SELECT
+                 x.EQUIP_ID
+               , x.WORK_DT
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+           WHERE (:equipId IS NULL OR x.EQUIP_ID = :equipId)
+           GROUP BY
+                 x.EQUIP_ID
+               , x.WORK_DT
+           ORDER BY
+                 x.EQUIP_ID
+               , x.WORK_DT"""),
+      ex(BIZ_OEE, "설비별 기간 OEE (+ 전체 줄, 시간 가중)", "기간 전체를 설비별로. 전체 줄은 설비 OEE 의 평균이 아니라 분 · 수량을 모두 더해 다시 계산한 값입니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          WITH DOWN_SUM AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , SUM(ROUND((CAST(LEAST(w.END_TS, p.PLAN_END_TS) AS DATE) - CAST(GREATEST(w.START_TS, p.PLAN_START_TS) AS DATE)) * 1440, 2)) AS DOWN_MIN
+                FROM EQ_PLAN p
+                   , EQ_DOWN w
+               WHERE w.EQUIP_ID = p.EQUIP_ID
+                 AND w.PLANNED_YN = 0
+                 AND w.START_TS < p.PLAN_END_TS
+                 AND w.END_TS > p.PLAN_START_TS
+               GROUP BY
+                     p.EQUIP_ID
+                   , p.WORK_DT
+          ), OUT_SUM AS (
+              SELECT
+                     r.EQUIP_ID
+                   , r.WORK_DT
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(r.NG_QTY) AS NG_QTY
+                   , SUM((r.GOOD_QTY + r.NG_QTY) * c.STD_CT_SEC) AS STD_SEC
+                FROM EQ_RESULT r
+                   , ITEM_CT c
+               WHERE c.ITEM_NO = r.ITEM_NO
+               GROUP BY
+                     r.EQUIP_ID
+                   , r.WORK_DT
+          ), DAYS AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , ROUND((CAST(p.PLAN_END_TS AS DATE) - CAST(p.PLAN_START_TS AS DATE)) * 1440, 2) - p.PLANNED_STOP_MIN AS AVAIL_MIN
+                   , COALESCE(m.DOWN_MIN, 0) AS DOWN_MIN
+                   , COALESCE(o.GOOD_QTY, 0) AS GOOD_QTY
+                   , COALESCE(o.NG_QTY, 0) AS NG_QTY
+                   , COALESCE(o.STD_SEC, 0) AS STD_SEC
+                FROM EQ_PLAN p
+               , DOWN_SUM m
+               , OUT_SUM o
+               WHERE p.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND p.EQUIP_ID = m.EQUIP_ID(+)
+                 AND p.WORK_DT = m.WORK_DT(+)
+                 AND p.EQUIP_ID = o.EQUIP_ID(+)
+                 AND p.WORK_DT = o.WORK_DT(+)
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.EQUIP_ID
+               , COUNT(*) AS DAY_CNT
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+           GROUP BY
+                 x.EQUIP_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '전체'
+               , COUNT(*)
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2""",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          WITH DOWN_SUM AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , SUM(ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.END_TS, p.PLAN_END_TS) - GREATEST(w.START_TS, p.PLAN_START_TS))) / 60 AS NUMERIC), 2)) AS DOWN_MIN
+                FROM EQ_PLAN p
+                   , EQ_DOWN w
+               WHERE w.EQUIP_ID = p.EQUIP_ID
+                 AND w.PLANNED_YN = 0
+                 AND w.START_TS < p.PLAN_END_TS
+                 AND w.END_TS > p.PLAN_START_TS
+               GROUP BY
+                     p.EQUIP_ID
+                   , p.WORK_DT
+          ), OUT_SUM AS (
+              SELECT
+                     r.EQUIP_ID
+                   , r.WORK_DT
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(r.NG_QTY) AS NG_QTY
+                   , SUM((r.GOOD_QTY + r.NG_QTY) * c.STD_CT_SEC) AS STD_SEC
+                FROM EQ_RESULT r
+                   , ITEM_CT c
+               WHERE c.ITEM_NO = r.ITEM_NO
+               GROUP BY
+                     r.EQUIP_ID
+                   , r.WORK_DT
+          ), DAYS AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (p.PLAN_END_TS - p.PLAN_START_TS)) / 60 AS NUMERIC), 2) - p.PLANNED_STOP_MIN AS AVAIL_MIN
+                   , COALESCE(m.DOWN_MIN, 0) AS DOWN_MIN
+                   , COALESCE(o.GOOD_QTY, 0) AS GOOD_QTY
+                   , COALESCE(o.NG_QTY, 0) AS NG_QTY
+                   , COALESCE(o.STD_SEC, 0) AS STD_SEC
+                FROM EQ_PLAN p
+            LEFT JOIN DOWN_SUM m
+              ON p.EQUIP_ID = m.EQUIP_ID
+                   AND p.WORK_DT = m.WORK_DT
+            LEFT JOIN OUT_SUM o
+              ON p.EQUIP_ID = o.EQUIP_ID
+                   AND p.WORK_DT = o.WORK_DT
+               WHERE p.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.EQUIP_ID
+               , COUNT(*) AS DAY_CNT
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+           GROUP BY
+                 x.EQUIP_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '전체'
+               , COUNT(*)
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      ex(BIZ_OEE, "비가동 사유 순위 (계획 시간과 겹친 분만, 설비 × 사유)", "계획 외 비가동을 사유별로, 그날 계획 시간과 겹친 분만 더합니다. 근무 전 · 후 비가동은 OEE 에 안 들어가므로 여기서도 뺍니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          SELECT
+                 w.REASON_NM
+               , w.EQUIP_ID
+               , COUNT(*) AS DOWN_CNT
+               , SUM(ROUND((CAST(LEAST(w.END_TS, p.PLAN_END_TS) AS DATE) - CAST(GREATEST(w.START_TS, p.PLAN_START_TS) AS DATE)) * 1440, 2)) AS DOWN_MIN
+               , RANK() OVER (ORDER BY SUM(ROUND((CAST(LEAST(w.END_TS, p.PLAN_END_TS) AS DATE) - CAST(GREATEST(w.START_TS, p.PLAN_START_TS) AS DATE)) * 1440, 2)) DESC) AS MIN_RANK
+            FROM EQ_PLAN p
+               , EQ_DOWN w
+           WHERE w.EQUIP_ID = p.EQUIP_ID
+             AND w.PLANNED_YN = 0
+             AND w.START_TS < p.PLAN_END_TS
+             AND w.END_TS > p.PLAN_START_TS
+             AND p.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+           GROUP BY
+                 w.REASON_NM
+               , w.EQUIP_ID
+           ORDER BY
+                 MIN_RANK
+               , w.REASON_NM
+               , w.EQUIP_ID""",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          SELECT
+                 w.REASON_NM
+               , w.EQUIP_ID
+               , COUNT(*) AS DOWN_CNT
+               , SUM(ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.END_TS, p.PLAN_END_TS) - GREATEST(w.START_TS, p.PLAN_START_TS))) / 60 AS NUMERIC), 2)) AS DOWN_MIN
+               , RANK() OVER (ORDER BY SUM(ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.END_TS, p.PLAN_END_TS) - GREATEST(w.START_TS, p.PLAN_START_TS))) / 60 AS NUMERIC), 2)) DESC) AS MIN_RANK
+            FROM EQ_PLAN p
+               , EQ_DOWN w
+           WHERE w.EQUIP_ID = p.EQUIP_ID
+             AND w.PLANNED_YN = 0
+             AND w.START_TS < p.PLAN_END_TS
+             AND w.END_TS > p.PLAN_START_TS
+             AND p.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+           GROUP BY
+                 w.REASON_NM
+               , w.EQUIP_ID
+           ORDER BY
+                 MIN_RANK
+               , w.REASON_NM
+               , w.EQUIP_ID"""),
+      ex(BIZ_OEE, "점검: 같은 설비 비가동 기록끼리 겹친 것", "같은 설비의 계획 외 비가동이 시간이 겹치면 비가동 분이 두 번 더해져 가용률이 낮게 나옵니다. 겹친 쌍과 겹친 분.",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          SELECT
+                 a.EQUIP_ID
+               , a.START_TS AS A_START_TS
+               , a.END_TS AS A_END_TS
+               , a.REASON_NM AS A_REASON
+               , b.START_TS AS B_START_TS
+               , b.END_TS AS B_END_TS
+               , b.REASON_NM AS B_REASON
+               , ROUND((CAST(LEAST(a.END_TS, b.END_TS) AS DATE) - CAST(b.START_TS AS DATE)) * 1440, 2) AS OVERLAP_MIN
+            FROM EQ_DOWN a
+               , EQ_DOWN b
+           WHERE b.EQUIP_ID = a.EQUIP_ID
+             AND a.PLANNED_YN = 0
+             AND b.PLANNED_YN = 0
+             AND (b.START_TS > a.START_TS OR (b.START_TS = a.START_TS AND b.END_TS > a.END_TS))
+             AND b.START_TS < a.END_TS
+           ORDER BY
+                 a.EQUIP_ID
+               , a.START_TS
+               , b.START_TS""",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          SELECT
+                 a.EQUIP_ID
+               , a.START_TS AS A_START_TS
+               , a.END_TS AS A_END_TS
+               , a.REASON_NM AS A_REASON
+               , b.START_TS AS B_START_TS
+               , b.END_TS AS B_END_TS
+               , b.REASON_NM AS B_REASON
+               , ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(a.END_TS, b.END_TS) - b.START_TS)) / 60 AS NUMERIC), 2) AS OVERLAP_MIN
+            FROM EQ_DOWN a
+               , EQ_DOWN b
+           WHERE b.EQUIP_ID = a.EQUIP_ID
+             AND a.PLANNED_YN = 0
+             AND b.PLANNED_YN = 0
+             AND (b.START_TS > a.START_TS OR (b.START_TS = a.START_TS AND b.END_TS > a.END_TS))
+             AND b.START_TS < a.END_TS
+           ORDER BY
+                 a.EQUIP_ID
+               , a.START_TS
+               , b.START_TS"""),
+      ex(BIZ_AR, "청구별 잔액 · 연체 상세 (팝업)", "아직 다 못 받은 청구마다 받은 금액 · 잔액 · 원화 잔액 · 연체일 · 구간. 가로표 숫자를 누르면 :custId · :bucket 을 넘깁니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+               , RCPT_SUM r
+               WHERE 1 = 1
+                 AND i.CUST_ID = r.CUST_ID(+)
+                 AND i.CORP_CD = r.CORP_CD(+)
+                 AND i.CUR_CD = r.CUR_CD(+)
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+               , FX_NOW f
+               WHERE p.AMT - p.PAID_AMT > 0
+                 AND p.CUR_CD = f.CUR_CD(+)
+          )
+          SELECT
+                 x.CORP_CD
+               , x.CUST_ID
+               , x.INV_NO
+               , x.CUR_CD
+               , x.INV_DT
+               , x.DUE_DT
+               , x.AMT
+               , x.PAID_AMT
+               , x.BAL_AMT
+               , x.BAL_KRW
+               , x.OVERDUE_DAYS
+               , x.AGE_BUCKET
+            FROM DETAIL x
+           WHERE (:custId IS NULL OR x.CUST_ID = :custId)
+             AND (:bucket IS NULL OR x.AGE_BUCKET = :bucket)
+           ORDER BY
+                 x.CORP_CD
+               , x.CUST_ID
+               , x.DUE_DT
+               , x.INV_NO""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+            LEFT JOIN RCPT_SUM r
+              ON i.CUST_ID = r.CUST_ID
+                   AND i.CORP_CD = r.CORP_CD
+                   AND i.CUR_CD = r.CUR_CD
+               WHERE 1 = 1
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+            LEFT JOIN FX_NOW f
+              ON p.CUR_CD = f.CUR_CD
+               WHERE p.AMT - p.PAID_AMT > 0
+          )
+          SELECT
+                 x.CORP_CD
+               , x.CUST_ID
+               , x.INV_NO
+               , x.CUR_CD
+               , x.INV_DT
+               , x.DUE_DT
+               , x.AMT
+               , x.PAID_AMT
+               , x.BAL_AMT
+               , x.BAL_KRW
+               , x.OVERDUE_DAYS
+               , x.AGE_BUCKET
+            FROM DETAIL x
+           WHERE (:custId IS NULL OR x.CUST_ID = :custId)
+             AND (:bucket IS NULL OR x.AGE_BUCKET = :bucket)
+           ORDER BY
+                 x.CORP_CD
+               , x.CUST_ID
+               , x.DUE_DT
+               , x.INV_NO"""),
+      ex(BIZ_AR, "고객별 연령 가로표 (원화, + 합계 줄)", "고객 한 줄에 연체 구간마다 원화 잔액. 맨 끝은 전체 합계. 통화가 달라도 원화로 더합니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+               , RCPT_SUM r
+               WHERE 1 = 1
+                 AND i.CUST_ID = r.CUST_ID(+)
+                 AND i.CORP_CD = r.CORP_CD(+)
+                 AND i.CUR_CD = r.CUR_CD(+)
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+               , FX_NOW f
+               WHERE p.AMT - p.PAID_AMT > 0
+                 AND p.CUR_CD = f.CUR_CD(+)
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.CORP_CD
+               , x.CUST_ID
+               , COUNT(*) AS INV_CNT
+               , SUM(CASE WHEN x.AGE_BUCKET = 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS NOT_DUE_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D001_030' THEN x.BAL_KRW ELSE 0 END) AS D001_030_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D031_060' THEN x.BAL_KRW ELSE 0 END) AS D031_060_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D061_090' THEN x.BAL_KRW ELSE 0 END) AS D061_090_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) AS D091_OVER_KRW
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+            FROM DETAIL x
+           GROUP BY
+                 x.CORP_CD
+               , x.CUST_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , COUNT(*) AS INV_CNT
+               , SUM(CASE WHEN x.AGE_BUCKET = 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS NOT_DUE_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D001_030' THEN x.BAL_KRW ELSE 0 END) AS D001_030_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D031_060' THEN x.BAL_KRW ELSE 0 END) AS D031_060_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D061_090' THEN x.BAL_KRW ELSE 0 END) AS D061_090_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) AS D091_OVER_KRW
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+            LEFT JOIN RCPT_SUM r
+              ON i.CUST_ID = r.CUST_ID
+                   AND i.CORP_CD = r.CORP_CD
+                   AND i.CUR_CD = r.CUR_CD
+               WHERE 1 = 1
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+            LEFT JOIN FX_NOW f
+              ON p.CUR_CD = f.CUR_CD
+               WHERE p.AMT - p.PAID_AMT > 0
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.CORP_CD
+               , x.CUST_ID
+               , COUNT(*) AS INV_CNT
+               , SUM(CASE WHEN x.AGE_BUCKET = 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS NOT_DUE_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D001_030' THEN x.BAL_KRW ELSE 0 END) AS D001_030_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D031_060' THEN x.BAL_KRW ELSE 0 END) AS D031_060_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D061_090' THEN x.BAL_KRW ELSE 0 END) AS D061_090_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) AS D091_OVER_KRW
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+            FROM DETAIL x
+           GROUP BY
+                 x.CORP_CD
+               , x.CUST_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , COUNT(*) AS INV_CNT
+               , SUM(CASE WHEN x.AGE_BUCKET = 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS NOT_DUE_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D001_030' THEN x.BAL_KRW ELSE 0 END) AS D001_030_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D031_060' THEN x.BAL_KRW ELSE 0 END) AS D031_060_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D061_090' THEN x.BAL_KRW ELSE 0 END) AS D061_090_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) AS D091_OVER_KRW
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3"""),
+      ex(BIZ_AR, "법인별 연체 비중 막대 (만기 지남 · 90일 넘음)", "법인마다 원화 잔액 중 만기가 지난 비중과 90일 넘은 비중. 두 막대를 나란히 그리면 됩니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+               , RCPT_SUM r
+               WHERE 1 = 1
+                 AND i.CUST_ID = r.CUST_ID(+)
+                 AND i.CORP_CD = r.CORP_CD(+)
+                 AND i.CUR_CD = r.CUR_CD(+)
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+               , FX_NOW f
+               WHERE p.AMT - p.PAID_AMT > 0
+                 AND p.CUR_CD = f.CUR_CD(+)
+          )
+          SELECT
+                 x.CORP_CD
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET <> 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS OVERDUE_KRW
+               , ROUND(100.0 * SUM(CASE WHEN x.AGE_BUCKET <> 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) / NULLIF(SUM(x.BAL_KRW), 0), 1) AS OVERDUE_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) / NULLIF(SUM(x.BAL_KRW), 0), 1) AS OVER_90_PCT
+            FROM DETAIL x
+           GROUP BY
+                 x.CORP_CD
+           ORDER BY
+                 x.CORP_CD""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+            LEFT JOIN RCPT_SUM r
+              ON i.CUST_ID = r.CUST_ID
+                   AND i.CORP_CD = r.CORP_CD
+                   AND i.CUR_CD = r.CUR_CD
+               WHERE 1 = 1
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN (TO_DATE(:baseDt, 'YYYY-MM-DD') - p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+            LEFT JOIN FX_NOW f
+              ON p.CUR_CD = f.CUR_CD
+               WHERE p.AMT - p.PAID_AMT > 0
+          )
+          SELECT
+                 x.CORP_CD
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET <> 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS OVERDUE_KRW
+               , ROUND(100.0 * SUM(CASE WHEN x.AGE_BUCKET <> 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) / NULLIF(SUM(x.BAL_KRW), 0), 1) AS OVERDUE_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) / NULLIF(SUM(x.BAL_KRW), 0), 1) AS OVER_90_PCT
+            FROM DETAIL x
+           GROUP BY
+                 x.CORP_CD
+           ORDER BY
+                 x.CORP_CD"""),
+      ex(BIZ_AR, "점검: 수금이 청구보다 많은 고객 (선수금)", "고객 + 법인 + 통화마다 기준일까지 수금 합이 청구 합보다 많은 것. 다른 고객 돈이 잘못 들어왔거나 선수금 처리가 필요한 것입니다.",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          SELECT
+                 r.CORP_CD
+               , r.CUST_ID
+               , r.CUR_CD
+               , r.RCPT_AMT
+               , COALESCE(i.INV_AMT, 0) AS INV_AMT
+               , r.RCPT_AMT - COALESCE(i.INV_AMT, 0) AS ADVANCE_AMT
+            FROM (SELECT
+                         x.CUST_ID
+                       , x.CORP_CD
+                       , x.CUR_CD
+                       , SUM(x.AMT) AS RCPT_AMT
+                    FROM AR_RECEIPT x
+                   WHERE x.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                   GROUP BY
+                         x.CUST_ID
+                       , x.CORP_CD
+                       , x.CUR_CD) r
+               , (SELECT
+                         y.CUST_ID
+                       , y.CORP_CD
+                       , y.CUR_CD
+                       , SUM(y.AMT) AS INV_AMT
+                    FROM AR_INVOICE y
+                   WHERE y.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                   GROUP BY
+                         y.CUST_ID
+                       , y.CORP_CD
+                       , y.CUR_CD) i
+           WHERE i.CUST_ID(+) = r.CUST_ID
+             AND i.CORP_CD(+) = r.CORP_CD
+             AND i.CUR_CD(+) = r.CUR_CD
+             AND r.RCPT_AMT > COALESCE(i.INV_AMT, 0)
+           ORDER BY
+                 ADVANCE_AMT DESC
+               , r.CUST_ID""",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          SELECT
+                 r.CORP_CD
+               , r.CUST_ID
+               , r.CUR_CD
+               , r.RCPT_AMT
+               , COALESCE(i.INV_AMT, 0) AS INV_AMT
+               , r.RCPT_AMT - COALESCE(i.INV_AMT, 0) AS ADVANCE_AMT
+            FROM (SELECT
+                         x.CUST_ID
+                       , x.CORP_CD
+                       , x.CUR_CD
+                       , SUM(x.AMT) AS RCPT_AMT
+                    FROM AR_RECEIPT x
+                   WHERE x.RCPT_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                   GROUP BY
+                         x.CUST_ID
+                       , x.CORP_CD
+                       , x.CUR_CD) r
+            LEFT JOIN (SELECT
+                         y.CUST_ID
+                       , y.CORP_CD
+                       , y.CUR_CD
+                       , SUM(y.AMT) AS INV_AMT
+                    FROM AR_INVOICE y
+                   WHERE y.INV_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                   GROUP BY
+                         y.CUST_ID
+                       , y.CORP_CD
+                       , y.CUR_CD) i
+              ON i.CUST_ID = r.CUST_ID
+             AND i.CORP_CD = r.CORP_CD
+             AND i.CUR_CD = r.CUR_CD
+           WHERE r.RCPT_AMT > COALESCE(i.INV_AMT, 0)
+           ORDER BY
+                 ADVANCE_AMT DESC
+               , r.CUST_ID"""),
+      ex(BIZ_ATTEND, "일별 근무 시간 상세 (출퇴근 · 휴게 · 야간 · 휴일 · 휴가)", "직원 하루마다 출근 · 퇴근, 근무 · 야간 · 휴일 근무 분, 휴가 인정 분. :empId 로 한 사람만.",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR')) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR'))
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) AS STAY_MIN
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2)
+                     - CASE WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 480 THEN 60 WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(30, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(22, 'HOUR')) AS DATE)) * 1440, 2))
+                        + GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(6, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(0, 'HOUR')) AS DATE)) * 1440, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , TRUNC(x.WORK_DT, 'IW') AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          )
+          SELECT
+                 x.DEPT_CD
+               , x.EMP_ID
+               , x.EMP_NAME
+               , x.WORK_DT
+               , x.IN_TS
+               , x.OUT_TS
+               , CASE WHEN x.NO_OUT = 1 THEN '퇴근 누락' END AS NOTE
+               , x.WORK_MIN
+               , x.NIGHT_MIN
+               , x.HOLIDAY_MIN
+               , x.LEAVE_MIN
+            FROM DETAIL x
+           WHERE (:empId IS NULL OR x.EMP_ID = :empId)
+           ORDER BY
+                 x.EMP_ID
+               , x.WORK_DT""",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) AS STAY_MIN
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2)
+                     - CASE WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 480 THEN 60 WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '30 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '22 hour')))) / 60 AS NUMERIC), 2))
+                        + GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '6 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '0 hour')))) / 60 AS NUMERIC), 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , CAST(DATE_TRUNC('week', x.WORK_DT) AS DATE) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          )
+          SELECT
+                 x.DEPT_CD
+               , x.EMP_ID
+               , x.EMP_NAME
+               , x.WORK_DT
+               , x.IN_TS
+               , x.OUT_TS
+               , CASE WHEN x.NO_OUT = 1 THEN '퇴근 누락' END AS NOTE
+               , x.WORK_MIN
+               , x.NIGHT_MIN
+               , x.HOLIDAY_MIN
+               , x.LEAVE_MIN
+            FROM DETAIL x
+           WHERE (:empId IS NULL OR x.EMP_ID = :empId)
+           ORDER BY
+                 x.EMP_ID
+               , x.WORK_DT"""),
+      ex(BIZ_ATTEND, "주별 합계와 52시간 넘은 주", "직원 · 주(월요일 시작)마다 근무 + 휴가 인정 시간. OVER_MIN 이 0 보다 크면 그 주는 52시간을 넘었습니다. :overOnly = Y 면 넘은 주만.",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR')) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR'))
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) AS STAY_MIN
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2)
+                     - CASE WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 480 THEN 60 WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(30, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(22, 'HOUR')) AS DATE)) * 1440, 2))
+                        + GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(6, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(0, 'HOUR')) AS DATE)) * 1440, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , TRUNC(x.WORK_DT, 'IW') AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          ), WEEKS AS (
+              SELECT
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+                   , SUM(x.WORK_MIN) AS WORK_MIN
+                   , SUM(x.LEAVE_MIN) AS LEAVE_MIN
+                   , SUM(x.WORK_MIN + x.LEAVE_MIN) AS TOTAL_MIN
+                   , SUM(x.NIGHT_MIN) AS NIGHT_MIN
+                   , SUM(x.HOLIDAY_MIN) AS HOLIDAY_MIN
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+          )
+          SELECT
+                 w.DEPT_CD
+               , w.EMP_ID
+               , w.EMP_NAME
+               , w.WEEK_START
+               , ROUND(w.WORK_MIN / 60, 1) AS WORK_HOURS
+               , ROUND(w.LEAVE_MIN / 60, 1) AS LEAVE_HOURS
+               , ROUND(w.TOTAL_MIN / 60, 1) AS TOTAL_HOURS
+               , GREATEST(0, w.TOTAL_MIN - 3120) AS OVER_MIN
+               , ROUND(w.NIGHT_MIN / 60, 1) AS NIGHT_HOURS
+               , ROUND(w.HOLIDAY_MIN / 60, 1) AS HOLIDAY_HOURS
+            FROM WEEKS w
+           WHERE (COALESCE(:overOnly, 'N') <> 'Y' OR w.TOTAL_MIN > 3120)
+           ORDER BY
+                 w.EMP_ID
+               , w.WEEK_START""",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) AS STAY_MIN
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2)
+                     - CASE WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 480 THEN 60 WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '30 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '22 hour')))) / 60 AS NUMERIC), 2))
+                        + GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '6 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '0 hour')))) / 60 AS NUMERIC), 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , CAST(DATE_TRUNC('week', x.WORK_DT) AS DATE) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          ), WEEKS AS (
+              SELECT
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+                   , SUM(x.WORK_MIN) AS WORK_MIN
+                   , SUM(x.LEAVE_MIN) AS LEAVE_MIN
+                   , SUM(x.WORK_MIN + x.LEAVE_MIN) AS TOTAL_MIN
+                   , SUM(x.NIGHT_MIN) AS NIGHT_MIN
+                   , SUM(x.HOLIDAY_MIN) AS HOLIDAY_MIN
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+          )
+          SELECT
+                 w.DEPT_CD
+               , w.EMP_ID
+               , w.EMP_NAME
+               , w.WEEK_START
+               , ROUND(w.WORK_MIN / 60, 1) AS WORK_HOURS
+               , ROUND(w.LEAVE_MIN / 60, 1) AS LEAVE_HOURS
+               , ROUND(w.TOTAL_MIN / 60, 1) AS TOTAL_HOURS
+               , GREATEST(0, w.TOTAL_MIN - 3120) AS OVER_MIN
+               , ROUND(w.NIGHT_MIN / 60, 1) AS NIGHT_HOURS
+               , ROUND(w.HOLIDAY_MIN / 60, 1) AS HOLIDAY_HOURS
+            FROM WEEKS w
+           WHERE (COALESCE(:overOnly, 'N') <> 'Y' OR w.TOTAL_MIN > 3120)
+           ORDER BY
+                 w.EMP_ID
+               , w.WEEK_START"""),
+      ex(BIZ_ATTEND, "부서별 근태 요약 (평균 근무 · 52시간 초과 인원 · 야간 · 휴일)", "부서 한 줄에 기간 동안 사람 수, 1인 1일 평균 근무 시간(퇴근 누락 날 빼고), 52시간 넘은 주가 있는 사람 수, 야간 · 휴일 근무 합, 퇴근 누락 건수.",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR')) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR'))
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) AS STAY_MIN
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2)
+                     - CASE WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 480 THEN 60 WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(30, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(22, 'HOUR')) AS DATE)) * 1440, 2))
+                        + GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(6, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(0, 'HOUR')) AS DATE)) * 1440, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , TRUNC(x.WORK_DT, 'IW') AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          ), WEEKS AS (
+              SELECT
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+                   , SUM(x.WORK_MIN) AS WORK_MIN
+                   , SUM(x.LEAVE_MIN) AS LEAVE_MIN
+                   , SUM(x.WORK_MIN + x.LEAVE_MIN) AS TOTAL_MIN
+                   , SUM(x.NIGHT_MIN) AS NIGHT_MIN
+                   , SUM(x.HOLIDAY_MIN) AS HOLIDAY_MIN
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+          ), PER_DEPT AS (
+              SELECT
+                     x.DEPT_CD
+                   , COUNT(DISTINCT x.EMP_ID) AS EMP_CNT
+                   , ROUND(SUM(CASE WHEN x.NO_OUT = 0 AND x.WORK_MIN > 0 THEN x.WORK_MIN END) / 60
+                           / NULLIF(SUM(CASE WHEN x.NO_OUT = 0 AND x.WORK_MIN > 0 THEN 1 ELSE 0 END), 0), 1) AS AVG_DAY_HOURS
+                   , ROUND(SUM(x.NIGHT_MIN) / 60, 1) AS NIGHT_HOURS
+                   , ROUND(SUM(x.HOLIDAY_MIN) / 60, 1) AS HOLIDAY_HOURS
+                   , SUM(x.NO_OUT) AS NO_OUT_CNT
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+          ), OVER_EMP AS (
+              SELECT
+                     w.DEPT_CD
+                   , COUNT(DISTINCT w.EMP_ID) AS OVER_52_EMP_CNT
+                FROM WEEKS w
+               WHERE w.TOTAL_MIN > 3120
+               GROUP BY
+                     w.DEPT_CD
+          )
+          SELECT
+                 p.DEPT_CD
+               , p.EMP_CNT
+               , p.AVG_DAY_HOURS
+               , COALESCE(o.OVER_52_EMP_CNT, 0) AS OVER_52_EMP_CNT
+               , p.NIGHT_HOURS
+               , p.HOLIDAY_HOURS
+               , p.NO_OUT_CNT
+            FROM PER_DEPT p
+               , OVER_EMP o
+           WHERE o.DEPT_CD(+) = p.DEPT_CD
+           ORDER BY
+                 p.DEPT_CD""",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) AS STAY_MIN
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2)
+                     - CASE WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 480 THEN 60 WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '30 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '22 hour')))) / 60 AS NUMERIC), 2))
+                        + GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '6 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '0 hour')))) / 60 AS NUMERIC), 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , CAST(DATE_TRUNC('week', x.WORK_DT) AS DATE) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          ), WEEKS AS (
+              SELECT
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+                   , SUM(x.WORK_MIN) AS WORK_MIN
+                   , SUM(x.LEAVE_MIN) AS LEAVE_MIN
+                   , SUM(x.WORK_MIN + x.LEAVE_MIN) AS TOTAL_MIN
+                   , SUM(x.NIGHT_MIN) AS NIGHT_MIN
+                   , SUM(x.HOLIDAY_MIN) AS HOLIDAY_MIN
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+          ), PER_DEPT AS (
+              SELECT
+                     x.DEPT_CD
+                   , COUNT(DISTINCT x.EMP_ID) AS EMP_CNT
+                   , ROUND(SUM(CASE WHEN x.NO_OUT = 0 AND x.WORK_MIN > 0 THEN x.WORK_MIN END) / 60
+                           / NULLIF(SUM(CASE WHEN x.NO_OUT = 0 AND x.WORK_MIN > 0 THEN 1 ELSE 0 END), 0), 1) AS AVG_DAY_HOURS
+                   , ROUND(SUM(x.NIGHT_MIN) / 60, 1) AS NIGHT_HOURS
+                   , ROUND(SUM(x.HOLIDAY_MIN) / 60, 1) AS HOLIDAY_HOURS
+                   , SUM(x.NO_OUT) AS NO_OUT_CNT
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+          ), OVER_EMP AS (
+              SELECT
+                     w.DEPT_CD
+                   , COUNT(DISTINCT w.EMP_ID) AS OVER_52_EMP_CNT
+                FROM WEEKS w
+               WHERE w.TOTAL_MIN > 3120
+               GROUP BY
+                     w.DEPT_CD
+          )
+          SELECT
+                 p.DEPT_CD
+               , p.EMP_CNT
+               , p.AVG_DAY_HOURS
+               , COALESCE(o.OVER_52_EMP_CNT, 0) AS OVER_52_EMP_CNT
+               , p.NIGHT_HOURS
+               , p.HOLIDAY_HOURS
+               , p.NO_OUT_CNT
+            FROM PER_DEPT p
+            LEFT JOIN OVER_EMP o
+              ON o.DEPT_CD = p.DEPT_CD
+           ORDER BY
+                 p.DEPT_CD"""),
+      ex(BIZ_ATTEND, "점검: 퇴근 누락 · 출근을 두 번 찍은 날", "근무 시간을 못 셌거나(퇴근 없음) 출근이 두 번 찍혀 첫 출근만 쓴 날. 근태 확정 전에 본인 확인을 받을 목록입니다.",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR')) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , TRUNC(l.LOG_TS - NUMTODSINTERVAL(COALESCE(TO_NUMBER(:dayCutHour), 6), 'HOUR'))
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) AS STAY_MIN
+                   , ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2)
+                     - CASE WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 480 THEN 60 WHEN ROUND((CAST(w.OUT_TS AS DATE) - CAST(w.IN_TS AS DATE)) * 1440, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(30, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(22, 'HOUR')) AS DATE)) * 1440, 2))
+                        + GREATEST(0, ROUND((CAST(LEAST(w.OUT_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(6, 'HOUR')) AS DATE) - CAST(GREATEST(w.IN_TS, CAST(w.WORK_DT AS TIMESTAMP) + NUMTODSINTERVAL(0, 'HOUR')) AS DATE)) * 1440, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , TRUNC(x.WORK_DT, 'IW') AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          )
+          SELECT
+                 x.DEPT_CD
+               , x.EMP_ID
+               , x.EMP_NAME
+               , x.WORK_DT
+               , x.IN_TS
+               , x.IN_CNT
+               , CASE WHEN x.NO_OUT = 1 THEN '퇴근 누락' ELSE '출근 두 번' END AS ISSUE
+            FROM DETAIL x
+           WHERE x.NO_OUT = 1
+              OR x.IN_CNT > 1
+           ORDER BY
+                 x.EMP_ID
+               , x.WORK_DT""",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , CAST(l.LOG_TS - COALESCE(:dayCutHour, 6) * INTERVAL '1 hour' AS DATE)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) AS STAY_MIN
+                   , ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2)
+                     - CASE WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 480 THEN 60 WHEN ROUND(CAST(EXTRACT(EPOCH FROM (w.OUT_TS - w.IN_TS)) / 60 AS NUMERIC), 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '30 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '22 hour')))) / 60 AS NUMERIC), 2))
+                        + GREATEST(0, ROUND(CAST(EXTRACT(EPOCH FROM (LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL '6 hour')) - GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL '0 hour')))) / 60 AS NUMERIC), 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , CAST(DATE_TRUNC('week', x.WORK_DT) AS DATE) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          )
+          SELECT
+                 x.DEPT_CD
+               , x.EMP_ID
+               , x.EMP_NAME
+               , x.WORK_DT
+               , x.IN_TS
+               , x.IN_CNT
+               , CASE WHEN x.NO_OUT = 1 THEN '퇴근 누락' ELSE '출근 두 번' END AS ISSUE
+            FROM DETAIL x
+           WHERE x.NO_OUT = 1
+              OR x.IN_CNT > 1
+           ORDER BY
+                 x.EMP_ID
+               , x.WORK_DT"""),
+      ex(BIZ_SALES, "매출 귀속 상세 (어느 담당자 실적인지, 팝업)", "매출 한 건마다 원화 순매출과 귀속 담당자. 실적 숫자를 누르면 :empId · :ym 을 넘깁니다. EMP_ID 가 빈 줄은 담당자 없는 매출입니다.",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , TO_CHAR(s.SALE_DT, 'YYYY-MM') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                   , CUST_OWNER o
+               WHERE o.CUST_ID(+) = k.CUST_ID
+                 AND o.FROM_DT(+) <= k.SALE_DT
+                 AND NVL(o.TO_DT(+), DATE '9999-12-31') >= k.SALE_DT
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          )
+          SELECT
+                 a.YM
+               , a.EMP_ID
+               , a.CUST_ID
+               , a.SALE_NO
+               , a.SALE_DT
+               , ROUND(a.NET_KRW, 0) AS NET_KRW
+            FROM ATTR a
+           WHERE a.YM BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM'))
+             AND (:empId IS NULL OR a.EMP_ID = :empId)
+             AND (:ym IS NULL OR a.YM = :ym)
+           ORDER BY
+                 a.YM
+               , a.EMP_ID
+               , a.SALE_DT
+               , a.SALE_NO""",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , TO_CHAR(s.SALE_DT, 'YYYY-MM') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                LEFT JOIN CUST_OWNER o
+                  ON o.CUST_ID = k.CUST_ID
+                 AND o.FROM_DT <= k.SALE_DT
+                 AND (o.TO_DT IS NULL OR o.TO_DT >= k.SALE_DT)
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          )
+          SELECT
+                 a.YM
+               , a.EMP_ID
+               , a.CUST_ID
+               , a.SALE_NO
+               , a.SALE_DT
+               , ROUND(a.NET_KRW, 0) AS NET_KRW
+            FROM ATTR a
+           WHERE a.YM BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM'))
+             AND (:empId IS NULL OR a.EMP_ID = :empId)
+             AND (:ym IS NULL OR a.YM = :ym)
+           ORDER BY
+                 a.YM
+               , a.EMP_ID
+               , a.SALE_DT
+               , a.SALE_NO"""),
+      ex(BIZ_SALES, "담당자 · 월별 목표 대비 실적 (월 · 누계 달성률, 전년 같은 달)", "목표가 있는 담당자 · 달마다 순매출, 달성률, 그해 누계 달성률, 전년 같은 달 대비 증감률. 누계는 기간 앞 달도 1월부터 더합니다.",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , TO_CHAR(s.SALE_DT, 'YYYY-MM') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                   , CUST_OWNER o
+               WHERE o.CUST_ID(+) = k.CUST_ID
+                 AND o.FROM_DT(+) <= k.SALE_DT
+                 AND NVL(o.TO_DT(+), DATE '9999-12-31') >= k.SALE_DT
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          ), GRID AS (
+              SELECT
+                     t.EMP_ID
+                   , t.YM
+                   , t.TARGET_AMT
+                   , COALESCE(m.NET_KRW, 0) AS NET_KRW
+                   , p.NET_KRW AS PREV_YEAR_KRW
+                   , SUM(t.TARGET_AMT) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_TARGET
+                   , SUM(COALESCE(m.NET_KRW, 0)) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_KRW
+                FROM SALES_TARGET t
+               , MONTHLY m
+               , MONTHLY p
+               WHERE 1 = 1
+                 AND t.EMP_ID = m.EMP_ID(+)
+                 AND t.YM = m.YM(+)
+                 AND t.EMP_ID = p.EMP_ID(+)
+                 AND TO_CHAR(ADD_MONTHS(TO_DATE(t.YM, 'YYYY-MM'), -12), 'YYYY-MM') = p.YM(+)
+          )
+          SELECT
+                 g.EMP_ID
+               , g.YM
+               , g.TARGET_AMT
+               , ROUND(g.NET_KRW, 0) AS NET_KRW
+               , ROUND(100.0 * g.NET_KRW / NULLIF(g.TARGET_AMT, 0), 1) AS ACHIEVE_PCT
+               , ROUND(100.0 * g.YTD_KRW / NULLIF(g.YTD_TARGET, 0), 1) AS YTD_ACHIEVE_PCT
+               , ROUND(g.PREV_YEAR_KRW, 0) AS PREV_YEAR_KRW
+               , ROUND(100.0 * (g.NET_KRW - g.PREV_YEAR_KRW) / NULLIF(ABS(g.PREV_YEAR_KRW), 0), 1) AS YOY_PCT
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM'))
+           ORDER BY
+                 g.EMP_ID
+               , g.YM""",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , TO_CHAR(s.SALE_DT, 'YYYY-MM') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                LEFT JOIN CUST_OWNER o
+                  ON o.CUST_ID = k.CUST_ID
+                 AND o.FROM_DT <= k.SALE_DT
+                 AND (o.TO_DT IS NULL OR o.TO_DT >= k.SALE_DT)
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          ), GRID AS (
+              SELECT
+                     t.EMP_ID
+                   , t.YM
+                   , t.TARGET_AMT
+                   , COALESCE(m.NET_KRW, 0) AS NET_KRW
+                   , p.NET_KRW AS PREV_YEAR_KRW
+                   , SUM(t.TARGET_AMT) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_TARGET
+                   , SUM(COALESCE(m.NET_KRW, 0)) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_KRW
+                FROM SALES_TARGET t
+            LEFT JOIN MONTHLY m
+              ON t.EMP_ID = m.EMP_ID
+                   AND t.YM = m.YM
+            LEFT JOIN MONTHLY p
+              ON t.EMP_ID = p.EMP_ID
+                   AND TO_CHAR(TO_DATE(t.YM, 'YYYY-MM') - INTERVAL '1 year', 'YYYY-MM') = p.YM
+               WHERE 1 = 1
+          )
+          SELECT
+                 g.EMP_ID
+               , g.YM
+               , g.TARGET_AMT
+               , ROUND(g.NET_KRW, 0) AS NET_KRW
+               , ROUND(100.0 * g.NET_KRW / NULLIF(g.TARGET_AMT, 0), 1) AS ACHIEVE_PCT
+               , ROUND(100.0 * g.YTD_KRW / NULLIF(g.YTD_TARGET, 0), 1) AS YTD_ACHIEVE_PCT
+               , ROUND(g.PREV_YEAR_KRW, 0) AS PREV_YEAR_KRW
+               , ROUND(100.0 * (g.NET_KRW - g.PREV_YEAR_KRW) / NULLIF(ABS(g.PREV_YEAR_KRW), 0), 1) AS YOY_PCT
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM'))
+           ORDER BY
+                 g.EMP_ID
+               , g.YM"""),
+      ex(BIZ_SALES, "담당자별 기간 달성률 막대 (+ 전체 줄)", "기간 전체 목표와 순매출을 담당자마다 더해 달성률. 전체 줄은 목표 있는 담당자 합이고, 담당자 없는 매출(미지정)은 따로 보입니다.",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , TO_CHAR(s.SALE_DT, 'YYYY-MM') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                   , CUST_OWNER o
+               WHERE o.CUST_ID(+) = k.CUST_ID
+                 AND o.FROM_DT(+) <= k.SALE_DT
+                 AND NVL(o.TO_DT(+), DATE '9999-12-31') >= k.SALE_DT
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          ), GRID AS (
+              SELECT
+                     t.EMP_ID
+                   , t.YM
+                   , t.TARGET_AMT
+                   , COALESCE(m.NET_KRW, 0) AS NET_KRW
+                   , p.NET_KRW AS PREV_YEAR_KRW
+                   , SUM(t.TARGET_AMT) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_TARGET
+                   , SUM(COALESCE(m.NET_KRW, 0)) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_KRW
+                FROM SALES_TARGET t
+               , MONTHLY m
+               , MONTHLY p
+               WHERE 1 = 1
+                 AND t.EMP_ID = m.EMP_ID(+)
+                 AND t.YM = m.YM(+)
+                 AND t.EMP_ID = p.EMP_ID(+)
+                 AND TO_CHAR(ADD_MONTHS(TO_DATE(t.YM, 'YYYY-MM'), -12), 'YYYY-MM') = p.YM(+)
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , g.EMP_ID
+               , SUM(g.TARGET_AMT) AS TARGET_AMT
+               , ROUND(SUM(g.NET_KRW), 0) AS NET_KRW
+               , ROUND(100.0 * SUM(g.NET_KRW) / NULLIF(SUM(g.TARGET_AMT), 0), 1) AS ACHIEVE_PCT
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM'))
+           GROUP BY
+                 g.EMP_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , SUM(g.TARGET_AMT)
+               , ROUND(SUM(g.NET_KRW), 0)
+               , ROUND(100.0 * SUM(g.NET_KRW) / NULLIF(SUM(g.TARGET_AMT), 0), 1)
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM'))
+          HAVING COUNT(*) > 0
+           UNION ALL
+          SELECT
+                 'NO_OWNER'
+               , NULL
+               , NULL
+               , ROUND(SUM(m.NET_KRW), 0)
+               , NULL
+            FROM MONTHLY m
+           WHERE m.EMP_ID IS NULL
+             AND m.YM BETWEEN COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM'))
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2""",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , TO_CHAR(s.SALE_DT, 'YYYY-MM') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                LEFT JOIN CUST_OWNER o
+                  ON o.CUST_ID = k.CUST_ID
+                 AND o.FROM_DT <= k.SALE_DT
+                 AND (o.TO_DT IS NULL OR o.TO_DT >= k.SALE_DT)
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          ), GRID AS (
+              SELECT
+                     t.EMP_ID
+                   , t.YM
+                   , t.TARGET_AMT
+                   , COALESCE(m.NET_KRW, 0) AS NET_KRW
+                   , p.NET_KRW AS PREV_YEAR_KRW
+                   , SUM(t.TARGET_AMT) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_TARGET
+                   , SUM(COALESCE(m.NET_KRW, 0)) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_KRW
+                FROM SALES_TARGET t
+            LEFT JOIN MONTHLY m
+              ON t.EMP_ID = m.EMP_ID
+                   AND t.YM = m.YM
+            LEFT JOIN MONTHLY p
+              ON t.EMP_ID = p.EMP_ID
+                   AND TO_CHAR(TO_DATE(t.YM, 'YYYY-MM') - INTERVAL '1 year', 'YYYY-MM') = p.YM
+               WHERE 1 = 1
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , g.EMP_ID
+               , SUM(g.TARGET_AMT) AS TARGET_AMT
+               , ROUND(SUM(g.NET_KRW), 0) AS NET_KRW
+               , ROUND(100.0 * SUM(g.NET_KRW) / NULLIF(SUM(g.TARGET_AMT), 0), 1) AS ACHIEVE_PCT
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM'))
+           GROUP BY
+                 g.EMP_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , SUM(g.TARGET_AMT)
+               , ROUND(SUM(g.NET_KRW), 0)
+               , ROUND(100.0 * SUM(g.NET_KRW) / NULLIF(SUM(g.TARGET_AMT), 0), 1)
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM'))
+          HAVING COUNT(*) > 0
+           UNION ALL
+          SELECT
+                 'NO_OWNER'
+               , NULL
+               , NULL
+               , ROUND(SUM(m.NET_KRW), 0)
+               , NULL
+            FROM MONTHLY m
+           WHERE m.EMP_ID IS NULL
+             AND m.YM BETWEEN COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')) AND COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM'))
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      ex(BIZ_SALES, "점검: 고객 담당 기간이 겹치거나 비는 곳", "같은 고객의 담당 기간을 시작일 순으로 이어 볼 때 앞 담당자가 끝나기 전에 다음이 시작했거나(겹침) 하루 넘게 빈 곳. 겹치면 실적이 나중 담당자에게만 갑니다.",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          SELECT
+                 x.CUST_ID
+               , x.EMP_ID
+               , x.FROM_DT
+               , x.TO_DT
+               , x.NEXT_EMP_ID
+               , x.NEXT_FROM_DT
+               , CASE WHEN x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT THEN '겹침' ELSE '빈 기간' END AS ISSUE
+            FROM (SELECT
+                         o.CUST_ID
+                       , o.EMP_ID
+                       , o.FROM_DT
+                       , o.TO_DT
+                       , LEAD(o.EMP_ID) OVER (PARTITION BY o.CUST_ID ORDER BY o.FROM_DT) AS NEXT_EMP_ID
+                       , LEAD(o.FROM_DT) OVER (PARTITION BY o.CUST_ID ORDER BY o.FROM_DT) AS NEXT_FROM_DT
+                    FROM CUST_OWNER o) x
+           WHERE x.NEXT_FROM_DT IS NOT NULL
+             AND (x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT OR TRUNC(x.NEXT_FROM_DT - x.TO_DT) > 1)
+           ORDER BY
+                 x.CUST_ID
+               , x.FROM_DT""",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          SELECT
+                 x.CUST_ID
+               , x.EMP_ID
+               , x.FROM_DT
+               , x.TO_DT
+               , x.NEXT_EMP_ID
+               , x.NEXT_FROM_DT
+               , CASE WHEN x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT THEN '겹침' ELSE '빈 기간' END AS ISSUE
+            FROM (SELECT
+                         o.CUST_ID
+                       , o.EMP_ID
+                       , o.FROM_DT
+                       , o.TO_DT
+                       , LEAD(o.EMP_ID) OVER (PARTITION BY o.CUST_ID ORDER BY o.FROM_DT) AS NEXT_EMP_ID
+                       , LEAD(o.FROM_DT) OVER (PARTITION BY o.CUST_ID ORDER BY o.FROM_DT) AS NEXT_FROM_DT
+                    FROM CUST_OWNER o) x
+           WHERE x.NEXT_FROM_DT IS NOT NULL
+             AND (x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT OR (x.NEXT_FROM_DT - x.TO_DT) > 1)
+           ORDER BY
+                 x.CUST_ID
+               , x.FROM_DT"""),
+      ex(BIZ_WO, "작업지시 진행 상세 (완성 · 진행률 · 판정, 팝업)", "지시마다 계획 · 완성 수량, 실적이 들어온 마지막 공정, 진행률과 판정. 요약 숫자를 누르면 :lineCd · :judge 로 엽니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+                   , WO_OPER o
+               , WO_REPORT r
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND o.WO_NO = w.WO_NO
+                 AND o.WO_NO = r.WO_NO(+)
+                 AND o.OPER_SEQ = r.OPER_SEQ(+)
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          )
+          SELECT
+                 x.LINE_CD
+               , x.WO_NO
+               , x.ITEM_NO
+               , x.PLAN_QTY
+               , x.DONE_QTY
+               , x.PROGRESS_PCT
+               , x.LAST_REPORTED_SEQ
+               , x.DUE_DT
+               , x.WO_STATUS
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:lineCd IS NULL OR x.LINE_CD = :lineCd)
+             AND (:judge IS NULL OR x.JUDGE = :judge)
+           ORDER BY
+                 x.LINE_CD
+               , x.DUE_DT
+               , x.WO_NO""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          )
+          SELECT
+                 x.LINE_CD
+               , x.WO_NO
+               , x.ITEM_NO
+               , x.PLAN_QTY
+               , x.DONE_QTY
+               , x.PROGRESS_PCT
+               , x.LAST_REPORTED_SEQ
+               , x.DUE_DT
+               , x.WO_STATUS
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:lineCd IS NULL OR x.LINE_CD = :lineCd)
+             AND (:judge IS NULL OR x.JUDGE = :judge)
+           ORDER BY
+                 x.LINE_CD
+               , x.DUE_DT
+               , x.WO_NO"""),
+      ex(BIZ_WO, "라인별 지시 요약 (완료 · 지연 · 진행, 계획 대비 완성률, + 합계)", "라인 한 줄에 지시 수와 판정별 건수, 계획 · 완성 수량 합과 완성률. 맨 끝은 전체.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+                   , WO_OPER o
+               , WO_REPORT r
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND o.WO_NO = w.WO_NO
+                 AND o.WO_NO = r.WO_NO(+)
+                 AND o.OPER_SEQ = r.OPER_SEQ(+)
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.LINE_CD
+               , COUNT(*) AS WO_CNT
+               , SUM(CASE WHEN x.JUDGE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(x.PLAN_QTY) AS PLAN_QTY
+               , SUM(x.DONE_QTY) AS DONE_QTY
+               , ROUND(100.0 * SUM(x.DONE_QTY) / NULLIF(SUM(x.PLAN_QTY), 0), 1) AS DONE_PCT
+            FROM DETAIL x
+           GROUP BY
+                 x.LINE_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , COUNT(*) AS WO_CNT
+               , SUM(CASE WHEN x.JUDGE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(x.PLAN_QTY) AS PLAN_QTY
+               , SUM(x.DONE_QTY) AS DONE_QTY
+               , ROUND(100.0 * SUM(x.DONE_QTY) / NULLIF(SUM(x.PLAN_QTY), 0), 1) AS DONE_PCT
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.LINE_CD
+               , COUNT(*) AS WO_CNT
+               , SUM(CASE WHEN x.JUDGE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(x.PLAN_QTY) AS PLAN_QTY
+               , SUM(x.DONE_QTY) AS DONE_QTY
+               , ROUND(100.0 * SUM(x.DONE_QTY) / NULLIF(SUM(x.PLAN_QTY), 0), 1) AS DONE_PCT
+            FROM DETAIL x
+           GROUP BY
+                 x.LINE_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , COUNT(*) AS WO_CNT
+               , SUM(CASE WHEN x.JUDGE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(x.PLAN_QTY) AS PLAN_QTY
+               , SUM(x.DONE_QTY) AS DONE_QTY
+               , ROUND(100.0 * SUM(x.DONE_QTY) / NULLIF(SUM(x.PLAN_QTY), 0), 1) AS DONE_PCT
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      ex(BIZ_WO, "라인 · 품목 · 공정별 첫 통과 수율과 직행률", "공정마다 첫 실적 기준 수율을 내고, 라인 · 품목마다 공정 수율을 곱해 직행률(RTY)을 냅니다. 실적 없는 공정은 뺍니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+                   , WO_OPER o
+               , WO_REPORT r
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND o.WO_NO = w.WO_NO
+                 AND o.WO_NO = r.WO_NO(+)
+                 AND o.OPER_SEQ = r.OPER_SEQ(+)
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          ), OPER_YIELD AS (
+              SELECT
+                     s.LINE_CD
+                   , s.ITEM_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+                   , SUM(s.FIRST_GOOD_QTY) AS FIRST_GOOD_QTY
+                   , SUM(s.NG_QTY) AS NG_QTY
+                   , 1.0000000000 * SUM(s.FIRST_GOOD_QTY) / NULLIF(SUM(s.FIRST_GOOD_QTY) + SUM(s.NG_QTY), 0) AS YIELD_RATE
+                FROM OP_SUM s
+               WHERE s.FIRST_GOOD_QTY IS NOT NULL
+               GROUP BY
+                     s.LINE_CD
+                   , s.ITEM_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+          )
+          SELECT
+                 y.LINE_CD
+               , y.ITEM_NO
+               , y.OPER_CD
+               , y.FIRST_GOOD_QTY
+               , y.NG_QTY
+               , ROUND(100.0 * y.FIRST_GOOD_QTY / NULLIF(y.FIRST_GOOD_QTY + y.NG_QTY, 0), 2) AS YIELD_PCT
+               , ROUND(100.0 * CASE WHEN MIN(y.YIELD_RATE) OVER (PARTITION BY y.LINE_CD, y.ITEM_NO) = 0 THEN 0
+                                    ELSE EXP(SUM(LN(CASE WHEN y.YIELD_RATE > 0 THEN y.YIELD_RATE END)) OVER (PARTITION BY y.LINE_CD, y.ITEM_NO))
+                               END, 2) AS RTY_PCT
+            FROM OPER_YIELD y
+           ORDER BY
+                 y.LINE_CD
+               , y.ITEM_NO
+               , y.OPER_SEQ""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          ), OPER_YIELD AS (
+              SELECT
+                     s.LINE_CD
+                   , s.ITEM_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+                   , SUM(s.FIRST_GOOD_QTY) AS FIRST_GOOD_QTY
+                   , SUM(s.NG_QTY) AS NG_QTY
+                   , 1.0000000000 * SUM(s.FIRST_GOOD_QTY) / NULLIF(SUM(s.FIRST_GOOD_QTY) + SUM(s.NG_QTY), 0) AS YIELD_RATE
+                FROM OP_SUM s
+               WHERE s.FIRST_GOOD_QTY IS NOT NULL
+               GROUP BY
+                     s.LINE_CD
+                   , s.ITEM_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+          )
+          SELECT
+                 y.LINE_CD
+               , y.ITEM_NO
+               , y.OPER_CD
+               , y.FIRST_GOOD_QTY
+               , y.NG_QTY
+               , ROUND(100.0 * y.FIRST_GOOD_QTY / NULLIF(y.FIRST_GOOD_QTY + y.NG_QTY, 0), 2) AS YIELD_PCT
+               , ROUND(100.0 * CASE WHEN MIN(y.YIELD_RATE) OVER (PARTITION BY y.LINE_CD, y.ITEM_NO) = 0 THEN 0
+                                    ELSE EXP(SUM(LN(CASE WHEN y.YIELD_RATE > 0 THEN y.YIELD_RATE END)) OVER (PARTITION BY y.LINE_CD, y.ITEM_NO))
+                               END, 2) AS RTY_PCT
+            FROM OPER_YIELD y
+           ORDER BY
+                 y.LINE_CD
+               , y.ITEM_NO
+               , y.OPER_SEQ"""),
+      ex(BIZ_WO, "점검: 뒤 공정 양품이 앞 공정보다 많은 지시", "앞 공정을 지난 수량보다 뒤 공정 양품이 많으면 실적을 두 번 올렸거나 다른 지시 실적을 잘못 붙인 것입니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+                   , WO_OPER o
+               , WO_REPORT r
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+                 AND o.WO_NO = w.WO_NO
+                 AND o.WO_NO = r.WO_NO(+)
+                 AND o.OPER_SEQ = r.OPER_SEQ(+)
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          ), OP_PREV AS (
+              SELECT
+                     s.LINE_CD
+                   , s.WO_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+                   , s.GOOD_QTY
+                   , LAG(s.OPER_CD) OVER (PARTITION BY s.WO_NO ORDER BY s.OPER_SEQ) AS PREV_OPER_CD
+                   , LAG(s.GOOD_QTY) OVER (PARTITION BY s.WO_NO ORDER BY s.OPER_SEQ) AS PREV_GOOD_QTY
+                FROM OP_SUM s
+          )
+          SELECT
+                 p.LINE_CD
+               , p.WO_NO
+               , p.PREV_OPER_CD
+               , p.PREV_GOOD_QTY
+               , p.OPER_CD
+               , p.GOOD_QTY
+               , p.GOOD_QTY - COALESCE(p.PREV_GOOD_QTY, 0) AS OVER_QTY
+            FROM OP_PREV p
+           WHERE p.PREV_OPER_CD IS NOT NULL
+             AND p.GOOD_QTY > COALESCE(p.PREV_GOOD_QTY, 0)
+           ORDER BY
+                 p.LINE_CD
+               , p.WO_NO
+               , p.OPER_SEQ""",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN TO_DATE(:fromDt, 'YYYY-MM-DD') AND TO_DATE(:toDt, 'YYYY-MM-DD')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < TO_DATE(:baseDt, 'YYYY-MM-DD') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          ), OP_PREV AS (
+              SELECT
+                     s.LINE_CD
+                   , s.WO_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+                   , s.GOOD_QTY
+                   , LAG(s.OPER_CD) OVER (PARTITION BY s.WO_NO ORDER BY s.OPER_SEQ) AS PREV_OPER_CD
+                   , LAG(s.GOOD_QTY) OVER (PARTITION BY s.WO_NO ORDER BY s.OPER_SEQ) AS PREV_GOOD_QTY
+                FROM OP_SUM s
+          )
+          SELECT
+                 p.LINE_CD
+               , p.WO_NO
+               , p.PREV_OPER_CD
+               , p.PREV_GOOD_QTY
+               , p.OPER_CD
+               , p.GOOD_QTY
+               , p.GOOD_QTY - COALESCE(p.PREV_GOOD_QTY, 0) AS OVER_QTY
+            FROM OP_PREV p
+           WHERE p.PREV_OPER_CD IS NOT NULL
+             AND p.GOOD_QTY > COALESCE(p.PREV_GOOD_QTY, 0)
+           ORDER BY
+                 p.LINE_CD
+               , p.WO_NO
+               , p.OPER_SEQ"""),
+      ex(BIZ_HEAD, "월말 부서별 재직 인원 (월 × 부서)", "달마다 월말 재직자를 그날 유효한 발령 부서로 셉니다. 발령이 없는 재직자는 미발령으로 따로 셉니다.",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH MONTHS (M_START) AS (
+              SELECT
+                     TO_DATE(COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM')
+                FROM DUAL
+               UNION ALL
+              SELECT
+                     ADD_MONTHS(m.M_START, 1)
+                FROM MONTHS m
+               WHERE ADD_MONTHS(m.M_START, 1) <= TO_DATE(COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM')
+          ), MON AS (
+              SELECT
+                     m.M_START
+                   , (ADD_MONTHS(m.M_START, 1) - 1) AS M_END
+                   , (m.M_START - 1) AS PREV_END
+                FROM MONTHS m
+          ), EMPS AS (
+              SELECT
+                     e.EMP_ID
+                   , e.HIRE_DT
+                   , e.RETIRE_DT
+                FROM EMP_MASTER e
+               WHERE (:empType IS NULL OR e.EMP_TYPE = :empType)
+          ), AT_END AS (
+              SELECT
+                     m.M_START
+                   , e.EMP_ID
+                   , COALESCE(a.DEPT_CD, '미발령') AS DEPT_CD
+                   , ROW_NUMBER() OVER (PARTITION BY m.M_START, e.EMP_ID ORDER BY a.FROM_DT DESC) AS RN
+                FROM MON m
+               , EMPS e
+               , EMP_ASSIGN a
+               WHERE e.HIRE_DT <= m.M_END
+                 AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.M_END)
+                 AND a.EMP_ID(+) = e.EMP_ID
+                 AND a.FROM_DT(+) <= m.M_END
+                 AND NVL(a.TO_DT(+), DATE '9999-12-31') >= m.M_END
+          )
+          SELECT
+                 TO_CHAR(x.M_START, 'YYYY-MM') AS YM
+               , x.DEPT_CD
+               , COUNT(*) AS HEAD_CNT
+            FROM AT_END x
+           WHERE x.RN = 1
+           GROUP BY
+                 x.M_START
+               , x.DEPT_CD
+           ORDER BY
+                 x.M_START
+               , x.DEPT_CD""",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH RECURSIVE MONTHS (M_START) AS (
+              SELECT
+                     TO_DATE(COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM')
+               UNION ALL
+              SELECT
+                     CAST(m.M_START + INTERVAL '1 month' AS DATE)
+                FROM MONTHS m
+               WHERE CAST(m.M_START + INTERVAL '1 month' AS DATE) <= TO_DATE(COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM')
+          ), MON AS (
+              SELECT
+                     m.M_START
+                   , (CAST(m.M_START + INTERVAL '1 month' AS DATE) - 1) AS M_END
+                   , (m.M_START - 1) AS PREV_END
+                FROM MONTHS m
+          ), EMPS AS (
+              SELECT
+                     e.EMP_ID
+                   , e.HIRE_DT
+                   , e.RETIRE_DT
+                FROM EMP_MASTER e
+               WHERE (:empType IS NULL OR e.EMP_TYPE = :empType)
+          ), AT_END AS (
+              SELECT
+                     m.M_START
+                   , e.EMP_ID
+                   , COALESCE(a.DEPT_CD, '미발령') AS DEPT_CD
+                   , ROW_NUMBER() OVER (PARTITION BY m.M_START, e.EMP_ID ORDER BY a.FROM_DT DESC) AS RN
+                FROM MON m
+            JOIN EMPS e
+              ON e.HIRE_DT <= m.M_END
+             AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.M_END)
+            LEFT JOIN EMP_ASSIGN a
+              ON a.EMP_ID = e.EMP_ID
+             AND a.FROM_DT <= m.M_END
+             AND (a.TO_DT IS NULL OR a.TO_DT >= m.M_END)
+          )
+          SELECT
+                 TO_CHAR(x.M_START, 'YYYY-MM') AS YM
+               , x.DEPT_CD
+               , COUNT(*) AS HEAD_CNT
+            FROM AT_END x
+           WHERE x.RN = 1
+           GROUP BY
+                 x.M_START
+               , x.DEPT_CD
+           ORDER BY
+                 x.M_START
+               , x.DEPT_CD"""),
+      ex(BIZ_HEAD, "월별 입사 · 퇴사 · 퇴사율 (+ 연 환산 이직률)", "달마다 월초 · 월말 인원, 입사 · 퇴사 수, 퇴사율. 맨 끝 줄은 기간 전체의 연 환산 이직률입니다.",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH MONTHS (M_START) AS (
+              SELECT
+                     TO_DATE(COALESCE(:fromYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM')
+                FROM DUAL
+               UNION ALL
+              SELECT
+                     ADD_MONTHS(m.M_START, 1)
+                FROM MONTHS m
+               WHERE ADD_MONTHS(m.M_START, 1) <= TO_DATE(COALESCE(:toYm, TO_CHAR(SYSDATE, 'YYYY-MM')), 'YYYY-MM')
+          ), MON AS (
+              SELECT
+                     m.M_START
+                   , (ADD_MONTHS(m.M_START, 1) - 1) AS M_END
+                   , (m.M_START - 1) AS PREV_END
+                FROM MONTHS m
+          ), EMPS AS (
+              SELECT
+                     e.EMP_ID
+                   , e.HIRE_DT
+                   , e.RETIRE_DT
+                FROM EMP_MASTER e
+               WHERE (:empType IS NULL OR e.EMP_TYPE = :empType)
+          ), PER_MON AS (
+              SELECT
+                     m.M_START
+                   , SUM(CASE WHEN e.HIRE_DT <= m.PREV_END AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.PREV_END) THEN 1 ELSE 0 END) AS START_CNT
+                   , SUM(CASE WHEN e.HIRE_DT <= m.M_END AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.M_END) THEN 1 ELSE 0 END) AS END_CNT
+                   , SUM(CASE WHEN e.HIRE_DT BETWEEN m.M_START AND m.M_END THEN 1 ELSE 0 END) AS HIRE_CNT
+                   , SUM(CASE WHEN e.RETIRE_DT BETWEEN m.M_START AND m.M_END THEN 1 ELSE 0 END) AS RETIRE_CNT
+                FROM MON m
+                   , EMPS e
+               GROUP BY
+                     m.M_START
+          )
+          SELECT
+                 TO_CHAR(p.M_START, 'YYYY-MM') AS YM
+               , p.START_CNT
+               , p.HIRE_CNT
+               , p.RETIRE_CNT
+               , p.END_CNT
+               , ROUND(100.0 * p.RETIRE_CNT / NULLIF(p.START_CNT, 0), 2) AS RETIRE_PCT
+            FROM PER_MON p
+           UNION ALL
+          SELECT
+                 '연 환산'
+               , NULL
+               , SUM(p.HIRE_CNT)
+               , SUM(p.RETIRE_CNT)
+               , NULL
+               , ROUND(100.0 * SUM(p.RETIRE_CNT) / NULLIF(AVG(p.END_CNT), 0) * 12 / COUNT(*), 2)
+            FROM PER_MON p
+           ORDER BY
+                 1""",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH RECURSIVE MONTHS (M_START) AS (
+              SELECT
+                     TO_DATE(COALESCE(:fromYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM')
+               UNION ALL
+              SELECT
+                     CAST(m.M_START + INTERVAL '1 month' AS DATE)
+                FROM MONTHS m
+               WHERE CAST(m.M_START + INTERVAL '1 month' AS DATE) <= TO_DATE(COALESCE(:toYm, TO_CHAR(CURRENT_DATE, 'YYYY-MM')), 'YYYY-MM')
+          ), MON AS (
+              SELECT
+                     m.M_START
+                   , (CAST(m.M_START + INTERVAL '1 month' AS DATE) - 1) AS M_END
+                   , (m.M_START - 1) AS PREV_END
+                FROM MONTHS m
+          ), EMPS AS (
+              SELECT
+                     e.EMP_ID
+                   , e.HIRE_DT
+                   , e.RETIRE_DT
+                FROM EMP_MASTER e
+               WHERE (:empType IS NULL OR e.EMP_TYPE = :empType)
+          ), PER_MON AS (
+              SELECT
+                     m.M_START
+                   , SUM(CASE WHEN e.HIRE_DT <= m.PREV_END AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.PREV_END) THEN 1 ELSE 0 END) AS START_CNT
+                   , SUM(CASE WHEN e.HIRE_DT <= m.M_END AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.M_END) THEN 1 ELSE 0 END) AS END_CNT
+                   , SUM(CASE WHEN e.HIRE_DT BETWEEN m.M_START AND m.M_END THEN 1 ELSE 0 END) AS HIRE_CNT
+                   , SUM(CASE WHEN e.RETIRE_DT BETWEEN m.M_START AND m.M_END THEN 1 ELSE 0 END) AS RETIRE_CNT
+                FROM MON m
+                   , EMPS e
+               GROUP BY
+                     m.M_START
+          )
+          SELECT
+                 TO_CHAR(p.M_START, 'YYYY-MM') AS YM
+               , p.START_CNT
+               , p.HIRE_CNT
+               , p.RETIRE_CNT
+               , p.END_CNT
+               , ROUND(100.0 * p.RETIRE_CNT / NULLIF(p.START_CNT, 0), 2) AS RETIRE_PCT
+            FROM PER_MON p
+           UNION ALL
+          SELECT
+                 '연 환산'
+               , NULL
+               , SUM(p.HIRE_CNT)
+               , SUM(p.RETIRE_CNT)
+               , NULL
+               , ROUND(100.0 * SUM(p.RETIRE_CNT) / NULLIF(AVG(p.END_CNT), 0) * 12 / COUNT(*), 2)
+            FROM PER_MON p
+           ORDER BY
+                 1"""),
+      ex(BIZ_HEAD, "부서별 근속 구간 (기준일 재직자)", "기준일(:baseDt)에 재직 중인 사람을 그날 발령 부서로 나눠 근속 1년 미만 · 1~3년 · 3~5년 · 5~10년 · 10년 이상과 평균 근속.",
+          """
+          -- [기준]
+          -- 1. 대상: 기준일(:baseDt)에 재직 중인 사람. 근속 = (기준일 − 입사일) ÷ 365 년.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH CUR_DEPT AS (
+              SELECT
+                     a.EMP_ID
+                   , a.DEPT_CD
+                   , ROW_NUMBER() OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT DESC) AS RN
+                FROM EMP_ASSIGN a
+               WHERE a.FROM_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (a.TO_DT IS NULL OR a.TO_DT >= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), CUR AS (
+              SELECT
+                     COALESCE(c.DEPT_CD, '미발령') AS DEPT_CD
+                   , TRUNC(TO_DATE(:baseDt, 'YYYY-MM-DD') - e.HIRE_DT) / 365.0 AS YRS
+                FROM EMP_MASTER e
+               , CUR_DEPT c
+           WHERE c.EMP_ID(+) = e.EMP_ID
+             AND c.RN(+) = 1
+             AND e.HIRE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND (:empType IS NULL OR e.EMP_TYPE = :empType)
+          )
+          SELECT
+                 x.DEPT_CD
+               , COUNT(*) AS HEAD_CNT
+               , SUM(CASE WHEN x.YRS < 1 THEN 1 ELSE 0 END) AS Y00_01
+               , SUM(CASE WHEN x.YRS >= 1 AND x.YRS < 3 THEN 1 ELSE 0 END) AS Y01_03
+               , SUM(CASE WHEN x.YRS >= 3 AND x.YRS < 5 THEN 1 ELSE 0 END) AS Y03_05
+               , SUM(CASE WHEN x.YRS >= 5 AND x.YRS < 10 THEN 1 ELSE 0 END) AS Y05_10
+               , SUM(CASE WHEN x.YRS >= 10 THEN 1 ELSE 0 END) AS Y10_OVER
+               , ROUND(AVG(x.YRS), 1) AS AVG_YRS
+            FROM CUR x
+           GROUP BY
+                 x.DEPT_CD
+           ORDER BY
+                 x.DEPT_CD""",
+          """
+          -- [기준]
+          -- 1. 대상: 기준일(:baseDt)에 재직 중인 사람. 근속 = (기준일 − 입사일) ÷ 365 년.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH CUR_DEPT AS (
+              SELECT
+                     a.EMP_ID
+                   , a.DEPT_CD
+                   , ROW_NUMBER() OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT DESC) AS RN
+                FROM EMP_ASSIGN a
+               WHERE a.FROM_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (a.TO_DT IS NULL OR a.TO_DT >= TO_DATE(:baseDt, 'YYYY-MM-DD'))
+          ), CUR AS (
+              SELECT
+                     COALESCE(c.DEPT_CD, '미발령') AS DEPT_CD
+                   , (TO_DATE(:baseDt, 'YYYY-MM-DD') - e.HIRE_DT) / 365.0 AS YRS
+                FROM EMP_MASTER e
+            LEFT JOIN CUR_DEPT c
+              ON c.EMP_ID = e.EMP_ID
+             AND c.RN = 1
+           WHERE e.HIRE_DT <= TO_DATE(:baseDt, 'YYYY-MM-DD')
+                 AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > TO_DATE(:baseDt, 'YYYY-MM-DD'))
+                 AND (:empType IS NULL OR e.EMP_TYPE = :empType)
+          )
+          SELECT
+                 x.DEPT_CD
+               , COUNT(*) AS HEAD_CNT
+               , SUM(CASE WHEN x.YRS < 1 THEN 1 ELSE 0 END) AS Y00_01
+               , SUM(CASE WHEN x.YRS >= 1 AND x.YRS < 3 THEN 1 ELSE 0 END) AS Y01_03
+               , SUM(CASE WHEN x.YRS >= 3 AND x.YRS < 5 THEN 1 ELSE 0 END) AS Y03_05
+               , SUM(CASE WHEN x.YRS >= 5 AND x.YRS < 10 THEN 1 ELSE 0 END) AS Y05_10
+               , SUM(CASE WHEN x.YRS >= 10 THEN 1 ELSE 0 END) AS Y10_OVER
+               , ROUND(AVG(x.YRS), 1) AS AVG_YRS
+            FROM CUR x
+           GROUP BY
+                 x.DEPT_CD
+           ORDER BY
+                 x.DEPT_CD"""),
+      ex(BIZ_HEAD, "점검: 발령이 겹치거나 빈 재직 기간", "같은 사람의 발령을 시작일 순으로 이어 볼 때 앞 발령이 끝나기 전에 다음이 시작했거나(겹침) 하루 넘게 빈 곳. 월말 부서 집계가 틀어지는 원인입니다.",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          SELECT
+                 x.EMP_ID
+               , x.DEPT_CD
+               , x.FROM_DT
+               , x.TO_DT
+               , x.NEXT_DEPT_CD
+               , x.NEXT_FROM_DT
+               , CASE WHEN x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT THEN '겹침' ELSE '빈 기간' END AS ISSUE
+            FROM (SELECT
+                         a.EMP_ID
+                       , a.DEPT_CD
+                       , a.FROM_DT
+                       , a.TO_DT
+                       , LEAD(a.DEPT_CD) OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT) AS NEXT_DEPT_CD
+                       , LEAD(a.FROM_DT) OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT) AS NEXT_FROM_DT
+                    FROM EMP_ASSIGN a) x
+           WHERE x.NEXT_FROM_DT IS NOT NULL
+             AND (x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT OR TRUNC(x.NEXT_FROM_DT - x.TO_DT) > 1)
+           ORDER BY
+                 x.EMP_ID
+               , x.FROM_DT""",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          SELECT
+                 x.EMP_ID
+               , x.DEPT_CD
+               , x.FROM_DT
+               , x.TO_DT
+               , x.NEXT_DEPT_CD
+               , x.NEXT_FROM_DT
+               , CASE WHEN x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT THEN '겹침' ELSE '빈 기간' END AS ISSUE
+            FROM (SELECT
+                         a.EMP_ID
+                       , a.DEPT_CD
+                       , a.FROM_DT
+                       , a.TO_DT
+                       , LEAD(a.DEPT_CD) OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT) AS NEXT_DEPT_CD
+                       , LEAD(a.FROM_DT) OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT) AS NEXT_FROM_DT
+                    FROM EMP_ASSIGN a) x
+           WHERE x.NEXT_FROM_DT IS NOT NULL
+             AND (x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT OR (x.NEXT_FROM_DT - x.TO_DT) > 1)
+           ORDER BY
+                 x.EMP_ID
+               , x.FROM_DT"""),
+      ex(BIZ_CLAIM, "클레임 단계 판정 상세 (팝업)", "클레임 · 단계마다 기한 · 완료 시각 · 판정. 가로표 숫자를 누르면 :severity · :stepCd · :judge 로 엽니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + NUMTODSINTERVAL(s.LIMIT_DAYS, 'DAY') AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+                   , CLAIM_SLA s
+               , CLAIM_STEP t
+               WHERE c.RCV_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND c.RCV_TS < (TO_DATE(:toDt, 'YYYY-MM-DD') + 1)
+                 AND s.SEVERITY = c.SEVERITY
+                 AND c.CLAIM_NO = t.CLAIM_NO(+)
+                 AND s.STEP_CD = t.STEP_CD(+)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (TO_DATE(:baseDt, 'YYYY-MM-DD') + 1) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          )
+          SELECT
+                 x.CLAIM_NO
+               , x.SEVERITY
+               , x.CUST_ID
+               , x.PART_NO
+               , x.STEP_CD
+               , x.RCV_TS
+               , x.DUE_TS
+               , x.DONE_TS
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:severity IS NULL OR x.SEVERITY = :severity)
+             AND (:stepCd IS NULL OR x.STEP_CD = :stepCd)
+             AND (:judge IS NULL OR x.JUDGE = :judge)
+           ORDER BY
+                 x.CLAIM_NO
+               , x.DUE_TS""",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + s.LIMIT_DAYS * INTERVAL '1 day' AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+            JOIN CLAIM_SLA s
+              ON s.SEVERITY = c.SEVERITY
+            LEFT JOIN CLAIM_STEP t
+              ON c.CLAIM_NO = t.CLAIM_NO
+                   AND s.STEP_CD = t.STEP_CD
+               WHERE c.RCV_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND c.RCV_TS < (TO_DATE(:toDt, 'YYYY-MM-DD') + 1)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (TO_DATE(:baseDt, 'YYYY-MM-DD') + 1) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          )
+          SELECT
+                 x.CLAIM_NO
+               , x.SEVERITY
+               , x.CUST_ID
+               , x.PART_NO
+               , x.STEP_CD
+               , x.RCV_TS
+               , x.DUE_TS
+               , x.DONE_TS
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:severity IS NULL OR x.SEVERITY = :severity)
+             AND (:stepCd IS NULL OR x.STEP_CD = :stepCd)
+             AND (:judge IS NULL OR x.JUDGE = :judge)
+           ORDER BY
+                 x.CLAIM_NO
+               , x.DUE_TS"""),
+      ex(BIZ_CLAIM, "심각도 × 단계 기한 준수율 가로표 (+ 지금 넘긴 건수)", "심각도 한 줄에 단계마다 기한 준수율(%)과, 아직 안 끝났는데 기한이 지난 단계 수.",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + NUMTODSINTERVAL(s.LIMIT_DAYS, 'DAY') AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+                   , CLAIM_SLA s
+               , CLAIM_STEP t
+               WHERE c.RCV_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND c.RCV_TS < (TO_DATE(:toDt, 'YYYY-MM-DD') + 1)
+                 AND s.SEVERITY = c.SEVERITY
+                 AND c.CLAIM_NO = t.CLAIM_NO(+)
+                 AND s.STEP_CD = t.STEP_CD(+)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (TO_DATE(:baseDt, 'YYYY-MM-DD') + 1) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          )
+          SELECT
+                 x.SEVERITY
+               , COUNT(DISTINCT x.CLAIM_NO) AS CLAIM_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CONTAIN' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CONTAIN' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CONTAIN_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CAUSE' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CAUSE' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CAUSE_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'ACTION' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'ACTION' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS ACTION_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CLOSE' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CLOSE' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CLOSE_PCT
+               , SUM(CASE WHEN x.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_STEP_CNT
+            FROM DETAIL x
+           GROUP BY
+                 x.SEVERITY
+           ORDER BY
+                 x.SEVERITY""",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + s.LIMIT_DAYS * INTERVAL '1 day' AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+            JOIN CLAIM_SLA s
+              ON s.SEVERITY = c.SEVERITY
+            LEFT JOIN CLAIM_STEP t
+              ON c.CLAIM_NO = t.CLAIM_NO
+                   AND s.STEP_CD = t.STEP_CD
+               WHERE c.RCV_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND c.RCV_TS < (TO_DATE(:toDt, 'YYYY-MM-DD') + 1)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (TO_DATE(:baseDt, 'YYYY-MM-DD') + 1) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          )
+          SELECT
+                 x.SEVERITY
+               , COUNT(DISTINCT x.CLAIM_NO) AS CLAIM_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CONTAIN' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CONTAIN' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CONTAIN_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CAUSE' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CAUSE' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CAUSE_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'ACTION' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'ACTION' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS ACTION_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CLOSE' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CLOSE' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CLOSE_PCT
+               , SUM(CASE WHEN x.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_STEP_CNT
+            FROM DETAIL x
+           GROUP BY
+                 x.SEVERITY
+           ORDER BY
+                 x.SEVERITY"""),
+      ex(BIZ_CLAIM, "재발 클레임 (같은 고객 · 품번, 종결 뒤 90일 안 재접수)", "고객 · 품번마다 접수 순으로 놓고, 바로 앞 클레임이 종결된 뒤 90일 안에 새로 들어온 클레임. 앞 클레임이 아직 안 끝났으면 재발이 아니라 중복 접수로 봅니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + NUMTODSINTERVAL(s.LIMIT_DAYS, 'DAY') AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+                   , CLAIM_SLA s
+               , CLAIM_STEP t
+               WHERE c.RCV_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND c.RCV_TS < (TO_DATE(:toDt, 'YYYY-MM-DD') + 1)
+                 AND s.SEVERITY = c.SEVERITY
+                 AND c.CLAIM_NO = t.CLAIM_NO(+)
+                 AND s.STEP_CD = t.STEP_CD(+)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (TO_DATE(:baseDt, 'YYYY-MM-DD') + 1) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          ), CLOSED AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.RCV_TS
+                   , MAX(CASE WHEN x.STEP_CD = 'CLOSE' THEN x.DONE_TS END) AS CLOSE_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.RCV_TS
+          ), SEQ AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.RCV_TS
+                   , LAG(c.CLAIM_NO) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_CLAIM_NO
+                   , LAG(c.CLOSE_TS) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_CLOSE_TS
+                   , LAG(c.RCV_TS) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_RCV_TS
+                FROM CLOSED c
+          )
+          SELECT
+                 q.CUST_ID
+               , q.PART_NO
+               , q.PREV_CLAIM_NO
+               , q.PREV_CLOSE_TS
+               , q.CLAIM_NO
+               , q.RCV_TS
+               , CASE WHEN q.PREV_CLOSE_TS IS NULL OR q.PREV_CLOSE_TS > q.RCV_TS THEN '중복 접수' ELSE '재발' END AS KIND
+            FROM SEQ q
+           WHERE q.PREV_CLAIM_NO IS NOT NULL
+             AND (q.PREV_CLOSE_TS IS NULL OR q.PREV_CLOSE_TS > q.RCV_TS OR q.RCV_TS <= q.PREV_CLOSE_TS + NUMTODSINTERVAL(90, 'DAY'))
+           ORDER BY
+                 q.CUST_ID
+               , q.PART_NO
+               , q.RCV_TS""",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + s.LIMIT_DAYS * INTERVAL '1 day' AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+            JOIN CLAIM_SLA s
+              ON s.SEVERITY = c.SEVERITY
+            LEFT JOIN CLAIM_STEP t
+              ON c.CLAIM_NO = t.CLAIM_NO
+                   AND s.STEP_CD = t.STEP_CD
+               WHERE c.RCV_TS >= TO_DATE(:fromDt, 'YYYY-MM-DD')
+                 AND c.RCV_TS < (TO_DATE(:toDt, 'YYYY-MM-DD') + 1)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (TO_DATE(:baseDt, 'YYYY-MM-DD') + 1) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          ), CLOSED AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.RCV_TS
+                   , MAX(CASE WHEN x.STEP_CD = 'CLOSE' THEN x.DONE_TS END) AS CLOSE_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.RCV_TS
+          ), SEQ AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.RCV_TS
+                   , LAG(c.CLAIM_NO) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_CLAIM_NO
+                   , LAG(c.CLOSE_TS) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_CLOSE_TS
+                   , LAG(c.RCV_TS) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_RCV_TS
+                FROM CLOSED c
+          )
+          SELECT
+                 q.CUST_ID
+               , q.PART_NO
+               , q.PREV_CLAIM_NO
+               , q.PREV_CLOSE_TS
+               , q.CLAIM_NO
+               , q.RCV_TS
+               , CASE WHEN q.PREV_CLOSE_TS IS NULL OR q.PREV_CLOSE_TS > q.RCV_TS THEN '중복 접수' ELSE '재발' END AS KIND
+            FROM SEQ q
+           WHERE q.PREV_CLAIM_NO IS NOT NULL
+             AND (q.PREV_CLOSE_TS IS NULL OR q.PREV_CLOSE_TS > q.RCV_TS OR q.RCV_TS <= q.PREV_CLOSE_TS + 90 * INTERVAL '1 day')
+           ORDER BY
+                 q.CUST_ID
+               , q.PART_NO
+               , q.RCV_TS"""),
+      ex(BIZ_CLAIM, "월별 접수 · 종결 · 월말 미결 잔량 (빈 달도 0 으로)", "기간의 달마다 접수 수, 종결 수, 그 달 말에 아직 안 끝난 클레임 수. 접수가 없는 달도 줄이 나옵니다. 월말 미결은 기간 앞에 접수된 것도 셉니다.",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          WITH MONTHS (M_START) AS (
+              SELECT
+                     TRUNC(TO_DATE(:fromDt, 'YYYY-MM-DD'), 'MM')
+                FROM DUAL
+               UNION ALL
+              SELECT
+                     ADD_MONTHS(m.M_START, 1)
+                FROM MONTHS m
+               WHERE ADD_MONTHS(m.M_START, 1) <= TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), CL AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.RCV_TS
+                   , t.DONE_TS AS CLOSE_TS
+                FROM CLAIM c
+               , CLAIM_STEP t
+               WHERE t.CLAIM_NO(+) = c.CLAIM_NO
+                 AND t.STEP_CD(+) = 'CLOSE'
+          )
+          SELECT
+                 m.M_START
+               , SUM(CASE WHEN c.RCV_TS >= m.M_START AND c.RCV_TS < ADD_MONTHS(m.M_START, 1) THEN 1 ELSE 0 END) AS RCV_CNT
+               , SUM(CASE WHEN c.CLOSE_TS >= m.M_START AND c.CLOSE_TS < ADD_MONTHS(m.M_START, 1) THEN 1 ELSE 0 END) AS CLOSE_CNT
+               , SUM(CASE WHEN c.RCV_TS < ADD_MONTHS(m.M_START, 1) AND (c.CLOSE_TS IS NULL OR c.CLOSE_TS >= ADD_MONTHS(m.M_START, 1)) THEN 1 ELSE 0 END) AS BACKLOG_CNT
+            FROM MONTHS m
+               , CL c
+           GROUP BY
+                 m.M_START
+           ORDER BY
+                 m.M_START""",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          WITH RECURSIVE MONTHS (M_START) AS (
+              SELECT
+                     CAST(DATE_TRUNC('month', TO_DATE(:fromDt, 'YYYY-MM-DD')) AS DATE)
+               UNION ALL
+              SELECT
+                     CAST(m.M_START + INTERVAL '1 month' AS DATE)
+                FROM MONTHS m
+               WHERE CAST(m.M_START + INTERVAL '1 month' AS DATE) <= TO_DATE(:toDt, 'YYYY-MM-DD')
+          ), CL AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.RCV_TS
+                   , t.DONE_TS AS CLOSE_TS
+                FROM CLAIM c
+            LEFT JOIN CLAIM_STEP t
+              ON t.CLAIM_NO = c.CLAIM_NO
+             AND t.STEP_CD = 'CLOSE'
+          )
+          SELECT
+                 m.M_START
+               , SUM(CASE WHEN c.RCV_TS >= m.M_START AND c.RCV_TS < CAST(m.M_START + INTERVAL '1 month' AS DATE) THEN 1 ELSE 0 END) AS RCV_CNT
+               , SUM(CASE WHEN c.CLOSE_TS >= m.M_START AND c.CLOSE_TS < CAST(m.M_START + INTERVAL '1 month' AS DATE) THEN 1 ELSE 0 END) AS CLOSE_CNT
+               , SUM(CASE WHEN c.RCV_TS < CAST(m.M_START + INTERVAL '1 month' AS DATE) AND (c.CLOSE_TS IS NULL OR c.CLOSE_TS >= CAST(m.M_START + INTERVAL '1 month' AS DATE)) THEN 1 ELSE 0 END) AS BACKLOG_CNT
+            FROM MONTHS m
+               , CL c
+           GROUP BY
+                 m.M_START
+           ORDER BY
+                 m.M_START""")
   );
 
-  /** MySQL 8 로 따로 쓴 글(예제 제목 → SQL). MysqlConvert 로 바꿀 수 없는 것(PERCENTILE_CONT · WIDTH_BUCKET · GENERATE_SERIES · CUBE 등)만 둔다. */
+  /** MySQL 8 로 따로 쓴 글(예제 제목 → SQL). 통계는 MysqlConvert 로 바꿀 수 없는 것(PERCENTILE_CONT · WIDTH_BUCKET · GENERATE_SERIES · CUBE 등)만, 실무 시나리오는 모두 둔다. */
   static final Map<String, String> MYSQL = Map.ofEntries(
       Map.entry("빈 날은 0 으로 채운 7일 이동 평균",
           """
@@ -4447,7 +15276,5442 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
                  ROUND((s.SY - (s.N * s.SXY - s.SX * s.SY) / NULLIF(s.N * s.SXX - s.SX * s.SX, 0) * s.SX) / s.N
                      + (s.N * s.SXY - s.SX * s.SY) / NULLIF(s.N * s.SXX - s.SX * s.SX, 0) * (s.N + 1)) AS TREND_NEXT
                , ROUND(s.AVG_LAST_3) AS AVG_LAST_3
-            FROM SUMS s""")
+            FROM SUMS s"""),
+      Map.entry("대상 프로젝트 (P2 · SOP 일정이 기간 안)",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , DATE_FORMAT(CONVERT_TZ(m.PLAN_TS, '+00:00', COALESCE(:tzOffset, '+09:00')), '%Y-%m-%d') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) = 1
+          )
+          SELECT
+                 p.CORP_CD
+               , p.PROJECT_ID
+               , p.PROJECT_NAME
+               , p.P2_DAY
+               , p.SOP_DAY
+               , p.P2_IN
+               , p.SOP_IN
+            FROM PRJ p
+           ORDER BY
+                 p.CORP_CD
+               , p.PROJECT_ID"""),
+      Map.entry("부품 판정 상세 (숫자 누르면 뜨는 팝업)",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 팝업 조건: :judge(APPROVED · CHANGE · UNAPPROVED) · :grade(H · M · L) · :projectId · :deptCd · :corpCd, 토글 :basis.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , DATE_FORMAT(CONVERT_TZ(m.PLAN_TS, '+00:00', COALESCE(:tzOffset, '+09:00')), '%Y-%m-%d') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR CONCAT(',', :deptIds, ',') LIKE CONCAT('%,', v.DEV_DEPT_CD, ',%'))
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_NAME
+               , d.PART_NO
+               , d.SUPPLIER_ID
+               , d.LAST_REV
+               , d.APPROVED_REV
+               , CASE d.JUDGE WHEN 'APPROVED' THEN '승인' WHEN 'CHANGE' THEN '설계변경(미승인)' ELSE '미승인' END AS JUDGE_NM
+               , d.RISK_GRADE
+               , d.P2_DAY
+               , d.SOP_DAY
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+             AND (:judge IS NULL OR d.JUDGE = :judge)
+             AND (:grade IS NULL OR d.RISK_GRADE = :grade)
+             AND (:projectId IS NULL OR d.PROJECT_ID = :projectId)
+             AND (:deptCd IS NULL OR d.DEV_DEPT_CD = :deptCd)
+           ORDER BY
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_NAME
+               , d.PART_NO
+               , d.SUPPLIER_ID"""),
+      Map.entry("요약 그리드 (법인 · 부서 · 프로젝트별 + 합계 줄)",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 줄: 법인 + 담당 부서 + 프로젝트. 승인율 = 승인 ÷ Total. 합계 줄(ROW_KIND = 'SUM')은 같은 조건의 전체.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , DATE_FORMAT(CONVERT_TZ(m.PLAN_TS, '+00:00', COALESCE(:tzOffset, '+09:00')), '%Y-%m-%d') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR CONCAT(',', :deptIds, ',') LIKE CONCAT('%,', v.DEV_DEPT_CD, ',%'))
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_ID
+               , d.PROJECT_NAME
+               , d.P2_DAY
+               , d.SOP_DAY
+               , d.P2_IN
+               , d.SOP_IN
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS APPROVED_PCT
+               , SUM(CASE WHEN d.RISK_GRADE = 'H' THEN 1 ELSE 0 END) AS RISK_H
+               , SUM(CASE WHEN d.RISK_GRADE = 'M' THEN 1 ELSE 0 END) AS RISK_M
+               , SUM(CASE WHEN d.RISK_GRADE = 'L' THEN 1 ELSE 0 END) AS RISK_L
+               , SUM(CASE WHEN d.RISK_GRADE = 'None' THEN 1 ELSE 0 END) AS RISK_NONE
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+           GROUP BY
+                 d.CORP_CD
+               , d.DEV_DEPT_CD
+               , d.PROJECT_ID
+               , d.PROJECT_NAME
+               , d.P2_DAY
+               , d.SOP_DAY
+               , d.P2_IN
+               , d.SOP_IN
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , NULL
+               , '합계'
+               , NULL
+               , NULL
+               , NULL
+               , NULL
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS APPROVED_PCT
+               , SUM(CASE WHEN d.RISK_GRADE = 'H' THEN 1 ELSE 0 END) AS RISK_H
+               , SUM(CASE WHEN d.RISK_GRADE = 'M' THEN 1 ELSE 0 END) AS RISK_M
+               , SUM(CASE WHEN d.RISK_GRADE = 'L' THEN 1 ELSE 0 END) AS RISK_L
+               , SUM(CASE WHEN d.RISK_GRADE = 'None' THEN 1 ELSE 0 END) AS RISK_NONE
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3
+               , 5"""),
+      Map.entry("도넛 (승인 · 설계변경 · 미승인과 가운데 승인율)",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 도넛 가운데 승인율 = 승인 ÷ Total(토글로 걸러진 전체).
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , DATE_FORMAT(CONVERT_TZ(m.PLAN_TS, '+00:00', COALESCE(:tzOffset, '+09:00')), '%Y-%m-%d') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR CONCAT(',', :deptIds, ',') LIKE CONCAT('%,', v.DEV_DEPT_CD, ',%'))
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) AS UNAPPROVED_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1) AS APPROVED_PCT
+               , CASE WHEN COUNT(*) - SUM(CASE WHEN d.JUDGE IN ('APPROVED', 'CHANGE') THEN 1 ELSE 0 END)
+                           = SUM(CASE WHEN d.JUDGE = 'UNAPPROVED' THEN 1 ELSE 0 END) THEN 'Y' ELSE 'N' END AS CHECK_OK
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))"""),
+      Map.entry("법인별 쌓은 막대 (승인 % 아래 · 설계변경 % 위)",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
+          --    승인 = 마지막 리비전이 승인 리비전 / 설계변경 = 승인 뒤 더 높은 리비전이 들어옴 / 미승인 = 승인 리비전 없음.
+          -- 4. 위험 등급: 같은 품번 + 협력사(프로젝트 무관)의 RISK 단계 중 REV_NO 가 가장 높은 1건이 COMPLETED 일 때만
+          --    COALESCE(FINAL_GRADE_CD, GRADE_CD). 아니면 'None'.
+          -- 5. 막대: 아래 = 승인 ÷ 법인 Total, 위 = 설계변경(미승인) ÷ 법인 Total, 막대 위 숫자 = (승인 + 설계변경) ÷ 법인 Total.
+          WITH MS AS (
+              SELECT
+                     m.PROJECT_ID
+                   , m.MILESTONE_CD
+                   , DATE_FORMAT(CONVERT_TZ(m.PLAN_TS, '+00:00', COALESCE(:tzOffset, '+09:00')), '%Y-%m-%d') AS PLAN_DAY
+                FROM PROJECT_MILESTONE m
+               WHERE m.SCHEDULE_TYPE = 'CUSTOMER'
+                 AND m.LAST_YN = 1
+                 AND m.MILESTONE_CD IN ('P2', 'SOP')
+          ), PRJ AS (
+              SELECT
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' THEN s.PLAN_DAY END) AS P2_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' THEN s.PLAN_DAY END) AS SOP_DAY
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'P2' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS P2_IN
+                   , MAX(CASE WHEN s.MILESTONE_CD = 'SOP' AND SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) AS SOP_IN
+                FROM PROJECT p
+                   , MS s
+               WHERE s.PROJECT_ID = p.PROJECT_ID
+                 AND (:corpCd IS NULL OR p.CORP_CD = :corpCd)
+                 AND (:productLineId IS NULL OR p.PRODUCT_LINE_ID = :productLineId)
+               GROUP BY
+                     p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.CORP_CD
+              HAVING MAX(CASE WHEN SUBSTR(s.PLAN_DAY, 1, 7) BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) THEN 1 ELSE 0 END) = 1
+          ), LNK AS (
+              SELECT
+                     l.PROJECT_ID
+                   , r.PART_NO
+                   , r.SUPPLIER_ID
+                   , r.REV_NO
+                   , r.DEV_DEPT_CD
+                   , CASE WHEN EXISTS (SELECT 1
+                                         FROM PART_STEP s
+                                        WHERE s.PART_ID = r.PART_ID
+                                          AND s.STEP_CD = 'PPAP'
+                                          AND s.STATUS_CD = 'COMPLETED') THEN r.REV_NO END AS OK_REV
+                FROM PRJ p
+                   , PROJECT_PART l
+                   , PART_REV r
+               WHERE l.PROJECT_ID = p.PROJECT_ID
+                 AND r.PART_ID = l.PART_ID
+                 AND l.ACTIVE_YN = 1
+                 AND (l.LINK_STATUS IS NULL OR l.LINK_STATUS NOT IN ('DELETE', 'DROP'))
+          ), REVS AS (
+              SELECT
+                     k.PROJECT_ID
+                   , k.PART_NO
+                   , k.SUPPLIER_ID
+                   , k.REV_NO
+                   , k.DEV_DEPT_CD
+                   , MAX(k.OK_REV) OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID) AS APPROVED_REV
+                   , ROW_NUMBER() OVER (PARTITION BY k.PROJECT_ID, k.PART_NO, k.SUPPLIER_ID ORDER BY k.REV_NO DESC) AS RN
+                FROM LNK k
+          ), JUDGED AS (
+              SELECT
+                     v.PROJECT_ID
+                   , v.PART_NO
+                   , v.SUPPLIER_ID
+                   , v.DEV_DEPT_CD
+                   , v.REV_NO AS LAST_REV
+                   , v.APPROVED_REV
+                   , CASE
+                          WHEN v.APPROVED_REV IS NULL THEN 'UNAPPROVED'
+                          WHEN v.REV_NO = v.APPROVED_REV THEN 'APPROVED'
+                          ELSE 'CHANGE'
+                     END AS JUDGE
+                FROM REVS v
+               WHERE v.RN = 1
+                 AND (:deptIds IS NULL OR CONCAT(',', :deptIds, ',') LIKE CONCAT('%,', v.DEV_DEPT_CD, ',%'))
+          ), RISK_LAST AS (
+              SELECT
+                     r.PART_NO
+                   , r.SUPPLIER_ID
+                   , s.STEP_ID
+                   , s.STATUS_CD
+                   , ROW_NUMBER() OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID ORDER BY r.REV_NO DESC, s.STEP_ID DESC) AS RN
+                FROM PART_REV r
+                   , PART_STEP s
+               WHERE s.PART_ID = r.PART_ID
+                 AND s.STEP_CD = 'RISK'
+          ), RISK AS (
+              SELECT
+                     x.PART_NO
+                   , x.SUPPLIER_ID
+                   , CASE WHEN x.STATUS_CD = 'COMPLETED' THEN COALESCE(g.FINAL_GRADE_CD, g.GRADE_CD) END AS GRADE
+                FROM RISK_LAST x
+            LEFT JOIN RISK_GRADE g
+              ON x.STEP_ID = g.STEP_ID
+               WHERE x.RN = 1
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , j.DEV_DEPT_CD
+                   , p.PROJECT_ID
+                   , p.PROJECT_NAME
+                   , p.P2_DAY
+                   , p.SOP_DAY
+                   , p.P2_IN
+                   , p.SOP_IN
+                   , j.PART_NO
+                   , j.SUPPLIER_ID
+                   , j.LAST_REV
+                   , j.APPROVED_REV
+                   , j.JUDGE
+                   , COALESCE(r.GRADE, 'None') AS RISK_GRADE
+                FROM JUDGED j
+            JOIN PRJ p
+              ON p.PROJECT_ID = j.PROJECT_ID
+            LEFT JOIN RISK r
+              ON j.PART_NO = r.PART_NO
+                   AND j.SUPPLIER_ID = r.SUPPLIER_ID
+               WHERE 1 = 1
+          )
+          SELECT
+                 d.CORP_CD
+               , COUNT(*) AS TOTAL_CNT
+               , SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) AS APPROVED_CNT
+               , SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) AS CHANGE_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'APPROVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_LOW_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'CHANGE' THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_HIGH_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE IN ('APPROVED', 'CHANGE') THEN 1 ELSE 0 END) / COUNT(*), 1) AS BAR_TOP_LABEL_PCT
+            FROM DETAIL d
+           WHERE (COALESCE(:basis, 'ALL') = 'ALL' OR (:basis = 'P2' AND d.P2_IN = 1) OR (:basis = 'SOP' AND d.SOP_IN = 1))
+           GROUP BY
+                 d.CORP_CD
+           ORDER BY
+                 d.CORP_CD"""),
+      Map.entry("점검: 리비전마다 담당 부서가 다른 부품",
+          """
+          -- [기준]
+          -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
+          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
+          --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
+          SELECT
+                 r.PART_NO
+               , r.SUPPLIER_ID
+               , r.REV_NO
+               , r.DEV_DEPT_CD
+               , CASE WHEN r.REV_NO = MAX(r.REV_NO) OVER (PARTITION BY r.PART_NO, r.SUPPLIER_ID) THEN 'Y' ELSE 'N' END AS USED_FOR_SUMMARY
+            FROM PART_REV r
+           WHERE (r.PART_NO, r.SUPPLIER_ID) IN (SELECT
+                                                       x.PART_NO
+                                                     , x.SUPPLIER_ID
+                                                  FROM PART_REV x
+                                                 GROUP BY
+                                                       x.PART_NO
+                                                     , x.SUPPLIER_ID
+                                                HAVING COUNT(DISTINCT x.DEV_DEPT_CD) > 1)
+           ORDER BY
+                 r.PART_NO
+               , r.SUPPLIER_ID
+               , r.REV_NO"""),
+      Map.entry("수주 줄 판정 상세 (팝업)",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , DATEDIFF(COALESCE(s.FULL_DT, STR_TO_DATE(:baseDt, '%Y-%m-%d')), l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , d.CUST_ID
+               , d.SO_NO
+               , d.LINE_NO
+               , d.ITEM_NO
+               , d.ORDER_QTY
+               , d.SHIP_QTY
+               , d.FIRST_PROMISE_DT
+               , d.LAST_PROMISE_DT
+               , d.CHG_CNT
+               , d.FULL_DT
+               , d.JUDGE
+               , d.LATE_DAYS
+            FROM DETAIL d
+           WHERE (:judge IS NULL OR d.JUDGE = :judge)
+             AND (:custId IS NULL OR d.CUST_ID = :custId)
+           ORDER BY
+                 d.PLANT_CD
+               , d.CUST_ID
+               , d.SO_NO
+               , d.LINE_NO"""),
+      Map.entry("공장 · 고객별 요약 (+ 합계 줄)",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , DATEDIFF(COALESCE(s.FULL_DT, STR_TO_DATE(:baseDt, '%Y-%m-%d')), l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.PLANT_CD
+               , d.CUST_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+            FROM DETAIL d
+           GROUP BY
+                 d.PLANT_CD
+               , d.CUST_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+            FROM DETAIL d
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3"""),
+      Map.entry("공장별 납기 준수율 막대 (마지막 납기 · 첫 납기)",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , DATEDIFF(COALESCE(s.FULL_DT, STR_TO_DATE(:baseDt, '%Y-%m-%d')), l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) AS ON_TIME_CNT
+               , SUM(CASE WHEN d.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , SUM(CASE WHEN d.JUDGE = 'OPEN' THEN 1 ELSE 0 END) AS OPEN_CNT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS FIRST_OTD_PCT
+               , ROUND(100.0 * SUM(CASE WHEN d.JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) - ROUND(100.0 * SUM(CASE WHEN d.FIRST_JUDGE = 'ON_TIME' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN d.FIRST_JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS GAP_PCT
+            FROM DETAIL d
+           GROUP BY
+                 d.PLANT_CD
+           ORDER BY
+                 d.PLANT_CD"""),
+      Map.entry("지연 일수 구간 가로표 (공장 × 1~3 · 4~7 · 8~14 · 15일 넘음)",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , DATEDIFF(COALESCE(s.FULL_DT, STR_TO_DATE(:baseDt, '%Y-%m-%d')), l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 1 AND 3 THEN 1 ELSE 0 END) AS D01_03
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 4 AND 7 THEN 1 ELSE 0 END) AS D04_07
+               , SUM(CASE WHEN d.LATE_DAYS BETWEEN 8 AND 14 THEN 1 ELSE 0 END) AS D08_14
+               , SUM(CASE WHEN d.LATE_DAYS > 14 THEN 1 ELSE 0 END) AS D15_OVER
+               , SUM(CASE WHEN d.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_CNT
+               , MAX(d.LATE_DAYS) AS MAX_LATE_DAYS
+            FROM DETAIL d
+           WHERE d.JUDGE IN ('LATE', 'OVERDUE')
+           GROUP BY
+                 d.PLANT_CD
+           ORDER BY
+                 d.PLANT_CD"""),
+      Map.entry("점검: 주문보다 많이 출하 · 납기를 3번 넘게 바꾼 줄",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(LINE_STATUS = 'CANCEL') 아닌 수주 줄 중 마지막 납기(SO_PROMISE 의 CHG_SEQ 가 가장 큰 PROMISE_DT)가
+          --    :fromDt ~ :toDt 안인 것. 한 줄 = 수주번호 + 줄번호.
+          -- 2. 완납일: 출하를 날짜순으로 쌓아 주문 수량에 처음 닿은 날(분할 출하 · 초과 출하 모두 인정). 못 닿으면 미완납.
+          -- 3. 판정(기준일 :baseDt): 정시 = 완납일 <= 마지막 납기 / 지연 = 완납일 > 마지막 납기 /
+          --    미납 지연 = 미완납이고 납기 < 기준일 / 진행 = 미완납이고 납기 >= 기준일(준수율 분모에서 뺌).
+          -- 4. 준수율 = 정시 ÷ (정시 + 지연 + 미납 지연). 첫 납기 준수율은 같은 식을 첫 납기(CHG_SEQ 가장 작은 것)로 계산.
+          -- 5. 지연 일수 = 완납일(미완납은 기준일) − 마지막 납기.
+          WITH PROM AS (
+              SELECT
+                     p.SO_NO
+                   , p.LINE_NO
+                   , p.PROMISE_DT
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ DESC) AS RN_LAST
+                   , ROW_NUMBER() OVER (PARTITION BY p.SO_NO, p.LINE_NO ORDER BY p.CHG_SEQ) AS RN_FIRST
+                   , COUNT(*) OVER (PARTITION BY p.SO_NO, p.LINE_NO) AS CHG_CNT
+                FROM SO_PROMISE p
+          ), SOL AS (
+              SELECT
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , MAX(CASE WHEN p.RN_LAST = 1 THEN p.PROMISE_DT END) AS LAST_PROMISE_DT
+                   , MAX(CASE WHEN p.RN_FIRST = 1 THEN p.PROMISE_DT END) AS FIRST_PROMISE_DT
+                   , MAX(p.CHG_CNT) AS CHG_CNT
+                FROM SO_LINE l
+                   , PROM p
+               WHERE p.SO_NO = l.SO_NO
+                 AND p.LINE_NO = l.LINE_NO
+                 AND l.LINE_STATUS <> 'CANCEL'
+               GROUP BY
+                     l.SO_NO
+                   , l.LINE_NO
+                   , l.PLANT_CD
+                   , l.CUST_ID
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+          ), CUM AS (
+              SELECT
+                     s.SO_NO
+                   , s.LINE_NO
+                   , s.SHIP_DT
+                   , SUM(s.SHIP_QTY) OVER (PARTITION BY s.SO_NO, s.LINE_NO ORDER BY s.SHIP_DT, s.SHIP_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM SO_SHIP s
+          ), SHIPPED AS (
+              SELECT
+                     c.SO_NO
+                   , c.LINE_NO
+                   , MAX(c.CUM_QTY) AS SHIP_QTY
+                   , MIN(CASE WHEN c.CUM_QTY >= l.ORDER_QTY THEN c.SHIP_DT END) AS FULL_DT
+                FROM CUM c
+                   , SO_LINE l
+               WHERE l.SO_NO = c.SO_NO
+                 AND l.LINE_NO = c.LINE_NO
+               GROUP BY
+                     c.SO_NO
+                   , c.LINE_NO
+          ), DETAIL AS (
+              SELECT
+                     l.PLANT_CD
+                   , l.CUST_ID
+                   , l.SO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.ORDER_QTY
+                   , COALESCE(s.SHIP_QTY, 0) AS SHIP_QTY
+                   , l.FIRST_PROMISE_DT
+                   , l.LAST_PROMISE_DT
+                   , l.CHG_CNT
+                   , s.FULL_DT
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.LAST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL THEN 'LATE'
+                          WHEN l.LAST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                   , CASE
+                          WHEN s.FULL_DT IS NOT NULL AND s.FULL_DT <= l.FIRST_PROMISE_DT THEN 'ON_TIME'
+                          WHEN s.FULL_DT IS NOT NULL OR l.FIRST_PROMISE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'MISS'
+                          ELSE 'OPEN'
+                     END AS FIRST_JUDGE
+                   , DATEDIFF(COALESCE(s.FULL_DT, STR_TO_DATE(:baseDt, '%Y-%m-%d')), l.LAST_PROMISE_DT) AS LATE_DAYS
+                FROM SOL l
+            LEFT JOIN SHIPPED s
+              ON l.SO_NO = s.SO_NO
+                   AND l.LINE_NO = s.LINE_NO
+               WHERE l.LAST_PROMISE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+                 AND (:plantCd IS NULL OR l.PLANT_CD = :plantCd)
+          )
+          SELECT
+                 d.PLANT_CD
+               , d.SO_NO
+               , d.LINE_NO
+               , d.ORDER_QTY
+               , d.SHIP_QTY
+               , d.CHG_CNT
+               , d.FIRST_PROMISE_DT
+               , d.LAST_PROMISE_DT
+               , CASE WHEN d.SHIP_QTY > d.ORDER_QTY THEN '초과 출하' ELSE '납기 변경 많음' END AS ISSUE
+            FROM DETAIL d
+           WHERE d.SHIP_QTY > d.ORDER_QTY
+              OR d.CHG_CNT > 3
+           ORDER BY
+                 d.PLANT_CD
+               , d.SO_NO
+               , d.LINE_NO"""),
+      Map.entry("협력사 등급표 (이번 · 전 기간 나란히, 등급 변동)",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -2 MONTH) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -5 MONTH)
+                 AND l.RCV_DT < (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL 1 MONTH)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 g.SUPPLIER_ID
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.LOT_CNT END) AS CUR_LOT_CNT
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.PPM END) AS CUR_PPM
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.FIRST_PASS_PCT END) AS CUR_FIRST_PASS_PCT
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) AS CUR_GRADE
+               , MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.PPM END) AS PREV_PPM
+               , MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) AS PREV_GRADE
+               , CASE
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) IS NULL
+                        OR MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) IS NULL
+                        OR MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) = 'N/A'
+                        OR MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) = 'N/A' THEN '-'
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) < MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) THEN '올라감'
+                      WHEN MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.GRADE END) > MAX(CASE WHEN g.PERIOD = 'PREV' THEN g.GRADE END) THEN '내려감'
+                      ELSE '같음'
+                 END AS GRADE_MOVE
+               , MAX(CASE WHEN g.PERIOD = 'CUR' THEN g.UNINSPECTED_CNT END) AS CUR_UNINSPECTED_CNT
+            FROM GRADED g
+           GROUP BY
+                 g.SUPPLIER_ID
+           ORDER BY
+                 g.SUPPLIER_ID"""),
+      Map.entry("등급별 협력사 수 (도넛, 이번 기간)",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -2 MONTH) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -5 MONTH)
+                 AND l.RCV_DT < (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL 1 MONTH)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 g.GRADE
+               , COUNT(*) AS SUPPLIER_CNT
+               , ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS PCT
+               , SUM(g.RCV_QTY) AS RCV_QTY
+               , SUM(g.DEFECT_QTY) AS DEFECT_QTY
+            FROM GRADED g
+           WHERE g.PERIOD = 'CUR'
+           GROUP BY
+                 g.GRADE
+           ORDER BY
+                 g.GRADE"""),
+      Map.entry("로트 상세 (협력사 숫자를 누르면 뜨는 팝업)",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -2 MONTH) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -5 MONTH)
+                 AND l.RCV_DT < (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL 1 MONTH)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          )
+          SELECT
+                 t.SUPPLIER_ID
+               , t.PERIOD
+               , t.LOT_NO
+               , t.PART_NO
+               , t.RCV_DT
+               , t.RCV_QTY
+               , t.FIRST_DEFECT_QTY
+               , t.FIRST_RESULT
+               , COALESCE(t.LAST_RESULT, '미검사') AS LAST_RESULT
+            FROM LOTS t
+           WHERE (:supplierId IS NULL OR t.SUPPLIER_ID = :supplierId)
+             AND (:period IS NULL OR t.PERIOD = :period)
+           ORDER BY
+                 t.SUPPLIER_ID
+               , t.RCV_DT
+               , t.LOT_NO"""),
+      Map.entry("등급 내려간 협력사의 불량 많은 부품 3개",
+          """
+          -- [기준]
+          -- 1. 대상 로트: 샘플(LOT_TYPE = 'SAMPLE')을 뺀 입고 로트. 이번 기간 = 기준월(:baseYm, 'YYYY-MM', 비우면 이번 달) 포함 최근 3개월,
+          --    전 기간 = 그 앞 3개월(입고일 RCV_DT 기준).
+          -- 2. 불량 수량은 첫 검사(INSP_SEQ 가장 작은 것)의 DEFECT_QTY. 재검사로 지우지 않는다.
+          --    로트 합격은 마지막 검사 결과. 검사가 하나도 없는 로트는 미검사로 따로 세고 PPM 에서 뺀다.
+          -- 3. PPM = 불량 수량 합 ÷ 입고 수량 합 × 1,000,000. 첫 검사 합격률 = 첫 검사 PASS 로트 ÷ 검사 로트.
+          -- 4. 등급: 검사 로트 5개 미만 N/A / PPM 100 이하 A / 500 이하 B / 2,000 이하 C / 그 밖 D.
+          -- 5. 등급 변동: 전 기간 등급 → 이번 기간 등급.
+          WITH INSP_RN AS (
+              SELECT
+                     s.LOT_NO
+                   , s.RESULT_CD
+                   , s.DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ) AS RN_FIRST
+                   , ROW_NUMBER() OVER (PARTITION BY s.LOT_NO ORDER BY s.INSP_SEQ DESC) AS RN_LAST
+                FROM RCV_INSP s
+          ), LOT_INSP AS (
+              SELECT
+                     r.LOT_NO
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.DEFECT_QTY END) AS FIRST_DEFECT_QTY
+                   , MAX(CASE WHEN r.RN_FIRST = 1 THEN r.RESULT_CD END) AS FIRST_RESULT
+                   , MAX(CASE WHEN r.RN_LAST = 1 THEN r.RESULT_CD END) AS LAST_RESULT
+                FROM INSP_RN r
+               GROUP BY
+                     r.LOT_NO
+          ), LOTS AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PART_NO
+                   , l.LOT_NO
+                   , l.RCV_DT
+                   , l.RCV_QTY
+                   , CASE WHEN l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -2 MONTH) THEN 'CUR' ELSE 'PREV' END AS PERIOD
+                   , i.FIRST_DEFECT_QTY
+                   , i.FIRST_RESULT
+                   , i.LAST_RESULT
+                FROM RCV_LOT l
+            LEFT JOIN LOT_INSP i
+              ON l.LOT_NO = i.LOT_NO
+               WHERE l.LOT_TYPE <> 'SAMPLE'
+                 AND l.RCV_DT >= (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL -5 MONTH)
+                 AND l.RCV_DT < (STR_TO_DATE(CONCAT(COALESCE(:baseYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d') + INTERVAL 1 MONTH)
+          ), SUPP AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN 1 ELSE 0 END) AS LOT_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NULL THEN 1 ELSE 0 END) AS UNINSPECTED_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT IS NOT NULL THEN t.RCV_QTY ELSE 0 END) AS RCV_QTY
+                   , COALESCE(SUM(t.FIRST_DEFECT_QTY), 0) AS DEFECT_QTY
+                   , SUM(CASE WHEN t.FIRST_RESULT = 'PASS' THEN 1 ELSE 0 END) AS FIRST_PASS_CNT
+                   , SUM(CASE WHEN t.LAST_RESULT = 'FAIL' THEN 1 ELSE 0 END) AS FAIL_LOT_CNT
+                FROM LOTS t
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PERIOD
+          ), GRADED AS (
+              SELECT
+                     g.SUPPLIER_ID
+                   , g.PERIOD
+                   , g.LOT_CNT
+                   , g.UNINSPECTED_CNT
+                   , g.RCV_QTY
+                   , g.DEFECT_QTY
+                   , g.FAIL_LOT_CNT
+                   , ROUND(1000000.0 * g.DEFECT_QTY / NULLIF(g.RCV_QTY, 0), 0) AS PPM
+                   , ROUND(100.0 * g.FIRST_PASS_CNT / NULLIF(g.LOT_CNT, 0), 1) AS FIRST_PASS_PCT
+                   , CASE
+                          WHEN g.LOT_CNT < 5 THEN 'N/A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 100 THEN 'A'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 500 THEN 'B'
+                          WHEN 1000000.0 * g.DEFECT_QTY / g.RCV_QTY <= 2000 THEN 'C'
+                          ELSE 'D'
+                     END AS GRADE
+                FROM SUPP g
+          ), DOWN AS (
+              SELECT
+                     c.SUPPLIER_ID
+                   , p.GRADE AS PREV_GRADE
+                   , c.GRADE AS CUR_GRADE
+                FROM GRADED c
+                   , GRADED p
+               WHERE p.SUPPLIER_ID = c.SUPPLIER_ID
+                 AND c.PERIOD = 'CUR'
+                 AND p.PERIOD = 'PREV'
+                 AND c.GRADE <> 'N/A'
+                 AND p.GRADE <> 'N/A'
+                 AND c.GRADE > p.GRADE
+          ), PART_SUM AS (
+              SELECT
+                     t.SUPPLIER_ID
+                   , t.PART_NO
+                   , SUM(t.RCV_QTY) AS RCV_QTY
+                   , SUM(t.FIRST_DEFECT_QTY) AS DEFECT_QTY
+                   , ROW_NUMBER() OVER (PARTITION BY t.SUPPLIER_ID ORDER BY SUM(t.FIRST_DEFECT_QTY) DESC, t.PART_NO) AS RN
+                FROM LOTS t
+               WHERE t.PERIOD = 'CUR'
+                 AND t.LAST_RESULT IS NOT NULL
+               GROUP BY
+                     t.SUPPLIER_ID
+                   , t.PART_NO
+          )
+          SELECT
+                 w.SUPPLIER_ID
+               , w.PREV_GRADE
+               , w.CUR_GRADE
+               , s.RN
+               , s.PART_NO
+               , s.RCV_QTY
+               , s.DEFECT_QTY
+               , ROUND(1000000.0 * s.DEFECT_QTY / NULLIF(s.RCV_QTY, 0), 0) AS PART_PPM
+            FROM DOWN w
+               , PART_SUM s
+           WHERE s.SUPPLIER_ID = w.SUPPLIER_ID
+             AND s.RN <= 3
+             AND s.DEFECT_QTY > 0
+           ORDER BY
+                 w.SUPPLIER_ID
+               , s.RN"""),
+      Map.entry("남은 재고의 입고 로트별 나이 · 금액 (상세 팝업)",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.RCV_DT
+               , d.QTY
+               , d.UNIT_COST
+               , d.AMT
+               , d.AGE_DAYS
+               , d.AGE_BUCKET
+            FROM DETAIL d
+           WHERE (:itemNo IS NULL OR d.ITEM_NO = :itemNo)
+             AND (:whCd IS NULL OR d.WH_CD = :whCd)
+             AND (:bucket IS NULL OR d.AGE_BUCKET = :bucket)
+           ORDER BY
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.RCV_DT DESC"""),
+      Map.entry("창고별 나이 구간 금액 가로표 (+ 합계 줄)",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , d.WH_CD
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D000_030' THEN d.AMT ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D031_090' THEN d.AMT ELSE 0 END) AS AMT_031_090
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D091_180' THEN d.AMT ELSE 0 END) AS AMT_091_180
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) AS AMT_181_365
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS AMT_366_OVER
+               , SUM(CASE WHEN d.AGE_BUCKET = 'UNKNOWN' THEN d.QTY ELSE 0 END) AS UNKNOWN_QTY
+               , SUM(d.AMT) AS TOTAL_AMT
+            FROM DETAIL d
+           GROUP BY
+                 d.WH_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D000_030' THEN d.AMT ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D031_090' THEN d.AMT ELSE 0 END) AS AMT_031_090
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D091_180' THEN d.AMT ELSE 0 END) AS AMT_091_180
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) AS AMT_181_365
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS AMT_366_OVER
+               , SUM(CASE WHEN d.AGE_BUCKET = 'UNKNOWN' THEN d.QTY ELSE 0 END) AS UNKNOWN_QTY
+               , SUM(d.AMT) AS TOTAL_AMT
+            FROM DETAIL d
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      Map.entry("장기 재고 비중 높은 품목 20개 (181일 넘은 금액 ÷ 재고 금액)",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , SUM(d.AMT) AS STOCK_AMT
+               , SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) AS OLD_AMT
+               , ROUND(100.0 * (SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END)) / NULLIF(SUM(d.AMT), 0), 1) AS OLD_PCT
+               , MAX(d.AGE_DAYS) AS OLDEST_DAYS
+            FROM DETAIL d
+           WHERE d.AGE_BUCKET <> 'UNKNOWN'
+           GROUP BY
+                 d.ITEM_NO
+          HAVING SUM(CASE WHEN d.AGE_BUCKET = 'D181_365' THEN d.AMT ELSE 0 END) + SUM(CASE WHEN d.AGE_BUCKET = 'D366_OVER' THEN d.AMT ELSE 0 END) > 0
+           ORDER BY
+                 OLD_PCT DESC
+               , OLD_AMT DESC
+               , d.ITEM_NO
+           LIMIT 20"""),
+      Map.entry("점검: 입고 기록보다 재고가 많은 품목 (나이 모름)",
+          """
+          -- [기준]
+          -- 1. 현재고: STOCK_ONHAND(품목 + 창고)의 QTY.
+          -- 2. 선입선출이므로 지금 남은 재고는 가장 최근 입고분이다. 입고(STOCK_RCV)를 최신순으로 쌓아 현재고를 채울 때까지 나눠 준다
+          --    (같은 날 입고는 단가 · 수량 순으로 줄을 세워 늘 같은 결과).
+          -- 3. 나이 = 기준일(:baseDt) − 입고일. 구간 0~30 · 31~90 · 91~180 · 181~365 · 365일 넘음.
+          -- 4. 금액 = 나눠 준 수량 × 그 입고의 단가(UNIT_COST).
+          -- 5. 입고 기록이 모자라 못 채운 수량은 '나이 모름'(UNKNOWN), 금액 없음. 입고 기록 정리 대상이다.
+          WITH RCV_CUM AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , r.RCV_DT
+                   , r.RCV_QTY
+                   , r.UNIT_COST
+                   , SUM(r.RCV_QTY) OVER (PARTITION BY r.ITEM_NO, r.WH_CD ORDER BY r.RCV_DT DESC, r.UNIT_COST, r.RCV_QTY ROWS UNBOUNDED PRECEDING) AS CUM_QTY
+                FROM STOCK_RCV r
+          ), RCV_TOT AS (
+              SELECT
+                     r.ITEM_NO
+                   , r.WH_CD
+                   , SUM(r.RCV_QTY) AS RCV_QTY
+                FROM STOCK_RCV r
+               GROUP BY
+                     r.ITEM_NO
+                   , r.WH_CD
+          ), ALLOC AS (
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , c.RCV_DT
+                   , c.UNIT_COST
+                   , CASE WHEN c.CUM_QTY <= o.QTY THEN c.RCV_QTY ELSE o.QTY - (c.CUM_QTY - c.RCV_QTY) END AS QTY
+                FROM STOCK_ONHAND o
+                   , RCV_CUM c
+               WHERE c.ITEM_NO = o.ITEM_NO
+                 AND c.WH_CD = o.WH_CD
+                 AND c.CUM_QTY - c.RCV_QTY < o.QTY
+               UNION ALL
+              SELECT
+                     o.ITEM_NO
+                   , o.WH_CD
+                   , NULL
+                   , NULL
+                   , o.QTY - COALESCE(t.RCV_QTY, 0)
+                FROM STOCK_ONHAND o
+            LEFT JOIN RCV_TOT t
+              ON o.ITEM_NO = t.ITEM_NO
+                   AND o.WH_CD = t.WH_CD
+               WHERE o.QTY > COALESCE(t.RCV_QTY, 0)
+          ), DETAIL AS (
+              SELECT
+                     a.ITEM_NO
+                   , a.WH_CD
+                   , a.RCV_DT
+                   , a.QTY
+                   , a.UNIT_COST
+                   , a.QTY * a.UNIT_COST AS AMT
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) AS AGE_DAYS
+                   , CASE
+                          WHEN a.RCV_DT IS NULL THEN 'UNKNOWN'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 30 THEN 'D000_030'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 90 THEN 'D031_090'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 180 THEN 'D091_180'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), a.RCV_DT) <= 365 THEN 'D181_365'
+                          ELSE 'D366_OVER'
+                     END AS AGE_BUCKET
+                FROM ALLOC a
+          )
+          SELECT
+                 d.ITEM_NO
+               , d.WH_CD
+               , d.QTY AS UNKNOWN_QTY
+            FROM DETAIL d
+           WHERE d.AGE_BUCKET = 'UNKNOWN'
+           ORDER BY
+                 d.QTY DESC
+               , d.ITEM_NO
+               , d.WH_CD"""),
+      Map.entry("결재 단계 상세 (걸린 영업일 · 지연, 팝업)",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= STR_TO_DATE(:fromDt, '%Y-%m-%d')
+                 AND o.DRAFT_TS < STR_TO_DATE(:toDt, '%Y-%m-%d') + INTERVAL 1 DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), STR_TO_DATE(:baseDt, '%Y-%m-%d'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 t.DOC_ID
+               , t.DEPT_CD
+               , t.SUBMIT_NO
+               , t.SEQ
+               , t.APPROVER_ID
+               , t.ACTOR_ID
+               , t.STEP_STATE
+               , t.ACT_CD
+               , t.START_TS
+               , t.ACT_TS
+               , t.BIZ_DAYS
+               , t.LATE_YN
+            FROM DETAIL t
+           WHERE (:actorId IS NULL OR t.ACTOR_ID = :actorId)
+             AND (:docId IS NULL OR t.DOC_ID = :docId)
+             AND (:lateYn IS NULL OR t.LATE_YN = :lateYn)
+           ORDER BY
+                 t.DOC_ID
+               , t.SUBMIT_NO
+               , t.SEQ"""),
+      Map.entry("부서별 문서 현황 (완료 · 진행 · 반려 · 지연, + 합계 줄)",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= STR_TO_DATE(:fromDt, '%Y-%m-%d')
+                 AND o.DRAFT_TS < STR_TO_DATE(:toDt, '%Y-%m-%d') + INTERVAL 1 DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), STR_TO_DATE(:baseDt, '%Y-%m-%d'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , w.DEPT_CD
+               , COUNT(*) AS DOC_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED_CNT
+               , SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_DOC_CNT
+               , ROUND(100.0 * SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS LATE_PCT
+               , SUM(CASE WHEN w.SUBMIT_CNT > 1 THEN 1 ELSE 0 END) AS RESUBMIT_DOC_CNT
+            FROM DOCS w
+           GROUP BY
+                 w.DEPT_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , COUNT(*) AS DOC_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(CASE WHEN w.DOC_STATE = 'REJECTED' THEN 1 ELSE 0 END) AS REJECTED_CNT
+               , SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_DOC_CNT
+               , ROUND(100.0 * SUM(CASE WHEN w.LATE_YN = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS LATE_PCT
+               , SUM(CASE WHEN w.SUBMIT_CNT > 1 THEN 1 ELSE 0 END) AS RESUBMIT_DOC_CNT
+            FROM DOCS w
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      Map.entry("결재자별 지연 순위 (위임 결재는 실제 처리자로)",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= STR_TO_DATE(:fromDt, '%Y-%m-%d')
+                 AND o.DRAFT_TS < STR_TO_DATE(:toDt, '%Y-%m-%d') + INTERVAL 1 DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), STR_TO_DATE(:baseDt, '%Y-%m-%d'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          )
+          SELECT
+                 t.ACTOR_ID
+               , COUNT(*) AS STEP_CNT
+               , SUM(CASE WHEN t.STEP_STATE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , SUM(CASE WHEN t.LATE_YN = 'Y' THEN 1 ELSE 0 END) AS LATE_CNT
+               , ROUND(AVG(t.BIZ_DAYS), 1) AS AVG_BIZ_DAYS
+               , MAX(t.BIZ_DAYS) AS MAX_BIZ_DAYS
+               , SUM(CASE WHEN t.ACTOR_ID <> t.APPROVER_ID THEN 1 ELSE 0 END) AS DELEGATED_CNT
+               , RANK() OVER (ORDER BY SUM(CASE WHEN t.LATE_YN = 'Y' THEN 1 ELSE 0 END) DESC) AS LATE_RANK
+            FROM DETAIL t
+           WHERE t.STEP_STATE <> 'NONE'
+           GROUP BY
+                 t.ACTOR_ID
+           ORDER BY
+                 LATE_RANK
+               , t.ACTOR_ID"""),
+      Map.entry("문서 유형별 처리 영업일 (완료 문서, 기안 → 마지막 승인)",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          -- 3. 단계 시작 = 같은 문서에서 그보다 앞서 처리된 마지막 시각(반려 뒤 재상신 첫 순번은 반려 시각), 없으면 기안 시각.
+          -- 4. 걸린 영업일 = 시작일 다음 날부터 처리일(대기는 기준일 :baseDt)까지 영업일 달력(WORK_CAL.WORK_YN = 1)의 날 수. 같은 날 처리는 0.
+          -- 5. 기한: 단계마다 :slaDays 영업일. 넘으면 지연. 실제 처리자 = 위임자(DELEGATE_ID)가 있으면 그 사람.
+          -- 6. 문서 판정은 마지막 상신 회차만: 반려(REJECT 있음) / 완료(모든 순번 승인) / 진행.
+          WITH STEPS AS (
+              SELECT
+                     a.DOC_ID
+                   , o.DEPT_CD
+                   , o.DOC_TYPE
+                   , o.DRAFT_TS
+                   , a.SUBMIT_NO
+                   , a.SEQ
+                   , a.APPROVER_ID
+                   , COALESCE(a.DELEGATE_ID, a.APPROVER_ID) AS ACTOR_ID
+                   , a.ACT_CD
+                   , a.ACT_TS
+                   , MAX(a.ACT_TS) OVER (PARTITION BY a.DOC_ID ORDER BY a.SUBMIT_NO, a.SEQ ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS PREV_TS
+                   , LAG(a.ACT_CD) OVER (PARTITION BY a.DOC_ID, a.SUBMIT_NO ORDER BY a.SEQ) AS PREV_ACT_CD
+                   , MAX(a.SUBMIT_NO) OVER (PARTITION BY a.DOC_ID) AS LAST_SUBMIT_NO
+                FROM APPR_DOC o
+                   , APPR_LINE a
+               WHERE a.DOC_ID = o.DOC_ID
+                 AND o.DRAFT_TS >= STR_TO_DATE(:fromDt, '%Y-%m-%d')
+                 AND o.DRAFT_TS < STR_TO_DATE(:toDt, '%Y-%m-%d') + INTERVAL 1 DAY
+          ), STATED AS (
+              SELECT
+                     s.DOC_ID
+                   , s.DEPT_CD
+                   , s.DOC_TYPE
+                   , s.DRAFT_TS
+                   , s.SUBMIT_NO
+                   , s.LAST_SUBMIT_NO
+                   , s.SEQ
+                   , s.APPROVER_ID
+                   , s.ACTOR_ID
+                   , s.ACT_CD
+                   , s.ACT_TS
+                   , COALESCE(s.PREV_TS, s.DRAFT_TS) AS START_TS
+                   , CASE
+                          WHEN s.ACT_CD IS NOT NULL THEN 'DONE'
+                          WHEN s.SEQ = 1 OR s.PREV_ACT_CD = 'APPROVE' THEN 'WAIT'
+                          ELSE 'NONE'
+                     END AS STEP_STATE
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(COALESCE(s.PREV_TS, s.DRAFT_TS) AS DATE)
+                         AND c.CAL_DT <= COALESCE(CAST(s.ACT_TS AS DATE), STR_TO_DATE(:baseDt, '%Y-%m-%d'))) AS BIZ_DAYS
+                FROM STEPS s
+          ), DETAIL AS (
+              SELECT
+                     t.DOC_ID
+                   , t.DEPT_CD
+                   , t.DOC_TYPE
+                   , t.DRAFT_TS
+                   , t.SUBMIT_NO
+                   , t.LAST_SUBMIT_NO
+                   , t.SEQ
+                   , t.APPROVER_ID
+                   , t.ACTOR_ID
+                   , t.ACT_CD
+                   , t.START_TS
+                   , t.ACT_TS
+                   , t.STEP_STATE
+                   , CASE WHEN t.STEP_STATE = 'NONE' THEN NULL ELSE t.BIZ_DAYS END AS BIZ_DAYS
+                   , CASE WHEN t.STEP_STATE <> 'NONE' AND t.BIZ_DAYS > COALESCE(:slaDays, 2) THEN 'Y' ELSE 'N' END AS LATE_YN
+                FROM STATED t
+          ), DOCS AS (
+              SELECT
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+                   , MAX(x.LAST_SUBMIT_NO) AS SUBMIT_CNT
+                   , CASE
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND x.ACT_CD = 'REJECT' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                          WHEN SUM(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO AND (x.ACT_CD IS NULL OR x.ACT_CD <> 'APPROVE') THEN 1 ELSE 0 END) = 0 THEN 'DONE'
+                          ELSE 'IN_PROGRESS'
+                     END AS DOC_STATE
+                   , MAX(CASE WHEN x.SUBMIT_NO = x.LAST_SUBMIT_NO THEN x.LATE_YN END) AS LATE_YN
+                   , MAX(x.ACT_TS) AS LAST_ACT_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.DOC_ID
+                   , x.DEPT_CD
+                   , x.DOC_TYPE
+                   , x.DRAFT_TS
+          ), DONE_DAYS AS (
+              SELECT
+                     w.DOC_TYPE
+                   , w.DOC_ID
+                   , (SELECT
+                             COUNT(*)
+                        FROM WORK_CAL c
+                       WHERE c.WORK_YN = 1
+                         AND c.CAL_DT > CAST(w.DRAFT_TS AS DATE)
+                         AND c.CAL_DT <= CAST(w.LAST_ACT_TS AS DATE)) AS BIZ_DAYS
+                FROM DOCS w
+               WHERE w.DOC_STATE = 'DONE'
+          )
+          SELECT
+                 x.DOC_TYPE
+               , COUNT(*) AS DOC_CNT
+               , ROUND(AVG(x.BIZ_DAYS), 1) AS AVG_BIZ_DAYS
+               , MIN(x.BIZ_DAYS) AS MIN_BIZ_DAYS
+               , MAX(x.BIZ_DAYS) AS MAX_BIZ_DAYS
+            FROM DONE_DAYS x
+           GROUP BY
+                 x.DOC_TYPE
+           ORDER BY
+                 x.DOC_TYPE"""),
+      Map.entry("점검: 앞 순번이 안 끝났는데 뒤 순번이 처리된 결재",
+          """
+          -- [기준]
+          -- 1. 대상 문서: 기안 시각(DRAFT_TS)이 :fromDt ~ :toDt 안. 반려 뒤 다시 올리면 상신 회차(SUBMIT_NO)가 늘어난다.
+          -- 2. 단계 상태: 처리됨(ACT_CD 있음) / 대기(처리 안 됐고 첫 순번이거나 같은 회차 앞 순번이 승인) / 시작 전(그 밖, 시간 계산 안 함).
+          SELECT
+                 b.DOC_ID
+               , b.SUBMIT_NO
+               , b.SEQ
+               , b.ACT_CD
+               , b.ACT_TS
+               , a.SEQ AS PREV_SEQ
+               , a.ACT_CD AS PREV_ACT_CD
+            FROM APPR_LINE a
+               , APPR_LINE b
+           WHERE b.DOC_ID = a.DOC_ID
+             AND b.SUBMIT_NO = a.SUBMIT_NO
+             AND b.SEQ = a.SEQ + 1
+             AND b.ACT_CD IS NOT NULL
+             AND (a.ACT_CD IS NULL OR a.ACT_CD <> 'APPROVE')
+           ORDER BY
+                 b.DOC_ID
+               , b.SUBMIT_NO
+               , b.SEQ"""),
+      Map.entry("정전개 (기준일 유효 BOM · 손실률 · 팬텀 건너뜀)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH RECURSIVE TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     b.PARENT_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(CONCAT('/', b.PARENT_NO, '/', b.CHILD_NO, '/') AS CHAR(4000))
+                   , CAST(COALESCE(:qty, 1) * b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM ITEM r
+                   , BOM b
+                   , ITEM c
+               WHERE r.ITEM_NO = :topNo
+                 AND b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(CONCAT(t.PATH, b.CHILD_NO, '/') AS CHAR(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE CONCAT('%/', b.CHILD_NO, '/%')
+          )
+          SELECT
+                 t.LVL
+               , t.PARENT_NO
+               , t.ITEM_NO
+               , i.ITEM_NAME
+               , i.PROC_TYPE
+               , t.QTY_PER
+               , ROUND(t.REQ_QTY, 3) AS REQ_QTY
+               , t.PATH
+            FROM TREE t
+               , ITEM i
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND i.ITEM_TYPE <> 'PH'
+           ORDER BY
+                 t.PATH"""),
+      Map.entry("구매품 총소요량 (같은 품목은 경로를 합쳐서)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH RECURSIVE TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     b.PARENT_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(CONCAT('/', b.PARENT_NO, '/', b.CHILD_NO, '/') AS CHAR(4000))
+                   , CAST(COALESCE(:qty, 1) * b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM ITEM r
+                   , BOM b
+                   , ITEM c
+               WHERE r.ITEM_NO = :topNo
+                 AND b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(CONCAT(t.PATH, b.CHILD_NO, '/') AS CHAR(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE CONCAT('%/', b.CHILD_NO, '/%')
+          )
+          SELECT
+                 t.ITEM_NO
+               , i.ITEM_NAME
+               , COUNT(*) AS PATH_CNT
+               , ROUND(SUM(t.REQ_QTY), 3) AS TOTAL_REQ_QTY
+            FROM TREE t
+               , ITEM i
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND i.PROC_TYPE = 'BUY'
+           GROUP BY
+                 t.ITEM_NO
+               , i.ITEM_NAME
+           ORDER BY
+                 t.ITEM_NO"""),
+      Map.entry("생산 계획으로 부족 수량 (총소요 − 재고 − 발주 잔량)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          -- 6. 총소요 = 기간 생산 계획 합 기준 소요량. 부족 = 총소요 − 재고(STOCK_QTY) − 발주 잔량(OPEN_PO_QTY), 0 보다 큰 것만.
+          WITH RECURSIVE PLAN_SUM (ITEM_NO, PLAN_QTY) AS (
+              SELECT
+                     p.ITEM_NO
+                   , SUM(p.PLAN_QTY)
+                FROM PROD_PLAN p
+               WHERE p.PLAN_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+               GROUP BY
+                     p.ITEM_NO
+          ), TREE (ROOT_NO, LVL, PARENT_NO, ITEM_NO, QTY_PER, PATH, REQ_QTY) AS (
+              SELECT
+                     r.ITEM_NO
+                   , 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(CONCAT('/', b.PARENT_NO, '/', b.CHILD_NO, '/') AS CHAR(4000))
+                   , CAST(r.PLAN_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM PLAN_SUM r
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = r.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+               UNION ALL
+              SELECT
+                     t.ROOT_NO
+                   , t.LVL + 1
+                   , b.PARENT_NO
+                   , b.CHILD_NO
+                   , b.QTY_PER
+                   , CAST(CONCAT(t.PATH, b.CHILD_NO, '/') AS CHAR(4000))
+                   , CAST(t.REQ_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM TREE t
+                   , BOM b
+                   , ITEM c
+               WHERE b.PARENT_NO = t.ITEM_NO
+                 AND c.ITEM_NO = b.CHILD_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+                 AND t.LVL < 10
+                 AND t.PATH NOT LIKE CONCAT('%/', b.CHILD_NO, '/%')
+          )
+          SELECT
+                 t.ITEM_NO
+               , ROUND(SUM(t.REQ_QTY), 3) AS GROSS_QTY
+               , MAX(s.STOCK_QTY) AS STOCK_QTY
+               , MAX(s.OPEN_PO_QTY) AS OPEN_PO_QTY
+               , ROUND(SUM(t.REQ_QTY) - MAX(s.STOCK_QTY) - MAX(s.OPEN_PO_QTY), 3) AS SHORT_QTY
+            FROM TREE t
+               , ITEM i
+               , ITEM_STOCK s
+           WHERE i.ITEM_NO = t.ITEM_NO
+             AND s.ITEM_NO = t.ITEM_NO
+             AND i.PROC_TYPE = 'BUY'
+           GROUP BY
+                 t.ITEM_NO
+          HAVING SUM(t.REQ_QTY) - MAX(s.STOCK_QTY) - MAX(s.OPEN_PO_QTY) > 0
+           ORDER BY
+                 SHORT_QTY DESC
+               , t.ITEM_NO"""),
+      Map.entry("역전개 (이 부품이 들어가는 완제품까지, 기준일 유효)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          -- 2. 사용 중지 품목(ITEM.USE_YN = 0)은 자품목에서 빼고 그 아래로도 내려가지 않는다.
+          -- 3. 소요량 = 상위 소요량 × QTY_PER ÷ (1 − LOSS_RATE). 단계마다 소수 6자리로 맞춘다.
+          -- 4. 팬텀(ITEM_TYPE = 'PH')은 목록에 보이지 않지만 그 아래는 펼친다.
+          -- 5. 최대 10단계, 같은 경로에 이미 나온 품목이 다시 나오면(순환) 그 줄에서 멈춘다.
+          WITH RECURSIVE UP (LVL, ITEM_NO, PATH, PER_QTY) AS (
+              SELECT
+                     1
+                   , b.PARENT_NO
+                   , CAST(CONCAT('/', b.CHILD_NO, '/', b.PARENT_NO, '/') AS CHAR(4000))
+                   , CAST(b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM BOM b
+                   , ITEM c
+               WHERE b.CHILD_NO = :partNo
+                 AND c.ITEM_NO = b.PARENT_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+               UNION ALL
+              SELECT
+                     u.LVL + 1
+                   , b.PARENT_NO
+                   , CAST(CONCAT(u.PATH, b.PARENT_NO, '/') AS CHAR(4000))
+                   , CAST(u.PER_QTY * b.QTY_PER / (1 - b.LOSS_RATE) AS DECIMAL(18, 6))
+                FROM UP u
+                   , BOM b
+                   , ITEM c
+               WHERE b.CHILD_NO = u.ITEM_NO
+                 AND c.ITEM_NO = b.PARENT_NO
+                 AND c.USE_YN = 1
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+                 AND u.LVL < 10
+                 AND u.PATH NOT LIKE CONCAT('%/', b.PARENT_NO, '/%')
+          )
+          SELECT
+                 u.ITEM_NO AS TOP_NO
+               , i.ITEM_NAME
+               , u.LVL
+               , ROUND(u.PER_QTY, 3) AS QTY_PER_TOP
+               , u.PATH
+            FROM UP u
+               , ITEM i
+           WHERE i.ITEM_NO = u.ITEM_NO
+             AND NOT EXISTS (SELECT 1
+                               FROM BOM p
+                              WHERE p.CHILD_NO = u.ITEM_NO
+                                AND p.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                                AND (p.VALID_TO IS NULL OR p.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d')))
+           ORDER BY
+                 u.ITEM_NO
+               , u.PATH"""),
+      Map.entry("점검: 순환 BOM (A → B → A)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          WITH RECURSIVE WALK (START_NO, ITEM_NO, PATH, LVL) AS (
+              SELECT
+                     b.PARENT_NO
+                   , b.CHILD_NO
+                   , CAST(CONCAT('/', b.PARENT_NO, '/', b.CHILD_NO, '/') AS CHAR(4000))
+                   , 1
+                FROM BOM b
+               WHERE b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+               UNION ALL
+              SELECT
+                     w.START_NO
+                   , b.CHILD_NO
+                   , CAST(CONCAT(w.PATH, b.CHILD_NO, '/') AS CHAR(4000))
+                   , w.LVL + 1
+                FROM WALK w
+                   , BOM b
+               WHERE b.PARENT_NO = w.ITEM_NO
+                 AND b.VALID_FROM <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (b.VALID_TO IS NULL OR b.VALID_TO > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+                 AND w.LVL < 20
+                 AND w.ITEM_NO <> w.START_NO
+          )
+          SELECT DISTINCT
+                 w.START_NO
+               , w.PATH
+            FROM WALK w
+           WHERE w.ITEM_NO = w.START_NO
+           ORDER BY
+                 w.START_NO"""),
+      Map.entry("점검: 같은 부모 · 자식의 효력 기간이 겹친 BOM 줄",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)에 유효한 BOM 줄만: VALID_FROM <= 기준일 < VALID_TO (VALID_TO 가 비면 끝없음).
+          SELECT
+                 a.PARENT_NO
+               , a.CHILD_NO
+               , a.QTY_PER AS A_QTY_PER
+               , a.VALID_FROM AS A_FROM
+               , a.VALID_TO AS A_TO
+               , b.QTY_PER AS B_QTY_PER
+               , b.VALID_FROM AS B_FROM
+               , b.VALID_TO AS B_TO
+            FROM BOM a
+               , BOM b
+           WHERE b.PARENT_NO = a.PARENT_NO
+             AND b.CHILD_NO = a.CHILD_NO
+             AND b.VALID_FROM > a.VALID_FROM
+             AND (a.VALID_TO IS NULL OR a.VALID_TO > b.VALID_FROM)
+           ORDER BY
+                 a.PARENT_NO
+               , a.CHILD_NO"""),
+      Map.entry("발주 줄 매칭 판정 상세 (팝업)",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO
+               , x.ITEM_NO
+               , x.PO_QTY
+               , x.NET_GR_QTY
+               , x.INV_QTY
+               , x.PO_PRICE
+               , x.INV_PRICE
+               , x.PRICE_DIFF_PCT
+               , x.DIFF_AMT
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:judge IS NULL OR x.JUDGE = :judge)
+             AND (:supplierId IS NULL OR x.SUPPLIER_ID = :supplierId)
+           ORDER BY
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO"""),
+      Map.entry("협력사별 매칭 요약 (+ 합계 줄)",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.SUPPLIER_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) AS MATCH_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NOT_INVOICED' THEN 1 ELSE 0 END) AS NOT_INVOICED_CNT
+               , SUM(CASE WHEN x.JUDGE = 'QTY_OVER' THEN 1 ELSE 0 END) AS QTY_OVER_CNT
+               , SUM(CASE WHEN x.JUDGE = 'PRICE_DIFF' THEN 1 ELSE 0 END) AS PRICE_DIFF_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NO_GR' THEN 1 ELSE 0 END) AS NO_GR_CNT
+               , SUM(CASE WHEN x.JUDGE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.JUDGE <> 'WAIT' THEN 1 ELSE 0 END), 0), 1) AS MATCH_PCT
+               , SUM(CASE WHEN x.JUDGE IN ('QTY_OVER', 'PRICE_DIFF', 'NO_GR') THEN x.DIFF_AMT ELSE 0 END) AS DIFF_AMT
+            FROM DETAIL x
+           GROUP BY
+                 x.SUPPLIER_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) AS MATCH_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NOT_INVOICED' THEN 1 ELSE 0 END) AS NOT_INVOICED_CNT
+               , SUM(CASE WHEN x.JUDGE = 'QTY_OVER' THEN 1 ELSE 0 END) AS QTY_OVER_CNT
+               , SUM(CASE WHEN x.JUDGE = 'PRICE_DIFF' THEN 1 ELSE 0 END) AS PRICE_DIFF_CNT
+               , SUM(CASE WHEN x.JUDGE = 'NO_GR' THEN 1 ELSE 0 END) AS NO_GR_CNT
+               , SUM(CASE WHEN x.JUDGE = 'WAIT' THEN 1 ELSE 0 END) AS WAIT_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.JUDGE = 'MATCH' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.JUDGE <> 'WAIT' THEN 1 ELSE 0 END), 0), 1) AS MATCH_PCT
+               , SUM(CASE WHEN x.JUDGE IN ('QTY_OVER', 'PRICE_DIFF', 'NO_GR') THEN x.DIFF_AMT ELSE 0 END) AS DIFF_AMT
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      Map.entry("미매입 입고 나이 (협력사 × 0~30 · 31~60 · 61~90 · 90일 넘음, 금액)",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , COUNT(*) AS LINE_CNT
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 0 AND 30 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_000_030
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 31 AND 60 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_031_060
+               , SUM(CASE WHEN x.UNINVOICED_DAYS BETWEEN 61 AND 90 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_061_090
+               , SUM(CASE WHEN x.UNINVOICED_DAYS > 90 THEN (x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE ELSE 0 END) AS AMT_091_OVER
+               , SUM((x.NET_GR_QTY - x.INV_QTY) * x.PO_PRICE) AS TOTAL_AMT
+            FROM DETAIL x
+           WHERE x.JUDGE = 'NOT_INVOICED'
+           GROUP BY
+                 x.SUPPLIER_ID
+           ORDER BY
+                 TOTAL_AMT DESC
+               , x.SUPPLIER_ID"""),
+      Map.entry("점검: 반품이 입고보다 많거나 발주보다 많이 들어온 줄",
+          """
+          -- [기준]
+          -- 1. 대상: 발주일(PO_DT)이 :fromDt ~ :toDt 인 발주 줄. 입고 · 매입은 기준일(:baseDt)까지 것만.
+          -- 2. 순입고 = 입고(GR_TYPE = 'IN') 합 − 반품(RETURN) 합.
+          -- 3. 매입은 전기된 것(INV_STATUS = 'POSTED')만, 취소 송장은 뺀다. 매입 단가 = 매입 금액 합 ÷ 매입 수량 합(가중 평균).
+          -- 4. 판정(위에서부터 먼저 맞는 것): 발주만(입고 · 매입 없음) WAIT / 입고 없이 매입 NO_GR / 매입 수량 > 순입고 QTY_OVER /
+          --    매입 수량 < 순입고 NOT_INVOICED(미매입) / 단가 차이율 절댓값 > :priceTol %(비우면 2) PRICE_DIFF / 그 밖 MATCH.
+          -- 5. 차이 금액 = 매입 금액 − 순입고 × 발주 단가. 미매입 나이 = 기준일 − 마지막 입고일.
+          WITH GR_SUM AS (
+              SELECT
+                     g.PO_NO
+                   , g.LINE_NO
+                   , SUM(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_QTY ELSE 0 END) AS IN_QTY
+                   , SUM(CASE WHEN g.GR_TYPE = 'RETURN' THEN g.GR_QTY ELSE 0 END) AS RETURN_QTY
+                   , MAX(CASE WHEN g.GR_TYPE = 'IN' THEN g.GR_DT END) AS LAST_GR_DT
+                FROM GR_HIST g
+               WHERE g.GR_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     g.PO_NO
+                   , g.LINE_NO
+          ), INV_SUM AS (
+              SELECT
+                     v.PO_NO
+                   , v.LINE_NO
+                   , SUM(v.INV_QTY) AS INV_QTY
+                   , SUM(v.INV_QTY * v.INV_PRICE) AS INV_AMT
+                FROM AP_INVOICE v
+               WHERE v.INV_STATUS = 'POSTED'
+                 AND v.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     v.PO_NO
+                   , v.LINE_NO
+          ), LINE AS (
+              SELECT
+                     p.SUPPLIER_ID
+                   , p.PO_NO
+                   , p.LINE_NO
+                   , p.ITEM_NO
+                   , p.PO_DT
+                   , p.PO_QTY
+                   , p.PO_PRICE
+                   , COALESCE(g.IN_QTY, 0) - COALESCE(g.RETURN_QTY, 0) AS NET_GR_QTY
+                   , COALESCE(g.RETURN_QTY, 0) AS RETURN_QTY
+                   , g.LAST_GR_DT
+                   , COALESCE(v.INV_QTY, 0) AS INV_QTY
+                   , COALESCE(v.INV_AMT, 0) AS INV_AMT
+                   , ROUND(v.INV_AMT / NULLIF(v.INV_QTY, 0), 2) AS INV_PRICE
+                FROM PO_LINE p
+            LEFT JOIN GR_SUM g
+              ON p.PO_NO = g.PO_NO
+                   AND p.LINE_NO = g.LINE_NO
+            LEFT JOIN INV_SUM v
+              ON p.PO_NO = v.PO_NO
+                   AND p.LINE_NO = v.LINE_NO
+               WHERE p.PO_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DETAIL AS (
+              SELECT
+                     l.SUPPLIER_ID
+                   , l.PO_NO
+                   , l.LINE_NO
+                   , l.ITEM_NO
+                   , l.PO_DT
+                   , l.PO_QTY
+                   , l.PO_PRICE
+                   , l.NET_GR_QTY
+                   , l.RETURN_QTY
+                   , l.LAST_GR_DT
+                   , l.INV_QTY
+                   , l.INV_PRICE
+                   , l.INV_AMT - l.NET_GR_QTY * l.PO_PRICE AS DIFF_AMT
+                   , ROUND(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE, 2) AS PRICE_DIFF_PCT
+                   , CASE
+                          WHEN l.NET_GR_QTY = 0 AND l.INV_QTY = 0 THEN 'WAIT'
+                          WHEN l.NET_GR_QTY <= 0 THEN 'NO_GR'
+                          WHEN l.INV_QTY > l.NET_GR_QTY THEN 'QTY_OVER'
+                          WHEN l.INV_QTY < l.NET_GR_QTY THEN 'NOT_INVOICED'
+                          WHEN ABS(100.0 * (l.INV_PRICE - l.PO_PRICE) / l.PO_PRICE) > COALESCE(:priceTol, 2) THEN 'PRICE_DIFF'
+                          ELSE 'MATCH'
+                     END AS JUDGE
+                   , CASE WHEN l.INV_QTY < l.NET_GR_QTY THEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), l.LAST_GR_DT) END AS UNINVOICED_DAYS
+                FROM LINE l
+          )
+          SELECT
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO
+               , x.PO_QTY
+               , x.NET_GR_QTY
+               , x.RETURN_QTY
+               , CASE WHEN x.NET_GR_QTY < 0 THEN '반품 > 입고' ELSE '발주보다 많이 입고' END AS ISSUE
+            FROM DETAIL x
+           WHERE x.NET_GR_QTY < 0
+              OR x.NET_GR_QTY > x.PO_QTY
+           ORDER BY
+                 x.SUPPLIER_ID
+               , x.PO_NO
+               , x.LINE_NO"""),
+      Map.entry("설비 · 일자별 OEE (상세)",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          WITH DOWN_SUM AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , SUM(ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.START_TS, p.PLAN_START_TS), LEAST(w.END_TS, p.PLAN_END_TS)) / 60, 2)) AS DOWN_MIN
+                FROM EQ_PLAN p
+                   , EQ_DOWN w
+               WHERE w.EQUIP_ID = p.EQUIP_ID
+                 AND w.PLANNED_YN = 0
+                 AND w.START_TS < p.PLAN_END_TS
+                 AND w.END_TS > p.PLAN_START_TS
+               GROUP BY
+                     p.EQUIP_ID
+                   , p.WORK_DT
+          ), OUT_SUM AS (
+              SELECT
+                     r.EQUIP_ID
+                   , r.WORK_DT
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(r.NG_QTY) AS NG_QTY
+                   , SUM((r.GOOD_QTY + r.NG_QTY) * c.STD_CT_SEC) AS STD_SEC
+                FROM EQ_RESULT r
+                   , ITEM_CT c
+               WHERE c.ITEM_NO = r.ITEM_NO
+               GROUP BY
+                     r.EQUIP_ID
+                   , r.WORK_DT
+          ), DAYS AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , ROUND(TIMESTAMPDIFF(SECOND, p.PLAN_START_TS, p.PLAN_END_TS) / 60, 2) - p.PLANNED_STOP_MIN AS AVAIL_MIN
+                   , COALESCE(m.DOWN_MIN, 0) AS DOWN_MIN
+                   , COALESCE(o.GOOD_QTY, 0) AS GOOD_QTY
+                   , COALESCE(o.NG_QTY, 0) AS NG_QTY
+                   , COALESCE(o.STD_SEC, 0) AS STD_SEC
+                FROM EQ_PLAN p
+            LEFT JOIN DOWN_SUM m
+              ON p.EQUIP_ID = m.EQUIP_ID
+                   AND p.WORK_DT = m.WORK_DT
+            LEFT JOIN OUT_SUM o
+              ON p.EQUIP_ID = o.EQUIP_ID
+                   AND p.WORK_DT = o.WORK_DT
+               WHERE p.WORK_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          )
+          SELECT
+                 x.EQUIP_ID
+               , x.WORK_DT
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+           WHERE (:equipId IS NULL OR x.EQUIP_ID = :equipId)
+           GROUP BY
+                 x.EQUIP_ID
+               , x.WORK_DT
+           ORDER BY
+                 x.EQUIP_ID
+               , x.WORK_DT"""),
+      Map.entry("설비별 기간 OEE (+ 전체 줄, 시간 가중)",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          WITH DOWN_SUM AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , SUM(ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.START_TS, p.PLAN_START_TS), LEAST(w.END_TS, p.PLAN_END_TS)) / 60, 2)) AS DOWN_MIN
+                FROM EQ_PLAN p
+                   , EQ_DOWN w
+               WHERE w.EQUIP_ID = p.EQUIP_ID
+                 AND w.PLANNED_YN = 0
+                 AND w.START_TS < p.PLAN_END_TS
+                 AND w.END_TS > p.PLAN_START_TS
+               GROUP BY
+                     p.EQUIP_ID
+                   , p.WORK_DT
+          ), OUT_SUM AS (
+              SELECT
+                     r.EQUIP_ID
+                   , r.WORK_DT
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(r.NG_QTY) AS NG_QTY
+                   , SUM((r.GOOD_QTY + r.NG_QTY) * c.STD_CT_SEC) AS STD_SEC
+                FROM EQ_RESULT r
+                   , ITEM_CT c
+               WHERE c.ITEM_NO = r.ITEM_NO
+               GROUP BY
+                     r.EQUIP_ID
+                   , r.WORK_DT
+          ), DAYS AS (
+              SELECT
+                     p.EQUIP_ID
+                   , p.WORK_DT
+                   , ROUND(TIMESTAMPDIFF(SECOND, p.PLAN_START_TS, p.PLAN_END_TS) / 60, 2) - p.PLANNED_STOP_MIN AS AVAIL_MIN
+                   , COALESCE(m.DOWN_MIN, 0) AS DOWN_MIN
+                   , COALESCE(o.GOOD_QTY, 0) AS GOOD_QTY
+                   , COALESCE(o.NG_QTY, 0) AS NG_QTY
+                   , COALESCE(o.STD_SEC, 0) AS STD_SEC
+                FROM EQ_PLAN p
+            LEFT JOIN DOWN_SUM m
+              ON p.EQUIP_ID = m.EQUIP_ID
+                   AND p.WORK_DT = m.WORK_DT
+            LEFT JOIN OUT_SUM o
+              ON p.EQUIP_ID = o.EQUIP_ID
+                   AND p.WORK_DT = o.WORK_DT
+               WHERE p.WORK_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.EQUIP_ID
+               , COUNT(*) AS DAY_CNT
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+           GROUP BY
+                 x.EQUIP_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '전체'
+               , COUNT(*)
+               , SUM(x.AVAIL_MIN) AS AVAIL_MIN
+               , SUM(x.DOWN_MIN) AS DOWN_MIN
+               , SUM(x.GOOD_QTY) AS GOOD_QTY
+               , SUM(x.NG_QTY) AS NG_QTY
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0), 1) AS AVAILABILITY_PCT
+               , ROUND(100.0 * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)), 1) AS PERFORMANCE_PCT
+               , ROUND(100.0 * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS QUALITY_PCT
+               , ROUND(100.0 * (SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)) / NULLIF(SUM(x.AVAIL_MIN), 0) * LEAST(1, COALESCE(SUM(x.STD_SEC) / 60 / NULLIF((SUM(x.AVAIL_MIN) - SUM(x.DOWN_MIN)), 0), 0)) * SUM(x.GOOD_QTY) / NULLIF(SUM(x.GOOD_QTY) + SUM(x.NG_QTY), 0), 1) AS OEE_PCT
+            FROM DAYS x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      Map.entry("비가동 사유 순위 (계획 시간과 겹친 분만, 설비 × 사유)",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          -- 4. 가용률 = (가능 − 비가동) ÷ 가능. 성능 = Σ(표준 사이클초 × (양품 + 불량)) ÷ 60 ÷ (가능 − 비가동), 100% 를 넘으면 100%, 실가동이 0 이면 0.
+          --    품질 = 양품 ÷ (양품 + 불량). OEE = 가용률 × 성능 × 품질.
+          -- 5. 여러 날 · 여러 설비 합계는 분 · 수량을 먼저 더한 뒤 비율을 낸다(날마다 낸 비율을 평균하지 않는다).
+          SELECT
+                 w.REASON_NM
+               , w.EQUIP_ID
+               , COUNT(*) AS DOWN_CNT
+               , SUM(ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.START_TS, p.PLAN_START_TS), LEAST(w.END_TS, p.PLAN_END_TS)) / 60, 2)) AS DOWN_MIN
+               , RANK() OVER (ORDER BY SUM(ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.START_TS, p.PLAN_START_TS), LEAST(w.END_TS, p.PLAN_END_TS)) / 60, 2)) DESC) AS MIN_RANK
+            FROM EQ_PLAN p
+               , EQ_DOWN w
+           WHERE w.EQUIP_ID = p.EQUIP_ID
+             AND w.PLANNED_YN = 0
+             AND w.START_TS < p.PLAN_END_TS
+             AND w.END_TS > p.PLAN_START_TS
+             AND p.WORK_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+           GROUP BY
+                 w.REASON_NM
+               , w.EQUIP_ID
+           ORDER BY
+                 MIN_RANK
+               , w.REASON_NM
+               , w.EQUIP_ID"""),
+      Map.entry("점검: 같은 설비 비가동 기록끼리 겹친 것",
+          """
+          -- [기준]
+          -- 1. 대상: 근무일(WORK_DT)이 :fromDt ~ :toDt 이고 설비 계획(EQ_PLAN)이 있는 날.
+          -- 2. 가동 가능 시간(분) = 계획 시작 ~ 끝 − 계획 정지(PLANNED_STOP_MIN). 비가동 기록 중 계획 정지(PLANNED_YN = 1, 점심 등)는
+          --    이미 PLANNED_STOP_MIN 에 들어 있으므로 다시 빼지 않는다.
+          -- 3. 비가동(분) = 계획 외 비가동(PLANNED_YN = 0) 중 그날 계획 시간과 겹친 부분만(앞뒤를 계획 시간으로 자름).
+          SELECT
+                 a.EQUIP_ID
+               , a.START_TS AS A_START_TS
+               , a.END_TS AS A_END_TS
+               , a.REASON_NM AS A_REASON
+               , b.START_TS AS B_START_TS
+               , b.END_TS AS B_END_TS
+               , b.REASON_NM AS B_REASON
+               , ROUND(TIMESTAMPDIFF(SECOND, b.START_TS, LEAST(a.END_TS, b.END_TS)) / 60, 2) AS OVERLAP_MIN
+            FROM EQ_DOWN a
+               , EQ_DOWN b
+           WHERE b.EQUIP_ID = a.EQUIP_ID
+             AND a.PLANNED_YN = 0
+             AND b.PLANNED_YN = 0
+             AND (b.START_TS > a.START_TS OR (b.START_TS = a.START_TS AND b.END_TS > a.END_TS))
+             AND b.START_TS < a.END_TS
+           ORDER BY
+                 a.EQUIP_ID
+               , a.START_TS
+               , b.START_TS"""),
+      Map.entry("청구별 잔액 · 연체 상세 (팝업)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+            LEFT JOIN RCPT_SUM r
+              ON i.CUST_ID = r.CUST_ID
+                   AND i.CORP_CD = r.CORP_CD
+                   AND i.CUR_CD = r.CUR_CD
+               WHERE 1 = 1
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+            LEFT JOIN FX_NOW f
+              ON p.CUR_CD = f.CUR_CD
+               WHERE p.AMT - p.PAID_AMT > 0
+          )
+          SELECT
+                 x.CORP_CD
+               , x.CUST_ID
+               , x.INV_NO
+               , x.CUR_CD
+               , x.INV_DT
+               , x.DUE_DT
+               , x.AMT
+               , x.PAID_AMT
+               , x.BAL_AMT
+               , x.BAL_KRW
+               , x.OVERDUE_DAYS
+               , x.AGE_BUCKET
+            FROM DETAIL x
+           WHERE (:custId IS NULL OR x.CUST_ID = :custId)
+             AND (:bucket IS NULL OR x.AGE_BUCKET = :bucket)
+           ORDER BY
+                 x.CORP_CD
+               , x.CUST_ID
+               , x.DUE_DT
+               , x.INV_NO"""),
+      Map.entry("고객별 연령 가로표 (원화, + 합계 줄)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+            LEFT JOIN RCPT_SUM r
+              ON i.CUST_ID = r.CUST_ID
+                   AND i.CORP_CD = r.CORP_CD
+                   AND i.CUR_CD = r.CUR_CD
+               WHERE 1 = 1
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+            LEFT JOIN FX_NOW f
+              ON p.CUR_CD = f.CUR_CD
+               WHERE p.AMT - p.PAID_AMT > 0
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.CORP_CD
+               , x.CUST_ID
+               , COUNT(*) AS INV_CNT
+               , SUM(CASE WHEN x.AGE_BUCKET = 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS NOT_DUE_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D001_030' THEN x.BAL_KRW ELSE 0 END) AS D001_030_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D031_060' THEN x.BAL_KRW ELSE 0 END) AS D031_060_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D061_090' THEN x.BAL_KRW ELSE 0 END) AS D061_090_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) AS D091_OVER_KRW
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+            FROM DETAIL x
+           GROUP BY
+                 x.CORP_CD
+               , x.CUST_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , NULL
+               , COUNT(*) AS INV_CNT
+               , SUM(CASE WHEN x.AGE_BUCKET = 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS NOT_DUE_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D001_030' THEN x.BAL_KRW ELSE 0 END) AS D001_030_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D031_060' THEN x.BAL_KRW ELSE 0 END) AS D031_060_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D061_090' THEN x.BAL_KRW ELSE 0 END) AS D061_090_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) AS D091_OVER_KRW
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2
+               , 3"""),
+      Map.entry("법인별 연체 비중 막대 (만기 지남 · 90일 넘음)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          -- 3. 잔액 = 청구 금액 − 나눠 받은 수금. 잔액 0 인 청구는 뺀다.
+          -- 4. 연체일 = 기준일 − 만기일. 구간: 만기 전 · 1~30 · 31~60 · 61~90 · 90일 넘음.
+          -- 5. 원화 환산 = 잔액 × 기준일 또는 그 전 가장 최근 환율(FX_RATE). KRW 는 1. 환율이 없으면 원화 금액은 비운다.
+          -- 6. 수금이 청구보다 많아 남는 돈은 선수금이다(점검 예제).
+          WITH RCPT_SUM AS (
+              SELECT
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+                   , SUM(r.AMT) AS RCPT_AMT
+                FROM AR_RECEIPT r
+               WHERE r.RCPT_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+               GROUP BY
+                     r.CUST_ID
+                   , r.CORP_CD
+                   , r.CUR_CD
+          ), INV_CUM AS (
+              SELECT
+                     v.INV_NO
+                   , v.CUST_ID
+                   , v.CORP_CD
+                   , v.CUR_CD
+                   , v.INV_DT
+                   , v.DUE_DT
+                   , v.AMT
+                   , SUM(v.AMT) OVER (PARTITION BY v.CUST_ID, v.CORP_CD, v.CUR_CD ORDER BY v.DUE_DT, v.INV_NO ROWS UNBOUNDED PRECEDING) AS CUM_AMT
+                FROM AR_INVOICE v
+               WHERE v.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+          ), PAID AS (
+              SELECT
+                     i.INV_NO
+                   , i.CUST_ID
+                   , i.CORP_CD
+                   , i.CUR_CD
+                   , i.INV_DT
+                   , i.DUE_DT
+                   , i.AMT
+                   , LEAST(i.AMT, GREATEST(0, COALESCE(r.RCPT_AMT, 0) - (i.CUM_AMT - i.AMT))) AS PAID_AMT
+                FROM INV_CUM i
+            LEFT JOIN RCPT_SUM r
+              ON i.CUST_ID = r.CUST_ID
+                   AND i.CORP_CD = r.CORP_CD
+                   AND i.CUR_CD = r.CUR_CD
+               WHERE 1 = 1
+          ), FX_NOW AS (
+              SELECT
+                     f.CUR_CD
+                   , f.RATE
+                FROM FX_RATE f
+               WHERE f.RATE_DT = (SELECT
+                                         MAX(g.RATE_DT)
+                                    FROM FX_RATE g
+                                   WHERE g.CUR_CD = f.CUR_CD
+                                     AND g.RATE_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+          ), DETAIL AS (
+              SELECT
+                     p.CORP_CD
+                   , p.CUST_ID
+                   , p.INV_NO
+                   , p.CUR_CD
+                   , p.INV_DT
+                   , p.DUE_DT
+                   , p.AMT
+                   , p.PAID_AMT
+                   , p.AMT - p.PAID_AMT AS BAL_AMT
+                   , ROUND((p.AMT - p.PAID_AMT) * CASE WHEN p.CUR_CD = 'KRW' THEN 1 ELSE f.RATE END, 0) AS BAL_KRW
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) AS OVERDUE_DAYS
+                   , CASE
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 0 THEN 'NOT_DUE'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 30 THEN 'D001_030'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 60 THEN 'D031_060'
+                          WHEN DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), p.DUE_DT) <= 90 THEN 'D061_090'
+                          ELSE 'D091_OVER'
+                     END AS AGE_BUCKET
+                FROM PAID p
+            LEFT JOIN FX_NOW f
+              ON p.CUR_CD = f.CUR_CD
+               WHERE p.AMT - p.PAID_AMT > 0
+          )
+          SELECT
+                 x.CORP_CD
+               , SUM(x.BAL_KRW) AS TOTAL_KRW
+               , SUM(CASE WHEN x.AGE_BUCKET <> 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) AS OVERDUE_KRW
+               , ROUND(100.0 * SUM(CASE WHEN x.AGE_BUCKET <> 'NOT_DUE' THEN x.BAL_KRW ELSE 0 END) / NULLIF(SUM(x.BAL_KRW), 0), 1) AS OVERDUE_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.AGE_BUCKET = 'D091_OVER' THEN x.BAL_KRW ELSE 0 END) / NULLIF(SUM(x.BAL_KRW), 0), 1) AS OVER_90_PCT
+            FROM DETAIL x
+           GROUP BY
+                 x.CORP_CD
+           ORDER BY
+                 x.CORP_CD"""),
+      Map.entry("점검: 수금이 청구보다 많은 고객 (선수금)",
+          """
+          -- [기준]
+          -- 1. 기준일(:baseDt)까지 발행한 청구(INV_DT <= 기준일)와 받은 수금(RCPT_DT <= 기준일)만.
+          -- 2. 수금은 고객 + 법인 + 통화마다 모아, 만기일이 이른 청구부터 갚은 것으로 나눈다(같은 만기는 청구번호 순). 개별 지정 매칭은 없다.
+          SELECT
+                 r.CORP_CD
+               , r.CUST_ID
+               , r.CUR_CD
+               , r.RCPT_AMT
+               , COALESCE(i.INV_AMT, 0) AS INV_AMT
+               , r.RCPT_AMT - COALESCE(i.INV_AMT, 0) AS ADVANCE_AMT
+            FROM (SELECT
+                         x.CUST_ID
+                       , x.CORP_CD
+                       , x.CUR_CD
+                       , SUM(x.AMT) AS RCPT_AMT
+                    FROM AR_RECEIPT x
+                   WHERE x.RCPT_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                   GROUP BY
+                         x.CUST_ID
+                       , x.CORP_CD
+                       , x.CUR_CD) r
+            LEFT JOIN (SELECT
+                         y.CUST_ID
+                       , y.CORP_CD
+                       , y.CUR_CD
+                       , SUM(y.AMT) AS INV_AMT
+                    FROM AR_INVOICE y
+                   WHERE y.INV_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                   GROUP BY
+                         y.CUST_ID
+                       , y.CORP_CD
+                       , y.CUR_CD) i
+              ON i.CUST_ID = r.CUST_ID
+             AND i.CORP_CD = r.CORP_CD
+             AND i.CUR_CD = r.CUR_CD
+           WHERE r.RCPT_AMT > COALESCE(i.INV_AMT, 0)
+           ORDER BY
+                 ADVANCE_AMT DESC
+               , r.CUST_ID"""),
+      Map.entry("일별 근무 시간 상세 (출퇴근 · 휴게 · 야간 · 휴일 · 휴가)",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) AS STAY_MIN
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2)
+                     - CASE WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 480 THEN 60 WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 22 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 30 HOUR))) / 60, 2))
+                        + GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 0 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 6 HOUR))) / 60, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , (x.WORK_DT - INTERVAL WEEKDAY(x.WORK_DT) DAY) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          )
+          SELECT
+                 x.DEPT_CD
+               , x.EMP_ID
+               , x.EMP_NAME
+               , x.WORK_DT
+               , x.IN_TS
+               , x.OUT_TS
+               , CASE WHEN x.NO_OUT = 1 THEN '퇴근 누락' END AS NOTE
+               , x.WORK_MIN
+               , x.NIGHT_MIN
+               , x.HOLIDAY_MIN
+               , x.LEAVE_MIN
+            FROM DETAIL x
+           WHERE (:empId IS NULL OR x.EMP_ID = :empId)
+           ORDER BY
+                 x.EMP_ID
+               , x.WORK_DT"""),
+      Map.entry("주별 합계와 52시간 넘은 주",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) AS STAY_MIN
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2)
+                     - CASE WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 480 THEN 60 WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 22 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 30 HOUR))) / 60, 2))
+                        + GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 0 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 6 HOUR))) / 60, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , (x.WORK_DT - INTERVAL WEEKDAY(x.WORK_DT) DAY) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          ), WEEKS AS (
+              SELECT
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+                   , SUM(x.WORK_MIN) AS WORK_MIN
+                   , SUM(x.LEAVE_MIN) AS LEAVE_MIN
+                   , SUM(x.WORK_MIN + x.LEAVE_MIN) AS TOTAL_MIN
+                   , SUM(x.NIGHT_MIN) AS NIGHT_MIN
+                   , SUM(x.HOLIDAY_MIN) AS HOLIDAY_MIN
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+          )
+          SELECT
+                 w.DEPT_CD
+               , w.EMP_ID
+               , w.EMP_NAME
+               , w.WEEK_START
+               , ROUND(w.WORK_MIN / 60, 1) AS WORK_HOURS
+               , ROUND(w.LEAVE_MIN / 60, 1) AS LEAVE_HOURS
+               , ROUND(w.TOTAL_MIN / 60, 1) AS TOTAL_HOURS
+               , GREATEST(0, w.TOTAL_MIN - 3120) AS OVER_MIN
+               , ROUND(w.NIGHT_MIN / 60, 1) AS NIGHT_HOURS
+               , ROUND(w.HOLIDAY_MIN / 60, 1) AS HOLIDAY_HOURS
+            FROM WEEKS w
+           WHERE (COALESCE(:overOnly, 'N') <> 'Y' OR w.TOTAL_MIN > 3120)
+           ORDER BY
+                 w.EMP_ID
+               , w.WEEK_START"""),
+      Map.entry("부서별 근태 요약 (평균 근무 · 52시간 초과 인원 · 야간 · 휴일)",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          -- 3. 체류 = 퇴근 − 출근. 휴게는 체류 8시간 이상이면 60분, 4시간 이상이면 30분을 뺀다. 근무 = 체류 − 휴게.
+          -- 4. 야간(퇴근이 있는 날만) = 22시 ~ 다음 날 6시(그날 0시 ~ 6시 포함)와 겹친 분. 휴일 근무 = 영업일 달력(WORK_CAL)에서 WORK_YN = 0 인 날의 근무.
+          -- 5. 휴가 인정: 영업일의 FULL 은 480분, AM · PM 은 240분을 근무로 인정해 더한다.
+          -- 6. 주는 월요일 시작. 주 합계(근무 + 휴가 인정)가 52시간(3,120분)을 넘으면 초과.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) AS STAY_MIN
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2)
+                     - CASE WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 480 THEN 60 WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 22 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 30 HOUR))) / 60, 2))
+                        + GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 0 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 6 HOUR))) / 60, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , (x.WORK_DT - INTERVAL WEEKDAY(x.WORK_DT) DAY) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          ), WEEKS AS (
+              SELECT
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+                   , SUM(x.WORK_MIN) AS WORK_MIN
+                   , SUM(x.LEAVE_MIN) AS LEAVE_MIN
+                   , SUM(x.WORK_MIN + x.LEAVE_MIN) AS TOTAL_MIN
+                   , SUM(x.NIGHT_MIN) AS NIGHT_MIN
+                   , SUM(x.HOLIDAY_MIN) AS HOLIDAY_MIN
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+                   , x.EMP_ID
+                   , x.EMP_NAME
+                   , x.WEEK_START
+          ), PER_DEPT AS (
+              SELECT
+                     x.DEPT_CD
+                   , COUNT(DISTINCT x.EMP_ID) AS EMP_CNT
+                   , ROUND(SUM(CASE WHEN x.NO_OUT = 0 AND x.WORK_MIN > 0 THEN x.WORK_MIN END) / 60
+                           / NULLIF(SUM(CASE WHEN x.NO_OUT = 0 AND x.WORK_MIN > 0 THEN 1 ELSE 0 END), 0), 1) AS AVG_DAY_HOURS
+                   , ROUND(SUM(x.NIGHT_MIN) / 60, 1) AS NIGHT_HOURS
+                   , ROUND(SUM(x.HOLIDAY_MIN) / 60, 1) AS HOLIDAY_HOURS
+                   , SUM(x.NO_OUT) AS NO_OUT_CNT
+                FROM DETAIL x
+               GROUP BY
+                     x.DEPT_CD
+          ), OVER_EMP AS (
+              SELECT
+                     w.DEPT_CD
+                   , COUNT(DISTINCT w.EMP_ID) AS OVER_52_EMP_CNT
+                FROM WEEKS w
+               WHERE w.TOTAL_MIN > 3120
+               GROUP BY
+                     w.DEPT_CD
+          )
+          SELECT
+                 p.DEPT_CD
+               , p.EMP_CNT
+               , p.AVG_DAY_HOURS
+               , COALESCE(o.OVER_52_EMP_CNT, 0) AS OVER_52_EMP_CNT
+               , p.NIGHT_HOURS
+               , p.HOLIDAY_HOURS
+               , p.NO_OUT_CNT
+            FROM PER_DEPT p
+            LEFT JOIN OVER_EMP o
+              ON o.DEPT_CD = p.DEPT_CD
+           ORDER BY
+                 p.DEPT_CD"""),
+      Map.entry("점검: 퇴근 누락 · 출근을 두 번 찍은 날",
+          """
+          -- [기준]
+          -- 1. 근무일 = 기록 시각에서 :dayCutHour 시간(비우면 6)을 뺀 날짜. 새벽 퇴근은 전날 근무로 본다. 대상은 근무일 :fromDt ~ :toDt.
+          -- 2. 출근 = 그 근무일 첫 출근(IN), 퇴근 = 마지막 퇴근(OUT). 퇴근이 없으면 근무 시간을 세지 않고 퇴근 누락으로 센다.
+          WITH DAY_LOG AS (
+              SELECT
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR) AS WORK_DT
+                   , MIN(CASE WHEN l.IO_CD = 'IN' THEN l.LOG_TS END) AS IN_TS
+                   , MAX(CASE WHEN l.IO_CD = 'OUT' THEN l.LOG_TS END) AS OUT_TS
+                   , SUM(CASE WHEN l.IO_CD = 'IN' THEN 1 ELSE 0 END) AS IN_CNT
+                FROM ATTEND_LOG l
+               GROUP BY
+                     l.EMP_ID
+                   , DATE(l.LOG_TS - INTERVAL COALESCE(:dayCutHour, 6) HOUR)
+          ), WORKED AS (
+              SELECT
+                     w.EMP_ID
+                   , w.WORK_DT
+                   , w.IN_TS
+                   , w.OUT_TS
+                   , w.IN_CNT
+                   , CASE WHEN w.OUT_TS IS NULL THEN 1 ELSE 0 END AS NO_OUT
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) AS STAY_MIN
+                   , ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2)
+                     - CASE WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 480 THEN 60 WHEN ROUND(TIMESTAMPDIFF(SECOND, w.IN_TS, w.OUT_TS) / 60, 2) >= 240 THEN 30 ELSE 0 END AS WORK_MIN
+                   , CASE WHEN w.OUT_TS IS NOT NULL AND w.IN_TS IS NOT NULL THEN GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 22 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 30 HOUR))) / 60, 2))
+                        + GREATEST(0, ROUND(TIMESTAMPDIFF(SECOND, GREATEST(w.IN_TS, (w.WORK_DT + INTERVAL 0 HOUR)), LEAST(w.OUT_TS, (w.WORK_DT + INTERVAL 6 HOUR))) / 60, 2)) END AS NIGHT_MIN
+                FROM DAY_LOG w
+               WHERE w.WORK_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), DAYS AS (
+              SELECT
+                     u.EMP_ID
+                   , u.WORK_DT
+                   , MAX(u.IN_TS) AS IN_TS
+                   , MAX(u.OUT_TS) AS OUT_TS
+                   , MAX(u.NO_OUT) AS NO_OUT
+                   , MAX(u.IN_CNT) AS IN_CNT
+                   , SUM(COALESCE(u.WORK_MIN, 0)) AS WORK_MIN
+                   , SUM(COALESCE(u.NIGHT_MIN, 0)) AS NIGHT_MIN
+                   , SUM(u.LEAVE_MIN) AS LEAVE_MIN
+                FROM (SELECT
+                             w.EMP_ID
+                           , w.WORK_DT
+                           , w.IN_TS
+                           , w.OUT_TS
+                           , w.NO_OUT
+                           , w.IN_CNT
+                           , w.WORK_MIN
+                           , w.NIGHT_MIN
+                           , 0 AS LEAVE_MIN
+                        FROM WORKED w
+                       UNION ALL
+                      SELECT
+                             v.EMP_ID
+                           , v.LEAVE_DT
+                           , NULL
+                           , NULL
+                           , 0
+                           , 0
+                           , 0
+                           , 0
+                           , CASE WHEN v.LEAVE_TYPE = 'FULL' THEN 480 ELSE 240 END
+                        FROM EMP_LEAVE v
+                           , WORK_CAL c
+                       WHERE c.CAL_DT = v.LEAVE_DT
+                         AND c.WORK_YN = 1
+                         AND v.LEAVE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')) u
+               GROUP BY
+                     u.EMP_ID
+                   , u.WORK_DT
+          ), DETAIL AS (
+              SELECT
+                     e.DEPT_CD
+                   , x.EMP_ID
+                   , e.EMP_NAME
+                   , x.WORK_DT
+                   , (x.WORK_DT - INTERVAL WEEKDAY(x.WORK_DT) DAY) AS WEEK_START
+                   , x.IN_TS
+                   , x.OUT_TS
+                   , x.NO_OUT
+                   , x.IN_CNT
+                   , x.WORK_MIN
+                   , x.NIGHT_MIN
+                   , CASE WHEN c.WORK_YN = 0 THEN x.WORK_MIN ELSE 0 END AS HOLIDAY_MIN
+                   , x.LEAVE_MIN
+                FROM DAYS x
+                   , EMP e
+                   , WORK_CAL c
+               WHERE e.EMP_ID = x.EMP_ID
+                 AND c.CAL_DT = x.WORK_DT
+          )
+          SELECT
+                 x.DEPT_CD
+               , x.EMP_ID
+               , x.EMP_NAME
+               , x.WORK_DT
+               , x.IN_TS
+               , x.IN_CNT
+               , CASE WHEN x.NO_OUT = 1 THEN '퇴근 누락' ELSE '출근 두 번' END AS ISSUE
+            FROM DETAIL x
+           WHERE x.NO_OUT = 1
+              OR x.IN_CNT > 1
+           ORDER BY
+                 x.EMP_ID
+               , x.WORK_DT"""),
+      Map.entry("매출 귀속 상세 (어느 담당자 실적인지, 팝업)",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , DATE_FORMAT(s.SALE_DT, '%Y-%m') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                LEFT JOIN CUST_OWNER o
+                  ON o.CUST_ID = k.CUST_ID
+                 AND o.FROM_DT <= k.SALE_DT
+                 AND (o.TO_DT IS NULL OR o.TO_DT >= k.SALE_DT)
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          )
+          SELECT
+                 a.YM
+               , a.EMP_ID
+               , a.CUST_ID
+               , a.SALE_NO
+               , a.SALE_DT
+               , ROUND(a.NET_KRW, 0) AS NET_KRW
+            FROM ATTR a
+           WHERE a.YM BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m'))
+             AND (:empId IS NULL OR a.EMP_ID = :empId)
+             AND (:ym IS NULL OR a.YM = :ym)
+           ORDER BY
+                 a.YM
+               , a.EMP_ID
+               , a.SALE_DT
+               , a.SALE_NO"""),
+      Map.entry("담당자 · 월별 목표 대비 실적 (월 · 누계 달성률, 전년 같은 달)",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , DATE_FORMAT(s.SALE_DT, '%Y-%m') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                LEFT JOIN CUST_OWNER o
+                  ON o.CUST_ID = k.CUST_ID
+                 AND o.FROM_DT <= k.SALE_DT
+                 AND (o.TO_DT IS NULL OR o.TO_DT >= k.SALE_DT)
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          ), GRID AS (
+              SELECT
+                     t.EMP_ID
+                   , t.YM
+                   , t.TARGET_AMT
+                   , COALESCE(m.NET_KRW, 0) AS NET_KRW
+                   , p.NET_KRW AS PREV_YEAR_KRW
+                   , SUM(t.TARGET_AMT) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_TARGET
+                   , SUM(COALESCE(m.NET_KRW, 0)) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_KRW
+                FROM SALES_TARGET t
+            LEFT JOIN MONTHLY m
+              ON t.EMP_ID = m.EMP_ID
+                   AND t.YM = m.YM
+            LEFT JOIN MONTHLY p
+              ON t.EMP_ID = p.EMP_ID
+                   AND DATE_FORMAT(STR_TO_DATE(CONCAT(t.YM, '-01'), '%Y-%m-%d') - INTERVAL 1 YEAR, '%Y-%m') = p.YM
+               WHERE 1 = 1
+          )
+          SELECT
+                 g.EMP_ID
+               , g.YM
+               , g.TARGET_AMT
+               , ROUND(g.NET_KRW, 0) AS NET_KRW
+               , ROUND(100.0 * g.NET_KRW / NULLIF(g.TARGET_AMT, 0), 1) AS ACHIEVE_PCT
+               , ROUND(100.0 * g.YTD_KRW / NULLIF(g.YTD_TARGET, 0), 1) AS YTD_ACHIEVE_PCT
+               , ROUND(g.PREV_YEAR_KRW, 0) AS PREV_YEAR_KRW
+               , ROUND(100.0 * (g.NET_KRW - g.PREV_YEAR_KRW) / NULLIF(ABS(g.PREV_YEAR_KRW), 0), 1) AS YOY_PCT
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m'))
+           ORDER BY
+                 g.EMP_ID
+               , g.YM"""),
+      Map.entry("담당자별 기간 달성률 막대 (+ 전체 줄)",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          -- 5. 달성률 = 순매출 ÷ 목표(SALES_TARGET). 누계는 그해 1월부터 그 달까지 더한 순매출 ÷ 누계 목표.
+          WITH SALE_KRW AS (
+              SELECT
+                     s.SALE_NO
+                   , s.CUST_ID
+                   , s.SALE_DT
+                   , DATE_FORMAT(s.SALE_DT, '%Y-%m') AS YM
+                   , CASE WHEN s.SALE_TYPE = 'RETURN' THEN -1 ELSE 1 END * s.AMT
+                     * CASE WHEN s.CUR_CD = 'KRW' THEN 1
+                            ELSE (SELECT
+                                         f.RATE
+                                    FROM FX_RATE f
+                                   WHERE f.CUR_CD = s.CUR_CD
+                                     AND f.RATE_DT = (SELECT
+                                                             MAX(g.RATE_DT)
+                                                        FROM FX_RATE g
+                                                       WHERE g.CUR_CD = s.CUR_CD
+                                                         AND g.RATE_DT <= s.SALE_DT))
+                       END AS NET_KRW
+                FROM SALES s
+          ), OWNED AS (
+              SELECT
+                     k.SALE_NO
+                   , k.CUST_ID
+                   , k.SALE_DT
+                   , k.YM
+                   , k.NET_KRW
+                   , o.EMP_ID
+                   , ROW_NUMBER() OVER (PARTITION BY k.SALE_NO ORDER BY o.FROM_DT DESC) AS RN
+                FROM SALE_KRW k
+                LEFT JOIN CUST_OWNER o
+                  ON o.CUST_ID = k.CUST_ID
+                 AND o.FROM_DT <= k.SALE_DT
+                 AND (o.TO_DT IS NULL OR o.TO_DT >= k.SALE_DT)
+          ), ATTR AS (
+              SELECT
+                     w.SALE_NO
+                   , w.CUST_ID
+                   , w.SALE_DT
+                   , w.YM
+                   , w.NET_KRW
+                   , w.EMP_ID
+                FROM OWNED w
+               WHERE w.RN = 1
+          ), MONTHLY AS (
+              SELECT
+                     a.EMP_ID
+                   , a.YM
+                   , SUM(a.NET_KRW) AS NET_KRW
+                FROM ATTR a
+               GROUP BY
+                     a.EMP_ID
+                   , a.YM
+          ), GRID AS (
+              SELECT
+                     t.EMP_ID
+                   , t.YM
+                   , t.TARGET_AMT
+                   , COALESCE(m.NET_KRW, 0) AS NET_KRW
+                   , p.NET_KRW AS PREV_YEAR_KRW
+                   , SUM(t.TARGET_AMT) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_TARGET
+                   , SUM(COALESCE(m.NET_KRW, 0)) OVER (PARTITION BY t.EMP_ID, SUBSTR(t.YM, 1, 4) ORDER BY t.YM) AS YTD_KRW
+                FROM SALES_TARGET t
+            LEFT JOIN MONTHLY m
+              ON t.EMP_ID = m.EMP_ID
+                   AND t.YM = m.YM
+            LEFT JOIN MONTHLY p
+              ON t.EMP_ID = p.EMP_ID
+                   AND DATE_FORMAT(STR_TO_DATE(CONCAT(t.YM, '-01'), '%Y-%m-%d') - INTERVAL 1 YEAR, '%Y-%m') = p.YM
+               WHERE 1 = 1
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , g.EMP_ID
+               , SUM(g.TARGET_AMT) AS TARGET_AMT
+               , ROUND(SUM(g.NET_KRW), 0) AS NET_KRW
+               , ROUND(100.0 * SUM(g.NET_KRW) / NULLIF(SUM(g.TARGET_AMT), 0), 1) AS ACHIEVE_PCT
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m'))
+           GROUP BY
+                 g.EMP_ID
+           UNION ALL
+          SELECT
+                 'SUM'
+               , NULL
+               , SUM(g.TARGET_AMT)
+               , ROUND(SUM(g.NET_KRW), 0)
+               , ROUND(100.0 * SUM(g.NET_KRW) / NULLIF(SUM(g.TARGET_AMT), 0), 1)
+            FROM GRID g
+           WHERE g.YM BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m'))
+          HAVING COUNT(*) > 0
+           UNION ALL
+          SELECT
+                 'NO_OWNER'
+               , NULL
+               , NULL
+               , ROUND(SUM(m.NET_KRW), 0)
+               , NULL
+            FROM MONTHLY m
+           WHERE m.EMP_ID IS NULL
+             AND m.YM BETWEEN COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')) AND COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m'))
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      Map.entry("점검: 고객 담당 기간이 겹치거나 비는 곳",
+          """
+          -- [기준]
+          -- 1. 대상 달: 매출일(SALE_DT)의 'YYYY-MM' 이 :fromYm ~ :toYm. 전년 같은 달 실적도 함께 본다.
+          -- 2. 반품(SALE_TYPE = 'RETURN')은 음수로 빼서 순매출로 센다.
+          -- 3. 원화 = 금액 × 매출일 환율. 그날 환율이 없으면(주말 · 휴일) 그 전 가장 최근 환율. KRW 는 1.
+          -- 4. 실적 귀속: 매출일에 그 고객을 맡고 있던 담당자(CUST_OWNER: FROM_DT <= 매출일, TO_DT 가 비었거나 >= 매출일).
+          --    담당 기간이 겹치면 나중에 시작한 담당자 한 사람에게만. 담당자가 없으면 EMP_ID 가 빈 미지정 실적.
+          SELECT
+                 x.CUST_ID
+               , x.EMP_ID
+               , x.FROM_DT
+               , x.TO_DT
+               , x.NEXT_EMP_ID
+               , x.NEXT_FROM_DT
+               , CASE WHEN x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT THEN '겹침' ELSE '빈 기간' END AS ISSUE
+            FROM (SELECT
+                         o.CUST_ID
+                       , o.EMP_ID
+                       , o.FROM_DT
+                       , o.TO_DT
+                       , LEAD(o.EMP_ID) OVER (PARTITION BY o.CUST_ID ORDER BY o.FROM_DT) AS NEXT_EMP_ID
+                       , LEAD(o.FROM_DT) OVER (PARTITION BY o.CUST_ID ORDER BY o.FROM_DT) AS NEXT_FROM_DT
+                    FROM CUST_OWNER o) x
+           WHERE x.NEXT_FROM_DT IS NOT NULL
+             AND (x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT OR DATEDIFF(x.NEXT_FROM_DT, x.TO_DT) > 1)
+           ORDER BY
+                 x.CUST_ID
+               , x.FROM_DT"""),
+      Map.entry("작업지시 진행 상세 (완성 · 진행률 · 판정, 팝업)",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          )
+          SELECT
+                 x.LINE_CD
+               , x.WO_NO
+               , x.ITEM_NO
+               , x.PLAN_QTY
+               , x.DONE_QTY
+               , x.PROGRESS_PCT
+               , x.LAST_REPORTED_SEQ
+               , x.DUE_DT
+               , x.WO_STATUS
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:lineCd IS NULL OR x.LINE_CD = :lineCd)
+             AND (:judge IS NULL OR x.JUDGE = :judge)
+           ORDER BY
+                 x.LINE_CD
+               , x.DUE_DT
+               , x.WO_NO"""),
+      Map.entry("라인별 지시 요약 (완료 · 지연 · 진행, 계획 대비 완성률, + 합계)",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          )
+          SELECT
+                 'ROW' AS ROW_KIND
+               , x.LINE_CD
+               , COUNT(*) AS WO_CNT
+               , SUM(CASE WHEN x.JUDGE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(x.PLAN_QTY) AS PLAN_QTY
+               , SUM(x.DONE_QTY) AS DONE_QTY
+               , ROUND(100.0 * SUM(x.DONE_QTY) / NULLIF(SUM(x.PLAN_QTY), 0), 1) AS DONE_PCT
+            FROM DETAIL x
+           GROUP BY
+                 x.LINE_CD
+           UNION ALL
+          SELECT
+                 'SUM'
+               , '합계'
+               , COUNT(*) AS WO_CNT
+               , SUM(CASE WHEN x.JUDGE = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'LATE' THEN 1 ELSE 0 END) AS LATE_CNT
+               , SUM(CASE WHEN x.JUDGE = 'IN_PROGRESS' THEN 1 ELSE 0 END) AS IN_PROGRESS_CNT
+               , SUM(x.PLAN_QTY) AS PLAN_QTY
+               , SUM(x.DONE_QTY) AS DONE_QTY
+               , ROUND(100.0 * SUM(x.DONE_QTY) / NULLIF(SUM(x.PLAN_QTY), 0), 1) AS DONE_PCT
+            FROM DETAIL x
+          HAVING COUNT(*) > 0
+           ORDER BY
+                 1 DESC
+               , 2"""),
+      Map.entry("라인 · 품목 · 공정별 첫 통과 수율과 직행률",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          ), OPER_YIELD AS (
+              SELECT
+                     s.LINE_CD
+                   , s.ITEM_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+                   , SUM(s.FIRST_GOOD_QTY) AS FIRST_GOOD_QTY
+                   , SUM(s.NG_QTY) AS NG_QTY
+                   , 1.0000000000 * SUM(s.FIRST_GOOD_QTY) / NULLIF(SUM(s.FIRST_GOOD_QTY) + SUM(s.NG_QTY), 0) AS YIELD_RATE
+                FROM OP_SUM s
+               WHERE s.FIRST_GOOD_QTY IS NOT NULL
+               GROUP BY
+                     s.LINE_CD
+                   , s.ITEM_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+          )
+          SELECT
+                 y.LINE_CD
+               , y.ITEM_NO
+               , y.OPER_CD
+               , y.FIRST_GOOD_QTY
+               , y.NG_QTY
+               , ROUND(100.0 * y.FIRST_GOOD_QTY / NULLIF(y.FIRST_GOOD_QTY + y.NG_QTY, 0), 2) AS YIELD_PCT
+               , ROUND(100.0 * CASE WHEN MIN(y.YIELD_RATE) OVER (PARTITION BY y.LINE_CD, y.ITEM_NO) = 0 THEN 0
+                                    ELSE EXP(SUM(LN(CASE WHEN y.YIELD_RATE > 0 THEN y.YIELD_RATE END)) OVER (PARTITION BY y.LINE_CD, y.ITEM_NO))
+                               END, 2) AS RTY_PCT
+            FROM OPER_YIELD y
+           ORDER BY
+                 y.LINE_CD
+               , y.ITEM_NO
+               , y.OPER_SEQ"""),
+      Map.entry("점검: 뒤 공정 양품이 앞 공정보다 많은 지시",
+          """
+          -- [기준]
+          -- 1. 대상: 취소(WO_STATUS = 'CANCEL') 아닌 작업지시 중 납기(DUE_DT)가 :fromDt ~ :toDt.
+          -- 2. 공정 양품 = 그 공정 실적의 GOOD_QTY 합(재작업으로 살린 수량 포함). 불량은 첫 실적(REWORK_YN = 0)의 NG_QTY 만 센다.
+          -- 3. 완성 수량 = 공정 순서(WO_OPER)상 마지막 공정의 양품. 진행률 = 완성 ÷ 계획.
+          -- 4. 판정: 완료 = 완성 >= 계획이거나 지시 마감(CLOSED) / 지연 = 완료 아니고 납기 < 기준일(:baseDt) / 진행.
+          -- 5. 공정 첫 통과 수율 = 첫 실적 양품 ÷ (첫 실적 양품 + 불량). 직행률 = 실적 있는 공정 수율의 곱(하나라도 0 이면 0).
+          WITH OP_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+                   , SUM(r.GOOD_QTY) AS GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.GOOD_QTY END) AS FIRST_GOOD_QTY
+                   , SUM(CASE WHEN r.REWORK_YN = 0 THEN r.NG_QTY END) AS NG_QTY
+                   , MAX(o.OPER_SEQ) OVER (PARTITION BY w.WO_NO) AS LAST_SEQ
+                FROM WORK_ORDER w
+            JOIN WO_OPER o
+              ON o.WO_NO = w.WO_NO
+            LEFT JOIN WO_REPORT r
+              ON o.WO_NO = r.WO_NO
+                   AND o.OPER_SEQ = r.OPER_SEQ
+               WHERE w.WO_STATUS <> 'CANCEL'
+                 AND w.DUE_DT BETWEEN STR_TO_DATE(:fromDt, '%Y-%m-%d') AND STR_TO_DATE(:toDt, '%Y-%m-%d')
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , o.OPER_SEQ
+                   , o.OPER_CD
+          ), WO_SUM AS (
+              SELECT
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+                   , SUM(CASE WHEN s.OPER_SEQ = s.LAST_SEQ THEN COALESCE(s.GOOD_QTY, 0) ELSE 0 END) AS DONE_QTY
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_CD END) AS ANY_OPER_CD
+                   , MAX(CASE WHEN s.GOOD_QTY IS NOT NULL THEN s.OPER_SEQ END) AS LAST_REPORTED_SEQ
+                FROM WORK_ORDER w
+                   , OP_SUM s
+               WHERE s.WO_NO = w.WO_NO
+               GROUP BY
+                     w.LINE_CD
+                   , w.ITEM_NO
+                   , w.WO_NO
+                   , w.PLAN_QTY
+                   , w.DUE_DT
+                   , w.WO_STATUS
+          ), DETAIL AS (
+              SELECT
+                     x.LINE_CD
+                   , x.ITEM_NO
+                   , x.WO_NO
+                   , x.PLAN_QTY
+                   , x.DUE_DT
+                   , x.WO_STATUS
+                   , x.DONE_QTY
+                   , x.LAST_REPORTED_SEQ
+                   , ROUND(100.0 * x.DONE_QTY / x.PLAN_QTY, 1) AS PROGRESS_PCT
+                   , CASE
+                          WHEN x.DONE_QTY >= x.PLAN_QTY OR x.WO_STATUS = 'CLOSED' THEN 'DONE'
+                          WHEN x.DUE_DT < STR_TO_DATE(:baseDt, '%Y-%m-%d') THEN 'LATE'
+                          ELSE 'IN_PROGRESS'
+                     END AS JUDGE
+                FROM WO_SUM x
+          ), OP_PREV AS (
+              SELECT
+                     s.LINE_CD
+                   , s.WO_NO
+                   , s.OPER_SEQ
+                   , s.OPER_CD
+                   , s.GOOD_QTY
+                   , LAG(s.OPER_CD) OVER (PARTITION BY s.WO_NO ORDER BY s.OPER_SEQ) AS PREV_OPER_CD
+                   , LAG(s.GOOD_QTY) OVER (PARTITION BY s.WO_NO ORDER BY s.OPER_SEQ) AS PREV_GOOD_QTY
+                FROM OP_SUM s
+          )
+          SELECT
+                 p.LINE_CD
+               , p.WO_NO
+               , p.PREV_OPER_CD
+               , p.PREV_GOOD_QTY
+               , p.OPER_CD
+               , p.GOOD_QTY
+               , p.GOOD_QTY - COALESCE(p.PREV_GOOD_QTY, 0) AS OVER_QTY
+            FROM OP_PREV p
+           WHERE p.PREV_OPER_CD IS NOT NULL
+             AND p.GOOD_QTY > COALESCE(p.PREV_GOOD_QTY, 0)
+           ORDER BY
+                 p.LINE_CD
+               , p.WO_NO
+               , p.OPER_SEQ"""),
+      Map.entry("월말 부서별 재직 인원 (월 × 부서)",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH RECURSIVE MONTHS (M_START) AS (
+              SELECT
+                     STR_TO_DATE(CONCAT(COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d')
+               UNION ALL
+              SELECT
+                     (m.M_START + INTERVAL 1 MONTH)
+                FROM MONTHS m
+               WHERE (m.M_START + INTERVAL 1 MONTH) <= STR_TO_DATE(CONCAT(COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d')
+          ), MON AS (
+              SELECT
+                     m.M_START
+                   , ((m.M_START + INTERVAL 1 MONTH) - INTERVAL 1 DAY) AS M_END
+                   , (m.M_START - INTERVAL 1 DAY) AS PREV_END
+                FROM MONTHS m
+          ), EMPS AS (
+              SELECT
+                     e.EMP_ID
+                   , e.HIRE_DT
+                   , e.RETIRE_DT
+                FROM EMP_MASTER e
+               WHERE (:empType IS NULL OR e.EMP_TYPE = :empType)
+          ), AT_END AS (
+              SELECT
+                     m.M_START
+                   , e.EMP_ID
+                   , COALESCE(a.DEPT_CD, '미발령') AS DEPT_CD
+                   , ROW_NUMBER() OVER (PARTITION BY m.M_START, e.EMP_ID ORDER BY a.FROM_DT DESC) AS RN
+                FROM MON m
+            JOIN EMPS e
+              ON e.HIRE_DT <= m.M_END
+             AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.M_END)
+            LEFT JOIN EMP_ASSIGN a
+              ON a.EMP_ID = e.EMP_ID
+             AND a.FROM_DT <= m.M_END
+             AND (a.TO_DT IS NULL OR a.TO_DT >= m.M_END)
+          )
+          SELECT
+                 DATE_FORMAT(x.M_START, '%Y-%m') AS YM
+               , x.DEPT_CD
+               , COUNT(*) AS HEAD_CNT
+            FROM AT_END x
+           WHERE x.RN = 1
+           GROUP BY
+                 x.M_START
+               , x.DEPT_CD
+           ORDER BY
+                 x.M_START
+               , x.DEPT_CD"""),
+      Map.entry("월별 입사 · 퇴사 · 퇴사율 (+ 연 환산 이직률)",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH RECURSIVE MONTHS (M_START) AS (
+              SELECT
+                     STR_TO_DATE(CONCAT(COALESCE(:fromYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d')
+               UNION ALL
+              SELECT
+                     (m.M_START + INTERVAL 1 MONTH)
+                FROM MONTHS m
+               WHERE (m.M_START + INTERVAL 1 MONTH) <= STR_TO_DATE(CONCAT(COALESCE(:toYm, DATE_FORMAT(CURRENT_DATE, '%Y-%m')), '-01'), '%Y-%m-%d')
+          ), MON AS (
+              SELECT
+                     m.M_START
+                   , ((m.M_START + INTERVAL 1 MONTH) - INTERVAL 1 DAY) AS M_END
+                   , (m.M_START - INTERVAL 1 DAY) AS PREV_END
+                FROM MONTHS m
+          ), EMPS AS (
+              SELECT
+                     e.EMP_ID
+                   , e.HIRE_DT
+                   , e.RETIRE_DT
+                FROM EMP_MASTER e
+               WHERE (:empType IS NULL OR e.EMP_TYPE = :empType)
+          ), PER_MON AS (
+              SELECT
+                     m.M_START
+                   , SUM(CASE WHEN e.HIRE_DT <= m.PREV_END AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.PREV_END) THEN 1 ELSE 0 END) AS START_CNT
+                   , SUM(CASE WHEN e.HIRE_DT <= m.M_END AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > m.M_END) THEN 1 ELSE 0 END) AS END_CNT
+                   , SUM(CASE WHEN e.HIRE_DT BETWEEN m.M_START AND m.M_END THEN 1 ELSE 0 END) AS HIRE_CNT
+                   , SUM(CASE WHEN e.RETIRE_DT BETWEEN m.M_START AND m.M_END THEN 1 ELSE 0 END) AS RETIRE_CNT
+                FROM MON m
+                   , EMPS e
+               GROUP BY
+                     m.M_START
+          )
+          SELECT
+                 DATE_FORMAT(p.M_START, '%Y-%m') AS YM
+               , p.START_CNT
+               , p.HIRE_CNT
+               , p.RETIRE_CNT
+               , p.END_CNT
+               , ROUND(100.0 * p.RETIRE_CNT / NULLIF(p.START_CNT, 0), 2) AS RETIRE_PCT
+            FROM PER_MON p
+           UNION ALL
+          SELECT
+                 '연 환산'
+               , NULL
+               , SUM(p.HIRE_CNT)
+               , SUM(p.RETIRE_CNT)
+               , NULL
+               , ROUND(100.0 * SUM(p.RETIRE_CNT) / NULLIF(AVG(p.END_CNT), 0) * 12 / COUNT(*), 2)
+            FROM PER_MON p
+           ORDER BY
+                 1"""),
+      Map.entry("부서별 근속 구간 (기준일 재직자)",
+          """
+          -- [기준]
+          -- 1. 대상: 기준일(:baseDt)에 재직 중인 사람. 근속 = (기준일 − 입사일) ÷ 365 년.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          -- 4. 퇴사율 = 그 달 퇴사 ÷ 월초 인원(전월 말 재직). 연 환산 이직률 = 기간 퇴사 합 ÷ 평균 월말 인원 × 12 ÷ 달 수.
+          -- 5. 고용 형태 :empType(REG · CONT)를 비우면 전체.
+          WITH CUR_DEPT AS (
+              SELECT
+                     a.EMP_ID
+                   , a.DEPT_CD
+                   , ROW_NUMBER() OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT DESC) AS RN
+                FROM EMP_ASSIGN a
+               WHERE a.FROM_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (a.TO_DT IS NULL OR a.TO_DT >= STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+          ), CUR AS (
+              SELECT
+                     COALESCE(c.DEPT_CD, '미발령') AS DEPT_CD
+                   , DATEDIFF(STR_TO_DATE(:baseDt, '%Y-%m-%d'), e.HIRE_DT) / 365.0 AS YRS
+                FROM EMP_MASTER e
+            LEFT JOIN CUR_DEPT c
+              ON c.EMP_ID = e.EMP_ID
+             AND c.RN = 1
+           WHERE e.HIRE_DT <= STR_TO_DATE(:baseDt, '%Y-%m-%d')
+                 AND (e.RETIRE_DT IS NULL OR e.RETIRE_DT > STR_TO_DATE(:baseDt, '%Y-%m-%d'))
+                 AND (:empType IS NULL OR e.EMP_TYPE = :empType)
+          )
+          SELECT
+                 x.DEPT_CD
+               , COUNT(*) AS HEAD_CNT
+               , SUM(CASE WHEN x.YRS < 1 THEN 1 ELSE 0 END) AS Y00_01
+               , SUM(CASE WHEN x.YRS >= 1 AND x.YRS < 3 THEN 1 ELSE 0 END) AS Y01_03
+               , SUM(CASE WHEN x.YRS >= 3 AND x.YRS < 5 THEN 1 ELSE 0 END) AS Y03_05
+               , SUM(CASE WHEN x.YRS >= 5 AND x.YRS < 10 THEN 1 ELSE 0 END) AS Y05_10
+               , SUM(CASE WHEN x.YRS >= 10 THEN 1 ELSE 0 END) AS Y10_OVER
+               , ROUND(AVG(x.YRS), 1) AS AVG_YRS
+            FROM CUR x
+           GROUP BY
+                 x.DEPT_CD
+           ORDER BY
+                 x.DEPT_CD"""),
+      Map.entry("점검: 발령이 겹치거나 빈 재직 기간",
+          """
+          -- [기준]
+          -- 1. 대상 달: :fromYm ~ :toYm(비우면 이번 달). 월말 = 그 달 마지막 날.
+          -- 2. 월말 재직 = 입사일(HIRE_DT) <= 월말 이고 퇴사일(RETIRE_DT, 그날부터 재직 아님)이 비었거나 월말보다 뒤.
+          -- 3. 월말 부서 = 월말에 유효한 발령(EMP_ASSIGN: FROM_DT <= 월말, TO_DT 가 비었거나 >= 월말). 겹치면 나중에 시작한 발령,
+          --    없으면 '미발령'.
+          SELECT
+                 x.EMP_ID
+               , x.DEPT_CD
+               , x.FROM_DT
+               , x.TO_DT
+               , x.NEXT_DEPT_CD
+               , x.NEXT_FROM_DT
+               , CASE WHEN x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT THEN '겹침' ELSE '빈 기간' END AS ISSUE
+            FROM (SELECT
+                         a.EMP_ID
+                       , a.DEPT_CD
+                       , a.FROM_DT
+                       , a.TO_DT
+                       , LEAD(a.DEPT_CD) OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT) AS NEXT_DEPT_CD
+                       , LEAD(a.FROM_DT) OVER (PARTITION BY a.EMP_ID ORDER BY a.FROM_DT) AS NEXT_FROM_DT
+                    FROM EMP_ASSIGN a) x
+           WHERE x.NEXT_FROM_DT IS NOT NULL
+             AND (x.TO_DT IS NULL OR x.TO_DT >= x.NEXT_FROM_DT OR DATEDIFF(x.NEXT_FROM_DT, x.TO_DT) > 1)
+           ORDER BY
+                 x.EMP_ID
+               , x.FROM_DT"""),
+      Map.entry("클레임 단계 판정 상세 (팝업)",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + INTERVAL s.LIMIT_DAYS DAY AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+            JOIN CLAIM_SLA s
+              ON s.SEVERITY = c.SEVERITY
+            LEFT JOIN CLAIM_STEP t
+              ON c.CLAIM_NO = t.CLAIM_NO
+                   AND s.STEP_CD = t.STEP_CD
+               WHERE c.RCV_TS >= STR_TO_DATE(:fromDt, '%Y-%m-%d')
+                 AND c.RCV_TS < (STR_TO_DATE(:toDt, '%Y-%m-%d') + INTERVAL 1 DAY)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (STR_TO_DATE(:baseDt, '%Y-%m-%d') + INTERVAL 1 DAY) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          )
+          SELECT
+                 x.CLAIM_NO
+               , x.SEVERITY
+               , x.CUST_ID
+               , x.PART_NO
+               , x.STEP_CD
+               , x.RCV_TS
+               , x.DUE_TS
+               , x.DONE_TS
+               , x.JUDGE
+            FROM DETAIL x
+           WHERE (:severity IS NULL OR x.SEVERITY = :severity)
+             AND (:stepCd IS NULL OR x.STEP_CD = :stepCd)
+             AND (:judge IS NULL OR x.JUDGE = :judge)
+           ORDER BY
+                 x.CLAIM_NO
+               , x.DUE_TS"""),
+      Map.entry("심각도 × 단계 기한 준수율 가로표 (+ 지금 넘긴 건수)",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + INTERVAL s.LIMIT_DAYS DAY AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+            JOIN CLAIM_SLA s
+              ON s.SEVERITY = c.SEVERITY
+            LEFT JOIN CLAIM_STEP t
+              ON c.CLAIM_NO = t.CLAIM_NO
+                   AND s.STEP_CD = t.STEP_CD
+               WHERE c.RCV_TS >= STR_TO_DATE(:fromDt, '%Y-%m-%d')
+                 AND c.RCV_TS < (STR_TO_DATE(:toDt, '%Y-%m-%d') + INTERVAL 1 DAY)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (STR_TO_DATE(:baseDt, '%Y-%m-%d') + INTERVAL 1 DAY) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          )
+          SELECT
+                 x.SEVERITY
+               , COUNT(DISTINCT x.CLAIM_NO) AS CLAIM_CNT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CONTAIN' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CONTAIN' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CONTAIN_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CAUSE' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CAUSE' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CAUSE_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'ACTION' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'ACTION' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS ACTION_PCT
+               , ROUND(100.0 * SUM(CASE WHEN x.STEP_CD = 'CLOSE' AND x.JUDGE = 'OK' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN x.STEP_CD = 'CLOSE' AND x.JUDGE <> 'OPEN' THEN 1 ELSE 0 END), 0), 1) AS CLOSE_PCT
+               , SUM(CASE WHEN x.JUDGE = 'OVERDUE' THEN 1 ELSE 0 END) AS OVERDUE_STEP_CNT
+            FROM DETAIL x
+           GROUP BY
+                 x.SEVERITY
+           ORDER BY
+                 x.SEVERITY"""),
+      Map.entry("재발 클레임 (같은 고객 · 품번, 종결 뒤 90일 안 재접수)",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          -- 5. 재발 = 같은 고객 + 품번에서 앞 클레임 종결 뒤 90일 안에 새로 접수된 클레임.
+          WITH STEPS AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.SEVERITY
+                   , c.RCV_TS
+                   , s.STEP_CD
+                   , c.RCV_TS + INTERVAL s.LIMIT_DAYS DAY AS DUE_TS
+                   , t.DONE_TS
+                FROM CLAIM c
+            JOIN CLAIM_SLA s
+              ON s.SEVERITY = c.SEVERITY
+            LEFT JOIN CLAIM_STEP t
+              ON c.CLAIM_NO = t.CLAIM_NO
+                   AND s.STEP_CD = t.STEP_CD
+               WHERE c.RCV_TS >= STR_TO_DATE(:fromDt, '%Y-%m-%d')
+                 AND c.RCV_TS < (STR_TO_DATE(:toDt, '%Y-%m-%d') + INTERVAL 1 DAY)
+          ), DETAIL AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.SEVERITY
+                   , x.RCV_TS
+                   , x.STEP_CD
+                   , x.DUE_TS
+                   , x.DONE_TS
+                   , CASE
+                          WHEN x.DONE_TS IS NOT NULL AND x.DONE_TS <= x.DUE_TS THEN 'OK'
+                          WHEN x.DONE_TS IS NOT NULL THEN 'LATE'
+                          WHEN x.DUE_TS < (STR_TO_DATE(:baseDt, '%Y-%m-%d') + INTERVAL 1 DAY) THEN 'OVERDUE'
+                          ELSE 'OPEN'
+                     END AS JUDGE
+                FROM STEPS x
+          ), CLOSED AS (
+              SELECT
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.RCV_TS
+                   , MAX(CASE WHEN x.STEP_CD = 'CLOSE' THEN x.DONE_TS END) AS CLOSE_TS
+                FROM DETAIL x
+               GROUP BY
+                     x.CLAIM_NO
+                   , x.CUST_ID
+                   , x.PART_NO
+                   , x.RCV_TS
+          ), SEQ AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.CUST_ID
+                   , c.PART_NO
+                   , c.RCV_TS
+                   , LAG(c.CLAIM_NO) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_CLAIM_NO
+                   , LAG(c.CLOSE_TS) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_CLOSE_TS
+                   , LAG(c.RCV_TS) OVER (PARTITION BY c.CUST_ID, c.PART_NO ORDER BY c.RCV_TS, c.CLAIM_NO) AS PREV_RCV_TS
+                FROM CLOSED c
+          )
+          SELECT
+                 q.CUST_ID
+               , q.PART_NO
+               , q.PREV_CLAIM_NO
+               , q.PREV_CLOSE_TS
+               , q.CLAIM_NO
+               , q.RCV_TS
+               , CASE WHEN q.PREV_CLOSE_TS IS NULL OR q.PREV_CLOSE_TS > q.RCV_TS THEN '중복 접수' ELSE '재발' END AS KIND
+            FROM SEQ q
+           WHERE q.PREV_CLAIM_NO IS NOT NULL
+             AND (q.PREV_CLOSE_TS IS NULL OR q.PREV_CLOSE_TS > q.RCV_TS OR q.RCV_TS <= q.PREV_CLOSE_TS + INTERVAL 90 DAY)
+           ORDER BY
+                 q.CUST_ID
+               , q.PART_NO
+               , q.RCV_TS"""),
+      Map.entry("월별 접수 · 종결 · 월말 미결 잔량 (빈 달도 0 으로)",
+          """
+          -- [기준]
+          -- 1. 대상: 접수 시각(RCV_TS)이 :fromDt ~ :toDt 인 클레임.
+          -- 2. 단계 기한 = 접수 시각 + CLAIM_SLA.LIMIT_DAYS(심각도 A · B · C 와 단계 CONTAIN · CAUSE · ACTION · CLOSE 마다, 달력일).
+          -- 3. 단계 판정: 기한 안 완료 OK / 기한 넘겨 완료 LATE / 미완료이고 기준일(:baseDt) 끝까지 기한 지남 OVERDUE / 미완료 기한 전 OPEN.
+          -- 4. 기한 준수율 = OK ÷ (OK + LATE + OVERDUE). 종결 = CLOSE 단계 완료.
+          WITH RECURSIVE MONTHS (M_START) AS (
+              SELECT
+                     (STR_TO_DATE(:fromDt, '%Y-%m-%d') - INTERVAL (DAYOFMONTH(STR_TO_DATE(:fromDt, '%Y-%m-%d')) - 1) DAY)
+               UNION ALL
+              SELECT
+                     (m.M_START + INTERVAL 1 MONTH)
+                FROM MONTHS m
+               WHERE (m.M_START + INTERVAL 1 MONTH) <= STR_TO_DATE(:toDt, '%Y-%m-%d')
+          ), CL AS (
+              SELECT
+                     c.CLAIM_NO
+                   , c.RCV_TS
+                   , t.DONE_TS AS CLOSE_TS
+                FROM CLAIM c
+            LEFT JOIN CLAIM_STEP t
+              ON t.CLAIM_NO = c.CLAIM_NO
+             AND t.STEP_CD = 'CLOSE'
+          )
+          SELECT
+                 m.M_START
+               , SUM(CASE WHEN c.RCV_TS >= m.M_START AND c.RCV_TS < (m.M_START + INTERVAL 1 MONTH) THEN 1 ELSE 0 END) AS RCV_CNT
+               , SUM(CASE WHEN c.CLOSE_TS >= m.M_START AND c.CLOSE_TS < (m.M_START + INTERVAL 1 MONTH) THEN 1 ELSE 0 END) AS CLOSE_CNT
+               , SUM(CASE WHEN c.RCV_TS < (m.M_START + INTERVAL 1 MONTH) AND (c.CLOSE_TS IS NULL OR c.CLOSE_TS >= (m.M_START + INTERVAL 1 MONTH)) THEN 1 ELSE 0 END) AS BACKLOG_CNT
+            FROM MONTHS m
+               , CL c
+           GROUP BY
+                 m.M_START
+           ORDER BY
+                 m.M_START""")
   );
 
   private static Examples.Example ex(String group, String title, String description, String oracle, String postgres) {
