@@ -8,6 +8,7 @@
 jar 안의 plugin.xml 만 바꾼다. 클래스는 Moa 본체 jar 와 같다.
   - <idea-version since-build> 를 넣는다. until-build 는 두지 않아 새 판 IntelliJ 에도 설치된다(새 판이 나오면 그 판으로 다시 컴파일해 묶는다).
   - Moa 본체에만 있는 메뉴(kit/menu 의 Source · Search · Project · Moa, 우클릭 Moa ▸)에 넣던 항목은 IntelliJ 의 같은 자리 메뉴로 옮긴다.
+  - JSP 편집 지원(META-INF/moa-jsp.xml)은 뺀다. 따로 설치한 플러그인의 파일 종류는 IntelliJ 에 든 JSP 플러그인을 말없이 밀어내기 때문이다.
 고칠 글을 찾지 못하면 아무 zip 도 쓰지 않는다.
 """
 import re
@@ -28,6 +29,9 @@ MENU_MAP = {"KG.SourceMenu": "CodeMenu", "KG.SearchMenu": "FindMenuGroup", "KG.P
             "KG.MoaMenu": "ToolsMenu", "KG.MoaEditorPopup": "EditorPopupMenu", "KG.MoaProjectPopup": "ProjectViewPopupMenu",
             "KG.MoaConsolePopup": "ConsoleView.PopupMenu", "KG.MoaChangesPopup": "ChangesViewPopupMenu"}
 VERSION = re.compile(r"<version>([^<]+)</version>")
+# boot-servers 가 JSP 편집 지원을 얹는 줄. IntelliJ 판에서는 이 줄을 빼 moa-jsp.xml 이 읽히지 않게 한다.
+JSP_CONFIG = "moa-jsp.xml"
+JSP_DEPENDS = re.compile(r'\n[ \t]*<depends optional="true" config-file="' + re.escape(JSP_CONFIG) + r'">[^<]*</depends>')
 
 
 def stock_xml(xml):
@@ -40,6 +44,9 @@ def stock_xml(xml):
     xml = xml.replace(ID_END, ID_END + IDEA_VERSION, 1)
     for moa, stock in MENU_MAP.items():
         xml = xml.replace(f'group-id="{moa}"', f'group-id="{stock}"')
+    xml = JSP_DEPENDS.sub("", xml)
+    if JSP_CONFIG in xml:
+        raise SystemExit(f"plugin.xml 에서 {JSP_CONFIG} 줄을 빼지 못했습니다(줄 모양이 바뀌었는지 확인하세요).")
     left = [moa for moa in MENU_MAP if moa in xml]
     if left:
         raise SystemExit(f"옮기지 못한 Moa 메뉴가 남았습니다: {left}")

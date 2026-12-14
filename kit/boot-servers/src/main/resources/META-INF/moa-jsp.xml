@@ -1,0 +1,23 @@
+<idea-plugin>
+    <!-- JSP 편집 지원: HTML 을 바탕으로 한 우리 JSP 파일 종류(지시문 · 스크립팅 · EL · taglib). -->
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="Moa JSP" language="MoaJSP" extensions="jsp;jspf;tag;tagf"
+                  implementationClass="local.bootservers.jsp.MoaJspFileType" fieldName="INSTANCE"/>
+        <lang.parserDefinition language="MoaJSP" implementationClass="local.bootservers.jsp.JspParserDefinition"/>
+        <lang.fileViewProviderFactory language="MoaJSP" implementationClass="local.bootservers.jsp.JspFileViewProviderFactory"/>
+        <lang.syntaxHighlighterFactory language="MoaJSP" implementationClass="local.bootservers.jsp.JspSyntaxHighlighterFactory"/>
+        <editorHighlighterProvider filetype="Moa JSP" implementationClass="local.bootservers.jsp.JspEditorHighlighterProvider"/>
+        <lang.commenter language="MoaJSP" implementationClass="local.bootservers.jsp.JspCommenter"/>
+        <multiLangCommenter implementation="local.bootservers.jsp.JspCommentProvider"/>
+        <lang.braceMatcher language="MoaJSP" implementationClass="local.bootservers.jsp.JspBraceMatcher"/>
+        <braceMatcher filetype="Moa JSP" implementationClass="local.bootservers.jsp.JspHtmlBraceMatcher"/>
+        <lang.elementManipulator forClass="local.bootservers.jsp.JspDirectiveAttribute"
+                                 implementationClass="local.bootservers.jsp.JspAttributeManipulator"/>
+        <completion.contributor language="MoaJSP" implementationClass="local.bootservers.jsp.JspDirectiveCompletion"/>
+        <psi.referenceContributor language="HTML" implementation="local.bootservers.jsp.JspPageReferenceContributor"/>
+        <highlightErrorFilter implementation="local.bootservers.jsp.JspErrorFilter"/>
+        <lang.inspectionSuppressor language="MoaJSP" implementationClass="local.bootservers.jsp.JspInspectionSuppressor"/>
+        <xml.elementDescriptorProvider implementation="local.bootservers.jsp.JspTagDescriptorProvider" order="first"/>
+        <xml.tagNameProvider implementation="local.bootservers.jsp.JspTagNameProvider"/>
+    </extensions>
+</idea-plugin>
