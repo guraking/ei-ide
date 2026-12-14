@@ -31,7 +31,7 @@ final class JspReferences {
         String name = attribute.getName();
         if (JspDirectiveNames.INCLUDE.equals(directiveName) && JspDirectiveNames.FILE.equals(name)
                 || JspDirectiveNames.TAGLIB.equals(directiveName) && JspDirectiveNames.TAGDIR.equals(name)) {
-            return paths(attribute, value, range.getStartOffset());
+            return paths(attribute, value, range.getStartOffset(), false);
         }
         if (JspDirectiveNames.TAGLIB.equals(directiveName) && JspDirectiveNames.URI.equals(name)) {
             return new PsiReference[]{new TldReference(attribute, range)};
@@ -42,8 +42,10 @@ final class JspReferences {
     /**
      * 경로의 조각마다 파일 참조를 만든다. 「/」로 시작하면 웹 뿌리(WEB-INF 를 품은 폴더)에서 찾고,
      * 웹 뿌리를 모르면 못 찾아도 오류로 보이지 않게 한다.
+     *
+     * @param soft 못 찾아도 오류로 보이지 않는다(서블릿 주소일 수도 있는 경로)
      */
-    static PsiReference @NotNull [] paths(@NotNull PsiElement element, @NotNull String text, int startInElement) {
+    static PsiReference @NotNull [] paths(@NotNull PsiElement element, @NotNull String text, int startInElement, boolean soft) {
         PsiFile file = element.getContainingFile();
         VirtualFile root = file == null ? null : JspWeb.root(JspWeb.virtualFile(file));
         PsiDirectory rootDirectory = root == null ? null : element.getManager().findDirectory(root);
@@ -56,7 +58,7 @@ final class JspReferences {
 
             @Override
             protected boolean isSoft() {
-                return isAbsolutePathReference() && rootDirectory == null;
+                return soft || isAbsolutePathReference() && rootDirectory == null;
             }
         };
         return set.getAllReferences();

@@ -52,7 +52,10 @@ public final class JspScan {
     private static final int C_SCRIPT = 2;
     private static final int C_STYLE_TAG = 3;
     private static final int C_STYLE = 4;
-    /** 자바스크립트가 아닌 script(type="text/template" 등)의 여는 태그와 안 글. 안 글은 HTML 조각으로 낸다. */
+    /**
+     * 자바스크립트가 아닌 script(type="text/template" 등)의 여는 태그와 안 글. 안 글은 HTML 조각으로 낸다.
+     * script 여는 태그는 C_SCRIPT_TAG 로 시작하고, 태그 안에서 자바스크립트가 아닌 type 을 읽은 자리에서 C_PLAIN_SCRIPT_TAG 가 된다.
+     */
     private static final int C_PLAIN_SCRIPT_TAG = 5;
     private static final int C_PLAIN_SCRIPT = 6;
     private static final int C_HTML_COMMENT = 7;
@@ -188,6 +191,8 @@ public final class JspScan {
                     }
                     context = next;
                 }
+            } else if (context == C_SCRIPT_TAG && Character.isWhitespace(c) && plainType(i + 1)) {
+                context = C_PLAIN_SCRIPT_TAG;
             } else if (c == '\\' && startsWith(i + 1, EL_OPEN)) {
                 // \${ 는 EL 이 아니다.
                 i += EL_OPEN.length();
@@ -215,7 +220,7 @@ public final class JspScan {
         switch (context) {
             case C_NONE:
                 if (startsWith(i, HTML_COMMENT_OPEN)) return C_HTML_COMMENT;
-                if (opensTag(i + 1, SCRIPT)) return javaScript(i) ? C_SCRIPT_TAG : C_PLAIN_SCRIPT_TAG;
+                if (opensTag(i + 1, SCRIPT)) return C_SCRIPT_TAG;
                 if (opensTag(i + 1, STYLE)) return C_STYLE_TAG;
                 return -1;
             case C_SCRIPT, C_PLAIN_SCRIPT:
@@ -239,27 +244,38 @@ public final class JspScan {
         return i + 1 < end && buffer.charAt(i + 1) == '/' && regionMatches(i + 2, name);
     }
 
-    /** i 에서 시작하는 script 여는 태그가 자바스크립트인지: type 이 없거나 JS_TYPES 가운데 하나가 들었다. */
-    private boolean javaScript(int i) {
-        int close = i;
-        while (close < end && buffer.charAt(close) != '>') close++;
-        String tag = buffer.subSequence(i, close).toString().toLowerCase();
-        int type = tag.indexOf(TYPE);
-        while (type >= 0) {
-            int j = type + TYPE.length();
-            while (j < tag.length() && Character.isWhitespace(tag.charAt(j))) j++;
-            if (Character.isWhitespace(tag.charAt(type - 1)) && j < tag.length() && tag.charAt(j) == '=') {
-                String value = tag.substring(j + 1).stripLeading();
-                int stop = value.indexOf(value.startsWith("\"") ? '"' : value.startsWith("'") ? '\'' : ' ', 1);
-                if (stop > 0) value = value.substring(0, stop);
-                for (String js : JS_TYPES) {
-                    if (value.contains(js)) return true;
-                }
-                return false;
-            }
-            type = tag.indexOf(TYPE, j);
+    /**
+     * from 에서 type 속성이 시작하고 그 값이 자바스크립트가 아닌지. 값이 이 조각 안에서 끝나야 한다
+     * (JSP 조각이 끼거나 닫는 따옴표가 없으면 정하지 않는다. 읽어 본 글자가 모두 이 조각에 들어야 편집기가 고친 곳부터만 다시 읽을 수 있다).
+     */
+    private boolean plainType(int from) {
+        if (!regionMatches(from, TYPE)) return false;
+        int i = skipSpace(from + TYPE.length());
+        if (i >= end || buffer.charAt(i) != '=') return false;
+        i = skipSpace(i + 1);
+        if (i >= end) return false;
+        char quote = buffer.charAt(i);
+        boolean quoted = quote == '"' || quote == '\'';
+        int start = quoted ? i + 1 : i;
+        int stop = start;
+        while (stop < end) {
+            char c = buffer.charAt(stop);
+            if (quoted ? c == quote : Character.isWhitespace(c) || c == '>') break;
+            if (c == '>' || startsWith(stop, JSP_OPEN) || startsWith(stop, EL_OPEN)) return false;
+            stop++;
+        }
+        if (quoted && stop >= end) return false;
+        String value = buffer.subSequence(start, stop).toString().toLowerCase();
+        if (value.isEmpty()) return false;
+        for (String js : JS_TYPES) {
+            if (value.contains(js)) return false;
         }
         return true;
+    }
+
+    private int skipSpace(int i) {
+        while (i < end && Character.isWhitespace(buffer.charAt(i))) i++;
+        return i;
     }
 
     private void directive() {
@@ -355,19 +371,19 @@ public final class JspScan {
         }
     }
 
-    /** from 의 따옴표로 시작한 EL 글이 끝난 다음 자리. 같은 줄에서 닫히지 않으면 따옴표 하나만 넘긴다. */
+    /**
+     * from 의 따옴표로 시작한 EL 글이 끝난 다음 자리. 같은 줄에서 닫히지 않으면 그 줄 끝까지를 글로 본다
+     * (읽어 본 글자는 모두 이 조각에 든다. 뒤쪽 글이 바뀌어도 앞 조각이 달라지지 않아야 편집기가 고친 곳부터만 다시 읽을 수 있다).
+     */
     private int stringEnd(int from, char quote) {
-        for (int i = from + 1; i < end; i++) {
+        int i = from + 1;
+        while (i < end) {
             char c = buffer.charAt(i);
-            if (c == '\\') {
-                i++;
-            } else if (c == quote) {
-                return i + 1;
-            } else if (c == '\n') {
-                break;
-            }
+            if (c == '\n') return i;
+            if (c == quote) return i + 1;
+            i += c == '\\' ? 2 : 1;
         }
-        return from + 1;
+        return end;
     }
 
     private static boolean nameStart(char c) {

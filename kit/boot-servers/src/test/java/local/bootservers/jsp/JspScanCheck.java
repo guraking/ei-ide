@@ -17,6 +17,7 @@ public final class JspScanCheck {
         broken();
         split();
         wholePage();
+        edits();
         System.out.println("JspScanCheck 통과");
     }
 
@@ -83,6 +84,8 @@ public final class JspScanCheck {
                 split("<script>\nvar a = '${b}';\n</script>"), "script 안 글은 줄 단위");
         eq("[HTML:<SCRIPT type=\"text/javascript\">][JS:a][HTML:</SCRIPT>]", split("<SCRIPT type=\"text/javascript\">a</SCRIPT>"),
                 "대문자 태그 · type");
+        eq("[HTML:<script src=\"][${][EL:c][}][HTML:/a.js\" type=\"text/template\">][HTML:<b>x</b></script>]",
+                split("<script src=\"${c}/a.js\" type=\"text/template\"><b>x</b></script>"), "EL 뒤에 온 type");
         eq("[HTML:<script type=\"text/template\">][HTML:<b>x</b></script><i>]", split("<script type=\"text/template\"><b>x</b></script><i>"),
                 "자바스크립트가 아닌 script 는 HTML");
         eq("[HTML:<script src=\"][${][EL:c][}][HTML:/a.js\">][HTML:</script>]", split("<script src=\"${c}/a.js\"></script>"),
@@ -143,6 +146,46 @@ public final class JspScanCheck {
         check(text.contains("[JS:  var url = '<c:url value=\"/list.do\"/>';\n]"), "script 안 줄");
         check(text.contains("[CSS: .on { font-weight: bold; } ]"), "style 안 글");
         check(text.contains("[${][EL:s.index % 2 == 0 ? 'even' : 'odd'][}]"), "EL 안의 따옴표");
+    }
+
+    /** 글을 고칠 때 넣어 보는 조각들. */
+    private static final String[] EDIT_BITS = {"<%", "%>", "${", "}", "<%@ ", "<%-- ", " --%>", "<script>", "</script>", "<style>", "</style>",
+            "\n", "\"", "'", "<", ">", "a", " ", "<c:if test=\"${x}\">", "</c:if>", "<!--", "-->", "=", "page", " type=\"text/template\"",
+            "<script ", "type", "\\"};
+    private static final int EDIT_ROUNDS = 20000;
+    private static final long EDIT_SEED = 20261214L;
+    /** 편집기는 고친 자리가 든 조각에서 이만큼 앞 조각부터 다시 읽는다(LexerEditorHighlighter). */
+    private static final int EDITOR_BACK = 2;
+
+    /**
+     * 편집기가 글을 고칠 때 하는 대로: 고친 자리 앞 조각에서 그 상태로 다시 읽은 것이 처음부터 읽은 것과 같아야 한다.
+     * 조각을 정할 때 그 조각 밖의 먼 글자를 미리 보면 여기서 걸린다(뒤를 고쳐도 앞 조각의 색이 안 바뀜).
+     */
+    private static void edits() {
+        java.util.Random random = new java.util.Random(EDIT_SEED);
+        StringBuilder text = new StringBuilder("<%@ page pageEncoding=\"UTF-8\"%>\n<script>var a = '${x}';</script>\n<p>${a.b}</p>\n");
+        for (int round = 0; round < EDIT_ROUNDS; round++) {
+            String before = text.toString();
+            List<int[]> old = tokens(before, true, 0, 0);
+            int offset = random.nextInt(before.length() + 1);
+            int delete = random.nextInt(4) == 0 ? Math.min(before.length() - offset, random.nextInt(12)) : 0;
+            String insert = random.nextInt(5) == 0 ? "" : EDIT_BITS[random.nextInt(EDIT_BITS.length)];
+            text.replace(offset, offset + delete, insert);
+            String after = text.toString();
+            int index = 0;
+            while (index < old.size() - 1 && old.get(index)[2] <= offset) index++;
+            int[] from = old.isEmpty() ? new int[] {0, 0, 0, 0} : old.get(Math.max(0, index - EDITOR_BACK));
+            List<int[]> again = tokens(after, true, from[1], from[3]);
+            List<int[]> fresh = tokens(after, true, 0, 0);
+            int skip = 0;
+            while (skip < fresh.size() && fresh.get(skip)[1] < from[1]) skip++;
+            boolean same = again.size() == fresh.size() - skip;
+            for (int i = 0; same && i < again.size(); i++) {
+                same = java.util.Arrays.equals(again.get(i), fresh.get(skip + i));
+            }
+            check(same, "고친 뒤 다시 읽은 조각이 다름: " + round + "번째, 자리 " + offset + ", 넣은 글 " + insert);
+            if (text.length() > 4000) text.setLength(2000);
+        }
     }
 
     private static String scan(String text) {

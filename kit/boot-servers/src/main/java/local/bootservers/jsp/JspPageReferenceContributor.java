@@ -33,7 +33,8 @@ public final class JspPageReferenceContributor extends PsiReferenceContributor {
                 // 값에 EL · 식이 끼어 있으면 서버에서 정해지는 경로다.
                 if (PsiTreeUtil.findChildOfType(value, OuterLanguageElement.class) != null) return PsiReference.EMPTY_ARRAY;
                 int start = value.getValueTextRange().getStartOffset() - value.getTextRange().getStartOffset();
-                return JspReferences.paths(value, value.getValue(), start);
+                // page 는 JSP 파일이 아니라 서블릿 주소(/common/top.do)일 수도 있어 못 찾아도 오류가 아니다.
+                return JspReferences.paths(value, value.getValue(), start, true);
             }
         });
     }
