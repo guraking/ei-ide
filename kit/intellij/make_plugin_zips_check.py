@@ -9,6 +9,8 @@ import make_plugin_zips as m  # noqa: E402
 MOA = """<idea-plugin>
   <id>local.bootservers</id>
   <version>2026.1118.0820</version>
+  <depends>com.intellij.java</depends>
+  <depends optional="true" config-file="moa-jsp.xml">com.intellij.modules.xml</depends>
   <actions>
     <action id="A"><add-to-group group-id="KG.SearchMenu" anchor="last"/></action>
     <action id="B"><add-to-group group-id="KG.SourceMenu" anchor="last"/></action>
@@ -30,7 +32,10 @@ assert 'group-id="FindMenuGroup"' in xml and 'group-id="CodeMenu"' in xml and xm
 for stock in ("EditorPopupMenu", "ProjectViewPopupMenu", "ConsoleView.PopupMenu", "ChangesViewPopupMenu"):
     assert f'group-id="{stock}"' in xml, stock
 
-for bad in (xml, MOA.replace("<version>2026.1118.0820</version>", "")):
+assert "moa-jsp.xml" not in xml and "<depends>com.intellij.java</depends>\n  <actions>" in xml, xml
+
+for bad in (xml, MOA.replace("<version>2026.1118.0820</version>", ""),
+            MOA.replace('<depends optional="true" config-file="moa-jsp.xml">', '<depends config-file="moa-jsp.xml" optional="true">')):
     try:
         m.stock_xml(bad)
         raise AssertionError("멈춰야 함: " + bad[:80])

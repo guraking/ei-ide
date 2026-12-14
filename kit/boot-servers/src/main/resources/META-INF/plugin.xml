@@ -18,6 +18,8 @@
     <depends>org.jetbrains.plugins.terminal</depends>
     <!-- PlaceholderFileTypes: 확장자에 TextMate 문법이 있는지 묻는다 -->
     <depends>org.jetbrains.plugins.textmate</depends>
+    <!-- JSP 편집 지원(우리 JSP 파일 종류 · taglib). HTML · XML 기능 위에 얹는다 -->
+    <depends optional="true" config-file="moa-jsp.xml">com.intellij.modules.xml</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <projectViewNodeDecorator implementation="local.bootservers.ServerStatusDecorator"/>
@@ -107,6 +109,8 @@
         <listener class="local.bootservers.HandCursor" topic="com.intellij.ide.AppLifecycleListener"/>
         <!-- 옛 설정 폴더에서 따라 들어온 JetBrains AI 플러그인을 한 번 끔 -->
         <listener class="local.bootservers.AiPluginOff" topic="com.intellij.ide.AppLifecycleListener"/>
+        <!-- Moa 에 없는 유료 기능의 플러그인을 켜라는 추천 알림(JSP 등)을 한 번 끔 -->
+        <listener class="local.bootservers.PluginSuggestionOff" topic="com.intellij.ide.AppLifecycleListener"/>
     </applicationListeners>
 
     <projectListeners>
