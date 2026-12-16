@@ -68,18 +68,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 「AI 대화」 도구 창: AI 도우미 폴더의 엔진(llama-server)과 대화한다. 엔진은 도우미 프로그램과 같이 쓴다.
- * 「현재 파일 같이 보내기」를 켜면 보고 있는 파일(고른 글이 있으면 그것), import 한 프로젝트 클래스, 짝 매퍼 XML 을 질문에 붙인다.
+ * 「현재 파일 같이 보내기」를 켜면 보고 있는 파일(고른 글이 있으면 그것)과, 자바면 import 한 프로젝트 클래스 · 짝 매퍼 XML,
+ * Vue · JS · TS 면 import 한 프로젝트 안 파일을 질문에 붙인다.
  * 창을 열어도 엔진을 켜지 않는다(보내기 · 켜기 단추를 눌렀을 때만).
  */
 public final class AiChatWindow extends JPanel implements Disposable {
   public static final String ID = "ei.db.AiChat";
   private static final String HOME_KEY = "ei.db.ai.home";
   private static final String MODEL_KEY = "ei.db.ai.model";
-  /** 붙이는 글 길이(글자): 현재 파일, 참조 클래스 하나, 매퍼 XML 하나. 엔진 글 칸(64k 토큰)을 넘지 않게. */
+  /** 붙이는 글 길이(글자): 현재 파일, 참조 클래스 · 참조 프런트 파일 하나, 매퍼 XML 하나. 엔진 글 칸(64k 토큰)을 넘지 않게. */
   private static final int FILE_LIMIT = 60_000;
   private static final int CLASS_LIMIT = 6_000;
   private static final int XML_LIMIT = 12_000;
   private static final int CLASS_COUNT = 5;
+  /** 같이 보낼 프런트 파일 확장자. 확장자 없는 import 경로에 이 차례로 붙여 본다. */
+  private static final List<String> FRONT_EXTS = List.of("vue", "ts", "js", "tsx", "jsx", "mjs", "cjs");
+  private static final String SRC_DIR = "src";
   /** 다시 보내는 앞 대화 수(질문 + 답). */
   private static final int HISTORY = 6;
   private static final Color ME = JBUI.CurrentTheme.Link.Foreground.ENABLED;
@@ -440,7 +444,44 @@ public final class AiChatWindow extends JPanel implements Disposable {
         }
       }
     }
+    else if (FRONT_EXTS.contains(vf.getExtension())) {
+      int added = 0;
+      for (String spec : AiPrompt.frontImports(doc.getText())) {
+        if (added >= CLASS_COUNT) break;
+        VirtualFile f = frontFile(vf, spec);
+        if (f == null || f.equals(vf)) continue;
+        Document fd = FileDocumentManager.getInstance().getDocument(f);
+        if (fd == null) continue;
+        b.append("[참조 파일: ").append(f.getName()).append("]\n").append(cut(fd.getText(), CLASS_LIMIT)).append("\n\n");
+        added++;
+      }
+    }
     return b.toString();
+  }
+
+  /**
+   * 프런트 import 경로를 파일로: ./ · ../ 는 현재 파일 폴더에서, @/ · ~/ 는 위로 올라가 처음 만나는 src 폴더에서.
+   * 확장자를 뺀 경로는 FRONT_EXTS 차례로 붙여 보고, 폴더면 그 안의 index 를 찾는다. Vue · JS · TS 가 아니면 null.
+   */
+  private static VirtualFile frontFile(VirtualFile from, String spec) {
+    VirtualFile base = from.getParent();
+    String rest = spec;
+    if (spec.startsWith("@/") || spec.startsWith("~/")) {
+      while (base != null && !base.getName().equals(SRC_DIR)) base = base.getParent();
+      rest = spec.substring(2);
+    }
+    if (base == null) return null;
+    VirtualFile exact = base.findFileByRelativePath(rest);
+    if (exact != null && !exact.isDirectory()) return FRONT_EXTS.contains(exact.getExtension()) ? exact : null;
+    for (String ext : FRONT_EXTS) {
+      VirtualFile f = base.findFileByRelativePath(rest + "." + ext);
+      if (f != null && !f.isDirectory()) return f;
+    }
+    for (String ext : FRONT_EXTS) {
+      VirtualFile f = base.findFileByRelativePath(rest + "/index." + ext);
+      if (f != null && !f.isDirectory()) return f;
+    }
+    return null;
   }
 
   private static String cut(String text, int limit) {

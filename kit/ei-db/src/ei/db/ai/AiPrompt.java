@@ -34,6 +34,8 @@ public final class AiPrompt {
   public static final int SCHEMA_LIMIT = 12_000;
   /** 비슷한 예제를 몇 개 붙일지. */
   public static final int EXAMPLE_COUNT = 3;
+  private static final Pattern FRONT_IMPORT =
+    Pattern.compile("(?:\\bimport\\b[^'\"`;]*?\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)['\"]([^'\"]+)['\"]");
   private static final Pattern WORD = Pattern.compile("[A-Za-z_][A-Za-z0-9_$#]*");
   /** 예제에 나오는 이름이 아닌 SQL 낱말 · 자주 쓰는 함수 · 사전 뷰 머리. */
   private static final Set<String> SQL_WORDS = Set.of(
@@ -51,14 +53,15 @@ public final class AiPrompt {
   /** 질문이 들어가기 전에 늘 붙는 지시문. */
   public static String system(DbKind kind) {
     String db = kind == null ? "Oracle" : kind.label;
-    return "너는 한국 회사 개발자를 돕는 SQL · 자바 도우미다. 답은 한국어로 짧고 정확하게 한다.\n" +
+    return "너는 한국 회사 개발자를 돕는 SQL · 자바 · 프런트(Vue · JavaScript · TypeScript) 도우미다. 답은 한국어로 짧고 정확하게 한다.\n" +
            "- SQL 은 " + db + " 문법으로 쓴다. 주어진 테이블 · 칼럼만 쓰고, 없는 이름을 지어내지 않는다. 모르면 모른다고 한다.\n" +
            (kind == DbKind.ORACLE || kind == null
             ? "- Oracle 조인은 옛 방식: FROM 에 콤마로 나열하고 조인 조건은 WHERE 의 AND 로, 바깥 조인은 (+).\n" : "") +
            "- 쉼표는 줄 앞에 둔다(     , 칼럼). 테이블 · 칼럼은 대문자, 별칭은 소문자.\n" +
            "- 조회(SELECT)만 만든다. 데이터를 바꾸는 문장은 요청을 받았을 때만, 주의 문구와 함께 쓴다.\n" +
            "- 자바는 요청한 조각(DTO · 매퍼 인터페이스 · 매퍼 XML · 메서드)만. 향상된 for 문, stream.forEach 금지, MyBatis 부등호는 CDATA.\n" +
-           "- 코드는 ```sql 또는 ```java 블록 하나에 담고, 설명은 블록 밖에 두세 줄로.";
+           "- 프런트는 주어진 파일의 방식(Vue 판 · 공통 컴포넌트 · 다국어 함수)을 따르고, 주어지지 않은 공통 컴포넌트 · 다국어 키는 지어내지 않는다.\n" +
+           "- 코드는 ```sql · ```java · ```vue · ```js · ```ts 블록 하나에 담고, 설명은 블록 밖에 두세 줄로.";
   }
 
   /** 테이블 설명 글. 길면 뒤쪽 테이블의 칼럼부터 줄이고, 줄인 것을 적는다. */
@@ -226,6 +229,20 @@ public final class AiPrompt {
     }
     out.append(sql.substring(last));
     return new Mapped(out.toString(), use, skipped);
+  }
+
+  /**
+   * 프런트 파일(Vue · JS · TS)이 가져오는 프로젝트 안 파일의 경로 글: import … from '…', import '…', import('…'), require('…') 중
+   * ./ · ../ · @/ · ~/ 로 시작하는 것만(node_modules 의 꾸러미는 뺀다). 처음 나온 차례, 같은 것은 한 번.
+   */
+  public static List<String> frontImports(String text) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = FRONT_IMPORT.matcher(text);
+    while (m.find()) {
+      String spec = m.group(1);
+      if (spec.startsWith("./") || spec.startsWith("../") || spec.startsWith("@/") || spec.startsWith("~/")) out.add(spec);
+    }
+    return new ArrayList<>(out);
   }
 
   /** 답 글의 마지막 코드 블록(``` 안). 없으면 null. */

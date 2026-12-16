@@ -103,6 +103,21 @@ public class AiCheck {
     eq(AiPrompt.lastCode("```java\nA\n```\n그리고\n```sql\nB\n```"), "B");
     eq(AiPrompt.lastCode("코드 없음"), null);
 
+    // 프런트 파일이 가져오는 프로젝트 안 파일.
+    eq(AiPrompt.frontImports("""
+      import { ref } from 'vue'
+      import Grid from '@/components/Grid.vue'
+      import {
+        a,
+        b
+      } from "../api/user"
+      import './style.css'
+      const X = () => import('./X.vue')
+      const y = require('~/util/y')
+      import Grid2 from '@/components/Grid.vue'
+      """), List.of("@/components/Grid.vue", "../api/user", "./style.css", "./X.vue", "~/util/y"));
+    eq(AiPrompt.frontImports("import axios from 'axios'"), List.of());
+
     // 엔진 기록: 탭으로 나눈 네 칸, 틀리면 null.
     AiEngine.Running r = new AiEngine.Running(54321, 1234L, "Qwen3.5-9B-Q4_K_M.gguf", "cuda");
     eq(AiEngine.parseState(AiEngine.formatState(r)), r);
