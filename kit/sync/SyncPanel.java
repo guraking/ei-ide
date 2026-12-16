@@ -694,7 +694,8 @@ final class SyncPanel extends SimpleToolWindowPanel {
           String name = path.substring(slash + 1);
           Font label = JBUI.Fonts.label();
           FontMetrics metrics = getFontMetrics(label);
-          int statusWidth = Math.max(metrics.stringWidth(STATUS_SAMPLE) + JBUI.scale(GAP / 2), metrics.stringWidth(change.status()));
+          // 상태 글이 견본보다 길어도(「Assume Unchanged」) 파일 이름과 붙지 않게 틈은 늘 더한다.
+          int statusWidth = Math.max(metrics.stringWidth(STATUS_SAMPLE), metrics.stringWidth(change.status())) + JBUI.scale(GAP / 2);
           setIcon(new StatusIcon(change.status(), SimpleTextAttributes.GRAYED_ATTRIBUTES.getFgColor(), label, statusWidth, metrics.getHeight()));
           append(name, new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, color));
           if (slash > 0 && !byFolder) append("  " + shortDir(path.substring(0, slash)), SimpleTextAttributes.GRAYED_ATTRIBUTES);

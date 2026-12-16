@@ -1420,7 +1420,8 @@ final class ProjectHistoryPanel extends JPanel {
       Color color = status == null ? DIM : status.getColor();
       Font bold = JBUI.Fonts.label().asBold();
       FontMetrics metrics = getFontMetrics(bold);
-      int statusWidth = Math.max(metrics.stringWidth(STATUS_SAMPLE) + JBUI.scale(GAP / 2), metrics.stringWidth(value.status()));
+      // 상태 글이 견본보다 길어도(「Assume Unchanged」) 파일 이름과 붙지 않게 틈은 늘 더한다.
+      int statusWidth = Math.max(metrics.stringWidth(STATUS_SAMPLE), metrics.stringWidth(value.status())) + JBUI.scale(GAP / 2);
       setIcon(new RowIcon(new SyncPanel.StatusIcon(value.status(), color, bold, statusWidth, fileIcon.getIconHeight()), fileIcon));
       int style = FileStatus.DELETED.equals(status) ? SimpleTextAttributes.STYLE_STRIKEOUT : SimpleTextAttributes.STYLE_PLAIN;
       append(name, status == null ? SimpleTextAttributes.REGULAR_ATTRIBUTES : new SimpleTextAttributes(style, status.getColor()));
