@@ -136,14 +136,60 @@ public class HouseGenCheck {
     no(update, "CREATE_USER_ID", "수정은 만든 사람을 건드리지 않는다");
     no(update, "CREATE_DATE", "수정은 만든 날을 건드리지 않는다");
 
-    // 문자 PK 하나가 아니면 만들지 않는다
-    ok(!gen(List.of(
-        new Meta.Column("ORDER_ID", "VARCHAR2", 50, 0, true, false, false, null),
-        new Meta.Column("LINE_NO", "NUMBER", 4, 0, true, false, false, null),
-        new Meta.Column("ITEM_NAME", "VARCHAR2", 200, 0, false, false, true, null)), Set.of()).canMake(), "복합 PK");
-    ok(!gen(List.of(
+    // 복합 PK(문자 + 숫자 둘): 키는 화면이 넣고, 같은 키의 행이 있으면 수정 · 없으면 등록
+    HouseGen multi = gen(List.of(
+        new Meta.Column("BID_ANC_NO", "VARCHAR2", 20, 0, true, false, false, "공고 번호"),
+        new Meta.Column("BID_ANC_RND", "NUMBER", 2, 0, true, false, false, null),
+        new Meta.Column("BID_RND", "NUMBER", 2, 0, true, false, false, null),
+        new Meta.Column("OPEN_DTM", "VARCHAR2", 14, 0, false, false, true, null),
+        new Meta.Column("CREATE_USER_ID", "VARCHAR2", 50, 0, false, false, false, null),
+        new Meta.Column("CREATE_DATE", "TIMESTAMP", 11, 0, false, false, false, null),
+        new Meta.Column("UPDATE_USER_ID", "VARCHAR2", 50, 0, false, false, true, null),
+        new Meta.Column("UPDATE_DATE", "TIMESTAMP", 11, 0, false, false, true, null)), Set.of("BID_ANC_NO"));
+    ok(multi.canMake(), "복합 PK 도 만든다");
+    String mc = multi.file(HouseGen.Out.CONTROLLER);
+    has(mc, "@GetMapping(\"/{bidAncNo}/{bidAncRnd}/{bidRnd}\")", "상세 주소에 키 셋");
+    has(mc, "@PutMapping(\"/{bidAncNo}/{bidAncRnd}/{bidRnd}/delete\")", "삭제 주소에 키 셋");
+    has(mc, "@PathVariable String bidAncNo, @PathVariable Integer bidAncRnd, @PathVariable Integer bidRnd", "키 형식");
+    has(mc, "args.setBidRnd(bidRnd);", "수정은 주소의 키로");
+    no(mc, "IdOnlyResponse", "새 키가 없으면 키 응답도 없다");
+    no(mc, "(null);", "본문 키를 지우지 않는다");
+    String mt = multi.file(HouseGen.Out.TRX_SERVICE);
+    has(mt, "public void saveOrderItem(", "복합 PK 저장");
+    has(mt, "orderItemMapper.selectOrderItem(args.getBidAncNo(), args.getBidAncRnd(), args.getBidRnd()) == null", "있는지 보고 가른다");
+    no(mt, "IdGenUtil", "새 키를 만들지 않는다");
+    no(mt, "StringUtils", "쓰지 않는 import");
+    has(mt, "public void deleteOrderItem(String bidAncNo, Integer bidAncRnd, Integer bidRnd)", "삭제 인자");
+    String mm = multi.file(HouseGen.Out.MAPPER);
+    has(mm, "selectOrderItem(@Param(\"bidAncNo\") String bidAncNo, @Param(\"bidAncRnd\") Integer bidAncRnd, @Param(\"bidRnd\") Integer bidRnd)", "매퍼 키 인자");
+    String ma = multi.file(HouseGen.Out.SAVE_ARGS);
+    has(ma, "!StringUtils.hasText(bidAncNo)", "문자 키 필수");
+    has(ma, "bidRnd == null", "숫자 키 필수");
+    has(ma, "import org.springframework.util.StringUtils;", "필수 검사 import");
+    Document md = parse(multi.file(HouseGen.Out.XML));
+    String mdel = md.getElementsByTagName("delete").item(0).getTextContent();
+    has(mdel, "WHERE BID_ANC_NO = #{bidAncNo}", "삭제 첫 키");
+    has(mdel, "AND BID_RND = #{bidRnd}", "삭제 셋째 키");
+    String mup = ((Element) md.getElementsByTagName("update").item(0)).getTextContent();
+    has(mup, "AND BID_ANC_RND = #{vo.bidAncRnd}", "수정 키");
+    no(mup, "SET BID_ANC_NO", "키는 바꾸지 않는다");
+    no(mup, ", BID_RND =", "키는 바꾸지 않는다");
+    String mone = ((Element) md.getElementsByTagName("select").item(2)).getTextContent();
+    has(mone, "AND " + Names.alias("TB_ABC_ORDER_ITEM") + ".BID_RND = #{bidRnd}", "상세 키");
+
+    // 숫자 PK 하나도 화면이 넣는 키로 만든다
+    HouseGen num = gen(List.of(
         new Meta.Column("ITEM_NO", "NUMBER", 12, 0, true, false, false, null),
-        new Meta.Column("ITEM_NAME", "VARCHAR2", 200, 0, false, false, true, null)), Set.of()).canMake(), "숫자 PK");
+        new Meta.Column("ITEM_NAME", "VARCHAR2", 200, 0, false, false, true, null)), Set.of());
+    ok(num.canMake(), "숫자 PK");
+    has(num.file(HouseGen.Out.CONTROLLER), "@PathVariable Long itemNo", "숫자 키 형식");
+    // 문자 PK 하나는 그대로 새 키
+    has(g.file(HouseGen.Out.TRX_SERVICE), "IdGenUtil.getNewId()", "문자 PK 하나는 새 키");
+    has(g.file(HouseGen.Out.CONTROLLER), "args.setItemId(null);", "등록은 새 키");
+    // PK 없는 표 · 키 말고 수정할 칼럼이 없는 표는 만들지 않는다
+    ok(!gen(List.of(new Meta.Column("ITEM_NAME", "VARCHAR2", 200, 0, false, false, true, null)), Set.of()).canMake(), "PK 없음");
+    ok(!gen(List.of(new Meta.Column("A_ID", "VARCHAR2", 20, 0, true, false, false, null),
+        new Meta.Column("B_ID", "VARCHAR2", 20, 0, true, false, false, null)), Set.of()).canMake(), "키뿐인 표");
 
     // 감사 칼럼이 없는 표, 검색 칸 없음
     HouseGen plain = gen(List.of(

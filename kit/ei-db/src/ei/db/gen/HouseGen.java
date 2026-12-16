@@ -14,8 +14,9 @@ import java.util.TreeSet;
  * 화면과 떨어진 순수 논리라 자체 점검에서 바로 부른다.
  * 공통 클래스의 패키지는 당사 기본 패키지(base)와 앱 이름(app)으로 만든다. base 의 끝 마디가 공통 클래스 이름의 머리(Plm…),
  * app 이 앱 클래스 이름의 머리(Abc…)와 REST 상수(REST_ABC)다.
- * 목록은 서버 페이징(건수 쿼리 + 목록 쿼리가 본문 조각 하나를 같이 쓴다), 등록 · 수정은 저장 메서드 하나에서 키로 가르고, 삭제는 PUT 이다.
- * shortcut: PK 가 문자 칼럼 하나인 표만 만든다(새 키는 IdGenUtil). 복합 · 숫자 PK 표가 생기면 그때 넓힌다.
+ * 목록은 서버 페이징(건수 쿼리 + 목록 쿼리가 본문 조각 하나를 같이 쓴다), 등록 · 수정은 저장 메서드 하나에서 가르고, 삭제는 PUT 이다.
+ * PK 가 문자 칼럼 하나면 키가 없을 때 새 키(IdGenUtil)로 등록한다. 그 밖의 PK(여러 칼럼 · 숫자)는 키를 화면이 넣고,
+ * 같은 키의 행이 없으면 등록 · 있으면 수정한다. 상세 · 수정 · 삭제 주소에는 키를 칼럼 차례로 넣는다(/{키1}/{키2}).
  */
 public final class HouseGen {
 
@@ -41,6 +42,8 @@ public final class HouseGen {
   private static final String ROW_ALIAS = "T";
   private static final String NOW_UTC = "(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')";
   private static final String NOT_FOUND = "데이터를 찾을 수 없습니다.";
+  private static final String PARAM = "@Param";
+  private static final String PATH_VARIABLE = "@PathVariable";
   /** 앱 공통 저장 인자 · 화면 모델 이 이미 가진 등록 · 수정 칼럼. 화면 모델 · 저장 인자 · 저장 요청에는 따로 두지 않는다. */
   private static final String CREATE_USER = "CREATE_USER_ID";
   private static final String CREATE_DATE = "CREATE_DATE";
@@ -79,7 +82,10 @@ public final class HouseGen {
   private final String alias;
   /** 칼럼 이름 → 필드 이름. */
   private final Map<String, String> fields;
-  private final Meta.Column pk;
+  /** PK 칼럼들(표 칼럼 차례). */
+  private final List<Meta.Column> keys = new ArrayList<>();
+  /** PK 가 문자 칼럼 하나라 등록 때 새 키를 만든다. */
+  private final boolean newKey;
 
   public HouseGen(Spec s) {
     this.s = s;
@@ -89,7 +95,8 @@ public final class HouseGen {
     List<String> names = new ArrayList<>();
     for (Meta.Column c : s.cols()) names.add(c.name());
     this.fields = Names.uniqueCamel(names);
-    this.pk = singleStringPk(s.cols());
+    for (Meta.Column c : s.cols()) if (c.pk()) keys.add(c);
+    this.newKey = singleStringPk(s.cols()) != null;
   }
 
   /** PK 가 문자 칼럼 하나면 그 칼럼, 아니면 null. */
@@ -103,9 +110,9 @@ public final class HouseGen {
     return found != null && TypeMap.STRING.equals(TypeMap.javaType(found.type(), false)) ? found : null;
   }
 
-  /** PK 가 문자 칼럼 하나이고 수정할 칼럼이 하나라도 있는 표만 만들 수 있다(없으면 UPDATE 의 SET 이 빈다). */
+  /** PK 가 있고 수정할 칼럼이 하나라도 있는 표만 만들 수 있다(없으면 UPDATE 의 SET 이 빈다). */
   public boolean canMake() {
-    if (pk == null) return false;
+    if (keys.isEmpty()) return false;
     for (Meta.Column c : s.cols()) if (updatable(c)) return true;
     return false;
   }
@@ -188,8 +195,47 @@ public final class HouseGen {
     return fields.get(c.name());
   }
 
-  private String pkField() {
-    return field(pk);
+  /** /{a}/{b} */
+  private String keyPath() {
+    StringBuilder b = new StringBuilder();
+    for (Meta.Column c : keys) b.append("/{").append(field(c)).append('}');
+    return b.toString();
+  }
+
+  /** 키 인자 선언. annotation 이 있으면 각 인자 앞에 붙인다(@PathVariable, @Param). */
+  private String keyParams(String annotation) {
+    StringBuilder b = new StringBuilder();
+    for (Meta.Column c : keys) {
+      if (b.length() > 0) b.append(", ");
+      if (annotation.equals(PARAM)) b.append("@Param(\"").append(field(c)).append("\") ");
+      else if (!annotation.isEmpty()) b.append(annotation).append(' ');
+      b.append(javaType(c)).append(' ').append(field(c));
+    }
+    return b.toString();
+  }
+
+  /** 키 인자 넘기기: a, b */
+  private String keyArgs() {
+    StringBuilder b = new StringBuilder();
+    for (Meta.Column c : keys) {
+      if (b.length() > 0) b.append(", ");
+      b.append(field(c));
+    }
+    return b.toString();
+  }
+
+  /** args.getA(), args.getB() */
+  private String keyGetters(String target) {
+    StringBuilder b = new StringBuilder();
+    for (Meta.Column c : keys) {
+      if (b.length() > 0) b.append(", ");
+      b.append(target).append(".get").append(Names.upperFirst(field(c))).append("()");
+    }
+    return b.toString();
+  }
+
+  private void keyImports(Set<String> imp) {
+    typeImports(imp, keys);
   }
 
   private static boolean audit(Meta.Column c) {
@@ -290,11 +336,13 @@ public final class HouseGen {
   }
 
   private String controller() {
-    Set<String> imp = new TreeSet<>(List.of(uiResponse(), idOnly(), okResponse(), baseController(), constants(),
+    Set<String> imp = new TreeSet<>(List.of(uiResponse(), okResponse(), baseController(), constants(),
         type(Out.SERVICE), type(Out.TRX_SERVICE), type(Out.VIEW_MODEL), type(Out.SAVE_REQUEST), type(Out.SAVE_ARGS),
         type(Out.ENTITY), type(Out.CRITERIA), S_PAGE, S_PAGEABLE, OPERATION, L_REQUIRED_ARGS, L_SLF4J,
         S_WEB + "GetMapping", S_WEB + "PathVariable", S_WEB + "PostMapping", S_WEB + "PutMapping",
         S_WEB + "RequestBody", S_WEB + "RequestMapping", S_WEB + "RestController"));
+    if (newKey) imp.add(idOnly());
+    keyImports(imp);
     String svc = var(Out.SERVICE);
     String trx = var(Out.TRX_SERVICE);
     String vm = simple(Out.VIEW_MODEL);
@@ -302,8 +350,8 @@ public final class HouseGen {
     String req = simple(Out.SAVE_REQUEST);
     String args = simple(Out.SAVE_ARGS);
     String n = s.name();
-    String id = pkField();
     String toArgs = "request.to" + args + "()";
+    String saved = newKey ? "IdOnlyResponse" : Names.simple(okResponse());
     StringBuilder b = new StringBuilder(header(Out.CONTROLLER, imp));
     b.append("@Slf4j\n@RestController\n@RequiredArgsConstructor\n");
     b.append("@RequestMapping(").append(restConstant()).append(" + \"").append(javaString(s.url())).append("\")\n");
@@ -320,36 +368,46 @@ public final class HouseGen {
     b.append(IND2).append("return ").append(Names.simple(uiResponse())).append(".of(").append(vm).append(".fromPageList(page));\n");
     b.append(IND).append("}\n\n");
 
-    b.append(IND).append("@GetMapping(\"/{").append(id).append("}\")\n");
+    b.append(IND).append("@GetMapping(\"").append(keyPath()).append("\")\n");
     b.append(IND).append("@Operation(summary = \"").append(summary("상세 조회")).append("\")\n");
     b.append(IND).append("public ").append(Names.simple(uiResponse())).append('<').append(vm).append("> get").append(n)
-     .append("(@PathVariable String ").append(id).append(") {\n");
-    b.append(IND2).append(entity).append(" entity = ").append(svc).append(".get").append(n).append('(').append(id).append(");\n");
+     .append('(').append(keyParams(PATH_VARIABLE)).append(") {\n");
+    b.append(IND2).append(entity).append(" entity = ").append(svc).append(".get").append(n).append('(').append(keyArgs()).append(");\n");
     b.append(IND2).append("return ").append(Names.simple(uiResponse())).append(".of(").append(vm).append(".from(entity));\n");
     b.append(IND).append("}\n\n");
 
-    // 등록은 본문에 키가 와도 새 키로 만든다
+    // 새 키를 만드는 표는 본문에 키가 와도 새 키로 등록한다. 그 밖의 표는 본문의 키로 등록한다
     b.append(IND).append("@PostMapping\n");
     b.append(IND).append("@Operation(summary = \"").append(summary("등록")).append("\")\n");
-    b.append(IND).append("public IdOnlyResponse create").append(n).append("(@RequestBody ").append(req).append(" request) {\n");
+    b.append(IND).append("public ").append(saved).append(" create").append(n).append("(@RequestBody ").append(req).append(" request) {\n");
     b.append(IND2).append(args).append(" args = ").append(toArgs).append(";\n");
-    b.append(IND2).append("args.set").append(Names.upperFirst(id)).append("(null);\n");
-    b.append(IND2).append("return IdOnlyResponse.of(").append(trx).append(".save").append(n).append("(args));\n");
+    if (newKey) {
+      b.append(IND2).append("args.set").append(Names.upperFirst(field(keys.get(0)))).append("(null);\n");
+      b.append(IND2).append("return IdOnlyResponse.of(").append(trx).append(".save").append(n).append("(args));\n");
+    } else {
+      b.append(IND2).append(trx).append(".save").append(n).append("(args);\n");
+      b.append(IND2).append("return new ").append(saved).append("();\n");
+    }
     b.append(IND).append("}\n\n");
 
-    b.append(IND).append("@PutMapping(\"/{").append(id).append("}\")\n");
+    b.append(IND).append("@PutMapping(\"").append(keyPath()).append("\")\n");
     b.append(IND).append("@Operation(summary = \"").append(summary("수정")).append("\")\n");
-    b.append(IND).append("public IdOnlyResponse update").append(n).append("(@PathVariable String ").append(id)
+    b.append(IND).append("public ").append(saved).append(" update").append(n).append('(').append(keyParams(PATH_VARIABLE))
      .append(", @RequestBody ").append(req).append(" request) {\n");
     b.append(IND2).append(args).append(" args = ").append(toArgs).append(";\n");
-    b.append(IND2).append("args.set").append(Names.upperFirst(id)).append('(').append(id).append(");\n");
-    b.append(IND2).append("return IdOnlyResponse.of(").append(trx).append(".save").append(n).append("(args));\n");
+    for (Meta.Column c : keys) b.append(IND2).append("args.set").append(Names.upperFirst(field(c))).append('(').append(field(c)).append(");\n");
+    if (newKey) {
+      b.append(IND2).append("return IdOnlyResponse.of(").append(trx).append(".save").append(n).append("(args));\n");
+    } else {
+      b.append(IND2).append(trx).append(".save").append(n).append("(args);\n");
+      b.append(IND2).append("return new ").append(saved).append("();\n");
+    }
     b.append(IND).append("}\n\n");
 
-    b.append(IND).append("@PutMapping(\"/{").append(id).append("}/delete\")\n");
+    b.append(IND).append("@PutMapping(\"").append(keyPath()).append("/delete\")\n");
     b.append(IND).append("@Operation(summary = \"").append(summary("삭제")).append("\")\n");
-    b.append(IND).append("public OkResponse delete").append(n).append("(@PathVariable String ").append(id).append(") {\n");
-    b.append(IND2).append(trx).append(".delete").append(n).append('(').append(id).append(");\n");
+    b.append(IND).append("public OkResponse delete").append(n).append('(').append(keyParams(PATH_VARIABLE)).append(") {\n");
+    b.append(IND2).append(trx).append(".delete").append(n).append('(').append(keyArgs()).append(");\n");
     b.append(IND2).append("return new OkResponse();\n");
     b.append(IND).append("}\n\n");
     return b.append("}\n").toString();
@@ -424,10 +482,10 @@ public final class HouseGen {
   private String service() {
     Set<String> imp = new TreeSet<>(List.of(J_ARRAY_LIST, J_LIST, S_PAGE, S_PAGE_IMPL, S_SERVICE, exception(),
         type(Out.ENTITY), type(Out.CRITERIA), type(Out.MAPPER), L_REQUIRED_ARGS, L_SLF4J));
+    keyImports(imp);
     String mapper = var(Out.MAPPER);
     String entity = simple(Out.ENTITY);
     String n = s.name();
-    String id = pkField();
     StringBuilder b = new StringBuilder(header(Out.SERVICE, imp));
     b.append("@Slf4j\n@Service\n@RequiredArgsConstructor\n");
     b.append("public class ").append(simple(Out.SERVICE)).append(" {\n\n");
@@ -442,8 +500,8 @@ public final class HouseGen {
     b.append(IND2).append("return new PageImpl<>(list, criteria.getPageable(), total);\n");
     b.append(IND).append("}\n\n");
 
-    b.append(IND).append("public ").append(entity).append(" get").append(n).append("(String ").append(id).append(") {\n");
-    b.append(IND2).append(entity).append(" entity = ").append(mapper).append(".select").append(n).append('(').append(id).append(");\n");
+    b.append(IND).append("public ").append(entity).append(" get").append(n).append('(').append(keyParams("")).append(") {\n");
+    b.append(IND2).append(entity).append(" entity = ").append(mapper).append(".select").append(n).append('(').append(keyArgs()).append(");\n");
     b.append(IND2).append("if (entity == null) {\n");
     b.append(IND3).append("throw ").append(Names.simple(exception())).append(".badRequest(\"").append(NOT_FOUND).append("\");\n");
     b.append(IND2).append("}\n");
@@ -453,42 +511,51 @@ public final class HouseGen {
   }
 
   private String trxService() {
-    Set<String> imp = new TreeSet<>(List.of(S_SERVICE, S_TRANSACTIONAL, S_STRING_UTILS, S_VALIDATED, authUtils(), idGen(),
+    Set<String> imp = new TreeSet<>(List.of(S_SERVICE, S_TRANSACTIONAL, S_VALIDATED, authUtils(),
         type(Out.SAVE_ARGS), type(Out.MAPPER), L_REQUIRED_ARGS, L_SLF4J));
+    if (newKey) {
+      imp.add(S_STRING_UTILS);
+      imp.add(idGen());
+    }
+    keyImports(imp);
     String mapper = var(Out.MAPPER);
     String n = s.name();
-    String id = pkField();
+    String id = field(keys.get(0));
     String getId = "args.get" + Names.upperFirst(id) + "()";
     StringBuilder b = new StringBuilder(header(Out.TRX_SERVICE, imp));
     b.append("@Slf4j\n@Service\n@RequiredArgsConstructor\n@Validated\n@Transactional\n");
     b.append("public class ").append(simple(Out.TRX_SERVICE)).append(" {\n\n");
     b.append(IND).append("private final ").append(simple(Out.MAPPER)).append(' ').append(mapper).append(";\n\n");
 
-    b.append(IND).append("//키가 없으면 등록, 있으면 수정이다\n");
-    b.append(IND).append("public String save").append(n).append('(').append(simple(Out.SAVE_ARGS)).append(" args) {\n");
+    b.append(IND).append(newKey ? "//키가 없으면 등록, 있으면 수정이다\n" : "//같은 키의 행이 없으면 등록, 있으면 수정이다\n");
+    b.append(IND).append("public ").append(newKey ? "String" : "void").append(" save").append(n).append('(').append(simple(Out.SAVE_ARGS)).append(" args) {\n");
     b.append(IND2).append("args.validate();\n");
     b.append(IND2).append("String userId = ").append(Names.simple(authUtils())).append(".getUserId();\n");
     b.append(IND2).append("args.setUpdateUserId(userId);\n\n");
-    b.append(IND2).append("if (!StringUtils.hasText(").append(getId).append(")) {\n");
-    b.append(IND3).append("args.set").append(Names.upperFirst(id)).append("(IdGenUtil.getNewId());\n");
+    if (newKey) {
+      b.append(IND2).append("if (!StringUtils.hasText(").append(getId).append(")) {\n");
+      b.append(IND3).append("args.set").append(Names.upperFirst(id)).append("(IdGenUtil.getNewId());\n");
+    } else {
+      b.append(IND2).append("if (").append(mapper).append(".select").append(n).append('(').append(keyGetters("args")).append(") == null) {\n");
+    }
     b.append(IND3).append("args.setCreateUserId(userId);\n");
     b.append(IND3).append(mapper).append(".insert").append(n).append("(args);\n");
     b.append(IND2).append("} else {\n");
     b.append(IND3).append(mapper).append(".update").append(n).append("(args);\n");
     b.append(IND2).append("}\n");
-    b.append(IND2).append("return ").append(getId).append(";\n");
+    if (newKey) b.append(IND2).append("return ").append(getId).append(";\n");
     b.append(IND).append("}\n\n");
 
-    b.append(IND).append("public void delete").append(n).append("(String ").append(id).append(") {\n");
-    b.append(IND2).append(mapper).append(".delete").append(n).append('(').append(id).append(");\n");
+    b.append(IND).append("public void delete").append(n).append('(').append(keyParams("")).append(") {\n");
+    b.append(IND2).append(mapper).append(".delete").append(n).append('(').append(keyArgs()).append(");\n");
     b.append(IND).append("}\n\n");
     return b.append("}\n").toString();
   }
 
-  /** NOT NULL 이고 키 · 등록 · 수정 칼럼이 아닌 것만 필수로 본다. */
+  /** NOT NULL 이고 등록 · 수정 칼럼이 아닌 것을 필수로 본다. 키는 화면이 넣는 표에서만 필수다(새 키를 만드는 표는 저장 때 채운다). */
   private List<Meta.Column> requiredCols() {
     List<Meta.Column> out = new ArrayList<>();
-    for (Meta.Column c : ownCols()) if (!c.nullable() && !c.pk()) out.add(c);
+    for (Meta.Column c : ownCols()) if (c.pk() ? !newKey : !c.nullable()) out.add(c);
     return out;
   }
 
@@ -567,15 +634,15 @@ public final class HouseGen {
     String entity = simple(Out.ENTITY);
     String criteria = simple(Out.CRITERIA);
     String args = simple(Out.SAVE_ARGS);
-    String id = pkField();
+    keyImports(imp);
     StringBuilder b = new StringBuilder(header(Out.MAPPER, imp));
     b.append("@Mapper\npublic interface ").append(simple(Out.MAPPER)).append(" {\n\n");
     b.append(IND).append("List<").append(entity).append("> select").append(n).append("List(@Param(\"criteria\") ").append(criteria).append(" criteria);\n\n");
     b.append(IND).append("int select").append(n).append("ListTotal(@Param(\"criteria\") ").append(criteria).append(" criteria);\n\n");
-    b.append(IND).append(entity).append(" select").append(n).append("(@Param(\"").append(id).append("\") String ").append(id).append(");\n\n");
+    b.append(IND).append(entity).append(" select").append(n).append('(').append(keyParams(PARAM)).append(");\n\n");
     b.append(IND).append("int insert").append(n).append("(@Param(\"vo\") ").append(args).append(' ').append(Names.lowerFirst(args)).append(");\n\n");
     b.append(IND).append("int update").append(n).append("(@Param(\"vo\") ").append(args).append(' ').append(Names.lowerFirst(args)).append(");\n\n");
-    b.append(IND).append("int delete").append(n).append("(@Param(\"").append(id).append("\") String ").append(id).append(");\n\n");
+    b.append(IND).append("int delete").append(n).append('(').append(keyParams(PARAM)).append(");\n\n");
     return b.append("}\n").toString();
   }
 
@@ -646,7 +713,7 @@ public final class HouseGen {
     selectColumns(b);
     b.append(T2).append("FROM ").append(tableName()).append(' ').append(alias).append('\n');
     b.append(T2).append("WHERE 1 = 1\n");
-    b.append(T2).append("AND ").append(alias).append('.').append(col(pk)).append(" = #{").append(pkField()).append("}\n");
+    for (Meta.Column c : keys) b.append(T2).append("AND ").append(alias).append('.').append(col(c)).append(" = #{").append(field(c)).append("}\n");
     b.append(T1).append("</select>\n\n");
 
     insert(b, "insert" + n);
@@ -656,7 +723,7 @@ public final class HouseGen {
     b.append(T1).append("<delete id=\"").append(deleteId).append("\">\n");
     b.append(statementComment(deleteId));
     b.append(T2).append("DELETE FROM ").append(tableName()).append('\n');
-    b.append(T2).append("WHERE ").append(col(pk)).append(" = #{").append(pkField()).append("}\n");
+    keyWhere(b, "");
     b.append(T1).append("</delete>\n\n");
 
     b.append("</mapper>\n");
@@ -674,7 +741,18 @@ public final class HouseGen {
 
   private String defaultOrder() {
     for (Meta.Column c : s.cols()) if (named(c, CREATE_DATE)) return ROW_ALIAS + "." + col(c) + " DESC";
-    return ROW_ALIAS + "." + col(pk);
+    StringBuilder b = new StringBuilder();
+    for (Meta.Column c : keys) b.append(b.length() > 0 ? ", " : "").append(ROW_ALIAS).append('.').append(col(c));
+    return b.toString();
+  }
+
+  /** WHERE 키1 = #{키1} 줄과 AND 키2 = #{키2} 줄들. prefix 는 vo. 처럼 값 앞에 붙는다. */
+  private void keyWhere(StringBuilder b, String prefix) {
+    boolean first = true;
+    for (Meta.Column c : keys) {
+      b.append(T2).append(first ? "WHERE " : "AND ").append(col(c)).append(" = #{").append(prefix).append(field(c)).append("}\n");
+      first = false;
+    }
   }
 
   /** 문자는 대소문자 없이 부분 일치, 날짜는 시작 이상 · 끝 미만, 나머지는 같음. */
@@ -739,7 +817,7 @@ public final class HouseGen {
       b.append(T2).append(first ? "SET " : "\t, ").append(col(c)).append(" = ").append(value(c)).append('\n');
       first = false;
     }
-    b.append(T2).append("WHERE ").append(col(pk)).append(" = #{vo.").append(pkField()).append("}\n");
+    keyWhere(b, "vo.");
     b.append(T1).append("</update>\n\n");
   }
 }

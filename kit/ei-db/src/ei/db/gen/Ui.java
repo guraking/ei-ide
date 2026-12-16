@@ -5,24 +5,30 @@ import com.intellij.openapi.editor.colors.EditorColorsManager;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.JBSplitter;
+import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
+import ei.db.EiDbBundle;
 import ei.db.console.Badge;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.TableColumnModelEvent;
 import javax.swing.event.TableColumnModelListener;
+import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
 import javax.swing.event.DocumentEvent;
 import javax.swing.text.JTextComponent;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Toolkit;
 
@@ -87,6 +93,7 @@ public final class Ui {
   private static final String WIDTH_SEPARATOR = ",";
   /** 체크 · 꼬리표 칸의 글 양옆 여백 합(배율 전). */
   private static final int CELL_PADDING = 12;
+  private static final int CHECK_ALL_GAP = 12;
 
   /**
    * 체크 · 꼬리표 칸: 머리 글 · sample 글(체크 칸이면 체크 상자도) 가운데 넓은 쪽에 여백을 더한 폭으로 묶는다. 글꼴 · 배율을 따른다.
@@ -102,6 +109,20 @@ public final class Ui {
     c.setMinWidth(w);
     c.setPreferredWidth(w);
     c.setMaxWidth(w);
+  }
+
+  /** 체크 칸(column)을 한 번에 켜고 끄는 「모두 체크 · 모두 해제」 줄을 표 위에 붙인다. */
+  public static JComponent withCheckAll(DefaultTableModel model, int column, JComponent table) {
+    JPanel links = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(CHECK_ALL_GAP), 0));
+    for (boolean on : new boolean[] {true, false}) {
+      links.add(new ActionLink(EiDbBundle.message(on ? "common.check.all" : "common.uncheck.all"), e -> {
+        for (int i = 0; i < model.getRowCount(); i++) model.setValueAt(on, i, column);
+      }));
+    }
+    JPanel p = new JPanel(new BorderLayout(0, JBUI.scale(CHECK_ALL_GAP / 2)));
+    p.add(links, BorderLayout.NORTH);
+    p.add(table, BorderLayout.CENTER);
+    return p;
   }
 
   /** 사용자가 끌어 바꾼 칸 너비를 key 로 기억하고 다음에 열 때 되살린다(칸 수가 같을 때만). 창 폭이 바뀌면 그 비율대로 늘거나 준다. */
