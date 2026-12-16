@@ -1,5 +1,6 @@
 package ei.db.gen;
 
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
@@ -65,7 +66,9 @@ public final class DtoDialog extends DialogWrapper {
 
   private final Project project;
   private final QueryResult result;
-  private final Targets.Roots roots;
+  private final List<Targets.Backend> backends;
+  private Targets.Roots roots;
+  private final ComboBox<String> backendBox = new ComboBox<>();
 
   private final JBTextField classField = new JBTextField();
   private final JBTextField packageField = new JBTextField();
@@ -90,30 +93,29 @@ public final class DtoDialog extends DialogWrapper {
     new Task.Backgroundable(project, EiDbBundle.message("jsondto.progress.find.location"), true) {
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
-        Targets.Roots roots = ReadAction.compute(() -> Targets.find(project));
+        Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project));
         ApplicationManager.getApplication().invokeLater(() -> {
-          if (!project.isDisposed()) new DtoDialog(project, result, roots).show();
+          if (!project.isDisposed()) new DtoDialog(project, result, backends).show();
         });
       }
     }.queue();
   }
 
-  private DtoDialog(Project project, QueryResult result, Targets.Roots roots) {
+  private DtoDialog(Project project, QueryResult result, Targets.Backends backends) {
     super(project, true);
     this.project = project;
     this.result = result;
-    this.roots = roots;
+    this.backends = backends.list();
+    Targets.Backend first = Targets.pick(backends, PropertiesComponent.getInstance(project).getValue(Targets.KEY_BACKEND));
     String table = sourceTable(result.sql());
     classField.setText(table == null ? DEFAULT_CLASS : Names.pascal(table) + DTO_SUFFIX);
-    packageField.setText(roots.basePackage() + ".dto");
-    locationField.setText(roots.rel(roots.java() + "/" + packageField.getText().replace('.', '/')));
-    if (table != null) {
-      String xml = roots.resources() + "/mapper/" + table.toLowerCase(Locale.ROOT) + "/" + Names.pascal(table) + "Mapper.xml";
-      if (Targets.exists(xml)) {
-        xmlField.setText(roots.rel(xml));
-        makeResultMap.setSelected(true);
-      }
-    }
+    useBackend(first);
+    for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
+    backendBox.setSelectedItem(first.name());
+    backendBox.addActionListener(e -> {
+      int i = backendBox.getSelectedIndex();
+      if (i >= 0 && !this.backends.get(i).roots().equals(roots)) useBackend(this.backends.get(i));
+    });
     model = new DefaultTableModel(new Object[] {EiDbBundle.message("common.col.column"), EiDbBundle.message("common.col.field"), EiDbBundle.message("dto.col.java.type"), EiDbBundle.message("common.col.comment")}, 0) {
       @Override
       public boolean isCellEditable(int row, int column) { return column == COL_FIELD || column == COL_TYPE; }
@@ -171,7 +173,8 @@ public final class DtoDialog extends DialogWrapper {
     });
     model.addTableModelListener(e -> refresh());
 
-    JPanel top = new JPanel(new GridLayout(1, 3, JBUI.scale(16), 0));
+    JPanel top = new JPanel(new GridLayout(1, 4, JBUI.scale(16), 0));
+    top.add(labeled(EiDbBundle.message("feature.backend"), backendBox));
     top.add(labeled(EiDbBundle.message("common.class.name"), classField));
     top.add(labeled(EiDbBundle.message("common.package"), packageField));
     top.add(labeled(EiDbBundle.message("common.location"), locationField));
@@ -212,6 +215,18 @@ public final class DtoDialog extends DialogWrapper {
     root.add(top, BorderLayout.NORTH);
     root.add(body, BorderLayout.CENTER);
     return root;
+  }
+
+  /** 이 백엔드에 만든다: 패키지 · 위치와 (있으면) resultMap 을 넣을 매퍼 XML 을 그 백엔드 기준으로 다시 채운다. */
+  private void useBackend(Targets.Backend b) {
+    roots = b.roots();
+    packageField.setText(roots.basePackage() + ".dto");
+    locationField.setText(roots.rel(roots.java() + "/" + packageField.getText().replace('.', '/')));
+    String table = sourceTable(result.sql());
+    String xml = table == null ? null : roots.resources() + "/mapper/" + table.toLowerCase(Locale.ROOT) + "/" + Names.pascal(table) + "Mapper.xml";
+    boolean found = xml != null && Targets.exists(xml);
+    xmlField.setText(found ? roots.rel(xml) : "");
+    makeResultMap.setSelected(found);
   }
 
   private static JComponent labeled(String label, JComponent field) {
@@ -327,6 +342,7 @@ public final class DtoDialog extends DialogWrapper {
                 : "\n" + EiDbBundle.message("dto.resultmap.appended", roots.rel(xmlPath), resultMapId());
       }
       Targets.write(project, EiDbBundle.message("dto.command"), jobs);
+      PropertiesComponent.getInstance(project).setValue(Targets.KEY_BACKEND, (String) backendBox.getSelectedItem());
       super.doOKAction();
       Targets.open(project, dtoPath);
       Notify.info(project, note);

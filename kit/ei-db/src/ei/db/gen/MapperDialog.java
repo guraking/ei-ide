@@ -1,5 +1,6 @@
 package ei.db.gen;
 
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
@@ -8,6 +9,7 @@ import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.ui.components.JBCheckBox;
@@ -71,7 +73,9 @@ public final class MapperDialog extends DialogWrapper {
   private final DbConfig config;
   private final String table;
   private final List<Meta.Column> cols;
-  private final Targets.Roots roots;
+  private final List<Targets.Backend> backends;
+  private Targets.Roots roots;
+  private final ComboBox<String> backendBox = new ComboBox<>();
 
   private final JBTextField mapperField = new JBTextField();
   private final JBCheckBox makeInterface = new JBCheckBox(EiDbBundle.message("mapper.make.interface"), true);
@@ -103,14 +107,14 @@ public final class MapperDialog extends DialogWrapper {
         try {
           Connection conn = DbSessions.get(project).connection(c);
           List<Meta.Column> cols = Meta.columns(conn, c, schema, table);
-          Targets.Roots roots = ReadAction.compute(() -> Targets.find(project));
+          Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project));
           ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
             if (cols.isEmpty()) {
               Notify.error(project, EiDbBundle.message("mapper.no.columns", schema + "." + table));
               return;
             }
-            new MapperDialog(project, c, schema, table, cols, roots).show();
+            new MapperDialog(project, c, schema, table, cols, backends).show();
           });
         } catch (ProcessCanceledException e) {
           throw e;
@@ -124,16 +128,22 @@ public final class MapperDialog extends DialogWrapper {
     }.queue();
   }
 
-  private MapperDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Roots roots) {
+  private MapperDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Backends backends) {
     super(project, true);
     this.project = project;
     this.config = c;
     this.table = table;
     this.cols = cols;
-    this.roots = roots;
+    this.backends = backends.list();
+    Targets.Backend first = Targets.pick(backends, PropertiesComponent.getInstance(project).getValue(Targets.KEY_BACKEND));
     String entity = Names.pascal(table);
-    mapperField.setText(roots.basePackage() + ".mapper." + entity + "Mapper");
-    xmlField.setText(roots.rel(roots.resources() + "/mapper/" + table.toLowerCase(Locale.ROOT) + "/" + entity + "Mapper.xml"));
+    useBackend(first);
+    for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
+    backendBox.setSelectedItem(first.name());
+    backendBox.addActionListener(e -> {
+      int i = backendBox.getSelectedIndex();
+      if (i >= 0 && !this.backends.get(i).roots().equals(roots)) useBackend(this.backends.get(i));
+    });
     dtoField.setText(entity + "Dto");
     setTitle(EiDbBundle.message("mapper.title", table, c.name, schema));
     setOKButtonText(EiDbBundle.message("common.generate"));
@@ -170,6 +180,7 @@ public final class MapperDialog extends DialogWrapper {
     dtoRow.add(makeDto, BorderLayout.EAST);
 
     JPanel left = FormBuilder.createFormBuilder()
+        .addLabeledComponent(EiDbBundle.message("feature.backend"), backendBox, true)
         .addLabeledComponent(EiDbBundle.message("mapper.interface"), mapperField, true)
         .addComponent(makeInterface)
         .addLabeledComponent(EiDbBundle.message("mapper.xml.location"), xmlField, true)
@@ -292,6 +303,14 @@ public final class MapperDialog extends DialogWrapper {
     MapperGen.Options o = new MapperGen.Options(cdata.isSelected(), where11.isSelected(),
                                                 sqlComments.isSelected(), updateIf.isSelected(), config.kind);
     return new MapperGen(table, cols, mapperField.getText().strip(), dtoType(), o);
+  }
+
+  /** 이 백엔드에 만든다: 매퍼 인터페이스 · XML 위치를 그 백엔드 기준으로 다시 채운다. */
+  private void useBackend(Targets.Backend b) {
+    roots = b.roots();
+    String entity = Names.pascal(table);
+    mapperField.setText(roots.basePackage() + ".mapper." + entity + "Mapper");
+    xmlField.setText(roots.rel(roots.resources() + "/mapper/" + table.toLowerCase(Locale.ROOT) + "/" + entity + "Mapper.xml"));
   }
 
   private void refresh() {
@@ -455,6 +474,7 @@ public final class MapperDialog extends DialogWrapper {
         jobs.add(new Targets.Job(dtoPath, g.dtoFile(), false));
       }
       Targets.write(project, EiDbBundle.message("mapper.command"), jobs);
+      PropertiesComponent.getInstance(project).setValue(Targets.KEY_BACKEND, (String) backendBox.getSelectedItem());
       super.doOKAction();
       Targets.open(project, xmlPath);
       Notify.info(project, String.join("\n", report));

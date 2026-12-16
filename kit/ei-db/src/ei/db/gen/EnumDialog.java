@@ -1,5 +1,6 @@
 package ei.db.gen;
 
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
@@ -49,7 +50,9 @@ public final class EnumDialog extends DialogWrapper {
   private final Project project;
   private final DbConfig config;
   private final QueryResult result;
-  private final Targets.Roots roots;
+  private final List<Targets.Backend> backends;
+  private Targets.Roots roots;
+  private final ComboBox<String> backendBox = new ComboBox<>();
 
   private final ComboBox<String> codeBox;
   private final ComboBox<String> labelBox;
@@ -79,20 +82,21 @@ public final class EnumDialog extends DialogWrapper {
     new Task.Backgroundable(project, EiDbBundle.message("enum.progress.location"), true) {
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
-        Targets.Roots roots = ReadAction.compute(() -> Targets.find(project));
+        Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project));
         ApplicationManager.getApplication().invokeLater(() -> {
-          if (!project.isDisposed()) new EnumDialog(project, c, result, roots).show();
+          if (!project.isDisposed()) new EnumDialog(project, c, result, backends).show();
         });
       }
     }.queue();
   }
 
-  private EnumDialog(Project project, DbConfig c, QueryResult result, Targets.Roots roots) {
+  private EnumDialog(Project project, DbConfig c, QueryResult result, Targets.Backends backends) {
     super(project, true);
     this.project = project;
     this.config = c;
     this.result = result;
-    this.roots = roots;
+    this.backends = backends.list();
+    Targets.Backend first = Targets.pick(backends, PropertiesComponent.getInstance(project).getValue(Targets.KEY_BACKEND));
     String[] cols = result.columns().toArray(new String[0]);
     codeBox = new ComboBox<>(cols);
     labelBox = new ComboBox<>(cols);
@@ -100,13 +104,25 @@ public final class EnumDialog extends DialogWrapper {
     labelBox.setSelectedIndex(1);
     String table = DtoDialog.sourceTable(result.sql());
     classField.setText(table == null ? DEFAULT_CLASS : Names.pascal(table));
-    packageField.setText(roots.basePackage() + CODE_PACKAGE);
-    locationField.setText(roots.rel(roots.java() + "/" + packageField.getText().replace('.', '/')));
+    useBackend(first);
+    for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
+    backendBox.setSelectedItem(first.name());
+    backendBox.addActionListener(e -> {
+      int i = backendBox.getSelectedIndex();
+      if (i >= 0 && !this.backends.get(i).roots().equals(roots)) useBackend(this.backends.get(i));
+    });
     setTitle(EiDbBundle.message("enum.title", c.name, result.rows().size()));
     setOKButtonText(EiDbBundle.message("common.generate"));
     setCancelButtonText(EiDbBundle.message("common.cancel"));
     init();
     refresh();
+  }
+
+  /** 이 백엔드에 만든다: 패키지 · 위치를 그 백엔드 기준으로 다시 채운다. */
+  private void useBackend(Targets.Backend b) {
+    roots = b.roots();
+    packageField.setText(roots.basePackage() + CODE_PACKAGE);
+    locationField.setText(roots.rel(roots.java() + "/" + packageField.getText().replace('.', '/')));
   }
 
   @Override
@@ -128,6 +144,7 @@ public final class EnumDialog extends DialogWrapper {
     labelBox.addActionListener(e -> refresh());
 
     JPanel form = FormBuilder.createFormBuilder()
+        .addLabeledComponent(EiDbBundle.message("feature.backend"), backendBox, true)
         .addLabeledComponent(EiDbBundle.message("enum.code.column"), codeBox, true)
         .addLabeledComponent(EiDbBundle.message("enum.label.column"), labelBox, true)
         .addLabeledComponent(EiDbBundle.message("common.class.name"), classField, true)
@@ -201,6 +218,7 @@ public final class EnumDialog extends DialogWrapper {
       setErrorText(EiDbBundle.message("common.write.failed", e.getMessage()));
       return;
     }
+    PropertiesComponent.getInstance(project).setValue(Targets.KEY_BACKEND, (String) backendBox.getSelectedItem());
     super.doOKAction();
     Targets.open(project, path);
     Notify.info(project, EiDbBundle.message("enum.created", roots.rel(path), items().size()));
