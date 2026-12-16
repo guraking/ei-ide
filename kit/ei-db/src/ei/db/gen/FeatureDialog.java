@@ -1,6 +1,7 @@
 package ei.db.gen;
 
 import com.intellij.icons.AllIcons;
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
@@ -70,6 +71,9 @@ public final class FeatureDialog extends DialogWrapper {
   private static final String SERVICE_PACKAGE = "service";
   private static final String IMPL_PACKAGE = "impl";
   private static final String CONTROLLER_PACKAGE = "controller";
+  private static final String MAPPER_PACKAGE = "mapper";
+  /** 프로젝트마다 기억하는 기본 패키지. */
+  private static final String KEY_BASE_PACKAGE = "ei.db.feature.basePackage";
   /** 대화창 첫 폭과 왼쪽 칸 비율(칸 폭은 분할선으로 바꾼다). */
   /** 왼쪽 칸 처음 비율(끌어 바꾼 비율은 기억한다). */
   private static final float SPLIT = 0.41f;
@@ -99,6 +103,7 @@ public final class FeatureDialog extends DialogWrapper {
   private final List<Meta.Column> cols;
   private final Targets.Roots roots;
 
+  private final JBTextField basePackageField = new JBTextField();
   private final JBTextField mapperField = new JBTextField();
   private final JBTextField xmlField = new JBTextField();
   private final JBTextField dtoField = new JBTextField();
@@ -168,14 +173,14 @@ public final class FeatureDialog extends DialogWrapper {
     this.cols = cols;
     this.roots = roots;
     String entity = Names.pascal(table);
-    String mapperPkg = roots.basePackage() + ".mapper";
-    String base = layerBase(mapperPkg);
-    mapperField.setText(mapperPkg + "." + entity + "Mapper");
+    basePackageField.setText(PropertiesComponent.getInstance(project).getValue(KEY_BASE_PACKAGE, roots.basePackage()));
+    mapperField.setText(entity + "Mapper");
+    serviceField.setText(entity + "Service");
+    implField.setText(entity + "ServiceImpl");
+    controllerField.setText(entity + "Controller");
+    fillPackages();
     xmlField.setText(roots.rel(roots.resources() + "/mapper/" + table.toLowerCase(Locale.ROOT) + "/" + entity + "Mapper.xml"));
     dtoField.setText(entity + "Dto");
-    serviceField.setText(join(base, SERVICE_PACKAGE) + "." + entity + "Service");
-    implField.setText(join(base, SERVICE_PACKAGE + "." + IMPL_PACKAGE) + "." + entity + "ServiceImpl");
-    controllerField.setText(join(base, CONTROLLER_PACKAGE) + "." + entity + "Controller");
     urlField.setText(FeatureGen.defaultBaseUrl(table));
     setTitle(EiDbBundle.message("feature.title", table, c.name, schema));
     setOKButtonText(EiDbBundle.message("common.generate"));
@@ -183,6 +188,15 @@ public final class FeatureDialog extends DialogWrapper {
     refreshTimer.setRepeats(false);
     init();
     doRefresh();
+  }
+
+  /** 기본 패키지로 매퍼 · 서비스 · Impl · 컨트롤러 칸의 패키지를 다시 채운다. 클래스 이름은 칸에 있던 것을 둔다. */
+  private void fillPackages() {
+    String base = basePackageField.getText().strip();
+    mapperField.setText(join(base, MAPPER_PACKAGE) + "." + Names.simple(mapperField.getText().strip()));
+    serviceField.setText(join(base, SERVICE_PACKAGE) + "." + Names.simple(serviceField.getText().strip()));
+    implField.setText(join(base, SERVICE_PACKAGE + "." + IMPL_PACKAGE) + "." + Names.simple(implField.getText().strip()));
+    controllerField.setText(join(base, CONTROLLER_PACKAGE) + "." + Names.simple(controllerField.getText().strip()));
   }
 
   /** 패키지 끝 마디가 층 이름(mapper 등)이면 그 위, 아니면 그대로. */
@@ -215,10 +229,11 @@ public final class FeatureDialog extends DialogWrapper {
       refresh();
     });
 
-    for (JBTextField f : List.of(mapperField, xmlField, dtoField, serviceField, implField, controllerField, urlField)) {
+    for (JBTextField f : List.of(basePackageField, mapperField, xmlField, dtoField, serviceField, implField, controllerField, urlField)) {
       f.setFont(Ui.mono());
       Ui.onChange(f, this::refresh);
     }
+    Ui.onChange(basePackageField, this::fillPackages);
     for (JBCheckBox b : List.of(makeDto, split, mvc, cdata, where11, sqlComments, updateIf)) b.addActionListener(e -> refresh());
     split.addActionListener(e -> implField.setEnabled(split.isSelected()));
     implField.setEnabled(false);
@@ -228,6 +243,7 @@ public final class FeatureDialog extends DialogWrapper {
     dtoRow.add(makeDto, BorderLayout.EAST);
 
     FormBuilder form = FormBuilder.createFormBuilder()
+        .addLabeledComponent(EiDbBundle.message("feature.base.package"), basePackageField, true)
         .addLabeledComponent(EiDbBundle.message("mapper.interface"), mapperField, true)
         .addLabeledComponent(EiDbBundle.message("mapper.xml.location"), xmlField, true)
         .addLabeledComponent("DTO", dtoRow, true)
@@ -592,6 +608,7 @@ public final class FeatureDialog extends DialogWrapper {
       Notify.error(project, EiDbBundle.message("common.write.failed", e.getMessage()));
       return;
     }
+    PropertiesComponent.getInstance(project).setValue(KEY_BASE_PACKAGE, basePackageField.getText().strip());
     super.doOKAction();
     Targets.open(project, path(FeatureGen.Out.CONTROLLER));
     Notify.info(project, String.join("\n", report));
