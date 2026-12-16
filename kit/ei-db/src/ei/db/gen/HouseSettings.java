@@ -13,7 +13,7 @@ import javax.swing.JPanel;
 import java.util.regex.Pattern;
 
 /**
- * 「기능 묶음 만들기 (당사)」 설정(IDE 전체): 당사 기본 패키지와 앱 이름.
+ * 「기능 묶음 만들기 (만도)」 설정(IDE 전체): 당사 기본 패키지와 앱 이름.
  * 당사 공통 클래스의 import 는 이 두 값으로 만든다(소스에 회사 패키지를 적지 않는다).
  */
 public final class HouseSettings {
@@ -37,7 +37,7 @@ public final class HouseSettings {
     return PACKAGE.matcher(base()).matches() && APP.matcher(app()).matches();
   }
 
-  /** 설정 → 도구 → 기능 묶음 만들기 (당사). */
+  /** 설정 → 도구 → 기능 묶음 만들기 (만도). */
   public static final class Page implements Configurable {
     private JBTextField base;
     private JBTextField app;

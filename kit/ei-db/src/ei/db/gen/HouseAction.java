@@ -21,7 +21,7 @@ import java.awt.Component;
 import java.lang.reflect.Field;
 
 /**
- * 「기능 묶음 만들기 (당사)…」: 데이터베이스 탐색기에서 고른 표로 HouseDialog 를 연다.
+ * 「기능 묶음 만들기 (만도)…」: 데이터베이스 탐색기에서 고른 표로 HouseDialog 를 연다.
  * 포커스가 탐색기 나무에 있으면 그 나무를, 아니면 「EI Database」 도구 창의 나무를 본다.
  * 범용 「기능 묶음 만들기」(FeatureAction)와 섞이지 않게 표 찾는 코드를 따로 둔다.
  * shortcut: 탐색기 표 마디(DbExplorer$TableItem)가 비공개라 필드를 리플렉션으로 읽는다. 탐색기 우클릭에서는 바로 부른다.

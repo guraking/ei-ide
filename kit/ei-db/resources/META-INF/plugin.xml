@@ -87,7 +87,7 @@
     <!-- 고치기 전 백업: 설정 → 도구 → 고치기 전 백업(켬 · 행 한도 · 보존 일수) -->
     <applicationConfigurable parentId="tools" instance="ei.db.console.Backups$Page" id="ei.db.backup"
                              key="backup.settings.title" bundle="messages.EiDbBundle"/>
-    <!-- 기능 묶음 만들기 (당사): 설정 → 도구 → 기능 묶음 만들기 (당사)(당사 기본 패키지 · 앱 이름) -->
+    <!-- 기능 묶음 만들기 (만도): 설정 → 도구 → 기능 묶음 만들기 (만도)(당사 기본 패키지 · 앱 이름) -->
     <applicationConfigurable parentId="tools" instance="ei.db.gen.HouseSettings$Page" id="ei.db.house"
                              key="house.settings.title" bundle="messages.EiDbBundle"/>
     <!-- ERD 도구 창은 ErdView 가 처음 열 때 등록한다. -->
