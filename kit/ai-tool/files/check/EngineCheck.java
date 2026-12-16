@@ -25,7 +25,7 @@ public class EngineCheck {
   private static final List<String> REPORT = new ArrayList<>();
   private static final List<String> ORDER = List.of(
     "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "cudart64_12.dll", "cublasLt64_12.dll", "cublas64_12.dll",
-    "ggml-base.dll", "ggml-cuda.dll");
+    "libomp.dll", "ggml-base.dll", "ggml-cuda.dll");
   private static final int DESCRIPTION = 256;
 
   public static void main(String[] args) throws Throwable {
