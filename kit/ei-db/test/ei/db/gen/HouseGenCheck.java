@@ -12,7 +12,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
-/** 기능 묶음 만들기 (당사) 자체 점검: java -cp out:test-out ei.db.gen.HouseGenCheck (인자를 주면 만든 글을 찍는다) */
+/** 기능 묶음 만들기 (만도) 자체 점검: java -cp out:test-out ei.db.gen.HouseGenCheck (인자를 주면 만든 글을 찍는다) */
 public class HouseGenCheck {
   static void eq(Object a, Object b) { if (!Objects.equals(a, b)) throw new AssertionError(a + " != " + b); }
   static void ok(boolean v, String what) { if (!v) throw new AssertionError(what); }
