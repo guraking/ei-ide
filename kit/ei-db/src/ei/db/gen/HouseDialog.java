@@ -5,11 +5,11 @@ import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
-import com.intellij.openapi.options.ShowSettingsUtil;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.ui.components.JBLabel;
@@ -58,6 +58,12 @@ public final class HouseDialog extends DialogWrapper {
 
   private static final Pattern CLASS_NAME = Pattern.compile("[A-Z][A-Za-z0-9]*");
   private static final Pattern URL = Pattern.compile("(/[A-Za-z0-9_.\\-]+)+");
+  /** 당사 기본 패키지(예: com.example.plm)와 앱 이름(예: abc). 당사 공통 클래스 import 를 이 두 값으로 만든다. */
+  private static final Pattern PACKAGE = Pattern.compile("[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*");
+  private static final Pattern APP = Pattern.compile("[a-z][a-z0-9]*");
+  /** 백엔드마다 기억하는 값(키 뒤에 「.백엔드 이름」). */
+  private static final String KEY_BASE = "ei.db.house.base";
+  private static final String KEY_APP = "ei.db.house.app";
   private static final String KEY_MODULE = "ei.db.house.module";
   private static final String KEY_XML_DIR = "ei.db.house.xmlDir";
   private static final String MAPPER_DIR = "/mapper/";
@@ -78,10 +84,15 @@ public final class HouseDialog extends DialogWrapper {
   private final Project project;
   private final String table;
   private final List<Meta.Column> cols;
-  private final Targets.Roots roots;
-  private final String base;
-  private final String app;
+  private final List<Targets.Backend> backends;
+  private Targets.Roots roots;
+  private final ComboBox<String> backendBox = new ComboBox<>();
 
+  private final JBTextField baseField = new JBTextField();
+  private final JBTextField appField = new JBTextField();
+  /** 기본 패키지 · 앱 이름을 바꾸기 전 값. 패키지 · 이름 칸이 그 값으로 만든 기본값 그대로면 새 값으로 따라 바꾼다. */
+  private String lastBase;
+  private String lastApp;
   private final JBTextField moduleField = new JBTextField();
   private final JBTextField nameField = new JBTextField();
   private final JBTextField urlField = new JBTextField();
@@ -101,31 +112,21 @@ public final class HouseDialog extends DialogWrapper {
 
   private record Plan(String path, boolean exists) {}
 
-  /** 설정(당사 기본 패키지 · 앱 이름)이 비었으면 설정 쪽을 먼저 연다. 그래도 비면 알리고 그만둔다. */
   public static void show(Project project, DbConfig c, String schema, String table) {
-    if (!HouseSettings.ready()) {
-      ShowSettingsUtil.getInstance().showSettingsDialog(project, HouseSettings.Page.class);
-      if (!HouseSettings.ready()) {
-        Notify.warning(project, EiDbBundle.message("house.settings.missing"));
-        return;
-      }
-    }
-    String base = HouseSettings.base();
-    String app = HouseSettings.app();
     new Task.Backgroundable(project, EiDbBundle.message("validation.progress", table), true) {
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
         try {
           Connection conn = DbSessions.get(project).connection(c);
           List<Meta.Column> cols = Meta.columns(conn, c, schema, table);
-          Targets.Roots roots = ReadAction.compute(() -> Targets.find(project));
+          Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project));
           ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
             if (cols.isEmpty()) {
               Notify.error(project, EiDbBundle.message("mapper.no.columns", schema + "." + table));
               return;
             }
-            new HouseDialog(project, c, schema, table, cols, roots, base, app).show();
+            new HouseDialog(project, c, schema, table, cols, backends).show();
           });
         } catch (ProcessCanceledException e) {
           throw e;
@@ -139,29 +140,71 @@ public final class HouseDialog extends DialogWrapper {
     }.queue();
   }
 
-  private HouseDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Roots roots,
-                      String base, String app) {
+  private HouseDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Backends backends) {
     super(project, true);
     this.project = project;
     this.table = table;
     this.cols = cols;
-    this.roots = roots;
-    this.base = base;
-    this.app = app;
-    PropertiesComponent props = PropertiesComponent.getInstance(project);
-    String module = props.getValue(KEY_MODULE, base + "." + app);
-    String core = HouseGen.coreName(table, app);
-    moduleField.setText(module);
+    this.backends = backends.list();
+    Targets.Backend first = Targets.pick(backends, PropertiesComponent.getInstance(project).getValue(Targets.KEY_BACKEND));
+    for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
+    backendBox.setSelectedItem(first.name());
+    useBackend(first);
+    String core = HouseGen.coreName(table, appField.getText().strip());
     nameField.setText(Names.pascal(core));
-    urlField.setText("/" + Names.simple(module) + HouseGen.defaultUrl(core));
+    urlField.setText("/" + Names.simple(moduleField.getText().strip()) + HouseGen.defaultUrl(core));
     menuField.getEmptyText().setText(EiDbBundle.message("house.menu.empty"));
-    xmlField.setText(props.getValue(KEY_XML_DIR, roots.rel(roots.resources() + MAPPER_DIR + Names.simple(module))));
+    backendBox.addActionListener(e -> {
+      int i = backendBox.getSelectedIndex();
+      if (i >= 0 && !this.backends.get(i).roots().equals(roots)) useBackend(this.backends.get(i));
+    });
     setTitle(EiDbBundle.message("house.title", table, c.name, schema));
     setOKButtonText(EiDbBundle.message("common.generate"));
     setCancelButtonText(EiDbBundle.message("common.cancel"));
     refreshTimer.setRepeats(false);
     init();
     doRefresh();
+  }
+
+  /**
+   * 이 백엔드에 만든다: 기본 패키지 · 앱 이름 · 패키지 · XML 폴더를 이 백엔드에 기억한 값으로 다시 채운다.
+   * 기억한 값이 없으면 기본 패키지는 IDE 전체에 남은 값(옛 설정 화면), 그것도 없으면 소스 폴더에서 짐작한 패키지.
+   */
+  private void useBackend(Targets.Backend b) {
+    roots = b.roots();
+    PropertiesComponent props = PropertiesComponent.getInstance(project);
+    PropertiesComponent ide = PropertiesComponent.getInstance();
+    String suffix = "." + b.name();
+    String base = props.getValue(KEY_BASE + suffix, ide.getValue(KEY_BASE, roots.basePackage()));
+    String app = props.getValue(KEY_APP + suffix, ide.getValue(KEY_APP, ""));
+    baseField.setText(base);
+    appField.setText(app);
+    lastBase = base;
+    lastApp = app;
+    String module = props.getValue(KEY_MODULE + suffix, moduleOf(base, app));
+    moduleField.setText(module);
+    xmlField.setText(props.getValue(KEY_XML_DIR + suffix, roots.rel(roots.resources() + MAPPER_DIR + Names.simple(module))));
+    refresh();
+  }
+
+  private static String moduleOf(String base, String app) {
+    return app.isEmpty() ? base : base + "." + app;
+  }
+
+  /** 패키지 칸이 옛 기본 패키지 · 앱 이름으로 시작하면 새 값으로, 이름 칸이 옛 앱 이름으로 짐작한 그대로면 새 짐작으로 바꾼다. */
+  private void followBase() {
+    String base = baseField.getText().strip();
+    String app = appField.getText().strip();
+    String oldHead = moduleOf(lastBase, lastApp);
+    String module = moduleField.getText().strip();
+    if (module.equals(oldHead) || module.startsWith(oldHead + ".")) {
+      moduleField.setText(moduleOf(base, app) + module.substring(oldHead.length()));
+    }
+    if (nameField.getText().strip().equals(Names.pascal(HouseGen.coreName(table, lastApp)))) {
+      nameField.setText(Names.pascal(HouseGen.coreName(table, app)));
+    }
+    lastBase = base;
+    lastApp = app;
   }
 
   @Override
@@ -178,10 +221,17 @@ public final class HouseDialog extends DialogWrapper {
       tabs.addTab(tabTitle(o), p.component());
     }
     tabs.addChangeListener(e -> showHead());
-    for (JBTextField f : List.of(moduleField, nameField, urlField, xmlField)) f.setFont(Ui.mono());
-    for (JBTextField f : List.of(moduleField, nameField, urlField, menuField, xmlField)) Ui.onChange(f, this::refresh);
+    baseField.getEmptyText().setText(EiDbBundle.message("house.settings.base.empty"));
+    appField.getEmptyText().setText(EiDbBundle.message("house.settings.app.empty"));
+    for (JBTextField f : List.of(baseField, appField, moduleField, nameField, urlField, xmlField)) f.setFont(Ui.mono());
+    for (JBTextField f : List.of(baseField, appField, moduleField, nameField, urlField, menuField, xmlField)) Ui.onChange(f, this::refresh);
+    Ui.onChange(baseField, this::followBase);
+    Ui.onChange(appField, this::followBase);
 
     FormBuilder form = FormBuilder.createFormBuilder()
+        .addLabeledComponent(EiDbBundle.message("feature.backend"), backendBox, true)
+        .addLabeledComponent(EiDbBundle.message("house.settings.base"), baseField, true)
+        .addLabeledComponent(EiDbBundle.message("house.settings.app"), appField, true)
         .addLabeledComponent(EiDbBundle.message("house.module"), moduleField, true)
         .addLabeledComponent(EiDbBundle.message("house.name"), nameField, true)
         .addLabeledComponent(EiDbBundle.message("feature.base.url"), urlField, true)
@@ -282,7 +332,7 @@ public final class HouseDialog extends DialogWrapper {
   }
 
   private HouseGen gen() {
-    return new HouseGen(new HouseGen.Spec(table, cols, base, app, moduleField.getText().strip(), nameField.getText().strip(),
+    return new HouseGen(new HouseGen.Spec(table, cols, baseField.getText().strip(), appField.getText().strip(), moduleField.getText().strip(), nameField.getText().strip(),
                                           url(), menuField.getText().strip(), searchColumns()));
   }
 
@@ -353,7 +403,9 @@ public final class HouseDialog extends DialogWrapper {
   protected ValidationInfo doValidate() {
     HouseGen g = gen();
     if (!g.canMake()) return new ValidationInfo(EiDbBundle.message("house.cannot.make"));
-    if (!HouseSettings.PACKAGE.matcher(moduleField.getText().strip()).matches()) return new ValidationInfo(EiDbBundle.message("house.module.invalid"), moduleField);
+    if (!PACKAGE.matcher(baseField.getText().strip()).matches()) return new ValidationInfo(EiDbBundle.message("house.settings.base.invalid"), baseField);
+    if (!APP.matcher(appField.getText().strip()).matches()) return new ValidationInfo(EiDbBundle.message("house.settings.app.invalid"), appField);
+    if (!PACKAGE.matcher(moduleField.getText().strip()).matches()) return new ValidationInfo(EiDbBundle.message("house.module.invalid"), moduleField);
     if (!CLASS_NAME.matcher(nameField.getText().strip()).matches()) return new ValidationInfo(EiDbBundle.message("house.name.invalid"), nameField);
     if (!URL.matcher(url()).matches()) return new ValidationInfo(EiDbBundle.message("feature.url.invalid"), urlField);
     if (xmlField.getText().strip().isEmpty() || !roots.valid(xmlField.getText().strip() + "/" + XML_SUFFIX)) {
@@ -391,8 +443,12 @@ public final class HouseDialog extends DialogWrapper {
       return;
     }
     PropertiesComponent props = PropertiesComponent.getInstance(project);
-    props.setValue(KEY_MODULE, moduleField.getText().strip());
-    props.setValue(KEY_XML_DIR, xmlField.getText().strip());
+    String suffix = "." + backendBox.getSelectedItem();
+    props.setValue(Targets.KEY_BACKEND, (String) backendBox.getSelectedItem());
+    props.setValue(KEY_BASE + suffix, baseField.getText().strip());
+    props.setValue(KEY_APP + suffix, appField.getText().strip());
+    props.setValue(KEY_MODULE + suffix, moduleField.getText().strip());
+    props.setValue(KEY_XML_DIR + suffix, xmlField.getText().strip());
     super.doOKAction();
     Targets.open(project, path(g, HouseGen.Out.CONTROLLER));
     Notify.info(project, String.join("\n", report));

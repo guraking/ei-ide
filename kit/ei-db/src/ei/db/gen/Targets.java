@@ -91,15 +91,7 @@ final class Targets {
     ProjectFileIndex index = ProjectFileIndex.getInstance(project);
     Map<Module, VirtualFile> javaOf = new LinkedHashMap<>();
     Map<Module, VirtualFile> resOf = new LinkedHashMap<>();
-    for (VirtualFile root : ProjectRootManager.getInstance(project).getContentSourceRoots()) {
-      // 프로젝트가 D:/test/shop 처럼 test 폴더 아래 있어도 모든 루트를 건너뛰지 않게, 콘텐츠 루트 안 경로로만 가른다.
-      VirtualFile content = index.getContentRootForFile(root);
-      String inner = content == null ? null : VfsUtilCore.getRelativePath(root, content);
-      String path = "/" + (inner != null ? inner : root.getPath()) + "/";
-      if (path.contains(TEST_SEGMENT) || path.contains(GENERATED)) continue;
-      Module module = index.getModuleForFile(root);
-      (RESOURCES_DIR.equals(root.getName()) ? resOf : javaOf).putIfAbsent(module, root);
-    }
+    sourceRoots(project, javaOf, resOf);
     if (javaOf.isEmpty()) {
       VirtualFile res = resOf.isEmpty() ? null : resOf.values().iterator().next();
       return new Roots(base, base + "/" + DEFAULT_JAVA, res != null ? res.getPath() : base + "/" + DEFAULT_RESOURCES, FALLBACK_PACKAGE);
@@ -111,6 +103,57 @@ final class Targets {
     String resPath = res != null ? res.getPath() : siblingResources(java);
     return new Roots(base, java.getPath(), resPath, guessPackage(java));
   }
+
+  /** 테스트 · 생성 소스가 아닌 소스 루트를 모듈별 자바 · 리소스 루트로 나눠 담는다(모듈마다 처음 것). */
+  private static void sourceRoots(Project project, Map<Module, VirtualFile> javaOf, Map<Module, VirtualFile> resOf) {
+    ProjectFileIndex index = ProjectFileIndex.getInstance(project);
+    for (VirtualFile root : ProjectRootManager.getInstance(project).getContentSourceRoots()) {
+      // 프로젝트가 D:/test/shop 처럼 test 폴더 아래 있어도 모든 루트를 건너뛰지 않게, 콘텐츠 루트 안 경로로만 가른다.
+      VirtualFile content = index.getContentRootForFile(root);
+      String inner = content == null ? null : VfsUtilCore.getRelativePath(root, content);
+      String path = "/" + (inner != null ? inner : root.getPath()) + "/";
+      if (path.contains(TEST_SEGMENT) || path.contains(GENERATED)) continue;
+      Module module = index.getModuleForFile(root);
+      (RESOURCES_DIR.equals(root.getName()) ? resOf : javaOf).putIfAbsent(module, root);
+    }
+  }
+
+  /** 파일을 만들 백엔드 하나: 모듈 이름과 그 모듈의 루트. */
+  record Backend(String name, Roots roots) {}
+
+  /** 고를 수 있는 백엔드들과 지금 편집기 파일이 속한 백엔드 이름(없으면 null). */
+  record Backends(List<Backend> list, @Nullable String editorName) {}
+
+  /** 자바 소스 루트가 있는 모듈마다 백엔드 하나. 하나도 없으면 {@link #find(Project)} 의 기본 루트 하나. read action 안에서 부른다. */
+  static Backends backends(Project project) {
+    String base = project.getBasePath();
+    Map<Module, VirtualFile> javaOf = new LinkedHashMap<>();
+    Map<Module, VirtualFile> resOf = new LinkedHashMap<>();
+    sourceRoots(project, javaOf, resOf);
+    List<Backend> list = new ArrayList<>();
+    for (Map.Entry<Module, VirtualFile> e : javaOf.entrySet()) {
+      VirtualFile java = e.getValue();
+      VirtualFile res = resOf.get(e.getKey());
+      String name = e.getKey() != null ? e.getKey().getName() : project.getName();
+      list.add(new Backend(name, new Roots(base, java.getPath(), res != null ? res.getPath() : siblingResources(java), guessPackage(java))));
+    }
+    if (list.isEmpty()) list.add(new Backend(project.getName(), find(project)));
+    VirtualFile[] selected = FileEditorManager.getInstance(project).getSelectedFiles();
+    Module editor = selected.length > 0 && selected[0].isValid() ? ProjectFileIndex.getInstance(project).getModuleForFile(selected[0]) : null;
+    return new Backends(list, editor != null && javaOf.containsKey(editor) ? editor.getName() : null);
+  }
+
+  /** 처음 고를 백엔드: 지금 편집기 파일의 백엔드, 없으면 마지막에 고른 백엔드, 그것도 없으면 첫 번째. */
+  static Backend pick(Backends b, @Nullable String remembered) {
+    for (String name : new String[] {b.editorName(), remembered}) {
+      if (name == null) continue;
+      for (Backend k : b.list()) if (k.name().equals(name)) return k;
+    }
+    return b.list().get(0);
+  }
+
+  /** 마지막에 고른 백엔드 이름을 프로젝트마다 기억하는 키(기능 묶음 만들기 두 창이 같이 쓴다). */
+  static final String KEY_BACKEND = "ei.db.gen.backend";
 
   /** src/main/java → src/main/resources. 부모가 없으면 자바 루트 아래 resources. */
   private static String siblingResources(VirtualFile java) {
