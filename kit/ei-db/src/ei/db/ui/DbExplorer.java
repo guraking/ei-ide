@@ -63,6 +63,7 @@ import ei.db.console.KindIcon;
 import ei.db.console.XlsxExport;
 import ei.db.gen.ErdView;
 import ei.db.gen.FeatureDialog;
+import ei.db.gen.HouseDialog;
 import ei.db.gen.MapperDialog;
 import ei.db.gen.Names;
 import org.jetbrains.annotations.NotNull;
@@ -711,6 +712,7 @@ final class DbExplorer extends SimpleToolWindowPanel {
       g.add(new Act(EiDbBundle.message("explorer.test.data"), null, () -> true, () -> ei.db.console.TestDataDialog.open(project, t.c, t.schema, t.table.name())));
       g.add(new Act(EiDbBundle.message("mapper.command"), null, () -> true, () -> MapperDialog.show(project, t.c, t.schema, t.table.name())));
       g.add(new Act(EiDbBundle.message("action.ei.db.gen.Feature.text"), null, () -> true, () -> FeatureDialog.show(project, t.c, t.schema, t.table.name())));
+      g.add(new Act(EiDbBundle.message("action.ei.db.gen.House.text"), null, () -> true, () -> HouseDialog.show(project, t.c, t.schema, t.table.name())));
       g.addSeparator();
       g.add(new Act(EiDbBundle.message("explorer.ddl"), null, () -> true, () -> DdlDialog.show(project, t.c, t.schema, picked)));
       g.add(new Act(EiDbBundle.message("explorer.comments"), null, () -> true, () -> CommentDialog.show(project, t.c, t.schema, t.table.name())));
