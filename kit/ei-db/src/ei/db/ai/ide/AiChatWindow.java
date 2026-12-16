@@ -42,6 +42,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
+import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.ui.JBColor;
 import ei.db.EiDbBundle;
@@ -53,6 +54,9 @@ import ei.db.mybatis.MapperFiles;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.KeyEvent;
@@ -78,6 +82,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final int CLASS_COUNT = 5;
   /** 다시 보내는 앞 대화 수(질문 + 답). */
   private static final int HISTORY = 6;
+  private static final Color ME = JBUI.CurrentTheme.Link.Foreground.ENABLED;
+  private static final Color AI = new JBColor(new Color(0x2E7D32), new Color(0x81C784));
   /** 엔진을 이 IDE 가 켰는지. IDE 를 끌 때 그때만 끈다. */
   private static final AtomicBoolean STARTED_HERE = new AtomicBoolean();
 
@@ -86,7 +92,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private final JBCheckBox deep = new JBCheckBox(EiDbBundle.message("ai.deep"));
   private final JBCheckBox withFile = new JBCheckBox(EiDbBundle.message("ai.with.file"), true);
   private final JBLabel status = new JBLabel(" ");
-  private final JBTextArea transcript = new JBTextArea();
+  private final JTextPane transcript = new JTextPane();
   private final JBTextArea input = new JBTextArea(4, 1);
   private final JButton send = new JButton(EiDbBundle.message("ai.send"));
   private final JButton stopButton = new JButton(EiDbBundle.message("ai.stop"));
@@ -102,9 +108,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     this.project = project;
     add(top(), BorderLayout.NORTH);
     transcript.setEditable(false);
-    transcript.setLineWrap(true);
-    transcript.setWrapStyleWord(true);
+    transcript.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
+    transcript.setFont(JBFont.label());
     transcript.setBorder(JBUI.Borders.empty(6));
+    input.setFont(JBFont.label());
+    input.getEmptyText().setText(EiDbBundle.message("ai.input.hint"));
     input.setLineWrap(true);
     input.setWrapStyleWord(true);
     input.setBorder(JBUI.Borders.empty(6));
@@ -323,7 +331,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
     stop.set(false);
     boolean thinking = deep.isSelected();
     boolean attach = withFile.isSelected();
-    append("\n■ " + EiDbBundle.message("ai.me") + ": " + question + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())) + "\n");
+    append("\n", null);
+    append(EiDbBundle.message("ai.me"), ME);
+    append(": " + question + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())) + "\n");
     ReadAction.nonBlocking(() -> {
         if (!attach) return "";
         try {
@@ -358,7 +368,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.add(AiChat.Message.system(AiPrompt.system(null)));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(full, pics));
-      append("■ AI: ");
+      append("AI", AI);
+      append(": ");
       boolean[] thinkingShown = {false};
       String answer = AiChat.send(port, msgs, thinking, stop, piece -> {
         if (piece.thinking()) {
@@ -460,9 +471,22 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   private void append(String text) {
+    append(text, null);
+  }
+
+  /** who: 「나」 · 「AI」 이름 글자색, 그 밖의 글은 null. */
+  private void append(String text, Color who) {
     ApplicationManager.getApplication().invokeLater(() -> {
-      transcript.append(text);
-      transcript.setCaretPosition(transcript.getDocument().getLength());
+      SimpleAttributeSet style = new SimpleAttributeSet();
+      if (who != null) StyleConstants.setForeground(style, who);
+      javax.swing.text.Document doc = transcript.getDocument();
+      try {
+        doc.insertString(doc.getLength(), text, style);
+      }
+      catch (BadLocationException e) {
+        throw new IllegalStateException(e);
+      }
+      transcript.setCaretPosition(doc.getLength());
     });
   }
 

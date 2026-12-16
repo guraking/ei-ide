@@ -13,6 +13,9 @@ import ei.db.bench.Examples;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -53,6 +56,9 @@ public final class AiApp {
   /** 대화 기록으로 다시 보내는 앞 대화 수(질문 + 답). 길면 엔진의 글 칸을 넘는다. */
   private static final int HISTORY = 6;
   private static final int GAP = 4;
+  private static final Color ME = new Color(0x2F65CA);
+  private static final Color AI = new Color(0x2E7D32);
+  private static final String INPUT_HINT = "질문을 쓰고 Ctrl+Enter 로 보냅니다. 그림은 Ctrl+V 로 붙여 넣습니다.";
 
   private final Path home;
   private final JFrame frame = new JFrame("Moa AI 쿼리 도우미");
@@ -72,8 +78,19 @@ public final class AiApp {
   private final JLabel picked = new JLabel("테이블을 고르면 AI 에 같이 보냅니다");
   private List<Meta.Table> allTables = List.of();
 
-  private final JTextArea transcript = new JTextArea();
-  private final JTextArea input = new JTextArea(4, 1);
+  private final JTextPane transcript = new JTextPane();
+  private final JTextArea input = new JTextArea(4, 1) {
+    @Override protected void paintComponent(Graphics g) {
+      super.paintComponent(g);
+      if (getDocument().getLength() > 0) return;
+      Graphics2D g2 = (Graphics2D)g.create();
+      if (Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints") instanceof Map<?, ?> hints) g2.addRenderingHints(hints);
+      g2.setColor(UIManager.getColor("textInactiveText"));
+      Insets in = getInsets();
+      g2.drawString(INPUT_HINT, in.left, in.top + g2.getFontMetrics().getAscent());
+      g2.dispose();
+    }
+  };
   private final JButton send = new JButton("보내기");
   private final JButton stopButton = new JButton("멈춤");
   private final List<AiChat.Message> history = new ArrayList<>();
@@ -477,8 +494,9 @@ public final class AiApp {
 
   private JComponent chatPanel() {
     transcript.setEditable(false);
-    transcript.setLineWrap(true);
-    transcript.setWrapStyleWord(true);
+    transcript.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
+    transcript.setFont(UIManager.getFont("Label.font"));
+    input.setFont(UIManager.getFont("Label.font"));
     input.setLineWrap(true);
     input.setWrapStyleWord(true);
     JPanel bottom = new JPanel(new BorderLayout(0, 4));
@@ -578,7 +596,9 @@ public final class AiApp {
     stopButton.setEnabled(true);
     stop.set(false);
     List<AiChat.Message> before = List.copyOf(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
-    append("\n■ 나: " + question + (pics.isEmpty() ? "" : " (그림 " + pics.size() + "장)") + "\n");
+    append("\n", null);
+    append("나", ME);
+    append(": " + question + (pics.isEmpty() ? "" : " (그림 " + pics.size() + "장)") + "\n");
     db.submit(() -> {
       String schema;
       try {
@@ -605,7 +625,8 @@ public final class AiApp {
       msgs.add(AiChat.Message.system(AiPrompt.system(kind)));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(full, pics));
-      append("■ AI: ");
+      append("AI", AI);
+      append(": ");
       boolean[] thinkingShown = {false};
       String answer = AiChat.send(port, msgs, thinking, stop, piece -> {
         if (piece.thinking()) {
@@ -798,9 +819,22 @@ public final class AiApp {
   // ---------- 공통 ----------
 
   private void append(String text) {
+    append(text, null);
+  }
+
+  /** who: 「나」 · 「AI」 이름 글자색, 그 밖의 글은 null. */
+  private void append(String text, Color who) {
     SwingUtilities.invokeLater(() -> {
-      transcript.append(text);
-      transcript.setCaretPosition(transcript.getDocument().getLength());
+      SimpleAttributeSet style = new SimpleAttributeSet();
+      if (who != null) StyleConstants.setForeground(style, who);
+      javax.swing.text.Document doc = transcript.getDocument();
+      try {
+        doc.insertString(doc.getLength(), text, style);
+      }
+      catch (BadLocationException e) {
+        throw new IllegalStateException(e);
+      }
+      transcript.setCaretPosition(doc.getLength());
     });
   }
 
