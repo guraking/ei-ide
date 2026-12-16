@@ -112,7 +112,8 @@ final class Targets {
       VirtualFile content = index.getContentRootForFile(root);
       String inner = content == null ? null : VfsUtilCore.getRelativePath(root, content);
       String path = "/" + (inner != null ? inner : root.getPath()) + "/";
-      if (path.contains(TEST_SEGMENT) || path.contains(GENERATED)) continue;
+      // 테스트 소스(Gradle 의 …test 모듈 포함) · 생성 소스는 뺀다
+      if (index.isInTestSourceContent(root) || path.contains(TEST_SEGMENT) || path.contains(GENERATED)) continue;
       Module module = index.getModuleForFile(root);
       (RESOURCES_DIR.equals(root.getName()) ? resOf : javaOf).putIfAbsent(module, root);
     }

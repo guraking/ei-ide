@@ -383,7 +383,7 @@ public final class FeatureDialog extends DialogWrapper {
     });
     JBScrollPane sp = new JBScrollPane(t);
     sp.setBorder(JBUI.Borders.empty());
-    return sp;
+    return Ui.withCheckAll(columnModel, COL_SEARCH, sp);
   }
 
   // ---- 생성 ----
