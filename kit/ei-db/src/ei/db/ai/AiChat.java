@@ -1,0 +1,141 @@
+package ei.db.ai;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+/**
+ * 엔진(llama-server 의 OpenAI 모양 /v1/chat/completions)에 대화를 보내고 답을 조각마다 받는다.
+ * 화면 스레드에서 부르지 않는다. stop 이 켜지면 다음 조각에서 멈춘다.
+ */
+public final class AiChat {
+  private AiChat() {}
+
+  /** images: 붙인 그림(data:image/png;base64,…). 그림 읽기 보조 파일(mmproj)로 켠 엔진만 받는다. */
+  public record Message(String role, String content, List<String> images) {
+    public static Message system(String text) { return new Message("system", text, List.of()); }
+    public static Message user(String text) { return new Message("user", text, List.of()); }
+    public static Message user(String text, List<String> images) { return new Message("user", text, List.copyOf(images)); }
+    public static Message assistant(String text) { return new Message("assistant", text, List.of()); }
+  }
+
+  /** 받은 조각. thinking 이면 「깊게 생각」 중의 생각 글이다. */
+  public record Piece(boolean thinking, String text) {}
+
+  /** 연결이 안 되면 바로 실패로 본다. 답은 길게 생각할 수 있어 읽기 시간은 두지 않는다. */
+  private static final Duration CONNECT = Duration.ofSeconds(5);
+  private static final long STOP_POLL_MILLIS = 200;
+  private static final String DATA = "data:";
+  private static final String DONE = "[DONE]";
+
+  /** Qwen 이 권하는 값: 생각 켬 0.6 / 0.95, 끔 0.7 / 0.8, top_k 20. */
+  static String body(List<Message> messages, boolean thinking) {
+    StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"messages\":[");
+    for (int k = 0; k < messages.size(); k++) {
+      Message m = messages.get(k);
+      if (k > 0) b.append(',');
+      b.append("{\"role\":").append(Json.quote(m.role())).append(",\"content\":");
+      if (m.images().isEmpty()) b.append(Json.quote(m.content()));
+      else {
+        b.append("[{\"type\":\"text\",\"text\":").append(Json.quote(m.content())).append('}');
+        for (String img : m.images()) b.append(",{\"type\":\"image_url\",\"image_url\":{\"url\":").append(Json.quote(img)).append("}}");
+        b.append(']');
+      }
+      b.append('}');
+    }
+    b.append("],\"temperature\":").append(thinking ? "0.6" : "0.7")
+      .append(",\"top_p\":").append(thinking ? "0.95" : "0.8")
+      .append(",\"top_k\":20,\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append("}}");
+    return b.toString();
+  }
+
+  /**
+   * 대화를 보내고 조각을 onPiece 로 넘긴다. 끝까지 받으면 답 전체(생각 글 제외)를 돌려준다.
+   * 엔진이 오류로 답하면 IOException(엔진이 준 글).
+   */
+  public static String send(int port, List<Message> messages, boolean thinking, AtomicBoolean stop, Consumer<Piece> onPiece)
+    throws IOException, InterruptedException {
+    HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT).build();
+    // 멈춤은 첫 조각을 기다리는 중(긴 글을 읽는 중)에도 바로 듣게 연결을 끊는다. 끊기면 엔진도 그 답을 그만 만든다.
+    Thread watcher = Thread.ofVirtual().start(() -> {
+      try {
+        while (!stop.get()) Thread.sleep(STOP_POLL_MILLIS);
+        client.shutdownNow();
+      }
+      catch (InterruptedException e) {
+        // 답을 다 받아 지켜보기를 끝낸다.
+      }
+    });
+    StringBuilder answer = new StringBuilder();
+    try {
+      HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(body(messages, thinking), StandardCharsets.UTF_8))
+        .build();
+      HttpResponse<Stream<String>> res = client.send(req, HttpResponse.BodyHandlers.ofLines());
+      try (Stream<String> lines = res.body()) {
+        if (res.statusCode() != 200) {
+          throw new IOException("엔진이 오류로 답했습니다(" + res.statusCode() + "): " + errorText(String.join("\n", lines.toList())));
+        }
+        for (String line : (Iterable<String>)lines::iterator) {
+          if (stop.get()) break;
+          Piece p;
+          try {
+            p = piece(line);
+          }
+          catch (IllegalArgumentException | IllegalStateException e) {
+            throw new IOException("엔진 답을 읽지 못했습니다: " + e.getMessage(), e);
+          }
+          if (p == null) {
+            if (line.startsWith(DATA) && line.substring(DATA.length()).trim().equals(DONE)) break;
+            continue;
+          }
+          if (!p.thinking()) answer.append(p.text());
+          onPiece.accept(p);
+        }
+      }
+    }
+    catch (IOException | UncheckedIOException e) {
+      if (!stop.get()) throw e instanceof UncheckedIOException u ? u.getCause() : (IOException)e;
+    }
+    finally {
+      watcher.interrupt();
+      client.shutdownNow();
+    }
+    return answer.toString();
+  }
+
+  /** 스트림 한 줄(data: {...})에서 조각. 조각이 없는 줄이면 null. */
+  static Piece piece(String line) {
+    if (!line.startsWith(DATA)) return null;
+    String data = line.substring(DATA.length()).trim();
+    if (data.isEmpty() || data.equals(DONE)) return null;
+    Object root = Json.parse(data);
+    String error = Json.string(root, "error", "message");
+    if (error != null) throw new IllegalStateException(error);
+    String reasoning = Json.string(root, "choices", 0, "delta", "reasoning_content");
+    if (reasoning != null && !reasoning.isEmpty()) return new Piece(true, reasoning);
+    String content = Json.string(root, "choices", 0, "delta", "content");
+    if (content != null && !content.isEmpty()) return new Piece(false, content);
+    return null;
+  }
+
+  private static String errorText(String body) {
+    try {
+      String m = Json.string(Json.parse(body), "error", "message");
+      return m != null ? m : body;
+    }
+    catch (IllegalArgumentException e) {
+      return body;
+    }
+  }
+}

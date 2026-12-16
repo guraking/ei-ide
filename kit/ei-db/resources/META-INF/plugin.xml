@@ -54,6 +54,9 @@
     <!-- MyBatis: 컨트롤러 · 서비스 메서드 → 서비스 → 매퍼 → XML 계층 이동, 매퍼 인터페이스 ↔ XML 빠진 짝 -->
     <codeInsight.lineMarkerProvider language="JAVA" implementationClass="ei.db.mybatis.LayerNav"/>
     <!-- 코드 흐름: URL → 컨트롤러 → 서비스 → 매퍼 → XML → 표, 바꾸면 영향, 표에서 찾기, 안 쓰는 것. 창을 열어도 찾지 않는다 -->
+    <!-- AI 대화: 회사 PC 의 AI 도우미 폴더(엔진 · 모델)와 대화. 창을 열어도 엔진을 켜지 않는다 -->
+    <toolWindow id="ei.db.AiChat" anchor="right" icon="AllIcons.Actions.Lightning" doNotActivateOnStart="true"
+                factoryClass="ei.db.ai.ide.AiChatWindow$Factory"/>
     <toolWindow id="ei.db.CodeFlow" anchor="bottom" icon="AllIcons.Hierarchy.Subtypes" doNotActivateOnStart="true"
                 factoryClass="ei.db.mybatis.CodeFlowView$Factory"/>
     <localInspection language="XML" shortName="EiMapperXmlMissingMethod" bundle="messages.EiDbBundle" key="inspection.EiMapperXmlMissingMethod.display.name"
@@ -102,6 +105,7 @@
     <listener class="ei.db.console.ConsoleOpener$Remember" topic="com.intellij.openapi.project.ProjectCloseListener"/>
     <!-- 매퍼 XML 표: 디스크에서 바뀐 XML 만 다시 읽고, XML · 폴더 구조가 바뀌면 다시 만든다. -->
     <listener class="ei.db.mybatis.MapperIndex$Files" topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
+    <listener class="ei.db.ai.ide.AiChatWindow$Shutdown" topic="com.intellij.ide.AppLifecycleListener"/>
   </applicationListeners>
 
   <projectListeners>
@@ -221,6 +225,7 @@
       <action id="EiDb.MoaDatabaseWindow" class="ei.db.ui.MoaMenu$DatabaseWindow" icon="AllIcons.Nodes.DataTables"/>
       <action id="EiDb.MoaResultWindow" class="ei.db.ui.MoaMenu$ResultWindow" icon="AllIcons.Nodes.DataTables"/>
       <action id="EiDb.MoaCodeFlowWindow" class="ei.db.ui.MoaMenu$CodeFlowWindow" icon="AllIcons.Hierarchy.Subtypes"/>
+      <action id="EiDb.MoaAiChatWindow" class="ei.db.ai.ide.AiChatWindow$Open" icon="AllIcons.Actions.Lightning"/>
       <separator/>
       <reference ref="ei.db.QueryBench"/>
       <reference ref="ei.db.BackupView"/>
