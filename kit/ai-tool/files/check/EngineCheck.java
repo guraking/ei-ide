@@ -25,7 +25,7 @@ public class EngineCheck {
   private static final List<String> REPORT = new ArrayList<>();
   private static final List<String> ORDER = List.of(
     "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "cudart64_12.dll", "cublasLt64_12.dll", "cublas64_12.dll",
-    "libwinpthread-1.dll", "ggml-base.dll", "ggml-cuda.dll");
+    "ggml-base.dll", "ggml-cuda.dll");
   private static final int DESCRIPTION = 256;
 
   public static void main(String[] args) throws Throwable {
@@ -63,11 +63,17 @@ public class EngineCheck {
       return;
     }
     try {
-      Process p = new ProcessBuilder(exe.toString(), arg).directory(exe.getParent().toFile()).redirectErrorStream(true).start();
-      List<String> lines = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines().toList();
-      if (!p.waitFor(EXE_WAIT_SECONDS, TimeUnit.SECONDS)) {
-        p.destroyForcibly();
-        say("[실패] " + EXE_WAIT_SECONDS + "초 안에 끝나지 않았습니다.");
+      // 출력은 파일로 받는다. 파이프를 읽으며 기다리면 exe 가 멈췄을 때(오류 창이 떠 있는 등) 시간 제한이 듣지 않는다.
+      Path out = Files.createTempFile("moa-ai-check", ".txt");
+      Process p = new ProcessBuilder(exe.toString(), arg).directory(exe.getParent().toFile()).redirectErrorStream(true)
+        .redirectOutput(out.toFile()).start();
+      boolean done = p.waitFor(EXE_WAIT_SECONDS, TimeUnit.SECONDS);
+      if (!done) p.destroyForcibly().waitFor(EXE_WAIT_SECONDS, TimeUnit.SECONDS);
+      List<String> lines = new String(Files.readAllBytes(out), StandardCharsets.UTF_8).lines().toList();
+      Files.deleteIfExists(out);
+      if (!done) {
+        for (String l : lines) say("   " + l);
+        say("[실패] " + EXE_WAIT_SECONDS + "초 안에 끝나지 않았습니다(오류 창이 떴거나 보안 프로그램이 검사 중일 수 있음).");
         return;
       }
       for (String l : lines) say("   " + l);
