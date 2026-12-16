@@ -44,12 +44,33 @@ public final class HouseGen {
   private static final String NOT_FOUND = "데이터를 찾을 수 없습니다.";
   private static final String PARAM = "@Param";
   private static final String PATH_VARIABLE = "@PathVariable";
-  /** 앱 공통 저장 인자 · 화면 모델 이 이미 가진 등록 · 수정 칼럼. 화면 모델 · 저장 인자 · 저장 요청에는 따로 두지 않는다. */
-  private static final String CREATE_USER = "CREATE_USER_ID";
-  private static final String CREATE_DATE = "CREATE_DATE";
-  private static final String UPDATE_USER = "UPDATE_USER_ID";
-  private static final String UPDATE_DATE = "UPDATE_DATE";
-  private static final Set<String> AUDIT = Set.of(CREATE_USER, CREATE_DATE, UPDATE_USER, UPDATE_DATE);
+  /**
+   * 등록 · 수정 칼럼: 표에 있는 칼럼 이름으로 알아본다(대소문자 무시). 첫 이름은 앱 공통 저장 인자 · 화면 모델이 이미 가진 칼럼이라
+   * 화면 모델 · 저장 인자 · 저장 요청에 따로 두지 않고 부모의 setter 로 넣는다. 그 밖의 이름은 저장 인자 · 화면 모델에 필드로 두고 저장 때 직접 넣는다.
+   * 등록자 · 수정자는 로그인 사용자, 등록 · 수정 시각은 UTC 현재 시각이다. 저장 요청(화면 입력)에는 넣지 않고, 수정 때 등록자 · 등록 시각은 바꾸지 않는다.
+   */
+  enum Audit {
+    CREATE_USER("setCreateUserId", "CREATE_USER_ID", "SYS_FRST_REG_USERID"),
+    CREATE_TIME(null, "CREATE_DATE", "SYS_FRST_REG_TS"),
+    UPDATE_USER("setUpdateUserId", "UPDATE_USER_ID", "SYS_LAST_CHG_USERID"),
+    UPDATE_TIME(null, "UPDATE_DATE", "SYS_LAST_CHG_TS");
+
+    /** 부모 클래스의 setter(사용자 칼럼만). */
+    final String inheritedSetter;
+    final List<String> names;
+
+    Audit(String inheritedSetter, String... names) {
+      this.inheritedSetter = inheritedSetter;
+      this.names = List.of(names);
+    }
+
+    static Audit of(Meta.Column c) {
+      for (Audit a : values()) {
+        for (String n : a.names) if (c.name().equalsIgnoreCase(n)) return a;
+      }
+      return null;
+    }
+  }
   /** 회사 코드의 숫자 칼럼: 한 자리는 0/1 여부(Boolean), 아홉 자리까지는 Integer, 그보다 길면 Long. */
   private static final int FLAG_DIGITS = 1;
   private static final int INT_DIGITS = 9;
@@ -238,8 +259,22 @@ public final class HouseGen {
     typeImports(imp, keys);
   }
 
-  private static boolean audit(Meta.Column c) {
-    return AUDIT.contains(c.name().toUpperCase(Locale.ROOT));
+  /** 부모 클래스가 가진 등록 · 수정 칼럼(앱 공통 이름). */
+  private static boolean inherited(Meta.Column c) {
+    Audit a = Audit.of(c);
+    return a != null && c.name().equalsIgnoreCase(a.names.get(0));
+  }
+
+  /** 이 역할의 표 칼럼(없으면 null). */
+  private Meta.Column auditColumn(Audit role) {
+    for (Meta.Column c : s.cols()) if (Audit.of(c) == role) return c;
+    return null;
+  }
+
+  /** 로그인 사용자를 넣는 setter: 앱 공통 이름이거나 표에 칼럼이 없으면 부모의 setter, 다른 이름이면 그 칼럼의 setter. */
+  private String userSetter(Audit role) {
+    Meta.Column c = auditColumn(role);
+    return c == null || inherited(c) ? role.inheritedSetter : "set" + Names.upperFirst(field(c));
   }
 
   private static boolean named(Meta.Column c, String name) {
@@ -263,10 +298,17 @@ public final class HouseGen {
     };
   }
 
-  /** 화면 모델 · 저장 요청 · 저장 인자의 칼럼: 등록 · 수정 칼럼은 부모 클래스가 가진다. */
+  /** 화면 모델 · 저장 인자의 칼럼: 앱 공통 이름의 등록 · 수정 칼럼은 부모 클래스가 가진다. */
   private List<Meta.Column> ownCols() {
     List<Meta.Column> out = new ArrayList<>();
-    for (Meta.Column c : s.cols()) if (!audit(c)) out.add(c);
+    for (Meta.Column c : s.cols()) if (!inherited(c)) out.add(c);
+    return out;
+  }
+
+  /** 저장 요청(화면 입력)의 칼럼: 등록 · 수정 칼럼은 서버가 넣는다. */
+  private List<Meta.Column> inputCols() {
+    List<Meta.Column> out = new ArrayList<>();
+    for (Meta.Column c : s.cols()) if (Audit.of(c) == null) out.add(c);
     return out;
   }
 
@@ -463,7 +505,7 @@ public final class HouseGen {
   }
 
   private String saveRequest() {
-    List<Meta.Column> cols = ownCols();
+    List<Meta.Column> cols = inputCols();
     Set<String> imp = new TreeSet<>(List.of(J_SERIAL, uiRequest(), copier(), type(Out.SAVE_ARGS), L_GETTER, L_SETTER));
     typeImports(imp, cols);
     String args = simple(Out.SAVE_ARGS);
@@ -531,14 +573,14 @@ public final class HouseGen {
     b.append(IND).append("public ").append(newKey ? "String" : "void").append(" save").append(n).append('(').append(simple(Out.SAVE_ARGS)).append(" args) {\n");
     b.append(IND2).append("args.validate();\n");
     b.append(IND2).append("String userId = ").append(Names.simple(authUtils())).append(".getUserId();\n");
-    b.append(IND2).append("args.setUpdateUserId(userId);\n\n");
+    b.append(IND2).append("args.").append(userSetter(Audit.UPDATE_USER)).append("(userId);\n\n");
     if (newKey) {
       b.append(IND2).append("if (!StringUtils.hasText(").append(getId).append(")) {\n");
       b.append(IND3).append("args.set").append(Names.upperFirst(id)).append("(IdGenUtil.getNewId());\n");
     } else {
       b.append(IND2).append("if (").append(mapper).append(".select").append(n).append('(').append(keyGetters("args")).append(") == null) {\n");
     }
-    b.append(IND3).append("args.setCreateUserId(userId);\n");
+    b.append(IND3).append("args.").append(userSetter(Audit.CREATE_USER)).append("(userId);\n");
     b.append(IND3).append(mapper).append(".insert").append(n).append("(args);\n");
     b.append(IND2).append("} else {\n");
     b.append(IND3).append(mapper).append(".update").append(n).append("(args);\n");
@@ -555,7 +597,7 @@ public final class HouseGen {
   /** NOT NULL 이고 등록 · 수정 칼럼이 아닌 것을 필수로 본다. 키는 화면이 넣는 표에서만 필수다(새 키를 만드는 표는 저장 때 채운다). */
   private List<Meta.Column> requiredCols() {
     List<Meta.Column> out = new ArrayList<>();
-    for (Meta.Column c : ownCols()) if (c.pk() ? !newKey : !c.nullable()) out.add(c);
+    for (Meta.Column c : inputCols()) if (c.pk() ? !newKey : !c.nullable()) out.add(c);
     return out;
   }
 
@@ -740,7 +782,8 @@ public final class HouseGen {
   }
 
   private String defaultOrder() {
-    for (Meta.Column c : s.cols()) if (named(c, CREATE_DATE)) return ROW_ALIAS + "." + col(c) + " DESC";
+    Meta.Column created = auditColumn(Audit.CREATE_TIME);
+    if (created != null) return ROW_ALIAS + "." + col(created) + " DESC";
     StringBuilder b = new StringBuilder();
     for (Meta.Column c : keys) b.append(b.length() > 0 ? ", " : "").append(ROW_ALIAS).append('.').append(col(c));
     return b.toString();
@@ -779,7 +822,8 @@ public final class HouseGen {
 
   /** 등록 · 수정 시각은 UTC 현재 시각, 나머지는 저장 인자 값. */
   private String value(Meta.Column c) {
-    if (named(c, CREATE_DATE) || named(c, UPDATE_DATE)) return NOW_UTC;
+    Audit a = Audit.of(c);
+    if (a == Audit.CREATE_TIME || a == Audit.UPDATE_TIME) return NOW_UTC;
     return "#{vo." + field(c) + "}";
   }
 
@@ -804,7 +848,8 @@ public final class HouseGen {
 
   /** 키 · 등록자 · 등록 시각은 바꾸지 않는다. */
   private static boolean updatable(Meta.Column c) {
-    return !c.pk() && !named(c, CREATE_USER) && !named(c, CREATE_DATE);
+    Audit a = Audit.of(c);
+    return !c.pk() && a != Audit.CREATE_USER && a != Audit.CREATE_TIME;
   }
 
   private void update(StringBuilder b, String id) {

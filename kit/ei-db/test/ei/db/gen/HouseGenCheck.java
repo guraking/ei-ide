@@ -191,6 +191,41 @@ public class HouseGenCheck {
     ok(!gen(List.of(new Meta.Column("A_ID", "VARCHAR2", 20, 0, true, false, false, null),
         new Meta.Column("B_ID", "VARCHAR2", 20, 0, true, false, false, null)), Set.of()).canMake(), "키뿐인 표");
 
+    // 다른 이름의 등록 · 수정 칼럼(SYS_FRST_REG_* · SYS_LAST_CHG_*)도 표 기준으로 알아본다
+    HouseGen sys = gen(List.of(
+        new Meta.Column("BID_ANC_NO", "VARCHAR2", 20, 0, true, false, false, null),
+        new Meta.Column("OPEN_DTM", "VARCHAR2", 14, 0, false, false, true, null),
+        new Meta.Column("sys_frst_reg_ts", "TIMESTAMP", 29, 6, false, false, false, null),
+        new Meta.Column("sys_frst_reg_userid", "VARCHAR2", 20, 0, false, false, false, null),
+        new Meta.Column("sys_last_chg_ts", "TIMESTAMP", 29, 6, false, false, false, null),
+        new Meta.Column("sys_last_chg_userid", "VARCHAR2", 20, 0, false, false, false, null)), Set.of());
+    String st = sys.file(HouseGen.Out.TRX_SERVICE);
+    has(st, "args.setSysLastChgUserid(userId);", "수정자는 그 칼럼에");
+    has(st, "args.setSysFrstRegUserid(userId);", "등록자는 그 칼럼에");
+    no(st, "setCreateUserId", "부모 setter 를 쓰지 않는다");
+    no(st, "setUpdateUserId", "부모 setter 를 쓰지 않는다");
+    String sr = sys.file(HouseGen.Out.SAVE_REQUEST);
+    no(sr, "sysFrstReg", "화면 입력에 등록 칼럼 없음");
+    no(sr, "sysLastChg", "화면 입력에 수정 칼럼 없음");
+    String sa = sys.file(HouseGen.Out.SAVE_ARGS);
+    has(sa, "private String sysFrstRegUserid;", "저장 인자에 등록자 필드");
+    has(sa, "private Instant sysLastChgTs;", "저장 인자에 수정 시각 필드");
+    no(sa, "sysFrstRegUserid ==", "등록자는 필수 검사 안 함");
+    no(sa, "hasText(sysFrstRegUserid)", "등록자는 필수 검사 안 함");
+    has(sys.file(HouseGen.Out.VIEW_MODEL), "sysLastChgTs", "화면 모델에는 보인다");
+    Document sd = parse(sys.file(HouseGen.Out.XML));
+    String sup = ((Element) sd.getElementsByTagName("update").item(0)).getTextContent();
+    no(sup, "SYS_FRST_REG", "수정은 등록 칼럼을 건드리지 않는다");
+    has(sup, "SYS_LAST_CHG_TS = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')", "수정 시각은 UTC 현재");
+    has(sup, "SYS_LAST_CHG_USERID = #{vo.sysLastChgUserid}", "수정자");
+    String sin = ((Element) sd.getElementsByTagName("insert").item(0)).getTextContent();
+    has(sin, "(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')", "등록 시각은 UTC 현재");
+    has(sin, "#{vo.sysFrstRegUserid}", "등록자");
+    has(sys.file(HouseGen.Out.XML), "ORDER BY T.SYS_FRST_REG_TS DESC", "등록 시각 역순");
+    // 앱 공통 이름 표는 전처럼 부모 setter
+    has(g.file(HouseGen.Out.TRX_SERVICE), "args.setUpdateUserId(userId);", "앱 공통 수정자");
+    no(g.file(HouseGen.Out.SAVE_ARGS), "createUserId", "앱 공통 등록자는 부모가 가진다");
+
     // 감사 칼럼이 없는 표, 검색 칸 없음
     HouseGen plain = gen(List.of(
         new Meta.Column("ITEM_ID", "VARCHAR2", 50, 0, true, false, false, null),
