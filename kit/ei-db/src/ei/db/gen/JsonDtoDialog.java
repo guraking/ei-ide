@@ -1,5 +1,7 @@
 package ei.db.gen;
 
+import com.intellij.openapi.ui.ComboBox;
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
@@ -31,7 +33,7 @@ import java.util.regex.Pattern;
 final class JsonDtoDialog extends DialogWrapper {
 
   /** 열 때의 기본값: 생성 루트, 자바 소스 루트(절대 경로), 패키지. */
-  record Start(Targets.Roots roots, String javaRoot, String pkg) {}
+  record Start(Targets.Roots roots, String javaRoot, String pkg, List<Targets.Backend> backends, String backend) {}
 
   private static final Pattern IDENT = Pattern.compile("[A-Za-z_$][\\w$]*");
   private static final Pattern PACKAGE = Pattern.compile("([A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)*)?");
@@ -45,8 +47,10 @@ final class JsonDtoDialog extends DialogWrapper {
   private static final String DIMENSION_KEY = "ei.db.gen.JsonDtoDialog";
 
   private final Project project;
-  private final Targets.Roots roots;
-  private final String javaRoot;
+  private final List<Targets.Backend> backends;
+  private Targets.Roots roots;
+  private String javaRoot;
+  private final ComboBox<String> backendBox = new ComboBox<>();
 
   private final JBTextField classField = new JBTextField(DEFAULT_CLASS);
   private final JBTextField packageField = new JBTextField();
@@ -58,15 +62,30 @@ final class JsonDtoDialog extends DialogWrapper {
   JsonDtoDialog(Project project, Start start) {
     super(project, true);
     this.project = project;
+    this.backends = start.backends();
     this.roots = start.roots();
     this.javaRoot = start.javaRoot();
     packageField.setText(start.pkg());
     locationField.setText(location());
+    for (Targets.Backend b : backends) backendBox.addItem(b.name());
+    backendBox.setSelectedItem(start.backend());
+    backendBox.addActionListener(e -> {
+      int i = backendBox.getSelectedIndex();
+      if (i >= 0 && !backends.get(i).roots().equals(roots)) useBackend(backends.get(i));
+    });
     setTitle(EiDbBundle.message("jsondto.title"));
     setOKButtonText(EiDbBundle.message("common.generate"));
     setCancelButtonText(EiDbBundle.message("common.cancel"));
     init();
     refresh();
+  }
+
+  /** 이 백엔드에 만든다: 패키지 · 위치를 그 백엔드 기준으로 다시 채운다. */
+  private void useBackend(Targets.Backend b) {
+    roots = b.roots();
+    javaRoot = roots.java();
+    packageField.setText(roots.basePackage() + ".dto");
+    locationField.setText(location());
   }
 
   private String location() {
@@ -92,7 +111,8 @@ final class JsonDtoDialog extends DialogWrapper {
     Ui.onChange(jsonArea, this::refresh);
     lombok.addActionListener(e -> refresh());
 
-    JPanel top = new JPanel(new GridLayout(1, 3, JBUI.scale(16), 0));
+    JPanel top = new JPanel(new GridLayout(1, 4, JBUI.scale(16), 0));
+    top.add(labeled(EiDbBundle.message("feature.backend"), backendBox));
     top.add(labeled(EiDbBundle.message("common.class.name"), classField));
     top.add(labeled(EiDbBundle.message("common.package"), packageField));
     top.add(labeled(EiDbBundle.message("common.location"), locationField));
@@ -180,6 +200,7 @@ final class JsonDtoDialog extends DialogWrapper {
       setErrorText(EiDbBundle.message("common.write.failed", e.getMessage()));
       return;
     }
+    PropertiesComponent.getInstance(project).setValue(Targets.KEY_BACKEND, (String) backendBox.getSelectedItem());
     super.doOKAction();
     Targets.open(project, path);
     Notify.info(project, EiDbBundle.message(exists ? "common.file.overwritten" : "common.file.created", roots.rel(path)));

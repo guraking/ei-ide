@@ -101,7 +101,9 @@ public final class FeatureDialog extends DialogWrapper {
   private final DbConfig config;
   private final String table;
   private final List<Meta.Column> cols;
-  private final Targets.Roots roots;
+  private final List<Targets.Backend> backends;
+  private Targets.Roots roots;
+  private final ComboBox<String> backendBox = new ComboBox<>();
 
   private final JBTextField basePackageField = new JBTextField();
   private final JBTextField mapperField = new JBTextField();
@@ -144,14 +146,14 @@ public final class FeatureDialog extends DialogWrapper {
         try {
           Connection conn = DbSessions.get(project).connection(c);
           List<Meta.Column> cols = Meta.columns(conn, c, schema, table);
-          Targets.Roots roots = ReadAction.compute(() -> Targets.find(project));
+          Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project));
           ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
             if (cols.isEmpty()) {
               Notify.error(project, EiDbBundle.message("mapper.no.columns", schema + "." + table));
               return;
             }
-            new FeatureDialog(project, c, schema, table, cols, roots).show();
+            new FeatureDialog(project, c, schema, table, cols, backends).show();
           });
         } catch (ProcessCanceledException e) {
           throw e;
@@ -165,22 +167,27 @@ public final class FeatureDialog extends DialogWrapper {
     }.queue();
   }
 
-  private FeatureDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Roots roots) {
+  private FeatureDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Backends backends) {
     super(project, true);
     this.project = project;
     this.config = c;
     this.table = table;
     this.cols = cols;
-    this.roots = roots;
+    this.backends = backends.list();
+    Targets.Backend first = Targets.pick(backends, PropertiesComponent.getInstance(project).getValue(Targets.KEY_BACKEND));
     String entity = Names.pascal(table);
-    basePackageField.setText(PropertiesComponent.getInstance(project).getValue(KEY_BASE_PACKAGE, roots.basePackage()));
     mapperField.setText(entity + "Mapper");
     serviceField.setText(entity + "Service");
     implField.setText(entity + "ServiceImpl");
     controllerField.setText(entity + "Controller");
-    fillPackages();
-    xmlField.setText(roots.rel(roots.resources() + "/mapper/" + table.toLowerCase(Locale.ROOT) + "/" + entity + "Mapper.xml"));
     dtoField.setText(entity + "Dto");
+    for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
+    backendBox.setSelectedItem(first.name());
+    useBackend(first);
+    backendBox.addActionListener(e -> {
+      int i = backendBox.getSelectedIndex();
+      if (i >= 0 && !this.backends.get(i).roots().equals(roots)) useBackend(this.backends.get(i));
+    });
     urlField.setText(FeatureGen.defaultBaseUrl(table));
     setTitle(EiDbBundle.message("feature.title", table, c.name, schema));
     setOKButtonText(EiDbBundle.message("common.generate"));
@@ -188,6 +195,16 @@ public final class FeatureDialog extends DialogWrapper {
     refreshTimer.setRepeats(false);
     init();
     doRefresh();
+  }
+
+  /** 이 백엔드에 만든다: 기본 패키지(이 백엔드에 기억한 값, 없으면 짐작)와 XML 위치를 다시 채운다. */
+  private void useBackend(Targets.Backend b) {
+    roots = b.roots();
+    basePackageField.setText(PropertiesComponent.getInstance(project).getValue(KEY_BASE_PACKAGE + "." + b.name(), roots.basePackage()));
+    fillPackages();
+    String entity = Names.pascal(table);
+    xmlField.setText(roots.rel(roots.resources() + "/mapper/" + table.toLowerCase(Locale.ROOT) + "/" + entity + "Mapper.xml"));
+    refresh();
   }
 
   /** 기본 패키지로 매퍼 · 서비스 · Impl · 컨트롤러 칸의 패키지를 다시 채운다. 클래스 이름은 칸에 있던 것을 둔다. */
@@ -243,6 +260,7 @@ public final class FeatureDialog extends DialogWrapper {
     dtoRow.add(makeDto, BorderLayout.EAST);
 
     FormBuilder form = FormBuilder.createFormBuilder()
+        .addLabeledComponent(EiDbBundle.message("feature.backend"), backendBox, true)
         .addLabeledComponent(EiDbBundle.message("feature.base.package"), basePackageField, true)
         .addLabeledComponent(EiDbBundle.message("mapper.interface"), mapperField, true)
         .addLabeledComponent(EiDbBundle.message("mapper.xml.location"), xmlField, true)
@@ -608,7 +626,9 @@ public final class FeatureDialog extends DialogWrapper {
       Notify.error(project, EiDbBundle.message("common.write.failed", e.getMessage()));
       return;
     }
-    PropertiesComponent.getInstance(project).setValue(KEY_BASE_PACKAGE, basePackageField.getText().strip());
+    PropertiesComponent props = PropertiesComponent.getInstance(project);
+    props.setValue(Targets.KEY_BACKEND, (String) backendBox.getSelectedItem());
+    props.setValue(KEY_BASE_PACKAGE + "." + backendBox.getSelectedItem(), basePackageField.getText().strip());
     super.doOKAction();
     Targets.open(project, path(FeatureGen.Out.CONTROLLER));
     Notify.info(project, String.join("\n", report));
