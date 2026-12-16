@@ -1,0 +1,322 @@
+package ei.db.ai;
+
+import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+/**
+ * AI 도우미 폴더(engine · models)의 llama-server 를 켜고 끈다. 프로그램과 Moa 창이 같은 엔진 하나를 같이 쓴다.
+ * 켠 엔진의 포트 · 프로세스 번호는 ~/.moa-ai/engine.txt 에 적는다. 포트는 켤 때마다 비어 있는 것을 받는다(다른 서버 포트와 겹치지 않게).
+ * 다른 프로그램의 프로세스는 건드리지 않는다. 화면 스레드에서 부르지 않는다.
+ */
+public final class AiEngine {
+  private AiEngine() {}
+
+  /** 켜져 있는 엔진. */
+  public record Running(int port, long pid, String model, String variant) {}
+
+  /** engine 아래 시도 순서: 그래픽 카드(CUDA) → CPU. */
+  public static final List<String> VARIANTS = List.of("cuda", "cpu");
+  public static final String MODELS = "models";
+  private static final String ENGINE = "engine";
+  private static final String SERVER_EXE = "llama-server.exe";
+  private static final String MODEL_EXT = ".gguf";
+  private static final String VISION_PREFIX = "mmproj-";
+  private static final String STATE_FILE = "engine.txt";
+  private static final String HOME_FILE = "home.txt";
+  /** 9B 모델을 읽는 데 하드디스크에서는 몇 분 걸릴 수 있다. */
+  private static final Duration LOAD_WAIT = Duration.ofMinutes(5);
+  private static final long POLL_MILLIS = 500;
+  private static final Duration PING = Duration.ofSeconds(2);
+  /** 답을 만드는 중에는 확인 답이 늦을 수 있어 몇 번 더 묻고서야 멈춘 것으로 본다. */
+  private static final int HEALTH_TRIES = 3;
+  private static final Duration EXIT_WAIT = Duration.ofSeconds(10);
+  private static final HttpClient PINGER = HttpClient.newBuilder().connectTimeout(PING).build();
+  /** 대화 한 번에 넣을 글 길이(토큰). 붙여 넣은 오류 로그(영어 약 20만 자)까지 읽게. 대화 칸은 8비트로 줄여 담아 약 1 GB. */
+  private static final int CONTEXT = 65536;
+  private static final String KV_TYPE = "q8_0";
+  /** 앞 대화 재사용 저장 칸(MB). 기본 8 GB 는 회사 PC 메모리에 크다. */
+  private static final int CACHE_RAM_MB = 1024;
+  /** 그래픽 카드 메모리 6 GB 노트북 기준으로 카드에 올라가는 몫(바이트). 나머지는 PC 메모리에 남는다. */
+  private static final long GPU_SHARE = 4_500L * 1024 * 1024;
+  /** 모델 외에 엔진이 쓰는 메모리(대화 칸 약 1 GB · 그림 읽기 보조 파일 약 1 GB · 실행 파일). */
+  private static final long OVERHEAD = 3_000L * 1024 * 1024;
+  /** Windows 에서 DLL 을 못 찾아 시작조차 못 했을 때의 종료 번호(STATUS_DLL_NOT_FOUND). */
+  private static final int DLL_NOT_FOUND = 0xC0000135;
+  private static final int LOG_TAIL = 15;
+
+  /** ~/.moa-ai : 엔진 상태 · 기록 · 도우미 폴더 위치를 둔다. */
+  public static Path stateDir() {
+    return Path.of(System.getProperty("user.home"), ".moa-ai");
+  }
+
+  /** 도우미 폴더(engine · models 가 있는 곳). 프로그램이 켜질 때 적어 둔 자리. 없으면 null. */
+  public static Path rememberedHome() {
+    try {
+      Path f = stateDir().resolve(HOME_FILE);
+      if (!Files.isRegularFile(f)) return null;
+      Path home = Path.of(Files.readString(f, StandardCharsets.UTF_8).trim());
+      return isHome(home) ? home : null;
+    }
+    catch (IOException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  public static void rememberHome(Path home) throws IOException {
+    Files.createDirectories(stateDir());
+    Files.writeString(stateDir().resolve(HOME_FILE), home.toAbsolutePath().toString(), StandardCharsets.UTF_8);
+  }
+
+  public static boolean isHome(Path home) {
+    return home != null && Files.isDirectory(home.resolve(ENGINE)) && Files.isDirectory(home.resolve(MODELS));
+  }
+
+  /** models 아래의 .gguf 파일(이름 순). 그림 읽기 보조 파일(mmproj-)은 뺀다. */
+  public static List<Path> models(Path home) throws IOException {
+    List<Path> out = new ArrayList<>();
+    Path dir = home.resolve(MODELS);
+    if (!Files.isDirectory(dir)) return out;
+    try (Stream<Path> files = Files.list(dir)) {
+      for (Path p : (Iterable<Path>)files::iterator) {
+        String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (name.endsWith(MODEL_EXT) && !name.startsWith(VISION_PREFIX) && Files.isRegularFile(p)) out.add(p);
+      }
+    }
+    out.sort(null);
+    return out;
+  }
+
+  /**
+   * 모델과 짝인 그림 읽기 보조 파일: 같은 폴더의 mmproj-<이름>-<정밀도>.gguf 중 모델 파일 이름이 <이름>- 으로 시작하는 것.
+   * 예: Qwen3.5-9B-Q4_K_M.gguf ↔ mmproj-Qwen3.5-9B-F16.gguf. 없으면 null(글만 받는다).
+   */
+  public static Path visionFile(Path model) throws IOException {
+    String name = model.getFileName().toString();
+    Path dir = model.toAbsolutePath().getParent();
+    if (dir == null) return null;
+    try (Stream<Path> files = Files.list(dir)) {
+      for (Path p : (Iterable<Path>)files::iterator) {
+        String n = p.getFileName().toString();
+        if (!n.toLowerCase(Locale.ROOT).startsWith(VISION_PREFIX) || !n.toLowerCase(Locale.ROOT).endsWith(MODEL_EXT)) continue;
+        String stem = n.substring(VISION_PREFIX.length(), n.length() - MODEL_EXT.length());
+        int dash = stem.lastIndexOf('-');
+        if (dash > 0 && name.startsWith(stem.substring(0, dash + 1))) return p;
+      }
+    }
+    return null;
+  }
+
+  /** 켜져 있고 답하는 엔진. 적어 둔 엔진이 꺼졌으면 기록을 지우고 비어 있음. */
+  public static Optional<Running> running() {
+    Path f = stateDir().resolve(STATE_FILE);
+    try {
+      if (!Files.isRegularFile(f)) return Optional.empty();
+      Running r = parseState(Files.readString(f, StandardCharsets.UTF_8));
+      Optional<ProcessHandle> h = r == null ? Optional.empty() : ProcessHandle.of(r.pid()).filter(ProcessHandle::isAlive).filter(AiEngine::isEngine);
+      if (h.isPresent()) {
+        for (int k = 0; k < HEALTH_TRIES; k++) {
+          if (healthy(r.port())) return Optional.of(r);
+        }
+        // 살아 있지만 답하지 않는 엔진은 끈다. 두고 새로 켜면 모델이 메모리에 두 번 올라간다.
+        h.get().destroy();
+        h.get().onExit().get(EXIT_WAIT.toMillis(), TimeUnit.MILLISECONDS);
+      }
+      Files.deleteIfExists(f);
+    }
+    catch (IOException | ExecutionException | TimeoutException e) {
+      // 기록을 못 읽거나 못 지우면 켜진 엔진이 없는 것으로 본다(새로 켤 때 다시 쓴다).
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    return Optional.empty();
+  }
+
+  static Running parseState(String text) {
+    String[] v = text.trim().split("\t");
+    if (v.length != 4) return null;
+    try {
+      return new Running(Integer.parseInt(v[0]), Long.parseLong(v[1]), v[2], v[3]);
+    }
+    catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
+  static String formatState(Running r) {
+    return r.port() + "\t" + r.pid() + "\t" + r.model() + "\t" + r.variant();
+  }
+
+  /**
+   * 모델을 올리기 전에 PC 의 남은 메모리를 본다. 모자랄 것 같으면 안내 글, 괜찮으면 null.
+   * 그래픽 카드에 올라가는 몫을 빼고 어림한다(카드를 못 쓰면 더 든다).
+   */
+  public static String memoryWarning(Path model) throws IOException {
+    long size = Files.size(model);
+    long need = Math.max(0, size - GPU_SHARE) + OVERHEAD;
+    long free = freeMemory();
+    if (free < 0 || free >= need) return null;
+    return String.format("남은 메모리가 %.1f GB 인데 이 모델은 약 %.1f GB 가 더 필요합니다(그래픽 카드를 못 쓰면 %.1f GB).\n" +
+                         "다른 프로그램을 닫거나 작은 모델을 고르세요.", gb(free), gb(need), gb(size + OVERHEAD));
+  }
+
+  private static double gb(long bytes) {
+    return bytes / 1024.0 / 1024.0 / 1024.0;
+  }
+
+  /** 지금 비어 있는 실제 메모리(바이트). 알 수 없으면 -1. */
+  static long freeMemory() {
+    if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) return os.getFreeMemorySize();
+    return -1;
+  }
+
+  /**
+   * 엔진을 켠다. 이미 켜져 있으면 그대로 쓴다(다른 모델이면 끄고 다시 켠다).
+   * CUDA 가 막히거나 실패하면 CPU 로 다시 켠다. 진행 글은 progress 로 넘긴다. 다 실패하면 IOException(무엇이 왜 막혔는지).
+   */
+  public static Running start(Path home, Path model, Consumer<String> progress) throws IOException, InterruptedException {
+    Optional<Running> now = running();
+    if (now.isPresent()) {
+      if (now.get().model().equals(model.getFileName().toString())) return now.get();
+      progress.accept("다른 모델로 바꾸려고 켜져 있는 엔진을 끕니다.");
+      stop();
+    }
+    Files.createDirectories(stateDir());
+    List<String> failures = new ArrayList<>();
+    for (String variant : VARIANTS) {
+      Path exe = home.resolve(ENGINE).resolve(variant).resolve(SERVER_EXE);
+      if (!Files.isRegularFile(exe)) {
+        failures.add(label(variant) + ": " + exe + " 가 없습니다.");
+        continue;
+      }
+      progress.accept(label(variant) + "로 모델을 올리는 중입니다(처음에는 1~3분 걸립니다).");
+      String failure = tryStart(exe, variant, model, progress);
+      if (failure == null) return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+      failures.add(label(variant) + ": " + failure);
+      progress.accept(label(variant) + " 실패: " + failure);
+    }
+    throw new IOException("엔진을 켜지 못했습니다.\n" + String.join("\n", failures) + "\n기록: " + stateDir());
+  }
+
+  public static String label(String variant) {
+    return variant.equals("cuda") ? "그래픽 카드(CUDA)" : "CPU";
+  }
+
+  /** 성공하면 null, 실패하면 까닭. */
+  private static String tryStart(Path exe, String variant, Path model, Consumer<String> progress) throws IOException, InterruptedException {
+    int port = freePort();
+    Path log = stateDir().resolve("engine-" + variant + ".log");
+    List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-m", model.toString(), "--host", "127.0.0.1", "--port", String.valueOf(port),
+                               "-c", String.valueOf(CONTEXT), "-ctk", KV_TYPE, "-ctv", KV_TYPE, "-np", "1", "--cache-ram", String.valueOf(CACHE_RAM_MB),
+                               "--jinja", "--no-webui", "-a", "moa"));
+    if (variant.equals("cpu")) cmd.addAll(List.of("-ngl", "0"));
+    Path vision = visionFile(model);
+    // 그림 읽기 보조 파일은 PC 메모리에 둔다(그래픽 카드 6 GB 는 모델 층에 쓴다).
+    if (vision != null) cmd.addAll(List.of("--mmproj", vision.toString(), "--no-mmproj-offload"));
+    ProcessBuilder pb = new ProcessBuilder(cmd).directory(exe.getParent().toFile()).redirectErrorStream(true)
+      .redirectOutput(log.toFile());
+    Process p;
+    try {
+      p = pb.start();
+    }
+    catch (IOException e) {
+      return "실행이 막혔습니다(보안 프로그램일 수 있음): " + e.getMessage();
+    }
+    long deadline = System.nanoTime() + LOAD_WAIT.toNanos();
+    while (System.nanoTime() < deadline) {
+      if (!p.isAlive()) {
+        int code = p.exitValue();
+        String why = code == DLL_NOT_FOUND ? "DLL 을 읽지 못했습니다(보안 프로그램 또는 그래픽 드라이버)." : "엔진이 꺼졌습니다(종료 번호 " + code + ").";
+        return why + tail(log);
+      }
+      if (healthy(port)) {
+        Files.writeString(stateDir().resolve(STATE_FILE), formatState(new Running(port, p.pid(), model.getFileName().toString(), variant)),
+                          StandardCharsets.UTF_8);
+        progress.accept(label(variant) + "로 켰습니다.");
+        return null;
+      }
+      Thread.sleep(POLL_MILLIS);
+    }
+    p.destroy();
+    return "시간 안에 켜지지 않았습니다." + tail(log);
+  }
+
+  private static String tail(Path log) {
+    try {
+      List<String> lines = Files.readAllLines(log, StandardCharsets.UTF_8);
+      return "\n  " + String.join("\n  ", lines.subList(Math.max(0, lines.size() - LOG_TAIL), lines.size()));
+    }
+    catch (IOException | RuntimeException e) {
+      return "";
+    }
+  }
+
+  /** 적어 둔 엔진을 끄고 기록을 지운다. 기록에 적힌 프로세스(우리가 켠 엔진)만 끈다. */
+  public static void stop() throws IOException {
+    Path f = stateDir().resolve(STATE_FILE);
+    if (!Files.isRegularFile(f)) return;
+    Running r = parseState(Files.readString(f, StandardCharsets.UTF_8));
+    if (r != null) {
+      Optional<ProcessHandle> h = ProcessHandle.of(r.pid());
+      if (h.isPresent() && isEngine(h.get())) {
+        h.get().destroy();
+        // 다음 엔진을 켜기 전에 메모리 · 그래픽 카드를 다 돌려받는다.
+        try {
+          h.get().onExit().get(EXIT_WAIT.toMillis(), TimeUnit.MILLISECONDS);
+        }
+        catch (ExecutionException | TimeoutException e) {
+          // 늦게 꺼지면 기다리지 않는다.
+        }
+        catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+    }
+    Files.deleteIfExists(f);
+  }
+
+  /** 프로세스 번호는 다시 쓰일 수 있으므로 실행 파일 이름까지 맞을 때만 우리 엔진으로 본다. */
+  private static boolean isEngine(ProcessHandle h) {
+    return h.info().command().map(c -> c.toLowerCase(Locale.ROOT).endsWith(SERVER_EXE)).orElse(false);
+  }
+
+  /** 이 PC 에서 지금 아무도 안 쓰는 포트(운영체제가 골라 준다). */
+  static int freePort() throws IOException {
+    try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+      return s.getLocalPort();
+    }
+  }
+
+  static boolean healthy(int port) {
+    try {
+      HttpRequest r = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/health")).timeout(PING).GET().build();
+      return PINGER.send(r, HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
+    }
+    catch (IOException e) {
+      return false;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+}
