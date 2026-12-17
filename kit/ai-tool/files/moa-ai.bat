@@ -19,9 +19,16 @@ if not exist "%HERE%\lib\ei-db.jar" if not exist "%MOA%\plugins\ei-db\lib\ei-db.
   pause
   exit /b 1
 )
-rem 나눠 받은 모델 조각(.001, .002 …)이 있으면 먼저 하나로 합친다(처음 한 번, 몇 분).
+rem 나눠 받은 모델 · 그래픽 카드 엔진 조각(.001, .002 …)이 있으면 먼저 하나로 합친다(처음 한 번, 몇 분).
 if exist "%HERE%\models\*.001" (
   "%MOA%\jbr\bin\java.exe" -cp "%CP%" ei.db.ai.app.Parts "%HERE%\models"
+  if errorlevel 1 (
+    pause
+    exit /b 1
+  )
+)
+if exist "%HERE%\engine\cuda\*.001" (
+  "%MOA%\jbr\bin\java.exe" -cp "%CP%" ei.db.ai.app.Parts "%HERE%\engine\cuda"
   if errorlevel 1 (
     pause
     exit /b 1

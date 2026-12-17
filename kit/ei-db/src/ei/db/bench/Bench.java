@@ -253,6 +253,8 @@ final class Bench {
   }
 
   /** 창을 닫을 때 부른다. 도는 문장마다 풀 스레드에서 취소를 보낸다(보내기가 네트워크를 기다릴 수 있다). */
+  boolean closed() { return closed; }
+
   void close() {
     closed = true;
     for (Running r : runs) ApplicationManager.getApplication().executeOnPooledThread(() -> cancel(r));

@@ -101,6 +101,8 @@ final class ErrorPanel extends JPanel {
     private static final float SPLIT_PROPORTION = 0.38f;
     /** ei-db 의 「쿼리 콘솔로 보내기」(선택 글을 고른 DB 콘솔에 붙인다). ei-db 가 없으면 링크를 숨긴다. */
     private static final String DB_CONSOLE_ACTION = "EiDb.MyBatis.LogSend";
+    /** ei-db 「AI 로 설명」(고른 글을 AI 대화 창으로). ei-db 가 없으면 단추를 두지 않는다. */
+    private static final String AI_EXPLAIN_ACTION = "EiDb.AiExplain";
     private static final String TOOLBAR_PLACE = "MoaErrorPanel";
     /** 목록 한 줄에 보일 원인 글자 수. */
     private static final int MAX_CAUSE_CHARS = 200;
@@ -200,6 +202,9 @@ final class ErrorPanel extends JPanel {
                 action("errors.action.console", AllIcons.Actions.Find, this::jumpToConsole),
                 action("errors.action.copy", AllIcons.Actions.Copy, this::copyAll),
                 action("errors.action.clear", AllIcons.Actions.GC, watcher::clear));
+        if (ActionManager.getInstance().getAction(AI_EXPLAIN_ACTION) != null) {
+            actions.add(action("errors.action.ai", AllIcons.Actions.Lightning, this::explainWithAi));
+        }
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar(TOOLBAR_PLACE, actions, true);
         toolbar.setTargetComponent(this);
         JPanel top = new JPanel(new BorderLayout());
@@ -716,12 +721,26 @@ final class ErrorPanel extends JPanel {
 
     /** ei-db 「쿼리 콘솔로 보내기」 를 SQL 만 담은 임시 편집기(전체 선택)로 부른다. 고를 콘솔 · 접속은 ei-db 가 묻는다. */
     private void sendToDbConsole(String sql) {
-        AnAction send = ActionManager.getInstance().getAction(DB_CONSOLE_ACTION);
-        if (send == null || sql == null) {
+        invokeOnText(DB_CONSOLE_ACTION, sql);
+    }
+
+    /** 고른 오류(원인 · 우리 코드 · 요청 · SQL)를 ei-db 「AI 로 설명」 으로 보낸다. 답은 AI 대화 창에 나온다. */
+    private void explainWithAi() {
+        ErrorScan.Item item = list.getSelectedValue();
+        if (item != null) {
+            ErrorReport r = item.last();
+            invokeOnText(AI_EXPLAIN_ACTION, r.copyText(r.sql() == null ? null : SqlFill.fill(r.sql(), r.sqlParams()), COPY_STACK_LINES));
+        }
+    }
+
+    /** ei-db 동작을 text 만 담은 임시 편집기(전체 선택)로 부른다. 동작이 없거나 글이 없으면 아무것도 안 한다. */
+    private void invokeOnText(String actionId, String text) {
+        AnAction send = ActionManager.getInstance().getAction(actionId);
+        if (send == null || text == null) {
             return;
         }
         EditorFactory factory = EditorFactory.getInstance();
-        Document doc = factory.createDocument(sql);
+        Document doc = factory.createDocument(text);
         Editor viewer = factory.createViewer(doc, project);
         try {
             viewer.getSelectionModel().setSelection(0, doc.getTextLength());

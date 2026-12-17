@@ -1,0 +1,345 @@
+package ei.db.ai;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 소스 폴더 색인: 질문의 낱말(클래스 · 테이블 · 화면 이름, 한글 낱말)과 가장 관련 있는 파일 조각을 찾아 AI 에게 같이 보낸다.
+ * 색인은 이 PC 의 메모리에만 두고 밖으로 보내지 않는다. 다시 읽을 때(refresh)는 크기 · 고친 시각이 바뀐 파일만 다시 읽는다.
+ * 낱말: 영문 이름은 통째(소문자)와 카멜 · 밑줄 조각, 밑줄을 뺀 붙임 꼴(SUP_PART_LINK 와 SupPartLink 가 만나게), 한글은 두 글자 조각.
+ * 파일 점수는 BM25, 질문에 파일 이름(확장자 뺀 것)이 그대로 있으면 크게 올린다. 고른 파일에서는 질문 낱말이 가장 많이 모인 줄 묶음을 보낸다.
+ */
+public final class AiSource {
+  public static final Set<String> EXTS = Set.of("java", "kt", "xml", "vue", "js", "ts", "jsx", "tsx", "mjs", "cjs", "sql", "jsp",
+                                                 "jspf", "jspx", "tag", "tagx", "html", "htm", "properties", "yml", "yaml", "json");
+  static final Set<String> SKIP_DIRS = Set.of("node_modules", ".git", ".svn", ".idea", ".vscode", ".gradle", ".moa-ai", "target", "build",
+                                              "dist", "out", "bin", "coverage", ".nuxt", ".next", "logs", "generated");
+  /** 이보다 큰 파일은 묶은 js · 만든 파일로 보고 색인하지 않는다. */
+  public static final long MAX_FILE_BYTES = 512L * 1024;
+  /** 색인할 파일 수 한도(메모리). 넘으면 그 뒤 파일은 건너뛰고 알린다. */
+  static final int MAX_FILES = 80_000;
+  /** 보낼 파일 수, 한 파일에서 보내는 줄 묶음 크기와 이동 폭(줄). */
+  static final int TOP_FILES = 6;
+  static final int WINDOW = 60;
+  static final int STEP = 20;
+  /** 이름이 그대로 맞은 파일은 묶음을 이만큼 더 크게 보낸다. */
+  static final int NAME_WINDOW = 160;
+  /** 파일 이름이 질문에 있을 때 더하는 점수(BM25 한 낱말 몫의 몇 배). */
+  static final double NAME_BOOST = 8;
+  /** 옛 소스(EUC-KR · MS949). */
+  private static final java.nio.charset.Charset LEGACY = java.nio.charset.Charset.forName("MS949");
+  private static final double K1 = 1.2;
+  private static final double B = 0.75;
+  private static final int MIN_WORD = 2;
+  private static final int MAX_WORD = 48;
+  private static final Pattern IDENT = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
+  private static final Pattern HANGUL = Pattern.compile("[가-힣]+");
+  private static final Pattern CAMEL = Pattern.compile("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_+|\\$");
+  /** 거의 모든 소스에 나와 찾는 데 쓸모가 없는 낱말(색인 크기를 줄인다). */
+  private static final Set<String> STOP = Set.of(
+    "public", "private", "protected", "static", "final", "void", "return", "import", "package", "class", "new", "this", "null", "true",
+    "false", "if", "else", "for", "while", "int", "long", "string", "boolean", "the", "of", "and", "to", "in", "is", "var", "let", "const",
+    "function", "export", "default", "from", "java", "util", "lang", "org", "com", "get", "set", "value", "id", "name", "type", "div",
+    "span", "template", "script", "style", "props", "data", "xml", "version", "encoding", "utf", "param", "throws", "try", "catch");
+
+  /** 찾은 조각: 루트 기준 경로 · 줄 범위(1부터) · 글. */
+  public record Hit(String path, int fromLine, int toLine, String text) {}
+
+  /** 다시 읽은 결과: 지금 색인한 파일 수 · 이번에 다시 읽은 수 · 한도를 넘어 건너뛴 수. */
+  public record Stats(int files, int read, int skipped) {}
+
+  private record Doc(Path path, String relative, long size, long modified, int length) {}
+
+  private static final class Postings {
+    int[] a = new int[4];
+    int n;
+
+    void add(int doc, int tf) {
+      if (n + 2 > a.length) a = Arrays.copyOf(a, a.length * 2);
+      a[n++] = doc;
+      a[n++] = tf;
+    }
+  }
+
+  private final List<Path> roots;
+  private final List<Doc> docs = new ArrayList<>();
+  private final Map<Path, Integer> byPath = new HashMap<>();
+  private final Set<Integer> dead = new HashSet<>();
+  private final Map<String, Postings> postings = new HashMap<>();
+  private long totalLength;
+  private long refreshedAt;
+  private boolean built;
+
+  public AiSource(List<Path> roots) {
+    this.roots = List.copyOf(roots);
+  }
+
+  public List<Path> roots() { return roots; }
+
+  public synchronized boolean built() { return built; }
+
+  /** 마지막으로 다시 읽은 지 maxAgeMillis 가 지났으면(처음이면) 다시 읽는다. */
+  public synchronized Stats refreshIfOlder(long maxAgeMillis, BooleanSupplier cancelled, Consumer<String> progress) throws IOException {
+    if (built && System.currentTimeMillis() - refreshedAt < maxAgeMillis) return new Stats(docs.size() - dead.size(), 0, 0);
+    return refresh(cancelled, progress);
+  }
+
+  /** 루트들을 훑어 새 파일 · 바뀐 파일을 읽고 사라진 파일을 뺀다. 지운 파일 몫이 많아지면 처음부터 다시 만든다. */
+  public synchronized Stats refresh(BooleanSupplier cancelled, Consumer<String> progress) throws IOException {
+    if (dead.size() > docs.size() / 3 + 1000) clear();
+    Set<Path> seen = new HashSet<>();
+    int[] read = {0};
+    int[] skipped = {0};
+    for (Path root : roots) {
+      if (!Files.isDirectory(root)) continue;
+      Files.walkFileTree(root, new SimpleFileVisitor<>() {
+        @Override
+        public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+          if (cancelled.getAsBoolean()) return FileVisitResult.TERMINATE;
+          return !dir.equals(root) && SKIP_DIRS.contains(dir.getFileName().toString()) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+          if (!attrs.isRegularFile() || attrs.size() > MAX_FILE_BYTES || !EXTS.contains(extension(file))) return FileVisitResult.CONTINUE;
+          seen.add(file);
+          Integer id = byPath.get(file);
+          long modified = attrs.lastModifiedTime().toMillis();
+          if (id != null) {
+            Doc d = docs.get(id);
+            if (d.size() == attrs.size() && d.modified() == modified) return FileVisitResult.CONTINUE;
+            remove(id);
+          }
+          if (byPath.size() >= MAX_FILES) {
+            skipped[0]++;
+            return FileVisitResult.CONTINUE;
+          }
+          try {
+            add(file, root.relativize(file).toString().replace('\\', '/'), attrs.size(), modified, read(file));
+            read[0]++;
+            if (read[0] % 500 == 0) progress.accept("소스 색인 중… " + read[0] + "개");
+          }
+          catch (IOException e) {
+            // 읽을 수 없는 파일(잠김 · 권한)은 건너뛴다. 다음에 다시 읽을 때 또 본다.
+          }
+          return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException e) {
+          return FileVisitResult.CONTINUE;
+        }
+      });
+      if (cancelled.getAsBoolean()) return new Stats(byPath.size(), read[0], skipped[0]);
+    }
+    for (Path p : new ArrayList<>(byPath.keySet())) if (!seen.contains(p)) remove(byPath.get(p));
+    built = true;
+    refreshedAt = System.currentTimeMillis();
+    return new Stats(byPath.size(), read[0], skipped[0]);
+  }
+
+  private void clear() {
+    docs.clear();
+    byPath.clear();
+    dead.clear();
+    postings.clear();
+    totalLength = 0;
+  }
+
+  private void remove(int id) {
+    Doc d = docs.get(id);
+    dead.add(id);
+    byPath.remove(d.path());
+    totalLength -= d.length();
+  }
+
+  private void add(Path file, String relative, long size, long modified, String text) {
+    Map<String, Integer> tf = words(text);
+    int length = 0;
+    for (int n : tf.values()) length += n;
+    int id = docs.size();
+    docs.add(new Doc(file, relative, size, modified, length));
+    byPath.put(file, id);
+    totalLength += length;
+    for (Map.Entry<String, Integer> e : tf.entrySet()) postings.computeIfAbsent(e.getKey(), k -> new Postings()).add(id, e.getValue());
+  }
+
+  /** UTF-8 로 읽고, 깨지는 바이트가 있으면(옛 EUC-KR 소스) MS949 로 다시 읽는다. */
+  public static String read(Path file) throws IOException {
+    byte[] bytes = Files.readAllBytes(file);
+    try {
+      return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+    }
+    catch (java.nio.charset.CharacterCodingException e) {
+      return new String(bytes, LEGACY);
+    }
+  }
+
+  /** 질문과 가장 관련 있는 조각들. 글 길이 합이 limit(글자)를 넘지 않게 자른다. 색인이 없거나 맞는 낱말이 없으면 빈 목록. */
+  public synchronized List<Hit> search(String query, int limit) {
+    Map<String, Integer> q = words(query);
+    Set<String> names = new HashSet<>();
+    Matcher m = IDENT.matcher(query);
+    while (m.find()) if (m.group().length() > MIN_WORD) names.add(m.group().toLowerCase(Locale.ROOT));
+    int live = docs.size() - dead.size();
+    if (live == 0 || q.isEmpty()) return List.of();
+    double avg = Math.max(1, (double)totalLength / live);
+    Map<String, Double> idf = new HashMap<>();
+    Map<Integer, Double> score = new HashMap<>();
+    double maxIdf = 0;
+    for (String w : q.keySet()) {
+      Postings p = postings.get(w);
+      if (p == null) continue;
+      int df = 0;
+      for (int k = 0; k < p.n; k += 2) if (!dead.contains(p.a[k])) df++;
+      if (df == 0) continue;
+      double v = Math.log(1 + (live - df + 0.5) / (df + 0.5));
+      idf.put(w, v);
+      maxIdf = Math.max(maxIdf, v);
+      for (int k = 0; k < p.n; k += 2) {
+        int doc = p.a[k];
+        if (dead.contains(doc)) continue;
+        int tf = p.a[k + 1];
+        double norm = tf * (K1 + 1) / (tf + K1 * (1 - B + B * docs.get(doc).length() / avg));
+        score.merge(doc, v * norm, Double::sum);
+      }
+    }
+    Set<Integer> named = new HashSet<>();
+    for (Map.Entry<Path, Integer> e : byPath.entrySet()) {
+      String base = baseName(e.getKey()).toLowerCase(Locale.ROOT);
+      if (names.contains(base)) {
+        named.add(e.getValue());
+        score.merge(e.getValue(), NAME_BOOST * Math.max(1, maxIdf), Double::sum);
+      }
+    }
+    List<Map.Entry<Integer, Double>> ranked = new ArrayList<>(score.entrySet());
+    ranked.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));
+    List<Hit> out = new ArrayList<>();
+    int used = 0;
+    for (Map.Entry<Integer, Double> e : ranked) {
+      if (out.size() >= TOP_FILES || used >= limit) break;
+      Doc d = docs.get(e.getKey());
+      String text;
+      try {
+        text = read(d.path());
+      }
+      catch (IOException ex) {
+        continue;
+      }
+      Hit h = best(d.relative(), text, idf, named.contains(e.getKey()) ? NAME_WINDOW : WINDOW, limit - used);
+      if (h == null) continue;
+      out.add(h);
+      used += h.text().length();
+    }
+    return out;
+  }
+
+  /** 파일에서 질문 낱말(idf 무게)이 가장 많이 모인 window 줄 묶음. room(글자)에 맞게 줄을 덜어 낸다. */
+  static Hit best(String relative, String text, Map<String, Double> idf, int window, int room) {
+    String[] lines = text.split("\r?\n", -1);
+    List<Map<String, Integer>> lineWords = new ArrayList<>(lines.length);
+    for (String line : lines) lineWords.add(words(line));
+    int bestFrom = 0;
+    double bestScore = -1;
+    for (int from = 0; ; from += STEP) {
+      Set<String> hit = new HashSet<>();
+      double s = 0;
+      for (int k = from; k < Math.min(lines.length, from + window); k++) {
+        for (Map.Entry<String, Integer> e : lineWords.get(k).entrySet()) {
+          Double v = idf.get(e.getKey());
+          if (v == null) continue;
+          s += hit.add(e.getKey()) ? v : v * 0.1;
+        }
+      }
+      if (s > bestScore) {
+        bestScore = s;
+        bestFrom = from;
+      }
+      if (from + window >= lines.length) break;
+    }
+    int to = Math.min(lines.length, bestFrom + window);
+    StringBuilder b = new StringBuilder();
+    int last = bestFrom;
+    for (int k = bestFrom; k < to; k++) {
+      if (b.length() + lines[k].length() + 1 > room) break;
+      b.append(lines[k]).append('\n');
+      last = k + 1;
+    }
+    if (last == bestFrom) return null;
+    return new Hit(relative, bestFrom + 1, last, b.toString());
+  }
+
+  /** AI 에게 붙일 글: 조각마다 「[찾은 소스: 경로 (줄 a~b)]」 머리. 맞는 것이 없으면 빈 글. */
+  public static String format(List<Hit> hits) {
+    StringBuilder b = new StringBuilder();
+    for (Hit h : hits) {
+      b.append("[찾은 소스: ").append(h.path()).append(" (줄 ").append(h.fromLine()).append('~').append(h.toLine()).append(")]\n")
+        .append(h.text()).append('\n');
+    }
+    return b.toString();
+  }
+
+  /** 낱말과 나온 횟수(색인 · 질문 같은 규칙). */
+  static Map<String, Integer> words(String text) {
+    Map<String, Integer> out = new LinkedHashMap<>();
+    Matcher m = IDENT.matcher(text);
+    while (m.find()) {
+      String w = m.group();
+      if (w.length() < MIN_WORD || w.length() > MAX_WORD) continue;
+      put(out, w.toLowerCase(Locale.ROOT));
+      String[] parts = CAMEL.split(w);
+      if (parts.length > 1) {
+        StringBuilder joined = new StringBuilder();
+        for (String p : parts) {
+          if (p.isEmpty()) continue;
+          joined.append(p);
+          if (p.length() >= MIN_WORD) put(out, p.toLowerCase(Locale.ROOT));
+        }
+        if (w.indexOf('_') >= 0) put(out, joined.toString().toLowerCase(Locale.ROOT));
+      }
+    }
+    Matcher h = HANGUL.matcher(text);
+    while (h.find()) {
+      String w = h.group();
+      for (int k = 0; k + 2 <= w.length(); k++) put(out, w.substring(k, k + 2));
+    }
+    return out;
+  }
+
+  private static void put(Map<String, Integer> out, String w) {
+    if (!STOP.contains(w)) out.merge(w, 1, Integer::sum);
+  }
+
+  private static String extension(Path file) {
+    String n = file.getFileName().toString();
+    int dot = n.lastIndexOf('.');
+    return dot < 0 ? "" : n.substring(dot + 1).toLowerCase(Locale.ROOT);
+  }
+
+  private static String baseName(Path file) {
+    String n = file.getFileName().toString();
+    int dot = n.indexOf('.');
+    return dot < 0 ? n : n.substring(0, dot);
+  }
+}
