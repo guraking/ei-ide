@@ -38,6 +38,9 @@ public class AiCheck {
     eq(AiChat.piece("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null}}]}"), null);
     eq(AiChat.piece("data: [DONE]"), null);
     eq(AiChat.piece(": ping"), null);
+    eq(AiChat.timings("data: {\"choices\":[],\"timings\":{\"predicted_n\":12.0,\"predicted_per_second\":30.5}}"),
+       Map.of("predicted_n", 12.0, "predicted_per_second", 30.5));
+    eq(AiChat.timings("data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}"), null);
     try {
       AiChat.piece("data: {\"error\":{\"message\":\"글 칸을 넘었습니다\"}}");
       throw new AssertionError("오류 조각을 넘겼습니다");
@@ -250,6 +253,12 @@ public class AiCheck {
     for (AiSource.Hit h : hits) eq(h.path().contains("node_modules"), false);
     eq(index.search("공급사 목록", 100_000).get(0).path(), "back/src/Legacy.properties");
     eq(index.search("전혀없는낱말", 100_000), List.of());
+    // # 파일 붙이기: 이름 앞부분이 맞는 것 먼저, 낱말은 모두 들어 있어야 한다. 색인 밖 경로는 읽지 않는다.
+    eq(index.names("sup", 10), List.of("back/src/SupPartLinkMapper.xml", "back/src/SupplierSourcingReqTrxService.java"));
+    eq(index.names("src legacy", 10), List.of("back/src/Legacy.properties"));
+    eq(index.names("sup", 1).size(), 1);
+    eq(index.file("back/src/Legacy.properties") != null, true);
+    eq(index.file("../outside.txt"), null);
     // 글 한도: 넘치면 줄을 덜어 낸다.
     for (AiSource.Hit h : index.search("SupplierSourcingReqTrxService", 200)) eq(h.text().length() <= 200, true);
     java.nio.file.Files.delete(xml);

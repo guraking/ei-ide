@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Moa AI 쿼리 도우미</title>
+<link rel="stylesheet" href="app.css">
+<script>window.MOA_KEY = "__MOA_KEY__";</script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header id="top">
+  <div class="brand">Moa AI</div>
+  <div class="model-box">
+    <select id="model" title="쓸 모델"></select>
+    <button id="engine" class="btn" title="모델을 그래픽 카드 · 메모리에 올리거나 내립니다">모델 올리기</button>
+    <span id="engine-state" class="pill off">꺼짐</span>
+  </div>
+  <label class="toggle" title="같은 질문을 두 모델에 차례로 묻고 나란히 봅니다"><input type="checkbox" id="compare"> 두 모델 비교</label>
+  <select id="model2" class="hidden" title="견줄 모델"></select>
+  <span id="sys" class="dim small"></span>
+  <span class="grow"></span>
+  <button id="theme" class="btn ghost" title="어두운 · 밝은 모양">밝은 모양</button>
+  <button id="toggle-right" class="btn ghost" title="설정 칸 열기 · 닫기">설정</button>
+</header>
+<div id="main">
+  <nav id="rail">
+    <button data-panel="chats" class="on" title="대화 목록"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg><span>대화</span></button>
+    <button data-panel="db" title="DB 접속 · 테이블"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>DB</span></button>
+    <button data-panel="examples" title="쿼리 예제"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7"/></svg><span>예제</span></button>
+  </nav>
+  <aside id="side">
+    <section id="panel-chats" class="panel">
+      <div class="panel-head"><span>대화</span><button id="new-chat" class="btn small">+ 새 대화</button></div>
+      <input id="chat-filter" class="field" placeholder="대화 찾기">
+      <ul id="chat-list" class="list"></ul>
+    </section>
+    <section id="panel-db" class="panel hidden">
+      <div class="panel-head"><span>DB</span></div>
+      <div class="row"><select id="conn" class="field grow"></select><button id="connect" class="btn primary">접속</button></div>
+      <div class="row tools"><button id="conn-add" class="btn ghost small">추가</button><button id="conn-edit" class="btn ghost small">고치기</button><button id="conn-del" class="btn ghost small">지우기</button></div>
+      <div id="conn-state" class="dim small">접속 안 됨</div>
+      <input id="table-filter" class="field" placeholder="테이블 · 주석 찾기">
+      <ul id="table-list" class="list tree"></ul>
+      <div class="picked-line"><span id="picked-info" class="dim small">테이블을 체크하면 질문에 칼럼을 같이 보냅니다</span><button id="picked-clear" class="btn ghost small">비우기</button></div>
+    </section>
+    <section id="panel-examples" class="panel hidden">
+      <div class="panel-head"><span>예제</span><span id="example-count" class="dim small"></span></div>
+      <input id="example-filter" class="field" placeholder="예제 찾기 (낱말)">
+      <ul id="example-list" class="list"></ul>
+      <div id="example-view" class="example-view hidden">
+        <div id="example-desc" class="small"></div>
+        <pre id="example-sql" class="mono"></pre>
+        <div class="row"><button id="example-to-sql" class="btn">SQL 칸으로</button><button id="example-map" class="btn primary" title="체크한 내 테이블에 맞게 AI 가 이름 짝을 고르고, 바꿔 끼우기는 프로그램이 합니다">내 테이블로 맞추기</button></div>
+      </div>
+    </section>
+  </aside>
+  <div class="grip" data-grip="side"></div>
+  <main id="center">
+    <div class="tabs"><button data-tab="chat" class="on">대화</button><button data-tab="sql">SQL 실행</button><span class="grow"></span><span id="chat-title" class="dim small"></span></div>
+    <section id="tab-chat" class="tab">
+      <div id="messages"><div class="empty">질문을 쓰고 Enter 로 보냅니다. 줄바꿈은 Shift+Enter, 질문 틀은 「/」, 소스 파일 붙이기는 「#」, 그림은 붙여 넣기(Ctrl+V)나 끌어 놓기.</div></div>
+      <div id="composer">
+        <div id="chips"></div>
+        <div class="input-row">
+          <textarea id="input" rows="2" placeholder="질문을 쓰세요 … ( / 질문 틀 · # 파일 붙이기 )"></textarea>
+          <button id="send" class="btn primary">보내기</button>
+        </div>
+        <div class="hint dim small">Enter 보내기 · Shift+Enter 줄바꿈 · 그림 붙여 넣기 · 파일 끌어 놓기</div>
+      </div>
+    </section>
+    <section id="tab-sql" class="tab hidden">
+      <textarea id="sql" class="mono" spellcheck="false" placeholder="조회(SELECT) 한 문장 — Ctrl+Enter 로 실행"></textarea>
+      <div class="row"><button id="run" class="btn primary">실행 (Ctrl+Enter)</button><span id="run-info" class="dim small"></span></div>
+      <div id="result" class="result"></div>
+    </section>
+  </main>
+  <div class="grip" data-grip="right"></div>
+  <aside id="right">
+    <div class="panel-head"><span>설정</span></div>
+    <div class="section">
+      <div class="section-title">대화</div>
+      <label class="toggle"><input type="checkbox" id="deep"> 깊게 생각 <span class="dim small">(어려운 쿼리, 느림)</span></label>
+      <label class="toggle"><input type="checkbox" id="with-source"> 소스 찾아 보내기</label>
+      <div class="row"><label class="toggle"><input type="checkbox" id="temp-auto" checked> 온도 자동</label><input type="range" id="temp" min="0" max="1.5" step="0.05" class="grow"><span id="temp-val" class="dim small mono"></span></div>
+    </div>
+    <div class="section">
+      <div class="section-title">소스 폴더</div>
+      <div class="row"><input id="source-dir" class="field grow" placeholder="저장소들이 든 폴더 (예: C:\pjt\git)"><button id="source-apply" class="btn">적용</button></div>
+      <div id="source-state" class="dim small"></div>
+    </div>
+    <div class="section grow-section">
+      <div class="section-title">규칙 (매번 같이 보냄)</div>
+      <div class="seg"><button data-rule="common" class="on">공통</button><button data-rule="project">소스 폴더</button></div>
+      <div id="rule-path" class="dim small path"></div>
+      <textarea id="rule-text" class="mono" spellcheck="false"></textarea>
+      <div class="row"><button id="rule-save" class="btn">규칙 저장</button></div>
+    </div>
+    <div class="section">
+      <div class="section-title">질문 틀 ( / 로 부름)</div>
+      <ul id="prompt-list" class="list prompts"></ul>
+      <div class="row"><button id="prompt-add" class="btn small">+ 틀 더하기</button></div>
+    </div>
+  </aside>
+</div>
+<footer id="stats"><span id="stat-answer" class="dim small">아직 답이 없습니다</span><span class="grow"></span><span id="stat-progress" class="small"></span></footer>
+<div id="popup" class="popup hidden"></div>
+<div id="modal-back" class="hidden"><div id="modal"><div id="modal-title"></div><div id="modal-body"></div><div id="modal-buttons"></div></div></div>
+<div id="toast" class="hidden"></div>
+</body>
+</html>

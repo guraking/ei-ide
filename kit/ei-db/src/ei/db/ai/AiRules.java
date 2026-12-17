@@ -17,7 +17,7 @@ public final class AiRules {
   /** 규칙 파일 하나에서 보내는 글 길이(글자). 길면 엔진 글 칸을 먹으므로 자른다. */
   public static final int LIMIT = 6_000;
 
-  static final String TEMPLATE = """
+  public static final String TEMPLATE = """
     # AI 에게 매번 같이 보내는 규칙
     # 「- 」 뒤에 한 줄씩 적습니다. 비어 있는 줄 · # 로 시작하는 줄은 보내지 않습니다.
 

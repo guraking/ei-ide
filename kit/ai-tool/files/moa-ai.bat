@@ -1,5 +1,5 @@
 @echo off
-rem Moa AI 쿼리 도우미 실행. Moa 의 jbr(Java)로 돈다. moa-path.txt 에 jbr 이 든 다른 설치 폴더(IntelliJ 등)를 적어도 된다.
+rem Moa AI 쿼리 도우미 실행(브라우저 화면, Edge 앱 창으로 열림). Moa 의 jbr(Java)로 돈다. moa-path.txt 에 jbr 이 든 다른 설치 폴더(IntelliJ 등)를 적어도 된다.
 setlocal
 set "HERE=%~dp0"
 set "HERE=%HERE:~0,-1%"
@@ -34,4 +34,4 @@ if exist "%HERE%\engine\cuda\*.001" (
     exit /b 1
   )
 )
-start "" "%MOA%\jbr\bin\javaw.exe" -Dmoa.ai.home="%HERE%" -Dfile.encoding=UTF-8 -cp "%CP%" ei.db.ai.app.AiApp
+start "" "%MOA%\jbr\bin\javaw.exe" -Dmoa.ai.home="%HERE%" -Dfile.encoding=UTF-8 -cp "%CP%" ei.db.ai.app.AiWeb
