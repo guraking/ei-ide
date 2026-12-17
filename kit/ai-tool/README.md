@@ -16,6 +16,7 @@ Moa 설치본에는 넣지 않는다(엔진 · 모델이 수 GB). 자료 폴더 
 ```
 moa-ai.bat            프로그램 실행(조각이 있으면 먼저 합침). Java 는 Moa(또는 moa-path.txt 의 설치 폴더) jbr
 lib\ei-db.jar         클라우드에서 컴파일한 ei-db jar(없으면 Moa 의 plugins\ei-db\lib 를 씀)
+lib\flatlaf-3.8.jar   화면 모양 라이브러리 FlatLaf 3.8(Apache 2.0, Maven Central, SHA-1 5e06f19b28ef1fa1543fa99ac632903aa2cede6b). 없으면 윈도우 기본 모양. 창틀 DLL 은 쓰지 않음(flatlaf.useNativeLibrary=false)
 check.bat             0단계 점검(모델 없이), check\EngineCheck.class
 사용법.md
 drivers\              ojdbc11 23.26.4.0.0 · postgresql 42.7.15 · mysql-connector-j 26.10.0 (Maven Central, sha1 확인)
