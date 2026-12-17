@@ -18,9 +18,9 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
- * 나눠 받은 모델 조각(이름.gguf.001, .002 …)을 이름.gguf 하나로 합친다. 자료 폴더 한 파일이 500 MB 를 넘지 못해 나눠 올린다.
+ * 나눠 받은 조각(모델 이름.gguf.001, .002 …, 그래픽 카드 엔진 DLL 도 같음)을 하나로 합친다. 같은 이름의 옛 파일이 있으면 바꾼다. 자료 폴더 한 파일이 500 MB 를 넘지 못해 나눠 올린다.
  * 이름.gguf.sha256 이 있으면 합친 파일의 SHA-256 이 같아야 하고, 다르면 합친 파일을 지우고 조각은 둔다.
- * 다 맞으면 조각을 지운다. 이미 합친 파일이 있으면 건너뛴다.
+ * 다 맞으면 조각을 지운다.
  */
 public final class Parts {
   private Parts() {}
@@ -54,7 +54,6 @@ public final class Parts {
     for (Path first : firsts) {
       String name = first.getFileName().toString();
       Path target = dir.resolve(name.substring(0, name.length() - FIRST.length()));
-      if (Files.exists(target)) continue;
       joinOne(target, progress);
     }
   }

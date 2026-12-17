@@ -169,6 +169,13 @@ public class AiCheck {
     eq(java.nio.file.Files.exists(models.resolve("C.gguf")), false);
     eq(java.nio.file.Files.exists(models.resolve("C.gguf.001")), true);
     eq(java.nio.file.Files.exists(models.resolve("C.gguf.joining")), false);
+    // 옛 파일이 있어도 새 조각으로 바꾼다.
+    java.nio.file.Files.delete(models.resolve("C.gguf.001"));
+    java.nio.file.Files.delete(models.resolve("C.gguf.sha256"));
+    java.nio.file.Files.delete(models.resolve("B.gguf.sha256"));
+    java.nio.file.Files.writeString(models.resolve("B.gguf.001"), "new");
+    ei.db.ai.app.Parts.join(models, t -> {});
+    eq(java.nio.file.Files.readString(models.resolve("B.gguf")), "new");
 
     System.out.println("AiCheck 통과");
   }

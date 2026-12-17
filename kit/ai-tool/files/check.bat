@@ -11,6 +11,8 @@ if not exist "%MOA%\jbr\bin\java.exe" (
   pause
   exit /b 1
 )
+rem 나눠 받은 그래픽 카드 엔진 조각(.001, .002 …)이 있으면 먼저 하나로 합친다.
+if exist "%HERE%\engine\cuda\*.001" "%MOA%\jbr\bin\java.exe" -cp "%HERE%\lib\*" ei.db.ai.app.Parts "%HERE%\engine\cuda"
 chcp 65001 > nul
 "%MOA%\jbr\bin\java.exe" -Dstdout.encoding=UTF-8 --enable-native-access=ALL-UNNAMED -cp "%HERE%\check" EngineCheck "%HERE%"
 pause
