@@ -327,7 +327,7 @@ public final class AiApp {
       boolean first = !src.built();
       if (first) setStatus("소스 색인을 처음 만드는 중… (처음 한 번만 오래 걸립니다)");
       AiSource.Stats st = src.refreshIfOlder(SOURCE_REFRESH_MILLIS, stop::get, this::setStatus);
-      if (first) setStatus("소스 색인을 만들었습니다: 파일 " + st.files() + "개" + (st.skipped() > 0 ? " (한도를 넘어 " + st.skipped() + "개는 뺌)" : ""));
+      if (first && src.built()) setStatus("소스 색인을 만들었습니다: 파일 " + st.files() + "개" + (st.skipped() > 0 ? " (한도를 넘어 " + st.skipped() + "개는 뺌)" : ""));
       List<AiSource.Hit> hits = src.search(question, SOURCE_LIMIT);
       if (hits.isEmpty()) return "";
       List<String> names = new ArrayList<>();

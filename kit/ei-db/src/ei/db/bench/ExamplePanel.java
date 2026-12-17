@@ -139,8 +139,12 @@ final class ExamplePanel {
   /** 내 테이블을 고르고 → 칼럼을 읽고 → AI 가 고른 이름 짝으로 SQL 칸을 바꾼다. 바꾸기 전 문장은 「되돌리기」 로 돌아간다. */
   private void mapToMine() {
     Examples.Example e = list.getSelectedValue();
-    if (e == null || bench.config() == null) return;
+    if (e == null) return;
     String exSql = shownSql(e, new ArrayList<>());
+    if (bench.config() == null) {
+      bench.show(exSql, List.of("「AI 로 내 테이블에 맞추기」는 위에서 접속을 고른 뒤 쓸 수 있습니다."));
+      return;
+    }
     DbKind kind = bench.kind();
     bench.tables(all -> {
       TablePickDialog pick = new TablePickDialog(bench.project, all);

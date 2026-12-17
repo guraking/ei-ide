@@ -36,6 +36,16 @@ public final class AiPrompt {
   public static final int EXAMPLE_COUNT = 3;
   private static final Pattern FRONT_IMPORT =
     Pattern.compile("(?:\\bimport\\b[^'\"`;]*?\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)['\"]([^'\"]+)['\"]");
+  /** JSP · HTML 이 붙이는 파일: include 지시어 · jsp:include · JSTL c:import · 스크립트 태그 src(th:src 포함). */
+  private static final Pattern PAGE_REF = Pattern.compile(
+    "<%@\\s*include\\s+file\\s*=\\s*['\"]([^'\"]+)['\"]" +
+    "|<jsp:include\\s[^>]*?\\bpage\\s*=\\s*['\"]([^'\"]+)['\"]" +
+    "|<c:import\\s[^>]*?\\burl\\s*=\\s*['\"]([^'\"]+)['\"]" +
+    "|<script\\s[^>]*?\\bsrc\\s*=\\s*['\"]([^'\"]+)['\"]", Pattern.CASE_INSENSITIVE);
+  private static final Pattern TAGLIB = Pattern.compile("<%@\\s*taglib\\b(.*?)%>", Pattern.DOTALL);
+  private static final Pattern PAGE_PREFIX = Pattern.compile("^(?:\\$\\{[^}]*}|<%=.*?%>)");
+  private static final Pattern THYMELEAF_URL = Pattern.compile("^@\\{(.*)}$");
+  private static final String TAG_EXT = ".tag";
   private static final Pattern WORD = Pattern.compile("[A-Za-z_][A-Za-z0-9_$#]*");
   /** 예제에 나오는 이름이 아닌 SQL 낱말 · 자주 쓰는 함수 · 사전 뷰 머리. */
   private static final Set<String> SQL_WORDS = Set.of(
@@ -53,15 +63,15 @@ public final class AiPrompt {
   /** 질문이 들어가기 전에 늘 붙는 지시문. */
   public static String system(DbKind kind) {
     String db = kind == null ? "Oracle" : kind.label;
-    return "너는 한국 회사 개발자를 돕는 SQL · 자바 · 프런트(Vue · JavaScript · TypeScript) 도우미다. 답은 한국어로 짧고 정확하게 한다.\n" +
+    return "너는 한국 회사 개발자를 돕는 SQL · 자바 · 프런트(Vue · React · JavaScript · TypeScript · JSP · HTML) 도우미다. 답은 한국어로 짧고 정확하게 한다.\n" +
            "- SQL 은 " + db + " 문법으로 쓴다. 주어진 테이블 · 칼럼만 쓰고, 없는 이름을 지어내지 않는다. 모르면 모른다고 한다.\n" +
            (kind == DbKind.ORACLE || kind == null
             ? "- Oracle 조인은 옛 방식: FROM 에 콤마로 나열하고 조인 조건은 WHERE 의 AND 로, 바깥 조인은 (+).\n" : "") +
            "- 쉼표는 줄 앞에 둔다(     , 칼럼). 테이블 · 칼럼은 대문자, 별칭은 소문자.\n" +
            "- 조회(SELECT)만 만든다. 데이터를 바꾸는 문장은 요청을 받았을 때만, 주의 문구와 함께 쓴다.\n" +
            "- 자바는 요청한 조각(DTO · 매퍼 인터페이스 · 매퍼 XML · 메서드)만. 향상된 for 문, stream.forEach 금지, MyBatis 부등호는 CDATA.\n" +
-           "- 프런트는 주어진 파일의 방식(Vue 판 · 공통 컴포넌트 · 다국어 함수)을 따르고, 주어지지 않은 공통 컴포넌트 · 다국어 키는 지어내지 않는다.\n" +
-           "- 코드는 ```sql · ```java · ```vue · ```js · ```ts 블록 하나에 담고, 설명은 블록 밖에 두세 줄로.";
+           "- 프런트는 주어진 파일의 방식(Vue 판 · React 훅 · JSP 태그 · EL · 공통 컴포넌트 · 다국어 함수)을 따르고, 주어지지 않은 공통 컴포넌트 · 다국어 키는 지어내지 않는다.\n" +
+           "- 코드는 ```sql · ```java · ```vue · ```jsx · ```js · ```ts · ```jsp · ```html 블록 하나에 담고, 설명은 블록 밖에 두세 줄로.";
   }
 
   /** 테이블 설명 글. 길면 뒤쪽 테이블의 칼럼부터 줄이고, 줄인 것을 적는다. */
@@ -232,17 +242,154 @@ public final class AiPrompt {
   }
 
   /**
-   * 프런트 파일(Vue · JS · TS)이 가져오는 프로젝트 안 파일의 경로 글: import … from '…', import '…', import('…'), require('…') 중
-   * ./ · ../ · @/ · ~/ 로 시작하는 것만(node_modules 의 꾸러미는 뺀다). 처음 나온 차례, 같은 것은 한 번.
+   * 프런트 파일(Vue · React · JS · TS)이 가져오는 경로 글: import … from '…', import '…', import('…'), require('…').
+   * 바깥 주소(http: 따위)는 빼고, 꾸러미 이름도 그대로 둔다(파일로 풀리지 않으면 부르는 쪽에서 버린다). 처음 나온 차례, 같은 것은 한 번.
    */
   public static List<String> frontImports(String text) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = FRONT_IMPORT.matcher(text);
     while (m.find()) {
       String spec = m.group(1);
-      if (spec.startsWith("./") || spec.startsWith("../") || spec.startsWith("@/") || spec.startsWith("~/")) out.add(spec);
+      if (!spec.contains(":") && !spec.startsWith("//")) out.add(spec);
     }
     return new ArrayList<>(out);
+  }
+
+  /**
+   * JSP · HTML 이 붙이는 파일의 경로 글: include 지시어 · jsp:include page · c:import url · 스크립트 태그 src,
+   * taglib tagdir 로 선언한 태그를 쓴 곳(접두어:이름 → tagdir/이름.tag). 앞의 컨텍스트 경로(${…} · <%=…%>)는 떼고 ? · # 뒤는 버린다.
+   * 값이 섞인 경로 · 바깥 주소는 뺀다. 처음 나온 차례, 같은 것은 한 번.
+   */
+  public static List<String> pageRefs(String text) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = PAGE_REF.matcher(text);
+    while (m.find()) {
+      for (int g = 1; g <= m.groupCount(); g++) {
+        String spec = m.group(g) == null ? null : pagePath(m.group(g));
+        if (spec != null) out.add(spec);
+      }
+    }
+    Matcher t = TAGLIB.matcher(text);
+    while (t.find()) {
+      String prefix = attribute(t.group(1), "prefix");
+      String dir = attribute(t.group(1), "tagdir");
+      if (prefix == null || dir == null) continue;
+      Matcher use = Pattern.compile("<" + Pattern.quote(prefix) + ":([A-Za-z_][\\w.-]*)").matcher(text);
+      while (use.find()) out.add(dir.replaceAll("/+$", "") + "/" + use.group(1) + TAG_EXT);
+    }
+    return new ArrayList<>(out);
+  }
+
+  static String pagePath(String raw) {
+    String s = raw.trim();
+    Matcher th = THYMELEAF_URL.matcher(s);
+    if (th.matches()) s = th.group(1);
+    s = PAGE_PREFIX.matcher(s).replaceFirst("");
+    for (char cut : new char[]{'?', '#'}) {
+      int at = s.indexOf(cut);
+      if (at >= 0) s = s.substring(0, at);
+    }
+    if (s.isEmpty() || s.contains("${") || s.contains("<%") || s.contains(":") || s.startsWith("//")) return null;
+    return s;
+  }
+
+  private static String attribute(String text, String name) {
+    Matcher m = Pattern.compile("\\b" + name + "\\s*=\\s*['\"]([^'\"]+)['\"]").matcher(text);
+    return m.find() ? m.group(1) : null;
+  }
+
+  /**
+   * jsconfig.json · tsconfig.json 글로 import 경로를 풀어 설정 파일 폴더 기준 상대 경로 후보로: compilerOptions.paths 에 맞는 대상들
+   * (* 자리에 맞은 글을 넣음), baseUrl 이 있으면 baseUrl/경로도. 주석 · 끝 쉼표가 있어도 읽는다. 틀린 글이면 빈 목록.
+   * shortcut: extends 로 물려받은 설정은 읽지 않는다. 물려받은 paths 를 쓰는 프로젝트가 나오면 따라 읽는다.
+   */
+  public static List<String> aliasTargets(String config, String spec) {
+    Object root;
+    try {
+      root = Json.parse(jsonc(config));
+    }
+    catch (IllegalArgumentException e) {
+      return List.of();
+    }
+    String baseUrl = Json.string(root, "compilerOptions", "baseUrl");
+    String base = baseUrl == null ? "." : baseUrl;
+    List<String> out = new ArrayList<>();
+    if (Json.at(root, "compilerOptions", "paths") instanceof Map<?, ?> paths) {
+      for (Map.Entry<?, ?> e : paths.entrySet()) {
+        String key = String.valueOf(e.getKey());
+        int star = key.indexOf('*');
+        String hit = null;
+        if (star < 0) {
+          if (key.equals(spec)) hit = "";
+        }
+        else {
+          String pre = key.substring(0, star);
+          String suf = key.substring(star + 1);
+          if (spec.length() >= pre.length() + suf.length() && spec.startsWith(pre) && spec.endsWith(suf)) {
+            hit = spec.substring(pre.length(), spec.length() - suf.length());
+          }
+        }
+        if (hit == null || !(e.getValue() instanceof List<?> targets)) continue;
+        for (Object target : targets) {
+          if (target instanceof String t) out.add(joinPath(base, t.replace("*", hit)));
+        }
+      }
+    }
+    if (baseUrl != null) out.add(joinPath(base, spec));
+    return out;
+  }
+
+  private static String joinPath(String base, String rest) {
+    String p = java.nio.file.Path.of(base, rest).normalize().toString().replace('\\', '/');
+    return p.isEmpty() ? "." : p;
+  }
+
+  /** JSON 에 주석(// · /* *\/)과 닫는 괄호 앞 끝 쉼표를 허용한 글(jsconfig · tsconfig)을 보통 JSON 으로. 문자열 안은 그대로. */
+  static String jsonc(String text) {
+    String s = text.startsWith("\uFEFF") ? text.substring(1) : text;
+    StringBuilder noComments = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '"') {
+        int end = stringEnd(s, i);
+        noComments.append(s, i, end);
+        i = end - 1;
+      }
+      else if (s.startsWith("//", i)) {
+        while (i < s.length() && s.charAt(i) != '\n') i++;
+        noComments.append('\n');
+      }
+      else if (s.startsWith("/*", i)) {
+        int end = s.indexOf("*/", i + 2);
+        i = end < 0 ? s.length() : end + 1;
+        noComments.append(' ');
+      }
+      else noComments.append(c);
+    }
+    StringBuilder out = new StringBuilder(noComments.length());
+    for (int i = 0; i < noComments.length(); i++) {
+      char c = noComments.charAt(i);
+      if (c == '"') {
+        int end = stringEnd(noComments, i);
+        out.append(noComments, i, end);
+        i = end - 1;
+        continue;
+      }
+      if (c == ',') {
+        int j = i + 1;
+        while (j < noComments.length() && Character.isWhitespace(noComments.charAt(j))) j++;
+        if (j < noComments.length() && (noComments.charAt(j) == '}' || noComments.charAt(j) == ']')) continue;
+      }
+      out.append(c);
+    }
+    return out.toString();
+  }
+
+  /** 따옴표 문자열이 끝난 바로 뒤 자리(닫는 따옴표가 없으면 글 끝). */
+  private static int stringEnd(CharSequence s, int open) {
+    int j = open + 1;
+    while (j < s.length() && s.charAt(j) != '"') j += s.charAt(j) == '\\' ? 2 : 1;
+    return Math.min(j + 1, s.length());
   }
 
   /** 오류 설명 · 고른 글 설명 · 충돌 설명 · 매퍼 점검 · 커밋 문구 요청 글. */

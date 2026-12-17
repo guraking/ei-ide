@@ -115,8 +115,49 @@ public class AiCheck {
       const X = () => import('./X.vue')
       const y = require('~/util/y')
       import Grid2 from '@/components/Grid.vue'
-      """), List.of("@/components/Grid.vue", "../api/user", "./style.css", "./X.vue", "~/util/y"));
-    eq(AiPrompt.frontImports("import axios from 'axios'"), List.of());
+      """), List.of("vue", "@/components/Grid.vue", "../api/user", "./style.css", "./X.vue", "~/util/y"));
+    eq(AiPrompt.frontImports("import axios from 'axios'\nimport x from 'https://cdn.x/y.js'"), List.of("axios"));
+    eq(AiPrompt.frontImports("import Btn from 'components/Btn'"), List.of("components/Btn"));
+
+    // JSP · HTML 이 붙인 파일: include · jsp:include · c:import · 스크립트 src · th:src · tagdir 태그. 컨텍스트 경로는 떼고 값 섞인 것 · 바깥 주소는 뺀다.
+    eq(AiPrompt.pageRefs("""
+      <%@ page contentType="text/html" %>
+      <%@ include file="/WEB-INF/views/common/header.jsp" %>
+      <%@ taglib prefix="ui" tagdir="/WEB-INF/tags/ui/" %>
+      <jsp:include page="menu.jsp" flush="true"/>
+      <jsp:include page="${body}"/>
+      <c:import url="/WEB-INF/views/footer.jsp"/>
+      <script type="text/javascript" src="${pageContext.request.contextPath}/js/user.js?v=3"></script>
+      <script src="<%=request.getContextPath()%>/js/app.js"></script>
+      <script src="https://cdn.example.com/jquery.js"></script>
+      <script th:src="@{/js/page.js}"></script>
+      <ui:grid id="g"/><ui:grid id="h"/><ui:search/>
+      <c:out value="${user.name}"/>
+      """), List.of("/WEB-INF/views/common/header.jsp", "menu.jsp", "/WEB-INF/views/footer.jsp", "/js/user.js", "/js/app.js",
+                    "/js/page.js", "/WEB-INF/tags/ui/grid.tag", "/WEB-INF/tags/ui/search.tag"));
+    eq(AiPrompt.pageRefs("<div>${a}</div>"), List.of());
+
+    // tsconfig · jsconfig 별칭: 주석 · 끝 쉼표 허용, paths 의 * 자리, baseUrl.
+    String tsconfig = """
+      {
+        // 경로 별칭
+        "compilerOptions": {
+          "baseUrl": "./src", /* 뿌리 */
+          "paths": {
+            "@components/*": ["components/*", "shared/*",],
+            "@api": ["api/index.ts"],
+            "http://x": ["a"]
+          },
+        },
+      }
+      """;
+    eq(AiPrompt.aliasTargets(tsconfig, "@components/Grid"), List.of("src/components/Grid", "src/shared/Grid", "src/@components/Grid"));
+    eq(AiPrompt.aliasTargets(tsconfig, "@api"), List.of("src/api/index.ts", "src/@api"));
+    eq(AiPrompt.aliasTargets(tsconfig, "views/Main"), List.of("src/views/Main"));
+    eq(AiPrompt.aliasTargets("{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./src/*\"]}}}", "@/a/b"), List.of("src/a/b"));
+    eq(AiPrompt.aliasTargets("{\"compilerOptions\":{}}", "x"), List.of());
+    eq(AiPrompt.aliasTargets("{ 틀린 글", "x"), List.of());
+    eq(AiPrompt.jsonc("{\"a\": \"//안 지움, }\", /* x */ \"b\": [1,],}"), "{\"a\": \"//안 지움, }\",   \"b\": [1]}");
 
     // 엔진 기록: 탭으로 나눈 네 칸, 틀리면 null.
     AiEngine.Running r = new AiEngine.Running(54321, 1234L, "Qwen3.5-9B-Q4_K_M.gguf", "cuda");

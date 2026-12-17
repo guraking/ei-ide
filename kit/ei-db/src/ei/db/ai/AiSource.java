@@ -30,8 +30,8 @@ import java.util.regex.Pattern;
  * 파일 점수는 BM25, 질문에 파일 이름(확장자 뺀 것)이 그대로 있으면 크게 올린다. 고른 파일에서는 질문 낱말이 가장 많이 모인 줄 묶음을 보낸다.
  */
 public final class AiSource {
-  public static final Set<String> EXTS = Set.of("java", "kt", "xml", "vue", "js", "ts", "jsx", "tsx", "mjs", "sql", "jsp", "html",
-                                                 "properties", "yml", "yaml", "json");
+  public static final Set<String> EXTS = Set.of("java", "kt", "xml", "vue", "js", "ts", "jsx", "tsx", "mjs", "cjs", "sql", "jsp",
+                                                 "jspf", "jspx", "tag", "tagx", "html", "htm", "properties", "yml", "yaml", "json");
   static final Set<String> SKIP_DIRS = Set.of("node_modules", ".git", ".svn", ".idea", ".vscode", ".gradle", ".moa-ai", "target", "build",
                                               "dist", "out", "bin", "coverage", ".nuxt", ".next", "logs", "generated");
   /** 이보다 큰 파일은 묶은 js · 만든 파일로 보고 색인하지 않는다. */

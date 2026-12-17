@@ -98,6 +98,18 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 같이 보낼 프런트 파일 확장자. 확장자 없는 import 경로에 이 차례로 붙여 본다. */
   private static final List<String> FRONT_EXTS = List.of("vue", "ts", "js", "tsx", "jsx", "mjs", "cjs");
   private static final String SRC_DIR = "src";
+  /** 이 파일이면 include · 스크립트 · 태그 파일을 따라간다. */
+  private static final List<String> PAGE_FILES = List.of("jsp", "jspf", "jspx", "tag", "tagx", "html", "htm");
+  /** JSP · HTML 에서 따라가 같이 보낼 파일. */
+  private static final List<String> PAGE_EXTS = List.of("jsp", "jspf", "jspx", "tag", "tagx", "html", "htm", "js", "mjs", "cjs");
+  /** 웹 뿌리(/ 로 시작하는 경로의 시작): WEB-INF 를 가진 폴더, 또는 이 이름의 폴더. */
+  private static final String WEB_INF = "WEB-INF";
+  private static final List<String> WEB_ROOT_NAMES = List.of("webapp", "WebContent", "static", "public");
+  private static final String STATIC_DIR = "static";
+  /** 줄여 묶은 라이브러리 파일(jquery.min.js 따위)은 보내지 않는다. */
+  private static final String MIN_MARK = ".min.";
+  /** import 별칭(paths · baseUrl)을 읽는 설정 파일, 앞의 것부터. */
+  private static final List<String> ALIAS_CONFIGS = List.of("jsconfig.json", "tsconfig.json");
   /** 다시 보내는 앞 대화 수(질문 + 답). */
   private static final int HISTORY = 6;
   private static final Color ME = JBUI.CurrentTheme.Link.Foreground.ENABLED;
@@ -458,7 +470,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       boolean first = !src.built();
       if (first) setStatus(EiDbBundle.message("ai.source.indexing"));
       AiSource.Stats st = src.refreshIfOlder(SOURCE_REFRESH_MILLIS, stop::get, this::setStatus);
-      if (first) setStatus(EiDbBundle.message(st.skipped() > 0 ? "ai.source.built.skipped" : "ai.source.built", st.files(), st.skipped()));
+      if (first && src.built()) setStatus(EiDbBundle.message(st.skipped() > 0 ? "ai.source.built.skipped" : "ai.source.built", st.files(), st.skipped()));
       List<AiSource.Hit> hits = src.search(search, limit);
       if (hits.isEmpty()) return "";
       List<String> names = new ArrayList<>();
@@ -501,7 +513,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     });
   }
 
-  /** 읽기 동작 안에서: 보고 있는 파일 · import 한 프로젝트 클래스 · 짝 매퍼 XML. 열린 파일이 없으면 빈 글. */
+  /** 읽기 동작 안에서: 보고 있는 파일 · import 한 프로젝트 클래스 · 짝 매퍼 XML · 프런트 import · JSP/HTML 이 붙인 파일. 열린 파일이 없으면 빈 글. */
   private String context() {
     Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
     if (editor == null) return "";
@@ -536,12 +548,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
         }
       }
     }
-    else if (FRONT_EXTS.contains(vf.getExtension())) {
+    else if (FRONT_EXTS.contains(vf.getExtension()) || PAGE_FILES.contains(vf.getExtension())) {
+      boolean page = PAGE_FILES.contains(vf.getExtension());
+      VirtualFile config = page ? null : aliasConfig(vf);
+      Document configDoc = config == null ? null : FileDocumentManager.getInstance().getDocument(config);
+      String configText = configDoc == null ? "" : configDoc.getText();
       int added = 0;
-      for (String spec : AiPrompt.frontImports(doc.getText())) {
+      for (String spec : page ? AiPrompt.pageRefs(doc.getText()) : AiPrompt.frontImports(doc.getText())) {
         if (added >= CLASS_COUNT) break;
-        VirtualFile f = frontFile(vf, spec);
-        if (f == null || f.equals(vf)) continue;
+        VirtualFile f = page ? pageFile(vf, spec) : frontFile(vf, spec, config, configText);
+        if (f == null || f.equals(vf) || f.getName().contains(MIN_MARK)) continue;
         Document fd = FileDocumentManager.getInstance().getDocument(f);
         if (fd == null) continue;
         b.append("[참조 파일: ").append(f.getName()).append("]\n").append(cut(fd.getText(), CLASS_LIMIT)).append("\n\n");
@@ -552,16 +568,25 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /**
-   * 프런트 import 경로를 파일로: ./ · ../ 는 현재 파일 폴더에서, @/ · ~/ 는 위로 올라가 처음 만나는 src 폴더에서.
-   * 확장자를 뺀 경로는 FRONT_EXTS 차례로 붙여 보고, 폴더면 그 안의 index 를 찾는다. Vue · JS · TS 가 아니면 null.
+   * 프런트 import 경로를 파일로: ./ · ../ 는 현재 파일 폴더에서. 그 밖은 jsconfig · tsconfig 의 paths · baseUrl 로 먼저 풀고,
+   * 안 풀린 @/ · ~/ 는 위로 올라가 처음 만나는 src 폴더에서. 꾸러미 이름처럼 파일로 풀리지 않으면 null.
    */
-  private static VirtualFile frontFile(VirtualFile from, String spec) {
-    VirtualFile base = from.getParent();
-    String rest = spec;
-    if (spec.startsWith("@/") || spec.startsWith("~/")) {
-      while (base != null && !base.getName().equals(SRC_DIR)) base = base.getParent();
-      rest = spec.substring(2);
+  private static VirtualFile frontFile(VirtualFile from, String spec, VirtualFile config, String configText) {
+    if (spec.startsWith("./") || spec.startsWith("../")) return pick(from.getParent(), spec);
+    if (config != null) {
+      for (String rel : AiPrompt.aliasTargets(configText, spec)) {
+        VirtualFile f = pick(config.getParent(), rel);
+        if (f != null) return f;
+      }
     }
+    if (!spec.startsWith("@/") && !spec.startsWith("~/")) return null;
+    VirtualFile base = from.getParent();
+    while (base != null && !base.getName().equals(SRC_DIR)) base = base.getParent();
+    return pick(base, spec.substring(2));
+  }
+
+  /** 확장자를 뺀 경로는 FRONT_EXTS 차례로 붙여 보고, 폴더면 그 안의 index 를 찾는다. Vue · JS · TS 가 아니면 null. */
+  private static VirtualFile pick(VirtualFile base, String rest) {
     if (base == null) return null;
     VirtualFile exact = base.findFileByRelativePath(rest);
     if (exact != null && !exact.isDirectory()) return FRONT_EXTS.contains(exact.getExtension()) ? exact : null;
@@ -572,6 +597,48 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (String ext : FRONT_EXTS) {
       VirtualFile f = base.findFileByRelativePath(rest + "/index." + ext);
       if (f != null && !f.isDirectory()) return f;
+    }
+    return null;
+  }
+
+  /** 위로 올라가 처음 만나는 jsconfig.json · tsconfig.json. 없으면 null. */
+  private static VirtualFile aliasConfig(VirtualFile from) {
+    for (VirtualFile d = from.getParent(); d != null; d = d.getParent()) {
+      for (String name : ALIAS_CONFIGS) {
+        VirtualFile f = d.findChild(name);
+        if (f != null && !f.isDirectory()) return f;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * JSP · HTML 이 붙인 경로를 파일로: / 로 시작하면 웹 뿌리에서(못 찾으면 맨 앞 칸을 컨텍스트 경로로 보고 떼고 다시), 아니면 현재 파일 폴더에서.
+   * .tag 가 없으면 .tagx 도 본다. PAGE_EXTS 가 아니면 null.
+   */
+  private static VirtualFile pageFile(VirtualFile from, String spec) {
+    boolean absolute = spec.startsWith("/");
+    VirtualFile base = absolute ? webRoot(from) : from.getParent();
+    if (base == null) return null;
+    String rest = absolute ? spec.substring(1) : spec;
+    VirtualFile f = pageAt(base, rest);
+    int slash = rest.indexOf('/');
+    if (f == null && absolute && slash > 0) f = pageAt(base, rest.substring(slash + 1));
+    return f;
+  }
+
+  private static VirtualFile pageAt(VirtualFile base, String rest) {
+    VirtualFile f = base.findFileByRelativePath(rest);
+    if (f == null && rest.endsWith(".tag")) f = base.findFileByRelativePath(rest + "x");
+    return f == null || f.isDirectory() || !PAGE_EXTS.contains(f.getExtension()) ? null : f;
+  }
+
+  /** 위로 올라가며: WEB-INF 를 가진 폴더, webapp · WebContent · static · public 폴더, static 폴더를 가진 곳이면 그 static. */
+  private static VirtualFile webRoot(VirtualFile from) {
+    for (VirtualFile d = from.getParent(); d != null; d = d.getParent()) {
+      if (d.findChild(WEB_INF) != null || WEB_ROOT_NAMES.contains(d.getName())) return d;
+      VirtualFile statics = d.findChild(STATIC_DIR);
+      if (statics != null && statics.isDirectory()) return statics;
     }
     return null;
   }
