@@ -245,6 +245,61 @@ public final class AiPrompt {
     return new ArrayList<>(out);
   }
 
+  /** 오류 설명 · 고른 글 설명 · 충돌 설명 · 매퍼 점검 · 커밋 문구 요청 글. */
+  public static final String ERROR_QUESTION =
+    "이 오류의 원인과 고칠 곳을 알려 줘. 우리 소스에서 관련된 곳이 보이면 파일 이름과 줄로 짚어 줘.";
+  public static final String EXPLAIN_QUESTION = "고른 글이 무엇을 하는지 설명해 줘. 고칠 점이 보이면 같이 알려 줘.";
+  public static final String CONFLICT_QUESTION =
+    "이 파일의 충돌을 설명해 줘: <<<<<<< 와 ======= 사이(내 쪽)와 ======= 와 >>>>>>> 사이(받은 쪽)가 각각 무엇을 바꿨는지, " +
+    "어떻게 합치면 되는지. 충돌마다 합친 결과를 코드 블록으로 보여 줘.";
+  public static final String MAPPER_QUESTION =
+    "이 매퍼 XML 을 위 [테이블] 칼럼과 견줘 점검해 줘: 없는 칼럼 · 오타, 빠진 조인 조건, 바깥 조인 (+) 실수, = NULL 비교, " +
+    "CDATA 로 감싸지 않은 부등호, ${ } 값 자리 위험. 문제마다 SQL 아이디와 고칠 글을 적어 줘. 문제가 없으면 없다고 해.";
+  public static final String COMMIT_QUESTION =
+    "위 바뀐 내용으로 한국어 커밋 문구를 써 줘. 첫 줄은 무엇을 했는지 50자 안 요약, 한 줄 띄우고 「- 」 로 무엇을 왜 바꿨는지 3~6줄. " +
+    "코드 블록 · 따옴표 · 설명 없이 문구만.";
+  /** 충돌 하나 앞뒤로 같이 보내는 줄 수. */
+  public static final int CONFLICT_CONTEXT = 15;
+  private static final String CONFLICT_START = "<<<<<<<";
+  private static final String CONFLICT_END = ">>>>>>>";
+
+  /** 지시문 뒤에 규칙 파일 글을 붙인다. 규칙이 없으면 지시문 그대로. */
+  public static String withRules(String system, String rules) {
+    return rules.isEmpty() ? system : system + "\n\n아래 규칙을 지켜서 답한다.\n" + rules;
+  }
+
+  /** 스택 · 오류 줄로 보이는 글인가(오류 설명으로 물을지 고른 글 설명으로 물을지). */
+  public static boolean looksLikeError(String text) {
+    return text.contains("Exception") || text.contains("\tat ") || text.contains("ORA-") || text.contains("ERROR") || text.contains("Caused by");
+  }
+
+  /** 충돌 묶음마다 앞뒤 context 줄을 붙여 「(줄 a~b)」 머리와 함께. 겹치는 묶음은 하나로, 글자 수 limit 까지. */
+  public static String conflicts(String text, int context, int limit) {
+    String[] lines = text.split("\r?\n", -1);
+    List<int[]> ranges = new ArrayList<>();
+    for (int k = 0; k < lines.length; k++) {
+      if (!lines[k].startsWith(CONFLICT_START)) continue;
+      int end = k;
+      while (end < lines.length - 1 && !lines[end].startsWith(CONFLICT_END)) end++;
+      int from = Math.max(0, k - context);
+      int to = Math.min(lines.length - 1, end + context);
+      if (!ranges.isEmpty() && ranges.get(ranges.size() - 1)[1] >= from - 1) ranges.get(ranges.size() - 1)[1] = to;
+      else ranges.add(new int[]{from, to});
+      k = end;
+    }
+    StringBuilder b = new StringBuilder();
+    for (int[] r : ranges) {
+      StringBuilder one = new StringBuilder("(줄 " + (r[0] + 1) + "~" + (r[1] + 1) + ")\n");
+      for (int k = r[0]; k <= r[1]; k++) one.append(lines[k]).append('\n');
+      if (b.length() + one.length() > limit) {
+        b.append("…(길어서 뒤 충돌은 줄임)\n");
+        break;
+      }
+      b.append(one);
+    }
+    return b.toString();
+  }
+
   /** 답 글의 마지막 코드 블록(``` 안). 없으면 null. */
   public static String lastCode(String answer) {
     int end = answer.lastIndexOf("```");

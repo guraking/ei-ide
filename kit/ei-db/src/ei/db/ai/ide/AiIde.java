@@ -1,0 +1,105 @@
+package ei.db.ai.ide;
+
+import com.intellij.ide.util.PropertiesComponent;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.progress.Task;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.Messages;
+import ei.db.EiDbBundle;
+import ei.db.Notify;
+import ei.db.ai.AiChat;
+import ei.db.ai.AiEngine;
+import org.jetbrains.annotations.NotNull;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+/**
+ * 대화 창을 거치지 않고 한 번 묻고 답 글을 받는다(커밋 문구 · 작업대 예제 맞추기). 엔진이 꺼져 있으면 「AI 대화」 창에서 고른 모델로 켠다.
+ * 진행 창의 취소를 누르면 답을 멈춘다. 답은 화면 스레드에서 done 으로, 실패는 알림으로.
+ */
+public final class AiIde {
+  private AiIde() {}
+
+  private static final long CANCEL_POLL_MILLIS = 200;
+
+  /** system 은 지시문, user 는 보낼 글. 정해진 꼴(JSON · 커밋 문구)로 받는 일이라 규칙 파일은 붙이지 않는다. */
+  public static void ask(Project project, String title, String system, String user, Consumer<String> done) {
+    new Task.Backgroundable(project, title, true) {
+      private String answer;
+
+      @Override
+      public void run(@NotNull ProgressIndicator indicator) {
+        AtomicBoolean stop = new AtomicBoolean();
+        Thread watcher = Thread.ofVirtual().start(() -> {
+          try {
+            while (!stop.get()) {
+              if (indicator.isCanceled()) stop.set(true);
+              Thread.sleep(CANCEL_POLL_MILLIS);
+            }
+          }
+          catch (InterruptedException e) {
+            // 답을 다 받아 지켜보기를 끝낸다.
+          }
+        });
+        try {
+          AiEngine.Running engine = engine(project, indicator);
+          if (engine == null) return;
+          indicator.setText(EiDbBundle.message("ai.waiting"));
+          String text = AiChat.send(engine.port(), List.of(AiChat.Message.system(system), AiChat.Message.user(user)), false, stop, piece -> {});
+          if (!stop.get()) answer = text.strip();
+        }
+        catch (IOException | RuntimeException e) {
+          Notify.error(project, EiDbBundle.message("ai.failed") + " " + e.getMessage());
+        }
+        catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+        finally {
+          stop.set(true);
+          watcher.interrupt();
+        }
+      }
+
+      @Override
+      public void onSuccess() {
+        if (answer != null && !answer.isEmpty()) done.accept(answer);
+      }
+    }.queue();
+  }
+
+  /** 켜진 엔진, 꺼져 있으면 고른 모델로 켠다. 도우미 폴더 · 모델이 없거나 메모리 경고에서 그만두면 알리고 null. */
+  private static AiEngine.Running engine(Project project, ProgressIndicator indicator) throws IOException, InterruptedException {
+    AiEngine.Running running = AiEngine.running().orElse(null);
+    if (running != null) return running;
+    Path home = AiChatWindow.home();
+    if (home == null) {
+      Notify.error(project, EiDbBundle.message("ai.folder.none"));
+      return null;
+    }
+    List<Path> models = AiEngine.models(home);
+    if (models.isEmpty()) {
+      Notify.error(project, EiDbBundle.message("ai.model.none"));
+      return null;
+    }
+    Path model = models.get(0);
+    String saved = PropertiesComponent.getInstance().getValue(AiChatWindow.MODEL_KEY);
+    for (Path m : models) if (m.getFileName().toString().equals(saved)) model = m;
+    String warn = AiEngine.memoryWarning(model);
+    if (warn != null && !confirm(project, warn)) return null;
+    AiEngine.Running r = AiEngine.start(home, model, indicator::setText);
+    AiChatWindow.STARTED_HERE.set(true);
+    return r;
+  }
+
+  private static boolean confirm(Project project, String text) {
+    boolean[] yes = {false};
+    ApplicationManager.getApplication().invokeAndWait(() -> yes[0] = Messages.showYesNoDialog(
+      project, text + "\n\n" + EiDbBundle.message("ai.memory.go"), EiDbBundle.message("ai.title"), null) == Messages.YES);
+    return yes[0];
+  }
+}

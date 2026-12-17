@@ -220,6 +220,29 @@
       <add-to-group group-id="KG.MoaEditorPopup" anchor="after" relative-to-action="BootServers.MoaEditor"/>
     </group>
 
+    <!-- AI 도우미: 편집기 · 콘솔 우클릭 Moa ▸ 의 AI 항목(답은 「AI 대화」 창), 커밋 창 문구 칸 위 「AI 로 문구 쓰기」.
+         서버 창 「오류」 탭의 AI 단추는 EiDb.AiExplain 을 부른다. -->
+    <action id="EiDb.AiAsk" class="ei.db.ai.ide.AiActions$Ask" icon="AllIcons.Actions.Lightning"/>
+    <action id="EiDb.AiExplain" class="ei.db.ai.ide.AiActions$Explain" icon="AllIcons.Actions.Lightning"/>
+    <action id="EiDb.AiConflict" class="ei.db.ai.ide.AiActions$Conflict" icon="AllIcons.Actions.Lightning"/>
+    <action id="EiDb.AiMapperCheck" class="ei.db.mybatis.AiMapperCheckAction" icon="AllIcons.Actions.Lightning"/>
+    <action id="EiDb.AiCommit" class="ei.db.ai.ide.AiCommitAction" icon="AllIcons.Actions.Lightning">
+      <add-to-group group-id="Vcs.MessageActionGroup" anchor="last"/>
+    </action>
+    <group id="EiDb.MoaAi">
+      <separator/>
+      <reference ref="EiDb.AiAsk"/>
+      <reference ref="EiDb.AiExplain"/>
+      <reference ref="EiDb.AiConflict"/>
+      <reference ref="EiDb.AiMapperCheck"/>
+      <add-to-group group-id="KG.MoaEditorPopup" anchor="after" relative-to-action="EiDb.MoaEditor"/>
+    </group>
+    <group id="EiDb.MoaConsoleAi">
+      <reference ref="EiDb.AiExplain"/>
+      <separator/>
+      <add-to-group group-id="KG.MoaConsolePopup" anchor="after" relative-to-action="EiDb.MyBatis.LogGroup"/>
+    </group>
+
     <!-- 주 메뉴 Moa(kit/menu): 서버(boot-servers) 다음에 데이터베이스 · 코드 만들기. -->
     <group id="EiDb.MoaDb" popup="true">
       <action id="EiDb.MoaDatabaseWindow" class="ei.db.ui.MoaMenu$DatabaseWindow" icon="AllIcons.Nodes.DataTables"/>

@@ -177,6 +177,91 @@ public class AiCheck {
     ei.db.ai.app.Parts.join(models, t -> {});
     eq(java.nio.file.Files.readString(models.resolve("B.gguf")), "new");
 
+    // 소스 낱말: 카멜 · 밑줄 이름이 같은 붙임 꼴로 만나고, 한글은 두 글자 조각.
+    Map<String, Integer> w = AiSource.words("SupPartLink SUP_PART_LINK 공급사");
+    eq(w.get("suppartlink"), 2);
+    eq(w.containsKey("part") && w.containsKey("link") && w.containsKey("공급") && w.containsKey("급사"), true);
+    eq(AiSource.words("public static final").isEmpty(), true);
+
+    // 소스 색인: 건너뛸 폴더 · 큰 파일은 빼고, 파일 이름이 질문에 있으면 맨 앞, 바뀐 파일만 다시 읽고 지운 파일은 뺀다.
+    java.nio.file.Path src = java.nio.file.Files.createTempDirectory("ai-src");
+    java.nio.file.Path svc = src.resolve("back/src/SupplierSourcingReqTrxService.java");
+    java.nio.file.Files.createDirectories(svc.getParent());
+    StringBuilder longer = new StringBuilder();
+    for (int k = 0; k < 200; k++) longer.append("// 줄 ").append(k).append('\n');
+    java.nio.file.Files.writeString(svc, longer + "public class SupplierSourcingReqTrxService {\n  void sendInterface() { mapper.selectSupPartLink(); }\n}\n" + longer);
+    java.nio.file.Path xml = src.resolve("back/src/SupPartLinkMapper.xml");
+    java.nio.file.Files.writeString(xml, "<mapper>\n<select id=\"selectSupPartLink\">SELECT * FROM SUP_PART_LINK WHERE PART_NO = #{partNo}</select>\n</mapper>\n");
+    java.nio.file.Path skipped = src.resolve("front/node_modules/lib/SupPartLink.js");
+    java.nio.file.Files.createDirectories(skipped.getParent());
+    java.nio.file.Files.writeString(skipped, "SupPartLink SupPartLink");
+    java.nio.file.Path legacy = src.resolve("back/src/Legacy.properties");
+    java.nio.file.Files.write(legacy, "msg=공급사 목록".getBytes(java.nio.charset.Charset.forName("MS949")));
+    AiSource index = new AiSource(List.of(src));
+    eq(index.built(), false);
+    AiSource.Stats st = index.refresh(() -> false, t -> {});
+    eq(st.files(), 3);
+    List<AiSource.Hit> hits = index.search("SupplierSourcingReqTrxService 의 인터페이스 전송 로직", 100_000);
+    eq(hits.get(0).path(), "back/src/SupplierSourcingReqTrxService.java");
+    eq(hits.get(0).text().contains("class SupplierSourcingReqTrxService"), true);
+    hits = index.search("SupPartLink 테이블 조회 SQL", 100_000);
+    eq(hits.get(0).path(), "back/src/SupPartLinkMapper.xml");
+    for (AiSource.Hit h : hits) eq(h.path().contains("node_modules"), false);
+    eq(index.search("공급사 목록", 100_000).get(0).path(), "back/src/Legacy.properties");
+    eq(index.search("전혀없는낱말", 100_000), List.of());
+    // 글 한도: 넘치면 줄을 덜어 낸다.
+    for (AiSource.Hit h : index.search("SupplierSourcingReqTrxService", 200)) eq(h.text().length() <= 200, true);
+    java.nio.file.Files.delete(xml);
+    java.nio.file.Files.writeString(legacy, "msg=거래처 목록 GradeCode", java.nio.charset.StandardCharsets.UTF_8);
+    java.nio.file.Files.setLastModifiedTime(legacy, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5_000));
+    st = index.refresh(() -> false, t -> {});
+    eq(st.files(), 2);
+    eq(st.read(), 1);
+    eq(index.search("GradeCode", 100_000).get(0).path(), "back/src/Legacy.properties");
+    for (AiSource.Hit h : index.search("SupPartLink", 100_000)) eq(h.path().endsWith(".xml"), false);
+    eq(AiSource.format(List.of(new AiSource.Hit("a/B.java", 3, 4, "x\ny\n"))), "[찾은 소스: a/B.java (줄 3~4)]\nx\ny\n\n");
+
+    // 규칙 파일: 틀 그대로면 보내지 않고, 적은 줄만 보낸다(공통 · 프로젝트).
+    eq(AiRules.useful(AiRules.TEMPLATE), "");
+    eq(AiRules.useful("# 제목\n- 표는 CommonGrid\n-\n\n  - 날짜는 UTC  \n"), "- 표는 CommonGrid\n- 날짜는 UTC\n");
+    String oldHome = System.getProperty("user.home");
+    java.nio.file.Path fakeHome = java.nio.file.Files.createTempDirectory("ai-home");
+    System.setProperty("user.home", fakeHome.toString());
+    try {
+      eq(AiRules.text(src), "");
+      java.nio.file.Path common = AiRules.ensure(AiRules.common());
+      eq(java.nio.file.Files.readString(common), AiRules.TEMPLATE);
+      eq(AiRules.text(src), "");
+      java.nio.file.Files.writeString(common, AiRules.TEMPLATE + "- 공통 규칙 줄\n");
+      java.nio.file.Files.createDirectories(AiRules.project(src).getParent());
+      java.nio.file.Files.writeString(AiRules.project(src), "- 프로젝트 규칙 줄\n");
+      eq(AiRules.text(src), "[회사 공통 규칙]\n- 공통 규칙 줄\n\n[이 프로젝트 규칙]\n- 프로젝트 규칙 줄\n");
+      eq(AiRules.text(null), "[회사 공통 규칙]\n- 공통 규칙 줄\n");
+      eq(AiPrompt.withRules("지시", ""), "지시");
+      eq(AiPrompt.withRules("지시", "R\n").endsWith("R\n"), true);
+    }
+    finally {
+      System.setProperty("user.home", oldHome);
+    }
+    // 규칙 폴더(.moa-ai)는 색인하지 않는다.
+    eq(index.refresh(() -> false, t -> {}).files(), 2);
+
+    // 충돌 묶음: 앞뒤 줄을 붙이고, 겹치면 하나로, 한도를 넘으면 줄임.
+    StringBuilder conflict = new StringBuilder();
+    for (int k = 1; k <= 40; k++) {
+      if (k == 10) conflict.append("<<<<<<< HEAD\n내 쪽\n=======\n받은 쪽\n>>>>>>> origin\n");
+      if (k == 14) conflict.append("<<<<<<< HEAD\n둘\n=======\n둘받\n>>>>>>> origin\n");
+      conflict.append("줄").append(k).append('\n');
+    }
+    String hunks = AiPrompt.conflicts(conflict.toString(), 2, 100_000);
+    eq(hunks.startsWith("(줄 8~"), true);
+    eq(hunks.indexOf("(줄 ", 1), -1);
+    eq(hunks.contains("내 쪽") && hunks.contains("둘받"), true);
+    eq(AiPrompt.conflicts("a\nb\n", 2, 100), "");
+    eq(AiPrompt.conflicts(conflict.toString(), 2, 10).contains("줄임"), true);
+    eq(AiPrompt.looksLikeError("java.lang.NullPointerException\n\tat a.B.c(B.java:3)"), true);
+    eq(AiPrompt.looksLikeError("SELECT 1 FROM DUAL"), false);
+
     System.out.println("AiCheck 통과");
   }
 }

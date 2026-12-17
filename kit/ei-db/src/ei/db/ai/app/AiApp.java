@@ -8,6 +8,8 @@ import ei.db.ai.AiChat;
 import ei.db.ai.AiEngine;
 import ei.db.ai.AiImages;
 import ei.db.ai.AiPrompt;
+import ei.db.ai.AiRules;
+import ei.db.ai.AiSource;
 import ei.db.bench.Examples;
 
 import javax.swing.*;
@@ -25,6 +27,8 @@ import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -44,6 +48,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 회사 PC 용 AI 쿼리 도우미(Moa 의 jbr 로 따로 실행). 왼쪽 DB 테이블 나무(조회 전용), 가운데 대화 · 예제, 오른쪽 SQL 과 결과.
+ * 「소스 폴더」를 고르고 「소스 찾아 보내기」를 켜면 그 폴더를 이 PC 안에서 색인해 질문과 관련 있는 조각을 같이 보낸다(AiSource).
+ * 규칙 파일(AiRules: 공통 · 소스 폴더의 것)은 대화마다 지시문 뒤에 붙인다.
  * 실행: java -Dmoa.ai.home=<도우미 폴더> -cp <Moa>\plugins\ei-db\lib\* ei.db.ai.app.AiApp
  */
 public final class AiApp {
@@ -59,6 +65,14 @@ public final class AiApp {
   private static final Color ME = new Color(0x2F65CA);
   private static final Color AI = new Color(0x2E7D32);
   private static final String INPUT_HINT = "질문을 쓰고 Ctrl+Enter 로 보냅니다. 그림은 Ctrl+V 로 붙여 넣습니다.";
+  /** 고른 소스 폴더를 적어 두는 파일(~/.moa-ai 안). */
+  private static final String SOURCE_FILE = "app-source.txt";
+  /** 찾아 보내는 소스 글 길이(글자), 소스 색인을 다시 훑는 간격. */
+  private static final int SOURCE_LIMIT = 40_000;
+  private static final long SOURCE_REFRESH_MILLIS = 60_000;
+  private static final Color SOURCE_NOTE = Color.GRAY;
+  /** .md 에 연결된 프로그램이 없을 때 규칙 파일을 여는 프로그램. */
+  private static final String NOTEPAD = "notepad.exe";
 
   private final Path home;
   private final JFrame frame = new JFrame("Moa AI 쿼리 도우미");
@@ -67,6 +81,11 @@ public final class AiApp {
 
   private final JComboBox<Path> modelBox = new JComboBox<>();
   private final JCheckBox deep = new JCheckBox("깊게 생각");
+  private final JCheckBox withSource = new JCheckBox("소스 찾아 보내기", true);
+  private final JButton sourceButton = new JButton("소스 폴더…");
+  private final JButton rulesButton = new JButton("규칙 파일");
+  /** 고른 소스 폴더의 색인. 폴더를 고르지 않았으면 null. */
+  private volatile AiSource source;
   private final JButton engineOn = new JButton("엔진 켜기");
   private final JButton engineOff = new JButton("엔진 끄기");
   private final JLabel status = new JLabel(" ");
@@ -166,6 +185,7 @@ public final class AiApp {
     main.setDividerLocation(0.2);
     right.setDividerLocation(0.5);
     loadModels();
+    loadSource();
     loadConnections();
     filterExamples();
     worker.submit(() -> AiEngine.running().ifPresent(r -> setStatus("켜져 있는 엔진을 씁니다: " + r.model() + " · " + AiEngine.label(r.variant()))));
@@ -178,10 +198,17 @@ public final class AiApp {
     p.add(modelBox, BorderLayout.CENTER);
     JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
     deep.setToolTipText("켜면 답하기 전에 오래 생각합니다. 어려운 쿼리에 쓰고, 느립니다.");
+    withSource.setToolTipText("고른 소스 폴더를 이 PC 안에서 색인해 질문과 관련 있는 파일 조각을 같이 보냅니다. 소스는 밖으로 나가지 않습니다.");
+    rulesButton.setToolTipText("AI 에게 매번 같이 보내는 회사 · 프로젝트 규칙 파일을 엽니다. 없으면 틀을 만듭니다.");
+    buttons.add(sourceButton);
+    buttons.add(withSource);
+    buttons.add(rulesButton);
     buttons.add(deep);
     buttons.add(engineOn);
     buttons.add(engineOff);
     p.add(buttons, BorderLayout.EAST);
+    sourceButton.addActionListener(e -> chooseSource());
+    rulesButton.addActionListener(e -> openRules());
     engineOn.addActionListener(e -> startEngine(null));
     engineOff.addActionListener(e -> worker.submit(() -> {
       try {
@@ -250,6 +277,94 @@ public final class AiApp {
       send.setEnabled(true);
       stopButton.setEnabled(false);
     });
+  }
+
+  // ---------- 소스 · 규칙 ----------
+
+  private void loadSource() {
+    Path file = AiEngine.stateDir().resolve(SOURCE_FILE);
+    try {
+      if (!Files.exists(file)) return;
+      Path dir = Path.of(Files.readString(file, StandardCharsets.UTF_8).strip());
+      if (Files.isDirectory(dir)) useSource(dir);
+    }
+    catch (IOException | java.nio.file.InvalidPathException e) {
+      setStatus("소스 폴더 기록을 읽지 못했습니다: " + e.getMessage());
+    }
+  }
+
+  private void chooseSource() {
+    JFileChooser fc = new JFileChooser(source == null ? null : source.roots().get(0).toFile());
+    fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+    fc.setDialogTitle("소스 폴더 고르기 (저장소들이 든 폴더)");
+    if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+    Path dir = fc.getSelectedFile().toPath();
+    try {
+      Files.createDirectories(AiEngine.stateDir());
+      Files.writeString(AiEngine.stateDir().resolve(SOURCE_FILE), dir.toString(), StandardCharsets.UTF_8);
+    }
+    catch (IOException e) {
+      setStatus("소스 폴더를 기록하지 못했습니다(이번에만 씁니다): " + e.getMessage());
+    }
+    useSource(dir);
+  }
+
+  private void useSource(Path dir) {
+    source = new AiSource(List.of(dir));
+    sourceButton.setText("소스: " + dir.getFileName());
+    sourceButton.setToolTipText(dir.toString());
+  }
+
+  /** 프로젝트 규칙 파일을 찾는 폴더: 고른 소스 폴더(「소스 찾아 보내기」를 꺼도). 고르지 않았으면 null. */
+  private Path rulesRoot() {
+    AiSource s = source;
+    return s == null ? null : s.roots().get(0);
+  }
+
+  /** 일꾼 스레드에서: 색인을 (오래됐으면) 다시 훑고 질문으로 찾은 조각. 찾은 파일을 대화에 적는다. 실패하면 빈 글. */
+  private String sources(AiSource src, String question) {
+    try {
+      boolean first = !src.built();
+      if (first) setStatus("소스 색인을 처음 만드는 중… (처음 한 번만 오래 걸립니다)");
+      AiSource.Stats st = src.refreshIfOlder(SOURCE_REFRESH_MILLIS, stop::get, this::setStatus);
+      if (first) setStatus("소스 색인을 만들었습니다: 파일 " + st.files() + "개" + (st.skipped() > 0 ? " (한도를 넘어 " + st.skipped() + "개는 뺌)" : ""));
+      List<AiSource.Hit> hits = src.search(question, SOURCE_LIMIT);
+      if (hits.isEmpty()) return "";
+      List<String> names = new ArrayList<>();
+      for (AiSource.Hit h : hits) names.add(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")");
+      append("(찾아 보낸 소스: " + String.join(", ", names) + ")\n", SOURCE_NOTE);
+      return AiSource.format(hits);
+    }
+    catch (IOException e) {
+      setStatus("소스를 찾지 못했습니다: " + e.getMessage());
+      return "";
+    }
+  }
+
+  /** 공통 · 소스 폴더의 규칙 파일 중 골라, 없으면 틀을 만들어 연다(.md 에 연결된 프로그램이 없으면 메모장). */
+  private void openRules() {
+    JPopupMenu menu = new JPopupMenu();
+    List<Path> files = new ArrayList<>(List.of(AiRules.common()));
+    if (source != null) files.add(AiRules.project(source.roots().get(0)));
+    for (Path f : files) {
+      JMenuItem item = new JMenuItem((f.equals(AiRules.common()) ? "공통 규칙 (" : "이 소스 폴더 규칙 (") + f + ")");
+      item.addActionListener(e -> {
+        try {
+          Path file = AiRules.ensure(f);
+          try {
+            Desktop.getDesktop().open(file.toFile());
+          }
+          catch (IOException | UnsupportedOperationException ex) {
+            new ProcessBuilder(NOTEPAD, file.toString()).start();
+          }
+        }
+        catch (IOException ex) {
+          showError("규칙 파일을 열지 못했습니다: " + ex.getMessage());
+        }
+      });
+      menu.add(item);
+    }
+    menu.show(rulesButton, 0, rulesButton.getHeight());
   }
 
   // ---------- DB ----------
@@ -502,11 +617,11 @@ public final class AiApp {
     JPanel bottom = new JPanel(new BorderLayout(0, 4));
     bottom.add(new JScrollPane(input), BorderLayout.CENTER);
     JPanel buttons = new JPanel(new GridLayout(0, 1, 0, 4));
-    JPanel askRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-    JPanel makeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    JPanel askRow = new JPanel(new WrapFlow(FlowLayout.LEFT, 6, 4));
+    JPanel makeRow = new JPanel(new WrapFlow(FlowLayout.LEFT, 6, 4));
     buttons.add(askRow);
     buttons.add(makeRow);
-    JButton fresh = new JButton("새 대화");
+    JButton fresh = new JButton("새 대화 (지우기)");
     JButton toSql = new JButton("SQL 칸으로");
     JButton dto = new JButton("DTO 만들기");
     JButton mapper = new JButton("매퍼 XML 만들기");
@@ -592,6 +707,8 @@ public final class AiApp {
     List<Meta.Table> tables = pickedTables();
     DbKind kind = current == null ? DbKind.ORACLE : current.kind;
     boolean thinking = deep.isSelected();
+    AiSource src = withSource.isSelected() ? source : null;
+    if (withSource.isSelected() && source == null) setStatus("「소스 폴더…」로 저장소들이 든 폴더를 고르면 질문과 관련 있는 소스를 찾아 같이 보냅니다.");
     send.setEnabled(false);
     stopButton.setEnabled(true);
     stop.set(false);
@@ -609,22 +726,23 @@ public final class AiApp {
         setStatus("테이블 칼럼을 읽지 못해 테이블 설명 없이 묻습니다: " + e.getMessage());
       }
       String full = AiPrompt.question(question, schema, AiPrompt.similar(question, Examples.ALL, AiPrompt.EXAMPLE_COUNT), kind);
-      startEngine(() -> chat(question, full, pics, before, kind, thinking));
+      startEngine(() -> chat(question, full, pics, before, kind, thinking, src));
     });
   }
 
   /** 일꾼 스레드에서(before: 화면 스레드에서 떠 둔 앞 대화): 엔진에 묻고 답을 대화 칸에 조각마다 붙인다. */
-  private void chat(String question, String full, List<String> pics, List<AiChat.Message> before, DbKind kind, boolean thinking) {
+  private void chat(String question, String full, List<String> pics, List<AiChat.Message> before, DbKind kind, boolean thinking, AiSource src) {
     try {
       AiEngine.Running engine = AiEngine.running().orElseThrow(() -> new IOException("엔진이 꺼져 있습니다."));
       int port = engine.port();
       if (!pics.isEmpty() && AiEngine.visionFile(home.resolve(AiEngine.MODELS).resolve(engine.model())) == null) {
         throw new IOException("이 모델에는 그림 읽기 보조 파일(mmproj-…gguf)이 없어 그림을 볼 수 없습니다. models 폴더에 넣고 엔진을 다시 켜세요.");
       }
+      String found = src == null ? "" : sources(src, question);
       List<AiChat.Message> msgs = new ArrayList<>();
-      msgs.add(AiChat.Message.system(AiPrompt.system(kind)));
+      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(kind), AiRules.text(rulesRoot()))));
       msgs.addAll(before);
-      msgs.add(AiChat.Message.user(full, pics));
+      msgs.add(AiChat.Message.user(found + full, pics));
       append("AI", AI);
       append(": ");
       boolean[] thinkingShown = {false};

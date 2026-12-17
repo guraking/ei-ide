@@ -50,6 +50,9 @@ import ei.db.ai.AiChat;
 import ei.db.ai.AiEngine;
 import ei.db.ai.AiImages;
 import ei.db.ai.AiPrompt;
+import ei.db.ai.AiRules;
+import ei.db.ai.AiSource;
+import ei.db.ai.app.WrapFlow;
 import ei.db.mybatis.MapperFiles;
 import org.jetbrains.annotations.NotNull;
 
@@ -70,12 +73,23 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 「AI 대화」 도구 창: AI 도우미 폴더의 엔진(llama-server)과 대화한다. 엔진은 도우미 프로그램과 같이 쓴다.
  * 「현재 파일 같이 보내기」를 켜면 보고 있는 파일(고른 글이 있으면 그것)과, 자바면 import 한 프로젝트 클래스 · 짝 매퍼 XML,
  * Vue · JS · TS 면 import 한 프로젝트 안 파일을 질문에 붙인다.
+ * 「소스 찾아 보내기」를 켜면 프로젝트 소스 색인(AiSourceService)에서 질문과 관련 있는 조각을 찾아 같이 보내고, 보낸 파일을 대화에 적는다.
+ * 규칙 파일(AiRules: 공통 · 이 프로젝트)은 매번 지시문 뒤에 붙인다.
+ * 다른 화면(오류 설명 · 충돌 설명 · 매퍼 점검)은 askExternal 로 정해진 글과 질문을 보낸다.
  * 창을 열어도 엔진을 켜지 않는다(보내기 · 켜기 단추를 눌렀을 때만).
  */
 public final class AiChatWindow extends JPanel implements Disposable {
   public static final String ID = "ei.db.AiChat";
   private static final String HOME_KEY = "ei.db.ai.home";
-  private static final String MODEL_KEY = "ei.db.ai.model";
+  static final String MODEL_KEY = "ei.db.ai.model";
+  private static final String SOURCE_KEY = "ei.db.ai.source";
+  /** 찾아 보내는 소스 글 길이(글자): 현재 파일 · 고른 글을 같이 보낼 때와 아닐 때. 엔진 글 칸(64k 토큰) 안에 들게. */
+  private static final int SOURCE_LIMIT = 40_000;
+  private static final int SOURCE_LIMIT_WITH_FILE = 20_000;
+  /** 소스 찾기 낱말로 쓰는 붙인 글(오류 · 충돌)의 앞부분 길이(글자). */
+  private static final int SEARCH_HEAD = 6_000;
+  /** 소스 색인을 다시 훑는 간격(바뀐 파일만 다시 읽는다). */
+  private static final long SOURCE_REFRESH_MILLIS = 60_000;
   /** 붙이는 글 길이(글자): 현재 파일, 참조 클래스 · 참조 프런트 파일 하나, 매퍼 XML 하나. 엔진 글 칸(64k 토큰)을 넘지 않게. */
   private static final int FILE_LIMIT = 60_000;
   private static final int CLASS_LIMIT = 6_000;
@@ -89,12 +103,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final Color ME = JBUI.CurrentTheme.Link.Foreground.ENABLED;
   private static final Color AI = new JBColor(new Color(0x2E7D32), new Color(0x81C784));
   /** 엔진을 이 IDE 가 켰는지. IDE 를 끌 때 그때만 끈다. */
-  private static final AtomicBoolean STARTED_HERE = new AtomicBoolean();
+  static final AtomicBoolean STARTED_HERE = new AtomicBoolean();
 
   private final Project project;
   private final ComboBox<Path> modelBox = new ComboBox<>();
   private final JBCheckBox deep = new JBCheckBox(EiDbBundle.message("ai.deep"));
   private final JBCheckBox withFile = new JBCheckBox(EiDbBundle.message("ai.with.file"), true);
+  private final JBCheckBox withSource = new JBCheckBox(EiDbBundle.message("ai.with.source"),
+                                                       PropertiesComponent.getInstance().getBoolean(SOURCE_KEY, true));
   private final JBLabel status = new JBLabel(" ");
   private final JTextPane transcript = new JTextPane();
   private final JBTextArea input = new JBTextArea(4, 1);
@@ -138,14 +154,21 @@ public final class AiChatWindow extends JPanel implements Disposable {
     p.add(modelBox, BorderLayout.CENTER);
     JButton folder = new JButton(EiDbBundle.message("ai.folder"));
     p.add(folder, BorderLayout.EAST);
-    JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+    JPanel row = new JPanel(new WrapFlow(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
     JButton on = new JButton(EiDbBundle.message("ai.engine.on"));
     JButton off = new JButton(EiDbBundle.message("ai.engine.off"));
+    JButton rules = new JButton(EiDbBundle.message("ai.rules"));
+    rules.setToolTipText(EiDbBundle.message("ai.rules.tip"));
+    withSource.setToolTipText(EiDbBundle.message("ai.with.source.tip"));
     row.add(on);
     row.add(off);
     row.add(deep);
     row.add(withFile);
+    row.add(withSource);
+    row.add(rules);
     row.add(status);
+    withSource.addActionListener(e -> PropertiesComponent.getInstance().setValue(SOURCE_KEY, withSource.isSelected(), true));
+    rules.addActionListener(e -> openRules(rules));
     p.add(row, BorderLayout.SOUTH);
     modelBox.setRenderer(SimpleListCellRenderer.create("", m -> m.getFileName().toString()));
     modelBox.addActionListener(e -> {
@@ -167,7 +190,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   private JComponent buttons() {
-    JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
+    JPanel row = new JPanel(new WrapFlow(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
     row.setBorder(JBUI.Borders.customLineTop(JBColor.border()));
     JButton insert = new JButton(EiDbBundle.message("ai.insert"));
     JButton copy = new JButton(EiDbBundle.message("ai.copy"));
@@ -238,7 +261,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     imageInfo.setText(images.isEmpty() ? "" : EiDbBundle.message("ai.image.count", images.size()));
   }
 
-  private static Path home() {
+  static Path home() {
     String saved = PropertiesComponent.getInstance().getValue(HOME_KEY);
     if (saved != null && AiEngine.isHome(Path.of(saved))) return Path.of(saved);
     return AiEngine.rememberedHome();
@@ -327,6 +350,23 @@ public final class AiChatWindow extends JPanel implements Disposable {
     String question = input.getText().strip();
     if (question.isEmpty() || !send.isEnabled()) return;
     input.setText("");
+    start(question, question, null);
+  }
+
+  /**
+   * 다른 화면에서 정해진 글(context)과 질문을 보낸다. shown 은 대화에 「나:」 로 적는 짧은 글.
+   * 이미 답을 받는 중이면 보내지 않고 알린다. 화면 스레드에서 부른다.
+   */
+  void askExternal(String shown, String question, String context) {
+    if (!send.isEnabled()) {
+      setStatus(EiDbBundle.message("ai.busy"));
+      return;
+    }
+    start(shown, question, context);
+  }
+
+  /** given 이 null 이면 「현재 파일 같이 보내기」 에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. */
+  private void start(String shown, String question, String given) {
     List<String> pics = List.copyOf(images);
     images.clear();
     updateImageInfo();
@@ -334,11 +374,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
     stopButton.setEnabled(true);
     stop.set(false);
     boolean thinking = deep.isSelected();
-    boolean attach = withFile.isSelected();
+    boolean attach = given == null && withFile.isSelected();
+    boolean source = withSource.isSelected();
     append("\n", null);
     append(EiDbBundle.message("ai.me"), ME);
-    append(": " + question + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())) + "\n");
+    append(": " + shown + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())) + "\n");
     ReadAction.nonBlocking(() -> {
+        if (given != null) return given;
         if (!attach) return "";
         try {
           return context();
@@ -349,8 +391,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       })
       .finishOnUiThread(com.intellij.openapi.application.ModalityState.any(), ctx -> {
         String full = ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question;
+        String search = given == null ? question : question + "\n" + cut(given, SEARCH_HEAD);
+        int limit = ctx.isEmpty() ? SOURCE_LIMIT : SOURCE_LIMIT_WITH_FILE;
         List<AiChat.Message> before = List.copyOf(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
-        startEngine(() -> chat(question, full, pics, before, thinking));
+        startEngine(() -> chat(shown, full, pics, before, thinking, source ? search : null, limit));
       })
       .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
       .onError(e -> {
@@ -359,8 +403,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
       });
   }
 
-  /** 백그라운드에서: 엔진에 묻고 (before: 화면 스레드에서 떠 둔 앞 대화) 답을 조각마다 붙인다. */
-  private void chat(String question, String full, List<String> pics, List<AiChat.Message> before, boolean thinking) {
+  /**
+   * 백그라운드에서: 엔진에 묻고 (before: 화면 스레드에서 떠 둔 앞 대화) 답을 조각마다 붙인다.
+   * search 가 있으면 소스 색인에서 그 낱말로 찾은 조각(sourceLimit 글자까지)을 질문 앞에 붙인다.
+   */
+  private void chat(String question, String full, List<String> pics, List<AiChat.Message> before, boolean thinking,
+                    String search, int sourceLimit) {
     try {
       AiEngine.Running engine = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status")));
       int port = engine.port();
@@ -368,10 +416,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!pics.isEmpty() && (home == null || AiEngine.visionFile(home.resolve(AiEngine.MODELS).resolve(engine.model())) == null)) {
         throw new IOException(EiDbBundle.message("ai.image.none"));
       }
+      String found = search == null ? "" : sources(search, sourceLimit);
       List<AiChat.Message> msgs = new ArrayList<>();
-      msgs.add(AiChat.Message.system(AiPrompt.system(null)));
+      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(null), AiRules.text(AiSourceService.baseDir(project)))));
       msgs.addAll(before);
-      msgs.add(AiChat.Message.user(full, pics));
+      msgs.add(AiChat.Message.user(found + full, pics));
       append("AI", AI);
       append(": ");
       boolean[] thinkingShown = {false};
@@ -400,6 +449,49 @@ public final class AiChatWindow extends JPanel implements Disposable {
     finally {
       finishAsk();
     }
+  }
+
+  /** 소스 색인을 (오래됐으면) 다시 훑고 search 로 찾은 조각. 찾은 파일 이름을 대화에 적는다. 실패하면 빈 글. */
+  private String sources(String search, int limit) {
+    try {
+      AiSource src = AiSourceService.get(project).source();
+      boolean first = !src.built();
+      if (first) setStatus(EiDbBundle.message("ai.source.indexing"));
+      AiSource.Stats st = src.refreshIfOlder(SOURCE_REFRESH_MILLIS, stop::get, this::setStatus);
+      if (first) setStatus(EiDbBundle.message(st.skipped() > 0 ? "ai.source.built.skipped" : "ai.source.built", st.files(), st.skipped()));
+      List<AiSource.Hit> hits = src.search(search, limit);
+      if (hits.isEmpty()) return "";
+      List<String> names = new ArrayList<>();
+      for (AiSource.Hit h : hits) names.add(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")");
+      append(EiDbBundle.message("ai.source.found", String.join(", ", names)) + "\n", JBColor.GRAY);
+      return AiSource.format(hits);
+    }
+    catch (IOException e) {
+      setStatus(EiDbBundle.message("ai.source.failed", e.getMessage()));
+      return "";
+    }
+  }
+
+  /** 「규칙 파일」: 공통 · 이 프로젝트 중 골라, 없으면 틀을 만들어 편집기로 연다. */
+  private void openRules(JComponent anchor) {
+    Path base = AiSourceService.baseDir(project);
+    List<Path> files = new ArrayList<>(List.of(AiRules.common()));
+    if (base != null) files.add(AiRules.project(base));
+    com.intellij.openapi.ui.popup.JBPopupFactory.getInstance()
+      .createPopupChooserBuilder(files)
+      .setRenderer(SimpleListCellRenderer.create("", f -> EiDbBundle.message(f.equals(AiRules.common()) ? "ai.rules.common" : "ai.rules.project",
+                                                                             f.toString())))
+      .setItemChosenCallback(f -> {
+        try {
+          VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(AiRules.ensure(f));
+          if (vf != null) FileEditorManager.getInstance(project).openFile(vf, true);
+        }
+        catch (IOException e) {
+          setStatus(e.getMessage());
+        }
+      })
+      .createPopup()
+      .showUnderneathOf(anchor);
   }
 
   private void finishAsk() {
@@ -553,6 +645,29 @@ public final class AiChatWindow extends JPanel implements Disposable {
       c.setDisposer(panel);
       toolWindow.getContentManager().addContent(c);
     }
+  }
+
+  /** 「AI 대화」 창을 열고 정해진 글과 질문을 보낸다(오류 · 충돌 설명, 매퍼 점검). */
+  public static void send(Project project, String shown, String question, String context) {
+    ToolWindow w = ToolWindowManager.getInstance(project).getToolWindow(ID);
+    if (w == null) return;
+    w.activate(() -> {
+      Content c = w.getContentManager().getContent(0);
+      if (c != null && c.getComponent() instanceof AiChatWindow panel) panel.askExternal(shown, question, context);
+    });
+  }
+
+  /** 「AI 에게 물어보기」: 창을 열고 「현재 파일 같이 보내기」를 켠 뒤 입력 칸으로 간다(고른 글이 같이 간다). */
+  public static void focusInput(Project project) {
+    ToolWindow w = ToolWindowManager.getInstance(project).getToolWindow(ID);
+    if (w == null) return;
+    w.activate(() -> {
+      Content c = w.getContentManager().getContent(0);
+      if (c != null && c.getComponent() instanceof AiChatWindow panel) {
+        panel.withFile.setSelected(true);
+        panel.input.requestFocusInWindow();
+      }
+    });
   }
 
   /** IDE 를 끌 때 이 IDE 가 켠 엔진만 끈다(도우미 프로그램이 켠 엔진은 그대로). */
