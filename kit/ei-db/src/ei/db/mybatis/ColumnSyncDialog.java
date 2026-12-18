@@ -55,6 +55,10 @@ final class ColumnSyncDialog extends DialogWrapper {
   private final JBTextArea preview = new JBTextArea();
 
   ColumnSyncDialog(Project project, ColumnSyncAction.Plan plan) {
+    this(project, plan, EiDbBundle.message("columnsync.title"));
+  }
+
+  ColumnSyncDialog(Project project, ColumnSyncAction.Plan plan, String title) {
     super(project, true, IdeModalityType.MODELESS);
     this.project = project;
     this.plan = plan;
@@ -104,7 +108,7 @@ final class ColumnSyncDialog extends DialogWrapper {
     preview.setEditable(false);
     preview.setFont(UIUtil.getFontWithFallback(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN)));
     preview.setBorder(JBUI.Borders.empty(6, 10));
-    setTitle(EiDbBundle.message("columnsync.title"));
+    setTitle(title);
     setOKButtonText(EiDbBundle.message("columnsync.ok"));
     init();
   }

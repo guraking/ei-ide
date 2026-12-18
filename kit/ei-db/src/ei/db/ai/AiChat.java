@@ -39,6 +39,11 @@ public final class AiChat {
 
   /** Qwen 이 권하는 값: 생각 켬 0.6 / 0.95, 끔 0.7 / 0.8, top_k 20. */
   static String body(List<Message> messages, boolean thinking) {
+    return body(messages, thinking, null);
+  }
+
+  /** temperature 가 null 이면 위 권하는 값. */
+  static String body(List<Message> messages, boolean thinking, Double temperature) {
     StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"messages\":[");
     for (int k = 0; k < messages.size(); k++) {
       Message m = messages.get(k);
@@ -52,7 +57,7 @@ public final class AiChat {
       }
       b.append('}');
     }
-    b.append("],\"temperature\":").append(thinking ? "0.6" : "0.7")
+    b.append("],\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7")
       .append(",\"top_p\":").append(thinking ? "0.95" : "0.8")
       .append(",\"top_k\":20,\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append("}}");
     return b.toString();
@@ -64,6 +69,12 @@ public final class AiChat {
    */
   public static String send(int port, List<Message> messages, boolean thinking, AtomicBoolean stop, Consumer<Piece> onPiece)
     throws IOException, InterruptedException {
+    return send(port, messages, thinking, null, stop, onPiece, t -> {});
+  }
+
+  /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
+  public static String send(int port, List<Message> messages, boolean thinking, Double temperature, AtomicBoolean stop,
+                            Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
     HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT).build();
     // 멈춤은 첫 조각을 기다리는 중(긴 글을 읽는 중)에도 바로 듣게 연결을 끊는다. 끊기면 엔진도 그 답을 그만 만든다.
     Thread watcher = Thread.ofVirtual().start(() -> {
@@ -79,7 +90,7 @@ public final class AiChat {
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(messages, thinking), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(messages, thinking, temperature), StandardCharsets.UTF_8))
         .build();
       HttpResponse<Stream<String>> res = client.send(req, HttpResponse.BodyHandlers.ofLines());
       try (Stream<String> lines = res.body()) {
@@ -90,6 +101,8 @@ public final class AiChat {
           if (stop.get()) break;
           Piece p;
           try {
+            Object timings = timings(line);
+            if (timings != null) onTimings.accept(timings);
             p = piece(line);
           }
           catch (IllegalArgumentException | IllegalStateException e) {
@@ -127,6 +140,12 @@ public final class AiChat {
     String content = Json.string(root, "choices", 0, "delta", "content");
     if (content != null && !content.isEmpty()) return new Piece(false, content);
     return null;
+  }
+
+  /** 스트림 한 줄의 timings 객체. 없으면 null. */
+  static Object timings(String line) {
+    if (!line.startsWith(DATA) || !line.contains("\"timings\"")) return null;
+    return Json.at(Json.parse(line.substring(DATA.length()).trim()), "timings");
   }
 
   private static String errorText(String body) {

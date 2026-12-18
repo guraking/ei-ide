@@ -13,6 +13,7 @@ import ei.db.ai.AiSource;
 import ei.db.bench.Examples;
 
 import javax.swing.*;
+import javax.swing.border.AbstractBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.BadLocationException;
@@ -20,6 +21,7 @@ import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import java.awt.*;
@@ -62,8 +64,28 @@ public final class AiApp {
   /** 대화 기록으로 다시 보내는 앞 대화 수(질문 + 답). 길면 엔진의 글 칸을 넘는다. */
   private static final int HISTORY = 6;
   private static final int GAP = 4;
-  private static final Color ME = new Color(0x2F65CA);
-  private static final Color AI = new Color(0x2E7D32);
+  /** 칸 사이 빈 틈 분할선 굵기(테두리 있는 칸끼리는 선 없이 틈으로 나눈다). */
+  private static final int SPLIT_GAP = 6;
+  private static final int ARC = 6;
+  private static final Color ME_LIGHT = new Color(0x2F65CA);
+  private static final Color ME_DARK = new Color(0x6FA8FF);
+  private static final Color AI_LIGHT = new Color(0x2E7D32);
+  private static final Color AI_DARK = new Color(0x7BC67E);
+  /** 고른 모양을 적어 두는 파일(~/.moa-ai 안): dark · light. */
+  private static final String THEME_FILE = "app-theme.txt";
+  private static final String THEME_DARK = "dark";
+  private static final String THEME_LIGHT = "light";
+  private static final String[] THEME_NAMES = {"어두운 모양", "밝은 모양"};
+  /** SQL 칸 글꼴: 앞의 것부터 이 PC 에 있는 것. */
+  private static final List<String> MONO_FONTS = List.of("Moa Mono", "D2Coding", "JetBrains Mono", "Consolas");
+  /** 주된 단추(보내기 · 접속 · 실행): 모양의 기본 단추 색. */
+  private static final String PRIMARY_STYLE =
+    "background: $Button.default.background; foreground: $Button.default.foreground; " +
+    "hoverBackground: $Button.default.hoverBackground; pressedBackground: $Button.default.pressedBackground; borderColor: $Button.default.borderColor";
+  private static final String TOOL_BUTTON = "toolBarButton";
+  /** 모양 라이브러리(FlatLaf, 도우미 폴더 lib 의 jar). 없으면(Moa 플러그인 jar 로만 띄울 때) 윈도우 기본 모양. */
+  private static final String DARK_LAF = "com.formdev.flatlaf.FlatDarkLaf";
+  private static final String LIGHT_LAF = "com.formdev.flatlaf.FlatIntelliJLaf";
   private static final String INPUT_HINT = "질문을 쓰고 Ctrl+Enter 로 보냅니다. 그림은 Ctrl+V 로 붙여 넣습니다.";
   /** 고른 소스 폴더를 적어 두는 파일(~/.moa-ai 안). */
   private static final String SOURCE_FILE = "app-source.txt";
@@ -83,6 +105,8 @@ public final class AiApp {
   private final JCheckBox deep = new JCheckBox("깊게 생각");
   private final JCheckBox withSource = new JCheckBox("소스 찾아 보내기", true);
   private final JButton sourceButton = new JButton("소스 폴더…");
+  private final JComboBox<String> themeBox = new JComboBox<>(THEME_NAMES);
+  private static boolean dark = true;
   private final JButton rulesButton = new JButton("규칙 파일");
   /** 고른 소스 폴더의 색인. 폴더를 고르지 않았으면 null. */
   private volatile AiSource source;
@@ -95,6 +119,8 @@ public final class AiApp {
   private final DefaultMutableTreeNode treeRoot = new DefaultMutableTreeNode("테이블");
   private final JTree tree = new JTree(new DefaultTreeModel(treeRoot));
   private final JLabel picked = new JLabel("테이블을 고르면 AI 에 같이 보냅니다");
+  private final JLabel connState = new JLabel("접속 안 됨");
+  private final JButton connectButton = new JButton("접속");
   private List<Meta.Table> allTables = List.of();
 
   private final JTextPane transcript = new JTextPane();
@@ -142,13 +168,10 @@ public final class AiApp {
   public static void main(String[] args) {
     String prop = System.getProperty("moa.ai.home");
     Path home = Path.of(prop != null ? prop : ".").toAbsolutePath().normalize();
+    // 회사 PC 는 서명 없는 DLL 을 막으므로 모양 라이브러리의 창틀 DLL 을 쓰지 않는다(창틀은 jbr 이 그린다).
+    System.setProperty("flatlaf.useNativeLibrary", "false");
     SwingUtilities.invokeLater(() -> {
-      try {
-        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-      }
-      catch (ReflectiveOperationException | UnsupportedLookAndFeelException e) {
-        // 기본 모양으로 그린다.
-      }
+      applyTheme(!THEME_LIGHT.equals(savedTheme()));
       if (!AiEngine.isHome(home)) {
         JOptionPane.showMessageDialog(null, "도우미 폴더가 아닙니다(engine · models 가 없음):\n" + home, "Moa AI 쿼리 도우미",
                                       JOptionPane.ERROR_MESSAGE);
@@ -171,12 +194,12 @@ public final class AiApp {
     });
     frame.setLayout(new BorderLayout());
     frame.add(top(), BorderLayout.NORTH);
-    JSplitPane right = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, center(), sqlPanel());
-    right.setResizeWeight(0.5);
-    JSplitPane main = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, dbPanel(), right);
-    main.setResizeWeight(0.2);
+    JSplitPane right = split(JSplitPane.HORIZONTAL_SPLIT, center(), sqlPanel(), 0.5);
+    JSplitPane main = split(JSplitPane.HORIZONTAL_SPLIT, dbPanel(), right, 0.2);
+    main.setBorder(BorderFactory.createEmptyBorder(SPLIT_GAP, SPLIT_GAP, SPLIT_GAP, SPLIT_GAP));
     frame.add(main, BorderLayout.CENTER);
-    status.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+    status.setBorder(BorderFactory.createCompoundBorder(new Line(true), BorderFactory.createEmptyBorder(4, 10, 4, 10)));
+    status.putClientProperty("FlatLaf.styleClass", "small");
     frame.add(status, BorderLayout.SOUTH);
     Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
     frame.setSize((int)(screen.width * WINDOW_SHARE), (int)(screen.height * WINDOW_SHARE));
@@ -192,23 +215,29 @@ public final class AiApp {
   }
 
   private JComponent top() {
-    JPanel p = new JPanel(new BorderLayout(8, 0));
-    p.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
-    p.add(new JLabel("모델"), BorderLayout.WEST);
-    p.add(modelBox, BorderLayout.CENTER);
-    JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+    JPanel p = new JPanel(new WrapFlow(FlowLayout.LEFT, 6, GAP));
+    p.setBorder(BorderFactory.createCompoundBorder(new Line(false), BorderFactory.createEmptyBorder(2, 6, 2, 6)));
     deep.setToolTipText("켜면 답하기 전에 오래 생각합니다. 어려운 쿼리에 쓰고, 느립니다.");
     withSource.setToolTipText("고른 소스 폴더를 이 PC 안에서 색인해 질문과 관련 있는 파일 조각을 같이 보냅니다. 소스는 밖으로 나가지 않습니다.");
     rulesButton.setToolTipText("AI 에게 매번 같이 보내는 회사 · 프로젝트 규칙 파일을 엽니다. 없으면 틀을 만듭니다.");
-    buttons.add(sourceButton);
-    buttons.add(withSource);
-    buttons.add(rulesButton);
-    buttons.add(deep);
-    buttons.add(engineOn);
-    buttons.add(engineOff);
-    p.add(buttons, BorderLayout.EAST);
+    themeBox.setToolTipText("화면 모양. 고른 것은 다음에도 씁니다.");
+    themeBox.setSelectedIndex(dark ? 0 : 1);
+    themeBox.setEnabled(UIManager.getLookAndFeel().getClass().getName().equals(dark ? DARK_LAF : LIGHT_LAF));
+    for (JButton b : List.of(engineOn, engineOff, sourceButton, rulesButton)) b.putClientProperty("JButton.buttonType", TOOL_BUTTON);
+    p.add(new JLabel("모델"));
+    p.add(modelBox);
+    p.add(engineOn);
+    p.add(engineOff);
+    p.add(bar());
+    p.add(sourceButton);
+    p.add(withSource);
+    p.add(rulesButton);
+    p.add(deep);
+    p.add(bar());
+    p.add(themeBox);
     sourceButton.addActionListener(e -> chooseSource());
     rulesButton.addActionListener(e -> openRules());
+    themeBox.addActionListener(e -> switchTheme(themeBox.getSelectedIndex() == 0));
     engineOn.addActionListener(e -> startEngine(null));
     engineOff.addActionListener(e -> worker.submit(() -> {
       try {
@@ -220,6 +249,114 @@ public final class AiApp {
       }
     }));
     return p;
+  }
+
+  // ---------- 모양 ----------
+
+  private static String savedTheme() {
+    try {
+      Path f = AiEngine.stateDir().resolve(THEME_FILE);
+      return Files.exists(f) ? Files.readString(f, StandardCharsets.UTF_8).strip() : THEME_DARK;
+    }
+    catch (IOException e) {
+      return THEME_DARK;
+    }
+  }
+
+  /** 어두운 · 밝은 모양을 깔고, 둘 다에 같은 둥글기 · 분할선 · 스크롤 막대를 준다. 창을 만들기 전 · 바꿀 때 부른다. */
+  private static void applyTheme(boolean useDark) {
+    try {
+      UIManager.setLookAndFeel(useDark ? DARK_LAF : LIGHT_LAF);
+      dark = useDark;
+    }
+    catch (ReflectiveOperationException | UnsupportedLookAndFeelException e) {
+      dark = false;
+      try {
+        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+      }
+      catch (ReflectiveOperationException | UnsupportedLookAndFeelException ignored) {
+        // 기본 모양으로 그린다.
+      }
+    }
+    UIManager.put("SplitPaneDivider.style", "plain");
+    UIManager.put("SplitPane.dividerSize", SPLIT_GAP);
+    UIManager.put("Component.arc", ARC);
+    UIManager.put("Button.arc", ARC);
+    UIManager.put("TextComponent.arc", ARC);
+    UIManager.put("ScrollBar.showButtons", false);
+    UIManager.put("TabbedPane.showTabSeparators", false);
+    UIManager.put("Tree.showDefaultIcons", false);
+    UIManager.put("OptionPane.okButtonText", "확인");
+    UIManager.put("OptionPane.cancelButtonText", "취소");
+    UIManager.put("OptionPane.yesButtonText", "예");
+    UIManager.put("OptionPane.noButtonText", "아니요");
+  }
+
+  private void switchTheme(boolean useDark) {
+    if (useDark == dark) return;
+    applyTheme(useDark);
+    for (Window w : Window.getWindows()) SwingUtilities.updateComponentTreeUI(w);
+    try {
+      Files.createDirectories(AiEngine.stateDir());
+      Files.writeString(AiEngine.stateDir().resolve(THEME_FILE), useDark ? THEME_DARK : THEME_LIGHT, StandardCharsets.UTF_8);
+    }
+    catch (IOException e) {
+      setStatus("모양을 기록하지 못했습니다(이번에만 씁니다): " + e.getMessage());
+    }
+  }
+
+  private static Color me() { return dark ? ME_DARK : ME_LIGHT; }
+
+  private static Color ai() { return dark ? AI_DARK : AI_LIGHT; }
+
+  private static Color dim() { return orGray(UIManager.getColor("Label.disabledForeground")); }
+
+  private static Color orGray(Color c) { return c == null ? Color.GRAY : c; }
+
+  private static String hex(Color c) { return String.format("#%06x", c.getRGB() & 0xFFFFFF); }
+
+  /** SQL 칸 글꼴: MONO_FONTS 중 이 PC 에 있는 첫 것, 없으면 기본 고정폭. 크기는 화면 글꼴 크기 + 1. */
+  private static Font monoFont() {
+    Set<String> have = new HashSet<>(List.of(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()));
+    int size = UIManager.getFont("Label.font").getSize() + 1;
+    for (String f : MONO_FONTS) if (have.contains(f)) return new Font(f, Font.PLAIN, size);
+    return new Font(Font.MONOSPACED, Font.PLAIN, size);
+  }
+
+  private static JSplitPane split(int orientation, Component a, Component b, double share) {
+    JSplitPane sp = new JSplitPane(orientation, a, b);
+    sp.setResizeWeight(share);
+    sp.setBorder(null);
+    sp.setContinuousLayout(true);
+    return sp;
+  }
+
+  /** 위 단추 줄의 세로 가름선(단추 높이). */
+  private JComponent bar() {
+    JSeparator sep = new JSeparator(SwingConstants.VERTICAL);
+    sep.setPreferredSize(new Dimension(1, modelBox.getPreferredSize().height));
+    return sep;
+  }
+
+  private static void primary(JButton b) {
+    b.putClientProperty("FlatLaf.style", PRIMARY_STYLE);
+  }
+
+  /** 한 줄 선(위 또는 아래). 모양을 바꿔도 따라가게 그릴 때마다 색을 읽는다. */
+  private static final class Line extends AbstractBorder {
+    private final boolean top;
+
+    Line(boolean top) { this.top = top; }
+
+    @Override public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+      g.setColor(orGray(UIManager.getColor("Component.borderColor")));
+      g.fillRect(x, top ? y : y + h - 1, w, 1);
+    }
+
+    @Override public Insets getBorderInsets(Component c, Insets in) {
+      in.set(top ? 1 : 0, 0, top ? 0 : 1, 0);
+      return in;
+    }
   }
 
   private void loadModels() {
@@ -370,32 +507,54 @@ public final class AiApp {
   // ---------- DB ----------
 
   private JComponent dbPanel() {
-    JPanel p = new JPanel(new BorderLayout(0, 4));
-    p.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 4));
-    JPanel head = new JPanel();
-    head.setLayout(new BoxLayout(head, BoxLayout.Y_AXIS));
-    head.add(connBox);
-    head.add(Box.createVerticalStrut(GAP));
-    JPanel row = new JPanel(new GridLayout(0, 2, 4, 4));
-    JButton connect = new JButton("접속");
+    JPanel p = new JPanel(new BorderLayout(0, GAP));
+    JPanel head = new JPanel(new GridBagLayout());
+    GridBagConstraints g = new GridBagConstraints();
+    g.gridx = 0;
+    g.gridy = 0;
+    g.weightx = 1;
+    g.fill = GridBagConstraints.HORIZONTAL;
+    g.insets = new Insets(0, 0, GAP, GAP);
+    head.add(connBox, g);
+    g.gridx = 1;
+    g.weightx = 0;
+    g.insets = new Insets(0, 0, GAP, 0);
+    head.add(connectButton, g);
+    JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
     JButton add = new JButton("추가");
     JButton edit = new JButton("고치기");
     JButton remove = new JButton("지우기");
-    row.add(connect);
-    row.add(add);
-    row.add(edit);
-    row.add(remove);
-    head.add(row);
-    head.add(Box.createVerticalStrut(GAP));
-    JPanel filterRow = new JPanel(new BorderLayout(4, 0));
-    filterRow.add(new JLabel("찾기"), BorderLayout.WEST);
-    filterRow.add(tableFilter, BorderLayout.CENTER);
-    head.add(filterRow);
+    for (JButton b : List.of(add, edit, remove)) {
+      b.putClientProperty("JButton.buttonType", TOOL_BUTTON);
+      tools.add(b);
+    }
+    g.gridx = 0;
+    g.gridy = 1;
+    g.gridwidth = 2;
+    head.add(tools, g);
+    g.gridy = 2;
+    connState.putClientProperty("FlatLaf.styleClass", "small");
+    connState.setForeground(dim());
+    head.add(connState, g);
+    g.gridy = 3;
+    tableFilter.putClientProperty("JTextField.placeholderText", "테이블 · 주석 찾기");
+    tableFilter.putClientProperty("JTextField.showClearButton", true);
+    head.add(tableFilter, g);
     p.add(head, BorderLayout.NORTH);
+    primary(connectButton);
+    connBox.setRenderer(new DefaultListCellRenderer() {
+      @Override public Component getListCellRendererComponent(JList<?> l, Object v, int i, boolean s, boolean f) {
+        Object shown = v instanceof DbConfig c ? c.name + "  ·  " + c.kind.label + " " + c.host : v;
+        return super.getListCellRendererComponent(l, shown, i, s, f);
+      }
+    });
     tree.setRootVisible(false);
     tree.setShowsRootHandles(true);
+    tree.setCellRenderer(new TreeRenderer());
     p.add(new JScrollPane(tree), BorderLayout.CENTER);
+    picked.putClientProperty("FlatLaf.styleClass", "small");
     p.add(picked, BorderLayout.SOUTH);
+    JButton connect = connectButton;
     connect.addActionListener(e -> connect());
     add.addActionListener(e -> editConnection(null));
     edit.addActionListener(e -> {
@@ -450,18 +609,23 @@ public final class AiApp {
     JCheckBox sid = new JCheckBox("Oracle SID 로 접속", c.sid);
     JTextField user = new JTextField(c.user);
     JTextField schema = new JTextField(c.schema);
+    sid.setVisible(c.kind == DbKind.ORACLE);
     kind.addActionListener(e -> {
-      if (kind.getSelectedItem() instanceof DbKind k) port.setText(String.valueOf(k.defaultPort));
+      if (kind.getSelectedItem() instanceof DbKind k) {
+        port.setText(String.valueOf(k.defaultPort));
+        sid.setVisible(k == DbKind.ORACLE);
+      }
     });
+    focusWhenShown(name);
     JPanel form = new JPanel(new GridBagLayout());
     GridBagConstraints l = new GridBagConstraints();
     l.anchor = GridBagConstraints.WEST;
-    l.insets = new Insets(3, 0, 3, 8);
+    l.insets = new Insets(4, 0, 4, 12);
     GridBagConstraints f = new GridBagConstraints();
     f.fill = GridBagConstraints.HORIZONTAL;
     f.weightx = 1;
     f.gridwidth = GridBagConstraints.REMAINDER;
-    f.insets = new Insets(3, 0, 3, 0);
+    f.insets = new Insets(4, 0, 4, 0);
     String[] labels = {"이름", "DB 종류", "서버", "포트", "서비스 이름 · DB 이름", "", "사용자", "스키마(비우면 기본)"};
     JComponent[] fields = {name, kind, host, port, service, sid, user, schema};
     for (int k = 0; k < labels.length; k++) {
@@ -502,7 +666,15 @@ public final class AiApp {
       return;
     }
     JPasswordField pw = new JPasswordField();
-    if (JOptionPane.showConfirmDialog(frame, pw, c.name + " 비밀번호", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+    pw.putClientProperty("JTextField.placeholderText", "비밀번호 (저장하지 않음)");
+    JPanel form = new JPanel(new BorderLayout(0, GAP * 2));
+    JLabel where = new JLabel(c.kind.label + " · " + c.host + ":" + c.port + "/" + c.service + " · " + c.user);
+    where.setForeground(dim());
+    form.add(where, BorderLayout.NORTH);
+    form.add(pw, BorderLayout.CENTER);
+    form.setPreferredSize(new Dimension(frame.getWidth() / 4, form.getPreferredSize().height));
+    focusWhenShown(pw);
+    if (JOptionPane.showConfirmDialog(frame, form, c.name + " 에 접속", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
         != JOptionPane.OK_OPTION) return;
     String password = new String(pw.getPassword());
     setStatus(c.name + " 에 접속하는 중…");
@@ -520,11 +692,31 @@ public final class AiApp {
           filterExamples();
         });
         setStatus(c.name + " 접속(조회 전용) · 테이블 " + tables.size() + "개");
+        SwingUtilities.invokeLater(() -> {
+          connState.setText("접속됨 · " + c.name + " · 조회 전용 · 테이블 " + tables.size() + "개");
+          connState.setForeground(ai());
+        });
       }
       catch (SQLException e) {
         setStatus("접속하지 못했습니다.");
+        SwingUtilities.invokeLater(() -> {
+          connState.setText("접속 안 됨");
+          connState.setForeground(dim());
+        });
         showError(c.name + " 접속 실패: " + e.getMessage());
       }
+    });
+  }
+
+  /** 대화상자가 뜨면 이 칸에 글자를 바로 칠 수 있게. */
+  private static void focusWhenShown(JComponent field) {
+    field.addAncestorListener(new javax.swing.event.AncestorListener() {
+      @Override public void ancestorAdded(javax.swing.event.AncestorEvent e) {
+        SwingUtilities.invokeLater(field::requestFocusInWindow);
+        field.removeAncestorListener(this);
+      }
+      @Override public void ancestorRemoved(javax.swing.event.AncestorEvent e) {}
+      @Override public void ancestorMoved(javax.swing.event.AncestorEvent e) {}
     });
   }
 
@@ -536,7 +728,7 @@ public final class AiApp {
       DefaultMutableTreeNode n = new DefaultMutableTreeNode(t) {
         @Override public String toString() { return t.comment().isBlank() ? t.name() : t.name() + "  " + t.comment(); }
       };
-      n.add(new DefaultMutableTreeNode("…"));
+      n.add(new DefaultMutableTreeNode("읽는 중…"));
       treeRoot.add(n);
     }
     ((DefaultTreeModel)tree.getModel()).reload();
@@ -552,10 +744,7 @@ public final class AiApp {
         columns.put(t.name(), cols);
         SwingUtilities.invokeLater(() -> {
           node.removeAllChildren();
-          for (Meta.Column col : cols) {
-            node.add(new DefaultMutableTreeNode(col.name() + "  " + col.type() + (col.pk() ? " PK" : "") +
-                                                (col.comment().isBlank() ? "" : "  " + col.comment())));
-          }
+          for (Meta.Column col : cols) node.add(new DefaultMutableTreeNode(col));
           ((DefaultTreeModel)tree.getModel()).nodeStructureChanged(node);
         });
       }
@@ -563,6 +752,31 @@ public final class AiApp {
         setStatus(t.name() + " 칼럼을 읽지 못했습니다: " + e.getMessage());
       }
     });
+  }
+
+  /** 나무 한 줄: 테이블은 이름 + 흐린 주석, 칼럼은 이름 + 흐린 형식 · 주석, 키는 색으로. 아이콘 없음. */
+  private static final class TreeRenderer extends DefaultTreeCellRenderer {
+    @Override public Component getTreeCellRendererComponent(JTree t, Object value, boolean sel, boolean exp, boolean leaf, int row, boolean focus) {
+      Object v = value instanceof DefaultMutableTreeNode n ? n.getUserObject() : value;
+      String text = String.valueOf(v);
+      String gray = hex(dim());
+      if (v instanceof Meta.Table tb) {
+        text = "<html>" + esc(tb.name()) + (tb.comment().isBlank() ? "" : "&nbsp;&nbsp;<font color='" + gray + "'>" + esc(tb.comment()) + "</font>") + "</html>";
+      }
+      else if (v instanceof Meta.Column c) {
+        text = "<html>" + (c.pk() ? "<font color='" + hex(me()) + "'>" + esc(c.name()) + " 키</font>" : esc(c.name())) +
+               "&nbsp;&nbsp;<font color='" + gray + "'>" + esc(c.type()) + (c.comment().isBlank() ? "" : "&nbsp;&nbsp;" + esc(c.comment())) +
+               "</font></html>";
+      }
+      super.getTreeCellRendererComponent(t, text, sel, exp, leaf, row, focus);
+      setIcon(null);
+      return this;
+    }
+
+  }
+
+  private static String esc(String s) {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
   }
 
   private List<Meta.Table> pickedTables() {
@@ -611,7 +825,10 @@ public final class AiApp {
     transcript.setEditable(false);
     transcript.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
     transcript.setFont(UIManager.getFont("Label.font"));
+    transcript.setMargin(new Insets(8, 10, 8, 10));
     input.setFont(UIManager.getFont("Label.font"));
+    input.setMargin(new Insets(6, 8, 6, 8));
+    primary(send);
     input.setLineWrap(true);
     input.setWrapStyleWord(true);
     JPanel bottom = new JPanel(new BorderLayout(0, 4));
@@ -626,6 +843,7 @@ public final class AiApp {
     JButton dto = new JButton("DTO 만들기");
     JButton mapper = new JButton("매퍼 XML 만들기");
     JButton picture = new JButton("그림 넣기");
+    for (JButton b : List.of(toSql, dto, mapper)) b.putClientProperty("JButton.buttonType", TOOL_BUTTON);
     picture.setToolTipText("스크린샷 · 그림 파일을 질문과 같이 보냅니다. 입력 칸에서 Ctrl+V 로 붙여 넣어도 됩니다.");
     askRow.add(send);
     askRow.add(stopButton);
@@ -671,9 +889,7 @@ public final class AiApp {
     input.getActionMap().put("send", new AbstractAction() {
       @Override public void actionPerformed(java.awt.event.ActionEvent e) { ask(input.getText()); }
     });
-    JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(transcript), bottom);
-    split.setResizeWeight(0.8);
-    return split;
+    return split(JSplitPane.VERTICAL_SPLIT, new JScrollPane(transcript), bottom, 0.8);
   }
 
   private void pickImage() {
@@ -714,7 +930,7 @@ public final class AiApp {
     stop.set(false);
     List<AiChat.Message> before = List.copyOf(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
     append("\n", null);
-    append("나", ME);
+    append("나", me());
     append(": " + question + (pics.isEmpty() ? "" : " (그림 " + pics.size() + "장)") + "\n");
     db.submit(() -> {
       String schema;
@@ -743,7 +959,7 @@ public final class AiApp {
       msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(kind), AiRules.text(rulesRoot()))));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(found + full, pics));
-      append("AI", AI);
+      append("AI", ai());
       append(": ");
       boolean[] thinkingShown = {false};
       String answer = AiChat.send(port, msgs, thinking, stop, piece -> {
@@ -778,22 +994,23 @@ public final class AiApp {
 
   private JComponent examplePanel() {
     JPanel p = new JPanel(new BorderLayout(0, 4));
-    JPanel head = new JPanel(new BorderLayout(4, 0));
-    head.add(new JLabel("찾기"), BorderLayout.WEST);
-    head.add(exampleFilter, BorderLayout.CENTER);
-    p.add(head, BorderLayout.NORTH);
+    exampleFilter.putClientProperty("JTextField.placeholderText", "예제 찾기 (낱말)");
+    exampleFilter.putClientProperty("JTextField.showClearButton", true);
+    p.add(exampleFilter, BorderLayout.NORTH);
     exampleText.setEditable(false);
-    exampleText.setFont(new Font(Font.MONOSPACED, Font.PLAIN, sql.getFont().getSize()));
+    exampleText.setMargin(new Insets(6, 8, 6, 8));
+    exampleText.setFont(monoFont());
     exampleList.setCellRenderer(new DefaultListCellRenderer() {
       @Override public Component getListCellRendererComponent(JList<?> l, Object v, int i, boolean s, boolean f) {
-        return super.getListCellRendererComponent(l, v instanceof Examples.Example e ? e.group() + " · " + e.title() : v, i, s, f);
+        Object shown = v instanceof Examples.Example e
+                       ? "<html>" + esc(e.title()) + "&nbsp;&nbsp;<font color='" + hex(dim()) + "'>" + esc(e.group()) + "</font></html>" : v;
+        return super.getListCellRendererComponent(l, shown, i, s, f);
       }
     });
-    JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(exampleList), new JScrollPane(exampleText));
-    split.setResizeWeight(0.4);
-    p.add(split, BorderLayout.CENTER);
-    JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    p.add(split(JSplitPane.VERTICAL_SPLIT, new JScrollPane(exampleList), new JScrollPane(exampleText), 0.4), BorderLayout.CENTER);
+    JPanel buttons = new JPanel(new WrapFlow(FlowLayout.LEFT, 6, GAP));
     JButton map = new JButton("내 테이블로 맞추기");
+    primary(map);
     map.setToolTipText("고른 테이블에 맞게 AI 가 이름 짝을 고르고, 바꿔 끼우기는 프로그램이 정확히 합니다.");
     JButton copy = new JButton("그대로 SQL 칸으로");
     buttons.add(map);
@@ -873,11 +1090,13 @@ public final class AiApp {
   // ---------- SQL · 결과 ----------
 
   private JComponent sqlPanel() {
-    sql.setFont(new Font(Font.MONOSPACED, Font.PLAIN, sql.getFont().getSize() + 1));
+    sql.setFont(monoFont());
+    sql.setMargin(new Insets(6, 8, 6, 8));
     JPanel top = new JPanel(new BorderLayout(0, 4));
     top.add(new JScrollPane(sql), BorderLayout.CENTER);
     JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
     JButton run = new JButton("실행 (Ctrl+Enter)");
+    primary(run);
     buttons.add(run);
     buttons.add(resultInfo);
     top.add(buttons, BorderLayout.SOUTH);
@@ -887,9 +1106,7 @@ public final class AiApp {
       @Override public void actionPerformed(java.awt.event.ActionEvent e) { runSql(); }
     });
     result.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-    JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, new JScrollPane(result));
-    split.setResizeWeight(0.4);
-    return split;
+    return split(JSplitPane.VERTICAL_SPLIT, top, new JScrollPane(result), 0.4);
   }
 
   private void runSql() {

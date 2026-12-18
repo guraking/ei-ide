@@ -8,14 +8,16 @@ Moa 설치본에는 넣지 않는다(엔진 · 모델이 수 GB). 자료 폴더 
 엔진 · 대화 · 프로그램 화면은 ei-db 플러그인 안에 있다(Moa 와 같이 빌드된다).
 
 - `ei.db.ai` — `AiEngine`(엔진 켜기 · 끄기, 빈 포트, 메모리 어림, CUDA → CPU), `AiChat`(OpenAI 모양 스트림, 멈춤), `AiPrompt`(질문 · 예제 고르기 · 이름 짝 바꾸기), `AiImages`, `Json`. 점검 `kit/ei-db/test/ei/db/ai/AiCheck.java`
-- `ei.db.ai.app` — 따로 띄우는 프로그램 `AiApp`(Moa 의 jbr + `plugins\ei-db\lib\*` 로 돈다. IntelliJ 클래스를 쓰지 않는다), `Connections`(조회 전용 접속, 비밀번호 저장 안 함), `Parts`(모델 조각 합치기 · SHA-256 확인)
+- `ei.db.ai.app` — 따로 띄우는 프로그램 `AiWeb`(127.0.0.1 에만 뜨는 작은 서버 + 브라우저 화면 `resources/ei/db/ai/web`, 켤 때마다 새 열쇠) · 예전 자바 창 `AiApp`(Moa 의 jbr + `plugins\ei-db\lib\*` 로 돈다. IntelliJ 클래스를 쓰지 않는다), `Connections`(조회 전용 접속, 비밀번호 저장 안 함), `Parts`(모델 조각 합치기 · SHA-256 확인)
 - `ei.db.ai.ide.AiChatWindow` — Moa 「AI 대화」 도구 창
 
 ## zip 안 모양 (`C:\moa-ai`)
 
 ```
-moa-ai.bat            프로그램 실행(조각이 있으면 먼저 합침). Java 는 Moa(또는 moa-path.txt 의 설치 폴더) jbr
+moa-ai.bat            프로그램 실행(조각이 있으면 먼저 합침) → 브라우저 화면(AiWeb, Edge 앱 창). Java 는 Moa(또는 moa-path.txt 의 설치 폴더) jbr
+moa-ai-창.bat         예전 자바 창(AiApp). 브라우저 화면이 안 열릴 때
 lib\ei-db.jar         클라우드에서 컴파일한 ei-db jar(없으면 Moa 의 plugins\ei-db\lib 를 씀)
+lib\flatlaf-3.8.jar   화면 모양 라이브러리 FlatLaf 3.8(Apache 2.0, Maven Central, SHA-1 5e06f19b28ef1fa1543fa99ac632903aa2cede6b). 없으면 윈도우 기본 모양. 창틀 DLL 은 쓰지 않음(flatlaf.useNativeLibrary=false)
 check.bat             0단계 점검(모델 없이), check\EngineCheck.class
 사용법.md
 drivers\              ojdbc11 23.26.4.0.0 · postgresql 42.7.15 · mysql-connector-j 26.10.0 (Maven Central, sha1 확인)

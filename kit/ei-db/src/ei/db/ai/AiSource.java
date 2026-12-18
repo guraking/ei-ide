@@ -184,6 +184,39 @@ public final class AiSource {
     for (Map.Entry<String, Integer> e : tf.entrySet()) postings.computeIfAbsent(e.getKey(), k -> new Postings()).add(id, e.getValue());
   }
 
+  /**
+   * 「# 파일 붙이기」 후보: 루트 기준 경로(대소문자 무시)에 q 의 띄어 쓴 낱말이 모두 든 색인 파일. 파일 이름이 첫 낱말로 시작하는 것을 앞에,
+   * 그다음 짧은 경로 순으로 limit 개.
+   */
+  public synchronized List<String> names(String q, int limit) {
+    String[] parts = q.strip().toLowerCase(Locale.ROOT).split("\\s+");
+    List<String> starts = new ArrayList<>();
+    List<String> rest = new ArrayList<>();
+    for (Integer id : byPath.values()) {
+      String rel = docs.get(id).relative();
+      String low = rel.toLowerCase(Locale.ROOT);
+      boolean all = true;
+      for (String w : parts) if (!low.contains(w)) all = false;
+      if (!all) continue;
+      String name = low.substring(low.lastIndexOf('/') + 1);
+      (name.startsWith(parts[0]) ? starts : rest).add(rel);
+    }
+    java.util.Comparator<String> order = java.util.Comparator.comparingInt(String::length).thenComparing(java.util.Comparator.naturalOrder());
+    starts.sort(order);
+    rest.sort(order);
+    starts.addAll(rest);
+    return starts.size() > limit ? new ArrayList<>(starts.subList(0, limit)) : starts;
+  }
+
+  /** 색인에 있는 파일 하나(루트 기준 경로). 색인에 없는 경로는 null(루트 밖 파일을 읽지 않게). */
+  public synchronized Path file(String relative) {
+    for (Integer id : byPath.values()) {
+      Doc d = docs.get(id);
+      if (d.relative().equals(relative)) return d.path();
+    }
+    return null;
+  }
+
   /** UTF-8 로 읽고, 깨지는 바이트가 있으면(옛 EUC-KR 소스) MS949 로 다시 읽는다. */
   public static String read(Path file) throws IOException {
     byte[] bytes = Files.readAllBytes(file);

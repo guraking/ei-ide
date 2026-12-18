@@ -31,6 +31,27 @@ public class GenCheck {
       new Meta.Column("CREATED_AT", "DATE", 7, 0, false, false, true, "등록일시"));
 
   public static void main(String[] args) throws Exception {
+    // 패키지에서 거꾸로: 매퍼 패키지 · 테이블 칼럼을 DTO 결과 모양으로
+    eq(MapperDialog.mapperPackage("com.a.order"), "com.a.order.mapper");
+    eq(MapperDialog.mapperPackage("com.a.order.mapper"), "com.a.order.mapper");
+    eq(MapperDialog.mapperPackage("com.a.order.dao"), "com.a.order.dao");
+    eq(MapperDialog.mapperPackage("com.a.order.service.impl"), "com.a.order.mapper");
+    eq(Targets.featurePackage("com.a.order"), "com.a.order");
+    eq(Targets.featurePackage("com.a.order.rest.ui.model"), "com.a.order");
+    eq(Targets.featurePackage("com.a.order.service.impl"), "com.a.order");
+    eq(Targets.featurePackage("com.a.order.mapper"), "com.a.order");
+    eq(Targets.featurePackage("mapper"), "mapper");
+    ei.db.QueryResult tr = PackageGenAction.tableResult(null, "APP", "TB_ORDER", java.util.List.of(
+        new ei.db.Meta.Column("ORDER_ID", "VARCHAR2", 20, 0, true, false, false, "주문 ID"),
+        new ei.db.Meta.Column("QTY", "NUMBER", 8, 2, false, false, true, null)));
+    eq(DtoDialog.sourceTable(tr.sql()), "TB_ORDER");
+    eq(tr.columns(), java.util.List.of("ORDER_ID", "QTY"));
+    eq(tr.precision(1), 8);
+    eq(tr.scale(1), 2);
+    eq(tr.comments().get("ORDER_ID"), "주문 ID");
+    eq(tr.comments().containsKey("QTY"), false);
+    eq(tr.isQuery(), true);
+    eq(DtoDialog.sourceTable(PackageGenAction.tableResult(null, "", "T1", java.util.List.of()).sql()), "T1");
     eq(Names.camel("PRODUCT_ID"), "productId");
     eq(Names.camel("productId"), "productId");
     eq(Names.camel("COUNT(*)"), "count");
