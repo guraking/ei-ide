@@ -35,6 +35,12 @@ public class GenCheck {
     eq(MapperDialog.mapperPackage("com.a.order"), "com.a.order.mapper");
     eq(MapperDialog.mapperPackage("com.a.order.mapper"), "com.a.order.mapper");
     eq(MapperDialog.mapperPackage("com.a.order.dao"), "com.a.order.dao");
+    eq(MapperDialog.mapperPackage("com.a.order.service.impl"), "com.a.order.mapper");
+    eq(Targets.featurePackage("com.a.order"), "com.a.order");
+    eq(Targets.featurePackage("com.a.order.rest.ui.model"), "com.a.order");
+    eq(Targets.featurePackage("com.a.order.service.impl"), "com.a.order");
+    eq(Targets.featurePackage("com.a.order.mapper"), "com.a.order");
+    eq(Targets.featurePackage("mapper"), "mapper");
     ei.db.QueryResult tr = PackageGenAction.tableResult(null, "APP", "TB_ORDER", java.util.List.of(
         new ei.db.Meta.Column("ORDER_ID", "VARCHAR2", 20, 0, true, false, false, "주문 ID"),
         new ei.db.Meta.Column("QTY", "NUMBER", 8, 2, false, false, true, null)));

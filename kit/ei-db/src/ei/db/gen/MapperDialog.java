@@ -70,9 +70,9 @@ public final class MapperDialog extends DialogWrapper {
   /** 입력이 멈춘 뒤 이만큼 지나서 미리보기를 다시 만든다(글자마다 디스크를 읽지 않게). */
   private static final int REFRESH_DELAY_MS = 300;
 
-  private final Project project;
   private static final String MAPPER_SEGMENT = ".mapper";
 
+  private final Project project;
   private final DbConfig config;
   private final String table;
   private final List<Meta.Column> cols;
@@ -315,9 +315,9 @@ public final class MapperDialog extends DialogWrapper {
     return new MapperGen(table, cols, mapperField.getText().strip(), dtoType(), o);
   }
 
-  /** 고른 패키지가 층 이름(mapper 등)으로 끝나면 그대로, 아니면 그 아래 mapper. */
+  /** 고른 패키지가 매퍼 층 이름(mapper 등)으로 끝나면 그대로, 다른 층(service 등)이면 그 기능 패키지 아래 mapper. */
   static String mapperPackage(String pkg) {
-    return Targets.LAYER_SEGMENTS.contains(Names.simple(pkg)) ? pkg : pkg + MAPPER_SEGMENT;
+    return Targets.LAYER_SEGMENTS.contains(Names.simple(pkg)) ? pkg : Targets.featurePackage(pkg) + MAPPER_SEGMENT;
   }
 
   /** 이 백엔드에 만든다: 매퍼 인터페이스 · XML 위치를 그 백엔드 기준으로 다시 채운다. */

@@ -158,8 +158,9 @@ public final class HouseDialog extends DialogWrapper {
     backendBox.setSelectedItem(first.name());
     useBackend(first);
     if (pkg != null) {
-      moduleField.setText(pkg);
-      xmlField.setText(roots.rel(roots.resources() + MAPPER_DIR + Names.simple(pkg)));
+      String module = Targets.featurePackage(pkg);
+      moduleField.setText(module);
+      xmlField.setText(roots.rel(roots.resources() + MAPPER_DIR + Names.simple(module)));
     }
     String core = HouseGen.coreName(table, appField.getText().strip());
     nameField.setText(Names.pascal(core));

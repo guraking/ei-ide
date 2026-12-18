@@ -12,6 +12,7 @@ import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.DoubleClickListener;
 import com.intellij.ui.ScrollPaneFactory;
+import com.intellij.ui.ScrollingUtil;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBList;
@@ -60,6 +61,8 @@ final class TablePickDialog extends DialogWrapper {
   private final CollectionListModel<Meta.Table> model = new CollectionListModel<>();
   private final JBList<Meta.Table> list = new JBList<>(model);
   private List<Meta.Table> all = List.of();
+  /** 지금 목록을 읽은 스키마(메타 이름): 스키마 칸을 고치고 Enter 를 안 쳐도 목록과 다른 스키마로 넘기지 않는다. */
+  private String loadedSchema = "";
   /** 늦게 끝난 이전 읽기가 새 목록을 덮지 않게 매번 올린다. 화면 스레드에서만 바꾼다. */
   private int loadSeq;
 
@@ -92,7 +95,7 @@ final class TablePickDialog extends DialogWrapper {
       @Override
       protected boolean onDoubleClick(@NotNull MouseEvent e) {
         if (list.getSelectedValue() == null) return false;
-        doOKAction();
+        clickDefaultButton();
         return true;
       }
     }.installOn(list);
@@ -100,6 +103,7 @@ final class TablePickDialog extends DialogWrapper {
       @Override
       protected void textChanged(@NotNull DocumentEvent e) { applyFilter(); }
     });
+    ScrollingUtil.redirectExpandSelection(list, filter.getTextEditor());
     connectionBox.addActionListener(e -> useConnection());
     schemaField.addActionListener(e -> load());
     setTitle(EiDbBundle.message("pick.title", title));
@@ -144,8 +148,10 @@ final class TablePickDialog extends DialogWrapper {
 
   private void load() {
     DbConfig c = connection();
-    String schema = schemaField.getText().strip();
+    String written = schemaField.getText().strip();
+    String schema = c == null || written.isEmpty() ? written : Meta.storedName(c, written);
     int seq = ++loadSeq;
+    loadedSchema = schema;
     all = List.of();
     model.removeAll();
     if (c == null || schema.isEmpty()) {
@@ -190,7 +196,7 @@ final class TablePickDialog extends DialogWrapper {
   @Override
   protected @Nullable ValidationInfo doValidate() {
     if (connection() == null) return new ValidationInfo(EiDbBundle.message("common.connection.empty"), connectionBox);
-    if (schemaField.getText().isBlank()) return new ValidationInfo(EiDbBundle.message("common.schema.empty"), schemaField);
+    if (loadedSchema.isEmpty()) return new ValidationInfo(EiDbBundle.message("common.schema.empty"), schemaField);
     if (list.getSelectedValue() == null) return new ValidationInfo(EiDbBundle.message("pick.no.table"), list);
     return null;
   }
@@ -200,11 +206,11 @@ final class TablePickDialog extends DialogWrapper {
     DbConfig c = connection();
     PropertiesComponent props = PropertiesComponent.getInstance(project);
     props.setValue(KEY_CONNECTION, c.id);
-    props.setValue(KEY_SCHEMA + c.id, schemaField.getText().strip());
+    props.setValue(KEY_SCHEMA + c.id, loadedSchema);
     super.doOKAction();
   }
 
   private Picked picked() {
-    return new Picked(connection(), schemaField.getText().strip(), list.getSelectedValue().name());
+    return new Picked(connection(), loadedSchema, list.getSelectedValue().name());
   }
 }

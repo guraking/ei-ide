@@ -42,6 +42,9 @@ final class Targets {
   private static final Pattern PACKAGE = Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;", Pattern.MULTILINE);
   /** 매퍼 패키지 끝 마디가 이 중 하나면 그 위를 기본 패키지로 본다. */
   static final List<String> LAYER_SEGMENTS = List.of("mapper", "dao", "repository", "persistence");
+  /** 뼈대 창들이 기본 패키지 아래에 만드는 층 이름(범용 · 만도): 우클릭한 패키지가 이것으로 끝나면 기능 패키지는 그 위다. */
+  private static final List<String> FEATURE_LAYERS = List.of("mapper", "dao", "repository", "persistence", "service", "impl", "controller", "dto",
+                                                             "rest", "ui", "model", "app", "entity");
 
   /** 소스 · 리소스 루트의 절대 경로와 짐작한 기본 패키지. 배경 스레드에서 read action 안에서 만든다. */
   record Roots(String base, String java, String resources, String basePackage) {
@@ -159,6 +162,13 @@ final class Targets {
     if (root == null || RESOURCES_DIR.equals(root.getName())) return null;
     String pkg = index.getPackageNameByDirectory(dir);
     return pkg == null || pkg.isEmpty() ? null : pkg;
+  }
+
+  /** 층 패키지(…bid.rest.ui.model · …bid.service.impl 등)를 우클릭했으면 층 이름을 모두 걷어낸 기능 패키지(…bid), 아니면 그대로. */
+  static String featurePackage(String pkg) {
+    String p = pkg;
+    while (p.contains(".") && FEATURE_LAYERS.contains(Names.simple(p))) p = Names.packageOf(p);
+    return p;
   }
 
   /** 처음 고를 백엔드: 지금 편집기 파일의 백엔드, 없으면 마지막에 고른 백엔드, 그것도 없으면 첫 번째. */

@@ -192,7 +192,7 @@ public final class FeatureDialog extends DialogWrapper {
     backendBox.setSelectedItem(first.name());
     useBackend(first);
     if (pkg != null) {
-      basePackageField.setText(pkg);
+      basePackageField.setText(Targets.featurePackage(pkg));
       fillPackages();
     }
     backendBox.addActionListener(e -> {

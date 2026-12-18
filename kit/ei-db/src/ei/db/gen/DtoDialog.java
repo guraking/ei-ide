@@ -102,13 +102,14 @@ public final class DtoDialog extends DialogWrapper {
         Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project, dir));
         String pkg = ReadAction.compute(() -> Targets.packageOf(project, dir));
         ApplicationManager.getApplication().invokeLater(() -> {
-          if (!project.isDisposed()) new DtoDialog(project, result, backends, pkg).show();
+          if (!project.isDisposed()) new DtoDialog(project, result, backends, pkg, pkg == null ? null : dir.getPath()).show();
         });
       }
     }.queue();
   }
 
-  private DtoDialog(Project project, QueryResult result, Targets.Backends backends, @Nullable String pkg) {
+  /** pkg · dirPath 는 프로젝트 창에서 고른 패키지와 그 폴더(없으면 둘 다 null). */
+  private DtoDialog(Project project, QueryResult result, Targets.Backends backends, @Nullable String pkg, @Nullable String dirPath) {
     super(project, true);
     this.project = project;
     this.result = result;
@@ -119,7 +120,7 @@ public final class DtoDialog extends DialogWrapper {
     useBackend(first);
     if (pkg != null) {
       packageField.setText(pkg);
-      locationField.setText(roots.rel(roots.java() + "/" + pkg.replace('.', '/')));
+      locationField.setText(roots.rel(dirPath));
     }
     for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
     backendBox.setSelectedItem(first.name());
