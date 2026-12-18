@@ -11,6 +11,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
@@ -140,20 +141,26 @@ public final class FeatureDialog extends DialogWrapper {
   private int refreshSeq;
 
   public static void show(Project project, DbConfig c, String schema, String table) {
+    show(project, c, schema, table, null);
+  }
+
+  /** dir 은 프로젝트 창에서 고른 패키지 폴더(없으면 null): 그 폴더의 백엔드 · 패키지로 연다. */
+  public static void show(Project project, DbConfig c, String schema, String table, @Nullable VirtualFile dir) {
     new Task.Backgroundable(project, EiDbBundle.message("validation.progress", table), true) {
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
         try {
           Connection conn = DbSessions.get(project).connection(c);
           List<Meta.Column> cols = Meta.columns(conn, c, schema, table);
-          Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project));
+          Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project, dir));
+          String pkg = ReadAction.compute(() -> Targets.packageOf(project, dir));
           ApplicationManager.getApplication().invokeLater(() -> {
             if (project.isDisposed()) return;
             if (cols.isEmpty()) {
               Notify.error(project, EiDbBundle.message("mapper.no.columns", schema + "." + table));
               return;
             }
-            new FeatureDialog(project, c, schema, table, cols, backends).show();
+            new FeatureDialog(project, c, schema, table, cols, backends, pkg).show();
           });
         } catch (ProcessCanceledException e) {
           throw e;
@@ -167,7 +174,7 @@ public final class FeatureDialog extends DialogWrapper {
     }.queue();
   }
 
-  private FeatureDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Backends backends) {
+  private FeatureDialog(Project project, DbConfig c, String schema, String table, List<Meta.Column> cols, Targets.Backends backends, @Nullable String pkg) {
     super(project, true);
     this.project = project;
     this.config = c;
@@ -184,6 +191,10 @@ public final class FeatureDialog extends DialogWrapper {
     for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
     backendBox.setSelectedItem(first.name());
     useBackend(first);
+    if (pkg != null) {
+      basePackageField.setText(pkg);
+      fillPackages();
+    }
     backendBox.addActionListener(e -> {
       int i = backendBox.getSelectedIndex();
       if (i >= 0 && !this.backends.get(i).roots().equals(roots)) useBackend(this.backends.get(i));
