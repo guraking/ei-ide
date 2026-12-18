@@ -159,6 +159,7 @@
     <action id="EiDb.MyBatis.DynamicWhere" class="ei.db.mybatis.DynamicWhereAction" icon="/icons/ei/dynamicWhere.svg"/>
     <action id="EiDb.MyBatis.Paging" class="ei.db.mybatis.PagingAction" icon="/icons/ei/paging.svg"/>
     <action id="EiDb.MyBatis.ResultMap" class="ei.db.mybatis.ResultMapAction" icon="AllIcons.Nodes.Field"/>
+    <action id="EiDb.MyBatis.SelectDto" class="ei.db.mybatis.SelectDtoAction" icon="AllIcons.Nodes.Field"/>
     <group id="EiDb.MyBatis.Tags" class="ei.db.mybatis.TagGroup" popup="true" icon="AllIcons.FileTypes.Xml"/>
     <action id="EiDb.MyBatis.StringSql" class="ei.db.mybatis.StringSqlAction" icon="AllIcons.Actions.ReformatCode"/>
     <group id="EiDb.MyBatis.LogGroup">
@@ -180,6 +181,15 @@
       <add-to-group group-id="KG.MoaProjectPopup" anchor="last"/>
       <add-to-group group-id="KG.SourceMenu" anchor="last"/>
     </action>
+    <!-- 프로젝트 창 자바 패키지 우클릭 Moa ▸: 테이블을 골라 그 패키지에 뼈대 만들기 -->
+    <group id="ei.db.gen.PackageGroup">
+      <separator/>
+      <action id="ei.db.gen.pkg.House" class="ei.db.gen.PackageGenAction$House" icon="/icons/ei/genFeature.svg"/>
+      <action id="ei.db.gen.pkg.Feature" class="ei.db.gen.PackageGenAction$Feature" icon="/icons/ei/genFeature.svg"/>
+      <action id="ei.db.gen.pkg.Mapper" class="ei.db.gen.PackageGenAction$Mapper" icon="/icons/ei/genFeature.svg"/>
+      <action id="ei.db.gen.pkg.Dto" class="ei.db.gen.PackageGenAction$Dto" icon="/icons/ei/jsonDto.svg"/>
+      <add-to-group group-id="KG.MoaProjectPopup" anchor="last"/>
+    </group>
     <action id="ei.db.gen.Validation" class="ei.db.gen.ValidationAction" icon="/icons/ei/validation.svg">
       <add-to-group group-id="KG.SourceMenu" anchor="last"/>
     </action>
@@ -210,6 +220,7 @@
       <reference ref="EiDb.MyBatis.DynamicWhere"/>
       <reference ref="EiDb.MyBatis.Paging"/>
       <reference ref="EiDb.MyBatis.ResultMap"/>
+      <reference ref="EiDb.MyBatis.SelectDto"/>
       <reference ref="EiDb.MyBatis.Tags"/>
       <reference ref="EiDb.MyBatis.StringSql"/>
       <separator/>
@@ -265,6 +276,7 @@
       <reference ref="EiDb.MyBatis.DynamicWhere"/>
       <reference ref="EiDb.MyBatis.Paging"/>
       <reference ref="EiDb.MyBatis.ResultMap"/>
+      <reference ref="EiDb.MyBatis.SelectDto"/>
       <reference ref="EiDb.MyBatis.Tags"/>
       <reference ref="EiDb.MyBatis.StringSql"/>
       <separator/>

@@ -42,6 +42,9 @@ final class Targets {
   private static final Pattern PACKAGE = Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;", Pattern.MULTILINE);
   /** 매퍼 패키지 끝 마디가 이 중 하나면 그 위를 기본 패키지로 본다. */
   static final List<String> LAYER_SEGMENTS = List.of("mapper", "dao", "repository", "persistence");
+  /** 뼈대 창들이 기본 패키지 아래에 만드는 층 이름(범용 · 만도): 우클릭한 패키지가 이것으로 끝나면 기능 패키지는 그 위다. */
+  private static final List<String> FEATURE_LAYERS = List.of("mapper", "dao", "repository", "persistence", "service", "impl", "controller", "dto",
+                                                             "rest", "ui", "model", "app", "entity");
 
   /** 소스 · 리소스 루트의 절대 경로와 짐작한 기본 패키지. 배경 스레드에서 read action 안에서 만든다. */
   record Roots(String base, String java, String resources, String basePackage) {
@@ -122,11 +125,16 @@ final class Targets {
   /** 파일을 만들 백엔드 하나: 모듈 이름과 그 모듈의 루트. */
   record Backend(String name, Roots roots) {}
 
-  /** 고를 수 있는 백엔드들과 지금 편집기 파일이 속한 백엔드 이름(없으면 null). */
+  /** 고를 수 있는 백엔드들과 먼저 고를 백엔드 이름(연 자리 · 편집기 파일의 모듈, 없으면 null). */
   record Backends(List<Backend> list, @Nullable String editorName) {}
 
   /** 자바 소스 루트가 있는 모듈마다 백엔드 하나. 하나도 없으면 {@link #find(Project)} 의 기본 루트 하나. read action 안에서 부른다. */
   static Backends backends(Project project) {
+    return backends(project, null);
+  }
+
+  /** {@link #backends(Project)} 와 같되 context(패키지 폴더)가 있으면 편집기 파일 대신 그 폴더의 모듈을 먼저 고른다. read action 안에서 부른다. */
+  static Backends backends(Project project, @Nullable VirtualFile context) {
     String base = project.getBasePath();
     Map<Module, VirtualFile> javaOf = new LinkedHashMap<>();
     Map<Module, VirtualFile> resOf = new LinkedHashMap<>();
@@ -140,8 +148,27 @@ final class Targets {
     }
     if (list.isEmpty()) list.add(new Backend(project.getName(), find(project)));
     VirtualFile[] selected = FileEditorManager.getInstance(project).getSelectedFiles();
-    Module editor = selected.length > 0 && selected[0].isValid() ? ProjectFileIndex.getInstance(project).getModuleForFile(selected[0]) : null;
+    VirtualFile from = context != null ? context : selected.length > 0 ? selected[0] : null;
+    Module editor = from != null && from.isValid() ? ProjectFileIndex.getInstance(project).getModuleForFile(from) : null;
     return new Backends(list, editor != null && javaOf.containsKey(editor) ? editor.getName() : null);
+  }
+
+  /** 자바 소스 폴더(테스트 · 생성 소스가 아닌 곳)의 패키지 이름. 기본 패키지 · 그 밖의 폴더 · null 이면 null. read action 안에서 부른다. */
+  static @Nullable String packageOf(Project project, @Nullable VirtualFile dir) {
+    if (dir == null || !dir.isValid() || !dir.isDirectory()) return null;
+    ProjectFileIndex index = ProjectFileIndex.getInstance(project);
+    if (!index.isInSourceContent(dir) || index.isInTestSourceContent(dir) || dir.getPath().contains(GENERATED)) return null;
+    VirtualFile root = index.getSourceRootForFile(dir);
+    if (root == null || RESOURCES_DIR.equals(root.getName())) return null;
+    String pkg = index.getPackageNameByDirectory(dir);
+    return pkg == null || pkg.isEmpty() ? null : pkg;
+  }
+
+  /** 층 패키지(…bid.rest.ui.model · …bid.service.impl 등)를 우클릭했으면 층 이름을 모두 걷어낸 기능 패키지(…bid), 아니면 그대로. */
+  static String featurePackage(String pkg) {
+    String p = pkg;
+    while (p.contains(".") && FEATURE_LAYERS.contains(Names.simple(p))) p = Names.packageOf(p);
+    return p;
   }
 
   /** 처음 고를 백엔드: 지금 편집기 파일의 백엔드, 없으면 마지막에 고른 백엔드, 그것도 없으면 첫 번째. */

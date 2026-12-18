@@ -203,9 +203,10 @@ public final class ColumnSyncAction extends AnAction {
   record Row(String label, boolean checkable, boolean checked, VirtualFile file, String group, int at, String preview,
              @Nullable Document doc, long stamp, @Nullable ColumnSync.Change change, @Nullable DtoEdit dto) {}
 
-  /** DTO 쪽 고칠 것. field 가 있으면 필드 넣기, sizeValue 가 있으면 길이 값 바꾸기. owner 는 고칠 클래스. */
+  /** DTO 쪽 고칠 것. field 가 있으면 필드 넣기, sizeValue 가 있으면 길이 값 바꾸기, remove 가 있으면 그 필드와 getter · setter 지우기. owner 는 고칠 클래스. */
   record DtoEdit(SmartPsiElementPointer<PsiClass> owner, long stamp, @Nullable String fieldText, boolean accessors,
-                 @Nullable SmartPsiElementPointer<PsiAnnotationMemberValue> sizeValue, int newSize) {}
+                 @Nullable SmartPsiElementPointer<PsiAnnotationMemberValue> sizeValue, int newSize,
+                 @Nullable SmartPsiElementPointer<PsiField> remove) {}
 
   /** 창에 넘길 것: 테이블 이름 · 요약 글 · 줄들. */
   record Plan(String table, String summary, List<Row> rows) {}
@@ -519,7 +520,7 @@ public final class ColumnSyncAction extends AnAction {
       String text = fieldText(nc, col);
       String label = EiDbBundle.message(accessors ? "columnsync.row.dto.add.accessors" : "columnsync.row.dto.add", nc.field(), typeOf(col));
       rows.add(new Row(label, true, checked, vf, group, c.getTextOffset(), text, null, 0, null,
-          new DtoEdit(owner, stamp, text, accessors, null, 0)));
+          new DtoEdit(owner, stamp, text, accessors, null, 0, null)));
     }
     int sizes = 0;
     for (PsiField f : c.getFields()) {
@@ -534,7 +535,7 @@ public final class ColumnSyncAction extends AnAction {
         String name = a.getNameReferenceElement() == null ? SIZE_NAME : a.getNameReferenceElement().getReferenceName();
         rows.add(new Row(EiDbBundle.message("columnsync.row.dto.size", f.getName(), name, max, col.size()), true, false, vf, group,
             v.getTextOffset(), "@" + name + "(max = " + max + ")  →  @" + name + "(max = " + col.size() + ")", null, 0, null,
-            new DtoEdit(owner, stamp, null, false, pointers.createSmartPsiElementPointer(v), col.size())));
+            new DtoEdit(owner, stamp, null, false, pointers.createSmartPsiElementPointer(v), col.size(), null)));
         sizes++;
       }
     }
@@ -554,7 +555,7 @@ public final class ColumnSyncAction extends AnAction {
   }
 
   /** Lombok 으로 접근자를 만들지 않고, 필드 가운데 하나라도 소스에 getter 가 있으면 true. */
-  private static boolean hasAccessors(PsiClass c) {
+  static boolean hasAccessors(PsiClass c) {
     for (String lombok : LOMBOK_ACCESSORS) if (c.hasAnnotation(lombok)) return false;
     for (PsiField f : c.getFields()) {
       if (f.hasModifierProperty(PsiModifier.STATIC)) continue;
@@ -656,6 +657,14 @@ public final class ColumnSyncAction extends AnAction {
         } else if (d.sizeValue() != null && d.sizeValue().getElement() != null) {
           PsiAnnotationMemberValue v = d.sizeValue().getElement();
           v.replace(factory.createExpressionFromText(String.valueOf(d.newSize()), v));
+          done[0]++;
+        } else if (d.remove() != null && d.remove().getElement() != null) {
+          PsiField f = d.remove().getElement();
+          PsiMethod getter = PropertyUtilBase.findPropertyGetter(c, f.getName(), false, false);
+          PsiMethod setter = PropertyUtilBase.findPropertySetter(c, f.getName(), false, false);
+          if (getter != null && getter.isPhysical()) getter.delete();
+          if (setter != null && setter.isPhysical()) setter.delete();
+          f.delete();
           done[0]++;
         }
       }

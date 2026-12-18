@@ -9,6 +9,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.ui.components.JBCheckBox;
@@ -86,6 +87,11 @@ public final class DtoDialog extends DialogWrapper {
   private Preview mapPreview;
 
   public static void show(Project project, DbConfig c, QueryResult result) {
+    show(project, c, result, null);
+  }
+
+  /** dir 은 프로젝트 창에서 고른 패키지 폴더(없으면 null): 그 폴더의 백엔드 · 패키지로 연다. */
+  public static void show(Project project, DbConfig c, QueryResult result, @Nullable VirtualFile dir) {
     if (result == null || !result.isQuery()) {
       Notify.error(project, EiDbBundle.message("dto.no.result"));
       return;
@@ -93,15 +99,17 @@ public final class DtoDialog extends DialogWrapper {
     new Task.Backgroundable(project, EiDbBundle.message("jsondto.progress.find.location"), true) {
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
-        Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project));
+        Targets.Backends backends = ReadAction.compute(() -> Targets.backends(project, dir));
+        String pkg = ReadAction.compute(() -> Targets.packageOf(project, dir));
         ApplicationManager.getApplication().invokeLater(() -> {
-          if (!project.isDisposed()) new DtoDialog(project, result, backends).show();
+          if (!project.isDisposed()) new DtoDialog(project, result, backends, pkg, pkg == null ? null : dir.getPath()).show();
         });
       }
     }.queue();
   }
 
-  private DtoDialog(Project project, QueryResult result, Targets.Backends backends) {
+  /** pkg · dirPath 는 프로젝트 창에서 고른 패키지와 그 폴더(없으면 둘 다 null). */
+  private DtoDialog(Project project, QueryResult result, Targets.Backends backends, @Nullable String pkg, @Nullable String dirPath) {
     super(project, true);
     this.project = project;
     this.result = result;
@@ -110,6 +118,10 @@ public final class DtoDialog extends DialogWrapper {
     String table = sourceTable(result.sql());
     classField.setText(table == null ? DEFAULT_CLASS : Names.pascal(table) + DTO_SUFFIX);
     useBackend(first);
+    if (pkg != null) {
+      packageField.setText(pkg);
+      locationField.setText(roots.rel(dirPath));
+    }
     for (Targets.Backend b : this.backends) backendBox.addItem(b.name());
     backendBox.setSelectedItem(first.name());
     backendBox.addActionListener(e -> {
