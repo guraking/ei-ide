@@ -30,6 +30,7 @@
   35) Gradle 은 Wrapper 대신 언제나 설치본에 넣은 Gradle(kit/gradle/apply_gradle.py)을 쓴다.
       프로젝트의 wrapper 가 9 보다 낮은 판을 적었으면 설치본의 8 대, 그 밖에는 9 대다.
   39) Git 브랜치 목록을 git for-each-ref 대신 .git 폴더(refs · packed-refs)에서 바로 읽는다(IntelliJ 설정 git.read.branches.from.disk).
+  40) 프로젝트를 열 때 IntelliJ 가 플러그인 자동 업데이트를 저절로 켜지 않게 한다(2026.3.2 부터, IntelliJ 설정 plugin.auto.update.enabler.enabled.in.monolith).
 고치기 전 원본은 <intellij-community>/../backup/<시각>-before/ 에 같은 상대경로로 남긴다.
 모든 원문을 먼저 찾아 본 뒤에 쓴다. 하나라도 못 찾으면 아무 파일도 바꾸지 않는다. 줄끝(LF · CRLF)은 파일마다 원래대로 둔다.
 두 번 실행해도 같은 결과가 된다.
@@ -42,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from customize import SLIM_REMOVE  # noqa: E402
 from patchlib import apply_edits  # noqa: E402
 
-# (파일, 바꿀 원문, 바꿀 내용). 원문은 2026.3.1(263.8311.190) 소스에서 정확히 한 번 나오는 것만 쓴다.
+# (파일, 바꿀 원문, 바꿀 내용). 원문은 2026.3.2(263.9005.84) 소스에서 정확히 한 번 나오는 것만 쓴다.
 BUTTON_UI_FILE = "platform/platform-impl/src/com/intellij/ide/ui/laf/darcula/ui/DarculaButtonUI.java"
 DEFAULT_LAF_FILE = "community-resources/resources/idea/IdeaApplicationInfo.xml"
 DEFAULT_LAF_LINE = '  <default-laf dark="Moa Graphite"/>\n'
@@ -651,6 +652,12 @@ EDITS = [
     ("plugins/git4idea/backend/resources/intellij.vcs.git.backend.xml",
      '    <registryKey key="git.read.branches.from.disk" defaultValue="false"\n',
      '    <registryKey key="git.read.branches.from.disk" defaultValue="true"\n'),
+    # 40) 2026.3.2 부터 프로젝트를 처음 열 때 플러그인 자동 업데이트를 한 번 저절로 켜고 「켜졌다」 알림을 띄운다.
+    #     Moa 는 번들 플러그인이 마켓 판으로 덮이지 않게 플러그인 업데이트 확인을 꺼 두므로(PLUGINS_CHECK_NEEDED) 자동 업데이트도 켜지 않는다.
+    #     설정 → 업데이트에서 사용자가 직접 켜는 것은 그대로 된다.
+    ("platform/platform-impl/resources/intellij.platform.ide.impl.xml",
+     '    <registryKey key="plugin.auto.update.enabler.enabled.in.monolith" defaultValue="true"\n',
+     '    <registryKey key="plugin.auto.update.enabler.enabled.in.monolith" defaultValue="false"\n'),
 ]
 
 
