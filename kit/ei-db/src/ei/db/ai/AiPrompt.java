@@ -405,6 +405,94 @@ public final class AiPrompt {
   public static final String COMMIT_QUESTION =
     "위 바뀐 내용으로 한국어 커밋 문구를 써 줘. 첫 줄은 무엇을 했는지 50자 안 요약, 한 줄 띄우고 「- 」 로 무엇을 왜 바꿨는지 3~6줄. " +
     "코드 블록 · 따옴표 · 설명 없이 문구만.";
+  public static final String FLOW_QUESTION =
+    "위 [호출 흐름]과 소스를 읽고 1) 화면에서 쿼리까지 무슨 일을 하는지 한 문단(5~8줄)으로 요약해 줘. " +
+    "2) [위험 구간] 마다 왜 위험한지와 어떻게 고치면 되는지를 「- 파일 이름 · 위치: 까닭 → 고칠 법」 꼴로 적어 줘. " +
+    "[위험 구간] 이 없으면 소스에서 보이는 위험(SQL 이어 붙이기 · ${ } · 트랜잭션 빠짐 · 박힌 비밀번호 · null 처리)만 짧게 적고, 없으면 없다고 해.";
+
+  /** 「AI 로 주석 만들기」 지시문. */
+  public static final String DOC_SYSTEM =
+    "너는 자바 코드에 한국어 문서 주석(Javadoc)을 쓰는 도우미다. 코드를 읽고 실제로 하는 일을 짧고 쉬운 한국어로 쓴다. " +
+    "없는 내용을 지어내지 않는다. 답은 /** 로 시작해 */ 로 끝나는 주석 하나만 쓰고, 코드 블록 · 설명을 붙이지 않는다.";
+
+  /** 주석 질문: 지금 「주석 만들기」 가 만든 초안의 모양(태그 · 줄)을 지키고 설명 글만 코드에 맞게 고쳐 쓰게 한다. */
+  public static String docQuestion(String draft, String source, List<String> sqls) {
+    StringBuilder b = new StringBuilder("[소스]\n").append(source).append("\n\n");
+    for (String sql : sqls) b.append("[부르는 SQL]\n").append(sql).append("\n\n");
+    b.append("[초안]\n").append(draft).append("\n\n");
+    b.append("위 소스(와 SQL)를 읽고 [초안] 의 설명 글을 고쳐 써 줘. 첫 줄은 무엇을 하는지 한 줄 요약, 그다음 줄들은 조건 · 처리 순서 · 돌려주는 것을 " +
+             "2~5줄로. @param · @return · @throws 는 이름은 그대로 두고 뒤 설명만 고쳐. @author · @since 줄과 줄 모양(「 * 」)은 [초안] 그대로 둬.");
+    return b.toString();
+  }
+
+  /**
+   * AI 가 쓴 주석을 넣을 모양으로: ``` 를 떼고 /** ~ *&#47; 만 남겨 줄 앞을 「 * 」 로 맞춘다. 주석이 없으면 null.
+   * @author · @since 줄은 AI 가 고쳤든 뺐든 초안 것으로 닫는 줄 앞에 둔다.
+   */
+  public static String docComment(String draft, String answer) {
+    int start = answer.indexOf("/**");
+    int end = start < 0 ? -1 : answer.indexOf("*/", start + 3);
+    if (end < 0) return null;
+    String[] lines = answer.substring(start, end + 2).split("\r?\n");
+    List<String> body = new ArrayList<>();
+    for (int k = 1; k < lines.length - 1; k++) {
+      String l = lines[k].strip();
+      if (l.startsWith("*")) l = l.substring(1);
+      body.add(l.isBlank() ? " *" : " * " + l.strip());
+    }
+    String last = lines.length > 1 ? lines[lines.length - 1].strip() : "*/";
+    String lastText = last.substring(0, last.length() - 2).strip();
+    if (lastText.startsWith("*")) lastText = lastText.substring(1).strip();
+    if (lines.length > 1 && !lastText.isEmpty()) body.add(" * " + lastText);
+    String firstText = lines[0].strip().substring(3).strip();
+    if (lines.length == 1) firstText = firstText.substring(0, firstText.length() - 2).strip();
+    if (!firstText.isEmpty()) body.add(0, " * " + firstText);
+    while (!body.isEmpty() && body.get(body.size() - 1).equals(" *")) body.remove(body.size() - 1);
+    body.removeIf(l -> l.startsWith(" * @author") || l.startsWith(" * @since"));
+    for (String d : draft.split("\r?\n")) {
+      String t = d.strip();
+      if (t.startsWith("* @author") || t.startsWith("* @since")) body.add(" " + t);
+    }
+    boolean words = false;
+    for (String l : body) if (l.length() > 2 && !l.startsWith(" * @")) words = true;
+    if (!words) return null;
+    return "/**\n" + String.join("\n", body) + "\n */";
+  }
+
+  /** 「Swagger 주석」 AI 로 채우기 지시문. */
+  public static final String SWAGGER_SYSTEM =
+    "너는 스프링 컨트롤러의 Swagger(OpenAPI) 설명을 한국어로 쓰는 도우미다. 코드를 읽고 실제로 하는 일을 짧게 쓴다. " +
+    "없는 내용을 지어내지 않는다. 답은 JSON 문자열 배열 하나만 쓴다.";
+
+  /** 칸 이름 · 지금 값 · 소스로 칸마다 채울 글을 묻는다. 답은 칸 수와 같은 JSON 문자열 배열. */
+  public static String swaggerQuestion(List<String> labels, List<String> values, String source) {
+    StringBuilder b = new StringBuilder("[소스]\n").append(source).append("\n\n[칸]\n");
+    for (int k = 0; k < labels.size(); k++) {
+      b.append(k + 1).append(". ").append(labels.get(k)).append(" = ").append(values.get(k)).append('\n');
+    }
+    b.append("\n위 소스를 읽고 칸마다 들어갈 글을 써 줘. 요약은 한 줄 짧게, 설명은 1~3문장, 예시 칸은 그 값의 그럴듯한 예 하나(모르면 빈 글). ")
+     .append("답은 칸 차례대로 ").append(labels.size()).append("개 문자열의 JSON 배열 하나만. 예: [\"사용자 목록 조회\", \"…\"]");
+    return b.toString();
+  }
+
+  /** 답에서 JSON 문자열 배열을 꺼낸다. 수가 count 와 다르거나 배열이 아니면 null. 문자열이 아닌 값은 빈 글. */
+  public static List<String> stringArray(String answer, int count) {
+    int start = answer.indexOf('[');
+    int end = answer.lastIndexOf(']');
+    if (start < 0 || end < start) return null;
+    Object parsed;
+    try {
+      parsed = Json.parse(answer.substring(start, end + 1));
+    }
+    catch (IllegalArgumentException e) {
+      return null;
+    }
+    if (!(parsed instanceof List<?> list) || list.size() != count) return null;
+    List<String> out = new ArrayList<>();
+    for (Object o : list) out.add(o instanceof String str ? str.strip() : "");
+    return out;
+  }
+
   /** 충돌 하나 앞뒤로 같이 보내는 줄 수. */
   public static final int CONFLICT_CONTEXT = 15;
   private static final String CONFLICT_START = "<<<<<<<";

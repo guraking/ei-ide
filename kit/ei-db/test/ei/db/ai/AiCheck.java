@@ -312,6 +312,21 @@ public class AiCheck {
     eq(AiPrompt.looksLikeError("java.lang.NullPointerException\n\tat a.B.c(B.java:3)"), true);
     eq(AiPrompt.looksLikeError("SELECT 1 FROM DUAL"), false);
 
+    // AI 주석: 코드 블록 · 들여쓰기를 벗기고, 빠진 @author · @since 는 초안에서 되살린다. 설명 글이 없으면 null.
+    String draft = "/**\n * 사용자 목록 조회\n *\n * @param id 아이디\n * @author 홍길동\n * @since 2026-12-18\n */";
+    eq(AiPrompt.docComment(draft, "```java\n/**\n   * 사용자 목록을 읽는다.\n   *\n   * @param id 사용자 아이디\n   */\n```"),
+       "/**\n * 사용자 목록을 읽는다.\n *\n * @param id 사용자 아이디\n * @author 홍길동\n * @since 2026-12-18\n */");
+    eq(AiPrompt.docComment("/**\n * x\n */", "답: /** 한 줄 */"), "/**\n * 한 줄\n */");
+    eq(AiPrompt.docComment(draft, "/**\n * 읽는다.\n * @author 누구\n */"), "/**\n * 읽는다.\n * @author 홍길동\n * @since 2026-12-18\n */");
+    eq(AiPrompt.docComment("/**\n * x\n */", "/**\n * @param id x\n */"), null);
+    eq(AiPrompt.docComment("/**\n * x\n */", "주석이 없어요"), null);
+    eq(AiPrompt.docComment("/**\n * x\n */", "/**/"), null);
+    // Swagger 칸 채우기: JSON 배열을 칸 수만큼, 아니면 null.
+    eq(AiPrompt.stringArray("답은 다음과 같습니다.\n[\"목록 조회\", \" 설명 \", 3]", 3), List.of("목록 조회", "설명", ""));
+    eq(AiPrompt.stringArray("[\"a\"]", 2), null);
+    eq(AiPrompt.stringArray("배열 없음", 1), null);
+    eq(AiPrompt.stringArray("[\"a\", ]", 1), null);
+
     System.out.println("AiCheck 통과");
   }
 }

@@ -2,7 +2,9 @@ package ei.db.ai.ide;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
@@ -19,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * 대화 창을 거치지 않고 한 번 묻고 답 글을 받는다(커밋 문구 · 작업대 예제 맞추기). 엔진이 꺼져 있으면 「AI 대화」 창에서 고른 모델로 켠다.
+ * 대화 창을 거치지 않고 한 번 묻고 답 글을 받는다(커밋 문구 · 작업대 예제 맞추기 · 주석 · Swagger · 정규식 · JS 작업대). 엔진이 꺼져 있으면 「AI 대화」 창에서 고른 모델로 켠다.
  * 진행 창의 취소를 누르면 답을 멈춘다. 답은 화면 스레드에서 done 으로, 실패는 알림으로.
  */
 public final class AiIde {
@@ -34,35 +36,7 @@ public final class AiIde {
 
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
-        AtomicBoolean stop = new AtomicBoolean();
-        Thread watcher = Thread.ofVirtual().start(() -> {
-          try {
-            while (!stop.get()) {
-              if (indicator.isCanceled()) stop.set(true);
-              Thread.sleep(CANCEL_POLL_MILLIS);
-            }
-          }
-          catch (InterruptedException e) {
-            // 답을 다 받아 지켜보기를 끝낸다.
-          }
-        });
-        try {
-          AiEngine.Running engine = engine(project, indicator);
-          if (engine == null) return;
-          indicator.setText(EiDbBundle.message("ai.waiting"));
-          String text = AiChat.send(engine.port(), List.of(AiChat.Message.system(system), AiChat.Message.user(user)), false, stop, piece -> {});
-          if (!stop.get()) answer = text.strip();
-        }
-        catch (IOException | RuntimeException e) {
-          Notify.error(project, EiDbBundle.message("ai.failed") + " " + e.getMessage());
-        }
-        catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-        }
-        finally {
-          stop.set(true);
-          watcher.interrupt();
-        }
+        answer = answer(project, indicator, system, user);
       }
 
       @Override
@@ -70,6 +44,61 @@ public final class AiIde {
         if (answer != null && !answer.isEmpty()) done.accept(answer);
       }
     }.queue();
+  }
+
+  /**
+   * 열린 대화상자 안에서 부르는 ask: 진행 창(취소 가능)을 띄우고 답을 기다려 돌려준다. 화면 스레드에서 부른다.
+   * 취소 · 실패(알림을 띄움) · 빈 답이면 null.
+   */
+  public static String askModal(Project project, String title, String system, String user) {
+    String text;
+    try {
+      text = ProgressManager.getInstance().run(new Task.WithResult<String, RuntimeException>(project, title, true) {
+        @Override
+        protected String compute(@NotNull ProgressIndicator indicator) {
+          return answer(project, indicator, system, user);
+        }
+      });
+    }
+    catch (ProcessCanceledException e) {
+      return null;
+    }
+    return text == null || text.isEmpty() ? null : text;
+  }
+
+  /** 엔진을 켜고(꺼져 있으면) 한 번 묻는다. 진행 창 취소면 멈추고 null, 실패는 알리고 null. */
+  private static String answer(Project project, ProgressIndicator indicator, String system, String user) {
+    AtomicBoolean stop = new AtomicBoolean();
+    Thread watcher = Thread.ofVirtual().start(() -> {
+      try {
+        while (!stop.get()) {
+          if (indicator.isCanceled()) stop.set(true);
+          Thread.sleep(CANCEL_POLL_MILLIS);
+        }
+      }
+      catch (InterruptedException e) {
+        // 답을 다 받아 지켜보기를 끝낸다.
+      }
+    });
+    try {
+      AiEngine.Running engine = engine(project, indicator);
+      if (engine == null) return null;
+      indicator.setText(EiDbBundle.message("ai.waiting"));
+      String text = AiChat.send(engine.port(), List.of(AiChat.Message.system(system), AiChat.Message.user(user)), false, stop, piece -> {});
+      return stop.get() ? null : text.strip();
+    }
+    catch (IOException | RuntimeException e) {
+      Notify.error(project, EiDbBundle.message("ai.failed") + " " + e.getMessage());
+      return null;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+    finally {
+      stop.set(true);
+      watcher.interrupt();
+    }
   }
 
   /** 켜진 엔진, 꺼져 있으면 고른 모델로 켠다. 도우미 폴더 · 모델이 없거나 메모리 경고에서 그만두면 알리고 null. */

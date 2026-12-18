@@ -102,6 +102,9 @@ final class RegexBenchDialog extends DialogWrapper {
     private static final Color SUCCESS = JBColor.namedColor("Label.successForeground", new JBColor(0x208A3C, 0x5FB865));
     private static final Color WARNING = JBColor.namedColor("Label.warningForeground", new JBColor(0xA36200, 0xE0A040));
 
+    private final Project project;
+    private final JBTextField aiField = new JBTextField();
+    private final JBLabel aiStatus = new JBLabel();
     private final ComboBox<RegexBench.Flavor> flavorBox = new ComboBox<>(RegexBench.Flavor.values());
     /** 만들기 탭이 켠 줄마다 맞추기 플래그(사용자가 직접 켠 것은 들어가지 않는다). */
     private final Set<RegexBench.Flag> autoMultiline = EnumSet.noneOf(RegexBench.Flag.class);
@@ -154,6 +157,7 @@ final class RegexBenchDialog extends DialogWrapper {
     /** sample 은 시험 글 처음 내용, flavor 가 null 이면 지난번 문법. */
     RegexBenchDialog(Project project, @Nullable RegexBench.Flavor flavor, String sample) {
         super(project, false);
+        this.project = project;
         setModal(false);
         setTitle(BootServersBundle.message("regex.title"));
         getCancelAction().putValue(Action.NAME, BootServersBundle.message("regex.close"));
@@ -192,6 +196,9 @@ final class RegexBenchDialog extends DialogWrapper {
         makeTabs.addTab(BootServersBundle.message("regex.make.ask"), wizard.component());
         makeTabs.addTab(BootServersBundle.message("regex.make.examples"), examples.component());
         makeTabs.addTab(BootServersBundle.message("regex.make.compose"), composer.component());
+        if (MoaAi.available()) {
+            makeTabs.addTab(BootServersBundle.message("regex.make.ai"), aiPanel());
+        }
 
         patternField.setFont(mono);
         patternField.getEmptyText().setText(BootServersBundle.message("regex.pattern.empty"));
@@ -309,6 +316,76 @@ final class RegexBenchDialog extends DialogWrapper {
         };
         scroll.setBorder(JBUI.Borders.empty());
         return scroll;
+    }
+
+    /** 「AI 로 만들기」: 말로 적으면 이 PC 의 AI 가 정규식을 만든다. 시험 글에서 문법 오류 · 0개면 결과를 알려 한 번 더 만들게 한다. */
+    private JComponent aiPanel() {
+        aiField.getEmptyText().setText(BootServersBundle.message("regex.ai.empty"));
+        aiField.addActionListener(e -> aiMake());
+        JButton make = new JButton(BootServersBundle.message("regex.ai.make"));
+        make.addActionListener(e -> aiMake());
+        JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        buttonRow.add(make);
+        JBLabel hint = new JBLabel(BootServersBundle.message("regex.ai.hint"));
+        hint.setForeground(NamedColorUtil.getInactiveTextColor());
+        hint.setAllowAutoWrapping(true);
+        JPanel form = FormBuilder.createFormBuilder()
+                .addLabeledComponent(BootServersBundle.message("regex.ai.want"), aiField)
+                .addComponentToRightColumn(hint)
+                .addComponentToRightColumn(buttonRow)
+                .addComponentToRightColumn(aiStatus)
+                .getPanel();
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBorder(JBUI.Borders.empty(UIUtil.DEFAULT_VGAP, UIUtil.DEFAULT_HGAP));
+        panel.add(form, BorderLayout.NORTH);
+        return panel;
+    }
+
+    private void aiMake() {
+        String want = aiField.getText();
+        if (want.isBlank()) {
+            showAiStatus(BootServersBundle.message("regex.ai.need"), true);
+            return;
+        }
+        String flavor = BootServersBundle.message("regex.flavor." + flavor().name());
+        String sample = sampleArea.getText();
+        String title = BootServersBundle.message("regex.ai.progress");
+        String answer = MoaAi.ask(project, title, MoaAiText.REGEX_SYSTEM, MoaAiText.regexQuestion(want, flavor, sample, null, null));
+        if (answer == null) {
+            // 취소했거나 엔진 오류(알림은 이미 떴다)
+            return;
+        }
+        String pattern = MoaAiText.regex(answer);
+        if (pattern == null) {
+            showAiStatus(BootServersBundle.message("regex.ai.none"), true);
+            return;
+        }
+        String problem = aiProblem(pattern, sample);
+        if (problem != null) {
+            String again = MoaAiText.regex(MoaAi.ask(project, title, MoaAiText.REGEX_SYSTEM, MoaAiText.regexQuestion(want, flavor, sample, pattern, problem)));
+            if (again != null) {
+                pattern = again;
+                problem = aiProblem(pattern, sample);
+            }
+        }
+        use(pattern, false, null);
+        showAiStatus(problem == null ? BootServersBundle.message("regex.ai.done") : BootServersBundle.message("regex.ai.still", problem), problem != null);
+    }
+
+    /** 지금 문법 · 플래그로 시험 글에 돌려 본 결과. 괜찮으면 null. */
+    private @Nullable String aiProblem(String pattern, String sample) {
+        RegexBench.Result r = RegexBench.run(flavor(), pattern, flags(), sample, "", TIMEOUT_MS);
+        String error = switch (r.problem()) {
+            case SYNTAX -> BootServersBundle.message("regex.ai.syntax", r.detail());
+            case TIMEOUT, TOO_DEEP -> BootServersBundle.message("regex.ai.slow");
+            default -> null;
+        };
+        return MoaAiText.regexProblem(error, r.matches().size(), sample.isBlank());
+    }
+
+    private void showAiStatus(String text, boolean warn) {
+        aiStatus.setText(text);
+        aiStatus.setForeground(warn ? WARNING : SUCCESS);
     }
 
     /** 플래그 · 그룹 표 · 바꾸기는 「자세히 보기」 일 때만. 선택은 다음에 열 때도 이어진다. */

@@ -1,6 +1,8 @@
 package local.bootservers.web;
 
 import local.bootservers.BootServersBundle;
+import local.bootservers.MoaAi;
+import local.bootservers.MoaAiText;
 import local.bootservers.ui.DialogSize;
 
 import com.intellij.ide.util.PropertiesComponent;
@@ -40,6 +42,7 @@ import com.intellij.ui.awt.RelativePoint;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBRadioButton;
+import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
@@ -94,6 +97,7 @@ public final class JsBenchDialog extends DialogWrapper {
     private static final int UNDO_LIMIT = 30;
     private static final int COLUMNS_DEBOUNCE_MS = 400;
     private static final int PADDING = 6;
+    private static final int AI_ROWS = 4;
     private static final String JS_NAME = "작업대.js";
     private static final String TS_NAME = "작업대.ts";
     private static final String DATA_NAME = "data.json";
@@ -122,6 +126,8 @@ public final class JsBenchDialog extends DialogWrapper {
     private final JBTextArea description = new JBTextArea();
     private final JsPipelinePanel pipeline = new JsPipelinePanel(this::useGenerated);
     private final JBLabel status = new JBLabel();
+    private final JBTextArea aiWant = new JBTextArea(AI_ROWS, 0);
+    private final JBLabel aiStatus = new JBLabel();
     private final JButton nodeButton = new JButton(BootServersBundle.message("js.node.download"));
     private final JBTextArea output = new JBTextArea();
     private final ComboBox<String> tablePick = new ComboBox<>();
@@ -240,6 +246,11 @@ public final class JsBenchDialog extends DialogWrapper {
         Switch left = new Switch();
         left.add(BootServersBundle.message("js.tab.examples"), examplePanel());
         left.add(BootServersBundle.message("js.tab.pipeline"), pipeline.component());
+        if (MoaAi.available()) {
+            left.add(BootServersBundle.message("js.tab.ai"), aiPanel());
+            // 왼쪽 칸이 좁아도 머리줄 라디오 셋이 한 줄에 들어가게 이름은 짧게, 뜻은 풍선 도움말로
+            left.radios.get(left.radios.size() - 1).setToolTipText(BootServersBundle.message("js.tab.ai.tip"));
+        }
 
         OnePixelSplitter codeAndData = splitter(true, CODE_SPLIT, "codeSplit",
                 column(label(BootServersBundle.message("js.code")), languageRow, code),
@@ -321,6 +332,60 @@ public final class JsBenchDialog extends DialogWrapper {
         panel.add(description, BorderLayout.SOUTH);
         panel.setBorder(JBUI.Borders.empty(PADDING));
         return panel;
+    }
+
+    /** 「AI 로 만들기」: 할 일을 말로 적으면 이 PC 의 AI 가 입력 데이터 칼럼을 보고 코드를 써서 바로 돌린다. */
+    private JComponent aiPanel() {
+        aiWant.setLineWrap(true);
+        aiWant.setWrapStyleWord(true);
+        aiWant.getEmptyText().setText(BootServersBundle.message("js.ai.empty"));
+        JButton make = new JButton(BootServersBundle.message("js.ai.make"));
+        make.addActionListener(e -> aiMake());
+        JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        buttonRow.add(make);
+        JBTextArea hint = new JBTextArea(BootServersBundle.message("js.ai.hint"));
+        hint.setEditable(false);
+        hint.setFont(JBFont.label());
+        hint.setForeground(UIUtil.getContextHelpForeground());
+        hint.setLineWrap(true);
+        hint.setWrapStyleWord(true);
+        hint.setOpaque(false);
+        JPanel form = FormBuilder.createFormBuilder()
+                .addLabeledComponent(BootServersBundle.message("js.ai.want"), new JBScrollPane(aiWant), true)
+                .addComponent(buttonRow)
+                .addComponent(aiStatus)
+                .addComponent(hint)
+                .getPanel();
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(form, BorderLayout.NORTH);
+        panel.setBorder(JBUI.Borders.empty(PADDING));
+        return panel;
+    }
+
+    private void aiMake() {
+        String want = aiWant.getText();
+        if (want.isBlank()) {
+            showAiStatus(BootServersBundle.message("js.ai.need"), true);
+            return;
+        }
+        String question = MoaAiText.jsQuestion(want, tsButton.isSelected(), JsBench.columns(dataText()), dataText());
+        String answer = MoaAi.ask(project, BootServersBundle.message("js.ai.progress"), MoaAiText.JS_SYSTEM, question);
+        if (answer == null) {
+            // 취소했거나 엔진 오류(알림은 이미 떴다)
+            return;
+        }
+        String generated = MoaAiText.code(answer);
+        if (generated == null) {
+            showAiStatus(BootServersBundle.message("js.ai.none"), true);
+            return;
+        }
+        useGenerated(generated);
+        showAiStatus(BootServersBundle.message("js.ai.done"), false);
+    }
+
+    private void showAiStatus(String text, boolean error) {
+        aiStatus.setForeground(error ? ERROR : UIUtil.getContextHelpForeground());
+        aiStatus.setText(text);
     }
 
     /** 찾기: 묶음 · 제목 · 설명 · 코드에 띄어 쓴 낱말을 모두 담은 예제만 남긴다(대소문자 무시). */
