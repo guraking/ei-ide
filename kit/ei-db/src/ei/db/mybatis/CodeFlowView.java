@@ -249,6 +249,11 @@ public final class CodeFlowView {
       return seen;
     }
 
+    /** 보이는 결과의 맨 위 마디. 비었으면 null. */
+    @Nullable CodeFlow.Item root() {
+      return getModel().getRoot() instanceof DefaultMutableTreeNode n && n.getUserObject() instanceof CodeFlow.Item item ? item : null;
+    }
+
     /** 맨 위 마디만 펼친다. 그 아래는 건드리지 않는다. */
     void expandList() {
       if (getModel().getRoot() instanceof DefaultMutableTreeNode root) expandPath(new TreePath(root.getPath()));
@@ -377,7 +382,13 @@ public final class CodeFlowView {
       });
 
       JPanel top = new JPanel(new BorderLayout(JBUI.scale(6), 0));
-      top.add(button(EiDbBundle.message("codeflow.query"), this::load), BorderLayout.WEST);
+      JPanel buttons = new JPanel(new BorderLayout(JBUI.scale(6), 0));
+      buttons.add(button(EiDbBundle.message("codeflow.query"), this::load), BorderLayout.WEST);
+      JButton ai = new JButton(EiDbBundle.message("codeflow.ai.button"), AllIcons.Actions.Lightning);
+      ai.setToolTipText(EiDbBundle.message("codeflow.ai.tip"));
+      ai.addActionListener(e -> CodeFlowAi.summarize(project, tree.root()));
+      buttons.add(ai, BorderLayout.EAST);
+      top.add(buttons, BorderLayout.WEST);
       top.add(filter, BorderLayout.CENTER);
       top.add(treeButtons(tree), BorderLayout.EAST);
       add(topRow(top), BorderLayout.NORTH);

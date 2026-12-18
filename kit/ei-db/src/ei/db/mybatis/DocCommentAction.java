@@ -10,6 +10,7 @@ import com.intellij.openapi.application.ex.ApplicationUtil;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.RangeMarker;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
@@ -46,6 +47,8 @@ import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.Meta;
 import ei.db.Notify;
+import ei.db.ai.AiPrompt;
+import ei.db.ai.ide.AiIde;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -86,10 +89,12 @@ public final class DocCommentAction extends AnAction {
   private static final String REQUEST_MAPPING = "RequestMapping";
   private static final String MAPPING_SUFFIX = "Mapping";
   private static final Pattern HTTP_METHOD = Pattern.compile("\\b(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\\b");
+  /** 「AI 로 주석 만들기」 가 보내는 소스 길이(글자). 길면 엔진 글 칸을 다 먹는다. */
+  private static final int AI_SOURCE_LIMIT = 12_000;
 
   /** 자바 쪽 재료. offset · stamp 는 넣을 자리와 그때의 문서 판(바뀌었으면 넣지 않는다). */
   private record Target(DocComment.Method method, String className, int start, int end,
-                        String indent, boolean replace, long stamp, Path dir) {}
+                        String indent, boolean replace, long stamp, Path dir, String source) {}
 
   /** DB 에서 읽은 표 · 칼럼 주석과, 읽지 못했으면 그 이유. */
   private record DbComments(Map<String, String> tables, Map<String, String> columns, String problem) {}
@@ -104,6 +109,28 @@ public final class DocCommentAction extends AnAction {
     boolean ok = editor != null && e.getProject() != null && file != null
         && (isMapperXml(file, editor) || ownerAt(file, editor.getCaretModel().getOffset()) != null);
     e.getPresentation().setEnabledAndVisible(ok);
+  }
+
+  /** 편집기 우클릭 Moa ▸ 「AI 로 주석 만들기」: 자바 메서드 · 클래스만(매퍼 XML 아이디 주석은 「주석 만들기」 그대로). */
+  public static final class Ai extends AnAction {
+    @Override
+    public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
+
+    @Override
+    public void update(@NotNull AnActionEvent e) {
+      Editor editor = e.getData(CommonDataKeys.EDITOR);
+      PsiFile file = e.getData(CommonDataKeys.PSI_FILE);
+      e.getPresentation().setEnabledAndVisible(editor != null && e.getProject() != null && file != null
+                                               && ownerAt(file, editor.getCaretModel().getOffset()) != null);
+    }
+
+    @Override
+    public void actionPerformed(@NotNull AnActionEvent e) {
+      Project project = e.getProject();
+      Editor editor = e.getData(CommonDataKeys.EDITOR);
+      PsiFile file = e.getData(CommonDataKeys.PSI_FILE);
+      if (project != null && editor != null && file != null) javaComment(project, editor, file, true);
+    }
   }
 
   private static boolean isMapperXml(PsiFile file, Editor editor) {
@@ -132,6 +159,11 @@ public final class DocCommentAction extends AnAction {
       sqlIds(project, editor.getDocument(), file);
       return;
     }
+    javaComment(project, editor, file, false);
+  }
+
+  /** 자바 메서드 · 클래스 주석. ai 면 만든 초안을 AI 가 소스를 읽고 고쳐 쓰고, 미리 보기 창에서 고친 뒤 넣는다. */
+  private static void javaComment(Project project, Editor editor, PsiFile file, boolean ai) {
     if (DumbService.isDumb(project)) {
       Notify.warning(project, EiDbBundle.message("doccomment.dumb"));
       return;
@@ -171,14 +203,44 @@ public final class DocCommentAction extends AnAction {
     String text = t.method() == null
         ? DocComment.forClass(t.className(), dict, tail)
         : DocComment.forMethod(t.method(), dict, db == null ? Map.of() : db.tables(), db == null ? Map.of() : db.columns(), tail);
+    if (!ai) {
+      place(project, editor, file, t, text, db, null);
+      return;
+    }
+    // AI 를 기다리는 동안 사용자가 다른 곳을 고쳐도 넣을 자리를 따라가게 한다
+    RangeMarker marker = editor.getDocument().createRangeMarker(t.start(), t.end());
+    List<String> sqls = new ArrayList<>();
+    if (t.method() != null) for (DocComment.Sql q : t.method().sqls()) sqls.add(q.label() + "\n" + q.text());
+    String title = EiDbBundle.message("doccomment.ai.title");
+    AiIde.ask(project, EiDbBundle.message("doccomment.ai.progress"), AiPrompt.DOC_SYSTEM, AiPrompt.docQuestion(text, t.source(), sqls), answer -> {
+      String comment = AiPrompt.docComment(text, answer);
+      if (comment == null) {
+        Notify.warning(project, EiDbBundle.message("doccomment.ai.bad"));
+        marker.dispose();
+        return;
+      }
+      String edited = Messages.showMultilineInputDialog(project, EiDbBundle.message("doccomment.ai.preview"), title, comment, null, null);
+      if (edited != null && !edited.isBlank()) place(project, editor, file, t, edited.strip(), db, marker);
+      marker.dispose();
+    });
+  }
+
+  /**
+   * 만든 주석을 대상 자리에 넣는다. marker 가 없으면 그사이 문서가 바뀌었을 때 넣지 않고 알린다.
+   * marker 가 있으면(AI) 그 자리를 따라가고, 자리가 지워졌으면 알린다.
+   */
+  private static void place(Project project, Editor editor, PsiFile file, Target t, String text, @Nullable DbComments db,
+                            @Nullable RangeMarker marker) {
     Document document = editor.getDocument();
-    if (document.getModificationStamp() != t.stamp()) {
+    if (marker == null ? document.getModificationStamp() != t.stamp() : !marker.isValid()) {
       Notify.warning(project, EiDbBundle.message("doccomment.changed"));
       return;
     }
+    int start = marker == null ? t.start() : marker.getStartOffset();
+    int end = marker == null ? t.end() : marker.getEndOffset();
     String placed = text.replace("\n", "\n" + t.indent()) + (t.replace() ? "" : "\n" + t.indent());
     WriteCommandAction.writeCommandAction(project, file).withName(EiDbBundle.message("doccomment.title"))
-        .run(() -> document.replaceString(t.start(), t.end(), placed));
+        .run(() -> document.replaceString(start, end, placed));
     if (db != null && db.problem() != null) Notify.info(project, db.problem());
   }
 
@@ -225,7 +287,9 @@ public final class DocCommentAction extends AnAction {
       }
     }
     DocComment.Method method = owner instanceof PsiMethod m ? method(project, m) : null;
-    return new Target(method, owner.getName(), start, end, indent, old != null, document.getModificationStamp(), dir);
+    String source = owner.getText();
+    if (source.length() > AI_SOURCE_LIMIT) source = source.substring(0, AI_SOURCE_LIMIT) + "\n…(길어서 줄임)";
+    return new Target(method, owner.getName(), start, end, indent, old != null, document.getModificationStamp(), dir, source);
   }
 
   private static DocComment.Method method(Project project, PsiMethod m) {

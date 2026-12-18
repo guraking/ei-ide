@@ -14,6 +14,7 @@ import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.IndexNotReadyException;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.util.ThrowableComputable;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
@@ -97,7 +98,10 @@ public final class SwaggerDocAction extends AnAction {
    * summary(@Tag 는 name) · description 글자 상수(없으면 null)로, 확인 창에 먼저 채운다.
    */
   private record Target(boolean method, String name, String docLine, String oldFirst, String oldDescription, List<ParamInfo> params, DocComment.Param body, String bodyType,
-                        String responseType, int start, int end, String indent, boolean replace, long stamp, boolean library) {}
+                        String responseType, int start, int end, String indent, boolean replace, long stamp, boolean library, String source) {}
+
+  /** 「AI 로 채우기」 가 보내는 소스 길이(글자). */
+  private static final int AI_SOURCE_LIMIT = 12_000;
 
   @Override
   public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
@@ -195,7 +199,7 @@ public final class SwaggerDocAction extends AnAction {
     }
     if (t.body() != null) rows.add(new SwaggerDocDialog.Row(EiDbBundle.message("swaggerdoc.row.body"), SwaggerDoc.bodyDescription(t.body(), d), false));
     rows.add(new SwaggerDocDialog.Row(EiDbBundle.message("swaggerdoc.row.response"), SwaggerDoc.responseDescription(t.name(), d), false));
-    SwaggerDocDialog dialog = new SwaggerDocDialog(project, title, rows);
+    SwaggerDocDialog dialog = new SwaggerDocDialog(project, title, rows, t.source());
     if (!dialog.showAndGet()) return null;
     List<String> v = dialog.values();
     int i = 0;
@@ -216,7 +220,7 @@ public final class SwaggerDocAction extends AnAction {
     String name = orElse(t.oldFirst(), SwaggerDoc.tagName(t.docLine(), t.name(), d));
     SwaggerDocDialog dialog = new SwaggerDocDialog(project, title, List.of(
         new SwaggerDocDialog.Row(EiDbBundle.message("swaggerdoc.row.tag.name"), name, true),
-        new SwaggerDocDialog.Row(EiDbBundle.message("swaggerdoc.row.description"), orElse(t.oldDescription(), SwaggerDoc.tagDescription(name)), false)));
+        new SwaggerDocDialog.Row(EiDbBundle.message("swaggerdoc.row.description"), orElse(t.oldDescription(), SwaggerDoc.tagDescription(name)), false)), t.source());
     if (!dialog.showAndGet()) return null;
     return SwaggerDoc.tag(dialog.values().get(0), dialog.values().get(1));
   }
@@ -283,7 +287,7 @@ public final class SwaggerDocAction extends AnAction {
       responseType = rt == null ? null : schemaClass(rt);
     }
     return new Target(method, owner.getName(), docLine(owner.getDocComment()), literal(old, method ? "summary" : "name"), literal(old, "description"), params, body, bodyType, responseType,
-        start, end, indent, old != null, document.getModificationStamp(), library);
+        start, end, indent, old != null, document.getModificationStamp(), library, StringUtil.first(owner.getText(), AI_SOURCE_LIMIT, true));
   }
 
   private static @Nullable PsiAnnotation annotation(PsiAnnotation[] annotations, String shortName) {

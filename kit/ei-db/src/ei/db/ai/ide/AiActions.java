@@ -3,6 +3,7 @@ package ei.db.ai.ide;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
+import com.intellij.openapi.actionSystem.DataKey;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.DumbAwareAction;
@@ -13,9 +14,11 @@ import ei.db.EiDbBundle;
 import ei.db.ai.AiPrompt;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 /**
  * 편집기 · 콘솔 우클릭 Moa ▸ 의 AI 항목: 고른 코드 물어보기, 고른 글(오류 · 코드) 설명, 충돌 설명.
- * 답은 「AI 대화」 창에서 받는다.
+ * 답은 「AI 대화」 창에서 받는다. OneShot 은 다른 플러그인이 답을 바로 받는 길이다.
  */
 public final class AiActions {
   private AiActions() {}
@@ -93,6 +96,37 @@ public final class AiActions {
       if (hunks.isEmpty()) return;
       AiChatWindow.send(project, EiDbBundle.message("ai.shown.conflict", name), AiPrompt.CONFLICT_QUESTION,
                         "[충돌 파일: " + name + "]\n" + hunks);
+    }
+  }
+
+  /**
+   * 서버 창 플러그인(정규식 · JS 작업대)이 이 플러그인 클래스를 모른 채 AI 에 한 번 묻는 길. 메뉴에는 없다.
+   * 부르는 쪽은 아래 이름의 데이터 키로 진행 창 제목 · 지시문 · 보낼 글 · 답 받을 칸을 넘기고, 화면 스레드에서 이 동작을 부른다.
+   * 답(취소 · 실패면 null)은 진행 창이 닫힌 뒤 답 칸에 들어 있다.
+   */
+  public static final class OneShot extends DumbAwareAction {
+    public static final DataKey<String> TITLE = DataKey.create("moa.ai.title");
+    public static final DataKey<String> SYSTEM = DataKey.create("moa.ai.system");
+    public static final DataKey<String> USER = DataKey.create("moa.ai.user");
+    public static final DataKey<AtomicReference<String>> ANSWER = DataKey.create("moa.ai.answer");
+
+    @Override
+    public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.EDT; }
+
+    @Override
+    public void update(@NotNull AnActionEvent e) {
+      e.getPresentation().setEnabledAndVisible(e.getProject() != null && e.getData(USER) != null && e.getData(ANSWER) != null);
+    }
+
+    @Override
+    public void actionPerformed(@NotNull AnActionEvent e) {
+      Project project = e.getProject();
+      String user = e.getData(USER);
+      AtomicReference<String> answer = e.getData(ANSWER);
+      if (project == null || user == null || answer == null) return;
+      String title = e.getData(TITLE);
+      String system = e.getData(SYSTEM);
+      answer.set(AiIde.askModal(project, title == null ? EiDbBundle.message("ai.waiting") : title, system == null ? "" : system, user));
     }
   }
 

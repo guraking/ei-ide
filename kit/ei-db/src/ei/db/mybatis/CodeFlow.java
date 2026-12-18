@@ -572,6 +572,9 @@ final class CodeFlow {
 
     PsiNav(SmartPsiElementPointer<? extends PsiElement> pointer) { this.pointer = pointer; }
 
+    /** 가리키는 요소. 지워졌으면 null. 읽기 접근 안에서 부른다. */
+    @Nullable PsiElement element() { return pointer.getElement(); }
+
     @Override
     public void navigate(boolean requestFocus) {
       PsiElement e = pointer.getElement();

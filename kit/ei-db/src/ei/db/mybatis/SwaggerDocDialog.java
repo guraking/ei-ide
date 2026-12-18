@@ -7,12 +7,18 @@ import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.FormBuilder;
 import ei.db.EiDbBundle;
+import ei.db.Notify;
+import ei.db.ai.AiPrompt;
+import ei.db.ai.ide.AiIde;
 import ei.db.gen.Ui;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import javax.swing.Action;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import java.awt.Dimension;
+import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,11 +35,16 @@ final class SwaggerDocDialog extends DialogWrapper {
   /** 줄이 많을 때 창 높이가 화면 높이에서 차지할 수 있는 최대 비율. 넘으면 굴린다. */
   private static final double MAX_HEIGHT_RATIO = 0.8;
 
+  private final Project project;
+  /** 「AI 로 채우기」 에 보낼 메서드 · 클래스 소스. null 이면 단추를 두지 않는다. */
+  private final @Nullable String source;
   private final List<Row> rows;
   private final List<JBTextField> fields = new ArrayList<>();
 
-  SwaggerDocDialog(Project project, String title, List<Row> rows) {
+  SwaggerDocDialog(Project project, String title, List<Row> rows, @Nullable String source) {
     super(project);
+    this.project = project;
+    this.source = source;
     this.rows = rows;
     for (Row r : rows) fields.add(new JBTextField(r.value()));
     setTitle(title);
@@ -64,6 +75,34 @@ final class SwaggerDocDialog extends DialogWrapper {
     for (int i = 0; i < rows.size(); i++) form.addLabeledComponent(rows.get(i).label(), fields.get(i));
     JPanel panel = form.addComponentFillVertically(new JPanel(), 0).getPanel();
     return ScrollPaneFactory.createScrollPane(panel, true);
+  }
+
+  @Override
+  protected Action @NotNull [] createLeftSideActions() {
+    if (source == null) return new Action[0];
+    return new Action[]{new DialogWrapperAction(EiDbBundle.message("swaggerdoc.ai.fill")) {
+      @Override
+      protected void doAction(ActionEvent e) { aiFill(); }
+    }};
+  }
+
+  /** AI 가 소스를 읽고 칸마다 글을 쓴다. 빈 답인 칸은 그대로 둔다. 넣기 전에 사용자가 고칠 수 있다. */
+  private void aiFill() {
+    List<String> labels = new ArrayList<>();
+    for (Row r : rows) labels.add(r.label());
+    List<String> now = new ArrayList<>();
+    for (JBTextField f : fields) now.add(f.getText().trim());
+    String answer = AiIde.askModal(project, EiDbBundle.message("swaggerdoc.ai.progress"), AiPrompt.SWAGGER_SYSTEM,
+                                   AiPrompt.swaggerQuestion(labels, now, source));
+    if (answer == null) return;
+    List<String> values = AiPrompt.stringArray(answer, rows.size());
+    if (values == null) {
+      Notify.warning(project, EiDbBundle.message("swaggerdoc.ai.bad"));
+      return;
+    }
+    for (int k = 0; k < values.size(); k++) {
+      if (!values.get(k).isEmpty()) fields.get(k).setText(values.get(k));
+    }
   }
 
   @Override
