@@ -3,11 +3,18 @@ package local.bootservers.excel;
 import local.bootservers.excel.ExcelSpec.Col;
 import local.bootservers.excel.ExcelSpec.ColType;
 import local.bootservers.excel.ExcelSpec.Format;
+import local.bootservers.excel.ExcelSpec.Mode;
+import local.bootservers.excel.ExcelSpec.Output;
 import local.bootservers.excel.ExcelSpec.Result;
 import local.bootservers.excel.ExcelSpec.Sheet;
 import local.bootservers.excel.ExcelSpec.Spec;
+import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Width;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -44,23 +51,55 @@ public final class ExcelGen {
         check(spec);
         List<GenFile> out = new ArrayList<>();
         String base = spec.sheets().get(0).dto();
-        if (spec.download()) {
-            out.add(new GenFile(base + "Excel.java", download(spec, base + "Excel")));
-            if (spec.controller()) {
-                out.add(new GenFile(base + "ExcelController.java", downloadController(spec, base)));
+        if (spec.style() == Style.PLAIN) {
+            if (spec.download()) {
+                out.add(new GenFile(base + "Excel.java", download(spec, base + "Excel")));
+            }
+            if (spec.upload()) {
+                out.add(new GenFile(base + "Upload.java", upload(spec, base + "Upload")));
             }
         } else {
-            out.add(new GenFile(base + "Upload.java", upload(spec, base + "Upload")));
-            if (spec.controller()) {
-                out.add(new GenFile(base + "UploadController.java", uploadController(spec, base)));
+            out.add(new GenFile("ExcelUtil.java", library("ExcelUtil")));
+            if (spec.style() == Style.UTIL) {
+                out.add(new GenFile(base + "ExcelColumns.java", utilColumns(spec, base)));
+            } else {
+                out.add(new GenFile("ExcelColumn.java", library("ExcelColumn")));
+                out.add(new GenFile("ExcelColumnReader.java", library("ExcelColumnReader")));
             }
         }
-        if (spec.dto()) {
+        if (spec.controller()) {
+            out.add(new GenFile(controllerName(spec, base) + ".java", spec.style() == Style.PLAIN ? controller(spec, base) : utilController(spec, base)));
+        }
+        if (spec.service()) {
+            out.add(new GenFile(base + "Service.java", service(spec, base)));
+            out.add(new GenFile(base + "Mapper.java", mapper(spec, base)));
+        }
+        if (spec.dto() || spec.style() == Style.ANNOTATION) {
             for (Sheet s : spec.sheets()) {
-                out.add(new GenFile(s.dto() + ".java", dto(s)));
+                out.add(new GenFile(s.dto() + ".java", dto(spec, s)));
             }
+        }
+        if (spec.front()) {
+            out.add(new GenFile(lower(base) + "Excel.js", front(spec, base)));
         }
         return out;
+    }
+
+    /** 다운로드만이면 PartExcelController, 업로드만이면 PartUploadController, 통합이면 PartExcelController. */
+    static String controllerName(Spec spec, String base) {
+        return base + (spec.mode() == Mode.UPLOAD ? "UploadController" : "ExcelController");
+    }
+
+    /** 공통 ExcelUtil · 어노테이션 방식 파일(고정 글, resources/excelbench/lib). */
+    static String library(String name) {
+        try (InputStream in = ExcelGen.class.getResourceAsStream("/excelbench/lib/" + name + ".java.txt")) {
+            if (in == null) {
+                throw new IllegalStateException("엑셀 작업대 파일이 없습니다: " + name);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     // ---------------------------------------------------------------- 확인
@@ -122,7 +161,11 @@ public final class ExcelGen {
             if (d.format() == Format.SXSSF && d.window() < 1) {
                 throw new IllegalArgumentException("SXSSF 메모리 행 수는 1 이상이어야 합니다.");
             }
-        } else {
+            if (!d.list() && !d.template()) {
+                throw new IllegalArgumentException("다운로드에서 「목록 다운로드」 · 「빈 양식 다운로드」 중 하나 이상 고르세요.");
+            }
+        }
+        if (spec.upload()) {
             ExcelSpec.Upload u = spec.up();
             if (u.headerRow() < 1) {
                 throw new IllegalArgumentException("헤더 행 번호는 1 이상이어야 합니다.");
@@ -130,7 +173,76 @@ public final class ExcelGen {
             if (u.maxRows() < 0 || u.maxErrors() < 0 || u.maxFileMb() < 0) {
                 throw new IllegalArgumentException("최대 행 수 · 최대 에러 수 · 최대 파일 크기는 0(제한 없음) 이상이어야 합니다.");
             }
+            if (u.crossCheck() && crossFields(spec).isEmpty()) {
+                Sheet first = spec.sheets().get(0);
+                throw new IllegalArgumentException("「시트끼리 대조」 는 둘째 시트부터 「" + first.name().strip() + "」 시트 첫 컬럼과 같은 필드("
+                        + first.cols().get(0).field() + ")가 있어야 합니다.");
+            }
         }
+        if (spec.mode() == Mode.BOTH && spec.down().format() == Format.CSV) {
+            throw new IllegalArgumentException("업로드는 엑셀 파일(.xlsx)을 읽습니다. 통합에서는 XSSF · SXSSF 를 고르세요.");
+        }
+        if (spec.style() != Style.PLAIN) {
+            List<String> unsupported = new ArrayList<>();
+            if (spec.download()) {
+                ExcelSpec.Download d = spec.down();
+                if (d.format() == Format.CSV) {
+                    unsupported.add("CSV");
+                }
+                if (d.sumRow()) {
+                    unsupported.add("합계 행");
+                }
+                if (d.overflow()) {
+                    unsupported.add("행이 넘치면 다음 시트");
+                }
+                if (!d.splitField().isBlank()) {
+                    unsupported.add("값마다 시트 나누기");
+                }
+                for (Sheet s : spec.sheets()) {
+                    if (twoRow(s)) {
+                        unsupported.add("두 줄 헤더(윗줄 헤더)");
+                        break;
+                    }
+                }
+                for (Sheet s : spec.sheets()) {
+                    if (hasMerge(s)) {
+                        unsupported.add("같은 값 병합");
+                        break;
+                    }
+                }
+            }
+            if (spec.upload() && spec.up().crossCheck()) {
+                unsupported.add("시트끼리 대조");
+            }
+            if (!unsupported.isEmpty()) {
+                throw new IllegalArgumentException("「" + spec.style().label + "」 방식은 " + String.join(" · ", unsupported)
+                        + " 을 만들지 않습니다. 끄거나 「" + Style.PLAIN.label + "」 를 고르세요.");
+            }
+        }
+    }
+
+    private static boolean hasMerge(Sheet s) {
+        for (Col c : s.cols()) {
+            if (c.merge()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 시트끼리 대조할 컬럼: 둘째 시트부터, 첫 시트 첫 컬럼과 필드 이름이 같은 컬럼(시트 번호, 컬럼 번호). */
+    private static List<int[]> crossFields(Spec spec) {
+        List<int[]> out = new ArrayList<>();
+        String key = spec.sheets().get(0).cols().get(0).field();
+        for (int i = 1; i < spec.sheets().size(); i++) {
+            List<Col> cols = spec.sheets().get(i).cols();
+            for (int c = 0; c < cols.size(); c++) {
+                if (cols.get(c).field().equals(key)) {
+                    out.add(new int[]{i, c});
+                }
+            }
+        }
+        return out;
     }
 
     private static Col find(Sheet s, String field) {
@@ -250,7 +362,12 @@ public final class ExcelGen {
         im.add("java.util.List");
 
         b.append("public class ").append(cls).append(" {\n\n");
-        b.append(I1).append("private static final String FILE_NAME = ").append(quote(d.fileName().strip() + ext)).append(";\n");
+        if (d.list()) {
+            b.append(I1).append("private static final String FILE_NAME = ").append(quote(d.fileName().strip() + ext)).append(";\n");
+        }
+        if (d.template()) {
+            b.append(I1).append("private static final String TEMPLATE_NAME = ").append(quote(d.fileName().strip() + "_양식" + ext)).append(";\n");
+        }
         b.append(I1).append("private static final String CONTENT_TYPE = ").append(quote(csv ? CSV_TYPE : XLSX_TYPE)).append(";\n");
         if (d.format() == Format.SXSSF) {
             b.append(I1).append("private static final int WINDOW_ROWS = ").append(d.window()).append(";\n");
@@ -278,7 +395,7 @@ public final class ExcelGen {
 
         String params = params(spec);
         String args = args(spec);
-        switch (d.output()) {
+        if (d.list()) switch (d.output()) {
             case RESPONSE -> {
                 im.add(SERVLET);
                 im.add("java.net.URLEncoder");
@@ -319,6 +436,28 @@ public final class ExcelGen {
                 b.append(I2).append("return file;\n");
                 b.append(I1).append("}\n\n");
             }
+        }
+        if (d.template()) {
+            im.add("java.io.ByteArrayOutputStream");
+            im.add("java.nio.charset.StandardCharsets");
+            im.add("org.springframework.http.ContentDisposition");
+            im.add("org.springframework.http.HttpHeaders");
+            im.add("org.springframework.http.MediaType");
+            im.add("org.springframework.http.ResponseEntity");
+            StringBuilder empty = new StringBuilder();
+            for (Sheet ignored : spec.sheets()) {
+                empty.append(empty.isEmpty() ? "" : ", ").append("List.of()");
+            }
+            b.append(I1).append("/** 업로드용 빈 양식: 헤더만 있는 파일. */\n");
+            b.append(I1).append("public static ResponseEntity<byte[]> template() throws IOException {\n");
+            b.append(I2).append("ByteArrayOutputStream out = new ByteArrayOutputStream();\n");
+            b.append(I2).append("write(out, ").append(empty).append(");\n");
+            b.append(I2).append("ContentDisposition disposition = ContentDisposition.attachment().filename(TEMPLATE_NAME, StandardCharsets.UTF_8).build();\n");
+            b.append(I2).append("return ResponseEntity.ok()\n");
+            b.append(I4).append(".header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())\n");
+            b.append(I4).append(".contentType(MediaType.parseMediaType(CONTENT_TYPE))\n");
+            b.append(I4).append(".body(out.toByteArray());\n");
+            b.append(I1).append("}\n\n");
         }
         if (csv) {
             csvBody(spec.sheets().get(0), b, im);
@@ -801,65 +940,669 @@ public final class ExcelGen {
         b.append(I1).append("}\n");
     }
 
-    private static String downloadController(Spec spec, String base) {
-        Set<String> im = new TreeSet<>();
-        ExcelSpec.Download d = spec.down();
+    // ---------------------------------------------------------------- 컨트롤러
+
+    private static String path(Spec spec, String base) {
+        return quote(spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip());
+    }
+
+    private static boolean exportFolder(Spec spec) {
+        return spec.download() && spec.down().list() && spec.down().output() == Output.FILE;
+    }
+
+    /** 컨트롤러 머리: 클래스 선언 · 서비스 필드 · 생성자(파일로 저장이면 저장 폴더도). */
+    private static void controllerHead(Spec spec, String base, Set<String> im, StringBuilder b) {
         String svc = base + "Service";
         String var = lower(svc);
-        im.add("java.io.IOException");
-        im.add("org.springframework.web.bind.annotation.GetMapping");
+        String name = controllerName(spec, base);
         im.add("org.springframework.web.bind.annotation.RequestMapping");
         im.add("org.springframework.web.bind.annotation.RestController");
-        StringBuilder b = new StringBuilder();
         b.append("@RestController\n");
-        b.append("@RequestMapping(").append(quote(spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip())).append(")\n");
-        b.append("public class ").append(base).append("ExcelController {\n\n");
-        b.append(I1).append("private final ").append(svc).append(' ').append(var).append(";\n\n");
-        b.append(I1).append("public ").append(base).append("ExcelController(").append(svc).append(' ').append(var).append(") {\n");
-        b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
-        b.append(I1).append("}\n\n");
-        StringBuilder call = new StringBuilder();
-        for (Sheet s : spec.sheets()) {
-            call.append(call.isEmpty() ? "" : ", ").append(var).append(".find").append(s.dto()).append("ExcelList()");
-        }
-        String cls = base + "Excel";
-        b.append(I1).append("/** 엑셀 다운로드 */\n");
-        switch (d.output()) {
-            case RESPONSE -> {
-                im.add(SERVLET);
-                b.append(I1).append("@GetMapping(\"/excel\")\n");
-                b.append(I1).append("public void download(HttpServletResponse response) throws IOException {\n");
-                b.append(I2).append(cls).append(".download(response, ").append(call).append(");\n");
-            }
-            case RESPONSE_ENTITY -> {
-                im.add("org.springframework.http.ResponseEntity");
-                b.append(I1).append("@GetMapping(\"/excel\")\n");
-                b.append(I1).append("public ResponseEntity<byte[]> download() throws IOException {\n");
-                b.append(I2).append("return ").append(cls).append(".download(").append(call).append(");\n");
-            }
-            case FILE -> {
-                im.add("java.nio.file.Path");
-                im.add("org.springframework.beans.factory.annotation.Value");
-                b.setLength(0);
-                b.append("@RestController\n");
-                b.append("@RequestMapping(").append(quote(spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip())).append(")\n");
-                b.append("public class ").append(base).append("ExcelController {\n\n");
-                b.append(I1).append("private final ").append(svc).append(' ').append(var).append(";\n");
-                b.append(I1).append("private final Path exportFolder;\n\n");
-                b.append(I1).append("public ").append(base).append("ExcelController(").append(svc).append(' ').append(var)
-                        .append(", @Value(\"${excel.export-folder}\") Path exportFolder) {\n");
-                b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
-                b.append(I2).append("this.exportFolder = exportFolder;\n");
-                b.append(I1).append("}\n\n");
-                b.append(I1).append("/** 엑셀 파일 만들기 (서버 폴더에 저장하고 파일 이름을 돌려준다) */\n");
-                b.append(I1).append("@GetMapping(\"/excel/export\")\n");
-                b.append(I1).append("public String export() throws IOException {\n");
-                b.append(I2).append("return ").append(cls).append(".save(exportFolder, ").append(call).append(").getFileName().toString();\n");
-            }
+        b.append("@RequestMapping(").append(path(spec, base)).append(")\n");
+        b.append("public class ").append(name).append(" {\n\n");
+        b.append(I1).append("private final ").append(svc).append(' ').append(var).append(";\n");
+        if (exportFolder(spec)) {
+            im.add("java.nio.file.Path");
+            im.add("org.springframework.beans.factory.annotation.Value");
+            b.append(I1).append("private final Path exportFolder;\n\n");
+            b.append(I1).append("public ").append(name).append('(').append(svc).append(' ').append(var)
+                    .append(", @Value(\"${excel.export-folder}\") Path exportFolder) {\n");
+            b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
+            b.append(I2).append("this.exportFolder = exportFolder;\n");
+        } else {
+            b.append('\n');
+            b.append(I1).append("public ").append(name).append('(').append(svc).append(' ').append(var).append(") {\n");
+            b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
         }
         b.append(I1).append("}\n");
+    }
+
+    /** DTO 마다 클래스 방식 컨트롤러: 다운로드 · 업로드 중 고른 엔드포인트만. */
+    private static String controller(Spec spec, String base) {
+        Set<String> im = new TreeSet<>();
+        im.add("java.io.IOException");
+        StringBuilder b = new StringBuilder();
+        controllerHead(spec, base, im, b);
+        String var = lower(base + "Service");
+        if (spec.download()) {
+            ExcelSpec.Download d = spec.down();
+            String cls = base + "Excel";
+            StringBuilder call = new StringBuilder();
+            for (Sheet s : spec.sheets()) {
+                call.append(call.isEmpty() ? "" : ", ").append(var).append(".find").append(s.dto()).append("ExcelList()");
+            }
+            if (d.list()) {
+                im.add("org.springframework.web.bind.annotation.GetMapping");
+                b.append('\n');
+                switch (d.output()) {
+                    case RESPONSE -> {
+                        im.add(SERVLET);
+                        b.append(I1).append("/** 엑셀 다운로드 */\n");
+                        b.append(I1).append("@GetMapping(\"/excel\")\n");
+                        b.append(I1).append("public void download(HttpServletResponse response) throws IOException {\n");
+                        b.append(I2).append(cls).append(".download(response, ").append(call).append(");\n");
+                    }
+                    case RESPONSE_ENTITY -> {
+                        im.add("org.springframework.http.ResponseEntity");
+                        b.append(I1).append("/** 엑셀 다운로드 */\n");
+                        b.append(I1).append("@GetMapping(\"/excel\")\n");
+                        b.append(I1).append("public ResponseEntity<byte[]> download() throws IOException {\n");
+                        b.append(I2).append("return ").append(cls).append(".download(").append(call).append(");\n");
+                    }
+                    case FILE -> {
+                        b.append(I1).append("/** 엑셀 파일 만들기 (서버 폴더에 저장하고 파일 이름을 돌려준다) */\n");
+                        b.append(I1).append("@GetMapping(\"/excel/export\")\n");
+                        b.append(I1).append("public String export() throws IOException {\n");
+                        b.append(I2).append("return ").append(cls).append(".save(exportFolder, ").append(call).append(").getFileName().toString();\n");
+                    }
+                }
+                b.append(I1).append("}\n");
+            }
+            if (d.template()) {
+                im.add("org.springframework.http.ResponseEntity");
+                im.add("org.springframework.web.bind.annotation.GetMapping");
+                b.append('\n');
+                b.append(I1).append("/** 업로드용 빈 양식 다운로드 */\n");
+                b.append(I1).append("@GetMapping(\"/excel/template\")\n");
+                b.append(I1).append("public ResponseEntity<byte[]> template() throws IOException {\n");
+                b.append(I2).append("return ").append(cls).append(".template();\n");
+                b.append(I1).append("}\n");
+            }
+        }
+        if (spec.upload()) {
+            uploadEndpoints(spec, base, im, b);
+        }
         b.append("}\n");
         return file(im, b.toString());
+    }
+
+    private static void uploadEndpoints(Spec spec, String base, Set<String> im, StringBuilder b) {
+        ExcelSpec.Upload u = spec.up();
+        String var = lower(base + "Service");
+        String cls = base + "Upload";
+        im.add("org.springframework.http.MediaType");
+        im.add("org.springframework.web.bind.annotation.PostMapping");
+        im.add("org.springframework.web.bind.annotation.RequestParam");
+        im.add("org.springframework.web.multipart.MultipartFile");
+        StringBuilder codes = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            for (Col c : s.cols()) {
+                if (c.code()) {
+                    codes.append(", ").append(var).append(".find").append(cap(codeVar(spec, s, c))).append("()");
+                }
+            }
+        }
+        String read = "result = " + cls + ".read(file" + codes + ");";
+        StringBuilder save = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            save.append(I2).append(var).append(".save").append(s.dto()).append("List(result.get").append(cap(resultList(spec, s))).append("());\n");
+        }
+        String consumes = "@PostMapping(value = \"/excel\", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)\n";
+        b.append('\n');
+        switch (u.result()) {
+            case ERRORS_ONLY -> {
+                im.add("java.util.List");
+                im.add("org.springframework.http.ResponseEntity");
+                b.append(I1).append("/** 엑셀 업로드: 에러가 한 건이라도 있으면 저장하지 않고 400 + 에러 목록, 없으면 저장하고 200 + 빈 목록 */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public ResponseEntity<List<").append(cls).append(".UploadError>> upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
+                b.append(I2).append("if (result.hasError()) {\n");
+                b.append(I3).append("return ResponseEntity.badRequest().body(result.getErrorList());\n");
+                b.append(I2).append("}\n");
+                b.append(save);
+                b.append(I2).append("return ResponseEntity.ok(List.of());\n");
+                b.append(I1).append("}\n");
+            }
+            case SPLIT -> {
+                im.add("java.util.List");
+                im.add("org.springframework.web.bind.annotation.RequestBody");
+                b.append(I1).append("/** 엑셀 확인: 저장하지 않고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
+                b.append(I1).append(consumes.replace("/excel\"", "/excel/check\""));
+                b.append(I1).append("public ").append(cls).append(".UploadResult check(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(I2).append("return ").append(cls).append(".read(file").append(codes).append(");\n");
+                b.append(I1).append("}\n");
+                saveEndpoints(spec, var, b);
+            }
+            case PARTIAL -> {
+                b.append(I1).append("/** 엑셀 업로드: 정상 행만 저장하고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public ").append(cls).append(".UploadResult upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
+                b.append(save);
+                b.append(I2).append("return result;\n");
+                b.append(I1).append("}\n");
+            }
+            case MARKED_FILE -> {
+                im.add(SERVLET);
+                im.add("java.net.URLEncoder");
+                im.add("java.nio.charset.StandardCharsets");
+                b.append(I1).append("/** 엑셀 업로드: 에러가 없으면 저장하고 204, 있으면 에러를 표시한 엑셀을 내려준다(저장 안 함) */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public void upload(@RequestParam(\"file\") MultipartFile file, HttpServletResponse response) throws IOException {\n");
+                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
+                b.append(I2).append("if (!result.hasError()) {\n");
+                b.append(save.toString().replace(I2, I3));
+                b.append(I3).append("response.setStatus(HttpServletResponse.SC_NO_CONTENT);\n");
+                b.append(I3).append("return;\n");
+                b.append(I2).append("}\n");
+                markedResponse(b);
+                b.append(I2).append(cls).append(".writeMarked(file, result.getErrorList(), response.getOutputStream());\n");
+                b.append(I1).append("}\n");
+            }
+        }
+    }
+
+    private static void markedResponse(StringBuilder b) {
+        b.append(I2).append("String name = URLEncoder.encode(\"에러_\" + file.getOriginalFilename(), StandardCharsets.UTF_8).replace(\"+\", \"%20\");\n");
+        b.append(I2).append("response.setContentType(file.getContentType() == null ? \"application/octet-stream\" : file.getContentType());\n");
+        b.append(I2).append("response.setHeader(\"Content-Disposition\", \"attachment; filename*=UTF-8''\" + name);\n");
+    }
+
+    /** 미리 보기 뒤 저장(SPLIT): 시트마다 저장 엔드포인트. */
+    private static void saveEndpoints(Spec spec, String var, StringBuilder b) {
+        for (Sheet s : spec.sheets()) {
+            b.append('\n');
+            b.append(I1).append("/** 확인한 정상 목록 저장 */\n");
+            b.append(I1).append("@PostMapping(\"/excel/").append(multi(spec) ? lower(s.dto()) + "/" : "").append("save\")\n");
+            b.append(I1).append("public void save").append(multi(spec) ? s.dto() : "").append("(@RequestBody List<").append(s.dto()).append("> rows) {\n");
+            b.append(I2).append(var).append(".save").append(s.dto()).append("List(rows);\n");
+            b.append(I1).append("}\n");
+        }
+    }
+
+    // ---------------------------------------------------------------- 공통 ExcelUtil · 어노테이션 방식
+
+    /** 시트 컬럼 정의 식: 공통 ExcelUtil 이면 PartExcelColumns.part(), 어노테이션이면 ExcelColumnReader.of(Part.class). */
+    private static String columnsOf(Spec spec, String base, Sheet s) {
+        return spec.style() == Style.UTIL ? base + "ExcelColumns." + lower(s.dto()) + "()" : "ExcelColumnReader.of(" + s.dto() + ".class)";
+    }
+
+    /** 코드 값 키: 시트가 하나면 필드 이름, 여럿이면 DTO + 필드(예: vendorGrade). */
+    private static String codeKey(Spec spec, Sheet s, Col c) {
+        String v = codeVar(spec, s, c);
+        return v.substring(0, v.length() - "Codes".length());
+    }
+
+    private static String utilColumns(Spec spec, String base) {
+        Set<String> im = new TreeSet<>();
+        im.add("java.util.List");
+        StringBuilder b = new StringBuilder();
+        b.append("/** 엑셀 컬럼 정의: 다운로드 · 업로드가 같이 쓴다. 순서가 엑셀 컬럼 순서다. */\n");
+        b.append("public final class ").append(base).append("ExcelColumns {\n\n");
+        b.append(I1).append("private ").append(base).append("ExcelColumns() {\n");
+        b.append(I1).append("}\n");
+        for (Sheet s : spec.sheets()) {
+            b.append('\n');
+            b.append(I1).append("/** 「").append(s.name().strip()).append("」 시트 */\n");
+            b.append(I1).append("public static List<ExcelUtil.Column<").append(s.dto()).append(">> ").append(lower(s.dto())).append("() {\n");
+            b.append(I2).append("return List.of(\n");
+            for (int i = 0; i < s.cols().size(); i++) {
+                Col c = s.cols().get(i);
+                String factory = switch (c.type()) {
+                    case STRING -> "text";
+                    case YN -> "yn";
+                    case INT -> "integer";
+                    case LONG -> "longValue";
+                    case MONEY -> "money";
+                    case DECIMAL -> "decimal";
+                    case PERCENT -> "percent";
+                    case DATE -> "date";
+                    case DATETIME -> "dateTime";
+                };
+                b.append(I4).append("ExcelUtil.Column.").append(factory).append('(').append(quote(c.header().strip())).append(", ")
+                        .append(s.dto()).append("::get").append(cap(c.field())).append(", ").append(s.dto()).append("::set").append(cap(c.field())).append(')');
+                if (spec.upload()) {
+                    if (c.required()) {
+                        b.append(".required()");
+                    }
+                    if (c.maxBytes() > 0 && c.type() == ColType.STRING) {
+                        b.append(".maxBytes(").append(c.maxBytes()).append(')');
+                    }
+                    if (c.unique()) {
+                        b.append(".unique()");
+                    }
+                    if (c.code()) {
+                        b.append(".code(").append(quote(codeKey(spec, s, c))).append(')');
+                    }
+                }
+                b.append(i == s.cols().size() - 1 ? ");\n" : ",\n");
+            }
+            b.append(I1).append("}\n");
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    /** 공통 ExcelUtil · 어노테이션 방식 컨트롤러: 다운로드 · 업로드 중 고른 엔드포인트만. */
+    private static String utilController(Spec spec, String base) {
+        Set<String> im = new TreeSet<>();
+        im.add("java.io.IOException");
+        im.add("java.util.List");
+        StringBuilder b = new StringBuilder();
+        controllerHead(spec, base, im, b);
+        String var = lower(base + "Service");
+        StringBuilder consts = new StringBuilder();
+        if (spec.download()) {
+            ExcelSpec.Download d = spec.down();
+            if (d.list()) {
+                consts.append(I1).append("private static final String FILE_NAME = ").append(quote(d.fileName().strip() + ".xlsx")).append(";\n");
+            }
+            if (d.template()) {
+                consts.append(I1).append("private static final String TEMPLATE_NAME = ").append(quote(d.fileName().strip() + "_양식.xlsx")).append(";\n");
+            }
+            consts.append(I1).append("private static final ExcelUtil.WriteOptions WRITE_OPTIONS = new ExcelUtil.WriteOptions(")
+                    .append(d.format() == Format.SXSSF).append(", ").append(d.window()).append(", ").append(d.headerStyle()).append(", ")
+                    .append(d.freeze()).append(", ").append(d.filter()).append(", ExcelUtil.Width.").append(d.width().name()).append(");\n");
+        }
+        if (spec.upload()) {
+            ExcelSpec.Upload u = spec.up();
+            consts.append(I1).append("private static final ExcelUtil.ReadOptions READ_OPTIONS = new ExcelUtil.ReadOptions(")
+                    .append(u.headerRow()).append(", ").append(u.headerCheck()).append(", ").append(u.skipBlank()).append(", ")
+                    .append(u.maxRows()).append(", ").append(u.maxErrors()).append(", ").append(u.maxFileMb()).append("L * 1024 * 1024);\n");
+        }
+        int at = b.indexOf("{\n\n") + 3;
+        b.insert(at, consts + "\n");
+        if (spec.download()) {
+            ExcelSpec.Download d = spec.down();
+            if (d.list()) {
+                im.add("org.springframework.web.bind.annotation.GetMapping");
+                StringBuilder data = new StringBuilder();
+                for (Sheet s : spec.sheets()) {
+                    data.append(I4).append("new ExcelUtil.SheetData<>(").append(quote(s.name().strip())).append(", ").append(columnsOf(spec, base, s))
+                            .append(", ").append(var).append(".find").append(s.dto()).append("ExcelList())");
+                    data.append(s == spec.sheets().get(spec.sheets().size() - 1) ? ")" : ",\n");
+                }
+                b.append('\n');
+                switch (d.output()) {
+                    case RESPONSE -> {
+                        im.add(SERVLET);
+                        b.append(I1).append("/** 엑셀 다운로드 */\n");
+                        b.append(I1).append("@GetMapping(\"/excel\")\n");
+                        b.append(I1).append("public void download(HttpServletResponse response) throws IOException {\n");
+                        b.append(I2).append("ExcelUtil.download(response, FILE_NAME, WRITE_OPTIONS, List.of(\n").append(data).append(");\n");
+                    }
+                    case RESPONSE_ENTITY -> {
+                        im.add("org.springframework.http.ResponseEntity");
+                        b.append(I1).append("/** 엑셀 다운로드 */\n");
+                        b.append(I1).append("@GetMapping(\"/excel\")\n");
+                        b.append(I1).append("public ResponseEntity<byte[]> download() throws IOException {\n");
+                        b.append(I2).append("return ExcelUtil.response(FILE_NAME, WRITE_OPTIONS, List.of(\n").append(data).append(");\n");
+                    }
+                    case FILE -> {
+                        im.add("java.io.OutputStream");
+                        im.add("java.nio.file.Files");
+                        b.append(I1).append("/** 엑셀 파일 만들기 (서버 폴더에 저장하고 파일 이름을 돌려준다) */\n");
+                        b.append(I1).append("@GetMapping(\"/excel/export\")\n");
+                        b.append(I1).append("public String export() throws IOException {\n");
+                        b.append(I2).append("Files.createDirectories(exportFolder);\n");
+                        b.append(I2).append("Path file = exportFolder.resolve(FILE_NAME);\n");
+                        b.append(I2).append("try (OutputStream out = Files.newOutputStream(file)) {\n");
+                        b.append(I3).append("ExcelUtil.write(out, WRITE_OPTIONS, List.of(\n").append(data.toString().replace(I4, I5)).append(");\n");
+                        b.append(I2).append("}\n");
+                        b.append(I2).append("return file.getFileName().toString();\n");
+                    }
+                }
+                b.append(I1).append("}\n");
+            }
+            if (d.template()) {
+                im.add("org.springframework.http.ResponseEntity");
+                im.add("org.springframework.web.bind.annotation.GetMapping");
+                StringBuilder data = new StringBuilder();
+                for (Sheet s : spec.sheets()) {
+                    data.append(I4).append("new ExcelUtil.SheetData<>(").append(quote(s.name().strip())).append(", ").append(columnsOf(spec, base, s))
+                            .append(", List.of())");
+                    data.append(s == spec.sheets().get(spec.sheets().size() - 1) ? ")" : ",\n");
+                }
+                b.append('\n');
+                b.append(I1).append("/** 업로드용 빈 양식 다운로드 */\n");
+                b.append(I1).append("@GetMapping(\"/excel/template\")\n");
+                b.append(I1).append("public ResponseEntity<byte[]> template() throws IOException {\n");
+                b.append(I2).append("return ExcelUtil.response(TEMPLATE_NAME, WRITE_OPTIONS, List.of(\n").append(data).append(");\n");
+                b.append(I1).append("}\n");
+            }
+        }
+        if (spec.upload()) {
+            utilUploadEndpoints(spec, base, im, b);
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    private static void utilUploadEndpoints(Spec spec, String base, Set<String> im, StringBuilder b) {
+        ExcelSpec.Upload u = spec.up();
+        String var = lower(base + "Service");
+        boolean multi = multi(spec);
+        im.add("org.springframework.http.MediaType");
+        im.add("org.springframework.web.bind.annotation.PostMapping");
+        im.add("org.springframework.web.bind.annotation.RequestParam");
+        im.add("org.springframework.web.multipart.MultipartFile");
+        String result = multi ? "UploadResult" : "ExcelUtil.UploadResult<" + base + ">";
+        if (multi && u.result() != ExcelSpec.Result.ERRORS_ONLY && u.result() != ExcelSpec.Result.MARKED_FILE) {
+            b.append('\n');
+            b.append(I1).append("/** 업로드 결과: 시트마다 정상 목록 · 에러 목록 · 전체 행 수. */\n");
+            b.append(I1).append("public record UploadResult(");
+            for (Sheet s : spec.sheets()) {
+                b.append("List<").append(s.dto()).append("> ").append(list(s)).append(", ");
+            }
+            b.append("List<ExcelUtil.UploadError> errorList, int totalCount) {\n");
+            b.append(I1).append("}\n");
+        }
+        // 파일을 열고 시트마다 읽는 줄(들여쓰기 I3: try 안)
+        StringBuilder read = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            for (Col c : s.cols()) {
+                if (c.code()) {
+                    read.append(I3).append("upload.codes(").append(quote(codeKey(spec, s, c))).append(", ").append(var).append(".find")
+                            .append(cap(codeVar(spec, s, c))).append("());\n");
+                }
+            }
+        }
+        for (Sheet s : spec.sheets()) {
+            read.append(I3).append("List<").append(s.dto()).append("> ").append(list(s)).append(" = upload.read(")
+                    .append(multi ? quote(s.name().strip()) : "null").append(", ").append(columnsOf(spec, base, s)).append(", ")
+                    .append(s.dto()).append("::new);\n");
+        }
+        StringBuilder save = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            save.append(I3).append(var).append(".save").append(s.dto()).append("List(").append(list(s)).append(");\n");
+        }
+        StringBuilder made = new StringBuilder("new ").append(multi ? "UploadResult" : "ExcelUtil.UploadResult<>").append('(');
+        for (Sheet s : spec.sheets()) {
+            made.append(list(s)).append(", ");
+        }
+        made.append("upload.getErrorList(), upload.getTotalCount())");
+        String open = I2 + "try (ExcelUtil.Upload upload = ExcelUtil.open(file, READ_OPTIONS)) {\n";
+        String consumes = "@PostMapping(value = \"/excel\", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)\n";
+        b.append('\n');
+        switch (u.result()) {
+            case ERRORS_ONLY -> {
+                im.add("org.springframework.http.ResponseEntity");
+                b.append(I1).append("/** 엑셀 업로드: 에러가 한 건이라도 있으면 저장하지 않고 400 + 에러 목록, 없으면 저장하고 200 + 빈 목록 */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public ResponseEntity<List<ExcelUtil.UploadError>> upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(open).append(read);
+                b.append(I3).append("if (upload.hasError()) {\n");
+                b.append(I4).append("return ResponseEntity.badRequest().body(upload.getErrorList());\n");
+                b.append(I3).append("}\n");
+                b.append(save);
+                b.append(I3).append("return ResponseEntity.ok(List.of());\n");
+                b.append(I2).append("}\n");
+                b.append(I1).append("}\n");
+            }
+            case SPLIT -> {
+                im.add("org.springframework.web.bind.annotation.RequestBody");
+                b.append(I1).append("/** 엑셀 확인: 저장하지 않고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
+                b.append(I1).append(consumes.replace("/excel\"", "/excel/check\""));
+                b.append(I1).append("public ").append(result).append(" check(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(open).append(read);
+                b.append(I3).append("return ").append(made).append(";\n");
+                b.append(I2).append("}\n");
+                b.append(I1).append("}\n");
+                saveEndpoints(spec, var, b);
+            }
+            case PARTIAL -> {
+                b.append(I1).append("/** 엑셀 업로드: 정상 행만 저장하고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public ").append(result).append(" upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(open).append(read);
+                b.append(save);
+                b.append(I3).append("return ").append(made).append(";\n");
+                b.append(I2).append("}\n");
+                b.append(I1).append("}\n");
+            }
+            case MARKED_FILE -> {
+                im.add(SERVLET);
+                im.add("java.net.URLEncoder");
+                im.add("java.nio.charset.StandardCharsets");
+                b.append(I1).append("/** 엑셀 업로드: 에러가 없으면 저장하고 204, 있으면 에러를 표시한 엑셀을 내려준다(저장 안 함) */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public void upload(@RequestParam(\"file\") MultipartFile file, HttpServletResponse response) throws IOException {\n");
+                b.append(I2).append("List<ExcelUtil.UploadError> errors;\n");
+                b.append(open).append(read);
+                b.append(I3).append("if (!upload.hasError()) {\n");
+                b.append(save.toString().replace(I3, I4));
+                b.append(I4).append("response.setStatus(HttpServletResponse.SC_NO_CONTENT);\n");
+                b.append(I4).append("return;\n");
+                b.append(I3).append("}\n");
+                b.append(I3).append("errors = upload.getErrorList();\n");
+                b.append(I2).append("}\n");
+                markedResponse(b);
+                b.append(I2).append("ExcelUtil.writeMarked(file, errors, READ_OPTIONS.headerRow(), response.getOutputStream());\n");
+                b.append(I1).append("}\n");
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 서비스 · 매퍼
+
+    /** 컨트롤러가 부르는 서비스 메서드: [반환형, 이름, 파라미터, 매퍼 메서드, 설명]. */
+    private static List<String[]> serviceSpecs(Spec spec) {
+        List<String[]> out = new ArrayList<>();
+        for (Sheet s : spec.sheets()) {
+            if (spec.download() && spec.down().list()) {
+                out.add(new String[]{"List<" + s.dto() + ">", "find" + s.dto() + "ExcelList", "", "select" + s.dto() + "ExcelList",
+                        "「" + s.name().strip() + "」 엑셀 다운로드 목록"});
+            }
+        }
+        if (spec.upload()) {
+            for (Sheet s : spec.sheets()) {
+                out.add(new String[]{"void", "save" + s.dto() + "List", "List<" + s.dto() + "> rows", "insert" + s.dto(),
+                        "「" + s.name().strip() + "」 엑셀 업로드 저장"});
+            }
+            for (Sheet s : spec.sheets()) {
+                for (Col c : s.cols()) {
+                    if (c.code()) {
+                        String v = cap(codeVar(spec, s, c));
+                        out.add(new String[]{"Set<String>", "find" + v, "", "select" + v, c.header().strip() + " 코드 값"});
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 컨트롤러가 부르는 서비스 메서드 이름들(점검 · 안내용). */
+    static List<String> serviceMethods(Spec spec) {
+        List<String> out = new ArrayList<>();
+        for (String[] m : serviceSpecs(spec)) {
+            out.add(m[0] + " " + m[1] + "(" + m[2] + ")");
+        }
+        return out;
+    }
+
+    private static String service(Spec spec, String base) {
+        Set<String> im = new TreeSet<>();
+        im.add("org.springframework.stereotype.Service");
+        String mapper = base + "Mapper";
+        String var = lower(mapper);
+        StringBuilder b = new StringBuilder();
+        b.append("@Service\n");
+        b.append("public class ").append(base).append("Service {\n\n");
+        b.append(I1).append("private final ").append(mapper).append(' ').append(var).append(";\n\n");
+        b.append(I1).append("public ").append(base).append("Service(").append(mapper).append(' ').append(var).append(") {\n");
+        b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
+        b.append(I1).append("}\n");
+        for (String[] m : serviceSpecs(spec)) {
+            b.append('\n');
+            b.append(I1).append("/** ").append(m[4]).append(" */\n");
+            im.add("java.util.List");
+            if (m[0].equals("void")) {
+                im.add("org.springframework.transaction.annotation.Transactional");
+                String dto = m[2].substring("List<".length(), m[2].indexOf('>'));
+                b.append(I1).append("@Transactional\n");
+                b.append(I1).append("public void ").append(m[1]).append('(').append(m[2]).append(") {\n");
+                b.append(I2).append("for (").append(dto).append(" row : rows) {\n");
+                b.append(I3).append(var).append('.').append(m[3]).append("(row);\n");
+                b.append(I2).append("}\n");
+            } else if (m[0].startsWith("Set")) {
+                im.add("java.util.HashSet");
+                im.add("java.util.Set");
+                b.append(I1).append("public Set<String> ").append(m[1]).append("() {\n");
+                b.append(I2).append("return new HashSet<>(").append(var).append('.').append(m[3]).append("());\n");
+            } else {
+                b.append(I1).append("public ").append(m[0]).append(' ').append(m[1]).append("() {\n");
+                b.append(I2).append("return ").append(var).append('.').append(m[3]).append("();\n");
+            }
+            b.append(I1).append("}\n");
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    private static String mapper(Spec spec, String base) {
+        Set<String> im = new TreeSet<>();
+        im.add("org.apache.ibatis.annotations.Mapper");
+        im.add("java.util.List");
+        StringBuilder b = new StringBuilder();
+        b.append("@Mapper\n");
+        b.append("public interface ").append(base).append("Mapper {\n");
+        for (String[] m : serviceSpecs(spec)) {
+            b.append('\n');
+            b.append(I1).append("/** ").append(m[4]).append(" */\n");
+            if (m[0].equals("void")) {
+                String dto = m[2].substring("List<".length(), m[2].indexOf('>'));
+                b.append(I1).append("int ").append(m[3]).append('(').append(dto).append(" row);\n");
+            } else if (m[0].startsWith("Set")) {
+                b.append(I1).append("List<String> ").append(m[3]).append("();\n");
+            } else {
+                b.append(I1).append(m[0]).append(' ').append(m[3]).append("();\n");
+            }
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    // ---------------------------------------------------------------- 프론트
+
+    /** axios 호출: 컨트롤러가 가진 엔드포인트만. */
+    private static String front(Spec spec, String base) {
+        String path = spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip();
+        StringBuilder b = new StringBuilder();
+        b.append("import axios from 'axios';\n\n");
+        b.append("const BASE = ").append(jsQuote(path)).append(";\n\n");
+        boolean files = spec.download() && (spec.down().list() && spec.down().output() != Output.FILE || spec.down().template())
+                || spec.upload() && spec.up().result() == ExcelSpec.Result.MARKED_FILE;
+        if (files) {
+            b.append("/** 응답 헤더 Content-Disposition 의 파일 이름(filename*=UTF-8'' 우선). */\n");
+            b.append("function fileNameOf(headers, fallback) {\n");
+            b.append("  const value = headers['content-disposition'] || '';\n");
+            b.append("  const utf8 = /filename\\*=UTF-8''([^;]+)/i.exec(value);\n");
+            b.append("  if (utf8) {\n");
+            b.append("    return decodeURIComponent(utf8[1]);\n");
+            b.append("  }\n");
+            b.append("  const plain = /filename=\"?([^\";]+)\"?/i.exec(value);\n");
+            b.append("  return plain ? plain[1] : fallback;\n");
+            b.append("}\n\n");
+            b.append("/** 받은 파일을 브라우저 다운로드로 저장한다. */\n");
+            b.append("function saveBlob(blob, name) {\n");
+            b.append("  const url = URL.createObjectURL(blob);\n");
+            b.append("  const a = document.createElement('a');\n");
+            b.append("  a.href = url;\n");
+            b.append("  a.download = name;\n");
+            b.append("  document.body.appendChild(a);\n");
+            b.append("  a.click();\n");
+            b.append("  a.remove();\n");
+            b.append("  URL.revokeObjectURL(url);\n");
+            b.append("}\n\n");
+        }
+        if (spec.download()) {
+            ExcelSpec.Download d = spec.down();
+            if (d.list()) {
+                if (d.output() == Output.FILE) {
+                    b.append("/** 서버 폴더에 엑셀 파일을 만들고 파일 이름을 돌려받는다. */\n");
+                    b.append("export async function export").append(base).append("Excel() {\n");
+                    b.append("  const res = await axios.get(`${BASE}/excel/export`);\n");
+                    b.append("  return res.data;\n");
+                    b.append("}\n\n");
+                } else {
+                    b.append("/** 엑셀 다운로드 */\n");
+                    b.append("export async function download").append(base).append("Excel() {\n");
+                    b.append("  const res = await axios.get(`${BASE}/excel`, { responseType: 'blob' });\n");
+                    b.append("  saveBlob(res.data, fileNameOf(res.headers, ").append(jsQuote(d.fileName().strip() + (d.format() == Format.CSV ? ".csv" : ".xlsx"))).append("));\n");
+                    b.append("}\n\n");
+                }
+            }
+            if (d.template()) {
+                b.append("/** 업로드용 빈 양식 다운로드 */\n");
+                b.append("export async function download").append(base).append("Template() {\n");
+                b.append("  const res = await axios.get(`${BASE}/excel/template`, { responseType: 'blob' });\n");
+                b.append("  saveBlob(res.data, fileNameOf(res.headers, ").append(jsQuote(d.fileName().strip() + "_양식" + (d.format() == Format.CSV ? ".csv" : ".xlsx"))).append("));\n");
+                b.append("}\n\n");
+            }
+        }
+        if (spec.upload()) {
+            b.append("function formOf(file) {\n");
+            b.append("  const form = new FormData();\n");
+            b.append("  form.append('file', file);\n");
+            b.append("  return form;\n");
+            b.append("}\n\n");
+            switch (spec.up().result()) {
+                case ERRORS_ONLY -> {
+                    b.append("/** 엑셀 업로드: 에러가 없으면 저장되고 빈 배열, 있으면 저장 안 되고 에러 목록(sheetName · rowNum · columnName · cellRef · value · message). */\n");
+                    b.append("export async function upload").append(base).append("Excel(file) {\n");
+                    b.append("  const res = await axios.post(`${BASE}/excel`, formOf(file), { validateStatus: (s) => s === 200 || s === 400 });\n");
+                    b.append("  return res.data;\n");
+                    b.append("}\n\n");
+                }
+                case SPLIT -> {
+                    b.append("/** 엑셀 확인(저장 안 함): 정상 목록 · errorList · totalCount 를 받는다. */\n");
+                    b.append("export async function check").append(base).append("Excel(file) {\n");
+                    b.append("  const res = await axios.post(`${BASE}/excel/check`, formOf(file));\n");
+                    b.append("  return res.data;\n");
+                    b.append("}\n\n");
+                    for (Sheet s : spec.sheets()) {
+                        b.append("/** 확인한 「").append(s.name().strip()).append("」 정상 목록 저장 */\n");
+                        b.append("export async function save").append(s.dto()).append("List(rows) {\n");
+                        b.append("  await axios.post(`${BASE}/excel/").append(multi(spec) ? lower(s.dto()) + "/" : "").append("save`, rows);\n");
+                        b.append("}\n\n");
+                    }
+                }
+                case PARTIAL -> {
+                    b.append("/** 엑셀 업로드: 정상 행만 저장되고 정상 목록 · errorList · totalCount 를 받는다. */\n");
+                    b.append("export async function upload").append(base).append("Excel(file) {\n");
+                    b.append("  const res = await axios.post(`${BASE}/excel`, formOf(file));\n");
+                    b.append("  return res.data;\n");
+                    b.append("}\n\n");
+                }
+                case MARKED_FILE -> {
+                    b.append("/** 엑셀 업로드: 에러가 없으면 저장되고 true, 있으면 에러를 표시한 엑셀을 내려받고 false. */\n");
+                    b.append("export async function upload").append(base).append("Excel(file) {\n");
+                    b.append("  const res = await axios.post(`${BASE}/excel`, formOf(file), { responseType: 'blob' });\n");
+                    b.append("  if (res.status === 204) {\n");
+                    b.append("    return true;\n");
+                    b.append("  }\n");
+                    b.append("  saveBlob(res.data, fileNameOf(res.headers, `에러_${file.name}`));\n");
+                    b.append("  return false;\n");
+                    b.append("}\n\n");
+                }
+            }
+        }
+        return b.toString().stripTrailing() + "\n";
+    }
+
+    private static String jsQuote(String s) {
+        return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
     // ---------------------------------------------------------------- 업로드
@@ -918,6 +1661,10 @@ public final class ExcelGen {
 
     private static String codeVar(Spec spec, Sheet s, Col c) {
         return (multi(spec) ? lower(s.dto()) + cap(c.field()) : c.field()) + "Codes";
+    }
+
+    private static String crossKeys(Spec spec) {
+        return spec.sheets().get(0).cols().get(0).field() + "Keys";
     }
 
     private static String upload(Spec spec, String cls) {
@@ -988,7 +1735,16 @@ public final class ExcelGen {
             b.append(I2).append("private final List<").append(s.dto()).append("> ").append(resultList(spec, s)).append(" = new ArrayList<>();\n");
         }
         b.append(I2).append("private final List<UploadError> errorList = new ArrayList<>();\n");
-        b.append(I2).append("private int totalCount;\n\n");
+        b.append(I2).append("private int totalCount;\n");
+        if (u.crossCheck()) {
+            im.add("java.util.HashSet");
+            im.add("java.util.Set");
+            Sheet first = spec.sheets().get(0);
+            b.append(I2).append("/** 「").append(first.name().strip()).append("」 시트에서 읽은 ").append(first.cols().get(0).header().strip())
+                    .append("(시트끼리 대조용, 그 시트가 없으면 null). */\n");
+            b.append(I2).append("private Set<String> ").append(crossKeys(spec)).append(";\n");
+        }
+        b.append('\n');
         for (Sheet s : spec.sheets()) {
             String f = resultList(spec, s);
             b.append(I2).append("public List<").append(s.dto()).append("> get").append(cap(f)).append("() {\n");
@@ -1104,6 +1860,10 @@ public final class ExcelGen {
             b.append(I3).append("return;\n");
             b.append(I2).append("}\n");
         }
+        boolean crossFirst = u.crossCheck() && s == spec.sheets().get(0);
+        if (crossFirst) {
+            b.append(I2).append("result.").append(crossKeys(spec)).append(" = new HashSet<>();\n");
+        }
         List<Col> uniques = new ArrayList<>();
         for (Col c : s.cols()) {
             if (c.unique()) {
@@ -1162,6 +1922,26 @@ public final class ExcelGen {
             b.append(I3).append("if (").append(v).append(" != null && !").append(codeVar(spec, s, c)).append(".contains(").append(v).append(")) {\n");
             b.append(I4).append("cells.error(").append(i).append(", ").append(v).append(", \"허용하지 않는 코드 값입니다.\");\n");
             b.append(I3).append("}\n");
+        }
+        if (crossFirst) {
+            String v = "dto." + getter(s.cols().get(0));
+            b.append(I3).append("if (").append(v).append(" != null) {\n");
+            b.append(I4).append("result.").append(crossKeys(spec)).append(".add(String.valueOf(").append(v).append("));\n");
+            b.append(I3).append("}\n");
+        }
+        if (u.crossCheck()) {
+            int sheetIndex = spec.sheets().indexOf(s);
+            for (int[] f : crossFields(spec)) {
+                if (f[0] != sheetIndex) {
+                    continue;
+                }
+                String v = "dto." + getter(s.cols().get(f[1]));
+                b.append(I3).append("if (result.").append(crossKeys(spec)).append(" != null && ").append(v).append(" != null && !result.")
+                        .append(crossKeys(spec)).append(".contains(String.valueOf(").append(v).append("))) {\n");
+                b.append(I4).append("cells.error(").append(f[1]).append(", String.valueOf(").append(v).append("), ")
+                        .append(quote("「" + spec.sheets().get(0).name().strip() + "」 시트에 없는 값입니다.")).append(");\n");
+                b.append(I3).append("}\n");
+            }
         }
         for (Col c : uniques) {
             int i = s.cols().indexOf(c);
@@ -1459,112 +2239,13 @@ public final class ExcelGen {
         b.append(I1).append("}\n");
     }
 
-    private static String uploadController(Spec spec, String base) {
-        ExcelSpec.Upload u = spec.up();
-        Set<String> im = new TreeSet<>();
-        String svc = base + "Service";
-        String var = lower(svc);
-        String cls = base + "Upload";
-        im.add("java.io.IOException");
-        im.add("org.springframework.http.MediaType");
-        im.add("org.springframework.web.bind.annotation.PostMapping");
-        im.add("org.springframework.web.bind.annotation.RequestMapping");
-        im.add("org.springframework.web.bind.annotation.RequestParam");
-        im.add("org.springframework.web.bind.annotation.RestController");
-        im.add("org.springframework.web.multipart.MultipartFile");
-        StringBuilder b = new StringBuilder();
-        b.append("@RestController\n");
-        b.append("@RequestMapping(").append(quote(spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip())).append(")\n");
-        b.append("public class ").append(base).append("UploadController {\n\n");
-        b.append(I1).append("private final ").append(svc).append(' ').append(var).append(";\n\n");
-        b.append(I1).append("public ").append(base).append("UploadController(").append(svc).append(' ').append(var).append(") {\n");
-        b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
-        b.append(I1).append("}\n\n");
-        StringBuilder codes = new StringBuilder();
-        for (Sheet s : spec.sheets()) {
-            for (Col c : s.cols()) {
-                if (c.code()) {
-                    codes.append(", ").append(var).append(".find").append(cap(codeVar(spec, s, c))).append("()");
-                }
-            }
-        }
-        String read = "result = " + cls + ".read(file" + codes + ");";
-        StringBuilder save = new StringBuilder();
-        for (Sheet s : spec.sheets()) {
-            save.append(I2).append(var).append(".save").append(s.dto()).append("List(result.get").append(cap(resultList(spec, s))).append("());\n");
-        }
-        String consumes = "@PostMapping(value = \"/excel\", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)\n";
-        switch (u.result()) {
-            case ERRORS_ONLY -> {
-                im.add("java.util.List");
-                im.add("org.springframework.http.ResponseEntity");
-                b.append(I1).append("/** 엑셀 업로드: 에러가 한 건이라도 있으면 저장하지 않고 400 + 에러 목록, 없으면 저장하고 200 + 빈 목록 */\n");
-                b.append(I1).append(consumes);
-                b.append(I1).append("public ResponseEntity<List<").append(cls).append(".UploadError>> upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
-                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
-                b.append(I2).append("if (result.hasError()) {\n");
-                b.append(I3).append("return ResponseEntity.badRequest().body(result.getErrorList());\n");
-                b.append(I2).append("}\n");
-                b.append(save);
-                b.append(I2).append("return ResponseEntity.ok(List.of());\n");
-                b.append(I1).append("}\n");
-            }
-            case SPLIT -> {
-                im.add("java.util.List");
-                im.add("org.springframework.web.bind.annotation.RequestBody");
-                b.append(I1).append("/** 엑셀 확인: 저장하지 않고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
-                b.append(I1).append(consumes.replace("/excel\"", "/excel/check\""));
-                b.append(I1).append("public ").append(cls).append(".UploadResult check(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
-                b.append(I2).append("return ").append(cls).append(".read(file").append(codes).append(");\n");
-                b.append(I1).append("}\n");
-                for (Sheet s : spec.sheets()) {
-                    b.append('\n');
-                    b.append(I1).append("/** 확인한 정상 목록 저장 */\n");
-                    b.append(I1).append("@PostMapping(\"/excel/").append(multi(spec) ? lower(s.dto()) + "/" : "").append("save\")\n");
-                    b.append(I1).append("public void save").append(multi(spec) ? s.dto() : "").append("(@RequestBody List<").append(s.dto()).append("> rows) {\n");
-                    b.append(I2).append(var).append(".save").append(s.dto()).append("List(rows);\n");
-                    b.append(I1).append("}\n");
-                }
-            }
-            case PARTIAL -> {
-                b.append(I1).append("/** 엑셀 업로드: 정상 행만 저장하고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
-                b.append(I1).append(consumes);
-                b.append(I1).append("public ").append(cls).append(".UploadResult upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
-                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
-                b.append(save);
-                b.append(I2).append("return result;\n");
-                b.append(I1).append("}\n");
-            }
-            case MARKED_FILE -> {
-                im.add(SERVLET);
-                im.add("java.net.URLEncoder");
-                im.add("java.nio.charset.StandardCharsets");
-                b.append(I1).append("/** 엑셀 업로드: 에러가 없으면 저장하고 204, 있으면 에러를 표시한 엑셀을 내려준다(저장 안 함) */\n");
-                b.append(I1).append(consumes);
-                b.append(I1).append("public void upload(@RequestParam(\"file\") MultipartFile file, HttpServletResponse response) throws IOException {\n");
-                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
-                b.append(I2).append("if (!result.hasError()) {\n");
-                b.append(save.toString().replace(I2, I3));
-                b.append(I3).append("response.setStatus(HttpServletResponse.SC_NO_CONTENT);\n");
-                b.append(I3).append("return;\n");
-                b.append(I2).append("}\n");
-                b.append(I2).append("String name = URLEncoder.encode(\"에러_\" + file.getOriginalFilename(), StandardCharsets.UTF_8).replace(\"+\", \"%20\");\n");
-                b.append(I2).append("response.setContentType(file.getContentType() == null ? \"application/octet-stream\" : file.getContentType());\n");
-                b.append(I2).append("response.setHeader(\"Content-Disposition\", \"attachment; filename*=UTF-8''\" + name);\n");
-                b.append(I2).append(cls).append(".writeMarked(file, result.getErrorList(), response.getOutputStream());\n");
-                b.append(I1).append("}\n");
-            }
-        }
-        b.append("}\n");
-        return file(im, b.toString());
-    }
-
     // ---------------------------------------------------------------- DTO
 
-    private static String dto(Sheet s) {
+    private static String dto(Spec spec, Sheet s) {
         Set<String> im = new TreeSet<>();
         StringBuilder b = new StringBuilder();
         b.append("public class ").append(s.dto()).append(" {\n\n");
+        int order = 0;
         for (Col c : s.cols()) {
             switch (c.type().javaType) {
                 case "BigDecimal" -> im.add("java.math.BigDecimal");
@@ -1574,6 +2255,31 @@ public final class ExcelGen {
                 }
             }
             b.append(I1).append("/** ").append(c.header().strip()).append(" */\n");
+            if (spec.style() == Style.ANNOTATION) {
+                b.append(I1).append("@ExcelColumn(header = ").append(quote(c.header().strip())).append(", order = ").append(++order);
+                switch (c.type()) {
+                    case YN -> b.append(", kind = ExcelUtil.Kind.YN");
+                    case DECIMAL -> b.append(", kind = ExcelUtil.Kind.DECIMAL");
+                    case PERCENT -> b.append(", kind = ExcelUtil.Kind.PERCENT");
+                    default -> {
+                    }
+                }
+                if (spec.upload()) {
+                    if (c.required()) {
+                        b.append(", required = true");
+                    }
+                    if (c.maxBytes() > 0 && c.type() == ColType.STRING) {
+                        b.append(", maxBytes = ").append(c.maxBytes());
+                    }
+                    if (c.unique()) {
+                        b.append(", unique = true");
+                    }
+                    if (c.code()) {
+                        b.append(", code = ").append(quote(codeKey(spec, s, c)));
+                    }
+                }
+                b.append(")\n");
+            }
             b.append(I1).append("private ").append(c.type().javaType).append(' ').append(c.field()).append(";\n");
         }
         for (Col c : s.cols()) {
@@ -1590,19 +2296,4 @@ public final class ExcelGen {
         return im.isEmpty() ? b.toString() : file(im, b.toString());
     }
 
-    /** 컨트롤러가 부르는 서비스 메서드 이름들(점검 · 안내용). */
-    static List<String> serviceMethods(Spec spec) {
-        List<String> out = new ArrayList<>();
-        for (Sheet s : spec.sheets()) {
-            out.add(spec.download() ? "List<" + s.dto() + "> find" + s.dto() + "ExcelList()" : "void save" + s.dto() + "List(List<" + s.dto() + "> rows)");
-            if (!spec.download()) {
-                for (Col c : s.cols()) {
-                    if (c.code()) {
-                        out.add("Set<String> find" + cap(codeVar(spec, s, c)) + "()");
-                    }
-                }
-            }
-        }
-        return out;
-    }
 }

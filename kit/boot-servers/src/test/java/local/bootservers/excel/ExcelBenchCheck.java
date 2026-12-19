@@ -4,10 +4,12 @@ import local.bootservers.excel.ExcelSpec.Col;
 import local.bootservers.excel.ExcelSpec.ColType;
 import local.bootservers.excel.ExcelSpec.Download;
 import local.bootservers.excel.ExcelSpec.Format;
+import local.bootservers.excel.ExcelSpec.Mode;
 import local.bootservers.excel.ExcelSpec.Output;
 import local.bootservers.excel.ExcelSpec.Result;
 import local.bootservers.excel.ExcelSpec.Sheet;
 import local.bootservers.excel.ExcelSpec.Spec;
+import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Upload;
 import local.bootservers.excel.ExcelSpec.Width;
 
@@ -57,7 +59,9 @@ public final class ExcelBenchCheck {
         dtoParse();
         List<Spec> downloads = downloadSpecs();
         List<Spec> uploads = uploadSpecs();
+        List<Spec> boths = bothSpecs();
         generatedShape(downloads, uploads);
+        bothShape(boths);
         String lib = System.getProperty(POI_PROPERTY, System.getenv(POI_ENV));
         if (lib == null || lib.isBlank() || !Files.isDirectory(Path.of(lib))) {
             System.out.println("POI jar 폴더(" + POI_PROPERTY + " · " + POI_ENV + ")가 없어 컴파일 · 실행 점검은 건너뜀");
@@ -69,7 +73,7 @@ public final class ExcelBenchCheck {
                 s.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(jars::add);
             }
             if (only == null) {
-                generatedRun(downloads, uploads, jars);
+                generatedRun(downloads, uploads, boths, jars);
             }
             examplesRun(examples, jars);
         }
@@ -77,7 +81,7 @@ public final class ExcelBenchCheck {
             System.out.println("ExcelBenchCheck 실패 " + failures + "건");
             System.exit(1);
         }
-        System.out.println("ExcelBenchCheck 통과 (예제 " + examples.size() + "개, 옵션 조합 " + (downloads.size() + uploads.size()) + "개)");
+        System.out.println("ExcelBenchCheck 통과 (예제 " + examples.size() + "개, 옵션 조합 " + (downloads.size() + uploads.size() + boths.size()) + "개)");
     }
 
     static void check(boolean ok, String what) {
@@ -232,37 +236,120 @@ public final class ExcelBenchCheck {
     }
 
     static Spec down(List<Sheet> sheets, Download d) {
-        return new Spec(true, sheets, d, null, true, true, "");
+        return new Spec(Mode.DOWNLOAD, Style.PLAIN, sheets, d, null, true, true, false, false, "");
     }
 
     private static List<Spec> downloadSpecs() {
         List<Spec> out = new ArrayList<>();
         for (Format f : Format.values()) {
             for (Output o : Output.values()) {
-                out.add(down(List.of(part(false, false)), new Download(f, o, "부품목록", 100, true, true, true, Width.CHARS, true, false, "")));
+                out.add(down(List.of(part(false, false)), new Download(f, o, "부품목록", 100, true, true, true, Width.CHARS, true, false, "", true, false)));
             }
         }
-        out.add(down(List.of(part(true, true)), new Download(Format.XSSF, Output.RESPONSE, "부품 목록", 100, false, false, false, Width.AUTO, false, false, "")));
-        out.add(down(List.of(part(true, false)), new Download(Format.SXSSF, Output.RESPONSE, "부품목록", 50, true, true, true, Width.AUTO, true, true, "")));
-        out.add(down(List.of(part(false, true)), new Download(Format.SXSSF, Output.FILE, "부품목록", 10, true, false, true, Width.NONE, true, true, "carType")));
-        out.add(down(List.of(part(false, false)), new Download(Format.XSSF, Output.RESPONSE_ENTITY, "차종별", 100, true, true, false, Width.CHARS, false, false, "carType")));
-        out.add(down(List.of(part(false, false), vendor()), new Download(Format.XSSF, Output.RESPONSE, "부품_협력사", 100, true, true, true, Width.CHARS, true, false, "")));
-        out.add(down(List.of(part(true, true), vendor()), new Download(Format.SXSSF, Output.RESPONSE_ENTITY, "부품_협력사", 100, true, true, true, Width.CHARS, true, true, "")));
+        out.add(down(List.of(part(true, true)), new Download(Format.XSSF, Output.RESPONSE, "부품 목록", 100, false, false, false, Width.AUTO, false, false, "", true, false)));
+        out.add(down(List.of(part(true, false)), new Download(Format.SXSSF, Output.RESPONSE, "부품목록", 50, true, true, true, Width.AUTO, true, true, "", true, false)));
+        out.add(down(List.of(part(false, true)), new Download(Format.SXSSF, Output.FILE, "부품목록", 10, true, false, true, Width.NONE, true, true, "carType", true, false)));
+        out.add(down(List.of(part(false, false)), new Download(Format.XSSF, Output.RESPONSE_ENTITY, "차종별", 100, true, true, false, Width.CHARS, false, false, "carType", true, false)));
+        out.add(down(List.of(part(false, false), vendor()), new Download(Format.XSSF, Output.RESPONSE, "부품_협력사", 100, true, true, true, Width.CHARS, true, false, "", true, false)));
+        out.add(down(List.of(part(true, true), vendor()), new Download(Format.SXSSF, Output.RESPONSE_ENTITY, "부품_협력사", 100, true, true, true, Width.CHARS, true, true, "", true, false)));
         out.add(down(List.of(new Sheet("숫자 먼저", "Amount", List.of(new Col("amount", "금액", ColType.MONEY, "", false, 0, false, false, false),
                 new Col("memo", "비고", ColType.STRING, "", false, 0, false, false, false)))),
-                new Download(Format.XSSF, Output.FILE, "금액", 100, true, false, false, Width.CHARS, true, false, "")));
+                new Download(Format.XSSF, Output.FILE, "금액", 100, true, false, false, Width.CHARS, true, false, "", true, false)));
         return out;
     }
 
     private static List<Spec> uploadSpecs() {
         List<Spec> out = new ArrayList<>();
         for (Result r : Result.values()) {
-            out.add(new Spec(false, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, r), true, true, ""));
-            out.add(new Spec(false, List.of(part(false, false), vendor()), null, new Upload(2, true, true, 0, 0, 0, r), true, true, ""));
+            out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, r, false), true, true, false, false, ""));
+            out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false), vendor()), null, new Upload(2, true, true, 0, 0, 0, r, false), true, true, false, false, ""));
         }
-        out.add(new Spec(false, List.of(part(false, false)), null, new Upload(1, false, false, 3, 0, 0, Result.SPLIT), true, true, "/api/part/v2"));
-        out.add(new Spec(false, List.of(part(false, false)), null, new Upload(3, true, true, 0, 2, 0, Result.ERRORS_ONLY), true, true, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, false, false, 3, 0, 0, Result.SPLIT, false), true, true, false, false, "/api/part/v2"));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(3, true, true, 0, 2, 0, Result.ERRORS_ONLY, false), true, true, false, false, ""));
         return out;
+    }
+
+    static Sheet bom() {
+        return new Sheet("BOM", "BomItem", List.of(
+                new Col("partNo", "부품번호", ColType.STRING, "", true, 20, false, false, false),
+                new Col("childNo", "자품번호", ColType.STRING, "", true, 20, false, false, false),
+                new Col("qty", "소요량", ColType.INT, "", true, 0, false, false, false)));
+    }
+
+    static Sheet crossPart() {
+        return new Sheet("부품", "Part", List.of(
+                new Col("partNo", "부품번호", ColType.STRING, "", true, 20, false, true, false),
+                new Col("partNm", "부품명", ColType.STRING, "", true, 30, false, false, false),
+                new Col("useYn", "사용여부", ColType.YN, "", false, 0, false, false, false)));
+    }
+
+    static Spec both(Style style, List<Sheet> sheets, Format f, Output o, Result r, boolean cross) {
+        return new Spec(Mode.BOTH, style, sheets, new Download(f, o, "부품목록", 100, true, true, true, Width.CHARS, false, false, "", true, true),
+                new Upload(1, true, true, 1000, 1000, 10, r, cross), true, true, true, true, "");
+    }
+
+    /** 통합(다운로드 + 업로드) · 공통 ExcelUtil · 어노테이션: 내려받은 파일을 다시 올리는 흐름으로 돌린다. */
+    private static List<Spec> bothSpecs() {
+        List<Spec> out = new ArrayList<>();
+        Output[] outputs = {Output.RESPONSE, Output.RESPONSE_ENTITY, Output.FILE, Output.RESPONSE};
+        Result[] results = Result.values();
+        for (int i = 0; i < results.length; i++) {
+            out.add(both(Style.PLAIN, List.of(part(false, false)), Format.XSSF, outputs[i], results[i], false));
+            out.add(both(Style.UTIL, i % 2 == 0 ? List.of(part(false, false)) : List.of(part(false, false), vendor()),
+                    i == 2 ? Format.SXSSF : Format.XSSF, outputs[(i + 1) % outputs.length], results[i], false));
+            out.add(both(Style.ANNOTATION, i % 2 == 1 ? List.of(part(false, false)) : List.of(part(false, false), vendor()),
+                    Format.XSSF, outputs[(i + 2) % outputs.length], results[i], false));
+        }
+        out.add(both(Style.PLAIN, List.of(crossPart(), bom()), Format.SXSSF, Output.RESPONSE_ENTITY, Result.SPLIT, true));
+        out.add(both(Style.PLAIN, List.of(part(false, false), vendor()), Format.XSSF, Output.FILE, Result.PARTIAL, false));
+        return out;
+    }
+
+    private static void bothShape(List<Spec> boths) {
+        for (Spec s : boths) {
+            List<String> names = new ArrayList<>();
+            for (ExcelGen.GenFile f : ExcelGen.generate(s)) {
+                names.add(f.name());
+            }
+            String base = s.sheets().get(0).dto();
+            check(names.contains(base + "ExcelController.java") && names.contains(base + "Service.java") && names.contains(base + "Mapper.java")
+                    && names.contains(ExcelGen.lower(base) + "Excel.js"), "통합 파일: " + names);
+            check(names.contains("ExcelUtil.java") == (s.style() != Style.PLAIN), "공통 ExcelUtil 은 그 방식만: " + names);
+            check(names.contains("ExcelColumn.java") == (s.style() == Style.ANNOTATION), "어노테이션 파일은 그 방식만: " + names);
+            check(names.contains(base + "Excel.java") == (s.style() == Style.PLAIN) && names.contains(base + "Upload.java") == (s.style() == Style.PLAIN),
+                    "DTO 마다 클래스 방식만 Excel · Upload 클래스: " + names);
+        }
+        // 끈 항목은 코드에서 빠진다
+        Spec full = both(Style.PLAIN, List.of(part(false, false)), Format.XSSF, Output.RESPONSE, Result.SPLIT, false);
+        Spec noList = new Spec(Mode.BOTH, Style.PLAIN, full.sheets(), new Download(Format.XSSF, Output.RESPONSE, "부품", 100, true, true, true, Width.CHARS,
+                false, false, "", false, true), full.up(), true, false, false, false, "");
+        String controller = text(noList, "PartExcelController.java");
+        check(!controller.contains("\"/excel\")") && controller.contains("/excel/template") && controller.contains("/excel/check"), "목록 다운로드를 끄면 엔드포인트 없음");
+        check(!text(noList, "PartExcel.java").contains("FILE_NAME"), "목록 다운로드를 끄면 download 없음");
+        Spec noTemplate = new Spec(Mode.BOTH, Style.UTIL, full.sheets(), new Download(Format.XSSF, Output.RESPONSE, "부품", 100, true, true, true, Width.CHARS,
+                false, false, "", true, false), full.up(), true, false, false, true, "");
+        check(!text(noTemplate, "PartExcelController.java").contains("template") && !text(noTemplate, "partExcel.js").contains("Template"), "빈 양식을 끄면 엔드포인트 · axios 없음");
+        Spec downOnly = new Spec(Mode.DOWNLOAD, Style.UTIL, full.sheets(), full.down(), null, true, false, true, false, "");
+        String cols = text(downOnly, "PartExcelColumns.java");
+        check(!cols.contains(".required()") && !cols.contains(".code("), "다운로드만이면 업로드 룰 없음");
+        check(!text(downOnly, "PartService.java").contains("save"), "다운로드만이면 저장 서비스 없음");
+        // 틀린 조합은 문장으로 거절
+        refuse(new Spec(Mode.BOTH, Style.PLAIN, full.sheets(), new Download(Format.XSSF, Output.RESPONSE, "부품", 100, true, true, true, Width.CHARS,
+                false, false, "", false, false), full.up(), true, false, false, false, ""), "목록 · 양식 둘 다 끔");
+        refuse(both(Style.PLAIN, List.of(part(false, false)), Format.CSV, Output.RESPONSE, Result.SPLIT, false), "통합 CSV");
+        refuse(both(Style.PLAIN, List.of(part(false, false), vendor()), Format.XSSF, Output.RESPONSE, Result.SPLIT, true), "대조할 필드 없음");
+        refuse(both(Style.UTIL, List.of(crossPart(), bom()), Format.XSSF, Output.RESPONSE, Result.SPLIT, true), "공통 방식 시트 대조");
+        refuse(new Spec(Mode.DOWNLOAD, Style.ANNOTATION, List.of(part(true, false)), full.down(), null, true, true, false, false, ""), "공통 방식 두 줄 헤더");
+    }
+
+    private static String text(Spec s, String name) {
+        for (ExcelGen.GenFile f : ExcelGen.generate(s)) {
+            if (f.name().equals(name)) {
+                return f.text();
+            }
+        }
+        check(false, "파일 없음: " + name);
+        return "";
     }
 
     private static void generatedShape(List<Spec> downloads, List<Spec> uploads) {
@@ -291,22 +378,22 @@ public final class ExcelBenchCheck {
         }
         // 고른 타입만 helper 가 들어간다
         Spec small = down(List.of(new Sheet("부품", "Part", List.of(new Col("partNo", "부품번호", ColType.STRING, "", false, 0, false, false, false)))),
-                new Download(Format.XSSF, Output.RESPONSE, "부품", 100, true, true, true, Width.CHARS, true, false, ""));
+                new Download(Format.XSSF, Output.RESPONSE, "부품", 100, true, true, true, Width.CHARS, true, false, "", true, false));
         String smallText = ExcelGen.generate(small).get(0).text();
         check(!smallText.contains("dateTime(") && !smallText.contains("number(") && !smallText.contains("SUM("), "안 고른 helper 없음");
-        Spec smallUp = new Spec(false, small.sheets(), null, new Upload(1, false, false, 0, 0, 0, Result.ERRORS_ONLY), false, false, "");
+        Spec smallUp = new Spec(Mode.UPLOAD, Style.PLAIN, small.sheets(), null, new Upload(1, false, false, 0, 0, 0, Result.ERRORS_ONLY, false), false, false, false, false, "");
         String upText = ExcelGen.generate(smallUp).get(0).text();
         check(!upText.contains("import java.time.LocalDate;") && !upText.contains("decimal(") && !upText.contains("java.util.Set"), "업로드도 안 고른 helper 없음");
         check(ExcelGen.generate(smallUp).size() == 1, "컨트롤러 · DTO 안 고르면 파일 하나");
         // 틀린 옵션은 문장으로 거절
-        refuse(new Spec(true, List.of(), small.down(), null, false, false, ""), "시트 없음");
-        refuse(down(List.of(part(false, false), vendor()), new Download(Format.CSV, Output.RESPONSE, "x", 100, true, true, true, Width.CHARS, true, false, "")), "CSV 여러 시트");
-        refuse(down(List.of(part(false, false)), new Download(Format.XSSF, Output.RESPONSE, "x", 100, true, true, true, Width.CHARS, true, false, "nope")), "없는 나눌 필드");
+        refuse(new Spec(Mode.DOWNLOAD, Style.PLAIN, List.of(), small.down(), null, false, false, false, false, ""), "시트 없음");
+        refuse(down(List.of(part(false, false), vendor()), new Download(Format.CSV, Output.RESPONSE, "x", 100, true, true, true, Width.CHARS, true, false, "", true, false)), "CSV 여러 시트");
+        refuse(down(List.of(part(false, false)), new Download(Format.XSSF, Output.RESPONSE, "x", 100, true, true, true, Width.CHARS, true, false, "nope", true, false)), "없는 나눌 필드");
         refuse(down(List.of(new Sheet("a", "part", partCols(false, false))), small.down()), "소문자 DTO");
         refuse(down(List.of(new Sheet("a", "Part", List.of(new Col("PartNo", "x", ColType.STRING, "", false, 0, false, false, false)))), small.down()), "대문자 필드");
         refuse(down(List.of(new Sheet("a", "Part", List.of(new Col("partNo", " ", ColType.STRING, "", false, 0, false, false, false)))), small.down()), "빈 헤더");
         refuse(down(List.of(part(false, false), new Sheet("부품", "Vendor", vendorCols())), small.down()), "시트 이름 겹침");
-        refuse(new Spec(false, small.sheets(), null, new Upload(0, false, false, 0, 0, 0, Result.SPLIT), false, false, ""), "헤더 행 0");
+        refuse(new Spec(Mode.UPLOAD, Style.PLAIN, small.sheets(), null, new Upload(0, false, false, 0, 0, 0, Result.SPLIT, false), false, false, false, false, ""), "헤더 행 0");
         check(ExcelGen.constant("PartItem").equals("PART_ITEM") && ExcelGen.column(0).equals("A") && ExcelGen.column(26).equals("AA")
                 && ExcelGen.column(701).equals("ZZ") && ExcelGen.column(702).equals("AAA"), "이름 · 컬럼 문자");
         check(ExcelGen.quote("a\"b\\c\n").equals("\"a\\\"b\\\\c\\n\""), "문자열 따옴표");
@@ -332,7 +419,7 @@ public final class ExcelBenchCheck {
         return b.append("    public int saved;\n}\n").toString();
     }
 
-    private static void generatedRun(List<Spec> downloads, List<Spec> uploads, List<Path> jars) throws Exception {
+    private static void generatedRun(List<Spec> downloads, List<Spec> uploads, List<Spec> boths, List<Path> jars) throws Exception {
         Path root = Files.createTempDirectory("excel-gen");
         List<String> runners = new ArrayList<>();
         int n = 0;
@@ -348,6 +435,31 @@ public final class ExcelBenchCheck {
             Files.writeString(root.resolve(pkg).resolve("Run.java"), "package " + pkg + ";\n" + GenRuns.upload(s), StandardCharsets.UTF_8);
             runners.add(pkg + ".Run");
         }
+        for (Spec s : boths) {
+            String pkg = "g" + n++;
+            writeAll(root, pkg, s);
+            int required = 0;
+            for (int i = 0; i < s.sheets().get(0).cols().size(); i++) {
+                if (s.sheets().get(0).cols().get(i).required()) {
+                    required = i;
+                    break;
+                }
+            }
+            StringBuilder dtos = new StringBuilder();
+            StringBuilder sheets = new StringBuilder();
+            for (Sheet sh : s.sheets()) {
+                dtos.append(dtos.isEmpty() ? "" : ", ").append('"').append(sh.dto()).append('"');
+                sheets.append(sheets.isEmpty() ? "" : ", ").append('"').append(sh.name()).append('"');
+            }
+            String run = GenRuns.ROUNDTRIP.replace("@PKG@", pkg).replace("@BASE@", s.sheets().get(0).dto()).replace("@DTOS@", dtos)
+                    .replace("@SHEETS@", sheets).replace("@RESULT@", s.up().result().name()).replace("@FILE@", String.valueOf(s.down().output() == Output.FILE))
+                    .replace("@REQ@", String.valueOf(required)).replace("@CROSS@", String.valueOf(s.up().crossCheck()));
+            Files.writeString(root.resolve(pkg).resolve("Run.java"), "package " + pkg + ";\n" + run, StandardCharsets.UTF_8);
+            Path js = root.resolve(pkg).resolve(ExcelGen.lower(s.sheets().get(0).dto()) + "Excel.js");
+            nodeCheck(js);
+            runners.add(pkg + ".Run");
+        }
+        annotationStubs(root, jars);
         Files.writeString(root.resolve("GenCheck.java"), GenRuns.SUPPORT, StandardCharsets.UTF_8);
         Path out = root.resolve("out");
         if (!compile(root, out, jars, "만든 코드")) {
@@ -359,9 +471,44 @@ public final class ExcelBenchCheck {
     private static void writeAll(Path root, String pkg, Spec s) throws IOException {
         Path dir = Files.createDirectories(root.resolve(pkg));
         for (ExcelGen.GenFile f : ExcelGen.generate(s)) {
-            Files.writeString(dir.resolve(f.name()), "package " + pkg + ";\n\n" + f.text(), StandardCharsets.UTF_8);
+            String text = f.name().endsWith(".java") ? "package " + pkg + ";\n\n" + f.text() : f.text();
+            Files.writeString(dir.resolve(f.name()), text, StandardCharsets.UTF_8);
         }
-        Files.writeString(dir.resolve(s.sheets().get(0).dto() + "Service.java"), "package " + pkg + ";\n\n" + stub(s, s.sheets().get(0).dto()), StandardCharsets.UTF_8);
+        if (!s.service()) {
+            Files.writeString(dir.resolve(s.sheets().get(0).dto() + "Service.java"), "package " + pkg + ";\n\n" + stub(s, s.sheets().get(0).dto()), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** 만든 axios 파일을 node --check 로 문법만 본다(node 가 없으면 건너뜀). */
+    private static void nodeCheck(Path js) throws IOException, InterruptedException {
+        Path module = js.resolveSibling(js.getFileName().toString().replace(".js", ".mjs"));
+        Files.copy(js, module);
+        Process p;
+        try {
+            p = new ProcessBuilder("node", "--check", module.toString()).redirectErrorStream(true).start();
+        } catch (IOException noNode) {
+            return;
+        }
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        check(p.waitFor() == 0, "axios 파일 문법 " + js.getFileName() + ": " + out);
+        Files.delete(module);
+    }
+
+    /** 서비스 · 매퍼가 쓰는 어노테이션 jar(spring-context · spring-tx · mybatis)가 없으면 빈 어노테이션을 둔다. */
+    private static void annotationStubs(Path root, List<Path> jars) throws IOException {
+        String[][] stubs = {{"spring-context", "org.springframework.stereotype", "Service"},
+                {"spring-tx", "org.springframework.transaction.annotation", "Transactional"},
+                {"mybatis", "org.apache.ibatis.annotations", "Mapper"}};
+        for (String[] stub : stubs) {
+            boolean found = false;
+            for (Path j : jars) {
+                found |= j.getFileName().toString().startsWith(stub[0] + "-");
+            }
+            if (!found) {
+                Path dir = Files.createDirectories(root.resolve(stub[1].replace('.', '/')));
+                Files.writeString(dir.resolve(stub[2] + ".java"), "package " + stub[1] + ";\n\npublic @interface " + stub[2] + " {\n}\n", StandardCharsets.UTF_8);
+            }
+        }
     }
 
     private static boolean compile(Path root, Path out, List<Path> jars, String what) throws IOException {
@@ -472,6 +619,7 @@ public final class ExcelBenchCheck {
                 runnable++;
             }
         }
+        annotationStubs(src, jars);
         Path out = root.resolve("out");
         if (!compile(src, out, jars, "예제")) {
             System.out.println("예제 소스: " + src);
@@ -490,6 +638,266 @@ public final class ExcelBenchCheck {
 
         private GenRuns() {
         }
+
+        /** 통합(다운로드 + 업로드) 생성 코드를 실제로 돌린다: 내려받은 파일을 그대로 올려 에러 없이 저장되는지, 필수 값을 비우면 에러가 나는지. */
+        static final String ROUNDTRIP = """
+                import static support.GenCheck.eq;
+                import static support.GenCheck.is;
+
+                import java.lang.reflect.Constructor;
+                import java.lang.reflect.Field;
+                import java.lang.reflect.Method;
+                import java.lang.reflect.Proxy;
+                import java.math.BigDecimal;
+                import java.nio.file.Files;
+                import java.nio.file.Path;
+                import java.time.LocalDate;
+                import java.time.LocalDateTime;
+                import java.util.ArrayList;
+                import java.util.HashMap;
+                import java.util.List;
+                import java.util.Map;
+                import org.apache.poi.ss.usermodel.Row;
+                import org.apache.poi.ss.usermodel.Sheet;
+                import org.apache.poi.ss.usermodel.Workbook;
+                import org.apache.poi.ss.usermodel.WorkbookFactory;
+                import org.springframework.http.ResponseEntity;
+                import org.springframework.mock.web.MockHttpServletResponse;
+                import org.springframework.mock.web.MockMultipartFile;
+
+                public class Run {
+                    static final String PKG = "@PKG@";
+                    static final String BASE = "@BASE@";
+                    static final String[] DTOS = {@DTOS@};
+                    static final String[] SHEETS = {@SHEETS@};
+                    static final String RESULT = "@RESULT@";
+                    static final boolean FILE_OUTPUT = @FILE@;
+                    static final int REQUIRED = @REQ@;
+                    static final boolean CROSS = @CROSS@;
+                    static final int ROWS = 3;
+                    static final Map<String, List<Object>> saved = new HashMap<>();
+                    static final Map<String, List<Object>> sample = new HashMap<>();
+
+                    static Object value(Field f, int i) {
+                        Class<?> t = f.getType();
+                        if (t == String.class) {
+                            return f.getName().endsWith("Yn") ? "Y" : "값" + i;
+                        }
+                        if (t == Integer.class) {
+                            return i + 1;
+                        }
+                        if (t == Long.class) {
+                            return 100L + i;
+                        }
+                        if (t == BigDecimal.class) {
+                            return new BigDecimal("12.5");
+                        }
+                        if (t == LocalDate.class) {
+                            return LocalDate.of(2026, 12, 1 + i);
+                        }
+                        return LocalDateTime.of(2026, 12, 1, 9, 30);
+                    }
+
+                    static List<Object> rows(String dto) throws Exception {
+                        Class<?> c = Class.forName(PKG + "." + dto);
+                        List<Object> out = new ArrayList<>();
+                        for (int i = 0; i < ROWS; i++) {
+                            Object row = c.getDeclaredConstructor().newInstance();
+                            for (Field f : c.getDeclaredFields()) {
+                                f.setAccessible(true);
+                                f.set(row, value(f, i));
+                            }
+                            out.add(row);
+                        }
+                        return out;
+                    }
+
+                    static Object invoke(Object target, String name, Object... args) throws Exception {
+                        for (Method m : target.getClass().getMethods()) {
+                            if (m.getName().equals(name) && m.getParameterCount() == args.length) {
+                                return m.invoke(target, args);
+                            }
+                        }
+                        throw new AssertionError("메서드 없음: " + name);
+                    }
+
+                    static boolean has(Object target, String name) {
+                        for (Method m : target.getClass().getMethods()) {
+                            if (m.getName().equals(name)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+
+                    static int savedCount(String dto) {
+                        return saved.getOrDefault(dto, List.of()).size();
+                    }
+
+                    static List<?> errorsOf(Object result) throws Exception {
+                        return (List<?>) invoke(result, has(result, "getErrorList") ? "getErrorList" : "errorList");
+                    }
+
+                    static byte[] bytes(Object response) throws Exception {
+                        if (response instanceof ResponseEntity<?> e) {
+                            return (byte[]) e.getBody();
+                        }
+                        return ((MockHttpServletResponse) response).getContentAsByteArray();
+                    }
+
+                    static MockMultipartFile file(byte[] data) {
+                        return new MockMultipartFile("file", "업로드.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data);
+                    }
+
+                    static byte[] edit(byte[] data, int sheet, int column, String value) throws Exception {
+                        try (Workbook wb = WorkbookFactory.create(new java.io.ByteArrayInputStream(data))) {
+                            Row row = wb.getSheetAt(sheet).getRow(1);
+                            // SXSSF 가 쓴 인라인 문자열 셀은 값만 바꾸면 남으므로 지우고 새로 만든다
+                            row.removeCell(row.getCell(column));
+                            if (value != null) {
+                                row.createCell(column).setCellValue(value);
+                            }
+                            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                            wb.write(out);
+                            return out.toByteArray();
+                        }
+                    }
+
+                    /** 업로드 한 번: 에러 건수를 돌려준다(에러 표시 파일이면 에러 파일일 때 1). */
+                    static int upload(Object controller, byte[] data) throws Exception {
+                        MockMultipartFile f = file(data);
+                        switch (RESULT) {
+                            case "ERRORS_ONLY" -> {
+                                ResponseEntity<?> res = (ResponseEntity<?>) invoke(controller, "upload", f);
+                                List<?> body = (List<?>) res.getBody();
+                                eq(body.isEmpty() ? 200 : 400, res.getStatusCode().value(), "에러 있으면 400");
+                                return body.size();
+                            }
+                            case "SPLIT" -> {
+                                Object result = invoke(controller, "check", f);
+                                int errors = errorsOf(result).size();
+                                if (errors == 0) {
+                                    for (String dto : DTOS) {
+                                        invoke(controller, "save" + (DTOS.length > 1 ? dto : ""), listOf(result, dto));
+                                    }
+                                }
+                                return errors;
+                            }
+                            case "PARTIAL" -> {
+                                return errorsOf(invoke(controller, "upload", f)).size();
+                            }
+                            default -> {
+                                MockHttpServletResponse res = new MockHttpServletResponse();
+                                invoke(controller, "upload", f, res);
+                                if (res.getStatus() == 204) {
+                                    return 0;
+                                }
+                                try (Workbook wb = WorkbookFactory.create(new java.io.ByteArrayInputStream(res.getContentAsByteArray()))) {
+                                    Row header = wb.getSheetAt(0).getRow(0);
+                                    eq("에러 내용", header.getCell(header.getLastCellNum() - 1).getStringCellValue(), "에러 표시 파일 헤더");
+                                }
+                                return 1;
+                            }
+                        }
+                    }
+
+                    public static void main(String[] a) throws Exception {
+                        for (String dto : DTOS) {
+                            sample.put(dto, rows(dto));
+                        }
+                        Class<?> mapperType = Class.forName(PKG + "." + BASE + "Mapper");
+                        Object mapper = Proxy.newProxyInstance(mapperType.getClassLoader(), new Class<?>[]{mapperType}, (p, m, args) -> {
+                            String n = m.getName();
+                            if (n.startsWith("insert")) {
+                                saved.computeIfAbsent(n.substring("insert".length()), k -> new ArrayList<>()).add(args[0]);
+                                return 1;
+                            }
+                            if (n.endsWith("Codes")) {
+                                return List.of("값0", "값1", "값2", "Y");
+                            }
+                            if (n.endsWith("ExcelList")) {
+                                return sample.get(n.substring("select".length(), n.length() - "ExcelList".length()));
+                            }
+                            if (n.equals("toString")) {
+                                return "mapper";
+                            }
+                            throw new AssertionError("매퍼 메서드 없음: " + n);
+                        });
+                        Object service = Class.forName(PKG + "." + BASE + "Service").getConstructor(mapperType).newInstance(mapper);
+                        Path folder = Files.createTempDirectory("excel-export");
+                        Constructor<?> ctor = Class.forName(PKG + "." + BASE + "ExcelController").getConstructors()[0];
+                        Object controller = ctor.getParameterCount() == 2 ? ctor.newInstance(service, folder) : ctor.newInstance(service);
+
+                        byte[] template = bytes(invoke(controller, "template"));
+                        try (Workbook wb = WorkbookFactory.create(new java.io.ByteArrayInputStream(template))) {
+                            eq(SHEETS.length, wb.getNumberOfSheets(), "빈 양식 시트 수");
+                            for (int i = 0; i < SHEETS.length; i++) {
+                                Sheet s = wb.getSheetAt(i);
+                                eq(SHEETS[i], s.getSheetName(), "빈 양식 시트 이름");
+                                eq(0, s.getLastRowNum(), "빈 양식은 헤더만");
+                                eq(Class.forName(PKG + "." + DTOS[i]).getDeclaredFields().length, (int) s.getRow(0).getLastCellNum(), "빈 양식 헤더 수");
+                            }
+                        }
+                        is(upload(controller, template) == 0, "빈 양식 그대로 올리면 에러 없음");
+
+                        byte[] data;
+                        if (FILE_OUTPUT) {
+                            String name = (String) invoke(controller, "export");
+                            data = Files.readAllBytes(folder.resolve(name));
+                        } else if (((Method) find(controller, "download")).getParameterCount() == 1) {
+                            MockHttpServletResponse res = new MockHttpServletResponse();
+                            invoke(controller, "download", res);
+                            data = res.getContentAsByteArray();
+                        } else {
+                            data = bytes(invoke(controller, "download"));
+                        }
+                        try (Workbook wb = WorkbookFactory.create(new java.io.ByteArrayInputStream(data))) {
+                            for (int i = 0; i < SHEETS.length; i++) {
+                                eq(ROWS, wb.getSheet(SHEETS[i]).getLastRowNum(), "다운로드 행 수 " + SHEETS[i]);
+                            }
+                        }
+
+                        eq(0, upload(controller, data), "내려받은 파일을 그대로 올리면 에러 없음");
+                        for (String dto : DTOS) {
+                            eq(ROWS, savedCount(dto), "저장 건수 " + dto);
+                            Object first = saved.get(dto).get(0);
+                            Field f = first.getClass().getDeclaredFields()[0];
+                            f.setAccessible(true);
+                            eq(f.get(sample.get(dto).get(0)), f.get(first), "저장 값 " + dto);
+                        }
+
+                        int before = savedCount(DTOS[0]);
+                        int errors = upload(controller, edit(data, 0, REQUIRED, null));
+                        is(errors >= 1, "필수 값을 비우면 에러");
+                        eq(RESULT.equals("PARTIAL") ? before + ROWS - 1 : before, savedCount(DTOS[0]), "에러 때 저장 건수");
+
+                        if (CROSS) {
+                            is(upload(controller, edit(data, 1, 0, "없는값")) >= 1, "시트끼리 대조 에러");
+                        }
+                        System.out.println("ok");
+                    }
+
+                    /** 업로드 결과에서 그 DTO 정상 목록: getPartList · partList · getValidList · validList 중 있는 것. */
+                    static Object listOf(Object result, String dto) throws Exception {
+                        String lower = Character.toLowerCase(dto.charAt(0)) + dto.substring(1) + "List";
+                        for (String name : new String[]{"get" + dto + "List", lower, "getValidList", "validList"}) {
+                            if (has(result, name)) {
+                                return invoke(result, name);
+                            }
+                        }
+                        throw new AssertionError("정상 목록 없음: " + dto);
+                    }
+
+                    static Object find(Object target, String name) {
+                        for (Method m : target.getClass().getMethods()) {
+                            if (m.getName().equals(name)) {
+                                return m;
+                            }
+                        }
+                        return null;
+                    }
+                }
+                """;
 
         static final String SUPPORT = """
                 package support;

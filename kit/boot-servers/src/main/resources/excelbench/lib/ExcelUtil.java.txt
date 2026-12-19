@@ -1,0 +1,734 @@
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.poi.EncryptedDocumentException;
+import org.apache.poi.poifs.filesystem.FileMagic;
+import org.apache.poi.ss.usermodel.BorderStyle;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.ClientAnchor;
+import org.apache.poi.ss.usermodel.Comment;
+import org.apache.poi.ss.usermodel.CreationHelper;
+import org.apache.poi.ss.usermodel.DataFormat;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.Drawing;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.FormulaEvaluator;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.ss.util.WorkbookUtil;
+import org.apache.poi.xssf.streaming.SXSSFSheet;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * 엑셀 다운로드 · 업로드 공통(Apache POI 5). 컬럼 정의(Column) 하나로 쓰기 · 읽기 · 밸리데이션을 같이 한다.
+ * 다운로드: write · download · response. 업로드: open 으로 열고 read 로 시트마다 읽는다. 에러는 UploadError 목록에 모인다.
+ */
+public final class ExcelUtil {
+
+    public static final String XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final int MAX_SHEET_NAME = 31;
+    private static final int MAX_WIDTH_CHARS = 60;
+    private static final int WIDTH_PADDING = 2;
+    private static final int WIDTH_UNIT = 256;
+    private static final int DATE_WIDTH = 10;
+    private static final int DATE_TIME_WIDTH = 19;
+    private static final int COMMENT_SPAN = 3;
+    private static final String ERROR_HEADER = "에러 내용";
+    private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter SHOWN_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final List<DateTimeFormatter> DATE_FORMATS = List.of(
+            DateTimeFormatter.ofPattern("yyyy-MM-dd"), DateTimeFormatter.ofPattern("yyyyMMdd"),
+            DateTimeFormatter.ofPattern("yyyy.MM.dd"), DateTimeFormatter.ofPattern("yyyy/MM/dd"));
+    private static final List<DateTimeFormatter> DATE_TIME_FORMATS = List.of(
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
+            DateTimeFormatter.ofPattern("yyyyMMddHHmmss"), DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm:ss"));
+
+    private ExcelUtil() {
+    }
+
+    /** 컬럼 타입. format 은 다운로드 셀 서식(없으면 일반). */
+    public enum Kind {
+        AUTO(null), TEXT(null), YN(null), INTEGER("#,##0"), LONG("#,##0"), MONEY("#,##0"), DECIMAL("#,##0.00"),
+        PERCENT("0.0%"), DATE("yyyy-mm-dd"), DATE_TIME("yyyy-mm-dd hh:mm:ss");
+
+        final String format;
+
+        Kind(String format) {
+            this.format = format;
+        }
+    }
+
+    /** 컬럼 폭: 문자 수로 계산(한글 2칸) · autoSizeColumn · 그대로. */
+    public enum Width {
+        CHARS, AUTO, NONE
+    }
+
+    /** 컬럼 하나: 헤더명 · 값 꺼내기 · 값 넣기 · 밸리데이션 룰. */
+    public static final class Column<T> {
+        final String header;
+        final Kind kind;
+        final Function<T, ?> getter;
+        final BiConsumer<T, Object> setter;
+        boolean required;
+        int maxBytes;
+        boolean unique;
+        String code = "";
+
+        @SuppressWarnings("unchecked")
+        <V> Column(String header, Kind kind, Function<T, V> getter, BiConsumer<T, V> setter) {
+            this.header = header;
+            this.kind = kind;
+            this.getter = getter;
+            this.setter = (BiConsumer<T, Object>) setter;
+        }
+
+        public static <T> Column<T> text(String header, Function<T, String> getter, BiConsumer<T, String> setter) {
+            return new Column<>(header, Kind.TEXT, getter, setter);
+        }
+
+        /** Y · N 만 받는다(소문자도 대문자로). */
+        public static <T> Column<T> yn(String header, Function<T, String> getter, BiConsumer<T, String> setter) {
+            return new Column<>(header, Kind.YN, getter, setter);
+        }
+
+        public static <T> Column<T> integer(String header, Function<T, Integer> getter, BiConsumer<T, Integer> setter) {
+            return new Column<>(header, Kind.INTEGER, getter, setter);
+        }
+
+        public static <T> Column<T> longValue(String header, Function<T, Long> getter, BiConsumer<T, Long> setter) {
+            return new Column<>(header, Kind.LONG, getter, setter);
+        }
+
+        /** 금액(#,##0). */
+        public static <T> Column<T> money(String header, Function<T, BigDecimal> getter, BiConsumer<T, BigDecimal> setter) {
+            return new Column<>(header, Kind.MONEY, getter, setter);
+        }
+
+        /** 소수(#,##0.00). */
+        public static <T> Column<T> decimal(String header, Function<T, BigDecimal> getter, BiConsumer<T, BigDecimal> setter) {
+            return new Column<>(header, Kind.DECIMAL, getter, setter);
+        }
+
+        /** 퍼센트: 0.125 를 12.5% 로 보이고, 업로드는 12.5% · 0.125 둘 다 0.125 로 읽는다. */
+        public static <T> Column<T> percent(String header, Function<T, BigDecimal> getter, BiConsumer<T, BigDecimal> setter) {
+            return new Column<>(header, Kind.PERCENT, getter, setter);
+        }
+
+        public static <T> Column<T> date(String header, Function<T, LocalDate> getter, BiConsumer<T, LocalDate> setter) {
+            return new Column<>(header, Kind.DATE, getter, setter);
+        }
+
+        public static <T> Column<T> dateTime(String header, Function<T, LocalDateTime> getter, BiConsumer<T, LocalDateTime> setter) {
+            return new Column<>(header, Kind.DATE_TIME, getter, setter);
+        }
+
+        /** 업로드 때 빈 값이면 에러. */
+        public Column<T> required() {
+            required = true;
+            return this;
+        }
+
+        /** 업로드 때 UTF-8 바이트 길이 제한(한글 1자 3바이트). */
+        public Column<T> maxBytes(int bytes) {
+            maxBytes = bytes;
+            return this;
+        }
+
+        /** 업로드 파일 안에서 같은 값이 두 번 나오면 에러. */
+        public Column<T> unique() {
+            unique = true;
+            return this;
+        }
+
+        /** 업로드 때 Upload.codes(key, 값들) 로 넣은 코드 값만 받는다. */
+        public Column<T> code(String key) {
+            code = key;
+            return this;
+        }
+
+        public String header() {
+            return header;
+        }
+    }
+
+    /** 다운로드 시트 하나: 시트 이름 · 컬럼 · 행. */
+    public record SheetData<T>(String name, List<Column<T>> columns, List<T> rows) {
+    }
+
+    /** 다운로드 옵션. large 가 true 면 SXSSF(windowRows 행만 메모리에 둠). */
+    public record WriteOptions(boolean large, int windowRows, boolean headerStyle, boolean freeze, boolean filter, Width width) {
+        public static final WriteOptions DEFAULT = new WriteOptions(false, 100, true, true, true, Width.CHARS);
+    }
+
+    // ---------------------------------------------------------------- 다운로드
+
+    /** 엑셀 파일을 HttpServletResponse 로 내려준다(파일 이름은 한글 그대로). */
+    public static void download(HttpServletResponse response, String fileName, WriteOptions options, List<SheetData<?>> sheets) throws IOException {
+        String encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+        response.setContentType(XLSX_TYPE);
+        response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + encoded);
+        write(response.getOutputStream(), options, sheets);
+    }
+
+    /** 엑셀 파일을 ResponseEntity 로 돌려준다. */
+    public static ResponseEntity<byte[]> response(String fileName, WriteOptions options, List<SheetData<?>> sheets) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        write(out, options, sheets);
+        ContentDisposition disposition = ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .contentType(MediaType.parseMediaType(XLSX_TYPE))
+                .body(out.toByteArray());
+    }
+
+    public static void write(OutputStream out, WriteOptions options, List<SheetData<?>> sheets) throws IOException {
+        if (options.large()) {
+            try (SXSSFWorkbook wb = new SXSSFWorkbook(options.windowRows())) {
+                try {
+                    writeSheets(wb, options, sheets);
+                    wb.write(out);
+                } finally {
+                    wb.dispose();
+                }
+            }
+        } else {
+            try (XSSFWorkbook wb = new XSSFWorkbook()) {
+                writeSheets(wb, options, sheets);
+                wb.write(out);
+            }
+        }
+    }
+
+    private static void writeSheets(Workbook wb, WriteOptions options, List<SheetData<?>> sheets) {
+        Styles styles = new Styles(wb, options.headerStyle());
+        for (SheetData<?> data : sheets) {
+            writeSheet(wb, styles, options, data);
+        }
+    }
+
+    private static <T> void writeSheet(Workbook wb, Styles styles, WriteOptions options, SheetData<T> data) {
+        List<Column<T>> columns = data.columns();
+        Sheet sheet = wb.createSheet(safeSheetName(wb, data.name()));
+        if (options.width() == Width.AUTO && sheet instanceof SXSSFSheet sx) {
+            sx.trackAllColumnsForAutoSizing();
+        }
+        int[] widths = new int[columns.size()];
+        Row header = sheet.createRow(0);
+        for (int c = 0; c < columns.size(); c++) {
+            Cell cell = header.createCell(c);
+            cell.setCellValue(columns.get(c).header);
+            cell.setCellStyle(styles.header);
+            widths[c] = displayWidth(columns.get(c).header);
+        }
+        int r = 1;
+        for (T row : data.rows()) {
+            Row line = sheet.createRow(r++);
+            for (int c = 0; c < columns.size(); c++) {
+                Column<T> column = columns.get(c);
+                Cell cell = line.createCell(c);
+                cell.setCellStyle(styles.of(column.kind));
+                Object value = column.getter.apply(row);
+                if (value == null) {
+                    continue;
+                }
+                if (value instanceof Number n) {
+                    cell.setCellValue(n.doubleValue());
+                    String shown = n.toString();
+                    widths[c] = Math.max(widths[c], shown.length() + shown.length() / 3);
+                } else if (value instanceof LocalDate d) {
+                    cell.setCellValue(d);
+                    widths[c] = Math.max(widths[c], DATE_WIDTH);
+                } else if (value instanceof LocalDateTime t) {
+                    cell.setCellValue(t);
+                    widths[c] = Math.max(widths[c], DATE_TIME_WIDTH);
+                } else {
+                    String text = value.toString();
+                    cell.setCellValue(text);
+                    widths[c] = Math.max(widths[c], displayWidth(text));
+                }
+            }
+        }
+        if (options.freeze()) {
+            sheet.createFreezePane(0, 1);
+        }
+        if (options.filter() && !columns.isEmpty()) {
+            sheet.setAutoFilter(new CellRangeAddress(0, Math.max(0, r - 1), 0, columns.size() - 1));
+        }
+        for (int c = 0; c < columns.size(); c++) {
+            if (options.width() == Width.CHARS) {
+                sheet.setColumnWidth(c, Math.min(widths[c] + WIDTH_PADDING, MAX_WIDTH_CHARS) * WIDTH_UNIT);
+            } else if (options.width() == Width.AUTO) {
+                sheet.autoSizeColumn(c);
+            }
+        }
+    }
+
+    /** 한글 · 한자 등 넓은 문자는 2칸으로 센다. */
+    private static int displayWidth(String value) {
+        int width = 0;
+        for (int i = 0; i < value.length(); i++) {
+            width += value.charAt(i) > 0x2E7F ? 2 : 1;
+        }
+        return width;
+    }
+
+    /** 시트 이름에 못 쓰는 문자(/ \ ? * [ ] :)와 31자 넘는 부분을 고치고, 이미 있는 이름이면 뒤에 _2 · _3 을 붙인다. */
+    private static String safeSheetName(Workbook wb, String name) {
+        String base = WorkbookUtil.createSafeSheetName(name == null || name.isBlank() ? "Sheet" : name.strip());
+        String candidate = base;
+        for (int no = 2; wb.getSheet(candidate) != null; no++) {
+            String suffix = "_" + no;
+            candidate = base.substring(0, Math.min(base.length(), MAX_SHEET_NAME - suffix.length())) + suffix;
+        }
+        return candidate;
+    }
+
+    /** 셀 스타일은 파일 하나에 타입마다 한 번만 만든다(엑셀 스타일 수 제한). */
+    private static final class Styles {
+        final CellStyle header;
+        private final Map<Kind, CellStyle> data = new EnumMap<>(Kind.class);
+
+        Styles(Workbook wb, boolean decorate) {
+            DataFormat format = wb.createDataFormat();
+            Font bold = wb.createFont();
+            bold.setBold(true);
+            header = wb.createCellStyle();
+            header.setFont(bold);
+            header.setAlignment(HorizontalAlignment.CENTER);
+            header.setVerticalAlignment(VerticalAlignment.CENTER);
+            if (decorate) {
+                header.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+                header.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+                border(header);
+            }
+            for (Kind kind : Kind.values()) {
+                CellStyle style = wb.createCellStyle();
+                style.setVerticalAlignment(VerticalAlignment.CENTER);
+                if (kind.format != null) {
+                    style.setDataFormat(format.getFormat(kind.format));
+                }
+                if (decorate) {
+                    border(style);
+                }
+                data.put(kind, style);
+            }
+        }
+
+        CellStyle of(Kind kind) {
+            return data.get(kind);
+        }
+
+        private static void border(CellStyle style) {
+            style.setBorderTop(BorderStyle.THIN);
+            style.setBorderBottom(BorderStyle.THIN);
+            style.setBorderLeft(BorderStyle.THIN);
+            style.setBorderRight(BorderStyle.THIN);
+        }
+    }
+
+    // ---------------------------------------------------------------- 업로드
+
+    /**
+     * 업로드 옵션. headerRow 는 엑셀에 보이는 헤더 행 번호(1부터). maxRows(시트마다) · maxErrors · maxFileBytes 가 0 이면 제한 없음.
+     * headerCheck 는 헤더 행이 컬럼 헤더명과 같은지 보고, skipBlank 는 빈 행을 건너뛴다.
+     */
+    public record ReadOptions(int headerRow, boolean headerCheck, boolean skipBlank, int maxRows, int maxErrors, long maxFileBytes) {
+        public static final ReadOptions DEFAULT = new ReadOptions(1, true, true, 5_000, 1_000, 10L * 1024 * 1024);
+    }
+
+    /** 밸리데이션 에러 한 건. rowNum 은 엑셀에 보이는 행 번호, cellRef 는 셀 주소(예: C5). 시트 · 파일 단위 에러는 rowNum 0, cellRef 빈 값. */
+    public record UploadError(String sheetName, int rowNum, String columnName, String cellRef, String value, String message) {
+    }
+
+    /** 한 시트 업로드 결과: 정상 목록 · 에러 목록 · 전체 행 수. */
+    public record UploadResult<T>(List<T> validList, List<UploadError> errorList, int totalCount) {
+        public boolean hasError() {
+            return !errorList.isEmpty();
+        }
+    }
+
+    /**
+     * 업로드 파일을 연다. 확장자 · 크기 · 엑셀 형식 · 암호를 먼저 보고, 걸리면 에러만 남기고 read 는 빈 목록을 돌려준다.
+     * try-with-resources 로 닫는다.
+     */
+    public static Upload open(MultipartFile file, ReadOptions options) throws IOException {
+        Upload upload = new Upload(options);
+        String fileName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (file.isEmpty() || !(lower.endsWith(".xlsx") || lower.endsWith(".xls"))) {
+            upload.errors.add(new UploadError("", 0, "", "", fileName, "엑셀 파일(.xlsx, .xls)을 올려 주세요."));
+            return upload;
+        }
+        if (options.maxFileBytes() > 0 && file.getSize() > options.maxFileBytes()) {
+            upload.errors.add(new UploadError("", 0, "", "", fileName, "파일은 " + options.maxFileBytes() / (1024 * 1024) + "MB 까지 올릴 수 있습니다."));
+            return upload;
+        }
+        try (InputStream in = FileMagic.prepareToCheckMagic(file.getInputStream())) {
+            FileMagic magic = FileMagic.valueOf(in);
+            if (magic != FileMagic.OOXML && magic != FileMagic.OLE2) {
+                upload.errors.add(new UploadError("", 0, "", "", fileName, "엑셀 파일이 아니거나 깨진 파일입니다."));
+                return upload;
+            }
+            upload.wb = WorkbookFactory.create(in);
+            upload.evaluator = upload.wb.getCreationHelper().createFormulaEvaluator();
+        } catch (EncryptedDocumentException e) {
+            upload.errors.add(new UploadError("", 0, "", "", fileName, "암호가 걸린 파일은 올릴 수 없습니다. 암호를 풀고 올려 주세요."));
+        }
+        return upload;
+    }
+
+    /** 연 업로드 파일. 시트마다 read 를 부르고, 에러는 getErrorList 에 모인다. */
+    public static final class Upload implements AutoCloseable {
+        private final ReadOptions options;
+        private final List<UploadError> errors = new ArrayList<>();
+        private final Map<String, Set<String>> codes = new HashMap<>();
+        private Workbook wb;
+        private FormulaEvaluator evaluator;
+        private int totalCount;
+        private boolean stopped;
+
+        private Upload(ReadOptions options) {
+            this.options = options;
+        }
+
+        /** Column.code(key) 컬럼이 받을 코드 값. */
+        public Upload codes(String key, Set<String> values) {
+            codes.put(key, values);
+            return this;
+        }
+
+        public List<UploadError> getErrorList() {
+            return errors;
+        }
+
+        public int getTotalCount() {
+            return totalCount;
+        }
+
+        public boolean hasError() {
+            return !errors.isEmpty();
+        }
+
+        /** sheetName 시트(null 이면 첫 시트)를 읽어 에러 없는 행만 돌려준다. 시트가 없으면 에러를 남기고 빈 목록. */
+        public <T> List<T> read(String sheetName, List<Column<T>> columns, Supplier<T> factory) {
+            List<T> valid = new ArrayList<>();
+            if (wb == null || stopped) {
+                return valid;
+            }
+            Sheet sheet = sheetName == null ? (wb.getNumberOfSheets() == 0 ? null : wb.getSheetAt(0)) : wb.getSheet(sheetName);
+            String name = sheet == null ? (sheetName == null ? "" : sheetName) : sheet.getSheetName();
+            if (sheet == null) {
+                errors.add(new UploadError(name, 0, "", "", "", "「" + name + "」 시트가 없습니다."));
+                return valid;
+            }
+            int headerIndex = options.headerRow() - 1;
+            if (options.headerCheck() && !headerMatches(sheet, name, headerIndex, columns)) {
+                return valid;
+            }
+            Map<Integer, Map<String, Integer>> firstRows = new HashMap<>();
+            int count = 0;
+            for (int r = headerIndex + 1; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                if (options.skipBlank() && blankRow(row, columns.size())) {
+                    continue;
+                }
+                if (options.maxErrors() > 0 && errors.size() >= options.maxErrors()) {
+                    errors.add(new UploadError(name, r + 1, "", "", "", "에러가 " + options.maxErrors() + "건을 넘어 나머지 행은 확인하지 않았습니다."));
+                    stopped = true;
+                    return valid;
+                }
+                if (options.maxRows() > 0 && ++count > options.maxRows()) {
+                    errors.add(new UploadError(name, r + 1, "", "", "", "한 번에 " + options.maxRows() + "행까지 올릴 수 있습니다."));
+                    return valid;
+                }
+                totalCount++;
+                int before = errors.size();
+                T dto = factory.get();
+                for (int c = 0; c < columns.size(); c++) {
+                    Column<T> column = columns.get(c);
+                    Object value = value(name, row, r, c, column);
+                    if (value == null) {
+                        continue;
+                    }
+                    String text = String.valueOf(value);
+                    if (!column.code.isEmpty()) {
+                        Set<String> allowed = codes.get(column.code);
+                        if (allowed == null) {
+                            throw new IllegalStateException("코드 값 목록이 없습니다. upload.codes(\"" + column.code + "\", 값들) 을 먼저 부르세요.");
+                        }
+                        if (!allowed.contains(text)) {
+                            error(name, r, c, column, text, "허용하지 않는 코드 값입니다.");
+                            continue;
+                        }
+                    }
+                    if (column.unique) {
+                        Integer first = firstRows.computeIfAbsent(c, k -> new HashMap<>()).putIfAbsent(text, r + 1);
+                        if (first != null) {
+                            error(name, r, c, column, text, "파일 안에서 중복입니다(처음 " + first + "행).");
+                            continue;
+                        }
+                    }
+                    column.setter.accept(dto, value);
+                }
+                if (errors.size() == before) {
+                    valid.add(dto);
+                }
+            }
+            return valid;
+        }
+
+        /** 셀 하나를 컬럼 타입으로 읽는다. 빈 값 · 에러면 null(에러는 errors 에). */
+        private <T> Object value(String name, Row row, int r, int c, Column<T> column) {
+            String raw = cellText(row == null ? null : row.getCell(c), evaluator);
+            if (raw.isEmpty()) {
+                if (column.required) {
+                    error(name, r, c, column, raw, "필수 값입니다.");
+                }
+                return null;
+            }
+            Kind kind = column.kind == Kind.AUTO ? Kind.TEXT : column.kind;
+            switch (kind) {
+                case TEXT -> {
+                    int bytes = raw.getBytes(StandardCharsets.UTF_8).length;
+                    if (column.maxBytes > 0 && bytes > column.maxBytes) {
+                        error(name, r, c, column, raw, "최대 " + column.maxBytes + "바이트까지 넣을 수 있습니다(지금 " + bytes + "바이트).");
+                        return null;
+                    }
+                    return raw;
+                }
+                case YN -> {
+                    String upper = raw.toUpperCase(Locale.ROOT);
+                    if (!upper.equals("Y") && !upper.equals("N")) {
+                        error(name, r, c, column, raw, "Y 또는 N 만 넣을 수 있습니다.");
+                        return null;
+                    }
+                    return upper;
+                }
+                case INTEGER, LONG -> {
+                    BigDecimal number = number(name, r, c, column, raw);
+                    if (number == null) {
+                        return null;
+                    }
+                    if (number.stripTrailingZeros().scale() > 0) {
+                        error(name, r, c, column, raw, "정수만 넣을 수 있습니다.");
+                        return null;
+                    }
+                    long min = kind == Kind.INTEGER ? Integer.MIN_VALUE : Long.MIN_VALUE;
+                    long max = kind == Kind.INTEGER ? Integer.MAX_VALUE : Long.MAX_VALUE;
+                    if (number.compareTo(BigDecimal.valueOf(min)) < 0 || number.compareTo(BigDecimal.valueOf(max)) > 0) {
+                        error(name, r, c, column, raw, "숫자가 너무 큽니다.");
+                        return null;
+                    }
+                    return kind == Kind.INTEGER ? (Object) number.intValueExact() : (Object) number.longValueExact();
+                }
+                case MONEY, DECIMAL -> {
+                    return number(name, r, c, column, raw);
+                }
+                case PERCENT -> {
+                    boolean sign = raw.endsWith("%");
+                    try {
+                        BigDecimal number = new BigDecimal((sign ? raw.substring(0, raw.length() - 1) : raw).replace(",", "").strip());
+                        return sign ? number.movePointLeft(2) : number;
+                    } catch (NumberFormatException e) {
+                        error(name, r, c, column, raw, "퍼센트 숫자가 아닙니다(예: 12.5% 또는 0.125).");
+                        return null;
+                    }
+                }
+                case DATE -> {
+                    String day = raw.length() > 10 && raw.charAt(10) == ' ' ? raw.substring(0, 10) : raw;
+                    for (DateTimeFormatter format : DATE_FORMATS) {
+                        try {
+                            return LocalDate.parse(day, format);
+                        } catch (DateTimeParseException e) {
+                            // 다음 형식으로
+                        }
+                    }
+                    error(name, r, c, column, raw, "날짜 형식이 아닙니다(예: 2026-12-31).");
+                    return null;
+                }
+                default -> {
+                    String full = raw.length() == 10 ? raw + " 00:00:00" : raw;
+                    for (DateTimeFormatter format : DATE_TIME_FORMATS) {
+                        try {
+                            return LocalDateTime.parse(full, format);
+                        } catch (DateTimeParseException e) {
+                            // 다음 형식으로
+                        }
+                    }
+                    error(name, r, c, column, raw, "날짜시간 형식이 아닙니다(예: 2026-12-31 13:30:00).");
+                    return null;
+                }
+            }
+        }
+
+        /** 1,234 처럼 쉼표가 있어도 숫자로 읽는다. */
+        private <T> BigDecimal number(String name, int r, int c, Column<T> column, String raw) {
+            try {
+                return new BigDecimal(raw.replace(",", ""));
+            } catch (NumberFormatException e) {
+                error(name, r, c, column, raw, "숫자가 아닙니다.");
+                return null;
+            }
+        }
+
+        private <T> void error(String name, int r, int c, Column<T> column, String value, String message) {
+            errors.add(new UploadError(name, r + 1, column.header, new CellReference(r, c).formatAsString(), value, message));
+        }
+
+        /** 헤더 행이 컬럼 헤더명과 같은지 본다. 다르면 다른 컬럼마다 에러를 넣고 false. */
+        private <T> boolean headerMatches(Sheet sheet, String name, int headerIndex, List<Column<T>> columns) {
+            Row row = sheet.getRow(headerIndex);
+            boolean same = true;
+            for (int c = 0; c < columns.size(); c++) {
+                String actual = cellText(row == null ? null : row.getCell(c), evaluator);
+                String expected = columns.get(c).header;
+                if (!actual.equals(expected)) {
+                    same = false;
+                    errors.add(new UploadError(name, headerIndex + 1, expected, new CellReference(headerIndex, c).formatAsString(), actual,
+                            "헤더가 양식과 다릅니다. 「" + expected + "」 이어야 합니다."));
+                }
+            }
+            return same;
+        }
+
+        private boolean blankRow(Row row, int columns) {
+            if (row == null) {
+                return true;
+            }
+            for (int c = 0; c < columns; c++) {
+                if (!cellText(row.getCell(c), evaluator).isEmpty()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (wb != null) {
+                wb.close();
+            }
+        }
+    }
+
+    /** 셀 값을 화면에 보이는 문자열로 읽는다. 수식은 계산한 값, 숫자는 지수 표기 없이, 날짜 셀은 yyyy-MM-dd(시간이 있으면 HH:mm:ss 까지). 빈 셀은 빈 문자열. */
+    static String cellText(Cell cell, FormulaEvaluator evaluator) {
+        if (cell == null) {
+            return "";
+        }
+        CellType type = cell.getCellType() == CellType.FORMULA ? evaluator.evaluateFormulaCell(cell) : cell.getCellType();
+        return switch (type) {
+            case STRING -> cell.getStringCellValue().strip();
+            case NUMERIC -> {
+                if (DateUtil.isCellDateFormatted(cell)) {
+                    LocalDateTime value = cell.getLocalDateTimeCellValue();
+                    yield value.toLocalTime().toSecondOfDay() == 0 ? value.format(SHOWN_DATE) : value.format(SHOWN_DATE_TIME);
+                }
+                yield BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
+            }
+            case BOOLEAN -> cell.getBooleanCellValue() ? "Y" : "N";
+            default -> "";
+        };
+    }
+
+    /** 올린 파일에 에러 셀을 빨간 배경 · 메모로 표시하고, 헤더 행 끝에 「에러 내용」 컬럼을 붙여 out 에 쓴다. headerRow 는 1부터. */
+    public static void writeMarked(MultipartFile file, List<UploadError> errors, int headerRow, OutputStream out) throws IOException {
+        try (InputStream in = file.getInputStream(); Workbook wb = WorkbookFactory.create(in)) {
+            CreationHelper helper = wb.getCreationHelper();
+            Map<String, StringBuilder> cellMessages = new LinkedHashMap<>();
+            Map<String, StringBuilder> rowMessages = new LinkedHashMap<>();
+            for (UploadError e : errors) {
+                if (e.rowNum() <= 0 || wb.getSheet(e.sheetName()) == null) {
+                    continue;
+                }
+                String text = e.columnName().isEmpty() ? e.message() : e.columnName() + ": " + e.message();
+                StringBuilder rowText = rowMessages.computeIfAbsent(e.sheetName() + "\n" + e.rowNum(), k -> new StringBuilder());
+                rowText.append(rowText.isEmpty() ? "" : " / ").append(text);
+                if (!e.cellRef().isEmpty()) {
+                    StringBuilder cellText = cellMessages.computeIfAbsent(e.sheetName() + "\n" + e.cellRef(), k -> new StringBuilder());
+                    cellText.append(cellText.isEmpty() ? "" : "\n").append(e.message());
+                }
+            }
+            for (Map.Entry<String, StringBuilder> e : cellMessages.entrySet()) {
+                String[] key = e.getKey().split("\n", 2);
+                Sheet sheet = wb.getSheet(key[0]);
+                CellReference ref = new CellReference(key[1]);
+                Row row = sheet.getRow(ref.getRow()) == null ? sheet.createRow(ref.getRow()) : sheet.getRow(ref.getRow());
+                Cell cell = row.getCell(ref.getCol(), Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
+                CellStyle style = wb.createCellStyle();
+                style.cloneStyleFrom(cell.getCellStyle());
+                style.setFillForegroundColor(IndexedColors.ROSE.getIndex());
+                style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+                cell.setCellStyle(style);
+                cell.removeCellComment();
+                Drawing<?> drawing = sheet.createDrawingPatriarch();
+                ClientAnchor anchor = helper.createClientAnchor();
+                anchor.setCol1(cell.getColumnIndex());
+                anchor.setCol2(cell.getColumnIndex() + COMMENT_SPAN);
+                anchor.setRow1(row.getRowNum());
+                anchor.setRow2(row.getRowNum() + COMMENT_SPAN);
+                Comment comment = drawing.createCellComment(anchor);
+                comment.setString(helper.createRichTextString(e.getValue().toString()));
+                cell.setCellComment(comment);
+            }
+            Map<String, Integer> errorColumns = new HashMap<>();
+            for (Map.Entry<String, StringBuilder> e : rowMessages.entrySet()) {
+                String[] key = e.getKey().split("\n", 2);
+                Sheet sheet = wb.getSheet(key[0]);
+                int errorColumn = errorColumns.computeIfAbsent(key[0], k -> errorColumn(sheet, headerRow - 1));
+                int rowIndex = Integer.parseInt(key[1]) - 1;
+                Row row = sheet.getRow(rowIndex) == null ? sheet.createRow(rowIndex) : sheet.getRow(rowIndex);
+                row.createCell(errorColumn).setCellValue(e.getValue().toString());
+            }
+            wb.write(out);
+        }
+    }
+
+    /** 헤더 행 끝 다음 컬럼에 「에러 내용」 헤더를 넣고(이미 있으면 그 컬럼) 컬럼 번호를 돌려준다. */
+    private static int errorColumn(Sheet sheet, int headerIndex) {
+        Row header = sheet.getRow(headerIndex) == null ? sheet.createRow(headerIndex) : sheet.getRow(headerIndex);
+        int last = Math.max(header.getLastCellNum(), 0);
+        if (last > 0 && ERROR_HEADER.equals(header.getCell(last - 1) == null ? null : header.getCell(last - 1).toString())) {
+            return last - 1;
+        }
+        header.createCell(last).setCellValue(ERROR_HEADER);
+        return last;
+    }
+}

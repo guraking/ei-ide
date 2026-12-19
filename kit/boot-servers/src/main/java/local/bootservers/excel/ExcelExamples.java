@@ -13,6 +13,7 @@ import java.util.Map;
  * 파일 모양(UTF-8):
  * <pre>
  * #! 부품               ← 여러 예제가 같이 쓰는 DTO · 준비 코드(다음 「#! 」 · 「## 」 까지)
+ *                        ExcelUtil · ExcelColumn · ExcelColumnReader 는 lib 폴더 글(「만들기」 가 내주는 파일)을 준비 이름으로 쓴다
  * ## 묶음 이름
  * ### 예제 제목
  * &gt; 한 줄 설명(여러 줄이면 이어 붙인다)
@@ -35,6 +36,9 @@ public final class ExcelExamples {
     static final String JS = "--- js";
     static final String RUN = "--- 실행";
     private static final String NAME_SEPARATOR = ",";
+    static final String LIB_DIR = "/excelbench/lib/";
+    static final String LIB_SUFFIX = ".java.txt";
+    static final List<String> LIBS = List.of("ExcelUtil", "ExcelColumn", "ExcelColumnReader");
 
     /** js 가 true 면 code 는 자바스크립트. run 은 점검용 자바 문장(없으면 빈 값). */
     public record Example(String group, String title, String description, String prep, String code, boolean js, String run, int line) {
@@ -53,13 +57,31 @@ public final class ExcelExamples {
             if (in == null) {
                 throw new IOException("jar 안에 " + EXAMPLES + " 가 없습니다.");
             }
-            return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            Map<String, String> libs = new LinkedHashMap<>();
+            for (String name : LIBS) {
+                try (InputStream lib = ExcelExamples.class.getResourceAsStream(LIB_DIR + name + LIB_SUFFIX)) {
+                    if (lib == null) {
+                        throw new IOException("jar 안에 " + LIB_DIR + name + LIB_SUFFIX + " 가 없습니다.");
+                    }
+                    libs.put(name, new String(lib.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+            return parse(text, libs);
         }
     }
 
     /** 예제 글을 읽는다. 모양이 틀리면 줄 번호와 함께 IllegalArgumentException. */
     static List<Example> parse(String text) {
+        return parse(text, Map.of());
+    }
+
+    /** libs 는 준비 이름으로 쓸 라이브러리 글(이름 → 글). 예제 글의 「#! 」 이름과 겹치면 IllegalArgumentException. */
+    static List<Example> parse(String text, Map<String, String> libs) {
         Map<String, StringBuilder> shared = new LinkedHashMap<>();
+        for (Map.Entry<String, String> lib : libs.entrySet()) {
+            shared.put(lib.getKey(), new StringBuilder(lib.getValue()));
+        }
         List<Example> out = new ArrayList<>();
         StringBuilder sharedBody = null;
         String group = null;

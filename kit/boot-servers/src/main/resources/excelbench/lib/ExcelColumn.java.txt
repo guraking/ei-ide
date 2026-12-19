@@ -1,0 +1,33 @@
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+/**
+ * DTO 필드에 달면 엑셀 컬럼이 된다(ExcelColumnReader.of 로 읽음). order 순서로 왼쪽부터 놓인다.
+ * kind 를 비우면 필드 타입으로 정한다(String 문자열, Integer 정수, BigDecimal 금액, LocalDate 날짜 …).
+ */
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.FIELD)
+public @interface ExcelColumn {
+
+    /** 헤더명 */
+    String header();
+
+    /** 컬럼 순서(작을수록 왼쪽) */
+    int order();
+
+    ExcelUtil.Kind kind() default ExcelUtil.Kind.AUTO;
+
+    /** 업로드 때 빈 값이면 에러 */
+    boolean required() default false;
+
+    /** 업로드 때 UTF-8 바이트 길이 제한(0 이면 없음) */
+    int maxBytes() default 0;
+
+    /** 업로드 파일 안 중복 불가 */
+    boolean unique() default false;
+
+    /** 업로드 때 Upload.codes(code, 값들) 로 넣은 코드 값만 받음(비우면 없음) */
+    String code() default "";
+}
