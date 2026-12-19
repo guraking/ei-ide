@@ -35,7 +35,7 @@ public final class Examples {
             FROM ORDERS o
            ORDER BY
                  o.STATUS"""),
-      new Example("기본 조회", "글자가 들어간 것 찾기 (대소문자 무시)", "이름에 친 글자가 들어간 고객. 앞에 % 가 붙으면 인덱스를 못 탑니다.",
+      new Example("기본 조회", "문자열이 들어간 것 찾기 (대소문자 무시)", "이름에 입력한 문자열이 들어간 고객. 앞에 % 가 붙으면 인덱스를 못 탑니다.",
           """
           SELECT
                  c.*
@@ -93,7 +93,7 @@ public final class Examples {
             FROM ORDERS o
            WHERE o.CUST_ID = CAST(:custId AS INTEGER)
              AND (o.STATUS = 'NEW' OR o.STATUS = 'WORK')"""),
-      new Example("기본 조회", "NULL 이 아닌 것 · 빈 글자가 아닌 것", "메모가 들어 있는 줄만.",
+      new Example("기본 조회", "NULL 이 아닌 것 · 빈 문자열이 아닌 것", "메모가 들어 있는 줄만.",
           """
           SELECT
                  o.*
@@ -123,7 +123,7 @@ public final class Examples {
            ORDER BY
                  o.STATUS
                , o.ORDER_DT DESC"""),
-      new Example("기본 조회", "정해 둔 순서로 정렬 (접수 → 진행 → 완료)", "글자 순서가 아니라 업무 순서로 보고 싶을 때 CASE 로 번호를 줍니다.",
+      new Example("기본 조회", "정해 둔 순서로 정렬 (접수 → 진행 → 완료)", "문자열 순서가 아니라 업무 순서로 보고 싶을 때 CASE 로 번호를 줍니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -168,7 +168,7 @@ public final class Examples {
             FROM PART p
            WHERE p.PART_NO LIKE 'P%'
               OR p.PART_NAME LIKE '%볼트'"""),
-      new Example("기본 조회", "% · _ 글자 자체를 찾기 (ESCAPE)", "LIKE 에서 % 와 _ 는 아무 글자라는 뜻이라, 그 글자 자체를 찾으려면 ESCAPE 로 표시합니다.",
+      new Example("기본 조회", "% · _ 문자 자체를 찾기 (ESCAPE)", "LIKE 에서 % 와 _ 는 아무 문자라는 뜻이라, 그 문자 자체를 찾으려면 ESCAPE 로 표시합니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -194,7 +194,7 @@ public final class Examples {
                , o.STATUS
             FROM ORDERS o
            WHERE (o.STATUS <> '완료' OR o.STATUS IS NULL)"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "목록 조회 (검색 조건 + 코드 이름 + 등록자 이름)", "화면 목록의 기본 꼴: 선택 검색 조건, 코드 이름, 등록자 이름을 붙이고 최근 순.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "목록 조회 (검색 조건 + 코드 이름 + 등록자 이름)", "화면 목록의 기본 패턴: 선택 검색 조건, 코드 이름, 등록자 이름을 붙이고 최근 순.",
           """
           SELECT
                  i.ISSUE_ID
@@ -281,7 +281,7 @@ public final class Examples {
                , CAST(:ownerId AS INTEGER)
                , CURRENT_DATE
             FROM ISSUE i"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "수정 (바뀐 칸만, 빈 값은 그대로 두기)", "화면에서 넘어온 값이 비면 원래 값을 남깁니다. 지우려는 뜻의 빈 값과 구분해야 하면 쓰지 마세요.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "수정 (바뀐 칼럼만, 빈 값은 그대로 두기)", "화면에서 넘어온 값이 비면 원래 값을 남깁니다. 지우려는 뜻의 빈 값과 구분해야 하면 쓰지 마세요.",
           """
           UPDATE ISSUE i
              SET i.TITLE = NVL(:title, i.TITLE)
@@ -303,7 +303,7 @@ public final class Examples {
           UPDATE USERS u
              SET USE_YN = 'N'
            WHERE u.USER_ID = CAST(:userId AS INTEGER)"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "고치기 전 값 이력 남기기 (INSERT … SELECT)", "UPDATE 바로 앞에 지금 값을 이력 테이블에 떠 둡니다. 둘을 같은 트랜잭션에서 실행하세요.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "수정하기 전 값 이력 남기기 (INSERT … SELECT)", "UPDATE 바로 앞에 지금 값을 이력 테이블에 떠 둡니다. 둘을 같은 트랜잭션에서 실행하세요.",
           """
           INSERT INTO PART_HIST (PART_NO, COL_NAME, OLD_VAL, NEW_VAL, CHG_DT, CHG_USER)
           SELECT
@@ -370,7 +370,7 @@ public final class Examples {
                  ) x
            ORDER BY
                  x.SORT_NO"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "코드 컴플리션 (친 글자로 시작하는 것 20건)", "검색 칸에 글자를 칠 때 아래에 띄울 목록. 앞에서부터 맞는 것을 먼저.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "코드 컴플리션 (입력한 문자열로 시작하는 것 20건)", "검색 필드에 문자를 입력할 때 아래에 띄울 목록. 앞에서부터 맞는 것을 먼저.",
           """
           SELECT
                  p.PART_NO
@@ -393,7 +393,7 @@ public final class Examples {
                  CASE WHEN p.PART_NO LIKE :typed || '%' THEN 0 ELSE 1 END
                , p.PART_NO
            LIMIT 20"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "중복 확인 (저장 전 이 번호가 이미 있나)", "저장 단추 앞 검사. 수정일 때는 자기 자신을 빼고 셉니다.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "중복 확인 (저장 전 이 번호가 이미 있나)", "저장 버튼 앞 검사. 수정일 때는 자기 자신을 빼고 카운트합니다.",
           """
           SELECT
                  COUNT(*) AS DUP_CNT
@@ -418,7 +418,7 @@ public final class Examples {
                  (SELECT COUNT(*) FROM BOM b WHERE b.CHILD_PART = :partNo OR b.PARENT_PART = :partNo) AS BOM_CNT
                , (SELECT COUNT(*) FROM ORDER_ITEM i WHERE i.PART_NO = :partNo) AS ORDER_CNT
                , (SELECT COUNT(*) FROM STOCK_TXN t WHERE t.PART_NO = :partNo) AS STOCK_CNT"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "엑셀 다운로드 (코드 이름 · 날짜 글자 · 숫자 꼴)", "엑셀에 그대로 붙도록 날짜는 글자로, 금액은 쉼표로, 코드는 이름으로 바꿔 냅니다.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "엑셀 다운로드 (코드 이름 · 날짜 문자열 · 숫자 포맷)", "엑셀에 그대로 붙도록 날짜는 문자열로, 금액은 쉼표로, 코드는 이름으로 바꿔 냅니다.",
           """
           SELECT
                  o.ORDER_ID AS "주문번호"
@@ -443,7 +443,7 @@ public final class Examples {
               ON o.CUST_ID = c.CUST_ID
            ORDER BY
                  o.ORDER_DT DESC"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "트리 화면 (부서 트리: 레벨 · 끝 여부 · 정렬)", "왼쪽 트리 화면에 그대로 넣는 꼴. 레벨, 자식 여부, 형제 순서.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "트리 화면 (부서 트리: 레벨 · 끝 여부 · 정렬)", "왼쪽 트리 화면에 그대로 넣는 형식. 레벨, 자식 여부, 형제 순서.",
           """
           SELECT
                  LEVEL AS LVL
@@ -518,7 +518,7 @@ public final class Examples {
            WHERE i.ORDER_ID = CAST(:orderId AS INTEGER)
            ORDER BY
                  i.LINE_NO"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "여러 줄 저장 (화면 테이블 → MERGE, 지운 줄은 DELETE)", "화면 테이블에서 넘어온 줄로 있으면 고치고 없으면 넣습니다. 화면에서 지운 줄은 따로 DELETE 합니다.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "여러 줄 저장 (화면 테이블 → MERGE, 지운 줄은 DELETE)", "화면 테이블에서 넘어온 줄로 있으면 수정하고 없으면 넣습니다. 화면에서 지운 줄은 따로 DELETE 합니다.",
           """
           MERGE INTO ORDER_ITEM t
           USING (
@@ -558,7 +558,7 @@ public final class Examples {
            WHEN NOT MATCHED THEN
                 INSERT (ITEM_ID, ORDER_ID, LINE_NO, PART_NO, QTY, PRICE)
                 VALUES (NEXTVAL('seq_order'), s.ORDER_ID, s.LINE_NO, s.PART_NO, s.QTY, s.PRICE)"""),
-      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "첨부 · 댓글 수 붙인 목록", "목록 줄마다 딸린 건수를 붙입니다. 묶어서 한 번 잇는 편이 스칼라 서브쿼리보다 큰 목록에서 빠릅니다.",
+      new Example("화면 기본 쿼리 (목록 · 상세 · 저장)", "첨부 · 댓글 수 붙인 목록", "목록 줄마다 딸린 건수를 붙입니다. 그룹핑해서 한 번 조인하는 편이 스칼라 서브쿼리보다 큰 목록에서 빠릅니다.",
           """
           SELECT
                  d.DOC_ID
@@ -587,7 +587,7 @@ public final class Examples {
                  (SELECT COUNT(*) FROM APPROVAL a WHERE a.APPROVER_ID = CAST(:userId AS INTEGER) AND a.STATUS = 'WAIT') AS APPROVAL_CNT
                , (SELECT COUNT(*) FROM ISSUE i WHERE i.OWNER_ID = CAST(:userId AS INTEGER) AND i.STATUS <> 'CLOSE') AS ISSUE_CNT
                , (SELECT COUNT(*) FROM SCHEDULE s WHERE s.OWNER_ID = CAST(:userId AS INTEGER) AND s.ACT_END IS NULL AND s.PLAN_END < CAST(DATE_TRUNC('WEEK', CURRENT_DATE) AS DATE) + 7) AS SCH_CNT"""),
-      new Example("조인", "두 테이블 잇기 (짝 있는 것만)", "주문마다 고객 이름을 붙입니다. 고객이 없는 주문은 빠집니다.",
+      new Example("조인", "두 테이블 조인 (매칭되는 것만)", "주문마다 고객 이름을 붙입니다. 고객이 없는 주문은 빠집니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -603,7 +603,7 @@ public final class Examples {
             FROM ORDERS o
             JOIN CUSTOMER c
               ON c.CUST_ID = o.CUST_ID"""),
-      new Example("조인", "짝이 없어도 다 보기 (아우터)", "고객이 없는 주문도 나오고 고객 이름은 비어 있습니다. Oracle 옛 방식은 비어도 되는 쪽에 (+).",
+      new Example("조인", "매칭되지 않아도 다 보기 (아우터)", "고객이 없는 주문도 나오고 고객 이름은 비어 있습니다. Oracle 옛 방식은 비어도 되는 쪽에 (+).",
           """
           SELECT
                  o.ORDER_ID
@@ -617,7 +617,7 @@ public final class Examples {
             FROM ORDERS o
             LEFT JOIN CUSTOMER c
               ON c.CUST_ID = o.CUST_ID"""),
-      new Example("조인", "세 테이블 잇기", "주문 · 고객 · 주문 상세를 함께 봅니다. 상세가 여러 줄이면 주문도 여러 줄이 됩니다.",
+      new Example("조인", "세 테이블 조인", "주문 · 고객 · 주문 상세를 함께 봅니다. 상세가 여러 줄이면 주문도 여러 줄이 됩니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -638,7 +638,7 @@ public final class Examples {
               ON c.CUST_ID = o.CUST_ID
             JOIN ORDER_ITEM i
               ON i.ORDER_ID = o.ORDER_ID"""),
-      new Example("조인", "같은 테이블끼리 잇기 (자기 조인)", "메뉴마다 부모 메뉴 이름을 붙입니다. 같은 테이블을 다른 별칭으로 두 번 씁니다.",
+      new Example("조인", "같은 테이블끼리 셀프 조인 (자기 조인)", "메뉴마다 부모 메뉴 이름을 붙입니다. 같은 테이블을 다른 별칭으로 두 번 씁니다.",
           """
           SELECT
                  m.MENU_ID
@@ -654,7 +654,7 @@ public final class Examples {
             FROM MENU m
             LEFT JOIN MENU p
               ON p.MENU_ID = m.PARENT_ID"""),
-      new Example("조인", "짝이 없는 것만 (아우터 + IS NULL)", "주문이 한 건도 없는 고객. NOT EXISTS 와 같은 결과입니다.",
+      new Example("조인", "매칭되지 않는 것만 (아우터 + IS NULL)", "주문이 한 건도 없는 고객. NOT EXISTS 와 같은 결과입니다.",
           """
           SELECT
                  c.*
@@ -668,7 +668,7 @@ public final class Examples {
             LEFT JOIN ORDERS o
               ON o.CUST_ID = c.CUST_ID
            WHERE o.ORDER_ID IS NULL"""),
-      new Example("조인", "묶은 뒤 잇기 (건수 불어남 막기)", "상세를 먼저 주문마다 합친 뒤 주문에 붙입니다. 그냥 이으면 주문 금액이 상세 줄 수만큼 여러 번 더해집니다.",
+      new Example("조인", "그룹핑 뒤 조인 (건수 불어남 막기)", "상세를 먼저 주문마다 합친 뒤 주문에 붙입니다. 그냥 조인하면 주문 금액이 상세 줄 수만큼 여러 번 더해집니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -720,7 +720,7 @@ public final class Examples {
             FROM ORDERS o
             FULL OUTER JOIN ORDERS_BAK b
               ON b.ORDER_ID = o.ORDER_ID"""),
-      new Example("조인", "모든 조합 만들기 (CROSS JOIN)", "고객 × 상태 모든 짝을 만들고 건수를 붙여, 없는 조합도 0 으로 봅니다.",
+      new Example("조인", "모든 조합 만들기 (CROSS JOIN)", "고객 × 상태 모든 조합을 만들고 건수를 붙여, 없는 조합도 0 으로 봅니다.",
           """
           SELECT
                  c.CUST_ID
@@ -747,7 +747,7 @@ public final class Examples {
            GROUP BY
                  c.CUST_ID
                , s.STATUS"""),
-      new Example("조인", "아우터 조인에서 조건 자리 (ON 과 WHERE)", "짝 테이블의 조건을 WHERE 에 두면 짝 없는 행이 빠져 안쪽 조인이 됩니다. 짝 테이블 조건은 ON(옛 방식은 (+) 를 조건에도) 에 둡니다.",
+      new Example("조인", "아우터 조인에서 조건 자리 (ON 과 WHERE)", "조인 대상 테이블의 조건을 WHERE 에 두면 매칭되지 않는 행이 빠져 이너 조인이 됩니다. 조인 대상 테이블 조건은 ON(옛 방식은 (+) 를 조건에도) 에 둡니다.",
           """
           SELECT
                  c.CUST_ID
@@ -801,7 +801,7 @@ public final class Examples {
                    LIMIT 1
                  ) o
               ON TRUE"""),
-      new Example("조인", "네 테이블 이상 잇기 (주문 · 고객 · 품목 · 부품)", "잇는 조건은 테이블 수 − 1 개가 있어야 합니다. 하나라도 빠지면 건수가 곱해집니다.",
+      new Example("조인", "네 테이블 이상 조인 (주문 · 고객 · 품목 · 부품)", "조인 조건은 테이블 수 − 1 개가 있어야 합니다. 하나라도 빠지면 건수가 곱해집니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -830,7 +830,7 @@ public final class Examples {
            WHERE o.CUST_ID = c.CUST_ID
              AND o.ORDER_ID = i.ORDER_ID
              AND i.PART_NO = p.PART_NO"""),
-      new Example("조인", "아우터 조인 두 개 (짝 없어도 다 보기)", "주문은 다 보이고 고객 · 품목은 있으면 붙습니다. Oracle 옛 방식은 짝 없는 쪽마다 (+) 를 붙입니다.",
+      new Example("조인", "아우터 조인 두 개 (매칭 없어도 다 보기)", "주문은 다 보이고 고객 · 품목은 있으면 붙습니다. Oracle 옛 방식은 매칭이 없을 수 있는 쪽마다 (+) 를 붙입니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -851,7 +851,7 @@ public final class Examples {
               ON o.CUST_ID = c.CUST_ID
             LEFT OUTER JOIN ORDER_ITEM i
               ON o.ORDER_ID = i.ORDER_ID"""),
-      new Example("조인", "아우터 조인에 상수 조건 (짝 쪽 거르기)", "짝 테이블의 조건에도 (+) 를 붙여야 아우터가 유지됩니다. 빠뜨리면 짝 없는 줄이 사라집니다.",
+      new Example("조인", "아우터 조인에 상수 조건 (조인 대상 쪽 거르기)", "조인 대상 테이블의 조건에도 (+) 를 붙여야 아우터가 유지됩니다. 빠뜨리면 매칭되지 않는 줄이 사라집니다.",
           """
           SELECT
                  p.PART_NO
@@ -872,7 +872,7 @@ public final class Examples {
               ON p.UNIT_CD = c.CODE
              AND c.GROUP_CD = 'UNIT'
              AND c.USE_YN = 'Y'"""),
-      new Example("조인", "같은 코드 테이블을 두 번 잇기 (상태 이름 · 등급 이름)", "한 테이블을 다른 별칭으로 두 번 씁니다. 각 별칭마다 코드 그룹 조건을 따로 겁니다.",
+      new Example("조인", "같은 코드 테이블을 두 번 조인 (상태 이름 · 등급 이름)", "한 테이블을 다른 별칭으로 두 번 씁니다. 각 별칭마다 코드 그룹 조건을 따로 겁니다.",
           """
           SELECT
                  i.ISSUE_ID
@@ -897,7 +897,7 @@ public final class Examples {
             LEFT OUTER JOIN COMMON_CODE v
               ON i.SEVERITY = v.CODE
              AND v.GROUP_CD = 'SEVERITY'"""),
-      new Example("조인", "범위로 잇기 (그날 유효한 단가)", "= 이 아니라 BETWEEN 으로 잇습니다. 유효 기간이 겹치면 줄이 늘어나니 겹침 점검을 먼저 하세요.",
+      new Example("조인", "범위로 조인 (그날 유효한 단가)", "= 이 아니라 BETWEEN 으로 조인합니다. 유효 기간이 겹치면 줄이 늘어나니 겹침 점검을 먼저 하세요.",
           """
           SELECT
                  i.ORDER_ID
@@ -923,7 +923,7 @@ public final class Examples {
             LEFT OUTER JOIN PART_PRICE_HIST h
               ON i.PART_NO = h.PART_NO
              AND o.ORDER_DT BETWEEN h.VALID_FROM AND h.VALID_TO"""),
-      new Example("조인", "조인이 건수를 늘렸는지 확인", "조인 전 건수와 조인 뒤 건수를 나란히 봅니다. 늘었으면 짝 테이블에 같은 키가 여러 줄입니다.",
+      new Example("조인", "조인이 건수를 늘렸는지 확인", "조인 전 건수와 조인 뒤 건수를 나란히 봅니다. 늘었으면 조인 대상 테이블에 같은 키가 여러 줄입니다.",
           """
           SELECT
                  (SELECT COUNT(*) FROM ORDERS) AS BEFORE_CNT
@@ -933,7 +933,7 @@ public final class Examples {
           SELECT
                  (SELECT COUNT(*) FROM ORDERS) AS BEFORE_CNT
                , (SELECT COUNT(*) FROM ORDERS o, CUSTOMER c WHERE o.CUST_ID = c.CUST_ID) AS AFTER_CNT"""),
-      new Example("서브쿼리", "칸 하나를 다른 테이블에서 (스칼라 서브쿼리)", "줄마다 고객 이름을 한 칸으로 가져옵니다. 결과가 두 줄 이상이면 오류가 납니다.",
+      new Example("서브쿼리", "칼럼 하나를 다른 테이블에서 (스칼라 서브쿼리)", "줄마다 고객 이름을 한 칼럼으로 가져옵니다. 결과가 두 줄 이상이면 오류가 납니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -993,7 +993,7 @@ public final class Examples {
                     FROM ORDERS x
                    WHERE x.CUST_ID = o.CUST_ID
                  )"""),
-      new Example("서브쿼리", "다른 테이블에 없는 것만 (NOT EXISTS)", "주문이 한 건도 없는 고객. 짝이 없는 행을 찾을 때는 NOT EXISTS 가 가장 안전합니다.",
+      new Example("서브쿼리", "다른 테이블에 없는 것만 (NOT EXISTS)", "주문이 한 건도 없는 고객. 매칭되지 않는 행을 찾을 때는 NOT EXISTS 가 가장 안전합니다.",
           """
           SELECT
                  c.*
@@ -1087,7 +1087,7 @@ public final class Examples {
             FROM ORDERS o
            WHERE EXISTS (SELECT 1 FROM ORDER_ITEM i WHERE i.ORDER_ID = o.ORDER_ID AND i.PART_NO = :partA)
              AND EXISTS (SELECT 1 FROM ORDER_ITEM i WHERE i.ORDER_ID = o.ORDER_ID AND i.PART_NO = :partB)"""),
-      new Example("서브쿼리", "FROM 안의 서브쿼리 (인라인 뷰)", "묶은 결과를 테이블처럼 놓고 다시 거릅니다. 고객별 합계가 100만 넘는 고객.",
+      new Example("서브쿼리", "FROM 안의 서브쿼리 (인라인 뷰)", "그룹핑한 결과를 테이블처럼 놓고 다시 거릅니다. 고객별 합계가 100만 넘는 고객.",
           """
           SELECT
                  s.CUST_ID
@@ -1148,7 +1148,7 @@ public final class Examples {
                  o.*
             FROM ORDERS o
            WHERE o.AMOUNT = (SELECT MAX(x.AMOUNT) FROM ORDERS x)"""),
-      new Example("서브쿼리", "UPDATE 안의 서브쿼리 (다른 테이블 합계로 고치기)", "주문마다 품목 합계로 주문 금액을 맞춥니다. 품목이 없는 주문은 0 으로.",
+      new Example("서브쿼리", "UPDATE 안의 서브쿼리 (다른 테이블 합계로 수정)", "주문마다 품목 합계로 주문 금액을 맞춥니다. 품목이 없는 주문은 0 으로.",
           """
           UPDATE ORDERS o
              SET o.AMOUNT = NVL((SELECT SUM(i.QTY * i.PRICE) FROM ORDER_ITEM i WHERE i.ORDER_ID = o.ORDER_ID), 0)
@@ -1180,7 +1180,7 @@ public final class Examples {
                  o.CUST_ID
            ORDER BY
                  SUM_AMT DESC"""),
-      new Example("집계", "묶은 뒤 거르기 (HAVING)", "주문이 2건 이상인 고객만. 묶기 전 조건은 WHERE, 묶은 뒤 조건은 HAVING 입니다.",
+      new Example("집계", "그룹핑 뒤 거르기 (HAVING)", "주문이 2건 이상인 고객만. 그룹핑 전 조건은 WHERE, 그룹핑 뒤 조건은 HAVING 입니다.",
           """
           SELECT
                  o.CUST_ID
@@ -1197,7 +1197,7 @@ public final class Examples {
            GROUP BY
                  o.CUST_ID
           HAVING COUNT(*) >= 2"""),
-      new Example("집계", "조건마다 따로 세기 (CASE 집계)", "한 번 읽어 상태마다 건수를 칸으로 나눕니다.",
+      new Example("집계", "조건마다 따로 카운트 (CASE 집계)", "한 번 읽어 상태마다 건수를 칼럼으로 나눕니다.",
           """
           SELECT
                  COUNT(*) AS TOTAL_CNT
@@ -1212,7 +1212,7 @@ public final class Examples {
                , SUM(CASE WHEN o.STATUS = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
                , SUM(CASE WHEN o.STATUS = 'DONE' THEN o.AMOUNT ELSE 0 END) AS DONE_AMT
             FROM ORDERS o"""),
-      new Example("집계", "소계 · 총계 줄 (ROLLUP)", "고객 · 상태별 합계 아래에 고객 소계와 맨 끝 총계 줄이 붙습니다. GROUPING 이 1 인 칸이 합계 줄입니다.",
+      new Example("집계", "소계 · 총계 줄 (ROLLUP)", "고객 · 상태별 합계 아래에 고객 소계와 맨 끝 총계 줄이 붙습니다. GROUPING 이 1 인 칼럼이 합계 줄입니다.",
           """
           SELECT
                  CASE WHEN GROUPING(o.CUST_ID) = 1 THEN '총계' ELSE TO_CHAR(o.CUST_ID) END AS CUST
@@ -1250,7 +1250,7 @@ public final class Examples {
             FROM ORDERS o
            GROUP BY
                  CUBE(o.CUST_ID, o.STATUS)"""),
-      new Example("집계", "골라 묶기 (GROUPING SETS)", "고객별 합계와 상태별 합계만 위아래로 붙입니다(UNION ALL 두 번 대신).",
+      new Example("집계", "골라 그룹핑 (GROUPING SETS)", "고객별 합계와 상태별 합계만 위아래로 붙입니다(UNION ALL 두 번 대신).",
           """
           SELECT
                  o.CUST_ID
@@ -1430,7 +1430,7 @@ public final class Examples {
                , COUNT(o.MEMO) AS MEMO_FILLED
                , COUNT(DISTINCT o.CUST_ID) AS CUSTOMERS
             FROM ORDERS o"""),
-      new Example("기간별 통계", "시간별 건수 (0~23시)", "등록 시각(REG_DT)의 시만 떼어 시마다 건수를 셉니다. 행이 없는 시는 안 나옵니다(0 건까지 보려면 다음 예제).",
+      new Example("기간별 통계", "시간별 건수 (0~23시)", "등록 시각(REG_DT)의 시만 떼어 시마다 건수를 카운트합니다. 행이 없는 시는 안 나옵니다(0 건까지 보려면 다음 예제).",
           """
           SELECT
                  TO_CHAR(o.REG_DT, 'HH24') AS HH
@@ -1485,7 +1485,7 @@ public final class Examples {
                  h.H
            ORDER BY
                  h.H"""),
-      new Example("기간별 통계", "10분 · 30분 단위 건수", "시각을 10분 단위로 내려 묶습니다(30분이면 10 을 30 으로).",
+      new Example("기간별 통계", "10분 · 30분 단위 건수", "시각을 10분 단위로 내려 그룹핑합니다(30분이면 10 을 30 으로).",
           """
           SELECT
                  TRUNC(o.REG_DT, 'HH24') + FLOOR(TO_NUMBER(TO_CHAR(o.REG_DT, 'MI')) / 10) * 10 / 1440 AS SLOT
@@ -1506,7 +1506,7 @@ public final class Examples {
                  DATE_TRUNC('HOUR', o.REG_DT) + FLOOR(EXTRACT(MINUTE FROM o.REG_DT) / 10) * INTERVAL '10 MINUTES'
            ORDER BY
                  SLOT"""),
-      new Example("기간별 통계", "시간대 구간별 (오전 · 오후 · 야간)", "시를 구간으로 나눠 셉니다.",
+      new Example("기간별 통계", "시간대 구간별 (오전 · 오후 · 야간)", "시를 구간으로 나눠 카운트합니다.",
           """
           SELECT
                  CASE
@@ -1589,7 +1589,7 @@ public final class Examples {
                  d.DT
            ORDER BY
                  d.DT"""),
-      new Example("기간별 통계", "주별 건수 (월요일 시작)", "주의 월요일 날짜로 묶습니다.",
+      new Example("기간별 통계", "주별 건수 (월요일 시작)", "주의 월요일 날짜로 그룹핑합니다.",
           """
           SELECT
                  TRUNC(o.ORDER_DT, 'IW') AS WEEK_START
@@ -1608,7 +1608,7 @@ public final class Examples {
                  CAST(DATE_TRUNC('WEEK', o.ORDER_DT) AS DATE)
            ORDER BY
                  WEEK_START"""),
-      new Example("기간별 통계", "월별 건수 · 합계", "'2026-11' 꼴 달마다 건수와 금액.",
+      new Example("기간별 통계", "월별 건수 · 합계", "'2026-11' 형식 달마다 건수와 금액.",
           """
           SELECT
                  TO_CHAR(o.ORDER_DT, 'YYYY-MM') AS YM
@@ -1732,7 +1732,7 @@ public final class Examples {
                , TO_CHAR(o.ORDER_DT, 'Dy')
            ORDER BY
                  DOW_NO"""),
-      new Example("기간별 통계", "요일 × 시간 테이블 (언제 몰리나)", "줄은 요일, 칸은 시간대. 몇 시에 몰리는지 한눈에 봅니다(앞 몇 칸만 적었습니다).",
+      new Example("기간별 통계", "요일 × 시간 테이블 (언제 몰리나)", "줄은 요일, 칼럼은 시간대. 몇 시에 몰리는지 한눈에 봅니다(앞 몇 칼럼만 적었습니다).",
           """
           SELECT
                  TO_CHAR(o.REG_DT, 'DY', 'NLS_DATE_LANGUAGE=KOREAN') AS DOW
@@ -1753,7 +1753,7 @@ public final class Examples {
             FROM ORDERS o
            GROUP BY
                  TO_CHAR(o.REG_DT, 'Dy')"""),
-      new Example("기간별 통계", "월별 가로 테이블 (1월 ~ 12월 칸)", "올해 고객마다 1월부터 12월까지 금액을 칸으로 펼치고 맨 끝에 합계.",
+      new Example("기간별 통계", "월별 가로 테이블 (1월 ~ 12월 칼럼)", "올해 고객마다 1월부터 12월까지 금액을 칼럼으로 펼치고 맨 끝에 합계.",
           """
           SELECT
                  o.CUST_ID
@@ -2099,7 +2099,7 @@ public final class Examples {
                , FIRST_VALUE(o.ORDER_DT) OVER (PARTITION BY o.CUST_ID ORDER BY o.ORDER_DT) AS FIRST_DT
                , LAST_VALUE(o.ORDER_DT) OVER (PARTITION BY o.CUST_ID ORDER BY o.ORDER_DT ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS LAST_DT
             FROM ORDERS o"""),
-      new Example("분석 펑션", "몇 등분으로 나누기 (NTILE)", "금액 순으로 4묶음(사분위)으로 나눕니다. 1 이 가장 큰 묶음입니다.",
+      new Example("분석 펑션", "몇 등분으로 나누기 (NTILE)", "금액 순으로 4그룹(사분위)으로 나눕니다. 1 이 가장 큰 그룹입니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -2239,7 +2239,7 @@ public final class Examples {
                  ) x
            WHERE x.PREV_STATUS IS NULL
               OR x.PREV_STATUS <> x.STATUS"""),
-      new Example("분석 펑션", "앞의 빈 값을 위 값으로 채우기", "엑셀에서 머지 셀을 풀었을 때처럼 비어 있는 칸을 바로 위 값으로 채웁니다.",
+      new Example("분석 펑션", "앞의 빈 값을 위 값으로 채우기", "엑셀에서 머지 셀을 풀었을 때처럼 비어 있는 셀을 바로 위 값으로 채웁니다.",
           """
           SELECT
                  u.ROW_NO
@@ -2323,7 +2323,7 @@ public final class Examples {
           SELECT
                  g.N
             FROM GENERATE_SERIES(1, 10) AS g(N)"""),
-      new Example("WITH · 재귀", "이번 달 날짜 다 만들기 (달력)", "이번 달 1일부터 말일까지 하루 한 줄. 건수와 바깥 조인하면 0 건인 날도 나옵니다.",
+      new Example("WITH · 재귀", "이번 달 날짜 다 만들기 (달력)", "이번 달 1일부터 말일까지 하루 한 줄. 건수와 아우터 조인하면 0 건인 날도 나옵니다.",
           """
           SELECT
                  TRUNC(SYSDATE, 'MM') + LEVEL - 1 AS DT
@@ -2357,7 +2357,7 @@ public final class Examples {
                     FROM ORDERS o
                    WHERE o.ORDER_ID = n.N
                  )"""),
-      new Example("WITH · 재귀", "WITH 단계 여러 개 (거르기 → 묶기 → 순위)", "단계마다 이름을 붙여 위에서 아래로 읽히게 씁니다. 앞 단계를 뒤에서 씁니다.",
+      new Example("WITH · 재귀", "WITH 단계 여러 개 (거르기 → 그룹핑 → 순위)", "단계마다 이름을 붙여 위에서 아래로 읽히게 씁니다. 앞 단계를 뒤에서 씁니다.",
           """
           WITH DONE AS (
               SELECT
@@ -2553,7 +2553,7 @@ public final class Examples {
           SELECT
                  s.*
             FROM SUB s"""),
-      new Example("계층", "경로를 한 칸에 (SYS_CONNECT_BY_PATH)", "'본사 > 개발본부 > 개발1팀' 처럼 맨 위부터의 경로를 붙입니다.",
+      new Example("계층", "경로를 한 칼럼에 (SYS_CONNECT_BY_PATH)", "'본사 > 개발본부 > 개발1팀' 처럼 맨 위부터의 경로를 붙입니다.",
           """
           SELECT
                  d.DEPT_ID
@@ -2780,7 +2780,7 @@ public final class Examples {
                , t.PARENT_ID
                , t.IS_CYCLE
             FROM t"""),
-      new Example("계층", "고리 난 데이터 찾기 (점검)", "어느 줄이 자기 조상을 부모로 가리키는지 찾습니다. 나오면 데이터를 고쳐야 합니다.",
+      new Example("계층", "고리 난 데이터 찾기 (점검)", "어느 줄이 자기 조상을 부모로 가리키는지 찾습니다. 나오면 데이터를 수정해야 합니다.",
           """
           SELECT
                  m.MENU_ID
@@ -2893,7 +2893,7 @@ public final class Examples {
            WHERE m.MENU_ID = CAST(:menuId AS INTEGER)
            ORDER BY
                  s.SORT_NO"""),
-      new Example("계층", "트리를 화면용 JSON 꼴 순서로 (부모 · 단계 · 끝 여부)", "화면 트리 컴포넌트에 넘길 칸(ID · 부모 ID · 단계 · 자식 있음)을 위에서 아래 순서로 만듭니다.",
+      new Example("계층", "트리를 화면용 JSON 형식 순서로 (부모 · 단계 · 끝 여부)", "화면 트리 컴포넌트에 넘길 칼럼(ID · 부모 ID · 단계 · 자식 있음)을 위에서 아래 순서로 만듭니다.",
           """
           SELECT
                  m.MENU_ID AS ID
@@ -2937,7 +2937,7 @@ public final class Examples {
             FROM t
            ORDER BY
                  t.SORT_KEY"""),
-      new Example("계층", "재귀 WITH 로 쓴 Oracle 계층 (11g R2 이상)", "Oracle 도 CONNECT BY 대신 표준 재귀 WITH 를 씁니다. PostgreSQL 로 옮길 때 RECURSIVE 한 낱말만 더하면 됩니다.",
+      new Example("계층", "재귀 WITH 로 쓴 Oracle 계층 (11g R2 이상)", "Oracle 도 CONNECT BY 대신 표준 재귀 WITH 를 씁니다. PostgreSQL 로 옮길 때 RECURSIVE 한 단어만 추가하면 됩니다.",
           """
           WITH t (LVL, MENU_ID, MENU_NAME) AS (
           SELECT
@@ -2986,7 +2986,7 @@ public final class Examples {
             FROM t
            ORDER BY
                  t.ORD"""),
-      new Example("피벗", "월을 가로 칸으로", "올해 주문 금액을 1월 · 2월 · 3월 … 칸으로 나눠 고객마다 한 줄에 놓습니다(앞 석 달만 적었습니다).",
+      new Example("피벗", "월을 가로 칼럼으로", "올해 주문 금액을 1월 · 2월 · 3월 … 칼럼으로 나눠 고객마다 한 줄에 놓습니다(앞 석 달만 적었습니다).",
           """
           SELECT
                  o.CUST_ID
@@ -3007,7 +3007,7 @@ public final class Examples {
            WHERE o.ORDER_DT >= DATE_TRUNC('YEAR', CURRENT_DATE)
            GROUP BY
                  o.CUST_ID"""),
-      new Example("피벗", "가로 칸을 세로 줄로 (언피벗)", "한 줄에 있는 금액 · 수량 두 칸을 (항목, 값) 두 줄로 펼칩니다.",
+      new Example("피벗", "가로 칼럼을 세로 줄로 (언피벗)", "한 줄에 있는 금액 · 수량 두 칼럼을 (항목, 값) 두 줄로 펼칩니다.",
           """
           SELECT
                  i.ORDER_ID
@@ -3032,7 +3032,7 @@ public final class Examples {
                , 'PRICE'
                , i.PRICE
             FROM ORDER_ITEM i"""),
-      new Example("피벗", "상태별 칸으로 펼치기 (CASE 피벗)", "고객마다 상태별 건수를 칸으로. 어느 DB 에서나 되는 방식입니다.",
+      new Example("피벗", "상태별 칼럼으로 펼치기 (CASE 피벗)", "고객마다 상태별 건수를 칼럼으로. 어느 DB 에서나 되는 방식입니다.",
           """
           SELECT
                  o.CUST_ID
@@ -3053,7 +3053,7 @@ public final class Examples {
             FROM ORDERS o
            GROUP BY
                  o.CUST_ID"""),
-      new Example("피벗", "요일을 가로 칸으로 (주간 테이블)", "부품마다 월~일 실적을 칸으로 놓습니다. 1 = 일요일 기준 꼴 차이에 주의합니다.",
+      new Example("피벗", "요일을 가로 칼럼으로 (주간 테이블)", "부품마다 월~일 실적을 칼럼으로 놓습니다. 1 = 일요일 기준 방식 차이에 주의합니다.",
           """
           SELECT
                  r.WO_NO
@@ -3078,7 +3078,7 @@ public final class Examples {
             FROM WORK_RESULT r
            GROUP BY
                  r.WO_NO"""),
-      new Example("피벗", "칸 여러 개를 줄로 (UNION ALL 언피벗)", "어느 DB 에서나 되는 언피벗. 양품 · 불량 칸을 구분 · 수량 두 칸의 줄로 바꿉니다.",
+      new Example("피벗", "칼럼 여러 개를 줄로 (UNION ALL 언피벗)", "어느 DB 에서나 되는 언피벗. 양품 · 불량 칼럼을 구분 · 수량 두 칼럼의 줄로 바꿉니다.",
           """
           SELECT
                  r.WO_NO
@@ -3175,7 +3175,7 @@ public final class Examples {
           SELECT
                  c.CUST_ID
             FROM CUSTOMER c"""),
-      new Example("집합", "두 결과 합쳐 다시 묶기", "올해 테이블과 작년 백업 테이블을 붙여 고객별 합계를 냅니다.",
+      new Example("집합", "두 결과 합쳐 다시 그룹핑", "올해 테이블과 작년 백업 테이블을 붙여 고객별 합계를 냅니다.",
           """
           SELECT
                  u.CUST_ID
@@ -3198,7 +3198,7 @@ public final class Examples {
                  ) u
            GROUP BY
                  u.CUST_ID"""),
-      new Example("집합", "어느 쪽에서 왔는지 표시하며 붙이기", "붙일 때 출처 칸을 넣어 두면 나중에 거르거나 셀 수 있습니다.",
+      new Example("집합", "어느 쪽에서 왔는지 표시하며 붙이기", "붙일 때 출처 칼럼을 넣어 두면 나중에 거르거나 카운트할 수 있습니다.",
           """
           SELECT
                  'ISSUE' AS SRC
@@ -3349,7 +3349,7 @@ public final class Examples {
                          ) x
                    WHERE x.RN > 1
                  )"""),
-      new Example("중복 · 정리", "앞뒤 공백 · 이상한 글자 정리 (UPDATE)", "앞뒤 공백과 줄바꿈 · 탭을 지웁니다. 바뀔 건수부터 보세요.",
+      new Example("중복 · 정리", "앞뒤 공백 · 이상한 문자 정리 (UPDATE)", "앞뒤 공백과 줄바꿈 · 탭을 지웁니다. 바뀔 건수부터 보세요.",
           """
           UPDATE PART p
              SET p.PART_NAME = TRIM(REPLACE(REPLACE(REPLACE(p.PART_NAME, CHR(13), ''), CHR(10), ''), CHR(9), ' '))
@@ -3375,7 +3375,7 @@ public final class Examples {
            ORDER BY
                  o.ORDER_DT DESC
            LIMIT 10"""),
-      new Example("페이징 · 개수", "페이지 나누기 (21~30번째)", "3쪽(한 쪽 10건)을 봅니다. 시작 · 끝 번호를 바꿔 씁니다.",
+      new Example("페이징 · 개수", "페이지 나누기 (21~30번째)", "3페이지(페이지당 10건)을 봅니다. 시작 · 끝 번호를 바꿔 씁니다.",
           """
           SELECT *
             FROM (
@@ -3397,7 +3397,7 @@ public final class Examples {
            ORDER BY
                  o.ORDER_ID DESC
            LIMIT 10 OFFSET 20"""),
-      new Example("페이징 · 개수", "목록과 전체 건수를 한 번에", "줄마다 전체 건수(TOTAL_CNT)를 함께 붙입니다. 페이지 목록 화면에서 건수 쿼리를 따로 안 돌려도 됩니다.",
+      new Example("페이징 · 개수", "목록과 전체 건수를 한 번에", "줄마다 전체 건수(TOTAL_CNT)를 함께 붙입니다. 페이지 목록 화면에서 건수 쿼리를 따로 안 실행해도 됩니다.",
           """
           SELECT
                  o.*
@@ -3421,7 +3421,7 @@ public final class Examples {
                  ROW_NUMBER() OVER (ORDER BY o.ORDER_DT DESC) AS NO
                , o.*
             FROM ORDERS o"""),
-      new Example("페이징 · 개수", "다음 쪽 빨리 넘기기 (키 기준)", "OFFSET 은 뒤쪽일수록 느립니다. 앞 쪽 마지막 번호보다 작은 것부터 10건을 읽습니다.",
+      new Example("페이징 · 개수", "다음 페이지 빨리 넘기기 (키 기준)", "OFFSET 은 뒤쪽일수록 느립니다. 앞 페이지 마지막 번호보다 작은 것부터 10건을 읽습니다.",
           """
           SELECT *
             FROM (
@@ -3528,7 +3528,7 @@ public final class Examples {
           SELECT
                  (SELECT MAX(i.ISSUE_ID) FROM ISSUE i WHERE i.ISSUE_ID < CAST(:issueId AS INTEGER)) AS PREV_ID
                , (SELECT MIN(i.ISSUE_ID) FROM ISSUE i WHERE i.ISSUE_ID > CAST(:issueId AS INTEGER)) AS NEXT_ID"""),
-      new Example("페이징 · 개수", "페이지 번호 계산 (전체 건수 · 전체 페이지 · 이전 · 다음 페이지 있음)", "화면 아래 페이지 단추용. 한 쪽 건수와 지금 쪽 번호를 넣으면 전체 쪽 수와 이전 · 다음 단추를 켤지 알려 줍니다.",
+      new Example("페이징 · 개수", "페이지 번호 계산 (전체 건수 · 전체 페이지 · 이전 · 다음 페이지 있음)", "화면 아래 페이지 버튼용. 페이지당 건수와 현재 페이지 번호를 넣으면 전체 페이지 수와 이전 · 다음 버튼을 켤지 알려 줍니다.",
           """
           SELECT
                  c.TOTAL_CNT
@@ -3543,7 +3543,7 @@ public final class Examples {
                , CASE WHEN CAST(:pageNo AS INTEGER) > 1 THEN 'Y' ELSE 'N' END AS HAS_PREV
                , CASE WHEN CAST(:pageNo AS INTEGER) < CEIL(c.TOTAL_CNT / CAST(:pageSize AS NUMERIC)) THEN 'Y' ELSE 'N' END AS HAS_NEXT
             FROM (SELECT COUNT(*) AS TOTAL_CNT FROM ORDERS o WHERE o.STATUS = :status) c"""),
-      new Example("페이징 · 개수", "페이지 단추 묶음 (1~10, 11~20 … 지금 묶음의 시작 · 끝)", "단추를 10개씩 보일 때 지금 쪽이 속한 묶음의 첫 쪽 · 끝 쪽과 이전 · 다음 묶음 쪽 번호.",
+      new Example("페이징 · 개수", "페이지 버튼 그룹 (1~10, 11~20 … 지금 그룹의 시작 · 끝)", "버튼을 10개씩 보일 때 현재 페이지가 속한 그룹의 첫 페이지 · 끝 페이지와 이전 · 다음 그룹 페이지 번호.",
           """
           SELECT
                  FLOOR((:pageNo - 1) / 10) * 10 + 1 AS BLOCK_START
@@ -3558,7 +3558,7 @@ public final class Examples {
                , GREATEST(FLOOR((CAST(:pageNo AS INTEGER) - 1) / 10) * 10, 1) AS PREV_BLOCK_PAGE
                , LEAST(FLOOR((CAST(:pageNo AS INTEGER) - 1) / 10) * 10 + 11, CEIL(c.TOTAL_CNT / CAST(:pageSize AS NUMERIC))) AS NEXT_BLOCK_PAGE
             FROM (SELECT COUNT(*) AS TOTAL_CNT FROM ORDERS o) c"""),
-      new Example("페이징 · 개수", "페이지 나누기 (ROWNUM 세 겹, Oracle 11g 이하)", "11g 이하에서 쓰는 꼴. 안쪽에서 정렬 → 가운데서 끝 번호까지 자르고 → 바깥에서 시작 번호부터.",
+      new Example("페이징 · 개수", "페이지 나누기 (ROWNUM 세 겹, Oracle 11g 이하)", "11g 이하에서 쓰는 방식. 안쪽에서 정렬 → 가운데서 끝 번호까지 자르고 → 바깥에서 시작 번호부터.",
           """
           SELECT
                  z.*
@@ -3589,7 +3589,7 @@ public final class Examples {
                  o.ORDER_DT DESC
                , o.ORDER_ID DESC
            LIMIT CAST(:pageSize AS INTEGER) OFFSET (CAST(:pageNo AS INTEGER) - 1) * CAST(:pageSize AS INTEGER)"""),
-      new Example("페이징 · 개수", "페이지 나누기 + 전체 건수 + 줄 번호 (화면 목록 한 방)", "목록 화면 한 번 조회로 줄 번호(역순 번호 포함) · 전체 건수 · 이번 쪽 줄을 다 받습니다.",
+      new Example("페이징 · 개수", "페이지 나누기 + 전체 건수 + 줄 번호 (화면 목록 한 방)", "목록 화면 한 번 조회로 줄 번호(역순 번호 포함) · 전체 건수 · 이번 페이지 줄을 다 받습니다.",
           """
           SELECT
                  z.*
@@ -3621,7 +3621,7 @@ public final class Examples {
                    WHERE (CAST(:status AS VARCHAR) IS NULL OR o.STATUS = :status)
                  ) z
            WHERE z.RN BETWEEN (CAST(:pageNo AS INTEGER) - 1) * CAST(:pageSize AS INTEGER) + 1 AND CAST(:pageNo AS INTEGER) * CAST(:pageSize AS INTEGER)"""),
-      new Example("페이징 · 개수", "이전 쪽 빨리 (키 기준 거꾸로)", "「다음 쪽 빨리」 의 반대. 지금 쪽 첫 줄보다 앞선 줄을 거꾸로 읽어 10건 가져온 뒤 다시 뒤집습니다.",
+      new Example("페이징 · 개수", "이전 페이지 빨리 (키 기준 거꾸로)", "「다음 페이지 빨리」 의 반대. 현재 페이지 첫 줄보다 앞선 줄을 거꾸로 읽어 10건 가져온 뒤 다시 뒤집습니다.",
           """
           SELECT
                  y.*
@@ -3656,7 +3656,7 @@ public final class Examples {
            ORDER BY
                  y.ORDER_DT DESC
                , y.ORDER_ID DESC"""),
-      new Example("페이징 · 개수", "목록에서 이 줄이 몇 쪽에 있나", "상세에서 목록으로 돌아갈 때 그 줄이 있는 쪽으로 가려면 순번을 쪽 크기로 나눕니다.",
+      new Example("페이징 · 개수", "목록에서 이 줄이 몇 페이지에 있나", "상세에서 목록으로 돌아갈 때 그 줄이 있는 페이지로 가려면 순번을 페이지 크기로 나눕니다.",
           """
           SELECT
                  CEIL(x.RN / :pageSize) AS PAGE_NO
@@ -3702,7 +3702,7 @@ public final class Examples {
                     FROM ORDERS o
                  ) x
            WHERE x.RN <= 5"""),
-      new Example("페이징 · 개수", "정렬 칸을 화면에서 고르기 (동적 ORDER BY)", "정렬 칸 이름을 값으로 받아 CASE 로 고릅니다. 숫자 · 날짜 · 글자는 CASE 를 나눠야 타입이 섞이지 않습니다.",
+      new Example("페이징 · 개수", "정렬 칼럼을 화면에서 고르기 (동적 ORDER BY)", "정렬 칼럼 이름을 값으로 받아 CASE 로 고릅니다. 숫자 · 날짜 · 문자열은 CASE 를 나눠야 타입이 섞이지 않습니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -3779,7 +3779,7 @@ public final class Examples {
             FROM ORDERS o
            WHERE o.ORDER_DT >= CAST(:fromDt AS DATE)
              AND o.ORDER_DT < CAST(:toDt AS DATE) + 1"""),
-      new Example("날짜", "날짜 ↔ 글자 바꾸기", "날짜를 '2026-11-07 14:30' 꼴 글자로, 글자를 날짜로.",
+      new Example("날짜", "날짜 ↔ 문자열 바꾸기", "날짜를 '2026-11-07 14:30' 형식 문자열로, 문자열을 날짜로.",
           """
           SELECT
                  TO_CHAR(o.ORDER_DT, 'YYYY-MM-DD HH24:MI') AS ORDER_DT_TEXT
@@ -3842,7 +3842,7 @@ public final class Examples {
                , EXTRACT(YEAR FROM AGE(CURRENT_DATE, c.REG_DT)) * 12 + EXTRACT(MONTH FROM AGE(CURRENT_DATE, c.REG_DT)) AS MONTHS
                , EXTRACT(YEAR FROM AGE(CURRENT_DATE, c.REG_DT)) AS YEARS
             FROM CUSTOMER c"""),
-      new Example("날짜", "분기 · 주 단위로 묶기", "분기마다, 주(월요일 시작)마다 건수.",
+      new Example("날짜", "분기 · 주 단위로 그룹핑", "분기마다, 주(월요일 시작)마다 건수.",
           """
           SELECT
                  TO_CHAR(o.ORDER_DT, 'YYYY') || '-Q' || TO_CHAR(o.ORDER_DT, 'Q') AS QTR
@@ -3886,7 +3886,7 @@ public final class Examples {
                , ROUND(CAST(EXTRACT(EPOCH FROM LOCALTIMESTAMP - o.REG_DT) / 3600 AS NUMERIC), 1) AS HOURS
                , ROUND(CAST(EXTRACT(EPOCH FROM LOCALTIMESTAMP - o.REG_DT) / 60 AS NUMERIC)) AS MINUTES
             FROM ORDERS o"""),
-      new Example("날짜", "'YYYYMMDD' 글자 칼럼을 날짜로", "글자로 둔 날짜 칼럼을 날짜로 바꿔 비교합니다. 인덱스를 타려면 반대로 비교 값을 글자로 바꾸세요.",
+      new Example("날짜", "'YYYYMMDD' 문자 칼럼을 날짜로", "문자열로 둔 날짜 칼럼을 날짜로 바꿔 비교합니다. 인덱스를 타려면 반대로 비교 값을 문자열로 바꾸세요.",
           """
           SELECT
                  o.YMD
@@ -4013,7 +4013,7 @@ public final class Examples {
             FROM SCHEDULE s
            WHERE s.PLAN_START <= CAST(:toDt AS DATE)
              AND s.PLAN_END >= CAST(:fromDt AS DATE)"""),
-      new Example("조건", "튜플 IN (두 칼럼을 짝으로)", "(주문번호, 줄번호) 짝이 목록 중 하나와 같은 행. 칼럼마다 IN 을 따로 쓰면 엉뚱한 짝도 걸립니다. 도구 → IN 목록 만들기에서 엑셀 값을 붙여 만들 수 있습니다.",
+      new Example("조건", "튜플 IN (두 칼럼을 쌍으로)", "(주문번호, 줄번호) 쌍이 목록 중 하나와 같은 행. 칼럼마다 IN 을 따로 쓰면 엉뚱한 조합도 걸립니다. 도구 → IN 목록 만들기에서 엑셀 값을 붙여 만들 수 있습니다.",
           """
           SELECT
                  i.*
@@ -4054,7 +4054,7 @@ public final class Examples {
                  o.*
             FROM ORDERS o
            WHERE (CAST(:status AS VARCHAR) IS NULL OR o.STATUS = :status)"""),
-      new Example("조건", "날짜 · 상태 · 글자 조건을 모두 선택으로", "값을 넣은 조건만 걸립니다. 화면 검색 조건이 여러 개일 때의 기본 꼴입니다.",
+      new Example("조건", "날짜 · 상태 · 문자열 조건을 모두 선택으로", "값을 넣은 조건만 걸립니다. 화면 검색 조건이 여러 개일 때의 기본 패턴입니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -4086,7 +4086,7 @@ public final class Examples {
                  o.ORDER_ID
             FROM ORDERS o
            WHERE CASE WHEN CAST(:dtType AS VARCHAR) = 'REG' THEN CAST(o.REG_DT AS DATE) ELSE o.ORDER_DT END >= CAST(:fromDt AS DATE)"""),
-      new Example("조건", "여러 낱말 중 하나라도 들어간 것", "이름에 '볼트' 나 '너트' 가 들어간 부품. 낱말이 많으면 정규식이 짧습니다.",
+      new Example("조건", "여러 단어 중 하나라도 들어간 것", "이름에 '볼트' 나 '너트' 가 들어간 부품. 단어가 많으면 정규식이 짧습니다.",
           """
           SELECT
                  p.PART_NO
@@ -4154,7 +4154,7 @@ public final class Examples {
                  COALESCE(o.AMOUNT, 0) AS AMOUNT
                , COALESCE(o.MEMO, '-') AS MEMO
             FROM ORDERS o"""),
-      new Example("값 바꾸기", "코드 → 이름 (CASE)", "상태 코드를 화면 글로 바꿉니다.",
+      new Example("값 바꾸기", "코드 → 이름 (CASE)", "상태 코드를 화면 표시명으로 바꿉니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -4175,7 +4175,7 @@ public final class Examples {
                       ELSE '기타'
                  END AS STATUS_NAME
             FROM ORDERS o"""),
-      new Example("값 바꾸기", "여러 줄을 한 칸에 합치기", "고객마다 주문번호를 쉼표로 이어 한 칸에 둡니다.",
+      new Example("값 바꾸기", "여러 줄을 한 칼럼에 합치기", "고객마다 주문번호를 쉼표로 이어 한 칼럼에 둡니다.",
           """
           SELECT
                  o.CUST_ID
@@ -4190,7 +4190,7 @@ public final class Examples {
             FROM ORDERS o
            GROUP BY
                  o.CUST_ID"""),
-      new Example("값 바꾸기", "글자 자르기 · 붙이기 · 공백 빼기", "앞 3글자, 이어 붙이기, 앞뒤 공백 빼기, 길이.",
+      new Example("값 바꾸기", "문자열 자르기 · 붙이기 · 공백 빼기", "앞 3문자, 이어 붙이기, 앞뒤 공백 빼기, 길이.",
           """
           SELECT
                  SUBSTR(c.CUST_NAME, 1, 3) AS HEAD
@@ -4205,7 +4205,7 @@ public final class Examples {
                , TRIM(c.CUST_NAME) AS TRIMMED
                , LENGTH(c.CUST_NAME) AS LEN
             FROM CUSTOMER c"""),
-      new Example("값 바꾸기", "반올림 · 버림 · 천 단위 쉼표", "소수 둘째 자리 반올림, 버림, 1,234,567 꼴 글자.",
+      new Example("값 바꾸기", "반올림 · 버림 · 천 단위 쉼표", "소수 둘째 자리 반올림, 버림, 1,234,567 형식 문자열.",
           """
           SELECT
                  ROUND(o.AMOUNT, 2) AS ROUNDED
@@ -4270,7 +4270,7 @@ public final class Examples {
               ON o.CUST_ID = c.CUST_ID
            GROUP BY
                  c.CUST_ID"""),
-      new Example("문자", "대문자 · 소문자 · 첫 글자만 대문자", "이름을 바꿔 보입니다.",
+      new Example("문자", "대문자 · 소문자 · 첫 문자만 대문자", "이름을 바꿔 보입니다.",
           """
           SELECT
                  UPPER(c.CUST_NAME) AS UP
@@ -4292,7 +4292,7 @@ public final class Examples {
           SELECT
                  LPAD(CAST(o.ORDER_ID AS VARCHAR), 6, '0') AS ORDER_NO
             FROM ORDERS o"""),
-      new Example("문자", "글자 바꾸기 · 지우기", "하이픈을 지우고, 줄바꿈을 빈칸으로 바꿉니다.",
+      new Example("문자", "문자열 바꾸기 · 지우기", "하이픈을 지우고, 줄바꿈을 공백으로 바꿉니다.",
           """
           SELECT
                  REPLACE(o.MEMO, '-', '') AS NO_DASH
@@ -4316,7 +4316,7 @@ public final class Examples {
                , SUBSTRING(o.MEMO FROM '[0-9]+') AS FIRST_NUM
             FROM ORDERS o
            WHERE o.MEMO ~ '[0-9]'"""),
-      new Example("문자", "쉼표 글자를 여러 줄로 나누기", "'A,B,C' 한 칸을 A · B · C 세 줄로 펼칩니다.",
+      new Example("문자", "쉼표 구분 문자열을 여러 줄로 나누기", "'A,B,C' 한 칼럼을 A · B · C 세 줄로 펼칩니다.",
           """
           SELECT
                  REGEXP_SUBSTR(:csv, '[^,]+', 1, LEVEL) AS VAL
@@ -4326,7 +4326,7 @@ public final class Examples {
           SELECT
                  TRIM(s.VAL) AS VAL
             FROM UNNEST(STRING_TO_ARRAY(:csv, ',')) AS s(VAL)"""),
-      new Example("문자", "글자 수 · 바이트 수", "한글은 글자 수와 바이트 수가 다릅니다. 칼럼 길이를 넘는지 볼 때 씁니다.",
+      new Example("문자", "문자 수 · 바이트 수", "한글은 문자 수와 바이트 수가 다릅니다. 칼럼 길이를 넘는지 볼 때 씁니다.",
           """
           SELECT
                  c.CUST_NAME
@@ -4339,7 +4339,7 @@ public final class Examples {
                , LENGTH(c.CUST_NAME) AS CHARS
                , OCTET_LENGTH(c.CUST_NAME) AS BYTES
             FROM CUSTOMER c"""),
-      new Example("문자", "글자 위치 찾기", "메모에서 '@' 가 몇 번째 글자인지(없으면 0).",
+      new Example("문자", "문자 위치 찾기", "메모에서 '@' 가 몇 번째 문자인지(없으면 0).",
           """
           SELECT
                  o.MEMO
@@ -4350,7 +4350,7 @@ public final class Examples {
                  o.MEMO
                , STRPOS(o.MEMO, '@') AS AT_POS
             FROM ORDERS o"""),
-      new Example("문자", "앞뒤 특정 글자 지우기", "앞뒤 공백, 앞의 0, 뒤의 쉼표를 지웁니다.",
+      new Example("문자", "앞뒤 특정 문자 지우기", "앞뒤 공백, 앞의 0, 뒤의 쉼표를 지웁니다.",
           """
           SELECT
                  TRIM(o.MEMO) AS T
@@ -4363,7 +4363,7 @@ public final class Examples {
                , LTRIM(o.YMD, '0') AS NO_ZERO
                , RTRIM(o.MEMO, ',') AS NO_COMMA
             FROM ORDERS o"""),
-      new Example("문자", "전화번호 꼴 맞추기", "숫자만 있는 01012345678 을 010-1234-5678 로.",
+      new Example("문자", "전화번호 형식 맞추기", "숫자만 있는 01012345678 을 010-1234-5678 로.",
           """
           SELECT
                  REGEXP_REPLACE(o.TEL, '^(\\d{3})(\\d{3,4})(\\d{4})$', '\\1-\\2-\\3') AS TEL
@@ -4372,7 +4372,7 @@ public final class Examples {
           SELECT
                  REGEXP_REPLACE(o.TEL, '^([0-9]{3})([0-9]{3,4})([0-9]{4})$', '\\1-\\2-\\3') AS TEL
             FROM ORDERS o"""),
-      new Example("문자", "이메일 꼴이 아닌 값 찾기", "@ 와 . 이 제자리에 없는 값.",
+      new Example("문자", "이메일 형식이 아닌 값 찾기", "@ 와 . 이 제자리에 없는 값.",
           """
           SELECT
                  o.*
@@ -4392,7 +4392,7 @@ public final class Examples {
           SELECT
                  REGEXP_REPLACE(o.TEL, '[^0-9]', '', 'g') AS DIGITS
             FROM ORDERS o"""),
-      new Example("문자", "여러 줄을 한 칸에 (겹친 값 빼고)", "고객마다 상태 값을 겹치지 않게 쉼표로 잇습니다(Oracle 19c 이상 DISTINCT).",
+      new Example("문자", "여러 줄을 한 칼럼에 (겹친 값 빼고)", "고객마다 상태 값을 겹치지 않게 쉼표로 잇습니다(Oracle 19c 이상 DISTINCT).",
           """
           SELECT
                  o.CUST_ID
@@ -4407,7 +4407,7 @@ public final class Examples {
             FROM ORDERS o
            GROUP BY
                  o.CUST_ID"""),
-      new Example("문자", "한글 초성 · 첫 글자로 묶기", "이름 첫 글자로 묶어 가나다 인덱스처럼 셉니다.",
+      new Example("문자", "한글 초성 · 첫 문자로 그룹핑", "이름 첫 문자로 그룹핑해 가나다 인덱스처럼 카운트합니다.",
           """
           SELECT
                  SUBSTR(c.CUST_NAME, 1, 1) AS FIRST_CHAR
@@ -4426,7 +4426,7 @@ public final class Examples {
                  SUBSTR(c.CUST_NAME, 1, 1)
            ORDER BY
                  FIRST_CHAR"""),
-      new Example("문자", "글자 안 특정 글자 수 세기", "쉼표가 몇 개 있는지 = 원래 길이 − 쉼표 지운 길이.",
+      new Example("문자", "문자열 안 특정 문자 개수 카운트", "쉼표가 몇 개 있는지 = 원래 길이 − 쉼표 지운 길이.",
           """
           SELECT
                  p.PART_NO
@@ -4441,7 +4441,7 @@ public final class Examples {
                , LENGTH(p.TAGS) - LENGTH(REPLACE(p.TAGS, ',', '')) AS COMMA_CNT
             FROM PART p
            WHERE p.TAGS IS NOT NULL"""),
-      new Example("문자", "숫자가 든 글자를 숫자 순서로 정렬 (P2 < P10)", "글자 정렬은 P10 이 P2 앞에 옵니다. 숫자 부분을 꺼내 숫자로 정렬합니다.",
+      new Example("문자", "숫자가 든 문자열을 숫자 순서로 정렬 (P2 < P10)", "문자열 정렬은 P10 이 P2 앞에 옵니다. 숫자 부분을 꺼내 숫자로 정렬합니다.",
           """
           SELECT
                  p.PART_NO
@@ -4510,7 +4510,7 @@ public final class Examples {
                , FLOOR(o.AMOUNT / 1000) AS DOWN_K
                , TRUNC(o.AMOUNT, -2) AS CUT_100
             FROM ORDERS o"""),
-      new Example("숫자", "비율을 퍼센트 글자로 (12.3%)", "계산한 비율을 소수 한 자리 퍼센트 글자로 만듭니다.",
+      new Example("숫자", "비율을 퍼센트 문자열로 (12.3%)", "계산한 비율을 소수 한 자리 퍼센트 문자열로 만듭니다.",
           """
           SELECT
                  r.WO_NO
@@ -4521,7 +4521,7 @@ public final class Examples {
                  r.WO_NO
                , TO_CHAR(ROUND(r.NG_QTY * 100 / NULLIF(r.GOOD_QTY + r.NG_QTY, 0), 1), 'FM990.0') || '%' AS NG_RATE
             FROM WORK_RESULT r"""),
-      new Example("숫자", "숫자인지 확인 (글자 칸에 숫자만 있나)", "글자 칸을 숫자로 바꾸기 전에 숫자가 아닌 값을 먼저 찾습니다.",
+      new Example("숫자", "숫자인지 확인 (문자 칼럼에 숫자만 있나)", "문자 칼럼을 숫자로 바꾸기 전에 숫자가 아닌 값을 먼저 찾습니다.",
           """
           SELECT
                  h.PART_NO
@@ -4588,7 +4588,7 @@ public final class Examples {
             FROM ORDERS o
            ORDER BY
                  o.AMOUNT DESC NULLS LAST"""),
-      new Example("NULL", "빈 글자와 NULL 같이 보기", "Oracle 은 '' 를 NULL 로 보지만 PostgreSQL 은 다릅니다. 공백만 있는 값까지 비었다고 봅니다.",
+      new Example("NULL", "빈 문자열과 NULL 같이 보기", "Oracle 은 '' 를 NULL 로 보지만 PostgreSQL 은 다릅니다. 공백만 있는 값까지 비었다고 봅니다.",
           """
           SELECT
                  o.*
@@ -4616,7 +4616,7 @@ public final class Examples {
                , ORDERS_BAK b
            WHERE a.ORDER_ID = b.ORDER_ID
              AND a.STATUS IS DISTINCT FROM b.STATUS"""),
-      new Example("NULL", "NULL 과 계산하면 NULL (더하기 함정)", "한 칸이라도 NULL 이면 합이 NULL 이 됩니다. NVL · COALESCE 로 0 을 채웁니다.",
+      new Example("NULL", "NULL 과 계산하면 NULL (더하기 함정)", "한 칼럼이라도 NULL 이면 합이 NULL 이 됩니다. NVL · COALESCE 로 0 을 채웁니다.",
           """
           SELECT
                  r.WO_NO
@@ -4629,7 +4629,7 @@ public final class Examples {
                , r.GOOD_QTY + r.NG_QTY AS RAW_SUM
                , COALESCE(r.GOOD_QTY, 0) + COALESCE(r.NG_QTY, 0) AS SAFE_SUM
             FROM WORK_RESULT r"""),
-      new Example("NULL", "칼럼마다 빈 칸 수 세기", "어느 칼럼이 얼마나 비었는지 한 줄로 봅니다. 이관 · 업로드 점검에 씁니다.",
+      new Example("NULL", "칼럼마다 NULL 개수 카운트", "어느 칼럼이 얼마나 비었는지 한 줄로 봅니다. 이관 · 업로드 점검에 씁니다.",
           """
           SELECT
                  COUNT(*) AS TOTAL
@@ -4646,7 +4646,7 @@ public final class Examples {
                , COUNT(*) - COUNT(p.UNIT_CD) AS NULL_UNIT
                , COUNT(*) - COUNT(p.OWNER_ID) AS NULL_OWNER
             FROM PART p"""),
-      new Example("넣기 · 고치기", "다른 테이블에서 골라 넣기", "SELECT 결과를 그대로 다른 테이블에 넣습니다(백업 테이블 만들기 등).",
+      new Example("데이터 변경", "다른 테이블에서 골라 넣기", "SELECT 결과를 그대로 다른 테이블에 넣습니다(백업 테이블 만들기 등).",
           """
           INSERT INTO ORDERS_BAK (ORDER_ID, CUST_ID, AMOUNT)
           SELECT
@@ -4663,7 +4663,7 @@ public final class Examples {
                , o.AMOUNT
             FROM ORDERS o
            WHERE o.ORDER_DT < DATE '2026-01-01'"""),
-      new Example("넣기 · 고치기", "다른 테이블 값으로 고치기", "고객 테이블의 등급을 주문 테이블에 옮겨 적습니다. 맞는 짝이 있는 행만 고칩니다.",
+      new Example("데이터 변경", "다른 테이블 값으로 수정", "고객 테이블의 등급을 주문 테이블에 옮겨 적습니다. 매칭되는 행만 수정합니다.",
           """
           UPDATE ORDERS o
              SET o.GRADE = (
@@ -4681,7 +4681,7 @@ public final class Examples {
              SET GRADE = c.GRADE
             FROM CUSTOMER c
            WHERE c.CUST_ID = o.CUST_ID"""),
-      new Example("넣기 · 고치기", "한 줄 넣기", "칼럼 이름을 꼭 적습니다. 테이블에 칼럼이 늘어도 깨지지 않습니다.",
+      new Example("데이터 변경", "한 줄 넣기", "칼럼 이름을 꼭 적습니다. 테이블에 칼럼이 늘어도 깨지지 않습니다.",
           """
           INSERT INTO ORDERS (
                  ORDER_ID
@@ -4710,7 +4710,7 @@ public final class Examples {
                , 'NEW'
                , CURRENT_DATE
           )"""),
-      new Example("넣기 · 고치기", "여러 줄 한 번에 넣기", "값 줄 여러 개를 한 문장으로 넣습니다.",
+      new Example("데이터 변경", "여러 줄 한 번에 넣기", "값 줄 여러 개를 한 문장으로 넣습니다.",
           """
           INSERT ALL
             INTO MENU (MENU_ID, PARENT_ID, MENU_NAME, SORT_NO) VALUES (101, 1, '보고서', 3)
@@ -4720,7 +4720,7 @@ public final class Examples {
           INSERT INTO MENU (MENU_ID, PARENT_ID, MENU_NAME, SORT_NO)
           VALUES (101, 1, '보고서', 3)
                , (102, 101, '월 보고서', 1)"""),
-      new Example("넣기 · 고치기", "조건에 맞는 줄 고치기", "고치기 전에 같은 WHERE 로 SELECT 해서 건수를 먼저 보세요(도구 → SELECT → UPDATE).",
+      new Example("데이터 변경", "조건에 맞는 줄 수정", "수정하기 전에 같은 WHERE 로 SELECT 해서 건수를 먼저 보세요(도구 → SELECT → UPDATE).",
           """
           UPDATE ORDERS
              SET STATUS = 'DONE'
@@ -4731,14 +4731,14 @@ public final class Examples {
              SET STATUS = 'DONE'
            WHERE STATUS = 'WORK'
              AND ORDER_DT < CURRENT_DATE - 30"""),
-      new Example("넣기 · 고치기", "조건에 맞는 줄 지우기", "지우기 전에 같은 WHERE 로 건수를 먼저 보세요. WHERE 를 빼면 테이블 전체가 지워집니다.",
+      new Example("데이터 변경", "조건에 맞는 줄 지우기", "지우기 전에 같은 WHERE 로 건수를 먼저 보세요. WHERE 를 빼면 테이블 전체가 지워집니다.",
           """
           DELETE FROM ORDERS_BAK
            WHERE ORDER_DT < ADD_MONTHS(TRUNC(SYSDATE), -12)""",
           """
           DELETE FROM ORDERS_BAK
            WHERE ORDER_DT < CURRENT_DATE - INTERVAL '12 MONTHS'"""),
-      new Example("넣기 · 고치기", "있으면 고치고 없으면 넣기 (MERGE)", "백업 테이블에 같은 주문이 있으면 금액을 고치고, 없으면 넣습니다. PostgreSQL 은 15 판부터 MERGE 가 됩니다(그 전 판은 ON CONFLICT 로, 기준 칼럼에 고유 키가 있어야 합니다).",
+      new Example("데이터 변경", "있으면 수정하고 없으면 넣기 (MERGE)", "백업 테이블에 같은 주문이 있으면 금액을 수정하고, 없으면 넣습니다. PostgreSQL 은 15 판부터 MERGE 가 됩니다(그 전 판은 ON CONFLICT 로, 기준 칼럼에 고유 키가 있어야 합니다).",
           """
           MERGE INTO ORDERS_BAK b
           USING ORDERS o
@@ -4757,7 +4757,7 @@ public final class Examples {
            WHEN NOT MATCHED THEN
                 INSERT (ORDER_ID, CUST_ID, AMOUNT, STATUS, ORDER_DT)
                 VALUES (o.ORDER_ID, o.CUST_ID, o.AMOUNT, o.STATUS, o.ORDER_DT)"""),
-      new Example("넣기 · 고치기", "고치기 전에 테이블 통째로 복사해 두기", "작업 전 백업 테이블을 만듭니다. 인덱스 · 제약은 따라오지 않습니다.",
+      new Example("데이터 변경", "수정하기 전에 테이블 통째로 복사해 두기", "작업 전 백업 테이블을 만듭니다. 인덱스 · 제약은 따라오지 않습니다.",
           """
           CREATE TABLE ORDERS_BACKUP AS
           SELECT
@@ -4768,7 +4768,7 @@ public final class Examples {
           SELECT
                  o.*
             FROM ORDERS o"""),
-      new Example("넣기 · 고치기", "없을 때만 넣기", "같은 번호가 이미 있으면 넣지 않습니다.",
+      new Example("데이터 변경", "없을 때만 넣기", "같은 번호가 이미 있으면 넣지 않습니다.",
           """
           INSERT INTO ORDERS_BAK (ORDER_ID, CUST_ID, AMOUNT, STATUS, ORDER_DT)
           SELECT
@@ -4797,7 +4797,7 @@ public final class Examples {
                     FROM ORDERS_BAK b
                    WHERE b.ORDER_ID = o.ORDER_ID
                  )"""),
-      new Example("넣기 · 고치기", "다른 테이블에 없는 것 지우기", "주문 테이블에 없는 상세 줄(고아)을 지웁니다. 먼저 SELECT 로 건수를 보세요.",
+      new Example("데이터 변경", "다른 테이블에 없는 것 지우기", "주문 테이블에 없는 상세 줄(고아)을 지웁니다. 먼저 SELECT 로 건수를 보세요.",
           """
           DELETE FROM ORDER_ITEM i
            WHERE NOT EXISTS (
@@ -4812,7 +4812,7 @@ public final class Examples {
                     FROM ORDERS o
                    WHERE o.ORDER_ID = i.ORDER_ID
                  )"""),
-      new Example("넣기 · 고치기", "다른 테이블 값으로 여러 칼럼 고치기 (MERGE)", "백업 테이블의 금액 · 상태로 주문 테이블을 고칩니다. 짝이 있는 행만 바뀝니다.",
+      new Example("데이터 변경", "다른 테이블 값으로 여러 칼럼 수정 (MERGE)", "백업 테이블의 금액 · 상태로 주문 테이블을 수정합니다. 매칭되는 행만 바뀝니다.",
           """
           MERGE INTO ORDERS o
           USING ORDERS_BAK b
@@ -4826,7 +4826,7 @@ public final class Examples {
                , STATUS = b.STATUS
             FROM ORDERS_BAK b
            WHERE b.ORDER_ID = o.ORDER_ID"""),
-      new Example("넣기 · 고치기", "순번 다시 매기기", "주문마다 상세 줄 번호(LINE_NO)를 1, 2, 3 … 으로 다시 매깁니다.",
+      new Example("데이터 변경", "순번 다시 매기기", "주문마다 상세 줄 번호(LINE_NO)를 1, 2, 3 … 으로 다시 매깁니다.",
           """
           MERGE INTO ORDER_ITEM t
           USING (
@@ -4848,7 +4848,7 @@ public final class Examples {
                     FROM ORDER_ITEM i
                  ) s
            WHERE s.ITEM_ID = t.ITEM_ID"""),
-      new Example("넣기 · 고치기", "두 값 서로 바꾸기 (CASE UPDATE)", "상태 'A' 는 'B' 로, 'B' 는 'A' 로 한 번에 바꿉니다.",
+      new Example("데이터 변경", "두 값 서로 바꾸기 (CASE UPDATE)", "상태 'A' 는 'B' 로, 'B' 는 'A' 로 한 번에 바꿉니다.",
           """
           UPDATE ORDERS
              SET STATUS = CASE STATUS WHEN 'A' THEN 'B' WHEN 'B' THEN 'A' END
@@ -4857,12 +4857,12 @@ public final class Examples {
           UPDATE ORDERS
              SET STATUS = CASE STATUS WHEN 'A' THEN 'B' WHEN 'B' THEN 'A' END
            WHERE STATUS IN ('A', 'B')"""),
-      new Example("넣기 · 고치기", "TRUNCATE 와 DELETE 차이", "TRUNCATE 는 테이블을 통째로 비우고 되돌릴 수 없습니다(Oracle). 조건이 있으면 DELETE 를 씁니다.",
+      new Example("데이터 변경", "TRUNCATE 와 DELETE 차이", "TRUNCATE 는 테이블을 통째로 비우고 되돌릴 수 없습니다(Oracle). 조건이 있으면 DELETE 를 씁니다.",
           """
           TRUNCATE TABLE UPLOAD_TMP""",
           """
           TRUNCATE TABLE UPLOAD_TMP"""),
-      new Example("넣기 · 고치기", "큰 테이블 나눠 고치기 (한 번에 1만 줄씩)", "한 번에 너무 많이 고치면 잠금 · 로그가 커집니다. 조건에 맞는 줄을 정해진 수만큼 나눠 고치고 커밋합니다.",
+      new Example("데이터 변경", "큰 테이블 나눠 수정 (한 번에 1만 줄씩)", "한 번에 너무 많이 수정하면 잠금 · 로그가 커집니다. 조건에 맞는 줄을 정해진 수만큼 나눠 수정하고 커밋합니다.",
           """
           UPDATE IF_PART f
              SET f.STATUS = 'ARCHIVED'
@@ -4879,7 +4879,7 @@ public final class Examples {
                      AND x.REG_DT < NOW() - INTERVAL '365 DAY'
                    LIMIT 10000
                  )"""),
-      new Example("넣기 · 고치기", "백업 테이블로 되돌리기 (지운 줄 다시 넣기)", "고치기 전에 떠 둔 백업 테이블에서 없어진 줄만 다시 넣습니다.",
+      new Example("데이터 변경", "백업 테이블로 되돌리기 (지운 줄 다시 넣기)", "수정하기 전에 떠 둔 백업 테이블에서 없어진 줄만 다시 넣습니다.",
           """
           INSERT INTO ORDERS (ORDER_ID, CUST_ID, AMOUNT, STATUS, ORDER_DT, PARENT_ID)
           SELECT
@@ -4902,7 +4902,7 @@ public final class Examples {
                , b.PARENT_ID
             FROM ORDERS_BAK b
            WHERE NOT EXISTS (SELECT 1 FROM ORDERS o WHERE o.ORDER_ID = b.ORDER_ID)"""),
-      new Example("넣기 · 고치기", "백업 테이블 값으로 고친 칼럼 되돌리기", "잘못 고친 칼럼만 백업 테이블 값으로 되돌립니다.",
+      new Example("데이터 변경", "백업 테이블 값으로 수정한 칼럼 되돌리기", "잘못 수정한 칼럼만 백업 테이블 값으로 되돌립니다.",
           """
           UPDATE ORDERS o
              SET o.STATUS = (SELECT b.STATUS FROM ORDERS_BAK b WHERE b.ORDER_ID = o.ORDER_ID)
@@ -4913,7 +4913,7 @@ public final class Examples {
             FROM ORDERS_BAK b
            WHERE b.ORDER_ID = o.ORDER_ID
              AND b.STATUS IS DISTINCT FROM o.STATUS"""),
-      new Example("넣기 · 고치기", "순서 칼럼 끼워 넣기 (뒤 번호 하나씩 밀기)", "정렬 번호 3 자리에 새 줄을 넣으려고 3 이상인 줄의 번호를 1 씩 올립니다.",
+      new Example("데이터 변경", "순서 칼럼 끼워 넣기 (뒤 번호 하나씩 밀기)", "정렬 번호 3 자리에 새 줄을 넣으려고 3 이상인 줄의 번호를 1 씩 올립니다.",
           """
           UPDATE COMMON_CODE c
              SET c.SORT_NO = c.SORT_NO + 1
@@ -4924,7 +4924,7 @@ public final class Examples {
              SET SORT_NO = c.SORT_NO + 1
            WHERE c.GROUP_CD = :groupCd
              AND c.SORT_NO >= CAST(:insertAt AS INTEGER)"""),
-      new Example("넣기 · 고치기", "부모 지우면 자식도 (FK ON DELETE CASCADE)", "부모 줄을 지울 때 자식 줄이 같이 지워지게 키를 겁니다. 실수로 많이 지워질 수 있어 조심해서 씁니다.",
+      new Example("데이터 변경", "부모 지우면 자식도 (FK ON DELETE CASCADE)", "부모 줄을 지울 때 자식 줄이 같이 지워지게 키를 겁니다. 실수로 많이 지워질 수 있어 조심해서 씁니다.",
           """
           ALTER TABLE ORDER_ITEM ADD CONSTRAINT FK_ORDER_ITEM_ORDER FOREIGN KEY (ORDER_ID) REFERENCES ORDERS (ORDER_ID) ON DELETE CASCADE""",
           """
@@ -4946,7 +4946,7 @@ public final class Examples {
                , REG_DT       TIMESTAMP       DEFAULT CURRENT_TIMESTAMP NOT NULL
                , CONSTRAINT PK_ORDER_NOTE PRIMARY KEY (NOTE_ID)
           )"""),
-      new Example("테이블 만들기 · 바꾸기", "칼럼 더하기 · 길이 늘리기", "칼럼을 하나 더하고, 다른 칼럼의 길이를 늘립니다.",
+      new Example("테이블 만들기 · 바꾸기", "칼럼 추가 · 길이 늘리기", "칼럼을 하나 추가하고, 다른 칼럼의 길이를 늘립니다.",
           """
           ALTER TABLE ORDERS ADD (DELIVERY_DT DATE)
           ;
@@ -4969,12 +4969,12 @@ public final class Examples {
           COMMENT ON TABLE ORDERS IS '주문'
           ;
           COMMENT ON COLUMN ORDERS.ORDER_DT IS '주문일'"""),
-      new Example("테이블 만들기 · 바꾸기", "FK 걸기", "주문 상세의 주문 번호가 주문 테이블에 꼭 있도록 묶습니다.",
+      new Example("테이블 만들기 · 바꾸기", "FK 걸기", "주문 상세의 주문 번호가 주문 테이블에 꼭 있도록 FK 를 겁니다.",
           """
           ALTER TABLE ORDER_ITEM ADD CONSTRAINT FK_ORDER_ITEM_ORDER FOREIGN KEY (ORDER_ID) REFERENCES ORDERS (ORDER_ID)""",
           """
           ALTER TABLE ORDER_ITEM ADD CONSTRAINT FK_ORDER_ITEM_ORDER FOREIGN KEY (ORDER_ID) REFERENCES ORDERS (ORDER_ID)"""),
-      new Example("테이블 만들기 · 바꾸기", "기본 키 · 고유 제약 · 검사 제약 더하기", "있는 테이블에 키와 값 검사를 겁니다. 이미 어긋난 데이터가 있으면 실패하니 먼저 점검하세요.",
+      new Example("테이블 만들기 · 바꾸기", "기본 키 · 고유 제약 · 검사 제약 추가", "있는 테이블에 키와 값 검사를 겁니다. 이미 어긋난 데이터가 있으면 실패하니 먼저 점검하세요.",
           """
           ALTER TABLE PART_VENDOR ADD CONSTRAINT UK_PART_VENDOR UNIQUE (PART_NO, VENDOR_ID)""",
           """
@@ -4984,7 +4984,7 @@ public final class Examples {
           ALTER TABLE ORDER_ITEM ADD CONSTRAINT CK_ORDER_ITEM_QTY CHECK (QTY >= 0)""",
           """
           ALTER TABLE ORDER_ITEM ADD CONSTRAINT CK_ORDER_ITEM_QTY CHECK (QTY >= 0)"""),
-      new Example("테이블 만들기 · 바꾸기", "칼럼 이름 바꾸기 · 지우기", "이름을 바꾸면 그 칼럼을 쓰는 쿼리 · 뷰가 모두 깨지니 먼저 찾아보세요(「뷰 · 펑션 소스에서 글자 찾기」).",
+      new Example("테이블 만들기 · 바꾸기", "칼럼 이름 바꾸기 · 지우기", "이름을 바꾸면 그 칼럼을 쓰는 쿼리 · 뷰가 모두 깨지니 먼저 찾아보세요(「뷰 · 펑션 소스에서 문자열 찾기」).",
           """
           ALTER TABLE PART RENAME COLUMN TAGS TO TAG_LIST""",
           """
@@ -5026,7 +5026,7 @@ public final class Examples {
           CREATE TEMPORARY TABLE TMP_PART_LIST (
               PART_NO VARCHAR(30)
           ) ON COMMIT DELETE ROWS"""),
-      new Example("테이블 만들기 · 바꾸기", "여러 칼럼 인덱스 · 펑션 인덱스", "자주 같이 거르는 칼럼 묶음, 또는 UPPER(이름) 처럼 펑션을 씌워 거를 때의 인덱스.",
+      new Example("테이블 만들기 · 바꾸기", "여러 칼럼 인덱스 · 펑션 인덱스", "자주 같이 거르는 칼럼 조합, 또는 UPPER(이름) 처럼 펑션을 씌워 거를 때의 인덱스.",
           """
           CREATE INDEX IX_ORDERS_CUST_DT ON ORDERS (CUST_ID, ORDER_DT)""",
           """
@@ -5036,7 +5036,7 @@ public final class Examples {
           CREATE SYNONYM ORDERS_REMOTE FOR APP_OWNER.ORDERS""",
           """
           SET SEARCH_PATH TO PUBLIC"""),
-      new Example("테이블 · 칼럼 정보", "테이블의 칼럼 목록과 설명", "테이블 이름을 바꿔 실행하면 칼럼 · 형식 · 설명을 봅니다.",
+      new Example("테이블 · 칼럼 정보", "테이블의 칼럼 목록과 설명", "테이블 이름을 바꿔 실행하면 칼럼 · 타입 · 설명을 봅니다.",
           """
           SELECT
                  c.COLUMN_ID
@@ -5064,7 +5064,7 @@ public final class Examples {
            WHERE c.TABLE_NAME = 'orders'
            ORDER BY
                  c.ORDINAL_POSITION"""),
-      new Example("테이블 · 칼럼 정보", "칼럼 이름으로 테이블 찾기", "칼럼 이름에 글자가 들어간 테이블을 모두 찾습니다.",
+      new Example("테이블 · 칼럼 정보", "칼럼 이름으로 테이블 찾기", "칼럼 이름에 문자열이 들어간 테이블을 모두 찾습니다.",
           """
           SELECT
                  c.TABLE_NAME
@@ -5183,7 +5183,7 @@ public final class Examples {
             FROM PG_STAT_USER_TABLES s
            ORDER BY
                  s.N_LIVE_TUP DESC"""),
-      new Example("테이블 · 칼럼 정보", "뷰 · 펑션 소스에서 글자 찾기", "어느 뷰 · 프로시저가 이 테이블을 쓰는지 찾습니다.",
+      new Example("테이블 · 칼럼 정보", "뷰 · 펑션 소스에서 문자열 찾기", "어느 뷰 · 프로시저가 이 테이블을 쓰는지 찾습니다.",
           """
           SELECT
                  s.NAME
@@ -5211,7 +5211,7 @@ public final class Examples {
             FROM PG_VIEWS v
            WHERE v.SCHEMANAME = CURRENT_SCHEMA()
              AND v.DEFINITION ILIKE '%' || :keyword || '%'"""),
-      new Example("테이블 · 칼럼 정보", "칼럼 설명(한글)으로 칼럼 찾기", "「납기」처럼 한글 설명에 든 낱말로 어느 테이블의 어느 칼럼인지 찾습니다.",
+      new Example("테이블 · 칼럼 정보", "칼럼 설명(한글)으로 칼럼 찾기", "「납기」처럼 한글 설명에 든 단어로 어느 테이블의 어느 칼럼인지 찾습니다.",
           """
           SELECT
                  m.TABLE_NAME
@@ -5239,7 +5239,7 @@ public final class Examples {
            ORDER BY
                  t.RELNAME
                , a.ATTNAME"""),
-      new Example("테이블 · 칼럼 정보", "테이블 설명(한글)으로 테이블 찾기", "「부품」 「협력사」처럼 테이블 설명에 든 낱말로 테이블 · 뷰를 찾습니다.",
+      new Example("테이블 · 칼럼 정보", "테이블 설명(한글)으로 테이블 찾기", "「부품」 「협력사」처럼 테이블 설명에 든 단어로 테이블 · 뷰를 찾습니다.",
           """
           SELECT
                  t.TABLE_NAME
@@ -5294,7 +5294,7 @@ public final class Examples {
              AND c.CONFRELID = CAST(:tableName AS REGCLASS)
            ORDER BY
                  1, 2"""),
-      new Example("테이블 · 칼럼 정보", "고유 · 검사 제약 목록 (조건 글 포함)", "테이블에 걸린 UNIQUE 와 CHECK 제약, 조건 글. Oracle 은 NOT NULL 도 검사 제약(C)으로 나옵니다.",
+      new Example("테이블 · 칼럼 정보", "고유 · 검사 제약 목록 (조건식 포함)", "테이블에 걸린 UNIQUE 와 CHECK 제약, 조건식. Oracle 은 NOT NULL 도 검사 제약(C)으로 나옵니다.",
           """
           SELECT
                  c.CONSTRAINT_NAME
@@ -5400,7 +5400,7 @@ public final class Examples {
              AND NOT a.ATTISDROPPED
            GROUP BY
                  c.RELNAME"""),
-      new Example("테이블 · 칼럼 정보", "이 테이블이 마지막으로 바뀐 때", "Oracle 은 ORA_ROWSCN 으로 어림합니다(블록 단위, 며칠 넘게 지나면 ORA-08181). PostgreSQL 은 통계 수집 뒤 넣기 · 고치기 · 지우기 건수를 봅니다.",
+      new Example("테이블 · 칼럼 정보", "이 테이블이 마지막으로 바뀐 때", "Oracle 은 ORA_ROWSCN 으로 어림합니다(블록 단위, 며칠 넘게 지나면 ORA-08181). PostgreSQL 은 통계 수집 뒤 INSERT · UPDATE · DELETE 건수를 봅니다.",
           """
           SELECT
                  SCN_TO_TIMESTAMP(MAX(o.ORA_ROWSCN)) AS LAST_CHANGED
@@ -5483,7 +5483,7 @@ public final class Examples {
              AND s.TABLENAME = LOWER(:tableName)
            ORDER BY
                  s.N_DISTINCT DESC"""),
-      new Example("의존 관계 · 소스", "이 테이블을 쓰는 뷰 · 프로시저 · 패키지", "테이블을 고치거나 지우기 전에 영향받는 DB 객체를 봅니다. PostgreSQL 은 뷰만 기록되어 펑션은 「뷰 · 펑션 소스에서 글자 찾기」로 봅니다.",
+      new Example("의존 관계 · 소스", "이 테이블을 쓰는 뷰 · 프로시저 · 패키지", "테이블을 수정하거나 삭제하기 전에 영향받는 DB 객체를 봅니다. PostgreSQL 은 뷰만 기록되어 펑션은 「뷰 · 펑션 소스에서 문자열 찾기」로 봅니다.",
           """
           SELECT
                  d.TYPE
@@ -5534,7 +5534,7 @@ public final class Examples {
              AND t.OID <> r.EV_CLASS
            ORDER BY
                  1, 2"""),
-      new Example("의존 관계 · 소스", "프로시저 · 펑션 인자 목록", "부를 때 넣을 인자 이름 · 타입 · IN/OUT. Oracle 은 POSITION 0 이 펑션 돌려주는 값입니다.",
+      new Example("의존 관계 · 소스", "프로시저 · 펑션 파라미터 목록", "부를 때 넣을 파라미터 이름 · 타입 · IN/OUT. Oracle 은 POSITION 0 이 펑션 반환값입니다.",
           """
           SELECT
                  a.PACKAGE_NAME
@@ -5558,7 +5558,7 @@ public final class Examples {
             FROM PG_PROC p
            WHERE p.PRONAMESPACE = CURRENT_SCHEMA()::REGNAMESPACE
              AND p.PRONAME = LOWER(:objectName)"""),
-      new Example("의존 관계 · 소스", "컴파일 오류 내용 (몇째 줄 무슨 오류)", "INVALID 가 된 프로시저 · 뷰의 오류 줄과 글. PostgreSQL 은 만들 때 바로 오류를 내서 남는 오류가 없습니다.",
+      new Example("의존 관계 · 소스", "컴파일 오류 내용 (몇째 줄 무슨 오류)", "INVALID 가 된 프로시저 · 뷰의 오류 줄과 메시지. PostgreSQL 은 만들 때 바로 오류를 내서 남는 오류가 없습니다.",
           """
           SELECT
                  e.TYPE
@@ -5689,7 +5689,7 @@ public final class Examples {
            ORDER BY
                  s.TOTAL_EXEC_TIME DESC
            LIMIT 20"""),
-      new Example("세션 · 락", "줄 잠그고 읽기 (SELECT … FOR UPDATE)", "읽은 줄을 다른 사람이 못 고치게 잠급니다. COMMIT · ROLLBACK 해야 풀립니다.",
+      new Example("세션 · 락", "줄 잠그고 읽기 (SELECT … FOR UPDATE)", "읽은 줄을 다른 사람이 수정하지 못하게 잠급니다. COMMIT · ROLLBACK 해야 풀립니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -5743,7 +5743,7 @@ public final class Examples {
            WHERE l.RELATION = c.OID
              AND l.PID = a.PID
              AND c.RELKIND = 'r'"""),
-      new Example("세션 · 락", "SID 로 그 세션의 SQL 글 보기 (지금 · 바로 전)", "락을 잡은 세션이 무엇을 돌렸는지 봅니다. 잠근 문장은 이미 끝났을 수 있어 「바로 전 SQL」 이 잠근 문장이 아닐 수도 있습니다.",
+      new Example("세션 · 락", "SID 로 그 세션의 SQL 텍스트 보기 (지금 · 바로 전)", "락을 잡은 세션이 무엇을 돌렸는지 봅니다. 잠근 문장은 이미 끝났을 수 있어 「바로 전 SQL」 이 잠근 문장이 아닐 수도 있습니다.",
           """
           SELECT
                  s.SID
@@ -5773,7 +5773,7 @@ public final class Examples {
                , a.QUERY
             FROM PG_STAT_ACTIVITY a
            WHERE a.PID = CAST(:pid AS INTEGER)"""),
-      new Example("세션 · 락", "오래 열린 트랜잭션 (커밋 안 한 세션)", "커밋 · 롤백 없이 붙잡고 있는 세션. 락의 주범은 대개 이쪽입니다. IDE 에서 고치고 커밋을 잊은 세션도 여기 나옵니다.",
+      new Example("세션 · 락", "오래 열린 트랜잭션 (커밋 안 한 세션)", "커밋 · 롤백 없이 붙잡고 있는 세션. 락의 주범은 대개 이쪽입니다. IDE 에서 수정하고 커밋을 잊은 세션도 여기 나옵니다.",
           """
           SELECT
                  s.SID
@@ -5984,7 +5984,7 @@ public final class Examples {
                , a.CLIENT_ADDR
            ORDER BY
                  CONN_CNT DESC"""),
-      new Example("성능", "실행 계획 보기", "인덱스를 타는지, 전체를 읽는지 봅니다. 콘솔의 「실행 계획」 단추와 같습니다.",
+      new Example("성능", "실행 계획 보기", "인덱스를 타는지, 전체를 읽는지 봅니다. 콘솔의 「실행 계획」 버튼과 같습니다.",
           """
           EXPLAIN PLAN FOR
           SELECT
@@ -6006,7 +6006,7 @@ public final class Examples {
           END;""",
           """
           ANALYZE ORDERS"""),
-      new Example("성능", "칼럼에 펑션 씌우지 않기", "TO_CHAR(날짜) = '…' 는 인덱스를 못 탑니다. 범위로 바꿔 쓴 꼴입니다.",
+      new Example("성능", "칼럼에 펑션 씌우지 않기", "TO_CHAR(날짜) = '…' 는 인덱스를 못 탑니다. 범위로 바꿔 쓴 형태입니다.",
           """
           SELECT
                  o.*
@@ -6034,7 +6034,7 @@ public final class Examples {
             FROM ORDERS o
            WHERE o.REG_DT >= CAST(:day AS DATE)
              AND o.REG_DT < CAST(:day AS DATE) + 1"""),
-      new Example("성능", "타입 바뀜 막기 (숫자 칼럼에 글자 비교)", "칼럼 타입과 값 타입이 다르면 DB 가 칼럼 쪽을 바꿔 인덱스를 못 탈 수 있습니다. 값 쪽을 칼럼 타입에 맞춥니다.",
+      new Example("성능", "타입 바뀜 막기 (숫자 칼럼에 문자열 비교)", "칼럼 타입과 값 타입이 다르면 DB 가 칼럼 쪽을 바꿔 인덱스를 못 탈 수 있습니다. 값 쪽을 칼럼 타입에 맞춥니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -6068,7 +6068,7 @@ public final class Examples {
             FROM ORDERS o
            WHERE o.STATUS = :status
              AND (o.CUST_ID <> CAST(:custId AS INTEGER) OR o.CUST_ID IS NULL)"""),
-      new Example("성능", "COUNT 대신 EXISTS (있는지만 볼 때)", "있는지만 알면 될 때 COUNT(*) 는 끝까지 셉니다. 하나 찾으면 멈추는 EXISTS 가 빠릅니다.",
+      new Example("성능", "COUNT 대신 EXISTS (있는지만 볼 때)", "있는지만 알면 될 때 COUNT(*) 는 끝까지 카운트합니다. 하나 찾으면 멈추는 EXISTS 가 빠릅니다.",
           """
           SELECT
                  CASE WHEN EXISTS (SELECT 1 FROM ISSUE i WHERE i.PROJ_ID = :projId AND i.STATUS <> 'CLOSE') THEN 'Y' ELSE 'N' END AS HAS_OPEN
@@ -6103,7 +6103,7 @@ public final class Examples {
                  o.*
             FROM ORDERS o
            WHERE o.STATUS = 'NEW'"""),
-      new Example("성능", "글자로 SQL_ID 찾기 (매퍼 SQL 이 캐시에 있나)", "테이블 이름이나 매퍼 SQL 의 특이한 글자로 DB 에 남은 SQL 을 찾습니다. 찾은 SQL_ID 로 실행 계획 · 바인드 값을 봅니다.",
+      new Example("성능", "문자열로 SQL_ID 찾기 (매퍼 SQL 이 캐시에 있나)", "테이블 이름이나 매퍼 SQL 의 특이한 문자열로 DB 에 남은 SQL 을 찾습니다. 찾은 SQL_ID 로 실행 계획 · 바인드 값을 봅니다.",
           """
           SELECT
                  q.SQL_ID
@@ -6282,7 +6282,7 @@ public final class Examples {
            WHERE s.QUERY ILIKE '%' || :tableName || '%'
            ORDER BY
                  s.CALLS DESC"""),
-      new Example("성능", "바인드 없이 값을 박은 SQL (같은 꼴 여러 벌)", "MyBatis 의 ${} 처럼 값을 글로 박으면 같은 SQL 이 값마다 따로 파싱됩니다. 꼴이 같은 SQL 이 많은 순. PostgreSQL 은 한 번만 돈 SQL 을 봅니다.",
+      new Example("성능", "바인드 없이 값을 박은 SQL (같은 형식 여러 개)", "MyBatis 의 ${} 처럼 값을 문자열로 박으면 같은 SQL 이 값마다 따로 파싱됩니다. 형식이 같은 SQL 이 많은 순. PostgreSQL 은 한 번만 돈 SQL 을 봅니다.",
           """
           SELECT *
             FROM (
@@ -6365,7 +6365,7 @@ public final class Examples {
                  ) s
               ON s.ORDER_ID = o.ORDER_ID
            WHERE o.AMOUNT <> s.ITEM_AMT"""),
-      new Example("정합성 점검", "같은 키가 두 번 (중복 키)", "고유해야 할 칼럼 짝(주문 번호, 줄 번호)이 겹친 것.",
+      new Example("정합성 점검", "같은 키가 두 번 (중복 키)", "고유해야 할 칼럼 조합(주문 번호, 줄 번호)이 겹친 것.",
           """
           SELECT
                  i.ORDER_ID
@@ -6520,7 +6520,7 @@ public final class Examples {
             FROM PART p
            WHERE p.PART_NO <> BTRIM(p.PART_NO)
               OR p.PART_NO ~ '[\\t\\r\\n]'"""),
-      new Example("정합성 점검", "칼럼 길이가 꽉 찬 값 (잘려 들어간 의심)", "길이 한도에 딱 맞는 값은 넣다가 잘렸을 수 있습니다. Oracle 은 바이트, PostgreSQL 은 글자 수 기준.",
+      new Example("정합성 점검", "칼럼 길이가 꽉 찬 값 (잘려 들어간 의심)", "길이 한도에 딱 맞는 값은 넣다가 잘렸을 수 있습니다. Oracle 은 바이트, PostgreSQL 은 문자 수 기준.",
           """
           SELECT
                  o.ORDER_ID
@@ -6572,7 +6572,7 @@ public final class Examples {
                , TO_CHAR(o.ORDER_DATE, 'YYYY-MM-DD HH24:MI:SS') AS ORDER_DATE
             FROM ORDERS o
            WHERE o.ORDER_DATE <> DATE_TRUNC('day', o.ORDER_DATE)"""),
-      new Example("JSON", "JSON 칸에서 값 꺼내기", "메모 칸에 JSON 이 들어 있을 때 키 값을 꺼냅니다(Oracle 12c 이상).",
+      new Example("JSON", "JSON 칼럼에서 값 꺼내기", "메모 칼럼에 JSON 이 들어 있을 때 키 값을 꺼냅니다(Oracle 12c 이상).",
           """
           SELECT
                  o.ORDER_ID
@@ -6585,7 +6585,7 @@ public final class Examples {
                , CAST(o.MEMO AS JSONB) ->> 'channel' AS CHANNEL
             FROM ORDERS o
            WHERE o.MEMO IS JSON"""),
-      new Example("JSON", "줄을 JSON 으로 만들기", "주문 한 줄을 JSON 글자로 만듭니다. API 테스트 값을 만들 때 씁니다.",
+      new Example("JSON", "줄을 JSON 으로 만들기", "주문 한 줄을 JSON 문자열로 만듭니다. API 테스트 값을 만들 때 씁니다.",
           """
           SELECT
                  JSON_OBJECT('orderId' VALUE o.ORDER_ID, 'amount' VALUE o.AMOUNT, 'status' VALUE o.STATUS) AS JSON
@@ -6603,7 +6603,7 @@ public final class Examples {
           SELECT
                  JSON_AGG(JSON_BUILD_OBJECT('partNo', p.PART_NO, 'name', p.PART_NAME) ORDER BY p.PART_NO) AS JSON_TEXT
             FROM PART p"""),
-      new Example("JSON", "부모 아래 자식을 JSON 으로 묶기", "주문마다 품목 배열을 붙여 한 줄로. 화면 상세 응답 꼴입니다.",
+      new Example("JSON", "부모 아래 자식을 JSON 으로 묶기", "주문마다 품목 배열을 붙여 한 줄로. 화면 상세 응답 형식입니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -6620,7 +6620,7 @@ public final class Examples {
                  , 'items', (SELECT JSON_AGG(JSON_BUILD_OBJECT('partNo', i.PART_NO, 'qty', i.QTY)) FROM ORDER_ITEM i WHERE i.ORDER_ID = o.ORDER_ID)
                  ) AS JSON_TEXT
             FROM ORDERS o"""),
-      new Example("JSON", "JSON 배열을 줄로 펼치기", "글자로 받은 JSON 배열을 테이블처럼 펼쳐 칸으로 씁니다.",
+      new Example("JSON", "JSON 배열을 줄로 펼치기", "문자열로 받은 JSON 배열을 테이블처럼 펼쳐 칼럼으로 씁니다.",
           """
           SELECT
                  j.PART_NO
@@ -7012,7 +7012,7 @@ public final class Examples {
           HAVING COUNT(DISTINCT b.PARENT_PART) >= 2
            ORDER BY
                  USED_IN DESC"""),
-      new Example("BOM · 부품", "단종 부품의 영향 범위 (어느 완제품까지 닿나)", "단종(EOL) 부품에서 위로 거슬러 올라가 맨 위 완제품까지 찾습니다. 역전개에 단종 조건을 붙인 꼴입니다.",
+      new Example("BOM · 부품", "단종 부품의 영향 범위 (어느 완제품까지 닿나)", "단종(EOL) 부품에서 위로 거슬러 올라가 맨 위 완제품까지 찾습니다. 역전개에 단종 조건을 붙인 형태입니다.",
           """
           SELECT DISTINCT
                  CONNECT_BY_ROOT b.CHILD_PART AS EOL_PART
@@ -7151,7 +7151,7 @@ public final class Examples {
                  t.LVL
            ORDER BY
                  1"""),
-      new Example("BOM · 부품", "부품 상세 한 화면 (기본 · 최신 리비전 · 협력사 · 재고)", "부품 하나에 흩어진 정보를 한 줄로 모읍니다. 상세 화면 조회 쿼리의 기본 꼴.",
+      new Example("BOM · 부품", "부품 상세 한 화면 (기본 · 최신 리비전 · 협력사 · 재고)", "부품 하나에 흩어진 정보를 한 줄로 모읍니다. 상세 화면 조회 쿼리의 기본 패턴.",
           """
           SELECT
                  p.PART_NO
@@ -7172,7 +7172,7 @@ public final class Examples {
                , (SELECT COUNT(*) FROM BOM b WHERE b.CHILD_PART = p.PART_NO) AS USED_IN_CNT
             FROM PART p
            WHERE p.PART_NO = :partNo"""),
-      new Example("BOM · 부품", "모부품별 자식 수 · 자식 목록 한 칸", "BOM 한 단계만: 모부품마다 바로 아래 부품 수와 목록.",
+      new Example("BOM · 부품", "모부품별 자식 수 · 자식 목록 한 칼럼", "BOM 한 단계만: 모부품마다 바로 아래 부품 수와 목록.",
           """
           SELECT
                  b.PARENT_PART
@@ -7216,7 +7216,7 @@ public final class Examples {
                    WHERE b.PARENT_PART = a.CHILD_PART
                      AND b.CHILD_PART = a.PARENT_PART
                  )"""),
-      new Example("BOM · 부품", "리비전 건너뛴 것 (A 다음 C)", "리비전 글자가 한 칸씩 오르지 않은 부품. 리비전이 글자 한 자리일 때.",
+      new Example("BOM · 부품", "리비전 건너뛴 것 (A 다음 C)", "리비전 문자가 한 단계씩 오르지 않은 부품. 리비전이 문자 한 자리일 때.",
           """
           SELECT
                  x.PART_NO
@@ -7264,7 +7264,7 @@ public final class Examples {
             FROM PART_REV r
            WHERE (r.STATUS = 'APPROVED' AND r.APPROVED_DT IS NULL)
               OR (r.STATUS <> 'APPROVED' AND r.APPROVED_DT IS NOT NULL)"""),
-      new Example("BOM · 부품", "재질별 부품 수 · 중량 합계 (최신 리비전 기준)", "부품마다 최신 리비전 하나만 골라 재질별로 묶습니다.",
+      new Example("BOM · 부품", "재질별 부품 수 · 중량 합계 (최신 리비전 기준)", "부품마다 최신 리비전 하나만 골라 재질별로 그룹핑합니다.",
           """
           SELECT
                  x.MATERIAL
@@ -7322,7 +7322,7 @@ public final class Examples {
                  p.OWNER_ID
            ORDER BY
                  PART_CNT DESC"""),
-      new Example("BOM · 부품", "변경이 많은 부품 (이력 건수 순)", "최근 90일 동안 칸 값이 자주 바뀐 부품. 설계가 불안정한 후보입니다.",
+      new Example("BOM · 부품", "변경이 많은 부품 (이력 건수 순)", "최근 90일 동안 칼럼 값이 자주 바뀐 부품. 설계가 불안정한 후보입니다.",
           """
           SELECT
                  h.PART_NO
@@ -7347,7 +7347,7 @@ public final class Examples {
                  h.PART_NO
            ORDER BY
                  CHG_CNT DESC"""),
-      new Example("BOM · 부품", "도면이 없는 부품 · 부품이 없는 도면", "두 방향으로 짝이 없는 것을 한 번에.",
+      new Example("BOM · 부품", "도면이 없는 부품 · 부품이 없는 도면", "두 방향으로 매칭되지 않는 것을 한 번에.",
           """
           SELECT
                  '도면 없음' AS KIND
@@ -7443,7 +7443,7 @@ public final class Examples {
             FROM t
            ORDER BY
                  t.PATH"""),
-      new Example("BOM · Top 어셈블리", "Top 바로 아래 한 단계만 (단일 레벨 BOM)", "Top 의 바로 아래 자식만. 화면에서 펼침 단추를 누를 때 한 단계씩 읽는 쿼리입니다.",
+      new Example("BOM · Top 어셈블리", "Top 바로 아래 한 단계만 (단일 레벨 BOM)", "Top 의 바로 아래 자식만. 화면에서 펼침 버튼을 누를 때 한 단계씩 읽는 쿼리입니다.",
           """
           SELECT
                  b.SEQ
@@ -7509,7 +7509,7 @@ public final class Examples {
             FROM t
            ORDER BY
                  t.SORT_KEY"""),
-      new Example("BOM · Top 어셈블리", "모든 Top 을 한 번에 전개", "Top(누구의 자식도 아닌 모부품)마다 아래를 다 펼칩니다. 맨 앞 칸이 어느 Top 의 줄인지 알려 줍니다.",
+      new Example("BOM · Top 어셈블리", "모든 Top 을 한 번에 전개", "Top(누구의 자식도 아닌 모부품)마다 아래를 다 펼칩니다. 맨 앞 칼럼이 어느 Top 의 줄인지 알려 줍니다.",
           """
           WITH t (TOP_PART, PARENT_PART, CHILD_PART, QTY, LVL, TOT_QTY, PATH) AS (
           SELECT
@@ -7732,7 +7732,7 @@ public final class Examples {
                  t.TOP_PART
            ORDER BY
                  t.TOP_PART"""),
-      new Example("BOM · Top 어셈블리", "Top 별 재료비 (최하위 단가 × 누적 수량)", "모든 Top 의 재료비를 한 번에. 단가가 빈 부품 수도 같이 세어 빠진 단가를 알려 줍니다.",
+      new Example("BOM · Top 어셈블리", "Top 별 재료비 (최하위 단가 × 누적 수량)", "모든 Top 의 재료비를 한 번에. 단가가 빈 부품 수도 같이 카운트해 빠진 단가를 알려 줍니다.",
           """
           WITH t (TOP_PART, PARENT_PART, CHILD_PART, QTY, LVL, TOT_QTY, PATH) AS (
           SELECT
@@ -8251,7 +8251,7 @@ public final class Examples {
              AND p.STATUS IN ('EOL', 'STOP')
            ORDER BY
                  t.PATH"""),
-      new Example("BOM · Top 어셈블리", "Top 전개에 대체 부품 붙이기", "펼친 부품마다 등록된 대체 부품을 우선순위대로 옆에 붙입니다. 대체가 없으면 빈 칸.",
+      new Example("BOM · Top 어셈블리", "Top 전개에 대체 부품 붙이기", "펼친 부품마다 등록된 대체 부품을 우선순위대로 옆에 붙입니다. 대체가 없으면 NULL.",
           """
           WITH t (TOP_PART, PARENT_PART, CHILD_PART, QTY, LVL, TOT_QTY, PATH) AS (
           SELECT
@@ -8508,7 +8508,7 @@ public final class Examples {
                , t.CHILD_PART
             FROM t
            WHERE t.IS_CYCLE"""),
-      new Example("BOM · Top 어셈블리", "Top BOM 엑셀 다운로드용 (품명 · 단위 · 단가 · 금액 · 주 협력사)", "BOM 테이블 화면 · 엑셀에 그대로 쓰는 칸을 다 붙인 전개입니다.",
+      new Example("BOM · Top 어셈블리", "Top BOM 엑셀 다운로드용 (품명 · 단위 · 단가 · 금액 · 주 협력사)", "BOM 테이블 화면 · 엑셀에 그대로 쓰는 칼럼을 다 붙인 전개입니다.",
           """
           WITH t (TOP_PART, PARENT_PART, CHILD_PART, QTY, LVL, TOT_QTY, PATH) AS (
           SELECT
@@ -8776,7 +8776,7 @@ public final class Examples {
              AND b.REV = (SELECT MAX(x.REV) FROM BOM x WHERE x.PARENT_PART = b.PARENT_PART)
            ORDER BY
                  b.SEQ"""),
-      new Example("BOM · Top 어셈블리", "레벨을 칸으로 (1 레벨 · 2 레벨 · 3 레벨 칸)", "인덴트 대신 레벨마다 칸을 둡니다. 엑셀에서 레벨별로 거르기 쉬운 꼴.",
+      new Example("BOM · Top 어셈블리", "레벨을 칼럼으로 (1 레벨 · 2 레벨 · 3 레벨 칼럼)", "인덴트 대신 레벨마다 칼럼을 둡니다. 엑셀에서 레벨별로 거르기 쉬운 형식.",
           """
           SELECT
                  DECODE(LEVEL, 1, b.CHILD_PART) AS LV1
@@ -8918,7 +8918,7 @@ public final class Examples {
                , h.VALID_TO
             FROM PART_PRICE_HIST h
            WHERE TO_DATE(:baseDt, 'YYYY-MM-DD') BETWEEN h.VALID_FROM AND h.VALID_TO"""),
-      new Example("리비전 · 이력", "유효 기간이 겹치는 이력 찾기 (점검)", "같은 키에 기간이 겹치는 두 줄이 있으면 시점 조회가 두 줄을 돌려줍니다. 미리 찾아 고칩니다.",
+      new Example("리비전 · 이력", "유효 기간이 겹치는 이력 찾기 (점검)", "같은 키에 기간이 겹치는 두 줄이 있으면 시점 조회가 두 줄을 반환합니다. 미리 찾아 수정합니다.",
           """
           SELECT
                  a.PART_NO
@@ -9112,7 +9112,7 @@ public final class Examples {
            ORDER BY
                  a.OWNER_ID
                , a.PLAN_START"""),
-      new Example("일정 · 진행", "연속 구간 묶기 (끊기지 않은 날짜끼리 한 덩어리)", "날짜에서 순번을 빼면 이어진 날끼리 같은 값이 됩니다(gaps and islands). 연속 출근 · 연속 가동 구간에 씁니다.",
+      new Example("일정 · 진행", "연속 구간 그룹핑 (끊기지 않은 날짜끼리 한 덩어리)", "날짜에서 순번을 빼면 이어진 날끼리 같은 값이 됩니다(gaps and islands). 연속 출근 · 연속 가동 구간에 씁니다.",
           """
           SELECT
                  g.EMP_ID
@@ -9186,7 +9186,7 @@ public final class Examples {
            ORDER BY
                  x.OWNER_ID
                , x.PLAN_END"""),
-      new Example("일정 · 진행", "마일스톤 가로표 (부품별 단계 계획 · 실적 한 줄)", "단계가 행으로 쌓인 일정을 부품 한 줄에 단계별 계획일 · 실적일로 펼칩니다.",
+      new Example("일정 · 진행", "마일스톤 피벗 테이블 (부품별 단계 계획 · 실적 한 줄)", "단계가 행으로 쌓인 일정을 부품 한 줄에 단계별 계획일 · 실적일로 펼칩니다.",
           """
           SELECT
                  s.PROJ_ID
@@ -9244,7 +9244,7 @@ public final class Examples {
              AND s.PLAN_END < CAST(DATE_TRUNC('WEEK', CURRENT_DATE) AS DATE) + 14
            ORDER BY
                  s.PLAN_END"""),
-      new Example("일정 · 진행", "담당자별 이번 주 일정 (요일 칸)", "담당자마다 이번 주 월~금 무슨 일정이 있는지 칸으로.",
+      new Example("일정 · 진행", "담당자별 이번 주 일정 (요일 칼럼)", "담당자마다 이번 주 월~금 무슨 일정이 있는지 칼럼으로.",
           """
           SELECT
                  s.OWNER_ID
@@ -9302,7 +9302,7 @@ public final class Examples {
                     FROM SCHEDULE s
                  ) x
            WHERE x.ACT_START < x.PREV_END"""),
-      new Example("일정 · 진행", "간트 차트용 (계획 · 실적 막대 시작 · 끝 · 지연)", "간트 화면에 그대로 넣는 칸: 계획 막대, 실적 막대, 지연 일수, 오늘 기준 상태.",
+      new Example("일정 · 진행", "간트 차트용 (계획 · 실적 막대 시작 · 끝 · 지연)", "간트 화면에 그대로 넣는 칼럼: 계획 막대, 실적 막대, 지연 일수, 오늘 기준 상태.",
           """
           SELECT
                  s.PROJ_ID
@@ -9432,7 +9432,7 @@ public final class Examples {
                       AND p.LINE_SEQ < a.LINE_SEQ
                       AND p.STATUS <> 'OK'
                  )"""),
-      new Example("결재 · 권한 · 코드", "결재선 한 줄 요약 (홍길동(승인) > 김철수(대기))", "문서마다 결재선을 순번대로 이어 한 칸에.",
+      new Example("결재 · 권한 · 코드", "결재선 한 줄 요약 (홍길동(승인) > 김철수(대기))", "문서마다 결재선을 순번대로 이어 한 칼럼에.",
           """
           SELECT
                  a.DOC_ID
@@ -9580,7 +9580,7 @@ public final class Examples {
             LEFT OUTER JOIN COMMON_CODE c
               ON p.STATUS = c.CODE
              AND c.GROUP_CD = 'STATUS'"""),
-      new Example("결재 · 권한 · 코드", "공통코드 이름 (스칼라 서브쿼리로)", "코드 칼럼이 여러 개라 조인이 길어질 때 칸마다 작은 SELECT 로 이름을 꺼냅니다.",
+      new Example("결재 · 권한 · 코드", "공통코드 이름 (스칼라 서브쿼리로)", "코드 칼럼이 여러 개라 조인이 길어질 때 칼럼마다 작은 SELECT 로 이름을 꺼냅니다.",
           """
           SELECT
                  p.PROJ_ID
@@ -9690,7 +9690,7 @@ public final class Examples {
              AND p.ACT_DT < NOW() - INTERVAL '3 DAY'
            ORDER BY
                  WAIT_DAYS DESC"""),
-      new Example("결재 · 권한 · 코드", "역할별 메뉴 권한 가로표 (읽기 · 쓰기)", "메뉴를 줄로, 역할을 칸으로 놓고 R · W 를 찍습니다. 권한 점검표.",
+      new Example("결재 · 권한 · 코드", "역할별 메뉴 권한 피벗 테이블 (읽기 · 쓰기)", "메뉴를 줄로, 역할을 칼럼으로 놓고 R · W 를 찍습니다. 권한 점검표.",
           """
           SELECT
                  m.MENU_NAME
@@ -9736,7 +9736,7 @@ public final class Examples {
                  c.GROUP_CD
            ORDER BY
                  c.GROUP_CD"""),
-      new Example("결재 · 권한 · 코드", "순번을 칸으로 (결재자 1 · 2 · 3 을 한 줄에)", "문서마다 결재 순번 1~3 의 결재자와 상태를 칸으로 놓습니다.",
+      new Example("결재 · 권한 · 코드", "순번을 칼럼으로 (결재자 1 · 2 · 3 을 한 줄에)", "문서마다 결재 순번 1~3 의 결재자와 상태를 칼럼으로 놓습니다.",
           """
           SELECT
                  a.DOC_ID
@@ -9774,7 +9774,7 @@ public final class Examples {
                  || LPAD(CAST(COALESCE(MAX(CAST(SUBSTR(r.REQ_NO, 8) AS INTEGER)), 0) + 1 AS VARCHAR), 4, '0') AS NEXT_NO
             FROM REQ r
            WHERE r.REQ_NO LIKE 'R' || TO_CHAR(CURRENT_DATE, 'YYYYMM') || '%'"""),
-      new Example("채번 · 데이터 손질", "채번: 하루 단위 일련번호 (날짜 + 3자리)", "같은 날 안에서 001 부터. 넣는 줄 자체에서 바로 계산하는 꼴입니다.",
+      new Example("채번 · 데이터 손질", "채번: 하루 단위 일련번호 (날짜 + 3자리)", "같은 날 안에서 001 부터. 넣는 줄 자체에서 바로 계산하는 방식입니다.",
           """
           INSERT INTO REQ (REQ_NO, TITLE, REG_DT)
           SELECT
@@ -9818,7 +9818,7 @@ public final class Examples {
                    WHERE r.REQ_NO LIKE 'R' || :yyyymm || '%'
                  ) x
            WHERE x.NEXT_NO - x.NO > 1"""),
-      new Example("채번 · 데이터 손질", "쉼표로 붙은 칸을 여러 행으로 (부품별 태그)", "PART.TAGS = 'A,B,C' 를 부품 · 태그 한 줄씩으로 쪼갭니다.",
+      new Example("채번 · 데이터 손질", "쉼표로 붙은 칼럼을 여러 행으로 (부품별 태그)", "PART.TAGS = 'A,B,C' 를 부품 · 태그 한 줄씩으로 쪼갭니다.",
           """
           SELECT
                  p.PART_NO
@@ -9943,7 +9943,7 @@ public final class Examples {
             FROM UPLOAD_TMP u
            ORDER BY
                  u.ROW_NO"""),
-      new Example("채번 · 데이터 손질", "업로드 반영 (점검 통과한 줄만 MERGE)", "문제없는 줄만 마스터에 넣거나 고칩니다. 위 점검을 먼저 돌리세요.",
+      new Example("채번 · 데이터 손질", "업로드 반영 (점검 통과한 줄만 MERGE)", "문제없는 줄만 마스터에 넣거나 수정합니다. 위 점검을 먼저 실행하세요.",
           """
           MERGE INTO PART p
           USING (
@@ -10042,7 +10042,7 @@ public final class Examples {
                  t.PART_NO
                , t.TXN_DT
                , t.TXN_ID"""),
-      new Example("재고 · 수불", "창고 · 위치 · 로트별 재고", "어느 창고 어느 칸에 어떤 로트가 몇 개 있는지. 0 인 칸은 뺍니다.",
+      new Example("재고 · 수불", "창고 · 위치 · 로트별 재고", "어느 창고 어느 로케이션에 어떤 로트가 몇 개 있는지. 0 인 로케이션은 뺍니다.",
           """
           SELECT
                  t.WH_CD
@@ -10316,7 +10316,7 @@ public final class Examples {
                  t.WH_CD
                , t.PART_NO
           HAVING SUM(CASE WHEN t.TXN_TYPE = 'IN' THEN t.QTY ELSE -t.QTY END) < 0"""),
-      new Example("영업 · 구매 · 회계", "수주 → 출하 → 청구 잔량 (미출하 · 미청구)", "수주 줄마다 출하한 수량, 청구한 금액, 남은 것. 출하 · 청구가 여러 번이어도 먼저 묶은 뒤 붙여 곱해지지 않게 합니다.",
+      new Example("영업 · 구매 · 회계", "수주 → 출하 → 청구 잔량 (미출하 · 미청구)", "수주 줄마다 출하한 수량, 청구한 금액, 남은 것. 출하 · 청구가 여러 번이어도 먼저 그룹핑한 뒤 붙여 곱해지지 않게 합니다.",
           """
           SELECT
                  so.SO_NO
@@ -10447,7 +10447,7 @@ public final class Examples {
                  ) e
               ON TRUE
            WHERE po.CURRENCY <> 'KRW'"""),
-      new Example("영업 · 구매 · 회계", "거래처별 미수금 나이 (30 · 60 · 90일 넘음)", "만기일이 지난 날 수로 칸을 나눠 남은 금액을 합칩니다.",
+      new Example("영업 · 구매 · 회계", "거래처별 미수금 나이 (30 · 60 · 90일 넘음)", "만기일이 지난 날 수로 구간을 나눠 남은 금액을 합칩니다.",
           """
           SELECT
                  a.CUST_ID
@@ -10526,7 +10526,7 @@ public final class Examples {
                , g.ACCT_CD
            ORDER BY
                  1, 2"""),
-      new Example("영업 · 구매 · 회계", "예산 대비 실적 (부서 · 계정)", "예산이 있는데 실적이 없어도, 실적이 있는데 예산이 없어도 다 보이게 양쪽을 모아 묶습니다.",
+      new Example("영업 · 구매 · 회계", "예산 대비 실적 (부서 · 계정)", "예산이 있는데 실적이 없어도, 실적이 있는데 예산이 없어도 다 보이게 양쪽을 모아 그룹핑합니다.",
           """
           SELECT
                  x.DEPT_ID
@@ -10751,7 +10751,7 @@ public final class Examples {
                          g.ACCT_CD
                        , TO_CHAR(g.ENTRY_DT, 'YYYY-MM')
                  ) x"""),
-      new Example("영업 · 구매 · 회계", "월별 매출 · 매입 · 차이", "수주 금액과 발주 금액을 달마다 나란히 놓습니다. 두 테이블을 붙인 뒤 묶습니다.",
+      new Example("영업 · 구매 · 회계", "월별 매출 · 매입 · 차이", "수주 금액과 발주 금액을 달마다 나란히 놓습니다. 두 테이블을 붙인 뒤 그룹핑합니다.",
           """
           SELECT
                  u.YM
@@ -10940,7 +10940,7 @@ public final class Examples {
                     FROM (SELECT DISTINCT e.VOUCHER_NO FROM GL_ENTRY e WHERE e.VOUCHER_NO ~ '^[0-9]+$') g
                  ) x
            WHERE CAST(x.VOUCHER_NO AS BIGINT) - CAST(x.PREV_NO AS BIGINT) > 1"""),
-      new Example("영업 · 구매 · 회계", "고객 코호트 (첫 주문 달 × 몇 달 뒤 재주문 수)", "첫 주문 달로 고객을 묶고, 그 뒤 0 · 1 · 2 · 3 달째에 주문한 고객 수.",
+      new Example("영업 · 구매 · 회계", "고객 코호트 (첫 주문 달 × 몇 달 뒤 재주문 수)", "첫 주문 달로 고객을 그룹핑하고, 그 뒤 0 · 1 · 2 · 3 달째에 주문한 고객 수.",
           """
           SELECT
                  f.FIRST_YM
@@ -11002,7 +11002,7 @@ public final class Examples {
                    WHERE o.CUST_ID = c.CUST_ID
                      AND o.ORDER_DT >= DATE_TRUNC('QUARTER', CURRENT_DATE)
                  )"""),
-      new Example("영업 · 구매 · 회계", "월별 신규 고객 수 (첫 주문 기준)", "고객마다 첫 주문한 달을 구해 달마다 셉니다.",
+      new Example("영업 · 구매 · 회계", "월별 신규 고객 수 (첫 주문 기준)", "고객마다 첫 주문한 달을 구해 달마다 카운트합니다.",
           """
           SELECT
                  f.YM
@@ -11103,7 +11103,7 @@ public final class Examples {
                  ) x
            ORDER BY
                  x.YM"""),
-      new Example("영업 · 구매 · 회계", "상위 20% 고객이 차지하는 매출 비중 (파레토)", "고객을 매출 순으로 다섯 등분해 맨 위 묶음의 매출 비중을 봅니다.",
+      new Example("영업 · 구매 · 회계", "상위 20% 고객이 차지하는 매출 비중 (파레토)", "고객을 매출 순으로 다섯 등분해 맨 위 그룹의 매출 비중을 봅니다.",
           """
           SELECT
                  x.BUCKET
@@ -11687,7 +11687,7 @@ public final class Examples {
                     FROM EQUIP_LOG l
                  ) x
            WHERE x.RN = 1"""),
-      new Example("생산 · 품질", "교대별 생산 (주간 08~20시 · 야간)", "시작 시각으로 주간 · 야간을 나눠 설비마다 셉니다. 야간이 날을 넘으면 앞날로 붙입니다.",
+      new Example("생산 · 품질", "교대별 생산 (주간 08~20시 · 야간)", "시작 시각으로 주간 · 야간을 나눠 설비마다 카운트합니다. 야간이 날을 넘으면 앞날로 붙입니다.",
           """
           SELECT
                  l.EQUIP_ID
@@ -11789,7 +11789,7 @@ public final class Examples {
                     FROM INSPECTION i
                  ) x
            WHERE x.OUT1 + x.OUT2 + x.OUT3 = 3"""),
-      new Example("생산 · 품질", "불량 유형 월별 가로표", "불량 유형을 줄로, 달을 칸으로. 최근 3달.",
+      new Example("생산 · 품질", "불량 유형 월별 피벗 테이블", "불량 유형을 줄로, 달을 칼럼으로. 최근 3달.",
           """
           SELECT
                  r.NG_TYPE
@@ -12391,7 +12391,7 @@ public final class Examples {
              AND e.ECO_NO = :ecoNo
            ORDER BY
                  ep.PART_NO"""),
-      new Example("설계 변경 · 개발 프로젝트", "ECO 영향 도면 · 문서", "변경 부품에 걸린 도면과 승인된 문서. 같이 고쳐야 할 것 목록입니다.",
+      new Example("설계 변경 · 개발 프로젝트", "ECO 영향 도면 · 문서", "변경 부품에 걸린 도면과 승인된 문서. 같이 수정해야 할 것 목록입니다.",
           """
           SELECT
                  ep.ECO_NO
@@ -12539,7 +12539,7 @@ public final class Examples {
            ORDER BY
                  i.SEVERITY
                , OPEN_DAYS DESC"""),
-      new Example("설계 변경 · 개발 프로젝트", "담당자별 할 일 (이슈 · 일정 · 결재 합쳐 세기)", "한 사람에게 걸린 열린 이슈, 안 끝난 일정, 결재 대기를 한 줄로.",
+      new Example("설계 변경 · 개발 프로젝트", "담당자별 할 일 (이슈 · 일정 · 결재 합쳐 카운트)", "한 사람에게 걸린 열린 이슈, 안 끝난 일정, 결재 대기를 한 줄로.",
           """
           SELECT
                  u.USER_ID
@@ -12842,7 +12842,7 @@ public final class Examples {
                    WHERE q.VENDOR_ID = v.VENDOR_ID
                  ) x
            WHERE x.RN = 1"""),
-      new Example("구매 · 협력사", "부품별 견적 가로표 (협력사가 칸)", "부품 한 줄에 협력사별 견적가를 나란히.",
+      new Example("구매 · 협력사", "부품별 견적 피벗 테이블 (협력사가 칼럼)", "부품 한 줄에 협력사별 견적가를 나란히.",
           """
           SELECT
                  q.PART_NO
@@ -13198,7 +13198,7 @@ public final class Examples {
                    WHERE b.END_TS IS NOT NULL
                  ) x
            WHERE x.MINUTES > x.AVG_MIN * 2"""),
-      new Example("인터페이스 · 배치 · 이관", "인터페이스 일별 성공 · 실패 · 대기", "인터페이스 테이블의 상태를 날짜마다 칸으로.",
+      new Example("인터페이스 · 배치 · 이관", "인터페이스 일별 성공 · 실패 · 대기", "인터페이스 테이블의 상태를 날짜마다 칼럼으로.",
           """
           SELECT
                  TRUNC(f.REG_DT) AS DT
@@ -13221,7 +13221,7 @@ public final class Examples {
                  CAST(f.REG_DT AS DATE)
            ORDER BY
                  DT DESC"""),
-      new Example("인터페이스 · 배치 · 이관", "오류 메시지별 건수 (무엇 때문에 실패하나)", "실패 줄을 오류 글 앞부분으로 묶어 많은 순.",
+      new Example("인터페이스 · 배치 · 이관", "오류 메시지별 건수 (무엇 때문에 실패하나)", "실패 줄을 오류 메시지 앞부분으로 그룹핑해 많은 순.",
           """
           SELECT
                  SUBSTR(f.ERR_MSG, 1, 60) AS ERR_HEAD
@@ -13274,7 +13274,7 @@ public final class Examples {
              AND l.PK_VAL = :pkVal
            ORDER BY
                  l.LOG_TS DESC"""),
-      new Example("감사 · 로그", "사람별 변경 건수 (최근 30일)", "누가 얼마나 고쳤는지 테이블 · 동작별로.",
+      new Example("감사 · 로그", "사람별 변경 건수 (최근 30일)", "누가 얼마나 수정했는지 테이블 · DML 종류별로.",
           """
           SELECT
                  l.USER_ID
@@ -13371,7 +13371,7 @@ public final class Examples {
             FROM AUDIT_LOG a
            WHERE EXTRACT(ISODOW FROM a.LOG_TS) IN (6, 7)
               OR EXTRACT(HOUR FROM a.LOG_TS) NOT BETWEEN 8 AND 19"""),
-      new Example("감사 · 로그", "같은 줄을 여러 번 고친 것 (하루 3번 넘게)", "한 줄이 하루에 자꾸 바뀌면 화면 버그나 중복 저장일 수 있습니다.",
+      new Example("감사 · 로그", "같은 줄을 여러 번 수정한 것 (하루 3번 넘게)", "한 줄이 하루에 자꾸 바뀌면 화면 버그나 중복 저장일 수 있습니다.",
           """
           SELECT
                  a.TABLE_NAME
@@ -13448,7 +13448,7 @@ public final class Examples {
                  o.STATUS
            ORDER BY
                  CNT DESC"""),
-      new Example("대시보드 통계", "합계 · 평균 · 최대 · 최소", "금액의 건수 · 합계 · 평균 · 최대 · 최소를 상태마다 한 번에. 합계 · 평균은 NULL 행을 빼고 셉니다.",
+      new Example("대시보드 통계", "합계 · 평균 · 최대 · 최소", "금액의 건수 · 합계 · 평균 · 최대 · 최소를 상태마다 한 번에. 합계 · 평균은 NULL 행을 빼고 카운트합니다.",
           """
           -- AMOUNT 의 건수 · 합계 · 평균 · 최대 · 최소 (STATUS 마다). 합계 · 평균은 NULL 행을 빼고 셉니다
           SELECT
@@ -13636,7 +13636,7 @@ public final class Examples {
            WHERE r.RNK <= 10
            ORDER BY
                  r.RNK"""),
-      new Example("대시보드 통계", "상태별 건수 한 줄 (대시보드 카드)", "전체 · 상태 값마다 건수를 한 줄에 칸으로 놓습니다. 대시보드 카드 숫자에 바로 씁니다.",
+      new Example("대시보드 통계", "상태별 건수 한 줄 (대시보드 카드)", "전체 · 상태 값마다 건수를 한 줄에 칼럼으로 놓습니다. 대시보드 카드 숫자에 바로 씁니다.",
           """
           -- 대시보드 카드: 전체 건수와 STATUS 값마다 건수를 한 줄에
           SELECT
@@ -13796,7 +13796,7 @@ public final class Examples {
             FROM w
            ORDER BY
                  w.WK"""),
-      new Example("대시보드 통계", "날마다 열려 있던 건수 (미결 추이 · 번다운)", "그날 기준 등록됐고 아직 안 닫힌 건수를 날마다 셉니다.",
+      new Example("대시보드 통계", "날마다 열려 있던 건수 (미결 추이 · 번다운)", "그날 기준 등록됐고 아직 안 닫힌 건수를 날마다 카운트합니다.",
           """
           WITH d AS (
           SELECT
@@ -13863,7 +13863,7 @@ public final class Examples {
            WHERE x.RNK <= 10
            ORDER BY
                  x.RNK"""),
-      new Example("대시보드 통계", "위 5개 + 나머지는 「기타」로 묶기", "막대 · 파이 차트에서 항목이 많을 때 상위 5개만 두고 나머지를 하나로.",
+      new Example("대시보드 통계", "위 5개 + 나머지는 「기타」로 그룹핑", "막대 · 파이 차트에서 항목이 많을 때 상위 5개만 두고 나머지를 하나로.",
           """
           SELECT
                  CASE WHEN x.RN <= 5 THEN x.PART_NO ELSE '기타' END AS PART_NO
@@ -13898,7 +13898,7 @@ public final class Examples {
                  CASE WHEN x.RN <= 5 THEN x.PART_NO ELSE '기타' END
            ORDER BY
                  MIN(x.RN)"""),
-      new Example("대시보드 통계", "등급 × 상태 가로표 (매트릭스 테이블)", "등급이 줄, 상태가 칸. 맨 끝 칸과 맨 아래 줄에 합계.",
+      new Example("대시보드 통계", "등급 × 상태 피벗 테이블 (매트릭스 테이블)", "등급이 줄, 상태가 칼럼. 맨 끝 칼럼과 맨 아래 줄에 합계.",
           """
           SELECT
                  NVL(i.SEVERITY, '합계') AS SEVERITY
@@ -14083,7 +14083,7 @@ public final class Examples {
                     FROM ISSUE i
                    WHERE i.REG_DT >= DATE_TRUNC('MONTH', CURRENT_DATE) - INTERVAL '1 MONTH'
                  ) x"""),
-      new Example("대시보드 통계", "부서 · 담당자 소계와 총계가 있는 테이블", "부서별 소계, 맨 아래 총계를 한 번에(ROLLUP). 소계 줄에는 「소계」 글자를.",
+      new Example("대시보드 통계", "부서 · 담당자 소계와 총계가 있는 테이블", "부서별 소계, 맨 아래 총계를 한 번에(ROLLUP). 소계 줄에는 「소계」 문자열을.",
           """
           SELECT
                  CASE WHEN GROUPING(u.DEPT_ID) = 1 THEN '총계' ELSE TO_CHAR(u.DEPT_ID) END AS DEPT
@@ -14143,7 +14143,7 @@ public final class Examples {
                    WHERE s.DONE_DT IS NULL
                  ) x
            WHERE x.RN = 1"""),
-      new Example("대시보드 통계", "차종별 프로젝트 · 부품 · 열린 이슈 수", "차종 한 줄에 여러 테이블의 건수를 따로 묶어 붙입니다(먼저 묶고 붙여야 곱해지지 않음).",
+      new Example("대시보드 통계", "차종별 프로젝트 · 부품 · 열린 이슈 수", "차종 한 줄에 여러 테이블의 건수를 따로 그룹핑해 붙입니다(먼저 그룹핑하고 붙여야 곱해지지 않음).",
           """
           SELECT
                  p.CAR_TYPE
@@ -14241,7 +14241,7 @@ public final class Examples {
            WHERE i.CLOSE_DT IS NOT NULL
            GROUP BY
                  i.SEVERITY"""),
-      new Example("대시보드 통계", "담당자 순위 변화 (지난달 순위 → 이번 달 순위)", "이번 달 처리 건수 순위와 지난달 순위를 나란히, 오른 · 내린 칸까지.",
+      new Example("대시보드 통계", "담당자 순위 변화 (지난달 순위 → 이번 달 순위)", "이번 달 처리 건수 순위와 지난달 순위를 나란히, 오른 · 내린 칼럼까지.",
           """
           SELECT
                  t.OWNER_ID
@@ -14266,7 +14266,7 @@ public final class Examples {
               ON t.OWNER_ID = l.OWNER_ID
            ORDER BY
                  t.RNK"""),
-      new Example("대시보드 통계", "히트맵 (요일 × 담당자 처리 건수)", "담당자를 줄로, 요일을 칸으로. 색을 칠해 쏠림을 봅니다.",
+      new Example("대시보드 통계", "히트맵 (요일 × 담당자 처리 건수)", "담당자를 줄로, 요일을 칼럼으로. 색을 칠해 쏠림을 봅니다.",
           """
           SELECT
                  i.OWNER_ID
@@ -14291,7 +14291,7 @@ public final class Examples {
            WHERE i.CLOSE_DT IS NOT NULL
            GROUP BY
                  i.OWNER_ID"""),
-      new Example("대시보드 통계", "상태마다 머문 시간 (감사 로그로 상태 이력)", "상태 칸 변경 이력에서 다음 변경까지 걸린 시간을 상태별로 평균 냅니다.",
+      new Example("대시보드 통계", "상태마다 머문 시간 (감사 로그로 상태 이력)", "상태 칼럼 변경 이력에서 다음 변경까지 걸린 시간을 상태별로 평균 냅니다.",
           """
           SELECT
                  x.NEW_VAL AS STATUS
@@ -14398,7 +14398,7 @@ public final class Examples {
                  p.DEPT_ID
                , i.PROJ_ID
                , i.PART_NO"""),
-      new Example("거슬러 올라가는 통계", "부서마다 아래 부서까지 합친 이슈 수 (트리 위로 쌓기)", "부서 트리에서 각 부서를 시작점으로 아래를 펼친 뒤, 시작 부서별로 묶으면 하위 부서 건수가 위로 쌓입니다.",
+      new Example("거슬러 올라가는 통계", "부서마다 아래 부서까지 합친 이슈 수 (트리 위로 쌓기)", "부서 트리에서 각 부서를 시작점으로 아래를 펼친 뒤, 시작 부서별로 그룹핑하면 하위 부서 건수가 위로 쌓입니다.",
           """
           SELECT
                  x.ROOT_DEPT
@@ -14454,7 +14454,7 @@ public final class Examples {
                , d.DEPT_NAME
            ORDER BY
                  x.ROOT_DEPT"""),
-      new Example("거슬러 올라가는 통계", "불량 실적 → 작업 지시 → 부품 → 완제품별 불량 합", "공정 실적의 불량을 부품으로 묶고, BOM 을 위로 거슬러 올라가 그 부품이 들어가는 완제품마다 합칩니다.",
+      new Example("거슬러 올라가는 통계", "불량 실적 → 작업 지시 → 부품 → 완제품별 불량 합", "공정 실적의 불량을 부품으로 그룹핑하고, BOM 을 위로 거슬러 올라가 그 부품이 들어가는 완제품마다 합칩니다.",
           """
           WITH ng AS (
           SELECT
@@ -14517,7 +14517,7 @@ public final class Examples {
                  up.PARENT_PART
            ORDER BY
                  2 DESC"""),
-      new Example("거슬러 올라가는 통계", "자식 테이블에서 부모를 찾아 맨 위까지 올라가 묶기", "메뉴 하나하나(자식)에서 출발해 부모를 거슬러 최상위 메뉴를 찾고, 최상위 메뉴별로 권한 수를 셉니다.",
+      new Example("거슬러 올라가는 통계", "자식 테이블에서 부모를 찾아 맨 위까지 올라가 그룹핑", "메뉴 하나하나(자식)에서 출발해 부모를 거슬러 최상위 메뉴를 찾고, 최상위 메뉴별로 권한 수를 카운트합니다.",
           """
           SELECT
                  x.TOP_MENU
@@ -14579,7 +14579,7 @@ public final class Examples {
              AND a.STATUS = 'WAIT'
            GROUP BY
                  ROLLUP(u.DEPT_ID)"""),
-      new Example("거슬러 올라가는 통계", "일정 지연 → 프로젝트 → 부서 → 상위 부서 소계", "지연 일정을 프로젝트 부서로 묶고, 부서 트리를 위로 올라가며 상위 부서 소계까지.",
+      new Example("거슬러 올라가는 통계", "일정 지연 → 프로젝트 → 부서 → 상위 부서 소계", "지연 일정을 프로젝트 부서로 그룹핑하고, 부서 트리를 위로 올라가며 상위 부서 소계까지.",
           """
           SELECT
                  x.ROOT_DEPT
@@ -14621,7 +14621,7 @@ public final class Examples {
                  x.ROOT_DEPT
            ORDER BY
                  x.ROOT_DEPT"""),
-      new Example("거슬러 올라가는 통계", "참조를 거꾸로 따라가 원천 찾기 (FK 역추적 집계)", "출하에서 수주로, 수주에서 고객으로 거꾸로 따라가 고객 등급별 출하량을 셉니다. 각 단계 키를 차례로 잇습니다.",
+      new Example("거슬러 올라가는 통계", "참조를 거꾸로 따라가 원천 찾기 (FK 역추적 집계)", "출하에서 수주로, 수주에서 고객으로 거꾸로 따라가 고객 등급별 출하량을 카운트합니다. 각 단계 키를 순서대로 조인합니다.",
           """
           SELECT
                  c.GRADE
@@ -14675,7 +14675,7 @@ public final class Examples {
              AND c.CONFRELID = CAST(LOWER(:tableName) AS REGCLASS)
            ORDER BY
                  1, 2"""),
-      new Example("거슬러 올라가는 통계", "FK 따라 위로 전부 (테이블 관계 계층)", "한 테이블에서 시작해 부모 테이블, 그 부모 테이블 … 끝까지. 통계를 어느 마스터까지 올려 묶을 수 있는지 봅니다.",
+      new Example("거슬러 올라가는 통계", "FK 따라 위로 전부 (테이블 관계 계층)", "한 테이블에서 시작해 부모 테이블, 그 부모 테이블 … 끝까지. 통계를 어느 마스터까지 올려 그룹핑할 수 있는지 봅니다.",
           """
           SELECT
                  LEVEL AS UP
@@ -14710,7 +14710,7 @@ public final class Examples {
                , up.CHILD::REGCLASS AS CHILD_TABLE
                , up.PARENT::REGCLASS AS PARENT_TABLE
             FROM up"""),
-      new Example("Oracle 펑션", "DECODE (값마다 다른 글자)", "DECODE(칼럼, 값1, 결과1, 값2, 결과2, 그 밖) — CASE 의 짧은 꼴. PostgreSQL 은 CASE 로 씁니다.",
+      new Example("Oracle 펑션", "DECODE (값마다 다른 문자열)", "DECODE(칼럼, 값1, 결과1, 값2, 결과2, 그 밖) — CASE 의 짧은 형식. PostgreSQL 은 CASE 로 씁니다.",
           """
           SELECT
                  p.PROJ_ID
@@ -14721,7 +14721,7 @@ public final class Examples {
                  p.PROJ_ID
                , CASE p.STATUS WHEN 'ING' THEN '진행' WHEN 'DONE' THEN '완료' WHEN 'HOLD' THEN '보류' ELSE '모름' END AS STATUS_NAME
             FROM PROJECT p"""),
-      new Example("Oracle 펑션", "DECODE 로 세기 (조건부 COUNT · SUM)", "SUM(DECODE(상태, 'OPEN', 1, 0)) 은 옛 Oracle 쿼리에 아주 많이 나오는 꼴입니다.",
+      new Example("Oracle 펑션", "DECODE 로 카운트 (조건부 COUNT · SUM)", "SUM(DECODE(상태, 'OPEN', 1, 0)) 은 옛 Oracle 쿼리에 아주 많이 나오는 패턴입니다.",
           """
           SELECT
                  i.PROJ_ID
@@ -14753,7 +14753,7 @@ public final class Examples {
                , COALESCE(s.ACT_END, s.PLAN_END, s.PLAN_START) AS SOME_DT
                , 100 / NULLIF(s.STEP_SEQ - 1, 0) AS SAFE_DIV
             FROM SCHEDULE s"""),
-      new Example("Oracle 펑션", "GREATEST · LEAST (여러 칸 중 큰 값 · 작은 값)", "줄 안의 여러 칼럼 중 가장 큰 · 작은 값. NULL 이 하나라도 있으면 Oracle 은 NULL, PostgreSQL 은 NULL 을 빼고 셉니다.",
+      new Example("Oracle 펑션", "GREATEST · LEAST (여러 칼럼 중 큰 값 · 작은 값)", "줄 안의 여러 칼럼 중 가장 큰 · 작은 값. NULL 이 하나라도 있으면 Oracle 은 NULL, PostgreSQL 은 NULL 을 빼고 카운트합니다.",
           """
           SELECT
                  s.SCH_ID
@@ -14766,7 +14766,7 @@ public final class Examples {
                , GREATEST(s.PLAN_END, s.ACT_END) AS LAST_DT
                , LEAST(s.PLAN_START, s.ACT_START) AS FIRST_DT
             FROM SCHEDULE s"""),
-      new Example("Oracle 펑션", "PIVOT (줄을 칸으로)", "상태 값을 칸으로 펼칩니다. IN 안의 값이 칸 이름이 됩니다(11g 이상). PostgreSQL 은 FILTER 로 같은 결과.",
+      new Example("Oracle 펑션", "PIVOT (줄을 칼럼으로)", "상태 값을 칼럼으로 펼칩니다. IN 안의 값이 칼럼 이름이 됩니다(11g 이상). PostgreSQL 은 FILTER 로 같은 결과.",
           """
           SELECT
                  *
@@ -14786,7 +14786,7 @@ public final class Examples {
                  i.PROJ_ID
            ORDER BY
                  i.PROJ_ID"""),
-      new Example("Oracle 펑션", "PIVOT 여러 값 (월이 칸, 수량 · 금액)", "월별 가로표를 PIVOT 으로. 집계를 둘 넣으면 칸 이름 뒤에 _QTY, _AMT 가 붙습니다.",
+      new Example("Oracle 펑션", "PIVOT 여러 값 (월이 칼럼, 수량 · 금액)", "월별 피벗 테이블을 PIVOT 으로. 집계를 둘 넣으면 칼럼 이름 뒤에 _QTY, _AMT 가 붙습니다.",
           """
           SELECT
                  *
@@ -14806,7 +14806,7 @@ public final class Examples {
             FROM SALES_ORDER o
            GROUP BY
                  o.PART_NO"""),
-      new Example("Oracle 펑션", "UNPIVOT (칸을 줄로)", "가로로 놓인 칸(S1 · S2 …)을 줄로 세웁니다. 엑셀 꼴 테이블을 정규화할 때 씁니다.",
+      new Example("Oracle 펑션", "UNPIVOT (칼럼을 줄로)", "가로로 놓인 칼럼(S1 · S2 …)을 줄로 세웁니다. 엑셀 형식 테이블을 정규화할 때 씁니다.",
           """
           SELECT
                  *
@@ -14864,7 +14864,7 @@ public final class Examples {
                  CURRENT_TIMESTAMP AS NOW_TS
                , TO_CHAR(CURRENT_TIMESTAMP, 'YYYY-MM-DD HH24:MI:SS.MS') AS NOW_MS
                , TO_TIMESTAMP('2026-11-07 13:05:01.123', 'YYYY-MM-DD HH24:MI:SS.MS') AS PARSED"""),
-      new Example("Oracle 펑션", "날짜 빼서 시간 · 분 · 초로 (HH:MI:SS 꼴)", "Oracle 날짜끼리 빼면 일 단위 숫자. × 24 는 시간, × 1440 은 분. NUMTODSINTERVAL 로 보기 좋은 꼴로.",
+      new Example("Oracle 펑션", "날짜 빼서 시간 · 분 · 초로 (HH:MI:SS 형식)", "Oracle 날짜끼리 빼면 일 단위 숫자. × 24 는 시간, × 1440 은 분. NUMTODSINTERVAL 로 보기 좋은 형식으로.",
           """
           SELECT
                  e.EQUIP_ID
@@ -14881,7 +14881,7 @@ public final class Examples {
                , e.END_TS - e.START_TS AS DURATION
                , TO_CHAR(e.END_TS - e.START_TS, 'HH24:MI:SS') AS HHMISS
             FROM EQUIP_LOG e"""),
-      new Example("Oracle 펑션", "RPAD · LPAD · TRANSLATE (고정 길이 · 글자 바꾸기)", "고정 길이 파일을 만들 때 RPAD 로 오른쪽을 공백으로 채웁니다. TRANSLATE 는 글자 하나씩 바꿉니다(- 와 / 를 . 으로).",
+      new Example("Oracle 펑션", "RPAD · LPAD · TRANSLATE (고정 길이 · 문자 바꾸기)", "고정 길이 파일을 만들 때 RPAD 로 오른쪽을 공백으로 채웁니다. TRANSLATE 는 문자 하나씩 바꿉니다(- 와 / 를 . 으로).",
           """
           SELECT
                  RPAD(p.PART_NO, 20, ' ') || LPAD(TO_CHAR(p.UNIT_COST), 10, '0') AS FIXED_LINE
@@ -14892,7 +14892,7 @@ public final class Examples {
                  RPAD(p.PART_NO, 20, ' ') || LPAD(CAST(p.UNIT_COST AS VARCHAR), 10, '0') AS FIXED_LINE
                , TRANSLATE('2026-11/07', '-/', '..') AS DOTTED
             FROM PART p"""),
-      new Example("Oracle 펑션", "REGEXP_COUNT · REGEXP_REPLACE (정규식 세기 · 바꾸기)", "쉼표 개수로 항목 수 세기, 연속 공백을 하나로.",
+      new Example("Oracle 펑션", "REGEXP_COUNT · REGEXP_REPLACE (정규식 카운트 · 바꾸기)", "쉼표 개수로 항목 수 카운트, 연속 공백을 하나로.",
           """
           SELECT
                  p.PART_NO
@@ -14907,7 +14907,7 @@ public final class Examples {
                , REGEXP_REPLACE('A   B    C', ' {2,}', ' ', 'g') AS ONE_SPACE
             FROM PART p
            WHERE p.TAGS IS NOT NULL"""),
-      new Example("Oracle 펑션", "LENGTH vs LENGTHB (한글 칸 넘침 점검)", "VARCHAR2(100 BYTE) 칸에는 한글이 33~50자밖에 안 들어갑니다. 바이트로 넘칠 값을 미리 찾습니다.",
+      new Example("Oracle 펑션", "LENGTH vs LENGTHB (한글 칼럼 넘침 점검)", "VARCHAR2(100 BYTE) 칼럼에는 한글이 33~50자밖에 안 들어갑니다. 바이트로 넘칠 값을 미리 찾습니다.",
           """
           SELECT
                  p.PART_NO
@@ -14974,7 +14974,7 @@ public final class Examples {
            ORDER BY
                  o.AMOUNT DESC
            FETCH FIRST 10 ROWS WITH TIES"""),
-      new Example("Oracle 펑션", "KEEP (DENSE_RANK FIRST / LAST) — 가장 최근 줄의 다른 칸", "묶음마다 가장 최근(또는 처음) 줄의 다른 칼럼 값을 한 번에. 서브쿼리 없이 씁니다.",
+      new Example("Oracle 펑션", "KEEP (DENSE_RANK FIRST / LAST) — 가장 최근 줄의 다른 칼럼", "그룹마다 가장 최근(또는 처음) 줄의 다른 칼럼 값을 한 번에. 서브쿼리 없이 씁니다.",
           """
           SELECT
                  r.PART_NO
@@ -14993,7 +14993,7 @@ public final class Examples {
             FROM PART_REV r
            GROUP BY
                  r.PART_NO"""),
-      new Example("Oracle 펑션", "ROWID 로 중복 지우기 · 한 줄 고치기", "키가 없는 테이블에서 같은 줄 중 하나만 남길 때 ROWID 를 씁니다. PostgreSQL 은 ctid.",
+      new Example("Oracle 펑션", "ROWID 로 중복 지우기 · 한 줄 수정", "키가 없는 테이블에서 같은 줄 중 하나만 남길 때 ROWID 를 씁니다. PostgreSQL 은 ctid.",
           """
           DELETE FROM UPLOAD_TMP u
            WHERE u.ROWID NOT IN (
@@ -15020,7 +15020,7 @@ public final class Examples {
           SELECT
                  DATE '2026-01-31' + INTERVAL '1 MONTH' AS FEB_END
                , EXTRACT(YEAR FROM AGE(DATE '2026-11-07', DATE '2025-03-15')) * 12 + EXTRACT(MONTH FROM AGE(DATE '2026-11-07', DATE '2025-03-15')) AS MONTHS"""),
-      new Example("Oracle 펑션", "TO_CHAR 숫자 꼴 (천 단위 쉼표 · 소수 · 퍼센트)", "FM 은 앞 공백을 없앱니다. 9 는 자리, 0 은 0 으로 채울 자리.",
+      new Example("Oracle 펑션", "TO_CHAR 숫자 포맷 (천 단위 쉼표 · 소수 · 퍼센트)", "FM 은 앞 공백을 없앱니다. 9 는 자리, 0 은 0 으로 채울 자리.",
           """
           SELECT
                  TO_CHAR(1234567.891, 'FM999,999,990.00') AS MONEY
@@ -15032,7 +15032,7 @@ public final class Examples {
                  TO_CHAR(1234567.891, 'FM999,999,990.00') AS MONEY
                , TO_CHAR(0.4567 * 100, 'FM990.0') || '%' AS PCT
                , TO_CHAR(7, 'FM000') AS PADDED"""),
-      new Example("Oracle 펑션", "WM_CONCAT 대신 쓸 것 (옛 쿼리 고치기)", "WM_CONCAT 은 12c 에서 없어졌습니다. 같은 일을 LISTAGG 로.",
+      new Example("Oracle 펑션", "WM_CONCAT 대신 쓸 것 (옛 쿼리 수정)", "WM_CONCAT 은 12c 에서 없어졌습니다. 같은 일을 LISTAGG 로.",
           """
           SELECT
                  b.PARENT_PART
@@ -15047,7 +15047,7 @@ public final class Examples {
             FROM BOM b
            GROUP BY
                  b.PARENT_PART"""),
-      new Example("Oracle 펑션", "SUBSTR · INSTR 뒤에서부터 (음수 위치)", "SUBSTR(글, -3) 은 끝 3글자, INSTR(글, '-', -1) 은 마지막 '-' 위치. 파일 확장자 · 마지막 조각 꺼내기.",
+      new Example("Oracle 펑션", "SUBSTR · INSTR 뒤에서부터 (음수 위치)", "SUBSTR(문자열, -3) 은 끝 3문자, INSTR(문자열, '-', -1) 은 마지막 '-' 위치. 파일 확장자 · 마지막 조각 꺼내기.",
           """
           SELECT
                  p.PART_NO
@@ -15082,7 +15082,7 @@ public final class Examples {
                  TRIM(LEADING '0' FROM '000123') AS NO_ZERO
                , LTRIM('  abc') AS LEFT_TRIM
                , RTRIM('abc...', '.') AS RIGHT_TRIM"""),
-      new Example("Oracle 펑션", "INITCAP · CONCAT · CHR · ASCII", "첫 글자 대문자, 두 글 잇기, 글자 ↔ 번호.",
+      new Example("Oracle 펑션", "INITCAP · CONCAT · CHR · ASCII", "첫 문자 대문자, 두 문자열 잇기, 문자 ↔ 번호.",
           """
           SELECT
                  INITCAP('hello world') AS CAP
@@ -15142,7 +15142,7 @@ public final class Examples {
                , CAST(DATE_TRUNC('YEAR', CURRENT_DATE) AS DATE) AS YEAR_START
                , CAST(DATE_TRUNC('WEEK', CURRENT_DATE) AS DATE) AS WEEK_MON
                , CAST(DATE_TRUNC('QUARTER', CURRENT_DATE) AS DATE) AS QUARTER_START"""),
-      new Example("Oracle 펑션", "TO_CHAR 날짜 꼴 모음 (요일 · 분기 · 주 · 오전/오후)", "자주 쓰는 날짜 꼴: 요일 이름, 분기, 연중 몇째 주, 24시 · 12시.",
+      new Example("Oracle 펑션", "TO_CHAR 날짜 포맷 모음 (요일 · 분기 · 주 · 오전/오후)", "자주 쓰는 날짜 포맷: 요일 이름, 분기, 연중 몇째 주, 24시 · 12시.",
           """
           SELECT
                  TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') AS FULL_DT
@@ -15174,7 +15174,7 @@ public final class Examples {
                , EXTRACT(MONTH FROM NOW()) AS M
                , EXTRACT(DAY FROM NOW()) AS D
                , EXTRACT(HOUR FROM NOW()) AS H"""),
-      new Example("Oracle 펑션", "NUMTODSINTERVAL · NUMTOYMINTERVAL (숫자를 기간으로)", "분 · 시간 · 달 수를 칸 값으로 받아 날짜에 더할 때.",
+      new Example("Oracle 펑션", "NUMTODSINTERVAL · NUMTOYMINTERVAL (숫자를 기간으로)", "분 · 시간 · 달 수를 칼럼 값으로 받아 날짜에 더할 때.",
           """
           SELECT
                  SYSTIMESTAMP + NUMTODSINTERVAL(90, 'MINUTE') AS AFTER_90M
@@ -15184,7 +15184,7 @@ public final class Examples {
           SELECT
                  NOW() + MAKE_INTERVAL(MINS => 90) AS AFTER_90M
                , CURRENT_DATE + MAKE_INTERVAL(MONTHS => 2) AS AFTER_2M"""),
-      new Example("Oracle 펑션", "CAST · TO_NUMBER · TO_DATE 타입 바꾸기", "글자 ↔ 숫자 ↔ 날짜. 꼴이 틀리면 오류가 나므로 먼저 거르세요(「숫자인지 확인」).",
+      new Example("Oracle 펑션", "CAST · TO_NUMBER · TO_DATE 타입 바꾸기", "문자열 ↔ 숫자 ↔ 날짜. 형식이 틀리면 오류가 나므로 먼저 거르세요(「숫자인지 확인」).",
           """
           SELECT
                  TO_NUMBER('1,234', '9,999') AS N
@@ -15262,7 +15262,7 @@ public final class Examples {
             FROM ORDERS o
            WHERE o.STATUS = '완료'
              AND NOT EXISTS (SELECT 1 FROM ORDERS_BAK b WHERE b.ORDER_ID = o.ORDER_ID)"""),
-      new Example("Oracle 펑션", "MERGE 에 DELETE 절 (고치면서 조건 맞는 줄 지우기)", "MERGE 로 고친 뒤 상태가 STOP 이 된 줄은 지웁니다. PostgreSQL 15 이상은 WHEN MATCHED AND … THEN DELETE.",
+      new Example("Oracle 펑션", "MERGE 에 DELETE 절 (수정하면서 조건 맞는 줄 지우기)", "MERGE 로 수정한 뒤 상태가 STOP 이 된 줄은 지웁니다. PostgreSQL 15 이상은 WHEN MATCHED AND … THEN DELETE.",
           """
           MERGE INTO ERP_PART e
           USING PART p
@@ -15365,7 +15365,7 @@ public final class Examples {
           SELECT
                  COUNT(DISTINCT l.USER_ID) AS EXACT_USERS
             FROM LOGIN_LOG l"""),
-      new Example("Oracle 펑션", "XMLTABLE · XMLAGG (XML 꺼내기 · 만들기)", "XML 글에서 값을 칸으로 꺼내거나 줄을 XML 로 묶습니다.",
+      new Example("Oracle 펑션", "XMLTABLE · XMLAGG (XML 꺼내기 · 만들기)", "XML 문자열에서 값을 칼럼으로 꺼내거나 줄을 XML 로 묶습니다.",
           """
           SELECT
                  x.PART_NO
@@ -15378,7 +15378,7 @@ public final class Examples {
                , x.QTY
             FROM XMLTABLE('/items/item' PASSING XMLPARSE(DOCUMENT '<items><item><no>P001</no><qty>2</qty></item></items>')
                    COLUMNS PART_NO VARCHAR(30) PATH 'no', QTY NUMERIC PATH 'qty') x"""),
-      new Example("Oracle 펑션", "CONNECT BY 로 글자 나누기 (쉼표 글자 → 줄)", "11g 에서 자주 쓰는 꼴. 쉼표 수 + 1 만큼 줄을 만들어 n 번째 조각을 꺼냅니다.",
+      new Example("Oracle 펑션", "CONNECT BY 로 문자열 나누기 (쉼표 구분 문자열 → 줄)", "11g 에서 자주 쓰는 방식. 쉼표 수 + 1 만큼 줄을 만들어 n 번째 조각을 꺼냅니다.",
           """
           SELECT
                  p.PART_NO
@@ -15394,7 +15394,7 @@ public final class Examples {
             FROM PART p
            CROSS JOIN LATERAL REGEXP_SPLIT_TO_TABLE(p.TAGS, ',') AS t(TAG)
            WHERE p.TAGS IS NOT NULL"""),
-      new Example("Oracle 펑션", "DUMP · VSIZE · LENGTHB (보이지 않는 글자 · 실제 크기)", "같아 보이는데 비교가 안 맞을 때 글자 코드를 그대로 봅니다.",
+      new Example("Oracle 펑션", "DUMP · VSIZE · LENGTHB (보이지 않는 문자 · 실제 크기)", "같아 보이는데 비교가 안 맞을 때 문자 코드를 그대로 봅니다.",
           """
           SELECT
                  p.PART_NAME
@@ -15409,7 +15409,7 @@ public final class Examples {
                , OCTET_LENGTH(p.PART_NAME) AS BYTE_SIZE
             FROM PART p
            WHERE p.PART_NO = :partNo"""),
-      new Example("Oracle 펑션", "BITAND (권한 · 옵션 비트 값 보기)", "숫자 하나에 여러 켜짐/꺼짐을 담은 칸에서 한 자리만 봅니다.",
+      new Example("Oracle 펑션", "BITAND (권한 · 옵션 비트 값 보기)", "숫자 하나에 여러 켜짐/꺼짐을 담은 칼럼에서 한 자리만 봅니다.",
           """
           SELECT
                  r.ROLE_ID
@@ -15451,7 +15451,7 @@ public final class Examples {
            ORDER BY
                  o.AMOUNT DESC
            LIMIT 10"""),
-      new Example("Oracle 펑션", "DBMS_RANDOM (아무 값 · 섞기)", "아무 숫자 · 아무 글자, 그리고 순서 섞기.",
+      new Example("Oracle 펑션", "DBMS_RANDOM (아무 값 · 섞기)", "아무 숫자 · 아무 문자, 그리고 순서 섞기.",
           """
           SELECT
                  p.PART_NO
@@ -15514,7 +15514,7 @@ public final class Examples {
           INSERT INTO ORDERS (ORDER_ID, CUST_ID, STATUS, ORDER_DT, AMOUNT)
           VALUES (NEXTVAL('seq_order'), 1, '접수', CURRENT_DATE, 0)
           RETURNING ORDER_ID"""),
-      new Example("Oracle 펑션", "CASE 두 꼴 (값 비교 · 조건 비교)", "CASE 칼럼 WHEN 값 … 은 = 비교만, CASE WHEN 조건 … 은 아무 조건이나 됩니다.",
+      new Example("Oracle 펑션", "CASE 두 가지 형식 (값 비교 · 조건 비교)", "CASE 칼럼 WHEN 값 … 은 = 비교만, CASE WHEN 조건 … 은 아무 조건이나 됩니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -15659,7 +15659,7 @@ public final class Examples {
           SELECT
                  o.*
             FROM ORDERS o TABLESAMPLE BERNOULLI (10)"""),
-      new Example("Oracle 펑션", "AS OF TIMESTAMP (지운 · 고친 데이터 되살려 보기)", "언두가 남아 있으면 몇 분 전 모습을 볼 수 있습니다(플래시백). PostgreSQL 에는 없습니다.",
+      new Example("Oracle 펑션", "AS OF TIMESTAMP (삭제 · 수정된 데이터 되살려 보기)", "언두가 남아 있으면 몇 분 전 모습을 볼 수 있습니다(플래시백). PostgreSQL 에는 없습니다.",
           """
           SELECT
                  o.*
@@ -15677,7 +15677,7 @@ public final class Examples {
           """
           INSERT INTO ORDERS (ORDER_ID, CUST_ID, STATUS, ORDER_DT, AMOUNT)
           VALUES (CAST(:orderId AS INTEGER), CAST(:custId AS INTEGER), '접수', CURRENT_DATE, 0)"""),
-      new Example("트랜잭션 · 처리 순서", "고친 줄 수 확인하며 고치기 (낙관적 잠금)", "읽을 때의 고친 시각이 그대로일 때만 고칩니다. 0 건이면 누가 먼저 고친 것입니다.",
+      new Example("트랜잭션 · 처리 순서", "수정된 줄 수 확인하며 수정 (낙관적 잠금)", "읽을 때의 수정 시각이 그대로일 때만 수정합니다. 0 건이면 누가 먼저 수정한 것입니다.",
           """
           UPDATE ORDERS o
              SET o.STATUS = :newStatus
@@ -15690,7 +15690,7 @@ public final class Examples {
                , REG_DT = CURRENT_TIMESTAMP
            WHERE o.ORDER_ID = CAST(:orderId AS INTEGER)
              AND o.REG_DT = CAST(:readRegDt AS TIMESTAMP)"""),
-      new Example("테스트 데이터 만들기", "번호 1 ~ N 줄 만들기", "테스트 데이터의 뼈대. N 만큼 줄을 만듭니다.",
+      new Example("테스트 데이터 만들기", "번호 1 ~ N 줄 만들기", "테스트 데이터의 스켈레톤. N 만큼 줄을 만듭니다.",
           """
           SELECT
                  LEVEL AS N
@@ -15718,7 +15718,7 @@ public final class Examples {
                , ROUND(CAST(1000 + RANDOM() * 99000 AS NUMERIC)) AS AMOUNT
                , CASE MOD(g, 3) WHEN 0 THEN '접수' WHEN 1 THEN '진행' ELSE '완료' END AS STATUS
             FROM GENERATE_SERIES(1, 100) g"""),
-      new Example("테스트 데이터 만들기", "부품 번호 꼴 만들기 (P0001 ~)", "앞 글자 + 0 채운 번호. 채번 꼴을 미리 볼 때.",
+      new Example("테스트 데이터 만들기", "부품 번호 형식 만들기 (P0001 ~)", "접두 문자 + 0 채운 번호. 채번 형식을 미리 볼 때.",
           """
           SELECT
                  'P' || LPAD(LEVEL, 4, '0') AS PART_NO
@@ -15728,7 +15728,7 @@ public final class Examples {
           SELECT
                  'P' || LPAD(CAST(g AS VARCHAR), 4, '0') AS PART_NO
             FROM GENERATE_SERIES(1, 20) g"""),
-      new Example("테스트 데이터 만들기", "운영 데이터 일부만 복사해 테스트 테이블 만들기", "구조와 일부 데이터만 떠서 테스트용 테이블을 만듭니다. 개인 정보 칸은 가립니다.",
+      new Example("테스트 데이터 만들기", "운영 데이터 일부만 복사해 테스트 테이블 만들기", "구조와 일부 데이터만 떠서 테스트용 테이블을 만듭니다. 개인 정보 칼럼은 가립니다.",
           """
           CREATE TABLE CUSTOMER_TEST AS
           SELECT
@@ -15745,7 +15745,7 @@ public final class Examples {
                , c.GRADE
             FROM CUSTOMER c
            LIMIT 100"""),
-      new Example("개인 정보 가리기", "이름 가운데 가리기 (홍*동)", "첫 글자와 끝 글자만 두고 가운데를 * 로. 두 글자면 끝 글자를 가립니다.",
+      new Example("개인 정보 가리기", "이름 가운데 가리기 (홍*동)", "첫 문자와 끝 문자만 두고 가운데를 * 로. 두 문자면 끝 문자를 가립니다.",
           """
           SELECT
                  c.CUST_ID
@@ -15773,7 +15773,7 @@ public final class Examples {
                  o.ORDER_ID
                , REGEXP_REPLACE(o.TEL, '^(\\d{2,3})-?(\\d{3,4})-?(\\d{4})$', '\\1-****-\\3') AS MASKED_TEL
             FROM ORDERS o"""),
-      new Example("개인 정보 가리기", "이메일 앞부분 가리기 (ab***@mail.com)", "@ 앞 두 글자만 남기고 가립니다.",
+      new Example("개인 정보 가리기", "이메일 앞부분 가리기 (ab***@mail.com)", "@ 앞 두 문자만 남기고 가립니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -15807,7 +15807,7 @@ public final class Examples {
             FROM ORDERS o
             LEFT OUTER JOIN CUSTOMER c
               ON o.CUST_ID = c.CUST_ID"""),
-      new Example("뷰 · 권한", "다른 계정에 읽기 권한 주기", "테이블을 다른 계정이 읽게 합니다. 쓰기까지 주려면 INSERT · UPDATE · DELETE 를 더합니다.",
+      new Example("뷰 · 권한", "다른 계정에 읽기 권한 주기", "테이블을 다른 계정이 읽게 합니다. 쓰기까지 주려면 INSERT · UPDATE · DELETE 를 추가합니다.",
           """
           GRANT SELECT ON ORDERS TO REPORT_USER""",
           """
@@ -15830,7 +15830,7 @@ public final class Examples {
            WHERE p.GRANTEE = CURRENT_USER
            ORDER BY
                  p.TABLE_NAME"""),
-      new Example("프로시저 · 블록", "한 번만 돌리는 블록 (반복하며 고치기)", "여러 줄을 하나씩 처리할 때. Oracle 은 BEGIN … END, PostgreSQL 은 DO 블록입니다.",
+      new Example("프로시저 · 블록", "한 번만 실행하는 블록 (반복하며 수정)", "여러 줄을 하나씩 처리할 때. Oracle 은 BEGIN … END, PostgreSQL 은 DO 블록입니다.",
           """
           BEGIN
             FOR r IN (SELECT f.IF_ID FROM IF_PART f WHERE f.STATUS = 'ERROR') LOOP
@@ -15852,7 +15852,7 @@ public final class Examples {
                WHERE IF_ID = r.IF_ID;
             END LOOP;
           END $$"""),
-      new Example("프로시저 · 블록", "값 하나 돌려주는 펑션 만들기 (코드 → 이름)", "자주 쓰는 코드 이름 찾기를 펑션으로. 큰 쿼리에서 줄마다 부르면 느릴 수 있습니다.",
+      new Example("프로시저 · 블록", "값 하나 반환하는 펑션 만들기 (코드 → 이름)", "자주 쓰는 코드 이름 찾기를 펑션으로. 큰 쿼리에서 줄마다 부르면 느릴 수 있습니다.",
           """
           CREATE OR REPLACE FUNCTION FN_CODE_NAME(P_GROUP IN VARCHAR2, P_CODE IN VARCHAR2) RETURN VARCHAR2 IS
             V_NAME COMMON_CODE.CODE_NAME%TYPE;
@@ -15905,7 +15905,7 @@ public final class Examples {
               END;
             END LOOP;
           END $$"""),
-      new Example("PostgreSQL 펑션", "STRING_AGG (여러 줄을 한 칸에)", "Oracle LISTAGG 와 같습니다. 순서는 안쪽 ORDER BY 로.",
+      new Example("PostgreSQL 펑션", "STRING_AGG (여러 줄을 한 칼럼에)", "Oracle LISTAGG 와 같습니다. 순서는 안쪽 ORDER BY 로.",
           """
           SELECT
                  i.ORDER_ID
@@ -15995,7 +15995,7 @@ public final class Examples {
                , EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.START_DT)) * 12 + EXTRACT(MONTH FROM AGE(CURRENT_DATE, p.START_DT)) AS MONTHS
                , EXTRACT(YEAR FROM p.START_DT) AS START_YEAR
             FROM PROJECT p"""),
-      new Example("PostgreSQL 펑션", "RETURNING (넣은 · 고친 줄 바로 받기)", "INSERT · UPDATE · DELETE 뒤 바뀐 줄을 바로 돌려받습니다. Oracle 은 PL/SQL 의 RETURNING INTO.",
+      new Example("PostgreSQL 펑션", "RETURNING (INSERT · UPDATE 한 줄 바로 받기)", "INSERT · UPDATE · DELETE 뒤 바뀐 줄을 바로 반환받습니다. Oracle 은 PL/SQL 의 RETURNING INTO.",
           """
           UPDATE IF_PART f
              SET f.STATUS = 'READY'
@@ -16005,7 +16005,7 @@ public final class Examples {
              SET STATUS = 'READY'
            WHERE f.STATUS = 'ERROR'
           RETURNING f.IF_ID, f.PART_NO"""),
-      new Example("PostgreSQL 펑션", "UPDATE … FROM (다른 테이블과 이어 고치기)", "PostgreSQL 은 UPDATE 에 FROM 을 붙여 다른 테이블 값으로 고칩니다. Oracle 은 MERGE 나 서브쿼리.",
+      new Example("PostgreSQL 펑션", "UPDATE … FROM (다른 테이블과 조인해 수정)", "PostgreSQL 은 UPDATE 에 FROM 을 붙여 다른 테이블 값으로 수정합니다. Oracle 은 MERGE 나 서브쿼리.",
           """
           MERGE INTO ERP_PART e
           USING PART p
@@ -16037,7 +16037,7 @@ public final class Examples {
                  p.PART_NO
             FROM PART p
            WHERE p.PART_NO = ANY (ARRAY['P001', 'P002', 'P003'])"""),
-      new Example("PostgreSQL 펑션", "LATERAL (줄마다 서브쿼리 결과 여러 칸)", "고객마다 최근 주문 3건을 붙입니다. Oracle 12c 이상은 CROSS APPLY · LATERAL.",
+      new Example("PostgreSQL 펑션", "LATERAL (줄마다 서브쿼리 결과 여러 칼럼)", "고객마다 최근 주문 3건을 붙입니다. Oracle 12c 이상은 CROSS APPLY · LATERAL.",
           """
           SELECT
                  c.CUST_ID
@@ -16070,7 +16070,7 @@ public final class Examples {
                          o.ORDER_DT DESC
                    LIMIT 3
                  ) r"""),
-      new Example("PostgreSQL 펑션", "SPLIT_PART · REGEXP_SPLIT_TO_TABLE (글자 나누기)", "'A-B-C' 의 두 번째 조각, 또는 쉼표 글자를 줄로 펼치기.",
+      new Example("PostgreSQL 펑션", "SPLIT_PART · REGEXP_SPLIT_TO_TABLE (문자열 나누기)", "'A-B-C' 의 두 번째 조각, 또는 쉼표 구분 문자열을 줄로 펼치기.",
           """
           SELECT
                  REGEXP_SUBSTR('A-B-C', '[^-]+', 1, 2) AS SECOND_PART
@@ -16399,7 +16399,7 @@ public final class Examples {
                    WHERE i.INDRELID = c.CONRELID
                      AND i.INDKEY[0] = c.CONKEY[1]
                  )"""),
-      new Example("DB 운영", "테이블마다 정확한 건수 (모든 테이블 한 번에)", "통계 어림이 아니라 실제로 셉니다. 큰 DB 에서는 오래 걸립니다.",
+      new Example("DB 운영", "테이블마다 정확한 건수 (모든 테이블 한 번에)", "통계 어림이 아니라 실제로 카운트합니다. 큰 DB 에서는 오래 걸립니다.",
           """
           SELECT
                  t.TABLE_NAME
@@ -16519,7 +16519,7 @@ public final class Examples {
            ORDER BY
                  PG_TOTAL_RELATION_SIZE(c.OID) DESC
            LIMIT 30"""),
-      new Example("DB 운영", "깨진 인덱스 (UNUSABLE) 과 다시 만드는 문장", "파티션을 지우거나 테이블을 옮긴 뒤 인덱스가 UNUSABLE 이 되면 그 인덱스를 쓰는 SQL 이 오류 · 느려집니다. FIX_SQL 을 돌리면 다시 만듭니다.",
+      new Example("DB 운영", "깨진 인덱스 (UNUSABLE) 과 다시 만드는 문장", "파티션을 지우거나 테이블을 옮긴 뒤 인덱스가 UNUSABLE 이 되면 그 인덱스를 쓰는 SQL 이 오류 · 느려집니다. FIX_SQL 을 실행하면 다시 만듭니다.",
           """
           SELECT
                  i.INDEX_NAME
@@ -16571,7 +16571,7 @@ public final class Examples {
             FROM CRON.JOB j
            ORDER BY
                  j.JOBID"""),
-      new Example("DB 운영", "배치 작업 실행 이력 · 실패 (최근 7일)", "언제 돌았고 얼마나 걸렸고 무슨 오류였는지. 실패만 보려면 STATUS 조건을 더합니다.",
+      new Example("DB 운영", "배치 작업 실행 이력 · 실패 (최근 7일)", "언제 돌았고 얼마나 걸렸고 무슨 오류였는지. 실패만 보려면 STATUS 조건을 추가합니다.",
           """
           SELECT
                  d.JOB_NAME
@@ -16671,7 +16671,7 @@ public final class Examples {
            WHERE s.SRVFDW = w.OID
            ORDER BY
                  s.SRVNAME"""),
-      new Example("DB 운영", "통계 뒤로 많이 바뀐 테이블 · 정리(VACUUM) 필요한 테이블", "Oracle 은 통계 수집 뒤 넣기 · 고치기 · 지우기 건수(바로 보려면 DBMS_STATS.FLUSH_DATABASE_MONITORING_INFO 먼저). PostgreSQL 은 지운 줄 찌꺼기(dead tuple)가 많은 테이블.",
+      new Example("DB 운영", "통계 뒤로 많이 바뀐 테이블 · 정리(VACUUM) 필요한 테이블", "Oracle 은 통계 수집 뒤 INSERT · UPDATE · DELETE 건수(바로 보려면 DBMS_STATS.FLUSH_DATABASE_MONITORING_INFO 먼저). PostgreSQL 은 지운 줄 찌꺼기(dead tuple)가 많은 테이블.",
           """
           SELECT
                  m.TABLE_NAME
@@ -16915,7 +16915,7 @@ public final class Examples {
                  ) y
            ORDER BY
                  2, 3"""),
-      new Example("개발 · 디플로이 점검", "칼럼 길이를 줄이기 전에 넘치는 값 찾기", "VARCHAR2(200) → (100) 으로 줄이기 전에, 새 길이를 넘는 줄. Oracle 은 바이트(LENGTHB), PostgreSQL 은 글자 수로 셉니다.",
+      new Example("개발 · 디플로이 점검", "칼럼 길이를 줄이기 전에 넘치는 값 찾기", "VARCHAR2(200) → (100) 으로 줄이기 전에, 새 길이를 넘는 줄. Oracle 은 바이트(LENGTHB), PostgreSQL 은 문자 수로 카운트합니다.",
           """
           SELECT
                  o.ORDER_ID
@@ -16934,7 +16934,7 @@ public final class Examples {
            WHERE LENGTH(o.REMARK) > CAST(:newLength AS INTEGER)
            ORDER BY
                  CHAR_LEN DESC"""),
-      new Example("개발 · 디플로이 점검", "글자 칼럼을 숫자로 바꾸기 전에 안 바뀌는 값 찾기", "VARCHAR2 → NUMBER 로 바꾸거나 TO_NUMBER 로 비교하기 전에 숫자가 아닌 값. 날짜는 VALIDATE_CONVERSION(칼럼 AS DATE, 'YYYYMMDD'). Oracle 12.2 이상.",
+      new Example("개발 · 디플로이 점검", "문자 칼럼을 숫자로 바꾸기 전에 안 바뀌는 값 찾기", "VARCHAR2 → NUMBER 로 바꾸거나 TO_NUMBER 로 비교하기 전에 숫자가 아닌 값. 날짜는 VALIDATE_CONVERSION(칼럼 AS DATE, 'YYYYMMDD'). Oracle 12.2 이상.",
           """
           SELECT
                  o.ORDER_ID
@@ -17019,7 +17019,7 @@ public final class Examples {
            WHERE d.GRP_CD = :grpCd
            ORDER BY
                  d.SORT_SEQ"""),
-      new Example("개발 · 디플로이 점검", "디플로이 전 오늘 바꾼 객체 목록 (디플로이 대상 뽑기)", "오늘(또는 기준일 뒤) 만들거나 고친 테이블 · 뷰 · 프로시저를 디플로이 목록으로. PostgreSQL 은 객체 변경 시각을 남기지 않아 DDL 로그 · 이벤트 트리거가 있어야 합니다.",
+      new Example("개발 · 디플로이 점검", "디플로이 전 오늘 바꾼 객체 목록 (디플로이 대상 뽑기)", "오늘(또는 기준일 뒤) 만들거나 수정한 테이블 · 뷰 · 프로시저를 디플로이 목록으로. PostgreSQL 은 객체 변경 시각을 남기지 않아 DDL 로그 · 이벤트 트리거가 있어야 합니다.",
           """
           SELECT
                  o.OBJECT_TYPE

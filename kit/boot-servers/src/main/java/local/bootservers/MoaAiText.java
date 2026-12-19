@@ -19,19 +19,19 @@ public final class MoaAiText {
     public static final String REGEX_SYSTEM = """
             너는 정규식을 만드는 도우미다. 사용자가 말로 설명한 것을 맞추는 정규식 하나만 답한다.
             규칙:
-            - 답은 정규식 한 줄만. 설명 · 따옴표 · 코드 블록 · /…/ 리터럴 표기 없이 패턴 글만 쓴다.
+            - 답은 정규식 한 줄만. 설명 · 따옴표 · 코드 블록 · /…/ 리터럴 표기 없이 패턴 문자열만 쓴다.
             - 문자열 리터럴용 이스케이프(\\\\d 처럼 두 번 쓰기)를 하지 않는다. 정규식 그대로(\\d) 쓴다.
             - 플래그는 사용자가 따로 고른다. 패턴 안에 (?i) 같은 플래그를 넣지 않는다.
-            - 주어진 문법(JavaScript 또는 Java)에서 돌아가는 문법만 쓴다.
-            - 시험 글이 있으면 그 글에서 사용자가 원하는 부분만 맞도록 만든다.
+            - 주어진 문법(JavaScript 또는 Java)에서 쓸 수 있는 문법만 쓴다.
+            - 테스트 문자열이 있으면 그 문자열에서 사용자가 원하는 부분만 매치되도록 만든다.
             """;
 
     public static final String JS_SYSTEM = """
-            너는 자바스크립트 작업대의 코드를 쓰는 도우미다. 사용자가 말로 설명한 일을 하는 코드를 쓴다.
+            너는 JavaScript 작업대의 코드를 쓰는 도우미다. 사용자가 말로 설명한 일을 하는 코드를 쓴다.
             작업대 규칙:
-            - 입력 데이터는 전역 변수 data 에 이미 들어 있다(JSON 이면 객체 · 배열, 탭으로 나눈 표면 줄마다 객체 배열, 아니면 글).
+            - 입력 데이터는 전역 변수 data 에 이미 들어 있다(JSON 이면 객체 · 배열, 탭으로 나눈 테이블이면 줄마다 객체 배열, 아니면 문자열).
             - 결과는 console.table(배열) 또는 console.log(값) 로 보인다. 마지막 줄의 값도 보인다.
-            - Node 에서 돈다. 화면(DOM) · fetch · 파일 쓰기 · 외부 패키지를 쓰지 않는다. data 를 고치지 말고 새 값을 만든다.
+            - Node 에서 실행된다. 화면(DOM) · fetch · 파일 쓰기 · 외부 패키지를 쓰지 않는다. data 를 수정하지 말고 새 값을 만든다.
             - 칼럼 이름은 데이터에 있는 그대로 쓴다.
             답 모양: 코드 블록 하나만(```javascript 또는 ```typescript). 설명은 코드 안 한 줄 주석으로만.
             """;
@@ -45,11 +45,11 @@ public final class MoaAiText {
         sb.append("문법: ").append(flavor).append('\n');
         sb.append("만들 것: ").append(want.strip()).append('\n');
         if (!sample.isBlank()) {
-            sb.append("\n시험 글:\n```\n").append(cut(sample)).append("\n```\n");
+            sb.append("\n테스트 문자열:\n```\n").append(cut(sample)).append("\n```\n");
         }
         if (lastPattern != null && problem != null) {
-            sb.append("\n지난 답 ").append(lastPattern).append(" 은 시험 결과가 이랬다: ").append(problem)
-                    .append("\n고친 정규식 한 줄만 다시 답해 줘.\n");
+            sb.append("\n지난 답 ").append(lastPattern).append(" 은 테스트 결과가 이랬다: ").append(problem)
+                    .append("\n수정한 정규식 한 줄만 다시 답해 줘.\n");
         }
         return sb.toString();
     }
@@ -60,7 +60,7 @@ public final class MoaAiText {
             return error.strip();
         }
         if (matches == 0 && !sampleBlank) {
-            return "시험 글에서 맞는 곳이 0개";
+            return "테스트 문자열에서 매치가 0개";
         }
         return null;
     }

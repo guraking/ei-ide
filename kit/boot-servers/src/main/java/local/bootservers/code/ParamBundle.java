@@ -202,7 +202,7 @@ public final class ParamBundle {
             Param p = f.param();
             String init = initializer(p.type(), p.defaultValue());
             if (p.defaultValue() != null && init == null) {
-                out.append(INDENT).append("// 기본값 ").append(quote(p.defaultValue())).append(" 은 형에 맞게 직접 넣어야 합니다\n");
+                out.append(INDENT).append("// 기본값 ").append(quote(p.defaultValue())).append(" 은 타입에 맞게 직접 넣어야 합니다\n");
             }
             for (String annotation : p.annotations()) {
                 out.append(INDENT).append(annotation).append('\n');

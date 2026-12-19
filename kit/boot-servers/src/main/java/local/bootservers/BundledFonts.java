@@ -104,7 +104,7 @@ public final class BundledFonts implements AppLifecycleListener {
         String face = ui.getFontFace();
         if (!ui.getOverrideLafFonts() || !(FAMILY.equals(face) || OLD_FAMILY.equals(face))) return;
         ui.setOverrideLafFonts(false);
-        LOG.info("화면 글꼴을 IntelliJ 기본으로 되돌림: " + face);
+        LOG.info("화면 폰트를 IntelliJ 기본으로 되돌림: " + face);
         ApplicationManager.getApplication().invokeLater(() -> {
             LafManager.getInstance().updateUI();
             ui.fireUISettingsChanged();

@@ -36,7 +36,7 @@ public final class JsonDto {
     public final int position;
 
     JsonException(String message, int position) {
-      super(position > 0 ? position + "번째 글자: " + message : message);
+      super(position > 0 ? position + "번째 문자: " + message : message);
       this.position = position;
     }
   }
@@ -48,7 +48,7 @@ public final class JsonDto {
     p.skipSpace();
     Object v = p.value(0);
     p.skipSpace();
-    if (p.i < text.length()) throw p.error("값 뒤에 남은 글자가 있습니다");
+    if (p.i < text.length()) throw p.error("값 뒤에 남은 문자가 있습니다");
     return v;
   }
 
@@ -72,7 +72,7 @@ public final class JsonDto {
 
     Object value(int depth) throws JsonException {
       if (depth > MAX_DEPTH) throw error("너무 깊게 겹쳤습니다(" + MAX_DEPTH + "단계까지)");
-      if (i >= s.length()) throw error("값이 와야 하는데 글이 끝났습니다");
+      if (i >= s.length()) throw error("값이 와야 하는데 입력이 끝났습니다");
       char c = s.charAt(i);
       if (c == '{') return object(depth);
       if (c == '[') return array(depth);
@@ -91,7 +91,7 @@ public final class JsonDto {
       if (i < s.length() && s.charAt(i) == '}') { i++; return m; }
       while (true) {
         skipSpace();
-        if (i >= s.length() || s.charAt(i) != '"') throw error("키(따옴표 글자)가 와야 합니다");
+        if (i >= s.length() || s.charAt(i) != '"') throw error("키(따옴표 문자열)가 와야 합니다");
         String key = string();
         skipSpace();
         expect(':', "키 뒤에 ':' 가 와야 합니다");
@@ -131,7 +131,7 @@ public final class JsonDto {
         if (i >= s.length()) throw error("문자열이 닫히지 않았습니다");
         char c = s.charAt(i);
         if (c == '"') { i++; return b.toString(); }
-        if (c < ' ') throw error("문자열 안에 제어 글자가 있습니다(\\n 처럼 써야 합니다)");
+        if (c < ' ') throw error("문자열 안에 제어 문자가 있습니다(\\n 처럼 써야 합니다)");
         if (c != '\\') { b.append(c); i++; continue; }
         if (i + 1 >= s.length()) throw error("문자열이 닫히지 않았습니다");
         char e = s.charAt(i + 1);

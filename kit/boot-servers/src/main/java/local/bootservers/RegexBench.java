@@ -308,7 +308,7 @@ final class RegexBench {
     // JS u 모드가 이스케이프로 받는 문법 글자. 이 밖의 글자 이스케이프는 u 모드에서 오류다.
     private static final String JS_SYNTAX_CHARS = "^$\\.*+?()[]{}|/";
     private static final String BAD_ESCAPE = "잘못된 이스케이프";
-    private static final String BAD_RANGE = "묶음 범위의 앞 글자가 뒤 글자보다 큼";
+    private static final String BAD_RANGE = "문자 범위의 앞 문자가 뒤 문자보다 큼";
     private static final String BAD_GROUP_NAME = "잘못된 그룹 이름";
     private static final String DUPLICATE_GROUP_NAME = "겹친 그룹 이름";
     private static final String UNKNOWN_GROUP_NAME = "없는 그룹 이름";
@@ -1472,7 +1472,7 @@ final class RegexBench {
             }
             String[] cols = line.split(PRESET_COLUMN, -1);
             if (cols.length != PRESET_COLUMNS) {
-                throw new IllegalArgumentException((i + 1) + "번째 줄: 칸이 " + cols.length + "개(" + PRESET_COLUMNS + "개여야 함)");
+                throw new IllegalArgumentException((i + 1) + "번째 줄: 칼럼이 " + cols.length + "개(" + PRESET_COLUMNS + "개여야 함)");
             }
             presets.add(new Preset(category, cols[0], cols[1], cols[2], cols[3], cols[4].replace("\\n", "\n")));
         }

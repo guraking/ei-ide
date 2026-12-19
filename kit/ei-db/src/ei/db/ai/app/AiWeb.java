@@ -92,7 +92,7 @@ public final class AiWeb {
     Map.of("name", "매퍼", "text", "고른 테이블로 MyBatis 매퍼 XML 의 조회 문장(select)과 resultMap 을 만들어 줘."),
     Map.of("name", "설명", "text", "아래 코드가 무엇을 하는지 설명하고 고칠 점을 알려 줘.\n"),
     Map.of("name", "오류", "text", AiPrompt.ERROR_QUESTION + "\n"),
-    Map.of("name", "리뷰", "text", "아래 코드를 리뷰해 줘: 버그 · 빠진 검증 · 빈 값 · 실패 경로 · 성능. 문제마다 줄과 고칠 글.\n"));
+    Map.of("name", "리뷰", "text", "아래 코드를 리뷰해 줘: 버그 · 빠진 검증 · 빈 값 · 실패 경로 · 성능. 문제마다 줄과 수정할 코드.\n"));
 
   private final Path home;
   private final String key;
@@ -301,7 +301,7 @@ public final class AiWeb {
       case "GET prompts" -> json(ex, 200, prompts());
       case "PUT prompts" -> {
         Object list = body(ex);
-        if (!(list instanceof List<?>)) throw new IllegalArgumentException("질문 틀은 목록이어야 합니다.");
+        if (!(list instanceof List<?>)) throw new IllegalArgumentException("질문 템플릿은 목록이어야 합니다.");
         Files.createDirectories(AiEngine.stateDir());
         Files.writeString(AiEngine.stateDir().resolve(PROMPTS_FILE), write(list), StandardCharsets.UTF_8);
         json(ex, 200, list);
@@ -510,7 +510,7 @@ public final class AiWeb {
     if (Boolean.TRUE.equals(Json.at(b, "withSource")) && src != null) {
       try {
         boolean first = !src.built();
-        if (first) event(out, Map.of("type", "status", "text", "소스 색인을 처음 만드는 중… (처음 한 번만 오래 걸립니다)"));
+        if (first) event(out, Map.of("type", "status", "text", "소스 인덱스를 처음 만드는 중… (처음 한 번만 오래 걸립니다)"));
         src.refreshIfOlder(SOURCE_REFRESH_MILLIS, () -> false, t -> event(out, Map.of("type", "status", "text", t)));
         List<AiSource.Hit> hits = src.search(question, SOURCE_LIMIT);
         if (!hits.isEmpty()) {
@@ -625,7 +625,7 @@ public final class AiWeb {
           src.refreshIfOlder(SOURCE_REFRESH_MILLIS, () -> false, t -> progress = t);
         }
         catch (IOException e) {
-          progress = "소스 색인 실패: " + e.getMessage();
+          progress = "소스 인덱싱 실패: " + e.getMessage();
         }
       });
       return Map.of("building", true, "names", List.of());
@@ -636,7 +636,7 @@ public final class AiWeb {
   private Map<String, Object> file(String relative) throws IOException {
     AiSource src = source;
     Path f = src == null ? null : src.file(relative);
-    if (f == null) throw new IOException("색인에 없는 파일입니다: " + relative);
+    if (f == null) throw new IOException("인덱스에 없는 파일입니다: " + relative);
     return Map.of("name", relative, "text", AiSource.read(f));
   }
 
@@ -863,7 +863,7 @@ public final class AiWeb {
 
   private static Object body(HttpExchange ex) throws IOException {
     byte[] bytes = ex.getRequestBody().readNBytes((int)MAX_BODY + 1);
-    if (bytes.length > MAX_BODY) throw new IOException("보낸 글이 너무 큽니다.");
+    if (bytes.length > MAX_BODY) throw new IOException("보낸 내용이 너무 큽니다.");
     return Json.parse(new String(bytes, StandardCharsets.UTF_8));
   }
 

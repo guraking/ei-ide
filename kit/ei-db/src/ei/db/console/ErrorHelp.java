@@ -47,7 +47,7 @@ final class ErrorHelp {
     StringBuilder sb = new StringBuilder();
     sb.append(help.code() == null ? "" : help.code() + "  ").append(help.title()).append('\n');
     sb.append("왜: ").append(help.cause()).append('\n');
-    sb.append("고치기: ").append(help.fix());
+    sb.append("해결: ").append(help.fix());
     for (String h : help.hints()) sb.append("\n· ").append(h);
     JBTextArea text = new JBTextArea(sb.toString());
     text.setEditable(false);

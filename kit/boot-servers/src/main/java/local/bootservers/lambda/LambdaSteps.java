@@ -188,14 +188,14 @@ public final class LambdaSteps {
     public static List<String> problems(Spec s) {
         List<String> out = new ArrayList<>();
         if (s.source() == null) {
-            out.add("준비 칸에 record 와 List<그 record> 변수를 두세요.");
+            out.add("준비 영역에 record 와 List<그 record> 변수를 두세요.");
             return out;
         }
         Source src = s.source();
         if (s.filterField() != null) {
             Field f = src.field(s.filterField());
             if (f == null) {
-                out.add("거를 칸 「" + s.filterField() + "」 이 " + src.record() + " 에 없습니다.");
+                out.add("거를 필드 「" + s.filterField() + "」 이 " + src.record() + " 에 없습니다.");
             } else if (s.filterOp() == null) {
                 out.add("거를 조건을 고르세요.");
             } else {
@@ -206,41 +206,41 @@ public final class LambdaSteps {
             }
         }
         if (s.distinctField() != null && src.field(s.distinctField()) == null) {
-            out.add("중복을 볼 칸 「" + s.distinctField() + "」 이 없습니다.");
+            out.add("중복을 볼 필드 「" + s.distinctField() + "」 이 없습니다.");
         }
         if (s.groupField() != null && src.field(s.groupField()) == null) {
-            out.add("묶을 칸 「" + s.groupField() + "」 이 없습니다.");
+            out.add("그룹핑할 필드 「" + s.groupField() + "」 이 없습니다.");
         }
         Agg agg = aggregate(s);
         if (agg != null && agg != Agg.COUNT) {
             Field f = s.aggField() == null ? null : src.field(s.aggField());
             if (f == null) {
-                out.add("집계할 칸을 고르세요.");
+                out.add("집계할 필드를 고르세요.");
             } else if ((agg == Agg.SUM || agg == Agg.AVG) && !f.kind().numeric()) {
-                out.add(agg + "는 숫자 칸만 됩니다: " + f.name() + " (" + f.type() + ")");
+                out.add(agg + "는 숫자 필드만 됩니다: " + f.name() + " (" + f.type() + ")");
             } else if (!f.kind().comparable()) {
-                out.add(agg + "는 크기를 비교할 수 있는 칸만 됩니다: " + f.name() + " (" + f.type() + ")");
+                out.add(agg + "는 크기를 비교할 수 있는 필드만 됩니다: " + f.name() + " (" + f.type() + ")");
             }
         }
         if (s.sortField() != null) {
             if (s.groupField() != null) {
                 if (!sortAfterGroup(s).contains(s.sortField())) {
-                    out.add("묶은 뒤에는 「" + KEY + "」 나 「" + VALUE + "」 로 정렬합니다.");
+                    out.add("그룹핑한 뒤에는 「" + KEY + "」 나 「" + VALUE + "」 로 정렬합니다.");
                 }
             } else if (agg != null) {
-                out.add("묶지 않고 집계하면 한 값만 나와 정렬 · 자르기를 쓰지 않습니다.");
+                out.add("그룹핑하지 않고 집계하면 한 값만 나와 정렬 · 자르기를 쓰지 않습니다.");
             } else {
                 Field f = src.field(s.sortField());
                 if (f == null) {
-                    out.add("정렬 칸 「" + s.sortField() + "」 이 없습니다.");
+                    out.add("정렬 필드 「" + s.sortField() + "」 이 없습니다.");
                 } else if (!f.kind().comparable()) {
-                    out.add("정렬할 수 없는 칸입니다: " + f.name() + " (" + f.type() + ")");
+                    out.add("정렬할 수 없는 필드입니다: " + f.name() + " (" + f.type() + ")");
                 }
             }
         }
         Field groupField = s.groupField() == null ? null : src.field(s.groupField());
         if (groupField != null && !groupField.kind().comparable() && KEY.equals(s.sortField())) {
-            out.add("묶은 칸으로 정렬할 수 없는 칸입니다: " + s.groupField());
+            out.add("그룹핑한 필드로 정렬할 수 없는 필드입니다: " + s.groupField());
         }
         return out;
     }
@@ -248,16 +248,16 @@ public final class LambdaSteps {
     private static String filterProblem(Field f, Op op, String value) {
         Kind k = f.kind();
         if (k == Kind.OTHER) {
-            return "거를 수 없는 칸입니다: " + f.name() + " (" + f.type() + ")";
+            return "거를 수 없는 필드입니다: " + f.name() + " (" + f.type() + ")";
         }
         if ((op == Op.CONTAINS || op == Op.STARTS || op == Op.ENDS) && k != Kind.STRING) {
-            return op + " 조건은 글 칸(String)만 됩니다.";
+            return op + " 조건은 문자열 필드(String)만 됩니다.";
         }
         if ((op == Op.GT || op == Op.GE || op == Op.LT || op == Op.LE) && !k.comparable()) {
-            return op + " 조건은 크기를 비교할 수 있는 칸만 됩니다.";
+            return op + " 조건은 크기를 비교할 수 있는 필드만 됩니다.";
         }
         if ((op == Op.EMPTY || op == Op.NOT_EMPTY) && k.primitive()) {
-            return f.name() + " 은(는) 비어 있을 수 없는 칸(" + f.type() + ")입니다.";
+            return f.name() + " 은(는) 비어 있을 수 없는 필드(" + f.type() + ")입니다.";
         }
         if (!op.needsValue()) {
             return null;
@@ -282,7 +282,7 @@ public final class LambdaSteps {
                     LocalDate.parse(v);
                     return null;
                 } catch (DateTimeParseException e) {
-                    return "날짜는 2026-12-31 꼴로 넣으세요.";
+                    return "날짜는 2026-12-31 형식으로 넣으세요.";
                 }
             case BOOLEAN:
                 return v.equals("true") || v.equals("false") ? null : "true 나 false 를 넣으세요.";

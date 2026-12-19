@@ -36,8 +36,8 @@ final class PatternPanel {
   private static final int LOAD_DELAY_MS = 500;
   /** 「하고 싶은 것」 목록을 펼쳤을 때 한 번에 보일 줄 수(종류가 많아 스톡 기본 8줄로는 좁다). */
   private static final int KIND_ROWS = 30;
-  private static final String NO_TABLES = "테이블 목록을 아직 읽지 못했습니다. 위에서 접속을 확인하세요. 이름을 직접 쳐도 됩니다.";
-  private static final String NO_COLUMNS = "고를 칼럼이 없습니다. 테이블을 먼저 고르세요(테이블이 둘이면 양쪽에 같은 이름으로 있는 칼럼만 나옵니다). 이름을 직접 쳐도 됩니다.";
+  private static final String NO_TABLES = "테이블 목록을 아직 읽지 못했습니다. 위에서 접속을 확인하세요. 이름을 직접 입력해도 됩니다.";
+  private static final String NO_COLUMNS = "고를 칼럼이 없습니다. 테이블을 먼저 고르세요(테이블이 둘이면 양쪽에 같은 이름으로 있는 칼럼만 나옵니다). 이름을 직접 입력해도 됩니다.";
 
   private final Bench bench;
   private final JPanel form;
@@ -222,7 +222,7 @@ final class PatternPanel {
       if (meta == null) {
         columns1.clear();
         loadedTable = "";
-        warn("테이블 " + name + " 를 이 접속의 기본 스키마에서 찾지 못했습니다. 이름을 확인하거나 목록에서 고르세요. SQL 은 친 이름 그대로 만듭니다.");
+        warn("테이블 " + name + " 를 이 접속의 기본 스키마에서 찾지 못했습니다. 이름을 확인하거나 목록에서 고르세요. SQL 은 입력한 이름 그대로 만듭니다.");
         return;
       }
       String found = meta;
@@ -236,9 +236,9 @@ final class PatternPanel {
         // 칼럼을 읽은 뒤에야 알 수 있는 알림(없는 칼럼 · 형)을 다시 낸다. 다른 탭이 SQL 칸을 쓰는 동안에는 건드리지 않는다.
         if (form.isShowing()) refresh();
         if (list.isEmpty()) {
-          warn("테이블 " + found + " 의 칼럼을 읽지 못했습니다(권한이 없거나 빈 테이블 정의). 칼럼 이름을 직접 치세요.");
+          warn("테이블 " + found + " 의 칼럼을 읽지 못했습니다(권한이 없거나 빈 테이블 정의). 칼럼 이름을 직접 입력하세요.");
         } else {
-          tableStatus.setText("칼럼 " + list.size() + "개를 읽었습니다. 칼럼 칸의 목록에서 고르세요.");
+          tableStatus.setText("칼럼 " + list.size() + "개를 읽었습니다. 칼럼 필드의 목록에서 고르세요.");
           tableStatus.setForeground(UIUtil.getContextHelpForeground());
         }
       });
@@ -290,7 +290,7 @@ final class PatternPanel {
       return;
     }
     List<String> notes = new ArrayList<>(Patterns.warnings(k, f, types(columns1), types(columns2)));
-    if (!SqlParams.find(sql).isEmpty()) notes.add("값 자리(:이름 · #{이름})는 실행할 때 넣습니다.");
+    if (!SqlParams.find(sql).isEmpty()) notes.add("바인드 변수(:이름 · #{이름})는 실행할 때 넣습니다.");
     bench.show(sql, notes);
   }
 

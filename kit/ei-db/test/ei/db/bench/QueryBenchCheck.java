@@ -203,10 +203,10 @@ public class QueryBenchCheck {
     List<String> setWarn = Patterns.warnings(Patterns.Kind.SET_MINUS, fill(DbKind.ORACLE), t1, t2);
     yes(setWarn.size() == 1 && setWarn.get(0).contains("amount") && setWarn.get(0).contains("orders_bak 에 없는"), "둘째 테이블에 없는 칼럼: " + setWarn);
     List<String> typeWarn = Patterns.warnings(Patterns.Kind.EXISTS, fill(DbKind.ORACLE), t1, t2);
-    yes(typeWarn.size() == 1 && typeWarn.get(0).contains("형이 두 테이블에서 다릅니다"), "두 테이블 형 다름: " + typeWarn);
+    yes(typeWarn.size() == 1 && typeWarn.get(0).contains("타입이 두 테이블에서 다릅니다"), "두 테이블 형 다름: " + typeWarn);
     Patterns.Fill ymd = new Patterns.Fill(DbKind.ORACLE, QueryBuilder.JoinStyle.OLD, QueryBuilder.Bind.COLON, "orders", "", List.of("cust_id", "amount"), List.of("nope"), "status", "status", "ymd", "parent_id", "status", List.of("R"));
-    yes(Patterns.warnings(Patterns.Kind.TODAY, ymd, t1, none).toString().contains("날짜 형이 아닙니다(VARCHAR2(8))"), "날짜 형 아님");
-    yes(Patterns.warnings(Patterns.Kind.SUM_BY, ymd, t1, none).toString().contains("숫자 형이 아닙니다"), "숫자 형 아님");
+    yes(Patterns.warnings(Patterns.Kind.TODAY, ymd, t1, none).toString().contains("날짜 타입이 아닙니다(VARCHAR2(8))"), "날짜 형 아님");
+    yes(Patterns.warnings(Patterns.Kind.SUM_BY, ymd, t1, none).toString().contains("숫자 타입이 아닙니다"), "숫자 형 아님");
     yes(Patterns.warnings(Patterns.Kind.LIST, ymd, t1, none).toString().contains("nope 는 orders 에 없는 칼럼"), "없는 칼럼");
     yes(Patterns.warnings(Patterns.Kind.HIERARCHY, ymd, t1, none).toString().contains("칼럼 하나만 씁니다"), "하나만");
     yes(Patterns.warnings(Patterns.Kind.JOIN_LOOKUP, fill(DbKind.ORACLE), t1, java.util.Map.of("CUST_ID", "NUMBER", "NAME", "VARCHAR2(10)")).toString().contains("amount 는 orders_bak 에 없는"), "조인으로 붙일 칼럼은 둘째 테이블 것");
@@ -304,7 +304,7 @@ public class QueryBenchCheck {
     yes(SqlLint.check("SELECT a.DEPT, a.NAME, COUNT(*) CNT FROM A a GROUP BY a.DEPT").get(0).detail().contains("a.NAME"), "group missing");
     eq(SqlLint.check("SELECT a.DEPT, COUNT(*) CNT, SUM(a.X) OVER () T FROM A a GROUP BY a.DEPT").size(), 0);
     yes(SqlLint.check("SELECT * FROM A WHERE X = NULL").get(0).title().contains("NULL"), "eq null");
-    yes(SqlLint.check("SELECT * FROM A a, B b WHERE a.X = b.X(+) AND b.Y = 'Z'").get(0).title().contains("바깥"), "outer");
+    yes(SqlLint.check("SELECT * FROM A a, B b WHERE a.X = b.X(+) AND b.Y = 'Z'").get(0).title().contains("아우터"), "outer");
     eq(SqlLint.check("SELECT * FROM A a, B b WHERE a.X = b.X(+) AND b.Y IS NULL").size(), 0);
     eq(SqlLint.check("UPDATE A SET X = 1").size(), 0);
     SqlLint.Graph g = SqlLint.graph("SELECT * FROM ORDERS o, CUSTOMER c WHERE o.CUST_ID = c.ID");
@@ -314,7 +314,7 @@ public class QueryBenchCheck {
   static void explain() {
     List<SqlExplain.Step> steps = SqlExplain.explain("SELECT o.*, COUNT(*) OVER () T FROM ORDERS o LEFT JOIN CUSTOMER c ON o.C = c.C WHERE o.S LIKE '%a%' AND (o.A, o.B) IN ((1, 2)) ORDER BY o.D DESC");
     eq(steps.get(0).part(), "SELECT");
-    yes(steps.get(1).lines().get(1).contains("왼쪽 바깥 조인"), steps.get(1).lines());
+    yes(steps.get(1).lines().get(1).contains("왼쪽 아우터 조인"), steps.get(1).lines());
     yes(steps.get(2).lines().get(1).contains("들어 있는"), steps.get(2).lines());
     yes(steps.get(2).lines().get(2).contains("튜플 IN"), steps.get(2).lines());
     yes(steps.get(3).lines().get(0).contains("큰 것부터"), steps.get(3).lines());

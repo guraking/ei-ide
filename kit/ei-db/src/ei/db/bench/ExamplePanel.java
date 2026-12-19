@@ -118,12 +118,12 @@ final class ExamplePanel {
     Examples.Example e = list.getSelectedValue();
     aiMap.setEnabled(e != null);
     if (e == null) {
-      description.setText("왼쪽에서 예제를 고르세요(위 찾기 칸에 낱말을 치면 거릅니다). 예제 " + Examples.ALL.size() + "개. 테이블 이름(ORDERS · CUSTOMER 등)은 보기입니다.");
+      description.setText("왼쪽에서 예제를 고르세요(위 검색 필드에 단어를 입력하면 필터링합니다). 예제 " + Examples.ALL.size() + "개. 테이블 이름(ORDERS · CUSTOMER 등)은 예시입니다.");
       bench.show("", List.of());
       return;
     }
     description.setText(e.title() + "\n" + e.description());
-    List<String> notes = new ArrayList<>(List.of("보기 테이블 이름을 실제 테이블로 바꿔 쓰세요. 「AI 로 내 테이블에 맞추기」로 바꿀 수도 있습니다."));
+    List<String> notes = new ArrayList<>(List.of("예시 테이블 이름을 실제 테이블로 바꿔 쓰세요. 「AI 로 내 테이블에 맞추기」로 바꿀 수도 있습니다."));
     bench.show(shownSql(e, notes), notes);
   }
 
@@ -164,7 +164,7 @@ final class ExamplePanel {
           List<String> notes = new ArrayList<>();
           notes.add(m.applied().isEmpty() ? "AI 가 맞는 이름을 고르지 못해 바꾼 것이 없습니다." : "바꾼 이름: " + pairs(m.applied()));
           if (!m.skipped().isEmpty()) notes.add("내 테이블에 없어 안 바꾼 것: " + pairs(m.skipped()));
-          notes.add("바꾼 뒤 「실행해 보기」 로 확인하세요. 남은 보기 이름은 직접 고칩니다.");
+          notes.add("바꾼 뒤 「실행해 보기」 로 확인하세요. 남은 예시 이름은 직접 수정합니다.");
           bench.replace(m.sql(), notes);
         });
       });

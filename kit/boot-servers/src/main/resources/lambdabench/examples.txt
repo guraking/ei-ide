@@ -494,7 +494,7 @@ for (Approval a : approvals) {
 }
 show(last);
 ### 사용 중(useYn=Y)인 부품 개수 세기
-> 조건에 맞는 줄 수를 셉니다. 화면 「총 n건」 표시에 씁니다.
+> 조건에 맞는 줄 수를 카운트합니다. 화면 「총 n건」 표시에 씁니다.
 --- 준비 부품
 --- 람다
 long count = parts.stream()
@@ -716,7 +716,7 @@ for (User u : users) {
 }
 show(result);
 ### 품번이 비었거나 삭제(D)인 그리드 행 빼기
-> 저장할 행만 남깁니다. 빈 줄은 null 과 빈 글자를 함께 봅니다.
+> 저장할 행만 남깁니다. 빈 줄은 null 과 빈 문자열을 함께 봅니다.
 --- 준비 그리드 저장
 --- 람다
 List<GridRow> result = gridRows.stream()
@@ -822,7 +822,7 @@ for (Part p : parts) {
 }
 show(result);
 ### 비어 있는 검색 조건은 건너뛰는 부품 조회
-> 화면 검색 조건 중 값이 빈 칸은 조건에서 빼고, 채운 칸만 적용합니다. MyBatis 의 <if> 와 같은 뜻입니다.
+> 화면 검색 조건 중 값이 빈 필드는 조건에서 빼고, 채운 필드만 적용합니다. MyBatis 의 <if> 와 같은 뜻입니다.
 --- 준비 부품
 String carType = "";
 String vendorCd = "V1002";
@@ -852,7 +852,7 @@ show(result);
 
 ## 바꿔 담기 (DTO · 결과 모델)
 ### 부품 목록에서 품번만 뽑은 목록
-> 칸 하나만 꺼내 목록으로 만듭니다. 다음 조회의 IN 조건으로 넘길 때 씁니다.
+> 필드 하나만 꺼내 목록으로 만듭니다. 다음 조회의 IN 조건으로 넘길 때 씁니다.
 --- 준비 부품
 --- 람다
 List<String> partNos = parts.stream()
@@ -866,7 +866,7 @@ for (Part p : parts) {
 }
 show(partNos);
 ### 부품을 화면 응답 모델(PartView)로 옮겨 담기
-> 화면에 필요한 칸만 가진 record 로 바꿉니다. 단가 같은 내부 값은 내보내지 않습니다.
+> 화면에 필요한 필드만 가진 record 로 바꿉니다. 단가 같은 내부 값은 내보내지 않습니다.
 --- 준비 부품
 record PartView(String partNo, String partName, String carType, int qty) {}
 --- 람다
@@ -880,8 +880,8 @@ for (Part p : parts) {
     result.add(new PartView(p.partNo(), p.partName(), p.carType(), p.qty()));
 }
 show(result);
-### 부품을 엑셀 내려받기 행(한글 머리글 Map)으로 바꾸기
-> 머리글 순서가 유지되도록 LinkedHashMap 에 담습니다. JSON 으로 내보낼 때도 같은 모양입니다.
+### 부품을 엑셀 다운로드 행(한글 헤더 Map)으로 바꾸기
+> 헤더 순서가 유지되도록 LinkedHashMap 에 담습니다. JSON 으로 내보낼 때도 같은 모양입니다.
 --- 준비 부품
 --- 람다
 List<Map<String, Object>> rows = parts.stream()
@@ -909,7 +909,7 @@ for (Part p : parts) {
 }
 show(rows);
 ### 결재 상태 코드를 공통코드 이름으로 바꿔 담기
-> 공통코드를 코드 → 이름 사전으로 만들고, 결재 상태 「APPROVED」를 「승인」으로 바꿉니다.
+> 공통코드를 코드 → 이름 Map 으로 만들고, 결재 상태 「APPROVED」를 「승인」으로 바꿉니다.
 --- 준비 결재, 공통코드
 record ApprovalRow(String docNo, String title, String statusNm) {}
 --- 람다
@@ -932,8 +932,8 @@ for (Approval a : approvals) {
     result.add(new ApprovalRow(a.docNo(), a.title(), statusNames.getOrDefault(a.status(), a.status())));
 }
 show(result);
-### 부품에 재고 금액(수량 × 단가) 칸 붙이기
-> 계산한 값을 새 칸으로 붙인 모델을 만듭니다. 금액은 BigDecimal 로 곱합니다.
+### 부품에 재고 금액(수량 × 단가) 필드 붙이기
+> 계산한 값을 새 필드로 붙인 모델을 만듭니다. 금액은 BigDecimal 로 곱합니다.
 --- 준비 부품
 record PartAmount(String partNo, String partName, int qty, BigDecimal unitPrice, BigDecimal amount) {}
 --- 람다
@@ -949,8 +949,8 @@ for (Part p : parts) {
             p.unitPrice().multiply(BigDecimal.valueOf(p.qty()))));
 }
 show(result);
-### 결재 목록에 1부터 순번 칸 붙이기
-> 그리드 「No」 칸처럼 1부터 번호를 붙입니다. 순번이 필요하면 IntStream 으로 자리를 돕니다.
+### 결재 목록에 1부터 순번 필드 붙이기
+> 그리드 「No」 칼럼처럼 1부터 번호를 붙입니다. 순번이 필요하면 IntStream 으로 인덱스를 순회합니다.
 --- 준비 결재
 record NumberedApproval(int no, String docNo, String title) {}
 --- 람다
@@ -965,7 +965,7 @@ for (Approval a : approvals) {
     result.add(new NumberedApproval(no++, a.docNo(), a.title()));
 }
 show(result);
-### MyBatis 대문자 칸 이름 Map 을 협력사 record 로 바꾸기
+### MyBatis 대문자 칼럼 이름 Map 을 협력사 record 로 바꾸기
 > resultType="map" 으로 받은 VENDOR_CD 같은 대문자 키를 꺼내 record 로 옮깁니다.
 --- 준비
 record VendorDto(String vendorCd, String vendorNm, String grade) {}
@@ -985,7 +985,7 @@ for (Map<String, Object> r : dbRows) {
     result.add(new VendorDto((String) r.get("VENDOR_CD"), (String) r.get("VENDOR_NM"), (String) r.get("GRADE")));
 }
 show(result);
-### 사용자 사용 여부 Y/N 을 boolean 칸으로 바꾸기
+### 사용자 사용 여부 Y/N 을 boolean 필드로 바꾸기
 > 화면 체크박스에 바로 쓰도록 「Y」면 true 로 바꿔 담습니다.
 --- 준비 사용자
 record UserRow(String userId, String userNm, boolean active) {}
@@ -1056,8 +1056,8 @@ for (GridRow r : gridRows) {
 }
 String text = joiner.toString();
 show("변경 품번", text);
-### 결재 문서를 목록 표시용 한 줄 글로 바꾸기
-> 「문서번호 제목 (기안자, 기안일시)」 모양의 글로 만듭니다. 날짜는 포맷터로 맞춥니다.
+### 결재 문서를 목록 표시용 한 줄 문자열로 바꾸기
+> 「문서번호 제목 (기안자, 기안일시)」 형식의 문자열로 만듭니다. 날짜는 포맷터로 맞춥니다.
 --- 준비 결재
 DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 --- 람다
@@ -1072,7 +1072,7 @@ for (Approval a : approvals) {
 }
 show(lines);
 ### 그리드 신규 · 수정 행을 저장용 DTO 로 옮기며 빈 수량은 0
-> C · U 행만 저장 모델로 바꿉니다. null 수량은 0, null 비고는 빈 글자로 채워 DB 오류를 막습니다.
+> C · U 행만 저장 모델로 바꿉니다. null 수량은 0, null 비고는 빈 문자열로 채워 DB 오류를 막습니다.
 --- 준비 그리드 저장
 record PartSaveDto(String rowState, String partNo, String partName, int qty, String remark) {}
 --- 람다
@@ -1093,7 +1093,7 @@ for (GridRow r : gridRows) {
     }
 }
 show(result);
-### 이슈에 기한까지 남은 일수 칸 붙이기
+### 이슈에 기한까지 남은 일수 필드 붙이기
 > 오늘부터 기한까지 며칠 남았는지 계산해 붙입니다. 음수면 기한이 지난 것입니다.
 --- 준비 이슈
 record IssueDue(String issueNo, String title, LocalDate dueOn, long daysLeft) {}
@@ -1109,7 +1109,7 @@ for (Issue i : issues) {
 }
 show(result);
 ### BOM 줄을 레벨만큼 들여 쓴 표시 이름으로 바꾸기
-> 트리 그리드가 없을 때 레벨만큼 앞을 띄워 깊이가 보이게 합니다. 어느 부모 밑인지는 부모 품번 칸으로 봅니다.
+> 트리 그리드가 없을 때 레벨만큼 앞을 띄워 깊이가 보이게 합니다. 어느 부모 밑인지는 부모 품번 필드로 봅니다.
 --- 준비 BOM
 record BomRow(int level, String parentNo, String childNo, String displayName, BigDecimal qtyPer) {}
 --- 람다
@@ -1150,7 +1150,7 @@ List<Part> result = new ArrayList<>(parts);
 result.sort(Comparator.comparingInt(Part::qty).reversed());
 show(result);
 ### 부품을 차종 오름차순, 같은 차종 안에서는 수량 많은 순으로 정렬
-> 첫 칸은 오름차순, 둘째 칸은 내림차순처럼 칸마다 방향이 다를 때 thenComparing 에 비교기를 따로 줍니다.
+> 첫 필드는 오름차순, 둘째 필드는 내림차순처럼 필드마다 방향이 다를 때 thenComparing 에 비교기를 따로 줍니다.
 --- 준비 부품
 --- 람다
 List<Part> result = parts.stream()
@@ -1188,7 +1188,7 @@ List<Milestone> result = new ArrayList<>(milestones);
 result.sort(Comparator.comparing(Milestone::actualDate, Comparator.nullsFirst(Comparator.naturalOrder())));
 show(result);
 ### 이슈를 심각도 공통코드 sortOrder 순(치명 → 낮음)으로 정렬
-> 심각도 글자(CRITICAL, HIGH …)는 가나다순이 업무 순서가 아닙니다. 공통코드의 sortOrder 를 사전으로 만들어 그 값으로 정렬합니다.
+> 심각도 문자열(CRITICAL, HIGH …)은 가나다순이 업무 순서가 아닙니다. 공통코드의 sortOrder 를 Map 으로 만들어 그 값으로 정렬합니다.
 --- 준비 이슈, 공통코드
 --- 람다
 Map<String, Integer> order = codes.stream()
@@ -1267,8 +1267,8 @@ show(result);
 List<PoLine> result = new ArrayList<>(poLines);
 result.sort(Comparator.comparing(PoLine::amount, Comparator.reverseOrder()));
 show(result);
-### 도면 개정번호(R1, R2, R10)를 글자가 아닌 숫자 크기대로 정렬
-> 글자로 정렬하면 R10 이 R2 앞에 옵니다. "-R" 뒤 숫자를 꺼내 정수로 비교합니다.
+### 도면 개정번호(R1, R2, R10)를 문자열이 아닌 숫자 크기대로 정렬
+> 문자열로 정렬하면 R10 이 R2 앞에 옵니다. "-R" 뒤 숫자를 꺼내 정수로 비교합니다.
 --- 준비
 List<String> drawingRevs = List.of("DWG-52910-R10", "DWG-52910-R2", "DWG-52910-R9", "DWG-52910-R11", "DWG-52910-R1");
 --- 람다
@@ -1315,8 +1315,8 @@ for (Part p : sorted) {
     result.add(p);
 }
 show(result);
-### 차종별로 묶고 묶음 안에서는 부품명을 단가 높은 순으로 정렬
-> 묶음(차종)은 처음 나온 순서대로 두고, 각 묶음 안의 부품명만 단가 높은 순으로 줄 세웁니다.
+### 차종별로 그룹핑하고 그룹 안에서는 부품명을 단가 높은 순으로 정렬
+> 그룹(차종)은 처음 나온 순서대로 두고, 각 그룹 안의 부품명만 단가 높은 순으로 줄 세웁니다.
 --- 준비 부품
 --- 람다
 Map<String, List<String>> result = parts.stream()
@@ -1356,8 +1356,8 @@ List<Part> result = new ArrayList<>(parts);
 result.sort(Comparator.comparing((Part p) -> p.useYn().equals("N"))
         .thenComparing(Part::partNo));
 show(result);
-## 묶기 · 세기 · 합계
-### 부품을 차종별 목록으로 묶기
+## 그룹핑 · 카운트 · 합계
+### 부품을 차종별 목록으로 그룹핑
 > groupingBy 로 차종(carType) 하나에 부품 목록을 담습니다. 차종 순서는 처음 나온 순서로 고정합니다.
 --- 준비 부품
 --- 람다
@@ -1371,7 +1371,7 @@ for (Part p : parts) {
 }
 show(result);
 ### 차종별 부품 개수 세기
-> counting 으로 묶음마다 건수를 셉니다. 결과 값은 Long 입니다.
+> counting 으로 그룹마다 건수를 카운트합니다. 결과 값은 Long 입니다.
 --- 준비 부품
 --- 람다
 Map<String, Long> result = parts.stream()
@@ -1426,7 +1426,7 @@ for (Part p : parts) {
 }
 show(result);
 ### 차종별 평균 재고 수량
-> averagingInt 로 묶음 평균을 냅니다. for 문은 IntSummaryStatistics 로 같은 값을 얻습니다.
+> averagingInt 로 그룹 평균을 냅니다. for 문은 IntSummaryStatistics 로 같은 값을 얻습니다.
 --- 준비 부품
 --- 람다
 Map<String, Double> result = parts.stream()
@@ -1443,7 +1443,7 @@ for (Map.Entry<String, IntSummaryStatistics> e : stats.entrySet()) {
 }
 show(result);
 ### 차종별로 단가가 가장 비싼 부품 하나씩 뽑기
-> maxBy 는 Optional 을 주므로 collectingAndThen(…, Optional::get) 으로 꺼냅니다. 묶음이 있으면 값은 늘 있습니다.
+> maxBy 는 Optional 을 주므로 collectingAndThen(…, Optional::get) 으로 꺼냅니다. 그룹이 있으면 값은 늘 있습니다.
 --- 준비 부품
 --- 람다
 Map<String, Part> result = parts.stream()
@@ -1459,8 +1459,8 @@ for (Part p : parts) {
     }
 }
 show(result);
-### 이슈를 프로젝트 → 상태 두 단계로 묶어 건수 세기
-> groupingBy 안에 groupingBy 를 넣어 「프로젝트별 상태별 건수」 표를 만듭니다.
+### 이슈를 프로젝트 → 상태 두 단계로 그룹핑해 건수 카운트
+> groupingBy 안에 groupingBy 를 넣어 「프로젝트별 상태별 건수」 테이블을 만듭니다.
 --- 준비 이슈
 --- 람다
 Map<String, Map<String, Long>> result = issues.stream()
@@ -1475,7 +1475,7 @@ for (Issue i : issues) {
 }
 show(result);
 ### 부품을 사용 · 미사용 두 무리로 나누기(partitioningBy)
-> 조건 하나로 true/false 두 묶음을 만듭니다. 조건에 맞는 것이 없어도 두 키가 모두 있습니다.
+> 조건 하나로 true/false 두 그룹을 만듭니다. 조건에 맞는 것이 없어도 두 키가 모두 있습니다.
 --- 준비 부품
 --- 람다
 Map<Boolean, List<String>> result = parts.stream()
@@ -1505,7 +1505,7 @@ for (Part p : parts) {
 }
 show(result);
 ### 차종별 부품명을 쉼표로 이어 붙이기(joining)
-> 엑셀 한 칸이나 알림 문구에 「프런트 범퍼 브래킷, 리어 범퍼 브래킷」 처럼 넣을 때 씁니다.
+> 엑셀 한 셀이나 알림 메시지에 「프런트 범퍼 브래킷, 리어 범퍼 브래킷」 처럼 넣을 때 씁니다.
 --- 준비 부품
 --- 람다
 Map<String, String> result = parts.stream()
@@ -1545,7 +1545,7 @@ show("최소", st.getMin());
 show("최대", st.getMax());
 show("평균", st.getAverage());
 ### 미해결 이슈의 심각도별 건수(0건 심각도도 공통코드 순서로 보이기)
-> 묶기만 하면 0건인 심각도는 빠집니다. 공통코드 목록을 기준으로 돌며 없는 건 0 으로 채웁니다.
+> 그룹핑만 하면 0건인 심각도는 빠집니다. 공통코드 목록을 기준으로 순회하며 없는 건 0 으로 채웁니다.
 --- 준비 이슈, 공통코드
 --- 람다
 Map<String, Long> counts = issues.stream()
@@ -1608,7 +1608,7 @@ for (PoLine l : poLines) {
 }
 show(result);
 ### 담당자별 미해결 이슈 건수를 많은 순으로 보이기
-> 묶어서 센 뒤 entrySet 을 값(건수) 내림차순, 같으면 담당자 순으로 정렬해 LinkedHashMap 에 다시 담습니다.
+> 그룹핑해 카운트한 뒤 entrySet 을 값(건수) 내림차순, 같으면 담당자 순으로 정렬해 LinkedHashMap 에 다시 담습니다.
 --- 준비 이슈
 --- 람다
 Map<String, Long> result = issues.stream()
@@ -1649,8 +1649,8 @@ for (Issue i : issues) {
 }
 show(result);
 ## 목록 → Map
-### 품번 → 부품 사전을 만들어 발주 행의 품명 찾기
-> 발주 행마다 부품 목록을 다시 뒤지지 않도록 품번을 키로 한 사전을 한 번 만들고 get 으로 찾습니다.
+### 품번 → 부품 Map 을 만들어 발주 행의 품명 찾기
+> 발주 행마다 부품 목록을 다시 뒤지지 않도록 품번을 키로 한 Map 을 한 번 만들고 get 으로 찾습니다.
 --- 준비 부품, 발주
 --- 람다
 Map<String, Part> partMap = parts.stream()
@@ -1669,8 +1669,8 @@ for (PoLine l : poLines) {
     result.add(l.poNo() + "-" + l.lineNo() + " " + partMap.get(l.partNo()).partName());
 }
 show(result);
-### 결재 상태 공통코드로 코드 → 이름 사전 만들기
-> 공통코드 한 그룹(APPROVAL_STATUS)을 「DRAFT → 작성중」 사전으로 만들어 화면 표시용으로 씁니다.
+### 결재 상태 공통코드로 코드 → 이름 Map 만들기
+> 공통코드 한 그룹(APPROVAL_STATUS)을 「DRAFT → 작성중」 Map 으로 만들어 화면 표시용으로 씁니다.
 --- 준비 공통코드
 --- 람다
 Map<String, String> result = codes.stream()
@@ -1685,8 +1685,8 @@ for (CommonCode c : codes) {
     }
 }
 show(result);
-### 공통코드 전체를 그룹 → (코드 → 이름) 2단 사전으로 만들기
-> 화면을 열 때 공통코드를 한 번 읽어 그룹별 사전으로 들고 있으면 콤보 · 그리드 표시에 바로 씁니다.
+### 공통코드 전체를 그룹 → (코드 → 이름) 2단 Map 으로 만들기
+> 화면을 열 때 공통코드를 한 번 읽어 그룹별 Map 으로 들고 있으면 콤보 · 그리드 표시에 바로 씁니다.
 --- 준비 공통코드
 --- 람다
 Map<String, Map<String, String>> result = codes.stream()
@@ -1699,7 +1699,7 @@ for (CommonCode c : codes) {
     result.computeIfAbsent(c.groupCd(), k -> new LinkedHashMap<>()).put(c.code(), c.codeNm());
 }
 show(result);
-### 협력사코드 → 대표 부품명 사전(키가 겹치면 앞 것 남기기)
+### 협력사코드 → 대표 부품명 Map(키가 겹치면 앞 것 남기기)
 > 한 협력사에 부품이 여럿이면 toMap 이 예외를 냅니다. 합치기 함수 (a, b) -> a 로 처음 나온 부품을 남깁니다.
 --- 준비 부품
 --- 람다
@@ -1712,7 +1712,7 @@ for (Part p : parts) {
     result.putIfAbsent(p.vendorCd(), p.partName());
 }
 show(result);
-### 기안자 → 가장 최근 결재 제목 사전(키가 겹치면 뒤 것 남기기)
+### 기안자 → 가장 최근 결재 제목 Map(키가 겹치면 뒤 것 남기기)
 > 결재 목록이 기안일 순이라 뒤에 나온 것이 최신입니다. 합치기 함수 (a, b) -> b 로 덮어씁니다.
 --- 준비 결재
 --- 람다
@@ -1725,7 +1725,7 @@ for (Approval a : approvals) {
     result.put(a.drafterId(), a.title());
 }
 show(result);
-### 엑셀 업로드 행으로 품번 → 품명 사전을 만들다 품번 중복을 예외로 알리기
+### 엑셀 업로드 행으로 품번 → 품명 Map 을 만들다 품번 중복을 예외로 알리기
 > 합치기 함수 없는 toMap 은 키가 겹치면 IllegalStateException 을 냅니다. 저장 전 검증에서 그 메시지를 사용자에게 보입니다.
 --- 준비 그리드 저장
 List<GridRow> uploaded = List.of(
@@ -1754,7 +1754,7 @@ try {
 } catch (IllegalStateException e) {
     show("저장 불가", e.getMessage());
 }
-### NX4 프로젝트 단계 → 계획일 사전을 입력 순서 그대로 담기(LinkedHashMap)
+### NX4 프로젝트 단계 → 계획일 Map 을 입력 순서 그대로 담기(LinkedHashMap)
 > 기본 toMap 은 HashMap 이라 순서가 섞입니다. 단계 순서를 지키려면 LinkedHashMap::new 를 넘깁니다.
 --- 준비 일정
 --- 람다
@@ -1770,7 +1770,7 @@ for (Milestone m : milestones) {
     }
 }
 show(result);
-### 품번 → 재고 수량 사전을 품번 순으로 정렬해 담기(TreeMap)
+### 품번 → 재고 수량 Map 을 품번 순으로 정렬해 담기(TreeMap)
 > 키 순서로 늘 정렬돼 있어야 하면 TreeMap::new 를 넘깁니다.
 --- 준비 부품
 --- 람다
@@ -1783,8 +1783,8 @@ for (Part p : parts) {
     result.put(p.partNo(), p.qty());
 }
 show(result);
-### 발주번호 + 행번호 두 칸을 키로 한 발주 행 사전
-> 키가 두 칸이면 record 를 키로 씁니다. record 는 equals · hashCode 가 자동이라 get 으로 바로 찾습니다.
+### 발주번호 + 행번호 두 필드를 키로 한 발주 행 Map
+> 키가 두 필드이면 record 를 키로 씁니다. record 는 equals · hashCode 가 자동이라 get 으로 바로 찾습니다.
 --- 준비 발주
 record PoKey(String poNo, int lineNo) {}
 PoKey target = new PoKey("PO-2026-0103", 2);
@@ -1801,7 +1801,7 @@ for (PoLine l : poLines) {
 show("사전 건수", poMap.size());
 show("찾은 행", poMap.get(target));
 ### 협력사별 발주 건수(발주 없는 협력사는 getOrDefault 로 0)
-> 건수 사전에 없는 협력사는 get 하면 null 입니다. getOrDefault(코드, 0L) 로 0 을 보입니다.
+> 건수 Map 에 없는 협력사는 get 하면 null 입니다. getOrDefault(코드, 0L) 로 0 을 보입니다.
 --- 준비 협력사, 발주
 --- 람다
 Map<String, Long> counts = poLines.stream()
@@ -1819,7 +1819,7 @@ for (Vendor v : vendors) {
     result.put(v.vendorNm(), counts.getOrDefault(v.vendorCd(), 0L));
 }
 show(result);
-### 결재 상태 사전을 뒤집어 이름 → 코드 사전 만들기
+### 결재 상태 Map 을 뒤집어 이름 → 코드 Map 만들기
 > 화면에서 「승인」 처럼 이름으로 검색 조건이 들어올 때 코드로 바꾸려고 키와 값을 맞바꿉니다.
 --- 준비 공통코드
 Map<String, String> statusNm = new LinkedHashMap<>();
@@ -1838,7 +1838,7 @@ for (Map.Entry<String, String> e : statusNm.entrySet()) {
     result.putIfAbsent(e.getValue(), e.getKey());
 }
 show(result);
-### 차종별 수량 합 사전을 그리드 행 목록으로 되돌리기(entrySet)
+### 차종별 수량 합 Map 을 그리드 행 목록으로 되돌리기(entrySet)
 > Map 은 그리드에 바로 못 넣습니다. entrySet 을 돌며 행 record 로 바꿔 목록을 만듭니다.
 --- 준비 부품
 record CarQtyRow(String carType, int totalQty) {}
@@ -1857,7 +1857,7 @@ for (Map.Entry<String, Integer> e : qtyByCar.entrySet()) {
     result.add(new CarQtyRow(e.getKey(), e.getValue()));
 }
 show(result);
-### 품번 → 재고 수량 사전을 값(수량) 큰 순으로 다시 담기
+### 품번 → 재고 수량 Map 을 값(수량) 큰 순으로 다시 담기
 > 이미 있는 Map 을 값 기준으로 정렬하려면 entrySet 을 정렬해 LinkedHashMap 에 순서대로 넣습니다.
 --- 준비 부품
 Map<String, Integer> stockByPart = new TreeMap<>();
@@ -1877,8 +1877,8 @@ for (Map.Entry<String, Integer> e : entries) {
     result.put(e.getKey(), e.getValue());
 }
 show(result);
-### 품번 → 재고 수량 사전에서 재고 0 인 품번 뺀 새 사전 만들기
-> 원본 사전은 두고, 값 조건(수량 > 0)에 맞는 항목만 새 사전에 담습니다.
+### 품번 → 재고 수량 Map 에서 재고 0 인 품번 뺀 새 Map 만들기
+> 원본 Map 은 두고, 값 조건(수량 > 0)에 맞는 항목만 새 Map 에 담습니다.
 --- 준비 부품
 Map<String, Integer> stockByPart = new TreeMap<>();
 for (Part p : parts) {
@@ -1897,8 +1897,8 @@ for (Map.Entry<String, Integer> e : stockByPart.entrySet()) {
     }
 }
 show(result);
-### 결재 목록에 기안자 이름 · 부서명을 사전 두 개로 붙이기
-> 사용자 사전(아이디 → 이름)과 부서 사전(코드 → 부서명)을 먼저 만들고, 결재 행마다 get 으로 붙여 화면 행을 만듭니다.
+### 결재 목록에 기안자 이름 · 부서명을 Map 두 개로 붙이기
+> 사용자 Map(아이디 → 이름)과 부서 Map(코드 → 부서명)을 먼저 만들고, 결재 행마다 get 으로 붙여 화면 행을 만듭니다.
 --- 준비 결재, 사용자
 record ApprovalRow(String docNo, String title, String drafterNm, String deptNm) {}
 --- 람다
@@ -1924,7 +1924,7 @@ for (Approval a : approvals) {
     result.add(new ApprovalRow(a.docNo(), a.title(), userNm.get(a.drafterId()), deptNm.get(a.deptCd())));
 }
 show(result);
-### 아이디 → 이메일 사전(이메일 null 인 사용자 포함)
+### 아이디 → 이메일 Map(이메일 null 인 사용자 포함)
 > Collectors.toMap 은 값이 null 이면 NullPointerException 이 납니다. null 값이 있을 수 있으면 collect(LinkedHashMap::new, put, putAll) 로 담습니다.
 --- 준비 사용자
 --- 람다
@@ -2022,8 +2022,8 @@ for (PoLine p : poLines) {
 List<PoLine> result = new ArrayList<>(lastByPo.values());
 show(result);
 
-### 협력사 · 발주일 두 칸이 같은 발주 줄은 한 줄만 남기기
-> 두 칸을 묶은 키(List.of(협력사, 발주일))로 중복을 봅니다. 같은 날 같은 협력사 발주는 한 번만 보입니다.
+### 협력사 · 발주일 두 필드가 같은 발주 줄은 한 줄만 남기기
+> 두 필드를 묶은 키(List.of(협력사, 발주일))로 중복을 봅니다. 같은 날 같은 협력사 발주는 한 번만 보입니다.
 --- 준비 발주
 --- 람다
 List<PoLine> result = new ArrayList<>(poLines.stream()
@@ -2039,7 +2039,7 @@ List<PoLine> result = new ArrayList<>(firstByKey.values());
 show(result);
 
 ### 프로젝트마다 가장 최근에 열린 이슈 한 건만 남기기
-> 같은 프로젝트 이슈 중 등록일이 가장 늦은 것 하나만 남깁니다(대시보드 「최근 이슈」 칸).
+> 같은 프로젝트 이슈 중 등록일이 가장 늦은 것 하나만 남깁니다(대시보드 「최근 이슈」 영역).
 --- 준비 이슈
 --- 람다
 List<Issue> result = new ArrayList<>(issues.stream()
@@ -2059,7 +2059,7 @@ List<Issue> result = new ArrayList<>(latest.values());
 show(result);
 
 ### 저장 전 화면 입력 품번 중복 검증 — 「중복된 품번입니다」 알림
-> 화면에서 넘어온 품번 중 두 번 이상 나온 것을 찾아 저장을 막는 알림 글을 만듭니다.
+> 화면에서 넘어온 품번 중 두 번 이상 나온 것을 찾아 저장을 막는 알림 메시지를 만듭니다.
 --- 준비
 List<String> inputPartNos = List.of("52910-P2000", "58101-P2A00", "52910-P2000", "97133-L1000", "58101-P2A00", "91200-L1010");
 --- 람다
@@ -2106,7 +2106,7 @@ for (String no : inputPartNos) {
 show("중복 있음", hasDup);
 
 ### 품번별 입력 횟수 세기(두 번 이상 들어온 품번만)
-> 엑셀 올리기 결과에서 품번마다 몇 줄 들어왔는지 세어, 두 줄 이상인 것만 보여 줍니다.
+> 엑셀 올리기 결과에서 품번마다 몇 줄 들어왔는지 카운트해, 두 줄 이상인 것만 보여 줍니다.
 --- 준비
 List<String> uploadedNos = List.of("52910-P2000", "58101-P2A00", "52910-P2000", "97133-L1000", "52910-P2000", "58101-P2A00");
 --- 람다
@@ -2292,7 +2292,7 @@ for (String no : beforeNos) {
 show("유지", kept);
 
 ### 재고 실사 전 · 후 수량이 바뀐 품번(품번은 같고 수량만 다름)
-> 품번을 키로 앞 수량 사전을 만들고, 뒤 목록에서 수량이 다른 것만 「품번 · 전 · 후」로 뽑습니다.
+> 품번을 키로 앞 수량 Map 을 만들고, 뒤 목록에서 수량이 다른 것만 「품번 · 전 · 후」로 뽑습니다.
 --- 준비
 record Stock(String partNo, int qty) {}
 record QtyChange(String partNo, int beforeQty, int afterQty) {}
@@ -2414,7 +2414,7 @@ for (GridRow r : gridRows) {
 show(saveRows);
 
 ### 그리드 저장 전 필수값 검증 — 「5행: 품번을 입력해 주십시오」 오류 목록
-> 추가 · 수정 행만 보고, 품번이 비었거나 수량이 없으면 행 번호를 붙인 오류 글을 모읍니다. 오류가 있으면 저장하지 않습니다.
+> 추가 · 수정 행만 보고, 품번이 비었거나 수량이 없으면 행 번호를 붙인 오류 메시지를 모읍니다. 오류가 있으면 저장하지 않습니다.
 --- 준비 그리드 저장
 List<GridRow> editRows = new ArrayList<>(gridRows);
 editRows.add(new GridRow("U", "58101-P2A00", "프런트 브레이크 패드", null, "수량 지움"));
@@ -2486,8 +2486,8 @@ Collections.sort(b);
 boolean same = a.equals(b);
 show("결재선 같음", same);
 
-### 부품 수정 전 · 후 record 를 비교해 바뀐 칸 이름 찾기
-> 칸 이름과 값 꺼내는 함수를 짝지어 두고, 전 · 후 값이 다른 칸만 「수량: 120 → 150」 처럼 뽑습니다(변경 이력 남기기).
+### 부품 수정 전 · 후 record 를 비교해 바뀐 필드 이름 찾기
+> 필드 이름과 값 꺼내는 함수를 매핑해 두고, 전 · 후 값이 다른 필드만 「수량: 120 → 150」 처럼 뽑습니다(변경 이력 남기기).
 --- 준비 부품
 Part before = parts.get(0);
 Part after = new Part("52910-P2000", "프런트 범퍼 브래킷", "NX4", "V1004", 150, new BigDecimal("3250"), "Y");
@@ -2540,7 +2540,7 @@ show(merged);
 
 ## 부모 · 자식 (트리 · BOM)
 ### BOM 부모 품번별 자식 품명 목록 Map 만들기
-> 부모 품번을 키로 자식 품명 목록을 묶습니다. 최상위(부모 없음)는 키가 null 이라 groupingBy 가 터지므로 먼저 뺍니다.
+> 부모 품번을 키로 자식 품명 목록을 그룹핑합니다. 최상위(부모 없음)는 키가 null 이라 groupingBy 가 터지므로 먼저 뺍니다.
 --- 준비 BOM
 --- 람다
 Map<String, List<String>> result = bom.stream()
@@ -2754,7 +2754,7 @@ for (BomItem b : bom) {
 show(leaves);
 
 ### 모듈별 바로 아래 자식 부품 수 세기
-> 부모 품번마다 직속 자식이 몇 개인지 셉니다(트리 화면의 「하위 n건」 표시).
+> 부모 품번마다 직속 자식이 몇 개인지 카운트합니다(트리 화면의 「하위 n건」 표시).
 --- 준비 BOM
 --- 람다
 Map<String, Long> result = bom.stream()
@@ -2771,7 +2771,7 @@ for (BomItem b : bom) {
 show(result);
 
 ### 에어컨 필터가 들어가는 상위 모듈 거슬러 찾기(역전개)
-> 자식 품번 → BOM 줄 사전을 만들고, 부모가 없을 때까지 위로 올라갑니다. 설계 변경 영향 범위 확인에 씁니다.
+> 자식 품번 → BOM 줄 Map 을 만들고, 부모가 없을 때까지 위로 올라갑니다. 설계 변경 영향 범위 확인에 씁니다.
 --- 준비 BOM
 String targetNo = "97133-L1000";
 --- 람다
@@ -2908,8 +2908,8 @@ for (Dept d : depts) {
 show(result);
 
 ## 붙이기 (조인처럼)
-### 부품 목록에 협력사 이름 붙이기(코드 → 이름 사전)
-> 협력사 목록으로 「코드 → 이름」 사전을 한 번 만들고, 부품마다 사전에서 꺼내 붙입니다. 부품마다 협력사 목록을 다시 훑지 않습니다.
+### 부품 목록에 협력사 이름 붙이기(코드 → 이름 Map)
+> 협력사 목록으로 「코드 → 이름」 Map 을 한 번 만들고, 부품마다 Map 에서 꺼내 붙입니다. 부품마다 협력사 목록을 다시 훑지 않습니다.
 --- 준비 부품, 협력사
 record PartRow(String partNo, String partName, String vendorCd, String vendorNm) {}
 --- 람다
@@ -2931,7 +2931,7 @@ for (Part p : parts) {
 show(result);
 
 ### 협력사 마스터에 없는 코드는 「(미등록)」 으로 붙이기
-> 사전에 없는 협력사 코드는 null 대신 getOrDefault 로 「(미등록)」 을 넣습니다(외부 조인).
+> Map 에 없는 협력사 코드는 null 대신 getOrDefault 로 「(미등록)」 을 넣습니다(외부 조인).
 --- 준비 부품, 협력사
 record PartRow(String partNo, String partName, String vendorCd, String vendorNm) {}
 List<Part> allParts = new ArrayList<>(parts);
@@ -2955,7 +2955,7 @@ for (Part p : allParts) {
 show(result);
 
 ### 발주 줄에 부품명 붙여 발주 현황 행 만들기
-> 품번 → 부품명 사전으로 발주 줄마다 부품명을 붙여, 발주번호 · 품번 · 부품명 · 발주 수량 · 입고 수량 행을 만듭니다.
+> 품번 → 부품명 Map 으로 발주 줄마다 부품명을 붙여, 발주번호 · 품번 · 부품명 · 발주 수량 · 입고 수량 행을 만듭니다.
 --- 준비 부품, 발주
 record PoRow(String poNo, int lineNo, String partNo, String partName, int orderQty, int receivedQty) {}
 --- 람다
@@ -2977,7 +2977,7 @@ for (PoLine l : poLines) {
 show(result);
 
 ### 결재 목록에 기안자 이름 · 부서명 붙이기
-> 사용자 사전(ID → 이름)과 부서 사전(코드 → 부서명) 둘을 만들어 결재 한 줄에 함께 붙입니다.
+> 사용자 Map(ID → 이름)과 부서 Map(코드 → 부서명) 둘을 만들어 결재 한 줄에 함께 붙입니다.
 --- 준비 결재, 사용자
 record ApprovalRow(String docNo, String title, String drafterNm, String deptNm, String status) {}
 --- 람다
@@ -3011,7 +3011,7 @@ for (Approval a : approvals) {
 show(result);
 
 ### 이슈 목록에 담당자 「이름 직급」 붙이기
-> 담당자 ID 대신 「최대현 수석」 처럼 보입니다. 사용자 사전의 값을 User 통째로 두고 필요한 칸을 꺼냅니다.
+> 담당자 ID 대신 「최대현 수석」 처럼 보입니다. 사용자 Map 의 값을 User 통째로 두고 필요한 필드를 꺼냅니다.
 --- 준비 이슈, 사용자
 record IssueRow(String issueNo, String title, String severity, String owner) {}
 --- 람다
@@ -3037,7 +3037,7 @@ for (Issue i : issues) {
 }
 show(result);
 
-### 지난달 · 이번달 재고를 품번으로 짝지어 전 · 후 나란히 놓기
+### 지난달 · 이번달 재고를 품번으로 매핑해 전 · 후 나란히 놓기
 > 양쪽 어느 한쪽에만 있는 품번도 빠지지 않게 품번을 모두 모은 뒤 전 · 후 수량을 나란히 둡니다. 없는 쪽은 null 입니다.
 --- 준비
 record Stock(String partNo, int qty) {}
@@ -3150,7 +3150,7 @@ for (Vendor v : vendors) {
 show(result);
 
 ### 부품 목록에 미입고 수량(발주 − 입고 합계) 붙이기
-> 발주 줄을 품번별로 「발주 − 입고」 합계를 내 사전으로 만든 뒤, 부품마다 붙입니다. 발주가 없는 부품은 0 입니다.
+> 발주 줄을 품번별로 「발주 − 입고」 합계를 내 Map 으로 만든 뒤, 부품마다 붙입니다. 발주가 없는 부품은 0 입니다.
 --- 준비 부품, 발주
 record PartPending(String partNo, String partName, int stockQty, int pendingQty) {}
 --- 람다
@@ -3172,7 +3172,7 @@ for (Part p : parts) {
 show(result);
 
 ### 미해결 이슈에 그 프로젝트의 다음 일정(아직 안 끝난 단계) 붙이기
-> 프로젝트마다 실적일이 없는 첫 단계를 사전으로 만들고, 닫히지 않은 이슈에 붙입니다. 다음 일정이 없으면 「(없음)」 입니다.
+> 프로젝트마다 실적일이 없는 첫 단계를 Map 으로 만들고, 닫히지 않은 이슈에 붙입니다. 다음 일정이 없으면 「(없음)」 입니다.
 --- 준비 이슈, 일정
 record IssueNext(String issueNo, String projectCd, String title, String nextStage, LocalDate nextPlanDate) {}
 --- 람다
@@ -3230,7 +3230,7 @@ for (PoLine l : poLines) {
 }
 show(found);
 ### 협력사 코드로 협력사명 찾고 없으면 「미등록 협력사」(orElse)
-> 발주 화면에 협력사명을 붙일 때, 코드가 협력사 목록에 없으면 기본 글을 넣습니다.
+> 발주 화면에 협력사명을 붙일 때, 코드가 협력사 목록에 없으면 기본 문자열을 넣습니다.
 --- 준비 협력사
 List<String> vendorCds = List.of("V1004", "V1009", "V1001");
 --- 람다
@@ -3315,7 +3315,7 @@ try {
     show("오류", e.getMessage());
 }
 ### 부품번호로 단가만 꺼내고 없으면 「-」(Optional.map)
-> 찾은 부품에서 단가만 꺼내 글자로 바꿉니다. 부품이 없으면 map 은 건너뛰고 「-」 가 나옵니다.
+> 찾은 부품에서 단가만 꺼내 문자열로 바꿉니다. 부품이 없으면 map 은 건너뛰고 「-」 가 나옵니다.
 --- 준비 부품
 List<String> partNos = List.of("56300-P2010", "99999-X0000");
 --- 람다
@@ -3343,7 +3343,7 @@ for (String no : partNos) {
 }
 show(result);
 ### 이메일 없는 사용자는 「-」 로 채워 엑셀 행 만들기
-> 엑셀 내려받기 행을 만들 때 null 이메일 칸에 「-」 를 넣습니다.
+> 엑셀 다운로드 행을 만들 때 null 이메일 필드에 「-」 를 넣습니다.
 --- 준비 사용자
 --- 람다
 record ExcelRow(String userId, String userNm, String email) {}
@@ -3359,7 +3359,7 @@ for (User u : users) {
     rows.add(new ExcelRow(u.userId(), u.userNm(), email));
 }
 show(rows);
-### 그리드 수량 빈 칸을 0 으로 바꾸기(Objects.requireNonNullElse)
+### 그리드 수량 빈 값을 0 으로 바꾸기(Objects.requireNonNullElse)
 > 그리드에서 수량을 안 넣고 저장하면 null 이 옵니다. 계산 전에 0 으로 바꿉니다.
 --- 준비 그리드 저장
 --- 람다
@@ -3394,7 +3394,7 @@ for (User u : users) {
 }
 show(to);
 ### 담당 이슈가 없는 사용자도 0건으로 보이기(빈 목록 기본값)
-> 담당자별로 묶은 Map 에 없는 사람은 null 대신 빈 목록을 받아 0건으로 보입니다.
+> 담당자별로 그룹핑한 Map 에 없는 사람은 null 대신 빈 목록을 받아 0건으로 보입니다.
 --- 준비 이슈, 사용자
 --- 람다
 Map<String, List<Issue>> byOwner = issues.stream()
@@ -3415,8 +3415,8 @@ for (User u : users) {
     result.put(u.userId(), mine == null ? 0 : mine.size());
 }
 show(result);
-### 기한 지난 이슈 알림 문구 만들기(ifPresent 대신 map · orElse)
-> 담당자마다 기한 지난 미완료 이슈를 하나 찾아 알림 문구를 만들고, 없으면 「없음」 문구를 냅니다.
+### 기한 지난 이슈 알림 메시지 만들기(ifPresent 대신 map · orElse)
+> 담당자마다 기한 지난 미완료 이슈를 하나 찾아 알림 메시지를 만들고, 없으면 「없음」 메시지를 냅니다.
 --- 준비 이슈
 List<String> ownerIds = List.of("lee.hm", "kim.js", "park.sy");
 --- 람다
@@ -3528,7 +3528,7 @@ for (Issue i : issues) {
 }
 show(overdue);
 ### 미완료 이슈 기한까지 남은 일수(ChronoUnit.DAYS)
-> 오늘부터 기한까지 며칠 남았는지 셉니다. 기한이 지났으면 음수입니다.
+> 오늘부터 기한까지 며칠 남았는지 계산합니다. 기한이 지났으면 음수입니다.
 --- 준비 이슈
 --- 람다
 record DueRow(String issueNo, LocalDate dueOn, long daysLeft) {}
@@ -3583,8 +3583,8 @@ for (PoLine l : poLines) {
     }
 }
 show(lastMonth + " 발주 금액", total);
-### 발주 금액을 월별(YearMonth)로 묶어 합계
-> 월별 발주 현황 표를 만듭니다. TreeMap 이라 달 순서대로 나옵니다.
+### 발주 금액을 월별(YearMonth)로 그룹핑해 합계
+> 월별 발주 현황 테이블을 만듭니다. TreeMap 이라 달 순서대로 나옵니다.
 --- 준비 발주
 --- 람다
 Map<YearMonth, BigDecimal> byMonth = poLines.stream()
@@ -3598,7 +3598,7 @@ for (PoLine l : poLines) {
 }
 show(byMonth);
 ### 결재 상신 요일별 건수
-> 어느 요일에 결재가 많이 올라오는지 셉니다. DayOfWeek 순서(월 → 일)로 나옵니다.
+> 어느 요일에 결재가 많이 올라오는지 카운트합니다. DayOfWeek 순서(월 → 일)로 나옵니다.
 --- 준비 결재
 --- 람다
 Map<DayOfWeek, Long> byDay = approvals.stream()
@@ -3630,7 +3630,7 @@ for (PoLine l : poLines) {
 }
 show(result);
 ### 일정 계획일 대비 실적 지연 일수
-> 실적일이 있는 단계마다 계획보다 며칠 늦었는지 셉니다. 음수는 앞당겨 끝난 것입니다.
+> 실적일이 있는 단계마다 계획보다 며칠 늦었는지 계산합니다. 음수는 앞당겨 끝난 것입니다.
 --- 준비 일정
 --- 람다
 record DelayRow(String projectCd, String stage, LocalDate planDate, LocalDate actualDate, long delayDays) {}
@@ -3684,7 +3684,7 @@ for (Approval a : approvals) {
 }
 show(latest);
 ### 결재 소요 시간(상신 → 처리)을 시간 단위로 구하기(Duration)
-> 처리 일시가 있는 결재만 상신부터 처리까지 몇 시간 걸렸는지 셉니다.
+> 처리 일시가 있는 결재만 상신부터 처리까지 몇 시간 걸렸는지 계산합니다.
 --- 준비 결재
 --- 람다
 Map<String, Long> hours = approvals.stream()
@@ -3701,8 +3701,8 @@ for (Approval a : approvals) {
     }
 }
 show(hours);
-### 결재 상신 일시를 「yyyy-MM-dd HH:mm」 글자로 바꾸기(DateTimeFormatter)
-> 화면 · 엑셀에 보일 날짜 글자를 만듭니다. 처리 일시가 없으면 빈 글자로 둡니다.
+### 결재 상신 일시를 「yyyy-MM-dd HH:mm」 문자열로 바꾸기(DateTimeFormatter)
+> 화면 · 엑셀에 보일 날짜 문자열을 만듭니다. 처리 일시가 없으면 빈 문자열로 둡니다.
 --- 준비 결재
 DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 --- 람다
@@ -3720,8 +3720,8 @@ for (Approval a : approvals) {
     rows.add(new DateRow(a.docNo(), a.draftedAt().format(fmt), approved));
 }
 show(rows);
-### 화면에서 받은 날짜 글자를 LocalDate 로 바꿔 발주 기간 조회
-> 조회 조건으로 온 「yyyy-MM-dd」 글자를 LocalDate.parse 로 바꾸고, 시작 · 끝 날짜를 포함해 거릅니다.
+### 화면에서 받은 날짜 문자열을 LocalDate 로 바꿔 발주 기간 조회
+> 조회 조건으로 온 「yyyy-MM-dd」 문자열을 LocalDate.parse 로 바꾸고, 시작 · 끝 날짜를 포함해 거릅니다.
 --- 준비 발주
 String fromParam = "2026-11-05";
 String toParam = "2026-11-18";
@@ -3787,7 +3787,7 @@ for (Part p : parts) {
 }
 show(sb.toString());
 ### 협력사 V1002 부품번호를 따옴표로 감싸 SQL IN 목록 만들기
-> joining 의 앞 · 뒤 글을 써서 IN ('…', '…') 조건 글을 만듭니다. 화면 값이면 MyBatis foreach 바인딩을 쓰세요.
+> joining 의 앞 · 뒤 문자열을 써서 IN ('…', '…') 조건 문자열을 만듭니다. 화면 값이면 MyBatis foreach 바인딩을 쓰세요.
 --- 준비 부품
 --- 람다
 String in = parts.stream()
@@ -3806,7 +3806,7 @@ for (Part p : parts) {
 }
 sb.append(")");
 show(sb.toString());
-### 쉼표로 받은 부품번호 글자를 목록으로(빈 값 · 공백 정리)
+### 쉼표로 받은 부품번호 문자열을 목록으로(빈 값 · 공백 정리)
 > 화면에서 「a, ,b ,,c」 처럼 붙여 넣은 부품번호를 쪼개고, 앞뒤 공백 · 빈 값 · 겹친 값을 정리합니다.
 --- 준비
 String input = " 52910-P2000, ,58101-P2A00 ,, 97133-L1000,52910-P2000 ";
@@ -3826,8 +3826,8 @@ for (String s : input.split(",")) {
     }
 }
 show(partNos);
-### 품번 앞 두 자리(계통)로 부품번호 묶기
-> 품번 앞 두 자리가 같은 부품끼리 묶습니다(예: 52 브래킷, 58 브레이크).
+### 품번 앞 두 자리(계통)로 부품번호 그룹핑
+> 품번 앞 두 자리가 같은 부품끼리 그룹핑합니다(예: 52 브래킷, 58 브레이크).
 --- 준비 부품
 --- 람다
 Map<String, List<String>> byPrefix = parts.stream()
@@ -3841,7 +3841,7 @@ for (Part p : parts) {
 }
 show(byPrefix);
 ### 사용자 이메일 아이디 가리기(마스킹)
-> 화면 목록에서 이메일 아이디는 앞 두 글자만 보이고 나머지는 「*」 로 가립니다. 이메일이 없으면 「-」.
+> 화면 목록에서 이메일 아이디는 앞 두 문자만 보이고 나머지는 「*」 로 가립니다. 이메일이 없으면 「-」.
 --- 준비 사용자
 --- 람다
 Map<String, String> masked = users.stream()
@@ -3893,7 +3893,7 @@ for (String c : columns) {
 }
 show(result);
 ### 발주 record 필드 이름을 대문자 칼럼 이름으로 바꾸기
-> poDate → PO_DATE 처럼 바꿉니다. 엑셀 머리글이나 INSERT 칼럼 목록을 만들 때 씁니다.
+> poDate → PO_DATE 처럼 바꿉니다. 엑셀 헤더나 INSERT 칼럼 목록을 만들 때 씁니다.
 --- 준비 발주
 --- 람다
 List<String> result = Arrays.stream(PoLine.class.getRecordComponents())
@@ -3967,7 +3967,7 @@ for (Map.Entry<String, BigDecimal> e : sum.entrySet()) {
     ratio.put(e.getKey(), e.getValue().multiply(hundred).divide(total, 1, RoundingMode.HALF_UP));
 }
 show(ratio);
-### 발주 금액을 천 단위 콤마 글자로 바꾸기
+### 발주 금액을 천 단위 콤마 문자열로 바꾸기
 > 엑셀 · 메일 본문용으로 7480000 을 「7,480,000원」 처럼 바꿉니다.
 --- 준비 발주
 --- 람다
@@ -4095,7 +4095,7 @@ response.put("totalCount", open.size());
 response.put("list", list);
 show(response);
 ### 목록 화면 행 번호(No) 붙이기 — 2페이지 시작 번호부터
-> 그리드 첫 칸 「No」 는 페이지 시작 번호부터 하나씩 늘립니다. IntStream 으로 위치를 함께 씁니다.
+> 그리드 첫 칼럼 「No」 는 페이지 시작 번호부터 하나씩 늘립니다. IntStream 으로 위치를 함께 씁니다.
 --- 준비 부품
 int pageNo = 2;
 int pageSize = 4;
@@ -4169,7 +4169,7 @@ if (!current.isEmpty()) {
     batches.add(current);
 }
 show(batches);
-### 알림 받는 사람 앞 2명 + 「외 N명」 문구
+### 알림 받는 사람 앞 2명 + 「외 N명」 메시지
 > 사용 중인 사용자 이름을 앞 두 명만 보이고 나머지는 「외 N명」 으로 줄입니다.
 --- 준비 사용자
 int shown = 2;
@@ -4227,7 +4227,7 @@ for (int i = 0; i < sorted.size(); i++) {
 chart.put("기타", etc);
 show(chart);
 ### 담당자마다 최근 등록 이슈 2건만 보이기
-> 담당자별로 묶은 뒤 등록일 최근 순으로 앞 2건만 남깁니다. 대시보드 「내 이슈」 미리보기에 씁니다.
+> 담당자별로 그룹핑한 뒤 등록일 최근 순으로 앞 2건만 남깁니다. 대시보드 「내 이슈」 미리보기에 씁니다.
 --- 준비 이슈
 int perOwner = 2;
 --- 람다
@@ -4309,7 +4309,7 @@ for (String input : inputs) {
 }
 show(result);
 ### 입력된 검색 조건만 Predicate 로 모아 모두 만족하는 부품 찾기
-> 화면 검색 칸 중 값이 있는 것만 조건으로 넣고, Predicate::and 로 합쳐 한 번에 거릅니다.
+> 화면 검색 필드 중 값이 있는 것만 조건으로 넣고, Predicate::and 로 합쳐 한 번에 거릅니다.
 --- 준비 부품
 String carType = "NX4";
 String vendorCd = null;
@@ -4410,7 +4410,7 @@ for (Part p : parts) {
     rows.add(new PriceRow(p.partNo(), grade, p.unitPrice(), discounted));
 }
 show(rows);
-### 화면에서 글자로 온 수정 수량을 숫자로 바꿔 합치기(정적 메서드 참조 Integer::parseInt)
+### 화면에서 문자열로 온 수정 수량을 숫자로 바꿔 합치기(정적 메서드 참조 Integer::parseInt)
 > 정적 메서드 참조는 「클래스::메서드」 입니다. s -> Integer.parseInt(s) 와 같습니다.
 --- 준비
 List<String> qtyTexts = List.of("130", "50", "18", "40");
@@ -4463,7 +4463,7 @@ for (String no : uploaded) {
     }
 }
 show("미등록 부품번호", unknown);
-### 엑셀에서 읽은 단가 글자를 BigDecimal 로 바꾸기(생성자 참조 BigDecimal::new)
+### 엑셀에서 읽은 단가 문자열을 BigDecimal 로 바꾸기(생성자 참조 BigDecimal::new)
 > 「클래스::new」 는 생성자를 부릅니다. s -> new BigDecimal(s) 와 같습니다.
 --- 준비
 List<String> priceTexts = List.of("3250", "2980.50", "48500", "126000");
@@ -4514,7 +4514,7 @@ for (Issue i : issues) {
 }
 show(result);
 ### 화면 정렬 칼럼 키 · 방향으로 부품 Comparator 고르기
-> 그리드 머리글을 누르면 칼럼 키(unitPrice)와 방향(desc)이 옵니다. 키별 Comparator 를 Map 에서 골라 정렬합니다.
+> 그리드 헤더를 누르면 칼럼 키(unitPrice)와 방향(desc)이 옵니다. 키별 Comparator 를 Map 에서 골라 정렬합니다.
 --- 준비 부품
 String sortKey = "unitPrice";
 String sortDir = "desc";
@@ -4575,7 +4575,7 @@ for (Part p : sorted) {
 }
 show(result);
 ### 실적일 없는 일정 단계는 뒤로 보내며 정렬(nullsLast)
-> 정렬 칸에 null 이 있으면 NullPointerException 이 납니다. nullsLast 로 빈 값을 맨 뒤에 둡니다.
+> 정렬 필드에 null 이 있으면 NullPointerException 이 납니다. nullsLast 로 빈 값을 맨 뒤에 둡니다.
 --- 준비 일정
 --- 람다
 List<String> result = milestones.stream()
@@ -4600,7 +4600,7 @@ for (Milestone m : sorted) {
 }
 show(result);
 ### 이슈를 공통코드 정렬 순서(치명 → 낮음)대로 정렬
-> 심각도 글자를 가나다로 정렬하면 순서가 틀립니다. 공통코드 sortOrder 를 Map 으로 만들어 그 순서로 정렬합니다.
+> 심각도 문자열을 가나다로 정렬하면 순서가 틀립니다. 공통코드 sortOrder 를 Map 으로 만들어 그 순서로 정렬합니다.
 --- 준비 이슈, 공통코드
 --- 람다
 Map<String, Integer> rank = codes.stream()
@@ -4667,7 +4667,7 @@ for (Part p : copy) {
 }
 show(result);
 ### 실수: 발주번호 toMap 중복 키 예외 — 합칠 규칙(merge 함수) 주기
-> 한 발주에 줄이 여럿이면 toMap(키, 값) 은 IllegalStateException(Duplicate key) 을 냅니다. 세 번째 인자로 합치는 법을 줍니다.
+> 한 발주에 줄이 여럿이면 toMap(키, 값) 은 IllegalStateException(Duplicate key) 을 냅니다. 세 번째 아규먼트로 합치는 법을 줍니다.
 --- 준비 발주
 --- 람다
 // 틀림: poLines.stream().collect(Collectors.toMap(PoLine::poNo, PoLine::amount)); → Duplicate key PO-2026-0101
@@ -4681,7 +4681,7 @@ for (PoLine l : poLines) {
 }
 show(byPo);
 ### 실수: 그리드 수량(Integer)을 == 로 비교 — 저장값과 다른 행은 Objects.equals 로
-> Integer 를 == 로 견주면 -128~127 밖의 값(예: 130)은 값이 같아도 다르다고 나옵니다. null 도 견줄 수 있게 Objects.equals 를 씁니다.
+> Integer 를 == 로 비교하면 -128~127 밖의 값(예: 130)은 값이 같아도 다르다고 나옵니다. null 도 비교할 수 있게 Objects.equals 를 씁니다.
 --- 준비 부품, 그리드 저장
 --- 람다
 // 틀림: .filter(r -> r.qty() != saved.get(r.partNo()))  → 같은 130 도 다르다고 나올 수 있음
@@ -4798,7 +4798,7 @@ for (Map.Entry<String, BigDecimal> e : sums.entrySet()) {
 rows.add(new SumRow("합계", total));
 show(rows);
 ### 실수: BOM 상위 품번(null) 으로 groupingBy — 빈 키는 미리 기본값으로
-> groupingBy 는 키가 null 이면 NullPointerException(element cannot be mapped to a null key) 을 냅니다. 최상위 줄은 「(최상위)」 로 바꿔 묶습니다.
+> groupingBy 는 키가 null 이면 NullPointerException(element cannot be mapped to a null key) 을 냅니다. 최상위 줄은 「(최상위)」 로 바꿔 그룹핑합니다.
 --- 준비 BOM
 --- 람다
 // 틀림: bom.stream().collect(Collectors.groupingBy(BomItem::parentNo)); → NullPointerException

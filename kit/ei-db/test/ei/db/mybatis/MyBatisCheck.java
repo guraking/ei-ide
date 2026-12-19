@@ -202,7 +202,7 @@ public class MyBatisCheck {
     eq(inc.missingIncludes, new java.util.LinkedHashSet<>(List.of("com.x.Nowhere.w")));
     eq(inc.badExpressions, 1);
     eq(inc.hasWarnings(), true);
-    eq(inc.summary(), "<if> 4개 중 2개 포함 · 찾지 못한 include: com.x.Nowhere.w · 읽지 못한 식 1개(거짓으로 셈)");
+    eq(inc.summary(), "<if> 4개 중 2개 포함 · 찾지 못한 include: com.x.Nowhere.w · 읽지 못한 표현식 1개(false 로 카운트)");
     inc = DynamicSql.resolve(md, ms, kv, DynamicSql.databaseId(ei.db.DbKind.ORACLE), DynamicSql.NO_MAPPERS);
     eq(inc.inlined().replaceAll("\\s+", " ").trim(), "SELECT x.COL, x.ID FROM T x AND ROWNUM = 1 /*k*/");
     eq(inc.missingIncludes, new java.util.LinkedHashSet<>(List.of("com.x.Common.where", "com.x.Nowhere.w")));

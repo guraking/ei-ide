@@ -50,7 +50,7 @@ public final class TsExamples {
       } else if (title != null) {
         code.append(line).append('\n');
       } else if (!line.isBlank() && !line.startsWith(COMMENT)) {
-        throw new IllegalStateException("예제 제목(###) 앞에 글이 있습니다: " + line);
+        throw new IllegalStateException("예제 제목(###) 앞에 텍스트가 있습니다: " + line);
       }
     }
     if (title != null) r.add(new Example(group, title, desc, code.toString().strip() + "\n"));

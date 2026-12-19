@@ -165,6 +165,6 @@ public final class Json {
   }
 
   private IllegalArgumentException error() {
-    return new IllegalArgumentException("JSON 을 읽지 못했습니다(" + i + "번째 글자)");
+    return new IllegalArgumentException("JSON 을 읽지 못했습니다(" + i + "번째 문자)");
   }
 }

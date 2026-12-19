@@ -47,13 +47,13 @@ public final class ResultMapGen {
     }
     List<String> columns = ResultColumns.of(doc.plainText(statement));
     if (columns == null) throw new IllegalArgumentException("SELECT * 이거나 SELECT 를 읽지 못해 칼럼을 알 수 없습니다.");
-    if (columns.isEmpty()) throw new IllegalArgumentException("이름을 알 수 있는 SELECT 칼럼이 없습니다. 식에는 별칭을 붙여 주세요.");
+    if (columns.isEmpty()) throw new IllegalArgumentException("이름을 알 수 있는 SELECT 칼럼이 없습니다. 표현식에는 별칭을 붙여 주세요.");
 
     int openEnd = WhereGen.openEnd(text, statement.start);
     if (openEnd < 0) throw new IllegalArgumentException("<select> 여는 태그를 읽지 못했습니다.");
     Matcher m = RESULT_TYPE_ATTR.matcher(text);
     m.region(statement.start, openEnd);
-    if (!m.find()) throw new IllegalArgumentException("문장의 resultType 속성을 읽지 못했습니다.");
+    if (!m.find()) throw new IllegalArgumentException("문장의 resultType 어트리뷰트를 읽지 못했습니다.");
 
     List<DtoGen.Field> pairs = new ArrayList<>();
     List<String> unmatched = new ArrayList<>();

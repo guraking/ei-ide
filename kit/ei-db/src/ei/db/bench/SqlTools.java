@@ -101,7 +101,7 @@ public final class SqlTools {
   public static String countOf(String select) {
     List<SqlParts.Part> parts = SqlParts.split(select);
     if (parts.isEmpty() || !(parts.get(0).key().equals("SELECT") || parts.get(0).key().equals("WITH"))) {
-      throw new IllegalArgumentException("SELECT 문에서만 건수를 셀 수 있습니다.");
+      throw new IllegalArgumentException("SELECT 문에서만 건수를 카운트할 수 있습니다.");
     }
     String body = select.substring(parts.get(0).start(), parts.get(parts.size() - 1).end());
     SqlParts.Part order = null;
@@ -160,7 +160,7 @@ public final class SqlTools {
     String where = t.others.isEmpty()
         ? (t.where.isEmpty() ? "" : "\n WHERE " + String.join("\n   AND ", t.where))
         : "\n WHERE EXISTS (\n" + exists(t) + "       )";
-    String note = t.note + (set.isEmpty() ? (t.note.isEmpty() ? "" : " ") + "SELECT 에 " + t.source.ref() + " 의 칼럼을 고르면 SET 칸을 채워 줍니다." : "");
+    String note = t.note + (set.isEmpty() ? (t.note.isEmpty() ? "" : " ") + "SELECT 에 " + t.source.ref() + " 의 칼럼을 고르면 SET 절을 채워 줍니다." : "");
     return new Dml("UPDATE " + t.source.text() + "\n   SET " + setText + where, t.name(), note);
   }
 
@@ -192,7 +192,7 @@ public final class SqlTools {
       from = SqlParts.find(parts, "FROM");
       sources = SqlParts.sources(from.body());
     }
-    if (SqlParts.mask(sql).contains("(+)")) throw new IllegalArgumentException("바깥 조인((+) · LEFT JOIN)이 있으면 뜻이 바뀌어 바꾸지 않았습니다.");
+    if (SqlParts.mask(sql).contains("(+)")) throw new IllegalArgumentException("아우터 조인((+) · LEFT JOIN)이 있으면 뜻이 바뀌어 바꾸지 않았습니다.");
     if (sources.get(0).subquery()) throw new IllegalArgumentException("첫 테이블이 서브쿼리라 바꿀 수 없습니다.");
     SqlParts.Part where = SqlParts.find(parts, "WHERE");
     List<String> conds = new ArrayList<>();

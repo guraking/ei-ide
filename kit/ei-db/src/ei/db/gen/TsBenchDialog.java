@@ -127,7 +127,7 @@ public final class TsBenchDialog extends DialogWrapper {
   private final JBCheckBox nullable = new JBCheckBox("꼭 있는 필드 말고는 | null");
   private final JBCheckBox dateUnion = new JBCheckBox("날짜를 string | number");
   private final JBCheckBox decimalString = new JBCheckBox("BigDecimal 을 string");
-  private final JBCheckBox genericArray = new JBCheckBox("Array<X> 꼴");
+  private final JBCheckBox genericArray = new JBCheckBox("Array<X> 형식");
   private final JBCheckBox enumString = new JBCheckBox("enum 을 그냥 string");
   private final JBRadioButton parentExtends = new JBRadioButton("extends 로 잇기");
   private final JBRadioButton parentFlatten = new JBRadioButton("부모 필드를 풀어 넣기");
@@ -140,7 +140,7 @@ public final class TsBenchDialog extends DialogWrapper {
   private final TextFieldWithBrowseButton compareFile = new TextFieldWithBrowseButton();
   private final JBLabel compareSummary = new JBLabel();
   private final DefaultTableModel compareModel = new DefaultTableModel(
-      new Object[]{"인터페이스", "다른 점", "자바 필드", "자바 형식", "TS 속성", "TS 형식"}, 0) {
+      new Object[]{"인터페이스", "다른 점", "자바 필드", "자바 타입", "TS 프로퍼티", "TS 타입"}, 0) {
     @Override
     public boolean isCellEditable(int row, int column) { return false; }
   };
@@ -223,10 +223,10 @@ public final class TsBenchDialog extends DialogWrapper {
 
     // 왼쪽: 고른 클래스 · 자바 붙여 넣기 · 예제
     classList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-    classList.getEmptyText().setText("「클래스 더하기」 · 「패키지 더하기」로 자바 클래스를 고르세요");
+    classList.getEmptyText().setText("「클래스 추가」 · 「패키지 추가」로 자바 클래스를 고르세요");
     JPanel classButtons = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
-    classButtons.add(button("클래스 더하기…", this::addClass));
-    classButtons.add(button("패키지 더하기…", this::addPackage));
+    classButtons.add(button("클래스 추가…", this::addClass));
+    classButtons.add(button("패키지 추가…", this::addPackage));
     classButtons.add(button("빼기", this::removeSelected));
     classButtons.add(button("모두 빼기", () -> {
       classNames.clear();
@@ -238,7 +238,7 @@ public final class TsBenchDialog extends DialogWrapper {
     classPanel.add(ScrollPaneFactory.createScrollPane(classList, true), BorderLayout.CENTER);
 
     paste.setFont(Ui.mono());
-    paste.setPlaceholder("자바 클래스 글을 붙여 넣으세요(여러 클래스 · 안쪽 static 클래스 · record · enum 모두 됩니다)");
+    paste.setPlaceholder("자바 클래스 코드를 붙여 넣으세요(여러 클래스 · 안쪽 static 클래스 · record · enum 모두 됩니다)");
     paste.addDocumentListener(new DocumentListener() {
       @Override
       public void documentChanged(@NotNull DocumentEvent event) {
@@ -271,7 +271,7 @@ public final class TsBenchDialog extends DialogWrapper {
     // 오른쪽: 만든 TS · 기존 TS 와 견주기
     right.setTabComponentInsets(JBUI.emptyInsets());
     right.addTab("TS", preview.component());
-    right.addTab("기존 TS 와 견주기", comparePanel());
+    right.addTab("기존 TS 와 비교", comparePanel());
 
     JPanel root = new JPanel(new BorderLayout(0, JBUI.scale(8)));
     root.add(optionsPanel(), BorderLayout.NORTH);
@@ -286,11 +286,11 @@ public final class TsBenchDialog extends DialogWrapper {
     group(parentExtends, parentFlatten);
     group(commentTrailing, commentAbove, commentNone);
     optValidation.setToolTipText("@NotNull · @NotBlank · @NotEmpty · @Schema(required) 가 붙은 필드는 ? 없이 씁니다.");
-    nullable.setToolTipText("꼭 있는 필드(검증 주석)가 아니면 형식 뒤에 | null 을 붙입니다.");
-    dateUnion.setToolTipText("LocalDate · LocalDateTime · Date 를 string | number 로 씁니다(기본은 string, 스프링 부트 기본 JSON 은 ISO 글자).");
-    decimalString.setToolTipText("BigDecimal · BigInteger 를 글자로 받는 화면이면 고릅니다.");
-    enumString.setToolTipText("enum 을 'A' | 'B' 글자 묶음 type 대신 string 으로 씁니다.");
-    parentFlatten.setToolTipText("부모 클래스 필드를 자식 interface 안에 함께 씁니다(부모 interface 는 따로 쓰는 곳이 있을 때만 남습니다).");
+    nullable.setToolTipText("꼭 있는 필드(검증 주석)가 아니면 타입 뒤에 | null 을 붙입니다.");
+    dateUnion.setToolTipText("LocalDate · LocalDateTime · Date 를 string | number 로 씁니다(기본은 string, 스프링 부트 기본 JSON 은 ISO 문자열).");
+    decimalString.setToolTipText("BigDecimal · BigInteger 를 문자열로 받는 화면이면 고릅니다.");
+    enumString.setToolTipText("enum 을 'A' | 'B' 문자열 유니언 type 대신 string 으로 씁니다.");
+    parentFlatten.setToolTipText("부모 클래스 필드를 자식 interface 안에 함께 씁니다(부모 interface 는 따로 사용처가 있을 때만 남습니다).");
     strip.getEmptyText().setText("예: ViewModel, Request  (쉼표로 나눔, 비우면 자바 이름 그대로)");
     for (JComponent c : List.of(optAll, optValidation, optNone, nullable, dateUnion, decimalString, genericArray, enumString,
                                 parentExtends, parentFlatten, commentTrailing, commentAbove, commentNone, export)) {
@@ -299,7 +299,7 @@ public final class TsBenchDialog extends DialogWrapper {
     Ui.onChange(strip, this::optionsChanged);
     JPanel p = FormBuilder.createFormBuilder()
         .addLabeledComponent("빠질 수 있는 필드", flow(optAll, optValidation, optNone, nullable))
-        .addLabeledComponent("형식", flow(dateUnion, decimalString, genericArray, enumString))
+        .addLabeledComponent("타입", flow(dateUnion, decimalString, genericArray, enumString))
         .addLabeledComponent("부모 클래스", flow(parentExtends, parentFlatten))
         .addLabeledComponent("설명", flow(commentTrailing, commentAbove, commentNone, export))
         .addLabeledComponent("이름 끝 떼기", strip)
@@ -310,10 +310,10 @@ public final class TsBenchDialog extends DialogWrapper {
 
   private JComponent comparePanel() {
     compareFile.addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFileDescriptor(TS_EXTENSION)
-        .withTitle("견줄 .ts 파일").withDescription("프런트 저장소에서 손으로 적어 둔 interface 가 있는 .ts 파일을 고르세요"));
+        .withTitle("비교할 .ts 파일").withDescription("프런트 리포지토리에서 손으로 적어 둔 interface 가 있는 .ts 파일을 고르세요"));
     compareFile.setText(PropertiesComponent.getInstance(project).getValue(COMPARE_KEY, ""));
     JPanel buttons = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
-    buttons.add(button("견주기", this::compare));
+    buttons.add(button("비교", this::compare));
     if (ai) buttons.add(button("AI 로 이름만 바뀐 필드 찾기", this::aiRenames));
     compareSummary.setAllowAutoWrapping(true);
     JPanel top = FormBuilder.createFormBuilder()
@@ -323,7 +323,7 @@ public final class TsBenchDialog extends DialogWrapper {
         .getPanel();
     top.setBorder(JBUI.Borders.empty(8, 8, 6, 8));
     JBTable table = new JBTable(compareModel);
-    table.getEmptyText().setText("파일을 고르고 「견주기」를 누르면 빠진 필드 · 형식이 다른 필드가 나옵니다");
+    table.getEmptyText().setText("파일을 고르고 「비교」를 누르면 빠진 필드 · 타입이 다른 필드가 나옵니다");
     Ui.rememberColumns(table, "tscompare");
     JPanel p = new JPanel(new BorderLayout());
     p.add(top, BorderLayout.NORTH);
@@ -390,8 +390,8 @@ public final class TsBenchDialog extends DialogWrapper {
     if (preview == null) return;
     if (parseError != null) {
       output = null;
-      preview.setText("// 자바 글을 읽지 못했습니다.\n// " + parseError + "\n");
-      setStatus("자바 글을 읽지 못했습니다: " + parseError, true);
+      preview.setText("// 자바 코드를 읽지 못했습니다.\n// " + parseError + "\n");
+      setStatus("자바 코드를 읽지 못했습니다: " + parseError, true);
       if (rows != null) compareQuietly();
       return;
     }
@@ -400,7 +400,7 @@ public final class TsBenchDialog extends DialogWrapper {
       boolean classes = left.getSelectedIndex() == CLASSES_TAB;
       preview.setText(classes && !classNames.isEmpty()
                       ? "// 고른 클래스에서 필드가 있는 클래스를 찾지 못했습니다(인터페이스 · 컨트롤러 · 서비스 · 매퍼는 뺍니다).\n"
-                      : "// 왼쪽에서 클래스를 고르거나, 자바 글을 붙여 넣거나, 예제를 고르세요.\n");
+                      : "// 왼쪽에서 클래스를 고르거나, 자바 코드를 붙여 넣거나, 예제를 고르세요.\n");
       setStatus(beans.isEmpty() ? "" : "DTO 가 아니라 뺀 클래스(컨트롤러 · 서비스 · 매퍼): " + names(beans), false);
       if (rows != null) compareQuietly();
       return;
@@ -412,7 +412,7 @@ public final class TsBenchDialog extends DialogWrapper {
     StringBuilder s = new StringBuilder("interface ").append(output.decls().size() - types).append("개");
     if (types > 0) s.append(" · type ").append(types).append("개");
     if (!output.unknown().isEmpty()) {
-      s.append(" · 읽지 못해 any 로 둔 형식: ").append(names(output.unknown()));
+      s.append(" · 읽지 못해 any 로 둔 타입: ").append(names(output.unknown()));
       if (left.getSelectedIndex() != CLASSES_TAB) s.append(" (그 클래스도 같이 붙여 넣으세요)");
     }
     if (!beans.isEmpty()) s.append(" · DTO 가 아니라 뺀 클래스(컨트롤러 · 서비스 · 매퍼): ").append(names(beans));
@@ -500,7 +500,7 @@ public final class TsBenchDialog extends DialogWrapper {
     if (base == null) base = ProjectUtil.guessProjectDir(project);
     String name = !compare.isEmpty() && base != null ? new File(compare).getName() : NEW_FILE_NAME;
     VirtualFileWrapper target = FileChooserFactory.getInstance().createSaveFileDialog(
-        new FileSaverDescriptor("TS 파일에 넣기", "고른 파일에 같은 이름 interface 가 있으면 새 글로 바꾸고, 없는 것은 끝에 붙입니다", TS_EXTENSION), project)
+        new FileSaverDescriptor("TS 파일에 넣기", "고른 파일에 같은 이름 interface 가 있으면 새 코드로 바꾸고, 없는 것은 끝에 붙입니다", TS_EXTENSION), project)
         .save(base, name);
     if (target == null) return;
     VirtualFile file = target.getVirtualFile(true);
@@ -519,9 +519,9 @@ public final class TsBenchDialog extends DialogWrapper {
       return;
     }
     if (!m.replaced().isEmpty()) {
-      String msg = "이미 있는 " + m.replaced().size() + "개는 새 글로 바꿔 씁니다: " + names(m.replaced()) + "\n"
+      String msg = "이미 있는 " + m.replaced().size() + "개는 새 코드로 바꿔 씁니다: " + names(m.replaced()) + "\n"
                    + (m.added().isEmpty() ? "" : "새로 붙는 것 " + m.added().size() + "개: " + names(m.added()) + "\n")
-                   + "\n넣을까요? (편집기에서 되돌리기로 돌릴 수 있습니다)";
+                   + "\n넣을까요? (에디터에서 되돌리기로 되돌릴 수 있습니다)";
       if (Messages.showYesNoDialog(project, msg, "TS 파일에 넣기", "넣기", "취소", Messages.getQuestionIcon()) != Messages.YES) return;
     }
     WriteCommandAction.writeCommandAction(project).withName("TS 파일에 넣기").run(() -> doc.setText(m.text()));
@@ -594,9 +594,9 @@ public final class TsBenchDialog extends DialogWrapper {
     return switch (d) {
       case NO_INTERFACE -> "TS 에 interface 없음";
       case MISSING_IN_TS -> "TS 에 없는 필드";
-      case MISSING_IN_JAVA -> "자바에 없는 속성";
-      case TYPE -> "형식 다름";
-      case NAME_CASE -> "이름 꼴만 다름(대소문자 · _)";
+      case MISSING_IN_JAVA -> "자바에 없는 프로퍼티";
+      case TYPE -> "타입 다름";
+      case NAME_CASE -> "이름 형식만 다름(대소문자 · _)";
       case RENAMED -> "이름만 바뀐 듯 (AI)";
     };
   }
@@ -625,7 +625,7 @@ public final class TsBenchDialog extends DialogWrapper {
     }
     render();
     int remaining = TsAi.blankKeys(TsAi.withComments(model, aiComments), Integer.MAX_VALUE).size();
-    setStatus("AI 가 설명 " + filled + "개를 채웠습니다(AI 가 쓴 글이니 한 번 보세요)."
+    setStatus("AI 가 설명 " + filled + "개를 채웠습니다(AI 가 쓴 내용이니 한 번 보세요)."
               + (remaining > 0 ? " 남은 빈 설명 " + remaining + "개는 다시 누르면 이어서 채웁니다." : ""), false);
   }
 
@@ -634,7 +634,7 @@ public final class TsBenchDialog extends DialogWrapper {
     if (rows == null) return;
     List<String> keys = TsAi.renameKeys(rows);
     if (keys.isEmpty()) {
-      compareSummary.setText("짝을 찾을 필드가 없습니다(TS 에 없는 필드와 자바에 없는 속성이 같은 interface 에 함께 있을 때만 찾습니다).");
+      compareSummary.setText("매핑할 필드가 없습니다(TS 에 없는 필드와 자바에 없는 프로퍼티가 같은 interface 에 함께 있을 때만 찾습니다).");
       return;
     }
     String answer = AiIde.askModal(project, "AI 가 이름만 바뀐 필드를 찾는 중", TsAi.RENAME_SYSTEM, TsAi.renameQuestion(rows, keys));

@@ -81,7 +81,7 @@ public final class ParamBundleCheck {
                     @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
                     private java.time.LocalDate from;
                     private int page = 1;
-                    // 기본값 "A" 은 형에 맞게 직접 넣어야 합니다
+                    // 기본값 "A" 은 타입에 맞게 직접 넣어야 합니다
                     private com.x.Kind kind;
 
                     public java.time.LocalDate getFrom() {

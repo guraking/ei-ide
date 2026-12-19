@@ -82,7 +82,7 @@ final class ErrorRules {
         for (String line : lines(EXPLAIN_FILE)) {
             String[] cols = line.split("\t", -1);
             if (cols.length != COLUMNS) {
-                throw new IllegalStateException(EXPLAIN_FILE + " 칸 수가 " + COLUMNS + " 이 아닙니다: " + line);
+                throw new IllegalStateException(EXPLAIN_FILE + " 칼럼 수가 " + COLUMNS + " 이 아닙니다: " + line);
             }
             rules.add(new Rule(Pattern.compile(cols[0]), cols[1], cols[2], cols[3]));
         }

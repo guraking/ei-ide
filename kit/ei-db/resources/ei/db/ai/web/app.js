@@ -123,7 +123,7 @@ function inline(s) {
 
 function codeBlock(code, lang) {
   return '<div class="code"><div class="code-head"><span class="grow">' + esc(lang || "코드") + "</span>" +
-    '<button class="icon-btn" data-act="copy">복사</button><button class="icon-btn" data-act="tosql">SQL 칸으로</button>' +
+    '<button class="icon-btn" data-act="copy">복사</button><button class="icon-btn" data-act="tosql">SQL 영역으로</button>' +
     '<button class="icon-btn" data-act="toinput">질문에 붙이기</button></div><pre><code>' + highlight(code, lang) + "</code></pre></div>";
 }
 
@@ -276,7 +276,7 @@ function renderState() {
   const c = st.connected;
   $("#conn-state").textContent = c ? "접속됨 · " + c.name + " · 조회 전용 · 테이블 " + c.tables + "개" : "접속 안 됨";
   $("#conn-state").style.color = c ? "var(--ai)" : "";
-  $("#source-state").textContent = st.source ? (st.indexed ? "색인 있음: " + st.source : "처음 물을 때 색인을 만듭니다: " + st.source) : "소스 폴더를 정하지 않았습니다";
+  $("#source-state").textContent = st.source ? (st.indexed ? "인덱스 있음: " + st.source : "처음 물을 때 인덱스를 만듭니다: " + st.source) : "소스 폴더를 정하지 않았습니다";
   $("#rule-path").textContent = "";
 }
 
@@ -354,7 +354,7 @@ function renderChats() {
     const ren = el("button", "icon-btn", "이름");
     ren.title = "이름 바꾸기";
     ren.onclick = (e) => { e.stopPropagation(); renameChat(c.id); };
-    const del = el("button", "icon-btn", "지우기");
+    const del = el("button", "icon-btn", "삭제");
     del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id, c.title); };
     acts.append(ren, del);
     li.append(acts);
@@ -407,7 +407,7 @@ async function renameChat(id) {
 }
 
 async function deleteChat(id, title) {
-  if (!(await ask("대화 지우기", "「" + (title || "제목 없음") + "」 대화를 지울까요? 되돌릴 수 없습니다."))) return;
+  if (!(await ask("대화 삭제", "「" + (title || "제목 없음") + "」 대화를 삭제할까요? 되돌릴 수 없습니다."))) return;
   try {
     await api("chat?id=" + encodeURIComponent(id), { method: "DELETE" });
     if (S.chat && S.chat.id === id) newChat();
@@ -570,13 +570,13 @@ async function stream(a, payload, redraw) {
 
 function statsText(done, t, variant) {
   const parts = [];
-  if (done.firstMs >= 0) parts.push("첫 글자까지 " + (done.firstMs / 1000).toFixed(1) + "초");
+  if (done.firstMs >= 0) parts.push("첫 토큰까지 " + (done.firstMs / 1000).toFixed(1) + "초");
   parts.push("전체 " + (done.totalMs / 1000).toFixed(1) + "초");
   if (t) {
     if (t.predicted_per_second) parts.push("속도 " + t.predicted_per_second.toFixed(1) + " 조각/초");
     if (t.predicted_n != null) parts.push("만든 " + t.predicted_n + " 조각");
     const used = (t.prompt_n || 0) + (t.cache_n || 0) + (t.predicted_n || 0);
-    if (used && S.state) parts.push("글 칸 " + used.toLocaleString() + " / " + S.state.context.toLocaleString());
+    if (used && S.state) parts.push("컨텍스트 " + used.toLocaleString() + " / " + S.state.context.toLocaleString());
   }
   if (variant) parts.push(variant);
   return parts.join(" · ");
@@ -768,7 +768,7 @@ function onInput() {
   if (slash) {
     const q = slash[1].toLowerCase();
     const items = S.prompts.filter((p) => p.name.toLowerCase().includes(q)).map((p) => ({ label: "/" + p.name + "  " + p.text.split("\n")[0], p }));
-    return showPopup(items, (it) => { i.value = it.p.text; autoGrow(); i.focus(); }, "맞는 질문 틀이 없습니다(설정 칸에서 더함)");
+    return showPopup(items, (it) => { i.value = it.p.text; autoGrow(); i.focus(); }, "맞는 질문 템플릿이 없습니다(설정 영역에서 추가)");
   }
   const hash = before.match(/(^|\s)#([^\s#]*)$/);
   if (hash) {
@@ -777,7 +777,7 @@ function onInput() {
       try {
         const r = await api("files?q=" + encodeURIComponent(hash[2]), { allowError: true });
         if (r.error) return showPopup([], null, r.error);
-        if (r.building) return showPopup([], null, "소스 색인을 만드는 중입니다. 잠시 뒤 다시 # 를 치세요.");
+        if (r.building) return showPopup([], null, "소스 인덱스를 만드는 중입니다. 잠시 뒤 다시 # 를 치세요.");
         if (!S.state.indexed) { S.state.indexed = true; renderState(); }
         showPopup(r.names.map((n) => ({ label: n, n })), (it) => attachSourceFile(it.n, hash[0].length - hash[1].length), "맞는 파일이 없습니다");
       } catch (e) { fail(e); }
@@ -906,7 +906,7 @@ function renderPrompts() {
     const name = el("input", "field");
     name.value = p.name;
     name.oninput = () => { p.name = name.value.trim(); savePrompts(); };
-    const del = el("button", "icon-btn", "지우기");
+    const del = el("button", "icon-btn", "삭제");
     del.onclick = () => { S.prompts.splice(k, 1); renderPrompts(); savePrompts(); };
     row.append(el("span", "dim", "/"), name, del);
     const text = el("textarea", "mono");
@@ -959,7 +959,7 @@ async function editConn(existing) {
   const sync = () => { const oracle = f.kind.value === "ORACLE"; sidLabel.classList.toggle("hidden", !oracle); sidBox.classList.toggle("hidden", !oracle); };
   f.kind.onchange = () => { const k = S.state.kinds.find((x) => x.id === f.kind.value); if (k) f.port.value = k.port; sync(); };
   sync();
-  const ok = await modal(existing ? "접속 고치기" : "접속 추가", form, [["취소", false], [existing ? "저장" : "추가", true, "primary"]]);
+  const ok = await modal(existing ? "접속 수정" : "접속 추가", form, [["취소", false], [existing ? "저장" : "추가", true, "primary"]]);
   if (!ok) return;
   const next = { id: c.id, name: f.name.value.trim(), kind: f.kind.value, host: f.host.value.trim(), port: Number(f.port.value),
                  service: f.service.value.trim(), sid: f.sid.checked && f.kind.value === "ORACLE", user: f.user.value.trim(), schema: f.schema.value.trim() };
@@ -1002,7 +1002,7 @@ function renderTables() {
   let shown = 0;
   for (const t of S.tables) {
     if (q && !t.name.toLowerCase().includes(q) && !(t.comment || "").toLowerCase().includes(q)) continue;
-    if (++shown > 2000) { list.append(el("li", "dim small", "더 있습니다. 찾기 칸으로 거르세요.")); break; }
+    if (++shown > 2000) { list.append(el("li", "dim small", "더 있습니다. 검색 필드로 거르세요.")); break; }
     const li = el("li");
     const arrow = el("span", "arrow", S.open && S.open.has(t.name) ? "▾" : "▸");
     const box = Object.assign(el("input"), { type: "checkbox", checked: S.picked.has(t.name), title: "질문에 칼럼을 같이 보냄" });
@@ -1041,7 +1041,7 @@ function dbPanel() {
   $("#conn-edit").onclick = () => { const c = S.conns.find((x) => x.id === $("#conn").value); if (c) editConn(c); };
   $("#conn-del").onclick = async () => {
     const c = S.conns.find((x) => x.id === $("#conn").value);
-    if (!c || !(await ask("접속 지우기", "「" + c.name + "」 접속을 지울까요?"))) return;
+    if (!c || !(await ask("접속 삭제", "「" + c.name + "」 접속을 삭제할까요?"))) return;
     try { S.conns = await api("conns", { method: "PUT", body: S.conns.filter((x) => x.id !== c.id) }); renderConns(); } catch (e) { fail(e); }
   };
   $("#table-filter").oninput = renderTables;
@@ -1088,7 +1088,7 @@ function examplePanel() {
   $("#example-map").onclick = async () => {
     const e = S.examples.find((x) => x.i === S.exampleSel);
     if (!e) return;
-    if (!S.picked.size) return toast("DB 칸에서 내 테이블을 하나 이상 체크하세요.", true);
+    if (!S.picked.size) return toast("DB 영역에서 내 테이블을 하나 이상 체크하세요.", true);
     const b = $("#example-map");
     b.disabled = true;
     b.textContent = "AI 가 맞추는 중…";

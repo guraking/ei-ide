@@ -145,7 +145,7 @@ public class CoreCheck {
     eq(Drivers.decodeSettings("<?xml version=\"1.0\" encoding=\"MS949\"?><a>한글</a>".getBytes(java.nio.charset.Charset.forName("MS949"))), "<?xml version=\"1.0\" encoding=\"MS949\"?><a>한글</a>");
     eq(Drivers.decodeSettings("<a>한글</a>".getBytes(java.nio.charset.Charset.forName("MS949"))), "<a>한글</a>");
     eq(Drivers.decodeSettings("<a>한글</a>".getBytes(java.nio.charset.StandardCharsets.UTF_8)), "<a>한글</a>");
-    eq(new QueryResult.BinaryValue(12).toString(), "(이진 12바이트)");
+    eq(new QueryResult.BinaryValue(12).toString(), "(바이너리 12바이트)");
     System.out.println("CoreCheck 통과");
   }
 }

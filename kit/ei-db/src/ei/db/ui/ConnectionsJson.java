@@ -111,7 +111,7 @@ final class ConnectionsJson {
         try { return Enum.valueOf((Class<? extends Enum>) t, s); } catch (IllegalArgumentException e) { throw new IllegalArgumentException(bad, e); }
       }
     } else {
-      throw new IllegalStateException("직렬화하지 못하는 필드 형식입니다: " + f.getName() + " " + t.getSimpleName());
+      throw new IllegalStateException("직렬화하지 못하는 필드 타입입니다: " + f.getName() + " " + t.getSimpleName());
     }
     throw new IllegalArgumentException(bad);
   }
@@ -151,7 +151,7 @@ final class ConnectionsJson {
     Object document() {
       Object v = value();
       ws();
-      if (i < s.length()) throw error("끝에 남은 글자가 있습니다");
+      if (i < s.length()) throw error("끝에 남은 문자가 있습니다");
       return v;
     }
 
@@ -250,7 +250,7 @@ final class ConnectionsJson {
     }
 
     private IllegalArgumentException error(String what) {
-      return new IllegalArgumentException("JSON 꼴이 아닙니다(" + (i + 1) + "번째 글자): " + what);
+      return new IllegalArgumentException("JSON 형식이 아닙니다(" + (i + 1) + "번째 문자): " + what);
     }
   }
 }

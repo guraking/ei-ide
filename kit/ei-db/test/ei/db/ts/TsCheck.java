@@ -311,7 +311,7 @@ public class TsCheck {
     eq(filled.get(0).fields().get(0).comment(), "번호");
     eq(filled.get(0).fields().get(1).comment(), "협력사 코드");
     eq(TsAi.renameKeys(rows), List.of("Part.partName"));
-    ok(TsAi.renameQuestion(rows, TsAi.renameKeys(rows)).contains("TS 에만 있는 속성: partNm, extra"), "질문");
+    ok(TsAi.renameQuestion(rows, TsAi.renameKeys(rows)).contains("TS 에만 있는 프로퍼티: partNm, extra"), "질문");
     List<Row> renamed = TsAi.applyRenames(rows, Map.of("Part.partName", "partNm", "Part.price", "extra"));
     eq(renamed.get(1), new Row("Part", "partName", "string", "partNm", "string", Diff.RENAMED));
     eq(renamed.size(), rows.size() - 1);

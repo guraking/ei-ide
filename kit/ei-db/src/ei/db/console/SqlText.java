@@ -138,7 +138,7 @@ public final class SqlText {
     for (int i = 0; i < columns.size(); i++) {
       if (!lob[i]) kept.add(i);
     }
-    if (kept.isEmpty() && !rows.isEmpty()) throw new IllegalArgumentException("LOB · 이진 칼럼뿐이라 INSERT 문을 만들 수 없습니다.");
+    if (kept.isEmpty() && !rows.isEmpty()) throw new IllegalArgumentException("LOB · 바이너리 칼럼뿐이라 INSERT 문을 만들 수 없습니다.");
     List<String> out = new ArrayList<>();
     for (List<Object> row : rows) {
       StringBuilder sb = new StringBuilder("INSERT INTO ").append(table).append(" (\n");
@@ -198,7 +198,7 @@ public final class SqlText {
       }
       for (int i = 0; i < columns.size(); i++) {
         key[i] = pkUpper.contains(columns.get(i).toUpperCase(Locale.ROOT));
-        if (key[i] && lob[i]) throw new IllegalArgumentException("PK 칼럼 " + columns.get(i) + " 이 LOB · 이진 형식이라 UPDATE 문을 만들 수 없습니다.");
+        if (key[i] && lob[i]) throw new IllegalArgumentException("PK 칼럼 " + columns.get(i) + " 이 LOB · 바이너리 타입이라 UPDATE 문을 만들 수 없습니다.");
       }
     }
     List<String> out = new ArrayList<>();
@@ -352,13 +352,13 @@ public final class SqlText {
   static String notEditable(String sql) {
     String s = flat(sql);
     if (s.endsWith(";")) s = s.substring(0, s.length() - 1).strip();
-    if (SET_OPERATION.matcher(s).find()) return "UNION · INTERSECT · MINUS · EXCEPT 로 합친 결과는 고칠 수 없습니다.";
-    if (SELECT.matcher(s).results().count() != 1) return "하위 조회가 있는 결과는 고칠 수 없습니다.";
-    if (GROUPED.matcher(s).find()) return "묶거나(GROUP BY · DISTINCT) 계층 조회(CONNECT BY)한 결과는 고칠 수 없습니다.";
+    if (SET_OPERATION.matcher(s).find()) return "UNION · INTERSECT · MINUS · EXCEPT 로 합친 결과는 수정할 수 없습니다.";
+    if (SELECT.matcher(s).results().count() != 1) return "서브쿼리가 있는 결과는 수정할 수 없습니다.";
+    if (GROUPED.matcher(s).find()) return "그룹핑하거나(GROUP BY · DISTINCT) 계층 조회(CONNECT BY)한 결과는 수정할 수 없습니다.";
     Matcher m = SELECT_FROM.matcher(s);
-    if (!m.matches()) return "테이블 하나를 조회한 SELECT 결과만 고칠 수 있습니다.";
-    if (!SELECT_LIST.matcher(m.group(1)).matches()) return "SELECT 목록이 * 이거나 별칭 없는 칼럼 이름일 때만 고칠 수 있습니다.";
-    if (!FROM_REST.matcher(m.group(2)).matches()) return "여러 테이블을 조인한 결과는 고칠 수 없습니다(테이블 하나만).";
+    if (!m.matches()) return "테이블 하나를 조회한 SELECT 결과만 수정할 수 있습니다.";
+    if (!SELECT_LIST.matcher(m.group(1)).matches()) return "SELECT 목록이 * 이거나 별칭 없는 칼럼 이름일 때만 수정할 수 있습니다.";
+    if (!FROM_REST.matcher(m.group(2)).matches()) return "여러 테이블을 조인한 결과는 수정할 수 없습니다(테이블 하나만).";
     return null;
   }
 

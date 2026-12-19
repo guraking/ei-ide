@@ -47,8 +47,8 @@ console.table(data.filter(r => !remove.has(r.PART_NO)));
   }
 ]
 
-### 체크 칸이 켜진 줄 빼기 (_checked)
-> 그리드가 붙인 체크 칸으로 바로 뺍니다.
+### 체크 칼럼이 켜진 줄 빼기 (_checked)
+> 그리드가 붙인 체크 칼럼으로 바로 뺍니다.
 console.table(data.filter(r => !r._checked));
 --- 데이터
 [
@@ -69,8 +69,8 @@ console.table(data.filter(r => !r._checked));
   }
 ]
 
-### 칸 이름 · 값을 골라 빼기 (차종이 CN7 인 줄)
-> key · value 를 바꿔 보세요. 어떤 칸이든 같은 코드로 뺍니다.
+### 필드 이름 · 값을 골라 빼기 (차종이 CN7 인 줄)
+> key · value 를 바꿔 보세요. 어떤 필드든 같은 코드로 뺍니다.
 const key = 'CAR_TYPE';
 const value = 'CN7';
 console.table(data.filter(r => r[key] !== value));
@@ -94,7 +94,7 @@ console.table(data.filter(r => r[key] !== value));
   }
 ]
 
-### 두 칸 키로 한 줄 빼기 (부품 + APQP 단계)
+### 두 필드 키로 한 줄 빼기 (부품 + APQP 단계)
 > 일정 테이블은 품번 + 단계가 키입니다.
 const partNo = '52910-P2000';
 const stepCd = 'P2';
@@ -239,8 +239,8 @@ console.log(JSON.stringify(data.map(r => ({ ...r, CHARGE_USERS: r.CHARGE_USERS.f
   }
 ]
 
-### 저장 요청에서 화면 전용 칸 빼기 (_checked · _state)
-> 서버로 보낼 때 그리드가 붙인 칸을 뺍니다.
+### 저장 요청에서 화면 전용 필드 빼기 (_checked · _state)
+> 서버로 보낼 때 그리드가 붙인 필드를 뺍니다.
 console.table(data.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith('_')))));
 --- 데이터
 [
@@ -253,8 +253,8 @@ console.table(data.map(r => Object.fromEntries(Object.entries(r).filter(([k]) =>
   }
 ]
 
-### 응답에서 개인정보 칸 빼기 (전화 · 이메일)
-> 엑셀 다운로드 전에 칸 몇 개를 뺍니다.
+### 응답에서 개인정보 필드 빼기 (전화 · 이메일)
+> 엑셀 다운로드 전에 필드 몇 개를 뺍니다.
 const hide = ['TEL_NO', 'EMAIL'];
 console.table(data.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !hide.includes(k)))));
 --- 데이터
@@ -269,7 +269,7 @@ console.table(data.map(r => Object.fromEntries(Object.entries(r).filter(([k]) =>
 ]
 
 ### 쉼표로 저장된 차종 목록에서 하나 빼기
-> DB 에 'NX4,CN7,MX5' 로 들어 있는 칸.
+> DB 에 'NX4,CN7,MX5' 로 들어 있는 칼럼.
 const carType = 'CN7';
 const saved = 'NX4,CN7,MX5';
 console.log(saved.split(',').filter(c => c !== carType).join(','));
@@ -312,7 +312,7 @@ console.table(data.toSpliced(i + 1, 0, { partNo: 'tmp-1', partName: '', _state: 
 ]
 
 ### 선택한 줄 복사해 넣기 (품번은 비우고)
-> 비슷한 부품 등록: 칸은 복사하고 키 · 상태는 새로.
+> 비슷한 부품 등록: 필드는 복사하고 키 · 상태는 새로.
 const srcPartNo = '52910-P2000';
 const src = data.find(r => r.partNo === srcPartNo);
 console.table([...data, { ...src, partNo: '', statusCd: '10', _state: 'C' }]);
@@ -327,7 +327,7 @@ console.table([...data, { ...src, partNo: '', statusCd: '10', _state: 'C' }]);
   }
 ]
 
-### 팝업에서 고른 부품을 목록에 더하기 (이미 있으면 빼고)
+### 팝업에서 고른 부품을 목록에 추가 (이미 있으면 빼고)
 > 부품 찾기 팝업에서 여러 개를 골라 돌아올 때 이미 있는 품번은 넣지 않습니다.
 const picked = [{ partNo: '52920-P2100', partName: '리어 범퍼 브래킷' }, { partNo: '86511-N9000', partName: '프런트 범퍼 커버' }];
 const have = new Set(data.map(r => r.partNo));
@@ -344,7 +344,7 @@ console.table([...data, ...picked.filter(p => !have.has(p.partNo)).map(p => ({ .
   }
 ]
 
-### 있으면 고치고 없으면 넣기 (품번 기준 upsert)
+### 있으면 수정하고 없으면 넣기 (품번 기준 upsert)
 > 엑셀 업로드 결과를 화면 목록에 합칠 때.
 const upload = [{ partNo: '52910-P2000', qty: 4 }, { partNo: '58101-R5A00', partName: '브레이크 패드 세트', qty: 2 }];
 const rows = data.map(r => ({ ...r }));
@@ -460,8 +460,8 @@ console.table(data.map(r => r._checked ? { ...r, chargeEmpNo: user.empNo, charge
   }
 ]
 
-### 한 칸 고치면 _state 를 U 로 (새 줄은 C 그대로)
-> 그리드 칸 고침 이벤트에서 부르는 함수.
+### 한 셀 수정하면 _state 를 U 로 (새 줄은 C 그대로)
+> 그리드 셀 수정 이벤트에서 부르는 함수.
 const edit = (rows, partNo, key, value) => rows.map(r => r.partNo !== partNo ? r : { ...r, [key]: value, _state: r._state === 'C' ? 'C' : 'U' });
 console.table(edit(data, '52910-P2000', 'qty', 4));
 console.table(edit(data, 'tmp-1', 'qty', 9));
@@ -599,7 +599,7 @@ console.log(changed.length ? `${changed.length}건 저장` : '저장할 내용�
 ]
 
 ### 원래 값과 비교해 진짜 바뀐 줄만 (고쳤다 되돌린 줄 빼기)
-> 조회 때 원본을 남겨 두고 저장 때 칸을 비교합니다.
+> 조회 때 원본을 남겨 두고 저장 때 필드를 비교합니다.
 const original = new Map([['52910-P2000', { partNo: '52910-P2000', qty: 2, remark: '' }], ['52920-P2100', { partNo: '52920-P2100', qty: 5, remark: '' }]]);
 const keys = ['qty', 'remark'];
 console.table(data.filter(r => keys.some(k => original.get(r.partNo)?.[k] !== r[k])));
@@ -617,14 +617,14 @@ console.table(data.filter(r => keys.some(k => original.get(r.partNo)?.[k] !== r[
   }
 ]
 
-### 바뀐 칸만 보내기 (부분 수정 요청)
-> PATCH 요청: 키 + 바뀐 칸만.
+### 바뀐 필드만 보내기 (부분 수정 요청)
+> PATCH 요청: 키 + 바뀐 필드만.
 const before = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 2, vendorCd: 'V1003' };
 const after = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷 LH', qty: 2, vendorCd: 'V2011' };
 const diff = Object.fromEntries(Object.entries(after).filter(([k, v]) => before[k] !== v));
 console.log({ partNo: after.partNo, ...diff });
 
-### 저장 전 필수 칸 검사 (몇 번째 줄 무엇)
+### 저장 전 필수 필드 검사 (몇 번째 줄 무엇)
 > 오류가 있으면 첫 오류 줄로 초점을 옮길 수 있게 줄 번호를 같이 냅니다.
 const required = { partName: '품명', carType: '차종', vendorCd: '협력사' };
 const errors = [];
@@ -733,7 +733,7 @@ const before = ['P1', 'P2', 'P3', 'P4'];
 const after = ['P1', 'P3', 'P2', 'P4'];
 console.log(after.map((stepCd, i) => ({ stepCd, sortSeq: i + 1 })).filter((r, i) => before[i] !== r.stepCd));
 
-### 삭제 확인 글 (선택 건수 · 첫 품번)
+### 삭제 확인 메시지 (선택 건수 · 첫 품번)
 > 「52910-P2000 외 2건을 삭제할까요?」.
 const checked = data.filter(r => r._checked);
 console.log(checked.length === 0 ? '삭제할 줄을 고르세요.' : checked.length === 1 ? `${checked[0].partNo} 을(를) 삭제할까요?` : `${checked[0].partNo} 외 ${checked.length - 1}건을 삭제할까요?`);
@@ -753,8 +753,8 @@ console.log(checked.length === 0 ? '삭제할 줄을 고르세요.' : checked.le
   }
 ]
 
-### 승인된 줄은 고치지 못하게 (편집 가능 판정)
-> 상태 30(승인) 이상이거나 다른 사람 담당이면 칸을 잠급니다.
+### 승인된 줄은 수정하지 못하게 (편집 가능 판정)
+> 상태 30(승인) 이상이거나 다른 사람 담당이면 필드를 잠급니다.
 const loginEmpNo = 'E1001';
 const editable = r => r.statusCd < '30' && r.chargeEmpNo === loginEmpNo;
 console.table(data.map(r => ({ ...r, editable: editable(r) })));
@@ -795,7 +795,7 @@ console.log(dirty ? '저장하지 않은 내용이 있습니다. 나갈까요?' 
 
 ## 중복 처리
 ### 품번 목록 중복 빼기 (붙여 넣은 품번)
-> 검색 칸에 여러 품번을 붙였을 때 같은 품번은 한 번만.
+> 검색 필드에 여러 품번을 붙였을 때 같은 품번은 한 번만.
 const input = ['52910-P2000', '52920-P2100', '52910-P2000', '86511-N9000', '52920-P2100'];
 console.log([...new Set(input)]);
 
@@ -875,7 +875,7 @@ console.table([...latest.values()]);
 ]
 
 ### 같은 품번 중 리비전이 가장 높은 것만
-> 도면 리비전 A < B < C. 글자 비교로 고릅니다.
+> 도면 리비전 A < B < C. 문자열 비교로 고릅니다.
 const top = new Map();
 for (const r of data) if (!top.has(r.PART_NO) || r.REV > top.get(r.PART_NO).REV) top.set(r.PART_NO, r);
 console.table([...top.values()]);
@@ -926,7 +926,7 @@ console.table([...best.values()]);
 ]
 
 ### 엑셀 업로드 중복 품번 줄 번호 알려주기
-> 「5행: 2행과 품번이 같습니다」. 엑셀 줄 번호는 머리글 다음이 2행입니다.
+> 「5행: 2행과 품번이 같습니다」. 엑셀 줄 번호는 헤더 다음이 2행입니다.
 const first = new Map();
 const msgs = [];
 data.forEach((r, i) => {
@@ -1030,7 +1030,7 @@ console.table([...merged.values()]);
 ]
 
 ### 같은 품번 차종 이어 붙이기 (NX4, CN7)
-> 부품 하나에 쓰이는 차종을 한 칸에.
+> 부품 하나에 쓰이는 차종을 한 셀에.
 const map = new Map();
 for (const r of data) map.set(r.PART_NO, [...(map.get(r.PART_NO) ?? []), r.CAR_TYPE]);
 console.table([...map].map(([PART_NO, list]) => ({ PART_NO, CAR_TYPES: [...new Set(list)].join(', ') })));
@@ -1055,7 +1055,7 @@ console.table([...map].map(([PART_NO, list]) => ({ PART_NO, CAR_TYPES: [...new S
 ]
 
 ### 줄 안 담당자 배열 중복 빼기
-> 여러 화면에서 담당자를 더하다 같은 사번이 겹쳤을 때.
+> 여러 화면에서 담당자를 추가하다 같은 사번이 겹쳤을 때.
 console.log(JSON.stringify(data.map(r => ({ ...r, chargeEmpNos: [...new Set(r.chargeEmpNos)] })), null, 2));
 --- 데이터
 [
@@ -1089,7 +1089,7 @@ console.log([...new Set(data.map(r => r.VENDOR_NM))].sort((a, b) => a.localeComp
 ]
 
 ### 차종별 부품 수 (중복 품번은 한 번)
-> 묶음마다 고유 개수.
+> 그룹마다 고유 개수.
 const map = new Map();
 for (const r of data) (map.get(r.CAR_TYPE) ?? map.set(r.CAR_TYPE, new Set()).get(r.CAR_TYPE)).add(r.PART_NO);
 console.table([...map].map(([CAR_TYPE, set]) => ({ CAR_TYPE, PART_CNT: set.size })));
@@ -1203,7 +1203,7 @@ const p = new Map(plm.map(r => [r.partNo, r.name]));
 const keys = new Set([...e.keys(), ...p.keys()]);
 console.table([...keys].map(k => ({ partNo: k, erp: e.get(k) ?? '', plm: p.get(k) ?? '', result: !e.has(k) ? 'PLM 만' : !p.has(k) ? 'ERP 만' : e.get(k) === p.get(k) ? '같음' : '품명 다름' })).filter(r => r.result !== '같음'));
 
-### 바뀐 칸 이력 남기기 (칸 · 전 값 · 새 값)
+### 바뀐 필드 이력 남기기 (필드 · 전 값 · 새 값)
 > 부품 수정 이력 테이블에 넣을 줄.
 const before = { PART_NO: '52910-P2000', PART_NM: '프런트 범퍼 브래킷', VENDOR_CD: 'V1003', WEIGHT: 1.2 };
 const after = { PART_NO: '52910-P2000', PART_NM: '프런트 범퍼 브래킷 LH', VENDOR_CD: 'V2011', WEIGHT: 1.2 };
@@ -1235,7 +1235,7 @@ const before = ['52910-P2000', '86511-N9000'];
 const after = ['86511-N9000', '52910-P2000'];
 console.log(before.length === after.length && before.every(p => after.includes(p)) ? '바뀐 것 없음' : '바뀜');
 
-## 묶기 · 집계
+## 그룹핑 · 집계
 ### 차종별 부품 수 · 개발 완료 수
 > 대시보드 카드 테이블.
 const rows = {};
@@ -1413,7 +1413,7 @@ console.table(types.map(t => Object.fromEntries([['TYPE', t], ...grades.map(g =>
   }
 ]
 
-### 차종 → 부품 두 단계 묶기 (아코디언 화면)
+### 차종 → 부품 두 단계 그룹핑 (아코디언 화면)
 > { NX4: [부품…], CN7: [부품…] }.
 const tree = Object.groupBy(data, r => r.CAR_TYPE);
 for (const [car, parts] of Object.entries(tree)) console.log(car, parts.map(p => p.PART_NM).join(', '));
@@ -1489,7 +1489,7 @@ console.table(data.map(r => ({ ...r, SEQ: seq[r.CHARGE_NM] = (seq[r.CHARGE_NM] |
 ]
 
 ### 협력사별 단가 높은 부품 상위 2개
-> 묶음마다 Top N.
+> 그룹마다 Top N.
 const groups = Object.groupBy(data, r => r.VENDOR_NM);
 console.table(Object.values(groups).flatMap(list => list.toSorted((a, b) => b.UNIT_PRICE - a.UNIT_PRICE).slice(0, 2)));
 --- 데이터
@@ -1715,7 +1715,7 @@ console.table(data.toSorted((a, b) => (a.DUE_DATE == null) - (b.DUE_DATE == null
   }
 ]
 
-### 상태 순서표대로 정렬 (등록 → 개발중 → 승인 → 취소)
+### 상태 순서대로 정렬 (등록 → 개발중 → 승인 → 취소)
 > 코드 값이 아니라 업무 순서대로.
 const order = ['10', '20', '30', '90'];
 console.table(data.toSorted((a, b) => order.indexOf(a.STATUS_CD) - order.indexOf(b.STATUS_CD)));
@@ -1768,8 +1768,8 @@ console.table(data.toSorted((a, b) => delayed(b) - delayed(a) || a.DUE_DATE.loca
   }
 ]
 
-### 그리드 머리글 눌러 정렬 (칸 · 방향 번갈아)
-> 같은 칸을 다시 누르면 방향이 바뀝니다.
+### 그리드 헤더 눌러 정렬 (칼럼 · 방향 번갈아)
+> 같은 칼럼을 다시 누르면 방향이 바뀝니다.
 let sort = { key: null, desc: false };
 const click = key => sort = { key, desc: sort.key === key ? !sort.desc : false };
 const apply = rows => rows.toSorted((a, b) => {
@@ -1835,7 +1835,7 @@ console.log(['1.10', '1.2', '2', '1', '1.2.1', '1.1'].sort(cmp));
 
 ## 날짜 · 일정
 ### 오늘 날짜 YYYY-MM-DD (조회 기본값)
-> toISOString 은 UTC 라 오전 9시 전에는 어제 날짜가 나옵니다. 날짜 칸으로 만듭니다.
+> toISOString 은 UTC 라 오전 9시 전에는 어제 날짜가 나옵니다. 로컬 날짜로 만듭니다.
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 console.log(ymd(new Date()));
 
@@ -1858,8 +1858,8 @@ const toView = s => s && s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s
 const toServer = s => (s ?? '').replaceAll('-', '');
 console.log(toView('20261112'), toServer('2026-11-12'), toView(null));
 
-### 응답 날짜 · 시각 칸 모두 보기 좋게 (_DT · _DATE 칸)
-> 칸 이름 끝이 _DT 면 'YYYY-MM-DD HH:mm', _DATE 면 'YYYY-MM-DD'.
+### 응답 날짜 · 시각 필드 모두 보기 좋게 (_DT · _DATE 필드)
+> 필드 이름 끝이 _DT 면 'YYYY-MM-DD HH:mm', _DATE 면 'YYYY-MM-DD'.
 const fmt = (k, v) => v == null ? '' : k.endsWith('_DT') ? String(v).replace('T', ' ').slice(0, 16) : k.endsWith('_DATE') ? String(v).slice(0, 10) : v;
 console.table(data.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, fmt(k, v)]))));
 --- 데이터
@@ -2078,7 +2078,7 @@ console.table(data.map(r => ({ ...r, NEW: now - new Date(r.REG_DT) < 7 * 8640000
   }
 ]
 
-### 목록 날짜 칸 (오늘이면 시각, 올해면 월-일)
+### 목록 날짜 칼럼 (오늘이면 시각, 올해면 월-일)
 > 게시판 · 알림 목록.
 const now = new Date('2026-11-12T15:00:00');
 const show = s => {
@@ -2088,7 +2088,7 @@ const show = s => {
 console.log(['2026-11-12T09:30:00', '2026-10-01T11:00:00', '2025-12-31T23:59:00'].map(show));
 
 ### 몇 분 전 · 몇 시간 전 (알림 시각)
-> 상대 시각 글.
+> 상대 시각 문자열.
 const now = new Date('2026-11-12T15:00:00');
 const ago = s => {
   const m = Math.floor((now - new Date(s)) / 60000);
@@ -2100,12 +2100,12 @@ console.log(['2026-11-12T14:59:40', '2026-11-12T14:35:00', '2026-11-12T09:00:00'
 > '...Z' 로 온 시각을 KST 로 보입니다.
 console.log(new Date('2026-11-12T00:30:00Z').toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }));
 
-### 한국식 날짜 글 (2026년 11월 12일 (목))
+### 한국식 날짜 문자열 (2026년 11월 12일 (목))
 > 결재 문서 · 메일 본문.
 const d = new Date(2026, 10, 12);
 console.log(`${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`);
 
-### 월 목록 만들기 (실적 테이블 머리글)
+### 월 목록 만들기 (실적 테이블 헤더)
 > 시작 월부터 끝 월까지 'YYYY-MM'.
 const months = (from, to) => {
   const out = [];
@@ -2159,7 +2159,7 @@ console.table(data.map(r => ({ ...r, WORK: hm(r.START_DT, r.END_DT) })));
   }
 ]
 
-### 날짜 글 형식 맞추기 (2026.11.12 · 2026/1/5 · 20261112)
+### 날짜 문자열 형식 맞추기 (2026.11.12 · 2026/1/5 · 20261112)
 > 엑셀 · 사람 입력을 YYYY-MM-DD 로.
 const fix = s => {
   const d = String(s).replace(/\D/g, '');
@@ -2179,7 +2179,7 @@ const valid = s => {
 console.log(['2026-02-28', '2026-02-30', '2028-02-29', '2026-13-01'].map(s => [s, valid(s)]));
 
 ### 엑셀 날짜 숫자 → 날짜 (45972 → 2025-11-12)
-> 엑셀에서 날짜 칸이 숫자로 올 때. 1900 년 체계.
+> 엑셀에서 날짜 셀이 숫자로 올 때. 1900 년 체계.
 const fromExcel = n => new Date(Date.UTC(1899, 11, 30) + n * 86400000).toISOString().slice(0, 10);
 console.log(fromExcel(45972), fromExcel(46338));
 
@@ -2192,8 +2192,8 @@ const years = (from, to = '2026-11-12') => {
 };
 console.log(years('2015-03-02'), years('1990-12-01'));
 
-### 달력 한 달 칸 (6주 × 7일, 일정 표시용)
-> 달력 화면 칸 42개. 앞뒤 달 날짜는 흐리게.
+### 달력 한 달 셀 (6주 × 7일, 일정 표시용)
+> 달력 화면 셀 42개. 앞뒤 달 날짜는 흐리게.
 const y = 2026;
 const m = 10;
 const first = new Date(y, m, 1);
@@ -2204,7 +2204,7 @@ const cells = Array.from({ length: 42 }, (_, i) => {
 });
 console.log(cells.slice(0, 7), cells.filter(c => c.inMonth).length, '일');
 
-### 마일스톤 날짜를 달력 칸에 붙이기
+### 마일스톤 날짜를 달력 셀에 붙이기
 > 날짜별 일정 목록.
 const byDate = Object.groupBy(data, r => r.PLAN_DATE);
 for (const day of ['2026-11-10', '2026-11-11', '2026-11-12']) console.log(day, (byDate[day] ?? []).map(r => `${r.PART_NO} ${r.STEP_NM}`).join(', ') || '-');
@@ -2287,7 +2287,7 @@ console.log(missing);
   }
 ]
 
-### 연속된 휴가일을 기간으로 묶기
+### 연속된 휴가일을 기간으로 그룹핑
 > 근태 화면: 하루씩 들어온 날을 「11-02 ~ 11-04」 처럼.
 const days = data.map(r => r.OFF_DATE).sort();
 const next = s => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + 1); return d.toLocaleDateString('sv-SE'); };
@@ -2325,11 +2325,11 @@ console.log(['2026-01-05', '2026-04-01', '2026-11-12'].map(fy));
 
 ## 숫자 · 금액
 ### 금액 쉼표 (1,234,567)
-> 그리드 숫자 칸 보이기.
+> 그리드 숫자 칼럼 보이기.
 console.log((1234567).toLocaleString('ko-KR'), Number('1234567.5').toLocaleString('ko-KR'));
 
-### 쉼표 · 원 붙은 금액 글 → 숫자
-> 엑셀 · 입력 칸 값을 저장 전 숫자로. 못 바꾸면 null.
+### 쉼표 · 원 붙은 금액 문자열 → 숫자
+> 엑셀 · 입력 필드 값을 저장 전 숫자로. 못 바꾸면 null.
 const toNumber = v => {
   const s = String(v ?? '').replace(/[,\s원₩]/g, '');
   return s === '' || Number.isNaN(Number(s)) ? null : Number(s);
@@ -2337,7 +2337,7 @@ const toNumber = v => {
 console.log(['1,234,000', '₩ 5,000원', '', '-', -300].map(toNumber));
 
 ### 단가 × 수량 = 금액 (줄마다)
-> 견적 그리드 계산 칸.
+> 견적 그리드 계산 칼럼.
 console.table(data.map(r => ({ ...r, AMT: r.QTY * r.UNIT_PRICE })));
 --- 데이터
 [
@@ -2381,7 +2381,7 @@ const prices = [19.99, 0.01, 5.1];
 console.log(prices.reduce((s, p) => s + p, 0), prices.reduce((s, p) => s + Math.round(p * 100), 0) / 100);
 
 ### 그리드 아래 합계 줄 (수량 · 금액)
-> 숫자 칸만 더합니다.
+> 숫자 필드만 더합니다.
 const sumCols = ['QTY', 'AMT'];
 const total = Object.fromEntries(sumCols.map(c => [c, data.reduce((s, r) => s + (Number(r[c]) || 0), 0)]));
 console.table([...data, { PART_NO: '합계', ...total }]);
@@ -2467,7 +2467,7 @@ console.log(rate + '%');
 ]
 
 ### 비율 합이 100% 되게 맞추기
-> 반올림한 구성비 합이 99 · 101 이 되면 가장 큰 칸에서 맞춥니다.
+> 반올림한 구성비 합이 99 · 101 이 되면 가장 큰 항목에서 맞춥니다.
 const values = [1, 1, 1];
 const total = values.reduce((a, b) => a + b, 0);
 const pct = values.map(v => Math.round(v / total * 100));
@@ -2494,7 +2494,7 @@ console.table(data.map(r => ({ ...r, RATE: ((r.OLD_PRICE - r.NEW_PRICE) / r.OLD_
 ]
 
 ### 증감 표시 (+3.2% · -1.0% · ▲ ▼)
-> 전월 대비 칸.
+> 전월 대비 칼럼.
 const sign = n => `${n > 0 ? '▲' : n < 0 ? '▼' : '-'} ${Math.abs(n).toFixed(1)}%`;
 console.log([3.21, -1, 0].map(sign));
 
@@ -2536,7 +2536,7 @@ out.at(-1).amt += total - out.reduce((s, r) => s + r.amt, 0);
 console.table(out);
 
 ### 단위 바꾸기 (g ↔ kg, mm ↔ m)
-> 중량 · 길이 칸.
+> 중량 · 길이 칼럼.
 const ratio = { g: 1, kg: 1000, t: 1000000, mm: 1, cm: 10, m: 1000 };
 const conv = (v, from, to) => v * ratio[from] / ratio[to];
 console.log(conv(1250, 'g', 'kg'), conv(2.4, 'm', 'mm'));
@@ -2557,13 +2557,13 @@ console.table(data.map(r => ({ ...r, KRW_PRICE: Math.round(r.USD_PRICE * rate) }
   }
 ]
 
-### 숫자 칸 범위 검사 (0 이상 · 정수)
-> 수량 칸 저장 전.
+### 숫자 필드 범위 검사 (0 이상 · 정수)
+> 수량 필드 저장 전.
 const check = v => v === '' || v == null ? '필수입니다.' : !Number.isInteger(Number(v)) ? '정수만 넣으세요.' : Number(v) < 0 ? '0 이상이어야 합니다.' : 'OK';
 console.log(['', '1.5', '-1', '10'].map(check));
 
-### 퍼센트 글 → 숫자 ('12.5%' → 0.125)
-> 엑셀 구성비 칸.
+### 퍼센트 문자열 → 숫자 ('12.5%' → 0.125)
+> 엑셀 구성비 칼럼.
 console.log(['12.5%', '100%', '3%'].map(s => Number(s.replace('%', '')) / 100));
 
 ## 문자열 · 코드
@@ -2604,29 +2604,29 @@ const name = '도면_52910-P2000_Rev.B.pdf';
 const i = name.lastIndexOf('.');
 console.log({ base: name.slice(0, i), ext: name.slice(i + 1).toLowerCase() });
 
-### 다운로드 파일 이름 (화면명_날짜.xlsx, 금지 글자 빼기)
+### 다운로드 파일 이름 (화면명_날짜.xlsx, 금지 문자 빼기)
 > 엑셀 다운로드.
 const fileName = (title, date) => `${title}_${date.replaceAll('-', '')}.xlsx`.replace(/[\\/:*?"<>|]/g, '_');
 console.log(fileName('부품 개발 현황/NX4', '2026-11-12'));
 
 ### 쉼표 · 줄바꿈 섞인 품번 목록 나누기
-> 검색 칸에 여러 품번을 붙였을 때.
+> 검색 필드에 여러 품번을 붙였을 때.
 const text = '52910-P2000, 52920-P2100\n86511-N9000\t91200-L1010\n\n';
 console.log(text.split(/[,\n\t]+/).map(s => s.trim()).filter(Boolean));
 
-### 품명 글자 수 줄이고 … (그리드 칸)
+### 품명 길이 줄이고 … (그리드 셀)
 > 30자 넘으면 자르고 말줄임.
 const cut = (s, n) => [...s].length > n ? [...s].slice(0, n).join('') + '…' : s;
 console.log(cut('프런트 범퍼 브래킷 어셈블리 LH 사이드 보강 타입', 15));
 
-### DB 칸 바이트 수 검사 (VARCHAR2 100 BYTE)
+### DB 칼럼 바이트 수 검사 (VARCHAR2 100 BYTE)
 > 한글은 UTF-8 3바이트.
 const bytes = s => new TextEncoder().encode(s).length;
 const remark = '금형 수정 후 2차 시작품 일정 재협의 필요';
 console.log(bytes(remark), bytes(remark) > 100 ? '100바이트를 넘습니다.' : 'OK');
 
-### 바이트 기준으로 자르기 (DB 칸 길이 맞춤)
-> 넘치는 비고 칸을 저장 전에 자릅니다.
+### 바이트 기준으로 자르기 (DB 칼럼 길이 맞춤)
+> 넘치는 비고 필드를 저장 전에 자릅니다.
 const cutBytes = (s, max) => {
   const enc = new TextEncoder();
   let out = '';
@@ -2644,13 +2644,13 @@ const tpl = '[{partNo}] {stepName} 계획일이 {dueDate} 입니다. 담당: {ch
 const fill = (t, v) => t.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
 console.log(fill(tpl, { partNo: '52910-P2000', stepName: '설계 검토', dueDate: '2026-11-20', chargeName: '김민수' }));
 
-### 칸 이름 바꾸기 (USER_NM ↔ userNm)
-> 서버 칸 이름과 화면 칸 이름.
+### 필드 이름 바꾸기 (USER_NM ↔ userNm)
+> 서버 필드 이름과 화면 필드 이름.
 const camel = s => s.toLowerCase().replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 const snake = s => s.replace(/([A-Z])/g, '_$1').toUpperCase();
 console.log(camel('PART_NO'), camel('CHARGE_EMP_NO'), snake('chargeEmpNo'));
 
-### 검색어 강조 (품명에서 찾은 글 <mark>)
+### 검색어 강조 (품명에서 찾은 문자열 <mark>)
 > 먼저 HTML 을 이스케이프하고 칠합니다.
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mark = (text, q) => esc(text).replace(new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
@@ -2661,14 +2661,14 @@ console.log(mark('프런트 범퍼 <LH> 브래킷', '범퍼'));
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 console.log(esc('1차: 치수 불량\n2차: <재측정> 필요').replace(/\n/g, '<br>'));
 
-### 주소 · 상세 주소 잇기 (빈 칸 빼고)
+### 주소 · 상세 주소 잇기 (빈 값 빼고)
 > 협력사 주소 한 줄.
 const join = (...p) => p.filter(v => v != null && String(v).trim() !== '').join(' ');
 console.log(join('경기도 평택시 포승읍', null, '3공장 2층'));
 
 ## 한글
 ### 초성 검색 (ㅍㄹㅌ → 프런트)
-> 품명 · 사람 이름 검색 칸.
+> 품명 · 사람 이름 검색 필드.
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const cho = s => [...s].map(c => { const n = c.charCodeAt(0) - 0xac00; return n >= 0 && n < 11172 ? CHO[Math.floor(n / 588)] : c; }).join('');
 const q = 'ㅂㅍ';
@@ -2705,16 +2705,16 @@ console.log(['김민수', '박지', '남궁민수'].map(mask));
 console.log(['최서연', '김민수', '박지훈', '정우진'].sort((a, b) => a.localeCompare(b, 'ko')));
 
 ### 한글이 들어 있는지 · 한글만인지
-> 영문 품명 칸에 한글이 들어갔는지.
+> 영문 품명 필드에 한글이 들어갔는지.
 console.log(['Bracket LH', '브래킷 LH', '브래킷'].map(s => [s, /[가-힣]/.test(s), /^[가-힣\s]+$/.test(s)]));
 
-### 전각 글자 반각으로 (ＡＢＣ１２３ → ABC123)
+### 전각 문자 반각으로 (ＡＢＣ１２３ → ABC123)
 > 엑셀에서 붙인 품번에 전각이 섞일 때.
 const half = s => s.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/　/g, ' ');
 console.log(half('５２９１０－Ｐ２０００'));
 
 ## API 응답 가공
-### 응답 칸 이름 모두 카멜로 (PART_NO → partNo)
+### 응답 필드 이름 모두 카멜로 (PART_NO → partNo)
 > MyBatis resultType=map 응답을 화면 모양으로.
 const camel = s => s.toLowerCase().replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 console.table(data.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [camel(k), v]))));
@@ -2728,7 +2728,7 @@ console.table(data.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) =>
   }
 ]
 
-### 화면 칸 이름 → 서버 칸 이름 (저장 요청)
+### 화면 필드 이름 → 서버 필드 이름 (저장 요청)
 > partNo → PART_NO.
 const snake = s => s.replace(/([A-Z])/g, '_$1').toUpperCase();
 console.log(Object.fromEntries(Object.entries(data).map(([k, v]) => [snake(k), v])));
@@ -2766,7 +2766,7 @@ const handle = res => res.code === 'S0000' ? { ok: true, data: res.data } : { ok
 console.log(handle({ code: 'S0000', data: [{ partNo: '52910-P2000' }] }));
 console.log(handle({ code: 'E4031', message: '승인된 부품은 수정할 수 없습니다.' }));
 
-### 상태 코드에 이름 칸 붙이기 (공통코드)
+### 상태 코드에 이름 필드 붙이기 (공통코드)
 > STATUS_CD 옆에 STATUS_NM.
 const codes = { '10': '등록', '20': '개발중', '30': '승인', '90': '취소' };
 console.table(data.map(r => ({ ...r, STATUS_NM: codes[r.STATUS_CD] ?? r.STATUS_CD })));
@@ -2806,8 +2806,8 @@ console.table(data.map(r => ({ ...r, CHARGE_NM: users.get(r.CHARGE_EMP_NO) ?? '(
   }
 ]
 
-### null 을 빈칸 · 0 으로 (그리드 표시)
-> 글 칸은 '', 숫자 칸은 0.
+### null 을 빈 문자열 · 0 으로 (그리드 표시)
+> 문자열 필드는 '', 숫자 필드는 0.
 const numCols = ['QTY', 'UNIT_PRICE'];
 console.table(data.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v ?? (numCols.includes(k) ? 0 : '')]))));
 --- 데이터
@@ -2821,7 +2821,7 @@ console.table(data.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) =>
   }
 ]
 
-### 글로 온 숫자 칸 숫자로 ('1180' → 1180)
+### 문자열로 온 숫자 필드 숫자로 ('1180' → 1180)
 > 정렬 · 합계 전에.
 const numCols = ['QTY', 'UNIT_PRICE'];
 console.table(data.map(r => ({ ...r, ...Object.fromEntries(numCols.map(c => [c, r[c] == null || r[c] === '' ? null : Number(r[c])])) })));
@@ -2839,7 +2839,7 @@ console.table(data.map(r => ({ ...r, ...Object.fromEntries(numCols.map(c => [c, 
   }
 ]
 
-### 'Y'/'N' ↔ true/false (체크박스 칸)
+### 'Y'/'N' ↔ true/false (체크박스 필드)
 > 받을 때 불리언으로, 보낼 때 다시 Y/N.
 const toView = r => ({ ...r, useYn: r.USE_YN === 'Y' });
 const toServer = r => ({ ...r, USE_YN: r.useYn ? 'Y' : 'N' });
@@ -2888,8 +2888,8 @@ console.table(data.flatMap(p => p.stepList.map(s => ({ planNo: p.planNo, partNo:
   }
 ]
 
-### 펼친 줄을 마스터 + 디테일로 되묶기 (저장 요청)
-> 그리드 한 줄씩을 계획별로 묶습니다.
+### 펼친 줄을 마스터 + 디테일로 다시 묶기 (저장 요청)
+> 그리드 한 줄씩을 계획별로 그룹핑합니다.
 const plans = new Map();
 for (const r of data) {
   const p = plans.get(r.planNo) ?? plans.set(r.planNo, { planNo: r.planNo, partNo: r.partNo, stepList: [] }).get(r.planNo);
@@ -2923,12 +2923,12 @@ console.log(JSON.stringify([...plans.values()], null, 2));
 const list = res => res?.data?.result?.list ?? [];
 console.log(list({ data: { result: { list: [{ partNo: '52910-P2000' }] } } }), list({ data: null }));
 
-### 배열로 온 날짜 [2026, 11, 12] 를 글로
+### 배열로 온 날짜 [2026, 11, 12] 를 문자열로
 > 잭슨 기본 LocalDate · LocalDateTime 응답.
 const d = a => !Array.isArray(a) ? a : `${a[0]}-${String(a[1]).padStart(2, '0')}-${String(a[2]).padStart(2, '0')}` + (a.length > 3 ? ` ${String(a[3]).padStart(2, '0')}:${String(a[4] ?? 0).padStart(2, '0')}` : '');
 console.log(d([2026, 11, 12]), d([2026, 11, 12, 14, 5]), d('2026-11-12'));
 
-### 숫자 밀리초 날짜 → 글 (1762905600000)
+### 숫자 밀리초 날짜 → 문자열 (1762905600000)
 > 날짜를 숫자로 주는 API.
 console.table(data.map(r => ({ ...r, REG_DT: new Date(r.REG_DT).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16) })));
 --- 데이터
@@ -2943,8 +2943,8 @@ console.table(data.map(r => ({ ...r, REG_DT: new Date(r.REG_DT).toLocaleString('
   }
 ]
 
-### 응답 칸 빠짐 검사 (필요한 칸이 다 왔는지)
-> 백엔드가 칸 이름을 바꾸면 화면이 조용히 비어 버립니다. 개발 중에 확인합니다.
+### 응답 필드 빠짐 검사 (필요한 필드가 다 왔는지)
+> 백엔드가 필드 이름을 바꾸면 화면이 조용히 비어 버립니다. 개발 중에 확인합니다.
 const need = ['PART_NO', 'PART_NM', 'STATUS_CD', 'CHARGE_EMP_NO'];
 const missing = need.filter(k => !data.some(r => k in r));
 console.log(missing.length ? `응답에 없는 칸: ${missing.join(', ')}` : '모두 있음');
@@ -2959,7 +2959,7 @@ console.log(missing.length ? `응답에 없는 칸: ${missing.join(', ')}` : '�
 ]
 
 ### 그리드 행 키 붙이기 (_rowKey)
-> 키 칸이 없는 응답에 화면용 고유 키를 붙입니다.
+> 키 필드가 없는 응답에 화면용 고유 키를 붙입니다.
 console.table(data.map((r, i) => ({ _rowKey: `${r.PART_NO}|${r.STEP_CD}|${i}`, ...r })));
 --- 데이터
 [
@@ -2974,7 +2974,7 @@ console.table(data.map((r, i) => ({ _rowKey: `${r.PART_NO}|${r.STEP_CD}|${i}`, .
 ]
 
 ## 조회 조건 · 요청
-### 조회 조건 → 요청 값 (빈 칸 빼고 · 날짜 하이픈 빼기)
+### 조회 조건 → 요청 값 (빈 값 빼고 · 날짜 하이픈 빼기)
 > 서버가 YYYYMMDD 와 대문자 품번을 받을 때.
 const form = { partNo: ' 52910-p2000 ', carType: '', statusCd: '20', fromDate: '2026-11-01', toDate: '2026-11-12', chargeEmpNo: null };
 const params = {
@@ -3015,7 +3015,7 @@ const q = new URLSearchParams(Object.entries(form).filter(([, v]) => v !== '' &&
 console.log(`/part/list?${q}`);
 
 ### 주소 쿼리 → 조회 조건 (화면 처음 열 때)
-> 숫자 칸은 숫자로, 없는 칸은 기본값.
+> 숫자 필드는 숫자로, 없는 필드는 기본값.
 const q = new URLSearchParams('partNo=52910&statusCd=20&page=2');
 const form = { partNo: q.get('partNo') ?? '', carType: q.get('carType') ?? '', statusCd: q.get('statusCd') ?? '', page: Number(q.get('page') ?? 1) };
 console.log(form);
@@ -3036,7 +3036,7 @@ const page = 2;
 const size = 20;
 console.log(Array.from({ length: Math.min(size, total - (page - 1) * size) }, (_, i) => total - (page - 1) * size - i));
 
-### 검색 조건 요약 글 (조회 결과 위 표시)
+### 검색 조건 요약 문자열 (조회 결과 위 표시)
 > 「차종: NX4 · 상태: 개발중 · 기간: 2026-10-13 ~ 2026-11-12」.
 const labels = { carType: '차종', statusNm: '상태', period: '기간' };
 const cond = { carType: 'NX4', statusNm: '개발중', period: '2026-10-13 ~ 2026-11-12', partNo: '' };
@@ -3044,7 +3044,7 @@ console.log(Object.entries(labels).filter(([k]) => cond[k]).map(([k, l]) => `${l
 
 ## 객체 · 타입 변환
 ### 수정 팝업 열 때 원본 복사 (취소하면 원래대로)
-> 얕은 복사로 고치면 원본 줄까지 바뀝니다. 깊은 복사(structuredClone)를 씁니다.
+> 얕은 복사로 수정하면 원본 줄까지 바뀝니다. 깊은 복사(structuredClone)를 씁니다.
 const row = { partNo: '52910-P2000', steps: [{ stepCd: 'P1', planDate: '2026-09-01' }] };
 const edit = structuredClone(row);
 edit.steps[0].planDate = '2026-09-10';
@@ -3057,7 +3057,7 @@ const now = { partName: '프런트 범퍼 브래킷', qty: 2, remark: '수량 �
 const dirty = Object.keys(initial).some(k => initial[k] !== now[k]);
 console.log(dirty ? '저장할 내용이 있습니다.' : '바뀐 것 없음');
 
-### 기본값 + 받은 값 합치기 (빈 칸만 기본값)
+### 기본값 + 받은 값 합치기 (빈 값만 기본값)
 > 등록 팝업 기본값.
 const defaults = { statusCd: '10', useYn: 'Y', qty: 1, carType: 'NX4' };
 const input = { partName: '신규 브래킷', qty: null, carType: '' };
@@ -3070,8 +3070,8 @@ console.log(form);
 const qty = 0;
 console.log('||', qty || 1, '??', qty ?? 1);
 
-### 칸 고르기 (목록 화면에 필요한 칸만)
-> 응답 칸이 많을 때 가볍게.
+### 필드 고르기 (목록 화면에 필요한 필드만)
+> 응답 필드가 많을 때 가볍게.
 const pick = (r, keys) => Object.fromEntries(keys.map(k => [k, r[k]]));
 console.table(data.map(r => pick(r, ['PART_NO', 'PART_NM', 'STATUS_CD'])));
 --- 데이터
@@ -3087,8 +3087,8 @@ console.table(data.map(r => pick(r, ['PART_NO', 'PART_NM', 'STATUS_CD'])));
   }
 ]
 
-### 화면 칸 순서대로 다시 담기 (엑셀 다운로드)
-> 칸 순서를 머리글 순서에 맞춥니다.
+### 화면 칼럼 순서대로 다시 담기 (엑셀 다운로드)
+> 칼럼 순서를 헤더 순서에 맞춥니다.
 const cols = ['PART_NO', 'PART_NM', 'CAR_TYPE', 'STATUS_NM'];
 console.table(data.map(r => Object.fromEntries(cols.map(c => [c, r[c] ?? '']))));
 --- 데이터
@@ -3103,22 +3103,22 @@ console.table(data.map(r => Object.fromEntries(cols.map(c => [c, r[c] ?? '']))))
 ]
 
 ### 검색 조건 객체에서 빈 값 빼기
-> 빈 글 · null · undefined · 빈 배열.
+> 빈 문자열 · null · undefined · 빈 배열.
 const cond = { partNo: '', carTypes: [], statusCd: '20', chargeEmpNo: null };
 console.log(Object.fromEntries(Object.entries(cond).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length))));
 
-### 중첩 칸 안전하게 읽기 (?. · ??)
+### 중첩 프로퍼티 안전하게 읽기 (?. · ??)
 > 담당자 정보가 없을 수도 있는 응답.
 const rows = [{ partNo: '52910-P2000', charge: { name: '김민수', dept: { name: '차체설계팀' } } }, { partNo: '86511-N9000', charge: null }];
 console.log(rows.map(r => `${r.partNo}: ${r.charge?.name ?? '미지정'} / ${r.charge?.dept?.name ?? '-'}`));
 
-### 글 · 숫자 비교 함정 ('10' == 10)
-> 상태 코드는 글, 화면 값은 숫자일 때. 형을 맞춰 === 로 비교합니다.
+### 문자열 · 숫자 비교 함정 ('10' == 10)
+> 상태 코드는 문자열, 화면 값은 숫자일 때. 타입을 맞춰 === 로 비교합니다.
 const statusCd = '10';
 const picked = 10;
 console.log(statusCd == picked, statusCd === picked, statusCd === String(picked));
 
-### 글 → 숫자 (Number · parseInt 차이)
+### 문자열 → 숫자 (Number · parseInt 차이)
 > '12EA' 같은 값.
 console.log(Number('12EA'), parseInt('12EA', 10), Number(''), Number(' 12 '));
 
@@ -3185,7 +3185,7 @@ console.log(JSON.stringify(roots, ['MENU_ID', 'MENU_NM', 'children'], 2));
   }
 ]
 
-### 레벨 칸 BOM → 트리 (LEVEL 1, 2, 3)
+### 레벨 칼럼 BOM → 트리 (LEVEL 1, 2, 3)
 > 엑셀 BOM 은 부모 대신 레벨 숫자입니다. 바로 위 낮은 레벨이 부모입니다.
 const root = [];
 const stack = [];
@@ -3543,8 +3543,8 @@ console.log(data.map(n => [n.name, state(n)]));
 ]
 
 ## 엑셀 업로드 · 다운로드
-### 엑셀에서 붙인 테이블 → 객체 목록 (머리글 한글 → 칸 이름)
-> 붙여 넣은 테이블은 data 에 머리글 이름 그대로 들어옵니다. 저장 요청 칸 이름으로 바꿉니다.
+### 엑셀에서 붙인 테이블 → 객체 목록 (헤더 한글 → 필드 이름)
+> 붙여 넣은 테이블은 data 에 헤더 이름 그대로 들어옵니다. 저장 요청 필드 이름으로 바꿉니다.
 const map = { '품번': 'partNo', '품명': 'partName', '차종': 'carType', '수량': 'qty' };
 console.table(data.map(r => Object.fromEntries(Object.entries(r).map(([h, v]) => [map[h] ?? h, v]))));
 --- 데이터
@@ -3552,7 +3552,7 @@ console.table(data.map(r => Object.fromEntries(Object.entries(r).map(([h, v]) =>
 52910-P2000	프런트 범퍼 브래킷	NX4	2
 86511-N9000	프런트 범퍼 커버	CN7	1
 
-### 업로드 행 검사 (빈 칸 · 형식 · 중복, 줄 번호와 함께)
+### 업로드 행 검사 (빈 값 · 형식 · 중복, 줄 번호와 함께)
 > 엑셀 2행부터 줄 번호를 붙여 오류 목록을 보여 줍니다.
 const errors = [];
 const seen = new Set();
@@ -3612,7 +3612,7 @@ console.table(bad);
 ]
 
 ### 업로드 코드 값 검사 (공통코드에 있는 값인지)
-> 차종 · 상태 칸에 없는 코드가 들어오면 막습니다.
+> 차종 · 상태 칼럼에 없는 코드가 들어오면 막습니다.
 const carTypes = new Set(['NX4', 'CN7', 'MX5']);
 console.log(data.flatMap((r, i) => carTypes.has(r.carType) ? [] : [`${i + 2}행: 없는 차종 코드 '${r.carType}'`]));
 --- 데이터
@@ -3648,7 +3648,7 @@ console.table(rows);
   }
 ]
 
-### 엑셀 숫자 칸 정리 ('1,180' · ' 2 ' · '-')
+### 엑셀 숫자 칼럼 정리 ('1,180' · ' 2 ' · '-')
 > 쉼표 · 공백 · 대시를 숫자로.
 const num = v => { const s = String(v ?? '').replaceAll(',', '').trim(); return s === '' || s === '-' ? null : Number(s); };
 console.log(['1,180', ' 2 ', '-', '', '32000.5'].map(num));
@@ -3696,7 +3696,7 @@ const parse = text => {
 console.log(parse('품번,비고\n52910-P2000,"도면 ""Rev.B"" 반영"\n86511-N9000,"색상, 질감\n확인"'));
 
 ### 다운로드 행에 코드 이름 · 표시 형식 넣기
-> 화면과 같은 글로 다운로드(상태 코드 → 이름, 금액 쉼표).
+> 화면과 같은 문자열로 다운로드(상태 코드 → 이름, 금액 쉼표).
 const status = { '10': '등록', '20': '개발중', '30': '승인' };
 console.table(data.map(r => ({ 품번: r.partNo, 상태: status[r.statusCd] ?? '', 단가: r.unitPrice.toLocaleString('ko-KR'), 등록일: r.regDt.slice(0, 10) })));
 --- 데이터
@@ -3715,7 +3715,7 @@ console.table(data.map(r => ({ 품번: r.partNo, 상태: status[r.statusCd] ?? '
   }
 ]
 
-### 업로드 양식 머리글 확인 (양식이 바뀌었는지)
+### 업로드 양식 헤더 확인 (양식이 바뀌었는지)
 > 다른 양식 파일을 올리면 첫 줄에서 막습니다.
 const expected = ['품번', '품명', '차종', '수량'];
 const head = Object.keys(data[0] ?? {});
@@ -3736,8 +3736,8 @@ console.table(data.filter(r => Object.values(r).some(v => String(v).trim()) && r
 합계	3
 
 ## 입력 검증
-### 저장 전 필수 칸 검사 (첫 빈 칸 이름으로 알림)
-> 「품명을 입력하세요.」 후 그 칸에 포커스.
+### 저장 전 필수 필드 검사 (첫 빈 필드 이름으로 알림)
+> 「품명을 입력하세요.」 후 그 필드에 포커스.
 const rules = [['partNo', '품번'], ['partName', '품명'], ['carType', '차종'], ['chargeEmpNo', '담당자']];
 const form = { partNo: '52910-P2000', partName: ' ', carType: '', chargeEmpNo: 'E1001' };
 const empty = rules.find(([k]) => !String(form[k] ?? '').trim());
@@ -3804,8 +3804,8 @@ const bizNo = v => {
 };
 console.log(['220-81-62517', '123-45-67890'].map(v => [v, bizNo(v)]));
 
-### 상태별 수정 가능 칸 (승인 뒤에는 비고만)
-> 상태 코드에 따라 칸을 잠급니다.
+### 상태별 수정 가능 필드 (승인 뒤에는 비고만)
+> 상태 코드에 따라 필드를 잠급니다.
 const editable = { '10': ['partName', 'qty', 'dueDate', 'remark'], '20': ['qty', 'dueDate', 'remark'], '30': ['remark'], '90': [] };
 const changed = ['qty', 'remark'];
 const row = { statusCd: '30' };
@@ -3846,7 +3846,7 @@ console.log(data.map(check).filter(Boolean));
 ]
 
 ## 데이터 정제
-### 엑셀에서 붙인 값의 보이지 않는 글자 지우기
+### 엑셀에서 붙인 값의 보이지 않는 문자 지우기
 > 줄 끝 \r, NBSP( ), 제로폭 공백.
 const clean = s => s.replace(/[ ​﻿]/g, ' ').replace(/\r/g, '').trim();
 const v = '﻿52910-P2000 \r';
@@ -3866,7 +3866,7 @@ const tel = s => {
 console.log(['01012345678', '0311234567', '0212345678', '010-1234-5678'].map(tel));
 
 ### 빈 문자열 → null (저장 요청 전)
-> 서버 칸이 NUMBER · DATE 면 '' 가 오류납니다.
+> 서버 칼럼이 NUMBER · DATE 면 '' 가 오류납니다.
 const toNull = r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'string' && v.trim() === '' ? null : v]));
 console.log(toNull({ partNo: '52910-P2000', qty: '', dueDate: ' ', remark: '확인' }));
 
@@ -3876,7 +3876,7 @@ const full = { '서울': '서울특별시', '경기': '경기도', '충남': '�
 console.log(['경기 화성시 남양읍', '서울특별시 강남구', ' 충남  아산시 '].map(s => { const t = s.trim().replace(/\s+/g, ' ').split(' '); return [full[t[0]] ?? t[0], ...t.slice(1)].join(' '); }));
 
 ### 비고 줄바꿈 · 탭 정리 (한 줄로 보이게)
-> 그리드 칸에 비고를 한 줄로.
+> 그리드 셀에 비고를 한 줄로.
 const one = s => (s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 console.log(one('색상, 질감 확인\r\n\t2차 시사 필요\n'));
 
@@ -4004,7 +4004,7 @@ console.log((byUpper[carType] ?? []).map(c => ({ value: c.CODE, label: c.CODE_NM
 ]
 
 ### 쓰지 않는 코드도 이름은 보이게
-> 옛날 데이터에 보류(80)가 남아 있으면 콤보에는 없어도 그리드 글은 나와야 합니다.
+> 옛날 데이터에 보류(80)가 남아 있으면 콤보에는 없어도 그리드 텍스트는 나와야 합니다.
 const all = new Map(data.map(c => [c.CODE, c.CODE_NM]));
 const combo = data.filter(c => c.USE_YN === 'Y').map(c => c.CODE);
 console.log('콤보:', combo, '/ 80 표시:', all.get('80'));
@@ -4022,8 +4022,8 @@ console.log('콤보:', combo, '/ 80 표시:', all.get('80'));
   }
 ]
 
-### 여러 코드 칸에 이름 한꺼번에 붙이기
-> 상태 · 차종 · 단계 칸.
+### 여러 코드 필드에 이름 한꺼번에 붙이기
+> 상태 · 차종 · 단계 필드.
 const codes = { STATUS_CD: { '20': '개발중', '30': '승인' }, CAR_TYPE: { NX4: '투싼', CN7: '아반떼' }, STEP_CD: { P2: '설계', P3: '공정개발' } };
 console.table(data.map(r => {
   const out = { ...r };
@@ -4066,7 +4066,7 @@ console.log(data.map(c => c[`CODE_NM_${lang.toUpperCase()}`] || c.CODE_NM_EN));
 
 ## 결재
 ### 결재선 순서대로 (기안 → 검토 → 승인)
-> 결재 순번 정렬 후 표시 글.
+> 결재 순번 정렬 후 표시 문자열.
 const line = [...data].sort((a, b) => a.SEQ - b.SEQ);
 console.log(line.map(a => `${a.ROLE_NM} ${a.USER_NM}`).join(' → '));
 --- 데이터
@@ -4231,7 +4231,7 @@ console.log(mine.map(d => d.DOC_NO));
   }
 ]
 
-### 결재 이력 표시 글 (시간 · 의견)
+### 결재 이력 표시 문자열 (시간 · 의견)
 > 「11-03 14:22 박지훈 검토 승인 — 도면 확인」.
 console.log(data.map(h => `${h.ACT_DT.slice(5, 16)} ${h.USER_NM} ${h.ROLE_NM} ${h.ACT_NM}${h.OPINION ? ' — ' + h.OPINION : ''}`).join('\n'));
 --- 데이터
@@ -4366,7 +4366,7 @@ console.table(Object.entries(byPart).map(([PART_NO, steps]) => ({ PART_NO, RATE:
 ]
 
 ### 현재 단계 (실적 없는 첫 단계)
-> 목록 「현재 단계」 칸.
+> 목록 「현재 단계」 칼럼.
 const nm = { P1: '기획', P2: '설계', P3: '공정개발', P4: '검증', P5: '양산이관' };
 const byPart = Object.groupBy(data, s => s.PART_NO);
 console.table(Object.entries(byPart).map(([PART_NO, steps]) => { const cur = steps.sort((a, b) => a.STEP_CD.localeCompare(b.STEP_CD)).find(s => !s.ACT_DATE); return { PART_NO, CUR_STEP: cur ? nm[cur.STEP_CD] : '완료' }; }));
@@ -4691,7 +4691,7 @@ console.table(Object.entries(Object.groupBy(done, i => i.TYPE)).map(([TYPE, l]) 
 ]
 
 ### 부품별 이슈 붙이기 (부품 목록 + 미결 건수)
-> 부품 목록 「이슈」 칸.
+> 부품 목록 「이슈」 칼럼.
 const open = Object.groupBy(data.issues.filter(i => i.STATUS !== '완료'), i => i.PART_NO);
 console.table(data.parts.map(p => ({ ...p, ISSUE_CNT: open[p.PART_NO]?.length ?? 0 })));
 --- 데이터
@@ -4918,7 +4918,7 @@ console.log(`L${today}-${String(last + 1).padStart(2, '0')}`);
   "L261112-02"
 ]
 
-### 협력사별 발주 묶기 (발주서 한 장씩)
+### 협력사별 발주 그룹핑 (발주서 한 장씩)
 > 발주 대상 줄을 협력사별로.
 const byVendor = Object.groupBy(data, r => r.VENDOR_CD);
 console.log(JSON.stringify(Object.entries(byVendor).map(([VENDOR_CD, items]) => ({ VENDOR_CD, VENDOR_NM: items[0].VENDOR_NM, AMOUNT: items.reduce((s, r) => s + r.QTY * r.UNIT_PRICE, 0), items: items.map(r => ({ PART_NO: r.PART_NO, QTY: r.QTY })) })), null, 2));
@@ -5140,11 +5140,11 @@ console.log(['2026-11-03', '2026-11-30', '2026-12-31'].map(payDay));
 
 ## 표시 형식
 ### 퍼센트 (소수 한 자리 · 0 나누기 막기)
-> 달성률 칸.
+> 달성률 칼럼.
 const pct = (a, b) => b ? (a / b * 100).toFixed(1) + '%' : '-';
 console.log(pct(1180, 1200), pct(1530, 1500), pct(5, 0));
 
-### 날짜 · 일시 표시 (서버 글 → 화면)
+### 날짜 · 일시 표시 (서버 문자열 → 화면)
 > 「2026-11-03T14:22:10」 → 「2026-11-03 14:22」.
 const dt = s => s ? s.replace('T', ' ').slice(0, 16) : '';
 const d = s => s ? s.slice(0, 10) : '';
@@ -5177,7 +5177,7 @@ console.log([512, 102400, 3145728].map(size));
 console.log('220-81-62517'.replace(/(\d{3}-\d{2})-\d{5}/, '$1-*****'), '010-1234-5678'.replace(/-(\d{4})-/, '-****-'), '김민수'.replace(/(?<=.)./, '*'));
 
 ### 수량 단위 붙이기 (EA · SET · KG)
-> 단위 칸과 합쳐 표시.
+> 단위 필드와 합쳐 표시.
 console.log(data.map(r => `${r.QTY.toLocaleString()} ${r.UNIT}`));
 --- 데이터
 [
@@ -5515,7 +5515,7 @@ console.log(`ECO-${ym}-${String(last + 1).padStart(3, '0')}`);
   "ECO-2611-002"
 ]
 
-### 리비전 이력 칸 비교 (무엇이 바뀌었나)
+### 리비전 이력 필드 비교 (무엇이 바뀌었나)
 > 두 리비전 부품 정보 차이.
 const [a, b] = data;
 console.table(Object.keys({ ...a, ...b }).filter(k => k !== 'REV' && a[k] !== b[k]).map(k => ({ 칸: k, [a.REV]: a[k], [b.REV]: b[k] })));
@@ -5936,7 +5936,7 @@ console.log({ ok, over, total: (sum / 1048576).toFixed(1) + 'MB' });
 ]
 
 ## 오류 처리
-### 업무 오류 나누기 (코드 · 메시지 · 칸)
+### 업무 오류 나누기 (코드 · 메시지 · 필드)
 > 서버 업무 오류와 프로그램 오류를 다르게 보입니다.
 class BizError extends Error {
   constructor(code, message, field) { super(message); this.name = 'BizError'; this.code = code; this.field = field; }
@@ -5988,19 +5988,19 @@ try {
   console.log(e.message, '| 원인:', e.cause.name);
 }
 
-### JSON 글 안전하게 읽기 (깨졌으면 기본값)
+### JSON 문자열 안전하게 읽기 (깨졌으면 기본값)
 > 저장된 화면 설정.
 const read = (s, fallback) => { try { return JSON.parse(s) ?? fallback; } catch { return fallback; } };
 console.log(read('{"pageSize":50}', { pageSize: 20 }), read('{깨짐', { pageSize: 20 }), read(null, { pageSize: 20 }));
 
 ## 설정 · 화면 상태
 ### 사용자 설정 깊은 합치기 (기본값 + 저장값)
-> 새 설정 칸이 생겨도 기본값이 들어갑니다.
+> 새 설정 필드가 생겨도 기본값이 들어갑니다.
 const merge = (base, over) => Object.fromEntries(Object.keys({ ...base, ...over }).map(k => [k, base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) ? merge(base[k], over?.[k] ?? {}) : over?.[k] ?? base[k]]));
 const defaults = { grid: { pageSize: 20, striped: true }, theme: 'light', favorites: [] };
 console.log(JSON.stringify(merge(defaults, { grid: { pageSize: 50 }, favorites: ['M110'] })));
 
-### 저장된 설정 판 올리기 (옛 칸 이름 → 새 칸 이름)
+### 저장된 설정 판 올리기 (옛 필드 이름 → 새 필드 이름)
 > v1 의 rowsPerPage 를 v2 의 grid.pageSize 로.
 const migrate = s => {
   if ((s.version ?? 1) < 2) s = { version: 2, grid: { pageSize: s.rowsPerPage ?? 20 }, theme: s.theme };
@@ -6055,7 +6055,7 @@ console.log({ total: data.length, pages: Math.ceil(data.length / size), rows: da
   }
 ]
 
-### 칸 머리 필터 (여러 칸 조건 모두)
+### 칼럼 헤더 필터 (여러 칼럼 조건 모두)
 > 차종 = NX4 그리고 품명에 「범퍼」.
 const filters = { CAR_TYPE: v => v === 'NX4', PART_NM: v => v.includes('범퍼') };
 console.table(data.filter(r => Object.entries(filters).every(([k, f]) => f(r[k]))));
@@ -6078,7 +6078,7 @@ console.table(data.filter(r => Object.entries(filters).every(([k, f]) => f(r[k])
   }
 ]
 
-### 칸 머리 필터 값 목록 (그 칸에 있는 값 · 건수)
+### 칼럼 헤더 필터 값 목록 (그 칼럼에 있는 값 · 건수)
 > 엑셀식 필터 목록.
 const col = 'CAR_TYPE';
 const cnt = {};
@@ -6103,8 +6103,8 @@ console.log(Object.entries(cnt).sort().map(([v, n]) => `${v} (${n})`));
   }
 ]
 
-### 같은 값 칸 합치기 (rowspan 계산)
-> 차종이 같은 연속 줄은 한 칸으로.
+### 같은 값 셀 합치기 (rowspan 계산)
+> 차종이 같은 연속 줄은 한 셀로.
 const col = 'CAR_TYPE';
 const span = data.map((r, i) => {
   if (i > 0 && data[i - 1][col] === r[col]) return 0;
@@ -6137,15 +6137,15 @@ console.table(data.map((r, i) => ({ ...r, rowspan: span[i] })));
   }
 ]
 
-### 칸 보이기 · 순서 · 너비 저장 (사용자 설정)
+### 칼럼 보이기 · 순서 · 너비 저장 (사용자 설정)
 > 화면을 다시 열 때 그대로.
 const cols = [{ key: 'PART_NO', width: 120, visible: true }, { key: 'PART_NM', width: 240, visible: true }, { key: 'REMARK', width: 200, visible: false }];
 const saved = JSON.stringify(cols.map(({ key, width, visible }) => ({ key, width, visible })));
 const restored = JSON.parse(saved);
 console.log(saved.length, '글자 저장 →', restored.filter(c => c.visible).map(c => c.key));
 
-### 새 칸이 생긴 뒤 저장된 칸 설정 합치기
-> 저장 설정에 없는 칸은 끝에 붙이고, 없어진 칸은 버립니다.
+### 새 칼럼이 생긴 뒤 저장된 칼럼 설정 합치기
+> 저장 설정에 없는 칼럼은 끝에 붙이고, 없어진 칼럼은 버립니다.
 const now = ['PART_NO', 'PART_NM', 'CAR_TYPE', 'STATUS_NM'];
 const saved = [{ key: 'PART_NM', width: 260 }, { key: 'PART_NO', width: 110 }, { key: 'OLD_COL', width: 80 }];
 const merged = [...saved.filter(s => now.includes(s.key)), ...now.filter(k => !saved.some(s => s.key === k)).map(key => ({ key, width: 120 }))];
@@ -6193,7 +6193,7 @@ console.log(idx >= 0 ? `${idx + 1}번째 줄 다시 선택` : '첫 줄 선택');
   }
 ]
 
-### 셀 편집 뒤 같은 줄 다른 칸 계산 (수량 × 단가 = 금액)
+### 셀 편집 뒤 같은 줄 다른 셀 계산 (수량 × 단가 = 금액)
 > 편집 이벤트에서.
 const row = { PART_NO: '52910-P2000', QTY: 1500, UNIT_PRICE: 1180, AMOUNT: 1770000 };
 const edit = (r, col, v) => { const n = { ...r, [col]: v, _state: 'U' }; n.AMOUNT = (n.QTY ?? 0) * (n.UNIT_PRICE ?? 0); return n; };
@@ -6468,7 +6468,7 @@ console.log(unread > 99 ? '99+' : String(unread));
   }
 ]
 
-### 알림 날짜별 묶기 (오늘 · 어제 · 이전)
+### 알림 날짜별 그룹핑 (오늘 · 어제 · 이전)
 > 알림 창 머리.
 const today = '2026-11-12';
 const yest = '2026-11-11';
@@ -6491,7 +6491,7 @@ console.log(JSON.stringify(g, null, 2));
 ]
 
 ### 메일 본문 만들기 (지연 단계 알림)
-> 담당자에게 보낼 글.
+> 담당자에게 보낼 메시지.
 const lines = data.map(s => `- ${s.PART_NO} ${s.STEP_NM}: 계획 ${s.PLAN_DATE} (${s.DELAY}일 지연)`);
 console.log(`[Moa] 지연 단계 ${data.length}건\n\n${data[0].CHARGE_NM}님, 아래 단계가 계획일을 지났습니다.\n${lines.join('\n')}`);
 --- 데이터
@@ -6512,7 +6512,7 @@ console.log(`[Moa] 지연 단계 ${data.length}건\n\n${data[0].CHARGE_NM}님, �
   }
 ]
 
-### 서버 오류 목록 → 칸별 메시지 (폼 아래 빨간 글)
+### 서버 오류 목록 → 필드별 메시지 (폼 아래 빨간 텍스트)
 > 검증 실패 응답 [{ field, message }].
 const byField = Object.fromEntries(data.errors.map(e => [e.field, e.message]));
 console.log(byField, byField.partNo ?? '');
@@ -6674,14 +6674,14 @@ console.log(data.parts.filter(p => !active.has(p.CHARGE_EMP_NO)).map(p => p.PART
   ]
 }
 
-### 사용자 선택 팝업 결과 → 담당자 칸 (사번 · 이름)
+### 사용자 선택 팝업 결과 → 담당자 필드 (사번 · 이름)
 > 여러 명 고르면 쉼표로.
 const picked = [{ EMP_NO: 'E1001', USER_NM: '김민수' }, { EMP_NO: 'E1003', USER_NM: '최서연' }];
 console.log({ chargeEmpNos: picked.map(u => u.EMP_NO).join(','), chargeNames: picked.map(u => u.USER_NM).join(', ') });
 
 ## 화면 입력 도우미
-### 숫자 칸 입력 정리 (쉼표 넣기 · 숫자 아닌 글자 빼기)
-> 단가 입력 칸에 치는 대로.
+### 숫자 필드 입력 정리 (쉼표 넣기 · 숫자 아닌 문자 빼기)
+> 단가 입력 필드에 치는 대로.
 const fmt = s => { const d = s.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, ''); return d ? Number(d).toLocaleString('ko-KR') : ''; };
 console.log(['1180', '32000원', '0012', 'abc', '1,2345'].map(fmt));
 
@@ -6690,7 +6690,7 @@ console.log(['1180', '32000원', '0012', 'abc', '1,2345'].map(fmt));
 const fmt = s => { const v = s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); return v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v; };
 console.log(['52910p2000', '52910-P2', '5291'].map(fmt));
 
-### 날짜 칸 숫자만 쳐도 (20261112 → 2026-11-12)
+### 날짜 필드 숫자만 쳐도 (20261112 → 2026-11-12)
 > 달력 없이 키보드로 입력.
 const fmt = s => { const d = s.replace(/\D/g, '').slice(0, 8); return [d.slice(0, 4), d.slice(4, 6), d.slice(6, 8)].filter(Boolean).join('-'); };
 console.log(['20261112', '202611', '2026-1', '2026/11/12'].map(fmt));
@@ -6782,8 +6782,8 @@ console.log(del(data), '|', del(data.map(r => ({ ...r, _checked: false }))));
   }
 ]
 
-### 그리드 붙여넣기 (엑셀 여러 칸을 선택한 칸부터)
-> 2행 품명 칸부터 붙여넣기.
+### 그리드 붙여넣기 (엑셀 여러 셀을 선택한 셀부터)
+> 2행 품명 셀부터 붙여넣기.
 const cols = ['partNo', 'partName', 'qty'];
 const rows = [{ partNo: '52910-P2000', partName: '', qty: 0 }, { partNo: '52920-P2100', partName: '', qty: 0 }, { partNo: '86511-N9000', partName: '', qty: 0 }];
 const clip = '리어 범퍼 브래킷\t2\n프런트 범퍼 커버\t1';
@@ -6795,8 +6795,8 @@ clip.split('\n').forEach((line, i) => line.split('\t').forEach((v, j) => {
 }));
 console.table(rows);
 
-### 그리드 선택 칸 복사 (탭 · 줄바꿈으로)
-> Ctrl+C 로 엑셀에 붙일 글.
+### 그리드 선택 셀 복사 (탭 · 줄바꿈으로)
+> Ctrl+C 로 엑셀에 붙일 텍스트.
 const cols = ['PART_NO', 'PART_NM', 'QTY'];
 console.log([cols.join('\t'), ...data.map(r => cols.map(c => r[c] ?? '').join('\t'))].join('\n'));
 --- 데이터
@@ -6813,8 +6813,8 @@ console.log([cols.join('\t'), ...data.map(r => cols.map(c => r[c] ?? '').join('\
   }
 ]
 
-### 남은 글자 수 (바이트 기준 · 넘으면 빨간색)
-> 비고 칸 아래 「120 / 200 byte」.
+### 남은 길이 (바이트 기준 · 넘으면 빨간색)
+> 비고 필드 아래 「120 / 200 byte」.
 const bytes = s => new TextEncoder().encode(s).length;
 const remark = '도면 Rev.B 반영 후 2차 시사 필요';
 const n = bytes(remark);
@@ -6822,7 +6822,7 @@ console.log(`${n} / 200 byte`, n > 200 ? 'over' : 'ok');
 
 ## 비동기 · 요청
 ### 화면 열 때 여러 조회 동시에 (공통코드 · 사용자 · 목록)
-> 차례로 기다리지 않고 함께 보냅니다.
+> 순서대로 기다리지 않고 함께 보냅니다.
 const wait = (ms, v) => new Promise(r => setTimeout(() => r(v), ms));
 const getCodes = () => wait(120, ['10', '20', '30']);
 const getUsers = () => wait(80, ['김민수', '박지훈']);
@@ -6890,7 +6890,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout((
 try { await timeout(new Promise(r => setTimeout(r, 300)), 100); } catch (e) { console.log('실패:', e.message); }
 console.log(await timeout(Promise.resolve('응답'), 100));
 
-### 여러 건 저장을 차례로 (앞 건 결과가 필요할 때)
+### 여러 건 저장을 순서대로 (앞 건 결과가 필요할 때)
 > 마스터 저장 → 받은 번호로 디테일 저장.
 const saveMaster = async m => ({ ...m, planNo: 'DP-2026-033' });
 const saveStep = async s => ({ ...s, ok: true });
@@ -6909,8 +6909,8 @@ const out = [];
 for (let i = 0; i < ids.length; i += 5) out.push(...await Promise.all(ids.slice(i, i + 5).map(get)));
 console.log(out.length, '건, 동시 최대', max);
 
-### 오류 응답에서 화면에 띄울 글 고르기
-> 서버 메시지 → 상태 코드별 기본 글.
+### 오류 응답에서 화면에 띄울 메시지 고르기
+> 서버 메시지 → 상태 코드별 기본 메시지.
 const msg = e => e.response?.data?.message ?? { 401: '다시 로그인하세요.', 403: '권한이 없습니다.', 404: '자료가 없습니다.', 500: '서버 오류가 났습니다.' }[e.response?.status] ?? '네트워크 연결을 확인하세요.';
 console.log([{ response: { status: 400, data: { message: '품번이 이미 있습니다.' } } }, { response: { status: 403 } }, {}].map(msg));
 
@@ -6922,8 +6922,8 @@ for (let i = 1; i <= total; i++) { await new Promise(r => setTimeout(r, 5)); don
 console.log(done.join(' '));
 
 ## 보안 · 인코딩
-### 화면에 넣는 글 이스케이프 (XSS 막기)
-> v-html · innerHTML 에 사용자 글을 넣을 때.
+### 화면에 넣는 문자열 이스케이프 (XSS 막기)
+> v-html · innerHTML 에 사용자 입력을 넣을 때.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 console.log(esc('<img src=x onerror=alert(1)> 비고 "확인"'));
 
@@ -6968,7 +6968,7 @@ console.log(data.map(r => `${r.ISSUE_NO}: ${canEdit(r, me) ? '수정 가능' : '
 const check = p => [p.length >= 8 || '8자 이상', /[A-Za-z]/.test(p) || '영문', /\d/.test(p) || '숫자', /[^A-Za-z0-9]/.test(p) || '특수문자'].filter(x => x !== true);
 console.log(check('moa2026!'), check('abc'));
 
-### 개인정보 칸 가리고 로그 남기기
+### 개인정보 필드 가리고 로그 남기기
 > 화면 오류 로그에 전화 · 이메일 안 남기기.
 const mask = o => JSON.parse(JSON.stringify(o, (k, v) => ['phone', 'email', 'password'].includes(k) ? '***' : v));
 console.log(mask({ empNo: 'E1001', phone: '010-1234-5678', detail: { email: 'kim@corp.kr' } }));
@@ -6986,7 +6986,7 @@ console.log(await hash('도면 내용 A'), await hash('도면 내용 A'), await 
 
 ## Vue 3 (화면 전용)
 ### 부품 목록 조회 화면 (조회 조건 · 로딩 · 오류)
-> 화면(Vue · React) 같은 일: React 묶음의 같은 제목. 조회 단추로만 조회합니다.
+> 화면(Vue · React) 같은 일: React 그룹의 같은 제목. 조회 단추로만 조회합니다.
 @보기만
 <script setup>
 import { reactive, ref } from 'vue';
@@ -7087,7 +7087,7 @@ async function save() {
 </template>
 
 ### 등록 · 수정 팝업 (취소하면 원래대로)
-> 화면(Vue · React). 원본을 깊은 복사해 고치고, 저장할 때만 돌려줍니다.
+> 화면(Vue · React). 원본을 깊은 복사해 수정하고, 저장할 때만 돌려줍니다.
 @보기만
 <script setup>
 import { ref, watch } from 'vue';
@@ -7162,8 +7162,8 @@ watch(carType, async v => {
   </select>
 </template>
 
-### 사용자 찾기 팝업 → 담당자 칸
-> 화면(Vue · React). 팝업이 고른 사람을 사번 · 이름 두 칸에 넣습니다.
+### 사용자 찾기 팝업 → 담당자 필드
+> 화면(Vue · React). 팝업이 고른 사람을 사번 · 이름 두 필드에 넣습니다.
 @보기만
 <script setup>
 import { reactive, ref } from 'vue';
@@ -7348,8 +7348,8 @@ onMounted(() => window.addEventListener('beforeunload', onUnload));
 onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload));
 </script>
 
-### 필수 입력 검사 후 첫 빈 칸으로 이동
-> 화면(Vue · React). 칸 ref 를 이름으로 찾아 focus.
+### 필수 입력 검사 후 첫 빈 필드로 이동
+> 화면(Vue · React). 입력 필드 ref 를 이름으로 찾아 focus.
 @보기만
 <script setup>
 import { reactive, ref } from 'vue';
@@ -7435,7 +7435,7 @@ watch(tab, async t => {
 </template>
 
 ### APQP 단계 진행 막대 (완료 · 지연 색)
-> 화면(Vue · React). 단계 목록에서 진행률과 칸 색을 계산합니다.
+> 화면(Vue · React). 단계 목록에서 진행률과 셀 색을 계산합니다.
 @보기만
 <script setup>
 import { computed } from 'vue';
@@ -7514,7 +7514,7 @@ onMounted(async () => {
 </template>
 
 ### 기간 빠른 선택 단추 (1주 · 1개월 · 3개월)
-> 화면(Vue · React). 단추를 누르면 시작 · 종료일 칸이 채워집니다.
+> 화면(Vue · React). 단추를 누르면 시작 · 종료일 필드가 채워집니다.
 @보기만
 <script setup>
 import { reactive } from 'vue';
@@ -7535,8 +7535,8 @@ quick(1, 'm');
   <button @click="quick(7, 'd')">1주</button> <button @click="quick(1, 'm')">1개월</button> <button @click="quick(3, 'm')">3개월</button>
 </template>
 
-### 금액 입력 칸 (보일 때 쉼표, 값은 숫자)
-> 화면(Vue · React). v-model 은 숫자, 화면 글만 쉼표.
+### 금액 입력 필드 (보일 때 쉼표, 값은 숫자)
+> 화면(Vue · React). v-model 은 숫자, 화면 텍스트만 쉼표.
 @보기만
 <!-- MoneyInput.vue -->
 <script setup>
@@ -7636,7 +7636,7 @@ export const useUserStore = defineStore('user', {
 
 // 화면: const user = useUserStore(); user.can('PART_WRITE')
 
-### 조회 공통 묶음 (composable: rows · loading · error · search)
+### 조회 공통 모듈 (composable: rows · loading · error · search)
 > 화면(Vue · React). 화면마다 같은 조회 코드를 한 곳에.
 @보기만
 // useSearch.js
@@ -7680,7 +7680,7 @@ const onSaved = saved => { const i = rows.value.findIndex(r => r.partNo === save
   <PartPopup :open="!!editing" :row="editing" @saved="onSaved" @close="editing = null" />
 </template>
 
-### 상태 코드 → 이름 · 배지 (그리드 칸 표시)
+### 상태 코드 → 이름 · 배지 (그리드 셀 표시)
 > 화면(Vue · React). 공통코드 맵으로 이름과 색 클래스를 붙입니다.
 @보기만
 <script setup>
@@ -7695,7 +7695,7 @@ const color = { '10': 'gray', '20': 'blue', '30': 'green', '90': 'red' };
   </tr>
 </template>
 
-### 칸 머리 눌러 정렬 (오름 · 내림 번갈아)
+### 칼럼 헤더 눌러 정렬 (오름 · 내림 번갈아)
 > 화면(Vue · React). 받은 목록은 그대로 두고 보이는 순서만.
 @보기만
 <script setup>
@@ -7714,7 +7714,7 @@ const by = key => { sort.value = { key, asc: sort.value.key === key ? !sort.valu
 
 ## React (화면 전용)
 ### 부품 목록 조회 화면 (조회 조건 · 로딩 · 오류)
-> 화면(Vue · React) 같은 일: Vue 3 묶음의 같은 제목. 조회 단추로만 조회합니다.
+> 화면(Vue · React) 같은 일: Vue 3 그룹의 같은 제목. 조회 단추로만 조회합니다.
 @보기만
 import { useState } from 'react';
 import api from '@/api';
@@ -7819,7 +7819,7 @@ export default function PartEditGrid() {
 }
 
 ### 등록 · 수정 팝업 (취소하면 원래대로)
-> 화면(Vue · React). 원본을 깊은 복사해 고치고, 저장할 때만 돌려줍니다.
+> 화면(Vue · React). 원본을 깊은 복사해 수정하고, 저장할 때만 돌려줍니다.
 @보기만
 import { useEffect, useState } from 'react';
 
@@ -7901,8 +7901,8 @@ export default function CarProjectSelect() {
   );
 }
 
-### 사용자 찾기 팝업 → 담당자 칸
-> 화면(Vue · React). 팝업이 고른 사람을 사번 · 이름 두 칸에 넣습니다.
+### 사용자 찾기 팝업 → 담당자 필드
+> 화면(Vue · React). 팝업이 고른 사람을 사번 · 이름 두 필드에 넣습니다.
 @보기만
 import { useState } from 'react';
 import UserPopup from '@/components/UserPopup';
@@ -8090,8 +8090,8 @@ export function useLeaveGuard(dirty) {
 
 // 화면: useLeaveGuard(rows.some(r => r._state && r._state !== 'R'));
 
-### 필수 입력 검사 후 첫 빈 칸으로 이동
-> 화면(Vue · React). 칸 ref 를 이름으로 찾아 focus.
+### 필수 입력 검사 후 첫 빈 필드로 이동
+> 화면(Vue · React). 입력 필드 ref 를 이름으로 찾아 focus.
 @보기만
 import { useRef, useState } from 'react';
 
@@ -8177,7 +8177,7 @@ export default function PartTabs({ partNo }) {
 }
 
 ### APQP 단계 진행 막대 (완료 · 지연 색)
-> 화면(Vue · React). 단계 목록에서 진행률과 칸 색을 계산합니다.
+> 화면(Vue · React). 단계 목록에서 진행률과 셀 색을 계산합니다.
 @보기만
 export default function StepBar({ steps, today = new Date().toISOString().slice(0, 10) }) {
   const rate = Math.round(steps.filter(s => s.actDate).length / (steps.length || 1) * 100);
@@ -8254,7 +8254,7 @@ export default function Dashboard() {
 }
 
 ### 기간 빠른 선택 단추 (1주 · 1개월 · 3개월)
-> 화면(Vue · React). 단추를 누르면 시작 · 종료일 칸이 채워집니다.
+> 화면(Vue · React). 단추를 누르면 시작 · 종료일 필드가 채워집니다.
 @보기만
 import { useState } from 'react';
 
@@ -8277,8 +8277,8 @@ export default function Period() {
   );
 }
 
-### 금액 입력 칸 (보일 때 쉼표, 값은 숫자)
-> 화면(Vue · React). value 는 숫자, 화면 글만 쉼표.
+### 금액 입력 필드 (보일 때 쉼표, 값은 숫자)
+> 화면(Vue · React). value 는 숫자, 화면 텍스트만 쉼표.
 @보기만
 export default function MoneyInput({ value, onChange }) {
   const text = value == null ? '' : value.toLocaleString('ko-KR');
@@ -8372,7 +8372,7 @@ export function UserProvider({ children }) {
 
 // 화면: const { perms } = useUser(); perms.includes('PART_WRITE')
 
-### 조회 공통 묶음 (커스텀 훅: rows · loading · error · search)
+### 조회 공통 모듈 (커스텀 훅: rows · loading · error · search)
 > 화면(Vue · React). 화면마다 같은 조회 코드를 한 곳에.
 @보기만
 import { useCallback, useState } from 'react';
@@ -8415,7 +8415,7 @@ export default function PartTable({ rows, setRows }) {
   );
 }
 
-### 상태 코드 → 이름 · 배지 (그리드 칸 표시)
+### 상태 코드 → 이름 · 배지 (그리드 셀 표시)
 > 화면(Vue · React). 공통코드 맵으로 이름과 색 클래스를 붙입니다.
 @보기만
 const color = { '10': 'gray', '20': 'blue', '30': 'green', '90': 'red' };
@@ -8429,7 +8429,7 @@ export default function PartRows({ rows, codeMap }) {
   ));
 }
 
-### 칸 머리 눌러 정렬 (오름 · 내림 번갈아)
+### 칼럼 헤더 눌러 정렬 (오름 · 내림 번갈아)
 > 화면(Vue · React). 받은 목록은 그대로 두고 보이는 순서만.
 @보기만
 import { useMemo, useState } from 'react';
@@ -8469,7 +8469,7 @@ api.interceptors.request.use(config => {
 });
 
 ### 오류 공통 처리 (응답 인터셉터)
-> 401 은 로그인으로, 그 밖은 안내 글. 화면 코드에서는 잡지 않아도 됩니다.
+> 401 은 로그인으로, 그 밖은 안내 메시지. 화면 코드에서는 잡지 않아도 됩니다.
 @보기만
 api.interceptors.response.use(
   res => res,
@@ -8498,7 +8498,7 @@ api.get('/part', {
 });
 
 ### 파일 올리기 (FormData)
-> 파일과 칸 값을 함께. Content-Type 은 axios 가 정합니다.
+> 파일과 필드 값을 함께. Content-Type 은 axios 가 정합니다.
 @보기만
 const fd = new FormData();
 fd.append('file', fileInput.files[0]);
@@ -8603,14 +8603,14 @@ async function copy(text) {
 }
 
 ### 브라우저에 값 남기기 (localStorage)
-> 그리드 칸 너비 · 마지막 검색 조건. 글만 들어가므로 JSON 으로.
+> 그리드 칼럼 너비 · 마지막 검색 조건. 문자열만 들어가므로 JSON 으로.
 @보기만
 const KEY = 'part-list.cond';
 localStorage.setItem(KEY, JSON.stringify(cond));
 const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') ?? {};
 localStorage.removeItem(KEY);
 
-### 글을 파일로 다운로드 (Blob)
+### 텍스트를 파일로 다운로드 (Blob)
 > CSV · JSON 을 서버 없이 파일로.
 @보기만
 function download(text, name, type = 'text/csv;charset=utf-8') {
@@ -8622,7 +8622,7 @@ function download(text, name, type = 'text/csv;charset=utf-8') {
   URL.revokeObjectURL(url);
 }
 
-### 고른 파일 읽기 (글 · 이미지 미리보기)
+### 고른 파일 읽기 (텍스트 · 이미지 미리보기)
 > input type=file 의 파일을 읽습니다.
 @보기만
 async function onFile(e) {
@@ -8641,7 +8641,7 @@ async function onFile(e) {
 </div>
 
 ### 맨 위로 · 특정 줄로 스크롤
-> 조회 뒤 목록 맨 위로, 오류 칸으로.
+> 조회 뒤 목록 맨 위로, 오류 필드로.
 @보기만
 window.scrollTo({ top: 0, behavior: 'smooth' });
 document.querySelector('.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -8727,7 +8727,7 @@ async function shrink(file, max = 1600) {
 }
 
 ### 화면 크기에 따라 (matchMedia)
-> 좁은 화면에서 칸 수를 줄입니다.
+> 좁은 화면에서 칼럼 수를 줄입니다.
 @보기만
 const mq = window.matchMedia('(max-width: 768px)');
 const apply = () => { columns.value = mq.matches ? mobileColumns : allColumns; };

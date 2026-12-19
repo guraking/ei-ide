@@ -39,7 +39,7 @@ public final class DialectConvert {
       try {
         JoinStyleConvert.Result r = JoinStyleConvert.toAnsi(s);
         s = r.sql();
-        notes.add("(+) 연결 → LEFT OUTER JOIN … ON");
+        notes.add("(+) 조인 → LEFT OUTER JOIN … ON");
         notes.addAll(r.notes());
       } catch (IllegalArgumentException e) {
         notes.add("직접 확인: (+) 를 JOIN 으로 바꾸지 못했습니다(" + e.getMessage() + ")");
@@ -52,7 +52,7 @@ public final class DialectConvert {
     s = calls(s, "NVL2", a -> a.size() == 3 ? "CASE WHEN " + a.get(0) + " IS NOT NULL THEN " + a.get(1) + " ELSE " + a.get(2) + " END" : null, "NVL2 → CASE", notes);
     int before = notes.size();
     s = calls(s, "DECODE", DialectConvert::decode, "DECODE → CASE", notes);
-    if (notes.size() > before) notes.add("직접 확인: DECODE 는 NULL 끼리 같다고 보지만 CASE 는 아닙니다. NULL 을 비교하던 곳은 WHEN … IS NULL 로 고치세요.");
+    if (notes.size() > before) notes.add("직접 확인: DECODE 는 NULL 끼리 같다고 보지만 CASE 는 아닙니다. NULL 을 비교하던 곳은 WHEN … IS NULL 로 수정하세요.");
     s = calls(s, "INSTR", a -> a.size() == 2 ? "STRPOS(" + a.get(0) + ", " + a.get(1) + ")" : null, "INSTR → STRPOS", notes);
     s = calls(s, "ADD_MONTHS", a -> a.size() != 2 ? null
         : INT.matcher(a.get(1)).matches() ? "(" + a.get(0) + " + INTERVAL '" + a.get(1) + " month')" : "(" + a.get(0) + " + " + a.get(1) + " * INTERVAL '1 month')",
@@ -405,7 +405,7 @@ public final class DialectConvert {
       limit = c.start;
     }
     if (count > 0 && !what.isEmpty()) notes.add(what + " " + count + "곳");
-    if (skipped > 0) notes.add("직접 확인: " + name + " " + skipped + "곳은 인자 꼴이 달라 그대로 두었습니다.");
+    if (skipped > 0) notes.add("직접 확인: " + name + " " + skipped + "곳은 아규먼트 형식이 달라 그대로 두었습니다.");
     return s;
   }
 }

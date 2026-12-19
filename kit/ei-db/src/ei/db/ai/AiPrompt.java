@@ -68,7 +68,7 @@ public final class AiPrompt {
            (kind == DbKind.ORACLE || kind == null
             ? "- Oracle 조인은 옛 방식: FROM 에 콤마로 나열하고 조인 조건은 WHERE 의 AND 로, 바깥 조인은 (+).\n" : "") +
            "- 쉼표는 줄 앞에 둔다(     , 칼럼). 테이블 · 칼럼은 대문자, 별칭은 소문자.\n" +
-           "- 조회(SELECT)만 만든다. 데이터를 바꾸는 문장은 요청을 받았을 때만, 주의 문구와 함께 쓴다.\n" +
+           "- 조회(SELECT)만 만든다. 데이터를 바꾸는 문장은 요청을 받았을 때만, 주의 메시지와 함께 쓴다.\n" +
            "- 자바는 요청한 조각(DTO · 매퍼 인터페이스 · 매퍼 XML · 메서드)만. 향상된 for 문, stream.forEach 금지, MyBatis 부등호는 CDATA.\n" +
            "- 프런트는 주어진 파일의 방식(Vue 판 · React 훅 · JSP 태그 · EL · 공통 컴포넌트 · 다국어 함수)을 따르고, 주어지지 않은 공통 컴포넌트 · 다국어 키는 지어내지 않는다.\n" +
            "- 코드는 ```sql · ```java · ```vue · ```jsx · ```js · ```ts · ```jsp · ```html 블록 하나에 담고, 설명은 블록 밖에 두세 줄로.";
@@ -95,7 +95,7 @@ public final class AiPrompt {
       }
       b.append(one);
     }
-    if (cut > 0) b.append("(글이 길어 테이블 ").append(cut).append("개는 뺐습니다)\n");
+    if (cut > 0) b.append("(텍스트가 길어 테이블 ").append(cut).append("개는 뺐습니다)\n");
     return b.toString();
   }
 
@@ -189,7 +189,7 @@ public final class AiPrompt {
     return schema + "\n[예제] " + title + "\n" + sql.strip() + "\n\n" +
            "[할 일]\n예제의 테이블 · 칼럼 이름을 위 [테이블] 의 이름으로 바꾸려 한다. 아래 JSON 의 빈 값에 뜻이 맞는 위 테이블 · 칼럼 이름을 채워라.\n" +
            blank + "\n" +
-           "맞는 것이 없으면 빈 글로 둔다. 키는 바꾸지 않는다. JSON 하나만 답하고 설명은 쓰지 않는다.";
+           "맞는 것이 없으면 빈 문자열로 둔다. 키는 바꾸지 않는다. JSON 하나만 답하고 설명은 쓰지 않는다.";
   }
 
   /** 답 글에서 첫 JSON 객체를 꺼내 이름 짝으로. 못 읽으면 빈 짝. */
@@ -395,19 +395,19 @@ public final class AiPrompt {
   /** 오류 설명 · 고른 글 설명 · 충돌 설명 · 매퍼 점검 · 커밋 문구 요청 글. */
   public static final String ERROR_QUESTION =
     "이 오류의 원인과 고칠 곳을 알려 줘. 우리 소스에서 관련된 곳이 보이면 파일 이름과 줄로 짚어 줘.";
-  public static final String EXPLAIN_QUESTION = "고른 글이 무엇을 하는지 설명해 줘. 고칠 점이 보이면 같이 알려 줘.";
+  public static final String EXPLAIN_QUESTION = "고른 텍스트가 무엇을 하는지 설명해 줘. 고칠 점이 보이면 같이 알려 줘.";
   public static final String CONFLICT_QUESTION =
     "이 파일의 충돌을 설명해 줘: <<<<<<< 와 ======= 사이(내 쪽)와 ======= 와 >>>>>>> 사이(받은 쪽)가 각각 무엇을 바꿨는지, " +
     "어떻게 합치면 되는지. 충돌마다 합친 결과를 코드 블록으로 보여 줘.";
   public static final String MAPPER_QUESTION =
-    "이 매퍼 XML 을 위 [테이블] 칼럼과 견줘 점검해 줘: 없는 칼럼 · 오타, 빠진 조인 조건, 바깥 조인 (+) 실수, = NULL 비교, " +
-    "CDATA 로 감싸지 않은 부등호, ${ } 값 자리 위험. 문제마다 SQL 아이디와 고칠 글을 적어 줘. 문제가 없으면 없다고 해.";
+    "이 매퍼 XML 을 위 [테이블] 칼럼과 비교해 점검해 줘: 없는 칼럼 · 오타, 빠진 조인 조건, 바깥 조인 (+) 실수, = NULL 비교, " +
+    "CDATA 로 감싸지 않은 부등호, ${ } 값 자리 위험. 문제마다 SQL 아이디와 수정할 코드를 적어 줘. 문제가 없으면 없다고 해.";
   public static final String COMMIT_QUESTION =
-    "위 바뀐 내용으로 한국어 커밋 문구를 써 줘. 첫 줄은 무엇을 했는지 50자 안 요약, 한 줄 띄우고 「- 」 로 무엇을 왜 바꿨는지 3~6줄. " +
-    "코드 블록 · 따옴표 · 설명 없이 문구만.";
+    "위 바뀐 내용으로 한국어 커밋 메시지를 써 줘. 첫 줄은 무엇을 했는지 50자 안 요약, 한 줄 띄우고 「- 」 로 무엇을 왜 바꿨는지 3~6줄. " +
+    "코드 블록 · 따옴표 · 설명 없이 메시지만.";
   public static final String FLOW_QUESTION =
     "위 [호출 흐름]과 소스를 읽고 1) 화면에서 쿼리까지 무슨 일을 하는지 한 문단(5~8줄)으로 요약해 줘. " +
-    "2) [위험 구간] 마다 왜 위험한지와 어떻게 고치면 되는지를 「- 파일 이름 · 위치: 까닭 → 고칠 법」 꼴로 적어 줘. " +
+    "2) [위험 구간] 마다 왜 위험한지와 어떻게 고치면 되는지를 「- 파일 이름 · 위치: 까닭 → 고칠 법」 형식으로 적어 줘. " +
     "[위험 구간] 이 없으면 소스에서 보이는 위험(SQL 이어 붙이기 · ${ } · 트랜잭션 빠짐 · 박힌 비밀번호 · null 처리)만 짧게 적고, 없으면 없다고 해.";
 
   /** 「AI 로 주석 만들기」 지시문. */
@@ -420,7 +420,7 @@ public final class AiPrompt {
     StringBuilder b = new StringBuilder("[소스]\n").append(source).append("\n\n");
     for (String sql : sqls) b.append("[부르는 SQL]\n").append(sql).append("\n\n");
     b.append("[초안]\n").append(draft).append("\n\n");
-    b.append("위 소스(와 SQL)를 읽고 [초안] 의 설명 글을 고쳐 써 줘. 첫 줄은 무엇을 하는지 한 줄 요약, 그다음 줄들은 조건 · 처리 순서 · 돌려주는 것을 " +
+    b.append("위 소스(와 SQL)를 읽고 [초안] 의 설명을 고쳐 써 줘. 첫 줄은 무엇을 하는지 한 줄 요약, 그다음 줄들은 조건 · 처리 순서 · 반환값을 " +
              "2~5줄로. @param · @return · @throws 는 이름은 그대로 두고 뒤 설명만 고쳐. @author · @since 줄과 줄 모양(「 * 」)은 [초안] 그대로 둬.");
     return b.toString();
   }
@@ -466,12 +466,12 @@ public final class AiPrompt {
 
   /** 칸 이름 · 지금 값 · 소스로 칸마다 채울 글을 묻는다. 답은 칸 수와 같은 JSON 문자열 배열. */
   public static String swaggerQuestion(List<String> labels, List<String> values, String source) {
-    StringBuilder b = new StringBuilder("[소스]\n").append(source).append("\n\n[칸]\n");
+    StringBuilder b = new StringBuilder("[소스]\n").append(source).append("\n\n[필드]\n");
     for (int k = 0; k < labels.size(); k++) {
       b.append(k + 1).append(". ").append(labels.get(k)).append(" = ").append(values.get(k)).append('\n');
     }
-    b.append("\n위 소스를 읽고 칸마다 들어갈 글을 써 줘. 요약은 한 줄 짧게, 설명은 1~3문장, 예시 칸은 그 값의 그럴듯한 예 하나(모르면 빈 글). ")
-     .append("답은 칸 차례대로 ").append(labels.size()).append("개 문자열의 JSON 배열 하나만. 예: [\"사용자 목록 조회\", \"…\"]");
+    b.append("\n위 소스를 읽고 필드마다 들어갈 내용을 써 줘. 요약은 한 줄 짧게, 설명은 1~3문장, 예시 필드는 그 값의 그럴듯한 예 하나(모르면 빈 문자열). ")
+     .append("답은 필드 순서대로 ").append(labels.size()).append("개 문자열의 JSON 배열 하나만. 예: [\"사용자 목록 조회\", \"…\"]");
     return b.toString();
   }
 

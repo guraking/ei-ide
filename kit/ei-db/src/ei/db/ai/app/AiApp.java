@@ -50,7 +50,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 회사 PC 용 AI 쿼리 도우미(Moa 의 jbr 로 따로 실행). 왼쪽 DB 테이블 나무(조회 전용), 가운데 대화 · 예제, 오른쪽 SQL 과 결과.
- * 「소스 폴더」를 고르고 「소스 찾아 보내기」를 켜면 그 폴더를 이 PC 안에서 색인해 질문과 관련 있는 조각을 같이 보낸다(AiSource).
+ * 「소스 폴더」를 고르고 「소스 찾아 보내기」를 켜면 그 폴더를 이 PC 안에서 인덱싱해 질문과 관련 있는 조각을 같이 보낸다(AiSource).
  * 규칙 파일(AiRules: 공통 · 소스 폴더의 것)은 대화마다 지시문 뒤에 붙인다.
  * 실행: java -Dmoa.ai.home=<도우미 폴더> -cp <Moa>\plugins\ei-db\lib\* ei.db.ai.app.AiApp
  */
@@ -218,8 +218,8 @@ public final class AiApp {
     JPanel p = new JPanel(new WrapFlow(FlowLayout.LEFT, 6, GAP));
     p.setBorder(BorderFactory.createCompoundBorder(new Line(false), BorderFactory.createEmptyBorder(2, 6, 2, 6)));
     deep.setToolTipText("켜면 답하기 전에 오래 생각합니다. 어려운 쿼리에 쓰고, 느립니다.");
-    withSource.setToolTipText("고른 소스 폴더를 이 PC 안에서 색인해 질문과 관련 있는 파일 조각을 같이 보냅니다. 소스는 밖으로 나가지 않습니다.");
-    rulesButton.setToolTipText("AI 에게 매번 같이 보내는 회사 · 프로젝트 규칙 파일을 엽니다. 없으면 틀을 만듭니다.");
+    withSource.setToolTipText("고른 소스 폴더를 이 PC 안에서 인덱싱해 질문과 관련 있는 파일 조각을 같이 보냅니다. 소스는 밖으로 나가지 않습니다.");
+    rulesButton.setToolTipText("AI 에게 매번 같이 보내는 회사 · 프로젝트 규칙 파일을 엽니다. 없으면 템플릿을 만듭니다.");
     themeBox.setToolTipText("화면 모양. 고른 것은 다음에도 씁니다.");
     themeBox.setSelectedIndex(dark ? 0 : 1);
     themeBox.setEnabled(UIManager.getLookAndFeel().getClass().getName().equals(dark ? DARK_LAF : LIGHT_LAF));
@@ -433,7 +433,7 @@ public final class AiApp {
   private void chooseSource() {
     JFileChooser fc = new JFileChooser(source == null ? null : source.roots().get(0).toFile());
     fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-    fc.setDialogTitle("소스 폴더 고르기 (저장소들이 든 폴더)");
+    fc.setDialogTitle("소스 폴더 고르기 (리포지토리들이 든 폴더)");
     if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
     Path dir = fc.getSelectedFile().toPath();
     try {
@@ -462,9 +462,9 @@ public final class AiApp {
   private String sources(AiSource src, String question) {
     try {
       boolean first = !src.built();
-      if (first) setStatus("소스 색인을 처음 만드는 중… (처음 한 번만 오래 걸립니다)");
+      if (first) setStatus("소스 인덱스를 처음 만드는 중… (처음 한 번만 오래 걸립니다)");
       AiSource.Stats st = src.refreshIfOlder(SOURCE_REFRESH_MILLIS, stop::get, this::setStatus);
-      if (first && src.built()) setStatus("소스 색인을 만들었습니다: 파일 " + st.files() + "개" + (st.skipped() > 0 ? " (한도를 넘어 " + st.skipped() + "개는 뺌)" : ""));
+      if (first && src.built()) setStatus("소스 인덱스를 만들었습니다: 파일 " + st.files() + "개" + (st.skipped() > 0 ? " (한도를 넘어 " + st.skipped() + "개는 뺌)" : ""));
       List<AiSource.Hit> hits = src.search(question, SOURCE_LIMIT);
       if (hits.isEmpty()) return "";
       List<String> names = new ArrayList<>();
@@ -522,8 +522,8 @@ public final class AiApp {
     head.add(connectButton, g);
     JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
     JButton add = new JButton("추가");
-    JButton edit = new JButton("고치기");
-    JButton remove = new JButton("지우기");
+    JButton edit = new JButton("수정");
+    JButton remove = new JButton("삭제");
     for (JButton b : List.of(add, edit, remove)) {
       b.putClientProperty("JButton.buttonType", TOOL_BUTTON);
       tools.add(b);
@@ -633,7 +633,7 @@ public final class AiApp {
       form.add(fields[k], f);
     }
     form.setPreferredSize(new Dimension(frame.getWidth() / 3, form.getPreferredSize().height));
-    if (JOptionPane.showConfirmDialog(frame, form, existing == null ? "접속 추가" : "접속 고치기", JOptionPane.OK_CANCEL_OPTION,
+    if (JOptionPane.showConfirmDialog(frame, form, existing == null ? "접속 추가" : "접속 수정", JOptionPane.OK_CANCEL_OPTION,
                                       JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
     int portNo;
     try {
@@ -839,12 +839,12 @@ public final class AiApp {
     buttons.add(askRow);
     buttons.add(makeRow);
     JButton fresh = new JButton("새 대화 (지우기)");
-    JButton toSql = new JButton("SQL 칸으로");
+    JButton toSql = new JButton("SQL 영역으로");
     JButton dto = new JButton("DTO 만들기");
     JButton mapper = new JButton("매퍼 XML 만들기");
     JButton picture = new JButton("그림 넣기");
     for (JButton b : List.of(toSql, dto, mapper)) b.putClientProperty("JButton.buttonType", TOOL_BUTTON);
-    picture.setToolTipText("스크린샷 · 그림 파일을 질문과 같이 보냅니다. 입력 칸에서 Ctrl+V 로 붙여 넣어도 됩니다.");
+    picture.setToolTipText("스크린샷 · 그림 파일을 질문과 같이 보냅니다. 입력 필드에서 Ctrl+V 로 붙여 넣어도 됩니다.");
     askRow.add(send);
     askRow.add(stopButton);
     askRow.add(fresh);
@@ -924,7 +924,7 @@ public final class AiApp {
     DbKind kind = current == null ? DbKind.ORACLE : current.kind;
     boolean thinking = deep.isSelected();
     AiSource src = withSource.isSelected() ? source : null;
-    if (withSource.isSelected() && source == null) setStatus("「소스 폴더…」로 저장소들이 든 폴더를 고르면 질문과 관련 있는 소스를 찾아 같이 보냅니다.");
+    if (withSource.isSelected() && source == null) setStatus("「소스 폴더…」로 리포지토리들이 든 폴더를 고르면 질문과 관련 있는 소스를 찾아 같이 보냅니다.");
     send.setEnabled(false);
     stopButton.setEnabled(true);
     stop.set(false);
@@ -994,7 +994,7 @@ public final class AiApp {
 
   private JComponent examplePanel() {
     JPanel p = new JPanel(new BorderLayout(0, 4));
-    exampleFilter.putClientProperty("JTextField.placeholderText", "예제 찾기 (낱말)");
+    exampleFilter.putClientProperty("JTextField.placeholderText", "예제 찾기 (단어)");
     exampleFilter.putClientProperty("JTextField.showClearButton", true);
     p.add(exampleFilter, BorderLayout.NORTH);
     exampleText.setEditable(false);
@@ -1011,8 +1011,8 @@ public final class AiApp {
     JPanel buttons = new JPanel(new WrapFlow(FlowLayout.LEFT, 6, GAP));
     JButton map = new JButton("내 테이블로 맞추기");
     primary(map);
-    map.setToolTipText("고른 테이블에 맞게 AI 가 이름 짝을 고르고, 바꿔 끼우기는 프로그램이 정확히 합니다.");
-    JButton copy = new JButton("그대로 SQL 칸으로");
+    map.setToolTipText("고른 테이블에 맞게 AI 가 이름 매핑을 고르고, 바꿔 끼우기는 프로그램이 정확히 합니다.");
+    JButton copy = new JButton("그대로 SQL 영역으로");
     buttons.add(map);
     buttons.add(copy);
     p.add(buttons, BorderLayout.SOUTH);
@@ -1052,7 +1052,7 @@ public final class AiApp {
     DbKind kind = kind();
     String exSql = ex.sql(kind);
     List<String> names = AiPrompt.names(exSql);
-    setStatus("AI 가 이름 짝을 고르는 중…");
+    setStatus("AI 가 이름 매핑을 고르는 중…");
     db.submit(() -> {
       List<AiPrompt.Table> described;
       try {

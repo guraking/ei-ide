@@ -66,7 +66,7 @@ final class ToolsPanel {
     root.setBackground(JBColor.lazy(UIUtil::getPanelBackground));
     root.addTab("IN 목록 만들기", inTab());
     root.addTab("DB 바꿔 쓰기", dialectTab());
-    root.addTab("연결 모양 바꾸기", joinTab());
+    root.addTab("조인 방식 바꾸기", joinTab());
     root.addTab("SELECT → UPDATE · DELETE", dmlTab());
     root.addTab("WITH 조각 실행", cteTab());
   }
@@ -75,8 +75,8 @@ final class ToolsPanel {
 
   private JComponent inTab() {
     pasted.setFont(JBFont.label());
-    pasted.getEmptyText().setText("엑셀 · 결과 창에서 복사한 값을 붙여 넣으세요. 칸이 둘 이상(탭으로 나뉨)이면 (A, B) IN ((…), (…)) 로 만듭니다.");
-    inColumns.getEmptyText().setText("예: CUST_ID   또는 두 칸이면  PART_NO, REV");
+    pasted.getEmptyText().setText("엑셀 · 결과 창에서 복사한 값을 붙여 넣으세요. 칼럼이 둘 이상(탭으로 나뉨)이면 (A, B) IN ((…), (…)) 로 만듭니다.");
+    inColumns.getEmptyText().setText("예: CUST_ID   또는 두 칼럼이면  PART_NO, REV");
     JButton make = blue(new JButton("IN 만들기"));
     make.addActionListener(e -> {
       List<String> cols = new ArrayList<>();
@@ -85,8 +85,8 @@ final class ToolsPanel {
         SqlTools.InResult r = SqlTools.inList(pasted.getText(), cols, bench.kind());
         List<String> notes = new ArrayList<>();
         notes.add(String.format(java.util.Locale.ROOT, "값 %,d개", r.count()) + (r.duplicates() > 0 ? ", 겹친 값 " + r.duplicates() + "개는 뺐습니다" : ""));
-        if (!cols.isEmpty() && cols.size() < r.width()) notes.add("붙여 넣은 값은 " + r.width() + "칸인데 칼럼 이름은 " + cols.size() + "개입니다. 이름이 없는 칸은 COL" + (cols.size() + 1) + " 처럼 넣었으니 고치세요.");
-        if (cols.size() > r.width()) notes.add("붙여 넣은 값은 " + r.width() + "칸인데 칼럼 이름은 " + cols.size() + "개입니다. 남는 이름은 쓰지 않았습니다.");
+        if (!cols.isEmpty() && cols.size() < r.width()) notes.add("붙여 넣은 값은 " + r.width() + "개 칼럼인데 칼럼 이름은 " + cols.size() + "개입니다. 이름이 없는 칼럼은 COL" + (cols.size() + 1) + " 처럼 넣었으니 수정하세요.");
+        if (cols.size() > r.width()) notes.add("붙여 넣은 값은 " + r.width() + "개 칼럼인데 칼럼 이름은 " + cols.size() + "개입니다. 남는 이름은 쓰지 않았습니다.");
         if (bench.kind() == DbKind.ORACLE && r.count() > SqlTools.ORACLE_IN_LIMIT) notes.add("Oracle 은 IN 하나에 " + SqlTools.ORACLE_IN_LIMIT + "개까지라 OR 로 나눴습니다.");
         bench.replace(r.sql(), notes);
       } catch (IllegalArgumentException ex) {
@@ -109,7 +109,7 @@ final class ToolsPanel {
     toPg.addActionListener(e -> showResult(() -> DialectConvert.convert(sql.get(), DbKind.ORACLE, DbKind.POSTGRES)));
     JButton toOra = new JButton("PostgreSQL → Oracle");
     toOra.addActionListener(e -> showResult(() -> DialectConvert.convert(sql.get(), DbKind.POSTGRES, DbKind.ORACLE)));
-    return page("SQL 칸의 문장을 다른 DB 문법으로 바꿉니다(NVL ↔ COALESCE, DECODE → CASE, ROWNUM ↔ LIMIT, (+) → JOIN 등). 바꾼 곳과 손으로 볼 곳은 알림 줄에 나옵니다.",
+    return page("SQL 영역의 문장을 다른 DB 문법으로 바꿉니다(NVL ↔ COALESCE, DECODE → CASE, ROWNUM ↔ LIMIT, (+) → JOIN 등). 바꾼 곳과 손으로 볼 곳은 알림 줄에 나옵니다.",
         buttons(toPg, toOra));
   }
 
@@ -124,7 +124,7 @@ final class ToolsPanel {
       JoinStyleConvert.Result r = JoinStyleConvert.toOld(sql.get());
       return new DialectConvert.Result(r.sql(), r.notes());
     }));
-    return page("SQL 칸의 연결 모양을 바꿉니다. 옛 방식 (+) 은 Oracle 에서만 됩니다. FULL OUTER JOIN · USING 은 옛 방식으로 바꿀 수 없습니다.", buttons(toAnsi, toOld));
+    return page("SQL 영역의 조인 방식을 바꿉니다. 옛 방식 (+) 은 Oracle 에서만 됩니다. FULL OUTER JOIN · USING 은 옛 방식으로 바꿀 수 없습니다.", buttons(toAnsi, toOld));
   }
 
   private JComponent dmlTab() {
@@ -132,21 +132,21 @@ final class ToolsPanel {
     update.addActionListener(e -> toDml(true));
     JButton delete = new JButton("DELETE 로");
     delete.addActionListener(e -> toDml(false));
-    JButton count = blue(new JButton("바뀔 건수 세기"));
+    JButton count = blue(new JButton("바뀔 건수 카운트"));
     count.addActionListener(e -> {
       if (dmlSource == null) {
         dmlCount.setText("먼저 UPDATE · DELETE 로 바꾸세요.");
         return;
       }
       if (!SqlTools.sameCondition(dmlSql, sql.get())) {
-        dmlCount.setText("SQL 칸의 조건이 바뀌었습니다. 다시 UPDATE · DELETE 로 바꾼 뒤 세세요.");
+        dmlCount.setText("SQL 영역의 조건이 바뀌었습니다. 다시 UPDATE · DELETE 로 바꾼 뒤 카운트하세요.");
         return;
       }
-      dmlCount.setText("세는 중…");
+      dmlCount.setText("카운트 중…");
       bench.count(dmlSource, t -> dmlCount.setText("바뀔 행: " + t));
     });
     dmlCount.setForeground(UIUtil.getContextHelpForeground());
-    return page("확인한 SELECT 를 같은 조건의 UPDATE · DELETE 로 바꿉니다. 실행 전에 「바뀔 건수 세기」 로 몇 건이 바뀌는지 먼저 보세요. 다른 테이블 조건은 EXISTS 로 옮깁니다.",
+    return page("확인한 SELECT 를 같은 조건의 UPDATE · DELETE 로 바꿉니다. 실행 전에 「바뀔 건수 카운트」 로 몇 건이 바뀌는지 먼저 보세요. 다른 테이블 조건은 EXISTS 로 옮깁니다.",
         buttons(update, delete, count), dmlCount);
   }
 
@@ -156,7 +156,7 @@ final class ToolsPanel {
       SqlTools.Dml d = update ? SqlTools.toUpdate(select, bench.kind(), bench.bind()) : SqlTools.toDelete(select, bench.kind());
       dmlSource = select;
       dmlSql = d.sql();
-      dmlCount.setText("「바뀔 건수 세기」 로 먼저 확인하세요.");
+      dmlCount.setText("「바뀔 건수 카운트」 로 먼저 확인하세요.");
       List<String> notes = new ArrayList<>();
       notes.add("대상 테이블: " + d.table());
       if (!d.note().isEmpty()) notes.add(d.note());
@@ -214,7 +214,7 @@ final class ToolsPanel {
 
   private void showResult(Convert c) {
     if (sql.get().isBlank()) {
-      bench.show("", List.of("SQL 칸에 바꿀 문장을 넣으세요."));
+      bench.show("", List.of("SQL 영역에 바꿀 문장을 넣으세요."));
       return;
     }
     try {

@@ -128,7 +128,7 @@ public final class AiAvailability {
           boolean ok = runs(home);
           p.setValue(PROBE_OK, ok);
           p.setValue(PROBE_KEY, key);
-          LOG.info("AI 엔진 시험: " + (ok ? "실행됨" : "막힘") + " (" + home + ")");
+          LOG.info("AI 엔진 테스트: " + (ok ? "실행됨" : "막힘") + " (" + home + ")");
         }
       }
       cachedAt = 0;

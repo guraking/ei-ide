@@ -351,8 +351,8 @@ public final class ServiceCode {
   public static String parentChild(Join j) {
     String parentElement = elementType(j.parent().returnType());
     String childElement = elementType(j.child().returnType());
-    if (parentElement == null) throw new IllegalArgumentException("부모 문장 " + j.parentId() + " 이(가) 목록(List)을 돌려주지 않습니다.");
-    if (childElement == null) throw new IllegalArgumentException("자식 문장 " + j.childId() + " 이(가) 목록(List)을 돌려주지 않습니다.");
+    if (parentElement == null) throw new IllegalArgumentException("부모 문장 " + j.parentId() + " 이(가) 목록(List)을 반환하지 않습니다.");
+    if (childElement == null) throw new IllegalArgumentException("자식 문장 " + j.childId() + " 이(가) 목록(List)을 반환하지 않습니다.");
     if (j.keyProperty() == null || j.keyProperty().isBlank()) throw new IllegalArgumentException("연결 키를 고르거나 적어 주세요.");
     if (j.listName() == null || j.listName().isBlank()) throw new IllegalArgumentException("자식 목록 이름을 적어 주세요.");
     String parentSimple = simple(parentElement);

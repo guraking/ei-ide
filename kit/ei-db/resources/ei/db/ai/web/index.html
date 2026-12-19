@@ -20,7 +20,7 @@
   <span id="sys" class="dim small"></span>
   <span class="grow"></span>
   <button id="theme" class="btn ghost" title="어두운 · 밝은 모양">밝은 모양</button>
-  <button id="toggle-right" class="btn ghost" title="설정 칸 열기 · 닫기">설정</button>
+  <button id="toggle-right" class="btn ghost" title="설정 영역 열기 · 닫기">설정</button>
 </header>
 <div id="main">
   <nav id="rail">
@@ -37,7 +37,7 @@
     <section id="panel-db" class="panel hidden">
       <div class="panel-head"><span>DB</span></div>
       <div class="row"><select id="conn" class="field grow"></select><button id="connect" class="btn primary">접속</button></div>
-      <div class="row tools"><button id="conn-add" class="btn ghost small">추가</button><button id="conn-edit" class="btn ghost small">고치기</button><button id="conn-del" class="btn ghost small">지우기</button></div>
+      <div class="row tools"><button id="conn-add" class="btn ghost small">추가</button><button id="conn-edit" class="btn ghost small">수정</button><button id="conn-del" class="btn ghost small">삭제</button></div>
       <div id="conn-state" class="dim small">접속 안 됨</div>
       <input id="table-filter" class="field" placeholder="테이블 · 주석 찾기">
       <ul id="table-list" class="list tree"></ul>
@@ -45,12 +45,12 @@
     </section>
     <section id="panel-examples" class="panel hidden">
       <div class="panel-head"><span>예제</span><span id="example-count" class="dim small"></span></div>
-      <input id="example-filter" class="field" placeholder="예제 찾기 (낱말)">
+      <input id="example-filter" class="field" placeholder="예제 검색 (단어)">
       <ul id="example-list" class="list"></ul>
       <div id="example-view" class="example-view hidden">
         <div id="example-desc" class="small"></div>
         <pre id="example-sql" class="mono"></pre>
-        <div class="row"><button id="example-to-sql" class="btn">SQL 칸으로</button><button id="example-map" class="btn primary" title="체크한 내 테이블에 맞게 AI 가 이름 짝을 고르고, 바꿔 끼우기는 프로그램이 합니다">내 테이블로 맞추기</button></div>
+        <div class="row"><button id="example-to-sql" class="btn">SQL 영역으로</button><button id="example-map" class="btn primary" title="체크한 내 테이블에 맞게 AI 가 이름 매핑을 고르고, 바꿔 끼우기는 프로그램이 합니다">내 테이블로 맞추기</button></div>
       </div>
     </section>
   </aside>
@@ -85,7 +85,7 @@
     </div>
     <div class="section">
       <div class="section-title">소스 폴더</div>
-      <div class="row"><input id="source-dir" class="field grow" placeholder="저장소들이 든 폴더 (예: C:\pjt\git)"><button id="source-apply" class="btn">적용</button></div>
+      <div class="row"><input id="source-dir" class="field grow" placeholder="리포지토리들이 든 폴더 (예: C:\pjt\git)"><button id="source-apply" class="btn">적용</button></div>
       <div id="source-state" class="dim small"></div>
     </div>
     <div class="section grow-section">
@@ -98,7 +98,7 @@
     <div class="section">
       <div class="section-title">질문 틀 ( / 로 부름)</div>
       <ul id="prompt-list" class="list prompts"></ul>
-      <div class="row"><button id="prompt-add" class="btn small">+ 틀 더하기</button></div>
+      <div class="row"><button id="prompt-add" class="btn small">+ 템플릿 추가</button></div>
     </div>
   </aside>
 </div>

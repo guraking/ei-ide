@@ -116,7 +116,7 @@ public final class TomcatBase {
             }
         }
         if (start < 0) {
-            throw new IOException("server.xml 에서 HTTP/1.1 연결자(<Connector port=\"..\" protocol=\"HTTP/1.1\")를 찾지 못했습니다.");
+            throw new IOException("server.xml 에서 HTTP/1.1 커넥터(<Connector port=\"..\" protocol=\"HTTP/1.1\")를 찾지 못했습니다.");
         }
         Matcher server = SERVER_TAG.matcher(live);
         if (!server.find() || !PORT_ATTR.matcher(server.group()).find()) {

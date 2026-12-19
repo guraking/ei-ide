@@ -63,7 +63,7 @@ final class OpenApiFiles {
             } else {
                 Object yaml = new Yaml(new SafeConstructor(new LoaderOptions())).load(trimmed);
                 if (!(yaml instanceof Map)) {
-                    throw new IllegalArgumentException("최상위가 키 · 값 묶음이 아닙니다.");
+                    throw new IllegalArgumentException("최상위가 키 · 값 객체가 아닙니다.");
                 }
                 root = new GsonBuilder().create().toJsonTree(yaml);
             }
@@ -71,7 +71,7 @@ final class OpenApiFiles {
             throw new IllegalArgumentException("사양 파일을 읽을 수 없습니다: " + e.getMessage(), e);
         }
         if (!root.isJsonObject()) {
-            throw new IllegalArgumentException("최상위가 키 · 값 묶음이 아닙니다.");
+            throw new IllegalArgumentException("최상위가 키 · 값 객체가 아닙니다.");
         }
         JsonObject spec = root.getAsJsonObject();
         if (spec.has("openapi") && !spec.has("servers") && defaultServer != null && !defaultServer.isBlank()) {

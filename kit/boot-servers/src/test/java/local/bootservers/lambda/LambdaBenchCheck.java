@@ -145,7 +145,7 @@ public final class LambdaBenchCheck {
         check(LambdaAiText.blocks("show(1);").equals(List.of("show(1);\n")), "블록 없으면 답 전체");
         check(LambdaAiText.blocks(null).isEmpty() && LambdaAiText.blocks("  ").isEmpty(), "빈 답");
         String q = LambdaAiText.convertQuestion("show(1);", true, "");
-        check(q.contains("for 문 코드로") && q.contains("준비 칸: 없음") && q.contains("show(1);"), "바꾸기 질문: " + q);
+        check(q.contains("for 문 코드로") && q.contains("준비 영역: 없음") && q.contains("show(1);"), "바꾸기 질문: " + q);
         check(LambdaAiText.makeQuestion("차종별 합", "record Part(String a) {}").contains("record Part"), "만들기 질문에 준비 칸");
     }
 

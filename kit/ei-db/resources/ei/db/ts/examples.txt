@@ -1,8 +1,8 @@
 # TS 작업대 예제. 「## 묶음」, 「### 제목 | 한 줄 설명」 뒤에 자바 글. 회사 · 사람 이름은 쓰지 않는다.
 
-## 기본 형식
+## 기본 타입
 
-### 목록 조회 조건 | 검색 칸 · 기간 · 여러 상태 고르기 · 페이지가 있는 조회 Request
+### 목록 조회 조건 | 검색 필드 · 기간 · 여러 상태 고르기 · 페이지가 있는 조회 Request
 /** 부품 목록 조회 조건 */
 @Getter
 @Setter
@@ -43,7 +43,7 @@ public class PartDetailViewModel {
     private String createdBy;         // 등록자
 }
 
-### 숫자 형식 모두 | int · long · double · BigDecimal · BigInteger · 기본형과 감싼 형식
+### 숫자 타입 모두 | int · long · double · BigDecimal · BigInteger · 기본형과 래퍼 타입
 public class AmountViewModel {
     private int qty;
     private Integer orderQty;
@@ -58,7 +58,7 @@ public class AmountViewModel {
     private Number anyNumber;
 }
 
-### 날짜 · 시간 형식 모두 | LocalDate · LocalDateTime · Date · Timestamp · YearMonth 는 JSON 에서 글자(ISO)
+### 날짜 · 시간 타입 모두 | LocalDate · LocalDateTime · Date · Timestamp · YearMonth 는 JSON 에서 문자열(ISO)
 public class ScheduleViewModel {
     private LocalDate planDate;          // 계획일
     private LocalDateTime startAt;       // 시작 일시
@@ -73,7 +73,7 @@ public class ScheduleViewModel {
 }
 
 ### boolean 여부와 is 앞머리 | Lombok 이 만든 isUsed() 때문에 JSON 이름이 used 가 되는 함정
-/** boolean(기본형) 필드 isXxx 는 Jackson 이 xxx 로 내보낸다. Boolean(감싼 형식)은 getIsXxx() 라 그대로 isXxx. */
+/** boolean(기본형) 필드 isXxx 는 Jackson 이 xxx 로 내보낸다. Boolean(래퍼 타입)은 getIsXxx() 라 그대로 isXxx. */
 @Getter
 @Setter
 public class FlagViewModel {
@@ -83,7 +83,7 @@ public class FlagViewModel {
     private boolean isURL;        // JSON 이름 url
 }
 
-### 두 번째 글자가 대문자인 필드 | pNo · sYn 은 getter 가 getPNo() 라 JSON 이름이 pno · syn 이 되는 함정
+### 두 번째 문자가 대문자인 필드 | pNo · sYn 은 getter 가 getPNo() 라 JSON 이름이 pno · syn 이 되는 함정
 /** 화면에서 pNo 로 읽으면 늘 비어 있다. 자바 이름을 partNo 처럼 바꾸거나 @JsonProperty("pNo") 를 붙인다. */
 @Getter
 @Setter
@@ -96,21 +96,21 @@ public class ShortNameViewModel {
     private String ID2;          // JSON 이름 id2
 }
 
-### 배열 · 글자 | 배열은 X[], byte[] 는 Base64 글자, char 는 글자
+### 배열 · 문자열 | 배열은 X[], byte[] 는 Base64 문자열, char 는 문자열
 public class ArrayViewModel {
     private String[] tags;
     private int[] scores;
     private Long[] ids;
     private String[][] matrix;
-    private byte[] thumbnail;      // Base64 글자로 나간다
+    private byte[] thumbnail;      // Base64 문자열로 나간다
     private char grade;
     private Character mark;
     private UUID requestId;
 }
 
-## 목록 · 묶음
+## 목록 · 컬렉션
 
-### 하위 목록 | List<DTO> · Set<String> · 겹친 목록
+### 하위 목록 | List<DTO> · Set<String> · 중첩 목록
 public class ProjectViewModel {
     private String projectCode;
     private String projectName;
@@ -132,7 +132,7 @@ public class DashboardViewModel {
     private Map<String, Long> countByStatus;
     /** 부서별 이슈 목록 */
     private Map<String, List<IssueSummary>> issuesByDept;
-    /** 아무 값이나 담는 칸 */
+    /** 아무 값이나 담는 필드 */
     private Map<String, Object> extra;
     private HashMap<String, BigDecimal> amountByMonth;
 }
@@ -143,7 +143,7 @@ public class IssueSummary {
     private String status;
 }
 
-### Optional · 감싼 형식 | Optional<T> · AtomicInteger 는 안의 형식으로
+### Optional · 래퍼 타입 | Optional<T> · AtomicInteger 는 안의 타입으로
 public class WrapperViewModel {
     private Optional<String> memo;
     private Optional<PartRef> part;
@@ -211,7 +211,7 @@ public class DeptNode {
     private String internalMemo;
 }
 
-### static · transient 는 빼기 | 상수 · 직렬화 안 하는 칸 · 메서드는 TS 에 안 나온다
+### static · transient 는 빼기 | 상수 · 직렬화 안 하는 필드 · 메서드는 TS 에 안 나온다
 public class UserViewModel implements Serializable {
     private static final long serialVersionUID = 1L;
     public static final String ADMIN = "ADMIN";
@@ -235,8 +235,8 @@ public class UserViewModel implements Serializable {
 
 ## 상속 · 제네릭
 
-### 공통 부모 ViewModel | 등록자 · 수정자 같은 공통 칸은 부모로(extends), 풀어 넣기도 고를 수 있다
-/** 모든 화면 응답의 공통 칸 */
+### 공통 부모 ViewModel | 등록자 · 수정자 같은 공통 필드는 부모로(extends), 풀어 넣기도 고를 수 있다
+/** 모든 화면 응답의 공통 필드 */
 @Getter
 @Setter
 public abstract class BaseViewModel {
@@ -276,11 +276,11 @@ public class PartRow {
     private BigDecimal unitPrice;
 }
 
-### 공통 응답 봉투 | ApiResponse<T> 의 data 에 화면 응답이 들어가는 꼴
+### 공통 응답 봉투 | ApiResponse<T> 의 data 에 화면 응답이 들어가는 형식
 public class ApiResponse<T> {
     private boolean success;
     private String code;       // 결과 코드
-    private String message;    // 안내 글
+    private String message;    // 안내 메시지
     private T data;
 }
 
@@ -291,7 +291,7 @@ public class LoginResult {
     private ApiResponse<Map<String, String>> preferences;
 }
 
-### 제네릭 부모 | extends BaseList<T> 처럼 부모에 형식을 넘기는 꼴
+### 제네릭 부모 | extends BaseList<T> 처럼 부모에 타입을 넘기는 형식
 public class BaseList<T> {
     private List<T> items;
     private int total;
@@ -327,7 +327,7 @@ public class EcoViewModel extends ApprovalFields {
 
 ## enum
 
-### 상태 enum | 상태값은 'DRAFT' | 'REQUESTED' 같은 글자 묶음 type 으로
+### 상태 enum | 상태값은 'DRAFT' | 'REQUESTED' 같은 문자열 유니언 type 으로
 /** 결재 상태 */
 public enum ApprovalStatus {
     DRAFT,
@@ -343,7 +343,7 @@ public class ApprovalViewModel {
     private List<ApprovalStatus> history;
 }
 
-### 코드 · 이름이 있는 enum | 생성자 인자 · 필드가 있어도 JSON 에는 상수 이름이 나간다
+### 코드 · 이름이 있는 enum | 생성자 아규먼트 · 필드가 있어도 JSON 에는 상수 이름이 나간다
 public enum IssueGrade {
     A("긴급", 1),
     B("높음", 2),
@@ -367,7 +367,7 @@ public class IssueGradeRequest {
     private IssueGrade grade;
 }
 
-### @JsonValue enum | 값을 메서드가 정하면 어떤 글자인지 알 수 없어 string 으로
+### @JsonValue enum | 값을 메서드가 정하면 어떤 문자열인지 알 수 없어 string 으로
 public enum UseFlag {
     YES("Y"),
     NO("N");
@@ -471,8 +471,8 @@ public class ErpPartResponse {
     private String vendorCode;
 }
 
-### 큰 숫자 아이디를 글자로 | @JsonFormat(shape = STRING) · ToStringSerializer 는 number 가 아니라 string
-/** 자바스크립트 number 는 2^53 을 넘는 Long 을 잃어서 글자로 보낸다 */
+### 큰 숫자 아이디를 문자열로 | @JsonFormat(shape = STRING) · ToStringSerializer 는 number 가 아니라 string
+/** 자바스크립트 number 는 2^53 을 넘는 Long 을 잃어서 문자열로 보낸다 */
 public class OrderViewModel {
     @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long orderId;
@@ -498,7 +498,7 @@ public class ExternalShipment {
 
 ## record
 
-### record Request | 레코드 칸이 그대로 필드
+### record Request | 레코드 컴포넌트가 그대로 필드
 /** 부품 복사 요청 */
 public record PartCopyRequest(
         @NotBlank String sourcePartNo,   // 복사할 부품
@@ -507,7 +507,7 @@ public record PartCopyRequest(
         List<String> vendorCodes) {
 }
 
-### 겹친 record | 응답 record 안에 다른 record 목록
+### 중첩 record | 응답 record 안에 다른 record 목록
 public record BomViewModel(String parentPartNo, List<BomLine> lines) {
     public record BomLine(String childPartNo, BigDecimal qty, String unit, int level) {
     }
@@ -560,13 +560,13 @@ public class AttachUploadRequest {
     private List<Long> deleteFileIds;   // 지울 파일
 }
 
-### 첨부파일 목록 응답 | 파일 정보 + 내려받기 주소
+### 첨부파일 목록 응답 | 파일 정보 + 다운로드 주소
 public class AttachFileViewModel {
     private Long fileId;
     private String originalName;   // 원래 파일 이름
     private String extension;      // 확장자
     private long fileSize;         // 크기(바이트)
-    private String downloadUrl;    // 내려받기 주소
+    private String downloadUrl;    // 다운로드 주소
     private String uploadedBy;
     private LocalDateTime uploadedAt;
 }
@@ -580,17 +580,17 @@ public class ExcelUploadResult {
 
     public static class RowError {
         private int rowNo;          // 엑셀 줄 번호
-        private String column;      // 틀린 칸
+        private String column;      // 틀린 필드
         private String message;     // 까닭
     }
 }
 
 ## 실무 화면
 
-### 공통코드 콤보 | 코드 묶음별 코드 목록
+### 공통코드 콤보 | 코드 그룹별 코드 목록
 /** 콤보에 쓰는 공통코드 */
 public class CommonCodeViewModel {
-    private String groupCode;    // 코드 묶음
+    private String groupCode;    // 코드 그룹
     private String code;         // 코드
     private String codeName;     // 화면에 보일 이름
     private Integer sortOrder;   // 순서
@@ -670,7 +670,7 @@ public class ApprovalRequest {
     }
 }
 
-### 일정 달력 | 날짜별 일정 묶음
+### 일정 달력 | 날짜별 일정 그룹
 public class CalendarViewModel {
     private YearMonth month;
     private Map<String, List<Event>> eventsByDate;   // 'yyyy-MM-dd' → 일정
@@ -717,10 +717,10 @@ public class NotificationViewModel {
     }
 }
 
-### 엑셀 내려받기 조건 | 조회 조건 + 고른 칸
+### 엑셀 다운로드 조건 | 조회 조건 + 고른 칼럼
 public class ExcelDownloadRequest {
     private PartSearchCondition condition;
-    private List<String> columns;      // 내려받을 칸
+    private List<String> columns;      // 다운로드할 칼럼
     private String fileName;
 }
 
@@ -783,14 +783,14 @@ public class InspectionViewModel {
 
 ## 조회 조건 · 페이지
 
-### 공통 페이지 요청 부모 | 페이지 · 정렬 칸을 부모로 두고 화면마다 extends
+### 공통 페이지 요청 부모 | 페이지 · 정렬 필드를 부모로 두고 화면마다 extends
 /** 목록 조회 공통 */
 @Getter
 @Setter
 public class PageRequest {
     private int page = 1;              // 페이지 번호
     private int size = 20;             // 한 페이지 건수
-    private String sortField;          // 정렬 칸
+    private String sortField;          // 정렬 칼럼
     private String sortOrder;          // ASC · DESC
 }
 
@@ -806,19 +806,19 @@ public class IssueSearchRequest extends PageRequest {
     private Boolean onlyMine;          // 내 것만
 }
 
-### 정렬 조건 여러 개 | 그리드에서 여러 칸으로 정렬
+### 정렬 조건 여러 개 | 그리드에서 여러 칼럼으로 정렬
 public class SortRequest {
     private List<SortItem> sorts;
     private Integer page;
     private Integer size;
 
     public static class SortItem {
-        private String field;      // 칸 이름
+        private String field;      // 칼럼 이름
         private boolean desc;      // 내림차순
     }
 }
 
-### 검색 조건의 날짜 형식 | @DateTimeFormat 은 받는 꼴만 정하고 JSON 에서는 그대로 글자
+### 검색 조건의 날짜 포맷 | @DateTimeFormat 은 받는 포맷만 정하고 JSON 에서는 그대로 문자열
 public class LogSearchRequest {
     @DateTimeFormat(pattern = "yyyy-MM-dd")
     private LocalDate fromDate;
@@ -845,33 +845,33 @@ public class SalesListViewModel {
     }
 }
 
-### 자동완성 검색 | 입력한 글자로 몇 건만
+### 자동완성 검색 | 입력한 문자열로 몇 건만
 public class SuggestRequest {
     @NotBlank
     @Size(min = 2)
-    private String q;            // 입력 글자
+    private String q;            // 입력 문자열
     private int limit = 10;
 }
 
 public class SuggestItem {
     private String value;        // 넣을 값
-    private String label;        // 보일 글
+    private String label;        // 표시할 텍스트
     private String category;     // 부품 · 협력사 · 프로젝트
 }
 
 ## 응답 · 오류
 
-### 오류 응답 | 입력 칸마다 틀린 까닭
+### 오류 응답 | 입력 필드마다 틀린 까닭
 /** 저장 실패 때 화면이 받는 응답 */
 public class ErrorResponse {
     private String code;                    // 오류 코드
-    private String message;                 // 안내 글
-    private List<FieldError> fieldErrors;   // 칸마다 틀린 것
+    private String message;                 // 안내 메시지
+    private List<FieldError> fieldErrors;   // 필드마다 틀린 것
     private Instant timestamp;
     private String path;
 
     public static class FieldError {
-        private String field;               // 칸 이름
+        private String field;               // 필드 이름
         private Object rejectedValue;       // 넣은 값
         private String reason;              // 까닭
     }
@@ -937,7 +937,7 @@ public class BoardPostViewModel {
     }
 }
 
-### 권한 · 역할 | 역할별 메뉴 권한 표
+### 권한 · 역할 | 역할별 메뉴 권한 테이블
 public class RoleMenuViewModel {
     private String roleCode;
     private String roleName;
@@ -949,11 +949,11 @@ public class RoleMenuViewModel {
         private boolean read;
         private boolean write;
         private boolean delete;
-        private boolean excel;          // 엑셀 내려받기
+        private boolean excel;          // 엑셀 다운로드
     }
 }
 
-### 비밀번호 바꾸기 | 받기만 하는 칸 · 응답에 안 나가는 칸
+### 비밀번호 바꾸기 | 받기만 하는 필드 · 응답에 안 나가는 필드
 public class PasswordChangeRequest {
     @NotBlank
     private String currentPassword;
@@ -974,7 +974,7 @@ public class UserAccountViewModel {
     private int failCount;
 }
 
-### 차트 데이터 | 가로축 글자 목록 + 계열별 값
+### 차트 데이터 | 가로축 레이블 목록 + 계열별 값
 /** 월별 추이 차트 */
 public class TrendChartViewModel {
     private String title;
@@ -1003,7 +1003,7 @@ public class StatusSummaryViewModel {
     }
 }
 
-### 협력사 등록 | 주소 · 담당자 목록 · 은행 계좌가 겹친 저장 요청
+### 협력사 등록 | 주소 · 담당자 목록 · 은행 계좌가 중첩된 저장 요청
 /** 협력사 등록 요청 */
 public class VendorSaveRequest {
     @NotBlank
@@ -1065,9 +1065,9 @@ public class MailSendRequest {
     private LocalDateTime reserveAt;       // 예약 발송
 }
 
-### 공통코드 두 단계 | 코드 묶음 → 코드 목록 Map
+### 공통코드 두 단계 | 코드 그룹 → 코드 목록 Map
 public class CodeBundleViewModel {
-    /** 묶음 코드 → 코드 목록 */
+    /** 그룹 코드 → 코드 목록 */
     private Map<String, List<CodeItem>> codes;
 
     public static class CodeItem {
@@ -1078,14 +1078,14 @@ public class CodeBundleViewModel {
     }
 }
 
-### 여러 나라 말 메시지 | 말 → (키 → 글) 겹친 Map
+### 여러 나라 말 메시지 | 언어 → (키 → 문자열) 중첩 Map
 public class MessageBundleViewModel {
     private String version;
     private Map<String, Map<String, String>> messages;   // 'ko' → ('save' → '저장')
     private List<String> locales;
 }
 
-### 바뀐 내용 비교 | 바꾸기 전 · 뒤 값과 바뀐 칸 목록
+### 바뀐 내용 비교 | 바꾸기 전 · 뒤 값과 바뀐 필드 목록
 public class ChangeHistoryViewModel {
     private Long historyId;
     private String targetType;              // 바뀐 것 종류
@@ -1097,7 +1097,7 @@ public class ChangeHistoryViewModel {
     private List<String> changedFields;
 }
 
-### 팝업 여러 개 고르기 결과 | 고른 줄들을 부모 화면에 돌려줌
+### 팝업 여러 개 고르기 결과 | 고른 줄들을 부모 화면에 반환
 public class PartPickResult {
     private List<PickedPart> picked;
     private String targetRowKey;     // 어느 줄에 넣을지
@@ -1140,7 +1140,7 @@ public class BomTreeRow {
     private List<BomTreeRow> children;
 }
 
-### 사용자 화면 설정 저장 | 그리드 칸 순서 · 폭 · 숨김
+### 사용자 화면 설정 저장 | 그리드 칼럼 순서 · 폭 · 숨김
 public class GridSettingRequest {
     @NotBlank
     private String screenId;
@@ -1171,7 +1171,7 @@ public class AuditLogRow {
     private Long elapsedMs;
 }
 
-### 파일 미리보기 응답 | 종류별로 다른 칸
+### 파일 미리보기 응답 | 종류별로 다른 필드
 public class FilePreviewViewModel {
     private Long fileId;
     private String fileName;
@@ -1213,9 +1213,9 @@ public class ProductionPlanViewModel {
     private Map<String, Integer> capacityByLine;
 }
 
-## 형식 더 보기
+## 타입 더 보기
 
-### 숫자 키 Map · enum 키 Map | 키는 JSON 에서 늘 글자라 Record<string, …>
+### 숫자 키 Map · enum 키 Map | 키는 JSON 에서 늘 문자열이라 Record<string, …>
 public enum Shift {
     DAY,
     NIGHT
@@ -1237,7 +1237,7 @@ public class WildcardViewModel {
     private OptionalInt maybeCount;
 }
 
-### 상수 · 메서드 · 내부 계산 칸 | getter 만 있는 계산 값은 필드가 아니라 TS 에 안 나온다
+### 상수 · 메서드 · 내부 계산 필드 | getter 만 있는 계산 값은 필드가 아니라 TS 에 안 나온다
 @Getter
 public class PriceViewModel {
     public static final BigDecimal VAT_RATE = new BigDecimal("0.1");
@@ -1245,7 +1245,7 @@ public class PriceViewModel {
     private BigDecimal supplyAmount;     // 공급가
     private BigDecimal vatAmount;        // 부가세
 
-    /** 계산 값: 필드가 아니므로 TS 에 없다. 화면에서도 쓰려면 필드로 두거나 손으로 더한다. */
+    /** 계산 값: 필드가 아니므로 TS 에 없다. 화면에서도 쓰려면 필드로 두거나 직접 추가한다. */
     public BigDecimal getTotalAmount() {
         return supplyAmount.add(vatAmount);
     }

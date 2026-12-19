@@ -21,7 +21,7 @@ public final class Patterns {
   /** 채울 칸. 무늬마다 필요한 칸만 화면에 보인다. */
   public enum Field {
     TABLE("테이블"), TABLE2("비교할 테이블 · 다른 테이블"), KEYS("기준 칼럼 (같은 값이면 같은 것)"), COLS("함께 볼 · 바꿀 칼럼"),
-    GROUP("묶을 칼럼 (예: 상태, 부서)"), VALUE("값 칼럼 (금액 · 수량)"), ORDER("최신 · 순서를 가를 칼럼"),
+    GROUP("그룹핑할 칼럼 (예: 상태, 부서)"), VALUE("값 칼럼 (금액 · 수량)"), ORDER("최신 · 순서를 가를 칼럼"),
     PARENT("부모를 가리키는 칼럼"), STATUS("상태 칼럼"), STATUS_VALUES("상태 값들 (쉼표로)");
 
     public final String label;
@@ -36,37 +36,37 @@ public final class Patterns {
     LIST("조회", "칼럼 골라 조회", "고른 칼럼만 최신 순으로 봅니다.", EnumSet.of(Field.TABLE, Field.COLS, Field.ORDER)),
     DISTINCT("조회", "서로 다른 값만 보기 (DISTINCT)", "고른 칼럼의 값을 겹치지 않게 한 번씩만 봅니다.", EnumSet.of(Field.TABLE, Field.COLS)),
     TOP_N("조회", "최신 10건만", "순서 칼럼이 큰(최신) 순으로 앞 10건만 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER)),
-    PAGING("조회", "페이지 나누기", "화면 목록처럼 몇 번째부터 몇 건을 잘라 봅니다(건너뛸 건수 · 한 쪽 건수는 값 자리).", EnumSet.of(Field.TABLE, Field.ORDER)),
-    KEYWORD("조회", "글자가 들어간 행 찾기 (LIKE)", "고른 칼럼 중 하나에라도 찾는 글자가 들어 있는 행을 봅니다(찾는 글자는 값 자리).", EnumSet.of(Field.TABLE, Field.COLS)),
+    PAGING("조회", "페이지 나누기", "화면 목록처럼 몇 번째부터 몇 건을 잘라 봅니다(건너뛸 건수 · 페이지당 건수는 바인드 변수).", EnumSet.of(Field.TABLE, Field.ORDER)),
+    KEYWORD("조회", "문자열이 들어간 행 찾기 (LIKE)", "고른 칼럼 중 하나에라도 찾는 문자열이 들어 있는 행을 봅니다(찾는 문자열은 바인드 변수).", EnumSet.of(Field.TABLE, Field.COLS)),
     IN_LIST("조회", "여러 값 중 하나인 행 (IN)", "칼럼 값이 적어 준 값들 중 하나인 행을 봅니다.", EnumSet.of(Field.TABLE, Field.STATUS, Field.STATUS_VALUES)),
     NOT_IN_LIST("조회", "여러 값이 아닌 행 (NOT IN)", "칼럼 값이 적어 준 값들에 들지 않는 행을 봅니다(빈 값도 함께).", EnumSet.of(Field.TABLE, Field.STATUS, Field.STATUS_VALUES)),
-    RANGE("조회", "값 범위로 찾기 (BETWEEN)", "칼럼 값이 최소부터 최대 사이인 행을 봅니다(최소 · 최대는 값 자리).", EnumSet.of(Field.TABLE, Field.VALUE)),
+    RANGE("조회", "값 범위로 찾기 (BETWEEN)", "칼럼 값이 최소부터 최대 사이인 행을 봅니다(최소 · 최대는 바인드 변수).", EnumSet.of(Field.TABLE, Field.VALUE)),
     MAX_ROW("조회", "값이 가장 큰 행", "칼럼 값이 테이블에서 가장 큰 행을 봅니다(같은 값이면 모두).", EnumSet.of(Field.TABLE, Field.VALUE)),
     ABOVE_AVG("조회", "평균보다 큰 행", "칼럼 값이 전체 평균보다 큰 행을 큰 순으로 봅니다.", EnumSet.of(Field.TABLE, Field.VALUE)),
     TODAY("날짜", "오늘 들어온 행", "날짜 칼럼이 오늘인 행을 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER)),
     RECENT_DAYS("날짜", "최근 7일", "날짜 칼럼이 7일 전부터 지금까지인 행을 최신 순으로 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER)),
     THIS_MONTH("날짜", "이번 달", "날짜 칼럼이 이번 달 1일부터 말일까지인 행을 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER)),
     PERIOD("날짜", "날짜 구간 조회", "시작일부터 끝일까지(끝일 하루 전체 포함) 들어온 행을 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER)),
-    DAILY("날짜", "일별 건수 · 합계", "날짜 칼럼을 날로 묶어 날마다 건수(값 칼럼을 넣으면 합계도)를 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER, Field.VALUE)),
-    MONTHLY("날짜", "월별 건수 · 합계", "날짜 칼럼을 달로 묶어 달마다 건수(값 칼럼을 넣으면 합계도)를 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER, Field.VALUE)),
-    YEARLY("날짜", "연도별 건수 · 합계", "날짜 칼럼을 해로 묶어 해마다 건수(값 칼럼을 넣으면 합계도)를 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER, Field.VALUE)),
-    COUNT_BY("집계", "그룹별 건수", "묶을 칼럼 값마다 몇 건인지 많은 순으로 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP)),
-    SUM_BY("집계", "그룹별 합계 · 평균 · 최대 · 최소", "묶을 칼럼 값마다 값 칼럼의 건수 · 합계 · 평균 · 최대 · 최소를 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE)),
-    RATIO("집계", "그룹별 비율 (%)", "묶을 칼럼 값마다 건수와 전체 중 비율을 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP)),
-    HAVING_MIN("집계", "N건 이상인 그룹만 (HAVING)", "묶을 칼럼 값마다 세어 건수가 기준 이상인 것만 봅니다(기준은 값 자리).", EnumSet.of(Field.TABLE, Field.GROUP)),
-    ROLLUP("집계", "소계 · 합계 붙이기 (ROLLUP)", "묶을 칼럼 값마다의 건수 · 합계 아래에 소계와 전체 합계 줄을 붙입니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE)),
-    FIRST_LAST("집계", "그룹별 처음 · 마지막 날짜", "묶을 칼럼 값마다 가장 이른 날짜 · 가장 늦은 날짜 · 건수를 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.ORDER)),
-    KEEP_LAST("집계", "그룹별 가장 최근 값 한 칸", "묶을 칼럼 값마다 날짜가 가장 늦은 행의 값을 한 칸으로 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE, Field.ORDER)),
-    LIST_AGG("집계", "여러 줄을 한 칸에 합치기", "묶을 칼럼 값마다 값 칼럼을 쉼표로 이어 한 칸에 놓습니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE)),
+    DAILY("날짜", "일별 건수 · 합계", "날짜 칼럼을 날로 그룹핑해 날마다 건수(값 칼럼을 넣으면 합계도)를 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER, Field.VALUE)),
+    MONTHLY("날짜", "월별 건수 · 합계", "날짜 칼럼을 달로 그룹핑해 달마다 건수(값 칼럼을 넣으면 합계도)를 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER, Field.VALUE)),
+    YEARLY("날짜", "연도별 건수 · 합계", "날짜 칼럼을 해로 그룹핑해 해마다 건수(값 칼럼을 넣으면 합계도)를 봅니다.", EnumSet.of(Field.TABLE, Field.ORDER, Field.VALUE)),
+    COUNT_BY("집계", "그룹별 건수", "그룹핑할 칼럼 값마다 몇 건인지 많은 순으로 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP)),
+    SUM_BY("집계", "그룹별 합계 · 평균 · 최대 · 최소", "그룹핑할 칼럼 값마다 값 칼럼의 건수 · 합계 · 평균 · 최대 · 최소를 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE)),
+    RATIO("집계", "그룹별 비율 (%)", "그룹핑할 칼럼 값마다 건수와 전체 중 비율을 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP)),
+    HAVING_MIN("집계", "N건 이상인 그룹만 (HAVING)", "그룹핑할 칼럼 값마다 카운트해 건수가 기준 이상인 것만 봅니다(기준은 바인드 변수).", EnumSet.of(Field.TABLE, Field.GROUP)),
+    ROLLUP("집계", "소계 · 합계 붙이기 (ROLLUP)", "그룹핑할 칼럼 값마다의 건수 · 합계 아래에 소계와 전체 합계 줄을 붙입니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE)),
+    FIRST_LAST("집계", "그룹별 처음 · 마지막 날짜", "그룹핑할 칼럼 값마다 가장 이른 날짜 · 가장 늦은 날짜 · 건수를 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.ORDER)),
+    KEEP_LAST("집계", "그룹별 가장 최근 값 한 칼럼", "그룹핑할 칼럼 값마다 날짜가 가장 늦은 행의 값을 한 칼럼으로 봅니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE, Field.ORDER)),
+    LIST_AGG("집계", "여러 줄을 한 칼럼에 합치기", "그룹핑할 칼럼 값마다 값 칼럼을 쉼표로 이어 한 칼럼에 놓습니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.VALUE)),
     STATUS_ROW("집계", "값별 건수를 한 줄에", "전체 건수와 적어 준 값마다의 건수를 한 줄로 봅니다.", EnumSet.of(Field.TABLE, Field.STATUS, Field.STATUS_VALUES)),
-    PIVOT("집계", "세로 → 가로 바꾸기", "상태 값마다 칸을 하나씩 만들어 한 줄에 놓습니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.STATUS, Field.STATUS_VALUES, Field.VALUE)),
+    PIVOT("집계", "세로 → 가로 바꾸기", "상태 값마다 칼럼을 하나씩 만들어 한 줄에 놓습니다.", EnumSet.of(Field.TABLE, Field.GROUP, Field.STATUS, Field.STATUS_VALUES, Field.VALUE)),
     CTE("집계", "WITH 로 나눠 쓰기", "긴 쿼리를 이름 붙인 단계(base → summary)로 나눕니다. 단계마다 따로 실행해 볼 수 있습니다(도구 → 조각 실행).", EnumSet.of(Field.TABLE, Field.GROUP)),
     MIN_MAX("점검", "칼럼 값 훑어보기", "한 칼럼의 전체 건수 · 채워진 건수 · 서로 다른 값 수 · 최소 · 최대를 한 줄로 봅니다.", EnumSet.of(Field.TABLE, Field.VALUE)),
     COUNT_DISTINCT("점검", "칼럼별 서로 다른 값 수", "고른 칼럼마다 값의 종류가 몇 가지인지 한 줄로 봅니다.", EnumSet.of(Field.TABLE, Field.COLS)),
     NULL_ROWS("점검", "빈 값(NULL)인 행 찾기", "고른 칼럼 중 하나라도 비어 있는 행을 봅니다.", EnumSet.of(Field.TABLE, Field.COLS)),
     NULL_COUNT("점검", "칼럼별 빈 값 수", "고른 칼럼마다 비어 있는 행이 몇 건인지 한 줄로 봅니다.", EnumSet.of(Field.TABLE, Field.COLS)),
-    LENGTHS("점검", "글자 수 훑어보기", "칼럼 값의 가장 짧은 · 가장 긴 · 평균 글자 수를 봅니다.", EnumSet.of(Field.TABLE, Field.VALUE)),
-    TRIM_CHECK("점검", "앞뒤 공백이 붙은 값 찾기", "고른 칼럼 값의 앞이나 뒤에 빈칸이 붙어 있는 행을 봅니다.", EnumSet.of(Field.TABLE, Field.COLS)),
+    LENGTHS("점검", "문자 길이 훑어보기", "칼럼 값의 가장 짧은 · 가장 긴 · 평균 길이를 봅니다.", EnumSet.of(Field.TABLE, Field.VALUE)),
+    TRIM_CHECK("점검", "앞뒤 공백이 붙은 값 찾기", "고른 칼럼 값의 앞이나 뒤에 공백이 붙어 있는 행을 봅니다.", EnumSet.of(Field.TABLE, Field.COLS)),
     GAP("점검", "빠진 번호 찾기", "번호 칼럼에서 이어지지 않고 건너뛴 구간을 봅니다.", EnumSet.of(Field.TABLE, Field.VALUE)),
     DUPLICATES("점검", "중복 찾기", "기준 칼럼 값이 같은 행이 2건 이상인 값과 건수를 봅니다.", EnumSet.of(Field.TABLE, Field.KEYS)),
     DUPLICATE_ROWS("점검", "중복 행 전체 보기", "중복된 행을 지우기 전에 한 줄씩 다 봅니다. 같은 값끼리 순번(RN)을 매겨 2 이상이 지울 대상입니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.ORDER)),
@@ -79,45 +79,45 @@ public final class Patterns {
     NEXT_ROW("줄마다 붙이기", "다음 줄 값 붙이기 (LEAD)", "순서대로 놓고 줄마다 바로 다음 줄의 값을 붙입니다.", EnumSet.of(Field.TABLE, Field.VALUE, Field.ORDER)),
     FIRST_VALUE("줄마다 붙이기", "그룹의 첫 값 붙이기", "기준 칼럼마다 순서상 첫 줄의 값을 그 그룹의 모든 줄에 붙입니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.VALUE, Field.ORDER)),
     MOVING_AVG("줄마다 붙이기", "이동 평균 (최근 3줄)", "순서대로 놓고 줄마다 자기와 앞 두 줄의 평균을 붙입니다.", EnumSet.of(Field.TABLE, Field.VALUE, Field.ORDER)),
-    NTILE("줄마다 붙이기", "4등분 (상위 25% 찾기)", "값이 큰 순으로 네 묶음으로 나눠 줄마다 몇 번째 묶음인지 붙입니다.", EnumSet.of(Field.TABLE, Field.VALUE)),
-    CASE_LABEL("줄마다 붙이기", "코드 값에 이름 붙이기 (CASE)", "칼럼 값마다 보여 줄 이름을 붙인 칸을 더합니다(이름은 만든 문장에서 고쳐 씁니다).", EnumSet.of(Field.TABLE, Field.STATUS, Field.STATUS_VALUES)),
+    NTILE("줄마다 붙이기", "4등분 (상위 25% 찾기)", "값이 큰 순으로 네 그룹으로 나눠 줄마다 몇 번째 그룹인지 붙입니다.", EnumSet.of(Field.TABLE, Field.VALUE)),
+    CASE_LABEL("줄마다 붙이기", "코드 값에 이름 붙이기 (CASE)", "칼럼 값마다 보여 줄 이름을 붙인 칼럼을 추가합니다(이름은 만든 문장에서 수정해 씁니다).", EnumSet.of(Field.TABLE, Field.STATUS, Field.STATUS_VALUES)),
     LATEST("줄마다 붙이기", "그룹별 최신 1건", "기준 칼럼마다 순서 칼럼이 가장 큰(최신) 행 하나만 봅니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.ORDER)),
     TOP_PER_GROUP("줄마다 붙이기", "그룹별 최신 3건", "기준 칼럼마다 순서 칼럼이 큰(최신) 순으로 3건씩 봅니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.ORDER)),
     GROUP_MAX_ROW("줄마다 붙이기", "그룹별 값이 가장 큰 행", "기준 칼럼마다 값 칼럼이 가장 큰 행을 하나씩 봅니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.VALUE)),
-    JOIN_LOOKUP("두 테이블", "다른 테이블 칼럼 붙이기 (조인)", "기준 칼럼으로 다른 테이블을 이어 그 테이블의 칼럼을 옆에 붙입니다. 짝이 없어도 줄은 남습니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
+    JOIN_LOOKUP("두 테이블", "다른 테이블 칼럼 붙이기 (조인)", "기준 칼럼으로 다른 테이블을 이어 그 테이블의 칼럼을 옆에 붙입니다. 매칭되지 않아도 줄은 남습니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
     JOIN_INNER("두 테이블", "두 테이블 모두에 있는 것만 (INNER JOIN)", "기준 칼럼이 두 테이블에 모두 있는 행만, 다른 테이블 칼럼을 옆에 붙여 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
     FULL_JOIN("두 테이블", "양쪽 다 보기 (FULL OUTER JOIN)", "기준 칼럼을 두 테이블에서 나란히 놓아, 한쪽에만 있는 것은 반대쪽이 비어 보이게 합니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
-    EXISTS("두 테이블", "있는지 확인 (EXISTS)", "다른 테이블에 짝이 있는 행만 봅니다. 짝이 여러 개여도 한 번만 나옵니다(JOIN 과 달리 늘어나지 않음).", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
-    NOT_EXISTS("두 테이블", "없는 것 찾기 (NOT EXISTS)", "다른 테이블에 짝이 없는 행만 봅니다. NOT IN 과 달리 NULL 이 있어도 맞게 나옵니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
+    EXISTS("두 테이블", "있는지 확인 (EXISTS)", "다른 테이블에 매칭되는 행이 있는 것만 봅니다. 매칭되는 행이 여러 개여도 한 번만 나옵니다(JOIN 과 달리 늘어나지 않음).", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
+    NOT_EXISTS("두 테이블", "없는 것 찾기 (NOT EXISTS)", "다른 테이블에 매칭되는 행이 없는 것만 봅니다. NOT IN 과 달리 NULL 이 있어도 맞게 나옵니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
     IN_SUBQUERY("두 테이블", "다른 테이블에 있는 값만 (IN 서브쿼리)", "기준 칼럼 값이 다른 테이블에도 있는 행을 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
     JOIN_COUNT("두 테이블", "다른 테이블 건수 붙이기", "줄마다 다른 테이블에 같은 기준 칼럼을 가진 행이 몇 건인지 붙입니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
     COMPARE_VALUES("두 테이블", "두 테이블 값이 다른 행", "기준 칼럼이 같은데 고른 칼럼 값이 서로 다른 행을 나란히 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
     DIFF("두 테이블", "두 테이블 차이 비교", "두 테이블의 기준 칼럼 값 중 한쪽에만 있는 것을 봅니다(이관 · 백업 비교).", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
-    SET_MINUS("두 테이블", "집합: 이 테이블에만 있는 값 (MINUS)", "고른 칼럼 값 묶음 중 이 테이블에는 있고 다른 테이블에는 없는 것을 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
-    SET_INTERSECT("두 테이블", "집합: 두 테이블에 모두 있는 값 (INTERSECT)", "고른 칼럼 값 묶음 중 두 테이블에 모두 있는 것을 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
+    SET_MINUS("두 테이블", "집합: 이 테이블에만 있는 값 (MINUS)", "고른 칼럼 값 조합 중 이 테이블에는 있고 다른 테이블에는 없는 것을 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
+    SET_INTERSECT("두 테이블", "집합: 두 테이블에 모두 있는 값 (INTERSECT)", "고른 칼럼 값 조합 중 두 테이블에 모두 있는 것을 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
     SET_UNION("두 테이블", "집합: 겹치는 것 빼고 합치기 (UNION)", "두 테이블의 고른 칼럼을 합치되 같은 값은 한 번만 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
-    UNION_ALL("두 테이블", "집합: 그대로 이어 붙이기 (UNION ALL)", "두 테이블의 같은 칼럼을 위아래로 이어 봅니다(어느 테이블인지 칸이 붙습니다).", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
+    UNION_ALL("두 테이블", "집합: 그대로 이어 붙이기 (UNION ALL)", "두 테이블의 같은 칼럼을 위아래로 이어 봅니다(어느 테이블인지 칼럼이 붙습니다).", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
     COUNT_COMPARE("두 테이블", "두 테이블 건수 비교", "두 테이블의 전체 건수를 나란히 봅니다.", EnumSet.of(Field.TABLE, Field.TABLE2)),
     HIERARCHY("계층", "계층 (부모-자식) 조회", "메뉴 · 조직 · 부품 구성처럼 부모를 가리키는 칼럼으로 위에서 아래로 펼칩니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.PARENT)),
     PARENT_COLS("계층", "부모 행의 칼럼 붙이기 (셀프 조인)", "같은 테이블에서 부모 행을 찾아 그 칼럼을 옆에 붙입니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.PARENT, Field.COLS)),
     LEAF("계층", "자식이 없는 행 (맨 끝)", "자기를 부모로 둔 행이 하나도 없는 행을 봅니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.PARENT)),
     ORPHAN("계층", "부모가 없는 행 (끊긴 것)", "부모 ID 가 적혀 있는데 그 부모 행이 없는 행을 봅니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.PARENT)),
     CHILD_COUNT("계층", "자식 수 붙이기", "줄마다 자기를 부모로 둔 행이 몇 건인지 붙입니다.", EnumSet.of(Field.TABLE, Field.KEYS, Field.PARENT)),
-    INSERT_ROW("고치기", "한 줄 넣기 (INSERT)", "고른 칼럼에 값을 넣는 INSERT 문을 만듭니다(값은 값 자리).", EnumSet.of(Field.TABLE, Field.COLS)),
-    UPDATE_ROW("고치기", "조건으로 수정 (UPDATE)", "찾을 칼럼이 맞는 행의 칼럼을 고칩니다(값은 값 자리).", EnumSet.of(Field.TABLE, Field.KEYS, Field.COLS)),
-    UPDATE_STATUS("고치기", "상태 바꾸기 (UPDATE)", "찾을 칼럼이 맞는 행의 한 칼럼만 바꿉니다(값은 값 자리).", EnumSet.of(Field.TABLE, Field.KEYS, Field.STATUS)),
-    UPDATE_NULL("고치기", "빈 값 채우기 (UPDATE)", "고른 칼럼이 비어 있는 행만 값을 채웁니다(값은 값 자리).", EnumSet.of(Field.TABLE, Field.COLS)),
-    UPDATE_FROM("고치기", "다른 테이블 값으로 수정", "기준 칼럼이 같은 다른 테이블의 값으로 칼럼을 고칩니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
-    UPSERT("고치기", "있으면 수정, 없으면 넣기", "기준 칼럼으로 찾아 있으면 UPDATE, 없으면 INSERT 합니다(Oracle MERGE, PostgreSQL ON CONFLICT, MySQL ON DUPLICATE KEY).", EnumSet.of(Field.TABLE, Field.KEYS, Field.COLS)),
-    INSERT_MISSING("고치기", "다른 테이블에서 없는 것만 넣기", "다른 테이블의 행 중 이 테이블에 아직 없는 것만 넣습니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
-    INSERT_COPY("고치기", "다른 테이블에서 옮겨 넣기 (INSERT SELECT)", "다른 테이블의 고른 칼럼을 통째로 이 테이블에 넣습니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
-    DELETE_ROW("고치기", "조건으로 삭제 (DELETE)", "찾을 칼럼이 맞는 행을 지웁니다(값은 값 자리).", EnumSet.of(Field.TABLE, Field.KEYS)),
-    DELETE_OLD("고치기", "오래된 행 지우기", "날짜 칼럼이 기준일보다 앞선 행을 지웁니다(기준일은 값 자리).", EnumSet.of(Field.TABLE, Field.ORDER)),
-    DELETE_DUP("고치기", "중복 지우기 (하나만 남김)", "기준 칼럼이 같은 행 중 순서 칼럼이 가장 큰 하나만 남기고 지웁니다. 먼저 「중복 행 전체 보기」 로 확인하세요.", EnumSet.of(Field.TABLE, Field.KEYS, Field.ORDER)),
-    DELETE_NOT_IN("고치기", "다른 테이블에 없는 행 지우기", "기준 칼럼이 다른 테이블에 없는 행을 지웁니다. 먼저 「없는 것 찾기」 로 확인하세요.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
-    BACKUP("고치기", "백업 테이블 만들기", "고치거나 지우기 전에 테이블을 통째로 _BAK 테이블로 복사해 둡니다.", EnumSet.of(Field.TABLE)),
-    COPY_STRUCT("고치기", "빈 테이블로 복사 (구조만)", "칼럼 구조만 같은 빈 테이블을 _COPY 이름으로 만듭니다.", EnumSet.of(Field.TABLE)),
-    ADD_INDEX("고치기", "인덱스 만들기", "자주 찾는 칼럼에 인덱스를 만듭니다.", EnumSet.of(Field.TABLE, Field.KEYS));
+    INSERT_ROW("데이터 변경", "한 줄 넣기 (INSERT)", "고른 칼럼에 값을 넣는 INSERT 문을 만듭니다(값은 바인드 변수).", EnumSet.of(Field.TABLE, Field.COLS)),
+    UPDATE_ROW("데이터 변경", "조건으로 수정 (UPDATE)", "찾을 칼럼이 맞는 행의 칼럼을 수정합니다(값은 바인드 변수).", EnumSet.of(Field.TABLE, Field.KEYS, Field.COLS)),
+    UPDATE_STATUS("데이터 변경", "상태 바꾸기 (UPDATE)", "찾을 칼럼이 맞는 행의 한 칼럼만 바꿉니다(값은 바인드 변수).", EnumSet.of(Field.TABLE, Field.KEYS, Field.STATUS)),
+    UPDATE_NULL("데이터 변경", "빈 값 채우기 (UPDATE)", "고른 칼럼이 비어 있는 행만 값을 채웁니다(값은 바인드 변수).", EnumSet.of(Field.TABLE, Field.COLS)),
+    UPDATE_FROM("데이터 변경", "다른 테이블 값으로 수정", "기준 칼럼이 같은 다른 테이블의 값으로 칼럼을 수정합니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
+    UPSERT("데이터 변경", "있으면 수정, 없으면 넣기", "기준 칼럼으로 찾아 있으면 UPDATE, 없으면 INSERT 합니다(Oracle MERGE, PostgreSQL ON CONFLICT, MySQL ON DUPLICATE KEY).", EnumSet.of(Field.TABLE, Field.KEYS, Field.COLS)),
+    INSERT_MISSING("데이터 변경", "다른 테이블에서 없는 것만 넣기", "다른 테이블의 행 중 이 테이블에 아직 없는 것만 넣습니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS, Field.COLS)),
+    INSERT_COPY("데이터 변경", "다른 테이블에서 옮겨 넣기 (INSERT SELECT)", "다른 테이블의 고른 칼럼을 통째로 이 테이블에 넣습니다.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.COLS)),
+    DELETE_ROW("데이터 변경", "조건으로 삭제 (DELETE)", "찾을 칼럼이 맞는 행을 지웁니다(값은 바인드 변수).", EnumSet.of(Field.TABLE, Field.KEYS)),
+    DELETE_OLD("데이터 변경", "오래된 행 지우기", "날짜 칼럼이 기준일보다 앞선 행을 지웁니다(기준일은 바인드 변수).", EnumSet.of(Field.TABLE, Field.ORDER)),
+    DELETE_DUP("데이터 변경", "중복 지우기 (하나만 남김)", "기준 칼럼이 같은 행 중 순서 칼럼이 가장 큰 하나만 남기고 지웁니다. 먼저 「중복 행 전체 보기」 로 확인하세요.", EnumSet.of(Field.TABLE, Field.KEYS, Field.ORDER)),
+    DELETE_NOT_IN("데이터 변경", "다른 테이블에 없는 행 지우기", "기준 칼럼이 다른 테이블에 없는 행을 지웁니다. 먼저 「없는 것 찾기」 로 확인하세요.", EnumSet.of(Field.TABLE, Field.TABLE2, Field.KEYS)),
+    BACKUP("데이터 변경", "백업 테이블 만들기", "수정하거나 삭제하기 전에 테이블을 통째로 _BAK 테이블로 복사해 둡니다.", EnumSet.of(Field.TABLE)),
+    COPY_STRUCT("데이터 변경", "빈 테이블로 복사 (구조만)", "칼럼 구조만 같은 빈 테이블을 _COPY 이름으로 만듭니다.", EnumSet.of(Field.TABLE)),
+    ADD_INDEX("데이터 변경", "인덱스 만들기", "자주 찾는 칼럼에 인덱스를 만듭니다.", EnumSet.of(Field.TABLE, Field.KEYS));
 
     /** 목록에서 비슷한 일끼리 모아 보이는 갈래 이름. 같은 갈래는 붙여 적는다. */
     public final String group;
@@ -141,24 +141,24 @@ public final class Patterns {
       case HIERARCHY -> f == Field.KEYS ? "자기 ID 칼럼 (예: MENU_ID)" : f == Field.PARENT ? "부모 ID 칼럼 (예: PARENT_MENU_ID)" : null;
       case LATEST -> f == Field.KEYS ? "이 값마다 1건 (예: CUST_ID)" : f == Field.ORDER ? "최신을 가를 칼럼 (예: REG_DT)" : null;
       case DUPLICATE_ROWS -> f == Field.ORDER ? "남길 행을 가를 칼럼 (큰 것 = RN 1)" : null;
-      case EXISTS, NOT_EXISTS -> f == Field.TABLE2 ? "짝을 찾을 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼" : null;
+      case EXISTS, NOT_EXISTS -> f == Field.TABLE2 ? "매칭할 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼" : null;
       case DIFF -> f == Field.TABLE2 ? "비교할 테이블 (예: 백업 테이블)" : f == Field.KEYS ? "비교할 칼럼 (두 테이블에 같은 이름)" : null;
       case UPSERT -> f == Field.KEYS ? "찾을 칼럼 (PK)" : f == Field.COLS ? "넣을 · 고칠 칼럼" : null;
-      case PIVOT -> f == Field.GROUP ? "줄로 둘 칼럼" : f == Field.STATUS ? "칸으로 펼칠 칼럼" : f == Field.STATUS_VALUES ? "칸이 될 값들 (쉼표로)" : f == Field.VALUE ? "더할 값 칼럼" : null;
+      case PIVOT -> f == Field.GROUP ? "줄로 둘 칼럼" : f == Field.STATUS ? "칼럼으로 펼칠 칼럼" : f == Field.STATUS_VALUES ? "칼럼이 될 값들 (쉼표로)" : f == Field.VALUE ? "더할 값 칼럼" : null;
       case RANK -> f == Field.VALUE ? "순위 · 누적할 값 칼럼" : f == Field.ORDER ? "누적 순서 칼럼 (예: 날짜)" : null;
-      case CTE, COUNT_BY, RATIO, HAVING_MIN -> f == Field.GROUP ? "묶을 칼럼" : null;
+      case CTE, COUNT_BY, RATIO, HAVING_MIN -> f == Field.GROUP ? "그룹핑할 칼럼" : null;
       case DISTINCT, COUNT_DISTINCT -> f == Field.COLS ? "볼 칼럼" : null;
-      case KEYWORD -> f == Field.COLS ? "찾아볼 칼럼 (글자 칼럼)" : null;
-      case TRIM_CHECK -> f == Field.COLS ? "살펴볼 칼럼 (글자 칼럼)" : null;
+      case KEYWORD -> f == Field.COLS ? "찾아볼 칼럼 (문자 칼럼)" : null;
+      case TRIM_CHECK -> f == Field.COLS ? "살펴볼 칼럼 (문자 칼럼)" : null;
       case IN_LIST, NOT_IN_LIST, STATUS_ROW, CASE_LABEL -> f == Field.STATUS ? "값을 볼 칼럼" : f == Field.STATUS_VALUES ? "값들 (쉼표로)" : null;
       case RANGE -> f == Field.VALUE ? "범위를 볼 칼럼" : null;
       case TODAY, RECENT_DAYS, THIS_MONTH, DELETE_OLD -> f == Field.ORDER ? "날짜 칼럼 (예: REG_DT)" : null;
       case DAILY, YEARLY -> f == Field.ORDER ? "날짜 칼럼 (예: REG_DT)" : f == Field.VALUE ? "더할 값 칼럼 (비워도 됨)" : null;
-      case ROLLUP -> f == Field.GROUP ? "묶을 칼럼 (여러 개면 앞 칼럼마다 소계)" : f == Field.VALUE ? "더할 값 칼럼 (금액 · 수량)" : null;
-      case FIRST_LAST -> f == Field.GROUP ? "묶을 칼럼" : f == Field.ORDER ? "날짜 칼럼 (예: REG_DT)" : null;
-      case KEEP_LAST -> f == Field.GROUP ? "묶을 칼럼" : f == Field.VALUE ? "보여 줄 값 칼럼" : f == Field.ORDER ? "최신을 가를 칼럼 (예: REG_DT)" : null;
+      case ROLLUP -> f == Field.GROUP ? "그룹핑할 칼럼 (여러 개면 앞 칼럼마다 소계)" : f == Field.VALUE ? "더할 값 칼럼 (금액 · 수량)" : null;
+      case FIRST_LAST -> f == Field.GROUP ? "그룹핑할 칼럼" : f == Field.ORDER ? "날짜 칼럼 (예: REG_DT)" : null;
+      case KEEP_LAST -> f == Field.GROUP ? "그룹핑할 칼럼" : f == Field.VALUE ? "보여 줄 값 칼럼" : f == Field.ORDER ? "최신을 가를 칼럼 (예: REG_DT)" : null;
       case MAX_ROW, ABOVE_AVG, NTILE -> f == Field.VALUE ? "값 칼럼 (금액 · 수량)" : null;
-      case LENGTHS -> f == Field.VALUE ? "글자 칼럼" : null;
+      case LENGTHS -> f == Field.VALUE ? "문자 칼럼" : null;
       case GAP -> f == Field.VALUE ? "번호 칼럼 (예: SEQ)" : null;
       case GROUP_MAX_ROW -> f == Field.KEYS ? "이 값마다 1건 (예: CUST_ID)" : f == Field.VALUE ? "가장 큰 것을 가를 값 칼럼" : null;
       case ROW_NUM -> f == Field.ORDER ? "번호를 매길 순서 칼럼" : null;
@@ -168,12 +168,12 @@ public final class Patterns {
       case NEXT_ROW -> f == Field.VALUE ? "다음 줄에서 가져올 값 칼럼" : f == Field.ORDER ? "순서 칼럼 (예: 날짜)" : null;
       case MOVING_AVG -> f == Field.VALUE ? "평균 낼 값 칼럼" : f == Field.ORDER ? "순서 칼럼 (예: 날짜)" : null;
       case JOIN_INNER -> f == Field.TABLE2 ? "붙일 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼" : f == Field.COLS ? "붙일 테이블에서 가져올 칼럼" : null;
-      case FULL_JOIN, IN_SUBQUERY -> f == Field.TABLE2 ? "견줄 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼" : null;
+      case FULL_JOIN, IN_SUBQUERY -> f == Field.TABLE2 ? "비교할 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼" : null;
       case JOIN_COUNT -> f == Field.TABLE2 ? "건수를 셀 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼" : null;
-      case COMPARE_VALUES -> f == Field.TABLE2 ? "견줄 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼 (PK)" : f == Field.COLS ? "값을 견줄 칼럼 (두 테이블에 같은 이름)" : null;
-      case SET_MINUS, SET_INTERSECT, SET_UNION -> f == Field.TABLE2 ? "견줄 테이블" : f == Field.COLS ? "견줄 칼럼 (두 테이블에 같은 이름)" : null;
+      case COMPARE_VALUES -> f == Field.TABLE2 ? "비교할 테이블" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼 (PK)" : f == Field.COLS ? "값을 비교할 칼럼 (두 테이블에 같은 이름)" : null;
+      case SET_MINUS, SET_INTERSECT, SET_UNION -> f == Field.TABLE2 ? "비교할 테이블" : f == Field.COLS ? "비교할 칼럼 (두 테이블에 같은 이름)" : null;
       case UNION_ALL -> f == Field.TABLE2 ? "이어 붙일 테이블" : f == Field.COLS ? "볼 칼럼 (두 테이블에 같은 이름)" : null;
-      case COUNT_COMPARE -> f == Field.TABLE2 ? "견줄 테이블" : null;
+      case COUNT_COMPARE -> f == Field.TABLE2 ? "비교할 테이블" : null;
       case PARENT_COLS -> f == Field.KEYS ? "자기 ID 칼럼" : f == Field.COLS ? "부모 행에서 가져올 칼럼" : null;
       case LEAF, ORPHAN, CHILD_COUNT -> f == Field.KEYS ? "자기 ID 칼럼" : null;
       case UPDATE_NULL -> f == Field.COLS ? "채울 칼럼" : null;
@@ -184,13 +184,13 @@ public final class Patterns {
       case LIST -> f == Field.COLS ? "볼 칼럼" : f == Field.ORDER ? "정렬할 칼럼 (큰 것이 위)" : null;
       case PERIOD -> f == Field.ORDER ? "날짜 칼럼 (예: REG_DT)" : null;
       case TOP_N, PAGING -> f == Field.ORDER ? "정렬할 칼럼 (큰 것이 위)" : null;
-      case SUM_BY -> f == Field.GROUP ? "묶을 칼럼" : f == Field.VALUE ? "더할 값 칼럼 (금액 · 수량)" : null;
+      case SUM_BY -> f == Field.GROUP ? "그룹핑할 칼럼" : f == Field.VALUE ? "더할 값 칼럼 (금액 · 수량)" : null;
       case MONTHLY -> f == Field.ORDER ? "날짜 칼럼 (예: REG_DT)" : f == Field.VALUE ? "더할 값 칼럼 (비워도 됨)" : null;
       case MIN_MAX -> f == Field.VALUE ? "훑어볼 칼럼" : null;
       case NULL_ROWS, NULL_COUNT -> f == Field.COLS ? "빈 값을 볼 칼럼" : null;
       case TOP_PER_GROUP -> f == Field.KEYS ? "이 값마다 3건 (예: CUST_ID)" : f == Field.ORDER ? "최신을 가를 칼럼 (예: REG_DT)" : null;
       case PREV_DIFF -> f == Field.VALUE ? "차이를 볼 값 칼럼" : f == Field.ORDER ? "순서 칼럼 (예: 날짜)" : null;
-      case LIST_AGG -> f == Field.GROUP ? "묶을 칼럼" : f == Field.VALUE ? "이어 붙일 칼럼" : null;
+      case LIST_AGG -> f == Field.GROUP ? "그룹핑할 칼럼" : f == Field.VALUE ? "이어 붙일 칼럼" : null;
       case JOIN_LOOKUP -> f == Field.TABLE2 ? "붙일 테이블 (예: 코드 · 고객 테이블)" : f == Field.KEYS ? "두 테이블에 같은 이름으로 있는 칼럼" : f == Field.COLS ? "붙일 테이블에서 가져올 칼럼" : null;
       case INSERT_ROW -> f == Field.COLS ? "넣을 칼럼" : null;
       case UPDATE_ROW -> f == Field.KEYS ? "찾을 칼럼 (PK)" : f == Field.COLS ? "고칠 칼럼" : null;
@@ -220,7 +220,7 @@ public final class Patterns {
 
   /** 칼럼의 형 갈래. ANY 는 가리지 않거나 알 수 없음. */
   public enum Type {
-    ANY(""), DATE("날짜"), NUMBER("숫자"), TEXT("글자");
+    ANY(""), DATE("날짜"), NUMBER("숫자"), TEXT("문자");
 
     final String label;
 
@@ -281,11 +281,11 @@ public final class Patterns {
         if (from != From.SECOND && !types1.isEmpty() && type1 == null) out.add(label + " 의 " + raw + " 는 " + f.table() + " 에 없는 칼럼입니다.");
         if (from != From.FIRST && !types2.isEmpty() && type2 == null) out.add(label + " 의 " + raw + " 는 " + f.table2() + " 에 없는 칼럼입니다.");
         if (from == From.BOTH && type1 != null && type2 != null && typeOf(type1) != typeOf(type2)) {
-          out.add(raw + " 의 형이 두 테이블에서 다릅니다(" + f.table() + ": " + type1 + ", " + f.table2() + ": " + type2 + "). 그대로는 견줄 수 없을 수 있습니다.");
+          out.add(raw + " 의 타입이 두 테이블에서 다릅니다(" + f.table() + ": " + type1 + ", " + f.table2() + ": " + type2 + "). 그대로는 비교할 수 없을 수 있습니다.");
         }
         String type = from == From.SECOND ? type2 : type1;
         if (need != Type.ANY && type != null && typeOf(type) != Type.ANY && typeOf(type) != need) {
-          out.add(label + " 의 " + raw + " 는 " + need.label + " 형이 아닙니다(" + type + "). 이 문장은 " + need.label + " 형 칼럼에 맞춰져 있어 그대로는 오류가 나거나 결과가 다를 수 있습니다.");
+          out.add(label + " 의 " + raw + " 는 " + need.label + " 타입이 아닙니다(" + type + "). 이 문장은 " + need.label + " 타입 칼럼에 맞춰져 있어 그대로는 오류가 나거나 결과가 다를 수 있습니다.");
         }
       }
     }
@@ -355,7 +355,7 @@ public final class Patterns {
   }
 
   private static String body(Kind k, Fill f) {
-    if (!missing(k, f).isEmpty()) throw new IllegalArgumentException("채울 칸이 남았습니다.");
+    if (!missing(k, f).isEmpty()) throw new IllegalArgumentException("채울 필드가 남았습니다.");
     DbKind db = f.kind();
     String t = name(db, f.table());
     String a = Names.alias(SqlParts.simpleName(f.table()));
@@ -388,10 +388,10 @@ public final class Patterns {
       case LATEST -> "-- 그룹별 최신 1건: " + String.join(", ", keys) + " 마다 " + order + " 가 가장 큰 행\n"
           + "WITH ranked AS (\n    SELECT\n           " + a + ".*\n         , ROW_NUMBER() OVER (PARTITION BY " + String.join(", ", ak) + " ORDER BY " + a + "." + order + " DESC) AS RN\n"
           + "      FROM " + t + " " + a + "\n)\nSELECT\n       r.*\n  FROM ranked r\n WHERE r.RN = 1";
-      case EXISTS, NOT_EXISTS -> "-- " + (k == Kind.EXISTS ? "짝이 있는 행: " : "짝이 없는 행: ") + f.table2() + " 에 같은 " + String.join(", ", keys) + " 가 " + (k == Kind.EXISTS ? "있는" : "없는") + " " + f.table() + "\n"
+      case EXISTS, NOT_EXISTS -> "-- " + (k == Kind.EXISTS ? "매칭되는 행: " : "매칭되지 않는 행: ") + f.table2() + " 에 같은 " + String.join(", ", keys) + " 가 " + (k == Kind.EXISTS ? "있는" : "없는") + " " + f.table() + "\n"
           + "SELECT\n       " + a + ".*\n  FROM " + t + " " + a + "\n WHERE " + (k == Kind.EXISTS ? "EXISTS" : "NOT EXISTS") + " (\n        SELECT 1\n          FROM " + t2 + " " + b + "\n"
           + matchLines(keys, b, a, "         WHERE ", "           AND ") + "       )";
-      case CTE -> "-- WITH 로 나눠 쓰기: base(거를 행) → summary(묶기) → 마지막 SELECT\n"
+      case CTE -> "-- WITH 로 나눠 쓰기: base(거를 행) → summary(그룹핑) → 마지막 SELECT\n"
           + "WITH base AS (\n    SELECT\n           " + a + ".*\n      FROM " + t + " " + a + "\n     WHERE 1 = 1\n)\n"
           + ", summary AS (\n    SELECT\n           " + String.join("\n         , ", groups) + "\n         , COUNT(*) AS CNT\n      FROM base\n     GROUP BY\n           " + String.join("\n         , ", groups) + "\n)\n"
           + "SELECT\n       s.*\n  FROM summary s\n ORDER BY\n       s.CNT DESC";
@@ -401,7 +401,7 @@ public final class Patterns {
           + "     , RANK() OVER (ORDER BY " + a + "." + value + " DESC) AS RNK\n  FROM " + t + " " + a + "\n ORDER BY\n       " + a + "." + order;
       case DIFF -> {
         String minus = oracle ? "MINUS" : "EXCEPT";
-        yield "-- 두 테이블 차이: 한쪽에만 있는 " + String.join(", ", keys) + " (WHERE 칸 = 어느 테이블에만 있는지)\n"
+        yield "-- 두 테이블 차이: 한쪽에만 있는 " + String.join(", ", keys) + " (WHERE_ONLY 칼럼 = 어느 테이블에만 있는지)\n"
             + "SELECT\n       '" + bare(f.table()) + " 에만' AS WHERE_ONLY\n" + list(keys).replaceFirst("^       ", "     , ")
             + "  FROM (\n        SELECT " + String.join(", ", keys) + " FROM " + t + "\n        " + minus + "\n        SELECT " + String.join(", ", keys) + " FROM " + t2 + "\n       ) x\n"
             + "UNION ALL\nSELECT\n       '" + bare(f.table2()) + " 에만' AS WHERE_ONLY\n" + list(keys).replaceFirst("^       ", "     , ")
@@ -413,7 +413,7 @@ public final class Patterns {
           String then = value == null ? "1" : a + "." + value;
           items.add("SUM(CASE WHEN " + a + "." + name(db, f.status()) + " = " + QueryBuilder.quote(db, sv) + " THEN " + then + " ELSE 0 END) AS " + label(sv));
         }
-        yield "-- 세로 → 가로: " + group + " 마다 " + f.status() + " 값별 " + (value == null ? "건수" : value + " 합계") + "를 칸으로\n"
+        yield "-- 세로 → 가로: " + group + " 마다 " + f.status() + " 값별 " + (value == null ? "건수" : value + " 합계") + "를 칼럼으로\n"
             + "SELECT\n" + list(items) + "  FROM " + t + " " + a + "\n GROUP BY\n       " + groupBy + "\n ORDER BY\n       " + groupBy;
       }
       case UPSERT -> upsert(db, f, t, keys, cols(db, f.cols(), ""));
@@ -422,10 +422,10 @@ public final class Patterns {
       case PERIOD -> "-- 날짜 구간: 시작일 0시부터 끝일 하루 전체까지. 값은 YYYY-MM-DD\n"
           + "SELECT\n       " + a + ".*\n  FROM " + t + " " + a + "\n WHERE " + a + "." + order + " >= " + day(db, place(f, "FROM_DT"), false)
           + "\n   AND " + a + "." + order + " < " + day(db, place(f, "TO_DT"), true) + "\n ORDER BY\n       " + a + "." + order;
-      case TOP_N -> "-- 최신 " + TOP_ROWS + "건: " + order + " 큰 순으로 앞에서 " + TOP_ROWS + "건(숫자는 고쳐 쓰세요)" + (oracle ? ORACLE_12C : "") + "\n"
+      case TOP_N -> "-- 최신 " + TOP_ROWS + "건: " + order + " 큰 순으로 앞에서 " + TOP_ROWS + "건(숫자는 수정해 쓰세요)" + (oracle ? ORACLE_12C : "") + "\n"
           + "SELECT\n       " + a + ".*\n  FROM " + t + " " + a + "\n ORDER BY\n       " + a + "." + order + " DESC\n"
           + (oracle ? " FETCH FIRST " + TOP_ROWS + " ROWS ONLY" : " LIMIT " + TOP_ROWS);
-      case PAGING -> "-- 페이지 나누기: " + order + " 큰 순으로 놓고 건너뛸 건수(offset) 뒤부터 한 쪽 건수(limit)만" + (oracle ? ORACLE_12C : "") + "\n"
+      case PAGING -> "-- 페이지 나누기: " + order + " 큰 순으로 놓고 건너뛸 건수(offset) 뒤부터 페이지당 건수(limit)만" + (oracle ? ORACLE_12C : "") + "\n"
           + "SELECT\n       " + a + ".*\n  FROM " + t + " " + a + "\n ORDER BY\n       " + a + "." + order + " DESC\n"
           + (oracle ? "OFFSET " + place(f, "OFFSET") + " ROWS FETCH NEXT " + place(f, "LIMIT") + " ROWS ONLY" : " LIMIT " + place(f, "LIMIT") + " OFFSET " + place(f, "OFFSET"));
       case COUNT_BY -> "-- 그룹별 건수: " + group + " 값마다 몇 건인지\n"
@@ -450,7 +450,7 @@ public final class Patterns {
         for (String c : f.cols()) items.add("COUNT(*) - COUNT(" + a + "." + name(db, c) + ") AS " + bare(c) + "_EMPTY");
         yield "-- 칼럼별 빈 값 수: 전체 건수와 칼럼마다 NULL 인 건수\n" + "SELECT\n" + list(items) + "  FROM " + t + " " + a;
       }
-      case TOP_PER_GROUP -> "-- 그룹별 최신 " + GROUP_ROWS + "건: " + String.join(", ", keys) + " 마다 " + order + " 큰 순으로 " + GROUP_ROWS + "건(숫자는 고쳐 쓰세요)\n"
+      case TOP_PER_GROUP -> "-- 그룹별 최신 " + GROUP_ROWS + "건: " + String.join(", ", keys) + " 마다 " + order + " 큰 순으로 " + GROUP_ROWS + "건(숫자는 수정해 쓰세요)\n"
           + "WITH ranked AS (\n    SELECT\n           " + a + ".*\n         , ROW_NUMBER() OVER (PARTITION BY " + String.join(", ", ak) + " ORDER BY " + a + "." + order + " DESC) AS RN\n"
           + "      FROM " + t + " " + a + "\n)\nSELECT\n       r.*\n  FROM ranked r\n WHERE r.RN <= " + GROUP_ROWS + "\n ORDER BY\n" + list(prefix(keys, "r.")) + "     , r.RN";
       case PREV_DIFF -> "-- 앞 줄과 차이: " + order + " 순서로 바로 앞 줄의 " + value + " 와 그 차이\n"
@@ -462,7 +462,7 @@ public final class Patterns {
         String joined = oracle ? "LISTAGG(" + v + ", ', ') WITHIN GROUP (ORDER BY " + v + ")"
             : db == DbKind.MYSQL ? "GROUP_CONCAT(" + v + " ORDER BY " + v + " SEPARATOR ', ')"
             : "STRING_AGG(CAST(" + v + " AS VARCHAR), ', ' ORDER BY " + v + ")";
-        yield "-- 한 칸에 합치기: " + group + " 값마다 " + value + " 를 쉼표로 이어 한 칸에\n"
+        yield "-- 한 칼럼에 합치기: " + group + " 값마다 " + value + " 를 쉼표로 이어 한 칼럼에\n"
             + select(ag, joined + " AS " + bare(value) + "_LIST") + "  FROM " + t + " " + a + "\n GROUP BY\n       " + groupBy;
       }
       case JOIN_LOOKUP -> join(db, f, t, a, t2, b, keys, true);
@@ -487,10 +487,10 @@ public final class Patterns {
             + "INSERT INTO " + t + " (" + String.join(", ", all) + ")\nSELECT\n" + list(prefix(all, b + ".")) + "  FROM " + t2 + " " + b + "\n WHERE NOT EXISTS (\n        SELECT 1\n          FROM " + t + " " + a + "\n"
             + matchLines(keys, a, b, "         WHERE ", "           AND ") + "       )";
       }
-      case BACKUP -> "-- 백업 테이블: 고치기 전에 통째로 복사. 이미 있으면 이름을 바꾸세요\n"
+      case BACKUP -> "-- 백업 테이블: 수정하기 전에 통째로 복사. 이미 있으면 이름을 바꾸세요\n"
           + "CREATE TABLE " + name(db, f.table().strip().replace("\"", "") + BACKUP_SUFFIX) + " AS\nSELECT\n       *\n  FROM " + t;
       case COUNT_ALL -> "-- 전체 건수\n" + "SELECT\n       COUNT(*) AS CNT\n  FROM " + t + " " + a;
-      case SAMPLE -> "-- 아무거나 " + TOP_ROWS + "건: 정렬 없이 앞에서 " + TOP_ROWS + "건(숫자는 고쳐 쓰세요)\n" + rows + (oracle ? " WHERE ROWNUM <= " + TOP_ROWS : " LIMIT " + TOP_ROWS);
+      case SAMPLE -> "-- 아무거나 " + TOP_ROWS + "건: 정렬 없이 앞에서 " + TOP_ROWS + "건(숫자는 수정해 쓰세요)\n" + rows + (oracle ? " WHERE ROWNUM <= " + TOP_ROWS : " LIMIT " + TOP_ROWS);
       case DISTINCT -> "-- 서로 다른 값: " + String.join(", ", f.cols()) + " 를 겹치지 않게 한 번씩\n"
           + "SELECT DISTINCT\n" + list(ac) + "  FROM " + t + " " + a + "\n ORDER BY\n" + list(ac).stripTrailing();
       case COUNT_DISTINCT -> {
@@ -500,7 +500,7 @@ public final class Patterns {
       }
       case KEYWORD -> {
         String like = " LIKE " + concat(db, "'%'", place(f, "KEYWORD"), "'%'");
-        yield "-- 글자가 들어간 행: " + String.join(", ", f.cols()) + " 중 하나에라도 찾는 글자가 들어 있는 행\n"
+        yield "-- 문자열이 들어간 행: " + String.join(", ", f.cols()) + " 중 하나에라도 찾는 문자열이 들어 있는 행\n"
             + rows + " WHERE " + String.join(like + "\n    OR ", ac) + like;
       }
       case IN_LIST, NOT_IN_LIST -> {
@@ -514,7 +514,7 @@ public final class Patterns {
           + rows + " WHERE " + av + " BETWEEN " + place(f, "MIN_" + bare(value)) + " AND " + place(f, "MAX_" + bare(value)) + "\n ORDER BY\n       " + av;
       case TODAY -> "-- 오늘 들어온 행: " + order + " 가 오늘 0시부터 내일 0시 전까지\n"
           + rows + " WHERE " + ao + " >= " + today(db) + "\n   AND " + ao + " < " + addDays(db, 1) + "\n ORDER BY\n       " + ao + " DESC";
-      case RECENT_DAYS -> "-- 최근 " + RECENT_DAYS + "일: " + order + " 가 " + RECENT_DAYS + "일 전 0시부터 지금까지(숫자는 고쳐 쓰세요)\n"
+      case RECENT_DAYS -> "-- 최근 " + RECENT_DAYS + "일: " + order + " 가 " + RECENT_DAYS + "일 전 0시부터 지금까지(숫자는 수정해 쓰세요)\n"
           + rows + " WHERE " + ao + " >= " + addDays(db, -RECENT_DAYS) + "\n ORDER BY\n       " + ao + " DESC";
       case THIS_MONTH -> {
         String first = oracle ? "TRUNC(SYSDATE, 'MM')" : db == DbKind.MYSQL ? "DATE_FORMAT(CURDATE(), '%Y-%m-01')" : "DATE_TRUNC('month', CURRENT_DATE)";
@@ -522,9 +522,9 @@ public final class Patterns {
         yield "-- 이번 달: " + order + " 가 이번 달 1일 0시부터 다음 달 1일 0시 전까지\n"
             + rows + " WHERE " + ao + " >= " + first + "\n   AND " + ao + " < " + next + "\n ORDER BY\n       " + ao;
       }
-      case HAVING_MIN -> "-- N건 이상인 그룹: " + group + " 값마다 세어 기준 건수 이상인 것만\n"
+      case HAVING_MIN -> "-- N건 이상인 그룹: " + group + " 값마다 카운트해 기준 건수 이상인 것만\n"
           + select(ag, "COUNT(*) AS CNT") + "  FROM " + t + " " + a + "\n GROUP BY\n       " + groupBy + "\nHAVING COUNT(*) >= " + place(f, "MIN_CNT") + "\n ORDER BY\n       CNT DESC";
-      case ROLLUP -> "-- 소계 · 합계: " + group + " 값마다 건수 · " + value + " 합계. 묶을 칼럼이 빈 값으로 나오는 줄이 소계, 모두 빈 줄이 전체 합계\n"
+      case ROLLUP -> "-- 소계 · 합계: " + group + " 값마다 건수 · " + value + " 합계. 그룹핑할 칼럼이 빈 값으로 나오는 줄이 소계, 모두 빈 줄이 전체 합계\n"
           + select(ag, "COUNT(*) AS CNT\n     , SUM(" + av + ") AS SUM_" + bare(value)) + "  FROM " + t + " " + a + "\n GROUP BY\n       "
           + (db == DbKind.MYSQL ? groupBy + "\n  WITH ROLLUP" : "ROLLUP (" + by(ag) + ")");
       case FIRST_LAST -> "-- 그룹별 처음 · 마지막: " + group + " 값마다 가장 이른 · 가장 늦은 " + order + " 와 건수\n"
@@ -543,13 +543,13 @@ public final class Patterns {
           + rows + " WHERE " + av + " > (\n        SELECT AVG(x." + value + ")\n          FROM " + t + " x\n       )\n ORDER BY\n       " + av + " DESC";
       case LENGTHS -> {
         String len = (db == DbKind.MYSQL ? "CHAR_LENGTH(" : "LENGTH(") + av + ")";
-        yield "-- 글자 수 훑어보기: " + value + " 의 가장 짧은 · 가장 긴 · 평균 글자 수\n"
+        yield "-- 문자 길이 훑어보기: " + value + " 의 가장 짧은 · 가장 긴 · 평균 길이\n"
             + "SELECT\n" + list(List.of("MIN(" + len + ") AS MIN_LEN", "MAX(" + len + ") AS MAX_LEN", "ROUND(AVG(" + len + "), 1) AS AVG_LEN")) + "  FROM " + t + " " + a;
       }
       case TRIM_CHECK -> {
         List<String> tests = new ArrayList<>();
         for (String c : ac) tests.add(c + " <> TRIM(" + c + ")");
-        yield "-- 앞뒤 공백: " + String.join(", ", f.cols()) + " 값의 앞이나 뒤에 빈칸이 붙은 행\n" + rows + " WHERE " + String.join("\n    OR ", tests);
+        yield "-- 앞뒤 공백: " + String.join(", ", f.cols()) + " 값의 앞이나 뒤에 공백이 붙은 행\n" + rows + " WHERE " + String.join("\n    OR ", tests);
       }
       case GROUP_MAX_ROW -> "-- 그룹별 값이 가장 큰 행: " + String.join(", ", keys) + " 마다 " + value + " 가 가장 큰 행 하나\n"
           + "WITH ranked AS (\n    SELECT\n           " + a + ".*\n         , ROW_NUMBER() OVER (PARTITION BY " + by + " ORDER BY " + av + " DESC) AS RN\n"
@@ -570,16 +570,16 @@ public final class Patterns {
           + "  FROM " + t + " " + a + "\n ORDER BY\n" + list(ak) + "     , " + ao;
       case NEXT_ROW -> "-- 다음 줄 값: " + order + " 순서로 바로 다음 줄의 " + value + "(마지막 줄은 빈 값)\n"
           + "SELECT\n       " + a + ".*\n     , LEAD(" + av + ") OVER (ORDER BY " + ao + ") AS NEXT_" + bare(value) + "\n  FROM " + t + " " + a + "\n ORDER BY\n       " + ao;
-      case MOVING_AVG -> "-- 이동 평균: " + order + " 순서로 자기와 앞 " + MOVING_BEFORE + "줄의 " + value + " 평균(숫자는 고쳐 쓰세요)\n"
+      case MOVING_AVG -> "-- 이동 평균: " + order + " 순서로 자기와 앞 " + MOVING_BEFORE + "줄의 " + value + " 평균(숫자는 수정해 쓰세요)\n"
           + "SELECT\n       " + a + ".*\n     , ROUND(AVG(" + av + ") OVER (ORDER BY " + ao + " ROWS BETWEEN " + MOVING_BEFORE + " PRECEDING AND CURRENT ROW), 2) AS MOVE_AVG_" + bare(value) + "\n"
           + "  FROM " + t + " " + a + "\n ORDER BY\n       " + ao;
-      case NTILE -> "-- " + TILES + "등분: " + value + " 큰 순으로 " + TILES + "묶음. TILE = 1 이 가장 큰 묶음\n"
+      case NTILE -> "-- " + TILES + "등분: " + value + " 큰 순으로 " + TILES + "그룹. TILE = 1 이 가장 큰 그룹\n"
           + "SELECT\n       " + a + ".*\n     , NTILE(" + TILES + ") OVER (ORDER BY " + av + " DESC) AS TILE\n  FROM " + t + " " + a + "\n ORDER BY\n       " + av + " DESC";
       case GAP -> "-- 빠진 번호: " + value + " 가 이어지지 않는 구간(GAP_FROM 부터 GAP_TO 까지 없음)\n"
           + "WITH nxt AS (\n    SELECT\n           " + av + " AS NO\n         , LEAD(" + av + ") OVER (ORDER BY " + av + ") AS NEXT_NO\n      FROM " + t + " " + a + "\n)\n"
           + "SELECT\n       n.NO + 1 AS GAP_FROM\n     , n.NEXT_NO - 1 AS GAP_TO\n  FROM nxt n\n WHERE n.NEXT_NO - n.NO > 1\n ORDER BY\n       GAP_FROM";
       case CASE_LABEL -> {
-        StringBuilder sb = new StringBuilder("-- 코드 값에 이름 붙이기: THEN 뒤 글을 보여 줄 이름으로 고쳐 쓰세요\n" + "SELECT\n       " + a + ".*\n     , CASE " + a + "." + st + "\n");
+        StringBuilder sb = new StringBuilder("-- 코드 값에 이름 붙이기: THEN 뒤 문자열을 보여 줄 이름으로 수정해 쓰세요\n" + "SELECT\n       " + a + ".*\n     , CASE " + a + "." + st + "\n");
         for (String sv : f.statusValues()) sb.append("            WHEN ").append(QueryBuilder.quote(db, sv)).append(" THEN ").append(QueryBuilder.quote(db, sv)).append('\n');
         yield sb + "            ELSE '기타'\n       END AS " + bare(f.status()) + "_NM\n  FROM " + t + " " + a;
       }
@@ -595,7 +595,7 @@ public final class Patterns {
           items.add(b + "." + key + " AS " + bare(key) + "_B");
         }
         String on = match(keys, a, b).replace(" AND ", "\n   AND ");
-        String head = "-- 양쪽 다 보기: _A = " + f.table() + ", _B = " + f.table2() + ". 한쪽에만 있으면 반대쪽 칸이 비어 있습니다";
+        String head = "-- 양쪽 다 보기: _A = " + f.table() + ", _B = " + f.table2() + ". 한쪽에만 있으면 반대쪽 칼럼이 비어 있습니다";
         String left = "SELECT\n" + list(items) + "  FROM " + t + " " + a + "\n  LEFT OUTER JOIN " + t2 + " " + b + "\n    ON " + on;
         yield db == DbKind.MYSQL
             ? head + "(MySQL 은 FULL OUTER JOIN 이 없어 왼쪽 · 오른쪽 조인을 합칩니다)\n" + left + "\nUNION\n" + left.replace("  LEFT OUTER JOIN", " RIGHT OUTER JOIN")
@@ -666,7 +666,7 @@ public final class Patterns {
       }
       case UPDATE_STATUS -> "-- 상태 바꾸기: " + String.join(", ", keys) + " 가 맞는 행의 " + st + " 만. WHERE 를 지우면 모든 행이 바뀝니다\n"
           + "UPDATE " + t + "\n   SET " + st + " = " + place(f, st) + "\n WHERE " + String.join("\n   AND ", equalsPlace(f, keys));
-      case DELETE_OLD -> "-- 오래된 행 지우기: " + order + " 가 기준일(YYYY-MM-DD) 0시보다 앞선 행. 먼저 같은 WHERE 로 건수를 세어 보세요\n"
+      case DELETE_OLD -> "-- 오래된 행 지우기: " + order + " 가 기준일(YYYY-MM-DD) 0시보다 앞선 행. 먼저 같은 WHERE 로 건수를 카운트해 보세요\n"
           + "DELETE FROM " + t + "\n WHERE " + order + " < " + day(db, place(f, "BEFORE_DT"), false);
       case DELETE_NOT_IN -> "-- 다른 테이블에 없는 행 지우기: " + f.table2() + " 에 같은 " + String.join(", ", keys) + " 가 없는 " + f.table() + " 행. 먼저 백업하고 건수를 확인하세요\n"
           + "DELETE FROM " + t + "\n WHERE NOT EXISTS (\n        SELECT 1\n          FROM " + t2 + " " + b + "\n" + matchLines(keys, b, t, "         WHERE ", "           AND ") + "       )";
@@ -706,7 +706,7 @@ public final class Patterns {
     String period = db == DbKind.MYSQL ? "DATE_FORMAT(" + a + "." + order + ", '" + mysqlFormat + "')" : "TO_CHAR(" + a + "." + order + ", '" + oracleFormat + "')";
     List<String> items = new ArrayList<>(List.of(period + " AS " + alias, "COUNT(*) AS CNT"));
     if (value != null) items.add("SUM(" + a + "." + value + ") AS SUM_" + bare(value));
-    return "-- " + title + ": " + order + " 를 " + unit + "로 묶어 " + unit + "마다 건수" + (value == null ? "" : " · " + value + " 합계") + "\n"
+    return "-- " + title + ": " + order + " 를 " + unit + "로 그룹핑해 " + unit + "마다 건수" + (value == null ? "" : " · " + value + " 합계") + "\n"
         + "SELECT\n" + list(items) + "  FROM " + t + " " + a + "\n GROUP BY\n       " + period + "\n ORDER BY\n       " + alias;
   }
 
@@ -717,7 +717,7 @@ public final class Patterns {
     boolean old = db == DbKind.ORACLE && f.style() == QueryBuilder.JoinStyle.OLD;
     List<String> on = new ArrayList<>();
     for (String key : keys) on.add(a + "." + key + " = " + b + "." + key + (old && outer ? "(+)" : ""));
-    return "-- " + (outer ? "다른 테이블 칼럼 붙이기: " : "두 테이블 모두에 있는 것만: ") + f.table2() + " 를 " + String.join(", ", keys) + " 로 이어 칼럼을 옆에" + (outer ? "(짝이 없어도 줄은 남음)" : "(짝이 없는 줄은 빠짐)") + "\n"
+    return "-- " + (outer ? "다른 테이블 칼럼 붙이기: " : "두 테이블 모두에 있는 것만: ") + f.table2() + " 를 " + String.join(", ", keys) + " 로 이어 칼럼을 옆에" + (outer ? "(매칭되지 않아도 줄은 남음)" : "(매칭되지 않는 줄은 빠짐)") + "\n"
         + "SELECT\n" + list(items) + (old
             ? "  FROM " + t + " " + a + "\n     , " + t2 + " " + b + "\n WHERE " + String.join("\n   AND ", on)
             : "  FROM " + t + " " + a + "\n " + (outer ? " LEFT OUTER" : "INNER") + " JOIN " + t2 + " " + b + "\n    ON " + String.join("\n   AND ", on));
@@ -752,7 +752,7 @@ public final class Patterns {
   }
 
   private static String updateFrom(DbKind db, Fill f, String t, String a, String t2, String b, List<String> keys, List<String> cols) {
-    String head = "-- 다른 테이블 값으로 수정: " + String.join(", ", keys) + " 가 같은 " + f.table2() + " 의 값으로 " + String.join(", ", cols) + " 를 고침\n";
+    String head = "-- 다른 테이블 값으로 수정: " + String.join(", ", keys) + " 가 같은 " + f.table2() + " 의 값으로 " + String.join(", ", cols) + " 를 수정\n";
     List<String> set = new ArrayList<>();
     if (db == DbKind.POSTGRES) {
       for (String c : cols) set.add(c + " = " + b + "." + c);
