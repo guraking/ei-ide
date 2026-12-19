@@ -235,8 +235,17 @@ public final class DynamicSql {
     return (comma < 0 ? inside : inside.substring(0, comma)).trim();
   }
 
+  /** 실제 MyBatis 처럼 글과 태그 결과 사이를 띄어 잇는다(「(」 뒤 · 「)」 「,」 앞은 붙인다). */
   private void children(Node n, Map<String, Object> scope, StringBuilder out, int depth) {
-    for (Node c : n.children) node(c, scope, out, depth);
+    for (Node c : n.children) {
+      StringBuilder one = new StringBuilder();
+      node(c, scope, one, depth);
+      if (!out.isEmpty() && !one.isEmpty()) {
+        char last = out.charAt(out.length() - 1), first = one.charAt(0);
+        if (!Character.isWhitespace(last) && !Character.isWhitespace(first) && last != '(' && first != ')' && first != ',') out.append(' ');
+      }
+      out.append(one);
+    }
   }
 
   private void node(Node n, Map<String, Object> scope, StringBuilder out, int depth) {
@@ -380,12 +389,27 @@ public final class DynamicSql {
       StringBuilder one = new StringBuilder();
       children(n, inner, one, depth);
       if (one.toString().isBlank()) continue;
-      if (!first) body.append(sep).append(sep.equals(",") ? " " : "");
+      if (!first) body.append(between(sep));
       body.append(one.toString().trim());
       first = false;
       result.foreachItems++;
     }
-    out.append(n.attr("open") == null ? "" : n.attr("open")).append(body).append(n.attr("close") == null ? "" : n.attr("close"));
+    String open = n.attr("open") == null ? "" : n.attr("open"), close = n.attr("close") == null ? "" : n.attr("close");
+    out.append(open).append(glued(open, true) ? "" : " ").append(body).append(glued(close, false) ? "" : " ").append(close);
+  }
+
+  /** 실제 MyBatis 는 조각을 띄어 잇는다. 쉼표만 「, 」로, 빈 구분자는 한 칸, 나머지는 앞뒤 한 칸. */
+  private static String between(String sep) {
+    String t = sep.trim();
+    if (t.isEmpty()) return " ";
+    return t.equals(",") ? ", " : " " + t + " ";
+  }
+
+  /** open 이 「(」로 끝나거나 close 가 「)」로 시작하면 붙여 쓴다(IN (1, 2) 모양). 비었거나 이미 띄었으면 더 띄지 않는다. */
+  private static boolean glued(String edge, boolean open) {
+    if (edge.isEmpty()) return true;
+    char c = open ? edge.charAt(edge.length() - 1) : edge.charAt(0);
+    return Character.isWhitespace(c) || c == (open ? '(' : ')');
   }
 
   /** {index, item} 쌍. Map 은 키가 index, 값이 item. null 은 빈 목록. */

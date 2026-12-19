@@ -2,6 +2,7 @@ package ei.db.mybatis;
 
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -12,7 +13,7 @@ import java.util.function.Function;
 /**
  * MyBatis test · bind 식에 쓰이는 OGNL 의 작은 부분집합.
  * 이름(점 경로), null · true · false, 숫자, 문자열, 비교(== != &gt; &lt; &gt;= &lt;= 와 eq neq gt lt gte lte),
- * and · or(&amp;&amp; ||), !(not), +, 괄호,
+ * and · or(&amp;&amp; ||), !(not), + - * / %, 괄호(정수끼리 / 는 몫, 0 으로 나누면 읽지 못하는 식),
  * 메서드 size() isEmpty() length() toString() trim() equals(x) equalsIgnoreCase(x) contains(x) startsWith(x) endsWith(x),
  * 속성 size · length · empty(컬렉션 · Map · 문자열 · 배열), 정적 호출 @아무클래스@isEmpty · isNotEmpty · isBlank · isNotBlank(x).
  * 숫자와 빈 문자열을 견주면 OGNL 처럼 빈 문자열을 0 으로 본다.
@@ -138,10 +139,10 @@ public final class Ognl {
   }
 
   private Object additive() {
-    Object v = unary();
+    Object v = multiplicative();
     while (peekAny("+", "-")) {
       String op = tokens.get(p++);
-      Object r = unary();
+      Object r = multiplicative();
       BigDecimal a = number(v), b = number(r);
       if (op.equals("+") && (a == null || b == null || v instanceof String || r instanceof String)) {
         v = String.valueOf(v == null ? "" : v) + (r == null ? "" : r);
@@ -149,6 +150,24 @@ public final class Ognl {
         v = op.equals("+") ? a.add(b) : a.subtract(b);
       } else {
         v = null;
+      }
+    }
+    return v;
+  }
+
+  private Object multiplicative() {
+    Object v = unary();
+    while (peekAny("*", "/", "%")) {
+      String op = tokens.get(p++);
+      BigDecimal a = number(v), b = number(unary());
+      if (a == null || b == null) {
+        v = null;
+      } else if (op.equals("*")) {
+        v = a.multiply(b);
+      } else {
+        boolean integers = a.scale() <= 0 && b.scale() <= 0;
+        if (op.equals("%")) v = a.remainder(b);
+        else v = integers ? a.divideToIntegralValue(b) : a.divide(b, MathContext.DECIMAL64);
       }
     }
     return v;
@@ -404,7 +423,7 @@ public final class Ognl {
         if (List.of("==", "!=", "<=", ">=", "&&", "||").contains(two)) {
           out.add(two);
           i += 2;
-        } else if ("<>!().+-,@".indexOf(c) >= 0) {
+        } else if ("<>!().+-*/%,@".indexOf(c) >= 0) {
           out.add(String.valueOf(c));
           i++;
         } else {

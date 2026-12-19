@@ -130,6 +130,17 @@ public class MyBatisCheck {
     eq(ins.inlined().replaceAll("\\s+", " ").trim(), "INSERT INTO t (a, b) VALUES 1 UNION ALL , 2");
     eq(DynamicSql.paramNames(doc, doc.statement("insertMany")), List.of("rows"));
 
+    // foreach 조각은 실제 MyBatis 처럼 띄어 잇는다
+    MapperDoc sp = MapperDoc.parse("""
+        <mapper namespace="sp">
+          <select id="a">SELECT CASE<foreach collection="codes" item="c">WHEN X = #{c} THEN 0</foreach>END FROM T
+            WHERE<foreach collection="names" item="n" separator="OR">NM = #{n}</foreach>
+            AND ID IN<foreach collection="codes" item="c" open="(" separator="," close=")">#{c}</foreach>
+            <foreach collection="codes" item="c" open="AND" close="+0">#{c}</foreach></select>
+        </mapper>""");
+    eq(DynamicSql.resolve(sp, sp.statement("a"), new HashMap<>(Map.of("codes", List.of("a", "b"), "names", List.of("x", "y"))))
+           .inlined().replaceAll("\\s+", " ").trim(),
+       "SELECT CASE WHEN X = 'a' THEN 0 WHEN X = 'b' THEN 0 END FROM T WHERE NM = 'x' OR NM = 'y' AND ID IN ('a', 'b') AND 'a' 'b' +0");
     // OGNL
     Map<String, Object> o = new HashMap<>();
     o.put("a", 3L);
@@ -144,6 +155,18 @@ public class MyBatisCheck {
     eq(Ognl.test("a >", o::get), false);
     eq(Ognl.test("a ?? b", o::get), false);
     eq(Ognl.test("missing", o::get), false);
+    // 곱하기 · 나누기 · 나머지: 정수끼리 / 는 몫, 0 으로 나누면 읽지 못하는 식
+    eq(Ognl.test("a * 2 == 6 and a / 2 == 1 and a % 2 == 1 and 1 + a * 2 == 7", o::get), true);
+    eq(Ognl.test("a / 2.0 == 1.5 and (a + 1) % 2 == 0", o::get), true);
+    eq(Ognl.test("a / 0 == 0", o::get), false);
+    eq(Ognl.test("s * 2 == null", o::get), true);
+    boolean divideByZero = false;
+    try {
+      Ognl.evaluate("a % 0", o::get);
+    } catch (IllegalArgumentException e) {
+      divideByZero = true;
+    }
+    eq(divideByZero, true);
     eq(Ognl.names("productIds != null and productIds.size() > 0 and user.name != ''"),
        List.of("productIds", "productIds", "user.name"));
     // 인자 있는 메서드 · 속성 · 정적 호출
