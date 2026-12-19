@@ -75,7 +75,7 @@ final class MysqlExamples {
                  o.STATUS
                , o.CUST_ID
             WITH ROLLUP"""),
-      Map.entry("골라 묶기 (GROUPING SETS)",
+      Map.entry("골라 그룹핑 (GROUPING SETS)",
           """
           -- MySQL 에는 GROUPING SETS 가 없어 묶음마다 따로 집계해 UNION ALL 로 붙입니다
           SELECT
@@ -349,7 +349,7 @@ final class MysqlExamples {
             FROM t
            ORDER BY
                  t.SORT_KEY"""),
-      Map.entry("트리를 화면용 JSON 꼴 순서로 (부모 · 단계 · 끝 여부)",
+      Map.entry("트리를 화면용 JSON 형식 순서로 (부모 · 단계 · 끝 여부)",
           """
           WITH RECURSIVE t AS (
           SELECT
@@ -457,7 +457,7 @@ final class MysqlExamples {
                          g.DT
                    LIMIT 5
                  ) d"""),
-      Map.entry("대문자 · 소문자 · 첫 글자만 대문자",
+      Map.entry("대문자 · 소문자 · 첫 문자만 대문자",
           """
           -- MySQL 에는 INITCAP 이 없어 첫 글자만 대문자로 바꿉니다(낱말마다는 아님)
           SELECT
@@ -465,7 +465,7 @@ final class MysqlExamples {
                , LOWER(c.CUST_NAME) AS LOW
                , CONCAT(UPPER(LEFT(c.CUST_NAME, 1)), LOWER(SUBSTRING(c.CUST_NAME, 2))) AS CAP
             FROM CUSTOMER c"""),
-      Map.entry("쉼표 글자를 여러 줄로 나누기",
+      Map.entry("쉼표 구분 문자열을 여러 줄로 나누기",
           """
           -- 쉼표 수 + 1 만큼 번호 줄을 만들어 n 번째 조각을 꺼냅니다(조각 1000개까지)
           WITH RECURSIVE n (N) AS (
@@ -488,7 +488,7 @@ final class MysqlExamples {
                  x.N
                , CASE WHEN x.N = 3 THEN 10000 - FLOOR(10000 / 3) * 2 ELSE FLOOR(10000 / 3) END AS AMT
             FROM x"""),
-      Map.entry("다른 테이블 값으로 고치기",
+      Map.entry("다른 테이블 값으로 수정",
           """
           UPDATE ORDERS o
             JOIN CUSTOMER c
@@ -508,7 +508,7 @@ final class MysqlExamples {
                , 'NEW'
                , CURRENT_DATE
           )"""),
-      Map.entry("있으면 고치고 없으면 넣기 (MERGE)",
+      Map.entry("있으면 수정하고 없으면 넣기 (MERGE)",
           """
           -- MySQL 에는 MERGE 가 없어 INSERT … SELECT … ON DUPLICATE KEY UPDATE 로 씁니다(ORDER_ID 가 PK 여야 함)
           INSERT INTO ORDERS_BAK (ORDER_ID, CUST_ID, AMOUNT, STATUS, ORDER_DT)
@@ -521,7 +521,7 @@ final class MysqlExamples {
             FROM ORDERS o
               ON DUPLICATE KEY UPDATE
                  AMOUNT = VALUES(AMOUNT)"""),
-      Map.entry("다른 테이블 값으로 여러 칼럼 고치기 (MERGE)",
+      Map.entry("다른 테이블 값으로 여러 칼럼 수정 (MERGE)",
           """
           UPDATE ORDERS o
             JOIN ORDERS_BAK b
@@ -539,7 +539,7 @@ final class MysqlExamples {
                  ) s
               ON s.ITEM_ID = t.ITEM_ID
              SET t.LINE_NO = s.RN"""),
-      Map.entry("큰 테이블 나눠 고치기 (한 번에 1만 줄씩)",
+      Map.entry("큰 테이블 나눠 수정 (한 번에 1만 줄씩)",
           """
           -- 고친 줄이 0 이 될 때까지 되풀이해 실행합니다
           UPDATE IF_PART
@@ -547,14 +547,14 @@ final class MysqlExamples {
            WHERE STATUS = 'DONE'
              AND REG_DT < NOW() - INTERVAL 365 DAY
            LIMIT 10000"""),
-      Map.entry("백업 테이블 값으로 고친 칼럼 되돌리기",
+      Map.entry("백업 테이블 값으로 수정한 칼럼 되돌리기",
           """
           UPDATE ORDERS o
             JOIN ORDERS_BAK b
               ON b.ORDER_ID = o.ORDER_ID
              SET o.STATUS = b.STATUS
            WHERE NOT (b.STATUS <=> o.STATUS)"""),
-      Map.entry("칼럼 더하기 · 길이 늘리기",
+      Map.entry("칼럼 추가 · 길이 늘리기",
           """
           ALTER TABLE ORDERS ADD COLUMN DELIVERY_DT DATE
           ;
@@ -670,7 +670,7 @@ final class MysqlExamples {
              AND t.TABLE_TYPE = 'BASE TABLE'
            ORDER BY
                  t.TABLE_ROWS DESC"""),
-      Map.entry("뷰 · 펑션 소스에서 글자 찾기",
+      Map.entry("뷰 · 펑션 소스에서 문자열 찾기",
           """
           SELECT
                  r.ROUTINE_NAME AS NAME
@@ -724,7 +724,7 @@ final class MysqlExamples {
                , k.REFERENCED_TABLE_NAME
            ORDER BY
                  1, 2"""),
-      Map.entry("고유 · 검사 제약 목록 (조건 글 포함)",
+      Map.entry("고유 · 검사 제약 목록 (조건식 포함)",
           """
           SELECT
                  tc.CONSTRAINT_NAME
@@ -865,7 +865,7 @@ final class MysqlExamples {
              AND u.VIEW_NAME = :objectName
            ORDER BY
                  1, 2"""),
-      Map.entry("프로시저 · 펑션 인자 목록",
+      Map.entry("프로시저 · 펑션 파라미터 목록",
           """
           SELECT
                  p.SPECIFIC_NAME AS OBJECT_NAME
@@ -949,7 +949,7 @@ final class MysqlExamples {
             JOIN performance_schema.threads t
               ON t.THREAD_ID = l.THREAD_ID
            WHERE l.OBJECT_SCHEMA = DATABASE()"""),
-      Map.entry("SID 로 그 세션의 SQL 글 보기 (지금 · 바로 전)",
+      Map.entry("SID 로 그 세션의 SQL 텍스트 보기 (지금 · 바로 전)",
           """
           SELECT
                  p.ID AS PID
@@ -1076,7 +1076,7 @@ final class MysqlExamples {
                  o.*
             FROM ORDERS o
            WHERE o.STATUS = 'NEW'"""),
-      Map.entry("글자로 SQL_ID 찾기 (매퍼 SQL 이 캐시에 있나)",
+      Map.entry("문자열로 SQL_ID 찾기 (매퍼 SQL 이 캐시에 있나)",
           """
           SELECT
                  s.DIGEST AS QUERYID
@@ -1159,7 +1159,7 @@ final class MysqlExamples {
            WHERE s.DIGEST_TEXT LIKE CONCAT('%', :tableName, '%')
            ORDER BY
                  s.COUNT_STAR DESC"""),
-      Map.entry("바인드 없이 값을 박은 SQL (같은 꼴 여러 벌)",
+      Map.entry("바인드 없이 값을 박은 SQL (같은 형식 여러 개)",
           """
           -- DIGEST_TEXT 는 값을 ? 로 바꾼 꼴이라, 한 번만 돈 꼴이 많으면 값을 박은 SQL 일 수 있습니다
           SELECT
@@ -1180,7 +1180,7 @@ final class MysqlExamples {
             FROM PART p
            WHERE p.PART_NO <> TRIM(p.PART_NO)
               OR p.PART_NO REGEXP '[\\t\\r\\n]'"""),
-      Map.entry("JSON 칸에서 값 꺼내기",
+      Map.entry("JSON 칼럼에서 값 꺼내기",
           """
           SELECT
                  o.ORDER_ID
@@ -1346,7 +1346,7 @@ final class MysqlExamples {
            ORDER BY
                  s.EQUIP_ID
                , d.DT"""),
-      Map.entry("쉼표로 붙은 칸을 여러 행으로 (부품별 태그)",
+      Map.entry("쉼표로 붙은 칼럼을 여러 행으로 (부품별 태그)",
           """
           -- 쉼표 수 + 1 만큼 번호 줄을 만들어 n 번째 조각을 꺼냅니다(태그 100개까지)
           WITH RECURSIVE n (N) AS (
@@ -1625,7 +1625,7 @@ final class MysqlExamples {
                , up.CHILD AS CHILD_TABLE
                , up.PARENT AS PARENT_TABLE
             FROM up"""),
-      Map.entry("UNPIVOT (칸을 줄로)",
+      Map.entry("UNPIVOT (칼럼을 줄로)",
           """
           SELECT
                  x.PROJ_ID
@@ -1656,7 +1656,7 @@ final class MysqlExamples {
                  CURRENT_TIMESTAMP(3) AS NOW_TS
                , LEFT(DATE_FORMAT(CURRENT_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f'), 23) AS NOW_MS
                , STR_TO_DATE('2026-11-07 13:05:01.123', '%Y-%m-%d %H:%i:%s.%f') AS PARSED"""),
-      Map.entry("날짜 빼서 시간 · 분 · 초로 (HH:MI:SS 꼴)",
+      Map.entry("날짜 빼서 시간 · 분 · 초로 (HH:MI:SS 형식)",
           """
           -- MySQL 은 시각끼리 빼면 숫자가 되므로 TIMESTAMPDIFF · TIMEDIFF 를 씁니다
           SELECT
@@ -1666,7 +1666,7 @@ final class MysqlExamples {
                , TIMEDIFF(e.END_TS, e.START_TS) AS DURATION
                , TIME_FORMAT(TIMEDIFF(e.END_TS, e.START_TS), '%H:%i:%s') AS HHMISS
             FROM EQUIP_LOG e"""),
-      Map.entry("RPAD · LPAD · TRANSLATE (고정 길이 · 글자 바꾸기)",
+      Map.entry("RPAD · LPAD · TRANSLATE (고정 길이 · 문자 바꾸기)",
           """
           -- MySQL 에는 TRANSLATE 가 없어 글자마다 REPLACE 를 겹칩니다
           SELECT
@@ -1689,7 +1689,7 @@ final class MysqlExamples {
            WHERE x.RNK <= 10
            ORDER BY
                  x.AMOUNT DESC"""),
-      Map.entry("KEEP (DENSE_RANK FIRST / LAST) — 가장 최근 줄의 다른 칸",
+      Map.entry("KEEP (DENSE_RANK FIRST / LAST) — 가장 최근 줄의 다른 칼럼",
           """
           SELECT
                  r.PART_NO
@@ -1699,7 +1699,7 @@ final class MysqlExamples {
             FROM PART_REV r
            GROUP BY
                  r.PART_NO"""),
-      Map.entry("ROWID 로 중복 지우기 · 한 줄 고치기",
+      Map.entry("ROWID 로 중복 지우기 · 한 줄 수정",
           """
           -- MySQL 은 지우는 테이블을 안쪽 SELECT 에서 바로 못 읽어 한 겹 더 감쌉니다. 남길 줄은 부품마다 가장 작은 UPLOAD_ID
           DELETE FROM UPLOAD_TMP
@@ -1755,7 +1755,7 @@ final class MysqlExamples {
                  CURRENT_USER() AS DB_USER
                , SUBSTRING_INDEX(USER(), '@', -1) AS IP
                , CONNECTION_ID() AS SESSION_ID"""),
-      Map.entry("MERGE 에 DELETE 절 (고치면서 조건 맞는 줄 지우기)",
+      Map.entry("MERGE 에 DELETE 절 (수정하면서 조건 맞는 줄 지우기)",
           """
           -- MySQL 에는 MERGE 가 없어 지우기와 고치기를 따로 실행합니다
           DELETE e
@@ -1791,7 +1791,7 @@ final class MysqlExamples {
           SELECT
                  ExtractValue('<items><item><no>P001</no><qty>2</qty></item></items>', '/items/item[1]/no') AS PART_NO
                , ExtractValue('<items><item><no>P001</no><qty>2</qty></item></items>', '/items/item[1]/qty') AS QTY"""),
-      Map.entry("CONNECT BY 로 글자 나누기 (쉼표 글자 → 줄)",
+      Map.entry("CONNECT BY 로 문자열 나누기 (쉼표 구분 문자열 → 줄)",
           """
           WITH RECURSIVE n (N) AS (
               SELECT 1
@@ -1805,7 +1805,7 @@ final class MysqlExamples {
             JOIN n
               ON n.N <= CHAR_LENGTH(p.TAGS) - CHAR_LENGTH(REPLACE(p.TAGS, ',', '')) + 1
            WHERE p.TAGS IS NOT NULL"""),
-      Map.entry("DUMP · VSIZE · LENGTHB (보이지 않는 글자 · 실제 크기)",
+      Map.entry("DUMP · VSIZE · LENGTHB (보이지 않는 문자 · 실제 크기)",
           """
           SELECT
                  p.PART_NAME
@@ -1868,7 +1868,7 @@ final class MysqlExamples {
                , ROUND(1000 + RAND() * 99000) AS AMOUNT
                , CASE MOD(g.N, 3) WHEN 0 THEN '접수' WHEN 1 THEN '진행' ELSE '완료' END AS STATUS
             FROM g"""),
-      Map.entry("부품 번호 꼴 만들기 (P0001 ~)",
+      Map.entry("부품 번호 형식 만들기 (P0001 ~)",
           """
           WITH RECURSIVE g (N) AS (
               SELECT 1
@@ -1882,14 +1882,14 @@ final class MysqlExamples {
           """
           -- MySQL 은 사용자 이름에 접속 호스트를 붙여 씁니다('%' 는 어디서나)
           GRANT SELECT ON ORDERS TO 'report_user'@'%'"""),
-      Map.entry("한 번만 돌리는 블록 (반복하며 고치기)",
+      Map.entry("한 번만 실행하는 블록 (반복하며 수정)",
           """
           -- MySQL 은 익명 블록이 없어 한 문장으로 고칩니다(줄마다 다른 처리가 필요하면 프로시저를 만듭니다)
           UPDATE IF_PART
              SET STATUS = 'READY'
                , RETRY_CNT = RETRY_CNT + 1
            WHERE STATUS = 'ERROR'"""),
-      Map.entry("값 하나 돌려주는 펑션 만들기 (코드 → 이름)",
+      Map.entry("값 하나 반환하는 펑션 만들기 (코드 → 이름)",
           """
           -- 콘솔에서는 한 문장으로 실행합니다(mysql 명령 줄 도구라면 앞뒤에 DELIMITER 를 바꿉니다)
           CREATE FUNCTION FN_CODE_NAME(P_GROUP VARCHAR(30), P_CODE VARCHAR(30)) RETURNS VARCHAR(200)
@@ -1946,7 +1946,7 @@ final class MysqlExamples {
                , TIMESTAMPDIFF(MONTH, p.START_DT, CURRENT_DATE) AS MONTHS
                , YEAR(p.START_DT) AS START_YEAR
             FROM PROJECT p"""),
-      Map.entry("RETURNING (넣은 · 고친 줄 바로 받기)",
+      Map.entry("RETURNING (INSERT · UPDATE 한 줄 바로 받기)",
           """
           -- MySQL 에는 RETURNING 이 없어 고칠 줄을 먼저 보고 고칩니다
           SELECT
@@ -1958,7 +1958,7 @@ final class MysqlExamples {
           UPDATE IF_PART
              SET STATUS = 'READY'
            WHERE STATUS = 'ERROR'"""),
-      Map.entry("UPDATE … FROM (다른 테이블과 이어 고치기)",
+      Map.entry("UPDATE … FROM (다른 테이블과 조인해 수정)",
           """
           UPDATE ERP_PART e
             JOIN PART p
@@ -1976,7 +1976,7 @@ final class MysqlExamples {
                  p.PART_NO
             FROM PART p
            WHERE p.PART_NO IN ('P001', 'P002', 'P003')"""),
-      Map.entry("SPLIT_PART · REGEXP_SPLIT_TO_TABLE (글자 나누기)",
+      Map.entry("SPLIT_PART · REGEXP_SPLIT_TO_TABLE (문자열 나누기)",
           """
           SELECT
                  SUBSTRING_INDEX(SUBSTRING_INDEX('A-B-C', '-', 2), '-', -1) AS SECOND_PART

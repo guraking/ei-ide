@@ -181,24 +181,22 @@
             <action id="KingGura.CaseSnake" class="local.bootservers.CaseConvertActions$Snake" icon="/icons/ei/caseSnake.svg"/>
             <action id="KingGura.CaseUpperSnake" class="local.bootservers.CaseConvertActions$UpperSnake" icon="/icons/ei/caseUpperSnake.svg"/>
         </group>
-        <!-- Search 메뉴 · 편집기 우클릭 「작업대」: 정규식 작업대. 편집기에서 고른 글이 시험 글이 된다. -->
-        <action id="KingGura.RegexBench" class="local.bootservers.RegexBenchAction" icon="AllIcons.Actions.Regex">
-            <add-to-group group-id="KG.SearchMenu" anchor="last"/>
-        </action>
-        <!-- 도구 메뉴 · 편집기 우클릭 「작업대」: 자바스크립트 작업대. 편집기에서 고른 글이 코드가 된다. -->
-        <action id="KingGura.JsBench" class="local.bootservers.web.JsBenchAction" icon="AllIcons.Actions.Execute">
-            <add-to-group group-id="ToolsMenu" anchor="last"/>
-        </action>
+        <!-- 정규식 작업대: Moa 메뉴에만 둔다. 에디터에서 고른 문자열이 테스트 문자열이 된다. -->
+        <action id="KingGura.RegexBench" class="local.bootservers.RegexBenchAction" icon="AllIcons.Actions.Regex"/>
+        <!-- JavaScript 작업대: Moa 메뉴에만 둔다. 에디터에서 고른 코드가 코드 영역에 들어간다. -->
+        <action id="KingGura.JsBench" class="local.bootservers.web.JsBenchAction" icon="AllIcons.Actions.Execute"/>
         <!-- 입력 검증 작업대: Moa ▸ 작업대(주 메뉴 · 편집기 우클릭)에만 둔다. 편집기에서 고른 글이 첫 시험 값이 된다. -->
         <action id="KingGura.ValidationBench" class="local.bootservers.web.ValidationBenchAction" icon="AllIcons.Actions.Checked"/>
         <!-- 주 메뉴 Moa ▸ 작업대 · 편집기 우클릭 Moa ▸ 작업대: 람다 작업대. 편집기에서 고른 글이 람다(for 문이면 for 문) 칸이 된다. 다른 메뉴에는 넣지 않는다. -->
         <action id="KingGura.LambdaBench" class="local.bootservers.lambda.LambdaBenchAction" icon="AllIcons.Nodes.Lambda"/>
-        <!-- 편집기 우클릭 Moa ▸ 「작업대」: 작업대를 한곳에 모은다. 쿼리 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다(DB 콘솔에서만 보임). -->
-        <group id="KingGura.Workbenches" popup="true" icon="AllIcons.Nodes.Toolbox">
+        <!-- 에디터 우클릭 Moa ▸ 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(DB 콘솔에서만 보임) · TS 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
+        <group id="KingGura.Workbenches">
+            <separator/>
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.LambdaBench"/>
+            <separator/>
         </group>
         <!-- 편집기 · 콘솔 우클릭 Moa ▸ 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다. 이 PC 의 AI 를 못 쓰면 숨김 -->
         <group id="KingGura.AiEditor" class="local.bootservers.ai.AiActions$Group" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
@@ -242,12 +240,14 @@
             <reference ref="KingGura.ExportProgramList"/>
             <add-to-group group-id="KG.MoaMenu" anchor="first"/>
         </group>
-        <!-- 쿼리 작업대는 ei-db 가 ei-db-bootservers.xml 에서 맨 앞에 넣는다. -->
-        <group id="BootServers.MoaWorkbenches" popup="true">
+        <!-- 주 메뉴 Moa 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(맨 앞) · TS 작업대(맨 뒤)는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
+        <group id="BootServers.MoaWorkbenches">
+            <separator/>
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.LambdaBench"/>
+            <separator/>
             <add-to-group group-id="KG.MoaMenu" anchor="last"/>
         </group>
         <group id="BootServers.MoaText" popup="true">

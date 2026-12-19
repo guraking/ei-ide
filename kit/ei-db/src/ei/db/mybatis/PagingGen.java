@@ -69,7 +69,7 @@ public final class PagingGen {
     String ind = WhereGen.indentAt(text, statement.start);
     String b = ind + INDENT;
     Matcher idm = ID_ATTR.matcher(text.substring(statement.start, bodyStart));
-    if (!idm.find()) throw new IllegalArgumentException("문장의 id 속성을 읽지 못했습니다.");
+    if (!idm.find()) throw new IllegalArgumentException("문장의 id 어트리뷰트를 읽지 못했습니다.");
     String pageOpen = idm.replaceFirst("$1$2" + Matcher.quoteReplacement(pageId) + "$2");
 
     StringBuilder out = new StringBuilder("\n");

@@ -50,7 +50,7 @@ public final class AiText {
     static String quote(String s) {
         for (int i = 0; i < s.length(); i++) {
             if (UNSAFE.indexOf(s.charAt(i)) >= 0) {
-                throw new IllegalArgumentException("명령줄에 쓸 수 없는 글자가 있습니다: " + s);
+                throw new IllegalArgumentException("명령줄에 쓸 수 없는 문자가 있습니다: " + s);
             }
         }
         return "\"" + s + "\"";

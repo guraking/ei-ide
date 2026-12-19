@@ -170,7 +170,7 @@ public final class Backups {
       return ask(project, EiDbBundle.message("backup.failed.ask", reason(e)));
     } catch (OutOfMemoryError e) {
       // 읽은 행은 이미 버려졌다. 실행 대기에 멈추지 않고 백업 없이 실행할지 묻는다.
-      LOG.warn("고치기 전 백업 중 메모리 부족: " + t.table(), e);
+      LOG.warn("수정 전 백업 중 메모리 부족: " + t.table(), e);
       return ask(project, EiDbBundle.message("backup.failed.ask", EiDbBundle.message("backup.out.of.memory", limit)));
     }
   }

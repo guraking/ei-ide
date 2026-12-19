@@ -200,7 +200,7 @@ public final class QueryBenchDialog extends DialogWrapper {
         action("실행해 보기 (" + PREVIEW_ROWS + "건)", this::tryRun),
         action("건수 보기", () -> {
           if (sql.getText().isBlank()) return;
-          setStatus("세는 중…", false);
+          setStatus("카운트 중…", false);
           bench.count(sql.getText(), t -> setStatus("건수: " + t, false));
         }),
         action("조인 그림", this::diagram),
@@ -229,19 +229,19 @@ public final class QueryBenchDialog extends DialogWrapper {
     binds.add(bindColon);
     binds.add(bindMybatis);
     binds.add(bindValue);
-    oldStyle.setToolTipText("FROM 에 테이블을 쉼표로 늘어놓고 WHERE 에 a.X = b.X(+) 로 잇습니다(Oracle 만).");
-    ansiStyle.setToolTipText("FROM a JOIN b ON a.X = b.X 로 잇습니다(모든 DB).");
+    oldStyle.setToolTipText("FROM 에 테이블을 쉼표로 늘어놓고 WHERE 에 a.X = b.X(+) 로 조인합니다(Oracle 만).");
+    ansiStyle.setToolTipText("FROM a JOIN b ON a.X = b.X 로 조인합니다(모든 DB).");
     bindColon.setToolTipText("WHERE X = :X  — 콘솔에서 실행할 때 값을 묻습니다.");
     bindMybatis.setToolTipText("WHERE X = #{X}  — 매퍼 XML 에 바로 붙여 넣습니다. < · > 는 CDATA 로 감쌉니다.");
-    bindValue.setToolTipText("WHERE X = '값'  — 칸에 친 값을 그대로 넣습니다.");
-    details.setToolTipText("작성기에 별칭 · 묶은 뒤 조건(HAVING) · 건너뛸 건수 · DISTINCT 칸을 더 보입니다.");
+    bindValue.setToolTipText("WHERE X = '값'  — 필드에 입력한 값을 그대로 넣습니다.");
+    details.setToolTipText("쿼리 빌더에 별칭 · 그룹핑 뒤 조건(HAVING) · 건너뛸 건수 · DISTINCT 필드를 더 보입니다.");
     lint.setToolTipText("콘솔에서 실행할 때마다 조인 빠짐 · = NULL · NOT IN 같은 실수를 먼저 봅니다.");
     styleReason.setForeground(UIUtil.getContextHelpForeground());
     JPanel top = FormBuilder.createFormBuilder()
         .addLabeledComponent("접속", PatternPanel.full(connection))
-        .addLabeledComponent("JOIN 모양", flow(oldStyle, ansiStyle))
+        .addLabeledComponent("JOIN 방식", flow(oldStyle, ansiStyle))
         .addComponentToRightColumn(styleReason)
-        .addLabeledComponent("값 자리", flow(bindColon, bindMybatis, bindValue))
+        .addLabeledComponent("바인드 변수", flow(bindColon, bindMybatis, bindValue))
         .addComponentToRightColumn(flow(details, lint))
         .getPanel();
     top.setBorder(JBUI.Borders.emptyBottom(6));
@@ -249,7 +249,7 @@ public final class QueryBenchDialog extends DialogWrapper {
     buildPreview();
     // 탭 안쪽 기본 여백이 칸 둘레에 두꺼운 테두리처럼 보여 없앤다. 여백은 addTab 때 감싸는 칸에 붙으므로 탭을 넣기 전에 정한다.
     tabs.setTabComponentInsets(JBUI.emptyInsets());
-    tabs.addTab("단계별 작성기", split(BUILDER_SPLIT, "builderSplit", builder.component(), slots[BUILDER_TAB]));
+    tabs.addTab("단계별 쿼리 빌더", split(BUILDER_SPLIT, "builderSplit", builder.component(), slots[BUILDER_TAB]));
     tabs.addTab("목적으로 만들기", stack(purpose.component(), slots[PURPOSE_TAB]));
     tabs.addTab("예제 모음", examples.component());
     tabs.addTab("쉬운 설명", split(EXPLAIN_SPLIT, "explainSplit", slots[EXPLAIN_TAB], explain.component()));
@@ -380,7 +380,7 @@ public final class QueryBenchDialog extends DialogWrapper {
   private void showStyle() {
     boolean oracle = bench.kind() == DbKind.ORACLE;
     (bench.style() == QueryBuilder.JoinStyle.OLD ? oldStyle : ansiStyle).setSelected(true);
-    styleReason.setText(oracle ? "" : bench.kind() + " 에는 (+) 가 없어 옛 방식에서도 바깥 조인만 LEFT OUTER JOIN 으로 씁니다.");
+    styleReason.setText(oracle ? "" : bench.kind() + " 에는 (+) 가 없어 옛 방식에서도 아우터 조인만 LEFT OUTER JOIN 으로 씁니다.");
     styleReason.setVisible(!oracle);
   }
 
@@ -488,7 +488,7 @@ public final class QueryBenchDialog extends DialogWrapper {
       return;
     }
     if (!ExplainPlan.isQuery(text)) {
-      setStatus("「실행해 보기」 는 SELECT · WITH 만 됩니다. 바꾸는 문장은 「실행」 으로 콘솔에서 돌리세요.", true);
+      setStatus("「실행해 보기」 는 SELECT · WITH 만 됩니다. 바꾸는 문장은 「실행」 으로 콘솔에서 실행하세요.", true);
       return;
     }
     SqlParams.Bound b = ConsoleRun.bind(project, text);
@@ -544,7 +544,7 @@ public final class QueryBenchDialog extends DialogWrapper {
       if (name != null) unlinked.add(name.toUpperCase(Locale.ROOT));
     }
     ErdView.openQuery(project, c, bench.schema(), new ArrayList<>(tables), links, unlinked);
-    setStatus(unlinked.isEmpty() ? "ERD 창에 그렸습니다." : "연결 조건이 없는 테이블(빨간 테두리): " + String.join(", ", unlinked), !unlinked.isEmpty());
+    setStatus(unlinked.isEmpty() ? "ERD 창에 그렸습니다." : "조인 조건이 없는 테이블(빨간 테두리): " + String.join(", ", unlinked), !unlinked.isEmpty());
   }
 
   /** 쿼리 속 이름 → 메타 이름. 따옴표로 감싼 이름은 그대로, 아니면 Oracle 대문자 · 그 밖은 소문자(DB 가 접어 두는 꼴). */

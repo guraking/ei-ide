@@ -47,7 +47,7 @@ const toFiles = (v) => {
 const liveRows = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && r._state !== 'D');
 
 ## 필수
-### required | 필수 (글 · 숫자 · 고른 값)
+### required | 필수 (빈 값 체크)
 > 빈 값, 공백만 넣은 값, 빈 배열을 막습니다. 숫자 0 과 글 "0" 은 값으로 봅니다.
 @매개 (message = '필수 항목입니다.')
 @검사
@@ -74,7 +74,7 @@ if (str === '') return $안내;
 실패 | =' '
 
 ### requiredSelect | 필수 선택 (콤보 · 공통코드)
-> 콤보에서 아무것도 고르지 않았거나 「선택」 · 「전체」 같은 안내 줄을 고른 채면 막습니다. 안내 줄 값은 인자로 바꿉니다.
+> 콤보에서 아무것도 고르지 않았거나 「선택」 · 「전체」 같은 안내 줄을 고른 채면 막습니다. 안내 줄 값은 파라미터로 바꿉니다.
 @인자 '품목 구분', ['', 'ALL', 'SELECT']
 @매개 (label, blankCodes = [''], message = '{0} 항목을 선택해 주세요.')
 @안내값 $label
@@ -100,7 +100,7 @@ if (!(Array.isArray(v) ? v.some((x) => String(x ?? '').trim() !== '') : str !== 
 실패 | =['', null]
 
 ### requiredChecked | 체크해야 함 (동의 · 확인)
-> 체크 칸 값이 true · 'Y' · 1 이어야 합니다. 「개인정보 수집에 동의」 같은 칸.
+> 체크 필드 값이 true · 'Y' · 1 이어야 합니다. 「개인정보 수집에 동의」 같은 필드.
 @매개 (message = '내용을 확인하고 체크해 주세요.')
 @검사
 if (![true, 'Y', 1, '1'].includes(v)) return $안내;
@@ -137,7 +137,7 @@ if (!/<(img|table|iframe|video)\b/i.test(raw) && raw.replace(/<[^>]*>/g, '').rep
 실패 |
 
 ### requiredNonZero | 숫자 필수 (0 안 됨)
-> 수량 · 금액처럼 0 이면 넣지 않은 것으로 보는 칸.
+> 수량 · 금액처럼 0 이면 넣지 않은 것으로 보는 필드.
 @인자 '수량'
 @매개 (label, message = '{0}을(를) 입력해 주세요.')
 @안내값 $label
@@ -150,8 +150,8 @@ if (isNaN(num) || num === 0) return $안내;
 실패 |
 실패 | 0.0
 
-### requiredIf | 조건부 필수 (다른 칸이 특정 값일 때)
-> 결재 「반려」면 반려 사유 필수처럼, 다른 칸 값이 목록 안에 있을 때만 필수입니다.
+### requiredIf | 조건부 필수 (다른 필드가 특정 값일 때)
+> 결재 「반려」면 반려 사유 필수처럼, 다른 필드 값이 목록 안에 있을 때만 필수입니다.
 @인자 'apprStatus', ['REJECT'], '반려 사유'
 @매개 (field, values, label, message = '{0} 항목을 입력해 주세요.')
 @폼 {"apprStatus": "REJECT"}
@@ -163,8 +163,8 @@ if ($values.includes(form[$field]) && str === '') return $안내;
 실패 |
 실패 | =' '
 
-### requiredIfNot | 조건부 필수 (다른 칸이 특정 값이 아닐 때)
-> 「해당 없음」을 고르지 않았으면 내용 필수처럼, 다른 칸 값이 목록에 없을 때 필수입니다.
+### requiredIfNot | 조건부 필수 (다른 필드가 특정 값이 아닐 때)
+> 「해당 없음」을 고르지 않았으면 내용 필수처럼, 다른 필드 값이 목록에 없을 때 필수입니다.
 @인자 'applyYn', ['N'], '적용 내용'
 @매개 (field, values, label, message = '{0} 항목을 입력해 주세요.')
 @폼 {"applyYn": "Y"}
@@ -175,7 +175,7 @@ if (!$values.includes(form[$field]) && str === '') return $안내;
 통과 | 도금 사양 변경
 실패 |
 
-### requiredIfFilled | 다른 칸에 값이 있으면 필수
+### requiredIfFilled | 다른 필드에 값이 있으면 필수
 > 종료일을 넣었으면 시작일도, 전화 내선을 넣었으면 대표번호도 넣게 합니다.
 @인자 'endDate', '시작일'
 @매개 (field, label, message = '{0} 항목을 입력해 주세요.')
@@ -188,7 +188,7 @@ if (String(form[$field] ?? '').trim() !== '' && str === '') return $안내;
 실패 |
 
 ### requiredOneOf | 둘 중 하나는 필수
-> 전화 · 이메일 중 하나, 품번 · 품명 중 하나처럼 이 칸과 다른 칸 중 하나라도 있어야 합니다.
+> 전화 · 이메일 중 하나, 품번 · 품명 중 하나처럼 이 필드와 다른 필드 중 하나라도 있어야 합니다.
 @인자 ['email'], '전화번호 또는 이메일'
 @매개 (fields, label, message = '{0} 중 하나는 입력해 주세요.')
 @폼 {"email": ""}
@@ -200,7 +200,7 @@ if (str === '' && $fields.every((f) => String(form[f] ?? '').trim() === '')) ret
 실패 |
 
 ### requiredAllOrNone | 같이 넣거나 같이 비우기
-> 시작일 · 종료일, 금액 · 통화처럼 짝인 칸은 한쪽만 넣지 못하게 합니다.
+> 시작일 · 종료일, 금액 · 통화처럼 짝인 필드는 한쪽만 넣지 못하게 합니다.
 @인자 ['currency'], '금액과 통화'
 @매개 (fields, label, message = '{0}은(는) 함께 입력해 주세요.')
 @폼 {"currency": "KRW"}
@@ -213,7 +213,7 @@ if (filled.some(Boolean) && !filled.every(Boolean)) return $안내;
 실패 |
 
 ### when | 조건이 맞을 때만 검사 (조회 모드 · 상태별)
-> 다른 칸이 목록 안의 값일 때만 안쪽 규칙을 돌립니다. 조회 모드면 검사를 끄거나, 「작성중」일 때만 검사할 때 씁니다.
+> 다른 필드가 목록 안의 값일 때만 안쪽 룰을 실행합니다. 조회 모드면 검사를 끄거나, 「작성중」일 때만 검사할 때 씁니다.
 @인자 'mode', ['edit', 'new'], required(), maxByte(200)
 @매개 (field, values, ...rules)
 @폼 {"mode": "edit"}
@@ -313,7 +313,7 @@ if (str !== '' && raw.split(/\r\n|\r|\n/).length > $max) return $안내;
 실패 | =('줄\n'.repeat(5) + '끝')
 
 ### maxLineLength | 한 줄 최대 글자 수
-> 라벨 · 출력 양식처럼 줄마다 글자 수가 정해진 칸.
+> 라벨 · 출력 양식처럼 줄마다 글자 수가 정해진 필드.
 @인자 30
 @매개 (max, message = '한 줄에 {0}자까지 입력할 수 있습니다.')
 @안내값 $max
@@ -336,7 +336,7 @@ if (str.split(/\s+/).filter(Boolean).length > $max) return $안내;
 
 ## 숫자
 ### numeric | 숫자만 (0~9)
-> 부호 · 소수점 · 쉼표 없이 숫자 글자만. 코드 · 사번 · 계좌번호 칸.
+> 부호 · 소수점 · 쉼표 없이 숫자 글자만. 코드 · 사번 · 계좌번호 필드.
 @매개 (message = '숫자만 입력할 수 있습니다.')
 @검사
 if (str !== '' && !/^\d+$/.test(str)) return $안내;
@@ -347,7 +347,7 @@ if (str !== '' && !/^\d+$/.test(str)) return $안내;
 통과 |
 
 ### number | 숫자 (부호 · 소수점 · 쉼표 허용)
-> 중량 · 금액처럼 쉼표를 찍어 넣는 숫자 칸.
+> 중량 · 금액처럼 쉼표를 찍어 넣는 숫자 필드.
 @매개 (message = '숫자만 입력할 수 있습니다.')
 @검사
 if (str !== '' && isNaN(num)) return $안내;
@@ -523,7 +523,7 @@ if (str !== '' && !/^(\d{1,3}(,\d{3})*|\d+)$/.test(str)) return $안내;
 실패 | -100
 
 ### currencyDecimals | 통화별 소수 자리 (KRW 0 · USD 2)
-> 통화 칸 값에 따라 소수 자리를 다르게 봅니다(원 · 엔 0자리, 달러 · 유로 2자리, 그 밖 4자리).
+> 통화 필드 값에 따라 소수 자리를 다르게 봅니다(원 · 엔 0자리, 달러 · 유로 2자리, 그 밖 4자리).
 @인자 'currency', { KRW: 0, JPY: 0, USD: 2, EUR: 2, CNY: 2 }
 @매개 (field, digitsByCurrency, message = '{0} 금액은 소수점 아래 {1}자리까지 입력할 수 있습니다.')
 @폼 {"currency": "USD"}
@@ -626,7 +626,7 @@ if (str !== '' && !(toDate(v) && toDate(v) <= today())) return $안내;
 실패 | 2099-12-31
 
 ### dateNotBefore | 다른 날짜 이후 (종료일 ≥ 시작일)
-> 종료일 칸에 둡니다. 시작일이 비어 있으면 통과.
+> 종료일 필드에 둡니다. 시작일이 비어 있으면 통과.
 @인자 'startDate', '시작일'
 @매개 (field, label, message = '{0} 이후 날짜를 입력해 주세요.')
 @폼 {"startDate": "2026-12-01"}
@@ -651,7 +651,7 @@ if (toDate(v) && toDate(form[$field]) && toDate(v) <= toDate(form[$field])) retu
 실패 | 2026-12-01
 
 ### dateNotAfter | 다른 날짜 이전 (시작일 ≤ 종료일)
-> 시작일 칸에 둡니다. 종료일이 비어 있으면 통과.
+> 시작일 필드에 둡니다. 종료일이 비어 있으면 통과.
 @인자 'endDate', '종료일'
 @매개 (field, label, message = '{0} 이전 날짜를 입력해 주세요.')
 @폼 {"endDate": "2026-12-31"}
@@ -663,7 +663,7 @@ if (toDate(v) && toDate(form[$field]) && toDate(v) > toDate(form[$field])) retur
 실패 | 2027-01-01
 
 ### withinDays | 기간 N일 이내 (조회 기간)
-> 종료일 칸에 둡니다. 시작일부터 N일을 넘으면 막습니다(조회 기간 31일 등).
+> 종료일 필드에 둡니다. 시작일부터 N일을 넘으면 막습니다(조회 기간 31일 등).
 @인자 'startDate', 31
 @매개 (field, days, message = '기간은 {0}일 이내로 지정해 주세요.')
 @폼 {"startDate": "2026-12-01"}
@@ -722,7 +722,7 @@ if (str !== '' && !(toDate(v) && toDate(v) <= toDate($max))) return $안내;
 실패 | 2100-01-01
 
 ### weekday | 평일만 (주말 막기)
-> 입고 예정일 · 방문일처럼 토 · 일을 막습니다(공휴일은 holidays 인자에 날짜를 넣음).
+> 입고 예정일 · 방문일처럼 토 · 일을 막습니다(공휴일은 holidays 파라미터에 날짜를 넣음).
 @인자 ['2026-12-25']
 @매개 (holidays = [], message = '주말 · 공휴일은 고를 수 없습니다.')
 @검사
@@ -811,7 +811,7 @@ if (str !== '' && !/^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}$/.test(str)) retur
 실패 | @daesung.co.kr
 
 ### emails | 이메일 여러 개 (; , 로 구분)
-> 메일 수신자 · 참조 칸. 틀린 주소를 안내에 넣습니다.
+> 메일 수신자 · 참조 필드. 틀린 주소를 안내에 넣습니다.
 @매개 (message = '이메일 형식이 아닌 주소가 있습니다: {0}')
 @안내값 badMails.join(', ')
 @검사
@@ -1004,7 +1004,7 @@ if (str !== '' && !/^[가-힣]{2,20}$/.test(str) && !/^[A-Za-z][A-Za-z .'-]{1,49
 실패 | 김민수1
 
 ### noSpecialChars | 특수문자 금지
-> 한글 · 영문 · 숫자 · 공백과 허용 글자(기본 - _ ( ) . ,)만. 허용 글자는 인자로 바꿉니다.
+> 한글 · 영문 · 숫자 · 공백과 허용 글자(기본 - _ ( ) . ,)만. 허용 글자는 파라미터로 바꿉니다.
 @인자 '-_().,'
 @매개 (allowed = '', message = '특수문자는 입력할 수 없습니다. (허용: {0})')
 @안내값 $allowed || '없음'
@@ -1055,7 +1055,7 @@ if (/[\u{10000}-\u{10FFFF}\u2600-\u27BF\uFE0F]/u.test(raw)) return $안내;
 실패 | 완료 ✔️
 
 ### noHtml | 태그 금지 (< > 막기)
-> 글 칸에 HTML · 스크립트 태그를 넣지 못하게 합니다.
+> 글 필드에 HTML · 스크립트 태그를 넣지 못하게 합니다.
 @매개 (message = '< > 기호와 태그는 입력할 수 없습니다.')
 @검사
 if (/[<>]/.test(raw)) return $안내;
@@ -1139,7 +1139,7 @@ if (lower.length > 1 && (up >= $count || down >= $count)) return $안내;
 실패 | Moa!1234
 실패 | xyzMoa!26
 
-### notContainField | 다른 칸 값이 들어가면 안 됨
+### notContainField | 다른 필드 값이 들어가면 안 됨
 > 비밀번호에 아이디가 들어가지 않게(대소문자 무시).
 @인자 'userId', '아이디'
 @매개 (field, label, message = '{0}을(를) 포함할 수 없습니다.')
@@ -1151,8 +1151,8 @@ if (String(form[$field] ?? '').trim() !== '' && raw.toLowerCase().includes(Strin
 통과 | Moa!2026x
 실패 | KimMs!2026
 
-### sameAs | 다른 칸과 같아야 함 (비밀번호 확인)
-> 비밀번호 확인 · 이메일 확인 칸.
+### sameAs | 다른 필드와 같아야 함 (비밀번호 확인)
+> 비밀번호 확인 · 이메일 확인 필드.
 @인자 'password', '비밀번호'
 @매개 (field, label, message = '{0}와(과) 같지 않습니다.')
 @폼 {"password": "Moa!2026"}
@@ -1163,7 +1163,7 @@ if (raw !== String(form[$field] ?? '')) return $안내;
 통과 | Moa!2026
 실패 | moa!2026
 
-### notSameAs | 다른 칸과 달라야 함
+### notSameAs | 다른 필드와 달라야 함
 > 새 비밀번호 ≠ 지금 비밀번호, 대체 품번 ≠ 원 품번.
 @인자 'oldPassword', '지금 비밀번호'
 @매개 (field, label, message = '{0}와(과) 다르게 입력해 주세요.')
@@ -1176,7 +1176,7 @@ if (str !== '' && raw === String(form[$field] ?? '')) return $안내;
 실패 | Moa!2025
 
 ### pattern | 정규식 (직접 쓰기)
-> 품번 · 도번 · 로트 번호처럼 회사 규칙을 정규식으로 씁니다. 정규식은 「정규식 작업대」에서 만들고 시험할 수 있습니다.
+> 품번 · 도번 · 로트 번호처럼 회사 룰을 정규식으로 씁니다. 정규식은 「정규식 작업대」에서 만들고 테스트할 수 있습니다.
 @인자 /^\d{5}-[A-Z0-9]{5}$/, '12345-AB123'
 @매개 (re, example, message = '형식이 올바르지 않습니다. (예: {0})')
 @안내값 $example
@@ -1260,7 +1260,7 @@ if (str !== '' && !/^\d+\.\d+(\.\d+)?$/.test(str)) return $안내;
 실패 | 2
 
 ### jsonText | JSON 글
-> 설정 값 · 추가 속성 칸이 JSON 으로 읽히는지.
+> 설정 값 · 추가 속성 필드가 JSON 으로 읽히는지.
 @매개 (message = 'JSON 형식이 아닙니다: {0}')
 @안내값 jsonError
 @검사
@@ -1315,9 +1315,9 @@ if (str !== '' && !(position && Math.abs(Number(position[1])) <= 90 && Math.abs(
 통과 | 37.5665, 126.9780
 실패 | 137.5, 126.9
 
-## 고르기 · 코드
+## 선택 · 공통코드
 ### oneOf | 허용 값 안에서만 (공통코드)
-> 공통코드 목록(서버에서 받은 값)에 있는 값만. 엑셀 업로드 · 직접 입력 칸에 씁니다.
+> 공통코드 목록(서버에서 받은 값)에 있는 값만. 엑셀 업로드 · 직접 입력 필드에 씁니다.
 @인자 ['P1', 'P2', 'P3', 'P4', 'P5'], 'APQP 단계'
 @매개 (values, label, message = '{0} 값이 올바르지 않습니다.')
 @안내값 $label
@@ -1388,7 +1388,7 @@ if (String(form[$field] ?? '').trim() !== '' && (Array.isArray(v) ? v.map((x) =>
 실패 | =['D200', 'D100']
 
 ### statusFlow | 상태 바꾸기 허용 (작성 → 요청 → 승인)
-> 지금 상태(다른 칸)에서 갈 수 있는 상태만 고르게 합니다.
+> 지금 상태(다른 필드)에서 갈 수 있는 상태만 고르게 합니다.
 @인자 'currentStatus', { DRAFT: ['REQUEST'], REQUEST: ['APPROVE', 'REJECT'], REJECT: ['REQUEST'] }
 @매개 (field, next, message = '{0} 상태에서 {1}(으)로 바꿀 수 없습니다.')
 @폼 {"currentStatus": "REQUEST"}
@@ -1413,8 +1413,8 @@ if (str !== '' && $existing.some((x) => String(x ?? '').trim().toUpperCase() ===
 실패 | 52910-p2000
 실패 | =' 52910-P2100 '
 
-### uniqueInRows | 표의 다른 줄과 중복 금지
-> 편집 중인 표(다른 칸 rows)에서 같은 값을 쓴 다른 줄이 있으면 막습니다. 자기 줄은 _rowKey 로 뺍니다.
+### uniqueInRows | 그리드의 다른 줄과 중복 금지
+> 편집 중인 그리드(다른 필드 rows)에서 같은 값을 쓴 다른 줄이 있으면 막습니다. 자기 줄은 _rowKey 로 뺍니다.
 @인자 'rows', 'partNo', '품번'
 @매개 (rowsField, column, label, message = '같은 {0}이(가) 표에 이미 있습니다.')
 @폼 {"_rowKey": 3, "rows": [{"_rowKey": 1, "partNo": "52910-P2000"}, {"_rowKey": 2, "partNo": "52910-P2100", "_state": "D"}, {"_rowKey": 3, "partNo": ""}]}
@@ -1426,8 +1426,8 @@ if (str !== '' && liveRows(form[$rowsField]).some((r) => r._rowKey !== form._row
 통과 | 52910-P2100
 실패 | 52910-P2000
 
-## 비교 (다른 칸)
-### lessOrEqualField | 다른 칸 이하 (출고 ≤ 재고)
+## 다른 필드 비교
+### lessOrEqualField | 다른 필드 이하 (출고 ≤ 재고)
 > 출고 수량 ≤ 재고, 할인 금액 ≤ 금액.
 @인자 'stockQty', '재고 수량'
 @매개 (field, label, message = '{0}보다 클 수 없습니다.')
@@ -1439,8 +1439,8 @@ if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num > toNumber(form[$field]
 통과 | 120
 실패 | 121
 
-### lessThanField | 다른 칸보다 작음
-> 최소값 < 최대값(최소 칸에 둠).
+### lessThanField | 다른 필드보다 작음
+> 최소값 < 최대값(최소 필드에 둠).
 @인자 'maxValue', '최대값'
 @매개 (field, label, message = '{0}보다 작아야 합니다.')
 @폼 {"maxValue": "10.5"}
@@ -1451,8 +1451,8 @@ if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num >= toNumber(form[$field
 통과 | 9.5
 실패 | 10.5
 
-### greaterOrEqualField | 다른 칸 이상
-> 상한 ≥ 하한(상한 칸에 둠), 계획 수량 ≥ 최소 주문 수량.
+### greaterOrEqualField | 다른 필드 이상
+> 상한 ≥ 하한(상한 필드에 둠), 계획 수량 ≥ 최소 주문 수량.
 @인자 'minValue', '최소값'
 @매개 (field, label, message = '{0}보다 작을 수 없습니다.')
 @폼 {"minValue": "9.5"}
@@ -1463,8 +1463,8 @@ if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num < toNumber(form[$field]
 통과 | 9.5
 실패 | 9.4
 
-### greaterThanField | 다른 칸보다 큼
-> 최대값 > 최소값, 신규 단가 > 0 이 아니라 다른 칸 기준일 때.
+### greaterThanField | 다른 필드보다 큼
+> 최대값 > 최소값, 신규 단가 > 0 이 아니라 다른 필드 기준일 때.
 @인자 'minValue', '최소값'
 @매개 (field, label, message = '{0}보다 커야 합니다.')
 @폼 {"minValue": "9.5"}
@@ -1476,7 +1476,7 @@ if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num <= toNumber(form[$field
 실패 | 9.5
 
 ### withinTolerance | 기준값 ± 공차 안
-> 측정값이 기준값(다른 칸) ± 공차 안인지(검사 결과 입력).
+> 측정값이 기준값(다른 필드) ± 공차 안인지(검사 결과 입력).
 @인자 'spec', 0.05
 @매개 (field, tolerance, message = '기준 {0} ± {1} 을(를) 벗어났습니다.')
 @폼 {"spec": "12.00"}
@@ -1488,8 +1488,8 @@ if (!isNaN(num) && !isNaN(toNumber(form[$field])) && Math.abs(num - toNumber(for
 통과 | 11.95
 실패 | 12.06
 
-### withinRangeFields | 하한 · 상한 칸 사이
-> 측정값이 다른 두 칸(하한 · 상한) 사이인지.
+### withinRangeFields | 하한 · 상한 필드 사이
+> 측정값이 다른 두 필드(하한 · 상한) 사이인지.
 @인자 'lowerLimit', 'upperLimit'
 @매개 (lowField, highField, message = '{0}~{1} 범위를 벗어났습니다.')
 @폼 {"lowerLimit": "11.9", "upperLimit": "12.1"}
@@ -1503,8 +1503,8 @@ if (!isNaN(num) && ((!isNaN(low) && num < low) || (!isNaN(high) && num > high)))
 실패 | 12.2
 실패 | 11.8
 
-### sumWithFields | 여러 칸 합계 (비율 합 100)
-> 이 칸과 다른 칸들을 더한 값이 정한 합계인지(배분 비율 · 지분율).
+### sumWithFields | 여러 필드 합계 (비율 합 100)
+> 이 필드와 다른 필드들을 더한 값이 정한 합계인지(배분 비율 · 지분율).
 @인자 ['rateB', 'rateC'], 100
 @매개 (fields, total, message = '합계가 {0}이(가) 되어야 합니다. (지금 {1})')
 @폼 {"rateB": "30", "rateC": "20"}
@@ -1544,7 +1544,7 @@ if (denied) return $안내;
 실패 | =[{ name: '회의록.docx.exe', size: 1000 }]
 
 ### imageOnly | 그림 파일만
-> 사진 · 불량 사진 칸(jpg, jpeg, png, gif, bmp, webp).
+> 사진 · 불량 사진 필드(jpg, jpeg, png, gif, bmp, webp).
 @매개 (message = '그림 파일(jpg, png, gif, bmp, webp)만 올릴 수 있습니다.')
 @검사
 if (!toFiles(v).every((f) => /\.(jpe?g|png|gif|bmp|webp)$/i.test(String(f.name ?? '')) && (!f.type || String(f.type).startsWith('image/')))) return $안내;
@@ -1632,9 +1632,9 @@ if (dupName !== undefined) return $안내;
 통과 | =[{ name: 'a.pdf', size: 1 }, { name: 'b.pdf', size: 1 }]
 실패 | =[{ name: 'a.pdf', size: 1 }, { name: 'A.PDF', size: 2 }]
 
-## 표 (그리드) 저장
-### rowsRequired | 줄마다 필수 칸
-> 「3번째 줄 품명 항목을 입력해 주세요.」 삭제 표시 줄은 뺍니다. 두 번째 인자 true 면 새 줄 · 고친 줄(_state C · U)만 봅니다.
+## 그리드 저장
+### rowsRequired | 줄마다 필수 필드
+> 「3번째 줄 품명 항목을 입력해 주세요.」 삭제 표시 줄은 뺍니다. 두 번째 파라미터 true 면 새 줄 · 고친 줄(_state C · U)만 봅니다.
 @인자 [['partNo', '품번'], ['partNm', '품명'], ['qty', '수량']], false
 @매개 (columns, changedOnly = false, message = '{0}번째 줄 {1} 항목을 입력해 주세요.')
 @안내값 i + 1, missing[1]
@@ -1651,7 +1651,7 @@ for (let i = 0; i < rows.length; i++) {
 통과 | =[{ partNo: '', _state: 'D' }]
 
 ### rowsMaxByte | 줄마다 바이트 한도
-> 표의 글 칸이 DB 칼럼 크기를 넘는 줄.
+> 그리드의 글 필드가 DB 칼럼 크기를 넘는 줄.
 @인자 'remark', '비고', 500
 @매개 (column, label, max, message = '{0}번째 줄 {1}은(는) {2}바이트까지 입력할 수 있습니다.')
 @안내값 longRow + 1, $label, $max
@@ -1662,8 +1662,8 @@ if (longRow >= 0) return $안내;
 통과 | =[{ remark: '가'.repeat(166) }]
 실패 | =[{ remark: '확인' }, { remark: '가'.repeat(167) }]
 
-### rowsNumber | 줄마다 숫자 칸
-> 수량 · 단가 칸에 숫자가 아닌 값(엑셀 붙여 넣기).
+### rowsNumber | 줄마다 숫자 필드
+> 수량 · 단가 필드에 숫자가 아닌 값(엑셀 붙여 넣기).
 @인자 'qty', '수량'
 @매개 (column, label, message = '{0}번째 줄 {1}은(는) 숫자로 입력해 주세요.')
 @안내값 notNumberRow + 1, $label
@@ -1674,7 +1674,7 @@ if (notNumberRow >= 0) return $안내;
 통과 | =[{ qty: '1,200' }, { qty: 3 }, { qty: '' }]
 실패 | =[{ qty: '1,200' }, { qty: '3개' }]
 
-### rowsUnique | 표 안 중복 (키 칸)
+### rowsUnique | 그리드 안 중복 (키 필드)
 > 「2번째 · 5번째 줄 품번 + 차종이 같습니다.」 삭제 줄은 빼고 앞뒤 공백 · 대소문자는 무시합니다.
 @인자 [['partNo', '품번'], ['carType', '차종']]
 @매개 (keys, message = '{0}번째 · {1}번째 줄 {2}이(가) 같습니다.')
@@ -1768,8 +1768,8 @@ if (lockedEdit >= 0) return $안내;
 통과 | =[{ _state: 'U', status: 'DRAFT' }, { _state: 'R', status: 'APPROVE' }]
 실패 | =[{ _state: 'D', status: 'APPROVE' }]
 
-### rowsSum | 칸 합계 (배분 비율 100)
-> 표 칸 합계가 정한 값인지(배분율 100%, 소요량 합계).
+### rowsSum | 필드 합계 (배분 비율 100)
+> 그리드 필드 합계가 정한 값인지(배분율 100%, 소요량 합계).
 @인자 'rate', '배분율', 100
 @매개 (column, label, total, message = '{0} 합계가 {1}이(가) 되어야 합니다. (지금 {2})')
 @안내값 $label, $total, Math.round(rowSum * 100) / 100
@@ -1781,7 +1781,7 @@ if (Math.abs(rowSum - $total) >= 1e-9) return $안내;
 실패 | =[{ rate: 60 }, { rate: 30 }]
 
 ### rowsDateOrder | 줄마다 시작일 ≤ 종료일
-> 일정 표에서 종료일이 시작일보다 빠른 줄.
+> 일정 그리드에서 종료일이 시작일보다 빠른 줄.
 @인자 'startDate', 'endDate'
 @매개 (fromColumn, toColumn, message = '{0}번째 줄 종료일이 시작일보다 빠릅니다.')
 @안내값 badOrder + 1
@@ -1827,8 +1827,8 @@ for (let i = 0; i < rows.length; i++) {
 실패 | =[{ sortSeq: 1 }, { sortSeq: 1 }]
 실패 | =[{ sortSeq: 1 }, { sortSeq: '' }]
 
-### rowsParent | 상위 키가 표에 있는지 (트리 · BOM)
-> 상위 품번이 비어 있지 않은데 표에 그 품번 줄이 없으면 막습니다(맨 위 줄은 상위가 빈 값).
+### rowsParent | 상위 키가 그리드에 있는지 (트리 · BOM)
+> 상위 품번이 비어 있지 않은데 그리드에 그 품번 줄이 없으면 막습니다(맨 위 줄은 상위가 빈 값).
 @인자 'partNo', 'parentPartNo'
 @매개 (keyColumn, parentColumn, message = '{0}번째 줄 상위 {1} 이(가) 표에 없습니다.')
 @안내값 orphan + 1, String(treeRows[orphan][$parentColumn]).trim()
@@ -1861,8 +1861,8 @@ for (const start of parentOf.keys()) {
 통과 | =[{ partNo: 'ASSY', parentPartNo: '' }, { partNo: 'P1', parentPartNo: 'ASSY' }]
 실패 | =[{ partNo: 'A', parentPartNo: 'C' }, { partNo: 'B', parentPartNo: 'A' }, { partNo: 'C', parentPartNo: 'B' }]
 
-### rowsEach | 줄마다 칸 규칙 (위 조건 아무거나)
-> 다른 조건 함수를 표의 한 칸에 줄마다 돌립니다. 줄 값 전체가 form 으로 넘어가 다른 칸 비교도 됩니다.
+### rowsEach | 줄마다 필드 룰 (위 룰 아무거나)
+> 다른 룰을 그리드의 한 칼럼에 줄마다 실행합니다. 줄 값 전체가 form 으로 넘어가 다른 필드 비교도 됩니다.
 @인자 'email', '이메일', email()
 @매개 (column, label, ...rules)
 @안내문 {0}번째 줄 {1}: {2}

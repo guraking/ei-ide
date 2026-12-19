@@ -62,9 +62,9 @@ public final class QueryBuilder {
     GE("크거나 같다 (>=)", 1, EnumSet.of(ColKind.NUMBER, ColKind.DATE)),
     LT("작다 (<)", 1, EnumSet.of(ColKind.NUMBER, ColKind.DATE)),
     LE("작거나 같다 (<=)", 1, EnumSet.of(ColKind.NUMBER, ColKind.DATE)),
-    CONTAINS("글자가 들어 있다 (LIKE %값%)", 1, EnumSet.of(ColKind.TEXT, ColKind.OTHER)),
-    STARTS("글자로 시작한다 (LIKE 값%)", 1, EnumSet.of(ColKind.TEXT, ColKind.OTHER)),
-    ENDS("글자로 끝난다 (LIKE %값)", 1, EnumSet.of(ColKind.TEXT, ColKind.OTHER)),
+    CONTAINS("문자열이 들어 있다 (LIKE %값%)", 1, EnumSet.of(ColKind.TEXT, ColKind.OTHER)),
+    STARTS("문자열로 시작한다 (LIKE 값%)", 1, EnumSet.of(ColKind.TEXT, ColKind.OTHER)),
+    ENDS("문자열로 끝난다 (LIKE %값)", 1, EnumSet.of(ColKind.TEXT, ColKind.OTHER)),
     BETWEEN("사이 (BETWEEN)", 2, EnumSet.of(ColKind.NUMBER, ColKind.TEXT)),
     DATE_RANGE("기간 (시작일 ~ 끝일, 끝일 하루 전체 포함)", 2, EnumSet.of(ColKind.DATE)),
     IN("여러 값 중 하나 (IN)", LIST, EnumSet.allOf(ColKind.class)),
@@ -324,7 +324,7 @@ public final class QueryBuilder {
       for (int i = 1; i < from.size(); i++) sb.append(NEXT).append(from.get(i)).append('\n');
       for (Join j : s.joins) {
         where.add(j.leftAlias() + "." + Names.sql(s.kind, j.leftColumn()) + " = " + j.rightAlias() + "." + Names.sql(s.kind, j.rightColumn()) + (j.outer() ? "(+)" : ""));
-        whereNotes.add(j.guessed() ? "추정 연결: 맞는지 확인하세요" : "");
+        whereNotes.add(j.guessed() ? "추정 조인: 맞는지 확인하세요" : "");
       }
     } else {
       sb.append("  FROM ").append(Names.sql(s.kind, s.tables.get(0).name())).append(' ').append(s.tables.get(0).alias()).append('\n');
@@ -335,14 +335,14 @@ public final class QueryBuilder {
         for (Join j : mine) outer |= j.outer();
         String head = mine.isEmpty() ? "  CROSS JOIN " : outer ? "  LEFT OUTER JOIN " : "  INNER JOIN ";
         sb.append(head).append(Names.sql(s.kind, t.name())).append(' ').append(t.alias());
-        if (mine.isEmpty()) sb.append("  -- 연결 조건이 없어 모든 조합이 나옵니다");
+        if (mine.isEmpty()) sb.append("  -- 조인 조건이 없어 모든 조합이 나옵니다");
         sb.append('\n');
         for (int k = 0; k < mine.size(); k++) {
           Join j = mine.get(k);
           sb.append(k == 0 ? "    ON " : AND)
               .append(j.leftAlias()).append('.').append(Names.sql(s.kind, j.leftColumn())).append(" = ")
               .append(j.rightAlias()).append('.').append(Names.sql(s.kind, j.rightColumn()));
-          if (j.guessed()) sb.append("  -- 추정 연결: 맞는지 확인하세요");
+          if (j.guessed()) sb.append("  -- 추정 조인: 맞는지 확인하세요");
           sb.append('\n');
         }
       }
@@ -408,7 +408,7 @@ public final class QueryBuilder {
         sb.append('\n').append(k == 0 ? "    ON " : AND)
             .append(j.leftAlias()).append('.').append(Names.sql(s.kind, j.leftColumn())).append(" = ")
             .append(j.rightAlias()).append('.').append(Names.sql(s.kind, j.rightColumn()));
-        if (j.guessed()) sb.append("  -- 추정 연결: 맞는지 확인하세요");
+        if (j.guessed()) sb.append("  -- 추정 조인: 맞는지 확인하세요");
       }
       chainOf.put(t.alias(), chain);
       outerTables.add(t.alias());
@@ -416,7 +416,7 @@ public final class QueryBuilder {
     for (Join j : s.joins) {
       if (outerTables.contains(j.rightAlias())) continue;
       where.add(j.leftAlias() + "." + Names.sql(s.kind, j.leftColumn()) + " = " + j.rightAlias() + "." + Names.sql(s.kind, j.rightColumn()));
-      whereNotes.add(j.guessed() ? "추정 연결: 맞는지 확인하세요" : "");
+      whereNotes.add(j.guessed() ? "추정 조인: 맞는지 확인하세요" : "");
     }
     List<String> out = new ArrayList<>();
     for (StringBuilder c : chains) out.add(c.toString());
@@ -548,10 +548,10 @@ public final class QueryBuilder {
     if (s.tables.size() > 1) {
       Set<String> reached = reach(graph, s.tables.get(0).alias());
       for (Table t : s.tables) {
-        if (!reached.contains(t.alias())) out.add("테이블 " + t.name() + " (" + t.alias() + ") 가 다른 테이블과 이어지지 않았습니다. 「연결」 단계에서 조건을 넣지 않으면 모든 조합(곱하기)이 나옵니다.");
+        if (!reached.contains(t.alias())) out.add("테이블 " + t.name() + " (" + t.alias() + ") 가 다른 테이블과 조인되지 않았습니다. 「조인」 단계에서 조건을 넣지 않으면 모든 조합(곱하기)이 나옵니다.");
       }
     }
-    if (guessed) out.add("「추정」 연결은 FK 없이 칼럼 이름으로 짐작한 것입니다. 맞는지 확인하세요.");
+    if (guessed) out.add("「추정」 조인은 FK 없이 칼럼 이름으로 짐작한 것입니다. 맞는지 확인하세요.");
     for (Col c : s.cols) {
       if (c.agg() != null && !"*".equals(c.column()) && !c.agg().fits(kindOf(c.type()))) {
         out.add(c.alias() + "." + c.column() + " 는 숫자 칼럼이 아니라 " + c.agg().label + " 를 낼 수 없습니다.");
@@ -567,13 +567,13 @@ public final class QueryBuilder {
         }
       }
       for (Order o : s.orders) {
-        if (!allowed.contains(o.expr())) out.add("묶은 뒤에는 " + o.expr() + " 로 정렬할 수 없습니다. 묶은 칼럼이나 집계로 정렬하세요.");
+        if (!allowed.contains(o.expr())) out.add("그룹핑 뒤에는 " + o.expr() + " 로 정렬할 수 없습니다. 그룹핑한 칼럼이나 집계로 정렬하세요.");
       }
     }
     if (s.effectiveStyle() == JoinStyle.OLD) {
       for (Cond c : s.conds) {
         if (outerTables.contains(c.alias()) && c.op() != Op.IS_NULL) {
-          out.add(c.alias() + "." + c.column() + " 조건 때문에 바깥 조인이 안쪽 조인처럼 됩니다(맞는 행이 없는 줄이 빠집니다). 빠져도 되면 그대로 두세요.");
+          out.add(c.alias() + "." + c.column() + " 조건 때문에 아우터 조인이 이너 조인처럼 됩니다(맞는 행이 없는 줄이 빠집니다). 빠져도 되면 그대로 두세요.");
         }
       }
     }

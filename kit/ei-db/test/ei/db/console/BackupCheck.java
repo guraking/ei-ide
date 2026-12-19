@@ -232,7 +232,7 @@ public class BackupCheck {
     eq(r.mode(), BackupSql.Mode.INSERT);
     eq(r.excluded(), List.of("PHOTO"));
     eq(count(r.body(), "INSERT INTO EMP ("), 2);
-    if (!r.body().contains("'O''Neil'") || !r.body().contains("TIMESTAMP '2026-01-02 03:04:05.0'") || r.body().contains("이진")) {
+    if (!r.body().contains("'O''Neil'") || !r.body().contains("TIMESTAMP '2026-01-02 03:04:05.0'") || r.body().contains("바이너리")) {
       throw new AssertionError(r.body());
     }
 

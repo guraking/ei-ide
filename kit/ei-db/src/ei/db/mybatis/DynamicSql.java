@@ -64,7 +64,7 @@ public final class DynamicSql {
       if (ifTotal > 0) parts.add("<if> " + ifTotal + "개 중 " + ifIncluded + "개 포함");
       if (hasForeach) parts.add("foreach " + foreachItems + "개");
       if (!missingIncludes.isEmpty()) parts.add("찾지 못한 include: " + String.join(", ", missingIncludes));
-      if (badExpressions > 0) parts.add("읽지 못한 식 " + badExpressions + "개(거짓으로 셈)");
+      if (badExpressions > 0) parts.add("읽지 못한 표현식 " + badExpressions + "개(false 로 카운트)");
       return String.join(" · ", parts);
     }
 

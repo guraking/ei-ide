@@ -103,11 +103,11 @@ public final class JsPipeline {
             out.add("「" + s.filterOp() + "」 은 숫자로 비교합니다. 값에 숫자를 넣으세요.");
         }
         if (s.aggregate() != null && s.aggregate() != Agg.COUNT && s.aggColumn() == null) {
-            out.add("「" + s.aggregate() + "」 를 낼 「집계할 칸」 을 고르세요.");
+            out.add("「" + s.aggregate() + "」 를 낼 「집계할 칼럼」 을 고르세요.");
         }
         List<String> left = columnsAfterGroup(s);
         if (s.sortColumn() != null && !left.isEmpty() && !left.contains(s.sortColumn())) {
-            out.add("묶은 뒤에는 " + String.join(" · ", left) + " 칸만 남습니다. 정렬 칸을 그중에서 고르세요.");
+            out.add("그룹핑한 뒤에는 " + String.join(" · ", left) + " 칼럼만 남습니다. 정렬 칼럼을 그중에서 고르세요.");
         }
         return out;
     }
@@ -131,7 +131,7 @@ public final class JsPipeline {
         }
         if (s.sortColumn() != null) {
             out.append("\n// 정렬: ").append(s.sortColumn()).append(s.sortDescending() ? " 큰 것부터" : " 작은 것부터")
-                    .append(" (숫자는 숫자로, 글은 가나다 · 숫자 순으로)\n");
+                    .append(" (숫자는 숫자로, 문자열은 가나다 · 숫자 순으로)\n");
             out.append("const compare = (x, y) => typeof x === 'number' && typeof y === 'number'\n")
                     .append("  ? x - y\n")
                     .append("  : String(x ?? '').localeCompare(String(y ?? ''), 'ko', { numeric: true });\n");
@@ -165,7 +165,7 @@ public final class JsPipeline {
             out.append("rows = [{ ").append(key(result)).append(": ").append(reduce).append(" }];\n");
             return;
         }
-        out.append("\n// 묶기: ").append(s.groupColumn()).append(" 가 같은 줄끼리 ").append(s.aggregate())
+        out.append("\n// 그룹핑: ").append(s.groupColumn()).append(" 가 같은 줄끼리 ").append(s.aggregate())
                 .append(s.aggregate() == Agg.COUNT ? "" : "(" + s.aggColumn() + ")").append('\n');
         out.append("const groups = new Map();\n");
         out.append("for (const r of rows) {\n");

@@ -154,7 +154,7 @@ final class RetestCollect {
       try {
         before = unversioned.contains(file) ? "" : MapperCompare.knownBeforeText(project, file);
       } catch (VcsException e) {
-        LOG.info("바꾼 것 다시 시험: 고치기 전 글을 못 읽음 " + file.getPath(), e);
+        LOG.info("변경분 다시 테스트: 수정 전 내용을 못 읽음 " + file.getPath(), e);
         failed++;
         continue;
       }
@@ -369,7 +369,7 @@ final class RetestCollect {
         try {
           before = MapperCompare.knownBeforeText(project, in.file());
         } catch (VcsException e) {
-          LOG.info("바꾼 것 다시 시험: 고치기 전 글을 못 읽음 " + in.file().getPath(), e);
+          LOG.info("변경분 다시 테스트: 수정 전 내용을 못 읽음 " + in.file().getPath(), e);
           unreadable.add(in.file());
           failed++;
           continue;
@@ -460,7 +460,7 @@ final class RetestCollect {
       throw e;
     } catch (RuntimeException e) {
       // 한 뿌리의 찾기 실패로 나머지까지 멈추지 않는다.
-      LOG.warn("바꾼 것 다시 시험: 영향 찾기 실패 " + root.key(), e);
+      LOG.warn("변경분 다시 테스트: 영향 찾기 실패 " + root.key(), e);
       return new Reach(out, true);
     }
     if (found == null) return new Reach(out, false);

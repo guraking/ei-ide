@@ -214,7 +214,7 @@ final class RetestDialog extends DialogWrapper {
       throw e;
     } catch (RuntimeException e) {
       // 한 줄의 실패로 나머지를 멈추지 않는다.
-      LOG.warn("바꾼 것 다시 시험: " + item.name, e);
+      LOG.warn("변경분 다시 테스트: " + item.name, e);
       show(item, EiDbBundle.message("retest.result.failed", String.valueOf(e.getMessage())), null);
     }
   }
@@ -266,7 +266,7 @@ final class RetestDialog extends DialogWrapper {
         } catch (ProcessCanceledException e) {
           throw e;
         } catch (RuntimeException e) {
-          LOG.warn("바꾼 것 다시 시험: 모으기 실패", e);
+          LOG.warn("변경분 다시 테스트: 모으기 실패", e);
           failure = String.valueOf(e.getMessage());
         }
       }
@@ -327,7 +327,7 @@ final class RetestDialog extends DialogWrapper {
         item.nav.navigate(true);
       }
     } catch (RuntimeException e) {
-      LOG.warn("바꾼 것 다시 시험: 열기 실패 " + item.name, e);
+      LOG.warn("변경분 다시 테스트: 열기 실패 " + item.name, e);
       Notify.error(project, EiDbBundle.message("retest.result.failed", String.valueOf(e.getMessage())));
     }
   }

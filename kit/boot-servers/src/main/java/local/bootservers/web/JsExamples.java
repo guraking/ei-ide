@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 자바스크립트 작업대 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
+ * JavaScript 작업대 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
  * 파일 모양(UTF-8):
  * <pre>
  * ## 묶음 이름
@@ -75,7 +75,7 @@ public final class JsExamples {
                     continue;
                 }
                 if (group == null) {
-                    throw new IllegalArgumentException((i + 1) + "줄: 묶음(## ) 없이 예제가 나왔습니다.");
+                    throw new IllegalArgumentException((i + 1) + "줄: 그룹(## ) 없이 예제가 나왔습니다.");
                 }
                 title = line.substring(TITLE.length()).strip();
                 titleLine = i + 1;
@@ -88,7 +88,7 @@ public final class JsExamples {
             }
             if (title == null) {
                 if (!line.isBlank()) {
-                    throw new IllegalArgumentException((i + 1) + "줄: 제목(### ) 없는 글입니다.");
+                    throw new IllegalArgumentException((i + 1) + "줄: 제목(### ) 없는 텍스트입니다.");
                 }
                 continue;
             }

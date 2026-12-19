@@ -115,7 +115,7 @@ public final class InsertRows {
         Val a = first.get(k);
         Val v = row.get(k);
         if (a.raw() != v.raw() || a.raw() && !a.sql().equals(v.sql())) {
-          throw new IllegalArgumentException("칼럼 " + b.columns().get(k) + " 의 식이 행마다 달라 한 문장으로 넣을 수 없습니다.");
+          throw new IllegalArgumentException("칼럼 " + b.columns().get(k) + " 의 표현식이 행마다 달라 한 문장으로 넣을 수 없습니다.");
         }
       }
     }

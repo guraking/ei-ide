@@ -4351,7 +4351,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
     String tail = (secured > 0 ? " · 문서 보안 " + secured : "") + (assumed > 0 ? " · Assume Unchanged " + assumed : "");
     if (changes.size() == assumed + secured) return "원격과 같습니다" + tail;
     return "들어올 " + count.getOrDefault(Kind.INCOMING, 0) + " · 나갈 " + count.getOrDefault(Kind.OUTGOING, 0)
-           + " · 둘 다 고침 " + count.getOrDefault(Kind.BOTH, 0) + " · 풀지 않은 충돌 " + count.getOrDefault(Kind.UNRESOLVED, 0) + tail;
+           + " · 둘 다 수정 " + count.getOrDefault(Kind.BOTH, 0) + " · 풀지 않은 충돌 " + count.getOrDefault(Kind.UNRESOLVED, 0) + tail;
   }
 
   /** 저장소가 하나면 종류별 묶음만, 둘 이상이면 저장소 → 종류별 묶음으로 보인다. */

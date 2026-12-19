@@ -18,8 +18,8 @@ ConflictingBeanDefinitionException: Annotation-specified bean name '([^']+)'	빈
 BeanDefinitionOverrideException|bean with that name has already been defined	빈 이름 겹침	같은 이름의 빈이 두 번 정의됐어요. 하나를 지우거나 이름을 바꾸세요.	@Bean 메서드 이름이 두 설정 클래스에서 같음
 Unable to start web server	웹 서버 시작 실패	웹 서버(톰캣)를 켜지 못했어요. 아래 원인을 보세요.	포트 사용 중 · 서블릿 설정 오류
 Invalid bound statement \(not found\): ([\w$.]+)	매퍼 문장 없음	매퍼 XML 에 이 문장이 없어요: $1. XML 의 namespace · id 가 인터페이스 · 메서드 이름과 같은지, XML 이 mapper-locations 에 들어가는지 보세요.	<mapper namespace="com.x.UserMapper"> <select id="selectUser">
-There is no getter for property named '([^']+)' in '([^']+)'	파라미터 이름 틀림	#{$1} 을 $2 에서 찾지 못했어요. 파라미터 이름이나 VO 필드 이름을 확인하세요.	인자가 여럿이면 @Param("$1")
-Parameter '([^']+)' not found\. Available parameters are \[([^\]]*)\]	파라미터 이름 틀림	#{$1} 이라는 파라미터가 없어요. 쓸 수 있는 이름은 $2 예요. 인터페이스 인자에 @Param("$1") 을 붙이세요.	select(@Param("$1") String $1)
+There is no getter for property named '([^']+)' in '([^']+)'	파라미터 이름 틀림	#{$1} 을 $2 에서 찾지 못했어요. 파라미터 이름이나 VO 필드 이름을 확인하세요.	파라미터가 여럿이면 @Param("$1")
+Parameter '([^']+)' not found\. Available parameters are \[([^\]]*)\]	파라미터 이름 틀림	#{$1} 이라는 파라미터가 없어요. 쓸 수 있는 이름은 $2 예요. 인터페이스 메서드 파라미터에 @Param("$1") 을 붙이세요.	select(@Param("$1") String $1)
 Expected one result \(or null\) to be returned by selectOne\(\), but found: (\d+)	결과가 여러 행	한 행을 기대했는데 $1 행이 나왔어요. 조건을 좁히거나 List 로 받으세요.	UserVo select → List<UserVo> select
 Mapped Statements collection already contains value for ([\w$.]+)	매퍼 id 겹침	같은 id 의 문장이 두 번 있어요: $1. XML 두 곳에 같은 id 가 있는지 보세요.	<select id="selectUser"> 가 두 번
 Mapped Statements collection does not contain value for ([\w$.]+)	매퍼 문장 없음	매퍼 XML 에 이 문장이 없어요: $1.	namespace · id 확인
@@ -35,16 +35,16 @@ ORA-00904: ?([^\r\n]*)	칼럼 이름 틀림	칼럼 이름이 틀렸어요: $1. �
 ORA-00001	중복 키	같은 키 값이 이미 있어요. 기본 키나 UNIQUE 칼럼에 같은 값을 또 넣었어요.	INSERT 전에 같은 ID 가 있는지 보거나 시퀀스 값을 확인
 ORA-01400: [^(\r\n]*\(([^)]*)\)	빈 값 넣음(NOT NULL)	꼭 넣어야 하는 칼럼 $1 에 값이 비어 있어요.	#{userNm} 이 null 로 넘어갔는지
 ORA-01407: [^(\r\n]*\(([^)]*)\)	빈 값으로 바꿈(NOT NULL)	꼭 있어야 하는 칼럼 $1 을 null 로 바꾸려 했어요.	UPDATE ... SET USER_NM = NULL
-ORA-12899	값이 너무 김	칼럼에 넣는 값이 칼럼 길이보다 길어요. 한글은 한 글자를 2~3 바이트로 셀 수 있어요.	VARCHAR2(10 BYTE) 칼럼에 한글 4글자 이상
-ORA-01722	숫자가 아님	숫자 칼럼에 숫자가 아닌 글자를 넣거나 비교했어요.	WHERE NUM_COL = 'A01' 또는 '1,000'
+ORA-12899	값이 너무 김	칼럼에 넣는 값이 칼럼 길이보다 길어요. 한글은 한 문자가 2~3 바이트일 수 있어요.	VARCHAR2(10 BYTE) 칼럼에 한글 4자 이상
+ORA-01722	숫자가 아님	숫자 칼럼에 숫자가 아닌 문자를 넣거나 비교했어요.	WHERE NUM_COL = 'A01' 또는 '1,000'
 ORA-01438	숫자 자리 넘침	숫자 칼럼의 자리수보다 큰 값을 넣었어요.	NUMBER(5,2) 에 1000
-ORA-0(?:1861|1858|1843|1847|1830|1839|1841)	날짜 형식 틀림	날짜 글자가 형식과 맞지 않아요. TO_DATE 의 형식을 값에 맞추세요.	TO_DATE('2026-11-14', 'YYYY-MM-DD')
+ORA-0(?:1861|1858|1843|1847|1830|1839|1841)	날짜 형식 틀림	날짜 문자열이 형식과 맞지 않아요. TO_DATE 의 형식을 값에 맞추세요.	TO_DATE('2026-11-14', 'YYYY-MM-DD')
 ORA-02291	부모 값 없음(FK)	참조하는 부모 테이블에 없는 값을 넣었어요. 부모 행을 먼저 넣으세요.	DEPT 에 없는 DEPT_ID 로 EMP INSERT
 ORA-02292	자식 행 있음(FK)	이 행을 참조하는 자식 행이 있어 지울 수 없어요. 자식 행을 먼저 지우세요.	EMP 가 남은 DEPT 를 DELETE
 ORA-00933	SQL 끝이 이상함	SQL 문장 끝이 이상해요. 쉼표 · 괄호, 동적 SQL 로 붙은 AND · ORDER BY 자리를 보세요. MyBatis SQL 끝의 ; 도 이 오류를 내요.	SELECT ... ORDER BY A; ← ; 빼기
 ORA-00936	식 빠짐	식이 빠졌어요. 쉼표가 겹쳤거나 WHERE · AND 뒤가 비었어요(동적 SQL 조건이 다 빠짐).	SELECT A, , B · WHERE AND
 ORA-00907	괄호 안 닫힘	괄호가 안 닫혔거나 괄호 안 문법이 틀렸어요.	IN ('A', 'B'
-ORA-00911	쓸 수 없는 글자	SQL 에 쓸 수 없는 글자가 있어요. 끝의 ; 이나 전각 기호(，　)를 보세요.	SELECT * FROM A;
+ORA-00911	쓸 수 없는 문자	SQL 에 쓸 수 없는 문자가 있어요. 끝의 ; 이나 전각 기호(，　)를 보세요.	SELECT * FROM A;
 ORA-00918	칼럼이 어느 테이블 것인지 모름	두 테이블에 같은 이름의 칼럼이 있어 어느 것인지 몰라요. 별칭을 붙이세요.	SELECT a.USER_ID FROM TB_A a, TB_B b
 ORA-00979	GROUP BY 빠짐	GROUP BY 에 없는 칼럼을 SELECT 했어요.	SELECT DEPT, NAME, COUNT(*) ... GROUP BY DEPT → NAME 도 GROUP BY 에
 ORA-00937	집계 섞임	집계 함수와 보통 칼럼을 GROUP BY 없이 같이 썼어요.	SELECT DEPT, COUNT(*) FROM EMP → GROUP BY DEPT
@@ -59,15 +59,15 @@ ORA-12541	DB 리스너 없음	DB 서버 주소 · 포트에서 받는 곳(리스
 ORA-12514	DB 서비스 이름 틀림	DB 서비스 이름이 틀렸어요. SID 와 서비스 이름을 헷갈리지 않았는지 보세요.	@host:1521/서비스 · @host:1521:SID
 ORA-12505	DB SID 틀림	DB SID 가 틀렸어요.	@host:1521:ORCL
 ORA-12170|ORA-12541|IO Error: The Network Adapter could not establish the connection|IO 오류: The Network Adapter	DB 연결 안 됨	DB 까지 연결이 안 돼요. 주소 · 포트 · VPN · 방화벽을 보세요.	사내망이면 VPN 연결 확인
-ORA-00060	교착(데드락)	두 작업이 서로의 잠금을 기다리다 멈췄어요. 같은 테이블을 다른 순서로 고치는 곳을 보세요.	A→B 와 B→A 순서로 UPDATE
+ORA-00060	교착(데드락)	두 작업이 서로의 잠금을 기다리다 멈췄어요. 같은 테이블을 다른 순서로 수정하는 곳을 보세요.	A→B 와 B→A 순서로 UPDATE
 ORA-00054	잠겨 있음	다른 세션이 이 행 · 테이블을 잠그고 있어요. 커밋 안 한 세션(DB 콘솔 포함)이 있는지 보세요.	DB 콘솔에서 UPDATE 뒤 커밋 안 함
 ORA-01013	쿼리 시간 넘김	쿼리가 제한 시간을 넘겨 취소됐어요. 실행 계획을 보거나 시간 한도를 늘리세요.	@Transactional(timeout = 30)
 ORA-01031	권한 없음	DB 권한이 없어요. DBA 에게 권한(GRANT)을 받으세요.	GRANT SELECT ON HR.TB_USER TO APP
 ORA-01000	커서 너무 많음	열린 커서가 한도를 넘었어요. 닫지 않은 ResultSet · Statement 가 있어요.	try-with-resources 로 닫기
 ORA-01555	스냅샷 너무 오래됨	오래 도는 조회 중에 데이터가 많이 바뀌어 옛 값을 읽지 못했어요. 쿼리를 짧게 나누세요.	
-ORA-04091	트리거가 자기 테이블을 읽음	트리거가 지금 바뀌는 자기 테이블을 읽거나 고치려 했어요.	
-ORA-06502	PL/SQL 값 오류	PL/SQL 변수 크기보다 큰 값이거나 형이 맞지 않아요.	VARCHAR2(10) 변수에 긴 글
-ORA-06550	PL/SQL 문법 오류	PL/SQL 블록이나 프로시저를 부르는 문장이 틀렸어요(이름 · 인자 수 · 형).	{call PKG.PROC(#{a}, #{b})}
+ORA-04091	트리거가 자기 테이블을 읽음	트리거가 지금 바뀌는 자기 테이블을 읽거나 수정하려 했어요.	
+ORA-06502	PL/SQL 값 오류	PL/SQL 변수 크기보다 큰 값이거나 타입이 맞지 않아요.	VARCHAR2(10) 변수에 긴 문자열
+ORA-06550	PL/SQL 문법 오류	PL/SQL 블록이나 프로시저를 부르는 문장이 틀렸어요(이름 · 파라미터 수 · 타입).	{call PKG.PROC(#{a}, #{b})}
 ORA-01652	임시 공간 모자람	정렬 · 조인에 쓰는 임시 공간이 모자라요. 조건을 좁히거나 DBA 에게 알리세요.	
 ORA-01653|ORA-01654|ORA-01688	테이블 공간 모자람	테이블을 늘릴 공간이 모자라요. DBA 에게 알리세요.	
 (ORA-\d{5}): ?([^\r\n]*)	Oracle 오류	Oracle 오류 $1 이에요: $2	오류 번호로 찾아보면 원인이 나와요
@@ -80,7 +80,7 @@ invalid input syntax for (?:type )?(\w+(?: \w+)?)	형 맞지 않음	$1 형 칼�
 operator does not exist: ([^\r\n]+)	형이 다른 값 비교	형이 다른 값끼리 비교했어요: $1. 한쪽을 타입 변환하세요.	WHERE user_id = CAST(#{id} AS INTEGER)
 syntax error at or near \"([^\"]*)\"	SQL 문법 틀림	SQL 문법이 틀렸어요. "$1" 근처를 보세요.	Oracle 문법((+) · ROWNUM)을 PG 에서 씀
 value too long for type ([^\r\n]+)	값이 너무 김	칼럼 길이($1)보다 긴 값을 넣었어요.	varchar(10) 에 11 글자
-deadlock detected	교착(데드락)	두 작업이 서로의 잠금을 기다리다 멈췄어요. 같은 테이블을 다른 순서로 고치는 곳을 보세요.	
+deadlock detected	교착(데드락)	두 작업이 서로의 잠금을 기다리다 멈췄어요. 같은 테이블을 다른 순서로 수정하는 곳을 보세요.	
 canceling statement due to statement timeout	쿼리 시간 넘김	쿼리가 제한 시간을 넘겨 취소됐어요.	
 password authentication failed for user \"([^\"]+)\"	DB 비밀번호 틀림	DB 사용자 $1 의 비밀번호가 틀렸어요.	
 database \"([^\"]+)\" does not exist	DB 이름 틀림	DB $1 이 없어요. 접속 url 의 DB 이름을 보세요.	jdbc:postgresql://host:5432/appdb
@@ -105,13 +105,13 @@ HttpClientErrorException\$?\w*: (\d{3})	다른 서버가 4xx	다른 서버를 �
 HttpServerErrorException\$?\w*: (\d{3})	다른 서버가 5xx	다른 서버를 불렀더니 $1 오류를 돌려줬어요(그 서버 쪽 오류).	
 Required (?:request )?parameter '([^']+)'(?: for method parameter type \S+)? is not present	필수 파라미터 없음	요청에 $1 파라미터가 없어요.	?$1=값 을 붙이거나 @RequestParam(required = false)
 Required request body is missing	요청 본문 없음	요청 본문(JSON)이 비어 있어요.	POST 에 {"a": 1} 본문
-Failed to convert value of type '([^']+)' to required type '([^']+)'	요청 값 형 틀림	요청 값을 $2 로 바꾸지 못했어요.	숫자 자리에 'abc' 가 왔거나 날짜 형식이 다름
-JSON parse error|HttpMessageNotReadableException	요청 JSON 오류	요청 본문(JSON)을 읽지 못했어요. JSON 문법이나 필드 형을 보세요.	"age": "열" → 숫자 자리에 글자
+Failed to convert value of type '([^']+)' to required type '([^']+)'	요청 값 타입 틀림	요청 값을 $2 로 바꾸지 못했어요.	숫자 자리에 'abc' 가 왔거나 날짜 형식이 다름
+JSON parse error|HttpMessageNotReadableException	요청 JSON 오류	요청 본문(JSON)을 읽지 못했어요. JSON 문법이나 필드 타입을 보세요.	"age": "열" → 숫자 자리에 문자열
 Request method '(\w+)' (?:is )?not supported	요청 방식 틀림	이 주소는 $1 방식을 받지 않아요. GET · POST 를 확인하세요.	@GetMapping 인데 POST 로 보냄
 Content-Type '([^']+)' is not supported|HttpMediaTypeNotSupportedException	요청 형식 틀림	요청 Content-Type 을 받지 않아요. 보통 application/json 이어야 해요.	Content-Type: application/json
 No static resource (\S+)|NoHandlerFoundException|No mapping for (\w+ \S+)	주소 없음(404)	그 주소를 맡는 컨트롤러나 파일이 없어요: $1$2	@RequestMapping 주소 · context-path 확인
 MaxUploadSizeExceededException|SizeLimitExceededException|FileSizeLimitExceededException	업로드 크기 넘침	올린 파일이 크기 한도를 넘었어요.	spring.servlet.multipart.max-file-size: 50MB
-MethodArgumentNotValidException|BindException	입력 검증 걸림	입력 검증(@Valid)에 걸렸어요. 메시지에 걸린 칸과 이유가 나와요.	@NotBlank userNm 이 비어 있음
+MethodArgumentNotValidException|BindException	입력 검증 걸림	입력 검증(@Valid)에 걸렸어요. 메시지에 걸린 필드와 이유가 나와요.	@NotBlank userNm 이 비어 있음
 ClientAbortException|Broken pipe|connection was aborted|연결은 사용자의 호스트 시스템의 소프트웨어의 의해 중단되었습니다|현재 연결은 원격 호스트에 의해 강제로 끊겼습니다	브라우저가 끊음	브라우저가 응답을 다 받기 전에 연결을 끊었어요. 대개 무시해도 돼요.	새로고침 · 창 닫기
 AccessDeniedException: Access (?:is )?[Dd]enied|org\.springframework\.security\.access\.AccessDeniedException	권한 없음(시큐리티)	스프링 시큐리티가 권한이 없다고 막았어요.	@PreAuthorize 조건 · 로그인 사용자 권한
 UnexpectedRollbackException|Transaction silently rolled back	트랜잭션 되돌림 표시	안쪽에서 난 오류로 트랜잭션이 이미 되돌림 표시가 됐어요. 안쪽 catch 가 오류를 삼켰는지 보세요.	안쪽 @Transactional 메서드의 예외를 바깥에서 catch
@@ -120,7 +120,7 @@ EmptyResultDataAccessException	결과 없음	한 행을 기대했는데 0 행이
 IncorrectResultSizeDataAccessException|TooManyResultsException|NonUniqueResultException	결과 행 수 틀림	기대한 행 수와 실제 결과 수가 달라요.	selectOne 인데 여러 행
 DuplicateKeyException|SQLIntegrityConstraintViolationException.*[Dd]uplicate	중복 키	같은 키 값이 이미 있어요.	
 DataIntegrityViolationException|SQLIntegrityConstraintViolationException|org\.hibernate\.exception\.ConstraintViolationException	DB 제약 걸림	DB 제약(중복 · NOT NULL · 길이 · FK)에 걸렸어요. 아래 원인에 어느 칼럼인지 나와요.	
-BadSqlGrammarException|SQLSyntaxErrorException	SQL 문법 틀림	SQL 문법이나 테이블 · 칼럼 이름이 틀렸어요. 아래 SQL 을 DB 콘솔에서 돌려 보세요.	
+BadSqlGrammarException|SQLSyntaxErrorException	SQL 문법 틀림	SQL 문법이나 테이블 · 칼럼 이름이 틀렸어요. 아래 SQL 을 DB 콘솔에서 실행해 보세요.	
 QueryTimeoutException|SQLTimeoutException	쿼리 시간 넘김	쿼리가 제한 시간을 넘겼어요.	
 Cannot invoke \"([^\"]+)\" because \"([^\"]+)\" is null	빈 값(null) 사용	$2 이(가) null 이라서 $1 을 부를 수 없어요.	if ($2 != null) 로 먼저 보거나 값이 왜 비었는지 보세요
 Cannot invoke \"([^\"]+)\" because the return value of \"([^\"]+)\" is null	빈 값(null) 사용	$2 가 null 을 돌려줘서 $1 을 부를 수 없어요.	
@@ -128,9 +128,9 @@ Cannot [^\"\r\n]*?because \"([^\"]+)\" is null	빈 값(null) 사용	$1 이(가) 
 NullPointerException	빈 값(null) 사용	비어 있는(null) 값을 썼어요. 우리 코드 줄에서 어느 값이 비었는지 보세요.	user.getName() 에서 user 가 null
 ArrayIndexOutOfBoundsException: Index (-?\d+) out of bounds for length (\d+)	배열 범위 넘음	길이 $2 인 배열에서 $1 번째를 찾았어요.	split 결과가 생각보다 짧음
 IndexOutOfBoundsException: Index:? (-?\d+),? (?:out of bounds for length|Size:) ?(\d+)	목록 범위 넘음	크기 $2 인 목록에서 $1 번째를 꺼냈어요.	빈 목록에서 list.get(0)
-StringIndexOutOfBoundsException	글자 범위 넘음	글자 길이를 넘어 잘랐어요(substring · charAt).	"ab".substring(0, 5)
+StringIndexOutOfBoundsException	문자열 범위 넘음	문자열 길이를 넘어 잘랐어요(substring · charAt).	"ab".substring(0, 5)
 NumberFormatException: For input string: \"([^\"]*)\"	숫자로 못 바꿈	"$1" 은 숫자로 바꿀 수 없어요.	Integer.parseInt("$1")
-NumberFormatException	숫자로 못 바꿈	숫자로 바꿀 수 없는 글을 숫자로 바꾸려 했어요.	Integer.parseInt("")
+NumberFormatException	숫자로 못 바꿈	숫자로 바꿀 수 없는 문자열을 숫자로 바꾸려 했어요.	Integer.parseInt("")
 ClassCastException: (?:class )?([\w$.]+) cannot be cast to (?:class )?([\w$.]+)	타입 변환 실패	$1 을 $2 로 바꿀 수 없어요.	Map 결과의 BigDecimal 을 Integer 로 받음 → ((Number) v).intValue()
 ConcurrentModificationException	도는 중에 목록 바꿈	목록을 도는 중에 그 목록을 바꿨어요.	for 안에서 list.remove → removeIf
 UnsupportedOperationException	바꿀 수 없는 목록	바꿀 수 없는 목록(List.of · Arrays.asList · 읽기 전용)을 바꾸려 했어요.	new ArrayList<>(List.of(...)) 로 복사해 쓰기
@@ -146,7 +146,7 @@ NoClassDefFoundError: ([\w$/.]+)	실행 때 클래스 없음	컴파일 때 있�
 NoSuchMethodError: ([^\r\n]+)	라이브러리 판 안 맞음	라이브러리 판이 서로 맞지 않아요: $1. 같은 라이브러리 두 판이 섞였는지 보세요.	mvn dependency:tree
 UnsupportedClassVersionError.*class file version (\d+)	JDK 판 낮음	더 새 JDK 로 만든 클래스예요(클래스 판 $1). 실행 JDK 판을 올리세요.	65 = JDK 21, 61 = JDK 17
 No serializer found for class ([\w$.]+)	JSON 으로 못 바꿈	$1 을 JSON 으로 바꾸지 못했어요. getter 가 없거나 지연 로딩 객체예요.	@Getter
-Unrecognized field \"([^\"]+)\"	모르는 JSON 칸	JSON 에 받을 곳 없는 칸 "$1" 이 있어요.	@JsonIgnoreProperties(ignoreUnknown = true)
+Unrecognized field \"([^\"]+)\"	모르는 JSON 필드	JSON 에 받을 곳 없는 필드 "$1" 이 있어요.	@JsonIgnoreProperties(ignoreUnknown = true)
 MismatchedInputException|InvalidFormatException	JSON 값 형 틀림	JSON 값의 형이 받을 필드 형과 달라요.	"id": "abc" → 숫자 필드
 FileNotFoundException: ([^\r\n(]+)	파일 없음	파일 $1 을 찾지 못했어요(경로 · 권한).	
 NoSuchFileException: (\S+)	파일 없음	파일 $1 이 없어요.	

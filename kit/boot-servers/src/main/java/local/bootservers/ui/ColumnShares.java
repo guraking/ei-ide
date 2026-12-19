@@ -93,7 +93,7 @@ public final class ColumnShares {
     public static void remember(JTable table, String key, double @Nullable [] defaults) {
         int[] columns = new int[table.getColumnModel().getColumnCount()];
         if (defaults != null && defaults.length != columns.length) {
-            throw new IllegalArgumentException("칸 수와 비율 수가 다릅니다: " + columns.length + " ≠ " + defaults.length);
+            throw new IllegalArgumentException("칼럼 수와 비율 수가 다릅니다: " + columns.length + " ≠ " + defaults.length);
         }
         for (int i = 0; i < columns.length; i++) {
             columns[i] = i;

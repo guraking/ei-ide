@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
- * 자바스크립트 작업대의 실행(IntelliJ 클래스 없음). 코드 · 입력 데이터를 새 임시 폴더에 쓰고 jar 안 실행기(HARNESS)를 Node 로 돌린다.
+ * JavaScript 작업대의 실행(IntelliJ 클래스 없음). 코드 · 입력 데이터를 새 임시 폴더에 쓰고 jar 안 실행기(HARNESS)를 Node 로 돌린다.
  * 실행기는 한 줄에 사건 하나를 MARK + JSON 으로 내보내고, MARK 없는 줄은 코드가 직접 쓴 글로 본다.
  * 한 번 실행은 TIMEOUT_MS 안에 끝나야 하고, 출력이 OUTPUT_LIMIT 글자를 넘으면 그 자리에서 멈춘다. 임시 폴더는 끝나면 지운다.
  */

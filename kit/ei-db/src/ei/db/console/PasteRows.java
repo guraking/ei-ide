@@ -53,7 +53,7 @@ public final class PasteRows {
   /** Oracle 의 글 칼럼 크기가 바이트일 때 한글 한 글자가 차지하는 바이트(AL32UTF8). */
   public static final int ORACLE_BYTES_PER_HANGUL = 3;
 
-  static final String NOT_NUMBER = "숫자 칼럼에 글";
+  static final String NOT_NUMBER = "숫자 칼럼에 문자열";
   static final String BAD_DATE = "날짜 형식을 읽지 못함";
   static final String TOO_LONG = "길이 초과";
   static final String MAYBE_TOO_LONG = "칼럼 크기가 바이트 기준이면 길이 초과";
@@ -61,9 +61,9 @@ public final class PasteRows {
   static final String TOO_MANY_DECIMALS = "소수 자릿수 초과";
   static final String OUT_OF_RANGE = "정수 범위 초과";
   static final String EMPTY_NOT_NULL = "NOT NULL 인데 빔";
-  static final String WIDTH_DIFFERS = "칸 수가 다름";
+  static final String WIDTH_DIFFERS = "셀 수가 다름";
   static final String NO_COLUMN = "맞는 칼럼이 없어 넣지 않음";
-  static final String EXTRA_CELLS = "테이블 칼럼보다 칸이 많아 넣지 않음";
+  static final String EXTRA_CELLS = "테이블 칼럼보다 셀이 많아 넣지 않음";
   static final String SAME_COLUMN = "같은 칼럼을 두 번 고름";
   static final String MISSING_NOT_NULL = "NOT NULL 칼럼이 빠짐(기본값 없음)";
   static final String NOTHING_MAPPED = "넣을 칼럼이 없음";
@@ -227,7 +227,7 @@ public final class PasteRows {
     for (int r = 0; r < rows.size(); r++) {
       List<String> row = rows.get(r);
       if (row.size() != mapping.length) {
-        problems.add(new Problem(r, WHOLE, "", WIDTH_DIFFERS + "(" + row.size() + "칸, 맞춘 칸 " + mapping.length + "칸)", true));
+        problems.add(new Problem(r, WHOLE, "", WIDTH_DIFFERS + "(셀 " + row.size() + "개, 맞춘 칼럼 " + mapping.length + "개)", true));
       }
       List<InsertRows.Val> values = new ArrayList<>(names.size());
       for (int i = 0; i < mapping.length; i++) {

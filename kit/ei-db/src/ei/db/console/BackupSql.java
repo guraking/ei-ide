@@ -269,7 +269,7 @@ public final class BackupSql {
       for (List<Object> row : rows) {
         Object v = row.get(i);
         if (v != null && !SqlText.isLobValue(v) && String.valueOf(v).startsWith(v.getClass().getName() + "@")) {
-          throw new IllegalArgumentException("칼럼 " + columns.get(i) + "(" + type + ") 의 값을 SQL 글로 옮길 수 없습니다.");
+          throw new IllegalArgumentException("칼럼 " + columns.get(i) + "(" + type + ") 의 값을 SQL 리터럴로 옮길 수 없습니다.");
         }
       }
     }
@@ -412,7 +412,7 @@ public final class BackupSql {
   private static final String SQL_LINE = "--   ";
   private static final String NONE = "없음";
   private static final String NOTE = "-- 안내: 트리거 · 시퀀스로 따라 바뀐 것은 되돌리지 않습니다. PK 값을 바꾼 UPDATE 는 PK 로 찾는 문장으로 되돌릴 수 없습니다.\n"
-      + "-- 안내: 실행 전에 지금 데이터와 견주어 확인하세요. 실행이 실패 · 취소 · 롤백됐어도 이 파일은 남습니다.";
+      + "-- 안내: 실행 전에 지금 데이터와 비교해 확인하세요. 실행이 실패 · 취소 · 롤백됐어도 이 파일은 남습니다.";
   static final String END = "-- ==== 여기부터 되돌리는 문장 ====";
 
   /** 머리 주석(끝 줄바꿈 포함). 그 뒤에 되돌리는 문장을 이어 쓴다. */

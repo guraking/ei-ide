@@ -241,7 +241,7 @@ final class ColumnSync {
     StringBuilder b = new StringBuilder(text.length());
     int at = 0;
     for (Edit e : sorted) {
-      if (e.start() < at) throw new IllegalArgumentException("겹치는 고칠 곳이 있습니다: " + e.start());
+      if (e.start() < at) throw new IllegalArgumentException("겹치는 수정 위치가 있습니다: " + e.start());
       b.append(text, at, e.start()).append(e.text());
       at = e.end();
     }

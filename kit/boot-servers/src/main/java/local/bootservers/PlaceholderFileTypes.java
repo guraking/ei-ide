@@ -69,7 +69,7 @@ public final class PlaceholderFileTypes implements AppLifecycleListener {
         FileTypeManager manager = FileTypeManager.getInstance();
         for (Release release : releases) {
             manager.removeAssociation(release.type(), release.matcher());
-            LOG.info("자리표시 파일 종류 연결 해제: " + release.type().getName() + " *." + release.matcher().getExtension());
+            LOG.info("플레이스홀더 파일 종류 연결 해제: " + release.type().getName() + " *." + release.matcher().getExtension());
         }
     }
 }

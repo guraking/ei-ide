@@ -86,10 +86,10 @@ final class BuilderPanel {
   private final JBLabel tableStatus = new JBLabel();
 
   private final Rows<ColRow> cols = new Rows<>(List.of(
-      new Rows.Column<ColRow>("고름", Boolean.class, r -> r.selected, (r, v) -> r.selected = (Boolean) v),
+      new Rows.Column<ColRow>("선택", Boolean.class, r -> r.selected, (r, v) -> r.selected = (Boolean) v),
       new Rows.Column<ColRow>("테이블", String.class, r -> r.table + " (" + r.alias + ")", null),
       new Rows.Column<ColRow>("칼럼", String.class, r -> r.col.name(), null),
-      new Rows.Column<ColRow>("형식", String.class, r -> r.col.typeLabel(), null),
+      new Rows.Column<ColRow>("타입", String.class, r -> r.col.typeLabel(), null),
       new Rows.Column<ColRow>("설명", String.class, r -> r.col.comment(), null),
       new Rows.Column<ColRow>("집계", Object.class, r -> r.agg == null ? NONE : r.agg.label, (r, v) -> { r.agg = agg(v); if (r.agg != null) r.selected = true; }),
       new Rows.Column<ColRow>("별칭 (AS)", String.class, r -> r.as, (r, v) -> r.as = String.valueOf(v).strip())), this::changed);
@@ -102,8 +102,8 @@ final class BuilderPanel {
       new Rows.Column<JoinRow>("방식", Object.class, r -> r.outer ? OUTER : INNER, (r, v) -> r.outer = OUTER.equals(v)),
       new Rows.Column<JoinRow>("근거", String.class, r -> r.j.guessed() ? "추정 (이름이 같음) — 확인하세요" : r.manual ? "직접 넣음" : "FK", null)), this::changed);
   private final JBTable joinTable = new JBTable(joins);
-  private static final String INNER = "양쪽에 다 있는 것만 (안쪽 조인)";
-  private static final String OUTER = "앞 테이블은 모두 남기기 (바깥 조인)";
+  private static final String INNER = "양쪽에 다 있는 것만 (이너 조인)";
+  private static final String OUTER = "앞 테이블은 모두 남기기 (아우터 조인)";
 
   private final Rows<CondRow> conds = new Rows<>(List.of(
       new Rows.Column<CondRow>("칼럼", Object.class, r -> r.ref(), (r, v) -> r.column(String.valueOf(v))),
@@ -165,7 +165,7 @@ final class BuilderPanel {
   private final JBIntSpinner offset = new JBIntSpinner(0, 0, MAX_LIMIT);
   private final JPanel havingPanel = new JPanel(new BorderLayout());
   private final JPanel offsetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-  private final JBCheckBox autoCount = new JBCheckBox("바꿀 때마다 건수 세기", true);
+  private final JBCheckBox autoCount = new JBCheckBox("바꿀 때마다 건수 카운트", true);
   /** 「바꿀 때마다 건수 세기」 를 기억하는 키. 운영 접속은 기억과 상관없이 꺼진 채로 연다(큰 표의 교차 COUNT 가 운영 DB 로 나가지 않게). */
   private static final String AUTO_COUNT_KEY = KEY + "autoCount";
   private final JBLabel countLabel = new JBLabel();
@@ -302,8 +302,8 @@ final class BuilderPanel {
         append("  " + t.alias(), SimpleTextAttributes.GRAYED_BOLD_ATTRIBUTES);
       }
     });
-    chosenList.getEmptyText().setText("위 목록에서 두 번 눌러 테이블을 더하세요");
-    JButton add = new JButton("테이블 더하기", AllIcons.General.Add);
+    chosenList.getEmptyText().setText("위 목록에서 더블클릭해 테이블을 추가하세요");
+    JButton add = new JButton("테이블 추가", AllIcons.General.Add);
     add.addActionListener(e -> addSelectedTables());
     JButton remove = new JButton("테이블 빼기", AllIcons.General.Remove);
     remove.addActionListener(e -> removeSelectedTable());
@@ -329,7 +329,7 @@ final class BuilderPanel {
     // 2. 칼럼
     colTable.setDefaultRenderer(Object.class, new DefaultTableCellRenderer());
     colTable.getColumnModel().getColumn(5).setCellEditor(new DefaultCellEditor(new ComboBox<>(aggChoices())));
-    colTable.getEmptyText().setText("테이블을 더하면 칼럼이 여기에 나옵니다. 안 고르면 모든 칼럼(*)");
+    colTable.getEmptyText().setText("테이블을 추가하면 칼럼이 여기에 나옵니다. 안 고르면 모든 칼럼(*)");
     Rows.widths(colTable, KEY + "cols", 1, 2, 4, 3, 5, 3, 3);
     countAll.addActionListener(e -> changed());
     distinct.addActionListener(e -> changed());
@@ -347,11 +347,11 @@ final class BuilderPanel {
 
     // 3. 연결
     joinTable.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(new ComboBox<>(new String[]{INNER, OUTER})));
-    joinTable.getEmptyText().setText("테이블을 둘 이상 고르면 FK를 따라 연결을 추천합니다");
+    joinTable.getEmptyText().setText("테이블을 둘 이상 고르면 FK를 따라 조인을 추천합니다");
     Rows.widths(joinTable, KEY + "joins", 1, 4, 4, 5, 4);
     JButton suggest = new JButton("다시 추천", AllIcons.Actions.Refresh);
     suggest.addActionListener(e -> suggestJoins(true));
-    JButton addJoin = new JButton("연결 직접 넣기", AllIcons.General.Add);
+    JButton addJoin = new JButton("조인 직접 넣기", AllIcons.General.Add);
     addJoin.addActionListener(e -> addJoin());
     JButton removeJoin = new JButton("빼기", AllIcons.General.Remove);
     removeJoin.addActionListener(e -> { if (joins.removeSelected(joinTable)) changed(); });
@@ -360,7 +360,7 @@ final class BuilderPanel {
     joinPanel.add(scroll(joinTable), BorderLayout.CENTER);
 
     // 4. 조건
-    condTable.getEmptyText().setText("「조건 넣기」 로 거를 조건을 더하세요");
+    condTable.getEmptyText().setText("「조건 넣기」 로 거를 조건을 추가하세요");
     Rows.widths(condTable, KEY + "conds", 4, 5, 4, 4);
     JButton addCond = new JButton("조건 넣기", AllIcons.General.Add);
     addCond.addActionListener(e -> addCond());
@@ -372,13 +372,13 @@ final class BuilderPanel {
 
     // 5. 묶기
     Rows.widths(havingTable, KEY + "having", 5, 2, 3);
-    JButton addHaving = new JButton("묶은 뒤 조건 넣기 (HAVING)", AllIcons.General.Add);
+    JButton addHaving = new JButton("그룹핑 뒤 조건 넣기 (HAVING)", AllIcons.General.Add);
     addHaving.addActionListener(e -> addHaving());
     JButton removeHaving = new JButton("빼기", AllIcons.General.Remove);
     removeHaving.addActionListener(e -> { if (havings.removeSelected(havingTable)) changed(); });
     havingPanel.add(buttons(addHaving, removeHaving), BorderLayout.NORTH);
     havingPanel.add(scroll(havingTable), BorderLayout.CENTER);
-    JButton addGroup = new JButton("묶을 칼럼 더하기…", AllIcons.General.Add);
+    JButton addGroup = new JButton("그룹핑할 칼럼 추가…", AllIcons.General.Add);
     addGroup.addActionListener(e -> addGroups(addGroup));
     JButton removeGroup = new JButton("빼기", AllIcons.General.Remove);
     removeGroup.addActionListener(e -> {
@@ -386,7 +386,7 @@ final class BuilderPanel {
       for (String v : groupList.getSelectedValuesList()) any |= groupRefs.remove(v);
       if (any) changed();
     });
-    groupList.getEmptyText().setText("「묶을 칼럼 더하기…」 로 묶을 칼럼을 고르세요");
+    groupList.getEmptyText().setText("「그룹핑할 칼럼 추가…」 로 그룹핑할 칼럼을 고르세요");
     groupList.setVisibleRowCount(VISIBLE_ROWS / 2);
     JPanel groupTop = new JPanel(new BorderLayout(0, JBUI.scale(4)));
     groupTop.add(buttons(addGroup, removeGroup), BorderLayout.NORTH);
@@ -415,10 +415,10 @@ final class BuilderPanel {
     orderPanel.add(scroll(orderTable), BorderLayout.CENTER);
     orderPanel.add(limitRow, BorderLayout.SOUTH);
 
-    sections.add(new Section("2. 칼럼 고르기", "결과에 보일 칼럼에 체크하세요. 아무것도 안 고르면 모든 칼럼(*)입니다. 「집계」 에서 건수 · 합계 · 평균을 고르면 묶기는 자동으로 맞춥니다.", colPanel, true));
-    sections.add(new Section("3. 테이블 잇기 (JOIN)", "테이블이 둘 이상이면 어떤 칼럼으로 이을지 정합니다. FK를 따라 자동으로 넣고, 「추정」 은 이름으로 짐작한 것이라 맞는지 보세요.", joinPanel, false));
-    sections.add(new Section("4. 거를 조건 (WHERE)", "「조건 넣기」 → 칼럼 · 조건 · 값을 고릅니다. 값을 비우면 실행할 때 묻고, 넣으면 건수 세기에 씁니다. 여러 값은 쉼표로, 날짜는 " + QueryBuilder.DATE_FORMAT + ".", condPanel, true));
-    sections.add(new Section("5. 묶기 (GROUP BY)", "「묶을 칼럼 더하기…」 로 값마다 묶을 칼럼(예: 고객, 상태)을 고르면 SELECT 와 GROUP BY 에 들어가고, 집계를 안 골랐으면 건수(CNT)가 붙습니다. 2단계에서 집계를 고른 경우 집계 아닌 칼럼은 저절로 묶입니다(「자동」).", groupPanel, false));
+    sections.add(new Section("2. 칼럼 고르기", "결과에 보일 칼럼에 체크하세요. 아무것도 안 고르면 모든 칼럼(*)입니다. 「집계」 에서 건수 · 합계 · 평균을 고르면 그룹핑은 자동으로 맞춥니다.", colPanel, true));
+    sections.add(new Section("3. 테이블 조인 (JOIN)", "테이블이 둘 이상이면 어떤 칼럼으로 조인할지 정합니다. FK를 따라 자동으로 넣고, 「추정」 은 이름으로 짐작한 것이라 맞는지 보세요.", joinPanel, false));
+    sections.add(new Section("4. 거를 조건 (WHERE)", "「조건 넣기」 → 칼럼 · 조건 · 값을 고릅니다. 값을 비우면 실행할 때 묻고, 넣으면 건수 카운트에 씁니다. 여러 값은 쉼표로, 날짜는 " + QueryBuilder.DATE_FORMAT + ".", condPanel, true));
+    sections.add(new Section("5. 그룹핑 (GROUP BY)", "「그룹핑할 칼럼 추가…」 로 값마다 그룹핑할 칼럼(예: 고객, 상태)을 고르면 SELECT 와 GROUP BY 에 들어가고, 집계를 안 골랐으면 건수(CNT)가 붙습니다. 2단계에서 집계를 고른 경우 집계 아닌 칼럼은 자동으로 그룹핑됩니다(「자동」).", groupPanel, false));
     sections.add(new Section("6. 정렬 · 건수 자르기", "어떤 순서로 볼지, 몇 건만 볼지 정합니다.", orderPanel, false));
     JPanel page = new JPanel(new com.intellij.ui.components.panels.VerticalLayout(JBUI.scale(10)));
     page.setBorder(JBUI.Borders.empty(4, 8, 8, 8));
@@ -440,7 +440,7 @@ final class BuilderPanel {
     JPanel countRow = new JPanel(new BorderLayout(JBUI.scale(8), 0));
     countRow.add(autoCount, BorderLayout.WEST);
     countRow.add(countLabel, BorderLayout.CENTER);
-    JButton countNow = new JButton("지금 세기");
+    JButton countNow = new JButton("지금 카운트");
     countNow.addActionListener(e -> count(false));
     countRow.add(countNow, BorderLayout.EAST);
     autoCount.addActionListener(e -> autoCountChosen());
@@ -594,7 +594,7 @@ final class BuilderPanel {
     JBCheckBox outer = new JBCheckBox(OUTER);
     DialogWrapper d = new DialogWrapper(bench.project, root, false, DialogWrapper.IdeModalityType.IDE) {
       {
-        setTitle("연결 직접 넣기");
+        setTitle("조인 직접 넣기");
         init();
       }
 
@@ -610,7 +610,7 @@ final class BuilderPanel {
     };
     if (!d.showAndGet()) return;
     if (leftBox.getSelectedItem() == null || rightBox.getSelectedItem() == null) {
-      note("이을 칼럼을 양쪽 다 고르세요.");
+      note("조인할 칼럼을 양쪽 다 고르세요.");
       return;
     }
     String l = String.valueOf(leftBox.getSelectedItem());
@@ -636,15 +636,15 @@ final class BuilderPanel {
     QueryBuilder.ColKind l = QueryBuilder.kindOf(typeOf(left.substring(0, left.indexOf('.')), left.substring(left.indexOf('.') + 1)));
     QueryBuilder.ColKind r = QueryBuilder.kindOf(typeOf(right.substring(0, right.indexOf('.')), right.substring(right.indexOf('.') + 1)));
     if (l == r || l == QueryBuilder.ColKind.OTHER || r == QueryBuilder.ColKind.OTHER) return " ";
-    return "두 칼럼의 종류가 다릅니다 (" + kindLabel(l) + " · " + kindLabel(r) + "). 이으면 오류가 나거나 느려질 수 있습니다.";
+    return "두 칼럼의 타입이 다릅니다 (" + kindLabel(l) + " · " + kindLabel(r) + "). 조인하면 오류가 나거나 느려질 수 있습니다.";
   }
 
   private static String kindLabel(QueryBuilder.ColKind k) {
     return switch (k) {
       case NUMBER -> "숫자";
-      case TEXT -> "글";
+      case TEXT -> "문자";
       case DATE -> "날짜";
-      case OTHER -> "그 밖";
+      case OTHER -> "기타";
     };
   }
 
@@ -671,7 +671,7 @@ final class BuilderPanel {
     havings.rows.removeIf(r -> !labels.contains(r.label));
     if (havings.rows.size() < before) {
       havings.fireTableDataChanged();
-      notes.add("집계가 바뀌어 「묶은 뒤 조건」 " + (before - havings.rows.size()) + "줄을 뺐습니다.");
+      notes.add("집계가 바뀌어 「그룹핑 뒤 조건」 " + (before - havings.rows.size()) + "줄을 뺐습니다.");
     }
     List<String> candidates = orderCandidates();
     List<String> gone = new ArrayList<>();
@@ -679,7 +679,7 @@ final class BuilderPanel {
     if (!gone.isEmpty()) {
       orders.rows.removeIf(r -> !candidates.contains(r.expr));
       orders.fireTableDataChanged();
-      notes.add("지금은 쓸 수 없는 정렬 " + String.join(", ", gone) + " 을 뺐습니다(묶은 뒤에는 묶은 칼럼 · 집계로만 정렬합니다).");
+      notes.add("지금은 쓸 수 없는 정렬 " + String.join(", ", gone) + " 을 뺐습니다(그룹핑 뒤에는 그룹핑한 칼럼 · 집계로만 정렬합니다).");
     }
     return notes;
   }
@@ -693,7 +693,7 @@ final class BuilderPanel {
   private void addCond() {
     List<String> refs = columnRefs();
     if (refs.isEmpty()) {
-      note("왼쪽에서 테이블을 먼저 더하세요.");
+      note("왼쪽에서 테이블을 먼저 추가하세요.");
       return;
     }
     CondRow r = new CondRow();
@@ -720,7 +720,7 @@ final class BuilderPanel {
   private void addOrder() {
     List<String> c = orderCandidates();
     if (c.isEmpty()) {
-      note("왼쪽에서 테이블을 먼저 더하세요.");
+      note("왼쪽에서 테이블을 먼저 추가하세요.");
       return;
     }
     OrderRow r = new OrderRow();
@@ -818,7 +818,7 @@ final class BuilderPanel {
     List<String> auto = new ArrayList<>();
     for (QueryBuilder.Col c : s.groups) manual.set(manual.indexOf(c.alias() + "." + c.column()), c.expr(s.kind));
     for (String g : group) if (!manual.contains(g)) auto.add(g);
-    groupLabel.setText(group.isEmpty() ? "지금은 묶지 않습니다." : auto.isEmpty() ? "GROUP BY: " + String.join(", ", group)
+    groupLabel.setText(group.isEmpty() ? "지금은 그룹핑하지 않습니다." : auto.isEmpty() ? "GROUP BY: " + String.join(", ", group)
         : "GROUP BY: " + String.join(", ", group) + "   (자동: " + String.join(", ", auto) + " — 2단계에서 집계 없이 고른 칼럼)");
     if (s.tables.isEmpty()) {
       bench.show("", List.of("왼쪽에서 테이블을 고르면 SQL 이 여기에 만들어집니다."));
@@ -879,7 +879,7 @@ final class BuilderPanel {
     String before = countLabel.getText();
     Color beforeColor = countLabel.getForeground();
     countLabel.setForeground(UIUtil.getContextHelpForeground());
-    countLabel.setText("세는 중…");
+    countLabel.setText("카운트 중…");
     AtomicBoolean stop = new AtomicBoolean();
     AtomicReference<Statement> statement = new AtomicReference<>();
     countConfig = c;
@@ -898,7 +898,7 @@ final class BuilderPanel {
         text = before;
         busy = true;
       } catch (Exception e) {
-        text = "건수를 세지 못했습니다: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        text = "건수를 카운트하지 못했습니다: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
       }
       String shown = text;
       Long got = value;
@@ -920,11 +920,11 @@ final class BuilderPanel {
           count(autoCount.isSelected());
           return;
         }
-        String extra = skipped > 0 ? "  (값을 비운 조건 " + skipped + "개는 빼고 셌습니다)" : "";
+        String extra = skipped > 0 ? "  (값을 비운 조건 " + skipped + "개는 빼고 카운트했습니다)" : "";
         countLabel.setForeground(got == null ? UIUtil.getErrorForeground() : UIUtil.getLabelForeground());
         String jump = "";
         if (got != null && lastCount != null && shape != lastShape && got > lastCount && lastCount > 0) {
-          jump = String.format(Locale.ROOT, "  ⚠ 테이블 · 연결을 바꾼 뒤 %,d건 → %,d건 (%.1f배). 연결 조건이 빠졌거나 1:N 관계입니다.", lastCount, got, (double) got / lastCount);
+          jump = String.format(Locale.ROOT, "  ⚠ 테이블 · 조인을 바꾼 뒤 %,d건 → %,d건 (%.1f배). 조인 조건이 빠졌거나 1:N 관계입니다.", lastCount, got, (double) got / lastCount);
           countLabel.setForeground(UIUtil.getErrorForeground());
         }
         countLabel.setText(shown + extra + jump);
@@ -960,11 +960,11 @@ final class BuilderPanel {
       choices.add(r.col.comment() == null || r.col.comment().isBlank() ? ref : ref + "  — " + r.col.comment());
     }
     if (choices.isEmpty()) {
-      note(cols.rows.isEmpty() ? "왼쪽에서 테이블을 먼저 더하세요." : "더 고를 칼럼이 없습니다.");
+      note(cols.rows.isEmpty() ? "왼쪽에서 테이블을 먼저 추가하세요." : "더 고를 칼럼이 없습니다.");
       return;
     }
     com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createPopupChooserBuilder(choices)
-        .setTitle("묶을 칼럼 (Ctrl · Shift 로 여러 개, 글자를 치면 거름)")
+        .setTitle("그룹핑할 칼럼 (Ctrl · Shift 로 여러 개, 문자를 입력하면 필터링)")
         .setSelectionMode(javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION)
         .setNamerForFiltering(v -> v)
         .setItemsChosenCallback(picked -> {

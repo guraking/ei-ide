@@ -72,7 +72,7 @@ public final class AiActions {
       int lines = text.strip().split("\r?\n").length;
       String name = fileName(editor);
       String shown = EiDbBundle.message(error ? "ai.shown.error" : "ai.shown.explain", name, lines);
-      String context = "[고른 글: " + name + "]\n" + cut(text, TEXT_LIMIT) + "\n";
+      String context = "[고른 텍스트: " + name + "]\n" + cut(text, TEXT_LIMIT) + "\n";
       AiChatWindow.send(project, shown, error ? AiPrompt.ERROR_QUESTION : AiPrompt.EXPLAIN_QUESTION, context);
     }
   }

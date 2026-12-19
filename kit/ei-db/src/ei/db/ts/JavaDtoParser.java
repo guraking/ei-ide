@@ -93,7 +93,7 @@ public final class JavaDtoParser {
         r.add(new Tok(body.startsWith("/**") && body.length() > 4 ? T.DOC : T.BLOCK, body, startLine));
       } else if (c == '"' && s.startsWith("\"\"\"", k)) {
         int end = s.indexOf("\"\"\"", k + 3);
-        if (end < 0) throw new ParseError("글 블록(\"\"\")이 닫히지 않았습니다", startLine);
+        if (end < 0) throw new ParseError("텍스트 블록(\"\"\")이 닫히지 않았습니다", startLine);
         String body = s.substring(k + 3, end);
         line += count(body, '\n');
         k = end + 3;
@@ -171,7 +171,7 @@ public final class JavaDtoParser {
 
   private Tok next() throws ParseError {
     Tok t = peek();
-    if (t == null) throw new ParseError("글이 중간에 끝났습니다(괄호가 닫히지 않았는지 보세요)", lastLine());
+    if (t == null) throw new ParseError("코드가 중간에 끝났습니다(괄호가 닫히지 않았는지 보세요)", lastLine());
     i++;
     return t;
   }
@@ -491,7 +491,7 @@ public final class JavaDtoParser {
       if (at(";")) { next(); continue; }
       if (!member(owner, fields)) {
         Tok t = next();
-        throw new ParseError("알 수 없는 글 '" + t.text() + "'", t.line());
+        throw new ParseError("알 수 없는 토큰 '" + t.text() + "'", t.line());
       }
     }
     next();
@@ -528,7 +528,7 @@ public final class JavaDtoParser {
       }
       Tok t = next();
       if (t.text().equals(">")) return names;
-      if (!t.text().equals(",")) throw new ParseError("형식 변수 목록이 틀렸습니다", t.line());
+      if (!t.text().equals(",")) throw new ParseError("타입 변수 목록이 틀렸습니다", t.line());
     }
   }
 
@@ -563,7 +563,7 @@ public final class JavaDtoParser {
   }
 
   private JType type(int depth) throws ParseError {
-    if (depth > MAX_DEPTH) throw new ParseError("형식이 너무 깊게 겹쳤습니다", lastLine());
+    if (depth > MAX_DEPTH) throw new ParseError("타입이 너무 깊게 중첩됐습니다", lastLine());
     while (at("@")) annotation();
     Tok t = next();
     if (t.type() == T.SYM && t.text().equals("?")) {
@@ -571,7 +571,7 @@ public final class JavaDtoParser {
       if (at("super")) { next(); type(depth + 1); }
       return JType.ANY_TYPE;
     }
-    if (t.type() != T.ID) throw new ParseError("형식이 와야 하는데 '" + t.text() + "' 가 있습니다", t.line());
+    if (t.type() != T.ID) throw new ParseError("타입이 와야 하는데 '" + t.text() + "' 가 있습니다", t.line());
     JType base;
     if (PRIMITIVES.contains(t.text())) {
       base = new JType(Kind.PRIMITIVE, t.text(), List.of(), 0);
@@ -609,7 +609,7 @@ public final class JavaDtoParser {
       args.add(type(depth + 1));
       Tok t = next();
       if (t.text().equals(">")) return args;
-      if (!t.text().equals(",")) throw new ParseError("형식 인자 목록이 틀렸습니다", t.line());
+      if (!t.text().equals(",")) throw new ParseError("타입 아규먼트 목록이 틀렸습니다", t.line());
     }
   }
 }

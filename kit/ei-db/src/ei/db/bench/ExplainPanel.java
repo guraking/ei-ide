@@ -38,7 +38,7 @@ final class ExplainPanel {
   void refresh() {
     String s = sql.get();
     if (s.isBlank()) {
-      text.setText("위 SQL 칸에 문장을 넣거나 붙여 넣고 「SQL 설명하기」 를 누르세요.");
+      text.setText("위 SQL 영역에 문장을 넣거나 붙여 넣고 「SQL 설명하기」 를 누르세요.");
       return;
     }
     StringBuilder sb = new StringBuilder();

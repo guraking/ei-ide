@@ -28,11 +28,11 @@ public final class TsAi {
 
   public static final String COMMENT_SYSTEM =
     "너는 자바 DTO 필드 이름을 보고 짧은 한국어 설명을 쓰는 도우미다. 설명은 명사구로 짧게(예: 부품 번호, 등록 일시, 사용 여부). " +
-    "뜻을 알 수 없는 약어는 지어내지 말고 빈 글로 둔다. 답은 JSON 객체 하나만 쓰고 설명 글은 쓰지 않는다.";
+    "뜻을 알 수 없는 약어는 지어내지 말고 빈 문자열로 둔다. 답은 JSON 객체 하나만 쓰고 설명 텍스트는 쓰지 않는다.";
 
   public static final String RENAME_SYSTEM =
-    "너는 자바 필드 이름과 TypeScript 속성 이름 가운데 뜻이 같은 것을 짝짓는 도우미다. 확실한 것만 짝짓고 모르면 빈 글로 둔다. " +
-    "답은 JSON 객체 하나만 쓰고 설명 글은 쓰지 않는다.";
+    "너는 자바 필드 이름과 TypeScript 프로퍼티 이름 가운데 뜻이 같은 것을 매핑하는 도우미다. 확실한 것만 매핑하고 모르면 빈 문자열로 둔다. " +
+    "답은 JSON 객체 하나만 쓰고 설명 텍스트는 쓰지 않는다.";
 
   /** 설명이 비어 있는 필드 키(클래스 이름.JSON 이름), 최대 limit 개. enum 은 뺀다. */
   public static List<String> blankKeys(List<Cls> classes, int limit) {
@@ -65,7 +65,7 @@ public final class TsAi {
     }
     b.append("\n[할 일]\n아래 JSON 의 빈 값에 그 필드의 짧은 한국어 설명을 채워라. 키는 '클래스.필드' 이다. 위에 이미 있는 설명의 말투를 따른다.\n");
     b.append(blank(keys));
-    b.append("\n모르면 빈 글로 둔다. 키는 바꾸지 않는다. JSON 하나만 답한다.");
+    b.append("\n모르면 빈 문자열로 둔다. 키는 바꾸지 않는다. JSON 하나만 답한다.");
     return b.toString();
   }
 
@@ -85,7 +85,7 @@ public final class TsAi {
     return r;
   }
 
-  /** 짝 찾기에 쓸 키(인터페이스.자바 필드): 자바에만 있는 필드와 TS 에만 있는 속성이 함께 있는 인터페이스만. */
+  /** 짝 찾기에 쓸 키(인터페이스.자바 필드): 자바에만 있는 필드와 TS 에만 있는 프로퍼티가 함께 있는 인터페이스만. */
   public static List<String> renameKeys(List<Row> rows) {
     Map<String, List<String>> java = side(rows, Diff.MISSING_IN_TS, true);
     Map<String, List<String>> ts = side(rows, Diff.MISSING_IN_JAVA, false);
@@ -109,12 +109,12 @@ public final class TsAi {
       if (!asked.contains(iface)) continue;
       b.append("[").append(iface).append("]\n");
       b.append("  자바에만 있는 필드: ").append(String.join(", ", java.get(iface))).append('\n');
-      b.append("  TS 에만 있는 속성: ").append(String.join(", ", ts.get(iface))).append('\n');
+      b.append("  TS 에만 있는 프로퍼티: ").append(String.join(", ", ts.get(iface))).append('\n');
     }
-    b.append("\n[할 일]\n아래 JSON 의 빈 값에, 같은 인터페이스의 'TS 에만 있는 속성' 가운데 그 자바 필드와 뜻이 같은 이름 하나를 채워라 ")
+    b.append("\n[할 일]\n아래 JSON 의 빈 값에, 같은 인터페이스의 'TS 에만 있는 프로퍼티' 가운데 그 자바 필드와 뜻이 같은 이름 하나를 채워라 ")
      .append("(예: partNm ↔ partName, regDt ↔ createdAt). 키는 '인터페이스.자바 필드' 이다.\n");
     b.append(blank(keys));
-    b.append("\n뜻이 같은 것이 없으면 빈 글로 둔다. 한 TS 속성은 한 번만 쓴다. 키는 바꾸지 않는다. JSON 하나만 답한다.");
+    b.append("\n뜻이 같은 것이 없으면 빈 문자열로 둔다. 한 TS 프로퍼티는 한 번만 쓴다. 키는 바꾸지 않는다. JSON 하나만 답한다.");
     return b.toString();
   }
 

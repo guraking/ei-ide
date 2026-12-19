@@ -108,7 +108,7 @@ public final class LambdaExamples {
             if (newShared) {
                 String name = line.substring(SHARED.length()).strip();
                 if (name.isEmpty() || shared.containsKey(name)) {
-                    throw new IllegalArgumentException(lineNo + "줄: 준비 글 이름이 비었거나 겹칩니다: " + name);
+                    throw new IllegalArgumentException(lineNo + "줄: 준비 블록 이름이 비었거나 겹칩니다: " + name);
                 }
                 sharedBody = new StringBuilder();
                 shared.put(name, sharedBody);
@@ -120,7 +120,7 @@ public final class LambdaExamples {
             }
             if (newTitle) {
                 if (group == null) {
-                    throw new IllegalArgumentException(lineNo + "줄: 묶음(## ) 없이 예제가 나왔습니다.");
+                    throw new IllegalArgumentException(lineNo + "줄: 그룹(## ) 없이 예제가 나왔습니다.");
                 }
                 draft = new Draft(group, line.substring(TITLE.length()).strip(), lineNo);
                 continue;
@@ -131,7 +131,7 @@ public final class LambdaExamples {
             }
             if (draft == null) {
                 if (!line.isBlank()) {
-                    throw new IllegalArgumentException(lineNo + "줄: 제목(### ) 없는 글입니다.");
+                    throw new IllegalArgumentException(lineNo + "줄: 제목(### ) 없는 텍스트입니다.");
                 }
                 continue;
             }
@@ -197,7 +197,7 @@ public final class LambdaExamples {
                 if (text.isBlank()) {
                     return;
                 }
-                throw new IllegalArgumentException(lineNo + "줄: 「" + title + "」 에서 칸 표시(--- 준비 · --- 람다 · --- for 문) 앞에 글이 있습니다.");
+                throw new IllegalArgumentException(lineNo + "줄: 「" + title + "」 에서 영역 표시(--- 준비 · --- 람다 · --- for 문) 앞에 텍스트가 있습니다.");
             }
             current.append(text).append('\n');
         }
@@ -205,13 +205,13 @@ public final class LambdaExamples {
         Example done(Map<String, StringBuilder> shared) {
             String lambdaText = trimBlankLines(lambda.toString());
             if (!sawLambda || lambdaText.isEmpty()) {
-                throw new IllegalArgumentException(line + "줄: 「" + title + "」 에 람다 칸이 없습니다.");
+                throw new IllegalArgumentException(line + "줄: 「" + title + "」 에 람다 영역이 없습니다.");
             }
             StringBuilder prepText = new StringBuilder();
             for (String name : uses) {
                 StringBuilder body = shared.get(name);
                 if (body == null) {
-                    throw new IllegalArgumentException(line + "줄: 「" + title + "」 의 준비 글 「" + name + "」 이 없습니다.");
+                    throw new IllegalArgumentException(line + "줄: 「" + title + "」 의 준비 블록 「" + name + "」 이 없습니다.");
                 }
                 append(prepText, trimBlankLines(body.toString()));
             }

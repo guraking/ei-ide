@@ -19,11 +19,11 @@ public final class MoaAiTextCheck {
 
         eq(MoaAiText.regexProblem(null, 3, false), null);
         eq(MoaAiText.regexProblem(null, 0, true), null);
-        eq(MoaAiText.regexProblem(null, 0, false), "시험 글에서 맞는 곳이 0개");
+        eq(MoaAiText.regexProblem(null, 0, false), "테스트 문자열에서 매치가 0개");
         eq(MoaAiText.regexProblem(" 문법 오류(x) ", 0, false), "문법 오류(x)");
         String q = MoaAiText.regexQuestion("숫자", "Java", "a1", "\\d", "0개");
-        check(q.contains("지난 답 \\d") && q.contains("시험 글") && q.contains("문법: Java"), q);
-        check(!MoaAiText.regexQuestion("숫자", "Java", " ", null, null).contains("시험 글"), "빈 시험 글");
+        check(q.contains("지난 답 \\d") && q.contains("테스트 문자열") && q.contains("문법: Java"), q);
+        check(!MoaAiText.regexQuestion("숫자", "Java", " ", null, null).contains("테스트 문자열"), "빈 시험 글");
 
         eq(MoaAiText.code("설명\n```javascript\nconsole.table(data);\n```\n끝"), "console.table(data);\n");
         eq(MoaAiText.code("console.log(1)"), "console.log(1)\n");

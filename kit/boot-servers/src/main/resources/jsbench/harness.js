@@ -1,4 +1,4 @@
-// 자바스크립트 작업대 실행기. JsBenchDialog 가 설치본 Node 로 돌린다(JsBench.command).
+// JavaScript 작업대 실행기. JsBenchDialog 가 설치본 Node 로 돌린다(JsBench.command).
 // 사용: node harness.js <mode> <작업 폴더> <출력 한도(글자)> [typescript lib 폴더]
 //   mode: run-js · run-ts(코드를 돌림), tsv · camel · ts · props · pretty(입력 데이터 바꾸기)
 //   작업 폴더: code.txt(코드) · data.txt(입력 데이터)를 UTF-8 로 둔다.
@@ -221,7 +221,7 @@ function vueProps(value) {
 }
 
 function needJson(value) {
-  if (value === null || typeof value === 'string') throw new Error('입력 데이터가 JSON 이 아닙니다. JSON 이나 엑셀에서 복사한 표를 넣어 주세요.');
+  if (value === null || typeof value === 'string') throw new Error('입력 데이터가 JSON 이 아닙니다. JSON 이나 엑셀에서 복사한 테이블을 넣어 주세요.');
   return value;
 }
 

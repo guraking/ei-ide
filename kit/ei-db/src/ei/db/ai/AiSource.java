@@ -137,7 +137,7 @@ public final class AiSource {
           try {
             add(file, root.relativize(file).toString().replace('\\', '/'), attrs.size(), modified, read(file));
             read[0]++;
-            if (read[0] % 500 == 0) progress.accept("소스 색인 중… " + read[0] + "개");
+            if (read[0] % 500 == 0) progress.accept("소스 인덱싱 중… " + read[0] + "개");
           }
           catch (IOException e) {
             // 읽을 수 없는 파일(잠김 · 권한)은 건너뛴다. 다음에 다시 읽을 때 또 본다.

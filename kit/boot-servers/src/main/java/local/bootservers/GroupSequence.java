@@ -38,7 +38,7 @@ public final class GroupSequence {
     /** @throws IllegalArgumentException members 가 비었거나 timeoutMillis · graceMillis 가 0 이하일 때 */
     public GroupSequence(List<String> members, long timeoutMillis, long graceMillis) {
         if (members.isEmpty()) {
-            throw new IllegalArgumentException("묶음에 서버가 없습니다.");
+            throw new IllegalArgumentException("그룹에 서버가 없습니다.");
         }
         if (timeoutMillis <= 0) {
             throw new IllegalArgumentException("기다림 한도는 0 보다 커야 합니다: " + timeoutMillis);

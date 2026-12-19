@@ -239,7 +239,7 @@ public final class TestData {
       }
       case KOREAN_NAME -> {
         int room = kind == DbKind.ORACLE && PasteRows.bounded(col) ? col.size() / PasteRows.ORACLE_BYTES_PER_HANGUL : maxChars;
-        if (room < 1) errors.add("칼럼 크기(" + col.size() + ")가 한글 한 글자보다 작습니다.");
+        if (room < 1) errors.add("칼럼 크기(" + col.size() + ")가 한글 한 문자보다 작습니다.");
         return (row, rnd) -> InsertRows.text(cut(pick(SURNAMES, rnd) + pick(GIVEN_NAMES, rnd), room), kind);
       }
       case ENGLISH_WORD -> {

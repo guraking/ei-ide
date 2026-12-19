@@ -50,7 +50,7 @@ public final class Ognl {
     try {
       Ognl o = new Ognl(lex(expr), lookup);
       Object v = o.or();
-      if (o.p != o.tokens.size()) throw new IllegalArgumentException("남은 글: " + o.tokens.get(o.p));
+      if (o.p != o.tokens.size()) throw new IllegalArgumentException("남은 문자열: " + o.tokens.get(o.p));
       return v;
     } catch (IllegalArgumentException e) {
       throw e;
@@ -245,7 +245,7 @@ public final class Ognl {
       case "equals", "equalsIgnoreCase", "contains", "startsWith", "endsWith" -> 1;
       default -> throw new IllegalArgumentException("모르는 메서드: " + method);
     };
-    if (args.size() != arity) throw new IllegalArgumentException(method + " 인자 수: " + args.size());
+    if (args.size() != arity) throw new IllegalArgumentException(method + " 아규먼트 수: " + args.size());
     if (v == null) return null;
     Object a = arity == 1 ? args.get(0) : null;
     return switch (method) {
@@ -283,7 +283,7 @@ public final class Ognl {
 
   /** StringUtils · ObjectUtils 꼴 정적 검사. 클래스는 보지 않고 메서드 이름으로 가린다. 그 밖의 이름은 IllegalArgumentException. */
   private static Object staticCall(String method, List<Object> args) {
-    if (args.size() != 1) throw new IllegalArgumentException(method + " 인자 수: " + args.size());
+    if (args.size() != 1) throw new IllegalArgumentException(method + " 아규먼트 수: " + args.size());
     Object a = args.get(0);
     return switch (method) {
       case "isEmpty" -> isEmpty(a);
