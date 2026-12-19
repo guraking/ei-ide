@@ -23,6 +23,7 @@ import com.intellij.openapi.actionSystem.ActionToolbar;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.AnActionWrapper;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.actionSystem.DataContext;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
@@ -202,9 +203,14 @@ final class ErrorPanel extends JPanel {
                 action("errors.action.console", AllIcons.Actions.Find, this::jumpToConsole),
                 action("errors.action.copy", AllIcons.Actions.Copy, this::copyAll),
                 action("errors.action.clear", AllIcons.Actions.GC, watcher::clear));
-        if (ActionManager.getInstance().getAction(AI_EXPLAIN_ACTION) != null) {
-            actions.add(action("errors.action.ai", AllIcons.Actions.Lightning, this::explainWithAi));
-        }
+        AnAction ai = action("errors.action.ai", AllIcons.Actions.Lightning, this::explainWithAi);
+        actions.add(new AnActionWrapper(ai) {
+            @Override
+            public void update(@NotNull AnActionEvent e) {
+                super.update(e);
+                e.getPresentation().setVisible(MoaAi.available());
+            }
+        });
         ActionToolbar toolbar = ActionManager.getInstance().createActionToolbar(TOOLBAR_PLACE, actions, true);
         toolbar.setTargetComponent(this);
         JPanel top = new JPanel(new BorderLayout());

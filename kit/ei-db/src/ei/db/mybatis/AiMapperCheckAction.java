@@ -16,6 +16,7 @@ import ei.db.EiDbBundle;
 import ei.db.Meta;
 import ei.db.SchemaCache;
 import ei.db.ai.AiPrompt;
+import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiChatWindow;
 import org.jetbrains.annotations.NotNull;
 
@@ -41,7 +42,7 @@ public final class AiMapperCheckAction extends DumbAwareAction {
   @Override
   public void update(@NotNull AnActionEvent e) {
     Editor editor = e.getData(CommonDataKeys.EDITOR);
-    e.getPresentation().setEnabledAndVisible(e.getProject() != null && editor != null && MapperDocs.isMapper(editor.getDocument().getImmutableCharSequence()));
+    e.getPresentation().setEnabledAndVisible(e.getProject() != null && editor != null && AiAvailability.usable() && MapperDocs.isMapper(editor.getDocument().getImmutableCharSequence()));
   }
 
   @Override

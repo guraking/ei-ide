@@ -13,6 +13,7 @@ import com.intellij.util.ui.JBUI;
 import ei.db.DbKind;
 import ei.db.Meta;
 import ei.db.ai.AiPrompt;
+import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiIde;
 import org.jetbrains.annotations.NotNull;
 
@@ -85,6 +86,7 @@ final class ExamplePanel {
     JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
     buttonRow.setBorder(JBUI.Borders.empty(0, 4, 4, 4));
     buttonRow.add(aiMap);
+    buttonRow.setVisible(AiAvailability.usable());
     head.add(buttonRow, BorderLayout.SOUTH);
     JPanel right = new JPanel(new BorderLayout());
     right.add(head, BorderLayout.NORTH);

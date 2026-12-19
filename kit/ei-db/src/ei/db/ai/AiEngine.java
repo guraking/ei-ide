@@ -62,6 +62,8 @@ public final class AiEngine {
   /** Windows 에서 DLL 을 못 찾아 시작조차 못 했을 때의 종료 번호(STATUS_DLL_NOT_FOUND). */
   private static final int DLL_NOT_FOUND = 0xC0000135;
   private static final int LOG_TAIL = 15;
+  private static final int NTSTATUS_ERROR_TOP = 0xC;
+  private static final int NTSTATUS_TOP_SHIFT = 28;
 
   /** ~/.moa-ai : 엔진 상태 · 기록 · 도우미 폴더 위치를 둔다. */
   public static Path stateDir() {
@@ -84,6 +86,16 @@ public final class AiEngine {
   public static void rememberHome(Path home) throws IOException {
     Files.createDirectories(stateDir());
     Files.writeString(stateDir().resolve(HOME_FILE), home.toAbsolutePath().toString(), StandardCharsets.UTF_8);
+  }
+
+  /** Windows 가 프로그램을 띄우지도 못했을 때(DLL 못 찾음 · 서명 막힘 · 초기화 실패)의 종료 번호인가: 0xC0000000 대. */
+  public static boolean blockedExit(int code) {
+    return code >>> NTSTATUS_TOP_SHIFT == NTSTATUS_ERROR_TOP;
+  }
+
+  /** 도우미 폴더 안의 엔진 실행 파일(variant 는 VARIANTS 중 하나). */
+  public static Path serverExe(Path home, String variant) {
+    return home.resolve(ENGINE).resolve(variant).resolve(SERVER_EXE);
   }
 
   public static boolean isHome(Path home) {

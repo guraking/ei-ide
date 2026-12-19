@@ -42,7 +42,7 @@ public final class AiCommitAction extends DumbAwareAction {
   @Override
   public void update(@NotNull AnActionEvent e) {
     CommitWorkflowUi ui = e.getData(VcsDataKeys.COMMIT_WORKFLOW_UI);
-    e.getPresentation().setVisible(e.getProject() != null && ui != null);
+    e.getPresentation().setVisible(e.getProject() != null && ui != null && AiAvailability.usable());
     e.getPresentation().setEnabled(ui != null && (!ui.getIncludedChanges().isEmpty() || !ui.getIncludedUnversionedFiles().isEmpty()));
   }
 

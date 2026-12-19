@@ -44,6 +44,7 @@ import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.tree.TreeUtil;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
+import ei.db.ai.ide.AiAvailability;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -387,6 +388,7 @@ public final class CodeFlowView {
       JButton ai = new JButton(EiDbBundle.message("codeflow.ai.button"), AllIcons.Actions.Lightning);
       ai.setToolTipText(EiDbBundle.message("codeflow.ai.tip"));
       ai.addActionListener(e -> CodeFlowAi.summarize(project, tree.root()));
+      ai.setVisible(AiAvailability.usable());
       buttons.add(ai, BorderLayout.EAST);
       top.add(buttons, BorderLayout.WEST);
       top.add(filter, BorderLayout.CENTER);

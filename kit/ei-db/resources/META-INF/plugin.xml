@@ -90,6 +90,9 @@
     <!-- 고치기 전 백업: 설정 → 도구 → 고치기 전 백업(켬 · 행 한도 · 보존 일수) -->
     <applicationConfigurable parentId="tools" instance="ei.db.console.Backups$Page" id="ei.db.backup"
                              key="backup.settings.title" bundle="messages.EiDbBundle"/>
+    <!-- 설정 → 도구 → Moa AI: AI 도우미 폴더 · 쓸 수 있는지(AI 메뉴가 숨겨져도 보임) -->
+    <applicationConfigurable parentId="tools" instance="ei.db.ai.ide.AiSettings$Page" id="ei.db.ai"
+                             key="ai.settings.title" bundle="messages.EiDbBundle"/>
     <!-- ERD 도구 창은 ErdView 가 처음 열 때 등록한다. -->
     <!-- DTO 필드 전구 「매퍼에 이 필드 넣기」 -->
     <intentionAction>
@@ -106,6 +109,8 @@
     <!-- 매퍼 XML 표: 디스크에서 바뀐 XML 만 다시 읽고, XML · 폴더 구조가 바뀌면 다시 만든다. -->
     <listener class="ei.db.mybatis.MapperIndex$Files" topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
     <listener class="ei.db.ai.ide.AiChatWindow$Shutdown" topic="com.intellij.ide.AppLifecycleListener"/>
+    <!-- AI 를 쓸 수 있는지(도우미 폴더 · 보안 프로그램에 막힘) IDE 가 뜬 뒤 한 번 시험 -->
+    <listener class="ei.db.ai.ide.AiAvailability$Startup" topic="com.intellij.ide.AppLifecycleListener"/>
   </applicationListeners>
 
   <projectListeners>
@@ -242,6 +247,8 @@
     <action id="EiDb.AiMapperCheck" class="ei.db.mybatis.AiMapperCheckAction" icon="AllIcons.Actions.Lightning"/>
     <!-- 서버 창 플러그인(정규식 · JS 작업대)이 AI 에 한 번 묻는 길. 메뉴에는 없다. -->
     <action id="EiDb.AiOneShot" class="ei.db.ai.ide.AiActions$OneShot"/>
+    <!-- 서버 창 플러그인이 AI 를 쓸 수 있는지 묻는 길(MoaAi.available). 메뉴에는 없다. -->
+    <action id="EiDb.AiUsable" class="ei.db.ai.ide.AiAvailability$Probe"/>
     <action id="EiDb.AiCommit" class="ei.db.ai.ide.AiCommitAction" icon="AllIcons.Actions.Lightning">
       <add-to-group group-id="Vcs.MessageActionGroup" anchor="last"/>
     </action>

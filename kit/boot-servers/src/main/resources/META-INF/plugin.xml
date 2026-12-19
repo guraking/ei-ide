@@ -194,13 +194,13 @@
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
         </group>
-        <!-- 편집기 · 콘솔 우클릭 Moa ▸ 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다 -->
-        <group id="KingGura.AiEditor" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
+        <!-- 편집기 · 콘솔 우클릭 Moa ▸ 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다. 이 PC 의 AI 를 못 쓰면 숨김 -->
+        <group id="KingGura.AiEditor" class="local.bootservers.ai.AiActions$Group" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
             <action id="KingGura.AiExplain" class="local.bootservers.ai.AiActions$Explain" icon="/icons/ei/aiExplain.svg"/>
             <action id="KingGura.AiFix" class="local.bootservers.ai.AiActions$Fix" icon="/icons/ei/aiFix.svg"/>
             <action id="KingGura.AiAsk" class="local.bootservers.ai.AiActions$Ask" icon="/icons/ei/aiAsk.svg"/>
         </group>
-        <group id="KingGura.AiConsole" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
+        <group id="KingGura.AiConsole" class="local.bootservers.ai.AiActions$Group" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
             <action id="KingGura.AiConsoleError" class="local.bootservers.ai.AiActions$ConsoleError" icon="/icons/ei/aiConsoleError.svg"/>
             <add-to-group group-id="KG.MoaConsolePopup" anchor="last"/>
         </group>
