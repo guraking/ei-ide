@@ -19,7 +19,8 @@ public final class TextNumAiText {
     private static final String RULES = """
             작업대 규칙:
             - 코드는 main 메서드 안 문장들이다. class · 메서드 · import 를 쓰지 않는다. java.util.*, java.util.stream.*, java.util.function.*,
-              java.time.*, java.time.format.*, java.math.*, java.text.*, java.nio.charset.*, java.net.URLEncoder · URLDecoder 가 이미 있다.
+              java.time.*, java.time.format.*, java.math.*, java.text.*, java.nio.charset.*, java.net.URLEncoder · URLDecoder,
+              java.nio.ByteBuffer · ByteOrder, java.io.ByteArrayInputStream · ByteArrayOutputStream · InputStream, java.security.MessageDigest, java.util.zip.CRC32 가 이미 있다.
             - 입력 파라미터는 이미 선언되어 있다(다시 선언하지 않는다). 입력 값 한 줄마다 코드가 한 번 돈다.
             - 결과 변수는 코드 안에서 선언한다. 작업대가 그 값과 타입을 결과 테이블에 보인다.
             - 입력 파라미터 타입은 String, int, Integer, long, Long, double, Double, BigDecimal, BigInteger, boolean, Boolean, char,

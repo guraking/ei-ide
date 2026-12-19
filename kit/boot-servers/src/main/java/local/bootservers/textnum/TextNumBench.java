@@ -27,6 +27,13 @@ public final class TextNumBench {
             import java.nio.charset.*;
             import java.net.URLEncoder;
             import java.net.URLDecoder;
+            import java.nio.ByteBuffer;
+            import java.nio.ByteOrder;
+            import java.io.ByteArrayInputStream;
+            import java.io.ByteArrayOutputStream;
+            import java.io.InputStream;
+            import java.security.MessageDigest;
+            import java.util.zip.CRC32;
             """;
     /** 결과 테이블 이름. 사용자 코드의 show 와 겹치지 않게 쓴다. */
     static final String TABLE_TITLE = "moaTextNumResult";

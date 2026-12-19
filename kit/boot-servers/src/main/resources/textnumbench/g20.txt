@@ -1,0 +1,446 @@
+## 전각 · 반각 · 유니코드
+### 전각 → 반각 0xFEE0 빼기
+> 전각 영문 · 숫자 · 기호(！~～, U+FF01~FF5E)는 반각 문자 코드에 0xFEE0 을 더한 값입니다. 빼서 반각으로 바꾸고, 전각 공백(U+3000)은 따로 ' ' 로 바꿉니다. 한글은 그대로입니다.
+@입력 String v
+--- 코드
+StringBuilder sb = new StringBuilder();
+for (char c : v.toCharArray()) {
+    if (c >= '！' && c <= '～') {
+        sb.append((char) (c - 0xFEE0));
+    } else if (c == '　') {
+        sb.append(' ');
+    } else {
+        sb.append(c);
+    }
+}
+String result = sb.toString();
+--- 값
+１２３４
+ＡＢＣａｂｃ
+홍길동　１번
+０１０－１２３４－５６７８
+abc
+
+### 반각 → 전각
+> 반각 ! ~ ~ (0x21~0x7E) 에 0xFEE0 을 더해 전각으로, 공백은 전각 공백으로 바꿉니다. 고정 폭 문서 · 옛 시스템 연동에 씁니다.
+@입력 String v
+--- 코드
+StringBuilder sb = new StringBuilder();
+for (char c : v.toCharArray()) {
+    if (c >= '!' && c <= '~') {
+        sb.append((char) (c + 0xFEE0));
+    } else if (c == ' ') {
+        sb.append('　');
+    } else {
+        sb.append(c);
+    }
+}
+String result = sb.toString();
+--- 값
+123
+AB c
+한글A
+""
+
+### Normalizer NFKC 전각 · 특수 문자 맞추기
+> Normalizer.normalize(v, NFKC) 는 전각 영문 · 숫자를 반각으로, ① 을 1 로, ㎏ 을 kg 으로 바꿉니다. 한글 음절은 그대로입니다.
+@입력 String v
+--- 코드
+String result = Normalizer.normalize(v, Normalizer.Form.NFKC);
+--- 값
+ＡＢＣ１２３
+①②
+10㎏
+홍길동
+"　"
+
+### 한글 자모 분리 Normalizer NFD
+> NFD 로 바꾸면 한글 음절 하나가 초성 · 중성 · 종성 자모로 나뉘어 길이가 늘어납니다. "한" 은 3, "가" 는 2 입니다. macOS 에서 온 파일 이름이 이 모양일 때가 있어 NFC 로 다시 합칩니다.
+@입력 String v
+@결과 nfdLength, backToNfc, sameAfterNfc
+--- 코드
+String nfd = Normalizer.normalize(v, Normalizer.Form.NFD);
+int nfdLength = nfd.length();
+String backToNfc = Normalizer.normalize(nfd, Normalizer.Form.NFC);
+boolean sameAfterNfc = backToNfc.equals(v);
+--- 값
+한
+가
+한글
+abc
+
+### "\uAC00" 이스케이프 문자열 → 문자 parseInt(hex, 16)
+> 로그 · JSON 에 찍힌 "\uAC00" 이나 "U+AC00" 에서 16진수만 떼어 Integer.parseInt(hex, 16) 후 char 로 바꿉니다. 함정: 이모지 "U+1F600" 은 char 범위(FFFF)를 넘어 (char) 로 자르면 U+F600 이라는 안 보이는 엉뚱한 문자가 됩니다. 이모지는 Character.toChars 를 씁니다. 16진수가 아니면 NumberFormatException 입니다.
+@입력 String escaped
+@결과 code, ch
+--- 코드
+String hex = escaped.replace("\\u", "").replace("U+", "");
+int code = Integer.parseInt(hex, 16);
+char ch = (char) code;
+--- 값
+\uAC00
+\uD55C
+U+AC00
+\u0041
+U+1F600
+\uZZZZ
+""
+
+### "\uD64D\uAE38\uB3D9" 문자열 전체 풀기
+> 문자열 안의 \uXXXX 를 모두 찾아 문자로 바꾸고 나머지는 그대로 둡니다. 이모지는 \uD83D\uDE00 처럼 두 개가 이어져 있어 차례로 붙이면 😀 가 됩니다. \u 뒤가 16진수 4자리가 아니면 NumberFormatException 입니다.
+@입력 String escaped
+--- 코드
+StringBuilder sb = new StringBuilder();
+int i = 0;
+while (i < escaped.length()) {
+    if (escaped.startsWith("\\u", i) && i + 6 <= escaped.length()) {
+        sb.append((char) Integer.parseInt(escaped.substring(i + 2, i + 6), 16));
+        i += 6;
+    } else {
+        sb.append(escaped.charAt(i));
+        i++;
+    }
+}
+String result = sb.toString();
+--- 값
+\uD64D\uAE38\uB3D9
+userName=\uD64D\uAE38\uB3D9
+\uD83D\uDE00
+abc
+\u12
+\uXYZW
+""
+
+### 문자 → "\uAC00" 이스케이프 String.format("\\u%04X")
+> 한 char 씩 "\\u%04X" 로 찍어 properties 파일 · 자바 소스에 넣을 이스케이프를 만듭니다. 이모지는 char 두 개라 "\uD83D\uDE00" 두 덩어리가 나옵니다.
+@입력 String v
+--- 코드
+StringBuilder sb = new StringBuilder();
+for (char c : v.toCharArray()) {
+    sb.append(String.format("\\u%04X", (int) c));
+}
+String result = sb.toString();
+--- 값
+가
+홍길동
+A1
+😀
+""
+
+### 코드 포인트 "U+AC00" 표시
+> 유니코드 표에 쓰는 "U+XXXX" 는 char 가 아니라 코드 포인트 기준입니다. codePoints() 로 돌면 이모지가 "U+1F600" 한 덩어리로 나옵니다.
+@입력 String v
+--- 코드
+List<String> result = new ArrayList<>();
+for (int cp : v.codePoints().toArray()) {
+    result.add(String.format("U+%04X", cp));
+}
+--- 값
+가
+A한
+😀
+①
+""
+
+### length() vs codePointCount 이모지 길이
+> length() 는 char(UTF-16) 수라 이모지 하나가 2 입니다. codePointCount 는 코드 포인트 수입니다. 피부색 👍🏻 은 코드 포인트도 2, 가족 이모지는 ZWJ 로 이어 붙인 5개라 눈에 한 문자여도 5 입니다. 입력 문자 수 제한을 둘 때 어느 것으로 셀지 정합니다.
+@입력 String v
+@결과 length, codePoints
+--- 코드
+int length = v.length();
+int codePoints = v.codePointCount(0, v.length());
+--- 값
+가
+😀
+a😀b
+👍🏻
+👨‍👩‍👧
+""
+
+### codePoints() 로 한 문자씩 나누기
+> toCharArray 로 나누면 이모지가 반쪽 char(서로게이트) 두 개로 깨집니다. codePoints() 와 Character.toChars 로 나누면 이모지가 한 문자로 남습니다.
+@입력 String v
+@결과 byChar, byCodePoint
+--- 코드
+List<String> byChar = new ArrayList<>();
+for (char c : v.toCharArray()) {
+    byChar.add(String.valueOf(c));
+}
+List<String> byCodePoint = new ArrayList<>();
+for (int cp : v.codePoints().toArray()) {
+    byCodePoint.add(new String(Character.toChars(cp)));
+}
+--- 값
+가A
+a😀
+😀😀
+""
+
+### Character.toChars 코드 포인트 → 문자열
+> 숫자 코드 포인트를 문자열로 바꿉니다. 0xFFFF 를 넘는 값(이모지)은 char 두 개가 됩니다. 음수 · 0x10FFFF 를 넘는 값은 IllegalArgumentException 입니다.
+@입력 int codePoint
+@결과 text, length
+--- 코드
+String text = new String(Character.toChars(codePoint));
+int length = text.length();
+--- 값
+44032
+65
+128512
+12288
+-1
+1114112
+
+### 문자열 뒤집기 이모지 함정 StringBuilder.reverse
+> StringBuilder.reverse 는 서로게이트 쌍을 지켜 😀 가 그대로입니다. char 를 뒤에서부터 하나씩 붙이면 쌍이 뒤집혀 깨진 문자열(?)이 되고 same 이 false 입니다. 가족 이모지처럼 ZWJ 로 이은 것은 reverse 도 사람 순서를 바꿉니다.
+@입력 String v
+@결과 sbReverse, charLoop, same
+--- 코드
+String sbReverse = new StringBuilder(v).reverse().toString();
+StringBuilder sb = new StringBuilder();
+for (int i = v.length() - 1; i >= 0; i--) {
+    sb.append(v.charAt(i));
+}
+String charLoop = sb.toString();
+boolean same = sbReverse.equals(charLoop);
+--- 값
+홍길동
+a😀b
+😀
+👨‍👩‍👧
+""
+
+### 한글 판별 가 ~ 힣 범위
+> 완성형 한글 음절은 '가'(U+AC00) ~ '힣'(U+D7A3) 입니다. 이 범위만 보면 자음 · 모음만 있는 "ㄱㄴ" 과 공백 · 영문이 섞인 값은 false 입니다. 빈 문자열은 따로 false 로 막습니다.
+@입력 String userName
+@결과 allHangul, hasHangul
+--- 코드
+boolean allHangul = !userName.isEmpty() && userName.chars().allMatch(c -> c >= '가' && c <= '힣');
+boolean hasHangul = userName.chars().anyMatch(c -> c >= '가' && c <= '힣');
+--- 값
+홍길동
+홍길dong
+ㄱㄴㄷ
+홍 길동
+똠방
+abc
+""
+
+### Character.UnicodeBlock · UnicodeScript 문자 종류
+> UnicodeBlock 은 음절(HANGUL_SYLLABLES) · 자모(HANGUL_COMPATIBILITY_JAMO)를 나누고, UnicodeScript 는 둘 다 HANGUL 로 봅니다. 한자 · 일본어 · 이모지 섞임을 찾을 때 씁니다.
+@입력 String v
+@결과 blocks, scripts
+--- 코드
+List<String> blocks = new ArrayList<>();
+List<String> scripts = new ArrayList<>();
+for (int cp : v.codePoints().toArray()) {
+    blocks.add(String.valueOf(Character.UnicodeBlock.of(cp)));
+    scripts.add(String.valueOf(Character.UnicodeScript.of(cp)));
+}
+--- 값
+가
+ㄱ
+A
+漢
+あ
+😀
+①
+ＡＢ
+
+### 한글 초성 뽑기 (c - 0xAC00) / 588
+> 한글 음절은 0xAC00 부터 초성 19 × 중성 21 × 종성 28 순서라 (c - 0xAC00) / 588 이 초성 번호입니다. 초성 검색("ㅎㄱㄷ" 로 홍길동 찾기)에 씁니다. 한글이 아닌 문자는 그대로 둡니다.
+@입력 String userName
+--- 코드
+String cho = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+StringBuilder sb = new StringBuilder();
+for (char c : userName.toCharArray()) {
+    if (c >= '가' && c <= '힣') {
+        sb.append(cho.charAt((c - 0xAC00) / 588));
+    } else {
+        sb.append(c);
+    }
+}
+String result = sb.toString();
+--- 값
+홍길동
+김철수A
+까치
+똠방각하
+abc 1
+""
+
+### 한글 초성 · 중성 · 종성 번호로 나누기
+> 초성 = (c - 0xAC00) / 588, 중성 = (c - 0xAC00) % 588 / 28, 종성 = (c - 0xAC00) % 28 입니다. 종성 0 은 받침 없음입니다. 'A' 처럼 한글이 아니면 음수가 나와 범위 확인을 먼저 해야 합니다.
+@입력 char c
+@결과 cho, jung, jong
+--- 코드
+int index = c - 0xAC00;
+int cho = index / 588;
+int jung = index % 588 / 28;
+int jong = index % 28;
+--- 값
+가
+한
+힣
+똠
+A
+
+### 초성 · 중성 · 종성 번호 → 완성형 한글 조합
+> 0xAC00 + (초성 × 21 + 중성) × 28 + 종성 으로 음절을 만듭니다. 0 | 0 | 0 은 '가', 18 | 0 | 4 는 '한' 입니다. 범위(초 0~18, 중 0~20, 종 0~27)를 넘으면 한글이 아닌 문자가 나와 IllegalArgumentException 으로 막습니다.
+@입력 int cho, int jung, int jong
+--- 코드
+if (cho < 0 || cho > 18 || jung < 0 || jung > 20 || jong < 0 || jong > 27) {
+    throw new IllegalArgumentException("범위 밖: " + cho + "," + jung + "," + jong);
+}
+char result = (char) (0xAC00 + (cho * 21 + jung) * 28 + jong);
+--- 값
+0 | 0 | 0
+18 | 0 | 4
+18 | 20 | 27
+11 | 0 | 21
+19 | 0 | 0
+0 | 0 | -1
+
+### 받침 유무로 조사 은/는 · 이/가 붙이기
+> 마지막 문자의 종성 (c - 0xAC00) % 28 이 0 이 아니면 받침이 있어 "은" · "이", 0 이면 "는" · "가" 입니다. 마지막이 한글이 아니면 "은(는)" 처럼 둘 다 씁니다.
+@입력 String userName
+@결과 topic, subject
+--- 코드
+char last = userName.isEmpty() ? ' ' : userName.charAt(userName.length() - 1);
+boolean hangul = last >= '가' && last <= '힣';
+boolean batchim = hangul && (last - 0xAC00) % 28 != 0;
+String topic = userName + (!hangul ? "은(는)" : batchim ? "은" : "는");
+String subject = userName + (!hangul ? "이(가)" : batchim ? "이" : "가");
+--- 값
+홍길동
+김철수
+사과
+책
+user01
+""
+
+### Normalizer NFD 맥 파일 이름 NFC 로 합치기
+> 맥에서 올린 파일 이름은 자모가 나뉜 NFD 라 화면엔 같아 보여도 equals · contains 가 false 입니다. Normalizer.isNormalized 로 확인하고 NFC 로 합치면 true 가 됩니다. 영문만 있는 이름은 NFD 여도 같습니다.
+@입력 String fileName
+@결과 nfdEquals, nfdContains, isNfc, nfcEquals
+--- 코드
+String macName = Normalizer.normalize(fileName, Normalizer.Form.NFD);
+boolean nfdEquals = macName.equals(fileName);
+boolean nfdContains = macName.contains("보고서");
+boolean isNfc = Normalizer.isNormalized(macName, Normalizer.Form.NFC);
+String fixed = Normalizer.normalize(macName, Normalizer.Form.NFC);
+boolean nfcEquals = fixed.equals(fileName);
+--- 값
+보고서.xlsx
+월간보고서_최종.pdf
+report.txt
+""
+
+### 폭 없는 공백 \u200B · 줄바꿈 없는 공백 \u00A0 정리
+> 웹 · 엑셀에서 복사한 값에 숨은 \u200B(폭 없는 공백) · \uFEFF 는 지우고, \u00A0(줄바꿈 없는 공백) · 전각 공백 \u3000 은 일반 공백으로 바꾼 뒤 strip 합니다. 눈에는 같아 보여도 length 가 다릅니다.
+@입력 String userName
+@결과 before, after, cleaned
+--- 코드
+String cleaned = userName.replace("\u200B", "").replace("\uFEFF", "").replace('\u00A0', ' ').replace('\u3000', ' ').strip();
+int before = userName.length();
+int after = cleaned.length();
+--- 값
+홍​길동
+1 000
+ 홍길동 
+　홍길동　
+홍길동
+""
+
+### 제어 문자 지우기 Character.isISOControl
+> 로그 · 전문에 섞인 \t \n \r 같은 제어 문자(0x00~0x1F, 0x7F~0x9F)를 모두 지웁니다. 탭 · 줄바꿈도 지워지므로 남겨야 하면 조건에 빼 둡니다.
+@입력 String v
+@결과 removed, keepNewline
+--- 코드
+StringBuilder all = new StringBuilder();
+StringBuilder keep = new StringBuilder();
+for (char c : v.toCharArray()) {
+    if (!Character.isISOControl(c)) {
+        all.append(c);
+    }
+    if (!Character.isISOControl(c) || c == '\n') {
+        keep.append(c);
+    }
+}
+String removed = all.toString();
+String keepNewline = keep.toString();
+--- 값
+"a\tb"
+"line1\r\nline2"
+"홍길동\n"
+abc
+""
+
+### Character.isWhitespace vs isSpaceChar
+> isWhitespace 는 \t \n 은 true 지만 \u00A0(줄바꿈 없는 공백)은 false 입니다. isSpaceChar 는 반대로 \u00A0 이 true 이고 \t \n 은 false 입니다. 전각 공백 \u3000 은 둘 다 true, \u200B 는 둘 다 false 입니다.
+@입력 String v
+@결과 codes, whitespace, spaceChar
+--- 코드
+List<String> codes = new ArrayList<>();
+List<Boolean> whitespace = new ArrayList<>();
+List<Boolean> spaceChar = new ArrayList<>();
+for (char c : v.toCharArray()) {
+    codes.add(String.format("U+%04X", (int) c));
+    whitespace.add(Character.isWhitespace(c));
+    spaceChar.add(Character.isSpaceChar(c));
+}
+--- 값
+" "
+"\t\n"
+ 
+"　"
+​
+a
+
+### 전각 공백 \u3000 trim 안 됨 strip 됨
+> trim() 은 0x20 이하 문자만 지워 전각 공백(\u3000)이 남습니다. strip() 은 Character.isWhitespace 기준이라 전각 공백도 지웁니다. 함정: \u00A0(줄바꿈 없는 공백)은 strip() 으로도 안 지워집니다.
+@입력 String userName
+@결과 trim, strip, trimLength, stripLength
+--- 코드
+String trim = userName.trim();
+String strip = userName.strip();
+int trimLength = trim.length();
+int stripLength = strip.length();
+--- 값
+" 홍길동 "
+　홍길동　
+ 홍길동 
+"\t홍길동\n"
+""
+
+### Character.getName 유니코드 이름
+> Character.getName 은 "NO-BREAK SPACE" 같은 공식 이름을 돌려줍니다. 한글 음절은 이름 대신 "HANGUL SYLLABLES AC00" 처럼 블록 이름 + 코드로 나옵니다. 눈에 안 보이는 문자가 무엇인지 확인할 때 씁니다. 결과는 Locale 과 상관없이 영어입니다.
+@입력 String v
+--- 코드
+List<String> result = new ArrayList<>();
+for (int cp : v.codePoints().toArray()) {
+    result.add(Character.getName(cp));
+}
+--- 값
+가
+ㄱ
+ 
+​
+"　"
+😀
+
+### 이모지 안 깨지게 앞 n 문자 자르기 offsetByCodePoints
+> substring(0, n) 은 char 기준이라 이모지 가운데서 잘리면 반쪽 문자가 남습니다. offsetByCodePoints(0, n) 로 코드 포인트 n 개 위치를 구해 자릅니다. 길이보다 n 이 크면 IndexOutOfBoundsException 이라 Math.min 으로 막습니다.
+@입력 String v, int n
+@결과 bySubstring, byCodePoint
+--- 코드
+String bySubstring = v.substring(0, Math.min(n, v.length()));
+int count = v.codePointCount(0, v.length());
+String byCodePoint = v.substring(0, v.offsetByCodePoints(0, Math.min(n, count)));
+--- 값
+a😀b | 2
+😀😀 | 1
+홍길동 | 2
+abc | 10
+"" | 3
+abc | -1

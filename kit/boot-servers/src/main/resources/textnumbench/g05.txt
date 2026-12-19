@@ -227,47 +227,6 @@ String result = v.length() > max ? v.substring(0, max - 1) + "…" : v;
 ""
 null
 
-### getBytes(UTF_8).length 바이트 길이
-> UTF-8 에서 영문 · 숫자는 1바이트, 한글은 3바이트, 이모지는 4바이트입니다. length() 와 다르게 나오는 것을 봅니다.
-@결과 chars, bytes
---- 코드
-int chars = v.length();
-int bytes = v.getBytes(StandardCharsets.UTF_8).length;
---- 값
-abc
-홍길동
-A가1
-😀
-""
-null
-
-### getBytes(MS949).length 바이트 길이
-> MS949(EUC-KR 확장)에서 한글은 2바이트입니다. 이모지처럼 MS949 에 없는 문자는 ? 1바이트로 바뀌어 길이가 줄어듭니다.
-@결과 utf8, ms949
---- 코드
-int utf8 = v.getBytes(StandardCharsets.UTF_8).length;
-int ms949 = v.getBytes(Charset.forName("MS949")).length;
---- 값
-abc
-홍길동
-A가1
-😀
-""
-
-### VARCHAR2 바이트 한도 확인
-> DB 칼럼이 VARCHAR2(10 BYTE) 이고 DB 문자셋이 UTF-8(AL32UTF8) 일 때 들어가는지 봅니다. 한글 네 문자는 12바이트라 false 입니다.
-@결과 bytes, fits
---- 코드
-int limit = 10;
-int bytes = v.getBytes(StandardCharsets.UTF_8).length;
-boolean fits = bytes <= limit;
---- 값
-ABCDEFGHIJ
-홍길동
-홍길동전
-가나다a
-""
-
 ### 바이트로 그냥 자르면 한글 깨짐 함정
 > 바이트 배열을 10바이트로 잘라 다시 문자열로 만들면 한글 세 번째 바이트가 잘려 "홍길동" 뒤에 깨진 문자(�)가 붙습니다.
 --- 코드

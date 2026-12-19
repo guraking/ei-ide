@@ -1,575 +1,4 @@
-## 타입끼리 바꾸기
-### Boolean.parseBoolean 문자열 → boolean
-> "true" 만 대소문자 없이 true 이고, 나머지는 모두 false 입니다. "yes" · "Y" · "1" 도 false, null 도 예외 없이 false 입니다. 앞뒤 공백이 있으면 false 입니다.
-@입력 String flag
---- 코드
-boolean result = Boolean.parseBoolean(flag);
---- 값
-true
-TRUE
-True
-false
-yes
-Y
-1
-" true "
-""
-null
-
-### Boolean.valueOf 리턴은 Boolean
-> parseBoolean 과 같은 규칙이고 리턴이 Boolean.TRUE · Boolean.FALSE 입니다. null 이 와도 null 이 아니라 false 입니다.
-@입력 String flag
---- 코드
-Boolean result = Boolean.valueOf(flag);
---- 값
-true
-false
-null
-N
-
-### "Y" / "N" → boolean
-> DB 의 Y/N 칼럼을 boolean 으로 바꿉니다. "Y" 만 true 이고 소문자 "y" 도 받습니다. null · 빈 값은 false 입니다.
-@입력 String useYn
---- 코드
-boolean result = "Y".equalsIgnoreCase(useYn == null ? null : useYn.trim());
---- 값
-Y
-y
-" Y "
-N
-""
-null
-YES
-
-### "Y" / "N" 틀린 값은 예외
-> Y · N 이 아닌 값이 오면 조용히 false 로 넘기지 않고 예외를 냅니다. 데이터가 깨진 것을 빨리 찾을 때 씁니다.
-@입력 String useYn
---- 코드
-boolean result;
-if ("Y".equals(useYn)) {
-    result = true;
-} else if ("N".equals(useYn)) {
-    result = false;
-} else {
-    throw new IllegalArgumentException("Y 나 N 이어야 합니다: " + useYn);
-}
---- 값
-Y
-N
-y
-""
-null
-
-### boolean → "Y" / "N"
-> boolean 을 DB 에 넣을 "Y" · "N" 으로 바꿉니다. Boolean 이 null 이면 "N" 으로 둡니다.
-@입력 Boolean useYn
---- 코드
-String result = Boolean.TRUE.equals(useYn) ? "Y" : "N";
---- 값
-true
-false
-null
-
-### "1" / "0" → boolean
-> 숫자 플래그 칼럼을 boolean 으로 바꿉니다. "1" 만 true 이고 앞뒤 공백 " 1 " 도 false 입니다. 0 이 아닌 숫자를 모두 true 로 볼 때는 parseInt 후 != 0 으로 봅니다.
-@입력 String flag
-@결과 onlyOne, notZero
---- 코드
-boolean onlyOne = "1".equals(flag);
-boolean notZero = Integer.parseInt(flag.trim()) != 0;
---- 값
-1
-0
-2
--1
-" 1 "
-""
-
-### 여러 표기를 boolean 으로
-> "Y" · "1" · "true" · "on" · "예" 를 모두 true 로 받습니다. 대소문자와 앞뒤 공백은 무시합니다.
-@입력 String flag
---- 코드
-boolean result = flag != null && Set.of("y", "yes", "1", "true", "on", "예").contains(flag.trim().toLowerCase(Locale.ROOT));
---- 값
-Y
-yes
-1
-TRUE
-On
-예
-N
-0
-off
-""
-null
-
-### boolean → "1" / "0" · 문자열
-> boolean 을 "1"/"0", "true"/"false" 문자열로 바꿉니다.
-@입력 boolean active
-@결과 oneZero, text
---- 코드
-String oneZero = active ? "1" : "0";
-String text = String.valueOf(active);
---- 값
-true
-false
-
-### Enum valueOf 문자열 → enum
-> 문자열을 enum 상수로 바꿉니다(예제는 JDK 의 RoundingMode). 이름이 정확히 같아야 하고, 소문자 · 공백 · 없는 이름은 IllegalArgumentException, null 은 NullPointerException 입니다.
-@입력 String mode
---- 코드
-RoundingMode result = RoundingMode.valueOf(mode);
---- 값
-HALF_UP
-FLOOR
-half_up
-" HALF_UP "
-ROUND
-""
-null
-
-### enum valueOf 대소문자 맞추기
-> 화면에서 소문자 · 공백이 섞여 와도 받으려면 trim 후 toUpperCase(Locale.ROOT) 로 맞춥니다. Locale 없이 toUpperCase 하면 터키어 PC 에서 i 가 İ 로 바뀝니다.
-@입력 String day
---- 코드
-DayOfWeek result = DayOfWeek.valueOf(day.trim().toUpperCase(Locale.ROOT));
---- 값
-monday
-" Friday"
-SUNDAY
-mon
-""
-
-### enum 안전하게 찾기 Arrays.stream(values())
-> 없는 이름이면 예외 대신 Optional.empty 를 돌려줍니다(예제는 java.time.temporal.ChronoUnit). 대소문자는 무시합니다. null 도 예외 없이 empty 입니다. ChronoUnit 은 toString 이 "Seconds" 처럼 나와 DB 에 넣을 때는 name() 을 씁니다.
-@입력 String unit
---- 코드
-Optional<ChronoUnit> result = Arrays.stream(ChronoUnit.values())
-        .filter(u -> u.name().equalsIgnoreCase(unit == null ? "" : unit.trim()))
-        .findFirst();
---- 값
-SECONDS
-minutes
-" HOURS "
-DAY
-""
-null
-
-### enum 못 찾으면 기본값
-> 없는 이름이면 기본값(HALF_UP)을 씁니다. 설정 값을 읽을 때 씁니다.
-@입력 String mode
---- 코드
-RoundingMode result = Arrays.stream(RoundingMode.values())
-        .filter(m -> m.name().equals(mode))
-        .findFirst()
-        .orElse(RoundingMode.HALF_UP);
---- 값
-HALF_EVEN
-DOWN
-half_even
-null
-
-### enum → 문자열 name() · ordinal()
-> name() 은 선언한 이름, ordinal() 은 선언 순서(0 부터)입니다. DayOfWeek 는 getValue() 가 월=1 ~ 일=7 이라 ordinal 과 1 차이가 납니다. DB 에는 순서가 바뀔 수 있는 ordinal 대신 name 을 넣습니다.
-@입력 String day
-@결과 name, ordinal, value
---- 코드
-DayOfWeek d = DayOfWeek.valueOf(day);
-String name = d.name();
-int ordinal = d.ordinal();
-int value = d.getValue();
---- 값
-MONDAY
-SUNDAY
-WEDNESDAY
-
-### 숫자 → enum ordinal 로 찾기
-> values()[n] 으로 순서 번호에서 enum 을 찾습니다. 범위 밖이면 ArrayIndexOutOfBoundsException 입니다. DayOfWeek.of(n) 은 1~7 을 받고 범위 밖은 DateTimeException 입니다.
-@입력 int n
-@결과 byOrdinal, byOf
---- 코드
-DayOfWeek byOrdinal = DayOfWeek.values()[n];
-DayOfWeek byOf = DayOfWeek.of(n);
---- 값
-1
-6
-0
-7
--1
-
-### char → int 문자 코드 'A' ↔ 65
-> char 를 int 로 넣으면 유니코드 번호가 나옵니다. 'A' 는 65, 'a' 는 97, '0' 은 48, '가' 는 44032 입니다.
-@입력 char c
-@결과 code, hex
---- 코드
-int code = c;
-String hex = String.format("U+%04X", (int) c);
---- 값
-A
-a
-0
-가
-" "
-
-### int → char 문자 코드에서 문자
-> (char) 로 번호를 문자로 바꿉니다. 65 는 'A', 44032 는 '가' 입니다.
-@입력 int code
---- 코드
-char result = (char) code;
---- 값
-65
-97
-48
-44032
-12354
-
-### (char)(c + 1) 다음 문자
-> char 에 1 을 더하면 int 가 되니 (char) 로 다시 바꿉니다. 'Z' 다음은 '[' 이고, '가' 다음은 '각' 입니다.
-@입력 char c
-@결과 next, asInt
---- 코드
-char next = (char) (c + 1);
-int asInt = c + 1;
---- 값
-A
-Z
-a
-9
-가
-
-### 숫자 문자 → int c - '0' · getNumericValue
-> c - '0' 은 '0'~'9' 에서만 맞습니다. 'a' 는 49 같은 엉뚱한 값이 나옵니다. Character.getNumericValue 는 'a' 를 10 으로 보고(36진수), 숫자가 아닌 문자는 -1 입니다. 전각 '７' 은 getNumericValue · digit 가 7 이지만 c - '0' 은 65255 입니다.
-@입력 char c
-@결과 minusZero, numeric, digit
---- 코드
-int minusZero = c - '0';
-int numeric = Character.getNumericValue(c);
-int digit = Character.digit(c, 10);
---- 값
-7
-0
-a
-Z
-７
--
-가
-
-### 문자 하나 문자열 → char 길이 확인
-> charAt(0) 은 빈 문자열에서 StringIndexOutOfBoundsException 입니다. 길이가 1 인지 먼저 봅니다.
-@입력 String v
---- 코드
-if (v == null || v.length() != 1) {
-    throw new IllegalArgumentException("문자 하나여야 합니다: " + v);
-}
-char result = v.charAt(0);
---- 값
-A
-가
-""
-AB
-" "
-null
-
-### char → 문자열 Character.toString · String.valueOf
-> char 를 문자열로 바꾸는 세 방법입니다. 결과는 같습니다. char + char 는 문자열이 아니라 int 합이 되는 함정이 있습니다.
-@입력 char c
-@결과 byToString, byValueOf, plusChar
---- 코드
-String byToString = Character.toString(c);
-String byValueOf = String.valueOf(c);
-int plusChar = c + 'A';
---- 값
-A
-가
-7
-
-### 문자열 → char[] · char[] → 문자열
-> toCharArray 로 나누고 new String(char[]) 로 다시 붙입니다. 배열 순서를 뒤집은 값도 만듭니다.
-@입력 String v
-@결과 chars, reversed
---- 코드
-char[] chars = v.toCharArray();
-char[] copy = chars.clone();
-for (int i = 0, j = copy.length - 1; i < j; i++, j--) {
-    char t = copy[i];
-    copy[i] = copy[j];
-    copy[j] = t;
-}
-String reversed = new String(copy);
---- 값
-abc
-한글
-""
-"a b"
-
-### 문자열 → 배열 split
-> 콤마로 나눈 배열입니다. 끝의 빈 항목은 split 이 버리고, 가운데 빈 항목은 남습니다. limit -1 을 주면 끝의 빈 항목도 남습니다.
-@입력 String v
-@결과 byDefault, keepEmpty
---- 코드
-String[] byDefault = v.split(",");
-String[] keepEmpty = v.split(",", -1);
---- 값
-a,b,c
-a,,c
-a,b,,
-""
-,
-
-### 문자열 → List Arrays.asList 고정 크기
-> Arrays.asList 로 만든 List 는 크기가 고정이라 set 은 되지만 add · remove 는 UnsupportedOperationException 입니다. 늘릴 List 는 new ArrayList<>(...) 로 감쌉니다.
-@결과 fixed, fixedAdd, growable
---- 코드
-List<String> fixed = Arrays.asList(v.split(","));
-fixed.set(0, "z");
-String fixedAdd;
-try {
-    fixed.add("x");
-    fixedAdd = "추가됨";
-} catch (UnsupportedOperationException e) {
-    fixedAdd = "UnsupportedOperationException";
-}
-List<String> growable = new ArrayList<>(Arrays.asList(v.split(",")));
-growable.add("x");
---- 값
-a,b
-a
-
-### List.of null 넣으면 예외
-> List.of 는 null 을 받지 않아 NullPointerException 이고, 만든 뒤 바꿀 수도 없습니다. null 이 올 수 있으면 Arrays.asList 나 ArrayList 를 씁니다.
-@입력 String userName
-@결과 byAsList, byListOf
---- 코드
-List<String> byAsList = Arrays.asList("admin", userName);
-String byListOf;
-try {
-    byListOf = List.of("admin", userName).toString();
-} catch (NullPointerException e) {
-    byListOf = "NullPointerException";
-}
---- 값
-user1
-""
-null
-
-### 문자열 → List 빈 값 · 공백 빼기
-> 나눈 뒤 trim 하고 빈 항목을 뺍니다. 사용자가 콤마를 여러 번 찍거나 공백을 넣어도 깨끗한 List 가 나옵니다.
-@입력 String v
---- 코드
-List<String> result = Arrays.stream(v.split(","))
-        .map(String::trim)
-        .filter(s -> !s.isEmpty())
-        .collect(Collectors.toList());
---- 값
-a, b ,c
-a,,, b,
-" , , "
-""
-
-### 문자열 → Set 중복 제거
-> LinkedHashSet 은 처음 나온 순서를 지키며 중복을 지웁니다. HashSet 은 순서가 정해지지 않고, TreeSet 은 정렬합니다.
-@입력 String v
-@결과 keepOrder, sorted
---- 코드
-List<String> parts = Arrays.asList(v.split(","));
-Set<String> keepOrder = new LinkedHashSet<>(parts);
-Set<String> sorted = new TreeSet<>(parts);
---- 값
-c,a,b,a,c
-b,B,b
-1,10,2
-""
-
-### List → 문자열 String.join · Collectors.joining
-> List 를 구분자로 붙입니다. null 항목은 "null" 문자열로 붙습니다. 빈 List 는 빈 문자열입니다.
-@입력 String v
-@결과 joined, quoted
---- 코드
-List<String> list = new ArrayList<>(Arrays.asList(v.split(",")));
-list.add(null);
-String joined = String.join(", ", list);
-String quoted = list.stream().filter(Objects::nonNull).map(s -> "'" + s + "'").collect(Collectors.joining(",", "(", ")"));
---- 값
-a,b,c
-x
-""
-
-### int[] ↔ List<Integer>
-> int[] 는 Arrays.asList 에 넣으면 List<int[]> 하나가 되는 함정이 있어 boxed() 로 바꿉니다. List<Integer> 를 int[] 로 돌릴 때 null 항목이 있으면 NullPointerException 입니다.
-@입력 String v
-@결과 list, back, wrongSize
---- 코드
-int[] arr = Arrays.stream(v.split(",")).mapToInt(Integer::parseInt).toArray();
-List<Integer> list = Arrays.stream(arr).boxed().collect(Collectors.toList());
-int[] back = list.stream().mapToInt(Integer::intValue).toArray();
-int wrongSize = Arrays.asList(arr).size();
---- 값
-1,2,3
-7
--1,0,1
-
-### List<Integer> null 항목 → int[]
-> null 이 섞인 List<Integer> 를 int[] 로 바꾸면 언박싱에서 NullPointerException 입니다. null 은 빼거나 0 으로 바꿉니다.
-@입력 Integer qty
-@결과 skipNull, nullToZero, direct
---- 코드
-List<Integer> list = Arrays.asList(1, qty, 3);
-int[] skipNull = list.stream().filter(Objects::nonNull).mapToInt(Integer::intValue).toArray();
-int[] nullToZero = list.stream().mapToInt(n -> n == null ? 0 : n).toArray();
-String direct;
-try {
-    direct = Arrays.toString(list.stream().mapToInt(Integer::intValue).toArray());
-} catch (NullPointerException e) {
-    direct = "NullPointerException";
-}
---- 값
-2
-null
-
-### 문자열 → byte[] 문자셋별 바이트 수
-> 한글은 UTF-8 에서 3바이트, MS949 · EUC-KR 에서 2바이트입니다. ISO-8859-1 은 한글을 못 담아 '?' 1바이트로 바뀝니다. "똠" 은 EUC-KR(완성형 2350자)에 없어 '?' 1바이트가 되고 MS949 에는 있어 2바이트입니다. DB 칼럼 길이(바이트) 검사에 씁니다.
-@입력 String userName
-@결과 utf8, ms949, eucKr, latin1
---- 코드
-int utf8 = userName.getBytes(StandardCharsets.UTF_8).length;
-int ms949 = userName.getBytes(Charset.forName("MS949")).length;
-int eucKr = userName.getBytes(Charset.forName("EUC-KR")).length;
-int latin1 = userName.getBytes(StandardCharsets.ISO_8859_1).length;
---- 값
-abc
-홍길동
-가A1
-똠방
-""
-
-### byte[] → 문자열 new String(bytes, cs)
-> UTF-8 로 만든 바이트를 UTF-8 로 읽으면 그대로입니다. 쓸 때와 같은 문자셋으로 읽어야 합니다.
-@입력 String userName
-@결과 bytes, back
---- 코드
-byte[] bytes = userName.getBytes(StandardCharsets.UTF_8);
-String back = new String(bytes, StandardCharsets.UTF_8);
---- 값
-A1
-한
-""
-
-### 잘못된 문자셋으로 읽어 한글 깨짐
-> UTF-8 바이트를 MS949 로 읽거나, MS949 바이트를 UTF-8 로 읽으면 한글이 깨집니다. 영문 · 숫자는 둘 다 같아서 깨지지 않습니다. 파일 · 소켓에서 한글이 깨질 때 이 차이를 봅니다.
-@입력 String userName
-@결과 utf8AsMs949, ms949AsUtf8, utf8AsLatin1
---- 코드
-String utf8AsMs949 = new String(userName.getBytes(StandardCharsets.UTF_8), Charset.forName("MS949"));
-String ms949AsUtf8 = new String(userName.getBytes(Charset.forName("MS949")), StandardCharsets.UTF_8);
-String utf8AsLatin1 = new String(userName.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
---- 값
-홍길동
-abc123
-한A
-
-### 바이트 기준으로 자르기 (한글 안 깨지게)
-> DB 칼럼이 바이트 길이일 때, 한 문자씩 더해 가며 최대 바이트를 넘기 직전에 멈춥니다. 한글 중간에서 잘려 깨지지 않습니다. 예: UTF-8 10바이트면 한글 3자.
-@입력 String userName, int maxBytes
---- 코드
-StringBuilder sb = new StringBuilder();
-int used = 0;
-for (int i = 0; i < userName.length(); i++) {
-    int size = String.valueOf(userName.charAt(i)).getBytes(StandardCharsets.UTF_8).length;
-    if (used + size > maxBytes) {
-        break;
-    }
-    sb.append(userName.charAt(i));
-    used += size;
-}
-String result = sb.toString();
---- 값
-홍길동전 | 10
-abcdef | 4
-가a나b | 5
-"" | 5
-홍길동 | 0
-
-### Base64 인코딩 · 디코딩 getEncoder
-> 문자열을 UTF-8 바이트로 바꾼 뒤 Base64 로 인코딩합니다. 3바이트마다 4문자가 되고 모자라면 끝에 = 가 붙습니다. 디코딩하면 원래 문자열입니다.
-@입력 String v
-@결과 encoded, decoded
---- 코드
-String encoded = Base64.getEncoder().encodeToString(v.getBytes(StandardCharsets.UTF_8));
-String decoded = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
---- 값
-a
-ab
-abc
-홍길동
-user@example.com
-""
-
-### Base64 getUrlEncoder · 패딩 없음
-> 일반 Base64 는 + 와 / 를 쓰는데 URL · 파일 이름에 넣으면 깨집니다. getUrlEncoder 는 - 와 _ 를 쓰고, withoutPadding 은 끝의 = 를 뺍니다.
-@입력 String v
-@결과 basic, url, urlNoPad
---- 코드
-byte[] bytes = v.getBytes(StandardCharsets.UTF_8);
-String basic = Base64.getEncoder().encodeToString(bytes);
-String url = Base64.getUrlEncoder().encodeToString(bytes);
-String urlNoPad = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
---- 값
-???
->>>
-~~~a
-
-### 잘못된 Base64 디코딩 예외
-> Base64 에 없는 문자(공백 · 줄바꿈) · URL 문자(- _)를 일반 디코더에 넣으면 IllegalArgumentException 입니다. 끝의 = 가 빠진 "YWJ" 는 예외 없이 "ab" 입니다. getMimeDecoder 는 공백 · 줄바꿈을 건너뜁니다.
-@입력 String encoded
-@결과 basic, mime
---- 코드
-String mime = new String(Base64.getMimeDecoder().decode(encoded), StandardCharsets.UTF_8);
-String basic = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
---- 값
-YWJj
-YWJ
-YW Jj
-Pz8_
-"YWJj\n"
-""
-
-### URLEncoder.encode 공백은 +
-> URLEncoder 는 HTML 폼 규칙이라 공백을 + 로 바꿉니다. 한글은 UTF-8 %XX 로 바뀝니다. 문자셋은 StandardCharsets.UTF_8 을 꼭 줍니다.
-@입력 String keyword
---- 코드
-String result = URLEncoder.encode(keyword, StandardCharsets.UTF_8);
---- 값
-홍길동
-a b
-a+b
-user@example.com
-a&b=c
-""
-
-### URL 인코딩 공백을 %20 으로
-> 경로 · 쿼리를 REST API 에 넣을 때는 공백이 %20 이어야 하는 곳이 많습니다. URLEncoder 결과의 + 를 %20 으로 바꿉니다. 원래 + 는 %2B 로 이미 바뀌어 있어 섞이지 않습니다.
-@입력 String keyword
---- 코드
-String result = URLEncoder.encode(keyword, StandardCharsets.UTF_8).replace("+", "%20");
---- 값
-a b
-a+b
-홍 길동
-"  "
-
-### URLDecoder.decode
-> %XX 를 원래 문자로 돌리고 + 는 공백으로 바꿉니다. % 뒤가 16진수 두 자리가 아니면 IllegalArgumentException 입니다.
-@입력 String encoded
---- 코드
-String result = URLDecoder.decode(encoded, StandardCharsets.UTF_8);
---- 값
-%ED%99%8D%EA%B8%B8%EB%8F%99
-a+b
-a%20b
-a%2Bb
-100%
-%zz
-
+## 숫자 타입끼리 바꾸기 (캐스팅)
 ### int ↔ long ↔ double 캐스팅
 > int → long · double 은 그대로 넓어집니다. long → double 은 2^53 을 넘으면 끝자리가 바뀝니다. 9007199254740993 이 9007199254740992 로 바뀝니다.
 @입력 long orderNo
@@ -699,186 +128,326 @@ BigDecimal asBigDecimal = new BigDecimal(n.toString());
 -3.5
 10000000000
 
-### camelCase → snake_case
-> 대문자 앞에 _ 를 넣고 소문자로 바꿉니다. "HTTPServer" 같은 약어는 대문자가 이어지다 소문자가 오는 자리에서도 나눠 "http_server" 가 됩니다.
-@입력 String name
+### (byte) 200 → -56 · (short) 넘침
+> byte 는 -128~127, short 는 -32768~32767 입니다. 넘치는 값을 캐스팅하면 예외 없이 아래 비트만 남아 200 은 -56, 256 은 0, 40000 은 (short) -25536 이 됩니다.
+@입력 int v
+@결과 asByte, asShort
 --- 코드
-String result = name.replaceAll("([a-z0-9])([A-Z])", "$1_$2")
-        .replaceAll("([A-Z]+)([A-Z][a-z])", "$1_$2")
-        .toLowerCase(Locale.ROOT);
+byte asByte = (byte) v;
+short asShort = (short) v;
 --- 값
-userName
-orderNo
-HTTPServer
-getHTTPResponseCode
-userId2Name
-id
-""
+100
+127
+128
+200
+256
+-129
+40000
+70000
 
-### snake_case → camelCase
-> _ 뒤 문자를 대문자로 바꾸고 _ 를 지웁니다. DB 칼럼 USER_NAME 도 소문자로 먼저 바꿔 userName 이 됩니다. 이어진 __ 와 끝의 _ 는 버립니다.
-@입력 String column
+### byte 음수 → 0~255 (b & 0xFF · Byte.toUnsignedInt)
+> 파일 · 전문에서 읽은 byte 는 부호가 있어 0xC8 이 -56 입니다. & 0xFF 나 Byte.toUnsignedInt 로 0~255 를 얻습니다.
+@입력 byte b
+@결과 signed, masked, unsigned
 --- 코드
-StringBuilder sb = new StringBuilder();
-boolean upper = false;
-for (char c : column.toLowerCase(Locale.ROOT).toCharArray()) {
-    if (c == '_') {
-        upper = sb.length() > 0;
-    } else {
-        sb.append(upper ? Character.toUpperCase(c) : c);
-        upper = false;
-    }
-}
-String result = sb.toString();
+int signed = b;
+int masked = b & 0xFF;
+int unsigned = Byte.toUnsignedInt(b);
 --- 값
-user_name
-USER_NAME
-order__no_
-_id
-reg_dt_2
-""
+10
+127
+-1
+-56
+-128
 
-### camelCase → CONSTANT_CASE · kebab-case
-> camelCase 를 상수 이름(USER_NAME)과 URL · CSS 에 쓰는 kebab-case(user-name)로 바꿉니다.
-@입력 String name
-@결과 constant, kebab
+### char + 1 은 int · += 1 은 char
+> char 에 숫자를 더하면 결과 타입이 int 라 char 에 바로 못 넣습니다. += 는 몰래 (char) 로 캐스팅해 줍니다. 'A' + 1 은 66, += 1 은 'B' 입니다.
+@입력 char c
+@결과 plus, compound
 --- 코드
-String snake = name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").replaceAll("([A-Z]+)([A-Z][a-z])", "$1_$2");
-String constant = snake.toUpperCase(Locale.ROOT);
-String kebab = snake.toLowerCase(Locale.ROOT).replace('_', '-');
---- 값
-userName
-maxRetryCount
-XMLParser
-id
-
-### kebab-case · 공백 → PascalCase
-> -, _, 공백으로 나눠 각 단어 첫 문자만 대문자로 붙입니다. 클래스 이름을 만들 때 씁니다.
-@입력 String v
---- 코드
-StringBuilder sb = new StringBuilder();
-for (String word : v.trim().split("[-_\\s]+")) {
-    if (!word.isEmpty()) {
-        sb.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1).toLowerCase(Locale.ROOT));
-    }
-}
-String result = sb.toString();
---- 값
-user-name
-order_item list
-  HELLO   world
-a
-""
-
-### 전각 → 반각 0xFEE0 빼기
-> 전각 영문 · 숫자 · 기호(！~～, U+FF01~FF5E)는 반각 문자 코드에 0xFEE0 을 더한 값입니다. 빼서 반각으로 바꾸고, 전각 공백(U+3000)은 따로 ' ' 로 바꿉니다. 한글은 그대로입니다.
-@입력 String v
---- 코드
-StringBuilder sb = new StringBuilder();
-for (char c : v.toCharArray()) {
-    if (c >= '！' && c <= '～') {
-        sb.append((char) (c - 0xFEE0));
-    } else if (c == '　') {
-        sb.append(' ');
-    } else {
-        sb.append(c);
-    }
-}
-String result = sb.toString();
---- 값
-１２３４
-ＡＢＣａｂｃ
-홍길동　１번
-０１０－１２３４－５６７８
-abc
-
-### 반각 → 전각
-> 반각 ! ~ ~ (0x21~0x7E) 에 0xFEE0 을 더해 전각으로, 공백은 전각 공백으로 바꿉니다. 고정 폭 문서 · 옛 시스템 연동에 씁니다.
-@입력 String v
---- 코드
-StringBuilder sb = new StringBuilder();
-for (char c : v.toCharArray()) {
-    if (c >= '!' && c <= '~') {
-        sb.append((char) (c + 0xFEE0));
-    } else if (c == ' ') {
-        sb.append('　');
-    } else {
-        sb.append(c);
-    }
-}
-String result = sb.toString();
---- 값
-123
-AB c
-한글A
-""
-
-### Normalizer NFKC 전각 · 특수 문자 맞추기
-> Normalizer.normalize(v, NFKC) 는 전각 영문 · 숫자를 반각으로, ① 을 1 로, ㎏ 을 kg 으로 바꿉니다. 한글 음절은 그대로입니다.
-@입력 String v
---- 코드
-String result = Normalizer.normalize(v, Normalizer.Form.NFKC);
---- 값
-ＡＢＣ１２３
-①②
-10㎏
-홍길동
-"　"
-
-### 한글 자모 분리 Normalizer NFD
-> NFD 로 바꾸면 한글 음절 하나가 초성 · 중성 · 종성 자모로 나뉘어 길이가 늘어납니다. "한" 은 3, "가" 는 2 입니다. macOS 에서 온 파일 이름이 이 모양일 때가 있어 NFC 로 다시 합칩니다.
-@입력 String v
-@결과 nfdLength, backToNfc, sameAfterNfc
---- 코드
-String nfd = Normalizer.normalize(v, Normalizer.Form.NFD);
-int nfdLength = nfd.length();
-String backToNfc = Normalizer.normalize(nfd, Normalizer.Form.NFC);
-boolean sameAfterNfc = backToNfc.equals(v);
---- 값
-한
-가
-한글
-abc
-
-### 16진수 문자열 ↔ byte[] HexFormat
-> HexFormat.of() 로 byte[] 를 "48656c6c6f" 같은 16진수 문자열로, 다시 byte[] 로 바꿉니다(JDK 17 부터). 길이가 홀수이거나 16진수가 아닌 문자가 있으면 IllegalArgumentException 입니다.
-@입력 String hex
-@결과 bytes, text, upper
---- 코드
-byte[] bytes = HexFormat.of().parseHex(hex);
-String text = new String(bytes, StandardCharsets.UTF_8);
-String upper = HexFormat.of().withUpperCase().formatHex(bytes);
---- 값
-48656c6c6f
-ed998d
-4142
-abc
-zz
-""
-
-### 문자열 → 16진수 문자열
-> 문자열을 UTF-8 바이트로 바꾼 뒤 16진수로 찍습니다. 한글 '가' 는 "eab080" 입니다. 구분자를 넣으려면 ofDelimiter 를 씁니다.
-@입력 String v
-@결과 hex, spaced
---- 코드
-byte[] bytes = v.getBytes(StandardCharsets.UTF_8);
-String hex = HexFormat.of().formatHex(bytes);
-String spaced = HexFormat.ofDelimiter(" ").withUpperCase().formatHex(bytes);
+int plus = c + 1;
+char compound = c;
+compound += 1;
 --- 값
 A
+z
+9
 가
-Hi!
+
+### += 는 몰래 캐스팅 (int += double)
+> total = total + add 는 double 을 int 에 넣으니 컴파일 에러지만, total += add 는 (int) 캐스팅이 숨어 있어 소수가 버려집니다. 10 += 2.7 은 12 입니다.
+@입력 int total, double add
+@결과 compound, exact
+--- 코드
+int compound = total;
+compound += add;
+double exact = total + add;
+--- 값
+10 | 2.7
+10 | -0.5
+0 | 0.99
+2147483647 | 1.0
+
+### long → float 정밀도 (2^24 넘는 값)
+> float 는 유효숫자가 약 7자리라 16777217(2^24 + 1) 부터 정확히 못 담습니다. 16777217 은 16777216, 123456789 는 123456792 가 됩니다. long 최댓값은 9.223372E18 로 바뀐 뒤 돌아올 때 최댓값으로 잘려 우연히 같게 나옵니다.
+@입력 long v
+@결과 asFloat, back, same
+--- 코드
+float asFloat = v;
+long back = (long) asFloat;
+boolean same = back == v;
+--- 값
+100
+16777216
+16777217
+123456789
+9223372036854775807
+
+### double → float (float) 범위 · 정밀도
+> double 을 float 로 줄이면 1.23456789 는 1.2345679 로 줄고, 1e40 은 float 범위를 넘어 Infinity, 1e-50 은 0.0 이 됩니다. 예외는 나지 않습니다.
+@입력 double v
+@결과 asFloat, back
+--- 코드
+float asFloat = (float) v;
+double back = asFloat;
+--- 값
+0.1
+1.23456789
+1e40
+1e-50
+-0.0
+
+### double → long Math.round 와 (long) 차이
+> (long) 은 0 쪽으로 버려 -3.7 이 -3, Math.round 는 -3.7 이 -4 입니다. Math.round 는 0.5 를 + 쪽으로 올려 2.5 는 3, -2.5 는 -2 입니다. 1e19 처럼 long 을 넘으면 둘 다 long 최댓값입니다.
+@입력 double amount
+@결과 cast, round
+--- 코드
+long cast = (long) amount;
+long round = Math.round(amount);
+--- 값
+3.7
+-3.7
+2.5
+-2.5
+-0.5
+0.49999999999999994
+1e19
+
+### NaN · Infinity → int · long · byte 캐스팅
+> NaN 은 0, Infinity 는 최댓값, -Infinity 는 최솟값이 됩니다. (byte) 는 int 를 거쳐 줄이므로 Infinity 가 int 최댓값 2147483647 → -1, 300.9 는 300 → 44 가 됩니다.
+@입력 double v
+@결과 asInt, asLong, asByte
+--- 코드
+int asInt = (int) v;
+long asLong = (long) v;
+byte asByte = (byte) v;
+--- 값
+NaN
+Infinity
+-Infinity
+1e300
+300.9
+
+### int → short 범위 확인 (Short.MIN_VALUE · MAX_VALUE)
+> (short) 는 넘쳐도 조용히 잘리니, 넣기 전에 Short.MIN_VALUE · MAX_VALUE 로 봅니다. 범위 밖이면 예외로 알립니다.
+@입력 int qty
+@결과 cast, checked
+--- 코드
+short cast = (short) qty;
+if (qty < Short.MIN_VALUE || qty > Short.MAX_VALUE) {
+    throw new IllegalArgumentException("short 범위 밖입니다: " + qty);
+}
+short checked = (short) qty;
+--- 값
+100
+32767
+-32768
+32768
+-40000
+
+### Integer → int 언박싱 null NPE
+> Integer 를 int 에 넣으면 intValue() 가 숨어 있어 null 이면 NullPointerException 입니다. 삼항이나 Objects.requireNonNullElse 로 기본값을 줍니다.
+@입력 Integer qty
+@결과 safe, byDefault, direct
+--- 코드
+int safe = qty == null ? 0 : qty;
+int byDefault = Objects.requireNonNullElse(qty, 0);
+String direct;
+try {
+    int n = qty;
+    direct = String.valueOf(n);
+} catch (NullPointerException e) {
+    direct = "NullPointerException";
+}
+--- 값
+5
+0
+-1
+null
+
+### 삼항 ? 0 : map.get() 언박싱 NPE
+> 삼항의 한쪽이 int 0 이면 다른 쪽 Integer 도 int 로 풀립니다. map.get 이 null 이면 NullPointerException 입니다. getOrDefault 를 쓰거나 0 을 Integer 로 둡니다.
+@입력 String partNo
+@결과 ternary, byGetOrDefault
+--- 코드
+Map<String, Integer> stock = new HashMap<>();
+stock.put("P100", 5);
+String ternary;
+try {
+    Integer n = partNo.isEmpty() ? 0 : stock.get(partNo);
+    ternary = String.valueOf(n);
+} catch (NullPointerException e) {
+    ternary = "NullPointerException";
+}
+Integer byGetOrDefault = stock.getOrDefault(partNo, 0);
+--- 값
+P100
+P999
 ""
 
-### LocalDate ↔ 문자열 · 숫자
-> LocalDate 를 "yyyyMMdd" 문자열과 int 로 바꾸고 다시 돌립니다. BASIC_ISO_DATE 가 같은 모양입니다.
-@입력 LocalDate day
-@결과 text, asInt, back
+### BigInteger → long longValueExact
+> longValue() 는 long 을 넘으면 아래 64비트만 남겨 9223372036854775808 이 -9223372036854775808 이 됩니다. longValueExact 는 넘치면 ArithmeticException 입니다.
+@입력 BigInteger v
+@결과 longValue, exact
 --- 코드
-String text = day.format(DateTimeFormatter.BASIC_ISO_DATE);
-int asInt = Integer.parseInt(text);
-LocalDate back = LocalDate.parse(String.valueOf(asInt), DateTimeFormatter.BASIC_ISO_DATE);
+long longValue = v.longValue();
+String exact;
+try {
+    exact = String.valueOf(v.longValueExact());
+} catch (ArithmeticException e) {
+    exact = "ArithmeticException";
+}
 --- 값
-2026-12-19
-2026-01-05
-2024-02-29
+123
+9223372036854775807
+9223372036854775808
+-9223372036854775809
+18446744073709551617
+
+### long → BigInteger · 곱해도 안 넘치게
+> BigInteger.valueOf(long) 으로 바꾸면 곱해도 넘치지 않습니다. long 끼리 곱하면 넘쳐 엉뚱한 값입니다.
+@입력 long amount, long qty
+@결과 byLong, byBigInteger
+--- 코드
+long byLong = amount * qty;
+BigInteger byBigInteger = BigInteger.valueOf(amount).multiply(BigInteger.valueOf(qty));
+--- 값
+1000 | 3
+9223372036854775807 | 2
+3037000500 | 3037000500
+-5000000000 | 5000000000
+
+### BigDecimal → double 정밀도
+> doubleValue() 는 유효숫자 약 16자리까지만 담습니다. 12345678901234567.89 는 1.2345678901234568E16 이 됩니다. double 범위를 넘는 1E+400 은 Infinity 가 되고, 그 값을 BigDecimal.valueOf 에 넣으면 NumberFormatException 입니다.
+@입력 BigDecimal amount
+@결과 asDouble, back, same
+--- 코드
+double asDouble = amount.doubleValue();
+BigDecimal back = BigDecimal.valueOf(asDouble);
+boolean same = back.compareTo(amount) == 0;
+--- 값
+0.1
+1234.56
+12345678901234567.89
+1.00000000000000001
+1E+400
+
+### BigDecimal → BigInteger toBigInteger · toBigIntegerExact
+> toBigInteger 는 소수를 0 쪽으로 버려 -12.9 가 -12 입니다. toBigIntegerExact 는 버릴 소수가 있으면 ArithmeticException 이고, 12.00 · 1E+3 은 됩니다.
+@입력 BigDecimal amount
+@결과 truncated, exact
+--- 코드
+BigInteger truncated = amount.toBigInteger();
+String exact;
+try {
+    exact = amount.toBigIntegerExact().toString();
+} catch (ArithmeticException e) {
+    exact = "ArithmeticException";
+}
+--- 값
+12.9
+-12.9
+12.00
+1E+3
+0.001
+
+### float → BigDecimal new · valueOf · Float.toString
+> new BigDecimal(0.1f) 는 float 의 이진수 값 그대로라 긴 오차 숫자입니다. BigDecimal.valueOf(0.1f) 는 double 로 넓힌 뒤라 0.10000000149011612 가 됩니다. 0.1 을 얻으려면 Float.toString 을 거칩니다.
+@입력 float rate
+@결과 byNew, byValueOf, byString
+--- 코드
+BigDecimal byNew = new BigDecimal(rate);
+BigDecimal byValueOf = BigDecimal.valueOf(rate);
+BigDecimal byString = new BigDecimal(Float.toString(rate));
+--- 값
+0.1
+0.5
+1.1
+3.14
+
+### Number 타입 판별 instanceof
+> 크기에 맞게 Integer · Long · BigInteger · BigDecimal 로 만든 Number 를 instanceof 로 나눠 처리합니다. 9999999999 는 Long, 20자리는 BigInteger, 소수는 BigDecimal 입니다.
+@입력 String v
+@결과 kind, asBigDecimal
+--- 코드
+Number n;
+if (v.contains(".")) {
+    n = new BigDecimal(v);
+} else {
+    BigInteger big = new BigInteger(v);
+    n = big.bitLength() < 32 ? (Number) big.intValue() : big.bitLength() < 64 ? (Number) big.longValue() : big;
+}
+String kind;
+BigDecimal asBigDecimal;
+if (n instanceof BigDecimal) {
+    kind = "BigDecimal";
+    asBigDecimal = (BigDecimal) n;
+} else if (n instanceof BigInteger) {
+    kind = "BigInteger";
+    asBigDecimal = new BigDecimal((BigInteger) n);
+} else if (n instanceof Long) {
+    kind = "Long";
+    asBigDecimal = BigDecimal.valueOf(n.longValue());
+} else {
+    kind = "Integer";
+    asBigDecimal = BigDecimal.valueOf(n.intValue());
+}
+--- 값
+12
+-12
+9999999999
+12345678901234567890
+12.50
+abc
+
+### Integer.toUnsignedLong 음수 int 를 부호 없는 long
+> 다른 시스템의 부호 없는 32비트 값을 int 로 받으면 음수로 보입니다. Integer.toUnsignedLong 은 -1 을 4294967295 로 돌려줍니다. 그냥 long 에 넣으면 -1 그대로입니다.
+@입력 int v
+@결과 plain, unsigned
+--- 코드
+long plain = v;
+long unsigned = Integer.toUnsignedLong(v);
+--- 값
+0
+2147483647
+-1
+-56
+-2147483648
+
+### long 더하기 넘침 Math.addExact(long, long)
+> long 끼리 더해 넘치면 예외 없이 음수가 됩니다. Math.addExact 는 넘치면 ArithmeticException 입니다. 금액 합계에 씁니다.
+@입력 long amount, long add
+@결과 plain, exact
+--- 코드
+long plain = amount + add;
+String exact;
+try {
+    exact = String.valueOf(Math.addExact(amount, add));
+} catch (ArithmeticException e) {
+    exact = "ArithmeticException";
+}
+--- 값
+1000 | 2000
+9223372036854775807 | 1
+-9223372036854775808 | -1
+9223372036854775800 | -100
