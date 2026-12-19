@@ -54,6 +54,8 @@ public final class DynamicSql {
     public final Set<String> missingIncludes = new LinkedHashSet<>();
     /** 읽지 못한 test · bind 식 수(거짓 · null 로 셈). */
     public int badExpressions;
+    /** 푼 차례대로 「태그 · 식 · 결과」(MyBatis 작업대의 「탄 조건」 목록). */
+    public final List<Step> steps = new ArrayList<>();
 
     /** ? 자리에 값을 넣은 미리보기 · 복사용 SQL. */
     public String inlined() { return SqlValues.inline(sql, binds); }
@@ -71,6 +73,9 @@ public final class DynamicSql {
     /** 찾지 못한 include · 읽지 못한 식이 있으면 true. */
     public boolean hasWarnings() { return !missingIncludes.isEmpty() || badExpressions > 0; }
   }
+
+  /** taken 은 if · when · otherwise 가 들어갔는지, foreach 는 항목이 하나라도 있는지. detail 은 결과 설명. */
+  public record Step(String tag, String expr, boolean taken, String detail) {}
 
   /** 지금 풀고 있는 노드가 든 문서. 다른 매퍼의 조각을 푸는 동안만 바뀐다. */
   private MapperDoc doc;
@@ -230,8 +235,17 @@ public final class DynamicSql {
     return (comma < 0 ? inside : inside.substring(0, comma)).trim();
   }
 
+  /** 실제 MyBatis 처럼 글과 태그 결과 사이를 띄어 잇는다(「(」 뒤 · 「)」 「,」 앞은 붙인다). */
   private void children(Node n, Map<String, Object> scope, StringBuilder out, int depth) {
-    for (Node c : n.children) node(c, scope, out, depth);
+    for (Node c : n.children) {
+      StringBuilder one = new StringBuilder();
+      node(c, scope, one, depth);
+      if (!out.isEmpty() && !one.isEmpty()) {
+        char last = out.charAt(out.length() - 1), first = one.charAt(0);
+        if (!Character.isWhitespace(last) && !Character.isWhitespace(first) && last != '(' && first != ')' && first != ',') out.append(' ');
+      }
+      out.append(one);
+    }
   }
 
   private void node(Node n, Map<String, Object> scope, StringBuilder out, int depth) {
@@ -242,20 +256,28 @@ public final class DynamicSql {
     switch (n.name) {
       case "if" -> {
         result.ifTotal++;
-        if (test(attr(n, "test"), scope)) {
+        boolean taken = test(attr(n, "test"), scope);
+        result.steps.add(new Step("if", attr(n, "test"), taken, taken ? "포함" : "빠짐"));
+        if (taken) {
           result.ifIncluded++;
           children(n, scope, out, depth);
         }
       }
       case "choose" -> {
         for (Node c : n.children) {
-          if ("when".equals(c.name) && test(attr(c, "test"), scope)) {
+          if (!"when".equals(c.name)) continue;
+          boolean taken = test(attr(c, "test"), scope);
+          result.steps.add(new Step("when", attr(c, "test"), taken, taken ? "선택" : "아님"));
+          if (taken) {
             children(c, scope, out, depth);
             return;
           }
         }
         for (Node c : n.children) {
-          if ("otherwise".equals(c.name)) children(c, scope, out, depth);
+          if ("otherwise".equals(c.name)) {
+            result.steps.add(new Step("otherwise", "", true, "선택"));
+            children(c, scope, out, depth);
+          }
         }
       }
       case "where" -> trim(n, scope, out, depth, "WHERE", null, WHERE_OVERRIDES, List.of());
@@ -264,7 +286,11 @@ public final class DynamicSql {
                           split(n.attr("prefixOverrides")), split(n.attr("suffixOverrides")));
       case "foreach" -> foreach(n, scope, out, depth);
       case "bind" -> {
-        if (n.attr("name") != null) scope.put(n.attr("name"), evaluate(attr(n, "value"), scope));
+        if (n.attr("name") != null) {
+          Object v = evaluate(attr(n, "value"), scope);
+          scope.put(n.attr("name"), v);
+          result.steps.add(new Step("bind", n.attr("name") + " = " + attr(n, "value"), true, String.valueOf(v)));
+        }
       }
       case INCLUDE -> include(n, scope, out, depth);
       case "selectKey" -> { }
@@ -350,6 +376,7 @@ public final class DynamicSql {
     result.hasForeach = true;
     Object coll = lookup(scope, attr(n, "collection").trim());
     List<Object[]> entries = entries(coll);
+    result.steps.add(new Step("foreach", attr(n, "collection").trim(), !entries.isEmpty(), entries.size() + "개"));
     if (entries.isEmpty()) return;
     String item = n.attr("item"), index = n.attr("index");
     String sep = n.attr("separator") == null ? "" : n.attr("separator");
@@ -362,12 +389,27 @@ public final class DynamicSql {
       StringBuilder one = new StringBuilder();
       children(n, inner, one, depth);
       if (one.toString().isBlank()) continue;
-      if (!first) body.append(sep).append(sep.equals(",") ? " " : "");
+      if (!first) body.append(between(sep));
       body.append(one.toString().trim());
       first = false;
       result.foreachItems++;
     }
-    out.append(n.attr("open") == null ? "" : n.attr("open")).append(body).append(n.attr("close") == null ? "" : n.attr("close"));
+    String open = n.attr("open") == null ? "" : n.attr("open"), close = n.attr("close") == null ? "" : n.attr("close");
+    out.append(open).append(glued(open, true) ? "" : " ").append(body).append(glued(close, false) ? "" : " ").append(close);
+  }
+
+  /** 실제 MyBatis 는 조각을 띄어 잇는다. 쉼표만 「, 」로, 빈 구분자는 한 칸, 나머지는 앞뒤 한 칸. */
+  private static String between(String sep) {
+    String t = sep.trim();
+    if (t.isEmpty()) return " ";
+    return t.equals(",") ? ", " : " " + t + " ";
+  }
+
+  /** open 이 「(」로 끝나거나 close 가 「)」로 시작하면 붙여 쓴다(IN (1, 2) 모양). 비었거나 이미 띄었으면 더 띄지 않는다. */
+  private static boolean glued(String edge, boolean open) {
+    if (edge.isEmpty()) return true;
+    char c = open ? edge.charAt(edge.length() - 1) : edge.charAt(0);
+    return Character.isWhitespace(c) || c == (open ? '(' : ')');
   }
 
   /** {index, item} 쌍. Map 은 키가 index, 값이 item. null 은 빈 목록. */

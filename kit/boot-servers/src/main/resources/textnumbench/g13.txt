@@ -1,0 +1,494 @@
+## 문자열 → 숫자
+### Integer.parseInt 기본
+> 문자열을 int 로 바꿉니다. 앞뒤 공백 · 빈 문자열 · 콤마 · 소수점 · null 은 모두 NumberFormatException 입니다. "+5" · "-0" · "007" 은 받아 5 · 0 · 7 이 됩니다.
+@입력 String qty
+--- 코드
+int result = Integer.parseInt(qty);
+--- 값
+123
+-45
+0
++5
+-0
+007
+""
+"  "
+" 12 "
+1,234
+12.5
+null
+abc
+
+### Integer.valueOf 리턴은 Integer
+> parseInt 와 같이 바꾸지만 리턴 타입이 Integer 입니다. null 이면 parseInt 와 똑같이 NumberFormatException 이 납니다(NullPointerException 아님).
+@입력 String qty
+--- 코드
+Integer result = Integer.valueOf(qty);
+--- 값
+10
+-1
+0
+""
+null
+
+### Long.parseLong 큰 값
+> int 범위를 넘는 번호 · 금액은 Long.parseLong 으로 받습니다. 숫자 끝에 L 을 붙인 "100L" 은 예외입니다.
+@입력 String orderNo
+--- 코드
+long result = Long.parseLong(orderNo);
+--- 값
+20261219000001
+9223372036854775807
+9223372036854775808
+-1
+100L
+""
+
+### Double.parseDouble 기본
+> 문자열을 double 로 바꿉니다. parseInt 와 달리 앞뒤 공백을 알아서 지우고, "1e3" · "12.5d" · ".5" 도 받습니다. null 은 NumberFormatException 이 아니라 NullPointerException 입니다.
+@입력 String unitPrice
+--- 코드
+double result = Double.parseDouble(unitPrice);
+--- 값
+12.5
+-0.75
+" 12 "
+1e3
+12.5d
+12.5f
+.5
+5.
+""
+1,234.5
+null
+
+### Double.parseDouble "Infinity" · "NaN" 함정
+> "Infinity" · "-Infinity" · "NaN" 은 예외 없이 받아들여집니다. 금액 칼럼에 이런 문자열이 들어오면 그대로 계산되니 isFinite 로 걸러야 합니다. 소문자 "nan" · "inf" 는 예외이고, "1e309" 처럼 범위를 넘는 값도 예외 없이 Infinity 가 됩니다.
+@입력 String amount
+@결과 parsed, finite
+--- 코드
+double parsed = Double.parseDouble(amount);
+boolean finite = Double.isFinite(parsed);
+--- 값
+Infinity
+-Infinity
+NaN
+nan
+inf
+1e309
+100
+
+### new BigDecimal(문자열)
+> 금액 · 단가는 문자열에서 바로 BigDecimal 로 받아 오차를 없앱니다. 공백 · 콤마는 예외이고, "1e3" 은 값은 1000 이지만 toString 이 "1E+3" 입니다.
+@입력 String amount
+@결과 result, plain
+--- 코드
+BigDecimal result = new BigDecimal(amount);
+String plain = result.toPlainString();
+--- 값
+1234.56
+-0.10
+0
++7
+1e3
+" 12 "
+1,234
+""
+null
+
+### new BigInteger(문자열)
+> long 을 넘는 아주 큰 정수도 받습니다. 소수점이 있으면 예외입니다.
+@입력 String cardSeq
+--- 코드
+BigInteger result = new BigInteger(cardSeq);
+--- 값
+123456789012345678901234567890
+-1
+0
+12.0
+""
+
+### "2147483648" int 범위 넘침
+> int 는 -2147483648 ~ 2147483647 까지입니다. 하나만 넘어도 parseInt 는 예외, parseLong 은 됩니다.
+@입력 String qty
+@결과 asLong, asInt
+--- 코드
+long asLong = Long.parseLong(qty);
+int asInt = Integer.parseInt(qty);
+--- 값
+2147483647
+2147483648
+-2147483648
+-2147483649
+
+### 전각 숫자 "１２３" parseInt
+> parseInt 는 Character.digit 을 써서 전각 숫자 "１２３" 도 123 으로 받아들입니다(아라비아 숫자 말고 다른 유니코드 숫자도). 정규식 \d 검사는 전각을 통과시키지 않으니 검사와 변환 결과가 달라집니다.
+@입력 String qty
+@결과 parsed, asciiOnly
+--- 코드
+int parsed = Integer.parseInt(qty);
+boolean asciiOnly = qty.matches("[0-9]+");
+--- 값
+１２３
+123
+１2３
+٣
+
+### "0x1F" · "1_000" 은 parseInt 가 못 받음
+> 코드에서 쓰는 리터럴 모양(0x1F · 1_000 · 10L)은 parseInt 가 받지 않습니다. 16진수는 진수를 따로 줘야 합니다.
+@입력 String code
+--- 코드
+int result = Integer.parseInt(code);
+--- 값
+0x1F
+1_000
+10L
+1F
+31
+
+### "1e3" Double 은 되고 int 는 안 됨
+> 지수 표기 "1e3" 은 Double.parseDouble 로는 1000.0 이지만 parseInt 는 예외입니다. 정수로 받으려면 BigDecimal 로 받은 뒤 intValueExact 를 씁니다. 소수가 남는 "1.5" 와 int 를 넘는 "1e10" 은 ArithmeticException 입니다.
+@입력 String qty
+@결과 asDouble, asInt
+--- 코드
+double asDouble = Double.parseDouble(qty);
+int asInt = new BigDecimal(qty).intValueExact();
+--- 값
+1e3
+1.5e2
+2E0
+1.5
+1e10
+
+### "12.5" 를 int 로 받기
+> 소수점이 있는 문자열은 parseInt 가 예외입니다. 소수 부분을 버리려면 double 로 받아 (int) 로 자르고, 반올림하려면 Math.round 를 씁니다.
+@입력 String qty
+@결과 truncated, rounded
+--- 코드
+int truncated = (int) Double.parseDouble(qty);
+int rounded = (int) Math.round(Double.parseDouble(qty));
+--- 값
+12.5
+12.4
+-12.5
+0.9
+7
+
+### 소수점 문자열을 반올림 정수로 BigDecimal
+> BigDecimal 로 받아 setScale(0, HALF_UP) 하면 -12.5 는 -13 처럼 0 에서 멀어지는 쪽으로 반올림합니다(Math.round 는 -12). 범위를 넘으면 intValueExact 가 ArithmeticException 입니다.
+@입력 String qty
+--- 코드
+int result = new BigDecimal(qty.trim()).setScale(0, RoundingMode.HALF_UP).intValueExact();
+--- 값
+12.5
+12.4
+-12.5
+" 3.49 "
+2147483647.5
+abc
+
+### " 12 " trim 후 parseInt
+> 앞뒤 공백은 trim 으로 지운 뒤 바꿉니다. 탭 · 줄바꿈도 지워지지만 전각 공백(U+3000)은 trim 이 못 지웁니다. strip 은 지웁니다.
+@입력 String qty
+@결과 byTrim, byStrip
+--- 코드
+String byTrim = qty.trim();
+int byStrip = Integer.parseInt(qty.strip());
+--- 값
+" 12 "
+"\t7\n"
+"　5　"
+"  "
+
+### 콤마 · 원 · 공백 지우고 Long
+> 화면에서 온 "1,234원" · "₩ 15,000" 같은 금액에서 숫자와 - 만 남기고 바꿉니다. 다 지우고 빈 문자열이 남으면 예외라 null 로 돌립니다. 소수점도 지워져 "1,234.50" 이 123450 이 되니 소수가 오는 칼럼은 [^0-9.-] 로 남기고 BigDecimal 로 받습니다.
+@입력 String amount
+--- 코드
+String digits = amount == null ? "" : amount.replaceAll("[^0-9-]", "");
+Long result = digits.isEmpty() ? null : Long.parseLong(digits);
+--- 값
+1,234원
+₩ 15,000
+-3,000
+" 1 234 567 "
+0원
+원
+""
+null
+1,234.50
+
+### 퍼센트 "12.5%" → BigDecimal 비율
+> % 와 공백을 지우고 100 으로 나눠 0.125 같은 비율로 바꿉니다. 소수 자릿수는 movePointLeft 가 알아서 늘립니다.
+@입력 String rate
+--- 코드
+BigDecimal result = new BigDecimal(rate.replace("%", "").trim()).movePointLeft(2);
+--- 값
+12.5%
+100%
+0%
+" 3 % "
+-0.5%
+%
+
+### 실패하면 기본값 try-catch
+> 바꾸지 못하면 기본값 0 을 씁니다. null · 빈 문자열 · 틀린 값 모두 0 이 됩니다.
+@입력 String qty
+--- 코드
+int result;
+try {
+    result = Integer.parseInt(qty.trim());
+} catch (NumberFormatException | NullPointerException e) {
+    result = 0;
+}
+--- 값
+15
+" 15 "
+""
+null
+abc
+99999999999
+
+### 정규식 검사 후 바꾸기
+> 예외를 쓰지 않고 정규식으로 먼저 봅니다. 부호 한 개와 숫자 1~9자리만 받아 int 범위 넘침도 막습니다. 맞지 않으면 null 입니다. 10자리 "1234567890" 과 전각 "１２" 도 null 입니다.
+@입력 String qty
+--- 코드
+Integer result = qty != null && qty.trim().matches("[+-]?\\d{1,9}") ? Integer.valueOf(qty.trim()) : null;
+--- 값
+123
+-45
+" 7 "
+1234567890
+12.5
+""
+null
+１２
+
+### Optional 로 받기
+> 바뀐 값은 Optional[값], 못 바꾸면 Optional.empty 를 돌려 부르는 쪽이 orElse 로 기본값을 고르게 합니다.
+@입력 String qty
+@결과 parsed, withDefault
+--- 코드
+Optional<Integer> parsed;
+try {
+    parsed = Optional.of(Integer.parseInt(qty.trim()));
+} catch (RuntimeException e) {
+    parsed = Optional.empty();
+}
+int withDefault = parsed.orElse(-1);
+--- 값
+42
+" 42 "
+""
+null
+4.2
+
+### parseInt(문자열, 진수) 16진수 · 2진수
+> 두 번째 아규먼트로 진수를 줍니다. 16진수는 대소문자 모두 받고, 접두어 0x 는 받지 않습니다.
+@입력 String code, int radix
+--- 코드
+int result = Integer.parseInt(code, radix);
+--- 값
+ff | 16
+FF | 16
+1010 | 2
+777 | 8
+z | 36
+0xff | 16
+2 | 2
+
+### 16진수 "ffffffff" parseUnsignedInt
+> 32비트 16진수 "ffffffff" 는 int 범위를 넘어 parseInt 가 예외입니다. parseUnsignedInt 는 받아 -1 이 됩니다(비트는 같음).
+@입력 String code
+@결과 unsigned, asLong
+--- 코드
+int unsigned = Integer.parseUnsignedInt(code, 16);
+long asLong = Long.parseLong(code, 16);
+--- 값
+ffffffff
+80000000
+7fffffff
+1ff
+-1
+
+### Integer.parseUnsignedInt 10진수
+> 0 ~ 4294967295 를 받습니다. 2147483648 이상은 음수 int 로 저장되고, 음수 문자열은 예외입니다.
+@입력 String code
+@결과 asInt, asUnsignedLong
+--- 코드
+int asInt = Integer.parseUnsignedInt(code);
+long asUnsignedLong = Integer.toUnsignedLong(asInt);
+--- 값
+4294967295
+2147483648
+100
+-1
+4294967296
+
+### Long.decode 접두어 보고 진수 고르기
+> Long.decode 는 "0x" · "#" 은 16진수, 앞에 0 이 붙으면 8진수로 읽습니다. "010" 이 10 이 아니라 8 이 되는 함정이 있습니다.
+@입력 String code
+--- 코드
+long result = Long.decode(code);
+--- 값
+0x1F
+0X1f
+#FF
+010
+10
+-0x10
+08
+""
+
+### "20261219" 를 int 로
+> 날짜 문자열을 int 로 바꾸면 크기 비교 · 범위 검사가 쉬워집니다. "2026-12-19" 처럼 구분자가 있으면 지우고 바꿉니다. "2026-1-5" 처럼 0 을 안 채운 값은 202615 가 되어 연 · 월이 엉뚱하게 나오니, 날짜가 맞는지는 LocalDate 로 따로 봅니다.
+@입력 String ymd
+@결과 asInt, year, month
+--- 코드
+int asInt = Integer.parseInt(ymd.replace("-", "").replace(".", ""));
+int year = asInt / 10000;
+int month = asInt / 100 % 100;
+--- 값
+20261219
+2026-12-19
+2026.01.05
+""
+2026-1-5
+
+### "12.50" BigDecimal scale 유지
+> new BigDecimal("12.50") 은 소수 자릿수(scale) 2 를 그대로 가져 toString 이 "12.50" 입니다. Double 로 받으면 12.5 가 돼 끝 0 이 사라집니다. equals 는 scale 까지 보니 "12.5" 와 다르고, compareTo 는 같습니다.
+@입력 String unitPrice
+@결과 value, scale, asDouble, equalsPlain, compareTo
+--- 코드
+BigDecimal value = new BigDecimal(unitPrice);
+int scale = value.scale();
+double asDouble = Double.parseDouble(unitPrice);
+boolean equalsPlain = value.equals(new BigDecimal("12.5"));
+int compareTo = value.compareTo(new BigDecimal("12.5"));
+--- 값
+12.50
+12.5
+12.500
+12
+1.25E1
+
+### Short · Byte 범위
+> short 는 -32768 ~ 32767, byte 는 -128 ~ 127 입니다. 범위를 넘으면 NumberFormatException 이고 메시지에 범위 밖이라고 나옵니다.
+@입력 String code
+@결과 asShort, asByte
+--- 코드
+short asShort = Short.parseShort(code);
+byte asByte = Byte.parseByte(code);
+--- 값
+100
+127
+128
+-128
+32768
+
+### Float.parseFloat 정밀도
+> float 로 받으면 유효 숫자가 7자리쯤이라 "16777217" 은 1.6777216E7 이 됩니다. 금액은 float 로 받지 않습니다.
+@입력 String amount
+--- 코드
+float result = Float.parseFloat(amount);
+--- 값
+0.1
+16777217
+123456789
+3.4e39
+" 1.5 "
+
+### "-0" · "+0" 부호 있는 0
+> 정수로 받으면 "-0" 은 0 이지만 Double 로 받으면 -0.0 이 되어 문자열로 찍으면 "-0.0" 입니다. BigDecimal 은 "0" 입니다.
+@입력 String amount
+@결과 asInt, asDouble, asBigDecimal
+--- 코드
+int asInt = Integer.parseInt(amount);
+double asDouble = Double.parseDouble(amount);
+BigDecimal asBigDecimal = new BigDecimal(amount);
+--- 값
+-0
++0
+0
+-00
+
+### 앞 0 이 붙은 코드 "007" 숫자로 바꾸지 않기
+> 품번 · 우편번호 같은 코드를 숫자로 바꾸면 앞 0 이 사라져 "007" 이 7 이 됩니다. 다시 문자열로 돌려도 "7" 입니다. 코드는 문자열로 둡니다.
+@입력 String partNo
+@결과 asInt, back
+--- 코드
+int asInt = Integer.parseInt(partNo);
+String back = String.valueOf(asInt);
+--- 값
+007
+00100
+06236
+0
+
+### 여러 값 "1,2,3" 을 int 배열로
+> 콤마로 나눠 하나씩 trim 해 바꿉니다. 빈 항목은 건너뜁니다. 숫자가 아닌 항목이 있으면 예외입니다.
+@입력 String ids
+--- 코드
+int[] result = Arrays.stream(ids.split(","))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .mapToInt(Integer::parseInt)
+        .toArray();
+--- 값
+1,2,3
+" 10 , 20 ,30 "
+1,,3,
+""
+7
+1,a,3
+
+### 여러 값 중 못 바꾼 것 골라내기
+> 바꿀 수 있는 값은 List 로, 못 바꾼 값은 따로 모아 에러 메시지로 보일 수 있게 합니다. 빈 문자열 "" 은 split 결과가 [""] 라 bad 에 들어가고, "," 만 있으면 split 이 빈 배열이라 둘 다 비어 있습니다.
+@입력 String ids
+@결과 ok, bad
+--- 코드
+List<Long> ok = new ArrayList<>();
+List<String> bad = new ArrayList<>();
+for (String part : ids.split(",")) {
+    String s = part.trim();
+    try {
+        ok.add(Long.parseLong(s));
+    } catch (NumberFormatException e) {
+        bad.add(s);
+    }
+}
+--- 값
+1,2,3
+1, x ,3
+,
+12.5,7,
+""
+
+### Integer.valueOf 캐시 == 비교 함정
+> Integer.valueOf 는 -128 ~ 127 만 같은 객체를 돌려줘 == 비교가 true 입니다. 그 밖의 값은 같은 숫자여도 == 가 false 라 equals 로 비교합니다.
+@입력 String qty
+@결과 sameRef, sameValue
+--- 코드
+boolean sameRef = Integer.valueOf(qty) == Integer.valueOf(qty);
+boolean sameValue = Integer.valueOf(qty).equals(Integer.valueOf(qty));
+--- 값
+100
+127
+128
+-128
+-129
+1000
+
+### Double.valueOf · new BigDecimal 비교
+> 같은 문자열을 Double 과 BigDecimal 로 받아 0.1 을 세 번 더한 값을 비교합니다. Double 은 오차가 생기고 BigDecimal 은 정확합니다.
+@입력 String unitPrice
+@결과 byDouble, byBigDecimal
+--- 코드
+double d = Double.parseDouble(unitPrice);
+double byDouble = d + d + d;
+BigDecimal b = new BigDecimal(unitPrice);
+BigDecimal byBigDecimal = b.add(b).add(b);
+--- 값
+0.1
+0.7
+1.1
+100

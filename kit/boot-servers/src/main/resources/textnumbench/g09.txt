@@ -1,0 +1,532 @@
+## 숫자 변환 · Math
+### Math.round(double) 반올림 long 리턴
+> 리턴 타입이 long 입니다(int 에 넣으려면 캐스팅). 2.5 → 3 이지만 -2.5 → -2 입니다(+ 쪽으로 반올림). 1e20 처럼 너무 크면 Long.MAX_VALUE, NaN 은 0 입니다.
+@입력 double v
+--- 코드
+long result = Math.round(v);
+--- 값
+2.4
+2.5
+-2.5
+-2.6
+0.49999999999999994
+1e20
+NaN
+0
+
+### Math.round(float) int 리턴
+> float 를 넣으면 int 를 돌려줍니다. 2.5f → 3, -2.5f → -2.
+@입력 float v
+--- 코드
+int result = Math.round(v);
+--- 값
+2.5
+-2.5
+1.4999
+3e10
+
+### Math.floor · Math.ceil double 리턴
+> 리턴 타입이 double 이라 3.0 처럼 나옵니다. -2.1 → floor -3.0 · ceil -2.0. -0.5 의 ceil 은 -0.0 입니다.
+@입력 double v
+@결과 floor, ceil
+--- 코드
+double floor = Math.floor(v);
+double ceil = Math.ceil(v);
+--- 값
+2.1
+2.0
+-2.1
+-0.5
+0
+NaN
+
+### (int) 캐스팅 버림과 Math.floor 차이
+> (int) 는 0 쪽으로 잘라 -2.7 → -2 이고, Math.floor 는 -3.0 입니다. 범위를 넘으면 (int) 는 Integer.MAX_VALUE, NaN 은 0 이 됩니다.
+@입력 double v
+@결과 cast, floor
+--- 코드
+int cast = (int) v;
+double floor = Math.floor(v);
+--- 값
+2.7
+-2.7
+3e10
+-3e10
+NaN
+
+### Math.rint 짝수 반올림
+> 딱 반이면 짝수 쪽입니다. 2.5 → 2.0, 3.5 → 4.0, -2.5 → -2.0. Math.round 와 결과가 다릅니다.
+@입력 double v
+@결과 rint, round
+--- 코드
+double rint = Math.rint(v);
+long round = Math.round(v);
+--- 값
+2.5
+3.5
+-2.5
+-3.5
+2.6
+
+### Math.floorDiv · Math.floorMod 음수 나머지
+> / · % 는 0 쪽으로 잘라 -7 / 2 = -3, -7 % 2 = -1 입니다. floorDiv · floorMod 는 -4 · 1 입니다. 나누는 수가 0 이면 ArithmeticException 입니다.
+@입력 int a, int b
+@결과 div, mod, floorDiv, floorMod
+--- 코드
+int div = a / b;
+int mod = a % b;
+int floorDiv = Math.floorDiv(a, b);
+int floorMod = Math.floorMod(a, b);
+--- 값
+7 | 2
+-7 | 2
+7 | -2
+-7 | -2
+0 | 3
+7 | 0
+
+### % 음수로 홀수 확인 함정
+> -3 % 2 는 -1 이라 n % 2 == 1 로는 음수 홀수를 놓칩니다. n % 2 != 0 으로 씁니다.
+@입력 int n
+@결과 rem, oddWrong, oddRight
+--- 코드
+int rem = n % 2;
+boolean oddWrong = n % 2 == 1;
+boolean oddRight = n % 2 != 0;
+--- 값
+3
+-3
+4
+-4
+0
+-2147483648
+
+### 요일 · 순번 돌리기 floorMod
+> (index + shift) % 7 은 shift 가 음수면 -1 처럼 음수가 됩니다. Math.floorMod 는 늘 0~6 입니다.
+@입력 int index, int shift
+@결과 byRem, byFloorMod
+--- 코드
+int byRem = (index + shift) % 7;
+int byFloorMod = Math.floorMod(index + shift, 7);
+--- 값
+0 | 3
+5 | 4
+0 | -1
+2 | -10
+6 | 7
+
+### 정수 나누기 소수 버림
+> int 끼리 나누면 소수가 버려집니다. 7 / 2 = 3, -7 / 2 = -3, 1 / 3 = 0. -2147483648 / -1 은 넘쳐서 -2147483648 그대로입니다. 0 으로 나누면 ArithmeticException("/ by zero") 입니다.
+@입력 int a, int b
+--- 코드
+int result = a / b;
+--- 값
+7 | 2
+-7 | 2
+1 | 3
+0 | 5
+-2147483648 | -1
+7 | 0
+
+### (double) 캐스팅 위치
+> (double) (a / b) 는 이미 버린 뒤라 3.0, (double) a / b 는 3.5 입니다. a * 1.0 / b 도 3.5 입니다.
+@입력 int a, int b
+@결과 castAfter, castBefore, timesOne
+--- 코드
+double castAfter = (double) (a / b);
+double castBefore = (double) a / b;
+double timesOne = a * 1.0 / b;
+--- 값
+7 | 2
+1 | 3
+-7 | 2
+10 | 5
+
+### 0.1 + 0.2 double 오차
+> 0.1 + 0.2 는 0.30000000000000004 라 == 0.3 이 false 입니다. 0.5 + 0.25 처럼 2진수로 딱 떨어지면 정확합니다.
+@입력 double a, double b
+@결과 sum, equalsPoint3
+--- 코드
+double sum = a + b;
+boolean equalsPoint3 = sum == 0.3;
+--- 값
+0.1 | 0.2
+0.15 | 0.15
+0.5 | 0.25
+0.3 | 0
+
+### double 비교 Math.abs(a - b) < 1e-9
+> == 대신 차이가 아주 작은지 봅니다. 0.1 * 3 과 0.3 은 == false, 오차 비교 true.
+@입력 double a, double b
+@결과 byEquals, byEpsilon
+--- 코드
+double epsilon = 1e-9;
+boolean byEquals = a == b;
+boolean byEpsilon = Math.abs(a - b) < epsilon;
+--- 값
+0.30000000000000004 | 0.3
+1.0 | 1.0000000001
+1.0 | 1.001
+0 | -0.0
+NaN | NaN
+
+### Double.compare 와 -0.0
+> 0.0 == -0.0 은 true 이지만 Double.compare 와 Double.equals 는 다르다고 봅니다. NaN 은 == 로 자기와도 false, Double.compare 로는 같습니다.
+@입력 double a, double b
+@결과 byOperator, byCompare, byEqualsMethod
+--- 코드
+boolean byOperator = a == b;
+int byCompare = Double.compare(a, b);
+boolean byEqualsMethod = Double.valueOf(a).equals(b);
+--- 값
+0.0 | -0.0
+NaN | NaN
+1.5 | 1.5
+1.5 | 2.5
+
+### 페이지 수 올림 나누기 (total + size - 1) / size
+> 전체 건수를 페이지 크기로 올림 나눕니다. 101 건 · 10 → 11, 100 → 10, 0 → 0. Math.ceil 로도 같지만 double 을 거칩니다. size 0 은 ArithmeticException 입니다.
+@입력 long total, int size
+@결과 pages, pagesByCeil
+--- 코드
+long pages = (total + size - 1) / size;
+long pagesByCeil = (long) Math.ceil((double) total / size);
+--- 값
+101 | 10
+100 | 10
+1 | 10
+0 | 10
+9 | 1
+101 | 0
+
+### 페이지 offset 계산 Math.max
+> offset = (page - 1) * size 입니다. page 가 0 이나 음수로 들어오면 Math.max(page, 1) 로 첫 페이지로 맞춥니다.
+@입력 int page, int size
+@결과 rawOffset, safeOffset
+--- 코드
+int rawOffset = (page - 1) * size;
+int safeOffset = (Math.max(page, 1) - 1) * size;
+--- 값
+1 | 20
+3 | 20
+0 | 20
+-5 | 20
+
+### Math.max · Math.min 범위 안으로 자르기
+> Math.max(min, Math.min(max, v)) 로 0~100 밖의 값을 끝값으로 맞춥니다(JDK 17 에는 Math.clamp 가 없음).
+@입력 int v
+--- 코드
+int min = 0;
+int max = 100;
+int result = Math.max(min, Math.min(max, v));
+--- 값
+50
+-5
+0
+100
+150
+-2147483648
+
+### Math.abs(Integer.MIN_VALUE) 함정
+> Math.abs(-2147483648) 은 양수가 될 수 없어 -2147483648 그대로입니다. long 으로 바꾼 뒤 abs 하면 2147483648 입니다.
+@입력 int v
+@결과 abs, absAsLong
+--- 코드
+int abs = Math.abs(v);
+long absAsLong = Math.abs((long) v);
+--- 값
+-5
+5
+0
+-2147483648
+
+### Math.absExact 넘침 예외
+> Integer.MIN_VALUE 에서 ArithmeticException 을 냅니다(JDK 15 부터).
+@입력 int v
+--- 코드
+int result = Math.absExact(v);
+--- 값
+-5
+0
+-2147483647
+-2147483648
+
+### Integer.MAX_VALUE + 1 넘침
+> int 는 넘치면 예외 없이 반대쪽 끝으로 갑니다. 2147483647 + 1 → -2147483648. (long) v + 1 은 2147483648 입니다.
+@입력 int v
+@결과 plus, plusAsLong
+--- 코드
+int plus = v + 1;
+long plusAsLong = (long) v + 1;
+--- 값
+2147483647
+2147483646
+-2147483648
+0
+
+### Math.addExact 넘침 예외
+> 넘치면 ArithmeticException("integer overflow") 입니다. 넘치지 않으면 그냥 더한 값입니다.
+@입력 int a, int b
+--- 코드
+int result = Math.addExact(a, b);
+--- 값
+1 | 2
+2147483647 | 1
+-2147483648 | -1
+2000000000 | -1000000000
+
+### Math.multiplyExact 넘침 예외
+> long 곱셈이 넘치면 ArithmeticException("long overflow") 입니다.
+@입력 long a, long b
+--- 코드
+long result = Math.multiplyExact(a, b);
+--- 값
+1000000 | 1000000
+3037000500 | 3037000500
+3037000499 | 3037000499
+-1 | -9223372036854775808
+
+### Math.toIntExact long → int
+> int 범위를 넘는 long 은 ArithmeticException("integer overflow") 입니다. (int) 캐스팅은 3000000000 → -1294967296 처럼 말없이 틀립니다.
+@입력 long v
+--- 코드
+int result = Math.toIntExact(v);
+--- 값
+123
+-2147483648
+2147483647
+3000000000
+
+### (int) long 캐스팅 잘림
+> 범위를 넘는 long 을 (int) 로 바꾸면 아래 32비트만 남습니다. 3000000000 → -1294967296, 4294967296 → 0.
+@입력 long v
+--- 코드
+int result = (int) v;
+--- 값
+123
+3000000000
+4294967296
+-1
+
+### (byte) · (short) · (char) 캐스팅
+> 좁은 타입으로 바꾸면 넘친 값이 돌아갑니다. 200 → byte -56, 70000 → short 4464, 65 → char 'A'.
+@입력 int v
+@결과 asByte, asShort, asChar
+--- 코드
+byte asByte = (byte) v;
+short asShort = (short) v;
+char asChar = (char) v;
+--- 값
+65
+200
+70000
+-1
+44032
+
+### int 곱하기 넘친 뒤 long 에 넣기
+> days * 24 * 60 * 60 * 1000 은 int 로 먼저 계산돼 25일부터 넘칩니다(-2134967296). 24L 처럼 L 을 붙이면 long 으로 계산합니다.
+@입력 int days
+@결과 wrongMillis, rightMillis
+--- 코드
+long wrongMillis = days * 24 * 60 * 60 * 1000;
+long rightMillis = days * 24L * 60 * 60 * 1000;
+--- 값
+1
+24
+25
+365
+
+### 소수 자리 반올림 Math.round(x * 100) / 100.0
+> 흔히 쓰지만 double 오차로 1.005 → 1.0, -1.555 → -1.55 가 됩니다. BigDecimal.valueOf(x).setScale(2, HALF_UP) 은 1.01 · -1.56 입니다.
+@입력 double x
+@결과 byMath, byBigDecimal
+--- 코드
+double byMath = Math.round(x * 100) / 100.0;
+BigDecimal byBigDecimal = BigDecimal.valueOf(x).setScale(2, RoundingMode.HALF_UP);
+--- 값
+1.234
+1.005
+2.675
+-1.555
+0.125
+100
+
+### Math.pow double 리턴
+> 정수끼리도 double 을 돌려줘 2^10 → 1024.0 입니다. (long) Math.pow(2, 63) 은 Long.MAX_VALUE 로 붙습니다. 음수의 1/3 제곱은 NaN 이라 세제곱근은 Math.cbrt 를 씁니다.
+@입력 double base, double exp
+@결과 pow, asLong
+--- 코드
+double pow = Math.pow(base, exp);
+long asLong = (long) pow;
+--- 값
+2 | 10
+10 | 2
+2 | 63
+2 | -1
+-8 | 0.3333333333333333
+0 | 0
+
+### Math.sqrt 음수 NaN
+> 음수의 제곱근은 예외 없이 NaN 입니다. Math.sqrt(-0.0) 은 -0.0, Math.cbrt(-8) 은 -2.0.
+@입력 double v
+@결과 sqrt, cbrt
+--- 코드
+double sqrt = Math.sqrt(v);
+double cbrt = Math.cbrt(v);
+--- 값
+4
+2
+-1
+-0.0
+-8
+NaN
+
+### double 0 으로 나누기 Infinity · NaN
+> double 은 0 으로 나눠도 예외가 없습니다. 1 / 0.0 → Infinity, -1 / 0.0 → -Infinity, 0 / 0.0 → NaN, 1 / -0.0 → -Infinity.
+@입력 double a, double b
+--- 코드
+double result = a / b;
+--- 값
+1 | 0
+-1 | 0
+0 | 0
+1 | -0.0
+1 | 4
+
+### int 0 으로 나누기 예외 · 나머지 예외
+> int 는 / 와 % 모두 0 이면 ArithmeticException("/ by zero") 입니다. double 과 다릅니다.
+@입력 int a, int b
+@결과 div, rem
+--- 코드
+int div = a / b;
+int rem = a % b;
+--- 값
+10 | 3
+10 | 0
+0 | 0
+
+### NaN 비교 v == v
+> NaN 은 자기 자신과도 == false 입니다. 확인은 Double.isNaN(v) 로 합니다. v == Double.NaN 은 늘 false.
+@입력 double v
+@결과 selfEquals, equalsNaN, isNaN
+--- 코드
+boolean selfEquals = v == v;
+boolean equalsNaN = v == Double.NaN;
+boolean isNaN = Double.isNaN(v);
+--- 값
+NaN
+1.0
+Infinity
+0
+
+### Double.isNaN · isInfinite · isFinite
+> 계산 결과가 정상 숫자인지 봅니다. 1e308 * 10 은 예외 없이 Infinity 가 됩니다.
+@입력 double v
+@결과 isNaN, isInfinite, isFinite, timesTen
+--- 코드
+boolean isNaN = Double.isNaN(v);
+boolean isInfinite = Double.isInfinite(v);
+boolean isFinite = Double.isFinite(v);
+double timesTen = v * 10;
+--- 값
+1.5
+NaN
+Infinity
+-Infinity
+1e308
+0
+
+### 비율 퍼센트 계산 part * 100.0 / total
+> part / total * 100 은 int 나누기가 먼저라 1 / 3 → 0 입니다. part * 100.0 / total 은 33.333… 이고, total 0 은 Infinity 나 NaN 이 되니 먼저 막습니다.
+@입력 int part, int total
+@결과 wrong, raw, safe, text
+--- 코드
+int wrong = total == 0 ? 0 : part / total * 100;
+double raw = part * 100.0 / total;
+double safe = total == 0 ? 0 : part * 100.0 / total;
+String text = String.format(Locale.ROOT, "%.1f%%", safe);
+--- 값
+1 | 3
+50 | 200
+3 | 3
+0 | 0
+5 | 0
+-1 | 4
+
+### 평균 합 / 개수, 개수 0
+> "80, 90, 75" 의 평균입니다. int 로 나누면 소수가 버려져 81, double 은 81.666…. 개수 0 이면 0 으로 돌려주고, stream average() 는 OptionalDouble 이라 orElse 로 기본값을 줍니다.
+@입력 String v
+@결과 intAvg, doubleAvg, streamAvg
+--- 코드
+List<Integer> scores = new ArrayList<>();
+for (String s : v.split(",")) {
+    if (!s.isBlank()) {
+        scores.add(Integer.parseInt(s.trim()));
+    }
+}
+int sum = 0;
+for (int s : scores) {
+    sum += s;
+}
+int count = scores.size();
+int intAvg = count == 0 ? 0 : sum / count;
+double doubleAvg = count == 0 ? 0 : (double) sum / count;
+double streamAvg = scores.stream().mapToInt(Integer::intValue).average().orElse(0);
+--- 값
+"80, 90, 75"
+"100"
+""
+"  "
+"-5,5"
+"80,abc"
+null
+
+### Integer.parseInt 와 Double.parseDouble 공백 · 부호
+> Double.parseDouble 은 앞뒤 공백을 지우고 읽지만 Integer.parseInt 는 " 12" 에서 NumberFormatException 입니다. "+5" · "007" 은 둘 다 되고 "-0" 은 double 로 -0.0 입니다. int 로 못 읽는 줄(" 12" · "1e3" · "1.5")은 그 줄 전체가 예외입니다.
+@입력 String v
+@결과 asDouble, asInt
+--- 코드
+double asDouble = Double.parseDouble(v);
+int asInt = Integer.parseInt(v);
+--- 값
+"12"
+"+5"
+"007"
+"-0"
+" 12"
+"1e3"
+"1.5"
+""
+null
+
+### Double.parseDouble 이 받는 특수 문자열
+> "1e3" → 1000.0, "NaN" · "Infinity" 도 숫자로 읽히고, "1.5d" · "0x10p0"(16) 도 됩니다. 입력 검증 없이 쓰면 이런 값이 들어옵니다.
+@입력 String v
+--- 코드
+double result = Double.parseDouble(v);
+--- 값
+"1e3"
+"NaN"
+"-Infinity"
+"1.5d"
+"2f"
+"0x10p0"
+" 3.5 "
+"1,000"
+"abc"
+
+### Integer == 비교 캐시 함정
+> Integer 는 -128~127 만 캐시해서 127 은 == true, 128 은 == false 입니다. 값 비교는 equals 를 씁니다.
+@입력 int v
+@결과 byOperator, byEquals
+--- 코드
+Integer a = v;
+Integer b = v;
+boolean byOperator = a == b;
+boolean byEquals = a.equals(b);
+--- 값
+127
+128
+-128
+-129
+0

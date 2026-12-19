@@ -186,6 +186,8 @@
     </action>
     <!-- 「TS 작업대」: 자바 ViewModel · Request 로 TypeScript interface. 프로젝트 창 우클릭 Moa ▸ 는 고른 클래스 · 패키지를 넣고 연다.
          주 메뉴 Moa › 작업대 · 편집기 우클릭 Moa ▸ 작업대 자리는 서버 창 플러그인 묶음이라 ei-db-bootservers.xml 에서 넣는다. -->
+    <!-- 「MyBatis 작업대」: 매퍼 XML 과 파라미터 값으로 실제 SQL. 메뉴 자리는 서버 창 플러그인 작업대 줄이라 ei-db-bootservers.xml 에서 넣는다. -->
+    <action id="ei.db.MyBatisBench" class="ei.db.gen.MyBatisBenchAction" icon="AllIcons.FileTypes.Xml"/>
     <action id="ei.db.TsBench" class="ei.db.gen.TsBenchAction" icon="AllIcons.Nodes.Interface">
       <add-to-group group-id="KG.MoaProjectPopup" anchor="last"/>
     </action>

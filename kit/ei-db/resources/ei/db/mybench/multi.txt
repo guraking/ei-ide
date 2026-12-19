@@ -1,0 +1,2197 @@
+# MyBatis 작업대 예제: IN 절 · 다건 처리(다건 INSERT · UPSERT · 다건 UPDATE · 다건 DELETE · 키 받기 · 순번)
+## IN 절
+### 리스트가 비면 조건 빼기 | userIdList 가 null 이거나 빈 리스트면 IN 조건을 빼고 전체를 조회합니다
+<select id="selectUserListByIds" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="userIdList != null and userIdList.size() > 0">
+     AND USER_ID IN
+    <foreach collection="userIdList" item="id" open="(" separator=", " close=")">
+      #{id}
+    </foreach>
+  </if>
+</select>
+@case 여러 개
+userIdList = user01, user02, user03
+@case 하나
+userIdList = user01
+@case 빈 리스트
+userIdList = []
+@case 값 없음
+
+### 리스트가 비면 결과 0건으로 막기 | 체크한 건만 조회하는 화면에서 아무것도 안 골랐을 때 전체가 나오지 않게 1 = 0 을 넣습니다
+<select id="selectOrderListByNos" resultType="map">
+  SELECT
+         ORDER_NO
+       , CUST_ID
+       , ORDER_STAT_CD
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="orderNoList != null and orderNoList.size() > 0">
+     AND ORDER_NO IN
+      <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+        #{no}
+      </foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</select>
+@case 여러 개
+orderNoList = ORD0001, ORD0002
+@case 하나
+orderNoList = ORD0001
+@case 빈 리스트
+orderNoList = []
+
+### null 은 전체 · 빈 리스트는 0건 | 파라미터를 안 넘기면(null) 조건을 빼고, 빈 리스트를 넘기면 0건으로 막아 두 경우를 나눕니다
+<select id="selectItemListByCds" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <choose>
+    <when test="itemCdList == null">
+    </when>
+    <when test="itemCdList.size() == 0">
+     AND 1 = 0
+    </when>
+    <otherwise>
+     AND ITEM_CD IN
+      <foreach collection="itemCdList" item="cd" open="(" separator=", " close=")">
+        #{cd}
+      </foreach>
+    </otherwise>
+  </choose>
+</select>
+@case 여러 개
+itemCdList = ITEM001, ITEM002
+@case 값 없음(null)
+@case 빈 리스트
+itemCdList = []
+
+### 리스트 두 개로 IN | 부서 리스트 · 상태 리스트를 따로 받아 넘어온 것만 IN 조건으로 붙입니다
+<select id="selectUserListByDeptStat" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+       , USER_STAT_CD
+    FROM TB_USER
+  <where>
+    <if test="deptCdList != null and deptCdList.size() > 0">
+      AND DEPT_CD IN
+      <foreach collection="deptCdList" item="cd" open="(" separator=", " close=")">
+        #{cd}
+      </foreach>
+    </if>
+    <if test="statCdList != null and statCdList.size() > 0">
+      AND USER_STAT_CD IN
+      <foreach collection="statCdList" item="cd" open="(" separator=", " close=")">
+        #{cd}
+      </foreach>
+    </if>
+  </where>
+</select>
+@case 둘 다
+deptCdList = D100, D110
+statCdList = ACTIVE, LOCK
+@case 부서만
+deptCdList = D110
+@case 상태만
+statCdList = LEAVE
+@case 둘 다 없음
+deptCdList = []
+statCdList = []
+
+### 고른 품목 순번만 IN | 주문 한 건에서 고른 순번(ITEM_SEQ)만 조회합니다
+<select id="selectOrderItemBySeqs" resultType="map">
+  SELECT
+         ORDER_NO
+       , ITEM_SEQ
+       , ITEM_CD
+       , QTY
+    FROM TB_ORDER_ITEM
+   WHERE ORDER_NO = #{orderNo}
+  <if test="itemSeqList != null and itemSeqList.size() > 0">
+     AND ITEM_SEQ IN
+    <foreach collection="itemSeqList" item="seq" open="(" separator=", " close=")">
+      #{seq}
+    </foreach>
+  </if>
+</select>
+@case 여러 개
+orderNo = ORD0001
+itemSeqList = [1, 2, 3]
+@case 하나
+orderNo = ORD0001
+itemSeqList = [1]
+@case 순번 없음
+orderNo = ORD0001
+
+### 객체 리스트에서 값 꺼내 IN | 화면에서 넘어온 행 리스트(itemList)의 itemCd 만 IN 에 넣습니다
+<select id="selectItemListByRows" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , STOCK_QTY
+    FROM TB_ITEM
+   WHERE ITEM_CD IN
+  <foreach collection="itemList" item="it" open="(" separator=", " close=")">
+    #{it.itemCd}
+  </foreach>
+</select>
+@case 두 행
+itemList = [{itemCd: ITEM001, qty: 3}, {itemCd: ITEM002, qty: 1}]
+@case 한 행
+itemList = [{itemCd: ITEM001, qty: 5}]
+
+### NOT IN 으로 빼기 | 제외 리스트가 있으면 그 사용자를 빼고, 비면 조건을 넣지 않습니다
+<select id="selectUserListExclude" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="excludeIdList != null and excludeIdList.size() > 0">
+     AND USER_ID NOT IN
+    <foreach collection="excludeIdList" item="id" open="(" separator=", " close=")">
+      #{id}
+    </foreach>
+  </if>
+</select>
+@case 여러 개 빼기
+excludeIdList = user02, user03
+@case 하나 빼기
+excludeIdList = user01
+@case 빼지 않음
+excludeIdList = []
+
+### NOT IN 하위 쿼리는 NULL 빼기 | 하위 쿼리 결과에 NULL 이 하나라도 있으면 NOT IN 이 0건이 되므로 IS NOT NULL 을 꼭 넣습니다
+<select id="selectUserNoOrder" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+     AND USER_ID NOT IN (SELECT
+                                REG_ID
+                           FROM TB_ORDER
+                          WHERE REG_ID IS NOT NULL
+                          <if test="fromDt != null">
+                            AND ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+                          </if>
+                        )
+</select>
+@case 기간 없음
+@case 기간 시작일
+fromDt = 2026-01-01
+
+### 상태 리스트에 「전체」가 있으면 조건 빼기 | 체크박스에 ALL 이 섞여 오면 IN 을 넣지 않고 전체를 조회합니다
+<select id="selectOrderListByStat" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statCdList != null and statCdList.size() > 0 and !statCdList.contains('ALL')">
+     AND ORDER_STAT_CD IN
+    <foreach collection="statCdList" item="cd" open="(" separator=", " close=")">
+      #{cd}
+    </foreach>
+  </if>
+</select>
+@case 두 상태
+statCdList = REQ, PAID
+@case 전체 섞임
+statCdList = ALL, REQ
+@case 하나
+statCdList = CANCEL
+
+### 하위 부서까지 IN | 고른 부서와 그 하위 부서에 속한 사용자를 함께 조회합니다
+<select id="selectUserListWithSubDept" resultType="map">
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+       , u.DEPT_CD
+    FROM TB_USER u
+   WHERE u.DEPT_CD IN (SELECT
+                              d.DEPT_CD
+                         FROM TB_DEPT d
+                        WHERE d.DEPT_CD IN
+                        <foreach collection="deptCdList" item="cd" open="(" separator=", " close=")">
+                          #{cd}
+                        </foreach>
+                        <if test="withSub">
+                           OR d.UPPER_DEPT_CD IN
+                          <foreach collection="deptCdList" item="cd" open="(" separator=", " close=")">
+                            #{cd}
+                          </foreach>
+                        </if>
+                      )
+</select>
+@case 하위 포함
+deptCdList = D100
+withSub = true
+@case 그 부서만
+deptCdList = D100
+withSub = false
+@case 여러 부서 하위 포함
+deptCdList = D100, D200
+withSub = true
+
+### 역할 하나라도 가진 사용자(EXISTS) | 역할 리스트 중 하나라도 있는 사용자를 EXISTS 로 찾아 중복 행 없이 조회합니다
+<select id="selectUserListByAnyRole" resultType="map">
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+    FROM TB_USER u
+   WHERE u.USE_YN = 'Y'
+  <if test="roleCdList != null and roleCdList.size() > 0">
+     AND EXISTS (SELECT
+                        1
+                   FROM TB_USER_ROLE r
+                  WHERE r.USER_ID = u.USER_ID
+                    AND r.ROLE_CD IN
+                  <foreach collection="roleCdList" item="cd" open="(" separator=", " close=")">
+                    #{cd}
+                  </foreach>
+                )
+  </if>
+</select>
+@case 두 역할
+roleCdList = ADMIN, MANAGER
+@case 한 역할
+roleCdList = USER
+@case 역할 조건 없음
+roleCdList = []
+
+### 역할 모두 가진 사용자 | 고른 역할을 전부 가진 사용자만, 리스트 크기를 bind 해서 HAVING COUNT 로 비교합니다
+<select id="selectUserListByAllRole" resultType="map">
+  <bind name="roleCnt" value="roleCdList.size()"/>
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+    FROM TB_USER u
+       , TB_USER_ROLE r
+   WHERE r.USER_ID = u.USER_ID
+     AND r.ROLE_CD IN
+  <foreach collection="roleCdList" item="cd" open="(" separator=", " close=")">
+    #{cd}
+  </foreach>
+   GROUP BY u.USER_ID, u.USER_NM
+  HAVING COUNT(DISTINCT r.ROLE_CD) = #{roleCnt}
+</select>
+@case 두 역할 모두
+roleCdList = ADMIN, MANAGER
+@case 한 역할
+roleCdList = ADMIN
+@case 세 역할 모두
+roleCdList = ADMIN, MANAGER, USER
+
+### IN 리스트 순서대로 정렬 | 넘어온 리스트 순서 그대로 결과를 보여 줄 때 foreach index 로 CASE 정렬을 만듭니다
+<select id="selectItemListKeepOrder" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+   WHERE ITEM_CD IN
+  <foreach collection="itemCdList" item="cd" open="(" separator=", " close=")">
+    #{cd}
+  </foreach>
+   ORDER BY CASE ITEM_CD
+  <foreach collection="itemCdList" item="cd" index="i" separator=" ">
+              WHEN #{cd} THEN #{i}
+  </foreach>
+            END
+</select>
+@case 세 개
+itemCdList = ITEM003, ITEM001, ITEM002
+@case 두 개 거꾸로
+itemCdList = ITEM002, ITEM001
+@case 하나
+itemCdList = ITEM001
+
+### 쉼표로 이어 붙인 문자열로 IN (Oracle) | 'REQ,PAID' 처럼 문자열 하나로 넘어온 값을 REGEXP_SUBSTR · CONNECT BY 로 잘라 IN 에 씁니다
+@db oracle
+<select id="selectOrderListByStatText" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statCds != null and statCds != ''">
+     AND ORDER_STAT_CD IN (SELECT
+                                  TRIM(REGEXP_SUBSTR(#{statCds}, '[^,]+', 1, LEVEL))
+                             FROM DUAL
+                          CONNECT BY LEVEL <![CDATA[ <= ]]> REGEXP_COUNT(#{statCds}, ',') + 1)
+  </if>
+</select>
+@case 여러 값
+statCds = 'REQ,PAID,SHIP'
+@case 한 값
+statCds = 'DONE'
+@case 빈 문자열
+statCds = ''
+
+### 쉼표로 이어 붙인 문자열로 IN (PostgreSQL) | 문자열 하나로 넘어온 값을 STRING_TO_ARRAY 로 배열로 바꿔 = ANY 로 비교합니다
+@db postgresql
+<select id="selectOrderListByStatText" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statCds != null and statCds != ''">
+     AND ORDER_STAT_CD = ANY (STRING_TO_ARRAY(REPLACE(#{statCds}, ' ', ''), ','))
+  </if>
+</select>
+@case 여러 값
+statCds = 'REQ, PAID, SHIP'
+@case 한 값
+statCds = 'DONE'
+@case 빈 문자열
+statCds = ''
+
+### 쉼표로 이어 붙인 문자열로 IN (MySQL) | 문자열 하나로 넘어온 값을 FIND_IN_SET 으로 비교합니다(값 사이 공백은 REPLACE 로 지움)
+@db mysql
+<select id="selectOrderListByStatText" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statCds != null and statCds != ''">
+     AND FIND_IN_SET(ORDER_STAT_CD, REPLACE(#{statCds}, ' ', '')) > 0
+  </if>
+</select>
+@case 여러 값
+statCds = 'REQ, PAID, SHIP'
+@case 한 값
+statCds = 'DONE'
+@case 빈 문자열
+statCds = ''
+
+### 두 칼럼 튜플 IN | (ORDER_NO, ITEM_SEQ) 처럼 키가 두 칼럼일 때 행 리스트를 짝으로 IN 에 넣습니다
+<select id="selectOrderItemByKeys" resultType="map">
+  SELECT
+         ORDER_NO
+       , ITEM_SEQ
+       , ITEM_CD
+       , AMT
+    FROM TB_ORDER_ITEM
+   WHERE (ORDER_NO, ITEM_SEQ) IN
+  <foreach collection="keyList" item="k" open="(" separator=", " close=")">
+    (#{k.orderNo}, #{k.itemSeq})
+  </foreach>
+</select>
+@case 두 짝
+keyList = [{orderNo: ORD0001, itemSeq: 1}, {orderNo: ORD0001, itemSeq: 2}]
+@case 한 짝
+keyList = [{orderNo: ORD0001, itemSeq: 1}]
+@case 다른 주문 섞임
+keyList = [{orderNo: ORD0001, itemSeq: 1}, {orderNo: ORD0002, itemSeq: 1}, {orderNo: ORD0003, itemSeq: 2}]
+
+### 코드 그룹 · 코드 튜플 IN | 여러 그룹의 코드명을 한 번에 가져올 때 (GROUP_CD, CODE) 짝으로 조회합니다
+<select id="selectCodeNmByKeys" resultType="map">
+  SELECT
+         GROUP_CD
+       , CODE
+       , CODE_NM
+    FROM TB_CODE
+   WHERE USE_YN = 'Y'
+     AND (GROUP_CD, CODE) IN
+  <foreach collection="codeList" item="c" open="(" separator=", " close=")">
+    (#{c.groupCd}, #{c.code})
+  </foreach>
+</select>
+@case 두 그룹
+codeList = [{groupCd: ORDER_STAT, code: REQ}, {groupCd: PAY_TYPE, code: CARD}]
+@case 한 그룹
+codeList = [{groupCd: ORDER_STAT, code: PAID}]
+
+### 1000개 넘는 IN 을 OR 로 나누기 (Oracle) | Oracle 은 IN 하나에 1000개까지라 서비스에서 1000개씩 나눈 리스트(idGroups)를 받아 index 로 OR 를 붙입니다
+@db oracle
+<select id="selectUserListByIdGroups" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+     AND (
+  <foreach collection="idGroups" item="grp" index="gi">
+    <if test="gi > 0">
+          OR
+    </if>
+          USER_ID IN
+    <foreach collection="grp" item="id" open="(" separator=", " close=")">
+      #{id}
+    </foreach>
+  </foreach>
+         )
+</select>
+@case 두 묶음
+idGroups = [[user01, user02], [user03]]
+@case 한 묶음
+idGroups = [[user01, user02, user03]]
+@case 세 묶음
+idGroups = [[user01], [user02], [user03]]
+
+### 1000개 넘는 IN 을 튜플로 피하기 (Oracle) | (1, USER_ID) IN ((1, 값), ...) 처럼 두 칼럼 IN 으로 쓰면 1000개 제한에 걸리지 않습니다
+@db oracle
+<select id="selectUserListManyIds" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+     AND (1, USER_ID) IN
+  <foreach collection="userIdList" item="id" open="(" separator=", " close=")">
+    (1, #{id})
+  </foreach>
+</select>
+@case 여러 개
+userIdList = user01, user02, user03
+@case 하나
+userIdList = user01
+
+## 다건 INSERT
+### 객체 리스트 INSERT ALL (Oracle) | 행 리스트를 INSERT ALL … SELECT 1 FROM DUAL 한 번으로 넣습니다(빈 리스트면 서비스에서 부르지 않음)
+@db oracle
+<insert id="insertOrderItemList">
+  INSERT ALL
+  <foreach collection="itemList" item="it">
+    INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+    VALUES (#{orderNo}, #{it.itemSeq}, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+  SELECT 1 FROM DUAL
+</insert>
+@case 두 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemSeq: 2, itemCd: ITEM002, qty: 1, unitPrice: 5500}]
+@case 한 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 10, unitPrice: 900}]
+
+### 객체 리스트 INSERT … SELECT UNION ALL (Oracle) | 행마다 SELECT … FROM DUAL 을 UNION ALL 로 이어 한 번에 넣습니다
+@db oracle
+<insert id="insertOrderItemListUnion">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  <foreach collection="itemList" item="it" separator=" UNION ALL ">
+  SELECT
+         #{orderNo}
+       , #{it.itemSeq}
+       , #{it.itemCd}
+       , #{it.qty}
+       , #{it.unitPrice}
+       , #{it.qty} * #{it.unitPrice}
+    FROM DUAL
+  </foreach>
+</insert>
+@case 두 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemSeq: 2, itemCd: ITEM002, qty: 1, unitPrice: 5500}]
+@case 세 행
+orderNo = ORD9002
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 1, unitPrice: 1000}, {itemSeq: 2, itemCd: ITEM002, qty: 2, unitPrice: 5500}, {itemSeq: 3, itemCd: ITEM003, qty: 4, unitPrice: 300}]
+
+### 객체 리스트 VALUES 여러 줄 (PostgreSQL) | VALUES (...), (...) 로 행 리스트를 한 번에 넣습니다
+@db postgresql
+<insert id="insertOrderItemList">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  VALUES
+  <foreach collection="itemList" item="it" separator=", ">
+    (#{orderNo}, #{it.itemSeq}, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+</insert>
+@case 두 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemSeq: 2, itemCd: ITEM002, qty: 1, unitPrice: 5500}]
+@case 한 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 10, unitPrice: 900}]
+
+### 객체 리스트 VALUES 여러 줄 (MySQL) | VALUES (...), (...) 로 행 리스트를 한 번에 넣습니다(max_allowed_packet 을 넘지 않게 500~1000건씩)
+@db mysql
+<insert id="insertOrderItemList">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  VALUES
+  <foreach collection="itemList" item="it" separator=", ">
+    (#{orderNo}, #{it.itemSeq}, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+</insert>
+@case 두 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemSeq: 2, itemCd: ITEM002, qty: 1, unitPrice: 5500}]
+@case 한 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 10, unitPrice: 900}]
+
+### 행마다 값이 없으면 기본값 (PostgreSQL · MySQL) | 행 안의 qty 가 비어 오면 1 로 넣어 NULL 이 들어가지 않게 합니다
+@db postgresql mysql
+<insert id="insertOrderItemListDefault">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  VALUES
+  <foreach collection="itemList" item="it" separator=", ">
+    (#{orderNo}, #{it.itemSeq}, #{it.itemCd}
+    <choose>
+      <when test="it.qty != null">
+     , #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+      </when>
+      <otherwise>
+     , 1, #{it.unitPrice}, #{it.unitPrice})
+      </otherwise>
+    </choose>
+  </foreach>
+</insert>
+@case 수량 빠진 행
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemSeq: 2, itemCd: ITEM002, unitPrice: 5500}]
+@case 모두 수량 있음
+orderNo = ORD9001
+itemList = [{itemSeq: 1, itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemSeq: 2, itemCd: ITEM002, qty: 2, unitPrice: 5500}]
+
+### 시퀀스 키 다건 INSERT (Oracle) | INSERT ALL 은 NEXTVAL 이 한 번만 올라 키가 겹치므로, UNION ALL 묶음을 감싼 바깥 SELECT 에서 NEXTVAL 을 붙입니다
+@db oracle
+<insert id="insertStockHistList">
+  INSERT INTO TB_STOCK_HIST (HIST_ID, ITEM_CD, IN_OUT_CD, QTY, HIST_DT, REG_ID, REG_DT)
+  SELECT
+         SEQ_STOCK_HIST.NEXTVAL
+       , x.ITEM_CD
+       , x.IN_OUT_CD
+       , x.QTY
+       , TRUNC(SYSDATE)
+       , #{regId}
+       , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+    FROM (
+  <foreach collection="histList" item="h" separator=" UNION ALL ">
+          SELECT
+                 #{h.itemCd} AS ITEM_CD
+               , #{h.inOutCd} AS IN_OUT_CD
+               , #{h.qty} AS QTY
+            FROM DUAL
+  </foreach>
+         ) x
+</insert>
+@case 입고 · 출고
+regId = user01
+histList = [{itemCd: ITEM001, inOutCd: IN, qty: 100}, {itemCd: ITEM002, inOutCd: OUT, qty: 5}]
+@case 입고 한 건
+regId = user01
+histList = [{itemCd: ITEM001, inOutCd: IN, qty: 20}]
+
+### 시퀀스 키 다건 INSERT (PostgreSQL) | VALUES 행마다 NEXTVAL 을 불러 키를 하나씩 받습니다
+@db postgresql
+<insert id="insertStockHistList">
+  INSERT INTO TB_STOCK_HIST (HIST_ID, ITEM_CD, IN_OUT_CD, QTY, HIST_DT, REG_ID, REG_DT)
+  VALUES
+  <foreach collection="histList" item="h" separator=", ">
+    (NEXTVAL('SEQ_STOCK_HIST'), #{h.itemCd}, #{h.inOutCd}, #{h.qty}, CURRENT_DATE, #{regId}, CURRENT_TIMESTAMP)
+  </foreach>
+</insert>
+@case 입고 · 출고
+regId = user01
+histList = [{itemCd: ITEM001, inOutCd: IN, qty: 100}, {itemCd: ITEM002, inOutCd: OUT, qty: 5}]
+@case 입고 한 건
+regId = user01
+histList = [{itemCd: ITEM001, inOutCd: IN, qty: 20}]
+
+### 시퀀스 키 다건 INSERT (MySQL) | 키가 AUTO_INCREMENT 라 HIST_ID 칼럼을 빼고 넣습니다
+@db mysql
+<insert id="insertStockHistList">
+  INSERT INTO TB_STOCK_HIST (ITEM_CD, IN_OUT_CD, QTY, HIST_DT, REG_ID, REG_DT)
+  VALUES
+  <foreach collection="histList" item="h" separator=", ">
+    (#{h.itemCd}, #{h.inOutCd}, #{h.qty}, CURRENT_DATE, #{regId}, CURRENT_TIMESTAMP)
+  </foreach>
+</insert>
+@case 입고 · 출고
+regId = user01
+histList = [{itemCd: ITEM001, inOutCd: IN, qty: 100}, {itemCd: ITEM002, inOutCd: OUT, qty: 5}]
+@case 입고 한 건
+regId = user01
+histList = [{itemCd: ITEM001, inOutCd: IN, qty: 20}]
+
+### 한 사용자에게 역할 여러 개 (Oracle) | 사용자 하나와 역할 코드 리스트로 INSERT ALL 을 만듭니다
+@db oracle
+<insert id="insertUserRoleList">
+  INSERT ALL
+  <foreach collection="roleCdList" item="cd">
+    INTO TB_USER_ROLE (USER_ID, ROLE_CD, REG_DT)
+    VALUES (#{userId}, #{cd}, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+  </foreach>
+  SELECT 1 FROM DUAL
+</insert>
+@case 두 역할
+userId = user01
+roleCdList = ADMIN, MANAGER
+@case 한 역할
+userId = user01
+roleCdList = USER
+
+### 한 사용자에게 역할 여러 개 (PostgreSQL · MySQL) | 사용자 하나와 역할 코드 리스트로 VALUES 여러 줄을 만듭니다
+@db postgresql mysql
+<insert id="insertUserRoleList">
+  INSERT INTO TB_USER_ROLE (USER_ID, ROLE_CD, REG_DT)
+  VALUES
+  <foreach collection="roleCdList" item="cd" separator=", ">
+    (#{userId}, #{cd}, CURRENT_TIMESTAMP)
+  </foreach>
+</insert>
+@case 두 역할
+userId = user01
+roleCdList = ADMIN, MANAGER
+@case 한 역할
+userId = user01
+roleCdList = USER
+
+### 여러 사용자에게 역할 하나(없는 것만) | 고른 사용자 중 그 역할이 아직 없는 사람만 INSERT … SELECT 로 넣습니다
+<insert id="insertRoleToUsers">
+  INSERT INTO TB_USER_ROLE (USER_ID, ROLE_CD, REG_DT)
+  SELECT
+         u.USER_ID
+       , #{roleCd}
+       , CURRENT_TIMESTAMP
+    FROM TB_USER u
+   WHERE u.USER_ID IN
+  <foreach collection="userIdList" item="id" open="(" separator=", " close=")">
+    #{id}
+  </foreach>
+     AND NOT EXISTS (SELECT
+                            1
+                       FROM TB_USER_ROLE r
+                      WHERE r.USER_ID = u.USER_ID
+                        AND r.ROLE_CD = #{roleCd})
+</insert>
+@case 여러 사용자
+roleCd = MANAGER
+userIdList = user01, user02, user03
+@case 한 사용자
+roleCd = ADMIN
+userIdList = user01
+
+### 첨부 파일 여러 건 (Oracle) | 게시글 하나에 올린 파일 리스트를 시퀀스 키로 한 번에 넣습니다
+@db oracle
+<insert id="insertFileList">
+  INSERT INTO TB_FILE (FILE_ID, REF_TYPE, REF_ID, FILE_NM, FILE_SIZE, DEL_YN, REG_DT)
+  SELECT
+         SEQ_FILE.NEXTVAL
+       , #{refType}
+       , #{refId}
+       , x.FILE_NM
+       , x.FILE_SIZE
+       , 'N'
+       , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+    FROM (
+  <foreach collection="fileList" item="f" separator=" UNION ALL ">
+          SELECT
+                 #{f.fileNm} AS FILE_NM
+               , #{f.fileSize} AS FILE_SIZE
+            FROM DUAL
+  </foreach>
+         ) x
+</insert>
+@case 파일 두 개
+refType = BOARD
+refId = '1001'
+fileList = [{fileNm: a.pdf, fileSize: 2048}, {fileNm: b.png, fileSize: 512}]
+@case 파일 한 개
+refType = BOARD
+refId = '1001'
+fileList = [{fileNm: a.pdf, fileSize: 2048}]
+
+### 첨부 파일 여러 건 (PostgreSQL) | 게시글 하나에 올린 파일 리스트를 행마다 NEXTVAL 로 넣습니다
+@db postgresql
+<insert id="insertFileList">
+  INSERT INTO TB_FILE (FILE_ID, REF_TYPE, REF_ID, FILE_NM, FILE_SIZE, DEL_YN, REG_DT)
+  VALUES
+  <foreach collection="fileList" item="f" separator=", ">
+    (NEXTVAL('SEQ_FILE'), #{refType}, #{refId}, #{f.fileNm}, #{f.fileSize}, 'N', CURRENT_TIMESTAMP)
+  </foreach>
+</insert>
+@case 파일 두 개
+refType = BOARD
+refId = '1001'
+fileList = [{fileNm: a.pdf, fileSize: 2048}, {fileNm: b.png, fileSize: 512}]
+@case 파일 한 개
+refType = BOARD
+refId = '1001'
+fileList = [{fileNm: a.pdf, fileSize: 2048}]
+
+### 부모 1건 + 자식 여러 건 (Oracle) | INSERT ALL 하나로 주문 헤더와 주문 상품을 함께 넣습니다
+@db oracle
+<insert id="insertOrderWithItems">
+  INSERT ALL
+    INTO TB_ORDER (ORDER_NO, CUST_ID, ORDER_DT, ORDER_STAT_CD, PAY_TYPE_CD, TOTAL_AMT, VERSION, DEL_YN, REG_ID, REG_DT)
+    VALUES (#{orderNo}, #{custId}, TRUNC(SYSDATE), 'REQ', #{payTypeCd}, #{totalAmt}, 1, 'N', #{regId}, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+  <foreach collection="itemList" item="it" index="i">
+    INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+    VALUES (#{orderNo}, #{i} + 1, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+  SELECT 1 FROM DUAL
+</insert>
+@case 상품 두 개
+orderNo = ORD9001
+custId = C001
+payTypeCd = CARD
+totalAmt = 8500
+regId = user01
+itemList = [{itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemCd: ITEM002, qty: 1, unitPrice: 5500}]
+@case 상품 한 개
+orderNo = ORD9001
+custId = C001
+payTypeCd = BANK
+totalAmt = 1000
+regId = user01
+itemList = [{itemCd: ITEM001, qty: 1, unitPrice: 1000}]
+
+### 부모 1건 + 자식 여러 건 (PostgreSQL) | WITH 안에서 주문 헤더를 INSERT … RETURNING 하고 그 번호로 주문 상품을 넣습니다
+@db postgresql
+<insert id="insertOrderWithItems">
+  WITH o AS (
+    INSERT INTO TB_ORDER (ORDER_NO, CUST_ID, ORDER_DT, ORDER_STAT_CD, PAY_TYPE_CD, TOTAL_AMT, VERSION, DEL_YN, REG_ID, REG_DT)
+    VALUES (#{orderNo}, #{custId}, CURRENT_DATE, 'REQ', #{payTypeCd}, #{totalAmt}, 1, 'N', #{regId}, CURRENT_TIMESTAMP)
+    RETURNING ORDER_NO
+  )
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  SELECT
+         o.ORDER_NO
+       , v.ITEM_SEQ
+       , v.ITEM_CD
+       , v.QTY
+       , v.UNIT_PRICE
+       , v.QTY * v.UNIT_PRICE
+    FROM o
+       , (VALUES
+  <foreach collection="itemList" item="it" index="i" separator=", ">
+          (#{i} + 1, #{it.itemCd}, CAST(#{it.qty} AS NUMERIC), CAST(#{it.unitPrice} AS NUMERIC))
+  </foreach>
+         ) v (ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE)
+</insert>
+@case 상품 두 개
+orderNo = ORD9001
+custId = C001
+payTypeCd = CARD
+totalAmt = 8500
+regId = user01
+itemList = [{itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemCd: ITEM002, qty: 1, unitPrice: 5500}]
+@case 상품 한 개
+orderNo = ORD9001
+custId = C001
+payTypeCd = BANK
+totalAmt = 1000
+regId = user01
+itemList = [{itemCd: ITEM001, qty: 1, unitPrice: 1000}]
+
+### 부모 번호로 자식 여러 건 (MySQL) | 주문 헤더를 먼저 넣은 뒤 같은 트랜잭션에서 그 주문 번호로 상품 리스트를 넣습니다
+@db mysql
+<insert id="insertOrderItemsOfOrder">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  VALUES
+  <foreach collection="itemList" item="it" index="i" separator=", ">
+    (#{orderNo}, #{i} + 1, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+</insert>
+@case 상품 두 개
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemCd: ITEM002, qty: 1, unitPrice: 5500}]
+@case 상품 세 개
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemCd: ITEM002, qty: 1, unitPrice: 5500}, {itemCd: ITEM003, qty: 2, unitPrice: 300}]
+
+## INSERT … SELECT
+### 주문 헤더 복사 | 기존 주문을 새 주문 번호로 복사합니다(상태는 접수, 일자는 오늘, 비고는 넘어오면 바꿈)
+<insert id="copyOrder">
+  INSERT INTO TB_ORDER (ORDER_NO, CUST_ID, ORDER_DT, ORDER_STAT_CD, PAY_TYPE_CD, TOTAL_AMT, REMARK, VERSION, DEL_YN, REG_ID, REG_DT)
+  SELECT
+         #{newOrderNo}
+       , CUST_ID
+       , CURRENT_DATE
+       , 'REQ'
+       , PAY_TYPE_CD
+       , TOTAL_AMT
+  <choose>
+    <when test="remark != null and remark != ''">
+       , #{remark}
+    </when>
+    <otherwise>
+       , REMARK
+    </otherwise>
+  </choose>
+       , 1
+       , 'N'
+       , #{regId}
+       , CURRENT_TIMESTAMP
+    FROM TB_ORDER
+   WHERE ORDER_NO = #{orderNo}
+</insert>
+@case 그대로 복사
+orderNo = ORD0001
+newOrderNo = ORD9001
+regId = user01
+@case 비고 바꿔 복사
+orderNo = ORD0001
+newOrderNo = ORD9001
+remark = 재주문
+regId = user01
+
+### 주문 상품 복사 | 기존 주문의 상품 행을 새 주문 번호로 복사합니다(고른 순번만 복사할 수도 있음)
+<insert id="copyOrderItems">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  SELECT
+         #{newOrderNo}
+       , ITEM_SEQ
+       , ITEM_CD
+       , QTY
+       , UNIT_PRICE
+       , AMT
+    FROM TB_ORDER_ITEM
+   WHERE ORDER_NO = #{orderNo}
+  <if test="itemSeqList != null and itemSeqList.size() > 0">
+     AND ITEM_SEQ IN
+    <foreach collection="itemSeqList" item="seq" open="(" separator=", " close=")">
+      #{seq}
+    </foreach>
+  </if>
+</insert>
+@case 전부 복사
+orderNo = ORD0001
+newOrderNo = ORD9001
+@case 고른 순번만
+orderNo = ORD0001
+newOrderNo = ORD9001
+itemSeqList = [1, 3]
+
+### 코드 그룹 복사 | 코드 그룹 하나를 새 그룹 코드로 복사합니다(사용하는 코드만 고를 수 있음)
+<insert id="copyCodeGroup">
+  INSERT INTO TB_CODE (GROUP_CD, CODE, CODE_NM, SORT_ORD, USE_YN)
+  SELECT
+         #{newGroupCd}
+       , CODE
+       , CODE_NM
+       , SORT_ORD
+       , USE_YN
+    FROM TB_CODE
+   WHERE GROUP_CD = #{groupCd}
+  <if test='useOnlyYn == "Y"'>
+     AND USE_YN = 'Y'
+  </if>
+</insert>
+@case 사용 코드만
+groupCd = ORDER_STAT
+newGroupCd = ORDER_STAT2
+useOnlyYn = Y
+@case 전부
+groupCd = ORDER_STAT
+newGroupCd = ORDER_STAT2
+useOnlyYn = N
+
+### 조건으로 이력 복사 (Oracle) | 고른 상태 · 기간의 주문을 상태 변경 이력에 시퀀스 키로 한 번에 넣습니다
+@db oracle
+<insert id="insertOrderHistBySearch">
+  INSERT INTO TB_ORDER_HIST (HIST_ID, ORDER_NO, BEFORE_STAT_CD, AFTER_STAT_CD, REG_ID, REG_DT)
+  SELECT
+         SEQ_ORDER_HIST.NEXTVAL
+       , ORDER_NO
+       , ORDER_STAT_CD
+       , #{afterStatCd}
+       , #{regId}
+       , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statCdList != null and statCdList.size() > 0">
+     AND ORDER_STAT_CD IN
+    <foreach collection="statCdList" item="cd" open="(" separator=", " close=")">
+      #{cd}
+    </foreach>
+  </if>
+  <if test="toDt != null">
+     AND ORDER_DT <![CDATA[ <= ]]> #{toDt}
+  </if>
+</insert>
+@case 상태 · 기간
+afterStatCd = CANCEL
+regId = user01
+statCdList = REQ
+toDt = 2026-01-31
+@case 상태만
+afterStatCd = CANCEL
+regId = user01
+statCdList = REQ, PAID
+
+### 조건으로 이력 복사 (PostgreSQL) | 고른 상태 · 기간의 주문을 상태 변경 이력에 NEXTVAL 로 한 번에 넣습니다
+@db postgresql
+<insert id="insertOrderHistBySearch">
+  INSERT INTO TB_ORDER_HIST (HIST_ID, ORDER_NO, BEFORE_STAT_CD, AFTER_STAT_CD, REG_ID, REG_DT)
+  SELECT
+         NEXTVAL('SEQ_ORDER_HIST')
+       , ORDER_NO
+       , ORDER_STAT_CD
+       , #{afterStatCd}
+       , #{regId}
+       , CURRENT_TIMESTAMP
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statCdList != null and statCdList.size() > 0">
+     AND ORDER_STAT_CD IN
+    <foreach collection="statCdList" item="cd" open="(" separator=", " close=")">
+      #{cd}
+    </foreach>
+  </if>
+  <if test="toDt != null">
+     AND ORDER_DT <![CDATA[ <= ]]> #{toDt}
+  </if>
+</insert>
+@case 상태 · 기간
+afterStatCd = CANCEL
+regId = user01
+statCdList = REQ
+toDt = 2026-01-31
+@case 상태만
+afterStatCd = CANCEL
+regId = user01
+statCdList = REQ, PAID
+
+### 조건으로 이력 복사 (MySQL) | 고른 상태 · 기간의 주문을 상태 변경 이력에 넣습니다(키는 AUTO_INCREMENT)
+@db mysql
+<insert id="insertOrderHistBySearch">
+  INSERT INTO TB_ORDER_HIST (ORDER_NO, BEFORE_STAT_CD, AFTER_STAT_CD, REG_ID, REG_DT)
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+       , #{afterStatCd}
+       , #{regId}
+       , CURRENT_TIMESTAMP
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statCdList != null and statCdList.size() > 0">
+     AND ORDER_STAT_CD IN
+    <foreach collection="statCdList" item="cd" open="(" separator=", " close=")">
+      #{cd}
+    </foreach>
+  </if>
+  <if test="toDt != null">
+     AND ORDER_DT <![CDATA[ <= ]]> #{toDt}
+  </if>
+</insert>
+@case 상태 · 기간
+afterStatCd = CANCEL
+regId = user01
+statCdList = REQ
+toDt = 2026-01-31
+@case 상태만
+afterStatCd = CANCEL
+regId = user01
+statCdList = REQ, PAID
+
+### 재고 이력을 상품 기준으로 일괄 입고 (MySQL) | 고른 분류의 상품마다 같은 수량을 입고 이력으로 넣습니다
+@db mysql
+<insert id="insertStockInByCategory">
+  INSERT INTO TB_STOCK_HIST (ITEM_CD, IN_OUT_CD, QTY, HIST_DT, REG_ID, REG_DT)
+  SELECT
+         ITEM_CD
+       , 'IN'
+       , #{qty}
+       , CURRENT_DATE
+       , #{regId}
+       , CURRENT_TIMESTAMP
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+     AND ITEM_TYPE_CD = 'GOODS'
+  <if test="categoryCd != null and categoryCd != ''">
+     AND CATEGORY_CD = #{categoryCd}
+  </if>
+</insert>
+@case 분류 지정
+qty = 10
+regId = user01
+categoryCd = OFFICE
+@case 전체 상품
+qty = 10
+regId = user01
+
+## MERGE · UPSERT
+### 상품 한 건 있으면 UPDATE 없으면 INSERT (Oracle) | MERGE INTO … USING DUAL 로 상품 한 건을 저장합니다
+@db oracle
+<update id="mergeItem">
+  MERGE INTO TB_ITEM t
+  USING DUAL
+     ON (t.ITEM_CD = #{itemCd})
+   WHEN MATCHED THEN
+        UPDATE SET t.ITEM_NM = #{itemNm}
+                 , t.PRICE = #{price}
+                 , t.MOD_ID = #{userId}
+                 , t.MOD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+   WHEN NOT MATCHED THEN
+        INSERT (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_ID, REG_DT)
+        VALUES (#{itemCd}, #{itemNm}, 'GOODS', #{price}, 0, 'Y', #{userId}, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</update>
+@case 있는 상품
+itemCd = ITEM001
+itemNm = 볼펜(검정)
+price = 1200
+userId = user01
+@case 새 상품
+itemCd = ITEM900
+itemNm = 지우개
+price = 500
+userId = user01
+
+### 상품 한 건 있으면 UPDATE 없으면 INSERT (PostgreSQL) | INSERT … ON CONFLICT (키) DO UPDATE 로 상품 한 건을 저장합니다
+@db postgresql
+<insert id="mergeItem">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_ID, REG_DT)
+  VALUES (#{itemCd}, #{itemNm}, 'GOODS', #{price}, 0, 'Y', #{userId}, CURRENT_TIMESTAMP)
+  ON CONFLICT (ITEM_CD) DO UPDATE
+     SET ITEM_NM = EXCLUDED.ITEM_NM
+       , PRICE = EXCLUDED.PRICE
+       , MOD_ID = EXCLUDED.REG_ID
+       , MOD_DT = CURRENT_TIMESTAMP
+</insert>
+@case 있는 상품
+itemCd = ITEM001
+itemNm = 볼펜(검정)
+price = 1200
+userId = user01
+@case 새 상품
+itemCd = ITEM900
+itemNm = 지우개
+price = 500
+userId = user01
+
+### 상품 한 건 있으면 UPDATE 없으면 INSERT (MySQL) | INSERT … ON DUPLICATE KEY UPDATE 로 상품 한 건을 저장합니다(새 값은 별칭 n 으로 읽음, 8.0.19 이상)
+@db mysql
+<insert id="mergeItem">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_ID, REG_DT)
+  VALUES (#{itemCd}, #{itemNm}, 'GOODS', #{price}, 0, 'Y', #{userId}, CURRENT_TIMESTAMP) AS n
+  ON DUPLICATE KEY UPDATE
+         ITEM_NM = n.ITEM_NM
+       , PRICE = n.PRICE
+       , MOD_ID = n.REG_ID
+       , MOD_DT = CURRENT_TIMESTAMP
+</insert>
+@case 있는 상품
+itemCd = ITEM001
+itemNm = 볼펜(검정)
+price = 1200
+userId = user01
+@case 새 상품
+itemCd = ITEM900
+itemNm = 지우개
+price = 500
+userId = user01
+
+### 있으면 건너뛰기 (Oracle) | WHEN MATCHED 없이 WHEN NOT MATCHED 만 써서 없는 역할만 넣습니다
+@db oracle
+<update id="insertUserRoleIfAbsent">
+  MERGE INTO TB_USER_ROLE t
+  USING DUAL
+     ON (t.USER_ID = #{userId} AND t.ROLE_CD = #{roleCd})
+   WHEN NOT MATCHED THEN
+        INSERT (USER_ID, ROLE_CD, REG_DT)
+        VALUES (#{userId}, #{roleCd}, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</update>
+@case 관리자 역할
+userId = user01
+roleCd = ADMIN
+@case 사용자 역할
+userId = user01
+roleCd = USER
+
+### 있으면 건너뛰기 (PostgreSQL) | ON CONFLICT DO NOTHING 으로 이미 있는 역할은 넣지 않습니다
+@db postgresql
+<insert id="insertUserRoleIfAbsent">
+  INSERT INTO TB_USER_ROLE (USER_ID, ROLE_CD, REG_DT)
+  VALUES (#{userId}, #{roleCd}, CURRENT_TIMESTAMP)
+  ON CONFLICT (USER_ID, ROLE_CD) DO NOTHING
+</insert>
+@case 관리자 역할
+userId = user01
+roleCd = ADMIN
+@case 사용자 역할
+userId = user01
+roleCd = USER
+
+### 있으면 건너뛰기 (MySQL) | ON DUPLICATE KEY UPDATE 에 자기 값을 다시 넣어 있는 역할은 그대로 둡니다(INSERT IGNORE 는 다른 에러까지 삼켜서 쓰지 않음)
+@db mysql
+<insert id="insertUserRoleIfAbsent">
+  INSERT INTO TB_USER_ROLE (USER_ID, ROLE_CD, REG_DT)
+  VALUES (#{userId}, #{roleCd}, CURRENT_TIMESTAMP)
+  ON DUPLICATE KEY UPDATE ROLE_CD = ROLE_CD
+</insert>
+@case 관리자 역할
+userId = user01
+roleCd = ADMIN
+@case 사용자 역할
+userId = user01
+roleCd = USER
+
+### 다건 MERGE (Oracle) | 행 리스트를 SELECT … FROM DUAL UNION ALL 로 묶어 USING 에 넣고 한 번에 저장합니다
+@db oracle
+<update id="mergeItemList">
+  MERGE INTO TB_ITEM t
+  USING (
+  <foreach collection="itemList" item="it" separator=" UNION ALL ">
+          SELECT
+                 #{it.itemCd} AS ITEM_CD
+               , #{it.itemNm} AS ITEM_NM
+               , #{it.price} AS PRICE
+            FROM DUAL
+  </foreach>
+        ) s
+     ON (t.ITEM_CD = s.ITEM_CD)
+   WHEN MATCHED THEN
+        UPDATE SET t.ITEM_NM = s.ITEM_NM
+                 , t.PRICE = s.PRICE
+                 , t.MOD_ID = #{userId}
+                 , t.MOD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+   WHEN NOT MATCHED THEN
+        INSERT (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_ID, REG_DT)
+        VALUES (s.ITEM_CD, s.ITEM_NM, 'GOODS', s.PRICE, 0, 'Y', #{userId}, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</update>
+@case 있는 것 · 새 것
+userId = user01
+itemList = [{itemCd: ITEM001, itemNm: 볼펜(검정), price: 1200}, {itemCd: ITEM900, itemNm: 지우개, price: 500}]
+@case 한 건
+userId = user01
+itemList = [{itemCd: ITEM901, itemNm: 연필, price: 300}]
+
+### 다건 UPSERT (PostgreSQL) | VALUES 여러 줄 뒤에 ON CONFLICT DO UPDATE 를 붙여 한 번에 저장합니다
+@db postgresql
+<insert id="mergeItemList">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_ID, REG_DT)
+  VALUES
+  <foreach collection="itemList" item="it" separator=", ">
+    (#{it.itemCd}, #{it.itemNm}, 'GOODS', #{it.price}, 0, 'Y', #{userId}, CURRENT_TIMESTAMP)
+  </foreach>
+  ON CONFLICT (ITEM_CD) DO UPDATE
+     SET ITEM_NM = EXCLUDED.ITEM_NM
+       , PRICE = EXCLUDED.PRICE
+       , MOD_ID = EXCLUDED.REG_ID
+       , MOD_DT = CURRENT_TIMESTAMP
+</insert>
+@case 있는 것 · 새 것
+userId = user01
+itemList = [{itemCd: ITEM001, itemNm: 볼펜(검정), price: 1200}, {itemCd: ITEM900, itemNm: 지우개, price: 500}]
+@case 한 건
+userId = user01
+itemList = [{itemCd: ITEM901, itemNm: 연필, price: 300}]
+
+### 다건 UPSERT (MySQL) | VALUES 여러 줄 뒤에 ON DUPLICATE KEY UPDATE 를 붙여 한 번에 저장합니다
+@db mysql
+<insert id="mergeItemList">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_ID, REG_DT)
+  VALUES
+  <foreach collection="itemList" item="it" separator=", ">
+    (#{it.itemCd}, #{it.itemNm}, 'GOODS', #{it.price}, 0, 'Y', #{userId}, CURRENT_TIMESTAMP)
+  </foreach>
+  AS n
+  ON DUPLICATE KEY UPDATE
+         ITEM_NM = n.ITEM_NM
+       , PRICE = n.PRICE
+       , MOD_ID = n.REG_ID
+       , MOD_DT = CURRENT_TIMESTAMP
+</insert>
+@case 있는 것 · 새 것
+userId = user01
+itemList = [{itemCd: ITEM001, itemNm: 볼펜(검정), price: 1200}, {itemCd: ITEM900, itemNm: 지우개, price: 500}]
+@case 한 건
+userId = user01
+itemList = [{itemCd: ITEM901, itemNm: 연필, price: 300}]
+
+### 바뀐 칼럼만 UPDATE 하는 MERGE (Oracle) | 넘어온 값만 UPDATE SET 에 넣고, 없는 상품이면 새로 넣습니다
+@db oracle
+<update id="mergeItemChanged">
+  MERGE INTO TB_ITEM t
+  USING DUAL
+     ON (t.ITEM_CD = #{itemCd})
+   WHEN MATCHED THEN
+  <trim prefix="UPDATE SET" prefixOverrides=",">
+    <if test="itemNm != null and itemNm != ''">
+                 , t.ITEM_NM = #{itemNm}
+    </if>
+    <if test="price != null">
+                 , t.PRICE = #{price}
+    </if>
+    <if test="useYn != null and useYn != ''">
+                 , t.USE_YN = #{useYn}
+    </if>
+                 , t.MOD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+  </trim>
+   WHEN NOT MATCHED THEN
+        INSERT (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_DT)
+        VALUES (#{itemCd}, #{itemNm,jdbcType=VARCHAR}, 'GOODS', #{price,jdbcType=NUMERIC}, 0, 'Y', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</update>
+@case 값만 바꿈
+itemCd = ITEM001
+price = 1500
+@case 이름 · 사용 여부
+itemCd = ITEM001
+itemNm = 볼펜(빨강)
+useYn = N
+@case 모두
+itemCd = ITEM900
+itemNm = 지우개
+price = 500
+useYn = Y
+
+### 바뀐 칼럼만 UPDATE 하는 UPSERT (PostgreSQL) | ON CONFLICT DO UPDATE 의 SET 에 넘어온 칼럼만 넣습니다
+@db postgresql
+<insert id="mergeItemChanged">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_DT)
+  VALUES (#{itemCd}, #{itemNm}, 'GOODS', #{price}, 0, 'Y', CURRENT_TIMESTAMP)
+  ON CONFLICT (ITEM_CD) DO UPDATE
+  <trim prefix="SET" prefixOverrides=",">
+    <if test="itemNm != null and itemNm != ''">
+       , ITEM_NM = EXCLUDED.ITEM_NM
+    </if>
+    <if test="price != null">
+       , PRICE = EXCLUDED.PRICE
+    </if>
+    <if test="useYn != null and useYn != ''">
+       , USE_YN = #{useYn}
+    </if>
+       , MOD_DT = CURRENT_TIMESTAMP
+  </trim>
+</insert>
+@case 값만 바꿈
+itemCd = ITEM001
+price = 1500
+@case 이름 · 사용 여부
+itemCd = ITEM001
+itemNm = 볼펜(빨강)
+useYn = N
+@case 모두
+itemCd = ITEM900
+itemNm = 지우개
+price = 500
+useYn = Y
+
+### 바뀐 칼럼만 UPDATE 하는 UPSERT (MySQL) | ON DUPLICATE KEY UPDATE 뒤에 넘어온 칼럼만 넣습니다
+@db mysql
+<insert id="mergeItemChanged">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_DT)
+  VALUES (#{itemCd}, #{itemNm}, 'GOODS', #{price}, 0, 'Y', CURRENT_TIMESTAMP) AS n
+  <trim prefix="ON DUPLICATE KEY UPDATE" prefixOverrides=",">
+    <if test="itemNm != null and itemNm != ''">
+       , ITEM_NM = n.ITEM_NM
+    </if>
+    <if test="price != null">
+       , PRICE = n.PRICE
+    </if>
+    <if test="useYn != null and useYn != ''">
+       , USE_YN = #{useYn}
+    </if>
+       , MOD_DT = CURRENT_TIMESTAMP
+  </trim>
+</insert>
+@case 값만 바꿈
+itemCd = ITEM001
+price = 1500
+@case 이름 · 사용 여부
+itemCd = ITEM001
+itemNm = 볼펜(빨강)
+useYn = N
+@case 모두
+itemCd = ITEM900
+itemNm = 지우개
+price = 500
+useYn = Y
+
+### 재고 수량 누적 MERGE (Oracle) | 있으면 지금 재고에 더하고, 없으면 그 수량으로 새로 넣습니다
+@db oracle
+<update id="mergeStockAdd">
+  MERGE INTO TB_ITEM t
+  USING DUAL
+     ON (t.ITEM_CD = #{itemCd})
+   WHEN MATCHED THEN
+        UPDATE SET t.STOCK_QTY = t.STOCK_QTY + #{qty}
+                 , t.MOD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+   WHEN NOT MATCHED THEN
+        INSERT (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_DT)
+        VALUES (#{itemCd}, #{itemNm}, 'GOODS', 0, #{qty}, 'Y', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</update>
+@case 입고
+itemCd = ITEM001
+itemNm = 볼펜
+qty = 10
+@case 출고(음수)
+itemCd = ITEM001
+itemNm = 볼펜
+qty = -3
+
+### 재고 수량 누적 UPSERT (PostgreSQL) | 충돌하면 테이블 값 + EXCLUDED 값으로 더합니다
+@db postgresql
+<insert id="mergeStockAdd">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_DT)
+  VALUES (#{itemCd}, #{itemNm}, 'GOODS', 0, #{qty}, 'Y', CURRENT_TIMESTAMP)
+  ON CONFLICT (ITEM_CD) DO UPDATE
+     SET STOCK_QTY = TB_ITEM.STOCK_QTY + EXCLUDED.STOCK_QTY
+       , MOD_DT = CURRENT_TIMESTAMP
+</insert>
+@case 입고
+itemCd = ITEM001
+itemNm = 볼펜
+qty = 10
+@case 출고(음수)
+itemCd = ITEM001
+itemNm = 볼펜
+qty = -3
+
+### 재고 수량 누적 UPSERT (MySQL) | 중복 키면 지금 재고에 새 값(별칭 n)을 더합니다
+@db mysql
+<insert id="mergeStockAdd">
+  INSERT INTO TB_ITEM (ITEM_CD, ITEM_NM, ITEM_TYPE_CD, PRICE, STOCK_QTY, USE_YN, REG_DT)
+  VALUES (#{itemCd}, #{itemNm}, 'GOODS', 0, #{qty}, 'Y', CURRENT_TIMESTAMP) AS n
+  ON DUPLICATE KEY UPDATE
+         STOCK_QTY = TB_ITEM.STOCK_QTY + n.STOCK_QTY
+       , MOD_DT = CURRENT_TIMESTAMP
+</insert>
+@case 입고
+itemCd = ITEM001
+itemNm = 볼펜
+qty = 10
+@case 출고(음수)
+itemCd = ITEM001
+itemNm = 볼펜
+qty = -3
+
+### 버전이 같을 때만 UPDATE 하는 MERGE (Oracle) | WHEN MATCHED THEN UPDATE … WHERE 로 낙관적 잠금 조건을 넣습니다(버전 없으면 조건 뺌)
+@db oracle
+<update id="mergeOrderWithVersion">
+  MERGE INTO TB_ORDER t
+  USING DUAL
+     ON (t.ORDER_NO = #{orderNo})
+   WHEN MATCHED THEN
+        UPDATE SET t.REMARK = #{remark}
+                 , t.VERSION = t.VERSION + 1
+                 , t.MOD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+  <if test="version != null">
+         WHERE t.VERSION = #{version}
+  </if>
+   WHEN NOT MATCHED THEN
+        INSERT (ORDER_NO, CUST_ID, ORDER_DT, ORDER_STAT_CD, REMARK, VERSION, DEL_YN, REG_DT)
+        VALUES (#{orderNo}, #{custId}, TRUNC(SYSDATE), 'REQ', #{remark}, 1, 'N', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</update>
+@case 버전 확인
+orderNo = ORD0001
+custId = C001
+remark = 배송 메모
+version = 1
+@case 버전 없이
+orderNo = ORD0001
+custId = C001
+remark = 배송 메모
+
+### 안 쓰는 행은 지우는 MERGE (Oracle) | WHEN MATCHED 에서 UPDATE 뒤 DELETE WHERE 로 사용 안 함이 된 코드를 지웁니다
+@db oracle
+<update id="mergeCodeOrDelete">
+  MERGE INTO TB_CODE t
+  USING DUAL
+     ON (t.GROUP_CD = #{groupCd} AND t.CODE = #{code})
+   WHEN MATCHED THEN
+        UPDATE SET t.CODE_NM = #{codeNm}
+                 , t.USE_YN = #{useYn}
+        DELETE WHERE t.USE_YN = 'N'
+   WHEN NOT MATCHED THEN
+        INSERT (GROUP_CD, CODE, CODE_NM, SORT_ORD, USE_YN)
+        VALUES (#{groupCd}, #{code}, #{codeNm}, 99, #{useYn})
+</update>
+@case 이름 바꿈
+groupCd = ORDER_STAT
+code = REQ
+codeNm = 주문 접수
+useYn = Y
+@case 사용 안 함이면 지움
+groupCd = ORDER_STAT
+code = REQ
+codeNm = 접수
+useYn = N
+
+## 다건 UPDATE
+### 같은 값으로 여러 건 UPDATE | 체크한 주문들의 상태를 한 값으로 바꿉니다(빈 리스트면 1 = 0 으로 아무것도 안 바뀜)
+<update id="updateOrderStatList">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = #{orderStatCd}
+       , MOD_ID = #{userId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="orderNoList != null and orderNoList.size() > 0">
+     AND ORDER_NO IN
+      <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+        #{no}
+      </foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</update>
+@case 여러 건
+orderStatCd = PAID
+userId = user01
+orderNoList = ORD0001, ORD0002, ORD0003
+@case 한 건
+orderStatCd = CANCEL
+userId = user01
+orderNoList = ORD0001
+@case 빈 리스트
+orderStatCd = PAID
+userId = user01
+orderNoList = []
+
+### 지금 상태가 맞는 것만 다건 UPDATE | 접수(REQ) 상태인 주문만 결제로 바꿔 이미 진행된 주문은 건드리지 않습니다
+<update id="updateOrderStatFrom">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = #{afterStatCd}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_STAT_CD = #{beforeStatCd}
+     AND ORDER_NO IN
+  <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+    #{no}
+  </foreach>
+</update>
+@case 접수 → 결제
+beforeStatCd = REQ
+afterStatCd = PAID
+orderNoList = ORD0001, ORD0002
+@case 결제 → 배송
+beforeStatCd = PAID
+afterStatCd = SHIP
+orderNoList = ORD0003
+
+### 체크한 것 빼고 나머지 일괄 UPDATE | 화면에서 남길 것만 넘기면 그 밖의 코드를 사용 안 함으로 바꿉니다(아무것도 안 남기면 전부)
+<update id="updateCodeUnusedExcept">
+  UPDATE TB_CODE
+     SET USE_YN = 'N'
+   WHERE GROUP_CD = #{groupCd}
+  <if test="keepCodeList != null and keepCodeList.size() > 0">
+     AND CODE NOT IN
+    <foreach collection="keepCodeList" item="cd" open="(" separator=", " close=")">
+      #{cd}
+    </foreach>
+  </if>
+</update>
+@case 둘 남김
+groupCd = ORDER_STAT
+keepCodeList = REQ, PAID
+@case 하나 남김
+groupCd = ORDER_STAT
+keepCodeList = REQ
+@case 전부 사용 안 함
+groupCd = ORDER_STAT
+keepCodeList = []
+
+### 행마다 다른 값 CASE WHEN | 상품마다 다른 단가를 CASE ITEM_CD WHEN … 으로 한 문장에 바꿉니다
+<update id="updateItemPriceList">
+  UPDATE TB_ITEM
+     SET PRICE = CASE ITEM_CD
+  <foreach collection="itemList" item="it" separator=" ">
+                   WHEN #{it.itemCd} THEN #{it.price}
+  </foreach>
+                 END
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ITEM_CD IN
+  <foreach collection="itemList" item="it" open="(" separator=", " close=")">
+    #{it.itemCd}
+  </foreach>
+</update>
+@case 두 상품
+itemList = [{itemCd: ITEM001, price: 1200}, {itemCd: ITEM002, price: 5000}]
+@case 한 상품
+itemList = [{itemCd: ITEM001, price: 900}]
+
+### 행마다 여러 칼럼 CASE WHEN | 단가와 재고를 상품마다 다른 값으로 한 번에 바꿉니다
+<update id="updateItemPriceStockList">
+  UPDATE TB_ITEM
+     SET PRICE = CASE ITEM_CD
+  <foreach collection="itemList" item="it" separator=" ">
+                   WHEN #{it.itemCd} THEN #{it.price}
+  </foreach>
+                 END
+       , STOCK_QTY = CASE ITEM_CD
+  <foreach collection="itemList" item="it" separator=" ">
+                       WHEN #{it.itemCd} THEN #{it.stockQty}
+  </foreach>
+                     END
+       , MOD_ID = #{userId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ITEM_CD IN
+  <foreach collection="itemList" item="it" open="(" separator=", " close=")">
+    #{it.itemCd}
+  </foreach>
+</update>
+@case 두 상품
+userId = user01
+itemList = [{itemCd: ITEM001, price: 1200, stockQty: 40}, {itemCd: ITEM002, price: 5000, stockQty: 7}]
+@case 한 상품
+userId = user01
+itemList = [{itemCd: ITEM001, price: 900, stockQty: 0}]
+
+### 행마다 값이 없으면 그대로 두기 CASE WHEN | 행 안의 price 가 비어 오면 ELSE 로 지금 값을 두어 NULL 로 덮지 않습니다
+<update id="updateItemPriceListKeepNull">
+  UPDATE TB_ITEM
+     SET PRICE = CASE
+  <foreach collection="itemList" item="it" separator=" ">
+    <if test="it.price != null">
+                   WHEN ITEM_CD = #{it.itemCd} THEN #{it.price}
+    </if>
+  </foreach>
+                   ELSE PRICE
+                 END
+       , ITEM_NM = CASE
+  <foreach collection="itemList" item="it" separator=" ">
+    <if test="it.itemNm != null and it.itemNm != ''">
+                     WHEN ITEM_CD = #{it.itemCd} THEN #{it.itemNm}
+    </if>
+  </foreach>
+                     ELSE ITEM_NM
+                   END
+   WHERE ITEM_CD IN
+  <foreach collection="itemList" item="it" open="(" separator=", " close=")">
+    #{it.itemCd}
+  </foreach>
+</update>
+@case 값이 섞임
+itemList = [{itemCd: ITEM001, price: 1200}, {itemCd: ITEM002, itemNm: 노트}]
+@case 모두 값 있음
+itemList = [{itemCd: ITEM001, price: 1200, itemNm: 볼펜}, {itemCd: ITEM002, price: 5000, itemNm: 노트}]
+
+### 정렬 순서 일괄 저장 | 화면에서 끌어 바꾼 순서대로 부서 리스트를 넘기면 foreach index 로 SORT_ORD 를 1부터 매깁니다
+<update id="updateDeptSortOrder">
+  UPDATE TB_DEPT
+     SET SORT_ORD = CASE DEPT_CD
+  <foreach collection="deptCdList" item="cd" index="i" separator=" ">
+                      WHEN #{cd} THEN #{i} + 1
+  </foreach>
+                    END
+   WHERE DEPT_CD IN
+  <foreach collection="deptCdList" item="cd" open="(" separator=", " close=")">
+    #{cd}
+  </foreach>
+</update>
+@case 세 부서
+deptCdList = D110, D100, D120
+@case 두 부서 거꾸로
+deptCdList = D110, D100
+
+### 버전 짝으로 다건 UPDATE | (ORDER_NO, VERSION) 튜플 IN 으로 화면에서 읽은 버전 그대로인 주문만 바꿉니다
+<update id="updateOrderListWithVersion">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = #{orderStatCd}
+       , VERSION = VERSION + 1
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE (ORDER_NO, VERSION) IN
+  <foreach collection="orderList" item="o" open="(" separator=", " close=")">
+    (#{o.orderNo}, #{o.version})
+  </foreach>
+</update>
+@case 두 건
+orderStatCd = PAID
+orderList = [{orderNo: ORD0001, version: 1}, {orderNo: ORD0002, version: 3}]
+@case 한 건
+orderStatCd = CANCEL
+orderList = [{orderNo: ORD0001, version: 1}]
+
+### MERGE 로 다건 UPDATE (Oracle) | WHEN MATCHED 만 써서 행 리스트의 값으로 여러 건을 바꿉니다(없는 키는 무시)
+@db oracle
+<update id="updateItemListByMerge">
+  MERGE INTO TB_ITEM t
+  USING (
+  <foreach collection="itemList" item="it" separator=" UNION ALL ">
+          SELECT
+                 #{it.itemCd} AS ITEM_CD
+               , #{it.price} AS PRICE
+               , #{it.stockQty} AS STOCK_QTY
+            FROM DUAL
+  </foreach>
+        ) s
+     ON (t.ITEM_CD = s.ITEM_CD)
+   WHEN MATCHED THEN
+        UPDATE SET t.PRICE = s.PRICE
+                 , t.STOCK_QTY = s.STOCK_QTY
+                 , t.MOD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+</update>
+@case 두 상품
+itemList = [{itemCd: ITEM001, price: 1200, stockQty: 40}, {itemCd: ITEM002, price: 5000, stockQty: 7}]
+@case 한 상품
+itemList = [{itemCd: ITEM001, price: 900, stockQty: 0}]
+
+### VALUES 와 조인해 다건 UPDATE (PostgreSQL) | UPDATE … FROM (VALUES …) v 로 행마다 다른 값을 바꿉니다
+@db postgresql
+<update id="updateItemListByValues">
+  UPDATE TB_ITEM t
+     SET PRICE = v.PRICE
+       , STOCK_QTY = v.STOCK_QTY
+       , MOD_DT = CURRENT_TIMESTAMP
+    FROM (VALUES
+  <foreach collection="itemList" item="it" separator=", ">
+          (#{it.itemCd}, CAST(#{it.price} AS NUMERIC), CAST(#{it.stockQty} AS NUMERIC))
+  </foreach>
+         ) v (ITEM_CD, PRICE, STOCK_QTY)
+   WHERE t.ITEM_CD = v.ITEM_CD
+</update>
+@case 두 상품
+itemList = [{itemCd: ITEM001, price: 1200, stockQty: 40}, {itemCd: ITEM002, price: 5000, stockQty: 7}]
+@case 한 상품
+itemList = [{itemCd: ITEM001, price: 900, stockQty: 0}]
+
+### 파생 테이블과 조인해 다건 UPDATE (MySQL) | SELECT … UNION ALL 로 만든 값 묶음과 콤마 조인해 행마다 다른 값을 바꿉니다
+@db mysql
+<update id="updateItemListByJoin">
+  UPDATE TB_ITEM t
+       , (
+  <foreach collection="itemList" item="it" separator=" UNION ALL ">
+          SELECT
+                 #{it.itemCd} AS ITEM_CD
+               , #{it.price} AS PRICE
+               , #{it.stockQty} AS STOCK_QTY
+  </foreach>
+         ) v
+     SET t.PRICE = v.PRICE
+       , t.STOCK_QTY = v.STOCK_QTY
+       , t.MOD_DT = CURRENT_TIMESTAMP
+   WHERE t.ITEM_CD = v.ITEM_CD
+</update>
+@case 두 상품
+itemList = [{itemCd: ITEM001, price: 1200, stockQty: 40}, {itemCd: ITEM002, price: 5000, stockQty: 7}]
+@case 한 상품
+itemList = [{itemCd: ITEM001, price: 900, stockQty: 0}]
+
+### 합계를 자식에서 다시 계산해 다건 UPDATE | 고른 주문들의 TOTAL_AMT 를 주문 상품 합계로 다시 맞춥니다
+<update id="updateOrderTotalFromItems">
+  UPDATE TB_ORDER o
+     SET TOTAL_AMT = (SELECT
+                             COALESCE(SUM(i.AMT), 0)
+                        FROM TB_ORDER_ITEM i
+                       WHERE i.ORDER_NO = o.ORDER_NO)
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE o.ORDER_NO IN
+  <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+    #{no}
+  </foreach>
+</update>
+@case 여러 주문
+orderNoList = ORD0001, ORD0002
+@case 한 주문
+orderNoList = ORD0001
+
+## 다건 DELETE
+### IN 으로 여러 건 삭제 | 체크한 게시글을 지웁니다(빈 리스트면 1 = 0 으로 아무것도 안 지움)
+<delete id="deleteBoardList">
+  DELETE FROM TB_BOARD
+  <choose>
+    <when test="boardIdList != null and boardIdList.size() > 0">
+   WHERE BOARD_ID IN
+      <foreach collection="boardIdList" item="id" open="(" separator=", " close=")">
+        #{id}
+      </foreach>
+    </when>
+    <otherwise>
+   WHERE 1 = 0
+    </otherwise>
+  </choose>
+</delete>
+@case 여러 건
+boardIdList = [1001, 1002, 1003]
+@case 한 건
+boardIdList = [1001]
+@case 빈 리스트
+boardIdList = []
+
+### 여러 건 논리 삭제 (이미 지운 것 제외) | 실제로 지우지 않고 DEL_YN 을 Y 로 바꿉니다(이미 지운 것은 건드리지 않음)
+<update id="deleteOrderListLogical">
+  UPDATE TB_ORDER
+     SET DEL_YN = 'Y'
+       , MOD_ID = #{userId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE DEL_YN = 'N'
+     AND ORDER_NO IN
+  <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+    #{no}
+  </foreach>
+</update>
+@case 여러 건
+userId = user01
+orderNoList = ORD0001, ORD0002
+@case 한 건
+userId = user01
+orderNoList = ORD0001
+
+### 튜플로 여러 행 삭제 | 키가 두 칼럼인 주문 상품을 (ORDER_NO, ITEM_SEQ) 짝 리스트로 지웁니다
+<delete id="deleteOrderItemByKeys">
+  DELETE FROM TB_ORDER_ITEM
+   WHERE (ORDER_NO, ITEM_SEQ) IN
+  <foreach collection="keyList" item="k" open="(" separator=", " close=")">
+    (#{k.orderNo}, #{k.itemSeq})
+  </foreach>
+</delete>
+@case 두 짝
+keyList = [{orderNo: ORD0001, itemSeq: 1}, {orderNo: ORD0001, itemSeq: 2}]
+@case 한 짝
+keyList = [{orderNo: ORD0001, itemSeq: 1}]
+
+### 자식 먼저 삭제 | 주문을 지우기 전에 같은 주문 번호 리스트로 주문 상품부터 지웁니다
+<delete id="deleteOrderItemsOfOrders">
+  DELETE FROM TB_ORDER_ITEM
+   WHERE ORDER_NO IN
+  <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+    #{no}
+  </foreach>
+</delete>
+@case 여러 주문
+orderNoList = ORD0001, ORD0002
+@case 한 주문
+orderNoList = ORD0001
+
+### 자식 다음 부모 삭제 | 주문 상품을 지운 뒤 같은 리스트로 주문 헤더를 지웁니다(접수 상태만 지울 수 있게 조건을 둠)
+<delete id="deleteOrders">
+  DELETE FROM TB_ORDER
+   WHERE ORDER_NO IN
+  <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+    #{no}
+  </foreach>
+  <if test='onlyReqYn == "Y"'>
+     AND ORDER_STAT_CD = 'REQ'
+  </if>
+</delete>
+@case 접수만
+orderNoList = ORD0001, ORD0002
+onlyReqYn = Y
+@case 상태 상관없이
+orderNoList = ORD0001
+onlyReqYn = N
+
+### 부모 조건으로 자식 먼저 삭제 | 고객 · 기간으로 고른 주문의 상품을 하위 쿼리로 찾아 지웁니다
+<delete id="deleteOrderItemsBySearch">
+  DELETE FROM TB_ORDER_ITEM
+   WHERE ORDER_NO IN (SELECT
+                             ORDER_NO
+                        FROM TB_ORDER
+                       WHERE CUST_ID = #{custId}
+                       <if test="toDt != null">
+                         AND ORDER_DT <![CDATA[ < ]]> #{toDt}
+                       </if>
+                     )
+</delete>
+@case 고객 · 기간
+custId = C001
+toDt = 2026-01-01
+@case 고객만
+custId = C001
+
+### 남긴 첨부만 두고 지우기 | 수정 화면에서 남긴 파일 번호만 넘기면 그 밖의 파일을 논리 삭제합니다(아무것도 안 남기면 전부)
+<update id="deleteFileExcept">
+  UPDATE TB_FILE
+     SET DEL_YN = 'Y'
+   WHERE REF_TYPE = #{refType}
+     AND REF_ID = #{refId}
+     AND DEL_YN = 'N'
+  <if test="keepFileIdList != null and keepFileIdList.size() > 0">
+     AND FILE_ID NOT IN
+    <foreach collection="keepFileIdList" item="id" open="(" separator=", " close=")">
+      #{id}
+    </foreach>
+  </if>
+</update>
+@case 둘 남김
+refType = BOARD
+refId = '1001'
+keepFileIdList = [1001, 1002]
+@case 전부 지움
+refType = BOARD
+refId = '1001'
+keepFileIdList = []
+
+### 역할 다시 저장 - 빠진 것 지우기 | 새 역할 리스트에 없는 역할만 지웁니다(빈 리스트면 그 사용자 역할 전부 지움)
+<delete id="deleteUserRoleNotIn">
+  DELETE FROM TB_USER_ROLE
+   WHERE USER_ID = #{userId}
+  <if test="roleCdList != null and roleCdList.size() > 0">
+     AND ROLE_CD NOT IN
+    <foreach collection="roleCdList" item="cd" open="(" separator=", " close=")">
+      #{cd}
+    </foreach>
+  </if>
+</delete>
+@case 두 역할 남김
+userId = user01
+roleCdList = ADMIN, USER
+@case 한 역할 남김
+userId = user01
+roleCdList = USER
+@case 역할 전부 지움
+userId = user01
+roleCdList = []
+
+### 기간 지난 이력 여러 사용자 삭제 | 고른 사용자들의 기준일 이전 로그인 이력을 지웁니다(사용자 리스트가 비면 전체 사용자)
+<delete id="deleteLoginHistOld">
+  DELETE FROM TB_LOGIN_HIST
+   WHERE LOGIN_DT <![CDATA[ < ]]> #{baseDt}
+  <if test="userIdList != null and userIdList.size() > 0">
+     AND USER_ID IN
+    <foreach collection="userIdList" item="id" open="(" separator=", " close=")">
+      #{id}
+    </foreach>
+  </if>
+</delete>
+@case 고른 사용자
+baseDt = 2026-01-01 00:00:00
+userIdList = user01, user02
+@case 전체 사용자
+baseDt = 2026-01-01 00:00:00
+userIdList = []
+
+## 키 받기
+### selectKey BEFORE 로 시퀀스 키 받기 (Oracle) | INSERT 전에 SEQ_BOARD.NEXTVAL 을 boardId 에 넣고 그 값으로 INSERT 합니다(작업대는 받아 온 키를 케이스 값으로 넣어 보여 줌)
+@db oracle
+<insert id="insertBoard">
+  <selectKey keyProperty="boardId" resultType="long" order="BEFORE">
+    SELECT SEQ_BOARD.NEXTVAL FROM DUAL
+  </selectKey>
+  INSERT INTO TB_BOARD (BOARD_ID, BOARD_TYPE_CD, TITLE, CONTENT, WRITER_ID, VIEW_CNT, NOTICE_YN, DEL_YN, REG_DT)
+  VALUES (#{boardId}, #{boardTypeCd}, #{title}, #{content,jdbcType=VARCHAR}, #{writerId}, 0
+  <choose>
+    <when test='noticeYn == "Y"'>
+        , 'Y'
+    </when>
+    <otherwise>
+        , 'N'
+    </otherwise>
+  </choose>
+        , 'N', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</insert>
+@case 일반 글
+boardId = 1001
+boardTypeCd = FREE
+title = 안녕하세요
+content = 내용
+writerId = user01
+@case 공지
+boardId = 1002
+boardTypeCd = NOTICE
+title = 점검 안내
+writerId = user01
+noticeYn = Y
+
+### selectKey BEFORE 로 시퀀스 키 받기 (PostgreSQL) | INSERT 전에 NEXTVAL('SEQ_BOARD') 를 boardId 에 넣고 그 값으로 INSERT 합니다
+@db postgresql
+<insert id="insertBoard">
+  <selectKey keyProperty="boardId" resultType="long" order="BEFORE">
+    SELECT NEXTVAL('SEQ_BOARD')
+  </selectKey>
+  INSERT INTO TB_BOARD (BOARD_ID, BOARD_TYPE_CD, TITLE, CONTENT, WRITER_ID, VIEW_CNT, NOTICE_YN, DEL_YN, REG_DT)
+  VALUES (#{boardId}, #{boardTypeCd}, #{title}, #{content}, #{writerId}, 0
+  <choose>
+    <when test='noticeYn == "Y"'>
+        , 'Y'
+    </when>
+    <otherwise>
+        , 'N'
+    </otherwise>
+  </choose>
+        , 'N', CURRENT_TIMESTAMP)
+</insert>
+@case 일반 글
+boardId = 1001
+boardTypeCd = FREE
+title = 안녕하세요
+content = 내용
+writerId = user01
+@case 공지
+boardId = 1002
+boardTypeCd = NOTICE
+title = 점검 안내
+writerId = user01
+noticeYn = Y
+
+### selectKey AFTER 로 CURRVAL 받기 (Oracle) | INSERT 안에서 NEXTVAL 을 쓰고, 끝난 뒤 CURRVAL 로 같은 키를 boardId 에 받습니다
+@db oracle
+<insert id="insertBoardAfterKey">
+  <selectKey keyProperty="boardId" resultType="long" order="AFTER">
+    SELECT SEQ_BOARD.CURRVAL FROM DUAL
+  </selectKey>
+  INSERT INTO TB_BOARD (BOARD_ID, BOARD_TYPE_CD, TITLE, WRITER_ID, VIEW_CNT, NOTICE_YN, DEL_YN, REG_DT)
+  VALUES (SEQ_BOARD.NEXTVAL, #{boardTypeCd}, #{title}, #{writerId}, 0, 'N', 'N', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</insert>
+@case 자유 글
+boardTypeCd = FREE
+title = 안녕하세요
+writerId = user01
+@case 질문 글
+boardTypeCd = QNA
+title = 질문 있습니다
+writerId = user02
+
+### selectKey AFTER 로 LAST_INSERT_ID 받기 (MySQL) | AUTO_INCREMENT 로 넣은 뒤 LAST_INSERT_ID() 로 새 키를 boardId 에 받습니다
+@db mysql
+<insert id="insertBoardAfterKey">
+  <selectKey keyProperty="boardId" resultType="long" order="AFTER">
+    SELECT LAST_INSERT_ID()
+  </selectKey>
+  INSERT INTO TB_BOARD (BOARD_TYPE_CD, TITLE, WRITER_ID, VIEW_CNT, NOTICE_YN, DEL_YN, REG_DT)
+  VALUES (#{boardTypeCd}, #{title}, #{writerId}, 0, 'N', 'N', CURRENT_TIMESTAMP)
+</insert>
+@case 자유 글
+boardTypeCd = FREE
+title = 안녕하세요
+writerId = user01
+@case 질문 글
+boardTypeCd = QNA
+title = 질문 있습니다
+writerId = user02
+
+### useGeneratedKeys 로 키 받기 (MySQL) | useGeneratedKeys="true" keyProperty="boardId" 로 JDBC 가 돌려준 AUTO_INCREMENT 키를 받습니다
+@db mysql
+<insert id="insertBoardGenKey" useGeneratedKeys="true" keyProperty="boardId" keyColumn="BOARD_ID">
+  INSERT INTO TB_BOARD (BOARD_TYPE_CD, TITLE, CONTENT, WRITER_ID, VIEW_CNT, NOTICE_YN, DEL_YN, REG_DT)
+  VALUES (#{boardTypeCd}, #{title}, #{content}, #{writerId}, 0
+  <choose>
+    <when test='noticeYn == "Y"'>
+        , 'Y'
+    </when>
+    <otherwise>
+        , 'N'
+    </otherwise>
+  </choose>
+        , 'N', CURRENT_TIMESTAMP)
+</insert>
+@case 일반 글
+boardTypeCd = FREE
+title = 안녕하세요
+content = 내용
+writerId = user01
+@case 공지
+boardTypeCd = NOTICE
+title = 점검 안내
+writerId = user01
+noticeYn = Y
+
+### useGeneratedKeys 로 다건 키 받기 (MySQL) | VALUES 여러 줄로 넣으면 리스트의 각 객체 fileId 에 새 키가 들어갑니다
+@db mysql
+<insert id="insertFileListGenKey" useGeneratedKeys="true" keyProperty="fileId" keyColumn="FILE_ID">
+  INSERT INTO TB_FILE (REF_TYPE, REF_ID, FILE_NM, FILE_SIZE, DEL_YN, REG_DT)
+  VALUES
+  <foreach collection="list" item="f" separator=", ">
+    (#{f.refType}, #{f.refId}, #{f.fileNm}, #{f.fileSize}, 'N', CURRENT_TIMESTAMP)
+  </foreach>
+</insert>
+@case 파일 두 개
+list = [{refType: BOARD, refId: '1001', fileNm: a.pdf, fileSize: 2048}, {refType: BOARD, refId: '1001', fileNm: b.png, fileSize: 512}]
+@case 파일 한 개
+list = [{refType: BOARD, refId: '1001', fileNm: a.pdf, fileSize: 2048}]
+
+### RETURNING 으로 키 받기 (PostgreSQL) | INSERT … RETURNING BOARD_ID 를 select 로 불러 새 키를 바로 돌려받습니다
+@db postgresql
+<select id="insertBoardReturning" resultType="long">
+  INSERT INTO TB_BOARD (BOARD_ID, BOARD_TYPE_CD, TITLE, WRITER_ID, VIEW_CNT, NOTICE_YN, DEL_YN, REG_DT)
+  VALUES (NEXTVAL('SEQ_BOARD'), #{boardTypeCd}, #{title}, #{writerId}, 0, 'N', 'N', CURRENT_TIMESTAMP)
+  RETURNING BOARD_ID
+</select>
+@case 자유 글
+boardTypeCd = FREE
+title = 안녕하세요
+writerId = user01
+@case 질문 글
+boardTypeCd = QNA
+title = 질문 있습니다
+writerId = user02
+
+### selectKey BEFORE 로 다음 순번 받기 | 주문 상품을 한 줄 더할 때 MAX(ITEM_SEQ) + 1 을 itemSeq 에 받아 INSERT 합니다(작업대는 받아 온 값을 케이스로 넣음)
+<insert id="insertOrderItemNextSeq">
+  <selectKey keyProperty="itemSeq" resultType="int" order="BEFORE">
+    SELECT COALESCE(MAX(ITEM_SEQ), 0) + 1 FROM TB_ORDER_ITEM WHERE ORDER_NO = #{orderNo}
+  </selectKey>
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  VALUES (#{orderNo}, #{itemSeq}, #{itemCd}, #{qty}, #{unitPrice}, #{qty} * #{unitPrice})
+</insert>
+@case 기존 주문에 더하기
+orderNo = ORD0001
+itemSeq = 2
+itemCd = ITEM002
+qty = 1
+unitPrice = 5500
+@case 새 주문 첫 줄
+orderNo = ORD9001
+itemSeq = 1
+itemCd = ITEM001
+qty = 3
+unitPrice = 1000
+
+### selectKey BEFORE 로 주문 번호 만들기 (Oracle) | 날짜 + 시퀀스로 'O20260131' 뒤에 번호를 붙여 orderNo 에 받고 INSERT 합니다
+@db oracle
+<insert id="insertOrderNewNo">
+  <selectKey keyProperty="orderNo" resultType="string" order="BEFORE">
+    SELECT 'O' || TO_CHAR(SYSDATE, 'YYYYMMDD') || LPAD(SEQ_ORDER_HIST.NEXTVAL, 6, '0') FROM DUAL
+  </selectKey>
+  INSERT INTO TB_ORDER (ORDER_NO, CUST_ID, ORDER_DT, ORDER_STAT_CD, PAY_TYPE_CD, TOTAL_AMT, REMARK, VERSION, DEL_YN, REG_ID, REG_DT)
+  VALUES (#{orderNo}, #{custId}, TRUNC(SYSDATE), 'REQ', #{payTypeCd}, 0
+  <choose>
+    <when test="remark != null and remark != ''">
+        , #{remark}
+    </when>
+    <otherwise>
+        , NULL
+    </otherwise>
+  </choose>
+        , 1, 'N', #{regId}, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+</insert>
+@case 비고 없음
+orderNo = O20260131001001
+custId = C001
+payTypeCd = CARD
+regId = user01
+@case 비고 있음
+orderNo = O20260131001002
+custId = C001
+payTypeCd = BANK
+remark = 빠른 배송
+regId = user01
+
+## 순번 매기기
+### foreach index 로 ITEM_SEQ 매기기 (Oracle) | 행 리스트 순서대로 index + 1 을 ITEM_SEQ 로 넣습니다
+@db oracle
+<insert id="insertOrderItemListSeq">
+  INSERT ALL
+  <foreach collection="itemList" item="it" index="i">
+    INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+    VALUES (#{orderNo}, #{i} + 1, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+  SELECT 1 FROM DUAL
+</insert>
+@case 세 행
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemCd: ITEM002, qty: 1, unitPrice: 5500}, {itemCd: ITEM003, qty: 2, unitPrice: 300}]
+@case 한 행
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 1, unitPrice: 1000}]
+
+### foreach index 로 ITEM_SEQ 매기기 (PostgreSQL · MySQL) | VALUES 여러 줄에서 index + 1 을 ITEM_SEQ 로 넣습니다
+@db postgresql mysql
+<insert id="insertOrderItemListSeq">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  VALUES
+  <foreach collection="itemList" item="it" index="i" separator=", ">
+    (#{orderNo}, #{i} + 1, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+</insert>
+@case 세 행
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 3, unitPrice: 1000}, {itemCd: ITEM002, qty: 1, unitPrice: 5500}, {itemCd: ITEM003, qty: 2, unitPrice: 300}]
+@case 한 행
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 1, unitPrice: 1000}]
+
+### 시작 순번을 받아 이어 매기기 | 이미 있는 줄 뒤에 붙일 때 서비스에서 받은 startSeq 에 index 를 더해 ITEM_SEQ 를 매깁니다
+@db postgresql mysql
+<insert id="insertOrderItemListFromSeq">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  VALUES
+  <foreach collection="itemList" item="it" index="i" separator=", ">
+    (#{orderNo}, #{startSeq} + #{i}, #{it.itemCd}, #{it.qty}, #{it.unitPrice}, #{it.qty} * #{it.unitPrice})
+  </foreach>
+</insert>
+@case 2번부터
+orderNo = ORD0001
+startSeq = 2
+itemList = [{itemCd: ITEM002, qty: 1, unitPrice: 5500}, {itemCd: ITEM003, qty: 2, unitPrice: 300}]
+@case 1번부터
+orderNo = ORD9001
+startSeq = 1
+itemList = [{itemCd: ITEM001, qty: 1, unitPrice: 1000}]
+
+### 지금 최대 순번 뒤에 이어 매기기 (Oracle) | 하위 쿼리로 MAX(ITEM_SEQ) 를 읽고 그 뒤에 index + 1 을 더해 한 번에 넣습니다
+@db oracle
+<insert id="insertOrderItemListAfterMax">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  SELECT
+         #{orderNo}
+       , m.MAX_SEQ + x.RN
+       , x.ITEM_CD
+       , x.QTY
+       , x.UNIT_PRICE
+       , x.QTY * x.UNIT_PRICE
+    FROM (SELECT
+                 NVL(MAX(ITEM_SEQ), 0) AS MAX_SEQ
+            FROM TB_ORDER_ITEM
+           WHERE ORDER_NO = #{orderNo}) m
+       , (
+  <foreach collection="itemList" item="it" index="i" separator=" UNION ALL ">
+          SELECT
+                 #{i} + 1 AS RN
+               , #{it.itemCd} AS ITEM_CD
+               , #{it.qty} AS QTY
+               , #{it.unitPrice} AS UNIT_PRICE
+            FROM DUAL
+  </foreach>
+         ) x
+</insert>
+@case 기존 주문 뒤에
+orderNo = ORD0001
+itemList = [{itemCd: ITEM002, qty: 1, unitPrice: 5500}, {itemCd: ITEM003, qty: 2, unitPrice: 300}]
+@case 새 주문
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 1, unitPrice: 1000}]
+
+### 지금 최대 순번 뒤에 이어 매기기 (PostgreSQL · MySQL) | 하위 쿼리로 MAX(ITEM_SEQ) 를 읽고 그 뒤에 index + 1 을 더해 한 번에 넣습니다
+@db postgresql mysql
+<insert id="insertOrderItemListAfterMax">
+  INSERT INTO TB_ORDER_ITEM (ORDER_NO, ITEM_SEQ, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  SELECT
+         #{orderNo}
+       , m.MAX_SEQ + x.RN
+       , x.ITEM_CD
+       , x.QTY
+       , x.UNIT_PRICE
+       , x.QTY * x.UNIT_PRICE
+    FROM (SELECT
+                 COALESCE(MAX(ITEM_SEQ), 0) AS MAX_SEQ
+            FROM TB_ORDER_ITEM
+           WHERE ORDER_NO = #{orderNo}) m
+       , (
+  <foreach collection="itemList" item="it" index="i" separator=" UNION ALL ">
+          SELECT
+                 #{i} + 1 AS RN
+               , #{it.itemCd} AS ITEM_CD
+               , #{it.qty} AS QTY
+               , #{it.unitPrice} AS UNIT_PRICE
+  </foreach>
+         ) x
+</insert>
+@case 기존 주문 뒤에
+orderNo = ORD0001
+itemList = [{itemCd: ITEM002, qty: 1, unitPrice: 5500}, {itemCd: ITEM003, qty: 2, unitPrice: 300}]
+@case 새 주문
+orderNo = ORD9001
+itemList = [{itemCd: ITEM001, qty: 1, unitPrice: 1000}]
+
+### 화면 표시 번호 매기기 | 조회 결과에 ROW_NUMBER() 로 1부터 번호를 붙여 IN 리스트 결과를 순번과 함께 돌려줍니다
+<select id="selectOrderItemWithRowNo" resultType="map">
+  SELECT
+         ROW_NUMBER() OVER (ORDER BY ORDER_NO, ITEM_SEQ) AS ROW_NO
+       , ORDER_NO
+       , ITEM_SEQ
+       , ITEM_CD
+       , AMT
+    FROM TB_ORDER_ITEM
+   WHERE ORDER_NO IN
+  <foreach collection="orderNoList" item="no" open="(" separator=", " close=")">
+    #{no}
+  </foreach>
+</select>
+@case 여러 주문
+orderNoList = ORD0001, ORD0002
+@case 한 주문
+orderNoList = ORD0001

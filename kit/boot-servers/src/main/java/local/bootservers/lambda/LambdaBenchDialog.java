@@ -664,10 +664,15 @@ public final class LambdaBenchDialog extends DialogWrapper {
     }
 
     /** 돌릴 JDK: 프로젝트 JDK, 아니면 등록된 JDK 중 가장 높은 판, 그것도 없으면 컴파일러가 든 IDE 실행 환경. 모두 MIN_FEATURE 이상. */
-    record Jdk(Path java, String label) {
+    public record Jdk(Path java, String label) {
     }
 
     private @Nullable Jdk findJdk() {
+        return findJdk(project);
+    }
+
+    /** 다른 작업대도 같은 순서로 JDK 를 고른다. */
+    public static @Nullable Jdk findJdk(Project project) {
         Sdk projectSdk = ProjectRootManager.getInstance(project).getProjectSdk();
         Jdk jdk = usable(projectSdk, "lambda.jdk.project");
         if (jdk != null) {

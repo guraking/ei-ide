@@ -1,0 +1,2112 @@
+# MyBatis 작업대 예제: 등록 · 수정 · 삭제. 형식은 BenchExamples 설명 참고.
+## 동적 INSERT
+### 값 있는 칼럼만 INSERT | trim 으로 칼럼과 VALUES 를 같이 넣고 빼서, 화면에서 비운 필드는 INSERT 에서 빠집니다
+<insert id="insertUser">
+  INSERT INTO TB_USER
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+       USER_ID
+     , USER_NM
+    <if test="deptCd != null and deptCd != ''">
+     , DEPT_CD
+    </if>
+    <if test="email != null and email != ''">
+     , EMAIL
+    </if>
+    <if test="phone != null and phone != ''">
+     , PHONE
+    </if>
+    <if test="age != null">
+     , AGE
+    </if>
+  </trim>
+  <trim prefix="VALUES (" suffix=")" prefixOverrides=",">
+       #{userId}
+     , #{userNm}
+    <if test="deptCd != null and deptCd != ''">
+     , #{deptCd}
+    </if>
+    <if test="email != null and email != ''">
+     , #{email}
+    </if>
+    <if test="phone != null and phone != ''">
+     , #{phone}
+    </if>
+    <if test="age != null">
+     , #{age}
+    </if>
+  </trim>
+</insert>
+@case 필수 값만
+userId = user02
+userNm = 김철수
+@case 전부 넣음
+userId = user02
+userNm = 김철수
+deptCd = D110
+email = kim@example.com
+phone = 010-0000-0000
+age = 28
+@case 이메일 빈 문자열
+userId = user02
+userNm = 김철수
+deptCd = D110
+email = ''
+@case 나이 0
+userId = user02
+userNm = 김철수
+age = 0
+
+### 기본값 칼럼은 빼서 DB 기본값 쓰기 | USE_YN · STOCK_QTY 처럼 DB 에 DEFAULT 가 있는 칼럼은 값이 없으면 칼럼째 빼서 DB 기본값이 들어가게 합니다
+<insert id="insertItem">
+  INSERT INTO TB_ITEM
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+       ITEM_CD
+     , ITEM_NM
+     , ITEM_TYPE_CD
+    <if test="stockQty != null">
+     , STOCK_QTY
+    </if>
+    <if test="useYn != null and useYn != ''">
+     , USE_YN
+    </if>
+  </trim>
+  <trim prefix="VALUES (" suffix=")" prefixOverrides=",">
+       #{itemCd}
+     , #{itemNm}
+     , #{itemTypeCd}
+    <if test="stockQty != null">
+     , #{stockQty}
+    </if>
+    <if test="useYn != null and useYn != ''">
+     , #{useYn}
+    </if>
+  </trim>
+</insert>
+@case 기본값 그대로
+itemCd = ITEM101
+itemNm = 노트
+itemTypeCd = GOODS
+@case 재고 · 사용 여부 넣음
+itemCd = ITEM101
+itemNm = 노트
+itemTypeCd = GOODS
+stockQty = 100
+useYn = N
+@case 재고 0 으로 시작
+itemCd = ITEM101
+itemNm = 노트
+itemTypeCd = GOODS
+stockQty = 0
+
+### 등록자 · 등록 일시 감사 칼럼 함께 넣기 | REG_ID 는 로그인 사용자, REG_DT 는 DB 현재 시각으로 넣고 MOD_ID · MOD_DT 도 처음 값으로 같이 채웁니다
+<insert id="insertItemWithAudit">
+  INSERT INTO TB_ITEM (
+       ITEM_CD
+     , ITEM_NM
+     , ITEM_TYPE_CD
+     , PRICE
+     , REG_ID
+     , REG_DT
+     , MOD_ID
+     , MOD_DT
+  ) VALUES (
+       #{itemCd}
+     , #{itemNm}
+     , #{itemTypeCd}
+     , #{price}
+     , #{loginId}
+     , CURRENT_TIMESTAMP
+     , #{loginId}
+     , CURRENT_TIMESTAMP
+  )
+</insert>
+@case 가격 있음
+itemCd = ITEM102
+itemNm = 형광펜
+itemTypeCd = GOODS
+price = 1500
+loginId = user01
+@case 가격 없음(NULL)
+itemCd = ITEM103
+itemNm = 설치 지원
+itemTypeCd = SERVICE
+loginId = user01
+
+### 빈 문자열은 NULL 로 넣기 | 칼럼은 늘 넣고, 값이 빈 문자열이면 NULL 을 넣어 PostgreSQL · MySQL 에도 '' 가 저장되지 않게 합니다
+<insert id="insertOrder">
+  INSERT INTO TB_ORDER (
+       ORDER_NO
+     , CUST_ID
+     , ORDER_DT
+     , ORDER_STAT_CD
+     , PAY_TYPE_CD
+     , TOTAL_AMT
+     , REMARK
+     , VERSION
+     , DEL_YN
+     , REG_ID
+     , REG_DT
+  ) VALUES (
+       #{orderNo}
+     , #{custId}
+     , #{orderDt}
+     , 'REQ'
+     , #{payTypeCd}
+     , 0
+  <choose>
+    <when test="remark != null and remark != ''">
+     , #{remark}
+    </when>
+    <otherwise>
+     , NULL
+    </otherwise>
+  </choose>
+     , 1
+     , 'N'
+     , #{loginId}
+     , CURRENT_TIMESTAMP
+  )
+</insert>
+@case 비고 있음
+orderNo = ORD0002
+custId = C001
+orderDt = 2026-12-19
+payTypeCd = CARD
+remark = 문 앞에 놓아 주세요
+loginId = user01
+@case 비고 빈 문자열
+orderNo = ORD0002
+custId = C001
+orderDt = 2026-12-19
+payTypeCd = BANK
+remark = ''
+loginId = user01
+
+### 수량 × 단가로 금액 계산해 넣기 | 금액은 화면 값을 믿지 않고 INSERT 할 때 QTY * UNIT_PRICE 로 계산합니다
+<insert id="insertOrderItem">
+  INSERT INTO TB_ORDER_ITEM (
+       ORDER_NO
+     , ITEM_SEQ
+     , ITEM_CD
+     , QTY
+     , UNIT_PRICE
+     , AMT
+  ) VALUES (
+       #{orderNo}
+     , #{itemSeq}
+     , #{itemCd}
+     , #{qty}
+     , #{unitPrice}
+     , #{qty} * #{unitPrice}
+  )
+</insert>
+@case 3개 × 1000
+orderNo = ORD0001
+itemSeq = 2
+itemCd = ITEM001
+qty = 3
+unitPrice = 1000
+@case 1개 × 2500.5
+orderNo = ORD0001
+itemSeq = 3
+itemCd = ITEM001
+qty = 1
+unitPrice = 2500.5
+
+### 순번은 MAX + 1 로 INSERT … SELECT | 주문 상세처럼 부모 키 안의 순번은 지금 가장 큰 값에 1 을 더해 넣고, 처음이면 1 이 됩니다
+<insert id="insertOrderItemNextSeq">
+  INSERT INTO TB_ORDER_ITEM (
+       ORDER_NO
+     , ITEM_SEQ
+     , ITEM_CD
+     , QTY
+     , UNIT_PRICE
+     , AMT
+  )
+  SELECT
+         #{orderNo}
+       , COALESCE(MAX(ITEM_SEQ), 0) + 1
+       , #{itemCd}
+       , #{qty}
+       , #{unitPrice}
+       , #{qty} * #{unitPrice}
+    FROM TB_ORDER_ITEM
+   WHERE ORDER_NO = #{orderNo}
+</insert>
+@case 상세 있는 주문
+orderNo = ORD0001
+itemCd = ITEM001
+qty = 2
+unitPrice = 1000
+@case 첫 상세
+orderNo = ORD0009
+itemCd = ITEM001
+qty = 1
+unitPrice = 1000
+
+### 주문 상세 복사 INSERT … SELECT | 기존 주문의 상세를 새 주문 번호로 그대로 복사합니다(재주문)
+<insert id="copyOrderItem">
+  INSERT INTO TB_ORDER_ITEM (
+       ORDER_NO
+     , ITEM_SEQ
+     , ITEM_CD
+     , QTY
+     , UNIT_PRICE
+     , AMT
+  )
+  SELECT
+         #{newOrderNo}
+       , ITEM_SEQ
+       , ITEM_CD
+       , QTY
+       , UNIT_PRICE
+       , AMT
+    FROM TB_ORDER_ITEM
+   WHERE ORDER_NO = #{orderNo}
+</insert>
+@case 상세 있는 주문 복사
+orderNo = ORD0001
+newOrderNo = ORD0003
+@case 상세 없는 주문(0건)
+orderNo = ORD0099
+newOrderNo = ORD0004
+
+### 없을 때만 INSERT (NOT EXISTS) | 같은 권한이 이미 있으면 0건이 되어 PK 에러 없이 넘어갑니다
+<insert id="insertUserRoleIfAbsent">
+  INSERT INTO TB_USER_ROLE (
+       USER_ID
+     , ROLE_CD
+     , REG_DT
+  )
+  SELECT
+         u.USER_ID
+       , #{roleCd}
+       , CURRENT_TIMESTAMP
+    FROM TB_USER u
+   WHERE u.USER_ID = #{userId}
+     AND NOT EXISTS (SELECT 1
+                       FROM TB_USER_ROLE r
+                      WHERE r.USER_ID = u.USER_ID
+                        AND r.ROLE_CD = #{roleCd})
+</insert>
+@case 새 권한
+userId = user01
+roleCd = MANAGER
+@case 없는 사용자(0건)
+userId = user99
+roleCd = USER
+
+### 권한 여러 개를 코드 테이블에서 골라 INSERT | 화면에서 고른 권한 리스트 가운데 코드 테이블에 있는 것만 넣습니다. 빈 리스트면 0건
+<insert id="insertUserRoles">
+  INSERT INTO TB_USER_ROLE (
+       USER_ID
+     , ROLE_CD
+     , REG_DT
+  )
+  SELECT
+         #{userId}
+       , CODE
+       , CURRENT_TIMESTAMP
+    FROM TB_CODE
+   WHERE GROUP_CD = 'ROLE'
+  <choose>
+    <when test="roleCdList != null and roleCdList.size() > 0">
+     AND CODE IN
+    <foreach collection="roleCdList" item="roleCd" open="(" separator="," close=")">
+      #{roleCd}
+    </foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</insert>
+@case 둘 고름
+userId = user01
+roleCdList = ADMIN,USER
+@case 하나 고름
+userId = user01
+roleCdList = MANAGER
+@case 빈 리스트
+userId = user01
+roleCdList = []
+
+### 번호 키는 DB 별 시퀀스 · 자동 증가로 | Oracle 은 SEQ.NEXTVAL, PostgreSQL 은 NEXTVAL('SEQ'), MySQL 은 AUTO_INCREMENT 라 칼럼째 뺍니다
+<insert id="insertBoard">
+  INSERT INTO TB_BOARD
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+    <if test="_databaseId != 'mysql'">
+     , BOARD_ID
+    </if>
+     , BOARD_TYPE_CD
+     , TITLE
+     , CONTENT
+     , WRITER_ID
+     , VIEW_CNT
+     , NOTICE_YN
+     , DEL_YN
+     , REG_DT
+  </trim>
+  <trim prefix="VALUES (" suffix=")" prefixOverrides=",">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+     , SEQ_BOARD.NEXTVAL
+      </when>
+      <when test="_databaseId == 'postgresql'">
+     , NEXTVAL('SEQ_BOARD')
+      </when>
+    </choose>
+     , #{boardTypeCd}
+     , #{title}
+     , #{content}
+     , #{loginId}
+     , 0
+  <choose>
+    <when test='noticeYn == "Y"'>
+     , 'Y'
+    </when>
+    <otherwise>
+     , 'N'
+    </otherwise>
+  </choose>
+     , 'N'
+     , CURRENT_TIMESTAMP
+  </trim>
+</insert>
+@case 일반 글
+boardTypeCd = FREE
+title = 회의실 예약 안내
+content = 3층 회의실은 오전에만 씁니다
+loginId = user01
+@case 공지 글
+boardTypeCd = NOTICE
+title = 시스템 점검 안내
+content = 토요일 오전 점검
+loginId = user01
+noticeYn = Y
+
+## 동적 UPDATE
+### set 으로 바뀐 필드만 UPDATE | 값이 넘어온 필드만 SET 에 들어가고, MOD_ID · MOD_DT 는 늘 바뀝니다. 끝 쉼표는 set 이 지웁니다
+<update id="updateUser">
+  UPDATE TB_USER
+  <set>
+    <if test="userNm != null and userNm != ''">
+       USER_NM = #{userNm},
+    </if>
+    <if test="deptCd != null and deptCd != ''">
+       DEPT_CD = #{deptCd},
+    </if>
+    <if test="email != null and email != ''">
+       EMAIL = #{email},
+    </if>
+    <if test="phone != null and phone != ''">
+       PHONE = #{phone},
+    </if>
+       MOD_ID = #{loginId},
+       MOD_DT = CURRENT_TIMESTAMP
+  </set>
+   WHERE USER_ID = #{userId}
+</update>
+@case 이름만
+userId = user01
+userNm = 홍길동
+loginId = user01
+@case 여러 필드
+userId = user01
+userNm = 홍길동
+deptCd = D100
+email = hong@example.com
+phone = 010-0000-0000
+loginId = user01
+@case 바뀐 것 없음
+userId = user01
+loginId = user01
+
+### null 이면 그대로, 빈 문자열이면 비우기 | 파라미터가 없으면(null) 칼럼을 건드리지 않고, '' 로 넘어오면 NULL 로 비웁니다
+<update id="updateUserContact">
+  UPDATE TB_USER
+  <set>
+    <if test="email != null">
+      <choose>
+        <when test="email == ''">
+       EMAIL = NULL,
+        </when>
+        <otherwise>
+       EMAIL = #{email},
+        </otherwise>
+      </choose>
+    </if>
+    <if test="phone != null">
+      <choose>
+        <when test="phone == ''">
+       PHONE = NULL,
+        </when>
+        <otherwise>
+       PHONE = #{phone},
+        </otherwise>
+      </choose>
+    </if>
+       MOD_ID = #{loginId},
+       MOD_DT = CURRENT_TIMESTAMP
+  </set>
+   WHERE USER_ID = #{userId}
+</update>
+@case 이메일 바꿈 · 전화 그대로
+userId = user01
+email = hong@example.com
+loginId = user01
+@case 전화 비우기
+userId = user01
+phone = ''
+loginId = user01
+@case 둘 다 비우기
+userId = user01
+email = ''
+phone = ''
+loginId = user01
+
+### 숫자는 0 으로도 바꾸기 | 숫자 파라미터에 != '' 를 붙이면 0 이 빈 문자열과 같다고 보여 빠집니다. 숫자는 != null 만 봅니다
+<update id="updateItemPriceStock">
+  UPDATE TB_ITEM
+  <set>
+    <if test="price != null">
+       PRICE = #{price},
+    </if>
+    <if test="stockQty != null">
+       STOCK_QTY = #{stockQty},
+    </if>
+       MOD_ID = #{loginId},
+       MOD_DT = CURRENT_TIMESTAMP
+  </set>
+   WHERE ITEM_CD = #{itemCd}
+</update>
+@case 재고 0 으로
+itemCd = ITEM001
+stockQty = 0
+loginId = user01
+@case 가격 · 재고 바꿈
+itemCd = ITEM001
+price = 1200
+stockQty = 80
+loginId = user01
+@case 가격 0(무료)
+itemCd = ITEM001
+price = 0
+loginId = user01
+
+### 날짜 필드 바꾸기 · 비우기 | 날짜는 값이 오면 바꾸고, 비우기 플래그(clearJoinDtYn = Y)가 오면 NULL 로 비웁니다
+<update id="updateUserJoinDt">
+  UPDATE TB_USER
+  <set>
+    <choose>
+      <when test='clearJoinDtYn == "Y"'>
+       JOIN_DT = NULL,
+      </when>
+      <when test="joinDt != null">
+       JOIN_DT = #{joinDt},
+      </when>
+    </choose>
+       MOD_ID = #{loginId},
+       MOD_DT = CURRENT_TIMESTAMP
+  </set>
+   WHERE USER_ID = #{userId}
+</update>
+@case 입사일 바꿈
+userId = user01
+joinDt = 2025-01-02
+loginId = user01
+@case 입사일 비우기
+userId = user01
+clearJoinDtYn = Y
+loginId = user01
+@case 그대로
+userId = user01
+loginId = user01
+
+### 상태 하나만 UPDATE | 화면 단추 하나로 상태만 바꿀 때. 다른 칼럼은 건드리지 않습니다
+<update id="updateUserStat">
+  UPDATE TB_USER
+     SET USER_STAT_CD = #{userStatCd}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE USER_ID = #{userId}
+</update>
+@case 잠금
+userId = user01
+userStatCd = LOCK
+loginId = user01
+@case 활성
+userId = user01
+userStatCd = ACTIVE
+loginId = user01
+
+### 여러 건 상태를 한 번에 UPDATE | 체크한 사용자 리스트만 바꾸고, 빈 리스트면 1 = 0 으로 아무 행도 안 바꿉니다
+<update id="updateUserStatList">
+  UPDATE TB_USER
+     SET USER_STAT_CD = #{userStatCd}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+  <where>
+    <choose>
+      <when test="userIdList != null and userIdList.size() > 0">
+       USER_ID IN
+      <foreach collection="userIdList" item="userId" open="(" separator="," close=")">
+        #{userId}
+      </foreach>
+      </when>
+      <otherwise>
+       1 = 0
+      </otherwise>
+    </choose>
+  </where>
+</update>
+@case 셋 체크
+userIdList = user01,user02,user03
+userStatCd = LOCK
+loginId = user01
+@case 하나 체크
+userIdList = user01
+userStatCd = ACTIVE
+loginId = user01
+@case 빈 리스트
+userIdList = []
+userStatCd = LOCK
+loginId = user01
+
+### 키 조건은 if 로 감싸지 않기 | WHERE 키 조건을 if 로 감싸면 키가 빠질 때 전체 행이 바뀝니다. 키는 늘 넣어 null 이면 0건이 되게 합니다
+<update id="updateUserUseYn">
+  UPDATE TB_USER
+     SET USE_YN = #{useYn}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE USER_ID = #{userId}
+</update>
+@case 키 있음
+userId = user01
+useYn = N
+loginId = user01
+@case 키 빠짐(0건)
+useYn = N
+loginId = user01
+
+### 조건이 다 빠지면 막기 | 사용자 · 부서 가운데 하나로 바꿀 때, 둘 다 없으면 1 = 0 을 넣어 전체 UPDATE 를 막습니다
+<update id="updateUseYnByUserOrDept">
+  UPDATE TB_USER
+     SET USE_YN = #{useYn}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+  <where>
+    <if test="userId != null and userId != ''">
+       AND USER_ID = #{userId}
+    </if>
+    <if test="deptCd != null and deptCd != ''">
+       AND DEPT_CD = #{deptCd}
+    </if>
+    <if test="(userId == null or userId == '') and (deptCd == null or deptCd == '')">
+       AND 1 = 0
+    </if>
+  </where>
+</update>
+@case 사용자로
+userId = user01
+useYn = N
+loginId = user01
+@case 부서로
+deptCd = D110
+useYn = N
+loginId = user01
+@case 둘 다 없음
+useYn = N
+loginId = user01
+
+### 합계 금액을 상세로 다시 계산 | 상세를 고친 뒤 주문 TOTAL_AMT 를 상세 AMT 합으로 맞춥니다. 상세가 없으면 0
+<update id="updateOrderTotalAmt">
+  UPDATE TB_ORDER
+     SET TOTAL_AMT = (SELECT COALESCE(SUM(AMT), 0)
+                        FROM TB_ORDER_ITEM
+                       WHERE ORDER_NO = #{orderNo})
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+</update>
+@case 상세 있는 주문
+orderNo = ORD0001
+loginId = user01
+@case 상세 없는 주문
+orderNo = ORD0002
+loginId = user01
+
+### 다른 테이블 값으로 UPDATE | 주문 상세 단가를 상품 테이블의 지금 가격으로 맞춥니다. 상품을 고르면 그 상품만
+<update id="updateOrderItemPrice">
+  UPDATE TB_ORDER_ITEM oi
+     SET UNIT_PRICE = (SELECT i.PRICE
+                         FROM TB_ITEM i
+                        WHERE i.ITEM_CD = oi.ITEM_CD)
+   WHERE oi.ORDER_NO = #{orderNo}
+  <if test="itemCd != null and itemCd != ''">
+     AND oi.ITEM_CD = #{itemCd}
+  </if>
+</update>
+@case 주문 전체
+orderNo = ORD0001
+@case 상품 하나
+orderNo = ORD0001
+itemCd = ITEM001
+
+### 탈퇴 처리: 상태 · 사용 여부 · 개인정보 함께 | 탈퇴는 LEAVE 로 바꾸고 USE_YN = 'N', 이메일 · 전화는 비웁니다. 이미 탈퇴면 0건
+<update id="updateUserLeave">
+  UPDATE TB_USER
+     SET USER_STAT_CD = 'LEAVE'
+       , USE_YN = 'N'
+       , EMAIL = NULL
+       , PHONE = NULL
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE USER_ID = #{userId}
+     AND USER_STAT_CD IN ('ACTIVE', 'LOCK')
+</update>
+@case 본인 탈퇴
+userId = user01
+loginId = user01
+@case 관리자가 처리
+userId = user02
+loginId = admin01
+
+## 상태 전이
+### 허용된 이전 상태에서만 바꾸기 | 결제 완료(PAID)는 접수(REQ)에서만 됩니다. 이미 다른 상태면 0건이라 건수로 실패를 압니다
+<update id="updateOrderPaid">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = 'PAID'
+       , PAY_TYPE_CD = #{payTypeCd}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+     AND ORDER_STAT_CD = 'REQ'
+</update>
+@case 카드 결제
+orderNo = ORD0001
+payTypeCd = CARD
+loginId = user01
+@case 계좌 이체
+orderNo = ORD0001
+payTypeCd = BANK
+loginId = user01
+
+### 이전 상태가 여러 개면 IN | 주문 취소는 접수 · 결제 완료에서만 되고, 배송 뒤에는 0건입니다
+<update id="updateOrderCancel">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = 'CANCEL'
+       , REMARK = #{remark}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+     AND ORDER_STAT_CD IN ('REQ', 'PAID')
+</update>
+@case 고객 요청 취소
+orderNo = ORD0001
+remark = 고객 요청
+loginId = user01
+@case 재고 없음 취소
+orderNo = ORD0001
+remark = 재고 없음
+loginId = admin01
+
+### 허용 이전 상태를 리스트로 받기 | 바꿀 상태와 허용 이전 상태 리스트를 화면 · 서비스에서 넘깁니다. 빈 리스트면 0건
+<update id="updateOrderStatFrom">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = #{toStatCd}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+  <choose>
+    <when test="fromStatList != null and fromStatList.size() > 0">
+     AND ORDER_STAT_CD IN
+    <foreach collection="fromStatList" item="stat" open="(" separator="," close=")">
+      #{stat}
+    </foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</update>
+@case 접수 → 결제
+orderNo = ORD0001
+toStatCd = PAID
+fromStatList = REQ
+loginId = user01
+@case 접수 · 결제 → 취소
+orderNo = ORD0001
+toStatCd = CANCEL
+fromStatList = REQ,PAID
+loginId = user01
+@case 빈 리스트
+orderNo = ORD0001
+toStatCd = DONE
+fromStatList = []
+loginId = user01
+
+### 바꿀 상태마다 허용 이전 상태를 choose 로 | 상태 전이 표를 쿼리에 둡니다. 정해지지 않은 상태로 바꾸려 하면 1 = 0 으로 0건
+<update id="updateOrderStat">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = #{toStatCd}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+  <choose>
+    <when test="toStatCd == 'PAID'">
+     AND ORDER_STAT_CD = 'REQ'
+    </when>
+    <when test="toStatCd == 'SHIP'">
+     AND ORDER_STAT_CD = 'PAID'
+    </when>
+    <when test="toStatCd == 'DONE'">
+     AND ORDER_STAT_CD = 'SHIP'
+    </when>
+    <when test="toStatCd == 'CANCEL'">
+     AND ORDER_STAT_CD IN ('REQ', 'PAID')
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</update>
+@case 결제
+orderNo = ORD0001
+toStatCd = PAID
+loginId = user01
+@case 배송
+orderNo = ORD0001
+toStatCd = SHIP
+loginId = user01
+@case 완료
+orderNo = ORD0001
+toStatCd = DONE
+loginId = user01
+@case 취소
+orderNo = ORD0001
+toStatCd = CANCEL
+loginId = user01
+@case 접수로 되돌리기(막힘)
+orderNo = ORD0001
+toStatCd = REQ
+loginId = user01
+
+### 상태 이력 INSERT … SELECT | 상태를 바꾸기 전에 지금 상태를 BEFORE 로 읽어 이력에 넣습니다. 번호 키는 DB 별로 나눕니다
+<insert id="insertOrderHist">
+  INSERT INTO TB_ORDER_HIST
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+    <if test="_databaseId != 'mysql'">
+     , HIST_ID
+    </if>
+     , ORDER_NO
+     , BEFORE_STAT_CD
+     , AFTER_STAT_CD
+     , REG_ID
+     , REG_DT
+  </trim>
+  SELECT
+  <trim prefixOverrides=",">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+       , SEQ_ORDER_HIST.NEXTVAL
+      </when>
+      <when test="_databaseId == 'postgresql'">
+       , NEXTVAL('SEQ_ORDER_HIST')
+      </when>
+    </choose>
+       , ORDER_NO
+       , ORDER_STAT_CD
+       , #{toStatCd}
+       , #{loginId}
+       , CURRENT_TIMESTAMP
+  </trim>
+    FROM TB_ORDER
+   WHERE ORDER_NO = #{orderNo}
+</insert>
+@case 결제 이력
+orderNo = ORD0001
+toStatCd = PAID
+loginId = user01
+@case 없는 주문(0건)
+orderNo = ORD0099
+toStatCd = CANCEL
+loginId = user01
+
+### 여러 주문 상태 이력 한 번에 | 일괄 배송처럼 여러 주문을 바꿀 때 이력도 한 문장으로 넣습니다. 빈 리스트면 0건
+<insert id="insertOrderHistList">
+  INSERT INTO TB_ORDER_HIST
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+    <if test="_databaseId != 'mysql'">
+     , HIST_ID
+    </if>
+     , ORDER_NO
+     , BEFORE_STAT_CD
+     , AFTER_STAT_CD
+     , REG_ID
+     , REG_DT
+  </trim>
+  SELECT
+  <trim prefixOverrides=",">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+       , SEQ_ORDER_HIST.NEXTVAL
+      </when>
+      <when test="_databaseId == 'postgresql'">
+       , NEXTVAL('SEQ_ORDER_HIST')
+      </when>
+    </choose>
+       , ORDER_NO
+       , ORDER_STAT_CD
+       , #{toStatCd}
+       , #{loginId}
+       , CURRENT_TIMESTAMP
+  </trim>
+    FROM TB_ORDER
+  <where>
+    <choose>
+      <when test="orderNoList != null and orderNoList.size() > 0">
+       ORDER_NO IN
+      <foreach collection="orderNoList" item="orderNo" open="(" separator="," close=")">
+        #{orderNo}
+      </foreach>
+      </when>
+      <otherwise>
+       1 = 0
+      </otherwise>
+    </choose>
+  </where>
+</insert>
+@case 두 주문
+orderNoList = ORD0001,ORD0002
+toStatCd = SHIP
+loginId = user01
+@case 빈 리스트
+orderNoList = []
+toStatCd = SHIP
+loginId = user01
+
+### 이력으로 이전 상태 되돌리기 | 이력 한 건의 BEFORE 상태로 되돌리되, 지금 상태가 그 이력의 AFTER 일 때만 바꿉니다
+<update id="updateOrderStatUndo">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = (SELECT BEFORE_STAT_CD
+                            FROM TB_ORDER_HIST
+                           WHERE HIST_ID = #{histId})
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+     AND ORDER_STAT_CD = (SELECT AFTER_STAT_CD
+                            FROM TB_ORDER_HIST
+                           WHERE HIST_ID = #{histId}
+                             AND ORDER_NO = #{orderNo})
+</update>
+@case 이력 1000
+orderNo = ORD0001
+histId = 1000
+loginId = admin01
+@case 이력 1001
+orderNo = ORD0001
+histId = 1001
+loginId = admin01
+
+### 잠금 풀기는 잠긴 사용자만 | LOCK 인 사용자만 ACTIVE 로 바꿉니다. 탈퇴(LEAVE)는 0건
+<update id="updateUserUnlock">
+  UPDATE TB_USER
+     SET USER_STAT_CD = 'ACTIVE'
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE USER_ID = #{userId}
+     AND USER_STAT_CD = 'LOCK'
+     AND DEL_YN = 'N'
+</update>
+@case 사용자 하나
+userId = user01
+loginId = admin01
+@case 다른 사용자
+userId = user02
+loginId = admin01
+
+## 낙관적 락
+### VERSION 이 같을 때만 UPDATE | 조회 때 받은 VERSION 을 조건에 넣고 VERSION + 1 로 올립니다. 그사이 누가 고쳤으면 0건
+<update id="updateOrderRemark">
+  UPDATE TB_ORDER
+     SET REMARK = #{remark}
+       , VERSION = VERSION + 1
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+     AND VERSION = #{version}
+</update>
+@case 버전 맞음
+orderNo = ORD0001
+version = 1
+remark = 오후 배송
+loginId = user01
+@case 다른 사람이 먼저 고침(0건)
+orderNo = ORD0001
+version = 0
+remark = 오후 배송
+loginId = user01
+
+### 바뀐 필드만 + VERSION 락 | set 으로 바뀐 필드만 고치면서 VERSION 조건과 + 1 은 늘 넣습니다
+<update id="updateOrderWithVersion">
+  UPDATE TB_ORDER
+  <set>
+    <if test="payTypeCd != null and payTypeCd != ''">
+       PAY_TYPE_CD = #{payTypeCd},
+    </if>
+    <if test="totalAmt != null">
+       TOTAL_AMT = #{totalAmt},
+    </if>
+    <if test="remark != null">
+       REMARK = #{remark},
+    </if>
+       VERSION = VERSION + 1,
+       MOD_ID = #{loginId},
+       MOD_DT = CURRENT_TIMESTAMP
+  </set>
+   WHERE ORDER_NO = #{orderNo}
+     AND VERSION = #{version}
+</update>
+@case 결제 수단만
+orderNo = ORD0001
+version = 1
+payTypeCd = CASH
+loginId = user01
+@case 금액 · 비고
+orderNo = ORD0001
+version = 1
+totalAmt = 5000
+remark = 수량 변경
+loginId = user01
+@case 금액 0
+orderNo = ORD0001
+version = 1
+totalAmt = 0
+loginId = user01
+
+### 수정 일시로 락 | VERSION 칼럼이 없는 테이블은 조회 때 받은 MOD_DT 를 조건에 넣습니다. 한 번도 안 고친 행은 MOD_DT IS NULL
+<update id="updateItemByModDt">
+  UPDATE TB_ITEM
+     SET ITEM_NM = #{itemNm}
+       , PRICE = #{price}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ITEM_CD = #{itemCd}
+  <choose>
+    <when test="modDt != null">
+     AND MOD_DT = #{modDt}
+    </when>
+    <otherwise>
+     AND MOD_DT IS NULL
+    </otherwise>
+  </choose>
+</update>
+@case 처음 고침
+itemCd = ITEM001
+itemNm = 볼펜(검정)
+price = 1000
+loginId = user01
+@case 조회 때 수정 일시
+itemCd = ITEM001
+itemNm = 볼펜(검정)
+price = 1100
+modDt = 2026-12-01 09:30:00
+loginId = user01
+
+### 상태 전이 + VERSION 락 함께 | 배송 처리는 결제 완료에서만, 그리고 화면을 연 뒤 아무도 안 고쳤을 때만 됩니다
+<update id="updateOrderShip">
+  UPDATE TB_ORDER
+     SET ORDER_STAT_CD = 'SHIP'
+       , VERSION = VERSION + 1
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+     AND ORDER_STAT_CD = 'PAID'
+     AND VERSION = #{version}
+</update>
+@case 버전 1
+orderNo = ORD0001
+version = 1
+loginId = user01
+@case 버전 2
+orderNo = ORD0001
+version = 2
+loginId = user01
+
+### 삭제도 VERSION 조건으로 | 다른 사람이 고친 주문을 모르고 지우지 않게 삭제에도 VERSION 을 넣습니다
+<update id="deleteOrderByVersion">
+  UPDATE TB_ORDER
+     SET DEL_YN = 'Y'
+       , VERSION = VERSION + 1
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ORDER_NO = #{orderNo}
+     AND VERSION = #{version}
+     AND DEL_YN = 'N'
+</update>
+@case 버전 맞음
+orderNo = ORD0001
+version = 1
+loginId = user01
+@case 버전 다름(0건)
+orderNo = ORD0001
+version = 3
+loginId = user01
+
+## 논리 삭제
+### DEL_YN = 'Y' 로 논리 삭제 | 행을 지우지 않고 DEL_YN 만 바꿉니다. 이미 지운 글이면 0건
+<update id="deleteBoard">
+  UPDATE TB_BOARD
+     SET DEL_YN = 'Y'
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE BOARD_ID = #{boardId}
+     AND DEL_YN = 'N'
+</update>
+@case 글 1000
+boardId = 1000
+@case 글 1001
+boardId = 1001
+
+### 여러 건 논리 삭제 | 체크한 글만 지웁니다. 빈 리스트면 0건
+<update id="deleteBoardList">
+  UPDATE TB_BOARD
+     SET DEL_YN = 'Y'
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="boardIdList != null and boardIdList.size() > 0">
+     AND BOARD_ID IN
+    <foreach collection="boardIdList" item="boardId" open="(" separator="," close=")">
+      #{boardId}
+    </foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</update>
+@case 셋 체크
+boardIdList = [1000, 1001, 1002]
+@case 하나 체크
+boardIdList = [1000]
+@case 빈 리스트
+boardIdList = []
+
+### 논리 삭제 복구 | 지운 글을 DEL_YN = 'N' 으로 되살립니다. 지우지 않은 글이면 0건
+<update id="restoreBoard">
+  UPDATE TB_BOARD
+     SET DEL_YN = 'N'
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE BOARD_ID = #{boardId}
+     AND DEL_YN = 'Y'
+</update>
+@case 글 1000
+boardId = 1000
+@case 글 1002
+boardId = 1002
+
+### 조회에서 지운 글 빼기 | 목록은 늘 DEL_YN = 'N' 만, 관리자 화면에서 includeDelYn = Y 로 지운 글도 봅니다
+<select id="selectBoardList" resultType="map">
+  SELECT
+         BOARD_ID
+       , BOARD_TYPE_CD
+       , TITLE
+       , WRITER_ID
+       , VIEW_CNT
+       , DEL_YN
+       , REG_DT
+    FROM TB_BOARD
+   WHERE BOARD_TYPE_CD = #{boardTypeCd}
+  <if test='includeDelYn != "Y"'>
+     AND DEL_YN = 'N'
+  </if>
+   ORDER BY BOARD_ID DESC
+</select>
+@case 사용자 화면
+boardTypeCd = FREE
+@case 관리자 화면(지운 글 포함)
+boardTypeCd = FREE
+includeDelYn = Y
+
+### 본인 글만 삭제, 관리자는 모두 | 관리자가 아니면 WRITER_ID 조건이 붙어 남의 글은 0건입니다
+<update id="deleteMyBoard">
+  UPDATE TB_BOARD
+     SET DEL_YN = 'Y'
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE BOARD_ID = #{boardId}
+     AND DEL_YN = 'N'
+  <if test='adminYn != "Y"'>
+     AND WRITER_ID = #{loginId}
+  </if>
+</update>
+@case 일반 사용자
+boardId = 1000
+loginId = user01
+@case 관리자
+boardId = 1000
+loginId = admin01
+adminYn = Y
+
+### 글을 지우면 첨부도 논리 삭제 | 부모 글을 지울 때 같은 REF_TYPE · REF_ID 첨부를 함께 DEL_YN = 'Y' 로 바꿉니다
+<update id="deleteFileByRef">
+  UPDATE TB_FILE
+     SET DEL_YN = 'Y'
+   WHERE REF_TYPE = #{refType}
+     AND REF_ID = #{refId}
+     AND DEL_YN = 'N'
+</update>
+@case 게시글 첨부
+refType = BOARD
+refId = '1000'
+@case 주문 첨부
+refType = ORDER
+refId = ORD0001
+
+### 지운 지 오래된 행만 복구 막기 | 지운 뒤 기준 일시가 지난 글은 복구하지 않습니다(MOD_DT 가 기준 일시 뒤인 것만)
+<update id="restoreBoardInPeriod">
+  UPDATE TB_BOARD
+     SET DEL_YN = 'N'
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE BOARD_ID = #{boardId}
+     AND DEL_YN = 'Y'
+     AND MOD_DT <![CDATA[ >= ]]> #{baseDt}
+</update>
+@case 30일 안
+boardId = 1000
+baseDt = 2026-11-19 00:00:00
+@case 7일 안
+boardId = 1000
+baseDt = 2026-12-12 00:00:00
+
+## 물리 삭제
+### 키 하나로 DELETE | 복합 키는 키 칼럼을 모두 조건에 넣습니다
+<delete id="deleteUserRole">
+  DELETE FROM TB_USER_ROLE
+   WHERE USER_ID = #{userId}
+     AND ROLE_CD = #{roleCd}
+</delete>
+@case 관리자 권한 빼기
+userId = user01
+roleCd = ADMIN
+@case 일반 권한 빼기
+userId = user01
+roleCd = USER
+
+### 여러 키 DELETE (IN) | 체크한 권한만 지웁니다. 빈 리스트면 1 = 0 으로 0건
+<delete id="deleteUserRoleList">
+  DELETE FROM TB_USER_ROLE
+   WHERE USER_ID = #{userId}
+  <choose>
+    <when test="roleCdList != null and roleCdList.size() > 0">
+     AND ROLE_CD IN
+    <foreach collection="roleCdList" item="roleCd" open="(" separator="," close=")">
+      #{roleCd}
+    </foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</delete>
+@case 둘 체크
+userId = user01
+roleCdList = ADMIN,MANAGER
+@case 하나 체크
+userId = user01
+roleCdList = USER
+@case 빈 리스트
+userId = user01
+roleCdList = []
+
+### 복합 키 여러 행 DELETE (OR) | 키가 둘인 행 여러 개는 (키1 AND 키2) 를 OR 로 잇습니다. 빈 리스트면 0건
+<delete id="deleteOrderItemList">
+  DELETE FROM TB_ORDER_ITEM
+  <where>
+    <choose>
+      <when test="itemList != null and itemList.size() > 0">
+      <foreach collection="itemList" item="item" open="(" separator="OR" close=")">
+        (ORDER_NO = #{item.orderNo} AND ITEM_SEQ = #{item.itemSeq})
+      </foreach>
+      </when>
+      <otherwise>
+       1 = 0
+      </otherwise>
+    </choose>
+  </where>
+</delete>
+@case 두 행
+itemList = [{orderNo: ORD0001, itemSeq: 1}, {orderNo: ORD0001, itemSeq: 2}]
+@case 한 행
+itemList = [{orderNo: ORD0001, itemSeq: 1}]
+@case 빈 리스트
+itemList = []
+
+### 조건으로 DELETE | 그룹 코드는 꼭 넣고, 사용 여부는 넘어올 때만 조건에 붙입니다
+<delete id="deleteCodeByGroup">
+  DELETE FROM TB_CODE
+   WHERE GROUP_CD = #{groupCd}
+  <if test="useYn != null and useYn != ''">
+     AND USE_YN = #{useYn}
+  </if>
+</delete>
+@case 안 쓰는 코드만
+groupCd = ORDER_STAT
+useYn = N
+@case 그룹 전체
+groupCd = ORDER_STAT
+
+### 자식 먼저 DELETE | 주문을 지우기 전에 주문 상세부터 지웁니다(다음 예제가 부모)
+<delete id="deleteOrderItemByOrder">
+  DELETE FROM TB_ORDER_ITEM
+   WHERE ORDER_NO = #{orderNo}
+</delete>
+@case 상세 있는 주문
+orderNo = ORD0001
+@case 상세 없는 주문
+orderNo = ORD0002
+
+### 자식이 없을 때만 부모 DELETE | 상세가 남아 있으면 0건이라 자식 먼저 지웠는지 건수로 압니다
+<delete id="deleteOrderIfNoItem">
+  DELETE FROM TB_ORDER o
+   WHERE o.ORDER_NO = #{orderNo}
+     AND NOT EXISTS (SELECT 1
+                       FROM TB_ORDER_ITEM oi
+                      WHERE oi.ORDER_NO = o.ORDER_NO)
+</delete>
+@case 상세 남음(0건)
+orderNo = ORD0001
+@case 상세 없음
+orderNo = ORD0002
+
+### 조건에 맞는 부모의 자식 한꺼번에 DELETE | 고객의 취소 주문 상세를 서브쿼리 IN 으로 지웁니다
+<delete id="deleteCancelOrderItem">
+  DELETE FROM TB_ORDER_ITEM
+   WHERE ORDER_NO IN (SELECT ORDER_NO
+                        FROM TB_ORDER
+                       WHERE CUST_ID = #{custId}
+                         AND ORDER_STAT_CD = 'CANCEL')
+</delete>
+@case 고객 C001
+custId = C001
+@case 고객 C002
+custId = C002
+
+### 기준 일시 지난 이력 DELETE | 기준 일시보다 오래된 로그인 이력을 지웁니다. 부등호는 CDATA
+<delete id="deleteLoginHistBefore">
+  DELETE FROM TB_LOGIN_HIST
+   WHERE LOGIN_DT <![CDATA[ < ]]> #{baseDt}
+</delete>
+@case 1년 전
+baseDt = 2025-12-19 00:00:00
+@case 3개월 전
+baseDt = 2026-09-19 00:00:00
+
+### 보관 일수 지난 이력 DELETE | 보관 일수를 숫자로 받아 DB 현재 시각에서 뺍니다. 날짜 계산은 DB 별로 나눕니다
+<delete id="deleteLoginHistKeepDays">
+  DELETE FROM TB_LOGIN_HIST
+  <choose>
+    <when test="_databaseId == 'oracle'">
+   WHERE LOGIN_DT <![CDATA[ < ]]> CURRENT_TIMESTAMP - NUMTODSINTERVAL(#{keepDays}, 'DAY')
+    </when>
+    <when test="_databaseId == 'postgresql'">
+   WHERE LOGIN_DT <![CDATA[ < ]]> CURRENT_TIMESTAMP - #{keepDays} * INTERVAL '1 day'
+    </when>
+    <otherwise>
+   WHERE LOGIN_DT <![CDATA[ < ]]> DATE_SUB(CURRENT_TIMESTAMP, INTERVAL #{keepDays} DAY)
+    </otherwise>
+  </choose>
+</delete>
+@case 365일 보관
+keepDays = 365
+@case 90일 보관
+keepDays = 90
+
+### 실패 이력만 기간 지나면 DELETE | 성공 이력은 두고 실패(SUCCESS_YN = 'N')만 기준 일시 전 것을 지웁니다. 사용자를 주면 그 사용자만
+<delete id="deleteLoginFailHist">
+  DELETE FROM TB_LOGIN_HIST
+   WHERE SUCCESS_YN = 'N'
+     AND LOGIN_DT <![CDATA[ < ]]> #{baseDt}
+  <if test="userId != null and userId != ''">
+     AND USER_ID = #{userId}
+  </if>
+</delete>
+@case 전체 사용자
+baseDt = 2026-12-01 00:00:00
+@case 사용자 하나
+baseDt = 2026-12-01 00:00:00
+userId = user01
+
+### 논리 삭제된 첨부 정리 DELETE | 실제 파일을 지운 뒤, DEL_YN = 'Y' 이고 기준 일시 전에 올린 첨부 행을 지웁니다
+<delete id="deleteFileTrash">
+  DELETE FROM TB_FILE
+   WHERE DEL_YN = 'Y'
+     AND REG_DT <![CDATA[ <= ]]> #{baseDt}
+</delete>
+@case 한 달 전까지
+baseDt = 2026-11-19 00:00:00
+@case 어제까지
+baseDt = 2026-12-18 23:59:59
+
+### 다시 넣기 전 전체 DELETE | 권한을 통째로 바꿀 때 먼저 그 사용자 권한을 다 지우고 새 리스트를 INSERT 합니다
+<delete id="deleteUserRoleAll">
+  DELETE FROM TB_USER_ROLE
+   WHERE USER_ID = #{userId}
+</delete>
+@case 사용자 user01
+userId = user01
+@case 사용자 user02
+userId = user02
+
+## 신규 · 수정 나누기
+### 키 유무로 INSERT · UPDATE 나누기 | 저장 단추 하나로, 글 번호가 없으면 새 글 INSERT, 있으면 UPDATE 합니다
+<update id="saveBoard">
+  <choose>
+    <when test="boardId == null">
+  INSERT INTO TB_BOARD
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+    <if test="_databaseId != 'mysql'">
+     , BOARD_ID
+    </if>
+     , BOARD_TYPE_CD
+     , TITLE
+     , CONTENT
+     , WRITER_ID
+     , VIEW_CNT
+     , NOTICE_YN
+     , DEL_YN
+     , REG_DT
+  </trim>
+  <trim prefix="VALUES (" suffix=")" prefixOverrides=",">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+     , SEQ_BOARD.NEXTVAL
+      </when>
+      <when test="_databaseId == 'postgresql'">
+     , NEXTVAL('SEQ_BOARD')
+      </when>
+    </choose>
+     , #{boardTypeCd}
+     , #{title}
+     , #{content}
+     , #{loginId}
+     , 0
+     , 'N'
+     , 'N'
+     , CURRENT_TIMESTAMP
+  </trim>
+    </when>
+    <otherwise>
+  UPDATE TB_BOARD
+     SET TITLE = #{title}
+       , CONTENT = #{content}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE BOARD_ID = #{boardId}
+     AND WRITER_ID = #{loginId}
+    </otherwise>
+  </choose>
+</update>
+@case 새 글
+boardTypeCd = QNA
+title = 비밀번호 변경 문의
+content = 어디서 바꾸나요?
+loginId = user01
+@case 고친 글
+boardId = 1000
+boardTypeCd = QNA
+title = 비밀번호 변경 문의(해결)
+content = 내 정보에서 바꿨습니다
+loginId = user01
+
+### 행 상태 I · U · D 로 나누기 | 그리드 한 행의 rowStatus 가 I 면 INSERT, U 면 UPDATE, D 면 DELETE 합니다
+<update id="saveCodeRow">
+  <choose>
+    <when test='rowStatus == "I"'>
+  INSERT INTO TB_CODE (
+       GROUP_CD
+     , CODE
+     , CODE_NM
+     , SORT_ORD
+     , USE_YN
+  ) VALUES (
+       #{groupCd}
+     , #{code}
+     , #{codeNm}
+     , #{sortOrd}
+     , #{useYn}
+  )
+    </when>
+    <when test='rowStatus == "U"'>
+  UPDATE TB_CODE
+     SET CODE_NM = #{codeNm}
+       , SORT_ORD = #{sortOrd}
+       , USE_YN = #{useYn}
+   WHERE GROUP_CD = #{groupCd}
+     AND CODE = #{code}
+    </when>
+    <otherwise>
+  DELETE FROM TB_CODE
+   WHERE GROUP_CD = #{groupCd}
+     AND CODE = #{code}
+    </otherwise>
+  </choose>
+</update>
+@case 추가 행(I)
+rowStatus = I
+groupCd = ORDER_STAT
+code = PAID
+codeNm = 결제 완료
+sortOrd = 2
+useYn = Y
+@case 고친 행(U)
+rowStatus = U
+groupCd = ORDER_STAT
+code = REQ
+codeNm = 주문 접수
+sortOrd = 1
+useYn = Y
+@case 지운 행(D)
+rowStatus = D
+groupCd = ORDER_STAT
+code = REQ
+
+### 있으면 UPDATE 없으면 INSERT (Oracle) | MERGE 한 문장으로 코드를 저장합니다. 키로 USING 행을 만들어 ON 에서 비교합니다
+@db oracle
+<update id="mergeCode">
+  MERGE INTO TB_CODE t
+  USING (SELECT #{groupCd} AS GROUP_CD
+              , #{code} AS CODE
+           FROM DUAL) s
+     ON (t.GROUP_CD = s.GROUP_CD AND t.CODE = s.CODE)
+   WHEN MATCHED THEN
+        UPDATE
+           SET t.CODE_NM = #{codeNm}
+             , t.SORT_ORD = #{sortOrd}
+             , t.USE_YN = #{useYn}
+   WHEN NOT MATCHED THEN
+        INSERT (GROUP_CD, CODE, CODE_NM, SORT_ORD, USE_YN)
+        VALUES (s.GROUP_CD, s.CODE, #{codeNm}, #{sortOrd}, #{useYn})
+</update>
+@case 있는 코드(UPDATE)
+groupCd = ORDER_STAT
+code = REQ
+codeNm = 주문 접수
+sortOrd = 1
+useYn = Y
+@case 새 코드(INSERT)
+groupCd = ORDER_STAT
+code = SHIP
+codeNm = 배송 중
+sortOrd = 3
+useYn = Y
+
+### 있으면 UPDATE 없으면 INSERT (PostgreSQL) | ON CONFLICT (키) DO UPDATE 로 저장합니다. EXCLUDED 는 넣으려던 값입니다
+@db postgresql
+<update id="upsertCode">
+  INSERT INTO TB_CODE (
+       GROUP_CD
+     , CODE
+     , CODE_NM
+     , SORT_ORD
+     , USE_YN
+  ) VALUES (
+       #{groupCd}
+     , #{code}
+     , #{codeNm}
+     , #{sortOrd}
+     , #{useYn}
+  )
+  ON CONFLICT (GROUP_CD, CODE) DO UPDATE
+     SET CODE_NM = EXCLUDED.CODE_NM
+       , SORT_ORD = EXCLUDED.SORT_ORD
+       , USE_YN = EXCLUDED.USE_YN
+</update>
+@case 있는 코드(UPDATE)
+groupCd = ORDER_STAT
+code = REQ
+codeNm = 주문 접수
+sortOrd = 1
+useYn = Y
+@case 새 코드(INSERT)
+groupCd = ORDER_STAT
+code = SHIP
+codeNm = 배송 중
+sortOrd = 3
+useYn = Y
+
+### 있으면 UPDATE 없으면 INSERT (MySQL) | ON DUPLICATE KEY UPDATE 로 저장합니다. PK · UNIQUE 가 겹치면 UPDATE 가 됩니다
+@db mysql
+<update id="upsertCode">
+  INSERT INTO TB_CODE (
+       GROUP_CD
+     , CODE
+     , CODE_NM
+     , SORT_ORD
+     , USE_YN
+  ) VALUES (
+       #{groupCd}
+     , #{code}
+     , #{codeNm}
+     , #{sortOrd}
+     , #{useYn}
+  )
+  ON DUPLICATE KEY UPDATE
+       CODE_NM = #{codeNm}
+     , SORT_ORD = #{sortOrd}
+     , USE_YN = #{useYn}
+</update>
+@case 있는 코드(UPDATE)
+groupCd = ORDER_STAT
+code = REQ
+codeNm = 주문 접수
+sortOrd = 1
+useYn = Y
+@case 새 코드(INSERT)
+groupCd = ORDER_STAT
+code = SHIP
+codeNm = 배송 중
+sortOrd = 3
+useYn = Y
+
+### 수정은 바뀐 필드만, 신규는 기본값으로 | 상품 저장에서 신규는 사용 여부 기본 Y, 수정은 넘어온 필드만 SET 합니다
+<update id="saveItem">
+  <choose>
+    <when test='newYn == "Y"'>
+  INSERT INTO TB_ITEM (
+       ITEM_CD
+     , ITEM_NM
+     , ITEM_TYPE_CD
+     , PRICE
+     , STOCK_QTY
+     , USE_YN
+     , REG_ID
+     , REG_DT
+  ) VALUES (
+       #{itemCd}
+     , #{itemNm}
+     , #{itemTypeCd}
+     , #{price}
+     , 0
+     , 'Y'
+     , #{loginId}
+     , CURRENT_TIMESTAMP
+  )
+    </when>
+    <otherwise>
+  UPDATE TB_ITEM
+  <set>
+    <if test="itemNm != null and itemNm != ''">
+       ITEM_NM = #{itemNm},
+    </if>
+    <if test="price != null">
+       PRICE = #{price},
+    </if>
+       MOD_ID = #{loginId},
+       MOD_DT = CURRENT_TIMESTAMP
+  </set>
+   WHERE ITEM_CD = #{itemCd}
+    </otherwise>
+  </choose>
+</update>
+@case 신규
+newYn = Y
+itemCd = ITEM104
+itemNm = 지우개
+itemTypeCd = GOODS
+price = 500
+loginId = user01
+@case 수정(가격만)
+itemCd = ITEM001
+price = 1100
+loginId = user01
+
+## 재고 증감
+### 출고: 재고가 모자라면 0건 | STOCK_QTY = STOCK_QTY - 수량, 그리고 STOCK_QTY >= 수량 조건으로 마이너스 재고를 막습니다
+<update id="updateStockOut">
+  UPDATE TB_ITEM
+     SET STOCK_QTY = STOCK_QTY - #{qty}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ITEM_CD = #{itemCd}
+     AND STOCK_QTY <![CDATA[ >= ]]> #{qty}
+</update>
+@case 3개 출고
+itemCd = ITEM001
+qty = 3
+loginId = user01
+@case 재고보다 많음(0건)
+itemCd = ITEM001
+qty = 999
+loginId = user01
+
+### 입고: 재고 더하기 | 읽고 더해 쓰지 않고 STOCK_QTY = STOCK_QTY + 수량 한 문장으로 동시에 와도 맞게 합니다
+<update id="updateStockIn">
+  UPDATE TB_ITEM
+     SET STOCK_QTY = STOCK_QTY + #{qty}
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ITEM_CD = #{itemCd}
+</update>
+@case 10개 입고
+itemCd = ITEM001
+qty = 10
+loginId = user01
+@case 100개 입고
+itemCd = ITEM001
+qty = 100
+loginId = user01
+
+### 입출고 구분 하나로 choose | IN 이면 더하고 OUT 이면 빼면서 모자라면 0건, 그 밖의 구분은 1 = 0 으로 막습니다
+<update id="updateStock">
+  UPDATE TB_ITEM
+  <choose>
+    <when test="inOutCd == 'IN'">
+     SET STOCK_QTY = STOCK_QTY + #{qty}
+    </when>
+    <otherwise>
+     SET STOCK_QTY = STOCK_QTY - #{qty}
+    </otherwise>
+  </choose>
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ITEM_CD = #{itemCd}
+  <if test="inOutCd == 'OUT'">
+     AND STOCK_QTY <![CDATA[ >= ]]> #{qty}
+  </if>
+  <if test="inOutCd != 'IN' and inOutCd != 'OUT'">
+     AND 1 = 0
+  </if>
+</update>
+@case 입고
+itemCd = ITEM001
+inOutCd = IN
+qty = 5
+loginId = user01
+@case 출고
+itemCd = ITEM001
+inOutCd = OUT
+qty = 5
+loginId = user01
+@case 구분 없음(0건)
+itemCd = ITEM001
+qty = 5
+loginId = user01
+
+### 재고 이력 INSERT | 재고를 바꾼 뒤 입출고 이력을 남깁니다. 번호 키는 DB 별로, 날짜를 안 주면 DB 오늘 날짜
+<insert id="insertStockHist">
+  INSERT INTO TB_STOCK_HIST
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+    <if test="_databaseId != 'mysql'">
+     , HIST_ID
+    </if>
+     , ITEM_CD
+     , IN_OUT_CD
+     , QTY
+     , HIST_DT
+     , REG_ID
+     , REG_DT
+  </trim>
+  <trim prefix="VALUES (" suffix=")" prefixOverrides=",">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+     , SEQ_STOCK_HIST.NEXTVAL
+      </when>
+      <when test="_databaseId == 'postgresql'">
+     , NEXTVAL('SEQ_STOCK_HIST')
+      </when>
+    </choose>
+     , #{itemCd}
+     , #{inOutCd}
+     , #{qty}
+    <choose>
+      <when test="histDt != null">
+     , #{histDt}
+      </when>
+      <otherwise>
+     , CURRENT_DATE
+      </otherwise>
+    </choose>
+     , #{loginId}
+     , CURRENT_TIMESTAMP
+  </trim>
+</insert>
+@case 오늘 출고
+itemCd = ITEM001
+inOutCd = OUT
+qty = 3
+loginId = user01
+@case 지난 날짜 입고
+itemCd = ITEM001
+inOutCd = IN
+qty = 20
+histDt = 2026-12-01
+loginId = user01
+
+### 주문 상세 수량만큼 한꺼번에 차감 | 주문에 담긴 상품마다 상세 수량 합을 빼는 상관 서브쿼리 UPDATE 입니다
+<update id="updateStockByOrder">
+  UPDATE TB_ITEM i
+     SET STOCK_QTY = i.STOCK_QTY - (SELECT SUM(oi.QTY)
+                                      FROM TB_ORDER_ITEM oi
+                                     WHERE oi.ORDER_NO = #{orderNo}
+                                       AND oi.ITEM_CD = i.ITEM_CD)
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE i.ITEM_CD IN (SELECT ITEM_CD
+                         FROM TB_ORDER_ITEM
+                        WHERE ORDER_NO = #{orderNo})
+</update>
+@case 상세 있는 주문
+orderNo = ORD0001
+loginId = user01
+@case 상세 없는 주문(0건)
+orderNo = ORD0002
+loginId = user01
+
+### 주문 취소 때 재고 되돌리기 | 취소한 주문 상세 수량만큼 재고를 다시 더합니다. 상세 행 하나씩 넘길 때
+<update id="updateStockRestore">
+  UPDATE TB_ITEM
+     SET STOCK_QTY = STOCK_QTY + (SELECT oi.QTY
+                                    FROM TB_ORDER_ITEM oi
+                                   WHERE oi.ORDER_NO = #{orderNo}
+                                     AND oi.ITEM_SEQ = #{itemSeq})
+       , MOD_ID = #{loginId}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE ITEM_CD = (SELECT oi.ITEM_CD
+                      FROM TB_ORDER_ITEM oi
+                     WHERE oi.ORDER_NO = #{orderNo}
+                       AND oi.ITEM_SEQ = #{itemSeq})
+</update>
+@case 상세 1
+orderNo = ORD0001
+itemSeq = 1
+loginId = user01
+@case 없는 상세(0건)
+orderNo = ORD0001
+itemSeq = 9
+loginId = user01
+
+## 조회수
+### 조회수 + 1 | 상세 화면을 열 때 VIEW_CNT = VIEW_CNT + 1 한 문장으로 올립니다. 지운 글은 0건
+<update id="updateBoardViewCnt">
+  UPDATE TB_BOARD
+     SET VIEW_CNT = VIEW_CNT + 1
+   WHERE BOARD_ID = #{boardId}
+     AND DEL_YN = 'N'
+</update>
+@case 글 1000
+boardId = 1000
+@case 글 1001
+boardId = 1001
+
+### 조회수가 NULL 이어도 + 1 | 옛 데이터처럼 VIEW_CNT 가 NULL 이면 NULL + 1 은 NULL 이라 COALESCE 로 0 부터 셉니다
+<update id="updateBoardViewCntNullSafe">
+  UPDATE TB_BOARD
+     SET VIEW_CNT = COALESCE(VIEW_CNT, 0) + 1
+   WHERE BOARD_ID = #{boardId}
+</update>
+@case 글 1000
+boardId = 1000
+@case 글 1002
+boardId = 1002
+
+### 본인 글은 조회수 안 올리기 | 로그인 사용자가 글쓴이면 0건, 로그인 안 했으면 늘 올립니다
+<update id="updateBoardViewCntNotMine">
+  UPDATE TB_BOARD
+     SET VIEW_CNT = VIEW_CNT + 1
+   WHERE BOARD_ID = #{boardId}
+     AND DEL_YN = 'N'
+  <if test="loginId != null and loginId != ''">
+     AND WRITER_ID <![CDATA[ <> ]]> #{loginId}
+  </if>
+</update>
+@case 로그인 사용자
+boardId = 1000
+loginId = user01
+@case 로그인 안 함
+boardId = 1000
+
+## 정렬 순서
+### 위 · 아래 한 칸 맞바꾸기 | 두 행의 SORT_ORD 를 CASE 한 문장으로 서로 바꿉니다
+<update id="updateCodeSortSwap">
+  UPDATE TB_CODE
+     SET SORT_ORD = CASE WHEN CODE = #{code} THEN #{targetSortOrd}
+                         ELSE #{sortOrd}
+                    END
+   WHERE GROUP_CD = #{groupCd}
+     AND CODE IN (#{code}, #{targetCode})
+</update>
+@case 한 칸 위로
+groupCd = ORDER_STAT
+code = PAID
+sortOrd = 2
+targetCode = REQ
+targetSortOrd = 1
+@case 한 칸 아래로
+groupCd = ORDER_STAT
+code = PAID
+sortOrd = 2
+targetCode = SHIP
+targetSortOrd = 3
+
+### 끌어서 옮길 때 사이 행 밀기 | 위로 옮기면 사이 행을 + 1, 아래로 옮기면 - 1 합니다. 옮긴 행 자신은 다음에 따로 넣습니다
+<update id="updateCodeSortShift">
+  UPDATE TB_CODE
+  <choose>
+    <when test="newSortOrd lt oldSortOrd">
+     SET SORT_ORD = SORT_ORD + 1
+   WHERE GROUP_CD = #{groupCd}
+     AND SORT_ORD <![CDATA[ >= ]]> #{newSortOrd}
+     AND SORT_ORD <![CDATA[ < ]]> #{oldSortOrd}
+    </when>
+    <otherwise>
+     SET SORT_ORD = SORT_ORD - 1
+   WHERE GROUP_CD = #{groupCd}
+     AND SORT_ORD <![CDATA[ > ]]> #{oldSortOrd}
+     AND SORT_ORD <![CDATA[ <= ]]> #{newSortOrd}
+    </otherwise>
+  </choose>
+</update>
+@case 5번째를 2번째로
+groupCd = ORDER_STAT
+oldSortOrd = 5
+newSortOrd = 2
+@case 2번째를 5번째로
+groupCd = ORDER_STAT
+oldSortOrd = 2
+newSortOrd = 5
+
+### 화면 순서대로 한 번에 다시 매기기 | 끌어 놓은 코드 리스트 순서대로 1, 2, 3 … 을 CASE 로 넣습니다. 빈 리스트면 0건
+<update id="updateCodeSortAll">
+  UPDATE TB_CODE
+  <choose>
+    <when test="codeList != null and codeList.size() > 0">
+     SET SORT_ORD = CASE CODE
+    <foreach collection="codeList" item="code" index="idx" separator=" ">
+                    WHEN #{code} THEN #{idx} + 1
+    </foreach>
+                    END
+   WHERE GROUP_CD = #{groupCd}
+     AND CODE IN
+    <foreach collection="codeList" item="code" open="(" separator="," close=")">
+      #{code}
+    </foreach>
+    </when>
+    <otherwise>
+     SET SORT_ORD = SORT_ORD
+   WHERE 1 = 0
+    </otherwise>
+  </choose>
+</update>
+@case 셋 순서
+groupCd = ORDER_STAT
+codeList = SHIP,REQ,PAID
+@case 둘 순서
+groupCd = ORDER_STAT
+codeList = PAID,REQ
+@case 빈 리스트
+groupCd = ORDER_STAT
+codeList = []
+
+### 맨 뒤 순서로 INSERT | 새 코드는 그룹 안 가장 큰 SORT_ORD + 1 로 넣고, 그룹이 비었으면 1 입니다
+<insert id="insertCodeLast">
+  INSERT INTO TB_CODE (
+       GROUP_CD
+     , CODE
+     , CODE_NM
+     , SORT_ORD
+     , USE_YN
+  )
+  SELECT
+         #{groupCd}
+       , #{code}
+       , #{codeNm}
+       , COALESCE(MAX(SORT_ORD), 0) + 1
+       , 'Y'
+    FROM TB_CODE
+   WHERE GROUP_CD = #{groupCd}
+</insert>
+@case 있는 그룹
+groupCd = ORDER_STAT
+code = DONE
+codeNm = 완료
+@case 빈 그룹
+groupCd = PAY_TYPE
+code = CARD
+codeNm = 카드
+
+### 지운 행 뒤 순서 당기기 | 한 행을 지운 뒤 그 뒤 행들의 SORT_ORD 를 - 1 해 빈 번호를 없앱니다
+<update id="updateCodeSortPull">
+  UPDATE TB_CODE
+     SET SORT_ORD = SORT_ORD - 1
+   WHERE GROUP_CD = #{groupCd}
+     AND SORT_ORD <![CDATA[ > ]]> #{deletedSortOrd}
+</update>
+@case 2번째 지움
+groupCd = ORDER_STAT
+deletedSortOrd = 2
+@case 첫 번째 지움
+groupCd = ORDER_STAT
+deletedSortOrd = 1
+
+## 파일 첨부 연결
+### 먼저 올린 첨부를 글에 연결 | 글 저장 전에 올린 첨부(REF_ID 없음)를 저장 뒤 글 번호로 이어 줍니다. 빈 리스트면 0건
+<update id="updateFileRef">
+  UPDATE TB_FILE
+     SET REF_TYPE = #{refType}
+       , REF_ID = #{refId}
+   WHERE REF_ID IS NULL
+     AND DEL_YN = 'N'
+  <choose>
+    <when test="fileIdList != null and fileIdList.size() > 0">
+     AND FILE_ID IN
+    <foreach collection="fileIdList" item="fileId" open="(" separator="," close=")">
+      #{fileId}
+    </foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</update>
+@case 첨부 둘
+refType = BOARD
+refId = '1000'
+fileIdList = [1000, 1001]
+@case 첨부 하나
+refType = BOARD
+refId = '1000'
+fileIdList = [1000]
+@case 첨부 없음
+refType = BOARD
+refId = '1000'
+fileIdList = []
+
+### 화면에서 뺀 첨부만 끊기 | 수정 화면에 남긴 첨부 리스트 밖의 것은 DEL_YN = 'Y' 로 바꿉니다. 남긴 게 없으면 그 글 첨부를 모두
+<update id="deleteFileNotIn">
+  UPDATE TB_FILE
+     SET DEL_YN = 'Y'
+   WHERE REF_TYPE = #{refType}
+     AND REF_ID = #{refId}
+     AND DEL_YN = 'N'
+  <if test="keepFileIdList != null and keepFileIdList.size() > 0">
+     AND FILE_ID NOT IN
+    <foreach collection="keepFileIdList" item="fileId" open="(" separator="," close=")">
+      #{fileId}
+    </foreach>
+  </if>
+</update>
+@case 하나만 남김
+refType = BOARD
+refId = '1000'
+keepFileIdList = [1000]
+@case 둘 남김
+refType = BOARD
+refId = '1000'
+keepFileIdList = [1000, 1001]
+@case 다 뺌
+refType = BOARD
+refId = '1000'
+keepFileIdList = []
+
+### 첨부 등록 INSERT | 파일을 올릴 때 한 건씩 넣습니다. 글을 아직 안 만들었으면 REF_ID 는 NULL 로 두고 나중에 연결
+<insert id="insertFile">
+  INSERT INTO TB_FILE
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+    <if test="_databaseId != 'mysql'">
+     , FILE_ID
+    </if>
+     , REF_TYPE
+     , REF_ID
+     , FILE_NM
+     , FILE_SIZE
+     , DEL_YN
+     , REG_DT
+  </trim>
+  <trim prefix="VALUES (" suffix=")" prefixOverrides=",">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+     , SEQ_FILE.NEXTVAL
+      </when>
+      <when test="_databaseId == 'postgresql'">
+     , NEXTVAL('SEQ_FILE')
+      </when>
+    </choose>
+     , #{refType}
+     , #{refId}
+     , #{fileNm}
+     , #{fileSize}
+     , 'N'
+     , CURRENT_TIMESTAMP
+  </trim>
+</insert>
+@case 글에 바로 붙임
+refType = BOARD
+refId = '1000'
+fileNm = 회의록.docx
+fileSize = 20480
+@case 글 저장 전(REF_ID 없음)
+refType = BOARD
+fileNm = 견적서.pdf
+fileSize = 102400
+
+### 첨부를 다른 글로 복사 | 글을 복사할 때 원본 글의 첨부 행을 새 REF_ID 로 INSERT … SELECT 합니다. 지운 첨부는 빼고
+<insert id="copyFileToRef">
+  INSERT INTO TB_FILE
+  <trim prefix="(" suffix=")" prefixOverrides=",">
+    <if test="_databaseId != 'mysql'">
+     , FILE_ID
+    </if>
+     , REF_TYPE
+     , REF_ID
+     , FILE_NM
+     , FILE_SIZE
+     , DEL_YN
+     , REG_DT
+  </trim>
+  SELECT
+  <trim prefixOverrides=",">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+       , SEQ_FILE.NEXTVAL
+      </when>
+      <when test="_databaseId == 'postgresql'">
+       , NEXTVAL('SEQ_FILE')
+      </when>
+    </choose>
+       , REF_TYPE
+       , #{newRefId}
+       , FILE_NM
+       , FILE_SIZE
+       , 'N'
+       , CURRENT_TIMESTAMP
+  </trim>
+    FROM TB_FILE
+   WHERE REF_TYPE = #{refType}
+     AND REF_ID = #{refId}
+     AND DEL_YN = 'N'
+</insert>
+@case 게시글 복사
+refType = BOARD
+refId = '1000'
+newRefId = '1005'
+@case 주문 복사
+refType = ORDER
+refId = ORD0001
+newRefId = ORD0005
+
+### 첨부 다른 글로 옮기기 | 임시 글에 붙인 첨부를 실제 글 번호로 REF_ID 만 바꿉니다
+<update id="updateFileMoveRef">
+  UPDATE TB_FILE
+     SET REF_ID = #{newRefId}
+   WHERE REF_TYPE = #{refType}
+     AND REF_ID = #{refId}
+     AND DEL_YN = 'N'
+</update>
+@case 임시 글에서
+refType = BOARD
+refId = TMP-user01
+newRefId = '1000'
+@case 다른 글에서
+refType = BOARD
+refId = '1001'
+newRefId = '1000'

@@ -1,0 +1,398 @@
+## split · join
+### split(",") 기본
+> 쉼표로 나눠 String[] 로 받습니다. 구분자가 없으면 원래 값 하나짜리 배열이고, 앞뒤 공백은 그대로 남습니다.
+@결과 result, count
+--- 코드
+String[] result = v.split(",");
+int count = result.length;
+--- 값
+a,b,c
+A001,B002
+abc
+" a , b "
+null
+
+### split(",") 끝 빈 값이 사라지는 함정
+> split(",") 은 끝의 빈 값을 버려 "a,b,," 가 두 개가 됩니다. split(",", -1) 은 끝 빈 값까지 남겨 네 개입니다. CSV 칼럼 수를 맞출 때는 -1 을 씁니다.
+@결과 basic, keep
+--- 코드
+String[] basic = v.split(",");
+String[] keep = v.split(",", -1);
+--- 값
+a,b,,
+a,b,c
+a,,b
+",,,"
+""
+
+### split 연속 구분자 "a,,b"
+> 가운데 연속 구분자는 빈 문자열 "" 하나로 남습니다. 끝 빈 값만 버려집니다.
+@결과 result, count
+--- 코드
+String[] result = v.split(",");
+int count = result.length;
+--- 값
+a,,b
+a,,,b
+a,,b,,
+
+### split 앞 구분자 ",a"
+> 맨 앞 구분자는 앞에 빈 문자열 "" 하나를 만듭니다. 끝과 달리 앞의 빈 값은 버려지지 않습니다.
+--- 코드
+String[] result = v.split(",");
+--- 값
+",a"
+",,a"
+",a,"
+a
+
+### split 빈 문자열은 length 1
+> 빈 문자열 "" 을 나누면 빈 배열이 아니라 [""] 하나짜리라 length 가 1 입니다. 반대로 ",,," 처럼 구분자만 있으면 다 끝 빈 값이라 length 0 입니다.
+@결과 result, count
+--- 코드
+String[] result = v.split(",");
+int count = result.length;
+--- 값
+""
+",,,"
+" "
+a
+
+### null split NPE 막기
+> null 에 split 을 부르면 NullPointerException 이 납니다. null · 빈 값은 빈 배열로 돌려 length 0 이 되게 합니다.
+@결과 result, count
+--- 코드
+String[] result = (v == null || v.isBlank()) ? new String[0] : v.split(",");
+int count = result.length;
+--- 값
+a,b
+""
+"  "
+null
+
+### split("|") 정규식 함정
+> split 의 아규먼트는 정규식이라 "|" 는 「빈 것 또는 빈 것」이 되어 한 문자씩 쪼개집니다.
+--- 코드
+String[] result = v.split("|");
+--- 값
+A|B|C
+10|20
+""
+
+### split("\\|") 파이프로 나누기
+> 정규식 특수문자 | 는 \\| 로 이스케이프합니다. 끝 빈 값은 똑같이 버려집니다.
+--- 코드
+String[] result = v.split("\\|");
+--- 값
+A|B|C
+10|20|
+||A
+""
+
+### split(".") 정규식 함정
+> "." 은 아무 문자 하나라 모든 문자가 구분자가 되고, 끝 빈 값이 다 버려져 빈 배열이 됩니다. 점으로 나눌 때는 "\\." 입니다.
+@결과 dot, escaped
+--- 코드
+String[] dot = v.split(".");
+String[] escaped = v.split("\\.");
+--- 값
+192.168.0.1
+report.final.xlsx
+1.5
+abc
+
+### Pattern.quote 구분자 그대로 쓰기
+> 구분자를 파라미터로 받을 때 Pattern.quote 로 감싸면 | . $ * 같은 특수문자도 문자 그대로 나눕니다. 빈 구분자는 한 문자씩 나눕니다.
+@입력 String v, String sep
+--- 코드
+String[] result = v.split(java.util.regex.Pattern.quote(sep));
+--- 값
+A|B|C | |
+1.5.3 | .
+a$b$c | $
+a**b | **
+abc | ""
+a,b | null
+
+### split("\\s+") 공백 여러 개
+> 공백 · 탭이 여러 개여도 하나의 구분자로 봅니다. 하지만 앞에 공백이 있으면 맨 앞에 빈 문자열 "" 이 생깁니다.
+--- 코드
+String[] result = v.split("\\s+");
+--- 값
+a b  c
+"a\tb\nc"
+"  a b"
+"a b  "
+""
+
+### trim 후 split("\\s+")
+> trim 을 먼저 하면 앞 빈 값이 생기지 않습니다. 그래도 공백만 있는 값은 [""] 하나가 되니 isBlank 를 먼저 봅니다.
+@결과 result, count
+--- 코드
+String[] result = v.isBlank() ? new String[0] : v.trim().split("\\s+");
+int count = result.length;
+--- 값
+"  a  b   c "
+a
+"   "
+""
+
+### split 후 trim (" a , b ")
+> 쉼표로 나눈 뒤 각 값의 앞뒤 공백을 뗍니다. 빈 칼럼은 "" 로 남습니다.
+--- 코드
+String[] result = Arrays.stream(v.split(",", -1)).map(String::trim).toArray(String[]::new);
+--- 값
+" a , b "
+"A001 ,  B002,C003 "
+"a, ,b"
+""
+
+### split("\\s*,\\s*") 정규식으로 trim
+> 구분자 앞뒤 공백까지 정규식에 넣어 한 번에 나눕니다. 맨 앞 · 맨 끝 공백은 남으니 v.trim() 을 먼저 합니다.
+--- 코드
+String[] result = v.trim().split("\\s*,\\s*");
+--- 값
+" a , b "
+"a,b ,  c"
+a
+""
+
+### filter 로 빈 값 빼기
+> 나눈 뒤 공백만 있거나 빈 값을 빼고 List 로 받습니다. 빈 문자열은 빈 목록 [] 이 됩니다.
+--- 코드
+List<String> result = Arrays.stream(v.split(","))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .collect(Collectors.toList());
+--- 값
+"a,,b, ,c"
+",a,"
+",,,"
+""
+
+### split("=", 2) 앞에서 한 번만 나누기
+> limit 2 는 처음 = 에서만 나눠 값에 = 가 있어도 붙어 있습니다. = 가 없으면 하나짜리 배열이라 [1] 을 꺼내면 예외입니다.
+@결과 result, count
+--- 코드
+String[] result = v.split("=", 2);
+int count = result.length;
+--- 값
+key=value=x
+token=abc==
+=value
+key=
+key
+
+### split 후 [1] 꺼낼 때 길이 검사
+> = 가 없거나 값이 비면 기본값 "" 을 씁니다. 길이 검사 없이 [1] 을 꺼내면 ArrayIndexOutOfBoundsException 입니다.
+@결과 key, value
+--- 코드
+String[] kv = v.split("=", 2);
+String key = kv[0].trim();
+String value = kv.length > 1 ? kv[1].trim() : "";
+--- 값
+userName = 홍길동
+key=
+key
+"  =v"
+
+### split("\\R") 줄바꿈 나누기
+> \\R 은 \r\n · \n · \r 을 모두 줄바꿈으로 봅니다. 윈도우 파일과 리눅스 파일을 같은 코드로 나눌 수 있습니다. 끝 줄바꿈은 버려집니다.
+@결과 result, count
+--- 코드
+String[] result = v.split("\\R");
+int count = result.length;
+--- 값
+"a\r\nb\nc"
+"a\rb"
+"a\n\nb\n"
+one line
+
+### split("[,;\\s]+") 구분자 여러 개
+> 대괄호 안에 넣은 문자는 모두 구분자입니다. 쉼표 · 세미콜론 · 공백이 섞여 와도 한 번에 나눕니다.
+--- 코드
+String[] result = v.split("[,;\\s]+");
+--- 값
+a,b;c
+"a, b; c"
+a;;b
+abc
+
+### split 후 숫자 List 로 바꾸기
+> 나눈 값을 Integer 로 바꿉니다. 빈 칼럼이나 숫자 아닌 값이 있으면 NumberFormatException 이 나니 trim · 빈 값 빼기를 먼저 합니다.
+--- 코드
+List<Integer> result = Arrays.stream(v.split(","))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .map(Integer::valueOf)
+        .collect(Collectors.toList());
+--- 값
+"1, 2, 3"
+"10,,20,"
+1,a,3
+""
+
+### String.join(",", list)
+> 목록을 쉼표로 이어 붙입니다. 하나짜리면 구분자 없이 그대로, 빈 값은 빈 자리로 남습니다.
+--- 코드
+List<String> list = Arrays.asList(v.split(" "));
+String result = String.join(",", list);
+--- 값
+A B C
+A
+"A  B"
+
+### Collectors.joining(", ", "[", "]")
+> 구분자 · 앞 · 뒤 문자를 한 번에 줍니다. 빈 목록이어도 앞뒤 문자 "[]" 는 붙습니다.
+--- 코드
+String result = Arrays.stream(v.split(","))
+        .filter(s -> !s.isBlank())
+        .collect(Collectors.joining(", ", "[", "]"));
+--- 값
+A,B,C
+A
+",,"
+
+### null 이 섞인 join 은 "null" 문자열
+> String.join 은 null 원소를 문자열 "null" 로 붙입니다. 화면 · SQL 에 "A,null,B" 가 그대로 나가는 함정입니다.
+--- 코드
+String result = String.join(",", Arrays.asList("A", v, "B"));
+--- 값
+X
+""
+null
+
+### filter(Objects::nonNull) null 빼고 join
+> null 과 빈 값을 빼고 이어 붙입니다. 가운데 값이 null 이어도 "A,B" 가 됩니다.
+--- 코드
+String result = Stream.of("A", v, "B")
+        .filter(Objects::nonNull)
+        .filter(s -> !s.isBlank())
+        .collect(Collectors.joining(","));
+--- 값
+X
+""
+"  "
+null
+
+### 빈 목록 join 은 ""
+> 빈 목록을 이어 붙이면 예외 없이 빈 문자열 "" 입니다. 원소 하나면 구분자가 붙지 않습니다.
+--- 코드
+List<String> list = new ArrayList<>();
+for (String s : v.split(",")) {
+    if (!s.isBlank()) {
+        list.add(s.trim());
+    }
+}
+String result = String.join(" / ", list);
+--- 값
+""
+",,"
+A
+A,B
+
+### LinkedHashSet 중복 제거 후 join
+> LinkedHashSet 에 넣으면 처음 나온 순서를 지키며 중복을 뺍니다. 대소문자가 다르면 다른 값입니다.
+--- 코드
+Set<String> set = new LinkedHashSet<>(Arrays.asList(v.split(",")));
+String result = String.join(",", set);
+--- 값
+B,A,B,C,A
+a,A,a
+A
+""
+
+### sorted 정렬 후 join (문자열 정렬 함정)
+> 문자열로 정렬하면 "10" 이 "2" 보다 앞에 옵니다. 숫자 순서가 필요하면 Integer 로 바꿔 정렬합니다.
+@결과 text, number
+--- 코드
+String text = Arrays.stream(v.split(",")).sorted().collect(Collectors.joining(","));
+String number = Arrays.stream(v.split(",")).map(Integer::valueOf).sorted().map(String::valueOf).collect(Collectors.joining(","));
+--- 값
+10,9,2,1
+3,1,2
+-1,10,-20
+a,1
+
+### 따옴표로 감싸 join (SQL IN 절)
+> 'A','B' 처럼 감싸 IN 절에 넣습니다. 값 안의 ' 는 '' 로 바꾸고 빈 값은 뺍니다. 사용자 입력은 이 방식보다 바인드 파라미터가 안전합니다.
+--- 코드
+String result = Arrays.stream(v.split(","))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .map(s -> "'" + s.replace("'", "''") + "'")
+        .collect(Collectors.joining(","));
+--- 값
+A001,B002,C003
+" A , B "
+O'Brien,Kim
+""
+
+### 한 줄 CSV 따옴표 안 쉼표 함정
+> "Kim, Jr" 처럼 따옴표 안에 쉼표가 있으면 split(",") 이 그 안까지 나눠 칼럼 수가 틀어집니다.
+@결과 result, count
+--- 코드
+String[] result = v.split(",", -1);
+int count = result.length;
+--- 값
+"\"Kim, Jr\",30,Seoul"
+"a,b,c"
+"\"\",x"
+
+### 한 줄 CSV 따옴표 처리해 나누기
+> 따옴표 안의 쉼표는 값으로 두고, "" 는 따옴표 하나로 바꿉니다. 빈 칼럼과 끝 빈 칼럼도 남깁니다.
+--- 코드
+List<String> result = new ArrayList<>();
+StringBuilder cur = new StringBuilder();
+boolean quoted = false;
+for (int i = 0; i < v.length(); i++) {
+    char c = v.charAt(i);
+    if (quoted && c == '"' && i + 1 < v.length() && v.charAt(i + 1) == '"') {
+        cur.append('"');
+        i++;
+    } else if (c == '"') {
+        quoted = !quoted;
+    } else if (c == ',' && !quoted) {
+        result.add(cur.toString());
+        cur.setLength(0);
+    } else {
+        cur.append(c);
+    }
+}
+result.add(cur.toString());
+--- 값
+"\"Kim, Jr\",30,Seoul"
+"a,,c,"
+"\"say \"\"hi\"\"\",1"
+""
+
+### "a=1;b=2" 문자열을 Map 으로
+> ; 로 나누고 = 에서 한 번만 나눠 LinkedHashMap 에 넣습니다. = 가 없는 조각은 값 "" 로, 같은 키는 뒤 값이 이깁니다.
+--- 코드
+Map<String, String> result = new LinkedHashMap<>();
+for (String pair : v.split(";")) {
+    if (pair.isBlank()) {
+        continue;
+    }
+    String[] kv = pair.split("=", 2);
+    result.put(kv[0].trim(), kv.length > 1 ? kv[1].trim() : "");
+}
+--- 값
+a=1;b=2
+"a = 1 ; b = 2 ;"
+a=1;a=3
+flag;x=
+""
+
+### StringTokenizer 빈 값 건너뜀
+> StringTokenizer 는 빈 값을 건너뛰어 "a,,b" 를 2개로 셉니다. split 과 개수가 다르니 칼럼 위치가 중요한 곳에는 split(",", -1) 을 씁니다.
+@결과 tokens, splitCount
+--- 코드
+StringTokenizer st = new StringTokenizer(v, ",");
+int tokens = st.countTokens();
+int splitCount = v.split(",", -1).length;
+--- 값
+a,,b
+a,b,c
+",a,"
+""

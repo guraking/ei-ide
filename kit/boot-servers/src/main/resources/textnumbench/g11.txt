@@ -1,0 +1,349 @@
+## StringBuilder · 텍스트 블록
+### append 이어 붙이기
+> StringBuilder 에 값을 차례로 붙입니다. 널을 append 하면 예외 없이 "null" 문자열이 붙습니다.
+@입력 String userName, Integer qty
+--- 코드
+String result = new StringBuilder().append("주문자=").append(userName).append(", 수량=").append(qty).toString();
+--- 값
+홍길동 | 3
+"" | 0
+null | null
+"  " | -1
+
+### insert 앞 · 가운데에 넣기
+> insert(위치, 값) 으로 원하는 자리에 넣습니다. 위치가 길이보다 크거나 음수면 StringIndexOutOfBoundsException 이 납니다.
+@입력 String partNo, int pos
+--- 코드
+String result = new StringBuilder(partNo).insert(pos, "-").toString();
+--- 값
+AB100 | 2
+AB100 | 0
+AB100 | 5
+AB100 | 6
+"" | 0
+AB100 | -1
+
+### reverse 뒤집기
+> 문자열을 거꾸로 뒤집습니다. 한글도 한 문자씩 정상으로 뒤집히고, 이모지 같은 서로게이트 쌍도 깨지지 않습니다.
+@입력 String v
+--- 코드
+String result = new StringBuilder(v).reverse().toString();
+--- 값
+ABC123
+홍길동
+가나다 라마
+""
+"a😀b"
+12321
+
+### reverse 로 회문 확인
+> 뒤집은 문자열과 같은지 비교해 회문(앞뒤가 같은 문자열)을 찾습니다. 대소문자 · 공백까지 같아야 true 입니다.
+@입력 String v
+--- 코드
+boolean result = v.equals(new StringBuilder(v).reverse().toString());
+--- 값
+level
+Level
+기러기
+토마토 마토
+""
+
+### deleteCharAt 마지막 쉼표 지우기
+> 반복문에서 값마다 쉼표를 붙인 뒤 마지막 쉼표 하나를 지웁니다. 값이 하나도 없으면 길이가 0 이라 지우기 전에 확인해야 합니다(안 하면 StringIndexOutOfBoundsException).
+@입력 String csv
+--- 코드
+StringBuilder sb = new StringBuilder();
+for (String part : csv.split(",")) {
+  if (!part.isBlank()) {
+    sb.append(part.trim()).append(",");
+  }
+}
+if (sb.length() > 0) {
+  sb.deleteCharAt(sb.length() - 1);
+}
+String result = sb.toString();
+--- 값
+A,B,C
+" A , B ,C "
+A,,B,
+""
+",,,"
+단일값
+
+### 구분자 앞에 붙이기 (첫 값만 빼고)
+> 첫 값이 아닐 때만 구분자를 먼저 붙이는 방법입니다. 지우는 단계가 없어 값이 0개 · 1개여도 안전합니다.
+@입력 String csv
+--- 코드
+StringBuilder sb = new StringBuilder();
+for (String part : csv.split(",")) {
+  if (sb.length() > 0) {
+    sb.append(" / ");
+  }
+  sb.append(part);
+}
+String result = sb.toString();
+--- 값
+A,B,C
+A
+""
+A,,C
+"A,B,"
+
+### setLength 비우기 · 자르기
+> setLength(0) 은 내용을 비우고 다시 씁니다. 지금 길이보다 작게 주면 뒤가 잘리고, 크게 주면 눈에 안 보이는 '\u0000' 문자가 채워지는 함정이 있습니다(여기서는 @ 로 바꿔 보임). 음수는 StringIndexOutOfBoundsException 입니다.
+@입력 String v, int len
+@결과 result, resultLength
+--- 코드
+StringBuilder sb = new StringBuilder(v);
+sb.setLength(len);
+String result = sb.toString().replace('\u0000', '@');
+int resultLength = sb.length();
+--- 값
+ABCDEF | 3
+ABCDEF | 0
+ABC | 5
+"" | 2
+ABC | -1
+
+### replace 구간 바꾸기 · 마스킹
+> StringBuilder.replace(시작, 끝, 문자열) 은 String.replace 와 달리 위치 구간을 바꿉니다. 전화번호 가운데 4자리를 **** 로 가립니다. 끝 위치가 길이를 넘으면 끝까지만 바꿔 "010-12" 는 "010-****" 가 되고, 시작 위치보다 짧으면 StringIndexOutOfBoundsException 이 납니다.
+@입력 String phone
+--- 코드
+String result = new StringBuilder(phone).replace(4, 8, "****").toString();
+--- 값
+010-1234-5678
+01012345678
+010-12
+""
+
+### 카드 번호 뒤 4자리만 보이기
+> 마지막 4자리 앞은 모두 * 로 바꿉니다. 하이픈은 남깁니다. 4자리보다 짧으면 그대로 둡니다.
+@입력 String cardNo
+--- 코드
+StringBuilder sb = new StringBuilder(cardNo);
+for (int i = 0; i < sb.length() - 4; i++) {
+  if (Character.isDigit(sb.charAt(i))) {
+    sb.setCharAt(i, '*');
+  }
+}
+String result = sb.toString();
+--- 값
+1234-5678-9012-3456
+1234567890123456
+123
+""
+
+### String.repeat 반복 (JDK 11)
+> 같은 문자열을 n 번 이어 붙입니다. 0 이면 빈 문자열, 음수면 IllegalArgumentException 입니다. StringBuilder.repeat 는 JDK 21 부터라 쓰지 않습니다.
+@입력 String v, int count
+--- 코드
+String result = v.repeat(count);
+--- 값
+- | 10
+ab | 3
+가 | 2
+x | 0
+"" | 5
+x | -1
+
+### repeat 로 자리 채우기 · 구분선
+> 부족한 길이만큼 repeat 로 0 을 채워 고정 길이를 맞춥니다. 이미 길면 Math.max 로 0 번 반복해 그대로 둡니다.
+@입력 String code, int width
+--- 코드
+String result = "0".repeat(Math.max(0, width - code.length())) + code;
+--- 값
+42 | 6
+123456 | 6
+1234567 | 6
+"" | 3
+A1 | 0
+
+### 큰 문자열은 + 대신 StringBuilder
+> 반복문 안에서 + 로 붙이면 매번 새 문자열을 만들어 느립니다. StringBuilder 하나에 붙이면 같은 결과를 훨씬 빠르게 만듭니다.
+@입력 int count
+@결과 result, resultLength
+--- 코드
+StringBuilder sb = new StringBuilder();
+for (int i = 1; i <= count; i++) {
+  sb.append("ROW").append(i).append(';');
+}
+String result = sb.length() > 30 ? sb.substring(0, 30) + "..." : sb.toString();
+int resultLength = sb.length();
+--- 값
+3
+0
+10000
+-5
+
+### StringBuilder equals 함정
+> StringBuilder 는 equals 를 따로 정의하지 않아 내용이 같아도 false 입니다. toString() 으로 바꿔 비교하거나 JDK 11 의 compareTo 로 0 인지 봅니다. contentEquals 는 String 쪽에서 씁니다.
+@입력 String v
+@결과 builderEquals, stringEquals, contentEquals
+--- 코드
+StringBuilder a = new StringBuilder(v);
+StringBuilder b = new StringBuilder(v);
+boolean builderEquals = a.equals(b);
+boolean stringEquals = a.toString().equals(b.toString());
+boolean contentEquals = v.contentEquals(b);
+--- 값
+ABC
+""
+홍길동
+
+### String.join 으로 잇기
+> 목록을 구분자로 잇습니다. 빈 목록이면 빈 문자열, 널 요소는 "null" 로 들어갑니다.
+@입력 String csv
+--- 코드
+List<String> items = csv.isEmpty() ? List.of() : Arrays.asList(csv.split(",", -1));
+String result = String.join(" | ", items);
+--- 값
+A,B,C
+A
+""
+A,,C
+",,"
+
+### StringJoiner prefix · suffix
+> StringJoiner 는 구분자와 함께 앞뒤 문자열을 붙입니다. ('A', 'B') 같은 형식을 바로 만듭니다. 빈 문자열도 값 하나로 들어가 "" 는 "('')" 가 됩니다.
+@입력 String csv
+--- 코드
+StringJoiner sj = new StringJoiner("', '", "('", "')");
+for (String part : csv.split(",")) {
+  sj.add(part.trim());
+}
+String result = sj.toString();
+--- 값
+A,B,C
+P001
+" P001 , P002 "
+""
+
+### StringJoiner setEmptyValue
+> 아무것도 add 하지 않았을 때 리턴할 문자열을 정합니다. 안 주면 prefix + suffix("()") 가 나옵니다.
+@입력 String csv
+@결과 withEmptyValue, withoutEmptyValue
+--- 코드
+StringJoiner a = new StringJoiner(", ", "(", ")").setEmptyValue("없음");
+StringJoiner b = new StringJoiner(", ", "(", ")");
+for (String part : csv.split(",")) {
+  if (!part.isBlank()) {
+    a.add(part.trim());
+    b.add(part.trim());
+  }
+}
+String withEmptyValue = a.toString();
+String withoutEmptyValue = b.toString();
+--- 값
+A,B
+""
+" , , "
+X
+
+### Collectors.joining SQL IN 만들기
+> 스트림의 joining(구분자, 앞, 뒤)로 IN ('A', 'B') 를 만듭니다. 값 안의 작은따옴표는 '' 로 바꿔 SQL 이 깨지지 않게 합니다. 값이 없으면 IN () 이 되니 먼저 확인합니다.
+@입력 String csv
+--- 코드
+String result = Arrays.stream(csv.split(","))
+    .map(String::trim)
+    .filter(s -> !s.isEmpty())
+    .map(s -> "'" + s.replace("'", "''") + "'")
+    .collect(Collectors.joining(", ", "IN (", ")"));
+--- 값
+P001,P002
+" P001 , , P003 "
+O'Brien
+""
+
+### 텍스트 블록 SQL
+> """ 로 감싼 텍스트 블록은 여러 줄 SQL 을 그대로 씁니다. 닫는 """ 의 위치까지 공통 들여쓰기는 자동으로 빠지고, formatted 로 값을 넣습니다. 값을 SQL 에 바로 넣는 것은 예시용이고 실무에서는 바인드 변수(? · #{})를 씁니다.
+@입력 String orderNo
+--- 코드
+String result = """
+    SELECT o.ORDER_NO
+         , o.AMOUNT
+      FROM ORDERS o
+     WHERE o.ORDER_NO = '%s'
+    """.formatted(orderNo);
+--- 값
+ORD-00000001
+""
+null
+
+### 텍스트 블록 JSON
+> 따옴표를 이스케이프하지 않고 JSON 을 씁니다. %s 에 따옴표가 들어간 값을 넣으면 JSON 이 깨지니 \" 로 바꿔 넣습니다.
+@입력 String userName, Long amount
+--- 코드
+String result = """
+    {"userName":"%s","amount":%d}""".formatted(userName.replace("\\", "\\\\").replace("\"", "\\\""), amount);
+--- 값
+홍길동 | 15000
+"" | 0
+"say \"hi\"" | -1
+"C:\\temp" | 1
+
+### stripIndent 들여쓰기 빼기
+> 줄마다 공통으로 앞에 붙은 공백을 빼고 줄 끝 공백도 지웁니다. 텍스트 블록이 자동으로 하는 일을 일반 문자열에 합니다. 끝이 \n 으로 끝나면 마지막 빈 줄의 들여쓰기 0 이 기준이 돼 아무것도 안 빠지는 함정이 있습니다.
+@입력 String v
+--- 코드
+String result = v.stripIndent();
+--- 값
+"    SELECT *\n      FROM T\n"
+"  a  \n    b"
+"\tA\n\tB"
+"no indent"
+""
+
+### translateEscapes 이스케이프 풀기
+> 파일 · DB 에서 읽은 "\n" "\t" 같은 두 문자 이스케이프를 진짜 줄바꿈 · 탭으로 바꿉니다. 모르는 이스케이프(\q)는 IllegalArgumentException 이고, \u0041 같은 유니코드 이스케이프도 풀지 않고 예외가 납니다.
+@입력 String v
+--- 코드
+String result = v.translateEscapes();
+--- 값
+"line1\\nline2"
+"A\\tB"
+"\\u0041"
+"\\q"
+plain
+
+### chars() 로 문자 카운트
+> chars() 스트림으로 조건에 맞는 문자 수를 셉니다. 숫자 · 한글 · 공백 수를 각각 카운트합니다.
+@입력 String v
+@결과 digits, hangul, spaces
+--- 코드
+long digits = v.chars().filter(Character::isDigit).count();
+long hangul = v.chars().filter(c -> c >= '가' && c <= '힣').count();
+long spaces = v.chars().filter(Character::isWhitespace).count();
+--- 값
+홍길동 010-1234-5678
+abc
+""
+"  \t "
+가1나2다3
+
+### 특정 문자 개수 세기
+> 구분자 개수로 칼럼 수를 미리 알 수 있습니다. 값이 비어도 예외 없이 0 입니다.
+@입력 String line
+@결과 commaCount, columnCount
+--- 코드
+long commaCount = line.chars().filter(c -> c == ',').count();
+int columnCount = line.isEmpty() ? 0 : line.split(",", -1).length;
+--- 값
+A,B,C
+A,,C,
+""
+NOCOMMA
+",,,"
+
+### 문자 빈도 세기
+> 문자마다 몇 번 나오는지 셉니다. TreeMap 이라 문자 순서로 나옵니다.
+@입력 String v
+--- 코드
+Map<Character, Integer> result = new TreeMap<>();
+for (char c : v.toCharArray()) {
+  result.merge(c, 1, Integer::sum);
+}
+--- 값
+banana
+홍길동길
+""
+AaA

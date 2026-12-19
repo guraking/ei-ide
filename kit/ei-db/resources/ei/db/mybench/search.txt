@@ -1,0 +1,2427 @@
+# MyBatis 작업대 예제: 목록 화면 조회 쿼리의 검색 조건. 테이블 · 칼럼 · 파라미터 이름만 바꿔 쓴다.
+## 키워드 검색
+### 검색 대상 콤보 + 검색어 | 콤보(searchType)로 이름 · 아이디 · 이메일 중 하나를 고르고, 비우면 셋 다 OR 로 찾습니다
+<select id="selectUserList" resultType="map">
+  <bind name="pattern" value="'%' + searchWord + '%'"/>
+  SELECT
+         USER_ID
+       , USER_NM
+       , EMAIL
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="searchWord != null and searchWord != ''">
+    <choose>
+      <when test="searchType == 'userNm'">
+     AND USER_NM LIKE #{pattern}
+      </when>
+      <when test="searchType == 'userId'">
+     AND USER_ID LIKE #{pattern}
+      </when>
+      <when test="searchType == 'email'">
+     AND EMAIL LIKE #{pattern}
+      </when>
+      <otherwise>
+     AND (USER_NM LIKE #{pattern} OR USER_ID LIKE #{pattern} OR EMAIL LIKE #{pattern})
+      </otherwise>
+    </choose>
+  </if>
+   ORDER BY USER_NM
+</select>
+@case 이름으로
+searchType = userNm
+searchWord = 홍길동
+@case 아이디로
+searchType = userId
+searchWord = user01
+@case 이메일로
+searchType = email
+searchWord = example.com
+@case 전체(콤보 빈 값)
+searchType = ''
+searchWord = 홍
+@case 검색어 없음
+searchType = userNm
+@case 검색어 빈 문자열
+searchType = userNm
+searchWord = ''
+
+### 아이디는 같은 값, 이름은 포함 검색 | 키 칼럼은 = 로 인덱스를 타게 하고, 이름처럼 일부만 아는 칼럼만 LIKE 로 찾습니다
+<select id="selectUserByKeyword" resultType="map">
+  <bind name="pattern" value="'%' + searchWord + '%'"/>
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+  <where>
+    <if test="searchWord != null and searchWord != ''">
+      <choose>
+        <when test="searchType == 'userId'">
+     AND USER_ID = #{searchWord}
+        </when>
+        <otherwise>
+     AND USER_NM LIKE #{pattern}
+        </otherwise>
+      </choose>
+    </if>
+  </where>
+</select>
+@case 아이디 정확히
+searchType = userId
+searchWord = user01
+@case 이름 일부
+searchType = userNm
+searchWord = 길동
+@case 검색어 없음
+
+### 검색어 앞뒤 공백 무시 | 사용자가 공백만 넣거나 앞뒤에 공백을 붙여도 trim() 한 값으로 찾습니다
+<select id="selectUserTrim" resultType="map">
+  <bind name="pattern" value="'%' + searchWord.trim() + '%'"/>
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="searchWord != null and searchWord.trim() != ''">
+     AND USER_NM LIKE #{pattern}
+  </if>
+</select>
+@case 앞뒤 공백
+searchWord = '  홍길동  '
+@case 공백만
+searchWord = '   '
+@case 값 없음
+
+### 검색어가 두 글자 이상일 때만 | 한 글자 LIKE 는 거의 전체를 읽으므로 length() 로 두 글자부터 조건을 넣습니다
+<select id="selectUserMinLength" resultType="map">
+  <bind name="pattern" value="'%' + userNm + '%'"/>
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="userNm != null and userNm.length() >= 2">
+     AND USER_NM LIKE #{pattern}
+  </if>
+</select>
+@case 두 글자
+userNm = 길동
+@case 한 글자
+userNm = 홍
+@case 값 없음
+
+### 검색 대상이 없으면 이름으로 | 콤보 값을 안 보내도 검색어만 있으면 기본 칼럼(이름)으로 찾습니다
+<select id="selectUserDefaultTarget" resultType="map">
+  <bind name="pattern" value="'%' + searchWord + '%'"/>
+  SELECT
+         USER_ID
+       , USER_NM
+       , EMAIL
+    FROM TB_USER
+  <where>
+    <if test="searchWord != null and searchWord != ''">
+      <choose>
+        <when test="searchType == 'email'">
+     AND EMAIL LIKE #{pattern}
+        </when>
+        <otherwise>
+     AND USER_NM LIKE #{pattern}
+        </otherwise>
+      </choose>
+    </if>
+  </where>
+</select>
+@case 대상 없음
+searchWord = 홍
+@case 이메일
+searchType = email
+searchWord = hong
+@case 검색어 없음
+searchType = email
+
+### 사용자명 · 부서명 중 골라 검색 | 부서명을 고르면 부서 테이블과 구식 조인한 칼럼으로 찾습니다
+<select id="selectUserDeptKeyword" resultType="map">
+  <bind name="pattern" value="'%' + searchWord + '%'"/>
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+       , d.DEPT_NM
+    FROM TB_USER u
+       , TB_DEPT d
+   WHERE d.DEPT_CD = u.DEPT_CD
+     AND u.DEL_YN = 'N'
+  <if test="searchWord != null and searchWord != ''">
+    <choose>
+      <when test="searchType == 'deptNm'">
+     AND d.DEPT_NM LIKE #{pattern}
+      </when>
+      <otherwise>
+     AND u.USER_NM LIKE #{pattern}
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 부서명
+searchType = deptNm
+searchWord = 개발
+@case 사용자명
+searchType = userNm
+searchWord = 홍
+@case 검색어 없음
+
+### 주문번호 · 고객명 중 골라 검색 | 주문 목록에서 주문번호는 앞 일치, 고객명은 포함으로 찾습니다
+<select id="selectOrderKeyword" resultType="map">
+  <bind name="startPattern" value="searchWord + '%'"/>
+  <bind name="pattern" value="'%' + searchWord + '%'"/>
+  SELECT
+         o.ORDER_NO
+       , o.ORDER_DT
+       , c.CUST_NM
+    FROM TB_ORDER o
+       , TB_CUSTOMER c
+   WHERE c.CUST_ID = o.CUST_ID
+     AND o.DEL_YN = 'N'
+  <if test="searchWord != null and searchWord != ''">
+    <choose>
+      <when test="searchType == 'orderNo'">
+     AND o.ORDER_NO LIKE #{startPattern}
+      </when>
+      <when test="searchType == 'custNm'">
+     AND c.CUST_NM LIKE #{pattern}
+      </when>
+    </choose>
+  </if>
+   ORDER BY o.ORDER_DT DESC
+</select>
+@case 주문번호
+searchType = orderNo
+searchWord = ORD00
+@case 고객명
+searchType = custNm
+searchWord = 상사
+@case 대상이 허용 목록 밖
+searchType = remark
+searchWord = 급함
+@case 검색어 없음
+
+### 게시글 제목 · 내용 · 제목+내용 | 게시판 검색 콤보의 흔한 세 가지(제목, 내용, 둘 다)를 고릅니다
+<select id="selectBoardKeyword" resultType="map">
+  <bind name="pattern" value="'%' + searchWord + '%'"/>
+  SELECT
+         BOARD_ID
+       , TITLE
+       , WRITER_ID
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="searchWord != null and searchWord != ''">
+    <choose>
+      <when test="searchType == 'title'">
+     AND TITLE LIKE #{pattern}
+      </when>
+      <when test="searchType == 'content'">
+     AND CONTENT LIKE #{pattern}
+      </when>
+      <otherwise>
+     AND (TITLE LIKE #{pattern} OR CONTENT LIKE #{pattern})
+      </otherwise>
+    </choose>
+  </if>
+   ORDER BY REG_DT DESC
+</select>
+@case 제목
+searchType = title
+searchWord = 공지
+@case 내용
+searchType = content
+searchWord = 점검
+@case 제목+내용
+searchType = titleContent
+searchWord = 점검
+@case 검색어 없음
+
+## LIKE
+### 양쪽 LIKE (Oracle) | 포함 검색. Oracle 은 || 로 '%' 를 붙입니다
+@db oracle
+<select id="selectUserLikeBoth" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="userNm != null and userNm != ''">
+     AND USER_NM LIKE '%' || #{userNm} || '%'
+  </if>
+</select>
+@case 이름 일부
+userNm = 길동
+@case 값 없음
+@case 빈 문자열
+userNm = ''
+
+### 양쪽 LIKE (PostgreSQL) | 포함 검색. PostgreSQL 도 || 로 '%' 를 붙입니다(값이 NULL 이면 전체가 NULL 이라 if 로 뺍니다)
+@db postgresql
+<select id="selectUserLikeBothPg" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="userNm != null and userNm != ''">
+     AND USER_NM LIKE '%' || #{userNm} || '%'
+  </if>
+</select>
+@case 이름 일부
+userNm = 길동
+@case 값 없음
+
+### 양쪽 LIKE (MySQL) | MySQL 의 || 는 OR 라서 CONCAT 으로 '%' 를 붙입니다
+@db mysql
+<select id="selectUserLikeBothMy" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="userNm != null and userNm != ''">
+     AND USER_NM LIKE CONCAT('%', #{userNm}, '%')
+  </if>
+</select>
+@case 이름 일부
+userNm = 길동
+@case 값 없음
+
+### 앞 일치 LIKE (Oracle · PostgreSQL) | 앞부분이 같은 것만. 칼럼 인덱스를 탈 수 있어 코드 · 번호 검색에 씁니다
+@db oracle postgresql
+<select id="selectItemLikeStart" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="itemCd != null and itemCd != ''">
+     AND ITEM_CD LIKE #{itemCd} || '%'
+  </if>
+</select>
+@case 앞부분
+itemCd = ITEM0
+@case 값 없음
+
+### 앞 일치 LIKE (MySQL) | CONCAT(값, '%') 로 앞부분이 같은 것만 찾습니다
+@db mysql
+<select id="selectItemLikeStartMy" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="itemCd != null and itemCd != ''">
+     AND ITEM_CD LIKE CONCAT(#{itemCd}, '%')
+  </if>
+</select>
+@case 앞부분
+itemCd = ITEM0
+@case 값 없음
+
+### 뒤 일치 LIKE (Oracle · PostgreSQL) | 끝이 같은 것만. 이메일 도메인처럼 뒷부분으로 찾을 때 씁니다
+@db oracle postgresql
+<select id="selectUserLikeEnd" resultType="map">
+  SELECT
+         USER_ID
+       , EMAIL
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="emailDomain != null and emailDomain != ''">
+     AND EMAIL LIKE '%' || #{emailDomain}
+  </if>
+</select>
+@case 도메인
+emailDomain = @example.com
+@case 값 없음
+
+### 뒤 일치 LIKE (MySQL) | CONCAT('%', 값) 으로 끝이 같은 것만 찾습니다
+@db mysql
+<select id="selectUserLikeEndMy" resultType="map">
+  SELECT
+         USER_ID
+       , EMAIL
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="emailDomain != null and emailDomain != ''">
+     AND EMAIL LIKE CONCAT('%', #{emailDomain})
+  </if>
+</select>
+@case 도메인
+emailDomain = @example.com
+@case 값 없음
+
+### bind 로 양쪽 패턴 만들기 | <bind> 로 '%' 를 붙여 LIKE #{pattern} 하나로 세 DB 에서 같은 쿼리를 씁니다
+<select id="selectUserLikeBind" resultType="map">
+  <bind name="pattern" value="'%' + userNm + '%'"/>
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="userNm != null and userNm != ''">
+     AND USER_NM LIKE #{pattern}
+  </if>
+</select>
+@case 이름 일부
+userNm = 길동
+@case 값 없음
+@case 빈 문자열
+userNm = ''
+
+### bind 로 앞 일치 패턴 | 값 + '%' 를 bind 로 만들어 세 DB 공용으로 앞부분 검색을 합니다
+<select id="selectCustLikeStartBind" resultType="map">
+  <bind name="startPattern" value="custNm + '%'"/>
+  SELECT
+         CUST_ID
+       , CUST_NM
+    FROM TB_CUSTOMER
+   WHERE USE_YN = 'Y'
+  <if test="custNm != null and custNm != ''">
+     AND CUST_NM LIKE #{startPattern}
+  </if>
+</select>
+@case 앞부분
+custNm = 가나
+@case 값 없음
+
+### 일치 방식 콤보(앞 · 뒤 · 포함) | matchType 에 따라 when 안의 bind 로 패턴을 다르게 만듭니다
+<select id="selectItemLikeMatchType" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="itemNm != null and itemNm != ''">
+    <choose>
+      <when test="matchType == 'START'">
+        <bind name="pattern" value="itemNm + '%'"/>
+     AND ITEM_NM LIKE #{pattern}
+      </when>
+      <when test="matchType == 'END'">
+        <bind name="pattern" value="'%' + itemNm"/>
+     AND ITEM_NM LIKE #{pattern}
+      </when>
+      <when test="matchType == 'EQUAL'">
+     AND ITEM_NM = #{itemNm}
+      </when>
+      <otherwise>
+        <bind name="pattern" value="'%' + itemNm + '%'"/>
+     AND ITEM_NM LIKE #{pattern}
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 포함(기본)
+itemNm = 펜
+@case 앞 일치
+matchType = START
+itemNm = 볼
+@case 뒤 일치
+matchType = END
+itemNm = 펜
+@case 같은 값
+matchType = EQUAL
+itemNm = 볼펜
+@case 값 없음
+matchType = START
+
+### ESCAPE 로 % _ 글자 찾기 (Oracle · PostgreSQL) | 검색어의 % _ 를 글자 그대로 찾게 REPLACE 로 ! 를 앞에 붙이고 ESCAPE '!' 를 씁니다
+@db oracle postgresql
+<select id="selectBoardLikeEscape" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="title != null and title != ''">
+     AND TITLE LIKE '%' || REPLACE(REPLACE(REPLACE(#{title}, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
+  </if>
+</select>
+@case 100% 찾기
+title = 100%
+@case 밑줄 찾기
+title = file_name
+@case 값 없음
+
+### ESCAPE 로 % _ 글자 찾기 (MySQL) | MySQL 은 \ 가 문자열 안 이스케이프라 ESCAPE '!' 로 맞추고 CONCAT 으로 붙입니다
+@db mysql
+<select id="selectBoardLikeEscapeMy" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="title != null and title != ''">
+     AND TITLE LIKE CONCAT('%', REPLACE(REPLACE(REPLACE(#{title}, '!', '!!'), '%', '!%'), '_', '!_'), '%') ESCAPE '!'
+  </if>
+</select>
+@case 100% 찾기
+title = 100%
+@case 밑줄 찾기
+title = file_name
+@case 값 없음
+
+### 이스케이프한 값을 서비스에서 받아 LIKE | 서비스에서 ! % _ 앞에 ! 를 붙이고 '%' 까지 붙인 값을 넘기면 세 DB 공용으로 씁니다
+<select id="selectFileLikeEscaped" resultType="map">
+  SELECT
+         FILE_ID
+       , FILE_NM
+       , FILE_SIZE
+    FROM TB_FILE
+   WHERE DEL_YN = 'N'
+  <if test="fileNmPattern != null and fileNmPattern != ''">
+     AND FILE_NM LIKE #{fileNmPattern} ESCAPE '!'
+  </if>
+</select>
+@case 밑줄 들어간 이름
+fileNmPattern = %report!_2026%
+@case 값 없음
+
+## 날짜 범위
+### 시작일만 · 종료일만 · 둘 다 (DATE 칼럼) | DATE 칼럼은 >= 시작일, <= 종료일 로 비교하고 비어 있는 쪽은 뺍니다
+<select id="selectOrderByDate" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="fromDt != null">
+     AND ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+  </if>
+  <if test="toDt != null">
+     AND ORDER_DT <![CDATA[ <= ]]> #{toDt}
+  </if>
+   ORDER BY ORDER_DT DESC
+</select>
+@case 둘 다
+fromDt = 2026-01-01
+toDt = 2026-01-31
+@case 시작일만
+fromDt = 2026-01-01
+@case 종료일만
+toDt = 2026-01-31
+@case 둘 다 없음
+@case 같은 날
+fromDt = 2026-01-05
+toDt = 2026-01-05
+
+### 종료일은 다음날 미만 (Oracle) | TIMESTAMP 칼럼은 종료일 + 1 미만으로 비교해야 그날 23시 59분까지 들어옵니다
+@db oracle
+<select id="selectUserByRegDt" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , REG_DT
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="fromDt != null">
+     AND REG_DT <![CDATA[ >= ]]> #{fromDt}
+  </if>
+  <if test="toDt != null">
+     AND REG_DT <![CDATA[ < ]]> #{toDt} + 1
+  </if>
+</select>
+@case 하루
+fromDt = 2026-01-31
+toDt = 2026-01-31
+@case 종료일만
+toDt = 2026-01-31
+@case 둘 다 없음
+
+### 종료일은 다음날 미만 (PostgreSQL) | DATE + 1 은 다음날 DATE 라 TIMESTAMP 칼럼을 그날 끝까지 찾습니다
+@db postgresql
+<select id="selectUserByRegDtPg" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , REG_DT
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="fromDt != null">
+     AND REG_DT <![CDATA[ >= ]]> #{fromDt}
+  </if>
+  <if test="toDt != null">
+     AND REG_DT <![CDATA[ < ]]> #{toDt} + 1
+  </if>
+</select>
+@case 하루
+fromDt = 2026-01-31
+toDt = 2026-01-31
+@case 종료일만
+toDt = 2026-01-31
+@case 둘 다 없음
+
+### 종료일은 다음날 미만 (MySQL) | MySQL 은 DATE + 1 이 숫자가 되므로 DATE_ADD(..., INTERVAL 1 DAY) 를 씁니다
+@db mysql
+<select id="selectUserByRegDtMy" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , REG_DT
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="fromDt != null">
+     AND REG_DT <![CDATA[ >= ]]> #{fromDt}
+  </if>
+  <if test="toDt != null">
+     AND REG_DT <![CDATA[ < ]]> DATE_ADD(#{toDt}, INTERVAL 1 DAY)
+  </if>
+</select>
+@case 하루
+fromDt = 2026-01-31
+toDt = 2026-01-31
+@case 종료일만
+toDt = 2026-01-31
+@case 둘 다 없음
+
+### 다음날 값을 서비스에서 받기 | 서비스에서 종료일 + 1 일을 계산해 toDtNext 로 넘기면 세 DB 공용 쿼리가 됩니다
+<select id="selectLoginHistByDt" resultType="map">
+  SELECT
+         LOG_ID
+       , USER_ID
+       , LOGIN_DT
+       , IP_ADDR
+    FROM TB_LOGIN_HIST
+  <where>
+    <if test="fromDt != null">
+     AND LOGIN_DT <![CDATA[ >= ]]> #{fromDt}
+    </if>
+    <if test="toDtNext != null">
+     AND LOGIN_DT <![CDATA[ < ]]> #{toDtNext}
+    </if>
+  </where>
+   ORDER BY LOGIN_DT DESC
+</select>
+@case 1월 한 달
+fromDt = 2026-01-01
+toDtNext = 2026-02-01
+@case 시작일만
+fromDt = 2026-01-01
+@case 둘 다 없음
+
+### 시각까지 넣은 범위 | 시작 · 종료 시각(TIMESTAMP)을 그대로 받아 시각 단위로 자릅니다
+<select id="selectLoginHistByTime" resultType="map">
+  SELECT
+         LOG_ID
+       , USER_ID
+       , LOGIN_DT
+    FROM TB_LOGIN_HIST
+   WHERE SUCCESS_YN = 'N'
+  <if test="fromTm != null">
+     AND LOGIN_DT <![CDATA[ >= ]]> #{fromTm}
+  </if>
+  <if test="toTm != null">
+     AND LOGIN_DT <![CDATA[ < ]]> #{toTm}
+  </if>
+</select>
+@case 업무 시간
+fromTm = 2026-01-05 09:00:00
+toTm = 2026-01-05 18:00:00
+@case 시작 시각만
+fromTm = 2026-01-05 09:00:00
+@case 둘 다 없음
+
+### 기간 버튼 오늘 · 1주 · 1개월 (Oracle) | 화면 기간 버튼 값(periodCd)으로 시작일을 DB 날짜에서 계산합니다
+@db oracle
+<select id="selectOrderByPeriod" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="periodCd == 'TODAY'">
+     AND ORDER_DT <![CDATA[ >= ]]> TRUNC(SYSDATE)
+    </when>
+    <when test="periodCd == 'WEEK'">
+     AND ORDER_DT <![CDATA[ >= ]]> TRUNC(SYSDATE) - 7
+    </when>
+    <when test="periodCd == 'MONTH'">
+     AND ORDER_DT <![CDATA[ >= ]]> ADD_MONTHS(TRUNC(SYSDATE), -1)
+    </when>
+  </choose>
+</select>
+@case 오늘
+periodCd = TODAY
+@case 1주
+periodCd = WEEK
+@case 1개월
+periodCd = MONTH
+@case 전체(값 없음)
+
+### 기간 버튼 오늘 · 1주 · 1개월 (PostgreSQL) | CURRENT_DATE 에서 날짜 · INTERVAL 을 빼서 시작일을 만듭니다
+@db postgresql
+<select id="selectOrderByPeriodPg" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="periodCd == 'TODAY'">
+     AND ORDER_DT <![CDATA[ >= ]]> CURRENT_DATE
+    </when>
+    <when test="periodCd == 'WEEK'">
+     AND ORDER_DT <![CDATA[ >= ]]> CURRENT_DATE - 7
+    </when>
+    <when test="periodCd == 'MONTH'">
+     AND ORDER_DT <![CDATA[ >= ]]> CURRENT_DATE - INTERVAL '1 month'
+    </when>
+  </choose>
+</select>
+@case 오늘
+periodCd = TODAY
+@case 1주
+periodCd = WEEK
+@case 1개월
+periodCd = MONTH
+@case 전체(값 없음)
+
+### 기간 버튼 오늘 · 1주 · 1개월 (MySQL) | CURRENT_DATE - INTERVAL n DAY · MONTH 로 시작일을 만듭니다
+@db mysql
+<select id="selectOrderByPeriodMy" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="periodCd == 'TODAY'">
+     AND ORDER_DT <![CDATA[ >= ]]> CURRENT_DATE
+    </when>
+    <when test="periodCd == 'WEEK'">
+     AND ORDER_DT <![CDATA[ >= ]]> CURRENT_DATE - INTERVAL 7 DAY
+    </when>
+    <when test="periodCd == 'MONTH'">
+     AND ORDER_DT <![CDATA[ >= ]]> CURRENT_DATE - INTERVAL 1 MONTH
+    </when>
+  </choose>
+</select>
+@case 오늘
+periodCd = TODAY
+@case 1주
+periodCd = WEEK
+@case 1개월
+periodCd = MONTH
+@case 전체(값 없음)
+
+### 날짜를 'YYYYMMDD' 글자로 받을 때 | 화면이 20260131 같은 문자열을 보내면 DB 별 날짜 펑션으로 바꿔 비교합니다
+<select id="selectOrderByYmd" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="fromYmd != null and fromYmd != ''">
+    <choose>
+      <when test="_databaseId == 'mysql'">
+     AND ORDER_DT <![CDATA[ >= ]]> STR_TO_DATE(#{fromYmd}, '%Y%m%d')
+      </when>
+      <otherwise>
+     AND ORDER_DT <![CDATA[ >= ]]> TO_DATE(#{fromYmd}, 'YYYYMMDD')
+      </otherwise>
+    </choose>
+  </if>
+  <if test="toYmd != null and toYmd != ''">
+    <choose>
+      <when test="_databaseId == 'mysql'">
+     AND ORDER_DT <![CDATA[ <= ]]> STR_TO_DATE(#{toYmd}, '%Y%m%d')
+      </when>
+      <otherwise>
+     AND ORDER_DT <![CDATA[ <= ]]> TO_DATE(#{toYmd}, 'YYYYMMDD')
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 둘 다
+fromYmd = '20260101'
+toYmd = '20260131'
+@case 시작일만
+fromYmd = '20260101'
+@case 빈 문자열
+fromYmd = ''
+toYmd = ''
+
+### 기준 날짜 칼럼 콤보(주문일 · 등록일) | dateType 으로 어느 날짜 칼럼에 범위를 걸지 고릅니다
+<select id="selectOrderByDateType" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , REG_DT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="fromDt != null">
+    <choose>
+      <when test="dateType == 'regDt'">
+     AND REG_DT <![CDATA[ >= ]]> #{fromDt}
+      </when>
+      <otherwise>
+     AND ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 주문일 기준
+dateType = orderDt
+fromDt = 2026-01-01
+@case 등록일 기준
+dateType = regDt
+fromDt = 2026-01-01
+@case 날짜 없음
+dateType = regDt
+
+### 연월(YYYYMM) 하나로 한 달 검색 | 월 선택 콤보 값을 받아 그 달 1일 이상 다음 달 1일 미만으로 찾습니다
+<select id="selectOrderByYm" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="orderYm != null and orderYm != ''">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+     AND ORDER_DT <![CDATA[ >= ]]> TO_DATE(#{orderYm}, 'YYYYMM')
+     AND ORDER_DT <![CDATA[ < ]]> ADD_MONTHS(TO_DATE(#{orderYm}, 'YYYYMM'), 1)
+      </when>
+      <when test="_databaseId == 'postgresql'">
+     AND ORDER_DT <![CDATA[ >= ]]> TO_DATE(#{orderYm}, 'YYYYMM')
+     AND ORDER_DT <![CDATA[ < ]]> TO_DATE(#{orderYm}, 'YYYYMM') + INTERVAL '1 month'
+      </when>
+      <otherwise>
+     AND ORDER_DT <![CDATA[ >= ]]> STR_TO_DATE(CONCAT(#{orderYm}, '01'), '%Y%m%d')
+     AND ORDER_DT <![CDATA[ < ]]> STR_TO_DATE(CONCAT(#{orderYm}, '01'), '%Y%m%d') + INTERVAL 1 MONTH
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 2026년 1월
+orderYm = '202601'
+@case 값 없음
+
+## 코드 · 상태
+### 상태 하나 고르기 | 콤보에서 고른 상태 코드 하나로 찾고, 「전체」(빈 값)면 조건을 뺍니다
+<select id="selectOrderByStat" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="orderStatCd != null and orderStatCd != ''">
+     AND ORDER_STAT_CD = #{orderStatCd}
+  </if>
+</select>
+@case 접수
+orderStatCd = REQ
+@case 전체(빈 값)
+orderStatCd = ''
+@case 값 없음
+
+### 상태 체크박스 여러 개 IN | 고른 코드 리스트를 foreach 로 IN 에 넣고, 빈 리스트 · null 이면 조건을 뺍니다
+<select id="selectOrderByStatList" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="orderStatList != null and orderStatList.size() > 0">
+     AND ORDER_STAT_CD IN
+    <foreach collection="orderStatList" item="stat" open="(" separator="," close=")">
+       #{stat}
+    </foreach>
+  </if>
+</select>
+@case 여러 개
+orderStatList = REQ,PAID,SHIP
+@case 하나
+orderStatList = [DONE]
+@case 빈 리스트
+orderStatList = []
+@case 값 없음
+
+### 콤보 값 ALL 이면 전체 | 「전체」 항목 값이 빈 값이 아니라 ALL 로 오는 화면일 때 조건을 뺍니다
+<select id="selectUserByStatAll" resultType="map">
+  SELECT
+         USER_ID
+       , USER_STAT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="userStatCd != null and userStatCd != '' and userStatCd != 'ALL'">
+     AND USER_STAT_CD = #{userStatCd}
+  </if>
+</select>
+@case 잠김
+userStatCd = LOCK
+@case 전체(ALL)
+userStatCd = ALL
+@case 값 없음
+
+### 「미지정」 고르면 IS NULL | 콤보의 「미지정」(NONE)은 코드가 비어 있는 행을 찾습니다
+<select id="selectItemByCategory" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , CATEGORY_CD
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <choose>
+    <when test="categoryCd == 'NONE'">
+     AND CATEGORY_CD IS NULL
+    </when>
+    <when test="categoryCd != null and categoryCd != ''">
+     AND CATEGORY_CD = #{categoryCd}
+    </when>
+  </choose>
+</select>
+@case 분류 고름
+categoryCd = OFFICE
+@case 미지정
+categoryCd = NONE
+@case 전체
+
+### 체크박스 여러 개 + 미지정 함께 | 고른 코드 IN 과 미지정(IS NULL)을 OR 로 묶어 괄호 안에 넣습니다
+<select id="selectCustByRegion" resultType="map">
+  SELECT
+         CUST_ID
+       , CUST_NM
+       , REGION_CD
+    FROM TB_CUSTOMER
+   WHERE USE_YN = 'Y'
+  <if test="(regionList != null and regionList.size() > 0) or includeNoneYn == &quot;Y&quot;">
+     AND (
+    <trim prefixOverrides="OR">
+      <if test="regionList != null and regionList.size() > 0">
+          REGION_CD IN
+        <foreach collection="regionList" item="region" open="(" separator="," close=")">
+          #{region}
+        </foreach>
+      </if>
+      <if test='includeNoneYn == "Y"'>
+       OR REGION_CD IS NULL
+      </if>
+    </trim>
+         )
+  </if>
+</select>
+@case 지역 둘 + 미지정
+regionList = SEOUL,BUSAN
+includeNoneYn = Y
+@case 지역만
+regionList = SEOUL,BUSAN
+includeNoneYn = N
+@case 미지정만
+regionList = []
+includeNoneYn = Y
+@case 아무것도 안 고름
+regionList = []
+
+### 제외할 상태 NOT IN | 취소 · 완료처럼 빼고 볼 상태 리스트를 NOT IN 으로 넣습니다
+<select id="selectOrderExcludeStat" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="excludeStatList != null and excludeStatList.size() > 0">
+     AND ORDER_STAT_CD NOT IN
+    <foreach collection="excludeStatList" item="stat" open="(" separator="," close=")">
+       #{stat}
+    </foreach>
+  </if>
+</select>
+@case 취소 · 완료 제외
+excludeStatList = CANCEL,DONE
+@case 빈 리스트
+excludeStatList = []
+@case 값 없음
+
+### 대분류 · 소분류 두 단계 | 상품 유형(대분류)과 분류(소분류)를 각각 있을 때만 넣습니다
+<select id="selectItemByTypeCategory" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , ITEM_TYPE_CD
+       , CATEGORY_CD
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="itemTypeCd != null and itemTypeCd != ''">
+     AND ITEM_TYPE_CD = #{itemTypeCd}
+  </if>
+  <if test="categoryCd != null and categoryCd != ''">
+     AND CATEGORY_CD = #{categoryCd}
+  </if>
+</select>
+@case 둘 다
+itemTypeCd = GOODS
+categoryCd = OFFICE
+@case 대분류만
+itemTypeCd = SERVICE
+@case 둘 다 없음
+
+### 결제 방법 체크박스 다 고르면 조건 빼기 | 세 가지를 모두 고르면 전체와 같으므로 IN 을 넣지 않습니다
+<select id="selectOrderByPayType" resultType="map">
+  SELECT
+         ORDER_NO
+       , PAY_TYPE_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="payTypeList != null and payTypeList.size() > 0 and payTypeList.size() lt 3">
+     AND PAY_TYPE_CD IN
+    <foreach collection="payTypeList" item="payType" open="(" separator="," close=")">
+       #{payType}
+    </foreach>
+  </if>
+</select>
+@case 둘 고름
+payTypeList = CARD,BANK
+@case 셋 다 고름
+payTypeList = CARD,BANK,CASH
+@case 빈 리스트
+payTypeList = []
+
+## Y/N 플래그
+### 사용 여부 콤보 Y · N · 전체 | Y · N 을 고르면 그 값으로, 「전체」(빈 값)면 조건을 뺍니다
+<select id="selectItemByUseYn" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , USE_YN
+    FROM TB_ITEM
+  <where>
+    <if test="useYn != null and useYn != ''">
+     AND USE_YN = #{useYn}
+    </if>
+  </where>
+</select>
+@case 사용
+useYn = Y
+@case 미사용
+useYn = N
+@case 전체
+useYn = ''
+
+### 사용 여부 기본값 Y | 파라미터가 없으면 사용 중인 것만, ALL 이면 전체를 봅니다
+<select id="selectCodeByUseYn" resultType="map">
+  SELECT
+         GROUP_CD
+       , CODE
+       , CODE_NM
+    FROM TB_CODE
+   WHERE GROUP_CD = #{groupCd}
+  <choose>
+    <when test="useYn == 'ALL'">
+    </when>
+    <when test="useYn != null and useYn != ''">
+     AND USE_YN = #{useYn}
+    </when>
+    <otherwise>
+     AND USE_YN = 'Y'
+    </otherwise>
+  </choose>
+   ORDER BY SORT_ORD
+</select>
+@case 기본(값 없음)
+groupCd = ORDER_STAT
+@case 미사용만
+groupCd = ORDER_STAT
+useYn = N
+@case 전체
+groupCd = ORDER_STAT
+useYn = ALL
+
+### 삭제 제외가 기본, 체크하면 삭제 포함 | 「삭제된 것도 보기」 체크(includeDelYn = Y)일 때만 DEL_YN 조건을 뺍니다
+<select id="selectBoardIncludeDel" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , DEL_YN
+    FROM TB_BOARD
+   WHERE BOARD_TYPE_CD = #{boardTypeCd}
+  <if test='includeDelYn != "Y"'>
+     AND DEL_YN = 'N'
+  </if>
+</select>
+@case 기본(삭제 제외)
+boardTypeCd = FREE
+@case 삭제 포함
+boardTypeCd = FREE
+includeDelYn = Y
+
+### 체크박스 boolean 파라미터 | 화면 체크박스가 true / false 로 올 때 true 일 때만 조건을 넣습니다
+<select id="selectItemInStock" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , STOCK_QTY
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="onlyInStock != null and onlyInStock == true">
+     AND STOCK_QTY <![CDATA[ > ]]> 0
+  </if>
+</select>
+@case 재고 있는 것만
+onlyInStock = true
+@case 체크 안 함
+onlyInStock = false
+@case 값 없음
+
+### 공지만 · 일반만 · 전체 | 게시판 NOTICE_YN 을 콤보로 고릅니다
+<select id="selectBoardByNotice" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , NOTICE_YN
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="noticeYn != null and noticeYn != ''">
+     AND NOTICE_YN = #{noticeYn}
+  </if>
+   ORDER BY REG_DT DESC
+</select>
+@case 공지만
+noticeYn = Y
+@case 일반만
+noticeYn = N
+@case 전체
+
+### 로그인 성공 · 실패 | 실패만 보기 체크(failOnlyYn = Y)면 SUCCESS_YN = 'N' 으로 찾습니다
+<select id="selectLoginFail" resultType="map">
+  SELECT
+         LOG_ID
+       , USER_ID
+       , LOGIN_DT
+       , SUCCESS_YN
+    FROM TB_LOGIN_HIST
+   WHERE USER_ID = #{userId}
+  <if test='failOnlyYn == "Y"'>
+     AND SUCCESS_YN = 'N'
+  </if>
+   ORDER BY LOGIN_DT DESC
+</select>
+@case 실패만
+userId = user01
+failOnlyYn = Y
+@case 전체
+userId = user01
+failOnlyYn = N
+
+## 숫자 범위
+### 금액 이상 · 이하 | 최소 · 최대 금액 중 들어온 쪽만 조건으로 넣습니다
+<select id="selectOrderByAmt" resultType="map">
+  SELECT
+         ORDER_NO
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="minAmt != null">
+     AND TOTAL_AMT <![CDATA[ >= ]]> #{minAmt}
+  </if>
+  <if test="maxAmt != null">
+     AND TOTAL_AMT <![CDATA[ <= ]]> #{maxAmt}
+  </if>
+</select>
+@case 둘 다
+minAmt = 10000
+maxAmt = 50000
+@case 이상만
+minAmt = 10000
+@case 이하만
+maxAmt = 50000
+@case 둘 다 없음
+
+### 0 이 유효한 값일 때 | 숫자 파라미터에 != '' 를 붙이면 MyBatis 가 0 을 '' 와 같다고 봐서 0 이 빠집니다. 숫자는 != null 만 봅니다
+<select id="selectItemByStockQty" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , STOCK_QTY
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="stockQty != null">
+     AND STOCK_QTY = #{stockQty}
+  </if>
+</select>
+@case 재고 0 (품절)
+stockQty = 0
+@case 재고 10
+stockQty = 10
+@case 값 없음
+
+### 나이 범위 BETWEEN | 둘 다 있으면 BETWEEN, 한쪽만 있으면 그쪽 부등호만 넣습니다
+<select id="selectUserByAge" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , AGE
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="minAge != null and maxAge != null">
+     AND AGE BETWEEN #{minAge} AND #{maxAge}
+    </when>
+    <when test="minAge != null">
+     AND AGE <![CDATA[ >= ]]> #{minAge}
+    </when>
+    <when test="maxAge != null">
+     AND AGE <![CDATA[ <= ]]> #{maxAge}
+    </when>
+  </choose>
+</select>
+@case 20 ~ 39
+minAge = 20
+maxAge = 39
+@case 30 이상
+minAge = 30
+@case 29 이하
+maxAge = 29
+@case 둘 다 없음
+
+### 재고 있음 · 품절 콤보 | stockYn 이 Y 면 0 초과, N 이면 0 이하로 찾습니다
+<select id="selectItemByStockYn" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , STOCK_QTY
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <choose>
+    <when test='stockYn == "Y"'>
+     AND STOCK_QTY <![CDATA[ > ]]> 0
+    </when>
+    <when test='stockYn == "N"'>
+     AND STOCK_QTY <![CDATA[ <= ]]> 0
+    </when>
+  </choose>
+</select>
+@case 재고 있음
+stockYn = Y
+@case 품절
+stockYn = N
+@case 전체
+
+### 파일 크기 MB 이상 | 화면은 MB 로 받고 칼럼은 바이트라서 SQL 에서 1024 * 1024 를 곱해 비교합니다
+<select id="selectFileBySize" resultType="map">
+  SELECT
+         FILE_ID
+       , FILE_NM
+       , FILE_SIZE
+    FROM TB_FILE
+   WHERE DEL_YN = 'N'
+  <if test="minSizeMb != null">
+     AND FILE_SIZE <![CDATA[ >= ]]> #{minSizeMb} * 1024 * 1024
+  </if>
+</select>
+@case 10MB 이상
+minSizeMb = 10
+@case 값 없음
+
+### 금액 구간 콤보 | 「1만 원 미만 · 1~5만 원 · 5만 원 이상」 같은 구간 코드를 범위 조건으로 바꿉니다
+<select id="selectOrderByAmtRange" resultType="map">
+  SELECT
+         ORDER_NO
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="amtRange == 'LOW'">
+     AND TOTAL_AMT <![CDATA[ < ]]> 10000
+    </when>
+    <when test="amtRange == 'MID'">
+     AND TOTAL_AMT <![CDATA[ >= ]]> 10000
+     AND TOTAL_AMT <![CDATA[ < ]]> 50000
+    </when>
+    <when test="amtRange == 'HIGH'">
+     AND TOTAL_AMT <![CDATA[ >= ]]> 50000
+    </when>
+  </choose>
+</select>
+@case 1만 원 미만
+amtRange = LOW
+@case 1 ~ 5만 원
+amtRange = MID
+@case 5만 원 이상
+amtRange = HIGH
+@case 전체
+
+### 조회수 이상 인기글 | 최소 조회수가 있으면 그 이상인 글만, 0 도 유효한 값으로 넣습니다
+<select id="selectBoardByViewCnt" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , VIEW_CNT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="minViewCnt != null">
+     AND VIEW_CNT <![CDATA[ >= ]]> #{minViewCnt}
+  </if>
+   ORDER BY VIEW_CNT DESC
+</select>
+@case 100 이상
+minViewCnt = 100
+@case 0 이상
+minViewCnt = 0
+@case 값 없음
+
+## 부서 하위 포함
+### 하위 부서 포함 체크 (Oracle) | 체크하면 CONNECT BY 로 고른 부서와 그 아래 부서 사용자를 모두, 안 하면 그 부서만 찾습니다
+@db oracle
+<select id="selectUserByDeptTree" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="deptCd != null and deptCd != ''">
+    <choose>
+      <when test='includeSubYn == "Y"'>
+     AND DEPT_CD IN (SELECT DEPT_CD
+                       FROM TB_DEPT
+                      START WITH DEPT_CD = #{deptCd}
+                    CONNECT BY PRIOR DEPT_CD = UPPER_DEPT_CD)
+      </when>
+      <otherwise>
+     AND DEPT_CD = #{deptCd}
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 하위 포함
+deptCd = D100
+includeSubYn = Y
+@case 그 부서만
+deptCd = D100
+includeSubYn = N
+@case 부서 없음
+includeSubYn = Y
+
+### 하위 부서 포함 체크 (PostgreSQL) | WITH RECURSIVE 로 아래 부서를 모아 IN 서브쿼리로 넣습니다
+@db postgresql
+<select id="selectUserByDeptTreePg" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="deptCd != null and deptCd != ''">
+    <choose>
+      <when test='includeSubYn == "Y"'>
+     AND DEPT_CD IN (WITH RECURSIVE sub_dept AS (
+                         SELECT DEPT_CD
+                           FROM TB_DEPT
+                          WHERE DEPT_CD = #{deptCd}
+                          UNION ALL
+                         SELECT d.DEPT_CD
+                           FROM TB_DEPT d
+                              , sub_dept s
+                          WHERE d.UPPER_DEPT_CD = s.DEPT_CD
+                     )
+                     SELECT DEPT_CD FROM sub_dept)
+      </when>
+      <otherwise>
+     AND DEPT_CD = #{deptCd}
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 하위 포함
+deptCd = D100
+includeSubYn = Y
+@case 그 부서만
+deptCd = D100
+includeSubYn = N
+@case 부서 없음
+includeSubYn = Y
+
+### 하위 부서 포함 체크 (MySQL) | MySQL 8 의 WITH RECURSIVE 로 아래 부서를 모아 IN 서브쿼리로 넣습니다
+@db mysql
+<select id="selectUserByDeptTreeMy" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="deptCd != null and deptCd != ''">
+    <choose>
+      <when test='includeSubYn == "Y"'>
+     AND DEPT_CD IN (WITH RECURSIVE sub_dept AS (
+                         SELECT DEPT_CD
+                           FROM TB_DEPT
+                          WHERE DEPT_CD = #{deptCd}
+                          UNION ALL
+                         SELECT d.DEPT_CD
+                           FROM TB_DEPT d
+                              , sub_dept s
+                          WHERE d.UPPER_DEPT_CD = s.DEPT_CD
+                     )
+                     SELECT DEPT_CD FROM sub_dept)
+      </when>
+      <otherwise>
+     AND DEPT_CD = #{deptCd}
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 하위 포함
+deptCd = D100
+includeSubYn = Y
+@case 그 부서만
+deptCd = D100
+includeSubYn = N
+@case 부서 없음
+includeSubYn = Y
+
+### 여러 부서 고르고 하위 포함 (Oracle) | 부서 리스트를 START WITH ... IN 에 넣어 각 부서의 아래까지 한 번에 찾습니다
+@db oracle
+<select id="selectUserByDeptListTree" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="deptList != null and deptList.size() > 0">
+     AND DEPT_CD IN (SELECT DEPT_CD
+                       FROM TB_DEPT
+                      START WITH DEPT_CD IN
+    <foreach collection="deptList" item="dept" open="(" separator="," close=")">
+                             #{dept}
+    </foreach>
+                    CONNECT BY PRIOR DEPT_CD = UPPER_DEPT_CD)
+  </if>
+</select>
+@case 두 부서
+deptList = D100,D200
+@case 한 부서
+deptList = [D110]
+@case 빈 리스트
+deptList = []
+
+### 하위 부서 중 사용 중인 것만 (Oracle) | 트리를 내려가며 USE_YN = 'N' 부서는 그 아래까지 빼고 싶으면 CONNECT BY 에 조건을 붙입니다
+@db oracle
+<select id="selectUserByDeptTreeUse" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+     AND DEPT_CD IN (SELECT DEPT_CD
+                       FROM TB_DEPT
+                      START WITH DEPT_CD = #{deptCd}
+                    CONNECT BY PRIOR DEPT_CD = UPPER_DEPT_CD
+  <if test='useDeptOnlyYn == "Y"'>
+                        AND USE_YN = 'Y'
+  </if>
+                    )
+</select>
+@case 사용 부서만
+deptCd = D100
+useDeptOnlyYn = Y
+@case 모든 하위 부서
+deptCd = D100
+useDeptOnlyYn = N
+
+## EXISTS · NOT EXISTS
+### 권한 있는 사용자만 EXISTS | 권한 테이블에 고른 권한이 있는 사용자만. 조인하면 행이 늘어나므로 EXISTS 로 거릅니다
+<select id="selectUserHasRole" resultType="map">
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+    FROM TB_USER u
+   WHERE u.DEL_YN = 'N'
+  <if test="roleCd != null and roleCd != ''">
+     AND EXISTS (SELECT 1
+                   FROM TB_USER_ROLE r
+                  WHERE r.USER_ID = u.USER_ID
+                    AND r.ROLE_CD = #{roleCd})
+  </if>
+</select>
+@case 관리자 권한
+roleCd = ADMIN
+@case 권한 조건 없음
+
+### 권한 여러 개 중 하나라도 | EXISTS 안에 IN 리스트를 넣어 고른 권한 중 하나라도 있는 사용자를 찾습니다
+<select id="selectUserHasAnyRole" resultType="map">
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+    FROM TB_USER u
+   WHERE u.DEL_YN = 'N'
+  <if test="roleList != null and roleList.size() > 0">
+     AND EXISTS (SELECT 1
+                   FROM TB_USER_ROLE r
+                  WHERE r.USER_ID = u.USER_ID
+                    AND r.ROLE_CD IN
+    <foreach collection="roleList" item="role" open="(" separator="," close=")">
+                        #{role}
+    </foreach>
+                )
+  </if>
+</select>
+@case 둘 중 하나
+roleList = ADMIN,MANAGER
+@case 하나
+roleList = [USER]
+@case 빈 리스트
+roleList = []
+
+### 권한 없는 사용자 NOT EXISTS | 권한을 하나도 받지 않은 사용자를 찾아 권한 부여 화면에 띄웁니다
+<select id="selectUserNoRole" resultType="map">
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+    FROM TB_USER u
+   WHERE u.DEL_YN = 'N'
+  <if test='noRoleYn == "Y"'>
+     AND NOT EXISTS (SELECT 1
+                       FROM TB_USER_ROLE r
+                      WHERE r.USER_ID = u.USER_ID)
+  </if>
+</select>
+@case 권한 없는 사용자만
+noRoleYn = Y
+@case 전체
+noRoleYn = N
+
+### 주문 있는 고객 · 없는 고객 | orderYn 이 Y 면 EXISTS, N 이면 NOT EXISTS, 비면 전체를 봅니다
+<select id="selectCustByOrderYn" resultType="map">
+  SELECT
+         c.CUST_ID
+       , c.CUST_NM
+    FROM TB_CUSTOMER c
+   WHERE c.USE_YN = 'Y'
+  <choose>
+    <when test='orderYn == "Y"'>
+     AND EXISTS (SELECT 1
+                   FROM TB_ORDER o
+                  WHERE o.CUST_ID = c.CUST_ID
+                    AND o.DEL_YN = 'N')
+    </when>
+    <when test='orderYn == "N"'>
+     AND NOT EXISTS (SELECT 1
+                       FROM TB_ORDER o
+                      WHERE o.CUST_ID = c.CUST_ID
+                        AND o.DEL_YN = 'N')
+    </when>
+  </choose>
+</select>
+@case 주문 있음
+orderYn = Y
+@case 주문 없음
+orderYn = N
+@case 전체
+
+### 기간 안에 주문한 고객 | EXISTS 안의 날짜 조건도 들어온 것만 넣습니다
+<select id="selectCustOrderedInPeriod" resultType="map">
+  SELECT
+         c.CUST_ID
+       , c.CUST_NM
+    FROM TB_CUSTOMER c
+   WHERE c.USE_YN = 'Y'
+     AND EXISTS (SELECT 1
+                   FROM TB_ORDER o
+                  WHERE o.CUST_ID = c.CUST_ID
+  <if test="fromDt != null">
+                    AND o.ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+  </if>
+  <if test="toDt != null">
+                    AND o.ORDER_DT <![CDATA[ <= ]]> #{toDt}
+  </if>
+                )
+</select>
+@case 1월
+fromDt = 2026-01-01
+toDt = 2026-01-31
+@case 시작일만
+fromDt = 2026-01-01
+@case 기간 없음(한 번이라도 주문)
+
+### 특정 상품을 주문한 주문 | 주문 목록에서 상품 코드로 찾을 때 주문 상세 테이블을 EXISTS 로 봅니다
+<select id="selectOrderHasItem" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , o.ORDER_DT
+       , o.TOTAL_AMT
+    FROM TB_ORDER o
+   WHERE o.DEL_YN = 'N'
+  <if test="itemCd != null and itemCd != ''">
+     AND EXISTS (SELECT 1
+                   FROM TB_ORDER_ITEM oi
+                  WHERE oi.ORDER_NO = o.ORDER_NO
+                    AND oi.ITEM_CD = #{itemCd})
+  </if>
+</select>
+@case 상품 코드
+itemCd = ITEM001
+@case 값 없음
+
+### 첨부 파일 있는 글만 | 파일 테이블에 그 글의 파일이 있는지 EXISTS 로 봅니다(REF_ID 가 문자열이라 번호를 DB 별로 문자로 바꿔 비교)
+<select id="selectBoardHasFile" resultType="map">
+  SELECT
+         b.BOARD_ID
+       , b.TITLE
+    FROM TB_BOARD b
+   WHERE b.DEL_YN = 'N'
+  <if test='hasFileYn == "Y"'>
+     AND EXISTS (SELECT 1
+                   FROM TB_FILE f
+                  WHERE f.REF_TYPE = 'BOARD'
+    <choose>
+      <when test="_databaseId == 'oracle'">
+                    AND f.REF_ID = TO_CHAR(b.BOARD_ID)
+      </when>
+      <when test="_databaseId == 'mysql'">
+                    AND f.REF_ID = CAST(b.BOARD_ID AS CHAR)
+      </when>
+      <otherwise>
+                    AND f.REF_ID = CAST(b.BOARD_ID AS VARCHAR)
+      </otherwise>
+    </choose>
+                    AND f.DEL_YN = 'N')
+  </if>
+</select>
+@case 첨부 있는 글만
+hasFileYn = Y
+@case 전체
+hasFileYn = N
+
+### 로그인 실패 이력 있는 사용자 | 기준 시각 뒤에 실패 기록이 있는 사용자를 잠금 검토용으로 찾습니다
+<select id="selectUserLoginFailed" resultType="map">
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+       , u.USER_STAT_CD
+    FROM TB_USER u
+   WHERE u.DEL_YN = 'N'
+  <if test="failFromTm != null">
+     AND EXISTS (SELECT 1
+                   FROM TB_LOGIN_HIST h
+                  WHERE h.USER_ID = u.USER_ID
+                    AND h.SUCCESS_YN = 'N'
+                    AND h.LOGIN_DT <![CDATA[ >= ]]> #{failFromTm})
+  </if>
+</select>
+@case 오늘 실패
+failFromTm = 2026-01-05 00:00:00
+@case 조건 없음
+
+## 서브쿼리 · 조건부 조인
+### 고객명 검색할 때만 고객 테이블 붙이기 | 검색어가 없으면 FROM 에 고객 테이블을 넣지 않아 조인 비용이 없습니다
+<select id="selectOrderJoinCustIf" resultType="map">
+  <bind name="pattern" value="'%' + custNm + '%'"/>
+  SELECT
+         o.ORDER_NO
+       , o.CUST_ID
+       , o.TOTAL_AMT
+    FROM TB_ORDER o
+  <if test="custNm != null and custNm != ''">
+       , TB_CUSTOMER c
+  </if>
+   WHERE o.DEL_YN = 'N'
+  <if test="custNm != null and custNm != ''">
+     AND c.CUST_ID = o.CUST_ID
+     AND c.CUST_NM LIKE #{pattern}
+  </if>
+</select>
+@case 고객명 검색
+custNm = 상사
+@case 검색 안 함
+
+### 부서명 검색할 때만 부서 테이블 붙이기 | 부서명 조건이 있을 때만 TB_DEPT 를 FROM 과 WHERE 에 함께 넣습니다
+<select id="selectUserJoinDeptIf" resultType="map">
+  <bind name="pattern" value="'%' + deptNm + '%'"/>
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+       , u.DEPT_CD
+    FROM TB_USER u
+  <if test="deptNm != null and deptNm != ''">
+       , TB_DEPT d
+  </if>
+   WHERE u.DEL_YN = 'N'
+  <if test="deptNm != null and deptNm != ''">
+     AND d.DEPT_CD = u.DEPT_CD
+     AND d.DEPT_NM LIKE #{pattern}
+  </if>
+</select>
+@case 부서명 검색
+deptNm = 개발
+@case 검색 안 함
+
+### 상품 분류로 주문 찾기 IN 서브쿼리 | 주문 상세 · 상품을 조인하면 주문이 겹치므로 IN 서브쿼리로 주문번호만 모읍니다
+<select id="selectOrderByItemCategory" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="categoryCd != null and categoryCd != ''">
+     AND ORDER_NO IN (SELECT oi.ORDER_NO
+                        FROM TB_ORDER_ITEM oi
+                           , TB_ITEM i
+                       WHERE i.ITEM_CD = oi.ITEM_CD
+                         AND i.CATEGORY_CD = #{categoryCd})
+  </if>
+</select>
+@case 분류
+categoryCd = OFFICE
+@case 값 없음
+
+### 서브쿼리 안 조건도 선택 | 고객 지역 · 등급 중 들어온 것만 IN 서브쿼리 안에 넣고, 둘 다 없으면 서브쿼리를 통째로 뺍니다
+<select id="selectOrderByCustCond" resultType="map">
+  SELECT
+         ORDER_NO
+       , CUST_ID
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="(regionCd != null and regionCd != '') or (gradeCd != null and gradeCd != '')">
+     AND CUST_ID IN (SELECT CUST_ID
+                       FROM TB_CUSTOMER
+    <where>
+      <if test="regionCd != null and regionCd != ''">
+                        AND REGION_CD = #{regionCd}
+      </if>
+      <if test="gradeCd != null and gradeCd != ''">
+                        AND GRADE_CD = #{gradeCd}
+      </if>
+    </where>
+                    )
+  </if>
+</select>
+@case 지역 + 등급
+regionCd = SEOUL
+gradeCd = A
+@case 등급만
+gradeCd = A
+@case 둘 다 없음
+
+### 주문 건수 이상인 고객 | 스칼라 서브쿼리 COUNT 를 조건에 써서 n 건 이상 주문한 고객을 찾습니다
+<select id="selectCustByOrderCnt" resultType="map">
+  SELECT
+         c.CUST_ID
+       , c.CUST_NM
+    FROM TB_CUSTOMER c
+   WHERE c.USE_YN = 'Y'
+  <if test="minOrderCnt != null">
+     AND (SELECT COUNT(*)
+            FROM TB_ORDER o
+           WHERE o.CUST_ID = c.CUST_ID
+             AND o.DEL_YN = 'N') <![CDATA[ >= ]]> #{minOrderCnt}
+  </if>
+</select>
+@case 3건 이상
+minOrderCnt = 3
+@case 값 없음
+
+### 상태 변경 이력으로 주문 찾기 | 이력 테이블에서 특정 상태로 바뀐 적이 있는 주문만 IN 으로 거릅니다
+<select id="selectOrderByHistStat" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="histStatCd != null and histStatCd != ''">
+     AND ORDER_NO IN (SELECT ORDER_NO
+                        FROM TB_ORDER_HIST
+                       WHERE AFTER_STAT_CD = #{histStatCd})
+  </if>
+</select>
+@case 취소된 적 있음
+histStatCd = CANCEL
+@case 값 없음
+
+### 부서 없는 사용자도 포함 (Oracle) | 구식 아우터 조인 (+) 로 부서가 없는 사용자도 남기고, 부서명 조건이 있을 때만 거릅니다
+@db oracle
+<select id="selectUserOuterDept" resultType="map">
+  <bind name="pattern" value="'%' + deptNm + '%'"/>
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+       , d.DEPT_NM
+    FROM TB_USER u
+       , TB_DEPT d
+   WHERE d.DEPT_CD(+) = u.DEPT_CD
+     AND u.DEL_YN = 'N'
+  <if test="deptNm != null and deptNm != ''">
+     AND d.DEPT_NM LIKE #{pattern}
+  </if>
+</select>
+@case 부서명 검색
+deptNm = 개발
+@case 전체(부서 없는 사용자 포함)
+
+## 동적 정렬
+### 허용 칼럼만 choose 로 정렬 | 화면이 보낸 정렬 이름을 choose 로 칼럼에 맞추고, 모르는 값은 기본 정렬. ${} 를 쓰지 않아 인젝션이 없습니다
+<select id="selectUserSort" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , JOIN_DT
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+   ORDER BY
+  <choose>
+    <when test="sortCol == 'userNm'">
+         USER_NM
+    </when>
+    <when test="sortCol == 'joinDt'">
+         JOIN_DT
+    </when>
+    <otherwise>
+         USER_ID
+    </otherwise>
+  </choose>
+</select>
+@case 이름순
+sortCol = userNm
+@case 가입일순
+sortCol = joinDt
+@case 기본(값 없음)
+@case 허용 밖 값
+sortCol = PASSWORD
+
+### 오름차순 · 내림차순 | 방향은 DESC 일 때만 붙이고, 나머지 값은 모두 오름차순으로 봅니다
+<select id="selectItemSortDir" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+   ORDER BY PRICE
+  <if test="sortDir == 'DESC'">
+         DESC
+  </if>
+</select>
+@case 비싼 순
+sortDir = DESC
+@case 싼 순
+sortDir = ASC
+@case 값 없음
+
+### 칼럼 + 방향 + 같은 값 정렬 키 | 정렬 칼럼이 같은 행끼리 순서가 바뀌지 않게 키(ORDER_NO)를 뒤에 붙입니다(페이징에 꼭 필요)
+<select id="selectOrderSort" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+   ORDER BY
+  <choose>
+    <when test="sortCol == 'totalAmt'">
+         TOTAL_AMT
+    </when>
+    <otherwise>
+         ORDER_DT
+    </otherwise>
+  </choose>
+  <choose>
+    <when test="sortDir == 'ASC'">
+         ASC
+    </when>
+    <otherwise>
+         DESC
+    </otherwise>
+  </choose>
+       , ORDER_NO DESC
+</select>
+@case 금액 큰 순
+sortCol = totalAmt
+sortDir = DESC
+@case 금액 작은 순
+sortCol = totalAmt
+sortDir = ASC
+@case 기본(최근 주문일)
+
+### 정렬 칼럼 여러 개 리스트 | 표 머리글을 여러 개 누른 정렬 리스트([{col, dir}])를 foreach 로 차례대로 붙이고, 비면 기본 정렬
+<select id="selectUserMultiSort" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+       , JOIN_DT
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+   ORDER BY
+  <choose>
+    <when test="sortList != null and sortList.size() > 0">
+      <foreach collection="sortList" item="sort" separator=",">
+        <choose>
+          <when test="sort.col == 'deptCd'">DEPT_CD</when>
+          <when test="sort.col == 'userNm'">USER_NM</when>
+          <when test="sort.col == 'joinDt'">JOIN_DT</when>
+          <otherwise>USER_ID</otherwise>
+        </choose>
+        <if test="sort.dir == 'DESC'">DESC</if>
+      </foreach>
+    </when>
+    <otherwise>
+         USER_ID
+    </otherwise>
+  </choose>
+</select>
+@case 부서 → 이름 내림차순
+sortList = [{col: deptCd, dir: ASC}, {col: userNm, dir: DESC}]
+@case 하나
+sortList = [{col: joinDt, dir: DESC}]
+@case 빈 리스트
+sortList = []
+
+### NULL 을 끝으로 정렬 (Oracle · PostgreSQL) | 값이 없는 행을 맨 뒤로 보낼 때 NULLS LAST 를 붙입니다
+@db oracle postgresql
+<select id="selectUserSortNullsLast" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , JOIN_DT
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+   ORDER BY JOIN_DT
+  <if test="sortDir == 'DESC'">
+         DESC
+  </if>
+         NULLS LAST
+</select>
+@case 최근 가입 순
+sortDir = DESC
+@case 오래된 순
+sortDir = ASC
+
+### NULL 을 끝으로 정렬 (MySQL) | MySQL 은 NULLS LAST 가 없어 JOIN_DT IS NULL 을 먼저 정렬 키로 둡니다
+@db mysql
+<select id="selectUserSortNullsLastMy" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , JOIN_DT
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+   ORDER BY JOIN_DT IS NULL
+       , JOIN_DT
+  <if test="sortDir == 'DESC'">
+         DESC
+  </if>
+</select>
+@case 최근 가입 순
+sortDir = DESC
+@case 오래된 순
+sortDir = ASC
+
+### 공지 먼저, 그다음 최신순 | 공지를 맨 위에 고정하고 나머지는 고른 정렬을 따릅니다
+<select id="selectBoardNoticeFirst" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , NOTICE_YN
+       , VIEW_CNT
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+   ORDER BY CASE WHEN NOTICE_YN = 'Y' THEN 0 ELSE 1 END
+  <choose>
+    <when test="sortCol == 'viewCnt'">
+       , VIEW_CNT DESC
+    </when>
+    <otherwise>
+       , REG_DT DESC
+    </otherwise>
+  </choose>
+       , BOARD_ID DESC
+</select>
+@case 기본(최신순)
+@case 조회수순
+sortCol = viewCnt
+
+## 권한별 조회 범위
+### 관리자 전체 · 부서장 부서 · 일반 본인 | 로그인 사용자 권한(authCd)으로 볼 수 있는 행을 서버에서 좁힙니다. 화면 값이 아니라 세션 값을 넘깁니다
+<select id="selectOrderByAuth" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , o.REG_ID
+       , o.TOTAL_AMT
+    FROM TB_ORDER o
+   WHERE o.DEL_YN = 'N'
+  <choose>
+    <when test="authCd == 'ADMIN'">
+    </when>
+    <when test="authCd == 'MANAGER'">
+     AND o.REG_ID IN (SELECT USER_ID
+                        FROM TB_USER
+                       WHERE DEPT_CD = #{loginDeptCd})
+    </when>
+    <otherwise>
+     AND o.REG_ID = #{loginUserId}
+    </otherwise>
+  </choose>
+</select>
+@case 관리자
+authCd = ADMIN
+@case 부서장
+authCd = MANAGER
+loginDeptCd = D110
+@case 일반
+authCd = USER
+loginUserId = user01
+@case 권한 값 없음(본인만)
+loginUserId = user01
+
+### 부서장은 하위 부서까지 (Oracle) | 부서장은 자기 부서와 그 아래 부서 사람의 데이터를 CONNECT BY 로 봅니다
+@db oracle
+<select id="selectUserByAuthTree" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <choose>
+    <when test="authCd == 'ADMIN'">
+    </when>
+    <when test="authCd == 'MANAGER'">
+     AND DEPT_CD IN (SELECT DEPT_CD
+                       FROM TB_DEPT
+                      START WITH DEPT_CD = #{loginDeptCd}
+                    CONNECT BY PRIOR DEPT_CD = UPPER_DEPT_CD)
+    </when>
+    <otherwise>
+     AND USER_ID = #{loginUserId}
+    </otherwise>
+  </choose>
+</select>
+@case 관리자
+authCd = ADMIN
+@case 부서장
+authCd = MANAGER
+loginDeptCd = D100
+@case 일반
+authCd = USER
+loginUserId = user01
+
+### 권한 리스트에 관리자가 있으면 전체 | 한 사람이 권한을 여러 개 가질 때 roleList.contains('ADMIN') 으로 가립니다
+<select id="selectBoardByRoleList" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , WRITER_ID
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="roleList == null or !roleList.contains('ADMIN')">
+     AND WRITER_ID = #{loginUserId}
+  </if>
+</select>
+@case 관리자 포함
+roleList = USER,ADMIN
+loginUserId = user01
+@case 일반만
+roleList = [USER]
+loginUserId = user01
+
+### 일반 사용자는 본인 글 + 공지 | 관리자가 아니면 본인이 쓴 글과 공지만 보이게 OR 를 괄호로 묶습니다
+<select id="selectBoardOwnOrNotice" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , WRITER_ID
+       , NOTICE_YN
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="authCd != 'ADMIN'">
+     AND (WRITER_ID = #{loginUserId} OR NOTICE_YN = 'Y')
+  </if>
+</select>
+@case 일반
+authCd = USER
+loginUserId = user01
+@case 관리자
+authCd = ADMIN
+loginUserId = user01
+
+### 담당 지역 고객만 | 관리자가 아니면 로그인 사용자의 담당 지역 리스트 안의 고객만, 담당 지역이 없으면 아무것도 안 보이게 합니다
+<select id="selectCustByAuthRegion" resultType="map">
+  SELECT
+         CUST_ID
+       , CUST_NM
+       , REGION_CD
+    FROM TB_CUSTOMER
+   WHERE USE_YN = 'Y'
+  <if test="authCd != 'ADMIN'">
+    <choose>
+      <when test="authRegionList != null and authRegionList.size() > 0">
+     AND REGION_CD IN
+        <foreach collection="authRegionList" item="region" open="(" separator="," close=")">
+       #{region}
+        </foreach>
+      </when>
+      <otherwise>
+     AND 1 = 0
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 담당 지역 둘
+authCd = USER
+authRegionList = SEOUL,BUSAN
+@case 담당 지역 없음
+authCd = USER
+authRegionList = []
+@case 관리자
+authCd = ADMIN
+
+## 여러 검색어
+### 공백으로 나눈 단어 모두 포함 AND (Oracle · PostgreSQL) | 서비스에서 검색어를 공백으로 나눈 리스트를 넘기면 단어마다 LIKE 를 AND 로 붙입니다
+@db oracle postgresql
+<select id="selectItemWordsAnd" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="wordList != null and wordList.size() > 0">
+    <foreach collection="wordList" item="word">
+     AND ITEM_NM LIKE '%' || #{word} || '%'
+    </foreach>
+  </if>
+</select>
+@case 두 단어
+wordList = 볼,펜
+@case 한 단어
+wordList = [펜]
+@case 빈 리스트
+wordList = []
+
+### 공백으로 나눈 단어 모두 포함 AND (MySQL) | 단어마다 CONCAT 으로 LIKE 를 만들어 AND 로 붙입니다
+@db mysql
+<select id="selectItemWordsAndMy" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="wordList != null and wordList.size() > 0">
+    <foreach collection="wordList" item="word">
+     AND ITEM_NM LIKE CONCAT('%', #{word}, '%')
+    </foreach>
+  </if>
+</select>
+@case 두 단어
+wordList = 볼,펜
+@case 한 단어
+wordList = [펜]
+@case 빈 리스트
+wordList = []
+
+### 단어 중 하나라도 포함 OR (Oracle · PostgreSQL) | foreach 의 open · close 로 괄호를 치고 separator 를 OR 로 둡니다
+@db oracle postgresql
+<select id="selectItemWordsOr" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="wordList != null and wordList.size() > 0">
+     AND
+    <foreach collection="wordList" item="word" open="(" separator=" OR " close=")">
+         ITEM_NM LIKE '%' || #{word} || '%'
+    </foreach>
+  </if>
+</select>
+@case 두 단어
+wordList = 볼펜,연필
+@case 한 단어
+wordList = [연필]
+@case 빈 리스트
+wordList = []
+
+### 단어 중 하나라도 포함 OR (MySQL) | CONCAT 으로 LIKE 를 만들고 OR 로 묶어 괄호 안에 넣습니다
+@db mysql
+<select id="selectItemWordsOrMy" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="wordList != null and wordList.size() > 0">
+     AND
+    <foreach collection="wordList" item="word" open="(" separator=" OR " close=")">
+         ITEM_NM LIKE CONCAT('%', #{word}, '%')
+    </foreach>
+  </if>
+</select>
+@case 두 단어
+wordList = 볼펜,연필
+@case 한 단어
+wordList = [연필]
+@case 빈 리스트
+wordList = []
+
+### 모두 포함 · 하나라도 콤보 (Oracle · PostgreSQL) | wordOp 가 OR 면 OR 묶음, 아니면 AND 로 붙입니다
+@db oracle postgresql
+<select id="selectBoardWordsOp" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="wordList != null and wordList.size() > 0">
+    <choose>
+      <when test="wordOp == 'OR'">
+     AND
+        <foreach collection="wordList" item="word" open="(" separator=" OR " close=")">
+         TITLE LIKE '%' || #{word} || '%'
+        </foreach>
+      </when>
+      <otherwise>
+        <foreach collection="wordList" item="word">
+     AND TITLE LIKE '%' || #{word} || '%'
+        </foreach>
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 모두 포함
+wordOp = AND
+wordList = 점검,안내
+@case 하나라도
+wordOp = OR
+wordList = 점검,안내
+@case 빈 리스트
+wordOp = OR
+wordList = []
+
+### 여러 주문번호 붙여넣기 IN | 엑셀에서 붙여넣은 번호를 서비스에서 줄 · 쉼표로 나눠 리스트로 넘기면 IN 으로 찾습니다
+<select id="selectOrderByNoList" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="orderNoList != null and orderNoList.size() > 0">
+     AND ORDER_NO IN
+    <foreach collection="orderNoList" item="orderNo" open="(" separator="," close=")">
+       #{orderNo}
+    </foreach>
+  </if>
+</select>
+@case 세 건
+orderNoList = ORD0001,ORD0002,ORD0003
+@case 한 건
+orderNoList = [ORD0001]
+@case 빈 리스트
+orderNoList = []
+
+## 대소문자 무시
+### UPPER 로 대소문자 무시 LIKE (Oracle · PostgreSQL) | 칼럼과 검색어를 모두 UPPER 로 바꿔 abc · ABC 를 같게 찾습니다
+@db oracle postgresql
+<select id="selectItemUpperLike" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="itemNm != null and itemNm != ''">
+     AND UPPER(ITEM_NM) LIKE '%' || UPPER(#{itemNm}) || '%'
+  </if>
+</select>
+@case 소문자로
+itemNm = pen
+@case 값 없음
+
+### UPPER 로 대소문자 무시 LIKE (MySQL) | 기본 콜레이션이 대소문자를 안 가리지만 _bin · _cs 칼럼이면 UPPER 가 필요합니다
+@db mysql
+<select id="selectItemUpperLikeMy" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="itemNm != null and itemNm != ''">
+     AND UPPER(ITEM_NM) LIKE CONCAT('%', UPPER(#{itemNm}), '%')
+  </if>
+</select>
+@case 소문자로
+itemNm = pen
+@case 값 없음
+
+### 아이디 대소문자 무시 같은 값 | 로그인 아이디처럼 대소문자를 섞어 넣는 값을 UPPER 로 맞춰 = 비교합니다
+<select id="selectUserIdIgnoreCase" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="userId != null and userId != ''">
+     AND UPPER(USER_ID) = UPPER(#{userId})
+  </if>
+</select>
+@case 대문자로 넣음
+userId = USER01
+@case 값 없음
+
+### 이메일 LOWER 비교 + bind | 이메일은 소문자로 맞추는 경우가 많아 LOWER 와 bind 패턴으로 세 DB 공용으로 찾습니다
+<select id="selectUserEmailLower" resultType="map">
+  <bind name="pattern" value="'%' + email + '%'"/>
+  SELECT
+         USER_ID
+       , EMAIL
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="email != null and email != ''">
+     AND LOWER(EMAIL) LIKE LOWER(#{pattern})
+  </if>
+</select>
+@case 대문자 섞임
+email = Hong@Example
+@case 값 없음
+
+### ILIKE 로 대소문자 무시 (PostgreSQL) | PostgreSQL 은 ILIKE 하나로 대소문자를 무시합니다
+@db postgresql
+<select id="selectCustIlike" resultType="map">
+  SELECT
+         CUST_ID
+       , CUST_NM
+    FROM TB_CUSTOMER
+   WHERE USE_YN = 'Y'
+  <if test="custNm != null and custNm != ''">
+     AND CUST_NM ILIKE '%' || #{custNm} || '%'
+  </if>
+</select>
+@case 소문자로
+custNm = abc
+@case 값 없음
+
+## 코드명 함께 조회
+### 상태 코드명 구식 아우터 조인 (Oracle) | 코드 테이블에 없는 코드도 행이 남게 (+) 를 붙이고, 그룹 상수에도 (+) 를 붙입니다
+@db oracle
+<select id="selectOrderWithStatNm" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , o.ORDER_STAT_CD
+       , c.CODE_NM AS ORDER_STAT_NM
+    FROM TB_ORDER o
+       , TB_CODE c
+   WHERE c.GROUP_CD(+) = 'ORDER_STAT'
+     AND c.CODE(+) = o.ORDER_STAT_CD
+     AND o.DEL_YN = 'N'
+  <if test="orderStatCd != null and orderStatCd != ''">
+     AND o.ORDER_STAT_CD = #{orderStatCd}
+  </if>
+</select>
+@case 접수
+orderStatCd = REQ
+@case 전체
+
+### 코드 두 개 이름 함께 (Oracle) | 상태 · 결제 방법처럼 코드 칼럼이 둘이면 코드 테이블을 별칭 두 개로 붙입니다
+@db oracle
+<select id="selectOrderWithTwoCodeNm" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , s.CODE_NM AS ORDER_STAT_NM
+       , p.CODE_NM AS PAY_TYPE_NM
+    FROM TB_ORDER o
+       , TB_CODE s
+       , TB_CODE p
+   WHERE s.GROUP_CD(+) = 'ORDER_STAT'
+     AND s.CODE(+) = o.ORDER_STAT_CD
+     AND p.GROUP_CD(+) = 'PAY_TYPE'
+     AND p.CODE(+) = o.PAY_TYPE_CD
+     AND o.DEL_YN = 'N'
+  <if test="payTypeCd != null and payTypeCd != ''">
+     AND o.PAY_TYPE_CD = #{payTypeCd}
+  </if>
+</select>
+@case 카드
+payTypeCd = CARD
+@case 전체
+
+### 코드명 스칼라 서브쿼리 | 조인 대신 SELECT 안 서브쿼리로 코드명을 가져와 세 DB 에서 같은 쿼리를 씁니다
+<select id="selectUserWithStatNm" resultType="map">
+  SELECT
+         u.USER_ID
+       , u.USER_NM
+       , u.USER_STAT_CD
+       , (SELECT c.CODE_NM
+            FROM TB_CODE c
+           WHERE c.GROUP_CD = 'USER_STAT'
+             AND c.CODE = u.USER_STAT_CD) AS USER_STAT_NM
+    FROM TB_USER u
+   WHERE u.DEL_YN = 'N'
+  <if test="userStatCd != null and userStatCd != ''">
+     AND u.USER_STAT_CD = #{userStatCd}
+  </if>
+</select>
+@case 사용 중
+userStatCd = ACTIVE
+@case 전체
+
+### 코드명으로 검색 | 화면에 코드명만 보여 사용자가 이름으로 찾을 때 코드 테이블에서 코드를 찾아 IN 으로 넣습니다
+<select id="selectOrderByStatNm" resultType="map">
+  <bind name="pattern" value="'%' + statNm + '%'"/>
+  SELECT
+         ORDER_NO
+       , ORDER_STAT_CD
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="statNm != null and statNm != ''">
+     AND ORDER_STAT_CD IN (SELECT CODE
+                             FROM TB_CODE
+                            WHERE GROUP_CD = 'ORDER_STAT'
+                              AND CODE_NM LIKE #{pattern})
+  </if>
+</select>
+@case 코드명 일부
+statNm = 접수
+@case 값 없음
+
+### 코드명 함께 조회 LEFT JOIN (PostgreSQL · MySQL) | (+) 가 없는 DB 에서는 LEFT JOIN 의 ON 에 그룹 조건까지 넣어야 아우터가 유지됩니다
+@db postgresql mysql
+<select id="selectOrderWithStatNmLeft" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , o.ORDER_STAT_CD
+       , c.CODE_NM AS ORDER_STAT_NM
+    FROM TB_ORDER o
+    LEFT JOIN TB_CODE c
+      ON c.GROUP_CD = 'ORDER_STAT'
+     AND c.CODE = o.ORDER_STAT_CD
+   WHERE o.DEL_YN = 'N'
+  <if test="orderStatCd != null and orderStatCd != ''">
+     AND o.ORDER_STAT_CD = #{orderStatCd}
+  </if>
+</select>
+@case 접수
+orderStatCd = REQ
+@case 전체
+
+### 사용 중인 코드만 정렬 순서대로 조인 | 콤보 값과 함께 코드명 · 정렬 순서를 가져오고, 미사용 코드는 이름 없이 남깁니다(Oracle 구식 조인)
+@db oracle
+<select id="selectItemWithTypeNm" resultType="map">
+  SELECT
+         i.ITEM_CD
+       , i.ITEM_NM
+       , t.CODE_NM AS ITEM_TYPE_NM
+    FROM TB_ITEM i
+       , TB_CODE t
+   WHERE t.GROUP_CD(+) = 'ITEM_TYPE'
+     AND t.CODE(+) = i.ITEM_TYPE_CD
+     AND t.USE_YN(+) = 'Y'
+  <if test="itemTypeCd != null and itemTypeCd != ''">
+     AND i.ITEM_TYPE_CD = #{itemTypeCd}
+  </if>
+   ORDER BY t.SORT_ORD
+       , i.ITEM_CD
+</select>
+@case 상품
+itemTypeCd = GOODS
+@case 전체
