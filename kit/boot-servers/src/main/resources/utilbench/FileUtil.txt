@@ -1,0 +1,1886 @@
+# FileUtil
+> 파일 · 폴더 공통 Util(java.nio.file, Java 8). 이름 다루기 · 읽기 · 쓰기 · 복사 · 이동 · 폴더 지우기 · zip. null 을 받아도 NullPointerException 없이 동작한다. 리눅스 서버에서 한글 파일 이름이 InvalidPathException 이면 서버 실행 환경 값에 LANG=ko_KR.UTF-8 을 준다.
+@import java.io.IOException
+@import java.nio.charset.StandardCharsets
+@import java.nio.file.Files
+@import java.nio.file.Path
+--- 공통
+private FileUtil() {
+}
+
+private static final String NULL_PATH = "경로가 null 입니다.";
+private static final int BUFFER_SIZE = 8192;
+private static final byte[] UTF8_BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+
+## extensionIndex
+> 파일 이름에서 확장자 앞 점의 위치. 확장자가 없거나 숨김 파일(.gitignore) · 폴더 이름의 점이면 -1, null 이면 -1. 다른 메서드가 쓰는 도우미.
+@입력 String name
+--- 메서드
+static int extensionIndex(String name) {
+    if (name == null) {
+        return -1;
+    }
+    int sep = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+    int dot = name.lastIndexOf('.');
+    return dot > sep + 1 ? dot : -1;
+}
+--- 사용
+int result = FileUtil.extensionIndex(name);
+--- 값
+"a.txt"
+".gitignore"
+"dir.v1/readme"
+null
+
+## getExtension
+> 확장자를 소문자로, 점 없이 돌려준다. 확장자가 없거나 숨김 파일(.gitignore) · null 이면 빈 문자열. 경로(/ · \)가 섞여도 파일 이름에서만 찾는다.
+@import java.util.Locale
+@쓰는 메서드 extensionIndex
+@입력 String name
+--- 메서드
+public static String getExtension(String name) {
+    int idx = extensionIndex(name);
+    return idx < 0 ? "" : name.substring(idx + 1).toLowerCase(Locale.ROOT);
+}
+--- 사용
+String result = FileUtil.getExtension(name);
+--- 값
+"report.XLSX"
+"archive.tar.gz"
+".gitignore"
+"README"
+"C:\\work\\v1.2\\data.Csv"
+"/home/app/conf.d/app"
+"file."
+"사진😀.JPG"
+""
+null
+
+## getFileName
+> 경로에서 파일 이름만 돌려준다(/ 와 \ 둘 다 구분자). 경로가 구분자로 끝나면 빈 문자열, null 이면 null.
+@입력 String path
+--- 메서드
+public static String getFileName(String path) {
+    if (path == null) {
+        return null;
+    }
+    int sep = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    return path.substring(sep + 1);
+}
+--- 사용
+String result = FileUtil.getFileName(path);
+--- 값
+"/home/app/upload/a.png"
+"C:\\work\\보고서.hwp"
+"C:\\work/mixed\\b.txt"
+"a.txt"
+"/home/app/"
+""
+null
+
+## getBaseName
+> 경로와 확장자를 뺀 파일 이름. 숨김 파일(.gitignore)은 그대로, null 이면 null.
+@쓰는 메서드 getFileName, extensionIndex
+@입력 String path
+--- 메서드
+public static String getBaseName(String path) {
+    String name = getFileName(path);
+    if (name == null) {
+        return null;
+    }
+    int idx = extensionIndex(name);
+    return idx < 0 ? name : name.substring(0, idx);
+}
+--- 사용
+String result = FileUtil.getBaseName(path);
+--- 값
+"report.final.xlsx"
+"/home/app/a.png"
+"C:\\work\\보고서.hwp"
+".gitignore"
+"README"
+""
+null
+
+## getParentPath
+> 경로에서 파일 이름을 뺀 폴더 경로(/ 와 \ 둘 다 구분자). 폴더가 없으면 빈 문자열, 루트 바로 아래면 루트(/), null 이면 null.
+@입력 String path
+--- 메서드
+public static String getParentPath(String path) {
+    if (path == null) {
+        return null;
+    }
+    int sep = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    if (sep < 0) {
+        return "";
+    }
+    return sep == 0 ? path.substring(0, 1) : path.substring(0, sep);
+}
+--- 사용
+String result = FileUtil.getParentPath(path);
+--- 값
+"/home/app/upload/a.png"
+"C:\\work\\보고서.hwp"
+"/a.txt"
+"a.txt"
+""
+null
+
+## changeExtension
+> 확장자를 바꾼다. 새 확장자는 점이 있어도 없어도 되고, null · 빈 문자열이면 확장자를 뺀다. 확장자가 없던 이름은 붙인다. 경로가 null 이면 null.
+@쓰는 메서드 extensionIndex
+@입력 String path, String ext
+--- 메서드
+public static String changeExtension(String path, String ext) {
+    if (path == null) {
+        return null;
+    }
+    int idx = extensionIndex(path);
+    String base = idx < 0 ? path : path.substring(0, idx);
+    if (ext == null || ext.isEmpty()) {
+        return base;
+    }
+    return base + (ext.startsWith(".") ? ext : "." + ext);
+}
+--- 사용
+String result = FileUtil.changeExtension(path, ext);
+--- 값
+"data.xls" | "xlsx"
+"/home/app/data.csv" | ".txt"
+"README" | "md"
+"a.tar.gz" | "zip"
+"report.pdf" | ""
+"report.pdf" | null
+".gitignore" | "bak"
+null | "txt"
+
+## safeFileName
+> 사용자가 준 이름을 저장할 수 있는 파일 이름으로 바꾼다. \ / : * ? " < > | 와 제어문자는 _ 로, 앞뒤 공백과 끝의 점은 빼고, 윈도우 예약 이름(CON · NUL · COM1 …)은 앞에 _ 를 붙이고, 255 글자를 넘으면 확장자를 살려 자른다. null · 빈 결과면 "noname".
+@import java.util.Locale
+@입력 String name
+@결과 result, length
+--- 메서드
+private static final String INVALID_FILE_NAME_CHARS = "\\/:*?\"<>|";
+private static final char REPLACE_CHAR = '_';
+private static final int MAX_FILE_NAME_LENGTH = 255;
+private static final int MAX_KEEP_EXTENSION = 16;
+private static final String DEFAULT_FILE_NAME = "noname";
+private static final String WINDOWS_RESERVED = "^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$";
+
+public static String safeFileName(String name) {
+    if (name == null) {
+        return DEFAULT_FILE_NAME;
+    }
+    StringBuilder out = new StringBuilder(name.length());
+    for (int i = 0; i < name.length(); i++) {
+        char c = name.charAt(i);
+        boolean control = c < ' ' || c == 0x7F;
+        out.append(control || INVALID_FILE_NAME_CHARS.indexOf(c) >= 0 ? REPLACE_CHAR : c);
+    }
+    String text = out.toString().trim();
+    int end = text.length();
+    while (end > 0 && (text.charAt(end - 1) == '.' || text.charAt(end - 1) == ' ')) {
+        end--;
+    }
+    text = text.substring(0, end);
+    if (text.isEmpty()) {
+        return DEFAULT_FILE_NAME;
+    }
+    int firstDot = text.indexOf('.');
+    String stem = firstDot < 0 ? text : text.substring(0, firstDot);
+    if (stem.trim().toUpperCase(Locale.ROOT).matches(WINDOWS_RESERVED)) {
+        text = REPLACE_CHAR + text;
+    }
+    if (text.length() > MAX_FILE_NAME_LENGTH) {
+        int dot = text.lastIndexOf('.');
+        String ext = dot > 0 && text.length() - dot <= MAX_KEEP_EXTENSION ? text.substring(dot) : "";
+        int cut = MAX_FILE_NAME_LENGTH - ext.length();
+        if (Character.isHighSurrogate(text.charAt(cut - 1))) {
+            cut--;
+        }
+        text = text.substring(0, cut) + ext;
+    }
+    return text;
+}
+--- 사용
+String result = FileUtil.safeFileName(name);
+int length = result.length();
+--- 값
+"보고서 2026/12.xlsx"
+"a:b*c?d\"e<f>g|h.txt"
+"..\\..\\etc\\passwd"
+"  회의록.  "
+"CON"
+"nul.txt"
+"COM10.txt"
+"탭\t줄\n바꿈.txt"
+"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.pdf"
+""
+null
+
+## isSafePath
+> 사용자가 준 하위 경로가 기준 폴더 안에 머무는지 본다(../ 로 밖으로 나가기 · 절대 경로 막기). \ 도 구분자로 본다. 글자만 보고 판단하므로 심볼릭 링크까지 막으려면 toRealPath 로 한 번 더 본다. null · 빈 문자열 · 경로로 못 쓰는 글자면 false.
+@import java.nio.file.InvalidPathException
+@import java.nio.file.Paths
+@입력 String base, String child
+--- 메서드
+public static boolean isSafePath(Path baseDir, String child) {
+    if (baseDir == null || child == null || child.trim().isEmpty()) {
+        return false;
+    }
+    try {
+        Path base = baseDir.toAbsolutePath().normalize();
+        Path target = base.resolve(child.replace('\\', '/')).normalize();
+        return target.startsWith(base) && !target.equals(base);
+    } catch (InvalidPathException e) {
+        return false;
+    }
+}
+--- 사용
+boolean result = FileUtil.isSafePath(Paths.get(base), child);
+--- 값
+"/data/upload" | "2026/12/a.png"
+"/data/upload" | "a/../b.png"
+"/data/upload" | "../etc/passwd"
+"/data/upload" | "a/../../upload2/x"
+"/data/upload" | "..\\..\\windows\\win.ini"
+"/data/upload" | "/etc/passwd"
+"/data/upload" | "."
+"/data/upload" | ""
+"/data/upload" | null
+
+## uniqueFileName
+> 폴더에 같은 이름이 있으면 「이름 (1).확장자」, 「이름 (2).확장자」 처럼 비어 있는 이름을 돌려준다(업로드 저장용). 없으면 그대로, 폴더나 이름이 null 이면 이름 그대로. 9999 까지 다 차면 IllegalStateException.
+@쓰는 메서드 extensionIndex
+@입력 String existing, String name
+--- 메서드
+private static final int MAX_UNIQUE_TRY = 9999;
+
+public static String uniqueFileName(Path dir, String name) {
+    if (dir == null || name == null || !Files.exists(dir.resolve(name))) {
+        return name;
+    }
+    int idx = extensionIndex(name);
+    String base = idx < 0 ? name : name.substring(0, idx);
+    String ext = idx < 0 ? "" : name.substring(idx);
+    for (int i = 1; i <= MAX_UNIQUE_TRY; i++) {
+        String candidate = base + " (" + i + ")" + ext;
+        if (!Files.exists(dir.resolve(candidate))) {
+            return candidate;
+        }
+    }
+    throw new IllegalStateException("같은 이름이 너무 많습니다: " + name);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    for (String f : existing.isEmpty() ? new String[0] : existing.split(",")) {
+        Files.createFile(dir.resolve(f));
+    }
+    result = FileUtil.uniqueFileName(dir, name);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"" | "report.xlsx"
+"report.xlsx" | "report.xlsx"
+"report.xlsx,report (1).xlsx" | "report.xlsx"
+"report.xlsx,report (2).xlsx" | "report.xlsx"
+"README" | "README"
+".gitignore" | ".gitignore"
+"report v2.hwp" | "report v2.hwp"
+"a.txt" | null
+
+## formatSize
+> 바이트 수를 B · KB · MB · GB · TB 로(1024 단위, 소수 1자리). 1024 보다 작으면 「123 B」, 음수면 "-".
+@import java.util.Locale
+@입력 long bytes
+--- 메서드
+private static final String[] SIZE_UNITS = {"B", "KB", "MB", "GB", "TB", "PB", "EB"};
+private static final double SIZE_STEP = 1024;
+private static final double ROUND_UP_EDGE = 0.05;
+
+public static String formatSize(long bytes) {
+    if (bytes < 0) {
+        return "-";
+    }
+    if (bytes < SIZE_STEP) {
+        return bytes + " " + SIZE_UNITS[0];
+    }
+    double value = bytes;
+    int unit = 0;
+    while (value >= SIZE_STEP - ROUND_UP_EDGE && unit < SIZE_UNITS.length - 1) {
+        value /= SIZE_STEP;
+        unit++;
+    }
+    return String.format(Locale.ROOT, "%.1f %s", value, SIZE_UNITS[unit]);
+}
+--- 사용
+String result = FileUtil.formatSize(bytes);
+--- 값
+0
+1023
+1024
+1536
+1048575
+10485760
+5368709120
+9223372036854775807
+-1
+
+## parseSize
+> 「10MB」 · 「1.5 GB」 · 「512」 · 「10k」 · 「2KiB」 같은 크기 글을 바이트로(1024 단위, 대소문자 · 공백 무관, 소수 바이트는 버림). null · 형식이 틀림 · 음수 · long 을 넘으면 -1.
+@import java.math.BigDecimal
+@import java.math.RoundingMode
+@import java.util.Locale
+@import java.util.regex.Matcher
+@import java.util.regex.Pattern
+@입력 String text
+--- 메서드
+private static final Pattern SIZE_PATTERN = Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*([KMGTP]?)(I?B)?\\s*$", Pattern.CASE_INSENSITIVE);
+private static final String SIZE_PREFIXES = "KMGTP";
+private static final BigDecimal SIZE_STEP_DECIMAL = BigDecimal.valueOf(1024);
+
+public static long parseSize(String text) {
+    if (text == null) {
+        return -1;
+    }
+    Matcher m = SIZE_PATTERN.matcher(text);
+    if (!m.matches()) {
+        return -1;
+    }
+    BigDecimal value = new BigDecimal(m.group(1));
+    String prefix = m.group(2).toUpperCase(Locale.ROOT);
+    int power = prefix.isEmpty() ? 0 : SIZE_PREFIXES.indexOf(prefix) + 1;
+    try {
+        return value.multiply(SIZE_STEP_DECIMAL.pow(power)).setScale(0, RoundingMode.DOWN).longValueExact();
+    } catch (ArithmeticException e) {
+        return -1;
+    }
+}
+--- 사용
+long result = FileUtil.parseSize(text);
+--- 값
+"10MB"
+"1.5 GB"
+"512"
+"10k"
+"2KiB"
+" 100 b "
+"0"
+"-1MB"
+"10XB"
+"99999999999PB"
+""
+null
+
+## mimeType
+> 확장자로 Content-Type(MIME) 을 돌려준다(다운로드 · 업로드 응답용, 한글 문서 hwp · hwpx 포함). 모르는 확장자 · null 이면 "application/octet-stream".
+@import java.util.HashMap
+@import java.util.Map
+@쓰는 메서드 getExtension
+@입력 String name
+--- 메서드
+private static final String DEFAULT_MIME_TYPE = "application/octet-stream";
+private static final Map<String, String> MIME_TYPES = new HashMap<>();
+
+static {
+    MIME_TYPES.put("txt", "text/plain");
+    MIME_TYPES.put("log", "text/plain");
+    MIME_TYPES.put("csv", "text/csv");
+    MIME_TYPES.put("html", "text/html");
+    MIME_TYPES.put("htm", "text/html");
+    MIME_TYPES.put("css", "text/css");
+    MIME_TYPES.put("js", "text/javascript");
+    MIME_TYPES.put("json", "application/json");
+    MIME_TYPES.put("xml", "application/xml");
+    MIME_TYPES.put("pdf", "application/pdf");
+    MIME_TYPES.put("zip", "application/zip");
+    MIME_TYPES.put("gz", "application/gzip");
+    MIME_TYPES.put("7z", "application/x-7z-compressed");
+    MIME_TYPES.put("jpg", "image/jpeg");
+    MIME_TYPES.put("jpeg", "image/jpeg");
+    MIME_TYPES.put("png", "image/png");
+    MIME_TYPES.put("gif", "image/gif");
+    MIME_TYPES.put("bmp", "image/bmp");
+    MIME_TYPES.put("webp", "image/webp");
+    MIME_TYPES.put("svg", "image/svg+xml");
+    MIME_TYPES.put("ico", "image/x-icon");
+    MIME_TYPES.put("tif", "image/tiff");
+    MIME_TYPES.put("tiff", "image/tiff");
+    MIME_TYPES.put("mp3", "audio/mpeg");
+    MIME_TYPES.put("wav", "audio/wav");
+    MIME_TYPES.put("mp4", "video/mp4");
+    MIME_TYPES.put("avi", "video/x-msvideo");
+    MIME_TYPES.put("mov", "video/quicktime");
+    MIME_TYPES.put("doc", "application/msword");
+    MIME_TYPES.put("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    MIME_TYPES.put("xls", "application/vnd.ms-excel");
+    MIME_TYPES.put("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    MIME_TYPES.put("ppt", "application/vnd.ms-powerpoint");
+    MIME_TYPES.put("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    MIME_TYPES.put("hwp", "application/x-hwp");
+    MIME_TYPES.put("hwpx", "application/hwp+zip");
+    MIME_TYPES.put("ttf", "font/ttf");
+    MIME_TYPES.put("woff", "font/woff");
+    MIME_TYPES.put("woff2", "font/woff2");
+}
+
+public static String mimeType(String name) {
+    String type = MIME_TYPES.get(getExtension(name));
+    return type == null ? DEFAULT_MIME_TYPE : type;
+}
+--- 사용
+String result = FileUtil.mimeType(name);
+--- 값
+"사진.JPG"
+"보고서.xlsx"
+"계약서.hwp"
+"/static/app.js"
+"data.json"
+"setup.exe"
+"README"
+null
+
+## isImage
+> 확장자가 이미지(jpg · jpeg · png · gif · bmp · webp · svg · ico · tif · tiff · heic)면 true. 확장자만 보므로 업로드 검사에는 파일 내용도 확인한다. null 이면 false.
+@import java.util.Arrays
+@import java.util.HashSet
+@import java.util.Set
+@쓰는 메서드 getExtension
+@입력 String name
+--- 메서드
+private static final Set<String> IMAGE_EXTENSIONS = new HashSet<>(Arrays.asList(
+        "jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "ico", "tif", "tiff", "heic"));
+
+public static boolean isImage(String name) {
+    return IMAGE_EXTENSIONS.contains(getExtension(name));
+}
+--- 사용
+boolean result = FileUtil.isImage(name);
+--- 값
+"profile.PNG"
+"IMG_0001.heic"
+"photo.jpeg.exe"
+"doc.pdf"
+".png"
+""
+null
+
+## toUnixPath
+> 윈도우 경로 구분자(\)를 / 로 바꾼다(DB 저장 · URL 용). null 이면 null.
+@입력 String path
+--- 메서드
+public static String toUnixPath(String path) {
+    return path == null ? null : path.replace('\\', '/');
+}
+--- 사용
+String result = FileUtil.toUnixPath(path);
+--- 값
+"C:\\work\\upload\\a.png"
+"\\\\server\\share\\b.txt"
+"/home/app/a.png"
+""
+null
+
+## exists
+> 파일이나 폴더가 있으면 true. null 이면 false.
+@입력 String make, String name
+--- 메서드
+public static boolean exists(Path path) {
+    return path != null && Files.exists(path);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+boolean result;
+try {
+    if (!make.isEmpty()) {
+        FileUtil.writeText(dir.resolve(make), "x");
+    }
+    result = FileUtil.exists(name == null ? null : dir.resolve(name));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.txt" | "a.txt"
+"a.txt" | "b.txt"
+"sub/a.txt" | "sub"
+"" | ""
+"" | null
+
+## isDirectory
+> 폴더면 true. 파일 · 없는 경로 · null 이면 false.
+@입력 String make, String name
+--- 메서드
+public static boolean isDirectory(Path path) {
+    return path != null && Files.isDirectory(path);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+boolean result;
+try {
+    FileUtil.writeText(dir.resolve(make), "x");
+    result = FileUtil.isDirectory(name == null ? null : dir.resolve(name));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"sub/a.txt" | "sub"
+"sub/a.txt" | "sub/a.txt"
+"sub/a.txt" | "none"
+"sub/a.txt" | null
+
+## isEmptyDirectory
+> 폴더이고 안에 아무것도 없으면 true. 파일 · 없는 경로 · null 이면 false.
+@import java.nio.file.DirectoryStream
+@입력 String make, String name
+--- 메서드
+public static boolean isEmptyDirectory(Path dir) throws IOException {
+    if (dir == null || !Files.isDirectory(dir)) {
+        return false;
+    }
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+        return !stream.iterator().hasNext();
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+boolean result;
+try {
+    Files.createDirectories(dir.resolve("empty"));
+    if (!make.isEmpty()) {
+        FileUtil.writeText(dir.resolve(make), "x");
+    }
+    result = FileUtil.isEmptyDirectory(name == null ? null : dir.resolve(name));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"" | "empty"
+"empty/a.txt" | "empty"
+"a.txt" | "a.txt"
+"" | "none"
+"" | null
+
+## size
+> 파일 크기(바이트). 없는 경로 · 폴더 · 읽을 수 없음 · null 이면 -1. 폴더 전체 크기는 directorySize.
+@입력 String content, String name
+--- 메서드
+private static final long NO_SIZE = -1L;
+
+public static long size(Path file) {
+    if (file == null || !Files.isRegularFile(file)) {
+        return NO_SIZE;
+    }
+    try {
+        return Files.size(file);
+    } catch (IOException e) {
+        return NO_SIZE;
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+long result;
+try {
+    FileUtil.writeText(dir.resolve("a.txt"), content);
+    result = FileUtil.size(name == null ? null : dir.resolve(name));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"abc" | "a.txt"
+"한글" | "a.txt"
+"😀" | "a.txt"
+"" | "a.txt"
+"abc" | "none.txt"
+"abc" | "."
+"abc" | null
+
+## lastModified
+> 마지막 수정 시각(이 PC 시간대). 없는 경로 · 읽을 수 없음 · null 이면 null.
+@import java.time.LocalDateTime
+@import java.time.ZoneId
+@입력 LocalDateTime time, String name
+--- 메서드
+public static LocalDateTime lastModified(Path path) {
+    if (path == null || !Files.exists(path)) {
+        return null;
+    }
+    try {
+        return LocalDateTime.ofInstant(Files.getLastModifiedTime(path).toInstant(), ZoneId.systemDefault());
+    } catch (IOException e) {
+        return null;
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+LocalDateTime result;
+try {
+    Path file = dir.resolve("a.txt");
+    FileUtil.writeText(file, "x");
+    Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(time.atZone(ZoneId.systemDefault()).toInstant()));
+    result = FileUtil.lastModified(name == null ? null : dir.resolve(name));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+2026-12-20T09:30:00 | "a.txt"
+2000-01-01T00:00:00 | "a.txt"
+2026-12-20T09:30:00 | "none.txt"
+2026-12-20T09:30:00 | null
+
+## mkdirs
+> 폴더를 하위까지 만든다. 이미 있으면 그대로 true, 같은 이름의 파일이 있거나 만들 수 없음 · null 이면 false.
+@입력 String make, String name
+--- 메서드
+public static boolean mkdirs(Path dir) {
+    if (dir == null) {
+        return false;
+    }
+    try {
+        Files.createDirectories(dir);
+        return true;
+    } catch (IOException e) {
+        return false;
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    if (!make.isEmpty()) {
+        FileUtil.writeText(dir.resolve(make), "x");
+    }
+    boolean made = FileUtil.mkdirs(name == null ? null : dir.resolve(name));
+    result = made + " / 폴더=" + (name != null && Files.isDirectory(dir.resolve(name)));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"" | "a/b/c"
+"a/b/x.txt" | "a/b"
+"a.txt" | "a.txt"
+"a.txt" | "a.txt/sub"
+"" | null
+
+## createParentDirs
+> 파일을 쓰기 전에 그 파일의 상위 폴더를 만든다(이미 있으면 그대로). path 가 null 이면 IllegalArgumentException, 만들 수 없으면 IOException.
+@예외 값 있음
+@입력 String name
+--- 메서드
+public static void createParentDirs(Path file) throws IOException {
+    if (file == null) {
+        throw new IllegalArgumentException(NULL_PATH);
+    }
+    Path parent = file.toAbsolutePath().getParent();
+    if (parent != null) {
+        Files.createDirectories(parent);
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+boolean result;
+try {
+    FileUtil.createParentDirs(name == null ? null : dir.resolve(name));
+    result = Files.isDirectory(dir.resolve(name).getParent());
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"2026/12/20/a.txt"
+"a.txt"
+"my folder/b.txt"
+null
+
+## touch
+> 파일이 없으면 빈 파일을 만들고(상위 폴더도), 있으면 수정 시각만 지금으로 바꾼다. path 가 null 이면 IllegalArgumentException.
+@import java.nio.file.attribute.FileTime
+@쓰는 메서드 createParentDirs
+@입력 String make, String name
+@예외 값 있음
+--- 메서드
+public static void touch(Path file) throws IOException {
+    createParentDirs(file);
+    if (Files.exists(file)) {
+        Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis()));
+    } else {
+        Files.createFile(file);
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    if (!make.isEmpty()) {
+        FileUtil.writeText(dir.resolve(make), "내용");
+        Files.setLastModifiedTime(dir.resolve(make), FileTime.fromMillis(0));
+    }
+    FileUtil.touch(name == null ? null : dir.resolve(name));
+    Path file = dir.resolve(name);
+    result = "내용=" + FileUtil.readText(file) + " / 방금 바뀜=" + (Files.getLastModifiedTime(file).toMillis() > 0);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"" | "a.txt"
+"" | "logs/2026/app.log"
+"a.txt" | "a.txt"
+"" | null
+
+## copy
+> 파일을 복사한다(상위 폴더도 만든다). overwrite 가 false 인데 대상이 있으면 FileAlreadyExistsException, 원본이 없으면 NoSuchFileException, 경로가 null 이면 IllegalArgumentException.
+@import java.nio.file.StandardCopyOption
+@쓰는 메서드 createParentDirs
+@입력 String content, boolean targetExists, boolean overwrite
+@예외 값 있음
+--- 메서드
+public static void copy(Path source, Path target, boolean overwrite) throws IOException {
+    if (source == null || target == null) {
+        throw new IllegalArgumentException(NULL_PATH);
+    }
+    createParentDirs(target);
+    if (overwrite) {
+        Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+    } else {
+        Files.copy(source, target);
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path target = dir.resolve("backup/2026/a.txt");
+    if (targetExists) {
+        FileUtil.writeText(target, "기존");
+    }
+    Path source = dir.resolve("a.txt");
+    if (content != null) {
+        FileUtil.writeText(source, content);
+    }
+    FileUtil.copy(source, target, overwrite);
+    result = FileUtil.readText(target) + " / 원본 남음=" + Files.exists(source);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"새 내용" | false | false
+"새 내용" | true | true
+"새 내용" | true | false
+"" | false | false
+null | false | false
+
+## move
+> 파일을 옮긴다(상위 폴더도 만든다). overwrite 가 false 인데 대상이 있으면 FileAlreadyExistsException, 원본이 없으면 NoSuchFileException, 경로가 null 이면 IllegalArgumentException.
+@import java.nio.file.StandardCopyOption
+@쓰는 메서드 createParentDirs
+@입력 String content, boolean targetExists, boolean overwrite
+@예외 값 있음
+--- 메서드
+public static void move(Path source, Path target, boolean overwrite) throws IOException {
+    if (source == null || target == null) {
+        throw new IllegalArgumentException(NULL_PATH);
+    }
+    createParentDirs(target);
+    if (overwrite) {
+        Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+    } else {
+        Files.move(source, target);
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path target = dir.resolve("done/a.txt");
+    if (targetExists) {
+        FileUtil.writeText(target, "기존");
+    }
+    Path source = dir.resolve("a.txt");
+    if (content != null) {
+        FileUtil.writeText(source, content);
+    }
+    FileUtil.move(source, target, overwrite);
+    result = FileUtil.readText(target) + " / 원본 남음=" + Files.exists(source);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"처리 완료" | false | false
+"처리 완료" | true | true
+"처리 완료" | true | false
+null | false | false
+
+## rename
+> 같은 폴더 안에서 이름만 바꾸고 새 경로를 돌려준다. 새 이름이 null · 빈 문자열이거나 / · \ 가 있으면 IllegalArgumentException, 같은 이름이 있으면 FileAlreadyExistsException, 원본이 없으면 NoSuchFileException.
+@입력 String newName
+@예외 값 있음
+--- 메서드
+public static Path rename(Path file, String newName) throws IOException {
+    if (file == null) {
+        throw new IllegalArgumentException(NULL_PATH);
+    }
+    if (newName == null || newName.trim().isEmpty() || newName.indexOf('/') >= 0 || newName.indexOf('\\') >= 0) {
+        throw new IllegalArgumentException("새 이름이 틀립니다: " + newName);
+    }
+    return Files.move(file, file.resolveSibling(newName));
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    FileUtil.writeText(dir.resolve("a.txt"), "x");
+    FileUtil.writeText(dir.resolve("exists.txt"), "y");
+    Path renamed = FileUtil.rename(dir.resolve("a.txt"), newName);
+    result = renamed.getFileName() + " / 원본 남음=" + Files.exists(dir.resolve("a.txt"));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"b.txt"
+"report_final.txt"
+"exists.txt"
+"../up.txt"
+""
+null
+
+## copyDirectory
+> 폴더를 하위 폴더 · 파일까지 복사한다(같은 이름은 덮어쓴다). 심볼릭 링크는 따라가지 않고 건너뛴다. 원본이 폴더가 아니면 NotDirectoryException(없으면 NoSuchFileException), 대상이 원본 안이면 IllegalArgumentException.
+@import java.nio.file.FileVisitResult
+@import java.nio.file.NoSuchFileException
+@import java.nio.file.NotDirectoryException
+@import java.nio.file.SimpleFileVisitor
+@import java.nio.file.StandardCopyOption
+@import java.nio.file.attribute.BasicFileAttributes
+@입력 String files, String targetName
+@예외 값 있음
+--- 메서드
+public static void copyDirectory(Path source, Path target) throws IOException {
+    if (source == null || target == null) {
+        throw new IllegalArgumentException(NULL_PATH);
+    }
+    if (!Files.exists(source)) {
+        throw new NoSuchFileException(source.toString());
+    }
+    if (!Files.isDirectory(source)) {
+        throw new NotDirectoryException(source.toString());
+    }
+    final Path from = source.toAbsolutePath().normalize();
+    final Path to = target.toAbsolutePath().normalize();
+    if (to.startsWith(from)) {
+        throw new IllegalArgumentException("대상 폴더가 원본 폴더 안에 있습니다: " + target);
+    }
+    Files.walkFileTree(from, new SimpleFileVisitor<Path>() {
+        @Override
+        public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+            Files.createDirectories(to.resolve(from.relativize(dir).toString()));
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+            if (attrs.isRegularFile()) {
+                Files.copy(file, to.resolve(from.relativize(file).toString()), StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.COPY_ATTRIBUTES);
+            }
+            return FileVisitResult.CONTINUE;
+        }
+    });
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path src = dir.resolve("src");
+    Files.createDirectories(src.resolve("empty"));
+    for (String f : files.isEmpty() ? new String[0] : files.split(",")) {
+        FileUtil.writeText(src.resolve(f), f);
+    }
+    Path target = dir.resolve(targetName);
+    FileUtil.copyDirectory(dir.resolve("src"), target);
+    List<String> names = new ArrayList<>();
+    for (Path p : FileUtil.listFiles(target, true)) {
+        names.add(FileUtil.toUnixPath(target.relativize(p).toString()) + "=" + FileUtil.readText(p));
+    }
+    result = names + " / 빈 폴더=" + Files.isDirectory(target.resolve("empty"));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.txt,sub/b.txt,sub/deep/c.txt" | "backup"
+"a.txt" | "out/2026/backup"
+"" | "backup"
+"a.txt" | "src/inner"
+
+## deleteDirectory
+> 폴더를 안의 파일 · 하위 폴더까지 지운다. 심볼릭 링크는 따라가지 않고 링크만 지운다(링크가 가리키는 폴더는 그대로). 없으면 아무것도 안 한다. 파일을 주면 그 파일을 지운다. null 이면 아무것도 안 한다.
+@import java.nio.file.FileVisitResult
+@import java.nio.file.LinkOption
+@import java.nio.file.SimpleFileVisitor
+@import java.nio.file.attribute.BasicFileAttributes
+@입력 String files, boolean withLink
+--- 메서드
+public static void deleteDirectory(Path dir) throws IOException {
+    if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+        return;
+    }
+    Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+            Files.deleteIfExists(file);
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException {
+            if (e != null) {
+                throw e;
+            }
+            Files.deleteIfExists(d);
+            return FileVisitResult.CONTINUE;
+        }
+    });
+}
+--- 사용
+Path root = Files.createTempDirectory("moa");
+String result;
+try {
+    Path target = root.resolve("target");
+    Path keep = root.resolve("keep");
+    FileUtil.writeText(keep.resolve("important.txt"), "남아야 함");
+    Files.createDirectories(target.resolve("empty"));
+    for (String f : files.isEmpty() ? new String[0] : files.split(",")) {
+        FileUtil.writeText(target.resolve(f), f);
+    }
+    String link = "";
+    if (withLink) {
+        try {
+            Files.createSymbolicLink(target.resolve("link"), keep);
+        } catch (IOException | UnsupportedOperationException e) {
+            link = " / 링크 못 만듦(윈도우는 관리자 권한 필요)";
+        }
+    }
+    FileUtil.deleteDirectory(target);
+    result = "지워짐=" + !Files.exists(target) + " / 링크 대상 남음=" + Files.exists(keep.resolve("important.txt")) + link;
+} finally {
+    FileUtil.deleteDirectory(root);
+}
+--- 값
+"a.txt,sub/b.txt,sub/deep/c.txt" | false
+"a.txt" | true
+"" | false
+
+## deleteQuietly
+> 파일이나 폴더(안까지)를 지우고 예외를 던지지 않는다. 지운 뒤 없으면 true(처음부터 없어도 true), 지우지 못했으면 false, null 이면 false.
+@import java.nio.file.LinkOption
+@쓰는 메서드 deleteDirectory
+@입력 String make, String name
+--- 메서드
+public static boolean deleteQuietly(Path path) {
+    if (path == null) {
+        return false;
+    }
+    try {
+        deleteDirectory(path);
+    } catch (IOException | RuntimeException e) {
+        return false;
+    }
+    return !Files.exists(path, LinkOption.NOFOLLOW_LINKS);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+boolean result;
+try {
+    if (!make.isEmpty()) {
+        FileUtil.writeText(dir.resolve(make), "x");
+    }
+    result = FileUtil.deleteQuietly(name == null ? null : dir.resolve(name));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.txt" | "a.txt"
+"sub/deep/a.txt" | "sub"
+"" | "none.txt"
+"" | null
+
+## cleanDirectory
+> 폴더는 두고 안의 파일 · 하위 폴더만 모두 지운다. 없으면 아무것도 안 하고, 폴더가 아니면 NotDirectoryException.
+@import java.nio.file.DirectoryStream
+@import java.nio.file.LinkOption
+@쓰는 메서드 deleteDirectory
+@입력 String files
+@예외 값 있음
+--- 메서드
+public static void cleanDirectory(Path dir) throws IOException {
+    if (dir == null || !Files.exists(dir)) {
+        return;
+    }
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+        for (Path child : stream) {
+            if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
+                deleteDirectory(child);
+            } else {
+                Files.deleteIfExists(child);
+            }
+        }
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path target = dir.resolve("temp");
+    Files.createDirectories(target);
+    for (String f : files.isEmpty() ? new String[0] : files.split(",")) {
+        FileUtil.writeText(target.resolve(f), f);
+    }
+    Path given = files.equals("a.txt") ? target.resolve("a.txt") : target;
+    FileUtil.cleanDirectory(given);
+    result = "폴더 남음=" + Files.isDirectory(target) + " / 비었음=" + FileUtil.isEmptyDirectory(target);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.log,b.log,sub/c.log,sub/deep/d.log"
+"x.txt,y.txt"
+""
+"a.txt"
+
+## listFiles
+> 폴더 안의 파일 목록(폴더는 빼고 경로 순 정렬). recursive 가 true 면 하위 폴더까지. 확장자를 주면 그 확장자만(대소문자 무관, 점 있어도 됨). 심볼릭 링크는 따라가지 않는다. 없는 폴더 · null 이면 빈 목록.
+@import java.nio.file.FileVisitOption
+@import java.nio.file.FileVisitResult
+@import java.nio.file.SimpleFileVisitor
+@import java.nio.file.attribute.BasicFileAttributes
+@import java.util.ArrayList
+@import java.util.Collections
+@import java.util.EnumSet
+@import java.util.HashSet
+@import java.util.List
+@import java.util.Locale
+@import java.util.Set
+@쓰는 메서드 getExtension
+@입력 String files, boolean recursive, String exts
+--- 메서드
+public static List<Path> listFiles(Path dir, boolean recursive, String... extensions) throws IOException {
+    final List<Path> out = new ArrayList<>();
+    if (dir == null || !Files.isDirectory(dir)) {
+        return out;
+    }
+    final Set<String> wanted = new HashSet<>();
+    if (extensions != null) {
+        for (String ext : extensions) {
+            if (ext != null && !ext.trim().isEmpty()) {
+                String e = ext.trim().toLowerCase(Locale.ROOT);
+                wanted.add(e.startsWith(".") ? e.substring(1) : e);
+            }
+        }
+    }
+    Files.walkFileTree(dir, EnumSet.noneOf(FileVisitOption.class), recursive ? Integer.MAX_VALUE : 1, new SimpleFileVisitor<Path>() {
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            if (attrs.isRegularFile() && (wanted.isEmpty() || wanted.contains(getExtension(file.getFileName().toString())))) {
+                out.add(file);
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException e) {
+            return FileVisitResult.CONTINUE;
+        }
+    });
+    Collections.sort(out);
+    return out;
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+List<String> result = new ArrayList<>();
+try {
+    for (String f : files.isEmpty() ? new String[0] : files.split(",")) {
+        FileUtil.writeText(dir.resolve(f), f);
+    }
+    for (Path p : FileUtil.listFiles(dir, recursive, exts == null ? null : exts.split(","))) {
+        result.add(FileUtil.toUnixPath(dir.relativize(p).toString()));
+    }
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"b.txt,a.txt,sub/c.txt,sub/d.LOG" | false | ""
+"b.txt,a.txt,sub/c.txt,sub/d.LOG" | true | ""
+"b.txt,a.txt,sub/c.txt,sub/d.LOG" | true | "log"
+"b.txt,a.txt,sub/c.txt,sub/d.LOG" | true | ".TXT,log"
+"a.jpg,b.PNG,c.pdf" | true | "jpg,png"
+"" | true | ""
+"a.txt" | true | null
+
+## deleteOlderThan
+> 폴더(하위 포함)에서 수정한 지 days 일이 지난 파일을 지우고 지운 수를 돌려준다(로그 · 임시 파일 정리). 폴더는 지우지 않는다. 지우지 못한 파일은 건너뛴다. days 가 음수 · 없는 폴더 · null 이면 0.
+@import java.nio.file.FileVisitResult
+@import java.nio.file.SimpleFileVisitor
+@import java.nio.file.attribute.BasicFileAttributes
+@import java.util.concurrent.TimeUnit
+@입력 String ageDays, int days
+--- 메서드
+public static int deleteOlderThan(Path dir, int days) throws IOException {
+    if (dir == null || days < 0 || !Files.isDirectory(dir)) {
+        return 0;
+    }
+    final long cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days);
+    final int[] count = {0};
+    Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            if (attrs.isRegularFile() && attrs.lastModifiedTime().toMillis() < cutoff) {
+                try {
+                    Files.delete(file);
+                    count[0]++;
+                } catch (IOException e) {
+                    return FileVisitResult.CONTINUE;
+                }
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException e) {
+            return FileVisitResult.CONTINUE;
+        }
+    });
+    return count[0];
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    long now = System.currentTimeMillis();
+    String[] ages = ageDays.isEmpty() ? new String[0] : ageDays.split(",");
+    for (int i = 0; i < ages.length; i++) {
+        Path file = dir.resolve(i % 2 == 0 ? "app" + i + ".log" : "old/app" + i + ".log");
+        FileUtil.writeText(file, "log");
+        long age = java.util.concurrent.TimeUnit.DAYS.toMillis(Long.parseLong(ages[i]));
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(now - age));
+    }
+    int deleted = FileUtil.deleteOlderThan(dir, days);
+    result = "지움 " + deleted + " / 남음 " + FileUtil.countFiles(dir);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"1,10,40" | 30
+"1,10,40" | 7
+"1,10,40" | 0
+"0,1,2,3,4,5,6,7,8,9" | 5
+"" | 30
+"1,10,40" | -1
+
+## readText
+> 파일 내용을 문자열로 읽는다(기본 UTF-8, 옛 윈도우 파일은 Charset.forName("MS949") 를 준다). path 가 null 이면 null, 없으면 NoSuchFileException.
+@import java.nio.charset.Charset
+@입력 String content, String name
+@예외 값 있음
+--- 메서드
+public static String readText(Path file) throws IOException {
+    return readText(file, StandardCharsets.UTF_8);
+}
+
+public static String readText(Path file, Charset charset) throws IOException {
+    if (file == null) {
+        return null;
+    }
+    return new String(Files.readAllBytes(file), charset == null ? StandardCharsets.UTF_8 : charset);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Files.write(dir.resolve("a.txt"), content.getBytes(StandardCharsets.UTF_8));
+    Files.write(dir.resolve("ms949.txt"), content.getBytes(Charset.forName("MS949")));
+    Path file = name == null ? null : dir.resolve(name);
+    result = name != null && name.startsWith("ms949") ? FileUtil.readText(file, Charset.forName("MS949")) : FileUtil.readText(file);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"첫 줄\n둘째 줄" | "a.txt"
+"😀 emoji" | "a.txt"
+"" | "a.txt"
+"한글 엑셀 CSV" | "ms949.txt"
+"x" | "none.txt"
+"x" | null
+
+## readTextWithoutBom
+> UTF-8 파일을 읽고 맨 앞 BOM(EF BB BF, 메모장 · 엑셀이 붙임)이 있으면 뺀다. CSV 첫 칼럼 이름이 안 맞는 문제를 막는다. path 가 null 이면 null, 없으면 NoSuchFileException.
+@입력 String content, boolean bom
+@예외 값 있음
+--- 메서드
+public static String readTextWithoutBom(Path file) throws IOException {
+    if (file == null) {
+        return null;
+    }
+    byte[] bytes = Files.readAllBytes(file);
+    int start = 0;
+    if (bytes.length >= UTF8_BOM.length && bytes[0] == UTF8_BOM[0] && bytes[1] == UTF8_BOM[1] && bytes[2] == UTF8_BOM[2]) {
+        start = UTF8_BOM.length;
+    }
+    return new String(bytes, start, bytes.length - start, StandardCharsets.UTF_8);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = dir.resolve("a.csv");
+    byte[] body = content.getBytes(StandardCharsets.UTF_8);
+    byte[] bytes = new byte[body.length + (bom ? 3 : 0)];
+    if (bom) {
+        bytes[0] = (byte) 0xEF;
+        bytes[1] = (byte) 0xBB;
+        bytes[2] = (byte) 0xBF;
+    }
+    System.arraycopy(body, 0, bytes, bom ? 3 : 0, body.length);
+    Files.write(file, bytes);
+    String text = FileUtil.readTextWithoutBom(file);
+    result = text + " / 첫 칼럼 맞음=" + text.startsWith("ID");
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"ID,NAME\n1,홍길동" | true
+"ID,NAME\n1,홍길동" | false
+"" | true
+"" | false
+
+## readTextAuto
+> 인코딩을 모르는 텍스트 파일(업로드 CSV 등)을 읽는다. UTF-8 로 읽히면 UTF-8(BOM 은 뺀다), 깨지면 MS949(윈도우 한글)로 읽는다. path 가 null 이면 null, 없으면 NoSuchFileException.
+@import java.nio.ByteBuffer
+@import java.nio.charset.CharacterCodingException
+@import java.nio.charset.Charset
+@import java.nio.charset.CodingErrorAction
+@입력 String content, String charset
+@예외 값 있음
+--- 메서드
+private static final String FALLBACK_CHARSET = "MS949";
+
+public static String readTextAuto(Path file) throws IOException {
+    if (file == null) {
+        return null;
+    }
+    byte[] bytes = Files.readAllBytes(file);
+    int start = 0;
+    if (bytes.length >= UTF8_BOM.length && bytes[0] == UTF8_BOM[0] && bytes[1] == UTF8_BOM[1] && bytes[2] == UTF8_BOM[2]) {
+        start = UTF8_BOM.length;
+    }
+    try {
+        return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes, start, bytes.length - start))
+                .toString();
+    } catch (CharacterCodingException e) {
+        return new String(bytes, Charset.forName(FALLBACK_CHARSET));
+    }
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = dir.resolve("upload.csv");
+    Files.write(file, content.getBytes(Charset.forName(charset)));
+    result = FileUtil.readTextAuto(file);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"이름,금액\n홍길동,1000" | "UTF-8"
+"이름,금액\n홍길동,1000" | "MS949"
+"abc,123" | "MS949"
+"😀 emoji" | "UTF-8"
+"" | "UTF-8"
+
+## readLines
+> 파일을 줄 목록으로 읽는다(UTF-8, \n · \r\n 둘 다). path 가 null 이면 빈 목록, 없으면 NoSuchFileException.
+@import java.util.ArrayList
+@import java.util.List
+@입력 String content
+@예외 값 있음
+--- 메서드
+public static List<String> readLines(Path file) throws IOException {
+    if (file == null) {
+        return new ArrayList<>();
+    }
+    return Files.readAllLines(file, StandardCharsets.UTF_8);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = dir.resolve("a.txt");
+    if (content != null) {
+        FileUtil.writeText(file, content);
+    }
+    List<String> lines = FileUtil.readLines(file);
+    result = lines.size() + "줄 " + lines;
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a\nb\nc"
+"a\r\nb\r\n"
+"한 줄"
+"\n\n"
+""
+null
+
+## readBytes
+> 파일을 바이트 배열로 읽는다. path 가 null 이면 null, 없으면 NoSuchFileException.
+@입력 String content
+@예외 값 있음
+--- 메서드
+public static byte[] readBytes(Path file) throws IOException {
+    return file == null ? null : Files.readAllBytes(file);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+int result;
+try {
+    Path file = dir.resolve("a.bin");
+    if (content != null) {
+        FileUtil.writeText(file, content);
+    }
+    result = FileUtil.readBytes(file).length;
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"abc"
+"한글"
+"😀"
+""
+null
+
+## writeText
+> 문자열을 UTF-8 로 파일에 쓴다(있으면 덮어쓰기, 상위 폴더도 만든다). text 가 null 이면 빈 파일. path 가 null 이면 IllegalArgumentException.
+@쓰는 메서드 createParentDirs
+@입력 String before, String text
+@예외 값 있음
+--- 메서드
+public static void writeText(Path file, String text) throws IOException {
+    createParentDirs(file);
+    Files.write(file, (text == null ? "" : text).getBytes(StandardCharsets.UTF_8));
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = dir.resolve("out/2026/a.txt");
+    if (before != null) {
+        FileUtil.writeText(file, before);
+    }
+    FileUtil.writeText(file, text);
+    result = FileUtil.readText(file);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+null | "새 파일"
+"아주 긴 기존 내용" | "짧게"
+null | "줄1\n줄2"
+null | "😀"
+"기존" | ""
+"기존" | null
+
+## appendText
+> 문자열을 UTF-8 로 파일 끝에 이어 쓴다(없으면 만들고 상위 폴더도 만든다). text 가 null 이면 아무것도 안 붙인다. path 가 null 이면 IllegalArgumentException.
+@import java.nio.file.StandardOpenOption
+@쓰는 메서드 createParentDirs
+@입력 String before, String text
+@예외 값 있음
+--- 메서드
+public static void appendText(Path file, String text) throws IOException {
+    createParentDirs(file);
+    Files.write(file, (text == null ? "" : text).getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE,
+            StandardOpenOption.APPEND);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = dir.resolve("logs/app.log");
+    if (before != null) {
+        FileUtil.writeText(file, before);
+    }
+    FileUtil.appendText(file, text);
+    FileUtil.appendText(file, text);
+    result = FileUtil.readText(file);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+null | "줄\n"
+"기존\n" | "추가\n"
+"기존" | ""
+"기존" | null
+
+## writeLines
+> 줄 목록을 UTF-8 로 파일에 쓴다(줄마다 이 PC 의 줄바꿈, 덮어쓰기, 상위 폴더도 만든다). 목록이 null 이면 빈 파일, null 줄은 빈 줄. path 가 null 이면 IllegalArgumentException.
+@import java.util.ArrayList
+@import java.util.Collection
+@import java.util.List
+@쓰는 메서드 createParentDirs
+@입력 String lines
+@예외 값 있음
+--- 메서드
+public static void writeLines(Path file, Collection<String> lines) throws IOException {
+    createParentDirs(file);
+    List<String> out = new ArrayList<>();
+    if (lines != null) {
+        for (String line : lines) {
+            out.add(line == null ? "" : line);
+        }
+    }
+    Files.write(file, out, StandardCharsets.UTF_8);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = dir.resolve("out.txt");
+    List<String> list = lines == null ? null : new ArrayList<>(Arrays.asList(lines.split(",", -1)));
+    if (list != null && list.contains("NULL")) {
+        list.set(list.indexOf("NULL"), null);
+    }
+    FileUtil.writeLines(file, list);
+    result = FileUtil.readLines(file).toString();
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"홍길동,김철수,이영희"
+"a,,c"
+"a,NULL,c"
+""
+null
+
+## writeBytes
+> 바이트 배열을 파일에 쓴다(덮어쓰기, 상위 폴더도 만든다). bytes 가 null 이면 빈 파일. path 가 null 이면 IllegalArgumentException.
+@쓰는 메서드 createParentDirs
+@입력 String content
+@예외 값 있음
+--- 메서드
+public static void writeBytes(Path file, byte[] bytes) throws IOException {
+    createParentDirs(file);
+    Files.write(file, bytes == null ? new byte[0] : bytes);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+long result;
+try {
+    Path file = dir.resolve("bin/a.bin");
+    FileUtil.writeBytes(file, content == null ? null : content.getBytes(StandardCharsets.UTF_8));
+    result = Files.size(file);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"abc"
+"한글"
+""
+null
+
+## zip
+> 폴더를 zip 파일로 묶고 넣은 파일 수를 돌려준다(하위 폴더 · 빈 폴더 포함, 이름은 / 구분, UTF-8). zip 파일이 그 폴더 안이면 자기 자신은 뺀다. 심볼릭 링크는 건너뛴다. 폴더가 없으면 NoSuchFileException, 경로가 null 이면 IllegalArgumentException.
+@import java.io.OutputStream
+@import java.nio.file.FileVisitResult
+@import java.nio.file.NoSuchFileException
+@import java.nio.file.SimpleFileVisitor
+@import java.nio.file.attribute.BasicFileAttributes
+@import java.util.zip.ZipEntry
+@import java.util.zip.ZipOutputStream
+@쓰는 메서드 createParentDirs
+@입력 String files
+@예외 값 있음
+--- 메서드
+public static int zip(Path dir, Path zipFile) throws IOException {
+    if (dir == null || zipFile == null) {
+        throw new IllegalArgumentException(NULL_PATH);
+    }
+    if (!Files.isDirectory(dir)) {
+        throw new NoSuchFileException(dir.toString());
+    }
+    createParentDirs(zipFile);
+    final Path from = dir.toAbsolutePath().normalize();
+    final Path self = zipFile.toAbsolutePath().normalize();
+    final int[] count = {0};
+    try (OutputStream os = Files.newOutputStream(self); final ZipOutputStream zos = new ZipOutputStream(os, StandardCharsets.UTF_8)) {
+        Files.walkFileTree(from, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes attrs) throws IOException {
+                if (!d.equals(from)) {
+                    zos.putNextEntry(new ZipEntry(from.relativize(d).toString().replace('\\', '/') + "/"));
+                    zos.closeEntry();
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (attrs.isRegularFile() && !file.equals(self)) {
+                    zos.putNextEntry(new ZipEntry(from.relativize(file).toString().replace('\\', '/')));
+                    Files.copy(file, zos);
+                    zos.closeEntry();
+                    count[0]++;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+    return count[0];
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path src = dir.resolve("src");
+    Files.createDirectories(src.resolve("empty"));
+    for (String f : files.isEmpty() ? new String[0] : files.split(",")) {
+        FileUtil.writeText(src.resolve(f), f);
+    }
+    int count = FileUtil.zip(src, src.resolve("backup.zip"));
+    List<String> names = new ArrayList<>();
+    try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(src.resolve("backup.zip").toFile())) {
+        for (java.util.zip.ZipEntry e : Collections.list(zf.entries())) {
+            names.add(e.getName());
+        }
+    }
+    Collections.sort(names);
+    result = count + "개 " + names;
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.txt,sub/b.txt,sub/deep/c.txt"
+"report.hwp"
+""
+
+## unzip
+> zip 파일을 폴더에 풀고 푼 파일 수를 돌려준다(같은 이름은 덮어쓴다). 폴더 밖으로 나가는 이름(../ · 절대 경로, zip slip)이 있으면 IOException 으로 멈춘다. 이름 인코딩 기본 UTF-8, 윈도우 탐색기로 만든 한글 zip 은 Charset.forName("MS949") 를 준다. 경로가 null 이면 IllegalArgumentException.
+@import java.io.InputStream
+@import java.nio.charset.Charset
+@import java.nio.file.StandardCopyOption
+@import java.util.zip.ZipEntry
+@import java.util.zip.ZipInputStream
+@입력 String entryNames
+@예외 값 있음
+--- 메서드
+public static int unzip(Path zipFile, Path destDir) throws IOException {
+    return unzip(zipFile, destDir, StandardCharsets.UTF_8);
+}
+
+public static int unzip(Path zipFile, Path destDir, Charset charset) throws IOException {
+    if (zipFile == null || destDir == null) {
+        throw new IllegalArgumentException(NULL_PATH);
+    }
+    Path dest = destDir.toAbsolutePath().normalize();
+    Files.createDirectories(dest);
+    int count = 0;
+    try (InputStream is = Files.newInputStream(zipFile);
+         ZipInputStream zis = new ZipInputStream(is, charset == null ? StandardCharsets.UTF_8 : charset)) {
+        ZipEntry entry;
+        while ((entry = zis.getNextEntry()) != null) {
+            Path target = dest.resolve(entry.getName()).normalize();
+            if (!target.startsWith(dest) || target.equals(dest)) {
+                throw new IOException("zip 밖으로 나가는 이름이 있어 멈춥니다: " + entry.getName());
+            }
+            if (entry.isDirectory()) {
+                Files.createDirectories(target);
+            } else {
+                Files.createDirectories(target.getParent());
+                Files.copy(zis, target, StandardCopyOption.REPLACE_EXISTING);
+                count++;
+            }
+            zis.closeEntry();
+        }
+    }
+    return count;
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path zipFile = dir.resolve("upload.zip");
+    try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(zipFile))) {
+        for (String n : entryNames.split(",")) {
+            zos.putNextEntry(new java.util.zip.ZipEntry(n));
+            if (!n.endsWith("/")) {
+                zos.write(n.getBytes(StandardCharsets.UTF_8));
+            }
+            zos.closeEntry();
+        }
+    }
+    Path out = dir.resolve("out");
+    int count = FileUtil.unzip(zipFile, out);
+    List<String> names = new ArrayList<>();
+    for (Path p : FileUtil.listFiles(out, true)) {
+        names.add(FileUtil.toUnixPath(out.relativize(p).toString()));
+    }
+    result = count + "개 " + names + " / 밖에 생김=" + Files.exists(dir.resolve("evil.txt"));
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.txt,sub/b.txt,empty/"
+"docs/2026/12/report.hwp"
+"a.txt,../evil.txt"
+"sub/../../evil.txt"
+"/evil.txt"
+"sub/../ok.txt"
+
+## createTempFile
+> 임시 파일을 만든다(이름은 prefix + 무작위 숫자 + suffix). 폴더를 주지 않으면 시스템 임시 폴더(java.io.tmpdir). suffix 가 null 이면 ".tmp". 다 쓰면 지운다. 폴더가 없으면 NoSuchFileException.
+@입력 String prefix, String suffix
+@예외 값 있음
+--- 메서드
+public static Path createTempFile(String prefix, String suffix) throws IOException {
+    return Files.createTempFile(prefix, suffix);
+}
+
+public static Path createTempFile(Path dir, String prefix, String suffix) throws IOException {
+    return dir == null ? Files.createTempFile(prefix, suffix) : Files.createTempFile(dir, prefix, suffix);
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = FileUtil.createTempFile(dir, prefix, suffix);
+    String name = file.getFileName().toString();
+    result = "있음=" + Files.exists(file) + " / 앞=" + (prefix == null || name.startsWith(prefix))
+            + " / 끝=" + name.endsWith(suffix == null ? ".tmp" : suffix);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"excel_" | ".xlsx"
+"upload_" | ".csv"
+"" | ""
+null | null
+"a/b" | ".txt"
+
+## directorySize
+> 폴더 안 파일 크기의 합(하위 포함, 바이트). 심볼릭 링크는 세지 않는다. 파일을 주면 그 크기, 없는 경로 · null 이면 0.
+@import java.nio.file.FileVisitResult
+@import java.nio.file.SimpleFileVisitor
+@import java.nio.file.attribute.BasicFileAttributes
+@입력 String files
+--- 메서드
+public static long directorySize(Path dir) throws IOException {
+    if (dir == null || !Files.exists(dir)) {
+        return 0;
+    }
+    final long[] total = {0};
+    Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            if (attrs.isRegularFile()) {
+                total[0] += attrs.size();
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException e) {
+            return FileVisitResult.CONTINUE;
+        }
+    });
+    return total[0];
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path target = dir.resolve("data");
+    Files.createDirectories(target);
+    for (String f : files.isEmpty() ? new String[0] : files.split(",")) {
+        FileUtil.writeText(target.resolve(f), "1234567890");
+    }
+    long total = FileUtil.directorySize(target);
+    result = total + " (" + FileUtil.formatSize(total) + ")";
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.txt,b.txt,sub/c.txt,sub/deep/d.txt"
+"a.txt"
+""
+
+## countFiles
+> 폴더 안 파일 수(하위 포함, 폴더 · 심볼릭 링크는 세지 않는다). 파일을 주면 1, 없는 경로 · null 이면 0.
+@import java.nio.file.FileVisitResult
+@import java.nio.file.SimpleFileVisitor
+@import java.nio.file.attribute.BasicFileAttributes
+@입력 String files
+--- 메서드
+public static int countFiles(Path dir) throws IOException {
+    if (dir == null || !Files.exists(dir)) {
+        return 0;
+    }
+    final int[] count = {0};
+    Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            if (attrs.isRegularFile()) {
+                count[0]++;
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException e) {
+            return FileVisitResult.CONTINUE;
+        }
+    });
+    return count[0];
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+int result;
+try {
+    Path target = dir.resolve("data");
+    Files.createDirectories(target.resolve("empty"));
+    for (String f : files.isEmpty() ? new String[0] : files.split(",")) {
+        FileUtil.writeText(target.resolve(f), f);
+    }
+    result = FileUtil.countFiles(target);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"a.txt,b.txt,sub/c.txt,sub/deep/d.txt"
+"a.txt"
+""
+
+## checksum
+> 파일의 SHA-256 값(소문자 16진수 64자). 큰 파일도 나눠 읽는다(업로드 중복 · 변조 확인). path 가 null 이면 null, 없으면 NoSuchFileException.
+@import java.io.InputStream
+@import java.security.MessageDigest
+@import java.security.NoSuchAlgorithmException
+@입력 String content
+@예외 값 있음
+--- 메서드
+private static final String CHECKSUM_ALGORITHM = "SHA-256";
+private static final String HEX = "0123456789abcdef";
+
+public static String checksum(Path file) throws IOException {
+    if (file == null) {
+        return null;
+    }
+    MessageDigest md;
+    try {
+        md = MessageDigest.getInstance(CHECKSUM_ALGORITHM);
+    } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+    }
+    byte[] buf = new byte[BUFFER_SIZE];
+    try (InputStream in = Files.newInputStream(file)) {
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            md.update(buf, 0, n);
+        }
+    }
+    StringBuilder out = new StringBuilder();
+    for (byte b : md.digest()) {
+        out.append(HEX.charAt((b >> 4) & 0xF)).append(HEX.charAt(b & 0xF));
+    }
+    return out.toString();
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+String result;
+try {
+    Path file = dir.resolve("a.txt");
+    if (content != null) {
+        FileUtil.writeText(file, content);
+    }
+    result = FileUtil.checksum(file);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"abc"
+""
+"한글"
+null
+
+## isSameContent
+> 두 파일의 내용이 같으면 true(크기를 먼저 보고 나눠 비교). 같은 경로면 true, 어느 한쪽이 없거나 폴더 · null 이면 false.
+@import java.io.InputStream
+@입력 String a, String b
+--- 메서드
+public static boolean isSameContent(Path file1, Path file2) throws IOException {
+    if (file1 == null || file2 == null || !Files.isRegularFile(file1) || !Files.isRegularFile(file2)) {
+        return false;
+    }
+    if (Files.isSameFile(file1, file2)) {
+        return true;
+    }
+    if (Files.size(file1) != Files.size(file2)) {
+        return false;
+    }
+    byte[] buf1 = new byte[BUFFER_SIZE];
+    byte[] buf2 = new byte[BUFFER_SIZE];
+    try (InputStream in1 = Files.newInputStream(file1); InputStream in2 = Files.newInputStream(file2)) {
+        while (true) {
+            int n1 = readFully(in1, buf1);
+            int n2 = readFully(in2, buf2);
+            if (n1 != n2) {
+                return false;
+            }
+            if (n1 == 0) {
+                return true;
+            }
+            for (int i = 0; i < n1; i++) {
+                if (buf1[i] != buf2[i]) {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+private static int readFully(InputStream in, byte[] buf) throws IOException {
+    int total = 0;
+    while (total < buf.length) {
+        int n = in.read(buf, total, buf.length - total);
+        if (n < 0) {
+            break;
+        }
+        total += n;
+    }
+    return total;
+}
+--- 사용
+Path dir = Files.createTempDirectory("moa");
+boolean result;
+try {
+    Path f1 = dir.resolve("a.txt");
+    Path f2 = dir.resolve("b.txt");
+    if (a != null) {
+        FileUtil.writeText(f1, a);
+    }
+    if (b != null) {
+        FileUtil.writeText(f2, b);
+    }
+    result = FileUtil.isSameContent(f1, b != null && b.equals("(같은 파일)") ? f1 : f2);
+} finally {
+    FileUtil.deleteDirectory(dir);
+}
+--- 값
+"같은 내용" | "같은 내용"
+"같은 내용" | "다른 내용"
+"abc" | "abd"
+"abc" | "abcd"
+"" | ""
+"abc" | "(같은 파일)"
+"abc" | null
+null | null

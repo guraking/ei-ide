@@ -1,0 +1,760 @@
+# EncodeUtil
+> Base64 · URL 인코딩 · 해시 · AES 암호화 · 비밀번호 해시 · 이스케이프 Util. 문자열은 모두 UTF-8 로 바이트를 만든다. null 을 넣으면 null 을 돌려준다(메서드마다 설명에 적음).
+@import java.nio.charset.StandardCharsets
+@import java.nio.charset.Charset
+--- 공통
+private static final Charset UTF_8 = StandardCharsets.UTF_8;
+
+private EncodeUtil() {
+}
+
+## base64Encode
+> Base64 로 인코딩(표준, = 패딩 있음). 문자열은 UTF-8 바이트로 바꿔 인코딩한다. null 이면 null.
+@import java.util.Base64
+@입력 String v
+--- 메서드
+public static String base64Encode(String value) {
+    return value == null ? null : base64Encode(value.getBytes(UTF_8));
+}
+
+public static String base64Encode(byte[] bytes) {
+    return bytes == null ? null : Base64.getEncoder().encodeToString(bytes);
+}
+--- 사용
+String result = EncodeUtil.base64Encode(v);
+--- 값
+"hello"
+"홍길동"
+"a😀b"
+""
+null
+
+## base64Decode
+> Base64 문자열을 UTF-8 문자열로 되돌린다. 형식이 틀리면(Base64 가 아닌 글자 · 길이 틀림) 예외 대신 null, 입력이 null 이어도 null.
+@쓰는 메서드 base64DecodeBytes
+@입력 String v
+--- 메서드
+public static String base64Decode(String value) {
+    byte[] bytes = base64DecodeBytes(value);
+    return bytes == null ? null : new String(bytes, UTF_8);
+}
+--- 사용
+String result = EncodeUtil.base64Decode(v);
+--- 값
+"aGVsbG8="
+"7ZmN6ri464+Z"
+"YfCfmIBi"
+""
+"@@@"
+null
+
+## base64DecodeBytes
+> Base64 문자열을 바이트로 되돌린다(첨부 파일 · 이미지). 앞뒤 공백은 떼고, 형식이 틀리거나 null 이면 null.
+@import java.util.Base64
+@입력 String v
+--- 메서드
+public static byte[] base64DecodeBytes(String value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return Base64.getDecoder().decode(value.trim());
+    } catch (IllegalArgumentException e) {
+        return null;
+    }
+}
+--- 사용
+byte[] bytes = EncodeUtil.base64DecodeBytes(v);
+String result = bytes == null ? null : bytes.length + "바이트 " + Arrays.toString(bytes);
+--- 값
+"AAEC/w=="
+" aGk= "
+"AAEC/w="
+""
+null
+
+## base64UrlEncode
+> URL · 파일 이름에 그대로 넣을 수 있는 Base64(+ 대신 -, / 대신 _, = 패딩 없음). JWT 조각 · 토큰에 쓴다. null 이면 null.
+@import java.util.Base64
+@입력 String v
+--- 메서드
+public static String base64UrlEncode(String value) {
+    return value == null ? null : Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(UTF_8));
+}
+--- 사용
+String result = EncodeUtil.base64UrlEncode(v);
+--- 값
+"???>>>"
+"{\"sub\":\"user01\"}"
+"홍길동"
+""
+null
+
+## base64UrlDecode
+> URL 용 Base64(패딩 있어도 없어도)를 UTF-8 문자열로 되돌린다. 형식이 틀리거나 null 이면 null.
+@import java.util.Base64
+@입력 String v
+--- 메서드
+public static String base64UrlDecode(String value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return new String(Base64.getUrlDecoder().decode(value.trim()), UTF_8);
+    } catch (IllegalArgumentException e) {
+        return null;
+    }
+}
+--- 사용
+String result = EncodeUtil.base64UrlDecode(v);
+--- 값
+"Pz8_Pj4-"
+"eyJzdWIiOiJ1c2VyMDEifQ"
+"eyJzdWIiOiJ1c2VyMDEifQ=="
+"Pz8/Pj4+"
+null
+
+## urlEncode
+> URL 파라미터 값을 UTF-8 로 인코딩. URLEncoder 는 공백을 + 로 바꾸는데(폼 전송 방식), spaceAsPercent20 이 true 면 %20 으로 바꾼다(경로 · 다른 서버 API 호출용). null 이면 null.
+@import java.io.UnsupportedEncodingException
+@import java.net.URLEncoder
+@입력 String v, boolean spaceAsPercent20
+--- 메서드
+public static String urlEncode(String value, boolean spaceAsPercent20) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        String encoded = URLEncoder.encode(value, UTF_8.name());
+        return spaceAsPercent20 ? encoded.replace("+", "%20") : encoded;
+    } catch (UnsupportedEncodingException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = EncodeUtil.urlEncode(v, spaceAsPercent20);
+--- 값
+"홍 길동" | false
+"홍 길동" | true
+"a+b=c&d" | true
+"a😀" | false
+"" | false
+null | true
+
+## urlDecode
+> URL 인코딩된 글을 UTF-8 로 되돌린다(+ 는 공백). 형식이 틀리면(「%zz」 · 끝이 잘린 「%」) 예외 대신 null, null 이면 null.
+@import java.io.UnsupportedEncodingException
+@import java.net.URLDecoder
+@입력 String v
+--- 메서드
+public static String urlDecode(String value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return URLDecoder.decode(value, UTF_8.name());
+    } catch (UnsupportedEncodingException e) {
+        throw new IllegalStateException(e);
+    } catch (IllegalArgumentException e) {
+        return null;
+    }
+}
+--- 사용
+String result = EncodeUtil.urlDecode(v);
+--- 값
+"%ED%99%8D+%EA%B8%B8%EB%8F%99"
+"%ED%99%8D%20%EA%B8%B8%EB%8F%99"
+"a%2Bb%3Dc"
+"%zz"
+"abc%"
+null
+
+## hex
+> 바이트를 소문자 16진수 문자열로(1바이트 = 2글자). null 이면 null.
+@입력 String v
+--- 메서드
+private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
+
+public static String hex(byte[] bytes) {
+    if (bytes == null) {
+        return null;
+    }
+    char[] out = new char[bytes.length * 2];
+    for (int i = 0; i < bytes.length; i++) {
+        out[i * 2] = HEX_DIGITS[(bytes[i] >> 4) & 0xF];
+        out[i * 2 + 1] = HEX_DIGITS[bytes[i] & 0xF];
+    }
+    return new String(out);
+}
+--- 사용
+String result = EncodeUtil.hex(v == null ? null : v.getBytes(StandardCharsets.UTF_8));
+--- 값
+"AB"
+"가"
+""
+null
+
+## fromHex
+> 16진수 문자열(대소문자 상관없음)을 바이트로. 길이가 홀수이거나 16진수가 아닌 글자가 있으면 null, null 이면 null.
+@입력 String v
+--- 메서드
+public static byte[] fromHex(String value) {
+    if (value == null || value.length() % 2 != 0) {
+        return null;
+    }
+    byte[] out = new byte[value.length() / 2];
+    for (int i = 0; i < out.length; i++) {
+        int high = Character.digit(value.charAt(i * 2), 16);
+        int low = Character.digit(value.charAt(i * 2 + 1), 16);
+        if (high < 0 || low < 0) {
+            return null;
+        }
+        out[i] = (byte) ((high << 4) | low);
+    }
+    return out;
+}
+--- 사용
+byte[] bytes = EncodeUtil.fromHex(v);
+String result = bytes == null ? null : Arrays.toString(bytes) + " → " + new String(bytes, StandardCharsets.UTF_8);
+--- 값
+"4142"
+"EAB080"
+"eab080"
+"414"
+"zz"
+""
+null
+
+## sha256
+> SHA-256 해시(소문자 16진수 64자). 파일 · 데이터 위변조 확인, 키 만들기에 쓴다. 비밀번호 저장에는 hashPassword 를 쓴다. null 이면 null.
+@쓰는 메서드 hex
+@import java.security.MessageDigest
+@import java.security.NoSuchAlgorithmException
+@입력 String v
+--- 메서드
+public static String sha256(String value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return hex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = EncodeUtil.sha256(v);
+--- 값
+"abc"
+""
+"홍길동"
+null
+
+## sha512
+> SHA-512 해시(소문자 16진수 128자). null 이면 null.
+@쓰는 메서드 hex
+@import java.security.MessageDigest
+@import java.security.NoSuchAlgorithmException
+@입력 String v
+--- 메서드
+public static String sha512(String value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return hex(MessageDigest.getInstance("SHA-512").digest(value.getBytes(UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = EncodeUtil.sha512(v);
+--- 값
+"abc"
+""
+null
+
+## md5
+> MD5 해시(소문자 16진수 32자). 충돌을 만들 수 있어 보안 용도(비밀번호 · 서명)에는 쓰지 않는다. 옛 시스템과 맞추거나 파일 체크섬 비교 같은 레거시용. null 이면 null.
+@쓰는 메서드 hex
+@import java.security.MessageDigest
+@import java.security.NoSuchAlgorithmException
+@입력 String v
+--- 메서드
+public static String md5(String value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return hex(MessageDigest.getInstance("MD5").digest(value.getBytes(UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = EncodeUtil.md5(v);
+--- 값
+"abc"
+""
+"홍길동"
+null
+
+## hmacSha256
+> 비밀 키로 HMAC-SHA256 서명(소문자 16진수 64자). 외부 API 요청 서명 · 웹훅 검증에 쓴다. 키 · 데이터가 null 이면 null, 키가 빈 문자열이면 IllegalArgumentException.
+@쓰는 메서드 hex
+@import java.security.InvalidKeyException
+@import java.security.NoSuchAlgorithmException
+@import javax.crypto.Mac
+@import javax.crypto.spec.SecretKeySpec
+@입력 String key, String data
+@예외 값 있음
+--- 메서드
+private static final String HMAC_SHA256 = "HmacSHA256";
+
+public static String hmacSha256(String key, String data) {
+    if (key == null || data == null) {
+        return null;
+    }
+    if (key.isEmpty()) {
+        throw new IllegalArgumentException("HMAC 키가 비었습니다.");
+    }
+    try {
+        Mac mac = Mac.getInstance(HMAC_SHA256);
+        mac.init(new SecretKeySpec(key.getBytes(UTF_8), HMAC_SHA256));
+        return hex(mac.doFinal(data.getBytes(UTF_8)));
+    } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = EncodeUtil.hmacSha256(key, data);
+--- 값
+"key" | "The quick brown fox jumps over the lazy dog"
+"secret" | "홍길동"
+"secret" | ""
+null | "data"
+"" | "data"
+
+## aesEncrypt
+> AES/GCM/NoPadding 으로 암호화해 Base64 문자열(IV 12바이트 + 암호문 + 인증 태그)로 돌려준다. 키는 UTF-8 로 16 · 24 · 32바이트(AES-128 · 192 · 256) 문자열, 아니면 IllegalArgumentException. 같은 글도 매번 IV 가 달라 결과가 다르다. ECB 모드는 같은 블록이 같은 암호문이 되어 내용이 드러나므로 쓰지 않는다. 키는 소스에 두지 말고 설정 · 키 관리 시스템에서 읽는다. 평문이 null 이면 null.
+@쓰는 메서드 aesKey, aesDecrypt
+@import java.nio.ByteBuffer
+@import java.security.GeneralSecurityException
+@import java.security.SecureRandom
+@import java.util.Base64
+@import javax.crypto.Cipher
+@import javax.crypto.spec.GCMParameterSpec
+@입력 String plain, String key
+@예외 값 있음
+--- 메서드
+private static final SecureRandom AES_RANDOM = new SecureRandom();
+
+public static String aesEncrypt(String plain, String key) {
+    if (plain == null) {
+        return null;
+    }
+    try {
+        byte[] iv = new byte[GCM_IV_BYTES];
+        AES_RANDOM.nextBytes(iv);
+        Cipher cipher = Cipher.getInstance(AES_GCM);
+        cipher.init(Cipher.ENCRYPT_MODE, aesKey(key), new GCMParameterSpec(GCM_TAG_BITS, iv));
+        byte[] encrypted = cipher.doFinal(plain.getBytes(UTF_8));
+        return Base64.getEncoder().encodeToString(ByteBuffer.allocate(iv.length + encrypted.length).put(iv).put(encrypted).array());
+    } catch (GeneralSecurityException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String encrypted = EncodeUtil.aesEncrypt(plain, key);
+// 결과는 매번 달라 길이와 되돌린 값만 보인다
+String result = encrypted == null ? null : "Base64 " + encrypted.length() + "자 · 되돌림 「" + EncodeUtil.aesDecrypt(encrypted, key) + "」";
+--- 값
+"홍길동 010-1234-5678" | "0123456789abcdef0123456789abcdef"
+"" | "0123456789abcdef"
+"a😀b" | "0123456789abcdef01234567"
+null | "0123456789abcdef"
+"홍길동" | "short-key"
+"홍길동" | null
+
+## aesDecrypt
+> aesEncrypt 결과를 되돌린다. 키가 틀리거나 암호문이 바뀌었으면(GCM 인증 태그 불일치) · Base64 형식이 틀리면 예외 대신 null. 키 길이가 16 · 24 · 32바이트가 아니면 IllegalArgumentException. 암호문이 null 이면 null.
+@쓰는 메서드 aesKey
+@import java.security.GeneralSecurityException
+@import java.util.Arrays
+@import java.util.Base64
+@import javax.crypto.Cipher
+@import javax.crypto.spec.GCMParameterSpec
+@import javax.crypto.spec.SecretKeySpec
+@입력 String encrypted, String key
+@예외 값 있음
+--- 메서드
+public static String aesDecrypt(String encrypted, String key) {
+    if (encrypted == null) {
+        return null;
+    }
+    SecretKeySpec secretKey = aesKey(key);
+    try {
+        byte[] all = Base64.getDecoder().decode(encrypted.trim());
+        if (all.length <= GCM_IV_BYTES) {
+            return null;
+        }
+        Cipher cipher = Cipher.getInstance(AES_GCM);
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_BITS, Arrays.copyOfRange(all, 0, GCM_IV_BYTES)));
+        return new String(cipher.doFinal(all, GCM_IV_BYTES, all.length - GCM_IV_BYTES), UTF_8);
+    } catch (IllegalArgumentException | GeneralSecurityException e) {
+        return null;
+    }
+}
+--- 사용
+// 첫 값은 「홍길동 010-1234-5678」 을 키 0123456789abcdef 로 암호화한 것, 둘째는 마지막 바이트를 바꾼 것
+String result = EncodeUtil.aesDecrypt(encrypted, key);
+--- 값
+"AQIDBAUGBwgJCgsMLQmrJZixPWEI6YdMybfPN4X2X5OKQazusqW2rvjNv0skpnW4MgaG" | "0123456789abcdef"
+"AQIDBAUGBwgJCgsMLQmrJZixPWEI6YdMybfPN4X2X5OKQazusqW2rvjNv0skpnW4MgaH" | "0123456789abcdef"
+"AQIDBAUGBwgJCgsMLQmrJZixPWEI6YdMybfPN4X2X5OKQazusqW2rvjNv0skpnW4MgaG" | "fedcba9876543210"
+"bm90LWVuY3J5cHRlZA==" | "0123456789abcdef"
+"@@@" | "0123456789abcdef"
+null | "0123456789abcdef"
+"AQIDBAUGBwgJCgsMLQmrJZixPWEI6YdMybfPN4X2X5OKQazusqW2rvjNv0skpnW4MgaG" | "short-key"
+
+## aesKey
+> AES 키 문자열을 SecretKeySpec 으로. UTF-8 로 16 · 24 · 32바이트가 아니거나 null 이면 IllegalArgumentException(키 길이 실수를 바로 알린다).
+@import javax.crypto.spec.SecretKeySpec
+@입력 String key
+@예외 값 있음
+--- 메서드
+private static final String AES = "AES";
+private static final String AES_GCM = "AES/GCM/NoPadding";
+private static final int GCM_IV_BYTES = 12;
+private static final int GCM_TAG_BITS = 128;
+
+static SecretKeySpec aesKey(String key) {
+    byte[] bytes = key == null ? new byte[0] : key.getBytes(UTF_8);
+    if (bytes.length != 16 && bytes.length != 24 && bytes.length != 32) {
+        throw new IllegalArgumentException("AES 키는 16 · 24 · 32바이트여야 합니다: " + bytes.length + "바이트");
+    }
+    return new SecretKeySpec(bytes, AES);
+}
+--- 사용
+String result = EncodeUtil.aesKey(key).getEncoded().length * 8 + "비트 키";
+--- 값
+"0123456789abcdef"
+"0123456789abcdef01234567"
+"0123456789abcdef0123456789abcdef"
+"short-key"
+null
+
+## hashPassword
+> 비밀번호를 PBKDF2WithHmacSHA256 + 랜덤 salt 로 해시해 「반복수:salt(Base64):hash(Base64)」 로 돌려준다. 같은 비밀번호도 매번 결과가 다르고, 반복수가 저장되어 나중에 반복수를 올려도 옛 값을 검증할 수 있다. 비밀번호가 null 이면 null.
+@import java.security.GeneralSecurityException
+@import java.security.SecureRandom
+@import java.util.Base64
+@import javax.crypto.SecretKeyFactory
+@import javax.crypto.spec.PBEKeySpec
+@입력 String password
+--- 메서드
+// OWASP 2023 권장 반복수
+public static final int PBKDF2_ITERATIONS = 600000;
+private static final String PBKDF2 = "PBKDF2WithHmacSHA256";
+private static final int SALT_BYTES = 16;
+private static final int HASH_BITS = 256;
+private static final SecureRandom SALT_RANDOM = new SecureRandom();
+
+public static String hashPassword(String password) {
+    if (password == null) {
+        return null;
+    }
+    byte[] salt = new byte[SALT_BYTES];
+    SALT_RANDOM.nextBytes(salt);
+    return PBKDF2_ITERATIONS + ":" + Base64.getEncoder().encodeToString(salt) + ":"
+            + Base64.getEncoder().encodeToString(pbkdf2(password, salt, PBKDF2_ITERATIONS));
+}
+
+static byte[] pbkdf2(String password, byte[] salt, int iterations) {
+    PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterations, HASH_BITS);
+    try {
+        return SecretKeyFactory.getInstance(PBKDF2).generateSecret(spec).getEncoded();
+    } catch (GeneralSecurityException e) {
+        throw new IllegalStateException(e);
+    } finally {
+        spec.clearPassword();
+    }
+}
+--- 사용
+String stored = EncodeUtil.hashPassword(password);
+// salt 가 랜덤이라 결과는 매번 다르다. 반복수와 모양만 보인다
+String result = stored == null ? null : "반복수 " + stored.split(":")[0] + " · 「반복수:salt:hash」 " + stored.matches("\\d+:[A-Za-z0-9+/=]{24}:[A-Za-z0-9+/=]{44}");
+--- 값
+"Passw0rd!"
+"비밀번호123"
+null
+
+## verifyPassword
+> 입력 비밀번호가 hashPassword 로 저장한 값과 맞으면 true. 저장 값 형식이 틀리거나 어느 쪽이든 null 이면 false. 비교는 시간이 일정한 MessageDigest.isEqual 로 한다(타이밍 공격 방지).
+@쓰는 메서드 hashPassword
+@import java.security.MessageDigest
+@import java.util.Base64
+@입력 String input, String stored
+--- 메서드
+private static final int STORED_PARTS = 3;
+
+public static boolean verifyPassword(String input, String stored) {
+    if (input == null || stored == null) {
+        return false;
+    }
+    String[] parts = stored.split(":");
+    if (parts.length != STORED_PARTS) {
+        return false;
+    }
+    try {
+        int iterations = Integer.parseInt(parts[0]);
+        if (iterations <= 0) {
+            return false;
+        }
+        byte[] salt = Base64.getDecoder().decode(parts[1]);
+        byte[] expected = Base64.getDecoder().decode(parts[2]);
+        return MessageDigest.isEqual(expected, pbkdf2(input, salt, iterations));
+    } catch (IllegalArgumentException e) {
+        return false;
+    }
+}
+--- 사용
+// stored 가 비면 「Passw0rd!」 를 hashPassword 로 저장해 둔 값을 쓴다(DB 에서 읽은 값)
+String saved = stored == null ? null : stored.isEmpty() ? "600000:AwoRGB8mLTQ7QklQV15lbA==:4GWsD2UBl3OZ3P1pacyB0gOh8RHU+Z9DBohCNc09HZ8=" : stored;
+boolean result = EncodeUtil.verifyPassword(input, saved);
+--- 값
+"Passw0rd!" | ""
+"passw0rd!" | ""
+null | ""
+"Passw0rd!" | null
+"Passw0rd!" | "600000:깨진값"
+"Passw0rd!" | "abc"
+
+## escapeJson
+> JSON 문자열 값 안에 넣을 수 있게 이스케이프한다(따옴표 · 역슬래시 · 줄바꿈 · 탭 · 제어 문자). 앞뒤 따옴표는 붙이지 않는다. null 이면 null.
+@입력 String v
+--- 메서드
+private static final int JSON_CONTROL_LIMIT = 0x20;
+
+public static String escapeJson(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        switch (c) {
+            case '"':
+                sb.append("\\\"");
+                break;
+            case '\\':
+                sb.append("\\\\");
+                break;
+            case '\n':
+                sb.append("\\n");
+                break;
+            case '\r':
+                sb.append("\\r");
+                break;
+            case '\t':
+                sb.append("\\t");
+                break;
+            case '\b':
+                sb.append("\\b");
+                break;
+            case '\f':
+                sb.append("\\f");
+                break;
+            default:
+                if (c < JSON_CONTROL_LIMIT) {
+                    sb.append(String.format("\\u%04x", (int) c));
+                } else {
+                    sb.append(c);
+                }
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = EncodeUtil.escapeJson(v);
+--- 값
+"그가 \"안녕\" 했다"
+"C:\\temp\\a.txt"
+"첫 줄\n둘째 줄\t탭"
+"a😀b"
+""
+null
+
+## escapeSql
+> LIKE 검색어 안의 와일드카드(% · _)와 이스케이프 문자(\)를 \ 로 이스케이프한다. 쿼리에 ESCAPE '\' 를 같이 써야 한다(예: COL LIKE '%' || #{keyword} || '%' ESCAPE '\'). 값은 바인드 변수(#{}) 로 넘긴다(SQL 인젝션 방지는 바인드 변수가 한다). null 이면 null.
+@입력 String v
+--- 메서드
+private static final char LIKE_ESCAPE = '\\';
+
+public static String escapeSql(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c == '%' || c == '_' || c == LIKE_ESCAPE) {
+            sb.append(LIKE_ESCAPE);
+        }
+        sb.append(c);
+    }
+    return sb.toString();
+}
+--- 사용
+String result = EncodeUtil.escapeSql(v);
+--- 값
+"100%"
+"USER_ID"
+"a\\b"
+"홍길동"
+""
+null
+
+## escapeCsv
+> CSV 한 칼럼 값으로 쓸 수 있게 만든다. 쉼표 · 따옴표 · 줄바꿈이 있으면 따옴표로 감싸고 안의 따옴표는 두 번 쓴다(RFC 4180). 엑셀 수식 실행(CSV 인젝션)을 막으려고 = + - @ 로 시작하면 앞에 작은따옴표를 붙인다(-1000 · +82 같은 숫자는 그대로). null 이면 빈 문자열.
+@입력 String v
+--- 메서드
+private static final String CSV_FORMULA_START = "=+-@";
+private static final String CSV_NUMBER = "[+-]?\\d+(\\.\\d+)?";
+
+public static String escapeCsv(String value) {
+    if (value == null) {
+        return "";
+    }
+    boolean formula = !value.isEmpty() && CSV_FORMULA_START.indexOf(value.charAt(0)) >= 0 && !value.matches(CSV_NUMBER);
+    String text = formula ? "'" + value : value;
+    if (text.indexOf(',') >= 0 || text.indexOf('"') >= 0 || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+        return "\"" + text.replace("\"", "\"\"") + "\"";
+    }
+    return text;
+}
+--- 사용
+String result = EncodeUtil.escapeCsv(v);
+--- 값
+"홍길동"
+"서울시, 강남구"
+"그가 \"안녕\" 했다"
+"첫 줄\n둘째 줄"
+"=SUM(A1:A9)"
+"-1000"
+"-1+1"
+"@SUM(A1)"
+""
+null
+
+## unicodeEscape
+> ASCII 가 아닌 글자를 유니코드 이스케이프(역슬래시 + u + 16진수 4자리, 「가」 → 역슬래시 uAC00)로 바꾼다(옛 .properties 파일 · 로그 깨짐 방지). 이모지처럼 두 char(서로게이트) 인 글자는 이스케이프 두 개가 된다. null 이면 null.
+@입력 String v
+--- 메서드
+private static final int ASCII_LIMIT = 0x80;
+
+public static String unicodeEscape(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c < ASCII_LIMIT) {
+            sb.append(c);
+        } else {
+            sb.append(String.format("\\u%04X", (int) c));
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = EncodeUtil.unicodeEscape(v);
+--- 값
+"홍길동"
+"abc"
+"a😀b"
+"가 1"
+""
+null
+
+## unescapeUnicode
+> 유니코드 이스케이프(역슬래시 + u + 16진수 4자리, 대소문자 모두)를 글자로 되돌린다. 뒤가 16진수 4자리가 아니면 그대로 둔다. null 이면 null.
+@입력 String v
+--- 메서드
+private static final String UNICODE_PREFIX = "\\u";
+private static final int UNICODE_HEX_LENGTH = 4;
+
+public static String unescapeUnicode(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    int i = 0;
+    while (i < value.length()) {
+        int end = i + UNICODE_PREFIX.length() + UNICODE_HEX_LENGTH;
+        if (value.startsWith(UNICODE_PREFIX, i) && end <= value.length()) {
+            String hex = value.substring(i + UNICODE_PREFIX.length(), end);
+            if (hex.matches("[0-9A-Fa-f]{4}")) {
+                sb.append((char) Integer.parseInt(hex, 16));
+                i = end;
+                continue;
+            }
+        }
+        sb.append(value.charAt(i));
+        i++;
+    }
+    return sb.toString();
+}
+--- 사용
+String result = EncodeUtil.unescapeUnicode(v);
+--- 값
+"\\uD64D\\uAE38\\uB3D9"
+"a\\uD83D\\uDE00b"
+"\\uac00 소문자"
+"\\uZZZZ 그대로"
+"끝이 잘림 \\uAC"
+""
+null
+
+## escapeHtml
+> HTML 화면에 그대로 찍을 때 태그가 실행되지 않게 & < > " ' 를 엔티티로 바꾼다(XSS 방지). null 이면 null.
+@입력 String v
+--- 메서드
+public static String escapeHtml(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        switch (c) {
+            case '&':
+                sb.append("&amp;");
+                break;
+            case '<':
+                sb.append("&lt;");
+                break;
+            case '>':
+                sb.append("&gt;");
+                break;
+            case '"':
+                sb.append("&quot;");
+                break;
+            case '\'':
+                sb.append("&#39;");
+                break;
+            default:
+                sb.append(c);
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = EncodeUtil.escapeHtml(v);
+--- 값
+"<script>alert('x')</script>"
+"A & B"
+"홍길동"
+""
+null

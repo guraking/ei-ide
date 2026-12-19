@@ -1,0 +1,1151 @@
+# DateUtil
+> 날짜 · 시간 공통 Util(java.time, Java 8). 시간대는 한국(Asia/Seoul)을 기준으로 하고, 모든 메서드는 null 을 받아도 NullPointerException 없이 동작한다.
+@import java.time.LocalDate
+@import java.time.LocalDateTime
+@import java.time.ZoneId
+@import java.time.ZoneOffset
+@import java.time.format.DateTimeFormatter
+@import java.time.format.ResolverStyle
+--- 공통
+private DateUtil() {
+}
+
+/** 한국 시간대. 서버 JVM 시간대(UTC 컨테이너 등)와 상관없이 같은 결과를 내려고 명시한다. */
+private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+private static final ZoneId UTC = ZoneOffset.UTC;
+private static final DateTimeFormatter YMD = DateTimeFormatter.ofPattern("yyyyMMdd");
+private static final DateTimeFormatter DASH = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+private static final DateTimeFormatter YEAR_MONTH = DateTimeFormatter.ofPattern("uuuuMM").withResolverStyle(ResolverStyle.STRICT);
+
+## nowUtc
+> 지금 UTC 일시(시간대 없는 LocalDateTime). 실행할 때마다 다르다.
+--- 메서드
+public static LocalDateTime nowUtc() {
+    return LocalDateTime.now(UTC);
+}
+--- 사용
+boolean result = DateUtil.nowUtc() != null;
+
+## nowKst
+> 지금 한국 일시. 서버 시간대가 UTC 여도 한국 시간을 돌려준다. 실행할 때마다 다르다.
+--- 메서드
+public static LocalDateTime nowKst() {
+    return LocalDateTime.now(KST);
+}
+--- 사용
+boolean result = DateUtil.nowKst() != null;
+
+## today
+> 오늘 날짜(한국 기준). 실행할 때마다 다르다.
+--- 메서드
+public static LocalDate today() {
+    return LocalDate.now(KST);
+}
+--- 사용
+boolean result = DateUtil.today() != null;
+
+## format
+> 날짜 · 일시를 패턴 문자열로. 값이나 패턴이 null 이면 null. 패턴이 틀리거나 날짜에 없는 필드(LocalDate 에 HH 등)를 쓰면 예외.
+@입력 LocalDate d, LocalDateTime dt, String pattern
+@결과 date, dateTime
+@예외 값 있음
+--- 메서드
+public static String format(LocalDate date, String pattern) {
+    if (date == null || pattern == null) {
+        return null;
+    }
+    return date.format(DateTimeFormatter.ofPattern(pattern));
+}
+
+public static String format(LocalDateTime dateTime, String pattern) {
+    if (dateTime == null || pattern == null) {
+        return null;
+    }
+    return dateTime.format(DateTimeFormatter.ofPattern(pattern));
+}
+--- 사용
+String date = DateUtil.format(d, pattern);
+String dateTime = DateUtil.format(dt, pattern);
+--- 값
+2026-12-20 | 2026-12-20T09:30:05 | "yyyy.MM.dd"
+2026-01-05 | 2026-01-05T23:59:59 | "yyyy년 M월 d일"
+2026-12-20 | 2026-12-20T09:30:05 | "yyyyMMdd"
+null | null | "yyyy-MM-dd"
+2026-12-20 | 2026-12-20T09:30:05 | null
+2026-12-20 | 2026-12-20T09:30:05 | "HH:mm"
+
+## formatYmd
+> 날짜를 yyyyMMdd(DB 문자 칼럼 · 파일 이름용)로. null 이면 null.
+@입력 LocalDate d
+--- 메서드
+public static String formatYmd(LocalDate date) {
+    return date == null ? null : date.format(YMD);
+}
+--- 사용
+String result = DateUtil.formatYmd(d);
+--- 값
+2026-12-20
+2026-01-05
+null
+
+## formatDash
+> 날짜를 yyyy-MM-dd 로. null 이면 null.
+@입력 LocalDate d
+--- 메서드
+public static String formatDash(LocalDate date) {
+    return date == null ? null : date.format(DASH);
+}
+--- 사용
+String result = DateUtil.formatDash(d);
+--- 값
+2026-12-20
+2024-02-29
+null
+
+## formatDateTime
+> 일시를 yyyy-MM-dd HH:mm:ss 로(밀리초 이하는 버림). null 이면 null.
+@입력 LocalDateTime dt
+--- 메서드
+public static String formatDateTime(LocalDateTime dateTime) {
+    return dateTime == null ? null : dateTime.format(DATE_TIME);
+}
+--- 사용
+String result = DateUtil.formatDateTime(dt);
+--- 값
+2026-12-20T09:30:00
+2026-12-20T00:00:00
+2026-12-31T23:59:59
+null
+
+## formatKorean
+> 화면 표시용 「2026년 12월 20일 (일)」. null 이면 null.
+@쓰는 메서드 dayOfWeekKorean
+@입력 LocalDate d
+--- 메서드
+private static final DateTimeFormatter KOREAN_DATE = DateTimeFormatter.ofPattern("yyyy년 M월 d일");
+
+public static String formatKorean(LocalDate date) {
+    if (date == null) {
+        return null;
+    }
+    return date.format(KOREAN_DATE) + " (" + dayOfWeekKorean(date) + ")";
+}
+--- 사용
+String result = DateUtil.formatKorean(d);
+--- 값
+2026-12-20
+2026-01-01
+null
+
+## parse
+> 문자열을 LocalDate 로. yyyyMMdd · yyyy-MM-dd · yyyy/MM/dd · yyyy.MM.dd 를 알아서 읽는다(앞뒤 공백 무시). 없는 날짜(2월 30일)나 형식이 틀리면 null.
+@import java.time.format.DateTimeParseException
+@입력 String v
+--- 메서드
+private static final DateTimeFormatter[] PARSE_FORMATS = {
+    DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("uuuu/MM/dd").withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("uuuu.MM.dd").withResolverStyle(ResolverStyle.STRICT)
+};
+
+public static LocalDate parse(String value) {
+    if (value == null) {
+        return null;
+    }
+    String text = value.trim();
+    for (DateTimeFormatter f : PARSE_FORMATS) {
+        try {
+            return LocalDate.parse(text, f);
+        } catch (DateTimeParseException e) {
+            // 다음 형식으로 다시 읽는다.
+        }
+    }
+    return null;
+}
+--- 사용
+LocalDate result = DateUtil.parse(v);
+--- 값
+"20261220"
+"2026-12-20"
+"2026/12/20"
+"2026.12.20"
+" 2026-12-20 "
+"20260230"
+"2026-2-5"
+"abc"
+""
+null
+
+## parseDateTime
+> 문자열을 LocalDateTime 으로. yyyy-MM-dd HH:mm:ss · yyyy-MM-dd'T'HH:mm:ss · yyyyMMddHHmmss · yyyy/MM/dd HH:mm:ss · yyyy-MM-dd HH:mm 을 알아서 읽는다. 날짜만 있으면 그날 00:00. 형식이 틀리면 null.
+@import java.time.format.DateTimeParseException
+@쓰는 메서드 parse
+@입력 String v
+--- 메서드
+private static final DateTimeFormatter[] PARSE_DATE_TIME_FORMATS = {
+    DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss").withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("uuuuMMddHHmmss").withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("uuuu/MM/dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(ResolverStyle.STRICT)
+};
+
+public static LocalDateTime parseDateTime(String value) {
+    if (value == null) {
+        return null;
+    }
+    String text = value.trim();
+    for (DateTimeFormatter f : PARSE_DATE_TIME_FORMATS) {
+        try {
+            return LocalDateTime.parse(text, f);
+        } catch (DateTimeParseException e) {
+            // 다음 형식으로 다시 읽는다.
+        }
+    }
+    LocalDate date = parse(text);
+    return date == null ? null : date.atStartOfDay();
+}
+--- 사용
+LocalDateTime result = DateUtil.parseDateTime(v);
+--- 값
+"2026-12-20 09:30:05"
+"2026-12-20T09:30:05"
+"20261220093005"
+"2026/12/20 09:30:05"
+"2026-12-20 09:30"
+"2026-12-20"
+"2026-12-20 24:00:00"
+"abc"
+null
+
+## isValidDate
+> 패턴대로 쓴 실제 있는 날짜인지. 20260230 처럼 없는 날짜 · 형식이 다른 값 · null 은 false. 패턴의 yyyy 는 STRICT 검사를 위해 uuuu 로 바꿔 쓴다. 패턴을 안 주면 yyyyMMdd.
+@import java.time.format.DateTimeParseException
+@입력 String v, String pattern
+@결과 result, ymd
+--- 메서드
+private static final String DEFAULT_DATE_PATTERN = "uuuuMMdd";
+
+public static boolean isValidDate(String value, String pattern) {
+    if (value == null || pattern == null) {
+        return false;
+    }
+    try {
+        DateTimeFormatter f = DateTimeFormatter.ofPattern(pattern.replace('y', 'u')).withResolverStyle(ResolverStyle.STRICT);
+        LocalDate.parse(value, f);
+        return true;
+    } catch (IllegalArgumentException | DateTimeParseException e) {
+        return false;
+    }
+}
+
+public static boolean isValidDate(String value) {
+    return isValidDate(value, DEFAULT_DATE_PATTERN);
+}
+--- 사용
+boolean result = DateUtil.isValidDate(v, pattern);
+boolean ymd = DateUtil.isValidDate(v);
+--- 값
+"20261220" | "yyyyMMdd"
+"20260230" | "yyyyMMdd"
+"20240229" | "yyyyMMdd"
+"20250229" | "yyyyMMdd"
+"2026-12-20" | "yyyy-MM-dd"
+"2026-12-20" | "yyyyMMdd"
+"2026-13-01" | "yyyy-MM-dd"
+"" | "yyyyMMdd"
+null | "yyyyMMdd"
+"20261220" | null
+
+## plusDays
+> 날짜에 일 수를 더한다(음수면 뺀다). 날짜가 null 이면 null.
+@입력 LocalDate d, long days
+--- 메서드
+public static LocalDate plusDays(LocalDate date, long days) {
+    return date == null ? null : date.plusDays(days);
+}
+--- 사용
+LocalDate result = DateUtil.plusDays(d, days);
+--- 값
+2026-12-20 | 1
+2026-12-31 | 1
+2026-03-01 | -1
+2024-02-28 | 1
+2026-12-20 | 0
+null | 1
+
+## plusMonths
+> 날짜에 개월 수를 더한다(음수면 뺀다). 결과 달에 그 일이 없으면 그 달 말일로 맞춘다(1월 31일 + 1개월 = 2월 28일). 날짜가 null 이면 null.
+@입력 LocalDate d, long months
+--- 메서드
+public static LocalDate plusMonths(LocalDate date, long months) {
+    return date == null ? null : date.plusMonths(months);
+}
+--- 사용
+LocalDate result = DateUtil.plusMonths(d, months);
+--- 값
+2026-01-31 | 1
+2024-01-31 | 1
+2026-03-31 | -1
+2026-12-20 | 1
+2026-05-31 | 12
+null | 1
+
+## plusYears
+> 날짜에 연 수를 더한다(음수면 뺀다). 2월 29일에서 평년으로 가면 2월 28일. 날짜가 null 이면 null.
+@입력 LocalDate d, long years
+--- 메서드
+public static LocalDate plusYears(LocalDate date, long years) {
+    return date == null ? null : date.plusYears(years);
+}
+--- 사용
+LocalDate result = DateUtil.plusYears(d, years);
+--- 값
+2026-12-20 | 1
+2024-02-29 | 1
+2024-02-29 | 4
+2026-12-20 | -10
+null | 1
+
+## minusDays
+> 날짜에서 일 수를 뺀다(음수면 더한다). 날짜가 null 이면 null.
+@입력 LocalDate d, long days
+--- 메서드
+public static LocalDate minusDays(LocalDate date, long days) {
+    return date == null ? null : date.minusDays(days);
+}
+--- 사용
+LocalDate result = DateUtil.minusDays(d, days);
+--- 값
+2026-12-20 | 7
+2026-01-01 | 1
+2026-03-01 | 1
+2026-12-20 | -1
+null | 1
+
+## daysBetween
+> 시작일부터 종료일까지 일 수(종료 - 시작). 종료가 앞이면 음수, 같은 날이면 0. 둘 중 하나라도 null 이면 0.
+@import java.time.temporal.ChronoUnit
+@입력 LocalDate start, LocalDate end
+--- 메서드
+public static long daysBetween(LocalDate start, LocalDate end) {
+    if (start == null || end == null) {
+        return 0;
+    }
+    return ChronoUnit.DAYS.between(start, end);
+}
+--- 사용
+long result = DateUtil.daysBetween(start, end);
+--- 값
+2026-12-01 | 2026-12-20
+2026-12-20 | 2026-12-20
+2026-12-20 | 2026-12-01
+2026-01-01 | 2027-01-01
+2024-01-01 | 2025-01-01
+null | 2026-12-20
+
+## monthsBetween
+> 시작일부터 종료일까지 꽉 찬 개월 수(1월 31일 → 2월 28일은 0개월). 종료가 앞이면 음수. 둘 중 하나라도 null 이면 0.
+@import java.time.temporal.ChronoUnit
+@입력 LocalDate start, LocalDate end
+--- 메서드
+public static long monthsBetween(LocalDate start, LocalDate end) {
+    if (start == null || end == null) {
+        return 0;
+    }
+    return ChronoUnit.MONTHS.between(start, end);
+}
+--- 사용
+long result = DateUtil.monthsBetween(start, end);
+--- 값
+2026-01-15 | 2026-12-20
+2026-01-15 | 2026-02-14
+2026-01-31 | 2026-02-28
+2026-12-20 | 2026-01-20
+null | 2026-12-20
+
+## yearsBetween
+> 시작일부터 종료일까지 꽉 찬 연 수(근속 연수 등). 종료가 앞이면 음수. 둘 중 하나라도 null 이면 0.
+@import java.time.temporal.ChronoUnit
+@입력 LocalDate start, LocalDate end
+--- 메서드
+public static long yearsBetween(LocalDate start, LocalDate end) {
+    if (start == null || end == null) {
+        return 0;
+    }
+    return ChronoUnit.YEARS.between(start, end);
+}
+--- 사용
+long result = DateUtil.yearsBetween(start, end);
+--- 값
+2020-03-02 | 2026-12-20
+2020-12-21 | 2026-12-20
+2020-12-20 | 2026-12-20
+2026-12-20 | 2020-12-20
+null | 2026-12-20
+
+## firstDayOfMonth
+> 그 달 1일. null 이면 null.
+@입력 LocalDate d
+--- 메서드
+public static LocalDate firstDayOfMonth(LocalDate date) {
+    return date == null ? null : date.withDayOfMonth(1);
+}
+--- 사용
+LocalDate result = DateUtil.firstDayOfMonth(d);
+--- 값
+2026-12-20
+2026-02-28
+null
+
+## lastDayOfMonth
+> 그 달 말일(윤년 2월은 29일). null 이면 null.
+@import java.time.temporal.TemporalAdjusters
+@입력 LocalDate d
+--- 메서드
+public static LocalDate lastDayOfMonth(LocalDate date) {
+    return date == null ? null : date.with(TemporalAdjusters.lastDayOfMonth());
+}
+--- 사용
+LocalDate result = DateUtil.lastDayOfMonth(d);
+--- 값
+2026-12-20
+2026-02-01
+2024-02-01
+2026-04-15
+null
+
+## firstDayOfYear
+> 그 해 1월 1일. null 이면 null.
+@import java.time.temporal.TemporalAdjusters
+@입력 LocalDate d
+--- 메서드
+public static LocalDate firstDayOfYear(LocalDate date) {
+    return date == null ? null : date.with(TemporalAdjusters.firstDayOfYear());
+}
+--- 사용
+LocalDate result = DateUtil.firstDayOfYear(d);
+--- 값
+2026-12-20
+2026-01-01
+null
+
+## lastDayOfYear
+> 그 해 12월 31일. null 이면 null.
+@import java.time.temporal.TemporalAdjusters
+@입력 LocalDate d
+--- 메서드
+public static LocalDate lastDayOfYear(LocalDate date) {
+    return date == null ? null : date.with(TemporalAdjusters.lastDayOfYear());
+}
+--- 사용
+LocalDate result = DateUtil.lastDayOfYear(d);
+--- 값
+2026-12-20
+2026-01-01
+null
+
+## isLeapYear
+> 윤년인지(4로 나눠지고, 100으로 나눠지면 400으로도 나눠져야 윤년).
+@import java.time.Year
+@입력 int year
+--- 메서드
+public static boolean isLeapYear(int year) {
+    return Year.isLeap(year);
+}
+--- 사용
+boolean result = DateUtil.isLeapYear(year);
+--- 값
+2024
+2026
+2000
+1900
+2100
+
+## dayOfWeekKorean
+> 요일 한 글자(월 · 화 · 수 · 목 · 금 · 토 · 일). null 이면 null.
+@입력 LocalDate d
+--- 메서드
+private static final String[] KOREAN_DAYS = {"월", "화", "수", "목", "금", "토", "일"};
+
+public static String dayOfWeekKorean(LocalDate date) {
+    if (date == null) {
+        return null;
+    }
+    return KOREAN_DAYS[date.getDayOfWeek().getValue() - 1];
+}
+--- 사용
+String result = DateUtil.dayOfWeekKorean(d);
+--- 값
+2026-12-21
+2026-12-25
+2026-12-26
+2026-12-20
+null
+
+## isWeekend
+> 토요일 · 일요일이면 true. null 이면 false.
+@import java.time.DayOfWeek
+@입력 LocalDate d
+--- 메서드
+public static boolean isWeekend(LocalDate date) {
+    if (date == null) {
+        return false;
+    }
+    DayOfWeek day = date.getDayOfWeek();
+    return day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY;
+}
+--- 사용
+boolean result = DateUtil.isWeekend(d);
+--- 값
+2026-12-19
+2026-12-20
+2026-12-21
+null
+
+## isBusinessDay
+> 영업일인지(주말이 아니고 공휴일 Set 에 없음). 날짜가 null 이면 false, 공휴일 Set 이 null 이면 주말만 본다.
+@import java.util.Set
+@쓰는 메서드 isWeekend
+@입력 LocalDate d, String holidays
+--- 메서드
+public static boolean isBusinessDay(LocalDate date, Set<LocalDate> holidays) {
+    if (date == null || isWeekend(date)) {
+        return false;
+    }
+    return holidays == null || !holidays.contains(date);
+}
+--- 사용
+Set<LocalDate> holidaySet = new HashSet<>();
+if (holidays != null && !holidays.isEmpty()) {
+    for (String h : holidays.split(",")) {
+        holidaySet.add(LocalDate.parse(h.trim()));
+    }
+}
+boolean result = DateUtil.isBusinessDay(d, holidaySet);
+--- 값
+2026-12-24 | ""
+2026-12-25 | "2026-12-25"
+2026-12-26 | ""
+2026-12-28 | "2026-12-25"
+null | ""
+
+## nextBusinessDay
+> 다음 영업일(그날 다음부터 주말 · 공휴일을 건너뛴다). 공휴일 Set 을 주는 판도 있다. 날짜가 null 이면 null.
+@import java.util.Collections
+@import java.util.Set
+@쓰는 메서드 isBusinessDay
+@입력 LocalDate d, String holidays
+@결과 result, weekendOnly
+--- 메서드
+public static LocalDate nextBusinessDay(LocalDate date, Set<LocalDate> holidays) {
+    if (date == null) {
+        return null;
+    }
+    LocalDate next = date.plusDays(1);
+    while (!isBusinessDay(next, holidays)) {
+        next = next.plusDays(1);
+    }
+    return next;
+}
+
+public static LocalDate nextBusinessDay(LocalDate date) {
+    return nextBusinessDay(date, Collections.<LocalDate>emptySet());
+}
+--- 사용
+Set<LocalDate> holidaySet = new HashSet<>();
+if (holidays != null && !holidays.isEmpty()) {
+    for (String h : holidays.split(",")) {
+        holidaySet.add(LocalDate.parse(h.trim()));
+    }
+}
+LocalDate result = DateUtil.nextBusinessDay(d, holidaySet);
+LocalDate weekendOnly = DateUtil.nextBusinessDay(d);
+--- 값
+2026-12-21 | ""
+2026-12-24 | "2026-12-25"
+2026-12-18 | ""
+2026-12-31 | "2027-01-01"
+2026-09-23 | "2026-09-24,2026-09-25,2026-09-26"
+null | ""
+
+## addBusinessDays
+> 영업일 기준으로 n 일 뒤(음수면 앞). 주말과 공휴일 Set 의 날짜를 건너뛴다. n 이 0 이면 그날 그대로. 날짜가 null 이면 null.
+@import java.util.Collections
+@import java.util.Set
+@쓰는 메서드 isBusinessDay
+@입력 LocalDate d, int days, String holidays
+@결과 result, weekendOnly
+--- 메서드
+public static LocalDate addBusinessDays(LocalDate date, int days, Set<LocalDate> holidays) {
+    if (date == null) {
+        return null;
+    }
+    int step = days < 0 ? -1 : 1;
+    int remain = Math.abs(days);
+    LocalDate current = date;
+    while (remain > 0) {
+        current = current.plusDays(step);
+        if (isBusinessDay(current, holidays)) {
+            remain--;
+        }
+    }
+    return current;
+}
+
+public static LocalDate addBusinessDays(LocalDate date, int days) {
+    return addBusinessDays(date, days, Collections.<LocalDate>emptySet());
+}
+--- 사용
+Set<LocalDate> holidaySet = new HashSet<>();
+if (holidays != null && !holidays.isEmpty()) {
+    for (String h : holidays.split(",")) {
+        holidaySet.add(LocalDate.parse(h.trim()));
+    }
+}
+LocalDate result = DateUtil.addBusinessDays(d, days, holidaySet);
+LocalDate weekendOnly = DateUtil.addBusinessDays(d, days);
+--- 값
+2026-12-21 | 3 | ""
+2026-12-18 | 1 | ""
+2026-12-24 | 3 | "2026-12-25"
+2026-12-21 | -1 | ""
+2026-12-28 | -2 | "2026-12-25"
+2026-12-20 | 0 | ""
+null | 3 | ""
+
+## businessDaysBetween
+> 시작일 다음 날부터 종료일까지 영업일 수(addBusinessDays(시작, n) 이 종료일이면 n). 종료가 앞이면 음수. 둘 중 하나라도 null 이면 0.
+@import java.util.Collections
+@import java.util.Set
+@쓰는 메서드 isBusinessDay
+@입력 LocalDate start, LocalDate end, String holidays
+@결과 result, weekendOnly
+--- 메서드
+public static long businessDaysBetween(LocalDate start, LocalDate end, Set<LocalDate> holidays) {
+    if (start == null || end == null) {
+        return 0;
+    }
+    boolean reverse = end.isBefore(start);
+    LocalDate from = reverse ? end : start;
+    LocalDate to = reverse ? start : end;
+    long count = 0;
+    for (LocalDate d = from.plusDays(1); !d.isAfter(to); d = d.plusDays(1)) {
+        if (isBusinessDay(d, holidays)) {
+            count++;
+        }
+    }
+    return reverse ? -count : count;
+}
+
+public static long businessDaysBetween(LocalDate start, LocalDate end) {
+    return businessDaysBetween(start, end, Collections.<LocalDate>emptySet());
+}
+--- 사용
+Set<LocalDate> holidaySet = new HashSet<>();
+if (holidays != null && !holidays.isEmpty()) {
+    for (String h : holidays.split(",")) {
+        holidaySet.add(LocalDate.parse(h.trim()));
+    }
+}
+long result = DateUtil.businessDaysBetween(start, end, holidaySet);
+long weekendOnly = DateUtil.businessDaysBetween(start, end);
+--- 값
+2026-12-21 | 2026-12-24 | ""
+2026-12-18 | 2026-12-21 | ""
+2026-12-24 | 2026-12-31 | "2026-12-25"
+2026-12-20 | 2026-12-20 | ""
+2026-12-31 | 2026-12-21 | ""
+null | 2026-12-31 | ""
+
+## age
+> 만 나이(생일이 지나야 한 살 더). 기준일을 안 주면 오늘. 생일이 null 이거나 기준일이 생일보다 앞이면 -1.
+@import java.time.Period
+@쓰는 메서드 today
+@입력 LocalDate birth, LocalDate base
+--- 메서드
+public static int age(LocalDate birth, LocalDate base) {
+    if (birth == null || base == null || base.isBefore(birth)) {
+        return -1;
+    }
+    return Period.between(birth, base).getYears();
+}
+
+public static int age(LocalDate birth) {
+    return age(birth, today());
+}
+--- 사용
+int result = DateUtil.age(birth, base);
+--- 값
+1990-12-20 | 2026-12-20
+1990-12-21 | 2026-12-20
+2004-02-29 | 2025-02-28
+2004-02-29 | 2025-03-01
+2026-12-20 | 2026-12-20
+2027-01-01 | 2026-12-20
+null | 2026-12-20
+
+## koreanAge
+> 연 나이(기준 연도 - 출생 연도, 생일과 상관없음. 병역 · 청소년 보호 기준). 예전 세는 나이는 여기에 1을 더한다. 생일이 null 이거나 기준일이 생일보다 앞이면 -1.
+@입력 LocalDate birth, LocalDate base
+--- 메서드
+public static int koreanAge(LocalDate birth, LocalDate base) {
+    if (birth == null || base == null || base.isBefore(birth)) {
+        return -1;
+    }
+    return base.getYear() - birth.getYear();
+}
+--- 사용
+int result = DateUtil.koreanAge(birth, base);
+--- 값
+1990-12-31 | 2026-01-01
+1990-01-01 | 2026-12-31
+2026-01-01 | 2026-12-20
+2027-01-01 | 2026-12-20
+null | 2026-12-20
+
+## isBetween
+> 날짜가 시작일 ~ 종료일 안에 있는지(양 끝 포함). 셋 중 하나라도 null 이면 false.
+@입력 LocalDate d, LocalDate start, LocalDate end
+--- 메서드
+public static boolean isBetween(LocalDate date, LocalDate start, LocalDate end) {
+    if (date == null || start == null || end == null) {
+        return false;
+    }
+    return !date.isBefore(start) && !date.isAfter(end);
+}
+--- 사용
+boolean result = DateUtil.isBetween(d, start, end);
+--- 값
+2026-12-20 | 2026-12-01 | 2026-12-31
+2026-12-01 | 2026-12-01 | 2026-12-31
+2026-12-31 | 2026-12-01 | 2026-12-31
+2027-01-01 | 2026-12-01 | 2026-12-31
+2026-12-20 | 2026-12-31 | 2026-12-01
+2026-12-20 | null | 2026-12-31
+
+## isBefore
+> a 가 b 보다 앞인지. 같은 날이거나 둘 중 하나라도 null 이면 false.
+@입력 LocalDate a, LocalDate b
+--- 메서드
+public static boolean isBefore(LocalDate a, LocalDate b) {
+    return a != null && b != null && a.isBefore(b);
+}
+--- 사용
+boolean result = DateUtil.isBefore(a, b);
+--- 값
+2026-12-19 | 2026-12-20
+2026-12-20 | 2026-12-20
+2026-12-21 | 2026-12-20
+null | 2026-12-20
+2026-12-20 | null
+
+## isAfter
+> a 가 b 보다 뒤인지. 같은 날이거나 둘 중 하나라도 null 이면 false.
+@입력 LocalDate a, LocalDate b
+--- 메서드
+public static boolean isAfter(LocalDate a, LocalDate b) {
+    return a != null && b != null && a.isAfter(b);
+}
+--- 사용
+boolean result = DateUtil.isAfter(a, b);
+--- 값
+2026-12-21 | 2026-12-20
+2026-12-20 | 2026-12-20
+2026-12-19 | 2026-12-20
+null | 2026-12-20
+2026-12-20 | null
+
+## isToday
+> 오늘(한국 기준)인지. null 이면 false.
+@쓰는 메서드 today
+@입력 LocalDate d
+--- 메서드
+public static boolean isToday(LocalDate date) {
+    return date != null && date.equals(today());
+}
+--- 사용
+boolean result = DateUtil.isToday(d);
+--- 값
+2000-01-01
+null
+
+## isSameMonth
+> 두 날짜가 같은 해 같은 달인지. 둘 중 하나라도 null 이면 false.
+@import java.time.YearMonth
+@입력 LocalDate a, LocalDate b
+--- 메서드
+public static boolean isSameMonth(LocalDate a, LocalDate b) {
+    if (a == null || b == null) {
+        return false;
+    }
+    return YearMonth.from(a).equals(YearMonth.from(b));
+}
+--- 사용
+boolean result = DateUtil.isSameMonth(a, b);
+--- 값
+2026-12-01 | 2026-12-31
+2026-12-31 | 2027-01-01
+2025-12-20 | 2026-12-20
+null | 2026-12-20
+
+## toDate
+> LocalDate(그날 00:00) · LocalDateTime 을 java.util.Date 로(한국 시간 기준). null 이면 null. 결과는 epoch 밀리초로 보인다.
+@import java.util.Date
+@입력 LocalDate d, LocalDateTime dt
+@결과 date, dateTime
+--- 메서드
+public static Date toDate(LocalDate date) {
+    return date == null ? null : Date.from(date.atStartOfDay(KST).toInstant());
+}
+
+public static Date toDate(LocalDateTime dateTime) {
+    return dateTime == null ? null : Date.from(dateTime.atZone(KST).toInstant());
+}
+--- 사용
+Date d1 = DateUtil.toDate(d);
+Date d2 = DateUtil.toDate(dt);
+Long date = d1 == null ? null : d1.getTime();
+Long dateTime = d2 == null ? null : d2.getTime();
+--- 값
+2026-12-20 | 2026-12-20T09:30:00
+1970-01-01 | 1970-01-01T09:00:00
+null | null
+
+## toLocalDate
+> java.util.Date(java.sql.Date · Timestamp 포함)를 한국 기준 LocalDate 로. null 이면 null.
+@import java.time.Instant
+@import java.util.Date
+@입력 long epochMilli
+@결과 result, nullDate
+--- 메서드
+public static LocalDate toLocalDate(Date date) {
+    if (date == null) {
+        return null;
+    }
+    return Instant.ofEpochMilli(date.getTime()).atZone(KST).toLocalDate();
+}
+--- 사용
+LocalDate result = DateUtil.toLocalDate(new Date(epochMilli));
+LocalDate nullDate = DateUtil.toLocalDate(null);
+--- 값
+1797726600000
+1797778799999
+0
+
+## toLocalDateTime
+> java.util.Date(java.sql.Date · Timestamp 포함)를 한국 기준 LocalDateTime 으로. java.sql.Date 는 toInstant() 가 예외를 던지므로 밀리초로 바꾼다. null 이면 null.
+@import java.time.Instant
+@import java.util.Date
+@입력 long epochMilli
+@결과 result, sqlDate
+--- 메서드
+public static LocalDateTime toLocalDateTime(Date date) {
+    if (date == null) {
+        return null;
+    }
+    return LocalDateTime.ofInstant(Instant.ofEpochMilli(date.getTime()), KST);
+}
+--- 사용
+LocalDateTime result = DateUtil.toLocalDateTime(new Date(epochMilli));
+LocalDateTime sqlDate = DateUtil.toLocalDateTime(new java.sql.Date(epochMilli));
+--- 값
+1797726600000
+0
+-1
+
+## toEpochMilli
+> LocalDateTime(한국 시간)을 epoch 밀리초로. null 이면 0.
+@입력 LocalDateTime dt
+--- 메서드
+public static long toEpochMilli(LocalDateTime dateTime) {
+    return dateTime == null ? 0 : dateTime.atZone(KST).toInstant().toEpochMilli();
+}
+--- 사용
+long result = DateUtil.toEpochMilli(dt);
+--- 값
+2026-12-20T09:30:00
+1970-01-01T09:00:00
+null
+
+## fromEpochMilli
+> epoch 밀리초를 한국 시간 LocalDateTime 으로. 음수는 1970년 이전.
+@import java.time.Instant
+@입력 long epochMilli
+--- 메서드
+public static LocalDateTime fromEpochMilli(long epochMilli) {
+    return LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMilli), KST);
+}
+--- 사용
+LocalDateTime result = DateUtil.fromEpochMilli(epochMilli);
+--- 값
+1797726600000
+0
+-1000
+1797726600123
+
+## utcToKst
+> UTC 일시를 한국 시간으로(+9시간). null 이면 null.
+@입력 LocalDateTime dt
+--- 메서드
+public static LocalDateTime utcToKst(LocalDateTime utc) {
+    return utc == null ? null : utc.atZone(UTC).withZoneSameInstant(KST).toLocalDateTime();
+}
+--- 사용
+LocalDateTime result = DateUtil.utcToKst(dt);
+--- 값
+2026-12-20T00:30:00
+2026-12-31T20:00:00
+null
+
+## kstToUtc
+> 한국 시간을 UTC 일시로(-9시간). null 이면 null.
+@입력 LocalDateTime dt
+--- 메서드
+public static LocalDateTime kstToUtc(LocalDateTime kst) {
+    return kst == null ? null : kst.atZone(KST).withZoneSameInstant(UTC).toLocalDateTime();
+}
+--- 사용
+LocalDateTime result = DateUtil.kstToUtc(dt);
+--- 값
+2026-12-20T09:30:00
+2027-01-01T05:00:00
+null
+
+## startOfDay
+> 그날 00:00:00. null 이면 null.
+@입력 LocalDate d
+--- 메서드
+public static LocalDateTime startOfDay(LocalDate date) {
+    return date == null ? null : date.atStartOfDay();
+}
+--- 사용
+LocalDateTime result = DateUtil.startOfDay(d);
+--- 값
+2026-12-20
+null
+
+## endOfDay
+> 그날 23:59:59.999999999. DB 칼럼은 정밀도가 달라 반올림으로 다음날이 될 수 있으니, 기간 조회는 「>= startOfDay(시작) AND < startOfNextDay(종료)」 로 비교하는 편이 안전하다. null 이면 null.
+@import java.time.LocalTime
+@입력 LocalDate d
+--- 메서드
+public static LocalDateTime endOfDay(LocalDate date) {
+    return date == null ? null : date.atTime(LocalTime.MAX);
+}
+--- 사용
+LocalDateTime result = DateUtil.endOfDay(d);
+--- 값
+2026-12-20
+2026-12-31
+null
+
+## startOfNextDay
+> 다음날 00:00:00. 기간 조회의 종료 조건 「일시 < 이 값」 에 쓴다. null 이면 null.
+@입력 LocalDate d
+--- 메서드
+public static LocalDateTime startOfNextDay(LocalDate date) {
+    return date == null ? null : date.plusDays(1).atStartOfDay();
+}
+--- 사용
+LocalDateTime result = DateUtil.startOfNextDay(d);
+--- 값
+2026-12-20
+2026-12-31
+null
+
+## quarter
+> 분기(1 ~ 4). null 이면 0.
+@입력 LocalDate d
+--- 메서드
+private static final int MONTHS_PER_QUARTER = 3;
+
+public static int quarter(LocalDate date) {
+    return date == null ? 0 : (date.getMonthValue() - 1) / MONTHS_PER_QUARTER + 1;
+}
+--- 사용
+int result = DateUtil.quarter(d);
+--- 값
+2026-01-01
+2026-03-31
+2026-04-01
+2026-12-20
+null
+
+## weekOfMonth
+> 그 달의 몇째 주인지(달력 기준: 일요일 시작, 1일이 있는 주가 1주). null 이면 0.
+@import java.time.DayOfWeek
+@import java.time.temporal.WeekFields
+@입력 LocalDate d
+--- 메서드
+private static final WeekFields CALENDAR_WEEK = WeekFields.of(DayOfWeek.SUNDAY, 1);
+
+public static int weekOfMonth(LocalDate date) {
+    return date == null ? 0 : date.get(CALENDAR_WEEK.weekOfMonth());
+}
+--- 사용
+int result = DateUtil.weekOfMonth(d);
+--- 값
+2026-12-01
+2026-12-05
+2026-12-06
+2026-12-20
+2026-12-31
+null
+
+## yearMonth
+> 날짜를 yyyyMM(월 마감 · 통계 키)으로. null 이면 null.
+@입력 LocalDate d
+--- 메서드
+public static String yearMonth(LocalDate date) {
+    return date == null ? null : date.format(YEAR_MONTH);
+}
+--- 사용
+String result = DateUtil.yearMonth(d);
+--- 값
+2026-12-20
+2026-01-31
+null
+
+## monthList
+> 시작 ~ 종료 월(yyyyMM, 양 끝 포함)의 yyyyMM 목록. 시작이 종료보다 뒤이거나 null · 형식이 틀리면 빈 목록.
+@import java.time.YearMonth
+@import java.time.format.DateTimeParseException
+@import java.util.ArrayList
+@import java.util.List
+@입력 String startYm, String endYm
+--- 메서드
+public static List<String> monthList(String startYm, String endYm) {
+    List<String> out = new ArrayList<>();
+    if (startYm == null || endYm == null) {
+        return out;
+    }
+    YearMonth start;
+    YearMonth end;
+    try {
+        start = YearMonth.parse(startYm.trim(), YEAR_MONTH);
+        end = YearMonth.parse(endYm.trim(), YEAR_MONTH);
+    } catch (DateTimeParseException e) {
+        return out;
+    }
+    for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
+        out.add(m.format(YEAR_MONTH));
+    }
+    return out;
+}
+--- 사용
+List<String> result = DateUtil.monthList(startYm, endYm);
+--- 값
+"202610" | "202703"
+"202612" | "202612"
+"202612" | "202601"
+"202613" | "202701"
+"" | "202612"
+null | "202612"
+
+## dateList
+> 시작일 ~ 종료일(양 끝 포함)의 날짜 목록. 시작이 종료보다 뒤이거나 null 이면 빈 목록.
+@import java.util.ArrayList
+@import java.util.List
+@입력 LocalDate start, LocalDate end
+--- 메서드
+public static List<LocalDate> dateList(LocalDate start, LocalDate end) {
+    List<LocalDate> out = new ArrayList<>();
+    if (start == null || end == null) {
+        return out;
+    }
+    for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+        out.add(d);
+    }
+    return out;
+}
+--- 사용
+List<LocalDate> result = DateUtil.dateList(start, end);
+--- 값
+2026-12-28 | 2027-01-02
+2024-02-27 | 2024-03-01
+2026-12-20 | 2026-12-20
+2026-12-31 | 2026-12-01
+null | 2026-12-20
+
+## diffText
+> 기준 시각과의 차이를 「방금 전 · 5분 전 · 3시간 전 · 2일 전」 으로(미래면 「후」). 30일이 넘으면 yyyy-MM-dd. 기준을 안 주면 지금(한국). 대상이 null 이면 빈 문자열.
+@import java.time.Duration
+@쓰는 메서드 nowKst
+@입력 LocalDateTime target, LocalDateTime base
+--- 메서드
+private static final long SECONDS_PER_MINUTE = 60;
+private static final long SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE;
+private static final long SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR;
+private static final long MAX_RELATIVE_DAYS = 30;
+
+public static String diffText(LocalDateTime target, LocalDateTime base) {
+    if (target == null || base == null) {
+        return "";
+    }
+    long seconds = Duration.between(target, base).getSeconds();
+    String suffix = seconds >= 0 ? " 전" : " 후";
+    long abs = Math.abs(seconds);
+    if (abs < SECONDS_PER_MINUTE) {
+        return seconds >= 0 ? "방금 전" : "곧";
+    }
+    if (abs < SECONDS_PER_HOUR) {
+        return abs / SECONDS_PER_MINUTE + "분" + suffix;
+    }
+    if (abs < SECONDS_PER_DAY) {
+        return abs / SECONDS_PER_HOUR + "시간" + suffix;
+    }
+    long days = abs / SECONDS_PER_DAY;
+    if (days <= MAX_RELATIVE_DAYS) {
+        return days + "일" + suffix;
+    }
+    return target.format(DASH);
+}
+
+public static String diffText(LocalDateTime target) {
+    return diffText(target, nowKst());
+}
+--- 사용
+String result = DateUtil.diffText(target, base);
+--- 값
+2026-12-20T09:29:30 | 2026-12-20T09:30:00
+2026-12-20T09:25:00 | 2026-12-20T09:30:00
+2026-12-20T06:30:00 | 2026-12-20T09:30:00
+2026-12-18T09:30:00 | 2026-12-20T09:30:00
+2026-10-01T09:30:00 | 2026-12-20T09:30:00
+2026-12-20T12:30:00 | 2026-12-20T09:30:00
+2026-12-20T09:30:30 | 2026-12-20T09:30:00
+null | 2026-12-20T09:30:00
+
+## toTimestamp
+> LocalDateTime 을 java.sql.Timestamp 로(JDBC 파라미터용, 나노초 유지). null 이면 null.
+@import java.sql.Timestamp
+@입력 LocalDateTime dt
+--- 메서드
+public static Timestamp toTimestamp(LocalDateTime dateTime) {
+    return dateTime == null ? null : Timestamp.valueOf(dateTime);
+}
+--- 사용
+Timestamp ts = DateUtil.toTimestamp(dt);
+String result = ts == null ? null : ts.toString();
+--- 값
+2026-12-20T09:30:00
+2026-12-31T23:59:59
+null
+
+## fromTimestamp
+> java.sql.Timestamp(JDBC 조회 결과)를 LocalDateTime 으로. null 이면 null.
+@import java.sql.Timestamp
+@입력 String v
+--- 메서드
+public static LocalDateTime fromTimestamp(Timestamp timestamp) {
+    return timestamp == null ? null : timestamp.toLocalDateTime();
+}
+--- 사용
+LocalDateTime result = DateUtil.fromTimestamp(v == null ? null : Timestamp.valueOf(v));
+--- 값
+"2026-12-20 09:30:00"
+"2026-12-31 23:59:59.123"
+null

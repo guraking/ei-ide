@@ -1,0 +1,995 @@
+# JsonUtil
+> JSON 공통 Util(Gson). 객체 ↔ JSON 문자열 · Map 바꾸기, 경로로 값 꺼내기, 합치기 · 정리. 모르는 필드는 무시하고, null 필드는 JSON 에 넣지 않고, 한글 · <> · = · & 는 이스케이프하지 않는다. LocalDate 는 「yyyy-MM-dd」, LocalDateTime 은 「yyyy-MM-dd HH:mm:ss」. Map · List 로 읽을 때 정수는 Long, 소수는 Double(Gson 2.8.9 이상). 모든 메서드는 null 을 받아도 NullPointerException 없이 동작한다. Jackson 판(JsonUtil · Jackson)과 메서드 이름 · 파라미터 · 동작이 같다.
+@표시 Gson
+@라이브러리 gson Gson(com.google.code.gson)
+@import com.google.gson.Gson
+@import com.google.gson.GsonBuilder
+@import com.google.gson.ToNumberPolicy
+@import com.google.gson.TypeAdapter
+@import com.google.gson.stream.JsonReader
+@import com.google.gson.stream.JsonWriter
+@import java.io.IOException
+@import java.time.LocalDate
+@import java.time.LocalDateTime
+@import java.time.format.DateTimeFormatter
+--- 공통
+private static final String DATE_FORMAT = "yyyy-MM-dd";
+private static final String DATE_TIME_FORMAT = "yyyy-MM-dd HH:mm:ss";
+private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern(DATE_FORMAT);
+private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern(DATE_TIME_FORMAT);
+
+private static final TypeAdapter<LocalDate> LOCAL_DATE_ADAPTER = new TypeAdapter<LocalDate>() {
+    @Override
+    public void write(JsonWriter out, LocalDate value) throws IOException {
+        out.value(value.format(DATE_FORMATTER));
+    }
+
+    @Override
+    public LocalDate read(JsonReader in) throws IOException {
+        return LocalDate.parse(in.nextString(), DATE_FORMATTER);
+    }
+}.nullSafe();
+
+private static final TypeAdapter<LocalDateTime> LOCAL_DATE_TIME_ADAPTER = new TypeAdapter<LocalDateTime>() {
+    @Override
+    public void write(JsonWriter out, LocalDateTime value) throws IOException {
+        out.value(value.format(DATE_TIME_FORMATTER));
+    }
+
+    @Override
+    public LocalDateTime read(JsonReader in) throws IOException {
+        return LocalDateTime.parse(in.nextString(), DATE_TIME_FORMATTER);
+    }
+}.nullSafe();
+
+/** Gson 은 만든 뒤 바뀌지 않아 스레드 안전하다. 요청마다 new Gson() 하지 말고 이 상수 하나를 모든 스레드가 같이 쓴다(설정은 builder 에서만 바꾼다). */
+private static final Gson GSON = builder().create();
+private static final Gson PRETTY_GSON = builder().setPrettyPrinting().create();
+
+private JsonUtil() {
+}
+
+/** 모르는 필드 무시 · null 필드 빼기는 Gson 기본 동작이다. */
+private static GsonBuilder builder() {
+    return new GsonBuilder()
+            .disableHtmlEscaping()
+            .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
+            .registerTypeAdapter(LocalDate.class, LOCAL_DATE_ADAPTER)
+            .registerTypeAdapter(LocalDateTime.class, LOCAL_DATE_TIME_ADAPTER);
+}
+
+## toJson
+> 객체(DTO · Map · List · 값)를 한 줄 JSON 문자열로. null 이면 null. null 필드는 빠지고 날짜는 「yyyy-MM-dd」 · 「yyyy-MM-dd HH:mm:ss」. 바꾸지 못하면 IllegalArgumentException.
+@입력 String name, LocalDate birthday, LocalDateTime createdAt
+--- 메서드
+public static String toJson(Object value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return GSON.toJson(value);
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException("JSON 으로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+// 실제 코드: String json = JsonUtil.toJson(userDto);
+Map<String, Object> user = new LinkedHashMap<>();
+user.put("name", name);
+user.put("birthday", birthday);
+user.put("createdAt", createdAt);
+user.put("roles", Arrays.asList("ADMIN", "USER"));
+String result = JsonUtil.toJson(user);
+--- 값
+"홍길동" | 1990-05-01 | 2026-12-20T09:30:00
+"Kim \"Tom\"" | 2026-02-28 | 2026-12-31T23:59:59
+"😀 이모지" | null | 2026-12-20T00:00:00
+null | null | null
+
+## toPrettyJson
+> 객체를 들여쓴(두 칸) JSON 문자열로. 로그 · 화면 표시용. null 이면 null, 바꾸지 못하면 IllegalArgumentException.
+@입력 String name, String tags
+--- 메서드
+public static String toPrettyJson(Object value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return PRETTY_GSON.toJson(value);
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException("JSON 으로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+Map<String, Object> user = new LinkedHashMap<>();
+user.put("name", name);
+user.put("tags", tags == null ? null : Arrays.asList(tags.split(",")));
+String result = JsonUtil.toPrettyJson(user);
+--- 값
+"홍길동" | "a,b"
+"홍길동" | null
+null | null
+
+## readTree
+> JSON 문자열을 트리(JsonElement)로. null · 빈 문자열 · 공백이면 null. JSON 형식이 아니거나(따옴표 없는 키 · 작은따옴표 포함) 뒤에 다른 글이 붙어 있으면 IllegalArgumentException. 경로 꺼내기 · 합치기 메서드가 쓴다.
+@import com.google.gson.JsonElement
+@import com.google.gson.JsonParseException
+@import com.google.gson.stream.JsonToken
+@import java.io.StringReader
+@입력 String json
+@예외 값 있음
+--- 메서드
+public static JsonElement readTree(String json) {
+    if (json == null || json.trim().isEmpty()) {
+        return null;
+    }
+    JsonElement tree;
+    boolean ended;
+    try (JsonReader reader = new JsonReader(new StringReader(json))) {
+        tree = GSON.getAdapter(JsonElement.class).read(reader);
+        ended = reader.peek() == JsonToken.END_DOCUMENT;
+    } catch (IOException | JsonParseException | IllegalStateException e) {
+        throw new IllegalArgumentException("JSON 형식이 아닙니다: " + e.getMessage(), e);
+    }
+    if (!ended) {
+        throw new IllegalArgumentException("JSON 형식이 아닙니다: JSON 뒤에 다른 글이 있습니다.");
+    }
+    return tree;
+}
+--- 사용
+JsonElement node = JsonUtil.readTree(json);
+String result = node == null ? "null" : node.getClass().getSimpleName() + " " + node;
+--- 값
+"{\"name\":\"홍길동\",\"age\":30}"
+"[1,2,3]"
+"\"글\""
+"null"
+""
+null
+"{\"name\":}"
+"{} {}"
+
+## fromJson
+> JSON 문자열을 지정한 타입 객체로. null · 빈 문자열이면 null. 모르는 필드는 무시한다. JSON 형식이 틀리거나 타입이 맞지 않으면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@쓰는 메서드 readTree
+@입력 String json
+@예외 값 있음
+--- 메서드
+public static <T> T fromJson(String json, Class<T> type) {
+    if (json == null || json.trim().isEmpty() || type == null) {
+        return null;
+    }
+    JsonElement tree = readTree(json);
+    try {
+        return GSON.fromJson(tree, type);
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException(type.getSimpleName() + " 로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+// 실제 코드: UserDto user = JsonUtil.fromJson(json, UserDto.class);
+Map<?, ?> map = JsonUtil.fromJson(json, Map.class);
+LocalDate date = map == null || map.get("birthday") == null ? null : JsonUtil.fromJson("\"" + map.get("birthday") + "\"", LocalDate.class);
+String result = map + " / birthday=" + date;
+--- 값
+"{\"name\":\"홍길동\",\"birthday\":\"1990-05-01\"}"
+"{\"name\":\"홍길동\"}"
+"{}"
+""
+null
+"[1,2]"
+"{\"birthday\":\"1990/05/01\"}"
+"{\"name\":"
+
+## fromJsonList
+> JSON 배열을 List<요소 타입> 으로. null · 빈 문자열 · JSON null 이면 빈 목록. 배열이 아니거나 형식이 틀리면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@import com.google.gson.reflect.TypeToken
+@import java.util.ArrayList
+@import java.util.List
+@쓰는 메서드 readTree
+@입력 String json
+@예외 값 있음
+--- 메서드
+public static <T> List<T> fromJsonList(String json, Class<T> elementType) {
+    if (json == null || json.trim().isEmpty() || elementType == null) {
+        return new ArrayList<>();
+    }
+    JsonElement tree = readTree(json);
+    try {
+        List<T> list = GSON.fromJson(tree, TypeToken.getParameterized(List.class, elementType).getType());
+        return list == null ? new ArrayList<T>() : list;
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException("List<" + elementType.getSimpleName() + "> 로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+// 실제 코드: List<UserDto> users = JsonUtil.fromJsonList(json, UserDto.class);
+List<Map> rows = JsonUtil.fromJsonList(json, Map.class);
+String result = rows.size() + "건 " + rows;
+--- 값
+"[{\"id\":1,\"name\":\"홍길동\"},{\"id\":2,\"name\":\"김철수\"}]"
+"[]"
+"null"
+""
+null
+"{\"id\":1}"
+"[1,"
+
+## fromJsonType
+> 제네릭 타입(List<Map<String, Object>> · Map<String, List<UserDto>> 등)으로 바꾼다. 타입은 new TypeToken<…>() {} 로 넘긴다. null · 빈 문자열이면 null, 형식이 틀리면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@import com.google.gson.reflect.TypeToken
+@쓰는 메서드 readTree
+@입력 String json
+@예외 값 있음
+--- 메서드
+public static <T> T fromJson(String json, TypeToken<T> type) {
+    if (json == null || json.trim().isEmpty() || type == null) {
+        return null;
+    }
+    JsonElement tree = readTree(json);
+    try {
+        return GSON.fromJson(tree, type.getType());
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException(type.getType() + " 로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+Map<String, List<Integer>> map = JsonUtil.fromJson(json, new TypeToken<Map<String, List<Integer>>>() {
+});
+String result = String.valueOf(map);
+--- 값
+"{\"a\":[1,2],\"b\":[]}"
+"{\"a\":[\"3\"]}"
+"{}"
+null
+"{\"a\":1}"
+
+## fromJsonMap
+> JSON 객체를 Map<String, Object>(순서 유지)로. 안의 객체는 Map, 배열은 List, 정수는 Long, 소수는 Double. null · 빈 문자열 · JSON null 이면 빈 Map. 객체가 아니거나 형식이 틀리면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@import com.google.gson.reflect.TypeToken
+@import java.util.LinkedHashMap
+@import java.util.Map
+@쓰는 메서드 readTree
+@입력 String json
+@예외 값 있음
+--- 메서드
+public static Map<String, Object> fromJsonMap(String json) {
+    if (json == null || json.trim().isEmpty()) {
+        return new LinkedHashMap<>();
+    }
+    JsonElement tree = readTree(json);
+    try {
+        Map<String, Object> map = GSON.fromJson(tree, new TypeToken<LinkedHashMap<String, Object>>() {
+        }.getType());
+        return map == null ? new LinkedHashMap<String, Object>() : map;
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException("Map 으로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+Map<String, Object> map = JsonUtil.fromJsonMap(json);
+String result = map + " " + (map.get("age") == null ? "" : map.get("age").getClass().getSimpleName());
+--- 값
+"{\"name\":\"홍길동\",\"age\":30,\"items\":[1,2],\"addr\":{\"zip\":\"12345\"}}"
+"{\"age\":30000000000}"
+"{\"age\":1.5,\"memo\":null}"
+"{}"
+"null"
+""
+null
+"[1,2]"
+
+## toMap
+> 객체(DTO)를 Map<String, Object> 로(필드 이름 → 값). null 필드는 빠지고 날짜는 문자열이 된다. null 이면 빈 Map, Map 으로 바꿀 수 없는 값(문자열 · 숫자 · 배열)은 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@import com.google.gson.reflect.TypeToken
+@import java.util.LinkedHashMap
+@import java.util.Map
+@입력 String name, LocalDate birthday
+@예외 값 있음
+--- 메서드
+public static Map<String, Object> toMap(Object value) {
+    if (value == null) {
+        return new LinkedHashMap<>();
+    }
+    JsonElement tree = GSON.toJsonTree(value);
+    if (!tree.isJsonObject()) {
+        throw new IllegalArgumentException("Map 으로 바꿀 수 없는 값입니다: " + value.getClass().getSimpleName());
+    }
+    return GSON.fromJson(tree, new TypeToken<LinkedHashMap<String, Object>>() {
+    }.getType());
+}
+--- 사용
+// 실제 코드: Map<String, Object> params = JsonUtil.toMap(searchDto);
+Map<String, Object> source = new LinkedHashMap<>();
+source.put("name", name);
+source.put("birthday", birthday);
+Object value = "skip".equals(name) ? null : "text".equals(name) ? name : source;
+String result = String.valueOf(JsonUtil.toMap(value));
+--- 값
+"홍길동" | 1990-05-01
+"홍길동" | null
+"skip" | null
+"text" | null
+
+## fromMap
+> Map(화면 파라미터 · 조회 결과 한 줄)을 DTO 로. 키 이름이 필드 이름과 같으면 채우고 모르는 키는 무시한다. 날짜 문자열은 LocalDate · LocalDateTime 으로 바뀐다. Map 이 null 이면 null, 타입이 맞지 않으면 IllegalArgumentException.
+@import java.util.Map
+@입력 String key, String value
+@예외 값 있음
+--- 메서드
+public static <T> T fromMap(Map<String, ?> map, Class<T> type) {
+    if (map == null || type == null) {
+        return null;
+    }
+    try {
+        return GSON.fromJson(GSON.toJsonTree(map), type);
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException(type.getSimpleName() + " 로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+// 실제 코드: UserDto user = JsonUtil.fromMap(paramMap, UserDto.class);
+Map<String, Object> map = new LinkedHashMap<>();
+map.put(key, value);
+map.put("count", "3");
+Map<?, ?> sorted = JsonUtil.fromMap(map, TreeMap.class);
+List<?> wrong = "list".equals(key) ? JsonUtil.fromMap(map, List.class) : null;
+String result = sorted + (wrong == null ? "" : " " + wrong);
+--- 값
+"name" | "홍길동"
+"birthday" | "1990-05-01"
+"name" | null
+"list" | "x"
+
+## convert
+> 객체를 다른 타입으로 바꾼다(DTO → DTO 복사, "123" → Integer, "2026-12-20" → LocalDate). JSON 으로 바꿨다가 다시 읽는 것과 같다. null 이면 null, 바꿀 수 없으면 IllegalArgumentException.
+@입력 String v
+@예외 값 있음
+--- 메서드
+public static <T> T convert(Object value, Class<T> type) {
+    if (value == null || type == null) {
+        return null;
+    }
+    try {
+        return GSON.fromJson(GSON.toJsonTree(value), type);
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException(type.getSimpleName() + " 로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+// 실제 코드: UserVo vo = JsonUtil.convert(userDto, UserVo.class);
+Integer number = v != null && v.matches("-?\\d+") ? JsonUtil.convert(v, Integer.class) : null;
+LocalDate date = v != null && v.contains("-") && !v.startsWith("-") ? JsonUtil.convert(v, LocalDate.class) : null;
+String result = "Integer=" + number + ", LocalDate=" + date;
+--- 값
+"123"
+"-5"
+"2026-12-20"
+"abc"
+null
+"2026-13-40"
+
+## isValidJson
+> 올바른 JSON(객체 · 배열 · 문자열 · 숫자 · true/false · null)이면 true. null · 빈 문자열 · 형식이 틀리거나 뒤에 다른 글이 붙으면 false. 예외를 던지지 않는다.
+@쓰는 메서드 readTree
+@입력 String json
+--- 메서드
+public static boolean isValidJson(String json) {
+    try {
+        return readTree(json) != null;
+    } catch (IllegalArgumentException e) {
+        return false;
+    }
+}
+--- 사용
+boolean result = JsonUtil.isValidJson(json);
+--- 값
+"{\"a\":1}"
+"[1,2]"
+"123"
+"\"글\""
+"{a:1}"
+"{'a':1}"
+"{\"a\":1} x"
+"{\"a\":1,}"
+""
+null
+
+## isJsonObject
+> JSON 객체({ … })면 true. 배열 · 값 · 틀린 형식 · null 이면 false.
+@import com.google.gson.JsonElement
+@쓰는 메서드 readTree
+@입력 String json
+--- 메서드
+public static boolean isJsonObject(String json) {
+    try {
+        JsonElement tree = readTree(json);
+        return tree != null && tree.isJsonObject();
+    } catch (IllegalArgumentException e) {
+        return false;
+    }
+}
+--- 사용
+boolean result = JsonUtil.isJsonObject(json);
+--- 값
+"{\"a\":1}"
+" {} "
+"[1]"
+"\"{}\""
+"{"
+null
+
+## isJsonArray
+> JSON 배열([ … ])이면 true. 객체 · 값 · 틀린 형식 · null 이면 false.
+@import com.google.gson.JsonElement
+@쓰는 메서드 readTree
+@입력 String json
+--- 메서드
+public static boolean isJsonArray(String json) {
+    try {
+        JsonElement tree = readTree(json);
+        return tree != null && tree.isJsonArray();
+    } catch (IllegalArgumentException e) {
+        return false;
+    }
+}
+--- 사용
+boolean result = JsonUtil.isJsonArray(json);
+--- 값
+"[1,2]"
+"[]"
+"{\"a\":[1]}"
+"[1,"
+""
+null
+
+## find
+> 경로(JSON Pointer, 「/data/items/0/name」)의 노드. 경로 "" 는 전체. 키가 없거나 경로 · JSON 이 틀리거나 null 이면 null, 값이 JSON null 이면 JsonNull. 키에 「/」 는 「~1」, 「~」 는 「~0」 으로 쓴다.
+@import com.google.gson.JsonArray
+@import com.google.gson.JsonElement
+@쓰는 메서드 readTree
+@입력 String json, String path
+--- 메서드
+private static final String PATH_SEPARATOR = "/";
+
+public static JsonElement find(String json, String path) {
+    if (path == null || !(path.isEmpty() || path.startsWith(PATH_SEPARATOR))) {
+        return null;
+    }
+    JsonElement node;
+    try {
+        node = readTree(json);
+    } catch (IllegalArgumentException e) {
+        return null;
+    }
+    if (path.isEmpty()) {
+        return node;
+    }
+    for (String token : path.substring(1).split(PATH_SEPARATOR, -1)) {
+        if (node == null) {
+            return null;
+        }
+        String key = token.replace("~1", "/").replace("~0", "~");
+        if (node.isJsonObject()) {
+            node = node.getAsJsonObject().get(key);
+        } else if (node.isJsonArray() && key.matches("0|[1-9]\\d{0,8}")) {
+            JsonArray array = node.getAsJsonArray();
+            int index = Integer.parseInt(key);
+            node = index < array.size() ? array.get(index) : null;
+        } else {
+            return null;
+        }
+    }
+    return node;
+}
+--- 사용
+String result = String.valueOf(JsonUtil.find(json, path));
+--- 값
+"{\"data\":{\"items\":[{\"name\":\"사과\"}]}}" | "/data/items/0"
+"{\"data\":{\"items\":[{\"name\":\"사과\"}]}}" | ""
+"{\"a/b\":1}" | "/a~1b"
+"{\"a\":null}" | "/a"
+"{\"a\":1}" | "/b"
+"{\"a\":1}" | "a"
+"{\"a\":" | "/a"
+null | "/a"
+
+## getString
+> 경로의 값을 문자열로. 숫자 · true/false 는 글자 그대로, 객체 · 배열은 JSON 문자열. 키가 없거나 JSON null · 틀린 형식이면 null.
+@import com.google.gson.JsonElement
+@쓰는 메서드 find, readTree
+@입력 String json, String path
+--- 메서드
+public static String getString(String json, String path) {
+    JsonElement node = find(json, path);
+    if (node == null || node.isJsonNull()) {
+        return null;
+    }
+    return node.isJsonPrimitive() ? node.getAsString() : node.toString();
+}
+--- 사용
+String result = JsonUtil.getString(json, path);
+--- 값
+"{\"data\":{\"items\":[{\"name\":\"사과\"},{\"name\":\"배\"}]}}" | "/data/items/1/name"
+"{\"data\":{\"items\":[{\"name\":\"사과\"}]}}" | "/data/items/5/name"
+"{\"data\":{\"items\":[{\"name\":\"사과\"}]}}" | "/data/items"
+"{\"code\":200,\"ok\":true}" | "/code"
+"{\"code\":200,\"ok\":true}" | "/ok"
+"{\"name\":null}" | "/name"
+"{\"name\":\"😀 \\\"인용\\\"\"}" | "/name"
+"" | "/name"
+null | null
+
+## getInt
+> 경로의 값을 int 로. 숫자 · 숫자 문자열(「"123"」)을 읽고 소수점 아래는 버린다. 키가 없거나 숫자가 아니거나 int 범위를 넘으면 기본값.
+@import java.math.BigDecimal
+@import java.math.RoundingMode
+@쓰는 메서드 getString, find, readTree
+@입력 String json, String path, int defaultValue
+--- 메서드
+public static int getInt(String json, String path, int defaultValue) {
+    String text = getString(json, path);
+    if (text == null) {
+        return defaultValue;
+    }
+    try {
+        return new BigDecimal(text.trim()).setScale(0, RoundingMode.DOWN).intValueExact();
+    } catch (NumberFormatException | ArithmeticException e) {
+        return defaultValue;
+    }
+}
+--- 사용
+int result = JsonUtil.getInt(json, path, defaultValue);
+--- 값
+"{\"page\":{\"total\":125}}" | "/page/total" | 0
+"{\"total\":\"125\"}" | "/total" | 0
+"{\"total\":-3.9}" | "/total" | 0
+"{\"total\":3000000000}" | "/total" | -1
+"{\"total\":\"abc\"}" | "/total" | -1
+"{\"total\":null}" | "/total" | -1
+"{}" | "/total" | -1
+null | "/total" | -1
+
+## getLong
+> 경로의 값을 long 으로. 숫자 · 숫자 문자열을 읽고 소수점 아래는 버린다. 키가 없거나 숫자가 아니거나 long 범위를 넘으면 기본값.
+@import java.math.BigDecimal
+@import java.math.RoundingMode
+@쓰는 메서드 getString, find, readTree
+@입력 String json, String path, long defaultValue
+--- 메서드
+public static long getLong(String json, String path, long defaultValue) {
+    String text = getString(json, path);
+    if (text == null) {
+        return defaultValue;
+    }
+    try {
+        return new BigDecimal(text.trim()).setScale(0, RoundingMode.DOWN).longValueExact();
+    } catch (NumberFormatException | ArithmeticException e) {
+        return defaultValue;
+    }
+}
+--- 사용
+long result = JsonUtil.getLong(json, path, defaultValue);
+--- 값
+"{\"id\":3000000000}" | "/id" | 0
+"{\"id\":\"9223372036854775807\"}" | "/id" | 0
+"{\"id\":9223372036854775808}" | "/id" | -1
+"{\"id\":1.99}" | "/id" | 0
+"{\"id\":\"\"}" | "/id" | -1
+"{}" | "/id" | -1
+
+## getBigDecimal
+> 경로의 값을 BigDecimal 로(금액). 숫자 · 숫자 문자열을 읽는다. 키가 없거나 숫자가 아니면 null.
+@import java.math.BigDecimal
+@쓰는 메서드 getString, find, readTree
+@입력 String json, String path
+--- 메서드
+public static BigDecimal getBigDecimal(String json, String path) {
+    String text = getString(json, path);
+    if (text == null) {
+        return null;
+    }
+    try {
+        return new BigDecimal(text.trim());
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+--- 사용
+BigDecimal result = JsonUtil.getBigDecimal(json, path);
+--- 값
+"{\"amount\":12000.5}" | "/amount"
+"{\"amount\":\"12000.50\"}" | "/amount"
+"{\"amount\":-0.1}" | "/amount"
+"{\"amount\":\"1,000\"}" | "/amount"
+"{\"amount\":null}" | "/amount"
+"{}" | "/amount"
+
+## getBoolean
+> 경로의 값을 boolean 으로. true/false(문자열 「"true"」 · 「"FALSE"」 도)만 읽고 그 밖에는 기본값.
+@쓰는 메서드 getString, find, readTree
+@입력 String json, String path, boolean defaultValue
+--- 메서드
+public static boolean getBoolean(String json, String path, boolean defaultValue) {
+    String text = getString(json, path);
+    if (text == null) {
+        return defaultValue;
+    }
+    String value = text.trim();
+    if ("true".equalsIgnoreCase(value)) {
+        return true;
+    }
+    if ("false".equalsIgnoreCase(value)) {
+        return false;
+    }
+    return defaultValue;
+}
+--- 사용
+boolean result = JsonUtil.getBoolean(json, path, defaultValue);
+--- 값
+"{\"ok\":true}" | "/ok" | false
+"{\"ok\":false}" | "/ok" | true
+"{\"ok\":\"TRUE\"}" | "/ok" | false
+"{\"ok\":\"Y\"}" | "/ok" | false
+"{\"ok\":1}" | "/ok" | false
+"{}" | "/ok" | true
+null | "/ok" | false
+
+## getList
+> 경로의 배열을 List 로(객체 요소는 Map). 키가 없거나 배열이 아니거나 틀린 형식이면 빈 목록.
+@import com.google.gson.JsonElement
+@import com.google.gson.reflect.TypeToken
+@import java.util.ArrayList
+@import java.util.List
+@쓰는 메서드 find, readTree
+@입력 String json, String path
+--- 메서드
+public static List<Object> getList(String json, String path) {
+    JsonElement node = find(json, path);
+    if (node == null || !node.isJsonArray()) {
+        return new ArrayList<>();
+    }
+    return GSON.fromJson(node, new TypeToken<ArrayList<Object>>() {
+    }.getType());
+}
+--- 사용
+List<Object> list = JsonUtil.getList(json, path);
+String result = list.size() + "건 " + list;
+--- 값
+"{\"data\":{\"items\":[{\"id\":1},{\"id\":2}]}}" | "/data/items"
+"{\"codes\":[\"A\",\"B\",null]}" | "/codes"
+"{\"codes\":[]}" | "/codes"
+"{\"codes\":\"A\"}" | "/codes"
+"{}" | "/codes"
+"[1,2,3]" | ""
+null | "/codes"
+
+## getObject
+> 경로의 값을 지정한 타입으로(응답의 「/data」 만 DTO 로 읽을 때). 키가 없거나 JSON null · 틀린 형식이면 null, 타입이 맞지 않으면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@쓰는 메서드 find, readTree
+@입력 String json, String path
+@예외 값 있음
+--- 메서드
+public static <T> T getObject(String json, String path, Class<T> type) {
+    JsonElement node = find(json, path);
+    if (node == null || node.isJsonNull() || type == null) {
+        return null;
+    }
+    try {
+        return GSON.fromJson(node, type);
+    } catch (RuntimeException e) {
+        throw new IllegalArgumentException(type.getSimpleName() + " 로 바꾸지 못했습니다: " + e.getMessage(), e);
+    }
+}
+--- 사용
+// 실제 코드: UserDto user = JsonUtil.getObject(response, "/data/user", UserDto.class);
+Map<?, ?> result = JsonUtil.getObject(json, path, Map.class);
+--- 값
+"{\"code\":200,\"data\":{\"user\":{\"name\":\"홍길동\"}}}" | "/data/user"
+"{\"data\":null}" | "/data"
+"{}" | "/data"
+"{\"data\":[1]}" | "/data"
+
+## hasKey
+> 경로에 키가 있으면 true. 값이 JSON null 이어도 키가 있으면 true. 틀린 형식 · null 이면 false.
+@쓰는 메서드 find, readTree
+@입력 String json, String path
+--- 메서드
+public static boolean hasKey(String json, String path) {
+    return find(json, path) != null;
+}
+--- 사용
+boolean result = JsonUtil.hasKey(json, path);
+--- 값
+"{\"data\":{\"id\":1}}" | "/data/id"
+"{\"data\":{\"id\":null}}" | "/data/id"
+"{\"data\":{}}" | "/data/id"
+"{\"list\":[1]}" | "/list/0"
+"{\"list\":[1]}" | "/list/1"
+"x" | "/data"
+null | "/data"
+
+## merge
+> 기본 JSON 객체에 덮을 JSON 객체를 합친다(JSON Merge Patch). 안의 객체는 끝까지 합치고, 배열 · 값은 덮을 쪽으로 바꾸며, 덮을 쪽의 null 은 그 키를 지운다. 한쪽이 null · 빈 문자열이면 다른 쪽, 덮을 쪽이 객체가 아니면 덮을 쪽을 돌려준다. 형식이 틀리면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@import com.google.gson.JsonObject
+@import java.util.Map
+@쓰는 메서드 readTree
+@입력 String base, String patch
+@예외 값 있음
+--- 메서드
+public static String merge(String base, String patch) {
+    JsonElement baseTree = readTree(base);
+    JsonElement patchTree = readTree(patch);
+    if (patchTree == null) {
+        return baseTree == null ? null : baseTree.toString();
+    }
+    if (baseTree == null || !baseTree.isJsonObject() || !patchTree.isJsonObject()) {
+        return patchTree.toString();
+    }
+    JsonObject merged = baseTree.getAsJsonObject().deepCopy();
+    mergeInto(merged, patchTree.getAsJsonObject());
+    return merged.toString();
+}
+
+private static void mergeInto(JsonObject target, JsonObject patch) {
+    for (Map.Entry<String, JsonElement> field : patch.entrySet()) {
+        JsonElement value = field.getValue();
+        JsonElement current = target.get(field.getKey());
+        if (value.isJsonNull()) {
+            target.remove(field.getKey());
+        } else if (value.isJsonObject() && current != null && current.isJsonObject()) {
+            mergeInto(current.getAsJsonObject(), value.getAsJsonObject());
+        } else {
+            target.add(field.getKey(), value.deepCopy());
+        }
+    }
+}
+--- 사용
+String result = JsonUtil.merge(base, patch);
+--- 값
+"{\"name\":\"홍길동\",\"addr\":{\"city\":\"서울\",\"zip\":\"12345\"}}" | "{\"addr\":{\"zip\":\"54321\"},\"age\":30}"
+"{\"tags\":[\"a\",\"b\"]}" | "{\"tags\":[\"c\"]}"
+"{\"name\":\"홍길동\",\"memo\":\"x\"}" | "{\"memo\":null}"
+"{\"a\":1}" | "[1]"
+null | "{\"a\":1}"
+"{\"a\":1}" | ""
+null | null
+"{\"a\":" | "{}"
+
+## removeNulls
+> JSON 객체 안의 null 값 키를 끝까지(안의 객체 · 배열 안 객체까지) 지운다. 배열 안의 null 요소는 둔다. null · 빈 문자열이면 null, 형식이 틀리면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@import com.google.gson.JsonObject
+@import java.util.ArrayList
+@import java.util.List
+@import java.util.Map
+@쓰는 메서드 readTree
+@입력 String json
+@예외 값 있음
+--- 메서드
+public static String removeNulls(String json) {
+    JsonElement root = readTree(json);
+    if (root == null) {
+        return null;
+    }
+    removeNullFields(root);
+    return root.toString();
+}
+
+private static void removeNullFields(JsonElement node) {
+    if (node.isJsonObject()) {
+        JsonObject object = node.getAsJsonObject();
+        List<String> nullKeys = new ArrayList<>();
+        for (Map.Entry<String, JsonElement> field : object.entrySet()) {
+            if (field.getValue().isJsonNull()) {
+                nullKeys.add(field.getKey());
+            } else {
+                removeNullFields(field.getValue());
+            }
+        }
+        for (String key : nullKeys) {
+            object.remove(key);
+        }
+    } else if (node.isJsonArray()) {
+        for (JsonElement child : node.getAsJsonArray()) {
+            removeNullFields(child);
+        }
+    }
+}
+--- 사용
+String result = JsonUtil.removeNulls(json);
+--- 값
+"{\"a\":1,\"b\":null,\"c\":{\"d\":null,\"e\":\"x\"}}"
+"{\"list\":[{\"a\":null,\"b\":2},null]}"
+"{\"a\":null}"
+"[null,1]"
+""
+null
+"{\"a\":"
+
+## prettyPrint
+> JSON 문자열을 두 칸 들여쓴 모양으로. null 이면 null, JSON 이 아니면 받은 값 그대로(로그용이라 예외를 던지지 않는다).
+@import com.google.gson.JsonElement
+@import java.io.StringWriter
+@쓰는 메서드 readTree
+@입력 String json
+--- 메서드
+public static String prettyPrint(String json) {
+    try {
+        JsonElement tree = readTree(json);
+        if (tree == null) {
+            return json;
+        }
+        StringWriter out = new StringWriter();
+        JsonWriter writer = PRETTY_GSON.newJsonWriter(out);
+        writer.setSerializeNulls(true);
+        GSON.getAdapter(JsonElement.class).write(writer, tree);
+        writer.flush();
+        return out.toString();
+    } catch (IllegalArgumentException | IOException e) {
+        return json;
+    }
+}
+--- 사용
+String result = JsonUtil.prettyPrint(json);
+--- 값
+"{\"name\":\"홍길동\",\"items\":[1,2],\"addr\":{\"zip\":\"12345\"},\"memo\":null}"
+"[]"
+"   "
+"not json"
+null
+
+## minify
+> JSON 문자열의 줄바꿈 · 들여쓰기를 없애 한 줄로. null 이면 null, JSON 이 아니면 받은 값 그대로.
+@import com.google.gson.JsonElement
+@쓰는 메서드 readTree
+@입력 String json
+--- 메서드
+public static String minify(String json) {
+    try {
+        JsonElement tree = readTree(json);
+        return tree == null ? json : tree.toString();
+    } catch (IllegalArgumentException e) {
+        return json;
+    }
+}
+--- 사용
+String result = JsonUtil.minify(json);
+--- 값
+"{\n  \"name\" : \"홍 길동\",\n  \"items\" : [ 1, 2 ]\n}"
+"  [ ]  "
+""
+"{ broken"
+null
+
+## escape
+> 문자열을 JSON 문자열 안에 넣을 수 있게 이스케이프한다(따옴표 · 역슬래시 · 줄바꿈 · 제어 문자). 앞뒤 따옴표는 붙이지 않고, 한글 · 이모지는 그대로 둔다. null 이면 null.
+@입력 String v
+--- 메서드
+public static String escape(String value) {
+    if (value == null) {
+        return null;
+    }
+    String quoted = GSON.toJson(value);
+    return quoted.substring(1, quoted.length() - 1);
+}
+--- 사용
+String result = JsonUtil.escape(v);
+--- 값
+"홍\"길동\""
+"줄1\n줄2\t탭"
+"C:\\temp\\a.txt"
+"<b>&</b>"
+"😀"
+""
+null
+
+## toJsonSafe
+> toJson 과 같지만 실패하면 예외 대신 null 을 돌려준다(로그 찍기용). 자기 자신을 품은 객체(순환 참조)도 null.
+@입력 String name
+--- 메서드
+public static String toJsonSafe(Object value) {
+    if (value == null) {
+        return null;
+    }
+    try {
+        return GSON.toJson(value);
+    } catch (RuntimeException | StackOverflowError e) {
+        return null;
+    }
+}
+--- 사용
+Map<String, Object> map = new LinkedHashMap<>();
+map.put("name", name);
+if ("self".equals(name)) {
+    map.put("me", map);
+}
+String result = JsonUtil.toJsonSafe("null".equals(name) ? null : map);
+--- 값
+"홍길동"
+"self"
+"null"
+
+## fromJsonSafe
+> fromJson 과 같지만 형식이 틀리거나 타입이 맞지 않으면 예외 대신 null 을 돌려준다.
+@쓰는 메서드 fromJson, readTree
+@입력 String json
+--- 메서드
+public static <T> T fromJsonSafe(String json, Class<T> type) {
+    try {
+        return fromJson(json, type);
+    } catch (IllegalArgumentException e) {
+        return null;
+    }
+}
+--- 사용
+Map<?, ?> result = JsonUtil.fromJsonSafe(json, Map.class);
+--- 값
+"{\"name\":\"홍길동\"}"
+"{\"name\":"
+"[1,2]"
+""
+null
+
+## jsonToQueryString
+> JSON 객체를 URL 쿼리 문자열(「a=1&b=2」)로. 값은 UTF-8 로 URL 인코딩(공백은 +), null 값은 빼고, 배열은 같은 키를 여러 번(「id=1&id=2」), 안의 객체는 JSON 문자열로 넣는다. null · 빈 문자열 · 객체가 아니면 빈 문자열, 형식이 틀리면 IllegalArgumentException.
+@import com.google.gson.JsonElement
+@import java.io.UnsupportedEncodingException
+@import java.net.URLEncoder
+@import java.nio.charset.StandardCharsets
+@import java.util.Map
+@쓰는 메서드 readTree
+@입력 String json
+@예외 값 있음
+--- 메서드
+public static String jsonToQueryString(String json) {
+    JsonElement root = readTree(json);
+    if (root == null || !root.isJsonObject()) {
+        return "";
+    }
+    StringBuilder query = new StringBuilder();
+    for (Map.Entry<String, JsonElement> field : root.getAsJsonObject().entrySet()) {
+        if (field.getValue().isJsonArray()) {
+            for (JsonElement item : field.getValue().getAsJsonArray()) {
+                appendQuery(query, field.getKey(), item);
+            }
+        } else {
+            appendQuery(query, field.getKey(), field.getValue());
+        }
+    }
+    return query.toString();
+}
+
+private static void appendQuery(StringBuilder query, String key, JsonElement value) {
+    if (value.isJsonNull()) {
+        return;
+    }
+    String text = value.isJsonPrimitive() ? value.getAsString() : value.toString();
+    try {
+        if (query.length() > 0) {
+            query.append('&');
+        }
+        query.append(URLEncoder.encode(key, StandardCharsets.UTF_8.name())).append('=')
+                .append(URLEncoder.encode(text, StandardCharsets.UTF_8.name()));
+    } catch (UnsupportedEncodingException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = JsonUtil.jsonToQueryString(json);
+--- 값
+"{\"page\":1,\"size\":20,\"keyword\":\"홍 길동\"}"
+"{\"id\":[1,2,3],\"memo\":null}"
+"{\"q\":\"a&b=c\",\"filter\":{\"type\":\"A\"}}"
+"{}"
+"[1,2]"
+""
+null
+"{\"a\":"

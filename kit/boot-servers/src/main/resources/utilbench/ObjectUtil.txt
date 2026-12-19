@@ -1,0 +1,451 @@
+# ObjectUtil
+> 객체 공통 Util. null 확인 · 기본값 · 빈 값 확인(문자열 · 컬렉션 · 맵 · 배열)을 한 곳에서. 모든 메서드는 null 을 받아도 NullPointerException 없이 동작한다(requireNonNull 만 일부러 예외를 던진다).
+@import java.lang.reflect.Array
+@import java.util.Arrays
+@import java.util.Collection
+@import java.util.Map
+@import java.util.Objects
+@import java.util.Optional
+@import java.util.function.Supplier
+--- 공통
+private ObjectUtil() {
+}
+
+## isNull
+> null 이면 true.
+@입력 String v
+--- 메서드
+public static boolean isNull(Object value) {
+    return value == null;
+}
+--- 사용
+boolean result = ObjectUtil.isNull(v);
+--- 값
+null
+""
+"abc"
+
+## isNotNull
+> null 이 아니면 true. 빈 문자열도 true.
+@입력 String v
+--- 메서드
+public static boolean isNotNull(Object value) {
+    return value != null;
+}
+--- 사용
+boolean result = ObjectUtil.isNotNull(v);
+--- 값
+null
+""
+"abc"
+
+## nvl
+> 값이 null 이면 기본값. 빈 문자열 · 0 은 그대로 둔다. 어떤 타입이든 된다.
+@입력 Integer v, Integer defaultValue
+@결과 result, text
+--- 메서드
+public static <T> T nvl(T value, T defaultValue) {
+    return value == null ? defaultValue : value;
+}
+--- 사용
+Integer result = ObjectUtil.nvl(v, defaultValue);
+String text = ObjectUtil.nvl(v == null ? null : String.valueOf(v), "-");
+--- 값
+10 | 0
+null | 0
+0 | -1
+null | null
+
+## defaultIfNull
+> 값이 null 일 때만 기본값을 만든다(Supplier). 기본값 만들기가 비쌀 때(DB 조회 · 새 객체) nvl 대신 쓴다. Supplier 가 null 이면 null.
+@입력 String v
+@결과 result, calls
+--- 메서드
+public static <T> T defaultIfNull(T value, Supplier<? extends T> defaultSupplier) {
+    if (value != null) {
+        return value;
+    }
+    return defaultSupplier == null ? null : defaultSupplier.get();
+}
+--- 사용
+int[] count = {0};
+String result = ObjectUtil.defaultIfNull(v, () -> {
+    count[0]++;
+    return "기본값";
+});
+int calls = count[0];
+--- 값
+"홍길동"
+""
+null
+
+## coalesce
+> 처음 나오는 null 아닌 값(SQL COALESCE). 모두 null 이거나 값이 없으면 null.
+@입력 String a, String b, String c
+--- 메서드
+@SafeVarargs
+public static <T> T coalesce(T... values) {
+    if (values == null) {
+        return null;
+    }
+    for (T v : values) {
+        if (v != null) {
+            return v;
+        }
+    }
+    return null;
+}
+--- 사용
+String result = ObjectUtil.coalesce(a, b, c);
+--- 값
+"휴대폰" | "집" | "회사"
+null | "집" | "회사"
+null | null | "회사"
+"" | "집" | "회사"
+null | null | null
+
+## firstNonNull
+> Supplier 를 앞에서부터 하나씩 불러 처음 null 아닌 값을 돌려준다. 뒤의 것은 부르지 않는다(캐시 → DB → 기본값 순으로 찾을 때). 모두 null 이면 null, null Supplier 는 건너뛴다.
+@입력 String cache, String db
+@결과 result, dbCalled
+--- 메서드
+@SafeVarargs
+public static <T> T firstNonNull(Supplier<? extends T>... suppliers) {
+    if (suppliers == null) {
+        return null;
+    }
+    for (Supplier<? extends T> s : suppliers) {
+        if (s == null) {
+            continue;
+        }
+        T v = s.get();
+        if (v != null) {
+            return v;
+        }
+    }
+    return null;
+}
+--- 사용
+boolean[] called = {false};
+String result = ObjectUtil.firstNonNull(() -> cache, () -> {
+    called[0] = true;
+    return db;
+}, () -> "기본값");
+boolean dbCalled = called[0];
+--- 값
+"캐시 값" | "DB 값"
+null | "DB 값"
+null | null
+
+## equals
+> null 안전 비교. 둘 다 null 이면 true, 하나만 null 이면 false. 배열은 내용으로 비교한다. 타입이 다르면 false(Integer 1 과 Long 1 도 false).
+@입력 String a, String b
+@결과 result, arrays, intLong
+--- 메서드
+public static boolean equals(Object a, Object b) {
+    return Objects.deepEquals(a, b);
+}
+--- 사용
+boolean result = ObjectUtil.equals(a, b);
+boolean arrays = ObjectUtil.equals(a == null ? null : a.split(","), b == null ? null : b.split(","));
+boolean intLong = ObjectUtil.equals(1, 1L);
+--- 값
+"a,b" | "a,b"
+"a,b" | "a,c"
+"" | null
+null | null
+"ABC" | "abc"
+
+## hashCode
+> null 안전 hashCode. null 이면 0, 배열은 내용으로 계산한다. 여러 값은 순서대로 섞는다(equals 를 직접 만들 때 hashCode 짝으로).
+@입력 String a, String b
+@결과 result, multi
+--- 메서드
+public static int hashCode(Object value) {
+    if (value == null) {
+        return 0;
+    }
+    return value.getClass().isArray() ? Arrays.deepHashCode(new Object[] {value}) : value.hashCode();
+}
+
+public static int hashCode(Object... values) {
+    return Arrays.deepHashCode(values);
+}
+--- 사용
+int result = ObjectUtil.hashCode(a);
+int multi = ObjectUtil.hashCode(a, b);
+--- 값
+"abc" | "def"
+null | "def"
+null | null
+"" | ""
+
+## requireNonNull
+> null 이면 IllegalArgumentException(메시지 그대로)을 던지고, 아니면 값을 그대로 돌려준다. 필수 파라미터 검사에 쓴다. 빈 문자열은 통과한다(빈 값까지 막으려면 requireNotEmpty).
+@입력 String v
+@예외 값 있음
+--- 메서드
+public static <T> T requireNonNull(T value, String message) {
+    if (value == null) {
+        throw new IllegalArgumentException(message);
+    }
+    return value;
+}
+--- 사용
+String result = ObjectUtil.requireNonNull(v, "회원 아이디는 필수입니다.");
+--- 값
+"user01"
+""
+null
+
+## requireNotEmpty
+> null · 빈 문자열 · 빈 컬렉션 · 빈 맵 · 빈 배열이면 IllegalArgumentException(메시지 그대로)을 던지고, 아니면 값을 그대로 돌려준다.
+@쓰는 메서드 isEmpty
+@입력 String v
+@예외 값 있음
+--- 메서드
+public static <T> T requireNotEmpty(T value, String message) {
+    if (isEmpty(value)) {
+        throw new IllegalArgumentException(message);
+    }
+    return value;
+}
+--- 사용
+String result = ObjectUtil.requireNotEmpty(v, "주문 번호는 필수입니다.");
+--- 값
+"ORD-0001"
+" "
+""
+null
+
+## isEmpty
+> 비었으면 true: null · 빈 문자열(CharSequence) · 빈 컬렉션 · 빈 맵 · 길이 0 배열 · 빈 Optional. 공백 문자열 " " 은 비지 않은 것으로 본다. 그 밖의 객체는 false.
+@입력 String kind, String v
+--- 메서드
+public static boolean isEmpty(Object value) {
+    if (value == null) {
+        return true;
+    }
+    if (value instanceof CharSequence) {
+        return ((CharSequence) value).length() == 0;
+    }
+    if (value instanceof Collection) {
+        return ((Collection<?>) value).isEmpty();
+    }
+    if (value instanceof Map) {
+        return ((Map<?, ?>) value).isEmpty();
+    }
+    if (value instanceof Optional) {
+        return !((Optional<?>) value).isPresent();
+    }
+    if (value.getClass().isArray()) {
+        return Array.getLength(value) == 0;
+    }
+    return false;
+}
+--- 사용
+List<String> items = v == null || v.isEmpty() ? new ArrayList<String>() : Arrays.asList(v.split(","));
+Object o;
+if ("list".equals(kind)) {
+    o = items;
+} else if ("map".equals(kind)) {
+    Map<String, String> map = new HashMap<>();
+    for (String s : items) {
+        map.put(s, s);
+    }
+    o = map;
+} else if ("array".equals(kind)) {
+    o = items.toArray(new String[0]);
+} else if ("int[]".equals(kind)) {
+    o = new int[items.size()];
+} else if ("optional".equals(kind)) {
+    o = Optional.ofNullable(v);
+} else if ("number".equals(kind)) {
+    o = 0;
+} else {
+    o = v;
+}
+boolean result = ObjectUtil.isEmpty(o);
+--- 값
+"string" | null
+"string" | ""
+"string" | " "
+"list" | ""
+"list" | "a,b"
+"map" | ""
+"map" | "k"
+"array" | ""
+"int[]" | "a"
+"optional" | null
+"number" | ""
+
+## isNotEmpty
+> isEmpty 의 반대. null · 빈 문자열 · 빈 컬렉션 · 빈 맵 · 빈 배열 · 빈 Optional 이 아니면 true.
+@쓰는 메서드 isEmpty
+@입력 String v
+@결과 result, list
+--- 메서드
+public static boolean isNotEmpty(Object value) {
+    return !isEmpty(value);
+}
+--- 사용
+boolean result = ObjectUtil.isNotEmpty(v);
+boolean list = ObjectUtil.isNotEmpty(v == null ? null : Arrays.asList(v.split(",", -1)));
+--- 값
+"abc"
+" "
+""
+null
+
+## toStringOrEmpty
+> toString 결과. null 이면 빈 문자열(화면 · 로그에 "null" 이 찍히지 않게). 배열은 내용으로([1, 2]).
+@입력 Integer v
+@결과 result, array, plain
+--- 메서드
+public static String toStringOrEmpty(Object value) {
+    if (value == null) {
+        return "";
+    }
+    if (value.getClass().isArray()) {
+        String text = Arrays.deepToString(new Object[] {value});
+        return text.substring(1, text.length() - 1);
+    }
+    return value.toString();
+}
+--- 사용
+String result = ObjectUtil.toStringOrEmpty(v);
+String array = ObjectUtil.toStringOrEmpty(v == null ? null : new int[] {v, v + 1});
+String plain = String.valueOf(v);
+--- 값
+123
+0
+-1
+null
+
+## toStringOrDefault
+> toString 결과. null 이면 기본값(화면에 "-" 로 보일 때).
+@입력 Integer v, String defaultValue
+--- 메서드
+public static String toStringOrDefault(Object value, String defaultValue) {
+    return value == null ? defaultValue : value.toString();
+}
+--- 사용
+String result = ObjectUtil.toStringOrDefault(v, defaultValue);
+--- 값
+10 | "-"
+null | "-"
+null | ""
+null | null
+
+## allNull
+> 모두 null 이면 true(검색 조건이 하나도 없을 때). 값을 안 주거나 배열이 null 이면 true.
+@입력 String a, String b, String c
+--- 메서드
+public static boolean allNull(Object... values) {
+    if (values == null) {
+        return true;
+    }
+    for (Object v : values) {
+        if (v != null) {
+            return false;
+        }
+    }
+    return true;
+}
+--- 사용
+boolean result = ObjectUtil.allNull(a, b, c);
+--- 값
+null | null | null
+null | "" | null
+"a" | "b" | "c"
+
+## anyNull
+> 하나라도 null 이면 true(필수 값 중 빠진 게 있는지). 배열이 null 이면 true, 값을 안 주면 false.
+@입력 String a, String b, String c
+--- 메서드
+public static boolean anyNull(Object... values) {
+    if (values == null) {
+        return true;
+    }
+    for (Object v : values) {
+        if (v == null) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+boolean result = ObjectUtil.anyNull(a, b, c);
+--- 값
+"a" | "b" | "c"
+"a" | null | "c"
+"" | "" | ""
+null | null | null
+
+## allNotNull
+> 모두 null 이 아니면 true. 배열이 null 이면 false, 값을 안 주면 true.
+@쓰는 메서드 anyNull
+@입력 String a, String b, String c
+--- 메서드
+public static boolean allNotNull(Object... values) {
+    return !anyNull(values);
+}
+--- 사용
+boolean result = ObjectUtil.allNotNull(a, b, c);
+--- 값
+"a" | "b" | "c"
+"a" | null | "c"
+"" | "" | ""
+
+## castOrNull
+> 그 타입이면 형 변환해서, 아니면 null(Map<String, Object> 에서 값을 꺼낼 때 ClassCastException 대신). 값이나 타입이 null 이면 null.
+@입력 String kind, String v
+@결과 result, number
+--- 메서드
+public static <T> T castOrNull(Object value, Class<T> type) {
+    if (value == null || type == null || !type.isInstance(value)) {
+        return null;
+    }
+    return type.cast(value);
+}
+--- 사용
+Map<String, Object> row = new HashMap<>();
+row.put("NAME", v);
+row.put("AGE", 30);
+String result = ObjectUtil.castOrNull(row.get(kind), String.class);
+Integer number = ObjectUtil.castOrNull(row.get(kind), Integer.class);
+--- 값
+"NAME" | "홍길동"
+"AGE" | "홍길동"
+"NAME" | null
+"NONE" | "홍길동"
+
+## compare
+> null 안전 비교(a < b 음수, 같으면 0, a > b 양수). null 은 가장 작은 값으로 본다(정렬하면 맨 앞). 둘 다 null 이면 0.
+@입력 String a, String b
+@결과 result, sorted
+--- 메서드
+public static <T extends Comparable<? super T>> int compare(T a, T b) {
+    if (a == b) {
+        return 0;
+    }
+    if (a == null) {
+        return -1;
+    }
+    if (b == null) {
+        return 1;
+    }
+    return a.compareTo(b);
+}
+--- 사용
+int result = ObjectUtil.compare(a, b);
+List<String> list = new ArrayList<>(Arrays.asList(b, a, "나"));
+list.sort(ObjectUtil::compare);
+String sorted = String.valueOf(list);
+--- 값
+"가" | "다"
+"다" | "가"
+"가" | "가"
+null | "가"
+"가" | null
+null | null

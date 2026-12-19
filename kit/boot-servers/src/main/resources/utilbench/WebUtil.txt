@@ -1,0 +1,674 @@
+# WebUtil
+> 서버가 요청을 받을 때(컨트롤러 · 필터 · 인터셉터) 쓰는 서블릿 Util. 클라이언트 IP · 파라미터 · 쿠키 · 다운로드 헤더 · JSON 응답. request · response 가 null 이면 null · false · 빈 Map 을 돌려주거나 아무것도 안 한다.
+@표시 javax
+@import javax.servlet.http.HttpServletRequest
+@import javax.servlet.http.HttpServletResponse
+@라이브러리 javax 서블릿 API(javax.servlet)
+@판 jakarta jakarta javax.servlet jakarta.servlet
+--- 공통
+private WebUtil() {
+}
+
+private static final String UNKNOWN = "unknown";
+private static final String HEADER_USER_AGENT = "User-Agent";
+private static final String CONTENT_TYPE_JSON = "application/json;charset=UTF-8";
+private static final String SET_COOKIE = "Set-Cookie";
+private static final String COOKIE_PATH = "/";
+
+## firstIp
+> X-Forwarded-For 같은 헤더 값("클라이언트, 프록시1, 프록시2")에서 첫 IP. 빈 값 · unknown 은 건너뛰고, 없으면 null.
+@입력 String headerValue
+--- 메서드
+static String firstIp(String headerValue) {
+    if (headerValue == null) {
+        return null;
+    }
+    for (String part : headerValue.split(",")) {
+        String ip = part.trim();
+        if (!ip.isEmpty() && !UNKNOWN.equalsIgnoreCase(ip)) {
+            return ip;
+        }
+    }
+    return null;
+}
+--- 사용
+String result = WebUtil.firstIp(headerValue);
+--- 값
+"203.0.113.10"
+"203.0.113.10, 10.0.0.1, 10.0.0.2"
+" 203.0.113.10 ,10.0.0.1"
+"unknown, 198.51.100.7"
+"unknown"
+"2001:db8::1"
+""
+null
+
+## getClientIp
+> 클라이언트 IP. 프록시 · 로드밸런서 헤더(X-Forwarded-For 첫 값 · Proxy-Client-IP · WL-Proxy-Client-IP · HTTP_CLIENT_IP · HTTP_X_FORWARDED_FOR · X-Real-IP)를 차례로 보고 없으면 getRemoteAddr(). 헤더는 클라이언트가 꾸밀 수 있으니 우리 프록시 뒤에서만 믿는다(접속 로그용, 권한 판단에는 쓰지 않는다).
+@쓰는 메서드 firstIp
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+private static final String[] IP_HEADERS = {"X-Forwarded-For", "Proxy-Client-IP", "WL-Proxy-Client-IP", "HTTP_CLIENT_IP",
+        "HTTP_X_FORWARDED_FOR", "X-Real-IP"};
+
+public static String getClientIp(HttpServletRequest request) {
+    if (request == null) {
+        return null;
+    }
+    for (String header : IP_HEADERS) {
+        String ip = firstIp(request.getHeader(header));
+        if (ip != null) {
+            return ip;
+        }
+    }
+    return request.getRemoteAddr();
+}
+--- 사용
+// 컨트롤러: public String login(HttpServletRequest request) { ... }
+String result = WebUtil.getClientIp(request);
+log.info("로그인 IP {}", result);
+
+## isAjax
+> Ajax 요청(X-Requested-With: XMLHttpRequest)인지. jQuery · axios 설정에 따라 이 헤더가 없을 수 있다(그때는 acceptsJson 을 같이 본다).
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+private static final String AJAX_HEADER = "X-Requested-With";
+private static final String AJAX_VALUE = "XMLHttpRequest";
+
+public static boolean isAjax(HttpServletRequest request) {
+    return request != null && AJAX_VALUE.equalsIgnoreCase(request.getHeader(AJAX_HEADER));
+}
+--- 사용
+// 인터셉터에서 로그인이 풀렸을 때: Ajax 면 401, 화면이면 로그인 페이지로
+boolean result = WebUtil.isAjax(request);
+if (result) {
+    response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+} else {
+    response.sendRedirect("/login");
+}
+
+## acceptsJson
+> JSON 응답을 바라는 요청인지. Accept 에 application/json 이 있거나 Ajax 요청이면 true. 에러 처리에서 JSON · 에러 페이지를 고를 때 쓴다.
+@쓰는 메서드 isAjax
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+private static final String MEDIA_JSON = "application/json";
+
+public static boolean acceptsJson(HttpServletRequest request) {
+    if (request == null) {
+        return false;
+    }
+    String accept = request.getHeader("Accept");
+    return (accept != null && accept.toLowerCase().contains(MEDIA_JSON)) || isAjax(request);
+}
+--- 사용
+// @ExceptionHandler 안에서
+boolean result = WebUtil.acceptsJson(request);
+String view = result ? null : "error/500";
+
+## getUserAgent
+> User-Agent 헤더. 없으면 빈 문자열.
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static String getUserAgent(HttpServletRequest request) {
+    if (request == null) {
+        return "";
+    }
+    String ua = request.getHeader(HEADER_USER_AGENT);
+    return ua == null ? "" : ua;
+}
+--- 사용
+String result = WebUtil.getUserAgent(request);
+
+## getReferer
+> Referer 헤더(이전 화면 주소). 없으면 null. 브라우저 설정에 따라 빠질 수 있으니 보안 판단에는 쓰지 않는다.
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static String getReferer(HttpServletRequest request) {
+    return request == null ? null : request.getHeader("Referer");
+}
+--- 사용
+// 저장 뒤 이전 화면으로
+String result = WebUtil.getReferer(request);
+response.sendRedirect(result == null ? "/" : result);
+
+## isMobileUserAgent
+> User-Agent 글이 휴대폰 · 태블릿인지(Mobile · Android · iPhone · iPad …). iPadOS 13 이상 Safari 는 Mac 으로 보내므로 false. null 이면 false.
+@입력 String userAgent
+--- 메서드
+private static final String[] MOBILE_KEYWORDS = {"mobile", "android", "iphone", "ipad", "ipod", "windows phone", "blackberry",
+        "opera mini"};
+
+public static boolean isMobileUserAgent(String userAgent) {
+    if (userAgent == null) {
+        return false;
+    }
+    String ua = userAgent.toLowerCase();
+    for (String keyword : MOBILE_KEYWORDS) {
+        if (ua.contains(keyword)) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+boolean result = WebUtil.isMobileUserAgent(userAgent);
+--- 값
+"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+"Mozilla/5.0 (Linux; Android 14; SM-S918N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+""
+null
+
+## isMobile
+> 휴대폰 · 태블릿에서 온 요청인지(User-Agent 로 판단).
+@쓰는 메서드 isMobileUserAgent, getUserAgent
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static boolean isMobile(HttpServletRequest request) {
+    return isMobileUserAgent(getUserAgent(request));
+}
+--- 사용
+boolean result = WebUtil.isMobile(request);
+String view = result ? "m/main" : "main";
+
+## browserOf
+> User-Agent 글로 브라우저 이름(Edge · Whale · Samsung · KakaoTalk · Opera · Firefox · IE · Chrome · Safari, 모르면 Other). null · 빈 문자열이면 Unknown. Chrome 계열은 이름이 겹쳐 앞쪽부터 본다.
+@입력 String userAgent
+--- 메서드
+private static final String[][] BROWSER_KEYWORDS = {
+        {"Edg/", "Edge"}, {"Edge/", "Edge"}, {"Whale/", "Whale"}, {"SamsungBrowser/", "Samsung"}, {"KAKAOTALK", "KakaoTalk"},
+        {"OPR/", "Opera"}, {"Opera", "Opera"}, {"Firefox/", "Firefox"}, {"FxiOS/", "Firefox"}, {"Trident/", "IE"}, {"MSIE ", "IE"},
+        {"Chrome/", "Chrome"}, {"CriOS/", "Chrome"}, {"Safari/", "Safari"}};
+private static final String BROWSER_OTHER = "Other";
+private static final String BROWSER_UNKNOWN = "Unknown";
+
+public static String browserOf(String userAgent) {
+    if (userAgent == null || userAgent.trim().isEmpty()) {
+        return BROWSER_UNKNOWN;
+    }
+    for (String[] pair : BROWSER_KEYWORDS) {
+        if (userAgent.contains(pair[0])) {
+            return pair[1];
+        }
+    }
+    return BROWSER_OTHER;
+}
+--- 사용
+String result = WebUtil.browserOf(userAgent);
+--- 값
+"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
+"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Whale/3.23.214.10 Safari/537.36"
+"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0"
+"Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko"
+"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+"Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 KAKAOTALK 10.4.5"
+"curl/8.4.0"
+""
+null
+
+## getBrowser
+> 요청한 브라우저 이름(browserOf 참고).
+@쓰는 메서드 browserOf, getUserAgent
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static String getBrowser(HttpServletRequest request) {
+    return browserOf(getUserAgent(request));
+}
+--- 사용
+String result = WebUtil.getBrowser(request);
+
+## getFullUrl
+> 요청 주소 전체(쿼리 문자열 포함). 로그인 뒤 돌아올 주소로 쓴다. 프록시 뒤라면 스프링 부트 server.forward-headers-strategy 설정이 있어야 바깥 주소가 나온다.
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static String getFullUrl(HttpServletRequest request) {
+    if (request == null) {
+        return null;
+    }
+    String query = request.getQueryString();
+    StringBuffer url = request.getRequestURL();
+    return query == null ? url.toString() : url.append('?').append(query).toString();
+}
+--- 사용
+// 로그인 인터셉터: https://www.example.com/app/order/list?page=2
+String result = WebUtil.getFullUrl(request);
+response.sendRedirect("/login?returnUrl=" + java.net.URLEncoder.encode(result, "UTF-8"));
+
+## getBaseUrl
+> 스킴 · 호스트 · 포트 · 컨텍스트 경로(https://www.example.com/app). 기본 포트(80 · 443)는 뺀다. 메일 · 알림에 넣을 절대 주소를 만들 때 쓴다.
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+private static final int HTTP_PORT = 80;
+private static final int HTTPS_PORT = 443;
+
+public static String getBaseUrl(HttpServletRequest request) {
+    if (request == null) {
+        return null;
+    }
+    String scheme = request.getScheme();
+    int port = request.getServerPort();
+    boolean defaultPort = ("http".equals(scheme) && port == HTTP_PORT) || ("https".equals(scheme) && port == HTTPS_PORT);
+    return scheme + "://" + request.getServerName() + (defaultPort ? "" : ":" + port) + request.getContextPath();
+}
+--- 사용
+String result = WebUtil.getBaseUrl(request) + "/member/verify?token=" + token;
+
+## getPath
+> 컨텍스트 경로를 뺀 요청 경로(/app/order/list → /order/list). 인터셉터에서 제외 경로를 볼 때 쓴다.
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static String getPath(HttpServletRequest request) {
+    if (request == null) {
+        return null;
+    }
+    String uri = request.getRequestURI();
+    String context = request.getContextPath();
+    return context != null && !context.isEmpty() && uri.startsWith(context) ? uri.substring(context.length()) : uri;
+}
+--- 사용
+String result = WebUtil.getPath(request);
+if (result.startsWith("/api/public/")) {
+    return true;
+}
+
+## getParameter
+> 파라미터 값(앞뒤 공백 제거). 없거나 공백뿐이면 null, 기본값을 주면 그 값.
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static String getParameter(HttpServletRequest request, String name) {
+    if (request == null || name == null) {
+        return null;
+    }
+    String value = request.getParameter(name);
+    if (value == null) {
+        return null;
+    }
+    String trimmed = value.trim();
+    return trimmed.isEmpty() ? null : trimmed;
+}
+
+public static String getParameter(HttpServletRequest request, String name, String defaultValue) {
+    String value = getParameter(request, name);
+    return value == null ? defaultValue : value;
+}
+--- 사용
+// /order/list?status=%20READY%20&keyword=
+String status = WebUtil.getParameter(request, "status");
+String keyword = WebUtil.getParameter(request, "keyword", "");
+String result = status + "/" + keyword;
+
+## getIntParameter
+> 숫자 파라미터. 없거나 숫자가 아니면 기본값(page=abc 같은 잘못된 값에 예외를 내지 않는다).
+@쓰는 메서드 getParameter
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static int getIntParameter(HttpServletRequest request, String name, int defaultValue) {
+    String value = getParameter(request, name);
+    if (value == null) {
+        return defaultValue;
+    }
+    try {
+        return Integer.parseInt(value);
+    } catch (NumberFormatException e) {
+        return defaultValue;
+    }
+}
+--- 사용
+int page = WebUtil.getIntParameter(request, "page", 1);
+int size = WebUtil.getIntParameter(request, "size", 20);
+String result = page + "/" + size;
+
+## getParameterMap
+> 모든 파라미터를 이름 → 첫 값 Map 으로(같은 이름이 여러 개면 첫 값만). 로그 · MyBatis 파라미터로 넘길 때 쓴다. 순서는 요청 순서.
+@import java.util.LinkedHashMap
+@import java.util.Map
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static Map<String, String> getParameterMap(HttpServletRequest request) {
+    Map<String, String> out = new LinkedHashMap<>();
+    if (request == null) {
+        return out;
+    }
+    for (Map.Entry<String, String[]> e : request.getParameterMap().entrySet()) {
+        String[] values = e.getValue();
+        out.put(e.getKey(), values == null || values.length == 0 ? null : values[0]);
+    }
+    return out;
+}
+--- 사용
+Map<String, String> result = WebUtil.getParameterMap(request);
+List<Map<String, Object>> list = orderMapper.selectOrderList(result);
+
+## getHeaderMap
+> 모든 요청 헤더를 이름 → 값 Map 으로(같은 이름이 여러 개면 첫 값). 문제 확인용 로그에 쓴다(Authorization · Cookie 는 로그 전에 가린다).
+@import java.util.Collections
+@import java.util.LinkedHashMap
+@import java.util.Map
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static Map<String, String> getHeaderMap(HttpServletRequest request) {
+    Map<String, String> out = new LinkedHashMap<>();
+    if (request == null || request.getHeaderNames() == null) {
+        return out;
+    }
+    for (String name : Collections.list(request.getHeaderNames())) {
+        out.put(name, request.getHeader(name));
+    }
+    return out;
+}
+--- 사용
+Map<String, String> result = WebUtil.getHeaderMap(request);
+result.remove("authorization");
+result.remove("cookie");
+log.debug("요청 헤더 {}", result);
+
+## getCookie
+> 쿠키 값(UTF-8 로 디코딩). 없으면 null. addCookie 로 넣은 한글 값도 그대로 돌아온다.
+@import java.io.UnsupportedEncodingException
+@import java.net.URLDecoder
+@import java.nio.charset.StandardCharsets
+@import javax.servlet.http.Cookie
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static String getCookie(HttpServletRequest request, String name) {
+    if (request == null || name == null || request.getCookies() == null) {
+        return null;
+    }
+    for (Cookie cookie : request.getCookies()) {
+        if (name.equals(cookie.getName())) {
+            String value = cookie.getValue();
+            if (value == null) {
+                return null;
+            }
+            try {
+                return URLDecoder.decode(value, StandardCharsets.UTF_8.name());
+            } catch (UnsupportedEncodingException | IllegalArgumentException e) {
+                return value;
+            }
+        }
+    }
+    return null;
+}
+--- 사용
+String result = WebUtil.getCookie(request, "saveId");
+
+## cookieHeader
+> Set-Cookie 헤더 값을 만든다. 값은 UTF-8 로 인코딩(한글 · 공백 · ; 가능), HttpOnly 는 늘 붙인다. maxAgeSeconds 가 음수면 브라우저를 닫을 때 지워지는 쿠키, 0 이면 지우기. sameSite(Lax · Strict · None)가 null 이면 빼고, None 이면 브라우저가 요구하는 Secure 를 붙인다. 이름이 null · 비었으면 IllegalArgumentException.
+@import java.io.UnsupportedEncodingException
+@import java.net.URLEncoder
+@import java.nio.charset.StandardCharsets
+@입력 String name, String value, int maxAgeSeconds, boolean secure, String sameSite
+@예외 값 있음
+--- 메서드
+private static final String SAME_SITE_NONE = "None";
+
+public static String cookieHeader(String name, String value, int maxAgeSeconds, String path, boolean secure, String sameSite) {
+    if (name == null || name.trim().isEmpty()) {
+        throw new IllegalArgumentException("쿠키 이름이 비었습니다.");
+    }
+    StringBuilder sb = new StringBuilder(name.trim()).append('=');
+    if (value != null) {
+        try {
+            sb.append(URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20"));
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+    if (maxAgeSeconds >= 0) {
+        sb.append("; Max-Age=").append(maxAgeSeconds);
+    }
+    sb.append("; Path=").append(path == null || path.isEmpty() ? "/" : path);
+    sb.append("; HttpOnly");
+    if (secure || SAME_SITE_NONE.equalsIgnoreCase(sameSite)) {
+        sb.append("; Secure");
+    }
+    if (sameSite != null && !sameSite.trim().isEmpty()) {
+        sb.append("; SameSite=").append(sameSite.trim());
+    }
+    return sb.toString();
+}
+--- 사용
+String result = WebUtil.cookieHeader(name, value, maxAgeSeconds, "/", secure, sameSite);
+--- 값
+"saveId" | "hong" | 2592000 | true | "Lax"
+"lastMenu" | "주문 관리" | -1 | false | null
+"token" | "a;b=c" | 3600 | false | "Strict"
+"sso" | "x" | 3600 | false | "None"
+"saveId" | "" | 0 | false | "Lax"
+"saveId" | null | 0 | false | null
+"" | "x" | 60 | false | null
+null | "x" | 60 | false | null
+
+## addCookie
+> 쿠키를 넣는다(HttpOnly, Path=/). 서블릿 Cookie 에는 SameSite 가 없어 Set-Cookie 헤더로 직접 넣는다. 운영(https)에서는 secure 를 true 로.
+@쓰는 메서드 cookieHeader
+@실행 안 함 HttpServletResponse 가 있어야 합니다
+--- 메서드
+public static void addCookie(HttpServletResponse response, String name, String value, int maxAgeSeconds, boolean secure, String sameSite) {
+    if (response == null) {
+        return;
+    }
+    response.addHeader(SET_COOKIE, cookieHeader(name, value, maxAgeSeconds, COOKIE_PATH, secure, sameSite));
+}
+--- 사용
+// 아이디 저장 30일
+int thirtyDays = 30 * 24 * 60 * 60;
+WebUtil.addCookie(response, "saveId", "hong", thirtyDays, request.isSecure(), "Lax");
+String result = "저장함";
+
+## deleteCookie
+> 쿠키를 지운다(Max-Age=0, Path=/). 다른 Path 로 넣은 쿠키는 그 Path 로 지워야 한다.
+@쓰는 메서드 cookieHeader
+@실행 안 함 HttpServletResponse 가 있어야 합니다
+--- 메서드
+public static void deleteCookie(HttpServletResponse response, String name) {
+    if (response == null) {
+        return;
+    }
+    response.addHeader(SET_COOKIE, cookieHeader(name, "", 0, COOKIE_PATH, false, null));
+}
+--- 사용
+WebUtil.deleteCookie(response, "saveId");
+String result = "지움";
+
+## encodeFileName
+> 파일 이름을 RFC 5987 방식으로 퍼센트 인코딩(UTF-8, 공백 %20, * 도 인코딩). null 이면 빈 문자열.
+@import java.io.UnsupportedEncodingException
+@import java.net.URLEncoder
+@import java.nio.charset.StandardCharsets
+@입력 String fileName
+--- 메서드
+public static String encodeFileName(String fileName) {
+    if (fileName == null) {
+        return "";
+    }
+    try {
+        return URLEncoder.encode(fileName, StandardCharsets.UTF_8.name()).replace("+", "%20").replace("*", "%2A");
+    } catch (UnsupportedEncodingException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = WebUtil.encodeFileName(fileName);
+--- 값
+"월간 보고서.xlsx"
+"report(1).pdf"
+"a*b;c,d.txt"
+"😀.png"
+""
+null
+
+## contentDisposition
+> 다운로드용 Content-Disposition 값. 한글 파일 이름은 filename*=UTF-8''(요즘 브라우저)와 퍼센트 인코딩한 filename(옛 IE)을 같이 넣는다. 경로가 붙어 오면 마지막 이름만, null · 공백이면 download.
+@쓰는 메서드 encodeFileName
+@입력 String fileName
+--- 메서드
+private static final String DEFAULT_DOWNLOAD_NAME = "download";
+
+public static String contentDisposition(String fileName) {
+    String name = fileName == null ? "" : fileName.trim();
+    int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+    name = name.substring(slash + 1);
+    if (name.isEmpty()) {
+        name = DEFAULT_DOWNLOAD_NAME;
+    }
+    String encoded = encodeFileName(name);
+    return "attachment; filename=\"" + encoded + "\"; filename*=UTF-8''" + encoded;
+}
+--- 사용
+String result = WebUtil.contentDisposition(fileName);
+--- 값
+"월간 보고서.xlsx"
+"report.pdf"
+"C:\\upload\\2026\\견적서.hwp"
+"../../etc/passwd"
+"a\"b.txt"
+"   "
+null
+
+## setDownloadHeader
+> 파일 다운로드 응답 헤더: Content-Type(application/octet-stream) · Content-Disposition(한글 이름) · Content-Length(0 이상일 때) · X-Content-Type-Options: nosniff. 본문을 쓰기 전에 부른다.
+@쓰는 메서드 contentDisposition
+@실행 안 함 HttpServletResponse 가 있어야 합니다
+--- 메서드
+private static final String CONTENT_TYPE_OCTET = "application/octet-stream";
+
+public static void setDownloadHeader(HttpServletResponse response, String fileName, long contentLength) {
+    if (response == null) {
+        return;
+    }
+    response.setContentType(CONTENT_TYPE_OCTET);
+    response.setHeader("Content-Disposition", contentDisposition(fileName));
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    if (contentLength >= 0) {
+        response.setContentLengthLong(contentLength);
+    }
+}
+--- 사용
+java.nio.file.Path file = java.nio.file.Paths.get("C:/upload/2026/견적서.xlsx");
+WebUtil.setDownloadHeader(response, "견적서.xlsx", java.nio.file.Files.size(file));
+java.nio.file.Files.copy(file, response.getOutputStream());
+String result = "보냄";
+
+## setNoCache
+> 브라우저 · 프록시가 응답을 저장하지 않게 한다(Cache-Control · Pragma · Expires). 개인 정보 화면 · 파일에 쓴다.
+@실행 안 함 HttpServletResponse 가 있어야 합니다
+--- 메서드
+public static void setNoCache(HttpServletResponse response) {
+    if (response == null) {
+        return;
+    }
+    response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    response.setHeader("Pragma", "no-cache");
+    response.setDateHeader("Expires", 0);
+}
+--- 사용
+WebUtil.setNoCache(response);
+String result = "캐시 안 함";
+
+## writeJson
+> JSON 문자열을 응답으로 쓴다(상태 코드 · application/json;charset=UTF-8). 필터 · 인터셉터처럼 @ResponseBody 를 못 쓰는 곳에서 쓴다. json 이 null 이면 빈 본문. 이미 응답을 보냈으면(isCommitted) 아무것도 안 한다.
+@import java.io.IOException
+@import java.nio.charset.StandardCharsets
+@실행 안 함 HttpServletResponse 가 있어야 합니다
+--- 메서드
+public static void writeJson(HttpServletResponse response, int status, String json) throws IOException {
+    if (response == null || response.isCommitted()) {
+        return;
+    }
+    response.setStatus(status);
+    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+    response.setContentType(CONTENT_TYPE_JSON);
+    if (json != null) {
+        response.getWriter().write(json);
+    }
+    response.getWriter().flush();
+}
+--- 사용
+// 인터셉터: 로그인이 풀린 Ajax 요청
+if (WebUtil.isAjax(request)) {
+    WebUtil.writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, "{\"code\":\"LOGIN_REQUIRED\",\"message\":\"다시 로그인해 주세요.\"}");
+    return false;
+}
+
+## getSessionAttribute
+> 세션 값을 타입에 맞춰 꺼낸다. 세션이 없으면 새로 만들지 않고 null, 값이 없거나 타입이 다르면 null.
+@import javax.servlet.http.HttpSession
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+public static <T> T getSessionAttribute(HttpServletRequest request, String name, Class<T> type) {
+    if (request == null || name == null || type == null) {
+        return null;
+    }
+    HttpSession session = request.getSession(false);
+    if (session == null) {
+        return null;
+    }
+    Object value = session.getAttribute(name);
+    return type.isInstance(value) ? type.cast(value) : null;
+}
+--- 사용
+LoginUser result = WebUtil.getSessionAttribute(request, "loginUser", LoginUser.class);
+if (result == null) {
+    response.sendRedirect("/login");
+}
+
+## getRequestBody
+> 요청 본문을 문자열로 읽는다(요청의 문자셋, 없으면 UTF-8). 본문은 한 번만 읽을 수 있다(필터에서 읽고 컨트롤러에서도 쓰려면 ContentCachingRequestWrapper 로 감싼다). MAX_BODY_BYTES 를 넘으면 IOException.
+@import java.io.ByteArrayOutputStream
+@import java.io.IOException
+@import java.io.InputStream
+@import java.nio.charset.Charset
+@import java.nio.charset.StandardCharsets
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+private static final int MAX_BODY_BYTES = 10 * 1024 * 1024;
+private static final int BUFFER_SIZE = 8192;
+
+public static String getRequestBody(HttpServletRequest request) throws IOException {
+    if (request == null) {
+        return null;
+    }
+    Charset charset = StandardCharsets.UTF_8;
+    if (request.getCharacterEncoding() != null) {
+        try {
+            charset = Charset.forName(request.getCharacterEncoding());
+        } catch (IllegalArgumentException e) {
+            charset = StandardCharsets.UTF_8;
+        }
+    }
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buffer = new byte[BUFFER_SIZE];
+    InputStream in = request.getInputStream();
+    int n;
+    while ((n = in.read(buffer)) != -1) {
+        if (out.size() + n > MAX_BODY_BYTES) {
+            throw new IOException("요청 본문이 " + MAX_BODY_BYTES + " 바이트를 넘습니다.");
+        }
+        out.write(buffer, 0, n);
+    }
+    return new String(out.toByteArray(), charset);
+}
+--- 사용
+// 외부 시스템이 보낸 콜백(웹훅) 본문을 그대로 로그로
+String result = WebUtil.getRequestBody(request);
+log.info("콜백 본문 {}", result);
+
+## isMultipart
+> 파일 업로드 요청(Content-Type 이 multipart/ 로 시작)인지.
+@실행 안 함 HttpServletRequest 가 있어야 합니다
+--- 메서드
+private static final String MULTIPART_PREFIX = "multipart/";
+
+public static boolean isMultipart(HttpServletRequest request) {
+    if (request == null || request.getContentType() == null) {
+        return false;
+    }
+    return request.getContentType().toLowerCase().startsWith(MULTIPART_PREFIX);
+}
+--- 사용
+// 로그 필터: 업로드 본문은 로그에 남기지 않는다
+boolean result = WebUtil.isMultipart(request);

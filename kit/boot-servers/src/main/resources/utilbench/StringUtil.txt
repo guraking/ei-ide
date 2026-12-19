@@ -1,0 +1,1711 @@
+# StringUtil
+> 문자열 공통 Util. 모든 메서드는 null 을 받아도 예외 없이 동작한다. 글자 수는 이모지(서로게이트)를 한 글자로 센다.
+--- 공통
+private static final String ELLIPSIS = "...";
+
+private StringUtil() {
+}
+
+## isEmpty
+> null 이거나 길이가 0 이면 true. 공백만 있는 문자열은 false.
+@입력 String v
+--- 메서드
+public static boolean isEmpty(String value) {
+    return value == null || value.isEmpty();
+}
+--- 사용
+boolean result = StringUtil.isEmpty(v);
+--- 값
+null
+""
+" "
+"abc"
+
+## isNotEmpty
+> isEmpty 의 반대. null · 빈 문자열이 아니면 true(공백만 있어도 true).
+@쓰는 메서드 isEmpty
+@입력 String v
+--- 메서드
+public static boolean isNotEmpty(String value) {
+    return !isEmpty(value);
+}
+--- 사용
+boolean result = StringUtil.isNotEmpty(v);
+--- 값
+null
+""
+" "
+"abc"
+
+## isBlank
+> null 이거나 공백 문자(스페이스 · 탭 · 줄바꿈)만 있으면 true.
+@입력 String v
+--- 메서드
+public static boolean isBlank(String value) {
+    if (value == null) {
+        return true;
+    }
+    for (int i = 0; i < value.length(); i++) {
+        if (!Character.isWhitespace(value.charAt(i))) {
+            return false;
+        }
+    }
+    return true;
+}
+--- 사용
+boolean result = StringUtil.isBlank(v);
+--- 값
+null
+""
+"   "
+"\t\n"
+" a "
+
+## isNotBlank
+> isBlank 의 반대. 공백 아닌 글자가 하나라도 있으면 true. 필수 파라미터 확인에 쓴다.
+@쓰는 메서드 isBlank
+@입력 String v
+--- 메서드
+public static boolean isNotBlank(String value) {
+    return !isBlank(value);
+}
+--- 사용
+boolean result = StringUtil.isNotBlank(v);
+--- 값
+null
+""
+"   "
+"\t\n"
+" a "
+"홍길동"
+
+## isAnyBlank
+> 값 중 하나라도 null · 빈 문자열 · 공백뿐이면 true. 필수 파라미터 여러 개를 한 번에 확인할 때 쓴다. 배열 자체가 null 이거나 비었으면 true.
+@쓰는 메서드 isBlank
+@입력 String a, String b, String c
+--- 메서드
+public static boolean isAnyBlank(String... values) {
+    if (values == null || values.length == 0) {
+        return true;
+    }
+    for (String value : values) {
+        if (isBlank(value)) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+boolean result = StringUtil.isAnyBlank(a, b, c);
+--- 값
+"홍길동" | "010-1234-5678" | "user@example.com"
+"홍길동" | null | "user@example.com"
+"홍길동" | "  " | "user@example.com"
+"" | "" | ""
+null | null | null
+
+## nvl
+> 값이 null 이면 기본값을 돌려준다. 빈 문자열은 그대로 둔다.
+@입력 String v, String defaultValue
+--- 메서드
+public static String nvl(String value, String defaultValue) {
+    return value == null ? defaultValue : value;
+}
+--- 사용
+String result = StringUtil.nvl(v, defaultValue);
+--- 값
+null | "-"
+"" | "-"
+"홍길동" | "-"
+null | null
+
+## defaultString
+> null 이면 빈 문자열, 아니면 그대로. 화면 · 엑셀 · 로그에 "null" 글자가 찍히지 않게 할 때 쓴다.
+@입력 String v
+--- 메서드
+public static String defaultString(String value) {
+    return value == null ? "" : value;
+}
+--- 사용
+String result = StringUtil.defaultString(v);
+--- 값
+null
+""
+" "
+"홍길동"
+
+## defaultIfEmpty
+> 값이 null 이거나 빈 문자열이면 기본값을 돌려준다. 공백만 있는 문자열은 그대로 둔다.
+@쓰는 메서드 isEmpty
+@입력 String v, String defaultValue
+--- 메서드
+public static String defaultIfEmpty(String value, String defaultValue) {
+    return isEmpty(value) ? defaultValue : value;
+}
+--- 사용
+String result = StringUtil.defaultIfEmpty(v, defaultValue);
+--- 값
+null | "-"
+"" | "-"
+"   " | "-"
+"홍길동" | "-"
+"" | null
+
+## defaultIfBlank
+> 값이 null · 빈 문자열 · 공백뿐이면 기본값을 돌려준다(화면 표시용).
+@쓰는 메서드 isBlank
+@입력 String v, String defaultValue
+--- 메서드
+public static String defaultIfBlank(String value, String defaultValue) {
+    return isBlank(value) ? defaultValue : value;
+}
+--- 사용
+String result = StringUtil.defaultIfBlank(v, defaultValue);
+--- 값
+null | "-"
+"" | "-"
+"   " | "-"
+"홍길동" | "-"
+
+## firstNonBlank
+> 앞에서부터 처음으로 null · 공백뿐이 아닌 값을 돌려준다. 모두 비었으면 null. 화면 값 · 세션 값 · 기본값 순으로 고를 때 쓴다.
+@쓰는 메서드 isBlank
+@입력 String a, String b, String c
+--- 메서드
+public static String firstNonBlank(String... values) {
+    if (values == null) {
+        return null;
+    }
+    for (String value : values) {
+        if (!isBlank(value)) {
+            return value;
+        }
+    }
+    return null;
+}
+--- 사용
+String result = StringUtil.firstNonBlank(a, b, c);
+--- 값
+"화면값" | "세션값" | "기본값"
+null | "세션값" | "기본값"
+"  " | "" | "기본값"
+null | null | null
+"" | " " | "\t"
+
+## trim
+> 앞뒤 공백을 지운다. null 이면 null.
+@입력 String v
+--- 메서드
+public static String trim(String value) {
+    return value == null ? null : value.trim();
+}
+--- 사용
+String result = StringUtil.trim(v);
+--- 값
+null
+""
+"   "
+"  홍길동  "
+"\tabc\n"
+
+## trimToEmpty
+> 앞뒤 공백을 지운다. null 이면 빈 문자열. 화면 입력 값을 저장하기 전에 쓴다.
+@입력 String v
+--- 메서드
+public static String trimToEmpty(String value) {
+    return value == null ? "" : value.trim();
+}
+--- 사용
+String result = StringUtil.trimToEmpty(v);
+--- 값
+null
+""
+"   "
+"  홍길동  "
+
+## trimToNull
+> 앞뒤 공백을 지우고 비면 null. 빈 칼럼을 DB 에 NULL 로 넣을 때 쓴다.
+@입력 String v
+--- 메서드
+public static String trimToNull(String value) {
+    if (value == null) {
+        return null;
+    }
+    String trimmed = value.trim();
+    return trimmed.isEmpty() ? null : trimmed;
+}
+--- 사용
+String result = StringUtil.trimToNull(v);
+--- 값
+null
+""
+"   "
+"  홍길동  "
+"\t\n"
+
+## length
+> 글자 수. 이모지 같은 서로게이트 쌍을 한 글자로 센다. null 이면 0.
+@입력 String v
+--- 메서드
+public static int length(String value) {
+    return value == null ? 0 : value.codePointCount(0, value.length());
+}
+--- 사용
+int result = StringUtil.length(v);
+--- 값
+null
+""
+"abc"
+"홍길동"
+"😀😀"
+"가😀a"
+
+## isMaxLength
+> 글자 수(이모지 한 글자)가 max 이하면 true. null 은 0 글자로 본다. 화면 입력 최대 글자 수 확인에 쓴다.
+@쓰는 메서드 length
+@입력 String v, int max
+--- 메서드
+public static boolean isMaxLength(String value, int max) {
+    return length(value) <= max;
+}
+--- 사용
+boolean result = StringUtil.isMaxLength(v, max);
+--- 값
+"홍길동" | 3
+"홍길동" | 2
+"😀😀" | 2
+null | 0
+"" | 0
+"abc" | -1
+
+## left
+> 앞에서 len 글자. 문자열이 더 짧으면 그대로, null 이면 null, len 이 0 이하면 빈 문자열.
+@입력 String v, int len
+--- 메서드
+public static String left(String value, int len) {
+    if (value == null) {
+        return null;
+    }
+    if (len <= 0) {
+        return "";
+    }
+    return value.length() <= len ? value : value.substring(0, len);
+}
+--- 사용
+String result = StringUtil.left(v, len);
+--- 값
+"20261220" | 4
+"abc" | 10
+"abc" | 0
+"abc" | -1
+null | 3
+"" | 3
+
+## right
+> 뒤에서 len 글자. 문자열이 더 짧으면 그대로, null 이면 null, len 이 0 이하면 빈 문자열.
+@입력 String v, int len
+--- 메서드
+public static String right(String value, int len) {
+    if (value == null) {
+        return null;
+    }
+    if (len <= 0) {
+        return "";
+    }
+    return value.length() <= len ? value : value.substring(value.length() - len);
+}
+--- 사용
+String result = StringUtil.right(v, len);
+--- 값
+"20261220" | 4
+"report.xlsx" | 4
+"abc" | 10
+"abc" | 0
+null | 3
+"" | 3
+
+## mid
+> start(0 부터) 위치에서 len 글자. 범위를 벗어나면 예외 대신 있는 만큼만, start 가 음수면 0 으로 본다. null 이면 null.
+@입력 String v, int start, int len
+--- 메서드
+public static String mid(String value, int start, int len) {
+    if (value == null) {
+        return null;
+    }
+    int from = Math.max(start, 0);
+    if (len <= 0 || from >= value.length()) {
+        return "";
+    }
+    int to = (int) Math.min((long) from + len, value.length());
+    return value.substring(from, to);
+}
+--- 사용
+String result = StringUtil.mid(v, start, len);
+--- 값
+"20261220" | 4 | 2
+"20261220" | 6 | 10
+"20261220" | 10 | 2
+"20261220" | -3 | 4
+"abc" | 1 | 2147483647
+"abc" | 1 | 0
+null | 0 | 2
+
+## substringBefore
+> 처음 나오는 separator 앞 부분. separator 가 없으면 원래 값, null 이면 null.
+@입력 String v, String separator
+--- 메서드
+public static String substringBefore(String value, String separator) {
+    if (value == null || separator == null) {
+        return value;
+    }
+    int idx = value.indexOf(separator);
+    return idx < 0 ? value : value.substring(0, idx);
+}
+--- 사용
+String result = StringUtil.substringBefore(v, separator);
+--- 값
+"user@example.com" | "@"
+"a.b.c" | "."
+"abc" | "@"
+"abc" | ""
+"abc" | null
+null | "@"
+
+## substringAfter
+> 처음 나오는 separator 뒤 부분. separator 가 없으면 빈 문자열, null 이면 null.
+@입력 String v, String separator
+--- 메서드
+public static String substringAfter(String value, String separator) {
+    if (value == null) {
+        return null;
+    }
+    if (separator == null) {
+        return "";
+    }
+    int idx = value.indexOf(separator);
+    return idx < 0 ? "" : value.substring(idx + separator.length());
+}
+--- 사용
+String result = StringUtil.substringAfter(v, separator);
+--- 값
+"user@example.com" | "@"
+"a.b.c" | "."
+"abc" | "@"
+"abc" | ""
+"abc" | null
+null | "@"
+
+## substringAfterLast
+> 마지막 separator 뒤 부분(확장자 · 마지막 경로 조각). separator 가 없으면 빈 문자열, null 이면 null.
+@입력 String v, String separator
+--- 메서드
+public static String substringAfterLast(String value, String separator) {
+    if (value == null) {
+        return null;
+    }
+    if (separator == null || separator.isEmpty()) {
+        return "";
+    }
+    int idx = value.lastIndexOf(separator);
+    return idx < 0 ? "" : value.substring(idx + separator.length());
+}
+--- 사용
+String result = StringUtil.substringAfterLast(v, separator);
+--- 값
+"report.2026.xlsx" | "."
+"/upload/2026/a.pdf" | "/"
+"README" | "."
+"a." | "."
+null | "."
+
+## substringBetween
+> open 과 close 사이 글. 둘 중 하나라도 없으면 null.
+@입력 String v, String open, String close
+--- 메서드
+public static String substringBetween(String value, String open, String close) {
+    if (value == null || open == null || close == null) {
+        return null;
+    }
+    int start = value.indexOf(open);
+    if (start < 0) {
+        return null;
+    }
+    int end = value.indexOf(close, start + open.length());
+    return end < 0 ? null : value.substring(start + open.length(), end);
+}
+--- 사용
+String result = StringUtil.substringBetween(v, open, close);
+--- 값
+"홍길동(관리자)" | "(" | ")"
+"[A][B]" | "[" | "]"
+"<b></b>" | "<b>" | "</b>"
+"abc" | "(" | ")"
+"(abc" | "(" | ")"
+null | "(" | ")"
+
+## lpad
+> 왼쪽을 pad 로 채워 size 글자로 만든다(번호 0 채우기). 값이 더 길면 자르지 않고 그대로, null 이면 null, pad 가 null · 빈 문자열이면 스페이스.
+@입력 String v, int size, String pad
+--- 메서드
+public static String lpad(String value, int size, String pad) {
+    if (value == null) {
+        return null;
+    }
+    int padLen = size - value.length();
+    if (padLen <= 0) {
+        return value;
+    }
+    String padStr = pad == null || pad.isEmpty() ? " " : pad;
+    StringBuilder sb = new StringBuilder(size);
+    while (sb.length() < padLen) {
+        sb.append(padStr);
+    }
+    sb.setLength(padLen);
+    return sb.append(value).toString();
+}
+--- 사용
+String result = StringUtil.lpad(v, size, pad);
+--- 값
+"7" | 3 | "0"
+"123" | 3 | "0"
+"12345" | 3 | "0"
+"7" | 5 | "ab"
+"7" | 3 | null
+"" | 2 | "0"
+null | 3 | "0"
+
+## rpad
+> 오른쪽을 pad 로 채워 size 글자로 만든다(고정 길이 전문). 값이 더 길면 그대로, null 이면 null, pad 가 null · 빈 문자열이면 스페이스.
+@입력 String v, int size, String pad
+--- 메서드
+public static String rpad(String value, int size, String pad) {
+    if (value == null) {
+        return null;
+    }
+    int total = Math.max(size, value.length());
+    String padStr = pad == null || pad.isEmpty() ? " " : pad;
+    StringBuilder sb = new StringBuilder(total).append(value);
+    while (sb.length() < total) {
+        sb.append(padStr);
+    }
+    sb.setLength(total);
+    return sb.toString();
+}
+--- 사용
+String result = "[" + StringUtil.rpad(v, size, pad) + "]";
+--- 값
+"AB" | 5 | " "
+"AB" | 5 | "*"
+"ABCDEF" | 5 | " "
+"AB" | 5 | "xy"
+"AB" | 4 | null
+null | 3 | " "
+
+## repeat
+> value 를 count 번 이어 붙인다. null 이면 null, count 가 0 이하면 빈 문자열.
+@입력 String v, int count
+--- 메서드
+public static String repeat(String value, int count) {
+    if (value == null) {
+        return null;
+    }
+    if (count <= 0 || value.isEmpty()) {
+        return "";
+    }
+    StringBuilder sb = new StringBuilder(value.length() * count);
+    for (int i = 0; i < count; i++) {
+        sb.append(value);
+    }
+    return sb.toString();
+}
+--- 사용
+String result = StringUtil.repeat(v, count);
+--- 값
+"-" | 10
+"ab" | 3
+"*" | 0
+"*" | -1
+"" | 5
+null | 3
+
+## reverse
+> 문자열을 거꾸로. 이모지(서로게이트 쌍)는 깨지지 않는다. null 이면 null.
+@입력 String v
+--- 메서드
+public static String reverse(String value) {
+    return value == null ? null : new StringBuilder(value).reverse().toString();
+}
+--- 사용
+String result = StringUtil.reverse(v);
+--- 값
+"abc"
+"홍길동"
+"a😀b"
+""
+null
+
+## capitalize
+> 첫 글자만 대문자로(나머지는 그대로). null 이면 null.
+@입력 String v
+--- 메서드
+public static String capitalize(String value) {
+    if (value == null || value.isEmpty()) {
+        return value;
+    }
+    int first = value.codePointAt(0);
+    int upper = Character.toTitleCase(first);
+    if (first == upper) {
+        return value;
+    }
+    return new StringBuilder(value.length()).appendCodePoint(upper)
+            .append(value, Character.charCount(first), value.length()).toString();
+}
+--- 사용
+String result = StringUtil.capitalize(v);
+--- 값
+"userName"
+"UserName"
+"a"
+"홍길동"
+""
+null
+
+## uncapitalize
+> 첫 글자만 소문자로(getter 이름에서 필드 이름 얻기). null 이면 null.
+@입력 String v
+--- 메서드
+public static String uncapitalize(String value) {
+    if (value == null || value.isEmpty()) {
+        return value;
+    }
+    int first = value.codePointAt(0);
+    int lower = Character.toLowerCase(first);
+    if (first == lower) {
+        return value;
+    }
+    return new StringBuilder(value.length()).appendCodePoint(lower)
+            .append(value, Character.charCount(first), value.length()).toString();
+}
+--- 사용
+String result = StringUtil.uncapitalize(v);
+--- 값
+"UserName"
+"userName"
+"URL"
+"A"
+""
+null
+
+## toUpperCase
+> 대문자로. 터키어 등 PC 지역 설정에 흔들리지 않게 Locale.ROOT 로 바꾼다. null 이면 null.
+@import java.util.Locale
+@입력 String v
+--- 메서드
+public static String toUpperCase(String value) {
+    return value == null ? null : value.toUpperCase(Locale.ROOT);
+}
+--- 사용
+String result = StringUtil.toUpperCase(v);
+--- 값
+"user_name"
+"title"
+"홍길동abc"
+""
+null
+
+## toLowerCase
+> 소문자로. Locale.ROOT 로 바꾼다. null 이면 null.
+@import java.util.Locale
+@입력 String v
+--- 메서드
+public static String toLowerCase(String value) {
+    return value == null ? null : value.toLowerCase(Locale.ROOT);
+}
+--- 사용
+String result = StringUtil.toLowerCase(v);
+--- 값
+"USER_NAME"
+"TITLE"
+"홍길동ABC"
+""
+null
+
+## camelToSnake
+> 카멜 표기를 소문자 스네이크로(userName → user_name, HTTPServer → http_server). DB 칼럼(대문자)이 필요하면 toUpperCase 를 이어 쓴다. null 이면 null.
+@import java.util.Locale
+@입력 String v
+--- 메서드
+public static String camelToSnake(String value) {
+    if (value == null || value.isEmpty()) {
+        return value;
+    }
+    StringBuilder sb = new StringBuilder(value.length() + 8);
+    int len = value.length();
+    for (int i = 0; i < len; i++) {
+        char c = value.charAt(i);
+        if (Character.isUpperCase(c) && i > 0) {
+            char prev = value.charAt(i - 1);
+            boolean nextLower = i + 1 < len && Character.isLowerCase(value.charAt(i + 1));
+            boolean prevWord = Character.isLowerCase(prev) || Character.isDigit(prev);
+            boolean acronymEnd = Character.isUpperCase(prev) && nextLower;
+            if ((prevWord || acronymEnd) && sb.charAt(sb.length() - 1) != '_') {
+                sb.append('_');
+            }
+        }
+        sb.append(c);
+    }
+    return sb.toString().toLowerCase(Locale.ROOT);
+}
+--- 사용
+String result = StringUtil.camelToSnake(v);
+--- 값
+"userName"
+"userId2Name"
+"HTTPServer"
+"userID"
+"already_snake"
+"name"
+""
+null
+
+## snakeToCamel
+> 스네이크(user_name · USER_NAME · user-name)를 카멜(userName)로. DB 칼럼을 VO 필드 이름으로 바꿀 때 쓴다. 구분자가 없고 소문자가 섞인 값은 이미 카멜로 보고 그대로 둔다. null 이면 null.
+@import java.util.Locale
+@입력 String v
+--- 메서드
+public static String snakeToCamel(String value) {
+    if (value == null || value.isEmpty()) {
+        return value;
+    }
+    boolean hasDelimiter = value.indexOf('_') >= 0 || value.indexOf('-') >= 0;
+    if (!hasDelimiter && !value.equals(value.toUpperCase(Locale.ROOT))) {
+        return value;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    boolean upperNext = false;
+    for (char c : value.toLowerCase(Locale.ROOT).toCharArray()) {
+        if (c == '_' || c == '-') {
+            upperNext = sb.length() > 0;
+        } else if (upperNext) {
+            sb.append(Character.toUpperCase(c));
+            upperNext = false;
+        } else {
+            sb.append(c);
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = StringUtil.snakeToCamel(v);
+--- 값
+"user_name"
+"USER_NAME"
+"user-name"
+"_id"
+"user__name_"
+"USERNAME"
+"userName"
+""
+null
+
+## camelToKebab
+> 카멜 표기를 케밥(user-name)으로. URL · CSS 클래스 이름에 쓴다. null 이면 null.
+@쓰는 메서드 camelToSnake
+@입력 String v
+--- 메서드
+public static String camelToKebab(String value) {
+    String snake = camelToSnake(value);
+    return snake == null ? null : snake.replace('_', '-');
+}
+--- 사용
+String result = StringUtil.camelToKebab(v);
+--- 값
+"userName"
+"HTTPServer"
+"name"
+""
+null
+
+## equals
+> 두 문자열이 같으면 true. 둘 다 null 이면 true, 한쪽만 null 이면 false.
+@입력 String a, String b
+--- 메서드
+public static boolean equals(String a, String b) {
+    return a == null ? b == null : a.equals(b);
+}
+--- 사용
+boolean result = StringUtil.equals(a, b);
+--- 값
+"Y" | "Y"
+"Y" | "y"
+null | null
+null | ""
+"" | null
+
+## equalsIgnoreCase
+> 대소문자를 가리지 않고 같으면 true. 둘 다 null 이면 true, 한쪽만 null 이면 false.
+@입력 String a, String b
+--- 메서드
+public static boolean equalsIgnoreCase(String a, String b) {
+    return a == null ? b == null : a.equalsIgnoreCase(b);
+}
+--- 사용
+boolean result = StringUtil.equalsIgnoreCase(a, b);
+--- 값
+"Y" | "y"
+"Admin" | "ADMIN"
+"Y" | "N"
+null | null
+null | "Y"
+
+## contains
+> value 안에 search 가 있으면 true. 둘 중 하나라도 null 이면 false.
+@입력 String v, String search
+--- 메서드
+public static boolean contains(String value, String search) {
+    return value != null && search != null && value.contains(search);
+}
+--- 사용
+boolean result = StringUtil.contains(v, search);
+--- 값
+"user@example.com" | "@"
+"abc" | "B"
+"abc" | ""
+null | "a"
+"abc" | null
+
+## containsIgnoreCase
+> 대소문자를 가리지 않고 value 안에 search 가 있으면 true. 둘 중 하나라도 null 이면 false.
+@입력 String v, String search
+--- 메서드
+public static boolean containsIgnoreCase(String value, String search) {
+    if (value == null || search == null) {
+        return false;
+    }
+    int max = value.length() - search.length();
+    for (int i = 0; i <= max; i++) {
+        if (value.regionMatches(true, i, search, 0, search.length())) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+boolean result = StringUtil.containsIgnoreCase(v, search);
+--- 값
+"SELECT * FROM T" | "from"
+"abc" | "B"
+"abc" | "abcd"
+"abc" | ""
+null | "a"
+"abc" | null
+
+## containsAny
+> value 안에 searches 중 하나라도 있으면 true(금지어 확인). null 인 검색어는 건너뛴다. value 가 null 이면 false.
+@입력 String v, String words
+--- 메서드
+public static boolean containsAny(String value, String... searches) {
+    if (value == null || searches == null) {
+        return false;
+    }
+    for (String search : searches) {
+        if (search != null && value.contains(search)) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+String[] searches = words == null ? null : words.split(",");
+boolean result = StringUtil.containsAny(v, searches);
+--- 값
+"DROP TABLE USERS" | "DROP,DELETE,TRUNCATE"
+"SELECT 1 FROM DUAL" | "DROP,DELETE,TRUNCATE"
+"" | "a"
+null | "a"
+"abc" | null
+
+## startsWithAny
+> value 가 prefixes 중 하나로 시작하면 true(전화번호 앞자리 · 파일 경로 확인). null 인 접두어는 건너뛴다. value 가 null 이면 false.
+@입력 String v, String prefixes
+--- 메서드
+public static boolean startsWithAny(String value, String... prefixes) {
+    if (value == null || prefixes == null) {
+        return false;
+    }
+    for (String prefix : prefixes) {
+        if (prefix != null && value.startsWith(prefix)) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+String[] list = prefixes == null ? null : prefixes.split(",");
+boolean result = StringUtil.startsWithAny(v, list);
+--- 값
+"010-1234-5678" | "010,011,016"
+"02-123-4567" | "010,011,016"
+"http://example.com" | "http://,https://"
+null | "010"
+"abc" | null
+
+## endsWithAny
+> value 가 suffixes 중 하나로 끝나면 true(업로드 확장자 확인). 대소문자를 가리지 않는다. null 인 접미어는 건너뛴다. value 가 null 이면 false.
+@입력 String v, String suffixes
+--- 메서드
+public static boolean endsWithAny(String value, String... suffixes) {
+    if (value == null || suffixes == null) {
+        return false;
+    }
+    for (String suffix : suffixes) {
+        if (suffix != null && suffix.length() <= value.length()
+                && value.regionMatches(true, value.length() - suffix.length(), suffix, 0, suffix.length())) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+String[] list = suffixes == null ? null : suffixes.split(",");
+boolean result = StringUtil.endsWithAny(v, list);
+--- 값
+"report.XLSX" | ".xls,.xlsx"
+"photo.jpg.exe" | ".jpg,.png"
+"a" | ".jpg"
+null | ".jpg"
+"a.jpg" | null
+
+## removeStart
+> 앞에 prefix 가 붙어 있으면 뗀다. 없으면 그대로, null 이면 null.
+@입력 String v, String prefix
+--- 메서드
+public static String removeStart(String value, String prefix) {
+    if (value == null || prefix == null || prefix.isEmpty() || !value.startsWith(prefix)) {
+        return value;
+    }
+    return value.substring(prefix.length());
+}
+--- 사용
+String result = StringUtil.removeStart(v, prefix);
+--- 값
+"Bearer abc.def" | "Bearer "
+"abc.def" | "Bearer "
+"/api/users" | "/api"
+"abc" | null
+null | "a"
+
+## removeEnd
+> 끝에 suffix 가 붙어 있으면 뗀다. 없으면 그대로, null 이면 null.
+@입력 String v, String suffix
+--- 메서드
+public static String removeEnd(String value, String suffix) {
+    if (value == null || suffix == null || suffix.isEmpty() || !value.endsWith(suffix)) {
+        return value;
+    }
+    return value.substring(0, value.length() - suffix.length());
+}
+--- 사용
+String result = StringUtil.removeEnd(v, suffix);
+--- 값
+"report.xlsx" | ".xlsx"
+"a,b,c," | ","
+"abc" | ","
+"abc" | null
+null | ","
+
+## countMatches
+> value 안에 sub 가 몇 번 나오는지(겹치지 않게 센다). null · 빈 문자열이면 0.
+@입력 String v, String sub
+--- 메서드
+public static int countMatches(String value, String sub) {
+    if (value == null || sub == null || sub.isEmpty()) {
+        return 0;
+    }
+    int count = 0;
+    int idx = value.indexOf(sub);
+    while (idx >= 0) {
+        count++;
+        idx = value.indexOf(sub, idx + sub.length());
+    }
+    return count;
+}
+--- 사용
+int result = StringUtil.countMatches(v, sub);
+--- 값
+"a,b,,c" | ","
+"aaaa" | "aa"
+"abc" | "x"
+"abc" | ""
+null | ","
+
+## replace
+> target 을 모두 replacement 로 바꾼다(정규식 아님). value 가 null 이면 null, target 이 null · 빈 문자열이면 그대로, replacement 가 null 이면 지운다.
+@입력 String v, String target, String replacement
+--- 메서드
+public static String replace(String value, String target, String replacement) {
+    if (value == null || target == null || target.isEmpty()) {
+        return value;
+    }
+    return value.replace(target, replacement == null ? "" : replacement);
+}
+--- 사용
+String result = StringUtil.replace(v, target, replacement);
+--- 값
+"2026-12-20" | "-" | ""
+"a.b.c" | "." | "/"
+"$100" | "$" | "\\"
+"abc" | "b" | null
+"abc" | "" | "x"
+null | "a" | "b"
+
+## removeWhitespace
+> 모든 공백(스페이스 · 탭 · 줄바꿈 · 전각 공백 · NBSP)을 지운다. null 이면 null.
+@입력 String v
+--- 메서드
+public static String removeWhitespace(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (!Character.isWhitespace(c) && !Character.isSpaceChar(c)) {
+            sb.append(c);
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = StringUtil.removeWhitespace(v);
+--- 값
+" 010 1234 5678 "
+"홍\t길\n동"
+"a　b c"
+""
+null
+
+## normalizeSpace
+> 앞뒤 공백을 지우고 안쪽 연속 공백(탭 · 줄바꿈 · NBSP 포함)을 스페이스 하나로. 검색어 정리에 쓴다. null 이면 null.
+@입력 String v
+--- 메서드
+public static String normalizeSpace(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    boolean pendingSpace = false;
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+            pendingSpace = sb.length() > 0;
+        } else {
+            if (pendingSpace) {
+                sb.append(' ');
+                pendingSpace = false;
+            }
+            sb.append(c);
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = "[" + StringUtil.normalizeSpace(v) + "]";
+--- 값
+"  홍   길동  "
+"a\t\tb\r\nc"
+"a  b"
+"   "
+null
+
+## nl2space
+> 줄바꿈(\r\n · \r · \n)을 스페이스 하나로 바꾼다(CSV · 로그 한 줄 만들기). null 이면 null.
+@입력 String v
+--- 메서드
+public static String nl2space(String value) {
+    if (value == null) {
+        return null;
+    }
+    return value.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ');
+}
+--- 사용
+String result = StringUtil.nl2space(v);
+--- 값
+"첫 줄\r\n둘째 줄"
+"a\nb\rc"
+"줄바꿈 없음"
+""
+null
+
+## chomp
+> 끝 줄바꿈 하나(\r\n · \n · \r)를 지운다. 파일에서 읽은 줄 정리에 쓴다. null 이면 null.
+@입력 String v
+--- 메서드
+public static String chomp(String value) {
+    if (value == null || value.isEmpty()) {
+        return value;
+    }
+    if (value.endsWith("\r\n")) {
+        return value.substring(0, value.length() - 2);
+    }
+    char last = value.charAt(value.length() - 1);
+    return last == '\n' || last == '\r' ? value.substring(0, value.length() - 1) : value;
+}
+--- 사용
+String result = "[" + StringUtil.chomp(v) + "]";
+--- 값
+"abc\r\n"
+"abc\n"
+"abc\n\n"
+"abc"
+"\n"
+null
+
+## countLines
+> 줄 수. 끝 줄바꿈 뒤 빈 줄은 세지 않는다(\r\n · \r · \n 모두 줄바꿈). null · 빈 문자열이면 0.
+@입력 String v
+--- 메서드
+public static int countLines(String value) {
+    if (value == null || value.isEmpty()) {
+        return 0;
+    }
+    int lines = 1;
+    int len = value.length();
+    for (int i = 0; i < len; i++) {
+        char c = value.charAt(i);
+        if (c == '\r' && i + 1 < len && value.charAt(i + 1) == '\n') {
+            i++;
+        }
+        if ((c == '\r' || c == '\n') && i + 1 < len) {
+            lines++;
+        }
+    }
+    return lines;
+}
+--- 사용
+int result = StringUtil.countLines(v);
+--- 값
+"a\nb\nc"
+"a\r\nb\r\n"
+"a\rb"
+"\n\n"
+"한 줄"
+""
+null
+
+## onlyDigits
+> 숫자(0~9)만 남긴다(전화번호 · 사업자번호 하이픈 빼기). null 이면 null.
+@입력 String v
+--- 메서드
+public static String onlyDigits(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c >= '0' && c <= '9') {
+            sb.append(c);
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = StringUtil.onlyDigits(v);
+--- 값
+"010-1234-5678"
+"123-45-67890"
+"₩1,234,500원"
+"abc"
+""
+null
+
+## onlyLettersDigits
+> 글자(한글 · 영문 등)와 숫자만 남기고 기호 · 공백 · 이모지를 지운다. null 이면 null.
+@입력 String v
+--- 메서드
+public static String onlyLettersDigits(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    int i = 0;
+    while (i < value.length()) {
+        int cp = value.codePointAt(i);
+        if (Character.isLetterOrDigit(cp)) {
+            sb.appendCodePoint(cp);
+        }
+        i += Character.charCount(cp);
+    }
+    return sb.toString();
+}
+--- 사용
+String result = StringUtil.onlyLettersDigits(v);
+--- 값
+"홍길동 (2026)!"
+"abc-123_x"
+"좋아요😀👍"
+"!@#"
+null
+
+## isNumeric
+> 숫자(0~9)로만 이루어졌으면 true. null · 빈 문자열 · 부호 · 소수점 · 공백이 있으면 false(숫자 변환은 NumberUtil).
+@입력 String v
+--- 메서드
+public static boolean isNumeric(String value) {
+    if (value == null || value.isEmpty()) {
+        return false;
+    }
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c < '0' || c > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+--- 사용
+boolean result = StringUtil.isNumeric(v);
+--- 값
+"0123"
+"-1"
+"1.5"
+" 12"
+"１２"
+""
+null
+
+## isAlpha
+> 글자로만 이루어졌으면 true(한글 · 영문 모두 글자). null · 빈 문자열 · 숫자 · 공백이 있으면 false.
+@입력 String v
+--- 메서드
+public static boolean isAlpha(String value) {
+    if (value == null || value.isEmpty()) {
+        return false;
+    }
+    int i = 0;
+    while (i < value.length()) {
+        int cp = value.codePointAt(i);
+        if (!Character.isLetter(cp)) {
+            return false;
+        }
+        i += Character.charCount(cp);
+    }
+    return true;
+}
+--- 사용
+boolean result = StringUtil.isAlpha(v);
+--- 값
+"abc"
+"홍길동"
+"abc1"
+"a b"
+""
+null
+
+## isKorean
+> 완성형 한글(가~힣)로만 이루어졌으면 true(이름 확인). 공백 · 자모(ㄱ · ㅏ) · 영문이 있거나 null · 빈 문자열이면 false.
+@입력 String v
+--- 메서드
+public static boolean isKorean(String value) {
+    if (value == null || value.isEmpty()) {
+        return false;
+    }
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c < '가' || c > '힣') {
+            return false;
+        }
+    }
+    return true;
+}
+--- 사용
+boolean result = StringUtil.isKorean(v);
+--- 값
+"홍길동"
+"홍 길동"
+"홍길동A"
+"ㄱㄴㄷ"
+""
+null
+
+## containsKorean
+> 한글(완성형 가~힣 또는 자모 ㄱ~ㅣ)이 한 글자라도 있으면 true. null 이면 false.
+@입력 String v
+--- 메서드
+private static final char JAMO_FIRST = '\u3131';
+private static final char JAMO_LAST = '\u3163';
+
+public static boolean containsKorean(String value) {
+    if (value == null) {
+        return false;
+    }
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if ((c >= '가' && c <= '힣') || (c >= JAMO_FIRST && c <= JAMO_LAST)) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+boolean result = StringUtil.containsKorean(v);
+--- 값
+"user홍"
+"ㅋㅋ"
+"user01"
+"😀"
+""
+null
+
+## byteLength
+> 바이트 수(DB 칼럼 VARCHAR2 바이트 길이 확인). 문자셋을 안 주면 UTF-8(한글 3바이트), EUC-KR · MS949 면 한글 2바이트. null 이면 0.
+@import java.nio.charset.Charset
+@import java.nio.charset.StandardCharsets
+@입력 String v, String charset
+--- 메서드
+public static int byteLength(String value) {
+    return byteLength(value, StandardCharsets.UTF_8);
+}
+
+public static int byteLength(String value, Charset charset) {
+    if (value == null) {
+        return 0;
+    }
+    return value.getBytes(charset == null ? StandardCharsets.UTF_8 : charset).length;
+}
+--- 사용
+int result = charset == null ? StringUtil.byteLength(v) : StringUtil.byteLength(v, Charset.forName(charset));
+--- 값
+"홍길동" | null
+"홍길동" | "EUC-KR"
+"abc" | "UTF-8"
+"😀" | "UTF-8"
+"a홍😀" | "MS949"
+"" | null
+null | "EUC-KR"
+
+## isMaxByteLength
+> 바이트 수가 maxBytes 이하면 true(저장 전에 DB 칼럼 길이 넘침 확인). 문자셋이 null 이면 UTF-8. null 은 0 바이트로 본다.
+@import java.nio.charset.Charset
+@쓰는 메서드 byteLength
+@입력 String v, int maxBytes, String charset
+--- 메서드
+public static boolean isMaxByteLength(String value, int maxBytes, Charset charset) {
+    return byteLength(value, charset) <= maxBytes;
+}
+--- 사용
+boolean result = StringUtil.isMaxByteLength(v, maxBytes, charset == null ? null : Charset.forName(charset));
+--- 값
+"홍길동" | 9 | "UTF-8"
+"홍길동" | 8 | "UTF-8"
+"홍길동" | 6 | "EUC-KR"
+"홍길동" | 9 | null
+null | 0 | null
+
+## cutByBytes
+> 바이트 단위로 자른다. 한글 · 이모지가 반쪽으로 깨지지 않게 글자 경계에서 자른다. suffix(말줄임)를 주면 잘렸을 때만 붙이고, 붙인 결과도 maxBytes 를 넘지 않는다. 문자셋이 null 이면 UTF-8, 값이 null 이면 null, maxBytes 가 0 이하면 빈 문자열.
+@import java.nio.charset.Charset
+@import java.nio.charset.StandardCharsets
+@입력 String v, int maxBytes, String charset, String suffix
+--- 메서드
+public static String cutByBytes(String value, int maxBytes, Charset charset) {
+    if (value == null) {
+        return null;
+    }
+    if (maxBytes <= 0) {
+        return "";
+    }
+    Charset cs = charset == null ? StandardCharsets.UTF_8 : charset;
+    int bytes = 0;
+    int i = 0;
+    while (i < value.length()) {
+        int cp = value.codePointAt(i);
+        int len = new String(Character.toChars(cp)).getBytes(cs).length;
+        if (bytes + len > maxBytes) {
+            return value.substring(0, i);
+        }
+        bytes += len;
+        i += Character.charCount(cp);
+    }
+    return value;
+}
+
+public static String cutByBytes(String value, int maxBytes, Charset charset, String suffix) {
+    if (value == null) {
+        return null;
+    }
+    Charset cs = charset == null ? StandardCharsets.UTF_8 : charset;
+    if (maxBytes <= 0) {
+        return "";
+    }
+    if (value.getBytes(cs).length <= maxBytes) {
+        return value;
+    }
+    String tail = suffix == null ? "" : suffix;
+    int tailBytes = tail.getBytes(cs).length;
+    if (tailBytes >= maxBytes) {
+        return cutByBytes(value, maxBytes, cs);
+    }
+    return cutByBytes(value, maxBytes - tailBytes, cs) + tail;
+}
+--- 사용
+String result = StringUtil.cutByBytes(v, maxBytes, charset == null ? null : Charset.forName(charset), suffix);
+--- 값
+"홍길동입니다" | 10 | "UTF-8" | null
+"홍길동입니다" | 10 | "UTF-8" | "..."
+"홍길동입니다" | 10 | "EUC-KR" | "..."
+"ab😀cd" | 4 | "UTF-8" | null
+"ab😀cd" | 6 | "UTF-8" | null
+"짧은글" | 100 | null | "..."
+"홍길동" | 2 | "UTF-8" | "..."
+"abc" | 0 | null | null
+null | 10 | null | "..."
+
+## truncate
+> 앞에서 maxLength 글자까지만 남긴다(말줄임 없음). 이모지를 반쪽으로 자르지 않는다. null 이면 null, maxLength 가 0 이하면 빈 문자열.
+@입력 String v, int maxLength
+--- 메서드
+public static String truncate(String value, int maxLength) {
+    if (value == null) {
+        return null;
+    }
+    if (maxLength <= 0) {
+        return "";
+    }
+    if (value.codePointCount(0, value.length()) <= maxLength) {
+        return value;
+    }
+    return value.substring(0, value.offsetByCodePoints(0, maxLength));
+}
+--- 사용
+String result = StringUtil.truncate(v, maxLength);
+--- 값
+"공지사항 제목입니다" | 4
+"😀😀😀" | 2
+"abc" | 10
+"abc" | 0
+null | 3
+
+## abbreviate
+> maxLength 글자를 넘으면 잘라서 "..." 을 붙인다("..." 포함 maxLength 글자, 목록 화면 제목). maxLength 가 4 보다 작으면 말줄임 없이 자른다. null 이면 null.
+@쓰는 메서드 truncate
+@입력 String v, int maxLength
+--- 메서드
+public static String abbreviate(String value, int maxLength) {
+    if (value == null) {
+        return null;
+    }
+    if (value.codePointCount(0, value.length()) <= maxLength) {
+        return value;
+    }
+    if (maxLength <= ELLIPSIS.length()) {
+        return truncate(value, maxLength);
+    }
+    return truncate(value, maxLength - ELLIPSIS.length()) + ELLIPSIS;
+}
+--- 사용
+String result = StringUtil.abbreviate(v, maxLength);
+--- 값
+"공지사항 제목이 아주 깁니다" | 10
+"짧은 제목" | 10
+"😀😀😀😀😀😀" | 5
+"abcdef" | 3
+"abc" | 3
+null | 10
+
+## join
+> 목록을 separator 로 잇는다. null 항목은 빈 문자열로 넣는다. skipBlank 가 true 면 null · 공백뿐인 항목을 건너뛴다(주소 조각 잇기). 목록이 null 이면 null.
+@import java.util.Collection
+@쓰는 메서드 isBlank
+@입력 String v, String separator, boolean skipBlank
+--- 메서드
+public static String join(Collection<?> items, String separator) {
+    return join(items, separator, false);
+}
+
+public static String join(Collection<?> items, String separator, boolean skipBlank) {
+    if (items == null) {
+        return null;
+    }
+    String sep = separator == null ? "" : separator;
+    StringBuilder sb = new StringBuilder();
+    boolean first = true;
+    for (Object item : items) {
+        String text = item == null ? "" : String.valueOf(item);
+        if (skipBlank && isBlank(text)) {
+            continue;
+        }
+        if (!first) {
+            sb.append(sep);
+        }
+        sb.append(text);
+        first = false;
+    }
+    return sb.toString();
+}
+--- 사용
+List<String> list = v == null ? null : Arrays.asList(v.split(",", -1));
+String result = StringUtil.join(list, separator, skipBlank);
+--- 값
+"서울시,강남구,테헤란로" | " " | false
+"서울시,, ,테헤란로" | " " | false
+"서울시,, ,테헤란로" | " " | true
+"a,b,c" | null | false
+"" | "," | true
+null | "," | false
+
+## split
+> separator(정규식 아님)로 나누고 각 항목의 앞뒤 공백을 지운 뒤 빈 항목은 뺀다("a, b,,c" → [a, b, c]). null · 빈 문자열이면 빈 배열, separator 가 null · 빈 문자열이면 앞뒤 공백만 지운 값 하나.
+@import java.util.ArrayList
+@import java.util.List
+@입력 String v, String separator
+--- 메서드
+public static String[] split(String value, String separator) {
+    if (value == null || value.isEmpty()) {
+        return new String[0];
+    }
+    List<String> parts = new ArrayList<>();
+    if (separator == null || separator.isEmpty()) {
+        parts.add(value.trim());
+    } else {
+        int start = 0;
+        int idx = value.indexOf(separator);
+        while (idx >= 0) {
+            parts.add(value.substring(start, idx).trim());
+            start = idx + separator.length();
+            idx = value.indexOf(separator, start);
+        }
+        parts.add(value.substring(start).trim());
+    }
+    List<String> result = new ArrayList<>(parts.size());
+    for (String part : parts) {
+        if (!part.isEmpty()) {
+            result.add(part);
+        }
+    }
+    return result.toArray(new String[0]);
+}
+--- 사용
+String result = Arrays.toString(StringUtil.split(v, separator));
+--- 값
+"a, b,,c" | ","
+" 홍길동 ; 김철수 ;" | ";"
+"1.2.3" | "."
+"a::b::" | "::"
+"  abc  " | null
+",,," | ","
+"" | ","
+null | ","
+
+## splitToList
+> split 과 같게 나누어 고칠 수 있는 ArrayList 로 돌려준다(MyBatis foreach 파라미터). null · 빈 문자열이면 빈 목록.
+@import java.util.ArrayList
+@import java.util.Arrays
+@import java.util.List
+@쓰는 메서드 split
+@입력 String v, String separator
+--- 메서드
+public static List<String> splitToList(String value, String separator) {
+    return new ArrayList<>(Arrays.asList(split(value, separator)));
+}
+--- 사용
+List<String> result = StringUtil.splitToList(v, separator);
+--- 값
+"A01, A02, A03" | ","
+"A01,,A02," | ","
+"A01" | ","
+"" | ","
+null | ","
+
+## htmlEscape
+> HTML 특수 문자(& < > " ')를 엔티티로 바꾼다(XSS 막기 · 화면 출력). null 이면 null.
+@입력 String v
+--- 메서드
+public static String htmlEscape(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder sb = new StringBuilder(value.length() + 16);
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        switch (c) {
+            case '&':
+                sb.append("&amp;");
+                break;
+            case '<':
+                sb.append("&lt;");
+                break;
+            case '>':
+                sb.append("&gt;");
+                break;
+            case '"':
+                sb.append("&quot;");
+                break;
+            case '\'':
+                sb.append("&#39;");
+                break;
+            default:
+                sb.append(c);
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = StringUtil.htmlEscape(v);
+--- 값
+"<script>alert('x')</script>"
+"A & B \"인용\""
+"&lt;"
+"보통 글"
+""
+null
+
+## htmlUnescape
+> HTML 엔티티(&amp; &lt; &gt; &quot; &#39; &apos; &nbsp; &#10진수; &#x16진수;)를 글자로 되돌린다. 모르는 엔티티는 그대로 둔다. 한 번만 되돌린다(&amp;lt; → &lt;). null 이면 null.
+@입력 String v
+--- 메서드
+private static final int MAX_ENTITY_LENGTH = 10;
+private static final int DECIMAL_RADIX = 10;
+private static final int HEX_RADIX = 16;
+
+public static String htmlUnescape(String value) {
+    if (value == null || value.indexOf('&') < 0) {
+        return value;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    int i = 0;
+    while (i < value.length()) {
+        char c = value.charAt(i);
+        int semi = c == '&' ? value.indexOf(';', i + 1) : -1;
+        String decoded = null;
+        if (semi > i + 1 && semi - i <= MAX_ENTITY_LENGTH) {
+            String name = value.substring(i + 1, semi);
+            if ("amp".equals(name)) {
+                decoded = "&";
+            } else if ("lt".equals(name)) {
+                decoded = "<";
+            } else if ("gt".equals(name)) {
+                decoded = ">";
+            } else if ("quot".equals(name)) {
+                decoded = "\"";
+            } else if ("apos".equals(name)) {
+                decoded = "'";
+            } else if ("nbsp".equals(name)) {
+                decoded = "\u00A0";
+            } else if (name.length() > 1 && name.charAt(0) == '#') {
+                boolean hex = name.charAt(1) == 'x' || name.charAt(1) == 'X';
+                try {
+                    int cp = Integer.parseInt(name.substring(hex ? 2 : 1), hex ? HEX_RADIX : DECIMAL_RADIX);
+                    if (Character.isValidCodePoint(cp)) {
+                        decoded = new String(Character.toChars(cp));
+                    }
+                } catch (NumberFormatException e) {
+                    decoded = null;
+                }
+            }
+        }
+        if (decoded != null) {
+            sb.append(decoded);
+            i = semi + 1;
+        } else {
+            sb.append(c);
+            i++;
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+String result = StringUtil.htmlUnescape(v);
+--- 값
+"&lt;b&gt;굵게&lt;/b&gt;"
+"&#39;작은따옴표&#x27;"
+"&amp;lt;"
+"&#128512;"
+"&unknown; & ;"
+"&#xZZ;"
+"보통 글"
+null
+
+## stripTags
+> HTML 태그(<...>)를 지우고 글만 남긴다(에디터 본문 미리보기 · 검색용). 엔티티는 그대로 둔다(필요하면 htmlUnescape). null 이면 null.
+@import java.util.regex.Pattern
+@입력 String v
+--- 메서드
+private static final Pattern TAG = Pattern.compile("<[^>]*>");
+
+public static String stripTags(String value) {
+    return value == null ? null : TAG.matcher(value).replaceAll("");
+}
+--- 사용
+String result = StringUtil.stripTags(v);
+--- 값
+"<p>안녕<b>하세요</b></p>"
+"<a href=\"https://example.com\">링크</a>"
+"1 < 2"
+"태그 없음"
+null
+
+## newlineToBr
+> 줄바꿈(\r\n · \r · \n)을 <br> 로 바꾼다(게시판 본문 표시). 사용자 입력이면 htmlEscape 를 먼저 한다. null 이면 null.
+@입력 String v
+--- 메서드
+private static final String BR = "<br>";
+
+public static String newlineToBr(String value) {
+    if (value == null) {
+        return null;
+    }
+    return value.replace("\r\n", BR).replace("\r", BR).replace("\n", BR);
+}
+--- 사용
+String result = StringUtil.newlineToBr(v);
+--- 값
+"첫 줄\r\n둘째 줄"
+"a\nb\rc"
+"\n\n"
+"줄바꿈 없음"
+null
+
+## wrap
+> 앞뒤를 wrapper 로 감싼다(SQL 문자열 따옴표 · CSV 큰따옴표). value 가 null 이면 null, wrapper 가 null 이면 그대로.
+@입력 String v, String wrapper
+--- 메서드
+public static String wrap(String value, String wrapper) {
+    if (value == null || wrapper == null) {
+        return value;
+    }
+    return wrapper + value + wrapper;
+}
+--- 사용
+String result = StringUtil.wrap(v, wrapper);
+--- 값
+"홍길동" | "'"
+"a,b" | "\""
+"" | "'"
+"abc" | null
+null | "'"
+
+## unwrap
+> 앞뒤가 같은 wrapper 로 감싸져 있으면 벗긴다. 한쪽만 있으면 그대로. value 가 null 이면 null.
+@입력 String v, String wrapper
+--- 메서드
+public static String unwrap(String value, String wrapper) {
+    if (value == null || wrapper == null || wrapper.isEmpty()) {
+        return value;
+    }
+    int len = wrapper.length();
+    if (value.length() >= len * 2 && value.startsWith(wrapper) && value.endsWith(wrapper)) {
+        return value.substring(len, value.length() - len);
+    }
+    return value;
+}
+--- 사용
+String result = StringUtil.unwrap(v, wrapper);
+--- 값
+"'홍길동'" | "'"
+"\"a,b\"" | "\""
+"'abc" | "'"
+"'" | "'"
+"''" | "'"
+null | "'"

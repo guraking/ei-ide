@@ -1,0 +1,267 @@
+# IdUtil
+> 아이디 · 주문번호 · 인증번호 · 임시 비밀번호 만들기 Util. 랜덤은 모두 SecureRandom(예측 불가)을 쓴다. 랜덤 결과는 실행할 때마다 다르므로 「사용」 에서는 길이 · 형식만 보인다.
+@import java.security.SecureRandom
+--- 공통
+private static final SecureRandom RANDOM = new SecureRandom();
+private static final String DIGITS = "0123456789";
+private static final String UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+private static final String LOWER = "abcdefghijklmnopqrstuvwxyz";
+
+private IdUtil() {
+}
+
+## uuid
+> 하이픈이 있는 UUID(36자, 예: 3f2a…-…). 파일 저장 이름 · 거래 키에 쓴다.
+@import java.util.UUID
+--- 메서드
+public static String uuid() {
+    return UUID.randomUUID().toString();
+}
+--- 사용
+String id = IdUtil.uuid();
+// 랜덤이라 길이 · 형식만
+String result = id.length() + "자 · 형식 " + id.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}") + " · 다른 값 " + !id.equals(IdUtil.uuid());
+
+
+## uuidNoDash
+> 하이픈을 뺀 UUID(32자). DB 칼럼 VARCHAR2(32) 에 키로 넣을 때 쓴다.
+@import java.util.UUID
+--- 메서드
+public static String uuidNoDash() {
+    return UUID.randomUUID().toString().replace("-", "");
+}
+--- 사용
+String id = IdUtil.uuidNoDash();
+String result = id.length() + "자 · 형식 " + id.matches("[0-9a-f]{32}");
+
+
+## shortId
+> 영문 대소문자 · 숫자(base62) 8자리 짧은 아이디(단축 URL · 첨부 파일 키). 경우의 수 62^8(약 218조).
+@쓰는 메서드 randomAlphaNumeric
+--- 메서드
+private static final int SHORT_ID_LENGTH = 8;
+
+public static String shortId() {
+    return randomAlphaNumeric(SHORT_ID_LENGTH);
+}
+--- 사용
+String id = IdUtil.shortId();
+String result = id.length() + "자 · 형식 " + id.matches("[0-9A-Za-z]{8}");
+
+
+## orderNo
+> 주문번호: yyyyMMddHHmmss(14자) + 4자리 랜덤 숫자 = 18자. 같은 초에 만들어도 1만 분의 1 확률로만 겹친다(DB 에 유일 제약을 두고 겹치면 다시 만든다).
+@쓰는 메서드 randomNumber
+@import java.time.LocalDateTime
+@import java.time.format.DateTimeFormatter
+--- 메서드
+private static final DateTimeFormatter ORDER_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+private static final int ORDER_RANDOM_LENGTH = 4;
+
+public static String orderNo() {
+    return LocalDateTime.now().format(ORDER_TIME) + randomNumber(ORDER_RANDOM_LENGTH);
+}
+--- 사용
+String no = IdUtil.orderNo();
+String result = no.length() + "자 · 형식 " + no.matches("\\d{18}") + " · 오늘 날짜로 시작 " + no.startsWith(LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE));
+
+
+## dateSeq
+> 접두어 + 날짜(yyyyMMdd) + 0 을 채운 순번(예: 「REQ」 · 2026-12-20 · 7 · 4자리 → 「REQ202612200007」). 순번은 DB 시퀀스 · 그날 MAX+1 로 받는다. 접두어가 null 이면 빈 문자열, 날짜가 null 이면 오늘. 순번이 자리수를 넘으면 그대로 이어 쓴다. 순번이 음수면 IllegalArgumentException.
+@import java.time.LocalDate
+@import java.time.format.DateTimeFormatter
+@입력 String prefix, LocalDate date, long seq, int digits
+@예외 값 있음
+--- 메서드
+public static String dateSeq(String prefix, LocalDate date, long seq, int digits) {
+    if (seq < 0) {
+        throw new IllegalArgumentException("순번은 0 이상이어야 합니다: " + seq);
+    }
+    StringBuilder number = new StringBuilder(String.valueOf(seq));
+    while (number.length() < digits) {
+        number.insert(0, '0');
+    }
+    LocalDate day = date == null ? LocalDate.now() : date;
+    return (prefix == null ? "" : prefix) + day.format(DateTimeFormatter.BASIC_ISO_DATE) + number;
+}
+--- 사용
+String result = IdUtil.dateSeq(prefix, date, seq, digits);
+--- 값
+"REQ" | 2026-12-20 | 7 | 4
+"REQ" | 2026-12-20 | 9999 | 4
+"REQ" | 2026-12-20 | 10000 | 4
+null | 2026-01-01 | 1 | 6
+"ORD-" | 2026-12-20 | 0 | 0
+"REQ" | 2026-12-20 | -1 | 4
+
+## randomNumber
+> 숫자만 length 자리(앞자리 0 도 나온다, 문자열로 돌려준다). length 가 0 이하면 빈 문자열.
+@입력 int length
+--- 메서드
+public static String randomNumber(int length) {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < length; i++) {
+        sb.append(DIGITS.charAt(RANDOM.nextInt(DIGITS.length())));
+    }
+    return sb.toString();
+}
+--- 사용
+String no = IdUtil.randomNumber(length);
+String result = no.length() + "자 · 숫자만 " + no.matches("\\d*");
+--- 값
+4
+10
+1
+0
+-1
+
+## randomAlphaNumeric
+> 영문 대소문자 · 숫자 length 자리. length 가 0 이하면 빈 문자열.
+@입력 int length
+--- 메서드
+private static final String ALPHA_NUMERIC = DIGITS + UPPER + LOWER;
+
+public static String randomAlphaNumeric(int length) {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < length; i++) {
+        sb.append(ALPHA_NUMERIC.charAt(RANDOM.nextInt(ALPHA_NUMERIC.length())));
+    }
+    return sb.toString();
+}
+--- 사용
+String id = IdUtil.randomAlphaNumeric(length);
+String result = id.length() + "자 · 영문 숫자만 " + id.matches("[0-9A-Za-z]*");
+--- 값
+8
+32
+0
+-3
+
+## tempPassword
+> 임시 비밀번호: 영문 대문자 · 소문자 · 숫자 · 특수문자를 한 글자 이상씩 꼭 넣고 섞는다(비밀번호 규칙 통과용). 헷갈리는 글자(0 · O · 1 · l · I)는 뺀다. length 가 4 보다 작으면 4, 8 보다 작게 주면 보안상 8 을 권한다.
+@import java.util.ArrayList
+@import java.util.Collections
+@import java.util.List
+@입력 int length
+--- 메서드
+private static final String PW_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+private static final String PW_LOWER = "abcdefghijkmnopqrstuvwxyz";
+private static final String PW_DIGITS = "23456789";
+private static final String PW_SPECIAL = "!@#$%^&*";
+private static final int PW_MIN_LENGTH = 4;
+
+public static String tempPassword(int length) {
+    String[] groups = {PW_UPPER, PW_LOWER, PW_DIGITS, PW_SPECIAL};
+    String all = PW_UPPER + PW_LOWER + PW_DIGITS + PW_SPECIAL;
+    int size = Math.max(length, PW_MIN_LENGTH);
+    List<Character> chars = new ArrayList<>();
+    for (String group : groups) {
+        chars.add(group.charAt(RANDOM.nextInt(group.length())));
+    }
+    while (chars.size() < size) {
+        chars.add(all.charAt(RANDOM.nextInt(all.length())));
+    }
+    Collections.shuffle(chars, RANDOM);
+    StringBuilder sb = new StringBuilder();
+    for (Character c : chars) {
+        sb.append(c.charValue());
+    }
+    return sb.toString();
+}
+--- 사용
+String pw = IdUtil.tempPassword(length);
+boolean rule = pw.matches(".*[A-Z].*") && pw.matches(".*[a-z].*") && pw.matches(".*[0-9].*") && pw.matches(".*[!@#$%^&*].*");
+String result = pw.length() + "자 · 대문자 · 소문자 · 숫자 · 특수문자 다 있음 " + rule + " · 헷갈리는 글자 없음 " + !pw.matches(".*[0O1lI].*");
+--- 값
+10
+8
+12
+4
+2
+0
+
+## authCode
+> 6자리 숫자 인증번호(SMS · 메일 본인 확인). 앞자리 0 도 나오므로 문자열로 저장 · 비교한다.
+@쓰는 메서드 randomNumber
+--- 메서드
+private static final int AUTH_CODE_LENGTH = 6;
+
+public static String authCode() {
+    return randomNumber(AUTH_CODE_LENGTH);
+}
+--- 사용
+String code = IdUtil.authCode();
+String result = code.length() + "자 · 숫자만 " + code.matches("\\d{6}");
+
+
+## nextSeqNo
+> 마지막 번호 문자열의 뒤쪽 숫자를 1 올리고 자리수를 지킨다(「A0099」 → 「A0100」, 「INV-2026-009」 → 「INV-2026-010」). 숫자가 자리수를 넘치면 자리가 늘어난다(「A9999」 → 「A10000」). null · 빈 문자열이면 null, 끝에 숫자가 없으면 끝에 「1」 을 붙인다.
+@import java.math.BigInteger
+@입력 String last
+--- 메서드
+public static String nextSeqNo(String last) {
+    if (last == null || last.isEmpty()) {
+        return null;
+    }
+    int start = last.length();
+    while (start > 0 && last.charAt(start - 1) >= '0' && last.charAt(start - 1) <= '9') {
+        start--;
+    }
+    if (start == last.length()) {
+        return last + "1";
+    }
+    String digits = last.substring(start);
+    StringBuilder next = new StringBuilder(new BigInteger(digits).add(BigInteger.ONE).toString());
+    while (next.length() < digits.length()) {
+        next.insert(0, '0');
+    }
+    return last.substring(0, start) + next;
+}
+--- 사용
+String result = IdUtil.nextSeqNo(last);
+--- 값
+"A0099"
+"A0100"
+"A9999"
+"INV-2026-009"
+"0000"
+"99"
+"ABC"
+""
+null
+
+## timeId
+> 시각 기반 아이디: yyyyMMddHHmmssSSS(17자) + 영문 숫자 6자리 = 23자. 문자열 정렬이 곧 시간순이라 로그 · 파일 이름에 쓴다.
+@쓰는 메서드 randomAlphaNumeric
+@import java.time.LocalDateTime
+@import java.time.format.DateTimeFormatter
+--- 메서드
+private static final DateTimeFormatter TIME_ID = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+private static final int TIME_ID_RANDOM_LENGTH = 6;
+
+public static String timeId() {
+    return LocalDateTime.now().format(TIME_ID) + randomAlphaNumeric(TIME_ID_RANDOM_LENGTH);
+}
+--- 사용
+String id = IdUtil.timeId();
+String result = id.length() + "자 · 형식 " + id.matches("\\d{17}[0-9A-Za-z]{6}");
+
+
+## randomInt
+> min 이상 max 이하 정수 하나(양 끝 포함). min 이 max 보다 크면 둘을 바꿔 쓴다.
+@입력 int min, int max
+--- 메서드
+public static int randomInt(int min, int max) {
+    int low = Math.min(min, max);
+    int high = Math.max(min, max);
+    return (int) (low + (long) (RANDOM.nextDouble() * ((long) high - low + 1)));
+}
+--- 사용
+int n = IdUtil.randomInt(min, max);
+String result = "범위 안 " + (n >= Math.min(min, max) && n <= Math.max(min, max));
+--- 값
+1 | 6
+0 | 0
+10 | 1
+-5 | 5
+-2147483648 | 2147483647
