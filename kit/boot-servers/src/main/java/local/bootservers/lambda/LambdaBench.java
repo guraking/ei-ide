@@ -34,7 +34,7 @@ public final class LambdaBench {
     static final String HELPERS = "/lambdabench/helpers.txt";
     static final String MARK = "\u001eLMB ";
     /** 소스 실행은 javac 를 먼저 돌리므로 Node 보다 넉넉히 준다. */
-    static final long TIMEOUT_MS = 15000;
+    public static final long TIMEOUT_MS = 15000;
     static final int OUTPUT_LIMIT = 2_000_000;
     /** 람다 · Stream.toList · record 가 다 있는 판. */
     public static final int MIN_FEATURE = 17;
@@ -153,8 +153,13 @@ public final class LambdaBench {
 
         /** java 실행 파일로 세 칸을 돌린다. 임시 파일을 못 쓰거나 java 를 못 띄우면 IOException. */
         public Result execute(Path java, String prep, String lambda, String loop) throws IOException {
+            return execute(java, "", "", prep, lambda, loop);
+        }
+
+        /** imports · extraHelpers 는 기본 import · 도우미 뒤에 덧붙인다(다른 작업대가 같은 실행기를 쓸 때). */
+        public Result execute(Path java, String imports, String extraHelpers, String prep, String lambda, String loop) throws IOException {
             long start = System.nanoTime();
-            Source source = source(prep, lambda, loop);
+            Source source = source(imports, extraHelpers, prep, lambda, loop);
             List<String> lines = new ArrayList<>();
             boolean[] truncated = {false};
             Path dir = Files.createTempDirectory(TEMP_PREFIX);
@@ -238,7 +243,11 @@ public final class LambdaBench {
      * 람다 · for 문 칸은 따로 try 블록이라 한 칸에서 예외가 나도 다른 칸은 돈다. 준비 칸에서 난 예외는 바깥 try 가 잡는다.
      */
     public static Source source(String prep, String lambda, String loop) {
-        StringBuilder out = new StringBuilder(IMPORTS);
+        return source("", "", prep, lambda, loop);
+    }
+
+    public static Source source(String imports, String extraHelpers, String prep, String lambda, String loop) {
+        StringBuilder out = new StringBuilder(IMPORTS).append(imports);
         out.append("\npublic class ").append(CLASS_NAME).append(" {\n");
         out.append("    public static void main(String[] moaArgs) throws Exception {\n");
         out.append("        try {\n");
@@ -258,7 +267,7 @@ public final class LambdaBench {
         }
         out.append("        } catch (Throwable moaError) {\n            moaError(moaError);\n        }\n");
         out.append("        System.out.flush();\n    }\n\n");
-        out.append(helpers()).append("}\n");
+        out.append(helpers()).append(extraHelpers).append("}\n");
         return new Source(out.toString(), starts, lengths);
     }
 

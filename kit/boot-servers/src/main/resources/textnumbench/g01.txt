@@ -1,0 +1,394 @@
+## String.format
+### %s 문자열 넣기
+> %s 자리에 값을 문자열로 넣습니다. null 은 예외 없이 "null" 문자열이 되고, 빈 문자열은 그대로 비어 들어갑니다.
+@입력 String userName
+--- 코드
+String result = String.format("이름: %s", userName);
+--- 값
+홍길동
+""
+"  "
+null
+user@example.com
+
+### %d 정수 넣기
+> %d 는 정수 타입만 받습니다. Long 이 null 이면 "null" 이 그대로 찍히니 화면에 내보내기 전에 널을 확인합니다.
+@입력 Long qty
+--- 코드
+String result = String.format("수량: %d", qty);
+--- 값
+0
+15
+-3
+9223372036854775807
+null
+
+### %,d 천 단위 콤마
+> 세 자리마다 콤마를 넣습니다. 음수는 -1,500 처럼 부호가 앞에 붙습니다.
+@입력 Long amount
+--- 코드
+String result = String.format(Locale.KOREA, "%,d", amount);
+--- 값
+0
+999
+1000
+1234567
+-1500
+9223372036854775807
+null
+
+### %05d 앞을 0 으로 채우기
+> 전체 5자리가 되도록 앞을 0 으로 채웁니다. 이미 5자리보다 길면 자르지 않고 그대로 나오고, 음수는 부호까지 자리 수에 들어가 -0042 가 됩니다.
+@입력 Integer seq
+--- 코드
+String result = String.format("%05d", seq);
+--- 값
+7
+42
+12345
+1234567
+-42
+0
+
+### %-10s 왼쪽 정렬
+> 10자리 안에서 왼쪽에 붙이고 남는 오른쪽을 공백으로 채웁니다. 결과 끝에 붙은 공백을 봅니다. 한글도 한 문자를 한 자리로 셉니다.
+@입력 String partNo
+--- 코드
+String result = "[" + String.format("%-10s", partNo) + "]";
+--- 값
+AB-100
+""
+ABCDEFGHIJKLMN
+부품
+null
+
+### %10s 오른쪽 정렬
+> 10자리 안에서 오른쪽에 붙이고 앞을 공백으로 채웁니다. 10자리보다 긴 값은 잘리지 않습니다.
+@입력 String partNo
+--- 코드
+String result = "[" + String.format("%10s", partNo) + "]";
+--- 값
+AB-100
+""
+ABCDEFGHIJKLMN
+null
+
+### %.2f 소수 둘째 자리
+> 소수 둘째 자리까지 HALF_UP 으로 반올림합니다. 2.345 는 2.35, 1.005 는 1.01, -0.555 는 -0.56 입니다. 널이면 정밀도 2 가 "null" 에 걸려 "nu" 로 잘리는 함정이 있습니다.
+@입력 Double rate
+--- 코드
+String result = String.format(Locale.KOREA, "%.2f", rate);
+--- 값
+0
+3.14159
+2.345
+1.005
+-0.555
+12345678.9
+null
+
+### %,.2f 콤마와 소수
+> 천 단위 콤마와 소수 둘째 자리를 함께 넣습니다. 금액 · 단가 화면에 씁니다.
+@입력 Double unitPrice
+--- 코드
+String result = String.format(Locale.KOREA, "%,.2f", unitPrice);
+--- 값
+0
+1234.5
+1234567.891
+-9876.543
+0.004
+
+### %e 지수 표기
+> 아주 크거나 작은 수를 1.234568e+06 처럼 지수 표기로 보입니다. 기본 소수 자리는 6입니다.
+@입력 Double v
+--- 코드
+String result = String.format(Locale.US, "%e", v);
+--- 값
+1234567.89
+0.000123
+0
+-5.5
+
+### %x %X 16진수
+> 정수를 16진수 문자열로 바꿉니다. %x 는 소문자, %X 는 대문자입니다. 음수는 2의 보수라 ffffffff 처럼 나옵니다.
+@입력 Integer code
+@결과 lower, upper
+--- 코드
+String lower = String.format("%x", code);
+String upper = String.format("%X", code);
+--- 값
+255
+4096
+0
+-1
+2147483647
+
+### %08X 8자리 16진수 코드
+> 16진수 대문자로 바꾸고 앞을 0 으로 채워 8자리로 맞춥니다. 색상 · 체크섬 · 오류 코드 표시에 씁니다.
+@입력 Integer code
+--- 코드
+String result = "0x" + String.format("%08X", code);
+--- 값
+255
+65535
+0
+-1
+305419896
+
+### %o 8진수
+> 정수를 8진수 문자열로 바꿉니다. 파일 권한(755 등) 표시에 씁니다.
+@입력 Integer mode
+--- 코드
+String result = String.format("%o", mode);
+--- 값
+493
+420
+8
+0
+-1
+
+### %b 참 거짓
+> %b 는 Boolean 이면 값 그대로, null 이면 false 를 찍습니다. Boolean 이 아닌 값(문자열 "false" 포함)은 널만 아니면 모두 true 가 되는 함정이 있습니다.
+@입력 String v
+@결과 fromString, fromBoolean
+--- 코드
+String fromString = String.format("%b", v);
+String fromBoolean = String.format("%b", v == null ? null : Boolean.valueOf(v));
+--- 값
+true
+false
+""
+null
+Y
+
+### %c 문자 하나
+> %c 는 char 나 코드 포인트(int)를 문자 하나로 찍습니다. 65 는 "A", 44032 는 "가" 이고 -1 은 IllegalFormatCodePointException 이 납니다.
+@입력 Integer codePoint
+--- 코드
+String result = String.format("%c", codePoint);
+--- 값
+65
+44032
+48
+-1
+
+### %n 줄바꿈 · %% 퍼센트 기호
+> %n 은 줄바꿈, %% 는 % 문자 하나입니다. 결과의 \n 은 리눅스 · 맥 기준이고 윈도우에서는 \r\n 입니다(여기서는 \r 을 지워 보임).
+@입력 Integer pct
+--- 코드
+String result = String.format("진행률%n%d%%", pct).replace("\r", "");
+--- 값
+50
+100
+0
+null
+
+### % 를 그냥 쓰면 UnknownFormatConversionException
+> 포맷 문자열 안의 % 는 항상 변환으로 읽힙니다. "50% 완료" 처럼 쓰면 UnknownFormatConversionException 이 나니 %% 로 씁니다. 사용자 입력을 포맷 문자열 자리에 넣으면 안 되는 이유입니다.
+@입력 String msg
+--- 코드
+String result = String.format(msg);
+--- 값
+50%% 완료
+50% 완료
+50%
+할인 없음
+""
+
+### %+d 부호 항상 보이기
+> 양수에도 + 를 붙입니다. 증감 표시(+5, -3, +0)에 씁니다.
+@입력 Integer diff
+--- 코드
+String result = String.format("%+d", diff);
+--- 값
+5
+-3
+0
+null
+
+### %(,d 음수를 괄호로
+> ( 플래그는 음수를 (1,500) 처럼 괄호로 감쌉니다. 회계 · 정산 화면에서 씁니다. 양수와 0 은 그대로입니다.
+@입력 Long amount
+--- 코드
+String result = String.format(Locale.KOREA, "%(,d", amount);
+--- 값
+1500
+-1500
+0
+-1234567
+
+### %1$s %2$s 위치 지정
+> n$ 로 몇 번째 아규먼트를 쓸지 고릅니다. 같은 값을 두 번 쓰거나 순서를 바꿀 때 아규먼트를 반복해 넘기지 않아도 됩니다.
+@입력 String userName, String email
+--- 코드
+String result = String.format("%2$s <%1$s> / %1$s", email, userName);
+--- 값
+홍길동 | user@example.com
+"" | user@example.com
+홍길동 | null
+
+### %.3s 앞에서 자르기
+> %s 에 정밀도를 주면 그 문자 수만큼 앞에서 자릅니다. 짧은 값은 그대로이고, %-6.3s 처럼 정렬과 함께 쓸 수 있습니다. 널은 "nul" 로 잘립니다.
+@입력 String userName
+@결과 cut, cutPad
+--- 코드
+String cut = String.format("%.3s", userName);
+String cutPad = "[" + String.format("%-6.3s", userName) + "]";
+--- 값
+홍길동전
+ABCDEFG
+AB
+""
+null
+
+### formatted() 문자열 메서드
+> JDK 15 부터 "포맷".formatted(값) 으로 String.format 과 같은 일을 합니다. 포맷 문자열 뒤에 바로 이어 써서 읽기 쉽습니다.
+@입력 String orderNo, Long amount
+--- 코드
+String result = "주문 %s : %,d원".formatted(orderNo, amount);
+--- 값
+ORD-0001 | 15000
+ORD-0002 | 0
+"" | -3000
+null | null
+
+### Locale 지정 소수점 차이
+> 같은 포맷이라도 Locale 에 따라 구분자가 바뀝니다. Locale.US 는 1,234.50, Locale.GERMANY 는 1.234,50 입니다. Locale 을 빼면 PC 설정에 따라 결과가 달라집니다.
+@입력 Double amount
+@결과 us, germany, korea
+--- 코드
+String us = String.format(Locale.US, "%,.2f", amount);
+String germany = String.format(Locale.GERMANY, "%,.2f", amount);
+String korea = String.format(Locale.KOREA, "%,.2f", amount);
+--- 값
+1234.5
+0.1
+-9876543.21
+
+### 아규먼트 모자람 MissingFormatArgumentException
+> 자리표시보다 아규먼트가 적으면 MissingFormatArgumentException 이 납니다. 반대로 아규먼트가 많으면 남는 것은 조용히 버려집니다.
+@입력 String fmt
+--- 코드
+String result = String.format(fmt, "홍길동");
+--- 값
+%s 님
+%s 님 %s
+안녕하세요
+%1$s 님 %1$s
+%2$s 님
+
+### 타입 안 맞음 IllegalFormatConversionException
+> %d 에 Double 을 넘기면 IllegalFormatConversionException 이 납니다. 정수 0 도 Double 이면 예외입니다. 소수는 %.0f 로 쓰거나 Math.round 로 정수로 바꾼 뒤 %d 로 넣습니다. %s 는 어떤 타입이든 받습니다.
+@입력 String fmt, Double amount
+--- 코드
+String result = String.format(Locale.KOREA, fmt, amount);
+--- 값
+%.0f | 1234.5
+%,.2f | 1234.5
+%s | 1234.5
+%d | 1234.5
+%d | 0
+%x | 255
+
+### 주문번호 ORD-%08d
+> 일련번호를 8자리 0 채움으로 주문번호를 만듭니다. 8자리를 넘는 번호는 잘리지 않고 길어집니다. 음수는 "ORD--0000005", 널은 0 대신 공백이 채워져 "ORD-    null" 이 되니 먼저 확인합니다.
+@입력 Long seq
+@결과 orderNo
+--- 코드
+String orderNo = String.format("ORD-%08d", seq);
+--- 값
+1
+12345
+99999999
+123456789
+0
+-5
+null
+
+### 금액 %,d원
+> 금액에 콤마와 「원」을 붙입니다. 널이면 "null원" 이 되니 0 으로 바꿔서 넣습니다.
+@입력 Long amount
+@결과 raw, safe
+--- 코드
+String raw = String.format(Locale.KOREA, "%,d원", amount);
+String safe = String.format(Locale.KOREA, "%,d원", amount == null ? 0L : amount);
+--- 값
+15000
+0
+-3000
+1000000000
+null
+
+### 비율 %.1f%%
+> 비율을 소수 한 자리와 % 기호로 보입니다. 분모가 0 이면 double 나눗셈은 예외 없이 NaN · Infinity 가 찍히니 먼저 확인합니다.
+@입력 Integer done, Integer total
+@결과 raw, safe
+--- 코드
+String raw = String.format(Locale.KOREA, "%.1f%%", done * 100.0 / total);
+String safe = total == 0 ? "-" : String.format(Locale.KOREA, "%.1f%%", done * 100.0 / total);
+--- 값
+1 | 3
+50 | 200
+0 | 10
+5 | 0
+0 | 0
+7 | 7
+
+### 날짜 문자열 조립 %04d-%02d-%02d
+> 연 · 월 · 일 숫자로 yyyy-MM-dd 문자열을 만듭니다. 월 · 일은 2자리, 연은 4자리로 0 을 채웁니다. 숫자 범위는 확인하지 않으니 13월도 그대로 만들어집니다.
+@입력 Integer year, Integer month, Integer day
+--- 코드
+String result = String.format("%04d-%02d-%02d", year, month, day);
+--- 값
+2026 | 1 | 5
+2026 | 12 | 31
+999 | 3 | 7
+2026 | 13 | 40
+2026 | null | 1
+
+### LocalDate 를 %tY %tm %td 로
+> %t 변환으로 날짜 필드를 꺼냅니다. %1$tY 처럼 위치를 지정하면 아규먼트를 한 번만 넘깁니다. 널이면 "null" 이 찍힙니다.
+@입력 LocalDate orderDate
+--- 코드
+String result = String.format("%1$tY년 %1$tm월 %1$td일", orderDate);
+--- 값
+2026-01-05
+2026-12-31
+null
+
+### 고정 길이 전문 만들기
+> 이름은 10자리 왼쪽 정렬(넘치면 자름), 금액은 12자리 오른쪽 정렬 0 채움으로 붙입니다. 한글은 바이트가 아닌 문자 수로 세므로 바이트 고정 전문이면 따로 맞춰야 합니다. 음수는 -00000001500 처럼 부호가 자리 하나를 씁니다.
+@입력 String userName, Long amount
+@결과 line, len
+--- 코드
+String line = String.format("%-10.10s%012d", userName, amount);
+int len = line.length();
+--- 값
+HONG | 15000
+홍길동 | 1500000
+ABCDEFGHIJKLMNOP | 0
+"" | -1500
+null | 999999999999
+
+### 로그 메시지 조립
+> 키=값 형식 로그 한 줄을 만듭니다. 널 값도 예외 없이 null 로 찍혀 원인 찾기에 좋습니다.
+@입력 String userName, String orderNo, Long amount
+--- 코드
+String result = String.format("[ORDER] user=%s orderNo=%s amount=%,d", userName, orderNo, amount);
+--- 값
+홍길동 | ORD-00000001 | 15000
+null | ORD-00000002 | 0
+user01 | null | null
+"" | "" | -1
+
+### SQL IN 자리표시 만들기
+> 개수만큼 ? 를 쉼표로 이어 IN (?, ?, ?) 를 만듭니다. 0개면 IN () 이 돼 SQL 오류가 나고, 음수면 IllegalArgumentException 이 나니 먼저 확인합니다.
+@입력 Integer count
+--- 코드
+String result = String.format("SELECT * FROM ORDERS WHERE ORDER_NO IN (%s)", String.join(", ", Collections.nCopies(count, "?")));
+--- 값
+1
+3
+0
+-1

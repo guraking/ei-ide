@@ -1,0 +1,436 @@
+## 비교 함정
+### == vs equals (입력 받은 문자열)
+> 화면 · DB 에서 온 문자열은 리터럴과 다른 객체라 input == "Y" 가 Y 를 넣어도 false 입니다(코드에 쓴 리터럴끼리만 같은 객체). 문자열은 항상 equals 로 비교합니다. "Y".equals(input) 는 null 이어도 false 를 리턴합니다.
+@입력 String v
+@결과 byRef, byEquals
+--- 코드
+String input = v == null ? null : String.valueOf(v.toCharArray()); // 화면 · DB 에서 받은 값처럼 새 객체
+boolean byRef = input == "Y";
+boolean byEquals = "Y".equals(input);
+--- 값
+Y
+y
+"Y "
+""
+null
+### new String vs 리터럴 (intern)
+> new String 으로 만든 문자열은 내용이 같아도 == 가 false 입니다. intern() 끼리는 같은 객체라 true 지만, 비교용으로 intern 을 쓰지 말고 equals 를 씁니다.
+@입력 String v
+@결과 byRef, byEquals, byIntern
+--- 코드
+String copy = new String(v);
+boolean byRef = copy == v;
+boolean byEquals = copy.equals(v);
+boolean byIntern = copy.intern() == v.intern();
+--- 값
+abc
+""
+한글
+null
+### 연산으로 만든 문자열 (+ · substring)
+> 상수끼리 "a" + "b" 는 컴파일 때 합쳐져 "ab" 와 == 가 true 지만, 변수가 섞인 "a" + v 나 substring 결과는 새 객체라 false 입니다. 같은 코드인데 값에 따라 바뀌는 것처럼 보이는 함정입니다.
+@입력 String v
+@결과 constant, withVar, bySub, byEquals
+--- 코드
+String ab = "ab";
+boolean constant = ("a" + "b") == ab;
+boolean withVar = ("a" + v) == ab;
+boolean bySub = "xab".substring(1) == ab;
+boolean byEquals = ("a" + v).equals(ab);
+--- 값
+b
+c
+""
+null
+### Integer == 는 -128~127 만 true (캐시)
+> Integer 는 -128~127 을 캐시해 같은 객체를 돌려주므로 127 | 127 은 == 가 true, 128 | 128 은 false 입니다. 테스트 데이터가 작으면 통과하고 운영에서 깨지는 대표 함정입니다. null 이 있으면 a.equals 가 NullPointerException 이니 Objects.equals 를 씁니다.
+@입력 Integer a, Integer b
+@결과 byRef, byEquals, byObjects
+--- 코드
+boolean byRef = a == b;
+boolean byObjects = Objects.equals(a, b);
+boolean byEquals = a.equals(b);
+--- 값
+127 | 127
+128 | 128
+-128 | -128
+-129 | -129
+0 | 0
+1000 | 1000
+1 | 2
+null | null
+null | 1
+### Long == 도 캐시 범위만 true
+> Long 도 -128~127 만 캐시합니다. 주문번호 · 키 값 Long 을 == 로 비교하면 작은 번호에서만 맞습니다. 같은 값인지는 equals 나 longValue() 로 봅니다.
+@입력 Long a, Long b
+@결과 byRef, byEquals, byValue
+--- 코드
+boolean byRef = a == b;
+boolean byEquals = Objects.equals(a, b);
+boolean byValue = a != null && b != null && a.longValue() == b.longValue();
+--- 값
+100 | 100
+127 | 127
+128 | 128
+20261219001 | 20261219001
+null | 100
+### int 와 Integer 비교 (언박싱 NPE)
+> Integer 와 int 를 == 로 비교하면 Integer 가 int 로 바뀌어 값으로 비교합니다. 그래서 128 도 true 지만, Integer 가 null 이면 언박싱하다 NullPointerException 이 납니다.
+@입력 Integer count
+--- 코드
+boolean result = count == 128;
+--- 값
+128
+0
+null
+### null 안전 비교 Objects.equals · Integer.valueOf
+> 숫자 상수와 비교할 때 Objects.equals(count, 0) 은 null 이어도 false 입니다. 상수 0 이 Integer 로 박싱되어 비교하므로 Long 변수에 0 을 쓰면 false 가 되는 함정은 아래 Long.equals 예제를 봅니다.
+@입력 Integer count
+@결과 isZero, isPositive
+--- 코드
+boolean isZero = Objects.equals(count, 0);
+boolean isPositive = count != null && count > 0;
+--- 값
+0
+5
+-1
+null
+### a.equals(b) 에 null (Objects.equals)
+> a 가 null 이면 a.equals(b) 는 NullPointerException 입니다. Objects.equals(a, b) 는 둘 다 null 이면 true, 하나만 null 이면 false 를 리턴합니다.
+@입력 String a, String b
+@결과 safe, direct
+--- 코드
+boolean safe = Objects.equals(a, b);
+boolean direct = a.equals(b);
+--- 값
+abc | abc
+abc | ABC
+abc | null
+"" | ""
+null | abc
+null | null
+### "Y".equals(v) 순서 (상수를 앞에)
+> v.equals("Y") 는 v 가 null 이면 NullPointerException 입니다. 상수를 앞에 둔 "Y".equals(v) 는 null 이어도 false 라 if 문에 그대로 씁니다.
+@입력 String useYn
+@결과 constFirst, varFirst
+--- 코드
+boolean constFirst = "Y".equals(useYn);
+boolean varFirst = useYn.equals("Y");
+--- 값
+Y
+N
+""
+null
+### Long.equals(Integer) 는 항상 false
+> equals 는 타입까지 같아야 true 라 Long 1 과 Integer 1 은 false 입니다. id.equals(1) 처럼 숫자 리터럴을 넣어도 1 은 Integer 로 박싱되어 false 입니다. 값으로 비교하려면 longValue() 를 씁니다.
+@입력 Long id, Integer no
+@결과 longVsInt, longVsLiteral, byValue
+--- 코드
+boolean longVsInt = id.equals(no);
+boolean longVsLiteral = id.equals(1);
+boolean byValue = id.longValue() == no.longValue();
+--- 값
+1 | 1
+100 | 100
+1 | 2
+null | 1
+### Map<Long, ..>.get(Integer) 는 null
+> 키가 Long 인 Map 에 Integer 로 get 하면 equals 가 false 라 값이 있어도 null 이 나옵니다. 1L 처럼 키 타입을 맞춥니다. Map.of 는 get(null) 도 NullPointerException 입니다.
+@입력 Integer no
+@결과 byInt, byLong
+--- 코드
+Map<Long, String> names = Map.of(1L, "첫째", 2L, "둘째");
+String byInt = names.get(no);
+String byLong = no == null ? null : names.get(no.longValue());
+--- 값
+1
+2
+3
+null
+### BigDecimal equals 는 스케일까지 비교
+> 1.0 과 1.00 은 equals 가 false, compareTo 는 0 입니다. 금액 비교는 compareTo 로 합니다. stripTrailingZeros 로 맞추면 equals 도 true 가 됩니다.
+@입력 BigDecimal a, BigDecimal b
+@결과 byEquals, byCompare, byStrip
+--- 코드
+boolean byEquals = a.equals(b);
+boolean byCompare = a.compareTo(b) == 0;
+boolean byStrip = a.stripTrailingZeros().equals(b.stripTrailingZeros());
+--- 값
+1.0 | 1.00
+1 | 1.0
+100 | 1E+2
+0 | 0.00
+1.5 | 1.50
+1.5 | 1.6
+### BigDecimal 을 HashSet 에 (중복 제거 실패)
+> HashSet 은 equals 로 중복을 보니 1.0 · 1.00 · 1 이 셋 다 들어갑니다. TreeSet 은 compareTo 로 보니 하나로 합쳐집니다. 입력은 쉼표로 나눈 금액 목록입니다.
+@입력 String v
+@결과 hashCount, treeCount
+--- 코드
+Set<BigDecimal> hash = new HashSet<>();
+Set<BigDecimal> tree = new TreeSet<>();
+for (String s : v.split(",")) {
+    hash.add(new BigDecimal(s.trim()));
+    tree.add(new BigDecimal(s.trim()));
+}
+int hashCount = hash.size();
+int treeCount = tree.size();
+--- 값
+"1.0, 1.00, 1"
+"100, 1E+2, 100.0"
+"1, 2, 3"
+"1, abc"
+### Double.NaN == NaN 은 false
+> NaN 은 자기 자신과도 == 가 false 입니다. NaN 인지는 Double.isNaN 으로 봅니다. 반대로 Double.equals 는 NaN 끼리 true 입니다.
+@입력 double d
+@결과 selfEq, isNaN, boxedEquals
+--- 코드
+boolean selfEq = d == d;
+boolean isNaN = Double.isNaN(d);
+boolean boxedEquals = Double.valueOf(d).equals(d);
+--- 값
+NaN
+1.5
+0
+Infinity
+### 0.0 == -0.0 은 true, Double.equals 는 false
+> 기본 타입 == 는 0.0 과 -0.0 을 같다고 보지만 Double.equals · Double.compare 는 다르다고 봅니다. 계산 결과가 -0.0 이면 Map 키 · 정렬에서 다른 값이 됩니다.
+@입력 double a, double b
+@결과 byPrimitive, byEquals, byCompare
+--- 코드
+boolean byPrimitive = a == b;
+boolean byEquals = Double.valueOf(a).equals(b);
+int byCompare = Double.compare(a, b);
+--- 값
+0.0 | -0.0
+0.0 | 0
+1.5 | 1.5
+NaN | NaN
+### float 와 double 비교 (0.1f == 0.1)
+> 0.1 은 2진수로 딱 떨어지지 않아 float 와 double 에서 값이 달라 false 입니다. 0.5 · 0.25 처럼 2진수로 떨어지는 값만 true 입니다.
+@입력 float f, double d
+@결과 result, asDouble
+--- 코드
+boolean result = f == d;
+double asDouble = f;
+--- 값
+0.1 | 0.1
+0.5 | 0.5
+0.25 | 0.25
+1.1 | 1.1
+100 | 100
+### 0.1 + 0.2 == 0.3 은 false (오차 허용 · BigDecimal)
+> double 덧셈 결과를 == 로 비교하면 0.1 + 0.2 가 0.30000000000000004 라 false 입니다. 오차 허용 비교나 BigDecimal.valueOf 로 비교합니다.
+@입력 double a, double b, double c
+@결과 sum, byEq, byEpsilon, byBigDecimal
+--- 코드
+double epsilon = 0.000000001;
+double sum = a + b;
+boolean byEq = sum == c;
+boolean byEpsilon = Math.abs(sum - c) < epsilon;
+boolean byBigDecimal = BigDecimal.valueOf(a).add(BigDecimal.valueOf(b)).compareTo(BigDecimal.valueOf(c)) == 0;
+--- 값
+0.1 | 0.2 | 0.3
+0.5 | 0.25 | 0.75
+1.1 | 2.2 | 3.3
+### "10".compareTo("9") 는 사전순 (음수)
+> 문자열 compareTo 는 첫 문자부터 비교해 "10" < "9" 가 됩니다. 숫자 문자열은 Integer.compare 나 길이를 먼저 비교합니다. 숫자가 아닌 값은 parseInt 에서 NumberFormatException 입니다.
+@입력 String a, String b
+@결과 byString, byNumber
+--- 코드
+int byString = a.compareTo(b);
+int byNumber = Integer.compare(Integer.parseInt(a.trim()), Integer.parseInt(b.trim()));
+--- 값
+10 | 9
+2 | 10
+100 | 99
+007 | 7
+" 5" | 5
+abc | 1
+### 숫자 문자열 목록 정렬 (사전순 vs 숫자순)
+> 문자열로 정렬하면 [1, 10, 100, 2, 9] 처럼 나옵니다. Comparator.comparingInt(Integer::parseInt) 로 숫자순 정렬합니다.
+@입력 String v
+@결과 byString, byNumber
+--- 코드
+List<String> byString = new ArrayList<>(Arrays.asList(v.split(",")));
+Collections.sort(byString);
+List<String> byNumber = new ArrayList<>(byString);
+byNumber.sort(Comparator.comparingInt(Integer::parseInt));
+--- 값
+10,9,2,100,1
+3,30,300,03
+1,-1,-10,2
+1,a,2
+### 정렬 Comparator 에 a - b 쓰면 넘침
+> 비교기를 return a - b 로 쓰면 int 가 넘쳐 부호가 뒤집힙니다. -2147483648 - 1 은 2147483647(양수)이라 작은 값이 크다고 나옵니다. Integer.compare 를 씁니다.
+@입력 int a, int b
+@결과 bySubtract, byCompare
+--- 코드
+int bySubtract = a - b;
+int byCompare = Integer.compare(a, b);
+--- 값
+1 | 2
+-2147483648 | 1
+2147483647 | -1
+5 | 5
+### 대소문자 무시 비교 equalsIgnoreCase
+> equals 는 대소문자를 구분해 "y" 가 false 입니다. equalsIgnoreCase 는 null 을 넣어도 false 를 리턴합니다. toUpperCase 로 바꿀 때는 Locale.ROOT 를 꼭 씁니다(터키어 i 함정).
+@입력 String v
+@결과 byEquals, ignoreCase, byUpper
+--- 코드
+boolean byEquals = "Y".equals(v);
+boolean ignoreCase = "Y".equalsIgnoreCase(v);
+boolean byUpper = v != null && v.toUpperCase(Locale.ROOT).equals("Y");
+--- 값
+Y
+y
+" y"
+N
+null
+### 공백 섞인 비교 trim vs strip
+> 화면 · 엑셀에서 온 값은 앞뒤 공백 때문에 equals 가 false 입니다. trim 은 전각 공백(　 \u3000)을 못 지우고 strip 은 지웁니다.
+@입력 String v
+@결과 raw, byTrim, byStrip
+--- 코드
+boolean raw = "Y".equals(v);
+boolean byTrim = v != null && "Y".equals(v.trim());
+boolean byStrip = v != null && "Y".equals(v.strip());
+--- 값
+Y
+" Y "
+"\tY\n"
+"　Y　"
+""
+null
+### char 와 int 비교 ('1' == 1 은 false)
+> char '1' 의 코드 값은 49 라 c == 1 은 false 입니다. 숫자 문자는 c - '0' 이나 Character.getNumericValue 로 바꿔 비교합니다. 숫자가 아닌 문자는 getNumericValue 가 A → 10, 가 → -1 처럼 숫자가 아닌 뜻의 값을 줍니다.
+@입력 char c
+@결과 eqInt, eqChar, minusZero, numeric
+--- 코드
+boolean eqInt = c == 1;
+boolean eqChar = c == '1';
+int minusZero = c - '0';
+int numeric = Character.getNumericValue(c);
+--- 값
+1
+9
+A
+가
+null
+### 빈 문자열과 null 을 같게 보기
+> DB 는 빈 문자열을 null 로 저장하기도 해서(Oracle) "" 와 null 을 같은 값으로 봐야 할 때가 많습니다. null 을 "" 로 바꾸고 trim 한 뒤 비교합니다.
+@입력 String a, String b
+@결과 byObjects, blankAsNull
+--- 코드
+boolean byObjects = Objects.equals(a, b);
+boolean blankAsNull = (a == null ? "" : a.trim()).equals(b == null ? "" : b.trim());
+--- 값
+"" | null
+null | null
+"  " | ""
+abc | " abc"
+abc | abd
+### enum 은 == 로 (DayOfWeek)
+> enum 은 값마다 객체가 하나라 == 로 비교하고, null 이어도 예외가 없습니다. day.equals("MONDAY") 처럼 문자열과 equals 하면 타입이 달라 항상 false 입니다. valueOf 에 없는 이름 · 소문자를 넣으면 IllegalArgumentException 입니다.
+@입력 String v
+@결과 byRef, withString, byName
+--- 코드
+DayOfWeek day = DayOfWeek.valueOf(v);
+boolean byRef = day == DayOfWeek.MONDAY;
+boolean withString = day.equals("MONDAY");
+boolean byName = day.name().equals("MONDAY");
+--- 값
+MONDAY
+FRIDAY
+monday
+null
+### switch 문자열에 null 넣으면 NPE
+> switch(문자열) 는 내부에서 hashCode 를 불러 null 이면 NullPointerException 입니다. default 로도 못 막으니 switch 전에 null 을 바꿉니다.
+@입력 String status
+@결과 direct, safe
+--- 코드
+String direct;
+switch (status) {
+    case "A": direct = "승인"; break;
+    case "R": direct = "반려"; break;
+    default: direct = "대기";
+}
+String safe;
+switch (status == null ? "" : status) {
+    case "A": safe = "승인"; break;
+    case "R": safe = "반려"; break;
+    default: safe = "대기";
+}
+--- 값
+A
+R
+X
+""
+null
+### Boolean 비교 Boolean.TRUE.equals(flag)
+> Boolean 을 if (flag) 나 flag == true 로 쓰면 null 일 때 언박싱 NullPointerException 입니다. Boolean.TRUE.equals(flag) 는 null 을 false 로 봅니다. null 줄은 unboxed 계산에서 예외가 납니다.
+@입력 Boolean flag
+@결과 safe, unboxed
+--- 코드
+boolean safe = Boolean.TRUE.equals(flag);
+boolean unboxed = flag == true;
+--- 값
+true
+false
+null
+### Boolean.parseBoolean("Y") 는 false
+> parseBoolean 은 "true"(대소문자 무시)만 true 로 봅니다. Y · 1 · yes 는 모두 false 라 사용 여부 칼럼(Y/N)에 쓰면 안 됩니다.
+@입력 String v
+@결과 parsed, byYn
+--- 코드
+boolean parsed = Boolean.parseBoolean(v);
+boolean byYn = "Y".equalsIgnoreCase(v == null ? null : v.trim());
+--- 값
+true
+TRUE
+Y
+1
+yes
+null
+### null 이 섞인 정렬 Comparator.nullsFirst
+> naturalOrder 로만 정렬하면 null 에서 NullPointerException 이 납니다. nullsFirst · nullsLast 로 감싸면 null 을 앞이나 뒤로 보냅니다. 입력의 빈 자리(,,)를 null 로 넣었습니다.
+@입력 String v
+@결과 nullsFirst, nullsLast
+--- 코드
+List<String> nullsFirst = new ArrayList<>();
+for (String s : v.split(",", -1)) {
+    nullsFirst.add(s.isEmpty() ? null : s);
+}
+List<String> nullsLast = new ArrayList<>(nullsFirst);
+nullsFirst.sort(Comparator.nullsFirst(Comparator.naturalOrder()));
+nullsLast.sort(Comparator.nullsLast(Comparator.naturalOrder()));
+--- 값
+b,,a,c
+",a,"
+c,b,a
+### null 이 섞인 정렬 naturalOrder 만 쓰면
+> 같은 목록을 Comparator.naturalOrder() 만으로 정렬하면 null 이 있는 줄은 NullPointerException 입니다. null 이 없으면 정상입니다.
+@입력 String v
+--- 코드
+List<String> result = new ArrayList<>();
+for (String s : v.split(",", -1)) {
+    result.add(s.isEmpty() ? null : s);
+}
+result.sort(Comparator.naturalOrder());
+--- 값
+c,b,a
+b,,a,c
+### 배열 비교 == · equals · Arrays.equals
+> 배열은 equals 도 == 처럼 같은 객체인지만 봅니다. 내용 비교는 Arrays.equals 로 합니다.
+@입력 String v
+@결과 byRef, byEquals, byArrays
+--- 코드
+int[] a = Arrays.stream(v.split(",")).mapToInt(Integer::parseInt).toArray();
+int[] b = Arrays.stream(v.split(",")).mapToInt(Integer::parseInt).toArray();
+boolean byRef = a == b;
+boolean byEquals = a.equals(b);
+boolean byArrays = Arrays.equals(a, b);
+--- 값
+1,2,3
+7
+1,x

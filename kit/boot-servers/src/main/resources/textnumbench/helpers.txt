@@ -1,0 +1,147 @@
+
+    /** 입력 값 한 칸을 파라미터 타입으로. null 은 null, "..." 는 따옴표 안 문자열, 그 밖은 쓴 그대로. */
+    static Object moaValue(String type, String raw) {
+        String text = moaUnquote(raw);
+        boolean primitive = Character.isLowerCase(type.charAt(0));
+        if (text == null) {
+            if (primitive) {
+                throw new IllegalArgumentException("null 은 " + type + " 에 넣을 수 없습니다");
+            }
+            return null;
+        }
+        switch (type) {
+            case "String":
+                // 화면 · DB 에서 온 값처럼 리터럴과 다른 객체로 준다(== 비교가 실무와 같게 나오게)
+                return new String(text);
+            case "int": case "Integer":
+                return Integer.valueOf(text);
+            case "long": case "Long":
+                return Long.valueOf(text);
+            case "double": case "Double":
+                return Double.valueOf(text);
+            case "float": case "Float":
+                return Float.valueOf(text);
+            case "short": case "Short":
+                return Short.valueOf(text);
+            case "byte": case "Byte":
+                return Byte.valueOf(text);
+            case "boolean": case "Boolean":
+                if (!text.equals("true") && !text.equals("false")) {
+                    throw new IllegalArgumentException("boolean 은 true 나 false 로 씁니다: " + text);
+                }
+                return Boolean.valueOf(text);
+            case "char": case "Character":
+                if (text.length() != 1) {
+                    throw new IllegalArgumentException("char 는 문자 하나로 씁니다: " + text);
+                }
+                return text.charAt(0);
+            case "BigDecimal":
+                return new BigDecimal(text);
+            case "BigInteger":
+                return new BigInteger(text);
+            case "LocalDate":
+                return LocalDate.parse(text);
+            case "LocalDateTime":
+                return LocalDateTime.parse(text);
+            case "LocalTime":
+                return LocalTime.parse(text);
+            default:
+                throw new IllegalArgumentException("작업대가 모르는 타입: " + type);
+        }
+    }
+
+    private static String moaUnquote(String raw) {
+        if (raw.equals("null")) {
+            return null;
+        }
+        if (raw.length() < 2 || !raw.startsWith("\"") || !raw.endsWith("\"")) {
+            return raw;
+        }
+        StringBuilder out = new StringBuilder();
+        String body = raw.substring(1, raw.length() - 1);
+        for (int i = 0; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (c == '\\' && i + 1 < body.length()) {
+                char next = body.charAt(++i);
+                switch (next) {
+                    case 't': out.append('\t'); break;
+                    case 'n': out.append('\n'); break;
+                    case 'r': out.append('\r'); break;
+                    case '"': out.append('"'); break;
+                    case '\\': out.append('\\'); break;
+                    default: out.append(c).append(next);
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** 결과 값 보이기: 문자열은 따옴표로 감싸 앞뒤 공백 · 빈 문자열이 보이게, 배열 · 목록은 안의 값도 같은 모양으로. */
+    static String moaText(Object value) {
+        if (value == null) {
+            return "null";
+        }
+        if (value instanceof CharSequence s) {
+            return "\"" + moaEscape(s.toString()) + "\"";
+        }
+        if (value instanceof Character c) {
+            return "'" + moaEscape(String.valueOf(c)) + "'";
+        }
+        if (value.getClass().isArray()) {
+            StringBuilder out = new StringBuilder("[");
+            for (int i = 0; i < java.lang.reflect.Array.getLength(value); i++) {
+                out.append(i == 0 ? "" : ", ").append(moaText(java.lang.reflect.Array.get(value, i)));
+            }
+            return out.append(']').toString();
+        }
+        if (value instanceof Collection<?> c) {
+            StringBuilder out = new StringBuilder("[");
+            for (Object o : c) {
+                out.append(out.length() == 1 ? "" : ", ").append(moaText(o));
+            }
+            return out.append(']').toString();
+        }
+        if (value instanceof Map<?, ?> m) {
+            StringBuilder out = new StringBuilder("{");
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                out.append(out.length() == 1 ? "" : ", ").append(moaText(e.getKey())).append('=').append(moaText(e.getValue()));
+            }
+            return out.append('}').toString();
+        }
+        if (value instanceof Optional<?> o) {
+            return o.isPresent() ? "Optional[" + moaText(o.get()) + "]" : "Optional.empty";
+        }
+        return String.valueOf(value);
+    }
+
+    private static String moaEscape(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /** 결과 타입: 코드가 기본 타입으로 선언했으면 그 이름, 아니면 값의 클래스 이름. */
+    static String moaType(Object value, String primitive) {
+        if (!primitive.isEmpty()) {
+            return primitive;
+        }
+        return value == null ? "null" : value.getClass().getSimpleName();
+    }
+
+    /** 예외가 난 줄: 첫 결과 칸에 예외 이름과 메시지, 나머지 칸은 비운다. */
+    static void moaFail(Map<String, Object> row, String[] columns, String prefix, Throwable e) {
+        String message = e.getMessage() == null ? "" : ": " + e.getMessage();
+        for (StackTraceElement f : e.getStackTrace()) {
+            if (f.getClassName().startsWith("MoaLambda") && f.getMethodName().equals("main") && f.getLineNumber() > 0) {
+                message += " (MoaLambda.java:" + f.getLineNumber() + ")";
+                break;
+            }
+        }
+        for (int i = 0; i < columns.length; i++) {
+            row.put(columns[i], i == 0 ? prefix + e.getClass().getSimpleName() + message : "");
+        }
+        if (columns.length == 1) {
+            row.put("타입", "예외");
+        }
+        row.put("moaError", "Y");
+    }

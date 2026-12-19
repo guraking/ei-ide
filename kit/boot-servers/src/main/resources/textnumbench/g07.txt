@@ -1,0 +1,397 @@
+## 문자열 다루기
+### trim vs strip (전각 공백 · NBSP)
+> trim 은 코드 값 32 이하 문자만 뗍니다. strip 은 전각 공백(\u3000)까지 떼지만 NBSP(\u00A0)는 공백으로 보지 않아 둘 다 못 뗍니다.
+@결과 trimmed, stripped
+--- 코드
+String trimmed = v.trim();
+String stripped = v.strip();
+--- 값
+"  a  "
+"　a　"
+" a "
+"\ta\n"
+""
+null
+
+### stripLeading · stripTrailing 한쪽만
+> 앞 공백만 · 뒤 공백만 뗍니다. 고정 길이 전문에서 받은 값의 오른쪽 채움 공백을 뗄 때 stripTrailing 을 씁니다.
+@결과 leading, trailing
+--- 코드
+String leading = v.stripLeading();
+String trailing = v.stripTrailing();
+--- 값
+"  홍길동    "
+"　ABC  "
+"\t\n"
+""
+
+### NBSP 바꾼 뒤 strip
+> 웹 화면 · 엑셀에서 복사한 값에는 NBSP(\u00A0)가 섞여 strip 으로 안 떨어집니다. 먼저 일반 공백으로 바꾼 뒤 strip 합니다.
+--- 코드
+String result = v.replace('\u00A0', ' ').strip();
+--- 값
+" 1,000 "
+"　a "
+"a b"
+""
+
+### isEmpty vs isBlank
+> isEmpty 는 길이 0 만 true, isBlank 는 공백 · 탭 · 전각 공백만 있어도 true 입니다. null 은 둘 다 NullPointerException 입니다.
+@결과 empty, blank
+--- 코드
+boolean empty = v.isEmpty();
+boolean blank = v.isBlank();
+--- 값
+""
+"   "
+"\t\n"
+"　"
+a
+null
+
+### null 안전 비어 있음 검사
+> null 을 먼저 보고 isBlank 를 부르면 예외가 나지 않습니다. || 는 앞이 true 면 뒤를 부르지 않습니다.
+--- 코드
+boolean result = v == null || v.isBlank();
+--- 값
+null
+""
+"  "
+a
+" a "
+
+### Objects.toString(v, "") 널을 빈 문자열로
+> String.valueOf 는 null 을 "null" 문자열로 만들고, Objects.toString(v, "") 는 빈 문자열로 만듭니다. v.toString() 은 null 에서 NullPointerException 입니다.
+@입력 Integer v
+@결과 valueOf, safe
+--- 코드
+String valueOf = String.valueOf(v);
+String safe = Objects.toString(v, "");
+--- 값
+123
+0
+-5
+null
+
+### Optional.ofNullable(v).orElse 기본값
+> null 일 때만 기본값이 들어갑니다. 빈 문자열 · 공백은 null 이 아니라 그대로 나옵니다.
+--- 코드
+String result = Optional.ofNullable(v).orElse("미지정");
+--- 값
+홍길동
+""
+"  "
+null
+
+### 비었으면 기본값 넣기 (공백 포함)
+> null · 빈 문자열 · 공백만 있는 값을 모두 기본값으로 바꾸고, 값이 있으면 앞뒤 공백을 뗍니다.
+--- 코드
+String result = (v == null || v.isBlank()) ? "N/A" : v.strip();
+--- 값
+"  홍길동 "
+""
+"   "
+null
+0
+
+### toUpperCase(Locale.ROOT) 대문자
+> Locale 을 명시해 PC 언어 설정과 상관없이 같은 결과를 냅니다. 독일어 ß 는 "SS" 두 문자가 되어 길이가 늘어납니다. 한글 · 숫자는 그대로입니다.
+@결과 result, length
+--- 코드
+String result = v.toUpperCase(Locale.ROOT);
+int length = result.length();
+--- 값
+partNo-a01
+straße
+홍길동abc
+""
+null
+
+### toLowerCase(Locale.ROOT) 소문자
+> 메일 주소 · 코드 값을 소문자로 맞춰 비교 · 저장합니다.
+--- 코드
+String result = v.toLowerCase(Locale.ROOT);
+--- 값
+User@Example.COM
+ABC-123
+TITLE
+""
+
+### 터키어 i 대소문자 함정
+> 터키어 Locale 에서는 "title" 이 "TİTLE"(점 있는 İ), "TITLE" 이 "tıtle"(점 없는 ı)이 됩니다. PC 설정이 터키어면 기본 toUpperCase() 가 이렇게 되니 Locale.ROOT 를 씁니다.
+@결과 root, turkish
+--- 코드
+Locale tr = Locale.forLanguageTag("tr");
+String root = v.toUpperCase(Locale.ROOT);
+String turkish = Character.isUpperCase(v.charAt(0)) ? v.toLowerCase(tr) : v.toUpperCase(tr);
+--- 값
+title
+TITLE
+ID
+info
+
+### equalsIgnoreCase 대소문자 무시 비교
+> 상수를 앞에 두면 v 가 null 이어도 예외 없이 false 입니다. 앞뒤 공백은 무시하지 않습니다.
+--- 코드
+boolean result = "admin".equalsIgnoreCase(v);
+--- 값
+ADMIN
+Admin
+" admin"
+""
+null
+
+### contains · startsWith 아규먼트 null 함정
+> 찾을 값이 null 이면 NullPointerException 입니다. 빈 문자열 "" 은 어디에나 들어 있어 true 입니다.
+@입력 String v, String key
+@결과 contains, starts
+--- 코드
+boolean contains = v.contains(key);
+boolean starts = v.startsWith(key);
+--- 값
+user@example.com | @
+user@example.com | user
+user@example.com | ""
+abc | null
+
+### startsWith · endsWith 대소문자 구분
+> endsWith 는 대소문자를 구분해 "A.XLSX" 는 false 입니다. 확장자는 소문자로 바꾼 뒤 봅니다.
+@결과 mobile, excel, excelIgnoreCase
+--- 코드
+boolean mobile = v.startsWith("010");
+boolean excel = v.endsWith(".xlsx");
+boolean excelIgnoreCase = v.toLowerCase(Locale.ROOT).endsWith(".xlsx");
+--- 값
+010-1234-5678.xlsx
+A.XLSX
+02-123-4567
+""
+
+### indexOf 없으면 -1 함정
+> 찾는 문자가 없으면 -1 을 돌려줍니다. 그대로 substring(0, -1) 에 넣으면 StringIndexOutOfBoundsException 입니다.
+@결과 at, id
+--- 코드
+int at = v.indexOf('@');
+String id = v.substring(0, at);
+--- 값
+user@example.com
+@example.com
+user
+""
+
+### indexOf 로 메일 아이디 안전하게
+> @ 가 없으면 원래 값을 그대로 씁니다. 첫 @ 앞까지 자릅니다.
+--- 코드
+int at = v.indexOf('@');
+String result = at < 0 ? v : v.substring(0, at);
+--- 값
+user@example.com
+a@b@c
+user
+""
+
+### lastIndexOf 로 확장자
+> 마지막 점 뒤를 확장자로 봅니다. 점이 없으면 "" 이고, ".gitignore" 는 확장자 "gitignore", "a." 는 "" 입니다.
+--- 코드
+int dot = v.lastIndexOf('.');
+String result = dot < 0 ? "" : v.substring(dot + 1).toLowerCase(Locale.ROOT);
+--- 값
+report.final.XLSX
+README
+.gitignore
+a.
+""
+
+### lastIndexOf 로 경로에서 파일명
+> / 와 \ 중 뒤에 있는 것 다음부터 자릅니다. 구분자가 없으면 -1 + 1 = 0 이라 전체가 나오고, 끝이 / 면 "" 입니다.
+@결과 fileName, baseName
+--- 코드
+int slash = Math.max(v.lastIndexOf('/'), v.lastIndexOf('\\'));
+String fileName = v.substring(slash + 1);
+int dot = fileName.lastIndexOf('.');
+String baseName = dot <= 0 ? fileName : fileName.substring(0, dot);
+--- 값
+/upload/2026/report.pdf
+"C:\\temp\\a.b.txt"
+file.txt
+/upload/
+.env
+
+### replace vs replaceAll (정규식 . 함정)
+> replace 는 문자 그대로 바꾸고, replaceAll 은 첫 아규먼트가 정규식이라 "." 이 모든 문자를 뜻해 전부 - 가 됩니다.
+@결과 replaced, all
+--- 코드
+String replaced = v.replace(".", "-");
+String all = v.replaceAll(".", "-");
+--- 값
+2026.12.19
+1.5
+abc
+""
+
+### replaceAll 바꿀 값의 $ 함정
+> replaceAll 의 바꿀 값에서 $ 는 그룹 참조라 "$100" 은 IndexOutOfBoundsException(No group 1), "C:\\temp" 의 \ 는 이스케이프로 사라져 "C:temp" 가 됩니다. 그냥 문자 하나를 바꿀 때는 replace 를 씁니다.
+@입력 String v, String to
+--- 코드
+String result = v.replaceAll("\\{amount\\}", to);
+--- 값
+금액: {amount} | 5,000원
+금액: {amount} | $100
+금액: {amount} | "C:\\temp"
+금액 없음 | $100
+
+### Matcher.quoteReplacement 로 $ 그대로
+> 바꿀 값을 quoteReplacement 로 감싸면 $ · \ 도 문자 그대로 들어갑니다.
+@입력 String v, String to
+--- 코드
+String result = v.replaceAll("\\{amount\\}", java.util.regex.Matcher.quoteReplacement(to));
+--- 값
+금액: {amount} | $100
+금액: {amount} | "C:\\temp"
+{amount}/{amount} | 1
+금액: {amount} | null
+
+### replaceAll("[^0-9]") 숫자만 남기기
+> 전화 · 사업자번호에서 하이픈 · 괄호 · 공백을 지웁니다. 숫자가 없으면 "" 이고, 전각 숫자 "１２３" 도 지워집니다.
+--- 코드
+String result = v.replaceAll("[^0-9]", "");
+--- 값
+010-1234-5678
+(02) 123-4567
+123-45-67890
+abc
+１２３
+""
+
+### replaceAll 로 특수문자 지우기
+> 한글 · 영문 · 숫자 · 공백만 남깁니다. 한글 자모(ㄱ ㅏ)는 [가-힣] 밖이라 같이 지워집니다.
+--- 코드
+String result = v.replaceAll("[^가-힣a-zA-Z0-9 ]", "");
+--- 값
+홍길동!@#
+"user_name-01 (테스트)"
+ㅋㅋ좋아요^^
+😀abc
+""
+
+### replaceAll("\\s+", " ") 공백 여러 개 하나로
+> 탭 · 줄바꿈 · 여러 칸 공백을 공백 한 칸으로 바꾸고 앞뒤를 뗍니다. 전각 공백은 \\s 에 안 들어가 남습니다.
+--- 코드
+String result = v.strip().replaceAll("\\s+", " ");
+--- 값
+"  홍   길동  "
+"a\t\tb\nc"
+"a　　b"
+""
+
+### chars 로 한 문자씩 (이모지 쪼개짐)
+> chars() 는 char 단위라 이모지가 두 개로 쪼개지고, codePoints() 는 이모지를 한 문자로 봅니다.
+@결과 byChar, byCodePoint
+--- 코드
+List<String> byChar = v.chars().mapToObj(c -> String.valueOf((char) c)).collect(Collectors.toList());
+List<String> byCodePoint = v.codePoints().mapToObj(Character::toString).collect(Collectors.toList());
+--- 값
+가나다
+a😀
+""
+
+### StringBuilder.reverse 문자열 거꾸로
+> 문자열을 뒤집습니다. 이모지(서로게이트 쌍)는 깨지지 않게 뒤집힙니다.
+--- 코드
+String result = new StringBuilder(v).reverse().toString();
+--- 값
+abc
+홍길동
+12😀34
+""
+null
+
+### 첫 글자 대문자
+> 첫 문자만 대문자로 바꿉니다. 빈 문자열은 그대로 두고, 한글 · 숫자로 시작하면 바뀌지 않습니다.
+--- 코드
+String result = v.isEmpty() ? v : v.substring(0, 1).toUpperCase(Locale.ROOT) + v.substring(1);
+--- 값
+userName
+hELLO
+홍길동
+1st
+""
+null
+
+### 단어 수 세기
+> 앞뒤 공백을 떼고 공백 여러 개를 하나로 봐서 셉니다. 공백만 있는 값은 0 입니다.
+--- 코드
+int result = v.isBlank() ? 0 : v.strip().split("\\s+").length;
+--- 값
+"  hello   world  "
+one
+"a\tb\nc"
+"   "
+""
+
+### 특정 문자 개수 (chars filter count)
+> 쉼표가 몇 개인지 셉니다. 리턴 타입은 long 입니다. CSV 칼럼 수는 쉼표 수 + 1 입니다.
+@결과 count, columns
+--- 코드
+long count = v.chars().filter(c -> c == ',').count();
+long columns = count + 1;
+--- 값
+a,b,c
+a,,b,
+abc
+""
+
+### 한글 포함 여부 [가-힣]
+> find 는 한 곳만 맞아도 true 입니다. 자모만 있는 "ㅋㅋ" 는 [가-힣] 에 들지 않아 false, matches("[가-힣]+") 는 전부 한글이어야 true 입니다.
+@결과 hasKorean, allKorean
+--- 코드
+boolean hasKorean = java.util.regex.Pattern.compile("[가-힣]").matcher(v).find();
+boolean allKorean = v.matches("[가-힣]+");
+--- 값
+홍길동
+user홍
+ㅋㅋ
+"홍 길동"
+abc
+""
+
+### matches("\\d+") 숫자만인지
+> 빈 문자열 · 음수 부호 · 소수점 · 공백이 있으면 false 입니다. \\d 는 ASCII 숫자만이라 전각 "１２３" 도 false 입니다.
+--- 코드
+boolean result = v.matches("\\d+");
+--- 값
+12345
+007
+""
+-1
+1.5
+" 12"
+１２３
+null
+
+### String.valueOf(char[]) 문자 정렬
+> toCharArray 로 꺼내 정렬한 뒤 String.valueOf 로 다시 문자열로 만듭니다. 대문자가 소문자보다 앞에 옵니다.
+--- 코드
+char[] arr = v.toCharArray();
+Arrays.sort(arr);
+String result = String.valueOf(arr);
+--- 값
+dcba
+bBaA
+다나가
+""
+
+### compareTo 사전순 비교
+> 음수면 앞, 0 이면 같음, 양수면 뒤입니다. 숫자 문자열 "10" 은 "9" 보다 앞이고, 대소문자가 다르면 compareTo 는 차이가 나고 compareToIgnoreCase 는 0 입니다.
+@입력 String a, String b
+@결과 cmp, ignoreCase
+--- 코드
+int cmp = a.compareTo(b);
+int ignoreCase = a.compareToIgnoreCase(b);
+--- 값
+apple | banana
+10 | 9
+abc | ABC
+가 | 나
+abc | abc
+abc | null

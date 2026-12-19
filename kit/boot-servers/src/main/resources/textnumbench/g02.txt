@@ -1,0 +1,374 @@
+## DecimalFormat · NumberFormat
+### #,##0 천 단위 콤마
+> 정수 부분에 세 자리마다 콤마를 넣고 소수는 기본 HALF_EVEN 으로 반올림합니다. 999.5 는 "1,000", 1000.5 도 "1,000" 입니다. DecimalFormat 은 스레드 안전하지 않으니 static 필드로 같이 쓰지 말고 메서드 안에서 만듭니다.
+@입력 Double amount
+--- 코드
+DecimalFormat df = new DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(Locale.KOREA));
+String result = df.format(amount);
+--- 값
+0
+1234567
+-1500
+0.4
+999.5
+1000.5
+12345678901234
+
+### #,##0.00 소수 두 자리 고정
+> 소수 자리 0 은 「반드시 보임」이라 1234 도 1,234.00 으로 나옵니다. 금액 · 단가 화면에 씁니다.
+@입력 Double unitPrice
+--- 코드
+DecimalFormat df = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.KOREA));
+String result = df.format(unitPrice);
+--- 값
+1234
+1234.5
+0.005
+0
+-0.1
+99999.999
+
+### 0 과 # 차이 0.### · #.##
+> 소수 자리의 0 은 비어도 0 을 찍고(0.00 → "1.50"), # 은 비면 찍지 않습니다(#.## → "1.5", 100 → "100"). 정수 자리는 # 이어도 0.5 가 "0.5" 로 나옵니다. -0.004 를 #.## 로 찍으면 "-0" 이 되는 함정이 있습니다.
+@입력 Double v
+@결과 zeroSharp, sharpSharp, zeroZero
+--- 코드
+DecimalFormatSymbols sym = DecimalFormatSymbols.getInstance(Locale.KOREA);
+String zeroSharp = new DecimalFormat("0.###", sym).format(v);
+String sharpSharp = new DecimalFormat("#.##", sym).format(v);
+String zeroZero = new DecimalFormat("0.00", sym).format(v);
+--- 값
+0
+0.5
+1.5
+12.3456
+100
+-0.004
+
+### 0000 앞자리 0 채우기
+> 정수 자리 0 의 개수만큼 앞을 0 으로 채웁니다. 자리보다 긴 수는 잘리지 않습니다. 음수 -42 는 부호가 자리 수와 따로 붙어 "-0042"(4자리 + 부호)입니다.
+@입력 Long seq
+--- 코드
+String result = new DecimalFormat("0000", DecimalFormatSymbols.getInstance(Locale.KOREA)).format(seq);
+--- 값
+7
+42
+1234
+123456
+0
+-42
+
+### 0.0% 퍼센트
+> 패턴 끝의 % 는 값에 100 을 곱해 보입니다. 0.1234 는 "12.3%" 입니다. 이미 퍼센트 값(12.34)이면 100 을 곱해 "1234.0%" 가 되는 함정이 있습니다.
+@입력 Double ratio
+--- 코드
+String result = new DecimalFormat("0.0%", DecimalFormatSymbols.getInstance(Locale.KOREA)).format(ratio);
+--- 값
+0.1234
+1
+0
+0.0005
+12.34
+-0.05
+
+### 음수 괄호 #,##0;(#,##0)
+> ; 뒤는 음수용 패턴입니다. 음수를 (1,500) 처럼 괄호로 보입니다. 양수 · 0 은 앞 패턴을 씁니다.
+@입력 Long amount
+--- 코드
+String result = new DecimalFormat("#,##0;(#,##0)", DecimalFormatSymbols.getInstance(Locale.KOREA)).format(amount);
+--- 값
+1500
+-1500
+0
+-1234567
+
+### 양수에 + 부호 +#,##0;-#,##0
+> 증감 표시처럼 양수에도 + 를 붙입니다. 0 은 양수 패턴을 써 "+0" 이 됩니다.
+@입력 Long diff
+--- 코드
+String result = new DecimalFormat("+#,##0;-#,##0", DecimalFormatSymbols.getInstance(Locale.KOREA)).format(diff);
+--- 값
+1500
+-1500
+0
+42
+
+### 원 단위 접미사 #,##0원
+> 패턴에 글자를 그대로 넣으면 접미사 · 접두사가 됩니다. 특수 문자(# 0 , . % ;)를 글자로 쓰려면 작은따옴표로 감쌉니다.
+@입력 Long amount
+@결과 won, quoted
+--- 코드
+DecimalFormatSymbols sym = DecimalFormatSymbols.getInstance(Locale.KOREA);
+String won = new DecimalFormat("#,##0원", sym).format(amount);
+String quoted = new DecimalFormat("'#'#,##0' 건'", sym).format(amount);
+--- 값
+15000
+0
+-3000
+1000000000
+
+### 기본 반올림 HALF_EVEN 함정
+> DecimalFormat 기본 반올림은 HALF_EVEN 이라 2.5 → "2", 3.5 → "4" 처럼 짝수 쪽으로 갑니다. setRoundingMode(RoundingMode.HALF_UP) 을 주면 2.5 → "3" 입니다. 학교에서 배운 반올림이 필요하면 반드시 HALF_UP 을 줍니다.
+@입력 Double v
+@결과 halfEven, halfUp
+--- 코드
+DecimalFormatSymbols sym = DecimalFormatSymbols.getInstance(Locale.KOREA);
+DecimalFormat even = new DecimalFormat("0", sym);
+DecimalFormat up = new DecimalFormat("0", sym);
+up.setRoundingMode(RoundingMode.HALF_UP);
+String halfEven = even.format(v);
+String halfUp = up.format(v);
+--- 값
+0.5
+1.5
+2.5
+3.5
+-2.5
+2.51
+
+### 소수 반올림 1.005 double 함정
+> double 1.005 는 실제로 1.00499.. 라 HALF_UP 을 줘도 0.00 패턴에서 "1.00" 이 나옵니다. 정확히 반올림하려면 new BigDecimal(String) 으로 넘깁니다.
+@입력 String v
+@결과 fromDouble, fromBigDecimal
+--- 코드
+DecimalFormat df = new DecimalFormat("0.00", DecimalFormatSymbols.getInstance(Locale.KOREA));
+df.setRoundingMode(RoundingMode.HALF_UP);
+String fromDouble = df.format(Double.parseDouble(v));
+String fromBigDecimal = df.format(new BigDecimal(v));
+--- 값
+1.005
+2.675
+0.125
+1.115
+10
+
+### setMaximumFractionDigits 소수 자리 제한
+> 패턴 대신 메서드로 소수 자리 최대 · 최소를 정합니다. 최대 2, 최소 0 이면 1.5 는 "1.5", 1.0 은 "1", 0.001 은 "0" 입니다.
+@입력 Double v
+--- 코드
+DecimalFormat df = new DecimalFormat("#,##0.##########", DecimalFormatSymbols.getInstance(Locale.KOREA));
+df.setMaximumFractionDigits(2);
+df.setMinimumFractionDigits(0);
+df.setRoundingMode(RoundingMode.HALF_UP);
+String result = df.format(v);
+--- 값
+1.5
+1.0
+1234.5678
+0.001
+-0.005
+
+### NumberFormat.getInstance(Locale.KOREA)
+> 패턴 없이 나라 기본 숫자 포맷을 씁니다. 한국은 콤마 구분, 소수 최대 3자리, HALF_EVEN 입니다.
+@입력 Double v
+--- 코드
+String result = NumberFormat.getInstance(Locale.KOREA).format(v);
+--- 값
+1234567.891
+0.12345
+0
+-1500
+1.0005
+
+### getIntegerInstance 정수만
+> 소수를 반올림(HALF_EVEN)해 정수로 보입니다. 2.5 는 "2", 3.5 는 "4" 입니다.
+@입력 Double v
+--- 코드
+String result = NumberFormat.getIntegerInstance(Locale.KOREA).format(v);
+--- 값
+1234.4
+2.5
+3.5
+-0.6
+0
+
+### getCurrencyInstance 원 · 달러
+> 나라 통화 포맷입니다. 원은 소수 없이 ₩ 기호, 달러는 $ 와 소수 두 자리입니다. 음수는 앞에 - 가 붙습니다.
+@입력 Double amount
+@결과 krw, usd
+--- 코드
+String krw = NumberFormat.getCurrencyInstance(Locale.KOREA).format(amount);
+String usd = NumberFormat.getCurrencyInstance(Locale.US).format(amount);
+--- 값
+15000
+1234.567
+0
+-3000.5
+
+### getPercentInstance 퍼센트
+> 100 을 곱해 % 를 붙이고 소수는 HALF_EVEN 으로 반올림해 없앱니다. 0.125 는 "12%", 0.135 는 "14%" 입니다. 소수 자리가 필요하면 setMinimumFractionDigits 를 줍니다.
+@입력 Double ratio
+@결과 basic, oneDigit
+--- 코드
+String basic = NumberFormat.getPercentInstance(Locale.KOREA).format(ratio);
+NumberFormat nf = NumberFormat.getPercentInstance(Locale.KOREA);
+nf.setMinimumFractionDigits(1);
+String oneDigit = nf.format(ratio);
+--- 값
+0.1234
+0.125
+0.135
+1
+0
+-0.5
+
+### DecimalFormatSymbols 구분자 바꾸기
+> 천 단위 구분자를 점으로, 소수점을 쉼표로 바꿔 유럽식 1.234.567,89 를 만듭니다. 패턴의 , . 은 그대로 두고 기호만 바꿉니다.
+@입력 Double amount
+--- 코드
+DecimalFormatSymbols sym = DecimalFormatSymbols.getInstance(Locale.KOREA);
+sym.setGroupingSeparator('.');
+sym.setDecimalSeparator(',');
+String result = new DecimalFormat("#,##0.00", sym).format(amount);
+--- 값
+1234567.891
+0.5
+-1000
+0
+
+### Locale 별 NumberFormat 비교
+> 같은 수도 나라에 따라 구분자가 다릅니다. 독일은 1.234,5, 프랑스는 눈에 안 보이는 좁은 공백(\u202f)으로 천 단위를 나눠 여기서는 _ 로 바꿔 보입니다. 화면에서 같은 값과 equals 비교하면 틀리는 원인이 됩니다.
+@입력 Double amount
+@결과 korea, germany, france
+--- 코드
+String korea = NumberFormat.getInstance(Locale.KOREA).format(amount);
+String germany = NumberFormat.getInstance(Locale.GERMANY).format(amount);
+String france = NumberFormat.getInstance(Locale.FRANCE).format(amount).replace("\u202f", "_").replace("\u00a0", "_");
+--- 값
+1234.5
+1234567.891
+-0.5
+
+### parse 로 "1,234.5" 읽기
+> 콤마가 들어간 문자열을 Number 로 읽습니다. 정수로 떨어지면 Long, 아니면 Double 이 리턴됩니다. 숫자가 아니면 ParseException 이 납니다.
+@입력 String text
+@결과 num, numType
+--- 코드
+Number num = NumberFormat.getInstance(Locale.KOREA).parse(text);
+String numType = num.getClass().getSimpleName();
+--- 값
+1,234.5
+1,234
+-1,500
+0
+abc
+""
+
+### parse 의 "12abc" 함정
+> parse 는 앞에서 읽을 수 있는 데까지만 읽고 나머지는 조용히 버립니다. "12abc" 는 12, "1.2.3" 은 1.2 입니다. 끝까지 다 읽었는지 ParsePosition 으로 확인해야 안전합니다. 앞에 공백이 있으면 아예 못 읽어 null 이고, "1,,234" 는 끝까지 읽혀 1234 가 되니 콤마 위치는 따로 확인합니다.
+@입력 String text
+@결과 loose, strict
+--- 코드
+NumberFormat nf = NumberFormat.getInstance(Locale.KOREA);
+Number loose = nf.parse(text, new ParsePosition(0));
+ParsePosition pos = new ParsePosition(0);
+Number parsed = nf.parse(text, pos);
+String strict = parsed != null && pos.getIndex() == text.length() ? parsed.toString() : "형식 틀림";
+--- 값
+12abc
+1.2.3
+1,234
+1,,234
+ 12
+""
+
+### 공백 · 원 기호 붙은 금액 parse
+> 화면에서 받은 "15,000원" · " 1,234 " 처럼 붙은 문자를 지우고 BigDecimal 로 바꿉니다. 지운 뒤 비면 0 으로 봅니다.
+@입력 String text
+--- 코드
+String cleaned = text == null ? "" : text.replace(",", "").replace("원", "").replace("₩", "").trim();
+BigDecimal result = cleaned.isEmpty() ? BigDecimal.ZERO : new BigDecimal(cleaned);
+--- 값
+15,000원
+" 1,234 "
+₩3,000
+-1,500.50
+""
+null
+1만원
+
+### BigDecimal 포맷
+> DecimalFormat 은 BigDecimal 을 double 로 바꾸지 않고 그대로 포맷하므로 큰 수 · 긴 소수도 정확합니다.
+@입력 BigDecimal amount
+@결과 money, plain
+--- 코드
+DecimalFormat df = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.KOREA));
+df.setRoundingMode(RoundingMode.HALF_UP);
+String money = df.format(amount);
+String plain = amount.toPlainString();
+--- 값
+12345678901234567890.125
+0.005
+-1E+3
+0
+1.10
+
+### setParseBigDecimal 정확한 parse
+> DecimalFormat 에 setParseBigDecimal(true) 를 주면 parse 가 Double 대신 BigDecimal 을 리턴해 소수 오차가 없습니다.
+@입력 String text
+@결과 value, valueType
+--- 코드
+DecimalFormat df = new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.KOREA));
+df.setParseBigDecimal(true);
+Number value = df.parse(text);
+String valueType = value.getClass().getSimpleName();
+--- 값
+1,234.56
+0.1
+12345678901234567890.12
+-0.005
+x
+
+### 0.###E0 지수 표기
+> E 뒤 0 의 개수는 지수 최소 자리입니다. 1234567 은 "1.235E6", 0.000123 은 "1.23E-4" 입니다.
+@입력 Double v
+--- 코드
+String result = new DecimalFormat("0.###E0", DecimalFormatSymbols.getInstance(Locale.KOREA)).format(v);
+--- 값
+1234567
+0.000123
+0
+-5.5
+1
+
+### 정수 자리 grouping 끄기 setGroupingUsed
+> NumberFormat 은 기본으로 콤마를 넣습니다. ID · 코드처럼 콤마가 들어가면 안 되는 수는 setGroupingUsed(false) 를 줍니다.
+@입력 Long id
+@결과 withGroup, noGroup
+--- 코드
+NumberFormat nf = NumberFormat.getInstance(Locale.KOREA);
+String withGroup = nf.format(id);
+nf.setGroupingUsed(false);
+String noGroup = nf.format(id);
+--- 값
+20261219
+1000
+0
+-123456
+
+### 널 · NaN · Infinity 포맷
+> format(null) 은 IllegalArgumentException 이 납니다. NaN 은 "NaN", 무한대는 "∞" 로 찍히니 계산 결과를 화면에 보이기 전에 확인합니다.
+@입력 Double v
+--- 코드
+String result = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.KOREA)).format(v);
+--- 값
+1234.5
+NaN
+Infinity
+-Infinity
+null
+
+### 널 안전 금액 포맷
+> 널이면 "-", 아니면 #,##0원 을 리턴합니다. 목록 화면의 금액 칼럼에 그대로 씁니다.
+@입력 BigDecimal amount
+--- 코드
+DecimalFormat df = new DecimalFormat("#,##0원", DecimalFormatSymbols.getInstance(Locale.KOREA));
+df.setRoundingMode(RoundingMode.HALF_UP);
+String result = amount == null ? "-" : df.format(amount);
+--- 값
+15000
+0
+-3000
+1234.5
+null
+

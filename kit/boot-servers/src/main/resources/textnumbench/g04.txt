@@ -1,0 +1,617 @@
+## 금액
+### %,d 원 콤마 금액
+> long 금액에 천 단위 콤마와 「원」 을 붙입니다. 1234567 → "1,234,567원". null 을 넣으면 예외 없이 "null원" 이 되니 조심합니다.
+@입력 Long amount
+--- 코드
+String result = String.format("%,d원", amount);
+--- 값
+1234567
+0
+-1000
+999
+9223372036854775807
+null
+
+### DecimalFormat #,##0 소수 금액 반올림 함정
+> DecimalFormat 은 기본 반올림이 HALF_EVEN 이라 1234.5 → "1,234", 1235.5 → "1,236" 입니다. 사사오입이 필요하면 setRoundingMode(RoundingMode.HALF_UP) 를 줍니다.
+@입력 BigDecimal amount
+@결과 halfEven, halfUp
+--- 코드
+DecimalFormat df = new DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(Locale.KOREA));
+String halfEven = df.format(amount);
+df.setRoundingMode(RoundingMode.HALF_UP);
+String halfUp = df.format(amount);
+--- 값
+1234.5
+1235.5
+1234.49
+-1234.5
+0
+12345678901234567890.5
+null
+
+### "1,234,567원" 을 long 으로
+> 숫자와 - 만 남기고 Long.parseLong 합니다. " 12,000 원 " → 12000. 빈 문자열 · "원" 은 NumberFormatException, "1.5원" 은 점이 지워져 15 가 되니 조심합니다.
+@입력 String v
+--- 코드
+long result = Long.parseLong(v.replaceAll("[^0-9-]", ""));
+--- 값
+"1,234,567원"
+" 12,000 원 "
+"-1,000원"
+"0원"
+"1.5원"
+""
+"원"
+"1-000"
+null
+
+### 원 → 천원 반올림
+> 1000 으로 나눠 HALF_UP 으로 맞춥니다. 1234567 → 1235, 1234499 → 1234, 500 → 1, 499 → 0, -1500 → -2.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.divide(BigDecimal.valueOf(1000), 0, RoundingMode.HALF_UP);
+--- 값
+1234567
+1234499
+500
+499
+0
+-1500
+null
+
+### 원 → 천원 내림
+> 천원 미만을 버립니다. 1234999 → 1234, -1500 → -1(DOWN 은 0 쪽). 음수를 -2 로 내리려면 FLOOR 를 씁니다.
+@입력 BigDecimal amount
+@결과 down, floor
+--- 코드
+BigDecimal down = amount.divide(BigDecimal.valueOf(1000), 0, RoundingMode.DOWN);
+BigDecimal floor = amount.divide(BigDecimal.valueOf(1000), 0, RoundingMode.FLOOR);
+--- 값
+1234999
+999
+0
+-1500
+-999
+null
+
+### 원 → 백만원 소수 한 자리
+> 보고서용 백만원 단위입니다. 1234567 → 1.2, 1250000 → 1.3, 987654321 → 987.7.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.divide(BigDecimal.valueOf(1_000_000), 1, RoundingMode.HALF_UP);
+--- 값
+1234567
+1250000
+987654321
+49999
+0
+-3450000
+null
+
+### long 나누기로 천원 단위
+> long 끼리 나누면 소수가 버려집니다. (amount + 500) / 1000 은 양수에서만 반올림이 맞고 -1500 은 -1 이 됩니다(HALF_UP 이면 -2).
+@입력 long amount
+@결과 down, roundPlusOnly
+--- 코드
+long down = amount / 1000;
+long roundPlusOnly = (amount + 500) / 1000;
+--- 값
+1234567
+1234499
+500
+0
+-1500
+-499
+
+### 부가세 10% 공급가 → 부가세 → 합계 (끝전 버림)
+> 공급가의 10% 를 원 미만 버림(DOWN)으로 구하고 더해 합계를 냅니다. 12345 → 부가세 1234, 합계 13579.
+@입력 BigDecimal supply
+@결과 vat, total
+--- 코드
+BigDecimal vat = supply.multiply(new BigDecimal("0.1")).setScale(0, RoundingMode.DOWN);
+BigDecimal total = supply.add(vat);
+--- 값
+10000
+12345
+999
+9
+0
+-5000
+null
+
+### 부가세 버림 · 반올림 비교
+> 끝전 처리 방식에 따라 1원이 달라집니다. 12345 → 버림 1234, 반올림 1235. 12344 → 둘 다 1234.
+@입력 BigDecimal supply
+@결과 vatDown, vatHalfUp
+--- 코드
+BigDecimal rate = new BigDecimal("0.1");
+BigDecimal vatDown = supply.multiply(rate).setScale(0, RoundingMode.DOWN);
+BigDecimal vatHalfUp = supply.multiply(rate).setScale(0, RoundingMode.HALF_UP);
+--- 값
+12345
+12344
+5
+4
+-12345
+null
+
+### 합계에서 공급가 역산 (나누기 1.1)
+> 합계 ÷ 1.1 을 원 단위로 반올림해 공급가를 만들고, 부가세는 합계 - 공급가로 맞춥니다. 11000 → 10000 · 1000, 10000 → 9091 · 909, 1 → 1 · 0.
+@입력 BigDecimal total
+@결과 supply, vat
+--- 코드
+BigDecimal supply = total.divide(new BigDecimal("1.1"), 0, RoundingMode.HALF_UP);
+BigDecimal vat = total.subtract(supply);
+--- 값
+11000
+10000
+12345
+1
+0
+-11000
+null
+
+### 합계에서 부가세 먼저 (나누기 11)
+> 부가세 = 합계 ÷ 11 (원 미만 버림), 공급가 = 합계 - 부가세 로 나눕니다. 10000 → 부가세 909 · 공급가 9091, 12345 → 1122 · 11223.
+@입력 long total
+@결과 vat, supply
+--- 코드
+long vat = total / 11;
+long supply = total - vat;
+--- 값
+11000
+10000
+12345
+10
+0
+
+### 항목별 부가세 합 · 합계 부가세 차이
+> 항목마다 부가세를 버림하고 더하면 합계에 10% 를 한 번 한 것보다 적을 수 있습니다. "333,333,334" → 항목별 99, 합계 100.
+@입력 String v
+@결과 vatEachSum, vatOfTotal
+--- 코드
+List<BigDecimal> items = new ArrayList<>();
+for (String s : v.split(",")) {
+    items.add(new BigDecimal(s.trim()));
+}
+BigDecimal rate = new BigDecimal("0.1");
+BigDecimal vatEachSum = BigDecimal.ZERO;
+BigDecimal sum = BigDecimal.ZERO;
+for (BigDecimal item : items) {
+    vatEachSum = vatEachSum.add(item.multiply(rate).setScale(0, RoundingMode.DOWN));
+    sum = sum.add(item);
+}
+BigDecimal vatOfTotal = sum.multiply(rate).setScale(0, RoundingMode.DOWN);
+--- 값
+"333,333,334"
+"1000,2000"
+"19,19,19"
+"5"
+""
+
+### 할인율 적용 후 10원 단위 절사 setScale(-1, DOWN)
+> price × (100 - rate) / 100 를 10원 단위로 버립니다. setScale(-1) 결과는 toString 이 1.111E+4 처럼 지수로 보여서 화면에는 toPlainString 을 씁니다. 12345 · 10% → 11110. 결과가 0 이면 0E+1 로 보입니다.
+@입력 BigDecimal price, BigDecimal rate
+@결과 discounted, plain
+--- 코드
+BigDecimal discounted = price.multiply(BigDecimal.valueOf(100).subtract(rate))
+        .divide(BigDecimal.valueOf(100))
+        .setScale(-1, RoundingMode.DOWN);
+String plain = discounted.toPlainString();
+--- 값
+12345 | 10
+12345 | 0
+9999 | 33
+1000 | 100
+15000 | 12.5
+5 | 10
+null | 10
+
+### 100원 단위 올림 setScale(-2, UP)
+> 100원 미만이 있으면 올립니다. 12301 → 12400, 12300 → 12300. 음수에서 UP 은 -12400, CEILING 은 -12300 입니다.
+@입력 BigDecimal amount
+@결과 up, ceiling
+--- 코드
+String up = amount.setScale(-2, RoundingMode.UP).toPlainString();
+String ceiling = amount.setScale(-2, RoundingMode.CEILING).toPlainString();
+--- 값
+12301
+12300
+1
+0
+-12301
+12345.67
+null
+
+### long 으로 10원 · 100원 절사
+> amount / 10 * 10 은 1의 자리를 버립니다. 음수도 0 쪽으로 버려 -1234 → -1230 입니다.
+@입력 long amount
+@결과 tenDown, hundredDown
+--- 코드
+long tenDown = amount / 10 * 10;
+long hundredDown = amount / 100 * 100;
+--- 값
+1234
+99
+0
+-1234
+9223372036854775807
+
+### 금액 한글 표기 "일금 … 원정"
+> 수표 · 영수증처럼 숫자마다 일을 붙여 씁니다. 1234500 → "일금 일백이십삼만사천오백원정", 100010001 → "일금 일억일만일원정", 0 → "일금 영원정". 음수는 앞에 「마이너스」, Long.MIN_VALUE 는 Math.absExact 가 ArithmeticException 을 냅니다.
+@입력 Long amount
+--- 코드
+String[] digits = {"", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"};
+String[] small = {"", "십", "백", "천"};
+String[] big = {"", "만", "억", "조", "경"};
+String result;
+if (amount == 0) {
+    result = "일금 영원정";
+} else {
+    long n = Math.absExact(amount);
+    StringBuilder sb = new StringBuilder();
+    int group = 0;
+    while (n > 0) {
+        int part = (int) (n % 10000);
+        if (part > 0) {
+            StringBuilder p = new StringBuilder();
+            for (int i = 0; i < 4; i++) {
+                int d = part % 10;
+                if (d > 0) {
+                    p.insert(0, digits[d] + small[i]);
+                }
+                part /= 10;
+            }
+            sb.insert(0, p + big[group]);
+        }
+        n /= 10000;
+        group++;
+    }
+    result = "일금 " + (amount < 0 ? "마이너스 " : "") + sb + "원정";
+}
+--- 값
+1234500
+1
+10000
+100010001
+100000000
+1000000000000
+0
+-5000
+9223372036854775807
+-9223372036854775808
+null
+
+### 금액 한글 읽기 "백이십삼만 사천오백원"
+> 화면에 보이는 읽기 표기입니다. 십 · 백 · 천 앞의 일을 빼고 만 · 억 · 조 사이를 띄웁니다. 1234500 → "백이십삼만 사천오백원", 11000 → "만 천원", 0 → "영원".
+@입력 long amount
+--- 코드
+String[] digits = {"", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"};
+String[] small = {"", "십", "백", "천"};
+String[] big = {"", "만", "억", "조", "경"};
+List<String> groups = new ArrayList<>();
+long n = Math.absExact(amount);
+int group = 0;
+while (n > 0) {
+    int part = (int) (n % 10000);
+    if (part > 0) {
+        StringBuilder p = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            int d = part % 10;
+            if (d > 0) {
+                p.insert(0, (d == 1 && i > 0 ? "" : digits[d]) + small[i]);
+            }
+            part /= 10;
+        }
+        groups.add(0, (p.toString().equals("일") && group > 0 ? "" : p.toString()) + big[group]);
+    }
+    n /= 10000;
+    group++;
+}
+String result = (amount < 0 ? "마이너스 " : "") + (groups.isEmpty() ? "영" : String.join(" ", groups)) + "원";
+--- 값
+1234500
+11000
+10000
+100000000
+210001
+1
+0
+-3500
+1000000000000
+
+### "1억 2,345만 6,789원" 단위 표시
+> 억 · 만 · 원으로 끊어 콤마를 붙입니다. 0 인 단위는 빼서 100000000 → "1억원", 50000 → "5만원", 0 → "0원". 음수는 앞에 - 를 붙입니다.
+@입력 long amount
+--- 코드
+long n = Math.absExact(amount);
+long eok = n / 100_000_000;
+long man = n % 100_000_000 / 10_000;
+long won = n % 10_000;
+List<String> parts = new ArrayList<>();
+if (eok > 0) {
+    parts.add(String.format("%,d억", eok));
+}
+if (man > 0) {
+    parts.add(String.format("%,d만", man));
+}
+if (won > 0 || parts.isEmpty()) {
+    parts.add(String.format("%,d", won));
+}
+String result = (amount < 0 ? "-" : "") + String.join(" ", parts) + "원";
+--- 값
+123456789
+100000000
+50000
+1234
+0
+-123456789
+1234567890123
+
+### 통화 소수 자리 getDefaultFractionDigits
+> Currency.getInstance(code).getDefaultFractionDigits() 로 통화별 소수 자리를 얻습니다. USD · EUR 2, JPY · KRW 0, BHD 3. 소문자 "usd" 와 "" 은 IllegalArgumentException 입니다.
+@입력 String code
+--- 코드
+int result = Currency.getInstance(code).getDefaultFractionDigits();
+--- 값
+"USD"
+"EUR"
+"JPY"
+"KRW"
+"BHD"
+"usd"
+""
+null
+
+### 통화 자리로 반올림
+> 통화 소수 자리에 맞춰 HALF_UP 합니다. 1234.567 USD → 1234.57, JPY → 1235, KRW → 1235.
+@입력 BigDecimal amount, String code
+--- 코드
+BigDecimal result = amount.setScale(Currency.getInstance(code).getDefaultFractionDigits(), RoundingMode.HALF_UP);
+--- 값
+1234.567 | USD
+1234.567 | JPY
+1234.567 | KRW
+1234.5675 | BHD
+0.005 | USD
+1234.567 | XYZ
+
+### 환율 곱하기 외화 → 원
+> 외화 금액 × 환율을 원 단위로 반올림합니다. 100.50 USD × 1385.20 → 139213.
+@입력 BigDecimal foreign, BigDecimal rate
+--- 코드
+BigDecimal result = foreign.multiply(rate).setScale(0, RoundingMode.HALF_UP);
+--- 값
+100.50 | 1385.20
+1 | 1385.20
+0.01 | 1385.20
+1000 | 9.1234
+0 | 1385.20
+-50 | 1385.20
+100 | null
+
+### 원 → 외화 나누기
+> 원 금액 ÷ 환율을 소수 둘째 자리로 맞춥니다. 139213 / 1385.20 → 100.50. 환율 0 은 ArithmeticException 입니다.
+@입력 BigDecimal krw, BigDecimal rate
+--- 코드
+BigDecimal result = krw.divide(rate, 2, RoundingMode.HALF_UP);
+--- 값
+139213 | 1385.20
+10000 | 1385.20
+1 | 1385.20
+0 | 1385.20
+10000 | 0
+
+### 분할 납부 나머지 마지막 달에 몰기
+> 월 금액은 total / months 로 버리고 남는 원은 마지막 달에 더합니다. 100000 원 3개월 → 33333 · 마지막 33334. months 0 은 ArithmeticException("/ by zero") 입니다.
+@입력 long total, int months
+@결과 monthly, last
+--- 코드
+long monthly = total / months;
+long last = total - monthly * (months - 1);
+--- 값
+100000 | 3
+100000 | 1
+100 | 7
+5 | 10
+0 | 3
+100000 | 0
+
+### 분할 납부 10원 단위 맞추고 마지막 달에 몰기
+> 월 금액을 10원 단위로 버리고 나머지를 마지막 달에 넣습니다. 100000 원 3개월 → 33330 · 마지막 33340.
+@입력 long total, int months
+@결과 monthly, last
+--- 코드
+long monthly = total / months / 10 * 10;
+long last = total - monthly * (months - 1);
+--- 값
+100000 | 3
+1000000 | 12
+99 | 2
+50000 | 1
+
+### 퍼센트 문자열 "12.5%" → 비율
+> % 와 앞뒤 공백을 지우고 movePointLeft(2) 로 비율을 만듭니다. "12.5%" → 0.125, " 3 % " → 0.03. "%" · "" · "12,5%" 는 NumberFormatException 입니다.
+@입력 String v
+--- 코드
+BigDecimal result = new BigDecimal(v.replace("%", "").trim()).movePointLeft(2);
+--- 값
+"12.5%"
+"100%"
+" 3 % "
+"0.5%"
+"-10%"
+"12,5%"
+"%"
+""
+null
+
+### 비율 → "12.5%" 문자열
+> movePointRight(2) 뒤 끝 0 을 지우고 toPlainString 에 % 를 붙입니다. 0.125 → "12.5%", 0.10 → "10%", 1 → "100%".
+@입력 BigDecimal ratio
+--- 코드
+String result = ratio.movePointRight(2).stripTrailingZeros().toPlainString() + "%";
+--- 값
+0.125
+0.10
+1
+0
+0.0005
+-0.035
+null
+
+### 음수 금액 "-1,000" · "△1,000" · "(1,000)"
+> 장부 · 보고서는 음수를 △ 나 괄호로 씁니다. -1000 → "-1,000" · "△1,000" · "(1,000)". 양수와 0 은 셋 다 그대로 콤마만 붙습니다.
+@입력 long amount
+@결과 minus, triangle, paren
+--- 코드
+String minus = String.format("%,d", amount);
+String triangle = amount < 0 ? "△" + String.format("%,d", -amount) : minus;
+String paren = amount < 0 ? "(" + String.format("%,d", -amount) + ")" : minus;
+--- 값
+-1000
+1000
+0
+-1234567
+-1
+
+### "△1,000" · "(1,000)" 을 long 으로
+> 표시용 음수를 다시 숫자로 바꿉니다. △ 나 ( 로 시작하면 음수로 봅니다. "△1,000" → -1000, "(1,000)" → -1000.
+@입력 String v
+--- 코드
+String s = v.trim();
+boolean negative = s.startsWith("△") || s.startsWith("(") || s.startsWith("-");
+long result = Long.parseLong(s.replaceAll("[^0-9]", "")) * (negative ? -1 : 1);
+--- 값
+"△1,000"
+"(1,000)"
+"-1,000"
+"1,000"
+" △ 500 "
+"△"
+null
+
+### 금액 문자열 검증 숫자 · 콤마만
+> 숫자만 쓰거나 세 자리마다 콤마를 찍은 문자열만 true 입니다. "12,34" · "1,234," · "-1,000" 은 false 인데 parseLong 은 숫자로 읽습니다. "1,000원" · "" 는 parseLong 이 NumberFormatException 입니다. 전각 "１,０００" 은 정규식은 false 인데 Long.parseLong 은 1000 으로 읽으니 검증을 먼저 합니다.
+@입력 String v
+@결과 valid, parsed
+--- 코드
+boolean valid = v.matches("\\d+|\\d{1,3}(,\\d{3})+");
+long parsed = Long.parseLong(v.replace(",", ""));
+--- 값
+"1,234,567"
+"1234567"
+"0"
+"１,０００"
+"12,34"
+"1,234,"
+"-1,000"
+"1,000원"
+""
+null
+
+### 금액 0 · null 은 "-" 로 표시
+> 금액이 없거나 0 이면 "-", 아니면 콤마를 붙입니다. 목록 화면에서 자주 씁니다.
+@입력 Long amount
+--- 코드
+String result = amount == null || amount == 0 ? "-" : String.format("%,d", amount);
+--- 값
+1234567
+0
+null
+-500
+
+### NumberFormat.getCurrencyInstance 통화 기호
+> Locale 을 꼭 정합니다. KOREA 는 "₩1,234,568"(원 미만 반올림), US 는 "$1,234.57", 음수 US 는 "-$1,234.57" 입니다.
+@입력 BigDecimal amount
+@결과 krw, usd
+--- 코드
+String krw = NumberFormat.getCurrencyInstance(Locale.KOREA).format(amount);
+String usd = NumberFormat.getCurrencyInstance(Locale.US).format(amount);
+--- 값
+1234567.5
+1234.567
+0
+-1234.567
+null
+
+### long 금액 곱하기 넘침
+> long 끼리 곱하면 범위를 넘어도 예외 없이 엉뚱한 값이 됩니다. 10000000000 × 1000000000 → -8446744073709551616. BigDecimal 은 정확히 계산합니다.
+@입력 long unitPrice, long qty
+@결과 plain, exact
+--- 코드
+long plain = unitPrice * qty;
+BigDecimal exact = BigDecimal.valueOf(unitPrice).multiply(BigDecimal.valueOf(qty));
+--- 값
+1000 | 3
+10000000000 | 1000000000
+9223372036854775807 | 2
+-5000 | 2
+
+### Math.multiplyExact 넘침 예외
+> 넘치면 ArithmeticException("long overflow") 를 내서 틀린 금액이 저장되지 않게 합니다.
+@입력 long unitPrice, long qty
+--- 코드
+long result = Math.multiplyExact(unitPrice, qty);
+--- 값
+1000 | 3
+10000000000 | 1000000000
+9223372036854775807 | 2
+0 | 9223372036854775807
+
+### int 금액 합계 넘침
+> int 는 약 21억까지라 1500000000 + 1000000000 → -1794967296 입니다. 한쪽을 (long) 로 바꾼 뒤 더하면 2500000000 으로 맞습니다.
+@입력 int a, int b
+@결과 plain, widened
+--- 코드
+int plain = a + b;
+long widened = (long) a + b;
+--- 값
+1500000000 | 1000000000
+1000 | 2000
+-2147483648 | -1
+
+### int 금액 합계 Math.addExact
+> 넘치면 ArithmeticException("integer overflow") 를 냅니다. 넘치지 않는 줄은 그냥 더한 값입니다.
+@입력 int a, int b
+--- 코드
+int result = Math.addExact(a, b);
+--- 값
+1500000000 | 1000000000
+1000 | 2000
+2147483647 | 0
+
+### double 로 금액 계산하면 틀리는 예
+> double 은 0.1 · 1.15 를 정확히 못 담습니다. 1.15 × 100 → 114.99999999999999 이고 (long) 로 자르면 114 가 됩니다. BigDecimal.valueOf 로 계산하면 115 입니다.
+@입력 double price, int qty
+@결과 byDouble, byLongCast, byBigDecimal
+--- 코드
+double byDouble = price * qty;
+long byLongCast = (long) (price * qty);
+BigDecimal byBigDecimal = BigDecimal.valueOf(price).multiply(BigDecimal.valueOf(qty));
+--- 값
+1.15 | 100
+0.07 | 100
+1.1 | 3
+0.1 | 3
+19.99 | 100
+1000 | 3
+
+### double 합계 오차
+> 0.1 을 열 번 더하면 1.0 이 아니라 0.9999999999999999 입니다. BigDecimal 합계는 1.0 입니다.
+@입력 double each, int count
+@결과 doubleSum, decimalSum
+--- 코드
+double doubleSum = 0;
+BigDecimal decimalSum = BigDecimal.ZERO;
+for (int i = 0; i < count; i++) {
+    doubleSum += each;
+    decimalSum = decimalSum.add(BigDecimal.valueOf(each));
+}
+--- 값
+0.1 | 10
+0.01 | 100
+1000.1 | 3
+0.5 | 4
+0.1 | 0

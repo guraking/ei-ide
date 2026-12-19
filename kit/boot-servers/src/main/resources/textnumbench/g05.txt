@@ -1,0 +1,394 @@
+## 패딩 · 자르기
+### %05d 앞자리 0 채우기
+> 숫자를 5자리로 맞추고 모자라면 앞을 0으로 채웁니다. 이미 5자리가 넘으면 자르지 않고 그대로 나오고, 음수는 - 가 한 자리를 차지해 "-0045" 가 됩니다.
+@입력 int v
+--- 코드
+String result = String.format("%05d", v);
+--- 값
+123
+0
+7
+-45
+12345
+123456
+2147483647
+null
+
+### "0".repeat 문자열 숫자 앞 0 채우기
+> 문자열로 받은 숫자 "123" 을 "00123" 으로 만듭니다. 이미 5자리 이상이면 그대로 두어 repeat 에 음수가 들어가지 않게 합니다. "  12" 는 공백째 채워져 "0  12" 가 되니 먼저 trim 합니다.
+--- 코드
+int width = 5;
+String result = v.length() >= width ? v : "0".repeat(width - v.length()) + v;
+--- 값
+123
+"1"
+12345
+123456
+""
+"  12"
+null
+
+### "0".repeat 길이 검사 빠진 함정
+> 길이 검사 없이 "0".repeat(5 - v.length()) 를 쓰면 5자리를 넘는 값에서 음수가 들어가 IllegalArgumentException 이 납니다.
+--- 코드
+String result = "0".repeat(5 - v.length()) + v;
+--- 값
+123
+12345
+123456
+""
+
+### %-10s 오른쪽 공백 채우기
+> 왼쪽 정렬하고 오른쪽을 공백으로 채워 10문자로 맞춥니다. null 은 문자열 "null" 로 채워지고, 10문자가 넘으면 자르지 않습니다. 한글도 한 문자로 셉니다(화면 폭 아님).
+--- 코드
+String result = String.format("%-10s", v);
+--- 값
+ABC
+홍길동
+""
+1234567890AB
+null
+
+### %10s 왼쪽 공백 채우기
+> 오른쪽 정렬하고 왼쪽을 공백으로 채워 10문자로 맞춥니다. 10문자가 넘는 값은 그대로 나옵니다.
+--- 코드
+String result = String.format("%10s", v);
+--- 값
+ABC
+12,345
+""
+1234567890AB
+null
+
+### %-10.10s 채우고 길면 자르기
+> 정밀도 .10 을 붙이면 10문자를 넘는 부분을 잘라 냅니다. 채우기와 자르기를 한 번에 해서 항상 10문자가 됩니다.
+--- 코드
+String result = String.format("%-10.10s", v);
+--- 값
+ABC
+1234567890AB
+홍길동전기주식회사입니다
+""
+null
+
+### replace(' ', '*') 로 채우기 함정
+> %10s 로 채운 뒤 공백을 * 로 바꾸면 값 안의 공백까지 * 가 됩니다. "A B" 는 "*******A*B" 가 됩니다.
+--- 코드
+String result = String.format("%10s", v).replace(' ', '*');
+--- 값
+ABC
+A B
+""
+1234567890AB
+
+### "*".repeat 왼쪽 원하는 문자 채우기
+> 모자란 자리만큼 * 를 앞에 붙입니다. 값 안의 공백은 그대로 남고, 길면 채우지 않습니다.
+--- 코드
+int width = 10;
+String result = "*".repeat(Math.max(0, width - v.length())) + v;
+--- 값
+ABC
+A B
+""
+1234567890AB
+null
+
+### "-".repeat 오른쪽 원하는 문자 채우기
+> 모자란 자리만큼 - 를 뒤에 붙입니다. 목차 · 영수증 줄처럼 이름 뒤를 채울 때 씁니다.
+--- 코드
+int width = 12;
+String result = v + "-".repeat(Math.max(0, width - v.length()));
+--- 값
+합계
+unitPrice
+""
+123456789012345
+null
+
+### 고정 길이 전문 필드 (길면 자르고 짧으면 채우기)
+> 전문 필드 8자리에 맞춥니다. 짧으면 오른쪽을 공백으로 채우고 길면 앞 8문자만 남깁니다. null 은 빈 문자열로 보고 공백 8개가 됩니다.
+--- 코드
+int len = 8;
+String s = v == null ? "" : v;
+String result = s.length() >= len ? s.substring(0, len) : s + " ".repeat(len - s.length());
+--- 값
+AB12
+ORDER-2026-0001
+""
+"  12"
+null
+
+### %010d 전문 금액 필드
+> 금액을 10자리로 0 채웁니다. 음수는 "-000001500" 처럼 - 가 앞에 붙어 자리 하나를 먹고, 10자리가 넘으면 자르지 않아 전문 길이가 틀어집니다. null 은 예외 없이 "      null" 이 됩니다.
+@입력 Long amount
+--- 코드
+String result = String.format("%010d", amount);
+--- 값
+1500
+0
+-1500
+99999999999
+null
+
+### replaceFirst("^0+(?!$)") 앞 0 지우기
+> 앞의 0 을 지우되 전부 0 이면 "0" 하나는 남깁니다. "-007" 처럼 부호가 앞에 있으면 지워지지 않습니다.
+--- 코드
+String result = v.replaceFirst("^0+(?!$)", "");
+--- 값
+00123
+000
+0
+123
+0012a
+-007
+""
+null
+
+### replaceFirst("^0+") 전부 0 일 때 함정
+> (?!$) 없이 ^0+ 만 쓰면 "000" 이 빈 문자열이 됩니다.
+--- 코드
+String result = v.replaceFirst("^0+", "");
+--- 값
+00123
+000
+0
+""
+
+### Integer.parseInt 로 앞 0 지우기
+> 숫자로 바꿨다가 다시 문자열로 만들면 앞 0 이 사라집니다. 숫자가 아닌 문자가 섞이거나 빈 문자열이면 NumberFormatException 이 나고, int 범위를 넘는 긴 번호도 예외입니다.
+--- 코드
+String result = String.valueOf(Integer.parseInt(v));
+--- 값
+00123
+000
+-007
+0012a
+""
+00000000012345678901
+
+### substring(0, 5) 길이 모자랄 때 예외
+> 길이보다 길게 자르면 StringIndexOutOfBoundsException 이 납니다. 5문자 이상인 값만 통과합니다.
+--- 코드
+String result = v.substring(0, 5);
+--- 값
+ABCDEFG
+ABCDE
+ABC
+""
+null
+
+### Math.min 안전한 substring 앞 n자
+> 길이와 Math.min 을 해서 짧은 값은 있는 만큼만 돌려줍니다. 빈 문자열도 예외 없이 "" 입니다.
+--- 코드
+int n = 5;
+String result = v.substring(0, Math.min(n, v.length()));
+--- 값
+ABCDEFG
+ABC
+홍길동전기주식
+""
+null
+
+### Math.max 뒤 n자 (카드 뒤 4자리)
+> 뒤에서 4문자를 떼어 냅니다. Math.max(0, ..) 로 4문자보다 짧은 값도 예외 없이 그대로 나옵니다.
+--- 코드
+int n = 4;
+String result = v.substring(Math.max(0, v.length() - n));
+--- 값
+1234-5678-9012-3456
+010-1234-5678
+12
+""
+null
+
+### substring(begin, end) 가운데 안전하게
+> 3번째부터 4문자를 떼어 냅니다. 시작과 끝을 둘 다 길이로 눌러 짧은 값에서도 예외가 나지 않습니다.
+--- 코드
+int begin = 2;
+int count = 4;
+int from = Math.min(begin, v.length());
+String result = v.substring(from, Math.min(from + count, v.length()));
+--- 값
+ABCDEFGH
+ABCD
+A
+""
+
+### 말줄임 "…" 붙이기
+> 10문자를 넘으면 앞 9문자 + "…" 로 줄여 늘 10문자 안에 들게 합니다. 딱 10문자면 그대로 둡니다.
+--- 코드
+int max = 10;
+String result = v.length() > max ? v.substring(0, max - 1) + "…" : v;
+--- 값
+짧은 제목
+1234567890
+12345678901
+게시판 제목이 아주 길게 들어온 경우
+""
+null
+
+### getBytes(UTF_8).length 바이트 길이
+> UTF-8 에서 영문 · 숫자는 1바이트, 한글은 3바이트, 이모지는 4바이트입니다. length() 와 다르게 나오는 것을 봅니다.
+@결과 chars, bytes
+--- 코드
+int chars = v.length();
+int bytes = v.getBytes(StandardCharsets.UTF_8).length;
+--- 값
+abc
+홍길동
+A가1
+😀
+""
+null
+
+### getBytes(MS949).length 바이트 길이
+> MS949(EUC-KR 확장)에서 한글은 2바이트입니다. 이모지처럼 MS949 에 없는 문자는 ? 1바이트로 바뀌어 길이가 줄어듭니다.
+@결과 utf8, ms949
+--- 코드
+int utf8 = v.getBytes(StandardCharsets.UTF_8).length;
+int ms949 = v.getBytes(Charset.forName("MS949")).length;
+--- 값
+abc
+홍길동
+A가1
+😀
+""
+
+### VARCHAR2 바이트 한도 확인
+> DB 칼럼이 VARCHAR2(10 BYTE) 이고 DB 문자셋이 UTF-8(AL32UTF8) 일 때 들어가는지 봅니다. 한글 네 문자는 12바이트라 false 입니다.
+@결과 bytes, fits
+--- 코드
+int limit = 10;
+int bytes = v.getBytes(StandardCharsets.UTF_8).length;
+boolean fits = bytes <= limit;
+--- 값
+ABCDEFGHIJ
+홍길동
+홍길동전
+가나다a
+""
+
+### 바이트로 그냥 자르면 한글 깨짐 함정
+> 바이트 배열을 10바이트로 잘라 다시 문자열로 만들면 한글 세 번째 바이트가 잘려 "홍길동" 뒤에 깨진 문자(�)가 붙습니다.
+--- 코드
+byte[] b = v.getBytes(StandardCharsets.UTF_8);
+String result = new String(Arrays.copyOf(b, Math.min(10, b.length)), StandardCharsets.UTF_8);
+--- 값
+홍길동전
+ABCDEFGHIJKL
+가나
+""
+
+### UTF-8 바이트 기준 자르기 (한글 안 깨지게)
+> 코드 포인트 하나씩 바이트를 더해 10바이트를 넘기 전까지만 남깁니다. 한글 "홍길동전" 은 9바이트인 "홍길동" 까지, 이모지도 반쪽 나지 않습니다.
+--- 코드
+int max = 10;
+StringBuilder sb = new StringBuilder();
+int used = 0;
+for (int i = 0; i < v.length(); ) {
+    int cp = v.codePointAt(i);
+    int n = new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8).length;
+    if (used + n > max) {
+        break;
+    }
+    sb.appendCodePoint(cp);
+    used += n;
+    i += Character.charCount(cp);
+}
+String result = sb.toString();
+--- 값
+홍길동전
+ABCDEFGHIJKL
+A홍길동전
+abc😀😀
+""
+
+### MS949 바이트 기준 자르기 (한글 2바이트)
+> EUC-KR · MS949 전문에서 10바이트로 자릅니다. 한글은 2바이트라 다섯 문자까지 들어가고, "A홍길동전기" 는 9바이트인 "A홍길동전" 에서 멈춥니다.
+--- 코드
+int max = 10;
+Charset cs = Charset.forName("MS949");
+StringBuilder sb = new StringBuilder();
+int used = 0;
+for (int i = 0; i < v.length(); ) {
+    int cp = v.codePointAt(i);
+    int n = new String(Character.toChars(cp)).getBytes(cs).length;
+    if (used + n > max) {
+        break;
+    }
+    sb.appendCodePoint(cp);
+    used += n;
+    i += Character.charCount(cp);
+}
+String result = sb.toString();
+--- 값
+홍길동전기주식
+A홍길동전기
+ABCDEFGHIJKL
+""
+
+### MS949 바이트 기준 오른쪽 공백 채우기 (전문)
+> 전문 필드 10바이트에 맞춰 공백을 채웁니다. 한글 세 문자는 6바이트라 공백 4개가 붙습니다. %-10s 로 채우면 한글 필드가 4바이트 넘치니 바이트로 세야 합니다. 10바이트가 넘는 값은 먼저 위 예제로 자릅니다.
+@결과 result, bytes
+--- 코드
+int len = 10;
+Charset cs = Charset.forName("MS949");
+String result = v + " ".repeat(Math.max(0, len - v.getBytes(cs).length));
+int bytes = result.getBytes(cs).length;
+--- 값
+홍길동
+ABC
+홍길동전기
+""
+
+### substring 이모지 반쪽 함정
+> 이모지는 char 두 개(서로게이트 쌍)라 substring(0, 3) 이 이모지 가운데를 자를 수 있습니다. 잘린 반쪽은 깨진 문자가 됩니다.
+@결과 result, length
+--- 코드
+String result = v.substring(0, Math.min(3, v.length()));
+int length = v.length();
+--- 값
+ab😀c
+가나다라
+😀😀
+a
+
+### offsetByCodePoints 코드 포인트 기준 자르기
+> 문자 수를 코드 포인트로 세서 3문자를 자릅니다. 이모지가 있어도 반쪽 나지 않습니다.
+--- 코드
+int n = 3;
+int count = Math.min(n, v.codePointCount(0, v.length()));
+String result = v.substring(0, v.offsetByCodePoints(0, count));
+--- 값
+ab😀c
+😀😀😀😀
+가나다라
+a
+""
+
+### 가운데 정렬
+> 10문자 폭 가운데에 놓습니다. 남는 공백이 홀수면 오른쪽에 하나 더 붙습니다. 길면 그대로 둡니다.
+--- 코드
+int width = 10;
+int pad = Math.max(0, width - v.length());
+int left = pad / 2;
+String result = " ".repeat(left) + v + " ".repeat(pad - left);
+--- 값
+ABC
+ABCD
+합계
+1234567890AB
+""
+
+### 사번 6자리 맞추기
+> 사번을 6자리로 맞춥니다. 앞뒤 공백은 trim 으로 떼고, 숫자가 아니거나 빈 문자열이면 NumberFormatException 입니다. 6자리를 넘는 값은 줄어들지 않습니다.
+--- 코드
+String result = String.format("%06d", Integer.parseInt(v.trim()));
+--- 값
+123
+" 4567 "
+000123
+1234567
+abc
+""
+null

@@ -1,0 +1,403 @@
+## 문자열 ↔ 날짜
+### "20261219" → LocalDate (BASIC_ISO_DATE)
+> yyyyMMdd 8자리 문자열을 DateTimeFormatter.BASIC_ISO_DATE 로 바꿉니다. 이 포맷은 STRICT 라 없는 날짜 20260230 은 예외입니다. 하이픈 · 앞뒤 공백 · 빈 문자열도 DateTimeParseException, null 은 NullPointerException 입니다.
+@입력 String v
+--- 코드
+LocalDate result = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE);
+--- 값
+20261219
+20240229
+20260230
+2026-12-19
+" 20261219"
+""
+null
+### ofPattern("yyyyMMdd") 는 2월 30일을 28일로 (SMART 함정)
+> ofPattern 기본 ResolverStyle 은 SMART 라 20260230 · 20260231 을 예외 없이 2026-02-28 로 바꿉니다. 틀린 입력이 조용히 다른 날짜가 되는 함정입니다. 13월 · 32일은 SMART 도 예외입니다.
+@입력 String v
+--- 코드
+LocalDate result = LocalDate.parse(v, DateTimeFormatter.ofPattern("yyyyMMdd"));
+--- 값
+20261219
+20260230
+20260231
+20250229
+20261301
+20261232
+""
+### 틀린 날짜는 예외로 (uuuu + ResolverStyle.STRICT)
+> 날짜 밸리데이션은 uuuuMMdd 와 ResolverStyle.STRICT 를 같이 씁니다. 20260230 · 20250229 가 예외가 되고 윤년 20240229 는 통과합니다.
+@입력 String v
+--- 코드
+LocalDate result = LocalDate.parse(v, DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT));
+--- 값
+20261219
+20240229
+20250229
+20260230
+20261301
+2026121
+### STRICT 에 yyyy 를 쓰면 모든 날짜가 예외
+> yyyy 는 연대(서기) 안의 연도라 STRICT 에서는 연대 G 가 없으면 날짜를 못 만들어 올바른 20261219 도 예외입니다(withYyyy 에 예외 이름을 넣음). STRICT 에는 uuuu 를 씁니다. uuuu 쪽은 없는 날짜 20260230 에서만 예외입니다.
+@입력 String v
+@결과 withYyyy, withUuuu
+--- 코드
+String withYyyy;
+try {
+    withYyyy = LocalDate.parse(v, DateTimeFormatter.ofPattern("yyyyMMdd").withResolverStyle(ResolverStyle.STRICT)).toString();
+} catch (DateTimeParseException e) {
+    withYyyy = "DateTimeParseException";
+}
+LocalDate withUuuu = LocalDate.parse(v, DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT));
+--- 값
+20261219
+20240229
+20260230
+### "2026-12-19" → LocalDate.parse
+> 포맷 없이 LocalDate.parse 는 ISO 형식 yyyy-MM-dd 만 받습니다. 한 자리 월 · 일(2026-1-5), 시간이 붙은 값, 점 구분은 예외입니다.
+@입력 String v
+--- 코드
+LocalDate result = LocalDate.parse(v);
+--- 값
+2026-12-19
+2026-01-05
+2026-1-5
+2026-12-19T10:00
+2026.12.19
+"  2026-12-19  "
+null
+### 빈 값 · null · 공백은 null 로 (isBlank + trim)
+> 화면 · 엑셀 값은 빈 문자열 · 공백 · 앞뒤 공백이 섞여 옵니다. isBlank 면 null 을 리턴하고 나머지는 trim 한 뒤 바꿉니다. 형식이 틀린 값은 그대로 예외로 둡니다.
+@입력 String v
+--- 코드
+LocalDate result = v == null || v.isBlank() ? null : LocalDate.parse(v.trim(), DateTimeFormatter.BASIC_ISO_DATE);
+--- 값
+20261219
+"  20261219 "
+""
+"   "
+null
+2026-12-19
+### 여러 형식 차례로 시도 (yyyyMMdd · - · . · /)
+> 20261219 · 2026-12-19 · 2026.12.19 · 2026/12/19 를 형식 목록으로 차례로 시도합니다. 어느 것도 안 맞으면 null 입니다. STRICT 라 2026.02.30 도 null 입니다.
+@입력 String v
+--- 코드
+LocalDate result = null;
+if (v != null) {
+    for (String pattern : List.of("uuuuMMdd", "uuuu-MM-dd", "uuuu.MM.dd", "uuuu/MM/dd")) {
+        try {
+            result = LocalDate.parse(v.trim(), DateTimeFormatter.ofPattern(pattern).withResolverStyle(ResolverStyle.STRICT));
+            break;
+        } catch (DateTimeParseException e) {
+            // 다음 형식으로
+        }
+    }
+}
+--- 값
+20261219
+2026-12-19
+2026.12.19
+2026/12/19
+" 2026/12/19 "
+2026.02.30
+19/12/2026
+""
+null
+### 구분자 지우고 한 형식으로 (replaceAll("[-./]", ""))
+> 구분자를 모두 지워 yyyyMMdd 하나로 바꾸는 짧은 방법입니다. 2026-12-19 · 2026.12.19 · 2026/12/19 모두 2026-12-19 가 됩니다. 한 자리 월 2026-1-5 는 8자리가 안 돼 예외입니다.
+@입력 String v
+--- 코드
+LocalDate result = LocalDate.parse(v.trim().replaceAll("[-./]", ""), DateTimeFormatter.BASIC_ISO_DATE);
+--- 값
+2026-12-19
+2026.12.19
+2026/12/19
+20261219
+2026-1-5
+### "2026-12-19 13:05:00" → LocalDateTime (yyyy-MM-dd HH:mm:ss)
+> DB · 로그의 공백 구분 날짜 시간을 바꿉니다. 초가 없는 13:05, T 구분은 예외입니다. 24:00:00 은 SMART 라 예외 없이 다음 날 2026-12-20T00:00 이 되는 함정이 있습니다.
+@입력 String v
+--- 코드
+LocalDateTime result = LocalDateTime.parse(v, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+--- 값
+2026-12-19 13:05:00
+2026-12-19 00:00:00
+2026-12-19 23:59:59
+2026-12-19 13:05
+2026-12-19T13:05:00
+2026-12-19 24:00:00
+### "T" 들어간 ISO 문자열 (LocalDateTime.parse · OffsetDateTime)
+> 2026-12-19T13:05 · 초 · 밀리초가 붙은 ISO 문자열은 LocalDateTime.parse 로 바로 됩니다. 끝에 Z · +09:00 이 붙으면 LocalDateTime.parse 는 예외라 OffsetDateTime.parse 로 받습니다.
+@입력 String v
+@결과 local, offset
+--- 코드
+LocalDateTime local = null;
+try {
+    local = LocalDateTime.parse(v);
+} catch (DateTimeParseException e) {
+    // 오프셋이 붙은 값
+}
+OffsetDateTime offset = v.endsWith("Z") || v.matches(".*[+-]\\d{2}:\\d{2}$") ? OffsetDateTime.parse(v) : null;
+--- 값
+2026-12-19T13:05
+2026-12-19T13:05:00.123
+2026-12-19T13:05:00Z
+2026-12-19T13:05:00+09:00
+2026-12-19 13:05:00
+### DB 타임스탬프 ".0" 소수 초 (appendFraction)
+> JDBC 타임스탬프 문자열은 2026-12-19 13:05:00.0 처럼 소수 초 자리 수가 제각각입니다. DateTimeFormatterBuilder.appendFraction 으로 0~9자리를 모두 받습니다. 소수 초가 없어도 됩니다.
+@입력 String v
+--- 코드
+DateTimeFormatter f = new DateTimeFormatterBuilder().appendPattern("yyyy-MM-dd HH:mm:ss")
+        .optionalStart().appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true).optionalEnd().toFormatter();
+LocalDateTime result = LocalDateTime.parse(v, f);
+--- 값
+2026-12-19 13:05:00.0
+2026-12-19 13:05:00.12
+2026-12-19 13:05:00.123456
+2026-12-19 13:05:00
+2026-12-19 13:05
+### LocalDate → "yyyy년 MM월 dd일" · "yyyy년 M월 d일"
+> MM · dd 는 두 자리로 0 을 채우고 M · d 는 채우지 않습니다. null 이면 format 에서 NullPointerException 입니다.
+@입력 LocalDate d
+@결과 padded, plain
+--- 코드
+String padded = d.format(DateTimeFormatter.ofPattern("yyyy년 MM월 dd일"));
+String plain = d.format(DateTimeFormatter.ofPattern("yyyy년 M월 d일"));
+--- 값
+2026-12-19
+2026-01-05
+2024-02-29
+null
+### LocalDate → "yyyyMMdd" · "yyyy-MM-dd"
+> DB 칼럼 · 파일 이름용 문자열입니다. BASIC_ISO_DATE 는 yyyyMMdd, toString 은 yyyy-MM-dd 입니다.
+@입력 LocalDate d
+@결과 basic, iso
+--- 코드
+String basic = d.format(DateTimeFormatter.BASIC_ISO_DATE);
+String iso = d.toString();
+--- 값
+2026-12-19
+2026-01-05
+0999-01-01
+### 요일 한글 (EEEE · E, Locale.KOREAN)
+> EEEE 는 토요일, E 는 토 처럼 나옵니다. Locale 을 안 쓰면 PC 언어 설정에 따라 Saturday 가 나오니 Locale.KOREAN 을 꼭 씁니다. DayOfWeek.getDisplayName 도 같습니다.
+@입력 LocalDate d
+@결과 full, shortName, english
+--- 코드
+String full = d.format(DateTimeFormatter.ofPattern("yyyy-MM-dd EEEE", Locale.KOREAN));
+String shortName = d.format(DateTimeFormatter.ofPattern("M/d(E)", Locale.KOREAN));
+String english = d.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.US);
+--- 값
+2026-12-19
+2026-12-20
+2026-12-21
+2024-02-29
+### LocalDateTime → "HH:mm" · "HH:mm:ss"
+> 날짜 시간에서 시각 부분만 문자열로 꺼냅니다.
+@입력 LocalDateTime t
+@결과 hm, hms
+--- 코드
+String hm = t.format(DateTimeFormatter.ofPattern("HH:mm"));
+String hms = t.format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+--- 값
+2026-12-19T13:05
+2026-12-19T00:00:59
+2026-12-19T23:59:59.999
+### 오전 · 오후 (a, Locale.KOREAN)
+> a 는 Locale.KOREAN 에서 오전 · 오후, Locale.US 에서 AM · PM 입니다. 12시간제 h 와 같이 씁니다. 자정은 오전 12:00, 정오는 오후 12:00 입니다.
+@입력 LocalDateTime t
+@결과 korean, us
+--- 코드
+String korean = t.format(DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN));
+String us = t.format(DateTimeFormatter.ofPattern("h:mm a", Locale.US));
+--- 값
+2026-12-19T13:05
+2026-12-19T09:30
+2026-12-19T00:00
+2026-12-19T12:00
+### hh(12시간제) vs HH(24시간제)
+> hh 는 13시를 01 로, 0시를 12 로 씁니다. 오전 · 오후 a 없이 hh 만 쓰면 01:05 가 새벽인지 낮인지 알 수 없습니다. 24시간제는 HH 입니다.
+@입력 LocalDateTime t
+@결과 hh, HH
+--- 코드
+String hh = t.format(DateTimeFormatter.ofPattern("hh:mm"));
+String HH = t.format(DateTimeFormatter.ofPattern("HH:mm"));
+--- 값
+2026-12-19T13:05
+2026-12-19T01:05
+2026-12-19T00:30
+2026-12-19T12:00
+### "hh:mm" 으로 파싱하면 예외 (a 없음)
+> hh 로 파싱할 때 오전 · 오후 a 가 없으면 몇 시인지 정할 수 없어 01:05 도 DateTimeParseException 입니다(byhh 에 예외 이름을 넣음). 13:05 는 hh 범위 1~12 를 넘어 예외입니다. 24시간제 문자열은 HH:mm 으로 파싱합니다.
+@입력 String v
+@결과 byHH, byhh
+--- 코드
+LocalTime byHH = LocalTime.parse(v, DateTimeFormatter.ofPattern("HH:mm"));
+String byhh;
+try {
+    byhh = LocalTime.parse(v, DateTimeFormatter.ofPattern("hh:mm")).toString();
+} catch (DateTimeParseException e) {
+    byhh = "DateTimeParseException";
+}
+--- 값
+13:05
+01:05
+### yyyy vs YYYY (주 기준 연도, 12월 말 함정)
+> YYYY 는 그 주가 속한 연도라 12월 말 며칠이 다음 해로 나옵니다. 2026-12-27 ~ 31 이 YYYY 로 2027, 2025-12-28 은 2026 입니다. 연도는 항상 yyyy 를 씁니다. 주 기준은 Locale 에 따라 달라 Locale.KOREA 를 적었습니다.
+@입력 LocalDate d
+@결과 yyyy, YYYY
+--- 코드
+String yyyy = d.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.KOREA));
+String YYYY = d.format(DateTimeFormatter.ofPattern("YYYY-MM-dd", Locale.KOREA));
+--- 값
+2026-12-19
+2026-12-26
+2026-12-27
+2026-12-31
+2027-01-01
+2025-12-28
+### MM(월) vs mm(분) 함정
+> mm 은 분입니다. yyyy-mm-dd 로 쓰면 월 자리에 분이 나와 2026-05-19 처럼 됩니다. LocalDate 에는 분이 없어 UnsupportedTemporalTypeException 입니다(dateOnly 에 예외 이름을 넣음).
+@입력 LocalDateTime t
+@결과 byMM, bymm, dateOnly
+--- 코드
+String byMM = t.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+String bymm = t.format(DateTimeFormatter.ofPattern("yyyy-mm-dd"));
+String dateOnly;
+try {
+    dateOnly = t.toLocalDate().format(DateTimeFormatter.ofPattern("yyyy-mm-dd"));
+} catch (DateTimeException e) {
+    dateOnly = e.getClass().getSimpleName();
+}
+--- 값
+2026-12-19T13:05
+2026-01-05T09:30
+### 밀리초 SSS (yyyy-MM-dd HH:mm:ss.SSS)
+> 로그 · 이력 테이블용 밀리초 문자열입니다. 나노초가 있어도 SSS 는 앞 3자리만 잘라 씁니다(반올림 아님). 파싱도 같은 포맷으로 합니다.
+@입력 LocalDateTime t
+@결과 text, back
+--- 코드
+DateTimeFormatter f = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+String text = t.format(f);
+LocalDateTime back = LocalDateTime.parse(text, f);
+--- 값
+2026-12-19T13:05:00
+2026-12-19T13:05:00.123
+2026-12-19T13:05:00.9999
+### 문자열 → 문자열 포맷 바꾸기 (yyyy-MM-dd HH:mm:ss → yyyyMMddHHmmss)
+> 파싱한 뒤 다른 포맷으로 format 합니다. 문자열 replaceAll 로 바꾸면 형식이 틀린 값도 그대로 지나가지만, 이 방법은 틀린 값에서 예외가 납니다.
+@입력 String v
+--- 코드
+String result = LocalDateTime.parse(v, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+--- 값
+2026-12-19 13:05:00
+2026-01-05 09:00:00
+2026-12-19 13:05
+### 날짜 문자열 비교 (compareTo 는 yyyyMMdd 일 때만)
+> 자리 수가 같은 yyyyMMdd · yyyy-MM-dd 문자열은 compareTo 결과가 날짜 순서와 같습니다. 0 을 안 채운 2026-9-1 · 2026-10-1 은 문자열로 9월이 10월보다 뒤라고(false) 나오는 함정이라 LocalDate 로 바꿔 비교합니다.
+@입력 String a, String b
+@결과 byString, byDate
+--- 코드
+boolean byString = a.compareTo(b) < 0;
+DateTimeFormatter f = DateTimeFormatter.ofPattern("yyyy-M-d");
+boolean byDate = LocalDate.parse(a.replace(".", "-"), f).isBefore(LocalDate.parse(b.replace(".", "-"), f));
+--- 값
+2026-12-19 | 2026-12-25
+2026-12-19 | 2026-12-19
+2026-1-5 | 2026-12-19
+2026-9-1 | 2026-10-1
+2026.12.31 | 2027-01-01
+### 두 날짜 문자열 사이 일수 (ChronoUnit.DAYS.between)
+> 시작 · 끝 yyyyMMdd 사이 일수입니다. 끝이 앞이면 음수입니다. Period.getDays() 는 월을 뺀 나머지 일만 주니 20260101 ~ 20260315 가 14 로 나오는 함정입니다.
+@입력 String from, String to
+@결과 days, periodDays
+--- 코드
+LocalDate start = LocalDate.parse(from, DateTimeFormatter.BASIC_ISO_DATE);
+LocalDate end = LocalDate.parse(to, DateTimeFormatter.BASIC_ISO_DATE);
+long days = ChronoUnit.DAYS.between(start, end);
+int periodDays = Period.between(start, end).getDays();
+--- 값
+20261219 | 20261225
+20261231 | 20270101
+20240228 | 20240301
+20260101 | 20260315
+20261225 | 20261219
+20261219 | 20261219
+### 말일 구하기 (YearMonth.atEndOfMonth · lastDayOfMonth)
+> yyyyMM 문자열이면 YearMonth 로, 날짜면 TemporalAdjusters.lastDayOfMonth 로 말일을 구합니다. 202402 는 29일, 202502 는 28일입니다.
+@입력 String yyyyMM
+@결과 endOfMonth, lastDay
+--- 코드
+LocalDate endOfMonth = YearMonth.parse(yyyyMM, DateTimeFormatter.ofPattern("yyyyMM")).atEndOfMonth();
+int lastDay = endOfMonth.with(TemporalAdjusters.lastDayOfMonth()).getDayOfMonth();
+--- 값
+202612
+202402
+202502
+202604
+202613
+### 날짜 + n일 후 문자열 (plusDays)
+> yyyyMMdd 문자열에 n일을 더해 다시 yyyyMMdd 로 돌려줍니다. 월 · 연도가 넘어가도 맞게 계산되고 음수는 n일 전입니다.
+@입력 String v, int days
+--- 코드
+String result = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE).plusDays(days).format(DateTimeFormatter.BASIC_ISO_DATE);
+--- 값
+20261219 | 7
+20261231 | 1
+20240228 | 1
+20260301 | -1
+20261219 | 0
+20261219 | 365
+### 한 달 후 plusMonths (31일 → 말일 함정)
+> plusMonths(1) 은 다음 달에 그 날이 없으면 말일로 맞춥니다. 20260131 + 1달 = 20260228, 거기서 다시 + 1달은 20260328 로 31일로 안 돌아옵니다. 처음 날짜에서 plusMonths(2) 를 하면 20260331 입니다.
+@입력 String v
+@결과 plusOne, plusOneTwice, plusTwo
+--- 코드
+LocalDate d = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE);
+String plusOne = d.plusMonths(1).format(DateTimeFormatter.BASIC_ISO_DATE);
+String plusOneTwice = d.plusMonths(1).plusMonths(1).format(DateTimeFormatter.BASIC_ISO_DATE);
+String plusTwo = d.plusMonths(2).format(DateTimeFormatter.BASIC_ISO_DATE);
+--- 값
+20260131
+20260115
+20240131
+20261231
+### 하루의 시작 · 끝 문자열 (atStartOfDay · LocalTime.MAX)
+> 기간 조회 조건용입니다. LocalTime.MAX 는 23:59:59.999999999 라 문자열이 길어지고 DB 에 따라 다음 날로 반올림되기도 합니다. 끝은 다음 날 0시 미만(<)으로 조회하는 것이 안전합니다.
+@입력 String v
+@결과 start, endMax, nextDay
+--- 코드
+LocalDate d = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE);
+String start = d.atStartOfDay().toString();
+String endMax = d.atTime(LocalTime.MAX).toString();
+String nextDay = d.plusDays(1).atStartOfDay().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+--- 값
+20261219
+20261231
+### 기간 안인지 (isBefore · isAfter, 끝 날짜 포함)
+> 시작 ~ 끝(둘 다 포함) 안에 있는지 봅니다. !isBefore(start) && !isAfter(end) 로 쓰면 시작일 · 종료일 당일도 true 입니다.
+@입력 String v, String from, String to
+--- 코드
+DateTimeFormatter f = DateTimeFormatter.BASIC_ISO_DATE;
+LocalDate d = LocalDate.parse(v, f);
+boolean result = !d.isBefore(LocalDate.parse(from, f)) && !d.isAfter(LocalDate.parse(to, f));
+--- 값
+20261219 | 20261201 | 20261231
+20261201 | 20261201 | 20261231
+20261231 | 20261201 | 20261231
+20270101 | 20261201 | 20261231
+20261130 | 20261201 | 20261231
+### epoch 밀리초 문자열 → 날짜 시간 (ZoneId.of("Asia/Seoul"))
+> 숫자 타임스탬프 문자열을 바꿀 때는 시간대를 꼭 적습니다. ZoneId.systemDefault() 를 쓰면 서버 시간대에 따라 9시간이 달라집니다. 숫자가 아니면 NumberFormatException 입니다.
+@입력 String v
+@결과 seoul, utc
+--- 코드
+Instant at = Instant.ofEpochMilli(Long.parseLong(v.trim()));
+String seoul = LocalDateTime.ofInstant(at, ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+String utc = LocalDateTime.ofInstant(at, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+--- 값
+0
+1797652800000
+" 1797652800000 "
+abc
