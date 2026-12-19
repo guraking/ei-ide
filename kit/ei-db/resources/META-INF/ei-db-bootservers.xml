@@ -9,6 +9,11 @@
     <reference ref="ei.db.QueryBench">
       <add-to-group group-id="BootServers.MoaWorkbenches" anchor="first"/>
     </reference>
+    <!-- 편집기 우클릭 Moa ▸ 작업대 · 주 메뉴 Moa › 작업대 끝에 TS 작업대. -->
+    <reference ref="ei.db.TsBench">
+      <add-to-group group-id="KingGura.Workbenches" anchor="last"/>
+      <add-to-group group-id="BootServers.MoaWorkbenches" anchor="last"/>
+    </reference>
     <!-- 주 메뉴 Moa › 코드 만들기에 서버 창 플러그인의 「요청 파라미터를 DTO 로 묶기」. -->
     <reference ref="KingGura.BundleRequestParams">
       <add-to-group group-id="EiDb.MoaCode" anchor="after" relative-to-action="ei.db.SwaggerDoc"/>

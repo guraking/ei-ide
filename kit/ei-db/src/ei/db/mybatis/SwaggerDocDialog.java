@@ -9,6 +9,7 @@ import com.intellij.util.ui.FormBuilder;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.AiPrompt;
+import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiIde;
 import ei.db.gen.Ui;
 import org.jetbrains.annotations.NotNull;
@@ -79,7 +80,7 @@ final class SwaggerDocDialog extends DialogWrapper {
 
   @Override
   protected Action @NotNull [] createLeftSideActions() {
-    if (source == null) return new Action[0];
+    if (source == null || !AiAvailability.usable()) return new Action[0];
     return new Action[]{new DialogWrapperAction(EiDbBundle.message("swaggerdoc.ai.fill")) {
       @Override
       protected void doAction(ActionEvent e) { aiFill(); }

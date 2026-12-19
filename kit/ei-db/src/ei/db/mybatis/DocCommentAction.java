@@ -48,6 +48,7 @@ import ei.db.EiDbBundle;
 import ei.db.Meta;
 import ei.db.Notify;
 import ei.db.ai.AiPrompt;
+import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiIde;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -120,7 +121,7 @@ public final class DocCommentAction extends AnAction {
     public void update(@NotNull AnActionEvent e) {
       Editor editor = e.getData(CommonDataKeys.EDITOR);
       PsiFile file = e.getData(CommonDataKeys.PSI_FILE);
-      e.getPresentation().setEnabledAndVisible(editor != null && e.getProject() != null && file != null
+      e.getPresentation().setEnabledAndVisible(editor != null && e.getProject() != null && file != null && AiAvailability.usable()
                                                && ownerAt(file, editor.getCaretModel().getOffset()) != null);
     }
 

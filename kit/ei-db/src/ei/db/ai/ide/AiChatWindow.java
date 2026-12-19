@@ -80,7 +80,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class AiChatWindow extends JPanel implements Disposable {
   public static final String ID = "ei.db.AiChat";
-  private static final String HOME_KEY = "ei.db.ai.home";
+  static final String HOME_KEY = "ei.db.ai.home";
   static final String MODEL_KEY = "ei.db.ai.model";
   private static final String SOURCE_KEY = "ei.db.ai.source";
   /** 찾아 보내는 소스 글 길이(글자): 현재 파일 · 고른 글을 같이 보낼 때와 아닐 때. 엔진 글 칸(64k 토큰) 안에 들게. */
@@ -288,6 +288,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       return;
     }
     PropertiesComponent.getInstance().setValue(HOME_KEY, p.toString());
+    AiAvailability.folderChanged();
     loadModels();
   }
 
@@ -342,6 +343,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
           setStatus(EiDbBundle.message("ai.engine.failed"));
           append("\n" + e.getMessage() + "\n");
           finishAsk();
+          AiAvailability.afterStartFailed(project);
         }
         catch (InterruptedException e) {
           Thread.currentThread().interrupt();
@@ -706,6 +708,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
 
     @Override
+    public boolean shouldBeAvailable(@NotNull Project project) {
+      return AiAvailability.usable();
+    }
+
+    @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
       AiChatWindow panel = new AiChatWindow(project);
       Content c = ContentFactory.getInstance().createContent(panel, "", false);
@@ -763,7 +770,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
     @Override
     public void update(@NotNull AnActionEvent e) {
-      e.getPresentation().setEnabled(e.getProject() != null);
+      e.getPresentation().setEnabledAndVisible(e.getProject() != null && AiAvailability.usable());
     }
 
     @Override

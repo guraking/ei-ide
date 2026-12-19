@@ -42,7 +42,7 @@ public final class AiActions {
   public static final class Ask extends EditorAction {
     @Override
     public void update(@NotNull AnActionEvent e) {
-      e.getPresentation().setEnabledAndVisible(e.getProject() != null && e.getData(CommonDataKeys.EDITOR) != null);
+      e.getPresentation().setEnabledAndVisible(e.getProject() != null && e.getData(CommonDataKeys.EDITOR) != null && AiAvailability.usable());
     }
 
     @Override
@@ -57,7 +57,7 @@ public final class AiActions {
     @Override
     public void update(@NotNull AnActionEvent e) {
       Editor editor = e.getData(CommonDataKeys.EDITOR);
-      e.getPresentation().setVisible(e.getProject() != null && editor != null);
+      e.getPresentation().setVisible(e.getProject() != null && editor != null && AiAvailability.usable());
       e.getPresentation().setEnabled(editor != null && editor.getSelectionModel().hasSelection());
     }
 
@@ -82,7 +82,7 @@ public final class AiActions {
     @Override
     public void update(@NotNull AnActionEvent e) {
       Editor editor = e.getData(CommonDataKeys.EDITOR);
-      e.getPresentation().setEnabledAndVisible(e.getProject() != null && editor != null
+      e.getPresentation().setEnabledAndVisible(e.getProject() != null && editor != null && AiAvailability.usable()
                                                && hasConflict(editor.getDocument().getCharsSequence()));
     }
 

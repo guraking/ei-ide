@@ -120,7 +120,14 @@ public final class AiIde {
     for (Path m : models) if (m.getFileName().toString().equals(saved)) model = m;
     String warn = AiEngine.memoryWarning(model);
     if (warn != null && !confirm(project, warn)) return null;
-    AiEngine.Running r = AiEngine.start(home, model, indicator::setText);
+    AiEngine.Running r;
+    try {
+      r = AiEngine.start(home, model, indicator::setText);
+    }
+    catch (IOException e) {
+      AiAvailability.afterStartFailed(project);
+      throw e;
+    }
     AiChatWindow.STARTED_HERE.set(true);
     return r;
   }

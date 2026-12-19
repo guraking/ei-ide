@@ -327,6 +327,9 @@ public class AiCheck {
     eq(AiPrompt.stringArray("배열 없음", 1), null);
     eq(AiPrompt.stringArray("[\"a\", ]", 1), null);
 
+    // 보안 프로그램 · DLL 때문에 엔진이 뜨지도 못한 종료 번호만 「막힘」(AI 메뉴 숨김), 보통 실패 번호는 아님.
+    for (int code : new int[]{0xC0000135, 0xC0000428, 0xC0000142, 0xC000007B}) eq(AiEngine.blockedExit(code), true);
+    for (int code : new int[]{0, 1, 2, -1, 0x80000003, 0xE0000001}) eq(AiEngine.blockedExit(code), false);
     System.out.println("AiCheck 통과");
   }
 }

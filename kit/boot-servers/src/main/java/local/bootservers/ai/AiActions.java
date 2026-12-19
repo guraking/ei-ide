@@ -6,6 +6,7 @@ import com.intellij.notification.NotificationType;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
+import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.PathManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -21,6 +22,7 @@ import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTabsManager;
 import local.bootservers.BootServersBundle;
+import local.bootservers.MoaAi;
 
 import java.io.File;
 import java.io.IOException;
@@ -61,7 +63,7 @@ public final class AiActions {
         @Override
         public void update(AnActionEvent e) {
             Editor editor = e.getData(CommonDataKeys.EDITOR);
-            e.getPresentation().setEnabledAndVisible(e.getProject() != null && editor != null
+            e.getPresentation().setEnabledAndVisible(e.getProject() != null && editor != null && MoaAi.available()
                     && !ConsoleViewUtil.isConsoleViewEditor(editor) && e.getData(CommonDataKeys.VIRTUAL_FILE) != null);
             if (e.getPresentation().isEnabled()) {
                 e.getPresentation().setEnabled(snippet(editor) != null);
@@ -97,6 +99,19 @@ public final class AiActions {
     }
 
     /** 「설명해 줘」. */
+    /** 편집기 · 콘솔 우클릭 「AI」 묶음. AI 를 못 쓰는 PC 에서는 묶음째 숨긴다(빈 묶음이 흐리게 남지 않게). */
+    public static final class Group extends DefaultActionGroup {
+        @Override
+        public void update(AnActionEvent e) {
+            e.getPresentation().setVisible(MoaAi.available());
+        }
+
+        @Override
+        public ActionUpdateThread getActionUpdateThread() {
+            return ActionUpdateThread.BGT;
+        }
+    }
+
     public static final class Explain extends EditorAction {
         @Override
         String instruction(Project project) {
@@ -130,7 +145,7 @@ public final class AiActions {
         @Override
         public void update(AnActionEvent e) {
             Editor editor = consoleEditor(e);
-            e.getPresentation().setVisible(editor != null && e.getProject() != null);
+            e.getPresentation().setVisible(editor != null && e.getProject() != null && MoaAi.available());
             e.getPresentation().setEnabled(editor != null && e.getProject() != null && editor.getSelectionModel().hasSelection());
         }
 
