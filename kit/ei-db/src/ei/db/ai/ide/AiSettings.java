@@ -15,6 +15,8 @@ import org.jetbrains.annotations.Nls;
 
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JPanel;
+import java.awt.FlowLayout;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
@@ -38,6 +40,7 @@ public final class AiSettings {
       folder.addBrowseFolderListener(null, FileChooserDescriptorFactory.createSingleFolderDescriptor());
       hide = new JBCheckBox(EiDbBundle.message("ai.settings.hide"));
       status = new JBLabel();
+      status.setAllowAutoWrapping(true);
       JButton check = new JButton(EiDbBundle.message("ai.settings.check"));
       check.addActionListener(e -> check());
       reset();
@@ -45,9 +48,16 @@ public final class AiSettings {
         .addComponent(hide)
         .addLabeledComponent(EiDbBundle.message("ai.settings.folder"), folder)
         .addComponent(status)
-        .addComponent(check)
+        .addComponent(row(check))
         .addComponentFillVertically(new JBLabel(), 0)
         .getPanel();
+    }
+
+    /** 단추는 제 폭으로(줄 폭으로 늘이지 않는다). */
+    private static JPanel row(JComponent c) {
+      JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+      p.add(c);
+      return p;
     }
 
     @Override
