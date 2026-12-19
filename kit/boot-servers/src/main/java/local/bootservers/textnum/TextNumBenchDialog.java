@@ -121,6 +121,7 @@ public final class TextNumBenchDialog extends DialogWrapper {
     private final Action copyAction = action(BootServersBundle.message("textnum.copy"), this::copyCode);
     private final Action copyTableAction = action(BootServersBundle.message("textnum.copy.table"), this::copyTable);
     private @Nullable JBTable table;
+    private boolean filtering;
     private @Nullable LambdaBench.Run running;
     private @Nullable Runnable afterStop;
     private @Nullable TextNumExamples.Example shownExample;
@@ -296,9 +297,15 @@ public final class TextNumBenchDialog extends DialogWrapper {
                 shown.add(examples.get(i));
             }
         }
-        list.setListData(shown.toArray(new TextNumExamples.Example[0]));
-        if (keep != null && shown.contains(keep)) {
-            list.setSelectedValue(keep, true);
+        // 목록을 바꾸는 동안 선택이 풀렸다 다시 잡혀도 고친 코드를 예제로 덮지 않게 한다
+        filtering = true;
+        try {
+            list.setListData(shown.toArray(new TextNumExamples.Example[0]));
+            if (keep != null && shown.contains(keep)) {
+                list.setSelectedValue(keep, true);
+            }
+        } finally {
+            filtering = false;
         }
     }
 
@@ -426,6 +433,9 @@ public final class TextNumBenchDialog extends DialogWrapper {
 
     /** 예제를 고르면 채우고 바로 돌린다. */
     private void useExample(@Nullable TextNumExamples.Example e) {
+        if (filtering) {
+            return;
+        }
         if (e == null) {
             shownExample = null;
             return;
@@ -470,7 +480,7 @@ public final class TextNumBenchDialog extends DialogWrapper {
             return;
         }
         list.clearSelection();
-        String madeParams = made.params() == null ? params.getText() : made.params().equals(NO_PARAMS) ? "" : made.params();
+        String madeParams = made.params() == null ? params.getText() : made.params().contains(NO_PARAMS) ? "" : made.params();
         fill(madeParams, made.results() == null ? results.getText() : made.results(), made.code(),
                 made.values().isEmpty() ? values.getText() : made.values());
         run();
@@ -487,7 +497,7 @@ public final class TextNumBenchDialog extends DialogWrapper {
         if (answer == null) {
             return;
         }
-        List<String> more = TextNumAiText.moreValues(answer, values.getText());
+        List<String> more = TextNumAiText.moreValues(answer, values.getText(), paramCount());
         if (more.isEmpty()) {
             setStatus(BootServersBundle.message("textnum.ai.values.none"), true);
             return;
@@ -495,6 +505,15 @@ public final class TextNumBenchDialog extends DialogWrapper {
         String text = values.getText().stripTrailing();
         values.setText((text.isEmpty() ? "" : text + "\n") + String.join("\n", more));
         run();
+    }
+
+    /** 입력 파라미터 수. 틀리게 적었으면 1 로 보고(AI 값은 실행할 때 다시 검사된다). */
+    private int paramCount() {
+        try {
+            return TextNumBench.params(params.getText()).size();
+        } catch (IllegalArgumentException e) {
+            return 1;
+        }
     }
 
     /** 풀 스레드에서 돌리고 결과를 창에 놓는다. 돌고 있으면 끊고 끝난 뒤 새 코드로 다시 돌린다. 창을 닫으면 stop() 이 끊는다. */

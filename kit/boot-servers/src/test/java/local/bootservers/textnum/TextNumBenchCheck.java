@@ -74,6 +74,8 @@ public final class TextNumBenchCheck {
 
         check(TextNumBench.params("BigDecimal v, int scale").size() == 2, "파라미터 둘");
         fails(() -> TextNumBench.params("int a, long a"), "파라미터 이름 겹침");
+        fails(() -> TextNumBench.params("String moaRow"), "moa 로 시작하는 파라미터 이름");
+        fails(() -> TextNumBench.values("x".repeat(TextNumBench.MAX_LINE + 1), 1), "너무 긴 입력 값");
         fails(() -> TextNumBench.results("타입"), "예약한 결과 이름");
         fails(() -> TextNumBench.results("moaRow"), "moa 로 시작하는 결과 이름");
         check(TextNumBench.values("\n1\n\n2\n", 1).size() == 2, "빈 줄 건너뜀");
@@ -83,6 +85,7 @@ public final class TextNumBenchCheck {
         check(TextNumBench.literal("a\"b\\u0041\n").equals("\"a\\\"b\\\\u0041\\n\""), "리터럴: " + TextNumBench.literal("a\"b\\u0041\n"));
         check(TextNumBench.primitive("int result = 3;", "result").equals("int"), "기본 타입 선언");
         check(TextNumBench.primitive("Integer result = 3;", "result").isEmpty(), "박싱 타입 선언");
+        check(TextNumBench.primitive("int result;\nresult = 3;", "result").equals("int"), "나중에 넣는 기본 타입 선언");
     }
 
     private static void harness() {
@@ -110,7 +113,11 @@ public final class TextNumBenchCheck {
         check(m != null && m.params().equals("BigDecimal v, int scale") && m.results().equals("result")
                 && m.code().startsWith("BigDecimal result") && m.values().equals("1.25 | 1\nnull | 0"), "AI 코드 답: " + m);
         check(TextNumAiText.made("코드 없음") == null, "코드 없는 답");
-        check(TextNumAiText.moreValues("```text\n1\n2\n\n3\n2\n```", "1\n3").equals(List.of("2")), "겹치지 않는 값만");
+        check(TextNumAiText.moreValues("```text\n1\n2\n\n3\n2\n```", "1\n3", 1).equals(List.of("2")), "겹치지 않는 값만");
+        check(TextNumAiText.moreValues("설명만 있는 답\n4", "", 1).isEmpty(), "코드 블록 없는 답은 버림");
+        check(TextNumAiText.moreValues("```\n1 | 2\n3\n```", "", 2).equals(List.of("1 | 2")), "값 개수 틀린 줄은 버림");
+        TextNumAiText.Made late = TextNumAiText.made("```text\n1\n```\n```java\nString result = v;\n```");
+        check(late != null && late.code().equals("String result = v;") && late.values().equals("1"), "값 블록이 먼저 와도: " + late);
     }
 
     private static void runs(Path java) throws Exception {
@@ -133,7 +140,8 @@ public final class TextNumBenchCheck {
         o = TextNumBench.run(new LambdaBench.Run(), java, "String v", "parts", "String[] parts = v.split(\",\");\nSystem.out.println(parts.length);",
                 "\"a,,b,\"\n\"\"\nnull");
         check(o.rows().get(0).cells().equals(List.of("\"a,,b,\"", "[\"a\", \"\", \"b\"]", "String[]")), "split 배열: " + o.rows().get(0));
-        check(o.rows().get(2).error() && o.rows().get(2).cells().get(1).startsWith("NullPointerException"), "null split: " + o.rows().get(2));
+        check(o.rows().get(2).error() && o.rows().get(2).cells().get(1).startsWith("NullPointerException")
+                && o.rows().get(2).cells().get(1).endsWith("(코드 1줄)") && !o.rows().get(2).cells().get(1).contains("<local"), "null split: " + o.rows().get(2));
         check(o.output().equals("3\n1\n"), "출력: " + o.output());
 
         o = TextNumBench.run(new LambdaBench.Run(), java, "String v", "result", "String result = v\nint x = 1;", "1");
@@ -145,6 +153,10 @@ public final class TextNumBenchCheck {
 
         o = TextNumBench.run(new LambdaBench.Run(), java, "char c, boolean b", "result", "String result = c + \":\" + b;", "가 | true\nab | true\nx | yes");
         check(!o.rows().get(0).error() && o.rows().get(1).error() && o.rows().get(2).error(), "char · boolean 입력: " + o.rows());
+
+        o = TextNumBench.run(new LambdaBench.Run(), java, "String v", "same", "boolean same = v == \"Y\";", "Y\n\"<local3>\"");
+        check(o.rows().get(0).cells().get(1).equals("false"), "입력 문자열은 리터럴과 다른 객체: " + o.rows().get(0));
+        check(o.rows().get(1).cells().get(0).equals("\"<local3>\""), "예외 아닌 줄은 그대로: " + o.rows().get(1));
     }
 
     private static void examples(Path java, int only) throws Exception {

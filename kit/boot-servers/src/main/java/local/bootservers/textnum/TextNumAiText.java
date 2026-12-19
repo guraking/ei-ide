@@ -79,7 +79,7 @@ public final class TextNumAiText {
             String body = fence.group(2).strip();
             if (code == null && (lang.equalsIgnoreCase(JAVA) || lang.isEmpty()) && !body.isEmpty()) {
                 code = body;
-            } else if (code != null && values.isEmpty()) {
+            } else if (values.isEmpty()) {
                 values = body;
             }
         }
@@ -89,18 +89,22 @@ public final class TextNumAiText {
         return new Made(line(PARAMS_LINE, text), line(RESULTS_LINE, text), code, values);
     }
 
-    /** 테스트 값 추가 답에서 이미 있는 값과 겹치지 않는 줄만. */
-    public static List<String> moreValues(String answer, String existing) {
+    /** 테스트 값 추가 답의 코드 블록에서 이미 있는 값과 겹치지 않고 값 개수가 파라미터 수와 맞는 줄만. 블록이 없으면 빈 목록. */
+    public static List<String> moreValues(String answer, String existing, int paramCount) {
         List<String> out = new ArrayList<>();
         if (answer == null) {
             return out;
         }
         String text = THINK.matcher(answer).replaceAll("");
         Matcher fence = FENCE.matcher(text);
-        String body = fence.find() ? fence.group(2) : text;
+        if (!fence.find()) {
+            return out;
+        }
+        String body = fence.group(2);
         List<String> have = List.of(existing.replace("\r\n", "\n").split("\n"));
         for (String line : body.replace("\r\n", "\n").split("\n")) {
-            if (!line.isBlank() && !have.contains(line) && !out.contains(line)) {
+            int count = paramCount <= 1 ? 1 : line.split(Pattern.quote(TextNumBench.VALUE_SEPARATOR), -1).length;
+            if (!line.isBlank() && count == Math.max(paramCount, 1) && !have.contains(line) && !out.contains(line)) {
                 out.add(line);
             }
         }

@@ -39,6 +39,8 @@ public final class TextNumBench {
     public static final String DEFAULT_RESULTS = "result";
     /** 결과 테이블은 helpers 의 show 가 이만큼까지만 낸다. */
     public static final int MAX_VALUES = 500;
+    /** 자바 문자열 리터럴 한도(약 65,535 바이트)보다 넉넉히 작게. */
+    static final int MAX_LINE = 10_000;
     /** 입력 파라미터 타입: 작업대가 입력 값 문자열을 바꿀 수 있는 것만. */
     static final Map<String, String> TYPES = Map.ofEntries(
             Map.entry("String", "String"), Map.entry("int", "Integer"), Map.entry("Integer", "Integer"),
@@ -65,7 +67,10 @@ public final class TextNumBench {
     }
 
     /** 엮은 코드. codeStart 는 준비 영역 안 코드 첫 줄(1부터), codeLines 는 코드 줄 수. */
-    record Harness(String prep, int codeStart, int codeLines) {
+    record Harness(String prep, int codeStart, int codeLines, LambdaBench.Source source) {
+        Harness(String prep, int codeStart, int codeLines) {
+            this(prep, codeStart, codeLines, LambdaBench.source(IMPORTS, helpers(), prep, "", ""));
+        }
     }
 
     private TextNumBench() {
@@ -83,6 +88,9 @@ public final class TextNumBench {
             if (words.length != 2 || !TYPES.containsKey(words[0]) || !NAME.matcher(words[1]).matches()) {
                 throw new IllegalArgumentException("입력 파라미터는 「타입 이름」 을 쉼표로 나눠 씁니다. 예: Long v, int scale. 쓸 수 있는 타입: "
                         + String.join(" · ", new java.util.TreeSet<>(TYPES.keySet())) + " — 틀린 곳: " + part.strip());
+            }
+            if (words[1].startsWith("moa")) {
+                throw new IllegalArgumentException("moa 로 시작하는 이름은 작업대가 씁니다: " + words[1]);
             }
             if (!names.add(words[1])) {
                 throw new IllegalArgumentException("입력 파라미터 이름이 겹칩니다: " + words[1]);
@@ -121,6 +129,9 @@ public final class TextNumBench {
                 continue;
             }
             int count = paramCount == 1 ? 1 : lines[i].split(Pattern.quote(VALUE_SEPARATOR), -1).length;
+            if (lines[i].length() > MAX_LINE) {
+                throw new IllegalArgumentException((i + 1) + "줄: 입력 값 한 줄은 " + MAX_LINE + "자까지입니다.");
+            }
             if (count != paramCount) {
                 throw new IllegalArgumentException((i + 1) + "줄: 입력 값이 " + count + "개입니다. 파라미터 " + paramCount
                         + "개를 「" + VALUE_SEPARATOR.strip() + "」 로 나눠 씁니다: " + lines[i]);
@@ -201,7 +212,7 @@ public final class TextNumBench {
 
     /** 코드가 결과 변수를 기본 타입(int 등)으로 선언했으면 그 타입 이름. 아니면 빈 문자열(값의 클래스로 보인다). */
     static String primitive(String code, String name) {
-        Matcher m = Pattern.compile("\\b(int|long|double|float|short|byte|char|boolean)\\s+" + Pattern.quote(name) + "\\s*=").matcher(code);
+        Matcher m = Pattern.compile("\\b(int|long|double|float|short|byte|char|boolean)\\s+" + Pattern.quote(name) + "\\s*[=;]").matcher(code);
         return m.find() ? m.group(1) : "";
     }
 
@@ -254,14 +265,15 @@ public final class TextNumBench {
                     }
                 }
                 for (List<String> row : e.rows()) {
+                    boolean error = errorAt >= 0 && errorAt < row.size() && !row.get(errorAt).isEmpty();
                     List<String> cells = new ArrayList<>();
                     for (int i = 0; i < row.size(); i++) {
                         if (i != errorAt) {
                             // 소스 실행은 지역 변수 이름 없이 컴파일돼 NullPointerException 메시지에 「<local7>」 처럼 나온다
-                            cells.add(LOCAL_NAME.matcher(row.get(i)).replaceAll("변수"));
+                            cells.add(error ? codeLines(h.source().map(LOCAL_NAME.matcher(row.get(i)).replaceAll("변수")), h) : row.get(i));
                         }
                     }
-                    rows.add(new Row(cells, errorAt >= 0 && errorAt < row.size() && !row.get(errorAt).isEmpty()));
+                    rows.add(new Row(cells, error));
                 }
                 continue;
             }

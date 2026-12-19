@@ -44,7 +44,7 @@ if (userName != null && !userName.isBlank()) {
 ""
 null
 ### 영문 이름 단어마다 첫 문자만 (split)
-> 공백으로 나눈 단어마다 첫 문자만 남깁니다. John Smith → J*** S****. 공백이 두 칸 이상이어도 \s+ 로 나눠 빈 단어가 생기지 않습니다.
+> 공백으로 나눈 단어마다 첫 문자만 남깁니다. John Smith → J*** S****. 공백이 두 개 이상이어도 \s+ 로 나눠 빈 단어가 생기지 않습니다.
 @입력 String userName
 --- 코드
 String result = userName;
@@ -66,7 +66,7 @@ A
 ""
 null
 ### 이모지 섞인 이름 (codePoints)
-> substring 은 char 단위라 이모지 같은 서로게이트 문자를 반으로 자르면 깨진 문자(?)가 나옵니다. codePoints 로 나누면 홍😀동 → 홍*동 처럼 문자 하나씩 셉니다. char 기준 byChar 는 홍😀동 → 홍**동(이모지를 두 자로 셈), 😀길😀 → ?***? 처럼 깨집니다. null 은 NullPointerException 입니다.
+> substring 은 char 단위라 이모지 같은 서로게이트 문자를 반으로 자르면 깨진 문자(?)가 나옵니다. codePoints 로 나누면 홍😀동 → 홍*동 처럼 문자 하나씩 셉니다. char 기준 byChar 는 홍😀동 → 홍**동(이모지를 char 두 개로 카운트), 😀길😀 → ?***? 처럼 깨집니다. null 은 NullPointerException 입니다.
 @입력 String userName
 @결과 byChar, byCodePoint
 --- 코드

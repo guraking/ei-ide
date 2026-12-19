@@ -11,7 +11,8 @@
         }
         switch (type) {
             case "String":
-                return text;
+                // 화면 · DB 에서 온 값처럼 리터럴과 다른 객체로 준다(== 비교가 실무와 같게 나오게)
+                return new String(text);
             case "int": case "Integer":
                 return Integer.valueOf(text);
             case "long": case "Long":
@@ -130,6 +131,12 @@
     /** 예외가 난 줄: 첫 결과 칸에 예외 이름과 메시지, 나머지 칸은 비운다. */
     static void moaFail(Map<String, Object> row, String[] columns, String prefix, Throwable e) {
         String message = e.getMessage() == null ? "" : ": " + e.getMessage();
+        for (StackTraceElement f : e.getStackTrace()) {
+            if (f.getClassName().startsWith("MoaLambda") && f.getMethodName().equals("main") && f.getLineNumber() > 0) {
+                message += " (MoaLambda.java:" + f.getLineNumber() + ")";
+                break;
+            }
+        }
         for (int i = 0; i < columns.length; i++) {
             row.put(columns[i], i == 0 ? prefix + e.getClass().getSimpleName() + message : "");
         }
