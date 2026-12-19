@@ -1,0 +1,1608 @@
+package local.bootservers.excel;
+
+import local.bootservers.excel.ExcelSpec.Col;
+import local.bootservers.excel.ExcelSpec.ColType;
+import local.bootservers.excel.ExcelSpec.Format;
+import local.bootservers.excel.ExcelSpec.Result;
+import local.bootservers.excel.ExcelSpec.Sheet;
+import local.bootservers.excel.ExcelSpec.Spec;
+import local.bootservers.excel.ExcelSpec.Width;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+
+/**
+ * 엑셀 작업대 「만들기」: 옵션으로 Apache POI 5 코드를 만든다(IntelliJ 클래스 없음).
+ * 고른 옵션에 필요한 코드만 넣는다. 모양이 틀리면 IllegalArgumentException(화면에 그대로 보일 문장).
+ */
+public final class ExcelGen {
+
+    /** 만든 파일 하나. */
+    public record GenFile(String name, String text) {
+    }
+
+    private static final Pattern IDENT = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
+    private static final String SERVLET = "jakarta.servlet.http.HttpServletResponse";
+    private static final String XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final String CSV_TYPE = "text/csv; charset=UTF-8";
+    private static final int MAX_WIDTH_CHARS = 60;
+    private static final String I1 = "    ";
+    private static final String I2 = I1 + I1;
+    private static final String I3 = I2 + I1;
+    private static final String I4 = I3 + I1;
+    private static final String I5 = I4 + I1;
+
+    private ExcelGen() {
+    }
+
+    public static List<GenFile> generate(Spec spec) {
+        check(spec);
+        List<GenFile> out = new ArrayList<>();
+        String base = spec.sheets().get(0).dto();
+        if (spec.download()) {
+            out.add(new GenFile(base + "Excel.java", download(spec, base + "Excel")));
+            if (spec.controller()) {
+                out.add(new GenFile(base + "ExcelController.java", downloadController(spec, base)));
+            }
+        } else {
+            out.add(new GenFile(base + "Upload.java", upload(spec, base + "Upload")));
+            if (spec.controller()) {
+                out.add(new GenFile(base + "UploadController.java", uploadController(spec, base)));
+            }
+        }
+        if (spec.dto()) {
+            for (Sheet s : spec.sheets()) {
+                out.add(new GenFile(s.dto() + ".java", dto(s)));
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- 확인
+
+    private static void check(Spec spec) {
+        if (spec.sheets().isEmpty()) {
+            throw new IllegalArgumentException("시트를 하나 이상 추가하세요.");
+        }
+        Set<String> dtos = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        for (Sheet s : spec.sheets()) {
+            if (!IDENT.matcher(s.dto()).matches() || !Character.isUpperCase(s.dto().charAt(0))) {
+                throw new IllegalArgumentException("DTO 클래스 이름이 자바 클래스 이름이 아닙니다: 「" + s.dto() + "」 (예: Part)");
+            }
+            if (!dtos.add(s.dto())) {
+                throw new IllegalArgumentException("시트마다 DTO 클래스 이름이 달라야 합니다: " + s.dto());
+            }
+            if (s.name().isBlank()) {
+                throw new IllegalArgumentException("시트 이름이 비었습니다: " + s.dto());
+            }
+            if (!names.add(s.name().strip().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("시트 이름이 겹칩니다: " + s.name());
+            }
+            if (s.cols().isEmpty()) {
+                throw new IllegalArgumentException("「" + s.name() + "」 시트에 컬럼이 없습니다.");
+            }
+            Set<String> fields = new HashSet<>();
+            for (Col c : s.cols()) {
+                if (!IDENT.matcher(c.field()).matches() || !Character.isLowerCase(c.field().charAt(0))) {
+                    throw new IllegalArgumentException("「" + s.name() + "」 필드 이름이 자바 필드 이름이 아닙니다: 「" + c.field() + "」 (예: partNo)");
+                }
+                if (!fields.add(c.field())) {
+                    throw new IllegalArgumentException("「" + s.name() + "」 필드 이름이 겹칩니다: " + c.field());
+                }
+                if (c.header().isBlank()) {
+                    throw new IllegalArgumentException("「" + s.name() + "」 " + c.field() + " 의 헤더명이 비었습니다.");
+                }
+                if (c.maxBytes() < 0) {
+                    throw new IllegalArgumentException("「" + s.name() + "」 " + c.field() + " 의 최대 바이트는 0 이상이어야 합니다.");
+                }
+            }
+        }
+        if (spec.download()) {
+            ExcelSpec.Download d = spec.down();
+            if (d.format() == Format.CSV && spec.sheets().size() > 1) {
+                throw new IllegalArgumentException("CSV 는 시트를 하나만 만들 수 있습니다. 시트가 여러 개면 XSSF · SXSSF 를 고르세요.");
+            }
+            if (!d.splitField().isBlank()) {
+                if (spec.sheets().size() > 1) {
+                    throw new IllegalArgumentException("「값마다 시트 나누기」 는 시트가 하나일 때만 됩니다.");
+                }
+                if (find(spec.sheets().get(0), d.splitField()) == null) {
+                    throw new IllegalArgumentException("시트를 나눌 필드가 컬럼에 없습니다: " + d.splitField());
+                }
+            }
+            if (d.fileName().isBlank()) {
+                throw new IllegalArgumentException("파일 이름이 비었습니다.");
+            }
+            if (d.format() == Format.SXSSF && d.window() < 1) {
+                throw new IllegalArgumentException("SXSSF 메모리 행 수는 1 이상이어야 합니다.");
+            }
+        } else {
+            ExcelSpec.Upload u = spec.up();
+            if (u.headerRow() < 1) {
+                throw new IllegalArgumentException("헤더 행 번호는 1 이상이어야 합니다.");
+            }
+            if (u.maxRows() < 0 || u.maxErrors() < 0 || u.maxFileMb() < 0) {
+                throw new IllegalArgumentException("최대 행 수 · 최대 에러 수 · 최대 파일 크기는 0(제한 없음) 이상이어야 합니다.");
+            }
+        }
+    }
+
+    private static Col find(Sheet s, String field) {
+        for (Col c : s.cols()) {
+            if (c.field().equals(field.strip())) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- 이름
+
+    static String cap(String s) {
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    static String lower(String s) {
+        return Character.toLowerCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** PartItem → PART_ITEM */
+    static String constant(String camel) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < camel.length(); i++) {
+            char ch = camel.charAt(i);
+            if (Character.isUpperCase(ch) && i > 0 && !Character.isUpperCase(camel.charAt(i - 1))) {
+                b.append('_');
+            }
+            b.append(Character.toUpperCase(ch));
+        }
+        return b.toString();
+    }
+
+    private static String list(Sheet s) {
+        return lower(s.dto()) + "List";
+    }
+
+    private static String headers(Sheet s) {
+        return constant(s.dto()) + "_HEADERS";
+    }
+
+    private static String getter(Col c) {
+        return "get" + cap(c.field()) + "()";
+    }
+
+    static String quote(String s) {
+        StringBuilder b = new StringBuilder("\"");
+        for (char ch : s.toCharArray()) {
+            switch (ch) {
+                case '"' -> b.append("\\\"");
+                case '\\' -> b.append("\\\\");
+                case '\n' -> b.append("\\n");
+                case '\r' -> b.append("\\r");
+                case '\t' -> b.append("\\t");
+                default -> b.append(ch);
+            }
+        }
+        return b.append('"').toString();
+    }
+
+    /** 0 → A, 26 → AA */
+    static String column(int index) {
+        StringBuilder b = new StringBuilder();
+        for (int n = index + 1; n > 0; n = (n - 1) / 26) {
+            b.insert(0, (char) ('A' + (n - 1) % 26));
+        }
+        return b.toString();
+    }
+
+    private static boolean twoRow(Sheet s) {
+        for (Col c : s.cols()) {
+            if (!c.group().isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<ColType> types(Spec spec) {
+        Set<ColType> out = new TreeSet<>();
+        for (Sheet s : spec.sheets()) {
+            for (Col c : s.cols()) {
+                out.add(c.type());
+            }
+        }
+        return out;
+    }
+
+    private static String headerArray(Sheet s, String name, boolean groups) {
+        StringBuilder b = new StringBuilder(I1 + "private static final String[] " + name + " = {");
+        for (int i = 0; i < s.cols().size(); i++) {
+            Col c = s.cols().get(i);
+            b.append(i == 0 ? "" : ", ").append(quote(groups && !c.group().isBlank() ? c.group().strip() : c.header().strip()));
+        }
+        return b.append("};\n").toString();
+    }
+
+    private static String file(Set<String> imports, String body) {
+        StringBuilder b = new StringBuilder();
+        for (String i : imports) {
+            b.append("import ").append(i).append(";\n");
+        }
+        return b.append('\n').append(body).toString();
+    }
+
+    // ---------------------------------------------------------------- 다운로드
+
+    private static String download(Spec spec, String cls) {
+        ExcelSpec.Download d = spec.down();
+        Set<String> im = new TreeSet<>();
+        StringBuilder b = new StringBuilder();
+        boolean csv = d.format() == Format.CSV;
+        String ext = csv ? ".csv" : ".xlsx";
+        im.add("java.io.IOException");
+        im.add("java.io.OutputStream");
+        im.add("java.util.List");
+
+        b.append("public class ").append(cls).append(" {\n\n");
+        b.append(I1).append("private static final String FILE_NAME = ").append(quote(d.fileName().strip() + ext)).append(";\n");
+        b.append(I1).append("private static final String CONTENT_TYPE = ").append(quote(csv ? CSV_TYPE : XLSX_TYPE)).append(";\n");
+        if (d.format() == Format.SXSSF) {
+            b.append(I1).append("private static final int WINDOW_ROWS = ").append(d.window()).append(";\n");
+        }
+        if (!csv && d.width() == Width.CHARS) {
+            b.append(I1).append("private static final int MAX_WIDTH_CHARS = ").append(MAX_WIDTH_CHARS).append(";\n");
+        }
+        if (!csv) {
+            b.append(I1).append("private static final int MAX_SHEET_NAME = 31;\n");
+        }
+        if (!csv && !d.splitField().isBlank()) {
+            b.append(I1).append("private static final String EMPTY_SHEET = \"(없음)\";\n");
+        }
+        if (!csv && d.overflow()) {
+            im.add("org.apache.poi.ss.SpreadsheetVersion");
+            b.append(I1).append("private static final int MAX_SHEET_ROWS = SpreadsheetVersion.EXCEL2007.getMaxRows();\n");
+        }
+        for (Sheet s : spec.sheets()) {
+            b.append(headerArray(s, headers(s), false));
+            if (!csv && twoRow(s)) {
+                b.append(headerArray(s, constant(s.dto()) + "_GROUPS", true));
+            }
+        }
+        b.append('\n');
+
+        String params = params(spec);
+        String args = args(spec);
+        switch (d.output()) {
+            case RESPONSE -> {
+                im.add(SERVLET);
+                im.add("java.net.URLEncoder");
+                im.add("java.nio.charset.StandardCharsets");
+                b.append(I1).append("public static void download(HttpServletResponse response, ").append(params).append(") throws IOException {\n");
+                b.append(I2).append("String encoded = URLEncoder.encode(FILE_NAME, StandardCharsets.UTF_8).replace(\"+\", \"%20\");\n");
+                b.append(I2).append("response.setContentType(CONTENT_TYPE);\n");
+                b.append(I2).append("response.setHeader(\"Content-Disposition\", \"attachment; filename*=UTF-8''\" + encoded);\n");
+                b.append(I2).append("write(response.getOutputStream(), ").append(args).append(");\n");
+                b.append(I1).append("}\n\n");
+            }
+            case RESPONSE_ENTITY -> {
+                im.add("java.io.ByteArrayOutputStream");
+                im.add("java.nio.charset.StandardCharsets");
+                im.add("org.springframework.http.ContentDisposition");
+                im.add("org.springframework.http.HttpHeaders");
+                im.add("org.springframework.http.MediaType");
+                im.add("org.springframework.http.ResponseEntity");
+                b.append(I1).append("public static ResponseEntity<byte[]> download(").append(params).append(") throws IOException {\n");
+                b.append(I2).append("ByteArrayOutputStream out = new ByteArrayOutputStream();\n");
+                b.append(I2).append("write(out, ").append(args).append(");\n");
+                b.append(I2).append("ContentDisposition disposition = ContentDisposition.attachment().filename(FILE_NAME, StandardCharsets.UTF_8).build();\n");
+                b.append(I2).append("return ResponseEntity.ok()\n");
+                b.append(I4).append(".header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())\n");
+                b.append(I4).append(".contentType(MediaType.parseMediaType(CONTENT_TYPE))\n");
+                b.append(I4).append(".body(out.toByteArray());\n");
+                b.append(I1).append("}\n\n");
+            }
+            case FILE -> {
+                im.add("java.nio.file.Files");
+                im.add("java.nio.file.Path");
+                b.append(I1).append("public static Path save(Path folder, ").append(params).append(") throws IOException {\n");
+                b.append(I2).append("Files.createDirectories(folder);\n");
+                b.append(I2).append("Path file = folder.resolve(FILE_NAME);\n");
+                b.append(I2).append("try (OutputStream out = Files.newOutputStream(file)) {\n");
+                b.append(I3).append("write(out, ").append(args).append(");\n");
+                b.append(I2).append("}\n");
+                b.append(I2).append("return file;\n");
+                b.append(I1).append("}\n\n");
+            }
+        }
+        if (csv) {
+            csvBody(spec.sheets().get(0), b, im);
+        } else {
+            xlsxBody(spec, b, im);
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    private static String params(Spec spec) {
+        StringBuilder b = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            b.append(b.isEmpty() ? "" : ", ").append("List<").append(s.dto()).append("> ").append(list(s));
+        }
+        return b.toString();
+    }
+
+    private static String args(Spec spec) {
+        StringBuilder b = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            b.append(b.isEmpty() ? "" : ", ").append(list(s));
+        }
+        return b.toString();
+    }
+
+    private static void csvBody(Sheet s, StringBuilder b, Set<String> im) {
+        im.add("java.io.BufferedWriter");
+        im.add("java.io.OutputStreamWriter");
+        im.add("java.io.Writer");
+        im.add("java.nio.charset.StandardCharsets");
+        for (Col c : s.cols()) {
+            if (c.type() == ColType.DATETIME) {
+                im.add("java.time.format.DateTimeFormatter");
+                b.append(I1).append("private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm:ss\");\n\n");
+                break;
+            }
+        }
+        b.append(I1).append("public static void write(OutputStream out, List<").append(s.dto()).append("> ").append(list(s)).append(") throws IOException {\n");
+        b.append(I2).append("Writer writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));\n");
+        b.append(I2).append("writer.write('\\uFEFF');\n");
+        b.append(I2).append("line(writer, ").append(headers(s)).append(");\n");
+        b.append(I2).append("for (").append(s.dto()).append(" row : ").append(list(s)).append(") {\n");
+        b.append(I3).append("line(writer, new String[]{\n");
+        for (int i = 0; i < s.cols().size(); i++) {
+            Col c = s.cols().get(i);
+            String v = "row." + getter(c);
+            String text = switch (c.type()) {
+                case STRING, YN -> v;
+                case MONEY, DECIMAL, PERCENT -> v + " == null ? null : " + v + ".toPlainString()";
+                case DATETIME -> v + " == null ? null : " + v + ".format(DATE_TIME)";
+                default -> v + " == null ? null : " + v + ".toString()";
+            };
+            b.append(I5).append(text).append(i + 1 < s.cols().size() ? "," : "").append('\n');
+        }
+        b.append(I3).append("});\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("writer.flush();\n");
+        b.append(I1).append("}\n\n");
+        b.append(I1).append("private static void line(Writer writer, String[] values) throws IOException {\n");
+        b.append(I2).append("for (int i = 0; i < values.length; i++) {\n");
+        b.append(I3).append("if (i > 0) {\n");
+        b.append(I4).append("writer.write(',');\n");
+        b.append(I3).append("}\n");
+        b.append(I3).append("writer.write(field(values[i]));\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("writer.write(\"\\r\\n\");\n");
+        b.append(I1).append("}\n\n");
+        b.append(I1).append("/** 엑셀이 수식으로 읽는 =, +, -, @ 로 시작하는 값은 앞에 ' 를 붙인다. 쉼표 · 따옴표 · 줄바꿈이 있으면 따옴표로 감싼다. */\n");
+        b.append(I1).append("private static String field(String value) {\n");
+        b.append(I2).append("if (value == null || value.isEmpty()) {\n");
+        b.append(I3).append("return \"\";\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("String text = \"=+-@\".indexOf(value.charAt(0)) >= 0 ? \"'\" + value : value;\n");
+        b.append(I2).append("if (text.contains(\",\") || text.contains(\"\\\"\") || text.contains(\"\\n\") || text.contains(\"\\r\")) {\n");
+        b.append(I3).append("return \"\\\"\" + text.replace(\"\\\"\", \"\\\"\\\"\") + \"\\\"\";\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("return text;\n");
+        b.append(I1).append("}\n");
+    }
+
+    private static void xlsxBody(Spec spec, StringBuilder b, Set<String> im) {
+        ExcelSpec.Download d = spec.down();
+        boolean sx = d.format() == Format.SXSSF;
+        boolean widths = d.width() == Width.CHARS;
+        im.add("org.apache.poi.ss.usermodel.Cell");
+        im.add("org.apache.poi.ss.usermodel.CellStyle");
+        im.add("org.apache.poi.ss.usermodel.Row");
+        im.add("org.apache.poi.ss.usermodel.Workbook");
+        im.add("org.apache.poi.ss.util.WorkbookUtil");
+        im.add(sx ? "org.apache.poi.xssf.streaming.SXSSFWorkbook" : "org.apache.poi.xssf.usermodel.XSSFWorkbook");
+
+        // write
+        b.append(I1).append("public static void write(OutputStream out, ").append(params(spec)).append(") throws IOException {\n");
+        if (sx) {
+            b.append(I2).append("try (SXSSFWorkbook wb = new SXSSFWorkbook(WINDOW_ROWS)) {\n");
+            b.append(I3).append("try {\n");
+        } else {
+            b.append(I2).append("try (XSSFWorkbook wb = new XSSFWorkbook()) {\n");
+        }
+        String in = sx ? I4 : I3;
+        b.append(in).append("Styles styles = new Styles(wb);\n");
+        if (!d.splitField().isBlank()) {
+            Sheet s = spec.sheets().get(0);
+            Col key = find(s, d.splitField());
+            im.add("java.util.ArrayList");
+            im.add("java.util.LinkedHashMap");
+            im.add("java.util.Map");
+            b.append(in).append("Map<String, List<").append(s.dto()).append(">> bySheet = new LinkedHashMap<>();\n");
+            b.append(in).append("for (").append(s.dto()).append(" row : ").append(list(s)).append(") {\n");
+            b.append(in).append(I1).append("String key = row.").append(getter(key)).append(" == null ? EMPTY_SHEET : String.valueOf(row.").append(getter(key)).append(");\n");
+            b.append(in).append(I1).append("bySheet.computeIfAbsent(key, k -> new ArrayList<>()).add(row);\n");
+            b.append(in).append("}\n");
+            b.append(in).append("if (bySheet.isEmpty()) {\n");
+            b.append(in).append(I1).append(sheetCall(d, s)).append("(wb, styles, ").append(quote(s.name().strip())).append(", ").append(list(s)).append(");\n");
+            b.append(in).append("}\n");
+            b.append(in).append("for (Map.Entry<String, List<").append(s.dto()).append(">> e : bySheet.entrySet()) {\n");
+            b.append(in).append(I1).append(sheetCall(d, s)).append("(wb, styles, e.getKey(), e.getValue());\n");
+            b.append(in).append("}\n");
+        } else {
+            for (Sheet s : spec.sheets()) {
+                b.append(in).append(sheetCall(d, s)).append("(wb, styles, ").append(quote(s.name().strip())).append(", ").append(list(s)).append(");\n");
+            }
+        }
+        b.append(in).append("wb.write(out);\n");
+        if (sx) {
+            b.append(I3).append("} finally {\n");
+            b.append(I4).append("wb.dispose();\n");
+            b.append(I3).append("}\n");
+        }
+        b.append(I2).append("}\n");
+        b.append(I1).append("}\n\n");
+
+        for (Sheet s : spec.sheets()) {
+            if (d.overflow()) {
+                overflow(s, d, b);
+            }
+            sheet(s, d, b, im);
+        }
+        cellHelpers(spec, widths, b, im);
+        safeName(b);
+        styles(spec, b, im);
+    }
+
+    private static String sheetCall(ExcelSpec.Download d, Sheet s) {
+        return "write" + s.dto() + (d.overflow() ? "Sheets" : "Sheet");
+    }
+
+    private static int headerRows(Sheet s) {
+        return twoRow(s) ? 2 : 1;
+    }
+
+    private static void overflow(Sheet s, ExcelSpec.Download d, StringBuilder b) {
+        int reserved = headerRows(s) + (d.sumRow() && hasNumber(s) ? 1 : 0);
+        b.append(I1).append("/** 한 시트 최대 행 수를 넘으면 「이름_2」 · 「이름_3」 시트로 이어 쓴다. */\n");
+        b.append(I1).append("private static void write").append(s.dto()).append("Sheets(Workbook wb, Styles styles, String sheetName, List<")
+                .append(s.dto()).append("> rows) {\n");
+        b.append(I2).append("int perSheet = MAX_SHEET_ROWS - ").append(reserved).append(";\n");
+        b.append(I2).append("int no = 1;\n");
+        b.append(I2).append("int from = 0;\n");
+        b.append(I2).append("do {\n");
+        b.append(I3).append("int to = Math.min(rows.size(), from + perSheet);\n");
+        b.append(I3).append("write").append(s.dto()).append("Sheet(wb, styles, no == 1 ? sheetName : sheetName + \"_\" + no, rows.subList(from, to));\n");
+        b.append(I3).append("from = to;\n");
+        b.append(I3).append("no++;\n");
+        b.append(I2).append("} while (from < rows.size());\n");
+        b.append(I1).append("}\n\n");
+    }
+
+    private static boolean hasNumber(Sheet s) {
+        for (Col c : s.cols()) {
+            if (c.type().numeric()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void sheet(Sheet s, ExcelSpec.Download d, StringBuilder b, Set<String> im) {
+        boolean sx = d.format() == Format.SXSSF;
+        boolean widths = d.width() == Width.CHARS;
+        int hr = headerRows(s);
+        String h = headers(s);
+        b.append(I1).append("private static void write").append(s.dto()).append("Sheet(Workbook wb, Styles styles, String sheetName, List<")
+                .append(s.dto()).append("> rows) {\n");
+        im.add("org.apache.poi.ss.usermodel.Sheet");
+        b.append(I2).append("Sheet sheet = wb.createSheet(safeSheetName(wb, sheetName));\n");
+        if (sx && d.width() == Width.AUTO) {
+            im.add("org.apache.poi.xssf.streaming.SXSSFSheet");
+            b.append(I2).append("((SXSSFSheet) sheet).trackAllColumnsForAutoSizing();\n");
+        }
+        if (hr == 2) {
+            im.add("org.apache.poi.ss.util.CellRangeAddress");
+            String g = constant(s.dto()) + "_GROUPS";
+            b.append(I2).append("Row groupRow = sheet.createRow(0);\n");
+            b.append(I2).append("Row headerRow = sheet.createRow(1);\n");
+            b.append(I2).append("for (int c = 0; c < ").append(h).append(".length; c++) {\n");
+            b.append(I3).append("Cell top = groupRow.createCell(c);\n");
+            b.append(I3).append("top.setCellValue(").append(g).append("[c]);\n");
+            b.append(I3).append("top.setCellStyle(styles.header);\n");
+            b.append(I3).append("Cell cell = headerRow.createCell(c);\n");
+            b.append(I3).append("cell.setCellValue(").append(h).append("[c]);\n");
+            b.append(I3).append("cell.setCellStyle(styles.header);\n");
+            b.append(I2).append("}\n");
+            List<Col> cols = s.cols();
+            for (int i = 0; i < cols.size(); ) {
+                String group = cols.get(i).group().strip();
+                if (group.isEmpty()) {
+                    b.append(I2).append("sheet.addMergedRegion(new CellRangeAddress(0, 1, ").append(i).append(", ").append(i).append("));\n");
+                    i++;
+                    continue;
+                }
+                int end = i;
+                while (end + 1 < cols.size() && cols.get(end + 1).group().strip().equals(group)) {
+                    end++;
+                }
+                if (end > i) {
+                    b.append(I2).append("sheet.addMergedRegion(new CellRangeAddress(0, 0, ").append(i).append(", ").append(end).append("));\n");
+                }
+                i = end + 1;
+            }
+        } else {
+            b.append(I2).append("Row headerRow = sheet.createRow(0);\n");
+            b.append(I2).append("for (int c = 0; c < ").append(h).append(".length; c++) {\n");
+            b.append(I3).append("Cell cell = headerRow.createCell(c);\n");
+            b.append(I3).append("cell.setCellValue(").append(h).append("[c]);\n");
+            b.append(I3).append("cell.setCellStyle(styles.header);\n");
+            b.append(I2).append("}\n");
+        }
+        if (widths) {
+            b.append(I2).append("int[] widths = new int[").append(h).append(".length];\n");
+            b.append(I2).append("for (int c = 0; c < ").append(h).append(".length; c++) {\n");
+            b.append(I3).append("widths[c] = displayWidth(").append(h).append("[c]);\n");
+            b.append(I2).append("}\n");
+        }
+        String w = widths ? ", widths" : "";
+        List<Integer> merges = new ArrayList<>();
+        for (int i = 0; i < s.cols().size(); i++) {
+            if (s.cols().get(i).merge()) {
+                merges.add(i);
+                b.append(I2).append("String prev").append(i).append(" = null;\n");
+                b.append(I2).append("int start").append(i).append(" = ").append(hr).append(";\n");
+            }
+        }
+        if (!merges.isEmpty()) {
+            im.add("java.util.Objects");
+            im.add("org.apache.poi.ss.util.CellRangeAddress");
+        }
+        b.append(I2).append("int r = ").append(hr).append(";\n");
+        b.append(I2).append("for (").append(s.dto()).append(" row : rows) {\n");
+        for (int i : merges) {
+            Col c = s.cols().get(i);
+            b.append(I3).append("String key").append(i).append(" = Objects.toString(row.").append(getter(c)).append(", \"\");\n");
+            b.append(I3).append("if (r > ").append(hr).append(" && !key").append(i).append(".equals(prev").append(i).append(")) {\n");
+            b.append(I4).append("merge(sheet, start").append(i).append(", r - 1, ").append(i).append(");\n");
+            b.append(I4).append("start").append(i).append(" = r;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("prev").append(i).append(" = key").append(i).append(";\n");
+        }
+        b.append(I3).append("Row line = sheet.createRow(r++);\n");
+        for (int i = 0; i < s.cols().size(); i++) {
+            Col c = s.cols().get(i);
+            b.append(I3).append(helper(c.type())).append("(line, ").append(i).append(", row.").append(getter(c)).append(", styles.")
+                    .append(style(c.type())).append(w).append(");\n");
+        }
+        b.append(I2).append("}\n");
+        for (int i : merges) {
+            b.append(I2).append("merge(sheet, start").append(i).append(", r - 1, ").append(i).append(");\n");
+        }
+        if (d.sumRow() && hasNumber(s)) {
+            b.append(I2).append("if (r > ").append(hr).append(") {\n");
+            b.append(I3).append("Row sum = sheet.createRow(r);\n");
+            if (!s.cols().get(0).type().numeric()) {
+                b.append(I3).append("Cell label = sum.createCell(0);\n");
+                b.append(I3).append("label.setCellValue(\"합계\");\n");
+                b.append(I3).append("label.setCellStyle(styles.header);\n");
+            }
+            for (int i = 0; i < s.cols().size(); i++) {
+                Col c = s.cols().get(i);
+                if (!c.type().numeric()) {
+                    continue;
+                }
+                String col = column(i);
+                b.append(I3).append("Cell sum").append(i).append(" = sum.createCell(").append(i).append(");\n");
+                b.append(I3).append("sum").append(i).append(".setCellFormula(\"SUM(").append(col).append(hr + 1).append(':').append(col).append("\" + r + \")\");\n");
+                b.append(I3).append("sum").append(i).append(".setCellStyle(styles.").append(style(c.type())).append(");\n");
+            }
+            b.append(I2).append("}\n");
+        }
+        if (d.freeze()) {
+            b.append(I2).append("sheet.createFreezePane(0, ").append(hr).append(");\n");
+        }
+        if (d.filter()) {
+            im.add("org.apache.poi.ss.util.CellRangeAddress");
+            b.append(I2).append("sheet.setAutoFilter(new CellRangeAddress(").append(hr - 1).append(", ").append(hr - 1).append(", 0, ").append(h).append(".length - 1));\n");
+        }
+        if (widths) {
+            b.append(I2).append("for (int c = 0; c < widths.length; c++) {\n");
+            b.append(I3).append("sheet.setColumnWidth(c, Math.min(MAX_WIDTH_CHARS, widths[c] + 2) * 256);\n");
+            b.append(I2).append("}\n");
+        } else if (d.width() == Width.AUTO) {
+            b.append(I2).append("for (int c = 0; c < ").append(h).append(".length; c++) {\n");
+            b.append(I3).append("sheet.autoSizeColumn(c);\n");
+            b.append(I2).append("}\n");
+        }
+        b.append(I1).append("}\n\n");
+        if (!merges.isEmpty()) {
+            b.append(I1).append("private static void merge(Sheet sheet, int first, int last, int column) {\n");
+            b.append(I2).append("if (last > first) {\n");
+            b.append(I3).append("sheet.addMergedRegion(new CellRangeAddress(first, last, column, column));\n");
+            b.append(I2).append("}\n");
+            b.append(I1).append("}\n\n");
+        }
+    }
+
+    private static String helper(ColType t) {
+        return switch (t) {
+            case STRING, YN -> "text";
+            case INT, LONG, MONEY, DECIMAL, PERCENT -> "number";
+            case DATE -> "date";
+            case DATETIME -> "dateTime";
+        };
+    }
+
+    private static String style(ColType t) {
+        return switch (t) {
+            case STRING, YN -> "text";
+            case INT, LONG -> "integer";
+            case MONEY -> "money";
+            case DECIMAL -> "decimal";
+            case PERCENT -> "percent";
+            case DATE -> "date";
+            case DATETIME -> "dateTime";
+        };
+    }
+
+    private static void cellHelpers(Spec spec, boolean widths, StringBuilder b, Set<String> im) {
+        Set<String> done = new HashSet<>();
+        String wp = widths ? ", int[] widths" : "";
+        for (ColType t : types(spec)) {
+            String name = helper(t);
+            if (!done.add(name)) {
+                continue;
+            }
+            switch (name) {
+                case "text" -> {
+                    b.append(I1).append("private static void text(Row line, int c, String value, CellStyle style").append(wp).append(") {\n");
+                    open(b);
+                    b.append(I2).append("cell.setCellValue(value);\n");
+                    if (widths) {
+                        b.append(I2).append("widths[c] = Math.max(widths[c], displayWidth(value));\n");
+                    }
+                }
+                case "number" -> {
+                    b.append(I1).append("private static void number(Row line, int c, Number value, CellStyle style").append(wp).append(") {\n");
+                    open(b);
+                    b.append(I2).append("cell.setCellValue(value.doubleValue());\n");
+                    if (widths) {
+                        b.append(I2).append("String shown = value.toString();\n");
+                        b.append(I2).append("widths[c] = Math.max(widths[c], shown.length() + shown.length() / 3);\n");
+                    }
+                }
+                case "date" -> {
+                    im.add("java.time.LocalDate");
+                    b.append(I1).append("private static void date(Row line, int c, LocalDate value, CellStyle style").append(wp).append(") {\n");
+                    open(b);
+                    b.append(I2).append("cell.setCellValue(value);\n");
+                    if (widths) {
+                        b.append(I2).append("widths[c] = Math.max(widths[c], 10);\n");
+                    }
+                }
+                default -> {
+                    im.add("java.time.LocalDateTime");
+                    b.append(I1).append("private static void dateTime(Row line, int c, LocalDateTime value, CellStyle style").append(wp).append(") {\n");
+                    open(b);
+                    b.append(I2).append("cell.setCellValue(value);\n");
+                    if (widths) {
+                        b.append(I2).append("widths[c] = Math.max(widths[c], 19);\n");
+                    }
+                }
+            }
+            b.append(I1).append("}\n\n");
+        }
+        if (widths) {
+            b.append(I1).append("/** 한글 · 한자 등 넓은 문자는 2칸으로 센다. */\n");
+            b.append(I1).append("private static int displayWidth(String value) {\n");
+            b.append(I2).append("int width = 0;\n");
+            b.append(I2).append("for (int i = 0; i < value.length(); i++) {\n");
+            b.append(I3).append("width += value.charAt(i) > 0x2E7F ? 2 : 1;\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("return width;\n");
+            b.append(I1).append("}\n\n");
+        }
+    }
+
+    private static void open(StringBuilder b) {
+        b.append(I2).append("Cell cell = line.createCell(c);\n");
+        b.append(I2).append("cell.setCellStyle(style);\n");
+        b.append(I2).append("if (value == null) {\n");
+        b.append(I3).append("return;\n");
+        b.append(I2).append("}\n");
+    }
+
+    private static void safeName(StringBuilder b) {
+        b.append(I1).append("/** 시트 이름에 못 쓰는 문자(/ \\\\ ? * [ ] :)와 31자 넘는 부분을 고치고, 이미 있는 이름이면 뒤에 _2 · _3 을 붙인다. */\n");
+        b.append(I1).append("private static String safeSheetName(Workbook wb, String name) {\n");
+        b.append(I2).append("String base = WorkbookUtil.createSafeSheetName(name == null || name.isBlank() ? \"Sheet\" : name.strip());\n");
+        b.append(I2).append("String candidate = base;\n");
+        b.append(I2).append("for (int no = 2; wb.getSheet(candidate) != null; no++) {\n");
+        b.append(I3).append("String suffix = \"_\" + no;\n");
+        b.append(I3).append("candidate = base.substring(0, Math.min(base.length(), MAX_SHEET_NAME - suffix.length())) + suffix;\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("return candidate;\n");
+        b.append(I1).append("}\n\n");
+    }
+
+    private static void styles(Spec spec, StringBuilder b, Set<String> im) {
+        boolean deco = spec.down().headerStyle();
+        im.add("org.apache.poi.ss.usermodel.DataFormat");
+        im.add("org.apache.poi.ss.usermodel.Font");
+        im.add("org.apache.poi.ss.usermodel.HorizontalAlignment");
+        im.add("org.apache.poi.ss.usermodel.VerticalAlignment");
+        if (deco) {
+            im.add("org.apache.poi.ss.usermodel.BorderStyle");
+            im.add("org.apache.poi.ss.usermodel.FillPatternType");
+            im.add("org.apache.poi.ss.usermodel.IndexedColors");
+        }
+        Set<String> fields = new TreeSet<>();
+        for (ColType t : types(spec)) {
+            fields.add(style(t));
+        }
+        b.append(I1).append("/** 셀 스타일은 시트 · 행마다 만들지 않고 파일 하나에 한 번만 만든다(엑셀 스타일 수 제한). */\n");
+        b.append(I1).append("private static final class Styles {\n");
+        b.append(I2).append("final CellStyle header;\n");
+        for (String f : fields) {
+            b.append(I2).append("final CellStyle ").append(f).append(";\n");
+        }
+        b.append('\n');
+        b.append(I2).append("Styles(Workbook wb) {\n");
+        b.append(I3).append("DataFormat format = wb.createDataFormat();\n");
+        b.append(I3).append("Font bold = wb.createFont();\n");
+        b.append(I3).append("bold.setBold(true);\n");
+        b.append(I3).append("header = wb.createCellStyle();\n");
+        b.append(I3).append("header.setFont(bold);\n");
+        b.append(I3).append("header.setAlignment(HorizontalAlignment.CENTER);\n");
+        b.append(I3).append("header.setVerticalAlignment(VerticalAlignment.CENTER);\n");
+        if (deco) {
+            b.append(I3).append("header.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());\n");
+            b.append(I3).append("header.setFillPattern(FillPatternType.SOLID_FOREGROUND);\n");
+            b.append(I3).append("border(header);\n");
+        }
+        for (ColType t : types(spec)) {
+            String f = style(t);
+            if (!fields.remove(f)) {
+                continue;
+            }
+            b.append(I3).append(f).append(" = data(wb, ").append(t.format == null ? "null" : "format.getFormat(" + quote(t.format) + ")").append(");\n");
+        }
+        b.append(I2).append("}\n\n");
+        b.append(I2).append("private static CellStyle data(Workbook wb, Short format) {\n");
+        b.append(I3).append("CellStyle style = wb.createCellStyle();\n");
+        b.append(I3).append("style.setVerticalAlignment(VerticalAlignment.CENTER);\n");
+        b.append(I3).append("if (format != null) {\n");
+        b.append(I4).append("style.setDataFormat(format);\n");
+        b.append(I3).append("}\n");
+        if (deco) {
+            b.append(I3).append("border(style);\n");
+        }
+        b.append(I3).append("return style;\n");
+        b.append(I2).append("}\n");
+        if (deco) {
+            b.append('\n');
+            b.append(I2).append("private static void border(CellStyle style) {\n");
+            b.append(I3).append("style.setBorderTop(BorderStyle.THIN);\n");
+            b.append(I3).append("style.setBorderBottom(BorderStyle.THIN);\n");
+            b.append(I3).append("style.setBorderLeft(BorderStyle.THIN);\n");
+            b.append(I3).append("style.setBorderRight(BorderStyle.THIN);\n");
+            b.append(I2).append("}\n");
+        }
+        b.append(I1).append("}\n");
+    }
+
+    private static String downloadController(Spec spec, String base) {
+        Set<String> im = new TreeSet<>();
+        ExcelSpec.Download d = spec.down();
+        String svc = base + "Service";
+        String var = lower(svc);
+        im.add("java.io.IOException");
+        im.add("org.springframework.web.bind.annotation.GetMapping");
+        im.add("org.springframework.web.bind.annotation.RequestMapping");
+        im.add("org.springframework.web.bind.annotation.RestController");
+        StringBuilder b = new StringBuilder();
+        b.append("@RestController\n");
+        b.append("@RequestMapping(").append(quote(spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip())).append(")\n");
+        b.append("public class ").append(base).append("ExcelController {\n\n");
+        b.append(I1).append("private final ").append(svc).append(' ').append(var).append(";\n\n");
+        b.append(I1).append("public ").append(base).append("ExcelController(").append(svc).append(' ').append(var).append(") {\n");
+        b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
+        b.append(I1).append("}\n\n");
+        StringBuilder call = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            call.append(call.isEmpty() ? "" : ", ").append(var).append(".find").append(s.dto()).append("ExcelList()");
+        }
+        String cls = base + "Excel";
+        b.append(I1).append("/** 엑셀 다운로드 */\n");
+        switch (d.output()) {
+            case RESPONSE -> {
+                im.add(SERVLET);
+                b.append(I1).append("@GetMapping(\"/excel\")\n");
+                b.append(I1).append("public void download(HttpServletResponse response) throws IOException {\n");
+                b.append(I2).append(cls).append(".download(response, ").append(call).append(");\n");
+            }
+            case RESPONSE_ENTITY -> {
+                im.add("org.springframework.http.ResponseEntity");
+                b.append(I1).append("@GetMapping(\"/excel\")\n");
+                b.append(I1).append("public ResponseEntity<byte[]> download() throws IOException {\n");
+                b.append(I2).append("return ").append(cls).append(".download(").append(call).append(");\n");
+            }
+            case FILE -> {
+                im.add("java.nio.file.Path");
+                im.add("org.springframework.beans.factory.annotation.Value");
+                b.setLength(0);
+                b.append("@RestController\n");
+                b.append("@RequestMapping(").append(quote(spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip())).append(")\n");
+                b.append("public class ").append(base).append("ExcelController {\n\n");
+                b.append(I1).append("private final ").append(svc).append(' ').append(var).append(";\n");
+                b.append(I1).append("private final Path exportFolder;\n\n");
+                b.append(I1).append("public ").append(base).append("ExcelController(").append(svc).append(' ').append(var)
+                        .append(", @Value(\"${excel.export-folder}\") Path exportFolder) {\n");
+                b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
+                b.append(I2).append("this.exportFolder = exportFolder;\n");
+                b.append(I1).append("}\n\n");
+                b.append(I1).append("/** 엑셀 파일 만들기 (서버 폴더에 저장하고 파일 이름을 돌려준다) */\n");
+                b.append(I1).append("@GetMapping(\"/excel/export\")\n");
+                b.append(I1).append("public String export() throws IOException {\n");
+                b.append(I2).append("return ").append(cls).append(".save(exportFolder, ").append(call).append(").getFileName().toString();\n");
+            }
+        }
+        b.append(I1).append("}\n");
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    // ---------------------------------------------------------------- 업로드
+
+    private static boolean multi(Spec spec) {
+        return spec.sheets().size() > 1;
+    }
+
+    private static String resultList(Spec spec, Sheet s) {
+        return multi(spec) ? list(s) : "validList";
+    }
+
+    private static String codeParams(Spec spec) {
+        StringBuilder b = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            for (Col c : s.cols()) {
+                if (c.code()) {
+                    b.append(", Set<String> ").append(codeVar(spec, s, c));
+                }
+            }
+        }
+        return b.toString();
+    }
+
+    private static String codeArgs(Spec spec) {
+        StringBuilder b = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            for (Col c : s.cols()) {
+                if (c.code()) {
+                    b.append(", ").append(codeVar(spec, s, c));
+                }
+            }
+        }
+        return b.toString();
+    }
+
+    private static String sheetCodeParams(Spec spec, Sheet s) {
+        StringBuilder b = new StringBuilder();
+        for (Col c : s.cols()) {
+            if (c.code()) {
+                b.append(", Set<String> ").append(codeVar(spec, s, c));
+            }
+        }
+        return b.toString();
+    }
+
+    private static String sheetCodeArgs(Spec spec, Sheet s) {
+        StringBuilder b = new StringBuilder();
+        for (Col c : s.cols()) {
+            if (c.code()) {
+                b.append(", ").append(codeVar(spec, s, c));
+            }
+        }
+        return b.toString();
+    }
+
+    private static String codeVar(Spec spec, Sheet s, Col c) {
+        return (multi(spec) ? lower(s.dto()) + cap(c.field()) : c.field()) + "Codes";
+    }
+
+    private static String upload(Spec spec, String cls) {
+        ExcelSpec.Upload u = spec.up();
+        Set<String> im = new TreeSet<>();
+        im.add("java.io.IOException");
+        im.add("java.io.InputStream");
+        im.add("java.util.ArrayList");
+        im.add("java.util.List");
+        im.add("java.util.Locale");
+        im.add("org.apache.poi.EncryptedDocumentException");
+        im.add("org.apache.poi.poifs.filesystem.FileMagic");
+        im.add("org.apache.poi.ss.usermodel.Cell");
+        im.add("org.apache.poi.ss.usermodel.CellType");
+        im.add("org.apache.poi.ss.usermodel.DateUtil");
+        im.add("org.apache.poi.ss.usermodel.FormulaEvaluator");
+        im.add("org.apache.poi.ss.usermodel.Row");
+        im.add("org.apache.poi.ss.usermodel.Sheet");
+        im.add("org.apache.poi.ss.usermodel.Workbook");
+        im.add("org.apache.poi.ss.usermodel.WorkbookFactory");
+        im.add("org.apache.poi.ss.util.CellReference");
+        im.add("org.springframework.web.multipart.MultipartFile");
+        if (!codeParams(spec).isEmpty()) {
+            im.add("java.util.Set");
+        }
+        Set<ColType> types = types(spec);
+        StringBuilder b = new StringBuilder();
+        b.append("public class ").append(cls).append(" {\n\n");
+        b.append(I1).append("private static final int HEADER_ROW = ").append(u.headerRow() - 1).append(";\n");
+        if (u.maxFileMb() > 0) {
+            b.append(I1).append("private static final long MAX_FILE_BYTES = ").append(u.maxFileMb()).append("L * 1024 * 1024;\n");
+        }
+        if (u.maxRows() > 0) {
+            b.append(I1).append("private static final int MAX_ROWS = ").append(u.maxRows()).append(";\n");
+        }
+        if (u.maxErrors() > 0) {
+            b.append(I1).append("private static final int MAX_ERRORS = ").append(u.maxErrors()).append(";\n");
+        }
+        if (types.contains(ColType.DATE) || types.contains(ColType.DATETIME)) {
+            im.add("java.time.format.DateTimeFormatter");
+            im.add("java.time.format.DateTimeParseException");
+            im.add("java.time.LocalDateTime");
+            b.append(I1).append("private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern(\"yyyy-MM-dd\");\n");
+            b.append(I1).append("private static final DateTimeFormatter SHOWN_DATE_TIME = DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm:ss\");\n");
+        }
+        if (types.contains(ColType.DATE)) {
+            im.add("java.time.LocalDate");
+            b.append(I1).append("private static final List<DateTimeFormatter> DATE_FORMATS = List.of(\n");
+            b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyy-MM-dd\"), DateTimeFormatter.ofPattern(\"yyyyMMdd\"),\n");
+            b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyy.MM.dd\"), DateTimeFormatter.ofPattern(\"yyyy/MM/dd\"));\n");
+        }
+        if (types.contains(ColType.DATETIME)) {
+            b.append(I1).append("private static final List<DateTimeFormatter> DATE_TIME_FORMATS = List.of(\n");
+            b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm:ss\"), DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm\"),\n");
+            b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyyMMddHHmmss\"), DateTimeFormatter.ofPattern(\"yyyy.MM.dd HH:mm:ss\"));\n");
+        }
+        for (Sheet s : spec.sheets()) {
+            b.append(headerArray(s, headers(s), false));
+        }
+        b.append('\n');
+        b.append(I1).append("/** 밸리데이션 에러 한 건. rowNum 은 엑셀에 보이는 행 번호, cellRef 는 셀 주소(예: C5). 시트 · 파일 단위 에러는 rowNum 0, cellRef 빈 값. */\n");
+        b.append(I1).append("public record UploadError(String sheetName, int rowNum, String columnName, String cellRef, String value, String message) {\n");
+        b.append(I1).append("}\n\n");
+
+        // 결과
+        b.append(I1).append("public static final class UploadResult {\n");
+        for (Sheet s : spec.sheets()) {
+            b.append(I2).append("private final List<").append(s.dto()).append("> ").append(resultList(spec, s)).append(" = new ArrayList<>();\n");
+        }
+        b.append(I2).append("private final List<UploadError> errorList = new ArrayList<>();\n");
+        b.append(I2).append("private int totalCount;\n\n");
+        for (Sheet s : spec.sheets()) {
+            String f = resultList(spec, s);
+            b.append(I2).append("public List<").append(s.dto()).append("> get").append(cap(f)).append("() {\n");
+            b.append(I3).append("return ").append(f).append(";\n");
+            b.append(I2).append("}\n\n");
+        }
+        b.append(I2).append("public List<UploadError> getErrorList() {\n");
+        b.append(I3).append("return errorList;\n");
+        b.append(I2).append("}\n\n");
+        b.append(I2).append("public int getTotalCount() {\n");
+        b.append(I3).append("return totalCount;\n");
+        b.append(I2).append("}\n\n");
+        b.append(I2).append("public boolean hasError() {\n");
+        b.append(I3).append("return !errorList.isEmpty();\n");
+        b.append(I2).append("}\n");
+        b.append(I1).append("}\n\n");
+
+        // read
+        b.append(I1).append("public static UploadResult read(MultipartFile file").append(codeParams(spec)).append(") throws IOException {\n");
+        b.append(I2).append("UploadResult result = new UploadResult();\n");
+        b.append(I2).append("String fileName = file.getOriginalFilename() == null ? \"\" : file.getOriginalFilename();\n");
+        b.append(I2).append("String lower = fileName.toLowerCase(Locale.ROOT);\n");
+        b.append(I2).append("if (file.isEmpty() || !(lower.endsWith(\".xlsx\") || lower.endsWith(\".xls\"))) {\n");
+        b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"엑셀 파일(.xlsx, .xls)을 올려 주세요.\"));\n");
+        b.append(I3).append("return result;\n");
+        b.append(I2).append("}\n");
+        if (u.maxFileMb() > 0) {
+            b.append(I2).append("if (file.getSize() > MAX_FILE_BYTES) {\n");
+            b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"파일은 ").append(u.maxFileMb()).append("MB 까지 올릴 수 있습니다.\"));\n");
+            b.append(I3).append("return result;\n");
+            b.append(I2).append("}\n");
+        }
+        b.append(I2).append("try (InputStream in = FileMagic.prepareToCheckMagic(file.getInputStream())) {\n");
+        b.append(I3).append("FileMagic magic = FileMagic.valueOf(in);\n");
+        b.append(I3).append("if (magic != FileMagic.OOXML && magic != FileMagic.OLE2) {\n");
+        b.append(I4).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"엑셀 파일이 아니거나 깨진 파일입니다.\"));\n");
+        b.append(I4).append("return result;\n");
+        b.append(I3).append("}\n");
+        b.append(I3).append("try (Workbook wb = WorkbookFactory.create(in)) {\n");
+        b.append(I4).append("FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();\n");
+        if (multi(spec)) {
+            for (Sheet s : spec.sheets()) {
+                b.append(I4).append("read").append(s.dto()).append("Sheet(wb.getSheet(").append(quote(s.name().strip())).append("), ")
+                        .append(quote(s.name().strip())).append(", evaluator, result").append(sheetCodeArgs(spec, s)).append(");\n");
+            }
+        } else {
+            Sheet s = spec.sheets().get(0);
+            b.append(I4).append("Sheet sheet = wb.getNumberOfSheets() == 0 ? null : wb.getSheetAt(0);\n");
+            b.append(I4).append("read").append(s.dto()).append("Sheet(sheet, sheet == null ? ").append(quote(s.name().strip()))
+                    .append(" : sheet.getSheetName(), evaluator, result").append(sheetCodeArgs(spec, s)).append(");\n");
+        }
+        b.append(I3).append("}\n");
+        b.append(I2).append("} catch (EncryptedDocumentException e) {\n");
+        b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"암호가 걸린 파일은 올릴 수 없습니다. 암호를 풀고 올려 주세요.\"));\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("return result;\n");
+        b.append(I1).append("}\n\n");
+
+        for (Sheet s : spec.sheets()) {
+            readSheet(spec, s, b, im);
+        }
+
+        // 헤더 확인
+        if (u.headerCheck()) {
+            b.append(I1).append("/** 헤더 행이 양식과 같은지 본다. 다르면 다른 칸마다 에러를 넣고 false. */\n");
+            b.append(I1).append("private static boolean headerMatches(Sheet sheet, String sheetName, String[] headers, FormulaEvaluator evaluator, UploadResult result) {\n");
+            b.append(I2).append("Row row = sheet.getRow(HEADER_ROW);\n");
+            b.append(I2).append("boolean same = true;\n");
+            b.append(I2).append("for (int c = 0; c < headers.length; c++) {\n");
+            b.append(I3).append("String shown = cellText(row == null ? null : row.getCell(c), evaluator);\n");
+            b.append(I3).append("if (!headers[c].equals(shown)) {\n");
+            b.append(I4).append("result.errorList.add(new UploadError(sheetName, HEADER_ROW + 1, headers[c], new CellReference(HEADER_ROW, c).formatAsString(),\n");
+            b.append(I5).append("shown, \"헤더가 양식과 다릅니다(양식: \" + headers[c] + \"). 양식 파일을 다시 받아 올려 주세요.\"));\n");
+            b.append(I4).append("same = false;\n");
+            b.append(I3).append("}\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("return same;\n");
+            b.append(I1).append("}\n\n");
+        }
+        if (u.skipBlank()) {
+            b.append(I1).append("private static boolean blankRow(Row row, int columns, FormulaEvaluator evaluator) {\n");
+            b.append(I2).append("if (row == null) {\n");
+            b.append(I3).append("return true;\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("for (int c = 0; c < columns; c++) {\n");
+            b.append(I3).append("if (!cellText(row.getCell(c), evaluator).isEmpty()) {\n");
+            b.append(I4).append("return false;\n");
+            b.append(I3).append("}\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("return true;\n");
+            b.append(I1).append("}\n\n");
+        }
+        cellText(types, b, im);
+        rowReader(spec, types, b, im);
+        if (u.result() == Result.MARKED_FILE) {
+            marked(spec, b, im);
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    private static void readSheet(Spec spec, Sheet s, StringBuilder b, Set<String> im) {
+        ExcelSpec.Upload u = spec.up();
+        String h = headers(s);
+        b.append(I1).append("private static void read").append(s.dto()).append("Sheet(Sheet sheet, String sheetName, FormulaEvaluator evaluator, UploadResult result")
+                .append(sheetCodeParams(spec, s)).append(") {\n");
+        b.append(I2).append("if (sheet == null) {\n");
+        b.append(I3).append("result.errorList.add(new UploadError(sheetName, 0, \"\", \"\", \"\", ").append(quote("「" + s.name().strip() + "」 시트가 없습니다.")).append("));\n");
+        b.append(I3).append("return;\n");
+        b.append(I2).append("}\n");
+        if (u.headerCheck()) {
+            b.append(I2).append("if (!headerMatches(sheet, sheetName, ").append(h).append(", evaluator, result)) {\n");
+            b.append(I3).append("return;\n");
+            b.append(I2).append("}\n");
+        }
+        List<Col> uniques = new ArrayList<>();
+        for (Col c : s.cols()) {
+            if (c.unique()) {
+                uniques.add(c);
+                im.add("java.util.HashMap");
+                im.add("java.util.Map");
+                b.append(I2).append("Map<String, Integer> ").append(c.field()).append("Rows = new HashMap<>();\n");
+            }
+        }
+        if (u.maxRows() > 0) {
+            b.append(I2).append("int count = 0;\n");
+        }
+        b.append(I2).append("for (int r = HEADER_ROW + 1; r <= sheet.getLastRowNum(); r++) {\n");
+        b.append(I3).append("Row row = sheet.getRow(r);\n");
+        if (u.skipBlank()) {
+            b.append(I3).append("if (blankRow(row, ").append(h).append(".length, evaluator)) {\n");
+            b.append(I4).append("continue;\n");
+            b.append(I3).append("}\n");
+        }
+        if (u.maxErrors() > 0) {
+            b.append(I3).append("if (result.errorList.size() >= MAX_ERRORS) {\n");
+            b.append(I4).append("result.errorList.add(new UploadError(sheetName, r + 1, \"\", \"\", \"\", \"에러가 \" + MAX_ERRORS + \"건을 넘어 나머지 행은 확인하지 않았습니다.\"));\n");
+            b.append(I4).append("return;\n");
+            b.append(I3).append("}\n");
+        }
+        if (u.maxRows() > 0) {
+            b.append(I3).append("if (++count > MAX_ROWS) {\n");
+            b.append(I4).append("result.errorList.add(new UploadError(sheetName, r + 1, \"\", \"\", \"\", \"한 번에 \" + MAX_ROWS + \"행까지 올릴 수 있습니다.\"));\n");
+            b.append(I4).append("return;\n");
+            b.append(I3).append("}\n");
+        }
+        b.append(I3).append("result.totalCount++;\n");
+        b.append(I3).append("int errorsBefore = result.errorList.size();\n");
+        b.append(I3).append("RowReader cells = new RowReader(sheetName, row, r, ").append(h).append(", evaluator, result.errorList);\n");
+        b.append(I3).append(s.dto()).append(" dto = new ").append(s.dto()).append("();\n");
+        for (int i = 0; i < s.cols().size(); i++) {
+            Col c = s.cols().get(i);
+            String call = switch (c.type()) {
+                case STRING -> "text(" + i + ", " + c.required() + ", " + c.maxBytes() + ")";
+                case YN -> "yn(" + i + ", " + c.required() + ")";
+                case INT -> "integer(" + i + ", " + c.required() + ")";
+                case LONG -> "longValue(" + i + ", " + c.required() + ")";
+                case MONEY, DECIMAL -> "decimal(" + i + ", " + c.required() + ")";
+                case PERCENT -> "percent(" + i + ", " + c.required() + ")";
+                case DATE -> "date(" + i + ", " + c.required() + ")";
+                case DATETIME -> "dateTime(" + i + ", " + c.required() + ")";
+            };
+            b.append(I3).append("dto.set").append(cap(c.field())).append("(cells.").append(call).append(");\n");
+        }
+        for (Col c : s.cols()) {
+            if (!c.code()) {
+                continue;
+            }
+            int i = s.cols().indexOf(c);
+            String v = "dto." + getter(c);
+            b.append(I3).append("if (").append(v).append(" != null && !").append(codeVar(spec, s, c)).append(".contains(").append(v).append(")) {\n");
+            b.append(I4).append("cells.error(").append(i).append(", ").append(v).append(", \"허용하지 않는 코드 값입니다.\");\n");
+            b.append(I3).append("}\n");
+        }
+        for (Col c : uniques) {
+            int i = s.cols().indexOf(c);
+            String v = "dto." + getter(c);
+            String keyExpr = c.type() == ColType.STRING || c.type() == ColType.YN ? v : "String.valueOf(" + v + ")";
+            b.append(I3).append("if (").append(v).append(" != null) {\n");
+            b.append(I4).append("Integer first = ").append(c.field()).append("Rows.putIfAbsent(").append(keyExpr).append(", r + 1);\n");
+            b.append(I4).append("if (first != null) {\n");
+            b.append(I5).append("cells.error(").append(i).append(", ").append(keyExpr).append(", \"파일 안에서 중복입니다(처음 \" + first + \"행).\");\n");
+            b.append(I4).append("}\n");
+            b.append(I3).append("}\n");
+        }
+        b.append(I3).append("if (result.errorList.size() == errorsBefore) {\n");
+        b.append(I4).append("result.").append(resultList(spec, s)).append(".add(dto);\n");
+        b.append(I3).append("}\n");
+        b.append(I2).append("}\n");
+        b.append(I1).append("}\n\n");
+    }
+
+    private static void cellText(Set<ColType> types, StringBuilder b, Set<String> im) {
+        boolean dates = types.contains(ColType.DATE) || types.contains(ColType.DATETIME);
+        im.add("java.math.BigDecimal");
+        b.append(I1).append("/** 셀 값을 화면에 보이는 문자열로 읽는다. 수식은 계산한 값, 숫자는 지수 표기 없이, 날짜 셀은 yyyy-MM-dd(시간이 있으면 HH:mm:ss 까지). 빈 셀은 빈 문자열. */\n");
+        b.append(I1).append("static String cellText(Cell cell, FormulaEvaluator evaluator) {\n");
+        b.append(I2).append("if (cell == null) {\n");
+        b.append(I3).append("return \"\";\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("CellType type = cell.getCellType() == CellType.FORMULA ? evaluator.evaluateFormulaCell(cell) : cell.getCellType();\n");
+        b.append(I2).append("return switch (type) {\n");
+        b.append(I3).append("case STRING -> cell.getStringCellValue().strip();\n");
+        b.append(I3).append("case NUMERIC -> {\n");
+        b.append(I4).append("if (DateUtil.isCellDateFormatted(cell)) {\n");
+        if (dates) {
+            b.append(I5).append("LocalDateTime value = cell.getLocalDateTimeCellValue();\n");
+            b.append(I5).append("yield value.toLocalTime().toSecondOfDay() == 0 ? value.format(SHOWN_DATE) : value.format(SHOWN_DATE_TIME);\n");
+        } else {
+            im.add("java.time.format.DateTimeFormatter");
+            b.append(I5).append("yield cell.getLocalDateTimeCellValue().format(DateTimeFormatter.ISO_LOCAL_DATE);\n");
+        }
+        b.append(I4).append("}\n");
+        b.append(I4).append("yield BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();\n");
+        b.append(I3).append("}\n");
+        b.append(I3).append("case BOOLEAN -> cell.getBooleanCellValue() ? \"Y\" : \"N\";\n");
+        b.append(I3).append("default -> \"\";\n");
+        b.append(I2).append("};\n");
+        b.append(I1).append("}\n\n");
+    }
+
+    private static void rowReader(Spec spec, Set<ColType> types, StringBuilder b, Set<String> im) {
+        im.add("java.nio.charset.StandardCharsets");
+        b.append(I1).append("/** 한 행을 읽으며 컬럼마다 밸리데이션한다. 걸리면 errors 에 넣고 null 을 돌려준다. */\n");
+        b.append(I1).append("private static final class RowReader {\n");
+        b.append(I2).append("private final String sheetName;\n");
+        b.append(I2).append("private final Row row;\n");
+        b.append(I2).append("private final int rowIndex;\n");
+        b.append(I2).append("private final String[] headers;\n");
+        b.append(I2).append("private final FormulaEvaluator evaluator;\n");
+        b.append(I2).append("private final List<UploadError> errors;\n\n");
+        b.append(I2).append("RowReader(String sheetName, Row row, int rowIndex, String[] headers, FormulaEvaluator evaluator, List<UploadError> errors) {\n");
+        b.append(I3).append("this.sheetName = sheetName;\n");
+        b.append(I3).append("this.row = row;\n");
+        b.append(I3).append("this.rowIndex = rowIndex;\n");
+        b.append(I3).append("this.headers = headers;\n");
+        b.append(I3).append("this.evaluator = evaluator;\n");
+        b.append(I3).append("this.errors = errors;\n");
+        b.append(I2).append("}\n\n");
+        b.append(I2).append("void error(int c, String value, String message) {\n");
+        b.append(I3).append("errors.add(new UploadError(sheetName, rowIndex + 1, headers[c], new CellReference(rowIndex, c).formatAsString(), value, message));\n");
+        b.append(I2).append("}\n\n");
+        b.append(I2).append("/** 빈 값이면 null. required 인데 비었으면 에러. */\n");
+        b.append(I2).append("private String raw(int c, boolean required) {\n");
+        b.append(I3).append("String value = cellText(row == null ? null : row.getCell(c), evaluator);\n");
+        b.append(I3).append("if (value.isEmpty()) {\n");
+        b.append(I4).append("if (required) {\n");
+        b.append(I5).append("error(c, value, \"필수 값입니다.\");\n");
+        b.append(I4).append("}\n");
+        b.append(I4).append("return null;\n");
+        b.append(I3).append("}\n");
+        b.append(I3).append("return value;\n");
+        b.append(I2).append("}\n");
+        boolean anyNumber = false;
+        for (ColType t : types) {
+            anyNumber |= t.numeric();
+        }
+        if (types.contains(ColType.STRING)) {
+            b.append('\n');
+            b.append(I2).append("/** maxBytes 가 0 보다 크면 UTF-8 바이트 길이를 본다(한글 1자 3바이트). */\n");
+            b.append(I2).append("String text(int c, boolean required, int maxBytes) {\n");
+            b.append(I3).append("String value = raw(c, required);\n");
+            b.append(I3).append("if (value != null && maxBytes > 0) {\n");
+            b.append(I4).append("int bytes = value.getBytes(StandardCharsets.UTF_8).length;\n");
+            b.append(I4).append("if (bytes > maxBytes) {\n");
+            b.append(I5).append("error(c, value, \"최대 \" + maxBytes + \"바이트까지 넣을 수 있습니다(지금 \" + bytes + \"바이트).\");\n");
+            b.append(I5).append("return null;\n");
+            b.append(I4).append("}\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("return value;\n");
+            b.append(I2).append("}\n");
+        }
+        if (types.contains(ColType.YN)) {
+            b.append('\n');
+            b.append(I2).append("String yn(int c, boolean required) {\n");
+            b.append(I3).append("String value = raw(c, required);\n");
+            b.append(I3).append("if (value == null) {\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("String upper = value.toUpperCase(Locale.ROOT);\n");
+            b.append(I3).append("if (!upper.equals(\"Y\") && !upper.equals(\"N\")) {\n");
+            b.append(I4).append("error(c, value, \"Y 또는 N 만 넣을 수 있습니다.\");\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("return upper;\n");
+            b.append(I2).append("}\n");
+        }
+        if (anyNumber) {
+            b.append('\n');
+            b.append(I2).append("/** 1,234 처럼 쉼표가 있어도 숫자로 읽는다. */\n");
+            b.append(I2).append("BigDecimal decimal(int c, boolean required) {\n");
+            b.append(I3).append("String value = raw(c, required);\n");
+            b.append(I3).append("if (value == null) {\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("try {\n");
+            b.append(I4).append("return new BigDecimal(value.replace(\",\", \"\"));\n");
+            b.append(I3).append("} catch (NumberFormatException e) {\n");
+            b.append(I4).append("error(c, value, \"숫자가 아닙니다.\");\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I2).append("}\n");
+        }
+        if (types.contains(ColType.INT) || types.contains(ColType.LONG)) {
+            b.append('\n');
+            b.append(I2).append("private Long whole(int c, boolean required, long min, long max) {\n");
+            b.append(I3).append("BigDecimal value = decimal(c, required);\n");
+            b.append(I3).append("if (value == null) {\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("if (value.stripTrailingZeros().scale() > 0) {\n");
+            b.append(I4).append("error(c, value.toPlainString(), \"정수만 넣을 수 있습니다.\");\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("if (value.compareTo(BigDecimal.valueOf(min)) < 0 || value.compareTo(BigDecimal.valueOf(max)) > 0) {\n");
+            b.append(I4).append("error(c, value.toPlainString(), \"숫자가 너무 큽니다.\");\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("return value.longValueExact();\n");
+            b.append(I2).append("}\n");
+        }
+        if (types.contains(ColType.INT)) {
+            b.append('\n');
+            b.append(I2).append("Integer integer(int c, boolean required) {\n");
+            b.append(I3).append("Long value = whole(c, required, Integer.MIN_VALUE, Integer.MAX_VALUE);\n");
+            b.append(I3).append("return value == null ? null : value.intValue();\n");
+            b.append(I2).append("}\n");
+        }
+        if (types.contains(ColType.LONG)) {
+            b.append('\n');
+            b.append(I2).append("Long longValue(int c, boolean required) {\n");
+            b.append(I3).append("return whole(c, required, Long.MIN_VALUE, Long.MAX_VALUE);\n");
+            b.append(I2).append("}\n");
+        }
+        if (types.contains(ColType.PERCENT)) {
+            b.append('\n');
+            b.append(I2).append("/** 셀이 퍼센트 서식이면 0.125, 문자열 「12.5%」 도 0.125 로 읽는다. */\n");
+            b.append(I2).append("BigDecimal percent(int c, boolean required) {\n");
+            b.append(I3).append("String value = raw(c, required);\n");
+            b.append(I3).append("if (value == null) {\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("boolean sign = value.endsWith(\"%\");\n");
+            b.append(I3).append("try {\n");
+            b.append(I4).append("BigDecimal number = new BigDecimal((sign ? value.substring(0, value.length() - 1) : value).replace(\",\", \"\").strip());\n");
+            b.append(I4).append("return sign ? number.movePointLeft(2) : number;\n");
+            b.append(I3).append("} catch (NumberFormatException e) {\n");
+            b.append(I4).append("error(c, value, \"퍼센트 숫자가 아닙니다(예: 12.5% 또는 0.125).\");\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I2).append("}\n");
+        }
+        if (types.contains(ColType.DATE)) {
+            b.append('\n');
+            b.append(I2).append("/** 날짜 셀, 2026-12-31 · 20261231 · 2026.12.31 · 2026/12/31 을 읽는다. 날짜 셀에 시간이 있으면 날짜만 쓴다. */\n");
+            b.append(I2).append("LocalDate date(int c, boolean required) {\n");
+            b.append(I3).append("String value = raw(c, required);\n");
+            b.append(I3).append("if (value == null) {\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("String day = value.length() > 10 && value.charAt(10) == ' ' ? value.substring(0, 10) : value;\n");
+            b.append(I3).append("for (DateTimeFormatter format : DATE_FORMATS) {\n");
+            b.append(I4).append("try {\n");
+            b.append(I5).append("return LocalDate.parse(day, format);\n");
+            b.append(I4).append("} catch (DateTimeParseException e) {\n");
+            b.append(I5).append("// 다음 형식으로\n");
+            b.append(I4).append("}\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("error(c, value, \"날짜 형식이 아닙니다(예: 2026-12-31).\");\n");
+            b.append(I3).append("return null;\n");
+            b.append(I2).append("}\n");
+        }
+        if (types.contains(ColType.DATETIME)) {
+            b.append('\n');
+            b.append(I2).append("/** 날짜시간 셀, 2026-12-31 13:30:00 · 2026-12-31 13:30 · 20261231133000 을 읽는다. 날짜만 있으면 0시. */\n");
+            b.append(I2).append("LocalDateTime dateTime(int c, boolean required) {\n");
+            b.append(I3).append("String value = raw(c, required);\n");
+            b.append(I3).append("if (value == null) {\n");
+            b.append(I4).append("return null;\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("String full = value.length() == 10 ? value + \" 00:00:00\" : value;\n");
+            b.append(I3).append("for (DateTimeFormatter format : DATE_TIME_FORMATS) {\n");
+            b.append(I4).append("try {\n");
+            b.append(I5).append("return LocalDateTime.parse(full, format);\n");
+            b.append(I4).append("} catch (DateTimeParseException e) {\n");
+            b.append(I5).append("// 다음 형식으로\n");
+            b.append(I4).append("}\n");
+            b.append(I3).append("}\n");
+            b.append(I3).append("error(c, value, \"날짜시간 형식이 아닙니다(예: 2026-12-31 13:30:00).\");\n");
+            b.append(I3).append("return null;\n");
+            b.append(I2).append("}\n");
+        }
+        b.append(I1).append("}\n");
+    }
+
+    private static void marked(Spec spec, StringBuilder b, Set<String> im) {
+        im.add("java.io.OutputStream");
+        im.add("java.util.LinkedHashMap");
+        im.add("java.util.Map");
+        im.add("org.apache.poi.ss.usermodel.CellStyle");
+        im.add("org.apache.poi.ss.usermodel.ClientAnchor");
+        im.add("org.apache.poi.ss.usermodel.Comment");
+        im.add("org.apache.poi.ss.usermodel.CreationHelper");
+        im.add("org.apache.poi.ss.usermodel.Drawing");
+        im.add("org.apache.poi.ss.usermodel.FillPatternType");
+        im.add("org.apache.poi.ss.usermodel.IndexedColors");
+        b.append('\n');
+        b.append(I1).append("/** 올린 파일에 에러 셀을 빨간 배경 · 메모로 표시하고, 행 끝에 「에러 내용」 컬럼을 붙여 out 에 쓴다. */\n");
+        b.append(I1).append("public static void writeMarked(MultipartFile file, List<UploadError> errors, OutputStream out) throws IOException {\n");
+        b.append(I2).append("try (InputStream in = file.getInputStream(); Workbook wb = WorkbookFactory.create(in)) {\n");
+        b.append(I3).append("CreationHelper helper = wb.getCreationHelper();\n");
+        b.append(I3).append("Map<String, StringBuilder> cellMessages = new LinkedHashMap<>();\n");
+        b.append(I3).append("Map<String, StringBuilder> rowMessages = new LinkedHashMap<>();\n");
+        b.append(I3).append("for (UploadError e : errors) {\n");
+        b.append(I4).append("if (e.rowNum() <= 0 || wb.getSheet(e.sheetName()) == null) {\n");
+        b.append(I5).append("continue;\n");
+        b.append(I4).append("}\n");
+        b.append(I4).append("String rowKey = e.sheetName() + \"\\n\" + e.rowNum();\n");
+        b.append(I4).append("String text = e.columnName().isEmpty() ? e.message() : e.columnName() + \": \" + e.message();\n");
+        b.append(I4).append("rowMessages.computeIfAbsent(rowKey, k -> new StringBuilder()).append(rowMessages.get(rowKey).isEmpty() ? \"\" : \" / \").append(text);\n");
+        b.append(I4).append("if (!e.cellRef().isEmpty()) {\n");
+        b.append(I5).append("String cellKey = e.sheetName() + \"\\n\" + e.cellRef();\n");
+        b.append(I5).append("cellMessages.computeIfAbsent(cellKey, k -> new StringBuilder()).append(cellMessages.get(cellKey).isEmpty() ? \"\" : \"\\n\").append(e.message());\n");
+        b.append(I4).append("}\n");
+        b.append(I3).append("}\n");
+        b.append(I3).append("for (Map.Entry<String, StringBuilder> e : cellMessages.entrySet()) {\n");
+        b.append(I4).append("String[] key = e.getKey().split(\"\\n\", 2);\n");
+        b.append(I4).append("Sheet sheet = wb.getSheet(key[0]);\n");
+        b.append(I4).append("CellReference ref = new CellReference(key[1]);\n");
+        b.append(I4).append("Row row = sheet.getRow(ref.getRow()) == null ? sheet.createRow(ref.getRow()) : sheet.getRow(ref.getRow());\n");
+        b.append(I4).append("Cell cell = row.getCell(ref.getCol(), Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);\n");
+        b.append(I4).append("CellStyle style = wb.createCellStyle();\n");
+        b.append(I4).append("style.cloneStyleFrom(cell.getCellStyle());\n");
+        b.append(I4).append("style.setFillForegroundColor(IndexedColors.ROSE.getIndex());\n");
+        b.append(I4).append("style.setFillPattern(FillPatternType.SOLID_FOREGROUND);\n");
+        b.append(I4).append("cell.setCellStyle(style);\n");
+        b.append(I4).append("cell.removeCellComment();\n");
+        b.append(I4).append("Drawing<?> drawing = sheet.createDrawingPatriarch();\n");
+        b.append(I4).append("ClientAnchor anchor = helper.createClientAnchor();\n");
+        b.append(I4).append("anchor.setCol1(cell.getColumnIndex());\n");
+        b.append(I4).append("anchor.setCol2(cell.getColumnIndex() + 3);\n");
+        b.append(I4).append("anchor.setRow1(row.getRowNum());\n");
+        b.append(I4).append("anchor.setRow2(row.getRowNum() + 3);\n");
+        b.append(I4).append("Comment comment = drawing.createCellComment(anchor);\n");
+        b.append(I4).append("comment.setString(helper.createRichTextString(e.getValue().toString()));\n");
+        b.append(I4).append("cell.setCellComment(comment);\n");
+        b.append(I3).append("}\n");
+        b.append(I3).append("for (Map.Entry<String, StringBuilder> e : rowMessages.entrySet()) {\n");
+        b.append(I4).append("String[] key = e.getKey().split(\"\\n\", 2);\n");
+        b.append(I4).append("Sheet sheet = wb.getSheet(key[0]);\n");
+        b.append(I4).append("int errorColumn = errorColumn(sheet);\n");
+        b.append(I4).append("int rowIndex = Integer.parseInt(key[1]) - 1;\n");
+        b.append(I4).append("Row row = sheet.getRow(rowIndex) == null ? sheet.createRow(rowIndex) : sheet.getRow(rowIndex);\n");
+        b.append(I4).append("row.createCell(errorColumn).setCellValue(e.getValue().toString());\n");
+        b.append(I3).append("}\n");
+        b.append(I3).append("wb.write(out);\n");
+        b.append(I2).append("}\n");
+        b.append(I1).append("}\n\n");
+        b.append(I1).append("/** 헤더 행 끝 다음 칸에 「에러 내용」 헤더를 넣고(이미 있으면 그 칸) 칸 번호를 돌려준다. */\n");
+        b.append(I1).append("private static int errorColumn(Sheet sheet) {\n");
+        b.append(I2).append("Row header = sheet.getRow(HEADER_ROW) == null ? sheet.createRow(HEADER_ROW) : sheet.getRow(HEADER_ROW);\n");
+        b.append(I2).append("int last = Math.max(header.getLastCellNum(), 0);\n");
+        b.append(I2).append("if (last > 0 && \"에러 내용\".equals(header.getCell(last - 1) == null ? null : header.getCell(last - 1).toString())) {\n");
+        b.append(I3).append("return last - 1;\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("header.createCell(last).setCellValue(\"에러 내용\");\n");
+        b.append(I2).append("return last;\n");
+        b.append(I1).append("}\n");
+    }
+
+    private static String uploadController(Spec spec, String base) {
+        ExcelSpec.Upload u = spec.up();
+        Set<String> im = new TreeSet<>();
+        String svc = base + "Service";
+        String var = lower(svc);
+        String cls = base + "Upload";
+        im.add("java.io.IOException");
+        im.add("org.springframework.http.MediaType");
+        im.add("org.springframework.web.bind.annotation.PostMapping");
+        im.add("org.springframework.web.bind.annotation.RequestMapping");
+        im.add("org.springframework.web.bind.annotation.RequestParam");
+        im.add("org.springframework.web.bind.annotation.RestController");
+        im.add("org.springframework.web.multipart.MultipartFile");
+        StringBuilder b = new StringBuilder();
+        b.append("@RestController\n");
+        b.append("@RequestMapping(").append(quote(spec.basePath().isBlank() ? "/api/" + lower(base) : spec.basePath().strip())).append(")\n");
+        b.append("public class ").append(base).append("UploadController {\n\n");
+        b.append(I1).append("private final ").append(svc).append(' ').append(var).append(";\n\n");
+        b.append(I1).append("public ").append(base).append("UploadController(").append(svc).append(' ').append(var).append(") {\n");
+        b.append(I2).append("this.").append(var).append(" = ").append(var).append(";\n");
+        b.append(I1).append("}\n\n");
+        StringBuilder codes = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            for (Col c : s.cols()) {
+                if (c.code()) {
+                    codes.append(", ").append(var).append(".find").append(cap(codeVar(spec, s, c))).append("()");
+                }
+            }
+        }
+        String read = "result = " + cls + ".read(file" + codes + ");";
+        StringBuilder save = new StringBuilder();
+        for (Sheet s : spec.sheets()) {
+            save.append(I2).append(var).append(".save").append(s.dto()).append("List(result.get").append(cap(resultList(spec, s))).append("());\n");
+        }
+        String consumes = "@PostMapping(value = \"/excel\", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)\n";
+        switch (u.result()) {
+            case ERRORS_ONLY -> {
+                im.add("java.util.List");
+                im.add("org.springframework.http.ResponseEntity");
+                b.append(I1).append("/** 엑셀 업로드: 에러가 한 건이라도 있으면 저장하지 않고 400 + 에러 목록, 없으면 저장하고 200 + 빈 목록 */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public ResponseEntity<List<").append(cls).append(".UploadError>> upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
+                b.append(I2).append("if (result.hasError()) {\n");
+                b.append(I3).append("return ResponseEntity.badRequest().body(result.getErrorList());\n");
+                b.append(I2).append("}\n");
+                b.append(save);
+                b.append(I2).append("return ResponseEntity.ok(List.of());\n");
+                b.append(I1).append("}\n");
+            }
+            case SPLIT -> {
+                im.add("java.util.List");
+                im.add("org.springframework.web.bind.annotation.RequestBody");
+                b.append(I1).append("/** 엑셀 확인: 저장하지 않고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
+                b.append(I1).append(consumes.replace("/excel\"", "/excel/check\""));
+                b.append(I1).append("public ").append(cls).append(".UploadResult check(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(I2).append("return ").append(cls).append(".read(file").append(codes).append(");\n");
+                b.append(I1).append("}\n");
+                for (Sheet s : spec.sheets()) {
+                    b.append('\n');
+                    b.append(I1).append("/** 확인한 정상 목록 저장 */\n");
+                    b.append(I1).append("@PostMapping(\"/excel/").append(multi(spec) ? lower(s.dto()) + "/" : "").append("save\")\n");
+                    b.append(I1).append("public void save").append(multi(spec) ? s.dto() : "").append("(@RequestBody List<").append(s.dto()).append("> rows) {\n");
+                    b.append(I2).append(var).append(".save").append(s.dto()).append("List(rows);\n");
+                    b.append(I1).append("}\n");
+                }
+            }
+            case PARTIAL -> {
+                b.append(I1).append("/** 엑셀 업로드: 정상 행만 저장하고 정상 목록 · 에러 목록 · 전체 건수를 돌려준다 */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public ").append(cls).append(".UploadResult upload(@RequestParam(\"file\") MultipartFile file) throws IOException {\n");
+                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
+                b.append(save);
+                b.append(I2).append("return result;\n");
+                b.append(I1).append("}\n");
+            }
+            case MARKED_FILE -> {
+                im.add(SERVLET);
+                im.add("java.net.URLEncoder");
+                im.add("java.nio.charset.StandardCharsets");
+                b.append(I1).append("/** 엑셀 업로드: 에러가 없으면 저장하고 204, 있으면 에러를 표시한 엑셀을 내려준다(저장 안 함) */\n");
+                b.append(I1).append(consumes);
+                b.append(I1).append("public void upload(@RequestParam(\"file\") MultipartFile file, HttpServletResponse response) throws IOException {\n");
+                b.append(I2).append(cls).append(".UploadResult ").append(read).append('\n');
+                b.append(I2).append("if (!result.hasError()) {\n");
+                b.append(save.toString().replace(I2, I3));
+                b.append(I3).append("response.setStatus(HttpServletResponse.SC_NO_CONTENT);\n");
+                b.append(I3).append("return;\n");
+                b.append(I2).append("}\n");
+                b.append(I2).append("String name = URLEncoder.encode(\"에러_\" + file.getOriginalFilename(), StandardCharsets.UTF_8).replace(\"+\", \"%20\");\n");
+                b.append(I2).append("response.setContentType(file.getContentType() == null ? \"application/octet-stream\" : file.getContentType());\n");
+                b.append(I2).append("response.setHeader(\"Content-Disposition\", \"attachment; filename*=UTF-8''\" + name);\n");
+                b.append(I2).append(cls).append(".writeMarked(file, result.getErrorList(), response.getOutputStream());\n");
+                b.append(I1).append("}\n");
+            }
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    // ---------------------------------------------------------------- DTO
+
+    private static String dto(Sheet s) {
+        Set<String> im = new TreeSet<>();
+        StringBuilder b = new StringBuilder();
+        b.append("public class ").append(s.dto()).append(" {\n\n");
+        for (Col c : s.cols()) {
+            switch (c.type().javaType) {
+                case "BigDecimal" -> im.add("java.math.BigDecimal");
+                case "LocalDate" -> im.add("java.time.LocalDate");
+                case "LocalDateTime" -> im.add("java.time.LocalDateTime");
+                default -> {
+                }
+            }
+            b.append(I1).append("/** ").append(c.header().strip()).append(" */\n");
+            b.append(I1).append("private ").append(c.type().javaType).append(' ').append(c.field()).append(";\n");
+        }
+        for (Col c : s.cols()) {
+            String t = c.type().javaType;
+            b.append('\n');
+            b.append(I1).append("public ").append(t).append(" get").append(cap(c.field())).append("() {\n");
+            b.append(I2).append("return ").append(c.field()).append(";\n");
+            b.append(I1).append("}\n\n");
+            b.append(I1).append("public void set").append(cap(c.field())).append('(').append(t).append(' ').append(c.field()).append(") {\n");
+            b.append(I2).append("this.").append(c.field()).append(" = ").append(c.field()).append(";\n");
+            b.append(I1).append("}\n");
+        }
+        b.append("}\n");
+        return im.isEmpty() ? b.toString() : file(im, b.toString());
+    }
+
+    /** 컨트롤러가 부르는 서비스 메서드 이름들(점검 · 안내용). */
+    static List<String> serviceMethods(Spec spec) {
+        List<String> out = new ArrayList<>();
+        for (Sheet s : spec.sheets()) {
+            out.add(spec.download() ? "List<" + s.dto() + "> find" + s.dto() + "ExcelList()" : "void save" + s.dto() + "List(List<" + s.dto() + "> rows)");
+            if (!spec.download()) {
+                for (Col c : s.cols()) {
+                    if (c.code()) {
+                        out.add("Set<String> find" + cap(codeVar(spec, s, c)) + "()");
+                    }
+                }
+            }
+        }
+        return out;
+    }
+}
