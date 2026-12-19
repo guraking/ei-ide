@@ -1,0 +1,89 @@
+import java.lang.reflect.Field;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+
+/** @ExcelColumn 이 달린 DTO 필드를 ExcelUtil.Column 목록으로 바꾼다. 상위 클래스 필드도 읽는다. */
+public final class ExcelColumnReader {
+
+    private ExcelColumnReader() {
+    }
+
+    public static <T> List<ExcelUtil.Column<T>> of(Class<T> type) {
+        List<Field> fields = new ArrayList<>();
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (f.isAnnotationPresent(ExcelColumn.class)) {
+                    fields.add(f);
+                }
+            }
+        }
+        if (fields.isEmpty()) {
+            throw new IllegalArgumentException(type.getSimpleName() + " 에 @ExcelColumn 필드가 없습니다.");
+        }
+        fields.sort(Comparator.comparingInt(f -> f.getAnnotation(ExcelColumn.class).order()));
+        List<ExcelUtil.Column<T>> columns = new ArrayList<>();
+        for (Field f : fields) {
+            ExcelColumn a = f.getAnnotation(ExcelColumn.class);
+            f.setAccessible(true);
+            Function<T, Object> getter = row -> {
+                try {
+                    return f.get(row);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(f.getName() + " 을 읽을 수 없습니다.", e);
+                }
+            };
+            BiConsumer<T, Object> setter = (row, value) -> {
+                try {
+                    f.set(row, value);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(f.getName() + " 에 넣을 수 없습니다.", e);
+                }
+            };
+            ExcelUtil.Column<T> column = new ExcelUtil.Column<>(a.header(), kind(f, a.kind()), getter, setter);
+            if (a.required()) {
+                column.required();
+            }
+            if (a.maxBytes() > 0) {
+                column.maxBytes(a.maxBytes());
+            }
+            if (a.unique()) {
+                column.unique();
+            }
+            if (!a.code().isEmpty()) {
+                column.code(a.code());
+            }
+            columns.add(column);
+        }
+        return columns;
+    }
+
+    /** kind 를 비우면 필드 타입으로 정한다. 업로드 값이 필드 타입과 맞아야 하므로 정수 · 날짜는 타입을 따른다. */
+    private static ExcelUtil.Kind kind(Field f, ExcelUtil.Kind kind) {
+        Class<?> t = f.getType();
+        if (t == Integer.class || t == int.class) {
+            return ExcelUtil.Kind.INTEGER;
+        }
+        if (t == Long.class || t == long.class) {
+            return ExcelUtil.Kind.LONG;
+        }
+        if (t == LocalDate.class) {
+            return ExcelUtil.Kind.DATE;
+        }
+        if (t == LocalDateTime.class) {
+            return ExcelUtil.Kind.DATE_TIME;
+        }
+        if (t == BigDecimal.class) {
+            return kind == ExcelUtil.Kind.DECIMAL || kind == ExcelUtil.Kind.PERCENT ? kind : ExcelUtil.Kind.MONEY;
+        }
+        if (t == String.class) {
+            return kind == ExcelUtil.Kind.YN ? kind : ExcelUtil.Kind.TEXT;
+        }
+        throw new IllegalArgumentException(f.getName() + " 의 타입 " + t.getSimpleName() + " 은 엑셀 컬럼으로 쓸 수 없습니다.");
+    }
+}

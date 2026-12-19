@@ -1687,6 +1687,1132 @@ try (XSSFWorkbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(fillTem
 boolean failed = false;
 try { fillTemplate(dir.resolve("none.xlsx"), sampleParts()); } catch (IllegalStateException e) { failed = true; }
 if (!failed) throw new AssertionError("템플릿 없음 에러");
+## 통합 완성본
+### 부품 엑셀 한 벌: 목록 다운로드 · 빈 양식 · 업로드 밸리데이션
+> 다운로드 · 업로드를 한 클래스에 모은 완성본입니다. 목록 다운로드(0건이면 헤더만), 헤더만 있는 빈 양식, 업로드(시트 · 헤더 확인, 빈 행 건너뜀, 필수 · 바이트 길이 · 숫자 · 날짜 · Y/N 코드 · 파일 안 중복 밸리데이션)를 한 번에 씁니다. 업로드는 정상 행 validList 와 에러 errorList 를 같이 돌려줍니다.
+--- 준비 부품, 부품 목록, 업로드 에러, 엑셀 바이트
+--- 코드
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+private static final String SHEET_NAME = "부품";
+private static final String[] HEADERS = {"부품번호", "부품명", "차종", "수량", "단가", "납기일", "사용여부"};
+private static final int PART_NO = 0;
+private static final int PART_NM = 1;
+private static final int CAR_TYPE = 2;
+private static final int QTY = 3;
+private static final int UNIT_PRICE = 4;
+private static final int DUE_DATE = 5;
+private static final int USE_YN = 6;
+private static final int PART_NO_MAX_BYTES = 20;
+private static final int PART_NM_MAX_BYTES = 200;
+private static final int MAX_ROWS = 5_000;
+private static final int COLUMN_WIDTH = 16 * 256;
+private static final String DATE_FORMAT = "yyyy-mm-dd";
+private static final String MONEY_FORMAT = "#,##0.##";
+private static final Set<String> YN = Set.of("Y", "N");
+
+public record UploadResult(List<Part> validList, List<UploadError> errorList, int totalCount) {
+}
+
+/** 목록 다운로드. 0건이면 헤더만 내려간다. */
+public byte[] download(List<Part> parts) throws IOException {
+    try (XSSFWorkbook wb = new XSSFWorkbook()) {
+        Sheet sheet = headerSheet(wb);
+        CellStyle dateStyle = wb.createCellStyle();
+        dateStyle.setDataFormat(wb.createDataFormat().getFormat(DATE_FORMAT));
+        CellStyle moneyStyle = wb.createCellStyle();
+        moneyStyle.setDataFormat(wb.createDataFormat().getFormat(MONEY_FORMAT));
+        int rowNum = 1;
+        for (Part p : parts == null ? List.<Part>of() : parts) {
+            Row row = sheet.createRow(rowNum++);
+            text(row, PART_NO, p.getPartNo());
+            text(row, PART_NM, p.getPartNm());
+            text(row, CAR_TYPE, p.getCarType());
+            if (p.getQty() != null) {
+                row.createCell(QTY).setCellValue(p.getQty());
+            }
+            if (p.getUnitPrice() != null) {
+                Cell cell = row.createCell(UNIT_PRICE);
+                cell.setCellValue(p.getUnitPrice().doubleValue());
+                cell.setCellStyle(moneyStyle);
+            }
+            if (p.getDueDate() != null) {
+                Cell cell = row.createCell(DUE_DATE);
+                cell.setCellValue(p.getDueDate());
+                cell.setCellStyle(dateStyle);
+            }
+            text(row, USE_YN, p.getUseYn());
+        }
+        return toBytes(wb);
+    }
+}
+
+/** 업로드용 빈 양식(헤더만). */
+public byte[] template() throws IOException {
+    try (XSSFWorkbook wb = new XSSFWorkbook()) {
+        headerSheet(wb);
+        return toBytes(wb);
+    }
+}
+
+private Sheet headerSheet(XSSFWorkbook wb) {
+    Sheet sheet = wb.createSheet(SHEET_NAME);
+    Font bold = wb.createFont();
+    bold.setBold(true);
+    CellStyle style = wb.createCellStyle();
+    style.setFont(bold);
+    style.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+    style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+    Row header = sheet.createRow(0);
+    for (int i = 0; i < HEADERS.length; i++) {
+        Cell cell = header.createCell(i);
+        cell.setCellValue(HEADERS[i]);
+        cell.setCellStyle(style);
+        sheet.setColumnWidth(i, COLUMN_WIDTH);
+    }
+    sheet.createFreezePane(0, 1);
+    return sheet;
+}
+
+private static void text(Row row, int col, String value) {
+    if (value != null) {
+        row.createCell(col).setCellValue(value);
+    }
+}
+
+/** 업로드. 에러가 하나라도 있는 행은 validList 에 넣지 않는다. */
+public UploadResult upload(InputStream in) throws IOException {
+    List<Part> validList = new ArrayList<>();
+    List<UploadError> errorList = new ArrayList<>();
+    DataFormatter formatter = new DataFormatter();
+    try (Workbook wb = WorkbookFactory.create(in)) {
+        Sheet sheet = wb.getSheet(SHEET_NAME);
+        if (sheet == null) {
+            errorList.add(new UploadError(SHEET_NAME, 0, "", "", "", "「" + SHEET_NAME + "」 시트가 없습니다. 빈 양식을 받아 올려 주세요."));
+            return new UploadResult(validList, errorList, 0);
+        }
+        Row header = sheet.getRow(0);
+        for (int i = 0; i < HEADERS.length; i++) {
+            String shown = header == null ? "" : formatter.formatCellValue(header.getCell(i)).strip();
+            if (!HEADERS[i].equals(shown)) {
+                errorList.add(new UploadError(SHEET_NAME, 1, HEADERS[i], new CellReference(0, i).formatAsString(), shown, "헤더가 양식과 다릅니다. 빈 양식을 받아 올려 주세요."));
+            }
+        }
+        if (!errorList.isEmpty()) {
+            return new UploadResult(validList, errorList, 0);
+        }
+        Set<String> seen = new HashSet<>();
+        int total = 0;
+        for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+            Row row = sheet.getRow(r);
+            if (blank(row, formatter)) {
+                continue;
+            }
+            total++;
+            if (total > MAX_ROWS) {
+                errorList.add(new UploadError(SHEET_NAME, r + 1, "", "", "", "최대 " + MAX_ROWS + "행까지 올릴 수 있습니다."));
+                break;
+            }
+            int before = errorList.size();
+            Part p = new Part();
+            p.setPartNo(required(row, PART_NO, PART_NO_MAX_BYTES, formatter, errorList));
+            p.setPartNm(required(row, PART_NM, PART_NM_MAX_BYTES, formatter, errorList));
+            p.setCarType(emptyToNull(value(row, CAR_TYPE, formatter)));
+            BigDecimal qty = number(row, QTY, formatter, errorList);
+            if (qty != null) {
+                try {
+                    p.setQty(qty.intValueExact());
+                } catch (ArithmeticException e) {
+                    error(errorList, r, QTY, qty.toPlainString(), "정수만 넣을 수 있습니다.");
+                }
+            }
+            p.setUnitPrice(number(row, UNIT_PRICE, formatter, errorList));
+            p.setDueDate(date(row, DUE_DATE, formatter, errorList));
+            String useYn = value(row, USE_YN, formatter).toUpperCase();
+            if (!useYn.isEmpty() && !YN.contains(useYn)) {
+                error(errorList, r, USE_YN, useYn, "Y 또는 N 만 넣을 수 있습니다.");
+            }
+            p.setUseYn(useYn.isEmpty() ? "Y" : useYn);
+            if (p.getPartNo() != null && !seen.add(p.getPartNo())) {
+                error(errorList, r, PART_NO, p.getPartNo(), "파일 안에 같은 부품번호가 있습니다.");
+            }
+            if (errorList.size() == before) {
+                validList.add(p);
+            }
+        }
+        return new UploadResult(validList, errorList, total);
+    }
+}
+
+private static String value(Row row, int col, DataFormatter formatter) {
+    return row == null ? "" : formatter.formatCellValue(row.getCell(col)).strip();
+}
+
+private static String emptyToNull(String value) {
+    return value.isEmpty() ? null : value;
+}
+
+private static boolean blank(Row row, DataFormatter formatter) {
+    for (int i = 0; i < HEADERS.length; i++) {
+        if (!value(row, i, formatter).isEmpty()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+private static String required(Row row, int col, int maxBytes, DataFormatter formatter, List<UploadError> errorList) {
+    String value = value(row, col, formatter);
+    if (value.isEmpty()) {
+        error(errorList, row.getRowNum(), col, value, "필수 값입니다.");
+        return null;
+    }
+    if (value.getBytes(StandardCharsets.UTF_8).length > maxBytes) {
+        error(errorList, row.getRowNum(), col, value, maxBytes + "바이트를 넘었습니다.");
+        return null;
+    }
+    return value;
+}
+
+private static BigDecimal number(Row row, int col, DataFormatter formatter, List<UploadError> errorList) {
+    Cell cell = row.getCell(col);
+    if (cell != null && cell.getCellType() == CellType.NUMERIC) {
+        return BigDecimal.valueOf(cell.getNumericCellValue());
+    }
+    String value = value(row, col, formatter).replace(",", "");
+    if (value.isEmpty()) {
+        return null;
+    }
+    try {
+        return new BigDecimal(value);
+    } catch (NumberFormatException e) {
+        error(errorList, row.getRowNum(), col, value, "숫자만 넣을 수 있습니다.");
+        return null;
+    }
+}
+
+private static LocalDate date(Row row, int col, DataFormatter formatter, List<UploadError> errorList) {
+    Cell cell = row.getCell(col);
+    if (cell != null && cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
+        return cell.getLocalDateTimeCellValue().toLocalDate();
+    }
+    String value = value(row, col, formatter);
+    if (value.isEmpty()) {
+        return null;
+    }
+    try {
+        return LocalDate.parse(value.replace('.', '-').replace('/', '-'));
+    } catch (DateTimeParseException e) {
+        error(errorList, row.getRowNum(), col, value, "날짜는 2026-03-02 모양으로 넣어 주세요.");
+        return null;
+    }
+}
+
+private static void error(List<UploadError> errorList, int rowIndex, int col, String value, String message) {
+    errorList.add(new UploadError(SHEET_NAME, rowIndex + 1, HEADERS[col], new CellReference(rowIndex, col).formatAsString(), value, message));
+}
+--- 실행
+byte[] file = download(sampleParts());
+UploadResult ok = upload(new java.io.ByteArrayInputStream(file));
+if (!ok.errorList().isEmpty()) throw new AssertionError("내려받은 파일을 다시 올리면 에러 없음: " + ok.errorList());
+if (ok.validList().size() != 6 || ok.totalCount() != 6) throw new AssertionError("6행: " + ok.validList().size());
+if (!new BigDecimal("3250.5").equals(ok.validList().get(0).getUnitPrice().stripTrailingZeros())) throw new AssertionError("단가: " + ok.validList().get(0).getUnitPrice());
+if (!LocalDate.of(2026, 3, 2).equals(ok.validList().get(0).getDueDate())) throw new AssertionError("납기일");
+if (ok.validList().get(5).getQty() != null || ok.validList().get(3).getDueDate() != null) throw new AssertionError("빈 셀은 null");
+UploadResult empty = upload(new java.io.ByteArrayInputStream(template()));
+if (!empty.errorList().isEmpty() || empty.totalCount() != 0) throw new AssertionError("빈 양식은 0건");
+UploadResult none = upload(new java.io.ByteArrayInputStream(download(null)));
+if (none.totalCount() != 0) throw new AssertionError("null 목록은 헤더만");
+try (XSSFWorkbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(file))) {
+    Sheet s = wb.getSheet(SHEET_NAME);
+    s.getRow(1).getCell(PART_NO).setCellValue("");
+    s.getRow(2).getCell(PART_NO).setCellValue("86511-N9000");
+    s.getRow(3).getCell(QTY).setCellValue("마흔");
+    s.getRow(4).createCell(DUE_DATE).setCellValue("2026-13-40");
+    s.getRow(5).getCell(USE_YN).setCellValue("X");
+    s.createRow(9).createCell(PART_NM).setCellValue("가".repeat(70));
+    s.getRow(9).createCell(PART_NO).setCellValue("NEW-1");
+    UploadResult bad = upload(new java.io.ByteArrayInputStream(toBytes(wb)));
+    List<String> refs = new ArrayList<>();
+    for (UploadError e : bad.errorList()) refs.add(e.cellRef());
+    if (!refs.equals(List.of("A2", "D4", "A4", "F5", "G6", "B10"))) throw new AssertionError("에러 셀: " + refs);
+    if (bad.validList().size() != 2 || bad.totalCount() != 7) throw new AssertionError("정상 2행 · 전체 7행: " + bad.validList().size() + "/" + bad.totalCount());
+    wb.getSheet(SHEET_NAME).getRow(0).getCell(1).setCellValue("품명");
+    UploadResult head = upload(new java.io.ByteArrayInputStream(toBytes(wb)));
+    if (head.errorList().size() != 1 || !"B1".equals(head.errorList().get(0).cellRef())) throw new AssertionError("헤더 에러: " + head.errorList());
+    wb.setSheetName(0, "Sheet1");
+    UploadResult noSheet = upload(new java.io.ByteArrayInputStream(toBytes(wb)));
+    if (noSheet.errorList().size() != 1 || noSheet.errorList().get(0).rowNum() != 0) throw new AssertionError("시트 없음");
+}
+
+### 컨트롤러 · 서비스 · 매퍼 한 벌 (ResponseEntity)
+> 실무 프로젝트 모양 그대로 나눈 완성본입니다. 클래스마다 파일 하나로 옮겨 쓰면 됩니다. GET 목록 다운로드(검색 파라미터 carType), GET 빈 양식, POST 체크(저장 없이 에러만), POST 저장(에러가 하나라도 있으면 저장 안 함 · 400). 저장은 매퍼 mergePart 로 있으면 수정, 없으면 등록합니다.
+--- 준비 부품, 업로드 에러, 엑셀 바이트
+--- 코드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+public record UploadResult(List<Part> validList, List<UploadError> errorList, int totalCount) {
+}
+
+@RestController
+@RequestMapping("/api/parts/excel")
+public static class PartExcelController {
+    private static final String CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final String FILE_NAME = "부품목록.xlsx";
+    private static final String TEMPLATE_NAME = "부품목록_양식.xlsx";
+
+    private final PartExcelService partExcelService;
+
+    public PartExcelController(PartExcelService partExcelService) {
+        this.partExcelService = partExcelService;
+    }
+
+    @GetMapping
+    public ResponseEntity<byte[]> download(@RequestParam(required = false) String carType) throws IOException {
+        return file(FILE_NAME, partExcelService.download(carType));
+    }
+
+    @GetMapping("/template")
+    public ResponseEntity<byte[]> template() throws IOException {
+        return file(TEMPLATE_NAME, partExcelService.template());
+    }
+
+    @PostMapping("/check")
+    public ResponseEntity<List<UploadError>> check(@RequestParam("file") MultipartFile file) throws IOException {
+        List<UploadError> errors = partExcelService.read(file).errorList();
+        return errors.isEmpty() ? ResponseEntity.ok(errors) : ResponseEntity.badRequest().body(errors);
+    }
+
+    @PostMapping
+    public ResponseEntity<UploadResult> save(@RequestParam("file") MultipartFile file) throws IOException {
+        UploadResult result = partExcelService.save(file);
+        return result.errorList().isEmpty() ? ResponseEntity.ok(result) : ResponseEntity.badRequest().body(result);
+    }
+
+    private static ResponseEntity<byte[]> file(String fileName, byte[] body) {
+        ContentDisposition disposition = ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(CONTENT_TYPE))
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(body);
+    }
+}
+
+@Service
+public static class PartExcelService {
+    private static final String SHEET_NAME = "부품";
+    private static final String[] HEADERS = {"부품번호", "부품명", "수량", "사용여부"};
+    private static final int PART_NO_MAX_BYTES = 20;
+    private static final int PART_NM_MAX_BYTES = 200;
+    private static final int MAX_ROWS = 5_000;
+    private static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
+    private static final Set<String> YN = Set.of("Y", "N");
+
+    private final PartMapper partMapper;
+
+    public PartExcelService(PartMapper partMapper) {
+        this.partMapper = partMapper;
+    }
+
+    public byte[] download(String carType) throws IOException {
+        return write(partMapper.selectPartExcelList(carType));
+    }
+
+    public byte[] template() throws IOException {
+        return write(List.of());
+    }
+
+    @Transactional
+    public UploadResult save(MultipartFile file) throws IOException {
+        UploadResult result = read(file);
+        if (result.errorList().isEmpty()) {
+            for (Part p : result.validList()) {
+                partMapper.mergePart(p);
+            }
+        }
+        return result;
+    }
+
+    public UploadResult read(MultipartFile file) throws IOException {
+        List<Part> validList = new ArrayList<>();
+        List<UploadError> errorList = new ArrayList<>();
+        String fileName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase(Locale.ROOT);
+        if (file.isEmpty() || !fileName.endsWith(".xlsx")) {
+            errorList.add(new UploadError("", 0, "", "", fileName, "엑셀 파일(.xlsx)을 올려 주세요."));
+            return new UploadResult(validList, errorList, 0);
+        }
+        if (file.getSize() > MAX_FILE_BYTES) {
+            errorList.add(new UploadError("", 0, "", "", fileName, "파일은 10MB 까지 올릴 수 있습니다."));
+            return new UploadResult(validList, errorList, 0);
+        }
+        DataFormatter formatter = new DataFormatter();
+        try (InputStream in = file.getInputStream(); Workbook wb = WorkbookFactory.create(in)) {
+            Sheet sheet = wb.getSheet(SHEET_NAME);
+            if (sheet == null) {
+                errorList.add(new UploadError(SHEET_NAME, 0, "", "", "", "「" + SHEET_NAME + "」 시트가 없습니다."));
+                return new UploadResult(validList, errorList, 0);
+            }
+            for (int i = 0; i < HEADERS.length; i++) {
+                String shown = text(sheet.getRow(0), i, formatter);
+                if (!HEADERS[i].equals(shown)) {
+                    errorList.add(new UploadError(SHEET_NAME, 1, HEADERS[i], new CellReference(0, i).formatAsString(), shown, "헤더가 양식과 다릅니다."));
+                }
+            }
+            if (!errorList.isEmpty()) {
+                return new UploadResult(validList, errorList, 0);
+            }
+            Set<String> seen = new HashSet<>();
+            int total = 0;
+            for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                String partNo = text(row, 0, formatter);
+                String partNm = text(row, 1, formatter);
+                String qty = text(row, 2, formatter).replace(",", "");
+                String useYn = text(row, 3, formatter).toUpperCase(Locale.ROOT);
+                if (partNo.isEmpty() && partNm.isEmpty() && qty.isEmpty() && useYn.isEmpty()) {
+                    continue;
+                }
+                if (++total > MAX_ROWS) {
+                    errorList.add(new UploadError(SHEET_NAME, r + 1, "", "", "", "최대 " + MAX_ROWS + "행까지 올릴 수 있습니다."));
+                    break;
+                }
+                int before = errorList.size();
+                if (partNo.isEmpty()) {
+                    errorList.add(error(r, 0, partNo, "필수 값입니다."));
+                } else if (partNo.getBytes(StandardCharsets.UTF_8).length > PART_NO_MAX_BYTES) {
+                    errorList.add(error(r, 0, partNo, PART_NO_MAX_BYTES + "바이트를 넘었습니다."));
+                } else if (!seen.add(partNo)) {
+                    errorList.add(error(r, 0, partNo, "파일 안에 같은 부품번호가 있습니다."));
+                }
+                if (partNm.isEmpty()) {
+                    errorList.add(error(r, 1, partNm, "필수 값입니다."));
+                } else if (partNm.getBytes(StandardCharsets.UTF_8).length > PART_NM_MAX_BYTES) {
+                    errorList.add(error(r, 1, partNm, PART_NM_MAX_BYTES + "바이트를 넘었습니다."));
+                }
+                Integer qtyValue = null;
+                if (!qty.isEmpty()) {
+                    try {
+                        qtyValue = Integer.valueOf(qty);
+                    } catch (NumberFormatException e) {
+                        errorList.add(error(r, 2, qty, "정수만 넣을 수 있습니다."));
+                    }
+                }
+                if (!useYn.isEmpty() && !YN.contains(useYn)) {
+                    errorList.add(error(r, 3, useYn, "Y 또는 N 만 넣을 수 있습니다."));
+                }
+                if (errorList.size() == before) {
+                    Part p = new Part();
+                    p.setPartNo(partNo);
+                    p.setPartNm(partNm);
+                    p.setQty(qtyValue);
+                    p.setUseYn(useYn.isEmpty() ? "Y" : useYn);
+                    validList.add(p);
+                }
+            }
+            return new UploadResult(validList, errorList, total);
+        }
+    }
+
+    private byte[] write(List<Part> parts) throws IOException {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            Sheet sheet = wb.createSheet(SHEET_NAME);
+            Row header = sheet.createRow(0);
+            for (int i = 0; i < HEADERS.length; i++) {
+                header.createCell(i).setCellValue(HEADERS[i]);
+            }
+            int rowNum = 1;
+            for (Part p : parts == null ? List.<Part>of() : parts) {
+                Row row = sheet.createRow(rowNum++);
+                row.createCell(0).setCellValue(p.getPartNo());
+                row.createCell(1).setCellValue(p.getPartNm());
+                if (p.getQty() != null) {
+                    row.createCell(2).setCellValue(p.getQty());
+                }
+                row.createCell(3).setCellValue(p.getUseYn());
+            }
+            return toBytes(wb);
+        }
+    }
+
+    private static String text(Row row, int col, DataFormatter formatter) {
+        return row == null ? "" : formatter.formatCellValue(row.getCell(col)).strip();
+    }
+
+    private static UploadError error(int rowIndex, int col, String value, String message) {
+        return new UploadError(SHEET_NAME, rowIndex + 1, HEADERS[col], new CellReference(rowIndex, col).formatAsString(), value, message);
+    }
+}
+
+@Mapper
+public interface PartMapper {
+    List<Part> selectPartExcelList(String carType);
+
+    int mergePart(Part part);
+}
+--- 실행
+List<Part> db = new ArrayList<>();
+db.add(new Part("52910-P2000", "프런트 범퍼 브래킷", "NX4", "V1001", 1200, null, null, "Y", "ACTIVE"));
+db.add(new Part("86511-N9000", "프런트 범퍼 커버", "CN7", "V1002", null, null, null, "N", "STOP"));
+List<Part> merged = new ArrayList<>();
+PartMapper mapper = new PartMapper() {
+    public List<Part> selectPartExcelList(String carType) {
+        List<Part> out = new ArrayList<>();
+        for (Part p : db) if (carType == null || carType.equals(p.getCarType())) out.add(p);
+        return out;
+    }
+    public int mergePart(Part part) {
+        merged.add(part);
+        return 1;
+    }
+};
+PartExcelController c = new PartExcelController(new PartExcelService(mapper));
+ResponseEntity<byte[]> down = c.download(null);
+if (!down.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION).contains("filename*=UTF-8''")) throw new AssertionError("한글 파일명");
+org.springframework.mock.web.MockMultipartFile up = new org.springframework.mock.web.MockMultipartFile("file", "부품목록.xlsx", null, down.getBody());
+if (c.check(up).getStatusCode().value() != 200) throw new AssertionError("체크 통과");
+ResponseEntity<UploadResult> saved = c.save(up);
+if (saved.getStatusCode().value() != 200 || merged.size() != 2) throw new AssertionError("저장 2건: " + merged.size());
+if (merged.get(0).getQty() != 1200 || merged.get(1).getQty() != null || !"N".equals(merged.get(1).getUseYn())) throw new AssertionError("값");
+try (XSSFWorkbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(c.download("CN7").getBody()))) {
+    if (wb.getSheetAt(0).getLastRowNum() != 1) throw new AssertionError("검색 파라미터");
+    wb.getSheetAt(0).getRow(1).getCell(1).setCellValue("");
+    wb.getSheetAt(0).createRow(2).createCell(0).setCellValue("86511-N9000");
+    wb.getSheetAt(0).getRow(2).createCell(1).setCellValue("커버");
+    wb.getSheetAt(0).getRow(2).createCell(2).setCellValue("한 개");
+    merged.clear();
+    ResponseEntity<UploadResult> bad = c.save(new org.springframework.mock.web.MockMultipartFile("file", "a.xlsx", null, toBytes(wb)));
+    if (bad.getStatusCode().value() != 400 || !merged.isEmpty()) throw new AssertionError("에러면 저장 안 함");
+    List<String> refs = new ArrayList<>();
+    for (UploadError e : bad.getBody().errorList()) refs.add(e.cellRef());
+    if (!refs.equals(List.of("B2", "A3", "C3"))) throw new AssertionError("에러 셀: " + refs);
+}
+if (c.template().getBody().length == 0) throw new AssertionError("빈 양식");
+if (c.check(new org.springframework.mock.web.MockMultipartFile("file", "a.csv", null, new byte[]{1})).getBody().size() != 1) throw new AssertionError("xlsx 아님");
+
+### 여러 시트 한 벌: 부품 + BOM 다운로드 · 업로드 · 시트끼리 대조
+> 「부품」 · 「BOM」 두 시트를 한 파일로 내려받고, 같은 파일을 올리면 시트마다 읽습니다. BOM 의 상위 부품번호가 「부품」 시트에 없으면 에러로 돌려줍니다(시트끼리 대조). 시트가 빠졌거나 0건이어도 에러 리스트로 알려 줍니다.
+--- 준비 부품, 부품 목록, BOM, 업로드 에러, 엑셀 바이트
+--- 코드
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+private static final String PART_SHEET = "부품";
+private static final String BOM_SHEET = "BOM";
+private static final String[] PART_HEADERS = {"부품번호", "부품명"};
+private static final String[] BOM_HEADERS = {"상위 부품번호", "하위 부품번호", "레벨", "소요량"};
+
+public record PartBomUpload(List<Part> parts, List<BomItem> boms, List<UploadError> errorList) {
+}
+
+public byte[] download(List<Part> parts, List<BomItem> boms) throws IOException {
+    try (XSSFWorkbook wb = new XSSFWorkbook()) {
+        Sheet partSheet = sheet(wb, PART_SHEET, PART_HEADERS);
+        int r = 1;
+        for (Part p : parts == null ? List.<Part>of() : parts) {
+            Row row = partSheet.createRow(r++);
+            row.createCell(0).setCellValue(p.getPartNo());
+            row.createCell(1).setCellValue(p.getPartNm());
+        }
+        Sheet bomSheet = sheet(wb, BOM_SHEET, BOM_HEADERS);
+        r = 1;
+        for (BomItem b : boms == null ? List.<BomItem>of() : boms) {
+            Row row = bomSheet.createRow(r++);
+            row.createCell(0).setCellValue(b.getParentPartNo());
+            row.createCell(1).setCellValue(b.getChildPartNo());
+            if (b.getLevel() != null) {
+                row.createCell(2).setCellValue(b.getLevel());
+            }
+            if (b.getQty() != null) {
+                row.createCell(3).setCellValue(b.getQty().doubleValue());
+            }
+        }
+        return toBytes(wb);
+    }
+}
+
+private static Sheet sheet(XSSFWorkbook wb, String name, String[] headers) {
+    Sheet sheet = wb.createSheet(name);
+    Row header = sheet.createRow(0);
+    for (int i = 0; i < headers.length; i++) {
+        header.createCell(i).setCellValue(headers[i]);
+    }
+    sheet.createFreezePane(0, 1);
+    return sheet;
+}
+
+public PartBomUpload upload(InputStream in) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<BomItem> boms = new ArrayList<>();
+    List<UploadError> errors = new ArrayList<>();
+    DataFormatter f = new DataFormatter();
+    try (Workbook wb = WorkbookFactory.create(in)) {
+        Sheet partSheet = checked(wb, PART_SHEET, PART_HEADERS, f, errors);
+        Sheet bomSheet = checked(wb, BOM_SHEET, BOM_HEADERS, f, errors);
+        if (partSheet == null || bomSheet == null) {
+            return new PartBomUpload(parts, boms, errors);
+        }
+        Set<String> partNos = new HashSet<>();
+        for (int r = 1; r <= partSheet.getLastRowNum(); r++) {
+            Row row = partSheet.getRow(r);
+            String partNo = text(row, 0, f);
+            String partNm = text(row, 1, f);
+            if (partNo.isEmpty() && partNm.isEmpty()) {
+                continue;
+            }
+            if (partNo.isEmpty()) {
+                errors.add(error(PART_SHEET, PART_HEADERS, r, 0, partNo, "필수 값입니다."));
+            } else if (!partNos.add(partNo)) {
+                errors.add(error(PART_SHEET, PART_HEADERS, r, 0, partNo, "파일 안에 같은 부품번호가 있습니다."));
+            } else {
+                Part p = new Part();
+                p.setPartNo(partNo);
+                p.setPartNm(partNm);
+                parts.add(p);
+            }
+        }
+        for (int r = 1; r <= bomSheet.getLastRowNum(); r++) {
+            Row row = bomSheet.getRow(r);
+            String parent = text(row, 0, f);
+            String child = text(row, 1, f);
+            if (parent.isEmpty() && child.isEmpty() && text(row, 2, f).isEmpty() && text(row, 3, f).isEmpty()) {
+                continue;
+            }
+            int before = errors.size();
+            if (parent.isEmpty()) {
+                errors.add(error(BOM_SHEET, BOM_HEADERS, r, 0, parent, "필수 값입니다."));
+            } else if (!partNos.contains(parent)) {
+                errors.add(error(BOM_SHEET, BOM_HEADERS, r, 0, parent, "「" + PART_SHEET + "」 시트에 없는 부품번호입니다."));
+            }
+            if (child.isEmpty()) {
+                errors.add(error(BOM_SHEET, BOM_HEADERS, r, 1, child, "필수 값입니다."));
+            }
+            BigDecimal level = number(row, 2, f);
+            BigDecimal qty = number(row, 3, f);
+            if (level == null || level.signum() <= 0 || level.stripTrailingZeros().scale() > 0) {
+                errors.add(error(BOM_SHEET, BOM_HEADERS, r, 2, text(row, 2, f), "1 이상의 정수를 넣어 주세요."));
+            }
+            if (qty == null || qty.signum() <= 0) {
+                errors.add(error(BOM_SHEET, BOM_HEADERS, r, 3, text(row, 3, f), "0 보다 큰 숫자를 넣어 주세요."));
+            }
+            if (errors.size() == before) {
+                boms.add(new BomItem(parent, child, level.intValue(), qty, null));
+            }
+        }
+        if (parts.isEmpty() && errors.isEmpty()) {
+            errors.add(new UploadError(PART_SHEET, 0, "", "", "", "올릴 데이터가 없습니다."));
+        }
+        return new PartBomUpload(parts, boms, errors);
+    }
+}
+
+private static Sheet checked(Workbook wb, String name, String[] headers, DataFormatter f, List<UploadError> errors) {
+    Sheet sheet = wb.getSheet(name);
+    if (sheet == null) {
+        errors.add(new UploadError(name, 0, "", "", "", "「" + name + "」 시트가 없습니다."));
+        return null;
+    }
+    boolean ok = true;
+    for (int i = 0; i < headers.length; i++) {
+        String shown = text(sheet.getRow(0), i, f);
+        if (!headers[i].equals(shown)) {
+            errors.add(error(name, headers, 0, i, shown, "헤더가 양식과 다릅니다."));
+            ok = false;
+        }
+    }
+    return ok ? sheet : null;
+}
+
+private static String text(Row row, int col, DataFormatter f) {
+    return row == null ? "" : f.formatCellValue(row.getCell(col)).strip();
+}
+
+private static BigDecimal number(Row row, int col, DataFormatter f) {
+    if (row != null && row.getCell(col) != null && row.getCell(col).getCellType() == CellType.NUMERIC) {
+        return BigDecimal.valueOf(row.getCell(col).getNumericCellValue());
+    }
+    try {
+        String value = text(row, col, f).replace(",", "");
+        return value.isEmpty() ? null : new BigDecimal(value);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+private static UploadError error(String sheet, String[] headers, int rowIndex, int col, String value, String message) {
+    return new UploadError(sheet, rowIndex + 1, headers[col], new CellReference(rowIndex, col).formatAsString(), value, message);
+}
+--- 실행
+List<BomItem> boms = List.of(
+        new BomItem("52910-P2000", "52911-P2000", 1, new BigDecimal("2"), "EA"),
+        new BomItem("52910-P2000", "52912-P2000", 2, new BigDecimal("0.5"), "KG"));
+byte[] file = download(sampleParts(), boms);
+PartBomUpload ok = upload(new java.io.ByteArrayInputStream(file));
+if (!ok.errorList().isEmpty() || ok.parts().size() != 6 || ok.boms().size() != 2) throw new AssertionError("다시 올리기: " + ok.errorList());
+if (ok.boms().get(1).getQty().compareTo(new BigDecimal("0.5")) != 0 || ok.boms().get(1).getLevel() != 2) throw new AssertionError("BOM 값");
+try (XSSFWorkbook wb = new XSSFWorkbook(new java.io.ByteArrayInputStream(file))) {
+    wb.getSheet(BOM_SHEET).getRow(2).getCell(0).setCellValue("99999-X0000");
+    wb.getSheet(BOM_SHEET).getRow(1).getCell(3).setCellValue(0);
+    PartBomUpload bad = upload(new java.io.ByteArrayInputStream(toBytes(wb)));
+    List<String> refs = new ArrayList<>();
+    for (UploadError e : bad.errorList()) refs.add(e.sheetName() + "!" + e.cellRef());
+    if (!refs.equals(List.of("BOM!D2", "BOM!A3"))) throw new AssertionError("시트끼리 대조: " + refs);
+    wb.removeSheetAt(wb.getSheetIndex(BOM_SHEET));
+    PartBomUpload missing = upload(new java.io.ByteArrayInputStream(toBytes(wb)));
+    if (missing.errorList().size() != 1 || !BOM_SHEET.equals(missing.errorList().get(0).sheetName())) throw new AssertionError("시트 없음");
+}
+PartBomUpload empty = upload(new java.io.ByteArrayInputStream(download(List.of(), List.of())));
+if (empty.errorList().size() != 1 || empty.errorList().get(0).rowNum() != 0) throw new AssertionError("0건");
+
+### 업로드 한 벌: 에러 없으면 저장, 있으면 에러 표시 파일 돌려주기
+> 사용자가 올린 파일을 그대로 돌려주되 에러 셀은 빨간 배경 · 메모로, 행 끝에는 「에러 내용」 컬럼을 붙입니다. 에러가 없으면 저장하고 204 를 돌려줍니다. 컨트롤러에서는 @PostMapping("/marked") 메서드가 이 메서드를 부르면 됩니다. 프론트는 응답이 204 면 성공, 파일이 오면 내려받게 합니다(「프론트 axios 한 벌」 참고).
+--- 준비 부품, 부품 목록, 업로드 에러, 엑셀 바이트
+--- 코드
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.ClientAnchor;
+import org.apache.poi.ss.usermodel.Comment;
+import org.apache.poi.ss.usermodel.CreationHelper;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Drawing;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellReference;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
+
+private static final String CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+private static final String MARKED_NAME = "업로드_에러표시.xlsx";
+private static final String SHEET_NAME = "부품";
+private static final String[] HEADERS = {"부품번호", "부품명", "수량"};
+private static final String ERROR_HEADER = "에러 내용";
+private static final int PART_NO_MAX_BYTES = 20;
+private static final int COMMENT_SPAN = 3;
+
+/** 저장할 곳(매퍼 · 서비스). 에러가 없을 때만 부른다. */
+public ResponseEntity<byte[]> upload(MultipartFile file, Consumer<List<Part>> save) throws IOException {
+    List<Part> validList = new ArrayList<>();
+    List<UploadError> errors = new ArrayList<>();
+    DataFormatter f = new DataFormatter();
+    try (InputStream in = file.getInputStream(); Workbook wb = WorkbookFactory.create(in)) {
+        Sheet sheet = wb.getSheet(SHEET_NAME);
+        if (sheet == null) {
+            errors.add(new UploadError(SHEET_NAME, 0, "", "", "", "「" + SHEET_NAME + "」 시트가 없습니다."));
+            return ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body(errors.get(0).message().getBytes(StandardCharsets.UTF_8));
+        }
+        Set<String> seen = new HashSet<>();
+        for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+            Row row = sheet.getRow(r);
+            String partNo = text(row, 0, f);
+            String partNm = text(row, 1, f);
+            String qty = text(row, 2, f).replace(",", "");
+            if (partNo.isEmpty() && partNm.isEmpty() && qty.isEmpty()) {
+                continue;
+            }
+            int before = errors.size();
+            if (partNo.isEmpty()) {
+                errors.add(error(r, 0, partNo, "필수 값입니다."));
+            } else if (partNo.getBytes(StandardCharsets.UTF_8).length > PART_NO_MAX_BYTES) {
+                errors.add(error(r, 0, partNo, PART_NO_MAX_BYTES + "바이트를 넘었습니다."));
+            } else if (!seen.add(partNo)) {
+                errors.add(error(r, 0, partNo, "파일 안에 같은 부품번호가 있습니다."));
+            }
+            Integer qtyValue = null;
+            if (!qty.isEmpty()) {
+                try {
+                    qtyValue = Integer.valueOf(qty);
+                } catch (NumberFormatException e) {
+                    errors.add(error(r, 2, qty, "정수만 넣을 수 있습니다."));
+                }
+            }
+            if (errors.size() == before) {
+                Part p = new Part();
+                p.setPartNo(partNo);
+                p.setPartNm(partNm);
+                p.setQty(qtyValue);
+                validList.add(p);
+            }
+        }
+        if (errors.isEmpty()) {
+            save.accept(validList);
+            return ResponseEntity.noContent().build();
+        }
+        mark(wb, sheet, errors);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        wb.write(out);
+        ContentDisposition disposition = ContentDisposition.attachment().filename(MARKED_NAME, StandardCharsets.UTF_8).build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(CONTENT_TYPE))
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(out.toByteArray());
+    }
+}
+
+private static void mark(Workbook wb, Sheet sheet, List<UploadError> errors) {
+    CreationHelper helper = wb.getCreationHelper();
+    Drawing<?> drawing = sheet.createDrawingPatriarch();
+    int errorColumn = HEADERS.length;
+    sheet.getRow(0).createCell(errorColumn).setCellValue(ERROR_HEADER);
+    Map<Integer, StringBuilder> rowMessages = new LinkedHashMap<>();
+    for (UploadError e : errors) {
+        CellReference ref = new CellReference(e.cellRef());
+        Row row = sheet.getRow(ref.getRow());
+        Cell cell = row.getCell(ref.getCol(), Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
+        CellStyle style = wb.createCellStyle();
+        style.cloneStyleFrom(cell.getCellStyle());
+        style.setFillForegroundColor(IndexedColors.ROSE.getIndex());
+        style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        cell.setCellStyle(style);
+        cell.removeCellComment();
+        ClientAnchor anchor = helper.createClientAnchor();
+        anchor.setCol1(ref.getCol());
+        anchor.setCol2(ref.getCol() + COMMENT_SPAN);
+        anchor.setRow1(ref.getRow());
+        anchor.setRow2(ref.getRow() + COMMENT_SPAN);
+        Comment comment = drawing.createCellComment(anchor);
+        comment.setString(helper.createRichTextString(e.message()));
+        cell.setCellComment(comment);
+        StringBuilder text = rowMessages.computeIfAbsent(ref.getRow(), k -> new StringBuilder());
+        text.append(text.isEmpty() ? "" : " / ").append(e.columnName()).append(": ").append(e.message());
+    }
+    for (Map.Entry<Integer, StringBuilder> e : rowMessages.entrySet()) {
+        sheet.getRow(e.getKey()).createCell(errorColumn).setCellValue(e.getValue().toString());
+    }
+}
+
+private static String text(Row row, int col, DataFormatter f) {
+    return row == null ? "" : f.formatCellValue(row.getCell(col)).strip();
+}
+
+private static UploadError error(int rowIndex, int col, String value, String message) {
+    return new UploadError(SHEET_NAME, rowIndex + 1, HEADERS[col], new CellReference(rowIndex, col).formatAsString(), value, message);
+}
+--- 실행
+org.apache.poi.xssf.usermodel.XSSFWorkbook source = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+Sheet s = source.createSheet(SHEET_NAME);
+Row h = s.createRow(0);
+for (int i = 0; i < HEADERS.length; i++) h.createCell(i).setCellValue(HEADERS[i]);
+for (Part p : sampleParts()) {
+    Row row = s.createRow(s.getLastRowNum() + 1);
+    row.createCell(0).setCellValue(p.getPartNo());
+    row.createCell(1).setCellValue(p.getPartNm());
+    if (p.getQty() != null) row.createCell(2).setCellValue(p.getQty());
+}
+List<Part> saved = new ArrayList<>();
+ResponseEntity<byte[]> ok = upload(new org.springframework.mock.web.MockMultipartFile("file", "a.xlsx", null, toBytes(source)), saved::addAll);
+if (ok.getStatusCode().value() != 204 || saved.size() != 6) throw new AssertionError("에러 없으면 저장 · 204");
+s.getRow(2).getCell(0).setCellValue("");
+s.getRow(3).getCell(2).setCellValue("열 개");
+s.getRow(4).getCell(0).setCellValue("52910-P2000");
+saved.clear();
+ResponseEntity<byte[]> marked = upload(new org.springframework.mock.web.MockMultipartFile("file", "a.xlsx", null, toBytes(source)), saved::addAll);
+if (marked.getStatusCode().value() != 200 || !saved.isEmpty()) throw new AssertionError("에러면 저장 안 함");
+try (Workbook wb = WorkbookFactory.create(new java.io.ByteArrayInputStream(marked.getBody()))) {
+    Sheet m = wb.getSheet(SHEET_NAME);
+    if (!ERROR_HEADER.equals(m.getRow(0).getCell(3).getStringCellValue())) throw new AssertionError("에러 내용 헤더");
+    if (!"부품번호: 필수 값입니다.".equals(m.getRow(2).getCell(3).getStringCellValue())) throw new AssertionError("행 에러: " + m.getRow(2).getCell(3));
+    if (m.getRow(3).getCell(2).getCellComment() == null) throw new AssertionError("메모");
+    if (m.getRow(4).getCell(0).getCellStyle().getFillForegroundColor() != IndexedColors.ROSE.getIndex()) throw new AssertionError("빨간 배경");
+    if (m.getRow(1).getCell(3) != null) throw new AssertionError("정상 행은 에러 내용 없음");
+}
+
+### 공통 ExcelUtil 로 한 벌: 컬럼 정의 한 번으로 다운로드 · 양식 · 업로드
+> 프로젝트에 ExcelUtil.java 하나를 두고(「만들기」 ▸ 코드 모양 「공통 ExcelUtil」 이 파일 전체를 줍니다) 화면마다 컬럼 목록만 정의합니다. 같은 컬럼 목록이 다운로드 헤더 · 서식과 업로드 밸리데이션(필수 · 바이트 길이 · 숫자 · 날짜 · 코드 · 중복)에 같이 쓰입니다.
+--- 준비 부품, 부품 목록, ExcelUtil
+--- 코드
+import java.io.IOException;
+import java.util.List;
+import java.util.Set;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
+
+private static final String FILE_NAME = "부품목록.xlsx";
+private static final String TEMPLATE_NAME = "부품목록_양식.xlsx";
+private static final String SHEET_NAME = "부품";
+private static final String CAR_TYPE_CODE = "CAR_TYPE";
+
+private static final List<ExcelUtil.Column<Part>> COLUMNS = List.of(
+        ExcelUtil.Column.text("부품번호", Part::getPartNo, Part::setPartNo).required().maxBytes(20).unique(),
+        ExcelUtil.Column.text("부품명", Part::getPartNm, Part::setPartNm).required().maxBytes(200),
+        ExcelUtil.Column.text("차종", Part::getCarType, Part::setCarType).code(CAR_TYPE_CODE),
+        ExcelUtil.Column.integer("수량", Part::getQty, Part::setQty),
+        ExcelUtil.Column.money("단가", Part::getUnitPrice, Part::setUnitPrice),
+        ExcelUtil.Column.date("납기일", Part::getDueDate, Part::setDueDate),
+        ExcelUtil.Column.yn("사용여부", Part::getUseYn, Part::setUseYn));
+
+public ResponseEntity<byte[]> download(List<Part> parts) throws IOException {
+    return ExcelUtil.response(FILE_NAME, ExcelUtil.WriteOptions.DEFAULT, List.of(new ExcelUtil.SheetData<>(SHEET_NAME, COLUMNS, parts)));
+}
+
+public ResponseEntity<byte[]> template() throws IOException {
+    return ExcelUtil.response(TEMPLATE_NAME, ExcelUtil.WriteOptions.DEFAULT, List.of(new ExcelUtil.SheetData<>(SHEET_NAME, COLUMNS, List.of())));
+}
+
+/** carTypes 는 공통코드에서 읽은 차종 코드 목록. */
+public ExcelUtil.UploadResult<Part> upload(MultipartFile file, Set<String> carTypes) throws IOException {
+    try (ExcelUtil.Upload upload = ExcelUtil.open(file, ExcelUtil.ReadOptions.DEFAULT).codes(CAR_TYPE_CODE, carTypes)) {
+        List<Part> validList = upload.read(SHEET_NAME, COLUMNS, Part::new);
+        return new ExcelUtil.UploadResult<>(validList, upload.getErrorList(), upload.getTotalCount());
+    }
+}
+--- 실행
+Set<String> carTypes = Set.of("NX4", "CN7", "DN8");
+byte[] body = download(sampleParts()).getBody();
+ExcelUtil.UploadResult<Part> ok = upload(new org.springframework.mock.web.MockMultipartFile("file", "부품목록.xlsx", null, body), carTypes);
+if (ok.hasError() || ok.validList().size() != 6) throw new AssertionError("다시 올리기: " + ok.errorList());
+if (!java.time.LocalDate.of(2026, 3, 2).equals(ok.validList().get(0).getDueDate()) || ok.validList().get(0).getQty() != 120) throw new AssertionError("값");
+ExcelUtil.UploadResult<Part> code = upload(new org.springframework.mock.web.MockMultipartFile("file", "부품목록.xlsx", null, body), Set.of("NX4"));
+if (code.errorList().size() != 2 || code.validList().size() != 4) throw new AssertionError("차종 코드 에러 2건: " + code.errorList());
+ExcelUtil.UploadResult<Part> empty = upload(new org.springframework.mock.web.MockMultipartFile("file", "양식.xlsx", null, template().getBody()), carTypes);
+if (empty.hasError() || empty.totalCount() != 0) throw new AssertionError("빈 양식 0건");
+ExcelUtil.UploadResult<Part> notExcel = upload(new org.springframework.mock.web.MockMultipartFile("file", "a.txt", null, new byte[]{1}), carTypes);
+if (notExcel.errorList().size() != 1) throw new AssertionError("엑셀 아님");
+
+### DTO 어노테이션 @ExcelColumn 으로 한 벌
+> 컬럼 정의를 DTO 필드에 @ExcelColumn 으로 답니다. ExcelColumnReader.of(DTO.class) 가 순서(order) · 헤더 · 밸리데이션을 읽어 ExcelUtil 컬럼 목록을 만듭니다. ExcelUtil · ExcelColumn · ExcelColumnReader 세 파일은 「만들기」 ▸ 코드 모양 「DTO 어노테이션 @ExcelColumn」 이 줍니다.
+--- 준비 ExcelUtil, ExcelColumn, ExcelColumnReader
+--- 코드
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
+
+public static class PartExcelRow {
+    @ExcelColumn(header = "부품번호", order = 1, required = true, maxBytes = 20, unique = true)
+    private String partNo;
+    @ExcelColumn(header = "부품명", order = 2, required = true, maxBytes = 200)
+    private String partNm;
+    @ExcelColumn(header = "수량", order = 3)
+    private Integer qty;
+    @ExcelColumn(header = "단가", order = 4)
+    private BigDecimal unitPrice;
+    @ExcelColumn(header = "할인율", order = 5, kind = ExcelUtil.Kind.PERCENT)
+    private BigDecimal discountRate;
+    @ExcelColumn(header = "납기일", order = 6)
+    private LocalDate dueDate;
+    @ExcelColumn(header = "사용여부", order = 7, kind = ExcelUtil.Kind.YN)
+    private String useYn;
+    private String regUserId;
+
+    public String getPartNo() { return partNo; }
+    public void setPartNo(String partNo) { this.partNo = partNo; }
+    public String getPartNm() { return partNm; }
+    public void setPartNm(String partNm) { this.partNm = partNm; }
+    public Integer getQty() { return qty; }
+    public void setQty(Integer qty) { this.qty = qty; }
+    public BigDecimal getUnitPrice() { return unitPrice; }
+    public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
+    public BigDecimal getDiscountRate() { return discountRate; }
+    public void setDiscountRate(BigDecimal discountRate) { this.discountRate = discountRate; }
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public String getUseYn() { return useYn; }
+    public void setUseYn(String useYn) { this.useYn = useYn; }
+    public String getRegUserId() { return regUserId; }
+    public void setRegUserId(String regUserId) { this.regUserId = regUserId; }
+}
+
+private static final String FILE_NAME = "부품목록.xlsx";
+private static final String SHEET_NAME = "부품";
+private static final List<ExcelUtil.Column<PartExcelRow>> COLUMNS = ExcelColumnReader.of(PartExcelRow.class);
+
+public ResponseEntity<byte[]> download(List<PartExcelRow> rows) throws IOException {
+    return ExcelUtil.response(FILE_NAME, ExcelUtil.WriteOptions.DEFAULT, List.of(new ExcelUtil.SheetData<>(SHEET_NAME, COLUMNS, rows)));
+}
+
+public ExcelUtil.UploadResult<PartExcelRow> upload(MultipartFile file) throws IOException {
+    try (ExcelUtil.Upload upload = ExcelUtil.open(file, ExcelUtil.ReadOptions.DEFAULT)) {
+        List<PartExcelRow> validList = upload.read(SHEET_NAME, COLUMNS, PartExcelRow::new);
+        return new ExcelUtil.UploadResult<>(validList, upload.getErrorList(), upload.getTotalCount());
+    }
+}
+--- 실행
+PartExcelRow a = new PartExcelRow();
+a.setPartNo("52910-P2000");
+a.setPartNm("프런트 범퍼 브래킷");
+a.setQty(120);
+a.setUnitPrice(new BigDecimal("3250.5"));
+a.setDiscountRate(new BigDecimal("0.15"));
+a.setDueDate(LocalDate.of(2026, 3, 2));
+a.setUseYn("Y");
+a.setRegUserId("hidden");
+PartExcelRow b = new PartExcelRow();
+b.setPartNo("86511-N9000");
+b.setPartNm("프런트 범퍼 커버");
+byte[] body = download(List.of(a, b)).getBody();
+try (org.apache.poi.ss.usermodel.Workbook wb = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(body))) {
+    org.apache.poi.ss.usermodel.Row h = wb.getSheet(SHEET_NAME).getRow(0);
+    if (h.getLastCellNum() != 7 || !"할인율".equals(h.getCell(4).getStringCellValue())) throw new AssertionError("어노테이션 없는 필드는 빠짐 · 순서");
+}
+ExcelUtil.UploadResult<PartExcelRow> ok = upload(new org.springframework.mock.web.MockMultipartFile("file", "a.xlsx", null, body));
+if (ok.hasError() || ok.validList().size() != 2) throw new AssertionError("다시 올리기: " + ok.errorList());
+PartExcelRow back = ok.validList().get(0);
+if (back.getQty() != 120 || back.getDiscountRate().compareTo(new BigDecimal("0.15")) != 0 || back.getRegUserId() != null) throw new AssertionError("값");
+if (ok.validList().get(1).getQty() != null || ok.validList().get(1).getDueDate() != null) throw new AssertionError("빈 값은 null");
+
+### 프론트 axios 한 벌: 다운로드 · 양식 · 체크 · 저장 · 에러 표시 파일
+> 위 컨트롤러들과 짝인 프론트 호출을 한 파일에 모았습니다. 다운로드는 서버가 준 한글 파일명으로 저장하고, 체크 · 저장은 400 이면 에러 리스트를, 에러 표시 파일이 오면 그 파일을 내려받습니다. 쓰지 않는 함수는 지우면 됩니다.
+--- js
+import axios from 'axios';
+
+const BASE_URL = '/api/parts/excel';
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const DEFAULT_FILE_NAME = '부품목록.xlsx';
+const HTTP_OK = 200;
+const HTTP_NO_CONTENT = 204;
+const HTTP_BAD_REQUEST = 400;
+
+function fileNameOf(res, fallback) {
+  const header = res.headers['content-disposition'] || '';
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    return decodeURIComponent(star[1].trim());
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : fallback;
+}
+
+function saveBlob(blob, fileName) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function formOf(file) {
+  const form = new FormData();
+  form.append('file', file);
+  return form;
+}
+
+// 검색 조건이 없으면 전체
+export async function downloadParts(search = {}) {
+  const res = await axios.get(BASE_URL, { params: search, responseType: 'blob' });
+  saveBlob(new Blob([res.data], { type: XLSX_TYPE }), fileNameOf(res, DEFAULT_FILE_NAME));
+}
+
+export async function downloadTemplate() {
+  const res = await axios.get(`${BASE_URL}/template`, { responseType: 'blob' });
+  saveBlob(new Blob([res.data], { type: XLSX_TYPE }), fileNameOf(res, '부품목록_양식.xlsx'));
+}
+
+// 돌려주는 값: 에러 리스트(없으면 빈 배열)
+export async function checkParts(file) {
+  const res = await axios.post(`${BASE_URL}/check`, formOf(file), {
+    validateStatus: (status) => status === HTTP_OK || status === HTTP_BAD_REQUEST,
+  });
+  return res.data || [];
+}
+
+// 돌려주는 값: { validList, errorList, totalCount }. errorList 가 있으면 저장되지 않았다
+export async function saveParts(file) {
+  const res = await axios.post(BASE_URL, formOf(file), {
+    validateStatus: (status) => status === HTTP_OK || status === HTTP_BAD_REQUEST,
+  });
+  return res.data;
+}
+
+// 에러 표시 파일 방식: 저장되면 true, 에러면 표시된 파일을 내려받고 false
+export async function uploadPartsMarked(file) {
+  const res = await axios.post(`${BASE_URL}/marked`, formOf(file), { responseType: 'blob' });
+  if (res.status === HTTP_NO_CONTENT) {
+    return true;
+  }
+  saveBlob(new Blob([res.data], { type: XLSX_TYPE }), fileNameOf(res, '업로드_에러표시.xlsx'));
+  return false;
+}
+
+// 화면에서 쓰는 모양
+// const errors = await checkParts(fileInput.files[0]);
+// if (errors.length) { errorGrid.rows = errors; return; }   // sheetName · rowNum · columnName · cellRef · value · message
+// const result = await saveParts(fileInput.files[0]);
+
 ## 셀 서식 · 스타일
 ### 숫자에 천 단위 쉼표 (#,##0)
 > 수량처럼 정수인 숫자를 1,200 처럼 보여 줍니다. 값은 숫자 그대로라 합계가 됩니다.
