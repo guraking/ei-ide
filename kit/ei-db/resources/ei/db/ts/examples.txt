@@ -1,0 +1,1267 @@
+# TS 작업대 예제. 「## 묶음」, 「### 제목 | 한 줄 설명」 뒤에 자바 글. 회사 · 사람 이름은 쓰지 않는다.
+
+## 기본 형식
+
+### 목록 조회 조건 | 검색 칸 · 기간 · 여러 상태 고르기 · 페이지가 있는 조회 Request
+/** 부품 목록 조회 조건 */
+@Getter
+@Setter
+public class PartSearchRequest {
+    /** 부품 번호 */
+    private String partNo;
+    /** 부품 이름 */
+    private String partName;
+    /** 차종 */
+    private String carType;
+    /** 등록일 시작 */
+    private LocalDate fromDate;
+    /** 등록일 끝 */
+    private LocalDate toDate;
+    /** 상태(여러 개 고름) */
+    private List<String> statusList;
+    /** 페이지 번호(1부터) */
+    private Integer page;
+    /** 한 페이지 건수 */
+    private Integer size;
+}
+
+### 상세 화면 ViewModel | 숫자 · 금액 · 날짜 · 여부가 섞인 상세 응답
+/** 부품 상세 */
+@Getter
+@Setter
+public class PartDetailViewModel {
+    private Long partId;
+    private String partNo;      // 부품 번호
+    private String partName;    // 부품 이름
+    private String vendorCode;  // 협력사 코드
+    private String vendorName;  // 협력사 이름
+    private BigDecimal unitPrice;  // 단가
+    private Integer moq;           // 최소 주문 수량
+    private Double weightKg;       // 무게(kg)
+    private String useYn;          // 사용 여부(Y/N)
+    private LocalDateTime createdAt;  // 등록 일시
+    private String createdBy;         // 등록자
+}
+
+### 숫자 형식 모두 | int · long · double · BigDecimal · BigInteger · 기본형과 감싼 형식
+public class AmountViewModel {
+    private int qty;
+    private Integer orderQty;
+    private long totalCount;
+    private Long amountWon;
+    private short lineNo;
+    private byte level;
+    private float rate;
+    private double ratio;
+    private BigDecimal unitPrice;
+    private BigInteger serialNo;
+    private Number anyNumber;
+}
+
+### 날짜 · 시간 형식 모두 | LocalDate · LocalDateTime · Date · Timestamp · YearMonth 는 JSON 에서 글자(ISO)
+public class ScheduleViewModel {
+    private LocalDate planDate;          // 계획일
+    private LocalDateTime startAt;       // 시작 일시
+    private LocalTime alarmTime;         // 알림 시각
+    private OffsetDateTime sentAt;       // 보낸 일시(시간대 포함)
+    private ZonedDateTime meetingAt;     // 회의 일시
+    private Instant updatedAt;           // 바뀐 때
+    private Date legacyDate;             // 옛 날짜
+    private Timestamp loggedAt;          // 기록 일시
+    private YearMonth closeMonth;        // 마감 월
+    private Duration leadTime;           // 소요 시간
+}
+
+### boolean 여부와 is 앞머리 | Lombok 이 만든 isUsed() 때문에 JSON 이름이 used 가 되는 함정
+/** boolean(기본형) 필드 isXxx 는 Jackson 이 xxx 로 내보낸다. Boolean(감싼 형식)은 getIsXxx() 라 그대로 isXxx. */
+@Getter
+@Setter
+public class FlagViewModel {
+    private boolean isUsed;       // JSON 이름 used
+    private boolean deleted;      // JSON 이름 deleted
+    private Boolean isApproved;   // JSON 이름 isApproved
+    private boolean isURL;        // JSON 이름 url
+}
+
+### 두 번째 글자가 대문자인 필드 | pNo · sYn 은 getter 가 getPNo() 라 JSON 이름이 pno · syn 이 되는 함정
+/** 화면에서 pNo 로 읽으면 늘 비어 있다. 자바 이름을 partNo 처럼 바꾸거나 @JsonProperty("pNo") 를 붙인다. */
+@Getter
+@Setter
+public class ShortNameViewModel {
+    private String pNo;          // JSON 이름 pno
+    private String sYn;          // JSON 이름 syn
+    @JsonProperty("eDate")
+    private LocalDate eDate;     // @JsonProperty 가 있으면 그대로 eDate
+    private String id;
+    private String ID2;          // JSON 이름 id2
+}
+
+### 배열 · 글자 | 배열은 X[], byte[] 는 Base64 글자, char 는 글자
+public class ArrayViewModel {
+    private String[] tags;
+    private int[] scores;
+    private Long[] ids;
+    private String[][] matrix;
+    private byte[] thumbnail;      // Base64 글자로 나간다
+    private char grade;
+    private Character mark;
+    private UUID requestId;
+}
+
+## 목록 · 묶음
+
+### 하위 목록 | List<DTO> · Set<String> · 겹친 목록
+public class ProjectViewModel {
+    private String projectCode;
+    private String projectName;
+    private List<MemberViewModel> members;   // 참여자 목록
+    private Set<String> carTypes;            // 차종(겹치지 않음)
+    private List<List<String>> weeklyPlan;   // 주마다 할 일
+}
+
+public class MemberViewModel {
+    private String userId;
+    private String userName;
+    private String roleName;   // 역할
+}
+
+### Map 응답 | Map<String, X> 는 Record<string, X>
+/** 대시보드 상단 숫자 */
+public class DashboardViewModel {
+    /** 상태별 건수 */
+    private Map<String, Long> countByStatus;
+    /** 부서별 이슈 목록 */
+    private Map<String, List<IssueSummary>> issuesByDept;
+    /** 아무 값이나 담는 칸 */
+    private Map<String, Object> extra;
+    private HashMap<String, BigDecimal> amountByMonth;
+}
+
+public class IssueSummary {
+    private String issueNo;
+    private String title;
+    private String status;
+}
+
+### Optional · 감싼 형식 | Optional<T> · AtomicInteger 는 안의 형식으로
+public class WrapperViewModel {
+    private Optional<String> memo;
+    private Optional<PartRef> part;
+    private AtomicInteger counter;
+    private AtomicBoolean locked;
+}
+
+public class PartRef {
+    private String partNo;
+    private String partName;
+}
+
+## 중첩 · 하위 목록
+
+### 상세 + 하위 목록 | 한 파일 안의 static 클래스(협력사 · 단가 이력)까지 한 번에
+/** 부품 상세(협력사 · 단가 이력 포함) */
+@Getter
+@Setter
+public class PartFullViewModel {
+    private String partNo;
+    private String partName;
+    private List<Vendor> vendors;
+    private List<PriceHistory> priceHistory;
+
+    /** 납품 협력사 */
+    @Getter
+    @Setter
+    public static class Vendor {
+        private String vendorCode;
+        private String vendorName;
+        private BigDecimal share;    // 물량 비율(%)
+        private String mainYn;       // 주 협력사 여부
+    }
+
+    /** 단가 이력 */
+    @Getter
+    @Setter
+    public static class PriceHistory {
+        private LocalDate applyDate;   // 적용일
+        private BigDecimal unitPrice;  // 단가
+        private String reason;         // 바뀐 까닭
+    }
+}
+
+### 트리(자기 참조) | 메뉴 · 부서 · BOM 처럼 children 이 자기 자신
+/** 메뉴 트리 */
+public class MenuNode {
+    private String menuId;
+    private String menuName;
+    private String path;          // 화면 주소
+    private String icon;
+    private Integer sortOrder;
+    private List<MenuNode> children;
+}
+
+### 부모 참조는 빼기 | @JsonBackReference · @JsonIgnore 는 JSON 에 안 나온다
+public class DeptNode {
+    private String deptCode;
+    private String deptName;
+    @JsonBackReference
+    private DeptNode parent;
+    @JsonManagedReference
+    private List<DeptNode> children;
+    @JsonIgnore
+    private String internalMemo;
+}
+
+### static · transient 는 빼기 | 상수 · 직렬화 안 하는 칸 · 메서드는 TS 에 안 나온다
+public class UserViewModel implements Serializable {
+    private static final long serialVersionUID = 1L;
+    public static final String ADMIN = "ADMIN";
+
+    private String userId;
+    private String userName;
+    private String email;
+    private transient String cachedToken;
+
+    public String getDisplayName() {
+        return userName + " (" + userId + ")";
+    }
+
+    public UserViewModel() {
+    }
+
+    public UserViewModel(String userId) {
+        this.userId = userId;
+    }
+}
+
+## 상속 · 제네릭
+
+### 공통 부모 ViewModel | 등록자 · 수정자 같은 공통 칸은 부모로(extends), 풀어 넣기도 고를 수 있다
+/** 모든 화면 응답의 공통 칸 */
+@Getter
+@Setter
+public abstract class BaseViewModel {
+    private String createdBy;          // 등록자
+    private LocalDateTime createdAt;   // 등록 일시
+    private String updatedBy;          // 수정자
+    private LocalDateTime updatedAt;   // 수정 일시
+}
+
+/** 이슈 목록 한 줄 */
+@Getter
+@Setter
+public class IssueViewModel extends BaseViewModel {
+    private String issueNo;     // 이슈 번호
+    private String title;       // 제목
+    private String status;      // 상태
+    private String ownerName;   // 담당자
+    private LocalDate dueDate;  // 기한
+}
+
+### 페이지 결과 | PageResult<T> 같은 제네릭 응답은 <T> 그대로
+/** 페이지 응답 */
+public class PageResult<T> {
+    private List<T> list;       // 이 페이지 목록
+    private long totalCount;    // 전체 건수
+    private int page;           // 페이지 번호
+    private int size;           // 한 페이지 건수
+}
+
+public class PartListViewModel {
+    private PageResult<PartRow> result;
+}
+
+public class PartRow {
+    private String partNo;
+    private String partName;
+    private BigDecimal unitPrice;
+}
+
+### 공통 응답 봉투 | ApiResponse<T> 의 data 에 화면 응답이 들어가는 꼴
+public class ApiResponse<T> {
+    private boolean success;
+    private String code;       // 결과 코드
+    private String message;    // 안내 글
+    private T data;
+}
+
+public class LoginResult {
+    private String userId;
+    private String userName;
+    private List<String> roles;
+    private ApiResponse<Map<String, String>> preferences;
+}
+
+### 제네릭 부모 | extends BaseList<T> 처럼 부모에 형식을 넘기는 꼴
+public class BaseList<T> {
+    private List<T> items;
+    private int total;
+}
+
+public class NoticeList extends BaseList<NoticeRow> {
+    private String boardName;
+}
+
+public class NoticeRow {
+    private Long noticeId;
+    private String title;
+    private String writer;
+    private LocalDateTime postedAt;
+    private boolean pinned;
+}
+
+### 여러 단계 상속 | 부모의 부모까지 따라간다
+public class AuditFields {
+    private String createdBy;
+    private LocalDateTime createdAt;
+}
+
+public class ApprovalFields extends AuditFields {
+    private String approvalStatus;   // 결재 상태
+    private String approverName;     // 결재자
+}
+
+public class EcoViewModel extends ApprovalFields {
+    private String ecoNo;        // 설계 변경 번호
+    private String changeReason; // 변경 사유
+}
+
+## enum
+
+### 상태 enum | 상태값은 'DRAFT' | 'REQUESTED' 같은 글자 묶음 type 으로
+/** 결재 상태 */
+public enum ApprovalStatus {
+    DRAFT,
+    REQUESTED,
+    APPROVED,
+    REJECTED
+}
+
+public class ApprovalViewModel {
+    private Long approvalId;
+    private String title;
+    private ApprovalStatus status;
+    private List<ApprovalStatus> history;
+}
+
+### 코드 · 이름이 있는 enum | 생성자 인자 · 필드가 있어도 JSON 에는 상수 이름이 나간다
+public enum IssueGrade {
+    A("긴급", 1),
+    B("높음", 2),
+    C("보통", 3);
+
+    private final String label;
+    private final int order;
+
+    IssueGrade(String label, int order) {
+        this.label = label;
+        this.order = order;
+    }
+
+    public String getLabel() {
+        return label;
+    }
+}
+
+public class IssueGradeRequest {
+    private String issueNo;
+    private IssueGrade grade;
+}
+
+### @JsonValue enum | 값을 메서드가 정하면 어떤 글자인지 알 수 없어 string 으로
+public enum UseFlag {
+    YES("Y"),
+    NO("N");
+
+    private final String code;
+
+    UseFlag(String code) {
+        this.code = code;
+    }
+
+    @JsonValue
+    public String getCode() {
+        return code;
+    }
+}
+
+public class CodeViewModel {
+    private String codeId;
+    private String codeName;
+    private UseFlag useFlag;
+}
+
+## 검증 · Swagger
+
+### 저장 Request (@Valid) | @NotBlank · @NotNull 은 「검증 주석 없는 것만 ?」 를 고르면 ? 가 빠진다
+/** 이슈 저장 요청 */
+@Getter
+@Setter
+public class IssueSaveRequest {
+    /** 이슈 번호(새로 만들 때는 비움) */
+    private String issueNo;
+
+    /** 제목 */
+    @NotBlank
+    @Size(max = 200)
+    private String title;
+
+    /** 내용 */
+    @Size(max = 4000)
+    private String content;
+
+    /** 담당자 아이디 */
+    @NotBlank
+    private String ownerId;
+
+    /** 기한 */
+    @NotNull
+    private LocalDate dueDate;
+
+    /** 관련 부품 번호 */
+    @NotEmpty
+    private List<String> partNos;
+}
+
+### Swagger @Schema 설명 | description 이 주석보다 먼저 설명으로 쓰인다
+@Schema(description = "견적 요청")
+public class QuoteRequest {
+    @Schema(description = "견적 번호", example = "Q-2026-0001")
+    private String quoteNo;
+
+    @Schema(description = "협력사 코드", requiredMode = Schema.RequiredMode.REQUIRED)
+    private String vendorCode;
+
+    @Schema(description = "요청 수량")
+    private Integer qty;
+
+    @Schema(description = "희망 단가")
+    private BigDecimal targetPrice;
+
+    @Schema(description = "납기 희망일", type = "string", format = "date")
+    private LocalDate wishDate;
+}
+
+### Swagger 2 @ApiModelProperty | 옛 Swagger 설명 · required 도 읽는다
+@ApiModel(description = "공지 저장")
+public class NoticeSaveRequest {
+    @ApiModelProperty(value = "공지 번호")
+    private Long noticeId;
+
+    @ApiModelProperty(value = "제목", required = true)
+    private String title;
+
+    @ApiModelProperty(value = "게시 시작일")
+    private LocalDate openDate;
+
+    @ApiModelProperty(notes = "맨 위 고정 여부")
+    private Boolean pinned;
+}
+
+## Jackson 주석
+
+### @JsonProperty 이름 | 자바 이름과 JSON 이름이 다를 때 JSON 이름으로
+public class ErpPartResponse {
+    @JsonProperty("PART_NO")
+    private String partNo;
+    @JsonProperty("PART_NM")
+    private String partName;
+    @JsonProperty("unit-price")
+    private BigDecimal unitPrice;
+    @JsonProperty(value = "vendor_cd", required = true)
+    private String vendorCode;
+}
+
+### 큰 숫자 아이디를 글자로 | @JsonFormat(shape = STRING) · ToStringSerializer 는 number 가 아니라 string
+/** 자바스크립트 number 는 2^53 을 넘는 Long 을 잃어서 글자로 보낸다 */
+public class OrderViewModel {
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
+    private Long orderId;
+
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long lineId;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Seoul")
+    private LocalDateTime orderedAt;
+
+    private List<Long> relatedIds;
+}
+
+### @JsonNaming 스네이크 | 클래스에 붙은 이름 규칙(SnakeCase)을 모든 필드에
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+public class ExternalShipment {
+    private String shipmentNo;      // → shipment_no
+    private String carrierName;     // → carrier_name
+    private LocalDate etaDate;      // → eta_date
+    @JsonProperty("trackingURL")
+    private String trackingUrl;     // @JsonProperty 가 먼저
+}
+
+## record
+
+### record Request | 레코드 칸이 그대로 필드
+/** 부품 복사 요청 */
+public record PartCopyRequest(
+        @NotBlank String sourcePartNo,   // 복사할 부품
+        @NotBlank String targetPartNo,   // 새 부품 번호
+        boolean withBom,                 // BOM 도 복사
+        List<String> vendorCodes) {
+}
+
+### 겹친 record | 응답 record 안에 다른 record 목록
+public record BomViewModel(String parentPartNo, List<BomLine> lines) {
+    public record BomLine(String childPartNo, BigDecimal qty, String unit, int level) {
+    }
+}
+
+### 제네릭 record | record Result<T>(T data, String message)
+public record Result<T>(boolean ok, String message, T data) {
+}
+
+public record CodeItem(String code, String name, int sort) {
+}
+
+public class CodeResponse {
+    private Result<List<CodeItem>> carTypes;
+}
+
+## 저장 · 그리드
+
+### 그리드 저장 | 행 상태(C/U/D)와 함께 여러 줄 저장
+/** 그리드 한 번에 저장 */
+public class PartGridSaveRequest {
+    @NotEmpty
+    private List<Row> rows;
+
+    public static class Row {
+        /** 행 상태: C 추가, U 수정, D 삭제 */
+        @NotBlank
+        private String rowState;
+        private String partNo;
+        private String partName;
+        private BigDecimal unitPrice;
+        private String useYn;
+    }
+}
+
+### 여러 건 삭제 | 고른 줄 아이디 목록
+public class DeleteRequest {
+    @NotEmpty
+    private List<Long> ids;   // 지울 아이디
+    private String reason;    // 지우는 까닭
+}
+
+### 첨부파일 올리기 | MultipartFile 은 File, 목록은 File[]
+/** multipart/form-data 로 보내는 요청 */
+public class AttachUploadRequest {
+    private String bizType;          // 업무 구분
+    private String bizKey;           // 업무 키
+    private MultipartFile file;      // 파일 하나
+    private List<MultipartFile> files;  // 여러 파일
+    private List<Long> deleteFileIds;   // 지울 파일
+}
+
+### 첨부파일 목록 응답 | 파일 정보 + 내려받기 주소
+public class AttachFileViewModel {
+    private Long fileId;
+    private String originalName;   // 원래 파일 이름
+    private String extension;      // 확장자
+    private long fileSize;         // 크기(바이트)
+    private String downloadUrl;    // 내려받기 주소
+    private String uploadedBy;
+    private LocalDateTime uploadedAt;
+}
+
+### 엑셀 올리기 결과 | 줄마다 성공 · 실패와 까닭
+public class ExcelUploadResult {
+    private int totalRows;
+    private int successRows;
+    private int failRows;
+    private List<RowError> errors;
+
+    public static class RowError {
+        private int rowNo;          // 엑셀 줄 번호
+        private String column;      // 틀린 칸
+        private String message;     // 까닭
+    }
+}
+
+## 실무 화면
+
+### 공통코드 콤보 | 코드 묶음별 코드 목록
+/** 콤보에 쓰는 공통코드 */
+public class CommonCodeViewModel {
+    private String groupCode;    // 코드 묶음
+    private String code;         // 코드
+    private String codeName;     // 화면에 보일 이름
+    private Integer sortOrder;   // 순서
+    private String useYn;        // 사용 여부
+    private Map<String, String> attributes;  // 추가 속성
+}
+
+### 사용자 찾기 팝업 | 조건 · 결과 한 벌
+public class UserPopupRequest {
+    private String keyword;      // 이름 · 아이디
+    private String deptCode;     // 부서
+    private Boolean onlyActive;  // 재직자만
+}
+
+public class UserPopupRow {
+    private String userId;
+    private String userName;
+    private String deptName;
+    private String positionName;   // 직위
+    private String email;
+    private String phone;
+}
+
+### 이슈 상세 | 본문 + 댓글 + 처리 이력 + 첨부
+/** 이슈 상세 */
+public class IssueDetailViewModel extends BaseIssue {
+    private String content;
+    private List<Comment> comments;
+    private List<History> histories;
+    private List<AttachFile> files;
+
+    public static class Comment {
+        private Long commentId;
+        private String writerName;
+        private String text;
+        private LocalDateTime writtenAt;
+        private boolean mine;   // 내가 쓴 것
+    }
+
+    public static class History {
+        private String fromStatus;
+        private String toStatus;
+        private String changedBy;
+        private LocalDateTime changedAt;
+    }
+
+    public static class AttachFile {
+        private Long fileId;
+        private String fileName;
+        private long fileSize;
+    }
+}
+
+public class BaseIssue {
+    private String issueNo;
+    private String title;
+    private String status;
+    private String grade;
+}
+
+### 결재선 | 결재 순서 · 결재자 · 의견
+/** 결재 요청 */
+public class ApprovalRequest {
+    @NotBlank
+    private String docType;       // 문서 종류
+    @NotBlank
+    private String docKey;        // 문서 키
+    private String title;
+    @NotEmpty
+    private List<Approver> line;  // 결재선
+
+    public static class Approver {
+        private int seq;              // 순서
+        private String approverId;    // 결재자
+        private String type;          // 결재 · 합의 · 참조
+        private String opinion;       // 의견
+    }
+}
+
+### 일정 달력 | 날짜별 일정 묶음
+public class CalendarViewModel {
+    private YearMonth month;
+    private Map<String, List<Event>> eventsByDate;   // 'yyyy-MM-dd' → 일정
+
+    public static class Event {
+        private Long eventId;
+        private String title;
+        private LocalDateTime startAt;
+        private LocalDateTime endAt;
+        private boolean allDay;
+        private String color;
+    }
+}
+
+### 프로젝트 일정(WBS) | 단계 · 할 일 트리 + 진척률
+public class WbsViewModel {
+    private String projectCode;
+    private List<Task> tasks;
+
+    public static class Task {
+        private String taskId;
+        private String taskName;
+        private String ownerName;
+        private LocalDate planStart;
+        private LocalDate planEnd;
+        private LocalDate actualEnd;
+        private BigDecimal progress;   // 진척률(%)
+        private List<Task> children;
+    }
+}
+
+### 알림 목록 | 안 읽은 수 + 목록
+public class NotificationViewModel {
+    private long unreadCount;
+    private List<Item> items;
+
+    public static class Item {
+        private Long notificationId;
+        private String type;        // 알림 종류
+        private String message;
+        private String linkUrl;     // 누르면 갈 화면
+        private boolean read;
+        private Instant createdAt;
+    }
+}
+
+### 엑셀 내려받기 조건 | 조회 조건 + 고른 칸
+public class ExcelDownloadRequest {
+    private PartSearchCondition condition;
+    private List<String> columns;      // 내려받을 칸
+    private String fileName;
+}
+
+public class PartSearchCondition {
+    private String partNo;
+    private String carType;
+    private LocalDate fromDate;
+    private LocalDate toDate;
+}
+
+### 로그인 사용자 정보 | 권한 · 메뉴 · 환경 설정
+public class SessionUserViewModel {
+    private String userId;
+    private String userName;
+    private String deptCode;
+    private String deptName;
+    private String locale;
+    private Set<String> roles;
+    private List<String> menuIds;
+    private Map<String, Boolean> features;   // 켜진 기능
+}
+
+### 견적 비교 | 협력사별 견적 줄 + 가장 싼 협력사
+public class QuoteCompareViewModel {
+    private String rfqNo;              // 견적 요청 번호
+    private List<VendorQuote> quotes;
+    private String bestVendorCode;
+
+    public static class VendorQuote {
+        private String vendorCode;
+        private String vendorName;
+        private BigDecimal unitPrice;
+        private Integer leadDays;      // 납기(일)
+        private boolean submitted;
+    }
+}
+
+### 품질 검사 결과 | 측정값 목록 + 판정 enum
+public enum Judge {
+    PASS,
+    FAIL,
+    HOLD
+}
+
+public class InspectionViewModel {
+    private String lotNo;
+    private String partNo;
+    private Judge judge;
+    private List<Measure> measures;
+
+    public static class Measure {
+        private String itemName;     // 검사 항목
+        private BigDecimal spec;     // 규격
+        private BigDecimal lower;    // 하한
+        private BigDecimal upper;    // 상한
+        private BigDecimal value;    // 측정값
+        private Judge judge;
+    }
+}
+
+## 조회 조건 · 페이지
+
+### 공통 페이지 요청 부모 | 페이지 · 정렬 칸을 부모로 두고 화면마다 extends
+/** 목록 조회 공통 */
+@Getter
+@Setter
+public class PageRequest {
+    private int page = 1;              // 페이지 번호
+    private int size = 20;             // 한 페이지 건수
+    private String sortField;          // 정렬 칸
+    private String sortOrder;          // ASC · DESC
+}
+
+/** 이슈 목록 조회 조건 */
+@Getter
+@Setter
+public class IssueSearchRequest extends PageRequest {
+    private String keyword;            // 제목 · 내용
+    private List<String> statuses;     // 상태
+    private String ownerId;            // 담당자
+    private LocalDate dueFrom;         // 기한 시작
+    private LocalDate dueTo;           // 기한 끝
+    private Boolean onlyMine;          // 내 것만
+}
+
+### 정렬 조건 여러 개 | 그리드에서 여러 칸으로 정렬
+public class SortRequest {
+    private List<SortItem> sorts;
+    private Integer page;
+    private Integer size;
+
+    public static class SortItem {
+        private String field;      // 칸 이름
+        private boolean desc;      // 내림차순
+    }
+}
+
+### 검색 조건의 날짜 형식 | @DateTimeFormat 은 받는 꼴만 정하고 JSON 에서는 그대로 글자
+public class LogSearchRequest {
+    @DateTimeFormat(pattern = "yyyy-MM-dd")
+    private LocalDate fromDate;
+    @DateTimeFormat(pattern = "yyyy-MM-dd")
+    private LocalDate toDate;
+    private String userId;
+    private String action;         // 화면에서 한 일
+    private Integer page;
+    private Integer size;
+}
+
+### 스프링 Page 대신 직접 만든 목록 응답 | 목록 · 전체 건수 · 합계 줄
+public class SalesListViewModel {
+    private List<SalesRow> rows;
+    private long totalCount;
+    private SalesRow summary;        // 합계 줄
+
+    public static class SalesRow {
+        private String month;          // 'yyyy-MM'
+        private String customerName;
+        private BigDecimal amount;
+        private BigDecimal cost;
+        private BigDecimal margin;
+    }
+}
+
+### 자동완성 검색 | 입력한 글자로 몇 건만
+public class SuggestRequest {
+    @NotBlank
+    @Size(min = 2)
+    private String q;            // 입력 글자
+    private int limit = 10;
+}
+
+public class SuggestItem {
+    private String value;        // 넣을 값
+    private String label;        // 보일 글
+    private String category;     // 부품 · 협력사 · 프로젝트
+}
+
+## 응답 · 오류
+
+### 오류 응답 | 입력 칸마다 틀린 까닭
+/** 저장 실패 때 화면이 받는 응답 */
+public class ErrorResponse {
+    private String code;                    // 오류 코드
+    private String message;                 // 안내 글
+    private List<FieldError> fieldErrors;   // 칸마다 틀린 것
+    private Instant timestamp;
+    private String path;
+
+    public static class FieldError {
+        private String field;               // 칸 이름
+        private Object rejectedValue;       // 넣은 값
+        private String reason;              // 까닭
+    }
+}
+
+### 저장 결과 | 새로 만든 키 · 바뀐 건수
+public class SaveResult {
+    private String key;          // 새로 만든 키
+    private int insertCount;
+    private int updateCount;
+    private int deleteCount;
+    private List<String> warnings;
+}
+
+### 일괄 처리 진행률 | 화면이 몇 초마다 물어보는 응답
+public enum JobState {
+    READY,
+    RUNNING,
+    DONE,
+    FAILED
+}
+
+public class JobProgressViewModel {
+    private String jobId;
+    private JobState state;
+    private int total;
+    private int done;
+    private BigDecimal percent;
+    private String currentStep;      // 지금 하는 일
+    private List<String> logs;
+    private LocalDateTime startedAt;
+    private LocalDateTime endedAt;
+}
+
+## 실무 화면 2
+
+### 게시판 글 | 목록 줄 · 상세 · 댓글 · 첨부
+public class BoardPostViewModel {
+    private Long postId;
+    private String boardCode;
+    private String title;
+    private String content;          // HTML
+    private String writerId;
+    private String writerName;
+    private int viewCount;
+    private boolean notice;          // 공지 고정
+    private LocalDateTime createdAt;
+    private List<AttachFile> files;
+    private List<Reply> replies;
+
+    public static class AttachFile {
+        private Long fileId;
+        private String fileName;
+        private long size;
+    }
+
+    public static class Reply {
+        private Long replyId;
+        private String writerName;
+        private String text;
+        private LocalDateTime createdAt;
+        private List<Reply> children;     // 답글의 답글
+    }
+}
+
+### 권한 · 역할 | 역할별 메뉴 권한 표
+public class RoleMenuViewModel {
+    private String roleCode;
+    private String roleName;
+    private List<MenuAuth> menus;
+
+    public static class MenuAuth {
+        private String menuId;
+        private String menuName;
+        private boolean read;
+        private boolean write;
+        private boolean delete;
+        private boolean excel;          // 엑셀 내려받기
+    }
+}
+
+### 비밀번호 바꾸기 | 받기만 하는 칸 · 응답에 안 나가는 칸
+public class PasswordChangeRequest {
+    @NotBlank
+    private String currentPassword;
+    @NotBlank
+    @Size(min = 8, max = 64)
+    private String newPassword;
+    @NotBlank
+    private String confirmPassword;
+}
+
+public class UserAccountViewModel {
+    private String userId;
+    private String userName;
+    @JsonIgnore
+    private String passwordHash;
+    private LocalDateTime passwordChangedAt;
+    private boolean locked;
+    private int failCount;
+}
+
+### 차트 데이터 | 가로축 글자 목록 + 계열별 값
+/** 월별 추이 차트 */
+public class TrendChartViewModel {
+    private String title;
+    private List<String> labels;          // 가로축(월)
+    private List<Series> series;
+
+    public static class Series {
+        private String name;                // 계열 이름
+        private List<BigDecimal> values;    // labels 와 같은 차례
+        private String color;
+        private boolean dashed;             // 점선
+    }
+}
+
+### 도넛 · 요약 숫자 | 상태별 건수와 비율
+public class StatusSummaryViewModel {
+    private long total;
+    private List<Slice> slices;
+    private Map<String, Long> countByOwner;
+
+    public static class Slice {
+        private String status;
+        private String statusName;
+        private long count;
+        private double ratio;      // 0~1
+    }
+}
+
+### 협력사 등록 | 주소 · 담당자 목록 · 은행 계좌가 겹친 저장 요청
+/** 협력사 등록 요청 */
+public class VendorSaveRequest {
+    @NotBlank
+    private String vendorCode;
+    @NotBlank
+    private String vendorName;
+    private String bizNo;             // 사업자 번호
+    @NotNull
+    private Address address;
+    @NotEmpty
+    private List<Contact> contacts;
+    private BankAccount account;
+
+    public static class Address {
+        private String zipCode;
+        private String address1;
+        private String address2;
+        private String country;
+    }
+
+    public static class Contact {
+        @NotBlank
+        private String name;
+        private String email;
+        private String phone;
+        private boolean main;          // 주 담당
+    }
+
+    public static class BankAccount {
+        private String bankCode;
+        private String accountNo;
+        private String holder;
+    }
+}
+
+### 결재함 목록 | 받은 결재 · 올린 결재 한 줄
+public class ApprovalBoxRow {
+    private Long approvalId;
+    private String docType;
+    private String docTypeName;
+    private String title;
+    private String drafterName;          // 올린 사람
+    private LocalDateTime draftedAt;
+    private String myTurn;               // 내 차례(Y/N)
+    private int step;                    // 지금 단계
+    private int totalSteps;
+    private String status;
+}
+
+### 메일 · 알림 보내기 요청 | 받는 사람 목록 · 바꿀 값 Map
+public class MailSendRequest {
+    @NotEmpty
+    private List<String> to;
+    private List<String> cc;
+    @NotBlank
+    private String templateCode;           // 메일 틀
+    private Map<String, String> variables; // 틀에 넣을 값
+    private List<Long> attachFileIds;
+    private LocalDateTime reserveAt;       // 예약 발송
+}
+
+### 공통코드 두 단계 | 코드 묶음 → 코드 목록 Map
+public class CodeBundleViewModel {
+    /** 묶음 코드 → 코드 목록 */
+    private Map<String, List<CodeItem>> codes;
+
+    public static class CodeItem {
+        private String code;
+        private String name;
+        private String parentCode;    // 상위 코드(두 단계 콤보)
+        private int sort;
+    }
+}
+
+### 여러 나라 말 메시지 | 말 → (키 → 글) 겹친 Map
+public class MessageBundleViewModel {
+    private String version;
+    private Map<String, Map<String, String>> messages;   // 'ko' → ('save' → '저장')
+    private List<String> locales;
+}
+
+### 바뀐 내용 비교 | 바꾸기 전 · 뒤 값과 바뀐 칸 목록
+public class ChangeHistoryViewModel {
+    private Long historyId;
+    private String targetType;              // 바뀐 것 종류
+    private String targetKey;
+    private String changedBy;
+    private LocalDateTime changedAt;
+    private Map<String, Object> before;
+    private Map<String, Object> after;
+    private List<String> changedFields;
+}
+
+### 팝업 여러 개 고르기 결과 | 고른 줄들을 부모 화면에 돌려줌
+public class PartPickResult {
+    private List<PickedPart> picked;
+    private String targetRowKey;     // 어느 줄에 넣을지
+
+    public static class PickedPart {
+        private String partNo;
+        private String partName;
+        private String unit;
+        private BigDecimal unitPrice;
+        private BigDecimal qty;
+    }
+}
+
+### 일괄 상태 바꾸기 | 고른 키들과 바꿀 상태 enum
+public enum PartStatus {
+    DEVELOP,
+    MASS,
+    STOP,
+    DISCONTINUED
+}
+
+public class StatusChangeRequest {
+    @NotEmpty
+    private List<String> keys;
+    @NotNull
+    private PartStatus toStatus;
+    private String reason;
+    private LocalDate applyDate;
+}
+
+### BOM 트리 그리드 | 단계 · 수량 · 자식 줄
+public class BomTreeRow {
+    private String partNo;
+    private String partName;
+    private int level;                  // 단계(0 이 최상위)
+    private BigDecimal qty;             // 수량
+    private String unit;
+    private String makeOrBuy;           // 만들기 · 사기
+    private boolean expanded;
+    private List<BomTreeRow> children;
+}
+
+### 사용자 화면 설정 저장 | 그리드 칸 순서 · 폭 · 숨김
+public class GridSettingRequest {
+    @NotBlank
+    private String screenId;
+    @NotBlank
+    private String gridId;
+    private List<ColumnSetting> columns;
+    private Integer pageSize;
+
+    public static class ColumnSetting {
+        private String field;
+        private int order;
+        private Integer width;        // 사용자가 끌어 바꾼 폭
+        private boolean hidden;
+        private boolean pinned;       // 왼쪽 고정
+    }
+}
+
+### 감사 기록 | 누가 언제 어느 화면에서 무엇을
+public class AuditLogRow {
+    private Long logId;
+    private String userId;
+    private String userName;
+    private String ip;
+    private String screenId;
+    private String action;            // 조회 · 저장 · 삭제 · 엑셀
+    private String target;
+    private Instant occurredAt;
+    private Long elapsedMs;
+}
+
+### 파일 미리보기 응답 | 종류별로 다른 칸
+public class FilePreviewViewModel {
+    private Long fileId;
+    private String fileName;
+    private String mimeType;
+    private boolean previewable;
+    private String previewUrl;
+    private Integer pageCount;          // PDF · 문서
+    private List<String> sheetNames;    // 엑셀
+    private byte[] thumbnail;
+}
+
+### 견적 요청 저장 | 품목 줄 · 협력사 줄 · 마감 일시
+public class RfqSaveRequest {
+    private String rfqNo;
+    @NotBlank
+    private String title;
+    @NotNull
+    private LocalDateTime closeAt;          // 마감 일시
+    @NotEmpty
+    private List<Item> items;
+    @NotEmpty
+    private List<String> vendorCodes;
+
+    public static class Item {
+        @NotBlank
+        private String partNo;
+        @NotNull
+        private BigDecimal qty;
+        private LocalDate wishDate;
+        private String memo;
+    }
+}
+
+### 생산 계획 달력 | 날짜 · 라인별 계획 수량
+public class ProductionPlanViewModel {
+    private YearMonth month;
+    private List<String> lines;                         // 생산 라인
+    private Map<String, Map<String, Integer>> plan;    // 라인 → (날짜 → 수량)
+    private Map<String, Integer> capacityByLine;
+}
+
+## 형식 더 보기
+
+### 숫자 키 Map · enum 키 Map | 키는 JSON 에서 늘 글자라 Record<string, …>
+public enum Shift {
+    DAY,
+    NIGHT
+}
+
+public class KeyMapViewModel {
+    private Map<Long, String> userNames;              // 아이디 → 이름
+    private Map<Integer, List<String>> byLevel;
+    private EnumMap<Shift, Integer> countByShift;
+    private Map<String, Map<String, BigDecimal>> nested;
+}
+
+### 와일드카드 · 감싼 숫자 | List<? extends X> 는 X[], ? 는 any
+public class WildcardViewModel {
+    private List<? extends Number> values;
+    private List<?> anything;
+    private Map<String, ? extends List<String>> groups;
+    private Optional<Long> maybeId;
+    private OptionalInt maybeCount;
+}
+
+### 상수 · 메서드 · 내부 계산 칸 | getter 만 있는 계산 값은 필드가 아니라 TS 에 안 나온다
+@Getter
+public class PriceViewModel {
+    public static final BigDecimal VAT_RATE = new BigDecimal("0.1");
+
+    private BigDecimal supplyAmount;     // 공급가
+    private BigDecimal vatAmount;        // 부가세
+
+    /** 계산 값: 필드가 아니므로 TS 에 없다. 화면에서도 쓰려면 필드로 두거나 손으로 더한다. */
+    public BigDecimal getTotalAmount() {
+        return supplyAmount.add(vatAmount);
+    }
+}
+
+### Lombok @Builder · @Data 클래스 | 주석이 많아도 필드만 본다
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class ShipmentViewModel {
+    private String shipmentNo;
+    private String carrier;
+    @Builder.Default
+    private List<String> boxNos = new ArrayList<>();
+    private LocalDate shippedDate;
+    @Builder.Default
+    private boolean delivered = false;
+}
