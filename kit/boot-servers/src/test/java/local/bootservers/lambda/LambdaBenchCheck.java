@@ -190,7 +190,7 @@ public final class LambdaBenchCheck {
         String raw = "List raw = new ArrayList();\nraw.add(1);\nshow(raw.size());";
         LambdaBench.Result warned = new LambdaBench.Run().execute(java, "", raw, raw);
         check(!warned.failed() && Boolean.TRUE.equals(warned.same()), "javac 경고는 오류가 아님: " + warned);
-        LambdaBench.Result longLine = new LambdaBench.Run().execute(java, "", "for (int i = 0; i < 3_000_000; i++) {\n    System.out.print('x');\n}", "");
+        LambdaBench.Result longLine = new LambdaBench.Run().execute(java, "", "String chunk = \"x\".repeat(1000);\nfor (int i = 0; i < 3_000; i++) {\n    System.out.print(chunk);\n}", "");
         check(longLine.truncated(), "줄바꿈 없는 긴 출력도 끊음: " + longLine.truncated());
         check(LambdaSteps.literal(LambdaSteps.Kind.INT, "010").equals("10") && LambdaSteps.literal(LambdaSteps.Kind.LONG, "007").equals("7L"), "앞 0 은 8진수 아님");
         check(!LambdaSteps.problems(spec(LambdaSteps.sources(PARTS).get(0), "qty", LambdaSteps.Op.EQ, "99999999999", null, null, null, null, null, false, 0)).isEmpty(),
