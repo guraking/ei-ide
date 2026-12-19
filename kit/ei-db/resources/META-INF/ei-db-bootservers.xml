@@ -9,6 +9,11 @@
     <reference ref="ei.db.QueryBench">
       <add-to-group group-id="BootServers.MoaWorkbenches" anchor="before" relative-to-action="KingGura.RegexBench"/>
     </reference>
+    <!-- 에디터 우클릭 Moa ▸ · 주 메뉴 Moa 작업대 줄의 쿼리 작업대 다음에 MyBatis 작업대. 매퍼 XML 에서 열면 커서 문장을 가져온다. -->
+    <reference ref="ei.db.MyBatisBench">
+      <add-to-group group-id="KingGura.Workbenches" anchor="after" relative-to-action="ei.db.console.QueryBench"/>
+      <add-to-group group-id="BootServers.MoaWorkbenches" anchor="after" relative-to-action="ei.db.QueryBench"/>
+    </reference>
     <!-- 에디터 우클릭 Moa ▸ · 주 메뉴 Moa 작업대 줄 끝에 TS 작업대. -->
     <reference ref="ei.db.TsBench">
       <add-to-group group-id="KingGura.Workbenches" anchor="after" relative-to-action="KingGura.LambdaBench"/>

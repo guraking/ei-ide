@@ -1,0 +1,1245 @@
+# MyBatis 작업대 예제: 페이징 · 건수. 형식은 BenchExamples 설명 참고.
+## Oracle ROWNUM 페이징
+### ROWNUM 3단 감싸기 | 정렬한 쿼리를 감싸 ROWNUM 을 붙이고, 바깥에서 시작 행을 자릅니다. 11g 이하 Oracle 의 기본 페이징
+@db oracle
+<select id="selectOrderPage" resultType="map">
+  SELECT
+         ORDER_NO
+       , CUST_ID
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM (
+          SELECT
+                 ROWNUM AS RNUM
+               , a.*
+            FROM (
+                  SELECT
+                         ORDER_NO
+                       , CUST_ID
+                       , ORDER_DT
+                       , TOTAL_AMT
+                    FROM TB_ORDER
+                   WHERE DEL_YN = 'N'
+                   ORDER BY ORDER_DT DESC
+                          , ORDER_NO DESC
+                 ) a
+           WHERE ROWNUM <![CDATA[ <= ]]> #{pageNo} * #{pageSize}
+         )
+   WHERE RNUM <![CDATA[ > ]]> (#{pageNo} - 1) * #{pageSize}
+</select>
+@case 첫 페이지
+pageNo = 1
+pageSize = 10
+@case 중간 페이지
+pageNo = 3
+pageSize = 10
+@case 페이지 크기 50
+pageNo = 2
+pageSize = 50
+
+### ROWNUM 3단 + 검색 조건 | 검색 조건은 가장 안쪽 쿼리에 넣습니다. 조건이 비면 빠지고 페이징 모양은 그대로입니다
+@db oracle
+<select id="selectUserPage" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM (
+          SELECT
+                 ROWNUM AS RNUM
+               , a.*
+            FROM (
+                  SELECT
+                         USER_ID
+                       , USER_NM
+                       , DEPT_CD
+                    FROM TB_USER
+                  <where>
+                    <if test="deptCd != null and deptCd != ''">
+                       AND DEPT_CD = #{deptCd}
+                    </if>
+                    <if test="userStatCd != null and userStatCd != ''">
+                       AND USER_STAT_CD = #{userStatCd}
+                    </if>
+                  </where>
+                   ORDER BY USER_NM
+                          , USER_ID
+                 ) a
+           WHERE ROWNUM <![CDATA[ <= ]]> #{pageNo} * #{pageSize}
+         )
+   WHERE RNUM <![CDATA[ > ]]> (#{pageNo} - 1) * #{pageSize}
+</select>
+@case 조건 없음
+pageNo = 1
+pageSize = 10
+@case 부서만
+deptCd = D110
+pageNo = 1
+pageSize = 10
+@case 부서 + 상태, 2 페이지
+deptCd = D110
+userStatCd = ACTIVE
+pageNo = 2
+pageSize = 10
+@case 빈 문자열은 조건 빠짐
+deptCd = ''
+userStatCd = ''
+pageNo = 1
+pageSize = 20
+
+### ROWNUM 3단 + 시작 · 끝 행 파라미터 | 서비스에서 firstIndex · lastIndex 를 계산해 넘기는 방식(전자정부 프레임워크 모양)
+@db oracle
+<select id="selectBoardPage" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , WRITER_ID
+       , REG_DT
+    FROM (
+          SELECT
+                 ROWNUM AS RNUM
+               , a.*
+            FROM (
+                  SELECT
+                         BOARD_ID
+                       , TITLE
+                       , WRITER_ID
+                       , REG_DT
+                    FROM TB_BOARD
+                   WHERE DEL_YN = 'N'
+                     AND BOARD_TYPE_CD = #{boardTypeCd}
+                   ORDER BY BOARD_ID DESC
+                 ) a
+           WHERE ROWNUM <![CDATA[ <= ]]> #{lastIndex}
+         )
+   WHERE RNUM <![CDATA[ > ]]> #{firstIndex}
+</select>
+@case 첫 페이지(0 ~ 10)
+boardTypeCd = NOTICE
+firstIndex = 0
+lastIndex = 10
+@case 3 페이지(20 ~ 30)
+boardTypeCd = NOTICE
+firstIndex = 20
+lastIndex = 30
+@case 다른 게시판
+boardTypeCd = QNA
+firstIndex = 0
+lastIndex = 10
+
+### ROWNUM 3단 + 구식 조인 목록 | 주문 + 고객(아우터 조인 (+))을 안쪽에서 조인 · 정렬한 뒤 감쌉니다
+@db oracle
+<select id="selectOrderCustPage" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , CUST_NM
+       , TOTAL_AMT
+    FROM (
+          SELECT
+                 ROWNUM AS RNUM
+               , a.*
+            FROM (
+                  SELECT
+                         o.ORDER_NO
+                       , o.ORDER_DT
+                       , c.CUST_NM
+                       , o.TOTAL_AMT
+                    FROM TB_ORDER o
+                       , TB_CUSTOMER c
+                   WHERE o.CUST_ID = c.CUST_ID(+)
+                     AND o.DEL_YN = 'N'
+                  <if test="orderStatCd != null and orderStatCd != ''">
+                     AND o.ORDER_STAT_CD = #{orderStatCd}
+                  </if>
+                   ORDER BY o.ORDER_DT DESC
+                          , o.ORDER_NO DESC
+                 ) a
+           WHERE ROWNUM <![CDATA[ <= ]]> #{pageNo} * #{pageSize}
+         )
+   WHERE RNUM <![CDATA[ > ]]> (#{pageNo} - 1) * #{pageSize}
+</select>
+@case 전체 1 페이지
+pageNo = 1
+pageSize = 10
+@case 결제 완료만
+orderStatCd = PAID
+pageNo = 1
+pageSize = 10
+@case 결제 완료 2 페이지
+orderStatCd = PAID
+pageNo = 2
+pageSize = 10
+
+### ROWNUM 으로 최근 N건 | 정렬은 안쪽에서, ROWNUM 은 바깥에서. 메인 화면의 최근 공지 · 최근 주문 목록
+@db oracle
+<select id="selectRecentNotice" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , REG_DT
+    FROM (
+          SELECT
+                 BOARD_ID
+               , TITLE
+               , REG_DT
+            FROM TB_BOARD
+           WHERE BOARD_TYPE_CD = 'NOTICE'
+             AND DEL_YN = 'N'
+           ORDER BY REG_DT DESC
+                  , BOARD_ID DESC
+         )
+   WHERE ROWNUM <![CDATA[ <= ]]> #{topN}
+</select>
+@case 5건
+topN = 5
+@case 10건
+topN = 10
+
+### ROWNUM 3단 안에서 전체 건수 함께 | 가장 안쪽에 COUNT(*) OVER () 를 넣어 목록 한 번으로 전체 건수까지 받습니다
+@db oracle
+<select id="selectItemPageWithTotal" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+       , TOTAL_CNT
+    FROM (
+          SELECT
+                 ROWNUM AS RNUM
+               , a.*
+            FROM (
+                  SELECT
+                         ITEM_CD
+                       , ITEM_NM
+                       , PRICE
+                       , COUNT(*) OVER () AS TOTAL_CNT
+                    FROM TB_ITEM
+                   WHERE USE_YN = 'Y'
+                  <if test="itemTypeCd != null and itemTypeCd != ''">
+                     AND ITEM_TYPE_CD = #{itemTypeCd}
+                  </if>
+                   ORDER BY ITEM_NM
+                          , ITEM_CD
+                 ) a
+           WHERE ROWNUM <![CDATA[ <= ]]> #{pageNo} * #{pageSize}
+         )
+   WHERE RNUM <![CDATA[ > ]]> (#{pageNo} - 1) * #{pageSize}
+</select>
+@case 전체 첫 페이지
+pageNo = 1
+pageSize = 20
+@case 상품만 2 페이지
+itemTypeCd = GOODS
+pageNo = 2
+pageSize = 20
+
+## Oracle 12c 이상 OFFSET FETCH
+### OFFSET ... FETCH NEXT 페이징 (Oracle) | 12c 이상은 감싸지 않고 ORDER BY 뒤에 건너뛸 행과 가져올 행을 씁니다
+@db oracle
+<select id="selectOrderPageFetch" resultType="map">
+  SELECT
+         ORDER_NO
+       , CUST_ID
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+   ORDER BY ORDER_DT DESC
+          , ORDER_NO DESC
+  OFFSET (#{pageNo} - 1) * #{pageSize} ROWS
+   FETCH NEXT #{pageSize} ROWS ONLY
+</select>
+@case 첫 페이지
+pageNo = 1
+pageSize = 10
+@case 중간 페이지
+pageNo = 4
+pageSize = 10
+@case 페이지 크기 30
+pageNo = 2
+pageSize = 30
+
+### OFFSET FETCH + 검색 조건 (Oracle) | where 안의 조건이 바뀌어도 OFFSET · FETCH 줄은 그대로 둡니다
+@db oracle
+<select id="selectCustomerPageFetch" resultType="map">
+  SELECT
+         CUST_ID
+       , CUST_NM
+       , REGION_CD
+       , GRADE_CD
+    FROM TB_CUSTOMER
+  <where>
+    <if test="custNm != null and custNm != ''">
+       AND CUST_NM LIKE '%' || #{custNm} || '%'
+    </if>
+    <if test="regionCd != null and regionCd != ''">
+       AND REGION_CD = #{regionCd}
+    </if>
+       AND USE_YN = 'Y'
+  </where>
+   ORDER BY CUST_NM
+          , CUST_ID
+  OFFSET (#{pageNo} - 1) * #{pageSize} ROWS
+   FETCH NEXT #{pageSize} ROWS ONLY
+</select>
+@case 조건 없음
+pageNo = 1
+pageSize = 10
+@case 이름 검색
+custNm = 가나
+pageNo = 1
+pageSize = 10
+@case 지역 + 2 페이지
+regionCd = SEOUL
+pageNo = 2
+pageSize = 10
+
+### bind 로 건너뛸 페이지 수 계산 (Oracle) | <bind> 로 pageNo - 1 을 만들어 OFFSET 에 씁니다. 1 페이지면 0 페이지를 건너뜁니다
+@db oracle
+<select id="selectUserPageBind" resultType="map">
+  <bind name="skipPage" value="pageNo - 1"/>
+  SELECT
+         USER_ID
+       , USER_NM
+       , EMAIL
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+   ORDER BY USER_ID
+  OFFSET #{skipPage} * #{pageSize} ROWS
+   FETCH NEXT #{pageSize} ROWS ONLY
+</select>
+@case 1 페이지
+pageNo = 1
+pageSize = 10
+@case 5 페이지
+pageNo = 5
+pageSize = 10
+@case 크기 100
+pageNo = 2
+pageSize = 100
+
+### FETCH FIRST 로 상위 N건 (Oracle) | 12c 이상에서 감싸기 없이 정렬 뒤 앞의 N건만 가져옵니다
+@db oracle
+<select id="selectTopItemFetch" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+   ORDER BY PRICE DESC
+          , ITEM_CD
+   FETCH FIRST #{topN} ROWS ONLY
+</select>
+@case 상위 3건
+topN = 3
+@case 상위 10건
+topN = 10
+
+### FETCH FIRST ... WITH TIES 로 같은 값까지 | 마지막 행과 정렬 값이 같은 행은 N건을 넘어도 함께 가져옵니다(Oracle 12c · PostgreSQL 13 이상)
+@db oracle postgresql
+<select id="selectTopItemTies" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+   ORDER BY PRICE DESC
+   FETCH FIRST #{topN} ROWS WITH TIES
+</select>
+@case 상위 3등까지
+topN = 3
+@case 상위 5등까지
+topN = 5
+
+## PostgreSQL LIMIT OFFSET
+### LIMIT OFFSET 페이징 (PostgreSQL) | LIMIT 에 페이지 크기, OFFSET 에 (pageNo - 1) * pageSize 를 씁니다. PostgreSQL 은 식을 그대로 받습니다
+@db postgresql
+<select id="selectOrderPageLimit" resultType="map">
+  SELECT
+         ORDER_NO
+       , CUST_ID
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+   ORDER BY ORDER_DT DESC
+          , ORDER_NO DESC
+   LIMIT #{pageSize}
+  OFFSET (#{pageNo} - 1) * #{pageSize}
+</select>
+@case 첫 페이지
+pageNo = 1
+pageSize = 10
+@case 중간 페이지
+pageNo = 3
+pageSize = 10
+@case 페이지 크기 50
+pageNo = 2
+pageSize = 50
+
+### LIMIT OFFSET + 검색 조건 (PostgreSQL) | ILIKE 로 대소문자 없이 검색하고 페이징합니다
+@db postgresql
+<select id="selectItemPageLimit" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , CATEGORY_CD
+       , PRICE
+    FROM TB_ITEM
+  <where>
+    <if test="itemNm != null and itemNm != ''">
+       AND ITEM_NM ILIKE '%' || #{itemNm} || '%'
+    </if>
+    <if test="categoryCd != null and categoryCd != ''">
+       AND CATEGORY_CD = #{categoryCd}
+    </if>
+  </where>
+   ORDER BY ITEM_NM
+          , ITEM_CD
+   LIMIT #{pageSize}
+  OFFSET (#{pageNo} - 1) * #{pageSize}
+</select>
+@case 조건 없음
+pageNo = 1
+pageSize = 20
+@case 이름 검색
+itemNm = 볼
+pageNo = 1
+pageSize = 20
+@case 분류 + 2 페이지
+categoryCd = OFFICE
+pageNo = 2
+pageSize = 20
+
+### LIMIT 로 상위 N건 (PostgreSQL) | 정렬 뒤 LIMIT 만 씁니다
+@db postgresql
+<select id="selectRecentOrderLimit" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE CUST_ID = #{custId}
+   ORDER BY ORDER_DT DESC
+          , ORDER_NO DESC
+   LIMIT #{topN}
+</select>
+@case 최근 5건
+custId = C001
+topN = 5
+@case 최근 1건
+custId = C001
+topN = 1
+
+## MySQL LIMIT
+### LIMIT offset, size 페이징 (MySQL) | MySQL 은 LIMIT 안에 식을 못 써서 offset 을 서비스에서 (pageNo - 1) * pageSize 로 계산해 넘깁니다. LIMIT (#{pageNo} - 1) * #{pageSize} 로 쓰면 문법 에러
+@db mysql
+<select id="selectOrderPageMysql" resultType="map">
+  SELECT
+         ORDER_NO
+       , CUST_ID
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+   ORDER BY ORDER_DT DESC
+          , ORDER_NO DESC
+   LIMIT #{offset}, #{pageSize}
+</select>
+@case 첫 페이지
+offset = 0
+pageSize = 10
+@case 3 페이지
+offset = 20
+pageSize = 10
+@case 페이지 크기 50, 2 페이지
+offset = 50
+pageSize = 50
+
+### LIMIT OFFSET + 검색 조건 (MySQL) | CONCAT 으로 LIKE 패턴을 만들고 LIMIT size OFFSET offset 으로 자릅니다
+@db mysql
+<select id="selectUserPageMysql" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+    FROM TB_USER
+  <where>
+    <if test="userNm != null and userNm != ''">
+       AND USER_NM LIKE CONCAT('%', #{userNm}, '%')
+    </if>
+    <if test="deptCd != null and deptCd != ''">
+       AND DEPT_CD = #{deptCd}
+    </if>
+  </where>
+   ORDER BY USER_NM
+          , USER_ID
+   LIMIT #{pageSize} OFFSET #{offset}
+</select>
+@case 조건 없음
+offset = 0
+pageSize = 10
+@case 이름 검색
+userNm = 홍
+offset = 0
+pageSize = 10
+@case 부서 + 2 페이지
+deptCd = D110
+offset = 10
+pageSize = 10
+
+### LIMIT 로 상위 N건 (MySQL) | 정렬 뒤 LIMIT 한 숫자만 씁니다
+@db mysql
+<select id="selectTopItemMysql" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , STOCK_QTY
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+   ORDER BY STOCK_QTY
+          , ITEM_CD
+   LIMIT #{topN}
+</select>
+@case 재고 적은 5건
+topN = 5
+@case 재고 적은 20건
+topN = 20
+
+## 목록 · 건수 짝
+### 목록 쿼리가 검색 조건 조각을 include | 목록과 건수가 같은 <sql id> 조건을 쓰게 해 건수가 목록과 어긋나지 않게 합니다
+<sql id="orderSearchWhere">
+  <where>
+       AND DEL_YN = 'N'
+    <if test="custId != null and custId != ''">
+       AND CUST_ID = #{custId}
+    </if>
+    <if test="orderStatCd != null and orderStatCd != ''">
+       AND ORDER_STAT_CD = #{orderStatCd}
+    </if>
+    <if test="fromDt != null">
+       AND ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+    </if>
+  </where>
+</sql>
+<select id="selectOrderList" resultType="map">
+  SELECT
+         ORDER_NO
+       , CUST_ID
+       , ORDER_DT
+       , ORDER_STAT_CD
+       , TOTAL_AMT
+    FROM TB_ORDER
+  <include refid="orderSearchWhere"/>
+   ORDER BY ORDER_DT DESC
+          , ORDER_NO DESC
+  <choose>
+    <when test="_databaseId == 'oracle'">
+  OFFSET #{offset} ROWS FETCH NEXT #{pageSize} ROWS ONLY
+    </when>
+    <otherwise>
+   LIMIT #{pageSize} OFFSET #{offset}
+    </otherwise>
+  </choose>
+</select>
+@case 조건 없음
+offset = 0
+pageSize = 10
+@case 고객 + 상태
+custId = C001
+orderStatCd = REQ
+offset = 0
+pageSize = 10
+@case 기간 + 2 페이지
+fromDt = 2026-01-01
+offset = 10
+pageSize = 10
+
+### 건수 쿼리가 같은 조건 조각을 include | 목록 쿼리와 같은 <sql id> 를 넣고 ORDER BY · 페이징만 뺍니다
+<sql id="orderSearchWhere">
+  <where>
+       AND DEL_YN = 'N'
+    <if test="custId != null and custId != ''">
+       AND CUST_ID = #{custId}
+    </if>
+    <if test="orderStatCd != null and orderStatCd != ''">
+       AND ORDER_STAT_CD = #{orderStatCd}
+    </if>
+    <if test="fromDt != null">
+       AND ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+    </if>
+  </where>
+</sql>
+<select id="selectOrderCount" resultType="int">
+  SELECT
+         COUNT(*)
+    FROM TB_ORDER
+  <include refid="orderSearchWhere"/>
+</select>
+@case 조건 없음
+@case 고객 + 상태
+custId = C001
+orderStatCd = REQ
+@case 기간
+fromDt = 2026-01-01
+
+### 조인 목록의 건수는 기준 테이블로 세기 | 주문 1건에 고객 1명(N:1)이면 건수는 고객 조인 없이 주문만 세도 같습니다. 고객 조건이 있을 때만 조인을 넣습니다
+<select id="selectOrderCustCount" resultType="int">
+  SELECT
+         COUNT(*)
+    FROM TB_ORDER o
+  <if test="custNm != null and custNm != ''">
+       , TB_CUSTOMER c
+  </if>
+   WHERE o.DEL_YN = 'N'
+  <if test="custNm != null and custNm != ''">
+     AND o.CUST_ID = c.CUST_ID
+     AND c.CUST_NM = #{custNm}
+  </if>
+  <if test="orderStatCd != null and orderStatCd != ''">
+     AND o.ORDER_STAT_CD = #{orderStatCd}
+  </if>
+</select>
+@case 조건 없음(조인 안 함)
+@case 상태만
+orderStatCd = PAID
+@case 고객 이름(조인 넣음)
+custNm = 가나상사
+
+## 건수
+### 검색 조건 건수 | 목록 화면의 「전체 N건」. 조건이 비면 빠집니다
+<select id="selectUserCount" resultType="int">
+  SELECT
+         COUNT(*)
+    FROM TB_USER
+  <where>
+    <if test="deptCd != null and deptCd != ''">
+       AND DEPT_CD = #{deptCd}
+    </if>
+    <if test="userStatCd != null and userStatCd != ''">
+       AND USER_STAT_CD = #{userStatCd}
+    </if>
+    <if test="useYn != null and useYn != ''">
+       AND USE_YN = #{useYn}
+    </if>
+  </where>
+</select>
+@case 조건 없음
+@case 부서
+deptCd = D110
+@case 부서 + 상태 + 사용
+deptCd = D110
+userStatCd = ACTIVE
+useYn = Y
+
+### GROUP BY 결과 건수는 감싸서 세기 | GROUP BY 쿼리에 COUNT(*) 를 바로 붙이면 그룹마다 한 행씩 나옵니다. 그룹 쿼리를 감싸 바깥에서 셉니다
+<select id="selectOrderCustGroupCount" resultType="int">
+  SELECT
+         COUNT(*)
+    FROM (
+          SELECT
+                 CUST_ID
+            FROM TB_ORDER
+           WHERE DEL_YN = 'N'
+          <if test="fromDt != null">
+             AND ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+          </if>
+           GROUP BY CUST_ID
+         ) t
+</select>
+@case 기간 없음
+@case 기간 있음
+fromDt = 2026-01-01
+
+### HAVING 이 있는 그룹 건수 | 「합계가 얼마 이상인 고객 수」처럼 HAVING 까지 안쪽에 두고 감싸서 셉니다
+<select id="selectBigCustCount" resultType="int">
+  SELECT
+         COUNT(*)
+    FROM (
+          SELECT
+                 CUST_ID
+            FROM TB_ORDER
+           WHERE DEL_YN = 'N'
+           GROUP BY CUST_ID
+          <if test="minAmt != null">
+          HAVING SUM(TOTAL_AMT) <![CDATA[ >= ]]> #{minAmt}
+          </if>
+         ) t
+</select>
+@case 금액 조건 없음
+@case 10만 원 이상
+minAmt = 100000
+@case 0 원 이상(조건 넣음)
+minAmt = 0
+
+### COUNT(DISTINCT) 로 고유 건수 | 주문한 고객 수처럼 같은 값을 한 번만 셉니다. 칼럼 하나면 감싸지 않아도 됩니다
+<select id="selectOrderCustDistinctCount" resultType="int">
+  SELECT
+         COUNT(DISTINCT CUST_ID)
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="orderStatCd != null and orderStatCd != ''">
+     AND ORDER_STAT_CD = #{orderStatCd}
+  </if>
+</select>
+@case 전체
+@case 완료 주문만
+orderStatCd = DONE
+
+### 상태별 건수를 한 번에 | 탭 화면의 「접수 N · 결제 N · 배송 N」을 SUM(CASE) 한 쿼리로 받습니다
+<select id="selectOrderStatCount" resultType="map">
+  SELECT
+         COUNT(*) AS ALL_CNT
+       , SUM(CASE WHEN ORDER_STAT_CD = 'REQ' THEN 1 ELSE 0 END) AS REQ_CNT
+       , SUM(CASE WHEN ORDER_STAT_CD = 'PAID' THEN 1 ELSE 0 END) AS PAID_CNT
+       , SUM(CASE WHEN ORDER_STAT_CD = 'SHIP' THEN 1 ELSE 0 END) AS SHIP_CNT
+       , SUM(CASE WHEN ORDER_STAT_CD = 'DONE' THEN 1 ELSE 0 END) AS DONE_CNT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="custId != null and custId != ''">
+     AND CUST_ID = #{custId}
+  </if>
+</select>
+@case 전체 고객
+@case 한 고객
+custId = C001
+
+### 있는지만 볼 때 COUNT 대신 EXISTS | 중복 확인처럼 건수가 필요 없으면 첫 행에서 멈추는 EXISTS 로 Y/N 만 받습니다. Oracle 만 FROM DUAL
+<select id="selectUserIdExists" resultType="string">
+  SELECT
+         CASE WHEN EXISTS (
+                   SELECT 1
+                     FROM TB_USER
+                    WHERE USER_ID = #{userId}
+                   ) THEN 'Y' ELSE 'N' END AS EXIST_YN
+  <if test="_databaseId == 'oracle'">
+    FROM DUAL
+  </if>
+</select>
+@case 있는 아이디
+userId = user01
+@case 없는 아이디
+userId = user99
+
+### 목록에 하위 건수 함께 | 주문마다 품목 수를 스칼라 서브쿼리 COUNT 로 붙입니다. 첨부 수 · 댓글 수도 같은 모양
+<select id="selectOrderWithItemCnt" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , o.ORDER_DT
+       , (SELECT COUNT(*)
+            FROM TB_ORDER_ITEM i
+           WHERE i.ORDER_NO = o.ORDER_NO) AS ITEM_CNT
+    FROM TB_ORDER o
+   WHERE o.DEL_YN = 'N'
+     AND o.CUST_ID = #{custId}
+   ORDER BY o.ORDER_NO DESC
+</select>
+@case 고객 C001
+custId = C001
+@case 주문 없는 고객
+custId = C999
+
+## ROW_NUMBER · 전체 건수 함께
+### ROW_NUMBER() OVER 페이징 | 세 DB 에서 같은 문장으로 도는 페이징. 안쪽에서 번호를 매기고 바깥에서 BETWEEN 으로 자릅니다
+<select id="selectOrderPageRowNum" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM (
+          SELECT
+                 ORDER_NO
+               , ORDER_DT
+               , TOTAL_AMT
+               , ROW_NUMBER() OVER (ORDER BY ORDER_DT DESC, ORDER_NO DESC) AS RNUM
+            FROM TB_ORDER
+           WHERE DEL_YN = 'N'
+         ) t
+   WHERE RNUM BETWEEN (#{pageNo} - 1) * #{pageSize} + 1 AND #{pageNo} * #{pageSize}
+   ORDER BY RNUM
+</select>
+@case 첫 페이지
+pageNo = 1
+pageSize = 10
+@case 중간 페이지
+pageNo = 3
+pageSize = 10
+@case 크기 25
+pageNo = 2
+pageSize = 25
+
+### ROW_NUMBER 페이징 + 전체 건수 COUNT(*) OVER () | 목록 한 번으로 전체 건수까지 받아 건수 쿼리를 따로 안 날립니다. 행마다 같은 TOTAL_CNT 가 붙습니다
+<select id="selectUserPageTotal" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , DEPT_CD
+       , TOTAL_CNT
+    FROM (
+          SELECT
+                 USER_ID
+               , USER_NM
+               , DEPT_CD
+               , ROW_NUMBER() OVER (ORDER BY USER_NM, USER_ID) AS RNUM
+               , COUNT(*) OVER () AS TOTAL_CNT
+            FROM TB_USER
+          <where>
+            <if test="deptCd != null and deptCd != ''">
+               AND DEPT_CD = #{deptCd}
+            </if>
+            <if test="userStatCd != null and userStatCd != ''">
+               AND USER_STAT_CD = #{userStatCd}
+            </if>
+          </where>
+         ) t
+   WHERE RNUM BETWEEN (#{pageNo} - 1) * #{pageSize} + 1 AND #{pageNo} * #{pageSize}
+   ORDER BY RNUM
+</select>
+@case 조건 없음
+pageNo = 1
+pageSize = 10
+@case 부서 2 페이지
+deptCd = D110
+pageNo = 2
+pageSize = 10
+@case 상태만
+userStatCd = LOCK
+pageNo = 1
+pageSize = 10
+
+### ROW_NUMBER 페이징 + 정렬 고르기 | 화면에서 고른 정렬을 choose 허용 목록으로 OVER (ORDER BY) 안에 넣습니다. 모르는 값은 기본 정렬
+<select id="selectItemPageSort" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM (
+          SELECT
+                 ITEM_CD
+               , ITEM_NM
+               , PRICE
+               , ROW_NUMBER() OVER (ORDER BY
+          <choose>
+            <when test="sortKey == 'PRICE_ASC'">PRICE, ITEM_CD</when>
+            <when test="sortKey == 'PRICE_DESC'">PRICE DESC, ITEM_CD</when>
+            <when test="sortKey == 'NAME'">ITEM_NM, ITEM_CD</when>
+            <otherwise>REG_DT DESC, ITEM_CD</otherwise>
+          </choose>
+                 ) AS RNUM
+            FROM TB_ITEM
+           WHERE USE_YN = 'Y'
+         ) t
+   WHERE RNUM BETWEEN (#{pageNo} - 1) * #{pageSize} + 1 AND #{pageNo} * #{pageSize}
+   ORDER BY RNUM
+</select>
+@case 기본 정렬
+pageNo = 1
+pageSize = 10
+@case 가격 낮은 순
+sortKey = PRICE_ASC
+pageNo = 1
+pageSize = 10
+@case 가격 높은 순 2 페이지
+sortKey = PRICE_DESC
+pageNo = 2
+pageSize = 10
+@case 이름 순
+sortKey = NAME
+pageNo = 1
+pageSize = 10
+
+### 그룹별 상위 N건 (PARTITION BY) | 고객마다 최근 주문 N건처럼 그룹 안에서 번호를 다시 매겨 자릅니다
+<select id="selectRecentOrderPerCust" resultType="map">
+  SELECT
+         CUST_ID
+       , ORDER_NO
+       , ORDER_DT
+    FROM (
+          SELECT
+                 CUST_ID
+               , ORDER_NO
+               , ORDER_DT
+               , ROW_NUMBER() OVER (PARTITION BY CUST_ID ORDER BY ORDER_DT DESC, ORDER_NO DESC) AS RNUM
+            FROM TB_ORDER
+           WHERE DEL_YN = 'N'
+         ) t
+   WHERE RNUM <![CDATA[ <= ]]> #{topN}
+   ORDER BY CUST_ID
+          , RNUM
+</select>
+@case 고객마다 3건
+topN = 3
+@case 고객마다 최신 1건
+topN = 1
+
+### 집계 목록 페이징 | 고객별 주문 합계를 GROUP BY 한 뒤 ROW_NUMBER 로 페이징하고 전체 그룹 수도 함께 받습니다
+<select id="selectCustAmtPage" resultType="map">
+  SELECT
+         CUST_ID
+       , ORDER_CNT
+       , SUM_AMT
+       , TOTAL_CNT
+    FROM (
+          SELECT
+                 CUST_ID
+               , COUNT(*) AS ORDER_CNT
+               , SUM(TOTAL_AMT) AS SUM_AMT
+               , ROW_NUMBER() OVER (ORDER BY SUM(TOTAL_AMT) DESC, CUST_ID) AS RNUM
+               , COUNT(*) OVER () AS TOTAL_CNT
+            FROM TB_ORDER
+           WHERE DEL_YN = 'N'
+          <if test="fromDt != null">
+             AND ORDER_DT <![CDATA[ >= ]]> #{fromDt}
+          </if>
+           GROUP BY CUST_ID
+         ) t
+   WHERE RNUM BETWEEN (#{pageNo} - 1) * #{pageSize} + 1 AND #{pageNo} * #{pageSize}
+   ORDER BY RNUM
+</select>
+@case 전체 기간
+pageNo = 1
+pageSize = 10
+@case 기간 + 2 페이지
+fromDt = 2026-01-01
+pageNo = 2
+pageSize = 10
+
+## _databaseId 로 세 DB 한 문장
+### _databaseId 로 페이징 줄만 나누기 | Oracle 은 OFFSET FETCH, PostgreSQL · MySQL 은 LIMIT OFFSET. 매퍼 하나를 세 DB 에서 씁니다. offset 은 서비스에서 계산
+<select id="selectBoardPageAnyDb" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , VIEW_CNT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+     AND BOARD_TYPE_CD = #{boardTypeCd}
+   ORDER BY BOARD_ID DESC
+  <choose>
+    <when test="_databaseId == 'oracle'">
+  OFFSET #{offset} ROWS FETCH NEXT #{pageSize} ROWS ONLY
+    </when>
+    <otherwise>
+   LIMIT #{pageSize} OFFSET #{offset}
+    </otherwise>
+  </choose>
+</select>
+@case 첫 페이지
+boardTypeCd = FREE
+offset = 0
+pageSize = 10
+@case 3 페이지
+boardTypeCd = FREE
+offset = 20
+pageSize = 10
+@case 크기 50
+boardTypeCd = QNA
+offset = 0
+pageSize = 50
+
+### _databaseId 로 상위 N건 | Oracle 은 FETCH FIRST, 나머지는 LIMIT. 최근 로그인 N건
+<select id="selectRecentLoginAnyDb" resultType="map">
+  SELECT
+         USER_ID
+       , LOGIN_DT
+       , IP_ADDR
+    FROM TB_LOGIN_HIST
+   WHERE USER_ID = #{userId}
+   ORDER BY LOGIN_DT DESC
+          , LOG_ID DESC
+  <choose>
+    <when test="_databaseId == 'oracle'">
+   FETCH FIRST #{topN} ROWS ONLY
+    </when>
+    <otherwise>
+   LIMIT #{topN}
+    </otherwise>
+  </choose>
+</select>
+@case 최근 5건
+userId = user01
+topN = 5
+@case 최근 1건
+userId = user01
+topN = 1
+
+### _databaseId 로 페이지 번호 페이징 (Oracle · PostgreSQL 식, MySQL offset) | Oracle · PostgreSQL 은 (pageNo - 1) * pageSize 를 SQL 식으로, MySQL 은 식을 못 받아 서비스가 계산한 offset 을 씁니다
+<select id="selectStockHistPage" resultType="map">
+  SELECT
+         HIST_ID
+       , ITEM_CD
+       , IN_OUT_CD
+       , QTY
+       , HIST_DT
+    FROM TB_STOCK_HIST
+   WHERE ITEM_CD = #{itemCd}
+   ORDER BY HIST_DT DESC
+          , HIST_ID DESC
+  <choose>
+    <when test="_databaseId == 'oracle'">
+  OFFSET (#{pageNo} - 1) * #{pageSize} ROWS FETCH NEXT #{pageSize} ROWS ONLY
+    </when>
+    <when test="_databaseId == 'postgresql'">
+   LIMIT #{pageSize} OFFSET (#{pageNo} - 1) * #{pageSize}
+    </when>
+    <otherwise>
+   LIMIT #{offset}, #{pageSize}
+    </otherwise>
+  </choose>
+</select>
+@case 첫 페이지
+itemCd = ITEM001
+pageNo = 1
+offset = 0
+pageSize = 10
+@case 2 페이지
+itemCd = ITEM001
+pageNo = 2
+offset = 10
+pageSize = 10
+@case 크기 30
+itemCd = ITEM001
+pageNo = 1
+offset = 0
+pageSize = 30
+
+## 더 보기 (키셋)
+### 더 보기 키셋 (Oracle) | OFFSET 없이 마지막으로 받은 키보다 뒤인 것만 FETCH 합니다. 첫 요청은 lastBoardId 가 비어 조건이 빠집니다
+@db oracle
+<select id="selectBoardMoreOracle" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="lastBoardId != null">
+     AND BOARD_ID <![CDATA[ < ]]> #{lastBoardId}
+  </if>
+   ORDER BY BOARD_ID DESC
+   FETCH FIRST #{pageSize} ROWS ONLY
+</select>
+@case 첫 요청
+pageSize = 20
+@case 더 보기
+lastBoardId = 1980
+pageSize = 20
+
+### 더 보기 키셋 (PostgreSQL) | 마지막 키보다 큰 것만 LIMIT 으로 가져옵니다. 뒤 페이지로 가도 OFFSET 처럼 느려지지 않습니다
+@db postgresql
+<select id="selectOrderMorePg" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="lastOrderNo != null and lastOrderNo != ''">
+     AND ORDER_NO <![CDATA[ > ]]> #{lastOrderNo}
+  </if>
+   ORDER BY ORDER_NO
+   LIMIT #{pageSize}
+</select>
+@case 첫 요청
+pageSize = 20
+@case 더 보기
+lastOrderNo = ORD0020
+pageSize = 20
+@case 빈 문자열은 첫 요청
+lastOrderNo = ''
+pageSize = 20
+
+### 더 보기 키셋 (MySQL) | 마지막 키보다 큰 것만 LIMIT 으로 가져옵니다
+@db mysql
+<select id="selectOrderMoreMysql" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+       , TOTAL_AMT
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="lastOrderNo != null and lastOrderNo != ''">
+     AND ORDER_NO <![CDATA[ > ]]> #{lastOrderNo}
+  </if>
+   ORDER BY ORDER_NO
+   LIMIT #{pageSize}
+</select>
+@case 첫 요청
+pageSize = 20
+@case 더 보기
+lastOrderNo = ORD0020
+pageSize = 20
+
+### 더 보기 키셋 두 칼럼 정렬 | 등록일이 같은 행이 있으면 (등록일, 번호) 두 칼럼으로 이어 받습니다. 세 DB 공용
+<select id="selectBoardMoreTwoKey" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="lastRegDt != null and lastBoardId != null">
+     AND (REG_DT <![CDATA[ < ]]> #{lastRegDt}
+          OR (REG_DT = #{lastRegDt} AND BOARD_ID <![CDATA[ < ]]> #{lastBoardId}))
+  </if>
+   ORDER BY REG_DT DESC
+          , BOARD_ID DESC
+  <choose>
+    <when test="_databaseId == 'oracle'">
+   FETCH FIRST #{pageSize} ROWS ONLY
+    </when>
+    <otherwise>
+   LIMIT #{pageSize}
+    </otherwise>
+  </choose>
+</select>
+@case 첫 요청
+pageSize = 20
+@case 더 보기
+lastRegDt = 2026-01-05 09:30:00
+lastBoardId = 1500
+pageSize = 20
+
+## 정렬 + 페이징
+### 공지 먼저 + 최신순 페이징 | NOTICE_YN 을 먼저 정렬해 공지를 위에 두고, 같은 등록일은 번호로 이어 순서가 흔들리지 않게 합니다
+<select id="selectBoardNoticeFirst" resultType="map">
+  SELECT
+         BOARD_ID
+       , NOTICE_YN
+       , TITLE
+       , REG_DT
+    FROM (
+          SELECT
+                 BOARD_ID
+               , NOTICE_YN
+               , TITLE
+               , REG_DT
+               , ROW_NUMBER() OVER (ORDER BY NOTICE_YN DESC, REG_DT DESC, BOARD_ID DESC) AS RNUM
+            FROM TB_BOARD
+           WHERE DEL_YN = 'N'
+             AND BOARD_TYPE_CD = #{boardTypeCd}
+         ) t
+   WHERE RNUM BETWEEN (#{pageNo} - 1) * #{pageSize} + 1 AND #{pageNo} * #{pageSize}
+   ORDER BY RNUM
+</select>
+@case 첫 페이지
+boardTypeCd = FREE
+pageNo = 1
+pageSize = 15
+@case 2 페이지
+boardTypeCd = FREE
+pageNo = 2
+pageSize = 15
+
+### 정렬 칼럼 · 방향 고르기 + 페이징 (Oracle) | 칼럼과 ASC/DESC 를 각각 choose 허용 목록으로 넣고 끝에 유일 키를 붙입니다. ${} 를 쓰지 않습니다
+@db oracle
+<select id="selectUserPageSortDir" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , JOIN_DT
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+   ORDER BY
+  <choose>
+    <when test="sortCol == 'USER_NM'">USER_NM</when>
+    <when test="sortCol == 'JOIN_DT'">JOIN_DT</when>
+    <otherwise>USER_ID</otherwise>
+  </choose>
+  <choose>
+    <when test="sortDir == 'DESC'">DESC</when>
+    <otherwise>ASC</otherwise>
+  </choose>
+          , USER_ID
+  OFFSET (#{pageNo} - 1) * #{pageSize} ROWS
+   FETCH NEXT #{pageSize} ROWS ONLY
+</select>
+@case 기본(아이디 오름차순)
+pageNo = 1
+pageSize = 10
+@case 이름 내림차순
+sortCol = USER_NM
+sortDir = DESC
+pageNo = 1
+pageSize = 10
+@case 입사일 오름차순 2 페이지
+sortCol = JOIN_DT
+sortDir = ASC
+pageNo = 2
+pageSize = 10
+@case 모르는 칼럼은 기본
+sortCol = PASSWORD
+sortDir = DESC
+pageNo = 1
+pageSize = 10
+
+### 페이지 번호 · 크기가 비면 기본값 (Oracle) | pageNo 가 없거나 1 보다 작으면 첫 페이지, pageSize 가 없으면 10, 100 을 넘으면 100 으로 막습니다
+@db oracle
+<select id="selectItemPageDefault" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+   ORDER BY ITEM_CD
+  OFFSET
+  <choose>
+    <when test="pageNo != null and pageNo > 1 and pageSize != null and pageSize > 0 and pageSize lte 100">(#{pageNo} - 1) * #{pageSize}</when>
+    <when test="pageNo != null and pageNo > 1 and pageSize != null and pageSize > 100">(#{pageNo} - 1) * 100</when>
+    <when test="pageNo != null and pageNo > 1">(#{pageNo} - 1) * 10</when>
+    <otherwise>0</otherwise>
+  </choose>
+  ROWS FETCH NEXT
+  <choose>
+    <when test="pageSize != null and pageSize > 100">100</when>
+    <when test="pageSize != null and pageSize > 0">#{pageSize}</when>
+    <otherwise>10</otherwise>
+  </choose>
+  ROWS ONLY
+</select>
+@case 값 없음(1 페이지 10건)
+@case 3 페이지 20건
+pageNo = 3
+pageSize = 20
+@case 크기만 있음
+pageSize = 50
+@case 크기 1000 은 100 으로
+pageNo = 2
+pageSize = 1000
+@case 0 페이지는 첫 페이지
+pageNo = 0
+pageSize = 10
+
+### 페이지 번호 · 크기가 비면 기본값 (PostgreSQL · MySQL) | LIMIT 에 크기를 상한 100 으로, OFFSET 은 서비스가 계산한 값이 없으면 0
+@db postgresql mysql
+<select id="selectItemPageDefaultLimit" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+   ORDER BY ITEM_CD
+   LIMIT
+  <choose>
+    <when test="pageSize != null and pageSize > 100">100</when>
+    <when test="pageSize != null and pageSize > 0">#{pageSize}</when>
+    <otherwise>10</otherwise>
+  </choose>
+  OFFSET
+  <choose>
+    <when test="offset != null and offset > 0">#{offset}</when>
+    <otherwise>0</otherwise>
+  </choose>
+</select>
+@case 값 없음(첫 페이지 10건)
+@case 2 페이지 20건
+offset = 20
+pageSize = 20
+@case 크기 1000 은 100 으로
+offset = 0
+pageSize = 1000

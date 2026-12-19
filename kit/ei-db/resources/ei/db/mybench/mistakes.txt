@@ -1,0 +1,1101 @@
+# MyBatis 작업대 예제: 자주 틀리는 것. 틀린 모양과 바른 모양을 짝으로 둡니다. 형식은 BenchExamples 설명 참고.
+## 동적 조건 모양
+### WHERE 1=1 뒤에 AND 붙이기 | 돌아는 가지만 쓸모없는 1=1 이 늘 남고, 조건을 다른 곳에 옮기면 AND 가 어긋나기 쉽습니다. 아래 <where> 모양으로 바꿉니다
+<select id="selectUserWhere11" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE 1=1
+  <if test="deptCd != null and deptCd != ''">
+     AND DEPT_CD = #{deptCd}
+  </if>
+  <if test="userNm != null and userNm != ''">
+     AND USER_NM = #{userNm}
+  </if>
+</select>
+@case 값 없음(WHERE 1=1 만 남음)
+@case 부서
+deptCd = D110
+@case 부서 + 이름
+deptCd = D110
+userNm = 홍길동
+
+### <where> 가 첫 AND 를 지움 | 조건마다 AND 를 앞에 붙여 두면 <where> 가 첫 AND 를 지우고, 다 비면 WHERE 도 빼 줍니다
+<select id="selectUserWhereTag" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <if test="deptCd != null and deptCd != ''">
+       AND DEPT_CD = #{deptCd}
+    </if>
+    <if test="userNm != null and userNm != ''">
+       AND USER_NM = #{userNm}
+    </if>
+  </where>
+</select>
+@case 값 없음(WHERE 빠짐)
+@case 이름만(첫 AND 지움)
+userNm = 홍길동
+@case 부서 + 이름
+deptCd = D110
+userNm = 홍길동
+
+### AND 는 <if> 안에 | 「WHERE USE_YN = 'Y' AND」 다음에 <if> 를 두면 값이 없을 때 AND 로 끝나 문법 에러가 납니다. AND 를 <if> 안 맨 앞에 넣습니다
+<select id="selectUserAndInIf" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USE_YN = 'Y'
+  <if test="userStatCd != null and userStatCd != ''">
+     AND USER_STAT_CD = #{userStatCd}
+  </if>
+  <if test="deptCd != null and deptCd != ''">
+     AND DEPT_CD = #{deptCd}
+  </if>
+</select>
+@case 값 없음
+@case 상태
+userStatCd = ACTIVE
+@case 상태 + 부서
+userStatCd = LOCK
+deptCd = D110
+
+### <set> 이 마지막 콤마를 지움 | SET 뒤에 「칼럼 = 값,」 <if> 를 바로 쓰면 마지막 칼럼이 빠질 때 「, WHERE」 가 되어 에러. <set> 이 끝 콤마를 지웁니다
+<update id="updateUserSet">
+  UPDATE TB_USER
+  <set>
+    <if test="userNm != null and userNm != ''">
+       USER_NM = #{userNm},
+    </if>
+    <if test="email != null and email != ''">
+       EMAIL = #{email},
+    </if>
+    <if test="phone != null and phone != ''">
+       PHONE = #{phone},
+    </if>
+  </set>
+   WHERE USER_ID = #{userId}
+</update>
+@case 이름만
+userId = user01
+userNm = 홍길동
+@case 이메일 + 전화
+userId = user01
+email = hong@example.com
+phone = 010-0000-0000
+@case 셋 다
+userId = user01
+userNm = 홍길동
+email = hong@example.com
+phone = 010-0000-0000
+
+### <set> 안이 다 비어도 MOD_DT 는 늘 넣기 | <if> 만 있으면 값이 다 비었을 때 「UPDATE TB_USER WHERE」 가 되어 에러. 늘 바뀌는 칼럼을 <set> 맨 앞에 고정으로 둡니다
+<update id="updateUserAlwaysModDt">
+  UPDATE TB_USER
+  <set>
+       MOD_DT = CURRENT_TIMESTAMP,
+       MOD_ID = #{modId},
+    <if test="userStatCd != null and userStatCd != ''">
+       USER_STAT_CD = #{userStatCd},
+    </if>
+    <if test="deptCd != null and deptCd != ''">
+       DEPT_CD = #{deptCd},
+    </if>
+  </set>
+   WHERE USER_ID = #{userId}
+</update>
+@case 바꿀 값 없음(MOD_DT 만)
+userId = user01
+modId = admin
+@case 상태만
+userId = user01
+modId = admin
+userStatCd = LOCK
+@case 상태 + 부서
+userId = user01
+modId = admin
+userStatCd = ACTIVE
+deptCd = D100
+
+### INSERT 칼럼 · 값의 끝 콤마는 trim suffixOverrides | 값이 있는 칼럼만 넣을 때 칼럼 목록과 VALUES 를 각각 <trim> 으로 감싸 끝 콤마를 지웁니다
+<insert id="insertItemSelective">
+  INSERT INTO TB_ITEM
+  <trim prefix="(" suffix=")" suffixOverrides=",">
+       ITEM_CD,
+       ITEM_NM,
+    <if test="itemTypeCd != null and itemTypeCd != ''">ITEM_TYPE_CD,</if>
+    <if test="price != null">PRICE,</if>
+    <if test="stockQty != null">STOCK_QTY,</if>
+  </trim>
+  <trim prefix="VALUES (" suffix=")" suffixOverrides=",">
+       #{itemCd},
+       #{itemNm},
+    <if test="itemTypeCd != null and itemTypeCd != ''">#{itemTypeCd},</if>
+    <if test="price != null">#{price},</if>
+    <if test="stockQty != null">#{stockQty},</if>
+  </trim>
+</insert>
+@case 필수만
+itemCd = ITEM900
+itemNm = 연필
+@case 가격까지
+itemCd = ITEM900
+itemNm = 연필
+price = 500
+@case 전부(재고 0 도 넣음)
+itemCd = ITEM900
+itemNm = 연필
+itemTypeCd = GOODS
+price = 500
+stockQty = 0
+
+### OR 조건에 괄호 빠짐 — 앞의 AND 조건이 풀림 | 「DEL_YN = 'N' AND A OR B」 는 AND 가 먼저 묶여 B 에 맞는 삭제된 행까지 나옵니다. 아래 괄호 모양으로 바꿉니다
+<select id="selectUserOrNoParen" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , EMAIL
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="keyword != null and keyword != ''">
+     AND USER_NM = #{keyword}
+      OR EMAIL = #{keyword}
+  </if>
+</select>
+@case 값 없음
+@case 검색어(삭제된 행도 나옴)
+keyword = hong@example.com
+
+### OR 묶음은 trim 으로 괄호 | 고른 검색 대상만 OR 로 묶고 「AND (」 ... 「)」 로 감쌉니다. 첫 OR 는 prefixOverrides 가 지우고, 다 비면 괄호째 빠집니다
+<select id="selectUserOrParen" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , EMAIL
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <trim prefix="AND (" suffix=")" prefixOverrides="OR">
+    <if test="userNm != null and userNm != ''">
+       OR USER_NM = #{userNm}
+    </if>
+    <if test="email != null and email != ''">
+       OR EMAIL = #{email}
+    </if>
+  </trim>
+</select>
+@case 값 없음(괄호째 빠짐)
+@case 이름만
+userNm = 홍길동
+@case 이름 또는 이메일
+userNm = 홍길동
+email = hong@example.com
+
+### choose 에 otherwise 빠뜨림 — 모르는 검색 구분이면 전체 조회 | 화면이 새 구분 값을 보내거나 비면 조건이 하나도 안 붙어 전체 행이 나옵니다
+<select id="selectUserNoOtherwise" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <choose>
+      <when test="searchType == 'NAME'">
+         AND USER_NM = #{keyword}
+      </when>
+      <when test="searchType == 'ID'">
+         AND USER_ID = #{keyword}
+      </when>
+    </choose>
+  </where>
+</select>
+@case 이름 검색
+searchType = NAME
+keyword = 홍길동
+@case 아이디 검색
+searchType = ID
+keyword = user01
+@case 모르는 구분(전체 조회)
+searchType = EMAIL
+keyword = hong@example.com
+
+### choose 의 otherwise 로 기본 조건 | 구분이 비거나 모르는 값이면 otherwise 의 기본 조건(여기서는 이름)으로 찾습니다. 아무것도 안 나와야 하면 AND 1 = 0
+<select id="selectUserWithOtherwise" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <choose>
+      <when test="searchType == 'ID'">
+         AND USER_ID = #{keyword}
+      </when>
+      <when test="searchType == 'EMAIL'">
+         AND EMAIL = #{keyword}
+      </when>
+      <otherwise>
+         AND USER_NM = #{keyword}
+      </otherwise>
+    </choose>
+  </where>
+</select>
+@case 아이디 검색
+searchType = ID
+keyword = user01
+@case 이메일 검색
+searchType = EMAIL
+keyword = hong@example.com
+@case 구분 없음(이름으로)
+keyword = 홍길동
+
+### foreach OR 에 괄호 빠짐 | separator="OR" 만 주면 「DEL_YN = 'N' AND A OR B」 가 되어 두 번째부터 앞 조건이 안 걸립니다
+<select id="selectUserForeachOrNoParen" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="nameList != null and nameList.size() > 0">
+     AND
+    <foreach collection="nameList" item="nm" separator=" OR ">
+       USER_NM = #{nm}
+    </foreach>
+  </if>
+</select>
+@case 하나(문제 없어 보임)
+nameList = 홍길동
+@case 둘(두 번째는 DEL_YN 안 걸림)
+nameList = 홍길동,김철수
+
+### foreach OR 는 open · close 로 괄호 | open="(" close=")" 를 주면 여러 개여도 앞 조건과 AND 로 바르게 묶입니다. separator 는 앞뒤 공백까지 " OR " 로 씁니다
+<select id="selectUserForeachOrParen" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="nameList != null and nameList.size() > 0">
+     AND
+    <foreach collection="nameList" item="nm" open="(" separator=" OR " close=")">
+       USER_NM = #{nm}
+    </foreach>
+  </if>
+</select>
+@case 하나
+nameList = 홍길동
+@case 둘
+nameList = 홍길동,김철수
+@case 빈 리스트(조건 빠짐)
+nameList = []
+
+## test 식
+### 'Y' 한 글자 비교 — 실제로는 NumberFormatException | OGNL 은 작은따옴표 한 글자를 char 로 읽어 문자열과 견줄 때 실제 MyBatis 에서 에러가 납니다(작업대는 경고를 띄우고 문자열로 풉니다)
+<select id="selectUserCharY" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test="useYn == 'Y'">
+     AND USE_YN = 'Y'
+  </if>
+</select>
+@case Y
+useYn = Y
+@case N
+useYn = N
+
+### "Y" 로 비교 | test 를 작은따옴표로 감싸고 안에서 "Y" 를 쓰면 문자열 비교가 됩니다. 'Y'.toString() 도 됩니다
+<select id="selectUserStringY" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE DEL_YN = 'N'
+  <if test='useYn == "Y"'>
+     AND USE_YN = 'Y'
+  </if>
+</select>
+@case Y
+useYn = Y
+@case N
+useYn = N
+@case 값 없음
+useYn =
+
+### equals('Y') — 실제로는 늘 false | String.equals(Character) 라 에러 없이 늘 거짓이 되어 조건이 조용히 빠집니다(작업대는 경고를 띄우고 문자열로 풉니다)
+<select id="selectBoardEqualsCharY" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="noticeYn != null and noticeYn.equals('Y')">
+     AND NOTICE_YN = 'Y'
+  </if>
+</select>
+@case Y(실제로는 조건 빠짐)
+noticeYn = Y
+@case N
+noticeYn = N
+
+### "Y".equals(noticeYn) 로 null 에도 안전하게 | 상수를 앞에 두면 값이 null 이어도 에러 없이 거짓입니다. 바깥은 작은따옴표
+<select id="selectBoardEqualsStringY" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test='"Y".equals(noticeYn)'>
+     AND NOTICE_YN = 'Y'
+  </if>
+</select>
+@case Y
+noticeYn = Y
+@case N
+noticeYn = N
+@case 값 없음
+noticeYn =
+
+### 숫자 파라미터에 != '' — 0 이 빠짐 | OGNL 은 빈 문자열을 숫자 0 과 같게 봐서 age 가 0 이면 조건이 빠집니다(풀이기도 똑같이 풉니다)
+<select id="selectUserAgeEmptyCheck" resultType="map">
+  SELECT
+         USER_ID
+       , AGE
+    FROM TB_USER
+  <where>
+    <if test="age != null and age != ''">
+       AND AGE = #{age}
+    </if>
+  </where>
+</select>
+@case 30
+age = 30
+@case 0(조건이 빠짐)
+age = 0
+
+### 숫자 파라미터는 != null 만 | Integer · Long · BigDecimal 은 null 만 봅니다. 0 도 조건으로 들어갑니다
+<select id="selectUserAgeNullCheck" resultType="map">
+  SELECT
+         USER_ID
+       , AGE
+    FROM TB_USER
+  <where>
+    <if test="age != null">
+       AND AGE = #{age}
+    </if>
+  </where>
+</select>
+@case 30
+age = 30
+@case 0
+age = 0
+@case 값 없음
+age =
+
+### 문자열에 != null 만 — 빈 문자열이 조건으로 들어감 | 화면에서 빈 칸을 보내면 「USER_NM = ''」 가 붙어 Oracle 에서는 0건(빈 문자열 = NULL)이 됩니다
+<select id="selectUserNullOnly" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <if test="userNm != null">
+       AND USER_NM = #{userNm}
+    </if>
+  </where>
+</select>
+@case 이름
+userNm = 홍길동
+@case 빈 문자열(0건)
+userNm = ''
+
+### 문자열은 null · 빈 값 · 공백까지 보기 | userNm != null and userNm.trim() != '' 로 공백만 넣은 값도 뺍니다. &&, || 는 XML 에서 쓰지 말고 and, or
+<select id="selectUserBlankCheck" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <if test="userNm != null and userNm.trim() != ''">
+       AND USER_NM = #{userNm}
+    </if>
+  </where>
+</select>
+@case 이름
+userNm = 홍길동
+@case 빈 문자열
+userNm = ''
+@case 공백만
+userNm = '   '
+@case 값 없음
+userNm =
+
+### 리스트는 null 부터 보고 size() | 「userIdList.size() > 0」 만 쓰면 리스트가 null 일 때 실제 MyBatis 에서 에러가 납니다. null 을 먼저 봅니다
+<select id="selectUserListNullFirst" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <if test="userIdList != null and userIdList.size() > 0">
+       AND USER_ID IN
+      <foreach collection="userIdList" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </if>
+  </where>
+</select>
+@case 값 없음
+@case 하나
+userIdList = user01
+@case 여럿
+userIdList = user01,user02,user03
+
+## 리스트 · IN
+### 빈 리스트로 IN () 이 되지 않게 | 「userIdList != null」 만 보면 빈 리스트일 때 「IN ()」 이 되어 문법 에러. size() > 0 까지 봅니다
+<select id="selectItemInList" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+    FROM TB_ITEM
+   WHERE USE_YN = 'Y'
+  <if test="itemCdList != null and itemCdList.size() > 0">
+     AND ITEM_CD IN
+    <foreach collection="itemCdList" item="cd" open="(" separator="," close=")">#{cd}</foreach>
+  </if>
+</select>
+@case 빈 리스트(조건 빠짐)
+itemCdList = []
+@case 하나
+itemCdList = ITEM001
+@case 여럿
+itemCdList = ITEM001,ITEM002
+
+### 빈 리스트에 조건이 빠져 그 사용자 역할 전부 삭제 | 지울 역할 리스트가 비면 IN 조건이 통째로 빠져 남겨야 할 역할까지 지웁니다
+<delete id="deleteRoleEmptyAll">
+  DELETE FROM TB_USER_ROLE
+   WHERE USER_ID = #{userId}
+  <if test="roleCdList != null and roleCdList.size() > 0">
+     AND ROLE_CD IN
+    <foreach collection="roleCdList" item="cd" open="(" separator="," close=")">#{cd}</foreach>
+  </if>
+</delete>
+@case 하나 지움
+userId = user01
+roleCdList = MANAGER
+@case 빈 리스트(전부 지움)
+userId = user01
+roleCdList = []
+
+### 삭제 · 수정은 빈 리스트면 0건 | 조회와 달리 지우거나 바꿀 때는 리스트가 비면 otherwise 의 AND 1 = 0 으로 아무 행도 안 건드립니다
+<delete id="deleteRoleEmptyNone">
+  DELETE FROM TB_USER_ROLE
+   WHERE USER_ID = #{userId}
+  <choose>
+    <when test="roleCdList != null and roleCdList.size() > 0">
+     AND ROLE_CD IN
+      <foreach collection="roleCdList" item="cd" open="(" separator="," close=")">#{cd}</foreach>
+    </when>
+    <otherwise>
+     AND 1 = 0
+    </otherwise>
+  </choose>
+</delete>
+@case 하나 지움
+userId = user01
+roleCdList = MANAGER
+@case 둘 지움
+userId = user01
+roleCdList = MANAGER,ADMIN
+@case 빈 리스트(0건)
+userId = user01
+roleCdList = []
+@case 값 없음(0건)
+userId = user01
+
+### 콤마 문자열을 IN (#{}) 하나로 — 한 값으로 들어감 | 'user01,user02' 가 통째로 한 값이 되어 0건입니다. 서버에서 리스트로 나눠 foreach 로 넣습니다(위 「빈 리스트로 IN () 이 되지 않게」)
+<select id="selectUserInCommaString" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USER_ID IN (#{userIds})
+</select>
+@case 하나(맞아 보임)
+userIds = user01
+@case 콤마 둘(0건)
+userIds = user01,user02
+
+### NOT IN 서브쿼리에 NULL — 결과가 0건 | 서브쿼리 결과에 NULL 이 하나라도 있으면 NOT IN 은 늘 0건입니다(최상위 부서의 UPPER_DEPT_CD 가 NULL)
+<select id="selectLeafDeptNotIn" resultType="map">
+  SELECT
+         DEPT_CD
+       , DEPT_NM
+    FROM TB_DEPT d
+   WHERE d.DEPT_CD NOT IN (
+         SELECT
+                UPPER_DEPT_CD
+           FROM TB_DEPT
+         <where>
+           <if test="useYn != null and useYn != ''">
+              AND USE_YN = #{useYn}
+           </if>
+         </where>
+         )
+</select>
+@case 전체(0건)
+@case 사용 부서만(0건)
+useYn = Y
+
+### NOT EXISTS 로 바꾸기 | NULL 이 섞여도 바르게 「하위 부서가 없는 부서」 를 찾습니다
+<select id="selectLeafDeptNotExists" resultType="map">
+  SELECT
+         d.DEPT_CD
+       , d.DEPT_NM
+    FROM TB_DEPT d
+   WHERE NOT EXISTS (
+         SELECT 1
+           FROM TB_DEPT c
+          WHERE c.UPPER_DEPT_CD = d.DEPT_CD
+         <if test="useYn != null and useYn != ''">
+            AND c.USE_YN = #{useYn}
+         </if>
+         )
+</select>
+@case 전체
+@case 사용 부서만
+useYn = Y
+
+## ${} 와 #{}
+### ${} 로 값 넣기 — SQL 인젝션 | ${} 는 값을 글자 그대로 붙입니다. 따옴표를 넣으면 조건이 바뀌어 전체 행이 나옵니다(작업대가 경고를 띄움)
+<select id="selectUserDollarValue" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USER_ID = '${userId}'
+</select>
+@case 보통 값
+userId = user01
+@case 따옴표가 든 값(전체 조회)
+userId = x' OR '1' = '1
+
+### #{} 로 바인드 | #{} 는 ? 바인드라 어떤 값이 와도 한 값으로만 비교합니다. 따옴표도 붙이지 않습니다. '%#{x}%' 처럼 따옴표 안에 쓰면 바인드가 안 됩니다
+<select id="selectUserBindValue" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+   WHERE USER_ID = #{userId}
+</select>
+@case 보통 값
+userId = user01
+@case 따옴표가 든 값(0건)
+userId = x' OR '1' = '1
+
+### ${} 로 정렬 칼럼 받기 | 화면 값이 그대로 ORDER BY 에 붙어 인젝션이 되고, 값이 비면 「ORDER BY」 만 남아 에러가 납니다(작업대가 경고를 띄움)
+<select id="selectUserDollarSort" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , JOIN_DT
+    FROM TB_USER
+   ORDER BY ${sortCol}
+</select>
+@case 이름
+sortCol = USER_NM
+@case 아무 글이나 붙음
+sortCol = JOIN_DT DESC, USER_ID
+
+### 정렬은 choose 허용 목록 | 정해 둔 값만 칼럼으로 바꾸고 모르는 값 · 빈 값은 기본 정렬. ${} 가 없어 인젝션이 안 됩니다
+<select id="selectUserChooseSort" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+       , JOIN_DT
+    FROM TB_USER
+   ORDER BY
+  <choose>
+    <when test="sortCol == 'USER_NM'">USER_NM</when>
+    <when test="sortCol == 'JOIN_DT'">JOIN_DT DESC</when>
+    <otherwise>USER_ID</otherwise>
+  </choose>
+</select>
+@case 이름
+sortCol = USER_NM
+@case 입사일
+sortCol = JOIN_DT
+@case 모르는 값은 기본
+sortCol = JOIN_DT DESC, USER_ID
+@case 값 없음
+sortCol =
+
+### null 이 될 칼럼에 jdbcType 빠뜨림 | REMARK 가 null 이면 실제 Oracle JDBC 에서 「부적합한 열 유형: 1111」 에러가 납니다(작업대는 NULL 로 풉니다)
+<insert id="insertOrderNoJdbcType">
+  INSERT INTO TB_ORDER (
+         ORDER_NO
+       , CUST_ID
+       , ORDER_DT
+       , ORDER_STAT_CD
+       , TOTAL_AMT
+       , REMARK
+       , DEL_YN
+       , REG_DT
+  ) VALUES (
+         #{orderNo}
+       , #{custId}
+       , #{orderDt}
+       , 'REQ'
+       , #{totalAmt}
+       , #{remark}
+       , 'N'
+       , CURRENT_TIMESTAMP
+  )
+</insert>
+@case 비고 있음
+orderNo = ORD9001
+custId = C001
+orderDt = 2026-01-31
+totalAmt = 5000
+remark = 문 앞에 두세요
+@case 비고 없음(Oracle 에서 에러)
+orderNo = ORD9001
+custId = C001
+orderDt = 2026-01-31
+totalAmt = 5000
+
+### null 이 될 수 있는 #{} 에 jdbcType | #{remark, jdbcType=VARCHAR} 처럼 형을 적으면 null 도 그 형으로 넣습니다. 숫자는 NUMERIC, 날짜는 DATE · TIMESTAMP
+<insert id="insertOrderWithJdbcType">
+  INSERT INTO TB_ORDER (
+         ORDER_NO
+       , CUST_ID
+       , ORDER_DT
+       , ORDER_STAT_CD
+       , TOTAL_AMT
+       , REMARK
+       , DEL_YN
+       , REG_DT
+  ) VALUES (
+         #{orderNo}
+       , #{custId}
+       , #{orderDt, jdbcType=DATE}
+       , 'REQ'
+       , #{totalAmt, jdbcType=NUMERIC}
+       , #{remark, jdbcType=VARCHAR}
+       , 'N'
+       , CURRENT_TIMESTAMP
+  )
+</insert>
+@case 비고 있음
+orderNo = ORD9001
+custId = C001
+orderDt = 2026-01-31
+totalAmt = 5000
+remark = 문 앞에 두세요
+@case 비고 · 금액 없음
+orderNo = ORD9001
+custId = C001
+orderDt = 2026-01-31
+
+## 조건 재사용 · XML
+### 부등호는 CDATA | 「<」 를 그대로 쓰면 XML 이 깨집니다. 부등호만 CDATA 로 감쌉니다. 문장 전체를 CDATA 로 감싸면 안의 <if> 가 글자로 남아 동작하지 않습니다
+<select id="selectItemPriceRange" resultType="map">
+  SELECT
+         ITEM_CD
+       , ITEM_NM
+       , PRICE
+    FROM TB_ITEM
+  <where>
+    <if test="minPrice != null">
+       AND PRICE <![CDATA[ >= ]]> #{minPrice}
+    </if>
+    <if test="maxPrice != null">
+       AND PRICE <![CDATA[ < ]]> #{maxPrice}
+    </if>
+  </where>
+</select>
+@case 값 없음
+@case 하한만
+minPrice = 1000
+@case 범위
+minPrice = 1000
+maxPrice = 5000
+
+### 목록에서 고친 조건이 건수에는 빠짐 | 목록 쿼리의 조건을 복사해 건수 쿼리를 만들면, 목록에만 상태 조건을 더했을 때 「전체 N건」 이 목록과 어긋납니다. 아래 include 모양으로 바꿉니다
+<select id="selectOrderCountCopied" resultType="int">
+  SELECT
+         COUNT(*)
+    FROM TB_ORDER
+   WHERE DEL_YN = 'N'
+  <if test="custId != null and custId != ''">
+     AND CUST_ID = #{custId}
+  </if>
+</select>
+@case 조건 없음
+@case 고객
+custId = C001
+
+### include property 로 별칭만 바꿔 조건 공유 | 같은 조건 조각을 별칭이 다른 쿼리에서 쓸 때 <property> 로 별칭을 넘깁니다. 고칠 곳이 한 곳입니다
+<sql id="orderCond">
+     AND ${alias}.DEL_YN = 'N'
+  <if test="orderStatCd != null and orderStatCd != ''">
+     AND ${alias}.ORDER_STAT_CD = #{orderStatCd}
+  </if>
+</sql>
+<select id="selectOrderCustJoin" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , c.CUST_NM
+       , o.TOTAL_AMT
+    FROM TB_ORDER o
+       , TB_CUSTOMER c
+   WHERE o.CUST_ID = c.CUST_ID
+  <include refid="orderCond">
+    <property name="alias" value="o"/>
+  </include>
+</select>
+@case 조건 없음
+@case 상태
+orderStatCd = PAID
+
+### NVL 로 자기 칼럼 비교 — NULL 행이 빠지고 인덱스 못 탐 (Oracle) | 「DEPT_CD = NVL(#{deptCd}, DEPT_CD)」 는 값이 없을 때 DEPT_CD 가 NULL 인 행이 빠지고 늘 전체를 읽습니다. 아래 조건 넣고 빼기 모양으로 바꿉니다
+@db oracle
+<select id="selectUserNvlSelf" resultType="map">
+  SELECT
+         USER_ID
+       , DEPT_CD
+    FROM TB_USER
+   WHERE DEPT_CD = NVL(#{deptCd}, DEPT_CD)
+</select>
+@case 값 없음(NULL 부서 빠짐)
+@case 부서
+deptCd = D110
+
+### 선택 조건은 넣고 빼기 | 값이 있을 때만 조건을 붙이면 값이 없을 때 모든 행이 나오고, 값이 있을 때는 인덱스를 탑니다
+<select id="selectUserOptionalDept" resultType="map">
+  SELECT
+         USER_ID
+       , DEPT_CD
+    FROM TB_USER
+  <where>
+    <if test="deptCd != null and deptCd != ''">
+       AND DEPT_CD = #{deptCd}
+    </if>
+  </where>
+</select>
+@case 값 없음(전체)
+@case 부서
+deptCd = D110
+
+## 날짜 · 검색어
+### LIKE 에 || 를 MySQL 에서 — OR 로 바뀜 (MySQL) | MySQL 은 || 가 OR 라 「'%' || '홍' || '%'」 가 0 이 되어 엉뚱한 결과가 나옵니다
+@db mysql
+<select id="selectUserLikePipeMysql" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <if test="userNm != null and userNm != ''">
+       AND USER_NM LIKE '%' || #{userNm} || '%'
+    </if>
+  </where>
+</select>
+@case 값 없음
+@case 이름 일부(결과가 틀림)
+userNm = 홍
+
+### MySQL LIKE 는 CONCAT (MySQL) | CONCAT('%', #{userNm}, '%') 로 패턴을 만듭니다
+@db mysql
+<select id="selectUserLikeConcatMysql" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <if test="userNm != null and userNm != ''">
+       AND USER_NM LIKE CONCAT('%', #{userNm}, '%')
+    </if>
+  </where>
+</select>
+@case 값 없음
+@case 이름 일부
+userNm = 홍
+
+### bind 로 '%' 붙여 세 DB 공용 LIKE | <bind> 로 '%' + 값 + '%' 를 만들어 LIKE #{pattern} 하나로 세 DB 에서 씁니다. '%#{userNm}%' 처럼 따옴표 안에 #{} 를 쓰면 바인드가 안 됩니다
+<select id="selectUserLikeBind" resultType="map">
+  SELECT
+         USER_ID
+       , USER_NM
+    FROM TB_USER
+  <where>
+    <if test="userNm != null and userNm != ''">
+      <bind name="pattern" value="'%' + userNm + '%'"/>
+       AND USER_NM LIKE #{pattern}
+    </if>
+  </where>
+</select>
+@case 값 없음
+@case 이름 일부
+userNm = 홍
+@case 빈 문자열
+userNm = ''
+
+### 날짜 to 를 <= 로 — 그날 낮 시간이 빠짐 | REG_DT 가 TIMESTAMP 인데 「<= 2026-01-31」 로 쓰면 31일 00:00:00 까지만 들어가 31일 낮 데이터가 빠집니다
+<select id="selectBoardToDtLte" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="fromDt != null">
+     AND REG_DT <![CDATA[ >= ]]> #{fromDt}
+  </if>
+  <if test="toDt != null">
+     AND REG_DT <![CDATA[ <= ]]> #{toDt}
+  </if>
+</select>
+@case 하루(그날 낮이 빠짐)
+fromDt = 2026-01-31
+toDt = 2026-01-31
+@case 한 달
+fromDt = 2026-01-01
+toDt = 2026-01-31
+
+### 날짜 to 는 다음날 미만 | 「REG_DT < to + 1일」 로 그날 23:59:59 까지 다 넣습니다. 하루 더하기는 DB 마다 달라 _databaseId 로 나눕니다
+<select id="selectBoardToDtNextDay" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+  <if test="fromDt != null">
+     AND REG_DT <![CDATA[ >= ]]> #{fromDt}
+  </if>
+  <if test="toDt != null">
+    <choose>
+      <when test="_databaseId == 'oracle'">
+     AND REG_DT <![CDATA[ < ]]> #{toDt} + 1
+      </when>
+      <when test="_databaseId == 'postgresql'">
+     AND REG_DT <![CDATA[ < ]]> #{toDt} + INTERVAL '1 day'
+      </when>
+      <otherwise>
+     AND REG_DT <![CDATA[ < ]]> DATE_ADD(#{toDt}, INTERVAL 1 DAY)
+      </otherwise>
+    </choose>
+  </if>
+</select>
+@case 하루
+fromDt = 2026-01-31
+toDt = 2026-01-31
+@case 한 달
+fromDt = 2026-01-01
+toDt = 2026-01-31
+@case 시작일만
+fromDt = 2026-01-01
+
+### DATE 칼럼에 TO_CHAR 씌움 — 인덱스 못 탐 | 칼럼을 함수로 감싸면 ORDER_DT 인덱스를 못 쓰고 모든 행을 바꿔 가며 비교합니다
+@db oracle postgresql
+<select id="selectOrderToCharDate" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    FROM TB_ORDER
+   WHERE TO_CHAR(ORDER_DT, 'YYYYMMDD') = #{orderYmd}
+</select>
+@case 1월 5일
+orderYmd = '20260105'
+@case 1월 6일
+orderYmd = '20260106'
+
+### DATE 칼럼은 범위 조건 | 값 쪽을 날짜로 바꿔 「그날 이상 · 다음날 미만」 으로 비교하면 칼럼이 그대로라 인덱스를 탑니다
+@db oracle postgresql
+<select id="selectOrderDateRange" resultType="map">
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    FROM TB_ORDER
+   WHERE ORDER_DT <![CDATA[ >= ]]> TO_DATE(#{orderYmd}, 'YYYYMMDD')
+     AND ORDER_DT <![CDATA[ < ]]> TO_DATE(#{orderYmd}, 'YYYYMMDD') + 1
+</select>
+@case 1월 5일
+orderYmd = '20260105'
+@case 1월 6일
+orderYmd = '20260106'
+
+## 페이징 · 수정
+### ROWNUM 과 ORDER BY 를 한 단계에 — 아무 N건을 정렬 (Oracle) | ROWNUM 이 정렬보다 먼저 붙어 먼저 읽힌 N건을 고른 뒤 정렬합니다. 최신 N건이 아닙니다
+@db oracle
+<select id="selectLoginRownumSameLevel" resultType="map">
+  SELECT
+         LOG_ID
+       , USER_ID
+       , LOGIN_DT
+    FROM TB_LOGIN_HIST
+   WHERE ROWNUM <![CDATA[ <= ]]> #{topN}
+   ORDER BY LOGIN_DT DESC
+</select>
+@case 5건
+topN = 5
+@case 10건
+topN = 10
+
+### 정렬은 안쪽, ROWNUM 은 바깥 (Oracle) | 정렬한 쿼리를 감싼 뒤 ROWNUM 으로 자르면 최신 N건이 나옵니다
+@db oracle
+<select id="selectLoginRownumOuter" resultType="map">
+  SELECT
+         LOG_ID
+       , USER_ID
+       , LOGIN_DT
+    FROM (
+          SELECT
+                 LOG_ID
+               , USER_ID
+               , LOGIN_DT
+            FROM TB_LOGIN_HIST
+          <where>
+            <if test="userId != null and userId != ''">
+               AND USER_ID = #{userId}
+            </if>
+          </where>
+           ORDER BY LOGIN_DT DESC
+                  , LOG_ID DESC
+         )
+   WHERE ROWNUM <![CDATA[ <= ]]> #{topN}
+</select>
+@case 전체 5건
+topN = 5
+@case 한 사용자 10건
+userId = user01
+topN = 10
+
+### ROWNUM > n — 2 페이지부터 늘 0건 (Oracle) | ROWNUM 은 1 부터 붙어 가며 걸러지므로 「ROWNUM > 10」 은 첫 행부터 탈락해 아무것도 안 나옵니다
+@db oracle
+<select id="selectLoginRownumGt" resultType="map">
+  SELECT
+         LOG_ID
+       , LOGIN_DT
+    FROM TB_LOGIN_HIST
+   WHERE ROWNUM <![CDATA[ > ]]> #{startRow}
+     AND ROWNUM <![CDATA[ <= ]]> #{endRow}
+</select>
+@case 1 페이지(나옴)
+startRow = 0
+endRow = 10
+@case 2 페이지(0건)
+startRow = 10
+endRow = 20
+
+### ROWNUM 에 별칭을 붙여 바깥에서 자르기 (Oracle) | 안쪽에서 ROWNUM 을 RNUM 으로 받아 두고 바깥에서 RNUM > 시작 행으로 자릅니다
+@db oracle
+<select id="selectLoginRnumOuter" resultType="map">
+  SELECT
+         LOG_ID
+       , LOGIN_DT
+    FROM (
+          SELECT
+                 ROWNUM AS RNUM
+               , a.*
+            FROM (
+                  SELECT
+                         LOG_ID
+                       , LOGIN_DT
+                    FROM TB_LOGIN_HIST
+                   ORDER BY LOGIN_DT DESC
+                          , LOG_ID DESC
+                 ) a
+           WHERE ROWNUM <![CDATA[ <= ]]> #{endRow}
+         )
+   WHERE RNUM <![CDATA[ > ]]> #{startRow}
+</select>
+@case 1 페이지
+startRow = 0
+endRow = 10
+@case 2 페이지
+startRow = 10
+endRow = 20
+
+### 겹치는 값으로만 정렬한 페이징 — 행이 겹치거나 빠짐 | REG_DT 가 같은 행이 페이지 경계에 걸리면 DB 가 순서를 마음대로 정해 1 · 2 페이지에 같은 행이 나오거나 빠집니다
+<select id="selectBoardPageTieSort" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+   ORDER BY REG_DT DESC
+  <choose>
+    <when test="_databaseId == 'oracle'">
+  OFFSET #{offset} ROWS FETCH NEXT #{pageSize} ROWS ONLY
+    </when>
+    <otherwise>
+   LIMIT #{pageSize} OFFSET #{offset}
+    </otherwise>
+  </choose>
+</select>
+@case 1 페이지
+offset = 0
+pageSize = 10
+@case 2 페이지
+offset = 10
+pageSize = 10
+
+### 정렬 끝에 유일 키 | ORDER BY 마지막에 PK 를 붙이면 같은 REG_DT 끼리도 순서가 정해져 페이지가 흔들리지 않습니다
+<select id="selectBoardPageUniqueSort" resultType="map">
+  SELECT
+         BOARD_ID
+       , TITLE
+       , REG_DT
+    FROM TB_BOARD
+   WHERE DEL_YN = 'N'
+   ORDER BY REG_DT DESC
+          , BOARD_ID DESC
+  <choose>
+    <when test="_databaseId == 'oracle'">
+  OFFSET #{offset} ROWS FETCH NEXT #{pageSize} ROWS ONLY
+    </when>
+    <otherwise>
+   LIMIT #{pageSize} OFFSET #{offset}
+    </otherwise>
+  </choose>
+</select>
+@case 1 페이지
+offset = 0
+pageSize = 10
+@case 2 페이지
+offset = 10
+pageSize = 10
+
+### 키가 비면 UPDATE 가 전체 행에 | 키 조건까지 <where> · <if> 에 넣으면 userId 가 비었을 때 WHERE 가 빠져 모든 사용자가 바뀝니다
+<update id="updateUserStatKeyInIf">
+  UPDATE TB_USER
+     SET USER_STAT_CD = #{userStatCd}
+       , MOD_DT = CURRENT_TIMESTAMP
+  <where>
+    <if test="userId != null and userId != ''">
+       AND USER_ID = #{userId}
+    </if>
+  </where>
+</update>
+@case 한 명
+userId = user01
+userStatCd = LOCK
+@case 키 없음(전체 바뀜)
+userStatCd = LOCK
+
+### 키 조건은 if 없이 늘 넣기 | 꼭 있어야 하는 키는 <if> 로 감싸지 않습니다. 값이 비면 0건이 되고, 서비스에서 먼저 막습니다
+<update id="updateUserStatKeyFixed">
+  UPDATE TB_USER
+     SET USER_STAT_CD = #{userStatCd}
+       , MOD_DT = CURRENT_TIMESTAMP
+   WHERE USER_ID = #{userId}
+</update>
+@case 한 명
+userId = user01
+userStatCd = LOCK
+@case 키 없음(0건)
+userStatCd = LOCK
