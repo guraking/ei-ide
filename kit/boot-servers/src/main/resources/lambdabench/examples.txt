@@ -134,6 +134,1207 @@ List<Milestone> milestones = List.of(
         new Milestone("PJ-CN7", "P3 시작품", LocalDate.of(2026, 12, 15), null),
         new Milestone("PJ-DN8", "P1 기획", LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 1))
 );
+#! 기본
+List<Integer> numbers = List.of(3, 8, 1, 10, 5, 2, 7, 4, 9, 6);
+List<String> partNos = List.of("52910-P2000", "86511-N9000", "52920-P2100", "91200-L1010", "52910-P2000", "58101-P2A00");
+record Tag(String name) {}
+Map<String, Integer> stock = new LinkedHashMap<>();
+stock.put("52910-P2000", 120);
+stock.put("86511-N9000", 40);
+stock.put("58101-P2A00", 300);
+stock.put("91200-L1010", 15);
+## 기본 (람다 · Stream 하나씩)
+### filter: 조건에 맞는 것만 남기기
+> 짝수만 남깁니다. filter 안의 식이 true 인 값만 다음 단계로 갑니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .filter(n -> n % 2 == 0)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (Integer n : numbers) {
+    if (n % 2 == 0) {
+        result.add(n);
+    }
+}
+show(result);
+### map: 값마다 다른 값으로 바꾸기
+> 값마다 10 을 곱합니다. map 은 개수는 그대로 두고 값만 바꿉니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .map(n -> n * 10)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (Integer n : numbers) {
+    result.add(n * 10);
+}
+show(result);
+### map: 글을 잘라 앞 5자리만
+> 품번의 앞 5자리(부품 분류)만 뽑습니다.
+--- 준비 기본
+--- 람다
+List<String> result = partNos.stream()
+        .map(p -> p.substring(0, 5))
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (String p : partNos) {
+    result.add(p.substring(0, 5));
+}
+show(result);
+### mapToInt · sum: 칸을 숫자로 바꿔 합치기
+> record 의 수량 칸을 int 로 바꿔 더합니다. mapToInt 를 쓰면 sum · average 를 바로 쓸 수 있습니다.
+--- 준비 기본, 부품
+--- 람다
+int total = parts.stream()
+        .mapToInt(Part::qty)
+        .sum();
+show("수량 합", total);
+--- for 문
+int total = 0;
+for (Part p : parts) {
+    total += p.qty();
+}
+show("수량 합", total);
+### mapToObj: 숫자로 글 만들기
+> 1부터 3까지 숫자로 발주 번호 글을 만듭니다.
+--- 준비 기본
+--- 람다
+List<String> result = IntStream.rangeClosed(1, 3)
+        .mapToObj(i -> "PO-2026-000" + i)
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (int i = 1; i <= 3; i++) {
+    result.add("PO-2026-000" + i);
+}
+show(result);
+### boxed: int 배열을 List<Integer> 로
+> 기본형 int 흐름(IntStream)은 바로 List 에 못 담습니다. boxed 로 Integer 로 감싼 뒤 담습니다.
+--- 준비 기본
+int[] qtys = {120, 80, 40, 15};
+--- 람다
+List<Integer> result = Arrays.stream(qtys)
+        .boxed()
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (int q : qtys) {
+    result.add(q);
+}
+show(result);
+### flatMap: 목록 안의 목록을 한 줄로 펼치기
+> 발주마다 품번 목록이 있을 때 모든 품번을 한 목록으로 폅니다.
+--- 준비 기본
+List<List<String>> poParts = List.of(List.of("52910-P2000", "52920-P2100"), List.of("86511-N9000"), List.of("58101-P2A00", "91200-L1010"));
+--- 람다
+List<String> result = poParts.stream()
+        .flatMap(List::stream)
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (List<String> one : poParts) {
+    for (String p : one) {
+        result.add(p);
+    }
+}
+show(result);
+### distinct: 겹치는 값 빼기
+> 같은 품번이 두 번 있으면 처음 것만 남깁니다(순서는 그대로).
+--- 준비 기본
+--- 람다
+List<String> result = partNos.stream()
+        .distinct()
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+Set<String> seen = new HashSet<>();
+for (String p : partNos) {
+    if (seen.add(p)) {
+        result.add(p);
+    }
+}
+show(result);
+### sorted: 작은 값부터 정렬
+> 인자 없는 sorted 는 숫자 · 글을 기본 순서(오름차순)로 정렬합니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .sorted()
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>(numbers);
+Collections.sort(result);
+show(result);
+### sorted(Comparator.reverseOrder()): 큰 값부터 정렬
+> 기본 순서를 거꾸로 뒤집어 내림차순으로 정렬합니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .sorted(Comparator.reverseOrder())
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>(numbers);
+Collections.sort(result, Collections.reverseOrder());
+show(result);
+### Comparator.comparingInt: record 칸으로 정렬
+> 부품을 수량이 적은 것부터 정렬합니다.
+--- 준비 기본, 부품
+--- 람다
+List<Part> result = parts.stream()
+        .sorted(Comparator.comparingInt(Part::qty))
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>(parts);
+result.sort(Comparator.comparingInt(Part::qty));
+show(result);
+### reversed: 칸 기준 내림차순
+> comparingInt 뒤에 reversed 를 붙이면 수량이 많은 것부터 옵니다.
+--- 준비 기본, 부품
+--- 람다
+List<Part> result = parts.stream()
+        .sorted(Comparator.comparingInt(Part::qty).reversed())
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>(parts);
+result.sort(Comparator.comparingInt(Part::qty).reversed());
+show(result);
+### thenComparing: 두 칸으로 정렬
+> 차종으로 먼저 정렬하고, 차종이 같으면 품번으로 정렬합니다.
+--- 준비 기본, 부품
+--- 람다
+List<Part> result = parts.stream()
+        .sorted(Comparator.comparing(Part::carType).thenComparing(Part::partNo))
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>(parts);
+result.sort(Comparator.comparing(Part::carType).thenComparing(Part::partNo));
+show(result);
+### limit: 앞에서 몇 개만
+> 앞에서 3개만 남깁니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .limit(3)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (Integer n : numbers) {
+    if (result.size() == 3) {
+        break;
+    }
+    result.add(n);
+}
+show(result);
+### skip: 앞에서 몇 개 건너뛰기
+> 앞의 7개를 건너뛰고 나머지를 남깁니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .skip(7)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (int i = 7; i < numbers.size(); i++) {
+    result.add(numbers.get(i));
+}
+show(result);
+### peek: 지나가는 값 엿보기
+> 값을 바꾸지 않고 중간에서 들여다봅니다. 디버깅할 때 씁니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .peek(n -> System.out.println("거르기 전 " + n))
+        .filter(n -> n > 7)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (Integer n : numbers) {
+    System.out.println("거르기 전 " + n);
+    if (n > 7) {
+        result.add(n);
+    }
+}
+show(result);
+### takeWhile: 조건이 깨지기 전까지만
+> 앞에서부터 5 보다 작은 동안만 가져오고, 처음 깨지는 곳에서 멈춥니다(filter 와 다름).
+--- 준비 기본
+List<Integer> readings = List.of(1, 2, 4, 7, 3, 9);
+--- 람다
+List<Integer> result = readings.stream()
+        .takeWhile(n -> n < 5)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (Integer n : readings) {
+    if (n >= 5) {
+        break;
+    }
+    result.add(n);
+}
+show(result);
+### dropWhile: 조건이 깨진 뒤부터
+> 앞에서부터 5 보다 작은 동안은 버리고, 처음 깨진 값부터 끝까지 가져옵니다.
+--- 준비 기본
+List<Integer> readings = List.of(1, 2, 4, 7, 3, 9);
+--- 람다
+List<Integer> result = readings.stream()
+        .dropWhile(n -> n < 5)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+boolean dropping = true;
+for (Integer n : readings) {
+    if (dropping && n < 5) {
+        continue;
+    }
+    dropping = false;
+    result.add(n);
+}
+show(result);
+### mapMulti: 값 하나를 여러 개(또는 0개)로
+> 3 의 배수만 「a」 · 「b」 두 줄로 늘리고 나머지는 버립니다. flatMap 보다 가볍습니다.
+--- 준비 기본
+--- 람다
+List<String> result = numbers.stream()
+        .<String>mapMulti((n, out) -> {
+            if (n % 3 == 0) {
+                out.accept(n + "a");
+                out.accept(n + "b");
+            }
+        })
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (Integer n : numbers) {
+    if (n % 3 == 0) {
+        result.add(n + "a");
+        result.add(n + "b");
+    }
+}
+show(result);
+### Stream.of: 값 몇 개로 흐름 만들기
+> 목록 없이 값 몇 개로 바로 흐름을 만듭니다.
+--- 준비 기본
+--- 람다
+List<String> result = Stream.of("NX4", "CN7", "DN8")
+        .map(c -> c + " 차종")
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (String c : new String[]{"NX4", "CN7", "DN8"}) {
+    result.add(c + " 차종");
+}
+show(result);
+### Arrays.stream: 배열로 흐름 만들기
+> int 배열을 흐름으로 바꿔 가장 큰 값을 구합니다.
+--- 준비 기본
+int[] qtys = {120, 80, 40, 15};
+--- 람다
+int max = Arrays.stream(qtys)
+        .max()
+        .orElse(0);
+show("가장 큰 수량", max);
+--- for 문
+int max = 0;
+boolean first = true;
+for (int q : qtys) {
+    if (first || q > max) {
+        max = q;
+        first = false;
+    }
+}
+show("가장 큰 수량", max);
+### IntStream.range: 번호(0부터)로 돌기
+> 0 부터 크기-1 까지 번호를 돌며 「번호:품번」 을 만듭니다. 끝 번호는 빠집니다.
+--- 준비 기본
+--- 람다
+List<String> result = IntStream.range(0, partNos.size())
+        .mapToObj(i -> i + ":" + partNos.get(i))
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (int i = 0; i < partNos.size(); i++) {
+    result.add(i + ":" + partNos.get(i));
+}
+show(result);
+### IntStream.rangeClosed: 끝 번호까지 포함
+> 1 부터 100 까지 더합니다. rangeClosed 는 끝 번호도 넣습니다.
+--- 준비 기본
+--- 람다
+int total = IntStream.rangeClosed(1, 100).sum();
+show("1~100 합", total);
+--- for 문
+int total = 0;
+for (int i = 1; i <= 100; i++) {
+    total += i;
+}
+show("1~100 합", total);
+### Stream.iterate: 규칙대로 늘려 가기
+> 1 에서 시작해 두 배씩 8개를 만듭니다. 끝이 없는 흐름이라 limit 이 꼭 있어야 합니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = Stream.iterate(1, n -> n * 2)
+        .limit(8)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+int n = 1;
+for (int i = 0; i < 8; i++) {
+    result.add(n);
+    n = n * 2;
+}
+show(result);
+### Stream.iterate(시작, 조건, 다음): 조건이 있는 반복
+> 10 부터 10씩 늘리며 50 이하인 동안만 만듭니다. for 문의 세 칸과 같은 모양입니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = Stream.iterate(10, n -> n <= 50, n -> n + 10).toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (int n = 10; n <= 50; n = n + 10) {
+    result.add(n);
+}
+show(result);
+### Stream.generate: 같은 값으로 채우기
+> 「-」 를 5개 만들어 이어 붙입니다. 끝이 없는 흐름이라 limit 이 꼭 있어야 합니다.
+--- 준비 기본
+--- 람다
+String line = Stream.generate(() -> "-")
+        .limit(5)
+        .collect(Collectors.joining());
+show("선", line);
+--- for 문
+StringBuilder sb = new StringBuilder();
+for (int i = 0; i < 5; i++) {
+    sb.append("-");
+}
+show("선", sb.toString());
+### forEach: 하나씩 꺼내 일하기
+> 7 보다 큰 값을 하나씩 출력합니다. 결과를 모으지 않고 일만 할 때 씁니다.
+--- 준비 기본
+--- 람다
+numbers.stream()
+        .filter(n -> n > 7)
+        .forEach(n -> System.out.println("큰 값 " + n));
+--- for 문
+for (Integer n : numbers) {
+    if (n > 7) {
+        System.out.println("큰 값 " + n);
+    }
+}
+### toList: 결과 목록은 바꿀 수 없다
+> Stream 의 toList() 로 만든 목록에 add 하면 예외가 납니다. 바꿀 목록이 필요하면 new ArrayList<>(...) 로 감쌉니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .filter(n -> n < 4)
+        .toList();
+try {
+    result.add(99);
+} catch (UnsupportedOperationException e) {
+    show("add 는 안 됨", result);
+}
+--- for 문
+List<Integer> picked = new ArrayList<>();
+for (Integer n : numbers) {
+    if (n < 4) {
+        picked.add(n);
+    }
+}
+List<Integer> result = Collections.unmodifiableList(picked);
+try {
+    result.add(99);
+} catch (UnsupportedOperationException e) {
+    show("add 는 안 됨", result);
+}
+### toArray: 배열로 받기
+> 겹치는 품번을 뺀 뒤 String 배열로 받습니다.
+--- 준비 기본
+--- 람다
+String[] result = partNos.stream()
+        .distinct()
+        .toArray(String[]::new);
+show(result);
+--- for 문
+List<String> list = new ArrayList<>();
+for (String p : partNos) {
+    if (!list.contains(p)) {
+        list.add(p);
+    }
+}
+String[] result = list.toArray(new String[0]);
+show(result);
+### count: 몇 개인지 세기
+> 5 보다 큰 값이 몇 개인지 셉니다. 결과는 long 입니다.
+--- 준비 기본
+--- 람다
+long count = numbers.stream()
+        .filter(n -> n > 5)
+        .count();
+show("5 보다 큰 값", count);
+--- for 문
+long count = 0;
+for (Integer n : numbers) {
+    if (n > 5) {
+        count++;
+    }
+}
+show("5 보다 큰 값", count);
+### average: 평균(값이 없으면 0)
+> mapToInt 로 바꾼 뒤 average 를 씁니다. 빈 목록이면 값이 없으므로 orElse 로 기본값을 줍니다.
+--- 준비 기본
+--- 람다
+double avg = numbers.stream()
+        .mapToInt(Integer::intValue)
+        .average()
+        .orElse(0);
+show("평균", avg);
+--- for 문
+double avg = 0;
+if (!numbers.isEmpty()) {
+    int sum = 0;
+    for (Integer n : numbers) {
+        sum += n;
+    }
+    avg = (double) sum / numbers.size();
+}
+show("평균", avg);
+### min · max: 가장 작은 값 · 큰 값
+> Comparator 를 받아 가장 작은 값과 큰 값을 찾습니다. 결과는 Optional 입니다.
+--- 준비 기본
+--- 람다
+Integer min = numbers.stream().min(Comparator.naturalOrder()).orElse(null);
+Integer max = numbers.stream().max(Comparator.naturalOrder()).orElse(null);
+show("가장 작은 값", min);
+show("가장 큰 값", max);
+--- for 문
+Integer min = null;
+Integer max = null;
+for (Integer n : numbers) {
+    if (min == null || n < min) {
+        min = n;
+    }
+    if (max == null || n > max) {
+        max = n;
+    }
+}
+show("가장 작은 값", min);
+show("가장 큰 값", max);
+### max(Comparator.comparing): 칸이 가장 큰 줄
+> 단가가 가장 비싼 부품 한 줄을 찾습니다.
+--- 준비 기본, 부품
+--- 람다
+Part top = parts.stream()
+        .max(Comparator.comparing(Part::unitPrice))
+        .orElse(null);
+show(top);
+--- for 문
+Part top = null;
+for (Part p : parts) {
+    if (top == null || p.unitPrice().compareTo(top.unitPrice()) > 0) {
+        top = p;
+    }
+}
+show(top);
+### summaryStatistics: 개수 · 합 · 최소 · 최대 · 평균을 한 번에
+> 한 번 돌아서 다섯 가지 값을 모두 얻습니다.
+--- 준비 기본, 부품
+--- 람다
+IntSummaryStatistics stats = parts.stream()
+        .mapToInt(Part::qty)
+        .summaryStatistics();
+show("수량 통계", stats);
+--- for 문
+IntSummaryStatistics stats = new IntSummaryStatistics();
+for (Part p : parts) {
+    stats.accept(p.qty());
+}
+show("수량 통계", stats);
+### reduce(초깃값, 합치기): 하나로 접기
+> 0 에서 시작해 값을 차례로 더합니다. 합 · 곱처럼 값 하나로 줄일 때 씁니다.
+--- 준비 기본
+--- 람다
+int total = numbers.stream()
+        .reduce(0, Integer::sum);
+show("합", total);
+--- for 문
+int total = 0;
+for (Integer n : numbers) {
+    total = Integer.sum(total, n);
+}
+show("합", total);
+### reduce(합치기): 초깃값 없이 접기(Optional)
+> 초깃값이 없으면 빈 목록일 때 값이 없으므로 Optional 로 돌아옵니다.
+--- 준비 기본
+--- 람다
+Optional<Integer> biggest = numbers.stream()
+        .reduce(Integer::max);
+show("가장 큰 값", biggest.orElse(null));
+--- for 문
+Integer biggest = null;
+for (Integer n : numbers) {
+    biggest = biggest == null ? n : Integer.max(biggest, n);
+}
+show("가장 큰 값", biggest);
+### reduce(초깃값, 쌓기, 합치기): 다른 형으로 접기
+> 부품(record)을 돌며 금액(BigDecimal)을 쌓습니다. 셋째 인자는 병렬일 때 조각을 합치는 함수입니다.
+--- 준비 기본, 부품
+--- 람다
+BigDecimal amount = parts.stream()
+        .reduce(BigDecimal.ZERO, (sum, p) -> sum.add(p.unitPrice().multiply(BigDecimal.valueOf(p.qty()))), BigDecimal::add);
+show("재고 금액", amount);
+--- for 문
+BigDecimal amount = BigDecimal.ZERO;
+for (Part p : parts) {
+    amount = amount.add(p.unitPrice().multiply(BigDecimal.valueOf(p.qty())));
+}
+show("재고 금액", amount);
+### findFirst: 조건에 맞는 첫 값
+> 8 보다 큰 첫 값을 찾습니다. 찾으면 바로 멈춥니다.
+--- 준비 기본
+--- 람다
+Integer found = numbers.stream()
+        .filter(n -> n > 8)
+        .findFirst()
+        .orElse(null);
+show("8 보다 큰 첫 값", found);
+--- for 문
+Integer found = null;
+for (Integer n : numbers) {
+    if (n > 8) {
+        found = n;
+        break;
+    }
+}
+show("8 보다 큰 첫 값", found);
+### findAny: 아무거나 하나
+> 순서가 상관없을 때 씁니다. 순차 흐름에서는 보통 첫 값이고, parallel 에서는 먼저 찾은 값이 옵니다.
+--- 준비 기본
+--- 람다
+Integer any = numbers.stream()
+        .filter(n -> n % 5 == 0)
+        .findAny()
+        .orElse(null);
+show("5 의 배수 하나", any);
+--- for 문
+Integer any = null;
+for (Integer n : numbers) {
+    if (n % 5 == 0) {
+        any = n;
+        break;
+    }
+}
+show("5 의 배수 하나", any);
+### anyMatch: 하나라도 맞는지
+> 수량이 0 인 부품이 하나라도 있는지 봅니다. 찾으면 바로 멈춥니다.
+--- 준비 기본, 부품
+--- 람다
+boolean hasZero = parts.stream()
+        .anyMatch(p -> p.qty() == 0);
+show("재고 0 이 있음", hasZero);
+--- for 문
+boolean hasZero = false;
+for (Part p : parts) {
+    if (p.qty() == 0) {
+        hasZero = true;
+        break;
+    }
+}
+show("재고 0 이 있음", hasZero);
+### allMatch: 모두 맞는지
+> 모든 부품 단가가 0 보다 큰지 봅니다. 빈 목록이면 true 입니다.
+--- 준비 기본, 부품
+--- 람다
+boolean allPriced = parts.stream()
+        .allMatch(p -> p.unitPrice().signum() > 0);
+show("모두 단가 있음", allPriced);
+--- for 문
+boolean allPriced = true;
+for (Part p : parts) {
+    if (p.unitPrice().signum() <= 0) {
+        allPriced = false;
+        break;
+    }
+}
+show("모두 단가 있음", allPriced);
+### noneMatch: 하나도 없는지
+> 품번이 비어 있는 줄이 하나도 없는지 봅니다.
+--- 준비 기본, 부품
+--- 람다
+boolean noBlank = parts.stream()
+        .noneMatch(p -> p.partNo().isBlank());
+show("빈 품번 없음", noBlank);
+--- for 문
+boolean noBlank = true;
+for (Part p : parts) {
+    if (p.partNo().isBlank()) {
+        noBlank = false;
+        break;
+    }
+}
+show("빈 품번 없음", noBlank);
+### Collectors.toList: 바꿀 수 있는 목록으로 모으기
+> collect(Collectors.toList()) 는 바꿀 수 있는 목록(ArrayList)을 줍니다. 뒤에 줄을 더할 수 있습니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = numbers.stream()
+        .filter(n -> n > 6)
+        .collect(Collectors.toList());
+result.add(0);
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (Integer n : numbers) {
+    if (n > 6) {
+        result.add(n);
+    }
+}
+result.add(0);
+show(result);
+### Collectors.toSet: 겹침 없는 묶음으로 모으기
+> 차종을 Set 으로 모읍니다. 순서는 정해지지 않습니다(순서가 필요하면 TreeSet · LinkedHashSet).
+--- 준비 기본, 부품
+--- 람다
+Set<String> carTypes = parts.stream()
+        .map(Part::carType)
+        .collect(Collectors.toSet());
+show(carTypes);
+--- for 문
+Set<String> carTypes = new HashSet<>();
+for (Part p : parts) {
+    carTypes.add(p.carType());
+}
+show(carTypes);
+### Collectors.toMap: 키 · 값 Map 으로 모으기
+> 품번을 키, 품명을 값으로 Map 을 만듭니다. 같은 키가 두 번 나오면 예외가 나니 「목록 → Map」 묶음을 보세요.
+--- 준비 기본, 부품
+--- 람다
+Map<String, String> names = parts.stream()
+        .collect(Collectors.toMap(Part::partNo, Part::partName));
+show(names);
+--- for 문
+Map<String, String> names = new HashMap<>();
+for (Part p : parts) {
+    names.put(p.partNo(), p.partName());
+}
+show(names);
+### Collectors.joining: 글을 이어 붙이기
+> 품번을 쉼표로 잇고 앞뒤에 대괄호를 붙입니다.
+--- 준비 기본
+--- 람다
+String text = partNos.stream()
+        .distinct()
+        .collect(Collectors.joining(", ", "[", "]"));
+show("품번", text);
+--- for 문
+StringJoiner joiner = new StringJoiner(", ", "[", "]");
+Set<String> seen = new HashSet<>();
+for (String p : partNos) {
+    if (seen.add(p)) {
+        joiner.add(p);
+    }
+}
+show("품번", joiner.toString());
+### Collectors.groupingBy: 칸으로 묶기
+> 차종별로 부품 목록을 묶습니다. 값은 그 차종의 부품 List 입니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, List<Part>> byCar = parts.stream()
+        .collect(Collectors.groupingBy(Part::carType));
+for (Map.Entry<String, List<Part>> e : byCar.entrySet()) {
+    show(e.getKey(), e.getValue());
+}
+--- for 문
+Map<String, List<Part>> byCar = new HashMap<>();
+for (Part p : parts) {
+    if (!byCar.containsKey(p.carType())) {
+        byCar.put(p.carType(), new ArrayList<>());
+    }
+    byCar.get(p.carType()).add(p);
+}
+for (Map.Entry<String, List<Part>> e : byCar.entrySet()) {
+    show(e.getKey(), e.getValue());
+}
+### Collectors.partitioningBy: 맞는 것 · 아닌 것 둘로 나누기
+> 짝수(true)와 홀수(false)로 나눕니다. 키는 언제나 false · true 둘입니다.
+--- 준비 기본
+--- 람다
+Map<Boolean, List<Integer>> parts2 = numbers.stream()
+        .collect(Collectors.partitioningBy(n -> n % 2 == 0));
+show(parts2);
+--- for 문
+Map<Boolean, List<Integer>> parts2 = new LinkedHashMap<>();
+parts2.put(false, new ArrayList<>());
+parts2.put(true, new ArrayList<>());
+for (Integer n : numbers) {
+    parts2.get(n % 2 == 0).add(n);
+}
+show(parts2);
+### Collectors.counting: 묶어서 세기
+> 차종별 부품 개수를 셉니다. 값은 Long 입니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, Long> counts = parts.stream()
+        .collect(Collectors.groupingBy(Part::carType, TreeMap::new, Collectors.counting()));
+show(counts);
+--- for 문
+Map<String, Long> counts = new TreeMap<>();
+for (Part p : parts) {
+    Long now = counts.get(p.carType());
+    counts.put(p.carType(), now == null ? 1L : now + 1);
+}
+show(counts);
+### Collectors.summingInt: 묶어서 더하기
+> 차종별 수량 합을 구합니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, Integer> sums = parts.stream()
+        .collect(Collectors.groupingBy(Part::carType, TreeMap::new, Collectors.summingInt(Part::qty)));
+show(sums);
+--- for 문
+Map<String, Integer> sums = new TreeMap<>();
+for (Part p : parts) {
+    Integer now = sums.get(p.carType());
+    sums.put(p.carType(), (now == null ? 0 : now) + p.qty());
+}
+show(sums);
+### Collectors.averagingDouble: 묶어서 평균
+> 차종별 평균 수량을 구합니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, Double> avgs = parts.stream()
+        .collect(Collectors.groupingBy(Part::carType, TreeMap::new, Collectors.averagingDouble(Part::qty)));
+show(avgs);
+--- for 문
+Map<String, int[]> sumCount = new TreeMap<>();
+for (Part p : parts) {
+    if (!sumCount.containsKey(p.carType())) {
+        sumCount.put(p.carType(), new int[2]);
+    }
+    int[] sc = sumCount.get(p.carType());
+    sc[0] += p.qty();
+    sc[1]++;
+}
+Map<String, Double> avgs = new TreeMap<>();
+for (Map.Entry<String, int[]> e : sumCount.entrySet()) {
+    avgs.put(e.getKey(), (double) e.getValue()[0] / e.getValue()[1]);
+}
+show(avgs);
+### Collectors.mapping: 묶고 칸 하나만 모으기
+> 차종별로 부품 전체가 아니라 품번만 모읍니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, List<String>> nos = parts.stream()
+        .collect(Collectors.groupingBy(Part::carType, TreeMap::new, Collectors.mapping(Part::partNo, Collectors.toList())));
+show(nos);
+--- for 문
+Map<String, List<String>> nos = new TreeMap<>();
+for (Part p : parts) {
+    if (!nos.containsKey(p.carType())) {
+        nos.put(p.carType(), new ArrayList<>());
+    }
+    nos.get(p.carType()).add(p.partNo());
+}
+show(nos);
+### Collectors.collectingAndThen: 모은 뒤 한 번 더 바꾸기
+> 차종별로 수량이 가장 많은 부품을 고른 뒤 그 품번만 꺼냅니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, String> topNo = parts.stream()
+        .collect(Collectors.groupingBy(Part::carType, TreeMap::new,
+                Collectors.collectingAndThen(Collectors.maxBy(Comparator.comparingInt(Part::qty)), o -> o.get().partNo())));
+show(topNo);
+--- for 문
+Map<String, Part> top = new TreeMap<>();
+for (Part p : parts) {
+    Part now = top.get(p.carType());
+    if (now == null || p.qty() > now.qty()) {
+        top.put(p.carType(), p);
+    }
+}
+Map<String, String> topNo = new TreeMap<>();
+for (Map.Entry<String, Part> e : top.entrySet()) {
+    topNo.put(e.getKey(), e.getValue().partNo());
+}
+show(topNo);
+### Collectors.teeing: 두 가지를 한 번에 모아 합치기
+> 한 번 돌면서 개수와 수량 합을 같이 모아 글 하나로 합칩니다.
+--- 준비 기본, 부품
+--- 람다
+String summary = parts.stream()
+        .collect(Collectors.teeing(Collectors.counting(), Collectors.summingInt(Part::qty),
+                (count, sum) -> "부품 " + count + "개, 수량 " + sum));
+show("요약", summary);
+--- for 문
+long count = 0;
+int sum = 0;
+for (Part p : parts) {
+    count++;
+    sum += p.qty();
+}
+show("요약", "부품 " + count + "개, 수량 " + sum);
+### Function · andThen: 함수 이어 붙이기
+> 앞뒤 빈칸을 지운 뒤 길이를 잽니다. andThen 은 앞 함수 결과를 뒤 함수에 넘깁니다. for 문 칸은 람다 없이 쓴 코드입니다.
+--- 준비 기본
+--- 람다
+Function<String, String> trim = String::strip;
+Function<String, Integer> length = trim.andThen(String::length);
+show("길이", length.apply("  52910-P2000  "));
+--- for 문
+String trimmed = "  52910-P2000  ".strip();
+show("길이", trimmed.length());
+### Function · compose: 앞에 함수 끼우기
+> compose 는 andThen 과 반대로, 끼운 함수를 먼저 돌립니다. 대문자로 바꾼 뒤 「-」 를 지웁니다.
+--- 준비 기본
+--- 람다
+Function<String, String> noDash = s -> s.replace("-", "");
+Function<String, String> upperThenNoDash = noDash.compose(String::toUpperCase);
+show(upperThenNoDash.apply("58101-p2a00"));
+--- for 문
+String upper = "58101-p2a00".toUpperCase();
+show(upper.replace("-", ""));
+### Predicate · and · negate: 조건 조립하기
+> 사용 중이면서(and) 수량이 100 이상이 아닌(negate) 부품을 고릅니다.
+--- 준비 기본, 부품
+--- 람다
+Predicate<Part> inUse = p -> "Y".equals(p.useYn());
+Predicate<Part> big = p -> p.qty() >= 100;
+List<Part> result = parts.stream()
+        .filter(inUse.and(big.negate()))
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    if ("Y".equals(p.useYn()) && !(p.qty() >= 100)) {
+        result.add(p);
+    }
+}
+show(result);
+### Consumer · andThen: 받아서 일만 하기
+> 값을 받아 출력만 하는 함수 둘을 이어 붙입니다. Consumer 는 돌려주는 값이 없습니다.
+--- 준비 기본
+--- 람다
+Consumer<String> log = s -> System.out.println("받음 " + s);
+Consumer<String> both = log.andThen(s -> System.out.println("길이 " + s.length()));
+both.accept("NX4");
+--- for 문
+String s = "NX4";
+System.out.println("받음 " + s);
+System.out.println("길이 " + s.length());
+### Supplier: 필요할 때 만들어 주기
+> 인자 없이 값을 만들어 주는 함수입니다. 부를 때마다 새 목록을 받습니다.
+--- 준비 기본
+--- 람다
+Supplier<List<String>> newList = ArrayList::new;
+List<String> a = newList.get();
+List<String> b = newList.get();
+a.add("NX4");
+show("a", a);
+show("b", b);
+--- for 문
+List<String> a = new ArrayList<>();
+List<String> b = new ArrayList<>();
+a.add("NX4");
+show("a", a);
+show("b", b);
+### BiFunction: 값 두 개로 하나 만들기
+> 수량과 단가를 받아 금액을 돌려주는 함수입니다.
+--- 준비 기본
+--- 람다
+BiFunction<Integer, BigDecimal, BigDecimal> amount = (qty, price) -> price.multiply(BigDecimal.valueOf(qty));
+show("금액", amount.apply(120, new BigDecimal("3250")));
+--- for 문
+BigDecimal price = new BigDecimal("3250");
+show("금액", price.multiply(BigDecimal.valueOf(120)));
+### UnaryOperator · BinaryOperator: 같은 형을 받아 같은 형으로
+> UnaryOperator 는 값 하나, BinaryOperator 는 같은 형 값 둘을 받아 같은 형을 돌려줍니다.
+--- 준비 기본
+--- 람다
+UnaryOperator<String> upper = String::toUpperCase;
+BinaryOperator<Integer> add = Integer::sum;
+show("대문자", upper.apply("nx4"));
+show("더하기", add.apply(120, 80));
+--- for 문
+show("대문자", "nx4".toUpperCase());
+show("더하기", 120 + 80);
+### 메서드 참조: 정적 메서드(Integer::parseInt)
+> s -> Integer.parseInt(s) 를 Integer::parseInt 로 줄여 씁니다.
+--- 준비 기본
+List<String> qtyTexts = List.of("120", "80", "40");
+--- 람다
+List<Integer> result = qtyTexts.stream()
+        .map(Integer::parseInt)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (String t : qtyTexts) {
+    result.add(Integer.parseInt(t));
+}
+show(result);
+### 메서드 참조: 받은 값의 메서드(String::length)
+> s -> s.length() 를 String::length 로 줄여 씁니다. 받은 값 자신의 메서드를 부릅니다.
+--- 준비 기본
+List<String> names = List.of("프런트 범퍼 브래킷", "에어컨 필터", "메인 와이어링");
+--- 람다
+List<Integer> result = names.stream()
+        .map(String::length)
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (String name : names) {
+    result.add(name.length());
+}
+show(result);
+### 메서드 참조: 정해 둔 객체의 메서드(System.out::println)
+> s -> System.out.println(s) 를 System.out::println 으로 줄여 씁니다.
+--- 준비 기본
+--- 람다
+partNos.stream()
+        .limit(3)
+        .forEach(System.out::println);
+--- for 문
+for (int i = 0; i < 3 && i < partNos.size(); i++) {
+    System.out.println(partNos.get(i));
+}
+### 메서드 참조: 생성자(Tag::new)
+> s -> new Tag(s) 를 Tag::new 로 줄여 씁니다. 글 목록을 record 목록으로 바꿉니다.
+--- 준비 기본
+--- 람다
+List<Tag> result = Stream.of("긴급", "검토", "보류")
+        .map(Tag::new)
+        .toList();
+show(result);
+--- for 문
+List<Tag> result = new ArrayList<>();
+for (String s : new String[]{"긴급", "검토", "보류"}) {
+    result.add(new Tag(s));
+}
+show(result);
+### List.forEach: 목록에서 바로 하나씩
+> Stream 없이 목록에서 바로 forEach 를 씁니다.
+--- 준비 기본
+--- 람다
+partNos.forEach(p -> System.out.println("품번 " + p));
+--- for 문
+for (String p : partNos) {
+    System.out.println("품번 " + p);
+}
+### removeIf: 조건에 맞는 값 지우기
+> 복사한 목록에서 5 보다 작은 값을 지웁니다. 원본 List.of 는 바꿀 수 없어 먼저 복사합니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = new ArrayList<>(numbers);
+result.removeIf(n -> n < 5);
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>(numbers);
+Iterator<Integer> it = result.iterator();
+while (it.hasNext()) {
+    if (it.next() < 5) {
+        it.remove();
+    }
+}
+show(result);
+### replaceAll: 목록 값을 모두 바꾸기
+> 복사한 목록의 품번에서 「-」 를 모두 지웁니다. 새 목록을 만들지 않고 그 자리에서 바꿉니다.
+--- 준비 기본
+--- 람다
+List<String> result = new ArrayList<>(partNos);
+result.replaceAll(p -> p.replace("-", ""));
+show(result);
+--- for 문
+List<String> result = new ArrayList<>(partNos);
+for (int i = 0; i < result.size(); i++) {
+    result.set(i, result.get(i).replace("-", ""));
+}
+show(result);
+### List.sort: 목록을 그 자리에서 정렬
+> 복사한 목록을 큰 값부터 정렬합니다. Stream 의 sorted 와 달리 그 목록 자체가 바뀝니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = new ArrayList<>(numbers);
+result.sort((a, b) -> b - a);
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>(numbers);
+for (int i = 0; i < result.size(); i++) {
+    for (int j = i + 1; j < result.size(); j++) {
+        if (result.get(j) > result.get(i)) {
+            Integer t = result.get(i);
+            result.set(i, result.get(j));
+            result.set(j, t);
+        }
+    }
+}
+show(result);
+### Map.forEach: 키 · 값 하나씩
+> Map 에서 바로 forEach 로 키와 값을 같이 받습니다.
+--- 준비 기본
+--- 람다
+stock.forEach((partNo, qty) -> System.out.println(partNo + " = " + qty));
+--- for 문
+for (Map.Entry<String, Integer> e : stock.entrySet()) {
+    System.out.println(e.getKey() + " = " + e.getValue());
+}
+### Map.getOrDefault: 없으면 기본값
+> 재고에 없는 품번은 0 으로 봅니다.
+--- 준비 기본
+--- 람다
+List<Integer> result = partNos.stream()
+        .map(p -> stock.getOrDefault(p, 0))
+        .toList();
+show(result);
+--- for 문
+List<Integer> result = new ArrayList<>();
+for (String p : partNos) {
+    Integer q = stock.get(p);
+    result.add(q == null ? 0 : q);
+}
+show(result);
+### Map.computeIfAbsent: 없으면 만들어 넣고 쓰기
+> 차종마다 품번 목록을 만듭니다. 차종이 처음 나오면 빈 목록을 만들어 넣습니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, List<String>> byCar = new TreeMap<>();
+for (Part p : parts) {
+    byCar.computeIfAbsent(p.carType(), k -> new ArrayList<>()).add(p.partNo());
+}
+show(byCar);
+--- for 문
+Map<String, List<String>> byCar = new TreeMap<>();
+for (Part p : parts) {
+    List<String> list = byCar.get(p.carType());
+    if (list == null) {
+        list = new ArrayList<>();
+        byCar.put(p.carType(), list);
+    }
+    list.add(p.partNo());
+}
+show(byCar);
+### Map.merge: 있으면 합치고 없으면 넣기
+> 차종별 수량 합을 merge 로 쌓습니다. 처음이면 그 값을 넣고, 있으면 Integer::sum 으로 더합니다.
+--- 준비 기본, 부품
+--- 람다
+Map<String, Integer> sums = new TreeMap<>();
+for (Part p : parts) {
+    sums.merge(p.carType(), p.qty(), Integer::sum);
+}
+show(sums);
+--- for 문
+Map<String, Integer> sums = new TreeMap<>();
+for (Part p : parts) {
+    Integer now = sums.get(p.carType());
+    sums.put(p.carType(), now == null ? p.qty() : now + p.qty());
+}
+show(sums);
+### entrySet().stream(): Map 을 거르고 정렬하기
+> 재고가 100 이상인 품번만 남겨 많은 것부터 정렬합니다.
+--- 준비 기본
+--- 람다
+List<Map.Entry<String, Integer>> result = stock.entrySet().stream()
+        .filter(e -> e.getValue() >= 100)
+        .sorted(Map.Entry.comparingByValue(Comparator.reverseOrder()))
+        .toList();
+show(result);
+--- for 문
+List<Map.Entry<String, Integer>> result = new ArrayList<>();
+for (Map.Entry<String, Integer> e : stock.entrySet()) {
+    if (e.getValue() >= 100) {
+        result.add(e);
+    }
+}
+result.sort(Map.Entry.comparingByValue(Comparator.reverseOrder()));
+show(result);
+### Optional.of · ofNullable · isPresent: 있을 수도 없을 수도
+> of 는 null 을 못 받고, ofNullable 은 null 이면 빈 Optional 이 됩니다.
+--- 준비 기본
+String memo = null;
+--- 람다
+Optional<String> a = Optional.of("NX4");
+Optional<String> b = Optional.ofNullable(memo);
+show("a 있음", a.isPresent());
+show("b 있음", b.isPresent());
+--- for 문
+String a = "NX4";
+String b = memo;
+show("a 있음", a != null);
+show("b 있음", b != null);
+### Optional.map · orElse: 있으면 바꾸고 없으면 기본값
+> 재고 Map 에서 꺼낸 값이 있으면 「N개」 로, 없으면 「재고 없음」 으로 보입니다.
+--- 준비 기본
+--- 람다
+String a = Optional.ofNullable(stock.get("52910-P2000")).map(q -> q + "개").orElse("재고 없음");
+String b = Optional.ofNullable(stock.get("00000-X0000")).map(q -> q + "개").orElse("재고 없음");
+show("있는 품번", a);
+show("없는 품번", b);
+--- for 문
+Integer qa = stock.get("52910-P2000");
+Integer qb = stock.get("00000-X0000");
+show("있는 품번", qa != null ? qa + "개" : "재고 없음");
+show("없는 품번", qb != null ? qb + "개" : "재고 없음");
+### Optional.orElseGet: 없을 때만 만들기
+> orElse 의 값은 늘 먼저 만들어지고, orElseGet 의 함수는 값이 없을 때만 돕니다.
+--- 준비 기본
+--- 람다
+Supplier<String> fallback = () -> {
+    System.out.println("기본값 만듦");
+    return "미지정";
+};
+show("있음", Optional.of("NX4").orElseGet(fallback));
+show("없음", Optional.<String>empty().orElseGet(fallback));
+--- for 문
+String a = "NX4";
+show("있음", a);
+System.out.println("기본값 만듦");
+show("없음", "미지정");
+### Optional.ifPresent · ifPresentOrElse: 있을 때만 일하기
+> 값이 있으면 그 값으로 일하고, 없으면 다른 일을 합니다.
+--- 준비 기본
+--- 람다
+Optional.ofNullable(stock.get("86511-N9000"))
+        .ifPresent(q -> System.out.println("재고 " + q));
+Optional.ofNullable(stock.get("00000-X0000"))
+        .ifPresentOrElse(q -> System.out.println("재고 " + q), () -> System.out.println("등록 안 된 품번"));
+--- for 문
+Integer a = stock.get("86511-N9000");
+if (a != null) {
+    System.out.println("재고 " + a);
+}
+Integer b = stock.get("00000-X0000");
+if (b != null) {
+    System.out.println("재고 " + b);
+} else {
+    System.out.println("등록 안 된 품번");
+}
 ## 넣기 · 빼기 · 찾기 · 바꾸기
 ### 품번 하나로 부품 한 줄 빼기
 > 목록에서 지정한 품번 한 줄만 뺀 새 목록을 만듭니다. 원본은 그대로 둡니다.

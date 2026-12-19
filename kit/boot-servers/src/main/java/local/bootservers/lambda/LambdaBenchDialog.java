@@ -199,6 +199,13 @@ public final class LambdaBenchDialog extends DialogWrapper {
         init();
         if (examples.isEmpty()) {
             setStatus(BootServersBundle.message("lambda.examples.failed"), true);
+        } else if (text.isBlank()) {
+            // 고른 글 없이 열면 맨 앞 예제(기본 묶음 첫 예제)를 칸에 넣어 두고, 돌리기는 「실행」 으로
+            LambdaExamples.Example first = examples.get(0);
+            shownExample = first;
+            description.setText(first.title() + "\n" + first.description());
+            fill(first.prep(), first.lambda(), first.loop());
+            list.setSelectedIndex(0);
         }
     }
 
