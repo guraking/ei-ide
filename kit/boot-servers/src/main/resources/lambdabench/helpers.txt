@@ -1,0 +1,210 @@
+    private static final String MOA_MARK = "\u001eLMB ";
+    private static final int MOA_ROWS = 1000;
+
+    /** 목록 · Map · record 는 표로, 그 밖의 값은 한 줄로 보인다. */
+    static void show(Object value) {
+        moaShow(null, value);
+    }
+
+    /** 이름을 붙여 보인다(표 위에 이름이 나온다). */
+    static void show(String title, Object value) {
+        moaShow(title, value);
+    }
+
+    private static void moaShow(String title, Object value) {
+        if (value instanceof java.util.stream.BaseStream<?, ?> stream) {
+            List<Object> list = new ArrayList<>();
+            java.util.Iterator<?> it = stream.iterator();
+            while (it.hasNext()) {
+                list.add(it.next());
+            }
+            value = list;
+        } else if (value != null && value.getClass().isArray()) {
+            List<Object> list = new ArrayList<>();
+            for (int i = 0; i < java.lang.reflect.Array.getLength(value); i++) {
+                list.add(java.lang.reflect.Array.get(value, i));
+            }
+            value = list;
+        }
+        if (value instanceof Map<?, ?> map) {
+            List<String> columns = List.of("키", "값");
+            List<List<String>> rows = new ArrayList<>();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                if (rows.size() < MOA_ROWS) {
+                    rows.add(List.of(moaCell(e.getKey()), moaCell(e.getValue())));
+                }
+            }
+            moaTable(title, columns, rows, map.size() - rows.size());
+            return;
+        }
+        if (value instanceof Collection<?> collection) {
+            moaRows(title, new ArrayList<>(collection));
+            return;
+        }
+        if (value instanceof Record) {
+            moaRows(title, List.of(value));
+            return;
+        }
+        moaEvent("value", title, moaCell(value));
+    }
+
+    private static void moaRows(String title, List<?> items) {
+        List<String> columns = new ArrayList<>();
+        Class<?> recordType = null;
+        boolean allRecords = !items.isEmpty();
+        boolean allMaps = !items.isEmpty();
+        boolean allEntries = !items.isEmpty();
+        for (Object item : items) {
+            if (item == null || !item.getClass().isRecord() || (recordType != null && recordType != item.getClass())) {
+                allRecords = false;
+            } else {
+                recordType = item.getClass();
+            }
+            allMaps &= item instanceof Map<?, ?>;
+            allEntries &= item instanceof Map.Entry<?, ?>;
+        }
+        if (allRecords) {
+            for (java.lang.reflect.RecordComponent c : recordType.getRecordComponents()) {
+                columns.add(c.getName());
+            }
+        } else if (allMaps) {
+            for (Object item : items) {
+                for (Object key : ((Map<?, ?>) item).keySet()) {
+                    if (!columns.contains(String.valueOf(key))) {
+                        columns.add(String.valueOf(key));
+                    }
+                }
+            }
+        } else if (allEntries) {
+            columns.add("키");
+            columns.add("값");
+        } else {
+            columns.add("값");
+        }
+        List<List<String>> rows = new ArrayList<>();
+        for (Object item : items) {
+            if (rows.size() == MOA_ROWS) {
+                break;
+            }
+            List<String> row = new ArrayList<>();
+            if (allRecords) {
+                for (java.lang.reflect.RecordComponent c : recordType.getRecordComponents()) {
+                    row.add(moaCell(moaGet(c, item)));
+                }
+            } else if (allMaps) {
+                Map<?, ?> map = (Map<?, ?>) item;
+                for (String column : columns) {
+                    Object cell = null;
+                    for (Map.Entry<?, ?> e : map.entrySet()) {
+                        if (String.valueOf(e.getKey()).equals(column)) {
+                            cell = e.getValue();
+                        }
+                    }
+                    row.add(moaCell(cell));
+                }
+            } else if (allEntries) {
+                row.add(moaCell(((Map.Entry<?, ?>) item).getKey()));
+                row.add(moaCell(((Map.Entry<?, ?>) item).getValue()));
+            } else {
+                row.add(moaCell(item));
+            }
+            rows.add(row);
+        }
+        moaTable(title, columns, rows, items.size() - rows.size());
+    }
+
+    private static Object moaGet(java.lang.reflect.RecordComponent c, Object item) {
+        try {
+            java.lang.reflect.Method m = c.getAccessor();
+            m.setAccessible(true);
+            return m.invoke(item);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return e.toString();
+        }
+    }
+
+    private static String moaCell(Object value) {
+        if (value instanceof BigDecimal d) {
+            return d.toPlainString();
+        }
+        if (value instanceof Collection<?> c) {
+            StringBuilder out = new StringBuilder("[");
+            for (Object o : c) {
+                if (out.length() > 1) {
+                    out.append(", ");
+                }
+                out.append(moaCell(o));
+            }
+            return out.append(']').toString();
+        }
+        return String.valueOf(value);
+    }
+
+    private static void moaTable(String title, List<String> columns, List<List<String>> rows, int more) {
+        StringBuilder json = new StringBuilder("{\"kind\":\"table\",\"title\":").append(moaQuote(title)).append(",\"columns\":[");
+        for (int i = 0; i < columns.size(); i++) {
+            json.append(i == 0 ? "" : ",").append(moaQuote(columns.get(i)));
+        }
+        json.append("],\"rows\":[");
+        for (int r = 0; r < rows.size(); r++) {
+            json.append(r == 0 ? "[" : ",[");
+            List<String> row = rows.get(r);
+            for (int i = 0; i < row.size(); i++) {
+                json.append(i == 0 ? "" : ",").append(moaQuote(row.get(i)));
+            }
+            json.append(']');
+        }
+        json.append("],\"more\":").append(more).append('}');
+        moaPrint(json.toString());
+    }
+
+    private static void moaEvent(String kind, String title, String text) {
+        moaPrint("{\"kind\":" + moaQuote(kind) + ",\"title\":" + moaQuote(title) + ",\"text\":" + moaQuote(text) + "}");
+    }
+
+    private static void moaSection(String name) {
+        moaEvent("section", null, name);
+    }
+
+    /** 잡지 못한 예외: 예외 글과 이 파일에서 난 첫 줄 번호. */
+    private static void moaError(Throwable e) {
+        String at = "";
+        for (StackTraceElement f : e.getStackTrace()) {
+            if (f.getClassName().startsWith("MoaLambda") && f.getLineNumber() > 0) {
+                at = " (MoaLambda.java:" + f.getLineNumber() + ")";
+                break;
+            }
+        }
+        moaEvent("error", null, e + at);
+    }
+
+    private static synchronized void moaPrint(String json) {
+        System.out.flush();
+        System.out.println(MOA_MARK + json);
+        System.out.flush();
+    }
+
+    private static String moaQuote(String s) {
+        if (s == null) {
+            return "null";
+        }
+        StringBuilder out = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            switch (ch) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (ch < 0x20) {
+                        out.append(String.format("\\u%04x", (int) ch));
+                    } else {
+                        out.append(ch);
+                    }
+                }
+            }
+        }
+        return out.append('"').toString();
+    }
