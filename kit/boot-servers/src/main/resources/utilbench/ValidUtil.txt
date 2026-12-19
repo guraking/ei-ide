@@ -1,0 +1,848 @@
+# ValidUtil
+> 입력 값 밸리데이션 공통 Util. 형식 · 체크섬이 맞으면 true, null · 빈 문자열 · 형식이 틀리면 false 를 돌려주고 예외를 던지지 않는다. 앞뒤 공백은 지우지 않으니 필요하면 trim 한 값을 넘긴다.
+@import java.nio.charset.StandardCharsets
+@import java.time.LocalDate
+@import java.time.format.DateTimeFormatter
+@import java.time.format.ResolverStyle
+@import java.util.regex.Pattern
+--- 공통
+private static final int[] RRN_WEIGHTS = {2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5};
+private static final int RRN_DIGITS = 13;
+private static final int RRN_BIRTH_LENGTH = 6;
+private static final Pattern RRN_FORMAT = Pattern.compile("^\\d{6}-?\\d{7}$");
+
+private ValidUtil() {
+}
+
+## isEmail
+> 이메일 형식이면 true. 아이디에는 영문 · 숫자 · . _ % + - 를 쓰고(점 두 개 연속 금지), 도메인은 점으로 나뉜 영문 끝자리 2글자 이상. 254자가 넘으면 false.
+@입력 String v
+--- 메서드
+private static final Pattern EMAIL = Pattern.compile(
+        "^[A-Za-z0-9_%+-]+(\\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9](-*[A-Za-z0-9])*(\\.[A-Za-z0-9](-*[A-Za-z0-9])*)*\\.[A-Za-z]{2,}$");
+private static final int EMAIL_MAX_LENGTH = 254;
+
+public static boolean isEmail(String value) {
+    return value != null && value.length() <= EMAIL_MAX_LENGTH && EMAIL.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isEmail(v);
+--- 값
+"hong@example.com"
+"hong.gil-dong+news@mail.example.co.kr"
+"hong..gd@example.com"
+"hong@example"
+"hong@@example.com"
+"홍길동@example.com"
+" hong@example.com"
+""
+null
+
+## isPhone
+> 휴대폰 번호면 true(010 · 011 · 016 · 017 · 018 · 019). 하이픈은 둘 다 있거나 둘 다 없어야 하고, 010 은 가운데가 4자리여야 한다.
+@입력 String v
+--- 메서드
+private static final Pattern MOBILE_010 = Pattern.compile("^010(-\\d{4}-|\\d{4})\\d{4}$");
+private static final Pattern MOBILE_OLD = Pattern.compile("^01[16789](-\\d{3,4}-|\\d{3,4})\\d{4}$");
+
+public static boolean isPhone(String value) {
+    return value != null && (MOBILE_010.matcher(value).matches() || MOBILE_OLD.matcher(value).matches());
+}
+--- 사용
+boolean result = ValidUtil.isPhone(v);
+--- 값
+"010-1234-5678"
+"01012345678"
+"011-123-4567"
+"010-123-4567"
+"010-1234 5678"
+"02-123-4567"
+"010-1234-567"
+""
+null
+
+## isTel
+> 유선 · 인터넷 전화 · 대표번호면 true(02-123-4567, 031-1234-5678, 070, 0505, 1588-1234). 휴대폰은 false. 하이픈은 둘 다 있거나 둘 다 없어야 한다.
+@입력 String v
+--- 메서드
+private static final Pattern TEL = Pattern.compile("^(02|0[3-6][1-5]|070|050\\d)(-\\d{3,4}-|\\d{3,4})\\d{4}$");
+private static final Pattern TEL_REPRESENTATIVE = Pattern.compile("^1[5-9]\\d{2}-?\\d{4}$");
+
+public static boolean isTel(String value) {
+    return value != null && (TEL.matcher(value).matches() || TEL_REPRESENTATIVE.matcher(value).matches());
+}
+--- 사용
+boolean result = ValidUtil.isTel(v);
+--- 값
+"02-123-4567"
+"0212345678"
+"031-1234-5678"
+"070-1234-5678"
+"0505-123-4567"
+"1588-1234"
+"010-1234-5678"
+"099-123-4567"
+"02-12-4567"
+null
+
+## isRrn
+> 주민등록번호(하이픈 있어도 · 없어도)면 true. 앞 6자리가 실제 날짜인지, 성별 자리가 1~4 인지, 체크섬이 맞는지 본다. 2020년 10월부터 새로 받은 번호는 체크섬이 없으므로 그런 번호도 받으려면 checkSum 을 false 로 넘긴다.
+@쓰는 메서드 isDate
+@입력 String v, boolean checkSum
+--- 메서드
+private static final String CENTURY_1900 = "19";
+private static final String CENTURY_2000 = "20";
+
+public static boolean isRrn(String value) {
+    return isRrn(value, true);
+}
+
+public static boolean isRrn(String value, boolean checkSum) {
+    if (value == null || !RRN_FORMAT.matcher(value).matches()) {
+        return false;
+    }
+    String digits = value.replace("-", "");
+    char gender = digits.charAt(RRN_BIRTH_LENGTH);
+    String century;
+    if (gender == '1' || gender == '2') {
+        century = CENTURY_1900;
+    } else if (gender == '3' || gender == '4') {
+        century = CENTURY_2000;
+    } else {
+        return false;
+    }
+    if (!isDate(century + digits.substring(0, RRN_BIRTH_LENGTH))) {
+        return false;
+    }
+    if (!checkSum) {
+        return true;
+    }
+    int sum = 0;
+    for (int i = 0; i < RRN_WEIGHTS.length; i++) {
+        sum += (digits.charAt(i) - '0') * RRN_WEIGHTS[i];
+    }
+    return (11 - sum % 11) % 10 == digits.charAt(RRN_DIGITS - 1) - '0';
+}
+--- 사용
+boolean result = ValidUtil.isRrn(v, checkSum);
+--- 값
+"900101-1234568" | true
+"9001011234568" | true
+"050315-4123450" | true
+"900101-1234567" | true
+"900101-1234567" | false
+"900230-1234563" | false
+"900101-5123452" | true
+"900101-123456" | true
+"" | true
+null | true
+
+## isForeignerNo
+> 외국인등록번호(하이픈 있어도 · 없어도)면 true. 앞 6자리 날짜, 성별 자리 5~8, 체크섬을 본다. 2020년 10월부터 새로 받은 번호까지 받으려면 checkSum 을 false 로 넘긴다.
+@쓰는 메서드 isDate
+@입력 String v, boolean checkSum
+--- 메서드
+private static final String FOREIGNER_CENTURY_1900 = "19";
+private static final String FOREIGNER_CENTURY_2000 = "20";
+private static final int FOREIGNER_CHECK_OFFSET = 2;
+
+public static boolean isForeignerNo(String value) {
+    return isForeignerNo(value, true);
+}
+
+public static boolean isForeignerNo(String value, boolean checkSum) {
+    if (value == null || !RRN_FORMAT.matcher(value).matches()) {
+        return false;
+    }
+    String digits = value.replace("-", "");
+    char gender = digits.charAt(RRN_BIRTH_LENGTH);
+    String century;
+    if (gender == '5' || gender == '6') {
+        century = FOREIGNER_CENTURY_1900;
+    } else if (gender == '7' || gender == '8') {
+        century = FOREIGNER_CENTURY_2000;
+    } else {
+        return false;
+    }
+    if (!isDate(century + digits.substring(0, RRN_BIRTH_LENGTH))) {
+        return false;
+    }
+    if (!checkSum) {
+        return true;
+    }
+    int sum = 0;
+    for (int i = 0; i < RRN_WEIGHTS.length; i++) {
+        sum += (digits.charAt(i) - '0') * RRN_WEIGHTS[i];
+    }
+    int check = ((11 - sum % 11) % 10 + FOREIGNER_CHECK_OFFSET) % 10;
+    return check == digits.charAt(RRN_DIGITS - 1) - '0';
+}
+--- 사용
+boolean result = ValidUtil.isForeignerNo(v, checkSum);
+--- 값
+"900101-5123452" | true
+"9001015123452" | true
+"900101-5123453" | true
+"900101-5123453" | false
+"900101-1234568" | true
+"901301-5123452" | false
+"" | true
+null | true
+
+## isBizNo
+> 사업자등록번호(123-45-67891 또는 숫자 10자리)면 true. 체크섬까지 본다.
+@입력 String v
+--- 메서드
+private static final Pattern BIZ_NO = Pattern.compile("^\\d{3}-?\\d{2}-?\\d{5}$");
+private static final int[] BIZ_NO_WEIGHTS = {1, 3, 7, 1, 3, 7, 1, 3, 5};
+private static final int BIZ_NO_LAST_WEIGHT = 5;
+private static final int BIZ_NO_CHECK_INDEX = 9;
+
+public static boolean isBizNo(String value) {
+    if (value == null || !BIZ_NO.matcher(value).matches()) {
+        return false;
+    }
+    String digits = value.replace("-", "");
+    int sum = 0;
+    for (int i = 0; i < BIZ_NO_WEIGHTS.length; i++) {
+        sum += (digits.charAt(i) - '0') * BIZ_NO_WEIGHTS[i];
+    }
+    sum += (digits.charAt(BIZ_NO_WEIGHTS.length - 1) - '0') * BIZ_NO_LAST_WEIGHT / 10;
+    return (10 - sum % 10) % 10 == digits.charAt(BIZ_NO_CHECK_INDEX) - '0';
+}
+--- 사용
+boolean result = ValidUtil.isBizNo(v);
+--- 값
+"123-45-67891"
+"1234567891"
+"123-45-67890"
+"123-456-7891"
+"123-45-6789"
+""
+null
+
+## isCorpNo
+> 법인등록번호(110111-1234569 또는 숫자 13자리)면 true. 체크섬까지 본다.
+@입력 String v
+--- 메서드
+private static final Pattern CORP_NO = Pattern.compile("^\\d{6}-?\\d{7}$");
+private static final int CORP_NO_CHECK_INDEX = 12;
+
+public static boolean isCorpNo(String value) {
+    if (value == null || !CORP_NO.matcher(value).matches()) {
+        return false;
+    }
+    String digits = value.replace("-", "");
+    int sum = 0;
+    for (int i = 0; i < CORP_NO_CHECK_INDEX; i++) {
+        int weight = i % 2 == 0 ? 1 : 2;
+        sum += (digits.charAt(i) - '0') * weight;
+    }
+    return (10 - sum % 10) % 10 == digits.charAt(CORP_NO_CHECK_INDEX) - '0';
+}
+--- 사용
+boolean result = ValidUtil.isCorpNo(v);
+--- 값
+"110111-1234569"
+"1101111234569"
+"110111-1234568"
+"110111-123456"
+""
+null
+
+## isCardNo
+> 카드번호(13~19자리, 하이픈 · 공백 있어도 됨)가 Luhn 체크섬에 맞으면 true.
+@입력 String v
+--- 메서드
+private static final int CARD_MIN_DIGITS = 13;
+private static final int CARD_MAX_DIGITS = 19;
+private static final int LUHN_MAX_DIGIT = 9;
+
+public static boolean isCardNo(String value) {
+    if (value == null) {
+        return false;
+    }
+    StringBuilder digits = new StringBuilder();
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c >= '0' && c <= '9') {
+            digits.append(c);
+        } else if (c != '-' && c != ' ') {
+            return false;
+        }
+    }
+    if (digits.length() < CARD_MIN_DIGITS || digits.length() > CARD_MAX_DIGITS) {
+        return false;
+    }
+    int sum = 0;
+    boolean twice = false;
+    for (int i = digits.length() - 1; i >= 0; i--) {
+        int d = digits.charAt(i) - '0';
+        if (twice) {
+            d *= 2;
+            if (d > LUHN_MAX_DIGIT) {
+                d -= LUHN_MAX_DIGIT;
+            }
+        }
+        sum += d;
+        twice = !twice;
+    }
+    return sum % 10 == 0;
+}
+--- 사용
+boolean result = ValidUtil.isCardNo(v);
+--- 값
+"4111-1111-1111-1111"
+"4111111111111111"
+"4111 1111 1111 1111"
+"4111-1111-1111-1112"
+"3782-822463-10005"
+"4111-1111-1111"
+"4111-1111-1111-111a"
+""
+null
+
+## isUrl
+> http · https 주소면 true. 호스트(도메인 · localhost · IP), 포트, 경로 · 쿼리를 받는다. 공백이 있으면 false.
+@입력 String v
+--- 메서드
+private static final Pattern URL = Pattern.compile(
+        "^https?://([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:\\d{1,5})?([/?#]\\S*)?$");
+
+public static boolean isUrl(String value) {
+    return value != null && URL.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isUrl(v);
+--- 값
+"https://www.example.com"
+"http://localhost:8080/api/users?id=1"
+"https://192.168.0.10/index.html"
+"ftp://example.com"
+"https://exa mple.com"
+"www.example.com"
+"https://"
+""
+null
+
+## isIp
+> IPv4 주소(0~255 네 자리, 앞자리 0 금지)면 true.
+@입력 String v
+--- 메서드
+private static final Pattern IPV4 = Pattern.compile(
+        "^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
+
+public static boolean isIp(String value) {
+    return value != null && IPV4.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isIp(v);
+--- 값
+"192.168.0.1"
+"0.0.0.0"
+"255.255.255.255"
+"256.1.1.1"
+"192.168.01.1"
+"192.168.0"
+"::1"
+""
+null
+
+## isZipCode
+> 우편번호(새 우편번호 숫자 5자리)면 true.
+@입력 String v
+--- 메서드
+private static final Pattern ZIP_CODE = Pattern.compile("^\\d{5}$");
+
+public static boolean isZipCode(String value) {
+    return value != null && ZIP_CODE.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isZipCode(v);
+--- 값
+"06236"
+"6236"
+"123-456"
+"0623a"
+""
+null
+
+## isDate
+> 실제 있는 날짜면 true(기본 형식 yyyyMMdd, 2월 30일 · 13월은 false). 형식을 넘기면 그 형식으로 본다(yyyy-MM-dd, yyyy.MM.dd 등). 형식이 틀리거나 null 이면 false.
+@입력 String v, String pattern
+--- 메서드
+private static final String DEFAULT_DATE_PATTERN = "yyyyMMdd";
+
+public static boolean isDate(String value) {
+    return isDate(value, DEFAULT_DATE_PATTERN);
+}
+
+public static boolean isDate(String value, String pattern) {
+    if (value == null || pattern == null) {
+        return false;
+    }
+    try {
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern(pattern.replace('y', 'u')).withResolverStyle(ResolverStyle.STRICT);
+        LocalDate.parse(value, formatter);
+        return true;
+    } catch (RuntimeException e) {
+        return false;
+    }
+}
+--- 사용
+boolean result = ValidUtil.isDate(v, pattern);
+--- 값
+"20261220" | "yyyyMMdd"
+"20240229" | "yyyyMMdd"
+"20250229" | "yyyyMMdd"
+"20261301" | "yyyyMMdd"
+"2026-12-20" | "yyyy-MM-dd"
+"2026-12-20" | "yyyyMMdd"
+"2026.12.20" | "yyyy.MM.dd"
+"20261220" | "bad pattern"
+"" | "yyyyMMdd"
+null | "yyyyMMdd"
+
+## isNumeric
+> 숫자(0~9)만 있으면 true. 부호 · 소수점 · 공백이 있거나 빈 문자열이면 false.
+@입력 String v
+--- 메서드
+public static boolean isNumeric(String value) {
+    if (value == null || value.isEmpty()) {
+        return false;
+    }
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c < '0' || c > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+--- 사용
+boolean result = ValidUtil.isNumeric(v);
+--- 값
+"0123"
+"12.5"
+"-1"
+"１２３"
+" 1"
+""
+null
+
+## isNumber
+> 부호(+ -)와 소수점을 허용한 숫자면 true(-12.5, +3). 쉼표 · 지수 표기는 false.
+@입력 String v
+--- 메서드
+private static final Pattern NUMBER = Pattern.compile("^[-+]?\\d+(\\.\\d+)?$");
+
+public static boolean isNumber(String value) {
+    return value != null && NUMBER.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isNumber(v);
+--- 값
+"123"
+"-12.5"
+"+3"
+"1,000"
+"1e3"
+".5"
+"12."
+""
+null
+
+## isAlpha
+> 영문 대소문자만 있으면 true.
+@입력 String v
+--- 메서드
+private static final Pattern ALPHA = Pattern.compile("^[A-Za-z]+$");
+
+public static boolean isAlpha(String value) {
+    return value != null && ALPHA.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isAlpha(v);
+--- 값
+"Hong"
+"Hong1"
+"Hong Gildong"
+"홍"
+""
+null
+
+## isAlphaNumeric
+> 영문 대소문자 · 숫자만 있으면 true.
+@입력 String v
+--- 메서드
+private static final Pattern ALPHA_NUMERIC = Pattern.compile("^[A-Za-z0-9]+$");
+
+public static boolean isAlphaNumeric(String value) {
+    return value != null && ALPHA_NUMERIC.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isAlphaNumeric(v);
+--- 값
+"abc123"
+"ABC"
+"abc_123"
+"abc 123"
+"한글1"
+""
+null
+
+## isKorean
+> 완성된 한글(가~힣)만 있으면 true. 자음 · 모음만(ㄱ, ㅏ) · 공백 · 숫자가 섞이면 false.
+@입력 String v
+--- 메서드
+private static final Pattern KOREAN = Pattern.compile("^[가-힣]+$");
+
+public static boolean isKorean(String value) {
+    return value != null && KOREAN.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isKorean(v);
+--- 값
+"홍길동"
+"홍길동1"
+"홍 길동"
+"ㅎㄱㄷ"
+"Hong"
+""
+null
+
+## isLength
+> 글자 수(이모지 한 개 = 1글자)가 min 이상 max 이하면 true. null 은 false.
+@입력 String v, int min, int max
+--- 메서드
+public static boolean isLength(String value, int min, int max) {
+    if (value == null) {
+        return false;
+    }
+    int count = value.codePointCount(0, value.length());
+    return count >= min && count <= max;
+}
+--- 사용
+boolean result = ValidUtil.isLength(v, min, max);
+--- 값
+"홍길동" | 2 | 10
+"홍" | 2 | 10
+"12345678901" | 2 | 10
+"😀😀" | 2 | 2
+"" | 0 | 10
+"" | 1 | 10
+null | 0 | 10
+
+## isByteLength
+> UTF-8 바이트 수(한글 3바이트, 영문 · 숫자 1바이트, 이모지 4바이트)가 min 이상 max 이하면 true. DB 칼럼 VARCHAR2(바이트) 길이를 넘는지 볼 때 쓴다. null 은 false.
+@입력 String v, int min, int max
+--- 메서드
+public static boolean isByteLength(String value, int min, int max) {
+    if (value == null) {
+        return false;
+    }
+    int bytes = value.getBytes(StandardCharsets.UTF_8).length;
+    return bytes >= min && bytes <= max;
+}
+--- 사용
+boolean result = ValidUtil.isByteLength(v, min, max);
+--- 값
+"홍길동" | 1 | 9
+"홍길동a" | 1 | 9
+"abcdefghi" | 1 | 9
+"😀😀" | 1 | 8
+"" | 0 | 9
+"" | 1 | 9
+null | 0 | 9
+
+## isPassword
+> 비밀번호 규칙에 맞으면 true: 길이 min~max, 영문 · 숫자 · 특수문자를 하나 이상씩, 공백 · 한글 금지, 같은 글자 3번 연속(aaa · 111) 금지, 연속 숫자 3자리(123 · 321) 금지.
+@입력 String v, int min, int max
+--- 메서드
+private static final Pattern PASSWORD_CHARS = Pattern.compile("^[\\x21-\\x7E]+$");
+private static final Pattern HAS_LETTER = Pattern.compile("[A-Za-z]");
+private static final Pattern HAS_DIGIT = Pattern.compile("\\d");
+private static final Pattern HAS_SPECIAL = Pattern.compile("[^A-Za-z0-9]");
+private static final int PASSWORD_RUN_LIMIT = 3;
+
+public static boolean isPassword(String value, int min, int max) {
+    if (value == null || value.length() < min || value.length() > max) {
+        return false;
+    }
+    if (!PASSWORD_CHARS.matcher(value).matches() || !HAS_LETTER.matcher(value).find()
+            || !HAS_DIGIT.matcher(value).find() || !HAS_SPECIAL.matcher(value).find()) {
+        return false;
+    }
+    for (int i = PASSWORD_RUN_LIMIT - 1; i < value.length(); i++) {
+        char a = value.charAt(i - 2);
+        char b = value.charAt(i - 1);
+        char c = value.charAt(i);
+        if (a == b && b == c) {
+            return false;
+        }
+        boolean digits = Character.isDigit(a) && Character.isDigit(b) && Character.isDigit(c);
+        if (digits && ((b - a == 1 && c - b == 1) || (a - b == 1 && b - c == 1))) {
+            return false;
+        }
+    }
+    return true;
+}
+--- 사용
+boolean result = ValidUtil.isPassword(v, min, max);
+--- 값
+"Hong!2580" | 8 | 20
+"hong2580" | 8 | 20
+"Hong!@#$" | 8 | 20
+"Hong!123" | 8 | 20
+"Hong!321x" | 8 | 20
+"Hooo!2580" | 8 | 20
+"Ho!25" | 8 | 20
+"Hong 2580!" | 8 | 20
+"홍길동!2580a" | 8 | 20
+"" | 8 | 20
+null | 8 | 20
+
+## isId
+> 아이디 규칙에 맞으면 true: 영문 소문자로 시작, 영문 소문자 · 숫자 · _ 만, 4~20자.
+@입력 String v
+--- 메서드
+private static final Pattern USER_ID = Pattern.compile("^[a-z][a-z0-9_]{3,19}$");
+
+public static boolean isId(String value) {
+    return value != null && USER_ID.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isId(v);
+--- 값
+"hong123"
+"hong_gd"
+"abc"
+"1hong"
+"Hong123"
+"abcdefghijklmnopqrstu"
+"hong-123"
+""
+null
+
+## isCarNumber
+> 자동차 번호면 true(12가3456, 123가4567, 옛 번호 서울12가3456). 한글 뒤 공백 하나는 허용한다.
+@입력 String v
+--- 메서드
+private static final Pattern CAR_NUMBER = Pattern.compile("^([가-힣]{2})?\\d{2,3}[가-힣] ?\\d{4}$");
+
+public static boolean isCarNumber(String value) {
+    return value != null && CAR_NUMBER.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isCarNumber(v);
+--- 값
+"12가3456"
+"123가4567"
+"서울12가3456"
+"12가 3456"
+"1가3456"
+"12가345"
+"12a3456"
+""
+null
+
+## isHexColor
+> # 으로 시작하는 색 코드(#fff, #1a2b3c, 투명도 포함 #1a2b3c80)면 true.
+@입력 String v
+--- 메서드
+private static final Pattern HEX_COLOR = Pattern.compile("^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$");
+
+public static boolean isHexColor(String value) {
+    return value != null && HEX_COLOR.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isHexColor(v);
+--- 값
+"#fff"
+"#1A2B3C"
+"#1a2b3c80"
+"1a2b3c"
+"#12345"
+"#gggggg"
+""
+null
+
+## isUuid
+> UUID 형식(8-4-4-4-12 자리 16진수, 대소문자 무관)이면 true.
+@입력 String v
+--- 메서드
+private static final Pattern UUID_FORMAT = Pattern.compile(
+        "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$");
+
+public static boolean isUuid(String value) {
+    return value != null && UUID_FORMAT.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isUuid(v);
+--- 값
+"123e4567-e89b-12d3-a456-426614174000"
+"123E4567-E89B-12D3-A456-426614174000"
+"123e4567e89b12d3a456426614174000"
+"123e4567-e89b-12d3-a456-42661417400"
+"zzze4567-e89b-12d3-a456-426614174000"
+""
+null
+
+## isFileName
+> 윈도우 · 리눅스에서 쓸 수 있는 파일 이름이면 true. \ / : * ? " < > | · 제어 문자, . 과 .., 끝의 공백 · 점, CON · NUL · COM1 같은 예약 이름, 255자 넘는 이름은 false. 업로드 파일 이름으로 경로를 바꾸는 공격도 막는다.
+@입력 String v
+--- 메서드
+private static final Pattern FILE_NAME_FORBIDDEN = Pattern.compile("[\\\\/:*?\"<>|\\x00-\\x1F]");
+private static final Pattern FILE_NAME_RESERVED = Pattern.compile("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$", Pattern.CASE_INSENSITIVE);
+private static final int FILE_NAME_MAX_LENGTH = 255;
+
+public static boolean isFileName(String value) {
+    if (value == null || value.isEmpty() || value.length() > FILE_NAME_MAX_LENGTH) {
+        return false;
+    }
+    if (value.endsWith(".") || value.endsWith(" ")) {
+        return false;
+    }
+    return !FILE_NAME_FORBIDDEN.matcher(value).find() && !FILE_NAME_RESERVED.matcher(value).matches();
+}
+--- 사용
+boolean result = ValidUtil.isFileName(v);
+--- 값
+"보고서_2026.xlsx"
+".gitignore"
+"../etc/passwd"
+"a:b.txt"
+"con.txt"
+"report."
+".."
+"a\tb.txt"
+""
+null
+
+## isAllowedExtension
+> 파일 확장자가 허용 목록에 있으면 true(대소문자 무관, 목록에 점이 붙어도 됨). 확장자가 없거나 이름에 \0 이 있으면 false. 마지막 확장자만 보므로 a.jsp.png 는 png 로 본다.
+@입력 String fileName, String allowed
+--- 메서드
+public static boolean isAllowedExtension(String fileName, String... allowedExtensions) {
+    if (fileName == null || allowedExtensions == null || fileName.indexOf('\0') >= 0) {
+        return false;
+    }
+    int dot = fileName.lastIndexOf('.');
+    if (dot < 0 || dot == fileName.length() - 1) {
+        return false;
+    }
+    String extension = fileName.substring(dot + 1);
+    for (String allowed : allowedExtensions) {
+        if (allowed == null) {
+            continue;
+        }
+        String candidate = allowed.trim();
+        if (candidate.startsWith(".")) {
+            candidate = candidate.substring(1);
+        }
+        if (!candidate.isEmpty() && candidate.equalsIgnoreCase(extension)) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+String[] list = allowed == null ? null : allowed.split(",");
+boolean result = ValidUtil.isAllowedExtension(fileName, list);
+--- 값
+"사진.JPG" | "jpg,png,pdf"
+"보고서.pdf" | " .jpg , .pdf "
+"shell.jsp" | "jpg,png,pdf"
+"a.jsp.png" | "jpg,png,pdf"
+"a.png.jsp" | "jpg,png,pdf"
+"README" | "jpg,png,pdf"
+"a." | "jpg,png,pdf"
+"a.png" | ""
+"a.png" | null
+null | "jpg"
+
+## hasHtml
+> HTML 태그(<script>, <a href=...>, </div> 등)가 들어 있으면 true. 게시판 제목 · 이름 같은 순수 글 필드에 태그를 막을 때 쓴다. 1 < 2 같은 부등호는 태그로 보지 않는다.
+@입력 String v
+--- 메서드
+private static final Pattern HTML_TAG = Pattern.compile("<\\s*/?\\s*[A-Za-z!][^>]*>");
+
+public static boolean hasHtml(String value) {
+    return value != null && HTML_TAG.matcher(value).find();
+}
+--- 사용
+boolean result = ValidUtil.hasHtml(v);
+--- 값
+"<script>alert(1)</script>"
+"안녕 <b>굵게</b>"
+"<a href='https://www.example.com'>링크</a>"
+"< img src=x onerror=alert(1)>"
+"<!-- 주석 -->"
+"1 < 2 and 3 > 2"
+"그냥 글"
+""
+null
+
+## isBetween
+> 값이 min 이상 max 이하면 true(양 끝 포함). int · long · BigDecimal · LocalDate 를 받고, null 이 하나라도 있으면 false.
+@import java.math.BigDecimal
+@입력 int v, int min, int max
+--- 메서드
+public static boolean isBetween(int value, int min, int max) {
+    return value >= min && value <= max;
+}
+
+public static boolean isBetween(long value, long min, long max) {
+    return value >= min && value <= max;
+}
+
+public static boolean isBetween(BigDecimal value, BigDecimal min, BigDecimal max) {
+    if (value == null || min == null || max == null) {
+        return false;
+    }
+    return value.compareTo(min) >= 0 && value.compareTo(max) <= 0;
+}
+
+public static boolean isBetween(LocalDate value, LocalDate min, LocalDate max) {
+    if (value == null || min == null || max == null) {
+        return false;
+    }
+    return !value.isBefore(min) && !value.isAfter(max);
+}
+--- 사용
+boolean result = ValidUtil.isBetween(v, min, max);
+--- 값
+5 | 1 | 10
+1 | 1 | 10
+10 | 1 | 10
+0 | 1 | 10
+-5 | -10 | -1
+2147483647 | 0 | 2147483647
+5 | 10 | 1
+
+## isIn
+> 값이 허용 목록(코드 값 등) 중 하나와 같으면 true(대소문자 구분). 값이 null 이면 false.
+@입력 String v, String allowed
+--- 메서드
+public static boolean isIn(String value, String... allowedValues) {
+    if (value == null || allowedValues == null) {
+        return false;
+    }
+    for (String allowed : allowedValues) {
+        if (value.equals(allowed)) {
+            return true;
+        }
+    }
+    return false;
+}
+--- 사용
+String[] list = allowed == null ? null : allowed.split(",");
+boolean result = ValidUtil.isIn(v, list);
+--- 값
+"Y" | "Y,N"
+"N" | "Y,N"
+"y" | "Y,N"
+"" | "Y,N"
+"A" | "Y,N"
+null | "Y,N"
+"Y" | null

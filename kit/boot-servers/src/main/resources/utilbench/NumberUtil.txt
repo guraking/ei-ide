@@ -1,0 +1,1297 @@
+# NumberUtil
+> 숫자 · 금액 공통 Util. 문자열 → 숫자 바꾸기, 반올림 · 올림 · 버림, 콤마 표시, 금액 한글 표기, 부가세. 금액은 BigDecimal 로 계산한다(double 은 0.1 + 0.2 가 0.30000000000000004). 모든 메서드는 null 을 받아도 NullPointerException 없이 동작한다.
+@import java.math.BigDecimal
+@import java.math.RoundingMode
+--- 공통
+private NumberUtil() {
+}
+
+/** 큰 단위(4자리마다): 만 · 억 · 조 · 경. */
+private static final String[] KOREAN_BIG_UNITS = {"", "만", "억", "조", "경"};
+/** 큰 단위 한 묶음의 자릿수. */
+private static final int KOREAN_GROUP_SIZE = 4;
+/** 부가세율 10%. */
+private static final BigDecimal VAT_RATE = new BigDecimal("0.1");
+/** 부가세 원 미만 처리. 회사 규칙이 반올림이면 RoundingMode.HALF_UP 으로 바꾼다. */
+private static final RoundingMode VAT_ROUNDING = RoundingMode.DOWN;
+/** 콤마 표시 기본 형식. */
+private static final String COMMA_PATTERN = "#,##0";
+/** 퍼센트로 바꿀 때 소수점을 옮기는 자리 수(× 100). */
+private static final int PERCENT_POINT = 2;
+private static final BigDecimal HUNDRED = new BigDecimal("100");
+
+## clean
+> 숫자 문자열에서 콤마 · 공백(줄바꿈 · 탭 · NBSP 포함)을 뺀다. null 이거나 남는 글자가 없으면 null. 다른 바꾸기 메서드가 같이 쓴다.
+@입력 String v
+--- 메서드
+static String clean(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder out = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c == ',' || c == '\u00A0' || Character.isWhitespace(c)) {
+            continue;
+        }
+        out.append(c);
+    }
+    return out.length() == 0 ? null : out.toString();
+}
+--- 사용
+String result = NumberUtil.clean(v);
+--- 값
+" 1,234,567 "
+"1 234"
+"\t-12.5\n"
+""
+"   "
+null
+
+## toInt
+> 문자열을 int 로. 콤마 · 앞뒤 공백은 빼고 읽는다. null · 빈 문자열 · 숫자가 아님 · 소수 · int 범위를 넘으면 기본값(기본값을 안 주면 0).
+@쓰는 메서드 clean
+@입력 String v, int defaultValue
+@결과 result, zero
+--- 메서드
+public static int toInt(String value) {
+    return toInt(value, 0);
+}
+
+public static int toInt(String value, int defaultValue) {
+    String s = clean(value);
+    if (s == null) {
+        return defaultValue;
+    }
+    try {
+        return Integer.parseInt(s);
+    } catch (NumberFormatException e) {
+        return defaultValue;
+    }
+}
+--- 사용
+int result = NumberUtil.toInt(v, defaultValue);
+int zero = NumberUtil.toInt(v);
+--- 값
+"1,234" | -1
+" 42 " | -1
+"-7" | -1
+"+7" | -1
+"12.5" | -1
+"abc" | -1
+"" | -1
+null | -1
+"2147483647" | -1
+"2147483648" | -1
+
+## toLong
+> 문자열을 long 으로. 콤마 · 앞뒤 공백은 빼고 읽는다. 읽지 못하면 기본값(기본값을 안 주면 0).
+@쓰는 메서드 clean
+@입력 String v, long defaultValue
+--- 메서드
+public static long toLong(String value) {
+    return toLong(value, 0L);
+}
+
+public static long toLong(String value, long defaultValue) {
+    String s = clean(value);
+    if (s == null) {
+        return defaultValue;
+    }
+    try {
+        return Long.parseLong(s);
+    } catch (NumberFormatException e) {
+        return defaultValue;
+    }
+}
+--- 사용
+long result = NumberUtil.toLong(v, defaultValue);
+--- 값
+"12,345,678,901" | 0
+"9223372036854775807" | 0
+"9223372036854775808" | 0
+"1.0" | 0
+"" | -1
+null | -1
+
+## toDouble
+> 문자열을 double 로. 콤마 · 공백은 빼고 읽는다. 읽지 못하거나 NaN · Infinity 면 기본값(기본값을 안 주면 0). 금액 계산에는 toBigDecimal 을 쓴다.
+@쓰는 메서드 clean
+@입력 String v, double defaultValue
+--- 메서드
+public static double toDouble(String value) {
+    return toDouble(value, 0d);
+}
+
+public static double toDouble(String value, double defaultValue) {
+    String s = clean(value);
+    if (s == null) {
+        return defaultValue;
+    }
+    try {
+        double d = new BigDecimal(s).doubleValue();
+        return Double.isInfinite(d) ? defaultValue : d;
+    } catch (NumberFormatException e) {
+        return defaultValue;
+    }
+}
+--- 사용
+double result = NumberUtil.toDouble(v, defaultValue);
+--- 값
+"1,234.56" | 0
+"-0.5" | 0
+".5" | 0
+"1e3" | 0
+"NaN" | -1
+"Infinity" | -1
+"12원" | -1
+null | -1
+
+## toBigDecimal
+> 문자열 · double 을 BigDecimal 로. 콤마 · 공백은 빼고 읽는다. 읽지 못하면 null(또는 기본값). double 은 new BigDecimal(double) 대신 BigDecimal.valueOf 로 바꿔 0.1 이 0.1000000000000000055… 가 되지 않게 한다.
+@쓰는 메서드 clean
+@입력 String v
+@결과 result, orZero, fromDouble, wrongWay
+--- 메서드
+public static BigDecimal toBigDecimal(String value) {
+    return toBigDecimal(value, null);
+}
+
+public static BigDecimal toBigDecimal(String value, BigDecimal defaultValue) {
+    String s = clean(value);
+    if (s == null) {
+        return defaultValue;
+    }
+    try {
+        return new BigDecimal(s);
+    } catch (NumberFormatException e) {
+        return defaultValue;
+    }
+}
+
+public static BigDecimal toBigDecimal(double value) {
+    if (Double.isNaN(value) || Double.isInfinite(value)) {
+        return null;
+    }
+    return BigDecimal.valueOf(value);
+}
+--- 사용
+BigDecimal result = NumberUtil.toBigDecimal(v);
+BigDecimal orZero = NumberUtil.toBigDecimal(v, BigDecimal.ZERO);
+BigDecimal fromDouble = NumberUtil.toBigDecimal(0.1);
+BigDecimal wrongWay = new BigDecimal(0.1);
+--- 값
+"1,234,567.890"
+"-0.01"
+"0.1"
+"1e3"
+"12,34a"
+""
+null
+
+## toIntOrNull
+> 문자열을 Integer 로. 읽지 못하면 null(0 과 「값 없음」을 나눠야 할 때). 콤마 · 공백은 빼고 읽는다.
+@쓰는 메서드 clean
+@입력 String v
+--- 메서드
+public static Integer toIntOrNull(String value) {
+    String s = clean(value);
+    if (s == null) {
+        return null;
+    }
+    try {
+        return Integer.valueOf(s);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+--- 사용
+Integer result = NumberUtil.toIntOrNull(v);
+--- 값
+"0"
+"1,000"
+"-1"
+"3.0"
+"99999999999"
+""
+null
+
+## toLongOrNull
+> 문자열을 Long 으로. 읽지 못하면 null. 콤마 · 공백은 빼고 읽는다.
+@쓰는 메서드 clean
+@입력 String v
+--- 메서드
+public static Long toLongOrNull(String value) {
+    String s = clean(value);
+    if (s == null) {
+        return null;
+    }
+    try {
+        return Long.valueOf(s);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+--- 사용
+Long result = NumberUtil.toLongOrNull(v);
+--- 값
+"12,345,678,901"
+"0"
+"1.5"
+"abc"
+null
+
+## isNumber
+> 부호 · 소수점이 있는 숫자면 true(콤마 · 공백은 빼고 본다). 지수 표기(1e3) · 빈 문자열 · null 은 false.
+@쓰는 메서드 clean
+@입력 String v
+--- 메서드
+private static final java.util.regex.Pattern NUMBER = java.util.regex.Pattern.compile("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)");
+
+public static boolean isNumber(String value) {
+    String s = clean(value);
+    return s != null && NUMBER.matcher(s).matches();
+}
+--- 사용
+boolean result = NumberUtil.isNumber(v);
+--- 값
+"1,234.5"
+"-0.5"
+".5"
+"5."
+"1e3"
+"-"
+"12a"
+"１２"
+""
+null
+
+## isInteger
+> 부호가 있어도 되는 정수 모양이면 true(콤마 · 공백은 빼고 본다). 자릿수 제한은 없다(int 범위인지는 toIntOrNull 로).
+@쓰는 메서드 clean
+@입력 String v
+--- 메서드
+private static final java.util.regex.Pattern INTEGER = java.util.regex.Pattern.compile("[+-]?\\d+");
+
+public static boolean isInteger(String value) {
+    String s = clean(value);
+    return s != null && INTEGER.matcher(s).matches();
+}
+--- 사용
+boolean result = NumberUtil.isInteger(v);
+--- 값
+"1,000"
+"-42"
+"12.0"
+"99999999999999999999"
+"abc"
+""
+null
+
+## setScale
+> 자릿수 맞추기 공통. scale 이 음수면 정수 쪽 자리(-1 = 10의 자리, -2 = 100의 자리)에서 맞추고 과학 표기(1.2E+3)가 안 나오게 scale 0 으로 돌려준다. null 이면 null.
+@입력 BigDecimal v, int scale
+--- 메서드
+static BigDecimal setScale(BigDecimal value, int scale, RoundingMode mode) {
+    if (value == null) {
+        return null;
+    }
+    BigDecimal r = value.setScale(scale, mode);
+    return scale < 0 ? r.setScale(0) : r;
+}
+--- 사용
+BigDecimal result = NumberUtil.setScale(v, scale, RoundingMode.HALF_UP);
+--- 값
+1234.5678 | 2
+1234.5678 | -2
+null | 2
+
+## round
+> 반올림(HALF_UP, 5 이상 올림). scale 은 남길 소수 자릿수, 음수면 정수 쪽(-1 = 10의 자리). double 은 BigDecimal.valueOf 로 바꿔 계산해 2.675 → 2.68 처럼 보이는 대로 반올림한다. BigDecimal 이 null 이면 null, double 이 NaN · Infinity 면 그대로.
+@쓰는 메서드 setScale
+@입력 BigDecimal v, int scale
+@결과 result, asDouble, mathRound
+--- 메서드
+public static BigDecimal round(BigDecimal value, int scale) {
+    return setScale(value, scale, RoundingMode.HALF_UP);
+}
+
+public static double round(double value, int scale) {
+    if (Double.isNaN(value) || Double.isInfinite(value)) {
+        return value;
+    }
+    return setScale(BigDecimal.valueOf(value), scale, RoundingMode.HALF_UP).doubleValue();
+}
+--- 사용
+BigDecimal result = NumberUtil.round(v, scale);
+double asDouble = v == null ? 0 : NumberUtil.round(v.doubleValue(), scale);
+double mathRound = v == null ? 0 : Math.round(v.doubleValue() * Math.pow(10, scale)) / Math.pow(10, scale);
+--- 값
+2.675 | 2
+1.005 | 2
+1234.5 | 0
+-1234.5 | 0
+12345 | -1
+12345 | -3
+0.0049 | 2
+null | 2
+
+## roundUp
+> 올림(0 에서 먼 쪽, 엑셀 ROUNDUP). 음수 -1.21 을 1자리로 올리면 -1.3. scale 음수면 정수 쪽(-3 = 천 원 단위 올림). null 이면 null. double 계산 끝값(0.1 + 0.2 = 0.30000000000000004)을 올리면 0.31 이 되니 금액은 BigDecimal 로 계산한다.
+@쓰는 메서드 setScale
+@입력 BigDecimal v, int scale
+@결과 result, asDouble
+--- 메서드
+public static BigDecimal roundUp(BigDecimal value, int scale) {
+    return setScale(value, scale, RoundingMode.UP);
+}
+
+public static double roundUp(double value, int scale) {
+    if (Double.isNaN(value) || Double.isInfinite(value)) {
+        return value;
+    }
+    return setScale(BigDecimal.valueOf(value), scale, RoundingMode.UP).doubleValue();
+}
+--- 사용
+BigDecimal result = NumberUtil.roundUp(v, scale);
+double asDouble = v == null ? 0 : NumberUtil.roundUp(v.doubleValue(), scale);
+--- 값
+1.21 | 1
+1.20 | 1
+-1.21 | 1
+12001 | -3
+0.30000000000000004 | 2
+null | 0
+
+## roundDown
+> 버림(0 쪽으로 자르기, 엑셀 ROUNDDOWN). 음수 -1.29 를 1자리로 버리면 -1.2. scale 음수면 정수 쪽(-1 = 원 단위 절사). null 이면 null.
+@쓰는 메서드 setScale
+@입력 BigDecimal v, int scale
+@결과 result, asDouble
+--- 메서드
+public static BigDecimal roundDown(BigDecimal value, int scale) {
+    return setScale(value, scale, RoundingMode.DOWN);
+}
+
+public static double roundDown(double value, int scale) {
+    if (Double.isNaN(value) || Double.isInfinite(value)) {
+        return value;
+    }
+    return setScale(BigDecimal.valueOf(value), scale, RoundingMode.DOWN).doubleValue();
+}
+--- 사용
+BigDecimal result = NumberUtil.roundDown(v, scale);
+double asDouble = v == null ? 0 : NumberUtil.roundDown(v.doubleValue(), scale);
+--- 값
+1.29 | 1
+-1.29 | 1
+12345 | -1
+12345 | -3
+0.999 | 0
+null | 0
+
+## roundHalfEven
+> 은행가 반올림(HALF_EVEN): 딱 5 일 때 짝수 쪽으로. 2.5 → 2, 3.5 → 4. 이자 · 통계에서 반올림 쏠림을 줄일 때. null 이면 null.
+@쓰는 메서드 setScale
+@입력 BigDecimal v, int scale
+@결과 result, halfUp
+--- 메서드
+public static BigDecimal roundHalfEven(BigDecimal value, int scale) {
+    return setScale(value, scale, RoundingMode.HALF_EVEN);
+}
+--- 사용
+BigDecimal result = NumberUtil.roundHalfEven(v, scale);
+BigDecimal halfUp = v == null ? null : v.setScale(Math.max(scale, 0), RoundingMode.HALF_UP);
+--- 값
+2.5 | 0
+3.5 | 0
+-2.5 | 0
+2.51 | 0
+1.125 | 2
+null | 0
+
+## formatComma
+> 천 단위 콤마 문자열. scale 은 소수 자릿수(반올림 HALF_UP, 모자라면 0 을 채움). DecimalFormat 기본값인 HALF_EVEN 을 쓰지 않는다. BigDecimal 이 null 이거나 double 이 NaN · Infinity 면 빈 문자열.
+@import java.text.DecimalFormat
+@import java.text.DecimalFormatSymbols
+@import java.util.Locale
+@입력 BigDecimal v, int scale
+@결과 result, asLong
+--- 메서드
+public static String formatComma(long value) {
+    return formatComma(BigDecimal.valueOf(value), 0);
+}
+
+public static String formatComma(double value, int scale) {
+    if (Double.isNaN(value) || Double.isInfinite(value)) {
+        return "";
+    }
+    return formatComma(BigDecimal.valueOf(value), scale);
+}
+
+public static String formatComma(BigDecimal value, int scale) {
+    if (value == null) {
+        return "";
+    }
+    StringBuilder pattern = new StringBuilder(COMMA_PATTERN);
+    if (scale > 0) {
+        pattern.append('.');
+        for (int i = 0; i < scale; i++) {
+            pattern.append('0');
+        }
+    }
+    DecimalFormat format = new DecimalFormat(pattern.toString(), DecimalFormatSymbols.getInstance(Locale.KOREA));
+    format.setRoundingMode(RoundingMode.HALF_UP);
+    return format.format(value);
+}
+--- 사용
+String result = NumberUtil.formatComma(v, scale);
+String asLong = v == null ? "" : NumberUtil.formatComma(v.longValue());
+--- 값
+1234567 | 0
+1234567.891 | 2
+-1234.5 | 0
+2.5 | 0
+0.5 | 2
+999 | 0
+9999999999999.99 | 1
+null | 0
+
+## formatPercent
+> 비율(0.125)을 퍼센트 문자열("12.5%")로. scale 은 소수 자릿수(HALF_UP). null · NaN · Infinity 면 빈 문자열.
+@쓰는 메서드 formatComma
+@입력 BigDecimal ratio, int scale
+@결과 result, fromDouble
+--- 메서드
+public static String formatPercent(BigDecimal ratio, int scale) {
+    if (ratio == null) {
+        return "";
+    }
+    return formatComma(ratio.movePointRight(PERCENT_POINT), scale) + "%";
+}
+
+public static String formatPercent(double ratio, int scale) {
+    if (Double.isNaN(ratio) || Double.isInfinite(ratio)) {
+        return "";
+    }
+    return formatPercent(BigDecimal.valueOf(ratio), scale);
+}
+--- 사용
+String result = NumberUtil.formatPercent(ratio, scale);
+String fromDouble = ratio == null ? "" : NumberUtil.formatPercent(ratio.doubleValue(), scale);
+--- 값
+0.125 | 1
+0.07 | 0
+1 | 0
+12.3456 | 2
+-0.05 | 1
+0 | 1
+null | 1
+
+## percent
+> 부분 / 전체 × 100(달성률 · 비중). scale 소수 자릿수로 HALF_UP. 전체가 0 이거나 null 이면 0(0 나누기 예외 없음), 부분이 null 이면 0 으로 본다.
+@입력 BigDecimal part, BigDecimal total, int scale
+@결과 result, asLong
+--- 메서드
+public static BigDecimal percent(BigDecimal part, BigDecimal total, int scale) {
+    if (total == null || total.signum() == 0) {
+        return BigDecimal.ZERO.setScale(Math.max(scale, 0));
+    }
+    BigDecimal p = part == null ? BigDecimal.ZERO : part;
+    return p.multiply(HUNDRED).divide(total, scale, RoundingMode.HALF_UP);
+}
+
+public static BigDecimal percent(long part, long total, int scale) {
+    return percent(BigDecimal.valueOf(part), BigDecimal.valueOf(total), scale);
+}
+--- 사용
+BigDecimal result = NumberUtil.percent(part, total, scale);
+BigDecimal asLong = NumberUtil.percent(part == null ? 0 : part.longValue(), total == null ? 0 : total.longValue(), scale);
+--- 값
+1 | 3 | 2
+2 | 3 | 1
+150 | 100 | 0
+0 | 100 | 1
+5 | 0 | 2
+null | 100 | 1
+5 | null | 1
+
+## changeRate
+> 증감률(%) = (이번 - 지난) / |지난| × 100. 지난 값이 0 · null 이거나 이번 값이 null 이면 계산할 수 없어 null.
+@입력 BigDecimal prev, BigDecimal cur, int scale
+--- 메서드
+public static BigDecimal changeRate(BigDecimal prev, BigDecimal cur, int scale) {
+    if (prev == null || cur == null || prev.signum() == 0) {
+        return null;
+    }
+    return cur.subtract(prev).multiply(HUNDRED).divide(prev.abs(), scale, RoundingMode.HALF_UP);
+}
+--- 사용
+BigDecimal result = NumberUtil.changeRate(prev, cur, scale);
+--- 값
+1000 | 1200 | 1
+1200 | 1000 | 1
+-100 | 50 | 1
+1000 | 1000 | 1
+0 | 500 | 1
+null | 500 | 1
+1000 | null | 1
+
+## divide
+> 나누기. 나누는 값이 0 · null 이면 기본값(3개 파라미터 판은 0). 나눠지는 값이 null 이면 0 으로 본다. scale 소수 자릿수, 기본 반올림 HALF_UP.
+@입력 BigDecimal a, BigDecimal b, int scale
+@결과 result, down, orNull
+--- 메서드
+public static BigDecimal divide(BigDecimal a, BigDecimal b, int scale) {
+    return divide(a, b, scale, RoundingMode.HALF_UP, BigDecimal.ZERO);
+}
+
+public static BigDecimal divide(BigDecimal a, BigDecimal b, int scale, RoundingMode mode, BigDecimal defaultValue) {
+    if (b == null || b.signum() == 0) {
+        return defaultValue;
+    }
+    BigDecimal x = a == null ? BigDecimal.ZERO : a;
+    return x.divide(b, scale, mode == null ? RoundingMode.HALF_UP : mode);
+}
+--- 사용
+BigDecimal result = NumberUtil.divide(a, b, scale);
+BigDecimal down = NumberUtil.divide(a, b, scale, RoundingMode.DOWN, BigDecimal.ZERO);
+BigDecimal orNull = NumberUtil.divide(a, b, scale, RoundingMode.HALF_UP, null);
+--- 값
+10 | 3 | 2
+2 | 3 | 2
+-2 | 3 | 0
+10000 | 3 | 0
+1 | 0 | 2
+1 | null | 2
+null | 3 | 2
+
+## add
+> 더하기. null 은 0 으로 본다(합계 칼럼이 비었을 때). double 로 더하면 0.1 + 0.2 = 0.30000000000000004 가 되니 금액은 이 메서드로.
+@입력 BigDecimal a, BigDecimal b
+@결과 result, doubleSum
+--- 메서드
+public static BigDecimal add(BigDecimal a, BigDecimal b) {
+    return (a == null ? BigDecimal.ZERO : a).add(b == null ? BigDecimal.ZERO : b);
+}
+--- 사용
+BigDecimal result = NumberUtil.add(a, b);
+double doubleSum = (a == null ? 0 : a.doubleValue()) + (b == null ? 0 : b.doubleValue());
+--- 값
+0.1 | 0.2
+1.10 | 2.205
+1000 | -1500
+null | 500
+null | null
+
+## subtract
+> 빼기 a - b. null 은 0 으로 본다.
+@입력 BigDecimal a, BigDecimal b
+@결과 result, doubleResult
+--- 메서드
+public static BigDecimal subtract(BigDecimal a, BigDecimal b) {
+    return (a == null ? BigDecimal.ZERO : a).subtract(b == null ? BigDecimal.ZERO : b);
+}
+--- 사용
+BigDecimal result = NumberUtil.subtract(a, b);
+double doubleResult = (a == null ? 0 : a.doubleValue()) - (b == null ? 0 : b.doubleValue());
+--- 값
+1.1 | 0.9
+10000 | 12500
+5000 | null
+null | 300
+
+## multiply
+> 곱하기. null 은 0 으로 본다(그래서 결과도 0). 소수 자릿수는 두 값의 자릿수를 더한 만큼 나오니 필요하면 round 로 맞춘다.
+@입력 BigDecimal a, BigDecimal b
+@결과 result, doubleResult
+--- 메서드
+public static BigDecimal multiply(BigDecimal a, BigDecimal b) {
+    if (a == null || b == null) {
+        return BigDecimal.ZERO;
+    }
+    return a.multiply(b);
+}
+--- 사용
+BigDecimal result = NumberUtil.multiply(a, b);
+double doubleResult = (a == null ? 0 : a.doubleValue()) * (b == null ? 0 : b.doubleValue());
+--- 값
+1.1 | 3
+19900 | 0.1
+-2.5 | 4
+12345 | null
+
+## sum
+> 합계. null 배열 · 리스트는 0, 안의 null 값은 건너뛴다.
+@import java.util.Arrays
+@import java.util.Collection
+@입력 String v
+@결과 result, varargs
+--- 메서드
+public static BigDecimal sum(BigDecimal... values) {
+    if (values == null) {
+        return BigDecimal.ZERO;
+    }
+    return sum(Arrays.asList(values));
+}
+
+public static BigDecimal sum(Collection<BigDecimal> values) {
+    BigDecimal total = BigDecimal.ZERO;
+    if (values == null) {
+        return total;
+    }
+    for (BigDecimal v : values) {
+        if (v != null) {
+            total = total.add(v);
+        }
+    }
+    return total;
+}
+--- 사용
+List<BigDecimal> list = null;
+if (v != null) {
+    list = new ArrayList<>();
+    for (String s : v.split(",", -1)) {
+        list.add(s.trim().isEmpty() ? null : new BigDecimal(s.trim()));
+    }
+}
+BigDecimal result = NumberUtil.sum(list);
+BigDecimal varargs = NumberUtil.sum(new BigDecimal("0.1"), null, new BigDecimal("0.2"));
+--- 값
+"1000,2500,300"
+"0.1,0.2,0.3"
+"1000,,-300"
+","
+""
+null
+
+## avg
+> 평균. null 값은 빼고 남은 값으로 나눈다. scale 소수 자릿수(HALF_UP). 값이 하나도 없으면 null(0 과 「값 없음」을 나눈다).
+@import java.util.Collection
+@입력 String v, int scale
+--- 메서드
+public static BigDecimal avg(Collection<BigDecimal> values, int scale) {
+    if (values == null) {
+        return null;
+    }
+    BigDecimal total = BigDecimal.ZERO;
+    int count = 0;
+    for (BigDecimal v : values) {
+        if (v != null) {
+            total = total.add(v);
+            count++;
+        }
+    }
+    return count == 0 ? null : total.divide(BigDecimal.valueOf(count), scale, RoundingMode.HALF_UP);
+}
+--- 사용
+List<BigDecimal> list = null;
+if (v != null) {
+    list = new ArrayList<>();
+    for (String s : v.split(",", -1)) {
+        list.add(s.trim().isEmpty() ? null : new BigDecimal(s.trim()));
+    }
+}
+BigDecimal result = NumberUtil.avg(list, scale);
+--- 값
+"80,90,100" | 1
+"10,20" | 0
+"1,2,2" | 2
+"100,,50" | 0
+"," | 1
+null | 1
+
+## max
+> 가장 큰 값. null 값은 건너뛰고, 모두 null 이거나 값이 없으면 null. Integer · Long · BigDecimal · String · LocalDate 처럼 Comparable 이면 다 된다.
+@입력 BigDecimal a, BigDecimal b, BigDecimal c
+@결과 result, ints
+--- 메서드
+@SafeVarargs
+public static <T extends Comparable<? super T>> T max(T... values) {
+    if (values == null) {
+        return null;
+    }
+    T best = null;
+    for (T v : values) {
+        if (v != null && (best == null || v.compareTo(best) > 0)) {
+            best = v;
+        }
+    }
+    return best;
+}
+--- 사용
+BigDecimal result = NumberUtil.max(a, b, c);
+Integer ints = NumberUtil.max(3, null, -7, 12);
+--- 값
+1 | 2 | 3
+-5 | -1 | -10
+1.50 | 1.5 | 1.4
+null | 7 | null
+null | null | null
+
+## min
+> 가장 작은 값. null 값은 건너뛰고, 모두 null 이거나 값이 없으면 null. Comparable 이면 다 된다.
+@입력 BigDecimal a, BigDecimal b, BigDecimal c
+@결과 result, dates
+--- 메서드
+@SafeVarargs
+public static <T extends Comparable<? super T>> T min(T... values) {
+    if (values == null) {
+        return null;
+    }
+    T best = null;
+    for (T v : values) {
+        if (v != null && (best == null || v.compareTo(best) < 0)) {
+            best = v;
+        }
+    }
+    return best;
+}
+--- 사용
+BigDecimal result = NumberUtil.min(a, b, c);
+LocalDate dates = NumberUtil.min(LocalDate.of(2026, 12, 20), null, LocalDate.of(2026, 1, 1));
+--- 값
+1 | 2 | 3
+-5 | -1 | -10
+null | 7 | null
+null | null | null
+
+## between
+> from 이상 to 이하이면 true(양 끝 포함). 값이 null 이면 false. from · to 가 null 이면 그쪽은 제한 없음(검색 조건 「이상만 · 이하만」).
+@입력 BigDecimal v, BigDecimal from, BigDecimal to
+--- 메서드
+public static <T extends Comparable<? super T>> boolean between(T value, T from, T to) {
+    if (value == null) {
+        return false;
+    }
+    if (from != null && value.compareTo(from) < 0) {
+        return false;
+    }
+    return to == null || value.compareTo(to) <= 0;
+}
+--- 사용
+boolean result = NumberUtil.between(v, from, to);
+--- 값
+5 | 1 | 10
+1 | 1 | 10
+10.00 | 1 | 10
+10.01 | 1 | 10
+0 | 1 | 10
+5 | null | 3
+5 | 3 | null
+null | 1 | 10
+
+## clamp
+> 값을 min ~ max 안으로 맞춘다(넘으면 끝 값). BigDecimal 판은 값이 null 이면 null, min · max 가 null 이면 그쪽 제한 없음. min 이 max 보다 크면 IllegalArgumentException.
+@입력 int v, int min, int max
+@결과 result, big
+@예외 값 있음
+--- 메서드
+public static int clamp(int value, int min, int max) {
+    if (min > max) {
+        throw new IllegalArgumentException("min(" + min + ") 이 max(" + max + ") 보다 큽니다.");
+    }
+    return Math.max(min, Math.min(max, value));
+}
+
+public static long clamp(long value, long min, long max) {
+    if (min > max) {
+        throw new IllegalArgumentException("min(" + min + ") 이 max(" + max + ") 보다 큽니다.");
+    }
+    return Math.max(min, Math.min(max, value));
+}
+
+public static BigDecimal clamp(BigDecimal value, BigDecimal min, BigDecimal max) {
+    if (min != null && max != null && min.compareTo(max) > 0) {
+        throw new IllegalArgumentException("min(" + min + ") 이 max(" + max + ") 보다 큽니다.");
+    }
+    if (value == null) {
+        return null;
+    }
+    if (min != null && value.compareTo(min) < 0) {
+        return min;
+    }
+    return max != null && value.compareTo(max) > 0 ? max : value;
+}
+--- 사용
+int result = NumberUtil.clamp(v, min, max);
+BigDecimal big = NumberUtil.clamp(BigDecimal.valueOf(v), BigDecimal.valueOf(min), null);
+--- 값
+5 | 1 | 10
+0 | 1 | 10
+11 | 1 | 10
+-2147483648 | 0 | 100
+5 | 10 | 1
+
+## isZero
+> 0 이면 true. 0.00 처럼 자릿수가 달라도 0 이면 true(equals 가 아니라 compareTo). null 은 false.
+@입력 BigDecimal v
+--- 메서드
+public static boolean isZero(BigDecimal value) {
+    return value != null && value.signum() == 0;
+}
+--- 사용
+boolean result = NumberUtil.isZero(v);
+--- 값
+0
+0.00
+-0.0
+0.001
+null
+
+## isPositive
+> 0 보다 크면 true. 0 · 음수 · null 은 false.
+@입력 BigDecimal v
+--- 메서드
+public static boolean isPositive(BigDecimal value) {
+    return value != null && value.signum() > 0;
+}
+--- 사용
+boolean result = NumberUtil.isPositive(v);
+--- 값
+0.01
+0
+-1
+null
+
+## isNegative
+> 0 보다 작으면 true. 0 · 양수 · null 은 false.
+@입력 BigDecimal v
+--- 메서드
+public static boolean isNegative(BigDecimal value) {
+    return value != null && value.signum() < 0;
+}
+--- 사용
+boolean result = NumberUtil.isNegative(v);
+--- 값
+-0.01
+0
+1
+null
+
+## nvlZero
+> null 이면 0. DB 에서 읽은 금액 · 수량 칼럼이 null 일 때 계산 전에 쓴다.
+@입력 BigDecimal v, Integer i, Long l
+@결과 result, intValue, longValue
+--- 메서드
+public static BigDecimal nvlZero(BigDecimal value) {
+    return value == null ? BigDecimal.ZERO : value;
+}
+
+public static int nvlZero(Integer value) {
+    return value == null ? 0 : value;
+}
+
+public static long nvlZero(Long value) {
+    return value == null ? 0L : value;
+}
+--- 사용
+BigDecimal result = NumberUtil.nvlZero(v);
+int intValue = NumberUtil.nvlZero(i);
+long longValue = NumberUtil.nvlZero(l);
+--- 값
+1500 | 3 | 10000000000
+null | null | null
+0.00 | 0 | -1
+
+## compare
+> 크기 비교(a < b 음수, 같으면 0, a > b 양수). null 은 가장 작은 값으로 본다(둘 다 null 이면 0). 정렬 Comparator 에도 쓴다. 1.0 과 1.00 은 0.
+@입력 BigDecimal a, BigDecimal b
+--- 메서드
+public static <T extends Comparable<? super T>> int compare(T a, T b) {
+    if (a == b) {
+        return 0;
+    }
+    if (a == null) {
+        return -1;
+    }
+    if (b == null) {
+        return 1;
+    }
+    return a.compareTo(b);
+}
+--- 사용
+int result = NumberUtil.compare(a, b);
+--- 값
+1 | 2
+2 | 1
+1.0 | 1.00
+null | 1
+1 | null
+null | null
+
+## equalsBigDecimal
+> 값이 같으면 true(자릿수 무시: 1.0 과 1.00 은 true). BigDecimal.equals 는 자릿수까지 봐서 false 가 된다. 둘 다 null 이면 true, 하나만 null 이면 false.
+@입력 BigDecimal a, BigDecimal b
+@결과 result, bigDecimalEquals
+--- 메서드
+public static boolean equalsBigDecimal(BigDecimal a, BigDecimal b) {
+    if (a == null || b == null) {
+        return a == b;
+    }
+    return a.compareTo(b) == 0;
+}
+--- 사용
+boolean result = NumberUtil.equalsBigDecimal(a, b);
+boolean bigDecimalEquals = a != null && a.equals(b);
+--- 값
+1.0 | 1.00
+0 | 0.000
+1.0 | 1.01
+null | null
+null | 0
+
+## stripZeros
+> 소수 끝의 0 을 지운 문자열(1.500 → "1.5", 2.00 → "2"). 과학 표기(1E+2)가 나오지 않게 toPlainString 으로 돌려준다. null 이면 빈 문자열.
+@입력 BigDecimal v
+@결과 result, plainStrip
+--- 메서드
+public static String stripZeros(BigDecimal value) {
+    if (value == null) {
+        return "";
+    }
+    if (value.signum() == 0) {
+        return "0";
+    }
+    return value.stripTrailingZeros().toPlainString();
+}
+--- 사용
+String result = NumberUtil.stripZeros(v);
+String plainStrip = v == null ? "" : v.stripTrailingZeros().toString();
+--- 값
+1.500
+2.00
+100
+0.000
+-0.0100
+1E+3
+null
+
+## zeroPad
+> 앞에 0 을 채운 문자열(7, 3 → "007"). 부호는 빼고 자릿수를 센다(-7, 3 → "-007"). 이미 길면 그대로.
+@입력 long v, int len
+--- 메서드
+public static String zeroPad(long value, int len) {
+    String s = Long.toString(value);
+    boolean negative = value < 0;
+    String digits = negative ? s.substring(1) : s;
+    StringBuilder out = new StringBuilder();
+    if (negative) {
+        out.append('-');
+    }
+    for (int i = digits.length(); i < len; i++) {
+        out.append('0');
+    }
+    return out.append(digits).toString();
+}
+--- 사용
+String result = NumberUtil.zeroPad(v, len);
+--- 값
+7 | 3
+123 | 3
+12345 | 3
+-7 | 3
+0 | 5
+7 | 0
+
+## toKoreanAmount
+> 금액을 만 · 억 · 조 · 경 단위로 읽기 쉽게(12345 → "1만 2,345", 150000000 → "1억 5,000만"). 0 이면 "0", 음수는 앞에 "-".
+@import java.util.Locale
+@입력 long v
+--- 메서드
+public static String toKoreanAmount(long value) {
+    String digits = Long.toString(value);
+    boolean negative = value < 0;
+    if (negative) {
+        digits = digits.substring(1);
+    }
+    StringBuilder out = new StringBuilder();
+    int groups = (digits.length() + KOREAN_GROUP_SIZE - 1) / KOREAN_GROUP_SIZE;
+    for (int g = groups - 1; g >= 0; g--) {
+        int end = digits.length() - g * KOREAN_GROUP_SIZE;
+        int part = Integer.parseInt(digits.substring(Math.max(0, end - KOREAN_GROUP_SIZE), end));
+        if (part == 0) {
+            continue;
+        }
+        if (out.length() > 0) {
+            out.append(' ');
+        }
+        out.append(String.format(Locale.KOREA, "%,d", part)).append(KOREAN_BIG_UNITS[g]);
+    }
+    if (out.length() == 0) {
+        return "0";
+    }
+    return negative ? "-" + out : out.toString();
+}
+--- 사용
+String result = NumberUtil.toKoreanAmount(v);
+--- 값
+12345
+150000000
+100000000
+1234567890
+10000
+999
+0
+-12345
+9223372036854775807
+-9223372036854775808
+
+## toKoreanNumber
+> 금액을 한글로(12345 → "일만이천삼백사십오"). 수표 · 계약서처럼 고쳐 쓰지 못하게 1 도 「일」 로 적는다(일천 · 일백 · 일십). 0 이면 "영", 음수는 앞에 "마이너스".
+@입력 long v
+--- 메서드
+private static final String[] KOREAN_DIGITS = {"영", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"};
+private static final String[] KOREAN_SMALL_UNITS = {"", "십", "백", "천"};
+
+public static String toKoreanNumber(long value) {
+    if (value == 0) {
+        return KOREAN_DIGITS[0];
+    }
+    String digits = Long.toString(value);
+    boolean negative = value < 0;
+    if (negative) {
+        digits = digits.substring(1);
+    }
+    StringBuilder out = new StringBuilder();
+    int groups = (digits.length() + KOREAN_GROUP_SIZE - 1) / KOREAN_GROUP_SIZE;
+    for (int g = groups - 1; g >= 0; g--) {
+        int end = digits.length() - g * KOREAN_GROUP_SIZE;
+        String part = digits.substring(Math.max(0, end - KOREAN_GROUP_SIZE), end);
+        StringBuilder group = new StringBuilder();
+        for (int i = 0; i < part.length(); i++) {
+            int d = part.charAt(i) - '0';
+            if (d != 0) {
+                group.append(KOREAN_DIGITS[d]).append(KOREAN_SMALL_UNITS[part.length() - 1 - i]);
+            }
+        }
+        if (group.length() > 0) {
+            out.append(group).append(KOREAN_BIG_UNITS[g]);
+        }
+    }
+    return negative ? "마이너스" + out : out.toString();
+}
+--- 사용
+String result = NumberUtil.toKoreanNumber(v);
+--- 값
+12345
+11111
+10000
+100000000
+1000010
+3000000000
+0
+-500
+9223372036854775807
+
+## toKoreanWon
+> 계약서 · 영수증 금액 표기("금 일만이천삼백사십오원정").
+@쓰는 메서드 toKoreanNumber
+@입력 long v
+--- 메서드
+public static String toKoreanWon(long value) {
+    return "금 " + toKoreanNumber(value) + "원정";
+}
+--- 사용
+String result = NumberUtil.toKoreanWon(v);
+--- 값
+12345
+1100000
+0
+
+## wonToThousand
+> 원을 천 원 단위로(천 원 미만 버림, 12,345원 → 12). 보고서 「단위: 천 원」 표에 쓴다. 음수도 0 쪽으로 버린다(-12,345 → -12).
+@입력 long v
+--- 메서드
+private static final long THOUSAND = 1000L;
+
+public static long wonToThousand(long won) {
+    return won / THOUSAND;
+}
+--- 사용
+long result = NumberUtil.wonToThousand(v);
+--- 값
+12345
+999
+1000
+-12345
+0
+
+## truncateUnit
+> 단위 미만 절사(12,345원을 10원 단위로 → 12,340). 0 쪽으로 자른다. unit 이 0 이하면 그대로.
+@입력 long v, long unit
+--- 메서드
+public static long truncateUnit(long value, long unit) {
+    if (unit <= 0) {
+        return value;
+    }
+    return value - value % unit;
+}
+--- 사용
+long result = NumberUtil.truncateUnit(v, unit);
+--- 값
+12345 | 10
+12345 | 100
+12345 | 1000
+-12345 | 10
+999 | 1000
+12345 | 0
+
+## vat
+> 공급가액의 부가세(10%, 원 미만 버림). null 이면 0.
+@입력 BigDecimal supply
+--- 메서드
+public static BigDecimal vat(BigDecimal supply) {
+    if (supply == null) {
+        return BigDecimal.ZERO;
+    }
+    return supply.multiply(VAT_RATE).setScale(0, VAT_ROUNDING);
+}
+--- 사용
+BigDecimal result = NumberUtil.vat(supply);
+--- 값
+10000
+12345
+9
+-10000
+null
+
+## supplyOfTotal
+> 부가세 포함 합계에서 공급가액 역산(합계 / 1.1, 원 미만 반올림). null 이면 0.
+@입력 BigDecimal total
+--- 메서드
+public static BigDecimal supplyOfTotal(BigDecimal total) {
+    if (total == null) {
+        return BigDecimal.ZERO;
+    }
+    return total.divide(BigDecimal.ONE.add(VAT_RATE), 0, RoundingMode.HALF_UP);
+}
+--- 사용
+BigDecimal result = NumberUtil.supplyOfTotal(total);
+--- 값
+11000
+10000
+12345
+1
+null
+
+## vatOfTotal
+> 부가세 포함 합계에서 부가세 역산(합계 - 공급가액). 공급가액 + 부가세가 늘 합계와 같다. null 이면 0.
+@쓰는 메서드 supplyOfTotal
+@입력 BigDecimal total
+@결과 result, supply
+--- 메서드
+public static BigDecimal vatOfTotal(BigDecimal total) {
+    if (total == null) {
+        return BigDecimal.ZERO;
+    }
+    return total.subtract(supplyOfTotal(total));
+}
+--- 사용
+BigDecimal result = NumberUtil.vatOfTotal(total);
+BigDecimal supply = NumberUtil.supplyOfTotal(total);
+--- 값
+11000
+10000
+12345
+null
+
+## pageCount
+> 전체 건수와 한 페이지 건수로 페이지 수(올림). 건수가 0 이하거나 페이지 크기가 0 이하면 0.
+@입력 long total, int size
+--- 메서드
+public static long pageCount(long total, int size) {
+    if (total <= 0 || size <= 0) {
+        return 0;
+    }
+    return (total - 1) / size + 1;
+}
+--- 사용
+long result = NumberUtil.pageCount(total, size);
+--- 값
+101 | 10
+100 | 10
+1 | 10
+0 | 10
+101 | 0
+9223372036854775807 | 1
+
+## randomInt
+> min 이상 max 이하 정수 하나(양 끝 포함). min 이 max 보다 크면 IllegalArgumentException.
+@import java.util.concurrent.ThreadLocalRandom
+@입력 int min, int max
+@결과 result, inRange
+@예외 값 있음
+--- 메서드
+public static int randomInt(int min, int max) {
+    if (min > max) {
+        throw new IllegalArgumentException("min(" + min + ") 이 max(" + max + ") 보다 큽니다.");
+    }
+    return (int) ThreadLocalRandom.current().nextLong(min, (long) max + 1);
+}
+--- 사용
+int result = NumberUtil.randomInt(min, max);
+boolean inRange = result >= min && result <= max;
+--- 값
+1 | 6
+100000 | 999999
+5 | 5
+-10 | 10
+0 | 2147483647
+10 | 1
+
+## parseHex
+> 16진수 문자열을 Long 으로("FF" · "0xff" · "#1E90FF"). 앞뒤 공백은 뺀다. 읽지 못하거나 long 범위를 넘으면 null.
+@입력 String v
+--- 메서드
+private static final int HEX_RADIX = 16;
+
+public static Long parseHex(String value) {
+    if (value == null) {
+        return null;
+    }
+    String s = value.trim();
+    if (s.startsWith("0x") || s.startsWith("0X")) {
+        s = s.substring(2);
+    } else if (s.startsWith("#")) {
+        s = s.substring(1);
+    }
+    try {
+        return Long.parseLong(s, HEX_RADIX);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+--- 사용
+Long result = NumberUtil.parseHex(v);
+--- 값
+"FF"
+"0xff"
+"#1E90FF"
+" 7fffffffffffffff "
+"ffffffffffffffff"
+"0x"
+"GG"
+""
+null
+
+## toHex
+> long 을 대문자 16진수로(255 → "FF"). len 보다 짧으면 앞에 0 을 채운다. 음수는 2의 보수(-1 → "FFFFFFFFFFFFFFFF").
+@입력 long v, int len
+--- 메서드
+public static String toHex(long value, int len) {
+    String hex = Long.toHexString(value).toUpperCase();
+    StringBuilder out = new StringBuilder();
+    for (int i = hex.length(); i < len; i++) {
+        out.append('0');
+    }
+    return out.append(hex).toString();
+}
+--- 사용
+String result = NumberUtil.toHex(v, len);
+--- 값
+255 | 0
+255 | 4
+0 | 2
+-1 | 0
+2026 | 8

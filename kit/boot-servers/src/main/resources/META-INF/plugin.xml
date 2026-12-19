@@ -197,6 +197,12 @@
         <action id="KingGura.ExcelBench" class="local.bootservers.excel.ExcelBenchAction" icon="AllIcons.FileTypes.Csv"/>
         <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: Java 문자열 · 숫자 작업대. 에디터에서 고른 코드가 코드 영역이 된다. 다른 메뉴에는 넣지 않는다. -->
         <action id="KingGura.TextNumBench" class="local.bootservers.textnum.TextNumBenchAction" icon="AllIcons.Nodes.Variable"/>
+        <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: Util 모음. 체크한 메서드만 담은 Util 클래스를 복사하거나 패키지에 만든다. 다른 메뉴에는 넣지 않는다. -->
+        <action id="KingGura.UtilBench" class="local.bootservers.utilbench.UtilBenchAction" icon="AllIcons.Nodes.Static"/>
+        <!-- 프로젝트 창 자바 패키지 우클릭 Moa ▸: 그 패키지에 Util 클래스를 만들게 Util 모음을 연다. -->
+        <action id="KingGura.UtilBenchInPackage" class="local.bootservers.utilbench.UtilBenchAction$InPackage" icon="AllIcons.Nodes.Static">
+            <add-to-group group-id="KG.MoaProjectPopup" anchor="last"/>
+        </action>
         <!-- 에디터 우클릭 Moa ▸ 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(DB 콘솔에서만 보임) · TS 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
         <group id="KingGura.Workbenches">
             <separator/>
@@ -208,6 +214,7 @@
             <reference ref="KingGura.SpringBench"/>
             <reference ref="KingGura.ExcelBench"/>
             <reference ref="KingGura.TextNumBench"/>
+            <reference ref="KingGura.UtilBench"/>
             <separator/>
         </group>
         <!-- 편집기 · 콘솔 우클릭 Moa ▸ 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다. 이 PC 의 AI 를 못 쓰면 숨김 -->
@@ -263,6 +270,7 @@
             <reference ref="KingGura.SpringBench"/>
             <reference ref="KingGura.ExcelBench"/>
             <reference ref="KingGura.TextNumBench"/>
+            <reference ref="KingGura.UtilBench"/>
             <separator/>
             <add-to-group group-id="KG.MoaMenu" anchor="last"/>
         </group>
