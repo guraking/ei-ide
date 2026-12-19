@@ -149,6 +149,8 @@ public final class TsBenchDialog extends DialogWrapper {
   private List<Cls> model = List.of();
   private String parseError;
   private boolean cut;
+  /** 고른 것 가운데 컨트롤러 · 서비스 · 매퍼라 뺀 클래스 이름. */
+  private List<String> beans = List.of();
   private TsGen.Output output;
   /** AI 가 채운 설명: 클래스 이름.JSON 이름 → 설명. 다시 읽어도 빈 자리에 다시 넣는다. */
   private final Map<String, String> aiComments = new HashMap<>();
@@ -344,6 +346,7 @@ public final class TsBenchDialog extends DialogWrapper {
         parseError = e.getMessage();
       }
       cut = false;
+      beans = List.of();
       render();
       return;
     }
@@ -353,6 +356,7 @@ public final class TsBenchDialog extends DialogWrapper {
     if (names.isEmpty()) {
       model = List.of();
       cut = false;
+      beans = List.of();
       render();
       return;
     }
@@ -365,6 +369,7 @@ public final class TsBenchDialog extends DialogWrapper {
           if (gen != generation) return;
           model = r.classes();
           cut = r.cut();
+          beans = r.beans();
           render();
         })
         .submit(AppExecutorUtil.getAppExecutorService())
@@ -394,9 +399,9 @@ public final class TsBenchDialog extends DialogWrapper {
       output = null;
       boolean classes = left.getSelectedIndex() == CLASSES_TAB;
       preview.setText(classes && !classNames.isEmpty()
-                      ? "// 고른 클래스에서 필드가 있는 클래스를 찾지 못했습니다(인터페이스 · 컨트롤러는 뺍니다).\n"
+                      ? "// 고른 클래스에서 필드가 있는 클래스를 찾지 못했습니다(인터페이스 · 컨트롤러 · 서비스 · 매퍼는 뺍니다).\n"
                       : "// 왼쪽에서 클래스를 고르거나, 자바 글을 붙여 넣거나, 예제를 고르세요.\n");
-      setStatus("", false);
+      setStatus(beans.isEmpty() ? "" : "DTO 가 아니라 뺀 클래스(컨트롤러 · 서비스 · 매퍼): " + names(beans), false);
       if (rows != null) compareQuietly();
       return;
     }
@@ -410,6 +415,7 @@ public final class TsBenchDialog extends DialogWrapper {
       s.append(" · 읽지 못해 any 로 둔 형식: ").append(names(output.unknown()));
       if (left.getSelectedIndex() != CLASSES_TAB) s.append(" (그 클래스도 같이 붙여 넣으세요)");
     }
+    if (!beans.isEmpty()) s.append(" · DTO 가 아니라 뺀 클래스(컨트롤러 · 서비스 · 매퍼): ").append(names(beans));
     if (cut) s.append(" · 클래스가 많아 ").append(TsRead.MAX_CLASSES).append("개까지만 읽었습니다");
     setStatus(s.toString(), false);
     if (rows != null) compareQuietly();

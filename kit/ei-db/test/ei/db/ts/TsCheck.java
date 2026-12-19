@@ -34,6 +34,36 @@ public class TsCheck {
   }
 
   public static void main(String[] args) throws Exception {
+    // 서비스 · 매퍼와 주입 필드는 빼고, 소스 주석은 첫 줄만 · 도구 주석은 빼고 쓴다
+    eq(ts("""
+        /** 품목 서비스
+         *  - 2025.03.13 [kim] 최초 생성 */
+        @Service
+        public class ItemService {
+          private final ItemMapper itemMapper;
+          @Autowired private ObjectMapper objectMapper;
+          public ItemView find() { return null; }
+        }
+        @Mapper
+        public interface ItemMapper { ItemView select(); }
+        public class ItemView {
+          /** 품목 번호
+           * @since 1.0 */
+          private String itemNo;
+          @Value("${x}") private String secret;
+          private String buildVersion; // @formatter:off
+          // @formatter:off
+          // 품목 이름
+          private String itemName;
+          private ItemMapper mapper;
+        }
+        """), """
+        export interface ItemView {
+          itemNo?: string; // 품목 번호
+          buildVersion?: string;
+          itemName?: string; // 품목 이름
+        }
+        """);
     // 기본 형식 · 주석 · 설명
     eq(ts("""
         package a.b;

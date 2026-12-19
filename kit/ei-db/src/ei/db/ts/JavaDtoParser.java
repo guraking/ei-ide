@@ -45,6 +45,8 @@ public final class JavaDtoParser {
   /** 지난 의미 있는 토막 뒤에 나온 주석들. */
   private final List<Tok> comments = new ArrayList<>();
   private final List<Cls> out = new ArrayList<>();
+  /** 스프링 부품(@Service 등)으로 붙여 넣은 클래스 이름. */
+  private final Set<String> beans = new java.util.HashSet<>();
 
   private JavaDtoParser(List<Tok> toks) { this.toks = toks; }
 
@@ -52,7 +54,18 @@ public final class JavaDtoParser {
   public static List<Cls> parse(String text) throws ParseError {
     JavaDtoParser p = new JavaDtoParser(lex(text));
     p.compilationUnit();
-    return p.out;
+    if (p.beans.isEmpty()) return p.out;
+    // 컨트롤러 · 서비스 · 매퍼는 만들지 않고, 그 형식으로 주입받는 필드도 뺀다.
+    List<Cls> r = new ArrayList<>();
+    for (Cls c : p.out) {
+      if (p.beans.contains(c.name())) continue;
+      List<Field> fields = new ArrayList<>();
+      for (Field f : c.fields()) {
+        if (!(f.type().kind() == Kind.CLASS && p.beans.contains(f.type().simple()))) fields.add(f);
+      }
+      r.add(new Cls(c.key(), c.name(), c.typeParams(), c.parent(), fields, c.comment(), c.isEnum(), c.enumValues(), c.root()));
+    }
+    return r;
   }
 
   // ---- 글자 → 토막 ----
@@ -434,6 +447,7 @@ public final class JavaDtoParser {
     List<String> params = at("<") ? typeParams() : List.of();
     String classComment = TsModel.comment(anns, comment);
     String naming = TsModel.naming(anns);
+    if (TsModel.bean(anns)) beans.add(name);
     if (kw.equals("interface")) {
       while (!at("{")) next();
       skipGroup();

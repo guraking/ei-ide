@@ -413,7 +413,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <div class="card"><h4>메뉴까지 쉬운 한국어</h4><p>한국어를 고르면 메뉴 · 단추 · 알림 · 대화 상자 글이 모두 한국어로 나옵니다. 번역체(「~에 대한」 「~을(를)」)를 걷어 낸 우리 번역이 공식 팩 위에 덮입니다(기준: kit\ko\용어집.md, 아직 자주 보는 묶음부터). 이 설명서는 메뉴 이름을 영어로 적었습니다.</p><span class="was">메뉴는 영어, 안내만 한국어(어색한 팩 번역)</span></div>
       <div class="card"><h4>이클립스 단축키 · 메뉴</h4><p>File · Edit · Source · Refactor · Navigate · Search · Project · Run · Git · Window · Help</p><span class="was">Windows 단축키, View · Code · Build · Tools</span></div>
       <div class="card"><h4>저장하면 자동 빌드</h4><p>자바 import 정리, 바뀐 줄만 서식. Gradle 빌드 · 실행도 IDE 가 직접.</p><span class="was">끔, Gradle 에 위임</span></div>
-      <div class="card"><h4>한글 폭이 맞는 폰트</h4><p>Moa Mono 내장(JetBrains Mono + Pretendard 한글 + Noto Sans CJK 한자 · 일본어). 에디터와 메뉴 · 창 글자를 모두 이 폰트로 씁니다.</p><span class="was">JetBrains Mono, 한글 폭 어긋남</span></div>
+      <div class="card"><h4>한글 폭이 맞는 폰트</h4><p>Moa Mono 내장(JetBrains Mono + Pretendard 한글 + Noto Sans CJK 한자 · 일본어). 에디터 · 콘솔 · 코드 칸은 이 폰트로, 메뉴 · 창 글자는 IntelliJ 기본 폰트로 씁니다.</p><span class="was">JetBrains Mono, 한글 폭 어긋남</span></div>
       <div class="card"><h4>실행 설정 창</h4><p>VM 옵션 칸이 처음부터 보입니다.</p><span class="was">「Modify options」로 꺼내야 함</span></div>
       <div class="card"><h4>프론트 파일 색</h4><p>JS · JSX · TS · TSX · HTML · CSS · SCSS · LESS · JSON · Vue · Svelte · Astro</p><span class="was">Vue · Svelte · Astro 없음</span></div>
       <div class="card"><h4>형상 관리</h4><p>Git · GitHub · GitLab · SVN. IDE 파일(<code>*.iml</code> · <code>.idea/</code> · <code>.project</code> · <code>.classpath</code> · <code>.settings/</code>)은 체인지리스트에 안 뜸. 커밋 전 코드 분석 · TODO 검사 끔.</p><span class="was">SVN 없음, 커밋 전 검사 켬</span></div>
@@ -2227,11 +2227,11 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
     </div>
 
     <h3 id="valbench">입력 검증 작업대 · Moa → 작업대 · 에디터 우클릭 Moa ▸ 작업대 ▸</h3>
-    <p class="lead">실무에서 쓰는 입력 검증 조건 152개(필수 · 길이 · 바이트 · 숫자 · 날짜 · 형식 · 고르기 · 다른 칸 비교 · 파일 · 그리드 저장)를 골라 시험 값으로 바로 돌려 보고, 만든 코드를 복사해 씁니다. 코드는 Vue · React · JSP · 그냥 자바스크립트 어디서나 쓰는 함수 모양입니다(조건마다 <code>(값, 폼) =&gt; true | 안내 문구</code>, 묶어 돌리는 <code>check</code> · <code>validate</code>). 설치본에 든 Node.js 로 돌립니다. 에디터에서 글을 골라 열면 그 글이 첫 시험 값이 됩니다.</p>
+    <p class="lead">실무에서 쓰는 입력 검증 조건 152개(필수 · 길이 · 바이트 · 숫자 · 날짜 · 형식 · 고르기 · 다른 칸 비교 · 파일 · 그리드 저장)를 골라 시험 값으로 바로 돌려 보고, 만든 코드를 복사해 씁니다. 코드는 Vue · React · JSP · 그냥 자바스크립트 어디서나 쓰는 칸 하나짜리 함수입니다(<code>validate칸이름(v, form)</code>, 고른 조건마다 <code>if</code> 한 줄, 걸리면 안내 문구 · 모두 통과하면 <code>true</code>). 설치본에 든 Node.js 로 돌립니다. 에디터에서 글을 골라 열면 그 글이 첫 시험 값이 됩니다.</p>
     <div class="cards two">
       <div class="card"><h4>왼쪽: 조건 · 실무 예제 · AI</h4><p><b>조건</b>: 찾아서 고르면 설명이 나오고, 두 번 누르면 가운데 표에 더해집니다. <b>실무 예제</b> 116개: 품번 · 도면번호 · 납기 · 사업자번호 · 첨부 · 결재 의견 · 그리드 저장처럼 칸 하나에 거는 조건 묶음을 고르면 칸 이름 · 조건 · 시험 값이 한 번에 채워집니다. <b>AI</b>(이 PC 의 AI 를 쓸 수 있을 때만 보임): 말로 적으면 조건 목록에서만 골라 표를 채우고, 「시험 값 더 만들기」 로 경계 값을 더합니다.</p></div>
       <div class="card"><h4>가운데: 고른 조건 · 시험 값</h4><p>위 표에서 조건마다 인자와 안내 문구(비우면 기본)를 고치고 순서를 바꿉니다. 아래 표에 시험 값과 기대(통과 · 막힘)를 적으면 바꿀 때마다 바로 돌려 결과와 안내 문구를 보이고, 기대와 다르면 빨갛게 표시합니다. <code>=</code> 로 시작하면 자바스크립트 식(<code>=null</code> · <code>=[1, 2]</code>)입니다. 다른 칸과 견주는 조건은 「다른 칸 값」 에 JSON 으로 적습니다.</p></div>
-      <div class="card"><h4>오른쪽: 만든 코드</h4><p>쓰인 도움 함수 · 조건만 넣은 코드, 칸 규칙 배열, <code>check</code> · <code>validate</code>. 「복사」 로 붙여 씁니다.</p></div>
+      <div class="card"><h4>오른쪽: 만든 코드</h4><p>가운데 표에서 고른 조건만 <code>if</code> 줄로 나옵니다. 인자 · 안내 문구는 줄 안에 바로 들어가고, 날짜 · 숫자 읽기 같은 도움 함수는 쓸 때만 함수 안에 들어갑니다. 「복사」 로 붙여 씁니다.</p></div>
       <div class="card"><h4>단추</h4><p>되돌리기(조건 더하기 · 예제 · AI 로 바꾸기 전으로) · 닫기. 칸 사이 분할선과 표 칸 폭은 끌어 바꾸면 기억합니다.</p></div>
     </div>
 
