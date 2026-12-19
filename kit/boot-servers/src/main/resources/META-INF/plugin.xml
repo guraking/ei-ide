@@ -189,10 +189,13 @@
         <action id="KingGura.JsBench" class="local.bootservers.web.JsBenchAction" icon="AllIcons.Actions.Execute">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+        <!-- 입력 검증 작업대: Moa ▸ 작업대(주 메뉴 · 편집기 우클릭)에만 둔다. 편집기에서 고른 글이 첫 시험 값이 된다. -->
+        <action id="KingGura.ValidationBench" class="local.bootservers.web.ValidationBenchAction" icon="AllIcons.Actions.Checked"/>
         <!-- 편집기 우클릭 Moa ▸ 「작업대」: 작업대를 한곳에 모은다. 쿼리 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다(DB 콘솔에서만 보임). -->
         <group id="KingGura.Workbenches" popup="true" icon="AllIcons.Nodes.Toolbox">
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
+            <reference ref="KingGura.ValidationBench"/>
         </group>
         <!-- 편집기 · 콘솔 우클릭 Moa ▸ 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다. 이 PC 의 AI 를 못 쓰면 숨김 -->
         <group id="KingGura.AiEditor" class="local.bootservers.ai.AiActions$Group" popup="true" icon="AllIcons.Toolwindows.ToolWindowAskAI">
@@ -240,6 +243,7 @@
         <group id="BootServers.MoaWorkbenches" popup="true">
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
+            <reference ref="KingGura.ValidationBench"/>
             <add-to-group group-id="KG.MoaMenu" anchor="last"/>
         </group>
         <group id="BootServers.MoaText" popup="true">

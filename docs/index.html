@@ -442,7 +442,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <tr><td>데이터베이스</td><td>데이터베이스 창 · 결과 창 · 코드 흐름 창 · AI 대화 창 · 쿼리 작업대… · 고치기 전 백업 보기… · 바꾼 것 다시 시험… · 느린 곳 찾기 · 호출 흐름 보기 · 바꾸면 영향 보기 · 고치기 전 백업 설정… (<a href="#db">데이터베이스</a>)</td></tr>
       <tr><td>코드 만들기</td><td>계층 코드 만들기… · 호출 코드 복사 · 동적 조건 만들기… · 페이징 쿼리 만들기 · SELECT 로 resultMap 만들기 · MyBatis 태그 넣기 ▸ · 문자열 SQL 정리… · 칼럼 이름 바꾸기… · DB 바뀐 것 코드에 맞추기… · 기능 묶음 만들기… · 기능 묶음 만들기 (만도)… · JSON 으로 DTO 만들기… · 입력 검증 넣기… · Enum 맞추기 · 주석 만들기 · Swagger 주석 만들기 · 요청 파라미터를 DTO 로 묶기… · 주석 만들기 설정… (<a href="#mybatis">MyBatis</a> · <a href="#code">코드 도구</a>)</td></tr>
       <tr><td>Git · SVN</td><td>워크스페이스 동기화 · Git Log 창 · 브랜치 머지… · Merge Request 만들기… · 브랜치 바꾸기… · Git 로그인 설정… · 동기화 창 설정… · 커밋 문구 이름표 설정… (<a href="#sync">Git · SVN</a>)</td></tr>
-      <tr><td>작업대</td><td>쿼리 작업대… · 정규식 작업대… · 자바스크립트 작업대…</td></tr>
+      <tr><td>작업대</td><td>쿼리 작업대… · 정규식 작업대… · 자바스크립트 작업대… · 입력 검증 작업대…</td></tr>
       <tr><td>글자 · AI</td><td>카멜 · 파스칼 · 스네이크 · 대문자 스네이크 · AI 설명 · 고치기 · 물어보기…</td></tr>
     </table>
     <p>편집기 자리에 맞아야 쓰는 항목(매퍼 문장 위 · 컨트롤러 메서드 위 등)은 편집기에 커서를 두고 Moa 메뉴를 열면 보입니다.</p>
@@ -460,7 +460,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <tr><td>Git → Synchronize Workspace (맨 위)</td><td>Synchronize 창 열기 (<a href="#sync">Git · SVN</a>)</td></tr>
       <tr><td>Git → Merge Branches… (그 아래)</td><td>develop · main 같은 서버 브랜치를 내 개인 브랜치에 머지, 머지 전 미리 보기 (<a href="#sync">Git · SVN</a>)</td></tr>
       <tr><td>Search → Regex Workbench…</td><td>정규식 만들기 · 테스트 (<a href="#regex">코드 도구</a>)</td></tr>
-      <tr><td>Moa → 작업대 → 쿼리 작업대… · 자바스크립트 작업대…</td><td>고르기만으로 쿼리 만들기 · 자바스크립트 예제 돌려 보기 (<a href="#db">데이터베이스</a> · <a href="#code">코드 도구</a>)</td></tr>
+      <tr><td>Moa → 작업대 → 쿼리 작업대… · 자바스크립트 작업대… · 입력 검증 작업대…</td><td>고르기만으로 쿼리 만들기 · 자바스크립트 예제 돌려 보기 · 입력 검증 코드 만들기 (<a href="#db">데이터베이스</a> · <a href="#code">코드 도구</a>)</td></tr>
       <tr><td>Moa → 데이터베이스 → 고치기 전 백업 보기…</td><td>UPDATE · DELETE 전에 남긴 백업으로 되살리기 (<a href="#backup">데이터베이스</a>)</td></tr>
       <tr><td>Window → Show View</td><td>아래 「툴 윈도우」 테이블의 창을 다시 열기</td></tr>
     </table>
@@ -2205,6 +2205,16 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
       <div class="card"><h4>가운데: 코드 · 입력 데이터</h4><p>코드 칸은 색칠 · 줄 번호가 있고 Ctrl+Enter 로 돌립니다. 입력 데이터 칸에 JSON 이나 엑셀에서 복사한 테이블(첫 줄이 칸 이름)를 붙이면 코드에서 <code>data</code> 로 씁니다. 「바꾸기…」: 엑셀 테이블 → JSON 배열, 칸 이름 USER_NM → userNm, JSON 줄 맞추기, JSON → TypeScript 타입, JSON → Vue <code>defineProps</code>.</p></div>
       <div class="card"><h4>오른쪽: 결과</h4><p>「출력」 에 <code>console.log</code> 와 마지막 값, 「테이블」 에 <code>console.table</code> 이나 배열 결과가 나옵니다. 오류는 줄 번호와 함께 보이고, <code>document</code> · <code>window</code> 같은 화면 전용 이름이면 그렇다고 알려 줍니다. 5초가 넘거나 출력이 너무 많으면 멈춥니다. 「멈추기」 로 언제든 끊습니다.</p></div>
       <div class="card"><h4>단추</h4><p>실행 · 멈추기 · 코드 복사 · 출력 복사 · 되돌리기(예제 · 바꾸기 전으로). 에디터에서 열었으면 「에디터에 넣기」 가 연 자리(고른 글)를 지금 코드로 바꿉니다. 칸 사이 분할선은 끌어 바꾸고 비율을 기억합니다. 언어(JavaScript · TypeScript)도 기억합니다.</p></div>
+    </div>
+
+
+    <h3 id="valbench">입력 검증 작업대 · Moa → 작업대 · 에디터 우클릭 Moa ▸ 작업대 ▸</h3>
+    <p class="lead">실무에서 쓰는 입력 검증 조건 152개(필수 · 길이 · 바이트 · 숫자 · 날짜 · 형식 · 고르기 · 다른 칸 비교 · 파일 · 그리드 저장)를 골라 시험 값으로 바로 돌려 보고, 만든 코드를 복사해 씁니다. 코드는 Vue · React · JSP · 그냥 자바스크립트 어디서나 쓰는 함수 모양입니다(조건마다 <code>(값, 폼) =&gt; true | 안내 문구</code>, 묶어 돌리는 <code>check</code> · <code>validate</code>). 설치본에 든 Node.js 로 돌립니다. 에디터에서 글을 골라 열면 그 글이 첫 시험 값이 됩니다.</p>
+    <div class="cards two">
+      <div class="card"><h4>왼쪽: 조건 · 실무 예제 · AI</h4><p><b>조건</b>: 찾아서 고르면 설명이 나오고, 두 번 누르면 가운데 표에 더해집니다. <b>실무 예제</b> 116개: 품번 · 도면번호 · 납기 · 사업자번호 · 첨부 · 결재 의견 · 그리드 저장처럼 칸 하나에 거는 조건 묶음을 고르면 칸 이름 · 조건 · 시험 값이 한 번에 채워집니다. <b>AI</b>(이 PC 의 AI 를 쓸 수 있을 때만 보임): 말로 적으면 조건 목록에서만 골라 표를 채우고, 「시험 값 더 만들기」 로 경계 값을 더합니다.</p></div>
+      <div class="card"><h4>가운데: 고른 조건 · 시험 값</h4><p>위 표에서 조건마다 인자와 안내 문구(비우면 기본)를 고치고 순서를 바꿉니다. 아래 표에 시험 값과 기대(통과 · 막힘)를 적으면 바꿀 때마다 바로 돌려 결과와 안내 문구를 보이고, 기대와 다르면 빨갛게 표시합니다. <code>=</code> 로 시작하면 자바스크립트 식(<code>=null</code> · <code>=[1, 2]</code>)입니다. 다른 칸과 견주는 조건은 「다른 칸 값」 에 JSON 으로 적습니다.</p></div>
+      <div class="card"><h4>오른쪽: 만든 코드</h4><p>쓰인 도움 함수 · 조건만 넣은 코드, 칸 규칙 배열, <code>check</code> · <code>validate</code>. 「복사」 로 붙여 씁니다.</p></div>
+      <div class="card"><h4>단추</h4><p>되돌리기(조건 더하기 · 예제 · AI 로 바꾸기 전으로) · 닫기. 칸 사이 분할선과 표 칸 폭은 끌어 바꾸면 기억합니다.</p></div>
     </div>
 
 
