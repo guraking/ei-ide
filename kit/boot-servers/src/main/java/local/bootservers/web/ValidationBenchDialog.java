@@ -42,6 +42,7 @@ import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
+import com.intellij.util.ui.WrapLayout;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -150,7 +151,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
     private final JBTextArea ruleDescription = description();
     private final JBTextArea presetDescription = description();
     private final JBTextArea aiWant = new JBTextArea(AI_ROWS, 0);
-    private final JBLabel aiStatus = new JBLabel();
+    private final JBTextArea aiStatus = description();
     private final JBLabel status = new JBLabel();
     private final JButton nodeButton = new JButton(BootServersBundle.message("js.node.download"));
     private final Deque<State> undo = new ArrayDeque<>();
@@ -241,7 +242,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
             setStatus(BootServersBundle.message("js.copied.code"), false);
         });
         OnePixelSplitter center = splitter(false, CENTER_SPLIT, "centerSplit", tables,
-                column(label(BootServersBundle.message("val.code")), copy, codePanel()));
+                column(label(BootServersBundle.message("val.code"), "val.code.tip"), copy, codePanel()));
         OnePixelSplitter main = splitter(false, LEFT_SPLIT, "leftSplit", column(left.buttons, null, left.cards), center);
 
         JPanel root = new JPanel(new BorderLayout()) {
@@ -368,22 +369,27 @@ public final class ValidationBenchDialog extends DialogWrapper {
         make.addActionListener(e -> aiRules());
         JButton samples = new JButton(BootServersBundle.message("val.ai.samples"));
         samples.addActionListener(e -> aiSamples());
-        JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        JPanel buttonRow = new JPanel(new WrapLayout(FlowLayout.LEFT, 0, JBUI.scale(PADDING / 2)));
         buttonRow.add(make);
         buttonRow.add(javax.swing.Box.createHorizontalStrut(JBUI.scale(PADDING)));
         buttonRow.add(samples);
+        aiStatus.setBorder(JBUI.Borders.empty(PADDING / 2, 0));
         JBTextArea hint = description();
         hint.setBorder(JBUI.Borders.empty());
         hint.setForeground(UIUtil.getContextHelpForeground());
         hint.setText(BootServersBundle.message("val.ai.hint"));
-        JPanel body = FormBuilder.createFormBuilder()
+        JPanel want = FormBuilder.createFormBuilder()
                 .addLabeledComponent(BootServersBundle.message("val.ai.want"), new JBScrollPane(aiWant), true)
-                .addComponent(buttonRow)
-                .addComponent(aiStatus)
-                .addComponent(hint)
                 .getPanel();
+        JPanel notes = new JPanel(new BorderLayout());
+        notes.add(aiStatus, BorderLayout.NORTH);
+        notes.add(hint, BorderLayout.CENTER);
+        JPanel lower = new JPanel(new BorderLayout());
+        lower.add(buttonRow, BorderLayout.NORTH);
+        lower.add(notes, BorderLayout.CENTER);
         JPanel panel = new JPanel(new BorderLayout());
-        panel.add(body, BorderLayout.NORTH);
+        panel.add(want, BorderLayout.NORTH);
+        panel.add(lower, BorderLayout.CENTER);
         panel.setBorder(JBUI.Borders.empty(PADDING));
         return panel;
     }
@@ -482,7 +488,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
         JPanel body = new JPanel(new BorderLayout());
         body.add(fieldRow, BorderLayout.NORTH);
         body.add(ScrollPaneFactory.createScrollPane(callTable, true), BorderLayout.CENTER);
-        return column(label(BootServersBundle.message("val.calls")), buttons, body);
+        return column(label(BootServersBundle.message("val.calls"), "val.calls.tip"), buttons, body);
     }
 
     private JComponent valuePanel() {
@@ -566,7 +572,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
         body.add(formRow, BorderLayout.NORTH);
         body.add(ScrollPaneFactory.createScrollPane(valueTable, true), BorderLayout.CENTER);
         body.add(foot, BorderLayout.SOUTH);
-        return column(label(BootServersBundle.message("val.values")), buttonRow(add, remove), body);
+        return column(label(BootServersBundle.message("val.values"), "val.values.tip"), buttonRow(add, remove), body);
     }
 
     private JComponent codePanel() {
@@ -923,6 +929,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
         status.setForeground(bad ? ERROR_COLOR : SUCCESS_COLOR);
         String text = BootServersBundle.message("val.status.summary", pass, fail, differs, errors);
         status.setText(badField ? text + "  " + BootServersBundle.message("val.field.bad", ValidationCatalog.DEFAULT_FIELD) : text);
+        status.setToolTipText(status.getText());
     }
 
     private static String firstLine(String text) {
@@ -1017,12 +1024,13 @@ public final class ValidationBenchDialog extends DialogWrapper {
     private void setStatus(String text, boolean error) {
         status.setForeground(error ? ERROR_COLOR : UIUtil.getContextHelpForeground());
         status.setText(text);
+        status.setToolTipText(text);
     }
 
     /** 칸 하나: 머리줄(왼쪽 west, 오른쪽 east) 아래 밑줄 한 줄, 그 아래 본문. 자바스크립트 작업대와 같은 모양. */
     private static JComponent column(JComponent west, @Nullable JComponent east, JComponent body) {
         JPanel head = new JPanel(new BorderLayout(JBUI.scale(PADDING), 0));
-        head.add(west, BorderLayout.WEST);
+        head.add(west, BorderLayout.CENTER);
         if (east != null) {
             head.add(east, BorderLayout.EAST);
         }
@@ -1041,9 +1049,11 @@ public final class ValidationBenchDialog extends DialogWrapper {
         return row;
     }
 
-    private static JBLabel label(String text) {
+    /** 머리줄 글. 좁으면 … 로 잘리니 tipKey 의 설명을 마우스를 올리면 보인다. */
+    private static JBLabel label(String text, String tipKey) {
         JBLabel label = new JBLabel(text);
         label.setForeground(UIUtil.getContextHelpForeground());
+        label.setToolTipText(BootServersBundle.message(tipKey));
         return label;
     }
 
@@ -1154,7 +1164,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
                 row.add(radios.get(i), c);
             }
             buttons.removeAll();
-            buttons.add(row, BorderLayout.CENTER);
+            buttons.add(row, BorderLayout.WEST);
         }
     }
 }
