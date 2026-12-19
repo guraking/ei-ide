@@ -191,6 +191,8 @@
         <action id="KingGura.LambdaBench" class="local.bootservers.lambda.LambdaBenchAction" icon="AllIcons.Nodes.Lambda"/>
         <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: Cron 작업대. 커서가 @Scheduled · cron 프로퍼티 줄에 있으면 그 cron 값을 담아 연다. 다른 메뉴에는 넣지 않는다. -->
         <action id="KingGura.CronBench" class="local.bootservers.cron.CronBenchAction" icon="AllIcons.Vcs.History"/>
+        <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: Spring 어노테이션 작업대. 커서 아래 어노테이션(또는 고른 짧은 글)로 찾은 채 연다. 다른 메뉴에는 넣지 않는다. -->
+        <action id="KingGura.SpringBench" class="local.bootservers.spring.SpringBenchAction" icon="AllIcons.Nodes.Annotationtype"/>
         <!-- 에디터 우클릭 Moa ▸ 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(DB 콘솔에서만 보임) · TS 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
         <group id="KingGura.Workbenches">
             <separator/>
@@ -199,6 +201,7 @@
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.LambdaBench"/>
             <reference ref="KingGura.CronBench"/>
+            <reference ref="KingGura.SpringBench"/>
             <separator/>
         </group>
         <!-- 편집기 · 콘솔 우클릭 Moa ▸ 「AI」: 고른 코드 · 로그를 프롬프트 파일로 만들어 터미널 새 탭에서 Claude Code 를 시작한다. 이 PC 의 AI 를 못 쓰면 숨김 -->
@@ -251,6 +254,7 @@
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.LambdaBench"/>
             <reference ref="KingGura.CronBench"/>
+            <reference ref="KingGura.SpringBench"/>
             <separator/>
             <add-to-group group-id="KG.MoaMenu" anchor="last"/>
         </group>
