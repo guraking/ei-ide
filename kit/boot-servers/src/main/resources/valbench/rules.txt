@@ -1,21 +1,9 @@
 ## @도움 함수
-### msg
-// 안내 문구의 {0} · {1} 자리에 값을 넣는다
-const msg = (text, ...args) => String(text).replace(/\{(\d+)\}/g, (all, i) => (Number(i) < args.length ? String(args[i]) : all));
-
-### isEmpty
-// 빈 값: null · undefined · 공백만 있는 글 · 빈 배열
-const isEmpty = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
-
-### text
-// 값을 글로(null · undefined 는 빈 글)
-const text = (v) => (v === null || v === undefined ? '' : String(v));
-
 ### toNumber
 // 숫자 글(쉼표 · 앞뒤 공백 허용)을 숫자로. 숫자가 아니면 NaN
 const toNumber = (v) => {
   if (typeof v === 'number') return v;
-  const s = text(v).replace(/,/g, '').trim();
+  const s = String(v ?? '').replace(/,/g, '').trim();
   return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN;
 };
 
@@ -23,7 +11,7 @@ const toNumber = (v) => {
 // 날짜 글(2026-12-19 · 20261219 · 2026.12.19 · 2026/12/19)이나 Date 를 그날 0시 Date 로. 없는 날짜(2026-02-30)는 null
 const toDate = (v) => {
   if (v instanceof Date) return isNaN(v) ? null : new Date(v.getFullYear(), v.getMonth(), v.getDate());
-  const m = /^(\d{4})([-./]?)(\d{2})\2(\d{2})/.exec(text(v).trim());
+  const m = /^(\d{4})([-./]?)(\d{2})\2(\d{2})/.exec(String(v ?? '').trim());
   if (!m) return null;
   const d = new Date(Number(m[1]), Number(m[3]) - 1, Number(m[4]));
   return d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[3]) - 1 && d.getDate() === Number(m[4]) ? d : null;
@@ -33,7 +21,7 @@ const toDate = (v) => {
 // 날짜 시간 글(2026-12-19 09:30 · 2026-12-19T09:30:15)을 Date 로. 형식이 틀리거나 없는 시각이면 null
 const toDateTime = (v) => {
   if (v instanceof Date) return isNaN(v) ? null : v;
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text(v).trim());
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(v ?? '').trim());
   if (!m) return null;
   const [y, mo, d, h, mi, s] = [m[1], m[2], m[3], m[4], m[5], m[6] || '0'].map(Number);
   const t = new Date(y, mo - 1, d, h, mi, s);
@@ -58,14 +46,12 @@ const toFiles = (v) => {
 // 표 줄 중 삭제 표시(_state 'D')하지 않은 줄
 const liveRows = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && r._state !== 'D');
 
-### byteLength
-// UTF-8 바이트 수(한글 1자 3바이트)
-const byteLength = (v) => new TextEncoder().encode(text(v)).length;
-
 ## 필수
 ### required | 필수 (글 · 숫자 · 고른 값)
 > 빈 값, 공백만 넣은 값, 빈 배열을 막습니다. 숫자 0 과 글 "0" 은 값으로 봅니다.
-const required = (message = '필수 항목입니다.') => (v) => !isEmpty(v) || message;
+@매개 (message = '필수 항목입니다.')
+@검사
+if (str === '') return $안내;
 @시험
 통과 | 52910-P2000
 통과 | 0
@@ -78,7 +64,10 @@ const required = (message = '필수 항목입니다.') => (v) => !isEmpty(v) || 
 ### requiredItem | 필수 (항목 이름을 넣은 안내)
 > 「품명 항목을 입력해 주세요.」처럼 항목 이름을 안내에 넣습니다.
 @인자 '품명'
-const requiredItem = (label, message = '{0} 항목을 입력해 주세요.') => (v) => !isEmpty(v) || msg(message, label);
+@매개 (label, message = '{0} 항목을 입력해 주세요.')
+@안내값 $label
+@검사
+if (str === '') return $안내;
 @시험
 통과 | 브라켓 어셈블리
 실패 |
@@ -87,8 +76,10 @@ const requiredItem = (label, message = '{0} 항목을 입력해 주세요.') => 
 ### requiredSelect | 필수 선택 (콤보 · 공통코드)
 > 콤보에서 아무것도 고르지 않았거나 「선택」 · 「전체」 같은 안내 줄을 고른 채면 막습니다. 안내 줄 값은 인자로 바꿉니다.
 @인자 '품목 구분', ['', 'ALL', 'SELECT']
-const requiredSelect = (label, blankCodes = [''], message = '{0} 항목을 선택해 주세요.') => (v) =>
-  (!isEmpty(v) && !blankCodes.includes(text(v).trim())) || msg(message, label);
+@매개 (label, blankCodes = [''], message = '{0} 항목을 선택해 주세요.')
+@안내값 $label
+@검사
+if (str === '' || $blankCodes.includes(str)) return $안내;
 @시험
 통과 | PT01
 실패 |
@@ -98,8 +89,10 @@ const requiredSelect = (label, blankCodes = [''], message = '{0} 항목을 선�
 ### requiredList | 필수 목록 (다중 선택 · 담당자 · 결재선)
 > 배열에 하나 이상 들어 있어야 합니다. 배열이 아닌 한 값도 받습니다.
 @인자 '담당자'
-const requiredList = (label, message = '{0}을(를) 한 명 이상 지정해 주세요.') => (v) =>
-  (Array.isArray(v) ? v.filter((x) => !isEmpty(x)).length > 0 : !isEmpty(v)) || msg(message, label);
+@매개 (label, message = '{0}을(를) 한 명 이상 지정해 주세요.')
+@안내값 $label
+@검사
+if (!(Array.isArray(v) ? v.some((x) => String(x ?? '').trim() !== '') : str !== '')) return $안내;
 @시험
 통과 | =['E1001']
 통과 | E1001
@@ -108,7 +101,9 @@ const requiredList = (label, message = '{0}을(를) 한 명 이상 지정해 주
 
 ### requiredChecked | 체크해야 함 (동의 · 확인)
 > 체크 칸 값이 true · 'Y' · 1 이어야 합니다. 「개인정보 수집에 동의」 같은 칸.
-const requiredChecked = (message = '내용을 확인하고 체크해 주세요.') => (v) => v === true || v === 'Y' || v === 1 || v === '1' || message;
+@매개 (message = '내용을 확인하고 체크해 주세요.')
+@검사
+if (![true, 'Y', 1, '1'].includes(v)) return $안내;
 @시험
 통과 | =true
 통과 | Y
@@ -119,7 +114,10 @@ const requiredChecked = (message = '내용을 확인하고 체크해 주세요.'
 ### requiredFile | 첨부 필수
 > 첨부가 하나 이상 있어야 합니다. 삭제 표시(_state 'D')한 파일은 세지 않습니다.
 @인자 '도면'
-const requiredFile = (label, message = '{0} 파일을 첨부해 주세요.') => (v) => toFiles(v).length > 0 || msg(message, label);
+@매개 (label, message = '{0} 파일을 첨부해 주세요.')
+@안내값 $label
+@검사
+if (toFiles(v).length === 0) return $안내;
 @시험
 통과 | =[{ name: 'drawing.pdf', size: 1024 }]
 실패 | =[]
@@ -128,11 +126,9 @@ const requiredFile = (label, message = '{0} 파일을 첨부해 주세요.') => 
 
 ### requiredEditor | 본문 필수 (웹 에디터 HTML)
 > 에디터가 빈 본문으로 내보내는 <p><br></p> · &nbsp; 만 있는 값을 빈 값으로 봅니다. 그림만 넣은 본문은 통과.
-const requiredEditor = (message = '내용을 입력해 주세요.') => (v) => {
-  const html = text(v);
-  if (/<(img|table|iframe|video)\b/i.test(html)) return true;
-  return html.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0/g, ' ').trim() !== '' || message;
-};
+@매개 (message = '내용을 입력해 주세요.')
+@검사
+if (!/<(img|table|iframe|video)\b/i.test(raw) && raw.replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0/g, ' ').trim() === '') return $안내;
 @시험
 통과 | <p>시험 결과 첨부합니다.</p>
 통과 | <p><img src="a.png"></p>
@@ -143,10 +139,10 @@ const requiredEditor = (message = '내용을 입력해 주세요.') => (v) => {
 ### requiredNonZero | 숫자 필수 (0 안 됨)
 > 수량 · 금액처럼 0 이면 넣지 않은 것으로 보는 칸.
 @인자 '수량'
-const requiredNonZero = (label, message = '{0}을(를) 입력해 주세요.') => (v) => {
-  const n = toNumber(v);
-  return (!isNaN(n) && n !== 0) || msg(message, label);
-};
+@매개 (label, message = '{0}을(를) 입력해 주세요.')
+@안내값 $label
+@검사
+if (isNaN(num) || num === 0) return $안내;
 @시험
 통과 | 10
 통과 | =3
@@ -157,9 +153,11 @@ const requiredNonZero = (label, message = '{0}을(를) 입력해 주세요.') =>
 ### requiredIf | 조건부 필수 (다른 칸이 특정 값일 때)
 > 결재 「반려」면 반려 사유 필수처럼, 다른 칸 값이 목록 안에 있을 때만 필수입니다.
 @인자 'apprStatus', ['REJECT'], '반려 사유'
-const requiredIf = (field, values, label, message = '{0} 항목을 입력해 주세요.') => (v, form = {}) =>
-  !values.includes(form[field]) || !isEmpty(v) || msg(message, label);
+@매개 (field, values, label, message = '{0} 항목을 입력해 주세요.')
 @폼 {"apprStatus": "REJECT"}
+@안내값 $label
+@검사
+if ($values.includes(form[$field]) && str === '') return $안내;
 @시험
 통과 | 사양 변경으로 재검토 필요
 실패 |
@@ -168,9 +166,11 @@ const requiredIf = (field, values, label, message = '{0} 항목을 입력해 주
 ### requiredIfNot | 조건부 필수 (다른 칸이 특정 값이 아닐 때)
 > 「해당 없음」을 고르지 않았으면 내용 필수처럼, 다른 칸 값이 목록에 없을 때 필수입니다.
 @인자 'applyYn', ['N'], '적용 내용'
-const requiredIfNot = (field, values, label, message = '{0} 항목을 입력해 주세요.') => (v, form = {}) =>
-  values.includes(form[field]) || !isEmpty(v) || msg(message, label);
+@매개 (field, values, label, message = '{0} 항목을 입력해 주세요.')
 @폼 {"applyYn": "Y"}
+@안내값 $label
+@검사
+if (!$values.includes(form[$field]) && str === '') return $안내;
 @시험
 통과 | 도금 사양 변경
 실패 |
@@ -178,9 +178,11 @@ const requiredIfNot = (field, values, label, message = '{0} 항목을 입력해 
 ### requiredIfFilled | 다른 칸에 값이 있으면 필수
 > 종료일을 넣었으면 시작일도, 전화 내선을 넣었으면 대표번호도 넣게 합니다.
 @인자 'endDate', '시작일'
-const requiredIfFilled = (field, label, message = '{0} 항목을 입력해 주세요.') => (v, form = {}) =>
-  isEmpty(form[field]) || !isEmpty(v) || msg(message, label);
+@매개 (field, label, message = '{0} 항목을 입력해 주세요.')
 @폼 {"endDate": "2026-12-31"}
+@안내값 $label
+@검사
+if (String(form[$field] ?? '').trim() !== '' && str === '') return $안내;
 @시험
 통과 | 2026-12-01
 실패 |
@@ -188,9 +190,11 @@ const requiredIfFilled = (field, label, message = '{0} 항목을 입력해 주�
 ### requiredOneOf | 둘 중 하나는 필수
 > 전화 · 이메일 중 하나, 품번 · 품명 중 하나처럼 이 칸과 다른 칸 중 하나라도 있어야 합니다.
 @인자 ['email'], '전화번호 또는 이메일'
-const requiredOneOf = (fields, label, message = '{0} 중 하나는 입력해 주세요.') => (v, form = {}) =>
-  !isEmpty(v) || fields.some((f) => !isEmpty(form[f])) || msg(message, label);
+@매개 (fields, label, message = '{0} 중 하나는 입력해 주세요.')
 @폼 {"email": ""}
+@안내값 $label
+@검사
+if (str === '' && $fields.every((f) => String(form[f] ?? '').trim() === '')) return $안내;
 @시험
 통과 | 010-1234-5678
 실패 |
@@ -198,11 +202,12 @@ const requiredOneOf = (fields, label, message = '{0} 중 하나는 입력해 주
 ### requiredAllOrNone | 같이 넣거나 같이 비우기
 > 시작일 · 종료일, 금액 · 통화처럼 짝인 칸은 한쪽만 넣지 못하게 합니다.
 @인자 ['currency'], '금액과 통화'
-const requiredAllOrNone = (fields, label, message = '{0}은(는) 함께 입력해 주세요.') => (v, form = {}) => {
-  const filled = [v, ...fields.map((f) => form[f])].map((x) => !isEmpty(x));
-  return filled.every(Boolean) || !filled.some(Boolean) || msg(message, label);
-};
+@매개 (fields, label, message = '{0}은(는) 함께 입력해 주세요.')
 @폼 {"currency": "KRW"}
+@안내값 $label
+@검사
+const filled = [v, ...$fields.map((f) => form[f])].map((x) => String(x ?? '').trim() !== '');
+if (filled.some(Boolean) && !filled.every(Boolean)) return $안내;
 @시험
 통과 | 15000
 실패 |
@@ -210,15 +215,12 @@ const requiredAllOrNone = (fields, label, message = '{0}은(는) 함께 입력�
 ### when | 조건이 맞을 때만 검사 (조회 모드 · 상태별)
 > 다른 칸이 목록 안의 값일 때만 안쪽 규칙을 돌립니다. 조회 모드면 검사를 끄거나, 「작성중」일 때만 검사할 때 씁니다.
 @인자 'mode', ['edit', 'new'], required(), maxByte(200)
-const when = (field, values, ...rules) => (v, form = {}) => {
-  if (!values.includes(form[field])) return true;
-  for (const rule of rules) {
-    const r = rule(v, form);
-    if (r !== true) return r;
-  }
-  return true;
-};
+@매개 (field, values, ...rules)
 @폼 {"mode": "edit"}
+@검사
+if ($values.includes(form[$field])) {
+  $규칙
+}
 @시험
 통과 | 브라켓
 실패 |
@@ -228,7 +230,10 @@ const when = (field, values, ...rules) => (v, form = {}) => {
 ### maxByte | 최대 바이트 (UTF-8, 한글 3바이트)
 > DB 칼럼 크기(VARCHAR2(200 BYTE) 등)를 넘지 않게 합니다. UTF-8 DB 는 한글 1자가 3바이트입니다.
 @인자 200
-const maxByte = (max, message = '{0}바이트까지 입력할 수 있습니다. (한글 1자 3바이트)') => (v) => byteLength(v) <= max || msg(message, max);
+@매개 (max, message = '{0}바이트까지 입력할 수 있습니다. (한글 1자 3바이트)')
+@안내값 $max
+@검사
+if (new TextEncoder().encode(raw).length > $max) return $안내;
 @시험
 통과 | =('가'.repeat(66))
 통과 | =('A'.repeat(200))
@@ -239,11 +244,10 @@ const maxByte = (max, message = '{0}바이트까지 입력할 수 있습니다. 
 ### maxByteKo | 최대 바이트 (한글 2바이트 DB)
 > 옛 Oracle 한글 문자셋(KO16MSWIN949)처럼 한글 1자가 2바이트인 DB 칼럼.
 @인자 100
-const maxByteKo = (max, message = '{0}바이트까지 입력할 수 있습니다. (한글 1자 2바이트)') => (v) => {
-  let bytes = 0;
-  for (const ch of text(v)) bytes += ch.charCodeAt(0) < 0x80 ? 1 : 2;
-  return bytes <= max || msg(message, max);
-};
+@매개 (max, message = '{0}바이트까지 입력할 수 있습니다. (한글 1자 2바이트)')
+@안내값 $max
+@검사
+if ([...raw].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 0x80 ? 1 : 2), 0) > $max) return $안내;
 @시험
 통과 | =('가'.repeat(50))
 실패 | =('가'.repeat(51))
@@ -252,7 +256,10 @@ const maxByteKo = (max, message = '{0}바이트까지 입력할 수 있습니다
 ### maxLength | 최대 글자 수
 > 화면에서 정한 글자 수(바이트 아님). 이모지도 한 글자로 셉니다.
 @인자 50
-const maxLength = (max, message = '{0}자 이하로 입력해 주세요.') => (v) => [...text(v)].length <= max || msg(message, max);
+@매개 (max, message = '{0}자 이하로 입력해 주세요.')
+@안내값 $max
+@검사
+if ([...raw].length > $max) return $안내;
 @시험
 통과 | =('가'.repeat(50))
 실패 | =('가'.repeat(51))
@@ -261,7 +268,10 @@ const maxLength = (max, message = '{0}자 이하로 입력해 주세요.') => (v
 ### minLength | 최소 글자 수
 > 사유 · 설명을 너무 짧게 쓰지 못하게 합니다(앞뒤 공백 빼고 셈). 빈 값은 통과(필수는 required).
 @인자 10
-const minLength = (min, message = '{0}자 이상 입력해 주세요.') => (v) => isEmpty(v) || [...text(v).trim()].length >= min || msg(message, min);
+@매개 (min, message = '{0}자 이상 입력해 주세요.')
+@안내값 $min
+@검사
+if (str !== '' && [...str].length < $min) return $안내;
 @시험
 통과 | 금형 수정으로 일정 변경 필요
 실패 | 일정 변경
@@ -270,11 +280,10 @@ const minLength = (min, message = '{0}자 이상 입력해 주세요.') => (v) =
 ### lengthBetween | 글자 수 범위
 > 아이디 4~20자처럼 최소 · 최대를 같이 봅니다.
 @인자 4, 20
-const lengthBetween = (min, max, message = '{0}~{1}자로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = [...text(v)].length;
-  return (n >= min && n <= max) || msg(message, min, max);
-};
+@매개 (min, max, message = '{0}~{1}자로 입력해 주세요.')
+@안내값 $min, $max
+@검사
+if (str !== '' && ([...raw].length < $min || [...raw].length > $max)) return $안내;
 @시험
 통과 | kim01
 실패 | abc
@@ -283,7 +292,10 @@ const lengthBetween = (min, max, message = '{0}~{1}자로 입력해 주세요.')
 ### exactLength | 정확히 N자리
 > 우편번호 5자리, 사업장 코드 4자리처럼 자릿수가 정해진 코드.
 @인자 5
-const exactLength = (n, message = '{0}자리로 입력해 주세요.') => (v) => isEmpty(v) || [...text(v).trim()].length === n || msg(message, n);
+@매개 (n, message = '{0}자리로 입력해 주세요.')
+@안내값 $n
+@검사
+if (str !== '' && [...str].length !== $n) return $안내;
 @시험
 통과 | 06236
 실패 | 0623
@@ -292,7 +304,10 @@ const exactLength = (n, message = '{0}자리로 입력해 주세요.') => (v) =>
 ### maxLines | 최대 줄 수
 > 비고 5줄, 주소 3줄처럼 줄바꿈 수를 막습니다.
 @인자 5
-const maxLines = (max, message = '{0}줄까지 입력할 수 있습니다.') => (v) => isEmpty(v) || text(v).split(/\r\n|\r|\n/).length <= max || msg(message, max);
+@매개 (max, message = '{0}줄까지 입력할 수 있습니다.')
+@안내값 $max
+@검사
+if (str !== '' && raw.split(/\r\n|\r|\n/).length > $max) return $안내;
 @시험
 통과 | =('줄\n'.repeat(4) + '끝')
 실패 | =('줄\n'.repeat(5) + '끝')
@@ -300,8 +315,10 @@ const maxLines = (max, message = '{0}줄까지 입력할 수 있습니다.') => 
 ### maxLineLength | 한 줄 최대 글자 수
 > 라벨 · 출력 양식처럼 줄마다 글자 수가 정해진 칸.
 @인자 30
-const maxLineLength = (max, message = '한 줄에 {0}자까지 입력할 수 있습니다.') => (v) =>
-  text(v).split(/\r\n|\r|\n/).every((line) => [...line].length <= max) || msg(message, max);
+@매개 (max, message = '한 줄에 {0}자까지 입력할 수 있습니다.')
+@안내값 $max
+@검사
+if (raw.split(/\r\n|\r|\n/).some((line) => [...line].length > $max)) return $안내;
 @시험
 통과 | =('가'.repeat(30) + '\n' + '나'.repeat(10))
 실패 | =('가'.repeat(31))
@@ -309,7 +326,10 @@ const maxLineLength = (max, message = '한 줄에 {0}자까지 입력할 수 있
 ### maxWords | 최대 낱말 수
 > 검색 키워드 · 태그처럼 띄어 쓴 낱말 수를 막습니다.
 @인자 5
-const maxWords = (max, message = '낱말은 {0}개까지 입력할 수 있습니다.') => (v) => text(v).trim().split(/\s+/).filter(Boolean).length <= max || msg(message, max);
+@매개 (max, message = '낱말은 {0}개까지 입력할 수 있습니다.')
+@안내값 $max
+@검사
+if (str.split(/\s+/).filter(Boolean).length > $max) return $안내;
 @시험
 통과 | 브라켓 프런트 좌측
 실패 | 가 나 다 라 마 바
@@ -317,7 +337,9 @@ const maxWords = (max, message = '낱말은 {0}개까지 입력할 수 있습니
 ## 숫자
 ### numeric | 숫자만 (0~9)
 > 부호 · 소수점 · 쉼표 없이 숫자 글자만. 코드 · 사번 · 계좌번호 칸.
-const numeric = (message = '숫자만 입력할 수 있습니다.') => (v) => isEmpty(v) || /^\d+$/.test(text(v).trim()) || message;
+@매개 (message = '숫자만 입력할 수 있습니다.')
+@검사
+if (str !== '' && !/^\d+$/.test(str)) return $안내;
 @시험
 통과 | 0123
 실패 | 12-3
@@ -326,7 +348,9 @@ const numeric = (message = '숫자만 입력할 수 있습니다.') => (v) => is
 
 ### number | 숫자 (부호 · 소수점 · 쉼표 허용)
 > 중량 · 금액처럼 쉼표를 찍어 넣는 숫자 칸.
-const number = (message = '숫자만 입력할 수 있습니다.') => (v) => isEmpty(v) || !isNaN(toNumber(v)) || message;
+@매개 (message = '숫자만 입력할 수 있습니다.')
+@검사
+if (str !== '' && isNaN(num)) return $안내;
 @시험
 통과 | 1,234.5
 통과 | -10
@@ -337,7 +361,9 @@ const number = (message = '숫자만 입력할 수 있습니다.') => (v) => isE
 
 ### integer | 정수
 > 소수점 없는 수(음수 허용, 쉼표 허용).
-const integer = (message = '정수만 입력할 수 있습니다.') => (v) => isEmpty(v) || Number.isInteger(toNumber(v)) || message;
+@매개 (message = '정수만 입력할 수 있습니다.')
+@검사
+if (str !== '' && !Number.isInteger(num)) return $안내;
 @시험
 통과 | 1,000
 통과 | -3
@@ -346,11 +372,9 @@ const integer = (message = '정수만 입력할 수 있습니다.') => (v) => is
 
 ### positiveInteger | 1 이상 정수 (수량)
 > 수량 · 인원 · 차수처럼 1 이상인 정수.
-const positiveInteger = (message = '1 이상의 정수로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = toNumber(v);
-  return (Number.isInteger(n) && n >= 1) || message;
-};
+@매개 (message = '1 이상의 정수로 입력해 주세요.')
+@검사
+if (str !== '' && !(Number.isInteger(num) && num >= 1)) return $안내;
 @시험
 통과 | 1
 통과 | 1,200
@@ -360,11 +384,9 @@ const positiveInteger = (message = '1 이상의 정수로 입력해 주세요.')
 
 ### nonNegative | 0 이상
 > 단가 · 재고처럼 음수만 막고 0 은 허용합니다.
-const nonNegative = (message = '0 이상으로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = toNumber(v);
-  return (!isNaN(n) && n >= 0) || message;
-};
+@매개 (message = '0 이상으로 입력해 주세요.')
+@검사
+if (str !== '' && !(num >= 0)) return $안내;
 @시험
 통과 | 0
 통과 | 1180.5
@@ -372,11 +394,9 @@ const nonNegative = (message = '0 이상으로 입력해 주세요.') => (v) => 
 
 ### positive | 0 보다 큼
 > 중량 · 길이처럼 0 이면 안 되는 수(소수 허용).
-const positive = (message = '0보다 큰 값으로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = toNumber(v);
-  return (!isNaN(n) && n > 0) || message;
-};
+@매개 (message = '0보다 큰 값으로 입력해 주세요.')
+@검사
+if (str !== '' && !(num > 0)) return $안내;
 @시험
 통과 | 0.01
 실패 | 0
@@ -385,12 +405,10 @@ const positive = (message = '0보다 큰 값으로 입력해 주세요.') => (v)
 ### decimalDigits | 정수부 N자리 · 소수부 M자리
 > NUMBER(5,2) 같은 DB 칼럼: 정수부 3자리, 소수부 2자리 이하. 쉼표는 빼고 셉니다.
 @인자 3, 2
-const decimalDigits = (intDigits, fracDigits, message = '정수부 {0}자리, 소수부 {1}자리 이하로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).replace(/,/g, '').trim();
-  const re = new RegExp('^-?\\d{1,' + intDigits + '}(\\.\\d{1,' + fracDigits + '})?$');
-  return re.test(s) || msg(message, intDigits, fracDigits);
-};
+@매개 (intDigits, fracDigits, message = '정수부 {0}자리, 소수부 {1}자리 이하로 입력해 주세요.')
+@안내값 $intDigits, $fracDigits
+@검사
+if (str !== '' && !/^-?\d{1,$intDigits}(\.\d{1,$fracDigits})?$/.test(str.replace(/,/g, ''))) return $안내;
 @시험
 통과 | 12.34
 통과 | 999
@@ -401,11 +419,10 @@ const decimalDigits = (intDigits, fracDigits, message = '정수부 {0}자리, �
 ### maxDecimals | 소수 자리 수
 > 소수점 아래 M자리까지(정수부는 제한 없음).
 @인자 2
-const maxDecimals = (digits, message = '소수점 아래 {0}자리까지 입력할 수 있습니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).replace(/,/g, '').trim();
-  return (!isNaN(toNumber(s)) && (s.split('.')[1] || '').length <= digits) || msg(message, digits);
-};
+@매개 (digits, message = '소수점 아래 {0}자리까지 입력할 수 있습니다.')
+@안내값 $digits
+@검사
+if (str !== '' && (isNaN(num) || (str.replace(/,/g, '').split('.')[1] || '').length > $digits)) return $안내;
 @시험
 통과 | 1,234.56
 통과 | 10
@@ -414,11 +431,10 @@ const maxDecimals = (digits, message = '소수점 아래 {0}자리까지 입력�
 ### minValue | 최솟값
 > 값이 최솟값 이상(같은 값 허용).
 @인자 1
-const minValue = (min, message = '{0} 이상으로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = toNumber(v);
-  return (!isNaN(n) && n >= min) || msg(message, min);
-};
+@매개 (min, message = '{0} 이상으로 입력해 주세요.')
+@안내값 $min
+@검사
+if (str !== '' && !(num >= $min)) return $안내;
 @시험
 통과 | 1
 실패 | 0.5
@@ -426,11 +442,10 @@ const minValue = (min, message = '{0} 이상으로 입력해 주세요.') => (v)
 ### maxValue | 최댓값
 > 값이 최댓값 이하(같은 값 허용). 단가 1억 미만은 99999999.
 @인자 99999999
-const maxValue = (max, message = '{0} 이하로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = toNumber(v);
-  return (!isNaN(n) && n <= max) || msg(message, max.toLocaleString('ko-KR'));
-};
+@매개 (max, message = '{0} 이하로 입력해 주세요.')
+@안내값 $max.toLocaleString('ko-KR')
+@검사
+if (str !== '' && !(num <= $max)) return $안내;
 @시험
 통과 | 99,999,999
 실패 | 100000000
@@ -438,11 +453,10 @@ const maxValue = (max, message = '{0} 이하로 입력해 주세요.') => (v) =>
 ### between | 숫자 범위
 > 최소 · 최대 사이(둘 다 포함).
 @인자 1, 999
-const between = (min, max, message = '{0}~{1} 사이로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = toNumber(v);
-  return (!isNaN(n) && n >= min && n <= max) || msg(message, min, max);
-};
+@매개 (min, max, message = '{0}~{1} 사이로 입력해 주세요.')
+@안내값 $min, $max
+@검사
+if (str !== '' && !(num >= $min && num <= $max)) return $안내;
 @시험
 통과 | 1
 통과 | 999
@@ -451,12 +465,9 @@ const between = (min, max, message = '{0}~{1} 사이로 입력해 주세요.') =
 
 ### percent | 백분율 (0~100, 소수 2자리)
 > 불량률 · 진척률 · 할인율.
-const percent = (message = '0~100 사이 값(소수 2자리까지)으로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).replace(/%/g, '').trim();
-  const n = toNumber(s);
-  return (/^\d{1,3}(\.\d{1,2})?$/.test(s) && n <= 100) || message;
-};
+@매개 (message = '0~100 사이 값(소수 2자리까지)으로 입력해 주세요.')
+@검사
+if (str !== '' && !(/^\d{1,3}(\.\d{1,2})?$/.test(str.replace(/%/g, '').trim()) && Number(str.replace(/%/g, '')) <= 100)) return $안내;
 @시험
 통과 | 99.5
 통과 | 100
@@ -468,11 +479,10 @@ const percent = (message = '0~100 사이 값(소수 2자리까지)으로 입력�
 ### multipleOf | 단위의 배수 (포장 단위 · MOQ)
 > 박스 단위 50개, 금액 10원 단위처럼 정한 수의 배수여야 합니다.
 @인자 50
-const multipleOf = (unit, message = '{0} 단위로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const n = toNumber(v);
-  return (!isNaN(n) && Math.abs(Math.round(n / unit) * unit - n) < 1e-9) || msg(message, unit);
-};
+@매개 (unit, message = '{0} 단위로 입력해 주세요.')
+@안내값 $unit
+@검사
+if (str !== '' && !(Math.abs(Math.round(num / $unit) * $unit - num) < 1e-9)) return $안내;
 @시험
 통과 | 150
 통과 | 0
@@ -481,18 +491,19 @@ const multipleOf = (unit, message = '{0} 단위로 입력해 주세요.') => (v)
 ### maxDigits | 숫자 전체 자리 수
 > 정수 칼럼 NUMBER(10) 처럼 자릿수 한도(부호 · 쉼표 빼고).
 @인자 10
-const maxDigits = (digits, message = '{0}자리 이하 숫자로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).replace(/[,\s]/g, '').replace(/^[-+]/, '');
-  return (/^\d+$/.test(s) && s.length <= digits) || msg(message, digits);
-};
+@매개 (digits, message = '{0}자리 이하 숫자로 입력해 주세요.')
+@안내값 $digits
+@검사
+if (str !== '' && !/^\d{1,$digits}$/.test(str.replace(/[,\s]/g, '').replace(/^[-+]/, ''))) return $안내;
 @시험
 통과 | 1,234,567,890
 실패 | 12345678901
 
 ### noLeadingZero | 앞자리 0 금지
 > 수량 「007」처럼 앞에 0 을 붙인 수(0 하나와 0.5 는 허용).
-const noLeadingZero = (message = '숫자 앞에 0 을 붙일 수 없습니다.') => (v) => isEmpty(v) || !/^-?0\d/.test(text(v).trim()) || message;
+@매개 (message = '숫자 앞에 0 을 붙일 수 없습니다.')
+@검사
+if (/^-?0\d/.test(str)) return $안내;
 @시험
 통과 | 0
 통과 | 0.5
@@ -501,11 +512,9 @@ const noLeadingZero = (message = '숫자 앞에 0 을 붙일 수 없습니다.')
 
 ### wholeAmount | 금액 (원 단위 정수, 쉼표 허용)
 > 원화 금액: 소수 없음, 0 이상, 쉼표는 3자리마다만.
-const wholeAmount = (message = '금액은 0 이상의 원 단위 숫자로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).trim();
-  return /^(\d{1,3}(,\d{3})*|\d+)$/.test(s) || message;
-};
+@매개 (message = '금액은 0 이상의 원 단위 숫자로 입력해 주세요.')
+@검사
+if (str !== '' && !/^(\d{1,3}(,\d{3})*|\d+)$/.test(str)) return $안내;
 @시험
 통과 | 1,250,000
 통과 | 1250000
@@ -516,14 +525,13 @@ const wholeAmount = (message = '금액은 0 이상의 원 단위 숫자로 입�
 ### currencyDecimals | 통화별 소수 자리 (KRW 0 · USD 2)
 > 통화 칸 값에 따라 소수 자리를 다르게 봅니다(원 · 엔 0자리, 달러 · 유로 2자리, 그 밖 4자리).
 @인자 'currency', { KRW: 0, JPY: 0, USD: 2, EUR: 2, CNY: 2 }
-const currencyDecimals = (field, digitsByCurrency, message = '{0} 금액은 소수점 아래 {1}자리까지 입력할 수 있습니다.') => (v, form = {}) => {
-  if (isEmpty(v)) return true;
-  const currency = form[field] || 'KRW';
-  const digits = digitsByCurrency[currency] ?? 4;
-  const s = text(v).replace(/,/g, '').trim();
-  return (!isNaN(toNumber(s)) && (s.split('.')[1] || '').length <= digits) || msg(message, currency, digits);
-};
+@매개 (field, digitsByCurrency, message = '{0} 금액은 소수점 아래 {1}자리까지 입력할 수 있습니다.')
 @폼 {"currency": "USD"}
+@안내값 currency, digits
+@검사
+const currency = form[$field] || 'KRW';
+const digits = $digitsByCurrency[currency] ?? 4;
+if (str !== '' && (isNaN(num) || (str.replace(/,/g, '').split('.')[1] || '').length > digits)) return $안내;
 @시험
 통과 | 12.50
 실패 | 12.505
@@ -531,7 +539,9 @@ const currencyDecimals = (field, digitsByCurrency, message = '{0} 금액은 소�
 ## 날짜 · 시간
 ### date | 날짜 형식 (있는 날짜인지)
 > 2026-12-19 · 20261219 · 2026.12.19 를 받고, 2026-02-30 처럼 없는 날짜는 막습니다.
-const date = (message = '올바른 날짜(예: 2026-12-19)를 입력해 주세요.') => (v) => isEmpty(v) || toDate(v) !== null || message;
+@매개 (message = '올바른 날짜(예: 2026-12-19)를 입력해 주세요.')
+@검사
+if (str !== '' && toDate(v) === null) return $안내;
 @시험
 통과 | 2026-12-19
 통과 | 20261219
@@ -543,7 +553,9 @@ const date = (message = '올바른 날짜(예: 2026-12-19)를 입력해 주세�
 
 ### dateTime | 날짜 시간 형식
 > 2026-12-19 09:30 · 2026-12-19 09:30:15 (24시간).
-const dateTime = (message = '날짜 시간(예: 2026-12-19 09:30)을 입력해 주세요.') => (v) => isEmpty(v) || toDateTime(v) !== null || message;
+@매개 (message = '날짜 시간(예: 2026-12-19 09:30)을 입력해 주세요.')
+@검사
+if (str !== '' && toDateTime(v) === null) return $안내;
 @시험
 통과 | 2026-12-19 09:30
 통과 | 2026-12-19T23:59:59
@@ -552,7 +564,9 @@ const dateTime = (message = '날짜 시간(예: 2026-12-19 09:30)을 입력해 �
 
 ### time | 시간 형식 (HH:mm)
 > 00:00 ~ 23:59.
-const time = (message = '시간(예: 09:30)을 입력해 주세요.') => (v) => isEmpty(v) || /^([01]\d|2[0-3]):[0-5]\d$/.test(text(v).trim()) || message;
+@매개 (message = '시간(예: 09:30)을 입력해 주세요.')
+@검사
+if (str !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(str)) return $안내;
 @시험
 통과 | 09:30
 통과 | 23:59
@@ -561,7 +575,9 @@ const time = (message = '시간(예: 09:30)을 입력해 주세요.') => (v) => 
 
 ### yearMonth | 연월 형식 (yyyy-MM)
 > 실적 월 · 계획 월. 202612 도 받습니다.
-const yearMonth = (message = '연월(예: 2026-12)을 입력해 주세요.') => (v) => isEmpty(v) || /^\d{4}-?(0[1-9]|1[0-2])$/.test(text(v).trim()) || message;
+@매개 (message = '연월(예: 2026-12)을 입력해 주세요.')
+@검사
+if (str !== '' && !/^\d{4}-?(0[1-9]|1[0-2])$/.test(str)) return $안내;
 @시험
 통과 | 2026-12
 통과 | 202601
@@ -571,11 +587,10 @@ const yearMonth = (message = '연월(예: 2026-12)을 입력해 주세요.') => 
 ### year | 연도 (범위)
 > 4자리 연도, 기본 2000~2099.
 @인자 2000, 2099
-const year = (min, max, message = '{0}~{1} 사이 연도를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).trim();
-  return (/^\d{4}$/.test(s) && Number(s) >= min && Number(s) <= max) || msg(message, min, max);
-};
+@매개 (min, max, message = '{0}~{1} 사이 연도를 입력해 주세요.')
+@안내값 $min, $max
+@검사
+if (str !== '' && !(/^\d{4}$/.test(str) && Number(str) >= $min && Number(str) <= $max)) return $안내;
 @시험
 통과 | 2026
 실패 | 1999
@@ -583,48 +598,41 @@ const year = (min, max, message = '{0}~{1} 사이 연도를 입력해 주세요.
 
 ### notBeforeToday | 오늘 이후 (오늘 포함)
 > 납기 · 완료 예정일처럼 지난 날짜를 막습니다.
-const notBeforeToday = (message = '오늘 이후 날짜를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  return (d !== null && d >= today()) || message;
-};
+@매개 (message = '오늘 이후 날짜를 입력해 주세요.')
+@검사
+if (str !== '' && !(toDate(v) >= today())) return $안내;
 @시험
-통과 | =today()
+통과 | =new Date()
 통과 | 2099-12-31
 실패 | 2000-01-01
 
 ### afterToday | 내일 이후
 > 오늘은 안 되고 내일부터(예약 · 적용 시작일).
-const afterToday = (message = '내일 이후 날짜를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  return (d !== null && d > today()) || message;
-};
+@매개 (message = '내일 이후 날짜를 입력해 주세요.')
+@검사
+if (str !== '' && !(toDate(v) > today())) return $안내;
 @시험
 통과 | 2099-12-31
-실패 | =today()
+실패 | =new Date()
 
 ### notAfterToday | 오늘 이전 (오늘 포함)
 > 발생일 · 입고일 · 생년월일처럼 앞날을 막습니다.
-const notAfterToday = (message = '오늘 이전 날짜를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  return (d !== null && d <= today()) || message;
-};
+@매개 (message = '오늘 이전 날짜를 입력해 주세요.')
+@검사
+if (str !== '' && !(toDate(v) && toDate(v) <= today())) return $안내;
 @시험
-통과 | =today()
+통과 | =new Date()
 통과 | 2000-01-01
 실패 | 2099-12-31
 
 ### dateNotBefore | 다른 날짜 이후 (종료일 ≥ 시작일)
 > 종료일 칸에 둡니다. 시작일이 비어 있으면 통과.
 @인자 'startDate', '시작일'
-const dateNotBefore = (field, label, message = '{0} 이후 날짜를 입력해 주세요.') => (v, form = {}) => {
-  const d = toDate(v);
-  const base = toDate(form[field]);
-  return d === null || base === null || d >= base || msg(message, label);
-};
+@매개 (field, label, message = '{0} 이후 날짜를 입력해 주세요.')
 @폼 {"startDate": "2026-12-01"}
+@안내값 $label
+@검사
+if (toDate(v) && toDate(form[$field]) && toDate(v) < toDate(form[$field])) return $안내;
 @시험
 통과 | 2026-12-01
 통과 | 2026-12-31
@@ -633,12 +641,11 @@ const dateNotBefore = (field, label, message = '{0} 이후 날짜를 입력해 �
 ### dateAfter | 다른 날짜보다 뒤 (같은 날 안 됨)
 > 반납일은 대여일 다음 날부터처럼 같은 날을 막습니다.
 @인자 'startDate', '시작일'
-const dateAfter = (field, label, message = '{0}보다 뒤 날짜를 입력해 주세요.') => (v, form = {}) => {
-  const d = toDate(v);
-  const base = toDate(form[field]);
-  return d === null || base === null || d > base || msg(message, label);
-};
+@매개 (field, label, message = '{0}보다 뒤 날짜를 입력해 주세요.')
 @폼 {"startDate": "2026-12-01"}
+@안내값 $label
+@검사
+if (toDate(v) && toDate(form[$field]) && toDate(v) <= toDate(form[$field])) return $안내;
 @시험
 통과 | 2026-12-02
 실패 | 2026-12-01
@@ -646,12 +653,11 @@ const dateAfter = (field, label, message = '{0}보다 뒤 날짜를 입력해 �
 ### dateNotAfter | 다른 날짜 이전 (시작일 ≤ 종료일)
 > 시작일 칸에 둡니다. 종료일이 비어 있으면 통과.
 @인자 'endDate', '종료일'
-const dateNotAfter = (field, label, message = '{0} 이전 날짜를 입력해 주세요.') => (v, form = {}) => {
-  const d = toDate(v);
-  const base = toDate(form[field]);
-  return d === null || base === null || d <= base || msg(message, label);
-};
+@매개 (field, label, message = '{0} 이전 날짜를 입력해 주세요.')
 @폼 {"endDate": "2026-12-31"}
+@안내값 $label
+@검사
+if (toDate(v) && toDate(form[$field]) && toDate(v) > toDate(form[$field])) return $안내;
 @시험
 통과 | 2026-12-31
 실패 | 2027-01-01
@@ -659,12 +665,11 @@ const dateNotAfter = (field, label, message = '{0} 이전 날짜를 입력해 �
 ### withinDays | 기간 N일 이내 (조회 기간)
 > 종료일 칸에 둡니다. 시작일부터 N일을 넘으면 막습니다(조회 기간 31일 등).
 @인자 'startDate', 31
-const withinDays = (field, days, message = '기간은 {0}일 이내로 지정해 주세요.') => (v, form = {}) => {
-  const d = toDate(v);
-  const base = toDate(form[field]);
-  return d === null || base === null || Math.round((d - base) / 86400000) <= days || msg(message, days);
-};
+@매개 (field, days, message = '기간은 {0}일 이내로 지정해 주세요.')
 @폼 {"startDate": "2026-12-01"}
+@안내값 $days
+@검사
+if (toDate(v) && toDate(form[$field]) && Math.round((toDate(v) - toDate(form[$field])) / 86400000) > $days) return $안내;
 @시험
 통과 | 2027-01-01
 실패 | 2027-01-02
@@ -672,15 +677,13 @@ const withinDays = (field, days, message = '기간은 {0}일 이내로 지정해
 ### withinMonths | 기간 N개월 이내
 > 시작일부터 N개월 뒤 같은 날까지(1월 31일 + 1개월 = 2월 말).
 @인자 'startDate', 3
-const withinMonths = (field, months, message = '기간은 {0}개월 이내로 지정해 주세요.') => (v, form = {}) => {
-  const d = toDate(v);
-  const base = toDate(form[field]);
-  if (d === null || base === null) return true;
-  const limit = new Date(base.getFullYear(), base.getMonth() + months + 1, 0);
-  limit.setDate(Math.min(base.getDate(), limit.getDate()));
-  return d <= limit || msg(message, months);
-};
+@매개 (field, months, message = '기간은 {0}개월 이내로 지정해 주세요.')
 @폼 {"startDate": "2026-11-30"}
+@안내값 $months
+@검사
+const base = toDate(form[$field]);
+const limit = base && new Date(base.getFullYear(), base.getMonth() + $months + 1, 0);
+if (toDate(v) && base && toDate(v) > new Date(limit.getFullYear(), limit.getMonth(), Math.min(base.getDate(), limit.getDate()))) return $안내;
 @시험
 통과 | 2027-02-28
 실패 | 2027-03-01
@@ -688,23 +691,21 @@ const withinMonths = (field, months, message = '기간은 {0}개월 이내로 �
 ### withinDaysFromToday | 오늘부터 N일 이내
 > 납기 90일 이내, 예약 30일 이내처럼 너무 먼 날짜를 막습니다(지난 날짜는 dateNotBefore 등과 같이 씀).
 @인자 90
-const withinDaysFromToday = (days, message = '오늘부터 {0}일 이내 날짜를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  return (d !== null && Math.round((d - today()) / 86400000) <= days) || msg(message, days);
-};
+@매개 (days, message = '오늘부터 {0}일 이내 날짜를 입력해 주세요.')
+@안내값 $days
+@검사
+if (str !== '' && !(toDate(v) && Math.round((toDate(v) - today()) / 86400000) <= $days)) return $안내;
 @시험
-통과 | =today()
+통과 | =new Date()
 실패 | 2099-12-31
 
 ### dateMin | 이 날짜 이후
 > 시스템 시작일 이전 자료 막기 등 고정 날짜 하한.
 @인자 '2020-01-01'
-const dateMin = (min, message = '{0} 이후 날짜를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  return (d !== null && d >= toDate(min)) || msg(message, min);
-};
+@매개 (min, message = '{0} 이후 날짜를 입력해 주세요.')
+@안내값 $min
+@검사
+if (str !== '' && !(toDate(v) >= toDate($min))) return $안내;
 @시험
 통과 | 2020-01-01
 실패 | 2019-12-31
@@ -712,11 +713,10 @@ const dateMin = (min, message = '{0} 이후 날짜를 입력해 주세요.') => 
 ### dateMax | 이 날짜 이전
 > 9999-12-31 같은 고정 날짜 상한.
 @인자 '2099-12-31'
-const dateMax = (max, message = '{0} 이전 날짜를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  return (d !== null && d <= toDate(max)) || msg(message, max);
-};
+@매개 (max, message = '{0} 이전 날짜를 입력해 주세요.')
+@안내값 $max
+@검사
+if (str !== '' && !(toDate(v) && toDate(v) <= toDate($max))) return $안내;
 @시험
 통과 | 2099-12-31
 실패 | 2100-01-01
@@ -724,13 +724,11 @@ const dateMax = (max, message = '{0} 이전 날짜를 입력해 주세요.') => 
 ### weekday | 평일만 (주말 막기)
 > 입고 예정일 · 방문일처럼 토 · 일을 막습니다(공휴일은 holidays 인자에 날짜를 넣음).
 @인자 ['2026-12-25']
-const weekday = (holidays = [], message = '주말 · 공휴일은 고를 수 없습니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  if (d === null) return message;
-  const ymd = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  return (d.getDay() !== 0 && d.getDay() !== 6 && !holidays.includes(ymd)) || message;
-};
+@매개 (holidays = [], message = '주말 · 공휴일은 고를 수 없습니다.')
+@검사
+const day = toDate(v);
+const ymd = day && day.getFullYear() + '-' + String(day.getMonth() + 1).padStart(2, '0') + '-' + String(day.getDate()).padStart(2, '0');
+if (str !== '' && (!day || day.getDay() === 0 || day.getDay() === 6 || $holidays.includes(ymd))) return $안내;
 @시험
 통과 | 2026-12-21
 실패 | 2026-12-19
@@ -739,13 +737,11 @@ const weekday = (holidays = [], message = '주말 · 공휴일은 고를 수 없
 ### dayOfMonth | 정한 날만 (말일 · 1일)
 > 정산일은 1일 · 15일 · 말일만처럼 고를 수 있는 날을 정합니다. 말일은 'END'.
 @인자 [1, 15, 'END']
-const dayOfMonth = (days, message = '고를 수 없는 날짜입니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = toDate(v);
-  if (d === null) return message;
-  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  return days.includes(d.getDate()) || (days.includes('END') && d.getDate() === last) || message;
-};
+@매개 (days, message = '고를 수 없는 날짜입니다.')
+@검사
+const day = toDate(v);
+const lastDay = day && new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate();
+if (str !== '' && !(day && ($days.includes(day.getDate()) || ($days.includes('END') && day.getDate() === lastDay)))) return $안내;
 @시험
 통과 | 2026-12-15
 통과 | 2027-02-28
@@ -754,12 +750,11 @@ const dayOfMonth = (days, message = '고를 수 없는 날짜입니다.') => (v)
 ### dateTimeAfter | 다른 시각보다 뒤 (종료 시각 > 시작 시각)
 > 회의 · 작업 종료 일시가 시작 일시보다 뒤인지.
 @인자 'startAt', '시작 일시'
-const dateTimeAfter = (field, label, message = '{0}보다 뒤 시각을 입력해 주세요.') => (v, form = {}) => {
-  const d = toDateTime(v);
-  const base = toDateTime(form[field]);
-  return d === null || base === null || d > base || msg(message, label);
-};
+@매개 (field, label, message = '{0}보다 뒤 시각을 입력해 주세요.')
 @폼 {"startAt": "2026-12-19 09:00"}
+@안내값 $label
+@검사
+if (toDateTime(v) && toDateTime(form[$field]) && toDateTime(v) <= toDateTime(form[$field])) return $안내;
 @시험
 통과 | 2026-12-19 10:00
 실패 | 2026-12-19 09:00
@@ -767,12 +762,11 @@ const dateTimeAfter = (field, label, message = '{0}보다 뒤 시각을 입력�
 ### timeAfter | 다른 시간보다 뒤 (HH:mm)
 > 근무 종료 시간 > 시작 시간.
 @인자 'startTime', '시작 시간'
-const timeAfter = (field, label, message = '{0}보다 뒤 시간을 입력해 주세요.') => (v, form = {}) => {
-  const a = text(v).trim();
-  const b = text(form[field]).trim();
-  return !a || !b || a > b || msg(message, label);
-};
+@매개 (field, label, message = '{0}보다 뒤 시간을 입력해 주세요.')
 @폼 {"startTime": "09:00"}
+@안내값 $label
+@검사
+if (str !== '' && String(form[$field] ?? '').trim() !== '' && str <= String(form[$field]).trim()) return $안내;
 @시험
 통과 | 18:00
 실패 | 08:30
@@ -780,11 +774,11 @@ const timeAfter = (field, label, message = '{0}보다 뒤 시간을 입력해 �
 ### minuteStep | 분 단위 (10분 · 30분)
 > 회의실 예약처럼 30분 단위로만 고르게 합니다.
 @인자 30
-const minuteStep = (step, message = '{0}분 단위로 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  const m = /(\d{2}):(\d{2})(?::\d{2})?$/.exec(text(v).trim());
-  return (m !== null && Number(m[2]) % step === 0) || msg(message, step);
-};
+@매개 (step, message = '{0}분 단위로 입력해 주세요.')
+@안내값 $step
+@검사
+const minute = /(\d{2}):(\d{2})(?::\d{2})?$/.exec(str);
+if (str !== '' && !(minute && Number(minute[2]) % $step === 0)) return $안내;
 @시험
 통과 | 09:30
 통과 | 2026-12-19 14:00
@@ -793,22 +787,23 @@ const minuteStep = (step, message = '{0}분 단위로 입력해 주세요.') => 
 ### minAge | 만 나이 N세 이상 (생년월일)
 > 생년월일로 만 나이를 셉니다.
 @인자 19
-const minAge = (age, message = '만 {0}세 이상만 등록할 수 있습니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const b = toDate(v);
-  if (b === null) return message ? msg(message, age) : false;
-  const t = today();
-  const years = t.getFullYear() - b.getFullYear() - (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate()) ? 1 : 0);
-  return years >= age || msg(message, age);
-};
+@매개 (age, message = '만 {0}세 이상만 등록할 수 있습니다.')
+@안내값 $age
+@검사
+const birth = toDate(v);
+const now = today();
+const years = birth && now.getFullYear() - birth.getFullYear() - (now.getMonth() < birth.getMonth() || (now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate()) ? 1 : 0);
+if (str !== '' && !(birth && years >= $age)) return $안내;
 @시험
 통과 | 1990-05-01
-실패 | =today()
+실패 | =new Date()
 
 ## 형식
 ### email | 이메일
 > 아이디@도메인.최상위 모양.
-const email = (message = '이메일 형식이 아닙니다.') => (v) => isEmpty(v) || /^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}$/.test(text(v).trim()) || message;
+@매개 (message = '이메일 형식이 아닙니다.')
+@검사
+if (str !== '' && !/^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}$/.test(str)) return $안내;
 @시험
 통과 | kim.minsu@daesung-parts.co.kr
 실패 | kim@daesung
@@ -817,11 +812,11 @@ const email = (message = '이메일 형식이 아닙니다.') => (v) => isEmpty(
 
 ### emails | 이메일 여러 개 (; , 로 구분)
 > 메일 수신자 · 참조 칸. 틀린 주소를 안내에 넣습니다.
-const emails = (message = '이메일 형식이 아닌 주소가 있습니다: {0}') => (v) => {
-  if (isEmpty(v)) return true;
-  const bad = text(v).split(/[;,\s]+/).filter(Boolean).filter((a) => !/^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}$/.test(a));
-  return bad.length === 0 || msg(message, bad.join(', '));
-};
+@매개 (message = '이메일 형식이 아닌 주소가 있습니다: {0}')
+@안내값 badMails.join(', ')
+@검사
+const badMails = raw.split(/[;,\s]+/).filter((a) => a && !/^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}$/.test(a));
+if (badMails.length > 0) return $안내;
 @시험
 통과 | kim@a-parts.co.kr; lee@a-parts.co.kr
 실패 | kim@a-parts.co.kr, lee@
@@ -829,18 +824,19 @@ const emails = (message = '이메일 형식이 아닌 주소가 있습니다: {0
 ### emailDomain | 허용한 도메인 메일만
 > 사내 · 협력사 도메인 메일만 받습니다.
 @인자 ['a-parts.co.kr', 'b-parts.com']
-const emailDomain = (domains, message = '{0} 메일만 입력할 수 있습니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const domain = text(v).trim().split('@')[1] || '';
-  return domains.includes(domain.toLowerCase()) || msg(message, domains.join(', '));
-};
+@매개 (domains, message = '{0} 메일만 입력할 수 있습니다.')
+@안내값 $domains.join(', ')
+@검사
+if (str !== '' && !$domains.includes((str.split('@')[1] || '').toLowerCase())) return $안내;
 @시험
 통과 | kim@A-PARTS.co.kr
 실패 | kim@gmail.com
 
 ### mobile | 휴대폰 번호
 > 010 · 011 · 016~019, 하이픈은 있어도 없어도.
-const mobile = (message = '휴대폰 번호 형식이 아닙니다. (예: 010-1234-5678)') => (v) => isEmpty(v) || /^01[016789]-?\d{3,4}-?\d{4}$/.test(text(v).trim()) || message;
+@매개 (message = '휴대폰 번호 형식이 아닙니다. (예: 010-1234-5678)')
+@검사
+if (str !== '' && !/^01[016789]-?\d{3,4}-?\d{4}$/.test(str)) return $안내;
 @시험
 통과 | 010-1234-5678
 통과 | 01012345678
@@ -849,11 +845,9 @@ const mobile = (message = '휴대폰 번호 형식이 아닙니다. (예: 010-12
 
 ### phone | 전화번호 (지역 · 휴대폰 · 대표 · 인터넷)
 > 02-123-4567, 031-1234-5678, 010-…, 1588-1234, 070-….
-const phone = (message = '전화번호 형식이 아닙니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).trim();
-  return /^(0\d{1,2})-?\d{3,4}-?\d{4}$/.test(s) || /^1[5-9]\d{2}-?\d{4}$/.test(s) || message;
-};
+@매개 (message = '전화번호 형식이 아닙니다.')
+@검사
+if (str !== '' && !/^(0\d{1,2})-?\d{3,4}-?\d{4}$/.test(str) && !/^1[5-9]\d{2}-?\d{4}$/.test(str)) return $안내;
 @시험
 통과 | 02-123-4567
 통과 | 0311234567
@@ -863,8 +857,9 @@ const phone = (message = '전화번호 형식이 아닙니다.') => (v) => {
 
 ### phoneExtension | 전화 + 내선
 > 031-123-4567 (내선 1234) · 031-123-4567#1234 모양.
-const phoneExtension = (message = '전화번호(내선) 형식이 아닙니다. (예: 031-123-4567 #1234)') => (v) =>
-  isEmpty(v) || /^0\d{1,2}-?\d{3,4}-?\d{4}(\s*(#|내선|ext\.?)\s*\d{1,5}\)?)?$/i.test(text(v).trim().replace(/\(/, '')) || message;
+@매개 (message = '전화번호(내선) 형식이 아닙니다. (예: 031-123-4567 #1234)')
+@검사
+if (str !== '' && !/^0\d{1,2}-?\d{3,4}-?\d{4}(\s*(#|내선|ext\.?)\s*\d{1,5}\)?)?$/i.test(str.replace(/\(/, ''))) return $안내;
 @시험
 통과 | 031-123-4567 #1234
 통과 | 031-123-4567 (내선 1234)
@@ -873,16 +868,13 @@ const phoneExtension = (message = '전화번호(내선) 형식이 아닙니다. 
 
 ### bizNo | 사업자등록번호 (체크 숫자)
 > 협력사 등록. 123-45-67890 · 1234567890, 마지막 숫자를 계산해 맞는지 봅니다.
-const bizNo = (message = '올바른 사업자등록번호가 아닙니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = text(v).replace(/-/g, '').trim();
-  if (!/^\d{10}$/.test(d)) return message;
-  const w = [1, 3, 7, 1, 3, 7, 1, 3, 5];
-  let sum = 0;
-  for (let i = 0; i < 9; i++) sum += Number(d[i]) * w[i];
-  sum += Math.floor((Number(d[8]) * 5) / 10);
-  return (10 - (sum % 10)) % 10 === Number(d[9]) || message;
-};
+@매개 (message = '올바른 사업자등록번호가 아닙니다.')
+@검사
+const bizDigits = str.replace(/-/g, '');
+const bizWeights = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+let bizSum = Math.floor((Number(bizDigits[8]) * 5) / 10);
+for (let i = 0; i < 9; i++) bizSum += Number(bizDigits[i]) * bizWeights[i];
+if (str !== '' && !(/^\d{10}$/.test(bizDigits) && (10 - (bizSum % 10)) % 10 === Number(bizDigits[9]))) return $안내;
 @시험
 통과 | 220-81-62517
 통과 | 1248100998
@@ -891,14 +883,12 @@ const bizNo = (message = '올바른 사업자등록번호가 아닙니다.') => 
 
 ### corpNo | 법인등록번호 (체크 숫자)
 > 13자리(110111-1234567), 마지막 숫자 검사.
-const corpNo = (message = '올바른 법인등록번호가 아닙니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = text(v).replace(/-/g, '').trim();
-  if (!/^\d{13}$/.test(d)) return message;
-  let sum = 0;
-  for (let i = 0; i < 12; i++) sum += Number(d[i]) * (i % 2 === 0 ? 1 : 2);
-  return (10 - (sum % 10)) % 10 === Number(d[12]) || message;
-};
+@매개 (message = '올바른 법인등록번호가 아닙니다.')
+@검사
+const corpDigits = str.replace(/-/g, '');
+let corpSum = 0;
+for (let i = 0; i < 12; i++) corpSum += Number(corpDigits[i]) * (i % 2 === 0 ? 1 : 2);
+if (str !== '' && !(/^\d{13}$/.test(corpDigits) && (10 - (corpSum % 10)) % 10 === Number(corpDigits[12]))) return $안내;
 @시험
 통과 | 110111-0005002
 실패 | 110111-0005003
@@ -906,13 +896,10 @@ const corpNo = (message = '올바른 법인등록번호가 아닙니다.') => (v
 
 ### rrn | 주민등록번호 형식 (생년월일 · 성별 자리)
 > 앞 6자리가 있는 날짜인지, 뒤 첫 자리가 1~8 인지 봅니다. 2020-10 이후 번호는 끝자리 계산식이 없어 체크 숫자는 보지 않습니다.
-const rrn = (message = '주민등록번호 형식이 아닙니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const m = /^(\d{2})(\d{2})(\d{2})-?([1-8])\d{6}$/.exec(text(v).trim());
-  if (!m) return message;
-  const century = ['1', '2', '5', '6'].includes(m[4]) ? 1900 : 2000;
-  return toDate(century + Number(m[1]) + '-' + m[2] + '-' + m[3]) !== null || message;
-};
+@매개 (message = '주민등록번호 형식이 아닙니다.')
+@검사
+const rrnParts = /^(\d{2})(\d{2})(\d{2})-?([1-8])\d{6}$/.exec(str);
+if (str !== '' && !(rrnParts && toDate((['1', '2', '5', '6'].includes(rrnParts[4]) ? '19' : '20') + rrnParts[1] + '-' + rrnParts[2] + '-' + rrnParts[3]))) return $안내;
 @시험
 통과 | 900101-1234567
 통과 | 0503154123456
@@ -921,7 +908,9 @@ const rrn = (message = '주민등록번호 형식이 아닙니다.') => (v) => {
 
 ### zipCode | 우편번호 (5자리)
 > 새 우편번호 5자리.
-const zipCode = (message = '우편번호는 숫자 5자리입니다.') => (v) => isEmpty(v) || /^\d{5}$/.test(text(v).trim()) || message;
+@매개 (message = '우편번호는 숫자 5자리입니다.')
+@검사
+if (str !== '' && !/^\d{5}$/.test(str)) return $안내;
 @시험
 통과 | 06236
 실패 | 135-080
@@ -929,15 +918,15 @@ const zipCode = (message = '우편번호는 숫자 5자리입니다.') => (v) =>
 
 ### url | 인터넷 주소 (http · https)
 > 협력사 홈페이지 · 참고 링크.
-const url = (message = 'http:// 또는 https:// 로 시작하는 주소를 입력해 주세요.') => (v) => {
-  if (isEmpty(v)) return true;
-  try {
-    const u = new URL(text(v).trim());
-    return ((u.protocol === 'http:' || u.protocol === 'https:') && u.hostname.includes('.')) || message;
-  } catch (e) {
-    return message;
-  }
-};
+@매개 (message = 'http:// 또는 https:// 로 시작하는 주소를 입력해 주세요.')
+@검사
+let address = null;
+try {
+  address = new URL(str);
+} catch (e) {
+  address = null;
+}
+if (str !== '' && !(address && (address.protocol === 'http:' || address.protocol === 'https:') && address.hostname.includes('.'))) return $안내;
 @시험
 통과 | https://www.a-parts.co.kr/notice?id=3
 실패 | www.a-parts.co.kr
@@ -946,8 +935,9 @@ const url = (message = 'http:// 또는 https:// 로 시작하는 주소를 입�
 
 ### ipv4 | IP 주소 (IPv4)
 > 0~255 네 마디.
-const ipv4 = (message = 'IP 주소 형식이 아닙니다. (예: 10.20.30.40)') => (v) =>
-  isEmpty(v) || /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(text(v).trim()) || message;
+@매개 (message = 'IP 주소 형식이 아닙니다. (예: 10.20.30.40)')
+@검사
+if (str !== '' && !/^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(str)) return $안내;
 @시험
 통과 | 10.20.30.40
 실패 | 10.20.30.256
@@ -955,11 +945,9 @@ const ipv4 = (message = 'IP 주소 형식이 아닙니다. (예: 10.20.30.40)') 
 
 ### port | 포트 번호 (1~65535)
 > 서버 접속 설정.
-const port = (message = '포트는 1~65535 사이 숫자입니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).trim();
-  return (/^\d{1,5}$/.test(s) && Number(s) >= 1 && Number(s) <= 65535) || message;
-};
+@매개 (message = '포트는 1~65535 사이 숫자입니다.')
+@검사
+if (str !== '' && !(/^\d{1,5}$/.test(str) && Number(str) >= 1 && Number(str) <= 65535)) return $안내;
 @시험
 통과 | 8080
 실패 | 0
@@ -967,7 +955,9 @@ const port = (message = '포트는 1~65535 사이 숫자입니다.') => (v) => {
 
 ### alnum | 영문 · 숫자만
 > 코드 · 키 값.
-const alnum = (message = '영문과 숫자만 입력할 수 있습니다.') => (v) => isEmpty(v) || /^[A-Za-z0-9]+$/.test(text(v).trim()) || message;
+@매개 (message = '영문과 숫자만 입력할 수 있습니다.')
+@검사
+if (str !== '' && !/^[A-Za-z0-9]+$/.test(str)) return $안내;
 @시험
 통과 | PT2026A
 실패 | PT-2026
@@ -975,14 +965,18 @@ const alnum = (message = '영문과 숫자만 입력할 수 있습니다.') => (
 
 ### alpha | 영문만
 > 영문 이름 · 국가 코드.
-const alpha = (message = '영문만 입력할 수 있습니다.') => (v) => isEmpty(v) || /^[A-Za-z\s]+$/.test(text(v).trim()) || message;
+@매개 (message = '영문만 입력할 수 있습니다.')
+@검사
+if (str !== '' && !/^[A-Za-z\s]+$/.test(str)) return $안내;
 @시험
 통과 | Kim Minsu
 실패 | Kim2
 
 ### upperCode | 대문자 · 숫자 · 하이픈 · 밑줄 (코드값)
 > 공통코드 · 그룹 코드처럼 대문자로 쓰는 코드.
-const upperCode = (message = '영문 대문자, 숫자, -, _ 만 입력할 수 있습니다.') => (v) => isEmpty(v) || /^[A-Z0-9_-]+$/.test(text(v).trim()) || message;
+@매개 (message = '영문 대문자, 숫자, -, _ 만 입력할 수 있습니다.')
+@검사
+if (str !== '' && !/^[A-Z0-9_-]+$/.test(str)) return $안내;
 @시험
 통과 | PART_TYPE
 통과 | CN7-A
@@ -990,7 +984,9 @@ const upperCode = (message = '영문 대문자, 숫자, -, _ 만 입력할 수 �
 
 ### korean | 한글만
 > 한글 이름 · 한글 설명(띄어쓰기 허용).
-const korean = (message = '한글만 입력할 수 있습니다.') => (v) => isEmpty(v) || /^[가-힣\s]+$/.test(text(v).trim()) || message;
+@매개 (message = '한글만 입력할 수 있습니다.')
+@검사
+if (str !== '' && !/^[가-힣\s]+$/.test(str)) return $안내;
 @시험
 통과 | 김민수
 실패 | 김민수A
@@ -998,11 +994,9 @@ const korean = (message = '한글만 입력할 수 있습니다.') => (v) => isE
 
 ### personName | 사람 이름 (한글 2~20자 · 영문)
 > 담당자 이름: 한글 2자 이상 또는 영문(띄어쓰기 · 점 허용).
-const personName = (message = '이름을 확인해 주세요. (한글 2자 이상 또는 영문)') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).trim();
-  return /^[가-힣]{2,20}$/.test(s) || /^[A-Za-z][A-Za-z .'-]{1,49}$/.test(s) || message;
-};
+@매개 (message = '이름을 확인해 주세요. (한글 2자 이상 또는 영문)')
+@검사
+if (str !== '' && !/^[가-힣]{2,20}$/.test(str) && !/^[A-Za-z][A-Za-z .'-]{1,49}$/.test(str)) return $안내;
 @시험
 통과 | 김민수
 통과 | John Smith
@@ -1012,11 +1006,10 @@ const personName = (message = '이름을 확인해 주세요. (한글 2자 이�
 ### noSpecialChars | 특수문자 금지
 > 한글 · 영문 · 숫자 · 공백과 허용 글자(기본 - _ ( ) . ,)만. 허용 글자는 인자로 바꿉니다.
 @인자 '-_().,'
-const noSpecialChars = (allowed = '', message = '특수문자는 입력할 수 없습니다. (허용: {0})') => (v) => {
-  if (isEmpty(v)) return true;
-  const extra = allowed.replace(/[\\\]^-]/g, '\\$&');
-  return new RegExp('^[가-힣A-Za-z0-9\\s' + extra + ']+$').test(text(v)) || msg(message, allowed || '없음');
-};
+@매개 (allowed = '', message = '특수문자는 입력할 수 없습니다. (허용: {0})')
+@안내값 $allowed || '없음'
+@검사
+if (str !== '' && !new RegExp('^[가-힣A-Za-z0-9\\s' + $allowed.replace(/[\\\]^-]/g, '\\$&') + ']+$').test(raw)) return $안내;
 @시험
 통과 | 브라켓(좌) A-1
 실패 | 브라켓#1
@@ -1024,7 +1017,9 @@ const noSpecialChars = (allowed = '', message = '특수문자는 입력할 수 �
 
 ### noSpace | 공백 없음
 > 아이디 · 코드처럼 사이 공백도 막습니다.
-const noSpace = (message = '공백 없이 입력해 주세요.') => (v) => isEmpty(v) || !/\s/.test(text(v)) || message;
+@매개 (message = '공백 없이 입력해 주세요.')
+@검사
+if (str !== '' && /\s/.test(raw)) return $안내;
 @시험
 통과 | kim01
 실패 | kim 01
@@ -1032,7 +1027,9 @@ const noSpace = (message = '공백 없이 입력해 주세요.') => (v) => isEmp
 
 ### noEdgeSpace | 앞뒤 공백 금지
 > 붙여 넣기로 따라온 앞뒤 공백(검색 · 중복 검사가 어긋남).
-const noEdgeSpace = (message = '앞뒤 공백을 지워 주세요.') => (v) => isEmpty(v) || text(v) === text(v).trim() || message;
+@매개 (message = '앞뒤 공백을 지워 주세요.')
+@검사
+if (str !== '' && raw !== str) return $안내;
 @시험
 통과 | 52910-P2000
 실패 | =' 52910-P2000'
@@ -1040,14 +1037,18 @@ const noEdgeSpace = (message = '앞뒤 공백을 지워 주세요.') => (v) => i
 
 ### noDoubleSpace | 연속 공백 금지
 > 품명 · 제목에 공백 두 칸 이상.
-const noDoubleSpace = (message = '공백을 두 칸 이상 연속으로 넣을 수 없습니다.') => (v) => isEmpty(v) || !/\s{2,}/.test(text(v)) || message;
+@매개 (message = '공백을 두 칸 이상 연속으로 넣을 수 없습니다.')
+@검사
+if (str !== '' && /\s{2,}/.test(raw)) return $안내;
 @시험
 통과 | 브라켓 프런트
 실패 | 브라켓  프런트
 
 ### noEmoji | 이모지 금지
 > 이모지 · 4바이트 글자는 DB(utf8 3바이트 문자셋) · 엑셀 · 결재 양식에서 깨집니다.
-const noEmoji = (message = '이모지와 특수 기호는 입력할 수 없습니다.') => (v) => isEmpty(v) || !/[\u{10000}-\u{10FFFF}\u2600-\u27BF\uFE0F]/u.test(text(v)) || message;
+@매개 (message = '이모지와 특수 기호는 입력할 수 없습니다.')
+@검사
+if (/[\u{10000}-\u{10FFFF}\u2600-\u27BF\uFE0F]/u.test(raw)) return $안내;
 @시험
 통과 | 확인 완료
 실패 | 확인 완료 👍
@@ -1055,7 +1056,9 @@ const noEmoji = (message = '이모지와 특수 기호는 입력할 수 없습�
 
 ### noHtml | 태그 금지 (< > 막기)
 > 글 칸에 HTML · 스크립트 태그를 넣지 못하게 합니다.
-const noHtml = (message = '< > 기호와 태그는 입력할 수 없습니다.') => (v) => isEmpty(v) || !/[<>]/.test(text(v)) || message;
+@매개 (message = '< > 기호와 태그는 입력할 수 없습니다.')
+@검사
+if (/[<>]/.test(raw)) return $안내;
 @시험
 통과 | 2 이상 5 이하
 실패 | <script>alert(1)</script>
@@ -1063,8 +1066,9 @@ const noHtml = (message = '< > 기호와 태그는 입력할 수 없습니다.')
 
 ### noControlChars | 보이지 않는 글자 금지
 > 엑셀 · 메신저에서 붙여 넣을 때 따라오는 제어 글자 · 폭 없는 공백.
-const noControlChars = (message = '보이지 않는 글자가 들어 있습니다. 다시 입력해 주세요.') => (v) =>
-  isEmpty(v) || !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D\u2060\uFEFF]/.test(text(v)) || message;
+@매개 (message = '보이지 않는 글자가 들어 있습니다. 다시 입력해 주세요.')
+@검사
+if (str !== '' && /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D\u2060\uFEFF]/.test(raw)) return $안내;
 @시험
 통과 | =('첫 줄\n둘째 줄')
 실패 | =('52910\u200BP2000')
@@ -1072,15 +1076,18 @@ const noControlChars = (message = '보이지 않는 글자가 들어 있습니�
 
 ### noFullWidth | 전각 글자 금지
 > 일본 · 중국 자료를 붙일 때 섞이는 전각 영문 · 숫자(ＡＢＣ１２３).
-const noFullWidth = (message = '전각 영문 · 숫자는 반각으로 입력해 주세요.') => (v) => isEmpty(v) || !/[\uFF01-\uFF5E]/.test(text(v)) || message;
+@매개 (message = '전각 영문 · 숫자는 반각으로 입력해 주세요.')
+@검사
+if (/[\uFF01-\uFF5E]/.test(raw)) return $안내;
 @시험
 통과 | ABC123
 실패 | ＡＢＣ１２３
 
 ### userId | 아이디 (영문 시작, 4~20자)
 > 영문 소문자로 시작, 영문 소문자 · 숫자 · _ 만.
-const userId = (message = '아이디는 영문 소문자로 시작하는 4~20자(영문 소문자, 숫자, _)입니다.') => (v) =>
-  isEmpty(v) || /^[a-z][a-z0-9_]{3,19}$/.test(text(v)) || message;
+@매개 (message = '아이디는 영문 소문자로 시작하는 4~20자(영문 소문자, 숫자, _)입니다.')
+@검사
+if (str !== '' && !/^[a-z][a-z0-9_]{3,19}$/.test(raw)) return $안내;
 @시험
 통과 | kim_ms01
 실패 | 1kim
@@ -1089,12 +1096,10 @@ const userId = (message = '아이디는 영문 소문자로 시작하는 4~20자
 
 ### password | 비밀번호 (영문 · 숫자 · 특수문자 조합)
 > 세 종류 이상 섞으면 8자 이상, 두 종류면 10자 이상, 최대 20자.
-const password = (message = '비밀번호는 영문 · 숫자 · 특수문자 중 3종류 8자 이상 또는 2종류 10자 이상(최대 20자)입니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v);
-  const kinds = [/[A-Za-z]/, /\d/, /[^A-Za-z\d\s]/].filter((re) => re.test(s)).length;
-  return (!/\s/.test(s) && s.length <= 20 && ((kinds >= 3 && s.length >= 8) || (kinds >= 2 && s.length >= 10))) || message;
-};
+@매개 (message = '비밀번호는 영문 · 숫자 · 특수문자 중 3종류 8자 이상 또는 2종류 10자 이상(최대 20자)입니다.')
+@검사
+const kinds = [/[A-Za-z]/, /\d/, /[^A-Za-z\d\s]/].filter((re) => re.test(raw)).length;
+if (str !== '' && !(!/\s/.test(raw) && raw.length <= 20 && ((kinds >= 3 && raw.length >= 8) || (kinds >= 2 && raw.length >= 10)))) return $안내;
 @시험
 통과 | Moa!2026
 통과 | moaide2026
@@ -1105,8 +1110,10 @@ const password = (message = '비밀번호는 영문 · 숫자 · 특수문자 �
 ### noRepeatChars | 같은 글자 연속 금지
 > 비밀번호 「aaaa」 · 「1111」 처럼 같은 글자 N번 이상 연속.
 @인자 3
-const noRepeatChars = (count, message = '같은 글자를 {0}번 이상 연속으로 쓸 수 없습니다.') => (v) =>
-  isEmpty(v) || !new RegExp('(.)\\1{' + (count - 1) + ',}').test(text(v)) || msg(message, count);
+@매개 (count, message = '같은 글자를 {0}번 이상 연속으로 쓸 수 없습니다.')
+@안내값 $count
+@검사
+if (str !== '' && new RegExp('(.)\\1{' + ($count - 1) + ',}').test(raw)) return $안내;
 @시험
 통과 | Moa!2026
 실패 | Moa!111x
@@ -1114,19 +1121,19 @@ const noRepeatChars = (count, message = '같은 글자를 {0}번 이상 연속�
 ### noSequence | 연속 글자 금지 (123 · abc)
 > 비밀번호에 연속 숫자 · 알파벳 N자 이상.
 @인자 3
-const noSequence = (count, message = '연속된 숫자나 영문을 {0}자 이상 쓸 수 없습니다.') => (v) => {
-  const s = text(v).toLowerCase();
-  let up = 1;
-  let down = 1;
-  for (let i = 1; i < s.length; i++) {
-    const diff = s.charCodeAt(i) - s.charCodeAt(i - 1);
-    const sameKind = /[a-z0-9]/.test(s[i]) && /\d/.test(s[i]) === /\d/.test(s[i - 1]);
-    up = diff === 1 && sameKind ? up + 1 : 1;
-    down = diff === -1 && sameKind ? down + 1 : 1;
-    if (up >= count || down >= count) return msg(message, count);
-  }
-  return true;
-};
+@매개 (count, message = '연속된 숫자나 영문을 {0}자 이상 쓸 수 없습니다.')
+@안내값 $count
+@검사
+const lower = raw.toLowerCase();
+let up = 1;
+let down = 1;
+for (let i = 1; i < lower.length && up < $count && down < $count; i++) {
+  const diff = lower.charCodeAt(i) - lower.charCodeAt(i - 1);
+  const sameKind = /[a-z0-9]/.test(lower[i]) && /\d/.test(lower[i]) === /\d/.test(lower[i - 1]);
+  up = diff === 1 && sameKind ? up + 1 : 1;
+  down = diff === -1 && sameKind ? down + 1 : 1;
+}
+if (lower.length > 1 && (up >= $count || down >= $count)) return $안내;
 @시험
 통과 | Moa!2026
 실패 | Moa!1234
@@ -1135,11 +1142,11 @@ const noSequence = (count, message = '연속된 숫자나 영문을 {0}자 이�
 ### notContainField | 다른 칸 값이 들어가면 안 됨
 > 비밀번호에 아이디가 들어가지 않게(대소문자 무시).
 @인자 'userId', '아이디'
-const notContainField = (field, label, message = '{0}을(를) 포함할 수 없습니다.') => (v, form = {}) => {
-  const other = text(form[field]).trim().toLowerCase();
-  return !other || !text(v).toLowerCase().includes(other) || msg(message, label);
-};
+@매개 (field, label, message = '{0}을(를) 포함할 수 없습니다.')
 @폼 {"userId": "kimms"}
+@안내값 $label
+@검사
+if (String(form[$field] ?? '').trim() !== '' && raw.toLowerCase().includes(String(form[$field]).trim().toLowerCase())) return $안내;
 @시험
 통과 | Moa!2026x
 실패 | KimMs!2026
@@ -1147,8 +1154,11 @@ const notContainField = (field, label, message = '{0}을(를) 포함할 수 없�
 ### sameAs | 다른 칸과 같아야 함 (비밀번호 확인)
 > 비밀번호 확인 · 이메일 확인 칸.
 @인자 'password', '비밀번호'
-const sameAs = (field, label, message = '{0}와(과) 같지 않습니다.') => (v, form = {}) => text(v) === text(form[field]) || msg(message, label);
+@매개 (field, label, message = '{0}와(과) 같지 않습니다.')
 @폼 {"password": "Moa!2026"}
+@안내값 $label
+@검사
+if (raw !== String(form[$field] ?? '')) return $안내;
 @시험
 통과 | Moa!2026
 실패 | moa!2026
@@ -1156,8 +1166,11 @@ const sameAs = (field, label, message = '{0}와(과) 같지 않습니다.') => (
 ### notSameAs | 다른 칸과 달라야 함
 > 새 비밀번호 ≠ 지금 비밀번호, 대체 품번 ≠ 원 품번.
 @인자 'oldPassword', '지금 비밀번호'
-const notSameAs = (field, label, message = '{0}와(과) 다르게 입력해 주세요.') => (v, form = {}) => isEmpty(v) || text(v) !== text(form[field]) || msg(message, label);
+@매개 (field, label, message = '{0}와(과) 다르게 입력해 주세요.')
 @폼 {"oldPassword": "Moa!2025"}
+@안내값 $label
+@검사
+if (str !== '' && raw === String(form[$field] ?? '')) return $안내;
 @시험
 통과 | Moa!2026
 실패 | Moa!2025
@@ -1165,7 +1178,10 @@ const notSameAs = (field, label, message = '{0}와(과) 다르게 입력해 주�
 ### pattern | 정규식 (직접 쓰기)
 > 품번 · 도번 · 로트 번호처럼 회사 규칙을 정규식으로 씁니다. 정규식은 「정규식 작업대」에서 만들고 시험할 수 있습니다.
 @인자 /^\d{5}-[A-Z0-9]{5}$/, '12345-AB123'
-const pattern = (re, example, message = '형식이 올바르지 않습니다. (예: {0})') => (v) => isEmpty(v) || re.test(text(v).trim()) || msg(message, example);
+@매개 (re, example, message = '형식이 올바르지 않습니다. (예: {0})')
+@안내값 $example
+@검사
+if (str !== '' && !$re.test(str)) return $안내;
 @시험
 통과 | 52910-P2000
 실패 | 52910P2000
@@ -1174,16 +1190,19 @@ const pattern = (re, example, message = '형식이 올바르지 않습니다. (�
 ### startsWith | 정해진 글자로 시작
 > 협력사 코드 V, 사번 E 처럼 머리 글자.
 @인자 ['V', 'S']
-const startsWith = (prefixes, message = '{0}(으)로 시작해야 합니다.') => (v) =>
-  isEmpty(v) || prefixes.some((p) => text(v).trim().startsWith(p)) || msg(message, prefixes.join(', '));
+@매개 (prefixes, message = '{0}(으)로 시작해야 합니다.')
+@안내값 $prefixes.join(', ')
+@검사
+if (str !== '' && !$prefixes.some((p) => str.startsWith(p))) return $안내;
 @시험
 통과 | V1003
 실패 | X1003
 
 ### carNo | 차량 번호
 > 12가3456 · 123가4567 · 서울12가3456(방문 차량 등록).
-const carNo = (message = '차량 번호 형식이 아닙니다. (예: 123가4567)') => (v) =>
-  isEmpty(v) || /^([가-힣]{2})?\d{2,3}[가-힣]\s?\d{4}$/.test(text(v).trim()) || message;
+@매개 (message = '차량 번호 형식이 아닙니다. (예: 123가4567)')
+@검사
+if (str !== '' && !/^([가-힣]{2})?\d{2,3}[가-힣]\s?\d{4}$/.test(str)) return $안내;
 @시험
 통과 | 123가4567
 통과 | 서울12가3456
@@ -1191,7 +1210,9 @@ const carNo = (message = '차량 번호 형식이 아닙니다. (예: 123가4567
 
 ### vin | 차대번호 (VIN 17자리)
 > 영문 대문자 · 숫자 17자리, I · O · Q 없음.
-const vin = (message = '차대번호는 I, O, Q 를 뺀 영문 대문자 · 숫자 17자리입니다.') => (v) => isEmpty(v) || /^[A-HJ-NPR-Z0-9]{17}$/.test(text(v).trim()) || message;
+@매개 (message = '차대번호는 I, O, Q 를 뺀 영문 대문자 · 숫자 17자리입니다.')
+@검사
+if (str !== '' && !/^[A-HJ-NPR-Z0-9]{17}$/.test(str)) return $안내;
 @시험
 통과 | KMHD341ABRU123456
 실패 | KMHD341ABRU12345O
@@ -1199,11 +1220,9 @@ const vin = (message = '차대번호는 I, O, Q 를 뺀 영문 대문자 · 숫�
 
 ### hsCode | HS 코드 (6 · 10자리)
 > 수출입 품목 분류. 8517.62-0000 처럼 점 · 하이픈 허용.
-const hsCode = (message = 'HS 코드는 숫자 6자리 또는 10자리입니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const d = text(v).replace(/[.\-\s]/g, '');
-  return /^(\d{6}|\d{10})$/.test(d) || message;
-};
+@매개 (message = 'HS 코드는 숫자 6자리 또는 10자리입니다.')
+@검사
+if (str !== '' && !/^(\d{6}|\d{10})$/.test(str.replace(/[.\-\s]/g, ''))) return $안내;
 @시험
 통과 | 8708.29-9000
 통과 | 870829
@@ -1211,11 +1230,9 @@ const hsCode = (message = 'HS 코드는 숫자 6자리 또는 10자리입니다.
 
 ### bankAccount | 계좌번호
 > 숫자 · 하이픈, 숫자는 10~14자리.
-const bankAccount = (message = '계좌번호를 확인해 주세요. (숫자 10~14자리)') => (v) => {
-  if (isEmpty(v)) return true;
-  const s = text(v).trim();
-  return (/^[\d-]+$/.test(s) && /^\d{10,14}$/.test(s.replace(/-/g, ''))) || message;
-};
+@매개 (message = '계좌번호를 확인해 주세요. (숫자 10~14자리)')
+@검사
+if (str !== '' && !(/^[\d-]+$/.test(str) && /^\d{10,14}$/.test(str.replace(/-/g, '')))) return $안내;
 @시험
 통과 | 110-123-456789
 실패 | 110-123-45
@@ -1223,7 +1240,9 @@ const bankAccount = (message = '계좌번호를 확인해 주세요. (숫자 10~
 
 ### revision | 리비전 (A~Z · 00~99)
 > 도면 · 사양 리비전: 대문자 1~2자 또는 숫자 2자리.
-const revision = (message = '리비전은 영문 대문자 1~2자 또는 숫자 2자리입니다.') => (v) => isEmpty(v) || /^([A-Z]{1,2}|\d{2})$/.test(text(v).trim()) || message;
+@매개 (message = '리비전은 영문 대문자 1~2자 또는 숫자 2자리입니다.')
+@검사
+if (str !== '' && !/^([A-Z]{1,2}|\d{2})$/.test(str)) return $안내;
 @시험
 통과 | A
 통과 | 03
@@ -1232,7 +1251,9 @@ const revision = (message = '리비전은 영문 대문자 1~2자 또는 숫자 
 
 ### version | 버전 (1.0.0)
 > 프로그램 · 양식 버전 번호(점으로 나눈 숫자 2~3마디).
-const version = (message = '버전은 1.0 또는 1.0.0 모양입니다.') => (v) => isEmpty(v) || /^\d+\.\d+(\.\d+)?$/.test(text(v).trim()) || message;
+@매개 (message = '버전은 1.0 또는 1.0.0 모양입니다.')
+@검사
+if (str !== '' && !/^\d+\.\d+(\.\d+)?$/.test(str)) return $안내;
 @시험
 통과 | 2.1.0
 실패 | v2.1
@@ -1240,22 +1261,25 @@ const version = (message = '버전은 1.0 또는 1.0.0 모양입니다.') => (v)
 
 ### jsonText | JSON 글
 > 설정 값 · 추가 속성 칸이 JSON 으로 읽히는지.
-const jsonText = (message = 'JSON 형식이 아닙니다: {0}') => (v) => {
-  if (isEmpty(v)) return true;
-  try {
-    JSON.parse(text(v));
-    return true;
-  } catch (e) {
-    return msg(message, e.message);
-  }
-};
+@매개 (message = 'JSON 형식이 아닙니다: {0}')
+@안내값 jsonError
+@검사
+let jsonError = '';
+try {
+  if (str !== '') JSON.parse(raw);
+} catch (e) {
+  jsonError = e.message;
+}
+if (jsonError) return $안내;
 @시험
 통과 | {"timeout": 30}
 실패 | {timeout: 30}
 
 ### colorHex | 색 코드 (#RRGGBB)
 > 상태 색 · 차트 색 설정.
-const colorHex = (message = '색 코드는 #RRGGBB 모양입니다.') => (v) => isEmpty(v) || /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(text(v).trim()) || message;
+@매개 (message = '색 코드는 #RRGGBB 모양입니다.')
+@검사
+if (str !== '' && !/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(str)) return $안내;
 @시험
 통과 | #1E88E5
 통과 | #fff
@@ -1263,11 +1287,9 @@ const colorHex = (message = '색 코드는 #RRGGBB 모양입니다.') => (v) => 
 
 ### cron | 크론 식 (5 · 6마디)
 > 배치 일정. 마디 수와 쓸 수 있는 글자만 봅니다.
-const cron = (message = '크론 식은 공백으로 나눈 5~6마디입니다. (예: 0 0 2 * * ?)') => (v) => {
-  if (isEmpty(v)) return true;
-  const parts = text(v).trim().split(/\s+/);
-  return ((parts.length === 5 || parts.length === 6) && parts.every((p) => /^[\d*?/,LW#A-Z-]+$/.test(p))) || message;
-};
+@매개 (message = '크론 식은 공백으로 나눈 5~6마디입니다. (예: 0 0 2 * * ?)')
+@검사
+if (str !== '' && !([5, 6].includes(str.split(/\s+/).length) && str.split(/\s+/).every((p) => /^[\d*?/,LW#A-Z-]+$/.test(p)))) return $안내;
 @시험
 통과 | 0 0 2 * * ?
 통과 | */10 * * * *
@@ -1275,7 +1297,9 @@ const cron = (message = '크론 식은 공백으로 나눈 5~6마디입니다. (
 
 ### fileName | 파일 · 폴더 이름 금지 글자
 > \ / : * ? " < > | 와 끝의 점 · 공백(윈도에서 저장 안 됨).
-const fileName = (message = '파일 이름에 \\ / : * ? " < > | 를 쓸 수 없습니다.') => (v) => isEmpty(v) || (!/[\\/:*?"<>|]/.test(text(v)) && !/[. ]$/.test(text(v))) || message;
+@매개 (message = '파일 이름에 \\ / : * ? " < > | 를 쓸 수 없습니다.')
+@검사
+if (str !== '' && (/[\\/:*?\"<>|]/.test(raw) || /[. ]$/.test(raw))) return $안내;
 @시험
 통과 | 시험성적서_2026.pdf
 실패 | 시험:성적서.pdf
@@ -1283,11 +1307,10 @@ const fileName = (message = '파일 이름에 \\ / : * ? " < > | 를 쓸 수 없
 
 ### latLng | 위도 · 경도
 > 위도 -90~90, 경도 -180~180 을 쉼표로(37.5665, 126.9780).
-const latLng = (message = '위도, 경도 모양으로 입력해 주세요. (예: 37.5665, 126.9780)') => (v) => {
-  if (isEmpty(v)) return true;
-  const m = /^(-?\d{1,2}(\.\d+)?)\s*,\s*(-?\d{1,3}(\.\d+)?)$/.exec(text(v).trim());
-  return (m !== null && Math.abs(Number(m[1])) <= 90 && Math.abs(Number(m[3])) <= 180) || message;
-};
+@매개 (message = '위도, 경도 모양으로 입력해 주세요. (예: 37.5665, 126.9780)')
+@검사
+const position = /^(-?\d{1,2}(\.\d+)?)\s*,\s*(-?\d{1,3}(\.\d+)?)$/.exec(str);
+if (str !== '' && !(position && Math.abs(Number(position[1])) <= 90 && Math.abs(Number(position[3])) <= 180)) return $안내;
 @시험
 통과 | 37.5665, 126.9780
 실패 | 137.5, 126.9
@@ -1296,7 +1319,10 @@ const latLng = (message = '위도, 경도 모양으로 입력해 주세요. (예
 ### oneOf | 허용 값 안에서만 (공통코드)
 > 공통코드 목록(서버에서 받은 값)에 있는 값만. 엑셀 업로드 · 직접 입력 칸에 씁니다.
 @인자 ['P1', 'P2', 'P3', 'P4', 'P5'], 'APQP 단계'
-const oneOf = (values, label, message = '{0} 값이 올바르지 않습니다.') => (v) => isEmpty(v) || values.includes(text(v).trim()) || msg(message, label);
+@매개 (values, label, message = '{0} 값이 올바르지 않습니다.')
+@안내값 $label
+@검사
+if (str !== '' && !$values.includes(str)) return $안내;
 @시험
 통과 | P3
 실패 | P6
@@ -1305,8 +1331,10 @@ const oneOf = (values, label, message = '{0} 값이 올바르지 않습니다.')
 ### notOneOf | 쓸 수 없는 값
 > 예약어 · 시스템 코드(ALL, NULL 등)를 막습니다(대소문자 무시).
 @인자 ['ALL', 'NULL', 'ADMIN']
-const notOneOf = (values, message = '{0} 은(는) 쓸 수 없는 값입니다.') => (v) =>
-  isEmpty(v) || !values.map((x) => x.toUpperCase()).includes(text(v).trim().toUpperCase()) || msg(message, text(v).trim());
+@매개 (values, message = '{0} 은(는) 쓸 수 없는 값입니다.')
+@안내값 str
+@검사
+if (str !== '' && $values.map((x) => x.toUpperCase()).includes(str.toUpperCase())) return $안내;
 @시험
 통과 | PART
 실패 | all
@@ -1314,7 +1342,10 @@ const notOneOf = (values, message = '{0} 은(는) 쓸 수 없는 값입니다.')
 ### minSelect | 최소 N개 고르기
 > 다중 선택 · 체크 목록.
 @인자 2
-const minSelect = (min, message = '{0}개 이상 골라 주세요.') => (v) => (Array.isArray(v) ? v.length : isEmpty(v) ? 0 : 1) >= min || msg(message, min);
+@매개 (min, message = '{0}개 이상 골라 주세요.')
+@안내값 $min
+@검사
+if ((Array.isArray(v) ? v.length : str === '' ? 0 : 1) < $min) return $안내;
 @시험
 통과 | =['CN7', 'NX4']
 실패 | =['CN7']
@@ -1323,18 +1354,22 @@ const minSelect = (min, message = '{0}개 이상 골라 주세요.') => (v) => (
 ### maxSelect | 최대 N개 고르기
 > 관심 차종 3개까지 등.
 @인자 3
-const maxSelect = (max, message = '{0}개까지 고를 수 있습니다.') => (v) => (Array.isArray(v) ? v.length : 0) <= max || msg(message, max);
+@매개 (max, message = '{0}개까지 고를 수 있습니다.')
+@안내값 $max
+@검사
+if (Array.isArray(v) && v.length > $max) return $안내;
 @시험
 통과 | =['CN7', 'NX4', 'MX5']
 실패 | =['CN7', 'NX4', 'MX5', 'SP3']
 
 ### noDuplicateSelect | 고른 값 중복 금지
 > 다중 선택 · 태그 · 담당자 목록에 같은 값이 두 번.
-const noDuplicateSelect = (message = '같은 값이 두 번 들어 있습니다: {0}') => (v) => {
-  const list = Array.isArray(v) ? v.map((x) => text(x).trim()) : [];
-  const dup = list.find((x, i) => list.indexOf(x) !== i);
-  return dup === undefined || msg(message, dup);
-};
+@매개 (message = '같은 값이 두 번 들어 있습니다: {0}')
+@안내값 dupPick
+@검사
+const picked = Array.isArray(v) ? v.map((x) => String(x ?? '').trim()) : [];
+const dupPick = picked.find((x, i) => picked.indexOf(x) !== i);
+if (dupPick !== undefined) return $안내;
 @시험
 통과 | =['E1001', 'E1002']
 실패 | =['E1001', 'E1002', 'E1001']
@@ -1342,12 +1377,11 @@ const noDuplicateSelect = (message = '같은 값이 두 번 들어 있습니다:
 ### notSelf | 자기 자신 고르기 금지
 > 상위 부서에 자기 부서, 대체 품번에 자기 품번, 결재선에 기안자.
 @인자 'deptCd', '자기 자신'
-const notSelf = (field, label, message = '{0}은(는) 고를 수 없습니다.') => (v, form = {}) => {
-  const self = text(form[field]).trim();
-  const list = Array.isArray(v) ? v.map((x) => text(x).trim()) : [text(v).trim()];
-  return !self || !list.includes(self) || msg(message, label);
-};
+@매개 (field, label, message = '{0}은(는) 고를 수 없습니다.')
 @폼 {"deptCd": "D100"}
+@안내값 $label
+@검사
+if (String(form[$field] ?? '').trim() !== '' && (Array.isArray(v) ? v.map((x) => String(x ?? '').trim()) : [str]).includes(String(form[$field]).trim())) return $안내;
 @시험
 통과 | D200
 실패 | D100
@@ -1356,12 +1390,12 @@ const notSelf = (field, label, message = '{0}은(는) 고를 수 없습니다.')
 ### statusFlow | 상태 바꾸기 허용 (작성 → 요청 → 승인)
 > 지금 상태(다른 칸)에서 갈 수 있는 상태만 고르게 합니다.
 @인자 'currentStatus', { DRAFT: ['REQUEST'], REQUEST: ['APPROVE', 'REJECT'], REJECT: ['REQUEST'] }
-const statusFlow = (field, next, message = '{0} 상태에서 {1}(으)로 바꿀 수 없습니다.') => (v, form = {}) => {
-  const from = text(form[field]);
-  const to = text(v);
-  return isEmpty(v) || to === from || (next[from] || []).includes(to) || msg(message, from || '(없음)', to);
-};
+@매개 (field, next, message = '{0} 상태에서 {1}(으)로 바꿀 수 없습니다.')
 @폼 {"currentStatus": "REQUEST"}
+@안내값 fromStatus || '(없음)', raw
+@검사
+const fromStatus = String(form[$field] ?? '');
+if (str !== '' && raw !== fromStatus && !($next[fromStatus] || []).includes(raw)) return $안내;
 @시험
 통과 | APPROVE
 통과 | REQUEST
@@ -1370,11 +1404,10 @@ const statusFlow = (field, next, message = '{0} 상태에서 {1}(으)로 바꿀 
 ### uniqueIn | 이미 있는 값과 중복 금지
 > 서버에서 받은 기존 목록(품번 · 코드)과 같으면 막습니다. 앞뒤 공백 · 대소문자는 무시합니다.
 @인자 ['52910-P2000', '52910-P2100'], '품번'
-const uniqueIn = (existing, label, message = '이미 등록된 {0}입니다.') => (v) => {
-  if (isEmpty(v)) return true;
-  const key = text(v).trim().toUpperCase();
-  return !existing.some((x) => text(x).trim().toUpperCase() === key) || msg(message, label);
-};
+@매개 (existing, label, message = '이미 등록된 {0}입니다.')
+@안내값 $label
+@검사
+if (str !== '' && $existing.some((x) => String(x ?? '').trim().toUpperCase() === str.toUpperCase())) return $안내;
 @시험
 통과 | 52910-P2200
 실패 | 52910-p2000
@@ -1383,12 +1416,11 @@ const uniqueIn = (existing, label, message = '이미 등록된 {0}입니다.') =
 ### uniqueInRows | 표의 다른 줄과 중복 금지
 > 편집 중인 표(다른 칸 rows)에서 같은 값을 쓴 다른 줄이 있으면 막습니다. 자기 줄은 _rowKey 로 뺍니다.
 @인자 'rows', 'partNo', '품번'
-const uniqueInRows = (rowsField, column, label, message = '같은 {0}이(가) 표에 이미 있습니다.') => (v, form = {}) => {
-  if (isEmpty(v)) return true;
-  const key = text(v).trim().toUpperCase();
-  return !liveRows(form[rowsField]).some((r) => r._rowKey !== form._rowKey && text(r[column]).trim().toUpperCase() === key) || msg(message, label);
-};
+@매개 (rowsField, column, label, message = '같은 {0}이(가) 표에 이미 있습니다.')
 @폼 {"_rowKey": 3, "rows": [{"_rowKey": 1, "partNo": "52910-P2000"}, {"_rowKey": 2, "partNo": "52910-P2100", "_state": "D"}, {"_rowKey": 3, "partNo": ""}]}
+@안내값 $label
+@검사
+if (str !== '' && liveRows(form[$rowsField]).some((r) => r._rowKey !== form._rowKey && String(r[$column] ?? '').trim().toUpperCase() === str.toUpperCase())) return $안내;
 @시험
 통과 | 52910-P2200
 통과 | 52910-P2100
@@ -1398,12 +1430,11 @@ const uniqueInRows = (rowsField, column, label, message = '같은 {0}이(가) �
 ### lessOrEqualField | 다른 칸 이하 (출고 ≤ 재고)
 > 출고 수량 ≤ 재고, 할인 금액 ≤ 금액.
 @인자 'stockQty', '재고 수량'
-const lessOrEqualField = (field, label, message = '{0}보다 클 수 없습니다.') => (v, form = {}) => {
-  const a = toNumber(v);
-  const b = toNumber(form[field]);
-  return isNaN(a) || isNaN(b) || a <= b || msg(message, label);
-};
+@매개 (field, label, message = '{0}보다 클 수 없습니다.')
 @폼 {"stockQty": "120"}
+@안내값 $label
+@검사
+if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num > toNumber(form[$field])) return $안내;
 @시험
 통과 | 120
 실패 | 121
@@ -1411,12 +1442,11 @@ const lessOrEqualField = (field, label, message = '{0}보다 클 수 없습니�
 ### lessThanField | 다른 칸보다 작음
 > 최소값 < 최대값(최소 칸에 둠).
 @인자 'maxValue', '최대값'
-const lessThanField = (field, label, message = '{0}보다 작아야 합니다.') => (v, form = {}) => {
-  const a = toNumber(v);
-  const b = toNumber(form[field]);
-  return isNaN(a) || isNaN(b) || a < b || msg(message, label);
-};
+@매개 (field, label, message = '{0}보다 작아야 합니다.')
 @폼 {"maxValue": "10.5"}
+@안내값 $label
+@검사
+if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num >= toNumber(form[$field])) return $안내;
 @시험
 통과 | 9.5
 실패 | 10.5
@@ -1424,12 +1454,11 @@ const lessThanField = (field, label, message = '{0}보다 작아야 합니다.')
 ### greaterOrEqualField | 다른 칸 이상
 > 상한 ≥ 하한(상한 칸에 둠), 계획 수량 ≥ 최소 주문 수량.
 @인자 'minValue', '최소값'
-const greaterOrEqualField = (field, label, message = '{0}보다 작을 수 없습니다.') => (v, form = {}) => {
-  const a = toNumber(v);
-  const b = toNumber(form[field]);
-  return isNaN(a) || isNaN(b) || a >= b || msg(message, label);
-};
+@매개 (field, label, message = '{0}보다 작을 수 없습니다.')
 @폼 {"minValue": "9.5"}
+@안내값 $label
+@검사
+if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num < toNumber(form[$field])) return $안내;
 @시험
 통과 | 9.5
 실패 | 9.4
@@ -1437,12 +1466,11 @@ const greaterOrEqualField = (field, label, message = '{0}보다 작을 수 없�
 ### greaterThanField | 다른 칸보다 큼
 > 최대값 > 최소값, 신규 단가 > 0 이 아니라 다른 칸 기준일 때.
 @인자 'minValue', '최소값'
-const greaterThanField = (field, label, message = '{0}보다 커야 합니다.') => (v, form = {}) => {
-  const a = toNumber(v);
-  const b = toNumber(form[field]);
-  return isNaN(a) || isNaN(b) || a > b || msg(message, label);
-};
+@매개 (field, label, message = '{0}보다 커야 합니다.')
 @폼 {"minValue": "9.5"}
+@안내값 $label
+@검사
+if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num <= toNumber(form[$field])) return $안내;
 @시험
 통과 | 9.6
 실패 | 9.5
@@ -1450,12 +1478,11 @@ const greaterThanField = (field, label, message = '{0}보다 커야 합니다.')
 ### withinTolerance | 기준값 ± 공차 안
 > 측정값이 기준값(다른 칸) ± 공차 안인지(검사 결과 입력).
 @인자 'spec', 0.05
-const withinTolerance = (field, tolerance, message = '기준 {0} ± {1} 을(를) 벗어났습니다.') => (v, form = {}) => {
-  const a = toNumber(v);
-  const base = toNumber(form[field]);
-  return isNaN(a) || isNaN(base) || Math.abs(a - base) <= tolerance + 1e-9 || msg(message, base, tolerance);
-};
+@매개 (field, tolerance, message = '기준 {0} ± {1} 을(를) 벗어났습니다.')
 @폼 {"spec": "12.00"}
+@안내값 toNumber(form[$field]), $tolerance
+@검사
+if (!isNaN(num) && !isNaN(toNumber(form[$field])) && Math.abs(num - toNumber(form[$field])) > $tolerance + 1e-9) return $안내;
 @시험
 통과 | 12.05
 통과 | 11.95
@@ -1464,13 +1491,13 @@ const withinTolerance = (field, tolerance, message = '기준 {0} ± {1} 을(를)
 ### withinRangeFields | 하한 · 상한 칸 사이
 > 측정값이 다른 두 칸(하한 · 상한) 사이인지.
 @인자 'lowerLimit', 'upperLimit'
-const withinRangeFields = (lowField, highField, message = '{0}~{1} 범위를 벗어났습니다.') => (v, form = {}) => {
-  const a = toNumber(v);
-  const low = toNumber(form[lowField]);
-  const high = toNumber(form[highField]);
-  return isNaN(a) || ((isNaN(low) || a >= low) && (isNaN(high) || a <= high)) || msg(message, isNaN(low) ? '' : low, isNaN(high) ? '' : high);
-};
+@매개 (lowField, highField, message = '{0}~{1} 범위를 벗어났습니다.')
 @폼 {"lowerLimit": "11.9", "upperLimit": "12.1"}
+@안내값 isNaN(low) ? '' : low, isNaN(high) ? '' : high
+@검사
+const low = toNumber(form[$lowField]);
+const high = toNumber(form[$highField]);
+if (!isNaN(num) && ((!isNaN(low) && num < low) || (!isNaN(high) && num > high))) return $안내;
 @시험
 통과 | 12.0
 실패 | 12.2
@@ -1479,12 +1506,12 @@ const withinRangeFields = (lowField, highField, message = '{0}~{1} 범위를 벗
 ### sumWithFields | 여러 칸 합계 (비율 합 100)
 > 이 칸과 다른 칸들을 더한 값이 정한 합계인지(배분 비율 · 지분율).
 @인자 ['rateB', 'rateC'], 100
-const sumWithFields = (fields, total, message = '합계가 {0}이(가) 되어야 합니다. (지금 {1})') => (v, form = {}) => {
-  let sum = toNumber(v) || 0;
-  for (const f of fields) sum += toNumber(form[f]) || 0;
-  return Math.abs(sum - total) < 1e-9 || msg(message, total, Math.round(sum * 100) / 100);
-};
+@매개 (fields, total, message = '합계가 {0}이(가) 되어야 합니다. (지금 {1})')
 @폼 {"rateB": "30", "rateC": "20"}
+@안내값 $total, Math.round(fieldSum * 100) / 100
+@검사
+const fieldSum = [v, ...$fields.map((f) => form[f])].reduce((total, x) => total + (toNumber(x) || 0), 0);
+if (Math.abs(fieldSum - $total) >= 1e-9) return $안내;
 @시험
 통과 | 50
 실패 | 40
@@ -1493,10 +1520,11 @@ const sumWithFields = (fields, total, message = '합계가 {0}이(가) 되어야
 ### fileExt | 허용 확장자
 > 도면 pdf · dwg, 성적서 pdf · xlsx 처럼 받을 확장자(대소문자 무시).
 @인자 ['pdf', 'xlsx', 'xls', 'dwg', 'zip']
-const fileExt = (exts, message = '{0} 파일만 올릴 수 있습니다. ({1})') => (v) => {
-  const bad = toFiles(v).find((f) => !exts.includes(text(f.name).split('.').pop().toLowerCase()) || !text(f.name).includes('.'));
-  return !bad || msg(message, exts.join(', '), bad.name);
-};
+@매개 (exts, message = '{0} 파일만 올릴 수 있습니다. ({1})')
+@안내값 $exts.join(', '), badExt.name
+@검사
+const badExt = toFiles(v).find((f) => !String(f.name ?? '').includes('.') || !$exts.includes(String(f.name).split('.').pop().toLowerCase()));
+if (badExt) return $안내;
 @시험
 통과 | =[{ name: '시험성적서.PDF', size: 1000 }]
 실패 | =[{ name: 'setup.exe', size: 1000 }]
@@ -1506,18 +1534,20 @@ const fileExt = (exts, message = '{0} 파일만 올릴 수 있습니다. ({1})')
 ### fileExtDeny | 금지 확장자
 > 실행 · 스크립트 파일을 막습니다(exe, bat, js 등).
 @인자 ['exe', 'bat', 'cmd', 'com', 'msi', 'js', 'vbs', 'ps1', 'jsp', 'sh', 'dll']
-const fileExtDeny = (exts, message = '올릴 수 없는 파일입니다: {0}') => (v) => {
-  const bad = toFiles(v).find((f) => exts.includes(text(f.name).split('.').pop().toLowerCase()));
-  return !bad || msg(message, bad.name);
-};
+@매개 (exts, message = '올릴 수 없는 파일입니다: {0}')
+@안내값 denied.name
+@검사
+const denied = toFiles(v).find((f) => $exts.includes(String(f.name ?? '').split('.').pop().toLowerCase()));
+if (denied) return $안내;
 @시험
 통과 | =[{ name: '회의록.docx', size: 1000 }]
 실패 | =[{ name: '회의록.docx.exe', size: 1000 }]
 
 ### imageOnly | 그림 파일만
 > 사진 · 불량 사진 칸(jpg, jpeg, png, gif, bmp, webp).
-const imageOnly = (message = '그림 파일(jpg, png, gif, bmp, webp)만 올릴 수 있습니다.') => (v) =>
-  toFiles(v).every((f) => /\.(jpe?g|png|gif|bmp|webp)$/i.test(text(f.name)) && (!f.type || text(f.type).startsWith('image/'))) || message;
+@매개 (message = '그림 파일(jpg, png, gif, bmp, webp)만 올릴 수 있습니다.')
+@검사
+if (!toFiles(v).every((f) => /\.(jpe?g|png|gif|bmp|webp)$/i.test(String(f.name ?? '')) && (!f.type || String(f.type).startsWith('image/')))) return $안내;
 @시험
 통과 | =[{ name: '불량사진.JPG', size: 2048, type: 'image/jpeg' }]
 실패 | =[{ name: '불량사진.pdf', size: 2048 }]
@@ -1525,10 +1555,11 @@ const imageOnly = (message = '그림 파일(jpg, png, gif, bmp, webp)만 올릴 
 ### fileSize | 파일 하나 크기 (MB)
 > 파일 하나가 N MB 를 넘으면 막습니다.
 @인자 20
-const fileSize = (maxMb, message = '파일 하나는 {0}MB 까지 올릴 수 있습니다. ({1})') => (v) => {
-  const big = toFiles(v).find((f) => Number(f.size) > maxMb * 1024 * 1024);
-  return !big || msg(message, maxMb, big.name);
-};
+@매개 (maxMb, message = '파일 하나는 {0}MB 까지 올릴 수 있습니다. ({1})')
+@안내값 $maxMb, bigFile.name
+@검사
+const bigFile = toFiles(v).find((f) => Number(f.size) > $maxMb * 1024 * 1024);
+if (bigFile) return $안내;
 @시험
 통과 | =[{ name: 'a.pdf', size: 20 * 1024 * 1024 }]
 실패 | =[{ name: 'b.zip', size: 20 * 1024 * 1024 + 1 }]
@@ -1536,10 +1567,11 @@ const fileSize = (maxMb, message = '파일 하나는 {0}MB 까지 올릴 수 있
 ### totalFileSize | 첨부 합계 크기 (MB)
 > 메일 · 결재 첨부 합계.
 @인자 50
-const totalFileSize = (maxMb, message = '첨부 합계는 {0}MB 까지입니다. (지금 {1}MB)') => (v) => {
-  const total = toFiles(v).reduce((sum, f) => sum + (Number(f.size) || 0), 0);
-  return total <= maxMb * 1024 * 1024 || msg(message, maxMb, (total / 1024 / 1024).toFixed(1));
-};
+@매개 (maxMb, message = '첨부 합계는 {0}MB 까지입니다. (지금 {1}MB)')
+@안내값 $maxMb, (totalSize / 1024 / 1024).toFixed(1)
+@검사
+const totalSize = toFiles(v).reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+if (totalSize > $maxMb * 1024 * 1024) return $안내;
 @시험
 통과 | =[{ name: 'a.pdf', size: 30 * 1024 * 1024 }, { name: 'b.pdf', size: 20 * 1024 * 1024 }]
 실패 | =[{ name: 'a.pdf', size: 30 * 1024 * 1024 }, { name: 'b.pdf', size: 21 * 1024 * 1024 }]
@@ -1547,17 +1579,21 @@ const totalFileSize = (maxMb, message = '첨부 합계는 {0}MB 까지입니다.
 ### fileCount | 첨부 개수
 > 최대 N개.
 @인자 5
-const fileCount = (max, message = '파일은 {0}개까지 올릴 수 있습니다.') => (v) => toFiles(v).length <= max || msg(message, max);
+@매개 (max, message = '파일은 {0}개까지 올릴 수 있습니다.')
+@안내값 $max
+@검사
+if (toFiles(v).length > $max) return $안내;
 @시험
 통과 | =Array.from({ length: 5 }, (x, i) => ({ name: i + '.pdf', size: 1 }))
 실패 | =Array.from({ length: 6 }, (x, i) => ({ name: i + '.pdf', size: 1 }))
 
 ### noEmptyFile | 빈 파일 금지 (0 바이트)
 > 내려받다 끊긴 0 바이트 파일.
-const noEmptyFile = (message = '빈 파일(0 바이트)은 올릴 수 없습니다: {0}') => (v) => {
-  const empty = toFiles(v).find((f) => Number(f.size) === 0);
-  return !empty || msg(message, empty.name);
-};
+@매개 (message = '빈 파일(0 바이트)은 올릴 수 없습니다: {0}')
+@안내값 emptyFile.name
+@검사
+const emptyFile = toFiles(v).find((f) => Number(f.size) === 0);
+if (emptyFile) return $안내;
 @시험
 통과 | =[{ name: 'a.pdf', size: 1 }]
 실패 | =[{ name: 'a.pdf', size: 0 }]
@@ -1565,28 +1601,33 @@ const noEmptyFile = (message = '빈 파일(0 바이트)은 올릴 수 없습니�
 ### fileNameLength | 파일 이름 길이 (바이트)
 > 파일 이름을 저장하는 칼럼 크기(UTF-8 바이트).
 @인자 200
-const fileNameLength = (maxBytes, message = '파일 이름이 너무 깁니다. ({0}바이트까지)') => (v) => toFiles(v).every((f) => byteLength(f.name) <= maxBytes) || msg(message, maxBytes);
+@매개 (maxBytes, message = '파일 이름이 너무 깁니다. ({0}바이트까지)')
+@안내값 $maxBytes
+@검사
+if (toFiles(v).some((f) => new TextEncoder().encode(String(f.name ?? '')).length > $maxBytes)) return $안내;
 @시험
 통과 | =[{ name: '가'.repeat(60) + '.pdf', size: 1 }]
 실패 | =[{ name: '가'.repeat(70) + '.pdf', size: 1 }]
 
 ### fileNameChars | 파일 이름 금지 글자
 > 서버 저장 · 내려받기 주소에서 문제가 되는 # % & + ; 와 윈도 금지 글자.
-const fileNameChars = (message = '파일 이름에 쓸 수 없는 글자가 있습니다: {0}') => (v) => {
-  const bad = toFiles(v).find((f) => /[\\/:*?"<>|#%&+;]/.test(text(f.name)));
-  return !bad || msg(message, bad.name);
-};
+@매개 (message = '파일 이름에 쓸 수 없는 글자가 있습니다: {0}')
+@안내값 badName.name
+@검사
+const badName = toFiles(v).find((f) => /[\\/:*?"<>|#%&+;]/.test(String(f.name ?? '')));
+if (badName) return $안내;
 @시험
 통과 | =[{ name: '시험성적서_2026-12.pdf', size: 1 }]
 실패 | =[{ name: '시험#1.pdf', size: 1 }]
 
 ### noDuplicateFileName | 같은 이름 파일 금지
 > 같은 이름을 두 번 올리거나, 이미 올린 파일과 같은 이름.
-const noDuplicateFileName = (message = '같은 이름의 파일이 있습니다: {0}') => (v) => {
-  const names = toFiles(v).map((f) => text(f.name).toLowerCase());
-  const dup = names.find((n, i) => names.indexOf(n) !== i);
-  return dup === undefined || msg(message, dup);
-};
+@매개 (message = '같은 이름의 파일이 있습니다: {0}')
+@안내값 dupName
+@검사
+const fileNames = toFiles(v).map((f) => String(f.name ?? '').toLowerCase());
+const dupName = fileNames.find((x, i) => fileNames.indexOf(x) !== i);
+if (dupName !== undefined) return $안내;
 @시험
 통과 | =[{ name: 'a.pdf', size: 1 }, { name: 'b.pdf', size: 1 }]
 실패 | =[{ name: 'a.pdf', size: 1 }, { name: 'A.PDF', size: 2 }]
@@ -1595,17 +1636,15 @@ const noDuplicateFileName = (message = '같은 이름의 파일이 있습니다:
 ### rowsRequired | 줄마다 필수 칸
 > 「3번째 줄 품명 항목을 입력해 주세요.」 삭제 표시 줄은 뺍니다. 두 번째 인자 true 면 새 줄 · 고친 줄(_state C · U)만 봅니다.
 @인자 [['partNo', '품번'], ['partNm', '품명'], ['qty', '수량']], false
-const rowsRequired = (columns, changedOnly = false, message = '{0}번째 줄 {1} 항목을 입력해 주세요.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (!r || r._state === 'D' || (changedOnly && r._state !== 'C' && r._state !== 'U')) continue;
-    for (const [key, label] of columns) {
-      if (isEmpty(r[key])) return msg(message, i + 1, label);
-    }
-  }
-  return true;
-};
+@매개 (columns, changedOnly = false, message = '{0}번째 줄 {1} 항목을 입력해 주세요.')
+@안내값 i + 1, missing[1]
+@검사
+for (let i = 0; i < rows.length; i++) {
+  const r = rows[i];
+  if (!r || r._state === 'D' || ($changedOnly && r._state !== 'C' && r._state !== 'U')) continue;
+  const missing = $columns.find(([key]) => String(r[key] ?? '').trim() === '');
+  if (missing) return $안내;
+}
 @시험
 통과 | =[{ partNo: '52910-P2000', partNm: '브라켓', qty: 2 }]
 실패 | =[{ partNo: '52910-P2000', partNm: '브라켓', qty: 2 }, { partNo: '52910-P2100', partNm: ' ', qty: 1 }]
@@ -1614,13 +1653,11 @@ const rowsRequired = (columns, changedOnly = false, message = '{0}번째 줄 {1}
 ### rowsMaxByte | 줄마다 바이트 한도
 > 표의 글 칸이 DB 칼럼 크기를 넘는 줄.
 @인자 'remark', '비고', 500
-const rowsMaxByte = (column, label, max, message = '{0}번째 줄 {1}은(는) {2}바이트까지 입력할 수 있습니다.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  for (let i = 0; i < list.length; i++) {
-    if (list[i] && list[i]._state !== 'D' && byteLength(list[i][column]) > max) return msg(message, i + 1, label, max);
-  }
-  return true;
-};
+@매개 (column, label, max, message = '{0}번째 줄 {1}은(는) {2}바이트까지 입력할 수 있습니다.')
+@안내값 longRow + 1, $label, $max
+@검사
+const longRow = rows.findIndex((r) => r && r._state !== 'D' && new TextEncoder().encode(String(r[$column] ?? '')).length > $max);
+if (longRow >= 0) return $안내;
 @시험
 통과 | =[{ remark: '가'.repeat(166) }]
 실패 | =[{ remark: '확인' }, { remark: '가'.repeat(167) }]
@@ -1628,14 +1665,11 @@ const rowsMaxByte = (column, label, max, message = '{0}번째 줄 {1}은(는) {2
 ### rowsNumber | 줄마다 숫자 칸
 > 수량 · 단가 칸에 숫자가 아닌 값(엑셀 붙여 넣기).
 @인자 'qty', '수량'
-const rowsNumber = (column, label, message = '{0}번째 줄 {1}은(는) 숫자로 입력해 주세요.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (r && r._state !== 'D' && !isEmpty(r[column]) && isNaN(toNumber(r[column]))) return msg(message, i + 1, label);
-  }
-  return true;
-};
+@매개 (column, label, message = '{0}번째 줄 {1}은(는) 숫자로 입력해 주세요.')
+@안내값 notNumberRow + 1, $label
+@검사
+const notNumberRow = rows.findIndex((r) => r && r._state !== 'D' && String(r[$column] ?? '').trim() !== '' && isNaN(toNumber(r[$column])));
+if (notNumberRow >= 0) return $안내;
 @시험
 통과 | =[{ qty: '1,200' }, { qty: 3 }, { qty: '' }]
 실패 | =[{ qty: '1,200' }, { qty: '3개' }]
@@ -1643,18 +1677,16 @@ const rowsNumber = (column, label, message = '{0}번째 줄 {1}은(는) 숫자�
 ### rowsUnique | 표 안 중복 (키 칸)
 > 「2번째 · 5번째 줄 품번 + 차종이 같습니다.」 삭제 줄은 빼고 앞뒤 공백 · 대소문자는 무시합니다.
 @인자 [['partNo', '품번'], ['carType', '차종']]
-const rowsUnique = (keys, message = '{0}번째 · {1}번째 줄 {2}이(가) 같습니다.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  const seen = new Map();
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (!r || r._state === 'D') continue;
-    const key = JSON.stringify(keys.map(([k]) => text(r[k]).trim().toUpperCase()));
-    if (seen.has(key)) return msg(message, seen.get(key) + 1, i + 1, keys.map(([, label]) => label).join(' + '));
-    seen.set(key, i);
-  }
-  return true;
-};
+@매개 (keys, message = '{0}번째 · {1}번째 줄 {2}이(가) 같습니다.')
+@안내값 seenKeys.get(key) + 1, i + 1, $keys.map(([, label]) => label).join(' + ')
+@검사
+const seenKeys = new Map();
+for (let i = 0; i < rows.length; i++) {
+  if (!rows[i] || rows[i]._state === 'D') continue;
+  const key = JSON.stringify($keys.map(([k]) => String(rows[i][k] ?? '').trim().toUpperCase()));
+  if (seenKeys.has(key)) return $안내;
+  seenKeys.set(key, i);
+}
 @시험
 통과 | =[{ partNo: '52910-P2000', carType: 'CN7' }, { partNo: '52910-P2000', carType: 'NX4' }]
 실패 | =[{ partNo: '52910-P2000', carType: 'CN7' }, { partNo: '52910-p2000 ', carType: 'cn7' }]
@@ -1663,7 +1695,10 @@ const rowsUnique = (keys, message = '{0}번째 · {1}번째 줄 {2}이(가) 같�
 ### rowsMin | 최소 N줄
 > BOM · 결재선 · 견적 품목이 하나도 없으면 막습니다(삭제 표시 줄 빼고 셈).
 @인자 1, '품목'
-const rowsMin = (min, label, message = '{0}을(를) {1}줄 이상 넣어 주세요.') => (rows) => liveRows(rows).length >= min || msg(message, label, min);
+@매개 (min, label, message = '{0}을(를) {1}줄 이상 넣어 주세요.')
+@안내값 $label, $min
+@검사
+if (liveRows(v).length < $min) return $안내;
 @시험
 통과 | =[{ partNo: 'A' }]
 실패 | =[]
@@ -1672,14 +1707,19 @@ const rowsMin = (min, label, message = '{0}을(를) {1}줄 이상 넣어 주세�
 ### rowsMax | 최대 N줄
 > 한 번에 저장 · 업로드할 수 있는 줄 수.
 @인자 1000
-const rowsMax = (max, message = '한 번에 {0}줄까지 저장할 수 있습니다.') => (rows) => liveRows(rows).length <= max || msg(message, max);
+@매개 (max, message = '한 번에 {0}줄까지 저장할 수 있습니다.')
+@안내값 $max
+@검사
+if (liveRows(v).length > $max) return $안내;
 @시험
 통과 | =Array.from({ length: 1000 }, () => ({}))
 실패 | =Array.from({ length: 1001 }, () => ({}))
 
 ### rowsChanged | 바뀐 줄이 있어야 저장
 > 새 줄 · 고친 줄 · 삭제 표시 줄(_state C · U · D)이 하나도 없으면 「변경된 내용이 없습니다.」
-const rowsChanged = (message = '변경된 내용이 없습니다.') => (rows) => (Array.isArray(rows) ? rows : []).some((r) => r && ['C', 'U', 'D'].includes(r._state)) || message;
+@매개 (message = '변경된 내용이 없습니다.')
+@검사
+if (!rows.some((r) => r && ['C', 'U', 'D'].includes(r._state))) return $안내;
 @시험
 통과 | =[{ _state: 'R' }, { _state: 'U' }]
 실패 | =[{ _state: 'R' }, {}]
@@ -1687,14 +1727,18 @@ const rowsChanged = (message = '변경된 내용이 없습니다.') => (rows) =>
 ### rowsChecked | 체크한 줄이 있어야 함
 > 선택 삭제 · 일괄 승인 전에 체크(_checked)한 줄이 있는지.
 @인자 1
-const rowsChecked = (min = 1, message = '선택된 항목이 없습니다.') => (rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && r._checked).length >= min || message;
+@매개 (min = 1, message = '선택된 항목이 없습니다.')
+@검사
+if (rows.filter((r) => r && r._checked).length < $min) return $안내;
 @시험
 통과 | =[{ _checked: true }, { _checked: false }]
 실패 | =[{ _checked: false }]
 
 ### rowsCheckedOne | 한 줄만 체크
 > 상세 · 복사 · 수정처럼 한 줄만 골라야 하는 단추.
-const rowsCheckedOne = (message = '한 줄만 선택해 주세요.') => (rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && r._checked).length === 1 || message;
+@매개 (message = '한 줄만 선택해 주세요.')
+@검사
+if (rows.filter((r) => r && r._checked).length !== 1) return $안내;
 @시험
 통과 | =[{ _checked: true }, { _checked: false }]
 실패 | =[{ _checked: true }, { _checked: true }]
@@ -1703,13 +1747,11 @@ const rowsCheckedOne = (message = '한 줄만 선택해 주세요.') => (rows) =
 ### rowsCheckedStatus | 체크한 줄 상태 확인 (승인된 줄 삭제 막기)
 > 체크한 줄 중 허용 상태가 아닌 줄이 있으면 막습니다.
 @인자 'status', ['DRAFT', 'REJECT'], '작성중 · 반려'
-const rowsCheckedStatus = (column, allowed, label, message = '{0}번째 줄은 {1} 상태에서만 처리할 수 있습니다.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  for (let i = 0; i < list.length; i++) {
-    if (list[i] && list[i]._checked && !allowed.includes(list[i][column])) return msg(message, i + 1, label);
-  }
-  return true;
-};
+@매개 (column, allowed, label, message = '{0}번째 줄은 {1} 상태에서만 처리할 수 있습니다.')
+@안내값 lockedRow + 1, $label
+@검사
+const lockedRow = rows.findIndex((r) => r && r._checked && !$allowed.includes(r[$column]));
+if (lockedRow >= 0) return $안내;
 @시험
 통과 | =[{ _checked: true, status: 'DRAFT' }, { _checked: false, status: 'APPROVE' }]
 실패 | =[{ _checked: true, status: 'DRAFT' }, { _checked: true, status: 'APPROVE' }]
@@ -1717,14 +1759,11 @@ const rowsCheckedStatus = (column, allowed, label, message = '{0}번째 줄은 {
 ### rowsEditableStatus | 고친 줄이 고칠 수 있는 상태인지
 > 승인된 줄을 고치거나 지우면(_state U · D) 막습니다.
 @인자 'status', ['DRAFT', 'REJECT']
-const rowsEditableStatus = (column, allowed, message = '{0}번째 줄은 지금 상태에서 고치거나 지울 수 없습니다.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (r && (r._state === 'U' || r._state === 'D') && !allowed.includes(r[column])) return msg(message, i + 1);
-  }
-  return true;
-};
+@매개 (column, allowed, message = '{0}번째 줄은 지금 상태에서 고치거나 지울 수 없습니다.')
+@안내값 lockedEdit + 1
+@검사
+const lockedEdit = rows.findIndex((r) => r && (r._state === 'U' || r._state === 'D') && !$allowed.includes(r[$column]));
+if (lockedEdit >= 0) return $안내;
 @시험
 통과 | =[{ _state: 'U', status: 'DRAFT' }, { _state: 'R', status: 'APPROVE' }]
 실패 | =[{ _state: 'D', status: 'APPROVE' }]
@@ -1732,11 +1771,11 @@ const rowsEditableStatus = (column, allowed, message = '{0}번째 줄은 지금 
 ### rowsSum | 칸 합계 (배분 비율 100)
 > 표 칸 합계가 정한 값인지(배분율 100%, 소요량 합계).
 @인자 'rate', '배분율', 100
-const rowsSum = (column, label, total, message = '{0} 합계가 {1}이(가) 되어야 합니다. (지금 {2})') => (rows) => {
-  let sum = 0;
-  for (const r of liveRows(rows)) sum += toNumber(r[column]) || 0;
-  return Math.abs(sum - total) < 1e-9 || msg(message, label, total, Math.round(sum * 100) / 100);
-};
+@매개 (column, label, total, message = '{0} 합계가 {1}이(가) 되어야 합니다. (지금 {2})')
+@안내값 $label, $total, Math.round(rowSum * 100) / 100
+@검사
+const rowSum = liveRows(v).reduce((total, r) => total + (toNumber(r[$column]) || 0), 0);
+if (Math.abs(rowSum - $total) >= 1e-9) return $안내;
 @시험
 통과 | =[{ rate: '60' }, { rate: 40 }, { rate: 30, _state: 'D' }]
 실패 | =[{ rate: 60 }, { rate: 30 }]
@@ -1744,17 +1783,11 @@ const rowsSum = (column, label, total, message = '{0} 합계가 {1}이(가) 되�
 ### rowsDateOrder | 줄마다 시작일 ≤ 종료일
 > 일정 표에서 종료일이 시작일보다 빠른 줄.
 @인자 'startDate', 'endDate'
-const rowsDateOrder = (fromColumn, toColumn, message = '{0}번째 줄 종료일이 시작일보다 빠릅니다.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (!r || r._state === 'D') continue;
-    const a = toDate(r[fromColumn]);
-    const b = toDate(r[toColumn]);
-    if (a && b && b < a) return msg(message, i + 1);
-  }
-  return true;
-};
+@매개 (fromColumn, toColumn, message = '{0}번째 줄 종료일이 시작일보다 빠릅니다.')
+@안내값 badOrder + 1
+@검사
+const badOrder = rows.findIndex((r) => r && r._state !== 'D' && toDate(r[$fromColumn]) && toDate(r[$toColumn]) && toDate(r[$toColumn]) < toDate(r[$fromColumn]));
+if (badOrder >= 0) return $안내;
 @시험
 통과 | =[{ startDate: '2026-12-01', endDate: '2026-12-31' }]
 실패 | =[{ startDate: '2026-12-01', endDate: '2026-12-31' }, { startDate: '2026-12-10', endDate: '2026-12-09' }]
@@ -1762,16 +1795,16 @@ const rowsDateOrder = (fromColumn, toColumn, message = '{0}번째 줄 종료일�
 ### rowsStepOrder | 단계 날짜 순서 (앞 단계보다 늦게)
 > P1 ≤ P2 ≤ … 처럼 줄 순서대로 날짜가 줄지 않는지(빈 날짜는 건너뜀).
 @인자 'planDate', 'stepNm'
-const rowsStepOrder = (dateColumn, nameColumn, message = '{0} 날짜가 앞 단계({1})보다 빠릅니다.') => (rows) => {
-  let prev = null;
-  for (const r of liveRows(rows)) {
-    const d = toDate(r[dateColumn]);
-    if (!d) continue;
-    if (prev && d < prev.date) return msg(message, r[nameColumn], prev.name);
-    prev = { date: d, name: r[nameColumn] };
-  }
-  return true;
-};
+@매개 (dateColumn, nameColumn, message = '{0} 날짜가 앞 단계({1})보다 빠릅니다.')
+@안내값 r[$nameColumn], prevStep.name
+@검사
+let prevStep = null;
+for (const r of liveRows(v)) {
+  const stepDate = toDate(r[$dateColumn]);
+  if (!stepDate) continue;
+  if (prevStep && stepDate < prevStep.date) return $안내;
+  prevStep = { date: stepDate, name: r[$nameColumn] };
+}
 @시험
 통과 | =[{ stepNm: '기획', planDate: '2026-09-01' }, { stepNm: '설계', planDate: '' }, { stepNm: '공정개발', planDate: '2026-10-10' }]
 실패 | =[{ stepNm: '설계', planDate: '2026-10-15' }, { stepNm: '공정개발', planDate: '2026-10-10' }]
@@ -1779,18 +1812,16 @@ const rowsStepOrder = (dateColumn, nameColumn, message = '{0} 날짜가 앞 단�
 ### rowsSeq | 순번 중복 · 빈 값 금지
 > 정렬 순번(SORT_SEQ)이 비었거나 겹치는 줄.
 @인자 'sortSeq'
-const rowsSeq = (column, message = '{0}번째 줄 순번이 비었거나 겹칩니다.') => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  const seen = new Set();
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (!r || r._state === 'D') continue;
-    const n = toNumber(r[column]);
-    if (!Number.isInteger(n) || seen.has(n)) return msg(message, i + 1);
-    seen.add(n);
-  }
-  return true;
-};
+@매개 (column, message = '{0}번째 줄 순번이 비었거나 겹칩니다.')
+@안내값 i + 1
+@검사
+const seenSeq = new Set();
+for (let i = 0; i < rows.length; i++) {
+  if (!rows[i] || rows[i]._state === 'D') continue;
+  const seq = toNumber(rows[i][$column]);
+  if (!Number.isInteger(seq) || seenSeq.has(seq)) return $안내;
+  seenSeq.add(seq);
+}
 @시험
 통과 | =[{ sortSeq: 1 }, { sortSeq: 2 }, { sortSeq: 2, _state: 'D' }]
 실패 | =[{ sortSeq: 1 }, { sortSeq: 1 }]
@@ -1799,15 +1830,13 @@ const rowsSeq = (column, message = '{0}번째 줄 순번이 비었거나 겹칩�
 ### rowsParent | 상위 키가 표에 있는지 (트리 · BOM)
 > 상위 품번이 비어 있지 않은데 표에 그 품번 줄이 없으면 막습니다(맨 위 줄은 상위가 빈 값).
 @인자 'partNo', 'parentPartNo'
-const rowsParent = (keyColumn, parentColumn, message = '{0}번째 줄 상위 {1} 이(가) 표에 없습니다.') => (rows) => {
-  const list = liveRows(rows);
-  const keys = new Set(list.map((r) => text(r[keyColumn]).trim()));
-  for (let i = 0; i < list.length; i++) {
-    const parent = text(list[i][parentColumn]).trim();
-    if (parent && !keys.has(parent)) return msg(message, i + 1, parent);
-  }
-  return true;
-};
+@매개 (keyColumn, parentColumn, message = '{0}번째 줄 상위 {1} 이(가) 표에 없습니다.')
+@안내값 orphan + 1, String(treeRows[orphan][$parentColumn]).trim()
+@검사
+const treeRows = liveRows(v);
+const treeKeys = new Set(treeRows.map((r) => String(r[$keyColumn] ?? '').trim()));
+const orphan = treeRows.findIndex((r) => String(r[$parentColumn] ?? '').trim() !== '' && !treeKeys.has(String(r[$parentColumn]).trim()));
+if (orphan >= 0) return $안내;
 @시험
 통과 | =[{ partNo: 'ASSY', parentPartNo: '' }, { partNo: 'P1', parentPartNo: 'ASSY' }]
 실패 | =[{ partNo: 'ASSY', parentPartNo: '' }, { partNo: 'P1', parentPartNo: 'ASY' }]
@@ -1815,19 +1844,19 @@ const rowsParent = (keyColumn, parentColumn, message = '{0}번째 줄 상위 {1}
 ### rowsNoCycle | 순환 참조 금지 (트리 · BOM)
 > 상위를 따라 올라가다 자기 자신으로 돌아오는 줄.
 @인자 'partNo', 'parentPartNo'
-const rowsNoCycle = (keyColumn, parentColumn, message = '{0} 이(가) 자기 하위에 다시 들어 있습니다.') => (rows) => {
-  const parentOf = new Map(liveRows(rows).map((r) => [text(r[keyColumn]).trim(), text(r[parentColumn]).trim()]));
-  for (const start of parentOf.keys()) {
-    const seen = new Set([start]);
-    let cur = parentOf.get(start);
-    while (cur) {
-      if (seen.has(cur)) return msg(message, cur);
-      seen.add(cur);
-      cur = parentOf.get(cur);
-    }
+@매개 (keyColumn, parentColumn, message = '{0} 이(가) 자기 하위에 다시 들어 있습니다.')
+@안내값 cur
+@검사
+const parentOf = new Map(liveRows(v).map((r) => [String(r[$keyColumn] ?? '').trim(), String(r[$parentColumn] ?? '').trim()]));
+for (const start of parentOf.keys()) {
+  const seen = new Set([start]);
+  let cur = parentOf.get(start);
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    cur = parentOf.get(cur);
   }
-  return true;
-};
+  if (cur) return $안내;
+}
 @시험
 통과 | =[{ partNo: 'ASSY', parentPartNo: '' }, { partNo: 'P1', parentPartNo: 'ASSY' }]
 실패 | =[{ partNo: 'A', parentPartNo: 'C' }, { partNo: 'B', parentPartNo: 'A' }, { partNo: 'C', parentPartNo: 'B' }]
@@ -1835,18 +1864,17 @@ const rowsNoCycle = (keyColumn, parentColumn, message = '{0} 이(가) 자기 하
 ### rowsEach | 줄마다 칸 규칙 (위 조건 아무거나)
 > 다른 조건 함수를 표의 한 칸에 줄마다 돌립니다. 줄 값 전체가 form 으로 넘어가 다른 칸 비교도 됩니다.
 @인자 'email', '이메일', email()
-const rowsEach = (column, label, ...rules) => (rows) => {
-  const list = Array.isArray(rows) ? rows : [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (!r || r._state === 'D') continue;
-    for (const rule of rules) {
-      const result = rule(r[column], r);
-      if (result !== true) return msg('{0}번째 줄 {1}: {2}', i + 1, label, result);
-    }
-  }
-  return true;
+@매개 (column, label, ...rules)
+@안내문 {0}번째 줄 {1}: {2}
+@안내값 i + 1, $label, result
+@검사
+const checkRow = (v, form) => {
+  $규칙몸
 };
+for (let i = 0; i < rows.length; i++) {
+  const result = rows[i] && rows[i]._state !== 'D' ? checkRow(rows[i][$column], rows[i]) : true;
+  if (result !== true) return $안내;
+}
 @시험
 통과 | =[{ email: 'kim@a-parts.co.kr' }, { email: '' }]
 실패 | =[{ email: 'kim@a-parts.co.kr' }, { email: 'lee@' }]

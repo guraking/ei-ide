@@ -11,7 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * 입력 검증 작업대 점검: 조건 · 예제 파일 모양, 인자 나누기, 만든 코드에 쓰인 함수만 들어가는지, 안내 바꾸기.
+ * 입력 검증 작업대 점검: 조건 · 예제 파일 모양, 인자 나누기, 만든 코드가 고른 조건의 if 줄만 담는지, 안내 바꾸기.
  * PATH 에 node 가 있으면 조건마다 · 예제마다 시험 값을 실제로 돌려 기대한 통과 · 실패와 같은지 본다(없으면 그 부분만 건너뜀).
  */
 public final class ValidationBenchCheck {
@@ -34,6 +34,7 @@ public final class ValidationBenchCheck {
         } else {
             runAll(node, catalog, presets);
             messageOverride(node, catalog);
+            allInOne(node, catalog);
             brokenInput(node, catalog);
         }
         if (failures > 0) {
@@ -103,12 +104,14 @@ public final class ValidationBenchCheck {
     }
 
     private static void shapes() {
-        expectFail("### a | b\nconst a = () => (v) => true;\n", false);
-        expectFail("## g\n### a\nconst a = () => (v) => true;\n", false);
-        expectFail("## g\n### a | b\nconst b = () => (v) => true;\n", false);
-        expectFail("## g\n### a | b\nconst a = (message = \"x\") => (v) => true;\n", false);
-        expectFail("## g\n### a | b\nconst a = () => (v) => true;\n@시험\n맞음 | 1\n", false);
-        expectFail("## g\n### a | b\n@모름 1\nconst a = () => (v) => true;\n", false);
+        expectFail("### a | b\n@매개 ()\n@검사\nif (!v) return '';\n", false);
+        expectFail("## g\n### a\n@매개 ()\n@검사\nif (!v) return '';\n", false);
+        expectFail("## g\n### a | b\n@검사\nif (!v) return '';\n", false);
+        expectFail("## g\n### a | b\n@매개 ()\n", false);
+        expectFail("## g\n### a | b\n@매개 (message = \"x\")\n@검사\nif (!v) return $안내;\n", false);
+        expectFail("## g\n### a | b\n@매개 (message = 'x')\n@검사\nif (!v) return 'x';\n", false);
+        expectFail("## g\n### a | b\n@매개 ()\n@검사\nif (!v) return '';\n@시험\n맞음 | 1\n", false);
+        expectFail("## g\n### a | b\n@모름 1\n@매개 ()\n@검사\nif (!v) return '';\n", false);
         expectFail("## g\n### 예제\n@칸 x\n", true);
         ValidationCatalog small = ValidationCatalog.parse("""
                 ## @도움 함수
@@ -120,8 +123,11 @@ public final class ValidationBenchCheck {
                 > 설명 한 줄
                 > 둘째 줄
                 @인자 'a', [1, 2]
-                const req = (label, list = [], message = 'it\\'s {0}') => (v) => !isEmpty(v) || message;
+                @매개 (label, list = [], message = 'it\\'s {0}')
+                @안내값 $label
                 @폼 {"x": 1}
+                @검사
+                if (isEmpty(v)) return $안내;
                 @시험
                 통과 | 값
                 실패 |
@@ -130,7 +136,15 @@ public final class ValidationBenchCheck {
         ValidationCatalog.Rule r = small.rules().get(0);
         check(small.helpers().size() == 1 && r.name().equals("req") && r.title().equals("필수"), "작은 조건 파일");
         check(r.description().equals("설명 한 줄 둘째 줄") && r.args().equals("'a', [1, 2]") && r.form().equals("{\"x\": 1}"), "설명 · 인자 · 폼");
-        check("it's {0}".equals(r.message()) && r.paramsBeforeMessage() == 2, "기본 안내 · 앞 매개변수 수: " + r.message() + " " + r.paramsBeforeMessage());
+        check("it's {0}".equals(r.message()) && r.paramsBeforeMessage() == 2 && r.messageArgs().equals(List.of("$label"))
+                && r.check().equals("if (isEmpty(v)) return $안내;"), "기본 안내 · 앞 매개변수 수 · 검사 줄: " + r.message() + " " + r.paramsBeforeMessage());
+        check(small.code("x", List.of(new ValidationCatalog.Call("req", "'품명'", null))).equals("""
+                function validateX(v, form = {}) {
+                  const isEmpty = (v) => !v;
+                  if (isEmpty(v)) return 'it\\'s 품명';
+                  return true;
+                }
+                """), "작은 조건 코드: " + small.code("x", List.of(new ValidationCatalog.Call("req", "'품명'", null))));
         check(r.samples().size() == 3 && r.samples().get(0).pass() && r.samples().get(1).value().isEmpty()
                 && r.samples().get(2).value().equals("=' '"), "시험 값: " + r.samples());
     }
@@ -159,7 +173,6 @@ public final class ValidationBenchCheck {
             check(!r.description().isBlank(), "설명 없음: " + r.name());
             check(r.samples().stream().anyMatch(ValidationCatalog.Sample::pass) && r.samples().stream().anyMatch(s -> !s.pass()),
                     "통과 · 실패 시험이 다 있어야 함: " + r.name());
-            check(!r.name().equals("check") && !r.name().equals("validate"), "묶음 함수와 같은 이름: " + r.name());
             if (r.message() != null) {
                 check(ValidationCatalog.splitArgs(r.args()).size() == r.paramsBeforeMessage(),
                         "기본 인자 수가 매개변수 수와 다름(안내를 바꾸면 자리가 어긋남): " + r.name());
@@ -183,14 +196,54 @@ public final class ValidationBenchCheck {
     }
 
     private static void codeShape(ValidationCatalog catalog) {
-        String code = catalog.code("partNm", List.of(new ValidationCatalog.Call("required", "", null), new ValidationCatalog.Call("maxByte", "200", null)));
-        check(code.contains("const isEmpty") && code.contains("const byteLength") && code.contains("const text ") && code.contains("const msg"),
-                "쓰는 도움 함수가 들어감");
-        check(!code.contains("const toDate") && !code.contains("const toNumber") && !code.contains("const minLength"), "안 쓰는 함수는 빠짐");
-        check(code.contains("const partNmRules = [\n  required(),\n  maxByte(200),\n];"), "칸 규칙 배열: " + code);
+        String code = catalog.code("partNm", List.of(new ValidationCatalog.Call("required", "", null),
+                new ValidationCatalog.Call("maxByte", "200", null), new ValidationCatalog.Call("requiredItem", "'품명'", null)));
+        check(code.equals("""
+                function validatePartNm(v, form = {}) {
+                  const str = String(v ?? '').trim();
+                  const raw = String(v ?? '');
+                  if (str === '') return '필수 항목입니다.';
+                  if (new TextEncoder().encode(raw).length > 200) return '200바이트까지 입력할 수 있습니다. (한글 1자 3바이트)';
+                  if (str === '') return '품명 항목을 입력해 주세요.';
+                  return true;
+                }
+                """), "고른 조건만 if 줄로: " + code);
+        check(!code.contains("const toDate") && !code.contains("const toNumber") && !code.contains("//"), "안 쓰는 함수 · 주석은 빠짐");
+        String money = catalog.code("amt", List.of(new ValidationCatalog.Call("maxValue", "1000000", null)));
+        check(money.contains("const num = toNumber(v);") && money.contains("const toNumber") && money.contains("1,000,000"),
+                "숫자 조건은 toNumber 와 천 단위 안내: " + money);
         String nested = catalog.code("name", List.of(new ValidationCatalog.Call("when", "'mode', ['edit'], requiredItem('품명')", null)));
-        check(nested.contains("const requiredItem") && nested.contains("const when"), "인자 안에서 부른 조건도 들어감");
-        check(catalog.code("x", List.of()).contains("const xRules = [];"), "조건 없음");
+        check(nested.contains("if (['edit'].includes(form['mode'])) {\n    if (str === '') return '품명 항목을 입력해 주세요.';\n  }"),
+                "안쪽 조건은 if 안에: " + nested);
+        String rows = catalog.code("lines", List.of(new ValidationCatalog.Call("rowsEach", "'email', '이메일', email()", null)));
+        check(rows.contains("const checkRow = (v, form) => {") && rows.contains("const rows = Array.isArray(v) ? v : [];")
+                && rows.contains("`${i + 1}번째 줄 이메일: ${result}`"), "줄마다 조건: " + rows);
+        String unique = catalog.code("rows", List.of(new ValidationCatalog.Call("rowsUnique", "[['partNo', '품번'], ['carType', '차종']]", null),
+                new ValidationCatalog.Call("rowsRequired", "[['partNo', '품번']]", null)));
+        check(unique.contains("줄 품번 + 차종이(가) 같습니다.`") && !unique.contains("false &&") && !unique.contains(".map(([, label])"),
+                "짝 목록 이름 · 꺼진 인자는 줄 안에서 정리: " + unique);
+        String tolerance = catalog.code("v", List.of(new ValidationCatalog.Call("withinTolerance", "'spec', 0.05", null)));
+        check(tolerance.contains("± 0.05 ") && !tolerance.contains("${0.05}"), "소수 인자도 안내에 바로: " + tolerance);
+        check(catalog.code("x", List.of()).equals("function validateX(v, form = {}) {\n  return true;\n}\n"), "조건 없음");
+        check(catalog.code("x", List.of(new ValidationCatalog.Call("when", "'m', ['a'], madeUp(1)", null))).contains("throw new Error('모르는 조건: madeUp')"),
+                "모르는 안쪽 조건은 오류 줄");
+    }
+
+    /** 조건 152개를 한 칸에 모두 걸어도 이름이 겹치지 않고 돌아간다. */
+    private static void allInOne(Path node, ValidationCatalog catalog) throws Exception {
+        List<ValidationCatalog.Call> calls = new ArrayList<>();
+        for (ValidationCatalog.Rule r : catalog.rules()) {
+            calls.add(new ValidationCatalog.Call(r.name(), r.args(), null));
+        }
+        String code = catalog.code("all", calls);
+        List<ValidationCatalog.Outcome> got = outcomes(node, ValidationCatalog.script(code, "all", List.of("", "=[]", "=12", "2026-12-19"), "{}"), 4);
+        boolean ran = got != null;
+        if (ran) {
+            for (ValidationCatalog.Outcome o : got) {
+                ran &= o.pass() != null;
+            }
+        }
+        check(ran, "조건 모두 한 칸에: " + got);
     }
 
     /** 조건마다 · 예제마다 시험 값을 돌려 기대와 같은지. 한 번에 THREADS 개씩 node 를 띄운다. */
@@ -253,17 +306,16 @@ public final class ValidationBenchCheck {
         return ValidationCatalog.outcomes(logs, count);
     }
 
-    /** 안내를 바꾸면 모자란 인자를 undefined 로 채워 안내가 제자리에 간다. */
+    /** 안내를 바꾸면 모자란 인자는 기본값으로 채우고 바꾼 안내가 들어간다. */
     private static void messageOverride(Path node, ValidationCatalog catalog) throws Exception {
         ValidationCatalog.Call rows = new ValidationCatalog.Call("rowsRequired", "[['partNo', '품번']]", "{0}행 {1} 빠짐");
-        check(catalog.callText(rows).equals("rowsRequired([['partNo', '품번']], undefined, '{0}행 {1} 빠짐')"), "모자란 인자 채움: " + catalog.callText(rows));
         String code = catalog.code("rows", List.of(rows));
         List<ValidationCatalog.Outcome> got = outcomes(node, ValidationCatalog.script(code, "rows", List.of("=[{ partNo: '' }]"), ""), 1);
-        check(got != null && "1행 품번 빠짐".equals(got.get(0).text()), "바꾼 안내: " + got);
-        ValidationCatalog.Call extra = new ValidationCatalog.Call("maxByte", "200, '옛 안내'", "새 안내 {0}");
-        check(catalog.callText(extra).equals("maxByte(200, '새 안내 {0}')"), "남는 인자는 뺌: " + catalog.callText(extra));
-        ValidationCatalog.Call noMessage = new ValidationCatalog.Call("when", "'mode', ['edit'], required()", "무시");
-        check(catalog.callText(noMessage).equals("when('mode', ['edit'], required())"), "안내 없는 조건은 그대로");
+        check(got != null && "1행 품번 빠짐".equals(got.get(0).text()), "바꾼 안내: " + got + "\n" + code);
+        String extra = catalog.code("v", List.of(new ValidationCatalog.Call("maxByte", "200, '옛 안내'", "새 안내 {0}")));
+        check(extra.contains("return '새 안내 200';") && !extra.contains("옛 안내"), "바꾼 안내가 인자 안내보다 앞: " + extra);
+        String argMessage = catalog.code("v", List.of(new ValidationCatalog.Call("maxByte", "100, '{0}자 넘음'", null)));
+        check(argMessage.contains("return '100자 넘음';"), "인자로 준 안내: " + argMessage);
     }
 
     /** 틀린 시험 값 · 틀린 인자는 그 값만 오류로 보이고 다른 값 결과는 나온다. */

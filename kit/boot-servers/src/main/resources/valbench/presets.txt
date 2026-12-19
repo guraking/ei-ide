@@ -549,7 +549,7 @@ notBeforeToday()
 withinDaysFromToday(90)
 weekday(['2026-12-25'])
 @시험
-통과 | =(() => { const d = today(); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6 || (d.getMonth() === 11 && d.getDate() === 25)); return d; })()
+통과 | =(() => { const d = new Date(); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6 || (d.getMonth() === 11 && d.getDate() === 25)); return d; })()
 실패 | 2099-12-31
 실패 | 2000-01-03
 실패 |
@@ -899,7 +899,7 @@ notAfterToday()
 minAge(19)
 @시험
 통과 | 1995-03-15
-실패 | =today()
+실패 | =new Date()
 
 ### 내선 번호 포함 전화
 > 사내 전화.
@@ -1209,7 +1209,7 @@ notBeforeToday()
 withinDaysFromToday(30)
 weekday(['2026-12-25'])
 @시험
-통과 | =(() => { const d = today(); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6 || (d.getMonth() === 11 && d.getDate() === 25)); return d; })()
+통과 | =(() => { const d = new Date(); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6 || (d.getMonth() === 11 && d.getDate() === 25)); return d; })()
 실패 | 2099-01-05
 실패 | 2000-01-03
 실패 |
