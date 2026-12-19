@@ -1,5 +1,433 @@
 # TS 작업대 예제. 「## 묶음」, 「### 제목 | 한 줄 설명」 뒤에 자바 글. 회사 · 사람 이름은 쓰지 않는다.
 
+## 기본 (타입 하나씩)
+
+### 문자열 필드만 있는 부품 클래스 (String) | String 은 string 이 됩니다. 클래스 이름과 필드 이름만 바꿔 쓰면 됩니다.
+public class PartViewModel {
+    private String partNo;     // 부품 번호
+    private String partName;   // 부품 이름
+    private String carType;    // 차종
+}
+
+### 수량 필드 (int · Integer) | int 와 Integer 는 둘 다 number 가 됩니다. 필드 이름만 바꿔 쓰면 됩니다.
+public class PoQtyViewModel {
+    private int orderQty;         // 발주 수량
+    private Integer receivedQty;  // 입고 수량(없으면 null)
+}
+
+### 아이디 · 건수 필드 (long · Long) | long 과 Long 도 number 가 됩니다. 16자리를 넘는 아이디는 「큰 숫자 아이디를 문자열로」 예제를 봅니다.
+public class IssueCountViewModel {
+    private Long issueId;      // 이슈 아이디
+    private long totalCount;   // 전체 건수
+}
+
+### 비율 · 무게 필드 (double · Double · float) | 소수 타입도 모두 number 가 됩니다.
+public class InspectionRateViewModel {
+    private double defectRate;   // 불량률(%)
+    private Double weightKg;     // 무게(kg)
+    private float progress;      // 진척률
+}
+
+### 금액 필드 (BigDecimal) | BigDecimal 은 number 가 됩니다. 「BigDecimal 을 string」 을 켜면 string 이 됩니다.
+public class PoAmountViewModel {
+    private BigDecimal unitPrice;   // 단가
+    private BigDecimal amount;      // 금액
+    private String currency;        // 통화(KRW)
+}
+
+### 여부 필드 (boolean) | boolean 은 boolean 이 됩니다. 이름이 is 로 시작하지 않으면 JSON 이름도 그대로입니다.
+public class PartFlagViewModel {
+    private boolean locked;     // 잠김 여부
+    private boolean editable;   // 수정 가능 여부
+}
+
+### 값이 없을 수 있는 여부 필드 (Boolean) | Boolean 도 boolean 이 됩니다. null 이 올 수 있으면 「꼭 있는 필드 말고는 | null」 을 켭니다.
+public class VendorAuditViewModel {
+    private String vendorCode;   // 협력사 코드
+    private Boolean passed;      // 심사 통과 여부(심사 전이면 null)
+}
+
+### isXxx 이름의 boolean 필드 | boolean isClosed 는 getter 가 isClosed() 라 JSON 이름이 closed 가 됩니다. 화면에서는 closed 로 읽습니다.
+@Getter
+@Setter
+public class IssueCloseViewModel {
+    private String issueNo;     // 이슈 번호
+    private boolean isClosed;   // JSON 이름 closed
+}
+
+### isXxx 이름의 Boolean 필드 | Boolean isMain 은 getter 가 getIsMain() 이라 JSON 이름이 isMain 그대로입니다.
+@Getter
+@Setter
+public class VendorContactFlagViewModel {
+    private String userName;   // 담당자 이름
+    private Boolean isMain;    // JSON 이름 isMain
+}
+
+### Y/N 여부를 문자열로 받는 필드 | USE_YN 칼럼을 String 으로 받으면 string 이 됩니다. 화면에서 'Y' 와 비교합니다.
+public class CodeUseViewModel {
+    private String code;    // 코드
+    private String useYn;   // 사용 여부(Y/N)
+}
+
+### 날짜 필드 (LocalDate) | LocalDate 는 JSON 에서 '2026-01-15' 같은 문자열이라 string 이 됩니다.
+public class PoDueViewModel {
+    private String poNo;         // 발주 번호
+    private LocalDate dueDate;   // 납기일
+}
+
+### 일시 필드 (LocalDateTime) | LocalDateTime 은 '2026-01-15T09:30:00' 같은 문자열이라 string 이 됩니다.
+public class ReceiptTimeViewModel {
+    private String receiptNo;           // 입고 번호
+    private LocalDateTime receivedAt;   // 입고 일시
+}
+
+### 옛 날짜 필드 (Date · Timestamp) | 서버 설정에 따라 문자열이나 밀리초 숫자로 나갑니다. 숫자로 오면 「날짜를 string | number」 를 켭니다.
+public class LegacyHistoryViewModel {
+    private Date regDate;         // 등록일
+    private Timestamp updDate;    // 수정 일시
+}
+
+### 연월 · 시각 필드 (YearMonth · LocalTime) | 마감 월 '2026-01' 과 시각 '18:00:00' 도 string 이 됩니다.
+public class CloseScheduleViewModel {
+    private YearMonth closeMonth;   // 마감 월
+    private LocalTime closeTime;    // 마감 시각
+}
+
+### 문자열 목록 필드 (List<String>) | List<String> 은 string[] 이 됩니다. 「Array<X> 형식」 을 켜면 Array<string> 이 됩니다.
+public class CarTypeFilterRequest {
+    private List<String> carTypes;   // 차종 목록(NX4, CN7, DN8)
+}
+
+### 숫자 목록 필드 (List<Long>) | 고른 줄의 아이디 목록처럼 List<Long> 은 number[] 가 됩니다.
+public class IssueIdsRequest {
+    private List<Long> issueIds;   // 이슈 아이디 목록
+}
+
+### 다른 클래스의 목록 필드 (List<DTO>) | List<PoItem> 은 PoItem[] 이 되고 PoItem 도 interface 로 같이 만들어집니다. 두 클래스를 같이 붙여 넣습니다.
+public class PoViewModel {
+    private String poNo;            // 발주 번호
+    private List<PoItem> items;     // 발주 품목
+}
+
+public class PoItem {
+    private String partNo;   // 부품 번호
+    private int qty;         // 수량
+}
+
+### 다른 클래스 하나를 품은 필드 (중첩 객체) | 필드 타입이 클래스면 그 이름의 interface 를 가리킵니다.
+public class PartVendorViewModel {
+    private String partNo;       // 부품 번호
+    private VendorInfo vendor;   // 협력사
+}
+
+public class VendorInfo {
+    private String vendorCode;   // 협력사 코드
+    private String vendorName;   // 협력사 이름
+}
+
+### 클래스 안의 static 클래스 (안쪽 클래스) | 안쪽 클래스도 따로 interface 로 만들어집니다. 안쪽 클래스 이름이 TS 이름이 됩니다.
+public class BomViewModel {
+    private String parentPartNo;       // 모품번
+    private List<BomChild> children;   // 자품번 목록
+
+    public static class BomChild {
+        private String partNo;   // 자품번
+        private int qty;         // 소요량
+    }
+}
+
+### 겹치지 않는 목록 필드 (Set) | Set<String> 도 JSON 에서는 배열이라 string[] 이 됩니다.
+public class UserRoleViewModel {
+    private String userId;       // 사용자 아이디
+    private Set<String> roles;   // 역할 코드
+}
+
+### 배열 필드 (String[] · int[]) | 자바 배열은 그대로 TS 배열이 됩니다.
+public class ScheduleWeekViewModel {
+    private String[] phases;     // 단계(P1 ~ P5)
+    private int[] weekCounts;    // 주마다 건수
+}
+
+### 파일 내용 필드 (byte[]) | byte[] 는 Base64 문자열로 나가므로 string 이 됩니다.
+public class SignImageViewModel {
+    private String userId;       // 사용자 아이디
+    private byte[] signImage;    // 서명 이미지(Base64)
+}
+
+### 코드 → 이름 Map 필드 (Map<String, String>) | Map<String, String> 은 Record<string, string> 이 됩니다.
+public class CodeNameMapViewModel {
+    private Map<String, String> statusNames;   // 상태 코드 → 이름
+}
+
+### 코드 → 건수 Map 필드 (Map<String, Integer>) | 값 타입만 바뀌어 Record<string, number> 가 됩니다.
+public class StatusCountViewModel {
+    private Map<String, Integer> countByStatus;   // 상태별 건수
+}
+
+### 코드 → 목록 Map 필드 (Map<String, List<DTO>>) | 값이 목록이면 Record<string, CodeItem[]> 이 됩니다.
+public class CodeGroupMapViewModel {
+    private Map<String, List<CodeItem>> codes;   // 코드 그룹 → 코드 목록
+}
+
+public class CodeItem {
+    private String code;       // 코드
+    private String codeName;   // 코드 이름
+}
+
+### 아무 값이나 담는 필드 (Object · Map<String, Object>) | Object 는 any 가 됩니다. 만든 뒤 화면에서 쓰는 타입으로 직접 바꿉니다.
+public class GridCellChangeRequest {
+    private String field;                // 바뀐 필드 이름
+    private Object value;                // 바뀐 값
+    private Map<String, Object> extra;   // 그 밖의 값
+}
+
+### enum 상태 필드 | enum 은 'DRAFT' | 'IN_PROGRESS' 같은 문자열 유니언 type 이 됩니다. 「enum 을 그냥 string」 을 켜면 string 이 됩니다.
+public enum ApprovalStatus {
+    DRAFT, IN_PROGRESS, APPROVED, REJECTED
+}
+
+public class ApprovalViewModel {
+    private String approvalNo;       // 결재 번호
+    private ApprovalStatus status;   // 결재 상태
+}
+
+### enum 목록 필드 (List<enum>) | 여러 개 고르는 조건은 List<Severity> 로 받고 Severity[] 가 됩니다.
+public enum Severity {
+    CRITICAL, MAJOR, MINOR
+}
+
+public class IssueSeverityFilterRequest {
+    private List<Severity> severities;   // 심각도(여러 개)
+}
+
+### 클래스 안에 선언한 enum | 클래스 안의 enum 도 따로 type 으로 만들어집니다.
+public class ReceiptViewModel {
+    private String receiptNo;   // 입고 번호
+    private ReceiptType type;   // 입고 구분
+
+    public enum ReceiptType {
+        NORMAL, RETURN, SAMPLE
+    }
+}
+
+### 부모 클래스 필드 받기 (extends) | 부모 필드는 interface extends 로 이어집니다. 「부모 필드를 풀어 넣기」 를 고르면 자식에 모두 들어갑니다.
+public class AuditViewModel {
+    private String createdBy;          // 등록자
+    private LocalDateTime createdAt;   // 등록 일시
+}
+
+public class DeptViewModel extends AuditViewModel {
+    private String deptCode;   // 부서 코드
+    private String deptName;   // 부서 이름
+}
+
+### 목록 + 전체 건수 응답 (PageResult<T>) | 제네릭 클래스는 interface PageResult<T> 그대로 만들어집니다.
+public class PageResult<T> {
+    private List<T> list;      // 이 페이지 목록
+    private long totalCount;   // 전체 건수
+}
+
+### 제네릭 응답에 화면 타입 넣기 (PageResult<VendorRow>) | 필드 타입에 준 타입 아규먼트가 그대로 PageResult<VendorRow> 로 나옵니다.
+public class PageResult<T> {
+    private List<T> list;
+    private long totalCount;
+}
+
+public class VendorListViewModel {
+    private PageResult<VendorRow> result;   // 협력사 목록
+}
+
+public class VendorRow {
+    private String vendorCode;
+    private String vendorName;
+}
+
+### 타입 변수 둘인 제네릭 (Pair<K, V>) | 타입 변수가 여러 개여도 <K, V> 그대로 만들어집니다.
+public class CodePair<K, V> {
+    private K key;     // 코드
+    private V value;   // 값
+}
+
+### 꼭 있어야 하는 값 (@NotNull) | 「검증 주석(@NotNull 등) 없는 필드만 ?」 을 고르면 @NotNull 필드에서 ? 가 빠집니다.
+public class ReceiptQtyRequest {
+    @NotNull
+    private Long poItemId;   // 발주 품목 아이디
+    @NotNull
+    private Integer qty;     // 입고 수량
+    private String remark;   // 비고
+}
+
+### 꼭 있어야 하는 문자열 (@NotBlank) | @NotBlank 도 필수 필드로 봅니다. @Size 는 필수 여부를 바꾸지 않습니다.
+public class IssueTitleRequest {
+    @NotBlank
+    @Size(max = 200)
+    private String title;     // 제목
+    @Size(max = 4000)
+    private String content;   // 내용
+}
+
+### 하나 이상 있어야 하는 목록 (@NotEmpty) | @NotEmpty 가 붙은 목록도 필수 필드로 봅니다.
+public class ApprovalLineRequest {
+    @NotEmpty
+    private List<String> approverIds;   // 결재자 아이디(순서대로)
+    private String comment;             // 올리는 의견
+}
+
+### Lombok @NonNull 필드 | Lombok @NonNull 도 @NotNull 처럼 필수 필드로 봅니다.
+@Data
+public class UserKeyRequest {
+    @NonNull
+    private String userId;     // 사용자 아이디
+    private String deptCode;   // 부서 코드
+}
+
+### JSON 이름을 따로 정한 필드 (@JsonProperty) | @JsonProperty 에 적은 이름이 TS 프로퍼티 이름이 됩니다.
+public class VendorCodeViewModel {
+    @JsonProperty("vendor_cd")
+    private String vendorCode;   // JSON 이름 vendor_cd
+    @JsonProperty("vendor_nm")
+    private String vendorName;   // JSON 이름 vendor_nm
+}
+
+### 응답에서 빼는 필드 (@JsonIgnore) | @JsonIgnore 필드는 JSON 에 없으므로 TS 에도 만들지 않습니다.
+public class UserViewModel {
+    private String userId;     // 사용자 아이디
+    private String userName;   // 사용자 이름
+    @JsonIgnore
+    private String password;   // TS 에 안 나온다
+}
+
+### 날짜 포맷을 정한 필드 (@JsonFormat pattern) | pattern 은 문자열 모양만 바꾸므로 TS 타입은 그대로 string 입니다.
+public class EcoDateViewModel {
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate applyDate;        // 적용일
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
+    private LocalDateTime approvedAt;   // 승인 일시
+}
+
+### 숫자를 문자열로 내보내는 필드 (@JsonFormat shape) | shape = STRING 이 붙은 숫자는 number 가 아니라 string 이 됩니다.
+public class LotViewModel {
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
+    private Long lotId;     // 로트 아이디(문자열로 나간다)
+    private int qty;        // 수량
+}
+
+### record 한 줄 선언 | record 의 컴포넌트가 그대로 프로퍼티가 됩니다.
+public record DeptOption(String deptCode, String deptName) {}
+
+### record 에 필수 값 표시 | 컴포넌트 앞의 @NotBlank · @NotNull 도 필수 필드로 봅니다.
+public record StockAdjustRequest(@NotBlank String partNo, @NotNull Integer qty, String reason) {}
+
+### Lombok @Data 클래스 | Lombok 어노테이션은 건너뛰고 필드만 봅니다.
+@Data
+public class StockViewModel {
+    private String partNo;        // 부품 번호
+    private String warehouse;     // 창고
+    private int stockQty;         // 재고 수량
+}
+
+### Lombok @Getter · @Setter 클래스 | @Getter 만 있어도, 생성자 어노테이션이 같이 있어도 결과는 같습니다.
+@Getter
+@Setter
+@NoArgsConstructor
+public class UserDeptViewModel {
+    private String userId;     // 사용자 아이디
+    private String deptName;   // 부서 이름
+}
+
+### 설명을 /** */ 로 단 필드 | 필드 위 문서 주석의 첫 줄이 TS 설명이 됩니다. 「윗줄 /** 설명 */」 을 고르면 필드 위에 붙습니다.
+public class EcoViewModel {
+    /** 설계변경 번호 */
+    private String ecoNo;
+    /** 변경 사유 */
+    private String reason;
+}
+
+### 설명을 // 로 단 필드 | 필드 위 줄 주석과 줄 끝 주석 모두 TS 설명이 됩니다.
+public class InspectionViewModel {
+    // 검사 번호
+    private String inspectionNo;
+    private String result;   // 판정(OK/NG)
+}
+
+### 설명을 @Schema 로 단 필드 | @Schema(description) 이 TS 설명이 되고, requiredMode = REQUIRED 는 필수 필드로 봅니다.
+public class StockMoveRequest {
+    @Schema(description = "부품 번호", requiredMode = Schema.RequiredMode.REQUIRED)
+    private String partNo;
+    @Schema(description = "옮길 수량")
+    private Integer qty;
+}
+
+### 클래스 설명 주석 | 클래스 위 문서 주석은 interface 위에 /** */ 로 붙습니다.
+/** 협력사 담당자 */
+public class VendorContactViewModel {
+    private String userName;   // 이름
+    private String email;      // 메일(kim@example.com)
+    private String phone;      // 전화
+}
+
+### 값이 없을 수 있는 필드 (Optional<T>) | Optional<String> 은 안의 타입 string 이 됩니다.
+public class PartAltViewModel {
+    private String partNo;                // 부품 번호
+    private Optional<String> altPartNo;   // 대체 부품 번호
+}
+
+### 타입을 모르는 목록 (List<?> · List<? extends X>) | ? 는 any, ? extends Number 는 number 가 됩니다.
+public class ChartPointViewModel {
+    private List<?> rawValues;                // any[]
+    private List<? extends Number> values;    // number[]
+}
+
+### 문자 한 개 · UUID 필드 (char · UUID) | char 와 UUID 는 string 이 됩니다.
+public class GradeViewModel {
+    private char grade;         // 등급(A ~ D)
+    private UUID requestId;     // 요청 아이디
+}
+
+### 상수와 직렬화 안 하는 필드 (static · transient) | static 상수와 transient 필드는 JSON 에 없으므로 TS 에 만들지 않습니다.
+public class SessionUserViewModel {
+    public static final String SESSION_KEY = "LOGIN_USER";
+
+    private String userId;                 // 사용자 아이디
+    private transient String accessToken;  // TS 에 안 나온다
+}
+
+### 한 줄에 필드 여러 개 선언 | String a, b; 처럼 쉼표로 이은 필드도 각각 프로퍼티가 됩니다.
+public class DateRangeRequest {
+    /** 등록일 조회 기간(시작일 · 종료일) */
+    private LocalDate fromDate, toDate;
+}
+
+### 초기값이 있는 필드 | = 뒤의 초기값은 건너뛰고 타입만 봅니다.
+public class PageRequest {
+    private int page = 1;                              // 페이지 번호
+    private int size = 20;                             // 한 페이지 건수
+    private List<String> sorts = new ArrayList<>();    // 정렬 필드
+}
+
+### 올린 파일 필드 (MultipartFile) | MultipartFile 은 브라우저의 File 타입이 됩니다.
+public class DrawingUploadRequest {
+    private String partNo;            // 부품 번호
+    private MultipartFile drawing;    // 도면 파일
+}
+
+### 스네이크 이름으로 나가는 클래스 (@JsonNaming) | 클래스에 SnakeCase 규칙이 있으면 모든 프로퍼티가 vendor_code 처럼 바뀝니다.
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+public class VendorSnakeViewModel {
+    private String vendorCode;   // JSON 이름 vendor_code
+    private String vendorName;   // JSON 이름 vendor_name
+}
+
+### 클래스 이름 끝 떼기 (ViewModel · Request) | 「이름 끝 떼기」 에 ViewModel, Request 를 적으면 interface 이름이 Issue · IssueSave 가 됩니다.
+public class IssueViewModel {
+    private String issueNo;   // 이슈 번호
+    private String title;     // 제목
+}
+
+public class IssueSaveRequest {
+    private String title;     // 제목
+}
+
 ## 기본 타입
 
 ### 목록 조회 조건 | 검색 필드 · 기간 · 여러 상태 고르기 · 페이지가 있는 조회 Request
@@ -1264,4 +1692,2043 @@ public class ShipmentViewModel {
     private LocalDate shippedDate;
     @Builder.Default
     private boolean delivered = false;
+}
+
+## 조회 조건 Request
+
+### 부품 목록 조회 조건 (검색어 하나) | 검색 필드 종류와 검색어를 따로 받는 조회 조건입니다. searchType 에 올 값만 화면 콤보와 맞춥니다.
+public class PartKeywordSearchRequest {
+    private String searchType;   // 검색 필드(PART_NO, PART_NM)
+    private String keyword;      // 검색어
+    private String carType;      // 차종(NX4, CN7, DN8)
+    private String useYn;        // 사용 여부(Y/N), 전체면 null
+}
+
+### 발주 목록 조회 조건 (날짜 범위 필수) | 시작일 · 종료일을 @NotNull 로 꼭 받는 조회 조건입니다. 나머지 조건은 없으면 전체입니다.
+public class PoSearchRequest {
+    @NotNull
+    private LocalDate fromDate;    // 발주일 시작
+    @NotNull
+    private LocalDate toDate;      // 발주일 끝
+    private String vendorCode;     // 협력사 코드
+    private String poNo;           // 발주 번호(PO-2026-0101)
+    private String buyerId;        // 구매 담당자
+}
+
+### 입고 목록 조회 조건 (날짜 한쪽만 줘도 되는 범위) | 시작일만 · 종료일만 줘도 되는 조회 조건입니다. 둘 다 선택 필드로 둡니다.
+public class ReceiptSearchRequest {
+    private LocalDate receivedFrom;   // 입고일 시작(없으면 처음부터)
+    private LocalDate receivedTo;     // 입고일 끝(없으면 오늘까지)
+    private String warehouse;         // 창고
+    private String partNo;            // 부품 번호
+}
+
+### 이슈 목록 조회 조건 (상태 · 심각도 여러 개) | 체크박스로 여러 개 고르는 조건은 enum 목록으로 받습니다. 빈 목록이면 전체입니다.
+public enum IssueStatus {
+    OPEN, IN_PROGRESS, RESOLVED, CLOSED
+}
+
+public enum Severity {
+    CRITICAL, MAJOR, MINOR
+}
+
+public class IssueSearchRequest {
+    private List<IssueStatus> statuses;   // 상태(여러 개)
+    private List<Severity> severities;    // 심각도(여러 개)
+    private String ownerId;               // 담당자
+    private String keyword;               // 제목 검색어
+}
+
+### 결재함 조회 조건 (받은 결재 · 올린 결재) | 결재함 종류를 enum 으로 받는 조회 조건입니다. BoxType 의 값만 화면 탭과 맞춥니다.
+public enum BoxType {
+    RECEIVED, SENT, DONE
+}
+
+public class ApprovalBoxSearchRequest {
+    @NotNull
+    private BoxType boxType;      // 결재함 종류
+    private String status;        // 결재 상태(DRAFT, IN_PROGRESS, APPROVED, REJECTED)
+    private String docType;       // 문서 종류
+    private LocalDate fromDate;   // 올린 날 시작
+    private LocalDate toDate;     // 올린 날 끝
+}
+
+### 협력사 목록 조회 조건 (페이지 포함) | 페이지 번호와 건수를 같이 받는 조회 조건입니다. page · size 이름은 프로젝트 규칙에 맞춥니다.
+public class VendorSearchRequest {
+    private String vendorCode;   // 협력사 코드(V1001)
+    private String vendorName;   // 협력사 이름
+    private String bizType;      // 업종
+    private String tradeYn;      // 거래 여부(Y/N)
+    private int page;            // 페이지 번호(1부터)
+    private int size;            // 한 페이지 건수
+}
+
+### 재고 조회 조건 (창고 여러 개 · 수량 범위) | 숫자 범위는 최소 · 최대를 Integer 로 받아 한쪽만 줘도 되게 합니다.
+public class StockSearchRequest {
+    private List<String> warehouses;   // 창고(여러 개)
+    private String partNo;             // 부품 번호
+    private Integer minQty;            // 재고 수량 최소
+    private Integer maxQty;            // 재고 수량 최대
+    private boolean shortageOnly;      // 안전 재고 아래만 보기
+}
+
+### 설계변경 목록 조회 조건 (차종 여러 개 · 적용일 범위) | 차종을 여러 개 고르고 적용일로 거르는 조회 조건입니다.
+public class EcoSearchRequest {
+    private String ecoNo;             // 설계변경 번호
+    private List<String> carTypes;    // 차종(여러 개)
+    private String status;            // 진행 상태
+    private LocalDate applyFrom;      // 적용일 시작
+    private LocalDate applyTo;        // 적용일 끝
+    private String requesterId;       // 요청자
+}
+
+### 품질검사 목록 조회 조건 (판정 · 검사 구분) | 판정과 검사 구분을 enum 으로 받는 조회 조건입니다.
+public enum Judgement {
+    OK, NG, HOLD
+}
+
+public class InspectionSearchRequest {
+    private String partNo;            // 부품 번호
+    private String vendorCode;        // 협력사 코드
+    private Judgement judgement;      // 판정(전체면 null)
+    private String inspectionType;    // 검사 구분(수입, 공정, 출하)
+    private LocalDate fromDate;       // 검사일 시작
+    private LocalDate toDate;         // 검사일 끝
+}
+
+### 일정 조회 조건 (연월 하나) | 달력 화면처럼 한 달을 조회할 때 YearMonth 하나로 받습니다. TS 에서는 '2026-01' 문자열입니다.
+public class ScheduleMonthRequest {
+    @NotNull
+    private YearMonth month;      // 조회 월
+    private String projectCode;   // 프로젝트 코드
+    private String phase;         // 단계(P1 ~ P5)
+    private String ownerId;       // 담당자
+}
+
+### 사용자 목록 조회 조건 (부서 · 하위 부서 포함) | 부서를 고르고 하위 부서까지 볼지 boolean 으로 받는 조회 조건입니다.
+public class UserSearchRequest {
+    private String deptCode;          // 부서 코드
+    private boolean includeSubDept;   // 하위 부서 포함
+    private String userName;          // 이름
+    private String roleCode;          // 역할
+    private String useYn;             // 재직 여부(Y/N)
+}
+
+### 공통코드 조회 조건 (그룹 여러 개 한 번에) | 화면이 쓰는 코드 그룹을 한 번에 여러 개 요청할 때 씁니다.
+public class CodeSearchRequest {
+    @NotEmpty
+    private List<String> groupCodes;   // 코드 그룹(PART_TYPE, CAR_TYPE)
+    private boolean includeUnused;     // 안 쓰는 코드도 보기
+}
+
+### 정렬 조건이 있는 조회 조건 (정렬 필드 · 방향) | 그리드 헤더를 눌러 정렬할 때 필드 이름과 방향을 같이 받습니다.
+public enum SortDirection {
+    ASC, DESC
+}
+
+public class PartSortedSearchRequest {
+    private String partNo;             // 부품 번호
+    private String carType;            // 차종
+    private String sortField;          // 정렬 필드(partNo, unitPrice)
+    private SortDirection sortDir;     // 정렬 방향
+    private int page;
+    private int size;
+}
+
+### 페이지 부모를 이어 받은 조회 조건 (extends PageRequest) | page · size 는 부모에 두고 화면 조건만 자식에 적습니다. 부모 이름만 프로젝트 것으로 바꿉니다.
+public class PageRequest {
+    private int page;   // 페이지 번호(1부터)
+    private int size;   // 한 페이지 건수
+}
+
+public class BomSearchRequest extends PageRequest {
+    private String parentPartNo;   // 모품번
+    private String carType;        // 차종
+    private LocalDate baseDate;    // 기준일
+}
+
+### 스크롤로 더 불러오는 조회 조건 (마지막 키 기준) | 페이지 번호 대신 마지막으로 받은 키를 넘기는 조회 조건입니다.
+public class IssueScrollRequest {
+    private Long lastIssueId;   // 마지막으로 받은 이슈 아이디(처음이면 null)
+    private int limit;          // 불러올 건수
+    private String keyword;     // 검색어
+}
+
+### 상세 조회 키 Request (키 하나) | 상세 화면을 열 때 키 하나만 보내는 Request 입니다.
+public class PoDetailRequest {
+    @NotBlank
+    private String poNo;   // 발주 번호
+}
+
+### 상세 조회 키 Request (복합 키) | 키가 여러 칼럼인 테이블은 키 필드를 모두 필수로 받습니다.
+public class BomItemKeyRequest {
+    @NotBlank
+    private String parentPartNo;   // 모품번
+    @NotBlank
+    private String childPartNo;    // 자품번
+    @NotNull
+    private Integer seq;           // 순번
+}
+
+### 기간 단위를 고르는 조회 조건 (일 · 주 · 월) | 통계 화면에서 집계 단위를 enum 으로 받습니다.
+public enum PeriodUnit {
+    DAY, WEEK, MONTH
+}
+
+public class ReceiptTrendRequest {
+    @NotNull
+    private PeriodUnit unit;      // 집계 단위
+    @NotNull
+    private LocalDate fromDate;   // 시작일
+    @NotNull
+    private LocalDate toDate;     // 종료일
+    private String vendorCode;    // 협력사 코드
+}
+
+### 엑셀 다운로드용 조회 조건 (고른 줄만 · 전체) | 고른 줄의 키가 있으면 그것만, 없으면 조건 전체를 내려받습니다.
+public class PoExcelRequest {
+    private List<String> poNos;   // 고른 발주 번호(없으면 조건 전체)
+    private LocalDate fromDate;   // 발주일 시작
+    private LocalDate toDate;     // 발주일 끝
+    private String vendorCode;    // 협력사 코드
+    private String fileName;      // 내려받을 파일 이름
+}
+
+### 조회 조건을 record 로 받기 | 바꾸지 않는 조회 조건은 record 로 짧게 선언합니다.
+public record VendorPartSearchRequest(String vendorCode, String partNo, LocalDate baseDate, Boolean activeOnly) {}
+
+## 목록 줄 ViewModel
+
+### 부품 목록 한 줄 | 그리드 한 줄에 보이는 필드만 담은 ViewModel 입니다. 칼럼에 맞춰 필드를 더하거나 뺍니다.
+public class PartRowViewModel {
+    private String partNo;          // 부품 번호(52910-P2000)
+    private String partName;        // 부품 이름
+    private String carType;         // 차종
+    private String vendorName;      // 협력사 이름
+    private BigDecimal unitPrice;   // 단가
+    private String useYn;           // 사용 여부
+}
+
+### 발주 목록 한 줄 (금액 · 상태) | 금액과 상태 코드 · 상태 이름을 같이 내려 주는 목록 줄입니다.
+public class PoRowViewModel {
+    private String poNo;              // 발주 번호
+    private LocalDate orderDate;      // 발주일
+    private String vendorCode;        // 협력사 코드
+    private String vendorName;        // 협력사 이름
+    private int itemCount;            // 품목 수
+    private BigDecimal totalAmount;   // 발주 금액
+    private String status;            // 상태 코드
+    private String statusName;        // 상태 이름
+}
+
+### 입고 목록 한 줄 (발주 수량 · 입고 수량 · 남은 수량) | 수량 세 가지를 나란히 보여 주는 목록 줄입니다.
+public class ReceiptRowViewModel {
+    private String receiptNo;           // 입고 번호
+    private String poNo;                // 발주 번호
+    private String partNo;              // 부품 번호
+    private int orderQty;               // 발주 수량
+    private int receivedQty;            // 입고 수량
+    private int remainQty;              // 남은 수량
+    private LocalDateTime receivedAt;   // 입고 일시
+}
+
+### 이슈 목록 한 줄 (enum 상태 · 심각도) | 상태와 심각도를 enum 으로 내려 화면에서 색을 나눕니다.
+public enum IssueStatus {
+    OPEN, IN_PROGRESS, RESOLVED, CLOSED
+}
+
+public enum Severity {
+    CRITICAL, MAJOR, MINOR
+}
+
+public class IssueRowViewModel {
+    private String issueNo;        // 이슈 번호(IS-2026-041)
+    private String title;          // 제목
+    private IssueStatus status;    // 상태
+    private Severity severity;     // 심각도
+    private String ownerName;      // 담당자
+    private LocalDate dueDate;     // 기한
+    private boolean overdue;       // 기한 넘김
+}
+
+### 결재함 목록 한 줄 | 문서 제목 · 올린 사람 · 지금 결재자를 보여 주는 목록 줄입니다.
+public class ApprovalRowViewModel {
+    private String approvalNo;              // 결재 번호
+    private String docType;                 // 문서 종류
+    private String title;                   // 제목
+    private String drafterName;             // 올린 사람
+    private String currentApproverName;     // 지금 결재자
+    private String status;                  // 결재 상태
+    private LocalDateTime draftedAt;        // 올린 일시
+}
+
+### 협력사 목록 한 줄 | 협력사 기본 정보와 담당자 연락처를 한 줄에 담습니다.
+public class VendorRowViewModel {
+    private String vendorCode;     // 협력사 코드(V1001)
+    private String vendorName;     // 협력사 이름
+    private String bizNo;          // 사업자 번호
+    private String contactName;    // 담당자
+    private String contactEmail;   // 담당자 메일
+    private String tradeYn;        // 거래 여부
+}
+
+### 재고 목록 한 줄 (안전 재고 아래 표시) | 재고 수량과 안전 재고를 같이 내리고 모자라면 shortage 가 true 입니다.
+public class StockRowViewModel {
+    private String partNo;        // 부품 번호
+    private String partName;      // 부품 이름
+    private String warehouse;     // 창고
+    private int stockQty;         // 재고 수량
+    private int safetyQty;        // 안전 재고
+    private boolean shortage;     // 안전 재고 아래
+}
+
+### 설계변경 목록 한 줄 | 설계변경 번호 · 대상 차종 · 적용일을 보여 주는 목록 줄입니다.
+public class EcoRowViewModel {
+    private String ecoNo;             // 설계변경 번호
+    private String title;             // 제목
+    private List<String> carTypes;    // 대상 차종
+    private int partCount;            // 바뀌는 부품 수
+    private LocalDate applyDate;      // 적용일
+    private String status;            // 진행 상태
+}
+
+### 품질검사 목록 한 줄 (측정값 · 판정) | 규격 하한 · 상한과 측정값을 소수로 내리는 목록 줄입니다.
+public class InspectionRowViewModel {
+    private String inspectionNo;     // 검사 번호
+    private String partNo;           // 부품 번호
+    private String itemName;         // 검사 항목
+    private Double lowerLimit;       // 규격 하한
+    private Double upperLimit;       // 규격 상한
+    private Double measured;         // 측정값
+    private String judgement;        // 판정(OK/NG)
+}
+
+### 일정 목록 한 줄 (단계 · 진척률) | 계획일과 실적일을 같이 보여 주는 일정 줄입니다. 실적이 없으면 null 입니다.
+public class ScheduleRowViewModel {
+    private String taskName;          // 할 일
+    private String phase;             // 단계(P1 ~ P5)
+    private LocalDate planStart;      // 계획 시작일
+    private LocalDate planEnd;        // 계획 종료일
+    private LocalDate actualEnd;      // 실적 종료일(없으면 null)
+    private int progress;             // 진척률(%)
+    private String ownerName;         // 담당자
+}
+
+### 사용자 목록 한 줄 | 사용자 · 부서 · 역할을 보여 주는 목록 줄입니다.
+public class UserRowViewModel {
+    private String userId;              // 사용자 아이디
+    private String userName;            // 이름
+    private String deptName;            // 부서
+    private String positionName;        // 직급
+    private List<String> roleNames;     // 역할
+    private LocalDateTime lastLoginAt;  // 마지막 로그인
+}
+
+### 공통코드 목록 한 줄 | 코드 관리 화면의 한 줄입니다. 정렬 순서와 사용 여부를 같이 내립니다.
+public class CodeRowViewModel {
+    private String groupCode;    // 코드 그룹
+    private String code;         // 코드
+    private String codeName;     // 코드 이름
+    private int sortOrder;       // 정렬 순서
+    private String useYn;        // 사용 여부
+    private String remark;       // 비고
+}
+
+### 목록 줄 + 고칠 수 있는지 여부 | 줄마다 수정 · 삭제 단추를 보일지 서버가 정해 내려 줍니다.
+public class PoRowActionViewModel {
+    private String poNo;          // 발주 번호
+    private String status;        // 상태
+    private boolean editable;     // 수정 가능
+    private boolean deletable;    // 삭제 가능
+    private boolean cancelable;   // 취소 가능
+}
+
+### 목록 줄 + 공통 등록 · 수정 정보 (extends) | 등록자 · 수정 일시는 부모에 두고 줄마다 이어 받습니다.
+public class AuditViewModel {
+    private String createdBy;           // 등록자
+    private LocalDateTime createdAt;    // 등록 일시
+    private String updatedBy;           // 수정자
+    private LocalDateTime updatedAt;    // 수정 일시
+}
+
+public class DeptRowViewModel extends AuditViewModel {
+    private String deptCode;         // 부서 코드
+    private String deptName;         // 부서 이름
+    private String parentDeptCode;   // 상위 부서 코드
+    private int memberCount;         // 인원
+}
+
+### 목록 응답 (줄 목록 + 전체 건수) | 목록과 전체 건수를 한 응답에 담습니다. 줄 클래스만 바꿔 씁니다.
+public class VendorListViewModel {
+    private List<VendorListRow> rows;   // 이 페이지 줄
+    private long totalCount;            // 전체 건수
+}
+
+public class VendorListRow {
+    private String vendorCode;
+    private String vendorName;
+    private String tradeYn;
+}
+
+### 목록 응답 + 합계 줄 | 그리드 맨 아래 합계 줄을 따로 내려 주는 응답입니다.
+public class PoAmountListViewModel {
+    private List<PoAmountRow> rows;   // 발주 줄
+    private PoAmountTotal total;      // 합계 줄
+}
+
+public class PoAmountRow {
+    private String poNo;
+    private int qty;
+    private BigDecimal amount;
+}
+
+public class PoAmountTotal {
+    private int qty;             // 수량 합계
+    private BigDecimal amount;   // 금액 합계
+}
+
+### 목록 줄 안에 작은 목록 (태그 · 차종) | 한 줄에 문자열 여러 개를 칩으로 보여 줄 때 목록 필드를 둡니다.
+public class PartTagRowViewModel {
+    private String partNo;            // 부품 번호
+    private String partName;          // 부품 이름
+    private List<String> carTypes;    // 쓰는 차종
+    private List<String> tags;        // 태그
+}
+
+### 목록 줄을 record 로 선언 | 조회만 하는 목록 줄은 record 로 짧게 선언합니다.
+public record StockHistoryRow(String partNo, String moveType, int qty, String warehouse, LocalDateTime movedAt, String movedBy) {}
+
+### 목록 줄의 값이 없을 수 있는 숫자 | 아직 값이 없는 칼럼은 래퍼 타입으로 두고 「꼭 있는 필드 말고는 | null」 을 켭니다.
+public class QuoteRowViewModel {
+    @NotNull
+    private String partNo;           // 부품 번호
+    private BigDecimal quotePrice;   // 견적 단가(견적 전이면 null)
+    private Integer leadTimeDays;    // 납기 일수(견적 전이면 null)
+    private LocalDate quotedDate;    // 견적일(견적 전이면 null)
+}
+
+## 상세 ViewModel
+
+### 부품 상세 (기본 정보) | 상세 화면 위쪽 기본 정보입니다. 필드 이름만 테이블 칼럼에 맞춰 바꿉니다.
+public class PartDetail {
+    private String partNo;          // 부품 번호
+    private String partName;        // 부품 이름
+    private String carType;         // 차종
+    private String partType;        // 부품 구분
+    private String unit;            // 단위(EA)
+    private BigDecimal unitPrice;   // 단가
+    private Double weightKg;        // 무게(kg)
+    private String useYn;           // 사용 여부
+}
+
+### 부품 상세 + 협력사 한 건 (중첩 객체) | 상세 안에 협력사 정보를 객체 하나로 품습니다.
+public class PartWithVendorDetail {
+    private String partNo;
+    private String partName;
+    private PartVendor vendor;   // 주 협력사
+}
+
+public class PartVendor {
+    private String vendorCode;   // 협력사 코드
+    private String vendorName;   // 협력사 이름
+    private String contactName;  // 담당자
+}
+
+### 부품 상세 + 단가 이력 목록 | 상세 아래 그리드에 보일 이력을 목록으로 같이 내립니다.
+public class PartPriceDetail {
+    private String partNo;
+    private String partName;
+    private List<PriceHistory> priceHistories;   // 단가 이력(최근 것 먼저)
+}
+
+public class PriceHistory {
+    private LocalDate applyDate;    // 적용일
+    private BigDecimal unitPrice;   // 단가
+    private String currency;        // 통화
+    private String changedBy;       // 바꾼 사람
+}
+
+### 발주 상세 (헤더 + 품목 목록) | 발주 헤더와 품목 줄을 한 응답에 담습니다.
+public class PoDetail {
+    private String poNo;              // 발주 번호
+    private LocalDate orderDate;      // 발주일
+    private String vendorCode;        // 협력사 코드
+    private String vendorName;        // 협력사 이름
+    private BigDecimal totalAmount;   // 발주 금액
+    private String status;            // 상태
+    private List<PoDetailItem> items; // 품목
+}
+
+public class PoDetailItem {
+    private int lineNo;             // 줄 번호
+    private String partNo;          // 부품 번호
+    private int qty;                // 수량
+    private BigDecimal unitPrice;   // 단가
+    private LocalDate dueDate;      // 납기일
+}
+
+### 입고 상세 (발주 대비 수량) | 발주 수량 · 이번 입고 · 누적 입고를 같이 보여 주는 상세입니다.
+public class ReceiptDetail {
+    private String receiptNo;          // 입고 번호
+    private String poNo;               // 발주 번호
+    private String partNo;             // 부품 번호
+    private int orderQty;              // 발주 수량
+    private int receivedQty;           // 이번 입고 수량
+    private int totalReceivedQty;      // 누적 입고 수량
+    private String warehouse;          // 창고
+    private LocalDateTime receivedAt;  // 입고 일시
+    private String receivedBy;         // 입고 처리자
+}
+
+### 이슈 상세 (본문 + 담당자 객체) | 담당자를 아이디만이 아니라 이름 · 부서까지 객체로 내립니다.
+public class IssueDetail {
+    private String issueNo;       // 이슈 번호
+    private String title;         // 제목
+    private String content;       // 본문
+    private String status;        // 상태
+    private String severity;      // 심각도
+    private IssueUser reporter;   // 등록자
+    private IssueUser owner;      // 담당자(없으면 null)
+    private LocalDate dueDate;    // 기한
+}
+
+public class IssueUser {
+    private String userId;
+    private String userName;
+    private String deptName;
+}
+
+### 이슈 상세의 댓글 목록 | 댓글 한 건의 모양입니다. 내가 쓴 댓글만 고치게 mine 을 내립니다.
+public class IssueCommentViewModel {
+    private Long commentId;           // 댓글 아이디
+    private String content;           // 내용
+    private String writerName;        // 작성자
+    private LocalDateTime writtenAt;  // 작성 일시
+    private boolean mine;             // 내가 쓴 댓글
+}
+
+### 결재 상세 (문서 + 결재선) | 결재 문서와 결재선을 한 응답에 담습니다. 결재 전 단계는 approvedAt 이 null 입니다.
+public class ApprovalDetail {
+    private String approvalNo;             // 결재 번호
+    private String title;                  // 제목
+    private String status;                 // 결재 상태
+    private String drafterName;            // 올린 사람
+    private List<ApprovalStep> steps;      // 결재선
+}
+
+public class ApprovalStep {
+    private int stepNo;                  // 순서
+    private String approverName;         // 결재자
+    private String result;               // 결과(APPROVED, REJECTED, 대기면 null)
+    private String comment;              // 의견
+    private LocalDateTime approvedAt;    // 결재 일시
+}
+
+### 협력사 상세 (주소 객체 + 담당자 목록) | 주소는 객체 하나, 담당자는 목록으로 내립니다.
+public class VendorDetail {
+    private String vendorCode;               // 협력사 코드
+    private String vendorName;               // 협력사 이름(대성정밀)
+    private String bizNo;                    // 사업자 번호
+    private VendorAddress address;           // 주소
+    private List<VendorContact> contacts;    // 담당자
+}
+
+public class VendorAddress {
+    private String zipCode;   // 우편번호
+    private String addr1;     // 기본 주소
+    private String addr2;     // 상세 주소
+}
+
+public class VendorContact {
+    private String name;      // 이름
+    private String email;     // 메일
+    private String phone;     // 전화
+    private boolean main;     // 대표 담당자
+}
+
+### 재고 상세 (창고별 수량 목록) | 부품 하나의 재고를 창고별로 나눠 내립니다.
+public class StockDetail {
+    private String partNo;                         // 부품 번호
+    private String partName;                       // 부품 이름
+    private int totalQty;                          // 전체 재고
+    private int safetyQty;                         // 안전 재고
+    private List<WarehouseStock> warehouseStocks;  // 창고별 재고
+}
+
+public class WarehouseStock {
+    private String warehouse;   // 창고
+    private String location;    // 위치
+    private int qty;            // 수량
+}
+
+### 설계변경 상세 (바꾸기 전 · 뒤 부품) | 바뀌는 부품마다 바꾸기 전 · 뒤 값을 같이 내립니다.
+public class EcoDetail {
+    private String ecoNo;               // 설계변경 번호
+    private String title;               // 제목
+    private String reason;              // 변경 사유
+    private LocalDate applyDate;        // 적용일
+    private List<EcoChange> changes;    // 바뀌는 부품
+}
+
+public class EcoChange {
+    private String beforePartNo;   // 바꾸기 전 부품 번호
+    private String afterPartNo;    // 바꾼 뒤 부품 번호
+    private String changeType;     // 구분(추가, 삭제, 대체)
+    private Integer beforeQty;     // 바꾸기 전 수량
+    private Integer afterQty;      // 바꾼 뒤 수량
+}
+
+### 품질검사 상세 (측정값 목록 + 판정 enum) | 검사 항목마다 측정값 여러 개를 숫자 목록으로 내립니다.
+public enum Judgement {
+    OK, NG, HOLD
+}
+
+public class InspectionDetail {
+    private String inspectionNo;                 // 검사 번호
+    private String partNo;                       // 부품 번호
+    private String lotNo;                        // 로트 번호
+    private Judgement judgement;                 // 종합 판정
+    private List<InspectionItemResult> items;    // 항목별 결과
+}
+
+public class InspectionItemResult {
+    private String itemName;           // 검사 항목
+    private Double lowerLimit;         // 규격 하한
+    private Double upperLimit;         // 규격 상한
+    private List<Double> measured;     // 측정값(시료마다)
+    private Judgement judgement;       // 항목 판정
+}
+
+### 일정 상세 (계획 · 실적 날짜) | 계획과 실적을 따로 두는 일정 상세입니다. 실적이 없으면 null 입니다.
+public class ScheduleDetail {
+    private Long taskId;             // 할 일 아이디
+    private String taskName;         // 할 일
+    private String phase;            // 단계(P1 ~ P5)
+    private LocalDate planStart;     // 계획 시작일
+    private LocalDate planEnd;       // 계획 종료일
+    private LocalDate actualStart;   // 실적 시작일
+    private LocalDate actualEnd;     // 실적 종료일
+    private int progress;            // 진척률(%)
+    private String memo;             // 메모
+}
+
+### 사용자 상세 (부서 객체 + 역할 목록) | 내 정보 화면에 쓰는 사용자 상세입니다.
+public class UserDetail {
+    private String userId;          // 사용자 아이디
+    private String userName;        // 이름
+    private String email;           // 메일(user01@example.com)
+    private String phone;           // 전화
+    private UserDept dept;          // 부서
+    private List<String> roles;     // 역할 코드
+    private LocalDate joinDate;     // 입사일
+}
+
+public class UserDept {
+    private String deptCode;
+    private String deptName;
+}
+
+### 부서 상세 (부서장 + 인원 수) | 부서 정보와 부서장을 같이 내립니다.
+public class DeptDetail {
+    private String deptCode;         // 부서 코드
+    private String deptName;         // 부서 이름
+    private String parentDeptCode;   // 상위 부서 코드
+    private String managerId;        // 부서장 아이디
+    private String managerName;      // 부서장 이름
+    private int memberCount;         // 인원
+    private String useYn;            // 사용 여부
+}
+
+### 상세 + 화면 권한 (단추 보이기) | 상세와 함께 어떤 단추를 보일지 객체로 내립니다.
+public class PoDetailWithAuth {
+    private String poNo;
+    private String status;
+    private PoButtonAuth auth;   // 단추 권한
+}
+
+public class PoButtonAuth {
+    private boolean canEdit;      // 수정
+    private boolean canDelete;    // 삭제
+    private boolean canApprove;   // 승인 올리기
+    private boolean canCancel;    // 취소
+}
+
+### 상세 + 탭별 건수 | 상세 화면 탭 제목에 보일 건수를 Map 하나로 내립니다.
+public class PartDetailTabs {
+    private String partNo;
+    private String partName;
+    private Map<String, Integer> tabCounts;   // 탭 이름 → 건수(bom, issue, eco)
+}
+
+### 상세 + 공통 등록 · 수정 정보 (extends) | 등록 · 수정 정보를 부모에서 이어 받는 상세입니다. 「부모 필드를 풀어 넣기」 로 한 interface 로 만들 수 있습니다.
+public class BaseDetail {
+    private String createdBy;           // 등록자
+    private LocalDateTime createdAt;    // 등록 일시
+    private String updatedBy;           // 수정자
+    private LocalDateTime updatedAt;    // 수정 일시
+}
+
+public class CodeGroupDetail extends BaseDetail {
+    private String groupCode;      // 코드 그룹
+    private String groupName;      // 코드 그룹 이름
+    private String description;    // 설명
+    private String useYn;          // 사용 여부
+}
+
+### 상세의 이전 · 다음 건 키 | 상세 화면에서 이전 · 다음으로 넘길 키를 같이 내립니다. 처음 · 끝이면 null 입니다.
+public class IssueNaviViewModel {
+    private String issueNo;       // 지금 이슈 번호
+    private String prevIssueNo;   // 이전 이슈 번호
+    private String nextIssueNo;   // 다음 이슈 번호
+    private int position;         // 목록에서 몇 번째
+    private int totalCount;       // 전체 건수
+}
+
+## 저장 Request
+
+### 부품 등록 Request (필수 값 표시) | 꼭 받아야 하는 필드에 @NotBlank · @NotNull 을 붙인 등록 Request 입니다. 「검증 주석(@NotNull 등) 없는 필드만 ?」 과 같이 씁니다.
+public class PartCreateRequest {
+    @NotBlank
+    private String partNo;          // 부품 번호
+    @NotBlank
+    private String partName;        // 부품 이름
+    @NotBlank
+    private String carType;         // 차종
+    @NotNull
+    private BigDecimal unitPrice;   // 단가
+    private String vendorCode;      // 협력사 코드
+    private String remark;          // 비고
+}
+
+### 부품 수정 Request (키는 필수 · 나머지는 바꿀 것만) | 키만 필수로 받고 나머지는 보낸 필드만 바꾸는 수정 Request 입니다.
+public class PartUpdateRequest {
+    @NotBlank
+    private String partNo;          // 부품 번호(키)
+    private String partName;        // 부품 이름
+    private BigDecimal unitPrice;   // 단가
+    private String vendorCode;      // 협력사 코드
+    private String useYn;           // 사용 여부
+}
+
+### 등록 · 수정을 한 Request 로 받기 (키가 없으면 등록) | 아이디가 null 이면 등록, 있으면 수정으로 처리하는 Request 입니다.
+public class IssueSaveRequest {
+    private Long issueId;        // 이슈 아이디(등록이면 null)
+    @NotBlank
+    private String title;        // 제목
+    private String content;      // 내용
+    @NotBlank
+    private String severity;     // 심각도
+    private String ownerId;      // 담당자
+    private LocalDate dueDate;   // 기한
+}
+
+### 발주 등록 Request (헤더 + 품목 목록) | 헤더와 품목 줄을 한 번에 저장합니다. 품목은 하나 이상 있어야 합니다.
+public class PoCreateRequest {
+    @NotBlank
+    private String vendorCode;         // 협력사 코드
+    @NotNull
+    private LocalDate orderDate;       // 발주일
+    private String remark;             // 비고
+    @NotEmpty
+    @Valid
+    private List<PoCreateItem> items;  // 품목
+}
+
+public class PoCreateItem {
+    @NotBlank
+    private String partNo;          // 부품 번호
+    @NotNull
+    @Min(1)
+    private Integer qty;            // 수량
+    @NotNull
+    private BigDecimal unitPrice;   // 단가
+    private LocalDate dueDate;      // 납기일
+}
+
+### 입고 등록 Request (수량 · 창고) | 발주 품목 하나의 입고를 등록합니다. 수량은 1 이상입니다.
+public class ReceiptCreateRequest {
+    @NotBlank
+    private String poNo;            // 발주 번호
+    @NotNull
+    private Integer lineNo;         // 발주 줄 번호
+    @NotNull
+    @Positive
+    private Integer receivedQty;    // 입고 수량
+    @NotBlank
+    private String warehouse;       // 창고
+    private String lotNo;           // 로트 번호
+}
+
+### 상태만 바꾸는 Request (enum) | 키와 바꿀 상태만 보내는 Request 입니다. enum 값만 업무 상태로 바꿉니다.
+public enum IssueStatus {
+    OPEN, IN_PROGRESS, RESOLVED, CLOSED
+}
+
+public class IssueStatusChangeRequest {
+    @NotBlank
+    private String issueNo;        // 이슈 번호
+    @NotNull
+    private IssueStatus status;    // 바꿀 상태
+    private String comment;        // 바꾸는 까닭
+}
+
+### 담당자만 바꾸는 Request | 여러 건의 담당자를 한 번에 바꿉니다.
+public class IssueOwnerChangeRequest {
+    @NotEmpty
+    private List<String> issueNos;   // 이슈 번호 목록
+    @NotBlank
+    private String ownerId;          // 새 담당자
+}
+
+### 여러 건 삭제 Request (문자열 키 목록) | 고른 줄의 키를 목록으로 보내 지웁니다.
+public class PoDeleteRequest {
+    @NotEmpty
+    private List<String> poNos;   // 지울 발주 번호
+}
+
+### 협력사 등록 Request (메일 · 전화 포맷 밸리데이션) | @Email · @Pattern 은 TS 타입을 바꾸지 않고 필수 여부도 바꾸지 않습니다.
+public class VendorCreateRequest {
+    @NotBlank
+    private String vendorCode;     // 협력사 코드
+    @NotBlank
+    private String vendorName;     // 협력사 이름
+    @Pattern(regexp = "\\d{3}-\\d{2}-\\d{5}")
+    private String bizNo;          // 사업자 번호
+    @Email
+    private String contactEmail;   // 담당자 메일
+    @Pattern(regexp = "\\d{2,3}-\\d{3,4}-\\d{4}")
+    private String contactPhone;   // 담당자 전화
+}
+
+### 재고 조정 Request (더하기 · 빼기 수량) | 조정 수량은 음수도 받는 Integer 로 두고 까닭을 꼭 받습니다.
+public class StockAdjustSaveRequest {
+    @NotBlank
+    private String partNo;       // 부품 번호
+    @NotBlank
+    private String warehouse;    // 창고
+    @NotNull
+    private Integer adjustQty;   // 조정 수량(빼면 음수)
+    @NotBlank
+    private String reason;       // 조정 까닭
+}
+
+### 설계변경 등록 Request (대상 차종 목록 + 바뀌는 부품 목록) | 문자열 목록과 객체 목록을 같이 받는 등록 Request 입니다.
+public class EcoCreateRequest {
+    @NotBlank
+    private String title;                    // 제목
+    @NotBlank
+    private String reason;                   // 변경 사유
+    @NotEmpty
+    private List<String> carTypes;           // 대상 차종
+    @NotNull
+    private LocalDate applyDate;             // 적용일
+    @NotEmpty
+    private List<EcoCreatePart> parts;       // 바뀌는 부품
+}
+
+public class EcoCreatePart {
+    @NotBlank
+    private String beforePartNo;   // 바꾸기 전 부품 번호
+    private String afterPartNo;    // 바꾼 뒤 부품 번호(삭제면 null)
+    @NotBlank
+    private String changeType;     // 구분
+}
+
+### 품질검사 결과 등록 Request (측정값 목록) | 시료마다 잰 값을 숫자 목록으로 보냅니다.
+public class InspectionResultRequest {
+    @NotBlank
+    private String inspectionNo;       // 검사 번호
+    @NotBlank
+    private String itemCode;           // 검사 항목 코드
+    @NotEmpty
+    private List<Double> measured;     // 측정값
+    @NotBlank
+    private String judgement;          // 판정(OK/NG)
+    private String remark;             // 비고
+}
+
+### 일정 등록 Request (시작일 · 종료일 · 단계) | 일정 한 건을 등록합니다. 종료일은 정해지지 않았으면 비워 둡니다.
+public class ScheduleSaveRequest {
+    private Long taskId;           // 할 일 아이디(등록이면 null)
+    @NotBlank
+    private String taskName;       // 할 일
+    @NotBlank
+    private String phase;          // 단계(P1 ~ P5)
+    @NotNull
+    private LocalDate planStart;   // 계획 시작일
+    private LocalDate planEnd;     // 계획 종료일
+    private String ownerId;        // 담당자
+}
+
+### 사용자 등록 Request (역할 목록) | 사용자 한 명과 줄 역할들을 같이 보냅니다.
+public class UserCreateRequest {
+    @NotBlank
+    private String userId;          // 사용자 아이디
+    @NotBlank
+    private String userName;        // 이름
+    @Email
+    @NotBlank
+    private String email;           // 메일
+    @NotBlank
+    private String deptCode;        // 부서 코드
+    @NotEmpty
+    private List<String> roles;     // 역할 코드
+}
+
+### 공통코드 등록 Request (정렬 순서 · 사용 여부) | 코드 한 건을 등록합니다. 정렬 순서는 안 보내면 서버가 맨 뒤로 둡니다.
+public class CodeCreateRequest {
+    @NotBlank
+    private String groupCode;    // 코드 그룹
+    @NotBlank
+    private String code;         // 코드
+    @NotBlank
+    private String codeName;     // 코드 이름
+    private Integer sortOrder;   // 정렬 순서
+    private String useYn;        // 사용 여부(기본 Y)
+}
+
+### 순서 바꾸기 Request (끌어 놓은 순서대로 키 목록) | 끌어서 바꾼 순서를 키 목록으로 그대로 보냅니다.
+public class CodeReorderRequest {
+    @NotBlank
+    private String groupCode;       // 코드 그룹
+    @NotEmpty
+    private List<String> codes;     // 바뀐 순서대로 코드
+}
+
+### 댓글 등록 Request (멘션 사용자 목록) | 댓글 내용과 멘션한 사용자 아이디를 같이 보냅니다.
+public class CommentCreateRequest {
+    @NotBlank
+    private String issueNo;                // 이슈 번호
+    @NotBlank
+    @Size(max = 2000)
+    private String content;                // 내용
+    private List<String> mentionUserIds;   // 멘션한 사용자
+}
+
+### 저장 Request 를 record 로 받기 (필수 값 표시) | record 컴포넌트에 @NotBlank · @NotNull 을 붙인 저장 Request 입니다.
+public record DeptSaveRequest(@NotBlank String deptCode, @NotBlank String deptName, String parentDeptCode, @NotNull Integer sortOrder) {}
+
+### 낙관적 잠금용 버전을 같이 보내는 수정 Request | 조회 때 받은 version 을 그대로 돌려보내 다른 사람이 먼저 고쳤는지 확인합니다.
+public class VendorUpdateRequest {
+    @NotBlank
+    private String vendorCode;   // 협력사 코드(키)
+    private String vendorName;   // 협력사 이름
+    private String tradeYn;      // 거래 여부
+    @NotNull
+    private Long version;        // 조회 때 받은 버전
+}
+
+### 복사해서 새로 만드는 Request | 원본 키와 새 키를 받아 복사합니다. 무엇까지 복사할지 boolean 으로 받습니다.
+public class BomCopyRequest {
+    @NotBlank
+    private String sourcePartNo;      // 원본 모품번
+    @NotBlank
+    private String targetPartNo;      // 새 모품번
+    private boolean includeChildren;  // 자품번까지 복사
+    private LocalDate applyDate;      // 적용일
+}
+
+## 그리드 저장 (C/U/D)
+
+### 그리드 줄 상태 필드 하나 (rowState) | 줄마다 C(추가) · U(수정) · D(삭제)를 문자열로 받습니다. 필드 이름 rowState 는 프로젝트 것으로 바꿉니다.
+public class CodeGridRow {
+    @NotBlank
+    private String rowState;   // 줄 상태(C, U, D)
+    private String code;       // 코드
+    private String codeName;   // 코드 이름
+    private String useYn;      // 사용 여부
+}
+
+### 그리드 줄 상태를 enum 으로 받기 | 줄 상태를 'C' | 'U' | 'D' 유니언 type 으로 만들어 오타를 컴파일 때 잡습니다.
+public enum RowState {
+    C, U, D
+}
+
+public class PartGridRow {
+    @NotNull
+    private RowState rowState;      // 줄 상태
+    private String partNo;          // 부품 번호
+    private String partName;        // 부품 이름
+    private BigDecimal unitPrice;   // 단가
+}
+
+### 그리드 줄 상태 필드 이름이 _state 일 때 (@JsonProperty) | 화면 그리드가 _state 로 보내면 @JsonProperty 로 이름을 맞춥니다.
+public class VendorGridRow {
+    @JsonProperty("_state")
+    private String state;        // 줄 상태(C, U, D), JSON 이름 _state
+    private String vendorCode;   // 협력사 코드
+    private String vendorName;   // 협력사 이름
+}
+
+### 그리드 저장 Request (줄 목록 하나) | 바뀐 줄만 한 목록에 담아 보냅니다. 줄 클래스만 바꿔 씁니다.
+public class StockGridSaveRequest {
+    @NotEmpty
+    @Valid
+    private List<StockGridRow> rows;   // 바뀐 줄
+}
+
+public class StockGridRow {
+    @NotBlank
+    private String rowState;     // 줄 상태(C, U, D)
+    private String partNo;       // 부품 번호
+    private String warehouse;    // 창고
+    private Integer safetyQty;   // 안전 재고
+}
+
+### 그리드 저장 Request (추가 · 수정 · 삭제 목록을 따로) | 줄 상태 필드 없이 목록 셋으로 나눠 보냅니다.
+public class DeptGridSaveRequest {
+    private List<DeptGridRow> created;   // 추가한 줄
+    private List<DeptGridRow> updated;   // 수정한 줄
+    private List<String> deletedKeys;    // 삭제한 부서 코드
+}
+
+public class DeptGridRow {
+    private String deptCode;         // 부서 코드
+    private String deptName;         // 부서 이름
+    private String parentDeptCode;   // 상위 부서 코드
+}
+
+### 그리드 저장 Request (삭제는 키만) | 삭제는 키 목록으로, 추가 · 수정은 줄 목록으로 보냅니다.
+public class ScheduleGridSaveRequest {
+    private List<ScheduleGridRow> rows;   // 추가 · 수정한 줄
+    private List<Long> deletedIds;        // 삭제한 할 일 아이디
+}
+
+public class ScheduleGridRow {
+    private Long taskId;           // 할 일 아이디(추가면 null)
+    private String taskName;       // 할 일
+    private LocalDate planStart;   // 계획 시작일
+    private LocalDate planEnd;     // 계획 종료일
+}
+
+### 헤더 한 건 + 그리드 줄 저장 | 위쪽 폼과 아래 그리드를 한 번에 저장합니다.
+public class PoGridSaveRequest {
+    @NotBlank
+    private String poNo;               // 발주 번호
+    private String remark;             // 비고
+    @Valid
+    private List<PoGridItem> items;    // 바뀐 품목 줄
+}
+
+public class PoGridItem {
+    @NotBlank
+    private String rowState;        // 줄 상태(C, U, D)
+    private Integer lineNo;         // 줄 번호(추가면 null)
+    private String partNo;          // 부품 번호
+    private Integer qty;            // 수량
+    private BigDecimal unitPrice;   // 단가
+}
+
+### 그리드 두 개를 한 번에 저장 | 마스터 그리드와 디테일 그리드의 바뀐 줄을 같이 보냅니다.
+public class CodeMasterDetailSaveRequest {
+    private List<CodeGroupGridRow> groups;   // 코드 그룹 줄
+    private List<CodeDetailGridRow> codes;   // 코드 줄
+}
+
+public class CodeGroupGridRow {
+    private String rowState;
+    private String groupCode;
+    private String groupName;
+}
+
+public class CodeDetailGridRow {
+    private String rowState;
+    private String groupCode;
+    private String code;
+    private String codeName;
+    private Integer sortOrder;
+}
+
+### 줄 상태 필드를 부모에 두기 (extends GridRow) | 모든 그리드 줄이 같은 부모를 이어 받게 합니다. 부모 이름만 프로젝트 것으로 바꿉니다.
+public class GridRow {
+    private String rowState;   // 줄 상태(C, U, D)
+    private Integer rowIndex;  // 그리드 줄 번호
+}
+
+public class InspectionGridRow extends GridRow {
+    private String itemCode;      // 검사 항목 코드
+    private String itemName;      // 검사 항목
+    private Double lowerLimit;    // 규격 하한
+    private Double upperLimit;    // 규격 상한
+}
+
+### 제네릭 그리드 저장 Request (GridSaveRequest<T>) | 줄 타입만 바꿔 쓰는 공통 Request 입니다. TS 도 GridSaveRequest<T> 로 만들어집니다.
+public class GridSaveRequest<T> {
+    private List<T> created;   // 추가한 줄
+    private List<T> updated;   // 수정한 줄
+    private List<T> deleted;   // 삭제한 줄
+}
+
+### 그리드 저장 결과 (추가 · 수정 · 삭제 건수) | 저장 뒤 건수를 내려 화면 메시지에 씁니다.
+public class GridSaveResult {
+    private int createdCount;   // 추가 건수
+    private int updatedCount;   // 수정 건수
+    private int deletedCount;   // 삭제 건수
+}
+
+### 그리드 저장 결과 (줄마다 에러 메시지) | 실패한 줄의 번호와 에러 메시지를 내려 그 줄에 표시합니다.
+public class GridSaveErrorResult {
+    private boolean success;              // 모두 성공
+    private List<GridRowError> errors;    // 실패한 줄
+}
+
+public class GridRowError {
+    private int rowIndex;      // 그리드 줄 번호
+    private String field;      // 틀린 필드
+    private String message;    // 에러 메시지
+}
+
+### 추가한 줄에 서버가 준 키 돌려주기 | 추가한 줄의 임시 키와 새로 만든 키를 Map 으로 내려 그리드를 갱신합니다.
+public class GridKeyResult {
+    private Map<String, Long> newIds;   // 임시 키 → 새 아이디
+    private int savedCount;             // 저장 건수
+}
+
+### 그리드 줄의 수정 전 값도 같이 보내기 | 키를 고칠 수 있는 그리드는 수정 전 키를 같이 보냅니다.
+public class BomGridRow {
+    private String rowState;         // 줄 상태(C, U, D)
+    private String parentPartNo;     // 모품번
+    private String childPartNo;      // 자품번
+    private String orgChildPartNo;   // 수정 전 자품번(추가면 null)
+    private Integer qty;             // 소요량
+}
+
+### 체크한 줄만 처리하는 Request | 그리드에서 체크한 줄의 키와 처리할 값을 같이 보냅니다.
+public class ReceiptConfirmRequest {
+    @NotEmpty
+    private List<String> receiptNos;   // 체크한 입고 번호
+    @NotNull
+    private LocalDate confirmDate;     // 확정일
+}
+
+### 엑셀에서 붙여 넣은 줄 저장 | 붙여 넣은 값은 모두 문자열로 받고 서버에서 타입을 바꿉니다.
+public class PartPasteRequest {
+    @NotEmpty
+    private List<PartPasteRow> rows;   // 붙여 넣은 줄
+    private boolean overwrite;         // 같은 부품 번호가 있으면 덮어쓰기
+}
+
+public class PartPasteRow {
+    private int rowNo;           // 붙여 넣은 줄 번호
+    private String partNo;       // 부품 번호
+    private String partName;     // 부품 이름
+    private String unitPrice;    // 단가(문자열 그대로)
+}
+
+### 그리드 줄 순서 저장 | 줄 순서를 바꾼 그리드는 키와 새 순서만 보냅니다.
+public class ApprovalLineOrderRequest {
+    @NotBlank
+    private String approvalNo;                 // 결재 번호
+    @NotEmpty
+    private List<ApprovalLineOrder> orders;    // 새 순서
+}
+
+public class ApprovalLineOrder {
+    private String approverId;   // 결재자
+    private int stepNo;          // 새 순서
+}
+
+### 그리드 한 셀만 바로 저장 | 셀을 고치자마자 키 · 필드 이름 · 값만 보내 저장합니다.
+public class PartCellSaveRequest {
+    @NotBlank
+    private String partNo;   // 부품 번호
+    @NotBlank
+    private String field;    // 바뀐 필드 이름
+    private String value;    // 바뀐 값(문자열로 보냄)
+}
+
+## 팝업 · 콤보 · 코드
+
+### 콤보 항목 (코드 · 이름) | 콤보 한 항목의 가장 단순한 모양입니다. 어느 콤보에나 그대로 씁니다.
+public class ComboItem {
+    private String code;   // 값
+    private String name;   // 화면에 보일 이름
+}
+
+### 콤보 항목 (value · label) | 화면 컴포넌트가 value · label 을 받을 때 쓰는 모양입니다.
+public class SelectOption {
+    private String value;       // 값
+    private String label;       // 레이블
+    private boolean disabled;   // 고를 수 없음
+}
+
+### 콤보 항목 + 기본 선택 | 처음 열 때 골라 둘 항목을 서버가 정해 줍니다.
+public class WarehouseOption {
+    private String warehouse;       // 창고 코드
+    private String warehouseName;   // 창고 이름
+    private boolean selected;       // 기본 선택
+}
+
+### 여러 콤보를 한 번에 받는 응답 (그룹 → 항목 목록) | 화면이 쓰는 콤보를 Map 하나로 받습니다. 키는 코드 그룹입니다.
+public class ComboBundleViewModel {
+    private Map<String, List<ComboEntry>> combos;   // 코드 그룹 → 항목
+}
+
+public class ComboEntry {
+    private String code;
+    private String name;
+    private int sortOrder;
+}
+
+### 윗 콤보에 따라 바뀌는 아랫 콤보 (차종 → 부품 구분) | 윗 콤보 값을 같이 내려 화면에서 걸러 씁니다.
+public class PartTypeOption {
+    private String carType;        // 윗 콤보 값(차종)
+    private String partType;       // 부품 구분 코드
+    private String partTypeName;   // 부품 구분 이름
+}
+
+### 공통코드 한 건 (추가 속성 포함) | 코드에 딸린 값 몇 개를 attr1 ~ attr3 으로 같이 내립니다.
+public class CommonCode {
+    private String groupCode;   // 코드 그룹
+    private String code;        // 코드
+    private String codeName;    // 코드 이름
+    private String attr1;       // 추가 속성 1
+    private String attr2;       // 추가 속성 2
+    private String attr3;       // 추가 속성 3
+    private int sortOrder;      // 정렬 순서
+}
+
+### 코드 그룹 + 그 안의 코드 목록 | 그룹 하나와 코드들을 중첩해 내립니다.
+public class CodeGroupViewModel {
+    private String groupCode;         // 코드 그룹
+    private String groupName;         // 코드 그룹 이름
+    private List<CodeEntry> codes;    // 코드 목록
+}
+
+public class CodeEntry {
+    private String code;
+    private String codeName;
+    private String useYn;
+}
+
+### 부품 찾기 팝업 조회 조건 | 팝업을 열 때 부모 화면이 넘긴 값으로 미리 거릅니다.
+public class PartPopupRequest {
+    private String keyword;          // 부품 번호 · 이름 검색어
+    private String carType;          // 차종
+    private String vendorCode;       // 협력사 코드(부모 화면에서 넘김)
+    private boolean multiSelect;     // 여러 개 고르기
+}
+
+### 부품 찾기 팝업 결과 한 줄 | 팝업 그리드에 보이고 부모 화면으로 돌려줄 값입니다.
+public class PartPopupRow {
+    private String partNo;          // 부품 번호
+    private String partName;        // 부품 이름
+    private String carType;         // 차종
+    private String unit;            // 단위
+    private BigDecimal unitPrice;   // 단가
+}
+
+### 협력사 찾기 팝업 결과 한 줄 | 협력사를 골라 부모 화면의 코드 · 이름 필드에 넣습니다.
+public class VendorPopupRow {
+    private String vendorCode;    // 협력사 코드
+    private String vendorName;    // 협력사 이름(한빛오토텍)
+    private String bizNo;         // 사업자 번호
+    private String ceoName;       // 대표자
+}
+
+### 사용자 찾기 팝업 결과 한 줄 (부서 포함) | 결재자 · 담당자를 고를 때 쓰는 사용자 줄입니다.
+public class UserPopupRow {
+    private String userId;         // 사용자 아이디
+    private String userName;       // 이름
+    private String deptCode;       // 부서 코드
+    private String deptName;       // 부서 이름
+    private String positionName;   // 직급
+    private String email;          // 메일
+}
+
+### 팝업에서 고른 값을 부모 화면에 돌려주기 (하나 · 여러 개) | 하나만 고르면 selected, 여러 개면 selectedList 에 담습니다.
+public class PopupResult {
+    private boolean confirmed;                 // 확인을 눌렀는지
+    private PopupPickedPart selected;          // 고른 한 건
+    private List<PopupPickedPart> selectedList;   // 고른 여러 건
+}
+
+public class PopupPickedPart {
+    private String partNo;
+    private String partName;
+}
+
+### 자동완성 후보 (입력한 문자열로 찾은 몇 건) | 입력 필드 아래에 뜨는 후보 목록입니다. 더 있으면 hasMore 가 true 입니다.
+public class PartSuggestViewModel {
+    private List<PartSuggestItem> items;   // 후보
+    private boolean hasMore;               // 더 있음
+}
+
+public class PartSuggestItem {
+    private String partNo;       // 부품 번호
+    private String partName;     // 부품 이름
+    private String matchField;   // 맞은 필드(partNo, partName)
+}
+
+### 부서 고르기 콤보 (들여쓰기용 단계) | 부서를 한 줄 목록으로 내리고 단계 숫자로 들여씁니다.
+public class DeptComboItem {
+    private String deptCode;   // 부서 코드
+    private String deptName;   // 부서 이름
+    private int level;         // 단계(1부터)
+    private String fullPath;   // 전체 경로(본부 > 팀)
+}
+
+### 코드 → 이름 Map 으로 받는 콤보 | 항목이 적으면 객체 목록 대신 Map 하나로 받습니다.
+public class StatusNameViewModel {
+    private Map<String, String> approvalStatus;   // DRAFT → 작성 중
+    private Map<String, String> issueSeverity;    // CRITICAL → 긴급
+}
+
+### enum 을 콤보 항목으로 내려 주기 | enum 상수 이름과 화면 이름을 같이 내립니다.
+public enum PoStatus {
+    DRAFT, ORDERED, PARTIAL, RECEIVED, CANCELED
+}
+
+public class PoStatusOption {
+    private PoStatus status;      // 상태
+    private String statusName;    // 화면에 보일 이름
+    private String color;         // 표시 색
+}
+
+### 콤보 항목을 record 로 선언 | 코드 · 이름만 있는 항목은 record 가 가장 짧습니다.
+public record CarTypeOption(String carType, String carTypeName, int sortOrder) {}
+
+### 팝업 조회 조건 + 이미 고른 값 빼기 | 부모 화면에 이미 있는 키를 넘겨 팝업 목록에서 뺍니다.
+public class VendorPopupRequest {
+    private String keyword;                    // 검색어
+    private String tradeYn;                    // 거래 여부
+    private List<String> excludeVendorCodes;   // 이미 고른 협력사 코드
+}
+
+## 트리 · BOM
+
+### 메뉴 트리 (children 이 자기 자신) | 자식 목록이 자기 타입인 트리입니다. TS 도 MenuNode[] 로 자기를 가리킵니다.
+public class MenuNode {
+    private String menuId;             // 메뉴 아이디
+    private String menuName;           // 메뉴 이름
+    private String url;                // 화면 주소
+    private int sortOrder;             // 정렬 순서
+    private List<MenuNode> children;   // 하위 메뉴
+}
+
+### 부서 트리 (인원 수 포함) | 부서 조직도를 트리로 내립니다.
+public class DeptNode {
+    private String deptCode;           // 부서 코드
+    private String deptName;           // 부서 이름
+    private int memberCount;           // 인원
+    private List<DeptNode> children;   // 하위 부서
+}
+
+### BOM 트리 (모품번 → 자품번) | 단계와 소요량이 있는 BOM 트리입니다.
+public class BomNode {
+    private String partNo;            // 부품 번호
+    private String partName;          // 부품 이름
+    private int level;                // 단계(0 이 맨 위)
+    private BigDecimal qty;           // 소요량
+    private String unit;              // 단위
+    private List<BomNode> children;   // 자품번
+}
+
+### 트리를 한 줄 목록으로 받기 (부모 키 · 단계) | 트리를 펴서 목록으로 내리고 화면에서 parentId 로 다시 만듭니다.
+public class BomFlatRow {
+    private String partNo;         // 부품 번호
+    private String parentPartNo;   // 모품번(맨 위면 null)
+    private int level;             // 단계
+    private int seq;               // 같은 단계 안 순서
+    private BigDecimal qty;        // 소요량
+    private boolean leaf;          // 자식 없음
+}
+
+### 트리 노드 + 펼침 · 선택 상태 | 화면 트리 컴포넌트가 쓰는 상태 값을 같이 내립니다.
+public class TreeNodeViewModel {
+    private String id;                          // 노드 키
+    private String label;                       // 레이블
+    private boolean expanded;                   // 펼침
+    private boolean checked;                    // 체크
+    private boolean disabled;                   // 고를 수 없음
+    private List<TreeNodeViewModel> children;   // 자식
+}
+
+### 자식을 나중에 불러오는 트리 노드 | 자식이 있는지만 먼저 내리고 펼칠 때 따로 조회합니다.
+public class LazyBomNode {
+    private String partNo;        // 부품 번호
+    private String partName;      // 부품 이름
+    private boolean hasChildren;  // 자식 있음
+    private int childCount;       // 자식 수
+}
+
+### 트리 노드의 자식 조회 조건 | 펼친 노드의 키와 기준일로 바로 아래 자식만 조회합니다.
+public class BomChildrenRequest {
+    @NotBlank
+    private String parentPartNo;   // 펼친 모품번
+    private LocalDate baseDate;    // 기준일
+    private String carType;        // 차종
+}
+
+### BOM 정전개 한 줄 (누적 소요량) | 맨 위 부품에서 아래로 펼친 결과입니다. 누적 소요량을 같이 내립니다.
+public class BomExplosionRow {
+    private int level;               // 단계
+    private String partNo;           // 부품 번호
+    private String partName;         // 부품 이름
+    private BigDecimal qty;          // 소요량
+    private BigDecimal totalQty;     // 누적 소요량
+    private String vendorName;       // 협력사
+}
+
+### BOM 역전개 한 줄 (이 부품을 쓰는 모품번) | 부품 하나가 어디에 쓰이는지 위로 올라가며 찾은 결과입니다.
+public class BomWhereUsedRow {
+    private int level;              // 단계
+    private String parentPartNo;    // 쓰는 모품번
+    private String parentPartName;  // 모품번 이름
+    private String carType;         // 차종
+    private BigDecimal qty;         // 소요량
+}
+
+### BOM 비교 결과 (두 차종 · 두 기준일) | 두 BOM 을 비교해 한쪽에만 있거나 수량이 다른 줄을 내립니다.
+public enum DiffType {
+    SAME, ADDED, REMOVED, CHANGED
+}
+
+public class BomCompareRow {
+    private String partNo;        // 부품 번호
+    private String partName;      // 부품 이름
+    private BigDecimal leftQty;   // 왼쪽 소요량(없으면 null)
+    private BigDecimal rightQty;  // 오른쪽 소요량(없으면 null)
+    private DiffType diffType;    // 비교 결과
+}
+
+### 트리에서 옮기기 Request (끌어 놓기) | 옮길 노드 · 새 부모 · 새 순서를 보냅니다.
+public class DeptMoveRequest {
+    @NotBlank
+    private String deptCode;         // 옮길 부서
+    private String newParentCode;    // 새 상위 부서(맨 위면 null)
+    @NotNull
+    private Integer newSortOrder;    // 새 순서
+}
+
+### 트리 저장 Request (노드 목록을 한 번에) | 바뀐 노드만 목록으로 보냅니다. 줄 상태로 추가 · 수정 · 삭제를 나눕니다.
+public class MenuTreeSaveRequest {
+    @NotEmpty
+    private List<MenuSaveNode> nodes;   // 바뀐 메뉴
+}
+
+public class MenuSaveNode {
+    private String rowState;       // 줄 상태(C, U, D)
+    private String menuId;         // 메뉴 아이디
+    private String parentMenuId;   // 상위 메뉴 아이디
+    private String menuName;       // 메뉴 이름
+    private Integer sortOrder;     // 정렬 순서
+}
+
+### 트리 노드에 종류별 데이터 달기 (제네릭 TreeNode<T>) | 트리 모양은 공통으로 두고 노드 데이터 타입만 바꿉니다.
+public class TreeNode<T> {
+    private String id;                    // 노드 키
+    private String label;                 // 레이블
+    private T data;                       // 노드 데이터
+    private List<TreeNode<T>> children;   // 자식
+}
+
+### 일정 트리 (단계 → 할 일) | 단계 아래 할 일이 달린 두 단계 트리입니다. 단계와 할 일의 클래스가 다릅니다.
+public class PhaseNode {
+    private String phase;            // 단계(P1 ~ P5)
+    private String phaseName;        // 단계 이름
+    private int progress;            // 진척률(%)
+    private List<TaskNode> tasks;    // 할 일
+}
+
+public class TaskNode {
+    private Long taskId;           // 할 일 아이디
+    private String taskName;       // 할 일
+    private LocalDate planEnd;     // 계획 종료일
+    private boolean done;          // 끝남
+}
+
+### 공통코드 트리 (그룹 → 코드 → 하위 코드) | 코드가 여러 단계일 때 상위 코드를 같이 내립니다.
+public class CodeTreeNode {
+    private String code;                   // 코드
+    private String codeName;               // 코드 이름
+    private String parentCode;             // 상위 코드
+    private int depth;                     // 깊이
+    private List<CodeTreeNode> children;   // 하위 코드
+}
+
+### 권한 트리 (메뉴마다 조회 · 저장 · 삭제) | 메뉴 트리에 권한 체크박스 값을 같이 내립니다.
+public class MenuAuthNode {
+    private String menuId;                 // 메뉴 아이디
+    private String menuName;               // 메뉴 이름
+    private boolean canRead;               // 조회
+    private boolean canSave;               // 저장
+    private boolean canDelete;             // 삭제
+    private List<MenuAuthNode> children;   // 하위 메뉴
+}
+
+### 트리의 경로 (맨 위부터 지금 노드까지) | 화면 위쪽 경로 표시에 쓰는 목록입니다.
+public class BomPathViewModel {
+    private String partNo;                 // 지금 부품 번호
+    private List<BomPathItem> path;        // 맨 위부터 차례로
+}
+
+public class BomPathItem {
+    private String partNo;
+    private String partName;
+    private int level;
+}
+
+## 첨부 · 결재
+
+### 첨부 파일 한 건 올리기 Request | multipart/form-data 로 파일 하나와 업무 키를 같이 보냅니다. MultipartFile 은 File 이 됩니다.
+public class IssueAttachRequest {
+    @NotBlank
+    private String issueNo;       // 이슈 번호
+    @NotNull
+    private MultipartFile file;   // 올릴 파일
+    private String description;   // 파일 설명
+}
+
+### 첨부 파일 여러 건 올리기 Request | 파일 목록은 File[] 이 됩니다.
+public class EcoAttachRequest {
+    @NotBlank
+    private String ecoNo;                // 설계변경 번호
+    @NotEmpty
+    private List<MultipartFile> files;   // 올릴 파일들
+    private String fileType;             // 파일 구분(도면, 사양서)
+}
+
+### 첨부 파일 한 건 응답 | 올린 뒤 화면 목록에 보일 파일 정보입니다.
+public class AttachViewModel {
+    private Long fileId;                // 파일 아이디
+    private String fileName;            // 파일 이름
+    private long fileSize;              // 크기(바이트)
+    private String contentType;         // 파일 종류
+    private String uploadedBy;          // 올린 사람
+    private LocalDateTime uploadedAt;   // 올린 일시
+}
+
+### 첨부 묶음 응답 (묶음 키 + 파일 목록) | 업무 한 건에 달린 파일들을 묶음 키와 같이 내립니다.
+public class AttachGroupViewModel {
+    private String attachGroupId;      // 첨부 묶음 키
+    private int fileCount;             // 파일 수
+    private long totalSize;            // 전체 크기(바이트)
+    private List<AttachItem> files;    // 파일 목록
+}
+
+public class AttachItem {
+    private Long fileId;
+    private String fileName;
+    private long fileSize;
+}
+
+### 저장할 때 첨부 추가 · 삭제를 같이 보내기 | 새로 올린 파일 아이디와 지울 파일 아이디를 본문과 함께 보냅니다.
+public class IssueWithAttachRequest {
+    @NotBlank
+    private String issueNo;             // 이슈 번호
+    private String content;             // 내용
+    private List<Long> addFileIds;      // 새로 올린 파일 아이디
+    private List<Long> deleteFileIds;   // 지울 파일 아이디
+}
+
+### 첨부 파일 올리기 결과 (성공 · 실패 파일) | 여러 파일 가운데 실패한 것만 까닭과 함께 내립니다.
+public class AttachUploadResult {
+    private List<Long> fileIds;              // 올린 파일 아이디
+    private List<AttachFailure> failures;    // 실패한 파일
+}
+
+public class AttachFailure {
+    private String fileName;   // 파일 이름
+    private String reason;     // 실패한 까닭(크기 초과, 확장자)
+}
+
+### 첨부 파일 제한 조건 응답 | 올리기 전에 화면에서 크기와 확장자를 먼저 확인합니다.
+public class AttachPolicyViewModel {
+    private long maxFileSize;                  // 파일 하나 최대 크기(바이트)
+    private int maxFileCount;                  // 최대 파일 수
+    private List<String> allowedExtensions;    // 허용 확장자(pdf, xlsx, dwg)
+}
+
+### 결재 올리기 Request (결재선 + 본문) | 결재자 순서대로 목록을 보냅니다. 결재자는 한 명 이상입니다.
+public class ApprovalDraftRequest {
+    @NotBlank
+    private String docType;                       // 문서 종류
+    @NotBlank
+    private String title;                         // 제목
+    private String content;                       // 본문
+    @NotEmpty
+    @Valid
+    private List<ApprovalDraftLine> lines;        // 결재선
+    private List<Long> fileIds;                   // 첨부 파일 아이디
+}
+
+public class ApprovalDraftLine {
+    @NotNull
+    private Integer stepNo;      // 순서
+    @NotBlank
+    private String approverId;   // 결재자
+    private String lineType;     // 구분(결재, 합의, 참조)
+}
+
+### 결재 승인 · 반려 Request | 승인인지 반려인지 enum 으로 받고 반려면 의견을 같이 보냅니다.
+public enum ApprovalAction {
+    APPROVE, REJECT
+}
+
+public class ApprovalActionRequest {
+    @NotBlank
+    private String approvalNo;       // 결재 번호
+    @NotNull
+    private ApprovalAction action;   // 승인 · 반려
+    private String comment;          // 의견(반려면 꼭 적는다)
+}
+
+### 여러 건 한 번에 승인 Request | 결재함에서 체크한 문서를 한 번에 승인합니다.
+public class ApprovalBulkRequest {
+    @NotEmpty
+    private List<String> approvalNos;   // 결재 번호 목록
+    private String comment;             // 같이 남길 의견
+}
+
+### 결재 회수 Request | 올린 사람이 결재를 거둬들일 때 보냅니다.
+public class ApprovalWithdrawRequest {
+    @NotBlank
+    private String approvalNo;   // 결재 번호
+    @NotBlank
+    private String reason;       // 회수 까닭
+}
+
+### 결재선 한 단계 (상태 enum) | 단계마다 상태를 enum 으로 내려 화면에서 아이콘을 나눕니다.
+public enum StepStatus {
+    WAITING, CURRENT, APPROVED, REJECTED, SKIPPED
+}
+
+public class ApprovalLineViewModel {
+    private int stepNo;                 // 순서
+    private String approverId;          // 결재자 아이디
+    private String approverName;        // 결재자 이름
+    private String deptName;            // 부서
+    private StepStatus status;          // 단계 상태
+    private String comment;             // 의견
+    private LocalDateTime actedAt;      // 처리 일시(대기면 null)
+}
+
+### 결재 이력 한 줄 | 누가 언제 무엇을 했는지 시간순으로 보여 줍니다.
+public class ApprovalHistoryRow {
+    private LocalDateTime actedAt;   // 처리 일시
+    private String actorName;        // 처리한 사람
+    private String action;           // 한 일(상신, 승인, 반려, 회수)
+    private String comment;          // 의견
+}
+
+### 결재 상태 요약 (지금 단계 · 전체 단계) | 목록 줄에 「2/4」 처럼 보일 값입니다.
+public class ApprovalProgressViewModel {
+    private String approvalNo;             // 결재 번호
+    private String status;                 // 결재 상태(DRAFT, IN_PROGRESS, APPROVED, REJECTED)
+    private int currentStep;               // 지금 단계
+    private int totalStep;                 // 전체 단계
+    private String currentApproverName;    // 지금 결재자
+}
+
+### 자주 쓰는 결재선 (이름 + 결재자 목록) | 저장해 둔 결재선을 골라 그대로 채웁니다.
+public class SavedApprovalLineViewModel {
+    private Long lineId;                         // 결재선 아이디
+    private String lineName;                     // 결재선 이름
+    private List<SavedApprover> approvers;       // 결재자
+}
+
+public class SavedApprover {
+    private int stepNo;
+    private String userId;
+    private String userName;
+    private String deptName;
+}
+
+### 결재 대리자 지정 Request (기간) | 자리를 비우는 동안 대신 결재할 사람과 기간을 보냅니다.
+public class ApprovalDelegateRequest {
+    @NotBlank
+    private String delegateUserId;   // 대리자
+    @NotNull
+    private LocalDate fromDate;      // 시작일
+    @NotNull
+    private LocalDate toDate;        // 종료일
+    private String reason;           // 까닭
+}
+
+### 결재할 문서 건수 (종류별) | 화면 위쪽 배지에 보일 건수입니다.
+public class ApprovalCountViewModel {
+    private int waitingCount;                 // 내가 결재할 건수
+    private int inProgressCount;              // 내가 올려 진행 중인 건수
+    private int rejectedCount;                // 반려된 건수
+    private Map<String, Integer> byDocType;   // 문서 종류별 건수
+}
+
+### 결재 문서에 연결된 업무 키 | 결재 문서가 어느 업무(발주 · 설계변경)에서 올라왔는지 내립니다.
+public class ApprovalLinkViewModel {
+    private String approvalNo;   // 결재 번호
+    private String bizType;      // 업무 구분(PO, ECO)
+    private String bizKey;       // 업무 키(PO-2026-0101)
+    private String bizTitle;     // 업무 제목
+}
+
+## 대시보드 · 통계 응답
+
+### 요약 숫자 카드 (건수 여러 개) | 화면 위쪽 카드에 보일 숫자들입니다. 카드마다 필드 하나입니다.
+public class IssueSummaryCards {
+    private int openCount;         // 열린 이슈
+    private int inProgressCount;   // 처리 중
+    private int overdueCount;      // 기한 넘김
+    private int closedThisWeek;    // 이번 주에 닫은 건수
+}
+
+### 요약 숫자 카드 (지난 기간 대비 증감) | 값과 지난달 값 · 증감률을 같이 내립니다.
+public class PoAmountCard {
+    private BigDecimal amount;        // 이번 달 발주 금액
+    private BigDecimal prevAmount;    // 지난달 발주 금액
+    private Double changeRate;        // 증감률(%), 지난달 값이 0 이면 null
+    private String currency;          // 통화
+}
+
+### 상태별 건수 (Map 으로) | 상태 코드를 키로 건수를 받습니다. 키가 늘어도 타입을 안 고쳐도 됩니다.
+public class ApprovalStatusCount {
+    private Map<String, Integer> counts;   // DRAFT → 3, IN_PROGRESS → 5
+    private int total;                     // 합계
+}
+
+### 상태별 건수 (목록으로) | 정렬 순서와 이름까지 필요하면 Map 대신 목록으로 받습니다.
+public class IssueStatusStat {
+    private List<StatusStatItem> items;   // 상태별 건수
+}
+
+public class StatusStatItem {
+    private String status;       // 상태 코드
+    private String statusName;   // 상태 이름
+    private int count;           // 건수
+    private double ratio;        // 비율(%)
+}
+
+### 월별 추이 (월 + 값) | 꺾은선 그래프 한 줄의 데이터입니다. month 는 '2026-01' 문자열입니다.
+public class MonthlyReceiptStat {
+    private YearMonth month;       // 월
+    private int receiptCount;      // 입고 건수
+    private BigDecimal amount;     // 입고 금액
+}
+
+### 일별 추이 (날짜 + 값 여러 개) | 날짜마다 계열 값 여러 개를 한 줄에 담습니다.
+public class DailyInspectionStat {
+    private LocalDate date;      // 날짜
+    private int okCount;         // OK 건수
+    private int ngCount;         // NG 건수
+    private double defectRate;   // 불량률(%)
+}
+
+### 차트 응답 (레이블 목록 + 계열 목록) | 차트 컴포넌트가 바로 쓰는 모양입니다. 계열마다 값 목록이 레이블 수와 같습니다.
+public class ChartViewModel {
+    private List<String> labels;           // 가로축 레이블
+    private List<ChartSeries> series;      // 계열
+}
+
+public class ChartSeries {
+    private String name;                // 계열 이름
+    private List<BigDecimal> values;    // 값(레이블 순서대로)
+    private String color;               // 색
+}
+
+### 원형 차트 조각 (이름 · 값 · 비율) | 조각 하나의 데이터입니다.
+public class VendorShareSlice {
+    private String vendorCode;     // 협력사 코드
+    private String vendorName;     // 협력사 이름
+    private BigDecimal amount;     // 발주 금액
+    private double ratio;          // 비율(%)
+}
+
+### 순위 목록 (상위 N 건) | 순위와 값이 있는 목록입니다. 지난 순위가 없으면 null 입니다.
+public class DefectRankRow {
+    private int rank;              // 순위
+    private String partNo;         // 부품 번호
+    private String partName;       // 부품 이름
+    private int defectCount;       // 불량 건수
+    private Integer prevRank;      // 지난달 순위
+}
+
+### 차종 × 단계 교차 통계 (중첩 Map) | 행 키 → (열 키 → 값) 모양으로 받습니다.
+public class CarPhaseMatrix {
+    private List<String> carTypes;                          // 행(NX4, CN7, DN8)
+    private List<String> phases;                            // 열(P1 ~ P5)
+    private Map<String, Map<String, Integer>> counts;       // 차종 → (단계 → 건수)
+}
+
+### 협력사별 납기 준수율 | 건수와 비율을 같이 내리는 통계 줄입니다.
+public class VendorDeliveryStat {
+    private String vendorCode;      // 협력사 코드
+    private String vendorName;      // 협력사 이름
+    private int totalCount;         // 전체 입고 건수
+    private int onTimeCount;        // 납기 안에 들어온 건수
+    private double onTimeRate;      // 준수율(%)
+    private double avgDelayDays;    // 평균 지연 일수
+}
+
+### 재고 현황 요약 (수량 · 금액 · 부족 품목) | 재고 화면 위쪽 요약입니다. 부족 품목은 목록으로 내립니다.
+public class StockSummaryViewModel {
+    private int partCount;                       // 품목 수
+    private BigDecimal totalAmount;              // 재고 금액
+    private int shortageCount;                   // 부족 품목 수
+    private List<ShortagePart> shortageParts;    // 부족 품목(상위 몇 건)
+}
+
+public class ShortagePart {
+    private String partNo;
+    private int stockQty;
+    private int safetyQty;
+}
+
+### 일정 진척 요약 (단계별 계획 · 실적) | 단계마다 계획 건수와 끝난 건수를 내립니다.
+public class PhaseProgressStat {
+    private String phase;        // 단계(P1 ~ P5)
+    private int planCount;       // 계획 건수
+    private int doneCount;       // 끝난 건수
+    private int delayedCount;    // 늦어진 건수
+    private double progress;     // 진척률(%)
+}
+
+### 대시보드 한 화면 응답 (위젯 여러 개 묶음) | 위젯마다 따로 부르지 않고 한 번에 받습니다. 위젯마다 클래스를 따로 둡니다.
+public class PurchaseDashboard {
+    private PurchaseCards cards;                // 요약 카드
+    private List<PurchaseTrend> trends;         // 월별 추이
+    private List<PurchaseTodo> todos;           // 내가 할 일
+    private LocalDateTime refreshedAt;          // 집계 일시
+}
+
+public class PurchaseCards {
+    private int orderedCount;       // 발주 건수
+    private int waitingReceipt;     // 입고 대기
+    private BigDecimal amount;      // 발주 금액
+}
+
+public class PurchaseTrend {
+    private YearMonth month;
+    private BigDecimal amount;
+}
+
+public class PurchaseTodo {
+    private String bizKey;    // 업무 키
+    private String title;     // 제목
+    private LocalDate dueDate;
+}
+
+### 내가 할 일 목록 (종류가 섞인 줄) | 결재 · 이슈 · 발주가 섞인 목록은 종류와 업무 키를 같이 내립니다.
+public enum TodoType {
+    APPROVAL, ISSUE, PO, INSPECTION
+}
+
+public class TodoRowViewModel {
+    private TodoType type;        // 종류
+    private String bizKey;        // 업무 키
+    private String title;         // 제목
+    private LocalDate dueDate;    // 기한
+    private boolean urgent;       // 급함
+}
+
+### 통계 조회 조건 (기준 · 기간 · 그룹핑 필드) | 무엇으로 그룹핑할지 문자열 목록으로 받는 통계 조건입니다.
+public class StatSearchRequest {
+    @NotNull
+    private LocalDate fromDate;       // 시작일
+    @NotNull
+    private LocalDate toDate;         // 종료일
+    private List<String> groupBy;     // 그룹핑 필드(carType, vendorCode)
+    private List<String> carTypes;    // 차종
+}
+
+### 달력에 건수 표시 (날짜 → 건수) | 달력 날짜마다 점을 찍을 때 날짜 문자열을 키로 받습니다.
+public class ScheduleCalendarCount {
+    private YearMonth month;                       // 조회 월
+    private Map<LocalDate, Integer> countByDate;   // 날짜 → 건수(키는 '2026-01-15')
+}
+
+### 피벗 통계 응답 (헤더 목록 + 줄마다 값 목록) | 칼럼 수가 조회 조건에 따라 바뀌는 통계는 값을 목록으로 내립니다.
+public class PivotViewModel {
+    private List<String> headers;       // 칼럼 제목
+    private List<PivotRow> rows;        // 줄
+}
+
+public class PivotRow {
+    private String rowLabel;            // 줄 제목
+    private List<BigDecimal> values;    // 값(칼럼 순서대로)
+    private BigDecimal rowTotal;        // 줄 합계
+}
+
+## 공통 응답 · 페이지 · 에러
+
+### 공통 응답 (성공 여부 · 메시지 · 데이터) | 모든 API 가 같은 모양으로 감싸 내려 줄 때 씁니다. data 의 타입은 화면마다 바꿉니다.
+public class ApiResult<T> {
+    private boolean success;   // 성공 여부
+    private String message;    // 화면에 보일 메시지
+    private T data;            // 응답 데이터
+}
+
+### 공통 응답 (결과 코드 포함) | 성공 여부 대신 결과 코드 문자열로 나누는 응답입니다.
+public class CommonResponse<T> {
+    private String resultCode;         // 결과 코드(0000 이 성공)
+    private String resultMessage;      // 결과 메시지
+    private T data;                    // 응답 데이터
+    private LocalDateTime timestamp;   // 응답 일시
+}
+
+### 데이터 없이 성공 여부만 주는 응답 | 저장 · 삭제처럼 돌려줄 데이터가 없을 때 씁니다.
+public class SimpleResult {
+    private boolean success;   // 성공 여부
+    private String message;    // 메시지
+}
+
+### 저장 뒤 새 키를 돌려주는 응답 | 등록한 뒤 상세 화면으로 넘어갈 키를 내려 줍니다.
+public class PoCreateResult {
+    private String poNo;                // 새 발주 번호
+    private LocalDateTime createdAt;    // 등록 일시
+}
+
+### 페이지 응답 (목록 · 전체 건수 · 페이지 정보) | 페이지 번호 방식 목록의 공통 응답입니다.
+public class PageResponse<T> {
+    private List<T> content;      // 이 페이지 목록
+    private long totalCount;      // 전체 건수
+    private int page;             // 페이지 번호(1부터)
+    private int size;             // 한 페이지 건수
+    private int totalPages;       // 전체 페이지 수
+}
+
+### 스크롤 응답 (목록 · 다음 키 · 더 있는지) | 스크롤로 더 불러오는 목록의 공통 응답입니다. 끝이면 nextKey 가 null 입니다.
+public class ScrollResponse<T> {
+    private List<T> items;      // 이번에 받은 목록
+    private String nextKey;     // 다음에 보낼 키
+    private boolean hasNext;    // 더 있음
+}
+
+### 스프링 Page 를 그대로 내려 줄 때의 모양 | 스프링 Page<T> 의 JSON 필드 가운데 화면이 쓰는 것만 적은 클래스입니다.
+public class SpringPage<T> {
+    private List<T> content;          // 목록
+    private long totalElements;       // 전체 건수
+    private int totalPages;           // 전체 페이지 수
+    private int number;               // 페이지 번호(0부터)
+    private int size;                 // 한 페이지 건수
+    private boolean first;            // 첫 페이지
+    private boolean last;             // 마지막 페이지
+}
+
+### 공통 응답 안에 페이지 응답 넣기 | ApiResult<PageData<IssueListRow>> 처럼 제네릭을 겹쳐 씁니다.
+public class ApiResult<T> {
+    private boolean success;
+    private String message;
+    private T data;
+}
+
+public class PageData<T> {
+    private List<T> list;
+    private long totalCount;
+}
+
+public class IssueListRow {
+    private String issueNo;
+    private String title;
+}
+
+public class IssueListResponse {
+    private ApiResult<PageData<IssueListRow>> result;   // 이슈 목록 응답
+}
+
+### 공통 응답을 이어 받은 화면 응답 (extends) | 공통 필드는 부모에 두고 화면 데이터만 자식에 적습니다.
+public class BaseResponse {
+    private boolean success;   // 성공 여부
+    private String message;    // 메시지
+}
+
+public class StockCheckResponse extends BaseResponse {
+    private String partNo;        // 부품 번호
+    private int stockQty;         // 재고 수량
+    private boolean available;    // 출고 가능
+}
+
+### 에러 응답 (코드 · 메시지) | 실패했을 때 내려 주는 가장 단순한 에러 응답입니다.
+public class ErrorResponse {
+    private int status;          // HTTP 상태 코드
+    private String code;         // 에러 코드(E4001)
+    private String message;      // 에러 메시지
+    private String path;         // 요청 주소
+}
+
+### 밸리데이션 에러 응답 (필드마다 에러 메시지) | 어느 필드가 왜 틀렸는지 목록으로 내려 입력 필드 아래에 표시합니다.
+public class ValidationErrorResponse {
+    private String code;                      // 에러 코드
+    private String message;                   // 에러 메시지
+    private List<FieldErrorItem> errors;      // 필드별 에러
+}
+
+public class FieldErrorItem {
+    private String field;           // 필드 이름
+    private String message;         // 에러 메시지
+    private Object rejectedValue;   // 받은 값
+}
+
+### 밸리데이션 에러 응답 (필드 이름 → 에러 메시지 Map) | 필드 이름을 키로 바로 찾아 쓰는 모양입니다.
+public class FieldErrorMapResponse {
+    private String message;                    // 에러 메시지
+    private Map<String, String> fieldErrors;   // 필드 이름 → 에러 메시지
+}
+
+### 업무 에러 응답 (에러 코드 enum) | 화면에서 에러 코드로 분기할 때 enum 으로 받습니다.
+public enum BizErrorCode {
+    DUPLICATE_KEY, NOT_FOUND, ALREADY_APPROVED, NO_AUTH, STOCK_SHORTAGE
+}
+
+public class BizErrorResponse {
+    private BizErrorCode code;    // 에러 코드
+    private String message;       // 에러 메시지
+    private List<String> args;    // 메시지에 넣은 값
+}
+
+### 에러 응답 + 추적 아이디 | 문의할 때 알려 줄 추적 아이디를 같이 내립니다.
+public class TraceErrorResponse {
+    private String code;                 // 에러 코드
+    private String message;              // 에러 메시지
+    private String traceId;              // 추적 아이디
+    private LocalDateTime occurredAt;    // 난 일시
+}
+
+### 일부만 성공한 응답 (성공 키 · 실패 키와 까닭) | 여러 건 처리에서 실패한 것만 까닭과 함께 내립니다.
+public class BulkResult {
+    private int successCount;                // 성공 건수
+    private int failCount;                   // 실패 건수
+    private List<String> successKeys;        // 성공한 키
+    private List<BulkFailure> failures;      // 실패한 것
+}
+
+public class BulkFailure {
+    private String key;        // 실패한 키
+    private String message;    // 에러 메시지
+}
+
+### 중복 확인 응답 | 키를 입력하자마자 이미 있는지 확인하는 응답입니다.
+public class DuplicateCheckResult {
+    private boolean duplicated;     // 이미 있음
+    private String existingName;    // 이미 있는 것의 이름(없으면 null)
+}
+
+### 로그인 응답 (토큰 + 사용자) | 로그인에 성공하면 토큰과 사용자 정보를 같이 내립니다.
+public class LoginResponse {
+    private String accessToken;         // 접근 토큰
+    private String refreshToken;        // 갱신 토큰
+    private long expiresIn;             // 만료까지 남은 초
+    private LoginUser user;             // 사용자
+}
+
+public class LoginUser {
+    private String userId;
+    private String userName;
+    private String deptCode;
+    private List<String> roles;
+}
+
+### 공통 응답을 record 로 선언 (제네릭 record) | record 도 타입 변수를 그대로 가져갑니다.
+public record ResultOf<T>(boolean success, String message, T data) {}
+
+### 오래 걸리는 작업의 진행 상태 응답 | 작업 아이디로 진행률을 물어볼 때 받는 응답입니다.
+public enum JobStatus {
+    WAITING, RUNNING, DONE, FAILED
+}
+
+public class JobStatusResponse {
+    private String jobId;           // 작업 아이디
+    private JobStatus status;       // 상태
+    private int progress;           // 진행률(%)
+    private String errorMessage;    // 실패했을 때 에러 메시지
+    private String downloadUrl;     // 끝났을 때 내려받을 주소
 }

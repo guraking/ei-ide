@@ -272,9 +272,10 @@ public final class RegexBenchCheck {
     }
 
     private static void presets() {
-        eq(1, RegexBench.parsePresets("# 주석\n\na\tb\tg\t\tx\\ny\n").size(), "주석 · 빈 줄 건너뜀");
-        eq("x\ny", RegexBench.parsePresets("a\tb\tg\t\tx\\ny").get(0).sample(), "예시 줄바꿈");
-        var grouped = RegexBench.parsePresets("a\tb\tg\t\tx\n## 분류 1\nc\td\tg\t\ty\n");
+        eq(1, RegexBench.parsePresets("# 주석\n\na\tb\tg\t\tx\\ny\t설명\n").size(), "주석 · 빈 줄 건너뜀");
+        eq("x\ny", RegexBench.parsePresets("a\tb\tg\t\tx\\ny\t 설명 ").get(0).sample(), "예시 줄바꿈");
+        eq("설명", RegexBench.parsePresets("a\tb\tg\t\tx\t 설명 ").get(0).description(), "설명 앞뒤 공백 뗌");
+        var grouped = RegexBench.parsePresets("a\tb\tg\t\tx\t\n## 분류 1\nc\td\tg\t\ty\t\n");
         eq("", grouped.get(0).category(), "분류 줄 앞은 빈 분류");
         eq("분류 1", grouped.get(1).category(), "분류 줄 아래");
         try {

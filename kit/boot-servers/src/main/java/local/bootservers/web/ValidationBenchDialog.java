@@ -32,6 +32,7 @@ import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.SimpleTextAttributes;
+import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBRadioButton;
@@ -167,6 +168,8 @@ public final class ValidationBenchDialog extends DialogWrapper {
     private final JButton nodeButton = new JButton(BootServersBundle.message("js.node.download"));
     private final Deque<State> undo = new ArrayDeque<>();
     private final Action undoAction = action(BootServersBundle.message("val.undo"), this::undo);
+    private final Action resetAction = action(BootServersBundle.message("val.reset"), this::reset);
+    private final JBCheckBox arrowBox = new JBCheckBox(BootServersBundle.message("val.arrow"));
     private final Timer runTimer = new Timer(RUN_DELAY_MS, e -> run());
     /** 시험 값 · 조건을 코드로 채우는 동안 표 바뀜 알림으로 다시 돌리지 않게 한다. */
     private boolean filling;
@@ -206,24 +209,12 @@ public final class ValidationBenchDialog extends DialogWrapper {
         undoAction.setEnabled(false);
         runTimer.setRepeats(false);
         init();
-        fieldName.setText(ValidationCatalog.DEFAULT_FIELD);
-        if (initialValue != null && !initialValue.isEmpty()) {
-            valueModel.addRow(new Object[]{initialValue, "", "", ""});
-        }
-        ValidationCatalog.Rule start = catalog == null ? null : catalog.rule(START_RULE);
-        if (start != null) {
-            filling = true;
-            try {
-                callModel.addRow(new Object[]{start, start.args(), ""});
-                addSamples(START_VALUES, true);
-            } finally {
-                filling = false;
-            }
-        }
         if (catalog == null) {
+            fieldName.setText(ValidationCatalog.DEFAULT_FIELD);
+            resetAction.setEnabled(false);
             setStatus(BootServersBundle.message("val.catalog.failed"), true);
         } else {
-            changed();
+            apply(startState(initialValue));
         }
     }
 
@@ -239,7 +230,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
 
     @Override
     protected Action @NotNull [] createLeftSideActions() {
-        return new Action[]{undoAction};
+        return new Action[]{undoAction, resetAction};
     }
 
     @Override
@@ -263,7 +254,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
             setStatus(BootServersBundle.message("js.copied.code"), false);
         });
         OnePixelSplitter center = splitter(false, CENTER_SPLIT, "centerSplit", tables,
-                column(label(BootServersBundle.message("val.code"), "val.code.tip"), copy, codePanel()));
+                column(label(BootServersBundle.message("val.code"), "val.code.tip"), codeOptions(copy), codePanel()));
         OnePixelSplitter main = splitter(false, LEFT_SPLIT, "leftSplit", column(left.buttons, null, left.cards), center);
 
         JPanel root = new JPanel(new BorderLayout()) {
@@ -791,6 +782,52 @@ public final class ValidationBenchDialog extends DialogWrapper {
         changed();
     }
 
+    /** 처음 열 때의 상태: 기본 필드 이름, START_RULE 하나, START_VALUES. first 는 에디터에서 고른 문자열(있으면 맨 앞 테스트 값). */
+    private State startState(@Nullable String first) {
+        ValidationCatalog.Rule start = catalog == null ? null : catalog.rule(START_RULE);
+        List<ValidationCatalog.Call> calls = new ArrayList<>();
+        List<String[]> values = new ArrayList<>();
+        if (first != null && !first.isEmpty()) {
+            values.add(new String[]{first, ""});
+        }
+        if (start != null) {
+            calls.add(new ValidationCatalog.Call(start.name(), start.args(), null));
+            for (ValidationCatalog.Sample s : START_VALUES) {
+                if (!s.value().equals(first)) {
+                    values.add(new String[]{s.value(), expectText(s.pass())});
+                }
+            }
+        }
+        return new State(ValidationCatalog.DEFAULT_FIELD, "", calls, values);
+    }
+
+    /** 초기화: 추가한 룰 · 테스트 값 · 필드 이름 · 다른 필드 값을 버리고 처음 열 때 상태로. 앞 상태는 되돌리기로 돌아간다. */
+    private void reset() {
+        if (catalog == null) {
+            return;
+        }
+        stopEditing();
+        pushUndo();
+        apply(startState(null));
+        // 선택이 남아 있으면 같은 프리셋을 다시 눌러도 선택 알림이 오지 않는다.
+        presetList.clearSelection();
+        setStatus(BootServersBundle.message("val.reset.done"), false);
+    }
+
+    /** 생성 코드 머리줄 오른쪽: arrow 펑션 옵션과 복사 단추. 옵션은 다음에 열 때도 그대로다. */
+    private JComponent codeOptions(JButton copy) {
+        arrowBox.setToolTipText(BootServersBundle.message("val.arrow.tip"));
+        arrowBox.setSelected(PropertiesComponent.getInstance().getBoolean(KEY + "arrow", false));
+        arrowBox.addActionListener(e -> {
+            PropertiesComponent.getInstance().setValue(KEY + "arrow", arrowBox.isSelected(), false);
+            changed();
+        });
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(PADDING), 0));
+        row.add(arrowBox);
+        row.add(copy);
+        return row;
+    }
+
     private void pushUndo() {
         undo.push(state());
         while (undo.size() > UNDO_LIMIT) {
@@ -839,7 +876,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
             return;
         }
         valuesVersion++;
-        code.setText(catalog.code(fieldName.getText(), calls()));
+        code.setText(catalog.code(fieldName.getText(), calls(), arrowBox.isSelected()));
         filling = true;
         try {
             for (int i = 0; i < valueModel.getRowCount(); i++) {

@@ -1445,16 +1445,19 @@ final class RegexBench {
         return out.toString();
     }
 
-    /** 자주 쓰는 정규식 하나. category 는 화면에서 묶는 분류, flags 는 JS 플래그 글자(g i m s u)이고 Java 에서는 같은 뜻의 플래그로 바꿔 쓴다. */
-    record Preset(String category, String name, String pattern, String flags, String replacement, String sample) {}
+    /**
+     * 자주 쓰는 정규식 하나. category 는 화면에서 묶는 분류, flags 는 JS 플래그 글자(g i m s u)이고 Java 에서는 같은 뜻의 플래그로 바꿔 쓴다.
+     * description 은 무엇을 찾고 무엇을 바꿔 쓰면 되는지 한 줄.
+     */
+    record Preset(String category, String name, String pattern, String flags, String replacement, String sample, String description) {}
 
     private static final String PRESET_COLUMN = "\t";
     private static final String PRESET_RESOURCE = "/regex/presets.tsv";
-    private static final int PRESET_COLUMNS = 5;
+    private static final int PRESET_COLUMNS = 6;
     private static final String CATEGORY_PREFIX = "## ";
 
     /**
-     * 「이름 TAB 패턴 TAB 플래그 TAB 바꿀 글 TAB 예시 글」 줄들을 읽는다. 「## 분류」 줄은 그 아래 줄들의 분류다(앞에 없으면 빈 분류).
+     * 「이름 TAB 패턴 TAB 플래그 TAB 바꿀 글 TAB 예시 글 TAB 설명」 줄들을 읽는다. 「## 분류」 줄은 그 아래 줄들의 분류다(앞에 없으면 빈 분류).
      * 빈 줄과 그 밖의 # 로 시작하는 줄은 건너뛴다. 예시 글의 「\n」 은 줄바꿈이다. 칸 수가 맞지 않으면 줄 번호와 함께 IllegalArgumentException.
      */
     static List<Preset> parsePresets(String tsv) {
@@ -1474,7 +1477,7 @@ final class RegexBench {
             if (cols.length != PRESET_COLUMNS) {
                 throw new IllegalArgumentException((i + 1) + "번째 줄: 칼럼이 " + cols.length + "개(" + PRESET_COLUMNS + "개여야 함)");
             }
-            presets.add(new Preset(category, cols[0], cols[1], cols[2], cols[3], cols[4].replace("\\n", "\n")));
+            presets.add(new Preset(category, cols[0], cols[1], cols[2], cols[3], cols[4].replace("\\n", "\n"), cols[5].strip()));
         }
         return presets;
     }

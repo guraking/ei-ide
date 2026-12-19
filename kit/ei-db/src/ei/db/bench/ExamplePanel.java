@@ -49,6 +49,8 @@ final class ExamplePanel {
   private final JBSplitter root = new JBSplitter(false, SPLIT);
   /** Examples.ALL 과 같은 순서의 찾기용 소문자 글(묶음 · 제목 · 설명 · 두 DB 의 SQL). 글자를 칠 때마다 다시 만들지 않게 한 번만 만든다. */
   private final List<String> haystacks = new ArrayList<>(Examples.ALL.size());
+  /** 첫 예제를 저절로 고르는 것은 한 번뿐이다(찾기로 선택이 풀린 뒤에는 다시 고르지 않는다). */
+  private boolean firstPicked;
 
   ExamplePanel(Bench bench, JComponent slot) {
     this.bench = bench;
@@ -115,6 +117,12 @@ final class ExamplePanel {
   }
 
   void refresh() {
+    // 탭을 처음 열면 첫 예제를 골라 SQL 이 채워진 채로 시작한다(고르면 선택 알림이 refresh 를 다시 부른다).
+    if (!firstPicked && list.getSelectedValue() == null && list.getModel().getSize() > 0) {
+      firstPicked = true;
+      list.setSelectedIndex(0);
+      return;
+    }
     Examples.Example e = list.getSelectedValue();
     aiMap.setEnabled(e != null);
     if (e == null) {

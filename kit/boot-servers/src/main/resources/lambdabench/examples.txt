@@ -143,6 +143,29 @@ stock.put("52910-P2000", 120);
 stock.put("86511-N9000", 40);
 stock.put("58101-P2A00", 300);
 stock.put("91200-L1010", 15);
+#! 부품 원본
+record RawPart(String partNo, String partName, String carType, String vendorCd, Integer qty, BigDecimal unitPrice, String useYn) {}
+List<RawPart> rawParts = List.of(
+        new RawPart("52910-P2000", "프런트 범퍼 브래킷", "NX4", "V1001", 120, new BigDecimal("3250.50"), "Y"),
+        new RawPart("52920-p2100", "리어 범퍼 브래킷", "nx4", "V1001", null, new BigDecimal("2980"), "Y"),
+        new RawPart("86511-N9000", " 프런트 범퍼 커버 ", "CN7", null, 40, null, "y"),
+        new RawPart(null, "에어컨 필터", "DN8", "V1002", 500, new BigDecimal("6200"), " "),
+        new RawPart("91200-L1010", "메인 와이어링", null, "V1003", 15, new BigDecimal("126000.00"), null),
+        new RawPart("58101-P2A00", null, "NX4", "V1004", 300, new BigDecimal("18700"), "N"),
+        new RawPart("", "리어 브레이크 패드", "DN8", "V1004", 0, new BigDecimal("16900"), "Y"),
+        new RawPart("52910-P2000", "프런트 범퍼 브래킷", "NX4", "V1001", 30, new BigDecimal("3250.5"), "Y")
+);
+#! 엑셀 업로드
+record ExcelRow(int rowNo, String partNo, String partName, String qty, String unitPrice, String dueDate) {}
+List<ExcelRow> excelRows = List.of(
+        new ExcelRow(2, " 52910-P2000 ", "프런트 범퍼 브래킷", "120", "3,250", "2026-12-20"),
+        new ExcelRow(3, "52920-p2100", "리어 범퍼 브래킷", "80.0", "2980", "2026/12/22"),
+        new ExcelRow(4, "", "", "", "", ""),
+        new ExcelRow(5, "86511-N9000", "프런트 범퍼 커버", "사십", "48500", "20261224"),
+        new ExcelRow(6, "52910-P2000", "프런트 범퍼 브래킷", "30", "3250", "2026-12-28"),
+        new ExcelRow(7, "99999-X0000", "미등록 부품", "-5", "", "2026-13-01"),
+        new ExcelRow(8, null, "품번 없는 줄", "10", "1200", null)
+);
 ## 기본 (람다 · Stream 하나씩)
 ### filter: 조건에 맞는 것만 남기기
 > 짝수만 남깁니다. filter 안의 식이 true 인 값만 다음 단계로 갑니다.
@@ -1710,6 +1733,266 @@ for (Part p : parts) {
     }
 }
 show("사용 중 부품 수", count);
+### 조회 결과가 빈 목록일 때 첫 줄 안전하게 꺼내기(get(0) 대신 findFirst)
+> 조회 결과가 0건이면 get(0) 은 예외가 납니다. findFirst 로 받고 없을 때 보일 값을 정해 둡니다. carType 을 NX4 로 바꾸면 첫 줄 품명이 나옵니다.
+--- 준비 부품
+String carType = "LX2";
+--- 람다
+List<Part> found = parts.stream().filter(p -> p.carType().equals(carType)).toList();
+String firstName = found.stream()
+        .findFirst()
+        .map(Part::partName)
+        .orElse("조회된 부품이 없습니다");
+show("첫 줄 품명", firstName);
+--- for 문
+List<Part> found = new ArrayList<>();
+for (Part p : parts) {
+    if (p.carType().equals(carType)) {
+        found.add(p);
+    }
+}
+String firstName = found.isEmpty() ? "조회된 부품이 없습니다" : found.get(0).partName();
+show("첫 줄 품명", firstName);
+### 화면에서 받은 품번을 대소문자 · 앞뒤 공백 무시하고 찾기
+> 사용자가 「 52920-p2100 」 처럼 넣어도 찾도록 strip 으로 공백을 떼고 equalsIgnoreCase 로 비교합니다.
+--- 준비 부품
+String input = " 52920-p2100 ";
+--- 람다
+String partNo = input.strip();
+Part found = parts.stream()
+        .filter(p -> p.partNo().equalsIgnoreCase(partNo))
+        .findFirst()
+        .orElse(null);
+show(found);
+--- for 문
+String partNo = input.strip();
+Part found = null;
+for (Part p : parts) {
+    if (p.partNo().equalsIgnoreCase(partNo)) {
+        found = p;
+        break;
+    }
+}
+show(found);
+### 품번 여러 개로 한꺼번에 찾기(찾을 품번 순서대로, 없는 품번은 건너뜀)
+> 품번 → 부품 Map 을 먼저 만들고 찾을 품번 순서대로 꺼냅니다. 목록에 없는 품번(99999-X0000)은 결과에서 빠집니다.
+--- 준비 부품
+List<String> wanted = List.of("97133-L1000", "99999-X0000", "52910-P2000");
+--- 람다
+Map<String, Part> byNo = parts.stream().collect(Collectors.toMap(Part::partNo, p -> p));
+List<Part> result = wanted.stream()
+        .map(byNo::get)
+        .filter(Objects::nonNull)
+        .toList();
+show(result);
+--- for 문
+Map<String, Part> byNo = new HashMap<>();
+for (Part p : parts) {
+    byNo.put(p.partNo(), p);
+}
+List<Part> result = new ArrayList<>();
+for (String no : wanted) {
+    Part p = byNo.get(no);
+    if (p != null) {
+        result.add(p);
+    }
+}
+show(result);
+### 같은 품번이 있으면 그 줄을 바꾸고 없으면 맨 뒤에 추가하기
+> 저장할 줄(incoming)의 품번이 목록에 있으면 그 자리의 줄을 바꾸고, 없으면 새 줄로 붙입니다. incoming 의 품번을 없는 품번으로 바꾸면 맨 뒤에 추가됩니다.
+--- 준비 부품
+Part incoming = new Part("86511-N9000", "프런트 범퍼 커버", "CN7", "V1002", 55, new BigDecimal("49000"), "Y");
+--- 람다
+List<Part> result = new ArrayList<>(parts);
+int index = IntStream.range(0, result.size())
+        .filter(i -> result.get(i).partNo().equals(incoming.partNo()))
+        .findFirst()
+        .orElse(-1);
+if (index >= 0) {
+    result.set(index, incoming);
+} else {
+    result.add(incoming);
+}
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>(parts);
+boolean replaced = false;
+for (int i = 0; i < result.size(); i++) {
+    if (result.get(i).partNo().equals(incoming.partNo())) {
+        result.set(i, incoming);
+        replaced = true;
+        break;
+    }
+}
+if (!replaced) {
+    result.add(incoming);
+}
+show(result);
+### 선택한 품번 줄을 한 줄 위로 올리기(그리드 위로 이동 버튼)
+> 선택한 품번의 위치를 찾아 바로 윗줄과 자리를 바꿉니다. 이미 맨 위거나 없는 품번이면 그대로 둡니다. 아래로 내리려면 index + 1 과 바꿉니다.
+--- 준비 부품
+String partNo = "91200-L1010";
+--- 람다
+List<Part> result = new ArrayList<>(parts);
+int index = IntStream.range(0, result.size())
+        .filter(i -> result.get(i).partNo().equals(partNo))
+        .findFirst()
+        .orElse(-1);
+if (index > 0) {
+    Collections.swap(result, index, index - 1);
+}
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>(parts);
+for (int i = 1; i < result.size(); i++) {
+    if (result.get(i).partNo().equals(partNo)) {
+        Part above = result.get(i - 1);
+        result.set(i - 1, result.get(i));
+        result.set(i, above);
+        break;
+    }
+}
+show(result);
+### null 이 섞인 품번 목록에서 null · 빈 문자열 빼기
+> 화면에서 넘어온 목록에 null 이나 공백만 있는 값이 섞여 있을 때 먼저 걸러 냅니다.
+--- 준비
+List<String> inputNos = Arrays.asList("52910-P2000", null, "", "86511-N9000", "   ", "58101-P2A00");
+--- 람다
+List<String> result = inputNos.stream()
+        .filter(Objects::nonNull)
+        .filter(s -> !s.isBlank())
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (String s : inputNos) {
+    if (s != null && !s.isBlank()) {
+        result.add(s);
+    }
+}
+show(result);
+### 조건에 맞는 줄이 정확히 한 줄인지 확인하기(0건 · 여러 건이면 에러 메시지)
+> 한 건만 나와야 하는 조회에서 0건과 2건 이상을 따로 알립니다. limit(2) 로 두 줄까지만 봅니다. vendorCd 를 V1003 으로 바꾸면 한 건이라 품명이 나옵니다.
+--- 준비 부품
+String vendorCd = "V1004";
+--- 람다
+List<Part> found = parts.stream()
+        .filter(p -> p.vendorCd().equals(vendorCd))
+        .limit(2)
+        .toList();
+String message = found.isEmpty() ? "부품이 없습니다"
+        : found.size() > 1 ? "부품이 여러 건입니다" : found.get(0).partName();
+show(message);
+--- for 문
+List<Part> found = new ArrayList<>();
+for (Part p : parts) {
+    if (p.vendorCd().equals(vendorCd)) {
+        found.add(p);
+        if (found.size() == 2) {
+            break;
+        }
+    }
+}
+String message = found.isEmpty() ? "부품이 없습니다"
+        : found.size() > 1 ? "부품이 여러 건입니다" : found.get(0).partName();
+show(message);
+### 선택한 품번 줄만 맨 위로 올리고 나머지 순서는 그대로 두기
+> 정렬은 기준 값이 같은 줄의 원래 순서를 지키므로 「선택한 줄인지」만으로 정렬하면 됩니다. pinned 에 올릴 품번을 넣습니다.
+--- 준비 부품
+Set<String> pinned = Set.of("97133-L1000", "91200-L1010");
+--- 람다
+List<Part> result = parts.stream()
+        .sorted(Comparator.comparing((Part p) -> !pinned.contains(p.partNo())))
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    if (pinned.contains(p.partNo())) {
+        result.add(p);
+    }
+}
+for (Part p : parts) {
+    if (!pinned.contains(p.partNo())) {
+        result.add(p);
+    }
+}
+show(result);
+### 조건에 맞는 줄의 행 번호를 모두 찾기(1부터)
+> 재고가 0 이거나 미사용인 줄이 몇 번째 행인지 모두 모읍니다. 에러 메시지에 행 번호를 보일 때 씁니다.
+--- 준비 부품
+--- 람다
+List<Integer> rowNos = IntStream.range(0, parts.size())
+        .filter(i -> parts.get(i).qty() == 0 || "N".equals(parts.get(i).useYn()))
+        .mapToObj(i -> i + 1)
+        .toList();
+show("행 번호", rowNos);
+--- for 문
+List<Integer> rowNos = new ArrayList<>();
+for (int i = 0; i < parts.size(); i++) {
+    Part p = parts.get(i);
+    if (p.qty() == 0 || "N".equals(p.useYn())) {
+        rowNos.add(i + 1);
+    }
+}
+show("행 번호", rowNos);
+### 같은 품번이 여러 줄일 때 처음 한 줄만 빼기
+> removeIf 는 맞는 줄을 모두 지웁니다. 한 줄만 뺄 때는 위치를 찾아 그 줄만 지웁니다. for 문 쪽의 remove(값) 은 처음 나온 한 줄만 지웁니다.
+--- 준비 기본
+String partNo = "52910-P2000";
+--- 람다
+List<String> result = new ArrayList<>(partNos);
+IntStream.range(0, result.size())
+        .filter(i -> result.get(i).equals(partNo))
+        .findFirst()
+        .ifPresent(i -> result.remove(i));
+show(result);
+--- for 문
+List<String> result = new ArrayList<>(partNos);
+result.remove(partNo);
+show(result);
+### 품번이 null 인 줄이 섞여 있어도 NPE 없이 찾기(Objects.equals)
+> p.partNo().equals(...) 는 품번이 null 인 줄에서 예외가 납니다. Objects.equals 는 한쪽이 null 이어도 비교합니다.
+--- 준비 부품 원본
+String partNo = "91200-L1010";
+--- 람다
+RawPart found = rawParts.stream()
+        .filter(p -> Objects.equals(p.partNo(), partNo))
+        .findFirst()
+        .orElse(null);
+show(found);
+--- for 문
+RawPart found = null;
+for (RawPart p : rawParts) {
+    if (Objects.equals(p.partNo(), partNo)) {
+        found = p;
+        break;
+    }
+}
+show(found);
+### 품번 순으로 정렬된 목록에 새 줄을 제자리에 끼워 넣기
+> 새 품번보다 큰 첫 줄의 위치를 찾아 그 앞에 넣습니다. 더 큰 품번이 없으면 맨 뒤에 붙습니다.
+--- 준비 기본
+String newNo = "58302-L1A00";
+--- 람다
+List<String> sorted = new ArrayList<>(new TreeSet<>(partNos));
+int at = IntStream.range(0, sorted.size())
+        .filter(i -> sorted.get(i).compareTo(newNo) > 0)
+        .findFirst()
+        .orElse(sorted.size());
+sorted.add(at, newNo);
+show(sorted);
+--- for 문
+List<String> sorted = new ArrayList<>(new TreeSet<>(partNos));
+int at = sorted.size();
+for (int i = 0; i < sorted.size(); i++) {
+    if (sorted.get(i).compareTo(newNo) > 0) {
+        at = i;
+        break;
+    }
+}
+sorted.add(at, newNo);
+show(sorted);
 
 ## 거르기
 ### 차종(carType)이 같은 부품만 남기기
@@ -2050,6 +2333,239 @@ for (Part p : parts) {
     result.add(p);
 }
 show(result);
+### 체크한 차종이 없으면 전체, 있으면 그 차종만(빈 IN 조건 건너뛰기)
+> 화면에서 차종을 하나도 체크하지 않으면 조건을 걸지 않습니다. carTypes 를 List.of() 로 바꾸면 전체가 나옵니다.
+--- 준비 부품
+List<String> carTypes = List.of("CN7", "DN8");
+--- 람다
+List<Part> result = parts.stream()
+        .filter(p -> carTypes == null || carTypes.isEmpty() || carTypes.contains(p.carType()))
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    if (carTypes == null || carTypes.isEmpty() || carTypes.contains(p.carType())) {
+        result.add(p);
+    }
+}
+show(result);
+### 품번 일부를 대소문자 무시하고 포함 검색
+> 검색어와 품번을 모두 소문자로 바꿔 비교합니다. 「p2」 로 P2000 · P2100 · P2A00 · P2010 을 찾습니다.
+--- 준비 부품
+String keyword = " p2 ";
+--- 람다
+String needle = keyword.strip().toLowerCase(Locale.ROOT);
+List<Part> result = parts.stream()
+        .filter(p -> p.partNo().toLowerCase(Locale.ROOT).contains(needle))
+        .toList();
+show(result);
+--- for 문
+String needle = keyword.strip().toLowerCase(Locale.ROOT);
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    if (p.partNo().toLowerCase(Locale.ROOT).contains(needle)) {
+        result.add(p);
+    }
+}
+show(result);
+### 검색어를 공백으로 나눠 모든 단어가 들어간 부품만(AND 검색)
+> 「범퍼 프런트」 처럼 단어 순서가 달라도 두 단어가 다 들어간 품명을 찾습니다. 단어 사이 공백이 여러 개여도 됩니다.
+--- 준비 부품
+String keyword = "범퍼  프런트";
+--- 람다
+List<String> words = Arrays.stream(keyword.strip().split("\\s+")).toList();
+List<Part> result = parts.stream()
+        .filter(p -> words.stream().allMatch(w -> p.partName().contains(w)))
+        .toList();
+show(result);
+--- for 문
+String[] words = keyword.strip().split("\\s+");
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    boolean all = true;
+    for (String w : words) {
+        if (!p.partName().contains(w)) {
+            all = false;
+            break;
+        }
+    }
+    if (all) {
+        result.add(p);
+    }
+}
+show(result);
+### 쉼표로 받은 검색어 중 하나라도 들어간 부품(OR 검색)
+> 쉼표로 나눈 검색어 중 하나라도 품명에 들어 있으면 남깁니다. 빈 검색어는 버립니다.
+--- 준비 부품
+String keyword = "패드, 필터,";
+--- 람다
+List<String> words = Arrays.stream(keyword.split(","))
+        .map(String::strip)
+        .filter(w -> !w.isEmpty())
+        .toList();
+List<Part> result = parts.stream()
+        .filter(p -> words.stream().anyMatch(w -> p.partName().contains(w)))
+        .toList();
+show(result);
+--- for 문
+List<String> words = new ArrayList<>();
+for (String w : keyword.split(",")) {
+    if (!w.isBlank()) {
+        words.add(w.strip());
+    }
+}
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    for (String w : words) {
+        if (p.partName().contains(w)) {
+            result.add(p);
+            break;
+        }
+    }
+}
+show(result);
+### 발주일 기간 조회 — 시작일 · 종료일 중 받은 것만 조건 걸기
+> 시작일만 받으면 그날부터, 종료일만 받으면 그날까지, 둘 다 null 이면 전체를 보입니다. 시작일 · 종료일 당일도 포함합니다.
+--- 준비 발주
+LocalDate fromDate = LocalDate.of(2026, 11, 10);
+LocalDate toDate = null;
+--- 람다
+List<PoLine> result = poLines.stream()
+        .filter(l -> fromDate == null || !l.poDate().isBefore(fromDate))
+        .filter(l -> toDate == null || !l.poDate().isAfter(toDate))
+        .toList();
+show(result);
+--- for 문
+List<PoLine> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    if (fromDate != null && l.poDate().isBefore(fromDate)) {
+        continue;
+    }
+    if (toDate != null && l.poDate().isAfter(toDate)) {
+        continue;
+    }
+    result.add(l);
+}
+show(result);
+### 차종이 null 인 줄이 섞여 있을 때 비교할 값을 앞에 두고 거르기
+> p.carType().equals("NX4") 는 차종이 null 인 줄에서 예외가 납니다. 비교할 값을 앞에 두면 null 인 줄은 그냥 빠집니다. 소문자 nx4 도 같이 잡습니다.
+--- 준비 부품 원본
+String carType = "NX4";
+--- 람다
+List<RawPart> result = rawParts.stream()
+        .filter(p -> carType.equalsIgnoreCase(p.carType()))
+        .toList();
+show(result);
+--- for 문
+List<RawPart> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    if (carType.equalsIgnoreCase(p.carType())) {
+        result.add(p);
+    }
+}
+show(result);
+### 사용 여부가 null · 공백 · 소문자로 들어와도 사용 중인 줄만 고르기
+> useYn 을 「Y」 와 대소문자 무시로 비교합니다. null 과 공백은 사용 안 함으로 봅니다.
+--- 준비 부품 원본
+--- 람다
+List<RawPart> result = rawParts.stream()
+        .filter(p -> p.useYn() != null && "Y".equalsIgnoreCase(p.useYn().strip()))
+        .toList();
+show(result);
+--- for 문
+List<RawPart> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    if (p.useYn() != null && "Y".equalsIgnoreCase(p.useYn().strip())) {
+        result.add(p);
+    }
+}
+show(result);
+### 단가가 null 인 줄은 빼고 1만 원 이상만(BigDecimal null 방어)
+> 단가가 비어 있는 줄에서 compareTo 를 부르면 예외가 나므로 null 확인을 먼저 합니다. 기준 금액은 minPrice 를 바꿉니다.
+--- 준비 부품 원본
+BigDecimal minPrice = new BigDecimal("10000");
+--- 람다
+List<RawPart> result = rawParts.stream()
+        .filter(p -> p.unitPrice() != null && p.unitPrice().compareTo(minPrice) >= 0)
+        .toList();
+show(result);
+--- for 문
+List<RawPart> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    if (p.unitPrice() != null && p.unitPrice().compareTo(minPrice) >= 0) {
+        result.add(p);
+    }
+}
+show(result);
+### 아직 처리되지 않은(결재 완료일 null) 문서만 고르기
+> 날짜 필드가 null 인 줄만 남깁니다. 처리된 문서만 보려면 == 를 != 로 바꿉니다.
+--- 준비 결재
+--- 람다
+List<Approval> result = approvals.stream()
+        .filter(a -> a.approvedAt() == null)
+        .toList();
+show(result);
+--- for 문
+List<Approval> result = new ArrayList<>();
+for (Approval a : approvals) {
+    if (a.approvedAt() == null) {
+        result.add(a);
+    }
+}
+show(result);
+### 관리자면 전체, 아니면 내가 올린 결재 문서만
+> 권한에 따라 조건을 걸거나 건너뜁니다. isAdmin 을 true 로 바꾸면 모든 문서가 나옵니다.
+--- 준비 결재
+boolean isAdmin = false;
+String loginId = "lee.hm";
+--- 람다
+List<Approval> result = approvals.stream()
+        .filter(a -> isAdmin || a.drafterId().equals(loginId))
+        .toList();
+show(result);
+--- for 문
+List<Approval> result = new ArrayList<>();
+for (Approval a : approvals) {
+    if (isAdmin || a.drafterId().equals(loginId)) {
+        result.add(a);
+    }
+}
+show(result);
+### 품번 포맷(영문 대문자 · 숫자 5자리-5자리)에 맞지 않는 줄 고르기
+> 정규식에 맞지 않는 줄만 모읍니다. 품번이 null 이거나 빈 문자열인 줄도 틀린 것으로 봅니다. 포맷은 format 의 정규식을 바꿉니다.
+--- 준비 부품 원본
+String format = "[0-9A-Z]{5}-[0-9A-Z]{5}";
+--- 람다
+List<RawPart> result = rawParts.stream()
+        .filter(p -> p.partNo() == null || !p.partNo().matches(format))
+        .toList();
+show(result);
+--- for 문
+List<RawPart> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    if (p.partNo() == null || !p.partNo().matches(format)) {
+        result.add(p);
+    }
+}
+show(result);
+### 품번 · 품명 · 협력사 코드 어디든 검색어가 들어간 줄(통합 검색)
+> 검색 상자 하나로 여러 필드를 찾을 때 씁니다. 찾을 필드는 Stream.of 안에 더 넣으면 됩니다.
+--- 준비 부품
+String keyword = "V1002";
+--- 람다
+List<Part> result = parts.stream()
+        .filter(p -> Stream.of(p.partNo(), p.partName(), p.vendorCd()).anyMatch(v -> v.contains(keyword)))
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    if (p.partNo().contains(keyword) || p.partName().contains(keyword) || p.vendorCd().contains(keyword)) {
+        result.add(p);
+    }
+}
+show(result);
 
 ## 바꿔 담기 (DTO · 결과 모델)
 ### 부품 목록에서 품번만 뽑은 목록
@@ -2325,6 +2841,225 @@ for (BomItem b : bom) {
     result.add(new BomRow(b.level(), b.parentNo(), b.childNo(), prefix + b.childName(), b.qtyPer()));
 }
 show(result);
+### 조회 결과가 null 이어도 빈 목록으로 받아 바꿔 담기
+> 목록이 null 이면 stream() 에서 예외가 납니다. null 을 빈 목록으로 바꾼 뒤 변환하면 결과도 빈 목록입니다.
+--- 준비 부품
+List<Part> found = null;
+--- 람다
+List<String> names = Optional.ofNullable(found).orElseGet(List::of).stream()
+        .map(Part::partName)
+        .toList();
+show("품명 목록", names);
+show("건수", names.size());
+--- for 문
+List<String> names = new ArrayList<>();
+if (found != null) {
+    for (Part p : found) {
+        names.add(p.partName());
+    }
+}
+show("품명 목록", names);
+show("건수", names.size());
+### null 필드를 빈 문자열 · 0 으로 채워 응답 모델에 담기
+> 화면에 「null」 이 보이지 않게 문자열은 빈 문자열, 수량은 0, 단가는 BigDecimal.ZERO 로 채웁니다.
+--- 준비 부품 원본
+record PartView(String partNo, String partName, int qty, BigDecimal unitPrice) {}
+--- 람다
+List<PartView> result = rawParts.stream()
+        .map(p -> new PartView(
+                Objects.requireNonNullElse(p.partNo(), ""),
+                Objects.requireNonNullElse(p.partName(), ""),
+                Objects.requireNonNullElse(p.qty(), 0),
+                Objects.requireNonNullElse(p.unitPrice(), BigDecimal.ZERO)))
+        .toList();
+show(result);
+--- for 문
+List<PartView> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    String partNo = p.partNo() == null ? "" : p.partNo();
+    String partName = p.partName() == null ? "" : p.partName();
+    int qty = p.qty() == null ? 0 : p.qty();
+    BigDecimal unitPrice = p.unitPrice() == null ? BigDecimal.ZERO : p.unitPrice();
+    result.add(new PartView(partNo, partName, qty, unitPrice));
+}
+show(result);
+### 조회 결과 Map 의 숫자 칼럼을 int · BigDecimal 로 꺼내 담기
+> Oracle NUMBER 칼럼은 Map 에 BigDecimal 로 들어오므로 (Integer) 로 바로 바꾸면 예외가 납니다. Number 로 받아 intValue() 로 꺼내면 BigDecimal · Integer 어느 쪽이 와도 됩니다.
+--- 준비
+record Stock(String partNo, int qty, BigDecimal unitPrice) {}
+List<Map<String, Object>> rows = List.of(
+        Map.of("PART_NO", "52910-P2000", "QTY", new BigDecimal("120"), "UNIT_PRICE", new BigDecimal("3250")),
+        Map.of("PART_NO", "86511-N9000", "QTY", new BigDecimal("40"), "UNIT_PRICE", new BigDecimal("48500")),
+        Map.of("PART_NO", "97133-L1000", "QTY", 500, "UNIT_PRICE", new BigDecimal("6200")));
+--- 람다
+List<Stock> result = rows.stream()
+        .map(r -> new Stock((String) r.get("PART_NO"), ((Number) r.get("QTY")).intValue(), (BigDecimal) r.get("UNIT_PRICE")))
+        .toList();
+show(result);
+--- for 문
+List<Stock> result = new ArrayList<>();
+for (Map<String, Object> r : rows) {
+    String partNo = (String) r.get("PART_NO");
+    int qty = ((Number) r.get("QTY")).intValue();
+    BigDecimal unitPrice = (BigDecimal) r.get("UNIT_PRICE");
+    result.add(new Stock(partNo, qty, unitPrice));
+}
+show(result);
+### 품번 · 차종은 대문자로, 품명은 앞뒤 공백을 정리해 다시 담기
+> 저장 전에 입력값을 한 번에 다듬습니다. null 인 필드는 null 그대로 둡니다.
+--- 준비 부품 원본
+--- 람다
+List<RawPart> result = rawParts.stream()
+        .map(p -> new RawPart(
+                p.partNo() == null ? null : p.partNo().strip().toUpperCase(Locale.ROOT),
+                p.partName() == null ? null : p.partName().strip(),
+                p.carType() == null ? null : p.carType().strip().toUpperCase(Locale.ROOT),
+                p.vendorCd(), p.qty(), p.unitPrice(), p.useYn()))
+        .toList();
+show(result);
+--- for 문
+List<RawPart> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    String partNo = p.partNo() == null ? null : p.partNo().strip().toUpperCase(Locale.ROOT);
+    String partName = p.partName() == null ? null : p.partName().strip();
+    String carType = p.carType() == null ? null : p.carType().strip().toUpperCase(Locale.ROOT);
+    result.add(new RawPart(partNo, partName, carType, p.vendorCd(), p.qty(), p.unitPrice(), p.useYn()));
+}
+show(result);
+### 협력사 목록을 콤보 항목(value · label)으로 바꾸기
+> 콤보에 보일 문구는 「코드 - 이름」 으로 만들고 값은 코드로 둡니다. Option 은 화면에서 쓰는 모델 이름으로 바꿉니다.
+--- 준비 협력사
+record Option(String value, String label) {}
+--- 람다
+List<Option> options = vendors.stream()
+        .map(v -> new Option(v.vendorCd(), v.vendorCd() + " - " + v.vendorNm()))
+        .toList();
+show(options);
+--- for 문
+List<Option> options = new ArrayList<>();
+for (Vendor v : vendors) {
+    options.add(new Option(v.vendorCd(), v.vendorCd() + " - " + v.vendorNm()));
+}
+show(options);
+### 발주 줄 하나를 입고분 · 미입고분 두 줄로 펼치기(수량 0 인 쪽은 빼기)
+> 한 줄을 0~2줄로 늘릴 때 flatMap 을 씁니다. 입고가 끝난 줄은 미입고 줄이 생기지 않습니다.
+--- 준비 발주
+record Receipt(String poNo, int lineNo, String type, int qty) {}
+--- 람다
+List<Receipt> result = poLines.stream()
+        .flatMap(l -> Stream.of(
+                new Receipt(l.poNo(), l.lineNo(), "입고", l.receivedQty()),
+                new Receipt(l.poNo(), l.lineNo(), "미입고", l.orderQty() - l.receivedQty())))
+        .filter(r -> r.qty() > 0)
+        .toList();
+show(result);
+--- for 문
+List<Receipt> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    if (l.receivedQty() > 0) {
+        result.add(new Receipt(l.poNo(), l.lineNo(), "입고", l.receivedQty()));
+    }
+    if (l.orderQty() - l.receivedQty() > 0) {
+        result.add(new Receipt(l.poNo(), l.lineNo(), "미입고", l.orderQty() - l.receivedQty()));
+    }
+}
+show(result);
+### 발주 줄에 입고 상태(완료 · 부분 입고 · 미입고) 필드 붙이기
+> 입고 수량을 발주 수량과 비교해 상태 문구를 만들어 붙입니다. 문구는 화면에 맞게 바꿉니다.
+--- 준비 발주
+record PoStatus(String poNo, int lineNo, int orderQty, int receivedQty, String status) {}
+--- 람다
+List<PoStatus> result = poLines.stream()
+        .map(l -> new PoStatus(l.poNo(), l.lineNo(), l.orderQty(), l.receivedQty(),
+                l.receivedQty() >= l.orderQty() ? "완료" : l.receivedQty() > 0 ? "부분 입고" : "미입고"))
+        .toList();
+show(result);
+--- for 문
+List<PoStatus> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    String status;
+    if (l.receivedQty() >= l.orderQty()) {
+        status = "완료";
+    } else if (l.receivedQty() > 0) {
+        status = "부분 입고";
+    } else {
+        status = "미입고";
+    }
+    result.add(new PoStatus(l.poNo(), l.lineNo(), l.orderQty(), l.receivedQty(), status));
+}
+show(result);
+### 결재 완료일을 「yyyy-MM-dd」 문자열로 바꾸며 null 은 빈 문자열로
+> 날짜가 null 인 줄에서 format 을 부르면 예외가 납니다. null 이면 빈 문자열을 담습니다.
+--- 준비 결재
+record ApprovalRow(String docNo, String status, String approvedOn) {}
+DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+--- 람다
+List<ApprovalRow> result = approvals.stream()
+        .map(a -> new ApprovalRow(a.docNo(), a.status(), a.approvedAt() == null ? "" : a.approvedAt().format(fmt)))
+        .toList();
+show(result);
+--- for 문
+List<ApprovalRow> result = new ArrayList<>();
+for (Approval a : approvals) {
+    String approvedOn = a.approvedAt() == null ? "" : a.approvedAt().format(fmt);
+    result.add(new ApprovalRow(a.docNo(), a.status(), approvedOn));
+}
+show(result);
+### 등록 요청 모델을 저장 모델로 옮기며 등록자 · 등록 일시 채우기
+> 화면에서 받은 필드에 로그인 사용자와 현재 시각을 붙여 저장 모델을 만듭니다. now 는 실제 코드에서 LocalDateTime.now() 로 바꿉니다.
+--- 준비
+record PartSaveRequest(String partNo, String partName, Integer qty) {}
+record PartEntity(String partNo, String partName, int qty, String regId, LocalDateTime regDt) {}
+List<PartSaveRequest> requests = List.of(
+        new PartSaveRequest("52930-P2200", "사이드 브래킷", 50),
+        new PartSaveRequest("25380-P2000", "냉각 팬", null));
+String loginId = "kim.js";
+LocalDateTime now = LocalDateTime.of(2026, 12, 10, 9, 30);
+--- 람다
+List<PartEntity> entities = requests.stream()
+        .map(r -> new PartEntity(r.partNo(), r.partName(), r.qty() == null ? 0 : r.qty(), loginId, now))
+        .toList();
+show(entities);
+--- for 문
+List<PartEntity> entities = new ArrayList<>();
+for (PartSaveRequest r : requests) {
+    entities.add(new PartEntity(r.partNo(), r.partName(), r.qty() == null ? 0 : r.qty(), loginId, now));
+}
+show(entities);
+### 체크박스 boolean 값을 Y/N 문자열로 바꿔 담기
+> 화면의 true · false 를 DB 에 넣을 「Y」 · 「N」 으로 바꿉니다. null 은 「N」 으로 봅니다.
+--- 준비
+record VendorCheck(String vendorCd, Boolean checked) {}
+record VendorSave(String vendorCd, String useYn) {}
+List<VendorCheck> checks = List.of(new VendorCheck("V1001", true), new VendorCheck("V1002", false), new VendorCheck("V1003", null));
+--- 람다
+List<VendorSave> result = checks.stream()
+        .map(c -> new VendorSave(c.vendorCd(), Boolean.TRUE.equals(c.checked()) ? "Y" : "N"))
+        .toList();
+show(result);
+--- for 문
+List<VendorSave> result = new ArrayList<>();
+for (VendorCheck c : checks) {
+    result.add(new VendorSave(c.vendorCd(), Boolean.TRUE.equals(c.checked()) ? "Y" : "N"));
+}
+show(result);
+### 부품 목록을 헤더 한 줄 + 데이터 줄의 2차원 목록으로 바꾸기(CSV · 엑셀 쓰기용)
+> 첫 줄에 헤더를 두고 그 아래 데이터 줄을 잇습니다. 목록이 비어도 헤더 한 줄은 남습니다.
+--- 준비 부품
+List<String> header = List.of("품번", "품명", "차종", "수량");
+--- 람다
+List<List<String>> sheet = Stream.concat(
+                Stream.of(header),
+                parts.stream().map(p -> List.of(p.partNo(), p.partName(), p.carType(), String.valueOf(p.qty()))))
+        .toList();
+show(sheet);
+--- for 문
+List<List<String>> sheet = new ArrayList<>();
+sheet.add(header);
+for (Part p : parts) {
+    sheet.add(List.of(p.partNo(), p.partName(), p.carType(), String.valueOf(p.qty())));
+}
+show(sheet);
 ## 정렬
 ### 부품 목록을 품번 오름차순으로 정렬
 > 조회 화면 기본 정렬처럼 품번(partNo) 가나다 · 숫자 순으로 줄 세웁니다.
@@ -2556,6 +3291,166 @@ show(result);
 List<Part> result = new ArrayList<>(parts);
 result.sort(Comparator.comparing((Part p) -> p.useYn().equals("N"))
         .thenComparing(Part::partNo));
+show(result);
+### 차종이 null 인 줄은 맨 뒤로, 대소문자는 무시하고 정렬
+> nullsLast 로 null 을 뒤로 보내고 String.CASE_INSENSITIVE_ORDER 로 nx4 와 NX4 를 같은 값으로 봅니다. null 을 맨 앞으로 보내려면 nullsFirst 로 바꿉니다.
+--- 준비 부품 원본
+--- 람다
+List<RawPart> result = rawParts.stream()
+        .sorted(Comparator.comparing(RawPart::carType, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+        .toList();
+show(result);
+--- for 문
+List<RawPart> result = new ArrayList<>(rawParts);
+result.sort(Comparator.comparing(RawPart::carType, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+show(result);
+### 수량이 null 인 줄은 0 으로 보고 수량 많은 순으로 정렬
+> Integer 필드가 null 이면 comparingInt 에서 예외가 납니다. null 을 0 으로 바꿔 비교합니다.
+--- 준비 부품 원본
+--- 람다
+List<RawPart> result = rawParts.stream()
+        .sorted(Comparator.comparingInt((RawPart p) -> p.qty() == null ? 0 : p.qty()).reversed())
+        .toList();
+show(result);
+--- for 문
+List<RawPart> result = new ArrayList<>(rawParts);
+result.sort(Comparator.comparingInt((RawPart p) -> p.qty() == null ? 0 : p.qty()).reversed());
+show(result);
+### 점수 높은 순으로 정렬해 순위 붙이기(동점은 같은 순위)
+> 점수가 같으면 같은 순위를 주고 다음 순위는 건너뜁니다(1, 2, 2, 4). 순위는 「나보다 점수가 높은 줄 수 + 1」 입니다.
+--- 준비
+record VendorScore(String vendorCd, int score) {}
+record Ranked(int rank, String vendorCd, int score) {}
+List<VendorScore> scores = List.of(
+        new VendorScore("V1001", 92), new VendorScore("V1002", 85), new VendorScore("V1003", 92),
+        new VendorScore("V1004", 97), new VendorScore("V1005", 70), new VendorScore("V1006", 85));
+--- 람다
+List<Ranked> result = scores.stream()
+        .sorted(Comparator.comparingInt(VendorScore::score).reversed())
+        .map(s -> new Ranked((int) scores.stream().filter(o -> o.score() > s.score()).count() + 1, s.vendorCd(), s.score()))
+        .toList();
+show(result);
+--- for 문
+List<VendorScore> sorted = new ArrayList<>(scores);
+sorted.sort(Comparator.comparingInt(VendorScore::score).reversed());
+List<Ranked> result = new ArrayList<>();
+int rank = 0;
+int index = 0;
+int prevScore = Integer.MIN_VALUE;
+for (VendorScore s : sorted) {
+    index++;
+    if (s.score() != prevScore) {
+        rank = index;
+    }
+    prevScore = s.score();
+    result.add(new Ranked(rank, s.vendorCd(), s.score()));
+}
+show(result);
+### 납기가 가장 빠른 발주 줄 모두 뽑기(같은 날짜가 여러 줄이면 다 나옴)
+> min 은 한 줄만 돌려줍니다. 가장 빠른 날짜를 먼저 구한 뒤 그 날짜와 같은 줄을 모두 고릅니다. 목록이 비면 결과도 빈 목록입니다.
+--- 준비 발주
+--- 람다
+Optional<LocalDate> earliest = poLines.stream().map(PoLine::dueDate).min(Comparator.naturalOrder());
+List<PoLine> result = poLines.stream()
+        .filter(l -> earliest.isPresent() && l.dueDate().equals(earliest.get()))
+        .toList();
+show(result);
+--- for 문
+LocalDate earliest = null;
+for (PoLine l : poLines) {
+    if (earliest == null || l.dueDate().isBefore(earliest)) {
+        earliest = l.dueDate();
+    }
+}
+List<PoLine> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    if (l.dueDate().equals(earliest)) {
+        result.add(l);
+    }
+}
+show(result);
+### 정해 둔 순서로 정렬하되 순서 목록에 없는 상태는 맨 뒤로
+> indexOf 는 목록에 없는 값에 -1 을 돌려줘 맨 앞에 와 버립니다. 없는 값은 큰 숫자로 바꿔 뒤로 보냅니다.
+--- 준비 결재
+List<String> order = List.of("IN_PROGRESS", "DRAFT", "APPROVED");
+--- 람다
+List<Approval> result = approvals.stream()
+        .sorted(Comparator.comparingInt((Approval a) -> order.contains(a.status()) ? order.indexOf(a.status()) : Integer.MAX_VALUE))
+        .toList();
+show(result);
+--- for 문
+List<Approval> result = new ArrayList<>(approvals);
+result.sort(Comparator.comparingInt((Approval a) -> order.contains(a.status()) ? order.indexOf(a.status()) : Integer.MAX_VALUE));
+show(result);
+### 오래된 순으로 받은 결재 목록을 순서만 거꾸로 뒤집기
+> 이미 정렬된 목록은 다시 정렬하지 않고 뒤집기만 합니다. 원본은 두고 복사본을 뒤집습니다.
+--- 준비 결재
+--- 람다
+List<Approval> result = IntStream.range(0, approvals.size())
+        .mapToObj(i -> approvals.get(approvals.size() - 1 - i))
+        .toList();
+show(result);
+--- for 문
+List<Approval> result = new ArrayList<>(approvals);
+Collections.reverse(result);
+show(result);
+### 정렬해도 「합계」 줄은 맨 아래에 두기
+> 합계 줄인지를 첫 번째 정렬 기준으로 두면 나머지 줄을 어떻게 정렬해도 합계가 맨 아래에 남습니다.
+--- 준비
+record SumRow(String carType, int qty) {}
+List<SumRow> rows = List.of(new SumRow("NX4", 525), new SumRow("합계", 1182), new SumRow("DN8", 515), new SumRow("CN7", 142));
+--- 람다
+List<SumRow> result = rows.stream()
+        .sorted(Comparator.comparing((SumRow r) -> r.carType().equals("합계"))
+                .thenComparing(Comparator.comparingInt(SumRow::qty).reversed()))
+        .toList();
+show(result);
+--- for 문
+List<SumRow> result = new ArrayList<>(rows);
+result.sort(Comparator.comparing((SumRow r) -> r.carType().equals("합계"))
+        .thenComparing(Comparator.comparingInt(SumRow::qty).reversed()));
+show(result);
+### 협력사별 발주 금액 합계가 큰 협력사의 줄부터 보이기
+> 그룹 합계를 Map 으로 먼저 구하고 그 합계를 정렬 기준으로 씁니다. 같은 협력사 줄끼리는 원래 순서를 지킵니다.
+--- 준비 발주
+--- 람다
+Map<String, BigDecimal> totals = poLines.stream()
+        .collect(Collectors.toMap(PoLine::vendorCd, PoLine::amount, BigDecimal::add));
+List<PoLine> result = poLines.stream()
+        .sorted(Comparator.comparing((PoLine l) -> totals.get(l.vendorCd())).reversed())
+        .toList();
+show(result);
+--- for 문
+Map<String, BigDecimal> totals = new HashMap<>();
+for (PoLine l : poLines) {
+    totals.merge(l.vendorCd(), l.amount(), BigDecimal::add);
+}
+List<PoLine> result = new ArrayList<>(poLines);
+result.sort(Comparator.comparing((PoLine l) -> totals.get(l.vendorCd())).reversed());
+show(result);
+### 결재 완료일 최신순으로 정렬하되 완료일 없는(null) 문서는 그래도 맨 뒤로
+> nullsLast(...) 뒤에 reversed() 를 붙이면 null 이 맨 앞으로 옵니다. 안쪽 비교만 reverseOrder 로 뒤집어야 null 이 뒤에 남습니다.
+--- 준비 결재
+--- 람다
+List<Approval> result = approvals.stream()
+        .sorted(Comparator.comparing(Approval::approvedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+        .toList();
+show(result);
+--- for 문
+List<Approval> result = new ArrayList<>(approvals);
+result.sort(Comparator.comparing(Approval::approvedAt, Comparator.nullsLast(Comparator.reverseOrder())));
+show(result);
+### 품번 하이픈 뒷부분(P2000, N9000)을 기준으로 정렬
+> 필드 전체가 아니라 잘라 낸 일부를 정렬 기준으로 씁니다. 하이픈이 없는 품번은 전체를 기준으로 삼습니다.
+--- 준비 부품
+--- 람다
+List<Part> result = parts.stream()
+        .sorted(Comparator.comparing((Part p) -> p.partNo().substring(p.partNo().indexOf('-') + 1)))
+        .toList();
+show(result);
+--- for 문
+List<Part> result = new ArrayList<>(parts);
+result.sort(Comparator.comparing((Part p) -> p.partNo().substring(p.partNo().indexOf('-') + 1)));
 show(result);
 ## 그룹핑 · 카운트 · 합계
 ### 부품을 차종별 목록으로 그룹핑
@@ -2849,6 +3744,276 @@ for (Issue i : issues) {
     result.computeIfAbsent(i.ownerId(), k -> new TreeSet<>()).add(i.projectCd());
 }
 show(result);
+### 조건에 맞는 발주가 0건일 때 건수 · 금액 합계 · 최대 금액 구하기
+> 줄이 없어도 합계는 0 으로 나오고, 최대 금액은 값이 없어 Optional 로 옵니다. 없을 때는 「-」 로 보입니다. vendorCd 를 V1002 로 바꾸면 값이 채워집니다.
+--- 준비 발주
+String vendorCd = "V1009";
+--- 람다
+List<PoLine> found = poLines.stream().filter(l -> l.vendorCd().equals(vendorCd)).toList();
+BigDecimal total = found.stream().map(PoLine::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+String max = found.stream().map(PoLine::amount).max(Comparator.naturalOrder())
+        .map(BigDecimal::toPlainString)
+        .orElse("-");
+show("건수", found.size());
+show("금액 합계", total);
+show("최대 금액", max);
+--- for 문
+int count = 0;
+BigDecimal total = BigDecimal.ZERO;
+BigDecimal maxAmount = null;
+for (PoLine l : poLines) {
+    if (!l.vendorCd().equals(vendorCd)) {
+        continue;
+    }
+    count++;
+    total = total.add(l.amount());
+    if (maxAmount == null || l.amount().compareTo(maxAmount) > 0) {
+        maxAmount = l.amount();
+    }
+}
+show("건수", count);
+show("금액 합계", total);
+show("최대 금액", maxAmount == null ? "-" : maxAmount.toPlainString());
+### 차종이 null 인 줄은 「미지정」 으로 모아 차종별 건수 카운트(대소문자도 합침)
+> groupingBy 는 키가 null 이면 예외가 납니다. null 은 「미지정」 으로, nx4 는 NX4 로 바꿔 같은 그룹에 넣습니다.
+--- 준비 부품 원본
+--- 람다
+Map<String, Long> result = rawParts.stream()
+        .collect(Collectors.groupingBy(
+                p -> p.carType() == null ? "미지정" : p.carType().toUpperCase(Locale.ROOT),
+                TreeMap::new, Collectors.counting()));
+show(result);
+--- for 문
+Map<String, Long> result = new TreeMap<>();
+for (RawPart p : rawParts) {
+    String key = p.carType() == null ? "미지정" : p.carType().toUpperCase(Locale.ROOT);
+    result.merge(key, 1L, Long::sum);
+}
+show(result);
+### 수량이 null 인 줄은 빼고 전체 수량 합계 내기
+> Integer 필드에 null 이 있으면 mapToInt 에서 예외가 납니다. null 을 먼저 거르고 더하며, 수량이 빈 줄이 몇 건인지도 같이 보입니다.
+--- 준비 부품 원본
+--- 람다
+int total = rawParts.stream()
+        .map(RawPart::qty)
+        .filter(Objects::nonNull)
+        .mapToInt(Integer::intValue)
+        .sum();
+long missing = rawParts.stream().filter(p -> p.qty() == null).count();
+show("수량 합계", total);
+show("수량이 빈 줄 수", missing);
+--- for 문
+int total = 0;
+long missing = 0;
+for (RawPart p : rawParts) {
+    if (p.qty() == null) {
+        missing++;
+    } else {
+        total += p.qty();
+    }
+}
+show("수량 합계", total);
+show("수량이 빈 줄 수", missing);
+### 협력사별 평균 발주 금액(BigDecimal 합계 ÷ 건수, 원 단위 반올림)
+> averagingDouble 은 double 이라 금액에 쓰면 끝자리가 틀어질 수 있습니다. BigDecimal 로 더한 뒤 건수로 나누고 HALF_UP 으로 반올림합니다.
+--- 준비 발주
+--- 람다
+Map<String, List<BigDecimal>> amountsByVendor = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::vendorCd, TreeMap::new,
+                Collectors.mapping(PoLine::amount, Collectors.toList())));
+Map<String, BigDecimal> result = new TreeMap<>();
+amountsByVendor.forEach((cd, amounts) -> result.put(cd, amounts.stream()
+        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        .divide(BigDecimal.valueOf(amounts.size()), 0, RoundingMode.HALF_UP)));
+show(result);
+--- for 문
+Map<String, BigDecimal> sums = new TreeMap<>();
+Map<String, Integer> counts = new HashMap<>();
+for (PoLine l : poLines) {
+    sums.merge(l.vendorCd(), l.amount(), BigDecimal::add);
+    counts.merge(l.vendorCd(), 1, Integer::sum);
+}
+Map<String, BigDecimal> result = new TreeMap<>();
+for (Map.Entry<String, BigDecimal> e : sums.entrySet()) {
+    result.put(e.getKey(), e.getValue().divide(BigDecimal.valueOf(counts.get(e.getKey())), 0, RoundingMode.HALF_UP));
+}
+show(result);
+### 협력사 + 납기 월 두 필드를 키로 발주 금액 합계(record 키)
+> 키가 두 필드일 때 문자열로 이어 붙이지 않고 record 를 키로 씁니다. record 는 equals · hashCode 가 자동으로 만들어져 Map 키로 바로 쓸 수 있습니다.
+--- 준비 발주
+record VendorMonth(String vendorCd, YearMonth dueMonth) {}
+--- 람다
+Map<VendorMonth, BigDecimal> result = poLines.stream()
+        .collect(Collectors.groupingBy(l -> new VendorMonth(l.vendorCd(), YearMonth.from(l.dueDate())),
+                LinkedHashMap::new,
+                Collectors.reducing(BigDecimal.ZERO, PoLine::amount, BigDecimal::add)));
+show(result);
+--- for 문
+Map<VendorMonth, BigDecimal> result = new LinkedHashMap<>();
+for (PoLine l : poLines) {
+    VendorMonth key = new VendorMonth(l.vendorCd(), YearMonth.from(l.dueDate()));
+    result.merge(key, l.amount(), BigDecimal::add);
+}
+show(result);
+### 발주번호별 줄 수 · 수량 합 · 금액 합을 한 줄 요약으로
+> 발주 줄을 발주번호로 그룹핑한 뒤 그룹마다 여러 값을 한꺼번에 구해 헤더 한 줄로 만듭니다.
+--- 준비 발주
+record PoSummary(String poNo, int lineCount, int orderQty, BigDecimal amount) {}
+--- 람다
+Map<String, List<PoLine>> byPo = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::poNo, LinkedHashMap::new, Collectors.toList()));
+List<PoSummary> result = byPo.entrySet().stream()
+        .map(e -> new PoSummary(e.getKey(), e.getValue().size(),
+                e.getValue().stream().mapToInt(PoLine::orderQty).sum(),
+                e.getValue().stream().map(PoLine::amount).reduce(BigDecimal.ZERO, BigDecimal::add)))
+        .toList();
+show(result);
+--- for 문
+Map<String, PoSummary> byPo = new LinkedHashMap<>();
+for (PoLine l : poLines) {
+    PoSummary s = byPo.get(l.poNo());
+    if (s == null) {
+        byPo.put(l.poNo(), new PoSummary(l.poNo(), 1, l.orderQty(), l.amount()));
+    } else {
+        byPo.put(l.poNo(), new PoSummary(s.poNo(), s.lineCount() + 1, s.orderQty() + l.orderQty(), s.amount().add(l.amount())));
+    }
+}
+show(new ArrayList<>(byPo.values()));
+### 발주 줄이 2건 이상인 협력사만 건수와 함께(HAVING 처럼)
+> 그룹핑해서 카운트한 뒤 건수 조건으로 한 번 더 거릅니다. SQL 의 HAVING COUNT(*) >= 2 와 같습니다.
+--- 준비 발주
+--- 람다
+Map<String, Long> result = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::vendorCd, TreeMap::new, Collectors.counting()))
+        .entrySet().stream()
+        .filter(e -> e.getValue() >= 2)
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, TreeMap::new));
+show(result);
+--- for 문
+Map<String, Long> counts = new TreeMap<>();
+for (PoLine l : poLines) {
+    counts.merge(l.vendorCd(), 1L, Long::sum);
+}
+Map<String, Long> result = new TreeMap<>();
+for (Map.Entry<String, Long> e : counts.entrySet()) {
+    if (e.getValue() >= 2) {
+        result.put(e.getKey(), e.getValue());
+    }
+}
+show(result);
+### 차종별 수량 합계 아래에 「합계」 줄 붙이기
+> 그룹 합계를 줄 목록으로 바꾼 뒤 전체 합계 한 줄을 맨 아래에 더합니다.
+--- 준비 부품
+record SumRow(String carType, int qty) {}
+--- 람다
+Map<String, Integer> byCar = parts.stream()
+        .collect(Collectors.groupingBy(Part::carType, TreeMap::new, Collectors.summingInt(Part::qty)));
+List<SumRow> rows = byCar.entrySet().stream()
+        .map(e -> new SumRow(e.getKey(), e.getValue()))
+        .collect(Collectors.toCollection(ArrayList::new));
+rows.add(new SumRow("합계", rows.stream().mapToInt(SumRow::qty).sum()));
+show(rows);
+--- for 문
+Map<String, Integer> byCar = new TreeMap<>();
+int total = 0;
+for (Part p : parts) {
+    byCar.merge(p.carType(), p.qty(), Integer::sum);
+    total += p.qty();
+}
+List<SumRow> rows = new ArrayList<>();
+for (Map.Entry<String, Integer> e : byCar.entrySet()) {
+    rows.add(new SumRow(e.getKey(), e.getValue()));
+}
+rows.add(new SumRow("합계", total));
+show(rows);
+### 단가 구간(1만 원 미만 · 10만 원 미만 · 10만 원 이상)별 부품 수
+> 값을 구간 이름으로 바꾸는 함수를 그룹핑 키로 씁니다. 구간 경계는 band 안의 기준 금액을 바꿉니다.
+--- 준비 부품
+Function<BigDecimal, String> band = price -> price.compareTo(new BigDecimal("10000")) < 0 ? "1만 원 미만"
+        : price.compareTo(new BigDecimal("100000")) < 0 ? "10만 원 미만" : "10만 원 이상";
+--- 람다
+Map<String, Long> result = parts.stream()
+        .collect(Collectors.groupingBy(p -> band.apply(p.unitPrice()), LinkedHashMap::new, Collectors.counting()));
+show(result);
+--- for 문
+Map<String, Long> result = new LinkedHashMap<>();
+for (Part p : parts) {
+    result.merge(band.apply(p.unitPrice()), 1L, Long::sum);
+}
+show(result);
+### 발주 줄마다 누적 발주 금액 붙이기(러닝 합계)
+> 줄마다 첫 줄부터 그 줄까지의 금액을 더해 붙입니다. 줄이 많으면 for 문처럼 앞 줄까지의 합계에 이어 더하는 쪽이 빠릅니다.
+--- 준비 발주
+record Running(String poNo, int lineNo, BigDecimal amount, BigDecimal cumulative) {}
+--- 람다
+List<Running> result = IntStream.range(0, poLines.size())
+        .mapToObj(i -> new Running(poLines.get(i).poNo(), poLines.get(i).lineNo(), poLines.get(i).amount(),
+                poLines.subList(0, i + 1).stream().map(PoLine::amount).reduce(BigDecimal.ZERO, BigDecimal::add)))
+        .toList();
+show(result);
+--- for 문
+List<Running> result = new ArrayList<>();
+BigDecimal cumulative = BigDecimal.ZERO;
+for (PoLine l : poLines) {
+    cumulative = cumulative.add(l.amount());
+    result.add(new Running(l.poNo(), l.lineNo(), l.amount(), cumulative));
+}
+show(result);
+### 협력사별 가장 빠른 납기와 가장 늦은 납기
+> 그룹마다 날짜를 모은 뒤 Collections.min · max 로 양 끝을 구합니다.
+--- 준비 발주
+record DueRange(String vendorCd, LocalDate first, LocalDate last) {}
+--- 람다
+List<DueRange> result = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::vendorCd, TreeMap::new,
+                Collectors.mapping(PoLine::dueDate, Collectors.toList())))
+        .entrySet().stream()
+        .map(e -> new DueRange(e.getKey(), Collections.min(e.getValue()), Collections.max(e.getValue())))
+        .toList();
+show(result);
+--- for 문
+Map<String, DueRange> byVendor = new TreeMap<>();
+for (PoLine l : poLines) {
+    DueRange r = byVendor.get(l.vendorCd());
+    LocalDate due = l.dueDate();
+    if (r == null) {
+        byVendor.put(l.vendorCd(), new DueRange(l.vendorCd(), due, due));
+    } else {
+        byVendor.put(l.vendorCd(), new DueRange(l.vendorCd(),
+                due.isBefore(r.first()) ? due : r.first(), due.isAfter(r.last()) ? due : r.last()));
+    }
+}
+show(new ArrayList<>(byVendor.values()));
+### 프로젝트별 상태 건수를 한 줄에 나란히 놓기(피벗)
+> 프로젝트 → 상태 → 건수로 두 번 그룹핑한 뒤 상태마다 필드 하나로 옮깁니다. 건수가 없는 상태는 0 입니다.
+--- 준비 이슈
+record StatusCount(String projectCd, long open, long inProgress, long closed) {}
+--- 람다
+Map<String, Map<String, Long>> counts = issues.stream()
+        .collect(Collectors.groupingBy(Issue::projectCd, TreeMap::new,
+                Collectors.groupingBy(Issue::status, Collectors.counting())));
+List<StatusCount> result = counts.entrySet().stream()
+        .map(e -> new StatusCount(e.getKey(),
+                e.getValue().getOrDefault("OPEN", 0L),
+                e.getValue().getOrDefault("IN_PROGRESS", 0L),
+                e.getValue().getOrDefault("CLOSED", 0L)))
+        .toList();
+show(result);
+--- for 문
+List<String> statuses = List.of("OPEN", "IN_PROGRESS", "CLOSED");
+Map<String, long[]> counts = new TreeMap<>();
+for (Issue i : issues) {
+    long[] c = counts.computeIfAbsent(i.projectCd(), k -> new long[statuses.size()]);
+    int at = statuses.indexOf(i.status());
+    if (at >= 0) {
+        c[at]++;
+    }
+}
+List<StatusCount> result = new ArrayList<>();
+for (Map.Entry<String, long[]> e : counts.entrySet()) {
+    result.add(new StatusCount(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2]));
+}
+show(result);
 ## 목록 → Map
 ### 품번 → 부품 Map 을 만들어 발주 행의 품명 찾기
 > 발주 행마다 부품 목록을 다시 뒤지지 않도록 품번을 키로 한 Map 을 한 번 만들고 get 으로 찾습니다.
@@ -3136,6 +4301,201 @@ show(result);
 Map<String, String> result = new LinkedHashMap<>();
 for (User u : users) {
     result.put(u.userId(), u.email());
+}
+show(result);
+### 품번이 null · 빈 줄은 빼고 품번 → 품명 Map 만들기(겹치면 앞 것)
+> toMap 은 값이 null 이면 예외가 나고, 키가 null 이나 빈 문자열인 줄은 Map 에 넣어도 찾을 수 없습니다. 그런 줄을 먼저 거르고, 같은 품번은 먼저 나온 줄을 남깁니다.
+--- 준비 부품 원본
+--- 람다
+Map<String, String> result = rawParts.stream()
+        .filter(p -> p.partNo() != null && !p.partNo().isBlank() && p.partName() != null)
+        .collect(Collectors.toMap(RawPart::partNo, p -> p.partName().strip(), (a, b) -> a, LinkedHashMap::new));
+show(result);
+--- for 문
+Map<String, String> result = new LinkedHashMap<>();
+for (RawPart p : rawParts) {
+    if (p.partNo() != null && !p.partNo().isBlank() && p.partName() != null) {
+        result.putIfAbsent(p.partNo(), p.partName().strip());
+    }
+}
+show(result);
+### 대소문자를 무시하고 찾는 코드 → 이름 Map(TreeMap + CASE_INSENSITIVE_ORDER)
+> 화면에서 「v1002」 처럼 소문자로 넘어와도 찾도록 Map 자체가 대소문자를 무시하게 만듭니다. 없는 코드는 「(없음)」 으로 보입니다.
+--- 준비 협력사
+List<String> inputs = List.of("v1002", "V1005", "v9999");
+--- 람다
+Map<String, String> nameByCd = vendors.stream()
+        .collect(Collectors.toMap(Vendor::vendorCd, Vendor::vendorNm, (a, b) -> a,
+                () -> new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER)));
+List<String> result = inputs.stream()
+        .map(cd -> cd + " → " + nameByCd.getOrDefault(cd, "(없음)"))
+        .toList();
+show(result);
+--- for 문
+Map<String, String> nameByCd = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+for (Vendor v : vendors) {
+    nameByCd.putIfAbsent(v.vendorCd(), v.vendorNm());
+}
+List<String> result = new ArrayList<>();
+for (String cd : inputs) {
+    result.add(cd + " → " + nameByCd.getOrDefault(cd, "(없음)"));
+}
+show(result);
+### 협력사 코드 → 가장 늦은 납기 Map(키가 겹치면 큰 값 남기기)
+> 같은 협력사 줄이 여러 개면 합치는 함수에서 더 늦은 날짜를 고릅니다. 가장 빠른 납기는 isAfter 를 isBefore 로 바꿉니다.
+--- 준비 발주
+--- 람다
+Map<String, LocalDate> result = poLines.stream()
+        .collect(Collectors.toMap(PoLine::vendorCd, PoLine::dueDate, (a, b) -> a.isAfter(b) ? a : b, TreeMap::new));
+show(result);
+--- for 문
+Map<String, LocalDate> result = new TreeMap<>();
+for (PoLine l : poLines) {
+    result.merge(l.vendorCd(), l.dueDate(), (a, b) -> a.isAfter(b) ? a : b);
+}
+show(result);
+### 공통코드 Map 을 수정 못 하게 만들어 돌려주기(toUnmodifiableMap)
+> 캐시해 두고 여러 곳에서 쓰는 Map 은 put 하지 못하게 막아 둡니다. put 하면 UnsupportedOperationException 이 납니다.
+--- 준비 공통코드
+--- 람다
+Map<String, String> severity = codes.stream()
+        .filter(c -> c.groupCd().equals("ISSUE_SEVERITY"))
+        .collect(Collectors.toUnmodifiableMap(CommonCode::code, CommonCode::codeNm));
+String message;
+try {
+    severity.put("NONE", "없음");
+    message = "넣었습니다";
+} catch (UnsupportedOperationException e) {
+    message = "수정할 수 없는 Map 입니다";
+}
+show(new TreeMap<>(severity));
+show(message);
+--- for 문
+Map<String, String> work = new HashMap<>();
+for (CommonCode c : codes) {
+    if (c.groupCd().equals("ISSUE_SEVERITY")) {
+        work.put(c.code(), c.codeNm());
+    }
+}
+Map<String, String> severity = Collections.unmodifiableMap(work);
+String message;
+try {
+    severity.put("NONE", "없음");
+    message = "넣었습니다";
+} catch (UnsupportedOperationException e) {
+    message = "수정할 수 없는 Map 입니다";
+}
+show(new TreeMap<>(severity));
+show(message);
+### 사용자 아이디와 이메일 어느 쪽으로도 찾을 수 있는 Map
+> 한 줄을 키 두 개로 넣습니다. 이메일이 없는(null) 사용자는 아이디로만 들어갑니다.
+--- 준비 사용자
+--- 람다
+Map<String, User> byKey = users.stream()
+        .flatMap(u -> Stream.of(u.userId(), u.email()).filter(Objects::nonNull).map(k -> Map.entry(k, u)))
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+show("lee.hm@example.com", byKey.get("lee.hm@example.com").userNm());
+show("han.yj", byKey.get("han.yj").userNm());
+show("키 수", byKey.size());
+--- for 문
+Map<String, User> byKey = new HashMap<>();
+for (User u : users) {
+    byKey.put(u.userId(), u);
+    if (u.email() != null) {
+        byKey.put(u.email(), u);
+    }
+}
+show("lee.hm@example.com", byKey.get("lee.hm@example.com").userNm());
+show("han.yj", byKey.get("han.yj").userNm());
+show("키 수", byKey.size());
+### 품번 → 발주 여부(true · false) Map
+> 발주가 걸린 품번을 Set 으로 모아 두고 부품마다 들어 있는지 봅니다. 목록 화면에 「발주 있음」 표시를 붙일 때 씁니다.
+--- 준비 부품, 발주
+--- 람다
+Set<String> ordered = poLines.stream().map(PoLine::partNo).collect(Collectors.toSet());
+Map<String, Boolean> result = parts.stream()
+        .collect(Collectors.toMap(Part::partNo, p -> ordered.contains(p.partNo()), (a, b) -> a, LinkedHashMap::new));
+show(result);
+--- for 문
+Set<String> ordered = new HashSet<>();
+for (PoLine l : poLines) {
+    ordered.add(l.partNo());
+}
+Map<String, Boolean> result = new LinkedHashMap<>();
+for (Part p : parts) {
+    result.putIfAbsent(p.partNo(), ordered.contains(p.partNo()));
+}
+show(result);
+### 품번 → 행 번호 Map(같은 품번이 또 나오면 첫 행 번호)
+> 에러 메시지에 「몇 행」 을 보이려고 품번이 처음 나온 행 번호(1부터)를 기억해 둡니다.
+--- 준비 기본
+--- 람다
+Map<String, Integer> rowNoByPart = IntStream.range(0, partNos.size())
+        .boxed()
+        .collect(Collectors.toMap(partNos::get, i -> i + 1, (a, b) -> a, LinkedHashMap::new));
+show(rowNoByPart);
+--- for 문
+Map<String, Integer> rowNoByPart = new LinkedHashMap<>();
+for (int i = 0; i < partNos.size(); i++) {
+    rowNoByPart.putIfAbsent(partNos.get(i), i + 1);
+}
+show(rowNoByPart);
+### 조회 결과 Map 목록을 PART_NO → 행 Map 으로 바꾸기
+> resultType 이 Map 인 조회 결과를 키 칼럼으로 바로 찾을 수 있게 바꿉니다. 키 칼럼 이름(PART_NO)만 바꿔 쓰면 됩니다.
+--- 준비
+List<Map<String, Object>> rows = List.of(
+        Map.of("PART_NO", "52910-P2000", "QTY", 120),
+        Map.of("PART_NO", "86511-N9000", "QTY", 40),
+        Map.of("PART_NO", "97133-L1000", "QTY", 500));
+--- 람다
+Map<String, Map<String, Object>> byPartNo = rows.stream()
+        .collect(Collectors.toMap(r -> (String) r.get("PART_NO"), r -> r, (a, b) -> a, LinkedHashMap::new));
+show("키", byPartNo.keySet());
+show("86511-N9000 수량", byPartNo.get("86511-N9000").get("QTY"));
+--- for 문
+Map<String, Map<String, Object>> byPartNo = new LinkedHashMap<>();
+for (Map<String, Object> r : rows) {
+    byPartNo.putIfAbsent((String) r.get("PART_NO"), r);
+}
+show("키", byPartNo.keySet());
+show("86511-N9000 수량", byPartNo.get("86511-N9000").get("QTY"));
+### 월 → 발주 금액 Map 을 최신 월부터 담기(TreeMap 역순)
+> TreeMap 에 Comparator.reverseOrder() 를 주면 키가 큰 것부터 나옵니다. 오래된 월부터 보려면 TreeMap::new 로 바꿉니다.
+--- 준비 발주
+--- 람다
+Map<YearMonth, BigDecimal> result = poLines.stream()
+        .collect(Collectors.groupingBy(l -> YearMonth.from(l.poDate()),
+                () -> new TreeMap<YearMonth, BigDecimal>(Comparator.reverseOrder()),
+                Collectors.reducing(BigDecimal.ZERO, PoLine::amount, BigDecimal::add)));
+show(result);
+--- for 문
+Map<YearMonth, BigDecimal> result = new TreeMap<>(Comparator.reverseOrder());
+for (PoLine l : poLines) {
+    result.merge(YearMonth.from(l.poDate()), l.amount(), BigDecimal::add);
+}
+show(result);
+### 코드 → 이름 Map 에 없는 코드는 코드 그대로 보이기(getOrDefault)
+> 공통코드에 아직 등록되지 않은 값(HOLD)이 와도 null 이 보이지 않게 코드를 그대로 내보냅니다.
+--- 준비 공통코드
+List<String> statuses = List.of("APPROVED", "HOLD", "DRAFT");
+--- 람다
+Map<String, String> nameByCode = codes.stream()
+        .filter(c -> c.groupCd().equals("APPROVAL_STATUS"))
+        .collect(Collectors.toMap(CommonCode::code, CommonCode::codeNm));
+List<String> result = statuses.stream()
+        .map(s -> nameByCode.getOrDefault(s, s))
+        .toList();
+show(result);
+--- for 문
+Map<String, String> nameByCode = new HashMap<>();
+for (CommonCode c : codes) {
+    if (c.groupCd().equals("APPROVAL_STATUS")) {
+        nameByCode.put(c.code(), c.codeNm());
+    }
+}
+List<String> result = new ArrayList<>();
+for (String s : statuses) {
+    result.add(nameByCode.getOrDefault(s, s));
 }
 show(result);
 ## 중복 처리
@@ -3427,6 +4787,208 @@ for (Map.Entry<String, Integer> e : qtyByNo.entrySet()) {
     result.add(new OrderInput(e.getKey(), e.getValue()));
 }
 show(result);
+### 같은 품번이 두 줄 이상이면 그 줄을 모두 보이기(중복 줄 전체)
+> 품번별 건수를 먼저 세고, 건수가 2 이상인 품번의 줄을 모두 고릅니다. 품번이 빈 줄은 중복으로 보지 않습니다.
+--- 준비 부품 원본
+--- 람다
+Map<String, Long> counts = rawParts.stream()
+        .filter(p -> p.partNo() != null && !p.partNo().isBlank())
+        .collect(Collectors.groupingBy(RawPart::partNo, Collectors.counting()));
+List<RawPart> result = rawParts.stream()
+        .filter(p -> counts.getOrDefault(p.partNo(), 0L) > 1)
+        .toList();
+show(result);
+--- for 문
+Map<String, Integer> counts = new HashMap<>();
+for (RawPart p : rawParts) {
+    if (p.partNo() != null && !p.partNo().isBlank()) {
+        counts.merge(p.partNo(), 1, Integer::sum);
+    }
+}
+List<RawPart> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    if (counts.getOrDefault(p.partNo(), 0) > 1) {
+        result.add(p);
+    }
+}
+show(result);
+### 같은 코드로 두 번 들어온 줄을 빈 필드끼리 채워 한 줄로 합치기
+> 먼저 들어온 줄의 값이 null 이면 뒤 줄의 값으로 채웁니다. 둘 다 있으면 먼저 들어온 값을 둡니다. 채울 필드는 fill 안에서 고칩니다.
+--- 준비
+record VendorInput(String vendorCd, String vendorNm, String region, String phone) {}
+List<VendorInput> inputs = List.of(
+        new VendorInput("V1001", "대성정밀", null, "031-555-0101"),
+        new VendorInput("V1002", "한빛오토텍", "충남", null),
+        new VendorInput("V1001", null, "경기", "031-555-0199"));
+BinaryOperator<VendorInput> fill = (a, b) -> new VendorInput(a.vendorCd(),
+        a.vendorNm() != null ? a.vendorNm() : b.vendorNm(),
+        a.region() != null ? a.region() : b.region(),
+        a.phone() != null ? a.phone() : b.phone());
+--- 람다
+List<VendorInput> result = new ArrayList<>(inputs.stream()
+        .collect(Collectors.toMap(VendorInput::vendorCd, v -> v, fill, LinkedHashMap::new))
+        .values());
+show(result);
+--- for 문
+Map<String, VendorInput> byCd = new LinkedHashMap<>();
+for (VendorInput v : inputs) {
+    byCd.merge(v.vendorCd(), v, fill);
+}
+show(new ArrayList<>(byCd.values()));
+### 연달아 같은 상태가 이어지는 이력은 첫 줄만 남기기(연속 중복 빼기)
+> distinct 는 떨어져 있는 같은 값도 지웁니다. 바로 앞 줄과 같을 때만 빼려면 앞 줄과 비교합니다.
+--- 준비
+List<String> history = List.of("DRAFT", "DRAFT", "IN_PROGRESS", "REJECTED", "DRAFT", "IN_PROGRESS", "IN_PROGRESS", "APPROVED");
+--- 람다
+List<String> result = IntStream.range(0, history.size())
+        .filter(i -> i == 0 || !history.get(i).equals(history.get(i - 1)))
+        .mapToObj(history::get)
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+String prev = null;
+for (String status : history) {
+    if (!status.equals(prev)) {
+        result.add(status);
+    }
+    prev = status;
+}
+show(result);
+### 줄마다 중복 여부(Y · N) 필드 붙이기
+> 줄을 지우지 않고 어느 줄이 겹치는지만 표시합니다. 품번별 건수를 먼저 세어 2건 이상이면 Y 입니다.
+--- 준비 기본
+record Checked(int rowNo, String partNo, String dupYn) {}
+--- 람다
+Map<String, Long> counts = partNos.stream().collect(Collectors.groupingBy(no -> no, Collectors.counting()));
+List<Checked> result = IntStream.range(0, partNos.size())
+        .mapToObj(i -> new Checked(i + 1, partNos.get(i), counts.get(partNos.get(i)) > 1 ? "Y" : "N"))
+        .toList();
+show(result);
+--- for 문
+Map<String, Integer> counts = new HashMap<>();
+for (String no : partNos) {
+    counts.merge(no, 1, Integer::sum);
+}
+List<Checked> result = new ArrayList<>();
+int rowNo = 0;
+for (String no : partNos) {
+    rowNo++;
+    result.add(new Checked(rowNo, no, counts.get(no) > 1 ? "Y" : "N"));
+}
+show(result);
+### 하이픈 · 대소문자가 달라도 같은 품번으로 보고 중복 빼기
+> 하이픈을 떼고 대문자로 바꾼 값을 비교 키로 씁니다. 결과에는 처음 들어온 표기를 그대로 남깁니다.
+--- 준비
+List<String> inputNos = List.of("52910-P2000", "52910P2000", "86511-N9000", "52910-p2000", "86511n9000");
+--- 람다
+List<String> result = new ArrayList<>(inputNos.stream()
+        .collect(Collectors.toMap(no -> no.replace("-", "").toUpperCase(Locale.ROOT), no -> no, (a, b) -> a, LinkedHashMap::new))
+        .values());
+show(result);
+--- for 문
+Set<String> seen = new HashSet<>();
+List<String> result = new ArrayList<>();
+for (String no : inputNos) {
+    if (seen.add(no.replace("-", "").toUpperCase(Locale.ROOT))) {
+        result.add(no);
+    }
+}
+show(result);
+### 여러 결재선에 든 결재자를 중복 없이 한 목록으로(flatMap · distinct)
+> 문서마다 있는 결재자 목록을 한 줄로 펼친 뒤 겹치는 사람을 뺍니다. 알림을 한 사람에게 한 번만 보낼 때 씁니다.
+--- 준비
+Map<String, List<String>> approvalLines = new LinkedHashMap<>();
+approvalLines.put("AP-26-0312", List.of("choi.dh", "park.sy"));
+approvalLines.put("AP-26-0314", List.of("park.sy", "kim.js"));
+approvalLines.put("AP-26-0316", List.of("choi.dh"));
+--- 람다
+List<String> approvers = approvalLines.values().stream()
+        .flatMap(List::stream)
+        .distinct()
+        .toList();
+show(approvers);
+--- for 문
+Set<String> unique = new LinkedHashSet<>();
+for (List<String> line : approvalLines.values()) {
+    for (String id : line) {
+        unique.add(id);
+    }
+}
+List<String> approvers = new ArrayList<>(unique);
+show(approvers);
+### 모든 필드가 같은 줄만 중복으로 보고 빼기(record distinct)
+> record 는 모든 필드가 같아야 같은 값입니다. 품번이 같아도 수량이 다른 줄은 남습니다.
+--- 준비
+record PoRequest(String partNo, int qty, LocalDate dueDate) {}
+List<PoRequest> requests = List.of(
+        new PoRequest("52910-P2000", 100, LocalDate.of(2026, 12, 20)),
+        new PoRequest("86511-N9000", 40, LocalDate.of(2026, 12, 22)),
+        new PoRequest("52910-P2000", 100, LocalDate.of(2026, 12, 20)),
+        new PoRequest("52910-P2000", 150, LocalDate.of(2026, 12, 20)));
+--- 람다
+List<PoRequest> result = requests.stream()
+        .distinct()
+        .toList();
+show(result);
+--- for 문
+List<PoRequest> result = new ArrayList<>();
+for (PoRequest r : requests) {
+    if (!result.contains(r)) {
+        result.add(r);
+    }
+}
+show(result);
+### 같은 품번 안에서 1, 2, 3… 순번 붙이기
+> 같은 품번이 몇 번째로 나온 줄인지 번호를 붙입니다. 품번별 줄 번호(SEQ)를 채울 때 씁니다.
+--- 준비 기본
+record Numbered(String partNo, int seq) {}
+--- 람다
+List<Numbered> result = IntStream.range(0, partNos.size())
+        .mapToObj(i -> new Numbered(partNos.get(i),
+                (int) partNos.subList(0, i + 1).stream().filter(partNos.get(i)::equals).count()))
+        .toList();
+show(result);
+--- for 문
+Map<String, Integer> seqs = new HashMap<>();
+List<Numbered> result = new ArrayList<>();
+for (String no : partNos) {
+    result.add(new Numbered(no, seqs.merge(no, 1, Integer::sum)));
+}
+show(result);
+### 새 발주 줄의 발주번호 + 줄 번호가 이미 있는지 저장 전에 확인하기
+> 키가 두 필드일 때 둘 다 같은 줄이 있는지 anyMatch 로 봅니다. newLineNo 를 3 으로 바꾸면 등록할 수 있다고 나옵니다.
+--- 준비 발주
+String newPoNo = "PO-2026-0103";
+int newLineNo = 2;
+--- 람다
+boolean exists = poLines.stream()
+        .anyMatch(l -> l.poNo().equals(newPoNo) && l.lineNo() == newLineNo);
+show(exists ? newPoNo + " " + newLineNo + "번 줄은 이미 등록되어 있습니다" : "등록할 수 있습니다");
+--- for 문
+boolean exists = false;
+for (PoLine l : poLines) {
+    if (l.poNo().equals(newPoNo) && l.lineNo() == newLineNo) {
+        exists = true;
+        break;
+    }
+}
+show(exists ? newPoNo + " " + newLineNo + "번 줄은 이미 등록되어 있습니다" : "등록할 수 있습니다");
+### 발주가 걸린 협력사 수 카운트(같은 협력사는 한 번만)
+> 줄 수가 아니라 종류 수를 셀 때 distinct 뒤에 count 를 붙입니다. SQL 의 COUNT(DISTINCT VENDOR_CD) 와 같습니다.
+--- 준비 발주
+--- 람다
+long vendorCount = poLines.stream()
+        .map(PoLine::vendorCd)
+        .distinct()
+        .count();
+show("협력사 수", vendorCount);
+--- for 문
+Set<String> vendorCds = new HashSet<>();
+for (PoLine l : poLines) {
+    vendorCds.add(l.vendorCd());
+}
+show("협력사 수", vendorCds.size());
 
 ## 두 목록 비교
 ### 도면 개정 전 · 후 품번 목록에서 새로 생긴 품번
@@ -3738,6 +5300,215 @@ for (Part p : screenParts) {
 }
 List<Part> merged = new ArrayList<>(byNo.values());
 show(merged);
+### 엑셀 품번과 등록된 품번을 공백 · 대소문자 무시하고 비교해 미등록 품번 찾기
+> 양쪽 품번을 strip · 대문자로 맞춘 뒤 비교합니다. 품번이 null 이거나 빈 줄은 비교에서 뺍니다.
+--- 준비 부품, 엑셀 업로드
+--- 람다
+Set<String> registered = parts.stream().map(p -> p.partNo().toUpperCase(Locale.ROOT)).collect(Collectors.toSet());
+List<String> notFound = excelRows.stream()
+        .map(ExcelRow::partNo)
+        .filter(no -> no != null && !no.isBlank())
+        .map(no -> no.strip().toUpperCase(Locale.ROOT))
+        .filter(no -> !registered.contains(no))
+        .distinct()
+        .toList();
+show("미등록 품번", notFound);
+--- for 문
+Set<String> registered = new HashSet<>();
+for (Part p : parts) {
+    registered.add(p.partNo().toUpperCase(Locale.ROOT));
+}
+List<String> notFound = new ArrayList<>();
+for (ExcelRow r : excelRows) {
+    if (r.partNo() == null || r.partNo().isBlank()) {
+        continue;
+    }
+    String no = r.partNo().strip().toUpperCase(Locale.ROOT);
+    if (!registered.contains(no) && !notFound.contains(no)) {
+        notFound.add(no);
+    }
+}
+show("미등록 품번", notFound);
+### 결재선이 그대로인지 · 순서만 바뀌었는지 · 결재자가 바뀌었는지 가려내기
+> 같은 자리끼리 비교해 순서까지 같은지 보고, 다르면 Set 으로 사람 구성만 같은지 봅니다.
+--- 준비
+List<String> before = List.of("lee.hm", "choi.dh", "park.sy");
+List<String> after = List.of("lee.hm", "park.sy", "choi.dh");
+--- 람다
+boolean sameOrder = before.size() == after.size()
+        && IntStream.range(0, before.size()).allMatch(i -> before.get(i).equals(after.get(i)));
+boolean sameMembers = new HashSet<>(before).equals(new HashSet<>(after));
+show(sameOrder ? "변경 없음" : sameMembers ? "결재 순서만 바뀜" : "결재자가 바뀜");
+--- for 문
+boolean sameOrder = before.equals(after);
+boolean sameMembers = new HashSet<>(before).equals(new HashSet<>(after));
+show(sameOrder ? "변경 없음" : sameMembers ? "결재 순서만 바뀜" : "결재자가 바뀜");
+### 두 품번 목록이 같은 품번을 같은 횟수만큼 갖는지 확인(순서 무관)
+> Set 으로 비교하면 같은 품번이 몇 번 들어 있는지는 놓칩니다. 품번별 횟수를 세어 Map 끼리 비교합니다.
+--- 준비
+List<String> shipped = List.of("52910-P2000", "86511-N9000", "52910-P2000");
+List<String> received = List.of("86511-N9000", "52910-P2000", "86511-N9000");
+--- 람다
+Map<String, Long> shippedCounts = shipped.stream().collect(Collectors.groupingBy(no -> no, Collectors.counting()));
+Map<String, Long> receivedCounts = received.stream().collect(Collectors.groupingBy(no -> no, Collectors.counting()));
+show(shippedCounts.equals(receivedCounts) ? "출하와 입고가 같습니다" : "출하와 입고가 다릅니다");
+--- for 문
+List<String> a = new ArrayList<>(shipped);
+List<String> b = new ArrayList<>(received);
+Collections.sort(a);
+Collections.sort(b);
+show(a.equals(b) ? "출하와 입고가 같습니다" : "출하와 입고가 다릅니다");
+### 두 목록 중 한쪽에만 있는 품번 모두 찾기(양쪽 차이)
+> ERP 에만 있는 품번과 PLM 에만 있는 품번을 이어 한 목록으로 만듭니다. 두 시스템 데이터가 어긋난 곳을 찾을 때 씁니다.
+--- 준비
+List<String> erpNos = List.of("52910-P2000", "52920-P2100", "86511-N9000", "91200-L1010");
+List<String> plmNos = List.of("52920-P2100", "86511-N9000", "58101-P2A00");
+--- 람다
+List<String> onlyOneSide = Stream.concat(
+                erpNos.stream().filter(no -> !plmNos.contains(no)),
+                plmNos.stream().filter(no -> !erpNos.contains(no)))
+        .toList();
+show(onlyOneSide);
+--- for 문
+List<String> onlyOneSide = new ArrayList<>();
+for (String no : erpNos) {
+    if (!plmNos.contains(no)) {
+        onlyOneSide.add(no);
+    }
+}
+for (String no : plmNos) {
+    if (!erpNos.contains(no)) {
+        onlyOneSide.add(no);
+    }
+}
+show(onlyOneSide);
+### 필수 결재자가 결재선에 모두 들어 있는지 확인하고 빠진 사람 알리기
+> 필수 목록에서 결재선에 없는 사람만 뽑습니다. 빈 목록이면 모두 들어 있는 것입니다.
+--- 준비
+List<String> required = List.of("choi.dh", "park.sy");
+List<String> approvalLine = List.of("lee.hm", "choi.dh");
+--- 람다
+List<String> missing = required.stream()
+        .filter(id -> !approvalLine.contains(id))
+        .toList();
+show(missing.isEmpty() ? "필수 결재자가 모두 있습니다" : "빠진 필수 결재자: " + String.join(", ", missing));
+--- for 문
+List<String> missing = new ArrayList<>();
+for (String id : required) {
+    if (!approvalLine.contains(id)) {
+        missing.add(id);
+    }
+}
+show(missing.isEmpty() ? "필수 결재자가 모두 있습니다" : "빠진 필수 결재자: " + String.join(", ", missing));
+### 선택한 품번 중 발주가 걸린 품번이 하나라도 있는지(삭제 전 확인)
+> 두 목록에 겹치는 값이 하나라도 있으면 true 입니다. 삭제하기 전에 다른 데이터가 쓰고 있는지 볼 때 씁니다.
+--- 준비 발주
+List<String> selected = List.of("86520-N9010", "97133-L1000");
+--- 람다
+boolean inUse = poLines.stream()
+        .anyMatch(l -> selected.contains(l.partNo()));
+show(inUse ? "발주가 걸린 품번이 있어 삭제할 수 없습니다" : "삭제할 수 있습니다");
+--- for 문
+boolean inUse = false;
+for (PoLine l : poLines) {
+    if (selected.contains(l.partNo())) {
+        inUse = true;
+        break;
+    }
+}
+show(inUse ? "발주가 걸린 품번이 있어 삭제할 수 없습니다" : "삭제할 수 있습니다");
+### 변경 전 · 후 권한 목록으로 새로 줄 권한 · 거둘 권한 나누기
+> 매핑 테이블을 저장할 때 전부 지우고 다시 넣지 않고, 새로 생긴 것만 INSERT 하고 없어진 것만 DELETE 합니다.
+--- 준비
+List<String> before = List.of("PART_VIEW", "PART_EDIT", "PO_VIEW");
+List<String> after = List.of("PART_VIEW", "PO_VIEW", "PO_APPROVE", "ISSUE_VIEW");
+--- 람다
+List<String> toInsert = after.stream().filter(r -> !before.contains(r)).toList();
+List<String> toDelete = before.stream().filter(r -> !after.contains(r)).toList();
+show("INSERT 대상", toInsert);
+show("DELETE 대상", toDelete);
+--- for 문
+List<String> toInsert = new ArrayList<>();
+for (String r : after) {
+    if (!before.contains(r)) {
+        toInsert.add(r);
+    }
+}
+List<String> toDelete = new ArrayList<>();
+for (String r : before) {
+    if (!after.contains(r)) {
+        toDelete.add(r);
+    }
+}
+show("INSERT 대상", toInsert);
+show("DELETE 대상", toDelete);
+### 비고가 null 일 수 있는 수정 전 · 후 줄에서 비고가 바뀐 품번 찾기(Objects.equals)
+> 한쪽이 null 이면 equals 에서 예외가 납니다. Objects.equals 는 둘 다 null 이면 같다고 보고, 한쪽만 null 이면 다르다고 봅니다.
+--- 준비 그리드 저장
+Map<String, String> beforeRemarks = new HashMap<>();
+beforeRemarks.put("52910-P2000", null);
+beforeRemarks.put("86520-N9010", null);
+beforeRemarks.put("86511-N9000", "색상 확인");
+beforeRemarks.put("91200-L1010", null);
+--- 람다
+List<String> changed = gridRows.stream()
+        .filter(r -> beforeRemarks.containsKey(r.partNo()))
+        .filter(r -> !Objects.equals(beforeRemarks.get(r.partNo()), r.remark()))
+        .map(GridRow::partNo)
+        .toList();
+show("비고가 바뀐 품번", changed);
+--- for 문
+List<String> changed = new ArrayList<>();
+for (GridRow r : gridRows) {
+    if (beforeRemarks.containsKey(r.partNo()) && !Objects.equals(beforeRemarks.get(r.partNo()), r.remark())) {
+        changed.add(r.partNo());
+    }
+}
+show("비고가 바뀐 품번", changed);
+### 단가가 3250 과 3250.00 처럼 자릿수만 다르면 안 바뀐 것으로 보기(compareTo)
+> BigDecimal 의 equals 는 소수 자릿수까지 같아야 같다고 봅니다. 바뀌었는지는 compareTo 가 0 인지로 봅니다.
+--- 준비 부품
+Map<String, BigDecimal> screenPrices = new LinkedHashMap<>();
+screenPrices.put("52910-P2000", new BigDecimal("3250.00"));
+screenPrices.put("52920-P2100", new BigDecimal("3100"));
+screenPrices.put("86511-N9000", new BigDecimal("48500.0"));
+--- 람다
+List<String> changed = parts.stream()
+        .filter(p -> screenPrices.containsKey(p.partNo()))
+        .filter(p -> p.unitPrice().compareTo(screenPrices.get(p.partNo())) != 0)
+        .map(Part::partNo)
+        .toList();
+show("단가가 바뀐 품번", changed);
+--- for 문
+List<String> changed = new ArrayList<>();
+for (Part p : parts) {
+    BigDecimal screenPrice = screenPrices.get(p.partNo());
+    if (screenPrice != null && p.unitPrice().compareTo(screenPrice) != 0) {
+        changed.add(p.partNo());
+    }
+}
+show("단가가 바뀐 품번", changed);
+### 화면에서 끌어 옮긴 뒤 순서가 바뀐 줄만 찾기(정렬 순번 UPDATE 대상)
+> 옮기기 전 위치와 지금 위치가 다른 줄만 뽑아 전 · 후 순번을 같이 담습니다. 순서가 안 바뀐 줄은 UPDATE 하지 않습니다.
+--- 준비
+record Moved(String code, int oldOrder, int newOrder) {}
+List<String> before = List.of("NX4", "CN7", "DN8", "LX2");
+List<String> after = List.of("NX4", "DN8", "CN7", "LX2");
+--- 람다
+List<Moved> moved = IntStream.range(0, after.size())
+        .filter(i -> before.indexOf(after.get(i)) != i)
+        .mapToObj(i -> new Moved(after.get(i), before.indexOf(after.get(i)) + 1, i + 1))
+        .toList();
+show(moved);
+--- for 문
+List<Moved> moved = new ArrayList<>();
+for (int i = 0; i < after.size(); i++) {
+    int oldIndex = before.indexOf(after.get(i));
+    if (oldIndex != i) {
+        moved.add(new Moved(after.get(i), oldIndex + 1, i + 1));
+    }
+}
+show(moved);
 
 ## 부모 · 자식 (트리 · BOM)
 ### BOM 부모 품번별 자식 품명 목록 Map 만들기
@@ -4107,6 +5878,245 @@ for (Dept d : depts) {
     result.put(d.deptNm(), names);
 }
 show(result);
+### 상위 부서 코드가 목록에 없는 부서 찾기(끊어진 트리 데이터 확인)
+> 상위 코드가 있는데 그 코드의 부서가 목록에 없으면 트리에서 빠져 화면에 안 보입니다. 트리를 만들기 전에 이런 줄을 찾아 둡니다.
+--- 준비 사용자
+List<Dept> loaded = List.of(
+        new Dept("D000", "연구개발본부", null),
+        new Dept("D100", "설계팀", "D000"),
+        new Dept("D410", "평가1파트", "D400"),
+        new Dept("D210", "품질보증파트", "D200"));
+--- 람다
+Set<String> known = loaded.stream().map(Dept::deptCd).collect(Collectors.toSet());
+List<Dept> orphans = loaded.stream()
+        .filter(d -> d.parentCd() != null && !known.contains(d.parentCd()))
+        .toList();
+show(orphans);
+--- for 문
+Set<String> known = new HashSet<>();
+for (Dept d : loaded) {
+    known.add(d.deptCd());
+}
+List<Dept> orphans = new ArrayList<>();
+for (Dept d : loaded) {
+    if (d.parentCd() != null && !known.contains(d.parentCd())) {
+        orphans.add(d);
+    }
+}
+show(orphans);
+### 부서마다 레벨(최상위 1) 구하기
+> 상위 코드를 최상위까지 거슬러 올라가며 몇 단계인지 셉니다. 레벨 칼럼이 없는 부서 · 메뉴 테이블에서 들여쓰기 깊이를 구할 때 씁니다.
+--- 준비 사용자
+record DeptLevel(String deptCd, String deptNm, int level) {}
+List<Dept> allDepts = new ArrayList<>(depts);
+allDepts.add(new Dept("D110", "차체설계파트", "D100"));
+--- 람다
+Map<String, String> parentOf = new HashMap<>();
+allDepts.forEach(d -> parentOf.put(d.deptCd(), d.parentCd()));
+List<DeptLevel> result = allDepts.stream()
+        .map(d -> new DeptLevel(d.deptCd(), d.deptNm(),
+                (int) Stream.iterate(d.deptCd(), Objects::nonNull, parentOf::get).count()))
+        .toList();
+show(result);
+--- for 문
+Map<String, String> parentOf = new HashMap<>();
+for (Dept d : allDepts) {
+    parentOf.put(d.deptCd(), d.parentCd());
+}
+List<DeptLevel> result = new ArrayList<>();
+for (Dept d : allDepts) {
+    int level = 0;
+    String cd = d.deptCd();
+    while (cd != null) {
+        level++;
+        cd = parentOf.get(cd);
+    }
+    result.add(new DeptLevel(d.deptCd(), d.deptNm(), level));
+}
+show(result);
+### 발주번호(헤더)마다 발주 줄(디테일) 목록을 담은 응답 만들기
+> 한 줄로 조회한 발주 줄을 발주번호로 그룹핑해, 헤더 필드와 디테일 목록을 가진 모델로 만듭니다. 헤더 필드는 그룹의 첫 줄에서 가져옵니다.
+--- 준비 발주
+record PoDetail(int lineNo, String partNo, int orderQty) {}
+record PoResponse(String poNo, String vendorCd, LocalDate poDate, List<PoDetail> details) {}
+--- 람다
+Map<String, List<PoLine>> byPo = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::poNo, LinkedHashMap::new, Collectors.toList()));
+List<PoResponse> result = byPo.values().stream()
+        .map(lines -> new PoResponse(lines.get(0).poNo(), lines.get(0).vendorCd(), lines.get(0).poDate(),
+                lines.stream().map(l -> new PoDetail(l.lineNo(), l.partNo(), l.orderQty())).toList()))
+        .toList();
+show(result);
+--- for 문
+Map<String, PoResponse> byPo = new LinkedHashMap<>();
+for (PoLine l : poLines) {
+    PoResponse response = byPo.get(l.poNo());
+    if (response == null) {
+        response = new PoResponse(l.poNo(), l.vendorCd(), l.poDate(), new ArrayList<>());
+        byPo.put(l.poNo(), response);
+    }
+    response.details().add(new PoDetail(l.lineNo(), l.partNo(), l.orderQty()));
+}
+show(new ArrayList<>(byPo.values()));
+### 선택한 부서와 그 아래 모든 부서 코드 모으기(하위 부서 포함 조회 조건)
+> 선택한 부서에서 시작해 자식 부서를 목록 뒤에 계속 붙여 가며 끝까지 내려갑니다. 모은 코드를 IN 조건으로 넘기면 하위 부서 포함 조회가 됩니다.
+--- 준비 사용자
+List<Dept> allDepts = new ArrayList<>(depts);
+allDepts.add(new Dept("D110", "차체설계파트", "D100"));
+allDepts.add(new Dept("D111", "범퍼설계셀", "D110"));
+String rootCd = "D100";
+--- 람다
+List<String> deptCds = new ArrayList<>(List.of(rootCd));
+for (int i = 0; i < deptCds.size(); i++) {
+    String parentCd = deptCds.get(i);
+    allDepts.stream()
+            .filter(d -> parentCd.equals(d.parentCd()))
+            .map(Dept::deptCd)
+            .forEach(deptCds::add);
+}
+show(deptCds);
+--- for 문
+List<String> deptCds = new ArrayList<>(List.of(rootCd));
+for (int i = 0; i < deptCds.size(); i++) {
+    String parentCd = deptCds.get(i);
+    for (Dept d : allDepts) {
+        if (parentCd.equals(d.parentCd())) {
+            deptCds.add(d.deptCd());
+        }
+    }
+}
+show(deptCds);
+### 부서의 상위 부서를 바꿀 때 자기 하위 부서로 옮기는지 확인(순환 막기)
+> 새 상위 부서에서 위로 거슬러 올라가다 옮기려는 부서를 만나면, 자기 아래로 들어가는 것이라 트리가 끊깁니다. newParentCd 를 D200 으로 바꾸면 옮길 수 있다고 나옵니다.
+--- 준비 사용자
+List<Dept> allDepts = new ArrayList<>(depts);
+allDepts.add(new Dept("D110", "차체설계파트", "D100"));
+allDepts.add(new Dept("D111", "범퍼설계셀", "D110"));
+String movingCd = "D100";
+String newParentCd = "D111";
+--- 람다
+Map<String, String> parentOf = new HashMap<>();
+allDepts.forEach(d -> parentOf.put(d.deptCd(), d.parentCd()));
+boolean cycle = Stream.iterate(newParentCd, Objects::nonNull, parentOf::get)
+        .anyMatch(movingCd::equals);
+show(cycle ? "자기 하위 부서로는 옮길 수 없습니다" : "옮길 수 있습니다");
+--- for 문
+Map<String, String> parentOf = new HashMap<>();
+for (Dept d : allDepts) {
+    parentOf.put(d.deptCd(), d.parentCd());
+}
+boolean cycle = false;
+String cd = newParentCd;
+while (cd != null) {
+    if (cd.equals(movingCd)) {
+        cycle = true;
+        break;
+    }
+    cd = parentOf.get(cd);
+}
+show(cycle ? "자기 하위 부서로는 옮길 수 없습니다" : "옮길 수 있습니다");
+### 하위 부서가 있는 부서는 삭제하지 못하게 확인하기
+> 지우려는 부서를 상위로 가진 부서가 하나라도 있으면 삭제를 막습니다. deleteCd 를 D300 으로 바꾸면 삭제할 수 있다고 나옵니다.
+--- 준비 사용자
+String deleteCd = "D000";
+--- 람다
+boolean hasChild = depts.stream()
+        .anyMatch(d -> deleteCd.equals(d.parentCd()));
+show(hasChild ? "하위 부서가 있어 삭제할 수 없습니다" : "삭제할 수 있습니다");
+--- for 문
+boolean hasChild = false;
+for (Dept d : depts) {
+    if (deleteCd.equals(d.parentCd())) {
+        hasChild = true;
+        break;
+    }
+}
+show(hasChild ? "하위 부서가 있어 삭제할 수 없습니다" : "삭제할 수 있습니다");
+### 같은 상위 품번 아래에 있는 형제 부품 찾기
+> 선택한 부품의 상위 품번을 먼저 찾고, 상위가 같은 다른 부품을 고릅니다. 최상위 품번처럼 상위가 없으면 빈 목록입니다.
+--- 준비 BOM
+String childNo = "86511-N9000";
+--- 람다
+String parentNo = bom.stream()
+        .filter(b -> b.childNo().equals(childNo))
+        .findFirst()
+        .map(BomItem::parentNo)
+        .orElse(null);
+List<BomItem> siblings = bom.stream()
+        .filter(b -> parentNo != null && parentNo.equals(b.parentNo()) && !b.childNo().equals(childNo))
+        .toList();
+show(siblings);
+--- for 문
+String parentNo = null;
+for (BomItem b : bom) {
+    if (b.childNo().equals(childNo)) {
+        parentNo = b.parentNo();
+        break;
+    }
+}
+List<BomItem> siblings = new ArrayList<>();
+for (BomItem b : bom) {
+    if (parentNo != null && parentNo.equals(b.parentNo()) && !b.childNo().equals(childNo)) {
+        siblings.add(b);
+    }
+}
+show(siblings);
+### BOM 레벨별 품목 수 카운트
+> 레벨 필드로 그룹핑해 레벨마다 몇 개인지 셉니다. TreeMap 이라 레벨 0 부터 차례로 나옵니다.
+--- 준비 BOM
+--- 람다
+Map<Integer, Long> result = bom.stream()
+        .collect(Collectors.groupingBy(BomItem::level, TreeMap::new, Collectors.counting()));
+show(result);
+--- for 문
+Map<Integer, Long> result = new TreeMap<>();
+for (BomItem b : bom) {
+    result.merge(b.level(), 1L, Long::sum);
+}
+show(result);
+### 프로젝트의 모든 단계가 끝났는지로 프로젝트 완료 여부 정하기
+> 자식(단계)이 모두 끝나야 부모(프로젝트)가 끝난 것으로 봅니다. 실적일이 하나라도 비어 있으면 false 입니다.
+--- 준비 일정
+--- 람다
+Map<String, Boolean> done = milestones.stream()
+        .collect(Collectors.groupingBy(Milestone::projectCd, TreeMap::new,
+                Collectors.reducing(true, m -> m.actualDate() != null, Boolean::logicalAnd)));
+show(done);
+--- for 문
+Map<String, Boolean> done = new TreeMap<>();
+for (Milestone m : milestones) {
+    done.merge(m.projectCd(), m.actualDate() != null, Boolean::logicalAnd);
+}
+show(done);
+### 메뉴를 상위 메뉴 순서 → 그 안의 하위 메뉴 순서로 정렬
+> 하위 메뉴는 상위 메뉴의 정렬 순번을 첫 번째 기준으로 써서 상위 메뉴 바로 아래에 모입니다. 2단 메뉴까지 쓸 수 있습니다.
+--- 준비
+record Menu(String menuId, String parentId, String menuNm, int sortOrder) {}
+List<Menu> menus = List.of(
+        new Menu("M210", "M200", "발주 등록", 1),
+        new Menu("M100", null, "부품 관리", 1),
+        new Menu("M120", "M100", "BOM 조회", 2),
+        new Menu("M200", null, "구매 관리", 2),
+        new Menu("M110", "M100", "부품 조회", 1),
+        new Menu("M220", "M200", "입고 현황", 2));
+--- 람다
+Map<String, Integer> orderOf = menus.stream().collect(Collectors.toMap(Menu::menuId, Menu::sortOrder));
+List<Menu> result = menus.stream()
+        .sorted(Comparator.comparingInt((Menu m) -> m.parentId() == null ? m.sortOrder() : orderOf.get(m.parentId()))
+                .thenComparing(m -> m.parentId() != null)
+                .thenComparingInt(Menu::sortOrder))
+        .toList();
+show(result);
+--- for 문
+Map<String, Integer> orderOf = new HashMap<>();
+for (Menu m : menus) {
+    orderOf.put(m.menuId(), m.sortOrder());
+}
+List<Menu> result = new ArrayList<>(menus);
+result.sort(Comparator.comparingInt((Menu m) -> m.parentId() == null ? m.sortOrder() : orderOf.get(m.parentId()))
+        .thenComparing(m -> m.parentId() != null)
+        .thenComparingInt(Menu::sortOrder));
+show(result);
 
 ## 붙이기 (조인처럼)
 ### 부품 목록에 협력사 이름 붙이기(코드 → 이름 Map)
@@ -4411,6 +6421,274 @@ for (Issue i : issues) {
             m == null ? "(없음)" : m.stage(), m == null ? null : m.planDate()));
 }
 show(result);
+### 협력사 코드가 null 인 부품에도 협력사명 붙이기(코드 없음 · 미등록 구분)
+> 코드가 null 인 줄은 「(협력사 없음)」, 코드는 있는데 협력사 목록에 없으면 「(미등록)」 으로 나눠 붙입니다.
+--- 준비 부품 원본, 협력사
+record PartVendor(String partName, String vendorCd, String vendorNm) {}
+--- 람다
+Map<String, String> nameByCd = vendors.stream().collect(Collectors.toMap(Vendor::vendorCd, Vendor::vendorNm));
+List<PartVendor> result = rawParts.stream()
+        .map(p -> new PartVendor(p.partName(), p.vendorCd(),
+                p.vendorCd() == null ? "(협력사 없음)" : nameByCd.getOrDefault(p.vendorCd(), "(미등록)")))
+        .toList();
+show(result);
+--- for 문
+Map<String, String> nameByCd = new HashMap<>();
+for (Vendor v : vendors) {
+    nameByCd.put(v.vendorCd(), v.vendorNm());
+}
+List<PartVendor> result = new ArrayList<>();
+for (RawPart p : rawParts) {
+    String vendorNm = p.vendorCd() == null ? "(협력사 없음)" : nameByCd.getOrDefault(p.vendorCd(), "(미등록)");
+    result.add(new PartVendor(p.partName(), p.vendorCd(), vendorNm));
+}
+show(result);
+### 발주번호 + 줄 번호 두 필드로 검수 결과 붙이기(복합 키)
+> 붙이는 키가 두 필드면 record 를 Map 키로 씁니다. 검수 결과가 없는 줄은 「검수 전」 으로 보입니다.
+--- 준비 발주
+record Inspection(String poNo, int lineNo, String result) {}
+record PoKey(String poNo, int lineNo) {}
+record PoInspected(String poNo, int lineNo, String partNo, String inspection) {}
+List<Inspection> inspections = List.of(
+        new Inspection("PO-2026-0101", 1, "합격"),
+        new Inspection("PO-2026-0101", 2, "불합격"),
+        new Inspection("PO-2026-0103", 1, "합격"));
+--- 람다
+Map<PoKey, String> resultByKey = inspections.stream()
+        .collect(Collectors.toMap(i -> new PoKey(i.poNo(), i.lineNo()), Inspection::result));
+List<PoInspected> joined = poLines.stream()
+        .map(l -> new PoInspected(l.poNo(), l.lineNo(), l.partNo(),
+                resultByKey.getOrDefault(new PoKey(l.poNo(), l.lineNo()), "검수 전")))
+        .toList();
+show(joined);
+--- for 문
+Map<PoKey, String> resultByKey = new HashMap<>();
+for (Inspection i : inspections) {
+    resultByKey.put(new PoKey(i.poNo(), i.lineNo()), i.result());
+}
+List<PoInspected> joined = new ArrayList<>();
+for (PoLine l : poLines) {
+    String inspection = resultByKey.getOrDefault(new PoKey(l.poNo(), l.lineNo()), "검수 전");
+    joined.add(new PoInspected(l.poNo(), l.lineNo(), l.partNo(), inspection));
+}
+show(joined);
+### 부품마다 가장 최근 발주일 붙이기(발주가 없으면 null)
+> 1:N 관계에서 N 쪽의 최신 값 하나만 붙입니다. 품번 → 가장 늦은 발주일 Map 을 먼저 만들어 둡니다.
+--- 준비 부품, 발주
+record PartLastPo(String partNo, String partName, LocalDate lastPoDate) {}
+--- 람다
+Map<String, LocalDate> lastPo = poLines.stream()
+        .collect(Collectors.toMap(PoLine::partNo, PoLine::poDate, (a, b) -> a.isAfter(b) ? a : b));
+List<PartLastPo> result = parts.stream()
+        .map(p -> new PartLastPo(p.partNo(), p.partName(), lastPo.get(p.partNo())))
+        .toList();
+show(result);
+--- for 문
+Map<String, LocalDate> lastPo = new HashMap<>();
+for (PoLine l : poLines) {
+    lastPo.merge(l.partNo(), l.poDate(), (a, b) -> a.isAfter(b) ? a : b);
+}
+List<PartLastPo> result = new ArrayList<>();
+for (Part p : parts) {
+    result.add(new PartLastPo(p.partNo(), p.partName(), lastPo.get(p.partNo())));
+}
+show(result);
+### 쉼표로 이어진 차종 코드(NX4,CN7)를 코드 이름으로 바꿔 붙이기
+> 한 필드에 코드가 여러 개 들어 있을 때 쉼표로 나눠 하나씩 이름으로 바꾸고 다시 잇습니다. 공통코드에 없는 코드는 코드 그대로 둡니다.
+--- 준비 공통코드
+record Apply(String partNo, String carTypes) {}
+List<Apply> applies = List.of(
+        new Apply("52910-P2000", "NX4,LX2"),
+        new Apply("86511-N9000", "CN7"),
+        new Apply("97133-L1000", "DN8, NX4,ZZ9"),
+        new Apply("25380-P2000", ""));
+Map<String, String> nameByCode = new HashMap<>();
+for (CommonCode c : codes) {
+    if (c.groupCd().equals("CAR_TYPE")) {
+        nameByCode.put(c.code(), c.codeNm());
+    }
+}
+--- 람다
+Map<String, String> result = applies.stream()
+        .collect(Collectors.toMap(Apply::partNo,
+                a -> Arrays.stream(a.carTypes().split(","))
+                        .map(String::strip)
+                        .filter(c -> !c.isEmpty())
+                        .map(c -> nameByCode.getOrDefault(c, c))
+                        .collect(Collectors.joining(", ")),
+                (a, b) -> a, LinkedHashMap::new));
+show(result);
+--- for 문
+Map<String, String> result = new LinkedHashMap<>();
+for (Apply a : applies) {
+    List<String> names = new ArrayList<>();
+    for (String c : a.carTypes().split(",")) {
+        if (!c.isBlank()) {
+            names.add(nameByCode.getOrDefault(c.strip(), c.strip()));
+        }
+    }
+    result.put(a.partNo(), String.join(", ", names));
+}
+show(result);
+### 부서에 상위 부서 이름 붙이기(같은 목록끼리 붙이기)
+> 부서 목록으로 코드 → 이름 Map 을 만들고, 같은 목록의 상위 코드로 다시 찾습니다. 최상위 부서는 빈 문자열입니다.
+--- 준비 사용자
+record DeptRow(String deptCd, String deptNm, String parentNm) {}
+--- 람다
+Map<String, String> nameByCd = depts.stream().collect(Collectors.toMap(Dept::deptCd, Dept::deptNm));
+List<DeptRow> result = depts.stream()
+        .map(d -> new DeptRow(d.deptCd(), d.deptNm(),
+                d.parentCd() == null ? "" : nameByCd.getOrDefault(d.parentCd(), "")))
+        .toList();
+show(result);
+--- for 문
+Map<String, String> nameByCd = new HashMap<>();
+for (Dept d : depts) {
+    nameByCd.put(d.deptCd(), d.deptNm());
+}
+List<DeptRow> result = new ArrayList<>();
+for (Dept d : depts) {
+    String parentNm = d.parentCd() == null ? "" : nameByCd.getOrDefault(d.parentCd(), "");
+    result.add(new DeptRow(d.deptCd(), d.deptNm(), parentNm));
+}
+show(result);
+### 헤더 목록과 값 목록을 같은 위치끼리 붙여 Map 만들기
+> 엑셀 헤더 줄과 데이터 줄처럼 순서가 같은 두 목록을 인덱스로 붙입니다. 값 목록이 더 짧으면 모자란 자리는 빈 문자열로 채웁니다.
+--- 준비
+List<String> headers = List.of("PART_NO", "PART_NM", "CAR_TYPE", "QTY");
+List<String> values = List.of("52910-P2000", "프런트 범퍼 브래킷", "NX4");
+--- 람다
+Map<String, String> row = IntStream.range(0, headers.size())
+        .boxed()
+        .collect(Collectors.toMap(headers::get, i -> i < values.size() ? values.get(i) : "", (a, b) -> a, LinkedHashMap::new));
+show(row);
+--- for 문
+Map<String, String> row = new LinkedHashMap<>();
+for (int i = 0; i < headers.size(); i++) {
+    row.put(headers.get(i), i < values.size() ? values.get(i) : "");
+}
+show(row);
+### 발주 금액이 속한 전결 구간의 결재자 직책 붙이기(범위로 붙이기)
+> 코드가 같은 줄이 아니라 금액이 들어가는 구간을 찾아 붙입니다. 구간은 금액이 작은 것부터 두고, 어느 구간에도 안 들면 마지막 결재자를 씁니다.
+--- 준비 발주
+record ApprovalRule(BigDecimal under, String approver) {}
+record PoApprover(String poNo, int lineNo, BigDecimal amount, String approver) {}
+List<ApprovalRule> rules = List.of(
+        new ApprovalRule(new BigDecimal("1000000"), "팀장"),
+        new ApprovalRule(new BigDecimal("5000000"), "실장"));
+String topApprover = "본부장";
+--- 람다
+List<PoApprover> result = poLines.stream()
+        .map(l -> new PoApprover(l.poNo(), l.lineNo(), l.amount(),
+                rules.stream()
+                        .filter(r -> l.amount().compareTo(r.under()) < 0)
+                        .map(ApprovalRule::approver)
+                        .findFirst()
+                        .orElse(topApprover)))
+        .toList();
+show(result);
+--- for 문
+List<PoApprover> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    String approver = topApprover;
+    for (ApprovalRule r : rules) {
+        if (l.amount().compareTo(r.under()) < 0) {
+            approver = r.approver();
+            break;
+        }
+    }
+    result.add(new PoApprover(l.poNo(), l.lineNo(), l.amount(), approver));
+}
+show(result);
+### 발주일에 적용되는 단가 붙이기(적용 시작일 이력에서 찾기)
+> 단가 이력 중 적용 시작일이 발주일과 같거나 앞인 것만 남기고 그중 가장 늦은 것을 고릅니다. 맞는 이력이 없으면 null 입니다.
+--- 준비 발주
+record PriceHistory(String partNo, LocalDate startDate, BigDecimal unitPrice) {}
+record PoPrice(String poNo, String partNo, LocalDate poDate, BigDecimal unitPrice) {}
+List<PriceHistory> prices = List.of(
+        new PriceHistory("52910-P2000", LocalDate.of(2026, 1, 1), new BigDecimal("3100")),
+        new PriceHistory("52910-P2000", LocalDate.of(2026, 11, 1), new BigDecimal("3250")),
+        new PriceHistory("97133-L1000", LocalDate.of(2026, 7, 1), new BigDecimal("6000")),
+        new PriceHistory("97133-L1000", LocalDate.of(2026, 12, 1), new BigDecimal("6200")),
+        new PriceHistory("54651-N9100", LocalDate.of(2027, 1, 1), new BigDecimal("72400")));
+--- 람다
+List<PoPrice> result = poLines.stream()
+        .map(l -> new PoPrice(l.poNo(), l.partNo(), l.poDate(),
+                prices.stream()
+                        .filter(h -> h.partNo().equals(l.partNo()) && !h.startDate().isAfter(l.poDate()))
+                        .max(Comparator.comparing(PriceHistory::startDate))
+                        .map(PriceHistory::unitPrice)
+                        .orElse(null)))
+        .toList();
+show(result);
+--- for 문
+List<PoPrice> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    PriceHistory best = null;
+    for (PriceHistory h : prices) {
+        if (!h.partNo().equals(l.partNo()) || h.startDate().isAfter(l.poDate())) {
+            continue;
+        }
+        if (best == null || h.startDate().isAfter(best.startDate())) {
+            best = h;
+        }
+    }
+    result.add(new PoPrice(l.poNo(), l.partNo(), l.poDate(), best == null ? null : best.unitPrice()));
+}
+show(result);
+### 프로젝트마다 미해결 이슈 담당자 이름을 쉼표로 붙이기
+> 붙일 대상이 여러 명이면 이름을 모아 한 문자열로 잇습니다. 같은 사람이 이슈를 여러 건 맡아도 이름은 한 번만 나옵니다.
+--- 준비 이슈, 사용자
+--- 람다
+Map<String, String> nameById = users.stream().collect(Collectors.toMap(User::userId, User::userNm));
+Map<String, String> result = issues.stream()
+        .filter(i -> !i.status().equals("CLOSED"))
+        .collect(Collectors.groupingBy(Issue::projectCd, TreeMap::new,
+                Collectors.mapping(i -> nameById.getOrDefault(i.ownerId(), i.ownerId()),
+                        Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new),
+                                names -> String.join(", ", names)))));
+show(result);
+--- for 문
+Map<String, String> nameById = new HashMap<>();
+for (User u : users) {
+    nameById.put(u.userId(), u.userNm());
+}
+Map<String, Set<String>> namesByProject = new TreeMap<>();
+for (Issue i : issues) {
+    if (!i.status().equals("CLOSED")) {
+        namesByProject.computeIfAbsent(i.projectCd(), k -> new LinkedHashSet<>())
+                .add(nameById.getOrDefault(i.ownerId(), i.ownerId()));
+    }
+}
+Map<String, String> result = new TreeMap<>();
+for (Map.Entry<String, Set<String>> e : namesByProject.entrySet()) {
+    result.put(e.getKey(), String.join(", ", e.getValue()));
+}
+show(result);
+### 그리드 줄에 등록된 단가 붙이기(등록되지 않은 품번 줄은 빼기)
+> 붙일 값이 있는 줄만 남깁니다. SQL 의 INNER JOIN 과 같습니다. 없는 줄도 남기려면 filter 를 빼고 getOrDefault 로 기본값을 줍니다.
+--- 준비 그리드 저장, 부품
+record RowPrice(String partNo, Integer qty, BigDecimal unitPrice) {}
+--- 람다
+Map<String, BigDecimal> priceByNo = parts.stream().collect(Collectors.toMap(Part::partNo, Part::unitPrice));
+List<RowPrice> result = gridRows.stream()
+        .filter(r -> priceByNo.containsKey(r.partNo()))
+        .map(r -> new RowPrice(r.partNo(), r.qty(), priceByNo.get(r.partNo())))
+        .toList();
+show(result);
+--- for 문
+Map<String, BigDecimal> priceByNo = new HashMap<>();
+for (Part p : parts) {
+    priceByNo.put(p.partNo(), p.unitPrice());
+}
+List<RowPrice> result = new ArrayList<>();
+for (GridRow r : gridRows) {
+    BigDecimal unitPrice = priceByNo.get(r.partNo());
+    if (unitPrice != null) {
+        result.add(new RowPrice(r.partNo(), r.qty(), unitPrice));
+    }
+}
+show(result);
 ## Optional · null 다루기
 ### 발주번호로 첫 발주 줄 하나 찾기(findFirst)
 > 발주번호가 같은 줄 가운데 첫 줄을 찾습니다. 없을 수 있어서 결과가 Optional 로 옵니다.
@@ -4709,6 +6987,234 @@ for (String ct : carTypes) {
     result.put(ct, top == null ? "없음" : top.partName());
 }
 show(result);
+### null · 빈 문자열 · 공백뿐인 비고를 모두 「(비고 없음)」 으로 바꾸기
+> null 만이 아니라 빈 문자열과 공백만 있는 값도 「없는 값」 으로 봅니다. Optional 의 filter 로 빈 값을 걸러 기본값으로 넘깁니다.
+--- 준비 그리드 저장
+--- 람다
+List<String> remarks = gridRows.stream()
+        .map(r -> Optional.ofNullable(r.remark())
+                .map(String::strip)
+                .filter(s -> !s.isEmpty())
+                .orElse("(비고 없음)"))
+        .toList();
+show(remarks);
+--- for 문
+List<String> remarks = new ArrayList<>();
+for (GridRow r : gridRows) {
+    String remark = r.remark();
+    remarks.add(remark == null || remark.isBlank() ? "(비고 없음)" : remark.strip());
+}
+show(remarks);
+### 품번으로 찾고 없으면 품명으로 다시 찾기(Optional.or)
+> 첫 번째 방법으로 못 찾았을 때만 두 번째 방법을 씁니다. or 안의 조회는 앞에서 찾으면 실행되지 않습니다.
+--- 준비 부품
+String keyword = "에어컨 필터";
+--- 람다
+Optional<Part> found = parts.stream()
+        .filter(p -> p.partNo().equals(keyword))
+        .findFirst()
+        .or(() -> parts.stream().filter(p -> p.partName().equals(keyword)).findFirst());
+show(found.map(Part::partNo).orElse("찾지 못했습니다"));
+--- for 문
+Part found = null;
+for (Part p : parts) {
+    if (p.partNo().equals(keyword)) {
+        found = p;
+        break;
+    }
+}
+if (found == null) {
+    for (Part p : parts) {
+        if (p.partName().equals(keyword)) {
+            found = p;
+            break;
+        }
+    }
+}
+show(found == null ? "찾지 못했습니다" : found.partNo());
+### 아이디 목록으로 사용자를 찾아 있는 사람만 모으기(Optional.stream)
+> 찾는 함수가 Optional 을 돌려줄 때 flatMap(Optional::stream) 으로 값이 있는 것만 이어 받습니다. 없는 아이디(nobody)는 결과에서 빠집니다.
+--- 준비 사용자
+List<String> ids = List.of("lee.hm", "nobody", "jung.ws");
+Function<String, Optional<User>> findUser = id -> {
+    for (User u : users) {
+        if (u.userId().equals(id)) {
+            return Optional.of(u);
+        }
+    }
+    return Optional.empty();
+};
+--- 람다
+List<String> names = ids.stream()
+        .map(findUser)
+        .flatMap(Optional::stream)
+        .map(User::userNm)
+        .toList();
+show(names);
+--- for 문
+List<String> names = new ArrayList<>();
+for (String id : ids) {
+    Optional<User> user = findUser.apply(id);
+    if (user.isPresent()) {
+        names.add(user.get().userNm());
+    }
+}
+show(names);
+### 찾은 부품이 사용 중일 때만 단가 쓰기(Optional.filter)
+> 찾기는 했지만 조건에 안 맞으면 없는 것과 똑같이 다룹니다. partNo 를 58101-P2A00 으로 바꾸면 단가가 나옵니다.
+--- 준비 부품
+String partNo = "58302-L1A00";
+--- 람다
+String price = parts.stream()
+        .filter(p -> p.partNo().equals(partNo))
+        .findFirst()
+        .filter(p -> "Y".equals(p.useYn()))
+        .map(p -> p.unitPrice().toPlainString())
+        .orElse("사용할 수 없는 품번입니다");
+show(price);
+--- for 문
+String price = "사용할 수 없는 품번입니다";
+for (Part p : parts) {
+    if (p.partNo().equals(partNo)) {
+        if ("Y".equals(p.useYn())) {
+            price = p.unitPrice().toPlainString();
+        }
+        break;
+    }
+}
+show(price);
+### 실적일이 없으면 계획일을 쓰기(처음으로 null 이 아닌 값, COALESCE 처럼)
+> 후보를 우선순위대로 늘어놓고 null 이 아닌 첫 값을 고릅니다. 후보가 셋 이상이어도 Stream.of 안에 더 넣으면 됩니다.
+--- 준비 일정
+record StageDate(String projectCd, String stage, LocalDate baseDate) {}
+--- 람다
+List<StageDate> result = milestones.stream()
+        .map(m -> new StageDate(m.projectCd(), m.stage(),
+                Stream.of(m.actualDate(), m.planDate()).filter(Objects::nonNull).findFirst().orElse(null)))
+        .toList();
+show(result);
+--- for 문
+List<StageDate> result = new ArrayList<>();
+for (Milestone m : milestones) {
+    LocalDate baseDate = m.actualDate() != null ? m.actualDate() : m.planDate();
+    result.add(new StageDate(m.projectCd(), m.stage(), baseDate));
+}
+show(result);
+### 발주 → 협력사 → 담당자 → 전화번호처럼 중간이 null 일 수 있는 값 꺼내기
+> 객체 안의 객체를 따라 들어갈 때 중간 어디가 null 이어도 예외 없이 기본값으로 떨어집니다. map 을 단계마다 하나씩 잇습니다.
+--- 준비
+record Manager(String name, String phone) {}
+record VendorInfo(String vendorCd, Manager manager) {}
+record PoHeader(String poNo, VendorInfo vendor) {}
+List<PoHeader> headers = List.of(
+        new PoHeader("PO-2026-0101", new VendorInfo("V1001", new Manager("이현민", "031-555-0101"))),
+        new PoHeader("PO-2026-0102", new VendorInfo("V1002", new Manager("박서영", null))),
+        new PoHeader("PO-2026-0104", new VendorInfo("V1003", null)),
+        new PoHeader("PO-2026-0106", null));
+--- 람다
+Map<String, String> phones = headers.stream()
+        .collect(Collectors.toMap(PoHeader::poNo,
+                h -> Optional.ofNullable(h.vendor())
+                        .map(VendorInfo::manager)
+                        .map(Manager::phone)
+                        .orElse("연락처 없음"),
+                (a, b) -> a, LinkedHashMap::new));
+show(phones);
+--- for 문
+Map<String, String> phones = new LinkedHashMap<>();
+for (PoHeader h : headers) {
+    String phone = "연락처 없음";
+    if (h.vendor() != null && h.vendor().manager() != null && h.vendor().manager().phone() != null) {
+        phone = h.vendor().manager().phone();
+    }
+    phones.put(h.poNo(), phone);
+}
+show(phones);
+### 프로젝트 단계 실적일 중 가장 늦은 날짜(null 은 빼고, 하나도 없으면 「-」)
+> null 이 섞인 날짜에서 max 를 구하면 예외가 나므로 먼저 거릅니다. 남은 날짜가 없으면 max 가 빈 Optional 을 돌려줘 「-」 가 됩니다.
+--- 준비 일정
+String projectCd = "PJ-NX4";
+--- 람다
+String lastActual = milestones.stream()
+        .filter(m -> m.projectCd().equals(projectCd))
+        .map(Milestone::actualDate)
+        .filter(Objects::nonNull)
+        .max(Comparator.naturalOrder())
+        .map(LocalDate::toString)
+        .orElse("-");
+show("마지막 실적일", lastActual);
+--- for 문
+LocalDate last = null;
+for (Milestone m : milestones) {
+    if (m.projectCd().equals(projectCd) && m.actualDate() != null && (last == null || m.actualDate().isAfter(last))) {
+        last = m.actualDate();
+    }
+}
+show("마지막 실적일", last == null ? "-" : last.toString());
+### 숫자로 못 바꾸는 입력은 빈 Optional 로 돌려받아 기본값 쓰기
+> 변환에 실패하면 예외 대신 Optional.empty 를 돌려주는 함수를 만들어 두면, 쓰는 쪽에서 orElse 로 기본값만 정하면 됩니다.
+--- 준비 엑셀 업로드
+Function<String, Optional<Integer>> toInt = text -> {
+    if (text == null) {
+        return Optional.empty();
+    }
+    try {
+        return Optional.of(Integer.parseInt(text.strip()));
+    } catch (NumberFormatException e) {
+        return Optional.empty();
+    }
+};
+--- 람다
+Map<Integer, Integer> qtyByRow = excelRows.stream()
+        .collect(Collectors.toMap(ExcelRow::rowNo, r -> toInt.apply(r.qty()).orElse(0), (a, b) -> a, LinkedHashMap::new));
+show(qtyByRow);
+--- for 문
+Map<Integer, Integer> qtyByRow = new LinkedHashMap<>();
+for (ExcelRow r : excelRows) {
+    Optional<Integer> qty = toInt.apply(r.qty());
+    qtyByRow.put(r.rowNo(), qty.isPresent() ? qty.get() : 0);
+}
+show(qtyByRow);
+### 필수 파라미터가 null 이면 에러 메시지와 함께 바로 멈추기(Objects.requireNonNull)
+> 메서드 첫머리에서 필수 값을 확인합니다. 메시지를 람다로 주면 null 일 때만 문자열을 만듭니다.
+--- 준비
+String poNo = "PO-2026-0107";
+String vendorCd = null;
+--- 람다
+String message;
+try {
+    Objects.requireNonNull(poNo, () -> "발주번호는 필수입니다");
+    Objects.requireNonNull(vendorCd, () -> "협력사 코드는 필수입니다");
+    message = "저장할 수 있습니다";
+} catch (NullPointerException e) {
+    message = e.getMessage();
+}
+show(message);
+--- for 문
+String message = "저장할 수 있습니다";
+if (poNo == null) {
+    message = "발주번호는 필수입니다";
+} else if (vendorCd == null) {
+    message = "협력사 코드는 필수입니다";
+}
+show(message);
+### 수량(Integer)이 null 일 수 있을 때 크기 비교하기(언박싱 NPE 피하기)
+> Integer 가 null 인데 >= 로 비교하면 int 로 바꾸다 NullPointerException 이 납니다. null 확인을 앞에 둡니다.
+--- 준비 그리드 저장
+int minQty = 40;
+--- 람다
+List<GridRow> result = gridRows.stream()
+        .filter(r -> r.qty() != null && r.qty() >= minQty)
+        .toList();
+show(result);
+--- for 문
+List<GridRow> result = new ArrayList<>();
+for (GridRow r : gridRows) {
+    if (r.qty() != null && r.qty() >= minQty) {
+        result.add(r);
+    }
+}
+show(result);
 
 ## 날짜 · 기간
 ### 오늘 기준 기한 지난 미완료 이슈 뽑기
@@ -4965,6 +7471,248 @@ for (Approval a : approvals) {
     }
 }
 show(rows);
+### 결재 상신 일시 기간 조회 — 종료일 당일 끝까지 포함하기
+> 종료일을 그대로 일시로 바꾸면 0시가 되어 그날 낮에 올린 문서가 빠집니다. 「종료일 다음 날 0시보다 앞」 으로 비교합니다.
+--- 준비 결재
+LocalDate fromDate = LocalDate.of(2026, 12, 1);
+LocalDate toDate = LocalDate.of(2026, 12, 4);
+--- 람다
+LocalDateTime from = fromDate.atStartOfDay();
+LocalDateTime toExclusive = toDate.plusDays(1).atStartOfDay();
+List<Approval> result = approvals.stream()
+        .filter(a -> !a.draftedAt().isBefore(from) && a.draftedAt().isBefore(toExclusive))
+        .toList();
+show(result);
+--- for 문
+LocalDateTime from = fromDate.atStartOfDay();
+LocalDateTime toExclusive = toDate.plusDays(1).atStartOfDay();
+List<Approval> result = new ArrayList<>();
+for (Approval a : approvals) {
+    if (!a.draftedAt().isBefore(from) && a.draftedAt().isBefore(toExclusive)) {
+        result.add(a);
+    }
+}
+show(result);
+### 이번 달부터 거꾸로 6개월의 월 목록 만들기(조회 조건 콤보)
+> 시작 월에서 한 달씩 빼 가며 필요한 개수만큼 만듭니다. thisMonth 는 실제 코드에서 YearMonth.now() 로 바꿉니다.
+--- 준비
+YearMonth thisMonth = YearMonth.of(2026, 12);
+int months = 6;
+--- 람다
+List<String> result = Stream.iterate(thisMonth, m -> m.minusMonths(1))
+        .limit(months)
+        .map(YearMonth::toString)
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (int i = 0; i < months; i++) {
+    result.add(thisMonth.minusMonths(i).toString());
+}
+show(result);
+### 발주일부터 납기까지 주말을 뺀 일수 구하기
+> 발주일과 납기 당일을 모두 넣어 하루씩 세되 토 · 일은 뺍니다. 공휴일도 빼려면 공휴일 Set 을 만들어 조건에 더합니다.
+--- 준비 발주
+--- 람다
+Map<String, Long> workDays = poLines.stream()
+        .collect(Collectors.toMap(l -> l.poNo() + "-" + l.lineNo(),
+                l -> l.poDate().datesUntil(l.dueDate().plusDays(1))
+                        .filter(d -> d.getDayOfWeek() != DayOfWeek.SATURDAY && d.getDayOfWeek() != DayOfWeek.SUNDAY)
+                        .count(),
+                (a, b) -> a, LinkedHashMap::new));
+show(workDays);
+--- for 문
+Map<String, Long> workDays = new LinkedHashMap<>();
+for (PoLine l : poLines) {
+    long days = 0;
+    for (LocalDate d = l.poDate(); !d.isAfter(l.dueDate()); d = d.plusDays(1)) {
+        if (d.getDayOfWeek() != DayOfWeek.SATURDAY && d.getDayOfWeek() != DayOfWeek.SUNDAY) {
+            days++;
+        }
+    }
+    workDays.put(l.poNo() + "-" + l.lineNo(), days);
+}
+show(workDays);
+### 납기가 오늘부터 7일 안에 오는 미입고 발주 줄(오늘과 7일째 포함)
+> 오늘보다 앞이 아니고 7일 뒤보다 뒤가 아닌 납기를 고릅니다. 양 끝 날짜가 포함되도록 isBefore · isAfter 앞에 ! 를 붙입니다.
+--- 준비 발주
+LocalDate baseDate = LocalDate.of(2026, 12, 8);
+int days = 7;
+--- 람다
+LocalDate until = baseDate.plusDays(days);
+List<PoLine> result = poLines.stream()
+        .filter(l -> l.receivedQty() < l.orderQty())
+        .filter(l -> !l.dueDate().isBefore(baseDate) && !l.dueDate().isAfter(until))
+        .toList();
+show(result);
+--- for 문
+LocalDate until = baseDate.plusDays(days);
+List<PoLine> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    if (l.receivedQty() < l.orderQty() && !l.dueDate().isBefore(baseDate) && !l.dueDate().isAfter(until)) {
+        result.add(l);
+    }
+}
+show(result);
+### 일정 계획일을 분기별(2026-Q4)로 그룹핑해 단계 수 카운트
+> 날짜에서 연도와 분기를 꺼내 「2026-Q4」 같은 키를 만듭니다. 분기는 IsoFields.QUARTER_OF_YEAR 로 꺼냅니다.
+--- 준비 일정
+--- 람다
+Map<String, Long> result = milestones.stream()
+        .collect(Collectors.groupingBy(
+                m -> m.planDate().getYear() + "-Q" + m.planDate().get(IsoFields.QUARTER_OF_YEAR),
+                TreeMap::new, Collectors.counting()));
+show(result);
+--- for 문
+Map<String, Long> result = new TreeMap<>();
+for (Milestone m : milestones) {
+    String quarter = m.planDate().getYear() + "-Q" + m.planDate().get(IsoFields.QUARTER_OF_YEAR);
+    result.merge(quarter, 1L, Long::sum);
+}
+show(result);
+### 포맷이 섞인 날짜 문자열을 LocalDate 로 바꾸기(틀린 날짜는 null)
+> 2026-12-20 · 2026/12/22 · 20261224 를 차례로 시도해 처음 맞는 포맷으로 바꿉니다. 빈 값과 13월 같은 틀린 날짜는 null 이 됩니다. 받을 포맷은 formats 에 더합니다.
+--- 준비 엑셀 업로드
+List<DateTimeFormatter> formats = List.of(
+        DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT),
+        DateTimeFormatter.ofPattern("uuuu/MM/dd").withResolverStyle(ResolverStyle.STRICT),
+        DateTimeFormatter.BASIC_ISO_DATE);
+BiFunction<String, DateTimeFormatter, LocalDate> tryParse = (text, format) -> {
+    try {
+        return LocalDate.parse(text, format);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+};
+--- 람다
+Map<Integer, LocalDate> dueByRow = new LinkedHashMap<>();
+excelRows.forEach(r -> dueByRow.put(r.rowNo(), r.dueDate() == null ? null : formats.stream()
+        .map(f -> tryParse.apply(r.dueDate().strip(), f))
+        .filter(Objects::nonNull)
+        .findFirst()
+        .orElse(null)));
+show(dueByRow);
+--- for 문
+Map<Integer, LocalDate> dueByRow = new LinkedHashMap<>();
+for (ExcelRow r : excelRows) {
+    LocalDate due = null;
+    if (r.dueDate() != null) {
+        for (DateTimeFormatter f : formats) {
+            due = tryParse.apply(r.dueDate().strip(), f);
+            if (due != null) {
+                break;
+            }
+        }
+    }
+    dueByRow.put(r.rowNo(), due);
+}
+show(dueByRow);
+### 발주가 없는 날도 0 으로 채운 일별 발주 건수(그래프용)
+> 기간의 날짜를 하루씩 모두 만들고, 발주가 있는 날은 건수를, 없는 날은 0 을 넣습니다. 그래프 가로축이 끊기지 않게 할 때 씁니다.
+--- 준비 발주
+LocalDate fromDate = LocalDate.of(2026, 11, 30);
+LocalDate toDate = LocalDate.of(2026, 12, 4);
+--- 람다
+Map<LocalDate, Long> counts = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::poDate, Collectors.counting()));
+Map<LocalDate, Long> result = fromDate.datesUntil(toDate.plusDays(1))
+        .collect(Collectors.toMap(d -> d, d -> counts.getOrDefault(d, 0L), (a, b) -> a, LinkedHashMap::new));
+show(result);
+--- for 문
+Map<LocalDate, Long> counts = new HashMap<>();
+for (PoLine l : poLines) {
+    counts.merge(l.poDate(), 1L, Long::sum);
+}
+Map<LocalDate, Long> result = new LinkedHashMap<>();
+for (LocalDate d = fromDate; !d.isAfter(toDate); d = d.plusDays(1)) {
+    result.put(d, counts.getOrDefault(d, 0L));
+}
+show(result);
+### 입사일로 근속 연수 · 개월 구하기(Period)
+> Period.between 은 두 날짜 사이를 년 · 월 · 일로 나눠 줍니다. baseDate 는 실제 코드에서 LocalDate.now() 로 바꿉니다.
+--- 준비 사용자
+LocalDate baseDate = LocalDate.of(2026, 12, 10);
+--- 람다
+Map<String, String> result = users.stream()
+        .collect(Collectors.toMap(User::userNm,
+                u -> Period.between(u.joinedOn(), baseDate).getYears() + "년 "
+                        + Period.between(u.joinedOn(), baseDate).getMonths() + "개월",
+                (a, b) -> a, LinkedHashMap::new));
+show(result);
+--- for 문
+Map<String, String> result = new LinkedHashMap<>();
+for (User u : users) {
+    Period worked = Period.between(u.joinedOn(), baseDate);
+    result.put(u.userNm(), worked.getYears() + "년 " + worked.getMonths() + "개월");
+}
+show(result);
+### DB 의 yyyyMMdd 문자열 날짜를 LocalDate 로 바꿔 기간 안인지 보기
+> CHAR(8) 로 저장된 날짜는 BASIC_ISO_DATE 로 읽습니다. 시작일 · 종료일 당일도 포함합니다.
+--- 준비
+record Delivery(String partNo, String deliveryYmd) {}
+List<Delivery> deliveries = List.of(
+        new Delivery("52910-P2000", "20261130"),
+        new Delivery("86511-N9000", "20261201"),
+        new Delivery("97133-L1000", "20261215"),
+        new Delivery("91200-L1010", "20261231"),
+        new Delivery("58101-P2A00", "20270102"));
+LocalDate fromDate = LocalDate.of(2026, 12, 1);
+LocalDate toDate = LocalDate.of(2026, 12, 31);
+--- 람다
+List<Delivery> result = deliveries.stream()
+        .filter(d -> {
+            LocalDate date = LocalDate.parse(d.deliveryYmd(), DateTimeFormatter.BASIC_ISO_DATE);
+            return !date.isBefore(fromDate) && !date.isAfter(toDate);
+        })
+        .toList();
+show(result);
+--- for 문
+List<Delivery> result = new ArrayList<>();
+for (Delivery d : deliveries) {
+    LocalDate date = LocalDate.parse(d.deliveryYmd(), DateTimeFormatter.BASIC_ISO_DATE);
+    if (!date.isBefore(fromDate) && !date.isAfter(toDate)) {
+        result.add(d);
+    }
+}
+show(result);
+### 시작일이 종료일보다 늦거나 날짜가 빈 줄 찾기(기간 입력 밸리데이션)
+> 시작일과 종료일이 같은 날은 통과시킵니다. 둘 중 하나라도 비었거나 시작일이 더 늦으면 에러 메시지를 만듭니다.
+--- 준비
+record WorkPlan(String task, LocalDate startDate, LocalDate endDate) {}
+List<WorkPlan> plans = List.of(
+        new WorkPlan("금형 수정", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 10)),
+        new WorkPlan("시작품 조립", LocalDate.of(2026, 12, 15), LocalDate.of(2026, 12, 12)),
+        new WorkPlan("내구 평가", LocalDate.of(2026, 12, 20), null),
+        new WorkPlan("도면 출도", LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 22)));
+--- 람다
+List<String> errors = plans.stream()
+        .filter(p -> p.startDate() == null || p.endDate() == null || p.startDate().isAfter(p.endDate()))
+        .map(p -> p.task() + ": 시작일 · 종료일을 확인하세요")
+        .toList();
+show(errors);
+--- for 문
+List<String> errors = new ArrayList<>();
+for (WorkPlan p : plans) {
+    if (p.startDate() == null || p.endDate() == null || p.startDate().isAfter(p.endDate())) {
+        errors.add(p.task() + ": 시작일 · 종료일을 확인하세요");
+    }
+}
+show(errors);
+### 발주일이 속한 달의 말일을 지급 예정일로 붙이기
+> TemporalAdjusters.lastDayOfMonth() 는 그 달의 말일(28 · 30 · 31일)을 알아서 구합니다. 다음 달 말일은 plusMonths(1) 뒤에 붙입니다.
+--- 준비 발주
+record PoPayment(String poNo, int lineNo, LocalDate poDate, LocalDate payDate) {}
+--- 람다
+List<PoPayment> result = poLines.stream()
+        .map(l -> new PoPayment(l.poNo(), l.lineNo(), l.poDate(), l.poDate().with(TemporalAdjusters.lastDayOfMonth())))
+        .toList();
+show(result);
+--- for 문
+List<PoPayment> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    result.add(new PoPayment(l.poNo(), l.lineNo(), l.poDate(), l.poDate().with(TemporalAdjusters.lastDayOfMonth())));
+}
+show(result);
 
 ## 문자열 · 숫자 · 금액
 ### NX4 부품명을 쉼표로 이어 한 줄 만들기(joining)
@@ -5228,6 +7976,219 @@ for (Vendor v : vendors) {
     rates.put(v.vendorNm(), ordered == 0 ? "0%" : (received * 100 / ordered) + "%");
 }
 show(rates);
+### 수량 · 단가가 null 인 줄은 0 으로 보고 재고 금액 합계 내기
+> 수량이나 단가가 비어 있는 줄에서 곱하면 예외가 납니다. 둘 다 null 이면 0 으로 바꿔 곱한 뒤 더합니다.
+--- 준비 부품 원본
+--- 람다
+BigDecimal total = rawParts.stream()
+        .map(p -> Objects.requireNonNullElse(p.unitPrice(), BigDecimal.ZERO)
+                .multiply(BigDecimal.valueOf(Objects.requireNonNullElse(p.qty(), 0))))
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+show("재고 금액 합계", total);
+--- for 문
+BigDecimal total = BigDecimal.ZERO;
+for (RawPart p : rawParts) {
+    BigDecimal unitPrice = p.unitPrice() == null ? BigDecimal.ZERO : p.unitPrice();
+    int qty = p.qty() == null ? 0 : p.qty();
+    total = total.add(unitPrice.multiply(BigDecimal.valueOf(qty)));
+}
+show("재고 금액 합계", total);
+### 단가를 3.7% 올려 10원 단위로 반올림하기(setScale(-1))
+> setScale 에 음수를 주면 정수 자리에서 반올림합니다. -1 은 10원, -2 는 100원 단위입니다. 올림은 RoundingMode.UP, 버림은 DOWN 으로 바꿉니다.
+--- 준비 부품
+BigDecimal rate = new BigDecimal("1.037");
+--- 람다
+Map<String, BigDecimal> newPrices = parts.stream()
+        .collect(Collectors.toMap(Part::partNo,
+                p -> p.unitPrice().multiply(rate).setScale(-1, RoundingMode.HALF_UP).setScale(0),
+                (a, b) -> a, LinkedHashMap::new));
+show(newPrices);
+--- for 문
+Map<String, BigDecimal> newPrices = new LinkedHashMap<>();
+for (Part p : parts) {
+    BigDecimal raised = p.unitPrice().multiply(rate).setScale(-1, RoundingMode.HALF_UP).setScale(0);
+    newPrices.put(p.partNo(), raised);
+}
+show(newPrices);
+### 콤마가 든 금액 문자열(「3,250」)을 BigDecimal 로 바꾸기(빈 값은 null)
+> 엑셀에서 읽은 금액은 콤마가 섞여 있어 그대로는 숫자로 못 바꿉니다. 콤마와 공백을 떼고 바꾸며, 빈 값은 null 로 둡니다.
+--- 준비 엑셀 업로드
+--- 람다
+Map<Integer, BigDecimal> priceByRow = new LinkedHashMap<>();
+excelRows.forEach(r -> priceByRow.put(r.rowNo(),
+        r.unitPrice() == null || r.unitPrice().isBlank()
+                ? null
+                : new BigDecimal(r.unitPrice().replace(",", "").strip())));
+show(priceByRow);
+--- for 문
+Map<Integer, BigDecimal> priceByRow = new LinkedHashMap<>();
+for (ExcelRow r : excelRows) {
+    String text = r.unitPrice();
+    if (text == null || text.isBlank()) {
+        priceByRow.put(r.rowNo(), null);
+    } else {
+        priceByRow.put(r.rowNo(), new BigDecimal(text.replace(",", "").strip()));
+    }
+}
+show(priceByRow);
+### 발주번호 중 가장 큰 번호 다음 번호 만들기(PO-2026-0107)
+> 앞부분(prefix)이 같은 번호에서 뒤 숫자만 떼어 가장 큰 값에 1 을 더하고, 4자리가 되도록 0 을 채웁니다. 한 건도 없으면 0001 입니다.
+--- 준비 발주
+String prefix = "PO-2026-";
+--- 람다
+int next = poLines.stream()
+        .map(PoLine::poNo)
+        .filter(no -> no.startsWith(prefix))
+        .mapToInt(no -> Integer.parseInt(no.substring(prefix.length())))
+        .max()
+        .orElse(0) + 1;
+show(prefix + String.format("%04d", next));
+--- for 문
+int max = 0;
+for (PoLine l : poLines) {
+    if (l.poNo().startsWith(prefix)) {
+        max = Math.max(max, Integer.parseInt(l.poNo().substring(prefix.length())));
+    }
+}
+show(prefix + String.format("%04d", max + 1));
+### 칼럼 길이(UTF-8 30바이트)를 넘는 결재 제목 찾기
+> 한글은 UTF-8 에서 한 자가 3바이트라 length() 로는 칼럼에 들어가는지 알 수 없습니다. 바이트 길이로 확인합니다. 칼럼 길이는 maxBytes 를 바꿉니다.
+--- 준비 결재
+int maxBytes = 30;
+--- 람다
+Map<String, Integer> tooLong = approvals.stream()
+        .filter(a -> a.title().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > maxBytes)
+        .collect(Collectors.toMap(Approval::title,
+                a -> a.title().getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
+                (a, b) -> a, LinkedHashMap::new));
+show(tooLong);
+--- for 문
+Map<String, Integer> tooLong = new LinkedHashMap<>();
+for (Approval a : approvals) {
+    int bytes = a.title().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    if (bytes > maxBytes) {
+        tooLong.put(a.title(), bytes);
+    }
+}
+show(tooLong);
+### 긴 결재 제목을 12자에서 자르고 「…」 붙이기
+> 목록 화면에서 긴 제목을 줄여 보입니다. 12자 이하인 제목은 그대로 둡니다. 길이는 maxLength 를 바꿉니다.
+--- 준비 결재
+int maxLength = 12;
+--- 람다
+List<String> titles = approvals.stream()
+        .map(Approval::title)
+        .map(t -> t.length() <= maxLength ? t : t.substring(0, maxLength) + "…")
+        .toList();
+show(titles);
+--- for 문
+List<String> titles = new ArrayList<>();
+for (Approval a : approvals) {
+    String t = a.title();
+    titles.add(t.length() <= maxLength ? t : t.substring(0, maxLength) + "…");
+}
+show(titles);
+### 사업자등록번호에서 숫자만 남겨 000-00-00000 포맷으로 맞추기
+> 하이픈 · 공백이 제각각인 입력에서 숫자만 남긴 뒤 3-2-5 자리로 다시 나눕니다. 숫자가 10자리가 아니면 「포맷 오류」 입니다.
+--- 준비
+List<String> inputs = List.of("1234567890", "123-45-67890", " 123 45 67890 ", "12345");
+--- 람다
+List<String> result = inputs.stream()
+        .map(s -> s.replaceAll("[^0-9]", ""))
+        .map(d -> d.length() == 10 ? d.substring(0, 3) + "-" + d.substring(3, 5) + "-" + d.substring(5) : "포맷 오류")
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (String s : inputs) {
+    String d = s.replaceAll("[^0-9]", "");
+    if (d.length() == 10) {
+        result.add(d.substring(0, 3) + "-" + d.substring(3, 5) + "-" + d.substring(5));
+    } else {
+        result.add("포맷 오류");
+    }
+}
+show(result);
+### 발주 수량을 포장 단위(박스 입수)의 배수로 올리기
+> 필요 수량을 박스 입수로 나눠 올림한 뒤 다시 곱합니다. 정수끼리는 (필요 + 입수 - 1) / 입수 로 올림합니다.
+--- 준비
+record OrderRequest(String partNo, int needQty, int boxQty) {}
+List<OrderRequest> requests = List.of(
+        new OrderRequest("52910-P2000", 130, 50),
+        new OrderRequest("97133-L1000", 500, 100),
+        new OrderRequest("86511-N9000", 7, 4),
+        new OrderRequest("91200-L1010", 0, 10));
+--- 람다
+Map<String, Integer> orderQty = requests.stream()
+        .collect(Collectors.toMap(OrderRequest::partNo,
+                r -> (r.needQty() + r.boxQty() - 1) / r.boxQty() * r.boxQty(),
+                (a, b) -> a, LinkedHashMap::new));
+show(orderQty);
+--- for 문
+Map<String, Integer> orderQty = new LinkedHashMap<>();
+for (OrderRequest r : requests) {
+    int boxes = (r.needQty() + r.boxQty() - 1) / r.boxQty();
+    orderQty.put(r.partNo(), boxes * r.boxQty());
+}
+show(orderQty);
+### 품번을 하이픈으로 나눠 앞 코드 · 뒤 코드로 따로 담기(하이픈 없는 값 방어)
+> split 의 둘째 파라미터를 2 로 주면 첫 하이픈에서만 나눕니다. 하이픈이 없으면 뒤 코드는 빈 문자열입니다.
+--- 준비
+record PartCode(String partNo, String head, String tail) {}
+List<String> inputNos = List.of("52910-P2000", "86511N9000", "91200-L1010-A");
+--- 람다
+List<PartCode> result = inputNos.stream()
+        .map(no -> no.split("-", 2))
+        .map(a -> new PartCode(String.join("-", a), a[0], a.length > 1 ? a[1] : ""))
+        .toList();
+show(result);
+--- for 문
+List<PartCode> result = new ArrayList<>();
+for (String no : inputNos) {
+    String[] a = no.split("-", 2);
+    result.add(new PartCode(no, a[0], a.length > 1 ? a[1] : ""));
+}
+show(result);
+### 수량이 숫자가 아닌 엑셀 줄의 행 번호 모으기
+> 숫자만으로 된 값(「120」)만 통과시킵니다. 빈 값 · 소수(「80.0」) · 음수(「-5」) · 한글(「사십」)이 든 행 번호가 모입니다.
+--- 준비 엑셀 업로드
+--- 람다
+List<Integer> badRows = excelRows.stream()
+        .filter(r -> r.qty() == null || !r.qty().strip().matches("\\d+"))
+        .map(ExcelRow::rowNo)
+        .toList();
+show("수량 오류 행", badRows);
+--- for 문
+List<Integer> badRows = new ArrayList<>();
+for (ExcelRow r : excelRows) {
+    if (r.qty() == null || !r.qty().strip().matches("\\d+")) {
+        badRows.add(r.rowNo());
+    }
+}
+show("수량 오류 행", badRows);
+### 수량을 반영한 평균 단가(금액 합계 ÷ 수량 합계, 소수 둘째 자리)
+> 단가를 그냥 평균 내면 수량이 많은 부품과 적은 부품이 똑같이 반영됩니다. 금액 합계를 수량 합계로 나누고, 수량이 0 이면 0 으로 둡니다.
+--- 준비 부품
+String carType = "NX4";
+--- 람다
+List<Part> target = parts.stream().filter(p -> p.carType().equals(carType)).toList();
+BigDecimal amount = target.stream()
+        .map(p -> p.unitPrice().multiply(BigDecimal.valueOf(p.qty())))
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+int qty = target.stream().mapToInt(Part::qty).sum();
+BigDecimal average = qty == 0 ? BigDecimal.ZERO : amount.divide(BigDecimal.valueOf(qty), 2, RoundingMode.HALF_UP);
+show("평균 단가", average);
+--- for 문
+BigDecimal amount = BigDecimal.ZERO;
+int qty = 0;
+for (Part p : parts) {
+    if (p.carType().equals(carType)) {
+        amount = amount.add(p.unitPrice().multiply(BigDecimal.valueOf(p.qty())));
+        qty += p.qty();
+    }
+}
+BigDecimal average = qty == 0 ? BigDecimal.ZERO : amount.divide(BigDecimal.valueOf(qty), 2, RoundingMode.HALF_UP);
+show("평균 단가", average);
 
 ## 페이징 · 나누기
 ### 부품 목록 2페이지(한 페이지 4건) 잘라 보이기(skip · limit)
@@ -5449,6 +8410,223 @@ for (Issue i : sorted) {
     }
 }
 show(recent);
+### 없는 페이지 번호가 오면 마지막 페이지로 맞춰 자르기
+> 전체 페이지 수보다 큰 번호나 0 이하가 오면 1 ~ 마지막 페이지 안으로 눌러 줍니다. 전체가 0건이어도 페이지 수는 1 로 둡니다.
+--- 준비 부품
+int pageSize = 4;
+int requestedPage = 9;
+--- 람다
+int totalPages = Math.max(1, (parts.size() + pageSize - 1) / pageSize);
+int page = Math.min(Math.max(requestedPage, 1), totalPages);
+List<Part> rows = parts.stream()
+        .skip((long) (page - 1) * pageSize)
+        .limit(pageSize)
+        .toList();
+show("보이는 페이지", page + " / " + totalPages);
+show(rows);
+--- for 문
+int totalPages = Math.max(1, (parts.size() + pageSize - 1) / pageSize);
+int page = Math.min(Math.max(requestedPage, 1), totalPages);
+int from = (page - 1) * pageSize;
+int to = Math.min(from + pageSize, parts.size());
+List<Part> rows = new ArrayList<>();
+for (int i = from; i < to; i++) {
+    rows.add(parts.get(i));
+}
+show("보이는 페이지", page + " / " + totalPages);
+show(rows);
+### offset · limit 으로 자르기(끝이 목록 크기를 넘어도 오류 없이)
+> skip · limit 은 범위가 목록을 넘어도 있는 만큼만 돌려줍니다. subList 는 끝 인덱스가 목록보다 크면 예외가 나므로 Math.min 으로 눌러 줍니다.
+--- 준비 발주
+int offset = 6;
+int limit = 5;
+--- 람다
+List<PoLine> rows = poLines.stream()
+        .skip(offset)
+        .limit(limit)
+        .toList();
+show(rows);
+--- for 문
+int from = Math.min(offset, poLines.size());
+int to = Math.min(offset + limit, poLines.size());
+List<PoLine> rows = poLines.subList(from, to);
+show(rows);
+### 미해결 이슈를 담당자 3명에게 차례로 고르게 나누기
+> 순번을 담당자 수로 나눈 나머지로 담당자를 고르면 한 명씩 돌아가며 배정됩니다. 담당자는 assignees 를 바꿉니다.
+--- 준비 이슈
+List<String> assignees = List.of("kim.js", "lee.hm", "park.sy");
+--- 람다
+List<Issue> open = issues.stream().filter(i -> !i.status().equals("CLOSED")).toList();
+Map<String, List<String>> result = IntStream.range(0, open.size())
+        .boxed()
+        .collect(Collectors.groupingBy(i -> assignees.get(i % assignees.size()), LinkedHashMap::new,
+                Collectors.mapping(i -> open.get(i).issueNo(), Collectors.toList())));
+show(result);
+--- for 문
+Map<String, List<String>> result = new LinkedHashMap<>();
+int index = 0;
+for (Issue i : issues) {
+    if (i.status().equals("CLOSED")) {
+        continue;
+    }
+    String assignee = assignees.get(index % assignees.size());
+    result.computeIfAbsent(assignee, k -> new ArrayList<>()).add(i.issueNo());
+    index++;
+}
+show(result);
+### 현재 페이지가 속한 페이지 번호 블록 만들기(5개씩: 6 7 8 9)
+> 화면 아래 페이지 번호 줄을 만듭니다. 블록 시작 번호를 구하고, 끝 번호는 전체 페이지 수를 넘지 않게 합니다.
+--- 준비
+int currentPage = 7;
+int totalPages = 9;
+int blockSize = 5;
+--- 람다
+int start = (currentPage - 1) / blockSize * blockSize + 1;
+int end = Math.min(start + blockSize - 1, totalPages);
+List<Integer> pages = IntStream.rangeClosed(start, end).boxed().toList();
+show("페이지 번호", pages);
+show("이전 블록 있음", start > 1);
+show("다음 블록 있음", end < totalPages);
+--- for 문
+int start = (currentPage - 1) / blockSize * blockSize + 1;
+int end = Math.min(start + blockSize - 1, totalPages);
+List<Integer> pages = new ArrayList<>();
+for (int p = start; p <= end; p++) {
+    pages.add(p);
+}
+show("페이지 번호", pages);
+show("이전 블록 있음", start > 1);
+show("다음 블록 있음", end < totalPages);
+### 목록 화면 행 번호를 전체 건수부터 거꾸로 붙이기(최신 줄이 큰 번호)
+> 게시판처럼 첫 줄이 가장 큰 번호가 되게 합니다. 번호는 「전체 건수 - 앞 페이지까지의 건수 - 줄 위치」 입니다.
+--- 준비 결재
+record Numbered(int no, String docNo, String title) {}
+int page = 2;
+int pageSize = 3;
+--- 람다
+int total = approvals.size();
+int offset = (page - 1) * pageSize;
+List<Approval> rows = approvals.stream().skip(offset).limit(pageSize).toList();
+List<Numbered> result = IntStream.range(0, rows.size())
+        .mapToObj(i -> new Numbered(total - offset - i, rows.get(i).docNo(), rows.get(i).title()))
+        .toList();
+show(result);
+--- for 문
+int total = approvals.size();
+int offset = (page - 1) * pageSize;
+List<Numbered> result = new ArrayList<>();
+for (int i = offset; i < Math.min(offset + pageSize, total); i++) {
+    result.add(new Numbered(total - i, approvals.get(i).docNo(), approvals.get(i).title()));
+}
+show(result);
+### 목록을 왼쪽 · 오른쪽 2열로 나눠 놓기(인쇄 2단)
+> 앞 절반은 왼쪽, 뒤 절반은 오른쪽에 놓습니다. 건수가 홀수면 마지막 줄의 오른쪽은 빈 문자열입니다.
+--- 준비 이슈
+record TwoColumn(String left, String right) {}
+--- 람다
+int half = (issues.size() + 1) / 2;
+List<TwoColumn> rows = IntStream.range(0, half)
+        .mapToObj(i -> new TwoColumn(issues.get(i).issueNo(),
+                half + i < issues.size() ? issues.get(half + i).issueNo() : ""))
+        .toList();
+show(rows);
+--- for 문
+int half = (issues.size() + 1) / 2;
+List<TwoColumn> rows = new ArrayList<>();
+for (int i = 0; i < half; i++) {
+    String right = half + i < issues.size() ? issues.get(half + i).issueNo() : "";
+    rows.add(new TwoColumn(issues.get(i).issueNo(), right));
+}
+show(rows);
+### 엑셀 첫 줄(헤더)과 나머지 데이터 줄 나누기
+> 첫 줄은 헤더로 따로 받고 skip(1) 로 둘째 줄부터 데이터로 받습니다. 시트가 비어 있으면 둘 다 빈 목록입니다.
+--- 준비
+List<List<String>> sheet = List.of(
+        List.of("품번", "품명", "수량"),
+        List.of("52910-P2000", "프런트 범퍼 브래킷", "120"),
+        List.of("86511-N9000", "프런트 범퍼 커버", "40"));
+--- 람다
+List<String> header = sheet.stream().findFirst().orElse(List.of());
+List<List<String>> dataRows = sheet.stream().skip(1).toList();
+show("헤더", header);
+show("데이터", dataRows);
+--- for 문
+List<String> header = sheet.isEmpty() ? List.of() : sheet.get(0);
+List<List<String>> dataRows = new ArrayList<>();
+for (int i = 1; i < sheet.size(); i++) {
+    dataRows.add(sheet.get(i));
+}
+show("헤더", header);
+show("데이터", dataRows);
+### 한 건 더 읽어서 다음 페이지가 있는지 알아내기(전체 건수 조회 없이)
+> 페이지 크기보다 한 건 더 읽어 그 한 건이 있으면 다음 페이지가 있는 것입니다. 화면에는 페이지 크기만큼만 내보냅니다. 「더 보기」 버튼에 씁니다.
+--- 준비 발주
+int offset = 3;
+int pageSize = 3;
+--- 람다
+List<PoLine> fetched = poLines.stream().skip(offset).limit(pageSize + 1).toList();
+boolean hasNext = fetched.size() > pageSize;
+List<PoLine> rows = fetched.stream().limit(pageSize).toList();
+show("다음 페이지 있음", hasNext);
+show(rows);
+--- for 문
+List<PoLine> rows = new ArrayList<>();
+boolean hasNext = false;
+for (int i = offset; i < poLines.size(); i++) {
+    if (rows.size() == pageSize) {
+        hasNext = true;
+        break;
+    }
+    rows.add(poLines.get(i));
+}
+show("다음 페이지 있음", hasNext);
+show(rows);
+### 재고 금액이 큰 순으로 상위 30% 부품만 뽑기
+> 건수가 아니라 비율로 자릅니다. 전체 건수 × 30% 를 올림해 몇 건인지 구한 뒤 limit 에 넣습니다.
+--- 준비 부품
+int percent = 30;
+--- 람다
+int topCount = (int) Math.ceil(parts.size() * percent / 100.0);
+List<Part> result = parts.stream()
+        .sorted(Comparator.comparing((Part p) -> p.unitPrice().multiply(BigDecimal.valueOf(p.qty()))).reversed())
+        .limit(topCount)
+        .toList();
+show(result);
+--- for 문
+int topCount = (int) Math.ceil(parts.size() * percent / 100.0);
+List<Part> sorted = new ArrayList<>(parts);
+sorted.sort(Comparator.comparing((Part p) -> p.unitPrice().multiply(BigDecimal.valueOf(p.qty()))).reversed());
+List<Part> result = new ArrayList<>();
+for (Part p : sorted) {
+    if (result.size() == topCount) {
+        break;
+    }
+    result.add(p);
+}
+show(result);
+### 바로 앞 단계와 비교해 계획일 간격(일수) 붙이기
+> 앞 줄 값이 필요할 때는 인덱스로 돌며 i - 1 번째를 봅니다. 첫 줄은 앞 줄이 없어 null 입니다.
+--- 준비 일정
+record Gap(String stage, LocalDate planDate, Long daysFromPrev) {}
+String projectCd = "PJ-NX4";
+--- 람다
+List<Milestone> stages = milestones.stream().filter(m -> m.projectCd().equals(projectCd)).toList();
+List<Gap> result = IntStream.range(0, stages.size())
+        .mapToObj(i -> new Gap(stages.get(i).stage(), stages.get(i).planDate(),
+                i == 0 ? null : ChronoUnit.DAYS.between(stages.get(i - 1).planDate(), stages.get(i).planDate())))
+        .toList();
+show(result);
+--- for 문
+List<Gap> result = new ArrayList<>();
+LocalDate prev = null;
+for (Milestone m : milestones) {
+    if (!m.projectCd().equals(projectCd)) {
+        continue;
+    }
+    result.add(new Gap(m.stage(), m.planDate(), prev == null ? null : ChronoUnit.DAYS.between(prev, m.planDate())));
+    prev = m.planDate();
+}
+show(result);
 
 ## 함수 · Comparator 조합
 ### 부품 → 협력사 코드 → 협력사명 함수 이어 붙이기(andThen)
@@ -5829,6 +9007,261 @@ for (Issue i : sorted) {
     result.add(i.severity() + " " + i.issueNo() + " " + i.title());
 }
 show(result);
+### 빈 품번이 아닌 것만 남기기(Predicate.not 으로 메서드 참조 뒤집기)
+> s -> !s.isBlank() 대신 Predicate.not(String::isBlank) 로 메서드 참조를 뒤집어 씁니다.
+--- 준비 그리드 저장
+--- 람다
+List<String> partNos = gridRows.stream()
+        .map(GridRow::partNo)
+        .filter(Predicate.not(String::isBlank))
+        .toList();
+show(partNos);
+--- for 문
+List<String> partNos = new ArrayList<>();
+for (GridRow r : gridRows) {
+    if (!r.partNo().isBlank()) {
+        partNos.add(r.partNo());
+    }
+}
+show(partNos);
+### 알림 조건 여러 개 중 하나라도 맞는 미해결 이슈 찾기(Predicate 를 or 로 잇기)
+> 조건을 목록에 담아 두고 reduce 로 or 를 이어 하나로 만듭니다. 조건을 더하거나 뺄 때 목록만 고칩니다.
+--- 준비 이슈
+List<Predicate<Issue>> alertRules = List.of(
+        i -> i.severity().equals("CRITICAL"),
+        i -> i.dueOn().isBefore(today),
+        i -> i.severity().equals("HIGH") && i.status().equals("OPEN"));
+--- 람다
+Predicate<Issue> anyRule = alertRules.stream().reduce(i -> false, Predicate::or);
+List<Issue> result = issues.stream()
+        .filter(i -> !i.status().equals("CLOSED"))
+        .filter(anyRule)
+        .toList();
+show(result);
+--- for 문
+List<Issue> result = new ArrayList<>();
+for (Issue i : issues) {
+    if (i.status().equals("CLOSED")) {
+        continue;
+    }
+    for (Predicate<Issue> rule : alertRules) {
+        if (rule.test(i)) {
+            result.add(i);
+            break;
+        }
+    }
+}
+show(result);
+### 칼럼 이름 → 값을 꺼내는 함수 Map 으로 선택한 칼럼만 내보내기
+> 엑셀 다운로드에서 사용자가 고른 칼럼만 내보낼 때 씁니다. 칼럼마다 값을 꺼내는 함수를 Map 에 등록해 두고, 고른 이름으로 꺼내 씁니다.
+--- 준비 부품
+Map<String, Function<Part, Object>> columns = new LinkedHashMap<>();
+columns.put("품번", Part::partNo);
+columns.put("품명", Part::partName);
+columns.put("차종", Part::carType);
+columns.put("수량", Part::qty);
+columns.put("단가", Part::unitPrice);
+List<String> selected = List.of("품번", "수량", "단가");
+--- 람다
+List<Map<String, Object>> rows = parts.stream()
+        .map(p -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            selected.forEach(name -> row.put(name, columns.get(name).apply(p)));
+            return row;
+        })
+        .toList();
+show(rows);
+--- for 문
+List<Map<String, Object>> rows = new ArrayList<>();
+for (Part p : parts) {
+    Map<String, Object> row = new LinkedHashMap<>();
+    for (String name : selected) {
+        row.put(name, columns.get(name).apply(p));
+    }
+    rows.add(row);
+}
+show(rows);
+### 같은 품번 견적 중 단가가 가장 싼 줄 남기기(BinaryOperator.minBy)
+> toMap 의 합치는 함수에 BinaryOperator.minBy 를 주면 키가 겹칠 때 더 작은 쪽을 남깁니다. 비싼 쪽은 maxBy 입니다.
+--- 준비
+record Quote(String partNo, String vendorCd, BigDecimal unitPrice) {}
+List<Quote> quotes = List.of(
+        new Quote("52910-P2000", "V1001", new BigDecimal("3250")),
+        new Quote("52910-P2000", "V1005", new BigDecimal("3180")),
+        new Quote("86511-N9000", "V1002", new BigDecimal("48500")),
+        new Quote("86511-N9000", "V1006", new BigDecimal("49900")),
+        new Quote("97133-L1000", "V1002", new BigDecimal("6200")));
+--- 람다
+Map<String, Quote> cheapest = quotes.stream()
+        .collect(Collectors.toMap(Quote::partNo, q -> q,
+                BinaryOperator.minBy(Comparator.comparing(Quote::unitPrice)), LinkedHashMap::new));
+show(new ArrayList<>(cheapest.values()));
+--- for 문
+Map<String, Quote> cheapest = new LinkedHashMap<>();
+for (Quote q : quotes) {
+    Quote current = cheapest.get(q.partNo());
+    if (current == null || q.unitPrice().compareTo(current.unitPrice()) < 0) {
+        cheapest.put(q.partNo(), q);
+    }
+}
+show(new ArrayList<>(cheapest.values()));
+### 입력값 다듬기 단계를 목록에 두고 차례로 적용하기(andThen 으로 잇기)
+> 공백 정리 → 대문자 → 공백 지우기 → 하이픈 넣기처럼 순서가 있는 처리를 목록에 담고 하나의 함수로 이어 붙입니다. 단계를 더하거나 순서를 바꿀 때 목록만 고칩니다.
+--- 준비
+List<UnaryOperator<String>> steps = List.of(
+        String::strip,
+        s -> s.toUpperCase(Locale.ROOT),
+        s -> s.replace(" ", ""),
+        s -> s.contains("-") || s.length() != 10 ? s : s.substring(0, 5) + "-" + s.substring(5));
+List<String> inputs = List.of(" 52910 p2000 ", "86511-n9000", "91200L1010");
+--- 람다
+Function<String, String> clean = steps.stream()
+        .map(step -> (Function<String, String>) step)
+        .reduce(Function.identity(), Function::andThen);
+List<String> result = inputs.stream().map(clean).toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (String input : inputs) {
+    String value = input;
+    for (UnaryOperator<String> step : steps) {
+        value = step.apply(value);
+    }
+    result.add(value);
+}
+show(result);
+### 밸리데이션 규칙(조건 + 에러 메시지)을 목록에 두고 그리드 줄 확인하기
+> 규칙마다 「틀린 조건」 과 에러 메시지를 한 쌍으로 등록해 두고, 줄마다 모든 규칙을 돌려 걸린 메시지를 행 번호와 함께 모읍니다. 삭제(D) 줄과 안 바뀐 줄은 확인하지 않습니다.
+--- 준비 그리드 저장
+record Rule(Predicate<GridRow> broken, String message) {}
+List<Rule> rules = List.of(
+        new Rule(r -> r.partNo() == null || r.partNo().isBlank(), "품번을 입력하세요"),
+        new Rule(r -> r.partName() == null || r.partName().isBlank(), "품명을 입력하세요"),
+        new Rule(r -> r.qty() == null || r.qty() <= 0, "수량은 1 이상이어야 합니다"));
+--- 람다
+List<String> errors = IntStream.range(0, gridRows.size())
+        .filter(i -> !gridRows.get(i).rowState().equals("D") && !gridRows.get(i).rowState().isEmpty())
+        .boxed()
+        .flatMap(i -> rules.stream()
+                .filter(rule -> rule.broken().test(gridRows.get(i)))
+                .map(rule -> (i + 1) + "행: " + rule.message()))
+        .toList();
+show(errors);
+--- for 문
+List<String> errors = new ArrayList<>();
+for (int i = 0; i < gridRows.size(); i++) {
+    GridRow row = gridRows.get(i);
+    if (row.rowState().equals("D") || row.rowState().isEmpty()) {
+        continue;
+    }
+    for (Rule rule : rules) {
+        if (rule.broken().test(row)) {
+            errors.add((i + 1) + "행: " + rule.message());
+        }
+    }
+}
+show(errors);
+### 정렬 조건 여러 개(칼럼 · 방향)를 차례로 이어 Comparator 만들기
+> 화면에서 「차종 오름차순, 수량 내림차순」 처럼 정렬 조건을 여러 개 받을 때 씁니다. 칼럼별 Comparator 를 Map 에 등록해 두고 받은 순서대로 thenComparing 으로 잇습니다. 모르는 칼럼은 건너뜁니다.
+--- 준비 부품
+record SortKey(String column, boolean descending) {}
+Map<String, Comparator<Part>> byColumn = Map.of(
+        "carType", Comparator.comparing(Part::carType),
+        "qty", Comparator.comparingInt(Part::qty),
+        "unitPrice", Comparator.comparing(Part::unitPrice),
+        "partNo", Comparator.comparing(Part::partNo));
+List<SortKey> sortKeys = List.of(new SortKey("carType", false), new SortKey("qty", true), new SortKey("color", false));
+--- 람다
+Comparator<Part> comparator = sortKeys.stream()
+        .filter(k -> byColumn.containsKey(k.column()))
+        .map(k -> k.descending() ? byColumn.get(k.column()).reversed() : byColumn.get(k.column()))
+        .reduce((a, b) -> a.thenComparing(b))
+        .orElse(Comparator.comparing(Part::partNo));
+List<Part> result = parts.stream().sorted(comparator).toList();
+show(result);
+--- for 문
+Comparator<Part> comparator = null;
+for (SortKey k : sortKeys) {
+    Comparator<Part> c = byColumn.get(k.column());
+    if (c == null) {
+        continue;
+    }
+    if (k.descending()) {
+        c = c.reversed();
+    }
+    comparator = comparator == null ? c : comparator.thenComparing(c);
+}
+if (comparator == null) {
+    comparator = Comparator.comparing(Part::partNo);
+}
+List<Part> result = new ArrayList<>(parts);
+result.sort(comparator);
+show(result);
+### 기준 값을 받아 조건(Predicate)을 만들어 주는 함수
+> 「차종이 무엇인」 · 「수량이 얼마 이상인」 처럼 값만 다른 조건을 함수로 찍어 냅니다. 만든 조건은 and · or 로 이어 씁니다.
+--- 준비 부품
+Function<String, Predicate<Part>> carTypeIs = carType -> p -> p.carType().equals(carType);
+Function<Integer, Predicate<Part>> qtyAtLeast = min -> p -> p.qty() >= min;
+--- 람다
+List<Part> result = parts.stream()
+        .filter(carTypeIs.apply("CN7").and(qtyAtLeast.apply(40)))
+        .toList();
+show(result);
+--- for 문
+Predicate<Part> condition = carTypeIs.apply("CN7").and(qtyAtLeast.apply(40));
+List<Part> result = new ArrayList<>();
+for (Part p : parts) {
+    if (condition.test(p)) {
+        result.add(p);
+    }
+}
+show(result);
+### 합계 낼 필드를 파라미터로 넘겨 같은 코드로 합계 내기(ToIntFunction)
+> 발주 수량 · 입고 수량 · 미입고 수량처럼 필드만 다른 합계를 코드 하나로 냅니다. 합계 낼 필드는 fields 에 더합니다.
+--- 준비 발주
+Map<String, ToIntFunction<PoLine>> fields = new LinkedHashMap<>();
+fields.put("발주 수량", PoLine::orderQty);
+fields.put("입고 수량", PoLine::receivedQty);
+fields.put("미입고 수량", l -> l.orderQty() - l.receivedQty());
+--- 람다
+Map<String, Integer> totals = new LinkedHashMap<>();
+fields.forEach((name, field) -> totals.put(name, poLines.stream().mapToInt(field).sum()));
+show(totals);
+--- for 문
+Map<String, Integer> totals = new LinkedHashMap<>();
+for (Map.Entry<String, ToIntFunction<PoLine>> e : fields.entrySet()) {
+    int sum = 0;
+    for (PoLine l : poLines) {
+        sum += e.getValue().applyAsInt(l);
+    }
+    totals.put(e.getKey(), sum);
+}
+show(totals);
+### 자주 쓰는 Collector 를 변수로 두고 다시 쓰기(BigDecimal 합계)
+> 금액 합계 Collector 를 한 번 만들어 두면 전체 합계에도, 협력사별 · 발주번호별 그룹 합계에도 그대로 씁니다.
+--- 준비 발주
+Collector<PoLine, ?, BigDecimal> sumAmount = Collectors.reducing(BigDecimal.ZERO, PoLine::amount, BigDecimal::add);
+--- 람다
+BigDecimal total = poLines.stream().collect(sumAmount);
+Map<String, BigDecimal> byVendor = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::vendorCd, TreeMap::new, sumAmount));
+Map<String, BigDecimal> byPo = poLines.stream()
+        .collect(Collectors.groupingBy(PoLine::poNo, TreeMap::new, sumAmount));
+show("전체", total);
+show("협력사별", byVendor);
+show("발주번호별", byPo);
+--- for 문
+BigDecimal total = BigDecimal.ZERO;
+Map<String, BigDecimal> byVendor = new TreeMap<>();
+Map<String, BigDecimal> byPo = new TreeMap<>();
+for (PoLine l : poLines) {
+    total = total.add(l.amount());
+    byVendor.merge(l.vendorCd(), l.amount(), BigDecimal::add);
+    byPo.merge(l.poNo(), l.amount(), BigDecimal::add);
+}
+show("전체", total);
+show("협력사별", byVendor);
+show("발주번호별", byPo);
 
 ## 자주 하는 실수
 ### 실수: 스트림 안에서 바깥 목록에 add — 고가 부품은 collect 로 모으기
@@ -6068,3 +9501,1133 @@ for (Part p : parts) {
     }
 }
 show("NX4 수량 합계", total);
+### 실수: Arrays.asList · List.of 로 만든 목록에 add — new ArrayList 로 감싸서 넣기
+> Arrays.asList 와 List.of 는 크기를 바꿀 수 없어 add · remove 에서 UnsupportedOperationException 이 납니다. 바꿀 목록은 ArrayList 로 만듭니다.
+--- 준비
+String newCarType = "LX2";
+--- 람다
+// 틀림: List<String> carTypes = Arrays.asList("NX4", "CN7", "DN8"); carTypes.add(newCarType);  → UnsupportedOperationException
+List<String> carTypes = Stream.of("NX4", "CN7", "DN8").collect(Collectors.toCollection(ArrayList::new));
+carTypes.add(newCarType);
+show(carTypes);
+--- for 문
+List<String> carTypes = new ArrayList<>(Arrays.asList("NX4", "CN7", "DN8"));
+carTypes.add(newCarType);
+show(carTypes);
+### 실수: stream().sorted() 만 부르고 원본이 정렬됐다고 여기기 — 결과를 받아서 쓰기
+> Stream 은 원본 목록을 바꾸지 않습니다. 정렬한 결과를 변수로 받아야 합니다. 원본 자체를 정렬하려면 바꿀 수 있는 목록에 sort 를 부릅니다.
+--- 준비 기본
+--- 람다
+// 틀림: numbers.stream().sorted(); show(numbers);  → 원본은 3, 8, 1 … 그대로
+List<Integer> sorted = numbers.stream().sorted().toList();
+show("원본", numbers);
+show("정렬한 결과", sorted);
+--- for 문
+List<Integer> sorted = new ArrayList<>(numbers);
+Collections.sort(sorted);
+show("원본", numbers);
+show("정렬한 결과", sorted);
+### 실수: 문자열을 == 로 비교하기 — 화면 · DB 에서 받은 값은 equals 로
+> == 는 같은 객체인지를 봅니다. 화면이나 DB 에서 받은 문자열은 내용이 같아도 다른 객체라 == 로는 한 건도 안 걸립니다.
+--- 준비 부품
+String carType = new String("NX4");
+--- 람다
+// 틀림: .filter(p -> p.carType() == carType)  → 내용이 같아도 0건
+long count = parts.stream()
+        .filter(p -> p.carType().equals(carType))
+        .count();
+show("NX4 부품 수", count);
+--- for 문
+int count = 0;
+for (Part p : parts) {
+    if (p.carType().equals(carType)) {
+        count++;
+    }
+}
+show("NX4 부품 수", count);
+### 실수: orElse 안에 조회 · 채번을 넣기 — 값이 있어도 실행되므로 orElseGet 으로
+> orElse(값) 의 괄호 안은 Optional 에 값이 있어도 먼저 실행됩니다. 조회 · 채번처럼 값이 없을 때만 해야 하는 일은 orElseGet 에 넣습니다. 조회 횟수가 0 으로 나옵니다.
+--- 준비 협력사
+List<String> calls = new ArrayList<>();
+Supplier<String> loadDefault = () -> {
+    calls.add("기본 협력사 조회");
+    return "기본 협력사";
+};
+--- 람다
+// 틀림: .orElse(loadDefault.get())  → 협력사를 찾았는데도 조회가 한 번 실행됨
+String name = vendors.stream()
+        .filter(v -> v.vendorCd().equals("V1001"))
+        .map(Vendor::vendorNm)
+        .findFirst()
+        .orElseGet(loadDefault);
+show("협력사명", name);
+show("기본값 조회 횟수", calls.size());
+--- for 문
+String name = null;
+for (Vendor v : vendors) {
+    if (v.vendorCd().equals("V1001")) {
+        name = v.vendorNm();
+        break;
+    }
+}
+if (name == null) {
+    name = loadDefault.get();
+}
+show("협력사명", name);
+show("기본값 조회 횟수", calls.size());
+### 실수: 입고율을 int 끼리 먼저 나누기 — 소수가 버려져 0 이 되므로 100 을 먼저 곱하기
+> int ÷ int 는 소수를 버립니다. 120 / 150 은 0 이라 뒤에 100 을 곱해도 0% 입니다. 100 을 먼저 곱한 뒤 나눕니다.
+--- 준비 발주
+--- 람다
+// 틀림: l.receivedQty() / l.orderQty() * 100  → 120 / 150 = 0 이라 0%
+Map<String, Integer> rates = poLines.stream()
+        .collect(Collectors.toMap(l -> l.poNo() + "-" + l.lineNo(),
+                l -> l.receivedQty() * 100 / l.orderQty(),
+                (a, b) -> a, LinkedHashMap::new));
+show(rates);
+--- for 문
+Map<String, Integer> rates = new LinkedHashMap<>();
+for (PoLine l : poLines) {
+    rates.put(l.poNo() + "-" + l.lineNo(), l.receivedQty() * 100 / l.orderQty());
+}
+show(rates);
+### 실수: new BigDecimal(0.1) 처럼 double 로 BigDecimal 만들기 — 문자열로 만들기
+> new BigDecimal(0.1) 은 0.1000000000000000055… 가 되어 합계가 어긋납니다. 문자열(new BigDecimal("0.1"))이나 BigDecimal.valueOf(0.1) 로 만듭니다.
+--- 준비
+List<String> rates = List.of("0.1", "0.2", "0.7");
+--- 람다
+// 틀림: new BigDecimal(0.1).add(new BigDecimal(0.2))  → 0.3000000000000000166…
+BigDecimal total = rates.stream()
+        .map(BigDecimal::new)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+show("비율 합계", total);
+show("합계가 1 인지", total.compareTo(BigDecimal.ONE) == 0);
+--- for 문
+BigDecimal total = BigDecimal.ZERO;
+for (String rate : rates) {
+    total = total.add(new BigDecimal(rate));
+}
+show("비율 합계", total);
+show("합계가 1 인지", total.compareTo(BigDecimal.ONE) == 0);
+### 실수: 정렬하기 전에 limit — 단가 상위 3개가 아니라 앞 3줄이 나옴
+> limit(3) 을 먼저 쓰면 앞 3줄만 남긴 뒤 그 안에서 정렬합니다. 정렬을 먼저 하고 limit 을 뒤에 둡니다.
+--- 준비 부품
+--- 람다
+// 틀림: parts.stream().limit(3).sorted(...)  → 앞 3줄만 정렬
+List<String> top3 = parts.stream()
+        .sorted(Comparator.comparing(Part::unitPrice).reversed())
+        .limit(3)
+        .map(Part::partName)
+        .toList();
+show(top3);
+--- for 문
+List<Part> sorted = new ArrayList<>(parts);
+sorted.sort(Comparator.comparing(Part::unitPrice).reversed());
+List<String> top3 = new ArrayList<>();
+for (Part p : sorted) {
+    if (top3.size() == 3) {
+        break;
+    }
+    top3.add(p.partName());
+}
+show(top3);
+### 실수: List.of · Set.of 에 contains(null) — 상태가 null 인 줄에서 NPE
+> List.of · Set.of 로 만든 목록은 contains(null) 에서 NullPointerException 이 납니다. 값이 null 일 수 있으면 null 확인을 먼저 하거나 new HashSet<>(...) 으로 만듭니다.
+--- 준비
+Set<String> closable = Set.of("APPROVED", "REJECTED");
+List<String> statuses = Arrays.asList("APPROVED", null, "DRAFT", "REJECTED");
+--- 람다
+// 틀림: statuses.stream().filter(closable::contains)  → null 에서 NullPointerException
+List<String> result = statuses.stream()
+        .filter(s -> s != null && closable.contains(s))
+        .toList();
+show(result);
+--- for 문
+List<String> result = new ArrayList<>();
+for (String s : statuses) {
+    if (s != null && closable.contains(s)) {
+        result.add(s);
+    }
+}
+show(result);
+### 실수: 기간 조건을 isAfter · isBefore 만으로 — 시작일 · 종료일 당일이 빠짐
+> isAfter(시작일) 은 시작일 당일을 빼고, isBefore(종료일) 은 종료일 당일을 뺍니다. 당일을 넣으려면 !isBefore(시작일) && !isAfter(종료일) 로 씁니다.
+--- 준비 발주
+LocalDate fromDate = LocalDate.of(2026, 11, 2);
+LocalDate toDate = LocalDate.of(2026, 11, 10);
+--- 람다
+// 틀림: l.poDate().isAfter(fromDate) && l.poDate().isBefore(toDate)  → 11월 2일 · 10일 발주가 빠짐
+List<PoLine> result = poLines.stream()
+        .filter(l -> !l.poDate().isBefore(fromDate) && !l.poDate().isAfter(toDate))
+        .toList();
+show(result);
+--- for 문
+List<PoLine> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    if (!l.poDate().isBefore(fromDate) && !l.poDate().isAfter(toDate)) {
+        result.add(l);
+    }
+}
+show(result);
+### 실수: 짧은 문자열에 substring(0, 5) — 길이를 넘지 않게 Math.min 으로
+> 끝 위치가 문자열 길이보다 크면 StringIndexOutOfBoundsException 이 납니다. 끝 위치를 Math.min(5, 길이) 로 눌러 줍니다.
+--- 준비
+List<String> inputNos = List.of("52910-P2000", "5291", "", "86511N9000");
+--- 람다
+// 틀림: no.substring(0, 5)  → 「5291」 에서 StringIndexOutOfBoundsException
+List<String> heads = inputNos.stream()
+        .map(no -> no.substring(0, Math.min(5, no.length())))
+        .toList();
+show(heads);
+--- for 문
+List<String> heads = new ArrayList<>();
+for (String no : inputNos) {
+    heads.add(no.substring(0, Math.min(5, no.length())));
+}
+show(heads);
+### 실수: groupingBy 결과가 입력 순서대로 나올 거라 여기기 — LinkedHashMap · TreeMap 지정
+> groupingBy 는 기본이 HashMap 이라 키 순서가 정해져 있지 않습니다. 처음 나온 순서는 LinkedHashMap::new, 키 순서는 TreeMap::new 를 둘째 파라미터로 줍니다.
+--- 준비 이슈
+--- 람다
+// 틀림: Collectors.groupingBy(Issue::severity, Collectors.counting())  → 키 순서가 정해져 있지 않음
+Map<String, Long> result = issues.stream()
+        .collect(Collectors.groupingBy(Issue::severity, LinkedHashMap::new, Collectors.counting()));
+show(result);
+--- for 문
+Map<String, Long> result = new LinkedHashMap<>();
+for (Issue i : issues) {
+    result.merge(i.severity(), 1L, Long::sum);
+}
+show(result);
+### 실수: 수량 × 단가를 int 로 곱하기 — 21억을 넘으면 틀린 값이 되므로 long 으로
+> int 는 약 21억까지만 담습니다. 12000 × 215000 은 25억이라 넘쳐서 엉뚱한 값이 됩니다. 곱하기 전에 한쪽을 long 으로 바꿉니다.
+--- 준비
+record Lot(String partNo, int qty, int unitPrice) {}
+List<Lot> lots = List.of(new Lot("56300-P2010", 12000, 215000), new Lot("91200-L1010", 8000, 126000));
+--- 람다
+// 틀림: lots.stream().mapToInt(l -> l.qty() * l.unitPrice()).sum()  → 넘쳐서 엉뚱한 값
+long total = lots.stream()
+        .mapToLong(l -> (long) l.qty() * l.unitPrice())
+        .sum();
+show("금액 합계", total);
+--- for 문
+long total = 0;
+for (Lot l : lots) {
+    total += (long) l.qty() * l.unitPrice();
+}
+show("금액 합계", total);
+## 서비스에서 자주 쓰는 처리
+### 조회한 발주 줄을 화면 응답 모델 목록으로 옮기기
+> 조회 모델을 그대로 내보내지 않고 화면에 필요한 필드만 가진 응답 모델로 옮깁니다. 날짜는 문자열로, 미입고 수량과 입고 완료 여부는 계산해서 담습니다.
+--- 준비 발주
+record PoLineResponse(String poNo, int lineNo, String partNo, String dueDate, int remainQty, boolean closed) {}
+DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy.MM.dd");
+--- 람다
+List<PoLineResponse> result = poLines.stream()
+        .map(l -> new PoLineResponse(l.poNo(), l.lineNo(), l.partNo(), l.dueDate().format(fmt),
+                l.orderQty() - l.receivedQty(), l.receivedQty() >= l.orderQty()))
+        .toList();
+show(result);
+--- for 문
+List<PoLineResponse> result = new ArrayList<>();
+for (PoLine l : poLines) {
+    result.add(new PoLineResponse(l.poNo(), l.lineNo(), l.partNo(), l.dueDate().format(fmt),
+            l.orderQty() - l.receivedQty(), l.receivedQty() >= l.orderQty()));
+}
+show(result);
+### 부품 응답에 차종 · 사용 여부 두 코드의 이름 붙이기(공통코드는 한 번만 Map 으로)
+> 공통코드 전체를 「그룹/코드」 → 이름 Map 하나로 만들어 두면 코드 필드가 여러 개여도 같은 Map 에서 찾습니다. 공통코드에 없는 값은 코드 그대로 보입니다.
+--- 준비 부품, 공통코드
+record PartResponse(String partNo, String partName, String carTypeNm, String useYnNm) {}
+--- 람다
+Map<String, String> nameByKey = codes.stream()
+        .collect(Collectors.toMap(c -> c.groupCd() + "/" + c.code(), CommonCode::codeNm));
+List<PartResponse> result = parts.stream()
+        .map(p -> new PartResponse(p.partNo(), p.partName(),
+                nameByKey.getOrDefault("CAR_TYPE/" + p.carType(), p.carType()),
+                nameByKey.getOrDefault("USE_YN/" + p.useYn(), p.useYn())))
+        .toList();
+show(result);
+--- for 문
+Map<String, String> nameByKey = new HashMap<>();
+for (CommonCode c : codes) {
+    nameByKey.put(c.groupCd() + "/" + c.code(), c.codeNm());
+}
+List<PartResponse> result = new ArrayList<>();
+for (Part p : parts) {
+    String carTypeNm = nameByKey.getOrDefault("CAR_TYPE/" + p.carType(), p.carType());
+    String useYnNm = nameByKey.getOrDefault("USE_YN/" + p.useYn(), p.useYn());
+    result.add(new PartResponse(p.partNo(), p.partName(), carTypeNm, useYnNm));
+}
+show(result);
+### 공통코드 한 그룹을 사용 중인 것만 정렬 순서대로 콤보 항목으로 만들기
+> 그룹 코드로 거르고, 미사용 코드는 빼고, sortOrder 순으로 정렬해 value · label 로 옮깁니다. 그룹은 groupCd 를 바꿉니다.
+--- 준비 공통코드
+record Option(String value, String label) {}
+String groupCd = "CAR_TYPE";
+--- 람다
+List<Option> options = codes.stream()
+        .filter(c -> c.groupCd().equals(groupCd) && c.useYn().equals("Y"))
+        .sorted(Comparator.comparingInt(CommonCode::sortOrder))
+        .map(c -> new Option(c.code(), c.codeNm()))
+        .toList();
+show(options);
+--- for 문
+List<CommonCode> filtered = new ArrayList<>();
+for (CommonCode c : codes) {
+    if (c.groupCd().equals(groupCd) && c.useYn().equals("Y")) {
+        filtered.add(c);
+    }
+}
+filtered.sort(Comparator.comparingInt(CommonCode::sortOrder));
+List<Option> options = new ArrayList<>();
+for (CommonCode c : filtered) {
+    options.add(new Option(c.code(), c.codeNm()));
+}
+show(options);
+### 빈 검색 조건은 빼고 조회 파라미터 Map 만들기
+> 화면에서 넘어온 값 중 null 과 빈 문자열 · 공백뿐인 값은 버리고 채워진 조건만 Mapper 에 넘깁니다. 숫자 같은 다른 타입은 그대로 둡니다.
+--- 준비
+Map<String, Object> form = new LinkedHashMap<>();
+form.put("carType", "NX4");
+form.put("vendorCd", "");
+form.put("keyword", "  ");
+form.put("useYn", null);
+form.put("minQty", 50);
+--- 람다
+Map<String, Object> params = form.entrySet().stream()
+        .filter(e -> e.getValue() != null)
+        .filter(e -> !(e.getValue() instanceof String s) || !s.isBlank())
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new));
+show(params);
+--- for 문
+Map<String, Object> params = new LinkedHashMap<>();
+for (Map.Entry<String, Object> e : form.entrySet()) {
+    Object value = e.getValue();
+    if (value == null || (value instanceof String s && s.isBlank())) {
+        continue;
+    }
+    params.put(e.getKey(), value);
+}
+show(params);
+### 저장할 줄이 하나도 없으면 「변경된 내용이 없습니다」 로 끝내기
+> 그리드 줄 중 등록 · 수정 · 삭제 상태인 줄이 하나도 없으면 저장을 건너뜁니다. 지금 데이터는 바뀐 줄이 있어 저장으로 넘어갑니다.
+--- 준비 그리드 저장
+Set<String> changedStates = Set.of("C", "U", "D");
+--- 람다
+boolean nothingToSave = gridRows.stream()
+        .noneMatch(r -> changedStates.contains(r.rowState()));
+show(nothingToSave ? "변경된 내용이 없습니다" : "저장을 진행합니다");
+--- for 문
+boolean nothingToSave = true;
+for (GridRow r : gridRows) {
+    if (changedStates.contains(r.rowState())) {
+        nothingToSave = false;
+        break;
+    }
+}
+show(nothingToSave ? "변경된 내용이 없습니다" : "저장을 진행합니다");
+### 그리드 저장 줄을 삭제 → 수정 → 등록 순으로 처리하기
+> 같은 품번을 지우고 다시 넣는 줄이 섞여 있으면 등록을 먼저 할 때 키 중복 오류가 납니다. 삭제를 먼저, 등록을 마지막에 처리합니다. 품번이 빈 줄은 뺍니다.
+--- 준비 그리드 저장
+List<String> order = List.of("D", "U", "C");
+--- 람다
+List<String> processed = gridRows.stream()
+        .filter(r -> order.contains(r.rowState()) && !r.partNo().isBlank())
+        .sorted(Comparator.comparingInt(r -> order.indexOf(r.rowState())))
+        .map(r -> r.rowState() + " " + r.partNo())
+        .toList();
+show("처리 순서", processed);
+--- for 문
+List<String> processed = new ArrayList<>();
+for (String state : order) {
+    for (GridRow r : gridRows) {
+        if (r.rowState().equals(state) && !r.partNo().isBlank()) {
+            processed.add(r.rowState() + " " + r.partNo());
+        }
+    }
+}
+show("처리 순서", processed);
+### 그리드 저장 줄을 C · U · D 로 세어 저장 결과 메시지 만들기
+> 줄 상태별 건수를 세어 「등록 2건, 수정 2건, 삭제 1건」 문구를 만듭니다. 안 바뀐 줄(상태 없음)은 세지 않고, 없는 상태는 0건으로 나옵니다.
+--- 준비 그리드 저장
+--- 람다
+Map<String, Long> counts = gridRows.stream()
+        .filter(r -> !r.rowState().isEmpty())
+        .collect(Collectors.groupingBy(GridRow::rowState, Collectors.counting()));
+String message = "등록 " + counts.getOrDefault("C", 0L) + "건, 수정 " + counts.getOrDefault("U", 0L)
+        + "건, 삭제 " + counts.getOrDefault("D", 0L) + "건을 저장했습니다";
+show(message);
+--- for 문
+int inserted = 0;
+int updated = 0;
+int deleted = 0;
+for (GridRow r : gridRows) {
+    switch (r.rowState()) {
+        case "C" -> inserted++;
+        case "U" -> updated++;
+        case "D" -> deleted++;
+        default -> { }
+    }
+}
+show("등록 " + inserted + "건, 수정 " + updated + "건, 삭제 " + deleted + "건을 저장했습니다");
+### 등록(C)과 수정(U)의 필수 필드가 다를 때 줄마다 확인하기
+> 등록은 품번 · 품명 · 수량이 모두 있어야 하고, 수정은 수량만 있으면 됩니다. 줄 상태에 따라 확인할 조건과 에러 메시지를 고릅니다.
+--- 준비 그리드 저장
+Predicate<GridRow> insertOk = r -> !r.partNo().isBlank() && !r.partName().isBlank() && r.qty() != null;
+Predicate<GridRow> updateOk = r -> r.qty() != null;
+--- 람다
+List<String> errors = IntStream.range(0, gridRows.size())
+        .filter(i -> gridRows.get(i).rowState().equals("C") && !insertOk.test(gridRows.get(i))
+                || gridRows.get(i).rowState().equals("U") && !updateOk.test(gridRows.get(i)))
+        .mapToObj(i -> (i + 1) + "행: "
+                + (gridRows.get(i).rowState().equals("C") ? "품번 · 품명 · 수량을 입력하세요" : "수량을 입력하세요"))
+        .toList();
+show(errors);
+--- for 문
+List<String> errors = new ArrayList<>();
+for (int i = 0; i < gridRows.size(); i++) {
+    GridRow r = gridRows.get(i);
+    if (r.rowState().equals("C") && !insertOk.test(r)) {
+        errors.add((i + 1) + "행: 품번 · 품명 · 수량을 입력하세요");
+    } else if (r.rowState().equals("U") && !updateOk.test(r)) {
+        errors.add((i + 1) + "행: 수량을 입력하세요");
+    }
+}
+show(errors);
+### 수정 · 삭제할 줄의 품번이 실제로 등록돼 있는지 확인하기
+> 화면을 띄워 둔 사이 다른 사람이 지운 품번을 수정 · 삭제하려는 줄을 찾습니다. 등록된 품번을 Set 으로 만들어 두고 없는 줄만 에러 메시지로 바꿉니다.
+--- 준비 그리드 저장, 부품
+List<GridRow> saveRows = new ArrayList<>(gridRows);
+saveRows.add(new GridRow("U", "25380-P2000", "냉각 팬", 12, null));
+--- 람다
+Set<String> registered = parts.stream().map(Part::partNo).collect(Collectors.toSet());
+List<String> errors = saveRows.stream()
+        .filter(r -> r.rowState().equals("U") || r.rowState().equals("D"))
+        .filter(r -> !registered.contains(r.partNo()))
+        .map(r -> r.partNo() + ": 등록되지 않은 품번이라 " + (r.rowState().equals("U") ? "수정" : "삭제") + "할 수 없습니다")
+        .toList();
+show(errors);
+--- for 문
+Set<String> registered = new HashSet<>();
+for (Part p : parts) {
+    registered.add(p.partNo());
+}
+List<String> errors = new ArrayList<>();
+for (GridRow r : saveRows) {
+    boolean target = r.rowState().equals("U") || r.rowState().equals("D");
+    if (target && !registered.contains(r.partNo())) {
+        errors.add(r.partNo() + ": 등록되지 않은 품번이라 " + (r.rowState().equals("U") ? "수정" : "삭제") + "할 수 없습니다");
+    }
+}
+show(errors);
+### 새로 추가한 발주 줄에 기존 최대 줄 번호 다음부터 번호 붙이기
+> 그 발주의 가장 큰 줄 번호를 구해 그다음 번호부터 차례로 붙입니다. 줄이 하나도 없는 새 발주면 1 부터 시작합니다.
+--- 준비 발주
+record NewLine(String poNo, int lineNo, String partNo) {}
+String poNo = "PO-2026-0103";
+List<String> newPartNos = List.of("54651-N9100", "56300-P2010");
+--- 람다
+int maxLineNo = poLines.stream()
+        .filter(l -> l.poNo().equals(poNo))
+        .mapToInt(PoLine::lineNo)
+        .max()
+        .orElse(0);
+List<NewLine> result = IntStream.range(0, newPartNos.size())
+        .mapToObj(i -> new NewLine(poNo, maxLineNo + i + 1, newPartNos.get(i)))
+        .toList();
+show(result);
+--- for 문
+int lineNo = 0;
+for (PoLine l : poLines) {
+    if (l.poNo().equals(poNo) && l.lineNo() > lineNo) {
+        lineNo = l.lineNo();
+    }
+}
+List<NewLine> result = new ArrayList<>();
+for (String partNo : newPartNos) {
+    lineNo++;
+    result.add(new NewLine(poNo, lineNo, partNo));
+}
+show(result);
+### 헤더 금액과 줄 금액 합계가 다른 발주 찾기
+> 발주번호별 줄 금액 합계를 구해 헤더에 적힌 금액과 compareTo 로 비교합니다. 1097000.00 처럼 소수 자릿수만 다른 것은 같은 금액으로 봅니다.
+--- 준비 발주
+Map<String, BigDecimal> headerAmounts = new LinkedHashMap<>();
+headerAmounts.put("PO-2026-0101", new BigDecimal("1097000.00"));
+headerAmounts.put("PO-2026-0103", new BigDecimal("9000000"));
+headerAmounts.put("PO-2026-0105", new BigDecimal("4960000"));
+--- 람다
+Map<String, BigDecimal> lineTotals = poLines.stream()
+        .collect(Collectors.toMap(PoLine::poNo, PoLine::amount, BigDecimal::add));
+List<String> mismatched = headerAmounts.entrySet().stream()
+        .filter(e -> e.getValue().compareTo(lineTotals.getOrDefault(e.getKey(), BigDecimal.ZERO)) != 0)
+        .map(e -> e.getKey() + ": 헤더 " + e.getValue().toPlainString()
+                + " / 줄 합계 " + lineTotals.getOrDefault(e.getKey(), BigDecimal.ZERO).toPlainString())
+        .toList();
+show(mismatched);
+--- for 문
+Map<String, BigDecimal> lineTotals = new HashMap<>();
+for (PoLine l : poLines) {
+    lineTotals.merge(l.poNo(), l.amount(), BigDecimal::add);
+}
+List<String> mismatched = new ArrayList<>();
+for (Map.Entry<String, BigDecimal> e : headerAmounts.entrySet()) {
+    BigDecimal lineTotal = lineTotals.getOrDefault(e.getKey(), BigDecimal.ZERO);
+    if (e.getValue().compareTo(lineTotal) != 0) {
+        mismatched.add(e.getKey() + ": 헤더 " + e.getValue().toPlainString() + " / 줄 합계 " + lineTotal.toPlainString());
+    }
+}
+show(mismatched);
+### 엑셀 업로드 줄에서 품번 없는 줄을 빼고 품번을 공백 정리 · 대문자로 맞추기
+> 엑셀에는 빈 줄과 앞뒤 공백 · 소문자가 섞여 들어옵니다. 품번이 없는 줄은 버리고, 남은 줄은 품번과 품명을 다듬어 다시 담습니다.
+--- 준비 엑셀 업로드
+--- 람다
+List<ExcelRow> cleaned = excelRows.stream()
+        .filter(r -> r.partNo() != null && !r.partNo().isBlank())
+        .map(r -> new ExcelRow(r.rowNo(), r.partNo().strip().toUpperCase(Locale.ROOT), r.partName().strip(),
+                r.qty(), r.unitPrice(), r.dueDate()))
+        .toList();
+show(cleaned);
+--- for 문
+List<ExcelRow> cleaned = new ArrayList<>();
+for (ExcelRow r : excelRows) {
+    if (r.partNo() == null || r.partNo().isBlank()) {
+        continue;
+    }
+    String partNo = r.partNo().strip().toUpperCase(Locale.ROOT);
+    cleaned.add(new ExcelRow(r.rowNo(), partNo, r.partName().strip(), r.qty(), r.unitPrice(), r.dueDate()));
+}
+show(cleaned);
+### 엑셀 업로드 에러를 「5행: 수량은 숫자여야 합니다」 목록으로 만들기
+> 줄마다 확인할 것을 차례로 보고 걸린 메시지를 엑셀 행 번호와 함께 모읍니다. 한 줄에 에러가 여러 개면 모두 나옵니다. 품번 · 품명이 다 빈 줄은 건너뜁니다.
+--- 준비 엑셀 업로드
+Predicate<ExcelRow> blankRow = r -> (r.partNo() == null || r.partNo().isBlank())
+        && (r.partName() == null || r.partName().isBlank());
+--- 람다
+List<String> errors = excelRows.stream()
+        .filter(blankRow.negate())
+        .flatMap(r -> Stream.of(
+                        r.partNo() == null || r.partNo().isBlank() ? "품번을 입력하세요" : null,
+                        r.qty() == null || !r.qty().strip().matches("\\d+") ? "수량은 숫자여야 합니다" : null,
+                        r.unitPrice() == null || r.unitPrice().isBlank() ? "단가를 입력하세요" : null)
+                .filter(Objects::nonNull)
+                .map(message -> r.rowNo() + "행: " + message))
+        .toList();
+show(errors);
+--- for 문
+List<String> errors = new ArrayList<>();
+for (ExcelRow r : excelRows) {
+    if (blankRow.test(r)) {
+        continue;
+    }
+    if (r.partNo() == null || r.partNo().isBlank()) {
+        errors.add(r.rowNo() + "행: 품번을 입력하세요");
+    }
+    if (r.qty() == null || !r.qty().strip().matches("\\d+")) {
+        errors.add(r.rowNo() + "행: 수량은 숫자여야 합니다");
+    }
+    if (r.unitPrice() == null || r.unitPrice().isBlank()) {
+        errors.add(r.rowNo() + "행: 단가를 입력하세요");
+    }
+}
+show(errors);
+### 엑셀 업로드 줄을 정상 · 에러로 나눠 건수 요약하기(전체 · 성공 · 실패)
+> 정상 줄인지 보는 조건 하나로 줄을 둘로 나눕니다. 정상 줄만 저장하고, 화면에는 건수 요약과 실패한 행 번호를 보입니다.
+--- 준비 엑셀 업로드
+Predicate<ExcelRow> valid = r -> r.partNo() != null && !r.partNo().isBlank()
+        && r.qty() != null && r.qty().strip().matches("\\d+");
+--- 람다
+Map<Boolean, List<ExcelRow>> byValid = excelRows.stream()
+        .collect(Collectors.partitioningBy(valid));
+show("전체 " + excelRows.size() + "건, 성공 " + byValid.get(true).size() + "건, 실패 " + byValid.get(false).size() + "건");
+show("실패한 행", byValid.get(false).stream().map(ExcelRow::rowNo).toList());
+--- for 문
+List<ExcelRow> success = new ArrayList<>();
+List<Integer> failedRows = new ArrayList<>();
+for (ExcelRow r : excelRows) {
+    if (valid.test(r)) {
+        success.add(r);
+    } else {
+        failedRows.add(r.rowNo());
+    }
+}
+show("전체 " + excelRows.size() + "건, 성공 " + success.size() + "건, 실패 " + failedRows.size() + "건");
+show("실패한 행", failedRows);
+### 엑셀 업로드 줄을 이미 있는 품번은 수정, 없는 품번은 등록으로 나누기
+> 등록된 품번을 Set 으로 만들어 두고 엑셀 품번이 거기 있으면 UPDATE, 없으면 INSERT 대상으로 나눕니다. 같은 품번이 두 번 올라오면 한 번만 넣습니다.
+--- 준비 부품, 엑셀 업로드
+--- 람다
+Set<String> registered = parts.stream().map(Part::partNo).collect(Collectors.toSet());
+Map<String, List<String>> result = excelRows.stream()
+        .filter(r -> r.partNo() != null && !r.partNo().isBlank())
+        .map(r -> r.partNo().strip().toUpperCase(Locale.ROOT))
+        .distinct()
+        .collect(Collectors.groupingBy(no -> registered.contains(no) ? "수정(UPDATE)" : "등록(INSERT)",
+                TreeMap::new, Collectors.toList()));
+show(result);
+--- for 문
+Set<String> registered = new HashSet<>();
+for (Part p : parts) {
+    registered.add(p.partNo());
+}
+Map<String, List<String>> result = new TreeMap<>();
+Set<String> seen = new HashSet<>();
+for (ExcelRow r : excelRows) {
+    if (r.partNo() == null || r.partNo().isBlank()) {
+        continue;
+    }
+    String no = r.partNo().strip().toUpperCase(Locale.ROOT);
+    if (seen.add(no)) {
+        result.computeIfAbsent(registered.contains(no) ? "수정(UPDATE)" : "등록(INSERT)", k -> new ArrayList<>()).add(no);
+    }
+}
+show(result);
+### IN 조건을 1000개씩 나눠 조회하고 결과를 한 목록으로 합치기
+> Oracle 의 IN 은 1000개까지라 키 목록을 1000개씩 잘라 여러 번 조회한 뒤 결과를 이어 붙입니다. selectByIssueNos 자리에 실제 Mapper 호출을 넣습니다.
+--- 준비
+int batchSize = 1000;
+List<String> issueNos = new ArrayList<>();
+for (int i = 1; i <= 2350; i++) {
+    issueNos.add(String.format("IS-2026-%04d", i));
+}
+Function<List<String>, List<String>> selectByIssueNos = nos -> {
+    List<String> found = new ArrayList<>();
+    for (String no : nos) {
+        if (no.endsWith("00")) {
+            found.add(no);
+        }
+    }
+    return found;
+};
+--- 람다
+int batchCount = (issueNos.size() + batchSize - 1) / batchSize;
+List<String> found = IntStream.range(0, batchCount)
+        .mapToObj(i -> issueNos.subList(i * batchSize, Math.min((i + 1) * batchSize, issueNos.size())))
+        .map(selectByIssueNos)
+        .flatMap(List::stream)
+        .toList();
+show("조회 횟수", batchCount);
+show("찾은 건수", found.size());
+--- for 문
+List<String> found = new ArrayList<>();
+int batchCount = 0;
+for (int from = 0; from < issueNos.size(); from += batchSize) {
+    List<String> batch = issueNos.subList(from, Math.min(from + batchSize, issueNos.size()));
+    found.addAll(selectByIssueNos.apply(batch));
+    batchCount++;
+}
+show("조회 횟수", batchCount);
+show("찾은 건수", found.size());
+### 부서 목록을 children 이 든 트리 응답으로 만들기
+> 부서마다 빈 children 을 가진 노드를 먼저 만들고, 상위 코드로 부모 노드를 찾아 children 에 넣습니다. 상위가 없는 노드가 트리의 맨 위입니다. 메뉴 트리도 같은 방법입니다.
+--- 준비 사용자
+record DeptNode(String deptCd, String deptNm, List<DeptNode> children) {}
+List<Dept> allDepts = new ArrayList<>(depts);
+allDepts.add(new Dept("D110", "차체설계파트", "D100"));
+--- 람다
+Map<String, DeptNode> nodes = allDepts.stream()
+        .collect(Collectors.toMap(Dept::deptCd, d -> new DeptNode(d.deptCd(), d.deptNm(), new ArrayList<>())));
+allDepts.stream()
+        .filter(d -> d.parentCd() != null && nodes.containsKey(d.parentCd()))
+        .forEach(d -> nodes.get(d.parentCd()).children().add(nodes.get(d.deptCd())));
+List<DeptNode> roots = allDepts.stream()
+        .filter(d -> d.parentCd() == null)
+        .map(d -> nodes.get(d.deptCd()))
+        .toList();
+show(roots);
+--- for 문
+Map<String, DeptNode> nodes = new HashMap<>();
+for (Dept d : allDepts) {
+    nodes.put(d.deptCd(), new DeptNode(d.deptCd(), d.deptNm(), new ArrayList<>()));
+}
+List<DeptNode> roots = new ArrayList<>();
+for (Dept d : allDepts) {
+    DeptNode node = nodes.get(d.deptCd());
+    if (d.parentCd() == null) {
+        roots.add(node);
+    } else if (nodes.containsKey(d.parentCd())) {
+        nodes.get(d.parentCd()).children().add(node);
+    }
+}
+show(roots);
+### 사용자 권한에 맞는 메뉴만 남기기(메뉴 권한 중 하나라도 가지고 있으면)
+> 메뉴에 걸린 권한 중 하나라도 내 권한에 있으면 보입니다. 권한이 지정되지 않은 메뉴는 누구에게나 보입니다.
+--- 준비
+record Menu(String menuId, String menuNm, List<String> roles) {}
+List<Menu> menus = List.of(
+        new Menu("M110", "부품 조회", List.of("USER", "BUYER", "ADMIN")),
+        new Menu("M210", "발주 등록", List.of("BUYER")),
+        new Menu("M310", "결재함", List.of("USER", "BUYER", "ADMIN")),
+        new Menu("M910", "공통코드 관리", List.of("ADMIN")),
+        new Menu("M920", "공지 사항", List.of()));
+Set<String> myRoles = Set.of("USER", "BUYER");
+--- 람다
+List<Menu> visible = menus.stream()
+        .filter(m -> m.roles().isEmpty() || m.roles().stream().anyMatch(myRoles::contains))
+        .toList();
+show(visible);
+--- for 문
+List<Menu> visible = new ArrayList<>();
+for (Menu m : menus) {
+    if (m.roles().isEmpty() || !Collections.disjoint(m.roles(), myRoles)) {
+        visible.add(m);
+    }
+}
+show(visible);
+### 선택한 문서 중 결재중인 것만 승인 처리하고 건너뛴 문서 알리기
+> 한꺼번에 처리할 때 상태가 맞는 문서와 아닌 문서를 둘로 나눕니다. 맞는 문서만 처리하고 나머지는 문서번호를 화면에 알립니다.
+--- 준비 결재
+List<String> selected = List.of("AP-26-0312", "AP-26-0314", "AP-26-0316", "AP-26-0317");
+--- 람다
+Map<Boolean, List<String>> byTarget = approvals.stream()
+        .filter(a -> selected.contains(a.docNo()))
+        .collect(Collectors.partitioningBy(a -> a.status().equals("IN_PROGRESS"),
+                Collectors.mapping(Approval::docNo, Collectors.toList())));
+show("승인 처리", byTarget.get(true));
+show("건너뜀(결재중이 아님)", byTarget.get(false));
+--- for 문
+List<String> approved = new ArrayList<>();
+List<String> skipped = new ArrayList<>();
+for (Approval a : approvals) {
+    if (!selected.contains(a.docNo())) {
+        continue;
+    }
+    if (a.status().equals("IN_PROGRESS")) {
+        approved.add(a.docNo());
+    } else {
+        skipped.add(a.docNo());
+    }
+}
+show("승인 처리", approved);
+show("건너뜀(결재중이 아님)", skipped);
+### 선택한 문서가 모두 내가 올린 문서인지 확인하기(남의 문서는 문서번호 알리기)
+> 선택한 문서 중 기안자가 로그인 사용자가 아닌 것을 찾습니다. 하나라도 있으면 삭제를 막고 어느 문서인지 알립니다.
+--- 준비 결재
+String loginId = "lee.hm";
+List<String> selected = List.of("AP-26-0312", "AP-26-0315", "AP-26-0316");
+--- 람다
+List<String> notMine = approvals.stream()
+        .filter(a -> selected.contains(a.docNo()))
+        .filter(a -> !a.drafterId().equals(loginId))
+        .map(Approval::docNo)
+        .toList();
+show(notMine.isEmpty() ? "삭제할 수 있습니다" : "본인이 올린 문서만 삭제할 수 있습니다: " + String.join(", ", notMine));
+--- for 문
+List<String> notMine = new ArrayList<>();
+for (Approval a : approvals) {
+    if (selected.contains(a.docNo()) && !a.drafterId().equals(loginId)) {
+        notMine.add(a.docNo());
+    }
+}
+show(notMine.isEmpty() ? "삭제할 수 있습니다" : "본인이 올린 문서만 삭제할 수 있습니다: " + String.join(", ", notMine));
+### 수정 전 · 후 값을 비교해 변경 이력 줄(필드 · 전 · 후) 만들기
+> 이력에 남길 필드와 값을 꺼내는 함수를 Map 에 등록해 두고, 전 · 후 값이 다른 필드만 이력 줄로 만듭니다. 이력에 남길 필드는 fields 에 더합니다.
+--- 준비 부품
+record ChangeLog(String partNo, String field, String before, String after) {}
+Part before = parts.get(0);
+Part after = new Part("52910-P2000", "프런트 범퍼 브래킷", "NX4", "V1005", 150, new BigDecimal("3250"), "Y");
+Map<String, Function<Part, Object>> fields = new LinkedHashMap<>();
+fields.put("품명", Part::partName);
+fields.put("협력사", Part::vendorCd);
+fields.put("수량", Part::qty);
+fields.put("단가", Part::unitPrice);
+--- 람다
+List<ChangeLog> logs = fields.entrySet().stream()
+        .filter(e -> !Objects.equals(e.getValue().apply(before), e.getValue().apply(after)))
+        .map(e -> new ChangeLog(before.partNo(), e.getKey(),
+                String.valueOf(e.getValue().apply(before)), String.valueOf(e.getValue().apply(after))))
+        .toList();
+show(logs);
+--- for 문
+List<ChangeLog> logs = new ArrayList<>();
+for (Map.Entry<String, Function<Part, Object>> e : fields.entrySet()) {
+    Object oldValue = e.getValue().apply(before);
+    Object newValue = e.getValue().apply(after);
+    if (!Objects.equals(oldValue, newValue)) {
+        logs.add(new ChangeLog(before.partNo(), e.getKey(), String.valueOf(oldValue), String.valueOf(newValue)));
+    }
+}
+show(logs);
+### 기한이 지난 미해결 이슈를 담당자별로 모아 알림 문구 만들기
+> 담당자마다 알림을 한 번만 보내도록 기한이 지난 이슈 번호를 담당자별로 모아 한 문장으로 만듭니다.
+--- 준비 이슈
+--- 람다
+Map<String, String> messages = issues.stream()
+        .filter(i -> !i.status().equals("CLOSED") && i.dueOn().isBefore(today))
+        .collect(Collectors.groupingBy(Issue::ownerId, TreeMap::new,
+                Collectors.collectingAndThen(Collectors.mapping(Issue::issueNo, Collectors.toList()),
+                        nos -> "기한이 지난 이슈 " + nos.size() + "건: " + String.join(", ", nos))));
+show(messages);
+--- for 문
+Map<String, List<String>> nosByOwner = new TreeMap<>();
+for (Issue i : issues) {
+    if (!i.status().equals("CLOSED") && i.dueOn().isBefore(today)) {
+        nosByOwner.computeIfAbsent(i.ownerId(), k -> new ArrayList<>()).add(i.issueNo());
+    }
+}
+Map<String, String> messages = new TreeMap<>();
+for (Map.Entry<String, List<String>> e : nosByOwner.entrySet()) {
+    messages.put(e.getKey(), "기한이 지난 이슈 " + e.getValue().size() + "건: " + String.join(", ", e.getValue()));
+}
+show(messages);
+
+## Map · 컬렉션 다루기
+### 창고 두 곳의 재고 Map 합치기(같은 품번은 수량 더하기)
+> 두 Map 의 항목을 한 줄로 이어 다시 Map 으로 모으며, 키가 겹치면 값을 더합니다. for 문에서는 merge 로 같은 일을 합니다.
+--- 준비 기본
+Map<String, Integer> stockB = new LinkedHashMap<>();
+stockB.put("86511-N9000", 25);
+stockB.put("97133-L1000", 200);
+--- 람다
+Map<String, Integer> total = Stream.of(stock, stockB)
+        .flatMap(m -> m.entrySet().stream())
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, Integer::sum, LinkedHashMap::new));
+show(total);
+--- for 문
+Map<String, Integer> total = new LinkedHashMap<>(stock);
+for (Map.Entry<String, Integer> e : stockB.entrySet()) {
+    total.merge(e.getKey(), e.getValue(), Integer::sum);
+}
+show(total);
+### 기본 설정 Map 에 사용자 설정을 덮어쓰기(같은 키는 뒤 것이 이김)
+> 기본값을 먼저 깔고 사용자가 바꾼 값만 덮어씁니다. 사용자 설정에 없는 키는 기본값이 남습니다. for 문에서는 putAll 한 줄입니다.
+--- 준비
+Map<String, String> defaults = new LinkedHashMap<>();
+defaults.put("pageSize", "20");
+defaults.put("sortColumn", "partNo");
+defaults.put("sortDirection", "ASC");
+defaults.put("showUnused", "N");
+Map<String, String> userSettings = new LinkedHashMap<>();
+userSettings.put("pageSize", "50");
+userSettings.put("showUnused", "Y");
+--- 람다
+Map<String, String> settings = Stream.of(defaults, userSettings)
+        .flatMap(m -> m.entrySet().stream())
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> b, LinkedHashMap::new));
+show(settings);
+--- for 문
+Map<String, String> settings = new LinkedHashMap<>(defaults);
+settings.putAll(userSettings);
+show(settings);
+### Map 에서 조건에 맞는 항목을 그 자리에서 지우기(재고 50 미만 품번)
+> entrySet().removeIf 로 Map 을 돌면서 바로 지웁니다. 값만 볼 때는 values().removeIf, 키만 볼 때는 keySet().removeIf 를 씁니다.
+--- 준비 기본
+int minQty = 50;
+--- 람다
+Map<String, Integer> result = new LinkedHashMap<>(stock);
+result.entrySet().removeIf(e -> e.getValue() < minQty);
+show(result);
+--- for 문
+Map<String, Integer> result = new LinkedHashMap<>(stock);
+Iterator<Map.Entry<String, Integer>> it = result.entrySet().iterator();
+while (it.hasNext()) {
+    if (it.next().getValue() < minQty) {
+        it.remove();
+    }
+}
+show(result);
+### Map 의 값을 한꺼번에 바꾸기(안전 재고보다 적으면 안전 재고로 올리기)
+> replaceAll 은 키와 값을 받아 새 값을 돌려주는 함수로 모든 값을 바꿉니다. 키는 그대로 둡니다.
+--- 준비 기본
+int safetyQty = 50;
+--- 람다
+Map<String, Integer> result = new LinkedHashMap<>(stock);
+result.replaceAll((partNo, qty) -> Math.max(qty, safetyQty));
+show(result);
+--- for 문
+Map<String, Integer> result = new LinkedHashMap<>(stock);
+for (Map.Entry<String, Integer> e : result.entrySet()) {
+    e.setValue(Math.max(e.getValue(), safetyQty));
+}
+show(result);
+### Map 에서 값이 가장 큰 항목의 키 찾기(재고가 가장 많은 품번)
+> entrySet 을 값으로 비교해 가장 큰 항목을 찾고 키를 꺼냅니다. Map 이 비어 있으면 「없음」 입니다. 가장 작은 값은 min 으로 바꿉니다.
+--- 준비 기본
+--- 람다
+String topPartNo = stock.entrySet().stream()
+        .max(Map.Entry.comparingByValue())
+        .map(Map.Entry::getKey)
+        .orElse("없음");
+show("재고가 가장 많은 품번", topPartNo);
+--- for 문
+String topPartNo = "없음";
+int topQty = Integer.MIN_VALUE;
+for (Map.Entry<String, Integer> e : stock.entrySet()) {
+    if (e.getValue() > topQty) {
+        topQty = e.getValue();
+        topPartNo = e.getKey();
+    }
+}
+show("재고가 가장 많은 품번", topPartNo);
+### Map 에서 여러 키를 한꺼번에 꺼내기(없는 키는 빼고 요청한 순서대로)
+> 필요한 키 목록 순서대로 Map 에서 꺼내 새 Map 에 담습니다. Map 에 없는 키(99999-X0000)는 결과에 넣지 않습니다.
+--- 준비 기본
+List<String> wanted = List.of("91200-L1010", "99999-X0000", "52910-P2000");
+--- 람다
+Map<String, Integer> picked = wanted.stream()
+        .filter(stock::containsKey)
+        .collect(Collectors.toMap(no -> no, stock::get, (a, b) -> a, LinkedHashMap::new));
+show(picked);
+--- for 문
+Map<String, Integer> picked = new LinkedHashMap<>();
+for (String no : wanted) {
+    if (stock.containsKey(no)) {
+        picked.put(no, stock.get(no));
+    }
+}
+show(picked);
+### 조회 결과 Map 에서 화면에 내보낼 키만 남기기(등록자 · 등록 일시 빼기)
+> 내보내도 되는 키를 Set 으로 정해 두고 거기 든 항목만 새 Map 에 담습니다. for 문에서는 keySet().retainAll 로 같은 일을 합니다.
+--- 준비
+Map<String, Object> row = new LinkedHashMap<>();
+row.put("PART_NO", "52910-P2000");
+row.put("PART_NM", "프런트 범퍼 브래킷");
+row.put("UNIT_PRICE", new BigDecimal("3250"));
+row.put("REG_ID", "kim.js");
+row.put("REG_DT", "2026-11-03 09:12");
+Set<String> allowed = Set.of("PART_NO", "PART_NM", "UNIT_PRICE");
+--- 람다
+Map<String, Object> response = row.entrySet().stream()
+        .filter(e -> allowed.contains(e.getKey()))
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new));
+show(response);
+--- for 문
+Map<String, Object> response = new LinkedHashMap<>(row);
+response.keySet().retainAll(allowed);
+show(response);
+### 같은 코드는 한 번만 조회하도록 Map 에 기억해 두기(computeIfAbsent)
+> 줄마다 협력사명을 조회하면 같은 코드를 여러 번 조회하게 됩니다. computeIfAbsent 는 Map 에 없을 때만 조회 함수를 부르고 결과를 넣어 둡니다. 발주 8줄에 조회는 5번입니다.
+--- 준비 협력사, 발주
+Map<String, String> vendorNames = new HashMap<>();
+for (Vendor v : vendors) {
+    vendorNames.put(v.vendorCd(), v.vendorNm());
+}
+--- 람다
+List<String> queried = new ArrayList<>();
+Map<String, String> cache = new HashMap<>();
+List<String> names = poLines.stream()
+        .map(l -> cache.computeIfAbsent(l.vendorCd(), cd -> {
+            queried.add(cd);
+            return vendorNames.getOrDefault(cd, "(미등록)");
+        }))
+        .toList();
+show("협력사명", names);
+show("조회한 코드", queried);
+--- for 문
+List<String> queried = new ArrayList<>();
+Map<String, String> cache = new HashMap<>();
+List<String> names = new ArrayList<>();
+for (PoLine l : poLines) {
+    String name = cache.get(l.vendorCd());
+    if (name == null) {
+        queried.add(l.vendorCd());
+        name = vendorNames.getOrDefault(l.vendorCd(), "(미등록)");
+        cache.put(l.vendorCd(), name);
+    }
+    names.add(name);
+}
+show("협력사명", names);
+show("조회한 코드", queried);
+### 최근 본 품번 목록 유지하기(다시 보면 맨 앞으로, 5개를 넘으면 오래된 것부터 빼기)
+> 본 순서를 뒤에서부터 읽어 겹치는 품번을 빼고 앞 5개만 남깁니다. for 문에서는 Deque 로 볼 때마다 맨 앞에 넣고 넘치면 맨 뒤를 뺍니다.
+--- 준비
+List<String> viewed = List.of("52910-P2000", "86511-N9000", "91200-L1010", "52910-P2000",
+        "58101-P2A00", "97133-L1000", "54651-N9100", "86511-N9000");
+int maxCount = 5;
+--- 람다
+List<String> recent = IntStream.range(0, viewed.size())
+        .mapToObj(i -> viewed.get(viewed.size() - 1 - i))
+        .distinct()
+        .limit(maxCount)
+        .toList();
+show(recent);
+--- for 문
+Deque<String> recent = new ArrayDeque<>();
+for (String partNo : viewed) {
+    recent.remove(partNo);
+    recent.addFirst(partNo);
+    if (recent.size() > maxCount) {
+        recent.removeLast();
+    }
+}
+show(new ArrayList<>(recent));
+### 출고 요청만큼 재고 Map 에서 차감하기(재고가 모자란 품번은 그대로 두고 알리기)
+> 요청 수량이 재고보다 많거나 재고 Map 에 없는 품번은 에러 메시지로 모으고, 나머지만 차감합니다. computeIfPresent 는 키가 있을 때만 값을 바꿉니다.
+--- 준비 기본
+Map<String, Integer> requests = new LinkedHashMap<>();
+requests.put("52910-P2000", 100);
+requests.put("91200-L1010", 20);
+requests.put("99999-X0000", 5);
+--- 람다
+Map<String, Integer> remain = new LinkedHashMap<>(stock);
+List<String> errors = requests.entrySet().stream()
+        .filter(e -> remain.getOrDefault(e.getKey(), 0) < e.getValue())
+        .map(e -> e.getKey() + ": 재고가 모자랍니다(요청 " + e.getValue() + ", 재고 " + remain.getOrDefault(e.getKey(), 0) + ")")
+        .toList();
+requests.forEach((partNo, qty) -> remain.computeIfPresent(partNo, (k, v) -> v >= qty ? v - qty : v));
+show("남은 재고", remain);
+show("에러", errors);
+--- for 문
+Map<String, Integer> remain = new LinkedHashMap<>(stock);
+List<String> errors = new ArrayList<>();
+for (Map.Entry<String, Integer> e : requests.entrySet()) {
+    int current = remain.getOrDefault(e.getKey(), 0);
+    if (current < e.getValue()) {
+        errors.add(e.getKey() + ": 재고가 모자랍니다(요청 " + e.getValue() + ", 재고 " + current + ")");
+    } else {
+        remain.put(e.getKey(), current - e.getValue());
+    }
+}
+show("남은 재고", remain);
+show("에러", errors);
+### 파라미터 Map 을 key=value&key=value 문자열로 만들기(null 값은 빼기)
+> 다른 시스템을 부를 URL 뒤에 붙일 문자열을 만듭니다. 값이 null 인 항목은 빼고, 한글 · 공백은 URLEncoder 로 바꿉니다.
+--- 준비
+Map<String, String> params = new LinkedHashMap<>();
+params.put("carType", "NX4");
+params.put("vendorCd", null);
+params.put("keyword", "범퍼 커버");
+params.put("page", "2");
+--- 람다
+String query = params.entrySet().stream()
+        .filter(e -> e.getValue() != null)
+        .map(e -> e.getKey() + "=" + java.net.URLEncoder.encode(e.getValue(), java.nio.charset.StandardCharsets.UTF_8))
+        .collect(Collectors.joining("&"));
+show(query);
+--- for 문
+StringBuilder query = new StringBuilder();
+for (Map.Entry<String, String> e : params.entrySet()) {
+    if (e.getValue() == null) {
+        continue;
+    }
+    if (query.length() > 0) {
+        query.append('&');
+    }
+    query.append(e.getKey()).append('=')
+            .append(java.net.URLEncoder.encode(e.getValue(), java.nio.charset.StandardCharsets.UTF_8));
+}
+show(query.toString());
+### Map 목록(조회 결과)에서 숫자 칼럼 합계 내기(null 은 빼고)
+> resultType 이 Map 인 조회 결과는 숫자가 BigDecimal 로도 Integer 로도 올 수 있습니다. 문자열을 거쳐 BigDecimal 로 맞춘 뒤 더하고, null 인 줄은 뺍니다.
+--- 준비
+Map<String, Object> row1 = new HashMap<>();
+row1.put("PO_NO", "PO-2026-0101");
+row1.put("AMOUNT", new BigDecimal("1097000"));
+Map<String, Object> row2 = new HashMap<>();
+row2.put("PO_NO", "PO-2026-0102");
+row2.put("AMOUNT", null);
+Map<String, Object> row3 = new HashMap<>();
+row3.put("PO_NO", "PO-2026-0104");
+row3.put("AMOUNT", 2520000);
+List<Map<String, Object>> rows = List.of(row1, row2, row3);
+--- 람다
+BigDecimal total = rows.stream()
+        .map(r -> r.get("AMOUNT"))
+        .filter(Objects::nonNull)
+        .map(v -> new BigDecimal(v.toString()))
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+show("금액 합계", total);
+--- for 문
+BigDecimal total = BigDecimal.ZERO;
+for (Map<String, Object> r : rows) {
+    Object amount = r.get("AMOUNT");
+    if (amount != null) {
+        total = total.add(new BigDecimal(amount.toString()));
+    }
+}
+show("금액 합계", total);
+### 품번 → 협력사 Map 을 협력사 → 품번 목록 Map 으로 뒤집기
+> 값이 여러 키에 겹칠 때는 뒤집으면 한 값에 키가 여러 개 붙습니다. 값을 기준으로 그룹핑해 키를 목록으로 모읍니다.
+--- 준비 부품
+Map<String, String> vendorByPart = new LinkedHashMap<>();
+for (Part p : parts) {
+    vendorByPart.put(p.partNo(), p.vendorCd());
+}
+--- 람다
+Map<String, List<String>> partsByVendor = vendorByPart.entrySet().stream()
+        .collect(Collectors.groupingBy(Map.Entry::getValue, TreeMap::new,
+                Collectors.mapping(Map.Entry::getKey, Collectors.toList())));
+show(partsByVendor);
+--- for 문
+Map<String, List<String>> partsByVendor = new TreeMap<>();
+for (Map.Entry<String, String> e : vendorByPart.entrySet()) {
+    partsByVendor.computeIfAbsent(e.getValue(), k -> new ArrayList<>()).add(e.getKey());
+}
+show(partsByVendor);
+### 체크박스 배열 파라미터(String[])를 List 로 받기(null 이면 빈 목록)
+> 체크한 것이 없으면 배열 자체가 null 로 옵니다. Stream.ofNullable 로 null 을 빈 흐름으로 바꾸고, 배열 안의 null · 빈 값도 걸러 냅니다.
+--- 준비
+String[] checked = {"52910-P2000", " 86511-N9000", "", null};
+String[] notSent = null;
+--- 람다
+List<String> checkedNos = Stream.ofNullable(checked)
+        .flatMap(Arrays::stream)
+        .filter(Objects::nonNull)
+        .map(String::strip)
+        .filter(s -> !s.isEmpty())
+        .toList();
+List<String> none = Stream.ofNullable(notSent).flatMap(Arrays::stream).toList();
+show("체크한 품번", checkedNos);
+show("안 넘어온 파라미터", none);
+--- for 문
+List<String> checkedNos = new ArrayList<>();
+if (checked != null) {
+    for (String s : checked) {
+        if (s != null && !s.isBlank()) {
+            checkedNos.add(s.strip());
+        }
+    }
+}
+List<String> none = new ArrayList<>();
+if (notSent != null) {
+    for (String s : notSent) {
+        none.add(s);
+    }
+}
+show("체크한 품번", checkedNos);
+show("안 넘어온 파라미터", none);
+### IN 조건의 물음표 자리 만들기(?, ?, ?)
+> PreparedStatement 에 넘길 IN 조건은 값 개수만큼 물음표가 있어야 합니다. 겹치는 값을 먼저 빼고 그 개수만큼 물음표를 쉼표로 잇습니다.
+--- 준비 기본
+--- 람다
+List<String> values = partNos.stream().distinct().toList();
+String condition = values.stream()
+        .map(v -> "?")
+        .collect(Collectors.joining(", ", "PART_NO IN (", ")"));
+show(condition);
+show("바인딩 값", values);
+--- for 문
+List<String> values = new ArrayList<>(new LinkedHashSet<>(partNos));
+String condition = "PART_NO IN (" + String.join(", ", Collections.nCopies(values.size(), "?")) + ")";
+show(condition);
+show("바인딩 값", values);
+### Map 두 개에서 값이 달라진 키 찾기(설정 변경 감지)
+> 양쪽 키를 모두 모은 뒤 키마다 전 · 후 값을 Objects.equals 로 비교합니다. 새로 생긴 키와 없어진 키는 한쪽이 null 로 나옵니다.
+--- 준비
+Map<String, String> before = new HashMap<>();
+before.put("pageSize", "20");
+before.put("sortColumn", "partNo");
+before.put("showUnused", "N");
+Map<String, String> after = new HashMap<>();
+after.put("pageSize", "50");
+after.put("sortColumn", "partNo");
+after.put("theme", "dark");
+--- 람다
+Set<String> keys = new TreeSet<>(before.keySet());
+keys.addAll(after.keySet());
+List<String> changed = keys.stream()
+        .filter(k -> !Objects.equals(before.get(k), after.get(k)))
+        .map(k -> k + ": " + before.get(k) + " → " + after.get(k))
+        .toList();
+show(changed);
+--- for 문
+Set<String> keys = new TreeSet<>(before.keySet());
+keys.addAll(after.keySet());
+List<String> changed = new ArrayList<>();
+for (String k : keys) {
+    if (!Objects.equals(before.get(k), after.get(k))) {
+        changed.add(k + ": " + before.get(k) + " → " + after.get(k));
+    }
+}
+show(changed);
