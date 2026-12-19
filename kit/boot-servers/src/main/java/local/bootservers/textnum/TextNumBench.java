@@ -27,6 +27,13 @@ public final class TextNumBench {
             import java.nio.charset.*;
             import java.net.URLEncoder;
             import java.net.URLDecoder;
+            import java.nio.ByteBuffer;
+            import java.nio.ByteOrder;
+            import java.io.ByteArrayInputStream;
+            import java.io.ByteArrayOutputStream;
+            import java.io.InputStream;
+            import java.security.MessageDigest;
+            import java.util.zip.CRC32;
             """;
     /** 결과 테이블 이름. 사용자 코드의 show 와 겹치지 않게 쓴다. */
     static final String TABLE_TITLE = "moaTextNumResult";
@@ -249,6 +256,21 @@ public final class TextNumBench {
         Harness h = harness(params, results, code, values(valuesText, params.size()));
         LambdaBench.Result r = run.execute(java, IMPORTS, helpers(), h.prep(), "", "");
         return read(r, h);
+    }
+
+    /** 다른 작업대(Util 모음)가 import 줄 · 도우미 클래스를 더 넣어 돌린다. moreHelpers 는 실행 클래스 안에 들어간다. */
+    public static Output run(LambdaBench.Run run, Path java, String moreImports, String moreHelpers, String paramsText, String resultsText,
+                             String code, String valuesText) throws IOException {
+        List<Param> params = params(paramsText);
+        List<String> results = results(resultsText);
+        if (code.isBlank()) {
+            throw new IllegalArgumentException("코드가 비었습니다.");
+        }
+        Harness base = harness(params, results, code, values(valuesText, params.size()));
+        String imports = IMPORTS + moreImports;
+        String helpers = helpers() + moreHelpers;
+        Harness h = new Harness(base.prep(), base.codeStart(), base.codeLines(), LambdaBench.source(imports, helpers, base.prep(), "", ""));
+        return read(run.execute(java, imports, helpers, h.prep(), "", ""), h);
     }
 
     /** 결과 테이블을 꺼내고 나머지는 출력 텍스트로. 「준비 N줄」 은 코드 영역 줄로 바꾼다. */

@@ -4,8 +4,10 @@ import local.bootservers.BootServersBundle;
 import local.bootservers.excel.ExcelSpec.Col;
 import local.bootservers.excel.ExcelSpec.ColType;
 import local.bootservers.excel.ExcelSpec.Format;
+import local.bootservers.excel.ExcelSpec.Mode;
 import local.bootservers.excel.ExcelSpec.Output;
 import local.bootservers.excel.ExcelSpec.Result;
+import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Width;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
@@ -34,6 +36,7 @@ import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.SimpleTextAttributes;
+import com.intellij.ui.TitledSeparator;
 import com.intellij.ui.ToolbarDecorator;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
@@ -99,6 +102,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
     private static final String JAKARTA = "jakarta.servlet";
     private static final String JAVAX = "javax.servlet";
     private static final String NO_SPLIT = "";
+    private static final String JS_FILE = ".js";
     private static final Color ERROR = JBColor.namedColor("Label.errorForeground", new JBColor(0xC7222D, 0xFF5261));
 
     private final Project project;
@@ -124,14 +128,17 @@ public final class ExcelBenchDialog extends DialogWrapper {
     // 만들기
     private final JBRadioButton downloadMode = new JBRadioButton(BootServersBundle.message("excel.mode.download"), true);
     private final JBRadioButton uploadMode = new JBRadioButton(BootServersBundle.message("excel.mode.upload"));
+    private final JBRadioButton bothMode = new JBRadioButton(BootServersBundle.message("excel.mode.both"));
     private final DefaultListModel<SheetRow> sheets = new DefaultListModel<>();
     private final JBList<SheetRow> sheetList = new JBList<>(sheets);
     private final JBTextField sheetName = new JBTextField();
     private final JBTextField dtoName = new JBTextField();
-    private final ColsModel downModel = new ColsModel(true);
-    private final ColsModel upModel = new ColsModel(false);
+    private final ColsModel downModel = new ColsModel(ColsModel.DOWNLOAD);
+    private final ColsModel upModel = new ColsModel(ColsModel.UPLOAD);
+    private final ColsModel bothModel = new ColsModel(ColsModel.BOTH);
     private final JBTable downTable = new JBTable(downModel);
     private final JBTable upTable = new JBTable(upModel);
+    private final JBTable bothTable = new JBTable(bothModel);
     private final JPanel colsCards = new JPanel(new CardLayout());
     private final ComboBox<Format> format = new ComboBox<>(Format.values());
     private final ComboBox<Output> output = new ComboBox<>(Output.values());
@@ -142,6 +149,8 @@ public final class ExcelBenchDialog extends DialogWrapper {
     private final JBCheckBox filter = new JBCheckBox(BootServersBundle.message("excel.opt.filter"), true);
     private final JBCheckBox sumRow = new JBCheckBox(BootServersBundle.message("excel.opt.sum"));
     private final JBCheckBox overflow = new JBCheckBox(BootServersBundle.message("excel.opt.overflow"));
+    private final JBCheckBox listBox = new JBCheckBox(BootServersBundle.message("excel.opt.list"), true);
+    private final JBCheckBox templateBox = new JBCheckBox(BootServersBundle.message("excel.opt.template"));
     private final ComboBox<Width> width = new ComboBox<>(Width.values());
     private final ComboBox<String> splitField = new ComboBox<>();
     private final JBIntSpinner headerRow = new JBIntSpinner(1, 1, MAX_HEADER_ROW);
@@ -151,10 +160,15 @@ public final class ExcelBenchDialog extends DialogWrapper {
     private final JBIntSpinner maxErrors = new JBIntSpinner(1_000, 0, MAX_LIMIT);
     private final JBIntSpinner maxFileMb = new JBIntSpinner(10, 0, MAX_FILE_MB);
     private final ComboBox<Result> result = new ComboBox<>(Result.values());
+    private final JBCheckBox crossBox = new JBCheckBox(BootServersBundle.message("excel.opt.cross"));
+    private final ComboBox<Style> style = new ComboBox<>(Style.values());
+    private final JBCheckBox serviceBox = new JBCheckBox(BootServersBundle.message("excel.opt.service"));
+    private final JBCheckBox frontBox = new JBCheckBox(BootServersBundle.message("excel.opt.front"));
     private final JBCheckBox controller = new JBCheckBox(BootServersBundle.message("excel.opt.controller"), true);
     private final JBCheckBox dto = new JBCheckBox(BootServersBundle.message("excel.opt.dto"));
     private final JBTextField basePath = new JBTextField();
-    private final JPanel modeCards = new JPanel(new CardLayout());
+    private JComponent downOptions;
+    private JComponent upOptions;
     private final Timer regen;
     private final Switch left = new Switch();
     private boolean filling;
@@ -474,13 +488,14 @@ public final class ExcelBenchDialog extends DialogWrapper {
         private static final int UNIQUE = 8;
         private static final String[] KEYS = {"excel.col.field", "excel.col.header", "excel.col.type", "excel.col.group", "excel.col.merge",
                 "excel.col.required", "excel.col.bytes", "excel.col.code", "excel.col.unique"};
-        private static final int[] DOWNLOAD = {FIELD, HEADER, TYPE, GROUP, MERGE};
-        private static final int[] UPLOAD = {FIELD, HEADER, TYPE, REQUIRED, BYTES, CODE, UNIQUE};
+        static final int[] DOWNLOAD = {FIELD, HEADER, TYPE, GROUP, MERGE};
+        static final int[] UPLOAD = {FIELD, HEADER, TYPE, REQUIRED, BYTES, CODE, UNIQUE};
+        static final int[] BOTH = {FIELD, HEADER, TYPE, GROUP, MERGE, REQUIRED, BYTES, CODE, UNIQUE};
         List<ColRow> rows = new ArrayList<>();
         final int[] shown;
 
-        ColsModel(boolean download) {
-            shown = download ? DOWNLOAD : UPLOAD;
+        ColsModel(int[] shown) {
+            this.shown = shown;
         }
 
         void setRows(List<ColRow> rows) {
@@ -561,12 +576,20 @@ public final class ExcelBenchDialog extends DialogWrapper {
         }
     }
 
+    private Mode mode() {
+        return bothMode.isSelected() ? Mode.BOTH : uploadMode.isSelected() ? Mode.UPLOAD : Mode.DOWNLOAD;
+    }
+
     private ColsModel model() {
-        return downloadMode.isSelected() ? downModel : upModel;
+        return (ColsModel) table().getModel();
     }
 
     private JBTable table() {
-        return downloadMode.isSelected() ? downTable : upTable;
+        return switch (mode()) {
+            case DOWNLOAD -> downTable;
+            case UPLOAD -> upTable;
+            case BOTH -> bothTable;
+        };
     }
 
     private JPanel colsPanel(JBTable table, ColsModel model, String widthKey) {
@@ -588,7 +611,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
     }
 
     private void stopEditing() {
-        for (JBTable t : List.of(downTable, upTable)) {
+        for (JBTable t : List.of(downTable, upTable, bothTable)) {
             if (t.isEditing()) {
                 t.getCellEditor().stopCellEditing();
             }
@@ -617,13 +640,16 @@ public final class ExcelBenchDialog extends DialogWrapper {
         ButtonGroup modes = new ButtonGroup();
         modes.add(downloadMode);
         modes.add(uploadMode);
+        modes.add(bothMode);
         downloadMode.addActionListener(e -> modeChanged());
         uploadMode.addActionListener(e -> modeChanged());
+        bothMode.addActionListener(e -> modeChanged());
         JPanel modeRow = new JPanel(new GridBagLayout());
         GridBagConstraints gc = new GridBagConstraints();
         modeRow.add(downloadMode, gc);
         gc.insets = JBUI.insetsLeft(PADDING * 2);
         modeRow.add(uploadMode, gc);
+        modeRow.add(bothMode, gc);
 
         sheetList.getSelectionModel().setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         sheetList.addListSelectionListener(e -> {
@@ -662,6 +688,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         });
         colsCards.add(colsPanel(downTable, downModel, "downCols"), "download");
         colsCards.add(colsPanel(upTable, upModel, "upCols"), "upload");
+        colsCards.add(colsPanel(bothTable, bothModel, "bothCols"), "both");
         JButton paste = new JButton(BootServersBundle.message("excel.dto.paste"));
         paste.addActionListener(e -> pasteDto());
 
@@ -679,19 +706,29 @@ public final class ExcelBenchDialog extends DialogWrapper {
         sheetSplit.setFirstComponent(sheetPanel);
         sheetSplit.setSecondComponent(sheetBody);
 
-        modeCards.add(downloadOptions(), "download");
-        modeCards.add(uploadOptions(), "upload");
+        downOptions = downloadOptions();
+        upOptions = uploadOptions();
+        upOptions.setVisible(false);
         JPanel common = FormBuilder.createFormBuilder()
+                .addLabeledComponent(BootServersBundle.message("excel.opt.style"), style)
                 .addComponent(controller)
                 .addComponent(dto)
+                .addComponent(serviceBox)
+                .addComponent(frontBox)
                 .addLabeledComponent(BootServersBundle.message("excel.opt.path"), basePath)
                 .getPanel();
         basePath.getEmptyText().setText(BootServersBundle.message("excel.opt.path.empty"));
+        listen(style);
         listen(controller);
         listen(dto);
+        listen(serviceBox);
+        listen(frontBox);
         listen(basePath);
+        JPanel modeOptions = new JPanel(new BorderLayout(0, JBUI.scale(PADDING)));
+        modeOptions.add(downOptions, BorderLayout.NORTH);
+        modeOptions.add(upOptions, BorderLayout.CENTER);
         JPanel options = new JPanel(new BorderLayout(0, JBUI.scale(PADDING)));
-        options.add(modeCards, BorderLayout.NORTH);
+        options.add(modeOptions, BorderLayout.NORTH);
         options.add(common, BorderLayout.CENTER);
         JBScrollPane optionScroll = new JBScrollPane(options);
         optionScroll.setBorder(JBUI.Borders.empty());
@@ -722,9 +759,14 @@ public final class ExcelBenchDialog extends DialogWrapper {
         listen(overflow);
         listen(width);
         listen(splitField);
+        listen(listBox);
+        listen(templateBox);
         format.addActionListener(e -> window.setEnabled(format.getItem() == Format.SXSSF));
         window.setEnabled(false);
         return FormBuilder.createFormBuilder()
+                .addComponent(new TitledSeparator(BootServersBundle.message("excel.opt.download.title")))
+                .addComponent(listBox)
+                .addComponent(templateBox)
                 .addLabeledComponent(BootServersBundle.message("excel.opt.format"), format)
                 .addLabeledComponent(BootServersBundle.message("excel.opt.output"), output)
                 .addLabeledComponent(BootServersBundle.message("excel.opt.fileName"), fileName)
@@ -747,8 +789,10 @@ public final class ExcelBenchDialog extends DialogWrapper {
         listen(maxErrors);
         listen(maxFileMb);
         listen(result);
+        listen(crossBox);
         result.setSelectedItem(Result.SPLIT);
         return FormBuilder.createFormBuilder()
+                .addComponent(new TitledSeparator(BootServersBundle.message("excel.opt.upload.title")))
                 .addLabeledComponent(BootServersBundle.message("excel.opt.result"), result)
                 .addLabeledComponent(BootServersBundle.message("excel.opt.headerRow"), headerRow)
                 .addLabeledComponent(BootServersBundle.message("excel.opt.maxRows"), maxRows)
@@ -756,6 +800,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
                 .addLabeledComponent(BootServersBundle.message("excel.opt.maxFileMb"), maxFileMb)
                 .addComponent(headerCheck)
                 .addComponent(skipBlank)
+                .addComponent(crossBox)
                 .getPanel();
     }
 
@@ -784,9 +829,14 @@ public final class ExcelBenchDialog extends DialogWrapper {
 
     private void modeChanged() {
         stopEditing();
-        boolean download = downloadMode.isSelected();
-        ((CardLayout) modeCards.getLayout()).show(modeCards, download ? "download" : "upload");
-        ((CardLayout) colsCards.getLayout()).show(colsCards, download ? "download" : "upload");
+        Mode mode = mode();
+        downOptions.setVisible(mode != Mode.UPLOAD);
+        upOptions.setVisible(mode != Mode.DOWNLOAD);
+        ((CardLayout) colsCards.getLayout()).show(colsCards, switch (mode) {
+            case DOWNLOAD -> "download";
+            case UPLOAD -> "upload";
+            case BOTH -> "both";
+        });
         model().fireTableDataChanged();
         changed();
     }
@@ -801,6 +851,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
             List<ColRow> rows = s == null ? new ArrayList<>() : s.cols;
             downModel.setRows(rows);
             upModel.setRows(rows);
+            bothModel.setRows(rows);
         } finally {
             filling = false;
         }
@@ -970,10 +1021,11 @@ public final class ExcelBenchDialog extends DialogWrapper {
         Object split = splitField.getSelectedItem();
         ExcelSpec.Download down = new ExcelSpec.Download(format.getItem(), output.getItem(), fileName.getText(), window.getNumber(),
                 headerStyle.isSelected(), freeze.isSelected(), filter.isSelected(), width.getItem(), sumRow.isSelected(), overflow.isSelected(),
-                split == null ? NO_SPLIT : split.toString());
+                split == null ? NO_SPLIT : split.toString(), listBox.isSelected(), templateBox.isSelected());
         ExcelSpec.Upload up = new ExcelSpec.Upload(headerRow.getNumber(), headerCheck.isSelected(), skipBlank.isSelected(), maxRows.getNumber(),
-                maxErrors.getNumber(), maxFileMb.getNumber(), result.getItem());
-        return new ExcelSpec.Spec(downloadMode.isSelected(), out, down, up, controller.isSelected(), dto.isSelected(), basePath.getText());
+                maxErrors.getNumber(), maxFileMb.getNumber(), result.getItem(), crossBox.isSelected());
+        return new ExcelSpec.Spec(mode(), style.getItem(), out, down, up, controller.isSelected(), dto.isSelected(), serviceBox.isSelected(),
+                frontBox.isSelected(), basePath.getText());
     }
 
     private void generate() {
@@ -1010,7 +1062,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
 
     private void showFile() {
         int i = filePick.getSelectedIndex();
-        boolean js = jsShown && i == 0;
+        boolean js = i >= 0 && i < files.size() && (jsShown && i == 0 || files.get(i).name().endsWith(JS_FILE));
         ((CardLayout) views.getLayout()).show(views, js ? "js" : "java");
         (js ? jsView : javaView).setText(i < 0 || i >= files.size() ? "" : servlet(files.get(i).text()));
         (js ? jsView : javaView).setCaretPosition(0);

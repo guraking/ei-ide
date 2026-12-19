@@ -1,0 +1,261 @@
+## 이름 표기 바꾸기 (camel · snake)
+### camelCase → snake_case
+> 대문자 앞에 _ 를 넣고 소문자로 바꿉니다. "HTTPServer" 같은 약어는 대문자가 이어지다 소문자가 오는 자리에서도 나눠 "http_server" 가 됩니다.
+@입력 String name
+--- 코드
+String result = name.replaceAll("([a-z0-9])([A-Z])", "$1_$2")
+        .replaceAll("([A-Z]+)([A-Z][a-z])", "$1_$2")
+        .toLowerCase(Locale.ROOT);
+--- 값
+userName
+orderNo
+HTTPServer
+getHTTPResponseCode
+userId2Name
+id
+""
+
+### snake_case → camelCase
+> _ 뒤 문자를 대문자로 바꾸고 _ 를 지웁니다. DB 칼럼 USER_NAME 도 소문자로 먼저 바꿔 userName 이 됩니다. 이어진 __ 와 끝의 _ 는 버립니다.
+@입력 String column
+--- 코드
+StringBuilder sb = new StringBuilder();
+boolean upper = false;
+for (char c : column.toLowerCase(Locale.ROOT).toCharArray()) {
+    if (c == '_') {
+        upper = sb.length() > 0;
+    } else {
+        sb.append(upper ? Character.toUpperCase(c) : c);
+        upper = false;
+    }
+}
+String result = sb.toString();
+--- 값
+user_name
+USER_NAME
+order__no_
+_id
+reg_dt_2
+""
+
+### camelCase → CONSTANT_CASE · kebab-case
+> camelCase 를 상수 이름(USER_NAME)과 URL · CSS 에 쓰는 kebab-case(user-name)로 바꿉니다.
+@입력 String name
+@결과 constant, kebab
+--- 코드
+String snake = name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").replaceAll("([A-Z]+)([A-Z][a-z])", "$1_$2");
+String constant = snake.toUpperCase(Locale.ROOT);
+String kebab = snake.toLowerCase(Locale.ROOT).replace('_', '-');
+--- 값
+userName
+maxRetryCount
+XMLParser
+id
+
+### kebab-case · 공백 → PascalCase
+> -, _, 공백으로 나눠 각 단어 첫 문자만 대문자로 붙입니다. 클래스 이름을 만들 때 씁니다.
+@입력 String v
+--- 코드
+StringBuilder sb = new StringBuilder();
+for (String word : v.trim().split("[-_\\s]+")) {
+    if (!word.isEmpty()) {
+        sb.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1).toLowerCase(Locale.ROOT));
+    }
+}
+String result = sb.toString();
+--- 값
+user-name
+order_item list
+  HELLO   world
+a
+""
+
+### 칼럼명 → 필드 선언 · MyBatis result 태그
+> DB 칼럼 USER_NAME 을 userName 으로 바꿔 VO 필드 선언과 resultMap 의 result 태그를 만듭니다. 칼럼 목록을 한 줄씩 넣어 붙여 씁니다.
+@입력 String column
+@결과 field, resultTag
+--- 코드
+StringBuilder sb = new StringBuilder();
+boolean upper = false;
+for (char c : column.trim().toLowerCase(Locale.ROOT).toCharArray()) {
+    if (c == '_') {
+        upper = sb.length() > 0;
+    } else {
+        sb.append(upper ? Character.toUpperCase(c) : c);
+        upper = false;
+    }
+}
+String field = "private String " + sb + ";";
+String resultTag = "<result column=\"" + column.trim().toUpperCase(Locale.ROOT) + "\" property=\"" + sb + "\"/>";
+--- 값
+USER_NAME
+order_no
+" REG_DT "
+ADDR1_LINE
+ID
+
+### 숫자 들어간 이름 왕복 addr1Line ↔ addr1_line
+> camel → snake 는 숫자 뒤 대문자에서 나눠 addr1Line 이 addr1_line 이 됩니다. 칼럼이 ADDR_1_LINE 처럼 숫자 앞에도 _ 가 있으면 camel 로 갈 때는 addr1Line 이 되지만 다시 snake 로 오면 addr1_line 이라 원래 칼럼과 다릅니다.
+@입력 String name
+@결과 snake, backToCamel
+--- 코드
+String snake = name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
+StringBuilder sb = new StringBuilder();
+boolean upper = false;
+for (char c : snake.toCharArray()) {
+    if (c == '_') {
+        upper = sb.length() > 0;
+    } else {
+        sb.append(upper ? Character.toUpperCase(c) : c);
+        upper = false;
+    }
+}
+String backToCamel = sb.toString();
+--- 값
+addr1Line
+address2
+userId2Name
+ADDR_1_LINE
+item10Qty
+
+### 단순 replaceAll("([A-Z])", "_$1") 약어 함정 userID
+> 대문자마다 _ 를 넣으면 userID 가 user_i_d, HTTPServer 가 _h_t_t_p_server 가 됩니다. 이어진 대문자를 한 단어로 보는 두 단계 정규식을 씁니다.
+@입력 String name
+@결과 simple, better
+--- 코드
+String simple = name.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
+String better = name.replaceAll("([a-z0-9])([A-Z])", "$1_$2")
+        .replaceAll("([A-Z]+)([A-Z][a-z])", "$1_$2")
+        .toLowerCase(Locale.ROOT);
+--- 값
+userID
+HTTPServer
+userIdURL
+parseXMLFile
+URL
+
+### 앞뒤 _ 지키며 snake → camel (_id · __row_version)
+> 앞쪽 _ 는 그대로 두고 가운데만 camelCase 로 바꿉니다. 끝의 _ 는 버립니다. _ 만 있으면 그대로 둡니다.
+@입력 String name
+--- 코드
+String core = name.replaceAll("^_+|_+$", "");
+String lead = core.isEmpty() ? name : name.substring(0, name.indexOf(core));
+StringBuilder sb = new StringBuilder(lead);
+boolean upper = false;
+for (char c : core.toLowerCase(Locale.ROOT).toCharArray()) {
+    if (c == '_') {
+        upper = true;
+    } else {
+        sb.append(upper ? Character.toUpperCase(c) : c);
+        upper = false;
+    }
+}
+String result = sb.toString();
+--- 값
+_id
+__row_version
+user_name_
+_USER_NAME_
+___
+""
+
+### getter 이름 getUserName · isActive
+> 필드명 첫 문자를 대문자로 바꿔 get 을 붙입니다. boolean 필드는 is 를 붙이고, 필드명이 이미 isActive 면 isIsActive 가 아니라 isActive 그대로 씁니다(Lombok 규칙). isbn 은 is 뒤가 소문자라 isIsbn 이고, 빈 이름은 charAt(0) 에서 StringIndexOutOfBoundsException 입니다.
+@입력 String field, boolean bool
+--- 코드
+String body = field;
+if (bool && field.matches("is[A-Z].*")) {
+    body = field.substring(2);
+}
+String result = (bool ? "is" : "get") + Character.toUpperCase(body.charAt(0)) + body.substring(1);
+--- 값
+userName | false
+active | true
+isActive | true
+isbn | true
+x | false
+"" | false
+
+### setter 이름 setUserName · isActive → setActive
+> set 뒤에 필드명 첫 문자를 대문자로 붙입니다. boolean 필드 isActive 의 setter 는 Lombok 에서 setActive 입니다. 빈 이름은 charAt(0) 에서 StringIndexOutOfBoundsException 입니다.
+@입력 String field, boolean bool
+--- 코드
+String body = bool && field.matches("is[A-Z].*") ? field.substring(2) : field;
+String result = "set" + Character.toUpperCase(body.charAt(0)) + body.substring(1);
+--- 값
+userName | false
+isActive | true
+active | true
+orderNo | false
+"" | false
+
+### 필드명 → 화면 라벨 "userName" → "User Name"
+> camelCase · snake_case 를 단어로 나눠 첫 문자만 대문자로 이어 붙입니다. 엑셀 머리글 · 화면 라벨 기본값을 만들 때 씁니다.
+@입력 String name
+--- 코드
+String spaced = name.replaceAll("([a-z0-9])([A-Z])", "$1 $2").replace('_', ' ').trim();
+StringJoiner label = new StringJoiner(" ");
+for (String word : spaced.split("\\s+")) {
+    if (!word.isEmpty()) {
+        label.add(Character.toUpperCase(word.charAt(0)) + word.substring(1).toLowerCase(Locale.ROOT));
+    }
+}
+String result = label.toString();
+--- 값
+userName
+order_no
+REG_DT
+addr1Line
+id
+""
+
+### capitalize · decapitalize (URL 은 그대로)
+> 첫 문자만 대문자 · 소문자로 바꿉니다. JavaBeans 규칙(Introspector.decapitalize)은 앞 두 문자가 모두 대문자면 그대로 둬 "URL" 이 "uRL" 이 아니라 "URL" 입니다. 빈 문자열 · null 은 그대로 돌려줍니다.
+@입력 String name
+@결과 capitalized, decapitalized, beanStyle
+--- 코드
+String capitalized = name == null || name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+String decapitalized = name == null || name.isEmpty() ? name : Character.toLowerCase(name.charAt(0)) + name.substring(1);
+String beanStyle = name != null && name.length() > 1 && Character.isUpperCase(name.charAt(0)) && Character.isUpperCase(name.charAt(1))
+        ? name : decapitalized;
+--- 값
+userName
+UserName
+URL
+URLParser
+a
+""
+null
+
+### 패키지 경로 . ↔ / (replace vs replaceAll 함정)
+> 클래스 이름 com.example.user.UserService 를 파일 경로로 바꾸고, 경로에서 다시 클래스 이름을 만듭니다. replaceAll(".", "/") 는 . 이 정규식의 아무 문자라 전부 / 가 됩니다.
+@입력 String className
+@결과 path, back, wrongReplaceAll
+--- 코드
+String path = "src/main/java/" + className.replace('.', '/') + ".java";
+String back = path.substring("src/main/java/".length(), path.length() - ".java".length()).replace('/', '.');
+String wrongReplaceAll = className.replaceAll(".", "/");
+--- 값
+com.example.user.UserService
+UserService
+a.b
+""
+
+### 테이블명 → 클래스명 TB_USER_INFO → UserInfo
+> 테이블 접두어(TB_ · T_)를 떼고 단어마다 첫 문자만 대문자로 이어 클래스 이름을 만듭니다. 접두어만 있으면 빈 문자열입니다.
+@입력 String table
+--- 코드
+String body = table.trim().toUpperCase(Locale.ROOT).replaceFirst("^(TB|T)_", "");
+StringBuilder sb = new StringBuilder();
+for (String word : body.split("_")) {
+    if (!word.isEmpty()) {
+        sb.append(word.charAt(0)).append(word.substring(1).toLowerCase(Locale.ROOT));
+    }
+}
+String result = sb.toString();
+--- 값
+TB_USER_INFO
+t_order_item
+ORDER
+TB_
+" tb_part_mst "

@@ -24,7 +24,7 @@ import java.util.List;
  */
 public final class TextNumExamples {
 
-    static final int FILE_COUNT = 15;
+    static final int FILE_COUNT = 21;
     static final String FILE = "/textnumbench/g%02d.txt";
     static final String GROUP = "## ";
     static final String TITLE = "### ";

@@ -1,403 +1,400 @@
-## 문자열 ↔ 날짜
-### "20261219" → LocalDate (BASIC_ISO_DATE)
-> yyyyMMdd 8자리 문자열을 DateTimeFormatter.BASIC_ISO_DATE 로 바꿉니다. 이 포맷은 STRICT 라 없는 날짜 20260230 은 예외입니다. 하이픈 · 앞뒤 공백 · 빈 문자열도 DateTimeParseException, null 은 NullPointerException 입니다.
-@입력 String v
+## 문자열 ↔ boolean · enum
+### Boolean.parseBoolean 문자열 → boolean
+> "true" 만 대소문자 없이 true 이고, 나머지는 모두 false 입니다. "yes" · "Y" · "1" 도 false, null 도 예외 없이 false 입니다. 앞뒤 공백이 있으면 false 입니다.
+@입력 String flag
 --- 코드
-LocalDate result = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE);
+boolean result = Boolean.parseBoolean(flag);
 --- 값
-20261219
-20240229
-20260230
-2026-12-19
-" 20261219"
+true
+TRUE
+True
+false
+yes
+Y
+1
+" true "
 ""
 null
-### ofPattern("yyyyMMdd") 는 2월 30일을 28일로 (SMART 함정)
-> ofPattern 기본 ResolverStyle 은 SMART 라 20260230 · 20260231 을 예외 없이 2026-02-28 로 바꿉니다. 틀린 입력이 조용히 다른 날짜가 되는 함정입니다. 13월 · 32일은 SMART 도 예외입니다.
-@입력 String v
+
+### Boolean.valueOf 리턴은 Boolean
+> parseBoolean 과 같은 규칙이고 리턴이 Boolean.TRUE · Boolean.FALSE 입니다. null 이 와도 null 이 아니라 false 입니다.
+@입력 String flag
 --- 코드
-LocalDate result = LocalDate.parse(v, DateTimeFormatter.ofPattern("yyyyMMdd"));
+Boolean result = Boolean.valueOf(flag);
 --- 값
-20261219
-20260230
-20260231
-20250229
-20261301
-20261232
+true
+false
+null
+N
+
+### "Y" / "N" → boolean
+> DB 의 Y/N 칼럼을 boolean 으로 바꿉니다. "Y" 만 true 이고 소문자 "y" 도 받습니다. null · 빈 값은 false 입니다.
+@입력 String useYn
+--- 코드
+boolean result = "Y".equalsIgnoreCase(useYn == null ? null : useYn.trim());
+--- 값
+Y
+y
+" Y "
+N
 ""
-### 틀린 날짜는 예외로 (uuuu + ResolverStyle.STRICT)
-> 날짜 밸리데이션은 uuuuMMdd 와 ResolverStyle.STRICT 를 같이 씁니다. 20260230 · 20250229 가 예외가 되고 윤년 20240229 는 통과합니다.
-@입력 String v
+null
+YES
+
+### "Y" / "N" 틀린 값은 예외
+> Y · N 이 아닌 값이 오면 조용히 false 로 넘기지 않고 예외를 냅니다. 데이터가 깨진 것을 빨리 찾을 때 씁니다.
+@입력 String useYn
 --- 코드
-LocalDate result = LocalDate.parse(v, DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT));
---- 값
-20261219
-20240229
-20250229
-20260230
-20261301
-2026121
-### STRICT 에 yyyy 를 쓰면 모든 날짜가 예외
-> yyyy 는 연대(서기) 안의 연도라 STRICT 에서는 연대 G 가 없으면 날짜를 못 만들어 올바른 20261219 도 예외입니다(withYyyy 에 예외 이름을 넣음). STRICT 에는 uuuu 를 씁니다. uuuu 쪽은 없는 날짜 20260230 에서만 예외입니다.
-@입력 String v
-@결과 withYyyy, withUuuu
---- 코드
-String withYyyy;
-try {
-    withYyyy = LocalDate.parse(v, DateTimeFormatter.ofPattern("yyyyMMdd").withResolverStyle(ResolverStyle.STRICT)).toString();
-} catch (DateTimeParseException e) {
-    withYyyy = "DateTimeParseException";
+boolean result;
+if ("Y".equals(useYn)) {
+    result = true;
+} else if ("N".equals(useYn)) {
+    result = false;
+} else {
+    throw new IllegalArgumentException("Y 나 N 이어야 합니다: " + useYn);
 }
-LocalDate withUuuu = LocalDate.parse(v, DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT));
 --- 값
-20261219
-20240229
-20260230
-### "2026-12-19" → LocalDate.parse
-> 포맷 없이 LocalDate.parse 는 ISO 형식 yyyy-MM-dd 만 받습니다. 한 자리 월 · 일(2026-1-5), 시간이 붙은 값, 점 구분은 예외입니다.
-@입력 String v
---- 코드
-LocalDate result = LocalDate.parse(v);
---- 값
-2026-12-19
-2026-01-05
-2026-1-5
-2026-12-19T10:00
-2026.12.19
-"  2026-12-19  "
-null
-### 빈 값 · null · 공백은 null 로 (isBlank + trim)
-> 화면 · 엑셀 값은 빈 문자열 · 공백 · 앞뒤 공백이 섞여 옵니다. isBlank 면 null 을 리턴하고 나머지는 trim 한 뒤 바꿉니다. 형식이 틀린 값은 그대로 예외로 둡니다.
-@입력 String v
---- 코드
-LocalDate result = v == null || v.isBlank() ? null : LocalDate.parse(v.trim(), DateTimeFormatter.BASIC_ISO_DATE);
---- 값
-20261219
-"  20261219 "
+Y
+N
+y
 ""
-"   "
 null
-2026-12-19
-### 여러 형식 차례로 시도 (yyyyMMdd · - · . · /)
-> 20261219 · 2026-12-19 · 2026.12.19 · 2026/12/19 를 형식 목록으로 차례로 시도합니다. 어느 것도 안 맞으면 null 입니다. STRICT 라 2026.02.30 도 null 입니다.
-@입력 String v
+
+### boolean → "Y" / "N"
+> boolean 을 DB 에 넣을 "Y" · "N" 으로 바꿉니다. Boolean 이 null 이면 "N" 으로 둡니다.
+@입력 Boolean useYn
 --- 코드
-LocalDate result = null;
-if (v != null) {
-    for (String pattern : List.of("uuuuMMdd", "uuuu-MM-dd", "uuuu.MM.dd", "uuuu/MM/dd")) {
-        try {
-            result = LocalDate.parse(v.trim(), DateTimeFormatter.ofPattern(pattern).withResolverStyle(ResolverStyle.STRICT));
-            break;
-        } catch (DateTimeParseException e) {
-            // 다음 형식으로
-        }
+String result = Boolean.TRUE.equals(useYn) ? "Y" : "N";
+--- 값
+true
+false
+null
+
+### "1" / "0" → boolean
+> 숫자 플래그 칼럼을 boolean 으로 바꿉니다. "1" 만 true 이고 앞뒤 공백 " 1 " 도 false 입니다. 0 이 아닌 숫자를 모두 true 로 볼 때는 parseInt 후 != 0 으로 봅니다.
+@입력 String flag
+@결과 onlyOne, notZero
+--- 코드
+boolean onlyOne = "1".equals(flag);
+boolean notZero = Integer.parseInt(flag.trim()) != 0;
+--- 값
+1
+0
+2
+-1
+" 1 "
+""
+
+### 여러 표기를 boolean 으로
+> "Y" · "1" · "true" · "on" · "예" 를 모두 true 로 받습니다. 대소문자와 앞뒤 공백은 무시합니다.
+@입력 String flag
+--- 코드
+boolean result = flag != null && Set.of("y", "yes", "1", "true", "on", "예").contains(flag.trim().toLowerCase(Locale.ROOT));
+--- 값
+Y
+yes
+1
+TRUE
+On
+예
+N
+0
+off
+""
+null
+
+### boolean → "1" / "0" · 문자열
+> boolean 을 "1"/"0", "true"/"false" 문자열로 바꿉니다.
+@입력 boolean active
+@결과 oneZero, text
+--- 코드
+String oneZero = active ? "1" : "0";
+String text = String.valueOf(active);
+--- 값
+true
+false
+
+### Enum valueOf 문자열 → enum
+> 문자열을 enum 상수로 바꿉니다(예제는 JDK 의 RoundingMode). 이름이 정확히 같아야 하고, 소문자 · 공백 · 없는 이름은 IllegalArgumentException, null 은 NullPointerException 입니다.
+@입력 String mode
+--- 코드
+RoundingMode result = RoundingMode.valueOf(mode);
+--- 값
+HALF_UP
+FLOOR
+half_up
+" HALF_UP "
+ROUND
+""
+null
+
+### enum valueOf 대소문자 맞추기
+> 화면에서 소문자 · 공백이 섞여 와도 받으려면 trim 후 toUpperCase(Locale.ROOT) 로 맞춥니다. Locale 없이 toUpperCase 하면 터키어 PC 에서 i 가 İ 로 바뀝니다.
+@입력 String day
+--- 코드
+DayOfWeek result = DayOfWeek.valueOf(day.trim().toUpperCase(Locale.ROOT));
+--- 값
+monday
+" Friday"
+SUNDAY
+mon
+""
+
+### enum 안전하게 찾기 Arrays.stream(values())
+> 없는 이름이면 예외 대신 Optional.empty 를 돌려줍니다(예제는 java.time.temporal.ChronoUnit). 대소문자는 무시합니다. null 도 예외 없이 empty 입니다. ChronoUnit 은 toString 이 "Seconds" 처럼 나와 DB 에 넣을 때는 name() 을 씁니다.
+@입력 String unit
+--- 코드
+Optional<ChronoUnit> result = Arrays.stream(ChronoUnit.values())
+        .filter(u -> u.name().equalsIgnoreCase(unit == null ? "" : unit.trim()))
+        .findFirst();
+--- 값
+SECONDS
+minutes
+" HOURS "
+DAY
+""
+null
+
+### enum 못 찾으면 기본값
+> 없는 이름이면 기본값(HALF_UP)을 씁니다. 설정 값을 읽을 때 씁니다.
+@입력 String mode
+--- 코드
+RoundingMode result = Arrays.stream(RoundingMode.values())
+        .filter(m -> m.name().equals(mode))
+        .findFirst()
+        .orElse(RoundingMode.HALF_UP);
+--- 값
+HALF_EVEN
+DOWN
+half_even
+null
+
+### enum → 문자열 name() · ordinal()
+> name() 은 선언한 이름, ordinal() 은 선언 순서(0 부터)입니다. DayOfWeek 는 getValue() 가 월=1 ~ 일=7 이라 ordinal 과 1 차이가 납니다. DB 에는 순서가 바뀔 수 있는 ordinal 대신 name 을 넣습니다.
+@입력 String day
+@결과 name, ordinal, value
+--- 코드
+DayOfWeek d = DayOfWeek.valueOf(day);
+String name = d.name();
+int ordinal = d.ordinal();
+int value = d.getValue();
+--- 값
+MONDAY
+SUNDAY
+WEDNESDAY
+
+### 숫자 → enum ordinal 로 찾기
+> values()[n] 으로 순서 번호에서 enum 을 찾습니다. 범위 밖이면 ArrayIndexOutOfBoundsException 입니다. DayOfWeek.of(n) 은 1~7 을 받고 범위 밖은 DateTimeException 입니다.
+@입력 int n
+@결과 byOrdinal, byOf
+--- 코드
+DayOfWeek byOrdinal = DayOfWeek.values()[n];
+DayOfWeek byOf = DayOfWeek.of(n);
+--- 값
+1
+6
+0
+7
+-1
+
+### Boolean → 문자열 대소문자 · null 은 "null"
+> String.valueOf(Boolean) 은 소문자 "true" · "false" 이고, null 이면 문자열 "null" 입니다. 대문자 "TRUE" 가 필요하면 toUpperCase(Locale.ROOT) 를 씁니다. null 을 "false" 로 두려면 Boolean.TRUE.equals 를 거칩니다.
+@입력 Boolean flag
+@결과 text, upper, nullToFalse
+--- 코드
+String text = String.valueOf(flag);
+String upper = text.toUpperCase(Locale.ROOT);
+String nullToFalse = Boolean.toString(Boolean.TRUE.equals(flag));
+--- 값
+true
+false
+null
+
+### Boolean null 을 if 에 바로 쓰면 NPE
+> if (agree) 는 agree.booleanValue() 가 숨어 있어 null 이면 NullPointerException 입니다. 기본값이 false 면 Boolean.TRUE.equals, 기본값이 true 면 !Boolean.FALSE.equals 를 씁니다.
+@입력 Boolean agree
+@결과 direct, defaultFalse, defaultTrue
+--- 코드
+String direct;
+try {
+    direct = agree ? "동의" : "거부";
+} catch (NullPointerException e) {
+    direct = "NullPointerException";
+}
+boolean defaultFalse = Boolean.TRUE.equals(agree);
+boolean defaultTrue = !Boolean.FALSE.equals(agree);
+--- 값
+true
+false
+null
+
+### Boolean.getBoolean 함정 (시스템 프로퍼티)
+> Boolean.getBoolean("true") 는 문자열을 바꾸지 않고 이름이 "true" 인 시스템 프로퍼티를 찾습니다. 그런 프로퍼티가 없으니 늘 false 입니다. 문자열을 바꿀 때는 parseBoolean 입니다.
+@입력 String flag
+@결과 byGetBoolean, byParseBoolean
+--- 코드
+boolean byGetBoolean = Boolean.getBoolean(flag);
+boolean byParseBoolean = Boolean.parseBoolean(flag);
+--- 값
+true
+TRUE
+false
+""
+
+### "on"/"off" · "예"/"아니오" Map 으로 엄격히
+> 정한 표기만 받고 나머지는 null 로 돌려 틀린 값을 가려냅니다. Map.of 의 get(null) 은 NullPointerException 이라 null 을 먼저 봅니다. "아니요" 처럼 비슷한 표기는 Map 에 없어서 null 입니다.
+@입력 String flag
+--- 코드
+Map<String, Boolean> words = Map.of("on", true, "off", false, "예", true, "아니오", false);
+Boolean result = flag == null ? null : words.get(flag.trim().toLowerCase(Locale.ROOT));
+--- 값
+on
+OFF
+" On "
+예
+아니오
+아니요
+""
+null
+
+### boolean → 화면 문자열 "예/아니오" · "사용/미사용"
+> boolean 을 화면에 보일 한글로 바꿉니다. Boolean 이 null 이면 "-" 로 보입니다.
+@입력 Boolean useYn
+@결과 yesNo, useText
+--- 코드
+String yesNo = useYn == null ? "-" : useYn ? "예" : "아니오";
+String useText = useYn == null ? "-" : useYn ? "사용" : "미사용";
+--- 값
+true
+false
+null
+
+### 코드 → 이름 Map.of 코드표 ("A01" → "접수")
+> enum 을 따로 만들 수 없을 때 Map.of 로 코드 ↔ 이름을 대신합니다. 없는 코드는 getOrDefault 로 "알 수 없음" 입니다. 소문자 "a01" 은 다른 키라 없는 코드로 보고, null 은 trim 에서 NullPointerException 입니다.
+@입력 String statusCd
+--- 코드
+Map<String, String> codes = Map.of("A01", "접수", "A02", "처리중", "A03", "완료");
+String result = codes.getOrDefault(statusCd.trim(), "알 수 없음");
+--- 값
+A01
+A03
+" A02 "
+a01
+Z99
+""
+null
+
+### 이름 → 코드 거꾸로 찾기 (entrySet stream)
+> 화면에서 고른 이름 "완료" 를 DB 에 넣을 코드 "A03" 으로 바꿉니다. 없는 이름이면 Optional.empty 입니다.
+@입력 String statusNm
+--- 코드
+Map<String, String> codes = Map.of("A01", "접수", "A02", "처리중", "A03", "완료");
+Optional<String> result = codes.entrySet().stream()
+        .filter(e -> e.getValue().equals(statusNm))
+        .map(Map.Entry::getKey)
+        .findFirst();
+--- 값
+접수
+완료
+" 완료"
+보류
+null
+
+### 숫자 → Month · 한글 월 이름 getDisplayName
+> Month.of(1~12) 로 월 enum 을 얻고 getDisplayName(TextStyle.FULL, Locale.KOREAN) 으로 "12월" 을 얻습니다. 0 · 13 은 DateTimeException 입니다.
+@입력 int m
+@결과 month, korean, english
+--- 코드
+Month month = Month.of(m);
+String korean = month.getDisplayName(TextStyle.FULL, Locale.KOREAN);
+String english = month.getDisplayName(TextStyle.SHORT, Locale.US);
+--- 값
+1
+12
+0
+13
+
+### enum → 화면 이름 DayOfWeek.getDisplayName
+> DayOfWeek 이름을 화면용 한글 "월요일" · "월" 로 바꿉니다. Locale 을 꼭 줍니다(없으면 PC 언어에 따라 바뀜).
+@입력 String day
+@결과 full, shortName
+--- 코드
+DayOfWeek d = DayOfWeek.valueOf(day.trim().toUpperCase(Locale.ROOT));
+String full = d.getDisplayName(TextStyle.FULL, Locale.KOREAN);
+String shortName = d.getDisplayName(TextStyle.SHORT, Locale.KOREAN);
+--- 값
+MONDAY
+sunday
+" saturday "
+MON
+
+### enum 목록 → 문자열 List (values · name)
+> values() 를 name() 으로 바꿔 콤보 목록을 만듭니다. 앞 문자로 거르면 "HALF" 는 HALF_UP · HALF_DOWN · HALF_EVEN 셋입니다. 빈 문자열은 전부, 맞는 게 없으면 빈 List 입니다.
+@입력 String prefix
+--- 코드
+List<String> result = Arrays.stream(RoundingMode.values())
+        .map(Enum::name)
+        .filter(n -> n.startsWith(prefix.toUpperCase(Locale.ROOT)))
+        .collect(Collectors.toList());
+--- 값
+HALF
+c
+""
+X
+
+### 콤마 문자열 → EnumSet (중복 · 순서)
+> "SUNDAY,MONDAY,MONDAY" 를 EnumSet 에 넣으면 중복이 빠지고 선언 순서(월~일)로 정렬됩니다. 다시 콤마 문자열로 붙여 DB 에 넣습니다. 없는 이름은 IllegalArgumentException 입니다.
+@입력 String days
+@결과 set, back
+--- 코드
+EnumSet<DayOfWeek> set = EnumSet.noneOf(DayOfWeek.class);
+for (String s : days.split(",")) {
+    if (!s.isBlank()) {
+        set.add(DayOfWeek.valueOf(s.trim()));
     }
 }
+String back = set.stream().map(Enum::name).collect(Collectors.joining(","));
 --- 값
-20261219
-2026-12-19
-2026.12.19
-2026/12/19
-" 2026/12/19 "
-2026.02.30
-19/12/2026
+SUNDAY,MONDAY,MONDAY
+FRIDAY, SATURDAY
 ""
-null
-### 구분자 지우고 한 형식으로 (replaceAll("[-./]", ""))
-> 구분자를 모두 지워 yyyyMMdd 하나로 바꾸는 짧은 방법입니다. 2026-12-19 · 2026.12.19 · 2026/12/19 모두 2026-12-19 가 됩니다. 한 자리 월 2026-1-5 는 8자리가 안 돼 예외입니다.
-@입력 String v
+MON
+
+### EnumSet.range 평일 · 주말 확인
+> EnumSet.of(SATURDAY, SUNDAY) 로 주말, EnumSet.range(MONDAY, FRIDAY) 로 평일을 정해 contains 로 봅니다.
+@입력 LocalDate date
+@결과 day, weekend, weekday
 --- 코드
-LocalDate result = LocalDate.parse(v.trim().replaceAll("[-./]", ""), DateTimeFormatter.BASIC_ISO_DATE);
---- 값
-2026-12-19
-2026.12.19
-2026/12/19
-20261219
-2026-1-5
-### "2026-12-19 13:05:00" → LocalDateTime (yyyy-MM-dd HH:mm:ss)
-> DB · 로그의 공백 구분 날짜 시간을 바꿉니다. 초가 없는 13:05, T 구분은 예외입니다. 24:00:00 은 SMART 라 예외 없이 다음 날 2026-12-20T00:00 이 되는 함정이 있습니다.
-@입력 String v
---- 코드
-LocalDateTime result = LocalDateTime.parse(v, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
---- 값
-2026-12-19 13:05:00
-2026-12-19 00:00:00
-2026-12-19 23:59:59
-2026-12-19 13:05
-2026-12-19T13:05:00
-2026-12-19 24:00:00
-### "T" 들어간 ISO 문자열 (LocalDateTime.parse · OffsetDateTime)
-> 2026-12-19T13:05 · 초 · 밀리초가 붙은 ISO 문자열은 LocalDateTime.parse 로 바로 됩니다. 끝에 Z · +09:00 이 붙으면 LocalDateTime.parse 는 예외라 OffsetDateTime.parse 로 받습니다.
-@입력 String v
-@결과 local, offset
---- 코드
-LocalDateTime local = null;
-try {
-    local = LocalDateTime.parse(v);
-} catch (DateTimeParseException e) {
-    // 오프셋이 붙은 값
-}
-OffsetDateTime offset = v.endsWith("Z") || v.matches(".*[+-]\\d{2}:\\d{2}$") ? OffsetDateTime.parse(v) : null;
---- 값
-2026-12-19T13:05
-2026-12-19T13:05:00.123
-2026-12-19T13:05:00Z
-2026-12-19T13:05:00+09:00
-2026-12-19 13:05:00
-### DB 타임스탬프 ".0" 소수 초 (appendFraction)
-> JDBC 타임스탬프 문자열은 2026-12-19 13:05:00.0 처럼 소수 초 자리 수가 제각각입니다. DateTimeFormatterBuilder.appendFraction 으로 0~9자리를 모두 받습니다. 소수 초가 없어도 됩니다.
-@입력 String v
---- 코드
-DateTimeFormatter f = new DateTimeFormatterBuilder().appendPattern("yyyy-MM-dd HH:mm:ss")
-        .optionalStart().appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true).optionalEnd().toFormatter();
-LocalDateTime result = LocalDateTime.parse(v, f);
---- 값
-2026-12-19 13:05:00.0
-2026-12-19 13:05:00.12
-2026-12-19 13:05:00.123456
-2026-12-19 13:05:00
-2026-12-19 13:05
-### LocalDate → "yyyy년 MM월 dd일" · "yyyy년 M월 d일"
-> MM · dd 는 두 자리로 0 을 채우고 M · d 는 채우지 않습니다. null 이면 format 에서 NullPointerException 입니다.
-@입력 LocalDate d
-@결과 padded, plain
---- 코드
-String padded = d.format(DateTimeFormatter.ofPattern("yyyy년 MM월 dd일"));
-String plain = d.format(DateTimeFormatter.ofPattern("yyyy년 M월 d일"));
---- 값
-2026-12-19
-2026-01-05
-2024-02-29
-null
-### LocalDate → "yyyyMMdd" · "yyyy-MM-dd"
-> DB 칼럼 · 파일 이름용 문자열입니다. BASIC_ISO_DATE 는 yyyyMMdd, toString 은 yyyy-MM-dd 입니다.
-@입력 LocalDate d
-@결과 basic, iso
---- 코드
-String basic = d.format(DateTimeFormatter.BASIC_ISO_DATE);
-String iso = d.toString();
---- 값
-2026-12-19
-2026-01-05
-0999-01-01
-### 요일 한글 (EEEE · E, Locale.KOREAN)
-> EEEE 는 토요일, E 는 토 처럼 나옵니다. Locale 을 안 쓰면 PC 언어 설정에 따라 Saturday 가 나오니 Locale.KOREAN 을 꼭 씁니다. DayOfWeek.getDisplayName 도 같습니다.
-@입력 LocalDate d
-@결과 full, shortName, english
---- 코드
-String full = d.format(DateTimeFormatter.ofPattern("yyyy-MM-dd EEEE", Locale.KOREAN));
-String shortName = d.format(DateTimeFormatter.ofPattern("M/d(E)", Locale.KOREAN));
-String english = d.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.US);
+DayOfWeek day = date.getDayOfWeek();
+boolean weekend = EnumSet.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY).contains(day);
+boolean weekday = EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY).contains(day);
 --- 값
 2026-12-19
 2026-12-20
 2026-12-21
-2024-02-29
-### LocalDateTime → "HH:mm" · "HH:mm:ss"
-> 날짜 시간에서 시각 부분만 문자열로 꺼냅니다.
-@입력 LocalDateTime t
-@결과 hm, hms
---- 코드
-String hm = t.format(DateTimeFormatter.ofPattern("HH:mm"));
-String hms = t.format(DateTimeFormatter.ofPattern("HH:mm:ss"));
---- 값
-2026-12-19T13:05
-2026-12-19T00:00:59
-2026-12-19T23:59:59.999
-### 오전 · 오후 (a, Locale.KOREAN)
-> a 는 Locale.KOREAN 에서 오전 · 오후, Locale.US 에서 AM · PM 입니다. 12시간제 h 와 같이 씁니다. 자정은 오전 12:00, 정오는 오후 12:00 입니다.
-@입력 LocalDateTime t
-@결과 korean, us
---- 코드
-String korean = t.format(DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN));
-String us = t.format(DateTimeFormatter.ofPattern("h:mm a", Locale.US));
---- 값
-2026-12-19T13:05
-2026-12-19T09:30
-2026-12-19T00:00
-2026-12-19T12:00
-### hh(12시간제) vs HH(24시간제)
-> hh 는 13시를 01 로, 0시를 12 로 씁니다. 오전 · 오후 a 없이 hh 만 쓰면 01:05 가 새벽인지 낮인지 알 수 없습니다. 24시간제는 HH 입니다.
-@입력 LocalDateTime t
-@결과 hh, HH
---- 코드
-String hh = t.format(DateTimeFormatter.ofPattern("hh:mm"));
-String HH = t.format(DateTimeFormatter.ofPattern("HH:mm"));
---- 값
-2026-12-19T13:05
-2026-12-19T01:05
-2026-12-19T00:30
-2026-12-19T12:00
-### "hh:mm" 으로 파싱하면 예외 (a 없음)
-> hh 로 파싱할 때 오전 · 오후 a 가 없으면 몇 시인지 정할 수 없어 01:05 도 DateTimeParseException 입니다(byhh 에 예외 이름을 넣음). 13:05 는 hh 범위 1~12 를 넘어 예외입니다. 24시간제 문자열은 HH:mm 으로 파싱합니다.
-@입력 String v
-@결과 byHH, byhh
---- 코드
-LocalTime byHH = LocalTime.parse(v, DateTimeFormatter.ofPattern("HH:mm"));
-String byhh;
-try {
-    byhh = LocalTime.parse(v, DateTimeFormatter.ofPattern("hh:mm")).toString();
-} catch (DateTimeParseException e) {
-    byhh = "DateTimeParseException";
-}
---- 값
-13:05
-01:05
-### yyyy vs YYYY (주 기준 연도, 12월 말 함정)
-> YYYY 는 그 주가 속한 연도라 12월 말 며칠이 다음 해로 나옵니다. 2026-12-27 ~ 31 이 YYYY 로 2027, 2025-12-28 은 2026 입니다. 연도는 항상 yyyy 를 씁니다. 주 기준은 Locale 에 따라 달라 Locale.KOREA 를 적었습니다.
-@입력 LocalDate d
-@결과 yyyy, YYYY
---- 코드
-String yyyy = d.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.KOREA));
-String YYYY = d.format(DateTimeFormatter.ofPattern("YYYY-MM-dd", Locale.KOREA));
---- 값
-2026-12-19
-2026-12-26
-2026-12-27
-2026-12-31
 2027-01-01
-2025-12-28
-### MM(월) vs mm(분) 함정
-> mm 은 분입니다. yyyy-mm-dd 로 쓰면 월 자리에 분이 나와 2026-05-19 처럼 됩니다. LocalDate 에는 분이 없어 UnsupportedTemporalTypeException 입니다(dateOnly 에 예외 이름을 넣음).
-@입력 LocalDateTime t
-@결과 byMM, bymm, dateOnly
+
+### EnumMap 키로 요일별 카운트
+> 날짜 목록을 요일별로 셉니다. EnumMap 은 키를 선언 순서(월~일)로 보여 주고, 없는 요일은 빠집니다.
+@입력 String dates
 --- 코드
-String byMM = t.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
-String bymm = t.format(DateTimeFormatter.ofPattern("yyyy-mm-dd"));
-String dateOnly;
-try {
-    dateOnly = t.toLocalDate().format(DateTimeFormatter.ofPattern("yyyy-mm-dd"));
-} catch (DateTimeException e) {
-    dateOnly = e.getClass().getSimpleName();
+Map<DayOfWeek, Integer> result = new EnumMap<>(DayOfWeek.class);
+for (String s : dates.split(",")) {
+    result.merge(LocalDate.parse(s.trim()).getDayOfWeek(), 1, Integer::sum);
 }
 --- 값
-2026-12-19T13:05
-2026-01-05T09:30
-### 밀리초 SSS (yyyy-MM-dd HH:mm:ss.SSS)
-> 로그 · 이력 테이블용 밀리초 문자열입니다. 나노초가 있어도 SSS 는 앞 3자리만 잘라 씁니다(반올림 아님). 파싱도 같은 포맷으로 합니다.
-@입력 LocalDateTime t
-@결과 text, back
+2026-12-19,2026-12-20,2026-12-26,2026-12-21
+2026-12-25
+2026-12-32
+
+### 설정 문자열 → RoundingMode 로 반올림
+> 설정 파일의 "HALF_UP" · "DOWN" 같은 문자열을 RoundingMode 로 바꿔 바로 setScale 에 넣습니다. 2.5 는 HALF_UP 이면 3, HALF_EVEN 이면 2, DOWN 이면 2, CEILING 에 -2.5 는 -2 입니다. UNNECESSARY 는 버릴 소수가 있으면 ArithmeticException 입니다.
+@입력 String mode, BigDecimal amount
 --- 코드
-DateTimeFormatter f = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
-String text = t.format(f);
-LocalDateTime back = LocalDateTime.parse(text, f);
+BigDecimal result = amount.setScale(0, RoundingMode.valueOf(mode.trim().toUpperCase(Locale.ROOT)));
 --- 값
-2026-12-19T13:05:00
-2026-12-19T13:05:00.123
-2026-12-19T13:05:00.9999
-### 문자열 → 문자열 포맷 바꾸기 (yyyy-MM-dd HH:mm:ss → yyyyMMddHHmmss)
-> 파싱한 뒤 다른 포맷으로 format 합니다. 문자열 replaceAll 로 바꾸면 형식이 틀린 값도 그대로 지나가지만, 이 방법은 틀린 값에서 예외가 납니다.
-@입력 String v
---- 코드
-String result = LocalDateTime.parse(v, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
---- 값
-2026-12-19 13:05:00
-2026-01-05 09:00:00
-2026-12-19 13:05
-### 날짜 문자열 비교 (compareTo 는 yyyyMMdd 일 때만)
-> 자리 수가 같은 yyyyMMdd · yyyy-MM-dd 문자열은 compareTo 결과가 날짜 순서와 같습니다. 0 을 안 채운 2026-9-1 · 2026-10-1 은 문자열로 9월이 10월보다 뒤라고(false) 나오는 함정이라 LocalDate 로 바꿔 비교합니다.
-@입력 String a, String b
-@결과 byString, byDate
---- 코드
-boolean byString = a.compareTo(b) < 0;
-DateTimeFormatter f = DateTimeFormatter.ofPattern("yyyy-M-d");
-boolean byDate = LocalDate.parse(a.replace(".", "-"), f).isBefore(LocalDate.parse(b.replace(".", "-"), f));
---- 값
-2026-12-19 | 2026-12-25
-2026-12-19 | 2026-12-19
-2026-1-5 | 2026-12-19
-2026-9-1 | 2026-10-1
-2026.12.31 | 2027-01-01
-### 두 날짜 문자열 사이 일수 (ChronoUnit.DAYS.between)
-> 시작 · 끝 yyyyMMdd 사이 일수입니다. 끝이 앞이면 음수입니다. Period.getDays() 는 월을 뺀 나머지 일만 주니 20260101 ~ 20260315 가 14 로 나오는 함정입니다.
-@입력 String from, String to
-@결과 days, periodDays
---- 코드
-LocalDate start = LocalDate.parse(from, DateTimeFormatter.BASIC_ISO_DATE);
-LocalDate end = LocalDate.parse(to, DateTimeFormatter.BASIC_ISO_DATE);
-long days = ChronoUnit.DAYS.between(start, end);
-int periodDays = Period.between(start, end).getDays();
---- 값
-20261219 | 20261225
-20261231 | 20270101
-20240228 | 20240301
-20260101 | 20260315
-20261225 | 20261219
-20261219 | 20261219
-### 말일 구하기 (YearMonth.atEndOfMonth · lastDayOfMonth)
-> yyyyMM 문자열이면 YearMonth 로, 날짜면 TemporalAdjusters.lastDayOfMonth 로 말일을 구합니다. 202402 는 29일, 202502 는 28일입니다.
-@입력 String yyyyMM
-@결과 endOfMonth, lastDay
---- 코드
-LocalDate endOfMonth = YearMonth.parse(yyyyMM, DateTimeFormatter.ofPattern("yyyyMM")).atEndOfMonth();
-int lastDay = endOfMonth.with(TemporalAdjusters.lastDayOfMonth()).getDayOfMonth();
---- 값
-202612
-202402
-202502
-202604
-202613
-### 날짜 + n일 후 문자열 (plusDays)
-> yyyyMMdd 문자열에 n일을 더해 다시 yyyyMMdd 로 돌려줍니다. 월 · 연도가 넘어가도 맞게 계산되고 음수는 n일 전입니다.
-@입력 String v, int days
---- 코드
-String result = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE).plusDays(days).format(DateTimeFormatter.BASIC_ISO_DATE);
---- 값
-20261219 | 7
-20261231 | 1
-20240228 | 1
-20260301 | -1
-20261219 | 0
-20261219 | 365
-### 한 달 후 plusMonths (31일 → 말일 함정)
-> plusMonths(1) 은 다음 달에 그 날이 없으면 말일로 맞춥니다. 20260131 + 1달 = 20260228, 거기서 다시 + 1달은 20260328 로 31일로 안 돌아옵니다. 처음 날짜에서 plusMonths(2) 를 하면 20260331 입니다.
-@입력 String v
-@결과 plusOne, plusOneTwice, plusTwo
---- 코드
-LocalDate d = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE);
-String plusOne = d.plusMonths(1).format(DateTimeFormatter.BASIC_ISO_DATE);
-String plusOneTwice = d.plusMonths(1).plusMonths(1).format(DateTimeFormatter.BASIC_ISO_DATE);
-String plusTwo = d.plusMonths(2).format(DateTimeFormatter.BASIC_ISO_DATE);
---- 값
-20260131
-20260115
-20240131
-20261231
-### 하루의 시작 · 끝 문자열 (atStartOfDay · LocalTime.MAX)
-> 기간 조회 조건용입니다. LocalTime.MAX 는 23:59:59.999999999 라 문자열이 길어지고 DB 에 따라 다음 날로 반올림되기도 합니다. 끝은 다음 날 0시 미만(<)으로 조회하는 것이 안전합니다.
-@입력 String v
-@결과 start, endMax, nextDay
---- 코드
-LocalDate d = LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE);
-String start = d.atStartOfDay().toString();
-String endMax = d.atTime(LocalTime.MAX).toString();
-String nextDay = d.plusDays(1).atStartOfDay().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
---- 값
-20261219
-20261231
-### 기간 안인지 (isBefore · isAfter, 끝 날짜 포함)
-> 시작 ~ 끝(둘 다 포함) 안에 있는지 봅니다. !isBefore(start) && !isAfter(end) 로 쓰면 시작일 · 종료일 당일도 true 입니다.
-@입력 String v, String from, String to
---- 코드
-DateTimeFormatter f = DateTimeFormatter.BASIC_ISO_DATE;
-LocalDate d = LocalDate.parse(v, f);
-boolean result = !d.isBefore(LocalDate.parse(from, f)) && !d.isAfter(LocalDate.parse(to, f));
---- 값
-20261219 | 20261201 | 20261231
-20261201 | 20261201 | 20261231
-20261231 | 20261201 | 20261231
-20270101 | 20261201 | 20261231
-20261130 | 20261201 | 20261231
-### epoch 밀리초 문자열 → 날짜 시간 (ZoneId.of("Asia/Seoul"))
-> 숫자 타임스탬프 문자열을 바꿀 때는 시간대를 꼭 적습니다. ZoneId.systemDefault() 를 쓰면 서버 시간대에 따라 9시간이 달라집니다. 숫자가 아니면 NumberFormatException 입니다.
-@입력 String v
-@결과 seoul, utc
---- 코드
-Instant at = Instant.ofEpochMilli(Long.parseLong(v.trim()));
-String seoul = LocalDateTime.ofInstant(at, ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-String utc = LocalDateTime.ofInstant(at, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
---- 값
-0
-1797652800000
-" 1797652800000 "
-abc
+HALF_UP | 2.5
+HALF_EVEN | 2.5
+down | 2.5
+CEILING | -2.5
+UNNECESSARY | 2.5

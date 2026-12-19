@@ -1,0 +1,792 @@
+## byte · 문자셋 · 인코딩
+### getBytes(UTF_8).length 바이트 길이
+> UTF-8 에서 영문 · 숫자는 1바이트, 한글은 3바이트, 이모지는 4바이트입니다. length() 와 다르게 나오는 것을 봅니다.
+@결과 chars, bytes
+--- 코드
+int chars = v.length();
+int bytes = v.getBytes(StandardCharsets.UTF_8).length;
+--- 값
+abc
+홍길동
+A가1
+😀
+""
+null
+
+### getBytes(MS949).length 바이트 길이
+> MS949(EUC-KR 확장)에서 한글은 2바이트입니다. 이모지처럼 MS949 에 없는 문자는 ? 1바이트로 바뀌어 길이가 줄어듭니다.
+@결과 utf8, ms949
+--- 코드
+int utf8 = v.getBytes(StandardCharsets.UTF_8).length;
+int ms949 = v.getBytes(Charset.forName("MS949")).length;
+--- 값
+abc
+홍길동
+A가1
+😀
+""
+
+### VARCHAR2 바이트 한도 확인
+> DB 칼럼이 VARCHAR2(10 BYTE) 이고 DB 문자셋이 UTF-8(AL32UTF8) 일 때 들어가는지 봅니다. 한글 네 문자는 12바이트라 false 입니다.
+@결과 bytes, fits
+--- 코드
+int limit = 10;
+int bytes = v.getBytes(StandardCharsets.UTF_8).length;
+boolean fits = bytes <= limit;
+--- 값
+ABCDEFGHIJ
+홍길동
+홍길동전
+가나다a
+""
+
+### 문자열 → byte[] 문자셋별 바이트 수
+> 한글은 UTF-8 에서 3바이트, MS949 · EUC-KR 에서 2바이트입니다. ISO-8859-1 은 한글을 못 담아 '?' 1바이트로 바뀝니다. "똠" 은 EUC-KR(완성형 2350자)에 없어 '?' 1바이트가 되고 MS949 에는 있어 2바이트입니다. DB 칼럼 길이(바이트) 검사에 씁니다.
+@입력 String userName
+@결과 utf8, ms949, eucKr, latin1
+--- 코드
+int utf8 = userName.getBytes(StandardCharsets.UTF_8).length;
+int ms949 = userName.getBytes(Charset.forName("MS949")).length;
+int eucKr = userName.getBytes(Charset.forName("EUC-KR")).length;
+int latin1 = userName.getBytes(StandardCharsets.ISO_8859_1).length;
+--- 값
+abc
+홍길동
+가A1
+똠방
+""
+
+### byte[] → 문자열 new String(bytes, cs)
+> UTF-8 로 만든 바이트를 UTF-8 로 읽으면 그대로입니다. 쓸 때와 같은 문자셋으로 읽어야 합니다.
+@입력 String userName
+@결과 bytes, back
+--- 코드
+byte[] bytes = userName.getBytes(StandardCharsets.UTF_8);
+String back = new String(bytes, StandardCharsets.UTF_8);
+--- 값
+A1
+한
+""
+
+### 잘못된 문자셋으로 읽어 한글 깨짐
+> UTF-8 바이트를 MS949 로 읽거나, MS949 바이트를 UTF-8 로 읽으면 한글이 깨집니다. 영문 · 숫자는 둘 다 같아서 깨지지 않습니다. 파일 · 소켓에서 한글이 깨질 때 이 차이를 봅니다.
+@입력 String userName
+@결과 utf8AsMs949, ms949AsUtf8, utf8AsLatin1
+--- 코드
+String utf8AsMs949 = new String(userName.getBytes(StandardCharsets.UTF_8), Charset.forName("MS949"));
+String ms949AsUtf8 = new String(userName.getBytes(Charset.forName("MS949")), StandardCharsets.UTF_8);
+String utf8AsLatin1 = new String(userName.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
+--- 값
+홍길동
+abc123
+한A
+
+### 바이트 기준으로 자르기 (한글 안 깨지게)
+> DB 칼럼이 바이트 길이일 때, 한 문자씩 더해 가며 최대 바이트를 넘기 직전에 멈춥니다. 한글 중간에서 잘려 깨지지 않습니다. 예: UTF-8 10바이트면 한글 3자.
+@입력 String userName, int maxBytes
+--- 코드
+StringBuilder sb = new StringBuilder();
+int used = 0;
+for (int i = 0; i < userName.length(); i++) {
+    int size = String.valueOf(userName.charAt(i)).getBytes(StandardCharsets.UTF_8).length;
+    if (used + size > maxBytes) {
+        break;
+    }
+    sb.append(userName.charAt(i));
+    used += size;
+}
+String result = sb.toString();
+--- 값
+홍길동전 | 10
+abcdef | 4
+가a나b | 5
+"" | 5
+홍길동 | 0
+
+### Base64 인코딩 · 디코딩 getEncoder
+> 문자열을 UTF-8 바이트로 바꾼 뒤 Base64 로 인코딩합니다. 3바이트마다 4문자가 되고 모자라면 끝에 = 가 붙습니다. 디코딩하면 원래 문자열입니다.
+@입력 String v
+@결과 encoded, decoded
+--- 코드
+String encoded = Base64.getEncoder().encodeToString(v.getBytes(StandardCharsets.UTF_8));
+String decoded = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+--- 값
+a
+ab
+abc
+홍길동
+user@example.com
+""
+
+### Base64 getUrlEncoder · 패딩 없음
+> 일반 Base64 는 + 와 / 를 쓰는데 URL · 파일 이름에 넣으면 깨집니다. getUrlEncoder 는 - 와 _ 를 쓰고, withoutPadding 은 끝의 = 를 뺍니다.
+@입력 String v
+@결과 basic, url, urlNoPad
+--- 코드
+byte[] bytes = v.getBytes(StandardCharsets.UTF_8);
+String basic = Base64.getEncoder().encodeToString(bytes);
+String url = Base64.getUrlEncoder().encodeToString(bytes);
+String urlNoPad = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+--- 값
+???
+>>>
+~~~a
+
+### 잘못된 Base64 디코딩 예외
+> Base64 에 없는 문자(공백 · 줄바꿈) · URL 문자(- _)를 일반 디코더에 넣으면 IllegalArgumentException 입니다. 끝의 = 가 빠진 "YWJ" 는 예외 없이 "ab" 입니다. getMimeDecoder 는 공백 · 줄바꿈을 건너뜁니다.
+@입력 String encoded
+@결과 basic, mime
+--- 코드
+String mime = new String(Base64.getMimeDecoder().decode(encoded), StandardCharsets.UTF_8);
+String basic = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+--- 값
+YWJj
+YWJ
+YW Jj
+Pz8_
+"YWJj\n"
+""
+
+### URLEncoder.encode 공백은 +
+> URLEncoder 는 HTML 폼 규칙이라 공백을 + 로 바꿉니다. 한글은 UTF-8 %XX 로 바뀝니다. 문자셋은 StandardCharsets.UTF_8 을 꼭 줍니다.
+@입력 String keyword
+--- 코드
+String result = URLEncoder.encode(keyword, StandardCharsets.UTF_8);
+--- 값
+홍길동
+a b
+a+b
+user@example.com
+a&b=c
+""
+
+### URL 인코딩 공백을 %20 으로
+> 경로 · 쿼리를 REST API 에 넣을 때는 공백이 %20 이어야 하는 곳이 많습니다. URLEncoder 결과의 + 를 %20 으로 바꿉니다. 원래 + 는 %2B 로 이미 바뀌어 있어 섞이지 않습니다.
+@입력 String keyword
+--- 코드
+String result = URLEncoder.encode(keyword, StandardCharsets.UTF_8).replace("+", "%20");
+--- 값
+a b
+a+b
+홍 길동
+"  "
+
+### URLDecoder.decode
+> %XX 를 원래 문자로 돌리고 + 는 공백으로 바꿉니다. % 뒤가 16진수 두 자리가 아니면 IllegalArgumentException 입니다.
+@입력 String encoded
+--- 코드
+String result = URLDecoder.decode(encoded, StandardCharsets.UTF_8);
+--- 값
+%ED%99%8D%EA%B8%B8%EB%8F%99
+a+b
+a%20b
+a%2Bb
+100%
+%zz
+
+### 16진수 문자열 ↔ byte[] HexFormat
+> HexFormat.of() 로 byte[] 를 "48656c6c6f" 같은 16진수 문자열로, 다시 byte[] 로 바꿉니다(JDK 17 부터). 길이가 홀수이거나 16진수가 아닌 문자가 있으면 IllegalArgumentException 입니다.
+@입력 String hex
+@결과 bytes, text, upper
+--- 코드
+byte[] bytes = HexFormat.of().parseHex(hex);
+String text = new String(bytes, StandardCharsets.UTF_8);
+String upper = HexFormat.of().withUpperCase().formatHex(bytes);
+--- 값
+48656c6c6f
+ed998d
+4142
+abc
+zz
+""
+
+### 문자열 → 16진수 문자열
+> 문자열을 UTF-8 바이트로 바꾼 뒤 16진수로 찍습니다. 한글 '가' 는 "eab080" 입니다. 구분자를 넣으려면 ofDelimiter 를 씁니다.
+@입력 String v
+@결과 hex, spaced
+--- 코드
+byte[] bytes = v.getBytes(StandardCharsets.UTF_8);
+String hex = HexFormat.of().formatHex(bytes);
+String spaced = HexFormat.ofDelimiter(" ").withUpperCase().formatHex(bytes);
+--- 값
+A
+가
+Hi!
+""
+
+### byte & 0xFF 부호 없는 0~255
+> 자바 byte 는 -128~127 이라 0xFF 가 -1 로 보입니다. b & 0xFF 나 Byte.toUnsignedInt(b) 로 0~255 를 얻습니다. 128 은 byte 범위를 넘어 입력에서 NumberFormatException 입니다.
+@입력 byte b
+@결과 signed, unsigned, viaUtil
+--- 코드
+int signed = b;
+int unsigned = b & 0xFF;
+int viaUtil = Byte.toUnsignedInt(b);
+--- 값
+0
+127
+-1
+-128
+-56
+128
+null
+
+### (byte) 형변환 넘침 int → byte
+> int 를 byte 로 바꾸면 아래 8비트만 남습니다. 200 은 -56, 256 은 0 이 됩니다. & 0xFF 로 다시 읽으면 0~255 값입니다.
+@입력 int value
+@결과 asByte, back
+--- 코드
+byte asByte = (byte) value;
+int back = asByte & 0xFF;
+--- 값
+65
+200
+255
+256
+-1
+1000
+
+### byte → 2진수 문자열 8자리 0 채움
+> Integer.toBinaryString(b) 는 음수 byte 에서 32자리 1 이 나옵니다. b & 0xFF 로 바꾼 뒤 %8s 로 늘리고 공백을 0 으로 바꿔 8자리로 맞춥니다.
+@입력 byte b
+@결과 naive, bits
+--- 코드
+String naive = Integer.toBinaryString(b);
+String bits = String.format("%8s", Integer.toBinaryString(b & 0xFF)).replace(' ', '0');
+--- 값
+0
+5
+127
+-1
+-128
+
+### byte → 16진수 2자리 문자열
+> Integer.toHexString(b) 는 음수에서 "ffffffff" 처럼 8자리입니다. String.format("%02X", b) 는 Byte 를 부호 없이 찍어 "FF" 이고, HexFormat.toHexDigits 도 2자리입니다.
+@입력 byte b
+@결과 toHexString, format, hexDigits
+--- 코드
+String toHexString = Integer.toHexString(b);
+String format = String.format("%02X", b);
+String hexDigits = HexFormat.of().toHexDigits(b);
+--- 값
+0
+10
+127
+-1
+-128
+
+### int → byte[] ByteBuffer 빅 · 리틀 엔디언
+> ByteBuffer 기본은 빅 엔디언(큰 자리 먼저, 네트워크 · 자바 방식)입니다. ByteOrder.LITTLE_ENDIAN 은 작은 자리 먼저(C · 윈도 구조체)입니다. 1 은 [0, 0, 0, 1] 과 [1, 0, 0, 0] 으로 갈립니다.
+@입력 int orderNo
+@결과 big, little, bigHex
+--- 코드
+byte[] big = ByteBuffer.allocate(Integer.BYTES).putInt(orderNo).array();
+byte[] little = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(orderNo).array();
+String bigHex = HexFormat.of().formatHex(big);
+--- 값
+1
+256
+305419896
+-1
+2147483647
+abc
+
+### byte[] → int ByteBuffer.getInt 엔디언 비교
+> 같은 4바이트도 엔디언에 따라 값이 다릅니다. "01000000" 은 빅 엔디언 16777216, 리틀 엔디언 1 입니다. 5바이트면 앞 4바이트만 읽고, 4바이트보다 짧으면 BufferUnderflowException 입니다.
+@입력 String hex
+@결과 big, little
+--- 코드
+byte[] bytes = HexFormat.of().parseHex(hex);
+int big = ByteBuffer.wrap(bytes).getInt();
+int little = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt();
+--- 값
+00000001
+01000000
+ffffffff
+7fffffff
+0102030405
+0000
+
+### long ↔ byte[] 8바이트 putLong · getLong
+> long 은 8바이트입니다. putLong 으로 바이트로 바꾸고 getLong 으로 그대로 돌아오는지 봅니다. -1 은 ff 8개입니다.
+@입력 long amount
+@결과 bytes, hex, back
+--- 코드
+byte[] bytes = ByteBuffer.allocate(Long.BYTES).putLong(amount).array();
+String hex = HexFormat.of().formatHex(bytes);
+long back = ByteBuffer.wrap(bytes).getLong();
+--- 값
+0
+1500000
+-1
+9223372036854775807
+-9223372036854775808
+
+### long → byte[] 리틀 엔디언
+> 리틀 엔디언은 바이트 순서만 거꾸로입니다. 장비 · C 프로그램과 주고받는 바이너리 파일에서 순서가 맞는지 봅니다.
+@입력 long amount
+@결과 bigHex, littleHex
+--- 코드
+String bigHex = HexFormat.of().formatHex(ByteBuffer.allocate(Long.BYTES).putLong(amount).array());
+String littleHex = HexFormat.of().formatHex(ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(amount).array());
+--- 값
+1
+258
+1500000
+-2
+
+### short ↔ byte[] 2바이트 putShort
+> short 는 2바이트입니다. 전문 길이 필드처럼 0~65535 를 쓰려면 읽을 때 & 0xFFFF 로 부호를 뗍니다. 32768 은 short 범위를 넘어 NumberFormatException 입니다.
+@입력 short code
+@결과 bytes, back, unsigned
+--- 코드
+byte[] bytes = ByteBuffer.allocate(Short.BYTES).putShort(code).array();
+short back = ByteBuffer.wrap(bytes).getShort();
+int unsigned = back & 0xFFFF;
+--- 값
+1
+258
+32767
+-1
+-32768
+32768
+
+### 두 바이트 → int 시프트 & 0xFF 함정
+> ByteBuffer 없이 (b[0] << 8) | b[1] 로 합치면 음수 byte 가 int 로 늘면서 앞자리가 1 로 채워져 값이 틀립니다. 각 바이트에 & 0xFF 를 붙여야 맞습니다. "00ff" 는 -1 과 255 로 갈립니다.
+@입력 String hex
+@결과 wrong, right
+--- 코드
+byte[] b = HexFormat.of().parseHex(hex);
+int wrong = (b[0] << 8) | b[1];
+int right = ((b[0] & 0xFF) << 8) | (b[1] & 0xFF);
+--- 값
+0102
+00ff
+0080
+ff00
+ffff
+01
+
+### EUC-KR · MS949 canEncode 한글 차이
+> EUC-KR 은 완성형 2350자만 있어 「똠」 「햏」 「뷁」 은 못 담습니다. MS949(CP949)는 한글 11172자를 모두 담습니다. 이모지는 둘 다 false 입니다. 저장 전에 canEncode 로 확인합니다.
+@입력 String userName
+@결과 eucKr, ms949
+--- 코드
+boolean eucKr = Charset.forName("EUC-KR").newEncoder().canEncode(userName);
+boolean ms949 = Charset.forName("MS949").newEncoder().canEncode(userName);
+--- 값
+홍길동
+똠방각하
+햏자
+뷁
+abc
+😀
+""
+
+### EUC-KR 에 없는 문자만 찾기
+> 한 문자씩 canEncode 로 보고 못 담는 문자만 모읍니다. EUC-KR 로 저장하는 옛 시스템에 보내기 전 '?' 로 바뀔 문자를 미리 알려 줍니다.
+@입력 String userName
+--- 코드
+CharsetEncoder enc = Charset.forName("EUC-KR").newEncoder();
+List<String> result = new ArrayList<>();
+for (int i = 0; i < userName.length(); i++) {
+    char c = userName.charAt(i);
+    if (!enc.canEncode(c)) {
+        result.add(String.valueOf(c));
+    }
+}
+--- 값
+홍길동
+똠방각하
+햏햏
+쌰뷁똠
+abc
+""
+
+### 깨진 문자열 복구 ISO-8859-1 → UTF-8
+> UTF-8 바이트를 ISO-8859-1 로 잘못 읽어 "íê¸¸ë" 처럼 깨진 문자열(사이에 안 보이는 제어 문자가 섞임)은 ISO-8859-1 로 다시 바이트로 돌린 뒤 UTF-8 로 읽으면 원래대로 돌아옵니다. ISO-8859-1 은 256개 바이트를 하나도 안 잃어 늘 복구됩니다.
+@입력 String userName
+@결과 broken, fixed, same
+--- 코드
+String broken = new String(userName.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
+String fixed = new String(broken.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+boolean same = fixed.equals(userName);
+--- 값
+홍길동
+가A1
+abc
+😀
+""
+
+### 깨진 문자열 복구 MS949 는 안 될 때가 있음
+> UTF-8 바이트를 MS949 로 잘못 읽으면 MS949 에 없는 바이트 조합이 '?' 같은 문자로 바뀌어 정보가 사라집니다. 같은 방법으로 되돌려도 한글은 모두 same 이 false 이고 영문만 true 입니다. 복구는 ISO-8859-1 로 잘못 읽었을 때만 믿을 수 있습니다.
+@입력 String userName
+@결과 broken, fixed, same
+--- 코드
+String broken = new String(userName.getBytes(StandardCharsets.UTF_8), Charset.forName("MS949"));
+String fixed = new String(broken.getBytes(Charset.forName("MS949")), StandardCharsets.UTF_8);
+boolean same = fixed.equals(userName);
+--- 값
+홍길동
+한글
+가
+abc
+
+### UTF-8 BOM \uFEFF 빼기
+> 메모장 · 엑셀이 저장한 UTF-8 파일은 앞에 BOM(\uFEFF, 바이트 EF BB BF)이 붙어 첫 칼럼 이름이 안 맞습니다. BOM 은 3바이트를 더하고, trim() · strip() 으로는 안 빠집니다. startsWith("\uFEFF") 로 보고 substring(1) 로 뺍니다.
+@입력 String fileText
+@결과 bytes, stripRemovesBom, stripped
+--- 코드
+String withBom = "\uFEFF" + fileText;
+int bytes = withBom.getBytes(StandardCharsets.UTF_8).length;
+boolean stripRemovesBom = !withBom.strip().startsWith("\uFEFF");
+String stripped = withBom.startsWith("\uFEFF") ? withBom.substring(1) : withBom;
+--- 값
+partNo,qty
+홍길동
+""
+
+### BOM 있는 바이트 EF BB BF 건너뛰고 읽기
+> 파일을 byte[] 로 읽었을 때 앞 세 바이트가 EF BB BF 면 BOM 입니다. new String(bytes, 3, length - 3, UTF_8) 로 건너뛰고 읽습니다. BOM 없는 파일은 그대로 읽습니다.
+@입력 String hex
+@결과 hasBom, text
+--- 코드
+byte[] bytes = HexFormat.of().parseHex(hex);
+boolean hasBom = bytes.length >= 3 && (bytes[0] & 0xFF) == 0xEF && (bytes[1] & 0xFF) == 0xBB && (bytes[2] & 0xFF) == 0xBF;
+String text = hasBom ? new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8) : new String(bytes, StandardCharsets.UTF_8);
+--- 값
+efbbbf414243
+414243
+efbbbfeab080
+efbbbf
+""
+
+### 문자열 → InputStream → readAllBytes
+> 파일 대신 문자열로 InputStream 을 만들어 파싱 코드를 테스트할 때 씁니다. ByteArrayInputStream 에 UTF-8 바이트를 넣고 readAllBytes 로 다시 읽으면 원래 문자열입니다.
+@입력 String fileText
+@결과 size, back
+--- 코드
+InputStream in = new ByteArrayInputStream(fileText.getBytes(StandardCharsets.UTF_8));
+byte[] read = in.readAllBytes();
+int size = read.length;
+String back = new String(read, StandardCharsets.UTF_8);
+--- 값
+partNo,qty
+"line1\nline2"
+홍길동
+""
+
+### InputStream.readNBytes 앞부분만 읽기
+> 전문 헤더처럼 앞 n 바이트만 먼저 읽고 나머지는 readAllBytes 로 읽습니다. 남은 바이트가 n 보다 적으면 있는 만큼만 돌려줍니다. 한글 중간에서 끊으면 � 로 깨집니다.
+@입력 String fileText, int n
+@결과 head, rest
+--- 코드
+InputStream in = new ByteArrayInputStream(fileText.getBytes(StandardCharsets.UTF_8));
+String head = new String(in.readNBytes(n), StandardCharsets.UTF_8);
+String rest = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+--- 값
+HDR0001BODY | 7
+abc | 10
+홍길동 | 3
+홍길동 | 4
+abc | -1
+
+### ByteArrayOutputStream 바이트 모으기
+> 길이를 모르는 바이트를 차례로 쓸 때 ByteArrayOutputStream 에 모읍니다. toString(UTF_8) 로 문자열, toByteArray() 로 byte[] 를 얻습니다.
+@입력 String partNo, int qty
+@결과 size, text
+--- 코드
+ByteArrayOutputStream out = new ByteArrayOutputStream();
+out.write(partNo.getBytes(StandardCharsets.UTF_8));
+out.write(',');
+out.write(String.valueOf(qty).getBytes(StandardCharsets.UTF_8));
+int size = out.size();
+String text = out.toString(StandardCharsets.UTF_8);
+--- 값
+A-100 | 5
+부품01 | 0
+"" | -3
+
+### byte[] 비교 Arrays.equals vs ==
+> byte[] 는 == · equals() 가 같은 배열 객체인지만 봅니다. 내용이 같아도 false 입니다. 내용 비교는 Arrays.equals 입니다.
+@입력 String a, String b
+@결과 sameRef, equalsMethod, sameContent
+--- 코드
+byte[] x = a.getBytes(StandardCharsets.UTF_8);
+byte[] y = b.getBytes(StandardCharsets.UTF_8);
+boolean sameRef = x == y;
+boolean equalsMethod = x.equals(y);
+boolean sameContent = Arrays.equals(x, y);
+--- 값
+abc | abc
+abc | abd
+홍길동 | 홍길동
+"" | ""
+abc | "abc "
+
+### byte[] 이어 붙이기 System.arraycopy
+> 새 배열을 두 길이의 합으로 만들고 System.arraycopy 로 앞 · 뒤를 복사합니다. 헤더 + 본문 전문을 만들 때 씁니다.
+@입력 String header, String body
+@결과 joined, text
+--- 코드
+byte[] h = header.getBytes(StandardCharsets.UTF_8);
+byte[] d = body.getBytes(StandardCharsets.UTF_8);
+byte[] joined = new byte[h.length + d.length];
+System.arraycopy(h, 0, joined, 0, h.length);
+System.arraycopy(d, 0, joined, h.length, d.length);
+String text = new String(joined, StandardCharsets.UTF_8);
+--- 값
+AB | CD
+0005 | 홍
+"" | abc
+abc | ""
+
+### byte[] 이어 붙이기 ByteArrayOutputStream.writeBytes
+> 붙일 배열이 여러 개면 ByteArrayOutputStream 에 writeBytes 로 차례로 쓰는 쪽이 짧습니다. 결과는 arraycopy 와 같습니다.
+@입력 String header, String body
+@결과 joined, size
+--- 코드
+ByteArrayOutputStream out = new ByteArrayOutputStream();
+out.writeBytes(header.getBytes(StandardCharsets.UTF_8));
+out.writeBytes(body.getBytes(StandardCharsets.UTF_8));
+byte[] joined = out.toByteArray();
+int size = joined.length;
+--- 값
+AB | CD
+0005 | 홍
+"" | ""
+
+### Arrays.copyOfRange 일부 바이트
+> from 부터 to 앞까지 복사합니다. to 가 길이보다 크면 예외 없이 뒤를 0 으로 채웁니다. from 이 길이보다 크면 ArrayIndexOutOfBoundsException, from > to 면 IllegalArgumentException 입니다.
+@입력 String fileText, int from, int to
+@결과 part, text
+--- 코드
+byte[] bytes = fileText.getBytes(StandardCharsets.UTF_8);
+byte[] part = Arrays.copyOfRange(bytes, from, to);
+String text = new String(part, StandardCharsets.UTF_8);
+--- 값
+ABCDEF | 0 | 3
+ABCDEF | 2 | 6
+ABC | 1 | 5
+ABC | 4 | 5
+ABC | 2 | 1
+홍길동 | 0 | 3
+
+### SHA-256 해시 → 16진수 HexFormat
+> MessageDigest.getInstance("SHA-256").digest 는 32바이트이고 16진수로 64자입니다. 빈 문자열도 해시가 있습니다("e3b0c442…"). 비밀번호는 솔트를 더해 씁니다.
+@입력 String password
+@결과 hex, len
+--- 코드
+byte[] hash = MessageDigest.getInstance("SHA-256").digest(password.getBytes(StandardCharsets.UTF_8));
+String hex = HexFormat.of().formatHex(hash);
+int len = hex.length();
+--- 값
+abc
+password1
+홍길동
+""
+
+### MD5 해시 → 16진수
+> MD5 는 16바이트, 16진수 32자입니다. 보안용이 아니라 파일 같은지 확인(체크섬)하는 데만 씁니다. ""의 MD5 는 "d41d8cd98f00b204e9800998ecf8427e" 입니다.
+@입력 String fileText
+--- 코드
+byte[] hash = MessageDigest.getInstance("MD5").digest(fileText.getBytes(StandardCharsets.UTF_8));
+String result = HexFormat.of().formatHex(hash);
+--- 값
+abc
+abc 
+ABC
+""
+
+### 같은 값이면 같은 해시 MessageDigest.isEqual
+> 내용이 같으면 해시도 늘 같고, 공백 하나 · 대소문자 하나만 달라도 전혀 다른 해시입니다. 해시 비교는 MessageDigest.isEqual 을 씁니다.
+@입력 String a, String b
+@결과 sameHash, hashA, hashB
+--- 코드
+byte[] ha = MessageDigest.getInstance("SHA-256").digest(a.getBytes(StandardCharsets.UTF_8));
+byte[] hb = MessageDigest.getInstance("SHA-256").digest(b.getBytes(StandardCharsets.UTF_8));
+boolean sameHash = MessageDigest.isEqual(ha, hb);
+String hashA = HexFormat.of().formatHex(ha).substring(0, 8);
+String hashB = HexFormat.of().formatHex(hb).substring(0, 8);
+--- 값
+user01 | user01
+user01 | User01
+user01 | "user01 "
+"" | ""
+
+### CRC32 체크섬
+> CRC32 는 파일 · 전문이 깨졌는지 빠르게 보는 32비트 값입니다. getValue() 는 long 이고 0 ~ 4294967295 입니다. "123456789" 는 cbf43926 이고, 빈 문자열은 0 입니다.
+@입력 String fileText
+@결과 value, hex
+--- 코드
+CRC32 crc = new CRC32();
+crc.update(fileText.getBytes(StandardCharsets.UTF_8));
+long value = crc.getValue();
+String hex = String.format("%08x", value);
+--- 값
+123456789
+abc
+홍길동
+""
+
+### Base64 getMimeEncoder 76자 줄바꿈
+> 메일 첨부 · 옛 시스템 규격인 MIME Base64 는 76자마다 \r\n 을 넣습니다. 57바이트(=76자)를 넘으면 줄이 나뉩니다. getEncoder 는 한 줄입니다.
+@입력 String fileText, int repeat
+@결과 lines, firstLineLength, basicLength
+--- 코드
+byte[] bytes = fileText.repeat(repeat).getBytes(StandardCharsets.UTF_8);
+String mime = Base64.getMimeEncoder().encodeToString(bytes);
+int lines = mime.split("\r\n").length;
+int firstLineLength = mime.split("\r\n")[0].length();
+int basicLength = Base64.getEncoder().encodeToString(bytes).length();
+--- 값
+abc | 1
+abc | 19
+abc | 20
+abc | 100
+홍길동 | 30
+"" | 5
+
+### Base64 문자열 → byte[] 길이
+> 디코딩한 바이트 길이는 대략 Base64 길이 × 3 / 4 이고 끝 = 하나마다 1 이 줄어듭니다. 파일 크기 제한을 Base64 상태에서 검사할 때 씁니다.
+@입력 String encoded
+@결과 bytes, len, estimate
+--- 코드
+byte[] bytes = Base64.getDecoder().decode(encoded);
+int len = bytes.length;
+int padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+int estimate = encoded.length() * 3 / 4 - padding;
+--- 값
+YQ==
+YWI=
+YWJj
+7ZmN6ri464+Z
+""
+
+### data URL 접두어 떼고 Base64 디코딩
+> 화면에서 올린 이미지 "data:image/png;base64,iVBOR..." 는 쉼표 뒤만 Base64 입니다. 쉼표 뒤를 잘라 디코딩하고, 앞에서 MIME 타입을 뽑습니다. PNG 는 89504e47 로 시작합니다. 쉼표가 없으면 IllegalArgumentException 으로 막습니다.
+@입력 String dataUrl
+@결과 mimeType, size, head
+--- 코드
+int comma = dataUrl.indexOf(',');
+if (!dataUrl.startsWith("data:") || comma < 0) {
+    throw new IllegalArgumentException("data URL 이 아닙니다: " + dataUrl);
+}
+String mimeType = dataUrl.substring("data:".length(), dataUrl.indexOf(';') < 0 ? comma : dataUrl.indexOf(';'));
+byte[] bytes = Base64.getDecoder().decode(dataUrl.substring(comma + 1));
+int size = bytes.length;
+String head = HexFormat.of().formatHex(bytes, 0, Math.min(4, bytes.length));
+--- 값
+data:image/png;base64,iVBORw0KGgo=
+data:image/jpeg;base64,/9j/4AAQ
+data:text/plain;base64,7ZmN6ri464+Z
+iVBORw0KGgo=
+data:image/png;base64,
+
+### MAC 주소 모양 16진수 구분자 : 대문자
+> HexFormat.ofDelimiter(":") 로 바이트 사이에 : 를 넣습니다. withUpperCase 로 대문자, 기본은 소문자입니다. 장비 ID · 인증서 지문 표시에 씁니다.
+@입력 String hex
+@결과 upper, lower
+--- 코드
+byte[] bytes = HexFormat.of().parseHex(hex);
+String upper = HexFormat.ofDelimiter(":").withUpperCase().formatHex(bytes);
+String lower = HexFormat.ofDelimiter(":").formatHex(bytes);
+--- 값
+001a2b3c4d5e
+FFFFFFFFFFFF
+0a
+""
+
+### MAC 주소 문자열 → byte[] parseHex 구분자
+> "00:1A:2B:3C:4D:5E" 처럼 : 로 나뉜 문자열은 ofDelimiter(":").parseHex 로 읽습니다. 대소문자는 둘 다 됩니다. 구분자가 - 처럼 다르면 IllegalArgumentException 입니다.
+@입력 String mac
+@결과 bytes, size
+--- 코드
+byte[] bytes = HexFormat.ofDelimiter(":").parseHex(mac);
+int size = bytes.length;
+--- 값
+00:1A:2B:3C:4D:5E
+ff:ff:ff:ff:ff:ff
+00-1A-2B-3C-4D-5E
+001A2B
+""
+
+### Integer.toHexString 부호 함정 -1 → ffffffff
+> Integer.toHexString 은 음수를 2의 보수 그대로 찍어 -1 이 "ffffffff" 입니다. "-1" 같은 부호 붙은 16진수가 필요하면 Integer.toString(code, 16) 을 씁니다. %08X 는 8자리 0 채움 대문자입니다.
+@입력 int code
+@결과 toHexString, signedHex, padded
+--- 코드
+String toHexString = Integer.toHexString(code);
+String signedHex = Integer.toString(code, 16);
+String padded = String.format("%08X", code);
+--- 값
+255
+-1
+-256
+0
+2147483647
+
+### Integer.parseUnsignedInt 16진수 되돌리기
+> toHexString 결과 "ffffffff" 를 되돌릴 때 Integer.parseUnsignedInt(hex, 16) 은 -1, Long.parseLong 은 4294967295 입니다. Integer.parseInt(hex, 16) 은 int 범위를 넘어 NumberFormatException 이라 다음 예제에서 봅니다. 부호 붙은 "-1" 은 parseUnsignedInt 가 NumberFormatException 입니다.
+@입력 String hex
+@결과 unsigned, asLong
+--- 코드
+int unsigned = Integer.parseUnsignedInt(hex, 16);
+long asLong = Long.parseLong(hex, 16);
+--- 값
+ff
+7fffffff
+ffffffff
+80000000
+-1
+zz
+
+### Integer.parseInt(hex, 16) 8자리 넘침 예외
+> Integer.parseInt(hex, 16) 은 부호 있는 int 로 읽어 "7fffffff" 까지만 됩니다. "80000000" · "ffffffff" 는 NumberFormatException, "-1" 은 -1 입니다.
+@입력 String hex
+--- 코드
+int result = Integer.parseInt(hex, 16);
+--- 값
+ff
+7fffffff
+80000000
+ffffffff
+-1
+""
+
+### Charset.isSupported · 별칭 · 없는 문자셋 예외
+> "utf8" · "KSC5601" 같은 별칭도 forName 이 받고 name() 은 정식 이름("UTF-8", "EUC-KR")을 돌려줍니다. 함정: "MS949" 는 "x-windows-949" 인데 "CP949" 는 "x-IBM949" 로 다른 문자셋입니다. 윈도 한글은 MS949 를 씁니다. 없는 이름은 UnsupportedCharsetException, 공백 · 빈 문자열처럼 쓸 수 없는 이름은 isSupported 부터 IllegalCharsetNameException 입니다.
+@입력 String charsetName
+@결과 supported, name
+--- 코드
+boolean supported = Charset.isSupported(charsetName);
+String name = Charset.forName(charsetName).name();
+--- 값
+UTF-8
+utf8
+UTF8
+MS949
+CP949
+EUC-KR
+KSC5601
+latin1
+ABC-123
+"UTF 8"
+""
+null
+
+### 문자 하나씩 UTF-8 바이트 수
+> 코드 포인트 하나씩 UTF-8 바이트 수를 찍습니다. 영문 · 숫자 1, 한글 3, 이모지 4 바이트입니다. 이모지는 char 두 개지만 한 문자로 셉니다.
+@입력 String fileText
+--- 코드
+List<String> result = new ArrayList<>();
+for (int cp : fileText.codePoints().toArray()) {
+    String one = new String(Character.toChars(cp));
+    result.add(one + ":" + one.getBytes(StandardCharsets.UTF_8).length);
+}
+--- 값
+A가
+a😀
+é€
+1 2
+""

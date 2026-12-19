@@ -1,0 +1,827 @@
+# HttpClientUtil
+> 우리 서버가 다른 시스템의 API 를 부를 때 쓰는 HTTP Util(Spring WebClient, Java 8). xxxAsync 는 Mono 를 돌려주는 비동기 판, 나머지는 block() 으로 기다리는 동기 판이다(WebFlux 핸들러 · 이벤트 루프 스레드 안에서는 동기 판을 쓰지 않는다). 4xx · 5xx 는 예외 대신 Response 로 돌려주고, 연결 실패는 WebClientRequestException, 응답 타임아웃은 TimeoutException 을 담은 RuntimeException. 응답은 byte[] 로 받아 Content-Type 의 charset(없으면 UTF-8)으로 읽는다. 로그는 java.util.logging.
+@표시 WebClient
+@라이브러리 spring5 Spring WebFlux(spring-webflux 5.x 이상)
+@import java.nio.charset.StandardCharsets
+@import java.util.logging.Logger
+@import org.springframework.http.MediaType
+@import org.springframework.web.reactive.function.client.WebClient
+--- 공통
+private HttpClientUtil() {
+}
+
+/** 연결 타임아웃(ms). */
+public static final int CONNECT_TIMEOUT_MS = 5000;
+/** 읽기 타임아웃(ms). */
+public static final int READ_TIMEOUT_MS = 30000;
+private static final MediaType JSON_UTF8 = new MediaType(MediaType.APPLICATION_JSON, StandardCharsets.UTF_8);
+private static final MediaType FORM_UTF8 = new MediaType(MediaType.APPLICATION_FORM_URLENCODED, StandardCharsets.UTF_8);
+private static final String MASK = "****";
+private static final Logger LOG = Logger.getLogger(HttpClientUtil.class.getName());
+private static final WebClient WEB_CLIENT = WebClient.builder().build();
+
+## response
+> 응답 하나(상태 코드 · 본문 · 헤더). 4xx · 5xx 도 예외 대신 이 객체로 돌려주므로 isSuccess() 로 나누고 getErrorBody() 로 서버 에러 메시지를 꺼낸다. 본문 null 은 빈 문자열, 헤더 null 은 빈 Map.
+@import java.util.Collections
+@import java.util.List
+@import java.util.Map
+@입력 int status, String body
+@결과 success, errorBody, contentType
+--- 메서드
+public static final class Response {
+    private static final int SUCCESS_MIN = 200;
+    private static final int SUCCESS_MAX = 299;
+
+    private final int status;
+    private final String body;
+    private final Map<String, List<String>> headers;
+
+    public Response(int status, String body, Map<String, List<String>> headers) {
+        this.status = status;
+        this.body = body == null ? "" : body;
+        this.headers = headers == null ? Collections.<String, List<String>>emptyMap() : headers;
+    }
+
+    public int getStatus() {
+        return status;
+    }
+
+    public String getBody() {
+        return body;
+    }
+
+    public Map<String, List<String>> getHeaders() {
+        return headers;
+    }
+
+    /** 2xx 면 true. */
+    public boolean isSuccess() {
+        return status >= SUCCESS_MIN && status <= SUCCESS_MAX;
+    }
+
+    /** 2xx 가 아닐 때 서버가 준 본문(에러 메시지). 성공이면 null. */
+    public String getErrorBody() {
+        return isSuccess() ? null : body;
+    }
+
+    /** 헤더 첫 값. 이름은 대소문자를 가리지 않는다. 없으면 null. */
+    public String getHeader(String name) {
+        if (name == null) {
+            return null;
+        }
+        for (Map.Entry<String, List<String>> e : headers.entrySet()) {
+            if (name.equalsIgnoreCase(e.getKey()) && e.getValue() != null && !e.getValue().isEmpty()) {
+                return e.getValue().get(0);
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public String toString() {
+        return status + " " + body;
+    }
+}
+--- 사용
+Map<String, List<String>> headers = new LinkedHashMap<>();
+headers.put("Content-Type", Collections.singletonList("application/json; charset=UTF-8"));
+HttpClientUtil.Response response = new HttpClientUtil.Response(status, body, headers);
+boolean success = response.isSuccess();
+String errorBody = response.getErrorBody();
+String contentType = response.getHeader("content-type");
+--- 값
+200 | "{\"id\":1}"
+201 | ""
+204 | null
+302 | ""
+400 | "{\"code\":\"E001\",\"message\":\"이름은 필수입니다.\"}"
+404 | "Not Found"
+500 | "Internal Server Error"
+199 | "x"
+0 | null
+
+## urlEncode
+> 쿼리 · 폼 값을 UTF-8 로 퍼센트 인코딩한다. 공백은 %20(+ 아님), null 은 빈 문자열.
+@import java.io.UnsupportedEncodingException
+@import java.net.URLEncoder
+@import java.nio.charset.StandardCharsets
+@입력 String v
+--- 메서드
+public static String urlEncode(String value) {
+    if (value == null) {
+        return "";
+    }
+    try {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20");
+    } catch (UnsupportedEncodingException e) {
+        throw new IllegalStateException(e);
+    }
+}
+--- 사용
+String result = HttpClientUtil.urlEncode(v);
+--- 값
+"홍길동"
+"a b"
+"a+b"
+"a&b=c"
+"100%"
+"😀"
+""
+null
+
+## buildQueryString
+> Map 을 a=1&b=2 모양으로 만든다(키 · 값 UTF-8 인코딩). 값이 null 인 항목은 빼고, 값이 Collection 이면 같은 키를 여러 번(ids=1&ids=2) 붙인다. Map 이 null · 비었으면 빈 문자열.
+@쓰는 메서드 urlEncode
+@import java.util.Map
+@입력 String name, Integer page, String ids
+--- 메서드
+public static String buildQueryString(Map<String, ?> params) {
+    if (params == null || params.isEmpty()) {
+        return "";
+    }
+    StringBuilder sb = new StringBuilder();
+    for (Map.Entry<String, ?> e : params.entrySet()) {
+        if (e.getKey() == null || e.getValue() == null) {
+            continue;
+        }
+        if (e.getValue() instanceof Iterable) {
+            for (Object item : (Iterable<?>) e.getValue()) {
+                if (item != null) {
+                    sb.append(sb.length() == 0 ? "" : "&").append(urlEncode(e.getKey())).append('=').append(urlEncode(String.valueOf(item)));
+                }
+            }
+        } else {
+            sb.append(sb.length() == 0 ? "" : "&").append(urlEncode(e.getKey())).append('=').append(urlEncode(String.valueOf(e.getValue())));
+        }
+    }
+    return sb.toString();
+}
+--- 사용
+Map<String, Object> params = new LinkedHashMap<>();
+params.put("name", name);
+params.put("page", page);
+params.put("ids", ids == null ? null : Arrays.asList(ids.split(",")));
+String result = HttpClientUtil.buildQueryString(params);
+--- 값
+"홍길동" | 1 | "10,20,30"
+"a b&c=d" | 2 | null
+null | null | null
+"" | 0 | "x"
+"😀" | -1 | ""
+"김 철수" | 100 | "A1"
+
+## urlWithQuery
+> 주소 뒤에 쿼리 문자열을 붙인다. 주소에 ? 가 이미 있으면 & 로 잇는다. 붙일 값이 없으면 주소 그대로, 주소가 null 이면 null.
+@쓰는 메서드 buildQueryString
+@import java.util.Map
+@입력 String url, String keyword
+--- 메서드
+public static String urlWithQuery(String url, Map<String, ?> params) {
+    String query = buildQueryString(params);
+    if (url == null || query.isEmpty()) {
+        return url;
+    }
+    if (url.indexOf('?') < 0) {
+        return url + "?" + query;
+    }
+    return url + (url.endsWith("?") || url.endsWith("&") ? "" : "&") + query;
+}
+--- 사용
+Map<String, Object> params = new LinkedHashMap<>();
+params.put("keyword", keyword);
+String result = HttpClientUtil.urlWithQuery(url, params);
+--- 값
+"https://api.example.com/users" | "홍길동"
+"https://api.example.com/users?page=1" | "a b"
+"https://api.example.com/users?" | "x"
+"https://api.example.com/users?page=1&" | "x"
+"https://api.example.com/users" | null
+null | "x"
+
+## charsetOf
+> Content-Type 헤더의 charset. charset 이 없거나 모르는 이름이면 UTF-8.
+@import java.nio.charset.Charset
+@import java.nio.charset.StandardCharsets
+@입력 String contentType
+--- 메서드
+private static final String CHARSET_PREFIX = "charset=";
+
+public static Charset charsetOf(String contentType) {
+    if (contentType == null) {
+        return StandardCharsets.UTF_8;
+    }
+    for (String part : contentType.split(";")) {
+        String p = part.trim();
+        if (p.regionMatches(true, 0, CHARSET_PREFIX, 0, CHARSET_PREFIX.length())) {
+            String name = p.substring(CHARSET_PREFIX.length()).replace("\"", "").trim();
+            try {
+                return Charset.forName(name);
+            } catch (IllegalArgumentException e) {
+                return StandardCharsets.UTF_8;
+            }
+        }
+    }
+    return StandardCharsets.UTF_8;
+}
+--- 사용
+String result = HttpClientUtil.charsetOf(contentType).name();
+--- 값
+"application/json; charset=EUC-KR"
+"text/html;charset=\"utf-8\""
+"text/plain; CHARSET=ms949"
+"application/json"
+"text/plain; charset=없는문자셋"
+"text/plain; charset="
+""
+null
+
+## maskAuthorization
+> 로그에 남길 Authorization 값. 방식(Bearer · Basic)은 두고 인증 정보만 **** 로 가린다. 방식 없이 값만 있으면 ****, null 이면 null.
+@입력 String v
+--- 메서드
+public static String maskAuthorization(String value) {
+    if (value == null) {
+        return null;
+    }
+    String v = value.trim();
+    if (v.isEmpty()) {
+        return "";
+    }
+    int space = v.indexOf(' ');
+    return space < 0 ? MASK : v.substring(0, space) + " " + MASK;
+}
+--- 사용
+String result = HttpClientUtil.maskAuthorization(v);
+--- 값
+"Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc"
+"Basic dXNlcjpwYXNz"
+"  Bearer   abc  "
+"abc123"
+""
+null
+
+## headersForLog
+> 로그용 헤더 글 {이름=값, …}. Authorization · Proxy-Authorization 은 방식만 남기고, Cookie · X-API-Key · X-Auth-Token 은 값을 모두 가린다(이름 대소문자 무시). null · 빈 Map 이면 {}.
+@쓰는 메서드 maskAuthorization
+@import java.util.Map
+@입력 String auth, String apiKey
+--- 메서드
+private static final String[] AUTH_HEADERS = {"Authorization", "Proxy-Authorization"};
+private static final String[] SECRET_HEADERS = {"Cookie", "X-API-Key", "X-Auth-Token"};
+
+public static String headersForLog(Map<String, String> headers) {
+    if (headers == null || headers.isEmpty()) {
+        return "{}";
+    }
+    StringBuilder sb = new StringBuilder("{");
+    for (Map.Entry<String, String> e : headers.entrySet()) {
+        String value = e.getValue();
+        for (String name : AUTH_HEADERS) {
+            if (name.equalsIgnoreCase(e.getKey())) {
+                value = maskAuthorization(value);
+            }
+        }
+        for (String name : SECRET_HEADERS) {
+            if (name.equalsIgnoreCase(e.getKey()) && value != null) {
+                value = MASK;
+            }
+        }
+        sb.append(sb.length() == 1 ? "" : ", ").append(e.getKey()).append('=').append(value);
+    }
+    return sb.append('}').toString();
+}
+--- 사용
+Map<String, String> headers = new LinkedHashMap<>();
+headers.put("Accept", "application/json");
+headers.put("authorization", auth);
+headers.put("x-api-key", apiKey);
+String result = HttpClientUtil.headersForLog(headers);
+--- 값
+"Bearer eyJhbGciOiJIUzI1NiJ9.abc" | "key-123"
+"Basic dXNlcjpwYXNz" | null
+null | null
+"" | ""
+
+## bearerAuth
+> Authorization 헤더 값 "Bearer 토큰". 토큰이 null · 공백이면 null(헤더를 넣지 않는다).
+@입력 String token
+--- 메서드
+private static final String BEARER_PREFIX = "Bearer ";
+
+public static String bearerAuth(String token) {
+    if (token == null || token.trim().isEmpty()) {
+        return null;
+    }
+    return BEARER_PREFIX + token.trim();
+}
+--- 사용
+Map<String, String> headers = new LinkedHashMap<>();
+headers.put("Authorization", HttpClientUtil.bearerAuth(token));
+String result = headers.get("Authorization");
+--- 값
+"eyJhbGciOiJIUzI1NiJ9.abc"
+" abc "
+""
+"   "
+null
+
+## basicAuth
+> Authorization 헤더 값 "Basic base64(아이디:비밀번호)"(UTF-8). 아이디가 null 이면 null, 비밀번호 null 은 빈 문자열로 본다.
+@import java.nio.charset.StandardCharsets
+@import java.util.Base64
+@입력 String username, String password
+--- 메서드
+private static final String BASIC_PREFIX = "Basic ";
+
+public static String basicAuth(String username, String password) {
+    if (username == null) {
+        return null;
+    }
+    String pair = username + ":" + (password == null ? "" : password);
+    return BASIC_PREFIX + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8));
+}
+--- 사용
+String result = HttpClientUtil.basicAuth(username, password);
+--- 값
+"user" | "pass"
+"홍길동" | "비밀번호1!"
+"user" | null
+"user" | ""
+"a:b" | "c"
+null | "pass"
+
+## isRetryable
+> 다시 해 볼 만한 응답 코드인지. 5xx(서버 일시 오류)만 true. 4xx 는 요청이 틀린 것이라 다시 해도 같다.
+@입력 int status
+--- 메서드
+private static final int SERVER_ERROR_MIN = 500;
+private static final int SERVER_ERROR_MAX = 599;
+
+public static boolean isRetryable(int status) {
+    return status >= SERVER_ERROR_MIN && status <= SERVER_ERROR_MAX;
+}
+--- 사용
+boolean result = HttpClientUtil.isRetryable(status);
+--- 값
+200
+400
+404
+429
+500
+502
+503
+599
+600
+0
+-1
+
+## logRequest
+> 요청 로그(java.util.logging INFO): 메서드 · 주소 · 헤더(Authorization 등은 가림).
+@쓰는 메서드 headersForLog
+@import java.util.Map
+@import java.util.logging.Level
+@입력 String auth
+--- 메서드
+public static void logRequest(String method, String url, Map<String, String> headers) {
+    if (LOG.isLoggable(Level.INFO)) {
+        LOG.info("요청 " + method + " " + url + " " + headersForLog(headers));
+    }
+}
+--- 사용
+Map<String, String> headers = new LinkedHashMap<>();
+headers.put("Authorization", auth);
+HttpClientUtil.logRequest("GET", "https://api.example.com/users?page=1", headers);
+String result = HttpClientUtil.headersForLog(headers);
+--- 값
+"Bearer abc.def.ghi"
+null
+
+## logResponse
+> 응답 로그: 상태 코드 · 걸린 시간은 INFO, 본문(앞 MAX_LOG_BODY 글자)은 FINE. response 가 null 이면 상태를 - 로 남긴다.
+@쓰는 메서드 response
+@import java.util.logging.Level
+@입력 int status, String body
+--- 메서드
+private static final int MAX_LOG_BODY = 1000;
+
+public static void logResponse(String method, String url, Response response, long elapsedMs) {
+    String status = response == null ? "-" : String.valueOf(response.getStatus());
+    if (LOG.isLoggable(Level.INFO)) {
+        LOG.info("응답 " + method + " " + url + " " + status + " (" + elapsedMs + "ms)");
+    }
+    if (response != null && LOG.isLoggable(Level.FINE)) {
+        String body = response.getBody();
+        LOG.fine(body.length() <= MAX_LOG_BODY ? body : body.substring(0, MAX_LOG_BODY) + "…(" + body.length() + "자)");
+    }
+}
+--- 사용
+HttpClientUtil.Response response = new HttpClientUtil.Response(status, body, null);
+HttpClientUtil.logResponse("GET", "https://api.example.com/users", response, 123L);
+String result = response.toString();
+--- 값
+200 | "{\"id\":1}"
+500 | "Internal Server Error"
+
+## addHeaders
+> headers Map 을 Spring HttpHeaders 에 넣는다. null 키 · 값은 빼고, 같은 이름은 덮어쓴다. target · headers 가 null 이면 아무것도 안 한다.
+@import java.util.Map
+@import org.springframework.http.HttpHeaders
+@입력 String token
+--- 메서드
+public static void addHeaders(HttpHeaders target, Map<String, String> headers) {
+    if (target == null || headers == null) {
+        return;
+    }
+    for (Map.Entry<String, String> e : headers.entrySet()) {
+        if (e.getKey() != null && e.getValue() != null) {
+            target.set(e.getKey(), e.getValue());
+        }
+    }
+}
+--- 사용
+Map<String, String> headers = new LinkedHashMap<>();
+headers.put("Authorization", HttpClientUtil.bearerAuth(token));
+headers.put("X-Trace-Id", null);
+HttpHeaders target = new HttpHeaders();
+HttpClientUtil.addHeaders(target, headers);
+String result = target.toString();
+--- 값
+"abc.def.ghi"
+null
+
+## executeAsync
+> 요청 하나를 보내는 Mono. 구독할 때 보낸다. body 는 BodyInserters.fromValue(byte[]) · fromMultipartData(…), 없으면 null. 4xx · 5xx 도 에러 신호 없이 Response(에러 본문 포함)로, READ_TIMEOUT_MS 안에 응답이 끝나지 않으면 TimeoutException 신호. url 이 null · 비었으면 바로 IllegalArgumentException. 주소는 이미 인코딩된 것으로 보고 다시 인코딩하지 않는다. 연결 타임아웃은 reactor-netty HttpClient 의 CONNECT_TIMEOUT_MILLIS 로 정한다(WebClient.builder().clientConnector(…)).
+@쓰는 메서드 response, addHeaders, charsetOf, logRequest, logResponse
+@import java.net.URI
+@import java.time.Duration
+@import java.util.LinkedHashMap
+@import java.util.List
+@import java.util.Map
+@import org.springframework.http.HttpHeaders
+@import org.springframework.http.HttpMethod
+@import org.springframework.http.MediaType
+@import org.springframework.http.client.reactive.ClientHttpRequest
+@import org.springframework.web.reactive.function.BodyInserter
+@import org.springframework.web.reactive.function.client.WebClient
+@import reactor.core.publisher.Mono
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+private static final byte[] EMPTY_BODY = new byte[0];
+
+public static Mono<Response> executeAsync(HttpMethod method, String url, Map<String, String> headers, MediaType contentType,
+        BodyInserter<?, ? super ClientHttpRequest> body) {
+    if (url == null || url.trim().isEmpty()) {
+        throw new IllegalArgumentException("url 이 비었습니다.");
+    }
+    URI uri = URI.create(url.trim());
+    return Mono.defer(() -> {
+        long start = System.currentTimeMillis();
+        logRequest(method.name(), url, headers);
+        WebClient.RequestBodySpec spec = WEB_CLIENT.method(method).uri(uri).headers(h -> addHeaders(h, headers));
+        if (contentType != null) {
+            spec = spec.contentType(contentType);
+        }
+        WebClient.RequestHeadersSpec<?> request = body == null ? spec : spec.body(body);
+        return request.exchangeToMono(res -> res.bodyToMono(byte[].class).defaultIfEmpty(EMPTY_BODY).map(bytes -> {
+                    HttpHeaders responseHeaders = res.headers().asHttpHeaders();
+                    return new Response(res.rawStatusCode(), new String(bytes, charsetOf(responseHeaders.getFirst(HttpHeaders.CONTENT_TYPE))),
+                            new LinkedHashMap<String, List<String>>(responseHeaders));
+                }))
+                .timeout(Duration.ofMillis(READ_TIMEOUT_MS))
+                .doOnNext(response -> logResponse(method.name(), url, response, System.currentTimeMillis() - start));
+    });
+}
+--- 사용
+Mono<HttpClientUtil.Response> mono = HttpClientUtil.executeAsync(HttpMethod.GET, "https://api.example.com/users/1", null, null, null);
+mono.subscribe(response -> System.out.println(response.getStatus() + " " + response.getBody()));
+String result = "구독하면 보냅니다";
+
+## execute
+> executeAsync 를 block() 으로 기다리는 동기 판. 연결 실패는 WebClientRequestException.
+@쓰는 메서드 executeAsync
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@import org.springframework.http.MediaType
+@import org.springframework.http.client.reactive.ClientHttpRequest
+@import org.springframework.web.reactive.function.BodyInserter
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response execute(HttpMethod method, String url, Map<String, String> headers, MediaType contentType,
+        BodyInserter<?, ? super ClientHttpRequest> body) {
+    return executeAsync(method, url, headers, contentType, body).block();
+}
+--- 사용
+Map<String, String> headers = new LinkedHashMap<>();
+headers.put("Authorization", HttpClientUtil.bearerAuth("발급받은토큰"));
+HttpClientUtil.Response response = HttpClientUtil.execute(HttpMethod.GET, "https://api.example.com/users/1", headers, null, null);
+String result = response.getBody();
+
+## getAsync
+> GET 비동기 판(Mono). params 는 쿼리 문자열로 붙는다.
+@쓰는 메서드 executeAsync, urlWithQuery
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@import reactor.core.publisher.Mono
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Mono<Response> getAsync(String url, Map<String, ?> params, Map<String, String> headers) {
+    return executeAsync(HttpMethod.GET, urlWithQuery(url, params), headers, null, null);
+}
+--- 사용
+Mono<HttpClientUtil.Response> users = HttpClientUtil.getAsync("https://api.example.com/users", null, null);
+Mono<HttpClientUtil.Response> codes = HttpClientUtil.getAsync("https://api.example.com/codes", null, null);
+reactor.util.function.Tuple2<HttpClientUtil.Response, HttpClientUtil.Response> both = Mono.zip(users, codes).block();
+String result = both.getT1().getStatus() + " / " + both.getT2().getStatus();
+
+## get
+> GET. params 는 쿼리 문자열로 붙는다(UTF-8 인코딩, null 값은 뺌). params · headers 는 null 이어도 된다. block() 으로 기다린다.
+@쓰는 메서드 getAsync
+@import java.util.Map
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response get(String url, Map<String, ?> params, Map<String, String> headers) {
+    return getAsync(url, params, headers).block();
+}
+--- 사용
+Map<String, Object> params = new LinkedHashMap<>();
+params.put("keyword", "홍길동");
+params.put("page", 1);
+HttpClientUtil.Response response = HttpClientUtil.get("https://api.example.com/users", params, null);
+if (!response.isSuccess()) {
+    throw new IllegalStateException("사용자 조회 실패 " + response.getStatus() + ": " + response.getErrorBody());
+}
+String result = response.getBody();
+
+## getJson
+> JSON 을 받는 GET(Accept: application/json 을 붙인다). headers 에 Accept 가 있으면 그 값을 쓴다.
+@쓰는 메서드 get
+@import java.util.LinkedHashMap
+@import java.util.Map
+@import org.springframework.http.HttpHeaders
+@import org.springframework.http.MediaType
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response getJson(String url, Map<String, ?> params, Map<String, String> headers) {
+    Map<String, String> h = new LinkedHashMap<>();
+    h.put(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE);
+    if (headers != null) {
+        h.putAll(headers);
+    }
+    return get(url, params, h);
+}
+--- 사용
+Map<String, String> headers = new LinkedHashMap<>();
+headers.put("Authorization", HttpClientUtil.bearerAuth("발급받은토큰"));
+HttpClientUtil.Response response = HttpClientUtil.getJson("https://api.example.com/orders/20261220-001", null, headers);
+String result = response.isSuccess() ? response.getBody() : null;
+
+## postJsonAsync
+> JSON 본문 POST 비동기 판(Mono). json 이 null 이면 빈 본문.
+@쓰는 메서드 executeAsync
+@import java.nio.charset.StandardCharsets
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@import org.springframework.web.reactive.function.BodyInserters
+@import reactor.core.publisher.Mono
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Mono<Response> postJsonAsync(String url, String json, Map<String, String> headers) {
+    byte[] body = (json == null ? "" : json).getBytes(StandardCharsets.UTF_8);
+    return executeAsync(HttpMethod.POST, url, headers, JSON_UTF8, BodyInserters.fromValue(body));
+}
+--- 사용
+HttpClientUtil.postJsonAsync("https://api.example.com/events", "{\"type\":\"LOGIN\"}", null)
+        .subscribe(response -> System.out.println(response.getStatus()));
+String result = "구독하면 보냅니다";
+
+## postJson
+> JSON 본문 POST(Content-Type: application/json; charset=UTF-8). json 이 null 이면 빈 본문. block() 으로 기다린다.
+@쓰는 메서드 postJsonAsync
+@import java.nio.charset.StandardCharsets
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@import org.springframework.web.reactive.function.BodyInserters
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response postJson(String url, String json, Map<String, String> headers) {
+    return postJsonAsync(url, json, headers).block();
+}
+--- 사용
+String json = "{\"name\":\"홍길동\",\"email\":\"hong@example.com\"}";
+HttpClientUtil.Response response = HttpClientUtil.postJson("https://api.example.com/users", json, null);
+String result = response.isSuccess() ? response.getBody() : "실패 " + response.getStatus() + " " + response.getErrorBody();
+
+## postForm
+> 폼 POST(application/x-www-form-urlencoded, UTF-8). form 의 null 값은 빼고, 값이 Collection 이면 같은 키를 여러 번 보낸다.
+@쓰는 메서드 execute, buildQueryString
+@import java.nio.charset.StandardCharsets
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@import org.springframework.web.reactive.function.BodyInserters
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response postForm(String url, Map<String, ?> form, Map<String, String> headers) {
+    byte[] body = buildQueryString(form).getBytes(StandardCharsets.UTF_8);
+    return execute(HttpMethod.POST, url, headers, FORM_UTF8, BodyInserters.fromValue(body));
+}
+--- 사용
+Map<String, Object> form = new LinkedHashMap<>();
+form.put("grant_type", "client_credentials");
+form.put("client_id", "my-client");
+form.put("client_secret", "비밀값");
+HttpClientUtil.Response response = HttpClientUtil.postForm("https://auth.example.com/oauth/token", form, null);
+String result = response.getBody();
+
+## put
+> JSON 본문 PUT(전체 수정). json 이 null 이면 빈 본문.
+@쓰는 메서드 execute
+@import java.nio.charset.StandardCharsets
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@import org.springframework.web.reactive.function.BodyInserters
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response put(String url, String json, Map<String, String> headers) {
+    byte[] body = (json == null ? "" : json).getBytes(StandardCharsets.UTF_8);
+    return execute(HttpMethod.PUT, url, headers, JSON_UTF8, BodyInserters.fromValue(body));
+}
+--- 사용
+HttpClientUtil.Response response = HttpClientUtil.put("https://api.example.com/users/1", "{\"name\":\"김철수\"}", null);
+boolean result = response.isSuccess();
+
+## patch
+> JSON 본문 PATCH(일부 수정). json 이 null 이면 빈 본문.
+@쓰는 메서드 execute
+@import java.nio.charset.StandardCharsets
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@import org.springframework.web.reactive.function.BodyInserters
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response patch(String url, String json, Map<String, String> headers) {
+    byte[] body = (json == null ? "" : json).getBytes(StandardCharsets.UTF_8);
+    return execute(HttpMethod.PATCH, url, headers, JSON_UTF8, BodyInserters.fromValue(body));
+}
+--- 사용
+HttpClientUtil.Response response = HttpClientUtil.patch("https://api.example.com/users/1", "{\"email\":\"kim@example.com\"}", null);
+boolean result = response.isSuccess();
+
+## delete
+> DELETE. 본문 없이 보낸다.
+@쓰는 메서드 execute
+@import java.util.Map
+@import org.springframework.http.HttpMethod
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response delete(String url, Map<String, String> headers) {
+    return execute(HttpMethod.DELETE, url, headers, null, null);
+}
+--- 사용
+HttpClientUtil.Response response = HttpClientUtil.delete("https://api.example.com/users/1", null);
+boolean result = response.isSuccess() || response.getStatus() == 404;
+
+## uploadFile
+> 파일 하나와 글 필드들(값 null 은 뺌)을 multipart/form-data 로 POST. 파일이 없으면 IllegalArgumentException.
+@쓰는 메서드 execute
+@import java.nio.file.Files
+@import java.nio.file.Path
+@import java.util.Map
+@import org.springframework.core.io.FileSystemResource
+@import org.springframework.http.HttpMethod
+@import org.springframework.http.client.MultipartBodyBuilder
+@import org.springframework.web.reactive.function.BodyInserters
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+private static final String DEFAULT_FILE_FIELD = "file";
+
+public static Response uploadFile(String url, String fileField, Path file, Map<String, String> fields, Map<String, String> headers) {
+    if (file == null || !Files.isRegularFile(file)) {
+        throw new IllegalArgumentException("올릴 파일이 없습니다: " + file);
+    }
+    MultipartBodyBuilder builder = new MultipartBodyBuilder();
+    if (fields != null) {
+        for (Map.Entry<String, String> e : fields.entrySet()) {
+            if (e.getKey() != null && e.getValue() != null) {
+                builder.part(e.getKey(), e.getValue());
+            }
+        }
+    }
+    builder.part(fileField == null ? DEFAULT_FILE_FIELD : fileField, new FileSystemResource(file));
+    return execute(HttpMethod.POST, url, headers, null, BodyInserters.fromMultipartData(builder.build()));
+}
+--- 사용
+Map<String, String> fields = new LinkedHashMap<>();
+fields.put("title", "월간 보고서");
+HttpClientUtil.Response response = HttpClientUtil.uploadFile("https://api.example.com/files", "file",
+        java.nio.file.Paths.get("C:/data/report.xlsx"), fields, null);
+String result = response.getBody();
+
+## downloadFile
+> GET 으로 받아 target 에 저장한다(없는 폴더는 만든다). 2xx 면 Response 본문은 빈 문자열, 아니면 파일을 만들지 않고 에러 본문을 담는다. 받는 중에 끊기면 옛 파일은 그대로 두고 .part 파일은 지운다. target 이 null 이면 IllegalArgumentException. 받기 전체가 DOWNLOAD_TIMEOUT_MS 안에 끝나야 한다.
+@쓰는 메서드 response, addHeaders, charsetOf, logRequest, logResponse
+@import java.io.IOException
+@import java.net.URI
+@import java.nio.file.Files
+@import java.nio.file.Path
+@import java.nio.file.StandardCopyOption
+@import java.time.Duration
+@import java.util.LinkedHashMap
+@import java.util.List
+@import java.util.Map
+@import org.springframework.core.io.buffer.DataBuffer
+@import org.springframework.core.io.buffer.DataBufferUtils
+@import org.springframework.http.HttpHeaders
+@import reactor.core.publisher.Mono
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+private static final String PART_SUFFIX = ".part";
+private static final long DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000L;
+private static final byte[] NO_BODY = new byte[0];
+
+public static Response downloadFile(String url, Map<String, String> headers, Path target) throws IOException {
+    if (url == null || url.trim().isEmpty()) {
+        throw new IllegalArgumentException("url 이 비었습니다.");
+    }
+    if (target == null) {
+        throw new IllegalArgumentException("저장할 경로가 없습니다.");
+    }
+    Path parent = target.toAbsolutePath().getParent();
+    if (parent != null) {
+        Files.createDirectories(parent);
+    }
+    Path part = target.resolveSibling(target.getFileName() + PART_SUFFIX);
+    long start = System.currentTimeMillis();
+    logRequest("GET", url, headers);
+    Response response = WEB_CLIENT.get().uri(URI.create(url.trim())).headers(h -> addHeaders(h, headers))
+            .exchangeToMono(res -> {
+                int status = res.rawStatusCode();
+                HttpHeaders responseHeaders = res.headers().asHttpHeaders();
+                Map<String, List<String>> copied = new LinkedHashMap<String, List<String>>(responseHeaders);
+                if (status / 100 != 2) {
+                    return res.bodyToMono(byte[].class).defaultIfEmpty(NO_BODY).map(bytes -> new Response(status,
+                            new String(bytes, charsetOf(responseHeaders.getFirst(HttpHeaders.CONTENT_TYPE))), copied));
+                }
+                return DataBufferUtils.write(res.bodyToFlux(DataBuffer.class), part).then(Mono.fromCallable(() -> {
+                    Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+                    return new Response(status, "", copied);
+                }));
+            })
+            .timeout(Duration.ofMillis(DOWNLOAD_TIMEOUT_MS))
+            .doOnError(e -> {
+                try {
+                    Files.deleteIfExists(part);
+                } catch (IOException ignored) {
+                    // 못 지운 .part 는 다음 받기에서 덮어쓴다
+                }
+            })
+            .block();
+    logResponse("GET", url, response, System.currentTimeMillis() - start);
+    return response;
+}
+--- 사용
+HttpClientUtil.Response response = HttpClientUtil.downloadFile("https://api.example.com/files/123", null,
+        java.nio.file.Paths.get("C:/data/down/report.xlsx"));
+String result = response.isSuccess() ? "저장함" : response.getErrorBody();
+
+## retry
+> 요청을 다시 해 본다. 5xx 응답이나 연결 실패 · 타임아웃(WebClientRequestException)일 때만 waitMs 쉬고 다시, 모두 maxAttempts 번까지(1 보다 작으면 1). 4xx · 2xx 는 바로 돌려준다. 끝까지 실패하면 마지막 Response 를 돌려주거나 마지막 예외를 던진다. 기다리다 인터럽트되면 그때까지의 결과로 끝낸다. 두 번 가면 안 되는 POST(결제 · 등록)는 감싸지 않는다. call 이 null 이면 IllegalArgumentException.
+@쓰는 메서드 response, isRetryable
+@import java.util.function.Supplier
+@import org.springframework.web.reactive.function.client.WebClientRequestException
+@실행 안 함 다른 서버를 불러서 작업대에서는 돌리지 않습니다
+--- 메서드
+public static Response retry(Supplier<Response> call, int maxAttempts, long waitMs) {
+    if (call == null) {
+        throw new IllegalArgumentException("call 이 null 입니다.");
+    }
+    int attempts = Math.max(1, maxAttempts);
+    Response last = null;
+    WebClientRequestException lastError = null;
+    for (int i = 1; i <= attempts; i++) {
+        try {
+            last = call.get();
+            lastError = null;
+            if (last == null || !isRetryable(last.getStatus())) {
+                return last;
+            }
+        } catch (WebClientRequestException e) {
+            last = null;
+            lastError = e;
+        }
+        if (i < attempts) {
+            try {
+                Thread.sleep(Math.max(0L, waitMs));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+    }
+    if (lastError != null) {
+        throw lastError;
+    }
+    return last;
+}
+--- 사용
+HttpClientUtil.Response response = HttpClientUtil.retry(() -> HttpClientUtil.getJson("https://api.example.com/codes", null, null), 3, 1000L);
+String result = response.getBody();

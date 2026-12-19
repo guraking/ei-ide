@@ -1,0 +1,599 @@
+# MaskUtil
+> 개인 정보 마스킹 공통 Util. 화면 · 로그 · 엑셀 내려받기에 쓴다. 글자 수는 코드 포인트로 세어 이모지(서로게이트)가 깨지지 않고, null 을 넣으면 null 을 돌려준다.
+@import java.util.regex.Matcher
+@import java.util.regex.Pattern
+--- 공통
+private static final char MASK_CHAR = '*';
+private static final Pattern SPACES = Pattern.compile("\\s+");
+
+private MaskUtil() {
+}
+
+## mask
+> 글자 위치 start 부터 end 앞까지(0 부터, end 는 빼고)를 maskChar 로 바꾼다. 범위가 길이를 넘으면 길이까지만, 범위가 비면 그대로 돌려준다.
+@입력 String v, int start, int end
+--- 메서드
+public static String mask(String value, int start, int end, char maskChar) {
+    if (value == null) {
+        return null;
+    }
+    int from = Math.max(0, start);
+    int to = Math.min(value.codePointCount(0, value.length()), end);
+    if (from >= to) {
+        return value;
+    }
+    StringBuilder sb = new StringBuilder(value.length());
+    int index = 0;
+    int i = 0;
+    while (i < value.length()) {
+        int cp = value.codePointAt(i);
+        if (index >= from && index < to) {
+            sb.append(maskChar);
+        } else {
+            sb.appendCodePoint(cp);
+        }
+        i += Character.charCount(cp);
+        index++;
+    }
+    return sb.toString();
+}
+--- 사용
+String result = MaskUtil.mask(v, start, end, '*');
+--- 값
+"1234567890" | 2 | 5
+"1234567890" | 0 | 100
+"1234567890" | -3 | 2
+"1234567890" | 5 | 5
+"1234567890" | 7 | 3
+"홍길동님" | 1 | 3
+"😀😀abc" | 1 | 3
+"" | 0 | 3
+null | 0 | 3
+
+## maskLeft
+> 앞에서 n 글자를 * 로 바꾼다. n 이 길이보다 크면 모두, 0 이하면 그대로.
+@쓰는 메서드 mask
+@입력 String v, int n
+--- 메서드
+public static String maskLeft(String value, int n) {
+    return mask(value, 0, n, MASK_CHAR);
+}
+--- 사용
+String result = MaskUtil.maskLeft(v, n);
+--- 값
+"1234567890" | 4
+"1234567890" | 20
+"1234567890" | 0
+"1234567890" | -1
+"😀😀abc" | 2
+null | 3
+
+## maskRight
+> 뒤에서 n 글자를 * 로 바꾼다. n 이 길이보다 크면 모두, 0 이하면 그대로.
+@쓰는 메서드 mask
+@입력 String v, int n
+--- 메서드
+public static String maskRight(String value, int n) {
+    if (value == null || n <= 0) {
+        return value;
+    }
+    int count = value.codePointCount(0, value.length());
+    return mask(value, count - n, count, MASK_CHAR);
+}
+--- 사용
+String result = MaskUtil.maskRight(v, n);
+--- 값
+"1234567890" | 4
+"1234567890" | 20
+"1234567890" | 0
+"abc😀😀" | 2
+"" | 2
+null | 3
+
+## maskMiddle
+> 앞 keepFront 글자와 뒤 keepBack 글자만 남기고 가운데를 * 로 바꾼다. 남길 글자 수가 길이 이상이면 그대로 돌려준다.
+@쓰는 메서드 mask
+@입력 String v, int keepFront, int keepBack
+--- 메서드
+public static String maskMiddle(String value, int keepFront, int keepBack) {
+    if (value == null) {
+        return null;
+    }
+    int count = value.codePointCount(0, value.length());
+    return mask(value, keepFront, count - Math.max(0, keepBack), MASK_CHAR);
+}
+--- 사용
+String result = MaskUtil.maskMiddle(v, keepFront, keepBack);
+--- 값
+"1234567890" | 2 | 2
+"1234567890" | 0 | 4
+"1234567890" | 3 | 0
+"12345" | 3 | 3
+"가나다라마" | 1 | 1
+"😀abc😀" | 1 | 1
+null | 1 | 1
+
+## maskAll
+> 모든 글자를 * 로 바꾼다(길이는 그대로). 비밀번호 · 토큰을 로그에 남길 때.
+@쓰는 메서드 mask
+@입력 String v
+--- 메서드
+public static String maskAll(String value) {
+    if (value == null) {
+        return null;
+    }
+    return mask(value, 0, value.codePointCount(0, value.length()), MASK_CHAR);
+}
+--- 사용
+String result = MaskUtil.maskAll(v);
+--- 값
+"P@ssw0rd!"
+"홍길동"
+"😀😀"
+" "
+""
+null
+
+## maskName
+> 이름 마스킹. 세 글자 이상은 첫 · 끝 글자만 남기고(홍*동, 남궁**동), 두 글자는 끝 글자를(홍*), 한 글자는 * 로. 띄어 쓴 외국 이름은 낱말마다 첫 글자만 남긴다(J*** S****). 앞뒤 공백은 지운다.
+@쓰는 메서드 mask
+@입력 String v
+--- 메서드
+public static String maskName(String value) {
+    if (value == null) {
+        return null;
+    }
+    String name = value.trim();
+    if (name.isEmpty()) {
+        return name;
+    }
+    String[] words = SPACES.split(name);
+    if (words.length > 1) {
+        StringBuilder sb = new StringBuilder();
+        for (String word : words) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(mask(word, 1, word.codePointCount(0, word.length()), MASK_CHAR));
+        }
+        return sb.toString();
+    }
+    int count = name.codePointCount(0, name.length());
+    if (count == 1) {
+        return String.valueOf(MASK_CHAR);
+    }
+    if (count == 2) {
+        return mask(name, 1, 2, MASK_CHAR);
+    }
+    return mask(name, 1, count - 1, MASK_CHAR);
+}
+--- 사용
+String result = MaskUtil.maskName(v);
+--- 값
+"홍길동"
+"홍길"
+"남궁길동"
+"선우용녀님"
+"이"
+"John Smith"
+"Mary  Jane  Watson"
+" 홍길동 "
+"홍😀동"
+""
+null
+
+## maskDigits
+> 숫자만 세어 앞 keepFront 개와 뒤 keepBack 개를 남기고 나머지 숫자를 * 로 바꾼다. 하이픈 · 공백 · 글자는 그대로 둔다. 주민번호 · 카드 · 계좌 마스킹이 함께 쓴다.
+@입력 String v, int keepFront, int keepBack
+--- 메서드
+public static String maskDigits(String value, int keepFront, int keepBack) {
+    if (value == null) {
+        return null;
+    }
+    int total = 0;
+    for (int i = 0; i < value.length(); i++) {
+        if (isAsciiDigit(value.charAt(i))) {
+            total++;
+        }
+    }
+    int from = Math.max(0, keepFront);
+    int to = total - Math.max(0, keepBack);
+    StringBuilder sb = new StringBuilder(value);
+    int index = 0;
+    for (int i = 0; i < sb.length(); i++) {
+        if (isAsciiDigit(sb.charAt(i))) {
+            if (index >= from && index < to) {
+                sb.setCharAt(i, MASK_CHAR);
+            }
+            index++;
+        }
+    }
+    return sb.toString();
+}
+
+private static boolean isAsciiDigit(char c) {
+    return c >= '0' && c <= '9';
+}
+--- 사용
+String result = MaskUtil.maskDigits(v, keepFront, keepBack);
+--- 값
+"1234-5678-9012" | 4 | 4
+"123456789012" | 0 | 4
+"(02) 123-4567" | 2 | 4
+"12가3456" | 2 | 0
+"1234" | 3 | 3
+"abc" | 1 | 1
+null | 1 | 1
+
+## maskPhone
+> 전화번호 가운데 자리를 * 로 바꾼다(010-****-5678). 하이픈 · 공백이 있으면 그대로 두고, 지역번호 02 · 0505 같은 050X 와 1588 같은 대표번호(뒤 4자리)도 맞춘다. 숫자가 8개보다 적으면 그대로 돌려준다.
+@쓰는 메서드 maskDigits
+@입력 String v
+--- 메서드
+private static final int PHONE_MIN_DIGITS = 8;
+private static final int PHONE_LAST_DIGITS = 4;
+private static final String SEOUL_AREA = "02";
+private static final String PERSONAL_PREFIX = "050";
+private static final int SEOUL_AREA_LENGTH = 2;
+private static final int PERSONAL_PREFIX_LENGTH = 4;
+private static final int MOBILE_PREFIX_LENGTH = 3;
+
+// 국내 번호만 맞춘다. +82 같은 국가번호는 떼고 넘긴다.
+public static String maskPhone(String value) {
+    if (value == null) {
+        return null;
+    }
+    StringBuilder digits = new StringBuilder();
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c >= '0' && c <= '9') {
+            digits.append(c);
+        }
+    }
+    int total = digits.length();
+    if (total < PHONE_MIN_DIGITS) {
+        return value;
+    }
+    String number = digits.toString();
+    if (number.charAt(0) != '0') {
+        return maskDigits(value, total - PHONE_LAST_DIGITS, 0);
+    }
+    int prefix = number.startsWith(SEOUL_AREA) ? SEOUL_AREA_LENGTH
+            : number.startsWith(PERSONAL_PREFIX) ? PERSONAL_PREFIX_LENGTH : MOBILE_PREFIX_LENGTH;
+    return maskDigits(value, prefix, PHONE_LAST_DIGITS);
+}
+--- 사용
+String result = MaskUtil.maskPhone(v);
+--- 값
+"010-1234-5678"
+"01012345678"
+"011-123-4567"
+"02-123-4567"
+"0212345678"
+"031-123-4567"
+"0505-123-4567"
+"1588-1234"
+"010 1234 5678"
+"1234"
+""
+null
+
+## maskEmail
+> 이메일 아이디의 앞 2글자만 남기고 * 로 바꾼다(ab****@example.com). 아이디가 두 글자면 앞 1글자, 한 글자면 모두 가린다. 도메인은 그대로, @ 가 없으면 그대로 돌려준다.
+@쓰는 메서드 mask
+@입력 String v
+--- 메서드
+private static final int EMAIL_KEEP = 2;
+
+public static String maskEmail(String value) {
+    if (value == null) {
+        return null;
+    }
+    int at = value.lastIndexOf('@');
+    if (at <= 0) {
+        return value;
+    }
+    String id = value.substring(0, at);
+    int count = id.codePointCount(0, id.length());
+    int keep = count > EMAIL_KEEP ? EMAIL_KEEP : count - 1;
+    return mask(id, keep, count, MASK_CHAR) + value.substring(at);
+}
+--- 사용
+String result = MaskUtil.maskEmail(v);
+--- 값
+"abcdef@example.com"
+"abc@example.com"
+"ab@example.com"
+"a@example.com"
+"hong.gildong+news@mail.example.com"
+"@example.com"
+"no-at-sign"
+""
+null
+
+## maskRrn
+> 주민등록번호 · 외국인등록번호의 성별 자리 뒤 6자리를 가린다(900101-1******). 하이픈이 없어도 숫자 위치로 맞춘다.
+@쓰는 메서드 maskDigits
+@입력 String v
+--- 메서드
+private static final int RRN_KEEP_DIGITS = 7;
+
+public static String maskRrn(String value) {
+    return maskDigits(value, RRN_KEEP_DIGITS, 0);
+}
+--- 사용
+String result = MaskUtil.maskRrn(v);
+--- 값
+"900101-1234568"
+"9001011234568"
+"900101-5123452"
+"900101"
+""
+null
+
+## maskCard
+> 카드번호의 앞 6자리와 뒤 4자리만 남긴다(1234-56**-****-3456). 하이픈 · 공백은 그대로, 15자리 카드도 맞춘다.
+@쓰는 메서드 maskDigits
+@입력 String v
+--- 메서드
+private static final int CARD_KEEP_FRONT = 6;
+private static final int CARD_KEEP_BACK = 4;
+
+public static String maskCard(String value) {
+    return maskDigits(value, CARD_KEEP_FRONT, CARD_KEEP_BACK);
+}
+--- 사용
+String result = MaskUtil.maskCard(v);
+--- 값
+"4111-1111-1111-1111"
+"4111111111111111"
+"4111 1111 1111 1111"
+"3782-822463-10005"
+"1234"
+null
+
+## maskAccount
+> 계좌번호의 앞 3자리 · 뒤 3자리만 남기고 가운데 숫자를 가린다(123-***-***012). 하이픈은 그대로.
+@쓰는 메서드 maskDigits
+@입력 String v
+--- 메서드
+private static final int ACCOUNT_KEEP_FRONT = 3;
+private static final int ACCOUNT_KEEP_BACK = 3;
+
+public static String maskAccount(String value) {
+    return maskDigits(value, ACCOUNT_KEEP_FRONT, ACCOUNT_KEEP_BACK);
+}
+--- 사용
+String result = MaskUtil.maskAccount(v);
+--- 값
+"123-456-789012"
+"123456789012"
+"110-12-345678"
+"12345"
+""
+null
+
+## maskIp
+> IPv4 는 셋째 자리를 *** 로(192.168.***.10), IPv6 은 뒤쪽 절반 그룹을 **** 로 바꾼다. IP 모양이 아니면 그대로 돌려준다.
+@입력 String v
+--- 메서드
+private static final String IPV4_MASK = "***";
+private static final String IPV6_MASK = "****";
+private static final int IPV4_PARTS = 4;
+private static final int IPV4_MASK_INDEX = 2;
+
+public static String maskIp(String value) {
+    if (value == null) {
+        return null;
+    }
+    if (value.indexOf(':') >= 0) {
+        String[] groups = value.split(":", -1);
+        for (int i = groups.length / 2; i < groups.length; i++) {
+            if (!groups[i].isEmpty()) {
+                groups[i] = IPV6_MASK;
+            }
+        }
+        return String.join(":", groups);
+    }
+    String[] parts = value.split("\\.", -1);
+    if (parts.length != IPV4_PARTS) {
+        return value;
+    }
+    parts[IPV4_MASK_INDEX] = IPV4_MASK;
+    return String.join(".", parts);
+}
+--- 사용
+String result = MaskUtil.maskIp(v);
+--- 값
+"192.168.0.10"
+"10.0.0.1"
+"2001:db8:85a3:0:0:8a2e:370:7334"
+"::1"
+"localhost"
+"1.2.3"
+""
+null
+
+## maskAddress
+> 주소의 도로명 · 동 · 읍 · 면 · 리 · 가 뒤(번지 · 건물번호 · 상세 주소)를 * 로 바꾼다. 그런 낱말이 없으면 앞 두 낱말만 남긴다. 낱말 사이 공백은 하나로 맞춘다.
+@쓰는 메서드 maskAll
+@입력 String v
+--- 메서드
+private static final String ADDRESS_KEEP_SUFFIXES = "로길동읍면리가";
+private static final int ADDRESS_DEFAULT_KEEP_WORDS = 2;
+
+public static String maskAddress(String value) {
+    if (value == null) {
+        return null;
+    }
+    String address = value.trim();
+    if (address.isEmpty()) {
+        return address;
+    }
+    String[] words = SPACES.split(address);
+    int keep = -1;
+    for (int i = 0; i < words.length; i++) {
+        String word = words[i];
+        boolean numberWord = Character.isDigit(word.charAt(0));
+        if (!numberWord && ADDRESS_KEEP_SUFFIXES.indexOf(word.charAt(word.length() - 1)) >= 0) {
+            keep = i;
+            break;
+        }
+    }
+    if (keep < 0) {
+        keep = Math.min(ADDRESS_DEFAULT_KEEP_WORDS, words.length) - 1;
+    }
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < words.length; i++) {
+        if (i > 0) {
+            sb.append(' ');
+        }
+        sb.append(i <= keep ? words[i] : maskAll(words[i]));
+    }
+    return sb.toString();
+}
+--- 사용
+String result = MaskUtil.maskAddress(v);
+--- 값
+"서울특별시 강남구 테헤란로 123 4층"
+"서울특별시 강남구 역삼동 123-45"
+"서울특별시 중구 을지로3가 12 101동 1001호"
+"경기도 양평군 양평읍 양근리 12-3"
+"부산광역시 해운대구  센텀중앙로 55"
+"서울특별시 강남구"
+"Seoul Gangnam 123"
+""
+null
+
+## maskId
+> 아이디의 뒤쪽 절반을 * 로 바꾼다(hong****). 홀수 길이면 가리는 쪽이 한 글자 더 많다.
+@쓰는 메서드 mask
+@입력 String v
+--- 메서드
+public static String maskId(String value) {
+    if (value == null) {
+        return null;
+    }
+    int count = value.codePointCount(0, value.length());
+    return mask(value, count / 2, count, MASK_CHAR);
+}
+--- 사용
+String result = MaskUtil.maskId(v);
+--- 값
+"hong1234"
+"admin"
+"ab"
+"a"
+"홍길동😀"
+""
+null
+
+## maskCarNumber
+> 자동차 번호의 뒤 4자리 숫자를 가린다(12가****, 서울12가****).
+@쓰는 메서드 maskDigits
+@입력 String v
+--- 메서드
+private static final int CAR_MASK_DIGITS = 4;
+
+public static String maskCarNumber(String value) {
+    if (value == null) {
+        return null;
+    }
+    int total = 0;
+    for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c >= '0' && c <= '9') {
+            total++;
+        }
+    }
+    return maskDigits(value, total - CAR_MASK_DIGITS, 0);
+}
+--- 사용
+String result = MaskUtil.maskCarNumber(v);
+--- 값
+"12가3456"
+"123가4567"
+"서울12가3456"
+"12가 3456"
+"123"
+""
+null
+
+## maskPassport
+> 여권번호의 뒤 4글자를 가린다(M1234****).
+@쓰는 메서드 maskRight
+@입력 String v
+--- 메서드
+private static final int PASSPORT_MASK_LENGTH = 4;
+
+public static String maskPassport(String value) {
+    return maskRight(value, PASSPORT_MASK_LENGTH);
+}
+--- 사용
+String result = MaskUtil.maskPassport(v);
+--- 값
+"M12345678"
+"M123A4567"
+"AB12"
+""
+null
+
+## maskBizNo
+> 사업자등록번호의 뒤 5자리를 가린다(123-45-*****). 하이픈이 없어도 맞춘다.
+@쓰는 메서드 maskDigits
+@입력 String v
+--- 메서드
+private static final int BIZ_NO_KEEP_DIGITS = 5;
+
+public static String maskBizNo(String value) {
+    return maskDigits(value, BIZ_NO_KEEP_DIGITS, 0);
+}
+--- 사용
+String result = MaskUtil.maskBizNo(v);
+--- 값
+"123-45-67891"
+"1234567891"
+"123"
+null
+
+## maskForLog
+> 긴 글(로그 · 요청 본문) 안의 카드번호 · 주민번호 · 휴대폰 번호 · 이메일을 찾아 각각 마스킹한다. 찾은 것이 없으면 그대로 돌려준다.
+@쓰는 메서드 maskCard, maskRrn, maskPhone, maskEmail
+@입력 String v
+--- 메서드
+private static final Pattern LOG_CARD = Pattern.compile("(?<!\\d)\\d{4}[- ]?\\d{4,6}[- ]?\\d{4,5}([- ]?\\d{4})?(?!\\d)");
+private static final Pattern LOG_RRN = Pattern.compile("(?<!\\d)\\d{6}-?[1-8]\\d{6}(?!\\d)");
+private static final Pattern LOG_PHONE = Pattern.compile("(?<!\\d)01[016789][- ]?\\d{3,4}[- ]?\\d{4}(?!\\d)");
+private static final Pattern LOG_EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+
+public static String maskForLog(String text) {
+    if (text == null) {
+        return null;
+    }
+    String out = text;
+    Pattern[] patterns = {LOG_RRN, LOG_CARD, LOG_PHONE, LOG_EMAIL};
+    for (Pattern pattern : patterns) {
+        Matcher m = pattern.matcher(out);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String found = m.group();
+            String masked = pattern == LOG_RRN ? maskRrn(found)
+                    : pattern == LOG_CARD ? maskCard(found)
+                    : pattern == LOG_PHONE ? maskPhone(found) : maskEmail(found);
+            m.appendReplacement(sb, Matcher.quoteReplacement(masked));
+        }
+        m.appendTail(sb);
+        out = sb.toString();
+    }
+    return out;
+}
+--- 사용
+String result = MaskUtil.maskForLog(v);
+--- 값
+"가입 요청 name=홍길동, tel=010-1234-5678, email=abcdef@example.com"
+"rrn=900101-1234568 card=4111-1111-1111-1111"
+"tel1=01012345678, tel2=010-9876-5432"
+"주문번호 20261220001 금액 15000"
+"마스킹할 값 없음"
+""
+null

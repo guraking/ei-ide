@@ -119,21 +119,54 @@ public final class ExcelSpec {
     /**
      * 다운로드 옵션. fileName 은 확장자 없는 파일 이름, window 는 SXSSF 가 메모리에 두는 행 수,
      * splitField 는 그 필드 값마다 시트를 나눔(비우면 안 나눔, 시트가 하나일 때만), overflow 는 시트 최대 행 수를 넘으면 다음 시트로.
+     * list 는 목록 다운로드, template 는 헤더만 있는 빈 양식 다운로드(업로드용)를 만들지.
      */
     public record Download(Format format, Output output, String fileName, int window, boolean headerStyle, boolean freeze,
-                           boolean filter, Width width, boolean sumRow, boolean overflow, String splitField) {
+                           boolean filter, Width width, boolean sumRow, boolean overflow, String splitField, boolean list, boolean template) {
     }
 
     /**
      * 업로드 옵션. headerRow 는 엑셀에 보이는 헤더 행 번호(1부터), maxRows · maxErrors · maxFileMb 가 0 이면 제한 없음.
-     * 시트가 하나면 첫 시트를, 여럿이면 시트 이름으로 찾는다.
+     * 시트가 하나면 첫 시트를, 여럿이면 시트 이름으로 찾는다. crossCheck 는 둘째 시트부터 첫 시트 첫 컬럼과 같은 필드 값이 첫 시트에 있는지 본다.
      */
     public record Upload(int headerRow, boolean headerCheck, boolean skipBlank, int maxRows, int maxErrors, int maxFileMb,
-                         Result result) {
+                         Result result, boolean crossCheck) {
     }
 
-    /** 만들 코드 전체. download 가 true 면 다운로드, false 면 업로드. controller · dto 는 그 파일도 같이 만들지. */
-    public record Spec(boolean download, List<Sheet> sheets, Download down, Upload up, boolean controller, boolean dto,
-                       String basePath) {
+    /** 무엇을 만들지: 다운로드 · 업로드 · 둘 다(통합). */
+    public enum Mode {
+        DOWNLOAD, UPLOAD, BOTH
+    }
+
+    /** 코드 모양. */
+    public enum Style {
+        PLAIN("DTO 마다 클래스"), UTIL("공통 ExcelUtil"), ANNOTATION("DTO 어노테이션 @ExcelColumn");
+
+        public final String label;
+
+        Style(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /**
+     * 만들 코드 전체. controller · dto · service(서비스 + 매퍼 인터페이스) · front(axios) 는 그 파일도 같이 만들지.
+     * 다운로드만이면 up, 업로드만이면 down 은 null 이어도 된다.
+     */
+    public record Spec(Mode mode, Style style, List<Sheet> sheets, Download down, Upload up, boolean controller, boolean dto,
+                       boolean service, boolean front, String basePath) {
+
+        public boolean download() {
+            return mode != Mode.UPLOAD;
+        }
+
+        public boolean upload() {
+            return mode != Mode.DOWNLOAD;
+        }
     }
 }
