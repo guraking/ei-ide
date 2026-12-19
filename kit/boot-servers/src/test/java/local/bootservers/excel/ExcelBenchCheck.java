@@ -1,0 +1,968 @@
+package local.bootservers.excel;
+
+import local.bootservers.excel.ExcelSpec.Col;
+import local.bootservers.excel.ExcelSpec.ColType;
+import local.bootservers.excel.ExcelSpec.Download;
+import local.bootservers.excel.ExcelSpec.Format;
+import local.bootservers.excel.ExcelSpec.Output;
+import local.bootservers.excel.ExcelSpec.Result;
+import local.bootservers.excel.ExcelSpec.Sheet;
+import local.bootservers.excel.ExcelSpec.Spec;
+import local.bootservers.excel.ExcelSpec.Upload;
+import local.bootservers.excel.ExcelSpec.Width;
+
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * 엑셀 작업대 점검: 예제 파일 모양, 「만들기」 옵션 조합이 모두 코드를 만드는지.
+ * POI · Spring jar 폴더(-Dmoa.poi.lib 또는 환경값 MOA_POI_LIB)가 있으면 만든 코드 · 예제를 모두 컴파일하고 실제로 돌린다:
+ * 다운로드는 만든 파일을 다시 읽어 헤더 · 값 · 병합 · 서식을, 업로드는 정상 · 에러 행을 넣은 파일로 정상 · 에러 건수와 셀 주소를 본다.
+ */
+public final class ExcelBenchCheck {
+
+    private static final String POI_PROPERTY = "moa.poi.lib";
+    private static final String POI_ENV = "MOA_POI_LIB";
+    /** 예제를 쓰는 동안: 이 파일의 예제만 컴파일 · 실행하고 만들기 점검은 건너뛴다. */
+    private static final String ONLY_PROPERTY = "moa.excel.only";
+    private static int failures;
+
+    public static void main(String[] args) throws Exception {
+        examplesShape();
+        String only = System.getProperty(ONLY_PROPERTY);
+        List<ExcelExamples.Example> examples = only == null ? ExcelExamples.load()
+                : ExcelExamples.parse(Files.readString(Path.of(only), StandardCharsets.UTF_8));
+        if (only == null) {
+            examplesContent(examples);
+        }
+        dtoParse();
+        List<Spec> downloads = downloadSpecs();
+        List<Spec> uploads = uploadSpecs();
+        generatedShape(downloads, uploads);
+        String lib = System.getProperty(POI_PROPERTY, System.getenv(POI_ENV));
+        if (lib == null || lib.isBlank() || !Files.isDirectory(Path.of(lib))) {
+            System.out.println("POI jar 폴더(" + POI_PROPERTY + " · " + POI_ENV + ")가 없어 컴파일 · 실행 점검은 건너뜀");
+        } else if (ToolProvider.getSystemJavaCompiler() == null) {
+            System.out.println("이 JDK 에 javac 가 없어 컴파일 · 실행 점검은 건너뜀");
+        } else {
+            List<Path> jars = new ArrayList<>();
+            try (Stream<Path> s = Files.list(Path.of(lib))) {
+                s.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(jars::add);
+            }
+            if (only == null) {
+                generatedRun(downloads, uploads, jars);
+            }
+            examplesRun(examples, jars);
+        }
+        if (failures > 0) {
+            System.out.println("ExcelBenchCheck 실패 " + failures + "건");
+            System.exit(1);
+        }
+        System.out.println("ExcelBenchCheck 통과 (예제 " + examples.size() + "개, 옵션 조합 " + (downloads.size() + uploads.size()) + "개)");
+    }
+
+    static void check(boolean ok, String what) {
+        if (!ok) {
+            failures++;
+            System.out.println("실패: " + what);
+        }
+    }
+
+    // ---------------------------------------------------------------- 예제 파일
+
+    private static void examplesShape() {
+        List<ExcelExamples.Example> list = ExcelExamples.parse("""
+                #! 부품
+                public static class Part {}
+                ## 다운로드
+                ### 첫 예제
+                > 설명 한 줄
+                > 둘째 줄
+                --- 준비 부품
+                int extra;
+                --- 코드
+                import java.util.List;
+
+                void a() {}
+                --- 실행
+                a();
+                ### 프론트
+                --- js
+                axios.get('/x');
+                """);
+        check(list.size() == 2, "예제 두 개");
+        ExcelExamples.Example a = list.get(0);
+        check(a.description().equals("설명 한 줄 둘째 줄"), "설명 이어 붙임: " + a.description());
+        check(a.prep().equals("public static class Part {}\n\nint extra;"), "준비 붙임: " + a.prep());
+        check(a.code().startsWith("import java.util.List;") && !a.js(), "코드 영역");
+        check(a.run().equals("a();"), "실행 영역");
+        check(list.get(1).js() && list.get(1).run().isEmpty(), "js 예제");
+        bad("### 그룹 없음\n--- 코드\nx", "그룹 없이");
+        bad("## g\n### 코드 없음\n> d\n", "코드 영역 없음");
+        bad("## g\n### 없는 준비\n--- 준비 없음\n--- 코드\nx", "없는 준비 블록");
+        bad("## g\n### 두 번\n--- 코드\nx\n--- js\ny", "코드 두 번");
+        bad("## g\n### js 실행\n--- js\nx\n--- 실행\ny", "js 에 실행");
+        bad("## g\n### 앞 글\n떠도는 글\n--- 코드\nx", "영역 앞 글");
+    }
+
+    private static void bad(String text, String what) {
+        try {
+            ExcelExamples.parse(text);
+            check(false, "틀린 모양을 받아들임: " + what);
+        } catch (IllegalArgumentException expected) {
+            // 예상한 거절
+        }
+    }
+
+    private static void examplesContent(List<ExcelExamples.Example> examples) {
+        check(examples.size() >= 300, "예제가 300개 이상: " + examples.size());
+        Set<String> titles = new TreeSet<>();
+        Set<String> groups = new LinkedHashSet<>();
+        for (ExcelExamples.Example e : examples) {
+            groups.add(e.group());
+            check(titles.add(e.group() + " / " + e.title()), "같은 묶음에 같은 제목: " + e.title());
+            check(!e.description().isBlank(), "설명 없음: " + e.title());
+            check(!e.js() || e.prep().isEmpty(), "js 예제에 자바 준비 코드: " + e.title());
+            for (String word : List.of("초급", "중급", "고급", "특급", "홍길동", "사과", "foo", "bar")) {
+                check(!(e.title() + e.description() + e.code()).contains(word), "쓰지 않는 말 「" + word + "」: " + e.title());
+            }
+        }
+        check(groups.size() >= 10, "묶음이 10개 이상: " + groups.size());
+        check(examples.get(0).run().length() > 0 && !examples.get(0).js(), "첫 예제는 실행되는 자바 예제");
+    }
+
+    private static void dtoParse() {
+        ExcelDto.Parsed p = ExcelDto.parse("""
+                @Getter
+                @Setter
+                public class PartViewModel {
+                    private static final long serialVersionUID = 1L;
+
+                    /** 부품번호 */
+                    private String partNo;
+                    /**
+                     * 부품명
+                     * 화면 표시용
+                     */
+                    private String partNm;
+                    @Schema(description = "수량")
+                    private Integer qty;
+                    @ApiModelProperty(value = "단가", required = true)
+                    private BigDecimal unitPrice;
+                    // 납기일
+                    private LocalDate dueDate;
+                    private java.util.Date regDt; // 등록일시
+                    private boolean used;
+                    private List<String> tags = new ArrayList<>();
+
+                    public String getPartNo() {
+                        String partNo = "x";
+                        return partNo;
+                    }
+
+                    static class Inner {
+                        private String notAField;
+                    }
+                }
+                """);
+        check(p.className().equals("PartViewModel"), "DTO 클래스 이름: " + p.className());
+        List<String> got = new ArrayList<>();
+        for (Col c : p.cols()) {
+            got.add(c.field() + ":" + c.header() + ":" + c.type().name());
+        }
+        check(got.equals(List.of("partNo:부품번호:STRING", "partNm:부품명:STRING", "qty:수량:INT", "unitPrice:단가:MONEY", "dueDate:납기일:DATE",
+                "regDt:등록일시:DATETIME", "used:used:YN", "tags:tags:STRING")), "DTO 필드 읽기: " + got);
+        check(p.notes().size() == 3, "타입 바뀐 필드 안내(Date · boolean · List): " + p.notes());
+        ExcelDto.Parsed r = ExcelDto.parse("public record VendorRow(String vendorCd, BigDecimal amount) {}");
+        check(r.className().equals("VendorRow") && r.cols().size() == 2 && r.cols().get(1).type() == ColType.MONEY, "record 읽기: " + r.cols());
+        check(ExcelDto.parse("아무 글").cols().isEmpty(), "자바 아닌 글은 빈 결과");
+    }
+
+    // ---------------------------------------------------------------- 옵션 조합
+
+    static List<Col> partCols(boolean groups, boolean merge) {
+        return List.of(
+                new Col("carType", "차종", ColType.STRING, "", false, 10, false, false, merge),
+                new Col("partNo", "부품번호", ColType.STRING, "", true, 20, false, true, false),
+                new Col("partNm", "부품명", ColType.STRING, "", true, 30, false, false, false),
+                new Col("qty", "수량", ColType.INT, "", false, 0, false, false, false),
+                new Col("weight", "중량(g)", ColType.LONG, "", false, 0, false, false, false),
+                new Col("unitPrice", "단가", ColType.MONEY, groups ? "금액" : "", false, 0, false, false, false),
+                new Col("rate", "환율", ColType.DECIMAL, groups ? "금액" : "", false, 0, false, false, false),
+                new Col("lossRate", "손실률", ColType.PERCENT, "", false, 0, false, false, false),
+                new Col("dueDate", "납기일", ColType.DATE, "", false, 0, false, false, false),
+                new Col("regDt", "등록일시", ColType.DATETIME, "", false, 0, false, false, false),
+                new Col("useYn", "사용여부", ColType.YN, "", true, 0, false, false, false),
+                new Col("status", "상태", ColType.STRING, "", false, 0, true, false, false));
+    }
+
+    static List<Col> vendorCols() {
+        return List.of(
+                new Col("vendorCd", "협력사코드", ColType.STRING, "", true, 10, false, true, false),
+                new Col("vendorNm", "협력사명", ColType.STRING, "", true, 0, false, false, false),
+                new Col("grade", "등급", ColType.STRING, "", false, 0, true, false, false),
+                new Col("amount", "거래금액", ColType.MONEY, "", false, 0, false, false, false));
+    }
+
+    static Sheet part(boolean groups, boolean merge) {
+        return new Sheet("부품", "Part", partCols(groups, merge));
+    }
+
+    static Sheet vendor() {
+        return new Sheet("협력사", "Vendor", vendorCols());
+    }
+
+    static Spec down(List<Sheet> sheets, Download d) {
+        return new Spec(true, sheets, d, null, true, true, "");
+    }
+
+    private static List<Spec> downloadSpecs() {
+        List<Spec> out = new ArrayList<>();
+        for (Format f : Format.values()) {
+            for (Output o : Output.values()) {
+                out.add(down(List.of(part(false, false)), new Download(f, o, "부품목록", 100, true, true, true, Width.CHARS, true, false, "")));
+            }
+        }
+        out.add(down(List.of(part(true, true)), new Download(Format.XSSF, Output.RESPONSE, "부품 목록", 100, false, false, false, Width.AUTO, false, false, "")));
+        out.add(down(List.of(part(true, false)), new Download(Format.SXSSF, Output.RESPONSE, "부품목록", 50, true, true, true, Width.AUTO, true, true, "")));
+        out.add(down(List.of(part(false, true)), new Download(Format.SXSSF, Output.FILE, "부품목록", 10, true, false, true, Width.NONE, true, true, "carType")));
+        out.add(down(List.of(part(false, false)), new Download(Format.XSSF, Output.RESPONSE_ENTITY, "차종별", 100, true, true, false, Width.CHARS, false, false, "carType")));
+        out.add(down(List.of(part(false, false), vendor()), new Download(Format.XSSF, Output.RESPONSE, "부품_협력사", 100, true, true, true, Width.CHARS, true, false, "")));
+        out.add(down(List.of(part(true, true), vendor()), new Download(Format.SXSSF, Output.RESPONSE_ENTITY, "부품_협력사", 100, true, true, true, Width.CHARS, true, true, "")));
+        out.add(down(List.of(new Sheet("숫자 먼저", "Amount", List.of(new Col("amount", "금액", ColType.MONEY, "", false, 0, false, false, false),
+                new Col("memo", "비고", ColType.STRING, "", false, 0, false, false, false)))),
+                new Download(Format.XSSF, Output.FILE, "금액", 100, true, false, false, Width.CHARS, true, false, "")));
+        return out;
+    }
+
+    private static List<Spec> uploadSpecs() {
+        List<Spec> out = new ArrayList<>();
+        for (Result r : Result.values()) {
+            out.add(new Spec(false, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, r), true, true, ""));
+            out.add(new Spec(false, List.of(part(false, false), vendor()), null, new Upload(2, true, true, 0, 0, 0, r), true, true, ""));
+        }
+        out.add(new Spec(false, List.of(part(false, false)), null, new Upload(1, false, false, 3, 0, 0, Result.SPLIT), true, true, "/api/part/v2"));
+        out.add(new Spec(false, List.of(part(false, false)), null, new Upload(3, true, true, 0, 2, 0, Result.ERRORS_ONLY), true, true, ""));
+        return out;
+    }
+
+    private static void generatedShape(List<Spec> downloads, List<Spec> uploads) {
+        for (Spec s : downloads) {
+            List<ExcelGen.GenFile> files = ExcelGen.generate(s);
+            String main = files.get(0).text();
+            check(files.size() == 2 + s.sheets().size(), "다운로드 파일 수: " + files);
+            Download d = s.down();
+            if (d.format() == Format.CSV) {
+                check(!main.contains("org.apache.poi"), "CSV 에 POI 없음");
+            } else {
+                check(main.contains(d.format() == Format.SXSSF ? "new SXSSFWorkbook(WINDOW_ROWS)" : "new XSSFWorkbook()"), "워크북 종류");
+                check(main.contains("wb.dispose()") == (d.format() == Format.SXSSF), "SXSSF 만 dispose");
+                check(main.contains("createFreezePane") == d.freeze(), "틀 고정 옵션대로");
+                check(main.contains("setAutoFilter") == d.filter(), "필터 옵션대로");
+                check(main.contains("autoSizeColumn") == (d.width() == Width.AUTO), "autoSizeColumn 옵션대로");
+                check(main.contains("BorderStyle") == d.headerStyle(), "테두리 옵션대로");
+                check(main.contains("MAX_SHEET_ROWS") == d.overflow(), "다음 시트 옵션대로");
+            }
+        }
+        for (Spec s : uploads) {
+            String main = ExcelGen.generate(s).get(0).text();
+            check(main.contains("writeMarked") == (s.up().result() == Result.MARKED_FILE), "에러 표시 파일 옵션대로");
+            check(main.contains("headerMatches") == s.up().headerCheck(), "헤더 확인 옵션대로");
+            check(main.contains("MAX_ROWS") == (s.up().maxRows() > 0), "최대 행 옵션대로");
+        }
+        // 고른 타입만 helper 가 들어간다
+        Spec small = down(List.of(new Sheet("부품", "Part", List.of(new Col("partNo", "부품번호", ColType.STRING, "", false, 0, false, false, false)))),
+                new Download(Format.XSSF, Output.RESPONSE, "부품", 100, true, true, true, Width.CHARS, true, false, ""));
+        String smallText = ExcelGen.generate(small).get(0).text();
+        check(!smallText.contains("dateTime(") && !smallText.contains("number(") && !smallText.contains("SUM("), "안 고른 helper 없음");
+        Spec smallUp = new Spec(false, small.sheets(), null, new Upload(1, false, false, 0, 0, 0, Result.ERRORS_ONLY), false, false, "");
+        String upText = ExcelGen.generate(smallUp).get(0).text();
+        check(!upText.contains("import java.time.LocalDate;") && !upText.contains("decimal(") && !upText.contains("java.util.Set"), "업로드도 안 고른 helper 없음");
+        check(ExcelGen.generate(smallUp).size() == 1, "컨트롤러 · DTO 안 고르면 파일 하나");
+        // 틀린 옵션은 문장으로 거절
+        refuse(new Spec(true, List.of(), small.down(), null, false, false, ""), "시트 없음");
+        refuse(down(List.of(part(false, false), vendor()), new Download(Format.CSV, Output.RESPONSE, "x", 100, true, true, true, Width.CHARS, true, false, "")), "CSV 여러 시트");
+        refuse(down(List.of(part(false, false)), new Download(Format.XSSF, Output.RESPONSE, "x", 100, true, true, true, Width.CHARS, true, false, "nope")), "없는 나눌 필드");
+        refuse(down(List.of(new Sheet("a", "part", partCols(false, false))), small.down()), "소문자 DTO");
+        refuse(down(List.of(new Sheet("a", "Part", List.of(new Col("PartNo", "x", ColType.STRING, "", false, 0, false, false, false)))), small.down()), "대문자 필드");
+        refuse(down(List.of(new Sheet("a", "Part", List.of(new Col("partNo", " ", ColType.STRING, "", false, 0, false, false, false)))), small.down()), "빈 헤더");
+        refuse(down(List.of(part(false, false), new Sheet("부품", "Vendor", vendorCols())), small.down()), "시트 이름 겹침");
+        refuse(new Spec(false, small.sheets(), null, new Upload(0, false, false, 0, 0, 0, Result.SPLIT), false, false, ""), "헤더 행 0");
+        check(ExcelGen.constant("PartItem").equals("PART_ITEM") && ExcelGen.column(0).equals("A") && ExcelGen.column(26).equals("AA")
+                && ExcelGen.column(701).equals("ZZ") && ExcelGen.column(702).equals("AAA"), "이름 · 컬럼 문자");
+        check(ExcelGen.quote("a\"b\\c\n").equals("\"a\\\"b\\\\c\\n\""), "문자열 따옴표");
+    }
+
+    private static void refuse(Spec s, String what) {
+        try {
+            ExcelGen.generate(s);
+            check(false, "틀린 옵션을 받아들임: " + what);
+        } catch (IllegalArgumentException expected) {
+            check(!expected.getMessage().isBlank(), "거절 문장: " + what);
+        }
+    }
+
+    // ---------------------------------------------------------------- 만든 코드 컴파일 · 실행
+
+    private static String stub(Spec spec, String base) {
+        StringBuilder b = new StringBuilder("import java.util.List;\nimport java.util.Set;\n\npublic class " + base + "Service {\n");
+        for (String m : ExcelGen.serviceMethods(spec)) {
+            String body = m.startsWith("void") ? "{ saved += rows.size(); }" : m.startsWith("Set") ? (m.contains("Grade") ? "{ return Set.of(\"A\", \"B\"); }" : "{ return Set.of(\"ACTIVE\", \"STOP\"); }") : "{ return List.of(); }";
+            b.append("    public ").append(m).append(' ').append(body).append('\n');
+        }
+        return b.append("    public int saved;\n}\n").toString();
+    }
+
+    private static void generatedRun(List<Spec> downloads, List<Spec> uploads, List<Path> jars) throws Exception {
+        Path root = Files.createTempDirectory("excel-gen");
+        List<String> runners = new ArrayList<>();
+        int n = 0;
+        for (Spec s : downloads) {
+            String pkg = "g" + n++;
+            writeAll(root, pkg, s);
+            Files.writeString(root.resolve(pkg).resolve("Run.java"), "package " + pkg + ";\n" + GenRuns.download(s), StandardCharsets.UTF_8);
+            runners.add(pkg + ".Run");
+        }
+        for (Spec s : uploads) {
+            String pkg = "g" + n++;
+            writeAll(root, pkg, s);
+            Files.writeString(root.resolve(pkg).resolve("Run.java"), "package " + pkg + ";\n" + GenRuns.upload(s), StandardCharsets.UTF_8);
+            runners.add(pkg + ".Run");
+        }
+        Files.writeString(root.resolve("GenCheck.java"), GenRuns.SUPPORT, StandardCharsets.UTF_8);
+        Path out = root.resolve("out");
+        if (!compile(root, out, jars, "만든 코드")) {
+            return;
+        }
+        runAll(out, jars, runners, "만든 코드");
+    }
+
+    private static void writeAll(Path root, String pkg, Spec s) throws IOException {
+        Path dir = Files.createDirectories(root.resolve(pkg));
+        for (ExcelGen.GenFile f : ExcelGen.generate(s)) {
+            Files.writeString(dir.resolve(f.name()), "package " + pkg + ";\n\n" + f.text(), StandardCharsets.UTF_8);
+        }
+        Files.writeString(dir.resolve(s.sheets().get(0).dto() + "Service.java"), "package " + pkg + ";\n\n" + stub(s, s.sheets().get(0).dto()), StandardCharsets.UTF_8);
+    }
+
+    private static boolean compile(Path root, Path out, List<Path> jars, String what) throws IOException {
+        Files.createDirectories(out);
+        List<String> args = new ArrayList<>(List.of("-encoding", "UTF-8", "-proc:none", "-nowarn", "-d", out.toString(), "-cp", cp(jars, null)));
+        try (Stream<Path> s = Files.walk(root)) {
+            s.filter(p -> p.toString().endsWith(".java")).forEach(p -> args.add(p.toString()));
+        }
+        JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int code = javac.run(null, err, err, args.toArray(String[]::new));
+        if (code != 0) {
+            String text = err.toString(StandardCharsets.UTF_8);
+            check(false, what + " 컴파일 실패:\n" + (text.length() > 20000 ? text.substring(0, 20000) : text));
+            return false;
+        }
+        return true;
+    }
+
+    private static String cp(List<Path> jars, Path extra) {
+        StringBuilder b = new StringBuilder();
+        for (Path j : jars) {
+            b.append(b.isEmpty() ? "" : File.pathSeparator).append(j);
+        }
+        if (extra != null) {
+            b.append(File.pathSeparator).append(extra);
+        }
+        return b.toString();
+    }
+
+    private static void runAll(Path out, List<Path> jars, List<String> classes, String what) throws Exception {
+        List<URL> urls = new ArrayList<>();
+        urls.add(out.toUri().toURL());
+        for (Path j : jars) {
+            urls.add(j.toUri().toURL());
+        }
+        PrintStream original = System.out;
+        try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            for (String cls : classes) {
+                ByteArrayOutputStream captured = new ByteArrayOutputStream();
+                System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
+                try {
+                    Method m = loader.loadClass(cls).getMethod("main", String[].class);
+                    m.invoke(null, (Object) new String[0]);
+                } catch (InvocationTargetException e) {
+                    Throwable t = e.getCause();
+                    System.setOut(original);
+                    check(false, what + " 실행 실패 " + cls + ": " + t + " " + firstFrames(t) + "\n" + captured.toString(StandardCharsets.UTF_8));
+                } finally {
+                    System.setOut(original);
+                }
+            }
+        }
+    }
+
+    private static String firstFrames(Throwable t) {
+        StringBuilder b = new StringBuilder();
+        StackTraceElement[] st = t.getStackTrace();
+        for (int i = 0; i < Math.min(4, st.length); i++) {
+            b.append(" at ").append(st[i]);
+        }
+        return b.toString();
+    }
+
+    // ---------------------------------------------------------------- 예제 컴파일 · 실행
+
+    private static final Pattern IMPORT = Pattern.compile("(?m)^import\\s+[\\w.*]+\\s*;\\s*$");
+
+    /** 예제 하나를 클래스 하나로 감싼다: 준비 · 코드 · 실행의 import 를 맨 위로, 준비 · 코드는 멤버로, 실행은 run() 안에. */
+    static String wrap(String pkg, String cls, ExcelExamples.Example e) {
+        Set<String> imports = new TreeSet<>();
+        String prep = takeImports(e.prep(), imports);
+        String code = takeImports(e.code(), imports);
+        String run = takeImports(e.run(), imports);
+        StringBuilder b = new StringBuilder("package " + pkg + ";\n\n");
+        for (String i : imports) {
+            b.append(i).append('\n');
+        }
+        b.append("\n@SuppressWarnings(\"all\")\npublic class ").append(cls).append(" {\n");
+        b.append(prep).append("\n\n").append(code).append("\n\n");
+        b.append("    public void run() throws Exception {\n").append(run).append("\n    }\n\n");
+        b.append("    public static void main(String[] args) throws Exception {\n        new ").append(cls).append("().run();\n    }\n}\n");
+        return b.toString();
+    }
+
+    private static String takeImports(String text, Set<String> imports) {
+        Matcher m = IMPORT.matcher(text);
+        while (m.find()) {
+            imports.add(m.group().strip());
+        }
+        return m.replaceAll("");
+    }
+
+    private static void examplesRun(List<ExcelExamples.Example> examples, List<Path> jars) throws Exception {
+        Path root = Files.createTempDirectory("excel-ex");
+        Path src = Files.createDirectories(root.resolve("ex"));
+        List<String> classes = new ArrayList<>();
+        int runnable = 0;
+        for (int i = 0; i < examples.size(); i++) {
+            ExcelExamples.Example e = examples.get(i);
+            if (e.js()) {
+                continue;
+            }
+            String cls = "Ex" + e.line();
+            Files.writeString(src.resolve(cls + ".java"), wrap("ex", cls, e), StandardCharsets.UTF_8);
+            if (!e.run().isEmpty()) {
+                classes.add("ex." + cls);
+                runnable++;
+            }
+        }
+        Path out = root.resolve("out");
+        if (!compile(src, out, jars, "예제")) {
+            System.out.println("예제 소스: " + src);
+            return;
+        }
+        int java = 0;
+        for (ExcelExamples.Example e : examples) {
+            java += e.js() ? 0 : 1;
+        }
+        check(runnable * 10 >= java * 7, "자바 예제의 70% 이상에 실행 점검: " + runnable + "/" + java);
+        runAll(out, jars, classes, "예제");
+    }
+
+    /** ExcelBenchCheck 가 만든 코드 옆에 두고 돌리는 실행 클래스 글(점검 전용). 컬럼은 ExcelBenchCheck.partCols · vendorCols 와 같다. */
+    static final class GenRuns {
+
+        private GenRuns() {
+        }
+
+        static final String SUPPORT = """
+                package support;
+
+                public final class GenCheck {
+                    public static void is(boolean ok, String what) {
+                        if (!ok) {
+                            throw new AssertionError(what);
+                        }
+                    }
+
+                    public static void eq(Object expected, Object actual, String what) {
+                        if (!java.util.Objects.equals(expected, actual)) {
+                            throw new AssertionError(what + ": 기대 " + expected + ", 실제 " + actual);
+                        }
+                    }
+                }
+                """;
+
+        private static final String IMPORTS = """
+                import static support.GenCheck.eq;
+                import static support.GenCheck.is;
+
+                import java.io.ByteArrayInputStream;
+                import java.io.ByteArrayOutputStream;
+                import java.math.BigDecimal;
+                import java.nio.charset.StandardCharsets;
+                import java.nio.file.Files;
+                import java.nio.file.Path;
+                import java.time.LocalDate;
+                import java.time.LocalDateTime;
+                import java.util.ArrayList;
+                import java.util.List;
+                import java.util.Set;
+                import org.apache.poi.ss.usermodel.*;
+                import org.apache.poi.ss.util.CellRangeAddress;
+                import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+                import org.springframework.http.ResponseEntity;
+                import org.springframework.mock.web.MockHttpServletResponse;
+                import org.springframework.mock.web.MockMultipartFile;
+
+                """;
+
+        private static final String PART_ROWS = """
+                        List<Part> partList = new ArrayList<>();
+                        partList.add(part("NX4", "52910-P2000", "프런트 범퍼 브래킷", 120, 350L, "3250.50", "1350.25", "0.125",
+                                LocalDate.of(2026, 3, 2), LocalDateTime.of(2026, 3, 2, 9, 30), "Y", "ACTIVE"));
+                        partList.add(part("NX4", "52920-P2100", "=HYPERLINK(\\"x\\")", 80, 340L, "2980", "1", "0", null, null, "N", "STOP"));
+                        partList.add(part("CN7", "86511-N9000", "커버, 좌측", 40, 2100L, "48500", "1", "1", LocalDate.of(2025, 11, 1), null, "Y", "ACTIVE"));
+                        partList.add(part(null, "91200-L1010", "메인 와이어링 \\"A\\"", null, null, null, null, null, null, null, null, null));
+                """;
+
+        private static final String PART_FACTORY = """
+                    static Part part(String carType, String partNo, String partNm, Integer qty, Long weight, String unitPrice, String rate,
+                                     String lossRate, LocalDate dueDate, LocalDateTime regDt, String useYn, String status) {
+                        Part p = new Part();
+                        p.setCarType(carType);
+                        p.setPartNo(partNo);
+                        p.setPartNm(partNm);
+                        p.setQty(qty);
+                        p.setWeight(weight);
+                        p.setUnitPrice(unitPrice == null ? null : new BigDecimal(unitPrice));
+                        p.setRate(rate == null ? null : new BigDecimal(rate));
+                        p.setLossRate(lossRate == null ? null : new BigDecimal(lossRate));
+                        p.setDueDate(dueDate);
+                        p.setRegDt(regDt);
+                        p.setUseYn(useYn);
+                        p.setStatus(status);
+                        return p;
+                    }
+
+                    static String text(Cell c) {
+                        return c == null ? null : new DataFormatter().formatCellValue(c);
+                    }
+
+                    static boolean merged(Sheet s, int r1, int r2, int c1, int c2) {
+                        for (CellRangeAddress a : s.getMergedRegions()) {
+                            if (a.getFirstRow() == r1 && a.getLastRow() == r2 && a.getFirstColumn() == c1 && a.getLastColumn() == c2) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                """;
+
+        private static final String VENDOR_FACTORY = """
+                    static Vendor vendor(String cd, String nm, String grade, String amount) {
+                        Vendor v = new Vendor();
+                        v.setVendorCd(cd);
+                        v.setVendorNm(nm);
+                        v.setGrade(grade);
+                        v.setAmount(amount == null ? null : new BigDecimal(amount));
+                        return v;
+                    }
+
+                """;
+
+        static String download(Spec s) {
+            Download d = s.down();
+            boolean multi = s.sheets().size() > 1;
+            Sheet first = s.sheets().get(0);
+            boolean csv = d.format() == Format.CSV;
+            boolean amountOnly = first.dto().equals("Amount");
+            boolean twoRow = !amountOnly && !first.cols().get(5).group().isBlank();
+            boolean merge = first.cols().get(0).merge();
+            boolean split = !d.splitField().isBlank();
+            int hr = twoRow ? 2 : 1;
+            String args = multi ? "partList, vendorList" : "partList";
+            StringBuilder b = new StringBuilder(IMPORTS);
+            b.append("public class Run {\n");
+            if (!amountOnly) {
+                b.append(PART_FACTORY);
+            }
+            if (multi) {
+                b.append(VENDOR_FACTORY);
+            }
+            b.append("    public static void main(String[] a) throws Exception {\n");
+            if (amountOnly) {
+                b.append("""
+                                List<Amount> rows = new ArrayList<>();
+                                Amount one = new Amount();
+                                one.setAmount(new BigDecimal("1500"));
+                                rows.add(one);
+                                rows.add(new Amount());
+                                Path file = AmountExcel.save(Files.createTempDirectory("amount"), rows);
+                                try (Workbook wb = WorkbookFactory.create(file.toFile())) {
+                                    Sheet sh = wb.getSheetAt(0);
+                                    eq("숫자 먼저", sh.getSheetName(), "시트 이름 공백 그대로");
+                                    eq(CellType.FORMULA, sh.getRow(3).getCell(0).getCellType(), "첫 컬럼이 숫자면 합계 라벨 없이 수식");
+                                    eq("SUM(A2:A3)", sh.getRow(3).getCell(0).getCellFormula(), "합계 수식");
+                                    eq(CellType.BLANK, sh.getRow(2).getCell(0).getCellType(), "null 은 빈 셀");
+                                }
+                            }
+                        }
+                        """);
+                return b.toString();
+            }
+            b.append(PART_ROWS);
+            if (multi) {
+                b.append("        List<Vendor> vendorList = List.of(vendor(\"V1001\", \"한빛정밀\", \"A\", \"1000000\"), vendor(\"V1002\", null, null, null));\n");
+            }
+            b.append("        ByteArrayOutputStream out = new ByteArrayOutputStream();\n");
+            b.append("        PartExcel.write(out, ").append(args).append(");\n");
+            if (csv) {
+                b.append("""
+                                String text = out.toString(StandardCharsets.UTF_8);
+                                is(text.startsWith("\\uFEFF차종,부품번호,부품명,수량"), "CSV BOM + 헤더: " + text.substring(0, 20));
+                                String[] lines = text.substring(1).split("\\r\\n");
+                                eq(5, lines.length, "CSV 줄 수");
+                                is(lines[1].startsWith("NX4,52910-P2000,프런트 범퍼 브래킷,120,350,3250.50,1350.25,0.125,2026-03-02,2026-03-02 09:30:00,Y,ACTIVE"), "CSV 값: " + lines[1]);
+                                is(lines[2].contains(",\\"'=HYPERLINK(\\"\\"x\\"\\")\\","), "수식 막기 + 따옴표: " + lines[2]);
+                                is(lines[3].contains(",\\"커버, 좌측\\","), "쉼표 감싸기: " + lines[3]);
+                                is(lines[4].startsWith(",91200-L1010,\\"메인 와이어링 \\"\\"A\\"\\"\\",,,,,,,,,"), "null 은 빈 값: " + lines[4]);
+                        """);
+            } else {
+                b.append("        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(out.toByteArray()))) {\n");
+                if (split) {
+                    b.append("""
+                                        eq(3, wb.getNumberOfSheets(), "차종마다 시트");
+                                        eq("NX4", wb.getSheetName(0), "첫 시트 이름");
+                                        eq("(없음)", wb.getSheetName(2), "빈 값 시트 이름");
+                                        eq(2, wb.getSheetAt(0).getLastRowNum() - %d + 1 - %d, "NX4 시트 행 수");
+                            """.formatted(hr, d.sumRow() ? 1 : 0));
+                } else {
+                    b.append("            eq(").append(multi ? 2 : 1).append(", wb.getNumberOfSheets(), \"시트 수\");\n");
+                    b.append("            eq(\"부품\", wb.getSheetName(0), \"시트 이름\");\n");
+                    b.append("            eq(").append(hr - 1 + 4 + (d.sumRow() ? 1 : 0)).append(", wb.getSheetAt(0).getLastRowNum(), \"마지막 행\");\n");
+                }
+                b.append("            Sheet sh = wb.getSheetAt(0);\n");
+                b.append("            eq(\"부품번호\", text(sh.getRow(").append(hr - 1).append(").getCell(1)), \"헤더\");\n");
+                if (twoRow) {
+                    b.append("            eq(\"금액\", text(sh.getRow(0).getCell(5)), \"두 줄 헤더 윗줄\");\n");
+                    b.append("            eq(\"단가\", text(sh.getRow(1).getCell(5)), \"두 줄 헤더 아랫줄\");\n");
+                    b.append("            is(merged(sh, 0, 0, 5, 6), \"윗줄 가로 병합\");\n");
+                    b.append("            is(merged(sh, 0, 1, 1, 1), \"묶음 없는 컬럼 세로 병합\");\n");
+                }
+                b.append("            Row r = sh.getRow(").append(hr).append(");\n");
+                b.append("""
+                                    eq("52910-P2000", text(r.getCell(1)), "문자열");
+                                    eq(120.0, r.getCell(3).getNumericCellValue(), "정수");
+                                    eq("#,##0", r.getCell(5).getCellStyle().getDataFormatString(), "금액 서식");
+                                    eq(3250.5, r.getCell(5).getNumericCellValue(), "금액 값");
+                                    eq("#,##0.00", r.getCell(6).getCellStyle().getDataFormatString(), "소수 서식");
+                                    eq("0.0%", r.getCell(7).getCellStyle().getDataFormatString(), "퍼센트 서식");
+                                    is(DateUtil.isCellDateFormatted(r.getCell(8)), "날짜 서식");
+                                    eq(LocalDate.of(2026, 3, 2), r.getCell(8).getLocalDateTimeCellValue().toLocalDate(), "날짜 값");
+                                    eq(LocalDateTime.of(2026, 3, 2, 9, 30), r.getCell(9).getLocalDateTimeCellValue(), "날짜시간 값");
+                        """);
+                if (!split) {
+                    b.append("            eq(CellType.BLANK, sh.getRow(").append(hr + 3).append(").getCell(3).getCellType(), \"null 은 빈 셀\");\n");
+                    b.append("            eq(\"=HYPERLINK(\\\"x\\\")\", sh.getRow(").append(hr + 1).append(").getCell(2).getStringCellValue(), \"문자열은 수식이 아님\");\n");
+                }
+                if (d.sumRow() && !split) {
+                    b.append("            Row sum = sh.getRow(").append(hr + 4).append(");\n");
+                    b.append("            eq(\"합계\", text(sum.getCell(0)), \"합계 라벨\");\n");
+                    b.append("            eq(\"SUM(D").append(hr + 1).append(":D").append(hr + 4).append(")\", sum.getCell(3).getCellFormula(), \"합계 수식\");\n");
+                    b.append("            wb.getCreationHelper().createFormulaEvaluator().evaluateAll();\n");
+                    b.append("            eq(240.0, sum.getCell(3).getNumericCellValue(), \"합계 값\");\n");
+                }
+                if (merge && !split) {
+                    b.append("            is(merged(sh, ").append(hr).append(", ").append(hr + 1).append(", 0, 0), \"같은 값 세로 병합\");\n");
+                    b.append("            is(!merged(sh, ").append(hr + 1).append(", ").append(hr + 2).append(", 0, 0), \"다른 값은 병합 안 함\");\n");
+                }
+                if (d.freeze()) {
+                    b.append("            is(sh.getPaneInformation() != null && sh.getPaneInformation().isFreezePane(), \"틀 고정\");\n");
+                    b.append("            eq((short) ").append(hr).append(", sh.getPaneInformation().getHorizontalSplitPosition(), \"틀 고정 행\");\n");
+                }
+                if (d.width() == Width.CHARS) {
+                    b.append("            is(sh.getColumnWidth(2) >= 18 * 256 && sh.getColumnWidth(2) <= 62 * 256, \"문자 수 너비: \" + sh.getColumnWidth(2));\n");
+                }
+                if (d.headerStyle()) {
+                    b.append("            eq(BorderStyle.THIN, r.getCell(1).getCellStyle().getBorderTop(), \"테두리\");\n");
+                    b.append("            eq(FillPatternType.SOLID_FOREGROUND, sh.getRow(").append(hr - 1).append(").getCell(1).getCellStyle().getFillPattern(), \"헤더 배경\");\n");
+                }
+                if (multi) {
+                    b.append("            Sheet v = wb.getSheet(\"협력사\");\n");
+                    b.append("            eq(\"협력사코드\", text(v.getRow(0).getCell(0)), \"둘째 시트 헤더\");\n");
+                    b.append("            eq(\"V1002\", text(v.getRow(2).getCell(0)), \"둘째 시트 값\");\n");
+                    b.append("            eq(CellType.BLANK, v.getRow(2).getCell(1).getCellType(), \"둘째 시트 null\");\n");
+                }
+                b.append("        }\n");
+            }
+            // 진입점 · 컨트롤러(빈 목록)
+            String type = csv ? "text/csv; charset=UTF-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            String name = d.fileName().strip() + (csv ? ".csv" : ".xlsx");
+            switch (d.output()) {
+                case RESPONSE -> {
+                    b.append("        MockHttpServletResponse response = new MockHttpServletResponse();\n");
+                    b.append("        PartExcel.download(response, ").append(args).append(");\n");
+                    b.append("        eq(\"").append(type).append("\", response.getContentType(), \"응답 타입\");\n");
+                    b.append("        is(response.getHeader(\"Content-Disposition\").startsWith(\"attachment; filename*=UTF-8''\")"
+                            + " && java.net.URLDecoder.decode(response.getHeader(\"Content-Disposition\").substring(29), StandardCharsets.UTF_8).equals(\"")
+                            .append(name).append("\"), \"한글 파일 이름: \" + response.getHeader(\"Content-Disposition\"));\n");
+                    b.append("        is(response.getContentAsByteArray().length > 0, \"응답 본문\");\n");
+                    b.append("        MockHttpServletResponse empty = new MockHttpServletResponse();\n");
+                    b.append("        new PartExcelController(new PartService()).download(empty);\n");
+                    b.append("        is(empty.getContentAsByteArray().length > 0, \"빈 목록도 파일\");\n");
+                    if (!csv) {
+                        b.append("        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(empty.getContentAsByteArray()))) {\n");
+                        b.append("            eq(").append(hr - 1).append(", wb.getSheetAt(0).getLastRowNum(), \"빈 목록은 헤더만(합계 없음)\");\n");
+                        b.append("        }\n");
+                    }
+                }
+                case RESPONSE_ENTITY -> {
+                    b.append("        ResponseEntity<byte[]> entity = PartExcel.download(").append(args).append(");\n");
+                    b.append("        eq(\"").append(name).append("\", entity.getHeaders().getContentDisposition().getFilename(), \"파일 이름\");\n");
+                    b.append("        is(entity.getBody().length > 0, \"본문\");\n");
+                    b.append("        is(new PartExcelController(new PartService()).download().getBody().length > 0, \"빈 목록도 파일\");\n");
+                }
+                case FILE -> {
+                    b.append("        Path folder = Files.createTempDirectory(\"excel\").resolve(\"sub\");\n");
+                    b.append("        Path saved = PartExcel.save(folder, ").append(args).append(");\n");
+                    b.append("        eq(\"").append(name).append("\", saved.getFileName().toString(), \"저장 파일 이름\");\n");
+                    b.append("        is(Files.size(saved) > 0, \"저장 파일\");\n");
+                    b.append("        eq(\"").append(name).append("\", new PartExcelController(new PartService(), folder).export(), \"컨트롤러 저장\");\n");
+                }
+            }
+            b.append("    }\n}\n");
+            return b.toString();
+        }
+
+        static String upload(Spec s) {
+            Upload u = s.up();
+            boolean multi = s.sheets().size() > 1;
+            int head = u.headerRow() - 1;
+            String codes = multi ? "Set.of(\"ACTIVE\", \"STOP\"), Set.of(\"A\", \"B\")" : "Set.of(\"ACTIVE\", \"STOP\")";
+            StringBuilder b = new StringBuilder(IMPORTS);
+            b.append("public class Run {\n");
+            b.append("""
+                        static final int HEAD = %d;
+
+                        static Row row(Sheet sh, int r, Object... values) {
+                            Row row = sh.createRow(r);
+                            for (int c = 0; c < values.length; c++) {
+                                Object v = values[c];
+                                if (v == null) {
+                                    continue;
+                                }
+                                Cell cell = row.createCell(c);
+                                if (v instanceof Number n) {
+                                    cell.setCellValue(n.doubleValue());
+                                } else if (v instanceof LocalDate d) {
+                                    cell.setCellValue(d);
+                                    CellStyle st = sh.getWorkbook().createCellStyle();
+                                    st.setDataFormat(sh.getWorkbook().createDataFormat().getFormat("yyyy-mm-dd"));
+                                    cell.setCellStyle(st);
+                                } else if (v instanceof LocalDateTime d) {
+                                    cell.setCellValue(d);
+                                    CellStyle st = sh.getWorkbook().createCellStyle();
+                                    st.setDataFormat(sh.getWorkbook().createDataFormat().getFormat("yyyy-mm-dd hh:mm"));
+                                    cell.setCellStyle(st);
+                                } else if (v instanceof String t && t.startsWith("=")) {
+                                    cell.setCellFormula(t.substring(1));
+                                } else {
+                                    cell.setCellValue(v.toString());
+                                }
+                            }
+                            return row;
+                        }
+
+                        static String[] PART = {"차종", "부품번호", "부품명", "수량", "중량(g)", "단가", "환율", "손실률", "납기일", "등록일시", "사용여부", "상태"};
+                        static String[] VENDOR = {"협력사코드", "협력사명", "등급", "거래금액"};
+
+                        static void parts(Workbook wb, String name, String firstHeader) {
+                            Sheet sh = wb.createSheet(name);
+                            if (HEAD > 0) {
+                                row(sh, 0, "부품 업로드 양식");
+                            }
+                            Object[] header = PART.clone();
+                            header[0] = firstHeader;
+                            row(sh, HEAD, header);
+                            row(sh, HEAD + 1, "NX4", "52910-P2000", "프런트 범퍼 브래킷", 120, 350, 3250.5, 1350.25, 0.125,
+                                    LocalDate.of(2026, 3, 2), LocalDateTime.of(2026, 3, 2, 9, 30), "y", "ACTIVE");
+                            row(sh, HEAD + 2, "CN7", "86511-N9000", "커버", "1,234", "2,100", "=1000*2", "1.5", "12.5%%",
+                                    "2026.01.05", "2026-01-05 13:30", "N", "STOP");
+                            sh.createRow(HEAD + 3);
+                            row(sh, HEAD + 4, "NX4", " ", "가나다라마바사아자차카", "abc", 1.5, null, null, null, "2026-13-40", null, "X", "NOPE");
+                            row(sh, HEAD + 5, null, "52910-P2000", "중복 부품", null, null, null, null, null, null, null, "Y", null);
+                        }
+
+                        static void vendors(Workbook wb) {
+                            Sheet sh = wb.createSheet("협력사");
+                            if (HEAD > 0) {
+                                row(sh, 0, "협력사 업로드 양식");
+                            }
+                            row(sh, HEAD, (Object[]) VENDOR);
+                            row(sh, HEAD + 1, "V1001", "한빛정밀", "A", 1000);
+                            row(sh, HEAD + 2, "V1001", "중복", "A", null);
+                            row(sh, HEAD + 3, "V1002", null, "Z", "x");
+                        }
+
+                        static MockMultipartFile file(String name, Workbook wb) throws Exception {
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            wb.write(out);
+                            return new MockMultipartFile("file", name, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", out.toByteArray());
+                        }
+
+                        static boolean has(List<PartUpload.UploadError> errors, String ref, String text) {
+                            for (PartUpload.UploadError e : errors) {
+                                if (e.cellRef().equals(ref) && e.message().contains(text)) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        }
+
+                        public static void main(String[] a) throws Exception {
+                            MockMultipartFile ok;
+                            try (Workbook wb = new XSSFWorkbook()) {
+                                parts(wb, "부품", "차종");
+                    """.formatted(head));
+            if (multi) {
+                b.append("            vendors(wb);\n");
+            }
+            b.append("            ok = file(\"부품.xlsx\", wb);\n");
+            b.append("        }\n");
+            b.append("        PartUpload.UploadResult result = PartUpload.read(ok, ").append(codes).append(");\n");
+            b.append("        List<PartUpload.UploadError> errors = result.getErrorList();\n");
+            String valid = multi ? "getPartList" : "getValidList";
+            // 파트 시트 행: HEAD+1 · HEAD+2 정상, HEAD+3 빈 행, HEAD+4 에러 7건, HEAD+5 중복 1건
+            int r3 = head + 5;
+            int vendorErrors = multi ? 4 : 0;
+            if (u.maxRows() == 3) {
+                b.append("        eq(2, result.").append(valid).append("().size(), \"정상 행\");\n");
+                b.append("        eq(3, result.getTotalCount(), \"최대 행에서 멈춘 전체 건수\");\n");
+                b.append("        eq(4, errors.size(), \"빈 행 필수 3건 + 최대 행 1건: \" + errors);\n");
+                b.append("        is(errors.get(3).message().contains(\"3행까지\"), \"최대 행 에러\");\n");
+            } else if (u.maxErrors() == 2) {
+                b.append("        eq(2, result.").append(valid).append("().size(), \"정상 행\");\n");
+                b.append("        eq(8, errors.size(), \"에러 7건 + 멈춤 1건: \" + errors);\n");
+                b.append("        is(errors.get(7).message().contains(\"2건을 넘어\"), \"최대 에러 멈춤\");\n");
+            } else {
+                int partErrors = 8 + (u.skipBlank() ? 0 : 3);
+                b.append("        eq(2, result.").append(valid).append("().size(), \"정상 행: \" + errors);\n");
+                b.append("        eq(").append(partErrors + vendorErrors).append(", errors.size(), \"에러 건수: \" + errors);\n");
+                b.append("        eq(").append(4 + (u.skipBlank() ? 0 : 1) + (multi ? 3 : 0)).append(", result.getTotalCount(), \"전체 건수\");\n");
+                b.append("        is(has(errors, \"B").append(r3).append("\", \"필수\"), \"필수 셀 주소\");\n");
+                b.append("        is(has(errors, \"C").append(r3).append("\", \"30바이트\"), \"바이트 길이\");\n");
+                b.append("        is(has(errors, \"D").append(r3).append("\", \"숫자가 아닙니다\"), \"숫자\");\n");
+                b.append("        is(has(errors, \"E").append(r3).append("\", \"정수만\"), \"정수\");\n");
+                b.append("        is(has(errors, \"I").append(r3).append("\", \"날짜 형식\"), \"날짜\");\n");
+                b.append("        is(has(errors, \"K").append(r3).append("\", \"Y 또는 N\"), \"Y/N\");\n");
+                b.append("        is(has(errors, \"L").append(r3).append("\", \"코드 값\"), \"코드\");\n");
+                b.append("        is(has(errors, \"B").append(r3 + 1).append("\", \"처음 ").append(head + 2).append("행\"), \"중복\");\n");
+                b.append("        eq(").append(r3).append(", errors.get(").append(u.skipBlank() ? 0 : 3).append(").rowNum(), \"엑셀 행 번호\");\n");
+                if (multi) {
+                    b.append("        eq(1, result.getVendorList().size(), \"협력사 정상\");\n");
+                    b.append("        is(has(errors, \"A").append(head + 3).append("\", \"중복\") && has(errors, \"B").append(head + 4)
+                            .append("\", \"필수\") && has(errors, \"C").append(head + 4).append("\", \"코드\") && has(errors, \"D").append(head + 4)
+                            .append("\", \"숫자\"), \"협력사 에러\");\n");
+                    b.append("        eq(\"협력사\", errors.get(errors.size() - 1).sheetName(), \"시트 이름\");\n");
+                }
+            }
+            b.append("""
+                            Part first = result.%s().get(0);
+                            eq("Y", first.getUseYn(), "Y/N 대문자로");
+                            eq(LocalDate.of(2026, 3, 2), first.getDueDate(), "날짜 셀");
+                            eq(LocalDateTime.of(2026, 3, 2, 9, 30), first.getRegDt(), "날짜시간 셀");
+                            eq(0, new BigDecimal("0.125").compareTo(first.getLossRate()), "퍼센트 셀");
+                            Part second = result.%s().get(1);
+                            eq(1234, second.getQty(), "쉼표 정수");
+                            eq(2100L, second.getWeight(), "쉼표 Long");
+                            eq(0, new BigDecimal("2000").compareTo(second.getUnitPrice()), "수식 결과");
+                            eq(0, new BigDecimal("0.125").compareTo(second.getLossRate()), "퍼센트 문자열");
+                            eq(LocalDate.of(2026, 1, 5), second.getDueDate(), "날짜 문자열");
+                            eq(LocalDateTime.of(2026, 1, 5, 13, 30), second.getRegDt(), "날짜시간 문자열");
+                    """.formatted(valid, valid));
+            // 파일 확인
+            b.append("        eq(1, PartUpload.read(new MockMultipartFile(\"file\", \"부품.txt\", \"text/plain\", new byte[]{1}), ").append(codes)
+                    .append(").getErrorList().size(), \"확장자\");\n");
+            b.append("        is(PartUpload.read(new MockMultipartFile(\"file\", \"부품.xlsx\", \"x\", \"hello\".getBytes()), ").append(codes)
+                    .append(").getErrorList().get(0).message().contains(\"엑셀 파일이 아니거나\"), \"엑셀 아닌 파일\");\n");
+            if (u.maxFileMb() > 0) {
+                b.append("        is(PartUpload.read(new MockMultipartFile(\"file\", \"부품.xlsx\", \"x\", new byte[").append(u.maxFileMb())
+                        .append(" * 1024 * 1024 + 1]), ").append(codes).append(").getErrorList().get(0).message().contains(\"MB\"), \"파일 크기\");\n");
+            }
+            if (u.headerCheck()) {
+                b.append("        try (Workbook wb = new XSSFWorkbook()) {\n");
+                b.append("            parts(wb, \"부품\", \"차 종\");\n");
+                if (multi) {
+                    b.append("            vendors(wb);\n");
+                }
+                b.append("            PartUpload.UploadResult bad = PartUpload.read(file(\"부품.xlsx\", wb), ").append(codes).append(");\n");
+                b.append("            eq(0, bad.").append(valid).append("().size(), \"헤더가 다르면 읽지 않음\");\n");
+                b.append("            is(bad.getErrorList().get(0).message().contains(\"헤더가 양식과\"), \"헤더 에러\");\n");
+                b.append("            eq(\"A").append(head + 1).append("\", bad.getErrorList().get(0).cellRef(), \"헤더 셀\");\n");
+                b.append("        }\n");
+            }
+            if (multi) {
+                b.append("        try (Workbook wb = new XSSFWorkbook()) {\n");
+                b.append("            parts(wb, \"부품\", \"차종\");\n");
+                b.append("            PartUpload.UploadResult noVendor = PartUpload.read(file(\"부품.xlsx\", wb), ").append(codes).append(");\n");
+                b.append("            is(noVendor.getErrorList().get(noVendor.getErrorList().size() - 1).message().contains(\"「협력사」 시트가 없습니다\"), \"없는 시트\");\n");
+                b.append("        }\n");
+            }
+            // 컨트롤러
+            switch (u.result()) {
+                case ERRORS_ONLY -> {
+                    b.append("        PartService service = new PartService();\n");
+                    b.append("        ResponseEntity<List<PartUpload.UploadError>> resp = new PartUploadController(service).upload(ok);\n");
+                    b.append("        eq(400, resp.getStatusCode().value(), \"에러 있으면 400\");\n");
+                    b.append("        eq(0, service.saved, \"저장 안 함\");\n");
+                }
+                case SPLIT -> {
+                    b.append("        PartService service = new PartService();\n");
+                    b.append("        eq(result.getErrorList().size(), new PartUploadController(service).check(ok).getErrorList().size(), \"확인은 저장 안 하고 돌려줌\");\n");
+                    b.append("        eq(0, service.saved, \"확인은 저장 안 함\");\n");
+                }
+                case PARTIAL -> {
+                    b.append("        PartService service = new PartService();\n");
+                    b.append("        new PartUploadController(service).upload(ok);\n");
+                    b.append("        eq(").append(multi ? 3 : 2).append(", service.saved, \"정상 행만 저장\");\n");
+                }
+                case MARKED_FILE -> {
+                    b.append("        ByteArrayOutputStream marked = new ByteArrayOutputStream();\n");
+                    b.append("        PartUpload.writeMarked(ok, errors, marked);\n");
+                    b.append("        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(marked.toByteArray()))) {\n");
+                    b.append("            Sheet sh = wb.getSheet(\"부품\");\n");
+                    b.append("            Cell bad = sh.getRow(").append(r3 - 1).append(").getCell(2);\n");
+                    b.append("            eq(IndexedColors.ROSE.getIndex(), bad.getCellStyle().getFillForegroundColor(), \"에러 셀 배경\");\n");
+                    b.append("            is(bad.getCellComment() != null && bad.getCellComment().getString().getString().contains(\"바이트\"), \"에러 메모\");\n");
+                    b.append("            eq(\"에러 내용\", sh.getRow(HEAD).getCell(12).getStringCellValue(), \"에러 내용 헤더\");\n");
+                    b.append("            is(sh.getRow(").append(r3 - 1).append(").getCell(12).getStringCellValue().contains(\"부품번호: 필수 값입니다.\"), \"행 에러 내용\");\n");
+                    b.append("            eq(\"52910-P2000\", sh.getRow(HEAD + 1).getCell(1).getStringCellValue(), \"원래 값 그대로\");\n");
+                    b.append("        }\n");
+                    b.append("        MockHttpServletResponse resp = new MockHttpServletResponse();\n");
+                    b.append("        PartService service = new PartService();\n");
+                    b.append("        new PartUploadController(service).upload(ok, resp);\n");
+                    b.append("        is(resp.getContentAsByteArray().length > 0 && service.saved == 0, \"에러 파일 내려주고 저장 안 함\");\n");
+                }
+            }
+            b.append("    }\n}\n");
+            return b.toString();
+        }
+    }
+}
