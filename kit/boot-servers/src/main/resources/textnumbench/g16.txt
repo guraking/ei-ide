@@ -1,0 +1,318 @@
+## char ↔ 문자 코드
+### char → int 문자 코드 'A' ↔ 65
+> char 를 int 로 넣으면 유니코드 번호가 나옵니다. 'A' 는 65, 'a' 는 97, '0' 은 48, '가' 는 44032 입니다.
+@입력 char c
+@결과 code, hex
+--- 코드
+int code = c;
+String hex = String.format("U+%04X", (int) c);
+--- 값
+A
+a
+0
+가
+" "
+
+### int → char 문자 코드에서 문자
+> (char) 로 번호를 문자로 바꿉니다. 65 는 'A', 44032 는 '가' 입니다.
+@입력 int code
+--- 코드
+char result = (char) code;
+--- 값
+65
+97
+48
+44032
+12354
+
+### (char)(c + 1) 다음 문자
+> char 에 1 을 더하면 int 가 되니 (char) 로 다시 바꿉니다. 'Z' 다음은 '[' 이고, '가' 다음은 '각' 입니다.
+@입력 char c
+@결과 next, asInt
+--- 코드
+char next = (char) (c + 1);
+int asInt = c + 1;
+--- 값
+A
+Z
+a
+9
+가
+
+### 숫자 문자 → int c - '0' · getNumericValue
+> c - '0' 은 '0'~'9' 에서만 맞습니다. 'a' 는 49 같은 엉뚱한 값이 나옵니다. Character.getNumericValue 는 'a' 를 10 으로 보고(36진수), 숫자가 아닌 문자는 -1 입니다. 전각 '７' 은 getNumericValue · digit 가 7 이지만 c - '0' 은 65255 입니다.
+@입력 char c
+@결과 minusZero, numeric, digit
+--- 코드
+int minusZero = c - '0';
+int numeric = Character.getNumericValue(c);
+int digit = Character.digit(c, 10);
+--- 값
+7
+0
+a
+Z
+７
+-
+가
+
+### 문자 하나 문자열 → char 길이 확인
+> charAt(0) 은 빈 문자열에서 StringIndexOutOfBoundsException 입니다. 길이가 1 인지 먼저 봅니다.
+@입력 String v
+--- 코드
+if (v == null || v.length() != 1) {
+    throw new IllegalArgumentException("문자 하나여야 합니다: " + v);
+}
+char result = v.charAt(0);
+--- 값
+A
+가
+""
+AB
+" "
+null
+
+### char → 문자열 Character.toString · String.valueOf
+> char 를 문자열로 바꾸는 세 방법입니다. 결과는 같습니다. char + char 는 문자열이 아니라 int 합이 되는 함정이 있습니다.
+@입력 char c
+@결과 byToString, byValueOf, plusChar
+--- 코드
+String byToString = Character.toString(c);
+String byValueOf = String.valueOf(c);
+int plusChar = c + 'A';
+--- 값
+A
+가
+7
+
+### 문자열 → char[] · char[] → 문자열
+> toCharArray 로 나누고 new String(char[]) 로 다시 붙입니다. 배열 순서를 뒤집은 값도 만듭니다.
+@입력 String v
+@결과 chars, reversed
+--- 코드
+char[] chars = v.toCharArray();
+char[] copy = chars.clone();
+for (int i = 0, j = copy.length - 1; i < j; i++, j--) {
+    char t = copy[i];
+    copy[i] = copy[j];
+    copy[j] = t;
+}
+String reversed = new String(copy);
+--- 값
+abc
+한글
+""
+"a b"
+
+### Character.isDigit · isLetter · isUpperCase 판별
+> 문자 하나가 숫자 · 문자 · 대문자 · 공백인지 봅니다. isLetter 는 한글 '가' 도 true 이고, isDigit 는 전각 '７' 도 true 입니다. 영문 숫자만 받으려면 '0'~'9' 범위로 봅니다.
+@입력 char c
+@결과 digit, letter, upper, space, asciiDigit
+--- 코드
+boolean digit = Character.isDigit(c);
+boolean letter = Character.isLetter(c);
+boolean upper = Character.isUpperCase(c);
+boolean space = Character.isWhitespace(c);
+boolean asciiDigit = c >= '0' && c <= '9';
+--- 값
+A
+a
+7
+７
+가
+" "
+_
+
+### 'a' → 'A' toUpperCase 와 (char)(c - 32) 차이
+> Character.toUpperCase 는 영문이 아닌 문자는 그대로 둡니다. c - 32 는 소문자에서만 맞고 'A' 는 '!', '가' 는 'ꯠ', '1' 은 보이지 않는 제어 문자가 됩니다.
+@입력 char c
+@결과 upper, lower, minus32
+--- 코드
+char upper = Character.toUpperCase(c);
+char lower = Character.toLowerCase(c);
+char minus32 = (char) (c - 32);
+--- 값
+a
+z
+A
+1
+가
+
+### 알파벳 순번 c - 'A' + 1
+> 'A' 는 1, 'Z' 는 26 입니다. 소문자는 toUpperCase 로 맞춥니다. 영문이 아닌 '1' 은 -15, '가' 는 43968 이 나오니 1~26 안인지 꼭 봅니다.
+@입력 char c
+@결과 order, valid
+--- 코드
+int order = Character.toUpperCase(c) - 'A' + 1;
+boolean valid = order >= 1 && order <= 26;
+--- 값
+A
+Z
+c
+1
+가
+
+### 순번 → 엑셀 열 이름 (1 → A, 27 → AA)
+> 26 진수와 비슷하지만 0 이 없어 rest - 1 로 1 을 빼고 나눕니다. 26 은 Z, 27 은 AA, 702 는 ZZ, 16384 는 XFD 입니다. 0 이하는 예외입니다.
+@입력 int n
+--- 코드
+if (n < 1) {
+    throw new IllegalArgumentException("1 이상이어야 합니다: " + n);
+}
+StringBuilder sb = new StringBuilder();
+for (int rest = n; rest > 0; rest = (rest - 1) / 26) {
+    sb.insert(0, (char) ('A' + (rest - 1) % 26));
+}
+String result = sb.toString();
+--- 값
+1
+26
+27
+52
+702
+703
+16384
+0
+
+### 엑셀 열 이름 → 순번 (AA → 27)
+> 앞에서부터 n * 26 + 순번으로 쌓습니다. 소문자도 받고, 영문이 아닌 문자가 있으면 예외입니다.
+@입력 String col
+--- 코드
+int result = 0;
+for (char c : col.trim().toUpperCase(Locale.ROOT).toCharArray()) {
+    if (c < 'A' || c > 'Z') {
+        throw new IllegalArgumentException("영문 열 이름이 아닙니다: " + col);
+    }
+    result = result * 26 + (c - 'A' + 1);
+}
+--- 값
+A
+Z
+AA
+az
+ZZ
+XFD
+A1
+""
+
+### 'a' + 'b' 는 195 (int), "" + 'a' + 'b' 는 "ab"
+> char 끼리 + 하면 문자 코드 합 int 입니다. 문자열을 앞에 두어야 "ab" 로 붙습니다. a + b + "" 는 먼저 더해져 "195" 가 됩니다.
+@입력 char a, char b
+@결과 sum, joined, wrongOrder
+--- 코드
+int sum = a + b;
+String joined = "" + a + b;
+String wrongOrder = a + b + "";
+--- 값
+a | b
+1 | 2
+가 | 나
+
+### Character.digit(c, 16) 16진수 문자 → 숫자
+> 16진수 문자 '0'~'9' · 'a'~'f' · 'A'~'F' 를 0~15 로 바꿉니다. 'g' 처럼 진수에 없는 문자는 예외 없이 -1 입니다. 2진수로 보면 '2' 는 -1 입니다.
+@입력 char c
+@결과 hex, binary
+--- 코드
+int hex = Character.digit(c, 16);
+int binary = Character.digit(c, 2);
+--- 값
+0
+1
+9
+a
+F
+g
+2
+
+### 숫자 문자 개수 isDigit vs '0'~'9'
+> 문자열 안의 숫자 문자를 셉니다. Character.isDigit 는 전각 '１' 도 세고, '0'~'9' 범위는 영문 숫자만 셉니다.
+@입력 String v
+@결과 byRange, byIsDigit
+--- 코드
+int byRange = 0;
+int byIsDigit = 0;
+for (char c : v.toCharArray()) {
+    if (c >= '0' && c <= '9') {
+        byRange++;
+    }
+    if (Character.isDigit(c)) {
+        byIsDigit++;
+    }
+}
+--- 값
+abc123
+010-1234-5678
+１２3
+""
+가나다
+
+### 애너그램 확인 char 배열 정렬 후 비교
+> 두 문자열의 char 배열을 정렬해 같으면 같은 문자로 이루어진 것입니다. 대소문자가 다르면 다른 문자로 봅니다.
+@입력 String a, String b
+@결과 same, sortedA, sortedB
+--- 코드
+char[] ca = a.toCharArray();
+char[] cb = b.toCharArray();
+Arrays.sort(ca);
+Arrays.sort(cb);
+boolean same = Arrays.equals(ca, cb);
+String sortedA = new String(ca);
+String sortedB = new String(cb);
+--- 값
+listen | silent
+Listen | silent
+가나다 | 다가나
+abc | abcc
+"" | ""
+
+### ASCII 문자만인지 c < 128
+> 문자 코드가 128 보다 작으면 ASCII 입니다. 영문 전용 칼럼 · 파일 이름을 검사할 때 씁니다. 처음 나온 ASCII 아닌 문자 위치도 찾습니다(없으면 -1).
+@입력 String v
+@결과 allAscii, firstNonAscii
+--- 코드
+boolean allAscii = true;
+int firstNonAscii = -1;
+for (int i = 0; i < v.length(); i++) {
+    if (v.charAt(i) >= 128) {
+        allAscii = false;
+        firstNonAscii = i;
+        break;
+    }
+}
+--- 값
+abc
+"a b\t"
+café
+file한글.txt
+""
+
+### isWhitespace vs isSpaceChar (NBSP · 전각 공백)
+> 코드 160(NBSP)은 isWhitespace 가 false 라 trim · strip 으로 안 지워집니다. 12288(전각 공백)은 둘 다 true, 탭(9)은 isSpaceChar 가 false 입니다.
+@입력 int code
+@결과 c, whitespace, spaceChar
+--- 코드
+char c = (char) code;
+boolean whitespace = Character.isWhitespace(c);
+boolean spaceChar = Character.isSpaceChar(c);
+--- 값
+32
+9
+160
+12288
+65
+
+### 대소문자 뒤집기 (한 문자씩)
+> 대문자는 소문자로, 소문자는 대문자로 바꿉니다. 한글 · 숫자는 그대로 둡니다.
+@입력 String v
+--- 코드
+char[] chars = v.toCharArray();
+for (int i = 0; i < chars.length; i++) {
+    char c = chars[i];
+    chars[i] = Character.isUpperCase(c) ? Character.toLowerCase(c) : Character.toUpperCase(c);
+}
+String result = new String(chars);
+--- 값
+Hello World
+userID
+한글abc
+""
