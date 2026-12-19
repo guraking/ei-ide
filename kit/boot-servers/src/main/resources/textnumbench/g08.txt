@@ -1,0 +1,371 @@
+## 마스킹
+### 이름 가운데 * (charAt + repeat)
+> 첫 자와 끝 자만 남기고 가운데를 * 로 바꿉니다. 홍길동 → 홍*동, 남궁민수 → 남**수, 두 자 이름 홍길 → 홍*, 한 자 이름은 그대로 둡니다. null · 빈 값 · 공백은 그대로 리턴해 예외가 나지 않습니다.
+@입력 String userName
+--- 코드
+String result = userName;
+if (userName != null && !userName.isBlank()) {
+    String n = userName.trim();
+    if (n.length() == 2) {
+        result = n.charAt(0) + "*";
+    } else if (n.length() > 2) {
+        result = n.charAt(0) + "*".repeat(n.length() - 2) + n.charAt(n.length() - 1);
+    } else {
+        result = n;
+    }
+}
+--- 값
+홍길동
+홍길
+남궁민수
+이
+"  김철수 "
+Alice
+""
+"   "
+null
+### 성만 남기기 (복성 남궁 · 제갈 · 선우)
+> 성만 남기고 이름은 모두 * 로 바꿉니다. 두 자 성(남궁 · 제갈 · 선우 · 황보 · 독고)은 두 자를 남겨 남궁민수 → 남궁** 가 됩니다. 남궁 한 자 이름 남궁민 → 남궁* 입니다.
+@입력 String userName
+--- 코드
+String result = userName;
+if (userName != null && !userName.isBlank()) {
+    String n = userName.trim();
+    int keep = n.length() > 2 && List.of("남궁", "제갈", "선우", "황보", "독고").contains(n.substring(0, 2)) ? 2 : 1;
+    result = n.length() <= 1 ? n : n.substring(0, keep) + "*".repeat(n.length() - keep);
+}
+--- 값
+홍길동
+홍길
+남궁민수
+남궁민
+제갈공명
+이
+""
+null
+### 영문 이름 단어마다 첫 문자만 (split)
+> 공백으로 나눈 단어마다 첫 문자만 남깁니다. John Smith → J*** S****. 공백이 두 칸 이상이어도 \s+ 로 나눠 빈 단어가 생기지 않습니다.
+@입력 String userName
+--- 코드
+String result = userName;
+if (userName != null && !userName.isBlank()) {
+    StringBuilder sb = new StringBuilder();
+    for (String w : userName.trim().split("\\s+")) {
+        if (sb.length() > 0) {
+            sb.append(' ');
+        }
+        sb.append(w.charAt(0)).append("*".repeat(w.length() - 1));
+    }
+    result = sb.toString();
+}
+--- 값
+John Smith
+"Mary  Jane   Watson"
+" Kim "
+A
+""
+null
+### 이모지 섞인 이름 (codePoints)
+> substring 은 char 단위라 이모지 같은 서로게이트 문자를 반으로 자르면 깨진 문자(?)가 나옵니다. codePoints 로 나누면 홍😀동 → 홍*동 처럼 문자 하나씩 셉니다. char 기준 byChar 는 홍😀동 → 홍**동(이모지를 두 자로 셈), 😀길😀 → ?***? 처럼 깨집니다. null 은 NullPointerException 입니다.
+@입력 String userName
+@결과 byChar, byCodePoint
+--- 코드
+String byChar = userName.length() < 3 ? userName : userName.charAt(0) + "*".repeat(userName.length() - 2) + userName.charAt(userName.length() - 1);
+int[] cp = userName.codePoints().toArray();
+String byCodePoint = cp.length < 3 ? userName : new String(cp, 0, 1) + "*".repeat(cp.length - 2) + new String(cp, cp.length - 1, 1);
+--- 값
+홍길동
+홍😀동
+😀길😀
+ab
+null
+### 휴대폰 가운데 **** (replaceAll 그룹)
+> 010-1234-5678 → 010-****-5678. 가운데가 세 자리인 011-123-4567 도 011-****-4567 처럼 **** 네 자로 바뀝니다. 형식이 다르면(하이픈 없음 · 앞뒤 공백) 그대로 남으니 먼저 정리합니다.
+@입력 String phone
+--- 코드
+String result = phone == null ? null : phone.replaceAll("^(\\d{3})-(\\d{3,4})-(\\d{4})$", "$1-****-$3");
+--- 값
+010-1234-5678
+011-123-4567
+01012345678
+" 010-1234-5678 "
+010-12-5678
+""
+null
+### 휴대폰 하이픈 없는 값 (\D 지우고 다시 맞춤)
+> 숫자만 남긴 뒤 3 · 3~4 · 4 자리로 나눠 가운데를 가립니다. 01012345678 · "010 1234 5678" · "010.1234.5678" 모두 010-****-5678 이 됩니다. 자리 수가 안 맞으면 숫자만 남은 값이 그대로 나옵니다.
+@입력 String phone
+--- 코드
+String result = phone == null ? null : phone.replaceAll("\\D", "").replaceAll("^(01\\d)(\\d{3,4})(\\d{4})$", "$1-****-$3");
+--- 값
+01012345678
+0111234567
+"010 1234 5678"
+010.1234.5678
++82-10-1234-5678
+123
+""
+null
+### 전화 가운데 자리 수 그대로 (split("-"))
+> 일반 전화는 지역번호 길이가 달라 정규식보다 split 이 쉽습니다. 02-123-4567 → 02-***-4567, 031-1234-5678 → 031-****-5678 처럼 가운데 자리 수를 그대로 둡니다. 하이픈이 둘이 아니면 그대로 리턴합니다.
+@입력 String phone
+--- 코드
+String result = phone;
+if (phone != null) {
+    String[] p = phone.trim().split("-");
+    if (p.length == 3) {
+        result = p[0] + "-" + "*".repeat(p[1].length()) + "-" + p[2];
+    }
+}
+--- 값
+02-123-4567
+031-1234-5678
+1588-1234
+010-1234-5678
+0212345678
+""
+null
+### 이메일 아이디 앞 2자만 (indexOf("@"))
+> 아이디 앞 2자만 남기고 가립니다. user@example.com → us**@example.com. 아이디가 2자 이하면 1자만 남겨 ab@ → a*@ 가 됩니다. @ 가 없으면 형식이 틀린 값이라 모두 * 로 바꿉니다.
+@입력 String email
+--- 코드
+String result = email;
+if (email != null && !email.isEmpty()) {
+    int at = email.indexOf('@');
+    if (at < 0) {
+        result = "*".repeat(email.length());
+    } else {
+        int keep = at <= 2 ? Math.min(1, at) : 2;
+        result = email.substring(0, keep) + "*".repeat(at - keep) + email.substring(at);
+    }
+}
+--- 값
+user@example.com
+ab@example.com
+a@example.com
+@example.com
+userexample.com
+first.last+tag@example.co.kr
+""
+null
+### 이메일 한 줄 정규식 (lookbehind)
+> (?<=^[^@]{2,64}) 로 앞 2자 뒤부터 @ 앞까지를 가립니다. user@example.com → us**@example.com. 아이디가 2자 이하인 a@example.com · ab@example.com 은 하나도 안 가려지는 함정이 있습니다. @ 가 없는 값도 그대로 남습니다.
+@입력 String email
+--- 코드
+String result = email == null ? null : email.replaceAll("(?<=^[^@]{2,64})[^@](?=[^@]*@)", "*");
+--- 값
+user@example.com
+abc@example.com
+ab@example.com
+a@example.com
+userexample.com
+null
+### 카드번호 앞 6 뒤 4 (숫자만 다시 4자리씩)
+> 숫자만 남겨 앞 6자리와 뒤 4자리만 두고 4자리마다 하이픈을 다시 넣습니다. 1234-5678-9012-3456 → 1234-56**-****-3456. 10자리가 안 되면 모두 가립니다. 15자리는 4자리씩 다시 끊겨 1234-56**-***2-345 처럼 모양이 바뀌니 아래 「하이픈 위치 그대로」를 씁니다.
+@입력 String cardNo
+--- 코드
+String result = cardNo;
+if (cardNo != null) {
+    String d = cardNo.replaceAll("\\D", "");
+    String masked = d.length() < 10 ? "*".repeat(d.length()) : d.substring(0, 6) + "*".repeat(d.length() - 10) + d.substring(d.length() - 4);
+    result = masked.replaceAll("(.{4})(?!$)", "$1-");
+}
+--- 값
+1234-5678-9012-3456
+1234567890123456
+"1234 5678 9012 3456"
+123456789012345
+12345678
+""
+null
+### 카드번호 하이픈 위치 그대로 (StringBuilder 자리별)
+> 원래 하이픈 · 공백 위치를 그대로 두고 숫자 자리만 셉니다. 15자리 1234-567890-12345 도 1234-56****-*2345 로 모양이 유지됩니다.
+@입력 String cardNo
+--- 코드
+String result = cardNo;
+if (cardNo != null) {
+    int total = cardNo.replaceAll("\\D", "").length();
+    StringBuilder sb = new StringBuilder();
+    int seen = 0;
+    for (char c : cardNo.toCharArray()) {
+        if (Character.isDigit(c)) {
+            seen++;
+            sb.append(seen <= 6 || seen > total - 4 ? c : '*');
+        } else {
+            sb.append(c);
+        }
+    }
+    result = sb.toString();
+}
+--- 값
+1234-5678-9012-3456
+1234 5678 9012 3456
+1234-567890-12345
+1234567890123456
+""
+null
+### 계좌번호 뒤 4자리만 (lookahead 로 숫자 카운트)
+> 뒤에 숫자가 4개 이상 남은 숫자만 * 로 바꿉니다. 하이픈은 그대로라 123-456-789012 → ***-***-**9012. 4자리 이하면 하나도 안 가려집니다.
+@입력 String accountNo
+--- 코드
+String result = accountNo == null ? null : accountNo.replaceAll("\\d(?=(?:\\D*\\d){4})", "*");
+--- 값
+123-456-789012
+1234-56-7890123
+12345678901234
+1234
+""
+null
+### 주민등록번호 뒷자리 첫 자리만 (가짜 값)
+> 900101-1234567 → 900101-1******. 하이픈이 없는 9001011234567 도 같은 모양으로 맞춥니다. 자리 수가 틀리면 그대로 남습니다.
+@입력 String rrn
+--- 코드
+String result = rrn == null ? null : rrn.trim().replaceAll("^(\\d{6})-?(\\d)\\d{6}$", "$1-$2******");
+--- 값
+900101-1234567
+9001011234567
+" 900101-2234567 "
+900101-123456
+900101
+""
+null
+### 문장 안 주민등록번호 찾아 가리기 ((?<!\d))
+> 로그 · 메모 문장 안에서 6자리-7자리 숫자를 찾아 뒷자리를 가립니다. 앞뒤가 숫자인 더 긴 숫자(주문번호 등)는 (?<!\d) · (?!\d) 로 건드리지 않습니다.
+@입력 String text
+--- 코드
+String result = text == null ? null : text.replaceAll("(?<!\\d)(\\d{6})-?([1-4])\\d{6}(?!\\d)", "$1-$2******");
+--- 값
+고객 900101-1234567 문의
+주민 9001011234567, 9001012234567
+주문번호 12345678901234567
+없음
+null
+### 사업자번호 가운데 2자리 (가짜 값)
+> 123-45-67890 → 123-**-67890. 하이픈 없는 10자리도 같은 모양으로 맞춥니다.
+@입력 String bizNo
+--- 코드
+String result = bizNo == null ? null : bizNo.trim().replaceAll("^(\\d{3})-?(\\d{2})-?(\\d{5})$", "$1-**-$3");
+--- 값
+123-45-67890
+1234567890
+" 123-45-67890"
+123-456-7890
+""
+null
+### IP 주소 마지막 옥텟 (\.\d{1,3}$)
+> 192.168.0.1 → 192.168.0.***. 끝에 포트가 붙은 10.0.0.12:8080 이나 IPv6 는 그대로 남습니다.
+@입력 String ip
+--- 코드
+String result = ip == null ? null : ip.trim().replaceAll("\\.\\d{1,3}$", ".***");
+--- 값
+192.168.0.1
+10.0.0.255
+" 172.16.5.10 "
+10.0.0.12:8080
+::1
+""
+null
+### 로그 안 IP 모두 가리기
+> 문장 안 IPv4 를 모두 찾아 마지막 옥텟을 가립니다. 여러 개여도 모두 바뀝니다.
+@입력 String logLine
+--- 코드
+String result = logLine == null ? null : logLine.replaceAll("(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.)\\d{1,3}", "$1***");
+--- 값
+login from 192.168.0.1 ok
+proxy 10.0.0.1 -> 10.0.0.25
+no ip here
+null
+### 주소 상세 가리기 (앞 세 단어만)
+> 시 · 구 · 도로명 세 단어만 남기고 나머지(건물 번호 · 층 · 호)는 *** 로 바꿉니다. 세 단어 이하면 그대로입니다.
+@입력 String address
+--- 코드
+String result = address;
+if (address != null && !address.isBlank()) {
+    String[] w = address.trim().split("\\s+");
+    result = w.length <= 3 ? address.trim() : String.join(" ", Arrays.copyOf(w, 3)) + " ***";
+}
+--- 값
+서울시 가나구 다라로 12 3층 301호
+경기도 가나시 다라구 마바로 45
+서울시 가나구
+"  서울시   가나구  다라로 12  "
+""
+null
+### 차량번호 뒤 4자리 (한글 앞까지 남김)
+> 12가3456 → 12가****, 123가4567 → 123가****. 지역명이 붙은 옛 번호 서울12가3456 도 끝 부분만 바뀝니다.
+@입력 String carNo
+--- 코드
+String result = carNo == null ? null : carNo.replaceAll("\\s", "").replaceAll("(\\d{2,3}[가-힣])\\d{4}$", "$1****");
+--- 값
+12가3456
+123가4567
+서울12가3456
+"12 가 3456"
+1234
+null
+### 로그 password=값 가리기 ((?i) 대소문자 무시)
+> 쿼리 문자열 · 로그에서 password · pwd · passwd 뒤 값을 & · 공백 전까지 **** 로 바꿉니다. (?i) 라 PASSWORD 도 찾고, 키 이름은 원래 대소문자 그대로 남습니다.
+@입력 String logLine
+--- 코드
+String result = logLine == null ? null : logLine.replaceAll("(?i)\\b(password|passwd|pwd)=[^&\\s]*", "$1=****");
+--- 값
+id=user&password=abc123&x=1
+login PASSWORD=Secret!@ ok
+pwd=
+mypassword=1
+no secret
+null
+### JSON "password":"값" 가리기
+> JSON 문자열의 "password" · "token" 값을 **** 로 바꿉니다. 콜론 앞뒤 공백이 있어도 찾습니다. 값 안에 \" 가 있으면 거기서 끊기는 한계가 있습니다.
+@입력 String json
+--- 코드
+String result = json == null ? null : json.replaceAll("(\"(?:password|token)\"\\s*:\\s*\")[^\"]*\"", "$1****\"");
+--- 값
+"{\"id\":\"user\",\"password\":\"abc123\"}"
+"{\"token\" : \"eyJhbGciOi.xxx\", \"n\":1}"
+"{\"password\":\"\"}"
+"{\"id\":\"user\"}"
+null
+### Bearer 토큰 앞 4자만 (\S{4})
+> Authorization 헤더 로그에서 토큰 앞 4자만 남깁니다. Bearer abcd1234efgh → Bearer abcd****. 4자 이하 토큰은 바뀌지 않습니다.
+@입력 String header
+--- 코드
+String result = header == null ? null : header.replaceAll("(?i)(Bearer\\s+\\S{4})\\S+", "$1****");
+--- 값
+Bearer abcd1234efgh
+authorization: bearer eyJhbGciOiJIUzI1NiJ9.e30.x
+Bearer abc
+Basic dXNlcjpwYXNz
+null
+### 앞 n · 뒤 m 자만 남기기 공용 코드
+> 어떤 값이든 앞 head 자와 뒤 tail 자만 남기고 가립니다. 길이가 head + tail 이하면 모두 * 로 바꿔 짧은 값도 예외 없이 가려집니다. head · tail 이 음수면 IllegalArgumentException 을 던집니다.
+@입력 String v, int head, int tail
+--- 코드
+if (head < 0 || tail < 0) {
+    throw new IllegalArgumentException("head · tail 은 0 이상: " + head + ", " + tail);
+}
+String result = v;
+if (v != null) {
+    result = v.length() <= head + tail ? "*".repeat(v.length()) : v.substring(0, head) + "*".repeat(v.length() - head - tail) + v.substring(v.length() - tail);
+}
+--- 값
+abcdefgh | 2 | 2
+abcdefgh | 0 | 4
+abcdefgh | 3 | 0
+abcd | 2 | 2
+ab | 2 | 2
+"" | 2 | 2
+null | 2 | 2
+abcdefgh | -1 | 2
+### 모두 * (길이 그대로 vs 고정 길이)
+> 비밀번호 표시용. 길이 그대로 가리면 길이가 드러나니 화면에는 고정 길이 ******** 를 씁니다. null 은 둘 다 빈 문자열로 합니다.
+@입력 String password
+@결과 sameLength, fixed
+--- 코드
+String sameLength = password == null ? "" : "*".repeat(password.length());
+String fixed = password == null || password.isEmpty() ? "" : "********";
+--- 값
+abc
+abcdefghijkl
+""
+null

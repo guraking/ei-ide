@@ -1,0 +1,585 @@
+## BigDecimal
+### setScale HALF_UP 반올림
+> 소수 둘째 자리까지 사사오입합니다. 1.235 → 1.24, -1.235 → -1.24(절댓값 기준), 1E+3 → 1000.00. null 은 NullPointerException 입니다.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.setScale(2, RoundingMode.HALF_UP);
+--- 값
+1.234
+1.235
+1.245
+-1.235
+0
+5
+1E+3
+123456789.995
+null
+
+### setScale HALF_DOWN 오사육입
+> 딱 반(5)이면 버리고, 반보다 크면 올립니다. 1.235 → 1.23, 1.2351 → 1.24, -1.235 → -1.23.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.setScale(2, RoundingMode.HALF_DOWN);
+--- 값
+1.234
+1.235
+1.2351
+1.236
+-1.235
+0
+null
+
+### setScale HALF_EVEN 은행가 반올림
+> 딱 반이면 짝수 쪽으로 갑니다. 1.225 → 1.22, 1.235 → 1.24, 2.5 → 2(정수 자리 예). 합계 오차를 줄일 때 씁니다.
+@입력 BigDecimal amount, int scale
+--- 코드
+BigDecimal result = amount.setScale(scale, RoundingMode.HALF_EVEN);
+--- 값
+1.225 | 2
+1.235 | 2
+1.2251 | 2
+2.5 | 0
+3.5 | 0
+-2.5 | 0
+0.5 | 0
+null | 2
+
+### setScale UP 무조건 올림(0 에서 멀어짐)
+> 버릴 자리에 0 이 아닌 수가 있으면 절댓값을 키웁니다. 1.231 → 1.24, -1.231 → -1.24, 1.230 → 1.23.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.setScale(2, RoundingMode.UP);
+--- 값
+1.231
+1.230
+1.2301
+-1.231
+0.001
+0
+null
+
+### setScale DOWN 버림(0 쪽으로)
+> 버릴 자리를 그냥 잘라 냅니다. 1.239 → 1.23, -1.239 → -1.23. 음수도 0 쪽으로 갑니다.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.setScale(2, RoundingMode.DOWN);
+--- 값
+1.239
+1.2
+-1.239
+0.009
+-0.009
+null
+
+### setScale CEILING 올림(+ 쪽으로)
+> 늘 큰 쪽(양의 무한대 쪽)으로 갑니다. 1.231 → 1.24 이지만 -1.239 → -1.23 입니다.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.setScale(2, RoundingMode.CEILING);
+--- 값
+1.231
+1.239
+-1.231
+-1.239
+0
+null
+
+### setScale FLOOR 내림(- 쪽으로)
+> 늘 작은 쪽으로 갑니다. 1.239 → 1.23 이지만 -1.231 → -1.24 입니다.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.setScale(2, RoundingMode.FLOOR);
+--- 값
+1.239
+1.231
+-1.231
+-1.239
+0
+null
+
+### setScale UNNECESSARY 버릴 자리 확인
+> 버릴 자리가 0 일 때만 통과합니다. 1.20 → 1.20, 1.2000 → 1.20, 1.234 는 ArithmeticException("Rounding necessary") 입니다.
+@입력 BigDecimal amount
+--- 코드
+BigDecimal result = amount.setScale(2, RoundingMode.UNNECESSARY);
+--- 값
+1.20
+1.2000
+5
+1.234
+-0.001
+null
+
+### RoundingMode 일곱 가지 나란히 비교
+> 정수 자리(scale 0)로 맞출 때 모드별 결과를 한 줄에 봅니다. 2.5 는 HALF_UP 3 · HALF_DOWN 2 · HALF_EVEN 2, -2.5 는 HALF_UP -3 · CEILING -2 · FLOOR -3.
+@입력 BigDecimal v
+@결과 halfUp, halfDown, halfEven, up, down, ceiling, floor
+--- 코드
+BigDecimal halfUp = v.setScale(0, RoundingMode.HALF_UP);
+BigDecimal halfDown = v.setScale(0, RoundingMode.HALF_DOWN);
+BigDecimal halfEven = v.setScale(0, RoundingMode.HALF_EVEN);
+BigDecimal up = v.setScale(0, RoundingMode.UP);
+BigDecimal down = v.setScale(0, RoundingMode.DOWN);
+BigDecimal ceiling = v.setScale(0, RoundingMode.CEILING);
+BigDecimal floor = v.setScale(0, RoundingMode.FLOOR);
+--- 값
+5.5
+2.5
+1.6
+1.1
+1.0
+0
+-1.0
+-1.1
+-1.6
+-2.5
+-5.5
+null
+
+### 음수에서 UP · DOWN · CEILING · FLOOR 차이
+> 양수에서는 UP = CEILING, DOWN = FLOOR 이지만 음수에서는 뒤바뀝니다. -1.21 → UP -1.3 · CEILING -1.2 · DOWN -1.2 · FLOOR -1.3.
+@입력 BigDecimal v
+@결과 up, ceiling, down, floor
+--- 코드
+BigDecimal up = v.setScale(1, RoundingMode.UP);
+BigDecimal ceiling = v.setScale(1, RoundingMode.CEILING);
+BigDecimal down = v.setScale(1, RoundingMode.DOWN);
+BigDecimal floor = v.setScale(1, RoundingMode.FLOOR);
+--- 값
+1.21
+-1.21
+1.29
+-1.29
+-0.01
+null
+
+### new BigDecimal(double) · valueOf · new BigDecimal(String) 비교
+> new BigDecimal(0.1) 은 double 오차가 그대로 들어가 0.1000000000000000055511151231257827021181583404541015625 가 됩니다. BigDecimal.valueOf(0.1) 과 new BigDecimal("0.1") 은 0.1 입니다. valueOf(100) 은 100.0(scale 1)입니다.
+@입력 String v
+@결과 byDouble, byValueOf, byString
+--- 코드
+BigDecimal byDouble = new BigDecimal(Double.parseDouble(v));
+BigDecimal byValueOf = BigDecimal.valueOf(Double.parseDouble(v));
+BigDecimal byString = new BigDecimal(v);
+--- 값
+0.1
+2.675
+100
+1.10
+0.000001
+"abc"
+null
+
+### double 에서 만든 BigDecimal 반올림 함정
+> 2.675 를 new BigDecimal(double) 로 만들면 실제 값이 2.67499… 라 HALF_UP 해도 2.67 이 됩니다. valueOf 로 만들면 2.68 입니다.
+@입력 double d
+@결과 byDouble, byValueOf
+--- 코드
+BigDecimal byDouble = new BigDecimal(d).setScale(2, RoundingMode.HALF_UP);
+BigDecimal byValueOf = BigDecimal.valueOf(d).setScale(2, RoundingMode.HALF_UP);
+--- 값
+2.675
+1.005
+1.115
+0.125
+-2.675
+
+### equals 와 compareTo 차이
+> equals 는 scale 까지 비교해 1.0 과 1.00 이 false 입니다. 값만 비교하려면 compareTo(b) == 0 을 씁니다.
+@입력 BigDecimal a, BigDecimal b
+@결과 sameByEquals, sameByCompare
+--- 코드
+boolean sameByEquals = a.equals(b);
+boolean sameByCompare = a.compareTo(b) == 0;
+--- 값
+1.0 | 1.00
+1 | 1.0
+2 | 2
+0 | 0.00
+-0 | 0
+1.5 | 1.50
+1.5 | 1.6
+null | 1
+
+### HashSet · TreeSet 에 1.0 과 1.00 넣기
+> HashSet 은 equals · hashCode 를 써서 1.0 과 1.00 을 둘로 셉니다. TreeSet 은 compareTo 를 써서 하나로 셉니다. stripTrailingZeros 로 맞추면 HashSet 도 하나입니다.
+@입력 BigDecimal a, BigDecimal b
+@결과 hashSize, treeSize, strippedHashSize
+--- 코드
+int hashSize = new HashSet<>(List.of(a, b)).size();
+int treeSize = new TreeSet<>(List.of(a, b)).size();
+int strippedHashSize = new HashSet<>(List.of(a.stripTrailingZeros(), b.stripTrailingZeros())).size();
+--- 값
+1.0 | 1.00
+1 | 1
+0 | 0.000
+2.5 | 3
+
+### stripTrailingZeros 와 1E+3 함정
+> 끝의 0 을 지웁니다. 1.500 → 1.5 이지만 1000 → 1E+3 처럼 지수 표기로 보입니다. 120 도 1.2E+2 가 됩니다. 화면에 낼 때는 toPlainString 을 붙여 "1000" 으로 냅니다. 0.000 → 0.
+@입력 BigDecimal v
+@결과 stripped, plain
+--- 코드
+BigDecimal stripped = v.stripTrailingZeros();
+String plain = stripped.toPlainString();
+--- 값
+1.500
+1000
+1000.00
+0.000
+-2.50
+120
+null
+
+### toString 과 toPlainString 차이
+> toString 은 scale 이 음수이거나 아주 작은 수를 지수 표기(1E+3, 1E-7)로 냅니다. 화면 · 파일 · SQL 에 넣을 때는 toPlainString 을 씁니다.
+@입력 BigDecimal v
+@결과 str, plain
+--- 코드
+String str = v.toString();
+String plain = v.toPlainString();
+--- 값
+1E+3
+0.0000001
+123.4500
+1E-10
+12345678901234567890
+0.001
+null
+
+### divide 무한소수 ArithmeticException
+> scale 없이 divide 하면 끝나는 소수만 됩니다. 10 / 4 = 2.5, 1 / 8 = 0.125 이지만 10 / 3 은 ArithmeticException("Non-terminating decimal expansion"), 10 / 0 은 ArithmeticException("Division by zero") 입니다.
+@입력 BigDecimal a, BigDecimal b
+--- 코드
+BigDecimal result = a.divide(b);
+--- 값
+10 | 4
+1 | 8
+100 | 2
+10 | 3
+1 | 7
+10 | 0
+null | 3
+
+### divide(x, scale, RoundingMode) 자리 정해 나누기
+> 자리와 모드를 주면 무한소수도 됩니다. 10 / 3 = 3.33, 2 / 3 = 0.67, -10 / 3 = -3.33. 0 으로 나누면 여전히 ArithmeticException 입니다.
+@입력 BigDecimal a, BigDecimal b
+--- 코드
+BigDecimal result = a.divide(b, 2, RoundingMode.HALF_UP);
+--- 값
+10 | 3
+2 | 3
+-10 | 3
+1 | 8
+100 | 7
+0 | 5
+10 | 0
+
+### add · subtract · multiply
+> 0.1 + 0.2 = 0.3 으로 정확합니다. multiply 결과 scale 은 두 scale 의 합이라 1.10 × 2.205 = 2.42550 처럼 0 이 붙습니다.
+@입력 BigDecimal a, BigDecimal b
+@결과 sum, diff, product
+--- 코드
+BigDecimal sum = a.add(b);
+BigDecimal diff = a.subtract(b);
+BigDecimal product = a.multiply(b);
+--- 값
+0.1 | 0.2
+1.10 | 2.205
+100 | -30.5
+0 | 0
+99999999999999999999 | 1
+1 | null
+
+### 단가 × 수량 금액 반올림
+> unitPrice 에 qty 를 곱하고 원 단위로 반올림합니다. 1234.5 × 3 = 3703.5 → 3704. qty 가 0 이면 0 입니다.
+@입력 BigDecimal unitPrice, int qty
+--- 코드
+BigDecimal result = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(0, RoundingMode.HALF_UP);
+--- 값
+1234.5 | 3
+1000 | 0
+99.99 | 7
+1500 | -2
+0.333 | 3
+null | 3
+
+### 계산 결과 equals 함정
+> 1.5 × 2 는 3.0 이라 3 과 equals 하면 false, 0.5 × 0.2 는 0.10 이라 0.1 과 equals 하면 false 입니다. compareTo 는 둘 다 같다고 봅니다.
+@입력 BigDecimal a, BigDecimal b, BigDecimal expected
+@결과 product, byEquals, byCompare
+--- 코드
+BigDecimal product = a.multiply(b);
+boolean byEquals = product.equals(expected);
+boolean byCompare = product.compareTo(expected) == 0;
+--- 값
+1.5 | 2 | 3
+0.5 | 0.2 | 0.1
+2 | 3 | 6
+1.25 | 4 | 5.00
+
+### scale · precision
+> scale 은 소수 자리 수, precision 은 유효숫자 수입니다. 123.45 → 2 · 5, 0.001 → 3 · 1, 1E+3 → -3 · 1, 0 → 0 · 1.
+@입력 BigDecimal v
+@결과 scale, precision
+--- 코드
+int scale = v.scale();
+int precision = v.precision();
+--- 값
+123.45
+0.001
+1E+3
+100
+0
+0.00
+-7.5
+null
+
+### signum 부호
+> 음수 -1, 0 은 0(0.00 도 0), 양수 1 을 돌려줍니다.
+@입력 BigDecimal v
+--- 코드
+int result = v.signum();
+--- 값
+-5
+-0.01
+0
+0.00
+3
+null
+
+### 0 비교 compareTo(BigDecimal.ZERO)
+> 0.00 은 equals(BigDecimal.ZERO) 로는 false 입니다. 0 인지 볼 때는 compareTo(BigDecimal.ZERO) == 0 이나 signum() == 0 을 씁니다.
+@입력 BigDecimal v
+@결과 byCompare, byEquals, bySignum
+--- 코드
+boolean byCompare = v.compareTo(BigDecimal.ZERO) == 0;
+boolean byEquals = v.equals(BigDecimal.ZERO);
+boolean bySignum = v.signum() == 0;
+--- 값
+0
+0.00
+-0.0
+0E+2
+0.01
+null
+
+### compareTo 로 크다 · 작다
+> compareTo 는 -1 · 0 · 1 을 돌려줍니다. a > b 는 compareTo(b) > 0, a >= b 는 compareTo(b) >= 0 으로 씁니다.
+@입력 BigDecimal a, BigDecimal b
+@결과 cmp, greater, greaterOrEqual
+--- 코드
+int cmp = a.compareTo(b);
+boolean greater = a.compareTo(b) > 0;
+boolean greaterOrEqual = a.compareTo(b) >= 0;
+--- 값
+10 | 9.99
+10 | 10.00
+-1 | 0
+0 | -0.0
+5 | null
+
+### max · min
+> 둘 중 큰 값 · 작은 값입니다. 값이 같으면(1.0 과 1.00) 앞쪽 값을 돌려줍니다.
+@입력 BigDecimal a, BigDecimal b
+@결과 max, min
+--- 코드
+BigDecimal max = a.max(b);
+BigDecimal min = a.min(b);
+--- 값
+10 | 9.99
+-1 | -2
+1.0 | 1.00
+1.00 | 1.0
+0 | null
+
+### negate · abs
+> negate 는 부호를 뒤집고 abs 는 절댓값입니다. 0.00 의 negate 는 0.00 입니다.
+@입력 BigDecimal v
+@결과 negated, abs
+--- 코드
+BigDecimal negated = v.negate();
+BigDecimal abs = v.abs();
+--- 값
+1500
+-1500.50
+0.00
+-0.001
+null
+
+### movePointLeft 퍼센트 → 소수
+> 12.5(%) 를 0.125 로 바꿉니다. 소수점만 옮겨서 double 오차가 없습니다. 100 → 1.00, 3 → 0.03.
+@입력 BigDecimal percent
+--- 코드
+BigDecimal result = percent.movePointLeft(2);
+--- 값
+12.5
+100
+3
+0
+-7.25
+0.1
+null
+
+### movePointRight 소수 → 퍼센트
+> 0.125 를 12.5(%) 로 바꿉니다. 1 → 100, 0.5 → 50, 0.0001 → 0.01.
+@입력 BigDecimal ratio
+--- 코드
+BigDecimal result = ratio.movePointRight(2);
+--- 값
+0.125
+1
+0.5
+0.0001
+-0.035
+0
+null
+
+### MathContext 유효숫자 반올림
+> round(new MathContext(3)) 은 소수 자리가 아니라 유효숫자 3자리로 맞춥니다. 123456 → 1.23E+5(toPlainString 123000), 0.0012345 → 0.00123, 9.995 → 10.0.
+@입력 BigDecimal v
+@결과 rounded, plain
+--- 코드
+BigDecimal rounded = v.round(new MathContext(3, RoundingMode.HALF_UP));
+String plain = rounded.toPlainString();
+--- 값
+123456
+0.0012345
+9.995
+1.005
+-98765
+0
+null
+
+### divide(x, MathContext.DECIMAL64)
+> 자리를 정하기 어려우면 유효숫자 16자리(DECIMAL64)로 나눕니다. 1 / 3 = 0.3333333333333333, 2 / 3 = 0.6666666666666667.
+@입력 BigDecimal a, BigDecimal b
+--- 코드
+BigDecimal result = a.divide(b, MathContext.DECIMAL64);
+--- 값
+1 | 3
+2 | 3
+10 | 4
+1000000 | 7
+1 | 0
+
+### intValueExact 넘침 · 소수 예외
+> 정수로 정확히 바뀔 때만 통과합니다. 1.00 → 1 은 되지만 1.5 는 ArithmeticException("Rounding necessary"), 3000000000 은 ArithmeticException("Overflow") 입니다.
+@입력 BigDecimal v
+--- 코드
+int result = v.intValueExact();
+--- 값
+123
+1.00
+-2147483648
+1.5
+3000000000
+null
+
+### intValue · longValue 잘림
+> 소수는 말없이 버리고(1.99 → 1, -1.99 → -1), 범위를 넘으면 intValue 는 엉뚱한 값(3000000000 → -1294967296)이 됩니다. 예외가 나지 않아 더 위험합니다.
+@입력 BigDecimal v
+@결과 i, l
+--- 코드
+int i = v.intValue();
+long l = v.longValue();
+--- 값
+1.99
+-1.99
+3000000000
+99999999999999999999
+0.5
+null
+
+### valueOf(long, scale) 정수 → 소수
+> 센트 · 전(1/100) 단위로 저장된 정수를 소수 금액으로 바꿉니다. 12345 → 123.45, 5 → 0.05, -100 → -1.00.
+@입력 long cents
+--- 코드
+BigDecimal result = BigDecimal.valueOf(cents, 2);
+--- 값
+12345
+5
+0
+-100
+9223372036854775807
+
+### null 안전 더하기 Optional
+> 둘 중 null 이 있으면 BigDecimal.ZERO 로 봅니다. null + null = 0, 1 + null = 1.
+@입력 BigDecimal a, BigDecimal b
+--- 코드
+BigDecimal result = Optional.ofNullable(a).orElse(BigDecimal.ZERO).add(Optional.ofNullable(b).orElse(BigDecimal.ZERO));
+--- 값
+1 | 2.5
+null | null
+1 | null
+null | 2.5
+-1 | 1
+
+### null 안전 더하기 삼항
+> Optional 없이 삼항으로 null 을 0 으로 바꿉니다. 결과는 위 예제와 같습니다.
+@입력 BigDecimal a, BigDecimal b
+--- 코드
+BigDecimal result = (a == null ? BigDecimal.ZERO : a).add(b == null ? BigDecimal.ZERO : b);
+--- 값
+1 | 2.5
+null | null
+1 | null
+null | 2.5
+
+### 문자열 "1,234.50" 을 BigDecimal 로
+> 콤마와 앞뒤 공백을 지우고 만듭니다. "" 와 "₩1,000" 은 NumberFormatException 입니다. 유럽식 "1.234,50" 은 예외 없이 1.23450 이 되니 조심합니다.
+@입력 String v
+--- 코드
+BigDecimal result = new BigDecimal(v.replace(",", "").trim());
+--- 값
+"1,234.50"
+"  1,000 "
+"-1,234"
+"1,234,567,890.123"
+"1.234,50"
+""
+"₩1,000"
+null
+
+### 리스트 합계 reduce
+> 쉼표로 나눈 금액을 stream 으로 BigDecimal 로 바꿔 reduce(BigDecimal.ZERO, BigDecimal::add) 로 더합니다. 빈 값은 건너뛰어 "" → 0, "0.1,0.2,0.3" → 0.6. 숫자가 아닌 값은 NumberFormatException 입니다.
+@입력 String v
+--- 코드
+BigDecimal result = Arrays.stream(v.split(","))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .map(BigDecimal::new)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+--- 값
+"1000, 2500.50, 300"
+"0.1,0.2,0.3"
+""
+"  "
+"5,,5"
+"-100,100"
+"1,abc"
+null
+
+### remainder 나머지
+> 나머지 부호는 앞 수를 따릅니다. 10 % 3 = 1, -10 % 3 = -1, 10.5 % 3 = 1.5. 0 으로 나누면 ArithmeticException 입니다.
+@입력 BigDecimal a, BigDecimal b
+--- 코드
+BigDecimal result = a.remainder(b);
+--- 값
+10 | 3
+-10 | 3
+10 | -3
+10.5 | 3
+10 | 0
+
+### pow 복리 원리금
+> principal × (1 + rate)^years 를 원 단위로 반올림합니다. 1000000 원, 0.05, 3년 → 1157625. pow 에 음수를 주면 ArithmeticException("Invalid operation") 입니다.
+@입력 BigDecimal principal, BigDecimal rate, int years
+--- 코드
+BigDecimal result = principal.multiply(BigDecimal.ONE.add(rate).pow(years)).setScale(0, RoundingMode.HALF_UP);
+--- 값
+1000000 | 0.05 | 3
+1000000 | 0.035 | 10
+1000000 | 0 | 5
+1000000 | 0.05 | 0
+1000000 | 0.05 | -1
