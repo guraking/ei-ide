@@ -51,6 +51,7 @@ import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
+import com.intellij.util.ui.WrapLayout;
 import ei.db.ai.AiPrompt;
 import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiIde;
@@ -221,7 +222,7 @@ public final class TsBenchDialog extends DialogWrapper {
     // 왼쪽: 고른 클래스 · 자바 붙여 넣기 · 예제
     classList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
     classList.getEmptyText().setText("「클래스 더하기」 · 「패키지 더하기」로 자바 클래스를 고르세요");
-    JPanel classButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+    JPanel classButtons = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
     classButtons.add(button("클래스 더하기…", this::addClass));
     classButtons.add(button("패키지 더하기…", this::addPackage));
     classButtons.add(button("빼기", this::removeSelected));
@@ -229,7 +230,7 @@ public final class TsBenchDialog extends DialogWrapper {
       classNames.clear();
       refresh();
     }));
-    classButtons.setBorder(JBUI.Borders.empty(6, 2));
+    classButtons.setBorder(JBUI.Borders.empty(2));
     JPanel classPanel = new JPanel(new BorderLayout());
     classPanel.add(classButtons, BorderLayout.NORTH);
     classPanel.add(ScrollPaneFactory.createScrollPane(classList, true), BorderLayout.CENTER);
@@ -272,7 +273,8 @@ public final class TsBenchDialog extends DialogWrapper {
 
     JPanel root = new JPanel(new BorderLayout(0, JBUI.scale(8)));
     root.add(optionsPanel(), BorderLayout.NORTH);
-    root.add(Ui.split("tsbench", SPLIT, left, right), BorderLayout.CENTER);
+    root.add(Ui.split("tsbench", SPLIT, padded(left, JBUI.Borders.emptyRight(10)), padded(right, JBUI.Borders.emptyLeft(10))), BorderLayout.CENTER);
+    status.setAllowAutoWrapping(true);
     root.add(status, BorderLayout.SOUTH);
     return root;
   }
@@ -308,17 +310,19 @@ public final class TsBenchDialog extends DialogWrapper {
     compareFile.addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFileDescriptor(TS_EXTENSION)
         .withTitle("견줄 .ts 파일").withDescription("프런트 저장소에서 손으로 적어 둔 interface 가 있는 .ts 파일을 고르세요"));
     compareFile.setText(PropertiesComponent.getInstance(project).getValue(COMPARE_KEY, ""));
-    JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+    JPanel buttons = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
     buttons.add(button("견주기", this::compare));
     if (ai) buttons.add(button("AI 로 이름만 바뀐 필드 찾기", this::aiRenames));
-    buttons.add(compareSummary);
+    compareSummary.setAllowAutoWrapping(true);
     JPanel top = FormBuilder.createFormBuilder()
         .addLabeledComponent(".ts 파일", compareFile)
         .addComponent(buttons)
+        .addComponent(compareSummary)
         .getPanel();
     top.setBorder(JBUI.Borders.empty(8, 8, 6, 8));
     JBTable table = new JBTable(compareModel);
     table.getEmptyText().setText("파일을 고르고 「견주기」를 누르면 빠진 필드 · 형식이 다른 필드가 나옵니다");
+    Ui.rememberColumns(table, "tscompare");
     JPanel p = new JPanel(new BorderLayout());
     p.add(top, BorderLayout.NORTH);
     p.add(ScrollPaneFactory.createScrollPane(table, true), BorderLayout.CENTER);
@@ -688,8 +692,15 @@ public final class TsBenchDialog extends DialogWrapper {
   }
 
   private static JPanel flow(JComponent... cs) {
-    JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(10), 0));
+    JPanel p = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(10), 0));
     for (JComponent c : cs) p.add(c);
+    return p;
+  }
+
+  private static JComponent padded(JComponent c, javax.swing.border.Border border) {
+    JPanel p = new JPanel(new BorderLayout());
+    p.add(c, BorderLayout.CENTER);
+    p.setBorder(border);
     return p;
   }
 
