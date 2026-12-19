@@ -39,6 +39,7 @@ import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.awt.RelativePoint;
+import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBRadioButton;
@@ -90,6 +91,7 @@ public final class JsBenchDialog extends DialogWrapper {
     private static final String KEY = "KingGura.JsBench.";
     private static final String DIMENSION_KEY = KEY + "size";
     private static final String TS_KEY = KEY + "typescript";
+    private static final String ARROW_KEY = KEY + "arrow";
     private static final float LEFT_SPLIT = 0.25f;
     private static final float CENTER_SPLIT = 0.55f;
     private static final float CODE_SPLIT = 0.65f;
@@ -113,6 +115,9 @@ public final class JsBenchDialog extends DialogWrapper {
     private final List<JsExamples.Example> examples;
     private final JBRadioButton jsButton = new JBRadioButton("JavaScript");
     private final JBRadioButton tsButton = new JBRadioButton("TypeScript");
+    private final JBCheckBox arrowBox = new JBCheckBox(BootServersBundle.message("js.arrow"));
+    /** 창을 열며 첫 예제를 채우는 동안은 돌리지 않는다. */
+    private boolean opening;
     private final EditorTextField code;
     private final EditorTextField data;
     private final SearchTextField search = new SearchTextField(false);
@@ -188,6 +193,13 @@ public final class JsBenchDialog extends DialogWrapper {
         init();
         if (examples.isEmpty()) {
             setStatus(BootServersBundle.message("js.examples.failed"), true);
+        } else if (initialCode == null || initialCode.isBlank()) {
+            opening = true;
+            try {
+                list.setSelectedIndex(0);
+            } finally {
+                opening = false;
+            }
         }
     }
 
@@ -241,7 +253,12 @@ public final class JsBenchDialog extends DialogWrapper {
         languages.add(tsButton);
         jsButton.addActionListener(e -> languageChanged());
         tsButton.addActionListener(e -> languageChanged());
-        JPanel languageRow = radioRow(List.of(jsButton, tsButton));
+        arrowBox.setToolTipText(BootServersBundle.message("js.arrow.tip"));
+        arrowBox.setSelected(PropertiesComponent.getInstance().getBoolean(ARROW_KEY, false));
+        arrowBox.addActionListener(e -> arrowChanged());
+        JPanel languageRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(PADDING * 2), 0));
+        languageRow.add(arrowBox);
+        languageRow.add(radioRow(List.of(jsButton, tsButton)));
 
         Switch left = new Switch();
         left.add(BootServersBundle.message("js.tab.examples"), examplePanel());
@@ -602,7 +619,11 @@ public final class JsBenchDialog extends DialogWrapper {
         }
         shownExample = e;
         description.setText(e.title() + "\n" + e.description());
-        fill(e.code(), e.data());
+        fill(shaped(e.code()), e.data());
+        if (opening) {
+            setStatus(BootServersBundle.message("js.opened.first"), false);
+            return;
+        }
         Runnable next = e.viewOnly() ? this::showViewOnly : this::run;
         if (running != null) {
             afterStop = next;
@@ -623,8 +644,39 @@ public final class JsBenchDialog extends DialogWrapper {
     }
 
     private void useGenerated(String generated) {
-        fill(generated, dataText());
+        fill(shaped(generated), dataText());
         run();
+    }
+
+    /** 「arrow 펑션」 이 켜져 있으면 function 선언을 arrow 펑션으로 바꾼 코드, 아니면 그대로. */
+    private String shaped(String text) {
+        return arrowBox.isSelected() ? JsArrow.convert(text).code() : text;
+    }
+
+    /**
+     * 「arrow 펑션」 을 켜고 끄면 지금 코드를 그 모양으로 바꾼다. 켜면 코드 영역의 function 선언을 바꾸고,
+     * 끄면 보이는 예제를 손대지 않았을 때만 원래 예제 코드로 돌아간다(직접 수정한 코드는 되돌리기로).
+     */
+    private void arrowChanged() {
+        PropertiesComponent.getInstance().setValue(ARROW_KEY, arrowBox.isSelected(), false);
+        String now = code.getText();
+        JsExamples.Example shown = shownExample;
+        boolean untouched = shown != null && (now.equals(shown.code()) || now.equals(JsArrow.convert(shown.code()).code()));
+        if (!arrowBox.isSelected()) {
+            if (untouched) {
+                fill(shown.code(), dataText());
+            } else if (!now.isBlank()) {
+                setStatus(BootServersBundle.message("js.arrow.off.edited"), false);
+            }
+            return;
+        }
+        JsArrow.Result r = JsArrow.convert(untouched ? shown.code() : now);
+        fill(r.code(), dataText());
+        if (r.kept() > 0) {
+            setStatus(BootServersBundle.message("js.arrow.kept", r.converted(), r.kept()), false);
+        } else if (r.converted() > 0) {
+            setStatus(BootServersBundle.message("js.arrow.done", r.converted()), false);
+        }
     }
 
     /** 코드 · 데이터를 바꾼다. 바꾸기 전 글은 되돌리기에 남긴다(같은 글이면 남기지 않는다). */

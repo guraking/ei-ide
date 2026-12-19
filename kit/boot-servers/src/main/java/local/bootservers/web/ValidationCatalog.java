@@ -384,6 +384,11 @@ public final class ValidationCatalog {
 
     /** 복사해 쓸 코드: 칸 하나 검사 함수. 고른 조건마다 검사 줄이 들어가고, 걸리면 안내 문구, 모두 통과하면 true. */
     public String code(String field, List<Call> calls) {
+        return code(field, calls, false);
+    }
+
+    /** arrow 가 참이면 「const 이름 = (v, form = {}) => { … };」 모양, 아니면 function 선언. 몸은 같다. */
+    public String code(String field, List<Call> calls, boolean arrow) {
         List<String> lines = withPreamble(render(calls, new HashSet<>()));
         Set<String> used = used(String.join("\n", lines));
         StringBuilder head = new StringBuilder();
@@ -396,12 +401,13 @@ public final class ValidationCatalog {
                 }
             }
         }
-        StringBuilder out = new StringBuilder("function ").append(functionName(field)).append("(v, form = {}) {\n").append(head);
+        StringBuilder out = new StringBuilder(arrow ? "const " : "function ").append(functionName(field))
+                .append(arrow ? " = (v, form = {}) => {\n" : "(v, form = {}) {\n").append(head);
         for (String line : lines) {
             String plain = line.replace(String.valueOf(NESTED), "");
             out.append(plain.isEmpty() ? "" : INDENT + plain).append('\n');
         }
-        return out.append(INDENT).append("return true;\n}\n").toString();
+        return out.append(INDENT).append(arrow ? "return true;\n};\n" : "return true;\n}\n").toString();
     }
 
     /** 앞머리 값(str · raw 등) 중 이 줄들이 쓰는 것을 앞에 붙인다. 안쪽 함수 몸 줄은 세지 않는다. */

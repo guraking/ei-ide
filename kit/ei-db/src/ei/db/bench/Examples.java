@@ -17037,6 +17037,6 @@ public final class Examples {
           SELECT
                  'PostgreSQL 은 객체를 바꾼 시각을 남기지 않습니다. DDL 이벤트 트리거로 따로 기록해야 합니다.' AS NOTE"""));
 
-  /** 예제 전체: 위 예제 뒤에 통계 · 대시보드 예제(StatExamples)를 붙인다. */
-  public static final List<Example> ALL = Stream.concat(BASE.stream(), StatExamples.ALL.stream()).toList();
+  /** 예제 전체: 기본 예제(BasicExamples)를 맨 앞에 두고, 위 예제 뒤에 통계 · 대시보드 예제(StatExamples)를 붙인다. */
+  public static final List<Example> ALL = Stream.of(BasicExamples.ALL, BASE, StatExamples.ALL).flatMap(List::stream).toList();
 }

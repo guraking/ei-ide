@@ -225,6 +225,7 @@ public final class ValidationBenchCheck {
         String tolerance = catalog.code("v", List.of(new ValidationCatalog.Call("withinTolerance", "'spec', 0.05", null)));
         check(tolerance.contains("± 0.05 ") && !tolerance.contains("${0.05}"), "소수 인자도 안내에 바로: " + tolerance);
         check(catalog.code("x", List.of()).equals("function validateX(v, form = {}) {\n  return true;\n}\n"), "조건 없음");
+        check(catalog.code("x", List.of(), true).equals("const validateX = (v, form = {}) => {\n  return true;\n};\n"), "조건 없음(arrow)");
         check(catalog.code("x", List.of(new ValidationCatalog.Call("when", "'m', ['a'], madeUp(1)", null))).contains("throw new Error('모르는 조건: madeUp')"),
                 "모르는 안쪽 조건은 오류 줄");
     }
@@ -278,6 +279,15 @@ public final class ValidationBenchCheck {
             values.add(s.value());
         }
         String code = catalog.code(field, calls);
+        String name = ValidationCatalog.functionName(field);
+        String asArrow = "const " + name + " = (v, form = {}) => {" + code.substring(("function " + name + "(v, form = {}) {").length(), code.length() - 2) + "};\n";
+        if (!asArrow.equals(catalog.code(field, calls, true))) {
+            return what + ": arrow 펑션 코드의 몸이 function 코드와 다름\n" + catalog.code(field, calls, true);
+        }
+        // 몸이 같으므로 한쪽만 돌린다. 묶음이 고루 섞이게 이름 길이로 나눈다.
+        if (what.length() % 2 == 0) {
+            code = asArrow;
+        }
         List<ValidationCatalog.Outcome> got = outcomes(node, ValidationCatalog.script(code, field, values, form), values.size());
         if (got == null) {
             return what + ": 결과 줄이 없음\n" + code;

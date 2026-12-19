@@ -226,6 +226,32 @@ if ($values.includes(form[$field])) {
 실패 |
 실패 | =('가'.repeat(70))
 
+### requiredFileIf | 조건부 첨부 필수 (다른 필드가 특정 값일 때)
+> 상태가 「완료」면 성적서 첨부 필수처럼, 다른 필드 값이 목록 안에 있을 때만 첨부가 하나 이상 있어야 합니다. 삭제 표시(_state 'D')한 파일은 세지 않습니다.
+@인자 'status', ['DONE'], '성적서'
+@매개 (field, values, label, message = '{0} 파일을 첨부해 주세요.')
+@폼 {"status": "DONE"}
+@안내값 $label
+@검사
+if ($values.includes(form[$field]) && toFiles(v).length === 0) return $안내;
+@시험
+통과 | =[{ name: 'report.pdf', size: 1024 }]
+실패 | =[]
+실패 | =[{ name: 'old.pdf', size: 10, _state: 'D' }]
+
+### requiredIfOver | 조건부 필수 (다른 필드 숫자가 기준을 넘을 때)
+> 금액이 1,000만 원을 넘으면 사유 필수처럼, 다른 숫자 필드가 기준보다 클 때만 필수입니다. 기준과 같은 값이면 필수가 아닙니다.
+@인자 'amount', 10000000, '고액 사유'
+@매개 (field, limit, label, message = '{0} 항목을 입력해 주세요.')
+@폼 {"amount": "12,000,000"}
+@안내값 $label
+@검사
+if (toNumber(form[$field]) > $limit && str === '') return $안내;
+@시험
+통과 | 금형 신규 제작비 포함
+실패 |
+실패 | =' '
+
 ## 길이
 ### maxByte | 최대 바이트 (UTF-8, 한글 3바이트)
 > DB 칼럼 크기(VARCHAR2(200 BYTE) 등)를 넘지 않게 합니다. UTF-8 DB 는 한글 1자가 3바이트입니다.
@@ -536,6 +562,61 @@ if (str !== '' && (isNaN(num) || (str.replace(/,/g, '').split('.')[1] || '').len
 통과 | 12.50
 실패 | 12.505
 
+### exactDigits | 숫자 N자리 (사번 · 코드)
+> 숫자만으로 정확히 N자리여야 합니다. 앞자리 0 도 자리로 셉니다(사번 000123).
+@인자 6
+@매개 (n, message = '숫자 {0}자리로 입력해 주세요.')
+@안내값 $n
+@검사
+if (str !== '' && !/^\d{$n}$/.test(str)) return $안내;
+@시험
+통과 | 000123
+통과 |
+실패 | 12345
+실패 | 1234567
+실패 | 12345A
+
+### equalsProduct | 두 필드를 곱한 값과 같은지 (금액 = 수량 × 단가)
+> 화면에서 계산한 금액이 수량 × 단가와 같은지 저장 전에 다시 봅니다. 소수 둘째 자리까지 비교하고, 두 필드 중 하나라도 숫자가 아니면 건너뜁니다.
+@인자 'qty', 'unitPrice', '수량 × 단가'
+@매개 (fieldA, fieldB, label, message = '{0} 값과 같아야 합니다. (계산 값 {1})')
+@폼 {"qty": "120", "unitPrice": "1,250.5"}
+@안내값 $label, Math.round(product * 100) / 100
+@검사
+const product = toNumber(form[$fieldA]) * toNumber(form[$fieldB]);
+if (!isNaN(num) && !isNaN(product) && Math.abs(num - product) >= 0.005) return $안내;
+@시험
+통과 | 150,060
+통과 | 150060.00
+실패 | 150000
+통과 |
+
+### sameNumberAs | 다른 필드와 숫자로 같아야 함 (10.50 = 10.5)
+> 확인 수량처럼 두 번 넣은 숫자가 같은지 봅니다. 쉼표와 소수점 이하 끝자리 0 은 무시하고 숫자로 비교합니다.
+@인자 'countQty', '실사 수량'
+@매개 (field, label, message = '{0}와(과) 같지 않습니다.')
+@폼 {"countQty": "1,250.50"}
+@안내값 $label
+@검사
+if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num !== toNumber(form[$field])) return $안내;
+@시험
+통과 | 1250.5
+통과 | 1,250.500
+실패 | 1250.05
+
+### notSameNumberAs | 다른 필드와 숫자로 달라야 함 (변경 전 값과 비교)
+> 변경 단가가 기존 단가와 같으면 막습니다. 쉼표와 소수점 이하 끝자리 0 은 무시하고 숫자로 비교합니다(1,250.00 = 1250).
+@인자 'orgUnitPrice', '기존 단가'
+@매개 (field, label, message = '{0}와(과) 다른 값을 입력해 주세요.')
+@폼 {"orgUnitPrice": "1,250.00"}
+@안내값 $label
+@검사
+if (!isNaN(num) && !isNaN(toNumber(form[$field])) && num === toNumber(form[$field])) return $안내;
+@시험
+통과 | 1,300
+실패 | 1250
+실패 | 1,250.0
+
 ## 날짜 · 시간
 ### date | 날짜 형식 (있는 날짜인지)
 > 2026-12-19 · 20261219 · 2026.12.19 를 받고, 2026-02-30 처럼 없는 날짜는 막습니다.
@@ -797,6 +878,83 @@ if (str !== '' && !(birth && years >= $age)) return $안내;
 @시험
 통과 | 1990-05-01
 실패 | =new Date()
+
+### dateDash | 날짜 포맷 yyyy-MM-dd 만
+> 하이픈을 넣은 10자리만 받습니다(20261219 · 2026.12.19 는 Fail). 없는 날짜(2026-02-30)도 막습니다.
+@매개 (message = '날짜는 yyyy-MM-dd 포맷으로 입력해 주세요. (예: 2026-12-19)')
+@검사
+if (str !== '' && !(/^\d{4}-\d{2}-\d{2}$/.test(str) && toDate(str))) return $안내;
+@시험
+통과 | 2026-12-19
+통과 |
+실패 | 20261219
+실패 | 2026.12.19
+실패 | 2026-02-30
+
+### dateCompact | 날짜 포맷 yyyyMMdd 만 (8자리)
+> 인터페이스 · 엑셀 업로드처럼 구분자 없는 8자리 날짜만 받습니다. 없는 날짜(20260230)도 막습니다.
+@매개 (message = '날짜는 yyyyMMdd 8자리로 입력해 주세요. (예: 20261219)')
+@검사
+if (str !== '' && !(/^\d{8}$/.test(str) && toDate(str))) return $안내;
+@시험
+통과 | 20261219
+통과 |
+실패 | 2026-12-19
+실패 | 20260230
+실패 | 261219
+
+### withinPastDays | 최근 N일 이내 (지난 날짜 한도)
+> 실적 · 발생일을 너무 옛 날짜로 넣지 못하게 합니다(마감 뒤 소급 입력 막기). 앞날은 notAfterToday 와 같이 씁니다.
+@인자 7
+@매개 (days, message = '최근 {0}일 이내 날짜만 입력할 수 있습니다.')
+@안내값 $days
+@검사
+if (str !== '' && !(toDate(v) && Math.round((today() - toDate(v)) / 86400000) <= $days)) return $안내;
+@시험
+통과 | =new Date()
+통과 | =new Date(Date.now() - 7 * 86400000)
+실패 | =new Date(Date.now() - 8 * 86400000)
+실패 | 2000-01-01
+
+### yearMonthNotBefore | 다른 연월 이후 (종료 연월 ≥ 시작 연월)
+> 종료 연월 필드에 둡니다. 2026-12 · 202612 둘 다 받고, 시작 연월이 비어 있으면 통과합니다.
+@인자 'startYm', '시작 연월'
+@매개 (field, label, message = '{0} 이후 연월을 입력해 주세요.')
+@폼 {"startYm": "2026-07"}
+@안내값 $label
+@검사
+const fromYm = String(form[$field] ?? '').trim().replace('-', '');
+if (/^\d{6}$/.test(str.replace('-', '')) && /^\d{6}$/.test(fromYm) && str.replace('-', '') < fromYm) return $안내;
+@시험
+통과 | 2026-07
+통과 | 202612
+실패 | 2026-06
+
+### yearMonthNotAfterNow | 이번 달 이전 연월 (이번 달 포함)
+> 실적 연월처럼 앞으로 올 달을 막습니다. 2026-12 · 202612 둘 다 받습니다.
+@매개 (message = '이번 달 이전 연월을 입력해 주세요.')
+@검사
+const nowYm = String(today().getFullYear()) + String(today().getMonth() + 1).padStart(2, '0');
+if (/^\d{4}-?\d{2}$/.test(str) && str.replace('-', '') > nowYm) return $안내;
+@시험
+통과 | 2026-11
+통과 | =(new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2, '0'))
+실패 | 2099-12
+실패 | 209901
+
+### timeBetween | 시간 범위 (HH:mm, 업무 시간 안)
+> 방문 · 입고 예약 시간이 정한 시간 안인지 봅니다. 시작 · 끝 시간은 파라미터로 바꿉니다(둘 다 포함).
+@인자 '08:00', '18:00'
+@매개 (min, max, message = '{0}~{1} 사이 시간을 입력해 주세요.')
+@안내값 $min, $max
+@검사
+if (str !== '' && !(/^([01]\d|2[0-3]):[0-5]\d$/.test(str) && str >= $min && str <= $max)) return $안내;
+@시험
+통과 | 08:00
+통과 | 18:00
+실패 | 07:59
+실패 | 18:01
+실패 | 9:30
 
 ## 형식
 ### email | 이메일
@@ -1315,6 +1473,66 @@ if (str !== '' && !(position && Math.abs(Number(position[1])) <= 90 && Math.abs(
 통과 | 37.5665, 126.9780
 실패 | 137.5, 126.9
 
+### noKorean | 한글 금지 (영문 품명 · 경로)
+> 영문 품명 · 파일 경로 · 인터페이스 코드처럼 한글이 들어가면 안 되는 필드. 자음 · 모음만 넣은 값도 막습니다.
+@매개 (message = '한글은 입력할 수 없습니다.')
+@검사
+if (/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(raw)) return $안내;
+@시험
+통과 | BRACKET ASSY-FR LH
+통과 |
+실패 | BRACKET 좌
+실패 | ㅠㅠ
+
+### identifier | 영문으로 시작하는 ID (영문 · 숫자 · 밑줄)
+> 프로그램 ID · 화면 ID · 파라미터 이름처럼 코드에서 이름으로 쓰는 값.
+@매개 (message = '영문으로 시작하는 영문 · 숫자 · _ 만 입력할 수 있습니다.')
+@검사
+if (str !== '' && !/^[A-Za-z][A-Za-z0-9_]*$/.test(str)) return $안내;
+@시험
+통과 | partList
+통과 | PART_LIST_01
+실패 | 1partList
+실패 | part-list
+실패 | 부품목록
+
+### urlPath | 메뉴 경로 (/ 로 시작)
+> 메뉴 URL · API 경로. / 로 시작하고 영문 · 숫자 · - _ . / 만 쓰며 // 는 막습니다. http:// 로 시작하는 전체 주소는 url 룰을 씁니다.
+@매개 (message = '경로는 / 로 시작하는 영문 · 숫자 · - _ . / 로 입력해 주세요. (예: /part/list)')
+@검사
+if (str !== '' && !(/^\/[A-Za-z0-9_.\/-]*$/.test(str) && !str.includes('//'))) return $안내;
+@시험
+통과 | /part/list
+통과 | /
+실패 | part/list
+실패 | /part//list
+실패 | /부품/list
+실패 | /part/list?id=1
+
+### ipv4Cidr | IP 또는 IP 대역 (10.20.30.0/24)
+> 접속 허용 IP 설정. IP 하나(10.20.30.40)나 대역(10.20.30.0/24, 마스크 0~32)을 받습니다.
+@매개 (message = 'IP 또는 IP 대역 포맷이 아닙니다. (예: 10.20.30.0/24)')
+@검사
+if (str !== '' && !/^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\/(3[0-2]|[12]?\d))?$/.test(str)) return $안내;
+@시험
+통과 | 10.20.30.40
+통과 | 10.20.30.0/24
+실패 | 10.20.30.0/33
+실패 | 10.20.30/24
+실패 | 10.20.30.256
+
+### javaClassName | 패키지를 포함한 클래스 이름
+> 배치 Job · 핸들러 클래스 설정(com.example.batch.PartSyncJob). 패키지는 소문자, 클래스는 대문자로 시작합니다.
+@매개 (message = '패키지를 포함한 클래스 이름을 입력해 주세요. (예: com.example.batch.PartSyncJob)')
+@검사
+if (str !== '' && !/^([a-z_][a-z0-9_]*\.)+[A-Z][A-Za-z0-9_]*$/.test(str)) return $안내;
+@시험
+통과 | com.example.batch.PartSyncJob
+실패 | PartSyncJob
+실패 | com.example.batch.partSyncJob
+실패 | com.example.batch.
+실패 | com/example/PartSyncJob
+
 ## 선택 · 공통코드
 ### oneOf | 허용 값 안에서만 (공통코드)
 > 공통코드 목록(서버에서 받은 값)에 있는 값만. 엑셀 업로드 · 직접 입력 필드에 씁니다.
@@ -1426,6 +1644,20 @@ if (str !== '' && liveRows(form[$rowsField]).some((r) => r._rowKey !== form._row
 통과 | 52910-P2100
 실패 | 52910-P2000
 
+### oneOfCodes | 공통코드 목록 안에서만 (객체 배열 · 사용 안 함 제외)
+> 서버에서 받은 공통코드 목록([{ code, name, useYn }])에 있는 코드인지 봅니다. useYn 이 'N' 인 코드는 없는 것으로 봅니다. 코드 프로퍼티 이름은 둘째 파라미터로 바꿉니다.
+@인자 [{ code: 'EA', name: '개' }, { code: 'SET', name: '세트' }, { code: 'BOX', name: '박스', useYn: 'N' }], 'code', '단위'
+@매개 (codes, key, label, message = '{0} 값이 올바르지 않습니다.')
+@안내값 $label
+@검사
+if (str !== '' && !$codes.some((c) => c && String(c[$key]) === str && c.useYn !== 'N')) return $안내;
+@시험
+통과 | EA
+통과 |
+실패 | KG
+실패 | BOX
+실패 | ea
+
 ## 다른 필드 비교
 ### lessOrEqualField | 다른 필드 이하 (출고 ≤ 재고)
 > 출고 수량 ≤ 재고, 할인 금액 ≤ 금액.
@@ -1515,6 +1747,19 @@ if (Math.abs(fieldSum - $total) >= 1e-9) return $안내;
 @시험
 통과 | 50
 실패 | 40
+
+### notChanged | 수정 때 키 값 바꾸기 금지 (원래 값과 같아야 함)
+> 품번 · 코드처럼 등록 뒤에는 바꾸면 안 되는 필드. 원래 값(다른 필드)이 있으면 그 값과 같아야 하고, 원래 값이 비어 있으면(등록) 통과합니다.
+@인자 'orgPartNo', '품번'
+@매개 (field, label, message = '{0}은(는) 수정할 수 없습니다.')
+@폼 {"orgPartNo": "52910-P2000"}
+@안내값 $label
+@검사
+if (String(form[$field] ?? '').trim() !== '' && str !== String(form[$field]).trim()) return $안내;
+@시험
+통과 | 52910-P2000
+실패 | 52910-P2100
+실패 |
 
 ## 파일
 ### fileExt | 허용 확장자
@@ -1631,6 +1876,19 @@ if (dupName !== undefined) return $안내;
 @시험
 통과 | =[{ name: 'a.pdf', size: 1 }, { name: 'b.pdf', size: 1 }]
 실패 | =[{ name: 'a.pdf', size: 1 }, { name: 'A.PDF', size: 2 }]
+
+### minFileCount | 첨부 최소 개수
+> 불량 사진 2장 이상처럼 첨부가 N개 이상 있어야 합니다. 삭제 표시(_state 'D')한 파일은 세지 않습니다.
+@인자 2, '불량 사진'
+@매개 (min, label, message = '{0} 파일을 {1}개 이상 첨부해 주세요.')
+@안내값 $label, $min
+@검사
+if (toFiles(v).length < $min) return $안내;
+@시험
+통과 | =[{ name: 'ng_front.jpg', size: 2048 }, { name: 'ng_back.jpg', size: 2048 }]
+실패 | =[{ name: 'ng_front.jpg', size: 2048 }]
+실패 | =[{ name: 'ng_front.jpg', size: 2048 }, { name: 'ng_back.jpg', size: 2048, _state: 'D' }]
+실패 | =[]
 
 ## 그리드 저장
 ### rowsRequired | 줄마다 필수 필드
@@ -1878,3 +2136,75 @@ for (let i = 0; i < rows.length; i++) {
 @시험
 통과 | =[{ email: 'kim@a-parts.co.kr' }, { email: '' }]
 실패 | =[{ email: 'kim@a-parts.co.kr' }, { email: 'lee@' }]
+
+### rowsOnlyOne | 한 줄만 지정 (대표 담당자 · 기본값)
+> 대표 담당자 · 기본 창고처럼 그리드에서 정확히 한 줄만 지정해야 하는 칼럼. 삭제 표시 줄은 빼고, 줄이 하나도 없으면 통과합니다(줄 수는 rowsMin).
+@인자 'mainYn', 'Y', '대표 담당자'
+@매개 (column, value, label, message = '{0}은(는) 한 줄만 지정해 주세요. (지금 {1}줄)')
+@안내값 $label, onlyCount
+@검사
+const onlyCount = liveRows(v).filter((r) => r[$column] === $value).length;
+if (liveRows(v).length > 0 && onlyCount !== 1) return $안내;
+@시험
+통과 | =[{ userNm: '김민수', mainYn: 'Y' }, { userNm: '이서연', mainYn: 'N' }]
+통과 | =[{ userNm: '김민수', mainYn: 'Y' }, { userNm: '이서연', mainYn: 'Y', _state: 'D' }]
+실패 | =[{ userNm: '김민수', mainYn: 'Y' }, { userNm: '이서연', mainYn: 'Y' }]
+실패 | =[{ userNm: '김민수', mainYn: 'N' }]
+통과 | =[]
+
+### rowsNoOverlap | 줄 사이 기간 겹침 금지 (단가 적용 기간)
+> 같은 키(품번 등)를 가진 줄끼리 시작일~종료일이 하루라도 겹치면 막습니다. 키를 비우면([]) 모든 줄을 서로 비교합니다. 삭제 표시 줄과 날짜가 빈 줄은 건너뜁니다.
+@인자 'startDate', 'endDate', ['partNo']
+@매개 (fromColumn, toColumn, keys = [], message = '{0}번째 · {1}번째 줄 기간이 겹칩니다.')
+@안내값 j + 1, i + 1
+@검사
+for (let i = 0; i < rows.length; i++) {
+  for (let j = 0; j < i; j++) {
+    const [a, b] = [rows[j], rows[i]];
+    if (!a || !b || a._state === 'D' || b._state === 'D' || !$keys.every((k) => String(a[k] ?? '').trim() === String(b[k] ?? '').trim())) continue;
+    const span = [a[$fromColumn], a[$toColumn], b[$fromColumn], b[$toColumn]].map((x) => toDate(x));
+    if (span.every(Boolean) && span[0] <= span[3] && span[2] <= span[1]) return $안내;
+  }
+}
+@시험
+통과 | =[{ partNo: '52910-P2000', startDate: '2026-01-01', endDate: '2026-06-30' }, { partNo: '52910-P2000', startDate: '2026-07-01', endDate: '2026-12-31' }]
+실패 | =[{ partNo: '52910-P2000', startDate: '2026-01-01', endDate: '2026-06-30' }, { partNo: '52910-P2000', startDate: '2026-06-30', endDate: '2026-12-31' }]
+통과 | =[{ partNo: '52910-P2000', startDate: '2026-01-01', endDate: '2026-06-30' }, { partNo: '52910-P2100', startDate: '2026-03-01', endDate: '2026-12-31' }]
+통과 | =[{ partNo: '52910-P2000', startDate: '2026-01-01', endDate: '2026-06-30' }, { partNo: '52910-P2000', startDate: '2026-03-01', endDate: '2026-12-31', _state: 'D' }]
+
+### rowsSumMax | 칼럼 합계 한도 (입고 합계 ≤ 발주 수량)
+> 그리드 숫자 칼럼의 합계가 한도를 넘으면 막습니다(분할 입고 · 분할 출하 · 배분 수량). 삭제 표시 줄은 빼고 셉니다.
+@인자 'qty', '입고 수량', 1000
+@매개 (column, label, max, message = '{0} 합계는 {1}까지입니다. (지금 {2})')
+@안내값 $label, $max.toLocaleString('ko-KR'), Math.round(sumNow * 100) / 100
+@검사
+const sumNow = liveRows(v).reduce((total, r) => total + (toNumber(r[$column]) || 0), 0);
+if (sumNow > $max + 1e-9) return $안내;
+@시험
+통과 | =[{ qty: '600' }, { qty: 400 }]
+통과 | =[{ qty: 600 }, { qty: 400 }, { qty: 100, _state: 'D' }]
+실패 | =[{ qty: 600 }, { qty: 401 }]
+
+### rowsCheckedMax | 체크한 줄 최대 N건
+> 일괄 승인 · 일괄 발주처럼 한 번에 처리할 수 있는 건수를 막습니다.
+@인자 50
+@매개 (max, message = '한 번에 {0}건까지 처리할 수 있습니다.')
+@안내값 $max
+@검사
+if (rows.filter((r) => r && r._checked).length > $max) return $안내;
+@시험
+통과 | =Array.from({ length: 50 }, () => ({ _checked: true }))
+실패 | =Array.from({ length: 51 }, () => ({ _checked: true }))
+통과 | =[{ _checked: false }]
+
+### rowsCheckedSame | 체크한 줄의 값이 모두 같아야 함 (같은 협력사만 일괄 발주)
+> 체크한 줄들의 칼럼 값(협력사 · 통화 · 상태)이 서로 다르면 막습니다. 체크하지 않은 줄은 보지 않습니다.
+@인자 'vendorCd', '협력사'
+@매개 (column, label, message = '{0}이(가) 같은 줄만 함께 처리할 수 있습니다.')
+@안내값 $label
+@검사
+const checkedValues = new Set(rows.filter((r) => r && r._checked).map((r) => String(r[$column] ?? '').trim()));
+if (checkedValues.size > 1) return $안내;
+@시험
+통과 | =[{ _checked: true, vendorCd: 'V1001' }, { _checked: true, vendorCd: 'V1001' }, { _checked: false, vendorCd: 'V1002' }]
+실패 | =[{ _checked: true, vendorCd: 'V1001' }, { _checked: true, vendorCd: 'V1002' }]
