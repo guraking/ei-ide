@@ -24,6 +24,7 @@ import com.intellij.openapi.util.SystemInfo;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.ColoredTableCellRenderer;
+import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.EditorTextField;
 import com.intellij.ui.JBColor;
@@ -38,6 +39,7 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
+import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
@@ -55,6 +57,7 @@ import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.JTree;
 import javax.swing.ListSelectionModel;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Timer;
@@ -62,6 +65,10 @@ import javax.swing.event.ChangeEvent;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.TableColumnModelEvent;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
+import javax.swing.tree.TreeSelectionModel;
 import javax.swing.event.TableColumnModelListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumn;
@@ -106,6 +113,10 @@ public final class ValidationBenchDialog extends DialogWrapper {
     private static final int PADDING = 6;
     private static final int AI_ROWS = 4;
     private static final String CODE_NAME = "검증.js";
+    /** 처음 열 때 넣어 두는 룰과 테스트 값(값 · Pass 여부). */
+    private static final String START_RULE = "required";
+    private static final List<ValidationCatalog.Sample> START_VALUES = List.of(
+            new ValidationCatalog.Sample(true, "ABC"), new ValidationCatalog.Sample(false, ""), new ValidationCatalog.Sample(false, "   "));
     /** 시험 값 칸에서 줄바꿈을 한 줄로 보이는 표시. */
     private static final String NEWLINE_MARK = "⏎";
     private static final int ARGS_COLUMN = 1;
@@ -146,7 +157,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
     private final EditorTextField code;
     private final SearchTextField ruleSearch = new SearchTextField(false);
     private final SearchTextField presetSearch = new SearchTextField(false);
-    private final JBList<ValidationCatalog.Rule> ruleList = wideList();
+    private final Tree ruleTree = new Tree(new DefaultMutableTreeNode());
     private final JBList<ValidationCatalog.Preset> presetList = wideList();
     private final JBTextArea ruleDescription = description();
     private final JBTextArea presetDescription = description();
@@ -198,6 +209,16 @@ public final class ValidationBenchDialog extends DialogWrapper {
         fieldName.setText(ValidationCatalog.DEFAULT_FIELD);
         if (initialValue != null && !initialValue.isEmpty()) {
             valueModel.addRow(new Object[]{initialValue, "", "", ""});
+        }
+        ValidationCatalog.Rule start = catalog == null ? null : catalog.rule(START_RULE);
+        if (start != null) {
+            filling = true;
+            try {
+                callModel.addRow(new Object[]{start, start.args(), ""});
+                addSamples(START_VALUES, true);
+            } finally {
+                filling = false;
+            }
         }
         if (catalog == null) {
             setStatus(BootServersBundle.message("val.catalog.failed"), true);
@@ -267,40 +288,49 @@ public final class ValidationBenchDialog extends DialogWrapper {
 
     private JComponent rulePanel() {
         List<ValidationCatalog.Rule> rules = catalog == null ? List.of() : catalog.rules();
-        ruleList.setListData(rules.toArray(new ValidationCatalog.Rule[0]));
-        ruleList.setCellRenderer(new ColoredListCellRenderer<>() {
+        ruleTree.setRootVisible(false);
+        ruleTree.setShowsRootHandles(true);
+        ruleTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        ruleTree.setCellRenderer(new ColoredTreeCellRenderer() {
             @Override
-            protected void customizeCellRenderer(@NotNull JList<? extends ValidationCatalog.Rule> l, ValidationCatalog.Rule r, int index,
-                                                 boolean selected, boolean focus) {
-                append(r.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(r.title());
-                setToolTipText(r.title());
+            public void customizeCellRenderer(@NotNull JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row,
+                                              boolean focus) {
+                Object o = ((DefaultMutableTreeNode) value).getUserObject();
+                if (o instanceof ValidationCatalog.Rule r) {
+                    append(r.title());
+                    setToolTipText(r.title());
+                } else if (o instanceof String group) {
+                    append(group);
+                    append("  " + ((DefaultMutableTreeNode) value).getChildCount(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                    setToolTipText(null);
+                }
             }
         });
-        ruleList.getEmptyText().setText(BootServersBundle.message("val.rules.none"));
-        ruleList.addListSelectionListener(e -> {
-            ValidationCatalog.Rule r = ruleList.getSelectedValue();
+        ruleTree.getEmptyText().setText(BootServersBundle.message("val.rules.none"));
+        ruleTree.addTreeSelectionListener(e -> {
+            ValidationCatalog.Rule r = selectedRule();
             ruleDescription.setText(r == null ? BootServersBundle.message("val.rules.intro", rules.size())
                     : r.title() + "\n" + r.description() + "\n\n" + r.name() + r.signature());
             ruleDescription.setCaretPosition(0);
         });
-        ruleList.addMouseListener(new MouseAdapter() {
+        ruleTree.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    addRule(ruleList.getSelectedValue());
+                if (e.getClickCount() == 2 && selectedRule() != null) {
+                    addRule(selectedRule());
                 }
             }
         });
-        ruleList.addKeyListener(new KeyAdapter() {
+        ruleTree.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
-                    addRule(ruleList.getSelectedValue());
+                if (e.getKeyCode() == KeyEvent.VK_ENTER && selectedRule() != null) {
+                    addRule(selectedRule());
                     e.consume();
                 }
             }
         });
+        showRules(rules, false);
         List<String> haystacks = new ArrayList<>();
         for (ValidationCatalog.Rule r : rules) {
             haystacks.add((r.group() + " " + r.title() + " " + r.description() + " " + r.name()).toLowerCase(Locale.ROOT));
@@ -309,12 +339,12 @@ public final class ValidationBenchDialog extends DialogWrapper {
         ruleSearch.addDocumentListener(new DocumentAdapter() {
             @Override
             protected void textChanged(@NotNull DocumentEvent e) {
-                ruleList.setListData(filter(rules, haystacks, ruleSearch.getText()).toArray(new ValidationCatalog.Rule[0]));
+                showRules(filter(rules, haystacks, ruleSearch.getText()), !ruleSearch.getText().isBlank());
             }
         });
         ruleDescription.setText(BootServersBundle.message("val.rules.intro", rules.size()));
         JButton add = new JButton(BootServersBundle.message("val.rules.add"));
-        add.addActionListener(e -> addRule(ruleList.getSelectedValue()));
+        add.addActionListener(e -> addRule(selectedRule()));
         JPanel foot = new JPanel(new BorderLayout());
         foot.add(ruleDescription, BorderLayout.CENTER);
         JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -322,7 +352,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
         buttonRow.setBorder(JBUI.Borders.empty(0, PADDING, PADDING, PADDING));
         foot.add(buttonRow, BorderLayout.SOUTH);
         foot.setBorder(JBUI.Borders.customLineTop(JBColor.border()));
-        return listPanel(ruleSearch, ruleList, foot);
+        return listPanel(ruleSearch, ruleTree, foot);
     }
 
     private JComponent presetPanel() {
@@ -394,7 +424,30 @@ public final class ValidationBenchDialog extends DialogWrapper {
         return panel;
     }
 
-    private static JComponent listPanel(SearchTextField search, JBList<?> list, JComponent foot) {
+    /** 룰 나무: 묶음 → 룰. 찾는 중이면 모두 펴고, 아니면 첫 묶음만 편다. */
+    private void showRules(List<ValidationCatalog.Rule> rules, boolean expandAll) {
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode();
+        DefaultMutableTreeNode group = null;
+        for (ValidationCatalog.Rule r : rules) {
+            if (group == null || !group.getUserObject().equals(r.group())) {
+                group = new DefaultMutableTreeNode(r.group());
+                root.add(group);
+            }
+            group.add(new DefaultMutableTreeNode(r));
+        }
+        ruleTree.setModel(new DefaultTreeModel(root));
+        for (int i = 0; i < root.getChildCount() && (expandAll || i == 0); i++) {
+            ruleTree.expandPath(new TreePath(((DefaultMutableTreeNode) root.getChildAt(i)).getPath()));
+        }
+    }
+
+    private @Nullable ValidationCatalog.Rule selectedRule() {
+        TreePath path = ruleTree.getSelectionPath();
+        Object o = path == null ? null : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+        return o instanceof ValidationCatalog.Rule r ? r : null;
+    }
+
+    private static JComponent listPanel(SearchTextField search, JComponent list, JComponent foot) {
         JPanel top = new JPanel(new BorderLayout());
         top.add(search, BorderLayout.CENTER);
         top.setBorder(JBUI.Borders.empty(PADDING));
