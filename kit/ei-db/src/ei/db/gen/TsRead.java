@@ -63,24 +63,24 @@ final class TsRead {
   private static final List<String> SKIP = List.of("java.", "javax.", "jakarta.", "kotlin.", "kotlinx.", "scala.", "groovy.",
       "org.springframework.", "com.fasterxml.", "org.apache.", "lombok.", "io.swagger.", "org.hibernate.", "reactor.",
       "com.google.", "org.slf4j.", "org.mybatis.", "org.openapitools.", "io.micrometer.", "org.jetbrains.");
-  /** 패키지째 넣을 때 빼는 클래스(화면 응답 · 요청이 아닌 것). */
-  private static final Set<String> NOT_DTO = Set.of("Controller", "RestController", "Service", "Component", "Repository", "Mapper",
-      "Configuration", "SpringBootApplication", "RestControllerAdvice", "ControllerAdvice", "Aspect", "FeignClient");
   private static final String OBJECT = "java.lang.Object";
   private static final String JSON_VALUE = "JsonValue";
   private static final String VALUE = "value";
 
-  /** 다 읽었으면 classes, 한도에서 멈췄으면 cut 이 true. */
-  record Read(List<Cls> classes, boolean cut) {}
+  /** 다 읽었으면 classes, 한도에서 멈췄으면 cut 이 true. beans 는 고른 것 가운데 컨트롤러 · 서비스 · 매퍼라 뺀 클래스 이름. */
+  record Read(List<Cls> classes, boolean cut, List<String> beans) {}
 
   static Read read(Project project, Collection<String> rootNames) {
     JavaPsiFacade facade = JavaPsiFacade.getInstance(project);
     GlobalSearchScope scope = GlobalSearchScope.allScope(project);
     Deque<PsiClass> queue = new ArrayDeque<>();
     Set<String> roots = new LinkedHashSet<>(rootNames);
+    List<String> beans = new ArrayList<>();
     for (String qn : rootNames) {
       PsiClass c = facade.findClass(qn, scope);
-      if (c != null) queue.add(c);
+      if (c == null) continue;
+      if (bean(c)) beans.add(c.getName());
+      else queue.add(c);
     }
     Map<String, Cls> out = new LinkedHashMap<>();
     boolean cut = false;
@@ -95,7 +95,7 @@ final class TsRead {
       }
       out.put(qn, cls(c, roots.contains(qn), queue));
     }
-    return new Read(new ArrayList<>(out.values()), cut);
+    return new Read(new ArrayList<>(out.values()), cut, beans);
   }
 
   private static Cls cls(PsiClass c, boolean root, Deque<PsiClass> queue) {
@@ -123,14 +123,14 @@ final class TsRead {
     if (c.isRecord()) {
       for (PsiRecordComponent rc : c.getRecordComponents()) {
         List<Ann> anns = anns(rc);
-        if (TsModel.ignored(anns)) continue;
+        if (TsModel.ignored(anns) || beanType(rc.getType())) continue;
         fields.add(field(rc.getName(), rc.getType(), anns, comment(rc), naming, true, queue));
       }
     } else {
       for (PsiField f : c.getFields()) {
         if (f.hasModifierProperty(PsiModifier.STATIC) || f.hasModifierProperty(PsiModifier.TRANSIENT)) continue;
         List<Ann> anns = anns(f);
-        if (TsModel.ignored(anns)) continue;
+        if (TsModel.ignored(anns) || beanType(f.getType())) continue;
         fields.add(field(f.getName(), f.getType(), anns, comment(f), naming, false, queue));
       }
     }
@@ -266,13 +266,23 @@ final class TsRead {
   }
 
   private static boolean dto(PsiClass c) {
-    if (c.getQualifiedName() == null || c.isInterface() || c.isAnnotationType()) return false;
-    if (c.getModifierList() == null) return true;
+    return c.getQualifiedName() != null && !c.isInterface() && !c.isAnnotationType() && !bean(c);
+  }
+
+  /** 컨트롤러 · 서비스 · 매퍼 같은 스프링 부품인가(주석은 이름만 본다). */
+  private static boolean bean(PsiClass c) {
+    List<Ann> names = new ArrayList<>();
+    if (c.getModifierList() == null) return false;
     for (PsiAnnotation a : c.getModifierList().getAnnotations()) {
       PsiJavaCodeReferenceElement ref = a.getNameReferenceElement();
-      if (ref != null && ref.getReferenceName() != null && NOT_DTO.contains(ref.getReferenceName())) return false;
+      if (ref != null && ref.getReferenceName() != null) names.add(new Ann(ref.getReferenceName(), Map.of()));
     }
-    return true;
+    return TsModel.bean(names);
+  }
+
+  /** 필드 형식이 주입받는 부품(서비스 · 매퍼 등)인가. */
+  private static boolean beanType(PsiType t) {
+    return t instanceof PsiClassType ct && ct.resolve() instanceof PsiClass c && !(c instanceof PsiTypeParameter) && bean(c);
   }
 
   /** 편집기 커서가 있는 바깥쪽 클래스(맨 위 클래스가 아니라 커서를 감싼 가장 안쪽 이름 있는 클래스). */

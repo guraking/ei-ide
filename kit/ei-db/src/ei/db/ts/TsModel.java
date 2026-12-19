@@ -51,7 +51,13 @@ public final class TsModel {
   // ---- 필드 규칙(두 읽기가 같이 쓴다) ----
 
   private static final Set<String> REQUIRED_ANNS = Set.of("NotNull", "NotBlank", "NotEmpty", "NonNull");
-  private static final Set<String> IGNORE_ANNS = Set.of("JsonIgnore", "JsonBackReference");
+  /** JSON 에 나오지 않는 필드: Jackson 제외 · 스프링 주입 · 설정값. */
+  private static final Set<String> IGNORE_ANNS = Set.of("JsonIgnore", "JsonBackReference", "Autowired", "Resource", "Inject", "Value");
+  /** 화면 응답 · 요청이 아닌 클래스(컨트롤러 · 서비스 · 매퍼 같은 스프링 부품). */
+  private static final Set<String> BEAN_ANNS = Set.of("Controller", "RestController", "Service", "Component", "Repository", "Mapper",
+      "Configuration", "SpringBootApplication", "RestControllerAdvice", "ControllerAdvice", "Aspect", "FeignClient");
+  /** 설명이 아닌 도구 주석(포매터 · 검사기 지시). */
+  private static final Pattern TOOL_COMMENT = Pattern.compile("^(@formatter:(on|off)|noinspection\\b|NOSONAR|CHECKSTYLE|language=|\\$NON-NLS).*", Pattern.CASE_INSENSITIVE);
   private static final String TRUE = "true";
   private static final Pattern IS_PREFIX = Pattern.compile("is([A-Z].*)");
   private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
@@ -63,6 +69,14 @@ public final class TsModel {
   public static boolean ignored(List<Ann> anns) {
     for (Ann a : anns) {
       if (IGNORE_ANNS.contains(a.name())) return true;
+    }
+    return false;
+  }
+
+  /** 클래스 주석으로 보아 컨트롤러 · 서비스 · 매퍼 같은 스프링 부품인가(TS 로 만들지 않는다). */
+  public static boolean bean(List<Ann> classAnns) {
+    for (Ann a : classAnns) {
+      if (BEAN_ANNS.contains(a.name())) return true;
     }
     return false;
   }
@@ -98,7 +112,16 @@ public final class TsModel {
       if (a.name().equals("ApiModel") && notBlank(a.attr("description"))) return clean(a.attr("description"));
       if (a.name().equals("ApiModel") && notBlank(a.attr("value"))) return clean(a.attr("value"));
     }
-    return sourceComment == null ? "" : clean(sourceComment);
+    return sourceComment == null ? "" : firstLine(sourceComment);
+  }
+
+  /** 소스 주석은 첫 줄만 설명으로 쓴다(이력 · 작성자 줄 빼기). 도구 주석 줄은 건너뛴다. */
+  static String firstLine(String comment) {
+    for (String line : comment.split("\\R")) {
+      String t = clean(line);
+      if (!t.isEmpty() && !TOOL_COMMENT.matcher(t).matches()) return t;
+    }
+    return "";
   }
 
   /**
