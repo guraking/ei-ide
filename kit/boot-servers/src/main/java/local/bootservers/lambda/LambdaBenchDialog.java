@@ -200,7 +200,7 @@ public final class LambdaBenchDialog extends DialogWrapper {
         if (examples.isEmpty()) {
             setStatus(BootServersBundle.message("lambda.examples.failed"), true);
         } else if (text.isBlank()) {
-            // 고른 글 없이 열면 맨 앞 예제(기본 묶음 첫 예제)를 칸에 넣어 두고, 돌리기는 「실행」 으로
+            // 선택한 코드 없이 열면 맨 앞 예제(기본 그룹 첫 예제)를 코드 영역에 넣어 두고, 실행은 「실행」 단추로
             LambdaExamples.Example first = examples.get(0);
             shownExample = first;
             description.setText(first.title() + "\n" + first.description());

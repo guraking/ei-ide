@@ -174,7 +174,7 @@ for (Integer n : numbers) {
     result.add(n * 10);
 }
 show(result);
-### map: 글을 잘라 앞 5자리만
+### map: 문자열을 잘라 앞 5자리만
 > 품번의 앞 5자리(부품 분류)만 뽑습니다.
 --- 준비 기본
 --- 람다
@@ -188,8 +188,8 @@ for (String p : partNos) {
     result.add(p.substring(0, 5));
 }
 show(result);
-### mapToInt · sum: 칸을 숫자로 바꿔 합치기
-> record 의 수량 칸을 int 로 바꿔 더합니다. mapToInt 를 쓰면 sum · average 를 바로 쓸 수 있습니다.
+### mapToInt · sum: 필드를 숫자로 바꿔 합치기
+> record 의 수량 필드를 int 로 바꿔 더합니다. mapToInt 를 쓰면 sum · average 를 바로 쓸 수 있습니다.
 --- 준비 기본, 부품
 --- 람다
 int total = parts.stream()
@@ -202,8 +202,8 @@ for (Part p : parts) {
     total += p.qty();
 }
 show("수량 합", total);
-### mapToObj: 숫자로 글 만들기
-> 1부터 3까지 숫자로 발주 번호 글을 만듭니다.
+### mapToObj: 숫자로 문자열 만들기
+> 1부터 3까지 숫자로 발주 번호 문자열을 만듭니다.
 --- 준비 기본
 --- 람다
 List<String> result = IntStream.rangeClosed(1, 3)
@@ -266,7 +266,7 @@ for (String p : partNos) {
 }
 show(result);
 ### sorted: 작은 값부터 정렬
-> 인자 없는 sorted 는 숫자 · 글을 기본 순서(오름차순)로 정렬합니다.
+> 아규먼트 없는 sorted 는 숫자 · 문자열을 기본 순서(오름차순)로 정렬합니다.
 --- 준비 기본
 --- 람다
 List<Integer> result = numbers.stream()
@@ -289,7 +289,7 @@ show(result);
 List<Integer> result = new ArrayList<>(numbers);
 Collections.sort(result, Collections.reverseOrder());
 show(result);
-### Comparator.comparingInt: record 칸으로 정렬
+### Comparator.comparingInt: record 필드로 정렬
 > 부품을 수량이 적은 것부터 정렬합니다.
 --- 준비 기본, 부품
 --- 람다
@@ -301,7 +301,7 @@ show(result);
 List<Part> result = new ArrayList<>(parts);
 result.sort(Comparator.comparingInt(Part::qty));
 show(result);
-### reversed: 칸 기준 내림차순
+### reversed: 필드 기준 내림차순
 > comparingInt 뒤에 reversed 를 붙이면 수량이 많은 것부터 옵니다.
 --- 준비 기본, 부품
 --- 람다
@@ -313,7 +313,7 @@ show(result);
 List<Part> result = new ArrayList<>(parts);
 result.sort(Comparator.comparingInt(Part::qty).reversed());
 show(result);
-### thenComparing: 두 칸으로 정렬
+### thenComparing: 필드 두 개로 정렬
 > 차종으로 먼저 정렬하고, 차종이 같으면 품번으로 정렬합니다.
 --- 준비 기본, 부품
 --- 람다
@@ -467,8 +467,8 @@ for (int q : qtys) {
     }
 }
 show("가장 큰 수량", max);
-### IntStream.range: 번호(0부터)로 돌기
-> 0 부터 크기-1 까지 번호를 돌며 「번호:품번」 을 만듭니다. 끝 번호는 빠집니다.
+### IntStream.range: 인덱스(0부터)로 순회
+> 0 부터 크기-1 까지 인덱스를 순회하며 「번호:품번」 을 만듭니다. 끝 번호는 빠집니다.
 --- 준비 기본
 --- 람다
 List<String> result = IntStream.range(0, partNos.size())
@@ -510,7 +510,7 @@ for (int i = 0; i < 8; i++) {
 }
 show(result);
 ### Stream.iterate(시작, 조건, 다음): 조건이 있는 반복
-> 10 부터 10씩 늘리며 50 이하인 동안만 만듭니다. for 문의 세 칸과 같은 모양입니다.
+> 10 부터 10씩 늘리며 50 이하인 동안만 만듭니다. for 문의 세 부분(시작 · 조건 · 증가)과 같은 모양입니다.
 --- 준비 기본
 --- 람다
 List<Integer> result = Stream.iterate(10, n -> n <= 50, n -> n + 10).toList();
@@ -590,7 +590,7 @@ for (String p : partNos) {
 }
 String[] result = list.toArray(new String[0]);
 show(result);
-### count: 몇 개인지 세기
+### count: 몇 개인지 카운트
 > 5 보다 큰 값이 몇 개인지 셉니다. 결과는 long 입니다.
 --- 준비 기본
 --- 람다
@@ -646,7 +646,7 @@ for (Integer n : numbers) {
 }
 show("가장 작은 값", min);
 show("가장 큰 값", max);
-### max(Comparator.comparing): 칸이 가장 큰 줄
+### max(Comparator.comparing): 필드 값이 가장 큰 줄
 > 단가가 가장 비싼 부품 한 줄을 찾습니다.
 --- 준비 기본, 부품
 --- 람다
@@ -663,7 +663,7 @@ for (Part p : parts) {
 }
 show(top);
 ### summaryStatistics: 개수 · 합 · 최소 · 최대 · 평균을 한 번에
-> 한 번 돌아서 다섯 가지 값을 모두 얻습니다.
+> 한 번 순회해서 다섯 가지 값을 모두 얻습니다.
 --- 준비 기본, 부품
 --- 람다
 IntSummaryStatistics stats = parts.stream()
@@ -703,7 +703,7 @@ for (Integer n : numbers) {
 }
 show("가장 큰 값", biggest);
 ### reduce(초깃값, 쌓기, 합치기): 다른 형으로 접기
-> 부품(record)을 돌며 금액(BigDecimal)을 쌓습니다. 셋째 인자는 병렬일 때 조각을 합치는 함수입니다.
+> 부품(record)을 순회하며 금액(BigDecimal)을 쌓습니다. 셋째 아규먼트는 병렬일 때 조각을 합치는 함수입니다.
 --- 준비 기본, 부품
 --- 람다
 BigDecimal amount = parts.stream()
@@ -817,7 +817,7 @@ for (Integer n : numbers) {
 }
 result.add(0);
 show(result);
-### Collectors.toSet: 겹침 없는 묶음으로 모으기
+### Collectors.toSet: 중복 없는 Set 으로 모으기
 > 차종을 Set 으로 모읍니다. 순서는 정해지지 않습니다(순서가 필요하면 TreeSet · LinkedHashSet).
 --- 준비 기본, 부품
 --- 람다
@@ -832,7 +832,7 @@ for (Part p : parts) {
 }
 show(carTypes);
 ### Collectors.toMap: 키 · 값 Map 으로 모으기
-> 품번을 키, 품명을 값으로 Map 을 만듭니다. 같은 키가 두 번 나오면 예외가 나니 「목록 → Map」 묶음을 보세요.
+> 품번을 키, 품명을 값으로 Map 을 만듭니다. 같은 키가 두 번 나오면 예외가 나니 「목록 → Map」 그룹을 보세요.
 --- 준비 기본, 부품
 --- 람다
 Map<String, String> names = parts.stream()
@@ -844,7 +844,7 @@ for (Part p : parts) {
     names.put(p.partNo(), p.partName());
 }
 show(names);
-### Collectors.joining: 글을 이어 붙이기
+### Collectors.joining: 문자열 이어 붙이기
 > 품번을 쉼표로 잇고 앞뒤에 대괄호를 붙입니다.
 --- 준비 기본
 --- 람다
@@ -861,8 +861,8 @@ for (String p : partNos) {
     }
 }
 show("품번", joiner.toString());
-### Collectors.groupingBy: 칸으로 묶기
-> 차종별로 부품 목록을 묶습니다. 값은 그 차종의 부품 List 입니다.
+### Collectors.groupingBy: 필드로 그룹핑
+> 차종별로 부품 목록을 그룹핑합니다. 값은 그 차종의 부품 List 입니다.
 --- 준비 기본, 부품
 --- 람다
 Map<String, List<Part>> byCar = parts.stream()
@@ -896,7 +896,7 @@ for (Integer n : numbers) {
     parts2.get(n % 2 == 0).add(n);
 }
 show(parts2);
-### Collectors.counting: 묶어서 세기
+### Collectors.counting: 그룹핑해서 카운트
 > 차종별 부품 개수를 셉니다. 값은 Long 입니다.
 --- 준비 기본, 부품
 --- 람다
@@ -910,7 +910,7 @@ for (Part p : parts) {
     counts.put(p.carType(), now == null ? 1L : now + 1);
 }
 show(counts);
-### Collectors.summingInt: 묶어서 더하기
+### Collectors.summingInt: 그룹핑해서 합계
 > 차종별 수량 합을 구합니다.
 --- 준비 기본, 부품
 --- 람다
@@ -924,7 +924,7 @@ for (Part p : parts) {
     sums.put(p.carType(), (now == null ? 0 : now) + p.qty());
 }
 show(sums);
-### Collectors.averagingDouble: 묶어서 평균
+### Collectors.averagingDouble: 그룹핑해서 평균
 > 차종별 평균 수량을 구합니다.
 --- 준비 기본, 부품
 --- 람다
@@ -946,7 +946,7 @@ for (Map.Entry<String, int[]> e : sumCount.entrySet()) {
     avgs.put(e.getKey(), (double) e.getValue()[0] / e.getValue()[1]);
 }
 show(avgs);
-### Collectors.mapping: 묶고 칸 하나만 모으기
+### Collectors.mapping: 그룹핑하고 필드 하나만 모으기
 > 차종별로 부품 전체가 아니라 품번만 모읍니다.
 --- 준비 기본, 부품
 --- 람다
@@ -984,7 +984,7 @@ for (Map.Entry<String, Part> e : top.entrySet()) {
 }
 show(topNo);
 ### Collectors.teeing: 두 가지를 한 번에 모아 합치기
-> 한 번 돌면서 개수와 수량 합을 같이 모아 글 하나로 합칩니다.
+> 한 번 순회하면서 개수와 수량 합을 같이 모아 문자열 하나로 합칩니다.
 --- 준비 기본, 부품
 --- 람다
 String summary = parts.stream()
@@ -1000,7 +1000,7 @@ for (Part p : parts) {
 }
 show("요약", "부품 " + count + "개, 수량 " + sum);
 ### Function · andThen: 함수 이어 붙이기
-> 앞뒤 빈칸을 지운 뒤 길이를 잽니다. andThen 은 앞 함수 결과를 뒤 함수에 넘깁니다. for 문 칸은 람다 없이 쓴 코드입니다.
+> 앞뒤 빈칸을 지운 뒤 길이를 잽니다. andThen 은 앞 함수 결과를 뒤 함수에 넘깁니다. for 문 영역은 람다 없이 쓴 코드입니다.
 --- 준비 기본
 --- 람다
 Function<String, String> trim = String::strip;
@@ -1010,7 +1010,7 @@ show("길이", length.apply("  52910-P2000  "));
 String trimmed = "  52910-P2000  ".strip();
 show("길이", trimmed.length());
 ### Function · compose: 앞에 함수 끼우기
-> compose 는 andThen 과 반대로, 끼운 함수를 먼저 돌립니다. 대문자로 바꾼 뒤 「-」 를 지웁니다.
+> compose 는 andThen 과 반대로, 끼운 함수를 먼저 실행합니다. 대문자로 바꾼 뒤 「-」 를 지웁니다.
 --- 준비 기본
 --- 람다
 Function<String, String> noDash = s -> s.replace("-", "");
@@ -1049,7 +1049,7 @@ String s = "NX4";
 System.out.println("받음 " + s);
 System.out.println("길이 " + s.length());
 ### Supplier: 필요할 때 만들어 주기
-> 인자 없이 값을 만들어 주는 함수입니다. 부를 때마다 새 목록을 받습니다.
+> 아규먼트 없이 값을 만들어 주는 함수입니다. 부를 때마다 새 목록을 받습니다.
 --- 준비 기본
 --- 람다
 Supplier<List<String>> newList = ArrayList::new;
@@ -1126,7 +1126,7 @@ for (int i = 0; i < 3 && i < partNos.size(); i++) {
     System.out.println(partNos.get(i));
 }
 ### 메서드 참조: 생성자(Tag::new)
-> s -> new Tag(s) 를 Tag::new 로 줄여 씁니다. 글 목록을 record 목록으로 바꿉니다.
+> s -> new Tag(s) 를 Tag::new 로 줄여 씁니다. 문자열 목록을 record 목록으로 바꿉니다.
 --- 준비 기본
 --- 람다
 List<Tag> result = Stream.of("긴급", "검토", "보류")
