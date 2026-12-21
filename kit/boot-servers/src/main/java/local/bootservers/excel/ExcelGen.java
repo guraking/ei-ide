@@ -5,6 +5,7 @@ import local.bootservers.excel.ExcelSpec.ColType;
 import local.bootservers.excel.ExcelSpec.Format;
 import local.bootservers.excel.ExcelSpec.Mode;
 import local.bootservers.excel.ExcelSpec.Output;
+import local.bootservers.excel.ExcelSpec.Poi;
 import local.bootservers.excel.ExcelSpec.Result;
 import local.bootservers.excel.ExcelSpec.Sheet;
 import local.bootservers.excel.ExcelSpec.Spec;
@@ -35,6 +36,7 @@ public final class ExcelGen {
 
     private static final Pattern IDENT = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
     private static final String SERVLET = "jakarta.servlet.http.HttpServletResponse";
+    private static final String JAVAX_SERVLET = "javax.servlet.http.HttpServletResponse";
     private static final String XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final String CSV_TYPE = "text/csv; charset=UTF-8";
     private static final int MAX_WIDTH_CHARS = 60;
@@ -182,6 +184,10 @@ public final class ExcelGen {
         if (spec.mode() == Mode.BOTH && spec.down().format() == Format.CSV) {
             throw new IllegalArgumentException("업로드는 엑셀 파일(.xlsx)을 읽습니다. 통합에서는 XSSF · SXSSF 를 고르세요.");
         }
+        if (spec.poi().java8() && spec.style() != Style.PLAIN) {
+            throw new IllegalArgumentException("「" + spec.style().label + "」 방식은 " + Poi.V5.label + " 에서만 만듭니다. 「POI 판」을 "
+                    + Poi.V5.label + " 로 두거나 「" + Style.PLAIN.label + "」 를 고르세요.");
+        }
         if (spec.style() != Style.PLAIN) {
             List<String> unsupported = new ArrayList<>();
             if (spec.download()) {
@@ -213,6 +219,9 @@ public final class ExcelGen {
             }
             if (spec.upload() && spec.up().crossCheck()) {
                 unsupported.add("시트끼리 대조");
+            }
+            if (spec.upload() && spec.up().nextSheets()) {
+                unsupported.add("이어진 시트도 같이 읽기");
             }
             if (!unsupported.isEmpty()) {
                 throw new IllegalArgumentException("「" + spec.style().label + "」 방식은 " + String.join(" · ", unsupported)
@@ -349,6 +358,33 @@ public final class ExcelGen {
         return b.append('\n').append(body).toString();
     }
 
+    /** POI 5 밖의 판은 Java 8 프로젝트(스프링 부트 2 · javax.servlet)에 맞춘다. */
+    private static boolean j8(Spec spec) {
+        return spec.poi().java8();
+    }
+
+    private static String servlet(Spec spec) {
+        return j8(spec) ? JAVAX_SERVLET : SERVLET;
+    }
+
+    /** URLEncoder.encode 의 문자셋 파라미터. Java 8 에는 Charset 을 받는 encode 가 없다. */
+    private static String urlCharset(Spec spec) {
+        return j8(spec) ? "StandardCharsets.UTF_8.name()" : "StandardCharsets.UTF_8";
+    }
+
+    private static String emptyList(Spec spec, Set<String> im) {
+        if (j8(spec)) {
+            im.add("java.util.Collections");
+            return "Collections.emptyList()";
+        }
+        return "List.of()";
+    }
+
+    /** 앞뒤 공백 떼기: Java 8 에는 strip 이 없다. */
+    private static String strip(Spec spec) {
+        return j8(spec) ? "trim()" : "strip()";
+    }
+
     // ---------------------------------------------------------------- 다운로드
 
     private static String download(Spec spec, String cls) {
@@ -397,11 +433,11 @@ public final class ExcelGen {
         String args = args(spec);
         if (d.list()) switch (d.output()) {
             case RESPONSE -> {
-                im.add(SERVLET);
+                im.add(servlet(spec));
                 im.add("java.net.URLEncoder");
                 im.add("java.nio.charset.StandardCharsets");
                 b.append(I1).append("public static void download(HttpServletResponse response, ").append(params).append(") throws IOException {\n");
-                b.append(I2).append("String encoded = URLEncoder.encode(FILE_NAME, StandardCharsets.UTF_8).replace(\"+\", \"%20\");\n");
+                b.append(I2).append("String encoded = URLEncoder.encode(FILE_NAME, ").append(urlCharset(spec)).append(").replace(\"+\", \"%20\");\n");
                 b.append(I2).append("response.setContentType(CONTENT_TYPE);\n");
                 b.append(I2).append("response.setHeader(\"Content-Disposition\", \"attachment; filename*=UTF-8''\" + encoded);\n");
                 b.append(I2).append("write(response.getOutputStream(), ").append(args).append(");\n");
@@ -446,7 +482,7 @@ public final class ExcelGen {
             im.add("org.springframework.http.ResponseEntity");
             StringBuilder empty = new StringBuilder();
             for (Sheet ignored : spec.sheets()) {
-                empty.append(empty.isEmpty() ? "" : ", ").append("List.of()");
+                empty.append(empty.isEmpty() ? "" : ", ").append(emptyList(spec, im));
             }
             b.append(I1).append("/** 업로드용 빈 양식: 헤더만 있는 파일. */\n");
             b.append(I1).append("public static ResponseEntity<byte[]> template() throws IOException {\n");
@@ -598,7 +634,7 @@ public final class ExcelGen {
             sheet(s, d, b, im);
         }
         cellHelpers(spec, widths, b, im);
-        safeName(b);
+        safeName(spec, b);
         styles(spec, b, im);
     }
 
@@ -824,7 +860,13 @@ public final class ExcelGen {
                     im.add("java.time.LocalDate");
                     b.append(I1).append("private static void date(Row line, int c, LocalDate value, CellStyle style").append(wp).append(") {\n");
                     open(b);
-                    b.append(I2).append("cell.setCellValue(value);\n");
+                    if (spec.poi() == Poi.V3) {
+                        im.add("java.time.ZoneId");
+                        im.add("java.util.Date");
+                        b.append(I2).append("cell.setCellValue(Date.from(value.atStartOfDay(ZoneId.systemDefault()).toInstant()));\n");
+                    } else {
+                        b.append(I2).append("cell.setCellValue(value);\n");
+                    }
                     if (widths) {
                         b.append(I2).append("widths[c] = Math.max(widths[c], 10);\n");
                     }
@@ -833,7 +875,13 @@ public final class ExcelGen {
                     im.add("java.time.LocalDateTime");
                     b.append(I1).append("private static void dateTime(Row line, int c, LocalDateTime value, CellStyle style").append(wp).append(") {\n");
                     open(b);
-                    b.append(I2).append("cell.setCellValue(value);\n");
+                    if (spec.poi() == Poi.V3) {
+                        im.add("java.time.ZoneId");
+                        im.add("java.util.Date");
+                        b.append(I2).append("cell.setCellValue(Date.from(value.atZone(ZoneId.systemDefault()).toInstant()));\n");
+                    } else {
+                        b.append(I2).append("cell.setCellValue(value);\n");
+                    }
                     if (widths) {
                         b.append(I2).append("widths[c] = Math.max(widths[c], 19);\n");
                     }
@@ -861,10 +909,14 @@ public final class ExcelGen {
         b.append(I2).append("}\n");
     }
 
-    private static void safeName(StringBuilder b) {
+    private static void safeName(Spec spec, StringBuilder b) {
         b.append(I1).append("/** 시트 이름에 못 쓰는 문자(/ \\\\ ? * [ ] :)와 31자 넘는 부분을 고치고, 이미 있는 이름이면 뒤에 _2 · _3 을 붙인다. */\n");
         b.append(I1).append("private static String safeSheetName(Workbook wb, String name) {\n");
-        b.append(I2).append("String base = WorkbookUtil.createSafeSheetName(name == null || name.isBlank() ? \"Sheet\" : name.strip());\n");
+        if (j8(spec)) {
+            b.append(I2).append("String base = WorkbookUtil.createSafeSheetName(name == null || name.trim().isEmpty() ? \"Sheet\" : name.trim());\n");
+        } else {
+            b.append(I2).append("String base = WorkbookUtil.createSafeSheetName(name == null || name.isBlank() ? \"Sheet\" : name.strip());\n");
+        }
         b.append(I2).append("String candidate = base;\n");
         b.append(I2).append("for (int no = 2; wb.getSheet(candidate) != null; no++) {\n");
         b.append(I3).append("String suffix = \"_\" + no;\n");
@@ -996,7 +1048,7 @@ public final class ExcelGen {
                 b.append('\n');
                 switch (d.output()) {
                     case RESPONSE -> {
-                        im.add(SERVLET);
+                        im.add(servlet(spec));
                         b.append(I1).append("/** 엑셀 다운로드 */\n");
                         b.append(I1).append("@GetMapping(\"/excel\")\n");
                         b.append(I1).append("public void download(HttpServletResponse response) throws IOException {\n");
@@ -1071,7 +1123,7 @@ public final class ExcelGen {
                 b.append(I3).append("return ResponseEntity.badRequest().body(result.getErrorList());\n");
                 b.append(I2).append("}\n");
                 b.append(save);
-                b.append(I2).append("return ResponseEntity.ok(List.of());\n");
+                b.append(I2).append("return ResponseEntity.ok(").append(emptyList(spec, im)).append(");\n");
                 b.append(I1).append("}\n");
             }
             case SPLIT -> {
@@ -1094,7 +1146,7 @@ public final class ExcelGen {
                 b.append(I1).append("}\n");
             }
             case MARKED_FILE -> {
-                im.add(SERVLET);
+                im.add(servlet(spec));
                 im.add("java.net.URLEncoder");
                 im.add("java.nio.charset.StandardCharsets");
                 b.append(I1).append("/** 엑셀 업로드: 에러가 없으면 저장하고 204, 있으면 에러를 표시한 엑셀을 내려준다(저장 안 함) */\n");
@@ -1106,15 +1158,15 @@ public final class ExcelGen {
                 b.append(I3).append("response.setStatus(HttpServletResponse.SC_NO_CONTENT);\n");
                 b.append(I3).append("return;\n");
                 b.append(I2).append("}\n");
-                markedResponse(b);
+                markedResponse(spec, b);
                 b.append(I2).append(cls).append(".writeMarked(file, result.getErrorList(), response.getOutputStream());\n");
                 b.append(I1).append("}\n");
             }
         }
     }
 
-    private static void markedResponse(StringBuilder b) {
-        b.append(I2).append("String name = URLEncoder.encode(\"에러_\" + file.getOriginalFilename(), StandardCharsets.UTF_8).replace(\"+\", \"%20\");\n");
+    private static void markedResponse(Spec spec, StringBuilder b) {
+        b.append(I2).append("String name = URLEncoder.encode(\"에러_\" + file.getOriginalFilename(), ").append(urlCharset(spec)).append(").replace(\"+\", \"%20\");\n");
         b.append(I2).append("response.setContentType(file.getContentType() == null ? \"application/octet-stream\" : file.getContentType());\n");
         b.append(I2).append("response.setHeader(\"Content-Disposition\", \"attachment; filename*=UTF-8''\" + name);\n");
     }
@@ -1236,7 +1288,7 @@ public final class ExcelGen {
                 b.append('\n');
                 switch (d.output()) {
                     case RESPONSE -> {
-                        im.add(SERVLET);
+                        im.add(servlet(spec));
                         b.append(I1).append("/** 엑셀 다운로드 */\n");
                         b.append(I1).append("@GetMapping(\"/excel\")\n");
                         b.append(I1).append("public void download(HttpServletResponse response) throws IOException {\n");
@@ -1372,7 +1424,7 @@ public final class ExcelGen {
                 b.append(I1).append("}\n");
             }
             case MARKED_FILE -> {
-                im.add(SERVLET);
+                im.add(servlet(spec));
                 im.add("java.net.URLEncoder");
                 im.add("java.nio.charset.StandardCharsets");
                 b.append(I1).append("/** 엑셀 업로드: 에러가 없으면 저장하고 204, 있으면 에러를 표시한 엑셀을 내려준다(저장 안 함) */\n");
@@ -1387,7 +1439,7 @@ public final class ExcelGen {
                 b.append(I3).append("}\n");
                 b.append(I3).append("errors = upload.getErrorList();\n");
                 b.append(I2).append("}\n");
-                markedResponse(b);
+                markedResponse(spec, b);
                 b.append(I2).append("ExcelUtil.writeMarked(file, errors, READ_OPTIONS.headerRow(), response.getOutputStream());\n");
                 b.append(I1).append("}\n");
             }
@@ -1710,14 +1762,18 @@ public final class ExcelGen {
             b.append(I1).append("private static final DateTimeFormatter SHOWN_DATE = DateTimeFormatter.ofPattern(\"yyyy-MM-dd\");\n");
             b.append(I1).append("private static final DateTimeFormatter SHOWN_DATE_TIME = DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm:ss\");\n");
         }
+        String listOf = j8(spec) ? "Arrays.asList(" : "List.of(";
+        if (j8(spec) && (types.contains(ColType.DATE) || types.contains(ColType.DATETIME))) {
+            im.add("java.util.Arrays");
+        }
         if (types.contains(ColType.DATE)) {
             im.add("java.time.LocalDate");
-            b.append(I1).append("private static final List<DateTimeFormatter> DATE_FORMATS = List.of(\n");
+            b.append(I1).append("private static final List<DateTimeFormatter> DATE_FORMATS = ").append(listOf).append('\n');
             b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyy-MM-dd\"), DateTimeFormatter.ofPattern(\"yyyyMMdd\"),\n");
             b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyy.MM.dd\"), DateTimeFormatter.ofPattern(\"yyyy/MM/dd\"));\n");
         }
         if (types.contains(ColType.DATETIME)) {
-            b.append(I1).append("private static final List<DateTimeFormatter> DATE_TIME_FORMATS = List.of(\n");
+            b.append(I1).append("private static final List<DateTimeFormatter> DATE_TIME_FORMATS = ").append(listOf).append('\n');
             b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm:ss\"), DateTimeFormatter.ofPattern(\"yyyy-MM-dd HH:mm\"),\n");
             b.append(I3).append("DateTimeFormatter.ofPattern(\"yyyyMMddHHmmss\"), DateTimeFormatter.ofPattern(\"yyyy.MM.dd HH:mm:ss\"));\n");
         }
@@ -1726,8 +1782,12 @@ public final class ExcelGen {
         }
         b.append('\n');
         b.append(I1).append("/** 밸리데이션 에러 한 건. rowNum 은 엑셀에 보이는 행 번호, cellRef 는 셀 주소(예: C5). 시트 · 파일 단위 에러는 rowNum 0, cellRef 빈 값. */\n");
-        b.append(I1).append("public record UploadError(String sheetName, int rowNum, String columnName, String cellRef, String value, String message) {\n");
-        b.append(I1).append("}\n\n");
+        if (j8(spec)) {
+            uploadErrorClass(b);
+        } else {
+            b.append(I1).append("public record UploadError(String sheetName, int rowNum, String columnName, String cellRef, String value, String message) {\n");
+            b.append(I1).append("}\n\n");
+        }
 
         // 결과
         b.append(I1).append("public static final class UploadResult {\n");
@@ -1787,24 +1847,32 @@ public final class ExcelGen {
         b.append(I4).append("FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();\n");
         if (multi(spec)) {
             for (Sheet s : spec.sheets()) {
-                b.append(I4).append("read").append(s.dto()).append("Sheet(wb.getSheet(").append(quote(s.name().strip())).append("), ")
+                b.append(I4).append("read").append(s.dto()).append("Sheet(").append(u.nextSheets() ? "wb, " : "").append("wb.getSheet(").append(quote(s.name().strip())).append("), ")
                         .append(quote(s.name().strip())).append(", evaluator, result").append(sheetCodeArgs(spec, s)).append(");\n");
             }
         } else {
             Sheet s = spec.sheets().get(0);
             b.append(I4).append("Sheet sheet = wb.getNumberOfSheets() == 0 ? null : wb.getSheetAt(0);\n");
-            b.append(I4).append("read").append(s.dto()).append("Sheet(sheet, sheet == null ? ").append(quote(s.name().strip()))
+            b.append(I4).append("read").append(s.dto()).append("Sheet(").append(u.nextSheets() ? "wb, " : "").append("sheet, sheet == null ? ").append(quote(s.name().strip()))
                     .append(" : sheet.getSheetName(), evaluator, result").append(sheetCodeArgs(spec, s)).append(");\n");
         }
         b.append(I3).append("}\n");
         b.append(I2).append("} catch (EncryptedDocumentException e) {\n");
         b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"암호가 걸린 파일은 올릴 수 없습니다. 암호를 풀고 올려 주세요.\"));\n");
+        if (spec.poi() == Poi.V3) {
+            im.add("org.apache.poi.openxml4j.exceptions.InvalidFormatException");
+            b.append(I2).append("} catch (InvalidFormatException e) {\n");
+            b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"엑셀 파일이 아니거나 깨진 파일입니다.\"));\n");
+        }
         b.append(I2).append("}\n");
         b.append(I2).append("return result;\n");
         b.append(I1).append("}\n\n");
 
         for (Sheet s : spec.sheets()) {
             readSheet(spec, s, b, im);
+        }
+        if (u.nextSheets()) {
+            withNextSheets(b);
         }
 
         // 헤더 확인
@@ -1837,7 +1905,7 @@ public final class ExcelGen {
             b.append(I2).append("return true;\n");
             b.append(I1).append("}\n\n");
         }
-        cellText(types, b, im);
+        cellText(spec, types, b, im);
         rowReader(spec, types, b, im);
         if (u.result() == Result.MARKED_FILE) {
             marked(spec, b, im);
@@ -1846,35 +1914,55 @@ public final class ExcelGen {
         return file(im, b.toString());
     }
 
-    private static void readSheet(Spec spec, Sheet s, StringBuilder b, Set<String> im) {
+    private static void readSheet(Spec spec, Sheet s, StringBuilder out, Set<String> im) {
         ExcelSpec.Upload u = spec.up();
+        boolean next = u.nextSheets();
         String h = headers(s);
-        b.append(I1).append("private static void read").append(s.dto()).append("Sheet(Sheet sheet, String sheetName, FormulaEvaluator evaluator, UploadResult result")
-                .append(sheetCodeParams(spec, s)).append(") {\n");
-        b.append(I2).append("if (sheet == null) {\n");
-        b.append(I3).append("result.errorList.add(new UploadError(sheetName, 0, \"\", \"\", \"\", ").append(quote("「" + s.name().strip() + "」 시트가 없습니다.")).append("));\n");
-        b.append(I3).append("return;\n");
-        b.append(I2).append("}\n");
-        if (u.headerCheck()) {
-            b.append(I2).append("if (!headerMatches(sheet, sheetName, ").append(h).append(", evaluator, result)) {\n");
-            b.append(I3).append("return;\n");
-            b.append(I2).append("}\n");
-        }
+        out.append(I1).append("private static void read").append(s.dto()).append("Sheet(").append(next ? "Workbook wb, Sheet first, String firstName" : "Sheet sheet, String sheetName")
+                .append(", FormulaEvaluator evaluator, UploadResult result").append(sheetCodeParams(spec, s)).append(") {\n");
+        out.append(I2).append("if (").append(next ? "first" : "sheet").append(" == null) {\n");
+        out.append(I3).append("result.errorList.add(new UploadError(").append(next ? "firstName" : "sheetName").append(", 0, \"\", \"\", \"\", ")
+                .append(quote("「" + s.name().strip() + "」 시트가 없습니다.")).append("));\n");
+        out.append(I3).append("return;\n");
+        out.append(I2).append("}\n");
         boolean crossFirst = u.crossCheck() && s == spec.sheets().get(0);
-        if (crossFirst) {
-            b.append(I2).append("result.").append(crossKeys(spec)).append(" = new HashSet<>();\n");
-        }
         List<Col> uniques = new ArrayList<>();
+        StringBuilder counters = new StringBuilder();
         for (Col c : s.cols()) {
             if (c.unique()) {
                 uniques.add(c);
                 im.add("java.util.HashMap");
                 im.add("java.util.Map");
-                b.append(I2).append("Map<String, Integer> ").append(c.field()).append("Rows = new HashMap<>();\n");
+                counters.append(I2).append("Map<String, ").append(next ? "String" : "Integer").append("> ").append(c.field()).append("Rows = new HashMap<>();\n");
             }
         }
         if (u.maxRows() > 0) {
-            b.append(I2).append("int count = 0;\n");
+            counters.append(I2).append("int count = 0;\n");
+        }
+        // 이어진 시트는 중복 · 행 수를 시트를 넘어 함께 센다
+        StringBuilder b = out;
+        if (next) {
+            out.append(counters);
+            out.append(I2).append("for (Sheet sheet : withNextSheets(wb, first)) {\n");
+            out.append(I3).append("String sheetName = sheet == first ? firstName : sheet.getSheetName();\n");
+            b = new StringBuilder();
+        }
+        if (u.headerCheck()) {
+            b.append(I2).append("if (!headerMatches(sheet, sheetName, ").append(h).append(", evaluator, result)) {\n");
+            b.append(I3).append(next ? "continue;\n" : "return;\n");
+            b.append(I2).append("}\n");
+        }
+        if (crossFirst) {
+            if (next) {
+                b.append(I2).append("if (result.").append(crossKeys(spec)).append(" == null) {\n");
+                b.append(I3).append("result.").append(crossKeys(spec)).append(" = new HashSet<>();\n");
+                b.append(I2).append("}\n");
+            } else {
+                b.append(I2).append("result.").append(crossKeys(spec)).append(" = new HashSet<>();\n");
+            }
+        }
+        if (!next) {
+            b.append(counters);
         }
         b.append(I2).append("for (int r = HEADER_ROW + 1; r <= sheet.getLastRowNum(); r++) {\n");
         b.append(I3).append("Row row = sheet.getRow(r);\n");
@@ -1948,9 +2036,15 @@ public final class ExcelGen {
             String v = "dto." + getter(c);
             String keyExpr = c.type() == ColType.STRING || c.type() == ColType.YN ? v : "String.valueOf(" + v + ")";
             b.append(I3).append("if (").append(v).append(" != null) {\n");
-            b.append(I4).append("Integer first = ").append(c.field()).append("Rows.putIfAbsent(").append(keyExpr).append(", r + 1);\n");
-            b.append(I4).append("if (first != null) {\n");
-            b.append(I5).append("cells.error(").append(i).append(", ").append(keyExpr).append(", \"파일 안에서 중복입니다(처음 \" + first + \"행).\");\n");
+            if (next) {
+                b.append(I4).append("String seen = ").append(c.field()).append("Rows.putIfAbsent(").append(keyExpr).append(", sheetName + \" \" + (r + 1));\n");
+                b.append(I4).append("if (seen != null) {\n");
+                b.append(I5).append("cells.error(").append(i).append(", ").append(keyExpr).append(", \"파일 안에서 중복입니다(처음 \" + seen + \"행).\");\n");
+            } else {
+                b.append(I4).append("Integer first = ").append(c.field()).append("Rows.putIfAbsent(").append(keyExpr).append(", r + 1);\n");
+                b.append(I4).append("if (first != null) {\n");
+                b.append(I5).append("cells.error(").append(i).append(", ").append(keyExpr).append(", \"파일 안에서 중복입니다(처음 \" + first + \"행).\");\n");
+            }
             b.append(I4).append("}\n");
             b.append(I3).append("}\n");
         }
@@ -1958,10 +2052,56 @@ public final class ExcelGen {
         b.append(I4).append("result.").append(resultList(spec, s)).append(".add(dto);\n");
         b.append(I3).append("}\n");
         b.append(I2).append("}\n");
+        if (next) {
+            for (String line : b.toString().split("\n")) {
+                out.append(line.isEmpty() ? "" : I1 + line).append('\n');
+            }
+            out.append(I2).append("}\n");
+        }
+        out.append(I1).append("}\n\n");
+    }
+
+    private static void withNextSheets(StringBuilder b) {
+        b.append(I1).append("/** 「이름」 시트 뒤에 다운로드가 이어 쓴 「이름_2」 · 「이름_3」 시트까지 차례로 모은다. */\n");
+        b.append(I1).append("private static List<Sheet> withNextSheets(Workbook wb, Sheet first) {\n");
+        b.append(I2).append("List<Sheet> sheets = new ArrayList<>();\n");
+        b.append(I2).append("sheets.add(first);\n");
+        b.append(I2).append("for (int no = 2; wb.getSheet(first.getSheetName() + \"_\" + no) != null; no++) {\n");
+        b.append(I3).append("sheets.add(wb.getSheet(first.getSheetName() + \"_\" + no));\n");
+        b.append(I2).append("}\n");
+        b.append(I2).append("return sheets;\n");
         b.append(I1).append("}\n\n");
     }
 
-    private static void cellText(Set<ColType> types, StringBuilder b, Set<String> im) {
+    /** Java 8 에는 record 가 없다: 같은 이름의 값 메서드를 둔 클래스. JSON 키는 public 필드 이름(record 와 같음). */
+    private static void uploadErrorClass(StringBuilder b) {
+        String[][] fields = {{"String", "sheetName"}, {"int", "rowNum"}, {"String", "columnName"}, {"String", "cellRef"}, {"String", "value"}, {"String", "message"}};
+        b.append(I1).append("public static final class UploadError {\n");
+        StringBuilder params = new StringBuilder();
+        for (String[] f : fields) {
+            b.append(I2).append("public final ").append(f[0]).append(' ').append(f[1]).append(";\n");
+            params.append(params.length() == 0 ? "" : ", ").append(f[0]).append(' ').append(f[1]);
+        }
+        b.append('\n');
+        b.append(I2).append("public UploadError(").append(params).append(") {\n");
+        for (String[] f : fields) {
+            b.append(I3).append("this.").append(f[1]).append(" = ").append(f[1]).append(";\n");
+        }
+        b.append(I2).append("}\n");
+        for (String[] f : fields) {
+            b.append('\n');
+            b.append(I2).append("public ").append(f[0]).append(' ').append(f[1]).append("() {\n");
+            b.append(I3).append("return ").append(f[1]).append(";\n");
+            b.append(I2).append("}\n");
+        }
+        b.append(I1).append("}\n\n");
+    }
+
+    private static void cellText(Spec spec, Set<ColType> types, StringBuilder b, Set<String> im) {
+        if (j8(spec)) {
+            cellText8(spec, types, b, im);
+            return;
+        }
         boolean dates = types.contains(ColType.DATE) || types.contains(ColType.DATETIME);
         im.add("java.math.BigDecimal");
         b.append(I1).append("/** 셀 값을 화면에 보이는 문자열로 읽는다. 수식은 계산한 값, 숫자는 지수 표기 없이, 날짜 셀은 yyyy-MM-dd(시간이 있으면 HH:mm:ss 까지). 빈 셀은 빈 문자열. */\n");
@@ -1987,6 +2127,49 @@ public final class ExcelGen {
         b.append(I3).append("case BOOLEAN -> cell.getBooleanCellValue() ? \"Y\" : \"N\";\n");
         b.append(I3).append("default -> \"\";\n");
         b.append(I2).append("};\n");
+        b.append(I1).append("}\n\n");
+    }
+
+    /** cellText 의 Java 8 모양: 고전 switch, 3.17 은 getCellTypeEnum 과 Date 로 읽는다. */
+    private static void cellText8(Spec spec, Set<ColType> types, StringBuilder b, Set<String> im) {
+        boolean dates = types.contains(ColType.DATE) || types.contains(ColType.DATETIME);
+        boolean v3 = spec.poi() == Poi.V3;
+        im.add("java.math.BigDecimal");
+        b.append(I1).append("/** 셀 값을 화면에 보이는 문자열로 읽는다. 수식은 계산한 값, 숫자는 지수 표기 없이, 날짜 셀은 yyyy-MM-dd(시간이 있으면 HH:mm:ss 까지). 빈 셀은 빈 문자열. */\n");
+        b.append(I1).append("static String cellText(Cell cell, FormulaEvaluator evaluator) {\n");
+        b.append(I2).append("if (cell == null) {\n");
+        b.append(I3).append("return \"\";\n");
+        b.append(I2).append("}\n");
+        if (v3) {
+            b.append(I2).append("CellType type = cell.getCellTypeEnum() == CellType.FORMULA ? evaluator.evaluateFormulaCellEnum(cell) : cell.getCellTypeEnum();\n");
+        } else {
+            b.append(I2).append("CellType type = cell.getCellType() == CellType.FORMULA ? evaluator.evaluateFormulaCell(cell) : cell.getCellType();\n");
+        }
+        b.append(I2).append("switch (type) {\n");
+        b.append(I3).append("case STRING:\n");
+        b.append(I4).append("return cell.getStringCellValue().trim();\n");
+        b.append(I3).append("case NUMERIC:\n");
+        b.append(I4).append("if (DateUtil.isCellDateFormatted(cell)) {\n");
+        im.add("java.time.LocalDateTime");
+        if (v3) {
+            im.add("java.time.ZoneId");
+            b.append(I5).append("LocalDateTime value = LocalDateTime.ofInstant(cell.getDateCellValue().toInstant(), ZoneId.systemDefault());\n");
+        } else {
+            b.append(I5).append("LocalDateTime value = cell.getLocalDateTimeCellValue();\n");
+        }
+        if (dates) {
+            b.append(I5).append("return value.toLocalTime().toSecondOfDay() == 0 ? value.format(SHOWN_DATE) : value.format(SHOWN_DATE_TIME);\n");
+        } else {
+            im.add("java.time.format.DateTimeFormatter");
+            b.append(I5).append("return value.format(DateTimeFormatter.ISO_LOCAL_DATE);\n");
+        }
+        b.append(I4).append("}\n");
+        b.append(I4).append("return BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();\n");
+        b.append(I3).append("case BOOLEAN:\n");
+        b.append(I4).append("return cell.getBooleanCellValue() ? \"Y\" : \"N\";\n");
+        b.append(I3).append("default:\n");
+        b.append(I4).append("return \"\";\n");
+        b.append(I2).append("}\n");
         b.append(I1).append("}\n\n");
     }
 
@@ -2113,7 +2296,7 @@ public final class ExcelGen {
             b.append(I3).append("}\n");
             b.append(I3).append("boolean sign = value.endsWith(\"%\");\n");
             b.append(I3).append("try {\n");
-            b.append(I4).append("BigDecimal number = new BigDecimal((sign ? value.substring(0, value.length() - 1) : value).replace(\",\", \"\").strip());\n");
+            b.append(I4).append("BigDecimal number = new BigDecimal((sign ? value.substring(0, value.length() - 1) : value).replace(\",\", \"\").").append(strip(spec)).append(");\n");
             b.append(I4).append("return sign ? number.movePointLeft(2) : number;\n");
             b.append(I3).append("} catch (NumberFormatException e) {\n");
             b.append(I4).append("error(c, value, \"퍼센트 숫자가 아닙니다(예: 12.5% 또는 0.125).\");\n");
@@ -2188,10 +2371,11 @@ public final class ExcelGen {
         b.append(I4).append("}\n");
         b.append(I4).append("String rowKey = e.sheetName() + \"\\n\" + e.rowNum();\n");
         b.append(I4).append("String text = e.columnName().isEmpty() ? e.message() : e.columnName() + \": \" + e.message();\n");
-        b.append(I4).append("rowMessages.computeIfAbsent(rowKey, k -> new StringBuilder()).append(rowMessages.get(rowKey).isEmpty() ? \"\" : \" / \").append(text);\n");
+        String noText = j8(spec) ? ".length() == 0" : ".isEmpty()";
+        b.append(I4).append("rowMessages.computeIfAbsent(rowKey, k -> new StringBuilder()).append(rowMessages.get(rowKey)").append(noText).append(" ? \"\" : \" / \").append(text);\n");
         b.append(I4).append("if (!e.cellRef().isEmpty()) {\n");
         b.append(I5).append("String cellKey = e.sheetName() + \"\\n\" + e.cellRef();\n");
-        b.append(I5).append("cellMessages.computeIfAbsent(cellKey, k -> new StringBuilder()).append(cellMessages.get(cellKey).isEmpty() ? \"\" : \"\\n\").append(e.message());\n");
+        b.append(I5).append("cellMessages.computeIfAbsent(cellKey, k -> new StringBuilder()).append(cellMessages.get(cellKey)").append(noText).append(" ? \"\" : \"\\n\").append(e.message());\n");
         b.append(I4).append("}\n");
         b.append(I3).append("}\n");
         b.append(I3).append("for (Map.Entry<String, StringBuilder> e : cellMessages.entrySet()) {\n");
@@ -2225,6 +2409,11 @@ public final class ExcelGen {
         b.append(I4).append("row.createCell(errorColumn).setCellValue(e.getValue().toString());\n");
         b.append(I3).append("}\n");
         b.append(I3).append("wb.write(out);\n");
+        if (spec.poi() == Poi.V3) {
+            im.add("org.apache.poi.openxml4j.exceptions.InvalidFormatException");
+            b.append(I2).append("} catch (InvalidFormatException e) {\n");
+            b.append(I3).append("throw new IOException(e);\n");
+        }
         b.append(I2).append("}\n");
         b.append(I1).append("}\n\n");
         b.append(I1).append("/** 헤더 행 끝 다음 칸에 「에러 내용」 헤더를 넣고(이미 있으면 그 칸) 칸 번호를 돌려준다. */\n");

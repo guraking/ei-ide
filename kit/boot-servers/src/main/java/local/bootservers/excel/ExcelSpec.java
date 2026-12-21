@@ -128,9 +128,30 @@ public final class ExcelSpec {
     /**
      * 업로드 옵션. headerRow 는 엑셀에 보이는 헤더 행 번호(1부터), maxRows · maxErrors · maxFileMb 가 0 이면 제한 없음.
      * 시트가 하나면 첫 시트를, 여럿이면 시트 이름으로 찾는다. crossCheck 는 둘째 시트부터 첫 시트 첫 컬럼과 같은 필드 값이 첫 시트에 있는지 본다.
+     * nextSheets 는 「부품」 다음의 「부품_2」 · 「부품_3」 시트(다운로드 「다음 시트」 가 만든 것)도 이어서 읽는다.
      */
     public record Upload(int headerRow, boolean headerCheck, boolean skipBlank, int maxRows, int maxErrors, int maxFileMb,
-                         Result result, boolean crossCheck) {
+                         Result result, boolean crossCheck, boolean nextSheets) {
+    }
+
+    /** 만든 코드가 맞출 POI 판. V5 밖의 판은 Java 8 문법 · javax.servlet 으로 만든다. */
+    public enum Poi {
+        V5("POI 5.x"), V4("POI 4.x (Java 8)"), V3("POI 3.17 (Java 8)");
+
+        public final String label;
+
+        Poi(String label) {
+            this.label = label;
+        }
+
+        public boolean java8() {
+            return this != V5;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 
     /** 무엇을 만들지: 다운로드 · 업로드 · 둘 다(통합). */
@@ -159,7 +180,12 @@ public final class ExcelSpec {
      * 다운로드만이면 up, 업로드만이면 down 은 null 이어도 된다.
      */
     public record Spec(Mode mode, Style style, List<Sheet> sheets, Download down, Upload up, boolean controller, boolean dto,
-                       boolean service, boolean front, String basePath) {
+                       boolean service, boolean front, String basePath, Poi poi) {
+
+        public Spec(Mode mode, Style style, List<Sheet> sheets, Download down, Upload up, boolean controller, boolean dto,
+                    boolean service, boolean front, String basePath) {
+            this(mode, style, sheets, down, up, controller, dto, service, front, basePath, Poi.V5);
+        }
 
         public boolean download() {
             return mode != Mode.UPLOAD;

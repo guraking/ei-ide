@@ -6,6 +6,7 @@ import local.bootservers.excel.ExcelSpec.ColType;
 import local.bootservers.excel.ExcelSpec.Format;
 import local.bootservers.excel.ExcelSpec.Mode;
 import local.bootservers.excel.ExcelSpec.Output;
+import local.bootservers.excel.ExcelSpec.Poi;
 import local.bootservers.excel.ExcelSpec.Result;
 import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Width;
@@ -90,6 +91,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
     private static final double FIRST_SIZE = 0.75;
     private static final String KEY = "KingGura.ExcelBench.";
     private static final String JAVAX_KEY = KEY + "javax";
+    private static final String POI_KEY = KEY + "poi";
     private static final float LEFT_SPLIT = 0.42f;
     private static final float SHEET_SPLIT = 0.25f;
     private static final int PADDING = 6;
@@ -161,6 +163,8 @@ public final class ExcelBenchDialog extends DialogWrapper {
     private final JBIntSpinner maxFileMb = new JBIntSpinner(10, 0, MAX_FILE_MB);
     private final ComboBox<Result> result = new ComboBox<>(Result.values());
     private final JBCheckBox crossBox = new JBCheckBox(BootServersBundle.message("excel.opt.cross"));
+    private final JBCheckBox nextBox = new JBCheckBox(BootServersBundle.message("excel.opt.nextSheets"));
+    private final ComboBox<Poi> poi = new ComboBox<>(Poi.values());
     private final ComboBox<Style> style = new ComboBox<>(Style.values());
     private final JBCheckBox serviceBox = new JBCheckBox(BootServersBundle.message("excel.opt.service"));
     private final JBCheckBox frontBox = new JBCheckBox(BootServersBundle.message("excel.opt.front"));
@@ -195,6 +199,13 @@ public final class ExcelBenchDialog extends DialogWrapper {
         regen = new Timer(REGEN_DEBOUNCE_MS, e -> generate());
         regen.setRepeats(false);
         javaxBox.setSelected(PropertiesComponent.getInstance().getBoolean(JAVAX_KEY, false));
+        String savedPoi = PropertiesComponent.getInstance().getValue(POI_KEY, Poi.V5.name());
+        for (Poi p : Poi.values()) {
+            if (p.name().equals(savedPoi)) {
+                poi.setSelectedItem(p);
+            }
+        }
+        poi.addActionListener(e -> PropertiesComponent.getInstance().setValue(POI_KEY, poi.getItem().name(), Poi.V5.name()));
         setTitle(BootServersBundle.message("excel.title"));
         setModal(false);
         getCancelAction().putValue(Action.NAME, BootServersBundle.message("excel.close"));
@@ -710,6 +721,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         upOptions = uploadOptions();
         upOptions.setVisible(false);
         JPanel common = FormBuilder.createFormBuilder()
+                .addLabeledComponent(BootServersBundle.message("excel.opt.poi"), poi)
                 .addLabeledComponent(BootServersBundle.message("excel.opt.style"), style)
                 .addComponent(controller)
                 .addComponent(dto)
@@ -718,6 +730,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
                 .addLabeledComponent(BootServersBundle.message("excel.opt.path"), basePath)
                 .getPanel();
         basePath.getEmptyText().setText(BootServersBundle.message("excel.opt.path.empty"));
+        listen(poi);
         listen(style);
         listen(controller);
         listen(dto);
@@ -762,6 +775,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         listen(listBox);
         listen(templateBox);
         format.addActionListener(e -> window.setEnabled(format.getItem() == Format.SXSSF));
+        overflow.addActionListener(e -> followOverflow());
         window.setEnabled(false);
         return FormBuilder.createFormBuilder()
                 .addComponent(new TitledSeparator(BootServersBundle.message("excel.opt.download.title")))
@@ -790,6 +804,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         listen(maxFileMb);
         listen(result);
         listen(crossBox);
+        listen(nextBox);
         result.setSelectedItem(Result.SPLIT);
         return FormBuilder.createFormBuilder()
                 .addComponent(new TitledSeparator(BootServersBundle.message("excel.opt.upload.title")))
@@ -801,7 +816,15 @@ public final class ExcelBenchDialog extends DialogWrapper {
                 .addComponent(headerCheck)
                 .addComponent(skipBlank)
                 .addComponent(crossBox)
+                .addComponent(nextBox)
                 .getPanel();
+    }
+
+    /** 통합에서 다운로드가 다음 시트로 이어 쓰면 업로드도 이어진 시트를 같이 읽는다. */
+    private void followOverflow() {
+        if (mode() == Mode.BOTH && overflow.isSelected()) {
+            nextBox.setSelected(true);
+        }
     }
 
     private void listen(JComponent c) {
@@ -832,6 +855,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         Mode mode = mode();
         downOptions.setVisible(mode != Mode.UPLOAD);
         upOptions.setVisible(mode != Mode.DOWNLOAD);
+        followOverflow();
         ((CardLayout) colsCards.getLayout()).show(colsCards, switch (mode) {
             case DOWNLOAD -> "download";
             case UPLOAD -> "upload";
@@ -1023,9 +1047,9 @@ public final class ExcelBenchDialog extends DialogWrapper {
                 headerStyle.isSelected(), freeze.isSelected(), filter.isSelected(), width.getItem(), sumRow.isSelected(), overflow.isSelected(),
                 split == null ? NO_SPLIT : split.toString(), listBox.isSelected(), templateBox.isSelected());
         ExcelSpec.Upload up = new ExcelSpec.Upload(headerRow.getNumber(), headerCheck.isSelected(), skipBlank.isSelected(), maxRows.getNumber(),
-                maxErrors.getNumber(), maxFileMb.getNumber(), result.getItem(), crossBox.isSelected());
+                maxErrors.getNumber(), maxFileMb.getNumber(), result.getItem(), crossBox.isSelected(), nextBox.isSelected());
         return new ExcelSpec.Spec(mode(), style.getItem(), out, down, up, controller.isSelected(), dto.isSelected(), serviceBox.isSelected(),
-                frontBox.isSelected(), basePath.getText());
+                frontBox.isSelected(), basePath.getText(), poi.getItem());
     }
 
     private void generate() {
