@@ -10,6 +10,7 @@
 - 사용자 설정 폴더: `%APPDATA%\JetBrains\MoaIDE2026.3` (시험용 플러그인은 `plugins\<이름>-N.jar`, 옛 판은 `..\_to_delete`)
 - `kit/` 소스 손질 대본과 우리 플러그인 소스
   - `kit/ei-db` 데이터베이스(접속 · 콘솔 · 결과 · MyBatis · 생성 · ERD), 점검 `kit/ei-db/test/**/*Check.java`
+  - `kit/ei-db/gridbench-verify` AG Grid 작업대 예제를 실제 AG Grid 로 확인하고 그림을 찍는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `GridCheck` 실패)
   - `kit/boot-servers` 서버 창(스프링 부트 · WAS), 점검 `src/test/java`
   - `kit/sync` 동기화 창(Git · SVN), 점검 `SyncCheck.java`
   - `kit/ko/apply_ko.py` 한국어 팩에 우리 번역 `kit/ko/override/<jar 안 경로>` 를 덮어 `bundled-plugins/localization-ko` 에 넣음(모양이 팩과 다르면 멈춤), 점검 `apply_ko_check.py`. 번역 기준은 `kit/ko/용어집.md`. 메뉴 · 단추도 한국어(2026-11-09부터, 우리 플러그인 `_ko` 도 같음)
