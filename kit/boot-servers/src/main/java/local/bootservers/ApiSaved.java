@@ -68,6 +68,11 @@ final class ApiSaved {
      * 이름이 비밀처럼 보이는 헤더 · 쿼리 줄 · 주소 쿼리 값 · JSON 글자열 값 · 폼 값은 빈 글로 두고 secrets 에 옮긴다. 값이 빈 비밀은 옮기지 않는다.
      */
     static Scrubbed scrub(List<Line> query, List<Line> headers, String url, String body) {
+        return scrub(query, headers, url, body, false);
+    }
+
+    /** keepSecretHeaders 가 참이면 Authorization · Cookie · Proxy-Authorization 헤더도 빼지 않고 다른 비밀 줄처럼 값만 secrets 로 옮긴다. */
+    static Scrubbed scrub(List<Line> query, List<Line> headers, String url, String body, boolean keepSecretHeaders) {
         Map<String, String> secrets = new LinkedHashMap<>();
         List<Line> savedHeaders = new ArrayList<>();
         boolean dropped = false;
@@ -75,7 +80,7 @@ final class ApiSaved {
             if (h.name() == null || h.name().isBlank()) {
                 continue;
             }
-            if (isSecretHeader(h.name())) {
+            if (isSecretHeader(h.name()) && !keepSecretHeaders) {
                 dropped = true;
             } else {
                 savedHeaders.add(scrubLine(h, HEADER, secrets));
@@ -92,7 +97,7 @@ final class ApiSaved {
     static List<Line> restore(List<Line> lines, String prefix, Map<String, String> secrets) {
         List<Line> out = new ArrayList<>();
         for (Line l : lines) {
-            String value = l.value().isEmpty() && isSecretName(l.name()) ? secrets.get(prefix + l.name().strip().toLowerCase(Locale.ROOT)) : null;
+            String value = l.value().isEmpty() && isSecretLine(l.name()) ? secrets.get(prefix + l.name().strip().toLowerCase(Locale.ROOT)) : null;
             out.add(value == null ? l : new Line(l.name(), value, l.on()));
         }
         return out;
@@ -104,7 +109,7 @@ final class ApiSaved {
     }
 
     private static Line scrubLine(Line l, String prefix, Map<String, String> secrets) {
-        if (!isSecretName(l.name()) || l.value() == null || l.value().isEmpty()) {
+        if (!isSecretLine(l.name()) || l.value() == null || l.value().isEmpty()) {
             return l;
         }
         secrets.put(prefix + l.name().strip().toLowerCase(Locale.ROOT), l.value());
@@ -153,6 +158,11 @@ final class ApiSaved {
         }
         m.appendTail(out);
         return out.toString();
+    }
+
+    /** 값을 비밀번호 저장소에 두는 줄 이름: 비밀처럼 보이는 이름과 비밀 헤더. */
+    static boolean isSecretLine(String name) {
+        return isSecretName(name) || isSecretHeader(name);
     }
 
     static boolean isSecretHeader(String name) {

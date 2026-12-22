@@ -4,4 +4,11 @@
     <!-- IntelliJ 에 넣은 플러그인 판에서만: Maven Wrapper 대신 내장 Maven 3(Moa 는 본체 손질이 한다). -->
     <postStartupActivity implementation="kinggura.sync.MavenWrapperOff"/>
   </extensions>
+  <actions>
+    <!-- 소스로 붙여 쓰는 워크스페이스 Maven 프로젝트를 먼저 install 하고 고른 프로젝트를 package 한다(PackageWithDeps). -->
+    <action id="KingGura.PackageWithDeps" class="kinggura.sync.PackageWithDeps" icon="AllIcons.Actions.Execute">
+      <add-to-group group-id="Maven.NavigatorProjectMenu" anchor="after" relative-to-action="Maven.RunBuild"/>
+      <add-to-group group-id="KG.MoaMenu" anchor="after" relative-to-action="KingGura.MoaGit"/>
+    </action>
+  </actions>
 </idea-plugin>

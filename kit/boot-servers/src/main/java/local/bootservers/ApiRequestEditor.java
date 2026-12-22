@@ -18,6 +18,9 @@ import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
+import com.intellij.openapi.ui.InputValidatorEx;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.util.UserDataHolderBase;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -45,6 +48,7 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CustomShortcutSet;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext;
 import com.intellij.openapi.actionSystem.ToggleAction;
 import com.intellij.openapi.editor.colors.EditorColorsManager;
 import com.intellij.openapi.keymap.KeymapUtil;
@@ -71,6 +75,7 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.SwingConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.text.BadLocationException;
@@ -95,6 +100,8 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.awt.font.TextAttribute;
 import java.beans.PropertyChangeListener;
@@ -108,6 +115,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
@@ -198,6 +206,8 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
     private static final String PLAIN_TEXT = "txt";
     private static final int ENABLED_COLUMN = 0;
     private static final int NAME_COLUMN = 1;
+    /** 단추 줄이 위 줄 폭에서 이 비율을 넘으면 주소 아래로 내린다. */
+    private static final double BUTTONS_MAX_SHARE = 0.6;
     private static final int VALUE_COLUMN = 2;
     private static final int SOURCE_COLUMN = 3;
     private static final int[] SHARE_COLUMNS = {NAME_COLUMN, VALUE_COLUMN, SOURCE_COLUMN};
@@ -215,6 +225,9 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
     private final ComboBox<String> methodBox = new ComboBox<>(HttpText.METHODS);
     private final JBTextField urlField = new UrlField();
     private final JButton sendButton = new JButton(sendLabel());
+    private final JButton saveButton = new JButton(BootServersBundle.message("api.save"), AllIcons.Actions.MenuSaveall);
+    /** 마지막으로 불러오거나 저장한 이름. 다음에 「저장」을 누르면 이 이름이 먼저 채워진다. */
+    private String savedName = "";
     private final DefaultTableModel queryModel = rowsModel(row -> false);
     /** 인증 탭 값으로 만든 헤더 줄이 헤더 표 맨 위(0번)에 있는가. 그 줄은 체크만 고칠 수 있다. */
     private boolean authRowShown;
@@ -356,19 +369,36 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
         // 상자에 보이는 고른 값(index -1)도 렌더러 색을 쓰게 한다. 기본값이면 Darcula 가 상자 글자 색으로 덮는다.
         methodBox.putClientProperty(DarculaComboBoxUI.DISABLE_SETTING_FOREGROUND, true);
         methodBox.setFont(monoFont().deriveFont(Font.BOLD));
-        JPanel top = new JPanel(new BorderLayout(JBUI.scale(8), 0));
+        JPanel top = new JPanel(new BorderLayout(JBUI.scale(8), JBUI.scale(8)));
         top.add(methodBox, BorderLayout.WEST);
         urlField.setFont(monoFont());
         top.add(urlField, BorderLayout.CENTER);
         JButton reset = new JButton(BootServersBundle.message("api.reset"), AllIcons.Actions.Rollback);
         sendButton.putClientProperty(DarculaButtonUI.DEFAULT_STYLE_KEY, true);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
+        JButton savedButton = new JButton(BootServersBundle.message("api.saved"), AllIcons.General.ArrowDown);
+        savedButton.setHorizontalTextPosition(SwingConstants.LEFT);
+        saveButton.setToolTipText(BootServersBundle.message("api.save.tooltip"));
+        savedButton.setToolTipText(BootServersBundle.message("api.saved.tooltip"));
         buttons.add(sendButton);
+        buttons.add(saveButton);
+        buttons.add(savedButton);
         buttons.add(reset);
         JButton resend = new JButton(BootServersBundle.message("api.resend.button"), AllIcons.Actions.Rerun);
         resend.setToolTipText(BootServersBundle.message("api.resend.tooltip"));
         buttons.add(resend);
         top.add(buttons, BorderLayout.EAST);
+        // 좁은 탭에서는 단추 줄을 주소 아래로 내려 주소 칸이 줄어들지 않게 한다.
+        top.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                String place = buttons.getPreferredSize().width > top.getWidth() * BUTTONS_MAX_SHARE ? BorderLayout.SOUTH : BorderLayout.EAST;
+                if (!place.equals(((BorderLayout) top.getLayout()).getConstraints(buttons))) {
+                    top.add(buttons, place);
+                    top.revalidate();
+                }
+            }
+        });
         top.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(10, 14)));
 
         // 요청 탭. 쿼리 · 헤더 탭은 탭 줄 오른쪽에 「줄 추가」 링크를 둔다.
@@ -488,6 +518,8 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
                 String.format(Locale.ROOT, "%.1f", (System.nanoTime() - sendStart) / 1_000_000 / MS_PER_SECOND))));
         sendButton.addActionListener(e -> sendOrCancel());
         reset.addActionListener(e -> fill(false));
+        saveButton.addActionListener(e -> saveNamed());
+        savedButton.addActionListener(e -> showSaved(savedButton));
         resend.addActionListener(e -> new ApiResendDialog(project).show());
         urlField.addActionListener(e -> sendOrCancel());
         fill(true);
@@ -916,18 +948,27 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
             return;
         }
         ApiStore.Entry saved = useSaved && request.useSaved() ? ApiStore.getInstance(project).get(request.key()) : null;
+        savedName = "";
+        fill(request, saved, false);
+    }
+
+    /** exact 면 저장한 줄만 그대로 넣는다(이름을 붙여 저장한 요청). 아니면 코드의 시험 값 줄에 저장한 값을 합친다. */
+    private void fill(Request request, @Nullable ApiStore.Entry saved, boolean exact) {
+        finishEditing();
         methodBox.setSelectedItem(saved == null ? request.method() : saved.method);
         urlField.setText(saved == null ? request.url() : saved.url);
-        setRows(queryModel, request.query(), saved == null ? null : ApiStore.lines(saved.query));
+        setRows(queryModel, request.query(), saved == null ? null : ApiStore.lines(saved.query), exact);
         authRowShown = false;
         authWanted = saved == null || saved.auth;
-        setRows(headerModel, request.headers(), saved == null ? null : ApiStore.lines(saved.headers));
+        setRows(headerModel, request.headers(), saved == null ? null : ApiStore.lines(saved.headers), exact);
         refreshAuthRow();
         bodyField.setText(saved == null ? request.body() : saved.body);
         int generation = ++fillGeneration;
         secretsPending = saved != null;
+        // 비밀 값을 읽기 전에 저장하면 빈 값이 저장된다.
+        saveButton.setEnabled(!secretsPending);
         if (saved != null) {
-            restoreSecrets(saved, request, generation);
+            restoreSecrets(saved, exact ? List.of() : request.query(), exact ? List.of() : request.headers(), generation);
         }
     }
 
@@ -935,16 +976,16 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
      * 저장할 때 비운 비밀 값(ApiSaved.scrub)을 비밀번호 저장소에서 읽어(백그라운드) 채운다. 저장소에 없는 비밀 줄은 코드의 시험 값으로 채운다.
      * 그 사이 다시 채웠거나 사용자가 고친 칸(비어 있지 않은 칸, 저장한 글과 달라진 주소 · 본문)은 덮지 않는다.
      */
-    private void restoreSecrets(ApiStore.Entry saved, Request request, int generation) {
-        ApplicationManager.getApplication().executeOnPooledThread(() -> {
-            Map<String, String> secrets = ApiStore.getInstance(project).secrets(saved.key);
+    private void restoreSecrets(ApiStore.Entry saved, List<Row> freshQuery, List<Row> freshHeaders, int generation) {
+        ApiStore.getInstance(project).readSecrets(saved, secrets -> {
             ApplicationManager.getApplication().invokeLater(() -> {
                 if (generation != fillGeneration) {
                     return;
                 }
                 secretsPending = false;
-                restoreRows(queryModel, 0, ApiSaved.QUERY, secrets, request.query());
-                restoreRows(headerModel, authRowShown ? 1 : 0, ApiSaved.HEADER, secrets, request.headers());
+                saveButton.setEnabled(true);
+                restoreRows(queryModel, 0, ApiSaved.QUERY, secrets, freshQuery);
+                restoreRows(headerModel, authRowShown ? 1 : 0, ApiSaved.HEADER, secrets, freshHeaders);
                 try {
                     if (urlField.getText().equals(saved.url)) {
                         urlField.setText(ApiSaved.restore(saved.url, ApiSaved.URL, secrets));
@@ -965,7 +1006,7 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
         for (int i = from; i < model.getRowCount(); i++) {
             Object name = model.getValueAt(i, NAME_COLUMN);
             Object value = model.getValueAt(i, VALUE_COLUMN);
-            if (name == null || !ApiSaved.isSecretName(name.toString()) || (value != null && !value.toString().isEmpty())) {
+            if (name == null || !ApiSaved.isSecretLine(name.toString()) || (value != null && !value.toString().isEmpty())) {
                 continue;
             }
             String restored = ApiSaved.restore(List.of(new ApiSaved.Line(name.toString(), "", true)), prefix, secrets).get(0).value();
@@ -983,8 +1024,8 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
         }
     }
 
-    /** 코드의 시험 값 줄(fresh)을 넣는다. saved 가 있으면 같은 이름 줄은 저장한 값 · 체크로, 저장에만 있는 줄은 뒤에 붙인다. */
-    private static void setRows(DefaultTableModel model, List<Row> fresh, @Nullable List<ApiSaved.Line> saved) {
+    /** 코드의 시험 값 줄(fresh)을 넣는다. saved 가 있으면 같은 이름 줄은 저장한 값 · 체크로, 저장에만 있는 줄은 뒤에 붙인다. exact 면 saved 줄만 넣는다. */
+    private static void setRows(DefaultTableModel model, List<Row> fresh, @Nullable List<ApiSaved.Line> saved, boolean exact) {
         model.setRowCount(0);
         Map<String, String> sources = new HashMap<>();
         List<ApiSaved.Line> lines = new ArrayList<>();
@@ -993,7 +1034,7 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
             lines.add(new ApiSaved.Line(row.name(), row.value(), true));
         }
         if (saved != null) {
-            lines = ApiSaved.merge(lines, saved);
+            lines = exact ? saved : ApiSaved.merge(lines, saved);
         }
         for (ApiSaved.Line line : lines) {
             String source = sources.get(line.name().toLowerCase(Locale.ROOT));
@@ -1005,15 +1046,16 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
      * 보낼 때의 값: 쿼리 · 헤더는 체크 상태까지(인증 줄은 빼고), authOn 은 인증을 붙였는지(인증이 없던 때는 참).
      * 비밀은 ApiSaved.scrub 으로 떼어 secrets 로 둔다. 요청 본문이 ApiSaved.REQUEST_BODY_LIMIT 를 넘으면 workspace.xml 이 커지지 않게 저장하지 않는다(null).
      * 비밀 떼기가 실패해도 보내기는 막지 않는다: 저장만 건너뛴다(null).
+     * keepSecretHeaders 는 ApiSaved.scrub 과 같다.
      */
-    private @Nullable Sent snapshot(String method, String url, boolean authOn, String body) {
+    private @Nullable Sent snapshot(String method, String url, boolean authOn, String body, boolean keepSecretHeaders) {
         if (body != null && body.length() > ApiSaved.REQUEST_BODY_LIMIT) {
             return null;
         }
         Request request = file.getUserData(REQUEST);
         ApiSaved.Scrubbed s;
         try {
-            s = ApiSaved.scrub(tableLines(queryModel, 0), tableLines(headerModel, authRowShown ? 1 : 0), url, body);
+            s = ApiSaved.scrub(tableLines(queryModel, 0), tableLines(headerModel, authRowShown ? 1 : 0), url, body, keepSecretHeaders);
         } catch (RuntimeException | StackOverflowError e) {
             LOG.warn("API 요청을 저장하지 못함(비밀 값 떼기 실패)", e);
             return null;
@@ -1029,6 +1071,107 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
         e.body = s.body() == null ? "" : s.body();
         e.droppedHeader = s.droppedHeader();
         return new Sent(e, s.secrets());
+    }
+
+    /** 「저장」: 이름을 받아 지금 화면의 요청 값을 저장한다(보내지 않아도 된다). 같은 이름이 있으면 덮어쓸지 묻는다. */
+    private void saveNamed() {
+        finishEditing();
+        String title = BootServersBundle.message("api.save");
+        boolean authOn = authRowShown ? Boolean.TRUE.equals(headerModel.getValueAt(0, ENABLED_COLUMN)) : authWanted;
+        Sent now = snapshot(String.valueOf(methodBox.getSelectedItem()), urlField.getText().strip(), authOn, bodyField.getText(), true);
+        if (now == null) {
+            Messages.showWarningDialog(project, bodyField.getText().length() > ApiSaved.REQUEST_BODY_LIMIT
+                    ? BootServersBundle.message("api.save.too.long", ApiSaved.REQUEST_BODY_LIMIT) : BootServersBundle.message("api.save.failed"), title);
+            return;
+        }
+        String name = askName(title, savedName, null);
+        if (name == null) {
+            return;
+        }
+        ApiStore store = ApiStore.getInstance(project);
+        if (store.named(now.entry().key, name) != null && Messages.showYesNoDialog(project, BootServersBundle.message("api.save.overwrite", name), title,
+                Messages.getQuestionIcon()) != Messages.YES) {
+            return;
+        }
+        now.entry().name = name;
+        store.saveNamed(now.entry(), now.secrets());
+        savedName = name;
+        footLabel.setText(BootServersBundle.message("api.save.done", name));
+    }
+
+    /** 고치던 표 칸의 값을 표에 넣는다. */
+    private void finishEditing() {
+        for (JBTable table : UIUtil.findComponentsOfType(root, JBTable.class)) {
+            if (table.isEditing()) {
+                table.getCellEditor().stopCellEditing();
+            }
+        }
+    }
+
+    /** 저장 이름을 묻는다. usedKey 가 있으면 그 요청에 이미 있는 이름은 받지 않는다. 취소하면 null. */
+    private @Nullable String askName(String title, String initial, @Nullable String usedKey) {
+        String name = Messages.showInputDialog(project, BootServersBundle.message("api.save.name"), title, null, initial, new InputValidatorEx() {
+            @Override
+            public @Nullable String getErrorText(String input) {
+                String text = input == null ? "" : input.strip();
+                if (text.isEmpty()) {
+                    return BootServersBundle.message("api.save.name.blank");
+                }
+                return usedKey != null && !text.equals(initial) && ApiStore.getInstance(project).named(usedKey, text) != null
+                        ? BootServersBundle.message("api.save.name.used") : null;
+            }
+        });
+        return name == null ? null : name.strip();
+    }
+
+    /** 「저장한 요청」: 고르면 불러오고, 아래 「이름 바꾸기」 · 「삭제」 에서 고른 것을 고친다. */
+    private void showSaved(JComponent owner) {
+        Request request = file.getUserData(REQUEST);
+        if (request == null) {
+            return;
+        }
+        ApiStore store = ApiStore.getInstance(project);
+        List<ApiStore.Entry> saved = store.named(request.key());
+        if (saved.isEmpty()) {
+            JBPopupFactory.getInstance().createMessage(BootServersBundle.message("api.saved.empty")).showUnderneathOf(owner);
+            return;
+        }
+        DefaultActionGroup group = new DefaultActionGroup();
+        addSaved(group, saved, entry -> {
+            fill(request, entry, true);
+            savedName = entry.name;
+            footLabel.setText(BootServersBundle.message("api.saved.loaded", entry.name));
+        });
+        group.addSeparator();
+        DefaultActionGroup rename = DefaultActionGroup.createPopupGroup(() -> BootServersBundle.message("api.saved.rename"));
+        addSaved(rename, saved, entry -> {
+            String name = askName(BootServersBundle.message("api.saved.rename"), entry.name, entry.key);
+            if (name != null && !name.equals(entry.name)) {
+                store.renameNamed(entry, name);
+                savedName = savedName.equals(entry.name) ? name : savedName;
+            }
+        });
+        group.add(rename);
+        DefaultActionGroup remove = DefaultActionGroup.createPopupGroup(() -> BootServersBundle.message("api.saved.remove"));
+        addSaved(remove, saved, entry -> {
+            if (Messages.showYesNoDialog(project, BootServersBundle.message("api.saved.remove.confirm", entry.name),
+                    BootServersBundle.message("api.saved.remove"), Messages.getQuestionIcon()) == Messages.YES) {
+                store.removeNamed(entry);
+                savedName = savedName.equals(entry.name) ? "" : savedName;
+            }
+        });
+        group.add(remove);
+        JBPopupFactory.getInstance().createActionGroupPopup(null, group, SimpleDataContext.getProjectContext(project),
+                JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true).showUnderneathOf(owner);
+    }
+
+    private static void addSaved(DefaultActionGroup group, List<ApiStore.Entry> saved, Consumer<ApiStore.Entry> action) {
+        for (ApiStore.Entry entry : saved) {
+            DumbAwareAction item = DumbAwareAction.create(e -> action.accept(entry));
+            // 이름의 밑줄(_)을 단축 글자 표시로 읽지 않게 한다.
+            item.getTemplatePresentation().setText(entry.name, false);
+            group.add(item);
+        }
     }
 
     /** from 번째 줄부터 이름이 있는 줄(체크 상태 포함). */
@@ -1137,7 +1280,7 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
             return;
         }
         saveAuth(kind, secrets);
-        Sent sent = secretsPending ? null : snapshot(method, url, auth != null || !authRowShown, body);
+        Sent sent = secretsPending ? null : snapshot(method, url, auth != null || !authRowShown, body, false);
         long start = System.nanoTime();
         sendStart = start;
         statusPill.clear();

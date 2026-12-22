@@ -95,6 +95,7 @@ rem GitHub 릴리스는 파일 하나가 2 GiB 보다 작아야 한다. 넘으면 올리지 않고 멈춘�
     exit /b 1
 )
 rem IntelliJ IDEA 에 「디스크에서 설치」로 넣는 플러그인 zip 셋(kit\intellij\make_plugin_zips.py, 방금 빌드에 들어간 bundled-plugins jar 로 묶음).
+rem 같은 대본이 Moa 에 든 Git · SVN · Gradle 도 zip 으로 묶어 같은 폴더에 둔다(kit\intellij\make_tool_zips.py).
 rem 지난 빌드 zip 은 먼저 지운다. 만들지 못해도 설치 파일 빌드 · 릴리스는 그대로 간다.
 set "PLUGIN_ZIPS=%~dp0release\intellij-plugins"
 if exist "%PLUGIN_ZIPS%\*.zip" del /Q "%PLUGIN_ZIPS%\*.zip"

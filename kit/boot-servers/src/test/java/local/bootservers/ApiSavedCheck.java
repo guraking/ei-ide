@@ -62,6 +62,11 @@ public final class ApiSavedCheck {
         ApiSaved.Scrubbed plain = ApiSaved.scrub(List.of(), List.of(), "http://h/a", "plain text");
         check(plain.body().equals("plain text") && plain.url().equals("http://h/a") && plain.secrets().isEmpty(), "그 밖은 그대로");
         check(ApiSaved.scrub(List.of(), List.of(), null, null).body() == null, "null 본문");
+        // 이름을 붙여 저장: Authorization · Cookie 도 줄은 남고 값만 비밀로 옮긴다.
+        List<ApiSaved.Line> authHeaders = List.of(new ApiSaved.Line("Authorization", "Bearer x", true), new ApiSaved.Line("Accept", "*/*", false));
+        ApiSaved.Scrubbed kept = ApiSaved.scrub(List.of(), authHeaders, "", "", true);
+        check(!kept.droppedHeader() && kept.headers().size() == 2 && kept.headers().get(0).value().isEmpty(), "비밀 헤더 줄은 남고 값은 빈다: " + kept.headers());
+        check(ApiSaved.restore(kept.headers(), ApiSaved.HEADER, kept.secrets()).equals(authHeaders), "비밀 헤더 되살림");
         check(ApiSaved.withoutQuery("http://h/a?token=1").equals("http://h/a") && ApiSaved.withoutQuery("http://h/a").equals("http://h/a"), "key 에서 쿼리 떼기");
         // 비밀 줄은 합칠 때 저장한 빈 값을 둔다(저장소 값 → 없으면 코드 값으로 채우는 일은 에디터가 한다).
         List<ApiSaved.Line> merged = ApiSaved.merge(List.of(new ApiSaved.Line("password", "test1234", true)), List.of(new ApiSaved.Line("password", "", false)));

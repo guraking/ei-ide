@@ -6,6 +6,7 @@ import local.bootservers.excel.ExcelSpec.Download;
 import local.bootservers.excel.ExcelSpec.Format;
 import local.bootservers.excel.ExcelSpec.Mode;
 import local.bootservers.excel.ExcelSpec.Output;
+import local.bootservers.excel.ExcelSpec.Poi;
 import local.bootservers.excel.ExcelSpec.Result;
 import local.bootservers.excel.ExcelSpec.Sheet;
 import local.bootservers.excel.ExcelSpec.Spec;
@@ -44,6 +45,8 @@ public final class ExcelBenchCheck {
 
     private static final String POI_PROPERTY = "moa.poi.lib";
     private static final String POI_ENV = "MOA_POI_LIB";
+    private static final String POI4_PROPERTY = "moa.poi.lib4";
+    private static final String POI3_PROPERTY = "moa.poi.lib3";
     /** 예제를 쓰는 동안: 이 파일의 예제만 컴파일 · 실행하고 만들기 점검은 건너뛴다. */
     private static final String ONLY_PROPERTY = "moa.excel.only";
     private static int failures;
@@ -73,9 +76,12 @@ public final class ExcelBenchCheck {
                 s.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(jars::add);
             }
             if (only == null) {
-                generatedRun(downloads, uploads, boths, jars);
+                generatedRun(downloads, uploads, boths, jars, Poi.V5);
             }
             examplesRun(examples, jars);
+        }
+        if (only == null) {
+            olderPoiRun(downloads, uploads, boths);
         }
         if (failures > 0) {
             System.out.println("ExcelBenchCheck 실패 " + failures + "건");
@@ -261,11 +267,13 @@ public final class ExcelBenchCheck {
     private static List<Spec> uploadSpecs() {
         List<Spec> out = new ArrayList<>();
         for (Result r : Result.values()) {
-            out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, r, false), true, true, false, false, ""));
-            out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false), vendor()), null, new Upload(2, true, true, 0, 0, 0, r, false), true, true, false, false, ""));
+            out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, r, false, false), true, true, false, false, ""));
+            out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false), vendor()), null, new Upload(2, true, true, 0, 0, 0, r, false, false), true, true, false, false, ""));
         }
-        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, false, false, 3, 0, 0, Result.SPLIT, false), true, true, false, false, "/api/part/v2"));
-        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(3, true, true, 0, 2, 0, Result.ERRORS_ONLY, false), true, true, false, false, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, false, false, 3, 0, 0, Result.SPLIT, false, false), true, true, false, false, "/api/part/v2"));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(3, true, true, 0, 2, 0, Result.ERRORS_ONLY, false, false), true, true, false, false, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, Result.MARKED_FILE, false, true), true, true, false, false, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false), vendor()), null, new Upload(2, true, false, 0, 0, 0, Result.PARTIAL, false, true), true, true, false, false, ""));
         return out;
     }
 
@@ -285,7 +293,7 @@ public final class ExcelBenchCheck {
 
     static Spec both(Style style, List<Sheet> sheets, Format f, Output o, Result r, boolean cross) {
         return new Spec(Mode.BOTH, style, sheets, new Download(f, o, "부품목록", 100, true, true, true, Width.CHARS, false, false, "", true, true),
-                new Upload(1, true, true, 1000, 1000, 10, r, cross), true, true, true, true, "");
+                new Upload(1, true, true, 1000, 1000, 10, r, cross, false), true, true, true, true, "");
     }
 
     /** 통합(다운로드 + 업로드) · 공통 ExcelUtil · 어노테이션: 내려받은 파일을 다시 올리는 흐름으로 돌린다. */
@@ -375,13 +383,21 @@ public final class ExcelBenchCheck {
             check(main.contains("writeMarked") == (s.up().result() == Result.MARKED_FILE), "에러 표시 파일 옵션대로");
             check(main.contains("headerMatches") == s.up().headerCheck(), "헤더 확인 옵션대로");
             check(main.contains("MAX_ROWS") == (s.up().maxRows() > 0), "최대 행 옵션대로");
+            check(main.contains("withNextSheets") == s.up().nextSheets(), "이어진 시트 옵션대로");
         }
+        // 다운로드 「다음 시트」 와 업로드 「이어진 시트」 는 같은 시트 이름 규칙(31자 안으로 자르고 _번호)
+        Spec pair = new Spec(Mode.BOTH, Style.PLAIN, List.of(part(false, false)),
+                new Download(Format.XSSF, Output.RESPONSE, "부품목록", 100, true, true, true, Width.CHARS, false, true, "", true, true),
+                new Upload(1, true, true, 0, 0, 0, Result.SPLIT, false, true), true, true, true, false, "");
+        String rule = nextRule(text(pair, "PartExcel.java"));
+        check(!rule.isEmpty() && rule.equals(nextRule(text(pair, "PartUpload.java"))), "다음 시트 이름 규칙이 다운로드 · 업로드 같음");
+        poiShape(downloads, uploads);
         // 고른 타입만 helper 가 들어간다
         Spec small = down(List.of(new Sheet("부품", "Part", List.of(new Col("partNo", "부품번호", ColType.STRING, "", false, 0, false, false, false)))),
                 new Download(Format.XSSF, Output.RESPONSE, "부품", 100, true, true, true, Width.CHARS, true, false, "", true, false));
         String smallText = ExcelGen.generate(small).get(0).text();
         check(!smallText.contains("dateTime(") && !smallText.contains("number(") && !smallText.contains("SUM("), "안 고른 helper 없음");
-        Spec smallUp = new Spec(Mode.UPLOAD, Style.PLAIN, small.sheets(), null, new Upload(1, false, false, 0, 0, 0, Result.ERRORS_ONLY, false), false, false, false, false, "");
+        Spec smallUp = new Spec(Mode.UPLOAD, Style.PLAIN, small.sheets(), null, new Upload(1, false, false, 0, 0, 0, Result.ERRORS_ONLY, false, false), false, false, false, false, "");
         String upText = ExcelGen.generate(smallUp).get(0).text();
         check(!upText.contains("import java.time.LocalDate;") && !upText.contains("decimal(") && !upText.contains("java.util.Set"), "업로드도 안 고른 helper 없음");
         check(ExcelGen.generate(smallUp).size() == 1, "컨트롤러 · DTO 안 고르면 파일 하나");
@@ -393,10 +409,46 @@ public final class ExcelBenchCheck {
         refuse(down(List.of(new Sheet("a", "Part", List.of(new Col("PartNo", "x", ColType.STRING, "", false, 0, false, false, false)))), small.down()), "대문자 필드");
         refuse(down(List.of(new Sheet("a", "Part", List.of(new Col("partNo", " ", ColType.STRING, "", false, 0, false, false, false)))), small.down()), "빈 헤더");
         refuse(down(List.of(part(false, false), new Sheet("부품", "Vendor", vendorCols())), small.down()), "시트 이름 겹침");
-        refuse(new Spec(Mode.UPLOAD, Style.PLAIN, small.sheets(), null, new Upload(0, false, false, 0, 0, 0, Result.SPLIT, false), false, false, false, false, ""), "헤더 행 0");
+        refuse(new Spec(Mode.UPLOAD, Style.PLAIN, small.sheets(), null, new Upload(0, false, false, 0, 0, 0, Result.SPLIT, false, false), false, false, false, false, ""), "헤더 행 0");
         check(ExcelGen.constant("PartItem").equals("PART_ITEM") && ExcelGen.column(0).equals("A") && ExcelGen.column(26).equals("AA")
                 && ExcelGen.column(701).equals("ZZ") && ExcelGen.column(702).equals("AAA"), "이름 · 컬럼 문자");
         check(ExcelGen.quote("a\"b\\c\n").equals("\"a\\\"b\\\\c\\n\""), "문자열 따옴표");
+    }
+
+    private static String nextRule(String code) {
+        int at = code.indexOf("private static String nextSheetName(");
+        return at < 0 ? "" : code.substring(at, code.indexOf("\n    }\n", at));
+    }
+
+    /** POI 판: 5.x 는 예전 그대로, 4.x · 3.17 은 Java 8 문법 · javax.servlet, 3.17 은 3.17 에 있는 API 만. */
+    private static void poiShape(List<Spec> downloads, List<Spec> uploads) {
+        String[] java9 = {"record ", "List.of(", "Set.of(", ".strip()", ".isBlank()", " -> {", "yield ", "case STRING ->", "jakarta.", ", StandardCharsets.UTF_8).replace("};
+        List<Spec> all = new ArrayList<>(downloads);
+        all.addAll(uploads);
+        for (Spec s : all) {
+            for (Poi poi : new Poi[]{Poi.V4, Poi.V3}) {
+                for (ExcelGen.GenFile f : ExcelGen.generate(withPoi(s, poi))) {
+                    if (!f.name().endsWith(".java")) {
+                        continue;
+                    }
+                    for (String bad : java9) {
+                        check(!f.text().contains(bad), poi + " 에 Java 8 에 없는 「" + bad + "」: " + f.name());
+                    }
+                    if (poi == Poi.V3) {
+                        check(!f.text().contains("getLocalDateTimeCellValue") && !f.text().contains("getCellType()"),
+                                "3.17 에 없는 날짜 API: " + f.name());
+                    }
+                }
+            }
+        }
+        Spec util = both(Style.UTIL, List.of(part(false, false)), Format.XSSF, Output.RESPONSE, Result.SPLIT, false);
+        refuse(withPoi(util, Poi.V4), "공통 방식 POI 4");
+        refuse(withPoi(both(Style.ANNOTATION, List.of(part(false, false)), Format.XSSF, Output.RESPONSE, Result.SPLIT, false), Poi.V3), "어노테이션 방식 POI 3.17");
+        refuse(new Spec(Mode.BOTH, Style.UTIL, util.sheets(), util.down(), new Upload(1, true, true, 0, 0, 0, Result.SPLIT, false, true), true, true, true, true, ""), "공통 방식 이어진 시트");
+    }
+
+    static Spec withPoi(Spec s, Poi poi) {
+        return new Spec(s.mode(), s.style(), s.sheets(), s.down(), s.up(), s.controller(), s.dto(), s.service(), s.front(), s.basePath(), poi);
     }
 
     private static void refuse(Spec s, String what) {
@@ -411,28 +463,73 @@ public final class ExcelBenchCheck {
     // ---------------------------------------------------------------- 만든 코드 컴파일 · 실행
 
     private static String stub(Spec spec, String base) {
-        StringBuilder b = new StringBuilder("import java.util.List;\nimport java.util.Set;\n\npublic class " + base + "Service {\n");
+        StringBuilder b = new StringBuilder("import java.util.ArrayList;\nimport java.util.Arrays;\nimport java.util.HashSet;\nimport java.util.List;\nimport java.util.Set;\n\npublic class " + base + "Service {\n");
         for (String m : ExcelGen.serviceMethods(spec)) {
-            String body = m.startsWith("void") ? "{ saved += rows.size(); }" : m.startsWith("Set") ? (m.contains("Grade") ? "{ return Set.of(\"A\", \"B\"); }" : "{ return Set.of(\"ACTIVE\", \"STOP\"); }") : "{ return List.of(); }";
+            // Java 8 로 만든 코드와도 같이 컴파일되게 Java 8 문법만 쓴다
+            String body = m.startsWith("void") ? "{ saved += rows.size(); }" : m.startsWith("Set") ? (m.contains("Grade") ? "{ return new HashSet<>(Arrays.asList(\"A\", \"B\")); }" : "{ return new HashSet<>(Arrays.asList(\"ACTIVE\", \"STOP\")); }") : "{ return new ArrayList<>(); }";
             b.append("    public ").append(m).append(' ').append(body).append('\n');
         }
         return b.append("    public int saved;\n}\n").toString();
     }
 
-    private static void generatedRun(List<Spec> downloads, List<Spec> uploads, List<Spec> boths, List<Path> jars) throws Exception {
+    /**
+     * POI 4.x · 3.17 jar 폴더(-Dmoa.poi.lib4 · -Dmoa.poi.lib3, Spring 5 · javax.servlet 과 함께)가 있으면
+     * 기본 방식 조합을 그 판으로 만들어 Java 8(--release 8)로 컴파일하고 그 판의 POI 로 돌린다.
+     */
+    private static void olderPoiRun(List<Spec> downloads, List<Spec> uploads, List<Spec> boths) throws Exception {
+        String[][] libs = {{POI4_PROPERTY, Poi.V4.name()}, {POI3_PROPERTY, Poi.V3.name()}};
+        for (String[] lib : libs) {
+            String dir = System.getProperty(lib[0]);
+            if (dir == null || dir.isBlank() || !Files.isDirectory(Path.of(dir)) || ToolProvider.getSystemJavaCompiler() == null) {
+                System.out.println(lib[1] + " jar 폴더(" + lib[0] + ")가 없어 그 판 컴파일 · 실행 점검은 건너뜀");
+                continue;
+            }
+            List<Path> jars = new ArrayList<>();
+            try (Stream<Path> s = Files.list(Path.of(dir))) {
+                s.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(jars::add);
+            }
+            generatedRun(downloads, uploads, boths, jars, Poi.valueOf(lib[1]));
+        }
+    }
+
+    /** 3.17 에는 LocalDate · LocalDateTime 셀 API 가 없고 셀 종류 · 테두리 · 채우기는 ...Enum() 으로 읽는다: 실행용 코드만 그 판에 맞춘다. */
+    private static String runner(String text, Poi poi) {
+        if (poi != Poi.V3) {
+            return text;
+        }
+        return text.replace(".getCellType()", ".getCellTypeEnum()").replace(".getBorderTop()", ".getBorderTopEnum()").replace(".getFillPattern()", ".getFillPatternEnum()")
+                .replace(".getLocalDateTimeCellValue()", ".getDateCellValue().toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()")
+                .replaceAll("(instanceof LocalDate d\\) \\{\\s+cell\\.setCellValue\\()d\\);", "$1java.util.Date.from(d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()));")
+                .replaceAll("(instanceof LocalDateTime d\\) \\{\\s+cell\\.setCellValue\\()d\\);", "$1java.util.Date.from(d.atZone(java.time.ZoneId.systemDefault()).toInstant()));");
+    }
+
+    private static List<Spec> plainWith(List<Spec> specs, Poi poi) {
+        List<Spec> out = new ArrayList<>();
+        for (Spec s : specs) {
+            if (poi == Poi.V5 || s.style() == Style.PLAIN) {
+                out.add(withPoi(s, poi));
+            }
+        }
+        return out;
+    }
+
+    private static void generatedRun(List<Spec> allDownloads, List<Spec> allUploads, List<Spec> allBoths, List<Path> jars, Poi poi) throws Exception {
+        List<Spec> downloads = plainWith(allDownloads, poi);
+        List<Spec> uploads = plainWith(allUploads, poi);
+        List<Spec> boths = plainWith(allBoths, poi);
         Path root = Files.createTempDirectory("excel-gen");
         List<String> runners = new ArrayList<>();
         int n = 0;
         for (Spec s : downloads) {
             String pkg = "g" + n++;
             writeAll(root, pkg, s);
-            Files.writeString(root.resolve(pkg).resolve("Run.java"), "package " + pkg + ";\n" + GenRuns.download(s), StandardCharsets.UTF_8);
+            Files.writeString(root.resolve(pkg).resolve("Run.java"), runner("package " + pkg + ";\n" + GenRuns.download(s), poi), StandardCharsets.UTF_8);
             runners.add(pkg + ".Run");
         }
         for (Spec s : uploads) {
             String pkg = "g" + n++;
             writeAll(root, pkg, s);
-            Files.writeString(root.resolve(pkg).resolve("Run.java"), "package " + pkg + ";\n" + GenRuns.upload(s), StandardCharsets.UTF_8);
+            Files.writeString(root.resolve(pkg).resolve("Run.java"), runner("package " + pkg + ";\n" + GenRuns.upload(s), poi), StandardCharsets.UTF_8);
             runners.add(pkg + ".Run");
         }
         for (Spec s : boths) {
@@ -454,18 +551,22 @@ public final class ExcelBenchCheck {
             String run = GenRuns.ROUNDTRIP.replace("@PKG@", pkg).replace("@BASE@", s.sheets().get(0).dto()).replace("@DTOS@", dtos)
                     .replace("@SHEETS@", sheets).replace("@RESULT@", s.up().result().name()).replace("@FILE@", String.valueOf(s.down().output() == Output.FILE))
                     .replace("@REQ@", String.valueOf(required)).replace("@CROSS@", String.valueOf(s.up().crossCheck()));
-            Files.writeString(root.resolve(pkg).resolve("Run.java"), "package " + pkg + ";\n" + run, StandardCharsets.UTF_8);
+            Files.writeString(root.resolve(pkg).resolve("Run.java"), runner("package " + pkg + ";\n" + run, poi), StandardCharsets.UTF_8);
             Path js = root.resolve(pkg).resolve(ExcelGen.lower(s.sheets().get(0).dto()) + "Excel.js");
             nodeCheck(js);
             runners.add(pkg + ".Run");
         }
         annotationStubs(root, jars);
-        Files.writeString(root.resolve("GenCheck.java"), GenRuns.SUPPORT, StandardCharsets.UTF_8);
-        Path out = root.resolve("out");
-        if (!compile(root, out, jars, "만든 코드")) {
+        String what = "만든 코드(" + poi + ")";
+        if (poi.java8() && !compile(root, root.resolve("out8"), jars, what + " Java 8", true)) {
             return;
         }
-        runAll(out, jars, runners, "만든 코드");
+        Files.writeString(root.resolve("GenCheck.java"), GenRuns.SUPPORT, StandardCharsets.UTF_8);
+        Path out = root.resolve("out");
+        if (!compile(root, out, jars, what, false)) {
+            return;
+        }
+        runAll(out, jars, runners, what);
     }
 
     private static void writeAll(Path root, String pkg, Spec s) throws IOException {
@@ -511,11 +612,15 @@ public final class ExcelBenchCheck {
         }
     }
 
-    private static boolean compile(Path root, Path out, List<Path> jars, String what) throws IOException {
+    /** java8 이면 실행용 Run.java 를 빼고 만든 코드만 --release 8 로 컴파일한다. */
+    private static boolean compile(Path root, Path out, List<Path> jars, String what, boolean java8) throws IOException {
         Files.createDirectories(out);
         List<String> args = new ArrayList<>(List.of("-encoding", "UTF-8", "-proc:none", "-nowarn", "-d", out.toString(), "-cp", cp(jars, null)));
+        if (java8) {
+            args.addAll(List.of("--release", "8"));
+        }
         try (Stream<Path> s = Files.walk(root)) {
-            s.filter(p -> p.toString().endsWith(".java")).forEach(p -> args.add(p.toString()));
+            s.filter(p -> p.toString().endsWith(".java") && !(java8 && p.getFileName().toString().equals("Run.java"))).forEach(p -> args.add(p.toString()));
         }
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
@@ -621,7 +726,7 @@ public final class ExcelBenchCheck {
         }
         annotationStubs(src, jars);
         Path out = root.resolve("out");
-        if (!compile(src, out, jars, "예제")) {
+        if (!compile(src, out, jars, "예제", false)) {
             System.out.println("예제 소스: " + src);
             return;
         }
@@ -1281,7 +1386,7 @@ public final class ExcelBenchCheck {
                 b.append("        is(has(errors, \"I").append(r3).append("\", \"날짜 형식\"), \"날짜\");\n");
                 b.append("        is(has(errors, \"K").append(r3).append("\", \"Y 또는 N\"), \"Y/N\");\n");
                 b.append("        is(has(errors, \"L").append(r3).append("\", \"코드 값\"), \"코드\");\n");
-                b.append("        is(has(errors, \"B").append(r3 + 1).append("\", \"처음 ").append(head + 2).append("행\"), \"중복\");\n");
+                b.append("        is(has(errors, \"B").append(r3 + 1).append("\", \"처음 ").append(u.nextSheets() ? "부품 " : "").append(head + 2).append("행\"), \"중복\");\n");
                 b.append("        eq(").append(r3).append(", errors.get(").append(u.skipBlank() ? 0 : 3).append(").rowNum(), \"엑셀 행 번호\");\n");
                 if (multi) {
                     b.append("        eq(1, result.getVendorList().size(), \"협력사 정상\");\n");
@@ -1331,6 +1436,27 @@ public final class ExcelBenchCheck {
                 b.append("            parts(wb, \"부품\", \"차종\");\n");
                 b.append("            PartUpload.UploadResult noVendor = PartUpload.read(file(\"부품.xlsx\", wb), ").append(codes).append(");\n");
                 b.append("            is(noVendor.getErrorList().get(noVendor.getErrorList().size() - 1).message().contains(\"「협력사」 시트가 없습니다\"), \"없는 시트\");\n");
+                b.append("        }\n");
+            }
+            if (u.nextSheets()) {
+                // 「부품_2」 에 같은 행을 한 번 더: 정상 두 행은 첫 시트와 중복, 에러는 「부품_2」 이름 · 행으로
+                b.append("        try (Workbook wb = new XSSFWorkbook()) {\n");
+                b.append("            parts(wb, \"부품\", \"차종\");\n");
+                b.append("            parts(wb, \"부품_2\", \"차종\");\n");
+                if (multi) {
+                    b.append("            vendors(wb);\n");
+                }
+                b.append("            PartUpload.UploadResult next = PartUpload.read(file(\"부품.xlsx\", wb), ").append(codes).append(");\n");
+                b.append("            eq(2, next.").append(valid).append("().size(), \"이어진 시트 정상 행: \" + next.getErrorList());\n");
+                b.append("            boolean dup = false;\n");
+                b.append("            boolean named = false;\n");
+                b.append("            for (PartUpload.UploadError e : next.getErrorList()) {\n");
+                b.append("                dup |= e.sheetName().equals(\"부품_2\") && e.cellRef().equals(\"B").append(head + 2).append("\") && e.message().contains(\"처음 부품 ")
+                        .append(head + 2).append("행\");\n");
+                b.append("                named |= e.sheetName().equals(\"부품_2\") && e.cellRef().equals(\"C").append(r3).append("\") && e.rowNum() == ").append(r3).append(";\n");
+                b.append("            }\n");
+                b.append("            is(dup, \"시트를 넘은 중복\");\n");
+                b.append("            is(named, \"「부품_2」 에러 시트 이름 · 행\");\n");
                 b.append("        }\n");
             }
             // 컨트롤러

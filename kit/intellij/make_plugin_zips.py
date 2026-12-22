@@ -10,6 +10,7 @@ jar 안의 plugin.xml 만 바꾼다. 클래스는 Moa 본체 jar 와 같다.
   - Moa 본체에만 있는 메뉴(kit/menu 의 Source · Search · Project · Moa, 우클릭 Moa ▸)에 넣던 항목은 IntelliJ 의 같은 자리 메뉴로 옮긴다.
   - JSP 편집 지원(META-INF/moa-jsp.xml)은 뺀다. 따로 설치한 플러그인의 파일 종류는 IntelliJ 에 든 JSP 플러그인을 말없이 밀어내기 때문이다.
 고칠 글을 찾지 못하면 아무 zip 도 쓰지 않는다.
+셋을 만든 뒤 Moa 에 든 Git · SVN · Gradle zip 도 같은 폴더에 만든다(make_tool_zips.py). 도구 zip 을 못 만들어도 이 셋은 그대로 둔다.
 """
 import re
 import sys
@@ -18,7 +19,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 NAMES = ["boot-servers", "kinggura-sync", "ei-db"]
-PLUGIN_XML = "META-INF/plugin.xml"
+META_INF = "META-INF/"
+XML = ".xml"
+PLUGIN_XML = META_INF + "plugin.xml"
 # 우리 플러그인이 컴파일되는 IntelliJ 판(2026.3)의 앞자리. kit/check_update.py 로 판을 올리면 같이 바꾼다.
 SINCE_BUILD = "263"
 ID_END = "</id>"
@@ -41,9 +44,7 @@ def stock_xml(xml):
     version = VERSION.search(xml)
     if version is None:
         raise SystemExit("plugin.xml 에 <version> 이 없습니다(compile_plugins.py 가 묶은 jar 인지 확인하세요).")
-    xml = xml.replace(ID_END, ID_END + IDEA_VERSION, 1)
-    for moa, stock in MENU_MAP.items():
-        xml = xml.replace(f'group-id="{moa}"', f'group-id="{stock}"')
+    xml = stock_menus(xml.replace(ID_END, ID_END + IDEA_VERSION, 1))
     xml = JSP_DEPENDS.sub("", xml)
     if JSP_CONFIG in xml:
         raise SystemExit(f"plugin.xml 에서 {JSP_CONFIG} 줄을 빼지 못했습니다(줄 모양이 바뀌었는지 확인하세요).")
@@ -51,6 +52,13 @@ def stock_xml(xml):
     if left:
         raise SystemExit(f"옮기지 못한 Moa 메뉴가 남았습니다: {left}")
     return xml, version.group(1)
+
+
+def stock_menus(xml):
+    """Moa 메뉴 묶음 id → IntelliJ 메뉴 id. plugin.xml 과 선택 의존 xml(kinggura-sync-maven.xml 등)에 쓴다."""
+    for moa, stock in MENU_MAP.items():
+        xml = xml.replace(f'group-id="{moa}"', f'group-id="{stock}"')
+    return xml
 
 
 def stock_jar(source, target):
@@ -62,6 +70,8 @@ def stock_jar(source, target):
             if info.filename == PLUGIN_XML:
                 xml, version = stock_xml(data.decode("utf-8"))
                 data = xml.encode("utf-8")
+            elif info.filename.startswith(META_INF) and info.filename.endswith(XML):
+                data = stock_menus(data.decode("utf-8")).encode("utf-8")
             out.writestr(info, data, zipfile.ZIP_DEFLATED)
     if version is None:
         raise SystemExit(f"jar 에 {PLUGIN_XML} 가 없습니다: {source}")
@@ -95,6 +105,11 @@ def main():
     finally:
         for jar, _ in staged.values():
             jar.unlink(missing_ok=True)
+
+    import make_tool_zips  # make_tool_zips 가 이 파일을 import 하므로 여기서 부른다.
+    failed = make_tool_zips.make(out)
+    if failed:
+        print(f"주의: 도구 zip {failed}개를 만들지 못했습니다. 우리 플러그인 zip 은 모두 만들었습니다.")
 
 
 if __name__ == "__main__":
