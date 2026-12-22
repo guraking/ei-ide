@@ -18,7 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 NAMES = ["boot-servers", "kinggura-sync", "ei-db"]
-PLUGIN_XML = "META-INF/plugin.xml"
+META_INF = "META-INF/"
+XML = ".xml"
+PLUGIN_XML = META_INF + "plugin.xml"
 # 우리 플러그인이 컴파일되는 IntelliJ 판(2026.3)의 앞자리. kit/check_update.py 로 판을 올리면 같이 바꾼다.
 SINCE_BUILD = "263"
 ID_END = "</id>"
@@ -41,9 +43,7 @@ def stock_xml(xml):
     version = VERSION.search(xml)
     if version is None:
         raise SystemExit("plugin.xml 에 <version> 이 없습니다(compile_plugins.py 가 묶은 jar 인지 확인하세요).")
-    xml = xml.replace(ID_END, ID_END + IDEA_VERSION, 1)
-    for moa, stock in MENU_MAP.items():
-        xml = xml.replace(f'group-id="{moa}"', f'group-id="{stock}"')
+    xml = stock_menus(xml.replace(ID_END, ID_END + IDEA_VERSION, 1))
     xml = JSP_DEPENDS.sub("", xml)
     if JSP_CONFIG in xml:
         raise SystemExit(f"plugin.xml 에서 {JSP_CONFIG} 줄을 빼지 못했습니다(줄 모양이 바뀌었는지 확인하세요).")
@@ -51,6 +51,13 @@ def stock_xml(xml):
     if left:
         raise SystemExit(f"옮기지 못한 Moa 메뉴가 남았습니다: {left}")
     return xml, version.group(1)
+
+
+def stock_menus(xml):
+    """Moa 메뉴 묶음 id → IntelliJ 메뉴 id. plugin.xml 과 선택 의존 xml(kinggura-sync-maven.xml 등)에 쓴다."""
+    for moa, stock in MENU_MAP.items():
+        xml = xml.replace(f'group-id="{moa}"', f'group-id="{stock}"')
+    return xml
 
 
 def stock_jar(source, target):
@@ -62,6 +69,8 @@ def stock_jar(source, target):
             if info.filename == PLUGIN_XML:
                 xml, version = stock_xml(data.decode("utf-8"))
                 data = xml.encode("utf-8")
+            elif info.filename.startswith(META_INF) and info.filename.endswith(XML):
+                data = stock_menus(data.decode("utf-8")).encode("utf-8")
             out.writestr(info, data, zipfile.ZIP_DEFLATED)
     if version is None:
         raise SystemExit(f"jar 에 {PLUGIN_XML} 가 없습니다: {source}")

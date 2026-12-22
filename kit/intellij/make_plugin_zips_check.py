@@ -41,4 +41,16 @@ for bad in (xml, MOA.replace("<version>2026.1118.0820</version>", ""),
         raise AssertionError("멈춰야 함: " + bad[:80])
     except SystemExit:
         pass
+# 선택 의존 xml(kinggura-sync-maven.xml)의 Moa 메뉴도 jar 에서 바뀐다. plugin.xml 이 아닌 다른 파일은 그대로.
+import tempfile, zipfile  # noqa: E401,E402
+with tempfile.TemporaryDirectory() as tmp:
+    src, out = Path(tmp) / "a.jar", Path(tmp) / "b.jar"
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("META-INF/plugin.xml", MOA)
+        z.writestr("META-INF/kinggura-sync-maven.xml", '<action id="P"><add-to-group group-id="KG.MoaMenu" anchor="after" relative-to-action="X"/></action>')
+        z.writestr("messages/a.properties", 'group-id="KG.MoaMenu"')
+    assert m.stock_jar(src, out) == "2026.1118.0820"
+    with zipfile.ZipFile(out) as z:
+        assert 'group-id="ToolsMenu"' in z.read("META-INF/kinggura-sync-maven.xml").decode("utf-8")
+        assert z.read("messages/a.properties").decode("utf-8") == 'group-id="KG.MoaMenu"'
 print("make_plugin_zips_check 통과")
