@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """check_kit 점검: 원문만 담은 가짜 소스에 kit 대본을 빌드 순서대로 모두 돌리면 빠진 단계가 없고,
 빈 작업 폴더에서는 모든 단계가 빠졌다고 나오며, 한 단계(Defender)를 되돌리면 그 단계만 나오는지 본다."""
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -69,6 +70,9 @@ def apply_all(root):
     (root / c.KO_LIB).mkdir(parents=True)
     (root / c.KO_LIB / "localization-ko.jar").write_bytes(b"")
     shutil.copytree(c.compile_plugins.FONT_SOURCE, root / c.compile_plugins.FONT_TARGET.relative_to(c.ROOT))
+    drivers = root / c.compile_plugins.DRIVER_TARGET.relative_to(c.ROOT)
+    drivers.mkdir(parents=True)
+    (drivers / "fake.jar").write_bytes(b"jar")
 
 
 def main():
@@ -79,7 +83,8 @@ def main():
         fonts.mkdir()
         (fonts / "Fake.ttf").write_bytes(b"ttf")
         c.compile_plugins.FONT_SOURCE = fonts
-        assert len(c.missing_steps(root)) == 13, c.missing_steps(root)
+        c.compile_plugins.DRIVERS = [("fake/fake.jar", hashlib.sha256(b"jar").hexdigest())]
+        assert len(c.missing_steps(root)) == 14, c.missing_steps(root)
         make_source(root / c.SRC_DIR)
         apply_all(root)
         missing = c.missing_steps(root)
@@ -88,6 +93,9 @@ def main():
         target = root / c.SRC_DIR / defender.TARGET
         target.write_bytes(target.read_bytes().replace(defender.PATCHED.encode(), defender.ORIGINAL.encode()))
         assert [label for label, _ in c.missing_steps(root)] == ["Defender 제외"], c.missing_steps(root)
+        # 판을 올린 뒤 옛 드라이버가 남아 있으면 다시 맞추라고 한다.
+        (root / "bundled-plugins/ei-db/drivers/old.jar").write_bytes(b"old")
+        assert "DB 드라이버" in [label for label, _ in c.missing_steps(root)]
     print("check_kit 점검 통과")
 
 

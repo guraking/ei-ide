@@ -400,7 +400,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
 │  └─ one-dark-theme\               <span class="c">VS Code 색감 테마 + 에디터 색</span>
 ├─ jdk\                             <span class="c">Temurin JDK 17 · 21 · 27 zip → %USERPROFILE%\.jdks 에 풀고, IDE 를 켜면 SDK 목록에 자동 등록</span>
 └─ drivers\                         <span class="c">ojdbc11 · mysql-connector-j · postgresql → ~/.m2/repository (데이터베이스 창이 바로 씀)</span></div>
-    <div class="notes" style="grid-template-columns:minmax(0,1fr)"><div class="note ok"><b>이클립스처럼 JDK 까지 한 번에</b>사내망처럼 인터넷이 막힌 곳에서도 3번 bat 하나로 JDK · DB 드라이버가 준비됩니다. 이미 풀어 둔 것은 다시 풀지 않습니다. Maven(번들 Maven 3)과 Gradle(9.9.1 · 8.14.7)은 설치본에 들어 있어 따로 넣지 않습니다.</div></div>
+    <div class="notes" style="grid-template-columns:minmax(0,1fr)"><div class="note ok"><b>이클립스처럼 JDK 까지 한 번에</b>사내망처럼 인터넷이 막힌 곳에서도 3번 bat 하나로 JDK · DB 드라이버가 준비됩니다. 이미 풀어 둔 것은 다시 풀지 않습니다. Maven(번들 Maven 3)과 Gradle(9.9.1 · 8.14.7)과 DB 드라이버(Oracle · PostgreSQL · MySQL), 이 설명서(Moa → 사용 설명서)는 설치본에 들어 있어 따로 넣지 않습니다. 인터넷이 막혀 있으면 새 판 확인과 플러그인 마켓만 쓰지 못합니다.</div></div>
   </div>
 </section>
 
@@ -444,6 +444,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <tr><td>Git · SVN</td><td>워크스페이스 동기화 · Git Log 창 · 브랜치 머지… · Merge Request 만들기… · 브랜치 바꾸기… · Git 로그인 설정… · 동기화 창 설정… · 커밋 메시지 레이블 설정… (<a href="#sync">Git · SVN</a>)</td></tr>
       <tr><td>작업대 (하위 메뉴 없이 Moa 바로 아래)</td><td>쿼리 작업대… · MyBatis 작업대… (<a href="#mybench">MyBatis 작업대</a>) · 정규식 작업대… · JavaScript 작업대… · 밸리데이션 작업대… · CSS 레이아웃 작업대… (<a href="#cssbench">CSS 레이아웃 작업대</a>) · TS 작업대… (<a href="#tsbench">TS 작업대</a>) · 람다 작업대… (<a href="#lambdabench">람다 작업대</a>) · Cron 작업대… (<a href="#cronbench">Cron 작업대</a>) · Spring 어노테이션 작업대… (<a href="#springbench">Spring 어노테이션 작업대</a>) · 엑셀 작업대… (<a href="#excelbench">엑셀 작업대</a>) · Java 문자열 · 숫자 작업대… (<a href="#textnumbench">문자열 · 숫자 작업대</a>) · Util 모음… (<a href="#utilbench">Util 모음</a>)</td></tr>
       <tr><td>텍스트 · AI</td><td>카멜 · 파스칼 · 스네이크 · 대문자 스네이크 · AI 설명 · 고치기 · 물어보기…</td></tr>
+      <tr><td>맨 아래</td><td>사용 설명서 (이 설명서를 Moa 안 에디터 탭에 엶, 인터넷이 막혀 있어도 열림)</td></tr>
     </table>
     <p>편집기 자리에 맞아야 쓰는 항목(매퍼 문장 위 · 컨트롤러 메서드 위 등)은 편집기에 커서를 두고 Moa 메뉴를 열면 보입니다.</p>
 
@@ -1381,7 +1382,7 @@ ${row.   앞 값의 타입이 가진 속성(getter) 완성
       </div>
       <ol class="legend">
         <li><span class="mark">1</span><div><b>접속 추가</b> <span class="t">종류 · 주소 · 계정 · 스키마. 비밀번호는 IDE 암호 리포지토리에 둡니다. 운영 · 읽기 전용 표시도 여기서 켭니다.</span></div></li>
-        <li><span class="mark">D</span><div><b>드라이버는 알아서</b> <span class="t"><code>~/.m2</code> 에서 JDBC jar 를 찾고, 없으면 Maven 리포지토리(사내 mirror 가 있으면 그쪽)에서 받아 둡니다. 접속 창의 「다운로드」로 미리 받아도 됩니다.</span></div></li>
+        <li><span class="mark">D</span><div><b>드라이버는 알아서</b> <span class="t"><code>~/.m2</code> 에서 JDBC jar 를 찾고, 없으면 Moa 에 들어 있는 드라이버(Oracle · PostgreSQL · MySQL)를 씁니다. 인터넷이 막혀 있어도 받을 것이 없습니다. 다른 판을 쓰려면 접속 창에서 jar 를 직접 고릅니다.</span></div></li>
         <li><span class="mark">2</span><div><b>테이블 우클릭</b> <span class="t">데이터 보기(더블클릭과 같음), SELECT · INSERT · UPDATE 문 만들기, 매퍼 스켈레톤, ERD.</span></div></li>
         <li><span class="mark">X</span><div><b>테이블 정의서 엑셀</b> <span class="t">테이블 · 뷰(여럿) 또는 스키마 우클릭 「테이블 정의서 엑셀…」 → 칼럼 · 형 · 길이 · NULL · PK · 기본값 · 주석을 엑셀 한 장으로 저장. 진행 막대에서 취소할 수 있습니다.</span></div></li>
         <li><span class="mark">4</span><div><b>찾기 · ⋯</b> <span class="t">「찾기」는 칼럼 이름 · 한글 주석 · 테이블 이름 · 테이블 주석으로 테이블과 칼럼을 찾습니다(최대 500건, 두 번 누르면 그 테이블로). 「⋯」 에는 접속 내보내기 · 가져오기(JSON, 비밀번호 빼고).</span></div></li>
@@ -2525,6 +2526,8 @@ build-windows.bat
       links.forEach(function(a){ a.classList.toggle("on", a.getAttribute("href")==="#"+en.target.id); }); });
   },{rootMargin:"-40% 0px -55% 0px"});
   document.querySelectorAll("section[id]").forEach(function(s){ obs.observe(s); });
+  // Moa 안에서 열면(MoaGuide 가 data-app 에 판을 적음) 그 판을 보이고 밖에 묻지 않는다.
+  if(root.dataset.app){ document.querySelector("#ver b").textContent=root.dataset.app; return; }
   // 판 번호는 GitHub 마지막 릴리스 태그(v263.9005.N)를 따른다. 못 읽으면 「최신」 링크로 둔다.
   fetch("https://api.github.com/repos/guraking/ei-ide/releases/latest")
     .then(function(r){ return r.ok ? r.json() : null; })

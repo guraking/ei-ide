@@ -13,7 +13,8 @@
   3. 컴파일 결과 + 리소스 + BUNDLED_LIBS(판 · SHA-256 고정, Maven Central 에서 받아 tmpjars\\libs 에 둠)를 tmpjars\\compile\\<이름>.jar 로 묶는다.
 모든 플러그인이 통과했을 때만 bundled-plugins\\<이름>\\lib\\<이름>.jar 를 바꾼다. 하나라도 실패하면 아무 jar 도 바꾸지 않는다.
 먼저 Moa Mono 글꼴 파일을 bundled-plugins\\boot-servers\\fonts 에 맞춘다(설치본 plugins\\boot-servers\\fonts, IDE 가 켤 때 파일 그대로 등록).
-  kit 원본을 옮기기만 하므로 JDK · 지난 빌드 결과가 없어 컴파일이 멈추는 PC(첫 빌드 · 노트북)에서도 build-windows.bat 의 글꼴 확인을 통과한다.
+  이어서 DB 드라이버(DRIVERS, 판 · SHA-256 고정)를 bundled-plugins\\ei-db\\drivers 에 맞춘다(처음 한 번만 Maven Central 에서 받음).
+  글꼴은 kit 원본을 옮기기만 하므로 JDK · 지난 빌드 결과가 없어 컴파일이 멈추는 PC(첫 빌드 · 노트북)에서도 build-windows.bat 의 글꼴 확인을 통과한다.
 javac 는 check_update.find_javac(~/.jdks 의 JDK 21 이상 중 가장 높은 판 → JAVA_HOME → PATH)로 찾는다.
 """
 import filecmp
@@ -45,6 +46,8 @@ RESOURCES = {
 # 리소스 폴더 밖에 있어 jar 의 META-INF 로 넣는 파일.
 META_INF_FILES = {"kinggura-sync": [KIT / "sync/plugin.xml", KIT / "sync/kinggura-sync-svn.xml",
                                     KIT / "sync/kinggura-sync-maven.xml", KIT / "sync/kinggura-sync-gradle.xml"]}
+# jar 에 다른 이름으로 넣는 파일: (원본, jar 안 경로). 사용 설명서는 Moa → 「사용 설명서」(MoaGuide)가 인터넷 없이 연다.
+EXTRA_FILES = {"boot-servers": [(ROOT / "docs/index.html", "guide/index.html")]}
 CHECK_SOURCES = {
     "ei-db": KIT / "ei-db/test",
     "boot-servers": KIT / "boot-servers/src/test/java",
@@ -63,6 +66,20 @@ BUNDLED_LIBS = {
          "d65226949713c4c61a784f41c51167e7b0316f93764398ebba9e4336b3d954c2"),
     ],
 }
+# 설치본 plugins\ei-db\drivers 에 그대로 넣는 JDBC 드라이버(ei.db.Drivers 가 ~/.m2 다음으로 찾는다). DB 마다 하나만 둔다.
+# 라이선스 글은 각 jar 안에 있다. ojdbc11 은 Oracle FUTC(고치지 않고 라이선스와 함께 재배포 허용), postgresql 은 BSD-2,
+# mysql-connector-j 는 GPLv2(+FOSS 예외)라 같은 판 소스 jar 를 함께 넣는다.
+DRIVERS = [
+    ("com/oracle/database/jdbc/ojdbc11/23.26.4.0.0/ojdbc11-23.26.4.0.0.jar",
+     "df977e9291499cd4ceee7d577462c285987dd2ad0216637c0865eb98956a9e6e"),
+    ("org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar",
+     "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881"),
+    ("com/mysql/mysql-connector-j/9.7.0/mysql-connector-j-9.7.0.jar",
+     "0353648eaa1c91e0f4020c959abf756bc866ffd583df22ae6b6f6e0cbd43eb44"),
+    ("com/mysql/mysql-connector-j/9.7.0/mysql-connector-j-9.7.0-sources.jar",
+     "163697c229756136569fab66ac5fe05b85134b05b674bd2bc507656015a987f7"),
+]
+DRIVER_TARGET = ROOT / "bundled-plugins" / "ei-db" / "drivers"
 LIB_DIR = ROOT / "tmpjars" / "libs"
 LIB_DOWNLOAD_TIMEOUT_SEC = 300
 # 묶는 라이브러리에서 빼는 것: 그 jar 자신의 매니페스트 · 서명(남으면 우리 jar 가 서명이 깨진 jar 로 읽힌다) · 모듈 정보.
@@ -165,7 +182,7 @@ def pack(name, classes, target):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         files = [(f, f.relative_to(root).as_posix()) for root in (classes, RESOURCES[name])
                  for f in sorted(root.rglob("*")) if f.is_file()]
-        files += [(f, "META-INF/" + f.name) for f in META_INF_FILES.get(name, [])]
+        files += [(f, "META-INF/" + f.name) for f in META_INF_FILES.get(name, [])] + EXTRA_FILES.get(name, [])
         written = set()
         for f, arcname in files:
             written.add(arcname)
@@ -188,9 +205,14 @@ def sha256(path):
 
 
 def bundled_libs(name):
-    """name 플러그인에 묶을 라이브러리 jar 들. LIB_DIR 에 없거나 SHA-256 이 다르면 받는다. 받은 것도 다르면 멈춘다."""
+    """name 플러그인에 묶을 라이브러리 jar 들."""
+    return fetch_libs(BUNDLED_LIBS.get(name, []))
+
+
+def fetch_libs(libs):
+    """libs(Maven Central 경로, SHA-256)의 jar 들. LIB_DIR 에 없거나 SHA-256 이 다르면 받는다. 받은 것도 다르면 멈춘다."""
     jars = []
-    for path, expected in BUNDLED_LIBS.get(name, []):
+    for path, expected in libs:
         jar = LIB_DIR / path.rsplit("/", 1)[1]
         if not jar.is_file() or sha256(jar) != expected:
             LIB_DIR.mkdir(parents=True, exist_ok=True)
@@ -285,7 +307,7 @@ def install(names):
 
 def run_check(java, run_cp, cls, args_file):
     """점검 클래스 하나를 JVM 하나로 돌린다. (클래스, 성공, 출력 줄)."""
-    ok, text = run_args(java, args_file, ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", *CHECK_JVM_OPTIONS, "-cp", run_cp, cls])
+    ok, text = run_args(java, args_file, ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", argfile_line(f"-Dmoa.kit={KIT}"), *CHECK_JVM_OPTIONS, "-cp", run_cp, cls])
     return cls, ok, text.strip().splitlines()
 
 
@@ -361,22 +383,33 @@ def kit_checks(javac):
 
 
 def sync_fonts():
-    """FONT_SOURCE 의 파일을 FONT_TARGET 에 맞춘다(다른 것만 복사, 원본에 없는 파일은 지움). 바꾼 파일 수."""
+    """FONT_SOURCE 의 파일을 FONT_TARGET 에 맞춘다. 바꾼 파일 수."""
     if not FONT_SOURCE.is_dir():
         raise SystemExit(f"글꼴 원본 폴더가 없습니다: {FONT_SOURCE}")
-    FONT_TARGET.mkdir(parents=True, exist_ok=True)
-    sources = {f.name: f for f in FONT_SOURCE.iterdir() if f.is_file()}
+    return sync_files([f for f in FONT_SOURCE.iterdir() if f.is_file()], FONT_TARGET)
+
+
+def drivers_applied(folder):
+    """folder 에 DRIVERS 의 jar 가 그 내용대로, 그것만 있는지."""
+    expected = {path.rsplit("/", 1)[1]: digest for path, digest in DRIVERS}
+    return folder.is_dir() and {f.name: sha256(f) for f in folder.iterdir()} == expected
+
+
+def sync_files(files, folder):
+    """files 를 folder 에 맞춘다(다른 것만 복사, files 에 없는 파일은 지움). 바꾼 파일 수."""
+    folder.mkdir(parents=True, exist_ok=True)
+    sources = {f.name: f for f in files}
     count = 0
     for name, src in sorted(sources.items()):
-        dest = FONT_TARGET / name
+        dest = folder / name
         if dest.is_file() and filecmp.cmp(src, dest, shallow=True):
             continue
-        # 임시 이름으로 다 복사한 뒤 바꿔 넣어, 끊겨도 반쯤 쓴 글꼴 파일이 제 이름으로 남지 않게 한다.
+        # 임시 이름으로 다 복사한 뒤 바꿔 넣어, 끊겨도 반쯤 쓴 파일이 제 이름으로 남지 않게 한다.
         temp = dest.with_name(name + ".new")
         shutil.copy2(src, temp)
         os.replace(temp, dest)
         count += 1
-    for old in FONT_TARGET.iterdir():
+    for old in folder.iterdir():
         if old.name not in sources:
             old.unlink()
             count += 1
@@ -389,6 +422,8 @@ def main():
     if unknown:
         raise SystemExit(f"모르는 플러그인: {', '.join(unknown)} (있는 것: {', '.join(PLUGIN_SOURCES)})")
     print(f"글꼴 파일: {FONT_TARGET} ({sync_fonts()}개 바꿈)")
+    if not drivers_applied(DRIVER_TARGET):
+        print(f"DB 드라이버: {DRIVER_TARGET} ({sync_files(fetch_libs(DRIVERS), DRIVER_TARGET)}개 바꿈)")
     javac = find_javac()
     WORK.mkdir(parents=True, exist_ok=True)
     checks = kit_checks(javac)
