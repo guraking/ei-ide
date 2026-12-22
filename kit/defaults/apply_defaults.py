@@ -31,6 +31,9 @@
       프로젝트의 wrapper 가 9 보다 낮은 판을 적었으면 설치본의 8 대, 그 밖에는 9 대다.
   39) Git 브랜치 목록을 git for-each-ref 대신 .git 폴더(refs · packed-refs)에서 바로 읽는다(IntelliJ 설정 git.read.branches.from.disk).
   40) 프로젝트를 열 때 IntelliJ 가 플러그인 자동 업데이트를 저절로 켜지 않게 한다(2026.3.2 부터, IntelliJ 설정 plugin.auto.update.enabler.enabled.in.monolith).
+  41) 옛 설정을 가져올 때 플러그인 서버에 연결되지 않으면 플러그인을 하나씩 다운로드하지 않고 가지고 있던 판을 옮긴다.
+  42) JDK 다운로드 목록 서버에 연결되기를 15초가 아니라 3초만 기다린다.
+  43) 프로젝트를 열 때마다 하던 플러그인 추천 조회와 Gradle 호환표 다운로드를 끈다.
 고치기 전 원본은 <intellij-community>/../backup/<시각>-before/ 에 같은 상대경로로 남긴다.
 모든 원문을 먼저 찾아 본 뒤에 쓴다. 하나라도 못 찾으면 아무 파일도 바꾸지 않는다. 줄끝(LF · CRLF)은 파일마다 원래대로 둔다.
 두 번 실행해도 같은 결과가 된다.
@@ -658,6 +661,30 @@ EDITS = [
     ("platform/platform-impl/resources/intellij.platform.ide.impl.xml",
      '    <registryKey key="plugin.auto.update.enabler.enabled.in.monolith" defaultValue="true"\n',
      '    <registryKey key="plugin.auto.update.enabler.enabled.in.monolith" defaultValue="false"\n'),
+    # 41) 옛 설정을 가져오는 첫 실행에서 새 판과 안 맞는 플러그인이 있으면 하나씩 마켓에서 받는다. 이 다운로드에는 전체 제한 시간이 없어
+    #     인터넷이 막힌 PC 는 플러그인 수만큼 기다린다. 바로 앞에서 3초 제한으로 물은 문제 플러그인 목록을 못 받았으면(null) 다운로드하지 않는다.
+    #     받지 못했을 때와 같게 문제 플러그인은 빼고 나머지는 가지고 있던 판을 그대로 옮긴다.
+    ("platform/platform-impl/initial-config-import/src/com/intellij/openapi/application/ConfigImportHelper.java",
+     "      downloadUpdatesForPlugins(newPluginsDir, options, pluginsToDownload, brokenPluginVersions);\n",
+     "      if (brokenPluginVersions != null) {  // Moa IDE: 플러그인 서버에 연결될 때만 다운로드한다\n"
+     "        downloadUpdatesForPlugins(newPluginsDir, options, pluginsToDownload, brokenPluginVersions);\n"
+     "      }\n"
+     "      else {\n"
+     "        pluginsToDownload.removeIf(descriptor -> isBrokenPlugin(descriptor, null));\n"
+     "      }\n"),
+    # 42) 프로젝트에 맞는 JDK 가 PC 에 없으면 빌드 전에 창을 띄운 채 이 목록을 받는다. 막힌 PC 에서 창이 오래 멈추지 않게 연결만 짧게 기다린다.
+    ("platform/lang-impl/src/com/intellij/openapi/projectRoots/impl/jdkDownloader/JdkList.kt",
+     "    private val CONNECT_TIMEOUT = 15.seconds\n",
+     "    private val CONNECT_TIMEOUT = 3.seconds  // Moa IDE: 인터넷이 막힌 PC 에서 빌드 전에 오래 멈추지 않게 한다\n"),
+    # 43) 둘 다 받지 못하면 다음에 열 때 또 묻는다. 플러그인 추천 알림은 Moa 가 이미 꺼 두었고(PluginSuggestionOff), Gradle 은 설치본의 판만 쓴다.
+    ("platform/util/resources/misc/registry.properties",
+     "ide.show.plugin.suggestions.on.open=true\n",
+     "ide.show.plugin.suggestions.on.open=false\n"),
+    ("plugins/gradle/plugin-resources/intellij.gradle.xml",
+     '    <registryKey defaultValue="86400"\n'
+     '                 description="Time to check in seconds for gradle compatibility update. Set to 0 to disable updates"\n',
+     '    <registryKey defaultValue="0"\n'
+     '                 description="Time to check in seconds for gradle compatibility update. Set to 0 to disable updates"\n'),
 ]
 
 

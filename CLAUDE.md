@@ -10,6 +10,7 @@
 - 사용자 설정 폴더: `%APPDATA%\JetBrains\MoaIDE2026.3` (시험용 플러그인은 `plugins\<이름>-N.jar`, 옛 판은 `..\_to_delete`)
 - `kit/` 소스 손질 대본과 우리 플러그인 소스
   - `kit/ei-db` 데이터베이스(접속 · 콘솔 · 결과 · MyBatis · 생성 · ERD), 점검 `kit/ei-db/test/**/*Check.java`
+  - `kit/ei-db/gridbench-verify` AG Grid 작업대 예제를 실제 AG Grid 로 확인하고 그림을 찍는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `GridCheck` 실패)
   - `kit/boot-servers` 서버 창(스프링 부트 · WAS), 점검 `src/test/java`
   - `kit/sync` 동기화 창(Git · SVN), 점검 `SyncCheck.java`
   - `kit/ko/apply_ko.py` 한국어 팩에 우리 번역 `kit/ko/override/<jar 안 경로>` 를 덮어 `bundled-plugins/localization-ko` 에 넣음(모양이 팩과 다르면 멈춤), 점검 `apply_ko_check.py`. 번역 기준은 `kit/ko/용어집.md`. 메뉴 · 단추도 한국어(2026-11-09부터, 우리 플러그인 `_ko` 도 같음)
@@ -25,7 +26,7 @@
   - `kit/intellij/make_plugin_zips.py` 보안 프로그램이 Moa 를 막을 때 IntelliJ IDEA(2026.3 이상)에 「디스크에서 설치」로 넣을 플러그인 zip 셋을 묶는다(plugin.xml 판 표시 · Moa 전용 메뉴를 IntelliJ 메뉴로), 점검 `make_plugin_zips_check.py`. build-windows.bat 이 빌드 끝에 `release\intellij-plugins` 로 묶어 릴리스에 붙인다. 이 대본이 `make_tool_zips.py` 도 불러 Moa 에 든 Git · SVN · Gradle 과 Subversion 플러그인을 zip 으로 같이 만든다(점검 `make_tool_zips_check.py`, 경로를 설정에 넣는 코드는 kit/sync `ToolPlugins` · `GradleToolHome`). IntelliJ 에서만 도는 코드는 `MoaProduct.isMoa()` 로 가린다
   - `kit/ai-tool` 회사 PC 용 AI 쿼리 도우미 묶음(설치본에 안 넣음): 실행 대본 · 0단계 점검 · 사용법(`files/`), 엔진 만드는 법 · zip 모양(`README.md`). 코드는 ei-db `ei.db.ai`(엔진 · 대화 · 질문), `ei.db.ai.app`(따로 띄우는 프로그램), `ei.db.ai.ide`(Moa 「AI 대화」 창), 점검 `AiCheck.java`
   - `kit/patchlib.py` 손질 대본 공용(원문 정확히 한 번 찾기 · 전부 아니면 아무것도 안 씀 · 백업), `kit/check_kit.py` 빌드 전에 손질이 다 들어갔는지 확인(build-windows.bat 이 부름), 점검 `*_check.py`
-  - `kit/customize.py`(brand · slim) · `kit/menu/apply_menu.py` · `kit/defaults/apply_defaults.py` · `kit/brand/apply_brand.bat` · `kit/check_update.py`(새 판 점검) · `kit/compile_plugins.py`(플러그인 3개 동시 컴파일 · 점검 → 본체 jar)
+  - `kit/customize.py`(brand · slim) · `kit/menu/apply_menu.py` · `kit/defaults/apply_defaults.py` · `kit/brand/apply_brand.bat` · `kit/check_update.py`(새 판 점검) · `kit/compile_plugins.py`(플러그인 3개 동시 컴파일 · 점검 → 본체 jar. `docs/index.html` 을 boot-servers jar 에, DB 드라이버(판 · SHA-256 고정, 저장소에는 안 올림)를 `bundled-plugins/ei-db/drivers` 에 넣는다)
 - `bundled-plugins/<이름>/lib/*.jar` 는 빌드 때 본체에 들어간다. `release/플러그인설치.bat` 은 노트북 설치 대본.
 
 ## 바꿀 때마다 반영할 곳 (빠짐없이)

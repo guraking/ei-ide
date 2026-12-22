@@ -14,6 +14,14 @@
         <lang.elementManipulator forClass="local.bootservers.jsp.JspDirectiveAttribute"
                                  implementationClass="local.bootservers.jsp.JspAttributeManipulator"/>
         <completion.contributor language="MoaJSP" implementationClass="local.bootservers.jsp.JspDirectiveCompletion"/>
+        <completion.contributor language="MoaJSP" implementationClass="local.bootservers.jsp.JspElCompletion"/>
+        <typedHandler implementation="local.bootservers.jsp.JspElTypedHandler"/>
+        <lang.elementManipulator forClass="local.bootservers.jsp.JspEl"
+                                 implementationClass="local.bootservers.jsp.JspBodyManipulator"/>
+        <lang.elementManipulator forClass="local.bootservers.jsp.JspScripting"
+                                 implementationClass="local.bootservers.jsp.JspBodyManipulator"/>
+        <multiHostInjector implementation="local.bootservers.jsp.JspJavaInjector"/>
+        <annotator language="JAVA" implementationClass="local.bootservers.jsp.JspJavaAnnotator"/>
         <psi.referenceContributor language="HTML" implementation="local.bootservers.jsp.JspPageReferenceContributor"/>
         <highlightErrorFilter implementation="local.bootservers.jsp.JspErrorFilter"/>
         <lang.inspectionSuppressor language="MoaJSP" implementationClass="local.bootservers.jsp.JspInspectionSuppressor"/>

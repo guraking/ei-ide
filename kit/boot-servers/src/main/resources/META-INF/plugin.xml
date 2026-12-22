@@ -289,5 +289,10 @@
             <reference ref="KingGura.AiAsk"/>
             <add-to-group group-id="KG.MoaMenu" anchor="after" relative-to-action="BootServers.MoaWorkbenches"/>
         </group>
+        <group id="BootServers.MoaHelp">
+            <separator/>
+            <action id="BootServers.MoaGuide" class="local.bootservers.MoaGuide" icon="AllIcons.Actions.Help"/>
+            <add-to-group group-id="KG.MoaMenu" anchor="after" relative-to-action="BootServers.MoaText"/>
+        </group>
     </actions>
 </idea-plugin>

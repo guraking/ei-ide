@@ -184,6 +184,9 @@ public final class ExcelGen {
         if (spec.mode() == Mode.BOTH && spec.down().format() == Format.CSV) {
             throw new IllegalArgumentException("업로드는 엑셀 파일(.xlsx)을 읽습니다. 통합에서는 XSSF · SXSSF 를 고르세요.");
         }
+        if (spec.upload() && spec.up().streaming() && spec.up().result() == Result.MARKED_FILE) {
+            throw new IllegalArgumentException("「" + Result.MARKED_FILE + "」 는 올린 파일을 통째로 메모리에 올려 고칩니다. 「대용량 읽기」 를 끄거나 다른 에러 처리를 고르세요.");
+        }
         if (spec.poi().java8() && spec.style() != Style.PLAIN) {
             throw new IllegalArgumentException("「" + spec.style().label + "」 방식은 " + Poi.V5.label + " 에서만 만듭니다. 「POI 판」을 "
                     + Poi.V5.label + " 로 두거나 「" + Style.PLAIN.label + "」 를 고르세요.");
@@ -222,6 +225,9 @@ public final class ExcelGen {
             }
             if (spec.upload() && spec.up().nextSheets()) {
                 unsupported.add("이어진 시트도 같이 읽기");
+            }
+            if (spec.upload() && spec.up().streaming()) {
+                unsupported.add("대용량 읽기");
             }
             if (!unsupported.isEmpty()) {
                 throw new IllegalArgumentException("「" + spec.style().label + "」 방식은 " + String.join(" · ", unsupported)
@@ -1743,16 +1749,18 @@ public final class ExcelGen {
         im.add("java.util.ArrayList");
         im.add("java.util.List");
         im.add("java.util.Locale");
-        im.add("org.apache.poi.EncryptedDocumentException");
         im.add("org.apache.poi.poifs.filesystem.FileMagic");
-        im.add("org.apache.poi.ss.usermodel.Cell");
-        im.add("org.apache.poi.ss.usermodel.CellType");
         im.add("org.apache.poi.ss.usermodel.DateUtil");
-        im.add("org.apache.poi.ss.usermodel.FormulaEvaluator");
-        im.add("org.apache.poi.ss.usermodel.Row");
-        im.add("org.apache.poi.ss.usermodel.Sheet");
-        im.add("org.apache.poi.ss.usermodel.Workbook");
-        im.add("org.apache.poi.ss.usermodel.WorkbookFactory");
+        if (!u.streaming()) {
+            im.add("org.apache.poi.EncryptedDocumentException");
+            im.add("org.apache.poi.ss.usermodel.Cell");
+            im.add("org.apache.poi.ss.usermodel.CellType");
+            im.add("org.apache.poi.ss.usermodel.FormulaEvaluator");
+            im.add("org.apache.poi.ss.usermodel.Row");
+            im.add("org.apache.poi.ss.usermodel.Sheet");
+            im.add("org.apache.poi.ss.usermodel.Workbook");
+            im.add("org.apache.poi.ss.usermodel.WorkbookFactory");
+        }
         im.add("org.apache.poi.ss.util.CellReference");
         im.add("org.springframework.web.multipart.MultipartFile");
         if (!codeParams(spec).isEmpty()) {
@@ -1846,8 +1854,13 @@ public final class ExcelGen {
         b.append(I2).append("UploadResult result = new UploadResult();\n");
         b.append(I2).append("String fileName = file.getOriginalFilename() == null ? \"\" : file.getOriginalFilename();\n");
         b.append(I2).append("String lower = fileName.toLowerCase(Locale.ROOT);\n");
-        b.append(I2).append("if (file.isEmpty() || !(lower.endsWith(\".xlsx\") || lower.endsWith(\".xls\"))) {\n");
-        b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"엑셀 파일(.xlsx, .xls)을 올려 주세요.\"));\n");
+        if (u.streaming()) {
+            b.append(I2).append("if (file.isEmpty() || !lower.endsWith(\".xlsx\")) {\n");
+            b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"엑셀 파일(.xlsx)을 올려 주세요.\"));\n");
+        } else {
+            b.append(I2).append("if (file.isEmpty() || !(lower.endsWith(\".xlsx\") || lower.endsWith(\".xls\"))) {\n");
+            b.append(I3).append("result.errorList.add(new UploadError(\"\", 0, \"\", \"\", fileName, \"엑셀 파일(.xlsx, .xls)을 올려 주세요.\"));\n");
+        }
         b.append(I3).append("return result;\n");
         b.append(I2).append("}\n");
         if (u.maxFileMb() > 0) {
@@ -1856,6 +1869,78 @@ public final class ExcelGen {
             b.append(I3).append("return result;\n");
             b.append(I2).append("}\n");
         }
+        if (u.streaming()) {
+            streamOpen(spec, b, im);
+        } else {
+            workbookOpen(spec, b, im);
+        }
+
+        for (Sheet s : spec.sheets()) {
+            readSheet(spec, s, b, im);
+        }
+        if (u.nextSheets()) {
+            withNextSheets(u.streaming(), b);
+        }
+
+        // 헤더 확인
+        if (u.headerCheck()) {
+            b.append(I1).append("/** 헤더 행이 양식과 같은지 본다. 다르면 다른 칸마다 에러를 넣고 false. */\n");
+            if (u.streaming()) {
+                b.append(I1).append("private static boolean headerMatches(String[] row, String sheetName, String[] headers, UploadResult result) {\n");
+            } else {
+                b.append(I1).append("private static boolean headerMatches(Sheet sheet, String sheetName, String[] headers, FormulaEvaluator evaluator, UploadResult result) {\n");
+                b.append(I2).append("Row row = sheet.getRow(HEADER_ROW);\n");
+            }
+            b.append(I2).append("boolean same = true;\n");
+            b.append(I2).append("for (int c = 0; c < headers.length; c++) {\n");
+            b.append(I3).append("String shown = ").append(u.streaming() ? "row[c]" : "cellText(row == null ? null : row.getCell(c), evaluator)").append(";\n");
+            b.append(I3).append("if (!headers[c].equals(shown)) {\n");
+            b.append(I4).append("result.errorList.add(new UploadError(sheetName, HEADER_ROW + 1, headers[c], new CellReference(HEADER_ROW, c).formatAsString(),\n");
+            b.append(I5).append("shown, \"헤더가 양식과 다릅니다(양식: \" + headers[c] + \"). 양식 파일을 다시 받아 올려 주세요.\"));\n");
+            b.append(I4).append("same = false;\n");
+            b.append(I3).append("}\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("return same;\n");
+            b.append(I1).append("}\n\n");
+        }
+        if (u.skipBlank() && u.streaming()) {
+            b.append(I1).append("private static boolean blankRow(String[] row) {\n");
+            b.append(I2).append("for (String value : row) {\n");
+            b.append(I3).append("if (!value.isEmpty()) {\n");
+            b.append(I4).append("return false;\n");
+            b.append(I3).append("}\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("return true;\n");
+            b.append(I1).append("}\n\n");
+        } else if (u.skipBlank()) {
+            b.append(I1).append("private static boolean blankRow(Row row, int columns, FormulaEvaluator evaluator) {\n");
+            b.append(I2).append("if (row == null) {\n");
+            b.append(I3).append("return true;\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("for (int c = 0; c < columns; c++) {\n");
+            b.append(I3).append("if (!cellText(row.getCell(c), evaluator).isEmpty()) {\n");
+            b.append(I4).append("return false;\n");
+            b.append(I3).append("}\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("return true;\n");
+            b.append(I1).append("}\n\n");
+        }
+        if (!u.streaming()) {
+            cellText(spec, types, b, im);
+        }
+        rowReader(spec, types, b, im);
+        if (u.streaming()) {
+            streamClasses(spec, types, b, im);
+        }
+        if (u.result() == Result.MARKED_FILE) {
+            marked(spec, b, im);
+        }
+        b.append("}\n");
+        return file(im, b.toString());
+    }
+
+    private static void workbookOpen(Spec spec, StringBuilder b, Set<String> im) {
+        ExcelSpec.Upload u = spec.up();
         b.append(I2).append("try (InputStream in = FileMagic.prepareToCheckMagic(file.getInputStream())) {\n");
         b.append(I3).append("FileMagic magic = FileMagic.valueOf(in);\n");
         b.append(I3).append("if (magic != FileMagic.OOXML && magic != FileMagic.OLE2) {\n");
@@ -1886,60 +1971,22 @@ public final class ExcelGen {
         b.append(I2).append("}\n");
         b.append(I2).append("return result;\n");
         b.append(I1).append("}\n\n");
-
-        for (Sheet s : spec.sheets()) {
-            readSheet(spec, s, b, im);
-        }
-        if (u.nextSheets()) {
-            withNextSheets(b);
-        }
-
-        // 헤더 확인
-        if (u.headerCheck()) {
-            b.append(I1).append("/** 헤더 행이 양식과 같은지 본다. 다르면 다른 칸마다 에러를 넣고 false. */\n");
-            b.append(I1).append("private static boolean headerMatches(Sheet sheet, String sheetName, String[] headers, FormulaEvaluator evaluator, UploadResult result) {\n");
-            b.append(I2).append("Row row = sheet.getRow(HEADER_ROW);\n");
-            b.append(I2).append("boolean same = true;\n");
-            b.append(I2).append("for (int c = 0; c < headers.length; c++) {\n");
-            b.append(I3).append("String shown = cellText(row == null ? null : row.getCell(c), evaluator);\n");
-            b.append(I3).append("if (!headers[c].equals(shown)) {\n");
-            b.append(I4).append("result.errorList.add(new UploadError(sheetName, HEADER_ROW + 1, headers[c], new CellReference(HEADER_ROW, c).formatAsString(),\n");
-            b.append(I5).append("shown, \"헤더가 양식과 다릅니다(양식: \" + headers[c] + \"). 양식 파일을 다시 받아 올려 주세요.\"));\n");
-            b.append(I4).append("same = false;\n");
-            b.append(I3).append("}\n");
-            b.append(I2).append("}\n");
-            b.append(I2).append("return same;\n");
-            b.append(I1).append("}\n\n");
-        }
-        if (u.skipBlank()) {
-            b.append(I1).append("private static boolean blankRow(Row row, int columns, FormulaEvaluator evaluator) {\n");
-            b.append(I2).append("if (row == null) {\n");
-            b.append(I3).append("return true;\n");
-            b.append(I2).append("}\n");
-            b.append(I2).append("for (int c = 0; c < columns; c++) {\n");
-            b.append(I3).append("if (!cellText(row.getCell(c), evaluator).isEmpty()) {\n");
-            b.append(I4).append("return false;\n");
-            b.append(I3).append("}\n");
-            b.append(I2).append("}\n");
-            b.append(I2).append("return true;\n");
-            b.append(I1).append("}\n\n");
-        }
-        cellText(spec, types, b, im);
-        rowReader(spec, types, b, im);
-        if (u.result() == Result.MARKED_FILE) {
-            marked(spec, b, im);
-        }
-        b.append("}\n");
-        return file(im, b.toString());
     }
 
     private static void readSheet(Spec spec, Sheet s, StringBuilder out, Set<String> im) {
         ExcelSpec.Upload u = spec.up();
         boolean next = u.nextSheets();
+        boolean streaming = u.streaming();
         String h = headers(s);
-        out.append(I1).append("private static void read").append(s.dto()).append("Sheet(").append(next ? "Workbook wb, Sheet first, String firstName" : "Sheet sheet, String sheetName")
-                .append(", FormulaEvaluator evaluator, UploadResult result").append(sheetCodeParams(spec, s)).append(") {\n");
-        out.append(I2).append("if (").append(next ? "first" : "sheet").append(" == null) {\n");
+        if (streaming) {
+            out.append(I1).append("private static void read").append(s.dto()).append("Sheet(XlsxFile xlsx, String ").append(next ? "firstName" : "sheetName")
+                    .append(", UploadResult result").append(sheetCodeParams(spec, s)).append(") throws IOException, OpenXML4JException, XMLStreamException {\n");
+            out.append(I2).append("if (xlsx.find(").append(next ? "firstName" : "sheetName").append(") == null) {\n");
+        } else {
+            out.append(I1).append("private static void read").append(s.dto()).append("Sheet(").append(next ? "Workbook wb, Sheet first, String firstName" : "Sheet sheet, String sheetName")
+                    .append(", FormulaEvaluator evaluator, UploadResult result").append(sheetCodeParams(spec, s)).append(") {\n");
+            out.append(I2).append("if (").append(next ? "first" : "sheet").append(" == null) {\n");
+        }
         out.append(I3).append("result.errorList.add(new UploadError(").append(next ? "firstName" : "sheetName").append(", 0, \"\", \"\", \"\", ")
                 .append(quote("「" + s.name().strip() + "」 시트가 없습니다.")).append("));\n");
         out.append(I3).append("return;\n");
@@ -1960,13 +2007,26 @@ public final class ExcelGen {
         }
         // 이어진 시트는 중복 · 행 수를 시트를 넘어 함께 센다
         StringBuilder b = out;
-        if (next) {
+        String inner = (next ? I1 : "") + (streaming ? I1 : "");
+        if (next || streaming) {
             out.append(counters);
-            out.append(I2).append("for (Sheet sheet : withNextSheets(wb, first)) {\n");
-            out.append(I3).append("String sheetName = sheet == first ? firstName : sheet.getSheetName();\n");
             b = new StringBuilder();
         }
-        if (u.headerCheck()) {
+        if (next && streaming) {
+            out.append(I2).append("for (String sheetName : withNextSheets(xlsx, firstName)) {\n");
+        } else if (next) {
+            out.append(I2).append("for (Sheet sheet : withNextSheets(wb, first)) {\n");
+            out.append(I3).append("String sheetName = sheet == first ? firstName : sheet.getSheetName();\n");
+        }
+        if (streaming) {
+            out.append(next ? I3 : I2).append("try (SheetRows rows = xlsx.open(sheetName, ").append(h).append(".length)) {\n");
+            b.append(I2).append("String[] row = rows.moveTo(HEADER_ROW);\n");
+        }
+        if (u.headerCheck() && streaming) {
+            b.append(I2).append("if (!headerMatches(row, sheetName, ").append(h).append(", result)) {\n");
+            b.append(I3).append(next ? "continue;\n" : "return;\n");
+            b.append(I2).append("}\n");
+        } else if (u.headerCheck()) {
             b.append(I2).append("if (!headerMatches(sheet, sheetName, ").append(h).append(", evaluator, result)) {\n");
             b.append(I3).append(next ? "continue;\n" : "return;\n");
             b.append(I2).append("}\n");
@@ -1980,13 +2040,18 @@ public final class ExcelGen {
                 b.append(I2).append("result.").append(crossKeys(spec)).append(" = new HashSet<>();\n");
             }
         }
-        if (!next) {
+        if (!next && !streaming) {
             b.append(counters);
         }
-        b.append(I2).append("for (int r = HEADER_ROW + 1; r <= sheet.getLastRowNum(); r++) {\n");
-        b.append(I3).append("Row row = sheet.getRow(r);\n");
+        if (streaming) {
+            b.append(I2).append("while ((row = rows.next()) != null) {\n");
+            b.append(I3).append("int r = rows.rowIndex;\n");
+        } else {
+            b.append(I2).append("for (int r = HEADER_ROW + 1; r <= sheet.getLastRowNum(); r++) {\n");
+            b.append(I3).append("Row row = sheet.getRow(r);\n");
+        }
         if (u.skipBlank()) {
-            b.append(I3).append("if (blankRow(row, ").append(h).append(".length, evaluator)) {\n");
+            b.append(I3).append("if (blankRow(row").append(streaming ? "" : ", " + h + ".length, evaluator").append(")) {\n");
             b.append(I4).append("continue;\n");
             b.append(I3).append("}\n");
         }
@@ -2004,7 +2069,7 @@ public final class ExcelGen {
         }
         b.append(I3).append("result.totalCount++;\n");
         b.append(I3).append("int errorsBefore = result.errorList.size();\n");
-        b.append(I3).append("RowReader cells = new RowReader(sheetName, row, r, ").append(h).append(", evaluator, result.errorList);\n");
+        b.append(I3).append("RowReader cells = new RowReader(sheetName, row, r, ").append(h).append(streaming ? "" : ", evaluator").append(", result.errorList);\n");
         b.append(I3).append(s.dto()).append(" dto = new ").append(s.dto()).append("();\n");
         for (int i = 0; i < s.cols().size(); i++) {
             Col c = s.cols().get(i);
@@ -2071,17 +2136,349 @@ public final class ExcelGen {
         b.append(I4).append("result.").append(resultList(spec, s)).append(".add(dto);\n");
         b.append(I3).append("}\n");
         b.append(I2).append("}\n");
-        if (next) {
+        if (!inner.isEmpty()) {
             for (String line : b.toString().split("\n")) {
-                out.append(line.isEmpty() ? "" : I1 + line).append('\n');
+                out.append(line.isEmpty() ? "" : inner + line).append('\n');
             }
+        }
+        if (streaming) {
+            out.append(next ? I3 : I2).append("}\n");
+        }
+        if (next) {
             out.append(I2).append("}\n");
         }
         out.append(I1).append("}\n\n");
     }
 
-    private static void withNextSheets(StringBuilder b) {
+    /** 대용량 읽기의 파일 열기: 올린 파일을 임시 파일로 두고 xlsx 안의 XML 을 앞에서부터 읽는다. */
+    private static void streamOpen(Spec spec, StringBuilder b, Set<String> im) {
+        im.add("java.nio.file.Files");
+        im.add("java.nio.file.Path");
+        im.add("java.nio.file.StandardCopyOption");
+        im.add("org.apache.poi.openxml4j.opc.OPCPackage");
+        im.add("org.apache.poi.openxml4j.opc.PackageAccess");
+        b.append("""
+                        Path temp = Files.createTempFile("excel-upload", ".xlsx");
+                        try {
+                            try (InputStream in = FileMagic.prepareToCheckMagic(file.getInputStream())) {
+                                FileMagic magic = FileMagic.valueOf(in);
+                                if (magic != FileMagic.OOXML) {
+                                    result.errorList.add(new UploadError("", 0, "", "", fileName, magic == FileMagic.OLE2
+                                            ? "암호가 걸렸거나 옛 형식(.xls)인 파일입니다. 암호를 풀고 .xlsx 로 저장해 올려 주세요." : "엑셀 파일이 아니거나 깨진 파일입니다."));
+                                    return result;
+                                }
+                                Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+                            }
+                            try (OPCPackage pkg = OPCPackage.open(temp.toFile(), PackageAccess.READ)) {
+                                XlsxFile xlsx = new XlsxFile(pkg);
+                """);
+        if (multi(spec)) {
+            for (Sheet s : spec.sheets()) {
+                b.append(I4).append("read").append(s.dto()).append("Sheet(xlsx, ").append(quote(s.name().strip())).append(", result").append(sheetCodeArgs(spec, s)).append(");\n");
+            }
+        } else {
+            Sheet s = spec.sheets().get(0);
+            b.append(I4).append("read").append(s.dto()).append("Sheet(xlsx, xlsx.names.isEmpty() ? ").append(quote(s.name().strip()))
+                    .append(" : xlsx.names.get(0), result").append(sheetCodeArgs(spec, s)).append(");\n");
+        }
+        b.append("""
+                            }
+                        } catch (OpenXML4JException | XMLStreamException e) {
+                            // 중간에 깨진 파일은 앞에서 읽은 행도 돌려주지 않는다
+                            result = new UploadResult();
+                            result.errorList.add(new UploadError("", 0, "", "", fileName, "엑셀 파일이 아니거나 깨진 파일입니다."));
+                        } finally {
+                            Files.deleteIfExists(temp);
+                        }
+                        return result;
+                    }
+
+                """);
+    }
+
+    /** 대용량 읽기의 도우미 클래스: XlsxFile(시트 이름 · 공유 문자열 · 날짜 서식), SheetRows(한 시트를 한 행씩). */
+    private static void streamClasses(Spec spec, Set<ColType> types, StringBuilder b, Set<String> im) {
+        boolean dates = types.contains(ColType.DATE) || types.contains(ColType.DATETIME);
+        boolean v3 = spec.poi() == Poi.V3;
+        im.add("java.io.Closeable");
+        im.add("java.math.BigDecimal");
+        im.add("java.time.LocalDateTime");
+        im.add("java.time.format.DateTimeFormatter");
+        im.add("java.util.Arrays");
+        im.add("javax.xml.stream.XMLInputFactory");
+        im.add("javax.xml.stream.XMLStreamConstants");
+        im.add("javax.xml.stream.XMLStreamException");
+        im.add("javax.xml.stream.XMLStreamReader");
+        im.add("org.apache.poi.openxml4j.exceptions.OpenXML4JException");
+        im.add("org.apache.poi.ss.SpreadsheetVersion");
+        im.add("org.apache.poi.xssf.eventusermodel.XSSFReader");
+        im.add("org.apache.poi.xssf.model.StylesTable");
+        im.add("org.apache.poi.xssf.usermodel.XSSFCellStyle");
+        im.add("org.apache.poi.xssf.usermodel.XSSFRichTextString");
+        if (v3) {
+            im.add("java.time.ZoneId");
+        }
+        b.append(STREAM_CLASSES
+                .replace("@STRIP@", strip(spec))
+                .replace("@DATE@", v3 ? "LocalDateTime.ofInstant(DateUtil.getJavaDate(number, xlsx.date1904).toInstant(), ZoneId.systemDefault())"
+                        : "DateUtil.getLocalDateTime(number, xlsx.date1904)")
+                .replace("@SHOWN@", dates ? "date.toLocalTime().toSecondOfDay() == 0 ? date.format(SHOWN_DATE) : date.format(SHOWN_DATE_TIME)"
+                        : "date.format(DateTimeFormatter.ISO_LOCAL_DATE)"));
+    }
+
+    private static final String STREAM_CLASSES = """
+
+                /** 통째로 메모리에 올리지 않고 읽는 xlsx. 시트 이름은 파일에 있는 순서, 문자열 표와 날짜 서식만 메모리에 둔다. */
+                private static final class XlsxFile {
+                    private static final String[] XML_SIZE_LIMITS = {"http://www.oracle.com/xml/jaxp/properties/maxGeneralEntitySizeLimit",
+                            "http://www.oracle.com/xml/jaxp/properties/totalEntitySizeLimit"};
+                    private final XSSFReader reader;
+                    private final List<String> strings = new ArrayList<>();
+                    private final List<String> names = new ArrayList<>();
+                    private final boolean[] dateStyles;
+                    private final boolean date1904;
+
+                    XlsxFile(OPCPackage pkg) throws IOException, OpenXML4JException, XMLStreamException {
+                        reader = new XSSFReader(pkg);
+                        try (InputStream in = reader.getSharedStringsData()) {
+                            if (in != null) {
+                                readStrings(in);
+                            }
+                        }
+                        StylesTable styles = reader.getStylesTable();
+                        dateStyles = new boolean[styles == null ? 0 : styles.getNumCellStyles()];
+                        for (int i = 0; i < dateStyles.length; i++) {
+                            XSSFCellStyle style = styles.getStyleAt(i);
+                            dateStyles[i] = DateUtil.isADateFormat(style.getDataFormat(), style.getDataFormatString());
+                        }
+                        XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) reader.getSheetsData();
+                        while (sheets.hasNext()) {
+                            sheets.next().close();
+                            names.add(sheets.getSheetName());
+                        }
+                        try (InputStream in = reader.getWorkbookData()) {
+                            date1904 = usesDate1904(in);
+                        }
+                    }
+
+                    /** 공유 문자열 표. 일본어 후리가나(rPh)는 뺀다. */
+                    private void readStrings(InputStream in) throws XMLStreamException {
+                        XMLStreamReader xml = xmlReader(in);
+                        StringBuilder text = new StringBuilder();
+                        boolean phonetic = false;
+                        while (xml.hasNext()) {
+                            int event = xml.next();
+                            if (event != XMLStreamConstants.START_ELEMENT && event != XMLStreamConstants.END_ELEMENT) {
+                                continue;
+                            }
+                            boolean start = event == XMLStreamConstants.START_ELEMENT;
+                            String tag = xml.getLocalName();
+                            if (tag.equals("rPh")) {
+                                phonetic = start;
+                            } else if (tag.equals("t") && start && !phonetic) {
+                                text.append(xml.getElementText());
+                            } else if (tag.equals("si") && !start) {
+                                strings.add(SheetRows.decode(text.toString()));
+                                text.setLength(0);
+                            }
+                        }
+                    }
+
+                    /** 1904 년부터 세는 날짜(옛 맥 엑셀)를 쓰는 파일인지 */
+                    private static boolean usesDate1904(InputStream in) throws XMLStreamException {
+                        XMLStreamReader xml = xmlReader(in);
+                        while (xml.hasNext()) {
+                            if (xml.next() == XMLStreamConstants.START_ELEMENT && xml.getLocalName().equals("workbookPr")) {
+                                String value = xml.getAttributeValue(null, "date1904");
+                                return "1".equals(value) || "true".equals(value);
+                            }
+                        }
+                        return false;
+                    }
+
+                    /** 외부 엔티티 · DTD 를 읽지 않는 XML 리더. 새 JDK 는 & · < 같은 글자를 파일당 10만 개까지만 읽어서 그 제한을 푼다. */
+                    static XMLStreamReader xmlReader(InputStream in) throws XMLStreamException {
+                        XMLInputFactory factory = XMLInputFactory.newInstance();
+                        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+                        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+                        for (String limit : XML_SIZE_LIMITS) {
+                            if (factory.isPropertySupported(limit)) {
+                                factory.setProperty(limit, "0");
+                            }
+                        }
+                        return factory.createXMLStreamReader(in);
+                    }
+
+                    /** 대소문자 구분 없이 찾은 시트의 실제 이름, 없으면 null */
+                    String find(String name) {
+                        for (String n : names) {
+                            if (n.equalsIgnoreCase(name)) {
+                                return n;
+                            }
+                        }
+                        return null;
+                    }
+
+                    SheetRows open(String name, int columns) throws IOException, OpenXML4JException, XMLStreamException {
+                        XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) reader.getSheetsData();
+                        while (sheets.hasNext()) {
+                            InputStream in = sheets.next();
+                            if (sheets.getSheetName().equalsIgnoreCase(name)) {
+                                return new SheetRows(this, in, columns);
+                            }
+                            in.close();
+                        }
+                        throw new IOException("시트가 없습니다: " + name);
+                    }
+                }
+
+                /** 한 시트를 위에서부터 한 행씩 읽는다. 파일에 없는 빈 행은 빈 값으로 채워 행 번호를 맞춘다. */
+                private static final class SheetRows implements Closeable {
+                    private final XlsxFile xlsx;
+                    private final InputStream in;
+                    private final XMLStreamReader xml;
+                    private final String[] cells;
+                    private final String[] blank;
+                    private int readIndex = -1;
+                    private int rowIndex = -1;
+
+                    SheetRows(XlsxFile xlsx, InputStream in, int columns) throws XMLStreamException {
+                        this.xlsx = xlsx;
+                        this.in = in;
+                        this.xml = XlsxFile.xmlReader(in);
+                        this.cells = new String[columns];
+                        this.blank = new String[columns];
+                        Arrays.fill(blank, "");
+                    }
+
+                    /** 다음 행의 셀 값(배열은 다시 쓴다). 끝이면 null */
+                    String[] next() throws XMLStreamException {
+                        while (readIndex <= rowIndex) {
+                            if (!readRow()) {
+                                return null;
+                            }
+                        }
+                        rowIndex++;
+                        return rowIndex < readIndex ? blank : cells;
+                    }
+
+                    /** index 행까지 읽어 그 행을 돌려준다. 파일이 더 짧으면 빈 행 */
+                    String[] moveTo(int index) throws XMLStreamException {
+                        String[] row = blank;
+                        while (row != null && rowIndex < index) {
+                            row = next();
+                        }
+                        return row == null ? blank : row;
+                    }
+
+                    private boolean readRow() throws XMLStreamException {
+                        int column = -1;
+                        while (xml.hasNext()) {
+                            int event = xml.next();
+                            if (event == XMLStreamConstants.START_ELEMENT && xml.getLocalName().equals("row")) {
+                                String no = xml.getAttributeValue(null, "r");
+                                readIndex = no == null ? readIndex + 1 : Integer.parseInt(no) - 1;
+                                if (readIndex > SpreadsheetVersion.EXCEL2007.getLastRowIndex()) {
+                                    throw new XMLStreamException("엑셀에 없는 행 번호입니다: " + no);
+                                }
+                                Arrays.fill(cells, "");
+                            } else if (event == XMLStreamConstants.START_ELEMENT && xml.getLocalName().equals("c")) {
+                                String ref = xml.getAttributeValue(null, "r");
+                                column = ref == null ? column + 1 : columnOf(ref);
+                                String value = readCell();
+                                if (column < cells.length) {
+                                    cells[column] = value;
+                                }
+                            } else if (event == XMLStreamConstants.END_ELEMENT && xml.getLocalName().equals("row")) {
+                                return true;
+                            } else if (event == XMLStreamConstants.END_ELEMENT && xml.getLocalName().equals("sheetData")) {
+                                return false;
+                            }
+                        }
+                        return false;
+                    }
+
+                    /** AB12 의 컬럼 번호(0부터) */
+                    private static int columnOf(String ref) {
+                        int column = 0;
+                        for (int i = 0; i < ref.length() && Character.isLetter(ref.charAt(i)); i++) {
+                            column = column * 26 + Character.toUpperCase(ref.charAt(i)) - 'A' + 1;
+                        }
+                        return column - 1;
+                    }
+
+                    private String readCell() throws XMLStreamException {
+                        String type = xml.getAttributeValue(null, "t");
+                        String style = xml.getAttributeValue(null, "s");
+                        StringBuilder text = new StringBuilder();
+                        boolean phonetic = false;
+                        while (xml.hasNext()) {
+                            int event = xml.next();
+                            if (event == XMLStreamConstants.END_ELEMENT && xml.getLocalName().equals("c")) {
+                                break;
+                            }
+                            if (event != XMLStreamConstants.START_ELEMENT && event != XMLStreamConstants.END_ELEMENT) {
+                                continue;
+                            }
+                            String tag = xml.getLocalName();
+                            if (tag.equals("rPh")) {
+                                phonetic = event == XMLStreamConstants.START_ELEMENT;
+                            } else if (event == XMLStreamConstants.START_ELEMENT && !phonetic && (tag.equals("v") || tag.equals("t"))) {
+                                text.append(xml.getElementText());
+                            }
+                        }
+                        return cellText(type, style, text.toString());
+                    }
+
+                    /** 셀 값을 화면에 보이는 문자열로 바꾼다. 수식은 파일에 저장된 계산 결과, 숫자는 지수 표기 없이, 날짜 셀은 yyyy-MM-dd(시간이 있으면 HH:mm:ss 까지). */
+                    private String cellText(String type, String style, String value) {
+                        if (value.isEmpty() || "e".equals(type)) {
+                            return "";
+                        }
+                        if ("s".equals(type)) {
+                            return xlsx.strings.get(Integer.parseInt(value)).@STRIP@;
+                        }
+                        if ("str".equals(type) || "inlineStr".equals(type)) {
+                            return decode(value).@STRIP@;
+                        }
+                        if ("b".equals(type)) {
+                            return value.equals("1") ? "Y" : "N";
+                        }
+                        double number = Double.parseDouble(value);
+                        int styleNo = style == null ? 0 : Integer.parseInt(style);
+                        if (styleNo < xlsx.dateStyles.length && xlsx.dateStyles[styleNo] && DateUtil.isValidExcelDate(number)) {
+                            LocalDateTime date = @DATE@;
+                            return @SHOWN@;
+                        }
+                        return BigDecimal.valueOf(number).stripTrailingZeros().toPlainString();
+                    }
+
+                    /** 엑셀이 _x000D_ 처럼 적어 둔 제어 문자를 되돌린다. */
+                    private static String decode(String value) {
+                        return value.contains("_x") ? new XSSFRichTextString(value).getString() : value;
+                    }
+
+                    @Override
+                    public void close() throws IOException {
+                        in.close();
+                    }
+                }
+            """;
+
+    private static void withNextSheets(boolean streaming, StringBuilder b) {
         b.append(I1).append("/** 「이름」 시트 뒤에 다운로드가 이어 쓴 「이름_2」 · 「이름_3」 시트까지 차례로 모은다. */\n");
+        if (streaming) {
+            b.append(I1).append("private static List<String> withNextSheets(XlsxFile xlsx, String first) {\n");
+            b.append(I2).append("List<String> sheets = new ArrayList<>();\n");
+            b.append(I2).append("sheets.add(first);\n");
+            b.append(I2).append("for (int no = 2; xlsx.find(nextSheetName(first, no)) != null; no++) {\n");
+            b.append(I3).append("sheets.add(xlsx.find(nextSheetName(first, no)));\n");
+            b.append(I2).append("}\n");
+            b.append(I2).append("return sheets;\n");
+            b.append(I1).append("}\n\n");
+            nextSheetName(b);
+            return;
+        }
         b.append(I1).append("private static List<Sheet> withNextSheets(Workbook wb, Sheet first) {\n");
         b.append(I2).append("List<Sheet> sheets = new ArrayList<>();\n");
         b.append(I2).append("sheets.add(first);\n");
@@ -2198,17 +2595,23 @@ public final class ExcelGen {
         b.append(I1).append("/** 한 행을 읽으며 컬럼마다 밸리데이션한다. 걸리면 errors 에 넣고 null 을 돌려준다. */\n");
         b.append(I1).append("private static final class RowReader {\n");
         b.append(I2).append("private final String sheetName;\n");
-        b.append(I2).append("private final Row row;\n");
+        boolean streaming = spec.up().streaming();
+        b.append(I2).append("private final ").append(streaming ? "String[]" : "Row").append(" row;\n");
         b.append(I2).append("private final int rowIndex;\n");
         b.append(I2).append("private final String[] headers;\n");
-        b.append(I2).append("private final FormulaEvaluator evaluator;\n");
+        if (!streaming) {
+            b.append(I2).append("private final FormulaEvaluator evaluator;\n");
+        }
         b.append(I2).append("private final List<UploadError> errors;\n\n");
-        b.append(I2).append("RowReader(String sheetName, Row row, int rowIndex, String[] headers, FormulaEvaluator evaluator, List<UploadError> errors) {\n");
+        b.append(I2).append("RowReader(String sheetName, ").append(streaming ? "String[] row, int rowIndex, String[] headers" : "Row row, int rowIndex, String[] headers, FormulaEvaluator evaluator")
+                .append(", List<UploadError> errors) {\n");
         b.append(I3).append("this.sheetName = sheetName;\n");
         b.append(I3).append("this.row = row;\n");
         b.append(I3).append("this.rowIndex = rowIndex;\n");
         b.append(I3).append("this.headers = headers;\n");
-        b.append(I3).append("this.evaluator = evaluator;\n");
+        if (!streaming) {
+            b.append(I3).append("this.evaluator = evaluator;\n");
+        }
         b.append(I3).append("this.errors = errors;\n");
         b.append(I2).append("}\n\n");
         b.append(I2).append("void error(int c, String value, String message) {\n");
@@ -2216,7 +2619,7 @@ public final class ExcelGen {
         b.append(I2).append("}\n\n");
         b.append(I2).append("/** 빈 값이면 null. required 인데 비었으면 에러. */\n");
         b.append(I2).append("private String raw(int c, boolean required) {\n");
-        b.append(I3).append("String value = cellText(row == null ? null : row.getCell(c), evaluator);\n");
+        b.append(I3).append("String value = ").append(streaming ? "row[c]" : "cellText(row == null ? null : row.getCell(c), evaluator)").append(";\n");
         b.append(I3).append("if (value.isEmpty()) {\n");
         b.append(I4).append("if (required) {\n");
         b.append(I5).append("error(c, value, \"필수 값입니다.\");\n");
