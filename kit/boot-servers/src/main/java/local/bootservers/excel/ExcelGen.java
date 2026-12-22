@@ -633,6 +633,9 @@ public final class ExcelGen {
             }
             sheet(s, d, b, im);
         }
+        if (d.overflow()) {
+            nextSheetName(b);
+        }
         cellHelpers(spec, widths, b, im);
         safeName(spec, b);
         styles(spec, b, im);
@@ -654,12 +657,25 @@ public final class ExcelGen {
         b.append(I2).append("int perSheet = MAX_SHEET_ROWS - ").append(reserved).append(";\n");
         b.append(I2).append("int no = 1;\n");
         b.append(I2).append("int from = 0;\n");
+        b.append(I2).append("String first = sheetName;\n");
         b.append(I2).append("do {\n");
         b.append(I3).append("int to = Math.min(rows.size(), from + perSheet);\n");
-        b.append(I3).append("write").append(s.dto()).append("Sheet(wb, styles, no == 1 ? sheetName : sheetName + \"_\" + no, rows.subList(from, to));\n");
+        b.append(I3).append("write").append(s.dto()).append("Sheet(wb, styles, no == 1 ? sheetName : nextSheetName(first, no), rows.subList(from, to));\n");
+        b.append(I3).append("if (no == 1) {\n");
+        b.append(I4).append("first = wb.getSheetAt(wb.getNumberOfSheets() - 1).getSheetName();\n");
+        b.append(I3).append("}\n");
         b.append(I3).append("from = to;\n");
         b.append(I3).append("no++;\n");
         b.append(I2).append("} while (from < rows.size());\n");
+        b.append(I1).append("}\n\n");
+    }
+
+    /** 다운로드 「다음 시트」 와 업로드 「이어진 시트」 가 같은 이름 규칙을 쓴다. */
+    private static void nextSheetName(StringBuilder b) {
+        b.append(I1).append("/** 「이름_2」 · 「이름_3」: 시트 이름 31자 안에 들도록 첫 시트 이름 뒤를 잘라 _번호를 붙인다. */\n");
+        b.append(I1).append("private static String nextSheetName(String first, int no) {\n");
+        b.append(I2).append("String suffix = \"_\" + no;\n");
+        b.append(I2).append("return first.substring(0, Math.min(first.length(), MAX_SHEET_NAME - suffix.length())) + suffix;\n");
         b.append(I1).append("}\n\n");
     }
 
@@ -1746,6 +1762,9 @@ public final class ExcelGen {
         StringBuilder b = new StringBuilder();
         b.append("public class ").append(cls).append(" {\n\n");
         b.append(I1).append("private static final int HEADER_ROW = ").append(u.headerRow() - 1).append(";\n");
+        if (u.nextSheets()) {
+            b.append(I1).append("private static final int MAX_SHEET_NAME = 31;\n");
+        }
         if (u.maxFileMb() > 0) {
             b.append(I1).append("private static final long MAX_FILE_BYTES = ").append(u.maxFileMb()).append("L * 1024 * 1024;\n");
         }
@@ -2066,11 +2085,12 @@ public final class ExcelGen {
         b.append(I1).append("private static List<Sheet> withNextSheets(Workbook wb, Sheet first) {\n");
         b.append(I2).append("List<Sheet> sheets = new ArrayList<>();\n");
         b.append(I2).append("sheets.add(first);\n");
-        b.append(I2).append("for (int no = 2; wb.getSheet(first.getSheetName() + \"_\" + no) != null; no++) {\n");
-        b.append(I3).append("sheets.add(wb.getSheet(first.getSheetName() + \"_\" + no));\n");
+        b.append(I2).append("for (int no = 2; wb.getSheet(nextSheetName(first.getSheetName(), no)) != null; no++) {\n");
+        b.append(I3).append("sheets.add(wb.getSheet(nextSheetName(first.getSheetName(), no)));\n");
         b.append(I2).append("}\n");
         b.append(I2).append("return sheets;\n");
         b.append(I1).append("}\n\n");
+        nextSheetName(b);
     }
 
     /** Java 8 에는 record 가 없다: 같은 이름의 값 메서드를 둔 클래스. JSON 키는 public 필드 이름(record 와 같음). */

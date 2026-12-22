@@ -385,6 +385,12 @@ public final class ExcelBenchCheck {
             check(main.contains("MAX_ROWS") == (s.up().maxRows() > 0), "최대 행 옵션대로");
             check(main.contains("withNextSheets") == s.up().nextSheets(), "이어진 시트 옵션대로");
         }
+        // 다운로드 「다음 시트」 와 업로드 「이어진 시트」 는 같은 시트 이름 규칙(31자 안으로 자르고 _번호)
+        Spec pair = new Spec(Mode.BOTH, Style.PLAIN, List.of(part(false, false)),
+                new Download(Format.XSSF, Output.RESPONSE, "부품목록", 100, true, true, true, Width.CHARS, false, true, "", true, true),
+                new Upload(1, true, true, 0, 0, 0, Result.SPLIT, false, true), true, true, true, false, "");
+        String rule = nextRule(text(pair, "PartExcel.java"));
+        check(!rule.isEmpty() && rule.equals(nextRule(text(pair, "PartUpload.java"))), "다음 시트 이름 규칙이 다운로드 · 업로드 같음");
         poiShape(downloads, uploads);
         // 고른 타입만 helper 가 들어간다
         Spec small = down(List.of(new Sheet("부품", "Part", List.of(new Col("partNo", "부품번호", ColType.STRING, "", false, 0, false, false, false)))),
@@ -407,6 +413,11 @@ public final class ExcelBenchCheck {
         check(ExcelGen.constant("PartItem").equals("PART_ITEM") && ExcelGen.column(0).equals("A") && ExcelGen.column(26).equals("AA")
                 && ExcelGen.column(701).equals("ZZ") && ExcelGen.column(702).equals("AAA"), "이름 · 컬럼 문자");
         check(ExcelGen.quote("a\"b\\c\n").equals("\"a\\\"b\\\\c\\n\""), "문자열 따옴표");
+    }
+
+    private static String nextRule(String code) {
+        int at = code.indexOf("private static String nextSheetName(");
+        return at < 0 ? "" : code.substring(at, code.indexOf("\n    }\n", at));
     }
 
     /** POI 판: 5.x 는 예전 그대로, 4.x · 3.17 은 Java 8 문법 · javax.servlet, 3.17 은 3.17 에 있는 API 만. */
