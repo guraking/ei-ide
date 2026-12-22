@@ -18,7 +18,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * 「TS 작업대…」(Moa ▸ 작업대 · 편집기 우클릭 Moa ▸ 작업대 · 프로젝트 창 우클릭 Moa ▸).
+ * 「Java → TS 타입 만들기…」(Moa ▸ 작업대 · 편집기 우클릭 Moa ▸ 작업대 · 프로젝트 창 우클릭 Moa ▸).
  * 자바 편집기에서 열면 커서가 있는 클래스를, 프로젝트 창에서 열면 고른 클래스 · 파일 · 패키지(하위까지)의 클래스를 넣고 연다. 그 밖에는 예제 탭으로 연다.
  */
 public final class TsBenchAction extends DumbAwareAction {

@@ -28,6 +28,8 @@ public final class JsExamples {
     static final String DESCRIPTION = "> ";
     static final String VIEW_ONLY = "@보기만";
     static final String DATA = "--- 데이터";
+    static final String TS_EXAMPLES = "/tsbench/examples.txt";
+    static final String FIXED = "--- 고친 코드";
 
     public record Example(String group, String title, String description, boolean viewOnly, String code, String data) {
         @Override
@@ -41,16 +43,30 @@ public final class JsExamples {
 
     /** jar 안 예제를 읽는다. 파일이 없거나 모양이 틀리면 IOException · IllegalArgumentException. */
     public static List<Example> load() throws IOException {
-        try (InputStream in = JsExamples.class.getResourceAsStream(EXAMPLES)) {
+        return load(EXAMPLES, DATA);
+    }
+
+    /** TypeScript 작업대 예제. 타입 에러 예제(제목이 TS 번호로 시작)는 code 가 틀린 코드, data 가 고친 코드(FIXED 아래)다. */
+    public static List<Example> loadTypeScript() throws IOException {
+        return load(TS_EXAMPLES, FIXED);
+    }
+
+    private static List<Example> load(String resource, String separator) throws IOException {
+        try (InputStream in = JsExamples.class.getResourceAsStream(resource)) {
             if (in == null) {
-                throw new IOException("jar 안에 " + EXAMPLES + " 가 없습니다.");
+                throw new IOException("jar 안에 " + resource + " 가 없습니다.");
             }
-            return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8), separator);
         }
     }
 
     /** 예제 글을 읽는다. 묶음 없는 예제 · 제목 없는 코드 · 코드 없는 예제는 줄 번호와 함께 IllegalArgumentException. */
     static List<Example> parse(String text) {
+        return parse(text, DATA);
+    }
+
+    /** separator 는 코드와 그 아래 둘째 영역(data)을 나누는 줄. */
+    static List<Example> parse(String text, String separator) {
         List<Example> out = new ArrayList<>();
         String group = null;
         String title = null;
@@ -104,7 +120,7 @@ public final class JsExamples {
                 continue;
             }
             head = false;
-            if (data == null && line.strip().equals(DATA)) {
+            if (data == null && line.strip().equals(separator)) {
                 data = new StringBuilder();
                 continue;
             }

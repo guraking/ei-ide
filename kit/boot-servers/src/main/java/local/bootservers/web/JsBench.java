@@ -22,17 +22,24 @@ import java.util.stream.Stream;
 /**
  * JavaScript 작업대의 실행(IntelliJ 클래스 없음). 코드 · 입력 데이터를 새 임시 폴더에 쓰고 jar 안 실행기(HARNESS)를 Node 로 돌린다.
  * 실행기는 한 줄에 사건 하나를 MARK + JSON 으로 내보내고, MARK 없는 줄은 코드가 직접 쓴 글로 본다.
- * 한 번 실행은 TIMEOUT_MS 안에 끝나야 하고, 출력이 OUTPUT_LIMIT 글자를 넘으면 그 자리에서 멈춘다. 임시 폴더는 끝나면 지운다.
+ * 한 번 실행은 TIMEOUT_MS(타입 체크는 CHECK_TIMEOUT_MS) 안에 끝나야 하고, 출력이 OUTPUT_LIMIT 글자를 넘으면 그 자리에서 멈춘다. 임시 폴더는 끝나면 지운다.
  */
 public final class JsBench {
 
     static final String HARNESS = "/jsbench/harness.js";
     static final String MARK = "\u001eJSB ";
     static final long TIMEOUT_MS = 5000;
+    /** 타입 체크는 TypeScript 와 표준 타입 선언을 읽는 시간이 더 든다. */
+    static final long CHECK_TIMEOUT_MS = 20_000;
+    /** TYPES_TS 에 코드 여러 개를 한 번에 넣을 때 사이에 두는 문자. */
+    static final String CODE_SPLIT = "\u001f";
     /** 출력 한도(글자). 실행기(harness.js)도 넘기면 스스로 끝내고, 여기서도 넘기면 끊는다. */
     static final int OUTPUT_LIMIT = 2_000_000;
     static final String CODE_FILE = "code.txt";
     static final String DATA_FILE = "data.txt";
+    /** import 한 패키지 · 파일의 타입 선언. 타입 체크할 때만 작업 폴더에 쓴다. */
+    private static final String AMBIENT = "/tsbench/ambient.d.ts";
+    private static final String AMBIENT_FILE = "ambient.d.ts";
     private static final String HARNESS_FILE = "harness.js";
     private static final String TEMP_PREFIX = "moa-jsbench";
     /** 끊은 뒤 남은 출력을 다 읽기까지 기다리는 시간. */
@@ -44,9 +51,9 @@ public final class JsBench {
             "useRef", "useMemo", "useCallback", "useContext");
     private static final String NOT_DEFINED = " is not defined";
 
-    /** 실행기 동작. 앞 둘은 코드를 돌리고, 나머지는 입력 데이터를 바꾼다. */
+    /** 실행기 동작. RUN 둘은 코드를 돌리고, CHECK_TS 는 타입 체크를 통과하면 돌리고, TYPES_TS 는 타입 체크만, EXEC_TS 는 타입 체크를 건너뛰고 돌리기만 한다. 나머지는 입력 데이터를 바꾼다. */
     public enum Mode {
-        RUN_JS("run-js"), RUN_TS("run-ts"), TSV("tsv"), CAMEL("camel"), PRETTY("pretty"), TS("ts"), PROPS("props");
+        RUN_JS("run-js"), RUN_TS("run-ts"), CHECK_TS("check-ts"), EXEC_TS("exec-ts"), TYPES_TS("types-ts"), TSV("tsv"), CAMEL("camel"), PRETTY("pretty"), TS("ts"), PROPS("props");
 
         final String arg;
 
@@ -57,15 +64,32 @@ public final class JsBench {
         boolean runs() {
             return this == RUN_JS || this == RUN_TS;
         }
+
+        boolean checksTypes() {
+            return this == CHECK_TS || this == TYPES_TS;
+        }
+
+        long timeoutMs() {
+            return checksTypes() ? CHECK_TIMEOUT_MS : TIMEOUT_MS;
+        }
     }
 
-    /** TRUNCATED 는 실행기가 출력 한도를 넘어 스스로 끝냈다는 표시. */
-    public enum Kind { LOG, WARN, ERROR, TABLE, VALUE, OUT, TEXT, TRUNCATED }
+    /** TYPE 은 타입 에러 하나(TypeProblem 으로 읽는다). TRUNCATED 는 실행기가 출력 한도를 넘어 스스로 끝냈다는 표시. */
+    public enum Kind { LOG, WARN, ERROR, TABLE, VALUE, OUT, TYPE, TEXT, TRUNCATED }
 
-    /** 사건 하나. TABLE 은 columns · rows · more(보이지 않은 줄 수), 나머지는 text. */
+    /** 사건 하나. TABLE 은 columns · rows · more(보이지 않은 줄 수), TYPE 은 columns, 나머지는 text. */
     public record Event(Kind kind, String text, List<String> columns, List<List<String>> rows, int more) {
         static Event text(Kind kind, String text) {
             return new Event(kind, text, List.of(), List.of(), 0);
+        }
+    }
+
+    /** TYPE 사건의 내용. index 는 코드 순번, line · column 은 1부터, offset · length 는 코드 안 자리. korean 은 없으면 빈 문자열. */
+    public record TypeProblem(int index, int line, int column, int offset, int length, String code, String english, String korean) {
+        static TypeProblem of(Event e) {
+            List<String> c = e.columns();
+            return new TypeProblem(Integer.parseInt(c.get(0)), Integer.parseInt(c.get(1)), Integer.parseInt(c.get(2)),
+                    Integer.parseInt(c.get(3)), Integer.parseInt(c.get(4)), c.get(5), c.get(6), c.get(7));
         }
     }
 
@@ -105,7 +129,7 @@ public final class JsBench {
         }
 
         /**
-         * node 로 mode 를 돌린다. tsLib 은 RUN_TS 일 때 typescript/lib 폴더(없으면 null).
+         * node 로 mode 를 돌린다. tsLib 은 RUN_TS · CHECK_TS · EXEC_TS · TYPES_TS 일 때 typescript/lib 폴더(없으면 null).
          * Node 를 못 띄우거나 임시 파일을 못 쓰면 IOException.
          */
         public Result execute(Path node, Mode mode, String code, String data, Path tsLib) throws IOException {
@@ -114,7 +138,10 @@ public final class JsBench {
             boolean[] truncated = {false};
             Path dir = Files.createTempDirectory(TEMP_PREFIX);
             try {
-                writeHarness(dir.resolve(HARNESS_FILE));
+                writeResource(HARNESS, dir.resolve(HARNESS_FILE));
+                if (mode.checksTypes()) {
+                    writeResource(AMBIENT, dir.resolve(AMBIENT_FILE));
+                }
                 Files.writeString(dir.resolve(CODE_FILE), code, StandardCharsets.UTF_8);
                 Files.writeString(dir.resolve(DATA_FILE), data, StandardCharsets.UTF_8);
                 ProcessBuilder builder = new ProcessBuilder(command(node, dir.resolve(HARNESS_FILE), mode, dir, tsLib))
@@ -135,7 +162,7 @@ public final class JsBench {
                 reader.start();
                 boolean finished;
                 try {
-                    finished = p.waitFor(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                    finished = p.waitFor(mode.timeoutMs(), TimeUnit.MILLISECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     finished = false;
@@ -173,10 +200,10 @@ public final class JsBench {
         return command;
     }
 
-    private static void writeHarness(Path target) throws IOException {
-        try (InputStream in = JsBench.class.getResourceAsStream(HARNESS)) {
+    private static void writeResource(String resource, Path target) throws IOException {
+        try (InputStream in = JsBench.class.getResourceAsStream(resource)) {
             if (in == null) {
-                throw new IOException("jar 안에 " + HARNESS + " 가 없습니다.");
+                throw new IOException("jar 안에 " + resource + " 가 없습니다.");
             }
             Files.copy(in, target);
         }
@@ -215,7 +242,7 @@ public final class JsBench {
         try {
             JsonObject o = JsonParser.parseString(line.substring(MARK.length())).getAsJsonObject();
             Kind kind = Kind.valueOf(o.get("kind").getAsString().toUpperCase(java.util.Locale.ROOT));
-            if (kind != Kind.TABLE) {
+            if (kind != Kind.TABLE && kind != Kind.TYPE) {
                 return Event.text(kind, o.has("text") ? o.get("text").getAsString() : "");
             }
             List<String> columns = strings(o.getAsJsonArray("columns"));

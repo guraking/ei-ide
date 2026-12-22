@@ -185,6 +185,8 @@
         <action id="KingGura.RegexBench" class="local.bootservers.RegexBenchAction" icon="AllIcons.Actions.Regex"/>
         <!-- JavaScript 작업대: Moa 메뉴에만 둔다. 에디터에서 고른 코드가 코드 영역에 들어간다. -->
         <action id="KingGura.JsBench" class="local.bootservers.web.JsBenchAction" icon="AllIcons.Actions.Execute"/>
+        <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: TypeScript 작업대. 에디터에서 고른 코드가 코드 영역에 들어간다. 다른 메뉴에는 넣지 않는다. -->
+        <action id="KingGura.TypeScriptBench" class="local.bootservers.web.TypeScriptBenchAction" icon="AllIcons.Nodes.Type"/>
         <!-- 입력 검증 작업대: Moa ▸ 작업대(주 메뉴 · 편집기 우클릭)에만 둔다. 편집기에서 고른 글이 첫 시험 값이 된다. -->
         <action id="KingGura.ValidationBench" class="local.bootservers.web.ValidationBenchAction" icon="AllIcons.Actions.Checked"/>
         <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: CSS 레이아웃 작업대. 에디터에서 고른 짧은 글로 찾은 채 연다. 다른 메뉴에는 넣지 않는다. -->
@@ -205,11 +207,12 @@
         <action id="KingGura.UtilBenchInPackage" class="local.bootservers.utilbench.UtilBenchAction$InPackage" icon="AllIcons.Nodes.Static">
             <add-to-group group-id="KG.MoaProjectPopup" anchor="last"/>
         </action>
-        <!-- 에디터 우클릭 Moa ▸ 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(DB 콘솔에서만 보임) · TS 작업대는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
+        <!-- 에디터 우클릭 Moa ▸ 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(DB 콘솔에서만 보임) · Java → TS 타입 만들기는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
         <group id="KingGura.Workbenches">
             <separator/>
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
+            <reference ref="KingGura.TypeScriptBench"/>
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.CssBench"/>
             <reference ref="KingGura.LambdaBench"/>
@@ -262,11 +265,12 @@
             <reference ref="KingGura.ExportProgramList"/>
             <add-to-group group-id="KG.MoaMenu" anchor="first"/>
         </group>
-        <!-- 주 메뉴 Moa 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(맨 앞) · TS 작업대(맨 뒤)는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
+        <!-- 주 메뉴 Moa 바로 아래에 작업대를 하위 메뉴 없이 늘어놓는다. 쿼리 작업대(맨 앞) · Java → TS 타입 만들기는 ei-db 가 ei-db-bootservers.xml 에서 넣는다. -->
         <group id="BootServers.MoaWorkbenches">
             <separator/>
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.JsBench"/>
+            <reference ref="KingGura.TypeScriptBench"/>
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.CssBench"/>
             <reference ref="KingGura.LambdaBench"/>

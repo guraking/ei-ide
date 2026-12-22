@@ -1,8 +1,9 @@
 // JavaScript 작업대 실행기. JsBenchDialog 가 설치본 Node 로 돌린다(JsBench.command).
 // 사용: node harness.js <mode> <작업 폴더> <출력 한도(글자)> [typescript lib 폴더]
-//   mode: run-js · run-ts(코드를 돌림), tsv · camel · ts · props · pretty(입력 데이터 바꾸기)
+//   mode: run-js · run-ts(코드를 돌림), check-ts(타입 체크하고 에러가 없으면 돌림) · exec-ts(check-ts 에서 타입 체크만 뺌, 예제 점검용) · types-ts(타입 체크만, 코드 여러 개는 CODE_SPLIT 로 나눔), tsv · camel · ts · props · pretty(입력 데이터 바꾸기)
 //   작업 폴더: code.txt(코드) · data.txt(입력 데이터)를 UTF-8 로 둔다.
-// 출력: 한 줄에 사건 하나, MARK 뒤에 JSON {kind, text?, columns?, rows?}. kind 는 log · warn · error · table · value · out · truncated.
+// 출력: 한 줄에 사건 하나, MARK 뒤에 JSON {kind, text?, columns?, rows?}. kind 는 log · warn · error · table · value · out · type · truncated.
+//   type 은 타입 에러 하나: columns = [코드 순번, 줄, 칼럼, 시작 오프셋, 길이, TS 번호, 영어 메시지, 한국어 메시지].
 // 내보낸 글이 출력 한도를 넘으면 truncated 를 내고 바로 끝낸다(끝없는 반복 안의 console.log 가 메모리를 채우지 않게).
 // 코드 안의 process.stdout.write 처럼 MARK 없이 나온 줄은 작업대가 그대로 보인다.
 'use strict';
@@ -249,9 +250,11 @@ function errorText(e) {
 }
 
 let failed = false;
+// check-ts 로 돌릴 때 만든 JS 자리를 TypeScript 자리로 되돌리는 펑션. 그 밖에는 그대로.
+let originalPlaces = t => t;
 function fail(e) {
   failed = true;
-  emit('error', { text: errorText(e) });
+  emit('error', { text: originalPlaces(errorText(e)) });
 }
 
 function transpile(code) {
@@ -262,6 +265,117 @@ function transpile(code) {
     reportDiagnostics: false,
   });
   return out.outputText.replace(/^export \{\};\s*$/m, '');
+}
+
+const CODE_SPLIT = '\u001f';
+// 작업대에서만 쓰는 선언(import 한 패키지 · 파일의 타입). JsBench 가 작업 폴더에 써 둔다.
+const AMBIENT_FILE = 'ambient.d.ts';
+// TypeScript 한국어 메시지의 번역체를 개발 용어로 바꾼다. 받침이 달라지는 말은 바로 뒤 조사도 바꾼다.
+const KO_TERMS = [['매개 변수', '파라미터'], ['매개변수', '파라미터'], ['인수', '아규먼트'], ['형식', '타입'], ['개체', '객체']];
+const KO_JOSA = { '은(는)': '은(는)', '은': '는', '이': '가', '을': '를', '과': '와', '으로': '로' };
+
+function koreanMessages() {
+  const file = path.join(tsLib, 'ko', 'diagnosticMessages.generated.json');
+  if (!fs.existsSync(file)) return null;
+  const messages = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const key of Object.keys(messages)) {
+    let m = messages[key];
+    for (const [from, to] of KO_TERMS) m = m.replaceAll(from, to);
+    messages[key] = m.replace(/(?<!종)속성(은\(는\)|으로|은|이(?= )|을|과)?/g, (_, josa) => '프로퍼티' + (josa ? KO_JOSA[josa] : ''));
+  }
+  return messages;
+}
+
+const CHECK_OPTIONS = ts => ({
+  strict: true, noEmit: true, skipLibCheck: true, types: [],
+  target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
+  moduleDetection: ts.ModuleDetectionKind.Force, jsx: ts.JsxEmit.Preserve,
+  lib: ['lib.es2023.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+});
+
+// import 한 모듈이나 그 타입 선언을 못 찾았다는 에러 번호. 작업대에는 프로젝트 파일 · 패키지가 없으므로 에러로 보지 않고 out 으로 알린다.
+const MISSING_MODULE = [2307, 2792, 2882, 7016];
+// .d.ts 에 두는 declare module '*.vue' · '패키지' 는 작업대에서 그 모듈이 없다는 에러가 나므로 에러로 보지 않는다.
+const DECLARED_MODULE = 2664;
+
+// 코드마다 파일 하나로 보고 strict 로 타입을 체크해 에러를 type 사건으로 낸다. 에러 수를 돌려준다.
+// 영어 메시지는 에디터 · 터미널에 나오는 글과 같다. 한국어는 에러가 있을 때만 같은 파일들을 한 번 더 체크해 얻는다.
+function checkTypes(ts, codes) {
+  const options = CHECK_OPTIONS(ts);
+  const names = codes.map((_, i) => path.join(dir, 'code' + i + '.ts').replaceAll('\\', '/'));
+  const ambient = path.join(dir, AMBIENT_FILE).replaceAll('\\', '/');
+  const host = ts.createCompilerHost(options, true);
+  const base = { getSourceFile: host.getSourceFile, fileExists: host.fileExists, readFile: host.readFile };
+  const sources = new Map();
+  host.fileExists = f => names.includes(f) || base.fileExists.call(host, f);
+  host.readFile = f => (names.includes(f) ? codes[names.indexOf(f)] : base.readFile.call(host, f));
+  host.getSourceFile = (f, version, ...rest) => {
+    if (!sources.has(f)) {
+      sources.set(f, names.includes(f) ? ts.createSourceFile(f, codes[names.indexOf(f)], version, true)
+        : base.getSourceFile.call(host, f, version, ...rest));
+    }
+    return sources.get(f);
+  };
+  const missing = new Set();
+  const diagnose = files => {
+    const program = ts.createProgram(names.concat(ambient), options, host);
+    return files.map(f => {
+      const source = program.getSourceFile(f);
+      return program.getSyntacticDiagnostics(source).concat(program.getSemanticDiagnostics(source)).filter(d => {
+        if (d.code === DECLARED_MODULE) return false;
+        if (!MISSING_MODULE.includes(d.code)) return true;
+        missing.add(d.file.text.substr(d.start, d.length).replace(/^['"]|['"]$/g, ''));
+        return false;
+      });
+    });
+  };
+  const english = diagnose(names);
+  if (missing.size) emit('out', { text: 'import 한 모듈(' + Array.from(missing).join(', ') + ')의 타입은 작업대에 없어 any 로 보고 체크했습니다.' });
+  const wrong = names.filter((_, i) => english[i].length);
+  if (!wrong.length) return 0;
+  const messages = koreanMessages();
+  ts.setLocalizedDiagnosticMessages(messages ?? undefined);
+  const korean = messages ? diagnose(wrong) : [];
+  ts.setLocalizedDiagnosticMessages(undefined);
+  let count = 0;
+  english.forEach((list, i) => list.forEach((d, n) => {
+    const start = d.start ?? 0;
+    const at = ts.getLineAndCharacterOfPosition(d.file, start);
+    const ko = korean[wrong.indexOf(names[i])]?.[n];
+    emit('type', {
+      columns: [i, at.line + 1, at.character + 1, start, d.length ?? 0, 'TS' + d.code, ts.flattenDiagnosticMessageText(d.messageText, '\n'),
+        ko?.code === d.code && ko.start === d.start ? ts.flattenDiagnosticMessageText(ko.messageText, '\n') : ''].map(String),
+      rows: [],
+    });
+    count++;
+  }));
+  return count;
+}
+
+// 타입 체크를 통과한 TypeScript 를 돌린다. import 한 패키지 · 파일은 작업대에 없으므로 돌리지 않고 out 으로 알린다.
+function runTypeScript(ts, code) {
+  const out = ts.transpileModule(code, {
+    fileName: 'code.ts',
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, moduleDetection: ts.ModuleDetectionKind.Force,
+      esModuleInterop: true, sourceMap: true,
+    },
+  });
+  const js = out.outputText.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '');
+  const needed = ts.preProcessFile(code, true, true).importedFiles.map(f => f.fileName).filter(f => js.includes('require("' + f + '")'));
+  if (needed.length) {
+    emit('out', { text: 'import 한 모듈(' + Array.from(new Set(needed)).join(', ') + ')이 작업대에 없어 타입 체크만 하고 실행하지 않았습니다.' });
+    return;
+  }
+  const map = new (require('module').SourceMap)(JSON.parse(out.sourceMapText));
+  originalPlaces = t => t.replace(/작업대\.js:(\d+)(?::(\d+))?/g, (all, line, column) => {
+    const entry = map.findEntry(Number(line) - 1, Math.max(0, Number(column ?? 1) - 1));
+    return entry?.originalLine === undefined ? all : '작업대.ts:' + (entry.originalLine + 1) + ':' + (entry.originalColumn + 1);
+  });
+  // 감싼 머리를 첫 줄에 붙여 줄 번호가 밀리지 않게 한다. 모듈과 같이 최상위 await 을 쓸 수 있고 strict 로 돈다.
+  const script = new vm.Script('(async (exports, module) => {' + js + '\n})', { filename: CODE_FILE });
+  const module = { exports: {} };
+  script.runInThisContext()(module.exports, module).catch(fail);
 }
 
 // 코드를 이 프로세스 전역에서 돌린다. 마지막 식의 값을 돌려받으려 먼저 그대로 컴파일하고,
@@ -285,9 +399,14 @@ async function runCode(code) {
 }
 
 function main() {
-  const code = mode.startsWith('run-') ? fs.readFileSync(path.join(dir, 'code.txt'), 'utf8') : '';
+  if (mode === 'types-ts') {
+    checkTypes(require(path.join(tsLib, 'typescript.js')), fs.readFileSync(path.join(dir, 'code.txt'), 'utf8').split(CODE_SPLIT));
+    return;
+  }
+  const running = mode.startsWith('run-') || mode === 'check-ts' || mode === 'exec-ts';
+  const code = running ? fs.readFileSync(path.join(dir, 'code.txt'), 'utf8') : '';
   const raw = fs.readFileSync(path.join(dir, 'data.txt'), 'utf8');
-  if (!mode.startsWith('run-')) {
+  if (!running) {
     emit('out', { text: convert(mode, raw) });
     return;
   }
@@ -301,6 +420,11 @@ function main() {
   process.on('uncaughtException', fail);
   process.on('unhandledRejection', fail);
   process.on('exit', () => { if (failed) process.exitCode = 1; });
+  if (mode === 'check-ts' || mode === 'exec-ts') {
+    const ts = require(path.join(tsLib, 'typescript.js'));
+    if (mode === 'exec-ts' || !checkTypes(ts, [code])) runTypeScript(ts, code);
+    return;
+  }
   const source = mode === 'run-ts' ? transpile(code) : code;
   runCode(source).then(value => {
     // setTimeout · setInterval 이 돌려준 타이머는 결과로 보이지 않는다.
