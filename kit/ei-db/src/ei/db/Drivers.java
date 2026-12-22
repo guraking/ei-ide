@@ -1,5 +1,6 @@
 package ei.db;
 
+import com.intellij.openapi.application.PathManager;
 import com.intellij.util.io.HttpRequests;
 
 import java.io.IOException;
@@ -24,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
- * JDBC 드라이버를 플러그인에 넣지 않고 사용자 PC 의 jar 에서 읽는다(사내망에서도 받을 것이 없게).
+ * JDBC 드라이버를 jar 파일에서 읽는다. 찾는 순서: 직접 고른 jar, ~/.m2, 설치본에 넣은 jar(plugins/ei-db/drivers), 내려받기.
  * DriverManager 는 다른 클래스 로더의 드라이버를 거절하므로 Driver 객체를 직접 쓴다.
  */
 public final class Drivers {
@@ -47,6 +48,33 @@ public final class Drivers {
   private static final int XML_HEAD = 200;
   /** UTF-8 로 읽히지 않는 settings.xml 은 Windows 한글 기본 인코딩으로 본다. */
   private static final String KOREAN_WINDOWS = "MS949";
+
+  /** 설치 폴더 아래 드라이버 폴더. kit/compile_plugins.py 의 DRIVER_TARGET 과 같은 자리. */
+  private static final String BUNDLED = "plugins/ei-db/drivers";
+  private static final String SOURCES_JAR = "-sources.jar";
+
+  private static Path bundledDir() {
+    return Path.of(PathManager.getHomePath(), BUNDLED);
+  }
+
+  /** dir 의 <artifact>-<판>.jar. 소스 jar 는 보지 않는다. 폴더나 jar 가 없으면 null. */
+  static Path findBundled(Path dir, DbKind kind) {
+    if (!Files.isDirectory(dir)) return null;
+    try (Stream<Path> files = Files.list(dir)) {
+      for (Path file : (Iterable<Path>) files::iterator) {
+        String name = file.getFileName().toString();
+        if (name.startsWith(kind.downloadArtifact + "-") && name.endsWith(".jar") && !name.endsWith(SOURCES_JAR)) return file;
+      }
+    } catch (IOException e) {
+      return null; // 읽지 못하는 폴더는 없는 것으로 본다.
+    }
+    return null;
+  }
+
+  /** 설치본에 넣은 드라이버인지(접속 창 표시용). */
+  public static boolean isBundled(Path jar) {
+    return jar.startsWith(bundledDir());
+  }
 
   private static Path m2Repository() {
     return Path.of(System.getProperty("user.home"), ".m2", "repository");
@@ -130,16 +158,17 @@ public final class Drivers {
     return Integer.compare(x.length, y.length);
   }
 
-  /** 설정의 jar, 비었으면 ~/.m2 에서 찾은 jar. 못 찾으면 null. */
+  /** 설정의 jar, 비었으면 ~/.m2 에서 찾은 jar, 그것도 없으면 설치본의 jar. 못 찾으면 null. */
   public static Path jarFor(DbConfig c) {
     if (c.driverJar != null && !c.driverJar.isBlank()) {
       Path p = Path.of(c.driverJar);
       return Files.isRegularFile(p) ? p : null;
     }
-    return findInMaven(c.kind);
+    Path jar = findInMaven(c.kind);
+    return jar != null ? jar : findBundled(bundledDir(), c.kind);
   }
 
-  /** 직접 고른 jar 가 없어졌으면 오류, 고르지 않았고 ~/.m2 에도 없으면 내려받는다. */
+  /** 직접 고른 jar 가 없어졌으면 오류, 고르지 않았고 ~/.m2 · 설치본에도 없으면 내려받는다. */
   public static Driver load(DbConfig c) throws ReflectiveOperationException, IOException {
     Path jar = jarFor(c);
     if (jar == null) {

@@ -297,7 +297,8 @@ public final class ConnectDialog extends DialogWrapper {
         driverGauge.setVisible(false);
         driverName.setVisible(true);
         driverName.setText(jar != null ? jar.getFileName().toString() : chosen ? Path.of(driverJar).getFileName().toString() : kind.artifactPrefix + " jar");
-        driverStatus.setText(EiDbBundle.message(jar == null ? "connect.driver.not.found" : chosen ? "connect.driver.chosen" : "connect.driver.m2"));
+        driverStatus.setText(EiDbBundle.message(jar == null ? "connect.driver.not.found" : chosen ? "connect.driver.chosen"
+            : Drivers.isBundled(jar) ? "connect.driver.bundled" : "connect.driver.m2"));
         driverStatus.setForeground(jar == null ? ERROR_COLOR : UIUtil.getContextHelpForeground());
         downloadLink.setVisible(jar == null && !chosen);
       }, modality);

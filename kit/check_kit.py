@@ -98,6 +98,8 @@ def missing_steps(root):
          lambda: all(same_files(KIT / "brand" / d, src / t) for d, t in BRAND_DIRS.items())),
         ("Moa Mono 글꼴 파일", "python kit\\compile_plugins.py",
          lambda: same_files(compile_plugins.FONT_SOURCE, root / compile_plugins.FONT_TARGET.relative_to(ROOT))),
+        ("DB 드라이버", "python kit\\compile_plugins.py",
+         lambda: compile_plugins.drivers_applied(root / compile_plugins.DRIVER_TARGET.relative_to(ROOT))),
     ]
     return [(label, command) for label, command, applied in steps if not applied()]
 

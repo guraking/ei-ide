@@ -14,6 +14,8 @@ bundled-plugins/boot-servers/web/
 bundled-plugins/boot-servers/gradle/
 # Moa Mono 글꼴 파일은 kit/boot-servers/src/main/resources/fonts 에 있고, compile_plugins.py 가 여기로 복사한다.
 bundled-plugins/boot-servers/fonts/
+# DB 드라이버 jar 는 compile_plugins.py 가 받아 넣는다.
+bundled-plugins/ei-db/drivers/
 __pycache__/
 bundled-plugins/GrepConsole/
 bundled-plugins/intellij-rainbow-brackets-lite/

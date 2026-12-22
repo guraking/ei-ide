@@ -50,6 +50,19 @@ public class CoreCheck {
       eq(Drivers.latestVersion("<versions><version>1.0</version><version>1.1</version></versions>"), "1.1");
     } catch (java.io.IOException e) { throw new AssertionError(e); }
     eq(Drivers.sha1("abc".getBytes()), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    // 설치본 드라이버: DB 마다 자기 jar 만, 소스 jar 는 건너뛰고, 폴더가 없으면 null.
+    try {
+      java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("moa-drivers");
+      eq(Drivers.findBundled(dir.resolve("none"), DbKind.ORACLE), null);
+      for (String name : List.of("mysql-connector-j-9.7.0-sources.jar", "ojdbc11-23.26.4.0.0.jar")) {
+        java.nio.file.Files.createFile(dir.resolve(name));
+      }
+      eq(Drivers.findBundled(dir, DbKind.MYSQL), null);
+      java.nio.file.Files.createFile(dir.resolve("mysql-connector-j-9.7.0.jar"));
+      eq(Drivers.findBundled(dir, DbKind.MYSQL), dir.resolve("mysql-connector-j-9.7.0.jar"));
+      eq(Drivers.findBundled(dir, DbKind.ORACLE), dir.resolve("ojdbc11-23.26.4.0.0.jar"));
+      eq(Drivers.findBundled(dir, DbKind.POSTGRES), null);
+    } catch (java.io.IOException e) { throw new AssertionError(e); }
     // 끝의 ; : 일반 문장은 떼고 PL/SQL 단위는 남긴다.
     eq(SqlGuard.trimStatement(" select case when 1 = 1 then 1 end from dual; "), "select case when 1 = 1 then 1 end from dual");
     eq(SqlGuard.trimStatement("create or replace procedure p is begin null; end p;"), "create or replace procedure p is begin null; end p;");
