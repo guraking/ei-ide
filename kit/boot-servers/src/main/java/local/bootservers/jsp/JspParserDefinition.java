@@ -47,6 +47,8 @@ public final class JspParserDefinition implements ParserDefinition {
         IElementType type = node.getElementType();
         if (type == JspTypes.DIRECTIVE) return new JspDirective(node);
         if (type == JspTypes.ATTRIBUTE) return new JspDirectiveAttribute(node);
+        if (type == JspTypes.EL) return new JspEl(node);
+        if (type == JspTypes.SCRIPTING) return new JspScripting(node);
         return new ASTWrapperPsiElement(node);
     }
 
