@@ -31,13 +31,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Consumer;
 
 /**
  * Send API Request 로 보낸 요청(마지막 값)과 그 응답(기준)을 요청 key 마다 하나씩 기억한다.
  * 요청 값 · 상태 코드 · 본문 지문은 workspace.xml(리포지토리에 안 올라감)에, 응답 본문(ApiSaved.cap 으로 줄인 것)은 IDE 시스템 폴더
  * moa-api/&lt;프로젝트 위치 해시&gt;/&lt;key 지문&gt;.txt 에 둔다(workspace.xml 이 커지지 않게). Authorization 따위 헤더는 저장하지 않고,
  * 비밀처럼 보이는 값(ApiSaved.scrub)은 workspace.xml 에 빈 글로 두고 실제 값은 key 마다 IDE 비밀번호 저장소 한 항목(이름 → 값 JSON)에 둔다.
+ * 「저장」 단추로 이름을 붙인 요청(named)은 응답 없이 값만, 한 key 에 여러 개 둔다. 사용자가 지울 때까지 버리지 않는다.
  * 목록은 화면 스레드에서만 바꾼다. 다른 스레드는 get · keys 로 읽기만 하며, 바꿀 때는 Entry 를 통째로 새로 넣는다.
  */
 @Service(Service.Level.PROJECT)
@@ -75,10 +78,16 @@ public final class ApiStore implements PersistentStateComponent<ApiStore.StateBe
         public long savedAt;
         /** 헤더 칸에 직접 적은 Authorization · Cookie 따위를 저장하지 않고 뺐는지(다시 보내면 설정의 인증으로 나간다). */
         public boolean droppedHeader;
+        /** 이름을 붙여 저장한 요청의 이름. 마지막에 보낸 요청이면 빈 글. */
+        public String name = "";
+        /** 이름을 붙여 저장한 요청의 비밀 값 자리(이름을 바꿔도 그대로). 마지막에 보낸 요청이면 빈 글이고 key 를 쓴다. */
+        public String id = "";
     }
 
     public static final class StateBean {
         public List<Entry> entries = new ArrayList<>();
+        /** 이름을 붙여 저장한 요청. */
+        public List<Entry> named = new ArrayList<>();
     }
 
     private final Project project;
@@ -180,6 +189,66 @@ public final class ApiStore implements PersistentStateComponent<ApiStore.StateBe
             deleteBody(key);
             writeSecrets(key, Map.of());
         });
+    }
+
+    /** 이 요청(key)에 이름을 붙여 저장한 것, 저장한 차례대로. */
+    synchronized List<Entry> named(String key) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : state.named) {
+            if (e.key.equals(key)) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** 이 요청(key)에 그 이름으로 저장한 것. 없으면 null. */
+    @Nullable Entry named(String key, String name) {
+        for (Entry e : named(key)) {
+            if (e.name.equals(name)) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    /** 화면 스레드에서. 이름을 붙여 저장한다. 같은 key · 이름이 있으면 그 자리에 덮는다. */
+    void saveNamed(Entry entry, Map<String, String> secrets) {
+        Entry old = named(entry.key, entry.name);
+        entry.id = old == null ? UUID.randomUUID().toString() : old.id;
+        replaceNamed(old, entry);
+        io.execute(() -> writeSecrets(entry.id, secrets));
+    }
+
+    /** 화면 스레드에서. */
+    void renameNamed(Entry entry, String name) {
+        Entry renamed = copy(entry);
+        renamed.name = name;
+        replaceNamed(entry, renamed);
+    }
+
+    /** 화면 스레드에서. */
+    void removeNamed(Entry entry) {
+        replaceNamed(entry, null);
+        io.execute(() -> writeSecrets(entry.id, Map.of()));
+    }
+
+    /** old 자리에 next 를 둔다. old 가 null 이면 맨 뒤에 더하고, next 가 null 이면 old 를 뺀다. */
+    private synchronized void replaceNamed(@Nullable Entry old, @Nullable Entry next) {
+        List<Entry> list = new ArrayList<>(state.named);
+        int at = old == null ? -1 : list.indexOf(old);
+        if (at >= 0) {
+            list.remove(at);
+        }
+        if (next != null) {
+            list.add(at >= 0 ? at : list.size(), next);
+        }
+        state.named = list;
+    }
+
+    /** 저장한 요청의 비밀 값을 백그라운드에서 읽어 넘긴다. 먼저 부른 저장이 끝난 뒤에 읽는다. */
+    void readSecrets(Entry entry, Consumer<Map<String, String>> then) {
+        io.execute(() -> then.accept(secrets(entry.id.isEmpty() ? entry.key : entry.id)));
     }
 
     /** 화면 스레드에서. 같은 key 는 바꾸고, MAX_SAVED 를 넘으면 저장이 가장 이른 것부터 버린다. */
@@ -301,6 +370,8 @@ public final class ApiStore implements PersistentStateComponent<ApiStore.StateBe
         c.print = e.print;
         c.savedAt = e.savedAt;
         c.droppedHeader = e.droppedHeader;
+        c.name = e.name;
+        c.id = e.id;
         return c;
     }
 
