@@ -2281,6 +2281,7 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
       <div class="card"><h4>오른쪽: 코드</h4><p>위 목록에서 파일(<code>PartExcel.java</code> · <code>PartUpload.java</code> · <code>ExcelUtil.java</code> · 컨트롤러 · 서비스 · 매퍼 · DTO · <code>partExcel.js</code>)을 고르면 그 코드가 보입니다. 업로드 에러는 <code>UploadError</code>(시트 · 행 · 컬럼 · 셀 위치 · 값 · 에러 메시지) 목록으로 모입니다. 「javax.servlet 으로」 를 켜면 스프링 부트 2 용 <code>javax.servlet</code> 으로 바꿔 보입니다.</p></div>
       <div class="card"><h4>단추</h4><p>복사(보이는 파일) · 파일 모두 복사 · 에디터에 넣기(에디터에서 열었을 때 연 자리에) · 닫기. 칸 사이 분할선은 끌어 바꾸면 기억합니다.</p></div>
       <div class="card"><h4>POI 판 · 이어진 시트</h4><p>「만들기」 아래 「POI 판」 에서 POI 5.x(기본) · 4.x · 3.17 을 고릅니다(고른 판은 기억합니다). 4.x · 3.17 은 그 판에 있는 API 만 쓰고, 자바 문법도 Java 8 (record · <code>List.of</code> · switch 화살표 없이) · <code>javax.servlet</code> 으로 만듭니다. 공통 ExcelUtil · @ExcelColumn 모양은 5.x 에서만 만듭니다. 업로드 옵션 「「부품_2」 · 「부품_3」 처럼 이어진 시트도 같이 읽기」 를 켜면 다운로드 「다음 시트」 로 나뉜 파일을 첫 시트부터 이어 읽고, 중복은 시트를 넘어 보며, 에러에는 실제 시트 이름(부품_2)과 행이 들어갑니다. 통합에서 다운로드 「다음 시트」 를 켜면 이 옵션도 같이 켜집니다.</p></div>
+      <div class="card"><h4>대용량 읽기</h4><p>업로드 옵션 「대용량 읽기」 를 켜면 파일을 통째로 메모리에 올리지 않고 한 행씩 읽는 코드를 만듭니다. POI 세 판과 「이어진 시트」 에서 모두 쓸 수 있고, 밸리데이션 결과는 일반 읽기와 같습니다. <code>.xlsx</code> 만 읽으며, 수식 셀은 파일에 저장된 계산 결과를 씁니다. 큰 파일을 받으려면 「최대 행 수」 · 「최대 파일 크기」 와 서버의 multipart 제한도 같이 올리세요. 「에러 표시 파일」 과 공통 ExcelUtil · @ExcelColumn 모양에서는 만들지 않습니다.</p></div>
     </div>
 
     <h3 id="textnumbench">Java 문자열 · 숫자 작업대 · Moa → Java 문자열 · 숫자 작업대… · 에디터 우클릭 Moa ▸ Java 문자열 · 숫자 작업대…</h3>

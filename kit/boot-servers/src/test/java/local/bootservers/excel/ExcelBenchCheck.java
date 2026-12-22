@@ -274,6 +274,12 @@ public final class ExcelBenchCheck {
         out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(3, true, true, 0, 2, 0, Result.ERRORS_ONLY, false, false), true, true, false, false, ""));
         out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, Result.MARKED_FILE, false, true), true, true, false, false, ""));
         out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false), vendor()), null, new Upload(2, true, false, 0, 0, 0, Result.PARTIAL, false, true), true, true, false, false, ""));
+        // 대용량 읽기: 통째로 읽을 때와 같은 결과여야 한다
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, true, true, 1000, 1000, 10, Result.SPLIT, false, false, true), true, true, false, false, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, true, false, 0, 0, 0, Result.ERRORS_ONLY, false, true, true), true, true, false, false, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false), vendor()), null, new Upload(2, false, true, 0, 0, 0, Result.PARTIAL, false, true, true), true, true, false, false, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(1, false, false, 3, 0, 0, Result.SPLIT, false, false, true), true, true, false, false, ""));
+        out.add(new Spec(Mode.UPLOAD, Style.PLAIN, List.of(part(false, false)), null, new Upload(3, true, true, 0, 2, 0, Result.ERRORS_ONLY, false, false, true), true, true, false, false, ""));
         return out;
     }
 
@@ -310,6 +316,11 @@ public final class ExcelBenchCheck {
         }
         out.add(both(Style.PLAIN, List.of(crossPart(), bom()), Format.SXSSF, Output.RESPONSE_ENTITY, Result.SPLIT, true));
         out.add(both(Style.PLAIN, List.of(part(false, false), vendor()), Format.XSSF, Output.FILE, Result.PARTIAL, false));
+        for (boolean cross : new boolean[]{false, true}) {
+            List<Sheet> sheets = cross ? List.of(crossPart(), bom()) : List.of(part(false, false));
+            Spec base = both(Style.PLAIN, sheets, Format.SXSSF, Output.RESPONSE, Result.SPLIT, cross);
+            out.add(new Spec(Mode.BOTH, Style.PLAIN, sheets, base.down(), new Upload(1, true, true, 1000, 1000, 10, Result.SPLIT, cross, true, true), true, true, true, true, ""));
+        }
         return out;
     }
 
@@ -384,6 +395,7 @@ public final class ExcelBenchCheck {
             check(main.contains("headerMatches") == s.up().headerCheck(), "헤더 확인 옵션대로");
             check(main.contains("MAX_ROWS") == (s.up().maxRows() > 0), "최대 행 옵션대로");
             check(main.contains("withNextSheets") == s.up().nextSheets(), "이어진 시트 옵션대로");
+            check(main.contains("SheetRows") == s.up().streaming() && main.contains("WorkbookFactory") != s.up().streaming(), "대용량 읽기 옵션대로");
         }
         // 다운로드 「다음 시트」 와 업로드 「이어진 시트」 는 같은 시트 이름 규칙(31자 안으로 자르고 _번호)
         Spec pair = new Spec(Mode.BOTH, Style.PLAIN, List.of(part(false, false)),
@@ -443,6 +455,8 @@ public final class ExcelBenchCheck {
         }
         Spec util = both(Style.UTIL, List.of(part(false, false)), Format.XSSF, Output.RESPONSE, Result.SPLIT, false);
         refuse(withPoi(util, Poi.V4), "공통 방식 POI 4");
+        refuse(new Spec(Mode.BOTH, Style.UTIL, util.sheets(), util.down(), new Upload(1, true, true, 0, 0, 0, Result.SPLIT, false, false, true), true, true, true, true, ""), "공통 방식 대용량 읽기");
+        refuse(new Spec(Mode.UPLOAD, Style.PLAIN, util.sheets(), null, new Upload(1, true, true, 0, 0, 0, Result.MARKED_FILE, false, false, true), true, true, false, false, ""), "대용량 읽기 에러 표시 파일");
         refuse(withPoi(both(Style.ANNOTATION, List.of(part(false, false)), Format.XSSF, Output.RESPONSE, Result.SPLIT, false), Poi.V3), "어노테이션 방식 POI 3.17");
         refuse(new Spec(Mode.BOTH, Style.UTIL, util.sheets(), util.down(), new Upload(1, true, true, 0, 0, 0, Result.SPLIT, false, true), true, true, true, true, ""), "공통 방식 이어진 시트");
     }
@@ -1264,6 +1278,49 @@ public final class ExcelBenchCheck {
             return b.toString();
         }
 
+        /** 대용량 읽기: 메모리에 문자열 표를 두지 않는 SXSSF 파일 · 1904 날짜 · 논리값 셀, 암호 · 옛 형식 파일, 임시 파일 정리. */
+        /** 최대 행 수 · 에러 수에서 멈추는 옵션은 파일 끝까지 읽지 않아 깨진 파일 점검에서 뺀다. */
+        private static void streamRun(StringBuilder b, String codes, String valid, boolean multi, int head, Upload u) {
+            String read = ", wb), " + codes + ")";
+            b.append("        for (Workbook wb : new Workbook[]{new org.apache.poi.xssf.streaming.SXSSFWorkbook(10), new XSSFWorkbook()}) {\n");
+            b.append("            if (wb instanceof XSSFWorkbook x) {\n");
+            b.append("                x.getCTWorkbook().addNewWorkbookPr().setDate1904(true);\n");
+            b.append("            }\n");
+            b.append("            parts(wb, \"부품\", \"차종\");\n");
+            if (multi) {
+                b.append("            vendors(wb);\n");
+            }
+            b.append("            wb.getSheetAt(0).getRow(HEAD + 2).createCell(10).setCellValue(true);\n");
+            b.append("            for (int c = 20; c < 28; c++) {\n");
+            b.append("                StringBuilder marks = new StringBuilder();\n");
+            b.append("                for (int digit : new java.util.Random(c).ints(16000, 0, 10).toArray()) {\n");
+            b.append("                    marks.append('&').append(digit);\n");
+            b.append("                }\n");
+            b.append("                wb.getSheetAt(0).getRow(HEAD + 1).createCell(c).setCellValue(marks.toString());\n");
+            b.append("            }\n");
+            b.append("            MockMultipartFile xlsx = file(\"부품.xlsx\", wb);\n");
+            b.append("            PartUpload.UploadResult same = PartUpload.read(xlsx, ").append(codes).append(");\n");
+            b.append("            eq(result.getErrorList().size(), same.getErrorList().size(), \"SXSSF · 1904 에러 건수: \" + same.getErrorList());\n");
+            b.append("            eq(LocalDate.of(2026, 3, 2), same.").append(valid).append("().get(0).getDueDate(), \"SXSSF · 1904 날짜 셀\");\n");
+            b.append("            eq(\"Y\", same.").append(valid).append("().get(1).getUseYn(), \"논리값 셀\");\n");
+            if (u.maxRows() != 3 && u.maxErrors() != 2) {
+                for (String[] broken : new String[][]{{"</sheetData>", ""}, {"</sheetData>", "<row r=\\\"2000000000\\\"/></sheetData>"}}) {
+                    b.append("            if (wb instanceof XSSFWorkbook) {\n");
+                    b.append("            PartUpload.UploadResult broken = PartUpload.read(edited(xlsx, \"").append(broken[0]).append("\", \"").append(broken[1]).append("\"), ").append(codes).append(");\n");
+                    b.append("            eq(1, broken.getErrorList().size(), \"중간에 깨진 파일 에러 한 건\");\n");
+                    b.append("            eq(0, broken.").append(valid).append("().size(), \"중간에 깨진 파일은 앞 행도 안 돌려줌\");\n");
+                    b.append("            }\n");
+                }
+            }
+            b.append("            wb.close();\n");
+            b.append("        }\n");
+            b.append("        try (Workbook wb = new org.apache.poi.hssf.usermodel.HSSFWorkbook()) {\n");
+            b.append("            wb.createSheet(\"부품\");\n");
+            b.append("            is(PartUpload.read(file(\"부품.xlsx\"").append(read).append(".getErrorList().get(0).message().contains(\"옛 형식\"), \"이름만 xlsx 인 xls\");\n");
+            b.append("            eq(1, PartUpload.read(file(\"부품.xls\"").append(read).append(".getErrorList().size(), \".xls 는 받지 않음\");\n");
+            b.append("        }\n");
+        }
+
         static String upload(Spec s) {
             Upload u = s.up();
             boolean multi = s.sheets().size() > 1;
@@ -1303,6 +1360,23 @@ public final class ExcelBenchCheck {
                             return row;
                         }
 
+                        /** 첫 시트의 XML 에서 from 을 to 로 바꾼 파일 */
+                        static MockMultipartFile edited(MockMultipartFile file, String from, String to) throws Exception {
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(file.getInputStream());
+                                    java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(out)) {
+                                for (java.util.zip.ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
+                                    byte[] body = in.readAllBytes();
+                                    if (e.getName().endsWith("/sheet1.xml")) {
+                                        body = new String(body, java.nio.charset.StandardCharsets.UTF_8).replace(from, to).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                                    }
+                                    zip.putNextEntry(new java.util.zip.ZipEntry(e.getName()));
+                                    zip.write(body);
+                                }
+                            }
+                            return new MockMultipartFile("file", "부품.xlsx", "x", out.toByteArray());
+                        }
+
                         static String[] PART = {"차종", "부품번호", "부품명", "수량", "중량(g)", "단가", "환율", "손실률", "납기일", "등록일시", "사용여부", "상태"};
                         static String[] VENDOR = {"협력사코드", "협력사명", "등급", "거래금액"};
 
@@ -1336,6 +1410,7 @@ public final class ExcelBenchCheck {
 
                         static MockMultipartFile file(String name, Workbook wb) throws Exception {
                             ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            wb.getCreationHelper().createFormulaEvaluator().evaluateAll();
                             wb.write(out);
                             return new MockMultipartFile("file", name, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", out.toByteArray());
                         }
@@ -1458,6 +1533,9 @@ public final class ExcelBenchCheck {
                 b.append("            is(dup, \"시트를 넘은 중복\");\n");
                 b.append("            is(named, \"「부품_2」 에러 시트 이름 · 행\");\n");
                 b.append("        }\n");
+            }
+            if (u.streaming()) {
+                streamRun(b, codes, valid, multi, head, u);
             }
             // 컨트롤러
             switch (u.result()) {

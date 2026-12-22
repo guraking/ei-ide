@@ -164,6 +164,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
     private final ComboBox<Result> result = new ComboBox<>(Result.values());
     private final JBCheckBox crossBox = new JBCheckBox(BootServersBundle.message("excel.opt.cross"));
     private final JBCheckBox nextBox = new JBCheckBox(BootServersBundle.message("excel.opt.nextSheets"));
+    private final JBCheckBox streamBox = new JBCheckBox(BootServersBundle.message("excel.opt.streaming"));
     private final ComboBox<Poi> poi = new ComboBox<>(Poi.values());
     private final ComboBox<Style> style = new ComboBox<>(Style.values());
     private final JBCheckBox serviceBox = new JBCheckBox(BootServersBundle.message("excel.opt.service"));
@@ -805,6 +806,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         listen(result);
         listen(crossBox);
         listen(nextBox);
+        listen(streamBox);
         result.setSelectedItem(Result.SPLIT);
         return FormBuilder.createFormBuilder()
                 .addComponent(new TitledSeparator(BootServersBundle.message("excel.opt.upload.title")))
@@ -817,6 +819,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
                 .addComponent(skipBlank)
                 .addComponent(crossBox)
                 .addComponent(nextBox)
+                .addComponent(streamBox)
                 .getPanel();
     }
 
@@ -1047,7 +1050,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
                 headerStyle.isSelected(), freeze.isSelected(), filter.isSelected(), width.getItem(), sumRow.isSelected(), overflow.isSelected(),
                 split == null ? NO_SPLIT : split.toString(), listBox.isSelected(), templateBox.isSelected());
         ExcelSpec.Upload up = new ExcelSpec.Upload(headerRow.getNumber(), headerCheck.isSelected(), skipBlank.isSelected(), maxRows.getNumber(),
-                maxErrors.getNumber(), maxFileMb.getNumber(), result.getItem(), crossBox.isSelected(), nextBox.isSelected());
+                maxErrors.getNumber(), maxFileMb.getNumber(), result.getItem(), crossBox.isSelected(), nextBox.isSelected(), streamBox.isSelected());
         return new ExcelSpec.Spec(mode(), style.getItem(), out, down, up, controller.isSelected(), dto.isSelected(), serviceBox.isSelected(),
                 frontBox.isSelected(), basePath.getText(), poi.getItem());
     }

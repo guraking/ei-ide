@@ -129,9 +129,15 @@ public final class ExcelSpec {
      * 업로드 옵션. headerRow 는 엑셀에 보이는 헤더 행 번호(1부터), maxRows · maxErrors · maxFileMb 가 0 이면 제한 없음.
      * 시트가 하나면 첫 시트를, 여럿이면 시트 이름으로 찾는다. crossCheck 는 둘째 시트부터 첫 시트 첫 컬럼과 같은 필드 값이 첫 시트에 있는지 본다.
      * nextSheets 는 「부품」 다음의 「부품_2」 · 「부품_3」 시트(다운로드 「다음 시트」 가 만든 것)도 이어서 읽는다.
+     * streaming 은 .xlsx 를 통째로 메모리에 올리지 않고 한 행씩 읽는다(대용량 읽기).
      */
     public record Upload(int headerRow, boolean headerCheck, boolean skipBlank, int maxRows, int maxErrors, int maxFileMb,
-                         Result result, boolean crossCheck, boolean nextSheets) {
+                         Result result, boolean crossCheck, boolean nextSheets, boolean streaming) {
+
+        public Upload(int headerRow, boolean headerCheck, boolean skipBlank, int maxRows, int maxErrors, int maxFileMb,
+                      Result result, boolean crossCheck, boolean nextSheets) {
+            this(headerRow, headerCheck, skipBlank, maxRows, maxErrors, maxFileMb, result, crossCheck, nextSheets, false);
+        }
     }
 
     /** 만든 코드가 맞출 POI 판. V5 밖의 판은 Java 8 문법 · javax.servlet 으로 만든다. */
