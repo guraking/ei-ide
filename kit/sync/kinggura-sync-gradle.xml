@@ -1,0 +1,7 @@
+<idea-plugin>
+  <!-- Gradle 클래스(GradleToolHome)를 쓰기 위한 선택 의존. -->
+  <projectListeners>
+    <!-- IntelliJ 에 넣은 플러그인 판에서만: 도구 플러그인 moa-gradle 의 Gradle 로 돌린다(Moa 는 본체 손질이 한다). -->
+    <listener class="kinggura.sync.GradleToolHome" topic="org.jetbrains.plugins.gradle.settings.GradleSettingsListener"/>
+  </projectListeners>
+</idea-plugin>

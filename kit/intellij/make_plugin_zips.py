@@ -10,6 +10,7 @@ jar 안의 plugin.xml 만 바꾼다. 클래스는 Moa 본체 jar 와 같다.
   - Moa 본체에만 있는 메뉴(kit/menu 의 Source · Search · Project · Moa, 우클릭 Moa ▸)에 넣던 항목은 IntelliJ 의 같은 자리 메뉴로 옮긴다.
   - JSP 편집 지원(META-INF/moa-jsp.xml)은 뺀다. 따로 설치한 플러그인의 파일 종류는 IntelliJ 에 든 JSP 플러그인을 말없이 밀어내기 때문이다.
 고칠 글을 찾지 못하면 아무 zip 도 쓰지 않는다.
+셋을 만든 뒤 Moa 에 든 Git · SVN · Gradle zip 도 같은 폴더에 만든다(make_tool_zips.py). 도구 zip 을 못 만들어도 이 셋은 그대로 둔다.
 """
 import re
 import sys
@@ -95,6 +96,11 @@ def main():
     finally:
         for jar, _ in staged.values():
             jar.unlink(missing_ok=True)
+
+    import make_tool_zips  # make_tool_zips 가 이 파일을 import 하므로 여기서 부른다.
+    failed = make_tool_zips.make(out)
+    if failed:
+        print(f"주의: 도구 zip {failed}개를 만들지 못했습니다. 우리 플러그인 zip 은 모두 만들었습니다.")
 
 
 if __name__ == "__main__":
