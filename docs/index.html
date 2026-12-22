@@ -917,10 +917,14 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
 &lt;/c:forEach&gt;</pre></div>
       <div class="side"><h5>되는 것</h5><pre>&lt;%@ 뒤  page · include · taglib 와 속성 완성
 &lt;c:    그 라이브러리의 태그 · 속성 완성
-<span class="cm">Ctrl+클릭  include 파일 · TLD 의 태그로</span>
+${row.   앞 값의 타입이 가진 속성(getter) 완성
+&lt;% %&gt;   안은 자바: 완성 · 문법 오류 · 없는 이름 표시
+<span class="cm">Ctrl+클릭  include 파일 · TLD 의 태그 · EL 이름을 넣은 자리 · getter 로</span>
 <span class="cm">Ctrl+/     &lt;%-- … --%&gt; 로 감싸기</span></pre></div>
     </div>
-    <p class="lead" style="margin-top:18px">JSP 사이의 글은 HTML 로 읽어 HTML 파일처럼 태그 · 속성이 완성됩니다. 태그 라이브러리는 그 파일과 끼워 넣는 파일의 <code>&lt;%@ taglib %&gt;</code>, 프로젝트와 jar 의 <code>*.tld</code>, 태그 폴더(tagdir)에서 읽고, JSTL(core · fmt · sql · xml)은 jar 가 없어도 완성됩니다. 라이브러리에 없는 태그 · 속성은 경고로 보입니다. 「/」로 시작하는 경로는 <code>WEB-INF</code> 를 품은 폴더에서 찾습니다. EL(<code>${ }</code>) 안의 완성과 스크립틀릿 안 자바 검사, 정렬(<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd>)은 아직 없습니다.</p>
+    <p class="lead" style="margin-top:18px">JSP 사이의 글은 HTML 로 읽어 HTML 파일처럼 태그 · 속성이 완성됩니다. 태그 라이브러리는 그 파일과 끼워 넣는 파일의 <code>&lt;%@ taglib %&gt;</code>, 프로젝트와 jar 의 <code>*.tld</code>, 태그 폴더(tagdir)에서 읽고, JSTL(core · fmt · sql · xml)은 jar 가 없어도 완성됩니다. 라이브러리에 없는 태그 · 속성은 경고로 보입니다. 「/」로 시작하는 경로는 <code>WEB-INF</code> 를 품은 폴더에서 찾습니다. 정렬(<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd>)은 아직 없습니다.</p>
+    <p class="lead">EL(<code>${ }</code>)의 첫 이름에는 이 JSP 의 태그가 만든 이름(<code>var</code> · <code>varStatus</code> · <code>jsp:useBean</code> 의 <code>id</code>)과, 이 JSP 를 뷰로 돌려주는 컨트롤러 메서드가 모델에 넣은 이름(<code>addAttribute</code> · <code>addObject</code> · <code>setAttribute</code> · <code>@ModelAttribute</code>)이 완성되고, 점 뒤에는 그 타입의 속성이 이어서 완성됩니다. <kbd>Ctrl</kbd>+클릭하면 이름을 넣은 자리나 getter 로 갑니다. EL 에서 못 찾은 이름은 오류로 표시하지 않습니다.</p>
+    <p class="lead">스크립틀릿(<code>&lt;% %&gt;</code> · <code>&lt;%= %&gt;</code> · <code>&lt;%! %&gt;</code>) 안은 자바로 읽습니다. <code>request</code> · <code>session</code> · <code>out</code> 등 JSP 기본 객체, <code>&lt;%@ page import %&gt;</code>, 앞 스크립틀릿과 include 한 파일에서 만든 변수를 알고 완성하며, 문법 오류와 찾을 수 없는 이름을 빨갛게 표시합니다. 찾을 수 없는 이름은 프로젝트에 서블릿 · JSP API 가 있고 틀렸다고 확신할 수 있을 때만 표시합니다(<code>.jspf</code> 조각이나 JSTL 이 아닌 태그 라이브러리를 쓰는 JSP 에서는 점 앞의 값을 아는 이름만).</p>
 
     <h3>properties 한글 그대로 보기</h3>
     <div class="ba">

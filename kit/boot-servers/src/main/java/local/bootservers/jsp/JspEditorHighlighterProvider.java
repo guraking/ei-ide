@@ -19,13 +19,15 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * JSP 편집기의 색: JSP 조각 위에 HTML 글은 HTML 색, script · style 안 글은 JavaScript · CSS 색,
- * 스크립틀릿 안 글은 자바 색으로 덧칠한다.
+ * 스크립틀릿 안 글은 자바 색, EL 안 글은 키워드 · 글 · 숫자 색으로 덧칠한다.
  */
 public final class JspEditorHighlighterProvider implements EditorHighlighterProvider {
 
     private static final String JOINED = "";
     /** 스크립틀릿끼리는 줄을 바꿔 잇는다(앞 조각 끝의 줄 주석이 다음 조각을 삼키지 않게). */
     private static final String JAVA_SEPARATOR = "\n";
+    /** EL 끼리도 줄을 바꿔 잇는다(닫지 않은 글이 다음 EL 로 넘어가지 않게). */
+    private static final String EL_SEPARATOR = "\n";
 
     @Override
     public EditorHighlighter getEditorHighlighter(@Nullable Project project, @NotNull FileType fileType, @Nullable VirtualFile file,
@@ -37,6 +39,7 @@ public final class JspEditorHighlighterProvider implements EditorHighlighterProv
         layer(highlighter, JspTypes.STYLE_TEXT, JspTextMateLayer.of(project, JspTextMateLayer.STYLE_SAMPLE), JOINED, null);
         layer(highlighter, JspTypes.JAVA_CODE, SyntaxHighlighterFactory.getSyntaxHighlighter(JavaLanguage.INSTANCE, project, null),
                 JAVA_SEPARATOR, JspHighlighterColors.JSP_SCRIPTING_BACKGROUND);
+        layer(highlighter, JspTypes.EL_BODY, new JspElHighlighter(), EL_SEPARATOR, null);
         return highlighter;
     }
 
