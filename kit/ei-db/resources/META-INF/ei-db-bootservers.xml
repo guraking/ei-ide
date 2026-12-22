@@ -19,6 +19,11 @@
       <add-to-group group-id="KingGura.Workbenches" anchor="after" relative-to-action="KingGura.LambdaBench"/>
       <add-to-group group-id="BootServers.MoaWorkbenches" anchor="after" relative-to-action="KingGura.LambdaBench"/>
     </reference>
+    <!-- TS 작업대 다음에 AG Grid 작업대. -->
+    <reference ref="ei.db.GridBench">
+      <add-to-group group-id="KingGura.Workbenches" anchor="after" relative-to-action="ei.db.TsBench"/>
+      <add-to-group group-id="BootServers.MoaWorkbenches" anchor="after" relative-to-action="ei.db.TsBench"/>
+    </reference>
     <!-- 주 메뉴 Moa › 코드 만들기에 서버 창 플러그인의 「요청 파라미터를 DTO 로 묶기」. -->
     <reference ref="KingGura.BundleRequestParams">
       <add-to-group group-id="EiDb.MoaCode" anchor="after" relative-to-action="ei.db.SwaggerDoc"/>

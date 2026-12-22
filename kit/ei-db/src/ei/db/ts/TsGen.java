@@ -158,6 +158,42 @@ public final class TsGen {
     return String.join(" | ", quoted);
   }
 
+  /** 화면에 어떤 모양으로 보일 형식인가(AG Grid 작업대가 쓴다). LIST 는 배열도, OTHER 는 프로젝트 클래스와 알 수 없는 형식. */
+  public enum Shape { TEXT, NUMBER, BOOLEAN, DATE, LIST, OTHER }
+
+  public static Shape shape(JType t) {
+    if (t.dims() > 0) return Shape.LIST;
+    if (t.kind() == Kind.PRIMITIVE) {
+      return switch (t.name()) {
+        case "boolean" -> Shape.BOOLEAN;
+        case "char" -> Shape.TEXT;
+        case "void" -> Shape.OTHER;
+        default -> Shape.NUMBER;
+      };
+    }
+    if (t.kind() != Kind.CLASS) return Shape.OTHER;
+    String s = t.simple();
+    if (STRINGS.contains(s)) return Shape.TEXT;
+    if (DATES.contains(s)) return Shape.DATE;
+    if (NUMBERS.contains(s) || DECIMALS.contains(s)) return Shape.NUMBER;
+    if (BOOLEANS.contains(s)) return Shape.BOOLEAN;
+    return LISTS.contains(s) ? Shape.LIST : Shape.OTHER;
+  }
+
+  /** Optional&lt;T&gt; 처럼 안의 값 그대로 나가는 형식이면 T, 아니면 그대로. */
+  public static JType unwrap(JType t) {
+    JType r = t;
+    while (r.kind() == Kind.CLASS && r.dims() == 0 && WRAPPERS.contains(r.simple()) && !r.args().isEmpty()) r = r.args().get(0);
+    return r;
+  }
+
+  /** 부모 클래스 것까지 합친 필드. all 은 함께 읽은 클래스들. */
+  public static List<Field> fields(Cls c, List<Cls> all) {
+    Map<String, Cls> byKey = new HashMap<>();
+    for (Cls x : all) byKey.put(x.key(), x);
+    return allFields(c, byKey, new HashSet<>());
+  }
+
   /** 부모(따라간 것)의 필드부터 차례로, 형식 변수는 부모에 준 형식으로 바꾸고, 같은 JSON 이름은 자식 것을 남긴다. */
   private static List<Field> allFields(Cls c, Map<String, Cls> byKey, Set<String> seen) {
     List<Field> r = new ArrayList<>();

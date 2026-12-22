@@ -17,18 +17,25 @@ import javax.swing.JComponent;
 final class Preview {
   private final Document doc;
   private final Editor editor;
+  private final Project project;
 
   Preview(Project project, String extension, Disposable parent) {
+    this.project = project;
     doc = EditorFactory.getInstance().createDocument("");
     editor = EditorFactory.getInstance().createViewer(doc, project);
-    if (editor instanceof EditorEx ex) {
-      ex.setHighlighter(EditorHighlighterFactory.getInstance()
-                            .createEditorHighlighter(project, new LightVirtualFile("a." + extension, "")));
-    }
+    setExtension(extension);
     editor.getSettings().setLineNumbersShown(true);
     editor.getSettings().setFoldingOutlineShown(false);
     editor.getSettings().setAdditionalLinesCount(0);
     Disposer.register(parent, () -> EditorFactory.getInstance().releaseEditor(editor));
+  }
+
+  /** 이 확장자의 색으로 바꿔 입힌다. */
+  void setExtension(String extension) {
+    if (editor instanceof EditorEx ex) {
+      ex.setHighlighter(EditorHighlighterFactory.getInstance()
+                            .createEditorHighlighter(project, new LightVirtualFile("a." + extension, "")));
+    }
   }
 
   JComponent component() {
