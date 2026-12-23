@@ -2,6 +2,7 @@ package local.bootservers;
 
 import local.bootservers.ui.ColumnShares;
 
+import com.intellij.ide.ui.UISettings;
 import com.intellij.ide.ui.laf.darcula.ui.DarculaButtonUI;
 import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
@@ -658,6 +659,8 @@ final class ConnectionMapView {
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                // 직접 그리는 글자에도 IDE 의 글자 다듬기를 맞춘다. 없으면 윈도우에서 글자가 깨져 보인다.
+                UISettings.setupAntialiasing(g2);
                 g2.setColor(UIUtil.getPanelBackground());
                 g2.fillRect(0, 0, getWidth(), getHeight());
                 for (Section s : sections) {

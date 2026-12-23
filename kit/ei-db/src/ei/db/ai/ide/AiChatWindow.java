@@ -148,8 +148,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 엔진을 이 IDE 가 켰는지. IDE 를 끌 때 그때만 끈다. */
   static final AtomicBoolean STARTED_HERE = new AtomicBoolean();
 
+  private static final String EFFORT_KEY = "ei.db.ai.effort";
+  /** 뒤에 모델 파일 이름을 붙인다. */
+  private static final String EFFORTS_KEY = "ei.db.ai.efforts.";
+  private static final String DEFAULT_EFFORT = "high";
+
   private final Project project;
-  private final AiChip deep = AiChip.toggle(EiDbBundle.message("ai.deep"), EiDbBundle.message("ai.deep.tip"), false);
+  private final AiChip effortButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.effort.tip"), this::pickEffort);
   private final AiChip withFile = AiChip.toggle("", EiDbBundle.message("ai.with.file.tip"), true);
   private final AiChip withSource = AiChip.toggle(EiDbBundle.message("ai.with.source"), EiDbBundle.message("ai.with.source.tip"),
                                                   PropertiesComponent.getInstance().getBoolean(SOURCE_KEY, true));
@@ -250,6 +255,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 
     modelButton.setHorizontalTextPosition(SwingConstants.LEADING);
+    effortButton.setHorizontalTextPosition(SwingConstants.LEADING);
     imageInfo.setHorizontalTextPosition(SwingConstants.LEADING);
     withSource.addActionListener(e -> PropertiesComponent.getInstance().setValue(SOURCE_KEY, withSource.isSelected(), true));
     JPanel row = new NonOpaquePanel(new WrapFlow(FlowLayout.LEFT, JBUI.scale(4), JBUI.scale(3)));
@@ -258,7 +264,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     row.add(engineButton);
     row.add(withFile);
     row.add(withSource);
-    row.add(deep);
+    row.add(effortButton);
     row.add(imageInfo);
     updateImageInfo();
     JPanel right = new NonOpaquePanel(new BorderLayout());
@@ -352,6 +358,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     modelButton.setText(home() == null ? EiDbBundle.message("ai.folder")
                                        : model == null ? EiDbBundle.message("ai.model.empty") : AiEngine.shortName(model.getFileName().toString()));
     modelButton.setEnabled(!busy && !switching);
+    effortButton.setText(EiDbBundle.message("ai.effort", effortLabel(effort())));
     boolean on = runningModel != null;
     Icon icon = switching ? AnimatedIcon.Default.INSTANCE : on ? AllIcons.Actions.Suspend : AllIcons.Actions.Execute;
     engineButton.setIcon(icon);
@@ -377,9 +384,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       item.getTemplatePresentation().setIcon(m.equals(model) ? AllIcons.Actions.Checked : EmptyIcon.ICON_16);
       menu.add(item);
     }
-    JBPopupFactory.getInstance()
-      .createActionGroupPopup(null, menu, DataManager.getInstance().getDataContext(modelButton), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false)
-      .show(new RelativePoint(modelButton, new Point(0, 0)));
+    popup(menu, modelButton);
   }
 
   private void useModel(Path m) {
@@ -389,6 +394,60 @@ public final class AiChatWindow extends JPanel implements Disposable {
     PropertiesComponent.getInstance().setValue(MODEL_KEY, m.getFileName().toString());
     updateButtons();
     if (runningModel != null && !runningModel.equals(m.getFileName().toString())) startEngine(null);
+  }
+
+  /** 고른 모델이 받는 생각 단계들. 엔진을 켠 적이 없는 모델이면 켜고 끄기만. */
+  private List<String> efforts() {
+    String levels = model == null ? "" : PropertiesComponent.getInstance().getValue(EFFORTS_KEY + model.getFileName(), "");
+    List<String> out = new ArrayList<>(List.of(AiChat.OFF));
+    out.addAll(levels.isEmpty() ? List.of(AiChat.ON) : List.of(levels.split(",")));
+    return out;
+  }
+
+  /** 저장해 둔 단계. 이 모델이 받지 않는 단계면 켜짐에 가장 가까운 것(단계가 있으면 high, 없으면 ON). */
+  private String effort() {
+    String saved = PropertiesComponent.getInstance().getValue(EFFORT_KEY, AiChat.OFF);
+    List<String> all = efforts();
+    if (all.contains(saved)) return saved;
+    return all.contains(DEFAULT_EFFORT) ? DEFAULT_EFFORT : all.get(all.size() - 1);
+  }
+
+  private static String effortLabel(String effort) {
+    return effort.equals(AiChat.OFF) ? EiDbBundle.message("ai.effort.off") : effort.equals(AiChat.ON) ? EiDbBundle.message("ai.effort.on") : effort;
+  }
+
+  private void pickEffort() {
+    DefaultActionGroup menu = new DefaultActionGroup();
+    String now = effort();
+    for (String one : efforts()) {
+      AnAction item = DumbAwareAction.create(e -> {
+        PropertiesComponent.getInstance().setValue(EFFORT_KEY, one, AiChat.OFF);
+        updateButtons();
+        input.requestFocusInWindow();
+      });
+      item.getTemplatePresentation().setText(effortLabel(one), false);
+      item.getTemplatePresentation().setIcon(one.equals(now) ? AllIcons.Actions.Checked : EmptyIcon.ICON_16);
+      menu.add(item);
+    }
+    popup(menu, effortButton);
+  }
+
+  /** 켜진 모델이 받는 생각 단계를 읽어 둔다. */
+  private void readEfforts(AiEngine.Running r) {
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      String levels = String.join(",", AiEngine.efforts(r));
+      if (levels.isEmpty()) return;
+      ApplicationManager.getApplication().invokeLater(() -> {
+        PropertiesComponent.getInstance().setValue(EFFORTS_KEY + r.model(), levels);
+        updateButtons();
+      });
+    });
+  }
+
+  private static void popup(DefaultActionGroup menu, JComponent at) {
+    JBPopupFactory.getInstance()
+      .createActionGroupPopup(null, menu, DataManager.getInstance().getDataContext(at), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false)
+      .show(new RelativePoint(at, new Point(0, 0)));
   }
 
   private void switchEngine() {
@@ -429,6 +488,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (Files.isRegularFile(file)) model = file;
     }
     if (text != null) showStatus(text);
+    if (running != null) readEfforts(running);
     updateButtons();
   }
 
@@ -454,6 +514,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     catch (IOException | UnsupportedOperationException e) {
       setStatus(e.getMessage());
     }
+  }
+
+  /** 켜진 엔진의 모델에 그림 읽기 보조 파일이 있는가. */
+  static boolean readsImages(AiEngine.Running engine) throws IOException {
+    Path home = home();
+    return home != null && AiEngine.visionFile(home.resolve(AiEngine.MODELS).resolve(engine.model())) != null;
   }
 
   private void addImage(String dataUrl) {
@@ -605,7 +671,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     busy = true;
     updateButtons();
     stop.set(false);
-    boolean thinking = deep.isSelected();
+    String effort = effort();
     boolean attach = given == null && withFile.isSelected();
     // 「전체 소스 보여줘」 처럼 이름이 없으면 앞에서 부른 이름을 따른다. 다른 화면에서 온 질문은 붙인 글만 본다.
     String naming = given == null ? AiParts.naming(question, history) : "";
@@ -626,7 +692,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       .finishOnUiThread(com.intellij.openapi.application.ModalityState.any(), attached -> {
         String search = given == null ? question : question + "\n" + cut(given, SEARCH_HEAD);
         List<AiChat.Message> before = AiParts.recent(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
-        startEngine(() -> chat(mine, shown, question, given, attached, pics, before, thinking, source ? search : null, naming));
+        startEngine(() -> chat(mine, shown, question, given, attached, pics, before, effort, source ? search : null, naming));
       })
       .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
       .onError(e -> {
@@ -640,12 +706,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
    * 질문 앞에 붙이는 것: 소스 색인에서 찾은 조각(search 가 있을 때) · 이름을 부른 파일과 현재 파일(attached) · 다른 화면에서 준 글(given).
    */
   private void chat(AiTranscript.Turn mine, String shown, String question, String given, Attached attached, List<String> pics,
-                    List<AiChat.Message> before, boolean thinking, String search, String naming) {
+                    List<AiChat.Message> before, String effort, String search, String naming) {
     try {
       AiEngine.Running engine = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status")));
       int port = engine.port();
-      Path home = home();
-      if (!pics.isEmpty() && (home == null || AiEngine.visionFile(home.resolve(AiEngine.MODELS).resolve(engine.model())) == null)) {
+      if (!pics.isEmpty() && !readsImages(engine)) {
         throw new IOException(EiDbBundle.message("ai.image.none"));
       }
       int room = AiParts.TOTAL_LIMIT - question.length() - (given == null ? 0 : given.length());
@@ -662,7 +727,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question, pics));
       boolean[] thinkingShown = {false};
-      String answer = AiChat.send(port, msgs, thinking, stop, piece -> {
+      String answer = AiChat.send(port, msgs, effort, stop, piece -> {
         if (piece.thinking()) {
           if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
           thinkingShown[0] = true;

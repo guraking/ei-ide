@@ -28,8 +28,12 @@ public final class AiChat {
     public static Message assistant(String text) { return new Message("assistant", text, List.of()); }
   }
 
-  /** 받은 조각. thinking 이면 「깊게 생각」 중의 생각 글이다. */
+  /** 받은 조각. thinking 이면 답하기 전의 생각 글이다. */
   public record Piece(boolean thinking, String text) {}
+
+  /** 생각하지 않는다 · 모델이 정한 만큼 생각한다. */
+  public static final String OFF = "off";
+  public static final String ON = "on";
 
   /** 연결이 안 되면 바로 실패로 본다. 답은 길게 생각할 수 있어 읽기 시간은 두지 않는다. */
   private static final Duration CONNECT = Duration.ofSeconds(5);
@@ -44,6 +48,11 @@ public final class AiChat {
 
   /** temperature 가 null 이면 위 권하는 값. */
   static String body(List<Message> messages, boolean thinking, Double temperature) {
+    return body(messages, thinking ? ON : OFF, temperature);
+  }
+
+  static String body(List<Message> messages, String effort, Double temperature) {
+    boolean thinking = !OFF.equals(effort);
     StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"messages\":[");
     for (int k = 0; k < messages.size(); k++) {
       Message m = messages.get(k);
@@ -59,7 +68,7 @@ public final class AiChat {
     }
     b.append("],\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7")
       .append(",\"top_p\":").append(thinking ? "0.95" : "0.8")
-      .append(",\"top_k\":20,\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append("}}");
+      .append(",\"top_k\":20,\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append(!thinking || ON.equals(effort) ? "" : ",\"reasoning_effort\":" + Json.quote(effort)).append("}}");
     return b.toString();
   }
 
@@ -72,8 +81,19 @@ public final class AiChat {
     return send(port, messages, thinking, null, stop, onPiece, t -> {});
   }
 
-  /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
+  /** effort 는 OFF · ON 이나 AiEngine.efforts 가 준 단계. */
+  public static String send(int port, List<Message> messages, String effort, AtomicBoolean stop, Consumer<Piece> onPiece)
+    throws IOException, InterruptedException {
+    return send(port, messages, effort, null, stop, onPiece, t -> {});
+  }
+
   public static String send(int port, List<Message> messages, boolean thinking, Double temperature, AtomicBoolean stop,
+                            Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
+    return send(port, messages, thinking ? ON : OFF, temperature, stop, onPiece, onTimings);
+  }
+
+  /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
+  private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
     HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT).build();
     // 멈춤은 첫 조각을 기다리는 중(긴 글을 읽는 중)에도 바로 듣게 연결을 끊는다. 끊기면 엔진도 그 답을 그만 만든다.
@@ -90,7 +110,7 @@ public final class AiChat {
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(messages, thinking, temperature), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(messages, effort, temperature), StandardCharsets.UTF_8))
         .build();
       HttpResponse<Stream<String>> res = client.send(req, HttpResponse.BodyHandlers.ofLines());
       try (Stream<String> lines = res.body()) {

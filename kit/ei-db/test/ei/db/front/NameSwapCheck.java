@@ -1,0 +1,83 @@
+package ei.db.front;
+
+import java.util.List;
+
+/** 새로 만들기의 이름 바꾸기 · AI 답 넣기 자체 점검: java -cp out:test-out ei.db.front.NameSwapCheck */
+public class NameSwapCheck {
+  static void eq(Object a, Object b) { FixRankCheck.eq(a, b); }
+
+  static final NameSwap ONE = new NameSwap("Order", "DeliveryPlan", "주문", "배송 계획");
+
+  static void swap(String from, String to) { eq(ONE.apply(from, false, List.of()), to); }
+
+  static void names() {
+    swap("class OrderSaveRequest { Long orderNo; List<Order> orders; }", "class DeliveryPlanSaveRequest { Long deliveryPlanNo; List<DeliveryPlan> deliveryPlans; }");
+    swap("FROM TB_ORDER O WHERE O.ORDER_NO = #{orderNo}", "FROM TB_DELIVERY_PLAN O WHERE O.DELIVERY_PLAN_NO = #{deliveryPlanNo}");
+    swap("axios.get('/api/orders/list')", "axios.get('/api/delivery-plans/list')");
+    swap("class=\"order-list\" order_no", "class=\"delivery-plan-list\" delivery_plan_no");
+    swap("return \"order/list\";", "return \"delivery-plan/list\";");
+    // 낱말 안쪽 · 정렬 구문 · 스타일 속성은 두다
+    swap("border reorder Border ordered", "border reorder Border ordered");
+    swap("ORDER BY A.ORDER_NO", "ORDER BY A.DELIVERY_PLAN_NO");
+    swap("order  by x; findAllByIdOrderByNo; @Order(1)", "order  by x; findAllByIdOrderByNo; @Order(1)");
+    swap("<style>.a { order: 1; } .order-row {}</style>", "<style>.a { order: 1; } .delivery-plan-row {}</style>");
+    swap("주문 목록 · 재주문 · 주문자 · 주문을", "배송 계획 목록 · 재주문 · 주문자 · 배송 계획을");
+    eq(ONE.apply("package shop.order.service;\nimport shop.order.dto.OrderItem;", true, List.of()), "package shop.deliveryplan.service;\nimport shop.deliveryplan.dto.DeliveryPlanItem;");
+    // 복사하지 않는 것을 가리키는 자리는 두다
+    eq(ONE.apply("Order a; Order b;", true, List.of(new NameSwap.Keep(0, 5))), "Order a; DeliveryPlan b;");
+    NameSwap two = new NameSwap("PurchaseOrder", "Delivery", "", "");
+    eq(two.apply("purchaseOrderNo PURCHASE_ORDER purchase-orders shop.purchaseorder.X Order 주문", true, List.of()), "deliveryNo DELIVERY deliveries shop.delivery.X Order 주문");
+  }
+
+  static void files() {
+    eq(ONE.file("shop/order/OrderController.java"), "shop/deliveryplan/DeliveryPlanController.java");
+    eq(ONE.file("views/order/OrderList.vue"), "views/delivery-plan/DeliveryPlanList.vue");
+    eq(ONE.file("mapper/OrderMapper.xml"), "mapper/DeliveryPlanMapper.xml");
+    eq(ONE.file("api/order.js"), "api/delivery-plan.js");
+    eq(ONE.file("shop/common/CodeService.java"), "shop/common/CodeService.java");
+    eq(NameSwap.guess(List.of("OrderList.vue", "order.js", "OrderController.java", "OrderServiceImpl.java", "CodeMapper.java")), "Order");
+    eq(NameSwap.guess(List.of("PurchaseOrderList.vue", "PurchaseOrderController.java")), "PurchaseOrder");
+    eq(NameSwap.guess(List.of("index.vue", "list.js")), "");
+    eq(NameSwap.guess(List.of()), "");
+  }
+
+  static String block(String search, String replace) { return "<<<<<<< SEARCH\n" + search + "=======\n" + replace + ">>>>>>> REPLACE\n"; }
+
+  static void edits() {
+    String text = "a\n  b\nc\nd\n";
+    eq(AiEdits.apply(text, block("  b\n", "  B\n  B2\n")), new AiEdits.Result("a\n  B\n  B2\nc\nd\n", 1, List.of()));
+    // 들여쓰기가 다른 답 · CRLF · 생각 글 · 여러 묶음
+    eq(AiEdits.apply(text, "<think>x</think>\r\n" + block("b\n", "B\n").replace("\n", "\r\n") + block("d\n", "")).text(), "a\n  B\nc\n");
+    // 못 찾은 것 · 두 곳에 있는 것은 넣지 않는다
+    eq(AiEdits.apply(text, block("zz\n", "B\n")).failed().size(), 1);
+    eq(AiEdits.apply("x\nx\n", block("x\n", "y\n")), new AiEdits.Result("x\nx\n", 0, List.of("x\n")));
+    eq(AiEdits.apply(text, "그대로"), new AiEdits.Result(text, 0, List.of()));
+    // 쓰다 끊긴 답
+    eq(AiEdits.apply(text, "<<<<<<< SEARCH\n  b\n=======\n  B").text(), text);
+    // 파일 전체 답과 조각만 준 답
+    eq(AiEdits.apply("package a;\nclass A {}\n", "```java\npackage a;\nclass A { int b; }\n```"), new AiEdits.Result("package a;\nclass A { int b; }\n", 1, List.of()));
+    eq(AiEdits.apply("package a;\nclass A {}\n", "```java\nclass A { int b; int c; }\n```").applied(), 0);
+  }
+
+  static void prompt() {
+    NewFile a = new NewFile("A.java", "class A {}");
+    NewFile b = new NewFile("B.java", "class B {}");
+    String first = NewFile.prompt("배송 계획", "Order → Plan", "", List.of("A.java", "B.java"), List.of(), a).user();
+    String second = NewFile.prompt("배송 계획", "Order → Plan", "", List.of("A.java", "B.java"), List.of(a), b).user();
+    eq(NewFile.prompt("배송 계획", "Order → Plan", "[테이블]\nTB_PLAN\n", List.of("A.java"), List.of(), a).user().contains("[테이블]\nTB_PLAN\n\n[만들 파일]\n- A.java"), true);
+    // 엔진이 앞에서 읽은 것을 다시 쓰려면 앞부분이 글자까지 같아야 한다
+    String shared = first.substring(0, first.indexOf("[이번 파일]"));
+    eq(second.startsWith(shared), true);
+    eq(second.contains("── A.java ──\nclass A {}"), true);
+    NewFile big = new NewFile("Big.java", "x".repeat(NewFile.BEFORE_ONE * 2));
+    eq(NewFile.prompt("r", "n", "", List.of(), List.of(big, big, big, big, big), b).user().length() < NewFile.BEFORE_TOTAL + 1_000, true);
+  }
+
+  public static void main(String[] args) {
+    names();
+    files();
+    edits();
+    prompt();
+    System.out.println("NameSwapCheck OK");
+  }
+}

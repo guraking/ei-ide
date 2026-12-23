@@ -38,6 +38,7 @@ public final class AiEngine {
   /** engine 아래 시도 순서: 그래픽 카드(CUDA) → CPU. */
   public static final List<String> VARIANTS = List.of("cuda", "cpu");
   public static final String MODELS = "models";
+  private static final List<String> EFFORTS = List.of("minimal", "low", "medium", "high", "xhigh", "max");
   private static final String ENGINE = "engine";
   private static final String SERVER_EXE = "llama-server.exe";
   private static final String MODEL_EXT = ".gguf";
@@ -222,6 +223,36 @@ public final class AiEngine {
       Thread.currentThread().interrupt();
     }
     return Optional.empty();
+  }
+
+  /** 켜진 모델이 받는 생각 단계(low · high · xhigh …, 얕은 것부터). 단계가 없는 모델이거나 못 읽으면 빈 목록. */
+  public static List<String> efforts(Running r) {
+    try {
+      HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + r.port() + "/props")).timeout(PING).build();
+      HttpResponse<String> res = PINGER.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+      return res.statusCode() == 200 ? parseEfforts(res.body()) : List.of();
+    }
+    catch (IOException | IllegalArgumentException | IllegalStateException e) {
+      return List.of();
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return List.of();
+    }
+  }
+
+  static List<String> parseEfforts(String props) {
+    Object root = Json.parse(props);
+    Object caps = Json.at(root, "chat_template_caps", "reasoning_effort_levels");
+    String template = Json.string(root, "chat_template");
+    List<String> out = new ArrayList<>();
+    for (String level : EFFORTS) {
+      // 단계 목록을 주지 않는 엔진 판이면 모델의 대화 틀에 적힌 단계를 쓴다.
+      boolean has = caps instanceof List<?> l ? l.contains(level)
+                    : template != null && template.contains("reasoning_effort") && template.contains("'" + level + "'");
+      if (has) out.add(level);
+    }
+    return out;
   }
 
   static Running parseState(String text) {

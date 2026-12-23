@@ -8,6 +8,7 @@ import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 
 import javax.swing.*;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 import javax.swing.plaf.basic.BasicToggleButtonUI;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
@@ -66,7 +67,8 @@ final class AiChip extends JToggleButton {
       @Override
       protected void paintText(Graphics g, AbstractButton b, Rectangle r, String text) {
         g.setColor(b.getForeground());
-        g.drawString(text, r.x, r.y + g.getFontMetrics().getAscent());
+        // 바로 그리면 IDE 의 글자 다듬기(안티에일리어싱)가 빠져 윈도우에서 글자가 깨져 보인다.
+        BasicGraphicsUtils.drawString(b, (Graphics2D)g, text, r.x, r.y + g.getFontMetrics().getAscent());
       }
     });
     setFont(JBFont.label());

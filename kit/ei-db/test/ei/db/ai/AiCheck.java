@@ -282,7 +282,12 @@ public class AiCheck {
     if (!withImage.contains("\"content\":[{\"type\":\"text\",\"text\":\"보여?\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,AA==\"}}]"))
       throw new AssertionError(withImage);
     if (!AiChat.body(List.of(AiChat.Message.user("글")), true).contains("\"content\":\"글\"")) throw new AssertionError("글만");
-    if (!AiChat.body(List.of(AiChat.Message.user("글")), true).contains("\"enable_thinking\":true")) throw new AssertionError("깊게 생각");
+    if (!AiChat.body(List.of(AiChat.Message.user("글")), true).contains("\"enable_thinking\":true")) throw new AssertionError("생각 켬");
+    if (!AiChat.body(List.of(AiChat.Message.user("글")), "xhigh", null).contains("\"enable_thinking\":true,\"reasoning_effort\":\"xhigh\"}}")) throw new AssertionError("생각 단계");
+    if (!AiChat.body(List.of(AiChat.Message.user("글")), AiChat.OFF, null).endsWith("{\"enable_thinking\":false}}")) throw new AssertionError("생각 끔");
+    eq(AiEngine.parseEfforts("{\"chat_template_caps\":{\"reasoning_effort_levels\":[\"xhigh\",\"low\",\"high\"]},\"chat_template\":\"\"}"), List.of("low", "high", "xhigh"));
+    eq(AiEngine.parseEfforts("{\"chat_template\":\"reasoning_effort not in ('xhigh', 'high', 'low', 'off')\"}"), List.of("low", "high", "xhigh"));
+    eq(AiEngine.parseEfforts("{\"chat_template\":\"enable_thinking 'high'\"}"), List.of());
 
     // 그림 읽기 보조 파일 짝 · 모델 목록(보조 파일 제외) · 조각 합치기.
     java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("aicheck");

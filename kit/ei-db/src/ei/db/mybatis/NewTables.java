@@ -1,0 +1,86 @@
+package ei.db.mybatis;
+
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.project.Project;
+import ei.db.DbConfig;
+import ei.db.DbSessions;
+import ei.db.EiDbBundle;
+import ei.db.Meta;
+import ei.db.SchemaCache;
+import ei.db.ai.AiPrompt;
+import ei.db.front.SpecNames;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 「새로 만들기」 가 쓸 실제 테이블들: 만들 내용에 적힌 것과, 본보기 매퍼의 SQL 이 쓰는 것(같이 조인하는 테이블).
+ *
+ * @param schema  AI 에게 줄 테이블 설명. 찾은 테이블이 없으면 빈 글
+ * @param names   찾은 테이블 이름
+ * @param named   만들 내용에 적힌 테이블을 DB 에서 하나라도 찾았다
+ * @param unknown 만들 내용에 적혔지만 DB 에 없는 이름
+ * @param error   DB 를 읽지 못한 까닭. 읽었으면 null
+ */
+record NewTables(String schema, List<String> names, boolean named, List<String> unknown, String error) {
+  private static final Logger LOG = Logger.getInstance(NewTables.class);
+  private static final int TABLE_LIMIT = 8;
+  static final NewTables NONE = new NewTables("", List.of(), false, List.of(), null);
+
+  /** 작업 스레드에서 부른다. mappers 는 만들 매퍼 XML 의 글들. */
+  static NewTables read(Project project, ProgressIndicator indicator, DbConfig c, String request, List<String> mappers) {
+    if (c == null) return NONE;
+    indicator.setText(EiDbBundle.message("codeflow.new.db.reading"));
+    DbSessions sessions = DbSessions.get(project);
+    try {
+      Connection conn = sessions.connection(c);
+      String base = Meta.schemaOf(c);
+      Map<String, String> comments = new LinkedHashMap<>();
+      for (Meta.Table t : SchemaCache.tables(conn, c, base)) comments.put(t.name(), t.comment());
+      // 테이블 이름(메타 이름) → 스키마
+      Map<String, String> found = new LinkedHashMap<>();
+      for (String t : SpecNames.tables(request, comments.keySet())) found.put(t, base);
+      boolean named = !found.isEmpty();
+      for (String xml : mappers) {
+        for (MapperSqlScan.Table t : MapperSqlScan.scan(xml, MapperDoc.parse(xml)).tables()) {
+          String bare = MapperSqlScan.bare(t.name());
+          if (!MapperSqlScan.systemName(bare)) found.putIfAbsent(Meta.storedName(c, bare), t.schema() == null ? base : Meta.storedName(c, MapperSqlScan.bare(t.schema())));
+        }
+      }
+      List<AiPrompt.Table> tables = new ArrayList<>();
+      List<String> names = new ArrayList<>();
+      List<String> columns = new ArrayList<>();
+      for (Map.Entry<String, String> f : found.entrySet()) {
+        indicator.checkCanceled();
+        if (tables.size() == TABLE_LIMIT) break;
+        List<AiPrompt.Column> cols = new ArrayList<>();
+        for (Meta.Column col : SchemaCache.columns(conn, c, f.getValue(), f.getKey())) {
+          cols.add(new AiPrompt.Column(col.name().toUpperCase(Locale.ROOT), col.typeLabel(), col.pk(), col.comment()));
+          columns.add(col.name());
+        }
+        if (cols.isEmpty()) continue;
+        tables.add(new AiPrompt.Table(f.getKey().toUpperCase(Locale.ROOT), comments.get(f.getKey()), cols));
+        names.add(f.getKey().toUpperCase(Locale.ROOT));
+      }
+      return new NewTables(AiPrompt.schema(tables), names, named, SpecNames.unknown(request, comments.keySet(), columns), null);
+    }
+    catch (ProcessCanceledException e) {
+      throw e;
+    }
+    // 드라이버 문제 같은 뜻밖의 오류여도 읽은 설계서 글과 AI 고치기를 버리지 않는다.
+    catch (SQLException | RuntimeException e) {
+      LOG.info("새로 만들기: 테이블을 읽지 못했습니다: " + e.getMessage(), e);
+      return new NewTables("", List.of(), false, List.of(), String.valueOf(e.getMessage()));
+    }
+    finally {
+      sessions.endReadTransaction(c);
+    }
+  }
+}

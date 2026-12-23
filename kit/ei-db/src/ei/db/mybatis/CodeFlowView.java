@@ -73,7 +73,7 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * 아래쪽 「코드 흐름」 도구 창: 호출 흐름 · 고칠 곳 찾기(FixTab) · 바꾸면 영향 · 표에서 찾기 · 안 쓰는 것 탭.
+ * 아래쪽 「코드 흐름」 도구 창: 호출 흐름 · 고칠 곳 찾기(FixTab) · 새로 만들기(NewTab) · 바꾸면 영향 · 표에서 찾기 · 안 쓰는 것 탭.
  * 창을 열어도 아무것도 찾지 않는다. 「조회」 · 목록 고르기 · 우클릭 메뉴로만 찾고, 찾기는 뒤에서(진행 표시 · 취소 가능) 돈다.
  * 결과는 탭이 들고 있다가 다음 찾기나 창을 닫을 때 버린다. 찾는 데 걸린 시간은 idea.log 에 남긴다.
  */
@@ -102,6 +102,7 @@ public final class CodeFlowView {
       ContentManager cm = toolWindow.getContentManager();
       add(cm, new FlowTab(project), "codeflow.tab.flow");
       add(cm, new FixTab(project), "codeflow.tab.fix");
+      add(cm, new NewTab(project), "codeflow.tab.new");
       add(cm, new ImpactTab(project), "codeflow.tab.impact");
       add(cm, new TableTab(project), "codeflow.tab.table");
       add(cm, new UnusedTab(project), "codeflow.tab.unused");

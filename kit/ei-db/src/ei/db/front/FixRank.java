@@ -45,6 +45,7 @@ public final class FixRank {
   static final int ASK_SPOTS = 40;
   /** 소스까지 보내는 글자 수(모두 · 한 곳). 노트북에서 읽는 시간이 이 길이에 비례한다. */
   static final int ASK_SOURCE = 9_000;
+  static final int ASK_SOURCE_MANY = 16_000;
   static final int ASK_PIECE = 2_500;
 
   /** 고칠 내용에 흔히 나오지만 어디를 고칠지 알려 주지 않는 말. */
@@ -284,6 +285,46 @@ public final class FixRank {
 
   private static final int RELATED = 3;
 
+  /** 할 일 하나와 그것이 가리키는 필드들. */
+  public record Task(String text, List<String> fields) {}
+
+  /** 고칠 내용을 할 일마다 나누고 필드를 찾는다. 「목록에도 보이고」 처럼 앞 할 일에 이어 적은 말은 앞의 필드를 잇는다. 빈 글이면 빈 할 일 하나. */
+  public static List<Task> tasks(String request, Map<String, Set<String>> labels, Set<String> known) {
+    List<Task> out = new ArrayList<>();
+    List<String> before = List.of();
+    for (FixTasks.Task t : FixTasks.split(request)) {
+      List<String> fields = fields(t.text(), labels, known);
+      if (fields.isEmpty() && t.follows()) fields = before;
+      if (!fields.isEmpty()) before = fields;
+      out.add(new Task(t.text(), fields));
+    }
+    return out.size() > 1 ? out : List.of(new Task(request, fields(request, labels, known)));
+  }
+
+  /** 할 일마다 줄 세운 것({@link #rank})을 한 줄 목록으로: 어느 할 일에서든 앞에 나온 곳이 앞이다. */
+  public static List<Row> merge(List<List<Row>> byTask) {
+    if (byTask.size() == 1) return byTask.get(0);
+    Map<Integer, Row> rows = new LinkedHashMap<>();
+    Map<Integer, Integer> first = new LinkedHashMap<>();
+    for (List<Row> one : byTask) {
+      for (int i = 0; i < one.size(); i++) {
+        Row r = one.get(i);
+        // 앞 할 일에 맞는 곳이 없으면 그 할 일의 차례는 뜻이 없다.
+        first.merge(r.spot(), r.score() > 0 ? i : one.size() + i, Math::min);
+        rows.merge(r.spot(), r, (a, b) -> new Row(a.spot(), Math.max(a.score(), b.score()), both(a.missing(), b.missing()), both(a.present(), b.present())));
+      }
+    }
+    List<Row> out = new ArrayList<>(rows.values());
+    out.sort(Comparator.comparingInt((Row r) -> r.missing().isEmpty() ? 1 : 0).thenComparingInt(r -> first.get(r.spot())).thenComparingInt(r -> -r.score()));
+    return out;
+  }
+
+  private static List<String> both(List<String> a, List<String> b) {
+    Set<String> out = new LinkedHashSet<>(a);
+    out.addAll(b);
+    return new ArrayList<>(out);
+  }
+
   /** 문장의 낱말들(조사 · 흔한 말을 뺀 것, 소문자). */
   static List<String> words(String request) {
     Set<String> out = new LinkedHashSet<>();
@@ -446,9 +487,20 @@ public final class FixRank {
       """;
 
   /** rows 차례대로 1부터 번호를 붙여 묻는 글. 앞의 곳은 소스까지 보낸다. start 는 시작한 화면 · 버튼 이름. */
-  public static Prompt prompt(String request, String start, List<FixSpot> spots, List<Row> rows, List<String> fields) {
+  public static Prompt prompt(String request, String start, List<FixSpot> spots, List<Row> rows, List<Task> tasks) {
     StringBuilder b = new StringBuilder("[요청]\n").append(request.trim()).append("\n\n[시작한 곳]\n").append(start).append('\n');
     int n = Math.min(rows.size(), ASK_SPOTS);
+    Set<String> fields = new LinkedHashSet<>();
+    for (Task t : tasks) fields.addAll(t.fields());
+    boolean many = tasks.size() > 1;
+    if (many) {
+      b.append("\n[할 일] 하나도 빠뜨리지 않는다. 할 일마다 고칠 곳을 고르되, 같은 번호는 한 줄에 모아 쓴다.\n");
+      for (Task t : tasks) {
+        b.append("- ").append(t.text());
+        if (!t.fields().isEmpty()) b.append(" (필드 ").append(String.join(", ", t.fields())).append(')');
+        b.append('\n');
+      }
+    }
     if (!fields.isEmpty()) {
       b.append("\n[Moa 가 확인한 것]\n");
       for (String f : fields) {
@@ -463,7 +515,7 @@ public final class FixRank {
       b.append('\n');
     }
     b.append("\n[소스]\n");
-    int left = ASK_SOURCE;
+    int left = many ? ASK_SOURCE_MANY : ASK_SOURCE;
     for (int i = 0; i < n && left > 0; i++) {
       String src = spots.get(rows.get(i).spot()).source().strip();
       // 화면 파일에 이미 든 함수는 다시 보내지 않는다.

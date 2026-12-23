@@ -12,7 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** 화면 파일 편집기 우클릭 「고칠 곳 찾기」: 글자 위치의 버튼 · 함수에서 시작한다. 결과는 코드 흐름 도구 창의 「고칠 곳 찾기」 탭에 보인다. */
-public final class FixAction extends AnAction {
+public class FixAction extends AnAction {
   @Override
   public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
 
@@ -26,7 +26,15 @@ public final class FixAction extends AnAction {
     Project project = e.getProject();
     Editor editor = e.getData(CommonDataKeys.EDITOR);
     VirtualFile file = file(e);
-    if (project != null && editor != null && file != null) CodeFlowView.showFix(project, file, editor.getCaretModel().getOffset());
+    if (project != null && editor != null && file != null) open(project, file, editor.getCaretModel().getOffset());
+  }
+
+  void open(Project project, VirtualFile file, int offset) { CodeFlowView.showFix(project, file, offset); }
+
+  /** 화면 파일 편집기 우클릭 「이 화면처럼 새로 만들기」. 결과는 코드 흐름 도구 창의 「새로 만들기」 탭에 보인다. */
+  public static final class New extends FixAction {
+    @Override
+    void open(Project project, VirtualFile file, int offset) { CodeFlowView.show(project, NewTab.class, t -> t.start(file)); }
   }
 
   /** 편집기의 화면 파일. 아니면 null. */

@@ -1,7 +1,6 @@
 package ei.db.mybatis;
 
 import com.intellij.icons.AllIcons;
-import com.intellij.lang.java.JavaLanguage;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.RangeMarker;
@@ -15,15 +14,15 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.psi.PsiMethod;
-import com.intellij.psi.util.PsiModificationTracker;
+import com.intellij.ui.CollectionListModel;
+import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.ColoredTableCellRenderer;
 import com.intellij.ui.DoubleClickListener;
 import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBTextField;
+import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
@@ -35,9 +34,11 @@ import ei.db.ai.ide.AiChatWindow;
 import ei.db.ai.ide.AiIde;
 import ei.db.front.FixRank;
 import ei.db.front.FixSpot;
+import ei.db.front.FixTasks;
 import ei.db.front.FrontFlow;
-import ei.db.front.FrontSpots;
 import ei.db.front.UrlMatch;
+import ei.db.mybatis.FixFind.Link;
+import ei.db.mybatis.FixFind.Traced;
 import ei.db.gen.Ui;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -45,6 +46,7 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
@@ -55,7 +57,6 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -63,7 +64,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntConsumer;
 
 /**
@@ -73,11 +73,15 @@ import java.util.function.IntConsumer;
 final class FixTab extends JPanel implements Disposable {
   private static final String SPLIT_KEY = "ei.db.codeflow.fix.split";
   private static final float SPLIT_PROPORTION = 0.3f;
+  private static final String TASK_SPLIT_KEY = "ei.db.codeflow.fix.tasks.split";
+  private static final float TASK_SPLIT_PROPORTION = 0.4f;
   private static final String COLUMNS_KEY = "codeflow.fix";
   /** 버튼이 아니라 화면 파일 전체에서 시작했을 때 처음에 체크하는 API 수. */
   private static final int FIRST_CHECKED = 3;
   private static final int BUTTON_GAP = 8;
   private static final double MILLIS = 1000;
+  /** 대화 창의 내 질문 말풍선에 보이는 고칠 내용 길이. */
+  private static final int SHOWN_TEXT = 200;
   private static final int CHECK = 0;
   private static final int NUMBER = 1;
   private static final int PLACE = 2;
@@ -86,24 +90,23 @@ final class FixTab extends JPanel implements Disposable {
   private static final int ABOUT = 5;
   /** 번호 칸의 폭을 재는 글(머리 글의 안쪽 여백까지 들어가는 길이). */
   private static final String NUMBER_SAMPLE = "0000000";
-  private static final int[] WEIGHTS = {0, 0, 42, 9, 15, 34};
+  private static final int[] WEIGHTS = {0, 0, 37, 9, 20, 34};
   private static final int WEIGHT_UNIT = 10;
 
-  /** 왼쪽 한 줄: 화면의 호출 하나와 그 컨트롤러 후보 하나. api 가 null 이면 맞는 컨트롤러가 없다. many 는 후보 수. */
-  private record Link(FrontFlow.Call call, @Nullable CodeFlow.Api api, int many) {}
-
-  /** 화면에서 찾은 것 한 벌. places 는 API 마다 모은 서버 쪽 곳들(체크할 때 채운다). */
-  private record Traced(String start, boolean whole, List<Link> links, List<FixTrace.Place> screens,
-                        Map<Link, List<FixTrace.Place>> screensOf, Map<String, Set<String>> labels, Map<String, FixTrace.Result> places, boolean cut) {}
-
-  /** 오른쪽 목록 한 벌. */
-  private record Ranked(String request, List<FixTrace.Place> places, List<FixRank.Row> rows, List<String> fields, boolean cut) {}
+  /** 오른쪽 목록 한 벌. rows 는 모든 할 일을 합친 줄들, byTask 는 할 일마다 줄 세운 것(tasks 의 차례). */
+  private record Ranked(String request, List<FixTrace.Place> places, List<FixRank.Row> rows, List<FixRank.Task> tasks, List<List<FixRank.Row>> byTask, boolean cut) {}
 
   private final Project project;
   private final CodeFlowView.Runner finder;
+  private final FixFind find;
   private final JBLabel start = new JBLabel(" ");
   private final JBLabel time = new JBLabel(" ");
-  private final JBTextField request = new JBTextField();
+  private final RequestBox request = new RequestBox(this, EiDbBundle.message("codeflow.fix.request.hint"), () -> find(null));
+  /** 할 일이 여럿일 때 왼쪽 위에 보이는 목록. 맨 위는 전체다. */
+  private final CollectionListModel<String> tasks = new CollectionListModel<>();
+  private final JBList<String> taskList = new JBList<>(tasks);
+  private final JComponent taskPane = CodeFlowView.scroll(taskList);
+  private final OnePixelSplitter left = new OnePixelSplitter(true, TASK_SPLIT_KEY, TASK_SPLIT_PROPORTION);
   private final LinkModel links = new LinkModel();
   private final PlaceModel places = new PlaceModel();
   private final JBTable linkTable = new JBTable(links);
@@ -119,18 +122,13 @@ final class FixTab extends JPanel implements Disposable {
   private boolean linksTouched;
   private double findSeconds;
   private double aiSeconds;
-  /** 컨트롤러 URL 들과 그것을 읽을 때의 자바 수정 표시. */
-  private volatile List<CodeFlow.Api> apis = List.of();
-  private volatile long apisStamp = -1;
-
   FixTab(Project project) {
     super(new BorderLayout());
     this.project = project;
     finder = new CodeFlowView.Runner(project);
+    find = new FixFind(project);
     Disposer.register(this, finder);
 
-    request.getEmptyText().setText(EiDbBundle.message("codeflow.fix.request.hint"));
-    request.addActionListener(e -> find(null));
     JPanel buttons = new JPanel(new HorizontalLayout(JBUI.scale(BUTTON_GAP)));
     buttons.add(CodeFlowView.button(EiDbBundle.message("codeflow.fix.find"), () -> find(null)));
     for (JButton b : aiButtons) buttons.add(b);
@@ -146,6 +144,17 @@ final class FixTab extends JPanel implements Disposable {
         .addComponent(buttons)
         .getPanel()), BorderLayout.NORTH);
 
+    taskList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+    taskList.setCellRenderer(new ColoredListCellRenderer<>() {
+      @Override
+      protected void customizeCellRenderer(@NotNull JList<? extends String> list, String text, int index, boolean selected, boolean hasFocus) {
+        append(text);
+        setToolTipText(text);
+      }
+    });
+    taskList.addListSelectionListener(e -> {
+      if (!e.getValueIsAdjusting()) places.view(taskList.getSelectedIndex() - 1);
+    });
     linkTable.setTableHeader(null);
     linkTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.apis.empty"));
     placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.empty"));
@@ -163,7 +172,9 @@ final class FixTab extends JPanel implements Disposable {
 
     OnePixelSplitter split = new OnePixelSplitter(false, SPLIT_KEY, SPLIT_PROPORTION);
     split.setHonorComponentsMinimumSize(false);
-    split.setFirstComponent(CodeFlowView.scroll(linkTable));
+    left.setHonorComponentsMinimumSize(false);
+    left.setSecondComponent(CodeFlowView.scroll(linkTable));
+    split.setFirstComponent(left);
     split.setSecondComponent(CodeFlowView.scroll(placeTable));
     add(split, BorderLayout.CENTER);
   }
@@ -211,7 +222,7 @@ final class FixTab extends JPanel implements Disposable {
     linksTouched = false;
     links.set(List.of());
     find(null);
-    request.requestFocusInWindow();
+    request.focus();
   }
 
   /** 「찾기」 · Enter: 지금 소스를 다시 읽고 고칠 내용에 맞춰 줄 세운다. 사용자가 바꾼 왼쪽 체크는 그대로 둔다. then 은 다 찾은 뒤에 할 일. */
@@ -225,14 +236,15 @@ final class FixTab extends JPanel implements Disposable {
     showAiButtons();
     Set<String> keep = linksTouched ? links.checkedKeys() : null;
     traced = null;
-    places.set(null);
+    show(null);
+    String text = request.text();
     findSeconds = 0;
     aiSeconds = 0;
     showTime(false);
     linkTable.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
     placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
     long began = System.currentTimeMillis();
-    finder.start(EiDbBundle.message("codeflow.progress"), "화면에서 부르는 API", indicator -> trace(indicator, file, offset), t -> {
+    finder.start(EiDbBundle.message("codeflow.progress"), "화면에서 부르는 API", indicator -> find.trace(indicator, file, offset, FixTasks.split(text).size() > 1), t -> {
       double seconds = (System.currentTimeMillis() - began) / MILLIS;
       if (t == null) {
         links.set(List.of());
@@ -244,7 +256,7 @@ final class FixTab extends JPanel implements Disposable {
       start.setToolTipText(t.start());
       linkTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.apis.none"));
       links.set(t.links());
-      if (keep == null) links.firstChecks(t, request.getText());
+      if (keep == null) links.firstChecks(t, request.text());
       else links.check(keep);
       collect(t, seconds, then);
     }, () -> stopped("codeflow.stopped"));
@@ -255,80 +267,18 @@ final class FixTab extends JPanel implements Disposable {
     placeTable.getEmptyText().setText(EiDbBundle.message(key));
   }
 
-  private @Nullable Traced trace(ProgressIndicator indicator, VirtualFile file, int offset) {
-    indicator.setText(EiDbBundle.message("codeflow.fix.step.screen"));
-    FrontSource source = FrontSource.read(project);
-    String path = file.getPath();
-    if (source.front(path) == null) return null;
-    List<CodeFlow.Api> all = apis();
-    List<UrlMatch.Endpoint> endpoints = new ArrayList<>();
-    for (CodeFlow.Api a : all) endpoints.add(new UrlMatch.Endpoint(a.http(), a.url()));
-
-    FrontFlow flow = source.flow();
-    FrontFlow.Found found = flow.from(path, offset);
-    if (found == null) return null;
-    List<Link> out = new ArrayList<>();
-    Set<String> seen = new HashSet<>();
-    for (FrontFlow.Call c : found.calls()) {
-      FrontFlow.Match m = flow.match(c, endpoints);
-      if (m.hits().isEmpty()) {
-        if (c.sure() && !c.urls().isEmpty() && seen.add(c.http() + c.urls())) out.add(new Link(c, null, 0));
-        continue;
-      }
-      // 주소가 조건에 따라 갈리는 호출은 후보가 여럿이어도 모두 실제로 부르는 것이다.
-      int many = m.decided() ? 1 : m.hits().size();
-      for (UrlMatch.Hit h : m.hits()) {
-        CodeFlow.Api a = all.get(h.index());
-        if (seen.add(a.key())) out.add(new Link(c, a, many));
-      }
-    }
-    Map<String, Set<String>> labels = new LinkedHashMap<>();
-    Map<String, FixTrace.Place> screens = new LinkedHashMap<>();
-    List<FrontFlow.Call> calls = new ArrayList<>();
-    for (Link l : out) calls.add(l.call());
-    for (FrontSpots.Spot s : FrontSpots.of(flow, path, calls, labels)) {
-      String key = s.path() + ":" + s.offset();
-      CodeFlow.Front f = source.front(s.path());
-      if (f != null) screens.put(key, new FixTrace.Place(key, s.spot(), new OpenFileDescriptor(project, f.file(), s.offset())));
-    }
-    // 거쳐 간 함수는 체크한 API 의 것만 보인다.
-    Map<Link, List<FixTrace.Place>> of = new HashMap<>();
-    for (Link l : out) {
-      List<FixTrace.Place> mine = new ArrayList<>();
-      for (FrontFlow.Site s : l.call().trail()) {
-        FixTrace.Place p = screens.get(s.path() + ":" + s.offset());
-        if (p != null && !mine.contains(p)) mine.add(p);
-      }
-      of.put(l, mine);
-    }
-    List<FixTrace.Place> files = new ArrayList<>();
-    for (FixTrace.Place p : screens.values()) if (p.spot().kind() == FixSpot.Kind.SCREEN) files.add(p);
-    String name = found.whole() ? EiDbBundle.message("codeflow.fix.whole", found.name()) : file.getName() + " · " + found.name();
-    return new Traced(name, found.whole(), out, files, of, labels, new ConcurrentHashMap<>(), found.cut());
-  }
-
-  /** 컨트롤러 URL 들. 자바 소스가 그대로면 앞에 읽은 것을 쓴다. */
-  private List<CodeFlow.Api> apis() {
-    long now = PsiModificationTracker.getInstance(project).forLanguage(JavaLanguage.INSTANCE).getModificationCount();
-    if (apisStamp == now) return apis;
-    List<CodeFlow.Api> read = CodeFlow.read(project, () -> CodeFlow.apis(project));
-    apis = read;
-    apisStamp = now;
-    return read;
-  }
-
   /** 체크한 API 들의 서버 쪽을 모으고(앞에 모은 것은 다시 쓴다) 줄 세워 오른쪽에 보인다. before 는 화면을 읽는 데 이미 걸린 시간(초). */
   private void collect(Traced t, double before, @Nullable Runnable then) {
     List<Link> checked = links.checked();
-    String text = request.getText().trim();
-    places.set(null);
+    String text = request.text();
+    show(null);
     aiSeconds = 0;
     placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
     long began = System.currentTimeMillis();
     finder.start(EiDbBundle.message("codeflow.progress"), "고칠 곳", indicator -> rank(indicator, t, checked, text), r -> {
       findSeconds = before + (System.currentTimeMillis() - began) / MILLIS;
       placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.places.none"));
-      places.set(r);
+      show(r);
       showTime(r.cut());
       if (then != null) then.run();
     }, () -> placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.stopped")));
@@ -343,14 +293,7 @@ final class FixTab extends JPanel implements Disposable {
     for (Link l : checked) {
       if (l.api() == null) continue;
       indicator.setText(EiDbBundle.message("codeflow.fix.step.server", l.api().label()));
-      FixTrace.Result r = t.places().get(l.api().key());
-      if (r == null) {
-        r = CodeFlow.read(project, () -> {
-          PsiMethod m = l.api().method().getElement();
-          return m == null ? new FixTrace.Result(List.of(), Map.of(), false) : FixTrace.of(project, m);
-        });
-        t.places().put(l.api().key(), r);
-      }
+      FixTrace.Result r = find.server(t, l.api());
       cut |= r.cut();
       for (FixTrace.Place p : r.places()) all.merge(p.key(), p, FixTab::wider);
       for (Map.Entry<String, Set<String>> e : r.labels().entrySet()) {
@@ -367,8 +310,24 @@ final class FixTab extends JPanel implements Disposable {
       spots.add(p.spot());
       known.addAll(p.spot().fields() != null ? p.spot().fields() : FixRank.keys(p.spot().source()));
     }
-    List<String> fields = FixRank.fields(text, labels, known);
-    return new Ranked(text, list, FixRank.rank(text, spots, fields), fields, cut);
+    List<FixRank.Task> tasks = FixRank.tasks(text, labels, known);
+    List<List<FixRank.Row>> byTask = new ArrayList<>();
+    for (FixRank.Task one : tasks) byTask.add(FixRank.rank(one.text(), spots, one.fields()));
+    return new Ranked(text, list, FixRank.merge(byTask), tasks, byTask, cut);
+  }
+
+  /** 오른쪽 목록과, 할 일이 여럿이면 왼쪽 위의 할 일 목록을 보인다. null 이면 비운다. */
+  private void show(@Nullable Ranked r) {
+    places.set(r);
+    boolean many = r != null && r.tasks().size() > 1;
+    List<String> names = new ArrayList<>();
+    if (many) {
+      names.add(EiDbBundle.message("codeflow.fix.tasks.all", r.tasks().size()));
+      for (int i = 0; i < r.tasks().size(); i++) names.add((i + 1) + ". " + r.tasks().get(i).text());
+    }
+    tasks.replaceAll(names);
+    left.setFirstComponent(many ? taskPane : null);
+    if (many) taskList.setSelectedIndex(0);
   }
 
   /** 두 API 가 같이 쓰는 곳: 한쪽에서만 견주면 그쪽을, 양쪽에서 다르게 견주면 둘 다 견준다. */
@@ -408,13 +367,13 @@ final class FixTab extends JPanel implements Disposable {
     Ranked r = ready();
     if (r == null) return;
     // 고칠 내용을 바꾸고 바로 눌렀으면 그 글로 다시 줄 세운 뒤에 묻는다.
-    if (!r.request().equals(request.getText().trim())) {
+    if (!r.request().equals(request.text())) {
       find(this::pickWithAi);
       return;
     }
     List<FixSpot> spots = new ArrayList<>();
     for (FixTrace.Place p : r.places()) spots.add(p.spot());
-    FixRank.Prompt p = FixRank.prompt(r.request(), traced == null ? "" : traced.start(), spots, r.rows(), r.fields());
+    FixRank.Prompt p = FixRank.prompt(r.request(), traced == null ? "" : traced.start(), spots, r.rows(), r.tasks());
     long began = System.currentTimeMillis();
     AiIde.ask(project, EiDbBundle.message("codeflow.fix.ai.title"), p.system(), p.user(), answer -> {
       if (project.isDisposed()) return;
@@ -439,8 +398,8 @@ final class FixTab extends JPanel implements Disposable {
       Notify.warning(project, EiDbBundle.message("codeflow.fix.need.checked"));
       return;
     }
-    String text = request.getText().trim();
-    AiChatWindow.send(project, EiDbBundle.message("codeflow.fix.chat.shown", spots.size(), text), FixRank.FIX_QUESTION,
+    String text = request.text();
+    AiChatWindow.send(project, EiDbBundle.message("codeflow.fix.chat.shown", spots.size(), StringUtil.shortenTextWithEllipsis(text, SHOWN_TEXT, 0)), FixRank.FIX_QUESTION,
         FixRank.chat(text, traced == null ? "" : traced.start(), spots, whys), false);
   }
 
@@ -451,9 +410,9 @@ final class FixTab extends JPanel implements Disposable {
       Notify.warning(project, EiDbBundle.message("codeflow.fix.need.start"));
       return null;
     }
-    if (request.getText().isBlank()) {
+    if (request.text().isEmpty()) {
       Notify.warning(project, EiDbBundle.message("codeflow.fix.need.request"));
-      request.requestFocusInWindow();
+      request.focus();
       return null;
     }
     return r;
@@ -493,20 +452,28 @@ final class FixTab extends JPanel implements Disposable {
       fireTableDataChanged();
     }
 
-    /** 처음 체크: 버튼 · 함수에서 시작했으면 하나로 정해진 것 모두, 파일 전체면 고칠 내용과 가까운 FIRST_CHECKED 개. */
+    /** 처음 체크: 버튼 · 함수에서 시작했으면 그것이 부르는 것 모두, 파일 전체면 고칠 내용과 가까운 FIRST_CHECKED 개, 할 일이 여럿이면 할 일마다 가장 가까운 것도. */
     void firstChecks(Traced t, String text) {
       on.clear();
       List<Link> sure = new ArrayList<>();
       for (Link l : rows) if (l.api() != null && l.many() == 1) sure.add(l);
-      if (t.whole() && sure.size() > FIRST_CHECKED) {
+      if (t.whole() && (sure.size() > FIRST_CHECKED || !t.own().isEmpty() && !sure.isEmpty())) {
         List<FixSpot> spots = new ArrayList<>();
         for (Link l : sure) {
           StringBuilder b = new StringBuilder();
           for (FixTrace.Place p : t.screensOf().getOrDefault(l, List.of())) b.append(p.spot().name()).append(' ').append(p.spot().about()).append('\n');
           spots.add(new FixSpot(FixSpot.Kind.CONTROLLER, l.api().where(), b + " " + l.api().url(), FixSpot.Side.NONE, null, "", 0));
         }
-        List<FixRank.Row> ranked = FixRank.rank(text, spots, List.of());
-        for (int i = 0; i < FIRST_CHECKED; i++) on.add(sure.get(ranked.get(i).spot()));
+        for (Link l : sure) if (t.own().contains(l.api().key())) on.add(l);
+        List<FixTasks.Task> tasks = FixTasks.split(text);
+        for (FixTasks.Task task : tasks) {
+          FixRank.Row best = FixRank.rank(task.text(), spots, List.of()).get(0);
+          if (tasks.size() > 1 && best.score() > 0) on.add(sure.get(best.spot()));
+        }
+        if (t.own().isEmpty()) {
+          List<FixRank.Row> ranked = FixRank.rank(text, spots, List.of());
+          for (int i = 0; i < ranked.size() && on.size() < FIRST_CHECKED; i++) on.add(sure.get(ranked.get(i).spot()));
+        }
       }
       else on.addAll(sure);
       fireTableDataChanged();
@@ -564,45 +531,56 @@ final class FixTab extends JPanel implements Disposable {
     /** 보이는 차례(ranked.rows 의 자리). AI 가 고르면 고른 것이 앞으로 온다. */
     private final List<Integer> order = new ArrayList<>();
     private final Set<Integer> on = new HashSet<>();
-    private final Map<Integer, String> whys = new HashMap<>();
+    /** AI 가 고른 것(고칠 차례)과 무엇을 고칠지. */
+    private final Map<Integer, String> whys = new LinkedHashMap<>();
+    /** 고른 할 일의 자리. 전체면 -1. */
+    private int task = -1;
 
     void set(@Nullable Ranked r) {
       ranked = r;
-      order.clear();
       on.clear();
       whys.clear();
-      for (int i = 0; r != null && i < r.rows().size(); i++) {
-        order.add(i);
-        if (!r.rows().get(i).missing().isEmpty()) on.add(i);
-      }
+      for (int i = 0; r != null && i < r.rows().size(); i++) if (!r.rows().get(i).missing().isEmpty()) on.add(i);
+      view(-1);
+    }
+
+    /** 할 일 하나의 차례로(전체면 -1) 보인다. 체크는 그대로다. */
+    void view(int one) {
+      task = ranked != null && one >= 0 && one < ranked.byTask().size() ? one : -1;
+      Set<Integer> next = new LinkedHashSet<>();
+      if (task < 0) next.addAll(whys.keySet());
+      else for (FixRank.Row r : ranked.byTask().get(task)) next.add(rowOf(r.spot()));
+      for (int i = 0; ranked != null && i < ranked.rows().size(); i++) next.add(i);
+      order.clear();
+      order.addAll(next);
       fireTableDataChanged();
     }
 
+    private int rowOf(int spot) {
+      for (int i = 0; i < ranked.rows().size(); i++) if (ranked.rows().get(i).spot() == spot) return i;
+      throw new IllegalStateException("고칠 곳 " + spot);
+    }
+
     void picked(List<FixRank.Pick> picks) {
-      List<Integer> first = new ArrayList<>();
       on.clear();
       whys.clear();
       for (FixRank.Pick p : picks) {
-        int row = p.number() - 1;
-        first.add(row);
-        on.add(row);
-        whys.put(row, p.why());
+        on.add(p.number() - 1);
+        whys.put(p.number() - 1, p.why());
       }
-      List<Integer> rest = new ArrayList<>();
-      for (int i = 0; i < order.size(); i++) if (!on.contains(i)) rest.add(i);
-      order.clear();
-      order.addAll(first);
-      order.addAll(rest);
-      fireTableDataChanged();
+      view(task);
     }
 
     FixTrace.Place place(int row) { return ranked.places().get(ranked.rows().get(order.get(row)).spot()); }
 
+    /** 체크한 것 모두. 할 일 하나만 보고 있어도 전체 차례로 준다. */
     void checked(Collection<FixSpot> spots, Collection<String> why) {
-      for (int row = 0; row < order.size(); row++) {
-        if (!on.contains(order.get(row))) continue;
-        spots.add(place(row).spot());
-        why.add(whys.getOrDefault(order.get(row), ""));
+      Set<Integer> all = new LinkedHashSet<>(whys.keySet());
+      for (int i = 0; i < ranked.rows().size(); i++) all.add(i);
+      for (int i : all) {
+        if (!on.contains(i)) continue;
+        spots.add(ranked.places().get(ranked.rows().get(i).spot()).spot());
+        why.add(whys.getOrDefault(i, ""));
       }
     }
 
@@ -641,17 +619,30 @@ final class FixTab extends JPanel implements Disposable {
         case NUMBER -> row + 1;
         case PLACE -> s.name();
         case KIND -> kind(s.kind());
-        case FIELD -> field(ranked.rows().get(i));
+        case FIELD -> field(i);
         default -> whys.getOrDefault(i, "").isEmpty() ? s.about() : whys.get(i);
       };
     }
 
-    boolean missing(int row) { return !ranked.rows().get(order.get(row)).missing().isEmpty(); }
+    boolean missing(int row) { return !shown(order.get(row)).missing().isEmpty(); }
 
-    private static String field(FixRank.Row r) {
+    /** 고른 할 일에서 본 줄(전체면 합친 줄). */
+    private FixRank.Row shown(int i) {
+      FixRank.Row r = ranked.rows().get(i);
+      if (task >= 0) for (FixRank.Row one : ranked.byTask().get(task)) if (one.spot() == r.spot()) return one;
+      return r;
+    }
+
+    private String field(int i) {
+      FixRank.Row r = shown(i);
       List<String> out = new ArrayList<>();
       if (!r.missing().isEmpty()) out.add(EiDbBundle.message("codeflow.fix.missing", String.join(", ", r.missing())));
       if (!r.present().isEmpty()) out.add(EiDbBundle.message("codeflow.fix.present", String.join(", ", r.present())));
+      List<String> of = new ArrayList<>();
+      for (int t = 0; task < 0 && ranked.byTask().size() > 1 && t < ranked.byTask().size(); t++) {
+        for (FixRank.Row one : ranked.byTask().get(t)) if (one.spot() == r.spot() && !one.missing().isEmpty()) of.add(String.valueOf(t + 1));
+      }
+      if (!of.isEmpty()) out.add(EiDbBundle.message("codeflow.fix.of.tasks", String.join(", ", of)));
       return String.join(" · ", out);
     }
   }

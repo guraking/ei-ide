@@ -138,7 +138,7 @@ public class FixRankCheck {
   static void prompt() {
     List<String> f = List.of("managerEmail");
     List<FixRank.Row> rows = FixRank.rank("담당자 이메일도 저장되게", SPOTS, f);
-    FixRank.Prompt p = FixRank.prompt("담당자 이메일도 저장되게", "Order.vue · 저장", SPOTS, rows, f);
+    FixRank.Prompt p = FixRank.prompt("담당자 이메일도 저장되게", "Order.vue · 저장", SPOTS, rows, List.of(new FixRank.Task("담당자 이메일도 저장되게", f)));
     eq(p.user().contains("[요청]\n담당자 이메일도 저장되게\n"), true);
     eq(p.user().contains("필드 managerEmail: 있음 "), true);
     eq(p.user().contains("없음 1, 2번"), true);
@@ -147,7 +147,7 @@ public class FixRankCheck {
     List<FixSpot> many = new ArrayList<>();
     for (int i = 0; i < 300; i++) many.add(new FixSpot(Kind.SERVICE, "S" + i, "", Side.NONE, null, i + "x".repeat(5000), 1));
     List<FixRank.Row> r = FixRank.rank("저장", many, List.of());
-    String u = FixRank.prompt("저장", "s", many, r, List.of()).user();
+    String u = FixRank.prompt("저장", "s", many, r, List.of(new FixRank.Task("저장", List.of()))).user();
     eq(u.length() < FixRank.ASK_SOURCE + 3000, true);
     eq(FixRank.asked(r), FixRank.ASK_SPOTS);
     eq(u.contains("\n41. "), false);
