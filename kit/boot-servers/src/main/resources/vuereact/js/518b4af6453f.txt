@@ -1,0 +1,73 @@
+--- Vue AuthPage.vue
+<script setup>
+import { provide, reactive } from 'vue';
+import { authKey } from './useAuth';
+import UserBar from './UserBar.vue';
+
+const auth = reactive({ userName: '김민수', deptNm: '품질팀', logout: () => { auth.userName = ''; } });
+
+provide(authKey, auth);
+</script>
+
+<template>
+  <UserBar />
+</template>
+
+--- Vue UserBar.vue
+<script setup>
+import { useAuth } from './useAuth';
+
+const auth = useAuth();
+</script>
+
+<template>
+  <p v-if="auth.userName">{{ auth.deptNm }} {{ auth.userName }} <button @click="auth.logout()">로그아웃</button></p>
+  <p v-else>로그아웃했습니다.</p>
+</template>
+
+--- Vue useAuth.js
+import { inject } from 'vue';
+
+export const authKey = Symbol('auth');
+
+export function useAuth() {
+  const auth = inject(authKey);
+  if (!auth) throw new Error('AuthPage 안에서만 쓸 수 있습니다.');
+  return auth;
+}
+
+--- React AuthPage.jsx
+import { useState } from 'react';
+import { AuthContext } from './useAuth';
+import UserBar from './UserBar';
+
+export default function AuthPage() {
+  const [userName, setUserName] = useState('김민수');
+
+  return (
+    <AuthContext value={{ userName, deptNm: '품질팀', logout: () => setUserName('') }}>
+      <UserBar />
+    </AuthContext>
+  );
+}
+
+--- React UserBar.jsx
+import { useAuth } from './useAuth';
+
+export default function UserBar() {
+  const auth = useAuth();
+
+  if (!auth.userName) return <p>로그아웃했습니다.</p>;
+  return <p>{auth.deptNm} {auth.userName} <button onClick={auth.logout}>로그아웃</button></p>;
+}
+
+--- React useAuth.js
+import { createContext, use } from 'react';
+
+export const AuthContext = createContext(null);
+
+export function useAuth() {
+  const auth = use(AuthContext);
+  if (!auth) throw new Error('AuthPage 안에서만 쓸 수 있습니다.');
+  return auth;
+}

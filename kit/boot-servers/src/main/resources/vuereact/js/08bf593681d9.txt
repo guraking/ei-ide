@@ -1,0 +1,39 @@
+--- Vue ApprovalDates.vue
+<script setup>
+const dateTime = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+const koreanDate = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
+
+const doc = { dueDate: '2026-12-31', requestedAt: '2026-12-23T09:30:00', approvedAt: null };
+
+function format(value, formatter) {
+  return value ? formatter.format(new Date(value)) : '-';
+}
+</script>
+
+<template>
+  <p>납기일 {{ doc.dueDate }}</p>
+  <p>상신 일시 {{ format(doc.requestedAt, dateTime) }}</p>
+  <p>상신일 {{ format(doc.requestedAt, koreanDate) }}</p>
+  <p>승인 일시 {{ format(doc.approvedAt, dateTime) }}</p>
+</template>
+
+--- React ApprovalDates.jsx
+const dateTime = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+const koreanDate = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
+
+const doc = { dueDate: '2026-12-31', requestedAt: '2026-12-23T09:30:00', approvedAt: null };
+
+function format(value, formatter) {
+  return value ? formatter.format(new Date(value)) : '-';
+}
+
+export default function ApprovalDates() {
+  return (
+    <>
+      <p>납기일 {doc.dueDate}</p>
+      <p>상신 일시 {format(doc.requestedAt, dateTime)}</p>
+      <p>상신일 {format(doc.requestedAt, koreanDate)}</p>
+      <p>승인 일시 {format(doc.approvedAt, dateTime)}</p>
+    </>
+  );
+}

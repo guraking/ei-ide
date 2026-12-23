@@ -1,0 +1,66 @@
+--- Vue PartFields.vue
+<script setup>
+import { ref } from 'vue';
+import TextField from './TextField.vue';
+
+const partNo = ref('');
+const vendor = ref('');
+</script>
+
+<template>
+  <TextField v-model="partNo" label="품번" hint="예: 52910-P2000" />
+  <TextField v-model="vendor" label="협력사" hint="등록된 협력사 이름" />
+  <p>{{ partNo || '-' }} / {{ vendor || '-' }}</p>
+</template>
+
+--- Vue TextField.vue
+<script setup>
+import { useId } from 'vue';
+
+defineProps({
+  label: { type: String, required: true },
+  hint: { type: String, required: true },
+});
+const value = defineModel({ type: String, required: true });
+const id = useId();
+</script>
+
+<template>
+  <p>
+    <label :for="id">{{ label }}</label>
+    <input :id="id" v-model="value" :aria-describedby="`${id}-hint`">
+    <small :id="`${id}-hint`">{{ hint }}</small>
+  </p>
+</template>
+
+--- React PartFields.jsx
+import { useState } from 'react';
+import TextField from './TextField';
+
+export default function PartFields() {
+  const [partNo, setPartNo] = useState('');
+  const [vendor, setVendor] = useState('');
+
+  return (
+    <>
+      <TextField value={partNo} onChange={setPartNo} label="품번" hint="예: 52910-P2000" />
+      <TextField value={vendor} onChange={setVendor} label="협력사" hint="등록된 협력사 이름" />
+      <p>{partNo || '-'} / {vendor || '-'}</p>
+    </>
+  );
+}
+
+--- React TextField.jsx
+import { useId } from 'react';
+
+export default function TextField({ value, onChange, label, hint }) {
+  const id = useId();
+
+  return (
+    <p>
+      <label htmlFor={id}>{label}</label>
+      <input id={id} value={value} onChange={e => onChange(e.target.value)} aria-describedby={`${id}-hint`} />
+      <small id={`${id}-hint`}>{hint}</small>
+    </p>
+  );
+}

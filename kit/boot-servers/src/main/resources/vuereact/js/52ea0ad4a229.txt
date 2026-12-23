@@ -1,0 +1,65 @@
+--- Vue App.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+
+const channel = new BroadcastChannel('auth');
+const state = ref('login');
+
+channel.onmessage = e => {
+  if (e.data === 'logout') state.value = 'other';
+};
+onUnmounted(() => channel.close());
+
+function logout() {
+  channel.postMessage('logout');
+  state.value = 'logout';
+}
+</script>
+
+<template>
+  <template v-if="state === 'login'">
+    <h2>부품 목록</h2>
+    <button @click="logout">로그아웃</button>
+  </template>
+  <template v-else>
+    <h2>로그인</h2>
+    <p>{{ state === 'other' ? '다른 탭에서 로그아웃했습니다.' : '로그아웃했습니다.' }}</p>
+  </template>
+</template>
+
+--- React App.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function App() {
+  const channel = useRef(null);
+  const [state, setState] = useState('login');
+
+  useEffect(() => {
+    const opened = new BroadcastChannel('auth');
+    opened.onmessage = e => {
+      if (e.data === 'logout') setState('other');
+    };
+    channel.current = opened;
+    return () => opened.close();
+  }, []);
+
+  function logout() {
+    channel.current?.postMessage('logout');
+    setState('logout');
+  }
+
+  if (state === 'login') {
+    return (
+      <>
+        <h2>부품 목록</h2>
+        <button onClick={logout}>로그아웃</button>
+      </>
+    );
+  }
+  return (
+    <>
+      <h2>로그인</h2>
+      <p>{state === 'other' ? '다른 탭에서 로그아웃했습니다.' : '로그아웃했습니다.'}</p>
+    </>
+  );
+}

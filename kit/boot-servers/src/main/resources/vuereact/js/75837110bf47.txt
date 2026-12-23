@@ -1,0 +1,102 @@
+--- Vue PartPage.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, watch } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const GROUP = 5;
+const query = ref({ page: 0, size: 3 });
+const data = ref({ content: [], totalPages: 0, totalElements: 0 });
+const error = ref('');
+
+const first = computed(() => Math.floor(query.value.page / GROUP) * GROUP);
+const pages = computed(() => Array.from({ length: Math.min(GROUP, data.value.totalPages - first.value) }, (_, i) => first.value + i));
+const go = (page) => { query.value = { ...query.value, page }; };
+const changeSize = (e) => { query.value = { page: 0, size: Number(e.target.value) }; };
+
+watch(query, async params => {
+  const ctl = new AbortController();
+  onWatcherCleanup(() => ctl.abort());
+  try {
+    data.value = (await api.get('/part/page', { params, signal: ctl.signal })).data;
+    error.value = '';
+  } catch (e) {
+    if (!isCancel(e)) error.value = '조회에 실패했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <p>
+    <span>전체 {{ data.totalElements.toLocaleString('ko-KR') }}건 </span>
+    <select :value="query.size" aria-label="페이지당 건수" @change="changeSize">
+      <option :value="3">3건씩</option>
+      <option :value="5">5건씩</option>
+      <option :value="10">10건씩</option>
+    </select>
+  </p>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th></tr></thead>
+    <tbody>
+      <tr v-for="row in data.content" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.partName }}</td></tr>
+    </tbody>
+  </table>
+  <nav aria-label="페이지">
+    <button :disabled="query.page === 0" @click="go(query.page - 1)">이전</button>
+    <button v-for="n in pages" :key="n" :aria-current="n === query.page ? 'page' : undefined" @click="go(n)">{{ n + 1 }}</button>
+    <button :disabled="query.page + 1 >= data.totalPages" @click="go(query.page + 1)">다음</button>
+  </nav>
+</template>
+
+--- React PartPage.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const GROUP = 5;
+
+export default function PartPage() {
+  const [query, setQuery] = useState({ page: 0, size: 3 });
+  const [data, setData] = useState({ content: [], totalPages: 0, totalElements: 0 });
+  const [error, setError] = useState('');
+
+  const first = Math.floor(query.page / GROUP) * GROUP;
+  const pages = Array.from({ length: Math.min(GROUP, data.totalPages - first) }, (_, i) => first + i);
+  const go = (page) => setQuery({ ...query, page });
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    api.get('/part/page', { params: query, signal: ctl.signal })
+      .then(res => { setData(res.data); setError(''); })
+      .catch(e => { if (!isCancel(e)) setError('조회에 실패했습니다.'); });
+    return () => ctl.abort();
+  }, [query]);
+
+  return (
+    <>
+      <p>
+        <span>전체 {data.totalElements.toLocaleString('ko-KR')}건 </span>
+        <select value={query.size} aria-label="페이지당 건수" onChange={e => setQuery({ page: 0, size: Number(e.target.value) })}>
+          <option value={3}>3건씩</option>
+          <option value={5}>5건씩</option>
+          <option value={10}>10건씩</option>
+        </select>
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <thead><tr><th>품번</th><th>품명</th></tr></thead>
+        <tbody>
+          {data.content.map(row => <tr key={row.partNo}><td>{row.partNo}</td><td>{row.partName}</td></tr>)}
+        </tbody>
+      </table>
+      <nav aria-label="페이지">
+        <button disabled={query.page === 0} onClick={() => go(query.page - 1)}>이전</button>
+        {pages.map(n => (
+          <button key={n} aria-current={n === query.page ? 'page' : undefined} onClick={() => go(n)}>{n + 1}</button>
+        ))}
+        <button disabled={query.page + 1 >= data.totalPages} onClick={() => go(query.page + 1)}>다음</button>
+      </nav>
+    </>
+  );
+}

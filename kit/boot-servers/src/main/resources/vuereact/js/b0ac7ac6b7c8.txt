@@ -1,0 +1,28 @@
+--- Vue PriceChange.vue
+<script setup>
+import { ref } from 'vue';
+
+const unitPrice = ref(1180);
+</script>
+
+<template>
+  <p v-once>처음 단가 {{ unitPrice.toLocaleString('ko-KR') }}원</p>
+  <p>지금 단가 {{ unitPrice.toLocaleString('ko-KR') }}원</p>
+  <button @click="unitPrice += 20">20원 인상</button>
+</template>
+
+--- React PriceChange.jsx
+import { useState } from 'react';
+
+export default function PriceChange() {
+  const [unitPrice, setUnitPrice] = useState(1180);
+  const [firstPrice] = useState(unitPrice);
+
+  return (
+    <>
+      <p>처음 단가 {firstPrice.toLocaleString('ko-KR')}원</p>
+      <p>지금 단가 {unitPrice.toLocaleString('ko-KR')}원</p>
+      <button onClick={() => setUnitPrice(unitPrice + 20)}>20원 인상</button>
+    </>
+  );
+}

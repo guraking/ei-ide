@@ -1,0 +1,95 @@
+--- Vue PeriodCond.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const MAX_DAYS = 90;
+const DAY = 24 * 60 * 60 * 1000;
+
+const from = ref('2026-12-01');
+const to = ref('2026-12-23');
+const count = ref(null);
+const loading = ref(false);
+const failed = ref(false);
+
+const error = computed(() => {
+  if (!from.value || !to.value) return '시작일과 종료일을 모두 넣으세요.';
+  if (from.value > to.value) return '시작일이 종료일보다 늦습니다.';
+  if ((Date.parse(to.value) - Date.parse(from.value)) / DAY + 1 > MAX_DAYS) return `기간은 ${MAX_DAYS}일까지 조회할 수 있습니다.`;
+  return '';
+});
+
+async function search() {
+  loading.value = true;
+  failed.value = false;
+  try {
+    const params = { from: from.value, to: to.value };
+    count.value = (await api.get('/issue/list', { params })).data.length;
+  } catch {
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="search">
+    <input v-model="from" type="date" aria-label="시작일" :max="to" />
+    <span class="wave">~</span>
+    <input v-model="to" type="date" aria-label="종료일" :min="from" />
+    <button :disabled="loading || !!error" formnovalidate>조회</button>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-if="failed" class="error" role="alert">조회에 실패했습니다.</p>
+  <p v-else-if="count !== null">이슈 {{ count }}건</p>
+</template>
+
+--- React PeriodCond.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const MAX_DAYS = 90;
+const DAY = 24 * 60 * 60 * 1000;
+
+function check(from, to) {
+  if (!from || !to) return '시작일과 종료일을 모두 넣으세요.';
+  if (from > to) return '시작일이 종료일보다 늦습니다.';
+  if ((Date.parse(to) - Date.parse(from)) / DAY + 1 > MAX_DAYS) return `기간은 ${MAX_DAYS}일까지 조회할 수 있습니다.`;
+  return '';
+}
+
+export default function PeriodCond() {
+  const [from, setFrom] = useState('2026-12-01');
+  const [to, setTo] = useState('2026-12-23');
+  const [count, setCount] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const error = check(from, to);
+
+  async function search() {
+    setLoading(true);
+    setFailed(false);
+    try {
+      setCount((await api.get('/issue/list', { params: { from, to } })).data.length);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); search(); }}>
+        <input type="date" aria-label="시작일" value={from} max={to} onChange={e => setFrom(e.target.value)} />
+        <span className="wave">~</span>
+        <input type="date" aria-label="종료일" value={to} min={from} onChange={e => setTo(e.target.value)} />
+        <button disabled={loading || !!error} formNoValidate>조회</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {failed && <p className="error" role="alert">조회에 실패했습니다.</p>}
+      {!failed && count !== null && <p>이슈 {count}건</p>}
+    </>
+  );
+}

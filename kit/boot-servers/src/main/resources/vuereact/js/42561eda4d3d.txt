@@ -1,0 +1,49 @@
+--- Vue PartName.vue
+<script setup>
+import { ref } from 'vue';
+
+const vFocus = {
+  mounted(el) {
+    el.focus();
+    el.select();
+  },
+};
+
+const partName = ref('프런트 범퍼 브래킷');
+const editing = ref(false);
+
+function closeEdit(e) {
+  if (!e.isComposing) editing.value = false;
+}
+</script>
+
+<template>
+  <p v-if="!editing">{{ partName }} <button @click="editing = true">수정</button></p>
+  <p v-else><input v-model="partName" v-focus aria-label="품명" @keydown.enter="closeEdit"></p>
+</template>
+
+--- React PartName.jsx
+import { useState } from 'react';
+
+function focusOn(el) {
+  el?.focus();
+  el?.select();
+}
+
+export default function PartName() {
+  const [partName, setPartName] = useState('프런트 범퍼 브래킷');
+  const [editing, setEditing] = useState(false);
+
+  if (!editing) return <p>{partName} <button onClick={() => setEditing(true)}>수정</button></p>;
+  return (
+    <p>
+      <input
+        ref={focusOn}
+        aria-label="품명"
+        value={partName}
+        onChange={e => setPartName(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) setEditing(false); }}
+      />
+    </p>
+  );
+}

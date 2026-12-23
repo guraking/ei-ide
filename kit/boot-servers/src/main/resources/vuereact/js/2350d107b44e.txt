@@ -1,0 +1,48 @@
+--- Vue PartState.vue
+<script setup>
+import { ref } from 'vue';
+
+const page = ref(1);
+const status = ref('DRAFT');
+const rows = ref([]);
+const picked = ref(null);
+
+function load() {
+  rows.value = [{ partNo: '52910-P2000', qty: 120 }, { partNo: '86511-N9000', qty: 35 }];
+  picked.value = rows.value[0] ?? null;
+  status.value = 'APPROVED';
+}
+</script>
+
+<template>
+  <button @click="load">조회</button>
+  <button @click="page++">다음 페이지</button>
+  <p>{{ page }}페이지 · {{ status }} · {{ rows.length }}건</p>
+  <p>선택: {{ picked ? picked.partNo + ' ' + picked.qty + '개' : '없음' }}</p>
+</template>
+
+--- React PartState.jsx
+import { useState } from 'react';
+
+export default function PartState() {
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('DRAFT');
+  const [rows, setRows] = useState([]);
+  const [picked, setPicked] = useState(null);
+
+  function load() {
+    const found = [{ partNo: '52910-P2000', qty: 120 }, { partNo: '86511-N9000', qty: 35 }];
+    setRows(found);
+    setPicked(found[0] ?? null);
+    setStatus('APPROVED');
+  }
+
+  return (
+    <>
+      <button onClick={load}>조회</button>
+      <button onClick={() => setPage(page + 1)}>다음 페이지</button>
+      <p>{page}페이지 · {status} · {rows.length}건</p>
+      <p>선택: {picked ? picked.partNo + ' ' + picked.qty + '개' : '없음'}</p>
+    </>
+  );
+}

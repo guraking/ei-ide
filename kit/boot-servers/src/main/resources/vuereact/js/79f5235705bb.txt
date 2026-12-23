@@ -1,0 +1,55 @@
+--- Vue PartDetailPick.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+]);
+const selectedNo = ref('');
+const selected = computed(() => rows.value.find(r => r.partNo === selectedNo.value));
+
+function receive() {
+  rows.value = rows.value.map(r => ({ ...r, qty: r.qty + 50 }));
+}
+
+function removeSelected() {
+  rows.value = rows.value.filter(r => r.partNo !== selectedNo.value);
+}
+</script>
+
+<template>
+  <button v-for="row in rows" :key="row.partNo" @click="selectedNo = row.partNo">{{ row.partNo }}</button>
+  <p>{{ selected ? `${selected.partName} · 재고 ${selected.qty}개` : '선택한 부품이 없습니다.' }}</p>
+  <button @click="receive">50개씩 입고</button>
+  <button :disabled="!selected" @click="removeSelected">선택 삭제</button>
+</template>
+
+--- React PartDetailPick.jsx
+import { useState } from 'react';
+
+export default function PartDetailPick() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+  ]);
+  const [selectedNo, setSelectedNo] = useState('');
+  const selected = rows.find(r => r.partNo === selectedNo);
+
+  function receive() {
+    setRows(rows.map(r => ({ ...r, qty: r.qty + 50 })));
+  }
+
+  function removeSelected() {
+    setRows(rows.filter(r => r.partNo !== selectedNo));
+  }
+
+  return (
+    <>
+      {rows.map(row => <button key={row.partNo} onClick={() => setSelectedNo(row.partNo)}>{row.partNo}</button>)}
+      <p>{selected ? `${selected.partName} · 재고 ${selected.qty}개` : '선택한 부품이 없습니다.'}</p>
+      <button onClick={receive}>50개씩 입고</button>
+      <button disabled={!selected} onClick={removeSelected}>선택 삭제</button>
+    </>
+  );
+}

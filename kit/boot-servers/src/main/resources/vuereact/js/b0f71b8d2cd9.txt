@@ -1,0 +1,51 @@
+--- Vue LineCounter.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const TARGET = 50;
+const qty = ref(0);
+const speed = ref(1);
+let timer;
+
+onMounted(() => {
+  timer = setInterval(() => {
+    qty.value = Math.min(TARGET, qty.value + speed.value);
+  }, 1000);
+});
+onUnmounted(() => clearInterval(timer));
+</script>
+
+<template>
+  <label for="speed">라인 속도</label>
+  <select id="speed" v-model.number="speed">
+    <option :value="1">1개씩</option>
+    <option :value="10">10개씩</option>
+  </select>
+  <p>생산 {{ qty }} / {{ TARGET }}개</p>
+</template>
+
+--- React LineCounter.jsx
+import { useEffect, useState } from 'react';
+
+const TARGET = 50;
+
+export default function LineCounter() {
+  const [qty, setQty] = useState(0);
+  const [speed, setSpeed] = useState(1);
+
+  useEffect(() => {
+    const timer = setInterval(() => setQty(q => Math.min(TARGET, q + speed)), 1000);
+    return () => clearInterval(timer);
+  }, [speed]);
+
+  return (
+    <>
+      <label htmlFor="speed">라인 속도</label>
+      <select id="speed" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
+        <option value={1}>1개씩</option>
+        <option value={10}>10개씩</option>
+      </select>
+      <p>생산 {qty} / {TARGET}개</p>
+    </>
+  );
+}

@@ -1,0 +1,173 @@
+--- Vue CommentList.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const PATH = '/issue/IS-2026-0142/comments';
+const myEmpNo = 'E1001';
+const list = ref([]);
+const text = ref('');
+const editing = ref({ id: 0, text: '' });
+const busy = ref(false);
+const error = ref('');
+
+async function run(work) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    await work();
+  } catch {
+    error.value = '처리하지 못했습니다. 다시 시도하세요.';
+  } finally {
+    busy.value = false;
+  }
+}
+
+const add = () => run(async () => {
+  list.value.push((await api.post(PATH, { text: text.value.trim() })).data);
+  text.value = '';
+});
+const update = () => run(async () => {
+  const { data } = await api.put(`${PATH}/${editing.value.id}`, { text: editing.value.text.trim() });
+  list.value = list.value.map(c => (c.id === data.id ? data : c));
+  editing.value = { id: 0, text: '' };
+});
+function remove(id) {
+  if (!confirm('댓글을 삭제할까요?')) return;
+  run(async () => {
+    await api.delete(`${PATH}/${id}`);
+    list.value = list.value.filter(c => c.id !== id);
+  });
+}
+
+onMounted(() => run(async () => {
+  list.value = (await api.get(PATH)).data;
+}));
+</script>
+
+<template>
+  <h3>댓글 {{ list.length }}</h3>
+  <ul class="comments">
+    <li v-for="c in list" :key="c.id">
+      <b>{{ c.userName }}</b> <time>{{ c.createdAt }}</time>
+      <form v-if="editing.id === c.id" @submit.prevent="update">
+        <input v-model="editing.text" aria-label="댓글 수정" :readonly="busy">
+        <button :disabled="busy || !editing.text.trim()">저장</button>
+        <button type="button" :disabled="busy" @click="editing = { id: 0, text: '' }">취소</button>
+      </form>
+      <template v-else>
+        <span v-if="c.empNo === myEmpNo" class="mine">
+          <button :disabled="busy" @click="editing = { id: c.id, text: c.text }">수정</button>
+          <button :disabled="busy" @click="remove(c.id)">삭제</button>
+        </span>
+        <p>{{ c.text }}</p>
+      </template>
+    </li>
+  </ul>
+  <form @submit.prevent="add">
+    <textarea v-model="text" placeholder="댓글을 입력하세요" rows="2" :readonly="busy"></textarea>
+    <button :disabled="busy || !text.trim()">등록</button>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+</template>
+
+--- React CommentList.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const PATH = '/issue/IS-2026-0142/comments';
+const NONE = { id: 0, text: '' };
+const FAILED = '처리하지 못했습니다. 다시 시도하세요.';
+
+export default function CommentList({ myEmpNo = 'E1001' }) {
+  const [list, setList] = useState([]);
+  const [text, setText] = useState('');
+  const [editing, setEditing] = useState(NONE);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let ignore = false;
+    api.get(PATH)
+      .then(res => { if (!ignore) setList(res.data); })
+      .catch(() => { if (!ignore) setError(FAILED); })
+      .finally(() => { if (!ignore) setBusy(false); });
+    return () => { ignore = true; };
+  }, []);
+
+  async function run(work) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+    } catch {
+      setError(FAILED);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function add(e) {
+    e.preventDefault();
+    run(async () => {
+      const { data } = await api.post(PATH, { text: text.trim() });
+      setList(prev => [...prev, data]);
+      setText('');
+    });
+  }
+  function update(e) {
+    e.preventDefault();
+    run(async () => {
+      const { data } = await api.put(`${PATH}/${editing.id}`, { text: editing.text.trim() });
+      setList(prev => prev.map(c => (c.id === data.id ? data : c)));
+      setEditing(NONE);
+    });
+  }
+  function remove(id) {
+    if (!confirm('댓글을 삭제할까요?')) return;
+    run(async () => {
+      await api.delete(`${PATH}/${id}`);
+      setList(prev => prev.filter(c => c.id !== id));
+    });
+  }
+
+  return (
+    <>
+      <h3>댓글 {list.length}</h3>
+      <ul className="comments">
+        {list.map(c => (
+          <li key={c.id}>
+            <b>{c.userName}</b> <time>{c.createdAt}</time>
+            {editing.id === c.id ? (
+              <form onSubmit={update}>
+                <input
+                  value={editing.text} aria-label="댓글 수정" readOnly={busy}
+                  onChange={e => setEditing({ ...editing, text: e.target.value })}
+                />
+                <button disabled={busy || !editing.text.trim()}>저장</button>
+                <button type="button" disabled={busy} onClick={() => setEditing(NONE)}>취소</button>
+              </form>
+            ) : (
+              <>
+                {c.empNo === myEmpNo && (
+                  <span className="mine">
+                    <button disabled={busy} onClick={() => setEditing({ id: c.id, text: c.text })}>수정</button>
+                    <button disabled={busy} onClick={() => remove(c.id)}>삭제</button>
+                  </span>
+                )}
+                <p>{c.text}</p>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add}>
+        <textarea value={text} placeholder="댓글을 입력하세요" rows={2} readOnly={busy} onChange={e => setText(e.target.value)} />
+        <button disabled={busy || !text.trim()}>등록</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  );
+}

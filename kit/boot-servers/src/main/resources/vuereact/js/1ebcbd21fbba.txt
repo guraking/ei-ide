@@ -1,0 +1,72 @@
+--- Vue App.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const status = ref('checking');
+const userName = ref('');
+
+async function check() {
+  status.value = 'checking';
+  try {
+    userName.value = (await api.get('/me')).data.userName;
+    status.value = 'ready';
+  } catch (e) {
+    status.value = axios.isAxiosError(e) && e.response?.status === 401 ? 'login' : 'error';
+  }
+}
+onMounted(check);
+</script>
+
+<template>
+  <p v-if="status === 'checking'">로그인 확인 중…</p>
+  <p v-else-if="status === 'error'" role="alert">서버에 연결하지 못했습니다. <button @click="check">다시 시도</button></p>
+  <p v-else-if="status === 'login'">로그인이 필요합니다. <button @click="check">로그인</button></p>
+  <template v-else>
+    <h2>부품 목록</h2>
+    <p>{{ userName }}님으로 로그인되어 있습니다.</p>
+  </template>
+</template>
+
+--- React App.jsx
+import { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function App() {
+  const [status, setStatus] = useState('checking');
+  const [userName, setUserName] = useState('');
+
+  const check = useCallback(async (signal) => {
+    try {
+      const { data } = await api.get('/me', { signal });
+      setUserName(data.userName);
+      setStatus('ready');
+    } catch (e) {
+      if (signal?.aborted) return;
+      setStatus(axios.isAxiosError(e) && e.response?.status === 401 ? 'login' : 'error');
+    }
+  }, []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    check(abort.signal);
+    return () => abort.abort();
+  }, [check]);
+
+  function retry() {
+    setStatus('checking');
+    check();
+  }
+
+  if (status === 'checking') return <p>로그인 확인 중…</p>;
+  if (status === 'error') return <p role="alert">서버에 연결하지 못했습니다. <button onClick={retry}>다시 시도</button></p>;
+  if (status === 'login') return <p>로그인이 필요합니다. <button onClick={retry}>로그인</button></p>;
+  return (
+    <>
+      <h2>부품 목록</h2>
+      <p>{userName}님으로 로그인되어 있습니다.</p>
+    </>
+  );
+}

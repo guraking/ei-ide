@@ -1,0 +1,47 @@
+--- Vue UpperPartNo.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNo = ref('');
+
+function onInput(e) {
+  const input = e.target;
+  const upper = input.value.toUpperCase();
+  if (upper !== input.value) {
+    const at = input.selectionStart;
+    input.value = upper;
+    input.setSelectionRange(at, at);
+  }
+  partNo.value = upper;
+}
+</script>
+
+<template>
+  <input :value="partNo" placeholder="품번" @input="onInput" />
+  <p>받은 값: {{ partNo || '없음' }}</p>
+</template>
+
+--- React UpperPartNo.jsx
+import { useState } from 'react';
+
+export default function UpperPartNo() {
+  const [partNo, setPartNo] = useState('');
+
+  function onChange(e) {
+    const input = e.target;
+    const upper = input.value.toUpperCase();
+    if (upper !== input.value) {
+      const at = input.selectionStart;
+      input.value = upper;
+      input.setSelectionRange(at, at);
+    }
+    setPartNo(upper);
+  }
+
+  return (
+    <>
+      <input value={partNo} placeholder="품번" onChange={onChange} />
+      <p>받은 값: {partNo || '없음'}</p>
+    </>
+  );
+}

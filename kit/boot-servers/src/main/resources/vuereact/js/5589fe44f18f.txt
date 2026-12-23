@@ -1,0 +1,33 @@
+--- Vue RateInput.vue
+<script setup>
+import { ref } from 'vue';
+
+const rate = ref('10');
+</script>
+
+<template>
+  <label for="rate">할인율(%)</label>
+  <input id="rate" v-model.lazy="rate" inputmode="numeric" />
+  <p>적용된 할인율 {{ rate || '0' }}%</p>
+</template>
+
+--- React RateInput.jsx
+import { useState } from 'react';
+
+export default function RateInput() {
+  const [rate, setRate] = useState('10');
+
+  return (
+    <>
+      <label htmlFor="rate">할인율(%)</label>
+      <input
+        id="rate"
+        defaultValue={rate}
+        onBlur={e => setRate(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        inputMode="numeric"
+      />
+      <p>적용된 할인율 {rate || '0'}%</p>
+    </>
+  );
+}

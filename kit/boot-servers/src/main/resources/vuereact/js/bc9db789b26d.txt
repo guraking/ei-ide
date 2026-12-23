@@ -1,0 +1,80 @@
+--- Vue QuickPeriod.vue
+<script setup>
+import { ref } from 'vue';
+
+const format = (d) => d.toLocaleDateString('sv-SE');
+const daysAgo = (n) => {
+  const now = new Date();
+  return format(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+};
+const monthsAgo = (n) => {
+  const now = new Date();
+  const lastDay = new Date(now.getFullYear(), now.getMonth() - n + 1, 0).getDate();
+  return format(new Date(now.getFullYear(), now.getMonth() - n, Math.min(now.getDate(), lastDay)));
+};
+const monthDay = (month, day) => format(new Date(new Date().getFullYear(), new Date().getMonth() + month, day));
+
+const RANGES = [
+  { label: '오늘', of: () => ({ from: daysAgo(0), to: daysAgo(0) }) },
+  { label: '1주', of: () => ({ from: daysAgo(7), to: daysAgo(0) }) },
+  { label: '1개월', of: () => ({ from: monthsAgo(1), to: daysAgo(0) }) },
+  { label: '3개월', of: () => ({ from: monthsAgo(3), to: daysAgo(0) }) },
+  { label: '지난달', of: () => ({ from: monthDay(-1, 1), to: monthDay(0, 0) }) },
+];
+const period = ref({ from: monthsAgo(1), to: daysAgo(0) });
+const isOn = (range) => range.from === period.value.from && range.to === period.value.to;
+</script>
+
+<template>
+  <p>
+    <input v-model="period.from" type="date" aria-label="시작일" />
+    <span class="wave">~</span>
+    <input v-model="period.to" type="date" aria-label="종료일" />
+  </p>
+  <p>
+    <button v-for="r in RANGES" :key="r.label" :aria-pressed="isOn(r.of())" @click="period = r.of()">{{ r.label }}</button>
+  </p>
+  <p>조회 기간 {{ period.from || '처음' }} ~ {{ period.to || '오늘' }}</p>
+</template>
+
+--- React QuickPeriod.jsx
+import { useState } from 'react';
+
+const format = (d) => d.toLocaleDateString('sv-SE');
+const daysAgo = (n) => {
+  const now = new Date();
+  return format(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+};
+const monthsAgo = (n) => {
+  const now = new Date();
+  const lastDay = new Date(now.getFullYear(), now.getMonth() - n + 1, 0).getDate();
+  return format(new Date(now.getFullYear(), now.getMonth() - n, Math.min(now.getDate(), lastDay)));
+};
+const monthDay = (month, day) => format(new Date(new Date().getFullYear(), new Date().getMonth() + month, day));
+
+const RANGES = [
+  { label: '오늘', of: () => ({ from: daysAgo(0), to: daysAgo(0) }) },
+  { label: '1주', of: () => ({ from: daysAgo(7), to: daysAgo(0) }) },
+  { label: '1개월', of: () => ({ from: monthsAgo(1), to: daysAgo(0) }) },
+  { label: '3개월', of: () => ({ from: monthsAgo(3), to: daysAgo(0) }) },
+  { label: '지난달', of: () => ({ from: monthDay(-1, 1), to: monthDay(0, 0) }) },
+];
+
+export default function QuickPeriod() {
+  const [period, setPeriod] = useState(() => ({ from: monthsAgo(1), to: daysAgo(0) }));
+  const isOn = (range) => range.from === period.from && range.to === period.to;
+
+  return (
+    <>
+      <p>
+        <input type="date" aria-label="시작일" value={period.from} onChange={e => setPeriod({ ...period, from: e.target.value })} />
+        <span className="wave">~</span>
+        <input type="date" aria-label="종료일" value={period.to} onChange={e => setPeriod({ ...period, to: e.target.value })} />
+      </p>
+      <p>
+        {RANGES.map(r => <button key={r.label} aria-pressed={isOn(r.of())} onClick={() => setPeriod(r.of())}>{r.label}</button>)}
+      </p>
+      <p>조회 기간 {period.from || '처음'} ~ {period.to || '오늘'}</p>
+    </>
+  );
+}

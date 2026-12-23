@@ -1,0 +1,50 @@
+--- Vue ProjectForm.vue
+<script setup>
+import { ref, watch } from 'vue';
+
+const projects = { NX4: ['NX4-26MY', 'NX4-27MY'], CN7: ['CN7-26MY'] };
+const form = ref({ carType: 'NX4', project: 'NX4-26MY', memo: '' });
+
+watch(() => form.value.carType, () => {
+  form.value.project = '';
+});
+</script>
+
+<template>
+  <label for="carType">차종</label>
+  <select id="carType" v-model="form.carType">
+    <option v-for="(_, carType) in projects" :key="carType">{{ carType }}</option>
+  </select>
+  <label for="project">프로젝트</label>
+  <select id="project" v-model="form.project">
+    <option value="">선택</option>
+    <option v-for="project in projects[form.carType]" :key="project">{{ project }}</option>
+  </select>
+  <p><input v-model="form.memo" placeholder="메모"></p>
+  <p>프로젝트 {{ form.project || '미선택' }}</p>
+</template>
+
+--- React ProjectForm.jsx
+import { useState } from 'react';
+
+const projects = { NX4: ['NX4-26MY', 'NX4-27MY'], CN7: ['CN7-26MY'] };
+
+export default function ProjectForm() {
+  const [form, setForm] = useState({ carType: 'NX4', project: 'NX4-26MY', memo: '' });
+
+  return (
+    <>
+      <label htmlFor="carType">차종</label>
+      <select id="carType" value={form.carType} onChange={e => setForm({ ...form, carType: e.target.value, project: '' })}>
+        {Object.keys(projects).map(carType => <option key={carType}>{carType}</option>)}
+      </select>
+      <label htmlFor="project">프로젝트</label>
+      <select id="project" value={form.project} onChange={e => setForm({ ...form, project: e.target.value })}>
+        <option value="">선택</option>
+        {projects[form.carType].map(project => <option key={project}>{project}</option>)}
+      </select>
+      <p><input value={form.memo} onChange={e => setForm({ ...form, memo: e.target.value })} placeholder="메모" /></p>
+      <p>프로젝트 {form.project || '미선택'}</p>
+    </>
+  );
+}

@@ -1,0 +1,34 @@
+--- Vue VendorKeyword.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const VENDORS = ['가온정밀', '가람테크', '한울테크'];
+const keyword = ref('');
+const found = computed(() => VENDORS.filter(v => v.includes(keyword.value)));
+
+function onInput(e) {
+  keyword.value = e.target.value;
+}
+</script>
+
+<template>
+  <input :value="keyword" placeholder="업체명" @input="onInput" />
+  <p>{{ keyword.length }}자, {{ found.join(', ') || '없음' }}</p>
+</template>
+
+--- React VendorKeyword.jsx
+import { useState } from 'react';
+
+const VENDORS = ['가온정밀', '가람테크', '한울테크'];
+
+export default function VendorKeyword() {
+  const [keyword, setKeyword] = useState('');
+  const found = VENDORS.filter(v => v.includes(keyword));
+
+  return (
+    <>
+      <input value={keyword} placeholder="업체명" onChange={e => setKeyword(e.target.value)} />
+      <p>{keyword.length}자, {found.join(', ') || '없음'}</p>
+    </>
+  );
+}

@@ -1,0 +1,86 @@
+--- Vue CancelSearch.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const rows = ref([]);
+const message = ref('');
+const loading = ref(false);
+let ctl;
+
+async function search() {
+  ctl = new AbortController();
+  loading.value = true;
+  message.value = '';
+  try {
+    rows.value = (await api.get('/stat/defect', { signal: ctl.signal, timeout: 120000 })).data;
+  } catch (e) {
+    message.value = isCancel(e) ? '조회를 취소했습니다.' : '조회에 실패했습니다.';
+  } finally {
+    loading.value = false;
+  }
+}
+onUnmounted(() => ctl?.abort());
+</script>
+
+<template>
+  <div>
+    <button :disabled="loading" @click="search">불량 통계 조회</button>
+    <button v-if="loading" @click="ctl?.abort()">취소</button>
+  </div>
+  <p v-if="loading">조회 중입니다. 1분쯤 걸립니다.</p>
+  <p v-if="message" role="status">{{ message }}</p>
+  <table v-if="rows.length">
+    <thead><tr><th>업체</th><th>불량 수량</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.vendor"><td>{{ row.vendor }}</td><td>{{ row.defectQty }}</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React CancelSearch.jsx
+import { useEffect, useRef, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function CancelSearch() {
+  const [rows, setRows] = useState([]);
+  const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const ctl = useRef(undefined);
+
+  useEffect(() => () => ctl.current?.abort(), []);
+
+  async function search() {
+    ctl.current = new AbortController();
+    setLoading(true);
+    setMessage('');
+    try {
+      setRows((await api.get('/stat/defect', { signal: ctl.current.signal, timeout: 120000 })).data);
+    } catch (e) {
+      setMessage(isCancel(e) ? '조회를 취소했습니다.' : '조회에 실패했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <button disabled={loading} onClick={search}>불량 통계 조회</button>
+        {loading && <button onClick={() => ctl.current?.abort()}>취소</button>}
+      </div>
+      {loading && <p>조회 중입니다. 1분쯤 걸립니다.</p>}
+      {message && <p role="status">{message}</p>}
+      {rows.length > 0 && (
+        <table>
+          <thead><tr><th>업체</th><th>불량 수량</th></tr></thead>
+          <tbody>
+            {rows.map(row => <tr key={row.vendor}><td>{row.vendor}</td><td>{row.defectQty}</td></tr>)}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}

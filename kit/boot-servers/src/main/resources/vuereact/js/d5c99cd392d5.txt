@@ -1,0 +1,114 @@
+--- Vue RoleMenus.vue
+<script setup>
+import { ref } from 'vue';
+import CheckTree from './CheckTree.vue';
+
+const nodes = [
+  { id: 'M100', name: '부품 관리', children: [
+    { id: 'M110', name: '부품 조회' },
+    { id: 'M120', name: '단가 관리', children: [{ id: 'M121', name: '단가 등록' }, { id: 'M122', name: '단가 이력' }] },
+  ] },
+  { id: 'M200', name: '품질 관리', children: [{ id: 'M210', name: '이슈 조회' }] },
+];
+const checked = ref(new Set(['M121']));
+
+function change(ids, on) {
+  for (const id of ids) {
+    if (on) checked.value.add(id);
+    else checked.value.delete(id);
+  }
+}
+</script>
+
+<template>
+  <CheckTree :nodes="nodes" :checked="checked" @change="change" />
+  <p>권한 {{ checked.size }}개: {{ [...checked].sort().join(', ') || '없음' }}</p>
+</template>
+
+--- Vue CheckTree.vue
+<script>
+const leafIds = (n) => (n.children?.length ? n.children.flatMap(leafIds) : [n.id]);
+</script>
+
+<script setup>
+import { computed } from 'vue';
+
+const { nodes, checked } = defineProps({
+  nodes: { type: Array, required: true },
+  checked: { type: Set, required: true },
+});
+const emit = defineEmits(['change']);
+
+const items = computed(() => nodes.map(node => {
+  const ids = leafIds(node);
+  const cnt = ids.filter(id => checked.has(id)).length;
+  return { node, ids, all: cnt === ids.length, some: cnt > 0 && cnt < ids.length };
+}));
+</script>
+
+<template>
+  <ul class="tree">
+    <li v-for="{ node, ids, all, some } in items" :key="node.id">
+      <label><input type="checkbox" :checked="all" :indeterminate="some" @change="emit('change', ids, !all)"> {{ node.name }}</label>
+      <CheckTree v-if="node.children?.length" :nodes="node.children" :checked="checked" @change="(ids, on) => emit('change', ids, on)" />
+    </li>
+  </ul>
+</template>
+
+--- React RoleMenus.jsx
+import { useState } from 'react';
+import CheckTree from './CheckTree';
+
+const nodes = [
+  { id: 'M100', name: '부품 관리', children: [
+    { id: 'M110', name: '부품 조회' },
+    { id: 'M120', name: '단가 관리', children: [{ id: 'M121', name: '단가 등록' }, { id: 'M122', name: '단가 이력' }] },
+  ] },
+  { id: 'M200', name: '품질 관리', children: [{ id: 'M210', name: '이슈 조회' }] },
+];
+
+export default function RoleMenus() {
+  const [checked, setChecked] = useState(() => new Set(['M121']));
+
+  function change(ids, on) {
+    const next = new Set(checked);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    setChecked(next);
+  }
+
+  return (
+    <>
+      <CheckTree nodes={nodes} checked={checked} onChange={change} />
+      <p>권한 {checked.size}개: {[...checked].sort().join(', ') || '없음'}</p>
+    </>
+  );
+}
+
+--- React CheckTree.jsx
+const leafIds = (n) => (n.children?.length ? n.children.flatMap(leafIds) : [n.id]);
+
+export default function CheckTree({ nodes, checked, onChange }) {
+  return (
+    <ul className="tree">
+      {nodes.map(node => {
+        const ids = leafIds(node);
+        const cnt = ids.filter(id => checked.has(id)).length;
+        const all = cnt === ids.length;
+        return (
+          <li key={node.id}>
+            <label>
+              <input
+                type="checkbox" checked={all} onChange={() => onChange(ids, !all)}
+                ref={el => { if (el) el.indeterminate = cnt > 0 && !all; }}
+              /> {node.name}
+            </label>
+            {node.children?.length ? <CheckTree nodes={node.children} checked={checked} onChange={onChange} /> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

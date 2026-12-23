@@ -1,0 +1,67 @@
+--- Vue DuePage.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import { useDday } from './useDday';
+
+const dueDate = ref('2026-12-31');
+const issue = reactive({ issueNo: 'IS-2026-0142', dueDate: '2026-12-20' });
+
+const yearEnd = useDday('2026-12-31');
+const input = useDday(dueDate);
+const issueDue = useDday(() => issue.dueDate);
+</script>
+
+<template>
+  <p>연말 마감 {{ yearEnd }}</p>
+  <p><label>완료 예정일 <input v-model="dueDate" type="date"></label> {{ input }}</p>
+  <p>{{ issue.issueNo }} {{ issueDue }} <button @click="issue.dueDate = '2026-12-23'">오늘까지로 변경</button></p>
+</template>
+
+--- Vue useDday.js
+import { computed, toValue } from 'vue';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function useDday(dueDate) {
+  return computed(() => {
+    const value = toValue(dueDate);
+    if (!value) return '기한 없음';
+    const days = Math.round((new Date(`${value}T00:00:00`).getTime() - new Date().setHours(0, 0, 0, 0)) / DAY_MS);
+    if (days === 0) return '오늘 마감';
+    return days > 0 ? `D-${days}` : `${-days}일 지남`;
+  });
+}
+
+--- React DuePage.jsx
+import { useState } from 'react';
+import { useDday } from './useDday';
+
+export default function DuePage() {
+  const [dueDate, setDueDate] = useState('2026-12-31');
+  const [issue, setIssue] = useState({ issueNo: 'IS-2026-0142', dueDate: '2026-12-20' });
+
+  const yearEnd = useDday('2026-12-31');
+  const input = useDday(dueDate);
+  const issueDue = useDday(issue.dueDate);
+
+  return (
+    <>
+      <p>연말 마감 {yearEnd}</p>
+      <p><label>완료 예정일 <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label> {input}</p>
+      <p>{issue.issueNo} {issueDue} <button onClick={() => setIssue({ ...issue, dueDate: '2026-12-23' })}>오늘까지로 변경</button></p>
+    </>
+  );
+}
+
+--- React useDday.js
+import { useState } from 'react';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function useDday(dueDate) {
+  const [today] = useState(() => new Date().setHours(0, 0, 0, 0));
+  if (!dueDate) return '기한 없음';
+  const days = Math.round((new Date(`${dueDate}T00:00:00`).getTime() - today) / DAY_MS);
+  if (days === 0) return '오늘 마감';
+  return days > 0 ? `D-${days}` : `${-days}일 지남`;
+}

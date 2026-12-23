@@ -1,0 +1,102 @@
+--- Vue DuplicateCheck.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const partNo = ref('');
+const checked = ref(null);
+const message = ref('');
+const saving = ref(false);
+
+const result = computed(() => (checked.value?.partNo === partNo.value.trim() ? checked.value : null));
+const canSave = computed(() => result.value !== null && !result.value.exists && !saving.value);
+
+async function checkDuplicate() {
+  const no = partNo.value.trim();
+  message.value = '';
+  try {
+    const { data } = await api.get('/part/exists', { params: { partNo: no } });
+    checked.value = { partNo: no, exists: data.exists };
+  } catch {
+    message.value = '중복 확인을 하지 못했습니다. 다시 눌러 주세요.';
+  }
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.post('/part', { partNo: partNo.value.trim() });
+    message.value = '저장했습니다.';
+    checked.value = null;
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <p>
+    <label>품번 <input v-model="partNo" /></label>
+    <button :disabled="!partNo.trim()" @click="checkDuplicate">중복 확인</button>
+  </p>
+  <p v-if="result" :class="result.exists ? 'bad' : 'good'">
+    {{ result.exists ? '이미 등록된 품번입니다.' : '사용할 수 있는 품번입니다.' }}
+  </p>
+  <p v-else>중복 확인을 하세요.</p>
+  <button :disabled="!canSave" @click="save">저장</button>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React DuplicateCheck.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function DuplicateCheck() {
+  const [partNo, setPartNo] = useState('');
+  const [checked, setChecked] = useState(null);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const result = checked?.partNo === partNo.trim() ? checked : null;
+  const canSave = result !== null && !result.exists && !saving;
+
+  async function checkDuplicate() {
+    const no = partNo.trim();
+    setMessage('');
+    try {
+      const { data } = await api.get('/part/exists', { params: { partNo: no } });
+      setChecked({ partNo: no, exists: data.exists });
+    } catch {
+      setMessage('중복 확인을 하지 못했습니다. 다시 눌러 주세요.');
+    }
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api.post('/part', { partNo: partNo.trim() });
+      setMessage('저장했습니다.');
+      setChecked(null);
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <p>
+        <label>품번 <input value={partNo} onChange={e => setPartNo(e.target.value)} /></label>
+        <button disabled={!partNo.trim()} onClick={checkDuplicate}>중복 확인</button>
+      </p>
+      {result
+        ? <p className={result.exists ? 'bad' : 'good'}>{result.exists ? '이미 등록된 품번입니다.' : '사용할 수 있는 품번입니다.'}</p>
+        : <p>중복 확인을 하세요.</p>}
+      <button disabled={!canSave} onClick={save}>저장</button>
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

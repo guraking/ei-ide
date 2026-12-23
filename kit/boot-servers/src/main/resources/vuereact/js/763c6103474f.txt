@@ -1,0 +1,61 @@
+--- Vue PartSelect.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+]);
+const selectedNo = ref(null);
+const selected = computed(() => rows.value.find(r => r.partNo === selectedNo.value));
+</script>
+
+<template>
+  <table>
+    <tbody>
+      <tr
+        v-for="row in rows"
+        :key="row.partNo"
+        :class="{ on: row.partNo === selectedNo }"
+        @click="selectedNo = row.partNo === selectedNo ? null : row.partNo"
+      >
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>선택: {{ selected?.partName ?? '없음' }}</p>
+</template>
+
+--- React PartSelect.jsx
+import { useState } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+];
+
+export default function PartSelect() {
+  const [selectedNo, setSelectedNo] = useState(null);
+  const selected = rows.find(r => r.partNo === selectedNo);
+
+  return (
+    <>
+      <table>
+        <tbody>
+          {rows.map(row => (
+            <tr
+              key={row.partNo}
+              className={row.partNo === selectedNo ? 'on' : ''}
+              onClick={() => setSelectedNo(row.partNo === selectedNo ? null : row.partNo)}
+            >
+              <td>{row.partNo}</td>
+              <td>{row.partName}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>선택: {selected?.partName ?? '없음'}</p>
+    </>
+  );
+}

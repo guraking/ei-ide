@@ -1,0 +1,81 @@
+--- Vue RequestApprove.vue
+<script setup>
+import { useRequestStore } from './requestStore';
+import { useUserStore } from './userStore';
+
+const user = useUserStore();
+const request = useRequestStore();
+</script>
+
+<template>
+  <p>{{ user.userName }} · 승인 한도 {{ user.approveLimit.toLocaleString('ko-KR') }}원</p>
+  <p>요청 금액 {{ request.amount.toLocaleString('ko-KR') }}원 · {{ request.approved ? '승인 완료' : '승인 대기' }}</p>
+  <button :disabled="!request.canApprove" @click="request.approve">승인</button>
+  <button @click="user.approveLimit = 5000000">한도 500만 원 받기</button>
+</template>
+
+--- Vue requestStore.js
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import { useUserStore } from './userStore';
+
+export const useRequestStore = defineStore('request', () => {
+  const user = useUserStore();
+  const amount = ref(3200000);
+  const approved = ref(false);
+  const canApprove = computed(() => !approved.value && amount.value <= user.approveLimit);
+
+  function approve() {
+    if (canApprove.value) approved.value = true;
+  }
+
+  return { amount, approved, canApprove, approve };
+});
+
+--- Vue userStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+export const useUserStore = defineStore('user', () => {
+  const userName = ref('김민수');
+  const approveLimit = ref(1000000);
+  return { userName, approveLimit };
+});
+
+--- React RequestApprove.jsx
+import { selectCanApprove, useRequestStore } from './requestStore';
+import { useUserStore } from './userStore';
+
+export default function RequestApprove() {
+  const { userName, approveLimit } = useUserStore();
+  const { amount, approved, approve } = useRequestStore();
+  const canApprove = useRequestStore(selectCanApprove(approveLimit));
+
+  return (
+    <>
+      <p>{userName} · 승인 한도 {approveLimit.toLocaleString('ko-KR')}원</p>
+      <p>요청 금액 {amount.toLocaleString('ko-KR')}원 · {approved ? '승인 완료' : '승인 대기'}</p>
+      <button disabled={!canApprove} onClick={approve}>승인</button>
+      <button onClick={() => useUserStore.setState({ approveLimit: 5000000 })}>한도 500만 원 받기</button>
+    </>
+  );
+}
+
+--- React requestStore.js
+import { create } from 'zustand';
+import { useUserStore } from './userStore';
+
+export const selectCanApprove = (limit) => (state) => !state.approved && state.amount <= limit;
+
+export const useRequestStore = create()((set, get) => ({
+  amount: 3200000,
+  approved: false,
+  approve: () => {
+    if (selectCanApprove(useUserStore.getState().approveLimit)(get())) set({ approved: true });
+  },
+}));
+
+--- React userStore.js
+import { create } from 'zustand';
+
+export const useUserStore = create()(() => ({ userName: '김민수', approveLimit: 1000000 }));

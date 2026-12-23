@@ -1,0 +1,184 @@
+--- Vue Layout.vue
+<script setup>
+import { ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+
+const MENUS = [{ path: '/part', name: '부품 목록' }, { path: '/issue', name: '이슈 목록' }];
+const route = useRoute();
+const opened = ref(false);
+watch(() => route.path, () => { opened.value = false; });
+// RouterLink 의 active-class 는 따로 등록한 상세 주소(/part/:partNo)에서 안 켜져 주소로 견준다
+const isActive = (path) => `${route.path}/`.startsWith(`${path}/`);
+</script>
+
+<template>
+  <div class="layout">
+    <header>
+      <button class="menu-button" aria-label="메뉴" :aria-expanded="opened" @click="opened = !opened">☰</button>
+      <strong>구매 시스템</strong>
+      <RouterLink to="/login">로그아웃</RouterLink>
+    </header>
+    <aside :class="{ opened }">
+      <nav aria-label="메뉴">
+        <RouterLink v-for="menu in MENUS" :key="menu.path" :to="menu.path" :class="{ active: isActive(menu.path) }">{{ menu.name }}</RouterLink>
+      </nav>
+    </aside>
+    <main><RouterView /></main>
+  </div>
+</template>
+
+--- Vue PartList.vue
+<script setup>
+const ROWS = Array.from({ length: 20 }, (_, i) => ({ partNo: `52910-P2${String(i + 1).padStart(3, '0')}`, partName: '프런트 범퍼 브래킷', qty: 10 + i }));
+</script>
+
+<template>
+  <h2>부품 목록</h2>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="row in ROWS" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.partName }}</td><td>{{ row.qty }}</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- Vue IssueList.vue
+<template>
+  <h2>이슈 목록</h2>
+  <p>등록된 이슈가 없습니다.</p>
+</template>
+
+--- Vue LoginPage.vue
+<template>
+  <h2>로그인</h2>
+  <RouterLink to="/part">로그인하기</RouterLink>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import IssueList from './IssueList.vue';
+import Layout from './Layout.vue';
+import LoginPage from './LoginPage.vue';
+import PartList from './PartList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/login', component: LoginPage },
+    {
+      path: '/',
+      component: Layout,
+      redirect: '/part',
+      children: [
+        { path: 'part', component: PartList },
+        { path: 'issue', component: IssueList },
+      ],
+    },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React Layout.jsx
+import { useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+
+const MENUS = [{ path: '/part', name: '부품 목록' }, { path: '/issue', name: '이슈 목록' }];
+
+export default function Layout() {
+  const { pathname } = useLocation();
+  const [opened, setOpened] = useState(false);
+  // 뒤로 가기로 옮겨도 닫히게 주소가 바뀐 것을 보고 닫는다
+  const [lastPath, setLastPath] = useState(pathname);
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
+    setOpened(false);
+  }
+
+  return (
+    <div className="layout">
+      <header>
+        <button className="menu-button" aria-label="메뉴" aria-expanded={opened} onClick={() => setOpened(!opened)}>☰</button>
+        <strong>구매 시스템</strong>
+        <Link to="/login">로그아웃</Link>
+      </header>
+      <aside className={opened ? 'opened' : ''}>
+        <nav aria-label="메뉴">
+          {MENUS.map(menu => <NavLink key={menu.path} to={menu.path}>{menu.name}</NavLink>)}
+        </nav>
+      </aside>
+      <main><Outlet /></main>
+    </div>
+  );
+}
+
+--- React PartList.jsx
+const ROWS = Array.from({ length: 20 }, (_, i) => ({ partNo: `52910-P2${String(i + 1).padStart(3, '0')}`, partName: '프런트 범퍼 브래킷', qty: 10 + i }));
+
+export default function PartList() {
+  return (
+    <>
+      <h2>부품 목록</h2>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+        <tbody>
+          {ROWS.map(row => <tr key={row.partNo}><td>{row.partNo}</td><td>{row.partName}</td><td>{row.qty}</td></tr>)}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+--- React IssueList.jsx
+export default function IssueList() {
+  return (
+    <>
+      <h2>이슈 목록</h2>
+      <p>등록된 이슈가 없습니다.</p>
+    </>
+  );
+}
+
+--- React LoginPage.jsx
+import { Link } from 'react-router-dom';
+
+export default function LoginPage() {
+  return (
+    <>
+      <h2>로그인</h2>
+      <Link to="/part">로그인하기</Link>
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import IssueList from './IssueList';
+import Layout from './Layout';
+import LoginPage from './LoginPage';
+import PartList from './PartList';
+
+export default createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  {
+    path: '/',
+    element: <Layout />,
+    children: [
+      { index: true, element: <Navigate to="/part" replace /> },
+      { path: 'part', element: <PartList /> },
+      { path: 'issue', element: <IssueList /> },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

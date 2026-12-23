@@ -1,0 +1,86 @@
+--- Vue QuoteTable.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const VAT_RATE = 0.1;
+const lines = ref([
+  { partNo: '52910-P2000', qty: 120, unitPrice: 3200, discount: 0 },
+  { partNo: '86511-N9000', qty: 7, unitPrice: 48530, discount: 3 },
+  { partNo: '64101-P2100', qty: '', unitPrice: 21700, discount: 0 },
+]);
+
+const amountOf = (l) => Math.round(Number(l.qty) * Number(l.unitPrice) * (100 - Number(l.discount)) / 100);
+const supply = computed(() => lines.value.reduce((sum, l) => sum + amountOf(l), 0));
+const vat = computed(() => Math.round(supply.value * VAT_RATE));
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>수량</th><th>단가</th><th>할인(%)</th><th class="num">금액</th></tr></thead>
+    <tbody>
+      <tr v-for="l in lines" :key="l.partNo">
+        <td>{{ l.partNo }}</td>
+        <td><input v-model.number="l.qty" type="number" min="0" :aria-label="`${l.partNo} 수량`"></td>
+        <td><input v-model.number="l.unitPrice" type="number" min="0" :aria-label="`${l.partNo} 단가`"></td>
+        <td><input v-model.number="l.discount" type="number" min="0" max="100" :aria-label="`${l.partNo} 할인`"></td>
+        <td class="num">{{ amountOf(l).toLocaleString() }}</td>
+      </tr>
+    </tbody>
+    <tfoot>
+      <tr><th colspan="4">공급가액</th><td class="num">{{ supply.toLocaleString() }}</td></tr>
+      <tr><th colspan="4">부가세</th><td class="num">{{ vat.toLocaleString() }}</td></tr>
+      <tr><th colspan="4">합계</th><td class="num total">{{ (supply + vat).toLocaleString() }}</td></tr>
+    </tfoot>
+  </table>
+</template>
+
+--- React QuoteTable.jsx
+import { useState } from 'react';
+
+const VAT_RATE = 0.1;
+const amountOf = (l) => Math.round(Number(l.qty) * Number(l.unitPrice) * (100 - Number(l.discount)) / 100);
+const toNumber = (value) => (value === '' ? '' : Number(value));
+
+export default function QuoteTable() {
+  const [lines, setLines] = useState([
+    { partNo: '52910-P2000', qty: 120, unitPrice: 3200, discount: 0 },
+    { partNo: '86511-N9000', qty: 7, unitPrice: 48530, discount: 3 },
+    { partNo: '64101-P2100', qty: '', unitPrice: 21700, discount: 0 },
+  ]);
+
+  const supply = lines.reduce((sum, l) => sum + amountOf(l), 0);
+  const vat = Math.round(supply * VAT_RATE);
+
+  const edit = (partNo, part) => setLines(lines.map(l => (l.partNo === partNo ? { ...l, ...part } : l)));
+
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>수량</th><th>단가</th><th>할인(%)</th><th className="num">금액</th></tr></thead>
+      <tbody>
+        {lines.map(l => (
+          <tr key={l.partNo}>
+            <td>{l.partNo}</td>
+            <td>
+              <input type="number" min="0" value={l.qty} aria-label={`${l.partNo} 수량`}
+                onChange={e => edit(l.partNo, { qty: toNumber(e.target.value) })} />
+            </td>
+            <td>
+              <input type="number" min="0" value={l.unitPrice} aria-label={`${l.partNo} 단가`}
+                onChange={e => edit(l.partNo, { unitPrice: toNumber(e.target.value) })} />
+            </td>
+            <td>
+              <input type="number" min="0" max="100" value={l.discount} aria-label={`${l.partNo} 할인`}
+                onChange={e => edit(l.partNo, { discount: toNumber(e.target.value) })} />
+            </td>
+            <td className="num">{amountOf(l).toLocaleString()}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr><th colSpan={4}>공급가액</th><td className="num">{supply.toLocaleString()}</td></tr>
+        <tr><th colSpan={4}>부가세</th><td className="num">{vat.toLocaleString()}</td></tr>
+        <tr><th colSpan={4}>합계</th><td className="num total">{(supply + vat).toLocaleString()}</td></tr>
+      </tfoot>
+    </table>
+  );
+}

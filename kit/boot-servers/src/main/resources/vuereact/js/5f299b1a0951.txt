@@ -1,0 +1,43 @@
+--- Vue BoxQty.vue
+<script setup>
+import { ref } from 'vue';
+
+const qty = ref(0);
+
+function addOne() {
+  qty.value += 1;
+}
+
+function addBox() {
+  for (let i = 0; i < 3; i++) addOne();
+}
+</script>
+
+<template>
+  <button @click="addOne">낱개 추가</button>
+  <button @click="addBox">1박스(3개) 추가</button>
+  <p>담은 수량 {{ qty }}개</p>
+</template>
+
+--- React BoxQty.jsx
+import { useState } from 'react';
+
+export default function BoxQty() {
+  const [qty, setQty] = useState(0);
+
+  function addOne() {
+    setQty(q => q + 1);
+  }
+
+  function addBox() {
+    for (let i = 0; i < 3; i++) addOne();
+  }
+
+  return (
+    <>
+      <button onClick={addOne}>낱개 추가</button>
+      <button onClick={addBox}>1박스(3개) 추가</button>
+      <p>담은 수량 {qty}개</p>
+    </>
+  );
+}

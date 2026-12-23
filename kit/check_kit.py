@@ -79,6 +79,7 @@ def missing_steps(root):
     git_status = load("git-status/apply_git_status.py")
     exit_fast = load("exit-fast/apply_exit_fast.py")
     git_widget = load("git-widget/apply_git_widget.py")
+    editor_tabs = load("editor-tabs/apply_editor_tabs.py")
     steps = [
         ("이름 바꾸기(brand)", f'python kit\\customize.py {SRC_DIR} "{PRODUCT_NAME}" brand',
          lambda: edits_applied(src, customize.brand_edits(PRODUCT_NAME))),
@@ -93,6 +94,7 @@ def missing_steps(root):
         ("Git status 동시에", f"python kit\\git-status\\apply_git_status.py {SRC_DIR}", lambda: edits_applied(src, git_status.EDITS)),
         ("끄기 빨리", f"python kit\\exit-fast\\apply_exit_fast.py {SRC_DIR}", lambda: edits_applied(src, exit_fast.EDITS)),
         ("브랜치 단추", f"python kit\\git-widget\\apply_git_widget.py {SRC_DIR}", lambda: edits_applied(src, git_widget.EDITS)),
+        ("에디터 탭 끌기", f"python kit\\editor-tabs\\apply_editor_tabs.py {SRC_DIR}", lambda: edits_applied(src, editor_tabs.EDITS)),
         ("한국어 팩", "python kit\\ko\\apply_ko.py", lambda: any((root / KO_LIB).glob("*.jar"))),
         ("그림(아이콘 · 시작 화면)", "kit\\brand\\apply_brand.bat",
          lambda: all(same_files(KIT / "brand" / d, src / t) for d, t in BRAND_DIRS.items())),

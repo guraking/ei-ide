@@ -1,0 +1,110 @@
+--- Vue HistoryList.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import { vIntersect } from './intersect';
+
+const rows = ref([]);
+const last = ref(false);
+const failed = ref(false);
+let loading = false;
+
+async function loadMore() {
+  if (loading) return;
+  loading = true;
+  failed.value = false;
+  try {
+    const { data } = await api.get('/part/history', { params: { offset: rows.value.length } });
+    rows.value.push(...data.content);
+    last.value = data.last || data.content.length === 0;
+  } catch {
+    failed.value = true;
+  } finally {
+    loading = false;
+  }
+}
+</script>
+
+<template>
+  <div class="list">
+    <div v-for="row in rows" :key="row.id" class="row">{{ row.text }}</div>
+    <p v-if="failed">불러오지 못했습니다. <button @click="loadMore">다시 시도</button></p>
+    <p v-else-if="!last" :key="rows.length" v-intersect="loadMore">불러오는 중…</p>
+    <p v-else>마지막 이력입니다.</p>
+  </div>
+  <p>{{ rows.length }}건</p>
+</template>
+
+--- Vue intersect.js
+const observers = new WeakMap();
+
+export const vIntersect = {
+  mounted(el, { value }) {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) value();
+    });
+    observer.observe(el);
+    observers.set(el, observer);
+  },
+  unmounted(el) {
+    observers.get(el)?.disconnect();
+  },
+};
+
+--- React HistoryList.jsx
+import { useRef, useState } from 'react';
+import api from '@/api';
+import InView from './InView';
+
+export default function HistoryList() {
+  const [rows, setRows] = useState([]);
+  const [last, setLast] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const loading = useRef(false);
+
+  async function loadMore() {
+    if (loading.current) return;
+    loading.current = true;
+    setFailed(false);
+    try {
+      const { data } = await api.get('/part/history', { params: { offset: rows.length } });
+      setRows(prev => [...prev, ...data.content]);
+      setLast(data.last || data.content.length === 0);
+    } catch {
+      setFailed(true);
+    } finally {
+      loading.current = false;
+    }
+  }
+
+  return (
+    <>
+      <div className="list">
+        {rows.map(row => <div key={row.id} className="row">{row.text}</div>)}
+        {failed && <p>불러오지 못했습니다. <button onClick={loadMore}>다시 시도</button></p>}
+        {!failed && !last && <InView key={rows.length} onVisible={loadMore}>불러오는 중…</InView>}
+        {!failed && last && <p>마지막 이력입니다.</p>}
+      </div>
+      <p>{rows.length}건</p>
+    </>
+  );
+}
+
+--- React InView.jsx
+import { useEffect, useEffectEvent, useRef } from 'react';
+
+export default function InView({ onVisible, children }) {
+  const box = useRef(null);
+  const notify = useEffectEvent(onVisible);
+
+  useEffect(() => {
+    if (!box.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) notify();
+    });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+
+  return <p ref={box}>{children}</p>;
+}

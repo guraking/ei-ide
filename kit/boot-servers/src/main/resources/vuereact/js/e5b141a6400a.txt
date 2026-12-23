@@ -1,0 +1,108 @@
+--- Vue StockPage.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import LoadingBar from './LoadingBar.vue';
+
+const messages = ref({});
+
+async function load(name, url) {
+  try {
+    const { data } = await api.get(url);
+    messages.value = { ...messages.value, [name]: `${data.qty}개` };
+  } catch {
+    messages.value = { ...messages.value, [name]: '조회에 실패했습니다.' };
+  }
+}
+function loadAll() {
+  messages.value = {};
+  load('창고 재고', '/stock/warehouse');
+  load('라인 재고', '/stock/line');
+}
+</script>
+
+<template>
+  <LoadingBar />
+  <button @click="loadAll">재고 조회</button>
+  <p v-for="(text, name) in messages" :key="name">{{ name }} {{ text }}</p>
+</template>
+
+--- Vue LoadingBar.vue
+<script setup>
+import { pendingCount } from './loading';
+</script>
+
+<template>
+  <div v-if="pendingCount" class="bar" role="progressbar" aria-label="불러오는 중" />
+</template>
+
+--- Vue loading.js
+import { ref } from 'vue';
+import api from '@/api';
+
+export const pendingCount = ref(0);
+const end = () => { pendingCount.value -= 1; };
+
+api.interceptors.request.use(config => {
+  pendingCount.value += 1;
+  return config;
+});
+api.interceptors.response.use(
+  res => { end(); return res; },
+  e => { end(); return Promise.reject(e); },
+);
+
+--- React StockPage.jsx
+import { useState } from 'react';
+import api from '@/api';
+import LoadingBar from './LoadingBar';
+
+export default function StockPage() {
+  const [messages, setMessages] = useState({});
+
+  async function load(name, url) {
+    try {
+      const { data } = await api.get(url);
+      setMessages(prev => ({ ...prev, [name]: `${data.qty}개` }));
+    } catch {
+      setMessages(prev => ({ ...prev, [name]: '조회에 실패했습니다.' }));
+    }
+  }
+  function loadAll() {
+    setMessages({});
+    load('창고 재고', '/stock/warehouse');
+    load('라인 재고', '/stock/line');
+  }
+
+  return (
+    <>
+      <LoadingBar />
+      <button onClick={loadAll}>재고 조회</button>
+      {Object.entries(messages).map(([name, text]) => <p key={name}>{name} {text}</p>)}
+    </>
+  );
+}
+
+--- React LoadingBar.jsx
+import { useLoading } from './loading';
+
+export default function LoadingBar() {
+  const count = useLoading(s => s.count);
+  return count > 0 && <div className="bar" role="progressbar" aria-label="불러오는 중" />;
+}
+
+--- React loading.js
+import { create } from 'zustand';
+import api from '@/api';
+
+export const useLoading = create(() => ({ count: 0 }));
+const add = (n) => useLoading.setState(s => ({ count: s.count + n }));
+
+api.interceptors.request.use(config => {
+  add(1);
+  return config;
+});
+api.interceptors.response.use(
+  res => { add(-1); return res; },
+  e => { add(-1); return Promise.reject(e); },
+);

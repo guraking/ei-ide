@@ -1,0 +1,109 @@
+--- Vue LineStatus.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const seconds = ref(10);
+const status = ref(null);
+const error = ref('');
+
+watch(seconds, sec => {
+  const ctl = new AbortController();
+  let timer = 0;
+  async function load() {
+    if (!document.hidden) {
+      try {
+        status.value = (await api.get('/line/status', { signal: ctl.signal })).data;
+        error.value = '';
+      } catch (e) {
+        if (isCancel(e)) return;
+        error.value = '조회에 실패했습니다. 다음 차례에 다시 조회합니다.';
+      }
+    }
+    if (sec && !ctl.signal.aborted) timer = window.setTimeout(load, sec * 1000);
+  }
+  load();
+  onWatcherCleanup(() => {
+    ctl.abort();
+    clearTimeout(timer);
+  });
+}, { immediate: true });
+</script>
+
+<template>
+  <p>
+    <select v-model="seconds" aria-label="새로 고침 간격">
+      <option :value="0">자동 새로 고침 끔</option>
+      <option :value="10">10초마다</option>
+      <option :value="60">1분마다</option>
+    </select>
+    <span class="time">기준 {{ status?.baseTime ?? '-' }}</span>
+  </p>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <thead><tr><th>라인</th><th>상태</th><th>생산</th></tr></thead>
+    <tbody>
+      <tr v-for="line in status?.lines" :key="line.lineNm">
+        <td>{{ line.lineNm }}</td><td>{{ line.running ? '가동' : '정지' }}</td><td>{{ line.qty }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React LineStatus.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function LineStatus() {
+  const [seconds, setSeconds] = useState(10);
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    let timer = 0;
+    async function load() {
+      if (!document.hidden) {
+        try {
+          setStatus((await api.get('/line/status', { signal: ctl.signal })).data);
+          setError('');
+        } catch (e) {
+          if (isCancel(e)) return;
+          setError('조회에 실패했습니다. 다음 차례에 다시 조회합니다.');
+        }
+      }
+      if (seconds && !ctl.signal.aborted) timer = window.setTimeout(load, seconds * 1000);
+    }
+    load();
+    return () => {
+      ctl.abort();
+      clearTimeout(timer);
+    };
+  }, [seconds]);
+
+  return (
+    <>
+      <p>
+        <select value={seconds} onChange={e => setSeconds(Number(e.target.value))} aria-label="새로 고침 간격">
+          <option value={0}>자동 새로 고침 끔</option>
+          <option value={10}>10초마다</option>
+          <option value={60}>1분마다</option>
+        </select>
+        <span className="time">기준 {status?.baseTime ?? '-'}</span>
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <thead><tr><th>라인</th><th>상태</th><th>생산</th></tr></thead>
+        <tbody>
+          {status?.lines.map(line => (
+            <tr key={line.lineNm}>
+              <td>{line.lineNm}</td><td>{line.running ? '가동' : '정지'}</td><td>{line.qty}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

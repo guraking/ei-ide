@@ -1,0 +1,125 @@
+--- Vue ExcelPaste.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([]);
+const message = ref('');
+const saving = ref(false);
+
+function check(row, all) {
+  const errors = [];
+  if (!/^\d{5}-[A-Z0-9]{5}$/.test(row.partNo)) errors.push('품번 형식');
+  else if (all.some(r => r.line < row.line && r.partNo === row.partNo)) errors.push('품번 중복');
+  if (!/^[1-9]\d*$/.test(row.qty)) errors.push('수량은 1 이상');
+  return errors.join(', ');
+}
+
+const errors = computed(() => rows.value.map(r => check(r, rows.value)));
+const errorCount = computed(() => errors.value.filter(Boolean).length);
+
+function onPaste(e) {
+  const lines = (e.clipboardData?.getData('text') ?? '').split(/\r?\n/)
+    .map((text, i) => ({ line: i + 1, text })).filter(l => l.text.trim());
+  const data = lines[0]?.text.startsWith('품번') ? lines.slice(1) : lines;
+  rows.value = data.map(({ line, text }) => {
+    const [partNo = '', qty = ''] = text.split('\t');
+    return { line, partNo: partNo.trim(), qty: qty.trim().replaceAll(',', '') };
+  });
+  message.value = data.length ? '' : '붙여 넣은 데이터가 없습니다.';
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.post('/order/bulk', rows.value.map(r => ({ partNo: r.partNo, qty: Number(r.qty) })));
+    message.value = `${rows.value.length}건 저장했습니다.`;
+    rows.value = [];
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <textarea rows="2" placeholder="엑셀에서 복사해 여기에 붙여 넣으세요" :disabled="saving" @paste.prevent="onPaste" />
+  <table v-if="rows.length">
+    <thead><tr><th>줄</th><th>품번</th><th>수량</th><th>검사 결과</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.line" :class="{ bad: errors[i] }">
+        <td>{{ r.line }}</td><td>{{ r.partNo }}</td><td>{{ r.qty }}</td><td>{{ errors[i] || '정상' }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>전체 {{ rows.length }}건, 에러 {{ errorCount }}건</p>
+  <p><button :disabled="!rows.length || errorCount > 0 || saving" @click="save">저장</button></p>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React ExcelPaste.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+function check(row, all) {
+  const errors = [];
+  if (!/^\d{5}-[A-Z0-9]{5}$/.test(row.partNo)) errors.push('품번 형식');
+  else if (all.some(r => r.line < row.line && r.partNo === row.partNo)) errors.push('품번 중복');
+  if (!/^[1-9]\d*$/.test(row.qty)) errors.push('수량은 1 이상');
+  return errors.join(', ');
+}
+
+export default function ExcelPaste() {
+  const [rows, setRows] = useState([]);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const errors = rows.map(r => check(r, rows));
+  const errorCount = errors.filter(Boolean).length;
+
+  function onPaste(e) {
+    e.preventDefault();
+    const lines = e.clipboardData.getData('text').split(/\r?\n/)
+      .map((text, i) => ({ line: i + 1, text })).filter(l => l.text.trim());
+    const data = lines[0]?.text.startsWith('품번') ? lines.slice(1) : lines;
+    setRows(data.map(({ line, text }) => {
+      const [partNo = '', qty = ''] = text.split('\t');
+      return { line, partNo: partNo.trim(), qty: qty.trim().replaceAll(',', '') };
+    }));
+    setMessage(data.length ? '' : '붙여 넣은 데이터가 없습니다.');
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api.post('/order/bulk', rows.map(r => ({ partNo: r.partNo, qty: Number(r.qty) })));
+      setMessage(`${rows.length}건 저장했습니다.`);
+      setRows([]);
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <textarea rows={2} placeholder="엑셀에서 복사해 여기에 붙여 넣으세요" disabled={saving} onPaste={onPaste} />
+      {rows.length > 0 && (
+        <table>
+          <thead><tr><th>줄</th><th>품번</th><th>수량</th><th>검사 결과</th></tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.line} className={errors[i] ? 'bad' : ''}>
+                <td>{r.line}</td><td>{r.partNo}</td><td>{r.qty}</td><td>{errors[i] || '정상'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p>전체 {rows.length}건, 에러 {errorCount}건</p>
+      <p><button disabled={!rows.length || errorCount > 0 || saving} onClick={save}>저장</button></p>
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

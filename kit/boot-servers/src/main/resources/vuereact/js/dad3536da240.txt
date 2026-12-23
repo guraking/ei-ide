@@ -1,0 +1,70 @@
+--- Vue PartFilter.vue
+<script setup>
+import { computed, ref } from 'vue';
+import { useDebounce } from './useDebounce';
+
+const parts = ['프런트 범퍼 브래킷', '프런트 범퍼 커버', '대시 패널', '도어 힌지'];
+const keyword = ref('');
+const debounced = useDebounce(keyword, 300);
+const shown = computed(() => parts.filter(name => name.includes(debounced.value.trim())));
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="품명">
+  <p>{{ keyword === debounced ? `${shown.length}건` : '입력 중…' }}</p>
+  <ul>
+    <li v-for="name in shown" :key="name">{{ name }}</li>
+  </ul>
+</template>
+
+--- Vue useDebounce.js
+import { onScopeDispose, readonly, ref, watch } from 'vue';
+
+export function useDebounce(source, ms) {
+  const debounced = ref(source.value);
+  let timer;
+
+  watch(source, value => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { debounced.value = value; }, ms);
+  });
+  onScopeDispose(() => clearTimeout(timer));
+
+  return readonly(debounced);
+}
+
+--- React PartFilter.jsx
+import { useState } from 'react';
+import { useDebounce } from './useDebounce';
+
+const parts = ['프런트 범퍼 브래킷', '프런트 범퍼 커버', '대시 패널', '도어 힌지'];
+
+export default function PartFilter() {
+  const [keyword, setKeyword] = useState('');
+  const debounced = useDebounce(keyword, 300);
+  const shown = parts.filter(name => name.includes(debounced.trim()));
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="품명" />
+      <p>{keyword === debounced ? `${shown.length}건` : '입력 중…'}</p>
+      <ul>
+        {shown.map(name => <li key={name}>{name}</li>)}
+      </ul>
+    </>
+  );
+}
+
+--- React useDebounce.js
+import { useEffect, useState } from 'react';
+
+export function useDebounce(value, ms) {
+  const [debounced, setDebounced] = useState(value);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+
+  return debounced;
+}

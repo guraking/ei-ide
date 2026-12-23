@@ -1,0 +1,55 @@
+--- Vue PriceSort.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partName: '프런트 범퍼 커버', unitPrice: 48200 },
+  { partName: '헤드램프 하우징', unitPrice: null },
+  { partName: '프런트 범퍼 브래킷', unitPrice: 1180 },
+]);
+const order = ref('none');
+
+const sorted = computed(() => {
+  if (order.value === 'none') return rows.value;
+  return [...rows.value].sort((a, b) => order.value === 'name'
+    ? a.partName.localeCompare(b.partName, 'ko')
+    : (a.unitPrice ?? Number.MAX_VALUE) - (b.unitPrice ?? Number.MAX_VALUE));
+});
+</script>
+
+<template>
+  <button @click="order = 'none'">등록순</button>
+  <button @click="order = 'name'">품명순</button>
+  <button @click="order = 'price'">단가순</button>
+  <ul>
+    <li v-for="row in sorted" :key="row.partName">{{ row.partName }} {{ row.unitPrice?.toLocaleString('ko-KR') ?? '단가 없음' }}</li>
+  </ul>
+</template>
+
+--- React PriceSort.jsx
+import { useState } from 'react';
+
+const rows = [
+  { partName: '프런트 범퍼 커버', unitPrice: 48200 },
+  { partName: '헤드램프 하우징', unitPrice: null },
+  { partName: '프런트 범퍼 브래킷', unitPrice: 1180 },
+];
+
+export default function PriceSort() {
+  const [order, setOrder] = useState('none');
+
+  const sorted = order === 'none' ? rows : [...rows].sort((a, b) => order === 'name'
+    ? a.partName.localeCompare(b.partName, 'ko')
+    : (a.unitPrice ?? Number.MAX_VALUE) - (b.unitPrice ?? Number.MAX_VALUE));
+
+  return (
+    <>
+      <button onClick={() => setOrder('none')}>등록순</button>
+      <button onClick={() => setOrder('name')}>품명순</button>
+      <button onClick={() => setOrder('price')}>단가순</button>
+      <ul>
+        {sorted.map(row => <li key={row.partName}>{row.partName} {row.unitPrice?.toLocaleString('ko-KR') ?? '단가 없음'}</li>)}
+      </ul>
+    </>
+  );
+}

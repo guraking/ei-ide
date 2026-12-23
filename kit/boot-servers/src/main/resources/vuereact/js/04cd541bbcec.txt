@@ -1,0 +1,136 @@
+--- Vue PartValidateGrid.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([
+  { id: 1, partNo: '52910-P2000', qty: 120 },
+  { id: 2, partNo: '52910-P2000', qty: 40 },
+  { id: 3, partNo: '', qty: 0 },
+]);
+const submitted = ref(false);
+const message = ref('');
+const saving = ref(false);
+
+function errorsOf(row) {
+  const errors = {};
+  const partNo = row.partNo.trim();
+  if (!partNo) errors.partNo = '품번을 입력하세요.';
+  else if (rows.value.some(r => r.id !== row.id && r.partNo.trim() === partNo)) errors.partNo = '같은 품번이 있습니다.';
+  if (row.qty === '') errors.qty = '수량을 입력하세요.';
+  else if (row.qty < 1) errors.qty = '1 이상이어야 합니다.';
+  return errors;
+}
+const lines = computed(() => rows.value.map(row => ({ row, errors: errorsOf(row) })));
+const errorCount = computed(() => lines.value.filter(l => l.errors.partNo || l.errors.qty).length);
+
+async function save() {
+  submitted.value = true;
+  message.value = '';
+  if (errorCount.value) return;
+  saving.value = true;
+  try {
+    await api.post('/part/save', rows.value.map(({ partNo, qty }) => ({ partNo: partNo.trim(), qty })));
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <button :disabled="saving" @click="save">저장</button>
+  <span v-if="submitted && errorCount" class="error" role="alert">{{ errorCount }}개 줄을 고치세요.</span>
+  <table>
+    <thead><tr><th class="no">순번</th><th>품번</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="({ row, errors }, i) in lines" :key="row.id">
+        <td>{{ i + 1 }}</td>
+        <td>
+          <input v-model="row.partNo" :aria-label="`${i + 1}행 품번`" :aria-invalid="submitted && !!errors.partNo">
+          <div v-if="submitted && errors.partNo" class="error">{{ errors.partNo }}</div>
+        </td>
+        <td>
+          <input v-model.number="row.qty" type="number" :aria-label="`${i + 1}행 수량`" :aria-invalid="submitted && !!errors.qty">
+          <div v-if="submitted && errors.qty" class="error">{{ errors.qty }}</div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartValidateGrid.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+function errorsOf(row, rows) {
+  const errors = {};
+  const partNo = row.partNo.trim();
+  if (!partNo) errors.partNo = '품번을 입력하세요.';
+  else if (rows.some(r => r.id !== row.id && r.partNo.trim() === partNo)) errors.partNo = '같은 품번이 있습니다.';
+  if (row.qty === '') errors.qty = '수량을 입력하세요.';
+  else if (row.qty < 1) errors.qty = '1 이상이어야 합니다.';
+  return errors;
+}
+
+export default function PartValidateGrid() {
+  const [rows, setRows] = useState([
+    { id: 1, partNo: '52910-P2000', qty: 120 },
+    { id: 2, partNo: '52910-P2000', qty: 40 },
+    { id: 3, partNo: '', qty: 0 },
+  ]);
+  const [submitted, setSubmitted] = useState(false);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const lines = rows.map(row => ({ row, errors: errorsOf(row, rows) }));
+  const errorCount = lines.filter(l => l.errors.partNo || l.errors.qty).length;
+
+  const edit = (id, part) => setRows(rows.map(r => (r.id === id ? { ...r, ...part } : r)));
+
+  async function save() {
+    setSubmitted(true);
+    setMessage('');
+    if (errorCount) return;
+    setSaving(true);
+    try {
+      await api.post('/part/save', rows.map(({ partNo, qty }) => ({ partNo: partNo.trim(), qty })));
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <button disabled={saving} onClick={save}>저장</button>
+      {submitted && errorCount > 0 && <span className="error" role="alert">{errorCount}개 줄을 고치세요.</span>}
+      <table>
+        <thead><tr><th className="no">순번</th><th>품번</th><th>수량</th></tr></thead>
+        <tbody>
+          {lines.map(({ row, errors }, i) => (
+            <tr key={row.id}>
+              <td>{i + 1}</td>
+              <td>
+                <input value={row.partNo} aria-label={`${i + 1}행 품번`} aria-invalid={submitted && !!errors.partNo}
+                  onChange={e => edit(row.id, { partNo: e.target.value })} />
+                {submitted && errors.partNo && <div className="error">{errors.partNo}</div>}
+              </td>
+              <td>
+                <input type="number" value={row.qty} aria-label={`${i + 1}행 수량`} aria-invalid={submitted && !!errors.qty}
+                  onChange={e => edit(row.id, { qty: e.target.value === '' ? '' : Number(e.target.value) })} />
+                {submitted && errors.qty && <div className="error">{errors.qty}</div>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

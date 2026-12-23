@@ -1,0 +1,61 @@
+--- Vue PartDetail.vue
+<template>
+  <h2>부품 {{ $route.params.partNo || '목록' }}</h2>
+  <p>현재 주소 {{ $route.fullPath }}</p>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartDetail from './PartDetail.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', redirect: '/part' },
+    { path: '/part/:partNo?', component: PartDetail },
+    // path 만 돌려주면 쿼리는 그대로 따라간다
+    { path: '/old/partView/:partNo', redirect: to => ({ path: `/part/${encodeURIComponent(String(to.params.partNo))}` }) },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React PartDetail.jsx
+import { useLocation, useParams } from 'react-router-dom';
+
+export default function PartDetail() {
+  const { partNo } = useParams();
+  const location = useLocation();
+
+  return (
+    <>
+      <h2>부품 {partNo ?? '목록'}</h2>
+      <p>현재 주소 {location.pathname + location.search}</p>
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter, redirect } from 'react-router-dom';
+import PartDetail from './PartDetail';
+
+export default createBrowserRouter([
+  { path: '/', loader: () => redirect('/part') },
+  { path: '/part/:partNo?', element: <PartDetail /> },
+  {
+    path: '/old/partView/:partNo',
+    loader: ({ params, request }) => redirect(`/part/${encodeURIComponent(params.partNo ?? '')}${new URL(request.url).search}`),
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

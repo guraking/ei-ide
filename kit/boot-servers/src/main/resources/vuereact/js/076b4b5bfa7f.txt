@@ -1,0 +1,153 @@
+--- Vue SideMenu.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+import MenuTree from './MenuTree.vue';
+import { toTree } from './menuData';
+
+const menus = ref(null);
+const error = ref('');
+
+async function load() {
+  error.value = '';
+  try {
+    menus.value = toTree((await api.get('/menu/list')).data);
+  } catch {
+    error.value = '메뉴를 받지 못했습니다.';
+  }
+}
+onMounted(load);
+</script>
+
+<template>
+  <nav aria-label="메뉴">
+    <p v-if="error" role="alert">{{ error }} <button @click="load">다시 시도</button></p>
+    <p v-else-if="!menus">메뉴를 받는 중…</p>
+    <p v-else-if="!menus.length">볼 수 있는 메뉴가 없습니다.</p>
+    <MenuTree v-else :menus="menus" />
+  </nav>
+</template>
+
+--- Vue MenuTree.vue
+<script setup>
+import { useRoute } from 'vue-router';
+import { contains } from './menuData';
+
+defineProps({
+  menus: { type: Array, required: true },
+});
+const route = useRoute();
+</script>
+
+<template>
+  <ul>
+    <li v-for="menu in menus" :key="menu.menuId">
+      <details v-if="menu.children.length" :open="contains(menu, route.path)">
+        <summary>{{ menu.menuNm }}</summary>
+        <MenuTree :menus="menu.children" />
+      </details>
+      <RouterLink v-else :to="menu.path ?? '/'" :class="{ active: contains(menu, route.path) }">{{ menu.menuNm }}</RouterLink>
+    </li>
+  </ul>
+</template>
+
+--- Vue menuData.js
+export function toTree(list) {
+  const nodes = new Map(list.map(menu => [menu.menuId, { ...menu, children: [] }]));
+  const roots = [];
+  for (const node of [...nodes.values()].sort((a, b) => a.sortNo - b.sortNo)) {
+    const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
+    (parent?.children ?? roots).push(node);
+  }
+  return roots.filter(isUsable);
+}
+
+function isUsable(node) {
+  node.children = node.children.filter(isUsable);
+  return node.path !== null || node.children.length > 0;
+}
+
+export function contains(menu, path) {
+  // /order/PO-0001 같은 상세 화면도 그 메뉴로 본다
+  return (menu.path !== null && `${path}/`.startsWith(`${menu.path}/`)) || menu.children.some(child => contains(child, path));
+}
+
+--- React SideMenu.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+import MenuTree from './MenuTree';
+import { toTree } from './menuData';
+
+export default function SideMenu() {
+  const [menus, setMenus] = useState(null);
+  const [error, setError] = useState('');
+  const [tryNo, setTryNo] = useState(1);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    api.get('/menu/list', { signal: abort.signal })
+      .then(res => setMenus(toTree(res.data)))
+      .catch(() => {
+        if (!abort.signal.aborted) setError('메뉴를 받지 못했습니다.');
+      });
+    return () => abort.abort();
+  }, [tryNo]);
+
+  function retry() {
+    setError('');
+    setTryNo(n => n + 1);
+  }
+
+  return (
+    <nav aria-label="메뉴">
+      {error ? <p role="alert">{error} <button onClick={retry}>다시 시도</button></p>
+        : !menus ? <p>메뉴를 받는 중…</p>
+        : !menus.length ? <p>볼 수 있는 메뉴가 없습니다.</p>
+        : <MenuTree menus={menus} />}
+    </nav>
+  );
+}
+
+--- React MenuTree.jsx
+import { NavLink, useLocation } from 'react-router-dom';
+import { contains } from './menuData';
+
+export default function MenuTree({ menus }) {
+  const { pathname } = useLocation();
+
+  return (
+    <ul>
+      {menus.map(menu => (
+        <li key={menu.menuId}>
+          {menu.children.length > 0 ? (
+            <details open={contains(menu, pathname)}>
+              <summary>{menu.menuNm}</summary>
+              <MenuTree menus={menu.children} />
+            </details>
+          ) : <NavLink to={menu.path ?? '/'}>{menu.menuNm}</NavLink>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+--- React menuData.js
+export function toTree(list) {
+  const nodes = new Map(list.map(menu => [menu.menuId, { ...menu, children: [] }]));
+  const roots = [];
+  for (const node of [...nodes.values()].sort((a, b) => a.sortNo - b.sortNo)) {
+    const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
+    (parent?.children ?? roots).push(node);
+  }
+  return roots.filter(isUsable);
+}
+
+function isUsable(node) {
+  node.children = node.children.filter(isUsable);
+  return node.path !== null || node.children.length > 0;
+}
+
+export function contains(menu, path) {
+  // /order/PO-0001 같은 상세 화면도 그 메뉴로 본다
+  return (menu.path !== null && `${path}/`.startsWith(`${menu.path}/`)) || menu.children.some(child => contains(child, path));
+}

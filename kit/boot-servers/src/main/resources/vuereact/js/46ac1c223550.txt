@@ -1,0 +1,43 @@
+--- Vue PartPage.vue
+<script setup>
+import QtyText from './QtyText.vue';
+</script>
+
+<template>
+  <QtyText :qty="1200" label="재고" unit="박스" />
+  <QtyText :qty="35" />
+  <QtyText :qty="null" />
+  <QtyText label="입고" />
+</template>
+
+--- Vue QtyText.vue
+<script setup>
+const { qty, label = '수량', unit = '개' } = defineProps({
+  qty: [Number, null],
+  label: String,
+  unit: String,
+});
+</script>
+
+<template>
+  <p>{{ label }}: {{ qty == null ? '미입력' : qty.toLocaleString('ko-KR') + unit }}</p>
+</template>
+
+--- React PartPage.jsx
+import QtyText from './QtyText';
+
+export default function PartPage() {
+  return (
+    <>
+      <QtyText qty={1200} label="재고" unit="박스" />
+      <QtyText qty={35} />
+      <QtyText qty={null} />
+      <QtyText label="입고" />
+    </>
+  );
+}
+
+--- React QtyText.jsx
+export default function QtyText({ qty, label = '수량', unit = '개' }) {
+  return <p>{label}: {qty == null ? '미입력' : qty.toLocaleString('ko-KR') + unit}</p>;
+}

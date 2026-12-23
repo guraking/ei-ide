@@ -1,0 +1,29 @@
+--- Vue LockField.vue
+<script setup>
+import { ref } from 'vue';
+
+const lockBy = ref('readonly');
+const vendor = ref('가온정밀');
+</script>
+
+<template>
+  <label>업체 <input v-model="vendor" :[lockBy]="true" /></label>
+  <button @click="lockBy = lockBy === 'readonly' ? 'disabled' : 'readonly'">잠금 방식 바꾸기</button>
+  <p>{{ lockBy === 'readonly' ? '제출 값에 들어감' : '제출 값에서 빠짐' }}</p>
+</template>
+
+--- React LockField.jsx
+import { useState } from 'react';
+
+export default function LockField() {
+  const [lockBy, setLockBy] = useState('readOnly');
+  const [vendor, setVendor] = useState('가온정밀');
+
+  return (
+    <>
+      <label>업체 <input value={vendor} onChange={e => setVendor(e.target.value)} {...{ [lockBy]: true }} /></label>
+      <button onClick={() => setLockBy(lockBy === 'readOnly' ? 'disabled' : 'readOnly')}>잠금 방식 바꾸기</button>
+      <p>{lockBy === 'readOnly' ? '제출 값에 들어감' : '제출 값에서 빠짐'}</p>
+    </>
+  );
+}

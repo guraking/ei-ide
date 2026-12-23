@@ -1,19 +1,28 @@
 package ei.db.ai;
 
 import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
 
 /**
  * 규칙 파일: AI 에게 매번 질문 앞에 같이 보내는 회사 · 프로젝트 규칙.
- * 공통은 ~/.moa-ai/규칙.md, 프로젝트는 <프로젝트 폴더>/.moa-ai/규칙.md(있을 때만). 틀 그대로(제목 · 빈 「- 」 줄뿐)면 보내지 않는다.
+ * 공통은 ~/.moa-ai/규칙.md, 프로젝트는 <프로젝트 폴더>/.moa-ai/규칙.md(있을 때만). 둘 다 다른 파일을 골라 쓸 수 있다.
+ * 틀 그대로(제목 · 빈 「- 」 줄뿐)면 보내지 않는다.
  */
 public final class AiRules {
   private AiRules() {}
 
   public static final String FILE = "규칙.md";
   public static final String DIR = ".moa-ai";
+  /** 고른 규칙 파일 자리(~/.moa-ai 안). 키는 common 또는 프로젝트 폴더, 값은 파일 경로. */
+  private static final String CHOICES = "rules-files.properties";
+  private static final String COMMON_KEY = "common";
   /** 규칙 파일 하나에서 보내는 글 길이(글자). 길면 엔진 글 칸을 먹으므로 자른다. */
   public static final int LIMIT = 6_000;
 
@@ -37,53 +46,136 @@ public final class AiRules {
     -
     """;
 
+  /** 지금 쓰는 공통 규칙 파일(고른 것, 없으면 기본 자리). */
   public static Path common() {
+    return chosen(COMMON_KEY, defaultCommon());
+  }
+
+  /** 지금 쓰는 프로젝트 규칙 파일(고른 것, 없으면 기본 자리). */
+  public static Path project(Path root) {
+    return chosen(key(root), defaultProject(root));
+  }
+
+  /** 공통 규칙 파일을 file 로 정한다. null 이면 기본 자리로. */
+  public static void chooseCommon(Path file) throws IOException {
+    choose(COMMON_KEY, defaultCommon(), file);
+  }
+
+  /** 이 프로젝트 규칙 파일을 file 로 정한다. null 이면 기본 자리로. */
+  public static void chooseProject(Path root, Path file) throws IOException {
+    choose(key(root), defaultProject(root), file);
+  }
+
+  /** 사용자가 골라 둔 파일인가(기본 자리가 아님). */
+  public static boolean isChosen(Path file) {
+    try {
+      return choices().containsValue(file.toString());
+    }
+    catch (IOException | IllegalArgumentException e) {
+      return false;
+    }
+  }
+
+  private static Path defaultCommon() {
     return AiEngine.stateDir().resolve(FILE);
   }
 
-  public static Path project(Path root) {
+  private static Path defaultProject(Path root) {
     return root.resolve(DIR).resolve(FILE);
   }
 
-  /** 파일이 없으면 틀을 써 두고 그 경로를 돌려준다. */
+  private static String key(Path root) {
+    return root.toAbsolutePath().normalize().toString();
+  }
+
+  private static Path chosen(String key, Path standard) {
+    try {
+      String saved = choices().getProperty(key);
+      return saved == null ? standard : Path.of(saved);
+    }
+    catch (IOException | IllegalArgumentException e) {
+      return standard;
+    }
+  }
+
+  private static void choose(String key, Path standard, Path file) throws IOException {
+    Properties all = choices();
+    if (file == null || file.equals(standard)) all.remove(key);
+    else all.setProperty(key, file.toString());
+    Files.createDirectories(AiEngine.stateDir());
+    try (Writer w = Files.newBufferedWriter(AiEngine.stateDir().resolve(CHOICES), StandardCharsets.UTF_8)) {
+      all.store(w, null);
+    }
+  }
+
+  private static Properties choices() throws IOException {
+    Properties p = new Properties();
+    Path f = AiEngine.stateDir().resolve(CHOICES);
+    if (Files.exists(f)) {
+      try (Reader r = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
+        p.load(r);
+      }
+    }
+    return p;
+  }
+
+  /** 기본 자리에 파일이 없으면 틀을 써 두고 그 경로를 돌려준다. 고른 파일이 없어졌으면 만들지 않고 오류. */
   public static Path ensure(Path file) throws IOException {
     if (!Files.exists(file)) {
+      if (isChosen(file)) throw new IOException("고른 규칙 파일이 없습니다: " + file);
       Files.createDirectories(file.getParent());
       Files.writeString(file, TEMPLATE, StandardCharsets.UTF_8);
     }
     return file;
   }
 
-  /** 시스템 글에 붙일 규칙. 보낼 줄이 없으면 빈 글. projectRoot 는 없어도 된다(null). */
-  public static String text(Path projectRoot) {
+  /** 질문마다 보낼 규칙(text)과, 못 읽었거나 잘린 파일을 알리는 글(notices). */
+  public record Loaded(String text, List<String> notices) {}
+
+  /** 시스템 글에 붙일 규칙. 보낼 줄이 없으면 text 가 빈 글. projectRoot 는 없어도 된다(null). */
+  public static Loaded load(Path projectRoot) {
+    List<String> notices = new ArrayList<>();
+    Path common = common();
     StringBuilder b = new StringBuilder();
-    String common = useful(readQuietly(common()));
-    if (!common.isEmpty()) b.append("[회사 공통 규칙]\n").append(common);
-    if (projectRoot != null) {
-      String own = useful(readQuietly(project(projectRoot)));
+    String shared = section(common, notices);
+    if (!shared.isEmpty()) b.append("[회사 공통 규칙]\n").append(shared);
+    Path project = projectRoot == null ? null : project(projectRoot);
+    // 공통과 같은 파일을 골랐으면 한 번만 보낸다.
+    if (project != null && !project.equals(common)) {
+      String own = section(project, notices);
       if (!own.isEmpty()) b.append(b.isEmpty() ? "" : "\n").append("[이 프로젝트 규칙]\n").append(own);
     }
-    return b.toString();
+    return new Loaded(b.toString(), notices);
   }
 
-  /** # 줄 · 빈 줄 · 「-」 만 있는 줄을 빼고 LIMIT 까지. */
-  static String useful(String text) {
+  /** 규칙 파일 하나에서 보낼 줄. 고른 적 없는 기본 자리에 파일이 없는 것은 알리지 않는다. */
+  private static String section(Path file, List<String> notices) {
+    if (!Files.exists(file) && !isChosen(file)) return "";
+    String text;
+    try {
+      text = AiSource.read(file);
+    }
+    catch (IOException e) {
+      notices.add("규칙 파일을 읽지 못해 빼고 묻습니다: " + file);
+      return "";
+    }
+    String all = useful(text, Integer.MAX_VALUE);
+    String sent = useful(text, LIMIT);
+    if (sent.length() < all.length()) {
+      notices.add(String.format("규칙 파일이 길어 앞 %,d자만 보냅니다(전체 %,d자): %s", sent.length(), all.length(), file));
+    }
+    return sent;
+  }
+
+  /** # 줄 · 빈 줄 · 「-」 만 있는 줄을 빼고 limit 글자까지. */
+  static String useful(String text, int limit) {
     StringBuilder b = new StringBuilder();
     for (String line : text.split("\r?\n")) {
       String t = line.strip();
       if (t.isEmpty() || t.startsWith("#") || t.equals("-")) continue;
-      if (b.length() + t.length() + 1 > LIMIT) break;
+      if (b.length() + t.length() + 1 > limit) break;
       b.append(t).append('\n');
     }
     return b.toString();
-  }
-
-  private static String readQuietly(Path file) {
-    try {
-      return Files.exists(file) ? AiSource.read(file) : "";
-    }
-    catch (IOException e) {
-      return "";
-    }
   }
 }

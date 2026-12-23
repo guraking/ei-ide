@@ -1,0 +1,63 @@
+--- Vue ThemeSetting.vue
+<script setup>
+import { ref, watchEffect } from 'vue';
+
+const THEMES = { system: '시스템', light: '밝게', dark: '어둡게' };
+const KEY = 'theme';
+
+const saved = localStorage.getItem(KEY);
+const theme = ref(saved === 'light' || saved === 'dark' ? saved : 'system');
+
+watchEffect(() => {
+  localStorage.setItem(KEY, theme.value);
+  document.documentElement.style.colorScheme = theme.value === 'system' ? 'light dark' : theme.value;
+});
+</script>
+
+<template>
+  <div class="page">
+    <fieldset>
+      <legend>화면 색</legend>
+      <label v-for="(name, key) in THEMES" :key="key"><input v-model="theme" type="radio" name="theme" :value="key"> {{ name }}</label>
+    </fieldset>
+    <div class="card">
+      <b>52910-P2000</b>
+      <p>프런트 범퍼 브래킷 · 가온정밀</p>
+    </div>
+  </div>
+</template>
+
+--- React ThemeSetting.jsx
+import { useEffect, useState } from 'react';
+
+const THEMES = { system: '시스템', light: '밝게', dark: '어둡게' };
+const KEY = 'theme';
+
+function savedTheme() {
+  const saved = localStorage.getItem(KEY);
+  return saved === 'light' || saved === 'dark' ? saved : 'system';
+}
+
+export default function ThemeSetting() {
+  const [theme, setTheme] = useState(savedTheme);
+
+  useEffect(() => {
+    localStorage.setItem(KEY, theme);
+    document.documentElement.style.colorScheme = theme === 'system' ? 'light dark' : theme;
+  }, [theme]);
+
+  return (
+    <div className="page">
+      <fieldset>
+        <legend>화면 색</legend>
+        {Object.keys(THEMES).map(key => (
+          <label key={key}><input type="radio" name="theme" checked={theme === key} onChange={() => setTheme(key)} /> {THEMES[key]}</label>
+        ))}
+      </fieldset>
+      <div className="card">
+        <b>52910-P2000</b>
+        <p>프런트 범퍼 브래킷 · 가온정밀</p>
+      </div>
+    </div>
+  );
+}

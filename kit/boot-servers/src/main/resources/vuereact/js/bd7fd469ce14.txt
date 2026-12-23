@@ -1,0 +1,74 @@
+--- Vue SumTable.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120, unitPrice: 3500 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 85, unitPrice: 42000 },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', qty: 64, unitPrice: null },
+]);
+const won = (n) => n.toLocaleString('ko-KR');
+
+const totalQty = computed(() => rows.value.reduce((sum, r) => sum + r.qty, 0));
+const totalAmount = computed(() => rows.value.reduce((sum, r) => sum + r.qty * (r.unitPrice ?? 0), 0));
+const noPrice = computed(() => rows.value.filter(r => r.unitPrice === null).length);
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품명</th><th>수량</th><th>단가</th><th>금액</th><th>삭제</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partName }}</td>
+        <td>{{ won(row.qty) }}</td>
+        <td>{{ row.unitPrice === null ? '미정' : won(row.unitPrice) }}</td>
+        <td>{{ row.unitPrice === null ? '-' : won(row.qty * row.unitPrice) }}</td>
+        <td><button :aria-label="`${row.partName} 삭제`" @click="rows = rows.filter(r => r !== row)">×</button></td>
+      </tr>
+    </tbody>
+    <tfoot>
+      <tr><th>합계 {{ rows.length }}건</th><td>{{ won(totalQty) }}</td><td></td><td>{{ won(totalAmount) }}</td><td></td></tr>
+    </tfoot>
+  </table>
+  <p v-if="noPrice">단가 미정 {{ noPrice }}건은 금액 합계에서 뺐습니다.</p>
+</template>
+
+--- React SumTable.jsx
+import { useState } from 'react';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120, unitPrice: 3500 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 85, unitPrice: 42000 },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', qty: 64, unitPrice: null },
+];
+const won = (n) => n.toLocaleString('ko-KR');
+
+export default function SumTable() {
+  const [rows, setRows] = useState(PARTS);
+  const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
+  const totalAmount = rows.reduce((sum, r) => sum + r.qty * (r.unitPrice ?? 0), 0);
+  const noPrice = rows.filter(r => r.unitPrice === null).length;
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>품명</th><th>수량</th><th>단가</th><th>금액</th><th>삭제</th></tr></thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.partNo}>
+              <td>{row.partName}</td>
+              <td>{won(row.qty)}</td>
+              <td>{row.unitPrice === null ? '미정' : won(row.unitPrice)}</td>
+              <td>{row.unitPrice === null ? '-' : won(row.qty * row.unitPrice)}</td>
+              <td><button aria-label={`${row.partName} 삭제`} onClick={() => setRows(rows.filter(r => r !== row))}>×</button></td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr><th>합계 {rows.length}건</th><td>{won(totalQty)}</td><td></td><td>{won(totalAmount)}</td><td></td></tr>
+        </tfoot>
+      </table>
+      {noPrice > 0 && <p>단가 미정 {noPrice}건은 금액 합계에서 뺐습니다.</p>}
+    </>
+  );
+}

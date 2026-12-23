@@ -1,0 +1,57 @@
+--- Vue VendorGroup.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', vendor: '가온정밀', qty: 120 },
+  { partNo: '86511-N9000', vendor: '한울테크', qty: 60 },
+  { partNo: '52911-P2000', vendor: '가온정밀', qty: 80 },
+  { partNo: '92101-R5000', vendor: null, qty: 30 },
+]);
+
+const groups = computed(() => {
+  const map = new Map();
+  for (const row of rows.value) {
+    const vendor = row.vendor || '업체 미정';
+    map.set(vendor, [...(map.get(vendor) ?? []), row]);
+  }
+  return [...map].map(([vendor, list]) => ({ vendor, list, total: list.reduce((sum, r) => sum + r.qty, 0) }));
+});
+</script>
+
+<template>
+  <section v-for="g in groups" :key="g.vendor">
+    <b>{{ g.vendor }} (합계 {{ g.total }}개)</b>
+    <ul>
+      <li v-for="row in g.list" :key="row.partNo">{{ row.partNo }} {{ row.qty }}개</li>
+    </ul>
+  </section>
+</template>
+
+--- React VendorGroup.jsx
+const ORDERS = [
+  { partNo: '52910-P2000', vendor: '가온정밀', qty: 120 },
+  { partNo: '86511-N9000', vendor: '한울테크', qty: 60 },
+  { partNo: '52911-P2000', vendor: '가온정밀', qty: 80 },
+  { partNo: '92101-R5000', vendor: null, qty: 30 },
+];
+
+function groupByVendor(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    const vendor = row.vendor || '업체 미정';
+    map.set(vendor, [...(map.get(vendor) ?? []), row]);
+  }
+  return [...map].map(([vendor, list]) => ({ vendor, list, total: list.reduce((sum, r) => sum + r.qty, 0) }));
+}
+
+export default function VendorGroup() {
+  return groupByVendor(ORDERS).map(g => (
+    <section key={g.vendor}>
+      <b>{g.vendor} (합계 {g.total}개)</b>
+      <ul>
+        {g.list.map(row => <li key={row.partNo}>{row.partNo} {row.qty}개</li>)}
+      </ul>
+    </section>
+  ));
+}

@@ -1,0 +1,40 @@
+--- Vue ScrollTop.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+
+const SHOW_AFTER = 60;
+const issues = Array.from({ length: 12 }, (_, i) => `IS-2026-${String(i + 1).padStart(4, '0')}`);
+const box = useTemplateRef('box');
+const scrolled = ref(false);
+
+function onScroll() {
+  scrolled.value = (box.value?.scrollTop ?? 0) > SHOW_AFTER;
+}
+</script>
+
+<template>
+  <ul ref="box" class="box" @scroll="onScroll">
+    <li v-for="issueNo in issues" :key="issueNo">{{ issueNo }}</li>
+  </ul>
+  <button v-if="scrolled" @click="box?.scrollTo({ top: 0 })">맨 위로</button>
+</template>
+
+--- React ScrollTop.jsx
+import { useRef, useState } from 'react';
+
+const SHOW_AFTER = 60;
+const issues = Array.from({ length: 12 }, (_, i) => `IS-2026-${String(i + 1).padStart(4, '0')}`);
+
+export default function ScrollTop() {
+  const box = useRef(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  return (
+    <>
+      <ul ref={box} className="box" onScroll={e => setScrolled(e.currentTarget.scrollTop > SHOW_AFTER)}>
+        {issues.map(issueNo => <li key={issueNo}>{issueNo}</li>)}
+      </ul>
+      {scrolled && <button onClick={() => box.current?.scrollTo({ top: 0 })}>맨 위로</button>}
+    </>
+  );
+}

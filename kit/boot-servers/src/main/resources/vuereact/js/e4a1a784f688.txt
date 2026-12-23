@@ -1,0 +1,91 @@
+--- Vue App.vue
+<template>
+  <nav>
+    <RouterLink to="/part">부품</RouterLink>
+    <RouterLink to="/issue">이슈</RouterLink>
+    <RouterLink to="/about">안내</RouterLink>
+  </nav>
+  <RouterView />
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import Page from './Page.vue';
+
+const SITE = '구매 시스템';
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/part', component: Page, meta: { title: '부품 목록' } },
+    { path: '/issue', component: Page, meta: { title: '이슈 목록' } },
+    { path: '/about', component: Page },
+  ],
+});
+
+router.afterEach((to, _from, failure) => {
+  if (!failure) document.title = to.meta.title ? `${to.meta.title} | ${SITE}` : SITE;
+});
+
+export default router;
+
+--- Vue Page.vue
+<template>
+  <p>{{ $route.meta.title ?? '제목 없는 화면' }}</p>
+</template>
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { useEffect } from 'react';
+import { Link, Outlet, useMatches } from 'react-router-dom';
+
+const SITE = '구매 시스템';
+
+export default function App() {
+  const handle = useMatches().at(-1)?.handle;
+  const title = handle?.title;
+
+  useEffect(() => {
+    document.title = title ? `${title} | ${SITE}` : SITE;
+  }, [title]);
+
+  return (
+    <>
+      <nav>
+        <Link to="/part">부품</Link>
+        <Link to="/issue">이슈</Link>
+        <Link to="/about">안내</Link>
+      </nav>
+      <p>{title ?? '제목 없는 화면'}</p>
+      <Outlet />
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [
+      { path: '/part', element: null, handle: { title: '부품 목록' } },
+      { path: '/issue', element: null, handle: { title: '이슈 목록' } },
+      { path: '/about', element: null },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

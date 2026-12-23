@@ -1,0 +1,78 @@
+--- Vue PartShiftCheck.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+  { partNo: '86350-R0100', partName: '라디에이터 그릴' },
+  { partNo: '92101-P2010', partName: '헤드램프 왼쪽' },
+];
+const checked = ref([]);
+let anchor = 0;
+
+function onClick(e, index) {
+  const from = e.shiftKey ? anchor : index;
+  const range = rows.slice(Math.min(from, index), Math.max(from, index) + 1).map(r => r.partNo);
+  const others = checked.value.filter(no => !range.includes(no));
+  checked.value = e.target.checked ? [...others, ...range] : others;
+  anchor = index;
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th class="check">선택</th><th>품번</th><th>품명</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.partNo" :class="{ on: checked.includes(r.partNo) }">
+        <td><input type="checkbox" :checked="checked.includes(r.partNo)" :aria-label="r.partNo" @click="onClick($event, i)"></td>
+        <td>{{ r.partNo }}</td>
+        <td>{{ r.partName }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>{{ checked.length }}건 선택</p>
+</template>
+
+--- React PartShiftCheck.jsx
+import { useRef, useState } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+  { partNo: '86350-R0100', partName: '라디에이터 그릴' },
+  { partNo: '92101-P2010', partName: '헤드램프 왼쪽' },
+];
+
+export default function PartShiftCheck() {
+  const [checked, setChecked] = useState([]);
+  const anchor = useRef(0);
+
+  function onChange(e, index) {
+    const from = e.nativeEvent.shiftKey ? anchor.current : index;
+    const range = rows.slice(Math.min(from, index), Math.max(from, index) + 1).map(r => r.partNo);
+    const others = checked.filter(no => !range.includes(no));
+    setChecked(e.target.checked ? [...others, ...range] : others);
+    anchor.current = index;
+  }
+
+  return (
+    <>
+      <table>
+        <thead><tr><th className="check">선택</th><th>품번</th><th>품명</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.partNo} className={checked.includes(r.partNo) ? 'on' : ''}>
+              <td><input type="checkbox" checked={checked.includes(r.partNo)} aria-label={r.partNo} onChange={e => onChange(e, i)} /></td>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>{checked.length}건 선택</p>
+    </>
+  );
+}

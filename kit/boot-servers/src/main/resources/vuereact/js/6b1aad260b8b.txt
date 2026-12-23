@@ -1,0 +1,93 @@
+--- Vue FindInList.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷 (LH)' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버' },
+]);
+const word = ref('');
+const key = computed(() => word.value.trim());
+
+const found = computed(() => {
+  const low = key.value.toLowerCase();
+  return rows.value.filter(r => `${r.partNo}\n${r.partName}`.toLowerCase().includes(low));
+});
+
+function pieces(text) {
+  if (!key.value) return [{ at: 0, text, hit: false }];
+  const pattern = new RegExp(`(${key.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+  let at = 0;
+  return text.split(pattern).map((piece, i) => {
+    const one = { at, text: piece, hit: i % 2 === 1 };
+    at += piece.length;
+    return one;
+  }).filter(p => p.text);
+}
+</script>
+
+<template>
+  <div>
+    <input v-model="word" type="search" placeholder="목록에서 찾기" />
+    <span class="found">{{ rows.length }}건 중 {{ found.length }}건</span>
+  </div>
+  <table>
+    <tbody>
+      <tr v-for="row in found" :key="row.partNo">
+        <td v-for="text in [row.partNo, row.partName]" :key="text">
+          <template v-for="p in pieces(text)" :key="p.at"><mark v-if="p.hit">{{ p.text }}</mark><template v-else>{{ p.text }}</template></template>
+        </td>
+      </tr>
+      <tr v-if="!found.length"><td>찾는 글이 없습니다.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React FindInList.jsx
+import { useState } from 'react';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷 (LH)' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버' },
+];
+
+function pieces(text, key) {
+  if (!key) return [{ at: 0, text, hit: false }];
+  const pattern = new RegExp(`(${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+  let at = 0;
+  return text.split(pattern).map((piece, i) => {
+    const one = { at, text: piece, hit: i % 2 === 1 };
+    at += piece.length;
+    return one;
+  }).filter(p => p.text);
+}
+
+export default function FindInList() {
+  const [rows] = useState(PARTS);
+  const [word, setWord] = useState('');
+  const key = word.trim();
+  const found = rows.filter(r => `${r.partNo}\n${r.partName}`.toLowerCase().includes(key.toLowerCase()));
+
+  return (
+    <>
+      <div>
+        <input type="search" value={word} onChange={e => setWord(e.target.value)} placeholder="목록에서 찾기" />
+        <span className="found">{rows.length}건 중 {found.length}건</span>
+      </div>
+      <table>
+        <tbody>
+          {found.map(row => (
+            <tr key={row.partNo}>
+              {[row.partNo, row.partName].map(text => (
+                <td key={text}>{pieces(text, key).map(p => (p.hit ? <mark key={p.at}>{p.text}</mark> : p.text))}</td>
+              ))}
+            </tr>
+          ))}
+          {!found.length && <tr><td>찾는 글이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

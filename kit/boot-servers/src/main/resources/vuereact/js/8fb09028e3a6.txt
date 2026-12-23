@@ -1,0 +1,72 @@
+--- Vue PartDiff.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const before = { partName: '프런트 범퍼 브래킷', vendor: null, unitPrice: 4350, dueDate: '2027-01-15', remark: null };
+const after = { partName: '프런트 범퍼 브래킷', vendor: '가온정밀', unitPrice: 4180, dueDate: null, remark: '' };
+
+const won = (v) => `${Number(v).toLocaleString('ko-KR')}원`;
+const FIELDS = [
+  { key: 'partName', label: '품명' },
+  { key: 'vendor', label: '업체' },
+  { key: 'unitPrice', label: '단가', format: won },
+  { key: 'dueDate', label: '납기' },
+  { key: 'remark', label: '비고' },
+];
+const onlyChanged = ref(false);
+const rows = computed(() => FIELDS.map(({ key, label, format = String }) => {
+  const [from, to] = [before[key], after[key]].map(v => (v === null || v === '' ? '(없음)' : format(v)));
+  return { key, label, from, to, changed: from !== to };
+}));
+const shown = computed(() => rows.value.filter(r => r.changed || !onlyChanged.value));
+</script>
+
+<template>
+  <label><input v-model="onlyChanged" type="checkbox"> 바뀐 필드만 보기</label>
+  <table>
+    <thead><tr><th>필드</th><th>변경 전</th><th>변경 후</th></tr></thead>
+    <tbody>
+      <tr v-for="r in shown" :key="r.key" :class="{ changed: r.changed }"><td>{{ r.label }}</td><td>{{ r.from }}</td><td>{{ r.to }}</td></tr>
+      <tr v-if="!shown.length"><td colspan="3">바뀐 필드가 없습니다.</td></tr>
+    </tbody>
+  </table>
+  <p>{{ rows.filter(r => r.changed).length }}개 필드가 바뀌었습니다.</p>
+</template>
+
+--- React PartDiff.jsx
+import { useState } from 'react';
+
+const before = { partName: '프런트 범퍼 브래킷', vendor: null, unitPrice: 4350, dueDate: '2027-01-15', remark: null };
+const after = { partName: '프런트 범퍼 브래킷', vendor: '가온정밀', unitPrice: 4180, dueDate: null, remark: '' };
+
+const won = (v) => `${Number(v).toLocaleString('ko-KR')}원`;
+const FIELDS = [
+  { key: 'partName', label: '품명' },
+  { key: 'vendor', label: '업체' },
+  { key: 'unitPrice', label: '단가', format: won },
+  { key: 'dueDate', label: '납기' },
+  { key: 'remark', label: '비고' },
+];
+
+export default function PartDiff() {
+  const [onlyChanged, setOnlyChanged] = useState(false);
+  const rows = FIELDS.map(({ key, label, format = String }) => {
+    const [from, to] = [before[key], after[key]].map(v => (v === null || v === '' ? '(없음)' : format(v)));
+    return { key, label, from, to, changed: from !== to };
+  });
+  const shown = rows.filter(r => r.changed || !onlyChanged);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={onlyChanged} onChange={e => setOnlyChanged(e.target.checked)} /> 바뀐 필드만 보기</label>
+      <table>
+        <thead><tr><th>필드</th><th>변경 전</th><th>변경 후</th></tr></thead>
+        <tbody>
+          {shown.map(r => <tr key={r.key} className={r.changed ? 'changed' : ''}><td>{r.label}</td><td>{r.from}</td><td>{r.to}</td></tr>)}
+          {!shown.length && <tr><td colSpan={3}>바뀐 필드가 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <p>{rows.filter(r => r.changed).length}개 필드가 바뀌었습니다.</p>
+    </>
+  );
+}

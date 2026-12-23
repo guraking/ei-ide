@@ -1,0 +1,58 @@
+--- Vue OrderQtyRows.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+]);
+
+function addQty(partNo, amount) {
+  const row = rows.value.find(r => r.partNo === partNo);
+  if (row) row.qty += amount;
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>변경</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+        <td>{{ row.qty }}</td>
+        <td><button :aria-label="`${row.partNo} 수량 10 늘리기`" @click="addQty(row.partNo, 10)">+10</button></td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React OrderQtyRows.jsx
+import { useState } from 'react';
+
+export default function OrderQtyRows() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+  ]);
+
+  function addQty(partNo, amount) {
+    setRows(prev => prev.map(r => (r.partNo === partNo ? { ...r, qty: r.qty + amount } : r)));
+  }
+
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>변경</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.partNo}>
+            <td>{row.partNo}</td>
+            <td>{row.partName}</td>
+            <td>{row.qty}</td>
+            <td><button aria-label={`${row.partNo} 수량 10 늘리기`} onClick={() => addQty(row.partNo, 10)}>+10</button></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

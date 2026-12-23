@@ -1,0 +1,50 @@
+--- Vue SearchForm.vue
+<script setup>
+import { computed, reactive } from 'vue';
+
+const cond = reactive({ keyword: '', status: '', minQty: null });
+
+const summary = computed(() => {
+  const words = [cond.keyword, cond.status, cond.minQty === null ? '' : `${cond.minQty}개 이상`];
+  return words.filter(Boolean).join(', ') || '전체';
+});
+
+function setMinQty(e) {
+  const { value } = e.target;
+  cond.minQty = value === '' ? null : Number(value);
+}
+</script>
+
+<template>
+  <input v-model="cond.keyword" placeholder="품명">
+  <select v-model="cond.status" aria-label="상태">
+    <option value="">전체</option><option value="DRAFT">작성</option><option value="APPROVED">승인</option>
+  </select>
+  <input type="number" placeholder="최소 수량" :value="cond.minQty" @input="setMinQty">
+  <p>조회 조건: {{ summary }}</p>
+</template>
+
+--- React SearchForm.jsx
+import { useState } from 'react';
+
+export default function SearchForm() {
+  const [cond, setCond] = useState({ keyword: '', status: '', minQty: null });
+  const words = [cond.keyword, cond.status, cond.minQty === null ? '' : `${cond.minQty}개 이상`];
+  const summary = words.filter(Boolean).join(', ') || '전체';
+
+  return (
+    <>
+      <input placeholder="품명" value={cond.keyword} onChange={e => setCond({ ...cond, keyword: e.target.value })} />
+      <select aria-label="상태" value={cond.status} onChange={e => setCond({ ...cond, status: e.target.value })}>
+        <option value="">전체</option><option value="DRAFT">작성</option><option value="APPROVED">승인</option>
+      </select>
+      <input
+        type="number"
+        placeholder="최소 수량"
+        value={cond.minQty ?? ''}
+        onChange={e => setCond({ ...cond, minQty: e.target.value === '' ? null : Number(e.target.value) })}
+      />
+      <p>조회 조건: {summary}</p>
+    </>
+  );
+}

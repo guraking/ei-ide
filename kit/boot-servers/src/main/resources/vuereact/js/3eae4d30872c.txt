@@ -1,0 +1,69 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import PartForm from './PartForm.vue';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+];
+const picked = ref(parts[0]);
+</script>
+
+<template>
+  <button v-for="part in parts" :key="part.partNo" :disabled="part.partNo === picked.partNo" @click="picked = part">{{ part.partNo }}</button>
+  <PartForm :key="picked.partNo" :part-name="picked.partName" />
+</template>
+
+--- Vue PartForm.vue
+<script setup>
+import { ref } from 'vue';
+
+const { partName } = defineProps({
+  partName: { type: String, required: true },
+});
+const name = ref(partName);
+const remark = ref('');
+</script>
+
+<template>
+  <p><label>품명 <input v-model="name"></label></p>
+  <p><label>비고 <input v-model="remark"></label></p>
+</template>
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import PartForm from './PartForm';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+];
+
+export default function PartPage() {
+  const [picked, setPicked] = useState(parts[0]);
+
+  return (
+    <>
+      {parts.map(part => (
+        <button key={part.partNo} disabled={part.partNo === picked.partNo} onClick={() => setPicked(part)}>{part.partNo}</button>
+      ))}
+      <PartForm key={picked.partNo} partName={picked.partName} />
+    </>
+  );
+}
+
+--- React PartForm.jsx
+import { useState } from 'react';
+
+export default function PartForm({ partName }) {
+  const [name, setName] = useState(partName);
+  const [remark, setRemark] = useState('');
+
+  return (
+    <>
+      <p><label>품명 <input value={name} onChange={e => setName(e.target.value)} /></label></p>
+      <p><label>비고 <input value={remark} onChange={e => setRemark(e.target.value)} /></label></p>
+    </>
+  );
+}

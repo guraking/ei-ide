@@ -1,0 +1,51 @@
+--- Vue PartStatus.vue
+<script setup>
+import { isStatus, STATUS_NAMES } from './status';
+
+const received = ['APPROVED', 'DRAFT', 'ARCHIVED', null];
+
+function nameOf(code) {
+  return isStatus(code) ? STATUS_NAMES[code] : `확인 필요 (${code ?? '값 없음'})`;
+}
+</script>
+
+<template>
+  <ul>
+    <li v-for="code in received" :key="code ?? 'none'">{{ nameOf(code) }}</li>
+  </ul>
+</template>
+
+--- Vue status.js
+export const STATUS_LIST = ['DRAFT', 'IN_PROGRESS', 'APPROVED'];
+
+export const STATUS_NAMES = { DRAFT: '작성', IN_PROGRESS: '진행', APPROVED: '승인' };
+
+export function isStatus(value) {
+  return STATUS_LIST.some(code => code === value);
+}
+
+--- React PartStatus.jsx
+import { isStatus, STATUS_NAMES } from './status';
+
+const received = ['APPROVED', 'DRAFT', 'ARCHIVED', null];
+
+function nameOf(code) {
+  return isStatus(code) ? STATUS_NAMES[code] : `확인 필요 (${code ?? '값 없음'})`;
+}
+
+export default function PartStatus() {
+  return (
+    <ul>
+      {received.map(code => <li key={code ?? 'none'}>{nameOf(code)}</li>)}
+    </ul>
+  );
+}
+
+--- React status.js
+export const STATUS_LIST = ['DRAFT', 'IN_PROGRESS', 'APPROVED'];
+
+export const STATUS_NAMES = { DRAFT: '작성', IN_PROGRESS: '진행', APPROVED: '승인' };
+
+export function isStatus(value) {
+  return STATUS_LIST.some(code => code === value);
+}

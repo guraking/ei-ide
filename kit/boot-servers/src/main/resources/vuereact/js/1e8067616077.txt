@@ -1,0 +1,57 @@
+--- Vue PriceChange.vue
+<script setup>
+import { computed, ref } from 'vue';
+import { usePrevious } from './usePrevious';
+
+const price = ref(1180);
+const previous = usePrevious(price);
+const diff = computed(() => (previous.value === undefined ? 0 : price.value - previous.value));
+</script>
+
+<template>
+  <button @click="price = 1250">1,250원 적용</button>
+  <button @click="price = 1100">1,100원 적용</button>
+  <p>단가 {{ price.toLocaleString('ko-KR') }}원</p>
+  <p>{{ diff === 0 ? '변동 없음' : `직전보다 ${Math.abs(diff)}원 ${diff > 0 ? '인상' : '인하'}` }}</p>
+</template>
+
+--- Vue usePrevious.js
+import { readonly, shallowRef, watch } from 'vue';
+
+export function usePrevious(source) {
+  const previous = shallowRef();
+
+  watch(source, (_, old) => { previous.value = old; }, { flush: 'sync' });
+
+  return readonly(previous);
+}
+
+--- React PriceChange.jsx
+import { usePrevious } from './usePrevious';
+
+export default function PriceChange() {
+  const [price, previous, setPrice] = usePrevious(1180);
+  const diff = previous === undefined ? 0 : price - previous;
+
+  return (
+    <>
+      <button onClick={() => setPrice(1250)}>1,250원 적용</button>
+      <button onClick={() => setPrice(1100)}>1,100원 적용</button>
+      <p>단가 {price.toLocaleString('ko-KR')}원</p>
+      <p>{diff === 0 ? '변동 없음' : `직전보다 ${Math.abs(diff)}원 ${diff > 0 ? '인상' : '인하'}`}</p>
+    </>
+  );
+}
+
+--- React usePrevious.js
+import { useState } from 'react';
+
+export function usePrevious(initial) {
+  const [history, setHistory] = useState({ value: initial });
+
+  function setValue(value) {
+    setHistory(prev => (Object.is(prev.value, value) ? prev : { value, previous: prev.value }));
+  }
+
+  return [history.value, history.previous, setValue];
+}

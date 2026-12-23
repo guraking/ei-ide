@@ -1,0 +1,50 @@
+--- Vue UnusedCode.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const codes = [
+  { cd: 'QA', cdNm: '품질', useYn: 'Y' },
+  { cd: 'COST', cdNm: '원가', useYn: 'Y' },
+  { cd: 'SAMPLE', cdNm: '시작품', useYn: 'N' },
+  { cd: 'MOLD', cdNm: '금형', useYn: 'N' },
+];
+const savedType = 'SAMPLE';
+const issueType = ref(savedType);
+const options = computed(() => codes.filter(c => c.useYn === 'Y' || c.cd === savedType));
+</script>
+
+<template>
+  <label for="issueType">이슈 구분</label>
+  <select id="issueType" v-model="issueType">
+    <option value="">선택하세요</option>
+    <option v-for="c in options" :key="c.cd" :value="c.cd">{{ c.cdNm }}{{ c.useYn === 'N' ? ' (사용 안 함)' : '' }}</option>
+  </select>
+  <p>저장할 값: {{ issueType || '없음' }}</p>
+</template>
+
+--- React UnusedCode.jsx
+import { useState } from 'react';
+
+const codes = [
+  { cd: 'QA', cdNm: '품질', useYn: 'Y' },
+  { cd: 'COST', cdNm: '원가', useYn: 'Y' },
+  { cd: 'SAMPLE', cdNm: '시작품', useYn: 'N' },
+  { cd: 'MOLD', cdNm: '금형', useYn: 'N' },
+];
+const savedType = 'SAMPLE';
+
+export default function UnusedCode() {
+  const [issueType, setIssueType] = useState(savedType);
+  const options = codes.filter(c => c.useYn === 'Y' || c.cd === savedType);
+
+  return (
+    <>
+      <label htmlFor="issueType">이슈 구분</label>
+      <select id="issueType" value={issueType} onChange={e => setIssueType(e.target.value)}>
+        <option value="">선택하세요</option>
+        {options.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}{c.useYn === 'N' ? ' (사용 안 함)' : ''}</option>)}
+      </select>
+      <p>저장할 값: {issueType || '없음'}</p>
+    </>
+  );
+}

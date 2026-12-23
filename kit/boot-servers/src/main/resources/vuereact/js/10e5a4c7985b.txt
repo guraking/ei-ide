@@ -1,0 +1,36 @@
+--- Vue DeptMembers.vue
+<script setup>
+const depts = [
+  { deptCd: 'QA', deptName: '품질보증팀', members: [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '박서연' }] },
+  { deptCd: 'PE', deptName: '생산기술팀', members: [] },
+  { deptCd: 'PU', deptName: '구매팀' },
+];
+</script>
+
+<template>
+  <section v-for="dept in depts" :key="dept.deptCd">
+    <b>{{ dept.deptName }}</b>
+    <ul v-if="dept.members?.length">
+      <li v-for="m in dept.members" :key="m.empNo">{{ m.userName }} ({{ m.empNo }})</li>
+    </ul>
+    <p v-else>소속 인원이 없습니다.</p>
+  </section>
+</template>
+
+--- React DeptMembers.jsx
+const depts = [
+  { deptCd: 'QA', deptName: '품질보증팀', members: [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '박서연' }] },
+  { deptCd: 'PE', deptName: '생산기술팀', members: [] },
+  { deptCd: 'PU', deptName: '구매팀' },
+];
+
+export default function DeptMembers() {
+  return depts.map(dept => (
+    <section key={dept.deptCd}>
+      <b>{dept.deptName}</b>
+      {dept.members?.length
+        ? <ul>{dept.members.map(m => <li key={m.empNo}>{m.userName} ({m.empNo})</li>)}</ul>
+        : <p>소속 인원이 없습니다.</p>}
+    </section>
+  ));
+}

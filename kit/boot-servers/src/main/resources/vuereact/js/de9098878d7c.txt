@@ -1,0 +1,112 @@
+--- Vue PartView.vue
+<script setup>
+import { ref } from 'vue';
+const KEY = 'part.view';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한빛성형', qty: 850 },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', vendor: '한빛성형', qty: 640 },
+]);
+function read() {
+  try {
+    return localStorage.getItem(KEY) === 'card' ? 'card' : 'table';
+  } catch {
+    return 'table';
+  }
+}
+const view = ref(read());
+
+function change(next) {
+  view.value = next;
+  try {
+    localStorage.setItem(KEY, next);
+  } catch { /* 저장이 막혀도 이번 화면에서는 그대로 쓴다 */ }
+}
+</script>
+
+<template>
+  <div role="group" aria-label="보기 모양">
+    <button :aria-pressed="view === 'table'" @click="change('table')">테이블형</button>
+    <button :aria-pressed="view === 'card'" @click="change('card')">카드형</button>
+  </div>
+  <p v-if="!rows.length">등록된 부품이 없습니다.</p>
+  <table v-else-if="view === 'table'">
+    <thead><tr><th>품번</th><th>품명</th><th>업체</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td><td>{{ row.partName }}</td><td>{{ row.vendor }}</td><td>{{ row.qty.toLocaleString('ko-KR') }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <div v-else class="cards">
+    <article v-for="row in rows" :key="row.partNo">
+      <h4>{{ row.partName }}</h4>
+      <p>{{ row.partNo }}</p>
+      <p>{{ row.vendor }} · {{ row.qty.toLocaleString('ko-KR') }}개</p>
+    </article>
+  </div>
+</template>
+
+--- React PartView.jsx
+import { useState } from 'react';
+const KEY = 'part.view';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한빛성형', qty: 850 },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', vendor: '한빛성형', qty: 640 },
+];
+
+function read() {
+  try {
+    return localStorage.getItem(KEY) === 'card' ? 'card' : 'table';
+  } catch {
+    return 'table';
+  }
+}
+
+export default function PartView() {
+  const [rows] = useState(PARTS);
+  const [view, setView] = useState(read);
+
+  function change(next) {
+    setView(next);
+    try {
+      localStorage.setItem(KEY, next);
+    } catch { /* 저장이 막혀도 이번 화면에서는 그대로 쓴다 */ }
+  }
+
+  return (
+    <>
+      <div role="group" aria-label="보기 모양">
+        <button aria-pressed={view === 'table'} onClick={() => change('table')}>테이블형</button>
+        <button aria-pressed={view === 'card'} onClick={() => change('card')}>카드형</button>
+      </div>
+      {!rows.length && <p>등록된 부품이 없습니다.</p>}
+      {rows.length > 0 && view === 'table' && (
+        <table>
+          <thead><tr><th>품번</th><th>품명</th><th>업체</th><th>수량</th></tr></thead>
+          <tbody>
+            {rows.map(row => (
+              <tr key={row.partNo}>
+                <td>{row.partNo}</td><td>{row.partName}</td><td>{row.vendor}</td><td>{row.qty.toLocaleString('ko-KR')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {rows.length > 0 && view === 'card' && (
+        <div className="cards">
+          {rows.map(row => (
+            <article key={row.partNo}>
+              <h4>{row.partName}</h4>
+              <p>{row.partNo}</p>
+              <p>{row.vendor} · {row.qty.toLocaleString('ko-KR')}개</p>
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

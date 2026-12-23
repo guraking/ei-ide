@@ -1,0 +1,59 @@
+--- Vue CostPage.vue
+<script setup>
+import { defineAsyncComponent, h, ref } from 'vue';
+
+const CostReport = defineAsyncComponent({
+  loader: () => import('./CostReport.vue'),
+  loadingComponent: () => h('p', '원가 분석을 불러오는 중…'),
+  delay: 200,
+});
+const show = ref(false);
+</script>
+
+<template>
+  <button @click="show = !show">{{ show ? '원가 분석 닫기' : '원가 분석 보기' }}</button>
+  <CostReport v-if="show" part-no="52910-P2000" />
+</template>
+
+--- Vue CostReport.vue
+<script setup>
+defineProps({
+  partNo: { type: String, required: true },
+});
+const costs = [{ name: '재료비', amount: 8200 }, { name: '가공비', amount: 3100 }, { name: '물류비', amount: 1200 }];
+</script>
+
+<template>
+  <h3>{{ partNo }} 원가 분석</h3>
+  <p v-for="cost in costs" :key="cost.name">{{ cost.name }} {{ cost.amount.toLocaleString('ko-KR') }}원</p>
+</template>
+
+--- React CostPage.jsx
+import { lazy, Suspense, useState } from 'react';
+
+const CostReport = lazy(() => import('./CostReport'));
+
+export default function CostPage() {
+  const [show, setShow] = useState(false);
+
+  return (
+    <>
+      <button onClick={() => setShow(!show)}>{show ? '원가 분석 닫기' : '원가 분석 보기'}</button>
+      <Suspense fallback={<p>원가 분석을 불러오는 중…</p>}>
+        {show && <CostReport partNo="52910-P2000" />}
+      </Suspense>
+    </>
+  );
+}
+
+--- React CostReport.jsx
+const costs = [{ name: '재료비', amount: 8200 }, { name: '가공비', amount: 3100 }, { name: '물류비', amount: 1200 }];
+
+export default function CostReport({ partNo }) {
+  return (
+    <>
+      <h3>{partNo} 원가 분석</h3>
+      {costs.map(cost => <p key={cost.name}>{cost.name} {cost.amount.toLocaleString('ko-KR')}원</p>)}
+    </>
+  );
+}

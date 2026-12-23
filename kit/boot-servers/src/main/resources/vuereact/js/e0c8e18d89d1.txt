@@ -1,0 +1,53 @@
+--- Vue WeekPlan.vue
+<script setup>
+const WEEKS = Array.from({ length: 16 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`);
+const PARTS = [
+  ['52910-P2000', 120], ['52920-P2000', 80], ['86511-N9000', 45], ['86611-R5000', 60],
+  ['92101-P1000', 200], ['92401-P1000', 150], ['97510-S1000', 30], ['97520-S1000', 35],
+];
+const rows = PARTS.map(([partNo, base]) => ({ partNo, plan: Object.fromEntries(WEEKS.map((week, i) => [week, base + i * 5])) }));
+</script>
+
+<template>
+  <div class="scroll" tabindex="0" role="region" aria-label="주간 생산 계획">
+    <table>
+      <thead>
+        <tr><th>품번</th><th v-for="week in WEEKS" :key="week">{{ week }}</th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in rows" :key="row.partNo">
+          <th scope="row">{{ row.partNo }}</th>
+          <td v-for="week in WEEKS" :key="week">{{ row.plan[week] }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>
+
+--- React WeekPlan.jsx
+const WEEKS = Array.from({ length: 16 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`);
+const PARTS = [
+  ['52910-P2000', 120], ['52920-P2000', 80], ['86511-N9000', 45], ['86611-R5000', 60],
+  ['92101-P1000', 200], ['92401-P1000', 150], ['97510-S1000', 30], ['97520-S1000', 35],
+];
+const rows = PARTS.map(([partNo, base]) => ({ partNo, plan: Object.fromEntries(WEEKS.map((week, i) => [week, base + i * 5])) }));
+
+export default function WeekPlan() {
+  return (
+    <div className="scroll" tabIndex={0} role="region" aria-label="주간 생산 계획">
+      <table>
+        <thead>
+          <tr><th>품번</th>{WEEKS.map(week => <th key={week}>{week}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.partNo}>
+              <th scope="row">{row.partNo}</th>
+              {WEEKS.map(week => <td key={week}>{row.plan[week]}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

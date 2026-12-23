@@ -1,0 +1,52 @@
+--- Vue ApprovalPage.vue
+<script setup>
+import { ref } from 'vue';
+import CardBox from './CardBox.vue';
+
+const canApprove = ref(true);
+</script>
+
+<template>
+  <label><input v-model="canApprove" type="checkbox"> 결재 차례</label>
+  <CardBox>
+    도면 변경 결재
+    <template v-if="canApprove" #footer><button>승인</button><button>반려</button></template>
+  </CardBox>
+  <CardBox>참조 문서</CardBox>
+</template>
+
+--- Vue CardBox.vue
+<template>
+  <section class="card">
+    <div class="body"><slot /></div>
+    <footer v-if="$slots.footer"><slot name="footer" /></footer>
+  </section>
+</template>
+
+--- React ApprovalPage.jsx
+import { useState } from 'react';
+import CardBox from './CardBox';
+
+export default function ApprovalPage() {
+  const [canApprove, setCanApprove] = useState(true);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={canApprove} onChange={e => setCanApprove(e.target.checked)} /> 결재 차례</label>
+      <CardBox footer={canApprove && <><button>승인</button><button>반려</button></>}>
+        도면 변경 결재
+      </CardBox>
+      <CardBox>참조 문서</CardBox>
+    </>
+  );
+}
+
+--- React CardBox.jsx
+export default function CardBox({ footer, children }) {
+  return (
+    <section className="card">
+      <div className="body">{children}</div>
+      {footer && <footer>{footer}</footer>}
+    </section>
+  );
+}

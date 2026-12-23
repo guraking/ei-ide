@@ -20,6 +20,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -40,6 +42,11 @@ public final class AiEngine {
   private static final String SERVER_EXE = "llama-server.exe";
   private static final String MODEL_EXT = ".gguf";
   private static final String VISION_PREFIX = "mmproj-";
+  /** 나눠진 모델 파일: <이름>-00001-of-00002.gguf. 엔진에는 첫 파일만 넘기면 나머지는 엔진이 같은 폴더에서 찾는다. */
+  private static final Pattern SHARD = Pattern.compile("(.+)-(\\d{5})-of-(\\d{5})\\.gguf", Pattern.CASE_INSENSITIVE);
+  /** 모델 여러 개가 같이 쓰는 ngram 표 파일: <이름>-ngram-<정밀도>.gguf. models 나 models/ngram 에 둔다. */
+  private static final Pattern NGRAM = Pattern.compile("(.+-)ngram-[^-]+\\.gguf", Pattern.CASE_INSENSITIVE);
+  private static final String NGRAM_DIR = "ngram";
   private static final String STATE_FILE = "engine.txt";
   private static final String HOME_FILE = "home.txt";
   /** 9B 모델을 읽는 데 하드디스크에서는 몇 분 걸릴 수 있다. */
@@ -102,7 +109,7 @@ public final class AiEngine {
     return home != null && Files.isDirectory(home.resolve(ENGINE)) && Files.isDirectory(home.resolve(MODELS));
   }
 
-  /** models 아래의 .gguf 파일(이름 순). 그림 읽기 보조 파일(mmproj-)은 뺀다. */
+  /** models 아래의 고를 수 있는 .gguf 파일(이름 순). 그림 읽기 보조 파일(mmproj-) · 나눠진 모델의 둘째 파일부터 · ngram 파일은 뺀다. */
   public static List<Path> models(Path home) throws IOException {
     List<Path> out = new ArrayList<>();
     Path dir = home.resolve(MODELS);
@@ -110,11 +117,60 @@ public final class AiEngine {
     try (Stream<Path> files = Files.list(dir)) {
       for (Path p : (Iterable<Path>)files::iterator) {
         String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(MODEL_EXT) && !name.startsWith(VISION_PREFIX) && Files.isRegularFile(p)) out.add(p);
+        if (name.endsWith(MODEL_EXT) && !name.startsWith(VISION_PREFIX) && !isModelPart(name) && Files.isRegularFile(p)) out.add(p);
       }
     }
     out.sort(null);
     return out;
+  }
+
+  /** 혼자서는 켤 수 없는 파일인가: 나눠진 모델의 둘째 파일부터, ngram 파일. */
+  private static boolean isModelPart(String name) {
+    Matcher shard = SHARD.matcher(name);
+    if (shard.matches()) return Integer.parseInt(shard.group(2)) != 1;
+    return NGRAM.matcher(name).matches();
+  }
+
+  /** 나눠진 모델에서 같은 폴더에 없는 파일 이름들. 나눠지지 않은 모델이면 비어 있다. */
+  static List<String> missingShards(Path model) {
+    List<String> out = new ArrayList<>();
+    Matcher m = SHARD.matcher(model.getFileName().toString());
+    if (!m.matches()) return out;
+    int count = Integer.parseInt(m.group(3));
+    for (int k = 2; k <= count; k++) {
+      String name = String.format("%s-%05d-of-%s.gguf", m.group(1), k, m.group(3));
+      if (!Files.isRegularFile(model.resolveSibling(name))) out.add(name);
+    }
+    return out;
+  }
+
+  /**
+   * 모델과 짝인 ngram 파일: models 와 models/ngram 의 <이름>-ngram-<정밀도>.gguf 중 모델 파일 이름이 <이름>- 으로 시작하는 것. 없으면 null.
+   * 예: Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf ↔ ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf.
+   */
+  static Path ngramFile(Path model) throws IOException {
+    String name = model.getFileName().toString();
+    for (Path dir : List.of(model.resolveSibling(NGRAM_DIR), model.toAbsolutePath().getParent())) {
+      if (!Files.isDirectory(dir)) continue;
+      try (Stream<Path> files = Files.list(dir)) {
+        for (Path p : (Iterable<Path>)files.sorted()::iterator) {
+          Matcher m = NGRAM.matcher(p.getFileName().toString());
+          if (m.matches() && name.startsWith(m.group(1)) && Files.isRegularFile(p)) return p;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** 엔진에 따로 넘길 ngram 파일. 나눠진 파일이 다 있으면 null. 빠진 파일을 ngram 파일로 채울 수 없으면 무엇이 없는지 IOException. */
+  static Path separateNgram(Path model) throws IOException {
+    List<String> missing = missingShards(model);
+    if (missing.isEmpty()) return null;
+    Path ngram = missing.size() == 1 ? ngramFile(model) : null;
+    if (ngram != null) return ngram;
+    throw new IOException("모델 파일이 빠졌습니다: " + String.join(", ", missing) + "\n" +
+                          "이 파일을 " + model.toAbsolutePath().getParent() + " 에 넣으세요. " +
+                          "이름에 ngram 이 든 파일을 따로 받는 모델(Qwen4 등)이면 그 파일을 이름 그대로 models\\ngram 폴더에 넣어도 됩니다.");
   }
 
   /**
@@ -207,8 +263,9 @@ public final class AiEngine {
    */
   public static Running start(Path home, Path model, Consumer<String> progress) throws IOException, InterruptedException {
     Optional<Running> now = running();
+    if (now.isPresent() && now.get().model().equals(model.getFileName().toString())) return now.get();
+    Path ngram = separateNgram(model);
     if (now.isPresent()) {
-      if (now.get().model().equals(model.getFileName().toString())) return now.get();
       progress.accept("다른 모델로 바꾸려고 켜져 있는 엔진을 끕니다.");
       stop();
     }
@@ -221,7 +278,7 @@ public final class AiEngine {
         continue;
       }
       progress.accept(label(variant) + "로 모델을 올리는 중입니다(처음에는 1~3분 걸립니다).");
-      String failure = tryStart(exe, variant, model, progress);
+      String failure = tryStart(exe, variant, model, ngram, progress);
       if (failure == null) return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
       failures.add(label(variant) + ": " + failure);
       progress.accept(label(variant) + " 실패: " + failure);
@@ -234,7 +291,7 @@ public final class AiEngine {
   }
 
   /** 성공하면 null, 실패하면 까닭. */
-  private static String tryStart(Path exe, String variant, Path model, Consumer<String> progress) throws IOException, InterruptedException {
+  private static String tryStart(Path exe, String variant, Path model, Path ngram, Consumer<String> progress) throws IOException, InterruptedException {
     int port = freePort();
     Path log = stateDir().resolve("engine-" + variant + ".log");
     List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-m", model.toString(), "--host", "127.0.0.1", "--port", String.valueOf(port),
@@ -244,6 +301,8 @@ public final class AiEngine {
     Path vision = visionFile(model);
     // 그림 읽기 보조 파일은 PC 메모리에 둔다(그래픽 카드 6 GB 는 모델 층에 쓴다).
     if (vision != null) cmd.addAll(List.of("--mmproj", vision.toString(), "--no-mmproj-offload"));
+    // 4 GB 가 넘는 ngram 표는 엔진이 디스크에서 필요한 줄만 읽는다(메모리에 다 올리지 않음).
+    if (ngram != null) cmd.addAll(List.of("--ple", ngram.toString()));
     ProcessBuilder pb = new ProcessBuilder(cmd).directory(exe.getParent().toFile()).redirectErrorStream(true)
       .redirectOutput(log.toFile());
     Process p;

@@ -1,0 +1,53 @@
+--- Vue PartForm.vue
+<script setup>
+import { ref } from 'vue';
+import TextField from './TextField.vue';
+
+const partNo = ref('');
+</script>
+
+<template>
+  <TextField v-model="partNo" label="품번" placeholder="예) 52910-P2000" maxlength="11" />
+  <TextField model-value="가온정밀" label="협력사" disabled />
+  <p>{{ partNo.length }} / 11자</p>
+</template>
+
+--- Vue TextField.vue
+<script setup>
+defineOptions({ inheritAttrs: false });
+defineProps({
+  label: { type: String, required: true },
+});
+const text = defineModel({ type: String, required: true });
+</script>
+
+<template>
+  <div class="field">
+    <label>{{ label }} <input v-model="text" v-bind="$attrs"></label>
+  </div>
+</template>
+
+--- React PartForm.jsx
+import { useState } from 'react';
+import TextField from './TextField';
+
+export default function PartForm() {
+  const [partNo, setPartNo] = useState('');
+
+  return (
+    <>
+      <TextField label="품번" value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="예) 52910-P2000" maxLength={11} />
+      <TextField label="협력사" value="가온정밀" disabled />
+      <p>{partNo.length} / 11자</p>
+    </>
+  );
+}
+
+--- React TextField.jsx
+export default function TextField({ label, ...rest }) {
+  return (
+    <div className="field">
+      <label>{label} <input {...rest} /></label>
+    </div>
+  );
+}

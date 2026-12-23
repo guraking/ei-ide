@@ -1,0 +1,62 @@
+--- Vue RangeCompare.vue
+<script setup>
+import { computed, reactive } from 'vue';
+
+const form = reactive({ startDate: '2026-12-01', endDate: '', minQty: 20, maxQty: '' });
+
+const dateError = computed(() =>
+  form.startDate && form.endDate && form.startDate > form.endDate ? '종료일은 시작일과 같거나 뒤여야 합니다.' : '');
+const qtyError = computed(() =>
+  form.minQty !== '' && form.maxQty !== '' && form.minQty > form.maxQty ? '최대 수량은 최소 수량 이상이어야 합니다.' : '');
+</script>
+
+<template>
+  <h3>단가 적용 조건</h3>
+  <div class="form">
+    <label for="startDate">시작일</label>
+    <input id="startDate" v-model="form.startDate" type="date" />
+    <label for="endDate">종료일</label>
+    <input id="endDate" v-model="form.endDate" type="date" :min="form.startDate" />
+    <p v-if="dateError" class="error">{{ dateError }}</p>
+    <label for="minQty">최소 수량</label>
+    <input id="minQty" v-model="form.minQty" type="number" min="0" />
+    <label for="maxQty">최대 수량</label>
+    <input id="maxQty" v-model="form.maxQty" type="number" min="0" />
+    <p v-if="qtyError" class="error">{{ qtyError }}</p>
+    <div class="buttons"><button :disabled="!!(dateError || qtyError)">저장</button></div>
+  </div>
+</template>
+
+--- React RangeCompare.jsx
+import { useState } from 'react';
+
+const toNumber = (text) => (text === '' ? '' : Number(text));
+
+export default function RangeCompare() {
+  const [form, setForm] = useState({ startDate: '2026-12-01', endDate: '', minQty: 20, maxQty: '' });
+  const change = (patch) => setForm(prev => ({ ...prev, ...patch }));
+
+  const dateError =
+    form.startDate && form.endDate && form.startDate > form.endDate ? '종료일은 시작일과 같거나 뒤여야 합니다.' : '';
+  const qtyError =
+    form.minQty !== '' && form.maxQty !== '' && form.minQty > form.maxQty ? '최대 수량은 최소 수량 이상이어야 합니다.' : '';
+
+  return (
+    <>
+      <h3>단가 적용 조건</h3>
+      <div className="form">
+        <label htmlFor="startDate">시작일</label>
+        <input id="startDate" type="date" value={form.startDate} onChange={e => change({ startDate: e.target.value })} />
+        <label htmlFor="endDate">종료일</label>
+        <input id="endDate" type="date" min={form.startDate} value={form.endDate} onChange={e => change({ endDate: e.target.value })} />
+        {dateError && <p className="error">{dateError}</p>}
+        <label htmlFor="minQty">최소 수량</label>
+        <input id="minQty" type="number" min="0" value={form.minQty} onChange={e => change({ minQty: toNumber(e.target.value) })} />
+        <label htmlFor="maxQty">최대 수량</label>
+        <input id="maxQty" type="number" min="0" value={form.maxQty} onChange={e => change({ maxQty: toNumber(e.target.value) })} />
+        {qtyError && <p className="error">{qtyError}</p>}
+        <div className="buttons"><button disabled={!!(dateError || qtyError)}>저장</button></div>
+      </div>
+    </>
+  );
+}

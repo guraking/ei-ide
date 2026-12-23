@@ -1,0 +1,53 @@
+--- Vue PartToolbar.vue
+<script setup>
+import { vPermission } from './permission';
+</script>
+
+<template>
+  <button>조회</button>
+  <button v-permission="'PART_SAVE'">저장</button>
+  <button v-permission="['PART_ADMIN', 'SYSTEM_ADMIN']">삭제</button>
+  <button v-permission="['PART_SAVE', 'PART_ADMIN']">엑셀 업로드</button>
+</template>
+
+--- Vue permission.js
+import { roles } from './session';
+
+/** 여러 개를 넘기면 하나만 있어도 보인다 */
+export function can(need) {
+  return [need].flat().some(role => roles.includes(role));
+}
+
+export const vPermission = {
+  mounted(el, { value }) {
+    if (!can(value)) el.style.display = 'none';
+  },
+};
+
+--- Vue session.js
+export const roles = ['PART_READ', 'PART_SAVE'];
+
+--- React PartToolbar.jsx
+import Permission from './Permission';
+
+export default function PartToolbar() {
+  return (
+    <>
+      <button>조회</button>
+      <Permission need="PART_SAVE"><button>저장</button></Permission>
+      <Permission need={['PART_ADMIN', 'SYSTEM_ADMIN']}><button>삭제</button></Permission>
+      <Permission need={['PART_SAVE', 'PART_ADMIN']}><button>엑셀 업로드</button></Permission>
+    </>
+  );
+}
+
+--- React Permission.jsx
+import { roles } from './session';
+
+/** 여러 개를 넘기면 하나만 있어도 보인다 */
+export default function Permission({ need, children }) {
+  return [need].flat().some(role => roles.includes(role)) ? children : null;
+}
+
+--- React session.js
+export const roles = ['PART_READ', 'PART_SAVE'];

@@ -1,0 +1,84 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import DataTable from './DataTable.vue';
+
+const COLUMNS = [{ key: 'partNo', title: '품번' }, { key: 'qty', title: '수량' }, { key: 'vendor', title: '업체' }];
+const rows = [
+  { partNo: '52910-P2000', qty: 120, vendor: '가온정밀' },
+  { partNo: '86511-N9000', qty: 0, vendor: null },
+];
+const strong = ref('qty');
+</script>
+
+<template>
+  <label for="strong">강조할 칼럼</label>
+  <select id="strong" v-model="strong">
+    <option v-for="c in COLUMNS" :key="c.key" :value="c.key">{{ c.title }}</option>
+  </select>
+  <DataTable :columns="COLUMNS" :rows="rows" row-key="partNo">
+    <template #[strong]="{ value }"><strong>{{ value ?? '없음' }}</strong></template>
+  </DataTable>
+</template>
+
+--- Vue DataTable.vue
+<script setup>
+defineProps({
+  columns: { type: Array, required: true },
+  rows: { type: Array, required: true },
+  rowKey: { type: String, required: true },
+});
+</script>
+
+<template>
+  <table>
+    <thead><tr><th v-for="c in columns" :key="c.key">{{ c.title }}</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="String(row[rowKey])">
+        <td v-for="c in columns" :key="c.key">
+          <slot :name="c.key" :value="row[c.key]">{{ row[c.key] ?? '-' }}</slot>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import DataTable from './DataTable';
+
+const COLUMNS = [{ key: 'partNo', title: '품번' }, { key: 'qty', title: '수량' }, { key: 'vendor', title: '업체' }];
+const rows = [
+  { partNo: '52910-P2000', qty: 120, vendor: '가온정밀' },
+  { partNo: '86511-N9000', qty: 0, vendor: null },
+];
+
+export default function PartPage() {
+  const [strong, setStrong] = useState('qty');
+
+  return (
+    <>
+      <label htmlFor="strong">강조할 칼럼</label>
+      <select id="strong" value={strong} onChange={e => setStrong(e.target.value)}>
+        {COLUMNS.map(c => <option key={c.key} value={c.key}>{c.title}</option>)}
+      </select>
+      <DataTable columns={COLUMNS} rows={rows} rowKey="partNo" cells={{ [strong]: value => <strong>{value ?? '없음'}</strong> }} />
+    </>
+  );
+}
+
+--- React DataTable.jsx
+export default function DataTable({ columns, rows, rowKey, cells = {} }) {
+  return (
+    <table>
+      <thead><tr>{columns.map(c => <th key={c.key}>{c.title}</th>)}</tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={String(row[rowKey])}>
+            {columns.map(c => <td key={c.key}>{cells[c.key] ? cells[c.key](row[c.key]) : row[c.key] ?? '-'}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

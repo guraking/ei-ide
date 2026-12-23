@@ -1,0 +1,142 @@
+--- Vue PartChangedSave.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const EDIT_COLS = ['vendor', 'qty'];
+const origin = ref([]);
+const rows = ref([]);
+const message = ref('');
+const saving = ref(false);
+
+const isChanged = (row, col) => origin.value.find(o => o.partNo === row.partNo)?.[col] !== row[col];
+const changed = computed(() => rows.value.filter(r => EDIT_COLS.some(col => isChanged(r, col))));
+
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/part/list');
+    origin.value = data;
+    reset();
+  } catch {
+    message.value = '조회하지 못했습니다.';
+  }
+});
+
+function reset() {
+  rows.value = origin.value.map(p => ({ ...p }));
+}
+
+async function save() {
+  const sent = changed.value.map(r => ({ ...r }));
+  if (sent.some(r => r.qty === '')) {
+    message.value = '수량을 입력하세요.';
+    return;
+  }
+  saving.value = true;
+  try {
+    await api.put('/part/list', sent);
+    origin.value = origin.value.map(o => sent.find(r => r.partNo === o.partNo) ?? o);
+    message.value = `${sent.length}건을 저장했습니다.`;
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div>
+    <button :disabled="!changed.length || saving" @click="save">바뀐 행 저장 ({{ changed.length }})</button>
+    <button :disabled="!changed.length || saving" @click="reset">원래대로</button>
+  </div>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>업체</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <td>{{ r.partName }}</td>
+        <td :class="{ changed: isChanged(r, 'vendor') }"><input v-model="r.vendor" :aria-label="`${r.partNo} 업체`"></td>
+        <td :class="{ changed: isChanged(r, 'qty') }"><input v-model.number="r.qty" type="number" :aria-label="`${r.partNo} 수량`"></td>
+      </tr>
+      <tr v-if="!rows.length"><td colspan="4">부품이 없습니다.</td></tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartChangedSave.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const EDIT_COLS = ['vendor', 'qty'];
+
+export default function PartChangedSave() {
+  const [origin, setOrigin] = useState([]);
+  const [rows, setRows] = useState([]);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const isChanged = (row, col) => origin.find(o => o.partNo === row.partNo)?.[col] !== row[col];
+  const changed = rows.filter(r => EDIT_COLS.some(col => isChanged(r, col)));
+
+  useEffect(() => {
+    let alive = true;
+    api.get('/part/list')
+      .then(({ data }) => {
+        if (!alive) return;
+        setOrigin(data);
+        setRows(data);
+      })
+      .catch(() => { if (alive) setMessage('조회하지 못했습니다.'); });
+    return () => { alive = false; };
+  }, []);
+
+  const edit = (partNo, part) => setRows(rows.map(r => (r.partNo === partNo ? { ...r, ...part } : r)));
+
+  async function save() {
+    if (changed.some(r => r.qty === '')) {
+      setMessage('수량을 입력하세요.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.put('/part/list', changed);
+      setOrigin(origin.map(o => changed.find(r => r.partNo === o.partNo) ?? o));
+      setMessage(`${changed.length}건을 저장했습니다.`);
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <button disabled={!changed.length || saving} onClick={save}>바뀐 행 저장 ({changed.length})</button>
+        <button disabled={!changed.length || saving} onClick={() => setRows(origin)}>원래대로</button>
+      </div>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>업체</th><th>수량</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+              <td className={isChanged(r, 'vendor') ? 'changed' : ''}>
+                <input value={r.vendor} aria-label={`${r.partNo} 업체`} onChange={e => edit(r.partNo, { vendor: e.target.value })} />
+              </td>
+              <td className={isChanged(r, 'qty') ? 'changed' : ''}>
+                <input type="number" value={r.qty} aria-label={`${r.partNo} 수량`}
+                  onChange={e => edit(r.partNo, { qty: e.target.value === '' ? '' : Number(e.target.value) })} />
+              </td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={4}>부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

@@ -1,0 +1,102 @@
+--- Vue UploadProgress.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const percent = ref(0);
+const uploading = ref(false);
+const message = ref('');
+let controller = new AbortController();
+
+async function upload(e) {
+  const input = e.target;
+  const file = input.files?.[0];
+  if (!file) return;
+  const body = new FormData();
+  body.append('file', file);
+  input.value = '';
+
+  controller = new AbortController();
+  percent.value = 0;
+  message.value = '';
+  uploading.value = true;
+  try {
+    await api.post('/file', body, {
+      signal: controller.signal,
+      timeout: 0,
+      onUploadProgress: p => { percent.value = Math.round((p.progress ?? 0) * 100); },
+    });
+    message.value = `${file.name} 올렸습니다.`;
+  } catch (err) {
+    message.value = axios.isCancel(err) ? '올리기를 취소했습니다.' : '올리지 못했습니다.';
+  } finally {
+    uploading.value = false;
+  }
+}
+
+onUnmounted(() => controller.abort());
+</script>
+
+<template>
+  <label>첨부 파일 <input type="file" :disabled="uploading" @change="upload" /></label>
+  <p v-if="uploading">
+    <progress :value="percent" max="100" aria-label="진행률" />
+    {{ percent < 100 ? `${percent}%` : '서버에서 처리 중…' }}
+    <button @click="controller.abort()">취소</button>
+  </p>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React UploadProgress.jsx
+import { useEffect, useRef, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function UploadProgress() {
+  const [percent, setPercent] = useState(0);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState('');
+  const controller = useRef(null);
+
+  useEffect(() => () => controller.current?.abort(), []);
+
+  async function upload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append('file', file);
+    e.target.value = '';
+
+    controller.current = new AbortController();
+    setPercent(0);
+    setMessage('');
+    setUploading(true);
+    try {
+      await api.post('/file', body, {
+        signal: controller.current.signal,
+        timeout: 0,
+        onUploadProgress: p => setPercent(Math.round((p.progress ?? 0) * 100)),
+      });
+      setMessage(`${file.name} 올렸습니다.`);
+    } catch (err) {
+      setMessage(axios.isCancel(err) ? '올리기를 취소했습니다.' : '올리지 못했습니다.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <>
+      <label>첨부 파일 <input type="file" disabled={uploading} onChange={upload} /></label>
+      {uploading && (
+        <p>
+          <progress value={percent} max={100} aria-label="진행률" />{' '}
+          {percent < 100 ? `${percent}%` : '서버에서 처리 중…'}{' '}
+          <button onClick={() => controller.current?.abort()}>취소</button>
+        </p>
+      )}
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

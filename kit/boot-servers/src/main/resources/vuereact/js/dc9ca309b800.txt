@@ -1,0 +1,50 @@
+--- Vue PriceForm.vue
+<script setup>
+import { ref } from 'vue';
+import PriceField from './PriceField.vue';
+
+const approved = ref(false);
+</script>
+
+<template>
+  <label><input v-model="approved" type="checkbox"> 승인 완료</label>
+  <PriceField label="단가" :price="12500" :editable="!approved" />
+  <PriceField label="금형비" :price="800" editable :show-unit="false" />
+  <PriceField label="운송비" :price="300" />
+</template>
+
+--- Vue PriceField.vue
+<script setup>
+const { label, price, editable = false, showUnit = true } = defineProps({
+  label: { type: String, required: true },
+  price: { type: Number, required: true },
+  editable: Boolean,
+  showUnit: Boolean,
+});
+</script>
+
+<template>
+  <p>{{ label }} {{ price.toLocaleString('ko-KR') }}{{ showUnit ? '원' : '' }} <button v-if="editable">{{ label }} 수정</button></p>
+</template>
+
+--- React PriceForm.jsx
+import { useState } from 'react';
+import PriceField from './PriceField';
+
+export default function PriceForm() {
+  const [approved, setApproved] = useState(false);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} /> 승인 완료</label>
+      <PriceField label="단가" price={12500} editable={!approved} />
+      <PriceField label="금형비" price={800} editable showUnit={false} />
+      <PriceField label="운송비" price={300} />
+    </>
+  );
+}
+
+--- React PriceField.jsx
+export default function PriceField({ label, price, editable = false, showUnit = true }) {
+  return <p>{label} {price.toLocaleString('ko-KR')}{showUnit ? '원' : ''} {editable && <button>{label} 수정</button>}</p>;
+}

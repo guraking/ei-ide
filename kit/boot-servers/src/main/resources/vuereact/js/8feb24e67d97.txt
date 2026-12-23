@@ -1,0 +1,113 @@
+--- Vue CodeFilters.vue
+<script setup>
+import { ref } from 'vue';
+import { useCodes } from './useCodes';
+
+const { codes, failed } = useCodes('PART_STATUS', 'CAR_TYPE');
+const status = ref('');
+const carType = ref('');
+</script>
+
+<template>
+  <p>
+    <label for="status">상태</label>
+    <select id="status" v-model="status">
+      <option value="">전체</option>
+      <option v-for="c in codes.PART_STATUS" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+    <label for="carType">차종</label>
+    <select id="carType" v-model="carType">
+      <option value="">전체</option>
+      <option v-for="c in codes.CAR_TYPE" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+  </p>
+  <p v-if="failed">코드를 조회하지 못했습니다.</p>
+  <p>조회 조건: {{ status || '전체' }}, {{ carType || '전체' }}</p>
+</template>
+
+--- Vue useCodes.js
+import { ref } from 'vue';
+import api from '@/api';
+
+const cache = new Map();
+
+function loadCodes(grpCds) {
+  let request = cache.get(grpCds);
+  if (!request) {
+    request = api.get('/code/list', { params: { grpCds } }).then(res => res.data);
+    request.catch(() => cache.delete(grpCds));
+    cache.set(grpCds, request);
+  }
+  return request;
+}
+
+export function useCodes(...groups) {
+  const split = (list) => Object.fromEntries(groups.map(g => [g, list.filter(c => c.grpCd === g)]));
+  const codes = ref(split([]));
+  const failed = ref(false);
+  loadCodes(groups.join(',')).then(list => { codes.value = split(list); }, () => { failed.value = true; });
+  return { codes, failed };
+}
+
+--- React CodeFilters.jsx
+import { useState } from 'react';
+import { useCodes } from './useCodes';
+
+export default function CodeFilters() {
+  const { codes, failed } = useCodes('PART_STATUS', 'CAR_TYPE');
+  const [status, setStatus] = useState('');
+  const [carType, setCarType] = useState('');
+
+  return (
+    <>
+      <p>
+        <label htmlFor="status">상태</label>
+        <select id="status" value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">전체</option>
+          {codes.PART_STATUS.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}</option>)}
+        </select>
+        <label htmlFor="carType">차종</label>
+        <select id="carType" value={carType} onChange={e => setCarType(e.target.value)}>
+          <option value="">전체</option>
+          {codes.CAR_TYPE.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}</option>)}
+        </select>
+      </p>
+      {failed && <p>코드를 조회하지 못했습니다.</p>}
+      <p>조회 조건: {status || '전체'}, {carType || '전체'}</p>
+    </>
+  );
+}
+
+--- React useCodes.js
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const cache = new Map();
+
+function loadCodes(grpCds) {
+  let request = cache.get(grpCds);
+  if (!request) {
+    request = api.get('/code/list', { params: { grpCds } }).then(res => res.data);
+    request.catch(() => cache.delete(grpCds));
+    cache.set(grpCds, request);
+  }
+  return request;
+}
+
+export function useCodes(...groups) {
+  const [list, setList] = useState([]);
+  const [failed, setFailed] = useState(false);
+  const grpCds = groups.join(',');
+
+  useEffect(() => {
+    let alive = true;
+    loadCodes(grpCds).then(
+      codes => { if (alive) { setList(codes); setFailed(false); } },
+      () => { if (alive) setFailed(true); },
+    );
+    return () => { alive = false; };
+  }, [grpCds]);
+
+  const codes = Object.fromEntries(groups.map(g => [g, list.filter(c => c.grpCd === g)]));
+  return { codes, failed };
+}

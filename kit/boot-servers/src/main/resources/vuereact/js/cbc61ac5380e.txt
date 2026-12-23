@@ -1,0 +1,44 @@
+--- Vue MoveButtons.vue
+<script setup>
+import { useRoute, useRouter } from 'vue-router';
+
+const route = useRoute();
+const router = useRouter();
+
+function back() {
+  if (window.history.state?.back) router.back();
+  else router.replace('/part');
+}
+</script>
+
+<template>
+  <p>현재 주소 {{ route.fullPath }}</p>
+  <button @click="router.push('/part/new')">등록 화면 (push)</button>
+  <button @click="router.replace('/part/52910-P2000')">저장하고 상세로 (replace)</button>
+  <button @click="router.push({ path: '/part', query: { carType: 'NX4' } })">NX4 목록</button>
+  <button @click="back">뒤로</button>
+</template>
+
+--- React MoveButtons.jsx
+import { useLocation, useNavigate } from 'react-router-dom';
+
+export default function MoveButtons() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  function back() {
+    // idx 는 React Router 가 history.state 에 적는 이동 순번. 0 이면 처음 연 화면이다
+    if (window.history.state?.idx > 0) navigate(-1);
+    else navigate('/part', { replace: true });
+  }
+
+  return (
+    <>
+      <p>현재 주소 {location.pathname + location.search}</p>
+      <button onClick={() => navigate('/part/new')}>등록 화면 (push)</button>
+      <button onClick={() => navigate('/part/52910-P2000', { replace: true })}>저장하고 상세로 (replace)</button>
+      <button onClick={() => navigate({ pathname: '/part', search: '?carType=NX4' })}>NX4 목록</button>
+      <button onClick={back}>뒤로</button>
+    </>
+  );
+}

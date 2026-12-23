@@ -1,0 +1,90 @@
+--- Vue PartResponsive.vue
+<script setup>
+import { useMediaQuery } from './useMediaQuery';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+];
+const narrow = useMediaQuery('(max-width: 600px)');
+</script>
+
+<template>
+  <ul v-if="narrow">
+    <li v-for="row in rows" :key="row.partNo">{{ row.partName }} {{ row.qty }}개</li>
+  </ul>
+  <table v-else>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+        <td>{{ row.qty }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- Vue useMediaQuery.js
+import { onScopeDispose, readonly, ref } from 'vue';
+
+export function useMediaQuery(query) {
+  const media = window.matchMedia(query);
+  const matches = ref(media.matches);
+
+  function update() {
+    matches.value = media.matches;
+  }
+
+  media.addEventListener('change', update);
+  onScopeDispose(() => media.removeEventListener('change', update));
+
+  return readonly(matches);
+}
+
+--- React PartResponsive.jsx
+import { useMediaQuery } from './useMediaQuery';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+];
+
+export default function PartResponsive() {
+  const narrow = useMediaQuery('(max-width: 600px)');
+
+  if (narrow) {
+    return (
+      <ul>
+        {rows.map(row => <li key={row.partNo}>{row.partName} {row.qty}개</li>)}
+      </ul>
+    );
+  }
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.partNo}>
+            <td>{row.partNo}</td>
+            <td>{row.partName}</td>
+            <td>{row.qty}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+--- React useMediaQuery.js
+import { useCallback, useSyncExternalStore } from 'react';
+
+export function useMediaQuery(query) {
+  const subscribe = useCallback((onChange) => {
+    const media = window.matchMedia(query);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches);
+}

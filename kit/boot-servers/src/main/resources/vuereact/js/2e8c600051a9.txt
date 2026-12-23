@@ -1,0 +1,47 @@
+--- Vue LongList.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const SHOW_AT = 200;
+const issues = Array.from({ length: 30 }, (_, i) => `IS-2026-${String(142 - i).padStart(4, '0')}`);
+const show = ref(false);
+const scroll = () => { show.value = window.scrollY > SHOW_AT; };
+const toTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
+onMounted(() => {
+  scroll();
+  window.addEventListener('scroll', scroll, { passive: true });
+});
+onUnmounted(() => window.removeEventListener('scroll', scroll));
+</script>
+
+<template>
+  <h3>이슈 목록</h3>
+  <ul><li v-for="no in issues" :key="no">{{ no }}</li></ul>
+  <button v-if="show" class="top" @click="toTop">맨 위로 ▲</button>
+</template>
+
+--- React LongList.jsx
+import { useEffect, useState } from 'react';
+
+const SHOW_AT = 200;
+const issues = Array.from({ length: 30 }, (_, i) => `IS-2026-${String(142 - i).padStart(4, '0')}`);
+
+export default function LongList() {
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    const scroll = () => setShow(window.scrollY > SHOW_AT);
+    scroll();
+    window.addEventListener('scroll', scroll, { passive: true });
+    return () => window.removeEventListener('scroll', scroll);
+  }, []);
+
+  return (
+    <>
+      <h3>이슈 목록</h3>
+      <ul>{issues.map(no => <li key={no}>{no}</li>)}</ul>
+      {show && <button className="top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>맨 위로 ▲</button>}
+    </>
+  );
+}

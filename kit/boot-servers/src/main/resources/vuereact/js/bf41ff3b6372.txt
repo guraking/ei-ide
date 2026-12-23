@@ -1,0 +1,34 @@
+--- Vue FilterPanel.vue
+<script setup>
+import { ref } from 'vue';
+
+const open = ref(false);
+</script>
+
+<template>
+  <button @click="open = !open">상세 조건</button>
+  <Transition enter-active-class="slide-in" leave-active-class="slide-out">
+    <div v-if="open" class="panel">협력사 · 차종 · 등록일로 조회합니다.</div>
+  </Transition>
+</template>
+
+--- React FilterPanel.jsx
+import { useState } from 'react';
+
+export default function FilterPanel() {
+  const [state, setState] = useState('closed');
+
+  return (
+    <>
+      <button onClick={() => setState(state === 'open' ? 'closing' : 'open')}>상세 조건</button>
+      {state !== 'closed' && (
+        <div
+          className={`panel ${state === 'open' ? 'slide-in' : 'slide-out'}`}
+          onAnimationEnd={e => { if (state === 'closing' && e.target === e.currentTarget) setState('closed'); }}
+        >
+          협력사 · 차종 · 등록일로 조회합니다.
+        </div>
+      )}
+    </>
+  );
+}

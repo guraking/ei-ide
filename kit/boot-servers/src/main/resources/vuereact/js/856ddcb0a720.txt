@@ -1,0 +1,135 @@
+--- Vue IssueList.vue
+<script setup>
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+const ISSUES = [
+  { issueNo: 'IS-2026-0142', title: '브래킷 용접 불량', status: 'IN_PROGRESS' },
+  { issueNo: 'IS-2026-0143', title: '커버 도장 얼룩', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0151', title: '그릴 체결 간섭', status: 'IN_PROGRESS' },
+];
+const route = useRoute();
+const router = useRouter();
+const status = computed({
+  get: () => String(route.query.status ?? ''),
+  set: value => { router.replace({ query: { ...route.query, status: value || undefined } }); },
+});
+const rows = computed(() => ISSUES.filter(issue => !status.value || issue.status === status.value));
+</script>
+
+<template>
+  <h2>이슈 목록</h2>
+  <select v-model="status" aria-label="상태">
+    <option value="">전체</option>
+    <option value="IN_PROGRESS">진행</option>
+    <option value="APPROVED">승인</option>
+  </select>
+  <ul>
+    <li v-for="row in rows" :key="row.issueNo">
+      <RouterLink :to="{ path: `/issue/${row.issueNo}`, state: { from: route.fullPath } }">{{ row.issueNo }}</RouterLink> {{ row.title }}
+    </li>
+  </ul>
+</template>
+
+--- Vue IssueDetail.vue
+<script setup>
+const listPath = window.history.state?.from ?? '/issue';
+</script>
+
+<template>
+  <h2>이슈 {{ $route.params.issueNo }}</h2>
+  <RouterLink :to="listPath">목록</RouterLink>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import IssueDetail from './IssueDetail.vue';
+import IssueList from './IssueList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/issue', component: IssueList },
+    { path: '/issue/:issueNo', component: IssueDetail },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React IssueList.jsx
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+
+const ISSUES = [
+  { issueNo: 'IS-2026-0142', title: '브래킷 용접 불량', status: 'IN_PROGRESS' },
+  { issueNo: 'IS-2026-0143', title: '커버 도장 얼룩', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0151', title: '그릴 체결 간섭', status: 'IN_PROGRESS' },
+];
+
+export default function IssueList() {
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const status = params.get('status') ?? '';
+  const rows = ISSUES.filter(issue => !status || issue.status === status);
+
+  function changeStatus(value) {
+    const next = new URLSearchParams(params);
+    if (value) next.set('status', value);
+    else next.delete('status');
+    setParams(next, { replace: true });
+  }
+
+  return (
+    <>
+      <h2>이슈 목록</h2>
+      <select value={status} onChange={e => changeStatus(e.target.value)} aria-label="상태">
+        <option value="">전체</option>
+        <option value="IN_PROGRESS">진행</option>
+        <option value="APPROVED">승인</option>
+      </select>
+      <ul>
+        {rows.map(row => (
+          <li key={row.issueNo}>
+            <Link to={`/issue/${row.issueNo}`} state={{ from: location.pathname + location.search }}>{row.issueNo}</Link> {row.title}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+--- React IssueDetail.jsx
+import { Link, useLocation, useParams } from 'react-router-dom';
+
+export default function IssueDetail() {
+  const { issueNo } = useParams();
+  const state = useLocation().state;
+
+  return (
+    <>
+      <h2>이슈 {issueNo}</h2>
+      <Link to={state?.from ?? '/issue'}>목록</Link>
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import IssueDetail from './IssueDetail';
+import IssueList from './IssueList';
+
+export default createBrowserRouter([
+  { path: '/issue', element: <IssueList /> },
+  { path: '/issue/:issueNo', element: <IssueDetail /> },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

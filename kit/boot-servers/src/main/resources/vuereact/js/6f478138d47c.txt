@@ -1,0 +1,105 @@
+--- Vue PartList.vue
+<script setup>
+const partNos = Array.from({ length: 40 }, (_, i) => `52910-P2${String(i + 1).padStart(3, '0')}`);
+</script>
+
+<template>
+  <h2>부품 목록</h2>
+  <ul>
+    <li v-for="partNo in partNos" :key="partNo"><RouterLink :to="`/part/${partNo}`">{{ partNo }}</RouterLink></li>
+  </ul>
+</template>
+
+--- Vue PartDetail.vue
+<template>
+  <h2>부품 {{ $route.params.partNo }}</h2>
+  <p v-for="n in 30" :key="n">변경 이력 {{ n }}</p>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartDetail from './PartDetail.vue';
+import PartList from './PartList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  scrollBehavior: (_to, _from, savedPosition) => savedPosition ?? { top: 0 },
+  routes: [
+    { path: '/part', component: PartList },
+    { path: '/part/:partNo', component: PartDetail },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React App.jsx
+import { Outlet, ScrollRestoration } from 'react-router-dom';
+
+export default function App() {
+  return (
+    <>
+      <Outlet />
+      <ScrollRestoration />
+    </>
+  );
+}
+
+--- React PartList.jsx
+import { Link } from 'react-router-dom';
+
+const PART_NOS = Array.from({ length: 40 }, (_, i) => `52910-P2${String(i + 1).padStart(3, '0')}`);
+
+export default function PartList() {
+  return (
+    <>
+      <h2>부품 목록</h2>
+      <ul>
+        {PART_NOS.map(partNo => <li key={partNo}><Link to={`/part/${partNo}`}>{partNo}</Link></li>)}
+      </ul>
+    </>
+  );
+}
+
+--- React PartDetail.jsx
+import { useParams } from 'react-router-dom';
+
+const LOGS = Array.from({ length: 30 }, (_, i) => i + 1);
+
+export default function PartDetail() {
+  const { partNo } = useParams();
+
+  return (
+    <>
+      <h2>부품 {partNo}</h2>
+      {LOGS.map(n => <p key={n}>변경 이력 {n}</p>)}
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import PartDetail from './PartDetail';
+import PartList from './PartList';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [
+      { path: '/part', element: <PartList /> },
+      { path: '/part/:partNo', element: <PartDetail /> },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

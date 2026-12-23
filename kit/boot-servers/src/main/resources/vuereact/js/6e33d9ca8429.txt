@@ -1,0 +1,74 @@
+--- Vue QtyHistory.vue
+<script setup>
+import { markRaw, reactive } from 'vue';
+import { EditHistory } from './editHistory';
+
+const editor = reactive({ qty: 100, history: markRaw(new EditHistory()) });
+
+function add() {
+  editor.history.push(editor.qty);
+  editor.qty += 10;
+}
+
+function undo() {
+  editor.qty = editor.history.pop() ?? editor.qty;
+}
+</script>
+
+<template>
+  <p>수량 {{ editor.qty }}개</p>
+  <button @click="add">+10</button>
+  <button @click="undo">되돌리기</button>
+</template>
+
+--- Vue editHistory.js
+export class EditHistory {
+  #values = [];
+
+  push(value) {
+    this.#values.push(value);
+  }
+
+  pop() {
+    return this.#values.pop();
+  }
+}
+
+--- React QtyHistory.jsx
+import { useState } from 'react';
+import { EditHistory } from './editHistory';
+
+export default function QtyHistory() {
+  const [qty, setQty] = useState(100);
+  const [history] = useState(() => new EditHistory());
+
+  function add() {
+    history.push(qty);
+    setQty(qty + 10);
+  }
+
+  function undo() {
+    setQty(history.pop() ?? qty);
+  }
+
+  return (
+    <>
+      <p>수량 {qty}개</p>
+      <button onClick={add}>+10</button>
+      <button onClick={undo}>되돌리기</button>
+    </>
+  );
+}
+
+--- React editHistory.js
+export class EditHistory {
+  #values = [];
+
+  push(value) {
+    this.#values.push(value);
+  }
+
+  pop() {
+    return this.#values.pop();
+  }
+}

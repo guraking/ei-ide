@@ -1,0 +1,54 @@
+--- Vue BigPartList.vue
+<script setup>
+import { computed, shallowRef } from 'vue';
+
+const PAGE_SIZE = 4;
+const rows = shallowRef(
+  Array.from({ length: 5000 }, (_, i) => ({ partNo: `52910-P${String(i + 1).padStart(4, '0')}`, qty: 10 })),
+);
+const totalQty = computed(() => rows.value.reduce((sum, r) => sum + r.qty, 0));
+
+function addQty(partNo) {
+  rows.value = rows.value.map(r => (r.partNo === partNo ? { ...r, qty: r.qty + 10 } : r));
+}
+</script>
+
+<template>
+  <p>{{ rows.length.toLocaleString('ko-KR') }}건 · 수량 합계 {{ totalQty.toLocaleString('ko-KR') }}개</p>
+  <ul>
+    <li v-for="row in rows.slice(0, PAGE_SIZE)" :key="row.partNo">
+      {{ row.partNo }} {{ row.qty }}개 <button :aria-label="`${row.partNo} 늘리기`" @click="addQty(row.partNo)">+10</button>
+    </li>
+  </ul>
+</template>
+
+--- React BigPartList.jsx
+import { useState } from 'react';
+
+const PAGE_SIZE = 4;
+
+function createRows() {
+  return Array.from({ length: 5000 }, (_, i) => ({ partNo: `52910-P${String(i + 1).padStart(4, '0')}`, qty: 10 }));
+}
+
+export default function BigPartList() {
+  const [rows, setRows] = useState(createRows);
+  const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
+
+  function addQty(partNo) {
+    setRows(prev => prev.map(r => (r.partNo === partNo ? { ...r, qty: r.qty + 10 } : r)));
+  }
+
+  return (
+    <>
+      <p>{rows.length.toLocaleString('ko-KR')}건 · 수량 합계 {totalQty.toLocaleString('ko-KR')}개</p>
+      <ul>
+        {rows.slice(0, PAGE_SIZE).map(row => (
+          <li key={row.partNo}>
+            {row.partNo} {row.qty}개 <button aria-label={`${row.partNo} 늘리기`} onClick={() => addQty(row.partNo)}>+10</button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

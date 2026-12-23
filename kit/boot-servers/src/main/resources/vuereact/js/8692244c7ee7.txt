@@ -1,0 +1,35 @@
+--- Vue AddButton.vue
+<script setup>
+import { ref } from 'vue';
+
+const qty = ref(0);
+
+function add() {
+  qty.value += 10;
+}
+</script>
+
+<template>
+  <p>입고 수량 {{ qty }}개</p>
+  <button type="button" @click="add">10개 입고</button>
+  <button type="button" @click="qty = 0">비우기</button>
+</template>
+
+--- React AddButton.jsx
+import { useState } from 'react';
+
+export default function AddButton() {
+  const [qty, setQty] = useState(0);
+
+  function add() {
+    setQty(qty + 10);
+  }
+
+  return (
+    <>
+      <p>입고 수량 {qty}개</p>
+      <button type="button" onClick={add}>10개 입고</button>
+      <button type="button" onClick={() => setQty(0)}>비우기</button>
+    </>
+  );
+}

@@ -1,0 +1,67 @@
+--- Vue PrivacyDialog.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+
+const dialog = useTemplateRef('dialog');
+const result = ref('아직 선택하지 않았습니다.');
+
+function open() {
+  if (!dialog.value) return;
+  dialog.value.returnValue = '';
+  dialog.value.showModal();
+}
+
+function onClose() {
+  const picked = dialog.value?.returnValue;
+  result.value = picked === 'agree' ? '동의했습니다.' : picked === 'reject' ? '동의하지 않았습니다.' : '선택하지 않고 닫았습니다.';
+}
+</script>
+
+<template>
+  <div>
+    <button @click="open">보안 서약 보기</button>
+    <p>{{ result }}</p>
+    <dialog ref="dialog" aria-labelledby="privacy-title" @close="onClose">
+      <h3 id="privacy-title">보안 서약</h3>
+      <p>도면과 단가 자료를 외부로 보내지 않겠습니다.</p>
+      <form method="dialog" class="buttons">
+        <button value="agree">동의</button>
+        <button value="reject">동의 안 함</button>
+      </form>
+    </dialog>
+  </div>
+</template>
+
+--- React PrivacyDialog.jsx
+import { useRef, useState } from 'react';
+
+export default function PrivacyDialog() {
+  const dialog = useRef(null);
+  const [result, setResult] = useState('아직 선택하지 않았습니다.');
+
+  function open() {
+    if (!dialog.current) return;
+    dialog.current.returnValue = '';
+    dialog.current.showModal();
+  }
+
+  function onClose() {
+    const picked = dialog.current?.returnValue;
+    setResult(picked === 'agree' ? '동의했습니다.' : picked === 'reject' ? '동의하지 않았습니다.' : '선택하지 않고 닫았습니다.');
+  }
+
+  return (
+    <div>
+      <button onClick={open}>보안 서약 보기</button>
+      <p>{result}</p>
+      <dialog ref={dialog} aria-labelledby="privacy-title" onClose={onClose}>
+        <h3 id="privacy-title">보안 서약</h3>
+        <p>도면과 단가 자료를 외부로 보내지 않겠습니다.</p>
+        <form method="dialog" className="buttons">
+          <button value="agree">동의</button>
+          <button value="reject">동의 안 함</button>
+        </form>
+      </dialog>
+    </div>
+  );
+}

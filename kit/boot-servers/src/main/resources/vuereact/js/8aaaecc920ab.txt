@@ -1,0 +1,51 @@
+--- Vue IssueEdit.vue
+<script setup>
+import { ref, watch } from 'vue';
+import api from '@/api';
+
+const content = ref('우측 1.2mm 단차');
+const notice = ref('아직 고치지 않았습니다.');
+
+watch(content, async () => {
+  try {
+    await api.post('/issue/IS-2026-0142/editing');
+    notice.value = '다른 사용자에게 편집 중으로 보입니다.';
+  } catch {
+    notice.value = '편집 중 표시를 하지 못했습니다.';
+  }
+}, { once: true });
+</script>
+
+<template>
+  <label>내용 <input v-model="content"></label>
+  <p>{{ notice }}</p>
+</template>
+
+--- React IssueEdit.jsx
+import { useRef, useState } from 'react';
+import api from '@/api';
+
+export default function IssueEdit() {
+  const [content, setContent] = useState('우측 1.2mm 단차');
+  const [notice, setNotice] = useState('아직 고치지 않았습니다.');
+  const sent = useRef(false);
+
+  async function change(value) {
+    setContent(value);
+    if (sent.current) return;
+    sent.current = true;
+    try {
+      await api.post('/issue/IS-2026-0142/editing');
+      setNotice('다른 사용자에게 편집 중으로 보입니다.');
+    } catch {
+      setNotice('편집 중 표시를 하지 못했습니다.');
+    }
+  }
+
+  return (
+    <>
+      <label>내용 <input value={content} onChange={e => change(e.target.value)} /></label>
+      <p>{notice}</p>
+    </>
+  );
+}

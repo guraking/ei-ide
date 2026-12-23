@@ -89,7 +89,7 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 
 /**
- * 「TS 작업대」: 자바 ViewModel · Request(DTO) 클래스로 TypeScript interface 를 만든다. 고른 프로젝트 클래스 · 붙여 넣은 자바 글 · 예제가 왼쪽,
+ * 「Java → TS 타입 만들기」: 자바 ViewModel · Request(DTO) 클래스로 TypeScript interface 를 만든다. 고른 프로젝트 클래스 · 붙여 넣은 자바 글 · 예제가 왼쪽,
  * 만든 TS 와 「기존 TS 와 견주기」 가 오른쪽. 바꾸는 규칙은 TsGen, 자바 읽기는 TsRead(PSI) · JavaDtoParser(붙여 넣은 글), .ts 파일 다루기는 TsFile.
  */
 public final class TsBenchDialog extends DialogWrapper {
@@ -182,7 +182,7 @@ public final class TsBenchDialog extends DialogWrapper {
       }
     };
     for (String c : classes) classNames.addElement(c);
-    setTitle("TS 작업대");
+    setTitle("Java → TS 타입 만들기");
     setModal(false);
     getCancelAction().putValue(Action.NAME, "닫기");
     init();

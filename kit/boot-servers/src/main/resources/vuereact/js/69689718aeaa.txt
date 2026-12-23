@@ -1,0 +1,71 @@
+--- Vue PartRowCopy.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = ref([
+  { id: 1, partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', carType: 'NX4' },
+  { id: 2, partNo: '86511-N9000', partName: '프런트 범퍼 커버', carType: 'MQ4' },
+]);
+const copiedId = ref(0);
+let lastId = 2;
+
+const vFocusIf = { mounted: (el, { value }) => { if (value) el.focus(); } };
+
+function copy(index) {
+  copiedId.value = ++lastId;
+  rows.value.splice(index + 1, 0, { ...rows.value[index], id: lastId, partNo: '' });
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>차종</th><th class="btn">복사</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.id">
+        <td><input v-model="r.partNo" v-focus-if="r.id === copiedId" placeholder="새 품번" :aria-label="`${i + 1}행 품번`"></td>
+        <td><input v-model="r.partName" :aria-label="`${i + 1}행 품명`"></td>
+        <td><input v-model="r.carType" :aria-label="`${i + 1}행 차종`"></td>
+        <td><button :aria-label="`${i + 1}행 복사`" @click="copy(i)">복사</button></td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartRowCopy.jsx
+import { useRef, useState } from 'react';
+
+export default function PartRowCopy() {
+  const [rows, setRows] = useState([
+    { id: 1, partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', carType: 'NX4' },
+    { id: 2, partNo: '86511-N9000', partName: '프런트 범퍼 커버', carType: 'MQ4' },
+  ]);
+  const [copiedId, setCopiedId] = useState(0);
+  const lastId = useRef(2);
+
+  const edit = (id, part) => setRows(rows.map(r => (r.id === id ? { ...r, ...part } : r)));
+
+  function copy(index) {
+    const id = ++lastId.current;
+    setCopiedId(id);
+    setRows(rows.toSpliced(index + 1, 0, { ...rows[index], id, partNo: '' }));
+  }
+
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>차종</th><th className="btn">복사</th></tr></thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={r.id}>
+            <td>
+              <input value={r.partNo} autoFocus={r.id === copiedId} placeholder="새 품번" aria-label={`${i + 1}행 품번`}
+                onChange={e => edit(r.id, { partNo: e.target.value })} />
+            </td>
+            <td><input value={r.partName} aria-label={`${i + 1}행 품명`} onChange={e => edit(r.id, { partName: e.target.value })} /></td>
+            <td><input value={r.carType} aria-label={`${i + 1}행 차종`} onChange={e => edit(r.id, { carType: e.target.value })} /></td>
+            <td><button aria-label={`${i + 1}행 복사`} onClick={() => copy(i)}>복사</button></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

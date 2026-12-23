@@ -1,0 +1,94 @@
+--- Vue ListOption.vue
+<script setup>
+import { useLocalStorage } from './useLocalStorage';
+
+const option = useLocalStorage('part-list-option', { pageSize: 20, showVendor: true });
+</script>
+
+<template>
+  <label for="pageSize">페이지 크기</label>
+  <select id="pageSize" v-model.number="option.pageSize">
+    <option :value="20">20건</option>
+    <option :value="50">50건</option>
+  </select>
+  <label><input v-model="option.showVendor" type="checkbox"> 협력사 칼럼 보기</label>
+  <p>{{ option.pageSize }}건씩 · 협력사 칼럼 {{ option.showVendor ? '보임' : '숨김' }}</p>
+</template>
+
+--- Vue useLocalStorage.js
+import { ref, watch } from 'vue';
+
+export function useLocalStorage(key, initial) {
+  const value = ref(read(key, initial));
+
+  watch(value, next => {
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch (e) {
+      console.warn('저장하지 못했습니다.', key, e);
+    }
+  }, { deep: true });
+
+  return value;
+}
+
+function read(key, initial) {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved === null ? initial : JSON.parse(saved);
+  } catch {
+    return initial;
+  }
+}
+
+--- React ListOption.jsx
+import { useLocalStorage } from './useLocalStorage';
+
+export default function ListOption() {
+  const [option, setOption] = useLocalStorage('part-list-option', { pageSize: 20, showVendor: true });
+
+  return (
+    <>
+      <label htmlFor="pageSize">페이지 크기</label>
+      <select id="pageSize" value={option.pageSize} onChange={e => setOption({ ...option, pageSize: Number(e.target.value) })}>
+        <option value={20}>20건</option>
+        <option value={50}>50건</option>
+      </select>
+      <label>
+        <input
+          type="checkbox"
+          checked={option.showVendor}
+          onChange={e => setOption({ ...option, showVendor: e.target.checked })}
+        />
+        {' '}협력사 칼럼 보기
+      </label>
+      <p>{option.pageSize}건씩 · 협력사 칼럼 {option.showVendor ? '보임' : '숨김'}</p>
+    </>
+  );
+}
+
+--- React useLocalStorage.js
+import { useEffect, useState } from 'react';
+
+export function useLocalStorage(key, initial) {
+  const [value, setValue] = useState(() => read(key, initial));
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      console.warn('저장하지 못했습니다.', key, e);
+    }
+  }, [key, value]);
+
+  return [value, setValue];
+}
+
+function read(key, initial) {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved === null ? initial : JSON.parse(saved);
+  } catch {
+    return initial;
+  }
+}

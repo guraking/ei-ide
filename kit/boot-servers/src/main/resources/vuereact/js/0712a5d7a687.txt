@@ -1,0 +1,76 @@
+--- Vue IssuePages.vue
+<script setup>
+import { computed, ref } from 'vue';
+import { usePagination } from './usePagination';
+
+const issues = Array.from({ length: 7 }, (_, i) => ({ issueNo: `IS-2026-014${i}`, urgent: i % 3 === 0 }));
+const urgentOnly = ref(false);
+const rows = computed(() => (urgentOnly.value ? issues.filter(row => row.urgent) : issues));
+const { page, pageCount, pageRows, go } = usePagination(rows, 3);
+</script>
+
+<template>
+  <label><input v-model="urgentOnly" type="checkbox"> 긴급만</label>
+  <ul>
+    <li v-for="row in pageRows" :key="row.issueNo">{{ row.issueNo }}{{ row.urgent ? ' (긴급)' : '' }}</li>
+  </ul>
+  <button :disabled="page === 1" @click="go(page - 1)">이전</button>
+  <button :disabled="page === pageCount" @click="go(page + 1)">다음</button>
+  <p>{{ page }} / {{ pageCount }} 페이지 · 전체 {{ rows.length }}건</p>
+</template>
+
+--- Vue usePagination.js
+import { computed, ref } from 'vue';
+
+export function usePagination(rows, size) {
+  const wanted = ref(1);
+  const pageCount = computed(() => Math.max(1, Math.ceil(rows.value.length / size)));
+  const page = computed(() => Math.min(wanted.value, pageCount.value));
+  const pageRows = computed(() => rows.value.slice((page.value - 1) * size, page.value * size));
+
+  function go(next) {
+    wanted.value = Math.min(Math.max(1, next), pageCount.value);
+  }
+
+  return { page, pageCount, pageRows, go };
+}
+
+--- React IssuePages.jsx
+import { useState } from 'react';
+import { usePagination } from './usePagination';
+
+const issues = Array.from({ length: 7 }, (_, i) => ({ issueNo: `IS-2026-014${i}`, urgent: i % 3 === 0 }));
+
+export default function IssuePages() {
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const rows = urgentOnly ? issues.filter(row => row.urgent) : issues;
+  const { page, pageCount, pageRows, go } = usePagination(rows, 3);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={urgentOnly} onChange={e => setUrgentOnly(e.target.checked)} /> 긴급만</label>
+      <ul>
+        {pageRows.map(row => <li key={row.issueNo}>{row.issueNo}{row.urgent ? ' (긴급)' : ''}</li>)}
+      </ul>
+      <button disabled={page === 1} onClick={() => go(page - 1)}>이전</button>
+      <button disabled={page === pageCount} onClick={() => go(page + 1)}>다음</button>
+      <p>{page} / {pageCount} 페이지 · 전체 {rows.length}건</p>
+    </>
+  );
+}
+
+--- React usePagination.js
+import { useState } from 'react';
+
+export function usePagination(rows, size) {
+  const [wanted, setWanted] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(rows.length / size));
+  const page = Math.min(wanted, pageCount);
+  const pageRows = rows.slice((page - 1) * size, page * size);
+
+  function go(next) {
+    setWanted(Math.min(Math.max(1, next), pageCount));
+  }
+
+  return { page, pageCount, pageRows, go };
+}

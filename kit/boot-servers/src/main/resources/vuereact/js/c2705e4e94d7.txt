@@ -1,0 +1,30 @@
+--- Vue RemarkEdit.vue
+<script setup>
+import { ref } from 'vue';
+
+const editing = ref(false);
+const remark = ref('금형 수정 후 재검사');
+</script>
+
+<template>
+  <input v-if="editing" v-model="remark" aria-label="비고" />
+  <p v-else>비고: {{ remark || '없음' }}</p>
+  <button @click="editing = !editing">{{ editing ? '완료' : '수정' }}</button>
+</template>
+
+--- React RemarkEdit.jsx
+import { useState } from 'react';
+
+export default function RemarkEdit() {
+  const [editing, setEditing] = useState(false);
+  const [remark, setRemark] = useState('금형 수정 후 재검사');
+
+  return (
+    <>
+      {editing
+        ? <input value={remark} onChange={e => setRemark(e.target.value)} aria-label="비고" />
+        : <p>비고: {remark || '없음'}</p>}
+      <button onClick={() => setEditing(!editing)}>{editing ? '완료' : '수정'}</button>
+    </>
+  );
+}

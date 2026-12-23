@@ -1,0 +1,56 @@
+--- Vue CardArea.vue
+<script setup>
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+
+const CARD_WIDTH = 150;
+const menuOpen = ref(true);
+const width = ref(0);
+const perRow = computed(() => Math.max(1, Math.floor(width.value / CARD_WIDTH)));
+const area = useTemplateRef('area');
+let observer;
+
+onMounted(() => {
+  observer = new ResizeObserver(([entry]) => {
+    width.value = Math.round(entry.contentRect.width);
+  });
+  if (area.value) observer.observe(area.value);
+});
+onUnmounted(() => observer?.disconnect());
+</script>
+
+<template>
+  <button @click="menuOpen = !menuOpen">{{ menuOpen ? '메뉴 접기' : '메뉴 펴기' }}</button>
+  <div class="layout">
+    <nav v-if="menuOpen">메뉴</nav>
+    <main ref="area">폭 {{ width }}px · 한 줄에 카드 {{ perRow }}개</main>
+  </div>
+</template>
+
+--- React CardArea.jsx
+import { useEffect, useRef, useState } from 'react';
+
+const CARD_WIDTH = 150;
+
+export default function CardArea() {
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [width, setWidth] = useState(0);
+  const area = useRef(null);
+  const perRow = Math.max(1, Math.floor(width / CARD_WIDTH));
+
+  useEffect(() => {
+    if (!area.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    observer.observe(area.current);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <>
+      <button onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? '메뉴 접기' : '메뉴 펴기'}</button>
+      <div className="layout">
+        {menuOpen && <nav>메뉴</nav>}
+        <main ref={area}>폭 {width}px · 한 줄에 카드 {perRow}개</main>
+      </div>
+    </>
+  );
+}

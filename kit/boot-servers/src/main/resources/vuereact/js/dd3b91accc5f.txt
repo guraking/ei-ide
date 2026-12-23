@@ -1,0 +1,151 @@
+--- Vue StepForm.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const form = reactive({ title: '', partNo: '', empNo: '', dueDate: '' });
+const steps = [
+  { name: '문제', check: () => (form.title.trim() ? '' : '제목을 입력하세요.') },
+  { name: '담당', check: () => (form.empNo.trim() && form.dueDate ? '' : '담당자 사번과 완료 예정일을 입력하세요.') },
+  { name: '확인', check: () => '' },
+];
+const step = ref(0);
+const error = ref('');
+const issueNo = ref('');
+const saving = ref(false);
+
+async function next() {
+  error.value = steps[step.value].check();
+  if (error.value) return;
+  if (step.value < steps.length - 1) {
+    step.value++;
+    return;
+  }
+  saving.value = true;
+  try {
+    issueNo.value = (await api.post('/issue', form)).data.issueNo;
+  } catch {
+    error.value = '등록하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+
+function prev() {
+  error.value = '';
+  step.value--;
+}
+</script>
+
+<template>
+  <p v-if="issueNo">{{ issueNo }} 등록했습니다.</p>
+  <template v-else>
+    <ol class="steps">
+      <li v-for="(s, i) in steps" :key="s.name" :aria-current="i === step ? 'step' : undefined">{{ i + 1 }}. {{ s.name }}</li>
+    </ol>
+    <form class="form" @submit.prevent="next">
+      <template v-if="step === 0">
+        <label for="title">제목 *</label>
+        <input id="title" v-model="form.title" />
+        <label for="partNo">품번</label>
+        <input id="partNo" v-model="form.partNo" />
+      </template>
+      <template v-else-if="step === 1">
+        <label for="empNo">담당자 사번 *</label>
+        <input id="empNo" v-model="form.empNo" />
+        <label for="dueDate">완료 예정일 *</label>
+        <input id="dueDate" v-model="form.dueDate" type="date" />
+      </template>
+      <template v-else>
+        <span>제목</span><b>{{ form.title }}</b>
+        <span>품번</span><b>{{ form.partNo || '-' }}</b>
+        <span>담당</span><b>{{ form.empNo }}, {{ form.dueDate }} 까지</b>
+      </template>
+      <p v-if="error" class="error">{{ error }}</p>
+      <div class="buttons">
+        <button type="button" :disabled="step === 0" @click="prev">이전</button>
+        <button :disabled="saving">{{ step === steps.length - 1 ? '등록' : '다음' }}</button>
+      </div>
+    </form>
+  </template>
+</template>
+
+--- React StepForm.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function StepForm() {
+  const [form, setForm] = useState({ title: '', partNo: '', empNo: '', dueDate: '' });
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState('');
+  const [issueNo, setIssueNo] = useState('');
+  const [saving, setSaving] = useState(false);
+  const steps = [
+    { name: '문제', check: () => (form.title.trim() ? '' : '제목을 입력하세요.') },
+    { name: '담당', check: () => (form.empNo.trim() && form.dueDate ? '' : '담당자 사번과 완료 예정일을 입력하세요.') },
+    { name: '확인', check: () => '' },
+  ];
+
+  async function next(e) {
+    e.preventDefault();
+    const message = steps[step].check();
+    setError(message);
+    if (message) return;
+    if (step < steps.length - 1) {
+      setStep(step + 1);
+      return;
+    }
+    setSaving(true);
+    try {
+      setIssueNo((await api.post('/issue', form)).data.issueNo);
+    } catch {
+      setError('등록하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function prev() {
+    setError('');
+    setStep(step - 1);
+  }
+
+  if (issueNo) return <p>{issueNo} 등록했습니다.</p>;
+  return (
+    <>
+      <ol className="steps">
+        {steps.map((s, i) => <li key={s.name} aria-current={i === step ? 'step' : undefined}>{i + 1}. {s.name}</li>)}
+      </ol>
+      <form className="form" onSubmit={next}>
+        {step === 0 && (
+          <>
+            <label htmlFor="title">제목 *</label>
+            <input id="title" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
+            <label htmlFor="partNo">품번</label>
+            <input id="partNo" value={form.partNo} onChange={e => setForm({ ...form, partNo: e.target.value })} />
+          </>
+        )}
+        {step === 1 && (
+          <>
+            <label htmlFor="empNo">담당자 사번 *</label>
+            <input id="empNo" value={form.empNo} onChange={e => setForm({ ...form, empNo: e.target.value })} />
+            <label htmlFor="dueDate">완료 예정일 *</label>
+            <input id="dueDate" type="date" value={form.dueDate} onChange={e => setForm({ ...form, dueDate: e.target.value })} />
+          </>
+        )}
+        {step === 2 && (
+          <>
+            <span>제목</span><b>{form.title}</b>
+            <span>품번</span><b>{form.partNo || '-'}</b>
+            <span>담당</span><b>{form.empNo}, {form.dueDate} 까지</b>
+          </>
+        )}
+        {error && <p className="error">{error}</p>}
+        <div className="buttons">
+          <button type="button" disabled={step === 0} onClick={prev}>이전</button>
+          <button disabled={saving}>{step === steps.length - 1 ? '등록' : '다음'}</button>
+        </div>
+      </form>
+    </>
+  );
+}

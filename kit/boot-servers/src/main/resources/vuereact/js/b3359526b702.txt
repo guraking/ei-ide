@@ -1,0 +1,55 @@
+--- Vue OpenTabs.vue
+<script setup>
+import { ref } from 'vue';
+
+const tabs = ref(['부품 관리', '이슈 목록', '결재함']);
+const current = ref('부품 관리');
+
+function close(tab) {
+  tabs.value = tabs.value.filter(t => t !== tab);
+  if (current.value === tab) current.value = tabs.value[0] ?? '';
+}
+</script>
+
+<template>
+  <button
+    v-for="tab in tabs"
+    :key="tab"
+    :aria-pressed="tab === current"
+    @click="current = tab"
+    @mousedown.middle.prevent
+    @auxclick.middle="close(tab)"
+  >{{ tab }}</button>
+  <p>{{ current ? `열린 화면: ${current}` : '열린 화면이 없습니다.' }}</p>
+</template>
+
+--- React OpenTabs.jsx
+import { useState } from 'react';
+
+const MIDDLE = 1;
+
+export default function OpenTabs() {
+  const [tabs, setTabs] = useState(['부품 관리', '이슈 목록', '결재함']);
+  const [current, setCurrent] = useState('부품 관리');
+
+  function close(tab) {
+    const rest = tabs.filter(t => t !== tab);
+    setTabs(rest);
+    if (current === tab) setCurrent(rest[0] ?? '');
+  }
+
+  return (
+    <>
+      {tabs.map(tab => (
+        <button
+          key={tab}
+          aria-pressed={tab === current}
+          onClick={() => setCurrent(tab)}
+          onMouseDown={e => { if (e.button === MIDDLE) e.preventDefault(); }}
+          onAuxClick={e => { if (e.button === MIDDLE) close(tab); }}
+        >{tab}</button>
+      ))}
+      <p>{current ? `열린 화면: ${current}` : '열린 화면이 없습니다.'}</p>
+    </>
+  );
+}

@@ -1,0 +1,47 @@
+--- Vue IssueFilter.vue
+<script setup>
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+const STATUSES = [{ cd: '', cdNm: '전체' }, { cd: 'IN_PROGRESS', cdNm: '진행' }, { cd: 'APPROVED', cdNm: '승인' }];
+const route = useRoute();
+const router = useRouter();
+const status = computed(() => STATUSES.find(s => s.cd === route.query.status) ?? STATUSES[0]);
+
+function choose(cd) {
+  router.push({ query: { ...route.query, status: cd || undefined } });
+}
+</script>
+
+<template>
+  <button v-for="s in STATUSES" :key="s.cd" :aria-pressed="s === status" @click="choose(s.cd)">{{ s.cdNm }}</button>
+  <p>상태 {{ status.cdNm }} · 차종 {{ route.query.carType ?? '전체' }}</p>
+</template>
+
+--- React IssueFilter.jsx
+import { useSearchParams } from 'react-router-dom';
+
+const STATUSES = [{ cd: '', cdNm: '전체' }, { cd: 'IN_PROGRESS', cdNm: '진행' }, { cd: 'APPROVED', cdNm: '승인' }];
+
+export default function IssueFilter() {
+  const [params, setParams] = useSearchParams();
+  const status = STATUSES.find(s => s.cd === params.get('status')) ?? STATUSES[0];
+
+  function choose(cd) {
+    setParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (cd) next.set('status', cd);
+      else next.delete('status');
+      return next;
+    });
+  }
+
+  return (
+    <>
+      {STATUSES.map(s => (
+        <button key={s.cd} aria-pressed={s === status} onClick={() => choose(s.cd)}>{s.cdNm}</button>
+      ))}
+      <p>상태 {status.cdNm} · 차종 {params.get('carType') ?? '전체'}</p>
+    </>
+  );
+}

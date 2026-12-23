@@ -1,0 +1,111 @@
+--- Vue BarcodeInput.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const MAX_GAP = 50;
+const MIN_LENGTH = 6;
+const list = ref([]);
+const error = ref('');
+let buffer = '';
+let last = 0;
+
+async function scan(barcode) {
+  error.value = '';
+  try {
+    const { data } = await api.get(`/part/barcode/${encodeURIComponent(barcode)}`);
+    const row = list.value.find(p => p.partNo === data.partNo);
+    if (row) row.qty += 1;
+    else list.value.push({ ...data, qty: 1 });
+  } catch (e) {
+    const unknown = axios.isAxiosError(e) && e.response?.status === 404;
+    error.value = `${unknown ? '등록되지 않은 바코드입니다' : '조회하지 못했습니다. 다시 스캔하세요'}: ${barcode}`;
+  }
+}
+function keydown(e) {
+  if (e.target.matches('input, textarea, select')) return;
+  if (e.timeStamp - last > MAX_GAP) buffer = '';
+  last = e.timeStamp;
+  if (e.key.length === 1) buffer += e.key;
+  else if (e.key === 'Enter' && buffer.length >= MIN_LENGTH) {
+    e.preventDefault();
+    scan(buffer);
+    buffer = '';
+  }
+}
+onMounted(() => window.addEventListener('keydown', keydown));
+onUnmounted(() => window.removeEventListener('keydown', keydown));
+</script>
+
+<template>
+  <h3>입고 스캔</h3>
+  <button @click="list = []">모두 지우기</button>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="p in list" :key="p.partNo"><td>{{ p.partNo }}</td><td>{{ p.partName }}</td><td>{{ p.qty }}</td></tr>
+      <tr v-if="!list.length"><td colspan="3">바코드를 스캔하세요.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React BarcodeInput.jsx
+import { useEffect, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+const MAX_GAP = 50;
+const MIN_LENGTH = 6;
+
+export default function BarcodeInput() {
+  const [list, setList] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let buffer = '';
+    let last = 0;
+
+    async function scan(barcode) {
+      setError('');
+      try {
+        const { data } = await api.get(`/part/barcode/${encodeURIComponent(barcode)}`);
+        setList(prev => (prev.some(p => p.partNo === data.partNo)
+          ? prev.map(p => (p.partNo === data.partNo ? { ...p, qty: p.qty + 1 } : p))
+          : [...prev, { ...data, qty: 1 }]));
+      } catch (e) {
+        const unknown = axios.isAxiosError(e) && e.response?.status === 404;
+        setError(`${unknown ? '등록되지 않은 바코드입니다' : '조회하지 못했습니다. 다시 스캔하세요'}: ${barcode}`);
+      }
+    }
+    function keydown(e) {
+      if (e.target.matches('input, textarea, select')) return;
+      if (e.timeStamp - last > MAX_GAP) buffer = '';
+      last = e.timeStamp;
+      if (e.key.length === 1) buffer += e.key;
+      else if (e.key === 'Enter' && buffer.length >= MIN_LENGTH) {
+        e.preventDefault();
+        scan(buffer);
+        buffer = '';
+      }
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, []);
+
+  return (
+    <>
+      <h3>입고 스캔</h3>
+      <button onClick={() => setList([])}>모두 지우기</button>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+        <tbody>
+          {list.map(p => <tr key={p.partNo}><td>{p.partNo}</td><td>{p.partName}</td><td>{p.qty}</td></tr>)}
+          {!list.length && <tr><td colSpan={3}>바코드를 스캔하세요.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

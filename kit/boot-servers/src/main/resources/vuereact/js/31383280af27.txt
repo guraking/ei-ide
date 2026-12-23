@@ -1,0 +1,103 @@
+--- Vue SessionGuard.vue
+<script setup>
+import { computed, onUnmounted, ref } from 'vue';
+import api from '@/api';
+
+const SESSION_MS = 30 * 60 * 1000;
+const WARN_SEC = 60;
+const remain = ref(SESSION_MS / 1000);
+const error = ref('');
+let expiresAt = Date.now() + SESSION_MS;
+
+const timer = setInterval(() => {
+  remain.value = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+  // 0 이 되면 여기서 토큰을 지우고 로그인 화면으로 보낸다
+  if (remain.value === 0) clearInterval(timer);
+}, 1000);
+const interceptor = api.interceptors.response.use(res => {
+  expiresAt = Date.now() + SESSION_MS;
+  remain.value = SESSION_MS / 1000;
+  return res;
+});
+onUnmounted(() => {
+  clearInterval(timer);
+  api.interceptors.response.eject(interceptor);
+});
+
+const warning = computed(() => remain.value > 0 && remain.value <= WARN_SEC);
+
+async function extend() {
+  error.value = '';
+  try {
+    await api.post('/auth/extend');
+  } catch {
+    error.value = '늘리지 못했습니다. 작성 중인 내용을 먼저 저장하세요.';
+  }
+}
+</script>
+
+<template>
+  <h2>이슈 등록</h2>
+  <p v-if="!remain">오래 사용하지 않아 로그아웃했습니다.</p>
+  <p v-else>작성 중인 내용이 있습니다.</p>
+  <div v-if="warning" role="alertdialog" aria-label="자동 로그아웃 안내">
+    <p>{{ remain }}초 뒤 로그아웃됩니다.</p>
+    <p v-if="error">{{ error }}</p>
+    <button @click="extend">계속 사용</button>
+  </div>
+</template>
+
+--- React SessionGuard.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const SESSION_MS = 30 * 60 * 1000;
+const WARN_SEC = 60;
+
+export default function SessionGuard() {
+  const [remain, setRemain] = useState(SESSION_MS / 1000);
+  const [error, setError] = useState('');
+  const warning = remain > 0 && remain <= WARN_SEC;
+
+  useEffect(() => {
+    let expiresAt = Date.now() + SESSION_MS;
+    const timer = setInterval(() => {
+      const next = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      setRemain(next);
+      // 0 이 되면 여기서 토큰을 지우고 로그인 화면으로 보낸다
+      if (next === 0) clearInterval(timer);
+    }, 1000);
+    const interceptor = api.interceptors.response.use(res => {
+      expiresAt = Date.now() + SESSION_MS;
+      setRemain(SESSION_MS / 1000);
+      return res;
+    });
+    return () => {
+      clearInterval(timer);
+      api.interceptors.response.eject(interceptor);
+    };
+  }, []);
+
+  async function extend() {
+    setError('');
+    try {
+      await api.post('/auth/extend');
+    } catch {
+      setError('늘리지 못했습니다. 작성 중인 내용을 먼저 저장하세요.');
+    }
+  }
+
+  return (
+    <>
+      <h2>이슈 등록</h2>
+      <p>{remain ? '작성 중인 내용이 있습니다.' : '오래 사용하지 않아 로그아웃했습니다.'}</p>
+      {warning && (
+        <div role="alertdialog" aria-label="자동 로그아웃 안내">
+          <p>{remain}초 뒤 로그아웃됩니다.</p>
+          {error && <p>{error}</p>}
+          <button onClick={extend}>계속 사용</button>
+        </div>
+      )}
+    </>
+  );
+}

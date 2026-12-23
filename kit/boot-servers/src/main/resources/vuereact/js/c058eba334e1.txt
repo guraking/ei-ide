@@ -1,0 +1,87 @@
+--- Vue RowMenu.vue
+<script setup>
+import { ref } from 'vue';
+
+const MENU_WIDTH = 140;
+const MENU_HEIGHT = 72;
+const partNos = ['52910-P2000', '86511-N9000'];
+const menu = ref(null);
+const message = ref('줄에서 마우스 오른쪽 버튼을 누르세요.');
+
+function openMenu(partNo, e) {
+  menu.value = {
+    partNo,
+    x: Math.min(e.clientX, window.innerWidth - MENU_WIDTH),
+    y: Math.min(e.clientY, window.innerHeight - MENU_HEIGHT),
+  };
+}
+
+function run(name) {
+  if (menu.value) message.value = `${menu.value.partNo} ${name}`;
+  menu.value = null;
+}
+</script>
+
+<template>
+  <div>
+    <table>
+      <tbody>
+        <tr v-for="p in partNos" :key="p" @contextmenu.prevent="openMenu(p, $event)"><td>{{ p }}</td></tr>
+      </tbody>
+    </table>
+    <p>{{ message }}</p>
+    <template v-if="menu">
+      <div class="back" @click="menu = null" @contextmenu.prevent="menu = null" />
+      <div class="menu" :style="{ left: `${menu.x}px`, top: `${menu.y}px`, width: `${MENU_WIDTH}px` }">
+        <button @click="run('복사')">복사</button>
+        <button @click="run('이력 보기')">이력 보기</button>
+      </div>
+    </template>
+  </div>
+</template>
+
+--- React RowMenu.jsx
+import { useState } from 'react';
+
+const MENU_WIDTH = 140;
+const MENU_HEIGHT = 72;
+const partNos = ['52910-P2000', '86511-N9000'];
+
+export default function RowMenu() {
+  const [menu, setMenu] = useState(null);
+  const [message, setMessage] = useState('줄에서 마우스 오른쪽 버튼을 누르세요.');
+
+  function openMenu(partNo, e) {
+    e.preventDefault();
+    setMenu({
+      partNo,
+      x: Math.min(e.clientX, window.innerWidth - MENU_WIDTH),
+      y: Math.min(e.clientY, window.innerHeight - MENU_HEIGHT),
+    });
+  }
+
+  function run(name) {
+    if (menu) setMessage(`${menu.partNo} ${name}`);
+    setMenu(null);
+  }
+
+  return (
+    <div>
+      <table>
+        <tbody>
+          {partNos.map(p => <tr key={p} onContextMenu={e => openMenu(p, e)}><td>{p}</td></tr>)}
+        </tbody>
+      </table>
+      <p>{message}</p>
+      {menu && (
+        <>
+          <div className="back" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null); }} />
+          <div className="menu" style={{ left: `${menu.x}px`, top: `${menu.y}px`, width: `${MENU_WIDTH}px` }}>
+            <button onClick={() => run('복사')}>복사</button>
+            <button onClick={() => run('이력 보기')}>이력 보기</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

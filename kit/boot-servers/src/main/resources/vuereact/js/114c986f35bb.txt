@@ -1,0 +1,79 @@
+--- Vue ColumnFilter.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+import { useClickOutside } from './useClickOutside';
+
+const open = ref(false);
+const showVendor = ref(true);
+const box = useTemplateRef('box');
+
+useClickOutside(box, () => { open.value = false; });
+</script>
+
+<template>
+  <div ref="box" class="filter">
+    <button :aria-expanded="open" @click="open = !open">칼럼 설정</button>
+    <div v-if="open" class="popup">
+      <label><input v-model="showVendor" type="checkbox"> 협력사</label>
+    </div>
+  </div>
+  <p class="outside">협력사 칼럼 {{ showVendor ? '보임' : '숨김' }}</p>
+</template>
+
+--- Vue useClickOutside.js
+import { onMounted, onUnmounted } from 'vue';
+
+export function useClickOutside(target, close) {
+  function onPointerDown(e) {
+    if (target.value && !target.value.contains(e.target)) close();
+  }
+
+  onMounted(() => document.addEventListener('pointerdown', onPointerDown));
+  onUnmounted(() => document.removeEventListener('pointerdown', onPointerDown));
+}
+
+--- React ColumnFilter.jsx
+import { useRef, useState } from 'react';
+import { useClickOutside } from './useClickOutside';
+
+export default function ColumnFilter() {
+  const [open, setOpen] = useState(false);
+  const [showVendor, setShowVendor] = useState(true);
+  const box = useRef(null);
+
+  useClickOutside(box, () => setOpen(false));
+
+  return (
+    <>
+      <div ref={box} className="filter">
+        <button aria-expanded={open} onClick={() => setOpen(!open)}>칼럼 설정</button>
+        {open && (
+          <div className="popup">
+            <label><input type="checkbox" checked={showVendor} onChange={e => setShowVendor(e.target.checked)} /> 협력사</label>
+          </div>
+        )}
+      </div>
+      <p className="outside">협력사 칼럼 {showVendor ? '보임' : '숨김'}</p>
+    </>
+  );
+}
+
+--- React useClickOutside.js
+import { useEffect, useRef } from 'react';
+
+export function useClickOutside(target, close) {
+  const latest = useRef(close);
+
+  useEffect(() => {
+    latest.current = close;
+  });
+
+  useEffect(() => {
+    function onPointerDown(e) {
+      if (target.current && !target.current.contains(e.target)) latest.current();
+    }
+
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [target]);
+}

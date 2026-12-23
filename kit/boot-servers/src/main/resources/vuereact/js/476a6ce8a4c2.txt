@@ -1,0 +1,49 @@
+--- Vue ReadOnlyArea.vue
+<script setup>
+import { ref } from 'vue';
+
+const readOnly = ref(true);
+const message = ref('');
+
+function guard(e) {
+  if (!readOnly.value) return;
+  e.stopPropagation();
+  e.preventDefault();
+  message.value = '조회 권한만 있어 바꿀 수 없습니다.';
+}
+</script>
+
+<template>
+  <label><input v-model="readOnly" type="checkbox" /> 조회 권한만</label>
+  <div @click.capture="guard">
+    <button @click="message = '저장했습니다.'">저장</button>
+    <button @click="message = '삭제했습니다.'">삭제</button>
+  </div>
+  <p>{{ message }}</p>
+</template>
+
+--- React ReadOnlyArea.jsx
+import { useState } from 'react';
+
+export default function ReadOnlyArea() {
+  const [readOnly, setReadOnly] = useState(true);
+  const [message, setMessage] = useState('');
+
+  function guard(e) {
+    if (!readOnly) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setMessage('조회 권한만 있어 바꿀 수 없습니다.');
+  }
+
+  return (
+    <>
+      <label><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> 조회 권한만</label>
+      <div onClickCapture={guard}>
+        <button onClick={() => setMessage('저장했습니다.')}>저장</button>
+        <button onClick={() => setMessage('삭제했습니다.')}>삭제</button>
+      </div>
+      <p>{message}</p>
+    </>
+  );
+}

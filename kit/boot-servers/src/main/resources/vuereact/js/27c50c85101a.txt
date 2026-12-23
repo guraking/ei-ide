@@ -1,0 +1,35 @@
+--- Vue PartDetail.vue
+<script setup>
+const LABELS = { partNo: '품번', partName: '품명', carType: '차종', vendor: '업체' };
+const part = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', carType: 'NX4', vendor: null };
+</script>
+
+<template>
+  <table>
+    <tbody>
+      <tr v-for="(label, key) in LABELS" :key="key">
+        <th>{{ label }}</th>
+        <td>{{ part[key] ?? '-' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartDetail.jsx
+const LABELS = { partNo: '품번', partName: '품명', carType: '차종', vendor: '업체' };
+const part = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', carType: 'NX4', vendor: null };
+
+export default function PartDetail() {
+  return (
+    <table>
+      <tbody>
+        {Object.entries(LABELS).map(([key, label]) => (
+          <tr key={key}>
+            <th>{label}</th>
+            <td>{part[key] ?? '-'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

@@ -1,0 +1,85 @@
+--- Vue PartParams.vue
+<script setup>
+import { computed, reactive, ref } from 'vue';
+import api from '@/api';
+
+const STATUS = [{ cd: 'DRAFT', cdNm: '작성 중' }, { cd: 'IN_PROGRESS', cdNm: '진행 중' }, { cd: 'APPROVED', cdNm: '승인' }];
+const paramsSerializer = { indexes: null };
+
+const cond = reactive({ partNo: '', status: ['DRAFT', 'APPROVED'] });
+const count = ref(null);
+const loading = ref(false);
+const error = ref('');
+
+const params = computed(() => ({ partNo: cond.partNo.trim() || undefined, status: cond.status }));
+const address = computed(() => api.getUri({ url: '/part/list', params: params.value, paramsSerializer }));
+
+async function search() {
+  loading.value = true;
+  error.value = '';
+  try {
+    count.value = (await api.get('/part/list', { params: params.value, paramsSerializer })).data.length;
+  } catch {
+    error.value = '조회에 실패했습니다.';
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="search">
+    <input v-model="cond.partNo" placeholder="품번" />
+    <label v-for="s in STATUS" :key="s.cd"><input v-model="cond.status" type="checkbox" :value="s.cd" /> {{ s.cdNm }}</label>
+    <button :disabled="loading">조회</button>
+  </form>
+  <p>보낼 주소 <code>{{ address }}</code></p>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-else-if="count !== null">{{ count }}건</p>
+</template>
+
+--- React PartParams.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const STATUS = [{ cd: 'DRAFT', cdNm: '작성 중' }, { cd: 'IN_PROGRESS', cdNm: '진행 중' }, { cd: 'APPROVED', cdNm: '승인' }];
+const paramsSerializer = { indexes: null };
+
+export default function PartParams() {
+  const [cond, setCond] = useState({ partNo: '', status: ['DRAFT', 'APPROVED'] });
+  const [count, setCount] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const params = { partNo: cond.partNo.trim() || undefined, status: cond.status };
+  const address = api.getUri({ url: '/part/list', params, paramsSerializer });
+  const toggle = (cd) =>
+    setCond({ ...cond, status: cond.status.includes(cd) ? cond.status.filter(s => s !== cd) : [...cond.status, cd] });
+
+  async function search() {
+    setLoading(true);
+    setError('');
+    try {
+      setCount((await api.get('/part/list', { params, paramsSerializer })).data.length);
+    } catch {
+      setError('조회에 실패했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); search(); }}>
+        <input value={cond.partNo} onChange={e => setCond({ ...cond, partNo: e.target.value })} placeholder="품번" />
+        {STATUS.map(s => (
+          <label key={s.cd}><input type="checkbox" checked={cond.status.includes(s.cd)} onChange={() => toggle(s.cd)} /> {s.cdNm}</label>
+        ))}
+        <button disabled={loading}>조회</button>
+      </form>
+      <p>보낼 주소 <code>{address}</code></p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!error && count !== null && <p>{count}건</p>}
+    </>
+  );
+}

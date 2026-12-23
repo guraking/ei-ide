@@ -1,0 +1,113 @@
+--- Vue InspectDragOrder.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = ref([
+  { cd: 'Q01', cdNm: '외관 검사', required: true },
+  { cd: 'Q02', cdNm: '치수 검사', required: true },
+  { cd: 'Q03', cdNm: '용접 강도', required: false },
+  { cd: 'Q04', cdNm: '도막 두께', required: false },
+]);
+const from = ref(-1);
+const over = ref(-1);
+
+function onStart(e, index) {
+  from.value = index;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', rows.value[index].cd);
+}
+
+function onOver(e, index) {
+  if (from.value < 0) return;
+  e.preventDefault();
+  over.value = index;
+}
+
+function onDrop(e, index) {
+  if (from.value < 0) return;
+  e.preventDefault();
+  const [row] = rows.value.splice(from.value, 1);
+  rows.value.splice(index, 0, row);
+}
+
+function onEnd() {
+  from.value = -1;
+  over.value = -1;
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th class="no">순번</th><th>검사 코드</th><th>검사 항목</th><th>필수</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.cd" draggable="true"
+        :class="{ dragging: i === from, up: i === over && over < from, down: i === over && over > from }"
+        @dragstart="onStart($event, i)" @dragover="onOver($event, i)" @drop="onDrop($event, i)" @dragend="onEnd">
+        <td>{{ i + 1 }}</td>
+        <td>{{ r.cd }}</td>
+        <td>{{ r.cdNm }}</td>
+        <td>{{ r.required ? '필수' : '선택' }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>저장할 순서: {{ rows.map(r => r.cd).join(', ') }}</p>
+</template>
+
+--- React InspectDragOrder.jsx
+import { useState } from 'react';
+
+export default function InspectDragOrder() {
+  const [rows, setRows] = useState([
+    { cd: 'Q01', cdNm: '외관 검사', required: true },
+    { cd: 'Q02', cdNm: '치수 검사', required: true },
+    { cd: 'Q03', cdNm: '용접 강도', required: false },
+    { cd: 'Q04', cdNm: '도막 두께', required: false },
+  ]);
+  const [from, setFrom] = useState(-1);
+  const [over, setOver] = useState(-1);
+
+  function onStart(e, index) {
+    setFrom(index);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', rows[index].cd);
+  }
+
+  function onOver(e, index) {
+    if (from < 0) return;
+    e.preventDefault();
+    setOver(index);
+  }
+
+  function onDrop(e, index) {
+    if (from < 0) return;
+    e.preventDefault();
+    setRows(rows.toSpliced(from, 1).toSpliced(index, 0, rows[from]));
+  }
+
+  function onEnd() {
+    setFrom(-1);
+    setOver(-1);
+  }
+
+  const rowClass = (i) => (i === from ? 'dragging' : i !== over ? '' : over < from ? 'up' : 'down');
+
+  return (
+    <>
+      <table>
+        <thead><tr><th className="no">순번</th><th>검사 코드</th><th>검사 항목</th><th>필수</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.cd} draggable className={rowClass(i)}
+              onDragStart={e => onStart(e, i)} onDragOver={e => onOver(e, i)} onDrop={e => onDrop(e, i)} onDragEnd={onEnd}>
+              <td>{i + 1}</td>
+              <td>{r.cd}</td>
+              <td>{r.cdNm}</td>
+              <td>{r.required ? '필수' : '선택'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>저장할 순서: {rows.map(r => r.cd).join(', ')}</p>
+    </>
+  );
+}

@@ -1,0 +1,102 @@
+--- Vue MemberRows.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const MAX_ROWS = 5;
+let nextId = 1;
+const createRow = () => ({ id: nextId++, empNo: '', role: '검토' });
+
+const members = ref([createRow()]);
+const submitted = ref(false);
+const result = ref('');
+
+const errors = computed(() => {
+  const map = {};
+  for (const m of members.value) {
+    const empNo = m.empNo.trim();
+    if (!empNo) map[m.id] = '사번을 입력하세요.';
+    else if (members.value.some(x => x.id !== m.id && x.empNo.trim() === empNo)) map[m.id] = '같은 사번이 있습니다.';
+  }
+  return map;
+});
+
+function save() {
+  submitted.value = true;
+  if (Object.keys(errors.value).length > 0) return;
+  result.value = members.value.map(m => `${m.empNo.trim()}(${m.role})`).join(', ');
+}
+</script>
+
+<template>
+  <div v-for="(m, i) in members" :key="m.id" class="member">
+    <input v-model="m.empNo" :aria-label="`담당자 ${i + 1} 사번`" placeholder="E1001" />
+    <select v-model="m.role" :aria-label="`담당자 ${i + 1} 역할`">
+      <option>검토</option>
+      <option>승인</option>
+      <option>참조</option>
+    </select>
+    <button :aria-label="`담당자 ${i + 1} 삭제`" :disabled="members.length === 1" @click="members.splice(i, 1)">삭제</button>
+    <span v-if="submitted && errors[m.id]" class="error">{{ errors[m.id] }}</span>
+  </div>
+  <p>
+    <button :disabled="members.length >= MAX_ROWS" @click="members.push(createRow())">담당자 추가</button>
+    <button @click="save">저장</button>
+    {{ members.length }} / {{ MAX_ROWS }}명
+  </p>
+  <p v-if="result">저장한 담당자: {{ result }}</p>
+</template>
+
+--- React MemberRows.jsx
+import { useState } from 'react';
+
+const MAX_ROWS = 5;
+let nextId = 1;
+const createRow = () => ({ id: nextId++, empNo: '', role: '검토' });
+
+function validate(members) {
+  const map = {};
+  for (const m of members) {
+    const empNo = m.empNo.trim();
+    if (!empNo) map[m.id] = '사번을 입력하세요.';
+    else if (members.some(x => x.id !== m.id && x.empNo.trim() === empNo)) map[m.id] = '같은 사번이 있습니다.';
+  }
+  return map;
+}
+
+export default function MemberRows() {
+  const [members, setMembers] = useState(() => [createRow()]);
+  const [submitted, setSubmitted] = useState(false);
+  const [result, setResult] = useState('');
+  const errors = validate(members);
+  const change = (id, patch) => setMembers(members.map(m => (m.id === id ? { ...m, ...patch } : m)));
+
+  function save() {
+    setSubmitted(true);
+    if (Object.keys(errors).length > 0) return;
+    setResult(members.map(m => `${m.empNo.trim()}(${m.role})`).join(', '));
+  }
+
+  return (
+    <>
+      {members.map((m, i) => (
+        <div key={m.id} className="member">
+          <input value={m.empNo} aria-label={`담당자 ${i + 1} 사번`} placeholder="E1001" onChange={e => change(m.id, { empNo: e.target.value })} />
+          <select value={m.role} aria-label={`담당자 ${i + 1} 역할`} onChange={e => change(m.id, { role: e.target.value })}>
+            <option>검토</option>
+            <option>승인</option>
+            <option>참조</option>
+          </select>
+          <button aria-label={`담당자 ${i + 1} 삭제`} disabled={members.length === 1}
+            onClick={() => setMembers(members.filter(x => x.id !== m.id))}>삭제</button>
+          {submitted && errors[m.id] && <span className="error">{errors[m.id]}</span>}
+        </div>
+      ))}
+      <p>
+        <button disabled={members.length >= MAX_ROWS} onClick={() => setMembers([...members, createRow()])}>담당자 추가</button>
+        <button onClick={save}>저장</button>
+        {' '}{members.length} / {MAX_ROWS}명
+      </p>
+      {result && <p>저장한 담당자: {result}</p>}
+    </>
+  );
+}

@@ -1,0 +1,45 @@
+--- Vue PartSpec.vue
+<script setup>
+import { ref } from 'vue';
+
+const showCost = ref(false);
+</script>
+
+<template>
+  <label><input v-model="showCost" type="checkbox" /> 원가 보기</label>
+  <dl>
+    <dt>품번</dt>
+    <dd>52910-P2000</dd>
+    <template v-if="showCost">
+      <dt>단가</dt>
+      <dd>1,180원</dd>
+      <dt>업체</dt>
+      <dd>가온정밀</dd>
+    </template>
+  </dl>
+</template>
+
+--- React PartSpec.jsx
+import { useState } from 'react';
+
+export default function PartSpec() {
+  const [showCost, setShowCost] = useState(false);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={showCost} onChange={e => setShowCost(e.target.checked)} /> 원가 보기</label>
+      <dl>
+        <dt>품번</dt>
+        <dd>52910-P2000</dd>
+        {showCost && (
+          <>
+            <dt>단가</dt>
+            <dd>1,180원</dd>
+            <dt>업체</dt>
+            <dd>가온정밀</dd>
+          </>
+        )}
+      </dl>
+    </>
+  );
+}

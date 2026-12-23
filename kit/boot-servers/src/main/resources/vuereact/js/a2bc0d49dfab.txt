@@ -1,0 +1,93 @@
+--- Vue Dashboard.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const cards = ref([
+  { key: 'delay', title: '지연 단계', url: '/dash/delay' },
+  { key: 'issue', title: '미결 이슈', url: '/dash/issue' },
+  { key: 'approval', title: '결재 대기', url: '/dash/approval' },
+]);
+const loading = computed(() => cards.value.some(c => c.cnt === undefined && !c.error));
+
+async function load(card) {
+  card.cnt = undefined;
+  card.error = false;
+  try {
+    card.cnt = (await api.get(card.url)).data.cnt;
+  } catch {
+    card.error = true;
+  }
+}
+
+const loadAll = () => cards.value.forEach(load);
+onMounted(loadAll);
+</script>
+
+<template>
+  <button :disabled="loading" @click="loadAll">새로 고침</button>
+  <div class="cards">
+    <section v-for="c in cards" :key="c.key" class="card">
+      <h3>{{ c.title }}</h3>
+      <p v-if="c.error" class="error">조회 실패 <button @click="load(c)">다시 조회</button></p>
+      <p v-else class="cnt">{{ c.cnt === undefined ? '…' : `${c.cnt.toLocaleString('ko-KR')}건` }}</p>
+    </section>
+  </div>
+</template>
+
+--- React Dashboard.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const CARDS = [
+  { key: 'delay', title: '지연 단계', url: '/dash/delay' },
+  { key: 'issue', title: '미결 이슈', url: '/dash/issue' },
+  { key: 'approval', title: '결재 대기', url: '/dash/approval' },
+];
+
+async function fetchCard(card) {
+  try {
+    return { cnt: (await api.get(card.url)).data.cnt };
+  } catch {
+    return { error: true };
+  }
+}
+
+export default function Dashboard() {
+  const [results, setResults] = useState({});
+  const loading = CARDS.some(c => !results[c.key]);
+
+  async function load(card) {
+    setResults(prev => ({ ...prev, [card.key]: undefined }));
+    const result = await fetchCard(card);
+    setResults(prev => ({ ...prev, [card.key]: result }));
+  }
+
+  useEffect(() => {
+    let ignore = false;
+    CARDS.forEach(async card => {
+      const result = await fetchCard(card);
+      if (!ignore) setResults(prev => ({ ...prev, [card.key]: result }));
+    });
+    return () => { ignore = true; };
+  }, []);
+
+  return (
+    <>
+      <button disabled={loading} onClick={() => CARDS.forEach(load)}>새로 고침</button>
+      <div className="cards">
+        {CARDS.map(c => {
+          const { cnt, error } = results[c.key] ?? {};
+          return (
+            <section key={c.key} className="card">
+              <h3>{c.title}</h3>
+              {error
+                ? <p className="error">조회 실패 <button onClick={() => load(c)}>다시 조회</button></p>
+                : <p className="cnt">{cnt === undefined ? '…' : `${cnt.toLocaleString('ko-KR')}건`}</p>}
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}

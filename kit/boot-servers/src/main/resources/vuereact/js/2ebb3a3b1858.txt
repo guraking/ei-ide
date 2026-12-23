@@ -1,0 +1,110 @@
+--- Vue PopupPage.vue
+<script setup>
+import { ref } from 'vue';
+import BasePopup from './BasePopup.vue';
+
+const infoOpen = ref(false);
+const approveOpen = ref(false);
+const status = ref('진행');
+
+function approve() {
+  status.value = '승인';
+  approveOpen.value = false;
+}
+</script>
+
+<template>
+  <div>
+    <button @click="infoOpen = true">변경 이력</button>
+    <button @click="approveOpen = true">승인 요청 처리</button>
+    <p>상태: {{ status }}</p>
+    <BasePopup v-model:open="infoOpen" title="변경 이력">
+      <p>2026-12-21 단가 3,100원 → 3,200원</p>
+    </BasePopup>
+    <BasePopup v-model:open="approveOpen" title="승인 요청">
+      <p>IS-2026-0142 를 승인할까요?</p>
+      <template #footer>
+        <button @click="approve">승인</button>
+        <button @click="approveOpen = false">나중에</button>
+      </template>
+    </BasePopup>
+  </div>
+</template>
+
+--- Vue BasePopup.vue
+<script setup>
+import { useId, useTemplateRef, watchPostEffect } from 'vue';
+
+defineProps({
+  title: { type: String, required: true },
+});
+const open = defineModel('open', { type: Boolean, required: true });
+const dialog = useTemplateRef('dialog');
+const titleId = useId();
+
+watchPostEffect(() => {
+  if (open.value) dialog.value?.showModal();
+  else dialog.value?.close();
+});
+</script>
+
+<template>
+  <dialog ref="dialog" :aria-labelledby="titleId" @close="open = false">
+    <h3 :id="titleId">{{ title }}</h3>
+    <slot />
+    <footer>
+      <slot name="footer"><button @click="open = false">닫기</button></slot>
+    </footer>
+  </dialog>
+</template>
+
+--- React PopupPage.jsx
+import { useState } from 'react';
+import BasePopup from './BasePopup';
+
+export default function PopupPage() {
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [status, setStatus] = useState('진행');
+
+  function approve() {
+    setStatus('승인');
+    setApproveOpen(false);
+  }
+
+  return (
+    <div>
+      <button onClick={() => setInfoOpen(true)}>변경 이력</button>
+      <button onClick={() => setApproveOpen(true)}>승인 요청 처리</button>
+      <p>상태: {status}</p>
+      <BasePopup open={infoOpen} title="변경 이력" onClose={() => setInfoOpen(false)}>
+        <p>2026-12-21 단가 3,100원 → 3,200원</p>
+      </BasePopup>
+      <BasePopup open={approveOpen} title="승인 요청" onClose={() => setApproveOpen(false)}
+        footer={<><button onClick={approve}>승인</button><button onClick={() => setApproveOpen(false)}>나중에</button></>}>
+        <p>IS-2026-0142 를 승인할까요?</p>
+      </BasePopup>
+    </div>
+  );
+}
+
+--- React BasePopup.jsx
+import { useEffect, useId, useRef } from 'react';
+
+export default function BasePopup({ open, title, onClose, children, footer }) {
+  const dialog = useRef(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [open]);
+
+  return (
+    <dialog ref={dialog} aria-labelledby={titleId} onClose={onClose}>
+      <h3 id={titleId}>{title}</h3>
+      {children}
+      <footer>{footer ?? <button onClick={onClose}>닫기</button>}</footer>
+    </dialog>
+  );
+}

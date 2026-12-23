@@ -1,0 +1,97 @@
+--- Vue PartMore.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([]);
+const total = ref(0);
+const last = ref(false);
+const loading = ref(false);
+const error = ref('');
+let next = 0;
+
+async function more() {
+  loading.value = true;
+  error.value = '';
+  try {
+    const { data } = await api.get('/part/page', { params: { page: next, size: 2 } });
+    const have = new Set(rows.value.map(r => r.partNo));
+    rows.value = [...rows.value, ...data.content.filter(r => !have.has(r.partNo))];
+    total.value = data.totalElements;
+    last.value = data.last;
+    next += 1;
+  } catch {
+    error.value = '더 불러오지 못했습니다.';
+  } finally {
+    loading.value = false;
+  }
+}
+more();
+</script>
+
+<template>
+  <table>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.partName }}</td></tr>
+    </tbody>
+  </table>
+  <p v-if="last && !rows.length">등록된 부품이 없습니다.</p>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <button v-if="!last" class="more" :disabled="loading" @click="more">
+    {{ loading ? '불러오는 중…' : `더 보기 (${rows.length} / ${total})` }}
+  </button>
+</template>
+
+--- React PartMore.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function PartMore() {
+  const [query, setQuery] = useState({ page: 0, size: 2 });
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [last, setLast] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    api.get('/part/page', { params: query, signal: ctl.signal })
+      .then(({ data }) => {
+        setRows(prev => [...prev, ...data.content.filter(r => !prev.some(p => p.partNo === r.partNo))]);
+        setTotal(data.totalElements);
+        setLast(data.last);
+        setLoading(false);
+      })
+      .catch(e => {
+        if (isCancel(e)) return;
+        setError('더 불러오지 못했습니다.');
+        setLoading(false);
+      });
+    return () => ctl.abort();
+  }, [query]);
+
+  function more() {
+    setLoading(true);
+    setError('');
+    setQuery({ ...query, page: error ? query.page : query.page + 1 });
+  }
+
+  return (
+    <>
+      <table>
+        <tbody>
+          {rows.map(row => <tr key={row.partNo}><td>{row.partNo}</td><td>{row.partName}</td></tr>)}
+        </tbody>
+      </table>
+      {last && !rows.length && <p>등록된 부품이 없습니다.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {!last && (
+        <button className="more" disabled={loading} onClick={more}>
+          {loading ? '불러오는 중…' : `더 보기 (${rows.length} / ${total})`}
+        </button>
+      )}
+    </>
+  );
+}

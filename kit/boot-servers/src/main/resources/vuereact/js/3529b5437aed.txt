@@ -1,0 +1,42 @@
+--- Vue OrderAmount.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNo = '52910-P2000';
+const unitPrice = 1180;
+const qty = ref(120);
+
+function partSuffix(no) {
+  return no.split('-')[1];
+}
+</script>
+
+<template>
+  <p>품번 뒷자리 {{ partSuffix(partNo) }}</p>
+  <p>금액 {{ (qty * unitPrice).toLocaleString('ko-KR') }}원</p>
+  <p>{{ qty >= 200 ? '대량 발주' : '일반 발주' }}</p>
+  <button @click="qty += 100">+100</button>
+</template>
+
+--- React OrderAmount.jsx
+import { useState } from 'react';
+
+const partNo = '52910-P2000';
+const unitPrice = 1180;
+
+function partSuffix(no) {
+  return no.split('-')[1];
+}
+
+export default function OrderAmount() {
+  const [qty, setQty] = useState(120);
+
+  return (
+    <>
+      <p>품번 뒷자리 {partSuffix(partNo)}</p>
+      <p>금액 {(qty * unitPrice).toLocaleString('ko-KR')}원</p>
+      <p>{qty >= 200 ? '대량 발주' : '일반 발주'}</p>
+      <button onClick={() => setQty(qty + 100)}>+100</button>
+    </>
+  );
+}

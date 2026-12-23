@@ -1,0 +1,104 @@
+--- Vue DrawingUpload.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const MAX_MB = 20;
+const ALLOW = ['pdf', 'dwg', 'png', 'jpg'];
+
+const partNo = '52910-P2000';
+const message = ref('');
+const uploading = ref(false);
+
+function check(file) {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (!ALLOW.includes(ext)) return `올릴 수 없는 형식입니다. (${ALLOW.join(', ')})`;
+  if (file.size > MAX_MB * 1024 * 1024) return `${MAX_MB}MB 까지 올릴 수 있습니다.`;
+  return file.size === 0 ? '빈 파일입니다.' : '';
+}
+
+async function onFile(e) {
+  const input = e.target;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  message.value = check(file);
+  if (message.value) return;
+
+  const body = new FormData();
+  body.append('partNo', partNo);
+  body.append('file', file);
+  uploading.value = true;
+  try {
+    await api.post('/drawing', body);
+    message.value = `${file.name} 올렸습니다.`;
+  } catch {
+    message.value = `${file.name} 올리지 못했습니다.`;
+  } finally {
+    uploading.value = false;
+  }
+}
+</script>
+
+<template>
+  <h3>{{ partNo }} 도면</h3>
+  <label>
+    도면 파일
+    <input type="file" :accept="ALLOW.map(x => `.${x}`).join(',')" :disabled="uploading" @change="onFile" />
+  </label>
+  <p v-if="uploading">올리는 중…</p>
+  <p v-else-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React DrawingUpload.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const MAX_MB = 20;
+const ALLOW = ['pdf', 'dwg', 'png', 'jpg'];
+const partNo = '52910-P2000';
+
+function check(file) {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (!ALLOW.includes(ext)) return `올릴 수 없는 형식입니다. (${ALLOW.join(', ')})`;
+  if (file.size > MAX_MB * 1024 * 1024) return `${MAX_MB}MB 까지 올릴 수 있습니다.`;
+  return file.size === 0 ? '빈 파일입니다.' : '';
+}
+
+export default function DrawingUpload() {
+  const [message, setMessage] = useState('');
+  const [uploading, setUploading] = useState(false);
+
+  async function onFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const error = check(file);
+    setMessage(error);
+    if (error) return;
+
+    const body = new FormData();
+    body.append('partNo', partNo);
+    body.append('file', file);
+    setUploading(true);
+    try {
+      await api.post('/drawing', body);
+      setMessage(`${file.name} 올렸습니다.`);
+    } catch {
+      setMessage(`${file.name} 올리지 못했습니다.`);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <>
+      <h3>{partNo} 도면</h3>
+      <label>
+        도면 파일{' '}
+        <input type="file" accept={ALLOW.map(x => `.${x}`).join(',')} disabled={uploading} onChange={onFile} />
+      </label>
+      {uploading ? <p>올리는 중…</p> : message && <p role="status">{message}</p>}
+    </>
+  );
+}

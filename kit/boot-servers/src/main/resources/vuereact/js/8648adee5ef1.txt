@@ -1,0 +1,132 @@
+--- Vue ConditionalFields.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const form = reactive({ workType: 'IN_HOUSE', line: '', vendor: '', unitPrice: '' });
+const error = ref('');
+const saved = ref(false);
+const saving = ref(false);
+
+async function save() {
+  saved.value = false;
+  const outsourced = form.workType === 'OUTSOURCE';
+  if (outsourced && !form.vendor.trim()) error.value = '외주는 협력사를 입력하세요.';
+  else if (outsourced && !(Number(form.unitPrice) > 0)) error.value = '외주는 단가를 0보다 크게 입력하세요.';
+  else if (!outsourced && !form.line) error.value = '사내는 생산 라인을 선택하세요.';
+  else error.value = '';
+  if (error.value) return;
+
+  const body = outsourced
+    ? { workType: form.workType, vendor: form.vendor.trim(), unitPrice: Number(form.unitPrice) }
+    : { workType: form.workType, line: form.line };
+  saving.value = true;
+  try {
+    await api.post('/part/process', body);
+    saved.value = true;
+  } catch {
+    error.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <form class="form" @submit.prevent="save">
+    <span>처리 구분</span>
+    <span>
+      <label><input v-model="form.workType" type="radio" name="workType" value="IN_HOUSE" /> 사내</label>
+      <label><input v-model="form.workType" type="radio" name="workType" value="OUTSOURCE" /> 외주</label>
+    </span>
+    <template v-if="form.workType === 'IN_HOUSE'">
+      <label for="line">생산 라인 *</label>
+      <select id="line" v-model="form.line">
+        <option value="">선택하세요</option>
+        <option value="L1">범퍼 1라인</option>
+        <option value="L2">범퍼 2라인</option>
+      </select>
+    </template>
+    <template v-else>
+      <label for="vendor">협력사 *</label>
+      <input id="vendor" v-model="form.vendor" />
+      <label for="unitPrice">단가 *</label>
+      <input id="unitPrice" v-model="form.unitPrice" inputmode="numeric" />
+    </template>
+    <p v-if="error" class="error">{{ error }}</p>
+    <div class="buttons"><button :disabled="saving">저장</button></div>
+  </form>
+  <p v-if="saved">저장했습니다.</p>
+</template>
+
+--- React ConditionalFields.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function ConditionalFields() {
+  const [form, setForm] = useState({ workType: 'IN_HOUSE', line: '', vendor: '', unitPrice: '' });
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const outsourced = form.workType === 'OUTSOURCE';
+
+  function validate() {
+    if (outsourced && !form.vendor.trim()) return '외주는 협력사를 입력하세요.';
+    if (outsourced && !(Number(form.unitPrice) > 0)) return '외주는 단가를 0보다 크게 입력하세요.';
+    if (!outsourced && !form.line) return '사내는 생산 라인을 선택하세요.';
+    return '';
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    setSaved(false);
+    const message = validate();
+    setError(message);
+    if (message) return;
+
+    const body = outsourced
+      ? { workType: form.workType, vendor: form.vendor.trim(), unitPrice: Number(form.unitPrice) }
+      : { workType: form.workType, line: form.line };
+    setSaving(true);
+    try {
+      await api.post('/part/process', body);
+      setSaved(true);
+    } catch {
+      setError('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <form className="form" onSubmit={save}>
+        <span>처리 구분</span>
+        <span>
+          <label><input type="radio" name="workType" checked={!outsourced} onChange={() => setForm({ ...form, workType: 'IN_HOUSE' })} /> 사내</label>
+          <label><input type="radio" name="workType" checked={outsourced} onChange={() => setForm({ ...form, workType: 'OUTSOURCE' })} /> 외주</label>
+        </span>
+        {outsourced ? (
+          <>
+            <label htmlFor="vendor">협력사 *</label>
+            <input id="vendor" value={form.vendor} onChange={e => setForm({ ...form, vendor: e.target.value })} />
+            <label htmlFor="unitPrice">단가 *</label>
+            <input id="unitPrice" value={form.unitPrice} inputMode="numeric" onChange={e => setForm({ ...form, unitPrice: e.target.value })} />
+          </>
+        ) : (
+          <>
+            <label htmlFor="line">생산 라인 *</label>
+            <select id="line" value={form.line} onChange={e => setForm({ ...form, line: e.target.value })}>
+              <option value="">선택하세요</option>
+              <option value="L1">범퍼 1라인</option>
+              <option value="L2">범퍼 2라인</option>
+            </select>
+          </>
+        )}
+        {error && <p className="error">{error}</p>}
+        <div className="buttons"><button disabled={saving}>저장</button></div>
+      </form>
+      {saved && <p>저장했습니다.</p>}
+    </>
+  );
+}

@@ -1,0 +1,125 @@
+--- Vue PartDirtyGuard.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const CAR_TYPES = ['NX4', 'MQ4'];
+const carType = ref(CAR_TYPES[0]);
+const rows = ref([]);
+const dirty = ref(false);
+const error = ref('');
+const loading = ref(false);
+
+watch(carType, async cd => {
+  let stale = false;
+  onWatcherCleanup(() => { stale = true; });
+  loading.value = true;
+  try {
+    const { data } = await api.get('/part/list', { params: { carType: cd } });
+    if (stale) return;
+    rows.value = data;
+    dirty.value = false;
+    error.value = '';
+  } catch {
+    if (stale) return;
+    rows.value = [];
+    dirty.value = false;
+    error.value = '조회하지 못했습니다.';
+  } finally {
+    if (!stale) loading.value = false;
+  }
+}, { immediate: true });
+
+function onChange(e) {
+  const select = e.target;
+  if (dirty.value && !confirm('수정한 내용을 버리고 다시 조회할까요?')) {
+    select.value = carType.value;
+    return;
+  }
+  carType.value = select.value;
+}
+</script>
+
+<template>
+  <label for="car-type">차종 </label>
+  <select id="car-type" :value="carType" @change="onChange"><option v-for="cd in CAR_TYPES" :key="cd">{{ cd }}</option></select>
+  <span v-if="dirty" class="dirty">수정 중</span>
+  <table :inert="loading">
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <td>{{ r.partName }}</td>
+        <td><input v-model.number="r.qty" type="number" :aria-label="`${r.partNo} 수량`" @input="dirty = true"></td>
+      </tr>
+      <tr v-if="!rows.length"><td colspan="3">부품이 없습니다.</td></tr>
+    </tbody>
+  </table>
+  <p role="alert">{{ error }}</p>
+</template>
+
+--- React PartDirtyGuard.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const CAR_TYPES = ['NX4', 'MQ4'];
+
+export default function PartDirtyGuard() {
+  const [carType, setCarType] = useState(CAR_TYPES[0]);
+  const [rows, setRows] = useState([]);
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let stale = false;
+    api.get('/part/list', { params: { carType } })
+      .then(({ data }) => {
+        if (stale) return;
+        setRows(data);
+        setDirty(false);
+        setError('');
+      })
+      .catch(() => {
+        if (stale) return;
+        setRows([]);
+        setDirty(false);
+        setError('조회하지 못했습니다.');
+      })
+      .finally(() => { if (!stale) setLoading(false); });
+    return () => { stale = true; };
+  }, [carType]);
+
+  function onChange(next) {
+    if (dirty && !confirm('수정한 내용을 버리고 다시 조회할까요?')) return;
+    setLoading(true);
+    setCarType(next);
+  }
+
+  function editQty(partNo, value) {
+    setRows(rows.map(r => (r.partNo === partNo ? { ...r, qty: value === '' ? '' : Number(value) } : r)));
+    setDirty(true);
+  }
+
+  return (
+    <>
+      <label htmlFor="car-type">차종 </label>
+      <select id="car-type" value={carType} onChange={e => onChange(e.target.value)}>{CAR_TYPES.map(cd => <option key={cd}>{cd}</option>)}</select>
+      {dirty && <span className="dirty">수정 중</span>}
+      <table inert={loading}>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+              <td><input type="number" value={r.qty} aria-label={`${r.partNo} 수량`} onChange={e => editQty(r.partNo, e.target.value)} /></td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={3}>부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <p role="alert">{error}</p>
+    </>
+  );
+}

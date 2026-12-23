@@ -1,0 +1,117 @@
+--- Vue RecentParts.vue
+<script setup>
+import { ref } from 'vue';
+
+const KEY = 'part.recent';
+const MAX = 5;
+
+function read() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버' },
+  { partNo: '92101-P1000', partName: '헤드램프 하우징' },
+  { partNo: '92401-P1000', partName: '리어램프 하우징' },
+  { partNo: '97510-S1000', partName: '에어덕트' },
+]);
+const recent = ref(read());
+const opened = ref(null);
+
+function write(next) {
+  recent.value = next;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch { /* 저장이 막혀도 이번 화면에서는 그대로 쓴다 */ }
+}
+function open(part) {
+  opened.value = part;
+  write([part, ...recent.value.filter(p => p.partNo !== part.partNo)].slice(0, MAX));
+}
+</script>
+
+<template>
+  <div class="split">
+    <section aria-label="부품 목록">
+      <h4>부품 목록</h4>
+      <ul><li v-for="row in rows" :key="row.partNo"><button @click="open(row)">{{ row.partName }}</button></li></ul>
+    </section>
+    <section aria-label="최근 본 부품">
+      <h4>최근 본 부품</h4>
+      <ol v-if="recent.length">
+        <li v-for="p in recent" :key="p.partNo"><a href="#detail" @click.prevent="open(p)">{{ p.partNo }} {{ p.partName }}</a></li>
+      </ol>
+      <p v-else>최근 본 부품이 없습니다.</p>
+      <button v-if="recent.length" @click="write([])">모두 지우기</button>
+      <p id="detail">열린 부품: {{ opened?.partName ?? '없음' }}</p>
+    </section>
+  </div>
+</template>
+
+--- React RecentParts.jsx
+import { useState } from 'react';
+
+const KEY = 'part.recent';
+const MAX = 5;
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버' },
+  { partNo: '92101-P1000', partName: '헤드램프 하우징' },
+  { partNo: '92401-P1000', partName: '리어램프 하우징' },
+  { partNo: '97510-S1000', partName: '에어덕트' },
+];
+
+function read() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function RecentParts() {
+  const [rows] = useState(PARTS);
+  const [recent, setRecent] = useState(read);
+  const [opened, setOpened] = useState(null);
+
+  function write(next) {
+    setRecent(next);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next));
+    } catch { /* 저장이 막혀도 이번 화면에서는 그대로 쓴다 */ }
+  }
+  function open(part) {
+    setOpened(part);
+    write([part, ...recent.filter(p => p.partNo !== part.partNo)].slice(0, MAX));
+  }
+
+  return (
+    <div className="split">
+      <section aria-label="부품 목록">
+        <h4>부품 목록</h4>
+        <ul>{rows.map(row => <li key={row.partNo}><button onClick={() => open(row)}>{row.partName}</button></li>)}</ul>
+      </section>
+      <section aria-label="최근 본 부품">
+        <h4>최근 본 부품</h4>
+        {recent.length ? (
+          <ol>
+            {recent.map(p => (
+              <li key={p.partNo}><a href="#detail" onClick={e => { e.preventDefault(); open(p); }}>{p.partNo} {p.partName}</a></li>
+            ))}
+          </ol>
+        ) : <p>최근 본 부품이 없습니다.</p>}
+        {recent.length > 0 && <button onClick={() => write([])}>모두 지우기</button>}
+        <p id="detail">열린 부품: {opened?.partName ?? '없음'}</p>
+      </section>
+    </div>
+  );
+}

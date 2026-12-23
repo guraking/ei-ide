@@ -1,0 +1,159 @@
+--- Vue DeptEditor.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const depts = ref([
+  { id: 10, parentId: null, name: '개발본부' },
+  { id: 11, parentId: 10, name: '차체설계팀' },
+  { id: 12, parentId: 10, name: '시작개발팀' },
+  { id: 111, parentId: 11, name: '범퍼설계파트' },
+]);
+const editing = ref(null);
+const adding = ref(false);
+const name = ref('');
+let newId = 0;
+
+const childrenOf = (id) => depts.value.filter(d => d.parentId === id);
+const flatten = (id, depth) =>
+  childrenOf(id).flatMap(dept => [{ dept, depth }, ...flatten(dept.id, depth + 1)]);
+const idsUnder = (id) => childrenOf(id).flatMap(c => [c.id, ...idsUnder(c.id)]);
+const rows = computed(() => flatten(null, 0));
+
+function cancel() {
+  if (adding.value) depts.value = depts.value.filter(d => d.id !== editing.value);
+  adding.value = false;
+  editing.value = null;
+}
+function edit(dept) {
+  cancel();
+  editing.value = dept.id;
+  name.value = dept.name;
+}
+function add(parentId) {
+  newId -= 1;
+  const dept = { id: newId, parentId, name: '새 부서' };
+  edit(dept);
+  depts.value.push(dept);
+  adding.value = true;
+}
+function rename() {
+  const dept = depts.value.find(d => d.id === editing.value);
+  if (!dept || !name.value.trim()) return;
+  dept.name = name.value.trim();
+  adding.value = false;
+  editing.value = null;
+}
+function remove(dept) {
+  const under = idsUnder(dept.id);
+  const more = under.length ? ` 하위 부서 ${under.length}개도 함께 삭제됩니다.` : '';
+  if (!confirm(`${dept.name}을(를) 삭제할까요?${more}`)) return;
+  depts.value = depts.value.filter(d => d.id !== dept.id && !under.includes(d.id));
+}
+const vFocus = { mounted: (el) => el.select() };
+</script>
+
+<template>
+  <button @click="add(null)">최상위 부서 추가</button>
+  <ul class="tree">
+    <li v-for="{ dept, depth } in rows" :key="dept.id" :style="{ paddingLeft: `${depth * 24}px` }">
+      <form v-if="editing === dept.id" @submit.prevent="rename">
+        <input v-model="name" v-focus aria-label="부서 이름" @keydown.esc="cancel">
+        <button :disabled="!name.trim()">확인</button>
+        <button type="button" @click="cancel">취소</button>
+      </form>
+      <template v-else>
+        <span class="name">{{ dept.name }}</span>
+        <button :aria-label="`${dept.name} 하위 추가`" @click="add(dept.id)">추가</button>
+        <button :aria-label="`${dept.name} 이름 수정`" @click="edit(dept)">수정</button>
+        <button :aria-label="`${dept.name} 삭제`" @click="remove(dept)">삭제</button>
+      </template>
+    </li>
+  </ul>
+  <p v-if="!rows.length">부서가 없습니다.</p>
+</template>
+
+--- React DeptEditor.jsx
+import { useState } from 'react';
+
+const INITIAL = [
+  { id: 10, parentId: null, name: '개발본부' },
+  { id: 11, parentId: 10, name: '차체설계팀' },
+  { id: 12, parentId: 10, name: '시작개발팀' },
+  { id: 111, parentId: 11, name: '범퍼설계파트' },
+];
+
+export default function DeptEditor() {
+  const [depts, setDepts] = useState(INITIAL);
+  const [editing, setEditing] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+
+  const childrenOf = (id) => depts.filter(d => d.parentId === id);
+  const flatten = (id, depth) =>
+    childrenOf(id).flatMap(dept => [{ dept, depth }, ...flatten(dept.id, depth + 1)]);
+  const idsUnder = (id) => childrenOf(id).flatMap(c => [c.id, ...idsUnder(c.id)]);
+  const rows = flatten(null, 0);
+
+  // 추가하다 만 부서를 뺀 목록
+  const kept = () => (adding ? depts.filter(d => d.id !== editing) : depts);
+
+  function cancel() {
+    setDepts(kept());
+    setAdding(false);
+    setEditing(null);
+  }
+  function edit(dept) {
+    cancel();
+    setEditing(dept.id);
+    setName(dept.name);
+  }
+  function add(parentId) {
+    const dept = { id: Math.min(0, ...depts.map(d => d.id)) - 1, parentId, name: '새 부서' };
+    edit(dept);
+    setDepts([...kept(), dept]);
+    setAdding(true);
+  }
+  function rename(e) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setDepts(depts.map(d => (d.id === editing ? { ...d, name: name.trim() } : d)));
+    setAdding(false);
+    setEditing(null);
+  }
+  function remove(dept) {
+    const under = idsUnder(dept.id);
+    const more = under.length ? ` 하위 부서 ${under.length}개도 함께 삭제됩니다.` : '';
+    if (!confirm(`${dept.name}을(를) 삭제할까요?${more}`)) return;
+    setDepts(depts.filter(d => d.id !== dept.id && !under.includes(d.id)));
+  }
+
+  return (
+    <>
+      <button onClick={() => add(null)}>최상위 부서 추가</button>
+      <ul className="tree">
+        {rows.map(({ dept, depth }) => (
+          <li key={dept.id} style={{ paddingLeft: `${depth * 24}px` }}>
+            {editing === dept.id ? (
+              <form onSubmit={rename}>
+                <input
+                  value={name} aria-label="부서 이름" autoFocus onFocus={e => e.target.select()}
+                  onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') cancel(); }}
+                />
+                <button disabled={!name.trim()}>확인</button>
+                <button type="button" onClick={cancel}>취소</button>
+              </form>
+            ) : (
+              <>
+                <span className="name">{dept.name}</span>
+                <button aria-label={`${dept.name} 하위 추가`} onClick={() => add(dept.id)}>추가</button>
+                <button aria-label={`${dept.name} 이름 수정`} onClick={() => edit(dept)}>수정</button>
+                <button aria-label={`${dept.name} 삭제`} onClick={() => remove(dept)}>삭제</button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!rows.length && <p>부서가 없습니다.</p>}
+    </>
+  );
+}

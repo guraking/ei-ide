@@ -1,0 +1,119 @@
+--- Vue PartRegister.vue
+<script setup>
+import { ref } from 'vue';
+import UnitSelect from './UnitSelect.vue';
+
+const units = ref({ order: 'EA', stock: 'EA', price: 'EA' });
+const show = ref(true);
+</script>
+
+<template>
+  <button @click="show = !show">{{ show ? '접기' : '펼치기' }}</button>
+  <template v-if="show">
+    <UnitSelect v-model="units.order" label="발주 단위" />
+    <UnitSelect v-model="units.stock" label="재고 단위" />
+    <UnitSelect v-model="units.price" label="단가 단위" />
+  </template>
+</template>
+
+--- Vue UnitSelect.vue
+<script setup>
+import { ref } from 'vue';
+import { sharedGet } from './sharedGet';
+
+const { label } = defineProps({
+  label: { type: String, required: true },
+});
+const value = defineModel({ type: String });
+const codes = ref([]);
+const failed = ref(false);
+
+sharedGet('/code/UNIT').then(list => { codes.value = list; }, () => { failed.value = true; });
+</script>
+
+<template>
+  <p>
+    <span class="label">{{ label }}</span>
+    <select v-model="value" :aria-label="label" :disabled="!codes.length">
+      <option v-for="c in codes" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+    <span v-if="failed" class="error">단위를 불러오지 못했습니다.</span>
+  </p>
+</template>
+
+--- Vue sharedGet.js
+import api from '@/api';
+
+const pending = new Map();
+
+export function sharedGet(url, params) {
+  const key = api.getUri({ url, params });
+  const running = pending.get(key);
+  if (running) return running;
+  const request = api.get(url, { params }).then(res => res.data).finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
+}
+
+--- React PartRegister.jsx
+import { useState } from 'react';
+import UnitSelect from './UnitSelect';
+
+export default function PartRegister() {
+  const [units, setUnits] = useState({ order: 'EA', stock: 'EA', price: 'EA' });
+  const [show, setShow] = useState(true);
+
+  return (
+    <>
+      <button onClick={() => setShow(!show)}>{show ? '접기' : '펼치기'}</button>
+      {show && (
+        <>
+          <UnitSelect value={units.order} onChange={order => setUnits({ ...units, order })} label="발주 단위" />
+          <UnitSelect value={units.stock} onChange={stock => setUnits({ ...units, stock })} label="재고 단위" />
+          <UnitSelect value={units.price} onChange={price => setUnits({ ...units, price })} label="단가 단위" />
+        </>
+      )}
+    </>
+  );
+}
+
+--- React UnitSelect.jsx
+import { useEffect, useState } from 'react';
+import { sharedGet } from './sharedGet';
+
+export default function UnitSelect({ label, value, onChange }) {
+  const [codes, setCodes] = useState([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    sharedGet('/code/UNIT')
+      .then(list => { if (alive) setCodes(list); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, []);
+
+  return (
+    <p>
+      <span className="label">{label}</span>
+      <select value={value} onChange={e => onChange(e.target.value)} aria-label={label} disabled={!codes.length}>
+        {codes.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}</option>)}
+      </select>
+      {failed && <span className="error">단위를 불러오지 못했습니다.</span>}
+    </p>
+  );
+}
+
+--- React sharedGet.js
+import api from '@/api';
+
+const pending = new Map();
+
+export function sharedGet(url, params) {
+  const key = api.getUri({ url, params });
+  const running = pending.get(key);
+  if (running) return running;
+  const request = api.get(url, { params }).then(res => res.data).finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
+}

@@ -1,0 +1,69 @@
+--- Vue CarParts.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const carType = ref('NX4');
+const rows = ref([]);
+const error = ref('');
+
+watch(carType, async value => {
+  let stale = false;
+  onWatcherCleanup(() => { stale = true; });
+  try {
+    const { data } = await api.get('/part/list', { params: { carType: value } });
+    if (stale) return;
+    rows.value = data;
+    error.value = '';
+  } catch {
+    if (!stale) error.value = '조회에 실패했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <select v-model="carType" aria-label="차종">
+    <option value="NX4">NX4</option>
+    <option value="MQ4">MQ4</option>
+    <option value="CN7">CN7</option>
+  </select>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <ul v-else>
+    <li v-for="row in rows" :key="row.partNo">{{ row.partNo }} {{ row.partName }}</li>
+  </ul>
+</template>
+
+--- React CarParts.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function CarParts() {
+  const [carType, setCarType] = useState('NX4');
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let stale = false;
+    api.get('/part/list', { params: { carType } })
+      .then(res => {
+        if (stale) return;
+        setRows(res.data);
+        setError('');
+      })
+      .catch(() => { if (!stale) setError('조회에 실패했습니다.'); });
+    return () => { stale = true; };
+  }, [carType]);
+
+  return (
+    <>
+      <select value={carType} onChange={e => setCarType(e.target.value)} aria-label="차종">
+        <option value="NX4">NX4</option>
+        <option value="MQ4">MQ4</option>
+        <option value="CN7">CN7</option>
+      </select>
+      {error
+        ? <p className="error" role="alert">{error}</p>
+        : <ul>{rows.map(row => <li key={row.partNo}>{row.partNo} {row.partName}</li>)}</ul>}
+    </>
+  );
+}

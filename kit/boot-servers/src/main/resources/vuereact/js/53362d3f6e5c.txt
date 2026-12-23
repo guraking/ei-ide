@@ -1,0 +1,103 @@
+--- Vue StockPage.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+import { useOnline } from './useOnline';
+
+const online = useOnline();
+const rows = ref([]);
+const failed = ref(false);
+
+watch(online, async value => {
+  if (!value) return;
+  let stale = false;
+  onWatcherCleanup(() => { stale = true; });
+  try {
+    const { data } = await api.get('/stock/list');
+    if (stale) return;
+    rows.value = data;
+    failed.value = false;
+  } catch {
+    if (!stale) failed.value = true;
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <p v-if="!online" class="offline" role="alert">인터넷 연결이 끊겼습니다. 마지막으로 조회한 재고를 보고 있습니다.</p>
+  <p v-else-if="failed" role="alert">재고를 조회하지 못했습니다.</p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>재고</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo"><td>{{ r.partNo }}</td><td>{{ r.partName }}</td><td>{{ r.qty }}</td></tr>
+    </tbody>
+  </table>
+  <button :disabled="!online">재고 조정 저장</button>
+</template>
+
+--- Vue useOnline.js
+import { onUnmounted, ref } from 'vue';
+
+export function useOnline() {
+  const online = ref(navigator.onLine);
+  const update = () => { online.value = navigator.onLine; };
+  window.addEventListener('online', update);
+  window.addEventListener('offline', update);
+  onUnmounted(() => {
+    window.removeEventListener('online', update);
+    window.removeEventListener('offline', update);
+  });
+  return online;
+}
+
+--- React StockPage.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+import { useOnline } from './useOnline';
+
+export default function StockPage() {
+  const online = useOnline();
+  const [rows, setRows] = useState([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!online) return;
+    let ignore = false;
+    api.get('/stock/list')
+      .then(res => {
+        if (ignore) return;
+        setRows(res.data);
+        setFailed(false);
+      })
+      .catch(() => { if (!ignore) setFailed(true); });
+    return () => { ignore = true; };
+  }, [online]);
+
+  return (
+    <>
+      {!online && <p className="offline" role="alert">인터넷 연결이 끊겼습니다. 마지막으로 조회한 재고를 보고 있습니다.</p>}
+      {online && failed && <p role="alert">재고를 조회하지 못했습니다.</p>}
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>재고</th></tr></thead>
+        <tbody>
+          {rows.map(r => <tr key={r.partNo}><td>{r.partNo}</td><td>{r.partName}</td><td>{r.qty}</td></tr>)}
+        </tbody>
+      </table>
+      <button disabled={!online}>재고 조정 저장</button>
+    </>
+  );
+}
+
+--- React useOnline.js
+import { useSyncExternalStore } from 'react';
+
+function subscribe(onChange) {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+}
+
+export const useOnline = () => useSyncExternalStore(subscribe, () => navigator.onLine);

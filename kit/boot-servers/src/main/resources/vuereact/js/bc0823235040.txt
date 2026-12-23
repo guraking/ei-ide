@@ -1,0 +1,43 @@
+--- Vue WorkLog.vue
+<script setup>
+import { nextTick, ref, useTemplateRef } from 'vue';
+
+const logs = ref(['1. 도면 접수', '2. 금형 발주', '3. 시사출', '4. 치수 측정']);
+const list = useTemplateRef('list');
+
+async function add() {
+  logs.value.push(`${logs.value.length + 1}. 작업 추가`);
+  await nextTick();
+  list.value?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+}
+</script>
+
+<template>
+  <button @click="add">작업 추가</button>
+  <ul ref="list" class="log">
+    <li v-for="log in logs" :key="log">{{ log }}</li>
+  </ul>
+</template>
+
+--- React WorkLog.jsx
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+
+export default function WorkLog() {
+  const [logs, setLogs] = useState(['1. 도면 접수', '2. 금형 발주', '3. 시사출', '4. 치수 측정']);
+  const list = useRef(null);
+
+  function add() {
+    flushSync(() => setLogs([...logs, `${logs.length + 1}. 작업 추가`]));
+    list.current?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  }
+
+  return (
+    <>
+      <button onClick={add}>작업 추가</button>
+      <ul ref={list} className="log">
+        {logs.map(log => <li key={log}>{log}</li>)}
+      </ul>
+    </>
+  );
+}

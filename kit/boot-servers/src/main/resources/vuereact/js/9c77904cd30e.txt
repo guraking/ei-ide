@@ -1,0 +1,91 @@
+--- Vue OrderPrice.vue
+<script setup>
+import { computed, ref } from 'vue';
+import MoneyInput from './MoneyInput.vue';
+
+const qty = 120;
+const unitPrice = ref(12500);
+const amount = computed(() => (unitPrice.value ?? 0) * qty);
+</script>
+
+<template>
+  <p>
+    <label for="unitPrice">단가</label>
+    <MoneyInput id="unitPrice" v-model="unitPrice" />
+  </p>
+  <p>단가 {{ unitPrice === null ? '미입력' : `${unitPrice}원` }}</p>
+  <p>수량 {{ qty }}개, 금액 {{ amount.toLocaleString('ko-KR') }}원</p>
+</template>
+
+--- Vue MoneyInput.vue
+<script setup>
+const model = defineModel({ type: [Number, null], required: true });
+defineProps({
+  id: { type: String, required: true },
+});
+
+const MAX_DIGITS = 15;
+const format = (value) => value?.toLocaleString('ko-KR') ?? '';
+
+function change(e) {
+  const input = e.target;
+  const digits = input.value.replace(/\.\d*$/, '').replace(/\D/g, '').slice(0, MAX_DIGITS);
+  let right = input.value.slice(input.selectionStart ?? 0).replace(/\D/g, '').length;
+  const value = digits ? Number(digits) : null;
+  input.value = format(value);
+
+  let caret = input.value.length;
+  while (caret > 0 && right > 0) if (input.value[--caret] !== ',') right--;
+  if (input.value[caret - 1] === ',') caret--;
+  input.setSelectionRange(caret, caret);
+  model.value = value;
+}
+</script>
+
+<template>
+  <input :id="id" class="money" :value="format(model)" inputmode="numeric" autocomplete="off" @input="change" />
+</template>
+
+--- React OrderPrice.jsx
+import { useState } from 'react';
+import MoneyInput from './MoneyInput';
+
+const qty = 120;
+
+export default function OrderPrice() {
+  const [unitPrice, setUnitPrice] = useState(12500);
+  const amount = (unitPrice ?? 0) * qty;
+
+  return (
+    <>
+      <p>
+        <label htmlFor="unitPrice">단가</label>
+        <MoneyInput id="unitPrice" value={unitPrice} onChange={setUnitPrice} />
+      </p>
+      <p>단가 {unitPrice === null ? '미입력' : `${unitPrice}원`}</p>
+      <p>수량 {qty}개, 금액 {amount.toLocaleString('ko-KR')}원</p>
+    </>
+  );
+}
+
+--- React MoneyInput.jsx
+const MAX_DIGITS = 15;
+const format = (value) => value?.toLocaleString('ko-KR') ?? '';
+
+export default function MoneyInput({ id, value, onChange }) {
+  function change(e) {
+    const input = e.target;
+    const digits = input.value.replace(/\.\d*$/, '').replace(/\D/g, '').slice(0, MAX_DIGITS);
+    let right = input.value.slice(input.selectionStart ?? 0).replace(/\D/g, '').length;
+    const next = digits ? Number(digits) : null;
+    input.value = format(next);
+
+    let caret = input.value.length;
+    while (caret > 0 && right > 0) if (input.value[--caret] !== ',') right--;
+    if (input.value[caret - 1] === ',') caret--;
+    input.setSelectionRange(caret, caret);
+    onChange(next);
+  }
+
+  return <input id={id} className="money" value={format(value)} inputMode="numeric" autoComplete="off" onChange={change} />;
+}

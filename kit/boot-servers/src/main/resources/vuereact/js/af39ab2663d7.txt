@@ -1,0 +1,164 @@
+--- Vue RequestPage.vue
+<script setup>
+import { useCartStore } from './cartStore';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', unitPrice: 3200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', unitPrice: 41000 },
+];
+const cart = useCartStore();
+</script>
+
+<template>
+  <p v-for="part in PARTS" :key="part.partNo">
+    {{ part.partName }} <button @click="cart.add(part)">{{ part.partNo }} 담기</button>
+  </p>
+  <h3>구매 요청함 {{ cart.rows.length }}건</h3>
+  <p v-if="!cart.rows.length">담은 부품이 없습니다.</p>
+  <template v-else>
+    <table>
+      <thead><tr><th>품번</th><th>수량</th><th>금액</th><th></th></tr></thead>
+      <tbody>
+        <tr v-for="row in cart.rows" :key="row.partNo">
+          <td>{{ row.partNo }}</td>
+          <td>
+            <button :disabled="row.qty <= 1" :aria-label="`${row.partNo} 수량 줄이기`" @click="cart.changeQty(row.partNo, -1)">−</button>
+            {{ row.qty }}
+            <button :aria-label="`${row.partNo} 수량 늘리기`" @click="cart.changeQty(row.partNo, 1)">+</button>
+          </td>
+          <td>{{ (row.qty * row.unitPrice).toLocaleString('ko-KR') }}</td>
+          <td><button :aria-label="`${row.partNo} 빼기`" @click="cart.remove(row.partNo)">빼기</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <p>합계 {{ cart.amount.toLocaleString('ko-KR') }}원 <button :disabled="cart.sending" @click="cart.send">구매 요청</button></p>
+  </template>
+  <p role="status">{{ cart.message }}</p>
+</template>
+
+--- Vue cartStore.js
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import api from '@/api';
+
+export const useCartStore = defineStore('cart', () => {
+  const rows = ref([]);
+  const sending = ref(false);
+  const message = ref('');
+  const amount = computed(() => rows.value.reduce((total, row) => total + row.qty * row.unitPrice, 0));
+
+  function add(part) {
+    message.value = '';
+    if (rows.value.some(row => row.partNo === part.partNo)) changeQty(part.partNo, 1);
+    else rows.value.push({ ...part, qty: 1 });
+  }
+  function changeQty(partNo, diff) {
+    const row = rows.value.find(r => r.partNo === partNo);
+    if (row) row.qty = Math.max(1, row.qty + diff);
+  }
+  function remove(partNo) {
+    rows.value = rows.value.filter(row => row.partNo !== partNo);
+  }
+  async function send() {
+    if (sending.value || !rows.value.length) return;
+    sending.value = true;
+    message.value = '';
+    const sent = new Map(rows.value.map(row => [row.partNo, row.qty]));
+    try {
+      await api.post('/purchase/request', Array.from(sent, ([partNo, qty]) => ({ partNo, qty })));
+      // 보내는 동안 더 담은 수량은 남긴다
+      rows.value = rows.value.map(row => ({ ...row, qty: row.qty - (sent.get(row.partNo) ?? 0) })).filter(row => row.qty > 0);
+      message.value = '구매 요청했습니다.';
+    } catch {
+      message.value = '요청하지 못했습니다. 담은 부품은 그대로 있습니다.';
+    } finally {
+      sending.value = false;
+    }
+  }
+
+  return { rows, amount, sending, message, add, changeQty, remove, send };
+});
+
+--- React RequestPage.jsx
+import { selectAmount, useCartStore } from './cartStore';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', unitPrice: 3200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', unitPrice: 41000 },
+];
+
+export default function RequestPage() {
+  const { rows, sending, message, add, changeQty, remove, send } = useCartStore();
+  const amount = useCartStore(selectAmount);
+
+  return (
+    <>
+      {PARTS.map(part => (
+        <p key={part.partNo}>{part.partName} <button onClick={() => add(part)}>{part.partNo} 담기</button></p>
+      ))}
+      <h3>구매 요청함 {rows.length}건</h3>
+      {!rows.length ? <p>담은 부품이 없습니다.</p> : (
+        <>
+          <table>
+            <thead><tr><th>품번</th><th>수량</th><th>금액</th><th></th></tr></thead>
+            <tbody>
+              {rows.map(row => (
+                <tr key={row.partNo}>
+                  <td>{row.partNo}</td>
+                  <td>
+                    <button disabled={row.qty <= 1} aria-label={`${row.partNo} 수량 줄이기`} onClick={() => changeQty(row.partNo, -1)}>−</button>
+                    {' '}{row.qty}{' '}
+                    <button aria-label={`${row.partNo} 수량 늘리기`} onClick={() => changeQty(row.partNo, 1)}>+</button>
+                  </td>
+                  <td>{(row.qty * row.unitPrice).toLocaleString('ko-KR')}</td>
+                  <td><button aria-label={`${row.partNo} 빼기`} onClick={() => remove(row.partNo)}>빼기</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>합계 {amount.toLocaleString('ko-KR')}원 <button disabled={sending} onClick={send}>구매 요청</button></p>
+        </>
+      )}
+      <p role="status">{message}</p>
+    </>
+  );
+}
+
+--- React cartStore.js
+import { create } from 'zustand';
+import api from '@/api';
+
+export const selectAmount = (state) => state.rows.reduce((total, row) => total + row.qty * row.unitPrice, 0);
+
+export const useCartStore = create()((set, get) => ({
+  rows: [],
+  sending: false,
+  message: '',
+  add: part => {
+    set({ message: '' });
+    if (get().rows.some(row => row.partNo === part.partNo)) get().changeQty(part.partNo, 1);
+    else set(state => ({ rows: [...state.rows, { ...part, qty: 1 }] }));
+  },
+  changeQty: (partNo, diff) => set(state => ({
+    rows: state.rows.map(row => (row.partNo === partNo ? { ...row, qty: Math.max(1, row.qty + diff) } : row)),
+  })),
+  remove: partNo => set(state => ({ rows: state.rows.filter(row => row.partNo !== partNo) })),
+  send: async () => {
+    const { rows, sending } = get();
+    if (sending || !rows.length) return;
+    set({ sending: true, message: '' });
+    const sent = new Map(rows.map(row => [row.partNo, row.qty]));
+    try {
+      await api.post('/purchase/request', Array.from(sent, ([partNo, qty]) => ({ partNo, qty })));
+      // 보내는 동안 더 담은 수량은 남긴다
+      set(state => ({
+        rows: state.rows.map(row => ({ ...row, qty: row.qty - (sent.get(row.partNo) ?? 0) })).filter(row => row.qty > 0),
+        message: '구매 요청했습니다.',
+      }));
+    } catch {
+      set({ message: '요청하지 못했습니다. 담은 부품은 그대로 있습니다.' });
+    } finally {
+      set({ sending: false });
+    }
+  },
+}));

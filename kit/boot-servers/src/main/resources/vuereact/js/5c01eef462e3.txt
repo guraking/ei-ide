@@ -1,0 +1,27 @@
+--- Vue PartNoInput.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNo = ref('');
+</script>
+
+<template>
+  <label>품번 <input v-model="partNo" /></label>
+  <button @click="partNo = '52910-P2000'">최근 품번 넣기</button>
+  <p>입력한 품번: {{ partNo || '없음' }}</p>
+</template>
+
+--- React PartNoInput.jsx
+import { useState } from 'react';
+
+export default function PartNoInput() {
+  const [partNo, setPartNo] = useState('');
+
+  return (
+    <>
+      <label>품번 <input value={partNo} onChange={e => setPartNo(e.target.value)} /></label>
+      <button onClick={() => setPartNo('52910-P2000')}>최근 품번 넣기</button>
+      <p>입력한 품번: {partNo || '없음'}</p>
+    </>
+  );
+}

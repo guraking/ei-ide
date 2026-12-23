@@ -1,0 +1,54 @@
+--- Vue IssuePage.vue
+<script setup>
+import { ref } from 'vue';
+import PanelBox from './PanelBox.vue';
+
+const message = ref('검토 중');
+</script>
+
+<template>
+  <PanelBox>
+    <template #title>이슈 IS-2026-0142</template>
+    <template #actions><button @click="message = '수정 중'">수정</button></template>
+    <p>도장 두께 불량 — {{ message }}</p>
+    <template #footer>담당 김민수 · 품질팀</template>
+  </PanelBox>
+</template>
+
+--- Vue PanelBox.vue
+<template>
+  <section class="panel">
+    <header><strong><slot name="title" /></strong><slot name="actions" /></header>
+    <main><slot /></main>
+    <footer><slot name="footer" /></footer>
+  </section>
+</template>
+
+--- React IssuePage.jsx
+import { useState } from 'react';
+import PanelBox from './PanelBox';
+
+export default function IssuePage() {
+  const [message, setMessage] = useState('검토 중');
+
+  return (
+    <PanelBox
+      title="이슈 IS-2026-0142"
+      actions={<button onClick={() => setMessage('수정 중')}>수정</button>}
+      footer="담당 김민수 · 품질팀"
+    >
+      <p>도장 두께 불량 — {message}</p>
+    </PanelBox>
+  );
+}
+
+--- React PanelBox.jsx
+export default function PanelBox({ title, actions, footer, children }) {
+  return (
+    <section className="panel">
+      <header><strong>{title}</strong>{actions}</header>
+      <main>{children}</main>
+      <footer>{footer}</footer>
+    </section>
+  );
+}

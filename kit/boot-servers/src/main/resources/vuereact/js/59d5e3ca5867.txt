@@ -1,0 +1,81 @@
+--- Vue PartPage.vue
+<script setup>
+import { provide } from 'vue';
+import PartToolbar from './PartToolbar.vue';
+
+provide('user', { empNo: 'E1001', userName: '김민수', roles: ['PART_MANAGER'] });
+</script>
+
+<template>
+  <h3>부품 관리</h3>
+  <PartToolbar />
+</template>
+
+--- Vue PartToolbar.vue
+<script setup>
+import UserMenu from './UserMenu.vue';
+</script>
+
+<template>
+  <div class="toolbar"><UserMenu /></div>
+</template>
+
+--- Vue UserMenu.vue
+<script setup>
+import { inject } from 'vue';
+import { GUEST } from './user';
+
+const user = inject('user', GUEST);
+</script>
+
+<template>
+  <span>{{ user.userName }}</span>
+  <button v-if="user.roles.includes('PART_MANAGER')">부품 등록</button>
+  <button v-if="user.roles.includes('ADMIN')">권한 관리</button>
+</template>
+
+--- Vue user.js
+export const GUEST = { empNo: '', userName: '로그인 안 함', roles: [] };
+
+--- React PartPage.jsx
+import { UserContext } from './UserContext';
+import PartToolbar from './PartToolbar';
+
+const user = { empNo: 'E1001', userName: '김민수', roles: ['PART_MANAGER'] };
+
+export default function PartPage() {
+  return (
+    <UserContext value={user}>
+      <h3>부품 관리</h3>
+      <PartToolbar />
+    </UserContext>
+  );
+}
+
+--- React PartToolbar.jsx
+import UserMenu from './UserMenu';
+
+export default function PartToolbar() {
+  return <div className="toolbar"><UserMenu /></div>;
+}
+
+--- React UserMenu.jsx
+import { use } from 'react';
+import { UserContext } from './UserContext';
+
+export default function UserMenu() {
+  const user = use(UserContext);
+
+  return (
+    <>
+      <span>{user.userName}</span>
+      {user.roles.includes('PART_MANAGER') && <button>부품 등록</button>}
+      {user.roles.includes('ADMIN') && <button>권한 관리</button>}
+    </>
+  );
+}
+
+--- React UserContext.js
+import { createContext } from 'react';
+
+export const UserContext = createContext({ empNo: '', userName: '로그인 안 함', roles: [] });

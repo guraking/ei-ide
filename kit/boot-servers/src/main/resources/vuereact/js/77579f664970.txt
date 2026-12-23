@@ -1,0 +1,45 @@
+--- Vue ApproveDialog.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+
+const dialog = useTemplateRef('dialog');
+const approved = ref(false);
+
+function approve() {
+  approved.value = true;
+  dialog.value?.close();
+}
+</script>
+
+<template>
+  <p>IS-2026-0142 {{ approved ? '승인 완료' : '승인 대기' }}</p>
+  <button :disabled="approved" @click="dialog?.showModal()">승인하기</button>
+  <dialog ref="dialog" aria-label="승인 확인">
+    <p>IS-2026-0142 를 승인할까요?</p>
+    <p><button @click="approve">승인</button><button @click="dialog?.close()">취소</button></p>
+  </dialog>
+</template>
+
+--- React ApproveDialog.jsx
+import { useRef, useState } from 'react';
+
+export default function ApproveDialog() {
+  const dialog = useRef(null);
+  const [approved, setApproved] = useState(false);
+
+  function approve() {
+    setApproved(true);
+    dialog.current?.close();
+  }
+
+  return (
+    <>
+      <p>IS-2026-0142 {approved ? '승인 완료' : '승인 대기'}</p>
+      <button disabled={approved} onClick={() => dialog.current?.showModal()}>승인하기</button>
+      <dialog ref={dialog} aria-label="승인 확인">
+        <p>IS-2026-0142 를 승인할까요?</p>
+        <p><button onClick={approve}>승인</button><button onClick={() => dialog.current?.close()}>취소</button></p>
+      </dialog>
+    </>
+  );
+}

@@ -1,0 +1,55 @@
+--- Vue CostTable.vue
+<script setup>
+const rows = [
+  { item: '재료비', amount: 1280500, rate: 0.6214 },
+  { item: '금형 보정', amount: 0, rate: 0 },
+  { item: '단가 인하', amount: -35000, rate: -0.017 },
+  { item: '운반비', amount: null, rate: null },
+];
+
+const won = (value) => (value === null ? '-' : value.toLocaleString('ko-KR') + '원');
+const percent = (value) =>
+  value === null ? '-' : value.toLocaleString('ko-KR', { style: 'percent', minimumFractionDigits: 1 });
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>항목</th><th class="num">금액</th><th class="num">비율</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.item">
+        <td>{{ row.item }}</td>
+        <td class="num">{{ won(row.amount) }}</td>
+        <td class="num">{{ percent(row.rate) }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React CostTable.jsx
+const rows = [
+  { item: '재료비', amount: 1280500, rate: 0.6214 },
+  { item: '금형 보정', amount: 0, rate: 0 },
+  { item: '단가 인하', amount: -35000, rate: -0.017 },
+  { item: '운반비', amount: null, rate: null },
+];
+
+const won = (value) => (value === null ? '-' : value.toLocaleString('ko-KR') + '원');
+const percent = (value) =>
+  value === null ? '-' : value.toLocaleString('ko-KR', { style: 'percent', minimumFractionDigits: 1 });
+
+export default function CostTable() {
+  return (
+    <table>
+      <thead><tr><th>항목</th><th className="num">금액</th><th className="num">비율</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.item}>
+            <td>{row.item}</td>
+            <td className="num">{won(row.amount)}</td>
+            <td className="num">{percent(row.rate)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

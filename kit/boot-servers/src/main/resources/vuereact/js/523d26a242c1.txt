@@ -1,0 +1,112 @@
+--- Vue ViewEdit.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const part = ref({ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', memo: '' });
+const draft = ref(null);
+const error = ref('');
+const saving = ref(false);
+
+function cancel() {
+  draft.value = null;
+  error.value = '';
+}
+
+async function save() {
+  if (!draft.value) return;
+  const next = { ...draft.value };
+  saving.value = true;
+  try {
+    await api.put(`/part/${next.partNo}`, next);
+    part.value = next;
+    cancel();
+  } catch {
+    error.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <h3>부품 {{ part.partNo }}</h3>
+  <form v-if="draft" class="form" :inert="saving" @submit.prevent="save">
+    <label for="partName">품명</label>
+    <input id="partName" v-model="draft.partName" required />
+    <label for="vendor">협력사</label>
+    <input id="vendor" v-model="draft.vendor" required />
+    <label for="memo">비고</label>
+    <input id="memo" v-model="draft.memo" />
+    <p v-if="error" class="error">{{ error }}</p>
+    <div class="buttons">
+      <button :disabled="saving">저장</button>
+      <button type="button" :disabled="saving" @click="cancel">취소</button>
+    </div>
+  </form>
+  <div v-else class="form">
+    <span>품명</span><b>{{ part.partName }}</b>
+    <span>협력사</span><b>{{ part.vendor }}</b>
+    <span>비고</span><b>{{ part.memo || '-' }}</b>
+    <div class="buttons"><button @click="draft = { ...part }">수정</button></div>
+  </div>
+</template>
+
+--- React ViewEdit.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function ViewEdit() {
+  const [part, setPart] = useState({ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', memo: '' });
+  const [draft, setDraft] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  function cancel() {
+    setDraft(null);
+    setError('');
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    if (!draft) return;
+    setSaving(true);
+    try {
+      await api.put(`/part/${draft.partNo}`, draft);
+      setPart(draft);
+      cancel();
+    } catch {
+      setError('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <h3>부품 {part.partNo}</h3>
+      {draft ? (
+        <form className="form" inert={saving} onSubmit={save}>
+          <label htmlFor="partName">품명</label>
+          <input id="partName" value={draft.partName} required onChange={e => setDraft({ ...draft, partName: e.target.value })} />
+          <label htmlFor="vendor">협력사</label>
+          <input id="vendor" value={draft.vendor} required onChange={e => setDraft({ ...draft, vendor: e.target.value })} />
+          <label htmlFor="memo">비고</label>
+          <input id="memo" value={draft.memo} onChange={e => setDraft({ ...draft, memo: e.target.value })} />
+          {error && <p className="error">{error}</p>}
+          <div className="buttons">
+            <button disabled={saving}>저장</button>
+            <button type="button" disabled={saving} onClick={cancel}>취소</button>
+          </div>
+        </form>
+      ) : (
+        <div className="form">
+          <span>품명</span><b>{part.partName}</b>
+          <span>협력사</span><b>{part.vendor}</b>
+          <span>비고</span><b>{part.memo || '-'}</b>
+          <div className="buttons"><button onClick={() => setDraft(part)}>수정</button></div>
+        </div>
+      )}
+    </>
+  );
+}

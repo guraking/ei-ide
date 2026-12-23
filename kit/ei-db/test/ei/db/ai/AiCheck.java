@@ -106,6 +106,35 @@ public class AiCheck {
     eq(AiPrompt.lastCode("```java\nA\n```\n그리고\n```sql\nB\n```"), "B");
     eq(AiPrompt.lastCode("코드 없음"), null);
 
+    // 답을 화면 조각으로: 글(HTML)과 코드.
+    eq(AiMarkdown.parse("설명\n```sql\nSELECT 1\n\n  FROM DUAL\n```\n끝"), List.of(
+      new AiMarkdown.Block(false, "", "<p>설명</p>", true), new AiMarkdown.Block(true, "sql", "SELECT 1\n\n  FROM DUAL", true),
+      new AiMarkdown.Block(false, "", "<p>끝</p>", true)));
+    eq(AiMarkdown.parse("```java\nList<A> a;"), List.of(new AiMarkdown.Block(true, "java", "List<A> a;", false)));
+    eq(AiMarkdown.parse("```"), List.of(new AiMarkdown.Block(true, "", "", false)));
+    eq(AiMarkdown.parse(""), List.of());
+    eq(AiMarkdown.parse("1. 하나\n   ```xml\n   <if test='a'>\n     B\n   ```\n2. 둘"), List.of(
+      new AiMarkdown.Block(false, "", "<ol start=\"1\"><li>하나</li></ol>", true), new AiMarkdown.Block(true, "xml", "<if test='a'>\n  B", true),
+      new AiMarkdown.Block(false, "", "<ol start=\"2\"><li>둘</li></ol>", true)));
+    eq(AiMarkdown.parse("````\n```\n````").get(0).text(), "```");
+    String[][] texts = {
+      {"## 원인 ##\n글\n둘째", "<h2>원인</h2><p>글<br>둘째</p>"},
+      {"- a\n  - b\n  - c\n- d\n  이어짐\n\n글", "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d<br>이어짐</li></ul><p>글</p>"},
+      {"- a\n\n- b", "<ul><li>a</li><li>b</li></ul>"},
+      {"- a\n1. b", "<ul><li>a</li></ul><ol start=\"1\"><li>b</li></ol>"},
+      {"| 칼럼 | 값 |\n|---|:-:|\n| A | `x` |\n| B \\| C | |", "<table><tr><th>칼럼</th><th>값</th></tr><tr><td>A</td><td><code>x</code></td></tr><tr><td>B | C</td><td></td></tr></table>"},
+      {"| 표 아님 |", "<p>| 표 아님 |</p>"},
+      {"a\n---\n> 하나\n> 둘", "<p>a</p><hr><blockquote>하나<br>둘</blockquote>"},
+      {"**`USER_ID` 값**이 List<String> & \"빈 값\"", "<p><b><code>USER_ID</code> 값</b>이 List&lt;String&gt; &amp; &quot;빈 값&quot;</p>"},
+      {"COUNT(*) 와 SUM(*) , a * b * c, SELECT * FROM a, b.* c.*", "<p>COUNT(*) 와 SUM(*) , a * b * c, SELECT * FROM a, b.* c.*</p>"},
+      {"*기울임* USER_ID_NO `**그대로**` ``a`b``", "<p><i>기울임</i> USER_ID_NO <code>**그대로**</code> <code>a`b</code></p>"},
+      {"[문서](https://a.b/c?d=1&e=2) [x](javascript:a)", "<p><a href=\"https://a.b/c?d=1&amp;e=2\">문서</a> [x](javascript:a)</p>"},
+      {"**닫지 않음", "<p>**닫지 않음</p>"},
+    };
+    for (String[] t : texts) eq(AiMarkdown.parse(t[0]), List.of(new AiMarkdown.Block(false, "", t[1], true)));
+    eq(List.of(AiMarkdown.extension("SQL"), AiMarkdown.extension("typescript"), AiMarkdown.extension(""), AiMarkdown.extension("c++"), AiMarkdown.extension("vue")),
+       List.of("sql", "ts", "txt", "txt", "vue"));
+
     // 프런트 파일이 가져오는 프로젝트 안 파일.
     eq(AiPrompt.frontImports("""
       import { ref } from 'vue'
@@ -221,6 +250,33 @@ public class AiCheck {
     ei.db.ai.app.Parts.join(models, t -> {});
     eq(java.nio.file.Files.readString(models.resolve("B.gguf")), "new");
 
+    // 나눠진 모델 · ngram 파일: 첫 파일만 목록에 보이고, 빠진 둘째 파일은 ngram 파일로 채우거나 무엇이 없는지 알린다.
+    java.nio.file.Path home4 = java.nio.file.Files.createTempDirectory("aicheck4");
+    java.nio.file.Path models4 = java.nio.file.Files.createDirectories(home4.resolve(AiEngine.MODELS));
+    java.nio.file.Path single = java.nio.file.Files.writeString(models4.resolve("Qwen3.5-9B-Q4_K_M.gguf"), "m");
+    java.nio.file.Path first = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf"), "m");
+    java.nio.file.Path vision4 = java.nio.file.Files.writeString(models4.resolve("mmproj-Qwen4-35B-A3B-BF16.gguf"), "v");
+    java.nio.file.Path ngramDir = java.nio.file.Files.createDirectories(models4.resolve("ngram"));
+    java.nio.file.Files.writeString(ngramDir.resolve("Other-7B-ngram-Q8_0.gguf"), "x");
+    eq(AiEngine.separateNgram(single), null);
+    eq(AiEngine.visionFile(first), vision4);
+    try {
+      AiEngine.separateNgram(first);
+      throw new AssertionError("빠진 모델 파일을 못 알아챔");
+    }
+    catch (IOException e) {
+      if (!e.getMessage().contains("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf")) throw new AssertionError(e.getMessage());
+    }
+    java.nio.file.Path beside = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-ngram-Q8_0.gguf"), "n");
+    eq(AiEngine.separateNgram(first), beside);
+    java.nio.file.Path inDir = java.nio.file.Files.writeString(ngramDir.resolve("Qwen4-35B-A3B-ngram-Q8_0.gguf"), "n");
+    eq(AiEngine.separateNgram(first), inDir);
+    java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf"), "n");
+    eq(AiEngine.separateNgram(first), null);
+    eq(AiEngine.models(home4), List.of(single, first));
+    java.nio.file.Path three = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf"), "m");
+    eq(AiEngine.missingShards(three), List.of("Qwen4-35B-A3B-Q8_0-00002-of-00003.gguf", "Qwen4-35B-A3B-Q8_0-00003-of-00003.gguf"));
+
     // 소스 낱말: 카멜 · 밑줄 이름이 같은 붙임 꼴로 만나고, 한글은 두 글자 조각.
     Map<String, Integer> w = AiSource.words("SupPartLink SUP_PART_LINK 공급사");
     eq(w.get("suppartlink"), 2);
@@ -253,6 +309,11 @@ public class AiCheck {
     for (AiSource.Hit h : hits) eq(h.path().contains("node_modules"), false);
     eq(index.search("공급사 목록", 100_000).get(0).path(), "back/src/Legacy.properties");
     eq(index.search("전혀없는낱말", 100_000), List.of());
+    // 관련이 뚜렷한 파일만: 찾을 낱말이 없는 질문 · 반도 안 맞는 질문이면 보내지 않고, 이름을 부르면 그 이름이 든 파일만. 이미 보낸 파일은 뺀다.
+    eq(index.search("이 코드에서 뭐가 문제야? 왜 안돼? 수정하고 설명해줘 sql", 100_000), List.of());
+    eq(index.search("거래명세 목록", 100_000), List.of());
+    eq(index.search("SupPartLinkMapper 공급사 목록", 100_000).size(), 1);
+    eq(index.search("공급사 목록", 100_000, Set.of(legacy)), List.of());
     // # 파일 붙이기: 이름 앞부분이 맞는 것 먼저, 낱말은 모두 들어 있어야 한다. 색인 밖 경로는 읽지 않는다.
     eq(index.names("sup", 10), List.of("back/src/SupPartLinkMapper.xml", "back/src/SupplierSourcingReqTrxService.java"));
     eq(index.names("src legacy", 10), List.of("back/src/Legacy.properties"));
@@ -272,21 +333,52 @@ public class AiCheck {
     eq(AiSource.format(List.of(new AiSource.Hit("a/B.java", 3, 4, "x\ny\n"))), "[찾은 소스: a/B.java (줄 3~4)]\nx\ny\n\n");
 
     // 규칙 파일: 틀 그대로면 보내지 않고, 적은 줄만 보낸다(공통 · 프로젝트).
-    eq(AiRules.useful(AiRules.TEMPLATE), "");
-    eq(AiRules.useful("# 제목\n- 표는 CommonGrid\n-\n\n  - 날짜는 UTC  \n"), "- 표는 CommonGrid\n- 날짜는 UTC\n");
+    eq(AiRules.useful(AiRules.TEMPLATE, AiRules.LIMIT), "");
+    eq(AiRules.useful("# 제목\n- 표는 CommonGrid\n-\n\n  - 날짜는 UTC  \n", AiRules.LIMIT), "- 표는 CommonGrid\n- 날짜는 UTC\n");
     String oldHome = System.getProperty("user.home");
     java.nio.file.Path fakeHome = java.nio.file.Files.createTempDirectory("ai-home");
     System.setProperty("user.home", fakeHome.toString());
     try {
-      eq(AiRules.text(src), "");
+      eq(AiRules.load(src).text(), "");
       java.nio.file.Path common = AiRules.ensure(AiRules.common());
       eq(java.nio.file.Files.readString(common), AiRules.TEMPLATE);
-      eq(AiRules.text(src), "");
+      eq(AiRules.load(src).text(), "");
       java.nio.file.Files.writeString(common, AiRules.TEMPLATE + "- 공통 규칙 줄\n");
       java.nio.file.Files.createDirectories(AiRules.project(src).getParent());
       java.nio.file.Files.writeString(AiRules.project(src), "- 프로젝트 규칙 줄\n");
-      eq(AiRules.text(src), "[회사 공통 규칙]\n- 공통 규칙 줄\n\n[이 프로젝트 규칙]\n- 프로젝트 규칙 줄\n");
-      eq(AiRules.text(null), "[회사 공통 규칙]\n- 공통 규칙 줄\n");
+      eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 공통 규칙 줄\n\n[이 프로젝트 규칙]\n- 프로젝트 규칙 줄\n");
+      eq(AiRules.load(null).text(), "[회사 공통 규칙]\n- 공통 규칙 줄\n");
+      eq(AiRules.load(src).notices(), List.of());
+
+      // 다른 파일로 정하기: 그 자리에서 읽고, 없어지거나 길면 알리고, 되돌리면 기본 자리.
+      java.nio.file.Path mine = fakeHome.resolve("팀 규칙").resolve("a=b #1.md");
+      java.nio.file.Files.createDirectories(mine.getParent());
+      java.nio.file.Files.writeString(mine, "- 고른 규칙 줄\n");
+      AiRules.chooseCommon(mine);
+      eq(AiRules.common(), mine);
+      eq(AiRules.isChosen(mine), true);
+      eq(AiRules.load(null).text(), "[회사 공통 규칙]\n- 고른 규칙 줄\n");
+      AiRules.chooseProject(src, mine);
+      eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 고른 규칙 줄\n");
+      eq(AiRules.project(fakeHome), fakeHome.resolve(".moa-ai").resolve("규칙.md"));
+      java.nio.file.Files.writeString(mine, "- 열 글자 줄이다\n".repeat(1_000));
+      eq(AiRules.load(null).notices().size(), 1);
+      eq(AiRules.load(null).text().length() <= AiRules.LIMIT + "[회사 공통 규칙]\n".length(), true);
+      java.nio.file.Files.delete(mine);
+      eq(AiRules.load(null), new AiRules.Loaded("", List.of("규칙 파일을 읽지 못해 빼고 묻습니다: " + mine)));
+      boolean refused = false;
+      try {
+        AiRules.ensure(mine);
+      }
+      catch (java.io.IOException e) {
+        refused = true;
+      }
+      eq(refused && !java.nio.file.Files.exists(mine), true);
+      AiRules.chooseCommon(null);
+      eq(AiRules.common(), common);
+      eq(AiRules.project(src), mine);
+      AiRules.chooseProject(src, null);
+      eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 공통 규칙 줄\n\n[이 프로젝트 규칙]\n- 프로젝트 규칙 줄\n");
       eq(AiPrompt.withRules("지시", ""), "지시");
       eq(AiPrompt.withRules("지시", "R\n").endsWith("R\n"), true);
     }

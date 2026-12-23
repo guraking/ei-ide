@@ -1,0 +1,78 @@
+--- Vue AuthTimer.vue
+<script setup>
+import { computed, onUnmounted, ref } from 'vue';
+
+const LIMIT = 180_000;
+const endAt = ref(0);
+const now = ref(0);
+const code = ref('');
+let timer;
+
+const left = computed(() => Math.max(0, Math.ceil((endAt.value - now.value) / 1000)));
+const clock = computed(() => `${Math.floor(left.value / 60)}:${String(left.value % 60).padStart(2, '0')}`);
+
+function start() {
+  clearInterval(timer);
+  code.value = '';
+  now.value = Date.now();
+  endAt.value = now.value + LIMIT;
+  timer = window.setInterval(() => {
+    now.value = Date.now();
+    if (now.value >= endAt.value) clearInterval(timer);
+  }, 500);
+}
+onUnmounted(() => clearInterval(timer));
+</script>
+
+<template>
+  <button @click="start">{{ endAt ? '다시 받기' : '인증 번호 받기' }}</button>
+  <div v-if="endAt" class="row">
+    <input v-model="code" placeholder="인증 번호" inputmode="numeric" maxlength="6" :disabled="!left">
+    <span class="time" :class="{ soon: left <= 30 }">{{ clock }}</span>
+    <button :disabled="!left || code.length !== 6">확인</button>
+  </div>
+  <p v-if="endAt && !left" role="alert">인증 시간이 지났습니다. 인증 번호를 다시 받으세요.</p>
+</template>
+
+--- React AuthTimer.jsx
+import { useEffect, useState } from 'react';
+
+const LIMIT = 180_000;
+
+export default function AuthTimer() {
+  const [endAt, setEndAt] = useState(0);
+  const [now, setNow] = useState(0);
+  const [code, setCode] = useState('');
+
+  const left = Math.max(0, Math.ceil((endAt - now) / 1000));
+  const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+
+  useEffect(() => {
+    if (!endAt) return;
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= endAt) clearInterval(timer);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [endAt]);
+
+  function start() {
+    setCode('');
+    setNow(Date.now());
+    setEndAt(Date.now() + LIMIT);
+  }
+
+  return (
+    <>
+      <button onClick={start}>{endAt ? '다시 받기' : '인증 번호 받기'}</button>
+      {endAt > 0 && (
+        <div className="row">
+          <input placeholder="인증 번호" inputMode="numeric" maxLength={6} disabled={!left} value={code} onChange={e => setCode(e.target.value)} />
+          <span className={left <= 30 ? 'time soon' : 'time'}>{clock}</span>
+          <button disabled={!left || code.length !== 6}>확인</button>
+        </div>
+      )}
+      {endAt > 0 && !left && <p role="alert">인증 시간이 지났습니다. 인증 번호를 다시 받으세요.</p>}
+    </>
+  );
+}

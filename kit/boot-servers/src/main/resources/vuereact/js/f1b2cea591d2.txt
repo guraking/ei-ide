@@ -1,0 +1,81 @@
+--- Vue HyphenInput.vue
+<script setup>
+import { reactive } from 'vue';
+
+function formatPhone(text) {
+  if (/^1[5-8]/.test(text)) return [text.slice(0, 4), text.slice(4, 8)].filter(Boolean).join('-');
+  const area = text.startsWith('02') ? 2 : text.startsWith('050') ? 4 : 3;
+  const d = text.slice(0, area + 8);
+  const last = d.length > area + 7 ? 4 : 3;
+  return [d.slice(0, area), d.slice(area, area + last), d.slice(area + last)].filter(Boolean).join('-');
+}
+
+function formatBizNo(text) {
+  return [text.slice(0, 3), text.slice(3, 5), text.slice(5, 10)].filter(Boolean).join('-');
+}
+
+const form = reactive({ phone: '', bizNo: '' });
+
+function change(e, key, format) {
+  const input = e.target;
+  const right = input.value.slice(input.selectionStart ?? 0).replace(/\D/g, '').length;
+  input.value = format(input.value.replace(/\D/g, ''));
+  let caret = input.value.length;
+  for (let n = right; n > 0 && caret > 0; caret--) if (input.value[caret - 1] !== '-') n--;
+  if (input.value[caret - 1] === '-') caret--;
+  input.setSelectionRange(caret, caret);
+  form[key] = input.value;
+}
+</script>
+
+<template>
+  <div class="form">
+    <label for="phone">연락처</label>
+    <input id="phone" :value="form.phone" inputmode="numeric" @input="change($event, 'phone', formatPhone)" />
+    <label for="bizNo">사업자번호</label>
+    <input id="bizNo" :value="form.bizNo" inputmode="numeric" @input="change($event, 'bizNo', formatBizNo)" />
+  </div>
+  <p>보낼 값: {{ form.phone.replace(/\D/g, '') || '-' }}, {{ form.bizNo.replace(/\D/g, '') || '-' }}</p>
+</template>
+
+--- React HyphenInput.jsx
+import { useState } from 'react';
+
+function formatPhone(text) {
+  if (/^1[5-8]/.test(text)) return [text.slice(0, 4), text.slice(4, 8)].filter(Boolean).join('-');
+  const area = text.startsWith('02') ? 2 : text.startsWith('050') ? 4 : 3;
+  const d = text.slice(0, area + 8);
+  const last = d.length > area + 7 ? 4 : 3;
+  return [d.slice(0, area), d.slice(area, area + last), d.slice(area + last)].filter(Boolean).join('-');
+}
+
+function formatBizNo(text) {
+  return [text.slice(0, 3), text.slice(3, 5), text.slice(5, 10)].filter(Boolean).join('-');
+}
+
+export default function HyphenInput() {
+  const [form, setForm] = useState({ phone: '', bizNo: '' });
+
+  function change(e, key, format) {
+    const input = e.target;
+    const right = input.value.slice(input.selectionStart ?? 0).replace(/\D/g, '').length;
+    input.value = format(input.value.replace(/\D/g, ''));
+    let caret = input.value.length;
+    for (let n = right; n > 0 && caret > 0; caret--) if (input.value[caret - 1] !== '-') n--;
+    if (input.value[caret - 1] === '-') caret--;
+    input.setSelectionRange(caret, caret);
+    setForm({ ...form, [key]: input.value });
+  }
+
+  return (
+    <>
+      <div className="form">
+        <label htmlFor="phone">연락처</label>
+        <input id="phone" value={form.phone} inputMode="numeric" onChange={e => change(e, 'phone', formatPhone)} />
+        <label htmlFor="bizNo">사업자번호</label>
+        <input id="bizNo" value={form.bizNo} inputMode="numeric" onChange={e => change(e, 'bizNo', formatBizNo)} />
+      </div>
+      <p>보낼 값: {form.phone.replace(/\D/g, '') || '-'}, {form.bizNo.replace(/\D/g, '') || '-'}</p>
+    </>
+  );
+}

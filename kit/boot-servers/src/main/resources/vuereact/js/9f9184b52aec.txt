@@ -1,0 +1,75 @@
+--- Vue Layout.vue
+<script setup>
+import { ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+
+const KEY = 'sidebar-closed';
+const MENUS = [
+  { path: '/part', name: '부품 목록', icon: '▦' },
+  { path: '/issue', name: '이슈 목록', icon: '⚑' },
+  { path: '/approval', name: '내 결재함', icon: '✓' },
+];
+const route = useRoute();
+const closed = ref(localStorage.getItem(KEY) === 'Y');
+// RouterLink 의 active-class 는 따로 등록한 상세 주소(/part/:partNo)에서 안 켜져 주소로 견준다
+const isActive = (path) => `${route.path}/`.startsWith(`${path}/`);
+watch(closed, value => localStorage.setItem(KEY, value ? 'Y' : 'N'));
+</script>
+
+<template>
+  <div :class="['layout', { closed }]">
+    <aside>
+      <button :aria-expanded="!closed" aria-controls="side-menu" :aria-label="closed ? '메뉴 펴기' : '메뉴 접기'" @click="closed = !closed">
+        {{ closed ? '»' : '«' }}
+      </button>
+      <nav id="side-menu" aria-label="메뉴">
+        <RouterLink
+          v-for="menu in MENUS" :key="menu.path" :to="menu.path" :class="{ active: isActive(menu.path) }"
+          :title="menu.name" :aria-label="menu.name"
+        >
+          <span aria-hidden="true">{{ menu.icon }}</span> <span v-if="!closed">{{ menu.name }}</span>
+        </RouterLink>
+      </nav>
+    </aside>
+    <main>현재 주소 {{ route.path }}</main>
+  </div>
+</template>
+
+--- React Layout.jsx
+import { useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+
+const KEY = 'sidebar-closed';
+const MENUS = [
+  { path: '/part', name: '부품 목록', icon: '▦' },
+  { path: '/issue', name: '이슈 목록', icon: '⚑' },
+  { path: '/approval', name: '내 결재함', icon: '✓' },
+];
+
+export default function Layout() {
+  const { pathname } = useLocation();
+  const [closed, setClosed] = useState(() => localStorage.getItem(KEY) === 'Y');
+
+  function toggle() {
+    setClosed(!closed);
+    localStorage.setItem(KEY, closed ? 'N' : 'Y');
+  }
+
+  return (
+    <div className={closed ? 'layout closed' : 'layout'}>
+      <aside>
+        <button aria-expanded={!closed} aria-controls="side-menu" aria-label={closed ? '메뉴 펴기' : '메뉴 접기'} onClick={toggle}>
+          {closed ? '»' : '«'}
+        </button>
+        <nav id="side-menu" aria-label="메뉴">
+          {MENUS.map(menu => (
+            <NavLink key={menu.path} to={menu.path} title={menu.name} aria-label={menu.name}>
+              <span aria-hidden="true">{menu.icon}</span> {!closed && <span>{menu.name}</span>}
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
+      <main>현재 주소 {pathname}</main>
+    </div>
+  );
+}

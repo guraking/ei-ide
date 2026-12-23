@@ -1,0 +1,33 @@
+--- Vue PartNoInput.vue
+<script setup>
+import { onMounted, ref, useTemplateRef } from 'vue';
+
+const partNo = ref('');
+const partNoInput = useTemplateRef('partNoInput');
+
+onMounted(() => partNoInput.value?.focus());
+</script>
+
+<template>
+  <input ref="partNoInput" v-model="partNo" placeholder="품번">
+  <button>조회</button>
+</template>
+
+--- React PartNoInput.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function PartNoInput() {
+  const [partNo, setPartNo] = useState('');
+  const partNoInput = useRef(null);
+
+  useEffect(() => {
+    partNoInput.current?.focus();
+  }, []);
+
+  return (
+    <>
+      <input ref={partNoInput} value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="품번" />
+      <button>조회</button>
+    </>
+  );
+}

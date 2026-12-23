@@ -1,0 +1,48 @@
+--- Vue IssueSearch.vue
+<script setup>
+import { ref } from 'vue';
+
+const ISSUES = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+const keyword = ref('');
+const rows = ref(null);
+
+function search() {
+  rows.value = ISSUES.filter(r => r.title.includes(keyword.value));
+}
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="제목" />
+  <button @click="search">조회</button>
+  <table>
+    <thead><tr><th>이슈 번호</th><th>제목</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.issueNo"><td>{{ row.issueNo }}</td><td>{{ row.title }}</td></tr>
+      <tr v-if="!rows?.length"><td colspan="2">{{ rows ? '조회 결과가 없습니다.' : '조건을 넣고 조회하세요.' }}</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React IssueSearch.jsx
+import { useState } from 'react';
+
+const ISSUES = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+
+export default function IssueSearch() {
+  const [keyword, setKeyword] = useState('');
+  const [rows, setRows] = useState(null);
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="제목" />
+      <button onClick={() => setRows(ISSUES.filter(r => r.title.includes(keyword)))}>조회</button>
+      <table>
+        <thead><tr><th>이슈 번호</th><th>제목</th></tr></thead>
+        <tbody>
+          {rows?.map(row => <tr key={row.issueNo}><td>{row.issueNo}</td><td>{row.title}</td></tr>)}
+          {!rows?.length && <tr><td colSpan={2}>{rows ? '조회 결과가 없습니다.' : '조건을 넣고 조회하세요.'}</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

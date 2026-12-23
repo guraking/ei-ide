@@ -3,6 +3,7 @@ package local.bootservers.css;
 import local.bootservers.BootServersBundle;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.web.JsBenchDialog;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.command.WriteCommandAction;
@@ -14,7 +15,6 @@ import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileTypes.FileType;
-import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
@@ -361,7 +361,8 @@ public final class CssBenchDialog extends DialogWrapper {
 
     /** 글자 색을 입힌 코드 영역. 문서에 PSI 가 없어 오류 검사는 없다. */
     private EditorTextField codeField(String extension) {
-        FileType type = FileTypeManager.getInstance().getFileTypeByExtension(extension);
+        String name = "Css." + extension;
+        FileType type = JsBenchDialog.fileType(name);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, false, false);
         field.addSettingsProvider(e -> {
@@ -373,7 +374,7 @@ public final class CssBenchDialog extends DialogWrapper {
             e.getContentComponent().setBorder(JBUI.Borders.empty(PADDING));
             e.setBorder(JBUI.Borders.empty());
             e.setHighlighter(EditorHighlighterFactory.getInstance().createEditorHighlighter(project,
-                    new LightVirtualFile("Css." + extension, type, "")));
+                    new LightVirtualFile(name, type, "")));
         });
         field.setBorder(JBUI.Borders.empty());
         return field;

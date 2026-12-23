@@ -40,4 +40,4 @@ Ollama 윈도우 배포본은 exe · DLL 이 모두 「Ollama Inc.」(EV) 서명
 
 회사 PC 에서 이 `llama-server.exe --version`(CPU)이 통과했다(2026-12-17). 그래픽 카드 쪽 · 실제 대화는 회사 PC 에서 아직 못 봤다.
 
-엔진 인자: `-c 65536 -ctk q8_0 -ctv q8_0 -np 1 --cache-ram 1024 --jinja --no-webui -a moa`, CPU 는 `-ngl 0`, 그림 읽기 파일이 있으면 `--mmproj … --no-mmproj-offload`. 포트는 켤 때마다 운영체제가 준 빈 포트(127.0.0.1).
+엔진 인자: `-c 65536 -ctk q8_0 -ctv q8_0 -np 1 --cache-ram 1024 --jinja --no-webui -a moa`, CPU 는 `-ngl 0`, 그림 읽기 파일이 있으면 `--mmproj … --no-mmproj-offload`, 나뉜 모델의 둘째 파일 대신 ngram 파일이 있으면 `--ple …`. 포트는 켤 때마다 운영체제가 준 빈 포트(127.0.0.1).

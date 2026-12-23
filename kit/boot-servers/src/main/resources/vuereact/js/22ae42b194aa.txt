@@ -1,0 +1,55 @@
+--- Vue OrderPage.vue
+<script setup>
+import OrderList from './OrderList.vue';
+
+const orders = [{ orderNo: 'PO-2026-0311', qty: 120 }, { orderNo: 'PO-2026-0312', qty: 35 }];
+</script>
+
+<template>
+  <OrderList :rows="orders">
+    <template #row="{ row, last }">{{ row.orderNo }} {{ row.qty }}개{{ last ? ' (마지막)' : '' }}</template>
+  </OrderList>
+  <OrderList :rows="[]">
+    <template #row="{ row }">{{ row.orderNo }}</template>
+    <template #empty>이번 달 발주가 없습니다.</template>
+  </OrderList>
+</template>
+
+--- Vue OrderList.vue
+<script setup>
+defineProps({
+  rows: { type: Array, required: true },
+});
+</script>
+
+<template>
+  <ul v-if="rows.length">
+    <li v-for="(row, i) in rows" :key="row.orderNo"><slot name="row" :row="row" :last="i === rows.length - 1" /></li>
+  </ul>
+  <p v-else><slot name="empty">조회 결과가 없습니다.</slot></p>
+</template>
+
+--- React OrderPage.jsx
+import OrderList from './OrderList';
+
+const orders = [{ orderNo: 'PO-2026-0311', qty: 120 }, { orderNo: 'PO-2026-0312', qty: 35 }];
+
+export default function OrderPage() {
+  return (
+    <>
+      <OrderList rows={orders} row={(row, last) => <>{row.orderNo} {row.qty}개{last ? ' (마지막)' : ''}</>} />
+      <OrderList rows={[]} row={row => row.orderNo} empty="이번 달 발주가 없습니다." />
+    </>
+  );
+}
+
+--- React OrderList.jsx
+export default function OrderList({ rows, row, empty = '조회 결과가 없습니다.' }) {
+  if (rows.length === 0) return <p>{empty}</p>;
+
+  return (
+    <ul>
+      {rows.map((order, i) => <li key={order.orderNo}>{row(order, i === rows.length - 1)}</li>)}
+    </ul>
+  );
+}

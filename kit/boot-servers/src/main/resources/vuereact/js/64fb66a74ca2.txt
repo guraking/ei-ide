@@ -1,0 +1,80 @@
+--- Vue OrderSummary.vue
+<script setup>
+import { useOrderStore } from './orderStore';
+
+const VENDORS = ['가온정밀', '다온테크', '한빛산업'];
+const order = useOrderStore();
+</script>
+
+<template>
+  <p>전체 {{ order.rows.length }}건 · {{ order.amount.toLocaleString('ko-KR') }}원</p>
+  <ul>
+    <li v-for="vendor in VENDORS" :key="vendor">{{ vendor }} {{ order.amountOf(vendor).toLocaleString('ko-KR') }}원</li>
+  </ul>
+  <button :disabled="!order.rows.length" @click="order.removeLast">마지막 줄 삭제</button>
+</template>
+
+--- Vue orderStore.js
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+
+const sum = (rows) => rows.reduce((total, row) => total + row.qty * row.unitPrice, 0);
+
+export const useOrderStore = defineStore('order', () => {
+  const rows = ref([
+    { partNo: '52910-P2000', vendor: '가온정밀', qty: 100, unitPrice: 3200 },
+    { partNo: '52920-P2000', vendor: '가온정밀', qty: 50, unitPrice: 2800 },
+    { partNo: '86511-N9000', vendor: '다온테크', qty: 20, unitPrice: 41000 },
+  ]);
+  const amount = computed(() => sum(rows.value));
+  const amountOf = (vendor) => sum(rows.value.filter(row => row.vendor === vendor));
+
+  function removeLast() {
+    rows.value = rows.value.slice(0, -1);
+  }
+
+  return { rows, amount, amountOf, removeLast };
+});
+
+--- React OrderSummary.jsx
+import { selectAmount, selectAmountOf, useOrderStore } from './orderStore';
+
+const VENDORS = ['가온정밀', '다온테크', '한빛산업'];
+
+export default function OrderSummary() {
+  const count = useOrderStore(state => state.rows.length);
+  const amount = useOrderStore(selectAmount);
+  const removeLast = useOrderStore(state => state.removeLast);
+
+  return (
+    <>
+      <p>전체 {count}건 · {amount.toLocaleString('ko-KR')}원</p>
+      <ul>
+        {VENDORS.map(vendor => <VendorAmount key={vendor} vendor={vendor} />)}
+      </ul>
+      <button disabled={!count} onClick={removeLast}>마지막 줄 삭제</button>
+    </>
+  );
+}
+
+function VendorAmount({ vendor }) {
+  const amount = useOrderStore(selectAmountOf(vendor));
+  return <li>{vendor} {amount.toLocaleString('ko-KR')}원</li>;
+}
+
+--- React orderStore.js
+import { create } from 'zustand';
+
+const sum = (rows) => rows.reduce((total, row) => total + row.qty * row.unitPrice, 0);
+
+export const selectAmount = (state) => sum(state.rows);
+export const selectAmountOf = (vendor) => (state) => sum(state.rows.filter(row => row.vendor === vendor));
+
+export const useOrderStore = create()(set => ({
+  rows: [
+    { partNo: '52910-P2000', vendor: '가온정밀', qty: 100, unitPrice: 3200 },
+    { partNo: '52920-P2000', vendor: '가온정밀', qty: 50, unitPrice: 2800 },
+    { partNo: '86511-N9000', vendor: '다온테크', qty: 20, unitPrice: 41000 },
+  ],
+  removeLast: () => set(state => ({ rows: state.rows.slice(0, -1) })),
+}));

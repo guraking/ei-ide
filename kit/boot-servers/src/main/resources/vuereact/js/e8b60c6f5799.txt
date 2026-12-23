@@ -1,0 +1,41 @@
+--- Vue OutsideClose.vue
+<script setup>
+import { ref } from 'vue';
+
+const open = ref(false);
+</script>
+
+<template>
+  <div>
+    <button @click="open = true">부품 상세</button>
+    <div v-if="open" class="back" @mousedown.self="open = false">
+      <div class="popup" role="dialog" aria-label="부품 상세">
+        <h3>52910-P2000</h3>
+        <p>프런트 범퍼 브래킷</p>
+        <button @click="open = false">닫기</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+--- React OutsideClose.jsx
+import { useState } from 'react';
+
+export default function OutsideClose() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div>
+      <button onClick={() => setOpen(true)}>부품 상세</button>
+      {open && (
+        <div className="back" onMouseDown={e => { if (e.target === e.currentTarget) setOpen(false); }}>
+          <div className="popup" role="dialog" aria-label="부품 상세">
+            <h3>52910-P2000</h3>
+            <p>프런트 범퍼 브래킷</p>
+            <button onClick={() => setOpen(false)}>닫기</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

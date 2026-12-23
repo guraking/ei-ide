@@ -1,0 +1,129 @@
+--- Vue CopyIssue.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const issues = ref([
+  { issueNo: 'IS-2026-0142', title: '프런트 범퍼 단차 발생', partNo: '86511-N9000', grade: 'A', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0139', title: '브래킷 도금 벗겨짐', partNo: '52910-P2000', grade: 'B', status: 'IN_PROGRESS' },
+]);
+const form = ref(null);
+const copiedFrom = ref('');
+const error = ref('');
+const saving = ref(false);
+
+function copy({ issueNo, title, partNo, grade }) {
+  form.value = { title: `${title} (복사)`, partNo, grade };
+  copiedFrom.value = issueNo;
+  error.value = '';
+}
+
+async function save() {
+  if (!form.value) return;
+  saving.value = true;
+  try {
+    const { data } = await api.post('/issue', form.value);
+    issues.value.unshift(data);
+    form.value = null;
+  } catch {
+    error.value = '등록하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>번호</th><th>제목</th><th>상태</th><th>복사</th></tr></thead>
+    <tbody>
+      <tr v-for="row in issues" :key="row.issueNo">
+        <td>{{ row.issueNo }}</td><td>{{ row.title }}</td><td>{{ row.status }}</td>
+        <td><button :aria-label="`${row.issueNo} 복사`" @click="copy(row)">복사</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <template v-if="form">
+    <h3>{{ copiedFrom }} 복사해서 등록</h3>
+    <form class="form" :inert="saving" @submit.prevent="save">
+      <label for="title">제목</label>
+      <input id="title" v-model="form.title" required />
+      <label for="partNo">품번</label>
+      <input id="partNo" v-model="form.partNo" required />
+      <p v-if="error" class="error">{{ error }}</p>
+      <div class="buttons">
+        <button :disabled="saving">등록</button>
+        <button type="button" @click="form = null">취소</button>
+      </div>
+    </form>
+  </template>
+</template>
+
+--- React CopyIssue.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const initialIssues = [
+  { issueNo: 'IS-2026-0142', title: '프런트 범퍼 단차 발생', partNo: '86511-N9000', grade: 'A', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0139', title: '브래킷 도금 벗겨짐', partNo: '52910-P2000', grade: 'B', status: 'IN_PROGRESS' },
+];
+
+export default function CopyIssue() {
+  const [issues, setIssues] = useState(initialIssues);
+  const [form, setForm] = useState(null);
+  const [copiedFrom, setCopiedFrom] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  function copy({ issueNo, title, partNo, grade }) {
+    setForm({ title: `${title} (복사)`, partNo, grade });
+    setCopiedFrom(issueNo);
+    setError('');
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const { data } = await api.post('/issue', form);
+      setIssues(prev => [data, ...prev]);
+      setForm(null);
+    } catch {
+      setError('등록하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>번호</th><th>제목</th><th>상태</th><th>복사</th></tr></thead>
+        <tbody>
+          {issues.map(row => (
+            <tr key={row.issueNo}>
+              <td>{row.issueNo}</td><td>{row.title}</td><td>{row.status}</td>
+              <td><button aria-label={`${row.issueNo} 복사`} onClick={() => copy(row)}>복사</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {form && (
+        <>
+          <h3>{copiedFrom} 복사해서 등록</h3>
+          <form className="form" inert={saving} onSubmit={save}>
+            <label htmlFor="title">제목</label>
+            <input id="title" value={form.title} required onChange={e => setForm({ ...form, title: e.target.value })} />
+            <label htmlFor="partNo">품번</label>
+            <input id="partNo" value={form.partNo} required onChange={e => setForm({ ...form, partNo: e.target.value })} />
+            {error && <p className="error">{error}</p>}
+            <div className="buttons">
+              <button disabled={saving}>등록</button>
+              <button type="button" onClick={() => setForm(null)}>취소</button>
+            </div>
+          </form>
+        </>
+      )}
+    </>
+  );
+}

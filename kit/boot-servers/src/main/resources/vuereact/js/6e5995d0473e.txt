@@ -1,0 +1,74 @@
+--- Vue OrderForm.vue
+<script setup>
+import { ref } from 'vue';
+import { vNumberOnly } from './numberOnly';
+
+const qty = ref('');
+</script>
+
+<template>
+  <input v-model="qty" v-number-only placeholder="수량">
+  <p>입력한 값: {{ qty || '없음' }}</p>
+</template>
+
+--- Vue numberOnly.js
+export const vNumberOnly = {
+  created(el) {
+    el.inputMode = 'numeric';
+    el.addEventListener('input', e => {
+      if (e.isComposing) return;
+      const next = el.value.replace(/\D/g, '');
+      if (next === el.value) return;
+      const caret = (el.selectionStart ?? 0) - (el.value.length - next.length);
+      el.value = next;
+      el.setSelectionRange(caret, caret);
+    }, { capture: true });
+  },
+};
+
+--- React OrderForm.jsx
+import { useState } from 'react';
+import NumberOnlyInput from './NumberOnlyInput';
+
+export default function OrderForm() {
+  const [qty, setQty] = useState('');
+
+  return (
+    <>
+      <NumberOnlyInput value={qty} onValueChange={setQty} placeholder="수량" />
+      <p>입력한 값: {qty || '없음'}</p>
+    </>
+  );
+}
+
+--- React NumberOnlyInput.jsx
+import { useState } from 'react';
+
+export default function NumberOnlyInput({ value, onValueChange, ...rest }) {
+  const [composing, setComposing] = useState(null);
+
+  function finish(el) {
+    const next = el.value.replace(/\D/g, '');
+    if (next !== el.value) {
+      // 필드를 먼저 고쳐 두면 React 가 값을 다시 넣지 않아 커서가 끝으로 튀지 않는다
+      const caret = (el.selectionStart ?? 0) - (el.value.length - next.length);
+      el.value = next;
+      el.setSelectionRange(caret, caret);
+    }
+    setComposing(null);
+    onValueChange(next);
+  }
+
+  return (
+    <input
+      {...rest}
+      inputMode="numeric"
+      value={composing ?? value}
+      onChange={e => {
+        if (e.nativeEvent.isComposing) setComposing(e.target.value);
+        else finish(e.target);
+      }}
+      onCompositionEnd={e => finish(e.currentTarget)}
+    />
+  );
+}

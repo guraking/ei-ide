@@ -1,0 +1,41 @@
+--- Vue MonthlyPlan.vue
+<script setup>
+import { ref } from 'vue';
+
+const memo = ref('');
+const plan = ref(createPlan(2026));
+
+function createPlan(year) {
+  console.log('계획 만들기');
+  return Array.from({ length: 6 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, qty: (i + 1) * 100 }));
+}
+</script>
+
+<template>
+  <input v-model="memo" placeholder="메모">
+  <ul>
+    <li v-for="row in plan" :key="row.month">{{ row.month }} 생산 계획 {{ row.qty }}개</li>
+  </ul>
+</template>
+
+--- React MonthlyPlan.jsx
+import { useState } from 'react';
+
+function createPlan(year) {
+  console.log('계획 만들기');
+  return Array.from({ length: 6 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, qty: (i + 1) * 100 }));
+}
+
+export default function MonthlyPlan() {
+  const [memo, setMemo] = useState('');
+  const [plan] = useState(() => createPlan(2026));
+
+  return (
+    <>
+      <input value={memo} onChange={e => setMemo(e.target.value)} placeholder="메모" />
+      <ul>
+        {plan.map(row => <li key={row.month}>{row.month} 생산 계획 {row.qty}개</li>)}
+      </ul>
+    </>
+  );
+}

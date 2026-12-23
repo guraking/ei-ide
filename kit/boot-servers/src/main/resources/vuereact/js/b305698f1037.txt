@@ -1,0 +1,92 @@
+--- Vue OrderAutoRow.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([{ id: 1, partNo: '', qty: '' }]);
+const message = ref('');
+let lastId = 1;
+
+const isBlank = (r) => !r.partNo.trim() && r.qty === '';
+const filled = computed(() => rows.value.filter(r => !isBlank(r)));
+
+function onInput() {
+  if (!isBlank(rows.value[rows.value.length - 1])) rows.value.push({ id: ++lastId, partNo: '', qty: '' });
+}
+
+function remove(id) {
+  rows.value = rows.value.filter(r => r.id !== id);
+}
+
+function save() {
+  if (!filled.value.length) message.value = '입력한 행이 없습니다.';
+  else if (filled.value.some(r => !r.partNo.trim() || r.qty === '')) message.value = '품번과 수량을 모두 입력하세요.';
+  else message.value = `${filled.value.length}건 저장: ${filled.value.map(r => r.partNo).join(', ')}`;
+}
+</script>
+
+<template>
+  <button @click="save">저장 ({{ filled.length }})</button>
+  <table>
+    <thead><tr><th class="no">순번</th><th>품번</th><th>수량</th><th class="btn">삭제</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.id">
+        <td>{{ i + 1 }}</td>
+        <td><input v-model="r.partNo" :aria-label="`${i + 1}행 품번`" @input="onInput"></td>
+        <td><input v-model.number="r.qty" type="number" :aria-label="`${i + 1}행 수량`" @input="onInput"></td>
+        <td><button :disabled="i === rows.length - 1" :aria-label="`${i + 1}행 삭제`" @click="remove(r.id)">삭제</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React OrderAutoRow.jsx
+import { useRef, useState } from 'react';
+
+const isBlank = (r) => !r.partNo.trim() && r.qty === '';
+
+export default function OrderAutoRow() {
+  const [rows, setRows] = useState([{ id: 1, partNo: '', qty: '' }]);
+  const [message, setMessage] = useState('');
+  const lastId = useRef(1);
+
+  const filled = rows.filter(r => !isBlank(r));
+
+  function edit(id, part) {
+    const next = rows.map(r => (r.id === id ? { ...r, ...part } : r));
+    if (!isBlank(next[next.length - 1])) next.push({ id: ++lastId.current, partNo: '', qty: '' });
+    setRows(next);
+  }
+
+  function save() {
+    if (!filled.length) setMessage('입력한 행이 없습니다.');
+    else if (filled.some(r => !r.partNo.trim() || r.qty === '')) setMessage('품번과 수량을 모두 입력하세요.');
+    else setMessage(`${filled.length}건 저장: ${filled.map(r => r.partNo).join(', ')}`);
+  }
+
+  return (
+    <>
+      <button onClick={save}>저장 ({filled.length})</button>
+      <table>
+        <thead><tr><th className="no">순번</th><th>품번</th><th>수량</th><th className="btn">삭제</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.id}>
+              <td>{i + 1}</td>
+              <td><input value={r.partNo} aria-label={`${i + 1}행 품번`} onChange={e => edit(r.id, { partNo: e.target.value })} /></td>
+              <td>
+                <input type="number" value={r.qty} aria-label={`${i + 1}행 수량`}
+                  onChange={e => edit(r.id, { qty: e.target.value === '' ? '' : Number(e.target.value) })} />
+              </td>
+              <td>
+                <button disabled={i === rows.length - 1} aria-label={`${i + 1}행 삭제`}
+                  onClick={() => setRows(rows.filter(x => x.id !== r.id))}>삭제</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

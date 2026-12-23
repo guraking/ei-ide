@@ -1,0 +1,107 @@
+--- Vue EditedQty.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120 },
+  { partNo: '86511-N9000', qty: 40 },
+]);
+const edited = ref(new Map());
+const saving = ref(false);
+const message = ref('');
+
+function changeQty(partNo, original, e) {
+  const qty = Number(e.target.value);
+  if (qty === original) edited.value.delete(partNo);
+  else edited.value.set(partNo, qty);
+  message.value = '';
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.put('/part/qty', [...edited.value].map(([partNo, qty]) => ({ partNo, qty })));
+    rows.value = rows.value.map(r => ({ ...r, qty: edited.value.get(r.partNo) ?? r.qty }));
+    edited.value.clear();
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <fieldset :disabled="saving">
+    <p v-for="row in rows" :key="row.partNo" :class="{ edited: edited.has(row.partNo) }">
+      <label>
+        {{ row.partNo }}
+        <input type="number" min="0" :value="edited.get(row.partNo) ?? row.qty" @input="changeQty(row.partNo, row.qty, $event)">
+      </label>
+    </p>
+    <button :disabled="edited.size === 0" @click="save">변경 {{ edited.size }}건 저장</button>
+    <button :disabled="edited.size === 0" @click="edited.clear()">취소</button>
+  </fieldset>
+  <p v-if="message">{{ message }}</p>
+</template>
+
+--- React EditedQty.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function EditedQty() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120 },
+    { partNo: '86511-N9000', qty: 40 },
+  ]);
+  const [edited, setEdited] = useState(new Map());
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  function changeQty(partNo, original, qty) {
+    const next = new Map(edited);
+    if (qty === original) next.delete(partNo);
+    else next.set(partNo, qty);
+    setEdited(next);
+    setMessage('');
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api.put('/part/qty', [...edited].map(([partNo, qty]) => ({ partNo, qty })));
+      setRows(prev => prev.map(r => ({ ...r, qty: edited.get(r.partNo) ?? r.qty })));
+      setEdited(new Map());
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <fieldset disabled={saving}>
+        {rows.map(row => (
+          <p key={row.partNo} className={edited.has(row.partNo) ? 'edited' : undefined}>
+            <label>
+              {row.partNo}{' '}
+              <input
+                type="number"
+                min="0"
+                value={edited.get(row.partNo) ?? row.qty}
+                onChange={e => changeQty(row.partNo, row.qty, Number(e.target.value))}
+              />
+            </label>
+          </p>
+        ))}
+        <button disabled={edited.size === 0} onClick={save}>변경 {edited.size}건 저장</button>
+        <button disabled={edited.size === 0} onClick={() => setEdited(new Map())}>취소</button>
+      </fieldset>
+      {message && <p>{message}</p>}
+    </>
+  );
+}

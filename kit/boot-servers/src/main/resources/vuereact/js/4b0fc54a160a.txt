@@ -1,0 +1,49 @@
+--- Vue NoticePage.vue
+<script setup>
+import NoticeBox from './NoticeBox.vue';
+</script>
+
+<template>
+  <NoticeBox text="12월 재고 실사 안내" />
+  <NoticeBox text="납기가 지난 발주 3건" level="warn" />
+  <NoticeBox text="서버 점검" level="error" :until="18" />
+  <NoticeBox text="시스템 공지" until="추후 안내" />
+</template>
+
+--- Vue NoticeBox.vue
+<script setup>
+const { text, level = 'info', until } = defineProps({
+  text: { type: String, required: true },
+  level: String,
+  until: [Number, String],
+});
+</script>
+
+<template>
+  <p :class="['notice', level]">
+    {{ text }}<template v-if="until !== undefined"> ({{ typeof until === 'number' ? until + '시까지' : until }})</template>
+  </p>
+</template>
+
+--- React NoticePage.jsx
+import NoticeBox from './NoticeBox';
+
+export default function NoticePage() {
+  return (
+    <>
+      <NoticeBox text="12월 재고 실사 안내" />
+      <NoticeBox text="납기가 지난 발주 3건" level="warn" />
+      <NoticeBox text="서버 점검" level="error" until={18} />
+      <NoticeBox text="시스템 공지" until="추후 안내" />
+    </>
+  );
+}
+
+--- React NoticeBox.jsx
+export default function NoticeBox({ text, level = 'info', until }) {
+  return (
+    <p className={`notice ${level}`}>
+      {text}{until !== undefined && <> ({typeof until === 'number' ? until + '시까지' : until})</>}
+    </p>
+  );
+}

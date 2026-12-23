@@ -1,0 +1,148 @@
+--- Vue PartDeleteGrid.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const rows = ref([]);
+const checked = ref([]);
+const message = ref('');
+const deleting = ref(false);
+
+const allChecked = computed(() => rows.value.length > 0 && checked.value.length === rows.value.length);
+
+onMounted(async () => {
+  try {
+    rows.value = (await api.get('/part/list')).data;
+  } catch {
+    message.value = '조회하지 못했습니다.';
+  }
+});
+
+function toggleAll() {
+  checked.value = allChecked.value ? [] : rows.value.map(r => r.partNo);
+}
+
+async function remove() {
+  const [first, ...rest] = checked.value;
+  if (!first) {
+    message.value = '삭제할 부품을 체크하세요.';
+    return;
+  }
+  if (!confirm(rest.length ? `${first} 외 ${rest.length}건을 삭제할까요?` : `${first} 부품을 삭제할까요?`)) return;
+  const targets = [first, ...rest];
+  deleting.value = true;
+  try {
+    await api.post('/part/delete', targets);
+    rows.value = rows.value.filter(r => !targets.includes(r.partNo));
+    checked.value = [];
+    message.value = `${targets.length}건을 삭제했습니다.`;
+  } catch (e) {
+    const reason = axios.isAxiosError(e) ? e.response?.data?.message : '';
+    message.value = reason || '삭제하지 못했습니다.';
+  } finally {
+    deleting.value = false;
+  }
+}
+</script>
+
+<template>
+  <button :disabled="deleting" @click="remove">체크한 부품 삭제 ({{ checked.length }})</button>
+  <table>
+    <thead>
+      <tr>
+        <th class="check">
+          <input type="checkbox" aria-label="전체 체크" :checked="allChecked" :indeterminate="checked.length > 0 && !allChecked"
+            :disabled="!rows.length" @change="toggleAll">
+        </th>
+        <th>품번</th><th>품명</th><th>업체</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td><input v-model="checked" type="checkbox" :value="r.partNo" :aria-label="r.partNo"></td>
+        <td>{{ r.partNo }}</td>
+        <td>{{ r.partName }}</td>
+        <td>{{ r.vendor }}</td>
+      </tr>
+      <tr v-if="!rows.length"><td colspan="4">조회된 부품이 없습니다.</td></tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartDeleteGrid.jsx
+import { useEffect, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function PartDeleteGrid() {
+  const [rows, setRows] = useState([]);
+  const [checked, setChecked] = useState([]);
+  const [message, setMessage] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  const allChecked = rows.length > 0 && checked.length === rows.length;
+
+  useEffect(() => {
+    let alive = true;
+    api.get('/part/list')
+      .then(({ data }) => { if (alive) setRows(data); })
+      .catch(() => { if (alive) setMessage('조회하지 못했습니다.'); });
+    return () => { alive = false; };
+  }, []);
+
+  const toggle = (partNo) => setChecked(checked.includes(partNo) ? checked.filter(no => no !== partNo) : [...checked, partNo]);
+  const toggleAll = () => setChecked(allChecked ? [] : rows.map(r => r.partNo));
+
+  async function remove() {
+    const [first, ...rest] = checked;
+    if (!first) {
+      setMessage('삭제할 부품을 체크하세요.');
+      return;
+    }
+    if (!confirm(rest.length ? `${first} 외 ${rest.length}건을 삭제할까요?` : `${first} 부품을 삭제할까요?`)) return;
+    const targets = [first, ...rest];
+    setDeleting(true);
+    try {
+      await api.post('/part/delete', targets);
+      setRows(list => list.filter(r => !targets.includes(r.partNo)));
+      setChecked([]);
+      setMessage(`${targets.length}건을 삭제했습니다.`);
+    } catch (e) {
+      const reason = axios.isAxiosError(e) ? e.response?.data?.message : '';
+      setMessage(reason || '삭제하지 못했습니다.');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <button disabled={deleting} onClick={remove}>체크한 부품 삭제 ({checked.length})</button>
+      <table>
+        <thead>
+          <tr>
+            <th className="check">
+              <input type="checkbox" aria-label="전체 체크" checked={allChecked} disabled={!rows.length} onChange={toggleAll}
+                ref={el => { if (el) el.indeterminate = checked.length > 0 && !allChecked; }} />
+            </th>
+            <th>품번</th><th>품명</th><th>업체</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td><input type="checkbox" checked={checked.includes(r.partNo)} aria-label={r.partNo} onChange={() => toggle(r.partNo)} /></td>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+              <td>{r.vendor}</td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={4}>조회된 부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

@@ -1,0 +1,144 @@
+--- Vue IssueReply.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const MAX_MB = 10;
+const PATH = '/issue/IS-2026-0142/replies';
+const replies = ref(null);
+const opinion = ref('');
+const files = ref([]);
+const saving = ref(false);
+const error = ref('');
+
+function choose(e) {
+  const input = e.target;
+  const all = [...input.files ?? []];
+  input.value = '';
+  const big = all.filter(f => f.size > MAX_MB * 1024 * 1024);
+  const has = (f) => files.value.some(x => x.name === f.name && x.lastModified === f.lastModified);
+  files.value = [...files.value, ...all.filter(f => !big.includes(f) && !has(f))];
+  error.value = big.length ? `${big.map(f => f.name).join(', ')}: ${MAX_MB}MB 이하만 올릴 수 있습니다.` : '';
+}
+async function submit() {
+  const body = new FormData();
+  body.append('opinion', opinion.value.trim());
+  for (const f of files.value) body.append('files', f);
+  saving.value = true;
+  error.value = '';
+  try {
+    const { data } = await api.post(PATH, body);
+    replies.value = [data, ...replies.value ?? []];
+    opinion.value = '';
+    files.value = [];
+  } catch {
+    error.value = '저장하지 못했습니다. 입력한 내용은 그대로 있습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+onMounted(async () => {
+  try {
+    replies.value = (await api.get(PATH)).data;
+  } catch {
+    error.value = '이력을 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <textarea v-model="opinion" placeholder="처리 의견" rows="2" :readonly="saving"></textarea>
+    <label class="file">파일 추가<input type="file" multiple :disabled="saving" @change="choose"></label>
+    <button :disabled="saving || (!opinion.trim() && !files.length)">{{ saving ? '저장 중…' : '저장' }}</button>
+    <ul>
+      <li v-for="(f, i) in files" :key="`${f.name} ${f.lastModified}`">
+        {{ f.name }} <button type="button" :aria-label="`${f.name} 빼기`" :disabled="saving" @click="files.splice(i, 1)">×</button>
+      </li>
+    </ul>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <section v-for="r in replies" :key="r.id">
+    <b>{{ r.userName }}</b> <time>{{ r.at }}</time>
+    <p v-if="r.opinion">{{ r.opinion }}</p>
+    <a v-for="f in r.files" :key="f.fileId" :href="`/api/file/${f.fileId}`" download>{{ f.fileName }}</a>
+  </section>
+  <p v-if="replies?.length === 0">처리 이력이 없습니다.</p>
+</template>
+
+--- React IssueReply.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const MAX_MB = 10;
+const PATH = '/issue/IS-2026-0142/replies';
+
+export default function IssueReply() {
+  const [replies, setReplies] = useState(null);
+  const [opinion, setOpinion] = useState('');
+  const [files, setFiles] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let ignore = false;
+    api.get(PATH)
+      .then(res => { if (!ignore) setReplies(res.data); })
+      .catch(() => { if (!ignore) setError('이력을 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, []);
+
+  function choose(input) {
+    const all = [...input.files ?? []];
+    input.value = '';
+    const big = all.filter(f => f.size > MAX_MB * 1024 * 1024);
+    const has = (f) => files.some(x => x.name === f.name && x.lastModified === f.lastModified);
+    setFiles([...files, ...all.filter(f => !big.includes(f) && !has(f))]);
+    setError(big.length ? `${big.map(f => f.name).join(', ')}: ${MAX_MB}MB 이하만 올릴 수 있습니다.` : '');
+  }
+  async function submit(e) {
+    e.preventDefault();
+    const body = new FormData();
+    body.append('opinion', opinion.trim());
+    for (const f of files) body.append('files', f);
+    setSaving(true);
+    setError('');
+    try {
+      const { data } = await api.post(PATH, body);
+      setReplies(prev => [data, ...prev ?? []]);
+      setOpinion('');
+      setFiles([]);
+    } catch {
+      setError('저장하지 못했습니다. 입력한 내용은 그대로 있습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={submit}>
+        <textarea value={opinion} placeholder="처리 의견" rows={2} readOnly={saving} onChange={e => setOpinion(e.target.value)} />
+        <label className="file">파일 추가<input type="file" multiple disabled={saving} onChange={e => choose(e.target)} /></label>
+        <button disabled={saving || (!opinion.trim() && !files.length)}>{saving ? '저장 중…' : '저장'}</button>
+        <ul>
+          {files.map(f => (
+            <li key={`${f.name} ${f.lastModified}`}>
+              {f.name}{' '}
+              <button type="button" aria-label={`${f.name} 빼기`} disabled={saving} onClick={() => setFiles(files.filter(x => x !== f))}>×</button>
+            </li>
+          ))}
+        </ul>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {replies?.map(r => (
+        <section key={r.id}>
+          <b>{r.userName}</b> <time>{r.at}</time>
+          {r.opinion && <p>{r.opinion}</p>}
+          {r.files.map(f => <a key={f.fileId} href={`/api/file/${f.fileId}`} download>{f.fileName}</a>)}
+        </section>
+      ))}
+      {replies?.length === 0 && <p>처리 이력이 없습니다.</p>}
+    </>
+  );
+}

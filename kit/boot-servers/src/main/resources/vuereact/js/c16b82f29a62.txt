@@ -1,0 +1,65 @@
+--- Vue IssueSave.vue
+<script setup>
+import { ref } from 'vue';
+import { vDebounceClick } from './debounceClick';
+
+const count = ref(0);
+</script>
+
+<template>
+  <button v-debounce-click="500" @click="count++">이슈 등록</button>
+  <p>등록 요청 {{ count }}번</p>
+</template>
+
+--- Vue debounceClick.js
+const DEFAULT_WAIT = 1000;
+
+export const vDebounceClick = {
+  created(el, { value = DEFAULT_WAIT }) {
+    let last = -Infinity;
+    el.addEventListener('click', e => {
+      if (e.timeStamp - last >= value) {
+        last = e.timeStamp;
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, { capture: true });
+  },
+};
+
+--- React IssueSave.jsx
+import { useState } from 'react';
+import DebounceButton from './DebounceButton';
+
+export default function IssueSave() {
+  const [count, setCount] = useState(0);
+
+  return (
+    <>
+      <DebounceButton wait={500} onClick={() => setCount(count + 1)}>이슈 등록</DebounceButton>
+      <p>등록 요청 {count}번</p>
+    </>
+  );
+}
+
+--- React DebounceButton.jsx
+import { useRef } from 'react';
+
+const DEFAULT_WAIT = 1000;
+
+export default function DebounceButton({ wait = DEFAULT_WAIT, onClick, ...rest }) {
+  const last = useRef(-Infinity);
+
+  function click(e) {
+    if (e.timeStamp - last.current >= wait) {
+      last.current = e.timeStamp;
+      onClick?.(e);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  return <button {...rest} onClick={click} />;
+}

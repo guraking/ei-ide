@@ -432,6 +432,7 @@ function renderChat() {
 function answerBody(a) {
   const wrap = el("div");
   if (a.status) wrap.append(el("div", "status", a.status));
+  if (a.note) wrap.append(el("div", "sources", a.note));
   if (a.sources) wrap.append(el("div", "sources", "찾아 보낸 소스: " + a.sources));
   if (a.think) {
     const d = el("details", "think");
@@ -553,6 +554,7 @@ async function stream(a, payload, redraw) {
       const ev = JSON.parse(line);
       if (ev.type === "status") a.status = ev.text;
       else if (ev.type === "sources") a.sources = ev.text;
+      else if (ev.type === "note") a.note = ev.text;
       else if (ev.type === "think") { a.status = ""; a.think = (a.think || "") + ev.text; }
       else if (ev.type === "text") { a.status = ""; a.content = (a.content || "") + ev.text; }
       else if (ev.type === "timings") { timings = ev.timings; a.model = ev.model; a.variant = ev.variant; }

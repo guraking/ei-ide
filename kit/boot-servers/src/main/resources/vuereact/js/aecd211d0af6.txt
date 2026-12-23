@@ -1,0 +1,77 @@
+--- Vue PartDetail.vue
+<script setup>
+import { ref } from 'vue';
+import PartEditor from './PartEditor.vue';
+
+const part = ref({ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' });
+const editing = ref(false);
+
+function save(next) {
+  part.value = next;
+  editing.value = false;
+}
+</script>
+
+<template>
+  <p>저장된 품명: {{ part.partName }}</p>
+  <PartEditor v-if="editing" :part="part" @save="save" @cancel="editing = false" />
+  <button v-else @click="editing = true">수정</button>
+</template>
+
+--- Vue PartEditor.vue
+<script setup>
+import { ref } from 'vue';
+
+const { part } = defineProps({
+  part: { type: Object, required: true },
+});
+const emit = defineEmits(['save', 'cancel']);
+const draft = ref({ ...part });
+</script>
+
+<template>
+  <form @submit.prevent="emit('save', { ...draft })">
+    <label>품명 <input v-model.trim="draft.partName"></label>
+    <button :disabled="!draft.partName">저장</button>
+    <button type="button" @click="emit('cancel')">취소</button>
+  </form>
+</template>
+
+--- React PartDetail.jsx
+import { useState } from 'react';
+import PartEditor from './PartEditor';
+
+export default function PartDetail() {
+  const [part, setPart] = useState({ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' });
+  const [editing, setEditing] = useState(false);
+
+  function save(next) {
+    setPart(next);
+    setEditing(false);
+  }
+
+  return (
+    <>
+      <p>저장된 품명: {part.partName}</p>
+      {editing
+        ? <PartEditor part={part} onSave={save} onCancel={() => setEditing(false)} />
+        : <button onClick={() => setEditing(true)}>수정</button>}
+    </>
+  );
+}
+
+--- React PartEditor.jsx
+import { useState } from 'react';
+
+export default function PartEditor({ part, onSave, onCancel }) {
+  const [draft, setDraft] = useState(part);
+  const partName = draft.partName.trim();
+
+  return (
+    <form onSubmit={e => { e.preventDefault(); onSave({ ...draft, partName }); }}>
+      <label>품명 <input value={draft.partName} onChange={e => setDraft({ ...draft, partName: e.target.value })} /></label>
+      <button disabled={!partName}>저장</button>
+      <button type="button" onClick={onCancel}>취소</button>
+    </form>
+  );
+}

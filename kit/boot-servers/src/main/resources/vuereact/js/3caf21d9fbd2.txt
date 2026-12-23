@@ -1,0 +1,84 @@
+--- Vue TopNotice.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const STORAGE_KEY = 'notice-hidden';
+const today = () => new Date().toLocaleDateString('sv-SE');
+const readHidden = () => JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+
+const notices = ref([]);
+
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/notice/top');
+    const hidden = readHidden();
+    notices.value = data.filter(n => hidden[n.noticeNo] !== today());
+  } catch {
+    notices.value = [];
+  }
+});
+
+function close(noticeNo) {
+  notices.value = notices.value.filter(n => n.noticeNo !== noticeNo);
+}
+
+function hideToday(noticeNo) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readHidden(), [noticeNo]: today() }));
+  close(noticeNo);
+}
+</script>
+
+<template>
+  <div>
+    <div v-for="n in notices" :key="n.noticeNo" :class="['notice', n.level]">
+      <span>{{ n.content }}</span>
+      <button @click="hideToday(n.noticeNo)">오늘 그만 보기</button>
+      <button @click="close(n.noticeNo)">닫기</button>
+    </div>
+    <h2>부품 관리</h2>
+  </div>
+</template>
+
+--- React TopNotice.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const STORAGE_KEY = 'notice-hidden';
+const today = () => new Date().toLocaleDateString('sv-SE');
+const readHidden = () => JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+
+export default function TopNotice() {
+  const [notices, setNotices] = useState([]);
+
+  useEffect(() => {
+    let alive = true;
+    api.get('/notice/top')
+      .then(({ data }) => {
+        const hidden = readHidden();
+        if (alive) setNotices(data.filter(n => hidden[n.noticeNo] !== today()));
+      })
+      .catch(() => { if (alive) setNotices([]); });
+    return () => { alive = false; };
+  }, []);
+
+  const close = (noticeNo) => setNotices(notices.filter(n => n.noticeNo !== noticeNo));
+
+  function hideToday(noticeNo) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readHidden(), [noticeNo]: today() }));
+    close(noticeNo);
+  }
+
+  return (
+    <div>
+      {notices.map(n => (
+        <div key={n.noticeNo} className={`notice ${n.level}`}>
+          <span>{n.content}</span>
+          <button onClick={() => hideToday(n.noticeNo)}>오늘 그만 보기</button>
+          <button onClick={() => close(n.noticeNo)}>닫기</button>
+        </div>
+      ))}
+      <h2>부품 관리</h2>
+    </div>
+  );
+}

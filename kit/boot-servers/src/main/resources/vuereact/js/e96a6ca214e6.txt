@@ -1,0 +1,53 @@
+--- Vue PartList.vue
+<script setup>
+import StatusBadge from './StatusBadge.vue';
+
+const parts = [
+  { partNo: '52910-P2000', status: 'DRAFT' },
+  { partNo: '86511-N9000', status: 'APPROVED' },
+  { partNo: '86350-P1000', status: 'HOLD' },
+];
+</script>
+
+<template>
+  <ul>
+    <li v-for="part in parts" :key="part.partNo">{{ part.partNo }} <StatusBadge :status="part.status" /></li>
+  </ul>
+</template>
+
+--- Vue StatusBadge.vue
+<script setup>
+const NAMES = { DRAFT: '작성', IN_PROGRESS: '진행', APPROVED: '승인' };
+
+defineProps({
+  status: { type: String, required: true },
+});
+</script>
+
+<template>
+  <span class="badge">{{ NAMES[status] ?? status }}</span>
+</template>
+
+--- React PartList.jsx
+import StatusBadge from './StatusBadge';
+
+const parts = [
+  { partNo: '52910-P2000', status: 'DRAFT' },
+  { partNo: '86511-N9000', status: 'APPROVED' },
+  { partNo: '86350-P1000', status: 'HOLD' },
+];
+
+export default function PartList() {
+  return (
+    <ul>
+      {parts.map(part => <li key={part.partNo}>{part.partNo} <StatusBadge status={part.status} /></li>)}
+    </ul>
+  );
+}
+
+--- React StatusBadge.jsx
+const NAMES = { DRAFT: '작성', IN_PROGRESS: '진행', APPROVED: '승인' };
+
+export default function StatusBadge({ status }) {
+  return <span className="badge">{NAMES[status] ?? status}</span>;
+}

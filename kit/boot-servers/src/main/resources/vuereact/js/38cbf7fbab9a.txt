@@ -1,0 +1,86 @@
+--- Vue CheckAll.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const issues = [
+  { issueNo: 'IS-2026-0140', title: '브래킷 도금 벗겨짐', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0141', title: '커버 게이트 자국', status: 'DRAFT' },
+  { issueNo: 'IS-2026-0142', title: '프런트 범퍼 단차 발생', status: 'IN_PROGRESS' },
+];
+const selectable = issues.filter(i => i.status !== 'APPROVED').map(i => i.issueNo);
+const selected = ref([]);
+
+const allChecked = computed(() => selectable.length > 0 && selected.value.length === selectable.length);
+const someChecked = computed(() => selected.value.length > 0 && !allChecked.value);
+</script>
+
+<template>
+  <table>
+    <thead>
+      <tr>
+        <th>
+          <input
+            type="checkbox" aria-label="전체 선택" :checked="allChecked" :indeterminate="someChecked" :disabled="!selectable.length"
+            @change="selected = allChecked ? [] : [...selectable]"
+          />
+        </th>
+        <th>번호</th><th>제목</th><th>상태</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="i in issues" :key="i.issueNo">
+        <td><input v-model="selected" type="checkbox" :value="i.issueNo" :aria-label="i.issueNo" :disabled="!selectable.includes(i.issueNo)" /></td>
+        <td>{{ i.issueNo }}</td><td>{{ i.title }}</td><td>{{ i.status }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>{{ selected.length }}건 선택</p>
+</template>
+
+--- React CheckAll.jsx
+import { useState } from 'react';
+
+const issues = [
+  { issueNo: 'IS-2026-0140', title: '브래킷 도금 벗겨짐', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0141', title: '커버 게이트 자국', status: 'DRAFT' },
+  { issueNo: 'IS-2026-0142', title: '프런트 범퍼 단차 발생', status: 'IN_PROGRESS' },
+];
+const selectable = issues.filter(i => i.status !== 'APPROVED').map(i => i.issueNo);
+
+export default function CheckAll() {
+  const [selected, setSelected] = useState([]);
+  const allChecked = selectable.length > 0 && selected.length === selectable.length;
+  const someChecked = selected.length > 0 && !allChecked;
+
+  function toggle(issueNo) {
+    setSelected(selected.includes(issueNo) ? selected.filter(x => x !== issueNo) : [...selected, issueNo]);
+  }
+
+  return (
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th>
+              <input type="checkbox" aria-label="전체 선택" checked={allChecked} disabled={!selectable.length}
+                ref={el => { if (el) el.indeterminate = someChecked; }} onChange={() => setSelected(allChecked ? [] : selectable)} />
+            </th>
+            <th>번호</th><th>제목</th><th>상태</th>
+          </tr>
+        </thead>
+        <tbody>
+          {issues.map(i => (
+            <tr key={i.issueNo}>
+              <td>
+                <input type="checkbox" aria-label={i.issueNo} checked={selected.includes(i.issueNo)}
+                  disabled={!selectable.includes(i.issueNo)} onChange={() => toggle(i.issueNo)} />
+              </td>
+              <td>{i.issueNo}</td><td>{i.title}</td><td>{i.status}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>{selected.length}건 선택</p>
+    </>
+  );
+}

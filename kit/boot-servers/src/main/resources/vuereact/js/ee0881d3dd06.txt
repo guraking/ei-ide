@@ -1,0 +1,59 @@
+--- Vue InlineEdit.vue
+<script setup>
+import { nextTick, ref, useTemplateRef } from 'vue';
+
+const vendor = ref('가온정밀');
+const draft = ref('');
+const editing = ref(false);
+const input = useTemplateRef('input');
+
+async function start() {
+  draft.value = vendor.value;
+  editing.value = true;
+  await nextTick();
+  input.value?.select();
+}
+
+function onKeydown(e) {
+  if (e.key === 'Escape') editing.value = false;
+  if (e.key !== 'Enter' || e.isComposing) return;
+  if (draft.value.trim()) vendor.value = draft.value.trim();
+  editing.value = false;
+}
+</script>
+
+<template>
+  <input v-if="editing" ref="input" v-model="draft" aria-label="협력사" @keydown="onKeydown">
+  <p v-else>협력사 {{ vendor }} <button @click="start">수정</button></p>
+</template>
+
+--- React InlineEdit.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function InlineEdit() {
+  const [vendor, setVendor] = useState('가온정밀');
+  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState(false);
+  const input = useRef(null);
+
+  useEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
+
+  function start() {
+    setDraft(vendor);
+    setEditing(true);
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape') setEditing(false);
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    if (draft.trim()) setVendor(draft.trim());
+    setEditing(false);
+  }
+
+  if (editing) {
+    return <input ref={input} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={onKeyDown} aria-label="협력사" />;
+  }
+  return <p>협력사 {vendor} <button onClick={start}>수정</button></p>;
+}

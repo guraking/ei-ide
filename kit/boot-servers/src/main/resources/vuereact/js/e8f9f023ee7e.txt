@@ -1,0 +1,36 @@
+--- Vue SearchCondition.vue
+<script setup>
+import { reactive } from 'vue';
+
+const search = reactive({ partNo: '', vendor: '', approvedOnly: false });
+</script>
+
+<template>
+  <label>품번 <input v-model="search.partNo"></label>
+  <label>협력사 <input v-model="search.vendor"></label>
+  <label><input v-model="search.approvedOnly" type="checkbox"> 승인된 것만</label>
+  <pre>{{ JSON.stringify(search, null, 2) }}</pre>
+</template>
+
+--- React SearchCondition.jsx
+import { useState } from 'react';
+
+export default function SearchCondition() {
+  const [search, setSearch] = useState({ partNo: '', vendor: '', approvedOnly: false });
+
+  return (
+    <>
+      <label>품번 <input value={search.partNo} onChange={e => setSearch({ ...search, partNo: e.target.value })} /></label>
+      <label>협력사 <input value={search.vendor} onChange={e => setSearch({ ...search, vendor: e.target.value })} /></label>
+      <label>
+        <input
+          type="checkbox"
+          checked={search.approvedOnly}
+          onChange={e => setSearch({ ...search, approvedOnly: e.target.checked })}
+        />
+        {' '}승인된 것만
+      </label>
+      <pre>{JSON.stringify(search, null, 2)}</pre>
+    </>
+  );
+}

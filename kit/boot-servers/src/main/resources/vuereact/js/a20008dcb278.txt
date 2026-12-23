@@ -1,0 +1,29 @@
+--- Vue PartNoPaste.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const text = ref('');
+const partNos = computed(() => text.value.split('\n').map(s => s.trim()).filter(Boolean));
+</script>
+
+<template>
+  <label for="partNos">품번 (한 줄에 하나씩)</label>
+  <textarea id="partNos" v-model="text" rows="4" />
+  <p>{{ partNos.length }}건: {{ partNos.join(', ') || '없음' }}</p>
+</template>
+
+--- React PartNoPaste.jsx
+import { useState } from 'react';
+
+export default function PartNoPaste() {
+  const [text, setText] = useState('');
+  const partNos = text.split('\n').map(s => s.trim()).filter(Boolean);
+
+  return (
+    <>
+      <label htmlFor="partNos">품번 (한 줄에 하나씩)</label>
+      <textarea id="partNos" value={text} onChange={e => setText(e.target.value)} rows={4} />
+      <p>{partNos.length}건: {partNos.join(', ') || '없음'}</p>
+    </>
+  );
+}

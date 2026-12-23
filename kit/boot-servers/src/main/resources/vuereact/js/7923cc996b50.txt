@@ -1,0 +1,46 @@
+--- Vue IssueOpen.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+const message = ref('이슈를 고르세요.');
+
+function open(row, mode) {
+  message.value = `${row.issueNo} ${row.title} ${mode === 'edit' ? '수정' : '보기'}`;
+}
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.issueNo">
+    {{ row.issueNo }}
+    <button :aria-label="`${row.issueNo} 보기`" @click="open(row, 'view')">보기</button>
+    <button :aria-label="`${row.issueNo} 수정`" @click="open(row, 'edit')">수정</button>
+  </p>
+  <p>{{ message }}</p>
+</template>
+
+--- React IssueOpen.jsx
+import { useState } from 'react';
+
+const rows = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+
+export default function IssueOpen() {
+  const [message, setMessage] = useState('이슈를 고르세요.');
+
+  function open(row, mode) {
+    setMessage(`${row.issueNo} ${row.title} ${mode === 'edit' ? '수정' : '보기'}`);
+  }
+
+  return (
+    <>
+      {rows.map(row => (
+        <p key={row.issueNo}>
+          {row.issueNo}{' '}
+          <button aria-label={`${row.issueNo} 보기`} onClick={() => open(row, 'view')}>보기</button>
+          <button aria-label={`${row.issueNo} 수정`} onClick={() => open(row, 'edit')}>수정</button>
+        </p>
+      ))}
+      <p>{message}</p>
+    </>
+  );
+}

@@ -430,7 +430,7 @@ public final class AiWeb {
   // ---------- 대화 ----------
 
   /**
-   * 답을 한 줄 JSON 조각으로 흘려보낸다: status · sources · think · text · timings · done · error.
+   * 답을 한 줄 JSON 조각으로 흘려보낸다: status · sources · note · think · text · timings · done · error.
    * 마지막 사용자 글에 찾은 소스 · 고른 테이블 칼럼 · 비슷한 예제 · 붙인 파일을 붙여 묻는다.
    */
   private void chat(HttpExchange ex, Object b) throws IOException {
@@ -453,7 +453,9 @@ public final class AiWeb {
       List<AiChat.Message> msgs = new ArrayList<>();
       DbConfig c = current;
       DbKind kind = c == null ? null : c.kind;
-      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(kind), AiRules.text(source == null ? null : source.roots().get(0)))));
+      AiRules.Loaded rules = AiRules.load(source == null ? null : source.roots().get(0));
+      if (!rules.notices().isEmpty()) event(out, Map.of("type", "note", "text", String.join("\n", rules.notices())));
+      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(kind), rules.text())));
       List<?> history = Json.at(b, "history") instanceof List<?> l ? l : List.of();
       for (int k = Math.max(0, history.size() - HISTORY); k < history.size(); k++) {
         Object h = history.get(k);
@@ -606,11 +608,11 @@ public final class AiWeb {
   private Map<String, Object> rules() throws IOException {
     Map<String, Object> m = new LinkedHashMap<>();
     Path common = AiRules.common();
-    m.put("common", Map.of("path", common.toString(), "text", Files.isRegularFile(common) ? Files.readString(common, StandardCharsets.UTF_8) : AiRules.TEMPLATE));
+    m.put("common", Map.of("path", common.toString(), "text", Files.isRegularFile(common) ? AiSource.read(common) : AiRules.TEMPLATE));
     if (source != null) {
       Path project = AiRules.project(source.roots().get(0));
       m.put("project", Map.of("path", project.toString(),
-                              "text", Files.isRegularFile(project) ? Files.readString(project, StandardCharsets.UTF_8) : AiRules.TEMPLATE));
+                              "text", Files.isRegularFile(project) ? AiSource.read(project) : AiRules.TEMPLATE));
     }
     return m;
   }

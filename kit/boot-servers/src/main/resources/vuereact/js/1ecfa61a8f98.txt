@@ -1,0 +1,97 @@
+--- Vue UseSwitch.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const codes = ref([
+  { cd: 'QA', cdNm: '품질', useYn: 'Y' },
+  { cd: 'COST', cdNm: '원가', useYn: 'Y' },
+  { cd: 'SAMPLE', cdNm: '시작품', useYn: 'N' },
+]);
+const savingCd = ref('');
+const error = ref('');
+
+async function toggle(code) {
+  const before = code.useYn;
+  code.useYn = before === 'Y' ? 'N' : 'Y';
+  savingCd.value = code.cd;
+  error.value = '';
+  try {
+    await api.patch(`/code/${code.cd}`, { useYn: code.useYn });
+  } catch {
+    code.useYn = before;
+    error.value = `${code.cdNm} 코드를 저장하지 못해 되돌렸습니다.`;
+  } finally {
+    savingCd.value = '';
+  }
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>코드</th><th>이름</th><th>사용</th></tr></thead>
+    <tbody>
+      <tr v-for="c in codes" :key="c.cd">
+        <td>{{ c.cd }}</td><td>{{ c.cdNm }}</td>
+        <td>
+          <input
+            type="checkbox" role="switch" class="switch" :aria-label="`${c.cdNm} 사용`" :checked="c.useYn === 'Y'"
+            :disabled="savingCd !== ''" @change="toggle(c)"
+          /> {{ c.useYn }}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p v-if="error" role="alert">{{ error }}</p>
+</template>
+
+--- React UseSwitch.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function UseSwitch() {
+  const [codes, setCodes] = useState([
+    { cd: 'QA', cdNm: '품질', useYn: 'Y' },
+    { cd: 'COST', cdNm: '원가', useYn: 'Y' },
+    { cd: 'SAMPLE', cdNm: '시작품', useYn: 'N' },
+  ]);
+  const [savingCd, setSavingCd] = useState('');
+  const [error, setError] = useState('');
+
+  const setUseYn = (cd, useYn) => setCodes(prev => prev.map(c => (c.cd === cd ? { ...c, useYn } : c)));
+
+  async function toggle(code) {
+    const next = code.useYn === 'Y' ? 'N' : 'Y';
+    setUseYn(code.cd, next);
+    setSavingCd(code.cd);
+    setError('');
+    try {
+      await api.patch(`/code/${code.cd}`, { useYn: next });
+    } catch {
+      setUseYn(code.cd, code.useYn);
+      setError(`${code.cdNm} 코드를 저장하지 못해 되돌렸습니다.`);
+    } finally {
+      setSavingCd('');
+    }
+  }
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>코드</th><th>이름</th><th>사용</th></tr></thead>
+        <tbody>
+          {codes.map(c => (
+            <tr key={c.cd}>
+              <td>{c.cd}</td><td>{c.cdNm}</td>
+              <td>
+                <input type="checkbox" role="switch" className="switch" aria-label={`${c.cdNm} 사용`} checked={c.useYn === 'Y'}
+                  disabled={savingCd !== ''} onChange={() => toggle(c)} /> {c.useYn}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}

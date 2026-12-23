@@ -1,0 +1,94 @@
+--- Vue IssueSummary.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const STATUS = [
+  { cd: 'OPEN', cdNm: '등록' },
+  { cd: 'IN_PROGRESS', cdNm: '조치 중' },
+  { cd: 'CLOSED', cdNm: '완료' },
+];
+const rows = ref([]);
+const loading = ref(true);
+const error = ref('');
+const picked = ref('');
+const shown = computed(() => rows.value.filter(r => !picked.value || r.status === picked.value));
+const countOf = (cd) => rows.value.filter(r => r.status === cd).length;
+
+onMounted(async () => {
+  try {
+    rows.value = (await api.get('/issue/list')).data;
+  } catch {
+    error.value = '이슈를 조회하지 못했습니다.';
+  } finally {
+    loading.value = false;
+  }
+});
+</script>
+
+<template>
+  <div class="cards">
+    <button
+      v-for="s in STATUS" :key="s.cd" class="card" :class="{ on: picked === s.cd }" :aria-pressed="picked === s.cd"
+      @click="picked = picked === s.cd ? '' : s.cd"
+    >{{ s.cdNm }} <b>{{ countOf(s.cd) }}</b></button>
+  </div>
+  <p v-if="error" class="error">{{ error }}</p>
+  <table v-else>
+    <thead><tr><th>이슈 번호</th><th>제목</th></tr></thead>
+    <tbody>
+      <tr v-for="r in shown" :key="r.issueNo"><td>{{ r.issueNo }}</td><td>{{ r.title }}</td></tr>
+      <tr v-if="!shown.length"><td colspan="2">{{ loading ? '조회 중…' : '조건에 맞는 이슈가 없습니다.' }}</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React IssueSummary.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const STATUS = [
+  { cd: 'OPEN', cdNm: '등록' },
+  { cd: 'IN_PROGRESS', cdNm: '조치 중' },
+  { cd: 'CLOSED', cdNm: '완료' },
+];
+
+export default function IssueSummary() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [picked, setPicked] = useState('');
+  const shown = rows.filter(r => !picked || r.status === picked);
+  const countOf = (cd) => rows.filter(r => r.status === cd).length;
+
+  useEffect(() => {
+    let ignore = false;
+    api.get('/issue/list')
+      .then(res => { if (!ignore) setRows(res.data); })
+      .catch(() => { if (!ignore) setError('이슈를 조회하지 못했습니다.'); })
+      .finally(() => { if (!ignore) setLoading(false); });
+    return () => { ignore = true; };
+  }, []);
+
+  return (
+    <>
+      <div className="cards">
+        {STATUS.map(s => (
+          <button
+            key={s.cd} className={picked === s.cd ? 'card on' : 'card'} aria-pressed={picked === s.cd}
+            onClick={() => setPicked(picked === s.cd ? '' : s.cd)}
+          >{s.cdNm} <b>{countOf(s.cd)}</b></button>
+        ))}
+      </div>
+      {error ? <p className="error">{error}</p> : (
+        <table>
+          <thead><tr><th>이슈 번호</th><th>제목</th></tr></thead>
+          <tbody>
+            {shown.map(r => <tr key={r.issueNo}><td>{r.issueNo}</td><td>{r.title}</td></tr>)}
+            {!shown.length && <tr><td colSpan={2}>{loading ? '조회 중…' : '조건에 맞는 이슈가 없습니다.'}</td></tr>}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}

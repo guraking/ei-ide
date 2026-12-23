@@ -1,0 +1,160 @@
+--- Vue TabLayout.vue
+<script setup>
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { HOME, SCREENS } from './screens';
+
+const route = useRoute();
+const router = useRouter();
+const opened = ref([]);
+const tabs = computed(() => opened.value.flatMap(path => SCREENS.filter(s => s.path === path)));
+const names = computed(() => tabs.value.map(tab => tab.name));
+const current = computed(() => SCREENS.find(s => s.path === route.path));
+
+watch(() => route.path, path => {
+  if (!current.value) router.replace(HOME);
+  else if (!opened.value.includes(path)) opened.value.push(path);
+}, { immediate: true });
+
+function close(path) {
+  const at = opened.value.indexOf(path);
+  const rest = opened.value.filter(p => p !== path);
+  opened.value = rest;
+  if (path === route.path) router.push(rest[at] ?? rest[at - 1] ?? HOME);
+}
+</script>
+
+<template>
+  <nav aria-label="메뉴">
+    <RouterLink v-for="s in SCREENS" :key="s.path" :to="s.path">{{ s.title }} 메뉴</RouterLink>
+  </nav>
+  <ul class="tabs" aria-label="열린 화면">
+    <li v-for="tab in tabs" :key="tab.path" :class="{ active: tab.path === route.path }">
+      <RouterLink :to="tab.path">{{ tab.title }}</RouterLink>
+      <button v-if="tabs.length > 1" :aria-label="`${tab.title} 닫기`" @click="close(tab.path)">×</button>
+    </li>
+  </ul>
+  <KeepAlive :include="names">
+    <component :is="current.component" v-if="current" :key="current.path" />
+  </KeepAlive>
+</template>
+
+--- Vue screens.js
+import ApprovalList from './ApprovalList.vue';
+import IssueList from './IssueList.vue';
+import PartList from './PartList.vue';
+
+export const HOME = '/part';
+export const SCREENS = [
+  { path: '/part', title: '부품', name: 'PartList', component: PartList },
+  { path: '/issue', title: '이슈', name: 'IssueList', component: IssueList },
+  { path: '/approval', title: '결재', name: 'ApprovalList', component: ApprovalList },
+];
+
+--- Vue PartList.vue
+<script setup>
+import { ref } from 'vue';
+
+const partName = ref('');
+</script>
+
+<template>
+  <p><input v-model="partName" placeholder="품명"></p>
+</template>
+
+--- Vue IssueList.vue
+<script setup>
+import { ref } from 'vue';
+
+const title = ref('');
+</script>
+
+<template>
+  <p><input v-model="title" placeholder="이슈 제목"></p>
+</template>
+
+--- Vue ApprovalList.vue
+<template>
+  <p>결재할 문서가 없습니다.</p>
+</template>
+
+--- React TabLayout.jsx
+import { Activity, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { HOME, SCREENS } from './screens';
+
+export default function TabLayout() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [opened, setOpened] = useState([]);
+  const known = SCREENS.some(s => s.path === pathname);
+  // 주소로 바로 들어온 화면도 탭에 넣는다. 렌더링 중에 바꾸는 것은 이전 값과 견줄 때만 허용된다
+  const [lastPath, setLastPath] = useState('');
+  if (known && lastPath !== pathname) {
+    setLastPath(pathname);
+    if (!opened.includes(pathname)) setOpened([...opened, pathname]);
+  }
+  const tabs = opened.flatMap(path => SCREENS.filter(s => s.path === path));
+
+  function close(path) {
+    const at = opened.indexOf(path);
+    const rest = opened.filter(p => p !== path);
+    setOpened(rest);
+    if (path === pathname) navigate(rest[at] ?? rest[at - 1] ?? HOME);
+  }
+
+  if (!known) return <Navigate to={HOME} replace />;
+  return (
+    <>
+      <nav aria-label="메뉴">
+        {SCREENS.map(s => <Link key={s.path} to={s.path}>{s.title} 메뉴</Link>)}
+      </nav>
+      <ul className="tabs" aria-label="열린 화면">
+        {tabs.map(tab => (
+          <li key={tab.path} className={tab.path === pathname ? 'active' : ''}>
+            <Link to={tab.path}>{tab.title}</Link>
+            {tabs.length > 1 && <button aria-label={`${tab.title} 닫기`} onClick={() => close(tab.path)}>×</button>}
+          </li>
+        ))}
+      </ul>
+      {tabs.map(tab => (
+        <Activity key={tab.path} mode={tab.path === pathname ? 'visible' : 'hidden'}>
+          <tab.component />
+        </Activity>
+      ))}
+    </>
+  );
+}
+
+--- React screens.js
+import ApprovalList from './ApprovalList';
+import IssueList from './IssueList';
+import PartList from './PartList';
+
+export const HOME = '/part';
+export const SCREENS = [
+  { path: '/part', title: '부품', component: PartList },
+  { path: '/issue', title: '이슈', component: IssueList },
+  { path: '/approval', title: '결재', component: ApprovalList },
+];
+
+--- React PartList.jsx
+import { useState } from 'react';
+
+export default function PartList() {
+  const [partName, setPartName] = useState('');
+  return <p><input value={partName} onChange={e => setPartName(e.target.value)} placeholder="품명" /></p>;
+}
+
+--- React IssueList.jsx
+import { useState } from 'react';
+
+export default function IssueList() {
+  const [title, setTitle] = useState('');
+  return <p><input value={title} onChange={e => setTitle(e.target.value)} placeholder="이슈 제목" /></p>;
+}
+
+--- React ApprovalList.jsx
+export default function ApprovalList() {
+  return <p>결재할 문서가 없습니다.</p>;
+}

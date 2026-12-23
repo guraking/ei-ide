@@ -1,0 +1,123 @@
+--- Vue SavedCond.vue
+<script setup>
+import { reactive, ref } from 'vue';
+
+const KEY = 'part.savedCond';
+
+function read() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+const cond = reactive({ partNo: '', carType: '' });
+const saved = ref(read());
+const name = ref('');
+const message = ref('');
+
+function write(next) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+    saved.value = next;
+    message.value = '';
+    return true;
+  } catch {
+    message.value = '브라우저에 저장하지 못했습니다.';
+    return false;
+  }
+}
+function save() {
+  const key = name.value.trim();
+  if (!key) {
+    message.value = '저장할 이름을 넣으세요.';
+    return;
+  }
+  if (write([...saved.value.filter(s => s.name !== key), { name: key, cond: { ...cond } }])) name.value = '';
+}
+</script>
+
+<template>
+  <p>
+    <input v-model="cond.partNo" placeholder="품번" />
+    <input v-model="cond.carType" placeholder="차종" />
+  </p>
+  <form @submit.prevent="save">
+    <input v-model="name" placeholder="조건 이름" />
+    <button>조건 저장</button>
+  </form>
+  <p v-if="message" class="error" role="alert">{{ message }}</p>
+  <ul>
+    <li v-for="s in saved" :key="s.name">
+      <button @click="Object.assign(cond, s.cond)">{{ s.name }}</button>
+      <button :aria-label="`${s.name} 삭제`" @click="write(saved.filter(x => x.name !== s.name))">×</button>
+    </li>
+  </ul>
+  <p v-if="!saved.length">저장한 조건이 없습니다.</p>
+</template>
+
+--- React SavedCond.jsx
+import { useState } from 'react';
+
+const KEY = 'part.savedCond';
+
+function read() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function SavedCond() {
+  const [cond, setCond] = useState({ partNo: '', carType: '' });
+  const [saved, setSaved] = useState(read);
+  const [name, setName] = useState('');
+  const [message, setMessage] = useState('');
+
+  function write(next) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next));
+      setSaved(next);
+      setMessage('');
+      return true;
+    } catch {
+      setMessage('브라우저에 저장하지 못했습니다.');
+      return false;
+    }
+  }
+  function save() {
+    const key = name.trim();
+    if (!key) {
+      setMessage('저장할 이름을 넣으세요.');
+      return;
+    }
+    if (write([...saved.filter(s => s.name !== key), { name: key, cond }])) setName('');
+  }
+
+  return (
+    <>
+      <p>
+        <input value={cond.partNo} onChange={e => setCond({ ...cond, partNo: e.target.value })} placeholder="품번" />
+        <input value={cond.carType} onChange={e => setCond({ ...cond, carType: e.target.value })} placeholder="차종" />
+      </p>
+      <form onSubmit={e => { e.preventDefault(); save(); }}>
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="조건 이름" />
+        <button>조건 저장</button>
+      </form>
+      {message && <p className="error" role="alert">{message}</p>}
+      <ul>
+        {saved.map(s => (
+          <li key={s.name}>
+            <button onClick={() => setCond(s.cond)}>{s.name}</button>
+            <button aria-label={`${s.name} 삭제`} onClick={() => write(saved.filter(x => x.name !== s.name))}>×</button>
+          </li>
+        ))}
+      </ul>
+      {!saved.length && <p>저장한 조건이 없습니다.</p>}
+    </>
+  );
+}

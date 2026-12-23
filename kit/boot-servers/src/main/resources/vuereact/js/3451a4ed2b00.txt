@@ -1,0 +1,54 @@
+--- Vue ButtonPage.vue
+<script setup>
+import { ref } from 'vue';
+import BaseButton from './BaseButton.vue';
+
+const message = ref('');
+</script>
+
+<template>
+  <form @submit.prevent="message = '제출했습니다.'">
+    <BaseButton title="입력한 값을 지웁니다" @click="message = '초기화했습니다.'">초기화</BaseButton>
+    <BaseButton variant="danger" disabled>삭제</BaseButton>
+    <BaseButton variant="primary" type="submit">제출</BaseButton>
+  </form>
+  <p>{{ message || '누른 버튼이 없습니다.' }}</p>
+</template>
+
+--- Vue BaseButton.vue
+<script setup>
+import { useAttrs } from 'vue';
+
+const { variant = 'default' } = defineProps({
+  variant: String,
+});
+const attrs = useAttrs();
+</script>
+
+<template>
+  <button :type="attrs.type ?? 'button'" :class="variant"><slot /></button>
+</template>
+
+--- React ButtonPage.jsx
+import { useState } from 'react';
+import BaseButton from './BaseButton';
+
+export default function ButtonPage() {
+  const [message, setMessage] = useState('');
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); setMessage('제출했습니다.'); }}>
+        <BaseButton title="입력한 값을 지웁니다" onClick={() => setMessage('초기화했습니다.')}>초기화</BaseButton>
+        <BaseButton variant="danger" disabled>삭제</BaseButton>
+        <BaseButton variant="primary" type="submit">제출</BaseButton>
+      </form>
+      <p>{message || '누른 버튼이 없습니다.'}</p>
+    </>
+  );
+}
+
+--- React BaseButton.jsx
+export default function BaseButton({ variant = 'default', type = 'button', className = '', ...rest }) {
+  return <button type={type} className={`${variant} ${className}`} {...rest} />;
+}

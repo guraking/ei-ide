@@ -1,0 +1,91 @@
+--- Vue DueList.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const SOON = 3;
+const today = new Date().toLocaleDateString('sv-SE');
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', dueDate: '2026-12-18', done: false },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', dueDate: '2026-12-23', done: false },
+  { partNo: '86350-N9100', partName: '라디에이터 그릴', dueDate: '2026-12-26', done: false },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', dueDate: '2027-01-15', done: false },
+  { partNo: '92101-N9000', partName: '헤드램프 브래킷', dueDate: '2026-12-10', done: true },
+  { partNo: '86530-N9000', partName: '범퍼 그릴', dueDate: null, done: false },
+]);
+
+function dday({ dueDate, done }) {
+  if (done) return { text: '완료', color: 'done' };
+  if (!dueDate) return { text: '-', color: '' };
+  const left = (Date.parse(dueDate) - Date.parse(today)) / 86_400_000;
+  if (left < 0) return { text: `지연 ${-left}일`, color: 'late' };
+  return { text: left === 0 ? 'D-DAY' : `D-${left}`, color: left <= SOON ? 'soon' : '' };
+}
+
+const items = computed(() => rows.value.map(r => ({ ...r, dday: dday(r) })));
+</script>
+
+<template>
+  <p>기준일 {{ today }}</p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>납기</th><th>남은 날짜</th><th>완료</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in items" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <td>{{ r.partName }}</td>
+        <td>{{ r.dueDate ?? '-' }}</td>
+        <td class="dday" :class="r.dday.color">{{ r.dday.text }}</td>
+        <td><input v-model="rows[i].done" type="checkbox" :aria-label="`${r.partNo} 완료`"></td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React DueList.jsx
+import { useState } from 'react';
+
+const SOON = 3;
+const INITIAL = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', dueDate: '2026-12-18', done: false },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', dueDate: '2026-12-23', done: false },
+  { partNo: '86350-N9100', partName: '라디에이터 그릴', dueDate: '2026-12-26', done: false },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', dueDate: '2027-01-15', done: false },
+  { partNo: '92101-N9000', partName: '헤드램프 브래킷', dueDate: '2026-12-10', done: true },
+  { partNo: '86530-N9000', partName: '범퍼 그릴', dueDate: null, done: false },
+];
+
+function dday({ dueDate, done }, today) {
+  if (done) return { text: '완료', color: 'done' };
+  if (!dueDate) return { text: '-', color: '' };
+  const left = (Date.parse(dueDate) - Date.parse(today)) / 86_400_000;
+  if (left < 0) return { text: `지연 ${-left}일`, color: 'late' };
+  return { text: left === 0 ? 'D-DAY' : `D-${left}`, color: left <= SOON ? 'soon' : '' };
+}
+
+export default function DueList() {
+  const [today] = useState(() => new Date().toLocaleDateString('sv-SE'));
+  const [rows, setRows] = useState(INITIAL);
+  const setDone = (partNo, done) => setRows(rows.map(r => (r.partNo === partNo ? { ...r, done } : r)));
+
+  return (
+    <>
+      <p>기준일 {today}</p>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>납기</th><th>남은 날짜</th><th>완료</th></tr></thead>
+        <tbody>
+          {rows.map(r => {
+            const { text, color } = dday(r, today);
+            return (
+              <tr key={r.partNo}>
+                <td>{r.partNo}</td>
+                <td>{r.partName}</td>
+                <td>{r.dueDate ?? '-'}</td>
+                <td className={`dday ${color}`}>{text}</td>
+                <td><input type="checkbox" aria-label={`${r.partNo} 완료`} checked={r.done} onChange={e => setDone(r.partNo, e.target.checked)} /></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
+  );
+}
