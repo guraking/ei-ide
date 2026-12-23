@@ -146,7 +146,7 @@ final class NewTab extends JPanel implements Disposable {
     });
     find = new FixFind(project);
     Disposer.register(this, runner);
-    spec = new SpecReader(project, this, request, NewFile.spec(), time::setText);
+    spec = new SpecReader(project, this, request, NewFile.spec(), List::of, time::setText);
     aiButton.setToolTipText(EiDbBundle.message("codeflow.new.ai.tip"));
     JPanel buttons = new JPanel(new HorizontalLayout(JBUI.scale(GAP)));
     buttons.add(listButton);

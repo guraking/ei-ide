@@ -56,7 +56,7 @@ public final class NameSwap {
     // 줄임말 이름(BOM)은 BOMController 처럼 대문자 그대로 붙는다.
     String raw = from.trim();
     if (!raw.equals(pascal) && raw.matches("[A-Z][A-Za-z0-9]*")) {
-      forms.add("(?<![A-Z])(?<raw>" + raw + ")" + (Character.isUpperCase(raw.charAt(raw.length() - 1)) ? "(?:(?=[A-Z][a-z])|(?<=[a-z]" + raw + ")(?![A-Za-z]))" : "(?![a-z])"));
+      forms.add("(?<![A-Z])(?<raw>" + raw + ")" + (Character.isUpperCase(raw.charAt(raw.length() - 1)) ? "(?:(?=[A-Z][a-z]|(?:VO|DTO|DAO)(?![a-z]))|(?<=[a-z]" + raw + ")(?![A-Za-z])|(?<rs>e?s)(?![a-z]))" : "(?<rs>e?s)?(?![a-z])"));
     }
     rawForm = forms.size() > 3;
     if (joined) {
@@ -138,7 +138,7 @@ public final class NameSwap {
   }
 
   private String replacement(String text, Matcher m, boolean inPackage) {
-    if (rawForm && m.group("raw") != null) return camel(to, true);
+    if (rawForm && m.group("raw") != null) return camel(m.group("rs") == null ? to : plural(to), true);
     if (m.group("pascal") != null) return camel(m.group("ps") == null ? to : plural(to), true);
     if (m.group("upper") != null) return String.join("_", m.group("us") == null ? to : plural(to)).toUpperCase(Locale.ROOT);
     boolean many = m.group("cs") != null || joined && (m.group("ks") != null || m.group("ss") != null || m.group("fs") != null);

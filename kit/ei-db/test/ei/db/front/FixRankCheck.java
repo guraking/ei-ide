@@ -103,6 +103,8 @@ public class FixRankCheck {
     eq(missing("담당자 이메일도 저장", condition, result), List.of());
     eq(missing("담당자 이메일도 보이게", condition, result), List.of("OrderResponse"));
     eq(missing("검색 조건에 담당자 이메일 추가", condition, result), List.of("OrderSearch"));
+    eq(missing("검색 조건에 담당자 이메일 추가", SPOTS.get(2)), List.of());
+    eq(missing("결제조건 이메일 추가", result, SPOTS.get(2)), List.of("OrderResponse", "OrderSaveRequest"));
     // 지우라는 말이면 없는 것이 맞고, 지울 때 보내라는 말이면 빠진 것이다
     eq(missing("담당자 이메일 삭제", result, SPOTS.get(2)), List.of());
     eq(missing("삭제할 때 담당자 이메일도 넘겨줘", SPOTS.get(2)), List.of("OrderSaveRequest"));

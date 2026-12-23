@@ -5,6 +5,7 @@ import ei.db.front.FixSpot.Kind;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -71,8 +72,25 @@ public record FixFile(String path, String text, List<Point> points) {
   private static String statement(FixSpot spot, String now) {
     if (!List.of(Kind.SELECT, Kind.INSERT, Kind.UPDATE).contains(spot.kind())) return now;
     Matcher m = STATEMENT.matcher(now);
-    while (m.find()) if (spot.name().endsWith(" " + m.group(2))) return m.group().contains("resultMap") ? now : m.group();
+    while (m.find()) if (spot.name().endsWith(" " + m.group(2))) return m.group().contains("resultMap") ? now : withFragments(m.group(), now);
     return now;
+  }
+
+  private static final Pattern INCLUDE = Pattern.compile("<include\\b[^>]*?\\brefid\\s*=\\s*[\"'](?:[^\"']*\\.)?([^\"'.]+)[\"']");
+
+  /** 문장이 끌어 쓰는 sql 조각까지. 조각이 다른 파일에 있으면 알 수 없어 파일 전체로 본다. */
+  private static String withFragments(String statement, String now) {
+    StringBuilder b = new StringBuilder(statement);
+    Set<String> seen = new HashSet<>();
+    Matcher m = INCLUDE.matcher(b);
+    for (int from = 0; m.find(from); m = INCLUDE.matcher(b)) {
+      from = m.end();
+      if (!seen.add(m.group(1))) continue;
+      Matcher sql = Pattern.compile("(?s)<sql\\b[^>]*?\\bid\\s*=\\s*[\"']" + Pattern.quote(m.group(1)) + "[\"'].*?</sql>").matcher(now);
+      if (!sql.find()) return now;
+      b.append('\n').append(sql.group());
+    }
+    return b.toString();
   }
 
   /** AI 에게 보일 글: 짧으면 전부, 길면 앞부분과 체크한 곳들(파일에 있는 차례). 체크한 곳을 하나도 못 찾으면 전부. */

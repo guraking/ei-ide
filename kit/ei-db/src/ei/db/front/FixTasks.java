@@ -23,9 +23,12 @@ public final class FixTasks {
   private static final Pattern SENTENCE = Pattern.compile("(?<=[가-힣)」'\"][.!?])\\s+|\\s*[;；]\\s*|\\s+(?:그리고|그 다음에?|그다음에?)\\s+");
   /**
    * 할 일을 잇는 「…고」. 「재고 · 입고 · 창고 · 광고」 같은 명사를 자르지 않게 동사로 끝나는 것만, 「넣고 싶어 · 저장하고 나면」 은 빼고.
-   * 「이름하고 이메일」 의 「하고」 는 「와」 라서 동작을 가리키는 말 뒤의 것만 자른다.
+   * 「이름하고 이메일」 의 「하고」 는 「와」 라서 {@link #DO} 로 거른다.
    */
-  private static final Pattern AND = Pattern.compile("(?<=(?:(?:저장|추가|수정|삭제|조회|표시|검색|등록|변경|적용|확인|제거|출력|입력|노출|정렬|처리|전송|연동|계산|체크|검증|생성|다운로드|업로드|발송|호출|이동|선택|반영|복사|활성화|제외|포함|설정|초기화|취소|승인|합산|가능|불가|필수로|게 |안 |못)하|되|시키|넣|빼|보이|보여주|나오|고치|바꾸|지우|만들|막|띄우|열|닫|옮기|맞추|늘리|줄이|없애|남기|받|부르|합치|나누)고)(?:\\s*,\\s*|\\s+)(?!싶|나서|나면|있|난 |나 |계시|말고)");
+  private static final Pattern AND = Pattern.compile("(?<=(?:하|되|시키|넣|빼|보이|보여주|나오|고치|바꾸|지우|만들|막|띄우|열|닫|옮기|맞추|늘리|줄이|없애|남기|받|부르|합치|나누)고)(?:\\s*,\\s*|\\s+)(?!싶|나서|나면|있|난 |나 |계시|말고)");
+  /** 「…하고」 가 동작인가: 저장하고 · 필수로 하고 · 형식을 통일하고. */
+  private static final Pattern DO = Pattern.compile("(?:\\s|저장|추가|수정|삭제|조회|표시|검색|등록|변경|적용|확인|제거|출력|입력|노출|정렬|처리|전송|연동|계산|체크|검증|생성|다운로드|업로드|발송|호출|이동|선택|반영|복사|활성화|제외|포함|설정|초기화|취소|승인|합산|가능|불가)하고$|[을를]\\s.*하고$");
+
   /** 앞 할 일의 필드를 가리키는 말. */
   private static final Pattern SAME = Pattern.compile("(?:에도|에서도|도 같이|도 함께)(?:\\s|$)|^(?:그|이) (?:값|필드|칼럼|항목)|해당 (?:값|필드|칼럼|항목)");
 
@@ -49,7 +52,7 @@ public final class FixTasks {
       boolean first = true;
       boolean lone = false;
       for (String sentence : SENTENCE.split(text)) {
-        for (String part : AND.split(sentence)) {
+        for (String part : parts(sentence)) {
           String p = part.replaceAll("^[,\\s]+|[,\\s]+$", "");
           if (p.isEmpty()) continue;
           // 「저장하고」 처럼 한 낱말뿐인 토막은 할 일이 아니라 옆의 것에 붙인다.
@@ -61,6 +64,20 @@ public final class FixTasks {
         }
       }
     }
+    return out;
+  }
+
+  private static List<String> parts(String sentence) {
+    List<String> out = new ArrayList<>();
+    int from = 0;
+    Matcher m = AND.matcher(sentence);
+    while (m.find()) {
+      String part = sentence.substring(from, m.start());
+      if (part.endsWith("하고") && !DO.matcher(part).find()) continue;
+      out.add(part);
+      from = m.end();
+    }
+    out.add(sentence.substring(from));
     return out;
   }
 

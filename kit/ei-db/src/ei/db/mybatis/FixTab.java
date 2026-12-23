@@ -141,7 +141,7 @@ final class FixTab extends JPanel implements Disposable {
     Disposer.register(this, finder);
     editor = new CodeFlowView.Runner(project);
     Disposer.register(this, editor);
-    spec = new SpecReader(project, this, request, NewFile.fixSpec(), time::setText);
+    spec = new SpecReader(project, this, request, NewFile.fixSpec(), this::queries, time::setText);
 
     JPanel buttons = new JPanel(new HorizontalLayout(JBUI.scale(BUTTON_GAP)));
     buttons.add(CodeFlowView.button(EiDbBundle.message("codeflow.fix.find"), () -> find(null)));
@@ -383,6 +383,7 @@ final class FixTab extends JPanel implements Disposable {
 
   /** 목록과 가까운 곳의 소스를 보내 번호로 고르게 한다. */
   private void pickWithAi() {
+    if (spec.reading()) return;
     Ranked r = ready();
     if (r == null) return;
     // 고칠 내용을 바꾸고 바로 눌렀으면 그 글로 다시 줄 세운 뒤에 묻는다.
@@ -409,7 +410,7 @@ final class FixTab extends JPanel implements Disposable {
   }
 
   private void sendToChat() {
-    if (stale()) return;
+    if (spec.reading() || stale()) return;
     List<FixSpot> spots = new ArrayList<>();
     List<String> whys = new ArrayList<>();
     places.checked(spots, whys);
@@ -444,7 +445,7 @@ final class FixTab extends JPanel implements Disposable {
       files.put(path, f);
       all.add(new FixFile(path, d.getText(), points));
       // 테이블은 파일 전체가 아니라 체크한 쿼리의 것만 읽는다.
-      for (FixFile.Point p : points) if (f.getName().endsWith(".xml")) mappers.add("<mapper>" + p.spot().source() + "</mapper>");
+      for (FixFile.Point p : points) if (f.getName().endsWith(".xml")) mappers.add(mapper(p.spot()));
     });
     List<FixFile> sorted = FixFile.sorted(all);
     String text = request.text();
@@ -481,6 +482,15 @@ final class FixTab extends JPanel implements Disposable {
       }
       return true;
     }, ok -> review(done, began), () -> review(done, began));
+  }
+
+  private static String mapper(FixSpot s) { return "<mapper>" + s.source() + "</mapper>"; }
+
+  /** 찾은 쿼리들. 고칠 내용에는 테이블 없이 칼럼만 적는 일이 많아, 찾은 쿼리의 테이블과 견준다. 쿼리가 없으면 null. */
+  private @Nullable List<String> queries() {
+    List<String> out = new ArrayList<>();
+    if (places.ranked != null) for (FixTrace.Place p : places.ranked.places()) if (p.spot().name().contains(".xml · ")) out.add(mapper(p.spot()));
+    return out.isEmpty() ? null : out;
   }
 
   private void review(List<FixReview.Edited> done, long began) {

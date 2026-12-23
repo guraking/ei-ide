@@ -44,6 +44,7 @@ public class NameSwapCheck {
     NameSwap bom = new NameSwap("BOM", "PartList", "", "");
     eq(bom.apply("class BOMController { BOMVo bomVo; String s = \"/boms/TB_BOM\"; void saveBOM() {} }", true, List.of()),
        "class PartListController { PartListVo partListVo; String s = \"/part-lists/TB_PART_LIST\"; void savePartList() {} }");
+    eq(bom.apply("BOMVO BOMDTO getBOMs", true, List.of()), "PartListVO PartListDTO getPartLists");
     eq(bom.file("a/bom/BOMController.java"), "a/partlist/PartListController.java");
     eq(ONE.apply("ORDER SIBLINGS BY A.NM ORDER /* 순서 */ BY 1 FROM TB_ORDER", false, List.of()), "ORDER SIBLINGS BY A.NM ORDER /* 순서 */ BY 1 FROM TB_DELIVERY_PLAN");
     eq(ONE.apply("<div style=\"order: 1\" class=\"order-box\">", false, List.of()), "<div style=\"order: 1\" class=\"delivery-plan-box\">");
@@ -71,6 +72,9 @@ public class NameSwapCheck {
     eq(AiEdits.apply("SELECT A.TOTAL_AMOUNT\n", block("AMOUNT\n", "AMOUNT, EMAIL\n")).applied(), 0);
     eq(AiEdits.apply("  private String name;\n", block("private String name;\n", "private String name;\nprivate String email;\n")).text(), "  private String name;\n  private String email;\n");
     eq(AiEdits.apply("  a = b;\nb;\n", block("b;\n", "c;\n")).text(), "  a = b;\nc;\n");
+    eq(AiEdits.apply("    int a;\n    int b;\n", block("int a;\n    int b;\n", "int a;\n    int b;\n    int c;\n")).text(), "    int a;\n    int b;\n    int c;\n");
+    // 주석의 줄 긋기는 묶음 표시가 아니다
+    eq(AiEdits.apply("x\n", block("x\n", "<!--\n=====================\n이메일\n=====================\n-->\nx\n")).applied(), 1);
     // 파일 전체 답과 조각만 준 답
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\npackage a;\nclass A { int b; }\n```"), new AiEdits.Result("package a;\nclass A { int b; }\n", 1, List.of()));
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\nclass A { int b; int c; }\n```").applied(), 0);

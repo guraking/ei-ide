@@ -25,21 +25,20 @@ import java.util.Map;
  *
  * @param schema  AI 에게 줄 테이블 설명. 찾은 테이블이 없으면 빈 글
  * @param names   찾은 테이블 이름
- * @param named   요청에 적힌 테이블을 DB 에서 하나라도 찾았다
  * @param unknown 요청에 적혔지만 DB 에 없는 이름
  * @param error   DB 를 읽지 못한 까닭. 읽었으면 null
  */
-record NewTables(String schema, List<String> names, boolean named, List<String> unknown, String error) {
+record NewTables(String schema, List<String> names, List<String> unknown, String error) {
   private static final Logger LOG = Logger.getInstance(NewTables.class);
   private static final int TABLE_LIMIT = 8;
-  static final NewTables NONE = new NewTables("", List.of(), false, List.of(), null);
+  static final NewTables NONE = new NewTables("", List.of(), List.of(), null);
 
   /** 작업 스레드에서 부른다. mappers 는 매퍼 XML 의 글들. */
   static NewTables read(Project project, ProgressIndicator indicator, DbConfig c, String request, List<String> mappers) {
     if (c == null) return NONE;
     DbSessions sessions = DbSessions.get(project);
     // 콘솔의 긴 쿼리가 끝날 때까지 멈춰 있지 않는다.
-    if (sessions.isRunning(c.id)) return new NewTables("", List.of(), false, List.of(), EiDbBundle.message("codeflow.new.db.busy"));
+    if (sessions.isRunning(c.id)) return new NewTables("", List.of(), List.of(), EiDbBundle.message("codeflow.new.db.busy"));
     indicator.setText(EiDbBundle.message("codeflow.new.db.reading"));
     try {
       Connection conn = sessions.connection(c);
@@ -49,7 +48,6 @@ record NewTables(String schema, List<String> names, boolean named, List<String> 
       // 테이블 이름(메타 이름) → 스키마
       Map<String, String> found = new LinkedHashMap<>();
       for (String t : SpecNames.tables(request, comments.keySet())) found.put(t, base);
-      boolean named = !found.isEmpty();
       for (String xml : mappers) {
         for (MapperSqlScan.Table t : MapperSqlScan.scan(xml, MapperDoc.parse(xml)).tables()) {
           String bare = MapperSqlScan.bare(t.name());
@@ -74,11 +72,12 @@ record NewTables(String schema, List<String> names, boolean named, List<String> 
       // 매퍼가 다른 스키마에서 읽는 테이블도 있는 이름이다.
       List<String> known = new ArrayList<>(comments.keySet());
       known.addAll(names);
-      List<String> unknown = SpecNames.unknown(request, known, columns);
+      // 다 읽지 못했으면 없는 이름이라고 할 수 없다.
+      List<String> unknown = found.size() > TABLE_LIMIT ? List.of() : SpecNames.unknown(request, known, columns);
       String schema = AiPrompt.schema(tables);
       // 요청의 이름을 그대로 쓰라는 규칙보다 DB 가 먼저다.
-      if (!schema.isEmpty() && !unknown.isEmpty()) schema += "(요청에 적은 " + String.join(", ", unknown) + " 은(는) 위 테이블에 없다. 같은 뜻의 칼럼이 위에 있으면 그 이름을 쓴다.)\n";
-      return new NewTables(schema, names, named, unknown, null);
+      if (!schema.isEmpty() && !unknown.isEmpty()) schema += "(요청에 적은 " + String.join(", ", unknown) + " 은(는) 위 테이블에 없다. 요청에서 새로 만든다고 한 것이면 그대로 쓰고, 아니면 위에서 같은 뜻의 칼럼을 찾아 그 이름을 쓴다.)\n";
+      return new NewTables(schema, names, unknown, null);
     }
     catch (ProcessCanceledException e) {
       throw e;
@@ -86,7 +85,7 @@ record NewTables(String schema, List<String> names, boolean named, List<String> 
     // 드라이버 문제 같은 뜻밖의 오류여도 읽은 설계서 글과 AI 고치기를 버리지 않는다.
     catch (SQLException | RuntimeException e) {
       LOG.info("테이블을 읽지 못했습니다: " + e.getMessage(), e);
-      return new NewTables("", List.of(), false, List.of(), String.valueOf(e.getMessage()));
+      return new NewTables("", List.of(), List.of(), String.valueOf(e.getMessage()));
     }
     finally {
       sessions.endReadTransaction(c);

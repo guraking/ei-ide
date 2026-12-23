@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** 「고칠 곳 찾기」 · 「새로 만들기」 가 같이 쓰는 것: 요청 칸에 붙인 캡처를 글로 바꾸기, 테이블 · 칼럼을 읽을 접속 고르기. */
 final class SpecReader {
@@ -38,6 +39,7 @@ final class SpecReader {
   private final RequestBox request;
   private final FixRank.Prompt prompt;
   private final Consumer<String> status;
+  private final Supplier<@Nullable List<String>> mappers;
   /** 다른 일(찾기 · 고치기)과 따로 돈다. */
   private final CodeFlowView.Runner reader;
   /** 아직 글로 바꾸지 못한 캡처들. 맨 앞은 읽는 중이다. */
@@ -46,12 +48,13 @@ final class SpecReader {
   private String told = "";
   private boolean filling;
 
-  /** status 는 진행을 보일 곳. */
-  SpecReader(Project project, Disposable parent, RequestBox request, FixRank.Prompt prompt, Consumer<String> status) {
+  /** status 는 진행을 보일 곳, mappers 는 이름을 견줄 때 같이 볼 매퍼 SQL 들(null 이면 견주지 않는다). */
+  SpecReader(Project project, Disposable parent, RequestBox request, FixRank.Prompt prompt, Supplier<@Nullable List<String>> mappers, Consumer<String> status) {
     this.project = project;
     this.request = request;
     this.prompt = prompt;
     this.status = status;
+    this.mappers = mappers;
     reader = new CodeFlowView.Runner(project);
     Disposer.register(parent, reader);
     request.onImage(this::read, m -> Notify.warning(project, m));
@@ -90,7 +93,7 @@ final class SpecReader {
   /** DB 를 못 읽었거나 요청에 DB 에 없는 이름이 있으면 알린다. 같은 말은 한 번만. */
   void tell(NewTables t) {
     String now = t.error() != null ? EiDbBundle.message("codeflow.new.db.failed", t.error())
-                 : t.unknown().isEmpty() ? "" : EiDbBundle.message(t.named() ? "codeflow.new.db.unknown" : "codeflow.new.db.no.table", String.join(", ", t.unknown()));
+                 : t.unknown().isEmpty() ? "" : EiDbBundle.message(t.names().isEmpty() ? "codeflow.new.db.no.table" : "codeflow.new.db.unknown", String.join(", ", t.unknown()));
     if (!now.isEmpty() && !now.equals(told)) Notify.warning(project, now);
     told = now;
   }
@@ -143,7 +146,8 @@ final class SpecReader {
   private void checkNames() {
     DbConfig db = db();
     String text = request.text();
-    if (db != null) reader.start(EiDbBundle.message("codeflow.new.db.reading"), "테이블 읽기", indicator -> NewTables.read(project, indicator, db, text, List.of()), this::tell, () -> {});
+    List<String> sql = mappers.get();
+    if (db != null && sql != null) reader.start(EiDbBundle.message("codeflow.new.db.reading"), "테이블 읽기", indicator -> NewTables.read(project, indicator, db, text, sql), this::tell, () -> {});
   }
 
   private void stopped() {

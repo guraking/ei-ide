@@ -42,6 +42,8 @@ public final class FixFileCheck {
     eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL</select>" + other), List.of("managerEmail"));
     eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL AS MANAGER_EMAIL</select>" + other), List.of());
     eq(query.stillMissing("<select id=\"list\" resultMap=\"m\">SELECT A.MGR_EMAIL</select>" + other), List.of());
+    eq(query.stillMissing("<sql id=\"cols\">A.MANAGER_EMAIL</sql><select id=\"list\">SELECT <include refid=\"x.M.cols\"/></select>"), List.of());
+    eq(query.stillMissing("<sql id=\"cols\">A.B</sql><select id=\"list\">SELECT <include refid=\"cols\"/></select>" + other), List.of("managerEmail"));
     eq(dto.stillMissing("o.setManagerEmail(r.getManagerEmail());"), List.of());
 
     // 줄여 보낸 글을 통째로 돌려주면 파일을 덮지 않는다.

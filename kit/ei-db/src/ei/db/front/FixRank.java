@@ -69,7 +69,8 @@ public final class FixRank {
 
   /** 조회 결과가 아니라 조회 조건을 고치려는 말. */
   private static final Pattern CONDITION = Pattern.compile("조건|검색|필터|search|filter|condition", Pattern.CASE_INSENSITIVE);
-  private static final String ONLY_CONDITION = "조건";
+  /** 「결제조건 · 무조건」 은 조회 조건이 아니다. */
+  private static final Pattern ONLY_CONDITION = Pattern.compile("(?:검색|조회|필터)\\s*조건|(?<![가-힣])조건(?:에|으로)|^\\s*조건");
 
   /** 필드 이름을 견줄 때의 모양: ORDER_NO · orderNo · order-no → orderno. */
   public static String key(String name) { return name.replaceAll("[_\\-$]", "").toLowerCase(Locale.ROOT); }
@@ -446,8 +447,8 @@ public final class FixRank {
       case BOTH -> true;
       case CONDITION -> verb != Verb.WRITE && CONDITION.matcher(request).find();
       // 「검색 조건에 추가」 는 저장하는 값의 일이 아니다.
-      case REQUEST -> verb == Verb.WRITE || verb != Verb.READ && !request.contains(ONLY_CONDITION);
-      case RESPONSE -> verb != Verb.WRITE && !request.contains(ONLY_CONDITION);
+      case REQUEST -> verb == Verb.WRITE || verb != Verb.READ && !ONLY_CONDITION.matcher(request).find();
+      case RESPONSE -> verb != Verb.WRITE && !ONLY_CONDITION.matcher(request).find();
     };
   }
 

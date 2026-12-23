@@ -34,7 +34,9 @@ import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 「AI 로 고치기」 의 결과: 파일마다 지금 소스와 고친 뒤를 나란히 보고(고친 뒤는 여기서 더 고칠 수 있다), 체크한 파일만 소스에 넣는다.
@@ -156,28 +158,59 @@ final class FixReview extends DialogWrapper {
     List<VirtualFile> files = new ArrayList<>();
     for (Edited r : picked) if (r.file.isValid()) files.add(r.file);
     if (ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(files).hasReadonlyFiles()) return;
-    int[] done = {0};
-    WriteCommandAction.writeCommandAction(project).withName(EiDbBundle.message("codeflow.fix.edit")).withGlobalUndo().run(() -> {
-      for (Edited r : picked) {
-        Document now = r.file.isValid() ? FileDocumentManager.getInstance().getDocument(r.file) : null;
-        if (now == null || !now.getText().equals(r.before)) {
-          state(r, EiDbBundle.message("codeflow.fix.review.changed"), true);
-          continue;
-        }
-        now.setText(r.after.getText());
-        PsiDocumentManager.getInstance(project).commitDocument(now);
-        r.applied = true;
-        r.on = false;
-        done[0]++;
-        state(r, EiDbBundle.message("codeflow.fix.review.applied"), false);
+    Map<VirtualFile, String> from = new LinkedHashMap<>();
+    Map<VirtualFile, String> to = new LinkedHashMap<>();
+    for (Edited r : picked) {
+      Document now = document(r.file);
+      if (now == null || !now.getText().equals(r.before)) {
+        state(r, EiDbBundle.message("codeflow.fix.review.changed"), true);
+        continue;
       }
-    });
-    if (done[0] == 0) return;
-    Notify.info(project, EiDbBundle.message("codeflow.fix.review.done", done[0]));
+      from.put(r.file, r.before);
+      to.put(r.file, r.after.getText());
+      r.applied = true;
+      r.on = false;
+      state(r, EiDbBundle.message("codeflow.fix.review.applied"), false);
+    }
+    if (to.isEmpty()) return;
+    write(project, to);
+    Notify.info(project, EiDbBundle.message("codeflow.fix.review.done", to.size()), EiDbBundle.message("codeflow.fix.review.undo"), () -> undo(project, from, to));
     applied.run();
     // 아직 넣지 않은 것이 있으면 이어서 보게 창을 둔다.
     if (left() == 0) super.doOKAction();
   }
+
+  private static @Nullable Document document(VirtualFile file) { return file.isValid() ? FileDocumentManager.getInstance().getDocument(file) : null; }
+
+  /**
+   * 파일마다 따로 명령을 준다. 한 명령으로 묶으면 저장할 때의 서식 맞춤 · import 정리로 한 파일만 바뀌어도 Ctrl+Z 가 모두 막힌다.
+   * 한 번에 되돌리는 것은 {@link #undo} 가 한다.
+   */
+  private static void write(Project project, Map<VirtualFile, String> texts) {
+    texts.forEach((file, text) -> WriteCommandAction.writeCommandAction(project).withName(EiDbBundle.message("codeflow.fix.edit")).run(() -> {
+      Document d = document(file);
+      if (d == null) return;
+      d.setText(text);
+      PsiDocumentManager.getInstance(project).commitDocument(d);
+    }));
+  }
+
+  /** 넣은 파일들을 모두 고치기 전으로 돌린다. 넣은 뒤 더 고친 파일이 있으면(빈칸 · import 는 저장할 때 바뀌어 세지 않는다) 묻는다. */
+  private static void undo(Project project, Map<VirtualFile, String> from, Map<VirtualFile, String> to) {
+    Map<VirtualFile, String> back = new LinkedHashMap<>();
+    List<String> more = new ArrayList<>();
+    from.forEach((file, before) -> {
+      Document d = document(file);
+      if (d == null || d.getText().equals(before)) return;
+      back.put(file, before);
+      if (!bare(d.getText()).equals(bare(to.get(file)))) more.add(file.getName());
+    });
+    if (back.isEmpty()) return;
+    if (!more.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("codeflow.fix.review.undo.more", String.join(", ", more)), EiDbBundle.message("codeflow.fix.review.undo"), Messages.getWarningIcon()) != Messages.YES) return;
+    if (!ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(back.keySet()).hasReadonlyFiles()) write(project, back);
+  }
+
+  private static String bare(String text) { return text.replaceAll("(?m)^import .*$|\\s|\\*", ""); }
 
   /** 고쳤지만 아직 소스에 넣지 않은 파일 수. */
   private int left() {

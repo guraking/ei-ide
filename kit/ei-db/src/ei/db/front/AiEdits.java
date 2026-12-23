@@ -27,13 +27,14 @@ public final class AiEdits {
       """;
 
   private static final Pattern THINK = Pattern.compile("(?s)<think>.*?(?:</think>|$)");
-  private static final Pattern BLOCK = Pattern.compile("(?ms)^[ \\t]*<{5,}[ \\t]*SEARCH[^\\n]*\\n(.*?)^[ \\t]*={5,}[ \\t]*\\n(.*?)^[ \\t]*>{5,}(?:[ \\t]*REPLACE)?[^\\n]*$");
+  /** 가운데 줄은 「=======」. 더 긴 것은 소스의 주석 줄이다. */
+  private static final Pattern BLOCK = Pattern.compile("(?ms)^[ \\t]*<{5,}[ \\t]*SEARCH[^\\n]*\\n(.*?)^[ \\t]*={5,9}[ \\t]*\\n(.*?)^[ \\t]*>{5,}(?:[ \\t]*REPLACE)?[^\\n]*$");
   private static final Pattern FENCE = Pattern.compile("(?ms)^[ \\t]*```[^\\n]*\\n(.*?)^[ \\t]*```[ \\t]*$");
   /** 파일 전체로 보려면 원래 글의 이만큼은 되어야 한다. 조각만 보여 준 답으로 파일을 덮지 않는다. */
   private static final double WHOLE = 0.5;
 
   /** 고친 묶음 안에 또 있으면 앞 묶음의 끝을 빠뜨린 답이다. */
-  private static final Pattern MARK = Pattern.compile("(?m)^[ \\t]*(?:<{5,}[ \\t]*SEARCH|={5,}[ \\t]*$|>{5,}[ \\t]*REPLACE)");
+  private static final Pattern MARK = Pattern.compile("(?m)^[ \\t]*(?:<{5,}[ \\t]*SEARCH|>{5,}[ \\t]*REPLACE)");
 
   private static final Pattern OPEN = Pattern.compile("(?m)^[ \\t]*<{5,}");
 
@@ -106,9 +107,12 @@ public final class AiEdits {
     // AI 가 줄 앞 빈칸을 빼거나 더했으면 원래 들여쓰기에 맞춘다.
     String has = indent(text.substring(lines.get(found)[0], lines.get(found)[1]));
     String said = indent(want[0]);
+    // 첫 줄의 빈칸만 빠뜨린 답이면 나머지 줄은 적은 그대로 쓴다.
+    boolean firstOnly = false;
+    for (int k = 1; said.isEmpty() && k < want.length; k++) firstOnly |= !indent(want[k]).isEmpty() && indent(want[k]).equals(indent(text.substring(lines.get(found + k)[0], lines.get(found + k)[1])));
     StringBuilder b = new StringBuilder();
     for (String line : to.isEmpty() ? new String[0] : to.stripTrailing().split("\n", -1)) {
-      b.append(line.isBlank() ? "" : line.startsWith(said) ? has + line.substring(said.length()) : line).append('\n');
+      b.append(line.isBlank() ? "" : firstOnly && !indent(line).isEmpty() ? line : line.startsWith(said) ? has + line.substring(said.length()) : line).append('\n');
     }
     int end = lines.get(found + want.length - 1)[1];
     return text.substring(0, lines.get(found)[0]) + b + (end < text.length() ? text.substring(end + 1) : "");
