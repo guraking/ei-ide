@@ -128,7 +128,7 @@ public final class TypeScriptBenchCheck {
     }
 
     private static void runs(Path node, Path tsLib, List<Unit> units) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(Math.max(2, Runtime.getRuntime().availableProcessors()));
+        ExecutorService pool = Executors.newFixedThreadPool(Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
         try {
             List<Future<String>> results = new ArrayList<>();
             for (Unit u : units) {
@@ -136,6 +136,8 @@ public final class TypeScriptBenchCheck {
                     results.add(pool.submit(() -> {
                         // 타입은 types 에서 한꺼번에 체크했으므로 돌리기만 한다
                         JsBench.Result r = new JsBench.Run().execute(node, JsBench.Mode.EXEC_TS, u.code(), "", tsLib);
+                        // 다른 점검과 같이 돌 때 PC 가 잠깐 바쁘면 제한 시간을 넘을 수 있어 한 번 더 돌린다
+                        if (r.timedOut()) r = new JsBench.Run().execute(node, JsBench.Mode.EXEC_TS, u.code(), "", tsLib);
                         return !r.failed() && !r.events().isEmpty() ? null
                                 : u.example().title() + " → " + (r.timedOut() ? "시간 초과" : r.events().toString());
                     }));
