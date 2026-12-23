@@ -11,6 +11,7 @@ import com.intellij.openapi.editor.ex.EditorEx;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.ui.AnimatedIcon;
 import com.intellij.ui.BrowserHyperlinkListener;
@@ -38,6 +39,7 @@ import java.awt.event.MouseWheelEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * 「AI 대화」 창의 대화 칸: 질문과 답을 한 차례씩 쌓는다. 답은 마크다운을 글과 코드로 나눠, 코드는 에디터로 보인다.
@@ -167,7 +169,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 누르면 text 를 복사하고 잠깐 「복사됨」 으로 바뀌는 링크. */
-  private static ActionLink copyLink(String label, java.util.function.Supplier<String> text) {
+  private static ActionLink copyLink(String label, Supplier<String> text) {
     ActionLink link = new ActionLink(label);
     Timer back = new Timer(COPIED_MILLIS, e -> link.setText(label));
     back.setRepeats(false);
@@ -387,37 +389,70 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
   }
 
-  /** 코드 하나: 위에 언어 · 「에디터에 넣기」 · 「복사」, 아래에 에디터. */
+  /** 언어에 맞게 칠한 읽기 전용 에디터. 부른 쪽이 releaseEditor 로 놓는다. */
+  static EditorEx viewer(Project project, String lang, String text) {
+    EditorFactory factory = EditorFactory.getInstance();
+    EditorEx editor = (EditorEx)factory.createViewer(factory.createDocument(text), project);
+    editor.setHighlighter(EditorHighlighterFactory.getInstance()
+                            .createEditorHighlighter(project, new LightVirtualFile("a." + AiMarkdown.extension(lang), "")));
+    EditorSettings s = editor.getSettings();
+    s.setGutterIconsShown(false);
+    s.setLineMarkerAreaShown(false);
+    s.setFoldingOutlineShown(false);
+    s.setRightMarginShown(false);
+    s.setIndentGuidesShown(false);
+    s.setAdditionalLinesCount(0);
+    s.setAdditionalColumnsCount(1);
+    s.setAdditionalPageAtBottom(false);
+    editor.setBorder(JBUI.Borders.empty());
+    return editor;
+  }
+
+  /** 「에디터에 넣기」 · 「복사」. */
+  static JPanel codeLinks(Supplier<String> code, Consumer<String> insert) {
+    JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(12), 0));
+    ActionLink put = new ActionLink(EiDbBundle.message("ai.insert"));
+    put.addActionListener(e -> insert.accept(code.get()));
+    links.add(put);
+    links.add(copyLink(EiDbBundle.message("ai.copy"), code));
+    return links;
+  }
+
+  /** 코드 위 한 줄: 왼쪽에 언어, 오른쪽에 링크. 아래에 code. */
+  static JPanel codePanel(String lang, JPanel links, JComponent code) {
+    JBLabel name = new JBLabel(lang);
+    name.setForeground(NamedColorUtil.getInactiveTextColor());
+    JPanel head = new JPanel(new BorderLayout());
+    head.setBackground(mix(SHADE));
+    head.setBorder(JBUI.Borders.empty(4, 10, 4, 0));
+    head.add(name, BorderLayout.CENTER);
+    head.add(links, BorderLayout.EAST);
+    JPanel panel = new JPanel(new BorderLayout());
+    panel.setBorder(JBUI.Borders.customLine(mix(LINE)));
+    panel.add(head, BorderLayout.NORTH);
+    panel.add(code, BorderLayout.CENTER);
+    return panel;
+  }
+
+  /** 코드 하나: 위에 언어 · 「에디터에 넣기」 · 「복사」 · 「크게 보기」, 아래에 에디터. */
   private final class CodeView implements View {
     private final String lang;
     private final Document doc;
     private final EditorEx editor;
-    private final JPanel panel = new JPanel(new BorderLayout());
-    private final JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(12), 0));
+    private final JPanel panel;
+    private final JPanel links;
     private boolean closed;
 
     CodeView(AiMarkdown.Block b) {
       lang = b.lang();
-      EditorFactory factory = EditorFactory.getInstance();
-      doc = factory.createDocument("");
-      editor = (EditorEx)factory.createViewer(doc, project);
-      editor.setHighlighter(EditorHighlighterFactory.getInstance()
-                              .createEditorHighlighter(project, new LightVirtualFile("a." + AiMarkdown.extension(lang), "")));
+      editor = viewer(project, lang, "");
+      doc = editor.getDocument();
       EditorSettings s = editor.getSettings();
       s.setLineNumbersShown(false);
-      s.setGutterIconsShown(false);
-      s.setLineMarkerAreaShown(false);
-      s.setFoldingOutlineShown(false);
-      s.setRightMarginShown(false);
       s.setCaretRowShown(false);
-      s.setIndentGuidesShown(false);
-      s.setAdditionalLinesCount(0);
-      s.setAdditionalColumnsCount(1);
-      s.setAdditionalPageAtBottom(false);
       editor.getGutterComponentEx().setPaintBackground(false);
       editor.setVerticalScrollbarVisible(false);
       editor.setHorizontalScrollbarVisible(true);
-      editor.setBorder(JBUI.Borders.empty());
       // 코드 위에서 굴려도 대화가 움직이게. Shift 와 함께 굴리면 코드가 옆으로 움직인다.
       JScrollPane inner = editor.getScrollPane();
       inner.setWheelScrollingEnabled(false);
@@ -432,18 +467,15 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
         }
       });
 
-      JBLabel name = new JBLabel(lang);
-      name.setForeground(NamedColorUtil.getInactiveTextColor());
-      ActionLink put = new ActionLink(EiDbBundle.message("ai.insert"));
-      put.addActionListener(e -> insert.accept(doc.getText()));
-      links.add(put);
-      links.add(copyLink(EiDbBundle.message("ai.copy"), doc::getText));
+      ActionLink big = new ActionLink(EiDbBundle.message("ai.code.big"));
+      big.addActionListener(e -> {
+        AiCodeDialog dialog = new AiCodeDialog(project, lang, doc.getText(), insert);
+        Disposer.register(AiTranscript.this, dialog.getDisposable());
+        dialog.show();
+      });
+      links = codeLinks(doc::getText, insert);
+      links.add(big);
       links.setVisible(false);
-      JPanel head = new JPanel(new BorderLayout());
-      head.setBackground(mix(SHADE));
-      head.setBorder(JBUI.Borders.empty(4, 10, 4, 0));
-      head.add(name, BorderLayout.CENTER);
-      head.add(links, BorderLayout.EAST);
       JPanel code = new JPanel(new BorderLayout()) {
         @Override
         public Dimension getPreferredSize() {
@@ -458,9 +490,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       code.setBackground(JBColor.lazy(editor::getBackgroundColor));
       code.setBorder(JBUI.Borders.empty(6, 10));
       code.add(editor.getComponent(), BorderLayout.CENTER);
-      panel.setBorder(JBUI.Borders.customLine(mix(LINE)));
-      panel.add(head, BorderLayout.NORTH);
-      panel.add(code, BorderLayout.CENTER);
+      panel = codePanel(lang, links, code);
       show(b);
     }
 
@@ -481,7 +511,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     @Override public boolean open() { return !closed; }
 
-    /** 다 받은 코드에만 복사 · 넣기를 보인다. */
+    /** 다 받은 코드에만 링크를 보인다. */
     @Override
     public void done() {
       closed = true;
