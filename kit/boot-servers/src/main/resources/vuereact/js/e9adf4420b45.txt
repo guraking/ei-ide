@@ -1,0 +1,92 @@
+--- Vue PartDrawer.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '64101-P2100'];
+const selected = ref('');
+const detail = ref(null);
+const error = ref('');
+
+watch(selected, async partNo => {
+  detail.value = null;
+  error.value = '';
+  if (!partNo) return;
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  try {
+    detail.value = (await api.get(`/part/${partNo}`, { signal: controller.signal })).data;
+  } catch {
+    if (!controller.signal.aborted) error.value = '상세를 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <div @keydown.esc="selected = ''">
+    <ul class="list">
+      <li v-for="no in PART_NOS" :key="no"><button :aria-pressed="no === selected" @click="selected = no">{{ no }}</button></li>
+    </ul>
+    <aside v-if="selected" class="drawer" tabindex="-1" aria-label="부품 상세">
+      <button class="close" aria-label="상세 닫기" @click="selected = ''">×</button>
+      <h3>{{ selected }}</h3>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-else-if="!detail">조회 중…</p>
+      <dl v-else>
+        <dt>품명</dt><dd>{{ detail.partName }}</dd>
+        <dt>업체</dt><dd>{{ detail.vendor }}</dd>
+        <dt>단가</dt><dd>{{ detail.unitPrice.toLocaleString() }}원</dd>
+        <dt>비고</dt><dd>{{ detail.memo ?? '-' }}</dd>
+      </dl>
+    </aside>
+  </div>
+</template>
+
+--- React PartDrawer.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '64101-P2100'];
+
+export default function PartDrawer() {
+  const [selected, setSelected] = useState('');
+
+  return (
+    <div onKeyDown={e => { if (e.key === 'Escape') setSelected(''); }}>
+      <ul className="list">
+        {PART_NOS.map(no => <li key={no}><button aria-pressed={no === selected} onClick={() => setSelected(no)}>{no}</button></li>)}
+      </ul>
+      {selected && (
+        <aside className="drawer" tabIndex={-1} aria-label="부품 상세">
+          <button className="close" aria-label="상세 닫기" onClick={() => setSelected('')}>×</button>
+          <h3>{selected}</h3>
+          <PartDetail key={selected} partNo={selected} />
+        </aside>
+      )}
+    </div>
+  );
+}
+
+function PartDetail({ partNo }) {
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get(`/part/${partNo}`, { signal: controller.signal })
+      .then(({ data }) => setDetail(data))
+      .catch(() => { if (!controller.signal.aborted) setError('상세를 조회하지 못했습니다.'); });
+    return () => controller.abort();
+  }, [partNo]);
+
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!detail) return <p>조회 중…</p>;
+  return (
+    <dl>
+      <dt>품명</dt><dd>{detail.partName}</dd>
+      <dt>업체</dt><dd>{detail.vendor}</dd>
+      <dt>단가</dt><dd>{detail.unitPrice.toLocaleString()}원</dd>
+      <dt>비고</dt><dd>{detail.memo ?? '-'}</dd>
+    </dl>
+  );
+}

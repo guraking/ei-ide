@@ -1,0 +1,91 @@
+--- Vue StockKeyGrid.vue
+<script setup>
+import { ref } from 'vue';
+
+const COLS = [{ name: 'stockQty', label: '재고' }, { name: 'orderQty', label: '발주' }, { name: 'memo', label: '메모' }];
+const rows = ref([
+  { partNo: '52910-P2000', stockQty: '120', orderQty: '50', memo: '' },
+  { partNo: '86511-N9000', stockQty: '40', orderQty: '', memo: '납기 확인' },
+  { partNo: '64101-P2100', stockQty: '15', orderQty: '30', memo: '' },
+]);
+
+function onKeydown(e) {
+  const input = e.target;
+  if (e.isComposing || (e.shiftKey && e.key !== 'Enter')) return;
+  let row = Number(input.dataset.row);
+  let col = Number(input.dataset.col);
+  if (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) row--;
+  else if (e.key === 'ArrowDown' || e.key === 'Enter') row++;
+  else if (e.key === 'ArrowLeft' && input.selectionStart === 0) col--;
+  else if (e.key === 'ArrowRight' && input.selectionEnd === input.value.length) col++;
+  else return;
+  e.preventDefault();
+  const next = e.currentTarget.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+  next?.focus();
+  next?.select();
+}
+</script>
+
+<template>
+  <table @keydown="onKeydown">
+    <thead><tr><th>품번</th><th v-for="c in COLS" :key="c.name">{{ c.label }}</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <td v-for="(c, j) in COLS" :key="c.name">
+          <input v-model="r[c.name]" :data-row="i" :data-col="j" :aria-label="`${r.partNo} ${c.label}`">
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React StockKeyGrid.jsx
+import { useState } from 'react';
+
+const COLS = [{ name: 'stockQty', label: '재고' }, { name: 'orderQty', label: '발주' }, { name: 'memo', label: '메모' }];
+
+export default function StockKeyGrid() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', stockQty: '120', orderQty: '50', memo: '' },
+    { partNo: '86511-N9000', stockQty: '40', orderQty: '', memo: '납기 확인' },
+    { partNo: '64101-P2100', stockQty: '15', orderQty: '30', memo: '' },
+  ]);
+
+  const edit = (partNo, col, value) => setRows(rows.map(r => (r.partNo === partNo ? { ...r, [col]: value } : r)));
+
+  function onKeyDown(e) {
+    const input = e.target;
+    if (e.nativeEvent.isComposing || (e.shiftKey && e.key !== 'Enter')) return;
+    let row = Number(input.dataset.row);
+    let col = Number(input.dataset.col);
+    if (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) row--;
+    else if (e.key === 'ArrowDown' || e.key === 'Enter') row++;
+    else if (e.key === 'ArrowLeft' && input.selectionStart === 0) col--;
+    else if (e.key === 'ArrowRight' && input.selectionEnd === input.value.length) col++;
+    else return;
+    e.preventDefault();
+    const next = e.currentTarget.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+    next?.focus();
+    next?.select();
+  }
+
+  return (
+    <table onKeyDown={onKeyDown}>
+      <thead><tr><th>품번</th>{COLS.map(c => <th key={c.name}>{c.label}</th>)}</tr></thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={r.partNo}>
+            <td>{r.partNo}</td>
+            {COLS.map((c, j) => (
+              <td key={c.name}>
+                <input value={r[c.name]} data-row={i} data-col={j} aria-label={`${r.partNo} ${c.label}`}
+                  onChange={e => edit(r.partNo, c.name, e.target.value)} />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

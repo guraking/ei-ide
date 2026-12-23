@@ -1,0 +1,76 @@
+--- Vue PartKeywordSearch.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const keyword = ref('');
+const rows = ref([]);
+const message = ref('품번이나 품명을 입력하세요.');
+
+watch(keyword, value => {
+  const q = value.trim();
+  const controller = new AbortController();
+  const timer = setTimeout(async () => {
+    try {
+      rows.value = q ? (await api.get('/part/search', { params: { q }, signal: controller.signal })).data : [];
+      message.value = q ? `「${q}」 ${rows.value.length}건` : '품번이나 품명을 입력하세요.';
+    } catch {
+      if (controller.signal.aborted) return;
+      rows.value = [];
+      message.value = '검색하지 못했습니다.';
+    }
+  }, 300);
+  onWatcherCleanup(() => {
+    clearTimeout(timer);
+    controller.abort();
+  });
+});
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="품번 · 품명">
+  <p>{{ message }}</p>
+  <ul>
+    <li v-for="row in rows" :key="row.partNo">{{ row.partNo }} {{ row.partName }}</li>
+  </ul>
+</template>
+
+--- React PartKeywordSearch.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function PartKeywordSearch() {
+  const [keyword, setKeyword] = useState('');
+  const [rows, setRows] = useState([]);
+  const [message, setMessage] = useState('품번이나 품명을 입력하세요.');
+
+  useEffect(() => {
+    const q = keyword.trim();
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const found = q ? (await api.get('/part/search', { params: { q }, signal: controller.signal })).data : [];
+        setRows(found);
+        setMessage(q ? `「${q}」 ${found.length}건` : '품번이나 품명을 입력하세요.');
+      } catch {
+        if (controller.signal.aborted) return;
+        setRows([]);
+        setMessage('검색하지 못했습니다.');
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [keyword]);
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="품번 · 품명" />
+      <p>{message}</p>
+      <ul>
+        {rows.map(row => <li key={row.partNo}>{row.partNo} {row.partName}</li>)}
+      </ul>
+    </>
+  );
+}

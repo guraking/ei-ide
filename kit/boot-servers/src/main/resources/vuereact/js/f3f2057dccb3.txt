@@ -1,0 +1,133 @@
+--- Vue MenuSearch.vue
+<script setup>
+import { computed, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+const MENUS = [
+  { path: '/part', group: '구매', name: '부품 목록' },
+  { path: '/order', group: '구매', name: '발주 목록' },
+  { path: '/order/new', group: '구매', name: '발주 등록' },
+  { path: '/issue', group: '품질', name: '이슈 목록' },
+];
+const plain = (text) => text.replace(/\s/g, '').toLowerCase();
+
+const route = useRoute();
+const router = useRouter();
+const keyword = ref('');
+const index = ref(0);
+const found = computed(() => {
+  const word = plain(keyword.value);
+  return word ? MENUS.filter(menu => plain(menu.group + menu.name).includes(word)) : [];
+});
+
+function change(text) {
+  keyword.value = text;
+  index.value = 0;
+}
+
+// v-model 은 한글 조합이 끝나야 값을 주므로 치는 대로 찾게 input 이벤트에서 직접 읽는다
+function onInput(e) {
+  change(e.target.value);
+}
+
+function open(path) {
+  change('');
+  router.push(path);
+}
+
+function onKeydown(e) {
+  if (e.isComposing) return;
+  if (e.key === 'Escape') return change('');
+  if (!found.value.length) return;
+  if (e.key === 'Enter') open(found.value[index.value].path);
+  else if (e.key === 'ArrowDown') index.value = (index.value + 1) % found.value.length;
+  else if (e.key === 'ArrowUp') index.value = (index.value - 1 + found.value.length) % found.value.length;
+  else return;
+  e.preventDefault();
+}
+</script>
+
+<template>
+  <div class="search">
+    <input
+      :value="keyword" placeholder="메뉴 찾기" role="combobox" aria-controls="menu-found" :aria-expanded="found.length > 0"
+      :aria-activedescendant="found.length ? `menu-${index}` : undefined"
+      @input="onInput" @keydown="onKeydown"
+    >
+    <ul id="menu-found" role="listbox" aria-label="찾은 메뉴">
+      <li
+        v-for="(menu, i) in found" :id="`menu-${i}`" :key="menu.path" role="option" :aria-selected="i === index"
+        @mousedown.prevent @click="open(menu.path)"
+      >
+        <small>{{ menu.group }}</small> {{ menu.name }}
+      </li>
+    </ul>
+    <p v-if="keyword.trim() && !found.length">찾은 메뉴가 없습니다.</p>
+  </div>
+  <p>현재 주소 {{ route.path }}</p>
+</template>
+
+--- React MenuSearch.jsx
+import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+
+const MENUS = [
+  { path: '/part', group: '구매', name: '부품 목록' },
+  { path: '/order', group: '구매', name: '발주 목록' },
+  { path: '/order/new', group: '구매', name: '발주 등록' },
+  { path: '/issue', group: '품질', name: '이슈 목록' },
+];
+const plain = (text) => text.replace(/\s/g, '').toLowerCase();
+
+export default function MenuSearch() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [keyword, setKeyword] = useState('');
+  const [index, setIndex] = useState(0);
+  const word = plain(keyword);
+  const found = word ? MENUS.filter(menu => plain(menu.group + menu.name).includes(word)) : [];
+
+  function change(text) {
+    setKeyword(text);
+    setIndex(0);
+  }
+
+  function open(path) {
+    change('');
+    navigate(path);
+  }
+
+  function onKeyDown(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Escape') return change('');
+    if (!found.length) return;
+    if (e.key === 'Enter') open(found[index].path);
+    else if (e.key === 'ArrowDown') setIndex((index + 1) % found.length);
+    else if (e.key === 'ArrowUp') setIndex((index - 1 + found.length) % found.length);
+    else return;
+    e.preventDefault();
+  }
+
+  return (
+    <>
+      <div className="search">
+        <input
+          value={keyword} onChange={e => change(e.target.value)} onKeyDown={onKeyDown} placeholder="메뉴 찾기" role="combobox"
+          aria-controls="menu-found" aria-expanded={found.length > 0} aria-activedescendant={found.length ? `menu-${index}` : undefined}
+        />
+        <ul id="menu-found" role="listbox" aria-label="찾은 메뉴">
+          {found.map((menu, i) => (
+            <li
+              key={menu.path} id={`menu-${i}`} role="option" aria-selected={i === index}
+              onMouseDown={e => e.preventDefault()} onClick={() => open(menu.path)}
+            >
+              <small>{menu.group}</small> {menu.name}
+            </li>
+          ))}
+        </ul>
+        {keyword.trim() && !found.length && <p>찾은 메뉴가 없습니다.</p>}
+      </div>
+      <p>현재 주소 {pathname}</p>
+    </>
+  );
+}

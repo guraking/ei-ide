@@ -1,0 +1,57 @@
+--- Vue PagingPage.vue
+<script setup>
+import { usePaging } from './usePaging';
+
+const { page, pageCount, prev, next } = usePaging(45, 20);
+</script>
+
+<template>
+  <button :disabled="page === 1" @click="prev">이전</button>
+  <button :disabled="page === pageCount" @click="next">다음</button>
+  <p>{{ page }} / {{ pageCount }}페이지</p>
+</template>
+
+--- Vue usePaging.js
+import { computed, ref } from 'vue';
+
+export function usePaging(total, size) {
+  const page = ref(1);
+  const pageCount = computed(() => Math.max(1, Math.ceil(total / size)));
+
+  return {
+    page,
+    pageCount,
+    prev: () => { page.value = Math.max(1, page.value - 1); },
+    next: () => { page.value = Math.min(pageCount.value, page.value + 1); },
+  };
+}
+
+--- React PagingPage.jsx
+import { usePaging } from './usePaging';
+
+export default function PagingPage() {
+  const { page, pageCount, prev, next } = usePaging(45, 20);
+
+  return (
+    <>
+      <button disabled={page === 1} onClick={prev}>이전</button>
+      <button disabled={page === pageCount} onClick={next}>다음</button>
+      <p>{page} / {pageCount}페이지</p>
+    </>
+  );
+}
+
+--- React usePaging.js
+import { useState } from 'react';
+
+export function usePaging(total, size) {
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(total / size));
+
+  return {
+    page,
+    pageCount,
+    prev: () => setPage(p => Math.max(1, p - 1)),
+    next: () => setPage(p => Math.min(pageCount, p + 1)),
+  };
+}

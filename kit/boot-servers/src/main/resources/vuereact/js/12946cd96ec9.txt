@@ -1,0 +1,158 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import PartPopup from './PartPopup.vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+]);
+const editing = ref(null);
+
+function onSaved(part) {
+  const exists = rows.value.some(r => r.partNo === part.partNo);
+  rows.value = exists ? rows.value.map(r => (r.partNo === part.partNo ? part : r)) : [...rows.value, part];
+}
+</script>
+
+<template>
+  <div>
+    <button @click="editing = { partNo: '', partName: '', qty: 1 }">부품 등록</button>
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>작업</th></tr></thead>
+      <tbody>
+        <tr v-for="r in rows" :key="r.partNo">
+          <td>{{ r.partNo }}</td>
+          <td>{{ r.partName }}</td>
+          <td>{{ r.qty }}</td>
+          <td><button :aria-label="`${r.partNo} 수정`" @click="editing = r">수정</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <PartPopup v-if="editing" :row="editing" :used="rows.map(r => r.partNo)" @saved="onSaved" @close="editing = null" />
+  </div>
+</template>
+
+--- Vue PartPopup.vue
+<script setup>
+import { onMounted, ref, useTemplateRef } from 'vue';
+
+const { row, used } = defineProps({
+  row: { type: Object, required: true },
+  used: { type: Array, required: true },
+});
+const emit = defineEmits(['saved', 'close']);
+
+const dialog = useTemplateRef('dialog');
+const isNew = !row.partNo;
+const form = ref({ ...row });
+const error = ref('');
+
+onMounted(() => dialog.value?.showModal());
+
+function save() {
+  const part = { ...form.value, partNo: form.value.partNo.trim(), partName: form.value.partName.trim() };
+  if (!part.partNo || !part.partName) error.value = '품번과 품명을 입력하세요.';
+  else if (isNew && used.includes(part.partNo)) error.value = '이미 등록된 품번입니다.';
+  else if (part.qty === '' || part.qty < 1) error.value = '수량은 1 이상이어야 합니다.';
+  else {
+    emit('saved', part);
+    dialog.value?.close();
+  }
+}
+</script>
+
+<template>
+  <dialog ref="dialog" aria-labelledby="part-title" @close="emit('close')">
+    <h3 id="part-title">{{ isNew ? '부품 등록' : '부품 수정' }}</h3>
+    <form @submit.prevent="save">
+      <label>품번<input v-model="form.partNo" :disabled="!isNew"></label>
+      <label>품명<input v-model="form.partName"></label>
+      <label>수량<input v-model.number="form.qty" type="number"></label>
+      <p class="error" role="alert">{{ error }}</p>
+      <div class="buttons">
+        <button>저장</button>
+        <button type="button" @click="dialog?.close()">취소</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import PartPopup from './PartPopup';
+
+export default function PartPage() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+  ]);
+  const [editing, setEditing] = useState(null);
+
+  function onSaved(part) {
+    const exists = rows.some(r => r.partNo === part.partNo);
+    setRows(exists ? rows.map(r => (r.partNo === part.partNo ? part : r)) : [...rows, part]);
+  }
+
+  return (
+    <div>
+      <button onClick={() => setEditing({ partNo: '', partName: '', qty: 1 })}>부품 등록</button>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>작업</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+              <td>{r.qty}</td>
+              <td><button aria-label={`${r.partNo} 수정`} onClick={() => setEditing(r)}>수정</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {editing && <PartPopup row={editing} used={rows.map(r => r.partNo)} onSaved={onSaved} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+--- React PartPopup.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function PartPopup({ row, used, onSaved, onClose }) {
+  const dialog = useRef(null);
+  const [form, setForm] = useState(row);
+  const [error, setError] = useState('');
+  const isNew = !row.partNo;
+
+  useEffect(() => { dialog.current?.showModal(); }, []);
+
+  function save(e) {
+    e.preventDefault();
+    const part = { ...form, partNo: form.partNo.trim(), partName: form.partName.trim() };
+    if (!part.partNo || !part.partName) setError('품번과 품명을 입력하세요.');
+    else if (isNew && used.includes(part.partNo)) setError('이미 등록된 품번입니다.');
+    else if (part.qty === '' || part.qty < 1) setError('수량은 1 이상이어야 합니다.');
+    else {
+      onSaved(part);
+      dialog.current?.close();
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="part-title" onClose={onClose}>
+      <h3 id="part-title">{isNew ? '부품 등록' : '부품 수정'}</h3>
+      <form onSubmit={save}>
+        <label>품번<input value={form.partNo} disabled={!isNew} onChange={e => setForm({ ...form, partNo: e.target.value })} /></label>
+        <label>품명<input value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} /></label>
+        <label>수량
+          <input type="number" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value === '' ? '' : Number(e.target.value) })} />
+        </label>
+        <p className="error" role="alert">{error}</p>
+        <div className="buttons">
+          <button>저장</button>
+          <button type="button" onClick={() => dialog.current?.close()}>취소</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

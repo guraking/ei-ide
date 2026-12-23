@@ -1,0 +1,47 @@
+--- Vue RowWithButton.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNos = ref(['52910-P2000', '86511-N9000']);
+const opened = ref('');
+
+function remove(partNo) {
+  partNos.value = partNos.value.filter(p => p !== partNo);
+  if (opened.value === partNo) opened.value = '';
+}
+</script>
+
+<template>
+  <ul>
+    <li v-for="p in partNos" :key="p" @click="opened = p">
+      {{ p }} <button :aria-label="`${p} 삭제`" @click.stop="remove(p)">삭제</button>
+    </li>
+  </ul>
+  <p>열린 부품: {{ opened || '없음' }}</p>
+</template>
+
+--- React RowWithButton.jsx
+import { useState } from 'react';
+
+export default function RowWithButton() {
+  const [partNos, setPartNos] = useState(['52910-P2000', '86511-N9000']);
+  const [opened, setOpened] = useState('');
+
+  function remove(partNo) {
+    setPartNos(partNos.filter(p => p !== partNo));
+    if (opened === partNo) setOpened('');
+  }
+
+  return (
+    <>
+      <ul>
+        {partNos.map(p => (
+          <li key={p} onClick={() => setOpened(p)}>
+            {p} <button aria-label={`${p} 삭제`} onClick={e => { e.stopPropagation(); remove(p); }}>삭제</button>
+          </li>
+        ))}
+      </ul>
+      <p>열린 부품: {opened || '없음'}</p>
+    </>
+  );
+}

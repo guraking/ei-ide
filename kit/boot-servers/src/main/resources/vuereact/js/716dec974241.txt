@@ -1,0 +1,103 @@
+--- Vue BomExpand.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+import api from '@/api';
+
+const WAIT_MS = 1000;
+const MAX = 600;
+
+const running = ref(false);
+const percent = ref(0);
+const message = ref('');
+const ctl = new AbortController();
+onUnmounted(() => ctl.abort());
+
+async function poll(jobId) {
+  for (let i = 0; i < MAX; i++) {
+    await new Promise(done => setTimeout(done, WAIT_MS));
+    if (ctl.signal.aborted) return;
+    const { data } = await api.get(`/job/${jobId}`, { signal: ctl.signal });
+    percent.value = data.percent;
+    if (data.status === 'DONE') {
+      message.value = 'BOM 전개를 마쳤습니다.';
+      return;
+    }
+    if (data.status === 'FAILED') {
+      message.value = data.message ?? 'BOM 전개에 실패했습니다.';
+      return;
+    }
+  }
+  message.value = '아직 끝나지 않았습니다. 나중에 다시 확인하세요.';
+}
+
+async function start() {
+  running.value = true;
+  percent.value = 0;
+  message.value = '';
+  try {
+    const { data } = await api.post('/bom/expand', { partNo: '52910-P2000' }, { signal: ctl.signal });
+    await poll(data.jobId);
+  } catch {
+    message.value = '작업 상태를 확인하지 못했습니다.';
+  } finally {
+    running.value = false;
+  }
+}
+</script>
+
+<template>
+  <button :disabled="running" @click="start">BOM 전개</button>
+  <p v-if="running"><progress :value="percent" max="100" aria-label="진행률" /> {{ percent }}%</p>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React BomExpand.jsx
+import { useEffect, useRef, useState } from 'react';
+import api from '@/api';
+
+const WAIT_MS = 1000;
+const MAX = 600;
+
+async function poll(jobId, signal, onPercent) {
+  for (let i = 0; i < MAX; i++) {
+    await new Promise(done => setTimeout(done, WAIT_MS));
+    if (signal.aborted) return '';
+    const { data } = await api.get(`/job/${jobId}`, { signal });
+    onPercent(data.percent);
+    if (data.status === 'DONE') return 'BOM 전개를 마쳤습니다.';
+    if (data.status === 'FAILED') return data.message ?? 'BOM 전개에 실패했습니다.';
+  }
+  return '아직 끝나지 않았습니다. 나중에 다시 확인하세요.';
+}
+
+export default function BomExpand() {
+  const [running, setRunning] = useState(false);
+  const [percent, setPercent] = useState(0);
+  const [message, setMessage] = useState('');
+  const ctl = useRef(undefined);
+
+  useEffect(() => () => ctl.current?.abort(), []);
+
+  async function start() {
+    const { signal } = ctl.current = new AbortController();
+    setRunning(true);
+    setPercent(0);
+    setMessage('');
+    try {
+      const { data } = await api.post('/bom/expand', { partNo: '52910-P2000' }, { signal });
+      setMessage(await poll(data.jobId, signal, setPercent));
+    } catch {
+      setMessage('작업 상태를 확인하지 못했습니다.');
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <>
+      <button disabled={running} onClick={start}>BOM 전개</button>
+      {running && <p><progress value={percent} max="100" aria-label="진행률" /> {percent}%</p>}
+      <p role="status">{message}</p>
+    </>
+  );
+}

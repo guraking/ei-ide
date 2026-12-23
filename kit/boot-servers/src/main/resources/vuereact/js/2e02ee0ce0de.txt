@@ -1,0 +1,95 @@
+--- Vue SaveInOrder.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120, state: '대기' },
+  { partNo: '86511-N9000', qty: 85, state: '대기' },
+  { partNo: '86611-R5000', qty: 64, state: '대기' },
+]);
+const saving = ref(false);
+const done = computed(() => rows.value.filter(r => r.state === '완료').length);
+
+async function saveAll() {
+  if (saving.value) return;
+  saving.value = true;
+  for (const row of rows.value) {
+    if (row.state === '완료') continue;
+    row.state = '저장 중';
+    try {
+      await api.post('/stock/receive', { partNo: row.partNo, qty: row.qty });
+      row.state = '완료';
+    } catch {
+      row.state = '실패';
+      break;
+    }
+  }
+  saving.value = false;
+}
+</script>
+
+<template>
+  <div>
+    <button :disabled="saving || done === rows.length" @click="saveAll">순서대로 입고</button>
+    <progress :value="done" :max="rows.length" aria-label="진행" />
+    <span>{{ done }} / {{ rows.length }}</span>
+  </div>
+  <table>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.qty }}개</td><td>{{ row.state }}</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React SaveInOrder.jsx
+import { useRef, useState } from 'react';
+import api from '@/api';
+
+const ROWS = [
+  { partNo: '52910-P2000', qty: 120, state: '대기' },
+  { partNo: '86511-N9000', qty: 85, state: '대기' },
+  { partNo: '86611-R5000', qty: 64, state: '대기' },
+];
+
+export default function SaveInOrder() {
+  const [rows, setRows] = useState(ROWS);
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const done = rows.filter(r => r.state === '완료').length;
+  const mark = (partNo, state) => setRows(prev => prev.map(r => (r.partNo === partNo ? { ...r, state } : r)));
+
+  async function saveAll() {
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    for (const row of rows) {
+      if (row.state === '완료') continue;
+      mark(row.partNo, '저장 중');
+      try {
+        await api.post('/stock/receive', { partNo: row.partNo, qty: row.qty });
+        mark(row.partNo, '완료');
+      } catch {
+        mark(row.partNo, '실패');
+        break;
+      }
+    }
+    busy.current = false;
+    setSaving(false);
+  }
+
+  return (
+    <>
+      <div>
+        <button disabled={saving || done === rows.length} onClick={saveAll}>순서대로 입고</button>
+        <progress value={done} max={rows.length} aria-label="진행" />
+        <span>{done} / {rows.length}</span>
+      </div>
+      <table>
+        <tbody>
+          {rows.map(row => <tr key={row.partNo}><td>{row.partNo}</td><td>{row.qty}개</td><td>{row.state}</td></tr>)}
+        </tbody>
+      </table>
+    </>
+  );
+}

@@ -1,0 +1,47 @@
+--- Vue SearchReset.vue
+<script setup>
+import { reactive } from 'vue';
+
+const emptyForm = () => ({ partNo: '', status: '', carTypes: ['NX4'] });
+const form = reactive(emptyForm());
+</script>
+
+<template>
+  <input v-model="form.partNo" placeholder="품번" />
+  <select v-model="form.status" aria-label="상태">
+    <option value="">전체</option>
+    <option value="APPROVED">승인</option>
+  </select>
+  <label v-for="c in ['NX4', 'CN7']" :key="c"><input v-model="form.carTypes" type="checkbox" :value="c" /> {{ c }}</label>
+  <button @click="Object.assign(form, emptyForm())">초기화</button>
+  <p>조건: {{ form.partNo || '품번 없음' }}, {{ form.status || '전체' }}, {{ form.carTypes.join(' · ') || '차종 없음' }}</p>
+</template>
+
+--- React SearchReset.jsx
+import { useState } from 'react';
+
+const emptyForm = () => ({ partNo: '', status: '', carTypes: ['NX4'] });
+
+export default function SearchReset() {
+  const [form, setForm] = useState(emptyForm);
+
+  function toggle(c) {
+    const carTypes = form.carTypes.includes(c) ? form.carTypes.filter(v => v !== c) : [...form.carTypes, c];
+    setForm({ ...form, carTypes });
+  }
+
+  return (
+    <>
+      <input value={form.partNo} onChange={e => setForm({ ...form, partNo: e.target.value })} placeholder="품번" />
+      <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} aria-label="상태">
+        <option value="">전체</option>
+        <option value="APPROVED">승인</option>
+      </select>
+      {['NX4', 'CN7'].map(c => (
+        <label key={c}><input type="checkbox" checked={form.carTypes.includes(c)} onChange={() => toggle(c)} /> {c}</label>
+      ))}
+      <button onClick={() => setForm(emptyForm())}>초기화</button>
+      <p>조건: {form.partNo || '품번 없음'}, {form.status || '전체'}, {form.carTypes.join(' · ') || '차종 없음'}</p>
+    </>
+  );
+}

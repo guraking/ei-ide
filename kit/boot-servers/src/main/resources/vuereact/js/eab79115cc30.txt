@@ -1,0 +1,131 @@
+--- Vue PartRegister.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const EMPTY = { partNo: '', partName: '' };
+const dialog = useTemplateRef('dialog');
+const form = ref({ ...EMPTY });
+const errors = ref({});
+const saving = ref(false);
+const saved = ref([]);
+
+function open() {
+  if (!dialog.value) return;
+  form.value = { ...EMPTY };
+  errors.value = {};
+  dialog.value.returnValue = '';
+  dialog.value.showModal();
+}
+
+async function save() {
+  saving.value = true;
+  errors.value = {};
+  try {
+    await api.post('/part', form.value);
+    saved.value.push(form.value.partNo);
+    dialog.value?.close('saved');
+  } catch (e) {
+    const fields = axios.isAxiosError(e) ? e.response?.data?.errors : undefined;
+    errors.value = fields ?? { form: '저장하지 못했습니다. 잠시 뒤 다시 저장하세요.' };
+  } finally {
+    saving.value = false;
+  }
+}
+
+function onClose() {
+  if (saving.value && dialog.value?.returnValue !== 'saved') dialog.value?.showModal();
+}
+</script>
+
+<template>
+  <div>
+    <button @click="open">부품 등록</button>
+    <p>등록한 부품: {{ saved.join(', ') || '없음' }}</p>
+    <dialog ref="dialog" aria-labelledby="reg-title" @close="onClose">
+      <h3 id="reg-title">부품 등록</h3>
+      <form @submit.prevent="save">
+        <label>품번<input v-model="form.partNo" :disabled="saving" :aria-invalid="!!errors.partNo"></label>
+        <p v-if="errors.partNo" class="error">{{ errors.partNo }}</p>
+        <label>품명<input v-model="form.partName" :disabled="saving" :aria-invalid="!!errors.partName"></label>
+        <p v-if="errors.partName" class="error">{{ errors.partName }}</p>
+        <p v-if="errors.form" class="error" role="alert">{{ errors.form }}</p>
+        <div class="buttons">
+          <button :disabled="saving">{{ saving ? '저장 중…' : '저장' }}</button>
+          <button type="button" :disabled="saving" @click="dialog?.close()">취소</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+</template>
+
+--- React PartRegister.jsx
+import { useRef, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+const EMPTY = { partNo: '', partName: '' };
+
+export default function PartRegister() {
+  const dialog = useRef(null);
+  const [form, setForm] = useState(EMPTY);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState([]);
+
+  function open() {
+    if (!dialog.current) return;
+    setForm(EMPTY);
+    setErrors({});
+    dialog.current.returnValue = '';
+    dialog.current.showModal();
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setErrors({});
+    try {
+      await api.post('/part', form);
+      setSaved(list => [...list, form.partNo]);
+      dialog.current?.close('saved');
+    } catch (x) {
+      const fields = axios.isAxiosError(x) ? x.response?.data?.errors : undefined;
+      setErrors(fields ?? { form: '저장하지 못했습니다. 잠시 뒤 다시 저장하세요.' });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function onClose() {
+    if (saving && dialog.current?.returnValue !== 'saved') dialog.current?.showModal();
+  }
+
+  return (
+    <div>
+      <button onClick={open}>부품 등록</button>
+      <p>등록한 부품: {saved.join(', ') || '없음'}</p>
+      <dialog ref={dialog} aria-labelledby="reg-title" onClose={onClose}>
+        <h3 id="reg-title">부품 등록</h3>
+        <form onSubmit={save}>
+          <label>품번
+            <input value={form.partNo} disabled={saving} aria-invalid={!!errors.partNo}
+              onChange={e => setForm({ ...form, partNo: e.target.value })} />
+          </label>
+          {errors.partNo && <p className="error">{errors.partNo}</p>}
+          <label>품명
+            <input value={form.partName} disabled={saving} aria-invalid={!!errors.partName}
+              onChange={e => setForm({ ...form, partName: e.target.value })} />
+          </label>
+          {errors.partName && <p className="error">{errors.partName}</p>}
+          {errors.form && <p className="error" role="alert">{errors.form}</p>}
+          <div className="buttons">
+            <button disabled={saving}>{saving ? '저장 중…' : '저장'}</button>
+            <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>취소</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  );
+}

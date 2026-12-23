@@ -1,0 +1,120 @@
+--- Vue IssueRegister.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const rows = ref(null);
+const title = ref('');
+const newNo = ref('');
+const saving = ref(false);
+const message = ref('');
+
+async function load() {
+  try {
+    rows.value = (await api.get('/issue/list')).data;
+    return true;
+  } catch {
+    message.value = '목록 조회에 실패했습니다.';
+    return false;
+  }
+}
+
+async function save() {
+  if (saving.value) return;
+  saving.value = true;
+  message.value = '';
+  try {
+    newNo.value = (await api.post('/issue', { title: title.value.trim() })).data.issueNo;
+  } catch {
+    message.value = '저장에 실패했습니다.';
+    saving.value = false;
+    return;
+  }
+  title.value = '';
+  message.value = await load() ? `${newNo.value} 를 등록했습니다.` : `${newNo.value} 를 등록했지만 목록을 새로 받지 못했습니다.`;
+  saving.value = false;
+}
+load();
+</script>
+
+<template>
+  <form @submit.prevent="save">
+    <input v-model="title" placeholder="이슈 제목" required />
+    <button :disabled="saving">등록</button>
+  </form>
+  <p role="status">{{ message }}</p>
+  <table>
+    <tbody>
+      <tr v-for="row in rows" :key="row.issueNo" :class="{ new: row.issueNo === newNo }">
+        <td>{{ row.issueNo }}</td><td>{{ row.title }}</td><td>{{ row.regDate }}</td>
+      </tr>
+      <tr v-if="rows?.length === 0"><td>등록된 이슈가 없습니다.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React IssueRegister.jsx
+import { useEffect, useRef, useState } from 'react';
+import api from '@/api';
+
+const fetchIssues = async () => (await api.get('/issue/list')).data;
+
+export default function IssueRegister() {
+  const [rows, setRows] = useState(null);
+  const [title, setTitle] = useState('');
+  const [newNo, setNewNo] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const busy = useRef(false);
+
+  useEffect(() => {
+    fetchIssues().then(setRows).catch(() => setMessage('목록 조회에 실패했습니다.'));
+  }, []);
+
+  async function register() {
+    let issueNo = '';
+    try {
+      issueNo = (await api.post('/issue', { title: title.trim() })).data.issueNo;
+    } catch {
+      setMessage('저장에 실패했습니다.');
+      return;
+    }
+    setTitle('');
+    setNewNo(issueNo);
+    try {
+      setRows(await fetchIssues());
+      setMessage(`${issueNo} 를 등록했습니다.`);
+    } catch {
+      setMessage(`${issueNo} 를 등록했지만 목록을 새로 받지 못했습니다.`);
+    }
+  }
+  async function save() {
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setMessage('');
+    await register();
+    busy.current = false;
+    setSaving(false);
+  }
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); save(); }}>
+        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="이슈 제목" required />
+        <button disabled={saving}>등록</button>
+      </form>
+      <p role="status">{message}</p>
+      <table>
+        <tbody>
+          {rows?.map(row => (
+            <tr key={row.issueNo} className={row.issueNo === newNo ? 'new' : undefined}>
+              <td>{row.issueNo}</td><td>{row.title}</td><td>{row.regDate}</td>
+            </tr>
+          ))}
+          {rows?.length === 0 && <tr><td>등록된 이슈가 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

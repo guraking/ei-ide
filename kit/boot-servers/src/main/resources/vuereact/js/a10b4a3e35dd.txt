@@ -1,0 +1,114 @@
+--- Vue App.vue
+<script setup>
+import VendorPicker from './VendorPicker.vue';
+import { clearVendors, compare } from './compare';
+</script>
+
+<template>
+  <VendorPicker />
+  <p>비교할 업체 {{ compare.vendors.join(', ') || '없음' }}</p>
+  <button :disabled="!compare.vendors.length" @click="clearVendors">모두 지우기</button>
+</template>
+
+--- Vue VendorPicker.vue
+<script setup>
+import { compare, MAX, toggleVendor } from './compare';
+
+const VENDORS = ['가온정밀', '다온테크', '한빛산업', '새론몰드'];
+</script>
+
+<template>
+  <label v-for="vendor in VENDORS" :key="vendor">
+    <input
+      type="checkbox" :checked="compare.vendors.includes(vendor)"
+      :disabled="compare.vendors.length >= MAX && !compare.vendors.includes(vendor)" @change="toggleVendor(vendor)"
+    > {{ vendor }}
+  </label>
+</template>
+
+--- Vue compare.js
+import { reactive, readonly } from 'vue';
+
+export const MAX = 3;
+const state = reactive({ vendors: [] });
+
+export const compare = readonly(state);
+
+export function toggleVendor(vendor) {
+  if (state.vendors.includes(vendor)) state.vendors = state.vendors.filter(v => v !== vendor);
+  else if (state.vendors.length < MAX) state.vendors.push(vendor);
+}
+
+export function clearVendors() {
+  state.vendors = [];
+}
+
+--- React App.jsx
+import { CompareProvider, useCompare } from './CompareContext';
+import VendorPicker from './VendorPicker';
+
+export default function App() {
+  return (
+    <CompareProvider>
+      <VendorPicker />
+      <CompareSummary />
+    </CompareProvider>
+  );
+}
+
+function CompareSummary() {
+  const { vendors, dispatch } = useCompare();
+
+  return (
+    <>
+      <p>비교할 업체 {vendors.join(', ') || '없음'}</p>
+      <button disabled={!vendors.length} onClick={() => dispatch({ type: 'clear' })}>모두 지우기</button>
+    </>
+  );
+}
+
+--- React VendorPicker.jsx
+import { MAX, useCompare } from './CompareContext';
+
+const VENDORS = ['가온정밀', '다온테크', '한빛산업', '새론몰드'];
+
+export default function VendorPicker() {
+  const { vendors, dispatch } = useCompare();
+
+  return VENDORS.map(vendor => {
+    const checked = vendors.includes(vendor);
+    return (
+      <label key={vendor}>
+        <input
+          type="checkbox" checked={checked} disabled={vendors.length >= MAX && !checked}
+          onChange={() => dispatch({ type: 'toggle', vendor })}
+        /> {vendor}
+      </label>
+    );
+  });
+}
+
+--- React CompareContext.jsx
+import { createContext, useContext, useMemo, useReducer } from 'react';
+
+export const MAX = 3;
+
+function reducer(vendors, action) {
+  if (action.type === 'clear') return [];
+  if (vendors.includes(action.vendor)) return vendors.filter(v => v !== action.vendor);
+  return vendors.length < MAX ? [...vendors, action.vendor] : vendors;
+}
+
+const CompareContext = createContext(null);
+
+export function CompareProvider({ children }) {
+  const [vendors, dispatch] = useReducer(reducer, []);
+  const value = useMemo(() => ({ vendors, dispatch }), [vendors]);
+  return <CompareContext value={value}>{children}</CompareContext>;
+}
+
+export function useCompare() {
+  const value = useContext(CompareContext);
+  if (!value) throw new Error('CompareProvider 안에서만 쓸 수 있습니다.');
+  return value;
+}

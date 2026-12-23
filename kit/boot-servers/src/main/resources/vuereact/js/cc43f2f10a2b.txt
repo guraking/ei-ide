@@ -1,0 +1,119 @@
+--- Vue ColumnSetting.vue
+<script setup>
+import { onUnmounted } from 'vue';
+import api from '@/api';
+import { useColumnStore } from './columnStore';
+
+const COLUMNS = ['품번', '품명', '차종', '업체'];
+const WAIT_MS = 300;
+const column = useColumnStore();
+let timer;
+
+async function save() {
+  timer = undefined;
+  try {
+    await api.put('/my/columns', column.hidden);
+    column.message = '저장했습니다.';
+  } catch {
+    column.message = '저장하지 못했습니다.';
+  }
+}
+
+// 화면에서 부른 $subscribe 는 화면이 사라질 때 저절로 풀린다
+let before = column.hidden;
+column.$subscribe((_mutation, state) => {
+  if (state.hidden === before) return;
+  before = state.hidden;
+  clearTimeout(timer);
+  timer = window.setTimeout(save, WAIT_MS);
+});
+onUnmounted(() => {
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  save();
+});
+</script>
+
+<template>
+  <label v-for="name in COLUMNS" :key="name">
+    <input type="checkbox" :checked="!column.hidden.includes(name)" @change="column.toggle(name)"> {{ name }}
+  </label>
+  <p>숨긴 칼럼 {{ column.hidden.join(', ') || '없음' }}</p>
+  <p role="status">{{ column.message }}</p>
+</template>
+
+--- Vue columnStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+export const useColumnStore = defineStore('column', () => {
+  const hidden = ref([]);
+  const message = ref('');
+
+  function toggle(name) {
+    hidden.value = hidden.value.includes(name) ? hidden.value.filter(h => h !== name) : [...hidden.value, name];
+  }
+
+  return { hidden, message, toggle };
+});
+
+--- React ColumnSetting.jsx
+import { useEffect } from 'react';
+import api from '@/api';
+import { useColumnStore } from './columnStore';
+
+const COLUMNS = ['품번', '품명', '차종', '업체'];
+const WAIT_MS = 300;
+
+async function save() {
+  try {
+    await api.put('/my/columns', useColumnStore.getState().hidden);
+    useColumnStore.setState({ message: '저장했습니다.' });
+  } catch {
+    useColumnStore.setState({ message: '저장하지 못했습니다.' });
+  }
+}
+
+export default function ColumnSetting() {
+  const { hidden, message, toggle } = useColumnStore();
+
+  useEffect(() => {
+    let timer;
+    const flush = () => {
+      timer = undefined;
+      save();
+    };
+    const unsubscribe = useColumnStore.subscribe((state, before) => {
+      if (state.hidden === before.hidden) return;
+      clearTimeout(timer);
+      timer = window.setTimeout(flush, WAIT_MS);
+    });
+    return () => {
+      unsubscribe();
+      if (timer === undefined) return;
+      clearTimeout(timer);
+      flush();
+    };
+  }, []);
+
+  return (
+    <>
+      {COLUMNS.map(name => (
+        <label key={name}>
+          <input type="checkbox" checked={!hidden.includes(name)} onChange={() => toggle(name)} /> {name}
+        </label>
+      ))}
+      <p>숨긴 칼럼 {hidden.join(', ') || '없음'}</p>
+      <p role="status">{message}</p>
+    </>
+  );
+}
+
+--- React columnStore.js
+import { create } from 'zustand';
+
+export const useColumnStore = create()(set => ({
+  hidden: [],
+  message: '',
+  toggle: name => set(({ hidden }) => ({ hidden: hidden.includes(name) ? hidden.filter(h => h !== name) : [...hidden, name] })),
+}));

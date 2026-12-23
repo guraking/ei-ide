@@ -1,0 +1,31 @@
+--- Vue RejectNotice.vue
+<script setup>
+import { ref } from 'vue';
+
+const status = ref('REJECTED');
+const open = ref(false);
+</script>
+
+<template>
+  <p v-if="status === 'REJECTED'">반려된 문서입니다. 반려 사유를 확인하세요.</p>
+  <button @click="open = !open">{{ open ? '사유 접기' : '사유 펼치기' }}</button>
+  <button @click="status = 'IN_PROGRESS'">다시 상신</button>
+  <p v-if="open">도면과 실물의 홀 위치가 다릅니다.</p>
+</template>
+
+--- React RejectNotice.jsx
+import { useState } from 'react';
+
+export default function RejectNotice() {
+  const [status, setStatus] = useState('REJECTED');
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      {status === 'REJECTED' && <p>반려된 문서입니다. 반려 사유를 확인하세요.</p>}
+      <button onClick={() => setOpen(!open)}>{open ? '사유 접기' : '사유 펼치기'}</button>
+      <button onClick={() => setStatus('IN_PROGRESS')}>다시 상신</button>
+      {open && <p>도면과 실물의 홀 위치가 다릅니다.</p>}
+    </>
+  );
+}

@@ -1,0 +1,97 @@
+--- Vue App.vue
+<script setup>
+const menus = [
+  { path: '/', name: '홈' },
+  { path: '/part', name: '부품' },
+  { path: '/issue', name: '이슈' },
+];
+</script>
+
+<template>
+  <nav>
+    <RouterLink v-for="menu in menus" :key="menu.path" :to="menu.path">{{ menu.name }}</RouterLink>
+  </nav>
+  <p>현재 주소 {{ $route.path }}</p>
+  <RouterView />
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import Page from './Page.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  linkActiveClass: 'active',
+  routes: [
+    { path: '/', component: Page },
+    { path: '/part', component: Page, children: [{ path: ':partNo', component: Page }] },
+    { path: '/issue', component: Page },
+  ],
+});
+
+--- Vue Page.vue
+<template>
+  <RouterLink to="/part/52910-P2000">52910-P2000 상세</RouterLink>
+</template>
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+
+const MENUS = [
+  { path: '/', name: '홈' },
+  { path: '/part', name: '부품' },
+  { path: '/issue', name: '이슈' },
+];
+
+export default function App() {
+  const { pathname } = useLocation();
+
+  return (
+    <>
+      <nav>
+        {MENUS.map(menu => (
+          <NavLink key={menu.path} to={menu.path} end={menu.path === '/'}>{menu.name}</NavLink>
+        ))}
+      </nav>
+      <p>현재 주소 {pathname}</p>
+      <Outlet />
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import Page from './Page';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [
+      { path: '/', element: <Page /> },
+      { path: '/part', element: <Page />, children: [{ path: ':partNo', element: <Page /> }] },
+      { path: '/issue', element: <Page /> },
+    ],
+  },
+]);
+
+--- React Page.jsx
+import { Link } from 'react-router-dom';
+
+export default function Page() {
+  return <Link to="/part/52910-P2000">52910-P2000 상세</Link>;
+}
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

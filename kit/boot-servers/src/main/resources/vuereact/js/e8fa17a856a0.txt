@@ -1,0 +1,61 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import CardBox from './CardBox.vue';
+
+const qty = ref(120);
+</script>
+
+<template>
+  <CardBox title="부품 정보">
+    <p>52910-P2000 프런트 범퍼 브래킷</p>
+  </CardBox>
+  <CardBox title="재고">
+    <p>{{ qty }}개</p>
+    <button @click="qty += 10">입고 10개</button>
+  </CardBox>
+</template>
+
+--- Vue CardBox.vue
+<script setup>
+defineProps({
+  title: { type: String, required: true },
+});
+</script>
+
+<template>
+  <section class="card">
+    <h3>{{ title }}</h3>
+    <slot />
+  </section>
+</template>
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import CardBox from './CardBox';
+
+export default function PartPage() {
+  const [qty, setQty] = useState(120);
+
+  return (
+    <>
+      <CardBox title="부품 정보">
+        <p>52910-P2000 프런트 범퍼 브래킷</p>
+      </CardBox>
+      <CardBox title="재고">
+        <p>{qty}개</p>
+        <button onClick={() => setQty(qty + 10)}>입고 10개</button>
+      </CardBox>
+    </>
+  );
+}
+
+--- React CardBox.jsx
+export default function CardBox({ title, children }) {
+  return (
+    <section className="card">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}

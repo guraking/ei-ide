@@ -1,0 +1,21 @@
+--- Vue RejectReason.vue
+<script setup>
+const reason = '1. 홀 위치 2mm 어긋남\n2. 도장 두께 미달\n\n수정 후 다시 상신하세요.';
+</script>
+
+<template>
+  <h3>반려 사유</h3>
+  <p class="multiline">{{ reason }}</p>
+</template>
+
+--- React RejectReason.jsx
+const reason = '1. 홀 위치 2mm 어긋남\n2. 도장 두께 미달\n\n수정 후 다시 상신하세요.';
+
+export default function RejectReason() {
+  return (
+    <>
+      <h3>반려 사유</h3>
+      <p className="multiline">{reason}</p>
+    </>
+  );
+}

@@ -1,0 +1,42 @@
+--- Vue TermsScroll.vue
+<script setup>
+import { ref } from 'vue';
+
+const CLAUSES = Array.from({ length: 12 }, (_, i) => `제${i + 1}조 납품 부품은 승인된 도면과 같아야 한다.`);
+const readAll = ref(false);
+
+function onScroll(e) {
+  const box = e.target;
+  if (box.scrollTop + box.clientHeight >= box.scrollHeight - 1) readAll.value = true;
+}
+</script>
+
+<template>
+  <div class="terms" tabindex="0" @scroll.passive="onScroll">
+    <p v-for="c in CLAUSES" :key="c">{{ c }}</p>
+  </div>
+  <button :disabled="!readAll">{{ readAll ? '동의' : '끝까지 읽으면 동의할 수 있습니다' }}</button>
+</template>
+
+--- React TermsScroll.jsx
+import { useState } from 'react';
+
+const CLAUSES = Array.from({ length: 12 }, (_, i) => `제${i + 1}조 납품 부품은 승인된 도면과 같아야 한다.`);
+
+export default function TermsScroll() {
+  const [readAll, setReadAll] = useState(false);
+
+  function onScroll(e) {
+    const box = e.currentTarget;
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 1) setReadAll(true);
+  }
+
+  return (
+    <>
+      <div className="terms" tabIndex={0} onScroll={onScroll}>
+        {CLAUSES.map(c => <p key={c}>{c}</p>)}
+      </div>
+      <button disabled={!readAll}>{readAll ? '동의' : '끝까지 읽으면 동의할 수 있습니다'}</button>
+    </>
+  );
+}

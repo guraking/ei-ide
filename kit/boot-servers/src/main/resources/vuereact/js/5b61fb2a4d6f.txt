@@ -1,0 +1,106 @@
+--- Vue MultiFiles.vue
+<script setup>
+import { computed, ref, shallowRef } from 'vue';
+import api from '@/api';
+
+const MAX_FILES = 5;
+const files = shallowRef([]);
+const message = ref('');
+const saving = ref(false);
+const totalKb = computed(() => Math.ceil(files.value.reduce((sum, f) => sum + f.size, 0) / 1024));
+
+const fileKey = (f) => `${f.name}/${f.size}/${f.lastModified}`;
+
+function onFiles(e) {
+  const input = e.target;
+  const keys = new Set(files.value.map(fileKey));
+  const next = [...files.value, ...Array.from(input.files ?? []).filter(f => !keys.has(fileKey(f)))];
+  input.value = '';
+  message.value = next.length > MAX_FILES ? `${MAX_FILES}개까지 올릴 수 있어 ${next.length - MAX_FILES}개를 뺐습니다.` : '';
+  files.value = next.slice(0, MAX_FILES);
+}
+
+async function save() {
+  const body = new FormData();
+  for (const f of files.value) body.append('files', f);
+  saving.value = true;
+  try {
+    await api.post('/issue/IS-2026-0142/files', body);
+    files.value = [];
+    message.value = '올렸습니다.';
+  } catch {
+    message.value = '올리지 못했습니다. 고른 파일은 그대로 있습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <label>첨부 파일 <input type="file" multiple :disabled="saving" @change="onFiles" /></label>
+  <ul>
+    <li v-for="f in files" :key="fileKey(f)">
+      {{ f.name }}
+      <button :aria-label="`${f.name} 빼기`" @click="files = files.filter(x => x !== f)">빼기</button>
+    </li>
+    <li v-if="!files.length">고른 파일이 없습니다.</li>
+  </ul>
+  <p>{{ files.length }}개, {{ totalKb }}KB</p>
+  <p><button :disabled="!files.length || saving" @click="save">올리기</button></p>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React MultiFiles.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const MAX_FILES = 5;
+const fileKey = (f) => `${f.name}/${f.size}/${f.lastModified}`;
+
+export default function MultiFiles() {
+  const [files, setFiles] = useState([]);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const totalKb = Math.ceil(files.reduce((sum, f) => sum + f.size, 0) / 1024);
+
+  function onFiles(e) {
+    const keys = new Set(files.map(fileKey));
+    const next = [...files, ...Array.from(e.target.files ?? []).filter(f => !keys.has(fileKey(f)))];
+    e.target.value = '';
+    setMessage(next.length > MAX_FILES ? `${MAX_FILES}개까지 올릴 수 있어 ${next.length - MAX_FILES}개를 뺐습니다.` : '');
+    setFiles(next.slice(0, MAX_FILES));
+  }
+
+  async function save() {
+    const body = new FormData();
+    for (const f of files) body.append('files', f);
+    setSaving(true);
+    try {
+      await api.post('/issue/IS-2026-0142/files', body);
+      setFiles([]);
+      setMessage('올렸습니다.');
+    } catch {
+      setMessage('올리지 못했습니다. 고른 파일은 그대로 있습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <label>첨부 파일 <input type="file" multiple disabled={saving} onChange={onFiles} /></label>
+      <ul>
+        {files.map(f => (
+          <li key={fileKey(f)}>
+            {f.name}{' '}
+            <button aria-label={`${f.name} 빼기`} onClick={() => setFiles(files.filter(x => x !== f))}>빼기</button>
+          </li>
+        ))}
+        {files.length === 0 && <li>고른 파일이 없습니다.</li>}
+      </ul>
+      <p>{files.length}개, {totalKb}KB</p>
+      <p><button disabled={!files.length || saving} onClick={save}>올리기</button></p>
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

@@ -1,0 +1,34 @@
+--- Vue NumberedList.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const PAGE_SIZE = 3;
+const partNos = ['52910-P2000', '52911-P2000', '86511-N9000', '86512-N9000', '92101-R5000'];
+const page = ref(1);
+const pageRows = computed(() => partNos.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE));
+</script>
+
+<template>
+  <p v-for="(partNo, i) in pageRows" :key="partNo">{{ (page - 1) * PAGE_SIZE + i + 1 }}. {{ partNo }}</p>
+  <button :disabled="page === 1" @click="page--">이전</button>
+  <button :disabled="page * PAGE_SIZE >= partNos.length" @click="page++">다음</button>
+</template>
+
+--- React NumberedList.jsx
+import { useState } from 'react';
+
+const PAGE_SIZE = 3;
+const partNos = ['52910-P2000', '52911-P2000', '86511-N9000', '86512-N9000', '92101-R5000'];
+
+export default function NumberedList() {
+  const [page, setPage] = useState(1);
+  const pageRows = partNos.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  return (
+    <>
+      {pageRows.map((partNo, i) => <p key={partNo}>{(page - 1) * PAGE_SIZE + i + 1}. {partNo}</p>)}
+      <button disabled={page === 1} onClick={() => setPage(page - 1)}>이전</button>
+      <button disabled={page * PAGE_SIZE >= partNos.length} onClick={() => setPage(page + 1)}>다음</button>
+    </>
+  );
+}

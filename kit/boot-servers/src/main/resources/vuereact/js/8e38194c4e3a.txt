@@ -1,0 +1,97 @@
+--- Vue PartHeader.vue
+<script setup>
+import { LANGS, lang, t } from './lang';
+
+const cnt = 1240;
+</script>
+
+<template>
+  <button v-for="(name, code) in LANGS" :key="code" :aria-pressed="lang === code" @click="lang = code">{{ name }}</button>
+  <h3>{{ t('title') }}</h3>
+  <p>{{ t('total', { cnt: cnt.toLocaleString(lang) }) }}</p>
+  <button>{{ t('save') }}</button>
+  <button>{{ t('excel') }}</button>
+</template>
+
+--- Vue lang.js
+import { ref, watchEffect } from 'vue';
+
+const KO = { title: '부품 조회', total: '전체 {cnt}건', save: '저장', excel: '엑셀 다운로드' };
+const EN = { title: 'Part list', total: '{cnt} parts in total', save: 'Save' };
+
+export const LANGS = { ko: '한국어', en: 'English' };
+const MESSAGES = { ko: KO, en: EN };
+const KEY = 'lang';
+
+export const lang = ref(localStorage.getItem(KEY) === 'en' ? 'en' : 'ko');
+
+watchEffect(() => {
+  localStorage.setItem(KEY, lang.value);
+  document.documentElement.lang = lang.value;
+});
+
+export function t(key, values = {}) {
+  const text = MESSAGES[lang.value][key] ?? KO[key];
+  return text.replace(/\{(\w+)\}/g, (all, name) => String(values[name] ?? all));
+}
+
+--- React PartHeader.jsx
+import { LANGS, LangProvider, useLang } from './lang';
+
+const cnt = 1240;
+
+function Header() {
+  const { lang, setLang, t } = useLang();
+
+  return (
+    <>
+      {Object.keys(LANGS).map(code => (
+        <button key={code} aria-pressed={lang === code} onClick={() => setLang(code)}>{LANGS[code]}</button>
+      ))}
+      <h3>{t('title')}</h3>
+      <p>{t('total', { cnt: cnt.toLocaleString(lang) })}</p>
+      <button>{t('save')}</button>
+      <button>{t('excel')}</button>
+    </>
+  );
+}
+
+// 실제 프로젝트에서는 LangProvider 를 main.tsx 에서 App 바깥에 한 번만 감싼다
+export default function PartHeader() {
+  return <LangProvider><Header /></LangProvider>;
+}
+
+--- React lang.jsx
+import { createContext, use, useEffect, useState } from 'react';
+
+const KO = { title: '부품 조회', total: '전체 {cnt}건', save: '저장', excel: '엑셀 다운로드' };
+const EN = { title: 'Part list', total: '{cnt} parts in total', save: 'Save' };
+
+export const LANGS = { ko: '한국어', en: 'English' };
+const MESSAGES = { ko: KO, en: EN };
+const KEY = 'lang';
+
+const LangContext = createContext(null);
+
+export function LangProvider({ children }) {
+  const [lang, setLang] = useState(() => (localStorage.getItem(KEY) === 'en' ? 'en' : 'ko'));
+
+  useEffect(() => {
+    localStorage.setItem(KEY, lang);
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  // Context 를 바로 쓰는 문법은 React 19 부터, 18 에서는 LangContext.Provider · useContext
+  return <LangContext value={{ lang, setLang }}>{children}</LangContext>;
+}
+
+export function useLang() {
+  const context = use(LangContext);
+  if (!context) throw new Error('LangProvider 안에서 쓰세요.');
+  const { lang } = context;
+  function t(key, values = {}) {
+    const text = MESSAGES[lang][key] ?? KO[key];
+    return text.replace(/\{(\w+)\}/g, (all, name) => String(values[name] ?? all));
+  }
+  return { ...context, t };
+}

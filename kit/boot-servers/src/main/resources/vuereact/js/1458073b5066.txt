@@ -1,0 +1,138 @@
+--- Vue IssueFiles.vue
+<script setup>
+import { computed, onMounted, ref, shallowRef } from 'vue';
+import api from '@/api';
+
+const issue = ref({ title: '', files: [] });
+const deletedIds = ref([]);
+const newFiles = shallowRef([]);
+const message = ref('');
+const canSave = ref(false);
+const keptFiles = computed(() => issue.value.files.filter(f => !deletedIds.value.includes(f.fileId)));
+
+function load(data) {
+  issue.value = data;
+  deletedIds.value = [];
+  newFiles.value = [];
+  canSave.value = true;
+}
+
+function addFiles(e) {
+  const input = e.target;
+  const picked = Array.from(input.files ?? []);
+  newFiles.value = [...newFiles.value.filter(f => !picked.some(p => p.name === f.name)), ...picked];
+  input.value = '';
+}
+
+async function save() {
+  const json = JSON.stringify({ title: issue.value.title, deletedFileIds: deletedIds.value });
+  const body = new FormData();
+  body.append('issue', new Blob([json], { type: 'application/json' }));
+  for (const f of newFiles.value) body.append('files', f);
+  canSave.value = false;
+  try {
+    load((await api.put('/issue/IS-2026-0142', body)).data);
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다.';
+    canSave.value = true;
+  }
+}
+
+onMounted(async () => {
+  try {
+    load((await api.get('/issue/IS-2026-0142')).data);
+  } catch {
+    message.value = '조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <label>제목 <input v-model="issue.title" :disabled="!canSave" /></label>
+  <ul>
+    <li v-for="f in keptFiles" :key="f.fileId">
+      {{ f.fileName }}
+      <button :aria-label="`${f.fileName} 삭제`" :disabled="!canSave" @click="deletedIds.push(f.fileId)">삭제</button>
+    </li>
+    <li v-for="f in newFiles" :key="f.name">
+      <b>새 파일</b> {{ f.name }}
+      <button :aria-label="`${f.name} 삭제`" :disabled="!canSave" @click="newFiles = newFiles.filter(x => x !== f)">삭제</button>
+    </li>
+  </ul>
+  <p><label>파일 추가 <input type="file" multiple :disabled="!canSave" @change="addFiles" /></label></p>
+  <p><button :disabled="!canSave" @click="save">저장</button></p>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React IssueFiles.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function IssueFiles() {
+  const [issue, setIssue] = useState({ title: '', files: [] });
+  const [deletedIds, setDeletedIds] = useState([]);
+  const [newFiles, setNewFiles] = useState([]);
+  const [message, setMessage] = useState('');
+  const [canSave, setCanSave] = useState(false);
+  const keptFiles = issue.files.filter(f => !deletedIds.includes(f.fileId));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/issue/IS-2026-0142', { signal: controller.signal }).then(({ data }) => {
+      setIssue(data);
+      setCanSave(true);
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage('조회하지 못했습니다.');
+    });
+    return () => controller.abort();
+  }, []);
+
+  function addFiles(e) {
+    const picked = Array.from(e.target.files ?? []);
+    setNewFiles([...newFiles.filter(f => !picked.some(p => p.name === f.name)), ...picked]);
+    e.target.value = '';
+  }
+
+  async function save() {
+    const json = JSON.stringify({ title: issue.title, deletedFileIds: deletedIds });
+    const body = new FormData();
+    body.append('issue', new Blob([json], { type: 'application/json' }));
+    for (const f of newFiles) body.append('files', f);
+    setCanSave(false);
+    try {
+      const { data } = await api.put('/issue/IS-2026-0142', body);
+      setIssue(data);
+      setDeletedIds([]);
+      setNewFiles([]);
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setCanSave(true);
+    }
+  }
+
+  return (
+    <>
+      <label>제목 <input value={issue.title} disabled={!canSave} onChange={e => setIssue({ ...issue, title: e.target.value })} /></label>
+      <ul>
+        {keptFiles.map(f => (
+          <li key={f.fileId}>
+            {f.fileName}{' '}
+            <button aria-label={`${f.fileName} 삭제`} disabled={!canSave} onClick={() => setDeletedIds([...deletedIds, f.fileId])}>삭제</button>
+          </li>
+        ))}
+        {newFiles.map(f => (
+          <li key={f.name}>
+            <b>새 파일</b> {f.name}{' '}
+            <button aria-label={`${f.name} 삭제`} disabled={!canSave} onClick={() => setNewFiles(newFiles.filter(x => x !== f))}>삭제</button>
+          </li>
+        ))}
+      </ul>
+      <p><label>파일 추가 <input type="file" multiple disabled={!canSave} onChange={addFiles} /></label></p>
+      <p><button disabled={!canSave} onClick={save}>저장</button></p>
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

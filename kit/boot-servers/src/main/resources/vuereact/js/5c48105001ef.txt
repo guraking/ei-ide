@@ -1,0 +1,47 @@
+--- Vue DoubleClickRow.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = [{ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' }, { partNo: '86511-N9000', partName: '프런트 범퍼 커버' }];
+const selected = ref('');
+const opened = ref('');
+</script>
+
+<template>
+  <ul>
+    <li
+      v-for="row in rows"
+      :key="row.partNo"
+      :class="{ on: row.partNo === selected }"
+      @click="selected = row.partNo"
+      @dblclick="opened = row.partName"
+    >{{ row.partNo }}</li>
+  </ul>
+  <p>상세: {{ opened || '줄을 두 번 누르세요.' }}</p>
+</template>
+
+--- React DoubleClickRow.jsx
+import { useState } from 'react';
+
+const rows = [{ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' }, { partNo: '86511-N9000', partName: '프런트 범퍼 커버' }];
+
+export default function DoubleClickRow() {
+  const [selected, setSelected] = useState('');
+  const [opened, setOpened] = useState('');
+
+  return (
+    <>
+      <ul>
+        {rows.map(row => (
+          <li
+            key={row.partNo}
+            className={row.partNo === selected ? 'on' : ''}
+            onClick={() => setSelected(row.partNo)}
+            onDoubleClick={() => setOpened(row.partName)}
+          >{row.partNo}</li>
+        ))}
+      </ul>
+      <p>상세: {opened || '줄을 두 번 누르세요.'}</p>
+    </>
+  );
+}

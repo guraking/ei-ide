@@ -1,0 +1,101 @@
+--- Vue PartCreate.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const emptyForm = () => ({ partNo: '', partName: '', carType: 'NX4', qty: '' });
+
+const form = ref(emptyForm());
+const saving = ref(false);
+const message = ref('');
+
+async function save() {
+  if (saving.value) return;
+  saving.value = true;
+  message.value = '';
+  try {
+    const { data } = await api.post('/part', form.value);
+    message.value = `${data.partNo} 등록했습니다.`;
+    form.value = emptyForm();
+  } catch {
+    message.value = '등록하지 못했습니다. 잠시 후 다시 눌러 주세요.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <h3>부품 등록</h3>
+  <form class="form" :inert="saving" @submit.prevent="save">
+    <label for="partNo">품번</label>
+    <input id="partNo" v-model.trim="form.partNo" required />
+    <label for="partName">품명</label>
+    <input id="partName" v-model.trim="form.partName" required />
+    <label for="carType">차종</label>
+    <select id="carType" v-model="form.carType">
+      <option value="NX4">NX4</option>
+      <option value="CN7">CN7</option>
+    </select>
+    <label for="qty">수량</label>
+    <input id="qty" v-model="form.qty" type="number" min="1" required />
+    <div class="buttons">
+      <button :disabled="saving">{{ saving ? '저장 중…' : '등록' }}</button>
+    </div>
+  </form>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React PartCreate.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const emptyForm = () => ({ partNo: '', partName: '', carType: 'NX4', qty: '' });
+
+export default function PartCreate() {
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const change = (patch) => setForm(prev => ({ ...prev, ...patch }));
+
+  async function save(e) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setMessage('');
+    try {
+      const body = { ...form, partNo: form.partNo.trim(), partName: form.partName.trim() };
+      const { data } = await api.post('/part', body);
+      setMessage(`${data.partNo} 등록했습니다.`);
+      setForm(emptyForm());
+    } catch {
+      setMessage('등록하지 못했습니다. 잠시 후 다시 눌러 주세요.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <h3>부품 등록</h3>
+      <form className="form" inert={saving} onSubmit={save}>
+        <label htmlFor="partNo">품번</label>
+        <input id="partNo" value={form.partNo} required pattern=".*\S.*" onChange={e => change({ partNo: e.target.value })} />
+        <label htmlFor="partName">품명</label>
+        <input id="partName" value={form.partName} required pattern=".*\S.*" onChange={e => change({ partName: e.target.value })} />
+        <label htmlFor="carType">차종</label>
+        <select id="carType" value={form.carType} onChange={e => change({ carType: e.target.value })}>
+          <option value="NX4">NX4</option>
+          <option value="CN7">CN7</option>
+        </select>
+        <label htmlFor="qty">수량</label>
+        <input id="qty" type="number" min="1" value={form.qty} required
+          onChange={e => change({ qty: e.target.value === '' ? '' : Number(e.target.value) })} />
+        <div className="buttons">
+          <button disabled={saving}>{saving ? '저장 중…' : '등록'}</button>
+        </div>
+      </form>
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

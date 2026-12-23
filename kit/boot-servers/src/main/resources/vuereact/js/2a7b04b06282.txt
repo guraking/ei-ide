@@ -1,0 +1,86 @@
+--- Vue IssueLink.vue
+<script setup>
+import { useClipboard } from './useClipboard';
+
+const link = 'https://pms.example.com/issue/IS-2026-0142';
+const { copied, failed, copy } = useClipboard();
+</script>
+
+<template>
+  <p>{{ link }}</p>
+  <button @click="copy(link)">{{ copied ? '복사됨' : '링크 복사' }}</button>
+  <p v-if="failed" role="alert">복사하지 못했습니다. 글을 직접 선택해 복사하세요.</p>
+</template>
+
+--- Vue useClipboard.js
+import { onScopeDispose, ref } from 'vue';
+
+const COPIED_MS = 2000;
+
+export function useClipboard() {
+  const copied = ref(false);
+  const failed = ref(false);
+  let timer;
+
+  async function copy(text) {
+    clearTimeout(timer);
+    try {
+      await navigator.clipboard.writeText(text);
+      copied.value = true;
+      failed.value = false;
+      timer = setTimeout(() => { copied.value = false; }, COPIED_MS);
+    } catch {
+      copied.value = false;
+      failed.value = true;
+    }
+  }
+
+  onScopeDispose(() => clearTimeout(timer));
+
+  return { copied, failed, copy };
+}
+
+--- React IssueLink.jsx
+import { useClipboard } from './useClipboard';
+
+const link = 'https://pms.example.com/issue/IS-2026-0142';
+
+export default function IssueLink() {
+  const { copied, failed, copy } = useClipboard();
+
+  return (
+    <>
+      <p>{link}</p>
+      <button onClick={() => copy(link)}>{copied ? '복사됨' : '링크 복사'}</button>
+      {failed && <p role="alert">복사하지 못했습니다. 글을 직접 선택해 복사하세요.</p>}
+    </>
+  );
+}
+
+--- React useClipboard.js
+import { useEffect, useRef, useState } from 'react';
+
+const COPIED_MS = 2000;
+
+export function useClipboard() {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const timer = useRef(undefined);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function copy(text) {
+    clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setFailed(false);
+      timer.current = setTimeout(() => setCopied(false), COPIED_MS);
+    } catch {
+      setCopied(false);
+      setFailed(true);
+    }
+  }
+
+  return { copied, failed, copy };
+}

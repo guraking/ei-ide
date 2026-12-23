@@ -1,0 +1,73 @@
+--- Vue KpiCompare.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const kpis = ref([
+  { key: 'amount', title: '납품 금액', unit: '만원', now: 48200, before: 43100, upIsGood: true },
+  { key: 'defect', title: '불량 건수', unit: '건', now: 31, before: 24, upIsGood: false },
+  { key: 'late', title: '납기 지연', unit: '건', now: 5, before: 8, upIsGood: false },
+  { key: 'claim', title: '클레임', unit: '건', now: 2, before: 0, upIsGood: false },
+  { key: 'stop', title: '라인 정지', unit: '회', now: 3, before: 3, upIsGood: false },
+]);
+
+function compare({ now, before, upIsGood }) {
+  if (now === before) return { text: '변동 없음', color: '' };
+  const color = now > before === upIsGood ? 'good' : 'bad';
+  if (before === 0) return { text: '신규', color };
+  const rate = Math.abs((now - before) / before * 100).toFixed(1);
+  return { text: `${now > before ? '▲' : '▼'} ${rate}%`, color };
+}
+const items = computed(() => kpis.value.map(k => ({ ...k, diff: compare(k) })));
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>지표</th><th class="num">전월</th><th class="num">당월</th><th class="num">전월 대비</th></tr></thead>
+    <tbody>
+      <tr v-for="k in items" :key="k.key">
+        <td>{{ k.title }} ({{ k.unit }})</td>
+        <td class="num">{{ k.before.toLocaleString('ko-KR') }}</td>
+        <td class="num"><b>{{ k.now.toLocaleString('ko-KR') }}</b></td>
+        <td class="num diff" :class="k.diff.color">{{ k.diff.text }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React KpiCompare.jsx
+const kpis = [
+  { key: 'amount', title: '납품 금액', unit: '만원', now: 48200, before: 43100, upIsGood: true },
+  { key: 'defect', title: '불량 건수', unit: '건', now: 31, before: 24, upIsGood: false },
+  { key: 'late', title: '납기 지연', unit: '건', now: 5, before: 8, upIsGood: false },
+  { key: 'claim', title: '클레임', unit: '건', now: 2, before: 0, upIsGood: false },
+  { key: 'stop', title: '라인 정지', unit: '회', now: 3, before: 3, upIsGood: false },
+];
+
+function compare({ now, before, upIsGood }) {
+  if (now === before) return { text: '변동 없음', color: '' };
+  const color = now > before === upIsGood ? 'good' : 'bad';
+  if (before === 0) return { text: '신규', color };
+  const rate = Math.abs((now - before) / before * 100).toFixed(1);
+  return { text: `${now > before ? '▲' : '▼'} ${rate}%`, color };
+}
+
+export default function KpiCompare() {
+  return (
+    <table>
+      <thead><tr><th>지표</th><th className="num">전월</th><th className="num">당월</th><th className="num">전월 대비</th></tr></thead>
+      <tbody>
+        {kpis.map(k => {
+          const { text, color } = compare(k);
+          return (
+            <tr key={k.key}>
+              <td>{k.title} ({k.unit})</td>
+              <td className="num">{k.before.toLocaleString('ko-KR')}</td>
+              <td className="num"><b>{k.now.toLocaleString('ko-KR')}</b></td>
+              <td className={`num diff ${color}`}>{text}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}

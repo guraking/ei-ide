@@ -1,0 +1,65 @@
+--- Vue DeptTree.vue
+<script setup>
+import DeptNode from './DeptNode.vue';
+
+const root = {
+  deptCd: 'D100', deptNm: '연구소', children: [
+    { deptCd: 'D110', deptNm: '설계팀', children: [{ deptCd: 'D111', deptNm: '차체설계파트' }, { deptCd: 'D112', deptNm: '의장설계파트' }] },
+    { deptCd: 'D120', deptNm: '검증팀', children: [] },
+  ],
+};
+</script>
+
+<template>
+  <ul><DeptNode :dept="root" /></ul>
+</template>
+
+--- Vue DeptNode.vue
+<script setup>
+import { ref } from 'vue';
+
+defineProps({
+  dept: { type: Object, required: true },
+});
+const open = ref(true);
+</script>
+
+<template>
+  <li>
+    <button v-if="dept.children?.length" :aria-expanded="open" @click="open = !open">{{ open ? '−' : '+' }} {{ dept.deptNm }}</button>
+    <span v-else>{{ dept.deptNm }}</span>
+    <ul v-if="open && dept.children?.length">
+      <DeptNode v-for="child in dept.children" :key="child.deptCd" :dept="child" />
+    </ul>
+  </li>
+</template>
+
+--- React DeptTree.jsx
+import DeptNode from './DeptNode';
+
+const root = {
+  deptCd: 'D100', deptNm: '연구소', children: [
+    { deptCd: 'D110', deptNm: '설계팀', children: [{ deptCd: 'D111', deptNm: '차체설계파트' }, { deptCd: 'D112', deptNm: '의장설계파트' }] },
+    { deptCd: 'D120', deptNm: '검증팀', children: [] },
+  ],
+};
+
+export default function DeptTree() {
+  return <ul><DeptNode dept={root} /></ul>;
+}
+
+--- React DeptNode.jsx
+import { useState } from 'react';
+
+export default function DeptNode({ dept }) {
+  const [open, setOpen] = useState(true);
+  const children = dept.children ?? [];
+
+  if (children.length === 0) return <li><span>{dept.deptNm}</span></li>;
+  return (
+    <li>
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '−' : '+'} {dept.deptNm}</button>
+      {open && <ul>{children.map(child => <DeptNode key={child.deptCd} dept={child} />)}</ul>}
+    </li>
+  );
+}

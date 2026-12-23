@@ -1,0 +1,87 @@
+--- Vue ExcelExport.vue
+<script setup>
+import { ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const message = ref('');
+
+async function messageOf(blob) {
+  try {
+    return JSON.parse(await blob.text()).message ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function download() {
+  message.value = '';
+  try {
+    const { data } = await api.get('/part/excel', { responseType: 'blob' });
+    if (data.type.includes('json')) {
+      message.value = (await messageOf(data)) || '엑셀을 만들지 못했습니다.';
+      return;
+    }
+    const url = URL.createObjectURL(data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '부품 목록.xlsx';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    message.value = '엑셀을 받았습니다.';
+  } catch (e) {
+    const blob = axios.isAxiosError(e) ? e.response?.data : undefined;
+    message.value = blob ? (await messageOf(blob)) || '엑셀을 만들지 못했습니다.' : '서버에 연결하지 못했습니다.';
+  }
+}
+</script>
+
+<template>
+  <button @click="download">엑셀 받기</button>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React ExcelExport.jsx
+import { useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+async function messageOf(blob) {
+  try {
+    return JSON.parse(await blob.text()).message ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export default function ExcelExport() {
+  const [message, setMessage] = useState('');
+
+  async function download() {
+    setMessage('');
+    try {
+      const { data } = await api.get('/part/excel', { responseType: 'blob' });
+      if (data.type.includes('json')) {
+        setMessage((await messageOf(data)) || '엑셀을 만들지 못했습니다.');
+        return;
+      }
+      const url = URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '부품 목록.xlsx';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMessage('엑셀을 받았습니다.');
+    } catch (e) {
+      const blob = axios.isAxiosError(e) ? e.response?.data : undefined;
+      setMessage(blob ? (await messageOf(blob)) || '엑셀을 만들지 못했습니다.' : '서버에 연결하지 못했습니다.');
+    }
+  }
+
+  return (
+    <>
+      <button onClick={download}>엑셀 받기</button>
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

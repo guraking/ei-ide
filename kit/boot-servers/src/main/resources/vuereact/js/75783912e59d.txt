@@ -1,0 +1,113 @@
+--- Vue ColumnPicker.vue
+<script setup>
+import { computed, ref, watch } from 'vue';
+
+const KEY = 'part.hiddenColumns';
+const COLUMNS = [
+  { key: 'partNo', label: '품번' },
+  { key: 'partName', label: '품명' },
+  { key: 'vendor', label: '업체' },
+  { key: 'qty', label: '수량' },
+];
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한빛성형', qty: 850 },
+]);
+function read() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+const hidden = ref(read());
+const shown = computed(() => COLUMNS.filter(c => !hidden.value.includes(c.key)));
+
+watch(hidden, keys => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(keys));
+  } catch { /* 저장이 막혀도 이번 화면에서는 그대로 쓴다 */ }
+});
+const toggle = (key) => { hidden.value = hidden.value.includes(key) ? hidden.value.filter(k => k !== key) : [...hidden.value, key]; };
+</script>
+
+<template>
+  <div class="picker">
+    <label v-for="c in COLUMNS" :key="c.key">
+      <input type="checkbox" :checked="shown.includes(c)" :disabled="shown.length === 1 && shown.includes(c)" @change="toggle(c.key)" /> {{ c.label }}
+    </label>
+  </div>
+  <table>
+    <thead>
+      <tr><th v-for="c in shown" :key="c.key">{{ c.label }}</th></tr>
+    </thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td v-for="c in shown" :key="c.key">{{ row[c.key] }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React ColumnPicker.jsx
+import { useState } from 'react';
+
+const KEY = 'part.hiddenColumns';
+const COLUMNS = [
+  { key: 'partNo', label: '품번' },
+  { key: 'partName', label: '품명' },
+  { key: 'vendor', label: '업체' },
+  { key: 'qty', label: '수량' },
+];
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한빛성형', qty: 850 },
+];
+
+function read() {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function ColumnPicker() {
+  const [rows] = useState(PARTS);
+  const [hidden, setHidden] = useState(read);
+  const shown = COLUMNS.filter(c => !hidden.includes(c.key));
+
+  function toggle(key) {
+    const next = hidden.includes(key) ? hidden.filter(k => k !== key) : [...hidden, key];
+    setHidden(next);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next));
+    } catch { /* 저장이 막혀도 이번 화면에서는 그대로 쓴다 */ }
+  }
+
+  return (
+    <>
+      <div className="picker">
+        {COLUMNS.map(c => (
+          <label key={c.key}>
+            <input type="checkbox" checked={shown.includes(c)} disabled={shown.length === 1 && shown.includes(c)}
+              onChange={() => toggle(c.key)} /> {c.label}
+          </label>
+        ))}
+      </div>
+      <table>
+        <thead>
+          <tr>{shown.map(c => <th key={c.key}>{c.label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.partNo}>{shown.map(c => <td key={c.key}>{row[c.key]}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

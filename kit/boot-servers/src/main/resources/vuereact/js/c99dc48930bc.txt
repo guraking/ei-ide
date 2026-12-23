@@ -1,0 +1,53 @@
+--- Vue IssueEllipsis.vue
+<script setup>
+const rows = [
+  { issueNo: 'IS-2026-0142', title: '프런트 범퍼 브래킷 용접부 간섭으로 조립 라인 정지, 지그 수정 전까지 임시 대체 부품 사용' },
+  { issueNo: 'IS-2026-0143', title: '도장 색상 차이' },
+  { issueNo: 'IS-2026-0144', title: '라디에이터 서포트 볼트 구멍 위치가 도면과 1.2mm 달라 재작업 필요' },
+];
+
+function showWhenCut(e) {
+  const cell = e.currentTarget;
+  cell.title = cell.scrollWidth > cell.clientWidth ? cell.innerText : '';
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th class="no">이슈 번호</th><th>제목</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.issueNo">
+        <td>{{ r.issueNo }}</td>
+        <td class="cut" @mouseenter="showWhenCut">{{ r.title }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React IssueEllipsis.jsx
+const rows = [
+  { issueNo: 'IS-2026-0142', title: '프런트 범퍼 브래킷 용접부 간섭으로 조립 라인 정지, 지그 수정 전까지 임시 대체 부품 사용' },
+  { issueNo: 'IS-2026-0143', title: '도장 색상 차이' },
+  { issueNo: 'IS-2026-0144', title: '라디에이터 서포트 볼트 구멍 위치가 도면과 1.2mm 달라 재작업 필요' },
+];
+
+function showWhenCut(e) {
+  const cell = e.currentTarget;
+  cell.title = cell.scrollWidth > cell.clientWidth ? cell.innerText : '';
+}
+
+export default function IssueEllipsis() {
+  return (
+    <table>
+      <thead><tr><th className="no">이슈 번호</th><th>제목</th></tr></thead>
+      <tbody>
+        {rows.map(r => (
+          <tr key={r.issueNo}>
+            <td>{r.issueNo}</td>
+            <td className="cut" onMouseEnter={showWhenCut}>{r.title}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

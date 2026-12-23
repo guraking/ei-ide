@@ -1,0 +1,117 @@
+--- Vue UploadResult.vue
+<script setup>
+import { computed, ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const rows = ref([]);
+const errorOnly = ref(false);
+const uploading = ref(false);
+const message = ref('');
+const errorRows = computed(() => rows.value.filter(r => r.error));
+const shown = computed(() => (errorOnly.value ? errorRows.value : rows.value));
+
+async function onFile(e) {
+  const input = e.target;
+  const file = input.files?.[0];
+  if (!file) return;
+  const body = new FormData();
+  body.append('file', file);
+  input.value = '';
+  uploading.value = true;
+  rows.value = [];
+  message.value = '';
+  try {
+    rows.value = (await api.post('/part/upload', body)).data;
+    errorOnly.value = errorRows.value.length > 0;
+  } catch (err) {
+    const text = axios.isAxiosError(err) ? err.response?.data?.message : '';
+    message.value = text || '업로드하지 못했습니다.';
+  } finally {
+    uploading.value = false;
+  }
+}
+</script>
+
+<template>
+  <label>부품 엑셀 <input type="file" accept=".xlsx" :disabled="uploading" @change="onFile" /></label>
+  <p v-if="uploading">처리 중…</p>
+  <p v-if="message" role="alert">{{ message }}</p>
+  <template v-if="rows.length">
+    <p>
+      정상 {{ rows.length - errorRows.length }}건, 에러 {{ errorRows.length }}건
+      <label><input v-model="errorOnly" type="checkbox" /> 에러 줄만 보기</label>
+    </p>
+    <table>
+      <thead><tr><th>엑셀 줄</th><th>품번</th><th>결과</th></tr></thead>
+      <tbody>
+        <tr v-for="r in shown" :key="r.line" :class="{ bad: r.error }">
+          <td>{{ r.line }}</td><td>{{ r.partNo || '-' }}</td><td>{{ r.error ?? '정상' }}</td>
+        </tr>
+        <tr v-if="!shown.length"><td colspan="3">에러 줄이 없습니다.</td></tr>
+      </tbody>
+    </table>
+  </template>
+</template>
+
+--- React UploadResult.jsx
+import { useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function UploadResult() {
+  const [rows, setRows] = useState([]);
+  const [errorOnly, setErrorOnly] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState('');
+  const errorRows = rows.filter(r => r.error);
+  const shown = errorOnly ? errorRows : rows;
+
+  async function onFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append('file', file);
+    e.target.value = '';
+    setUploading(true);
+    setRows([]);
+    setMessage('');
+    try {
+      const { data } = await api.post('/part/upload', body);
+      setRows(data);
+      setErrorOnly(data.some(r => r.error));
+    } catch (err) {
+      const text = axios.isAxiosError(err) ? err.response?.data?.message : '';
+      setMessage(text || '업로드하지 못했습니다.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <>
+      <label>부품 엑셀 <input type="file" accept=".xlsx" disabled={uploading} onChange={onFile} /></label>
+      {uploading && <p>처리 중…</p>}
+      {message && <p role="alert">{message}</p>}
+      {rows.length > 0 && (
+        <>
+          <p>
+            정상 {rows.length - errorRows.length}건, 에러 {errorRows.length}건{' '}
+            <label><input type="checkbox" checked={errorOnly} onChange={e => setErrorOnly(e.target.checked)} /> 에러 줄만 보기</label>
+          </p>
+          <table>
+            <thead><tr><th>엑셀 줄</th><th>품번</th><th>결과</th></tr></thead>
+            <tbody>
+              {shown.map(r => (
+                <tr key={r.line} className={r.error ? 'bad' : ''}>
+                  <td>{r.line}</td><td>{r.partNo || '-'}</td><td>{r.error ?? '정상'}</td>
+                </tr>
+              ))}
+              {shown.length === 0 && <tr><td colSpan={3}>에러 줄이 없습니다.</td></tr>}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
+  );
+}

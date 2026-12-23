@@ -1,0 +1,42 @@
+--- Vue ReadMark.vue
+<script setup>
+import { ref } from 'vue';
+
+const logs = ref([]);
+
+function markRead() {
+  logs.value.push('읽음 처리: IS-2026-0142');
+}
+</script>
+
+<template>
+  <details @click.once="markRead">
+    <summary>IS-2026-0142 홀 위치 불일치</summary>
+    <p>도면과 실물의 홀 위치가 2mm 다릅니다.</p>
+  </details>
+  <p>기록 {{ logs.length }}건 {{ logs.join(', ') }}</p>
+</template>
+
+--- React ReadMark.jsx
+import { useRef, useState } from 'react';
+
+export default function ReadMark() {
+  const [logs, setLogs] = useState([]);
+  const marked = useRef(false);
+
+  function markRead() {
+    if (marked.current) return;
+    marked.current = true;
+    setLogs(prev => [...prev, '읽음 처리: IS-2026-0142']);
+  }
+
+  return (
+    <>
+      <details onClick={markRead}>
+        <summary>IS-2026-0142 홀 위치 불일치</summary>
+        <p>도면과 실물의 홀 위치가 2mm 다릅니다.</p>
+      </details>
+      <p>기록 {logs.length}건 {logs.join(', ')}</p>
+    </>
+  );
+}

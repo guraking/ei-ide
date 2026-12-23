@@ -1,0 +1,47 @@
+--- Vue PartEdit.vue
+<script setup>
+import { ref } from 'vue';
+
+const saved = { partName: '프런트 범퍼 브래킷', qty: 120, useYn: true };
+const form = ref({ ...saved });
+const changed = ref(new Set());
+
+function setField(field, value) {
+  form.value = { ...form.value, [field]: value };
+  if (value === saved[field]) changed.value.delete(field);
+  else changed.value.add(field);
+}
+</script>
+
+<template>
+  <button @click="setField('partName', '리어 범퍼 브래킷')">품명 변경</button>
+  <button @click="setField('qty', form.qty + 10)">수량 +10</button>
+  <button @click="setField('useYn', !form.useYn)">사용 여부 전환</button>
+  <p>{{ form.partName }} · {{ form.qty }}개 · {{ form.useYn ? '사용' : '중지' }}</p>
+  <p>바뀐 필드: {{ [...changed].join(', ') || '없음' }}</p>
+</template>
+
+--- React PartEdit.jsx
+import { useState } from 'react';
+
+const saved = { partName: '프런트 범퍼 브래킷', qty: 120, useYn: true };
+const FIELDS = ['partName', 'qty', 'useYn'];
+
+export default function PartEdit() {
+  const [form, setForm] = useState(saved);
+  const changed = FIELDS.filter(field => form[field] !== saved[field]);
+
+  function setField(field, value) {
+    setForm(prev => ({ ...prev, [field]: value }));
+  }
+
+  return (
+    <>
+      <button onClick={() => setField('partName', '리어 범퍼 브래킷')}>품명 변경</button>
+      <button onClick={() => setField('qty', form.qty + 10)}>수량 +10</button>
+      <button onClick={() => setField('useYn', !form.useYn)}>사용 여부 전환</button>
+      <p>{form.partName} · {form.qty}개 · {form.useYn ? '사용' : '중지'}</p>
+      <p>바뀐 필드: {changed.join(', ') || '없음'}</p>
+    </>
+  );
+}

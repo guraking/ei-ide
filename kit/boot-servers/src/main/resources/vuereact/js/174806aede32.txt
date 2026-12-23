@@ -1,0 +1,47 @@
+--- Vue FieldGuide.vue
+<script setup>
+import { ref } from 'vue';
+
+const EMPTY = '입력 필드에 마우스를 올리거나 포커스를 두세요.';
+const guide = ref(EMPTY);
+
+function guideEvents(text) {
+  const show = () => { guide.value = text; };
+  const hide = () => { guide.value = EMPTY; };
+  return { focus: show, blur: hide, mouseenter: show, mouseleave: hide };
+}
+
+const partNoEvents = guideEvents('품번은 52910-P2000 형식으로 입력합니다.');
+const qtyEvents = guideEvents('수량은 박스 단위로 입력합니다.');
+</script>
+
+<template>
+  <input v-on="partNoEvents" placeholder="품번" />
+  <input v-on="qtyEvents" placeholder="수량" />
+  <button v-on:click="guide = '저장했습니다.'">저장</button>
+  <p>{{ guide }}</p>
+</template>
+
+--- React FieldGuide.jsx
+import { useState } from 'react';
+
+const EMPTY = '입력 필드에 마우스를 올리거나 포커스를 두세요.';
+
+export default function FieldGuide() {
+  const [guide, setGuide] = useState(EMPTY);
+
+  function guideEvents(text) {
+    const show = () => setGuide(text);
+    const hide = () => setGuide(EMPTY);
+    return { onFocus: show, onBlur: hide, onMouseEnter: show, onMouseLeave: hide };
+  }
+
+  return (
+    <>
+      <input {...guideEvents('품번은 52910-P2000 형식으로 입력합니다.')} placeholder="품번" />
+      <input {...guideEvents('수량은 박스 단위로 입력합니다.')} placeholder="수량" />
+      <button onClick={() => setGuide('저장했습니다.')}>저장</button>
+      <p>{guide}</p>
+    </>
+  );
+}

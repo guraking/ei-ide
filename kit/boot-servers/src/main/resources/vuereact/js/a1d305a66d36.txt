@@ -1,0 +1,31 @@
+--- Vue ProgressBar.vue
+<script setup>
+import { ref } from 'vue';
+
+const rate = ref(40);
+</script>
+
+<template>
+  <div class="track">
+    <div class="bar" :style="{ width: `${rate}%`, backgroundColor: rate === 100 ? '#16a34a' : '#2563eb' }" />
+  </div>
+  <p>진행률 {{ rate }}%</p>
+  <button @click="rate = Math.min(100, rate + 30)">30% 진행</button>
+</template>
+
+--- React ProgressBar.jsx
+import { useState } from 'react';
+
+export default function ProgressBar() {
+  const [rate, setRate] = useState(40);
+
+  return (
+    <>
+      <div className="track">
+        <div className="bar" style={{ width: `${rate}%`, backgroundColor: rate === 100 ? '#16a34a' : '#2563eb' }} />
+      </div>
+      <p>진행률 {rate}%</p>
+      <button onClick={() => setRate(Math.min(100, rate + 30))}>30% 진행</button>
+    </>
+  );
+}

@@ -1,0 +1,86 @@
+--- Vue BulkCheck.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+
+const CHUNK = 1000;
+const PART_NO = /^\d{5}-[A-Z]\d{4}$/;
+const rows = Array.from({ length: 100_000 }, (_, i) => ({ line: i + 1, partNo: i % 9000 === 8999 ? '52910P2000' : '52910-P2000' }));
+
+const state = ref('ready');
+const done = ref(0);
+const wrong = ref([]);
+let controller;
+
+async function start() {
+  const { signal } = controller = new AbortController();
+  state.value = 'running';
+  const found = [];
+  for (let from = 0; from < rows.length; from += CHUNK) {
+    for (const r of rows.slice(from, from + CHUNK)) if (!PART_NO.test(r.partNo)) found.push(r.line);
+    done.value = Math.min(from + CHUNK, rows.length);
+    await new Promise(next => setTimeout(next));
+    if (signal.aborted) return;
+  }
+  wrong.value = found;
+  state.value = 'done';
+}
+function cancel() {
+  controller?.abort();
+  state.value = 'canceled';
+}
+onUnmounted(() => controller?.abort());
+</script>
+
+<template>
+  <button :disabled="state === 'running'" @click="start">검사 시작</button>
+  <button :disabled="state !== 'running'" @click="cancel">취소</button>
+  <progress :value="done" :max="rows.length" aria-label="진행률"></progress>
+  <p>{{ done.toLocaleString('ko-KR') }} / {{ rows.length.toLocaleString('ko-KR') }}줄</p>
+  <p v-if="state === 'canceled'">검사를 취소했습니다.</p>
+  <p v-if="state === 'done'">품번 형식이 틀린 줄 {{ wrong.length }}개: {{ wrong.slice(0, 3).join(', ') }}{{ wrong.length > 3 ? ' …' : '' }}</p>
+</template>
+
+--- React BulkCheck.jsx
+import { useEffect, useRef, useState } from 'react';
+
+const CHUNK = 1000;
+const PART_NO = /^\d{5}-[A-Z]\d{4}$/;
+const rows = Array.from({ length: 100_000 }, (_, i) => ({ line: i + 1, partNo: i % 9000 === 8999 ? '52910P2000' : '52910-P2000' }));
+
+export default function BulkCheck() {
+  const [state, setState] = useState('ready');
+  const [done, setDone] = useState(0);
+  const [wrong, setWrong] = useState([]);
+  const controller = useRef(null);
+
+  useEffect(() => () => controller.current?.abort(), []);
+
+  async function start() {
+    const { signal } = controller.current = new AbortController();
+    setState('running');
+    const found = [];
+    for (let from = 0; from < rows.length; from += CHUNK) {
+      for (const r of rows.slice(from, from + CHUNK)) if (!PART_NO.test(r.partNo)) found.push(r.line);
+      setDone(Math.min(from + CHUNK, rows.length));
+      await new Promise(next => setTimeout(next));
+      if (signal.aborted) return;
+    }
+    setWrong(found);
+    setState('done');
+  }
+  function cancel() {
+    controller.current?.abort();
+    setState('canceled');
+  }
+
+  return (
+    <>
+      <button disabled={state === 'running'} onClick={start}>검사 시작</button>
+      <button disabled={state !== 'running'} onClick={cancel}>취소</button>
+      <progress value={done} max={rows.length} aria-label="진행률" />
+      <p>{done.toLocaleString('ko-KR')} / {rows.length.toLocaleString('ko-KR')}줄</p>
+      {state === 'canceled' && <p>검사를 취소했습니다.</p>}
+      {state === 'done' && <p>품번 형식이 틀린 줄 {wrong.length}개: {wrong.slice(0, 3).join(', ')}{wrong.length > 3 ? ' …' : ''}</p>}
+    </>
+  );
+}

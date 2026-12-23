@@ -1,0 +1,41 @@
+--- Vue PartCombo.vue
+<script setup>
+import { ref } from 'vue';
+
+const parts = [
+  { partNo: '52910-P2000', vendor: '가온정밀', unitPrice: 1180 },
+  { partNo: '86511-N9000', vendor: '한울테크', unitPrice: 48200 },
+];
+const part = ref(null);
+</script>
+
+<template>
+  <select v-model="part" aria-label="부품">
+    <option :value="null">선택하세요</option>
+    <option v-for="p in parts" :key="p.partNo" :value="p">{{ p.partNo }}</option>
+  </select>
+  <p>업체 {{ part?.vendor ?? '-' }}, 단가 {{ part?.unitPrice.toLocaleString('ko-KR') ?? '-' }}</p>
+</template>
+
+--- React PartCombo.jsx
+import { useState } from 'react';
+
+const parts = [
+  { partNo: '52910-P2000', vendor: '가온정밀', unitPrice: 1180 },
+  { partNo: '86511-N9000', vendor: '한울테크', unitPrice: 48200 },
+];
+
+export default function PartCombo() {
+  const [partNo, setPartNo] = useState('');
+  const part = parts.find(p => p.partNo === partNo);
+
+  return (
+    <>
+      <select value={partNo} onChange={e => setPartNo(e.target.value)} aria-label="부품">
+        <option value="">선택하세요</option>
+        {parts.map(p => <option key={p.partNo} value={p.partNo}>{p.partNo}</option>)}
+      </select>
+      <p>업체 {part?.vendor ?? '-'}, 단가 {part?.unitPrice.toLocaleString('ko-KR') ?? '-'}</p>
+    </>
+  );
+}

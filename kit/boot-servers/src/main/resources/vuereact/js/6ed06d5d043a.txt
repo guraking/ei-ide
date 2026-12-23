@@ -1,0 +1,116 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import http from './http';
+
+const FILE_SERVER = 'http://files.example.com/api/ping';
+const message = ref(new URLSearchParams(window.location.search).has('expired') ? '로그인이 끝났습니다. 다시 로그인하세요.' : '');
+
+async function run(work, done) {
+  try {
+    await work();
+    message.value = done;
+  } catch {
+    message.value = '요청하지 못했습니다.';
+  }
+}
+
+async function login() {
+  const { data } = await http.post('/auth/login', { empNo: 'E1001', password: 'right' });
+  sessionStorage.setItem('token', data.token);
+}
+const callExpired = () => Promise.all([http.get('/expired'), http.get('/expired')]);
+</script>
+
+<template>
+  <button @click="run(login, '로그인했습니다.')">로그인</button>
+  <button @click="run(() => http.get('/part/list'), '부품을 조회했습니다.')">부품 조회</button>
+  <button @click="run(() => http.get(FILE_SERVER), '파일 서버에 연결했습니다.')">파일 서버 확인</button>
+  <button @click="run(callExpired, '')">만료된 요청 두 개</button>
+  <p>{{ message || '버튼을 누르세요.' }}</p>
+</template>
+
+--- Vue http.js
+import axios from 'axios';
+import api from '@/api';
+
+const LOGIN_URL = '/auth/login';
+const needsToken = (url = '') => url !== LOGIN_URL && !/^(https?:)?\/\//i.test(url);
+let leaving = false;
+
+api.interceptors.request.use(config => {
+  const token = sessionStorage.getItem('token');
+  if (token && needsToken(config.url)) config.headers.set('Authorization', `Bearer ${token}`);
+  return config;
+});
+
+api.interceptors.response.use(null, (error) => {
+  if (axios.isAxiosError(error) && error.response?.status === 401 && needsToken(error.config?.url) && !leaving) {
+    leaving = true;
+    sessionStorage.removeItem('token');
+    window.location.replace('/login?expired=1');
+  }
+  return Promise.reject(error);
+});
+
+export default api;
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import http from './http';
+
+const FILE_SERVER = 'http://files.example.com/api/ping';
+
+async function login() {
+  const { data } = await http.post('/auth/login', { empNo: 'E1001', password: 'right' });
+  sessionStorage.setItem('token', data.token);
+}
+const callExpired = () => Promise.all([http.get('/expired'), http.get('/expired')]);
+
+export default function PartPage() {
+  const [message, setMessage] = useState(() => (new URLSearchParams(window.location.search).has('expired') ? '로그인이 끝났습니다. 다시 로그인하세요.' : ''));
+
+  async function run(work, done) {
+    try {
+      await work();
+      setMessage(done);
+    } catch {
+      setMessage('요청하지 못했습니다.');
+    }
+  }
+
+  return (
+    <>
+      <button onClick={() => run(login, '로그인했습니다.')}>로그인</button>
+      <button onClick={() => run(() => http.get('/part/list'), '부품을 조회했습니다.')}>부품 조회</button>
+      <button onClick={() => run(() => http.get(FILE_SERVER), '파일 서버에 연결했습니다.')}>파일 서버 확인</button>
+      <button onClick={() => run(callExpired, '')}>만료된 요청 두 개</button>
+      <p>{message || '버튼을 누르세요.'}</p>
+    </>
+  );
+}
+
+--- React http.js
+import axios from 'axios';
+import api from '@/api';
+
+const LOGIN_URL = '/auth/login';
+const needsToken = (url = '') => url !== LOGIN_URL && !/^(https?:)?\/\//i.test(url);
+let leaving = false;
+
+api.interceptors.request.use(config => {
+  const token = sessionStorage.getItem('token');
+  if (token && needsToken(config.url)) config.headers.set('Authorization', `Bearer ${token}`);
+  return config;
+});
+
+api.interceptors.response.use(null, (error) => {
+  if (axios.isAxiosError(error) && error.response?.status === 401 && needsToken(error.config?.url) && !leaving) {
+    leaving = true;
+    sessionStorage.removeItem('token');
+    window.location.replace('/login?expired=1');
+  }
+  return Promise.reject(error);
+});
+
+export default api;

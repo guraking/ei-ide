@@ -1,0 +1,21 @@
+--- Vue MailTemplateGuide.vue
+<script setup>
+const userName = '김민수';
+</script>
+
+<template>
+  <p>쓸 수 있는 변수: <code v-pre>{{ userName }}, {{ issueNo }}</code></p>
+  <p>미리보기: {{ userName }} 님, IS-2026-0142 가 배정되었습니다.</p>
+</template>
+
+--- React MailTemplateGuide.jsx
+const userName = '김민수';
+
+export default function MailTemplateGuide() {
+  return (
+    <>
+      <p>쓸 수 있는 변수: <code>{'{{ userName }}, {{ issueNo }}'}</code></p>
+      <p>미리보기: {userName} 님, IS-2026-0142 가 배정되었습니다.</p>
+    </>
+  );
+}

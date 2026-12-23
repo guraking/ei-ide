@@ -1,0 +1,27 @@
+--- Vue AgreeCheck.vue
+<script setup>
+import { ref } from 'vue';
+
+const agreed = ref(false);
+</script>
+
+<template>
+  <label><input v-model="agreed" type="checkbox" /> 도면을 확인했습니다</label>
+  <p>{{ agreed ? '상신할 수 있습니다.' : '확인란을 체크하세요.' }}</p>
+  <button :disabled="!agreed">상신</button>
+</template>
+
+--- React AgreeCheck.jsx
+import { useState } from 'react';
+
+export default function AgreeCheck() {
+  const [agreed, setAgreed] = useState(false);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} /> 도면을 확인했습니다</label>
+      <p>{agreed ? '상신할 수 있습니다.' : '확인란을 체크하세요.'}</p>
+      <button disabled={!agreed}>상신</button>
+    </>
+  );
+}

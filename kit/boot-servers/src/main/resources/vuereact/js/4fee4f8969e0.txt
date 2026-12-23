@@ -1,0 +1,35 @@
+--- Vue PartApprove.vue
+<script setup>
+import { ref } from 'vue';
+
+const part = ref({ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', status: 'DRAFT' });
+
+function approve() {
+  part.value.status = 'APPROVED';
+}
+</script>
+
+<template>
+  <p>{{ part.partNo }} {{ part.partName }}</p>
+  <p>상태 {{ part.status === 'APPROVED' ? '승인' : '작성 중' }}</p>
+  <button :disabled="part.status === 'APPROVED'" @click="approve">승인</button>
+</template>
+
+--- React PartApprove.jsx
+import { useState } from 'react';
+
+export default function PartApprove() {
+  const [part, setPart] = useState({ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', status: 'DRAFT' });
+
+  function approve() {
+    setPart(prev => ({ ...prev, status: 'APPROVED' }));
+  }
+
+  return (
+    <>
+      <p>{part.partNo} {part.partName}</p>
+      <p>상태 {part.status === 'APPROVED' ? '승인' : '작성 중'}</p>
+      <button disabled={part.status === 'APPROVED'} onClick={approve}>승인</button>
+    </>
+  );
+}

@@ -1,0 +1,46 @@
+--- Vue ProcessCheck.vue
+<script setup>
+import { ref } from 'vue';
+
+const processes = ref([
+  { name: '프레스', done: 4, total: 4 },
+  { name: '용접', done: 2, total: 4 },
+  { name: '도장', done: 0, total: 4 },
+]);
+</script>
+
+<template>
+  <div v-for="p in processes" :key="p.name">
+    <label><input type="checkbox" disabled :checked="p.done === p.total" :indeterminate.prop="p.done > 0 && p.done < p.total" /> {{ p.name }}</label>
+    {{ p.done }}/{{ p.total }}
+    <button :disabled="p.done === p.total" :aria-label="`${p.name} 1건 완료`" @click="p.done++">+1</button>
+  </div>
+</template>
+
+--- React ProcessCheck.jsx
+import { useState } from 'react';
+
+export default function ProcessCheck() {
+  const [processes, setProcesses] = useState([
+    { name: '프레스', done: 4, total: 4 },
+    { name: '용접', done: 2, total: 4 },
+    { name: '도장', done: 0, total: 4 },
+  ]);
+
+  const add = (name) => setProcesses(processes.map(p => (p.name === name ? { ...p, done: p.done + 1 } : p)));
+
+  return processes.map(p => (
+    <div key={p.name}>
+      <label>
+        <input
+          type="checkbox"
+          disabled
+          checked={p.done === p.total}
+          ref={el => { if (el) el.indeterminate = p.done > 0 && p.done < p.total; }}
+        /> {p.name}
+      </label>
+      {' '}{p.done}/{p.total}{' '}
+      <button disabled={p.done === p.total} aria-label={`${p.name} 1건 완료`} onClick={() => add(p.name)}>+1</button>
+    </div>
+  ));
+}

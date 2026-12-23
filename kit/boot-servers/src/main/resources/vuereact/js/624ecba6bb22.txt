@@ -1,0 +1,88 @@
+--- Vue RecentChanges.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const TICK = 30_000;
+const format = new Intl.RelativeTimeFormat('ko', { numeric: 'always' });
+const now = ref(Date.now());
+const rows = ref([
+  { id: 1, userName: '김민수', text: '52910-P2000 단가 변경', at: '2026-12-23T09:56:30+09:00' },
+  { id: 2, userName: '이서연', text: '86511-N9000 도면 첨부', at: '2026-12-23T07:30:00+09:00' },
+  { id: 3, userName: '박지훈', text: 'IS-2026-0142 이슈 등록', at: '2026-12-20T09:00:00+09:00' },
+  { id: 4, userName: '김민수', text: '86590-N9000 신규 등록', at: '2026-11-30T14:20:00+09:00' },
+]);
+
+function ago(at) {
+  const minutes = Math.floor((now.value - Date.parse(at)) / 60_000);
+  if (minutes < 1) return '방금 전';
+  if (minutes < 60) return format.format(-minutes, 'minute');
+  if (minutes < 60 * 24) return format.format(-Math.floor(minutes / 60), 'hour');
+  if (minutes < 60 * 24 * 7) return format.format(-Math.floor(minutes / 60 / 24), 'day');
+  return new Date(at).toLocaleDateString('sv-SE');
+}
+
+function add() {
+  now.value = Date.now();
+  rows.value.unshift({ id: rows.value.length + 1, userName: '이서연', text: '52910-P2000 승인', at: new Date().toISOString() });
+}
+
+let timer;
+onMounted(() => { timer = window.setInterval(() => { now.value = Date.now(); }, TICK); });
+onUnmounted(() => clearInterval(timer));
+</script>
+
+<template>
+  <button @click="add">승인 이력 추가</button>
+  <ul>
+    <li v-for="r in rows" :key="r.id">
+      {{ r.userName }} · {{ r.text }} <time :datetime="r.at" :title="new Date(r.at).toLocaleString('ko-KR')">{{ ago(r.at) }}</time>
+    </li>
+  </ul>
+</template>
+
+--- React RecentChanges.jsx
+import { useEffect, useState } from 'react';
+
+const TICK = 30_000;
+const format = new Intl.RelativeTimeFormat('ko', { numeric: 'always' });
+const INITIAL = [
+  { id: 1, userName: '김민수', text: '52910-P2000 단가 변경', at: '2026-12-23T09:56:30+09:00' },
+  { id: 2, userName: '이서연', text: '86511-N9000 도면 첨부', at: '2026-12-23T07:30:00+09:00' },
+  { id: 3, userName: '박지훈', text: 'IS-2026-0142 이슈 등록', at: '2026-12-20T09:00:00+09:00' },
+  { id: 4, userName: '김민수', text: '86590-N9000 신규 등록', at: '2026-11-30T14:20:00+09:00' },
+];
+
+function ago(at, now) {
+  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
+  if (minutes < 1) return '방금 전';
+  if (minutes < 60) return format.format(-minutes, 'minute');
+  if (minutes < 60 * 24) return format.format(-Math.floor(minutes / 60), 'hour');
+  if (minutes < 60 * 24 * 7) return format.format(-Math.floor(minutes / 60 / 24), 'day');
+  return new Date(at).toLocaleDateString('sv-SE');
+}
+
+export default function RecentChanges() {
+  const [now, setNow] = useState(() => Date.now());
+  const [rows, setRows] = useState(INITIAL);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), TICK);
+    return () => clearInterval(timer);
+  }, []);
+
+  function add() {
+    setNow(Date.now());
+    setRows([{ id: rows.length + 1, userName: '이서연', text: '52910-P2000 승인', at: new Date().toISOString() }, ...rows]);
+  }
+
+  return (
+    <>
+      <button onClick={add}>승인 이력 추가</button>
+      <ul>
+        {rows.map(r => (
+          <li key={r.id}>{r.userName} · {r.text} <time dateTime={r.at} title={new Date(r.at).toLocaleString('ko-KR')}>{ago(r.at, now)}</time></li>
+        ))}
+      </ul>
+    </>
+  );
+}

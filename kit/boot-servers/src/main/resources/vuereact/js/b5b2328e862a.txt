@@ -1,0 +1,91 @@
+--- Vue LinkedCombo.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const carType = ref('');
+const projectCd = ref('');
+const projects = ref([]);
+const error = ref('');
+
+watch(carType, async type => {
+  projectCd.value = '';
+  projects.value = [];
+  error.value = '';
+  if (!type) return;
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  try {
+    projects.value = (await api.get('/project/list', { params: { carType: type }, signal: controller.signal })).data;
+  } catch {
+    if (!controller.signal.aborted) error.value = '프로젝트를 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <p>
+    <label for="carType">차종</label>
+    <select id="carType" v-model="carType">
+      <option value="">선택하세요</option>
+      <option value="NX4">NX4</option>
+      <option value="CN7">CN7</option>
+    </select>
+    <label for="project">프로젝트</label>
+    <select id="project" v-model="projectCd" :disabled="!projects.length">
+      <option value="">선택하세요</option>
+      <option v-for="p in projects" :key="p.cd" :value="p.cd">{{ p.cdNm }}</option>
+    </select>
+  </p>
+  <p v-if="error">{{ error }}</p>
+  <p>고른 값: {{ carType || '-' }} / {{ projectCd || '-' }}</p>
+</template>
+
+--- React LinkedCombo.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function LinkedCombo() {
+  const [carType, setCarType] = useState('');
+  const [projectCd, setProjectCd] = useState('');
+  const [loaded, setLoaded] = useState({ carType: '', list: [] });
+  const [error, setError] = useState('');
+  const projects = loaded.carType === carType ? loaded.list : [];
+
+  useEffect(() => {
+    if (!carType) return;
+    const controller = new AbortController();
+    api.get('/project/list', { params: { carType }, signal: controller.signal })
+      .then(({ data }) => setLoaded({ carType, list: data }))
+      .catch(() => {
+        if (!controller.signal.aborted) setError('프로젝트를 조회하지 못했습니다.');
+      });
+    return () => controller.abort();
+  }, [carType]);
+
+  function changeCarType(type) {
+    setCarType(type);
+    setProjectCd('');
+    setError('');
+  }
+
+  return (
+    <>
+      <p>
+        <label htmlFor="carType">차종</label>
+        <select id="carType" value={carType} onChange={e => changeCarType(e.target.value)}>
+          <option value="">선택하세요</option>
+          <option value="NX4">NX4</option>
+          <option value="CN7">CN7</option>
+        </select>
+        <label htmlFor="project">프로젝트</label>
+        <select id="project" value={projectCd} disabled={!projects.length} onChange={e => setProjectCd(e.target.value)}>
+          <option value="">선택하세요</option>
+          {projects.map(p => <option key={p.cd} value={p.cd}>{p.cdNm}</option>)}
+        </select>
+      </p>
+      {error && <p>{error}</p>}
+      <p>고른 값: {carType || '-'} / {projectCd || '-'}</p>
+    </>
+  );
+}

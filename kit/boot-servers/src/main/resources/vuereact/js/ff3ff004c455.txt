@@ -1,0 +1,73 @@
+--- Vue PartByCarType.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const carType = ref('NX4');
+const rows = ref([]);
+const error = ref('');
+
+watch(carType, async value => {
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  try {
+    const res = await api.get('/part/list', { params: { carType: value }, signal: controller.signal });
+    rows.value = res.data;
+    error.value = '';
+  } catch {
+    if (!controller.signal.aborted) error.value = '조회하지 못했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <label for="carType">차종</label>
+  <select id="carType" v-model="carType">
+    <option>NX4</option>
+    <option>CN7</option>
+    <option>MX5</option>
+  </select>
+  <p v-if="error" class="error">{{ error }}</p>
+  <ul v-else>
+    <li v-for="row in rows" :key="row.partNo">{{ row.partNo }} {{ row.partName }}</li>
+  </ul>
+</template>
+
+--- React PartByCarType.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function PartByCarType() {
+  const [carType, setCarType] = useState('NX4');
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/part/list', { params: { carType }, signal: controller.signal })
+      .then(res => {
+        setRows(res.data);
+        setError('');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError('조회하지 못했습니다.');
+      });
+    return () => controller.abort();
+  }, [carType]);
+
+  return (
+    <>
+      <label htmlFor="carType">차종</label>
+      <select id="carType" value={carType} onChange={e => setCarType(e.target.value)}>
+        <option>NX4</option>
+        <option>CN7</option>
+        <option>MX5</option>
+      </select>
+      {error ? <p className="error">{error}</p> : (
+        <ul>
+          {rows.map(row => <li key={row.partNo}>{row.partNo} {row.partName}</li>)}
+        </ul>
+      )}
+    </>
+  );
+}

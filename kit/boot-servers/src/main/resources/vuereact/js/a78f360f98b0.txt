@@ -1,0 +1,77 @@
+--- Vue PartTabs.vue
+<script setup>
+import { ref } from 'vue';
+import InfoTab from './InfoTab.vue';
+import MemoTab from './MemoTab.vue';
+
+const TABS = { info: InfoTab, memo: MemoTab };
+const tab = ref('info');
+</script>
+
+<template>
+  <button :class="{ on: tab === 'info' }" @click="tab = 'info'">기본 정보</button>
+  <button :class="{ on: tab === 'memo' }" @click="tab = 'memo'">메모</button>
+  <div>
+    <KeepAlive><component :is="TABS[tab]" /></KeepAlive>
+  </div>
+</template>
+
+--- Vue InfoTab.vue
+<script setup>
+import { ref } from 'vue';
+
+const partName = ref('프런트 범퍼 브래킷');
+</script>
+
+<template>
+  <label>품명 <input v-model="partName"></label>
+</template>
+
+--- Vue MemoTab.vue
+<script setup>
+import { ref } from 'vue';
+
+const memo = ref('');
+</script>
+
+<template>
+  <input v-model="memo" placeholder="메모 입력">
+</template>
+
+--- React PartTabs.jsx
+import { Activity, useState } from 'react';
+import InfoTab from './InfoTab';
+import MemoTab from './MemoTab';
+
+export default function PartTabs() {
+  const [tab, setTab] = useState('info');
+
+  return (
+    <>
+      <button className={tab === 'info' ? 'on' : ''} onClick={() => setTab('info')}>기본 정보</button>
+      <button className={tab === 'memo' ? 'on' : ''} onClick={() => setTab('memo')}>메모</button>
+      <div>
+        <Activity mode={tab === 'info' ? 'visible' : 'hidden'}><InfoTab /></Activity>
+        <Activity mode={tab === 'memo' ? 'visible' : 'hidden'}><MemoTab /></Activity>
+      </div>
+    </>
+  );
+}
+
+--- React InfoTab.jsx
+import { useState } from 'react';
+
+export default function InfoTab() {
+  const [partName, setPartName] = useState('프런트 범퍼 브래킷');
+
+  return <label>품명 <input value={partName} onChange={e => setPartName(e.target.value)} /></label>;
+}
+
+--- React MemoTab.jsx
+import { useState } from 'react';
+
+export default function MemoTab() {
+  const [memo, setMemo] = useState('');
+
+  return <input placeholder="메모 입력" value={memo} onChange={e => setMemo(e.target.value)} />;
+}

@@ -1,0 +1,109 @@
+--- Vue App.vue
+<template>
+  <nav>
+    <RouterLink to="/part">부품</RouterLink>
+    <RouterLink to="/admin/user">사용자 관리</RouterLink>
+  </nav>
+  <RouterView />
+</template>
+
+--- Vue Page.vue
+<script setup>
+defineProps({
+  title: { type: String, required: true },
+});
+</script>
+
+<template>
+  <h2>{{ title }}</h2>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import Page from './Page.vue';
+
+const getPerms = () => ['PART_READ'];
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/403', component: Page, props: { title: '권한이 없는 화면입니다' } },
+    { path: '/part', component: Page, props: { title: '부품 목록' }, meta: { perm: 'PART_READ' } },
+    {
+      path: '/admin',
+      meta: { perm: 'ADMIN' },
+      children: [{ path: 'user', component: Page, props: { title: '사용자 관리' } }],
+    },
+  ],
+});
+
+router.beforeEach(to => {
+  const need = to.matched.map(record => record.meta.perm).filter(perm => typeof perm === 'string');
+  if (!need.every(perm => getPerms().includes(perm))) return { path: '/403', replace: true };
+});
+
+export default router;
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { Link, Outlet } from 'react-router-dom';
+
+export default function App() {
+  return (
+    <>
+      <nav>
+        <Link to="/part">부품</Link>
+        <Link to="/admin/user">사용자 관리</Link>
+      </nav>
+      <Outlet />
+    </>
+  );
+}
+
+--- React RequirePerm.jsx
+import { Navigate, Outlet } from 'react-router-dom';
+
+const getPerms = () => ['PART_READ'];
+
+export default function RequirePerm({ perm }) {
+  return getPerms().includes(perm) ? <Outlet /> : <Navigate to="/403" replace />;
+}
+
+--- React Page.jsx
+export default function Page({ title }) {
+  return <h2>{title}</h2>;
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import Page from './Page';
+import RequirePerm from './RequirePerm';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [
+      { path: '/403', element: <Page title="권한이 없는 화면입니다" /> },
+      { element: <RequirePerm perm="PART_READ" />, children: [{ path: '/part', element: <Page title="부품 목록" /> }] },
+      {
+        path: '/admin',
+        element: <RequirePerm perm="ADMIN" />,
+        children: [{ path: 'user', element: <Page title="사용자 관리" /> }],
+      },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

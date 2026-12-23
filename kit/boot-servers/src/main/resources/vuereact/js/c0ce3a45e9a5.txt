@@ -1,0 +1,145 @@
+--- Vue DraftForm.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const DRAFT_KEY = 'draft:report:E1001';
+
+function readDraft() {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+const form = ref({ title: '', content: '' });
+const draft = ref(readDraft());
+const message = ref('');
+const saving = ref(false);
+
+function change() {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(form.value));
+  } catch {
+    message.value = '브라우저 저장 공간이 없어 임시 저장하지 못했습니다.';
+  }
+}
+
+function resume() {
+  if (draft.value) form.value = draft.value;
+  draft.value = null;
+}
+
+function discard() {
+  localStorage.removeItem(DRAFT_KEY);
+  draft.value = null;
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.post('/report', form.value);
+    localStorage.removeItem(DRAFT_KEY);
+    form.value = { title: '', content: '' };
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다. 입력한 값은 임시 저장되어 있습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <p v-if="draft" class="draft">
+    저장하지 않은 글이 있습니다: {{ draft.title || '(제목 없음)' }}
+    <button @click="resume">이어 쓰기</button>
+    <button @click="discard">버리기</button>
+  </p>
+  <form v-else class="form" :inert="saving" @submit.prevent="save" @input="change">
+    <label for="title">제목</label>
+    <input id="title" v-model="form.title" required />
+    <label for="content">내용</label>
+    <textarea id="content" v-model="form.content" rows="3" />
+    <div class="buttons"><button :disabled="saving">저장</button></div>
+  </form>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React DraftForm.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const DRAFT_KEY = 'draft:report:E1001';
+
+function readDraft() {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+export default function DraftForm() {
+  const [form, setForm] = useState({ title: '', content: '' });
+  const [draft, setDraft] = useState(readDraft);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  function change(patch) {
+    const next = { ...form, ...patch };
+    setForm(next);
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(next));
+    } catch {
+      setMessage('브라우저 저장 공간이 없어 임시 저장하지 못했습니다.');
+    }
+  }
+
+  function resume() {
+    if (draft) setForm(draft);
+    setDraft(null);
+  }
+
+  function discard() {
+    localStorage.removeItem(DRAFT_KEY);
+    setDraft(null);
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await api.post('/report', form);
+      localStorage.removeItem(DRAFT_KEY);
+      setForm({ title: '', content: '' });
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다. 입력한 값은 임시 저장되어 있습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {draft ? (
+        <p className="draft">
+          저장하지 않은 글이 있습니다: {draft.title || '(제목 없음)'}{' '}
+          <button onClick={resume}>이어 쓰기</button>
+          <button onClick={discard}>버리기</button>
+        </p>
+      ) : (
+        <form className="form" inert={saving} onSubmit={save}>
+          <label htmlFor="title">제목</label>
+          <input id="title" value={form.title} required onChange={e => change({ title: e.target.value })} />
+          <label htmlFor="content">내용</label>
+          <textarea id="content" value={form.content} rows={3} onChange={e => change({ content: e.target.value })} />
+          <div className="buttons"><button disabled={saving}>저장</button></div>
+        </form>
+      )}
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

@@ -1,0 +1,95 @@
+--- Vue DefectChart.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const DATA = {
+  '2026-11': [{ name: '가온정밀', cnt: 42 }, { name: '다올테크', cnt: 17 }, { name: '세움산업', cnt: 63 }, { name: '한빛몰드', cnt: 0 }],
+  '2026-12': [],
+};
+const WIDTH = 600;
+const HEIGHT = 220;
+const PAD = 32;
+
+const month = ref('2026-11');
+const rows = computed(() => DATA[month.value]);
+const top = computed(() => {
+  const max = Math.max(1, ...rows.value.map(r => r.cnt));
+  const unit = 10 ** Math.floor(Math.log10(max));
+  return Math.ceil(max / unit) * unit;
+});
+const step = computed(() => (WIDTH - PAD * 2) / rows.value.length);
+const y = (v) => HEIGHT - PAD - v / top.value * (HEIGHT - PAD * 2);
+</script>
+
+<template>
+  <div>
+    <label for="month">조회 월</label>
+    <select id="month" v-model="month"><option v-for="(_, m) in DATA" :key="m">{{ m }}</option></select>
+  </div>
+  <p v-if="!rows.length">조회된 불량이 없습니다.</p>
+  <svg v-else :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" role="img" aria-label="업체별 불량 건수">
+    <g v-for="v in [0, top / 2, top]" :key="v">
+      <line :x1="PAD" :x2="WIDTH - PAD" :y1="y(v)" :y2="y(v)" stroke="#e2e8f0" />
+      <text :x="PAD - 6" :y="y(v) + 4" text-anchor="end">{{ v }}</text>
+    </g>
+    <g v-for="(r, i) in rows" :key="r.name" text-anchor="middle">
+      <rect :x="PAD + step * (i + 0.25)" :y="y(r.cnt)" :width="step / 2" :height="y(0) - y(r.cnt)" fill="#3b82f6" />
+      <text class="value" :x="PAD + step * (i + 0.5)" :y="y(r.cnt) - 6">{{ r.cnt }}</text>
+      <text :x="PAD + step * (i + 0.5)" :y="HEIGHT - 10">{{ r.name }}</text>
+    </g>
+  </svg>
+</template>
+
+--- React DefectChart.jsx
+import { useState } from 'react';
+
+const DATA = {
+  '2026-11': [{ name: '가온정밀', cnt: 42 }, { name: '다올테크', cnt: 17 }, { name: '세움산업', cnt: 63 }, { name: '한빛몰드', cnt: 0 }],
+  '2026-12': [],
+};
+const WIDTH = 600;
+const HEIGHT = 220;
+const PAD = 32;
+
+function BarChart({ rows }) {
+  const max = Math.max(1, ...rows.map(r => r.cnt));
+  const unit = 10 ** Math.floor(Math.log10(max));
+  const top = Math.ceil(max / unit) * unit;
+  const step = (WIDTH - PAD * 2) / rows.length;
+  const y = (v) => HEIGHT - PAD - v / top * (HEIGHT - PAD * 2);
+
+  return (
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="업체별 불량 건수">
+      {[0, top / 2, top].map(v => (
+        <g key={v}>
+          <line x1={PAD} x2={WIDTH - PAD} y1={y(v)} y2={y(v)} stroke="#e2e8f0" />
+          <text x={PAD - 6} y={y(v) + 4} textAnchor="end">{v}</text>
+        </g>
+      ))}
+      {rows.map((r, i) => (
+        <g key={r.name} textAnchor="middle">
+          <rect x={PAD + step * (i + 0.25)} y={y(r.cnt)} width={step / 2} height={y(0) - y(r.cnt)} fill="#3b82f6" />
+          <text className="value" x={PAD + step * (i + 0.5)} y={y(r.cnt) - 6}>{r.cnt}</text>
+          <text x={PAD + step * (i + 0.5)} y={HEIGHT - 10}>{r.name}</text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+export default function DefectChart() {
+  const [month, setMonth] = useState('2026-11');
+  const rows = DATA[month];
+
+  return (
+    <>
+      <div>
+        <label htmlFor="month">조회 월</label>
+        <select id="month" value={month} onChange={e => setMonth(e.target.value)}>
+          {Object.keys(DATA).map(m => <option key={m}>{m}</option>)}
+        </select>
+      </div>
+      {rows.length ? <BarChart rows={rows} /> : <p>조회된 불량이 없습니다.</p>}
+    </>
+  );
+}

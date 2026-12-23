@@ -1,0 +1,109 @@
+--- Vue VendorStock.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import { withRetry } from './retry';
+
+const partNo = ref('52910-P2000');
+const message = ref('');
+const loading = ref(false);
+
+async function search() {
+  loading.value = true;
+  message.value = '조회 중…';
+  try {
+    const { data } = await withRetry(
+      () => api.get(`/stock/${encodeURIComponent(partNo.value.trim())}`),
+      next => { message.value = `연결이 불안정합니다. 다시 시도합니다 (${next}번째)`; },
+    );
+    message.value = `재고 ${data.qty.toLocaleString('ko-KR')}개`;
+  } catch {
+    message.value = '재고 조회에 실패했습니다.';
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="search">
+    <input v-model="partNo" placeholder="품번" required />
+    <button :disabled="loading">재고 조회</button>
+  </form>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- Vue retry.js
+import { isAxiosError, isCancel } from 'axios';
+
+const TRIES = 4;
+const FIRST_WAIT = 300;
+
+export async function withRetry(work, onRetry) {
+  for (let n = 1; ; n++) {
+    try {
+      return await work();
+    } catch (e) {
+      const again = !isCancel(e) && isAxiosError(e) && (!e.response || e.response.status >= 500);
+      if (!again || n === TRIES) throw e;
+      onRetry?.(n + 1);
+      await new Promise(done => setTimeout(done, FIRST_WAIT * 2 ** (n - 1)));
+    }
+  }
+}
+
+--- React VendorStock.jsx
+import { useState } from 'react';
+import api from '@/api';
+import { withRetry } from './retry';
+
+export default function VendorStock() {
+  const [partNo, setPartNo] = useState('52910-P2000');
+  const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function search() {
+    setLoading(true);
+    setMessage('조회 중…');
+    try {
+      const { data } = await withRetry(
+        () => api.get(`/stock/${encodeURIComponent(partNo.trim())}`),
+        next => setMessage(`연결이 불안정합니다. 다시 시도합니다 (${next}번째)`),
+      );
+      setMessage(`재고 ${data.qty.toLocaleString('ko-KR')}개`);
+    } catch {
+      setMessage('재고 조회에 실패했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); search(); }}>
+        <input value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="품번" required />
+        <button disabled={loading}>재고 조회</button>
+      </form>
+      <p role="status">{message}</p>
+    </>
+  );
+}
+
+--- React retry.js
+import { isAxiosError, isCancel } from 'axios';
+
+const TRIES = 4;
+const FIRST_WAIT = 300;
+
+export async function withRetry(work, onRetry) {
+  for (let n = 1; ; n++) {
+    try {
+      return await work();
+    } catch (e) {
+      const again = !isCancel(e) && isAxiosError(e) && (!e.response || e.response.status >= 500);
+      if (!again || n === TRIES) throw e;
+      onRetry?.(n + 1);
+      await new Promise(done => setTimeout(done, FIRST_WAIT * 2 ** (n - 1)));
+    }
+  }
+}

@@ -1,0 +1,91 @@
+--- Vue TokenPage.vue
+<script setup>
+import { ref } from 'vue';
+import { useAuthStore } from './authStore';
+import http from './http';
+
+const auth = useAuthStore();
+const result = ref('');
+
+async function call() {
+  try {
+    result.value = (await http.get('/me')).data.userName;
+  } catch {
+    result.value = '로그인이 필요합니다.';
+  }
+}
+</script>
+
+<template>
+  <button @click="auth.token = 'sample-token'">로그인</button>
+  <button @click="auth.token = ''">로그아웃</button>
+  <button @click="call">내 정보 조회</button>
+  <p>토큰 {{ auth.token ? '있음' : '없음' }}</p>
+  <p>응답 {{ result || '-' }}</p>
+</template>
+
+--- Vue http.js
+import api from '@/api';
+import { useAuthStore } from './authStore';
+
+api.interceptors.request.use(config => {
+  const { token } = useAuthStore();
+  if (token) config.headers.set('Authorization', `Bearer ${token}`);
+  return config;
+});
+
+export default api;
+
+--- Vue authStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+export const useAuthStore = defineStore('auth', () => {
+  const token = ref('');
+  return { token };
+});
+
+--- React TokenPage.jsx
+import { useState } from 'react';
+import { useAuthStore } from './authStore';
+import http from './http';
+
+export default function TokenPage() {
+  const token = useAuthStore(state => state.token);
+  const [result, setResult] = useState('');
+
+  async function call() {
+    try {
+      setResult((await http.get('/me')).data.userName);
+    } catch {
+      setResult('로그인이 필요합니다.');
+    }
+  }
+
+  return (
+    <>
+      <button onClick={() => useAuthStore.setState({ token: 'sample-token' })}>로그인</button>
+      <button onClick={() => useAuthStore.setState({ token: '' })}>로그아웃</button>
+      <button onClick={call}>내 정보 조회</button>
+      <p>토큰 {token ? '있음' : '없음'}</p>
+      <p>응답 {result || '-'}</p>
+    </>
+  );
+}
+
+--- React http.js
+import api from '@/api';
+import { useAuthStore } from './authStore';
+
+api.interceptors.request.use(config => {
+  const { token } = useAuthStore.getState();
+  if (token) config.headers.set('Authorization', `Bearer ${token}`);
+  return config;
+});
+
+export default api;
+
+--- React authStore.js
+import { create } from 'zustand';
+
+export const useAuthStore = create()(() => ({ token: '' }));

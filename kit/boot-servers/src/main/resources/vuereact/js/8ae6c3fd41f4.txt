@@ -1,0 +1,30 @@
+--- Vue QtyFields.vue
+<script setup>
+import { ref } from 'vue';
+
+const NUMBER_FIELD = { type: 'number', min: 0, max: 9999, step: 10 };
+const orderQty = ref(100);
+const boxQty = ref(24);
+</script>
+
+<template>
+  <label>발주 수량 <input v-model="orderQty" v-bind="NUMBER_FIELD" /></label>
+  <label>박스 수량 <input v-model="boxQty" v-bind="NUMBER_FIELD" :step="12" /></label>
+</template>
+
+--- React QtyFields.jsx
+import { useState } from 'react';
+
+const NUMBER_FIELD = { type: 'number', min: 0, max: 9999, step: 10 };
+
+export default function QtyFields() {
+  const [orderQty, setOrderQty] = useState('100');
+  const [boxQty, setBoxQty] = useState('24');
+
+  return (
+    <>
+      <label>발주 수량 <input {...NUMBER_FIELD} value={orderQty} onChange={e => setOrderQty(e.target.value)} /></label>
+      <label>박스 수량 <input {...NUMBER_FIELD} step={12} value={boxQty} onChange={e => setBoxQty(e.target.value)} /></label>
+    </>
+  );
+}

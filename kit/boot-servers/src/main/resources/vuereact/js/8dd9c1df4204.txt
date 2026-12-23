@@ -1,0 +1,53 @@
+--- Vue PartRows.vue
+<script setup>
+import { ref } from 'vue';
+
+let nextId = 2;
+const rows = ref([{ id: 1, partNo: '52910-P2000' }]);
+
+function add() {
+  rows.value.push({ id: nextId++, partNo: '' });
+}
+
+function remove(id) {
+  rows.value = rows.value.filter(r => r.id !== id);
+}
+</script>
+
+<template>
+  <button @click="add">줄 추가</button>
+  <p v-for="(row, i) in rows" :key="row.id">
+    <input v-model="row.partNo" :aria-label="`${i + 1}번째 품번`" placeholder="품번" />
+    <button :aria-label="`${i + 1}번째 줄 빼기`" @click="remove(row.id)">빼기</button>
+  </p>
+  <p v-if="rows.length === 0">부품을 한 줄 이상 넣으세요.</p>
+</template>
+
+--- React PartRows.jsx
+import { useRef, useState } from 'react';
+
+export default function PartRows() {
+  const nextId = useRef(2);
+  const [rows, setRows] = useState([{ id: 1, partNo: '52910-P2000' }]);
+
+  function add() {
+    setRows([...rows, { id: nextId.current++, partNo: '' }]);
+  }
+
+  function change(id, partNo) {
+    setRows(rows.map(r => (r.id === id ? { ...r, partNo } : r)));
+  }
+
+  return (
+    <>
+      <button onClick={add}>줄 추가</button>
+      {rows.map((row, i) => (
+        <p key={row.id}>
+          <input value={row.partNo} onChange={e => change(row.id, e.target.value)} aria-label={`${i + 1}번째 품번`} placeholder="품번" />
+          <button aria-label={`${i + 1}번째 줄 빼기`} onClick={() => setRows(rows.filter(r => r.id !== row.id))}>빼기</button>
+        </p>
+      ))}
+      {rows.length === 0 && <p>부품을 한 줄 이상 넣으세요.</p>}
+    </>
+  );
+}

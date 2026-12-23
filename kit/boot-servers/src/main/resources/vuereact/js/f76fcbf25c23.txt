@@ -1,0 +1,73 @@
+--- Vue QtyInputs.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120 },
+  { partNo: '86511-N9000', qty: 40 },
+  { partNo: '64900-N9000', qty: 75 },
+]);
+const inputs = new Map();
+
+function setInput(partNo, el) {
+  if (el instanceof HTMLInputElement) inputs.set(partNo, el);
+  else inputs.delete(partNo);
+}
+
+function focusNext(index) {
+  const next = rows.value[index + 1] ?? rows.value[0];
+  inputs.get(next.partNo)?.select();
+}
+</script>
+
+<template>
+  <p v-for="(row, i) in rows" :key="row.partNo">
+    <label>
+      {{ row.partNo }}
+      <input :ref="el => setInput(row.partNo, el)" v-model.number="row.qty" type="number" @keydown.enter="focusNext(i)">
+    </label>
+  </p>
+</template>
+
+--- React QtyInputs.jsx
+import { useRef, useState } from 'react';
+
+export default function QtyInputs() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120 },
+    { partNo: '86511-N9000', qty: 40 },
+    { partNo: '64900-N9000', qty: 75 },
+  ]);
+  const inputs = useRef(new Map());
+
+  function setInput(partNo, el) {
+    const map = inputs.current;
+    if (el) map.set(partNo, el);
+    return () => { map.delete(partNo); };
+  }
+
+  function focusNext(index) {
+    const next = rows[index + 1] ?? rows[0];
+    inputs.current.get(next.partNo)?.select();
+  }
+
+  function changeQty(partNo, value) {
+    const qty = value === '' ? '' : Number(value);
+    setRows(rows.map(r => (r.partNo === partNo ? { ...r, qty } : r)));
+  }
+
+  return rows.map((row, i) => (
+    <p key={row.partNo}>
+      <label>
+        {row.partNo}{' '}
+        <input
+          ref={el => setInput(row.partNo, el)}
+          type="number"
+          value={row.qty}
+          onChange={e => changeQty(row.partNo, e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') focusNext(i); }}
+        />
+      </label>
+    </p>
+  ));
+}

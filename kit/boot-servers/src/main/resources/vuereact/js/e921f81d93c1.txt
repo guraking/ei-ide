@@ -1,0 +1,27 @@
+--- Vue AttachSummary.vue
+<script setup>
+import { ref } from 'vue';
+
+const files = ref(['52910-P2000.pdf', '검사성적서.xlsx']);
+</script>
+
+<template>
+  <h3>첨부 파일</h3>
+  <p v-if="files.length">{{ files.length }}개: {{ files.join(', ') }}</p>
+  <button @click="files = []">모두 지우기</button>
+</template>
+
+--- React AttachSummary.jsx
+import { useState } from 'react';
+
+export default function AttachSummary() {
+  const [files, setFiles] = useState(['52910-P2000.pdf', '검사성적서.xlsx']);
+
+  return (
+    <>
+      <h3>첨부 파일</h3>
+      {files.length > 0 && <p>{files.length}개: {files.join(', ')}</p>}
+      <button onClick={() => setFiles([])}>모두 지우기</button>
+    </>
+  );
+}

@@ -1,0 +1,86 @@
+--- Vue PartHistory.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref(null);
+const error = ref('');
+const days = computed(() => {
+  const map = new Map();
+  for (const r of rows.value ?? []) {
+    const day = r.changedAt.slice(0, 10);
+    map.set(day, [...(map.get(day) ?? []), r]);
+  }
+  return [...map];
+});
+
+onMounted(async () => {
+  try {
+    rows.value = (await api.get('/part/52910-P2000/history')).data;
+  } catch {
+    error.value = '이력을 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <h3>52910-P2000 변경 이력</h3>
+  <p v-if="error">{{ error }}</p>
+  <p v-else-if="!rows">조회 중…</p>
+  <p v-else-if="!rows.length">변경 이력이 없습니다.</p>
+  <section v-for="[day, list] in days" :key="day">
+    <h4>{{ day }}</h4>
+    <ol class="timeline">
+      <li v-for="r in list" :key="r.histNo">
+        <time>{{ r.changedAt.slice(11, 16) }}</time> {{ r.userName }} · {{ r.action }}
+        <div v-if="r.field">{{ r.field }}: <del>{{ r.before || '(없음)' }}</del> → <b>{{ r.after || '(없음)' }}</b></div>
+      </li>
+    </ol>
+  </section>
+</template>
+
+--- React PartHistory.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+function groupByDay(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const day = r.changedAt.slice(0, 10);
+    map.set(day, [...(map.get(day) ?? []), r]);
+  }
+  return [...map];
+}
+
+export default function PartHistory() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let ignore = false;
+    api.get('/part/52910-P2000/history')
+      .then(res => { if (!ignore) setRows(res.data); })
+      .catch(() => { if (!ignore) setError('이력을 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, []);
+
+  return (
+    <>
+      <h3>52910-P2000 변경 이력</h3>
+      {error ? <p>{error}</p> : !rows ? <p>조회 중…</p> : !rows.length && <p>변경 이력이 없습니다.</p>}
+      {groupByDay(rows ?? []).map(([day, list]) => (
+        <section key={day}>
+          <h4>{day}</h4>
+          <ol className="timeline">
+            {list.map(r => (
+              <li key={r.histNo}>
+                <time>{r.changedAt.slice(11, 16)}</time> {r.userName} · {r.action}
+                {r.field && <div>{r.field}: <del>{r.before || '(없음)'}</del> → <b>{r.after || '(없음)'}</b></div>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </>
+  );
+}

@@ -1,0 +1,134 @@
+--- Vue PartWorkflow.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const NAME = { DRAFT: '작성 중', IN_PROGRESS: '결재 중', APPROVED: '승인', REJECTED: '반려' };
+const ACTIONS = {
+  DRAFT: [{ name: '결재 요청', to: 'IN_PROGRESS', ask: '결재를 요청할까요? 요청한 뒤에는 수정할 수 없습니다.' }],
+  IN_PROGRESS: [{ name: '승인', to: 'APPROVED' }, { name: '반려', to: 'REJECTED' }, { name: '요청 취소', to: 'DRAFT' }],
+  REJECTED: [{ name: '다시 작성', to: 'DRAFT' }],
+  APPROVED: [],
+};
+const PATH = '/part/52910-P2000/status';
+const status = ref(null);
+const busy = ref(false);
+const message = ref('');
+
+async function load() {
+  try {
+    status.value = (await api.get(PATH)).data.status;
+  } catch {
+    status.value = null;
+    message.value = '상태를 조회하지 못했습니다.';
+  }
+}
+function retry() {
+  message.value = '';
+  load();
+}
+async function run(action) {
+  if (busy.value || (action.ask && !confirm(action.ask))) return;
+  busy.value = true;
+  message.value = '';
+  try {
+    await api.put(PATH, { from: status.value, to: action.to });
+    status.value = action.to;
+  } catch (e) {
+    const conflict = axios.isAxiosError(e) && e.response?.status === 409;
+    message.value = conflict ? '다른 사람이 먼저 상태를 바꿨습니다. 최신 상태를 확인하세요.' : `${action.name} 처리에 실패했습니다.`;
+    if (conflict) await load();
+  } finally {
+    busy.value = false;
+  }
+}
+onMounted(load);
+</script>
+
+<template>
+  <h3>52910-P2000 프런트 범퍼 브래킷</h3>
+  <template v-if="status">
+    <p>상태: <b>{{ NAME[status] }}</b></p>
+    <div>
+      <button v-for="a in ACTIONS[status]" :key="a.to" :disabled="busy" @click="run(a)">{{ a.name }}</button>
+      <span v-if="!ACTIONS[status].length">더 진행할 단계가 없습니다.</span>
+    </div>
+  </template>
+  <p v-if="message" role="alert">{{ message }} <button v-if="!status" @click="retry">다시 시도</button></p>
+</template>
+
+--- React PartWorkflow.jsx
+import { useEffect, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+const NAME = { DRAFT: '작성 중', IN_PROGRESS: '결재 중', APPROVED: '승인', REJECTED: '반려' };
+const ACTIONS = {
+  DRAFT: [{ name: '결재 요청', to: 'IN_PROGRESS', ask: '결재를 요청할까요? 요청한 뒤에는 수정할 수 없습니다.' }],
+  IN_PROGRESS: [{ name: '승인', to: 'APPROVED' }, { name: '반려', to: 'REJECTED' }, { name: '요청 취소', to: 'DRAFT' }],
+  REJECTED: [{ name: '다시 작성', to: 'DRAFT' }],
+  APPROVED: [],
+};
+const PATH = '/part/52910-P2000/status';
+const fetchStatus = async () => (await api.get(PATH)).data.status;
+
+export default function PartWorkflow() {
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [tryNo, setTryNo] = useState(0);
+
+  useEffect(() => {
+    let ignore = false;
+    fetchStatus()
+      .then(value => { if (!ignore) setStatus(value); })
+      .catch(() => { if (!ignore) setMessage('상태를 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, [tryNo]);
+
+  function retry() {
+    setMessage('');
+    setTryNo(tryNo + 1);
+  }
+
+  async function run(action) {
+    if (busy || (action.ask && !confirm(action.ask))) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await api.put(PATH, { from: status, to: action.to });
+      setStatus(action.to);
+    } catch (e) {
+      if (axios.isAxiosError(e) && e.response?.status === 409) {
+        setMessage('다른 사람이 먼저 상태를 바꿨습니다. 최신 상태를 확인하세요.');
+        try {
+          setStatus(await fetchStatus());
+        } catch {
+          setStatus(null);
+          setMessage('상태를 조회하지 못했습니다.');
+        }
+      } else {
+        setMessage(`${action.name} 처리에 실패했습니다.`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <h3>52910-P2000 프런트 범퍼 브래킷</h3>
+      {status && (
+        <>
+          <p>상태: <b>{NAME[status]}</b></p>
+          <div>
+            {ACTIONS[status].map(a => <button key={a.to} disabled={busy} onClick={() => run(a)}>{a.name}</button>)}
+            {!ACTIONS[status].length && <span>더 진행할 단계가 없습니다.</span>}
+          </div>
+        </>
+      )}
+      {message && <p role="alert">{message} {!status && <button onClick={retry}>다시 시도</button>}</p>}
+    </>
+  );
+}

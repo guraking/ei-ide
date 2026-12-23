@@ -1,0 +1,95 @@
+--- Vue IssueCard.vue
+<script setup>
+import { ref } from 'vue';
+import ConfirmPopup from './ConfirmPopup.vue';
+
+const open = ref(false);
+const message = ref('승인 대기');
+
+function approve() {
+  message.value = '승인 완료';
+  open.value = false;
+}
+</script>
+
+<template>
+  <section class="card">
+    IS-2026-0142 {{ message }} <button @click="open = true">승인하기</button>
+    <Teleport to="body">
+      <ConfirmPopup v-if="open" text="이 이슈를 승인하시겠습니까?" @ok="approve" @close="open = false" />
+    </Teleport>
+  </section>
+</template>
+
+--- Vue ConfirmPopup.vue
+<script setup>
+import { onMounted, onUnmounted, useTemplateRef } from 'vue';
+
+defineProps({
+  text: { type: String, required: true },
+});
+const emit = defineEmits(['ok', 'close']);
+const okButton = useTemplateRef('okButton');
+const opener = document.activeElement;
+
+onMounted(() => okButton.value?.focus());
+onUnmounted(() => opener?.focus());
+</script>
+
+<template>
+  <div class="overlay" tabindex="-1" @keydown.esc="emit('close')">
+    <div class="popup" role="dialog" aria-modal="true" aria-label="확인">
+      <p>{{ text }}</p>
+      <button ref="okButton" @click="emit('ok')">확인</button>
+      <button @click="emit('close')">취소</button>
+    </div>
+  </div>
+</template>
+
+--- React IssueCard.jsx
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import ConfirmPopup from './ConfirmPopup';
+
+export default function IssueCard() {
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState('승인 대기');
+
+  function approve() {
+    setMessage('승인 완료');
+    setOpen(false);
+  }
+
+  return (
+    <section className="card">
+      IS-2026-0142 {message} <button onClick={() => setOpen(true)}>승인하기</button>
+      {open && createPortal(
+        <ConfirmPopup text="이 이슈를 승인하시겠습니까?" onOk={approve} onClose={() => setOpen(false)} />,
+        document.body,
+      )}
+    </section>
+  );
+}
+
+--- React ConfirmPopup.jsx
+import { useEffect, useRef } from 'react';
+
+export default function ConfirmPopup({ text, onOk, onClose }) {
+  const okButton = useRef(null);
+
+  useEffect(() => {
+    const opener = document.activeElement;
+    okButton.current?.focus();
+    return () => opener?.focus();
+  }, []);
+
+  return (
+    <div className="overlay" tabIndex={-1} onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
+      <div className="popup" role="dialog" aria-modal="true" aria-label="확인">
+        <p>{text}</p>
+        <button ref={okButton} onClick={onOk}>확인</button>
+        <button onClick={onClose}>취소</button>
+      </div>
+    </div>
+  );
+}

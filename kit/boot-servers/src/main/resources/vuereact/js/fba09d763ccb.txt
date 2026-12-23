@@ -1,0 +1,56 @@
+--- Vue SaveAndClose.vue
+<script setup>
+import { ref } from 'vue';
+
+const open = ref(true);
+const logs = ref([]);
+
+function save() {
+  logs.value.push('저장');
+}
+
+function close() {
+  open.value = false;
+  logs.value.push('닫기');
+}
+</script>
+
+<template>
+  <fieldset v-if="open">
+    <legend>부품 수정</legend>
+    <button @click="save">저장</button>
+    <button @click="save(); close();">저장하고 닫기</button>
+  </fieldset>
+  <button v-else @click="open = true">다시 열기</button>
+  <p>실행 순서: {{ logs.join(' → ') || '없음' }}</p>
+</template>
+
+--- React SaveAndClose.jsx
+import { useState } from 'react';
+
+export default function SaveAndClose() {
+  const [open, setOpen] = useState(true);
+  const [logs, setLogs] = useState([]);
+
+  function save() {
+    setLogs(prev => [...prev, '저장']);
+  }
+
+  function close() {
+    setOpen(false);
+    setLogs(prev => [...prev, '닫기']);
+  }
+
+  return (
+    <>
+      {open ? (
+        <fieldset>
+          <legend>부품 수정</legend>
+          <button onClick={save}>저장</button>
+          <button onClick={() => { save(); close(); }}>저장하고 닫기</button>
+        </fieldset>
+      ) : <button onClick={() => setOpen(true)}>다시 열기</button>}
+      <p>실행 순서: {logs.join(' → ') || '없음'}</p>
+    </>
+  );
+}

@@ -1,0 +1,96 @@
+--- Vue OrderActions.vue
+<script setup>
+import { ref } from 'vue';
+import { vTooltip } from './tooltip';
+
+const locked = ref(false);
+</script>
+
+<template>
+  <div class="actions">
+    <button v-tooltip="locked ? '마감된 발주는 수정할 수 없습니다.' : '납기와 수량을 수정합니다.'">수정</button>
+    <button v-tooltip="'이번 달 발주를 마감합니다.'" @click="locked = true">마감</button>
+  </div>
+</template>
+
+--- Vue tooltip.js
+const STYLE = 'position:fixed;z-index:1000;padding:4px 8px;border-radius:4px;background:#1e293b;color:#fff;font-size:12px;pointer-events:none';
+const GAP = 6;
+const tips = new WeakMap();
+
+export const vTooltip = {
+  mounted(el, { value }) {
+    const tip = { text: value, box: document.createElement('div') };
+    const hide = () => tip.box.remove();
+    const show = () => {
+      if (!tip.text) return;
+      const { left, bottom } = el.getBoundingClientRect();
+      tip.box.textContent = tip.text;
+      tip.box.style.cssText = `${STYLE};left:${left}px;top:${bottom + GAP}px`;
+      document.body.append(tip.box);
+    };
+    tips.set(el, tip);
+    tip.box.role = 'tooltip';
+    el.addEventListener('mouseenter', show);
+    el.addEventListener('focus', show);
+    el.addEventListener('mouseleave', hide);
+    el.addEventListener('blur', hide);
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+  },
+  updated(el, { value }) {
+    const tip = tips.get(el);
+    if (tip) tip.box.textContent = tip.text = value;
+    if (!value) tip?.box.remove();
+  },
+  unmounted(el) {
+    tips.get(el)?.box.remove();
+  },
+};
+
+--- React OrderActions.jsx
+import { useState } from 'react';
+import Tooltip from './Tooltip';
+
+export default function OrderActions() {
+  const [locked, setLocked] = useState(false);
+
+  return (
+    <div className="actions">
+      <Tooltip text={locked ? '마감된 발주는 수정할 수 없습니다.' : '납기와 수량을 수정합니다.'}><button>수정</button></Tooltip>
+      <Tooltip text="이번 달 발주를 마감합니다."><button onClick={() => setLocked(true)}>마감</button></Tooltip>
+    </div>
+  );
+}
+
+--- React Tooltip.jsx
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+
+const STYLE = {
+  position: 'fixed', zIndex: 1000, padding: '4px 8px', borderRadius: 4,
+  background: '#1e293b', color: '#fff', fontSize: 12, pointerEvents: 'none',
+};
+const GAP = 6;
+
+export default function Tooltip({ text, children }) {
+  const [at, setAt] = useState(null);
+
+  function show(e) {
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    setAt({ left, top: bottom + GAP });
+  }
+  const hide = () => setAt(null);
+
+  return (
+    <span
+      onMouseEnter={show}
+      onFocus={show}
+      onMouseLeave={hide}
+      onBlur={hide}
+      onKeyDown={e => { if (e.key === 'Escape') hide(); }}
+    >
+      {children}
+      {at && text && createPortal(<div role="tooltip" style={{ ...STYLE, ...at }}>{text}</div>, document.body)}
+    </span>
+  );
+}

@@ -1,0 +1,67 @@
+--- Vue ResetForm.vue
+<script setup>
+import { ref } from 'vue';
+
+const createForm = () => ({
+  requestDate: new Date().toLocaleDateString('sv-SE'),
+  grade: 'B',
+  title: '',
+  memos: [],
+});
+
+const form = ref(createForm());
+</script>
+
+<template>
+  <div class="form">
+    <label for="requestDate">요청일</label>
+    <input id="requestDate" v-model="form.requestDate" type="date" />
+    <label for="grade">등급</label>
+    <select id="grade" v-model="form.grade">
+      <option value="A">A (긴급)</option>
+      <option value="B">B (보통)</option>
+    </select>
+    <label for="title">제목</label>
+    <input id="title" v-model="form.title" />
+    <div class="buttons">
+      <button @click="form.memos.push('현품 확인')">메모 추가</button>
+      <button @click="form = createForm()">초기화</button>
+    </div>
+  </div>
+  <p>메모 {{ form.memos.length }}건</p>
+</template>
+
+--- React ResetForm.jsx
+import { useState } from 'react';
+
+const createForm = () => ({
+  requestDate: new Date().toLocaleDateString('sv-SE'),
+  grade: 'B',
+  title: '',
+  memos: [],
+});
+
+export default function ResetForm() {
+  const [form, setForm] = useState(createForm);
+
+  return (
+    <>
+      <div className="form">
+        <label htmlFor="requestDate">요청일</label>
+        <input id="requestDate" type="date" value={form.requestDate} onChange={e => setForm({ ...form, requestDate: e.target.value })} />
+        <label htmlFor="grade">등급</label>
+        <select id="grade" value={form.grade} onChange={e => setForm({ ...form, grade: e.target.value })}>
+          <option value="A">A (긴급)</option>
+          <option value="B">B (보통)</option>
+        </select>
+        <label htmlFor="title">제목</label>
+        <input id="title" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
+        <div className="buttons">
+          <button onClick={() => setForm({ ...form, memos: [...form.memos, '현품 확인'] })}>메모 추가</button>
+          <button onClick={() => setForm(createForm())}>초기화</button>
+        </div>
+      </div>
+      <p>메모 {form.memos.length}건</p>
+    </>
+  );
+}

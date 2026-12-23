@@ -1,0 +1,98 @@
+--- Vue TransferList.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const menus = [
+  { cd: 'PART', cdNm: '부품 관리' },
+  { cd: 'ISSUE', cdNm: '이슈 관리' },
+  { cd: 'APPROVAL', cdNm: '결재함' },
+  { cd: 'VENDOR', cdNm: '협력사 관리' },
+  { cd: 'REPORT', cdNm: '품질 보고서' },
+];
+const chosen = ref(['ISSUE']);
+const leftPicked = ref([]);
+const rightPicked = ref([]);
+
+const left = computed(() => menus.filter(m => !chosen.value.includes(m.cd)));
+const right = computed(() => menus.filter(m => chosen.value.includes(m.cd)));
+
+function add(cds) {
+  chosen.value = [...chosen.value, ...cds];
+  leftPicked.value = [];
+}
+
+function remove(cds) {
+  chosen.value = chosen.value.filter(cd => !cds.includes(cd));
+  rightPicked.value = [];
+}
+</script>
+
+<template>
+  <div class="transfer">
+    <label for="left">쓸 수 없는 메뉴</label><span /><label for="right">쓸 수 있는 메뉴</label>
+    <select id="left" v-model="leftPicked" multiple size="5">
+      <option v-for="m in left" :key="m.cd" :value="m.cd" @dblclick="add([m.cd])">{{ m.cdNm }}</option>
+    </select>
+    <div class="moves">
+      <button aria-label="추가" :disabled="!leftPicked.length" @click="add(leftPicked)">&gt;</button>
+      <button aria-label="모두 추가" :disabled="!left.length" @click="add(left.map(m => m.cd))">&gt;&gt;</button>
+      <button aria-label="빼기" :disabled="!rightPicked.length" @click="remove(rightPicked)">&lt;</button>
+      <button aria-label="모두 빼기" :disabled="!right.length" @click="remove(chosen)">&lt;&lt;</button>
+    </div>
+    <select id="right" v-model="rightPicked" multiple size="5">
+      <option v-for="m in right" :key="m.cd" :value="m.cd" @dblclick="remove([m.cd])">{{ m.cdNm }}</option>
+    </select>
+  </div>
+  <p>저장할 값: {{ chosen.join(', ') || '없음' }}</p>
+</template>
+
+--- React TransferList.jsx
+import { useState } from 'react';
+
+const menus = [
+  { cd: 'PART', cdNm: '부품 관리' },
+  { cd: 'ISSUE', cdNm: '이슈 관리' },
+  { cd: 'APPROVAL', cdNm: '결재함' },
+  { cd: 'VENDOR', cdNm: '협력사 관리' },
+  { cd: 'REPORT', cdNm: '품질 보고서' },
+];
+const pickedValues = (e) => Array.from(e.target.selectedOptions, o => o.value);
+
+export default function TransferList() {
+  const [chosen, setChosen] = useState(['ISSUE']);
+  const [leftPicked, setLeftPicked] = useState([]);
+  const [rightPicked, setRightPicked] = useState([]);
+  const left = menus.filter(m => !chosen.includes(m.cd));
+  const right = menus.filter(m => chosen.includes(m.cd));
+
+  function add(cds) {
+    setChosen([...chosen, ...cds]);
+    setLeftPicked([]);
+  }
+
+  function remove(cds) {
+    setChosen(chosen.filter(cd => !cds.includes(cd)));
+    setRightPicked([]);
+  }
+
+  return (
+    <>
+      <div className="transfer">
+        <label htmlFor="left">쓸 수 없는 메뉴</label><span /><label htmlFor="right">쓸 수 있는 메뉴</label>
+        <select id="left" multiple size={5} value={leftPicked} onChange={e => setLeftPicked(pickedValues(e))}>
+          {left.map(m => <option key={m.cd} value={m.cd} onDoubleClick={() => add([m.cd])}>{m.cdNm}</option>)}
+        </select>
+        <div className="moves">
+          <button aria-label="추가" disabled={!leftPicked.length} onClick={() => add(leftPicked)}>&gt;</button>
+          <button aria-label="모두 추가" disabled={!left.length} onClick={() => add(left.map(m => m.cd))}>&gt;&gt;</button>
+          <button aria-label="빼기" disabled={!rightPicked.length} onClick={() => remove(rightPicked)}>&lt;</button>
+          <button aria-label="모두 빼기" disabled={!right.length} onClick={() => remove(chosen)}>&lt;&lt;</button>
+        </div>
+        <select id="right" multiple size={5} value={rightPicked} onChange={e => setRightPicked(pickedValues(e))}>
+          {right.map(m => <option key={m.cd} value={m.cd} onDoubleClick={() => remove([m.cd])}>{m.cdNm}</option>)}
+        </select>
+      </div>
+      <p>저장할 값: {chosen.join(', ') || '없음'}</p>
+    </>
+  );
+}

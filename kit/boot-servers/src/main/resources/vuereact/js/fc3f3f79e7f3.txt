@@ -1,0 +1,30 @@
+--- Vue DrawingList.vue
+<script setup>
+import { ref } from 'vue';
+
+const drawings = ref(['52910-P2000_REV.B.pdf', '52910-P2000_REV.C.pdf']);
+</script>
+
+<template>
+  <p v-if="drawings.length === 0">등록된 도면이 없습니다.</p>
+  <ul v-else>
+    <li v-for="name in drawings" :key="name">{{ name }}</li>
+  </ul>
+  <button @click="drawings = drawings.slice(1)">맨 위 도면 빼기</button>
+</template>
+
+--- React DrawingList.jsx
+import { useState } from 'react';
+
+export default function DrawingList() {
+  const [drawings, setDrawings] = useState(['52910-P2000_REV.B.pdf', '52910-P2000_REV.C.pdf']);
+
+  return (
+    <>
+      {drawings.length === 0
+        ? <p>등록된 도면이 없습니다.</p>
+        : <ul>{drawings.map(name => <li key={name}>{name}</li>)}</ul>}
+      <button onClick={() => setDrawings(drawings.slice(1))}>맨 위 도면 빼기</button>
+    </>
+  );
+}

@@ -1,0 +1,112 @@
+--- Vue DrawingSend.vue
+<script setup>
+import { onUnmounted, ref, useTemplateRef } from 'vue';
+import api from '@/api';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '64101-P2100', '86350-R0100'];
+const dialog = useTemplateRef('dialog');
+const done = ref(0);
+const failed = ref([]);
+const state = ref('finished');
+let controller = new AbortController();
+
+async function start() {
+  controller = new AbortController();
+  const { signal } = controller;
+  done.value = 0;
+  failed.value = [];
+  state.value = 'running';
+  dialog.value?.showModal();
+  for (const partNo of PART_NOS) {
+    try {
+      await api.post(`/drawing/${partNo}/send`, null, { signal });
+    } catch {
+      if (signal.aborted) return;
+      failed.value.push(partNo);
+    }
+    done.value++;
+  }
+  if (!signal.aborted) state.value = 'finished';
+}
+
+function stop() {
+  controller.abort();
+  state.value = 'stopped';
+}
+onUnmounted(() => controller.abort());
+
+function onClose() {
+  if (state.value === 'running') dialog.value?.showModal();
+}
+</script>
+
+<template>
+  <div>
+    <button @click="start">도면 {{ PART_NOS.length }}건 보내기</button>
+    <dialog ref="dialog" aria-labelledby="send-title" @close="onClose">
+      <h3 id="send-title">{{ state === 'running' ? '도면 보내는 중' : state === 'stopped' ? '중지했습니다' : '전송이 끝났습니다' }}</h3>
+      <progress :value="done" :max="PART_NOS.length" aria-label="진행률"></progress>
+      <p>{{ done }} / {{ PART_NOS.length }}건 · 실패 {{ failed.length }}건</p>
+      <p v-if="failed.length" class="error">실패: {{ failed.join(', ') }}</p>
+      <div class="buttons">
+        <button v-if="state === 'running'" @click="stop">중지</button>
+        <button v-else @click="dialog?.close()">닫기</button>
+      </div>
+    </dialog>
+  </div>
+</template>
+
+--- React DrawingSend.jsx
+import { useEffect, useRef, useState } from 'react';
+import api from '@/api';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '64101-P2100', '86350-R0100'];
+
+export default function DrawingSend() {
+  const dialog = useRef(null);
+  const controller = useRef(null);
+  const [done, setDone] = useState(0);
+  const [failed, setFailed] = useState([]);
+  const [state, setState] = useState('finished');
+
+  useEffect(() => () => controller.current?.abort(), []);
+
+  async function start() {
+    controller.current = new AbortController();
+    const { signal } = controller.current;
+    setDone(0);
+    setFailed([]);
+    setState('running');
+    dialog.current?.showModal();
+    for (const partNo of PART_NOS) {
+      try {
+        await api.post(`/drawing/${partNo}/send`, null, { signal });
+      } catch {
+        if (signal.aborted) return;
+        setFailed(list => [...list, partNo]);
+      }
+      setDone(n => n + 1);
+    }
+    if (!signal.aborted) setState('finished');
+  }
+
+  function stop() {
+    controller.current?.abort();
+    setState('stopped');
+  }
+
+  return (
+    <div>
+      <button onClick={start}>도면 {PART_NOS.length}건 보내기</button>
+      <dialog ref={dialog} aria-labelledby="send-title" onClose={() => { if (state === 'running') dialog.current?.showModal(); }}>
+        <h3 id="send-title">{state === 'running' ? '도면 보내는 중' : state === 'stopped' ? '중지했습니다' : '전송이 끝났습니다'}</h3>
+        <progress value={done} max={PART_NOS.length} aria-label="진행률" />
+        <p>{done} / {PART_NOS.length}건 · 실패 {failed.length}건</p>
+        {failed.length > 0 && <p className="error">실패: {failed.join(', ')}</p>}
+        <div className="buttons">
+          {state === 'running' ? <button onClick={stop}>중지</button> : <button onClick={() => dialog.current?.close()}>닫기</button>}
+        </div>
+      </dialog>
+    </div>
+  );
+}

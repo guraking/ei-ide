@@ -1,0 +1,47 @@
+--- Vue PartHeader.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const part = ref(null);
+const failed = ref(false);
+
+onMounted(async () => {
+  try {
+    part.value = (await api.get('/part/52910-P2000')).data;
+  } catch {
+    failed.value = true;
+  }
+});
+</script>
+
+<template>
+  <section v-cloak>
+    <h3 v-if="part">{{ part.partNo }} {{ part.partName }}</h3>
+    <p v-else-if="failed">부품을 불러오지 못했습니다.</p>
+    <p v-else>불러오는 중</p>
+  </section>
+</template>
+
+--- React PartHeader.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function PartHeader() {
+  const [part, setPart] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/part/52910-P2000', { signal: controller.signal })
+      .then(res => setPart(res.data))
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <section>
+      {part ? <h3>{part.partNo} {part.partName}</h3> : <p>{failed ? '부품을 불러오지 못했습니다.' : '불러오는 중'}</p>}
+    </section>
+  );
+}

@@ -1,0 +1,65 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import PartActions from './PartActions.vue';
+
+const message = ref('처리 내역이 없습니다.');
+
+function changeStatus(partNo, status) {
+  message.value = `${partNo} → ${status}`;
+}
+</script>
+
+<template>
+  <PartActions part-no="52910-P2000" @status="changeStatus" @remove="message = $event + ' 삭제'" @reload="message = '새로 고침'" />
+  <p>{{ message }}</p>
+</template>
+
+--- Vue PartActions.vue
+<script setup>
+defineProps({
+  partNo: { type: String, required: true },
+});
+const emit = defineEmits(['status', 'remove', 'reload']);
+</script>
+
+<template>
+  <button @click="emit('status', partNo, 'APPROVED')">승인</button>
+  <button @click="emit('remove', partNo)">삭제</button>
+  <button @click="emit('reload')">새로 고침</button>
+</template>
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import PartActions from './PartActions';
+
+export default function PartPage() {
+  const [message, setMessage] = useState('처리 내역이 없습니다.');
+
+  function changeStatus(partNo, status) {
+    setMessage(`${partNo} → ${status}`);
+  }
+
+  return (
+    <>
+      <PartActions
+        partNo="52910-P2000"
+        onStatus={changeStatus}
+        onRemove={partNo => setMessage(partNo + ' 삭제')}
+        onReload={() => setMessage('새로 고침')}
+      />
+      <p>{message}</p>
+    </>
+  );
+}
+
+--- React PartActions.jsx
+export default function PartActions({ partNo, onStatus, onRemove, onReload }) {
+  return (
+    <>
+      <button onClick={() => onStatus(partNo, 'APPROVED')}>승인</button>
+      <button onClick={() => onRemove(partNo)}>삭제</button>
+      <button onClick={() => onReload?.()}>새로 고침</button>
+    </>
+  );
+}

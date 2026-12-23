@@ -1,0 +1,112 @@
+--- Vue ProcessOrder.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([
+  { cd: 'P10', cdNm: '프레스' },
+  { cd: 'P20', cdNm: '용접' },
+  { cd: 'P30', cdNm: '도장' },
+  { cd: 'P40', cdNm: '검사' },
+]);
+const selected = ref('');
+const message = ref('');
+const saving = ref(false);
+const index = computed(() => rows.value.findIndex(r => r.cd === selected.value));
+
+function move(to) {
+  const [row] = rows.value.splice(index.value, 1);
+  rows.value.splice(to, 0, row);
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.put('/process/order', rows.value.map(r => r.cd));
+    message.value = '순서를 저장했습니다.';
+  } catch {
+    message.value = '순서를 저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <fieldset :disabled="saving">
+    <button :disabled="index < 1" @click="move(0)">맨 위</button>
+    <button :disabled="index < 1" @click="move(index - 1)">위로</button>
+    <button :disabled="index < 0 || index === rows.length - 1" @click="move(index + 1)">아래로</button>
+    <button :disabled="index < 0 || index === rows.length - 1" @click="move(rows.length - 1)">맨 아래</button>
+    <button @click="save">순서 저장</button>
+  </fieldset>
+  <table>
+    <thead><tr><th class="pick">선택</th><th class="pick">순번</th><th>공정 코드</th><th>공정명</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.cd" :class="{ on: r.cd === selected }" @click="selected = r.cd">
+        <td><input v-model="selected" type="radio" name="process" :value="r.cd" :aria-label="r.cdNm"></td>
+        <td>{{ i + 1 }}</td>
+        <td>{{ r.cd }}</td>
+        <td>{{ r.cdNm }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React ProcessOrder.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function ProcessOrder() {
+  const [rows, setRows] = useState([
+    { cd: 'P10', cdNm: '프레스' },
+    { cd: 'P20', cdNm: '용접' },
+    { cd: 'P30', cdNm: '도장' },
+    { cd: 'P40', cdNm: '검사' },
+  ]);
+  const [selected, setSelected] = useState('');
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const index = rows.findIndex(r => r.cd === selected);
+
+  const move = (to) => setRows(rows.toSpliced(index, 1).toSpliced(to, 0, rows[index]));
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api.put('/process/order', rows.map(r => r.cd));
+      setMessage('순서를 저장했습니다.');
+    } catch {
+      setMessage('순서를 저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <fieldset disabled={saving}>
+        <button disabled={index < 1} onClick={() => move(0)}>맨 위</button>
+        <button disabled={index < 1} onClick={() => move(index - 1)}>위로</button>
+        <button disabled={index < 0 || index === rows.length - 1} onClick={() => move(index + 1)}>아래로</button>
+        <button disabled={index < 0 || index === rows.length - 1} onClick={() => move(rows.length - 1)}>맨 아래</button>
+        <button onClick={save}>순서 저장</button>
+      </fieldset>
+      <table>
+        <thead><tr><th className="pick">선택</th><th className="pick">순번</th><th>공정 코드</th><th>공정명</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.cd} className={r.cd === selected ? 'on' : ''} onClick={() => setSelected(r.cd)}>
+              <td><input type="radio" name="process" checked={r.cd === selected} aria-label={r.cdNm} onChange={() => setSelected(r.cd)} /></td>
+              <td>{i + 1}</td>
+              <td>{r.cd}</td>
+              <td>{r.cdNm}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

@@ -1,0 +1,114 @@
+--- Vue PatchForm.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+function changedOnly(before, after) {
+  const keys = Object.keys(after);
+  return Object.fromEntries(keys.filter(k => after[k] !== before[k]).map(k => [k, after[k]]));
+}
+
+const original = ref(null);
+const form = ref({ partName: '', vendor: '', memo: '' });
+const message = ref('');
+const changes = computed(() => (original.value ? changedOnly(original.value, form.value) : {}));
+
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/part/52910-P2000');
+    original.value = data;
+    form.value = { ...data };
+  } catch {
+    message.value = '조회하지 못했습니다.';
+  }
+});
+
+async function save() {
+  if (Object.keys(changes.value).length === 0) {
+    message.value = '바뀐 값이 없습니다.';
+    return;
+  }
+  const sent = { ...form.value };
+  try {
+    await api.patch('/part/52910-P2000', changes.value);
+    original.value = sent;
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  }
+}
+</script>
+
+<template>
+  <form v-if="original" class="form" @submit.prevent="save">
+    <label for="partName">품명</label>
+    <input id="partName" v-model="form.partName" />
+    <label for="vendor">협력사</label>
+    <input id="vendor" v-model="form.vendor" />
+    <label for="memo">비고</label>
+    <input id="memo" v-model="form.memo" />
+    <div class="buttons"><button>저장</button></div>
+  </form>
+  <p>보낼 값: {{ JSON.stringify(changes) }}</p>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React PatchForm.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+function changedOnly(before, after) {
+  const keys = Object.keys(after);
+  return Object.fromEntries(keys.filter(k => after[k] !== before[k]).map(k => [k, after[k]]));
+}
+
+export default function PatchForm() {
+  const [original, setOriginal] = useState(null);
+  const [form, setForm] = useState({ partName: '', vendor: '', memo: '' });
+  const [message, setMessage] = useState('');
+  const changes = original ? changedOnly(original, form) : {};
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/part/52910-P2000', { signal: controller.signal }).then(({ data }) => {
+      setOriginal(data);
+      setForm(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage('조회하지 못했습니다.');
+    });
+    return () => controller.abort();
+  }, []);
+
+  async function save(e) {
+    e.preventDefault();
+    if (Object.keys(changes).length === 0) {
+      setMessage('바뀐 값이 없습니다.');
+      return;
+    }
+    try {
+      await api.patch('/part/52910-P2000', changes);
+      setOriginal(form);
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    }
+  }
+
+  return (
+    <>
+      {original && (
+        <form className="form" onSubmit={save}>
+          <label htmlFor="partName">품명</label>
+          <input id="partName" value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} />
+          <label htmlFor="vendor">협력사</label>
+          <input id="vendor" value={form.vendor} onChange={e => setForm({ ...form, vendor: e.target.value })} />
+          <label htmlFor="memo">비고</label>
+          <input id="memo" value={form.memo} onChange={e => setForm({ ...form, memo: e.target.value })} />
+          <div className="buttons"><button>저장</button></div>
+        </form>
+      )}
+      <p>보낼 값: {JSON.stringify(changes)}</p>
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

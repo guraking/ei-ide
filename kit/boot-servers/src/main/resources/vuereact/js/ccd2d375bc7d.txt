@@ -1,0 +1,39 @@
+--- Vue MemoEditor.vue
+<script setup>
+import { ref } from 'vue';
+
+const memo = ref('');
+const saved = ref('');
+</script>
+
+<template>
+  <div @keydown.ctrl.s.prevent="saved = memo">
+    <label for="memo">작업 메모</label>
+    <textarea id="memo" v-model="memo" rows="3" />
+  </div>
+  <p>{{ memo === saved ? '저장됨' : '저장 안 함 (Ctrl+S)' }}</p>
+</template>
+
+--- React MemoEditor.jsx
+import { useState } from 'react';
+
+export default function MemoEditor() {
+  const [memo, setMemo] = useState('');
+  const [saved, setSaved] = useState('');
+
+  function onKeyDown(e) {
+    if (!e.ctrlKey || e.key.toLowerCase() !== 's') return;
+    e.preventDefault();
+    setSaved(memo);
+  }
+
+  return (
+    <>
+      <div onKeyDown={onKeyDown}>
+        <label htmlFor="memo">작업 메모</label>
+        <textarea id="memo" value={memo} onChange={e => setMemo(e.target.value)} rows={3} />
+      </div>
+      <p>{memo === saved ? '저장됨' : '저장 안 함 (Ctrl+S)'}</p>
+    </>
+  );
+}

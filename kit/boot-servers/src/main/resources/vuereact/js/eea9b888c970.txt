@@ -1,0 +1,54 @@
+--- Vue IssueDraft.vue
+<script setup>
+import { ref, watch } from 'vue';
+
+const DRAFT_KEY = 'issue-draft';
+const empty = { title: '', content: '' };
+const form = ref(loadDraft());
+
+function loadDraft() {
+  try {
+    return { ...empty, ...JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}') };
+  } catch {
+    return { ...empty };
+  }
+}
+
+watch(form, value => localStorage.setItem(DRAFT_KEY, JSON.stringify(value)), { deep: true });
+</script>
+
+<template>
+  <p><input v-model="form.title" placeholder="제목"></p>
+  <p><textarea v-model="form.content" placeholder="내용" rows="3" /></p>
+  <button @click="form = { ...empty }">비우기</button>
+</template>
+
+--- React IssueDraft.jsx
+import { useEffect, useState } from 'react';
+
+const DRAFT_KEY = 'issue-draft';
+const empty = { title: '', content: '' };
+
+function loadDraft() {
+  try {
+    return { ...empty, ...JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}') };
+  } catch {
+    return empty;
+  }
+}
+
+export default function IssueDraft() {
+  const [form, setForm] = useState(loadDraft);
+
+  useEffect(() => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(form));
+  }, [form]);
+
+  return (
+    <>
+      <p><input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="제목" /></p>
+      <p><textarea value={form.content} onChange={e => setForm({ ...form, content: e.target.value })} placeholder="내용" rows={3} /></p>
+      <button onClick={() => setForm(empty)}>비우기</button>
+    </>
+  );
+}

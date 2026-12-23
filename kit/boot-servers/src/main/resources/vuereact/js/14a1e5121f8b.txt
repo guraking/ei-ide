@@ -1,0 +1,40 @@
+--- Vue StatusCombo.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const STATUS = [{ cd: 'DRAFT', cdNm: '작성 중' }, { cd: 'IN_PROGRESS', cdNm: '결재 중' }, { cd: 'APPROVED', cdNm: '승인' }];
+const rows = [{ issueNo: 'IS-2026-0142', status: 'APPROVED' }, { issueNo: 'IS-2026-0143', status: 'DRAFT' }];
+const status = ref('');
+const filtered = computed(() => rows.filter(r => !status.value || r.status === status.value));
+</script>
+
+<template>
+  <label for="status">상태</label>
+  <select id="status" v-model="status">
+    <option value="">전체</option>
+    <option v-for="o in STATUS" :key="o.cd" :value="o.cd">{{ o.cdNm }}</option>
+  </select>
+  <p>{{ filtered.map(r => r.issueNo).join(', ') || '해당하는 이슈가 없습니다.' }}</p>
+</template>
+
+--- React StatusCombo.jsx
+import { useState } from 'react';
+
+const STATUS = [{ cd: 'DRAFT', cdNm: '작성 중' }, { cd: 'IN_PROGRESS', cdNm: '결재 중' }, { cd: 'APPROVED', cdNm: '승인' }];
+const rows = [{ issueNo: 'IS-2026-0142', status: 'APPROVED' }, { issueNo: 'IS-2026-0143', status: 'DRAFT' }];
+
+export default function StatusCombo() {
+  const [status, setStatus] = useState('');
+  const filtered = rows.filter(r => !status || r.status === status);
+
+  return (
+    <>
+      <label htmlFor="status">상태</label>
+      <select id="status" value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="">전체</option>
+        {STATUS.map(o => <option key={o.cd} value={o.cd}>{o.cdNm}</option>)}
+      </select>
+      <p>{filtered.map(r => r.issueNo).join(', ') || '해당하는 이슈가 없습니다.'}</p>
+    </>
+  );
+}

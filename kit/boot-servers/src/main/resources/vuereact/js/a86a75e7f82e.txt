@@ -1,0 +1,165 @@
+--- Vue ChargeField.vue
+<script setup>
+import { ref } from 'vue';
+import UserPopup from './UserPopup.vue';
+
+const charge = ref(null);
+const popupOpen = ref(false);
+
+function onPick(user) {
+  charge.value = user;
+  popupOpen.value = false;
+}
+</script>
+
+<template>
+  <label for="charge">담당자</label>
+  <div class="charge">
+    <input id="charge" :value="charge ? `${charge.userName} (${charge.deptNm})` : ''" readonly placeholder="찾기로 고르세요" />
+    <button @click="popupOpen = true">찾기</button>
+    <button :disabled="!charge" @click="charge = null">지우기</button>
+    <UserPopup v-if="popupOpen" @pick="onPick" @close="popupOpen = false" />
+  </div>
+  <p>저장할 사번: {{ charge?.empNo ?? '없음' }}</p>
+</template>
+
+--- Vue UserPopup.vue
+<script setup>
+import { onMounted, ref, useTemplateRef } from 'vue';
+import api from '@/api';
+
+const emit = defineEmits(['pick', 'close']);
+
+const dialog = useTemplateRef('dialog');
+const keyword = ref('');
+const users = ref(null);
+const error = ref('');
+const searching = ref(false);
+
+onMounted(() => dialog.value?.showModal());
+
+async function search() {
+  error.value = '';
+  searching.value = true;
+  try {
+    users.value = (await api.get('/user/list', { params: { keyword: keyword.value.trim() } })).data;
+  } catch {
+    error.value = '조회하지 못했습니다.';
+  } finally {
+    searching.value = false;
+  }
+}
+
+function pick(user) {
+  dialog.value?.close();
+  emit('pick', user);
+}
+</script>
+
+<template>
+  <dialog ref="dialog" aria-label="사용자 찾기" @close="emit('close')">
+    <form @submit.prevent="search">
+      <input v-model="keyword" placeholder="이름 또는 사번" />
+      <button :disabled="searching">조회</button>
+      <button type="button" @click="dialog?.close()">닫기</button>
+    </form>
+    <p v-if="error">{{ error }}</p>
+    <table v-if="users">
+      <thead><tr><th>사번</th><th>이름</th><th>부서</th><th>선택</th></tr></thead>
+      <tbody>
+        <tr v-for="u in users" :key="u.empNo" @dblclick="pick(u)">
+          <td>{{ u.empNo }}</td><td>{{ u.userName }}</td><td>{{ u.deptNm }}</td>
+          <td><button :aria-label="`${u.empNo} 선택`" @click="pick(u)">선택</button></td>
+        </tr>
+        <tr v-if="!users.length"><td colspan="4">조회된 사용자가 없습니다.</td></tr>
+      </tbody>
+    </table>
+  </dialog>
+</template>
+
+--- React ChargeField.jsx
+import { useState } from 'react';
+import UserPopup from './UserPopup';
+
+export default function ChargeField() {
+  const [charge, setCharge] = useState(null);
+  const [popupOpen, setPopupOpen] = useState(false);
+
+  function onPick(user) {
+    setCharge(user);
+    setPopupOpen(false);
+  }
+
+  return (
+    <>
+      <label htmlFor="charge">담당자</label>
+      <div className="charge">
+        <input id="charge" value={charge ? `${charge.userName} (${charge.deptNm})` : ''} readOnly placeholder="찾기로 고르세요" />
+        <button onClick={() => setPopupOpen(true)}>찾기</button>
+        <button disabled={!charge} onClick={() => setCharge(null)}>지우기</button>
+        {popupOpen && <UserPopup onPick={onPick} onClose={() => setPopupOpen(false)} />}
+      </div>
+      <p>저장할 사번: {charge?.empNo ?? '없음'}</p>
+    </>
+  );
+}
+
+--- React UserPopup.jsx
+import { useEffect, useRef, useState } from 'react';
+import api from '@/api';
+
+export default function UserPopup({ onPick, onClose }) {
+  const dialog = useRef(null);
+  const [keyword, setKeyword] = useState('');
+  const [users, setUsers] = useState(null);
+  const [error, setError] = useState('');
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, []);
+
+  async function search(e) {
+    e.preventDefault();
+    setError('');
+    setSearching(true);
+    try {
+      const { data } = await api.get('/user/list', { params: { keyword: keyword.trim() } });
+      setUsers(data);
+    } catch {
+      setError('조회하지 못했습니다.');
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function pick(user) {
+    dialog.current?.close();
+    onPick(user);
+  }
+
+  return (
+    <dialog ref={dialog} aria-label="사용자 찾기" onClose={onClose}>
+      <form onSubmit={search}>
+        <input value={keyword} placeholder="이름 또는 사번" onChange={e => setKeyword(e.target.value)} />
+        <button disabled={searching}>조회</button>
+        <button type="button" onClick={() => dialog.current?.close()}>닫기</button>
+      </form>
+      {error && <p>{error}</p>}
+      {users && (
+        <table>
+          <thead><tr><th>사번</th><th>이름</th><th>부서</th><th>선택</th></tr></thead>
+          <tbody>
+            {users.map(u => (
+              <tr key={u.empNo} onDoubleClick={() => pick(u)}>
+                <td>{u.empNo}</td><td>{u.userName}</td><td>{u.deptNm}</td>
+                <td><button aria-label={`${u.empNo} 선택`} onClick={() => pick(u)}>선택</button></td>
+              </tr>
+            ))}
+            {!users.length && <tr><td colSpan={4}>조회된 사용자가 없습니다.</td></tr>}
+          </tbody>
+        </table>
+      )}
+    </dialog>
+  );
+}

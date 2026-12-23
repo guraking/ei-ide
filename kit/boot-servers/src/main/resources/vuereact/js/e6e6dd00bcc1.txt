@@ -1,0 +1,27 @@
+--- Vue RemarkForm.vue
+<script setup>
+import { reactive } from 'vue';
+
+const form = reactive({ partNo: '52910-P2000', qty: 120, remark: '' });
+</script>
+
+<template>
+  <input v-model="form.remark" placeholder="비고" />
+  <button @click="form.qty += 10">수량 +10</button>
+  <p>{{ form.partNo }} / {{ form.qty }}개 / {{ form.remark || '비고 없음' }}</p>
+</template>
+
+--- React RemarkForm.jsx
+import { useState } from 'react';
+
+export default function RemarkForm() {
+  const [form, setForm] = useState({ partNo: '52910-P2000', qty: 120, remark: '' });
+
+  return (
+    <>
+      <input value={form.remark} onChange={e => setForm({ ...form, remark: e.target.value })} placeholder="비고" />
+      <button onClick={() => setForm(prev => ({ ...prev, qty: prev.qty + 10 }))}>수량 +10</button>
+      <p>{form.partNo} / {form.qty}개 / {form.remark || '비고 없음'}</p>
+    </>
+  );
+}

@@ -1,0 +1,67 @@
+--- Vue ReceiveForm.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import { vEnterNext } from './enterNext';
+
+const form = reactive({ partNo: '', qty: '', unitPrice: '' });
+const message = ref('');
+</script>
+
+<template>
+  <form v-enter-next class="fields" @submit.prevent="message = `${form.partNo} ${form.qty}개 입고`">
+    <input v-model="form.partNo" placeholder="품번">
+    <input v-model="form.qty" placeholder="수량">
+    <input v-model="form.unitPrice" placeholder="단가">
+    <button>입고</button>
+  </form>
+  <p>{{ message || '입고 전' }}</p>
+</template>
+
+--- Vue enterNext.js
+const FIELDS = 'input:not(:disabled, [readonly], [type=hidden]), select:not(:disabled), textarea:not(:disabled, [readonly])';
+
+function moveNext(e) {
+  const fields = [...e.currentTarget.querySelectorAll(FIELDS)];
+  const at = fields.indexOf(e.target);
+  if (e.key !== 'Enter' || e.isComposing || e.target instanceof HTMLTextAreaElement || at < 0 || at === fields.length - 1) return;
+  e.preventDefault();
+  fields[at + 1].focus();
+}
+
+export const vEnterNext = {
+  mounted(el) {
+    el.addEventListener('keydown', moveNext);
+  },
+};
+
+--- React ReceiveForm.jsx
+import { useState } from 'react';
+import { moveNext } from './enterNext';
+
+export default function ReceiveForm() {
+  const [form, setForm] = useState({ partNo: '', qty: '', unitPrice: '' });
+  const [message, setMessage] = useState('');
+
+  return (
+    <>
+      <form className="fields" onKeyDown={moveNext} onSubmit={e => { e.preventDefault(); setMessage(`${form.partNo} ${form.qty}개 입고`); }}>
+        <input placeholder="품번" value={form.partNo} onChange={e => setForm({ ...form, partNo: e.target.value })} />
+        <input placeholder="수량" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} />
+        <input placeholder="단가" value={form.unitPrice} onChange={e => setForm({ ...form, unitPrice: e.target.value })} />
+        <button>입고</button>
+      </form>
+      <p>{message || '입고 전'}</p>
+    </>
+  );
+}
+
+--- React enterNext.js
+const FIELDS = 'input:not(:disabled, [readonly], [type=hidden]), select:not(:disabled), textarea:not(:disabled, [readonly])';
+
+export function moveNext(e) {
+  const fields = [...e.currentTarget.querySelectorAll(FIELDS)];
+  const at = fields.indexOf(e.target);
+  if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.target instanceof HTMLTextAreaElement || at < 0 || at === fields.length - 1) return;
+  e.preventDefault();
+  fields[at + 1].focus();
+}

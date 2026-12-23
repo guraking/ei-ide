@@ -1,0 +1,110 @@
+--- Vue SideMenu.vue
+<script setup>
+import { computed, ref } from 'vue';
+import { MENUS, visibleMenus } from './menus';
+
+const ROLES = [
+  { name: '구매 담당', perms: ['PART_READ', 'ORDER_WRITE'] },
+  { name: '품질 담당', perms: ['PART_READ'] },
+  { name: '관리자', perms: ['PART_READ', 'ORDER_WRITE', 'ADMIN'] },
+];
+const role = ref(ROLES[0]);
+const menus = computed(() => visibleMenus(MENUS, role.value.perms));
+</script>
+
+<template>
+  <button v-for="r in ROLES" :key="r.name" :aria-pressed="r.name === role.name" @click="role = r">{{ r.name }}</button>
+  <nav aria-label="메뉴">
+    <ul>
+      <li v-for="menu in menus" :key="menu.name">
+        <RouterLink v-if="menu.path" :to="menu.path">{{ menu.name }}</RouterLink>
+        <template v-else>
+          <strong>{{ menu.name }}</strong>
+          <ul>
+            <li v-for="child in menu.children" :key="child.path"><RouterLink :to="child.path">{{ child.name }}</RouterLink></li>
+          </ul>
+        </template>
+      </li>
+    </ul>
+  </nav>
+</template>
+
+--- Vue menus.js
+export const MENUS = [
+  { name: '공지사항', path: '/notice' },
+  { name: '구매', children: [
+    { name: '부품 목록', path: '/part', perm: 'PART_READ' },
+    { name: '발주 등록', path: '/order/new', perm: 'ORDER_WRITE' },
+  ] },
+  { name: '관리', children: [
+    { name: '사용자 관리', path: '/admin/user', perm: 'ADMIN' },
+    { name: '코드 관리', path: '/admin/code', perm: 'ADMIN' },
+  ] },
+];
+
+export function visibleMenus(menus, perms) {
+  const can = (menu) => !menu.perm || perms.includes(menu.perm);
+  return menus
+    .filter(can)
+    .map(menu => (menu.children ? { ...menu, children: menu.children.filter(can) } : menu))
+    .filter(menu => menu.path || menu.children?.length);
+}
+
+--- React SideMenu.jsx
+import { useState } from 'react';
+import { NavLink } from 'react-router-dom';
+import { MENUS, visibleMenus } from './menus';
+
+const ROLES = [
+  { name: '구매 담당', perms: ['PART_READ', 'ORDER_WRITE'] },
+  { name: '품질 담당', perms: ['PART_READ'] },
+  { name: '관리자', perms: ['PART_READ', 'ORDER_WRITE', 'ADMIN'] },
+];
+
+export default function SideMenu() {
+  const [role, setRole] = useState(ROLES[0]);
+  const menus = visibleMenus(MENUS, role.perms);
+
+  return (
+    <>
+      {ROLES.map(r => <button key={r.name} aria-pressed={r.name === role.name} onClick={() => setRole(r)}>{r.name}</button>)}
+      <nav aria-label="메뉴">
+        <ul>
+          {menus.map(menu => (
+            <li key={menu.name}>
+              {menu.path ? <NavLink to={menu.path}>{menu.name}</NavLink> : (
+                <>
+                  <strong>{menu.name}</strong>
+                  <ul>
+                    {menu.children?.map(child => <li key={child.path}><NavLink to={child.path}>{child.name}</NavLink></li>)}
+                  </ul>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </>
+  );
+}
+
+--- React menus.js
+export const MENUS = [
+  { name: '공지사항', path: '/notice' },
+  { name: '구매', children: [
+    { name: '부품 목록', path: '/part', perm: 'PART_READ' },
+    { name: '발주 등록', path: '/order/new', perm: 'ORDER_WRITE' },
+  ] },
+  { name: '관리', children: [
+    { name: '사용자 관리', path: '/admin/user', perm: 'ADMIN' },
+    { name: '코드 관리', path: '/admin/code', perm: 'ADMIN' },
+  ] },
+];
+
+export function visibleMenus(menus, perms) {
+  const can = (menu) => !menu.perm || perms.includes(menu.perm);
+  return menus
+    .filter(can)
+    .map(menu => (menu.children ? { ...menu, children: menu.children.filter(can) } : menu))
+    .filter(menu => menu.path || menu.children?.length);
+}

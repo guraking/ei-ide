@@ -1,0 +1,89 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+import PartForm from './PartForm.vue';
+
+const form = useTemplateRef('form');
+const message = ref('저장 전');
+
+function save() {
+  const errors = form.value?.validate() ?? [];
+  message.value = errors.length ? errors.join(' ') : '저장했습니다.';
+}
+</script>
+
+<template>
+  <PartForm ref="form" />
+  <button @click="save">저장</button>
+  <p>{{ message }}</p>
+</template>
+
+--- Vue PartForm.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNo = ref('');
+const qty = ref('');
+
+function validate() {
+  const errors = [];
+  if (!partNo.value.trim()) errors.push('품번을 입력하세요.');
+  if (!(Number(qty.value) > 0)) errors.push('수량은 1 이상이어야 합니다.');
+  return errors;
+}
+
+defineExpose({ validate });
+</script>
+
+<template>
+  <div>
+    <input v-model="partNo" placeholder="품번">
+    <input v-model="qty" placeholder="수량" inputmode="numeric">
+  </div>
+</template>
+
+--- React PartPage.jsx
+import { useRef, useState } from 'react';
+import PartForm from './PartForm';
+
+export default function PartPage() {
+  const form = useRef(null);
+  const [message, setMessage] = useState('저장 전');
+
+  function save() {
+    const errors = form.current?.validate() ?? [];
+    setMessage(errors.length ? errors.join(' ') : '저장했습니다.');
+  }
+
+  return (
+    <>
+      <PartForm ref={form} />
+      <button onClick={save}>저장</button>
+      <p>{message}</p>
+    </>
+  );
+}
+
+--- React PartForm.jsx
+import { useImperativeHandle, useState } from 'react';
+
+export default function PartForm({ ref }) {
+  const [partNo, setPartNo] = useState('');
+  const [qty, setQty] = useState('');
+
+  useImperativeHandle(ref, () => ({
+    validate() {
+      const errors = [];
+      if (!partNo.trim()) errors.push('품번을 입력하세요.');
+      if (!(Number(qty) > 0)) errors.push('수량은 1 이상이어야 합니다.');
+      return errors;
+    },
+  }), [partNo, qty]);
+
+  return (
+    <div>
+      <input placeholder="품번" value={partNo} onChange={e => setPartNo(e.target.value)} />
+      <input placeholder="수량" inputMode="numeric" value={qty} onChange={e => setQty(e.target.value)} />
+    </div>
+  );
+}

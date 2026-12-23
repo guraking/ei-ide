@@ -1,0 +1,118 @@
+--- Vue PartHardDelete.vue
+<script setup>
+import { computed, ref, useTemplateRef } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const rows = ref([{ partNo: '52910-P2000', drawings: 12 }, { partNo: '86511-N9000', drawings: 3 }]);
+const target = ref({ partNo: '', drawings: 0 });
+const typed = ref('');
+const error = ref('');
+const deleting = ref(false);
+const dialog = useTemplateRef('dialog');
+const matched = computed(() => typed.value.trim() === target.value.partNo);
+
+function open(row) {
+  target.value = row;
+  typed.value = '';
+  error.value = '';
+  dialog.value?.showModal();
+}
+
+async function remove() {
+  if (!matched.value) return;
+  deleting.value = true;
+  error.value = '';
+  try {
+    await api.delete(`/part/${target.value.partNo}`);
+    rows.value = rows.value.filter(r => r.partNo !== target.value.partNo);
+    dialog.value?.close();
+  } catch (e) {
+    error.value = (axios.isAxiosError(e) && e.response?.data?.message) || '삭제하지 못했습니다.';
+    if (!dialog.value?.open) dialog.value?.showModal();
+  } finally {
+    deleting.value = false;
+  }
+}
+</script>
+
+<template>
+  <div>
+    <p v-for="r in rows" :key="r.partNo">{{ r.partNo }} <button :disabled="deleting" :aria-label="`${r.partNo} 삭제`" @click="open(r)">삭제</button></p>
+    <p v-if="!rows.length">부품이 없습니다.</p>
+    <dialog ref="dialog" aria-labelledby="delete-title">
+      <h3 id="delete-title">부품 영구 삭제</h3>
+      <p>도면 {{ target.drawings }}개도 함께 지워지고 되돌릴 수 없습니다.</p>
+      <form @submit.prevent="remove">
+        <label for="typed">계속하려면 <b>{{ target.partNo }}</b> 를 입력하세요.</label>
+        <input id="typed" v-model="typed" placeholder="품번" autocomplete="off">
+        <p class="error" role="alert">{{ error }}</p>
+        <div class="buttons">
+          <button class="danger" :disabled="!matched || deleting">영구 삭제</button>
+          <button type="button" @click="dialog?.close()">취소</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+</template>
+
+--- React PartHardDelete.jsx
+import { useRef, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function PartHardDelete() {
+  const [rows, setRows] = useState([{ partNo: '52910-P2000', drawings: 12 }, { partNo: '86511-N9000', drawings: 3 }]);
+  const [target, setTarget] = useState({ partNo: '', drawings: 0 });
+  const [typed, setTyped] = useState('');
+  const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const dialog = useRef(null);
+  const matched = typed.trim() === target.partNo;
+
+  function open(row) {
+    setTarget(row);
+    setTyped('');
+    setError('');
+    dialog.current?.showModal();
+  }
+
+  async function remove(e) {
+    e.preventDefault();
+    if (!matched) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await api.delete(`/part/${target.partNo}`);
+      setRows(list => list.filter(r => r.partNo !== target.partNo));
+      dialog.current?.close();
+    } catch (x) {
+      setError((axios.isAxiosError(x) && x.response?.data?.message) || '삭제하지 못했습니다.');
+      if (!dialog.current?.open) dialog.current?.showModal();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div>
+      {rows.map(r => (
+        <p key={r.partNo}>{r.partNo} <button disabled={deleting} aria-label={`${r.partNo} 삭제`} onClick={() => open(r)}>삭제</button></p>
+      ))}
+      {!rows.length && <p>부품이 없습니다.</p>}
+      <dialog ref={dialog} aria-labelledby="delete-title">
+        <h3 id="delete-title">부품 영구 삭제</h3>
+        <p>도면 {target.drawings}개도 함께 지워지고 되돌릴 수 없습니다.</p>
+        <form onSubmit={remove}>
+          <label htmlFor="typed">계속하려면 <b>{target.partNo}</b> 를 입력하세요.</label>
+          <input id="typed" value={typed} placeholder="품번" autoComplete="off" onChange={e => setTyped(e.target.value)} />
+          <p className="error" role="alert">{error}</p>
+          <div className="buttons">
+            <button className="danger" disabled={!matched || deleting}>영구 삭제</button>
+            <button type="button" onClick={() => dialog.current?.close()}>취소</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  );
+}

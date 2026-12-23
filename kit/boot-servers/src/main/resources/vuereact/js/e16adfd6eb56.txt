@@ -1,0 +1,27 @@
+--- Vue DrawingLink.vue
+<script setup>
+const drawings = [
+  { fileName: '52910-P2000#REV.C.pdf', remark: '홀 위치 변경' },
+  { fileName: '86511-N9000.pdf', remark: null },
+];
+</script>
+
+<template>
+  <p v-for="d in drawings" :key="d.fileName">
+    <a :href="`/drawing/${encodeURIComponent(d.fileName)}`" :title="d.remark ?? undefined" target="_blank" rel="noopener">{{ d.fileName }}</a>
+  </p>
+</template>
+
+--- React DrawingLink.jsx
+const drawings = [
+  { fileName: '52910-P2000#REV.C.pdf', remark: '홀 위치 변경' },
+  { fileName: '86511-N9000.pdf', remark: null },
+];
+
+export default function DrawingLink() {
+  return drawings.map(d => (
+    <p key={d.fileName}>
+      <a href={`/drawing/${encodeURIComponent(d.fileName)}`} title={d.remark ?? undefined} target="_blank" rel="noopener">{d.fileName}</a>
+    </p>
+  ));
+}

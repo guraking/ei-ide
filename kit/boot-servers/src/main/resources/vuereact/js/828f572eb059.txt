@@ -1,0 +1,82 @@
+--- Vue IssueCount.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const dept = ref('QA');
+const status = ref('DRAFT');
+const message = ref('조회 중…');
+
+watch([dept, status], async ([newDept, newStatus]) => {
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  try {
+    const res = await api.get('/issue/count', { params: { dept: newDept, status: newStatus }, signal: controller.signal });
+    message.value = `이슈 ${res.data}건`;
+  } catch {
+    if (!controller.signal.aborted) message.value = '조회하지 못했습니다.';
+  }
+}, { immediate: true });
+
+function reset() {
+  dept.value = 'QA';
+  status.value = 'DRAFT';
+}
+</script>
+
+<template>
+  <label for="dept">부서</label>
+  <select id="dept" v-model="dept">
+    <option value="QA">품질보증팀</option>
+    <option value="BODY">차체설계팀</option>
+  </select>
+  <label for="status">상태</label>
+  <select id="status" v-model="status">
+    <option value="DRAFT">작성 중</option>
+    <option value="APPROVED">승인</option>
+  </select>
+  <button @click="reset">초기화</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React IssueCount.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function IssueCount() {
+  const [dept, setDept] = useState('QA');
+  const [status, setStatus] = useState('DRAFT');
+  const [message, setMessage] = useState('조회 중…');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/issue/count', { params: { dept, status }, signal: controller.signal })
+      .then(res => setMessage(`이슈 ${res.data}건`))
+      .catch(() => {
+        if (!controller.signal.aborted) setMessage('조회하지 못했습니다.');
+      });
+    return () => controller.abort();
+  }, [dept, status]);
+
+  function reset() {
+    setDept('QA');
+    setStatus('DRAFT');
+  }
+
+  return (
+    <>
+      <label htmlFor="dept">부서</label>
+      <select id="dept" value={dept} onChange={e => setDept(e.target.value)}>
+        <option value="QA">품질보증팀</option>
+        <option value="BODY">차체설계팀</option>
+      </select>
+      <label htmlFor="status">상태</label>
+      <select id="status" value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="DRAFT">작성 중</option>
+        <option value="APPROVED">승인</option>
+      </select>
+      <button onClick={reset}>초기화</button>
+      <p>{message}</p>
+    </>
+  );
+}

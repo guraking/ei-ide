@@ -1,0 +1,127 @@
+--- Vue CodePage.vue
+<script setup>
+import { ref } from 'vue';
+import CodeSelect from './CodeSelect.vue';
+
+const grpCd = ref('PART_STATUS');
+const status = ref('');
+const nextStatus = ref('');
+</script>
+
+<template>
+  <CodeSelect v-model="status" grpCd="PART_STATUS" label="상태" />
+  <CodeSelect v-model="nextStatus" :grpCd="grpCd" label="바꿀 상태" />
+  <p>{{ status || '선택 안 함' }} → {{ nextStatus || '선택 안 함' }}</p>
+  <button @click="grpCd = 'ISSUE_STATUS'; nextStatus = ''">이슈 상태로 바꾸기</button>
+</template>
+
+--- Vue CodeSelect.vue
+<script setup>
+import { computed, watch } from 'vue';
+import { useCodeStore } from './codeStore';
+
+const { grpCd, label } = defineProps({
+  grpCd: { type: String, required: true },
+  label: { type: String, required: true },
+});
+const model = defineModel({ type: String, required: true });
+const store = useCodeStore();
+const codes = computed(() => store.codes[grpCd] ?? []);
+watch(() => grpCd, cd => store.load(cd), { immediate: true });
+</script>
+
+<template>
+  <select v-model="model" :aria-label="label">
+    <option value="">{{ label }}</option>
+    <option v-for="code in codes" :key="code.cd" :value="code.cd">{{ code.cdNm }}</option>
+  </select>
+</template>
+
+--- Vue codeStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+import api from '@/api';
+
+export const useCodeStore = defineStore('code', () => {
+  const codes = ref({});
+  const requests = new Map();
+
+  function load(grpCd) {
+    const running = requests.get(grpCd);
+    if (running) return running;
+    const request = api.get(`/code/${grpCd}`)
+      .then(res => { codes.value[grpCd] = res.data; })
+      .catch(() => { requests.delete(grpCd); });
+    requests.set(grpCd, request);
+    return request;
+  }
+
+  return { codes, load };
+});
+
+--- React CodePage.jsx
+import { useState } from 'react';
+import CodeSelect from './CodeSelect';
+
+export default function CodePage() {
+  const [status, setStatus] = useState('');
+  const [nextStatus, setNextStatus] = useState('');
+  const [grpCd, setGrpCd] = useState('PART_STATUS');
+
+  function changeGroup() {
+    setGrpCd('ISSUE_STATUS');
+    setNextStatus('');
+  }
+
+  return (
+    <>
+      <CodeSelect grpCd="PART_STATUS" label="상태" value={status} onChange={setStatus} />
+      <CodeSelect grpCd={grpCd} label="바꿀 상태" value={nextStatus} onChange={setNextStatus} />
+      <p>{status || '선택 안 함'} → {nextStatus || '선택 안 함'}</p>
+      <button onClick={changeGroup}>이슈 상태로 바꾸기</button>
+    </>
+  );
+}
+
+--- React CodeSelect.jsx
+import { useCodes } from './codeStore';
+
+export default function CodeSelect({ grpCd, label, value, onChange }) {
+  const codes = useCodes(grpCd);
+
+  return (
+    <select value={value} onChange={e => onChange(e.target.value)} aria-label={label}>
+      <option value="">{label}</option>
+      {codes.map(code => <option key={code.cd} value={code.cd}>{code.cdNm}</option>)}
+    </select>
+  );
+}
+
+--- React codeStore.js
+import { useEffect } from 'react';
+import { create } from 'zustand';
+import api from '@/api';
+
+const EMPTY = [];
+const requests = new Map();
+
+export const useCodeStore = create()(set => ({
+  codes: {},
+  load: grpCd => {
+    const running = requests.get(grpCd);
+    if (running) return running;
+    const request = api.get(`/code/${grpCd}`)
+      .then(res => set(state => ({ codes: { ...state.codes, [grpCd]: res.data } })))
+      .catch(() => { requests.delete(grpCd); });
+    requests.set(grpCd, request);
+    return request;
+  },
+}));
+
+export function useCodes(grpCd) {
+  const load = useCodeStore(state => state.load);
+  useEffect(() => {
+    load(grpCd);
+  }, [load, grpCd]);
+  return useCodeStore(state => state.codes[grpCd] ?? EMPTY);
+}

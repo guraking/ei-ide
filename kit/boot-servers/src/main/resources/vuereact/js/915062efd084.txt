@@ -1,0 +1,58 @@
+--- Vue ApprovalBox.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+import api from '@/api';
+
+const message = ref('조회 중…');
+
+async function load() {
+  try {
+    message.value = `결재 대기 ${(await api.get('/approval/waiting')).data}건`;
+  } catch {
+    message.value = '조회하지 못했습니다.';
+  }
+}
+
+function onVisible() {
+  if (document.visibilityState === 'visible') load();
+}
+
+onMounted(() => {
+  load();
+  document.addEventListener('visibilitychange', onVisible);
+});
+onUnmounted(() => document.removeEventListener('visibilitychange', onVisible));
+</script>
+
+<template>
+  <p>{{ message }}</p>
+</template>
+
+--- React ApprovalBox.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function ApprovalBox() {
+  const [message, setMessage] = useState('조회 중…');
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const res = await api.get('/approval/waiting');
+        setMessage(`결재 대기 ${res.data}건`);
+      } catch {
+        setMessage('조회하지 못했습니다.');
+      }
+    }
+
+    function onVisible() {
+      if (document.visibilityState === 'visible') load();
+    }
+
+    load();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
+  return <p>{message}</p>;
+}

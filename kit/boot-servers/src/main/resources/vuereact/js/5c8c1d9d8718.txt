@@ -1,0 +1,37 @@
+--- Vue PartNoField.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const form = ref({ partNo: '' });
+const partNo = computed({
+  get: () => form.value.partNo,
+  set: value => { form.value.partNo = value.toUpperCase().replace(/\s/g, ''); },
+});
+
+function syncInput(e) {
+  e.target.value = partNo.value;
+}
+</script>
+
+<template>
+  <input v-model="partNo" placeholder="품번" @change="syncInput">
+  <p>저장할 품번: {{ form.partNo || '없음' }}</p>
+</template>
+
+--- React PartNoField.jsx
+import { useState } from 'react';
+
+export default function PartNoField() {
+  const [form, setForm] = useState({ partNo: '' });
+
+  function changePartNo(value) {
+    setForm({ ...form, partNo: value.toUpperCase().replace(/\s/g, '') });
+  }
+
+  return (
+    <>
+      <input value={form.partNo} onChange={e => changePartNo(e.target.value)} placeholder="품번" />
+      <p>저장할 품번: {form.partNo || '없음'}</p>
+    </>
+  );
+}

@@ -1,0 +1,79 @@
+--- Vue CsvExport.vue
+<script setup>
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200, memo: '도금, 두께 "8um" 확인' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 0, memo: null },
+  { partNo: '86512-N9000', partName: '리어 범퍼 커버', qty: 45, memo: '=SUM(A1:A9)' },
+];
+
+function toCell(value) {
+  if (typeof value === 'number') return String(value);
+  const text = (value ?? '').replace(/^[=+\-@]/, "'$&");
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function download() {
+  const rows = [['품번', '품명', '수량', '비고'], ...parts.map(p => [p.partNo, p.partName, p.qty, p.memo])];
+  const csv = '\uFEFF' + rows.map(r => r.map(toCell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `부품 목록_${new Date().toLocaleDateString('sv-SE')}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+</script>
+
+<template>
+  <button :disabled="!parts.length" @click="download">CSV 받기</button>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>비고</th></tr></thead>
+    <tbody>
+      <tr v-for="p in parts" :key="p.partNo">
+        <td>{{ p.partNo }}</td><td>{{ p.partName }}</td><td>{{ p.qty.toLocaleString('ko-KR') }}</td><td>{{ p.memo }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React CsvExport.jsx
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200, memo: '도금, 두께 "8um" 확인' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 0, memo: null },
+  { partNo: '86512-N9000', partName: '리어 범퍼 커버', qty: 45, memo: '=SUM(A1:A9)' },
+];
+
+function toCell(value) {
+  if (typeof value === 'number') return String(value);
+  const text = (value ?? '').replace(/^[=+\-@]/, "'$&");
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function download() {
+  const rows = [['품번', '품명', '수량', '비고'], ...parts.map(p => [p.partNo, p.partName, p.qty, p.memo])];
+  const csv = '\uFEFF' + rows.map(r => r.map(toCell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `부품 목록_${new Date().toLocaleDateString('sv-SE')}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export default function CsvExport() {
+  return (
+    <>
+      <button disabled={!parts.length} onClick={download}>CSV 받기</button>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>비고</th></tr></thead>
+        <tbody>
+          {parts.map(p => (
+            <tr key={p.partNo}>
+              <td>{p.partNo}</td><td>{p.partName}</td><td>{p.qty.toLocaleString('ko-KR')}</td><td>{p.memo}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

@@ -1,0 +1,142 @@
+--- Vue App.vue
+<script setup>
+import { ref } from 'vue';
+import LoginForm from './LoginForm.vue';
+
+const userName = ref('');
+</script>
+
+<template>
+  <LoginForm v-if="!userName" @login="userName = $event" />
+  <p v-else>{{ userName }}님, 로그인했습니다.</p>
+</template>
+
+--- Vue LoginForm.vue
+<script setup>
+import { nextTick, ref, useTemplateRef } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const KEY = 'login-emp-no';
+const MESSAGES = {
+  401: '사번 또는 비밀번호가 맞지 않습니다.',
+  423: '계정이 잠겼습니다. 관리자에게 문의하세요.',
+};
+const emit = defineEmits(['login']);
+const empNo = ref(localStorage.getItem(KEY) ?? '');
+const password = ref('');
+const remember = ref(empNo.value !== '');
+const sending = ref(false);
+const error = ref('');
+const passwordInput = useTemplateRef('passwordInput');
+
+async function submit() {
+  if (sending.value) return;
+  if (!empNo.value.trim() || !password.value) {
+    error.value = '사번과 비밀번호를 입력하세요.';
+    return;
+  }
+  sending.value = true;
+  error.value = '';
+  try {
+    const { data } = await api.post('/auth/login', { empNo: empNo.value.trim(), password: password.value });
+    if (remember.value) localStorage.setItem(KEY, empNo.value.trim());
+    else localStorage.removeItem(KEY);
+    emit('login', data.userName);
+  } catch (e) {
+    const status = axios.isAxiosError(e) ? e.response?.status : undefined;
+    error.value = MESSAGES[status ?? 0] ?? '로그인하지 못했습니다. 잠시 뒤 다시 시도하세요.';
+    password.value = '';
+    sending.value = false;
+    await nextTick();
+    passwordInput.value?.focus();
+  }
+}
+</script>
+
+<template>
+  <form class="login" @submit.prevent="submit">
+    <h2>구매 시스템</h2>
+    <label for="empNo">사번</label>
+    <input id="empNo" v-model="empNo" autocomplete="username" :disabled="sending">
+    <label for="password">비밀번호</label>
+    <input id="password" ref="passwordInput" v-model="password" type="password" autocomplete="current-password" :disabled="sending">
+    <label><input v-model="remember" type="checkbox"> 사번 저장</label>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <button :disabled="sending">{{ sending ? '로그인 중…' : '로그인' }}</button>
+  </form>
+</template>
+
+--- React App.jsx
+import { useState } from 'react';
+import LoginForm from './LoginForm';
+
+export default function App() {
+  const [userName, setUserName] = useState('');
+
+  if (!userName) return <LoginForm onLogin={setUserName} />;
+  return <p>{userName}님, 로그인했습니다.</p>;
+}
+
+--- React LoginForm.jsx
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import axios from 'axios';
+import api from '@/api';
+
+const KEY = 'login-emp-no';
+const MESSAGES = {
+  401: '사번 또는 비밀번호가 맞지 않습니다.',
+  423: '계정이 잠겼습니다. 관리자에게 문의하세요.',
+};
+
+export default function LoginForm({ onLogin }) {
+  const [empNo, setEmpNo] = useState(() => localStorage.getItem(KEY) ?? '');
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(empNo !== '');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const passwordInput = useRef(null);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (sending) return;
+    if (!empNo.trim() || !password) {
+      setError('사번과 비밀번호를 입력하세요.');
+      return;
+    }
+    setSending(true);
+    setError('');
+    try {
+      const { data } = await api.post('/auth/login', { empNo: empNo.trim(), password });
+      if (remember) localStorage.setItem(KEY, empNo.trim());
+      else localStorage.removeItem(KEY);
+      onLogin(data.userName);
+    } catch (e) {
+      const status = axios.isAxiosError(e) ? e.response?.status : undefined;
+      // 막아 둔 입력을 먼저 풀어 그려야 포커스가 간다
+      flushSync(() => {
+        setError(MESSAGES[status ?? 0] ?? '로그인하지 못했습니다. 잠시 뒤 다시 시도하세요.');
+        setPassword('');
+        setSending(false);
+      });
+      passwordInput.current?.focus();
+    }
+  }
+
+  return (
+    <form className="login" onSubmit={submit}>
+      <h2>구매 시스템</h2>
+      <label htmlFor="empNo">사번</label>
+      <input id="empNo" value={empNo} onChange={e => setEmpNo(e.target.value)} autoComplete="username" disabled={sending} />
+      <label htmlFor="password">비밀번호</label>
+      <input
+        id="password" ref={passwordInput} type="password" value={password} onChange={e => setPassword(e.target.value)}
+        autoComplete="current-password" disabled={sending}
+      />
+      <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> 사번 저장</label>
+      {error && <p role="alert">{error}</p>}
+      <button disabled={sending}>{sending ? '로그인 중…' : '로그인'}</button>
+    </form>
+  );
+}

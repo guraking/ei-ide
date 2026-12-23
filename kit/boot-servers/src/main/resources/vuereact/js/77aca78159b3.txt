@@ -1,0 +1,77 @@
+--- Vue App.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const token = sessionStorage.getItem('token');
+const leaving = ref(false);
+
+function login() {
+  sessionStorage.setItem('token', 'sample-token');
+  window.location.replace('/part');
+}
+
+async function logout() {
+  if (!window.confirm('로그아웃할까요?')) return;
+  leaving.value = true;
+  try {
+    await api.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` }, timeout: 3000 });
+  } catch {
+    // 서버에 알리지 못해도 이 PC 에서는 로그아웃한다
+  }
+  sessionStorage.clear();
+  window.location.replace('/login');
+}
+</script>
+
+<template>
+  <template v-if="token">
+    <h2>부품 목록</h2>
+    <button :disabled="leaving" @click="logout">로그아웃</button>
+  </template>
+  <template v-else>
+    <h2>로그인</h2>
+    <button @click="login">로그인</button>
+  </template>
+</template>
+
+--- React App.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function App() {
+  const [token] = useState(() => sessionStorage.getItem('token'));
+  const [leaving, setLeaving] = useState(false);
+
+  function login() {
+    sessionStorage.setItem('token', 'sample-token');
+    window.location.replace('/part');
+  }
+
+  async function logout() {
+    if (!window.confirm('로그아웃할까요?')) return;
+    setLeaving(true);
+    try {
+      await api.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` }, timeout: 3000 });
+    } catch {
+      // 서버에 알리지 못해도 이 PC 에서는 로그아웃한다
+    }
+    sessionStorage.clear();
+    window.location.replace('/login');
+  }
+
+  if (!token) {
+    return (
+      <>
+        <h2>로그인</h2>
+        <button onClick={login}>로그인</button>
+      </>
+    );
+  }
+  return (
+    <>
+      <h2>부품 목록</h2>
+      <button disabled={leaving} onClick={logout}>로그아웃</button>
+    </>
+  );
+}

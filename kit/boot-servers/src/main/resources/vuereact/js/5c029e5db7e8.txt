@@ -1,0 +1,116 @@
+--- Vue DeptSearch.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const DEPTS = [
+  { id: 'D10', name: '개발본부', children: [
+    { id: 'D11', name: '차체설계팀', children: [{ id: 'D111', name: '범퍼설계파트' }, { id: 'D112', name: '램프설계파트' }] },
+    { id: 'D12', name: '시작개발팀' },
+  ] },
+  { id: 'D20', name: '품질본부', children: [{ id: 'D21', name: '부품품질팀' }, { id: 'D22', name: '설계품질팀' }] },
+];
+const word = ref('');
+const opened = ref(new Set(['D10']));
+
+/** 맞는 항목이거나 아래에 맞는 항목이 있는 것만 남긴다. */
+function search(depts, text) {
+  return depts.flatMap(d => {
+    const children = search(d.children ?? [], text);
+    return children.length || d.name.includes(text) ? [{ ...d, children }] : [];
+  });
+}
+function flatten(depts, depth = 0) {
+  return depts.flatMap(dept => {
+    const open = !!word.value.trim() || opened.value.has(dept.id);
+    return [{ dept, depth, open }, ...(open ? flatten(dept.children ?? [], depth + 1) : [])];
+  });
+}
+const rows = computed(() => flatten(word.value.trim() ? search(DEPTS, word.value.trim()) : DEPTS));
+
+function toggle(id) {
+  if (!opened.value.delete(id)) opened.value.add(id);
+}
+function parts(name) {
+  const text = word.value.trim();
+  const at = text ? name.indexOf(text) : -1;
+  return at < 0 ? [name, '', ''] : [name.slice(0, at), text, name.slice(at + text.length)];
+}
+</script>
+
+<template>
+  <input v-model="word" type="search" placeholder="부서 이름">
+  <ul class="tree">
+    <li v-for="{ dept, depth, open } in rows" :key="dept.id" :style="{ paddingLeft: `${depth * 20}px` }">
+      <button
+        v-if="dept.children?.length" class="icon" :aria-label="`${dept.name} 펼치기`" :aria-expanded="open"
+        :disabled="!!word.trim()" @click="toggle(dept.id)"
+      >{{ open ? '▾' : '▸' }}</button>
+      <span v-else class="icon"></span>
+      <span class="name">{{ parts(dept.name)[0] }}<mark v-if="parts(dept.name)[1]">{{ parts(dept.name)[1] }}</mark>{{ parts(dept.name)[2] }}</span>
+    </li>
+  </ul>
+  <p v-if="!rows.length">찾는 부서가 없습니다.</p>
+</template>
+
+--- React DeptSearch.jsx
+import { useState } from 'react';
+
+const DEPTS = [
+  { id: 'D10', name: '개발본부', children: [
+    { id: 'D11', name: '차체설계팀', children: [{ id: 'D111', name: '범퍼설계파트' }, { id: 'D112', name: '램프설계파트' }] },
+    { id: 'D12', name: '시작개발팀' },
+  ] },
+  { id: 'D20', name: '품질본부', children: [{ id: 'D21', name: '부품품질팀' }, { id: 'D22', name: '설계품질팀' }] },
+];
+
+/** 맞는 항목이거나 아래에 맞는 항목이 있는 것만 남긴다. */
+function search(depts, text) {
+  return depts.flatMap(d => {
+    const children = search(d.children ?? [], text);
+    return children.length || d.name.includes(text) ? [{ ...d, children }] : [];
+  });
+}
+
+function Mark({ name, text }) {
+  const at = text ? name.indexOf(text) : -1;
+  return at < 0 ? name : <>{name.slice(0, at)}<mark>{text}</mark>{name.slice(at + text.length)}</>;
+}
+
+export default function DeptSearch() {
+  const [word, setWord] = useState('');
+  const [opened, setOpened] = useState(() => new Set(['D10']));
+  const text = word.trim();
+
+  function flatten(depts, depth = 0) {
+    return depts.flatMap(dept => {
+      const open = !!text || opened.has(dept.id);
+      return [{ dept, depth, open }, ...(open ? flatten(dept.children ?? [], depth + 1) : [])];
+    });
+  }
+  function toggle(id) {
+    const next = new Set(opened);
+    if (!next.delete(id)) next.add(id);
+    setOpened(next);
+  }
+  const rows = flatten(text ? search(DEPTS, text) : DEPTS);
+
+  return (
+    <>
+      <input type="search" placeholder="부서 이름" value={word} onChange={e => setWord(e.target.value)} />
+      <ul className="tree">
+        {rows.map(({ dept, depth, open }) => (
+          <li key={dept.id} style={{ paddingLeft: `${depth * 20}px` }}>
+            {dept.children?.length
+              ? (
+                <button className="icon" aria-label={`${dept.name} 펼치기`} aria-expanded={open} disabled={!!text} onClick={() => toggle(dept.id)}>
+                  {open ? '▾' : '▸'}
+                </button>
+              ) : <span className="icon" />}
+            <span className="name"><Mark name={dept.name} text={text} /></span>
+          </li>
+        ))}
+      </ul>
+      {!rows.length && <p>찾는 부서가 없습니다.</p>}
+    </>
+  );
+}

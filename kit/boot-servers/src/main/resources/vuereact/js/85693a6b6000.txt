@@ -1,0 +1,120 @@
+--- Vue PasteImage.vue
+<script setup>
+import { onMounted, onUnmounted, onWatcherCleanup, ref, shallowRef, watch } from 'vue';
+import api from '@/api';
+
+const image = shallowRef(null);
+const previewUrl = ref('');
+const message = ref('');
+const saving = ref(false);
+
+function onPaste(e) {
+  const pasted = Array.from(e.clipboardData?.files ?? []).find(f => f.type.startsWith('image/'));
+  if (!pasted || e.clipboardData?.types.includes('text/plain')) return;
+  e.preventDefault();
+  const time = new Date().toLocaleString('sv-SE').replace(/\D/g, '');
+  image.value = new File([pasted], `캡처_${time}.${pasted.type.split('/')[1]}`, { type: pasted.type });
+  message.value = '';
+}
+
+onMounted(() => document.addEventListener('paste', onPaste));
+onUnmounted(() => document.removeEventListener('paste', onPaste));
+
+watch(image, file => {
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  previewUrl.value = url;
+  onWatcherCleanup(() => URL.revokeObjectURL(url));
+});
+
+async function save() {
+  const file = image.value;
+  if (!file) return;
+  const body = new FormData();
+  body.append('file', file);
+  saving.value = true;
+  try {
+    await api.post('/issue/IS-2026-0142/files', body);
+    message.value = `${file.name} 첨부했습니다.`;
+    if (image.value === file) image.value = null;
+  } catch {
+    message.value = '첨부하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <label>설명 <input placeholder="글은 그대로 붙여 넣어집니다" /></label>
+  <div v-if="image" class="capture">
+    <img :src="previewUrl" :alt="image.name" />
+    <p>{{ image.name }}</p>
+    <button :disabled="saving" @click="save">첨부</button>
+    <button @click="image = null">취소</button>
+  </div>
+  <p v-else class="hint">캡처한 이미지를 Ctrl+V 로 붙여 넣으세요</p>
+  <p v-if="message" role="status">{{ message }}</p>
+</template>
+
+--- React PasteImage.jsx
+import { useEffect, useRef, useState } from 'react';
+import api from '@/api';
+
+export default function PasteImage() {
+  const [image, setImage] = useState(null);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const preview = useRef(null);
+
+  useEffect(() => {
+    function onPaste(e) {
+      const pasted = Array.from(e.clipboardData?.files ?? []).find(f => f.type.startsWith('image/'));
+      if (!pasted || e.clipboardData?.types.includes('text/plain')) return;
+      e.preventDefault();
+      const time = new Date().toLocaleString('sv-SE').replace(/\D/g, '');
+      setImage(new File([pasted], `캡처_${time}.${pasted.type.split('/')[1]}`, { type: pasted.type }));
+      setMessage('');
+    }
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
+
+  useEffect(() => {
+    if (!image) return;
+    const url = URL.createObjectURL(image);
+    if (preview.current) preview.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+
+  async function save() {
+    if (!image) return;
+    const body = new FormData();
+    body.append('file', image);
+    setSaving(true);
+    try {
+      await api.post('/issue/IS-2026-0142/files', body);
+      setMessage(`${image.name} 첨부했습니다.`);
+      setImage(prev => (prev === image ? null : prev));
+    } catch {
+      setMessage('첨부하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <label>설명 <input placeholder="글은 그대로 붙여 넣어집니다" /></label>
+      {image ? (
+        <div className="capture">
+          <img ref={preview} alt={image.name} />
+          <p>{image.name}</p>
+          <button disabled={saving} onClick={save}>첨부</button>
+          <button onClick={() => setImage(null)}>취소</button>
+        </div>
+      ) : <p className="hint">캡처한 이미지를 Ctrl+V 로 붙여 넣으세요</p>}
+      {message && <p role="status">{message}</p>}
+    </>
+  );
+}

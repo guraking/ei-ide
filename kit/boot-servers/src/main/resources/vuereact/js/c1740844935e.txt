@@ -1,0 +1,121 @@
+--- Vue PartForm.vue
+<script setup>
+import { computed, reactive, ref, useTemplateRef } from 'vue';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+const FIELDS = [{ name: 'partNo', label: '품번' }, { name: 'partName', label: '품명' }, { name: 'unitPrice', label: '단가' }];
+
+const formEl = useTemplateRef('formEl');
+const form = reactive({ partNo: '', partName: '', unitPrice: '' });
+const errors = ref({});
+const saving = ref(false);
+const message = ref('');
+const others = computed(() => Object.keys(errors.value).filter(k => !(k in form)).map(k => errors.value[k]));
+
+function errorsOf(e) {
+  if (!isAxiosError(e) || e.response?.status !== 400) return null;
+  const list = e.response.data?.errors;
+  return list?.length ? Object.fromEntries(list.map(x => [x.field, x.message])) : null;
+}
+
+async function save() {
+  saving.value = true;
+  errors.value = {};
+  message.value = '';
+  try {
+    await api.post('/part', form);
+    message.value = '저장했습니다.';
+  } catch (e) {
+    const found = errorsOf(e);
+    if (!found) {
+      message.value = '저장에 실패했습니다.';
+      return;
+    }
+    errors.value = found;
+    const first = FIELDS.find(f => found[f.name]);
+    if (first) formEl.value?.elements.namedItem(first.name)?.focus();
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <form ref="formEl" novalidate @submit.prevent="save">
+    <p v-if="message" role="status">{{ message }}</p>
+    <p v-for="text in others" :key="text" class="error" role="alert">{{ text }}</p>
+    <div v-for="f in FIELDS" :key="f.name" class="row">
+      <label :for="f.name">{{ f.label }}</label>
+      <input
+        :id="f.name" v-model="form[f.name]" :name="f.name" :aria-invalid="!!errors[f.name]"
+        :aria-describedby="`${f.name}Error`" @input="delete errors[f.name]"
+      />
+      <span :id="`${f.name}Error`" class="error">{{ errors[f.name] }}</span>
+    </div>
+    <button :disabled="saving">저장</button>
+  </form>
+</template>
+
+--- React PartForm.jsx
+import { useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+const FIELDS = [{ name: 'partNo', label: '품번' }, { name: 'partName', label: '품명' }, { name: 'unitPrice', label: '단가' }];
+
+function errorsOf(e) {
+  if (!isAxiosError(e) || e.response?.status !== 400) return null;
+  const list = e.response.data?.errors;
+  return list?.length ? Object.fromEntries(list.map(x => [x.field, x.message])) : null;
+}
+
+export default function PartForm() {
+  const formEl = useRef(null);
+  const [form, setForm] = useState({ partNo: '', partName: '', unitPrice: '' });
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const others = Object.keys(errors).filter(k => !(k in form)).map(k => errors[k]);
+
+  async function save() {
+    setSaving(true);
+    setErrors({});
+    setMessage('');
+    try {
+      await api.post('/part', form);
+      setMessage('저장했습니다.');
+    } catch (e) {
+      const found = errorsOf(e);
+      if (!found) {
+        setMessage('저장에 실패했습니다.');
+        return;
+      }
+      setErrors(found);
+      const first = FIELDS.find(f => found[f.name]);
+      if (first) formEl.current?.elements.namedItem(first.name)?.focus();
+    } finally {
+      setSaving(false);
+    }
+  }
+  function change(name, value) {
+    setForm({ ...form, [name]: value });
+    setErrors(({ [name]: _, ...rest }) => rest);
+  }
+
+  return (
+    <form ref={formEl} noValidate onSubmit={e => { e.preventDefault(); save(); }}>
+      {message && <p role="status">{message}</p>}
+      {others.map(text => <p key={text} className="error" role="alert">{text}</p>)}
+      {FIELDS.map(f => (
+        <div key={f.name} className="row">
+          <label htmlFor={f.name}>{f.label}</label>
+          <input id={f.name} name={f.name} value={form[f.name]} onChange={e => change(f.name, e.target.value)}
+            aria-invalid={!!errors[f.name]} aria-describedby={`${f.name}Error`} />
+          <span id={`${f.name}Error`} className="error">{errors[f.name]}</span>
+        </div>
+      ))}
+      <button disabled={saving}>저장</button>
+    </form>
+  );
+}

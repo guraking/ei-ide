@@ -1,0 +1,46 @@
+--- Vue BuildLog.vue
+<script setup>
+import { computed, onUpdated, ref, useTemplateRef } from 'vue';
+
+const logs = ref(['정보 1호기 시작', '에러 온도 센서 끊김', '정보 2호기 시작', '에러 유압 낮음', '정보 3호기 시작']);
+const errorOnly = ref(false);
+const shown = computed(() => (errorOnly.value ? logs.value.filter(log => log.startsWith('에러')) : logs.value));
+const box = useTemplateRef('box');
+
+onUpdated(() => {
+  if (box.value) box.value.scrollTop = box.value.scrollHeight;
+});
+</script>
+
+<template>
+  <button @click="logs.push(`에러 ${logs.length + 1}번 알림`)">로그 받기</button>
+  <label><input v-model="errorOnly" type="checkbox"> 에러만</label>
+  <ul ref="box" class="log">
+    <li v-for="log in shown" :key="log">{{ log }}</li>
+  </ul>
+</template>
+
+--- React BuildLog.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function BuildLog() {
+  const [logs, setLogs] = useState(['정보 1호기 시작', '에러 온도 센서 끊김', '정보 2호기 시작', '에러 유압 낮음', '정보 3호기 시작']);
+  const [errorOnly, setErrorOnly] = useState(false);
+  const shown = errorOnly ? logs.filter(log => log.startsWith('에러')) : logs;
+  const box = useRef(null);
+
+  // dependency 배열을 적지 않으면 렌더링이 끝날 때마다 실행된다
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  });
+
+  return (
+    <>
+      <button onClick={() => setLogs([...logs, `에러 ${logs.length + 1}번 알림`])}>로그 받기</button>
+      <label><input type="checkbox" checked={errorOnly} onChange={e => setErrorOnly(e.target.checked)} /> 에러만</label>
+      <ul ref={box} className="log">
+        {shown.map(log => <li key={log}>{log}</li>)}
+      </ul>
+    </>
+  );
+}

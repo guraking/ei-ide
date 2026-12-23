@@ -1,0 +1,94 @@
+--- Vue DrawingScroll.vue
+<script setup>
+import { ref } from 'vue';
+import { useThrottle } from './useThrottle';
+
+const drawings = Array.from({ length: 30 }, (_, i) => `도면 ${i + 1}장`);
+const percent = ref(0);
+
+const updatePercent = useThrottle((box) => {
+  percent.value = Math.round((box.scrollTop / (box.scrollHeight - box.clientHeight)) * 100);
+}, 200);
+
+function onScroll(e) {
+  updatePercent(e.currentTarget);
+}
+</script>
+
+<template>
+  <p class="percent">읽은 위치 {{ percent }}%</p>
+  <ul class="box" @scroll="onScroll">
+    <li v-for="drawing in drawings" :key="drawing">{{ drawing }}</li>
+  </ul>
+</template>
+
+--- Vue useThrottle.js
+import { onScopeDispose } from 'vue';
+
+export function useThrottle(work, ms) {
+  let lastRun = 0;
+  let timer;
+
+  function run(...args) {
+    lastRun = Date.now();
+    work(...args);
+  }
+
+  onScopeDispose(() => clearTimeout(timer));
+
+  return (...args) => {
+    clearTimeout(timer);
+    const rest = lastRun + ms - Date.now();
+    if (rest <= 0) run(...args);
+    else timer = setTimeout(() => run(...args), rest);
+  };
+}
+
+--- React DrawingScroll.jsx
+import { useState } from 'react';
+import { useThrottle } from './useThrottle';
+
+const drawings = Array.from({ length: 30 }, (_, i) => `도면 ${i + 1}장`);
+
+export default function DrawingScroll() {
+  const [percent, setPercent] = useState(0);
+
+  const updatePercent = useThrottle((box) => {
+    setPercent(Math.round((box.scrollTop / (box.scrollHeight - box.clientHeight)) * 100));
+  }, 200);
+
+  return (
+    <>
+      <p className="percent">읽은 위치 {percent}%</p>
+      <ul className="box" onScroll={e => updatePercent(e.currentTarget)}>
+        {drawings.map(drawing => <li key={drawing}>{drawing}</li>)}
+      </ul>
+    </>
+  );
+}
+
+--- React useThrottle.js
+import { useCallback, useEffect, useRef } from 'react';
+
+export function useThrottle(work, ms) {
+  const latest = useRef(work);
+  const lastRun = useRef(0);
+  const timer = useRef(undefined);
+
+  useEffect(() => {
+    latest.current = work;
+  });
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  return useCallback((...args) => {
+    function run() {
+      lastRun.current = Date.now();
+      latest.current(...args);
+    }
+
+    clearTimeout(timer.current);
+    const rest = lastRun.current + ms - Date.now();
+    if (rest <= 0) run();
+    else timer.current = setTimeout(run, rest);
+  }, [ms]);
+}

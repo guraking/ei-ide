@@ -1,0 +1,78 @@
+--- Vue LiveNotice.vue
+<script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+
+const MAX = 20;
+const NAME = { connecting: '연결 중', open: '연결됨', closed: '연결 끊김' };
+const state = ref('connecting');
+const notices = ref([]);
+const readId = ref(0);
+const unread = computed(() => notices.value.filter(n => n.id > readId.value).length);
+const readAll = () => {
+  readId.value = notices.value[0]?.id ?? 0;
+};
+
+let source;
+onMounted(() => {
+  source = new EventSource('/api/notice/stream');
+  source.onopen = () => { state.value = 'open'; };
+  source.onerror = () => { state.value = source.readyState === EventSource.CLOSED ? 'closed' : 'connecting'; };
+  source.onmessage = e => {
+    const notice = JSON.parse(e.data);
+    // 다시 연결되면 같은 알림이 또 올 수 있다
+    notices.value = [notice, ...notices.value.filter(n => n.id !== notice.id)].slice(0, MAX);
+  };
+});
+onUnmounted(() => source.close());
+</script>
+
+<template>
+  <div class="head">
+    <b>알림 <span v-if="unread" class="badge">{{ unread }}</span></b>
+    <small :class="state">{{ NAME[state] }}</small>
+    <button :disabled="!unread" @click="readAll">모두 읽음</button>
+  </div>
+  <p v-if="!notices.length">받은 알림이 없습니다.</p>
+  <ul>
+    <li v-for="n in notices" :key="n.id" :class="{ unread: n.id > readId }">{{ n.title }} <time>{{ n.at }}</time></li>
+  </ul>
+</template>
+
+--- React LiveNotice.jsx
+import { useEffect, useState } from 'react';
+
+const MAX = 20;
+const NAME = { connecting: '연결 중', open: '연결됨', closed: '연결 끊김' };
+
+export default function LiveNotice() {
+  const [state, setState] = useState('connecting');
+  const [notices, setNotices] = useState([]);
+  const [readId, setReadId] = useState(0);
+  const unread = notices.filter(n => n.id > readId).length;
+
+  useEffect(() => {
+    const source = new EventSource('/api/notice/stream');
+    source.onopen = () => setState('open');
+    source.onerror = () => setState(source.readyState === EventSource.CLOSED ? 'closed' : 'connecting');
+    source.onmessage = e => {
+      const notice = JSON.parse(e.data);
+      // 다시 연결되면 같은 알림이 또 올 수 있다
+      setNotices(prev => [notice, ...prev.filter(n => n.id !== notice.id)].slice(0, MAX));
+    };
+    return () => source.close();
+  }, []);
+
+  return (
+    <>
+      <div className="head">
+        <b>알림 {unread > 0 && <span className="badge">{unread}</span>}</b>
+        <small className={state}>{NAME[state]}</small>
+        <button disabled={!unread} onClick={() => setReadId(notices[0]?.id ?? 0)}>모두 읽음</button>
+      </div>
+      {!notices.length && <p>받은 알림이 없습니다.</p>}
+      <ul>
+        {notices.map(n => <li key={n.id} className={n.id > readId ? 'unread' : ''}>{n.title} <time>{n.at}</time></li>)}
+      </ul>
+    </>
+  );
+}

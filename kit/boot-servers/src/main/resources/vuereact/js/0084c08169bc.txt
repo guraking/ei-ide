@@ -1,0 +1,81 @@
+--- Vue OrderTable.vue
+<script setup>
+import { ref } from 'vue';
+import OrderRow from './OrderRow.vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120 },
+  { partNo: '86511-N9000', qty: 35 },
+  { partNo: '86350-P1000', qty: 80 },
+]);
+
+function add(partNo) {
+  const row = rows.value.find(r => r.partNo === partNo);
+  if (row) row.qty += 10;
+}
+</script>
+
+<template>
+  <table>
+    <tbody><OrderRow v-for="row in rows" :key="row.partNo" :row="row" @add="add" /></tbody>
+  </table>
+</template>
+
+--- Vue OrderRow.vue
+<script setup>
+import { onUpdated } from 'vue';
+
+const { row } = defineProps({
+  row: { type: Object, required: true },
+});
+const emit = defineEmits(['add']);
+
+onUpdated(() => console.log('다시 그림', row.partNo));
+</script>
+
+<template>
+  <tr>
+    <td>{{ row.partNo }}</td>
+    <td>{{ row.qty }}개</td>
+    <td><button :aria-label="row.partNo + ' 10개 더하기'" @click="emit('add', row.partNo)">+10</button></td>
+  </tr>
+</template>
+
+--- React OrderTable.jsx
+import { useCallback, useState } from 'react';
+import OrderRow from './OrderRow';
+
+export default function OrderTable() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120 },
+    { partNo: '86511-N9000', qty: 35 },
+    { partNo: '86350-P1000', qty: 80 },
+  ]);
+
+  const add = useCallback((partNo) => {
+    setRows(prev => prev.map(row => row.partNo === partNo ? { ...row, qty: row.qty + 10 } : row));
+  }, []);
+
+  return (
+    <table>
+      <tbody>{rows.map(row => <OrderRow key={row.partNo} row={row} onAdd={add} />)}</tbody>
+    </table>
+  );
+}
+
+--- React OrderRow.jsx
+import { memo, useEffect } from 'react';
+
+const OrderRow = memo(function OrderRow({ row, onAdd }) {
+  useEffect(() => console.log('다시 그림', row.partNo));
+
+  return (
+    <tr>
+      <td>{row.partNo}</td>
+      <td>{row.qty}개</td>
+      <td><button aria-label={row.partNo + ' 10개 더하기'} onClick={() => onAdd(row.partNo)}>+10</button></td>
+    </tr>
+  );
+});
+
+export default OrderRow;

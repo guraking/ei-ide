@@ -1,0 +1,89 @@
+--- Vue EventForm.vue
+<script setup>
+import { ref } from 'vue';
+
+const message = ref('이벤트를 기다립니다.');
+
+function onInput(e) {
+  message.value = '입력 ' + e.target.value;
+}
+
+function onKeydown(e) {
+  if (e.key === 'Escape') message.value = '입력 취소';
+}
+
+function onSelect(e) {
+  message.value = '선택 ' + e.target.value;
+}
+
+function onFile(e) {
+  message.value = '파일 ' + (e.target.files?.[0]?.name ?? '없음');
+}
+
+function onCopy(e) {
+  message.value = e.shiftKey ? '이름까지 복사' : '품번만 복사';
+}
+
+function onSubmit(e) {
+  const data = new FormData(e.currentTarget);
+  message.value = '저장 ' + data.get('partNo');
+}
+</script>
+
+<template>
+  <form @submit.prevent="onSubmit">
+    <p><input name="partNo" placeholder="품번" @input="onInput" @keydown="onKeydown"></p>
+    <p>
+      <select aria-label="차종" @change="onSelect"><option>NX4</option><option>TX5</option></select>
+      <input type="file" aria-label="도면" @change="onFile">
+    </p>
+    <p><button type="button" @click="onCopy">복사</button><button>저장</button></p>
+  </form>
+  <p>{{ message }}</p>
+</template>
+
+--- React EventForm.jsx
+import { useState } from 'react';
+
+export default function EventForm() {
+  const [message, setMessage] = useState('이벤트를 기다립니다.');
+
+  function onInput(e) {
+    setMessage('입력 ' + e.currentTarget.value);
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape') setMessage('입력 취소');
+  }
+
+  function onSelect(e) {
+    setMessage('선택 ' + e.currentTarget.value);
+  }
+
+  function onFile(e) {
+    setMessage('파일 ' + (e.currentTarget.files?.[0]?.name ?? '없음'));
+  }
+
+  function onCopy(e) {
+    setMessage(e.shiftKey ? '이름까지 복사' : '품번만 복사');
+  }
+
+  function onSubmit(e) {
+    e.preventDefault();
+    setMessage('저장 ' + new FormData(e.currentTarget).get('partNo'));
+  }
+
+  return (
+    <>
+      <form onSubmit={onSubmit}>
+        <p><input name="partNo" placeholder="품번" onChange={onInput} onKeyDown={onKeyDown} /></p>
+        <p>
+          <select aria-label="차종" onChange={onSelect}><option>NX4</option><option>TX5</option></select>
+          <input type="file" aria-label="도면" onChange={onFile} />
+        </p>
+        <p><button type="button" onClick={onCopy}>복사</button><button>저장</button></p>
+      </form>
+      <p>{message}</p>
+    </>
+  );
+}

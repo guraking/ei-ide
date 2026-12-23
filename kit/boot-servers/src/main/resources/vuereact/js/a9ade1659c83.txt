@@ -1,0 +1,31 @@
+--- Vue UseYnCheck.vue
+<script setup>
+import { reactive } from 'vue';
+
+const part = reactive({ partNo: '52910-P2000', useYn: 'Y', safetyYn: 'N' });
+</script>
+
+<template>
+  <label><input v-model="part.useYn" type="checkbox" true-value="Y" false-value="N" /> 사용</label>
+  <label><input v-model="part.safetyYn" type="checkbox" true-value="Y" false-value="N" /> 보안 부품</label>
+  <p>저장할 값: 사용 {{ part.useYn }}, 보안 부품 {{ part.safetyYn }}</p>
+</template>
+
+--- React UseYnCheck.jsx
+import { useState } from 'react';
+
+export default function UseYnCheck() {
+  const [part, setPart] = useState({ partNo: '52910-P2000', useYn: 'Y', safetyYn: 'N' });
+
+  return (
+    <>
+      <label>
+        <input type="checkbox" checked={part.useYn === 'Y'} onChange={e => setPart({ ...part, useYn: e.target.checked ? 'Y' : 'N' })} /> 사용
+      </label>
+      <label>
+        <input type="checkbox" checked={part.safetyYn === 'Y'} onChange={e => setPart({ ...part, safetyYn: e.target.checked ? 'Y' : 'N' })} /> 보안 부품
+      </label>
+      <p>저장할 값: 사용 {part.useYn}, 보안 부품 {part.safetyYn}</p>
+    </>
+  );
+}

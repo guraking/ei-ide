@@ -1,0 +1,43 @@
+--- Vue GuardedLink.vue
+<script setup>
+import { ref } from 'vue';
+
+const locked = ref(true);
+const message = ref('');
+
+function openDrawing(e) {
+  if (!locked.value) return;
+  e.preventDefault();
+  message.value = '승인 전 도면은 내려받을 수 없습니다.';
+}
+</script>
+
+<template>
+  <p><a href="#help" @click.prevent="message = '도움말: 승인된 도면만 배포됩니다.'">도움말</a></p>
+  <p><a href="#drawing" @click="openDrawing">52910-P2000_REV.C.pdf</a></p>
+  <button @click="locked = false">승인 처리</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React GuardedLink.jsx
+import { useState } from 'react';
+
+export default function GuardedLink() {
+  const [locked, setLocked] = useState(true);
+  const [message, setMessage] = useState('');
+
+  function openDrawing(e) {
+    if (!locked) return;
+    e.preventDefault();
+    setMessage('승인 전 도면은 내려받을 수 없습니다.');
+  }
+
+  return (
+    <>
+      <p><a href="#help" onClick={e => { e.preventDefault(); setMessage('도움말: 승인된 도면만 배포됩니다.'); }}>도움말</a></p>
+      <p><a href="#drawing" onClick={openDrawing}>52910-P2000_REV.C.pdf</a></p>
+      <button onClick={() => setLocked(false)}>승인 처리</button>
+      <p>{message}</p>
+    </>
+  );
+}

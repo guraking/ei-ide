@@ -1,0 +1,130 @@
+--- Vue IssueApprove.vue
+<script setup>
+import { ref } from 'vue';
+import ConfirmModal from './ConfirmModal.vue';
+import { ask } from './useConfirm';
+
+const status = ref('IN_PROGRESS');
+
+async function approve() {
+  if (!(await ask('IS-2026-0142 이슈를 승인할까요?'))) return;
+  if (!(await ask('승인하면 고칠 수 없습니다. 계속할까요?'))) return;
+  status.value = 'APPROVED';
+}
+</script>
+
+<template>
+  <div>
+    <button :disabled="status === 'APPROVED'" @click="approve">승인</button>
+    <p>상태: {{ status === 'APPROVED' ? '승인' : '진행' }}</p>
+    <ConfirmModal />
+  </div>
+</template>
+
+--- Vue ConfirmModal.vue
+<script setup>
+import { useTemplateRef, watch } from 'vue';
+import { asking } from './useConfirm';
+
+const dialog = useTemplateRef('dialog');
+
+watch(asking, now => {
+  if (!now || !dialog.value) return;
+  dialog.value.returnValue = '';
+  dialog.value.showModal();
+}, { flush: 'post' });
+
+function onClose() {
+  asking.value?.resolve(dialog.value?.returnValue === 'ok');
+  asking.value = null;
+}
+</script>
+
+<template>
+  <dialog ref="dialog" aria-label="확인" @close="onClose">
+    <p>{{ asking?.message }}</p>
+    <form method="dialog" class="buttons">
+      <button value="ok">확인</button>
+      <button value="cancel">취소</button>
+    </form>
+  </dialog>
+</template>
+
+--- Vue useConfirm.js
+import { shallowRef } from 'vue';
+
+export const asking = shallowRef(null);
+
+export function ask(message) {
+  asking.value?.resolve(false);
+  return new Promise(resolve => { asking.value = { message, resolve }; });
+}
+
+--- React IssueApprove.jsx
+import { useState } from 'react';
+import { ConfirmProvider, useConfirm } from './ConfirmProvider';
+
+export default function App() {
+  return <main><ConfirmProvider><IssueApprove /></ConfirmProvider></main>;
+}
+
+function IssueApprove() {
+  const ask = useConfirm();
+  const [status, setStatus] = useState('IN_PROGRESS');
+
+  async function approve() {
+    if (!(await ask('IS-2026-0142 이슈를 승인할까요?'))) return;
+    if (!(await ask('승인하면 고칠 수 없습니다. 계속할까요?'))) return;
+    setStatus('APPROVED');
+  }
+
+  return (
+    <div>
+      <button disabled={status === 'APPROVED'} onClick={approve}>승인</button>
+      <p>상태: {status === 'APPROVED' ? '승인' : '진행'}</p>
+    </div>
+  );
+}
+
+--- React ConfirmProvider.jsx
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
+
+const ConfirmContext = createContext(null);
+
+export function useConfirm() {
+  const ask = useContext(ConfirmContext);
+  if (!ask) throw new Error('ConfirmProvider 안에서만 쓸 수 있습니다.');
+  return ask;
+}
+
+export function ConfirmProvider({ children }) {
+  const dialog = useRef(null);
+  const answer = useRef(null);
+  const [message, setMessage] = useState('');
+
+  const ask = useCallback(text => {
+    answer.current?.(false);
+    setMessage(text);
+    dialog.current.returnValue = '';
+    dialog.current.showModal();
+    return new Promise(resolve => { answer.current = resolve; });
+  }, []);
+
+  function onClose() {
+    answer.current?.(dialog.current?.returnValue === 'ok');
+    answer.current = null;
+  }
+
+  return (
+    <ConfirmContext value={ask}>
+      {children}
+      <dialog ref={dialog} aria-label="확인" onClose={onClose}>
+        <p>{message}</p>
+        <form method="dialog" className="buttons">
+          <button value="ok">확인</button>
+          <button value="cancel">취소</button>
+        </form>
+      </dialog>
+    </ConfirmContext>
+  );
+}

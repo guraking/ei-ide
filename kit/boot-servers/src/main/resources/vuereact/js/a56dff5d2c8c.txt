@@ -1,0 +1,97 @@
+--- Vue PartExcel.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+const cond = reactive({ partNo: '', carType: 'NX4' });
+const downloading = ref(false);
+const error = ref('');
+
+async function messageOf(e) {
+  if (!isAxiosError(e) || !e.response) return '서버에 연결하지 못했습니다.';
+  try {
+    return JSON.parse(await e.response.data.text()).message ?? '다운로드에 실패했습니다.';
+  } catch {
+    return '다운로드에 실패했습니다.';
+  }
+}
+
+async function download() {
+  downloading.value = true;
+  error.value = '';
+  try {
+    const res = await api.post('/part/excel', cond, { responseType: 'blob', timeout: 120000 });
+    const name = /filename\*=UTF-8''([^;]+)/i.exec(res.headers['content-disposition'] ?? '')?.[1];
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name ? decodeURIComponent(name) : '부품목록.xlsx';
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    error.value = await messageOf(e);
+  } finally {
+    downloading.value = false;
+  }
+}
+</script>
+
+<template>
+  <div>
+    <input v-model="cond.partNo" placeholder="품번" />
+    <input v-model="cond.carType" placeholder="차종" />
+    <button :disabled="downloading" @click="download">{{ downloading ? '만드는 중…' : '엑셀 다운로드' }}</button>
+  </div>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+</template>
+
+--- React PartExcel.jsx
+import { useState } from 'react';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+async function messageOf(e) {
+  if (!isAxiosError(e) || !e.response) return '서버에 연결하지 못했습니다.';
+  try {
+    return JSON.parse(await e.response.data.text()).message ?? '다운로드에 실패했습니다.';
+  } catch {
+    return '다운로드에 실패했습니다.';
+  }
+}
+
+export default function PartExcel() {
+  const [cond, setCond] = useState({ partNo: '', carType: 'NX4' });
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function download() {
+    setDownloading(true);
+    setError('');
+    try {
+      const res = await api.post('/part/excel', cond, { responseType: 'blob', timeout: 120000 });
+      const name = /filename\*=UTF-8''([^;]+)/i.exec(res.headers['content-disposition'] ?? '')?.[1];
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name ? decodeURIComponent(name) : '부품목록.xlsx';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(await messageOf(e));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <input value={cond.partNo} onChange={e => setCond({ ...cond, partNo: e.target.value })} placeholder="품번" />
+        <input value={cond.carType} onChange={e => setCond({ ...cond, carType: e.target.value })} placeholder="차종" />
+        <button disabled={downloading} onClick={download}>{downloading ? '만드는 중…' : '엑셀 다운로드'}</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  );
+}

@@ -1,0 +1,65 @@
+--- Vue GridHeight.vue
+<script setup>
+import { computed } from 'vue';
+import { useWindowSize } from './useWindowSize';
+
+const HEADER_HEIGHT = 160;
+const MIN_HEIGHT = 120;
+const { width, height } = useWindowSize();
+const gridHeight = computed(() => Math.max(MIN_HEIGHT, height.value - HEADER_HEIGHT));
+</script>
+
+<template>
+  <p>창 {{ width }} × {{ height }}</p>
+  <div class="grid" :style="{ height: `${gridHeight}px` }">그리드 높이 {{ gridHeight }}px</div>
+</template>
+
+--- Vue useWindowSize.js
+import { onMounted, onUnmounted, ref } from 'vue';
+
+export function useWindowSize() {
+  const width = ref(window.innerWidth);
+  const height = ref(window.innerHeight);
+
+  function update() {
+    width.value = window.innerWidth;
+    height.value = window.innerHeight;
+  }
+
+  onMounted(() => window.addEventListener('resize', update));
+  onUnmounted(() => window.removeEventListener('resize', update));
+
+  return { width, height };
+}
+
+--- React GridHeight.jsx
+import { useWindowSize } from './useWindowSize';
+
+const HEADER_HEIGHT = 160;
+const MIN_HEIGHT = 120;
+
+export default function GridHeight() {
+  const { width, height } = useWindowSize();
+  const gridHeight = Math.max(MIN_HEIGHT, height - HEADER_HEIGHT);
+
+  return (
+    <>
+      <p>창 {width} × {height}</p>
+      <div className="grid" style={{ height: gridHeight }}>그리드 높이 {gridHeight}px</div>
+    </>
+  );
+}
+
+--- React useWindowSize.js
+import { useSyncExternalStore } from 'react';
+
+function subscribe(onChange) {
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
+}
+
+export function useWindowSize() {
+  const width = useSyncExternalStore(subscribe, () => window.innerWidth);
+  const height = useSyncExternalStore(subscribe, () => window.innerHeight);
+  return { width, height };
+}

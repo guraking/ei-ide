@@ -1,0 +1,44 @@
+--- Vue PartActions.vue
+<script setup>
+import { ref } from 'vue';
+
+const ACTIONS = [
+  { action: 'receive', name: '입고' }, { action: 'issue', name: '출고' }, { action: 'clear', name: '재고 비우기' },
+];
+const part = ref({ partNo: '52910-P2000', qty: 20 });
+
+const handlers = {
+  receive: row => ({ ...row, qty: row.qty + 10 }),
+  issue: row => ({ ...row, qty: Math.max(0, row.qty - 10) }),
+  clear: row => ({ ...row, qty: 0 }),
+};
+</script>
+
+<template>
+  <button v-for="{ action, name } in ACTIONS" :key="action" @click="part = handlers[action](part)">{{ name }}</button>
+  <p>{{ part.partNo }} 재고 {{ part.qty }}개</p>
+</template>
+
+--- React PartActions.jsx
+import { useState } from 'react';
+
+const ACTIONS = [
+  { action: 'receive', name: '입고' }, { action: 'issue', name: '출고' }, { action: 'clear', name: '재고 비우기' },
+];
+
+const handlers = {
+  receive: row => ({ ...row, qty: row.qty + 10 }),
+  issue: row => ({ ...row, qty: Math.max(0, row.qty - 10) }),
+  clear: row => ({ ...row, qty: 0 }),
+};
+
+export default function PartActions() {
+  const [part, setPart] = useState({ partNo: '52910-P2000', qty: 20 });
+
+  return (
+    <>
+      {ACTIONS.map(({ action, name }) => <button key={action} onClick={() => setPart(handlers[action])}>{name}</button>)}
+      <p>{part.partNo} 재고 {part.qty}개</p>
+    </>
+  );
+}

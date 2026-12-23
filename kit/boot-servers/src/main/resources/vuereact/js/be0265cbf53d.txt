@@ -1,0 +1,108 @@
+--- Vue ToastPage.vue
+<script setup>
+import ToastList from './ToastList.vue';
+import { toast } from './toast';
+</script>
+
+<template>
+  <div>
+    <button @click="toast('52910-P2000 저장했습니다.')">저장</button>
+    <button @click="toast('메일을 보냈습니다.')">메일 보내기</button>
+    <button @click="toast('서버에 연결하지 못했습니다.', 'error')">연결 끊김</button>
+    <ToastList />
+  </div>
+</template>
+
+--- Vue ToastList.vue
+<script setup>
+import { closeToast, toasts } from './toast';
+</script>
+
+<template>
+  <div class="toasts" role="status">
+    <div v-for="t in toasts" :key="t.id" :class="['toast', t.type]">
+      {{ t.message }}
+      <button aria-label="알림 닫기" @click="closeToast(t.id)">×</button>
+    </div>
+  </div>
+</template>
+
+--- Vue toast.js
+import { ref } from 'vue';
+
+const CLOSE_AFTER = 3000;
+let lastId = 0;
+
+export const toasts = ref([]);
+
+export function closeToast(id) {
+  toasts.value = toasts.value.filter(t => t.id !== id);
+}
+
+export function toast(message, type = 'info') {
+  const id = ++lastId;
+  toasts.value = [...toasts.value, { id, message, type }];
+  if (type === 'info') setTimeout(() => closeToast(id), CLOSE_AFTER);
+}
+
+--- React ToastPage.jsx
+import ToastList from './ToastList';
+import { toast } from './toast';
+
+export default function ToastPage() {
+  return (
+    <div>
+      <button onClick={() => toast('52910-P2000 저장했습니다.')}>저장</button>
+      <button onClick={() => toast('메일을 보냈습니다.')}>메일 보내기</button>
+      <button onClick={() => toast('서버에 연결하지 못했습니다.', 'error')}>연결 끊김</button>
+      <ToastList />
+    </div>
+  );
+}
+
+--- React ToastList.jsx
+import { useSyncExternalStore } from 'react';
+import { closeToast, getToasts, subscribe } from './toast';
+
+export default function ToastList() {
+  const toasts = useSyncExternalStore(subscribe, getToasts);
+
+  return (
+    <div className="toasts" role="status">
+      {toasts.map(t => (
+        <div key={t.id} className={`toast ${t.type}`}>
+          {t.message}{' '}
+          <button aria-label="알림 닫기" onClick={() => closeToast(t.id)}>×</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+--- React toast.js
+const CLOSE_AFTER = 3000;
+const listeners = new Set();
+let toasts = [];
+let lastId = 0;
+
+function setToasts(next) {
+  toasts = next;
+  listeners.forEach(notify => notify());
+}
+
+export const getToasts = () => toasts;
+
+export function subscribe(notify) {
+  listeners.add(notify);
+  return () => { listeners.delete(notify); };
+}
+
+export function closeToast(id) {
+  setToasts(toasts.filter(t => t.id !== id));
+}
+
+export function toast(message, type = 'info') {
+  const id = ++lastId;
+  setToasts([...toasts, { id, message, type }]);
+  if (type === 'info') setTimeout(() => closeToast(id), CLOSE_AFTER);
+}

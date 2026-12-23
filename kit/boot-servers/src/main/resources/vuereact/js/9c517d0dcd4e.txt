@@ -1,0 +1,60 @@
+--- Vue DirtyForm.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const depts = ['품질팀', '생산팀', '구매팀'];
+const saved = ref({ title: '12월 재고 실사 안내', targets: ['생산팀'] });
+const form = ref({ ...saved.value });
+const dirty = computed(() => JSON.stringify(form.value) !== JSON.stringify(saved.value));
+
+function toggle(dept) {
+  const { targets } = form.value;
+  form.value.targets = depts.filter(d => (d === dept ? !targets.includes(d) : targets.includes(d)));
+}
+</script>
+
+<template>
+  <label>제목 <input v-model="form.title" /></label>
+  <p>
+    <label v-for="d in depts" :key="d">
+      <input type="checkbox" :checked="form.targets.includes(d)" @change="toggle(d)" /> {{ d }}
+    </label>
+  </p>
+  <p>
+    <button :disabled="!dirty" @click="saved = { ...form }">저장</button>
+    <button :disabled="!dirty" @click="form = { ...saved }">되돌리기</button>
+  </p>
+  <p>{{ dirty ? '저장하지 않은 변경이 있습니다.' : '변경 없음' }}</p>
+</template>
+
+--- React DirtyForm.jsx
+import { useState } from 'react';
+
+const depts = ['품질팀', '생산팀', '구매팀'];
+
+export default function DirtyForm() {
+  const [saved, setSaved] = useState({ title: '12월 재고 실사 안내', targets: ['생산팀'] });
+  const [form, setForm] = useState(saved);
+  const dirty = JSON.stringify(form) !== JSON.stringify(saved);
+
+  function toggle(dept) {
+    const { targets } = form;
+    setForm({ ...form, targets: depts.filter(d => (d === dept ? !targets.includes(d) : targets.includes(d))) });
+  }
+
+  return (
+    <>
+      <label>제목 <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+      <p>
+        {depts.map(d => (
+          <label key={d}><input type="checkbox" checked={form.targets.includes(d)} onChange={() => toggle(d)} /> {d}</label>
+        ))}
+      </p>
+      <p>
+        <button disabled={!dirty} onClick={() => setSaved(form)}>저장</button>
+        <button disabled={!dirty} onClick={() => setForm(saved)}>되돌리기</button>
+      </p>
+      <p>{dirty ? '저장하지 않은 변경이 있습니다.' : '변경 없음'}</p>
+    </>
+  );
+}

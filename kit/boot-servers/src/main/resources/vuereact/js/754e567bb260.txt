@@ -1,0 +1,142 @@
+--- Vue FavoriteMenu.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const MENUS = [
+  { menuId: 11, name: '부품 목록', path: '/part' },
+  { menuId: 13, name: '발주 목록', path: '/order' },
+  { menuId: 31, name: '이슈 목록', path: '/issue' },
+];
+const ids = ref([]);
+const busy = ref(true);
+const loaded = ref(false);
+const error = ref('');
+const favorites = computed(() => ids.value.flatMap(id => MENUS.filter(menu => menu.menuId === id)));
+
+async function send(work) {
+  busy.value = true;
+  error.value = '';
+  try {
+    ids.value = await work();
+  } catch {
+    error.value = '즐겨찾기를 처리하지 못했습니다.';
+  } finally {
+    busy.value = false;
+  }
+}
+
+function toggle(menuId) {
+  const next = ids.value.includes(menuId) ? ids.value.filter(id => id !== menuId) : [...ids.value, menuId];
+  send(async () => {
+    await api.put('/my/favorites', next);
+    return next;
+  });
+}
+const load = () => send(async () => {
+  const { data } = await api.get('/my/favorites');
+  loaded.value = true;
+  return data;
+});
+onMounted(load);
+</script>
+
+<template>
+  <nav aria-label="즐겨찾기">
+    <h3>즐겨찾기</h3>
+    <RouterLink v-for="menu in favorites" :key="menu.menuId" :to="menu.path">{{ menu.name }}</RouterLink>
+    <span v-if="!favorites.length">별을 눌러 넣으세요.</span>
+  </nav>
+  <h3>전체 메뉴</h3>
+  <ul>
+    <li v-for="menu in MENUS" :key="menu.menuId">
+      <button :aria-pressed="ids.includes(menu.menuId)" :aria-label="`${menu.name} 즐겨찾기`" :disabled="busy || !loaded" @click="toggle(menu.menuId)">
+        {{ ids.includes(menu.menuId) ? '★' : '☆' }}
+      </button>
+      {{ menu.name }}
+    </li>
+  </ul>
+  <p v-if="error" role="alert">{{ error }} <button v-if="!loaded" @click="load">다시 시도</button></p>
+</template>
+
+--- React FavoriteMenu.jsx
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import api from '@/api';
+
+const MENUS = [
+  { menuId: 11, name: '부품 목록', path: '/part' },
+  { menuId: 13, name: '발주 목록', path: '/order' },
+  { menuId: 31, name: '이슈 목록', path: '/issue' },
+];
+const FAILED = '즐겨찾기를 처리하지 못했습니다.';
+
+export default function FavoriteMenu() {
+  const [ids, setIds] = useState([]);
+  const [busy, setBusy] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [tryNo, setTryNo] = useState(1);
+  const [error, setError] = useState('');
+  const favorites = ids.flatMap(id => MENUS.filter(menu => menu.menuId === id));
+
+  useEffect(() => {
+    const abort = new AbortController();
+    api.get('/my/favorites', { signal: abort.signal })
+      .then(res => {
+        setIds(res.data);
+        setLoaded(true);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setError(FAILED);
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setBusy(false);
+      });
+    return () => abort.abort();
+  }, [tryNo]);
+
+  function retry() {
+    setBusy(true);
+    setError('');
+    setTryNo(n => n + 1);
+  }
+
+  async function toggle(menuId) {
+    const next = ids.includes(menuId) ? ids.filter(id => id !== menuId) : [...ids, menuId];
+    setBusy(true);
+    setError('');
+    try {
+      await api.put('/my/favorites', next);
+      setIds(next);
+    } catch {
+      setError(FAILED);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <nav aria-label="즐겨찾기">
+        <h3>즐겨찾기</h3>
+        {favorites.map(menu => <Link key={menu.menuId} to={menu.path}>{menu.name}</Link>)}
+        {!favorites.length && <span>별을 눌러 넣으세요.</span>}
+      </nav>
+      <h3>전체 메뉴</h3>
+      <ul>
+        {MENUS.map(menu => (
+          <li key={menu.menuId}>
+            <button
+              aria-pressed={ids.includes(menu.menuId)} aria-label={`${menu.name} 즐겨찾기`}
+              disabled={busy || !loaded} onClick={() => toggle(menu.menuId)}
+            >
+              {ids.includes(menu.menuId) ? '★' : '☆'}
+            </button>
+            {' '}{menu.name}
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert">{error} {!loaded && <button onClick={retry}>다시 시도</button>}</p>}
+    </>
+  );
+}

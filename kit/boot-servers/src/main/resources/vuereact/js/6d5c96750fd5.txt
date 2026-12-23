@@ -1,0 +1,63 @@
+--- Vue PartDetail.vue
+<script setup>
+import { computed } from 'vue';
+import { useRoute } from 'vue-router';
+
+const route = useRoute();
+const partNo = computed(() => String(route.params.partNo));
+const revNo = computed(() => Number(route.params.revNo));
+</script>
+
+<template>
+  <h2>부품 상세</h2>
+  <p>품번 {{ partNo }}</p>
+  <p>리비전 {{ revNo }}</p>
+  <RouterLink :to="`/part/${encodeURIComponent(partNo)}/${revNo + 1}`">다음 리비전</RouterLink>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartDetail from './PartDetail.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [{ path: '/part/:partNo/:revNo(\\d+)', component: PartDetail }],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React PartDetail.jsx
+import { Link, useParams } from 'react-router-dom';
+
+export default function PartDetail() {
+  const params = useParams();
+  const partNo = params.partNo ?? '';
+  const revNo = Number(params.revNo);
+
+  return (
+    <>
+      <h2>부품 상세</h2>
+      <p>품번 {partNo}</p>
+      <p>리비전 {revNo}</p>
+      <Link to={`/part/${encodeURIComponent(partNo)}/${revNo + 1}`}>다음 리비전</Link>
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import PartDetail from './PartDetail';
+
+export default createBrowserRouter([{ path: '/part/:partNo/:revNo', element: <PartDetail /> }]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

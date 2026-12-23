@@ -1,0 +1,108 @@
+--- Vue App.vue
+<script setup>
+import { useProjectStore } from './projectStore';
+import PartCount from './PartCount.vue';
+
+const PROJECTS = [{ cd: 'NX4', cdNm: 'NX4 양산' }, { cd: 'CN7', cdNm: 'CN7 개발' }];
+const project = useProjectStore();
+</script>
+
+<template>
+  <header>
+    <select v-model="project.projectCd" aria-label="프로젝트">
+      <option value="">프로젝트 선택</option>
+      <option v-for="p in PROJECTS" :key="p.cd" :value="p.cd">{{ p.cdNm }}</option>
+    </select>
+  </header>
+  <PartCount />
+</template>
+
+--- Vue PartCount.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+import { useProjectStore } from './projectStore';
+
+const project = useProjectStore();
+const message = ref('');
+
+watch(() => project.projectCd, async projectCd => {
+  if (!projectCd) {
+    message.value = '프로젝트를 고르세요.';
+    return;
+  }
+  const abort = new AbortController();
+  onWatcherCleanup(() => abort.abort());
+  message.value = '조회 중…';
+  try {
+    const { data } = await api.get('/part/count', { params: { projectCd }, signal: abort.signal });
+    message.value = `${projectCd} 부품 ${data.total}건`;
+  } catch {
+    if (!abort.signal.aborted) message.value = '조회하지 못했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <p>{{ message }}</p>
+</template>
+
+--- Vue projectStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+export const useProjectStore = defineStore('project', () => {
+  const projectCd = ref('');
+  return { projectCd };
+});
+
+--- React App.jsx
+import PartCount from './PartCount';
+import { useProjectStore } from './projectStore';
+
+const PROJECTS = [{ cd: 'NX4', cdNm: 'NX4 양산' }, { cd: 'CN7', cdNm: 'CN7 개발' }];
+
+export default function App() {
+  const projectCd = useProjectStore(state => state.projectCd);
+
+  return (
+    <>
+      <header>
+        <select value={projectCd} onChange={e => useProjectStore.setState({ projectCd: e.target.value })} aria-label="프로젝트">
+          <option value="">프로젝트 선택</option>
+          {PROJECTS.map(p => <option key={p.cd} value={p.cd}>{p.cdNm}</option>)}
+        </select>
+      </header>
+      <PartCount />
+    </>
+  );
+}
+
+--- React PartCount.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+import { useProjectStore } from './projectStore';
+
+export default function PartCount() {
+  const projectCd = useProjectStore(state => state.projectCd);
+  const [result, setResult] = useState({ projectCd: '', message: '' });
+
+  useEffect(() => {
+    if (!projectCd) return;
+    const abort = new AbortController();
+    api.get('/part/count', { params: { projectCd }, signal: abort.signal })
+      .then(res => setResult({ projectCd, message: `${projectCd} 부품 ${res.data.total}건` }))
+      .catch(() => {
+        if (!abort.signal.aborted) setResult({ projectCd, message: '조회하지 못했습니다.' });
+      });
+    return () => abort.abort();
+  }, [projectCd]);
+
+  if (!projectCd) return <p>프로젝트를 고르세요.</p>;
+  return <p>{result.projectCd === projectCd ? result.message : '조회 중…'}</p>;
+}
+
+--- React projectStore.js
+import { create } from 'zustand';
+
+export const useProjectStore = create()(() => ({ projectCd: '' }));

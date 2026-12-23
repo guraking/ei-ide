@@ -1,0 +1,58 @@
+--- Vue PartDetail.vue
+<script setup>
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+const TABS = [
+  { key: 'info', label: '기본 정보', text: '프런트 범퍼 브래킷 · NX4 · 가온정밀' },
+  { key: 'price', label: '단가', text: '4,180원 (2026-12-22 적용)' },
+  { key: 'issues', label: '이슈', text: '미결 이슈 1건' },
+];
+const route = useRoute();
+const router = useRouter();
+const tab = computed(() => TABS.find(t => t.key === route.query.tab) ?? TABS[0]);
+const open = (key) => router.push({ query: { ...route.query, tab: key } });
+</script>
+
+<template>
+  <h3>{{ route.query.partNo ?? '품번 없음' }}</h3>
+  <div role="tablist">
+    <button v-for="t in TABS" :key="t.key" role="tab" :aria-selected="tab === t" @click="open(t.key)">{{ t.label }}</button>
+  </div>
+  <p role="tabpanel">{{ tab.text }}</p>
+  <p class="url">{{ route.fullPath }}</p>
+</template>
+
+--- React PartDetail.jsx
+import { useLocation, useSearchParams } from 'react-router-dom';
+
+const TABS = [
+  { key: 'info', label: '기본 정보', text: '프런트 범퍼 브래킷 · NX4 · 가온정밀' },
+  { key: 'price', label: '단가', text: '4,180원 (2026-12-22 적용)' },
+  { key: 'issues', label: '이슈', text: '미결 이슈 1건' },
+];
+
+export default function PartDetail() {
+  const [params, setParams] = useSearchParams();
+  const { pathname, search } = useLocation();
+  const tab = TABS.find(t => t.key === params.get('tab')) ?? TABS[0];
+
+  function open(key) {
+    // 같은 탭을 또 눌러도 뒤로 가기 기록이 쌓이지 않게 한다
+    if (key === params.get('tab')) return;
+    const next = new URLSearchParams(params);
+    next.set('tab', key);
+    setParams(next);
+  }
+
+  return (
+    <>
+      <h3>{params.get('partNo') ?? '품번 없음'}</h3>
+      <div role="tablist">
+        {TABS.map(t => <button key={t.key} role="tab" aria-selected={tab === t} onClick={() => open(t.key)}>{t.label}</button>)}
+      </div>
+      <p role="tabpanel">{tab.text}</p>
+      <p className="url">{pathname + search}</p>
+    </>
+  );
+}

@@ -1,0 +1,118 @@
+--- Vue PartSearchPage.vue
+<script setup>
+import { ref } from 'vue';
+import { useSearch } from './useSearch';
+
+const partNo = ref('');
+const { rows, loading, error, searched, search } = useSearch('/part/list');
+</script>
+
+<template>
+  <form @submit.prevent="search({ partNo })">
+    <input v-model="partNo" placeholder="품번">
+    <button :disabled="loading">조회</button>
+  </form>
+  <p v-if="loading">조회 중…</p>
+  <p v-else-if="error" role="alert">{{ error }}</p>
+  <p v-else-if="searched && rows.length === 0">조회 결과가 없습니다.</p>
+  <ul>
+    <li v-for="row in rows" :key="row.partNo">{{ row.partNo }} {{ row.partName }}</li>
+  </ul>
+</template>
+
+--- Vue useSearch.js
+import { ref, shallowRef } from 'vue';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+export function useSearch(url) {
+  const rows = shallowRef([]);
+  const loading = ref(false);
+  const error = ref('');
+  const searched = ref(false);
+  let lastSeq = 0;
+
+  async function search(params = {}) {
+    const seq = ++lastSeq;
+    loading.value = true;
+    error.value = '';
+    try {
+      const res = await api.get(url, { params });
+      if (seq === lastSeq) rows.value = res.data;
+    } catch (e) {
+      if (seq !== lastSeq) return;
+      rows.value = [];
+      error.value = (isAxiosError(e) && e.response?.data?.message) || '조회하지 못했습니다.';
+    } finally {
+      if (seq === lastSeq) {
+        loading.value = false;
+        searched.value = true;
+      }
+    }
+  }
+
+  return { rows, loading, error, searched, search };
+}
+
+--- React PartSearchPage.jsx
+import { useState } from 'react';
+import { useSearch } from './useSearch';
+
+export default function PartSearchPage() {
+  const [partNo, setPartNo] = useState('');
+  const { rows, loading, error, searched, search } = useSearch('/part/list');
+
+  function submit(e) {
+    e.preventDefault();
+    search({ partNo });
+  }
+
+  return (
+    <>
+      <form onSubmit={submit}>
+        <input value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="품번" />
+        <button disabled={loading}>조회</button>
+      </form>
+      {loading && <p>조회 중…</p>}
+      {!loading && error && <p role="alert">{error}</p>}
+      {!loading && !error && searched && rows.length === 0 && <p>조회 결과가 없습니다.</p>}
+      <ul>
+        {rows.map(row => <li key={row.partNo}>{row.partNo} {row.partName}</li>)}
+      </ul>
+    </>
+  );
+}
+
+--- React useSearch.js
+import { useCallback, useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+export function useSearch(url) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [searched, setSearched] = useState(false);
+  const lastSeq = useRef(0);
+
+  const search = useCallback(async (params = {}) => {
+    const seq = ++lastSeq.current;
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get(url, { params });
+      if (seq === lastSeq.current) setRows(res.data);
+    } catch (e) {
+      if (seq !== lastSeq.current) return;
+      setRows([]);
+      setError((isAxiosError(e) && e.response?.data?.message) || '조회하지 못했습니다.');
+    } finally {
+      if (seq === lastSeq.current) {
+        setLoading(false);
+        setSearched(true);
+      }
+    }
+  }, [url]);
+
+  return { rows, loading, error, searched, search };
+}

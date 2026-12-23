@@ -1,0 +1,43 @@
+--- Vue StatusBadge.vue
+<script setup>
+const STATUS = {
+  DRAFT: { label: '작성 중', color: '#64748b' },
+  IN_PROGRESS: { label: '결재 중', color: '#2563eb' },
+  APPROVED: { label: '승인', color: '#15803d' },
+};
+
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0143', status: 'IN_PROGRESS' },
+  { issueNo: 'IS-2026-0144', status: 'DRAFT' },
+  { issueNo: 'IS-2026-0145', status: 'HOLD' },
+];
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.issueNo">
+    {{ row.issueNo }} <b :style="{ color: STATUS[row.status]?.color }">{{ STATUS[row.status]?.label ?? row.status }}</b>
+  </p>
+</template>
+
+--- React StatusBadge.jsx
+const STATUS = {
+  DRAFT: { label: '작성 중', color: '#64748b' },
+  IN_PROGRESS: { label: '결재 중', color: '#2563eb' },
+  APPROVED: { label: '승인', color: '#15803d' },
+};
+
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0143', status: 'IN_PROGRESS' },
+  { issueNo: 'IS-2026-0144', status: 'DRAFT' },
+  { issueNo: 'IS-2026-0145', status: 'HOLD' },
+];
+
+export default function StatusBadge() {
+  return rows.map(row => (
+    <p key={row.issueNo}>
+      {row.issueNo} <b style={{ color: STATUS[row.status]?.color }}>{STATUS[row.status]?.label ?? row.status}</b>
+    </p>
+  ));
+}

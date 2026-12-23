@@ -1,0 +1,80 @@
+--- Vue PartResponsive.vue
+<script setup>
+import { useMediaQuery } from './useMediaQuery';
+
+const isWide = useMediaQuery('(min-width: 700px)');
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '다올테크', qty: 500 },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', vendor: '세움산업', qty: 300 },
+];
+</script>
+
+<template>
+  <table v-if="isWide">
+    <thead><tr><th>품번</th><th>품명</th><th>업체</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="p in parts" :key="p.partNo"><td>{{ p.partNo }}</td><td>{{ p.partName }}</td><td>{{ p.vendor }}</td><td>{{ p.qty }}</td></tr>
+    </tbody>
+  </table>
+  <template v-else>
+    <article v-for="p in parts" :key="p.partNo">
+      <b>{{ p.partName }}</b>
+      <div>{{ p.partNo }} · {{ p.vendor }} · {{ p.qty }}개</div>
+    </article>
+  </template>
+</template>
+
+--- Vue useMediaQuery.js
+import { onUnmounted, ref } from 'vue';
+
+export function useMediaQuery(query) {
+  const media = window.matchMedia(query);
+  const matches = ref(media.matches);
+  const update = () => { matches.value = media.matches; };
+  media.addEventListener('change', update);
+  onUnmounted(() => media.removeEventListener('change', update));
+  return matches;
+}
+
+--- React PartResponsive.jsx
+import { useMediaQuery } from './useMediaQuery';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '다올테크', qty: 500 },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', vendor: '세움산업', qty: 300 },
+];
+
+export default function PartResponsive() {
+  const isWide = useMediaQuery('(min-width: 700px)');
+
+  if (!isWide) {
+    return parts.map(p => (
+      <article key={p.partNo}>
+        <b>{p.partName}</b>
+        <div>{p.partNo} · {p.vendor} · {p.qty}개</div>
+      </article>
+    ));
+  }
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>업체</th><th>수량</th></tr></thead>
+      <tbody>
+        {parts.map(p => <tr key={p.partNo}><td>{p.partNo}</td><td>{p.partName}</td><td>{p.vendor}</td><td>{p.qty}</td></tr>)}
+      </tbody>
+    </table>
+  );
+}
+
+--- React useMediaQuery.js
+import { useCallback, useSyncExternalStore } from 'react';
+
+export function useMediaQuery(query) {
+  const subscribe = useCallback((onChange) => {
+    const media = window.matchMedia(query);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches);
+}

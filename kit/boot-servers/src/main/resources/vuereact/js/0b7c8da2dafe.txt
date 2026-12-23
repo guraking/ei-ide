@@ -1,0 +1,99 @@
+--- Vue PartCellControls.vue
+<script setup>
+import { ref } from 'vue';
+
+const STATUS = [
+  { cd: 'DRAFT', cdNm: '작성' },
+  { cd: 'IN_PROGRESS', cdNm: '진행' },
+  { cd: 'APPROVED', cdNm: '승인' },
+];
+const rows = ref([
+  { partNo: '52910-P2000', status: 'IN_PROGRESS', useYn: 'Y', dueDate: '2026-12-28' },
+  { partNo: '86511-N9000', status: 'DRAFT', useYn: 'N', dueDate: null },
+  { partNo: '64101-P2100', status: 'APPROVED', useYn: 'Y', dueDate: '2026-12-15' },
+]);
+const locked = ref(rows.value.filter(r => r.status === 'APPROVED').map(r => r.partNo));
+const needDue = (r) => r.status === 'IN_PROGRESS' && !r.dueDate;
+
+function setDue(row, e) {
+  row.dueDate = e.target.value || null;
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>상태</th><th class="use">사용</th><th>납기</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <td>
+          <select v-model="r.status" :disabled="locked.includes(r.partNo)" :aria-label="`${r.partNo} 상태`">
+            <option v-for="s in STATUS" :key="s.cd" :value="s.cd">{{ s.cdNm }}</option>
+          </select>
+        </td>
+        <td class="use">
+          <input v-model="r.useYn" type="checkbox" true-value="Y" false-value="N"
+            :disabled="locked.includes(r.partNo)" :aria-label="`${r.partNo} 사용`">
+        </td>
+        <td>
+          <input :value="r.dueDate ?? ''" type="date" :disabled="locked.includes(r.partNo)" :aria-label="`${r.partNo} 납기`"
+            @change="setDue(r, $event)">
+          <span v-if="needDue(r)" class="error">납기 필수</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <pre>{{ rows.map(r => JSON.stringify(r)).join('\n') }}</pre>
+</template>
+
+--- React PartCellControls.jsx
+import { useState } from 'react';
+
+const STATUS = [
+  { cd: 'DRAFT', cdNm: '작성' },
+  { cd: 'IN_PROGRESS', cdNm: '진행' },
+  { cd: 'APPROVED', cdNm: '승인' },
+];
+const needDue = (r) => r.status === 'IN_PROGRESS' && !r.dueDate;
+
+export default function PartCellControls() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', status: 'IN_PROGRESS', useYn: 'Y', dueDate: '2026-12-28' },
+    { partNo: '86511-N9000', status: 'DRAFT', useYn: 'N', dueDate: null },
+    { partNo: '64101-P2100', status: 'APPROVED', useYn: 'Y', dueDate: '2026-12-15' },
+  ]);
+  const [locked] = useState(() => rows.filter(r => r.status === 'APPROVED').map(r => r.partNo));
+
+  const edit = (partNo, part) => setRows(rows.map(r => (r.partNo === partNo ? { ...r, ...part } : r)));
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>품번</th><th>상태</th><th className="use">사용</th><th>납기</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              <td>
+                <select value={r.status} disabled={locked.includes(r.partNo)} aria-label={`${r.partNo} 상태`}
+                  onChange={e => edit(r.partNo, { status: e.target.value })}>
+                  {STATUS.map(s => <option key={s.cd} value={s.cd}>{s.cdNm}</option>)}
+                </select>
+              </td>
+              <td className="use">
+                <input type="checkbox" checked={r.useYn === 'Y'} disabled={locked.includes(r.partNo)} aria-label={`${r.partNo} 사용`}
+                  onChange={e => edit(r.partNo, { useYn: e.target.checked ? 'Y' : 'N' })} />
+              </td>
+              <td>
+                <input type="date" value={r.dueDate ?? ''} disabled={locked.includes(r.partNo)} aria-label={`${r.partNo} 납기`}
+                  onChange={e => edit(r.partNo, { dueDate: e.target.value || null })} />
+                {needDue(r) && <span className="error">납기 필수</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <pre>{rows.map(r => JSON.stringify(r)).join('\n')}</pre>
+    </>
+  );
+}

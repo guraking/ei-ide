@@ -1,0 +1,154 @@
+--- Vue ApprovalAction.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const NAME = { WAITING: '결재 대기', APPROVED: '승인', REJECTED: '반려' };
+const { docNo = 'A-1024' } = defineProps({
+  docNo: String,
+});
+const status = ref('WAITING');
+const action = ref('APPROVED');
+const opinion = ref('');
+const error = ref('');
+const saving = ref(false);
+const notice = ref('');
+const dialog = useTemplateRef('dialog');
+
+function open(result) {
+  action.value = result;
+  opinion.value = '';
+  error.value = '';
+  dialog.value?.showModal();
+}
+
+async function submit() {
+  if (saving.value) return;
+  if (action.value === 'REJECTED' && !opinion.value.trim()) {
+    error.value = '반려 의견을 입력하세요.';
+    return;
+  }
+  saving.value = true;
+  try {
+    await api.post(`/approval/${docNo}/result`, { result: action.value, opinion: opinion.value.trim() });
+    status.value = action.value;
+    dialog.value?.close();
+  } catch (e) {
+    if (axios.isAxiosError(e) && e.response?.status === 409) {
+      status.value = e.response.data.status;
+      notice.value = '이미 처리된 문서입니다.';
+      dialog.value?.close();
+    } else {
+      error.value = '처리하지 못했습니다. 다시 시도하세요.';
+    }
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <h3>{{ docNo }} 단가 변경 품의</h3>
+  <p>상태: <b>{{ NAME[status] }}</b></p>
+  <p v-if="notice">{{ notice }}</p>
+  <template v-if="status === 'WAITING'">
+    <button @click="open('APPROVED')">승인하기</button>
+    <button @click="open('REJECTED')">반려하기</button>
+  </template>
+  <!-- closedby 가 없는 옛 브라우저는 cancel 을 막는다. 크롬은 cancel 만 막으면 Esc 를 두 번 눌러 닫힌다 -->
+  <dialog
+    ref="dialog" aria-labelledby="action-title" :closedby="saving ? 'none' : 'closerequest'"
+    @cancel="saving && $event.preventDefault()"
+  >
+    <form @submit.prevent="submit">
+      <h3 id="action-title">{{ action === 'APPROVED' ? '문서를 승인합니다' : '문서를 반려합니다' }}</h3>
+      <label for="opinion">의견{{ action === 'REJECTED' ? ' (필수)' : '' }}</label>
+      <textarea id="opinion" v-model="opinion" rows="3" :aria-invalid="!!error"></textarea>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <div class="buttons">
+        <button :disabled="saving">{{ saving ? '처리 중…' : '확인' }}</button>
+        <button type="button" :disabled="saving" @click="dialog?.close()">취소</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+--- React ApprovalAction.jsx
+import { useRef, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+const NAME = { WAITING: '결재 대기', APPROVED: '승인', REJECTED: '반려' };
+
+export default function ApprovalAction({ docNo = 'A-1024' }) {
+  const [status, setStatus] = useState('WAITING');
+  const [action, setAction] = useState('APPROVED');
+  const [opinion, setOpinion] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const dialog = useRef(null);
+
+  function open(result) {
+    setAction(result);
+    setOpinion('');
+    setError('');
+    dialog.current?.showModal();
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (saving) return;
+    if (action === 'REJECTED' && !opinion.trim()) {
+      setError('반려 의견을 입력하세요.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.post(`/approval/${docNo}/result`, { result: action, opinion: opinion.trim() });
+      setStatus(action);
+      dialog.current?.close();
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        setStatus(err.response.data.status);
+        setNotice('이미 처리된 문서입니다.');
+        dialog.current?.close();
+      } else {
+        setError('처리하지 못했습니다. 다시 시도하세요.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <h3>{docNo} 단가 변경 품의</h3>
+      <p>상태: <b>{NAME[status]}</b></p>
+      {notice && <p>{notice}</p>}
+      {status === 'WAITING' && (
+        <>
+          <button onClick={() => open('APPROVED')}>승인하기</button>
+          <button onClick={() => open('REJECTED')}>반려하기</button>
+        </>
+      )}
+      {/* closedby 가 없는 옛 브라우저는 cancel 을 막는다. 크롬은 cancel 만 막으면 Esc 를 두 번 눌러 닫힌다 */}
+      <dialog
+        ref={dialog} aria-labelledby="action-title" closedby={saving ? 'none' : 'closerequest'}
+        onCancel={e => { if (saving) e.preventDefault(); }}
+      >
+        <form onSubmit={submit}>
+          <h3 id="action-title">{action === 'APPROVED' ? '문서를 승인합니다' : '문서를 반려합니다'}</h3>
+          <label htmlFor="opinion">의견{action === 'REJECTED' ? ' (필수)' : ''}</label>
+          <textarea id="opinion" rows={3} value={opinion} aria-invalid={!!error} onChange={e => setOpinion(e.target.value)} />
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="buttons">
+            <button disabled={saving}>{saving ? '처리 중…' : '확인'}</button>
+            <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>취소</button>
+          </div>
+        </form>
+      </dialog>
+    </>
+  );
+}

@@ -1,0 +1,54 @@
+--- Vue PartFilter.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', carType: 'NX4' },
+  { partNo: '86511-N9000', carType: 'CN7' },
+  { partNo: '92101-R5000', carType: 'NX4' },
+]);
+const keyword = ref('');
+const onlyNx4 = ref(false);
+
+const filtered = computed(() => {
+  const word = keyword.value.trim().toUpperCase();
+  return rows.value.filter(r => r.partNo.toUpperCase().includes(word) && (!onlyNx4.value || r.carType === 'NX4'));
+});
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="품번" />
+  <label><input v-model="onlyNx4" type="checkbox" /> NX4 만</label>
+  <p>{{ rows.length }}건 중 {{ filtered.length }}건</p>
+  <ul>
+    <li v-for="row in filtered" :key="row.partNo">{{ row.partNo }} {{ row.carType }}</li>
+  </ul>
+</template>
+
+--- React PartFilter.jsx
+import { useState } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', carType: 'NX4' },
+  { partNo: '86511-N9000', carType: 'CN7' },
+  { partNo: '92101-R5000', carType: 'NX4' },
+];
+
+export default function PartFilter() {
+  const [keyword, setKeyword] = useState('');
+  const [onlyNx4, setOnlyNx4] = useState(false);
+
+  const word = keyword.trim().toUpperCase();
+  const filtered = rows.filter(r => r.partNo.toUpperCase().includes(word) && (!onlyNx4 || r.carType === 'NX4'));
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="품번" />
+      <label><input type="checkbox" checked={onlyNx4} onChange={e => setOnlyNx4(e.target.checked)} /> NX4 만</label>
+      <p>{rows.length}건 중 {filtered.length}건</p>
+      <ul>
+        {filtered.map(row => <li key={row.partNo}>{row.partNo} {row.carType}</li>)}
+      </ul>
+    </>
+  );
+}

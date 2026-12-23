@@ -1,0 +1,45 @@
+--- Vue PartDelete.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', status: 'DRAFT', checked: false },
+  { partNo: '86511-N9000', status: 'APPROVED', checked: false },
+]);
+const checked = computed(() => rows.value.filter(r => r.checked));
+const canDelete = computed(() => checked.value.length > 0 && checked.value.every(r => r.status === 'DRAFT'));
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.partNo">
+    <label><input v-model="row.checked" type="checkbox" /> {{ row.partNo }}</label> {{ row.status }}
+  </p>
+  <button :disabled="!canDelete">선택 삭제</button>
+  <p v-if="checked.length > 0 && !canDelete">승인된 부품은 삭제할 수 없습니다.</p>
+</template>
+
+--- React PartDelete.jsx
+import { useState } from 'react';
+
+export default function PartDelete() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', status: 'DRAFT', checked: false },
+    { partNo: '86511-N9000', status: 'APPROVED', checked: false },
+  ]);
+  const checked = rows.filter(r => r.checked);
+  const canDelete = checked.length > 0 && checked.every(r => r.status === 'DRAFT');
+
+  const toggle = (partNo) => setRows(rows.map(r => (r.partNo === partNo ? { ...r, checked: !r.checked } : r)));
+
+  return (
+    <>
+      {rows.map(row => (
+        <p key={row.partNo}>
+          <label><input type="checkbox" checked={row.checked} onChange={() => toggle(row.partNo)} /> {row.partNo}</label> {row.status}
+        </p>
+      ))}
+      <button disabled={!canDelete}>선택 삭제</button>
+      {checked.length > 0 && !canDelete && <p>승인된 부품은 삭제할 수 없습니다.</p>}
+    </>
+  );
+}

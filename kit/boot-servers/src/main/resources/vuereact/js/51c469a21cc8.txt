@@ -1,0 +1,23 @@
+--- Vue GuideText.vue
+<script setup>
+const GUIDE_HTML = '도면은 <b>PDF · DWG</b> 만 올릴 수 있습니다.<br>파일 하나에 <b>20MB</b> 까지입니다.';
+const comment = '<b>굵게</b> 라고 쓴 의견';
+</script>
+
+<template>
+  <p v-html="GUIDE_HTML" />
+  <p class="comment">의견: {{ comment }}</p>
+</template>
+
+--- React GuideText.jsx
+const GUIDE_HTML = '도면은 <b>PDF · DWG</b> 만 올릴 수 있습니다.<br>파일 하나에 <b>20MB</b> 까지입니다.';
+const comment = '<b>굵게</b> 라고 쓴 의견';
+
+export default function GuideText() {
+  return (
+    <>
+      <p dangerouslySetInnerHTML={{ __html: GUIDE_HTML }} />
+      <p className="comment">의견: {comment}</p>
+    </>
+  );
+}

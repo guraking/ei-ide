@@ -1,0 +1,115 @@
+--- Vue App.vue
+<script setup>
+import PartPage from './PartPage.vue';
+import { useUserStore } from './userStore';
+
+const user = useUserStore();
+user.load();
+</script>
+
+<template>
+  <p v-if="user.error" role="alert">{{ user.error }} <button @click="user.load">다시 시도</button></p>
+  <p v-else-if="!user.me">사용자 확인 중…</p>
+  <PartPage v-else />
+</template>
+
+--- Vue PartPage.vue
+<script setup>
+import { useUserStore } from './userStore';
+
+const user = useUserStore();
+</script>
+
+<template>
+  <p>{{ user.me?.deptName }} {{ user.me?.userName }} ({{ user.me?.empNo }})</p>
+  <button v-if="user.can('PART_WRITE')">부품 등록</button>
+  <p>{{ user.can('PART_DELETE') ? '삭제할 수 있습니다.' : '삭제 권한이 없습니다.' }}</p>
+</template>
+
+--- Vue userStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+import api from '@/api';
+
+export const useUserStore = defineStore('user', () => {
+  const me = ref(null);
+  const error = ref('');
+
+  async function load() {
+    error.value = '';
+    try {
+      me.value = (await api.get('/me')).data;
+    } catch {
+      error.value = '사용자 정보를 받지 못했습니다.';
+    }
+  }
+  const can = (perm) => me.value?.perms.includes(perm) ?? false;
+
+  return { me, error, load, can };
+});
+
+--- React App.jsx
+import PartPage from './PartPage';
+import { UserProvider } from './UserContext';
+
+export default function App() {
+  return (
+    <UserProvider>
+      <PartPage />
+    </UserProvider>
+  );
+}
+
+--- React PartPage.jsx
+import { useUser } from './UserContext';
+
+export default function PartPage() {
+  const { me, can } = useUser();
+
+  return (
+    <>
+      <p>{me.deptName} {me.userName} ({me.empNo})</p>
+      {can('PART_WRITE') && <button>부품 등록</button>}
+      <p>{can('PART_DELETE') ? '삭제할 수 있습니다.' : '삭제 권한이 없습니다.'}</p>
+    </>
+  );
+}
+
+--- React UserContext.jsx
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import api from '@/api';
+
+const UserContext = createContext(null);
+
+export function UserProvider({ children }) {
+  const [me, setMe] = useState(null);
+  const [error, setError] = useState('');
+  const [tryNo, setTryNo] = useState(1);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    api.get('/me', { signal: abort.signal })
+      .then(res => setMe(res.data))
+      .catch(() => {
+        if (!abort.signal.aborted) setError('사용자 정보를 받지 못했습니다.');
+      });
+    return () => abort.abort();
+  }, [tryNo]);
+
+  function retry() {
+    setError('');
+    setTryNo(n => n + 1);
+  }
+
+  const value = useMemo(() => me && { me, can: (perm) => me.perms.includes(perm) }, [me]);
+
+  if (error) return <p role="alert">{error} <button onClick={retry}>다시 시도</button></p>;
+  if (!value) return <p>사용자 확인 중…</p>;
+  return <UserContext value={value}>{children}</UserContext>;
+}
+
+export function useUser() {
+  const value = useContext(UserContext);
+  if (!value) throw new Error('UserProvider 안에서만 쓸 수 있습니다.');
+  return value;
+}

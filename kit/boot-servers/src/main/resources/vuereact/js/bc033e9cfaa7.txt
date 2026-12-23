@@ -1,0 +1,44 @@
+--- Vue RowPicker.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNos = ['52910-P2000', '86511-N9000', '92101-R5000'];
+const selected = ref([]);
+
+function pick(partNo, e) {
+  const on = selected.value.includes(partNo);
+  if (!(e.ctrlKey || e.metaKey)) selected.value = [partNo];
+  else selected.value = on ? selected.value.filter(v => v !== partNo) : [...selected.value, partNo];
+}
+</script>
+
+<template>
+  <ul>
+    <li v-for="p in partNos" :key="p" :class="{ on: selected.includes(p) }" @click="pick(p, $event)">{{ p }}</li>
+  </ul>
+  <p>{{ selected.length }}건 선택</p>
+</template>
+
+--- React RowPicker.jsx
+import { useState } from 'react';
+
+const partNos = ['52910-P2000', '86511-N9000', '92101-R5000'];
+
+export default function RowPicker() {
+  const [selected, setSelected] = useState([]);
+
+  function pick(partNo, e) {
+    const on = selected.includes(partNo);
+    if (!(e.ctrlKey || e.metaKey)) setSelected([partNo]);
+    else setSelected(on ? selected.filter(v => v !== partNo) : [...selected, partNo]);
+  }
+
+  return (
+    <>
+      <ul>
+        {partNos.map(p => <li key={p} className={selected.includes(p) ? 'on' : ''} onClick={e => pick(p, e)}>{p}</li>)}
+      </ul>
+      <p>{selected.length}건 선택</p>
+    </>
+  );
+}

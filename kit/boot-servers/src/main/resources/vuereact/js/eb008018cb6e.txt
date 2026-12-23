@@ -1,0 +1,104 @@
+--- Vue PartCond.vue
+<script setup>
+import { ref } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const CAR_TYPES = ['NX4', 'MQ4', 'CN7'];
+const initial = () => ({ partNo: '', status: 'DRAFT', carTypes: [] });
+
+const cond = ref(initial());
+const rows = ref(null);
+const error = ref('');
+let ctl;
+
+async function search() {
+  ctl?.abort();
+  ctl = new AbortController();
+  error.value = '';
+  try {
+    rows.value = (await api.post('/part/search', cond.value, { signal: ctl.signal })).data;
+  } catch (e) {
+    if (!isCancel(e)) error.value = '조회에 실패했습니다.';
+  }
+}
+function reset() {
+  ctl?.abort();
+  cond.value = initial();
+  rows.value = null;
+  error.value = '';
+}
+</script>
+
+<template>
+  <form @submit.prevent="search" @reset.prevent="reset">
+    <input v-model="cond.partNo" placeholder="품번" />
+    <select v-model="cond.status" aria-label="상태">
+      <option value="">전체</option>
+      <option value="DRAFT">작성 중</option>
+      <option value="APPROVED">승인</option>
+    </select>
+    <label v-for="carType in CAR_TYPES" :key="carType"><input v-model="cond.carTypes" type="checkbox" :value="carType" /> {{ carType }}</label>
+    <button>조회</button>
+    <button type="reset">초기화</button>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-else-if="rows">{{ rows.length }}건 조회했습니다.</p>
+  <p v-else>조건을 넣고 조회하세요.</p>
+</template>
+
+--- React PartCond.jsx
+import { useRef, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const CAR_TYPES = ['NX4', 'MQ4', 'CN7'];
+const initial = () => ({ partNo: '', status: 'DRAFT', carTypes: [] });
+
+export default function PartCond() {
+  const [cond, setCond] = useState(initial);
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const ctl = useRef(undefined);
+
+  async function search() {
+    ctl.current?.abort();
+    ctl.current = new AbortController();
+    setError('');
+    try {
+      setRows((await api.post('/part/search', cond, { signal: ctl.current.signal })).data);
+    } catch (e) {
+      if (!isCancel(e)) setError('조회에 실패했습니다.');
+    }
+  }
+  function reset() {
+    ctl.current?.abort();
+    setCond(initial());
+    setRows(null);
+    setError('');
+  }
+  const toggle = (carType, on) =>
+    setCond({ ...cond, carTypes: on ? [...cond.carTypes, carType] : cond.carTypes.filter(c => c !== carType) });
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); search(); }}>
+        <input value={cond.partNo} onChange={e => setCond({ ...cond, partNo: e.target.value })} placeholder="품번" />
+        <select value={cond.status} onChange={e => setCond({ ...cond, status: e.target.value })} aria-label="상태">
+          <option value="">전체</option>
+          <option value="DRAFT">작성 중</option>
+          <option value="APPROVED">승인</option>
+        </select>
+        {CAR_TYPES.map(carType => (
+          <label key={carType}>
+            <input type="checkbox" checked={cond.carTypes.includes(carType)} onChange={e => toggle(carType, e.target.checked)} /> {carType}
+          </label>
+        ))}
+        <button>조회</button>
+        <button type="button" onClick={reset}>초기화</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!error && (rows ? <p>{rows.length}건 조회했습니다.</p> : <p>조건을 넣고 조회하세요.</p>)}
+    </>
+  );
+}

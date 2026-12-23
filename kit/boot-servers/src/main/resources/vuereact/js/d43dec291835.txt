@@ -1,0 +1,150 @@
+--- Vue IssuePage.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+import IssueForm from './IssueForm.vue';
+
+const issues = ref([]);
+const message = ref('');
+
+let controller;
+
+// 등록 전에 보낸 조회가 늦게 와서 새 목록을 덮어쓰지 않게 앞 요청을 취소한다
+async function search() {
+  controller?.abort();
+  const { signal } = (controller = new AbortController());
+  try {
+    issues.value = (await api.get('/issue/list', { signal })).data;
+  } catch {
+    if (!signal.aborted) message.value = '목록을 조회하지 못했습니다.';
+  }
+}
+
+function onSaved(issueNo) {
+  message.value = `${issueNo} 등록했습니다.`;
+  void search();
+}
+
+onMounted(search);
+</script>
+
+<template>
+  <IssueForm @saved="onSaved" />
+  <p v-if="message" role="status">{{ message }}</p>
+  <table>
+    <thead><tr><th>번호</th><th>제목</th></tr></thead>
+    <tbody>
+      <tr v-for="row in issues" :key="row.issueNo"><td>{{ row.issueNo }}</td><td>{{ row.title }}</td></tr>
+      <tr v-if="!issues.length"><td colspan="2">등록된 이슈가 없습니다.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- Vue IssueForm.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const emit = defineEmits(['saved']);
+
+const title = ref('');
+const saving = ref(false);
+const error = ref('');
+
+async function submit() {
+  error.value = title.value.trim() ? '' : '제목을 입력하세요.';
+  if (error.value || saving.value) return;
+  saving.value = true;
+  try {
+    const { data } = await api.post('/issue', { title: title.value.trim() });
+    title.value = '';
+    emit('saved', data.issueNo);
+  } catch {
+    error.value = '등록하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <label>제목 <input v-model="title" :readonly="saving" /></label>
+    <button :disabled="saving">등록</button>
+    <p v-if="error" class="error">{{ error }}</p>
+  </form>
+</template>
+
+--- React IssuePage.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+import IssueForm from './IssueForm';
+
+export default function IssuePage() {
+  const [issues, setIssues] = useState([]);
+  const [message, setMessage] = useState('');
+  const [version, setVersion] = useState(0);
+
+  // 등록 전에 보낸 조회가 늦게 와서 새 목록을 덮어쓰지 않게 앞 요청을 취소한다
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/issue/list', { signal: controller.signal }).then(({ data }) => setIssues(data)).catch(() => {
+      if (!controller.signal.aborted) setMessage('목록을 조회하지 못했습니다.');
+    });
+    return () => controller.abort();
+  }, [version]);
+
+  function onSaved(issueNo) {
+    setMessage(`${issueNo} 등록했습니다.`);
+    setVersion(v => v + 1);
+  }
+
+  return (
+    <>
+      <IssueForm onSaved={onSaved} />
+      {message && <p role="status">{message}</p>}
+      <table>
+        <thead><tr><th>번호</th><th>제목</th></tr></thead>
+        <tbody>
+          {issues.map(row => <tr key={row.issueNo}><td>{row.issueNo}</td><td>{row.title}</td></tr>)}
+          {issues.length === 0 && <tr><td colSpan={2}>등록된 이슈가 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+--- React IssueForm.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function IssueForm({ onSaved }) {
+  const [title, setTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(e) {
+    e.preventDefault();
+    const message = title.trim() ? '' : '제목을 입력하세요.';
+    setError(message);
+    if (message || saving) return;
+    setSaving(true);
+    try {
+      const { data } = await api.post('/issue', { title: title.trim() });
+      setTitle('');
+      onSaved(data.issueNo);
+    } catch {
+      setError('등록하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <label>제목 <input value={title} readOnly={saving} onChange={e => setTitle(e.target.value)} /></label>
+      <button disabled={saving}>등록</button>
+      {error && <p className="error">{error}</p>}
+    </form>
+  );
+}

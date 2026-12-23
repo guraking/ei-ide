@@ -1,0 +1,46 @@
+--- Vue PartForm.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한빛테크' },
+];
+const empty = { partNo: '', partName: '', vendor: '' };
+const form = ref({ ...empty });
+
+function pick(row) {
+  form.value = { ...row };
+}
+</script>
+
+<template>
+  <button v-for="row in rows" :key="row.partNo" @click="pick(row)">{{ row.partNo }}</button>
+  <button @click="pick(empty)">비우기</button>
+  <p><label>품명 <input v-model="form.partName"></label></p>
+  <p><label>협력사 <input v-model="form.vendor"></label></p>
+  <p>{{ form.partNo ? `${form.partNo} 수정 중` : '품번을 고르세요.' }}</p>
+</template>
+
+--- React PartForm.jsx
+import { useState } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한빛테크' },
+];
+const empty = { partNo: '', partName: '', vendor: '' };
+
+export default function PartForm() {
+  const [form, setForm] = useState(empty);
+
+  return (
+    <>
+      {rows.map(row => <button key={row.partNo} onClick={() => setForm(row)}>{row.partNo}</button>)}
+      <button onClick={() => setForm(empty)}>비우기</button>
+      <p><label>품명 <input value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} /></label></p>
+      <p><label>협력사 <input value={form.vendor} onChange={e => setForm({ ...form, vendor: e.target.value })} /></label></p>
+      <p>{form.partNo ? `${form.partNo} 수정 중` : '품번을 고르세요.'}</p>
+    </>
+  );
+}

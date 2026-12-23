@@ -1,0 +1,143 @@
+--- Vue PartSearch.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import api from '@/api';
+
+const SIZE = 2;
+const route = useRoute();
+const router = useRouter();
+const form = ref({ partName: '', carType: '' });
+const rows = ref([]);
+const total = ref(0);
+const error = ref('');
+const cond = computed(() => ({
+  partName: String(route.query.partName ?? ''),
+  carType: String(route.query.carType ?? ''),
+  page: Math.max(1, Number(route.query.page) || 1),
+}));
+
+const path = route.path;
+watch(cond, async ({ partName, carType, page }) => {
+  // 다른 화면으로 나갈 때도 주소가 바뀌어 불린다
+  if (route.path !== path) return;
+  const abort = new AbortController();
+  onWatcherCleanup(() => abort.abort());
+  form.value = { partName, carType };
+  error.value = '';
+  try {
+    const params = { partName, carType, page, size: SIZE };
+    const { data } = await api.get('/part/list', { params, signal: abort.signal });
+    rows.value = data.rows;
+    total.value = data.total;
+  } catch {
+    if (!abort.signal.aborted) error.value = '조회하지 못했습니다.';
+  }
+}, { immediate: true });
+
+function go(next, page) {
+  const query = { partName: next.partName.trim() || undefined, carType: next.carType || undefined, page: page > 1 ? page : undefined };
+  // force 가 없으면 주소가 같을 때 아무 일도 안 한다
+  router.push({ query, force: true, replace: router.resolve({ query }).fullPath === route.fullPath });
+}
+</script>
+
+<template>
+  <form @submit.prevent="go(form, 1)">
+    <input v-model="form.partName" placeholder="품명">
+    <select v-model="form.carType" aria-label="차종">
+      <option value="">전체</option>
+      <option>NX4</option>
+      <option>CN7</option>
+    </select>
+    <button>조회</button>
+  </form>
+  <p v-if="error" role="alert">{{ error }}</p>
+  <template v-else>
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>차종</th></tr></thead>
+      <tbody>
+        <tr v-for="row in rows" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.partName }}</td><td>{{ row.carType }}</td></tr>
+        <tr v-if="!rows.length"><td colspan="3">조회 결과가 없습니다.</td></tr>
+      </tbody>
+    </table>
+    <p>
+      <button :disabled="cond.page <= 1" @click="go(cond, cond.page - 1)">이전</button>
+      <button :disabled="cond.page * SIZE >= total" @click="go(cond, cond.page + 1)">다음</button>
+      총 {{ total }}건 · {{ cond.page }}페이지
+    </p>
+  </template>
+</template>
+
+--- React PartSearch.jsx
+import { useEffect, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import api from '@/api';
+
+const SIZE = 2;
+
+export default function PartSearch() {
+  // key 는 같은 주소로 다시 가도 바뀐다
+  const { key } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const partName = params.get('partName') ?? '';
+  const carType = params.get('carType') ?? '';
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const [list, setList] = useState({ rows: [], total: 0 });
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const abort = new AbortController();
+    api.get('/part/list', { params: { partName, carType, page, size: SIZE }, signal: abort.signal })
+      .then(res => {
+        setList(res.data);
+        setError('');
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setError('조회하지 못했습니다.');
+      });
+    return () => abort.abort();
+  }, [partName, carType, page, key]);
+
+  function go(next, nextPage) {
+    const entries = Object.entries({ partName: next.partName.trim(), carType: next.carType, page: nextPage > 1 ? String(nextPage) : '' });
+    const query = new URLSearchParams(entries.filter(([, value]) => value));
+    setParams(query, { replace: query.toString() === params.toString() });
+  }
+
+  function search(form) {
+    go({ partName: String(form.get('partName')), carType: String(form.get('carType')) }, 1);
+  }
+
+  return (
+    <>
+      <form key={params.toString()} onSubmit={e => { e.preventDefault(); search(new FormData(e.currentTarget)); }}>
+        <input name="partName" defaultValue={partName} placeholder="품명" />
+        <select name="carType" defaultValue={carType} aria-label="차종">
+          <option value="">전체</option>
+          <option>NX4</option>
+          <option>CN7</option>
+        </select>
+        <button>조회</button>
+      </form>
+      {error ? <p role="alert">{error}</p> : (
+        <>
+          <table>
+            <thead><tr><th>품번</th><th>품명</th><th>차종</th></tr></thead>
+            <tbody>
+              {list.rows.map(row => (
+                <tr key={row.partNo}><td>{row.partNo}</td><td>{row.partName}</td><td>{row.carType}</td></tr>
+              ))}
+              {!list.rows.length && <tr><td colSpan={3}>조회 결과가 없습니다.</td></tr>}
+            </tbody>
+          </table>
+          <p>
+            <button disabled={page <= 1} onClick={() => go({ partName, carType }, page - 1)}>이전</button>
+            <button disabled={page * SIZE >= list.total} onClick={() => go({ partName, carType }, page + 1)}>다음</button>
+            {' '}총 {list.total}건 · {page}페이지
+          </p>
+        </>
+      )}
+    </>
+  );
+}

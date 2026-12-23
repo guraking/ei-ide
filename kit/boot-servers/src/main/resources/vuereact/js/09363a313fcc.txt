@@ -1,0 +1,97 @@
+--- Vue PhotoPicker.vue
+<script setup>
+import { ref, shallowRef } from 'vue';
+import FilePreview from './FilePreview.vue';
+
+const photos = shallowRef([]);
+const message = ref('');
+let nextId = 1;
+
+function onFiles(e) {
+  const input = e.target;
+  const files = Array.from(input.files ?? []);
+  const images = files.filter(f => f.type.startsWith('image/'));
+  message.value = images.length < files.length ? '이미지가 아닌 파일은 뺐습니다.' : '';
+  photos.value = [...photos.value, ...images.map(file => ({ id: nextId++, file }))];
+  input.value = '';
+}
+</script>
+
+<template>
+  <label>현품 사진 <input type="file" accept="image/*" multiple @change="onFiles" /></label>
+  <p v-if="message">{{ message }}</p>
+  <div class="photos">
+    <figure v-for="p in photos" :key="p.id">
+      <FilePreview :file="p.file" />
+      <figcaption>{{ p.file.name }}</figcaption>
+      <button :aria-label="`${p.file.name} 빼기`" @click="photos = photos.filter(x => x.id !== p.id)">빼기</button>
+    </figure>
+  </div>
+  <p>{{ photos.length }}장</p>
+</template>
+
+--- Vue FilePreview.vue
+<script setup>
+import { onUnmounted } from 'vue';
+
+const { file } = defineProps({
+  file: { type: File, required: true },
+});
+const url = URL.createObjectURL(file);
+onUnmounted(() => URL.revokeObjectURL(url));
+</script>
+
+<template>
+  <img :src="url" :alt="file.name" />
+</template>
+
+--- React PhotoPicker.jsx
+import { useState } from 'react';
+import FilePreview from './FilePreview';
+
+let nextId = 1;
+
+export default function PhotoPicker() {
+  const [photos, setPhotos] = useState([]);
+  const [message, setMessage] = useState('');
+
+  function onFiles(e) {
+    const files = Array.from(e.target.files ?? []);
+    const images = files.filter(f => f.type.startsWith('image/'));
+    setMessage(images.length < files.length ? '이미지가 아닌 파일은 뺐습니다.' : '');
+    setPhotos([...photos, ...images.map(file => ({ id: nextId++, file }))]);
+    e.target.value = '';
+  }
+
+  return (
+    <>
+      <label>현품 사진 <input type="file" accept="image/*" multiple onChange={onFiles} /></label>
+      {message && <p>{message}</p>}
+      <div className="photos">
+        {photos.map(p => (
+          <figure key={p.id}>
+            <FilePreview file={p.file} />
+            <figcaption>{p.file.name}</figcaption>
+            <button aria-label={`${p.file.name} 빼기`} onClick={() => setPhotos(photos.filter(x => x.id !== p.id))}>빼기</button>
+          </figure>
+        ))}
+      </div>
+      <p>{photos.length}장</p>
+    </>
+  );
+}
+
+--- React FilePreview.jsx
+import { useEffect, useRef } from 'react';
+
+export default function FilePreview({ file }) {
+  const img = useRef(null);
+
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    if (img.current) img.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return <img ref={img} alt={file.name} />;
+}

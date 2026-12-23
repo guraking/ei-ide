@@ -1,0 +1,65 @@
+--- Vue QtySave.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const qty = ref(120);
+const saving = ref(false);
+const message = ref('');
+
+async function addAndSave() {
+  const savedQty = qty.value;
+  qty.value += 10;
+  saving.value = true;
+  message.value = '';
+  try {
+    await api.put('/part/52910-P2000/qty', { qty: qty.value });
+    message.value = `${qty.value}개로 저장했습니다.`;
+  } catch {
+    qty.value = savedQty;
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <p>수량 {{ qty }}개</p>
+  <button :disabled="saving" @click="addAndSave">+10 하고 저장</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React QtySave.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function QtySave() {
+  const [qty, setQty] = useState(120);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function addAndSave() {
+    const nextQty = qty + 10;
+    setQty(nextQty);
+    setSaving(true);
+    setMessage('');
+    try {
+      await api.put('/part/52910-P2000/qty', { qty: nextQty });
+      setMessage(`${nextQty}개로 저장했습니다.`);
+    } catch {
+      setQty(qty);
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <p>수량 {qty}개</p>
+      <button disabled={saving} onClick={addAndSave}>+10 하고 저장</button>
+      <p>{message}</p>
+    </>
+  );
+}

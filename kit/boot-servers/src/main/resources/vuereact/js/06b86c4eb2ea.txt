@@ -1,0 +1,67 @@
+--- Vue PanelPage.vue
+<script setup>
+import { useToggle } from './useToggle';
+
+const { on: detailOpen, toggle: toggleDetail } = useToggle(true);
+const { on: historyOpen, open: openHistory, close: closeHistory } = useToggle();
+</script>
+
+<template>
+  <button @click="toggleDetail">{{ detailOpen ? '상세 접기' : '상세 펴기' }}</button>
+  <button @click="openHistory">이력 보기</button>
+  <p v-if="detailOpen">52910-P2000 프런트 범퍼 브래킷 · 가온정밀</p>
+  <section v-if="historyOpen">
+    <p>2026-12-20 수량 100 → 120 (김민수)</p>
+    <button @click="closeHistory">이력 닫기</button>
+  </section>
+</template>
+
+--- Vue useToggle.js
+import { ref } from 'vue';
+
+export function useToggle(initial = false) {
+  const on = ref(initial);
+
+  return {
+    on,
+    open: () => { on.value = true; },
+    close: () => { on.value = false; },
+    toggle: () => { on.value = !on.value; },
+  };
+}
+
+--- React PanelPage.jsx
+import { useToggle } from './useToggle';
+
+export default function PanelPage() {
+  const { on: detailOpen, toggle: toggleDetail } = useToggle(true);
+  const { on: historyOpen, open: openHistory, close: closeHistory } = useToggle();
+
+  return (
+    <>
+      <button onClick={toggleDetail}>{detailOpen ? '상세 접기' : '상세 펴기'}</button>
+      <button onClick={openHistory}>이력 보기</button>
+      {detailOpen && <p>52910-P2000 프런트 범퍼 브래킷 · 가온정밀</p>}
+      {historyOpen && (
+        <section>
+          <p>2026-12-20 수량 100 → 120 (김민수)</p>
+          <button onClick={closeHistory}>이력 닫기</button>
+        </section>
+      )}
+    </>
+  );
+}
+
+--- React useToggle.js
+import { useState } from 'react';
+
+export function useToggle(initial = false) {
+  const [on, setOn] = useState(initial);
+
+  return {
+    on,
+    open: () => setOn(true),
+    close: () => setOn(false),
+    toggle: () => setOn(v => !v),
+  };
+}

@@ -1,0 +1,79 @@
+--- Vue CheckGuide.vue
+<script setup>
+import { ref } from 'vue';
+
+const GUIDES = [
+  { id: 1, title: '초도품 검사 준비물', text: '도면 최신판, 측정 성적서, 한도 견본을 준비합니다.' },
+  { id: 2, title: '공정 심사 기준', text: '공정 능력 지수가 1.33 이상이어야 합니다.' },
+  { id: 3, title: '양산 이관 조건', text: '미결 이슈가 없고 결재가 모두 끝나야 합니다.' },
+];
+const opened = ref(new Set([1]));
+const single = ref(false);
+
+function toggle(id) {
+  if (opened.value.delete(id)) return;
+  if (single.value) opened.value.clear();
+  opened.value.add(id);
+}
+function toggleAll() {
+  opened.value = new Set(opened.value.size ? [] : GUIDES.map(g => g.id));
+}
+function changeSingle() {
+  if (single.value) opened.value = new Set([...opened.value].slice(0, 1));
+}
+</script>
+
+<template>
+  <label><input v-model="single" type="checkbox" @change="changeSingle"> 하나만 펼치기</label>
+  <button v-if="!single" @click="toggleAll">{{ opened.size ? '모두 접기' : '모두 펼치기' }}</button>
+  <section v-for="g in GUIDES" :key="g.id">
+    <button class="title" :aria-expanded="opened.has(g.id)" :aria-controls="`guide-${g.id}`" @click="toggle(g.id)">
+      {{ g.title }}<span aria-hidden="true">{{ opened.has(g.id) ? '▴' : '▾' }}</span>
+    </button>
+    <p v-show="opened.has(g.id)" :id="`guide-${g.id}`">{{ g.text }}</p>
+  </section>
+</template>
+
+--- React CheckGuide.jsx
+import { useState } from 'react';
+
+const GUIDES = [
+  { id: 1, title: '초도품 검사 준비물', text: '도면 최신판, 측정 성적서, 한도 견본을 준비합니다.' },
+  { id: 2, title: '공정 심사 기준', text: '공정 능력 지수가 1.33 이상이어야 합니다.' },
+  { id: 3, title: '양산 이관 조건', text: '미결 이슈가 없고 결재가 모두 끝나야 합니다.' },
+];
+
+export default function CheckGuide() {
+  const [opened, setOpened] = useState(() => new Set([1]));
+  const [single, setSingle] = useState(false);
+
+  function toggle(id) {
+    const next = new Set(opened);
+    if (!next.delete(id)) {
+      if (single) next.clear();
+      next.add(id);
+    }
+    setOpened(next);
+  }
+  function changeSingle(on) {
+    setSingle(on);
+    if (on) setOpened(new Set([...opened].slice(0, 1)));
+  }
+
+  return (
+    <>
+      <label><input type="checkbox" checked={single} onChange={e => changeSingle(e.target.checked)} /> 하나만 펼치기</label>
+      {!single && (
+        <button onClick={() => setOpened(new Set(opened.size ? [] : GUIDES.map(g => g.id)))}>{opened.size ? '모두 접기' : '모두 펼치기'}</button>
+      )}
+      {GUIDES.map(g => (
+        <section key={g.id}>
+          <button className="title" aria-expanded={opened.has(g.id)} aria-controls={`guide-${g.id}`} onClick={() => toggle(g.id)}>
+            {g.title}<span aria-hidden="true">{opened.has(g.id) ? '▴' : '▾'}</span>
+          </button>
+          <p id={`guide-${g.id}`} hidden={!opened.has(g.id)}>{g.text}</p>
+        </section>
+      ))}
+    </>
+  );
+}

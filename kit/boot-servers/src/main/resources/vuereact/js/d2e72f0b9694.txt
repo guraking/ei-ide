@@ -1,0 +1,43 @@
+--- Vue ButtonBar.vue
+<script setup>
+import { ref } from 'vue';
+import SaveButton from './SaveButton.vue';
+
+const message = ref('아직 저장하지 않았습니다.');
+</script>
+
+<template>
+  <SaveButton @save="message = '저장했습니다.'" />
+  <SaveButton @save="message = '임시 저장했습니다.'">임시 저장</SaveButton>
+  <p>{{ message }}</p>
+</template>
+
+--- Vue SaveButton.vue
+<script setup>
+const emit = defineEmits(['save']);
+</script>
+
+<template>
+  <button type="button" @click="emit('save')"><slot>저장</slot></button>
+</template>
+
+--- React ButtonBar.jsx
+import { useState } from 'react';
+import SaveButton from './SaveButton';
+
+export default function ButtonBar() {
+  const [message, setMessage] = useState('아직 저장하지 않았습니다.');
+
+  return (
+    <>
+      <SaveButton onSave={() => setMessage('저장했습니다.')} />
+      <SaveButton onSave={() => setMessage('임시 저장했습니다.')}>임시 저장</SaveButton>
+      <p>{message}</p>
+    </>
+  );
+}
+
+--- React SaveButton.jsx
+export default function SaveButton({ onSave, children }) {
+  return <button type="button" onClick={onSave}>{children ?? '저장'}</button>;
+}

@@ -1,0 +1,104 @@
+--- Vue TemplateFile.vue
+<script setup>
+import { ref } from 'vue';
+
+const columns = [
+  { key: 'partNo', name: '품번', sample: '52910-P2000' },
+  { key: 'qty', name: '수량', sample: '120' },
+  { key: 'dueDate', name: '납기일', sample: '2026-12-30' },
+];
+const rows = ref([]);
+const message = ref('');
+
+function downloadTemplate() {
+  const csv = '\uFEFF' + [columns.map(c => c.name), columns.map(c => c.sample)].map(r => r.join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '발주 업로드 양식.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function onFile(e) {
+  const input = e.target;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const [head = '', ...lines] = (await file.text()).split(/\r?\n/).filter(l => l.trim());
+  const names = head.split(',').map(n => n.trim());
+  const missing = columns.filter(c => !names.includes(c.name)).map(c => c.name);
+  rows.value = missing.length ? [] : lines.map((l, i) => {
+    const cells = l.split(',');
+    return Object.fromEntries([['line', `${i + 2}`], ...columns.map(c => [c.key, cells[names.indexOf(c.name)]?.trim() ?? ''])]);
+  });
+  message.value = missing.length ? `파일에 없는 칼럼: ${missing.join(', ')}` : `${rows.value.length}건 읽었습니다.`;
+}
+</script>
+
+<template>
+  <p><button @click="downloadTemplate">양식 받기</button></p>
+  <p><label>발주 파일 <input type="file" accept=".csv" @change="onFile" /></label></p>
+  <p v-if="message" role="status">{{ message }}</p>
+  <table v-if="rows.length">
+    <thead><tr><th v-for="c in columns" :key="c.key">{{ c.name }}</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.line"><td v-for="c in columns" :key="c.key">{{ r[c.key] }}</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React TemplateFile.jsx
+import { useState } from 'react';
+
+const columns = [
+  { key: 'partNo', name: '품번', sample: '52910-P2000' },
+  { key: 'qty', name: '수량', sample: '120' },
+  { key: 'dueDate', name: '납기일', sample: '2026-12-30' },
+];
+
+function downloadTemplate() {
+  const csv = '\uFEFF' + [columns.map(c => c.name), columns.map(c => c.sample)].map(r => r.join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '발주 업로드 양식.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export default function TemplateFile() {
+  const [rows, setRows] = useState([]);
+  const [message, setMessage] = useState('');
+
+  async function onFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const [head = '', ...lines] = (await file.text()).split(/\r?\n/).filter(l => l.trim());
+    const names = head.split(',').map(n => n.trim());
+    const missing = columns.filter(c => !names.includes(c.name)).map(c => c.name);
+    const next = missing.length ? [] : lines.map((l, i) => {
+      const cells = l.split(',');
+      return Object.fromEntries([['line', `${i + 2}`], ...columns.map(c => [c.key, cells[names.indexOf(c.name)]?.trim() ?? ''])]);
+    });
+    setRows(next);
+    setMessage(missing.length ? `파일에 없는 칼럼: ${missing.join(', ')}` : `${next.length}건 읽었습니다.`);
+  }
+
+  return (
+    <>
+      <p><button onClick={downloadTemplate}>양식 받기</button></p>
+      <p><label>발주 파일 <input type="file" accept=".csv" onChange={onFile} /></label></p>
+      {message && <p role="status">{message}</p>}
+      {rows.length > 0 && (
+        <table>
+          <thead><tr>{columns.map(c => <th key={c.key}>{c.name}</th>)}</tr></thead>
+          <tbody>
+            {rows.map(r => <tr key={r.line}>{columns.map(c => <td key={c.key}>{r[c.key]}</td>)}</tr>)}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}

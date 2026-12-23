@@ -1,0 +1,125 @@
+--- Vue CsvImport.vue
+<script setup>
+import { ref } from 'vue';
+
+const header = ref([]);
+const rows = ref([]);
+const error = ref('');
+
+async function readText(file) {
+  const bytes = await file.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('euc-kr').decode(bytes);
+  }
+}
+
+function parseCsv(text) {
+  const result = [];
+  let cells = [];
+  let line = 1;
+  for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
+    cells.push(quoted === undefined ? plain : quoted.replaceAll('""', '"'));
+    if (end === ',') continue;
+    if (cells.some(cell => cell !== '')) result.push({ line, cells });
+    cells = [];
+    line++;
+  }
+  return result;
+}
+
+async function onFile(e) {
+  const input = e.target;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const [first, ...rest] = parseCsv(await readText(file));
+  const names = first?.cells ?? [];
+  if (!rest.length) error.value = '읽을 데이터가 없습니다.';
+  else if (names.includes('') || new Set(names).size < names.length) error.value = '제목이 비었거나 겹치는 칼럼이 있습니다.';
+  else error.value = '';
+  header.value = names;
+  rows.value = error.value ? [] : rest;
+}
+</script>
+
+<template>
+  <label>CSV 파일 <input type="file" accept=".csv" @change="onFile" /></label>
+  <p v-if="error" role="alert">{{ error }}</p>
+  <table v-if="rows.length">
+    <thead><tr><th>줄</th><th v-for="h in header" :key="h">{{ h }}</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.line">
+        <td>{{ r.line }}</td>
+        <td v-for="(h, i) in header" :key="h">{{ r.cells[i] ?? '' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React CsvImport.jsx
+import { useState } from 'react';
+
+async function readText(file) {
+  const bytes = await file.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('euc-kr').decode(bytes);
+  }
+}
+
+function parseCsv(text) {
+  const result = [];
+  let cells = [];
+  let line = 1;
+  for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
+    cells.push(quoted === undefined ? plain : quoted.replaceAll('""', '"'));
+    if (end === ',') continue;
+    if (cells.some(cell => cell !== '')) result.push({ line, cells });
+    cells = [];
+    line++;
+  }
+  return result;
+}
+
+export default function CsvImport() {
+  const [header, setHeader] = useState([]);
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+
+  async function onFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const [first, ...rest] = parseCsv(await readText(file));
+    const names = first?.cells ?? [];
+    let message = '';
+    if (!rest.length) message = '읽을 데이터가 없습니다.';
+    else if (names.includes('') || new Set(names).size < names.length) message = '제목이 비었거나 겹치는 칼럼이 있습니다.';
+    setError(message);
+    setHeader(names);
+    setRows(message ? [] : rest);
+  }
+
+  return (
+    <>
+      <label>CSV 파일 <input type="file" accept=".csv" onChange={onFile} /></label>
+      {error && <p role="alert">{error}</p>}
+      {rows.length > 0 && (
+        <table>
+          <thead><tr><th>줄</th>{header.map(h => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.line}>
+                <td>{r.line}</td>
+                {header.map((h, i) => <td key={h}>{r.cells[i] ?? ''}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}

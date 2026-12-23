@@ -1,0 +1,120 @@
+--- Vue CodeSelect.vue
+<script setup>
+import { ref, watch } from 'vue';
+import { cachedGet, clearCache } from './cachedGet';
+
+const GROUPS = [{ cd: 'CAR_TYPE', cdNm: '차종' }, { cd: 'VENDOR', cdNm: '업체' }];
+const group = ref('CAR_TYPE');
+const codes = ref([]);
+const error = ref('');
+let last = 0;
+
+async function load() {
+  const no = ++last;
+  try {
+    const list = await cachedGet(`/code/${group.value}`);
+    if (no !== last) return;
+    codes.value = list;
+    error.value = '';
+  } catch {
+    if (no === last) error.value = '공통코드 조회에 실패했습니다.';
+  }
+}
+function reload() {
+  clearCache();
+  load();
+}
+watch(group, load, { immediate: true });
+</script>
+
+<template>
+  <div>
+    <select v-model="group" aria-label="코드 그룹">
+      <option v-for="g in GROUPS" :key="g.cd" :value="g.cd">{{ g.cdNm }}</option>
+    </select>
+    <button @click="reload">다시 받기</button>
+  </div>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <ul v-else>
+    <li v-for="c in codes" :key="c.cd">{{ c.cd }} {{ c.cdNm }}</li>
+  </ul>
+</template>
+
+--- Vue cachedGet.js
+import api from '@/api';
+
+const KEEP_MS = 5 * 60 * 1000;
+let cache = new Map();
+
+export async function cachedGet(url, params) {
+  const key = api.getUri({ url, params });
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit.data;
+  const target = cache; // 기다리는 사이 clearCache 하면 옛 응답은 버린 Map 에 담긴다
+  const { data } = await api.get(url, { params });
+  target.set(key, { at: Date.now(), data });
+  return data;
+}
+
+export const clearCache = () => { cache = new Map(); };
+
+--- React CodeSelect.jsx
+import { useEffect, useState } from 'react';
+import { cachedGet, clearCache } from './cachedGet';
+
+const GROUPS = [{ cd: 'CAR_TYPE', cdNm: '차종' }, { cd: 'VENDOR', cdNm: '업체' }];
+
+export default function CodeSelect() {
+  const [query, setQuery] = useState({ group: 'CAR_TYPE' });
+  const [codes, setCodes] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let stale = false;
+    cachedGet(`/code/${query.group}`)
+      .then(list => {
+        if (stale) return;
+        setCodes(list);
+        setError('');
+      })
+      .catch(() => { if (!stale) setError('공통코드 조회에 실패했습니다.'); });
+    return () => { stale = true; };
+  }, [query]);
+
+  function reload() {
+    clearCache();
+    setQuery({ ...query });
+  }
+
+  return (
+    <>
+      <div>
+        <select value={query.group} onChange={e => setQuery({ group: e.target.value })} aria-label="코드 그룹">
+          {GROUPS.map(g => <option key={g.cd} value={g.cd}>{g.cdNm}</option>)}
+        </select>
+        <button onClick={reload}>다시 받기</button>
+      </div>
+      {error
+        ? <p className="error" role="alert">{error}</p>
+        : <ul>{codes.map(c => <li key={c.cd}>{c.cd} {c.cdNm}</li>)}</ul>}
+    </>
+  );
+}
+
+--- React cachedGet.js
+import api from '@/api';
+
+const KEEP_MS = 5 * 60 * 1000;
+let cache = new Map();
+
+export async function cachedGet(url, params) {
+  const key = api.getUri({ url, params });
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit.data;
+  const target = cache; // 기다리는 사이 clearCache 하면 옛 응답은 버린 Map 에 담긴다
+  const { data } = await api.get(url, { params });
+  target.set(key, { at: Date.now(), data });
+  return data;
+}
+
+export const clearCache = () => { cache = new Map(); };

@@ -1,0 +1,98 @@
+--- Vue PartEdit.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const { partNo = '52910-P2000' } = defineProps({
+  partNo: String,
+});
+
+const form = reactive({ partNo: '', partName: '', carType: '', vendorCd: '' });
+const carTypes = ref([]);
+const vendors = ref([]);
+const state = ref('loading');
+
+async function load() {
+  state.value = 'loading';
+  try {
+    const [part, car, vendor] = await Promise.all([
+      api.get(`/part/${encodeURIComponent(partNo)}`),
+      api.get('/code/CAR_TYPE'),
+      api.get('/code/VENDOR'),
+    ]);
+    Object.assign(form, part.data);
+    carTypes.value = car.data;
+    vendors.value = vendor.data;
+    state.value = 'ready';
+  } catch {
+    state.value = 'error';
+  }
+}
+load();
+</script>
+
+<template>
+  <p v-if="state === 'loading'">불러오는 중…</p>
+  <p v-else-if="state === 'error'" role="alert">화면을 열지 못했습니다. <button @click="load">다시 시도</button></p>
+  <form v-else @submit.prevent>
+    <h3>{{ form.partNo }} 수정</h3>
+    <input v-model="form.partName" aria-label="품명" />
+    <select v-model="form.carType" aria-label="차종">
+      <option v-for="c in carTypes" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+    <select v-model="form.vendorCd" aria-label="업체">
+      <option v-for="c in vendors" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+  </form>
+</template>
+
+--- React PartEdit.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function PartEdit({ partNo = '52910-P2000' }) {
+  const [form, setForm] = useState({ partNo: '', partName: '', carType: '', vendorCd: '' });
+  const [carTypes, setCarTypes] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [state, setState] = useState('loading');
+  const [attempt, setAttempt] = useState(1);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    const { signal } = ctl;
+    Promise.all([
+      api.get(`/part/${encodeURIComponent(partNo)}`, { signal }),
+      api.get('/code/CAR_TYPE', { signal }),
+      api.get('/code/VENDOR', { signal }),
+    ])
+      .then(([part, car, vendor]) => {
+        setForm(part.data);
+        setCarTypes(car.data);
+        setVendors(vendor.data);
+        setState('ready');
+      })
+      .catch(e => { if (!isCancel(e)) setState('error'); });
+    return () => ctl.abort();
+  }, [partNo, attempt]);
+
+  function retry() {
+    setState('loading');
+    setAttempt(attempt + 1);
+  }
+
+  if (state === 'loading') return <p>불러오는 중…</p>;
+  if (state === 'error') return <p role="alert">화면을 열지 못했습니다. <button onClick={retry}>다시 시도</button></p>;
+  return (
+    <form onSubmit={e => e.preventDefault()}>
+      <h3>{form.partNo} 수정</h3>
+      <input value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} aria-label="품명" />
+      <select value={form.carType} onChange={e => setForm({ ...form, carType: e.target.value })} aria-label="차종">
+        {carTypes.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}</option>)}
+      </select>
+      <select value={form.vendorCd} onChange={e => setForm({ ...form, vendorCd: e.target.value })} aria-label="업체">
+        {vendors.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}</option>)}
+      </select>
+    </form>
+  );
+}

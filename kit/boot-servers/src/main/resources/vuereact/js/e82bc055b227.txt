@@ -1,0 +1,102 @@
+--- Vue SortTable.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const COLUMNS = [
+  { key: 'partNo', label: '품번' },
+  { key: 'partName', label: '품명' },
+  { key: 'qty', label: '수량' },
+  { key: 'dueDate', label: '납기' },
+];
+const rows = ref([
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 90, dueDate: '2027-01-15' },
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200, dueDate: null },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', qty: 640, dueDate: '2026-12-30' },
+]);
+const sort = ref({ key: 'partNo', asc: true });
+
+const sorted = computed(() => {
+  const { key, asc } = sort.value;
+  return [...rows.value].sort((a, b) => {
+    const x = a[key];
+    const y = b[key];
+    if (x === null || y === null) return Number(x === null) - Number(y === null);
+    const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ko');
+    return asc ? order : -order;
+  });
+});
+const sortBy = (key) => { sort.value = { key, asc: sort.value.key === key ? !sort.value.asc : true }; };
+</script>
+
+<template>
+  <table>
+    <thead>
+      <tr>
+        <th v-for="col in COLUMNS" :key="col.key" :aria-sort="sort.key !== col.key ? 'none' : sort.asc ? 'ascending' : 'descending'">
+          <button @click="sortBy(col.key)">{{ col.label }}</button>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="row in sorted" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+        <td class="num">{{ row.qty.toLocaleString('ko-KR') }}</td>
+        <td>{{ row.dueDate ?? '-' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React SortTable.jsx
+import { useMemo, useState } from 'react';
+
+const COLUMNS = [
+  { key: 'partNo', label: '품번' },
+  { key: 'partName', label: '품명' },
+  { key: 'qty', label: '수량' },
+  { key: 'dueDate', label: '납기' },
+];
+const PARTS = [
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 90, dueDate: '2027-01-15' },
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200, dueDate: null },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', qty: 640, dueDate: '2026-12-30' },
+];
+
+export default function SortTable() {
+  const [rows] = useState(PARTS);
+  const [sort, setSort] = useState({ key: 'partNo', asc: true });
+
+  const sorted = useMemo(() => [...rows].sort((a, b) => {
+    const x = a[sort.key];
+    const y = b[sort.key];
+    if (x === null || y === null) return Number(x === null) - Number(y === null);
+    const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ko');
+    return sort.asc ? order : -order;
+  }), [rows, sort]);
+  const sortBy = (key) => setSort({ key, asc: sort.key === key ? !sort.asc : true });
+
+  return (
+    <table>
+      <thead>
+        <tr>
+          {COLUMNS.map(col => (
+            <th key={col.key} aria-sort={sort.key !== col.key ? 'none' : sort.asc ? 'ascending' : 'descending'}>
+              <button onClick={() => sortBy(col.key)}>{col.label}</button>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {sorted.map(row => (
+          <tr key={row.partNo}>
+            <td>{row.partNo}</td>
+            <td>{row.partName}</td>
+            <td className="num">{row.qty.toLocaleString('ko-KR')}</td>
+            <td>{row.dueDate ?? '-'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

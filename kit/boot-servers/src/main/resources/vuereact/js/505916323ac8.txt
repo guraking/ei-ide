@@ -1,0 +1,117 @@
+--- Vue PartPasteGrid.vue
+<script setup>
+import { ref } from 'vue';
+
+const COLS = ['partNo', 'partName', 'qty'];
+const rows = ref([
+  { id: 1, partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { id: 2, partNo: '', partName: '', qty: '' },
+]);
+const message = ref('엑셀에서 복사해 셀에 붙여넣으세요.');
+let lastId = 2;
+
+function onPaste(e, startRow, startCol) {
+  const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r?\n$/, '');
+  if (!/[\t\n]/.test(text)) return;
+  e.preventDefault();
+  const next = rows.value.map(r => ({ ...r }));
+  const lines = text.split(/\r?\n/).map(line => line.split('\t'));
+  let bad = 0;
+  lines.forEach((cells, i) => {
+    const row = next[startRow + i] ??= { id: ++lastId, partNo: '', partName: '', qty: '' };
+    cells.slice(0, COLS.length - startCol).forEach((cell, j) => {
+      const col = COLS[startCol + j];
+      const value = cell.trim();
+      if (col !== 'qty') row[col] = value;
+      else {
+        const qty = Number(value.replaceAll(',', ''));
+        row.qty = value === '' || Number.isNaN(qty) ? '' : qty;
+        if (Number.isNaN(qty)) bad++;
+      }
+    });
+  });
+  rows.value = next;
+  message.value = `${lines.length}줄을 붙여넣었습니다.` + (bad ? ` 숫자가 아닌 수량 ${bad}개는 비웠습니다.` : '');
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.id">
+        <td><input v-model="r.partNo" :aria-label="`${i + 1}행 품번`" @paste="onPaste($event, i, 0)"></td>
+        <td><input v-model="r.partName" :aria-label="`${i + 1}행 품명`" @paste="onPaste($event, i, 1)"></td>
+        <td><input v-model.number="r.qty" type="number" :aria-label="`${i + 1}행 수량`" @paste="onPaste($event, i, 2)"></td>
+      </tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartPasteGrid.jsx
+import { useRef, useState } from 'react';
+
+const COLS = ['partNo', 'partName', 'qty'];
+
+export default function PartPasteGrid() {
+  const [rows, setRows] = useState([
+    { id: 1, partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+    { id: 2, partNo: '', partName: '', qty: '' },
+  ]);
+  const [message, setMessage] = useState('엑셀에서 복사해 셀에 붙여넣으세요.');
+  const lastId = useRef(2);
+
+  const edit = (id, part) => setRows(rows.map(r => (r.id === id ? { ...r, ...part } : r)));
+
+  function onPaste(e, startRow, startCol) {
+    const text = e.clipboardData.getData('text/plain').replace(/\r?\n$/, '');
+    if (!/[\t\n]/.test(text)) return;
+    e.preventDefault();
+    const next = rows.map(r => ({ ...r }));
+    const lines = text.split(/\r?\n/).map(line => line.split('\t'));
+    let bad = 0;
+    lines.forEach((cells, i) => {
+      const row = next[startRow + i] ??= { id: ++lastId.current, partNo: '', partName: '', qty: '' };
+      cells.slice(0, COLS.length - startCol).forEach((cell, j) => {
+        const col = COLS[startCol + j];
+        const value = cell.trim();
+        if (col !== 'qty') row[col] = value;
+        else {
+          const qty = Number(value.replaceAll(',', ''));
+          row.qty = value === '' || Number.isNaN(qty) ? '' : qty;
+          if (Number.isNaN(qty)) bad++;
+        }
+      });
+    });
+    setRows(next);
+    setMessage(`${lines.length}줄을 붙여넣었습니다.` + (bad ? ` 숫자가 아닌 수량 ${bad}개는 비웠습니다.` : ''));
+  }
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.id}>
+              <td>
+                <input value={r.partNo} aria-label={`${i + 1}행 품번`}
+                  onChange={e => edit(r.id, { partNo: e.target.value })} onPaste={e => onPaste(e, i, 0)} />
+              </td>
+              <td>
+                <input value={r.partName} aria-label={`${i + 1}행 품명`}
+                  onChange={e => edit(r.id, { partName: e.target.value })} onPaste={e => onPaste(e, i, 1)} />
+              </td>
+              <td>
+                <input type="number" value={r.qty} aria-label={`${i + 1}행 수량`}
+                  onChange={e => edit(r.id, { qty: e.target.value === '' ? '' : Number(e.target.value) })} onPaste={e => onPaste(e, i, 2)} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

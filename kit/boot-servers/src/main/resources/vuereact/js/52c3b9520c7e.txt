@@ -1,0 +1,67 @@
+--- Vue PartForm.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+
+const partNoInput = useTemplateRef('partNoInput');
+const listBox = useTemplateRef('listBox');
+const message = ref('');
+
+function save() {
+  if (!partNoInput.value?.value) {
+    message.value = '품번을 입력하세요.';
+    partNoInput.value?.focus();
+    return;
+  }
+  message.value = '저장했습니다.';
+}
+
+function goBottom() {
+  listBox.value?.scrollTo({ top: listBox.value.scrollHeight });
+}
+</script>
+
+<template>
+  <input ref="partNoInput" placeholder="품번">
+  <button @click="save">저장</button>
+  <button @click="goBottom">맨 아래로</button>
+  <p>{{ message || '저장 전' }}</p>
+  <div ref="listBox" class="list">
+    <div v-for="no in 12" :key="no">{{ no }}차 변경 이력</div>
+  </div>
+</template>
+
+--- React PartForm.jsx
+import { useRef, useState } from 'react';
+
+const REVISIONS = Array.from({ length: 12 }, (_, i) => i + 1);
+
+export default function PartForm() {
+  const partNoInput = useRef(null);
+  const listBox = useRef(null);
+  const [message, setMessage] = useState('');
+
+  function save() {
+    if (!partNoInput.current?.value) {
+      setMessage('품번을 입력하세요.');
+      partNoInput.current?.focus();
+      return;
+    }
+    setMessage('저장했습니다.');
+  }
+
+  function goBottom() {
+    listBox.current?.scrollTo({ top: listBox.current.scrollHeight });
+  }
+
+  return (
+    <>
+      <input ref={partNoInput} placeholder="품번" />
+      <button onClick={save}>저장</button>
+      <button onClick={goBottom}>맨 아래로</button>
+      <p>{message || '저장 전'}</p>
+      <div ref={listBox} className="list">
+        {REVISIONS.map(no => <div key={no}>{no}차 변경 이력</div>)}
+      </div>
+    </>
+  );
+}

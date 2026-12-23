@@ -1,0 +1,91 @@
+--- Vue PatternCheck.vue
+<script setup>
+import { reactive, ref } from 'vue';
+
+const rules = [
+  { key: 'partNo', label: '품번', required: true, pattern: /^\d{5}-[A-Z0-9]{5}$/, message: '품번은 52910-P2000 형식으로 입력하세요.' },
+  { key: 'email', label: '이메일', required: true, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: '이메일 형식이 아닙니다.' },
+  { key: 'phone', label: '연락처', required: false, pattern: /^0\d{1,2}-?\d{3,4}-?\d{4}$/, message: '연락처는 010-1234-5678 형식으로 입력하세요.' },
+];
+
+const form = reactive({ partNo: '', email: '', phone: '' });
+const errors = ref({});
+const passed = ref(false);
+
+function check() {
+  const next = {};
+  for (const r of rules) {
+    const v = form[r.key].trim();
+    if (!v && r.required) next[r.key] = `${r.label} 필드를 입력하세요.`;
+    else if (v && !r.pattern.test(v)) next[r.key] = r.message;
+  }
+  errors.value = next;
+  passed.value = Object.keys(next).length === 0;
+}
+
+function clearError(key) {
+  delete errors.value[key];
+  passed.value = false;
+}
+</script>
+
+<template>
+  <form class="form" novalidate @submit.prevent="check">
+    <template v-for="r in rules" :key="r.key">
+      <label :for="r.key">{{ r.label }}</label>
+      <input :id="r.key" v-model="form[r.key]" @input="clearError(r.key)" />
+      <p v-if="errors[r.key]" class="error">{{ errors[r.key] }}</p>
+    </template>
+    <div class="buttons"><button>검사</button></div>
+  </form>
+  <p v-if="passed">모두 맞는 형식입니다.</p>
+</template>
+
+--- React PatternCheck.jsx
+import { Fragment, useState } from 'react';
+
+const rules = [
+  { key: 'partNo', label: '품번', required: true, pattern: /^\d{5}-[A-Z0-9]{5}$/, message: '품번은 52910-P2000 형식으로 입력하세요.' },
+  { key: 'email', label: '이메일', required: true, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: '이메일 형식이 아닙니다.' },
+  { key: 'phone', label: '연락처', required: false, pattern: /^0\d{1,2}-?\d{3,4}-?\d{4}$/, message: '연락처는 010-1234-5678 형식으로 입력하세요.' },
+];
+
+export default function PatternCheck() {
+  const [form, setForm] = useState({ partNo: '', email: '', phone: '' });
+  const [errors, setErrors] = useState({});
+  const [passed, setPassed] = useState(false);
+
+  function check(e) {
+    e.preventDefault();
+    const next = {};
+    for (const r of rules) {
+      const v = form[r.key].trim();
+      if (!v && r.required) next[r.key] = `${r.label} 필드를 입력하세요.`;
+      else if (v && !r.pattern.test(v)) next[r.key] = r.message;
+    }
+    setErrors(next);
+    setPassed(Object.keys(next).length === 0);
+  }
+
+  function change(key, value) {
+    setForm({ ...form, [key]: value });
+    setErrors({ ...errors, [key]: undefined });
+    setPassed(false);
+  }
+
+  return (
+    <>
+      <form className="form" noValidate onSubmit={check}>
+        {rules.map(r => (
+          <Fragment key={r.key}>
+            <label htmlFor={r.key}>{r.label}</label>
+            <input id={r.key} value={form[r.key]} onChange={e => change(r.key, e.target.value)} />
+            {errors[r.key] && <p className="error">{errors[r.key]}</p>}
+          </Fragment>
+        ))}
+        <div className="buttons"><button>검사</button></div>
+      </form>
+      {passed && <p>모두 맞는 형식입니다.</p>}
+    </>
+  );
+}

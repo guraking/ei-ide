@@ -1,0 +1,85 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import PartResult from './PartResult.vue';
+import SearchBox from './SearchBox.vue';
+
+const keyword = ref('');
+</script>
+
+<template>
+  <SearchBox v-model="keyword" />
+  <PartResult :keyword="keyword" />
+</template>
+
+--- Vue SearchBox.vue
+<script setup>
+const keyword = defineModel({ type: String, required: true });
+</script>
+
+<template>
+  <div>
+    <input v-model="keyword" placeholder="품명 검색">
+    <button :disabled="!keyword" @click="keyword = ''">지우기</button>
+  </div>
+</template>
+
+--- Vue PartResult.vue
+<script setup>
+import { computed } from 'vue';
+
+const NAMES = ['프런트 범퍼 브래킷', '프런트 범퍼 커버', '라디에이터 그릴'];
+const { keyword } = defineProps({
+  keyword: { type: String, required: true },
+});
+const found = computed(() => NAMES.filter(name => name.includes(keyword.trim())));
+</script>
+
+<template>
+  <p>{{ found.length }}건</p>
+  <ul>
+    <li v-for="name in found" :key="name">{{ name }}</li>
+  </ul>
+</template>
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import PartResult from './PartResult';
+import SearchBox from './SearchBox';
+
+export default function PartPage() {
+  const [keyword, setKeyword] = useState('');
+
+  return (
+    <>
+      <SearchBox value={keyword} onChange={setKeyword} />
+      <PartResult keyword={keyword} />
+    </>
+  );
+}
+
+--- React SearchBox.jsx
+export default function SearchBox({ value, onChange }) {
+  return (
+    <div>
+      <input placeholder="품명 검색" value={value} onChange={e => onChange(e.target.value)} />
+      <button disabled={!value} onClick={() => onChange('')}>지우기</button>
+    </div>
+  );
+}
+
+--- React PartResult.jsx
+const NAMES = ['프런트 범퍼 브래킷', '프런트 범퍼 커버', '라디에이터 그릴'];
+
+export default function PartResult({ keyword }) {
+  const found = NAMES.filter(name => name.includes(keyword.trim()));
+
+  return (
+    <>
+      <p>{found.length}건</p>
+      <ul>
+        {found.map(name => <li key={name}>{name}</li>)}
+      </ul>
+    </>
+  );
+}

@@ -1,0 +1,55 @@
+--- Vue ReviewForm.vue
+<script setup>
+import { ref } from 'vue';
+import { vAutosize } from './autosize';
+
+const opinion = ref('');
+</script>
+
+<template>
+  <textarea v-model="opinion" v-autosize rows="1" placeholder="검토 의견" />
+  <p>{{ opinion.length }}자</p>
+  <button @click="opinion = ''">비우기</button>
+</template>
+
+--- Vue autosize.js
+function fit(el) {
+  const border = el.offsetHeight - el.clientHeight;
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + border + 'px';
+}
+
+export const vAutosize = { mounted: fit, updated: fit };
+
+--- React ReviewForm.jsx
+import { useState } from 'react';
+import AutosizeTextarea from './AutosizeTextarea';
+
+export default function ReviewForm() {
+  const [opinion, setOpinion] = useState('');
+
+  return (
+    <>
+      <AutosizeTextarea value={opinion} onChange={e => setOpinion(e.target.value)} placeholder="검토 의견" />
+      <p>{opinion.length}자</p>
+      <button onClick={() => setOpinion('')}>비우기</button>
+    </>
+  );
+}
+
+--- React AutosizeTextarea.jsx
+import { useLayoutEffect, useRef } from 'react';
+
+export default function AutosizeTextarea({ value, ...rest }) {
+  const box = useRef(null);
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const border = el.offsetHeight - el.clientHeight;
+    el.style.height = 'auto';
+    el.style.height = el.scrollHeight + border + 'px';
+  }, [value]);
+
+  return <textarea ref={box} rows={1} value={value} {...rest} />;
+}

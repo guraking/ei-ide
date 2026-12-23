@@ -1,0 +1,42 @@
+--- Vue PartPicker.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = Array.from({ length: 8 }, (_, i) => ({ partNo: `52910-P${2000 + i}`, qty: 10 + i }));
+const selected = ref('');
+</script>
+
+<template>
+  <p>고른 품번 {{ selected || '없음' }}</p>
+  <ul>
+    <li v-for="row in rows" :key="row.partNo" v-memo="[row.qty, row.partNo === selected]">
+      <button :class="{ on: row.partNo === selected }" @click="selected = row.partNo">{{ row.partNo }}</button> {{ row.qty }}개
+    </li>
+  </ul>
+</template>
+
+--- React PartPicker.jsx
+import { memo, useState } from 'react';
+
+const rows = Array.from({ length: 8 }, (_, i) => ({ partNo: `52910-P${2000 + i}`, qty: 10 + i }));
+
+const PartRow = memo(function PartRow({ row, on, onSelect }) {
+  return (
+    <li>
+      <button className={on ? 'on' : ''} onClick={() => onSelect(row.partNo)}>{row.partNo}</button> {row.qty}개
+    </li>
+  );
+});
+
+export default function PartPicker() {
+  const [selected, setSelected] = useState('');
+
+  return (
+    <>
+      <p>고른 품번 {selected || '없음'}</p>
+      <ul>
+        {rows.map(row => <PartRow key={row.partNo} row={row} on={row.partNo === selected} onSelect={setSelected} />)}
+      </ul>
+    </>
+  );
+}

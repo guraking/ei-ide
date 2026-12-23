@@ -1,0 +1,140 @@
+--- Vue IssueForm.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import { useForm } from './useForm';
+
+const message = ref('');
+const { values, errors, saving, submit, reset } = useForm({ title: '', dueDate: '' }, form => ({
+  title: form.title.trim() ? '' : '제목을 입력하세요.',
+  dueDate: form.dueDate ? '' : '완료 예정일을 입력하세요.',
+}));
+
+async function save() {
+  message.value = '';
+  try {
+    const saved = await submit(form => api.post('/issue', form));
+    if (!saved) return;
+    message.value = '저장했습니다.';
+    reset();
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  }
+}
+</script>
+
+<template>
+  <form novalidate @submit.prevent="save">
+    <p><label>제목 <input v-model="values.title"></label> <span class="error">{{ errors.title }}</span></p>
+    <p><label>완료 예정일 <input v-model="values.dueDate" type="date"></label> <span class="error">{{ errors.dueDate }}</span></p>
+    <button :disabled="saving">{{ saving ? '저장 중…' : '저장' }}</button>
+  </form>
+  <p>{{ message }}</p>
+</template>
+
+--- Vue useForm.js
+import { computed, ref } from 'vue';
+
+export function useForm(initial, validate) {
+  const values = ref({ ...initial });
+  const submitted = ref(false);
+  const saving = ref(false);
+  const errors = computed(() => (submitted.value ? validate(values.value) : {}));
+
+  async function submit(save) {
+    if (saving.value) return false;
+    submitted.value = true;
+    if (Object.values(errors.value).some(Boolean)) return false;
+    saving.value = true;
+    try {
+      await save({ ...values.value });
+      return true;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  function reset() {
+    values.value = { ...initial };
+    submitted.value = false;
+  }
+
+  return { values, errors, saving, submit, reset };
+}
+
+--- React IssueForm.jsx
+import { useState } from 'react';
+import api from '@/api';
+import { useForm } from './useForm';
+
+export default function IssueForm() {
+  const [message, setMessage] = useState('');
+  const { values, errors, saving, change, submit, reset } = useForm({ title: '', dueDate: '' }, form => ({
+    title: form.title.trim() ? '' : '제목을 입력하세요.',
+    dueDate: form.dueDate ? '' : '완료 예정일을 입력하세요.',
+  }));
+
+  async function save(e) {
+    e.preventDefault();
+    setMessage('');
+    try {
+      const saved = await submit(form => api.post('/issue', form));
+      if (!saved) return;
+      setMessage('저장했습니다.');
+      reset();
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    }
+  }
+
+  return (
+    <>
+      <form noValidate onSubmit={save}>
+        <p>
+          <label>제목 <input value={values.title} onChange={e => change('title', e.target.value)} /></label>
+          {' '}<span className="error">{errors.title}</span>
+        </p>
+        <p>
+          <label>완료 예정일 <input type="date" value={values.dueDate} onChange={e => change('dueDate', e.target.value)} /></label>
+          {' '}<span className="error">{errors.dueDate}</span>
+        </p>
+        <button disabled={saving}>{saving ? '저장 중…' : '저장'}</button>
+      </form>
+      <p>{message}</p>
+    </>
+  );
+}
+
+--- React useForm.js
+import { useState } from 'react';
+
+export function useForm(initial, validate) {
+  const [values, setValues] = useState(initial);
+  const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const errors = submitted ? validate(values) : {};
+
+  function change(name, value) {
+    setValues(prev => ({ ...prev, [name]: value }));
+  }
+
+  async function submit(save) {
+    if (saving) return false;
+    setSubmitted(true);
+    if (Object.values(validate(values)).some(Boolean)) return false;
+    setSaving(true);
+    try {
+      await save(values);
+      return true;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function reset() {
+    setValues(initial);
+    setSubmitted(false);
+  }
+
+  return { values, errors, saving, change, submit, reset };
+}

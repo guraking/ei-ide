@@ -1,0 +1,49 @@
+--- Vue ApproverOrder.vue
+<script setup>
+import { ref } from 'vue';
+
+const approvers = ref([
+  { empNo: 'E1001', userName: '김민수' },
+  { empNo: 'E1002', userName: '박서연' },
+  { empNo: 'E1003', userName: '이도윤' },
+]);
+
+function move(from, to) {
+  const next = [...approvers.value];
+  [next[from], next[to]] = [next[to], next[from]];
+  approvers.value = next;
+}
+</script>
+
+<template>
+  <p v-for="(user, i) in approvers" :key="user.empNo">
+    {{ i + 1 }}차 {{ user.userName }}
+    <button :aria-label="`${user.userName} 위로`" :disabled="i === 0" @click="move(i, i - 1)">▲</button>
+    <button :aria-label="`${user.userName} 아래로`" :disabled="i === approvers.length - 1" @click="move(i, i + 1)">▼</button>
+  </p>
+</template>
+
+--- React ApproverOrder.jsx
+import { useState } from 'react';
+
+export default function ApproverOrder() {
+  const [approvers, setApprovers] = useState([
+    { empNo: 'E1001', userName: '김민수' },
+    { empNo: 'E1002', userName: '박서연' },
+    { empNo: 'E1003', userName: '이도윤' },
+  ]);
+
+  function move(from, to) {
+    const next = [...approvers];
+    [next[from], next[to]] = [next[to], next[from]];
+    setApprovers(next);
+  }
+
+  return approvers.map((user, i) => (
+    <p key={user.empNo}>
+      {i + 1}차 {user.userName}{' '}
+      <button aria-label={`${user.userName} 위로`} disabled={i === 0} onClick={() => move(i, i - 1)}>▲</button>
+      <button aria-label={`${user.userName} 아래로`} disabled={i === approvers.length - 1} onClick={() => move(i, i + 1)}>▼</button>
+    </p>
+  ));
+}

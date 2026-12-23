@@ -1,0 +1,31 @@
+--- Vue OrderQty.vue
+<script setup>
+import { ref } from 'vue';
+
+const UNIT_PRICE = 1180;
+const qty = ref(10);
+</script>
+
+<template>
+  <label>수량 <input v-model.number="qty" type="number" min="1" /></label>
+  <p>금액 {{ ((qty || 0) * UNIT_PRICE).toLocaleString('ko-KR') }}원</p>
+  <p v-if="!qty || qty < 1">수량은 1 이상이어야 합니다.</p>
+</template>
+
+--- React OrderQty.jsx
+import { useState } from 'react';
+
+const UNIT_PRICE = 1180;
+
+export default function OrderQty() {
+  const [input, setInput] = useState('10');
+  const qty = Number(input) || 0;
+
+  return (
+    <>
+      <label>수량 <input type="number" min="1" value={input} onChange={e => setInput(e.target.value)} /></label>
+      <p>금액 {(qty * UNIT_PRICE).toLocaleString('ko-KR')}원</p>
+      {qty < 1 && <p>수량은 1 이상이어야 합니다.</p>}
+    </>
+  );
+}

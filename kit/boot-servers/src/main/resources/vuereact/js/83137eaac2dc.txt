@@ -1,0 +1,96 @@
+--- Vue PlantCombo.vue
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue';
+import api from '@/api';
+
+const codes = ref([]);
+const form = reactive({ plant: '', line: '', process: '' });
+const error = ref('');
+
+const childrenOf = (parentCd) => codes.value.filter(c => c.parentCd === parentCd);
+const plants = computed(() => childrenOf('ROOT'));
+const lines = computed(() => childrenOf(form.plant));
+const processes = computed(() => childrenOf(form.line));
+
+onMounted(async () => {
+  try {
+    const [codeRes, savedRes] = await Promise.all([api.get('/plant/codes'), api.get('/work-order/WO-2026-0815')]);
+    codes.value = codeRes.data;
+    Object.assign(form, savedRes.data);
+  } catch {
+    error.value = '조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <div class="form">
+    <label for="plant">사업장</label>
+    <select id="plant" v-model="form.plant" @change="Object.assign(form, { line: '', process: '' })">
+      <option value="">선택하세요</option>
+      <option v-for="c in plants" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+    <label for="line">라인</label>
+    <select id="line" v-model="form.line" :disabled="!form.plant" @change="form.process = ''">
+      <option value="">선택하세요</option>
+      <option v-for="c in lines" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+    <label for="process">공정</label>
+    <select id="process" v-model="form.process" :disabled="!form.line">
+      <option value="">{{ form.line && !processes.length ? '등록된 공정 없음' : '선택하세요' }}</option>
+      <option v-for="c in processes" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+    </select>
+  </div>
+  <p v-if="error">{{ error }}</p>
+</template>
+
+--- React PlantCombo.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function PlantCombo() {
+  const [codes, setCodes] = useState([]);
+  const [form, setForm] = useState({ plant: '', line: '', process: '' });
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([api.get('/plant/codes', { signal }), api.get('/work-order/WO-2026-0815', { signal })])
+      .then(([codeRes, savedRes]) => {
+        setCodes(codeRes.data);
+        setForm(savedRes.data);
+      })
+      .catch(() => {
+        if (!signal.aborted) setError('조회하지 못했습니다.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  const childrenOf = (parentCd) => codes.filter(c => c.parentCd === parentCd);
+  const options = (list) => list.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}</option>);
+  const processes = childrenOf(form.line);
+
+  return (
+    <>
+      <div className="form">
+        <label htmlFor="plant">사업장</label>
+        <select id="plant" value={form.plant} onChange={e => setForm({ plant: e.target.value, line: '', process: '' })}>
+          <option value="">선택하세요</option>
+          {options(childrenOf('ROOT'))}
+        </select>
+        <label htmlFor="line">라인</label>
+        <select id="line" value={form.line} disabled={!form.plant} onChange={e => setForm({ ...form, line: e.target.value, process: '' })}>
+          <option value="">선택하세요</option>
+          {options(childrenOf(form.plant))}
+        </select>
+        <label htmlFor="process">공정</label>
+        <select id="process" value={form.process} disabled={!form.line} onChange={e => setForm({ ...form, process: e.target.value })}>
+          <option value="">{form.line && !processes.length ? '등록된 공정 없음' : '선택하세요'}</option>
+          {options(processes)}
+        </select>
+      </div>
+      {error && <p>{error}</p>}
+    </>
+  );
+}

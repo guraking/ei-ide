@@ -12,6 +12,7 @@ import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Width;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.web.JsBenchDialog;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
@@ -21,7 +22,6 @@ import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.editor.RangeMarker;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.fileTypes.FileType;
-import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
@@ -1106,7 +1106,8 @@ public final class ExcelBenchDialog extends DialogWrapper {
     }
 
     private EditorTextField view(String extension) {
-        FileType type = FileTypeManager.getInstance().getFileTypeByExtension(extension);
+        String name = "a." + extension;
+        FileType type = JsBenchDialog.fileType(name);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, true, false);
         field.addSettingsProvider(e -> {
@@ -1117,7 +1118,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
             e.getSettings().setAdditionalLinesCount(0);
             e.getContentComponent().setBorder(JBUI.Borders.empty(PADDING));
             e.setBorder(JBUI.Borders.empty());
-            e.setHighlighter(EditorHighlighterFactory.getInstance().createEditorHighlighter(project, new LightVirtualFile("a." + extension, type, "")));
+            e.setHighlighter(EditorHighlighterFactory.getInstance().createEditorHighlighter(project, new LightVirtualFile(name, type, "")));
         });
         field.setBorder(JBUI.Borders.empty());
         return field;

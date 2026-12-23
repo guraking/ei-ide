@@ -1,0 +1,67 @@
+--- Vue PartSave.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const message = ref('');
+
+async function save(work, done) {
+  try {
+    await work();
+    message.value = done;
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  }
+}
+
+function create() {
+  const body = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', unitPrice: 12500 };
+  return save(() => api.post('/part', body), '등록했습니다.');
+}
+
+function changePrice() {
+  const { partId, ...body } = { partId: 31, unitPrice: 13000 };
+  return save(() => api.patch(`/part/${partId}`, body), '단가를 바꿨습니다.');
+}
+</script>
+
+<template>
+  <button @click="create">등록</button>
+  <button @click="changePrice">단가 변경</button>
+  <p>{{ message || '저장 전' }}</p>
+</template>
+
+--- React PartSave.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function PartSave() {
+  const [message, setMessage] = useState('');
+
+  async function save(work, done) {
+    try {
+      await work();
+      setMessage(done);
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    }
+  }
+
+  function create() {
+    const body = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', unitPrice: 12500 };
+    return save(() => api.post('/part', body), '등록했습니다.');
+  }
+
+  function changePrice() {
+    const { partId, ...body } = { partId: 31, unitPrice: 13000 };
+    return save(() => api.patch(`/part/${partId}`, body), '단가를 바꿨습니다.');
+  }
+
+  return (
+    <>
+      <button onClick={create}>등록</button>
+      <button onClick={changePrice}>단가 변경</button>
+      <p>{message || '저장 전'}</p>
+    </>
+  );
+}

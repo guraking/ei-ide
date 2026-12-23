@@ -1,0 +1,47 @@
+--- Vue CarTypeField.vue
+<script setup>
+import { reactive, toRef } from 'vue';
+
+const search = reactive({ carType: 'NX4', partNo: '52910' });
+const carType = toRef(search, 'carType');
+
+function reset() {
+  Object.assign(search, { carType: '', partNo: '' });
+}
+</script>
+
+<template>
+  <label for="carType">차종</label>
+  <select id="carType" v-model="carType">
+    <option value="">전체</option>
+    <option value="NX4">NX4</option>
+    <option value="CN7">CN7</option>
+  </select>
+  <button @click="reset">초기화</button>
+  <p>차종 {{ search.carType || '전체' }} · 품번 {{ search.partNo || '전체' }}</p>
+</template>
+
+--- React CarTypeField.jsx
+import { useState } from 'react';
+
+export default function CarTypeField() {
+  const [search, setSearch] = useState({ carType: 'NX4', partNo: '52910' });
+  const setCarType = (carType) => setSearch(prev => ({ ...prev, carType }));
+
+  function reset() {
+    setSearch({ carType: '', partNo: '' });
+  }
+
+  return (
+    <>
+      <label htmlFor="carType">차종</label>
+      <select id="carType" value={search.carType} onChange={e => setCarType(e.target.value)}>
+        <option value="">전체</option>
+        <option value="NX4">NX4</option>
+        <option value="CN7">CN7</option>
+      </select>
+      <button onClick={reset}>초기화</button>
+      <p>차종 {search.carType || '전체'} · 품번 {search.partNo || '전체'}</p>
+    </>
+  );
+}

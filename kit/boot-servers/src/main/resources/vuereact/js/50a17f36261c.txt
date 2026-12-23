@@ -1,0 +1,21 @@
+--- Vue IssueTitle.vue
+<script setup>
+const title = '브래킷 <홀 위치> 불일치';
+</script>
+
+<template>
+  <h3 v-text="title" />
+  <p>제목: {{ title }}</p>
+</template>
+
+--- React IssueTitle.jsx
+const title = '브래킷 <홀 위치> 불일치';
+
+export default function IssueTitle() {
+  return (
+    <>
+      <h3>{title}</h3>
+      <p>제목: {title}</p>
+    </>
+  );
+}

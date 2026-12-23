@@ -1,0 +1,105 @@
+--- Vue CondTags.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, watch } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const STATUS = { DRAFT: '작성 중', APPROVED: '승인' };
+const EMPTY = { partName: '', status: '', carTypes: [] };
+
+const query = ref({ partName: '범퍼', status: 'APPROVED', carTypes: ['NX4', 'MQ4'] });
+const rows = ref(null);
+const error = ref('');
+
+const tags = computed(() => {
+  const q = query.value;
+  const list = [];
+  if (q.partName) list.push({ key: 'partName', text: `품명 ${q.partName}`, without: { ...q, partName: '' } });
+  if (q.status) list.push({ key: 'status', text: `상태 ${STATUS[q.status] ?? q.status}`, without: { ...q, status: '' } });
+  for (const c of q.carTypes) {
+    list.push({ key: `carType-${c}`, text: `차종 ${c}`, without: { ...q, carTypes: q.carTypes.filter(x => x !== c) } });
+  }
+  return list;
+});
+
+watch(query, async q => {
+  const ctl = new AbortController();
+  onWatcherCleanup(() => ctl.abort());
+  try {
+    rows.value = (await api.post('/part/search', q, { signal: ctl.signal })).data;
+    error.value = '';
+  } catch (e) {
+    if (!isCancel(e)) error.value = '조회에 실패했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <p class="tags">
+    <span v-for="tag in tags" :key="tag.key" class="tag">
+      {{ tag.text }}<button :aria-label="`${tag.text} 빼기`" @click="query = tag.without">×</button>
+    </span>
+    <button v-if="tags.length" @click="query = EMPTY">모두 빼기</button>
+    <span v-else>전체 조건으로 조회했습니다.</span>
+  </p>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.partName }}</td></tr>
+      <tr v-if="rows?.length === 0"><td>조회된 부품이 없습니다.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React CondTags.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const STATUS = { DRAFT: '작성 중', APPROVED: '승인' };
+const EMPTY = { partName: '', status: '', carTypes: [] };
+
+function tagsOf(q) {
+  const list = [];
+  if (q.partName) list.push({ key: 'partName', text: `품명 ${q.partName}`, without: { ...q, partName: '' } });
+  if (q.status) list.push({ key: 'status', text: `상태 ${STATUS[q.status] ?? q.status}`, without: { ...q, status: '' } });
+  for (const c of q.carTypes) {
+    list.push({ key: `carType-${c}`, text: `차종 ${c}`, without: { ...q, carTypes: q.carTypes.filter(x => x !== c) } });
+  }
+  return list;
+}
+
+export default function CondTags() {
+  const [query, setQuery] = useState({ partName: '범퍼', status: 'APPROVED', carTypes: ['NX4', 'MQ4'] });
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const tags = tagsOf(query);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    api.post('/part/search', query, { signal: ctl.signal })
+      .then(res => { setRows(res.data); setError(''); })
+      .catch(e => { if (!isCancel(e)) setError('조회에 실패했습니다.'); });
+    return () => ctl.abort();
+  }, [query]);
+
+  return (
+    <>
+      <p className="tags">
+        {tags.map(tag => (
+          <span key={tag.key} className="tag">
+            {tag.text}<button aria-label={`${tag.text} 빼기`} onClick={() => setQuery(tag.without)}>×</button>
+          </span>
+        ))}
+        {tags.length ? <button onClick={() => setQuery(EMPTY)}>모두 빼기</button> : <span>전체 조건으로 조회했습니다.</span>}
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <tbody>
+          {rows?.map(row => <tr key={row.partNo}><td>{row.partNo}</td><td>{row.partName}</td></tr>)}
+          {rows?.length === 0 && <tr><td>조회된 부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

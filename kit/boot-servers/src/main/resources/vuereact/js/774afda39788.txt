@@ -1,0 +1,60 @@
+--- Vue PartPage.vue
+<script setup>
+import RowList from './RowList.vue';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 0 },
+];
+</script>
+
+<template>
+  <RowList v-slot="{ row, no }" :rows="parts">
+    {{ no }}. {{ row.partName }} <strong v-if="row.qty === 0">재고 없음</strong>
+  </RowList>
+  <RowList v-slot="{ row }" :rows="[]">{{ row.partNo }}</RowList>
+</template>
+
+--- Vue RowList.vue
+<script setup>
+defineProps({
+  rows: { type: Array, required: true },
+});
+</script>
+
+<template>
+  <p v-if="rows.length === 0">조회된 부품이 없습니다.</p>
+  <ul v-else>
+    <li v-for="(row, i) in rows" :key="row.partNo"><slot :row="row" :no="i + 1" /></li>
+  </ul>
+</template>
+
+--- React PartPage.jsx
+import RowList from './RowList';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 0 },
+];
+
+export default function PartPage() {
+  return (
+    <>
+      <RowList rows={parts}>
+        {(row, no) => <>{no}. {row.partName} {row.qty === 0 && <strong>재고 없음</strong>}</>}
+      </RowList>
+      <RowList rows={[]}>{row => row.partNo}</RowList>
+    </>
+  );
+}
+
+--- React RowList.jsx
+export default function RowList({ rows, children }) {
+  if (rows.length === 0) return <p>조회된 부품이 없습니다.</p>;
+
+  return (
+    <ul>
+      {rows.map((row, i) => <li key={row.partNo}>{children(row, i + 1)}</li>)}
+    </ul>
+  );
+}

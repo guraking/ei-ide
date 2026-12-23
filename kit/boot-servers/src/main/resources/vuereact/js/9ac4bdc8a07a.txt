@@ -1,0 +1,110 @@
+--- Vue PartDetail.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const props = defineProps({
+  partNo: { type: String, required: true },
+});
+const part = ref(null);
+const error = ref('');
+
+watch(() => props.partNo, async partNo => {
+  const abort = new AbortController();
+  onWatcherCleanup(() => abort.abort());
+  part.value = null;
+  error.value = '';
+  try {
+    part.value = (await api.get(`/part/${encodeURIComponent(partNo)}`, { signal: abort.signal })).data;
+  } catch (e) {
+    if (abort.signal.aborted) return;
+    error.value = axios.isAxiosError(e) && e.response?.status === 404 ? '없는 부품입니다.' : '조회하지 못했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <h2>{{ partNo }}</h2>
+  <p v-if="error" role="alert">{{ error }}</p>
+  <p v-else-if="!part">조회 중…</p>
+  <template v-else>
+    <p>{{ part.partName }} · {{ part.vendor }}</p>
+    <p class="move">
+      <RouterLink v-if="part.prevNo" :to="`/part/${encodeURIComponent(part.prevNo)}`">이전 부품</RouterLink>
+      <RouterLink v-if="part.nextNo" :to="`/part/${encodeURIComponent(part.nextNo)}`">다음 부품</RouterLink>
+    </p>
+  </template>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartDetail from './PartDetail.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  // props: true 면 :partNo 가 컴포넌트 props 로 들어온다
+  routes: [{ path: '/part/:partNo', component: PartDetail, props: true }],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React PartDetail.jsx
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import axios from 'axios';
+import api from '@/api';
+
+export default function PartDetail() {
+  const { partNo = '' } = useParams();
+  const [result, setResult] = useState(null);
+  const current = result?.partNo === partNo ? result : null;
+  const part = current?.part;
+
+  useEffect(() => {
+    const abort = new AbortController();
+    api.get(`/part/${encodeURIComponent(partNo)}`, { signal: abort.signal })
+      .then(res => setResult({ partNo, part: res.data }))
+      .catch((e) => {
+        if (abort.signal.aborted) return;
+        const missing = axios.isAxiosError(e) && e.response?.status === 404;
+        setResult({ partNo, error: missing ? '없는 부품입니다.' : '조회하지 못했습니다.' });
+      });
+    return () => abort.abort();
+  }, [partNo]);
+
+  return (
+    <>
+      <h2>{partNo}</h2>
+      {!current && <p>조회 중…</p>}
+      {current?.error && <p role="alert">{current.error}</p>}
+      {part && (
+        <>
+          <p>{part.partName} · {part.vendor}</p>
+          <p className="move">
+            {part.prevNo && <Link to={`/part/${encodeURIComponent(part.prevNo)}`}>이전 부품</Link>}
+            {part.nextNo && <Link to={`/part/${encodeURIComponent(part.nextNo)}`}>다음 부품</Link>}
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import PartDetail from './PartDetail';
+
+export default createBrowserRouter([{ path: '/part/:partNo', element: <PartDetail /> }]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

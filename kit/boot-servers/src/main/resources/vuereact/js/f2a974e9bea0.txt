@@ -1,0 +1,35 @@
+--- Vue QtyStepper.vue
+<script setup>
+import { ref } from 'vue';
+
+const qty = ref(10);
+
+function change(amount) {
+  qty.value = Math.max(0, qty.value + amount);
+}
+</script>
+
+<template>
+  <button @click="change(-10)">-10</button>
+  <button @click="change(10)">+10</button>
+  <p>발주 수량 {{ qty }}개</p>
+</template>
+
+--- React QtyStepper.jsx
+import { useState } from 'react';
+
+export default function QtyStepper() {
+  const [qty, setQty] = useState(10);
+
+  function change(amount) {
+    setQty(Math.max(0, qty + amount));
+  }
+
+  return (
+    <>
+      <button onClick={() => change(-10)}>-10</button>
+      <button onClick={() => change(10)}>+10</button>
+      <p>발주 수량 {qty}개</p>
+    </>
+  );
+}

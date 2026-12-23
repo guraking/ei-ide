@@ -1,0 +1,40 @@
+--- Vue ReviewPage.vue
+<script setup>
+import ReviewerList from './ReviewerList.vue';
+</script>
+
+<template>
+  <ReviewerList title="도면 검토" :depts="['설계팀', '금형팀']" />
+  <ReviewerList />
+</template>
+
+--- Vue ReviewerList.vue
+<script setup>
+const props = defineProps({
+  title: { type: String, default: '기본 검토' },
+  depts: { type: Array, default: () => ['품질팀'] },
+});
+</script>
+
+<template>
+  <p>{{ props.title }}: {{ props.depts.join(', ') }}</p>
+</template>
+
+--- React ReviewPage.jsx
+import ReviewerList from './ReviewerList';
+
+export default function ReviewPage() {
+  return (
+    <>
+      <ReviewerList title="도면 검토" depts={['설계팀', '금형팀']} />
+      <ReviewerList />
+    </>
+  );
+}
+
+--- React ReviewerList.jsx
+const DEFAULT_DEPTS = ['품질팀'];
+
+export default function ReviewerList({ title = '기본 검토', depts = DEFAULT_DEPTS }) {
+  return <p>{title}: {depts.join(', ')}</p>;
+}

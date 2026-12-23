@@ -1,0 +1,129 @@
+--- Vue PartUndoGrid.vue
+<script setup>
+import { computed, ref, shallowRef, useTemplateRef } from 'vue';
+
+const MAX_HISTORY = 100;
+const root = useTemplateRef('root');
+const history = shallowRef([{
+  cell: '',
+  rows: [
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한울테크' },
+    { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '가온정밀' },
+  ],
+}]);
+const index = ref(0);
+const rows = computed(() => history.value[index.value].rows);
+
+function push(next, cell) {
+  const merge = cell !== '' && history.value[index.value].cell === cell;
+  const past = history.value.slice(0, merge ? index.value : index.value + 1);
+  history.value = [...past, { rows: next, cell }].slice(-MAX_HISTORY);
+  index.value = history.value.length - 1;
+}
+
+function edit(partNo, col, e) {
+  const value = e.target.value;
+  push(rows.value.map(r => (r.partNo === partNo ? { ...r, [col]: value } : r)), `${partNo}.${col}`);
+}
+
+function remove(partNo) {
+  push(rows.value.filter(r => r.partNo !== partNo), '');
+  root.value?.focus();
+}
+
+const undo = () => { if (index.value > 0) index.value--; };
+const redo = () => { if (index.value < history.value.length - 1) index.value++; };
+
+function onKeydown(e) {
+  const key = e.key.toLowerCase();
+  if (!e.ctrlKey || !['z', 'y'].includes(key)) return;
+  e.preventDefault();
+  if (key === 'z' && !e.shiftKey) undo();
+  else redo();
+}
+</script>
+
+<template>
+  <div ref="root" tabindex="-1" @keydown="onKeydown">
+    <button :disabled="index === 0" @click="undo">되돌리기</button>
+    <button :disabled="index === history.length - 1" @click="redo">다시 하기</button>
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>업체</th><th class="btn">삭제</th></tr></thead>
+      <tbody>
+        <tr v-for="r in rows" :key="r.partNo">
+          <td>{{ r.partNo }}</td>
+          <td><input :value="r.partName" :aria-label="`${r.partNo} 품명`" @input="edit(r.partNo, 'partName', $event)"></td>
+          <td><input :value="r.vendor" :aria-label="`${r.partNo} 업체`" @input="edit(r.partNo, 'vendor', $event)"></td>
+          <td><button :aria-label="`${r.partNo} 삭제`" @click="remove(r.partNo)">삭제</button></td>
+        </tr>
+        <tr v-if="!rows.length"><td colspan="4">부품이 없습니다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</template>
+
+--- React PartUndoGrid.jsx
+import { useRef, useState } from 'react';
+
+const MAX_HISTORY = 100;
+const FIRST = {
+  cell: '',
+  rows: [
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한울테크' },
+    { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '가온정밀' },
+  ],
+};
+
+export default function PartUndoGrid() {
+  const root = useRef(null);
+  const [{ history, index }, setState] = useState({ history: [FIRST], index: 0 });
+  const { rows, cell: lastCell } = history[index];
+
+  function push(next, cell) {
+    const merge = cell !== '' && lastCell === cell;
+    const past = history.slice(0, merge ? index : index + 1);
+    const list = [...past, { rows: next, cell }].slice(-MAX_HISTORY);
+    setState({ history: list, index: list.length - 1 });
+  }
+
+  const edit = (partNo, col, value) =>
+    push(rows.map(r => (r.partNo === partNo ? { ...r, [col]: value } : r)), `${partNo}.${col}`);
+  const undo = () => { if (index > 0) setState({ history, index: index - 1 }); };
+  const redo = () => { if (index < history.length - 1) setState({ history, index: index + 1 }); };
+
+  function remove(partNo) {
+    push(rows.filter(r => r.partNo !== partNo), '');
+    root.current?.focus();
+  }
+
+  function onKeyDown(e) {
+    const key = e.key.toLowerCase();
+    if (!e.ctrlKey || !['z', 'y'].includes(key)) return;
+    e.preventDefault();
+    if (key === 'z' && !e.shiftKey) undo();
+    else redo();
+  }
+
+  return (
+    <div ref={root} tabIndex={-1} onKeyDown={onKeyDown}>
+      <button disabled={index === 0} onClick={undo}>되돌리기</button>
+      <button disabled={index === history.length - 1} onClick={redo}>다시 하기</button>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>업체</th><th className="btn">삭제</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              <td><input value={r.partName} aria-label={`${r.partNo} 품명`} onChange={e => edit(r.partNo, 'partName', e.target.value)} /></td>
+              <td><input value={r.vendor} aria-label={`${r.partNo} 업체`} onChange={e => edit(r.partNo, 'vendor', e.target.value)} /></td>
+              <td><button aria-label={`${r.partNo} 삭제`} onClick={() => remove(r.partNo)}>삭제</button></td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={4}>부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}

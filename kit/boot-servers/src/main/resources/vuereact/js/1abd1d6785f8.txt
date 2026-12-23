@@ -1,0 +1,49 @@
+--- Vue OrderTotal.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120, unitPrice: 1180 },
+  { partNo: '86511-N9000', qty: 40, unitPrice: 15400 },
+]);
+const total = computed(() => rows.value.reduce((sum, r) => sum + r.qty * r.unitPrice, 0));
+
+function addQty() {
+  for (const row of rows.value) row.qty += 10;
+}
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.partNo">
+    {{ row.partNo }} {{ row.qty }}개 × {{ row.unitPrice.toLocaleString('ko-KR') }}원
+  </p>
+  <p><strong>합계 {{ total.toLocaleString('ko-KR') }}원 ({{ rows.length }}건)</strong></p>
+  <button @click="rows = []">모두 비우기</button>
+  <button @click="addQty">10개씩 추가</button>
+</template>
+
+--- React OrderTotal.jsx
+import { useMemo, useState } from 'react';
+
+export default function OrderTotal() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120, unitPrice: 1180 },
+    { partNo: '86511-N9000', qty: 40, unitPrice: 15400 },
+  ]);
+  const total = useMemo(() => rows.reduce((sum, r) => sum + r.qty * r.unitPrice, 0), [rows]);
+
+  function addQty() {
+    setRows(rows.map(r => ({ ...r, qty: r.qty + 10 })));
+  }
+
+  return (
+    <>
+      {rows.map(row => (
+        <p key={row.partNo}>{row.partNo} {row.qty}개 × {row.unitPrice.toLocaleString('ko-KR')}원</p>
+      ))}
+      <p><strong>합계 {total.toLocaleString('ko-KR')}원 ({rows.length}건)</strong></p>
+      <button onClick={() => setRows([])}>모두 비우기</button>
+      <button onClick={addQty}>10개씩 추가</button>
+    </>
+  );
+}

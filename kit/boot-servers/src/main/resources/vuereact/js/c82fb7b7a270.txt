@@ -1,0 +1,54 @@
+--- Vue PartDetail.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const partNos = ['52910-P2000', '86511-N9000'];
+const detail = ref('부품을 고르세요.');
+let lastSeq = 0;
+
+async function open(partNo) {
+  const seq = ++lastSeq;
+  detail.value = '조회 중…';
+  try {
+    const res = await api.get(`/part/${partNo}`);
+    if (seq === lastSeq) detail.value = `${res.data.partName} · ${res.data.vendor}`;
+  } catch {
+    if (seq === lastSeq) detail.value = '조회하지 못했습니다.';
+  }
+}
+</script>
+
+<template>
+  <button v-for="partNo in partNos" :key="partNo" @click="open(partNo)">{{ partNo }}</button>
+  <p>{{ detail }}</p>
+</template>
+
+--- React PartDetail.jsx
+import { useRef, useState } from 'react';
+import api from '@/api';
+
+const partNos = ['52910-P2000', '86511-N9000'];
+
+export default function PartDetail() {
+  const [detail, setDetail] = useState('부품을 고르세요.');
+  const lastSeq = useRef(0);
+
+  async function open(partNo) {
+    const seq = ++lastSeq.current;
+    setDetail('조회 중…');
+    try {
+      const res = await api.get(`/part/${partNo}`);
+      if (seq === lastSeq.current) setDetail(`${res.data.partName} · ${res.data.vendor}`);
+    } catch {
+      if (seq === lastSeq.current) setDetail('조회하지 못했습니다.');
+    }
+  }
+
+  return (
+    <>
+      {partNos.map(partNo => <button key={partNo} onClick={() => open(partNo)}>{partNo}</button>)}
+      <p>{detail}</p>
+    </>
+  );
+}

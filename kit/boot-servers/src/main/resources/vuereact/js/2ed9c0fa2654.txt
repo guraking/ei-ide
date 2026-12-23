@@ -1,0 +1,45 @@
+--- Vue IssueManager.vue
+<script setup>
+import { ref } from 'vue';
+
+const issue = ref({ issueNo: 'IS-2026-0142', owner: { dept: '차체설계팀', manager: null } });
+
+function assign() {
+  issue.value.owner.manager = { empNo: 'E1001', userName: '김민수' };
+}
+
+function moveDept() {
+  issue.value.owner.dept = '품질보증팀';
+}
+</script>
+
+<template>
+  <p>{{ issue.issueNo }}</p>
+  <p>{{ issue.owner.dept }} · 담당자 {{ issue.owner.manager?.userName ?? '미지정' }}</p>
+  <button @click="assign">담당자 지정</button>
+  <button @click="moveDept">품질보증팀으로 이관</button>
+</template>
+
+--- React IssueManager.jsx
+import { useState } from 'react';
+
+export default function IssueManager() {
+  const [issue, setIssue] = useState({ issueNo: 'IS-2026-0142', owner: { dept: '차체설계팀', manager: null } });
+
+  function assign() {
+    setIssue(prev => ({ ...prev, owner: { ...prev.owner, manager: { empNo: 'E1001', userName: '김민수' } } }));
+  }
+
+  function moveDept() {
+    setIssue(prev => ({ ...prev, owner: { ...prev.owner, dept: '품질보증팀' } }));
+  }
+
+  return (
+    <>
+      <p>{issue.issueNo}</p>
+      <p>{issue.owner.dept} · 담당자 {issue.owner.manager?.userName ?? '미지정'}</p>
+      <button onClick={assign}>담당자 지정</button>
+      <button onClick={moveDept}>품질보증팀으로 이관</button>
+    </>
+  );
+}

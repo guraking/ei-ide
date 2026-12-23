@@ -1,0 +1,91 @@
+--- Vue PartDetailPage.vue
+<script setup>
+import { ref } from 'vue';
+import { useFetch } from './useFetch';
+
+const partNos = ['52910-P2000', '86511-N9000'];
+const partNo = ref(partNos[0]);
+const { data, loading, error, reload } = useFetch(() => `/part/${partNo.value}`);
+</script>
+
+<template>
+  <button v-for="no in partNos" :key="no" :disabled="no === partNo" @click="partNo = no">{{ no }}</button>
+  <p v-if="loading">조회 중…</p>
+  <p v-else-if="error" role="alert">{{ error }} <button @click="reload">다시 조회</button></p>
+  <p v-else-if="data">{{ data.partName }} · {{ data.vendor }}</p>
+</template>
+
+--- Vue useFetch.js
+import { onScopeDispose, ref, shallowRef, toValue, watch } from 'vue';
+import api from '@/api';
+
+export function useFetch(url) {
+  const data = shallowRef(null);
+  const loading = ref(false);
+  const error = ref('');
+  let controller;
+
+  async function load() {
+    controller?.abort();
+    const { signal } = controller = new AbortController();
+    loading.value = true;
+    error.value = '';
+    try {
+      data.value = (await api.get(toValue(url), { signal })).data;
+    } catch {
+      if (signal.aborted) return;
+      data.value = null;
+      error.value = '조회하지 못했습니다.';
+    }
+    loading.value = false;
+  }
+
+  watch(() => toValue(url), load, { immediate: true });
+  onScopeDispose(() => controller?.abort());
+
+  return { data, loading, error, reload: load };
+}
+
+--- React PartDetailPage.jsx
+import { useState } from 'react';
+import { useFetch } from './useFetch';
+
+const partNos = ['52910-P2000', '86511-N9000'];
+
+export default function PartDetailPage() {
+  const [partNo, setPartNo] = useState(partNos[0]);
+  const { data, loading, error, reload } = useFetch(`/part/${partNo}`);
+
+  return (
+    <>
+      {partNos.map(no => <button key={no} disabled={no === partNo} onClick={() => setPartNo(no)}>{no}</button>)}
+      {loading && <p>조회 중…</p>}
+      {!loading && error && <p role="alert">{error} <button onClick={reload}>다시 조회</button></p>}
+      {!loading && data && <p>{data.partName} · {data.vendor}</p>}
+    </>
+  );
+}
+
+--- React useFetch.js
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export function useFetch(url) {
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState({ key: '', data: null, error: '' });
+  // 지금 주소의 결과가 아직 없으면 조회 중이다
+  const key = `${version} ${url}`;
+  const loading = result.key !== key;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get(url, { signal: controller.signal })
+      .then(res => setResult({ key, data: res.data, error: '' }))
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ key, data: null, error: '조회하지 못했습니다.' });
+      });
+    return () => controller.abort();
+  }, [url, key]);
+
+  return { data: result.data, loading, error: loading ? '' : result.error, reload: () => setVersion(v => v + 1) };
+}

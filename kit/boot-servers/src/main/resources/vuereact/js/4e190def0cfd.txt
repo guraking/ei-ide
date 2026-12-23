@@ -1,0 +1,59 @@
+--- Vue RowMenu.vue
+<script setup>
+import { ref, useTemplateRef, watch } from 'vue';
+
+const open = ref(false);
+const alignRight = ref(false);
+const anchor = useTemplateRef('anchor');
+const menu = useTemplateRef('menu');
+
+watch(open, () => {
+  if (!anchor.value || !menu.value) return;
+  const right = anchor.value.getBoundingClientRect().left + menu.value.offsetWidth;
+  alignRight.value = right > document.documentElement.clientWidth;
+}, { flush: 'post' });
+</script>
+
+<template>
+  <div class="row">
+    <span>52910-P2000 프런트 범퍼 브래킷</span>
+    <span ref="anchor" class="anchor">
+      <button :aria-expanded="open" @click="open = !open">더보기</button>
+      <ul v-if="open" ref="menu" :class="['menu', { right: alignRight }]">
+        <li>변경 이력 보기</li>
+        <li>도면 첨부 내려받기</li>
+      </ul>
+    </span>
+  </div>
+</template>
+
+--- React RowMenu.jsx
+import { useLayoutEffect, useRef, useState } from 'react';
+
+export default function RowMenu() {
+  const [open, setOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
+  const anchor = useRef(null);
+  const menu = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!anchor.current || !menu.current) return;
+    const right = anchor.current.getBoundingClientRect().left + menu.current.offsetWidth;
+    setAlignRight(right > document.documentElement.clientWidth);
+  }, [open]);
+
+  return (
+    <div className="row">
+      <span>52910-P2000 프런트 범퍼 브래킷</span>
+      <span ref={anchor} className="anchor">
+        <button aria-expanded={open} onClick={() => setOpen(!open)}>더보기</button>
+        {open && (
+          <ul ref={menu} className={alignRight ? 'menu right' : 'menu'}>
+            <li>변경 이력 보기</li>
+            <li>도면 첨부 내려받기</li>
+          </ul>
+        )}
+      </span>
+    </div>
+  );
+}

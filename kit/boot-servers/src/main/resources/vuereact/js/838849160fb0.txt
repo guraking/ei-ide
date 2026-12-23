@@ -1,0 +1,69 @@
+--- Vue SearchBar.vue
+<script setup>
+import { storeToRefs } from 'pinia';
+import { useSearchStore } from './searchStore';
+
+const search = useSearchStore();
+const { partName, carType } = storeToRefs(search);
+const { clear } = search;
+</script>
+
+<template>
+  <input v-model="partName" placeholder="품명">
+  <select v-model="carType" aria-label="차종">
+    <option value="">전체</option>
+    <option>NX4</option>
+    <option>CN7</option>
+  </select>
+  <button @click="clear">조건 지우기</button>
+  <p>품명 「{{ partName || '전체' }}」 · 차종 「{{ carType || '전체' }}」</p>
+</template>
+
+--- Vue searchStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+export const useSearchStore = defineStore('search', () => {
+  const partName = ref('');
+  const carType = ref('');
+
+  function clear() {
+    partName.value = '';
+    carType.value = '';
+  }
+
+  return { partName, carType, clear };
+});
+
+--- React SearchBar.jsx
+import { useShallow } from 'zustand/shallow';
+import { useSearchStore } from './searchStore';
+
+export default function SearchBar() {
+  const { partName, carType } = useSearchStore(useShallow(state => ({ partName: state.partName, carType: state.carType })));
+  const change = useSearchStore(state => state.change);
+  const clear = useSearchStore(state => state.clear);
+
+  return (
+    <>
+      <input value={partName} onChange={e => change({ partName: e.target.value })} placeholder="품명" />
+      <select value={carType} onChange={e => change({ carType: e.target.value })} aria-label="차종">
+        <option value="">전체</option>
+        <option>NX4</option>
+        <option>CN7</option>
+      </select>
+      <button onClick={clear}>조건 지우기</button>
+      <p>품명 「{partName || '전체'}」 · 차종 「{carType || '전체'}」</p>
+    </>
+  );
+}
+
+--- React searchStore.js
+import { create } from 'zustand';
+
+export const useSearchStore = create()(set => ({
+  partName: '',
+  carType: '',
+  change: part => set(part),
+  clear: () => set({ partName: '', carType: '' }),
+}));

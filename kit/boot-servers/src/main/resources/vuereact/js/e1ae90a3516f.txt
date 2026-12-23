@@ -1,0 +1,121 @@
+--- Vue PartResizeTable.vue
+<script setup>
+import { ref } from 'vue';
+
+const STORAGE_KEY = 'part-column-width';
+const MIN_WIDTH = 60;
+const COLS = [
+  { name: 'partNo', label: '품번', width: 140 },
+  { name: 'partName', label: '품명', width: 220 },
+  { name: 'vendor', label: '업체', width: 120 },
+];
+const DEFAULT_WIDTH = Object.fromEntries(COLS.map(c => [c.name, c.width]));
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한울테크' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '다온산업' },
+];
+const widths = ref({ ...DEFAULT_WIDTH, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') });
+let drag = null;
+
+function onDown(e, col) {
+  e.currentTarget.setPointerCapture(e.pointerId);
+  drag = { col, startX: e.clientX, startWidth: widths.value[col] };
+}
+
+function onMove(e) {
+  if (drag) widths.value[drag.col] = Math.max(MIN_WIDTH, drag.startWidth + e.clientX - drag.startX);
+}
+
+function onUp() {
+  drag = null;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(widths.value));
+}
+
+function reset(col) {
+  widths.value[col] = DEFAULT_WIDTH[col];
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(widths.value));
+}
+</script>
+
+<template>
+  <div class="scroll">
+    <table>
+      <colgroup><col v-for="c in COLS" :key="c.name" :style="{ width: `${widths[c.name]}px` }"></colgroup>
+      <thead>
+        <tr>
+          <th v-for="c in COLS" :key="c.name">
+            {{ c.label }}
+            <span class="grip" :title="`${c.label} 너비 조절`" @pointerdown="onDown($event, c.name)" @pointermove="onMove"
+              @lostpointercapture="onUp" @dblclick="reset(c.name)"></span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="r in rows" :key="r.partNo"><td v-for="c in COLS" :key="c.name">{{ r[c.name] }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</template>
+
+--- React PartResizeTable.jsx
+import { useRef, useState } from 'react';
+
+const STORAGE_KEY = 'part-column-width';
+const MIN_WIDTH = 60;
+const COLS = [
+  { name: 'partNo', label: '품번', width: 140 },
+  { name: 'partName', label: '품명', width: 220 },
+  { name: 'vendor', label: '업체', width: 120 },
+];
+const DEFAULT_WIDTH = Object.fromEntries(COLS.map(c => [c.name, c.width]));
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '한울테크' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '다온산업' },
+];
+
+export default function PartResizeTable() {
+  const [widths, setWidths] = useState(() => (
+    { ...DEFAULT_WIDTH, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') }));
+  const drag = useRef(null);
+
+  function onDown(e, col) {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { col, startX: e.clientX, startWidth: widths[col] };
+  }
+
+  function onMove(e) {
+    if (!drag.current) return;
+    const { col, startX, startWidth } = drag.current;
+    resize(col, Math.max(MIN_WIDTH, startWidth + e.clientX - startX));
+  }
+
+  function resize(col, width) {
+    const next = { ...widths, [col]: width };
+    setWidths(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  }
+
+  return (
+    <div className="scroll">
+      <table>
+        <colgroup>{COLS.map(c => <col key={c.name} style={{ width: widths[c.name] }} />)}</colgroup>
+        <thead>
+          <tr>
+            {COLS.map(c => (
+              <th key={c.name}>
+                {c.label}
+                <span className="grip" title={`${c.label} 너비 조절`} onPointerDown={e => onDown(e, c.name)} onPointerMove={onMove}
+                  onLostPointerCapture={() => { drag.current = null; }} onDoubleClick={() => resize(c.name, DEFAULT_WIDTH[c.name])} />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(r => <tr key={r.partNo}>{COLS.map(c => <td key={c.name}>{r[c.name]}</td>)}</tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}

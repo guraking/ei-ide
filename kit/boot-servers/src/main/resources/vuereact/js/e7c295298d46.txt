@@ -1,0 +1,28 @@
+--- Vue VendorSearch.vue
+<script setup>
+import { ref } from 'vue';
+
+const vendor = ref('');
+</script>
+
+<template>
+  <input v-model.trim="vendor" placeholder="업체명" />
+  <button :disabled="!vendor">조회</button>
+  <p>조회할 값: [{{ vendor }}] {{ vendor.length }}자</p>
+</template>
+
+--- React VendorSearch.jsx
+import { useState } from 'react';
+
+export default function VendorSearch() {
+  const [input, setInput] = useState('');
+  const vendor = input.trim();
+
+  return (
+    <>
+      <input value={input} onChange={e => setInput(e.target.value)} onBlur={() => setInput(vendor)} placeholder="업체명" />
+      <button disabled={!vendor}>조회</button>
+      <p>조회할 값: [{vendor}] {vendor.length}자</p>
+    </>
+  );
+}

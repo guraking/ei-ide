@@ -1,0 +1,96 @@
+--- Vue PlantPage.vue
+<script setup>
+import { provide, readonly, ref } from 'vue';
+import PlantSelect from './PlantSelect.vue';
+import PlantStock from './PlantStock.vue';
+
+const plant = ref('천안공장');
+provide('plant', { plant: readonly(plant), setPlant: (name) => { plant.value = name; } });
+</script>
+
+<template>
+  <PlantSelect />
+  <PlantStock />
+</template>
+
+--- Vue PlantSelect.vue
+<script setup>
+import { usePlant } from './usePlant';
+
+const { plant, setPlant } = usePlant();
+</script>
+
+<template>
+  <button v-for="name in ['천안공장', '아산공장']" :key="name" :disabled="plant === name" @click="setPlant(name)">{{ name }}</button>
+</template>
+
+--- Vue PlantStock.vue
+<script setup>
+import { usePlant } from './usePlant';
+
+const STOCK = { 천안공장: 120, 아산공장: 45 };
+const { plant } = usePlant();
+</script>
+
+<template>
+  <p>{{ plant }} 재고 {{ STOCK[plant] ?? 0 }}개</p>
+</template>
+
+--- Vue usePlant.js
+import { inject } from 'vue';
+
+export function usePlant() {
+  const state = inject('plant');
+  if (!state) throw new Error('PlantPage 안에서만 쓸 수 있습니다.');
+  return state;
+}
+
+--- React PlantPage.jsx
+import { useState } from 'react';
+import { PlantContext } from './usePlant';
+import PlantSelect from './PlantSelect';
+import PlantStock from './PlantStock';
+
+export default function PlantPage() {
+  const [plant, setPlant] = useState('천안공장');
+
+  return (
+    <PlantContext value={{ plant, setPlant }}>
+      <PlantSelect />
+      <PlantStock />
+    </PlantContext>
+  );
+}
+
+--- React PlantSelect.jsx
+import { usePlant } from './usePlant';
+
+export default function PlantSelect() {
+  const { plant, setPlant } = usePlant();
+
+  return ['천안공장', '아산공장'].map(name => (
+    <button key={name} disabled={plant === name} onClick={() => setPlant(name)}>{name}</button>
+  ));
+}
+
+--- React PlantStock.jsx
+import { usePlant } from './usePlant';
+
+const STOCK = { 천안공장: 120, 아산공장: 45 };
+
+export default function PlantStock() {
+  const { plant } = usePlant();
+
+  return <p>{plant} 재고 {STOCK[plant] ?? 0}개</p>;
+}
+
+--- React usePlant.js
+import { createContext, use } from 'react';
+
+export const PlantContext = createContext(null);
+
+export function usePlant() {
+  const state = use(PlantContext);
+  if (!state) throw new Error('PlantPage 안에서만 쓸 수 있습니다.');
+  return state;
+}

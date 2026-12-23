@@ -1,0 +1,29 @@
+--- Vue SearchOption.vue
+<script setup>
+import { ref } from 'vue';
+
+const open = ref(true);
+</script>
+
+<template>
+  <button @click="open = !open">{{ open ? '상세 조건 접기' : '상세 조건 펼치기' }}</button>
+  <div v-show="open">
+    <input placeholder="업체" /> <input placeholder="차종" />
+  </div>
+</template>
+
+--- React SearchOption.jsx
+import { useState } from 'react';
+
+export default function SearchOption() {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <>
+      <button onClick={() => setOpen(!open)}>{open ? '상세 조건 접기' : '상세 조건 펼치기'}</button>
+      <div hidden={!open}>
+        <input placeholder="업체" /> <input placeholder="차종" />
+      </div>
+    </>
+  );
+}

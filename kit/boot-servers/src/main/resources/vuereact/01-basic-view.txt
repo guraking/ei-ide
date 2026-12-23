@@ -1,0 +1,4667 @@
+## 화면 표시 · 조건
+### 값 하나 화면에 표시하기 ({{ }} · { })
+> 상태에 담은 값을 화면에 찍습니다. Vue 는 {{ }}, React 는 { } 안에 식을 씁니다. partNo 와 qty 를 내 값으로 바꿉니다.
+--- Vue PartInfo.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const partNo = ref('52910-P2000');
+const qty = ref(120);
+</script>
+
+<template>
+  <p>품번 {{ partNo }}</p>
+  <p>수량 {{ qty.toLocaleString('ko-KR') }}개</p>
+  <button @click="qty += 10">+10</button>
+</template>
+--- React PartInfo.tsx
+import { useState } from 'react';
+
+export default function PartInfo() {
+  const [partNo] = useState('52910-P2000');
+  const [qty, setQty] = useState(120);
+
+  return (
+    <>
+      <p>품번 {partNo}</p>
+      <p>수량 {qty.toLocaleString('ko-KR')}개</p>
+      <button onClick={() => setQty(qty + 10)}>+10</button>
+    </>
+  );
+}
+--- 확인
+await click('+10');
+await see('수량 130개');
+
+### 계산식 · 함수 결과 표시하기 ({{ 식 }})
+> 중괄호 안에는 값이 나오는 식이면 무엇이든 씁니다. 계산 · 삼항 · 함수 호출은 되고 if 문 · for 문 · 변수 선언은 안 됩니다.
+> 식이 길어지거나 여러 곳에서 쓰면 함수로 뺍니다. 렌더링할 때마다 다시 불리므로 함수 안에서 상태를 바꾸면 안 됩니다.
+--- Vue OrderAmount.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const partNo = '52910-P2000';
+const unitPrice = 1180;
+const qty = ref(120);
+
+function partSuffix(no: string) {
+  return no.split('-')[1];
+}
+</script>
+
+<template>
+  <p>품번 뒷자리 {{ partSuffix(partNo) }}</p>
+  <p>금액 {{ (qty * unitPrice).toLocaleString('ko-KR') }}원</p>
+  <p>{{ qty >= 200 ? '대량 발주' : '일반 발주' }}</p>
+  <button @click="qty += 100">+100</button>
+</template>
+--- React OrderAmount.tsx
+import { useState } from 'react';
+
+const partNo = '52910-P2000';
+const unitPrice = 1180;
+
+function partSuffix(no: string) {
+  return no.split('-')[1];
+}
+
+export default function OrderAmount() {
+  const [qty, setQty] = useState(120);
+
+  return (
+    <>
+      <p>품번 뒷자리 {partSuffix(partNo)}</p>
+      <p>금액 {(qty * unitPrice).toLocaleString('ko-KR')}원</p>
+      <p>{qty >= 200 ? '대량 발주' : '일반 발주'}</p>
+      <button onClick={() => setQty(qty + 100)}>+100</button>
+    </>
+  );
+}
+--- 확인
+await see('품번 뒷자리 P2000');
+await see('금액 141,600원');
+await see('일반 발주');
+await click('+100');
+await see('금액 259,600원');
+await see('대량 발주');
+
+### 값이 없으면 - 표시하기 (?? · ||)
+> null 과 빈 문자열을 모두 - 로 바꾸려면 ||, 숫자 0 을 그대로 보이려면 ?? 를 씁니다. 숫자에 || 를 쓰면 0 개가 - 로 바뀝니다.
+--- Vue PartStock.vue
+<script setup lang="ts">
+interface Part { partNo: string; vendor: string | null; stockQty: number | null; }
+
+const rows: Part[] = [
+  { partNo: '52910-P2000', vendor: '가온정밀', stockQty: 120 },
+  { partNo: '86511-N9000', vendor: '', stockQty: 0 },
+  { partNo: '92101-R5000', vendor: null, stockQty: null },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>업체</th><th>재고</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.vendor || '-' }}</td>
+        <td>{{ row.stockQty ?? '-' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+--- React PartStock.tsx
+interface Part { partNo: string; vendor: string | null; stockQty: number | null; }
+
+const rows: Part[] = [
+  { partNo: '52910-P2000', vendor: '가온정밀', stockQty: 120 },
+  { partNo: '86511-N9000', vendor: '', stockQty: 0 },
+  { partNo: '92101-R5000', vendor: null, stockQty: null },
+];
+
+export default function PartStock() {
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>업체</th><th>재고</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.partNo}>
+            <td>{row.partNo}</td>
+            <td>{row.vendor || '-'}</td>
+            <td>{row.stockQty ?? '-'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+--- 확인
+eq(await texts('tbody tr'), ['52910-P2000 가온정밀 120', '86511-N9000 - 0', '92101-R5000 - -']);
+
+### 객체가 없을 수 있을 때 안쪽 값 표시하기 (?.)
+> 담당자가 아직 없으면 issue.owner.userName 에서 에러가 나고 화면 전체가 사라집니다. ?. 로 읽고 ?? 로 대신 보일 글을 줍니다.
+--- Vue IssueOwner.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+interface Issue { issueNo: string; owner: { userName: string; deptName?: string } | null; }
+
+const issue = ref<Issue>({ issueNo: 'IS-2026-0142', owner: null });
+</script>
+
+<template>
+  <p>이슈 {{ issue.issueNo }}</p>
+  <p>담당자 {{ issue.owner?.userName ?? '미지정' }}</p>
+  <p>부서 {{ issue.owner?.deptName ?? '-' }}</p>
+  <button @click="issue.owner = { userName: '김민수', deptName: '품질보증팀' }">담당자 지정</button>
+  <button @click="issue.owner = null">지정 해제</button>
+</template>
+--- React IssueOwner.tsx
+import { useState } from 'react';
+
+interface Issue { issueNo: string; owner: { userName: string; deptName?: string } | null; }
+
+export default function IssueOwner() {
+  const [issue, setIssue] = useState<Issue>({ issueNo: 'IS-2026-0142', owner: null });
+
+  return (
+    <>
+      <p>이슈 {issue.issueNo}</p>
+      <p>담당자 {issue.owner?.userName ?? '미지정'}</p>
+      <p>부서 {issue.owner?.deptName ?? '-'}</p>
+      <button onClick={() => setIssue({ ...issue, owner: { userName: '김민수', deptName: '품질보증팀' } })}>담당자 지정</button>
+      <button onClick={() => setIssue({ ...issue, owner: null })}>지정 해제</button>
+    </>
+  );
+}
+--- 확인
+await see('담당자 미지정');
+await click('담당자 지정');
+await see('담당자 김민수');
+await see('부서 품질보증팀');
+await click('지정 해제');
+await see('담당자 미지정');
+await see('부서 -');
+await click('담당자 지정');
+
+### 날짜 · 시각 표시하기 (Intl.DateTimeFormat)
+> 서버가 준 날짜 문자열을 2026-12-23 09:30 모양으로 보입니다. sv-SE 는 이 모양을 쓰는 로캘 이름입니다.
+> '2026-12-23' 처럼 시각이 없는 문자열은 new Date 가 UTC 로 읽습니다. 날짜만 온 값은 변환하지 말고 그대로 보입니다.
+--- Vue ApprovalDates.vue
+<script setup lang="ts">
+const dateTime = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+const koreanDate = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
+
+const doc = { dueDate: '2026-12-31', requestedAt: '2026-12-23T09:30:00', approvedAt: null as string | null };
+
+function format(value: string | null, formatter: Intl.DateTimeFormat) {
+  return value ? formatter.format(new Date(value)) : '-';
+}
+</script>
+
+<template>
+  <p>납기일 {{ doc.dueDate }}</p>
+  <p>상신 일시 {{ format(doc.requestedAt, dateTime) }}</p>
+  <p>상신일 {{ format(doc.requestedAt, koreanDate) }}</p>
+  <p>승인 일시 {{ format(doc.approvedAt, dateTime) }}</p>
+</template>
+--- React ApprovalDates.tsx
+const dateTime = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
+const koreanDate = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
+
+const doc = { dueDate: '2026-12-31', requestedAt: '2026-12-23T09:30:00', approvedAt: null as string | null };
+
+function format(value: string | null, formatter: Intl.DateTimeFormat) {
+  return value ? formatter.format(new Date(value)) : '-';
+}
+
+export default function ApprovalDates() {
+  return (
+    <>
+      <p>납기일 {doc.dueDate}</p>
+      <p>상신 일시 {format(doc.requestedAt, dateTime)}</p>
+      <p>상신일 {format(doc.requestedAt, koreanDate)}</p>
+      <p>승인 일시 {format(doc.approvedAt, dateTime)}</p>
+    </>
+  );
+}
+--- 확인
+await see('상신 일시 2026-12-23 09:30');
+await see('상신일 12월 23일 (수)');
+await see('승인 일시 -');
+
+### 금액 · 비율 표시하기 (천 단위 쉼표 · 음수 · 값 없음)
+> 금액은 toLocaleString 으로 쉼표를 넣고, 비율은 style: 'percent' 로 100 을 곱해 보입니다. 0 원과 「값 없음」 은 다르게 보여야 합니다.
+--- Vue CostTable.vue
+<script setup lang="ts">
+interface Cost { item: string; amount: number | null; rate: number | null; }
+
+const rows: Cost[] = [
+  { item: '재료비', amount: 1280500, rate: 0.6214 },
+  { item: '금형 보정', amount: 0, rate: 0 },
+  { item: '단가 인하', amount: -35000, rate: -0.017 },
+  { item: '운반비', amount: null, rate: null },
+];
+
+const won = (value: number | null) => (value === null ? '-' : value.toLocaleString('ko-KR') + '원');
+const percent = (value: number | null) =>
+  value === null ? '-' : value.toLocaleString('ko-KR', { style: 'percent', minimumFractionDigits: 1 });
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>항목</th><th class="num">금액</th><th class="num">비율</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.item">
+        <td>{{ row.item }}</td>
+        <td class="num">{{ won(row.amount) }}</td>
+        <td class="num">{{ percent(row.rate) }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+--- React CostTable.tsx
+interface Cost { item: string; amount: number | null; rate: number | null; }
+
+const rows: Cost[] = [
+  { item: '재료비', amount: 1280500, rate: 0.6214 },
+  { item: '금형 보정', amount: 0, rate: 0 },
+  { item: '단가 인하', amount: -35000, rate: -0.017 },
+  { item: '운반비', amount: null, rate: null },
+];
+
+const won = (value: number | null) => (value === null ? '-' : value.toLocaleString('ko-KR') + '원');
+const percent = (value: number | null) =>
+  value === null ? '-' : value.toLocaleString('ko-KR', { style: 'percent', minimumFractionDigits: 1 });
+
+export default function CostTable() {
+  return (
+    <table>
+      <thead><tr><th>항목</th><th className="num">금액</th><th className="num">비율</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.item}>
+            <td>{row.item}</td>
+            <td className="num">{won(row.amount)}</td>
+            <td className="num">{percent(row.rate)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+--- CSS
+.num { text-align: right; }
+--- 확인
+eq(await texts('tbody tr'), ['재료비 1,280,500원 62.1%', '금형 보정 0원 0.0%', '단가 인하 -35,000원 -1.7%', '운반비 - -']);
+
+### true · false 값 표시하기
+> React 는 true · false · null 을 화면에 찍지 않아 빈 자리로 보입니다. Vue 는 글자 true · false 를 그대로 찍습니다.
+> 둘 다 삼항으로 보일 글을 정합니다. 아직 정하지 않은 값(null)이 있으면 따로 나눕니다.
+--- Vue PartFlags.vue
+<script setup lang="ts">
+const part = { useYn: true, safetyPart: false, inspected: null as boolean | null };
+</script>
+
+<template>
+  <p>사용 여부 {{ part.useYn ? '사용' : '미사용' }}</p>
+  <p>보안 부품 {{ part.safetyPart ? '예' : '아니오' }}</p>
+  <p>검사 결과 {{ part.inspected === null ? '검사 전' : part.inspected ? '합격' : '불합격' }}</p>
+</template>
+--- React PartFlags.tsx
+const part = { useYn: true, safetyPart: false, inspected: null as boolean | null };
+
+export default function PartFlags() {
+  return (
+    <>
+      <p>사용 여부 {part.useYn ? '사용' : '미사용'}</p>
+      <p>보안 부품 {part.safetyPart ? '예' : '아니오'}</p>
+      <p>검사 결과 {part.inspected === null ? '검사 전' : part.inspected ? '합격' : '불합격'}</p>
+    </>
+  );
+}
+--- 확인
+eq(await texts('p'), ['사용 여부 사용', '보안 부품 아니오', '검사 결과 검사 전']);
+
+### 조건이 맞을 때만 보이기 · 숨기기 (v-if · &&)
+> 조건이 거짓이면 요소를 아예 만들지 않습니다. 안에 있던 입력 값도 같이 사라집니다.
+> React 는 && 앞이 true / false 가 되게 비교식을 씁니다.
+--- Vue RejectNotice.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const status = ref('REJECTED');
+const open = ref(false);
+</script>
+
+<template>
+  <p v-if="status === 'REJECTED'">반려된 문서입니다. 반려 사유를 확인하세요.</p>
+  <button @click="open = !open">{{ open ? '사유 접기' : '사유 펼치기' }}</button>
+  <button @click="status = 'IN_PROGRESS'">다시 상신</button>
+  <p v-if="open">도면과 실물의 홀 위치가 다릅니다.</p>
+</template>
+--- React RejectNotice.tsx
+import { useState } from 'react';
+
+export default function RejectNotice() {
+  const [status, setStatus] = useState('REJECTED');
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      {status === 'REJECTED' && <p>반려된 문서입니다. 반려 사유를 확인하세요.</p>}
+      <button onClick={() => setOpen(!open)}>{open ? '사유 접기' : '사유 펼치기'}</button>
+      <button onClick={() => setStatus('IN_PROGRESS')}>다시 상신</button>
+      {open && <p>도면과 실물의 홀 위치가 다릅니다.</p>}
+    </>
+  );
+}
+--- 확인
+await gone('홀 위치');
+await click('사유 펼치기');
+await see('도면과 실물의 홀 위치가 다릅니다.');
+await shot();
+await click('사유 접기');
+await gone('홀 위치');
+await click('다시 상신');
+await gone('반려된 문서입니다.');
+
+### 둘 중 하나 보이기 (v-else · 삼항)
+> v-else 는 v-if 요소 바로 다음에 와야 합니다. 사이에 다른 요소가 있으면 컴파일 에러가 납니다.
+--- Vue RemarkEdit.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const editing = ref(false);
+const remark = ref('금형 수정 후 재검사');
+</script>
+
+<template>
+  <input v-if="editing" v-model="remark" aria-label="비고" />
+  <p v-else>비고: {{ remark || '없음' }}</p>
+  <button @click="editing = !editing">{{ editing ? '완료' : '수정' }}</button>
+</template>
+--- React RemarkEdit.tsx
+import { useState } from 'react';
+
+export default function RemarkEdit() {
+  const [editing, setEditing] = useState(false);
+  const [remark, setRemark] = useState('금형 수정 후 재검사');
+
+  return (
+    <>
+      {editing
+        ? <input value={remark} onChange={e => setRemark(e.target.value)} aria-label="비고" />
+        : <p>비고: {remark || '없음'}</p>}
+      <button onClick={() => setEditing(!editing)}>{editing ? '완료' : '수정'}</button>
+    </>
+  );
+}
+--- 확인
+await click('수정');
+await fill('비고', '');
+await click('완료');
+await see('비고: 없음');
+await click('수정');
+await fill('비고', '2차 샘플 확인');
+await click('완료');
+await see('비고: 2차 샘플 확인');
+
+### 여러 조건 중 하나 보이기 (v-else-if)
+> 위에서부터 처음 맞는 조건 하나만 그립니다. 좁은 조건(재고 0)을 먼저 씁니다.
+> React 는 JSX 안에 if 를 쓸 수 없어 함수로 빼고 일찍 return 합니다. 삼항을 겹쳐 쓰는 것보다 읽기 쉽습니다.
+--- Vue StockMessage.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const SAFETY_STOCK = 50;
+const qty = ref(80);
+</script>
+
+<template>
+  <p v-if="qty === 0">재고가 없습니다. 긴급 발주하세요.</p>
+  <p v-else-if="qty < SAFETY_STOCK">안전 재고보다 {{ SAFETY_STOCK - qty }}개 부족합니다.</p>
+  <p v-else>재고 {{ qty }}개, 정상입니다.</p>
+  <button @click="qty = Math.max(0, qty - 40)">40개 출고</button>
+</template>
+--- React StockMessage.tsx
+import { useState } from 'react';
+
+const SAFETY_STOCK = 50;
+
+function StockText({ qty }: { qty: number }) {
+  if (qty === 0) return <p>재고가 없습니다. 긴급 발주하세요.</p>;
+  if (qty < SAFETY_STOCK) return <p>안전 재고보다 {SAFETY_STOCK - qty}개 부족합니다.</p>;
+  return <p>재고 {qty}개, 정상입니다.</p>;
+}
+
+export default function StockMessage() {
+  const [qty, setQty] = useState(80);
+
+  return (
+    <>
+      <StockText qty={qty} />
+      <button onClick={() => setQty(Math.max(0, qty - 40))}>40개 출고</button>
+    </>
+  );
+}
+--- 확인
+await see('재고 80개, 정상입니다.');
+await click('40개 출고');
+await see('안전 재고보다 10개 부족합니다.');
+await shot();
+await click('40개 출고');
+await see('재고가 없습니다. 긴급 발주하세요.');
+
+### 상태 코드에 맞는 이름 · 설명 보이기 (코드 맵)
+> 상태마다 v-else-if 를 늘리지 않고 코드 → 이름 · 색 맵을 하나 둡니다. 상태가 늘면 맵에 한 줄만 더합니다.
+> 맵에 없는 코드가 오면 코드를 그대로 보여 에러 없이 알아볼 수 있게 합니다.
+--- Vue StatusBadge.vue
+<script setup lang="ts">
+const STATUS: Record<string, { label: string; color: string } | undefined> = {
+  DRAFT: { label: '작성 중', color: '#64748b' },
+  IN_PROGRESS: { label: '결재 중', color: '#2563eb' },
+  APPROVED: { label: '승인', color: '#15803d' },
+};
+
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0143', status: 'IN_PROGRESS' },
+  { issueNo: 'IS-2026-0144', status: 'DRAFT' },
+  { issueNo: 'IS-2026-0145', status: 'HOLD' },
+];
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.issueNo">
+    {{ row.issueNo }} <b :style="{ color: STATUS[row.status]?.color }">{{ STATUS[row.status]?.label ?? row.status }}</b>
+  </p>
+</template>
+--- React StatusBadge.tsx
+const STATUS: Record<string, { label: string; color: string } | undefined> = {
+  DRAFT: { label: '작성 중', color: '#64748b' },
+  IN_PROGRESS: { label: '결재 중', color: '#2563eb' },
+  APPROVED: { label: '승인', color: '#15803d' },
+};
+
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'APPROVED' },
+  { issueNo: 'IS-2026-0143', status: 'IN_PROGRESS' },
+  { issueNo: 'IS-2026-0144', status: 'DRAFT' },
+  { issueNo: 'IS-2026-0145', status: 'HOLD' },
+];
+
+export default function StatusBadge() {
+  return rows.map(row => (
+    <p key={row.issueNo}>
+      {row.issueNo} <b style={{ color: STATUS[row.status]?.color }}>{STATUS[row.status]?.label ?? row.status}</b>
+    </p>
+  ));
+}
+--- 확인
+eq(await texts('p'), ['IS-2026-0142 승인', 'IS-2026-0143 결재 중', 'IS-2026-0144 작성 중', 'IS-2026-0145 HOLD']);
+
+### 상태마다 다른 화면(컴포넌트) 보이기 (component :is · 컴포넌트 맵)
+> 상태별 화면이 크면 컴포넌트로 나누고 상태 → 컴포넌트 맵에서 골라 그립니다. 맵에 없는 상태는 안내 문구를 보입니다.
+> React 는 고른 컴포넌트를 대문자로 시작하는 변수에 담아야 태그로 쓸 수 있습니다.
+--- Vue ApprovalPage.vue
+<script setup lang="ts">
+import { computed, ref, type Component } from 'vue';
+import DraftPanel from './DraftPanel.vue';
+import ApprovedPanel from './ApprovedPanel.vue';
+
+const PANELS: Record<string, Component | undefined> = { DRAFT: DraftPanel, APPROVED: ApprovedPanel };
+const status = ref('DRAFT');
+const panel = computed(() => PANELS[status.value]);
+</script>
+
+<template>
+  <button v-for="s in ['DRAFT', 'APPROVED', 'HOLD']" :key="s" @click="status = s">{{ s }}</button>
+  <component :is="panel" v-if="panel" doc-no="AP-2026-0031" />
+  <p v-else>{{ status }} 상태의 화면이 없습니다.</p>
+</template>
+--- Vue DraftPanel.vue
+<script setup lang="ts">
+defineProps<{ docNo: string }>();
+</script>
+
+<template>
+  <fieldset>
+    <legend>{{ docNo }} 작성</legend>
+    <input placeholder="결재 의견" /> <button>상신</button>
+  </fieldset>
+</template>
+--- Vue ApprovedPanel.vue
+<script setup lang="ts">
+defineProps<{ docNo: string }>();
+</script>
+
+<template>
+  <fieldset>
+    <legend>{{ docNo }} 승인 완료</legend>
+    <p>2026-12-23 박서연 팀장이 승인했습니다.</p>
+  </fieldset>
+</template>
+--- React ApprovalPage.tsx
+import { useState, type ComponentType } from 'react';
+import DraftPanel from './DraftPanel';
+import ApprovedPanel from './ApprovedPanel';
+
+const PANELS: Record<string, ComponentType<{ docNo: string }> | undefined> = { DRAFT: DraftPanel, APPROVED: ApprovedPanel };
+
+export default function ApprovalPage() {
+  const [status, setStatus] = useState('DRAFT');
+  const Panel = PANELS[status];
+
+  return (
+    <>
+      {['DRAFT', 'APPROVED', 'HOLD'].map(s => <button key={s} onClick={() => setStatus(s)}>{s}</button>)}
+      {Panel ? <Panel docNo="AP-2026-0031" /> : <p>{status} 상태의 화면이 없습니다.</p>}
+    </>
+  );
+}
+--- React DraftPanel.tsx
+export default function DraftPanel({ docNo }: { docNo: string }) {
+  return (
+    <fieldset>
+      <legend>{docNo} 작성</legend>
+      <input placeholder="결재 의견" /> <button>상신</button>
+    </fieldset>
+  );
+}
+--- React ApprovedPanel.tsx
+export default function ApprovedPanel({ docNo }: { docNo: string }) {
+  return (
+    <fieldset>
+      <legend>{docNo} 승인 완료</legend>
+      <p>2026-12-23 박서연 팀장이 승인했습니다.</p>
+    </fieldset>
+  );
+}
+--- 확인
+await see('AP-2026-0031 작성');
+await click('HOLD');
+await see('HOLD 상태의 화면이 없습니다.');
+await click('APPROVED');
+await see('박서연 팀장이 승인했습니다.');
+
+### 요소 여러 개를 태그 없이 묶어 보이기 (template v-if · Fragment)
+> 조건 하나로 요소 여러 개를 같이 보이되 감싸는 div 를 만들지 않습니다. 테이블의 td 나 dt · dd 처럼 사이에 div 가 끼면 안 되는 곳에 씁니다.
+> React 의 <>…</> 에는 key 를 줄 수 없습니다. 목록에서 key 가 필요하면 Fragment 를 import 해 씁니다.
+--- Vue PartSpec.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const showCost = ref(false);
+</script>
+
+<template>
+  <label><input v-model="showCost" type="checkbox" /> 원가 보기</label>
+  <dl>
+    <dt>품번</dt>
+    <dd>52910-P2000</dd>
+    <template v-if="showCost">
+      <dt>단가</dt>
+      <dd>1,180원</dd>
+      <dt>업체</dt>
+      <dd>가온정밀</dd>
+    </template>
+  </dl>
+</template>
+--- React PartSpec.tsx
+import { useState } from 'react';
+
+export default function PartSpec() {
+  const [showCost, setShowCost] = useState(false);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={showCost} onChange={e => setShowCost(e.target.checked)} /> 원가 보기</label>
+      <dl>
+        <dt>품번</dt>
+        <dd>52910-P2000</dd>
+        {showCost && (
+          <>
+            <dt>단가</dt>
+            <dd>1,180원</dd>
+            <dt>업체</dt>
+            <dd>가온정밀</dd>
+          </>
+        )}
+      </dl>
+    </>
+  );
+}
+--- CSS
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+dd { margin: 0; }
+--- 확인
+eq(await count('dl > dt'), 1);
+await check('원가 보기');
+eq(await count('dl > dt'), 3);
+eq(await texts('dd'), ['52910-P2000', '1,180원', '가온정밀']);
+
+### 만들어 둔 채 감추기만 하기 (v-show · hidden)
+> v-if 는 숨길 때 요소를 없애 입력하던 값이 사라지고, v-show 는 감추기만 해 값이 남습니다. 자주 여닫는 곳에 씁니다.
+> React 의 hidden 은 CSS 에서 display 를 정한 요소에는 듣지 않습니다. 그때는 style={{ display: open ? undefined : 'none' }} 로 씁니다.
+--- Vue SearchOption.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const open = ref(true);
+</script>
+
+<template>
+  <button @click="open = !open">{{ open ? '상세 조건 접기' : '상세 조건 펼치기' }}</button>
+  <div v-show="open">
+    <input placeholder="업체" /> <input placeholder="차종" />
+  </div>
+</template>
+--- React SearchOption.tsx
+import { useState } from 'react';
+
+export default function SearchOption() {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <>
+      <button onClick={() => setOpen(!open)}>{open ? '상세 조건 접기' : '상세 조건 펼치기'}</button>
+      <div hidden={!open}>
+        <input placeholder="업체" /> <input placeholder="차종" />
+      </div>
+    </>
+  );
+}
+--- 확인
+await fill('업체', '가온정밀');
+await click('상세 조건 접기');
+ok(!(await field('업체').isVisible()), '접히지 않음');
+await click('상세 조건 펼치기');
+eq(await value('업체'), '가온정밀');
+
+### 태그 안의 글을 통째로 값으로 바꾸기 (v-text)
+> v-text 는 {{ }} 와 결과가 같고 태그 안을 모두 바꿉니다. 글 일부만 값이면 {{ }} 를 씁니다. React 는 { } 하나로 씁니다.
+> 둘 다 HTML 태그를 글자로 보여 주므로 사용자가 쓴 글에 안전합니다.
+--- Vue IssueTitle.vue
+<script setup lang="ts">
+const title = '브래킷 <홀 위치> 불일치';
+</script>
+
+<template>
+  <h3 v-text="title" />
+  <p>제목: {{ title }}</p>
+</template>
+--- React IssueTitle.tsx
+const title = '브래킷 <홀 위치> 불일치';
+
+export default function IssueTitle() {
+  return (
+    <>
+      <h3>{title}</h3>
+      <p>제목: {title}</p>
+    </>
+  );
+}
+--- 확인
+eq(await text('h3'), '브래킷 <홀 위치> 불일치');
+await see('제목: 브래킷 <홀 위치> 불일치');
+
+### 여러 줄 글을 줄바꿈 그대로 보이기 (white-space)
+> textarea 에서 받은 글의 줄바꿈은 HTML 에서 공백 하나로 합쳐집니다. CSS white-space: pre-wrap 이면 그대로 보입니다.
+> 줄바꿈을 <br> 로 바꿔 HTML 로 넣지 않습니다. 사용자가 쓴 태그가 실행될 수 있습니다.
+--- Vue RejectReason.vue
+<script setup lang="ts">
+const reason = '1. 홀 위치 2mm 어긋남\n2. 도장 두께 미달\n\n수정 후 다시 상신하세요.';
+</script>
+
+<template>
+  <h3>반려 사유</h3>
+  <p class="multiline">{{ reason }}</p>
+</template>
+--- React RejectReason.tsx
+const reason = '1. 홀 위치 2mm 어긋남\n2. 도장 두께 미달\n\n수정 후 다시 상신하세요.';
+
+export default function RejectReason() {
+  return (
+    <>
+      <h3>반려 사유</h3>
+      <p className="multiline">{reason}</p>
+    </>
+  );
+}
+--- CSS
+.multiline { white-space: pre-wrap; overflow-wrap: anywhere; }
+--- 확인
+eq((await text('.multiline')).split('\n').length, 4);
+
+### HTML 문자열을 태그로 그리기 (v-html · dangerouslySetInnerHTML)
+> 문자열 안의 태그가 그대로 실행됩니다. 사용자 입력이나 서버에서 온 글을 넣으면 스크립트가 심길 수 있으므로(XSS) 코드에 고정된 글에만 씁니다.
+> 저장된 HTML(에디터 본문)을 보여야 하면 서버나 DOMPurify 같은 라이브러리로 허용한 태그만 남긴 뒤 넣습니다.
+--- Vue GuideText.vue
+<script setup lang="ts">
+const GUIDE_HTML = '도면은 <b>PDF · DWG</b> 만 올릴 수 있습니다.<br>파일 하나에 <b>20MB</b> 까지입니다.';
+const comment = '<b>굵게</b> 라고 쓴 의견';
+</script>
+
+<template>
+  <p v-html="GUIDE_HTML" />
+  <p class="comment">의견: {{ comment }}</p>
+</template>
+--- React GuideText.tsx
+const GUIDE_HTML = '도면은 <b>PDF · DWG</b> 만 올릴 수 있습니다.<br>파일 하나에 <b>20MB</b> 까지입니다.';
+const comment = '<b>굵게</b> 라고 쓴 의견';
+
+export default function GuideText() {
+  return (
+    <>
+      <p dangerouslySetInnerHTML={{ __html: GUIDE_HTML }} />
+      <p className="comment">의견: {comment}</p>
+    </>
+  );
+}
+--- 확인
+eq(await count('p b'), 2);
+eq(await text('.comment'), '의견: <b>굵게</b> 라고 쓴 의견');
+
+### 중괄호를 글자 그대로 보이기 (v-pre)
+> 메일 · 알림 템플릿의 {{ 변수 }} 문법을 안내할 때 씁니다. v-pre 를 준 요소 안은 컴파일하지 않습니다.
+> React 는 중괄호를 문자열로 감싸 { '{{ userName }}' } 처럼 씁니다.
+--- Vue MailTemplateGuide.vue
+<script setup lang="ts">
+const userName = '김민수';
+</script>
+
+<template>
+  <p>쓸 수 있는 변수: <code v-pre>{{ userName }}, {{ issueNo }}</code></p>
+  <p>미리보기: {{ userName }} 님, IS-2026-0142 가 배정되었습니다.</p>
+</template>
+--- React MailTemplateGuide.tsx
+const userName = '김민수';
+
+export default function MailTemplateGuide() {
+  return (
+    <>
+      <p>쓸 수 있는 변수: <code>{'{{ userName }}, {{ issueNo }}'}</code></p>
+      <p>미리보기: {userName} 님, IS-2026-0142 가 배정되었습니다.</p>
+    </>
+  );
+}
+--- 확인
+eq(await text('code'), '{{ userName }}, {{ issueNo }}');
+await see('미리보기: 김민수 님');
+
+### 처음 값을 그대로 두고 지금 값과 견주기 (v-once)
+> v-once 를 준 요소는 처음 한 번만 그리고 값이 바뀌어도 그대로 둡니다. 처음 값을 코드에서도 써야 하면 상수로 따로 담습니다.
+> React 에는 같은 문법이 없습니다. useState 의 첫 값만 쓰면 다시 렌더링되어도 처음 값이 남습니다.
+--- Vue PriceChange.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const unitPrice = ref(1180);
+</script>
+
+<template>
+  <p v-once>처음 단가 {{ unitPrice.toLocaleString('ko-KR') }}원</p>
+  <p>지금 단가 {{ unitPrice.toLocaleString('ko-KR') }}원</p>
+  <button @click="unitPrice += 20">20원 인상</button>
+</template>
+--- React PriceChange.tsx
+import { useState } from 'react';
+
+export default function PriceChange() {
+  const [unitPrice, setUnitPrice] = useState(1180);
+  const [firstPrice] = useState(unitPrice);
+
+  return (
+    <>
+      <p>처음 단가 {firstPrice.toLocaleString('ko-KR')}원</p>
+      <p>지금 단가 {unitPrice.toLocaleString('ko-KR')}원</p>
+      <button onClick={() => setUnitPrice(unitPrice + 20)}>20원 인상</button>
+    </>
+  );
+}
+--- 확인
+await click('20원 인상');
+await click('20원 인상');
+await see('처음 단가 1,180원');
+await see('지금 단가 1,220원');
+
+### 바뀐 줄만 다시 그리기 (v-memo · memo)
+> 줄이 수백 개를 넘어 느릴 때만 씁니다. v-memo 배열의 값이 그대로면 그 줄은 다시 그리지 않으므로, 줄에 보이는 값을 빠뜨리면 화면이 안 바뀝니다.
+> React 는 줄을 memo 컴포넌트로 뺍니다. 넘기는 함수가 렌더링마다 새로 생기면 소용이 없어 setSelected 처럼 바뀌지 않는 함수를 넘깁니다.
+--- Vue PartPicker.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const rows = Array.from({ length: 8 }, (_, i) => ({ partNo: `52910-P${2000 + i}`, qty: 10 + i }));
+const selected = ref('');
+</script>
+
+<template>
+  <p>고른 품번 {{ selected || '없음' }}</p>
+  <ul>
+    <li v-for="row in rows" :key="row.partNo" v-memo="[row.qty, row.partNo === selected]">
+      <button :class="{ on: row.partNo === selected }" @click="selected = row.partNo">{{ row.partNo }}</button> {{ row.qty }}개
+    </li>
+  </ul>
+</template>
+--- React PartPicker.tsx
+import { memo, useState } from 'react';
+
+interface Part { partNo: string; qty: number; }
+
+const rows: Part[] = Array.from({ length: 8 }, (_, i) => ({ partNo: `52910-P${2000 + i}`, qty: 10 + i }));
+
+const PartRow = memo(function PartRow({ row, on, onSelect }: { row: Part; on: boolean; onSelect: (partNo: string) => void }) {
+  return (
+    <li>
+      <button className={on ? 'on' : ''} onClick={() => onSelect(row.partNo)}>{row.partNo}</button> {row.qty}개
+    </li>
+  );
+});
+
+export default function PartPicker() {
+  const [selected, setSelected] = useState('');
+
+  return (
+    <>
+      <p>고른 품번 {selected || '없음'}</p>
+      <ul>
+        {rows.map(row => <PartRow key={row.partNo} row={row} on={row.partNo === selected} onSelect={setSelected} />)}
+      </ul>
+    </>
+  );
+}
+--- CSS
+li { margin: 4px 0; }
+.on { border-color: #2563eb; background: #dbeafe; }
+--- 확인
+await click('52910-P2001');
+await click('52910-P2002');
+await see('고른 품번 52910-P2002');
+eq(await texts('.on'), ['52910-P2002']);
+
+### 준비되기 전 {{ }} 나 빈 값이 깜빡이지 않게 (v-cloak)
+> v-cloak 은 HTML · JSP 에 {{ }} 를 바로 쓰고 Vue 를 script 태그로 읽는 화면에서만 필요합니다. [v-cloak] CSS 는 그 HTML 의 head 에 둡니다.
+> .vue 파일과 React 는 미리 컴파일되어 {{ }} 가 보일 일이 없습니다. 대신 조회가 끝나기 전에 빈 값이 보이지 않게 조건을 둡니다.
+--- Vue PartHeader.vue
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+interface Part { partNo: string; partName: string; }
+
+const part = ref<Part | null>(null);
+const failed = ref(false);
+
+onMounted(async () => {
+  try {
+    part.value = (await api.get<Part>('/part/52910-P2000')).data;
+  } catch {
+    failed.value = true;
+  }
+});
+</script>
+
+<template>
+  <section v-cloak>
+    <h3 v-if="part">{{ part.partNo }} {{ part.partName }}</h3>
+    <p v-else-if="failed">부품을 불러오지 못했습니다.</p>
+    <p v-else>불러오는 중</p>
+  </section>
+</template>
+--- React PartHeader.tsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+interface Part { partNo: string; partName: string; }
+
+export default function PartHeader() {
+  const [part, setPart] = useState<Part | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get<Part>('/part/52910-P2000', { signal: controller.signal })
+      .then(res => setPart(res.data))
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <section>
+      {part ? <h3>{part.partNo} {part.partName}</h3> : <p>{failed ? '부품을 불러오지 못했습니다.' : '불러오는 중'}</p>}
+    </section>
+  );
+}
+--- CSS
+[v-cloak] { display: none; }
+--- 서버
+return { 'GET /part/:partNo': ({ path, count }) => count === 1 ? { partNo: path.partNo, partName: '프런트 범퍼 브래킷' } : { $status: 500, $delay: 500 } };
+--- 확인
+await see('52910-P2000 프런트 범퍼 브래킷');
+await shot();
+await page.reload({ waitUntil: 'commit' });
+await see('불러오는 중');
+await see('부품을 불러오지 못했습니다.');
+
+### 속성에 값 넣기 (:href · :title)
+> 속성 이름 앞에 : 를 붙이면 따옴표 안이 문자열이 아니라 식이 됩니다. React 는 { } 로 씁니다.
+> 값이 null 이나 undefined 면 속성 자체가 빠집니다. 주소에 넣는 값은 encodeURIComponent 로 바꿔야 # · & · 한글이 깨지지 않습니다.
+--- Vue DrawingLink.vue
+<script setup lang="ts">
+const drawings = [
+  { fileName: '52910-P2000#REV.C.pdf', remark: '홀 위치 변경' },
+  { fileName: '86511-N9000.pdf', remark: null },
+];
+</script>
+
+<template>
+  <p v-for="d in drawings" :key="d.fileName">
+    <a :href="`/drawing/${encodeURIComponent(d.fileName)}`" :title="d.remark ?? undefined" target="_blank" rel="noopener">{{ d.fileName }}</a>
+  </p>
+</template>
+--- React DrawingLink.tsx
+const drawings = [
+  { fileName: '52910-P2000#REV.C.pdf', remark: '홀 위치 변경' },
+  { fileName: '86511-N9000.pdf', remark: null },
+];
+
+export default function DrawingLink() {
+  return drawings.map(d => (
+    <p key={d.fileName}>
+      <a href={`/drawing/${encodeURIComponent(d.fileName)}`} title={d.remark ?? undefined} target="_blank" rel="noopener">{d.fileName}</a>
+    </p>
+  ));
+}
+--- 확인
+const links = page.locator('a');
+eq(await links.nth(0).getAttribute('href'), '/drawing/52910-P2000%23REV.C.pdf');
+eq(await links.nth(0).getAttribute('title'), '홀 위치 변경');
+eq(await links.nth(1).getAttribute('title'), null);
+
+### 속성 이름을 변수로 정하기 (:[이름])
+> 상황에 따라 readonly 를 줄지 disabled 를 줄지처럼 속성 이름이 바뀔 때 씁니다. disabled 는 폼 제출 값에서 빠지고 readonly 는 들어갑니다.
+> React 는 계산된 키로 객체를 만들어 펼칩니다. 이름은 React 이름(readOnly)으로 씁니다.
+--- Vue LockField.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const lockBy = ref<'readonly' | 'disabled'>('readonly');
+const vendor = ref('가온정밀');
+</script>
+
+<template>
+  <label>업체 <input v-model="vendor" :[lockBy]="true" /></label>
+  <button @click="lockBy = lockBy === 'readonly' ? 'disabled' : 'readonly'">잠금 방식 바꾸기</button>
+  <p>{{ lockBy === 'readonly' ? '제출 값에 들어감' : '제출 값에서 빠짐' }}</p>
+</template>
+--- React LockField.tsx
+import { useState } from 'react';
+
+export default function LockField() {
+  const [lockBy, setLockBy] = useState<'readOnly' | 'disabled'>('readOnly');
+  const [vendor, setVendor] = useState('가온정밀');
+
+  return (
+    <>
+      <label>업체 <input value={vendor} onChange={e => setVendor(e.target.value)} {...{ [lockBy]: true }} /></label>
+      <button onClick={() => setLockBy(lockBy === 'readOnly' ? 'disabled' : 'readOnly')}>잠금 방식 바꾸기</button>
+      <p>{lockBy === 'readOnly' ? '제출 값에 들어감' : '제출 값에서 빠짐'}</p>
+    </>
+  );
+}
+--- 확인
+ok(!(await field('업체').isEditable()) && await field('업체').isEnabled(), 'readonly 가 아님');
+await click('잠금 방식 바꾸기');
+ok(await field('업체').isDisabled(), 'disabled 가 아님');
+await see('제출 값에서 빠짐');
+await click('잠금 방식 바꾸기');
+ok(await field('업체').isEnabled(), 'disabled 가 남음');
+
+### 속성 여러 개를 객체로 한꺼번에 넣기 (v-bind="객체" · 펼치기)
+> 같은 속성 묶음을 여러 입력에 쓸 때 객체 하나로 둡니다. 겹치는 속성은 뒤에 쓴 것이 이기므로 바꿀 속성은 뒤에 둡니다.
+> class 와 style 은 다릅니다. Vue 는 둘을 합치고 React 는 뒤엣것으로 바꿉니다.
+--- Vue QtyFields.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const NUMBER_FIELD = { type: 'number', min: 0, max: 9999, step: 10 };
+const orderQty = ref(100);
+const boxQty = ref(24);
+</script>
+
+<template>
+  <label>발주 수량 <input v-model="orderQty" v-bind="NUMBER_FIELD" /></label>
+  <label>박스 수량 <input v-model="boxQty" v-bind="NUMBER_FIELD" :step="12" /></label>
+</template>
+--- React QtyFields.tsx
+import { useState } from 'react';
+
+const NUMBER_FIELD = { type: 'number', min: 0, max: 9999, step: 10 };
+
+export default function QtyFields() {
+  const [orderQty, setOrderQty] = useState('100');
+  const [boxQty, setBoxQty] = useState('24');
+
+  return (
+    <>
+      <label>발주 수량 <input {...NUMBER_FIELD} value={orderQty} onChange={e => setOrderQty(e.target.value)} /></label>
+      <label>박스 수량 <input {...NUMBER_FIELD} step={12} value={boxQty} onChange={e => setBoxQty(e.target.value)} /></label>
+    </>
+  );
+}
+--- CSS
+label { display: block; }
+--- 확인
+eq(await field('발주 수량').getAttribute('step'), '10');
+eq(await field('박스 수량').getAttribute('step'), '12');
+eq(await field('박스 수량').getAttribute('max'), '9999');
+await field('박스 수량').press('ArrowUp');
+eq(await value('박스 수량'), '36');
+
+### 상태에 따라 클래스 · 스타일 바꾸기 (:class 객체 · :style)
+> :class 에 { 클래스: 조건 } 을 주면 조건이 참인 클래스만 붙고, 따로 쓴 class 와 합쳐집니다.
+> React 의 className 은 문자열 하나입니다. 맞는 이름만 배열에 모아 join 합니다.
+--- Vue IssueRows.vue
+<script setup lang="ts">
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'IN_PROGRESS', delayDays: 3 },
+  { issueNo: 'IS-2026-0143', status: 'APPROVED', delayDays: 0 },
+  { issueNo: 'IS-2026-0144', status: 'IN_PROGRESS', delayDays: 0 },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>이슈 번호</th><th>지연</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.issueNo" class="issue" :class="{ delayed: row.delayDays > 0, done: row.status === 'APPROVED' }">
+        <td>{{ row.issueNo }}</td>
+        <td :style="{ fontWeight: row.delayDays > 0 ? 700 : 400 }">{{ row.delayDays }}일</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+--- React IssueRows.tsx
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'IN_PROGRESS', delayDays: 3 },
+  { issueNo: 'IS-2026-0143', status: 'APPROVED', delayDays: 0 },
+  { issueNo: 'IS-2026-0144', status: 'IN_PROGRESS', delayDays: 0 },
+];
+
+export default function IssueRows() {
+  return (
+    <table>
+      <thead><tr><th>이슈 번호</th><th>지연</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr
+            key={row.issueNo}
+            className={['issue', row.delayDays > 0 && 'delayed', row.status === 'APPROVED' && 'done'].filter(Boolean).join(' ')}
+          >
+            <td>{row.issueNo}</td>
+            <td style={{ fontWeight: row.delayDays > 0 ? 700 : 400 }}>{row.delayDays}일</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+--- CSS
+.delayed { color: #dc2626; }
+.done { color: #94a3b8; }
+--- 확인
+eq(await page.locator('tbody tr').evaluateAll(rows => rows.map(r => r.className)), ['issue delayed', 'issue done', 'issue']);
+
+### 값에 따라 정해지는 클래스 붙이기 (:class 배열)
+> 늘 붙는 클래스와 변수로 정하는 클래스를 배열에 나란히 씁니다. 배열 안에 { 클래스: 조건 } 도 섞어 쓸 수 있습니다.
+--- Vue MoldNotice.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const level = ref<'normal' | 'warn' | 'danger'>('normal');
+const bold = ref(false);
+</script>
+
+<template>
+  <p :class="['notice', `notice-${level}`, { bold }]">금형 온도 알림</p>
+  <button @click="level = 'normal'">정상</button>
+  <button @click="level = 'warn'">주의</button>
+  <button @click="level = 'danger'">위험</button>
+  <label><input v-model="bold" type="checkbox" /> 굵게</label>
+</template>
+--- React MoldNotice.tsx
+import { useState } from 'react';
+
+export default function MoldNotice() {
+  const [level, setLevel] = useState<'normal' | 'warn' | 'danger'>('normal');
+  const [bold, setBold] = useState(false);
+
+  return (
+    <>
+      <p className={`notice notice-${level}${bold ? ' bold' : ''}`}>금형 온도 알림</p>
+      <button onClick={() => setLevel('normal')}>정상</button>
+      <button onClick={() => setLevel('warn')}>주의</button>
+      <button onClick={() => setLevel('danger')}>위험</button>
+      <label><input type="checkbox" checked={bold} onChange={e => setBold(e.target.checked)} /> 굵게</label>
+    </>
+  );
+}
+--- CSS
+.notice { padding: 8px 12px; border-radius: 4px; }
+.notice-normal { background: #dcfce7; }
+.notice-warn { background: #fef3c7; }
+.notice-danger { background: #fee2e2; }
+.bold { font-weight: 700; }
+label { margin-left: 12px; }
+--- 확인
+await click('위험');
+await check('굵게');
+eq(await page.locator('.notice').getAttribute('class'), 'notice notice-danger bold');
+await check('굵게', false);
+await click('주의');
+eq(await page.locator('.notice').getAttribute('class'), 'notice notice-warn');
+
+### 계산한 값으로 너비 · 색 정하기 (:style)
+> 이름은 backgroundColor 처럼 카멜 표기로 씁니다. 단위가 필요한 값은 `${rate}%` 처럼 문자열로 붙입니다.
+> React 는 width: 40 처럼 숫자만 주면 px 를 붙이고 Vue 는 붙이지 않습니다. 단위를 늘 적으면 둘 다 같습니다.
+--- Vue ProgressBar.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const rate = ref(40);
+</script>
+
+<template>
+  <div class="track">
+    <div class="bar" :style="{ width: `${rate}%`, backgroundColor: rate === 100 ? '#16a34a' : '#2563eb' }" />
+  </div>
+  <p>진행률 {{ rate }}%</p>
+  <button @click="rate = Math.min(100, rate + 30)">30% 진행</button>
+</template>
+--- React ProgressBar.tsx
+import { useState } from 'react';
+
+export default function ProgressBar() {
+  const [rate, setRate] = useState(40);
+
+  return (
+    <>
+      <div className="track">
+        <div className="bar" style={{ width: `${rate}%`, backgroundColor: rate === 100 ? '#16a34a' : '#2563eb' }} />
+      </div>
+      <p>진행률 {rate}%</p>
+      <button onClick={() => setRate(Math.min(100, rate + 30))}>30% 진행</button>
+    </>
+  );
+}
+--- CSS
+.track { height: 12px; border-radius: 6px; background: #e2e8f0; overflow: hidden; }
+.bar { height: 100%; }
+--- 확인
+const bar = page.locator('.bar');
+eq(await bar.evaluate(x => x.style.width), '40%');
+await click('30% 진행');
+await see('진행률 70%');
+await shot();
+await click('30% 진행');
+await see('진행률 100%');
+eq(await bar.evaluate(x => x.style.backgroundColor), 'rgb(22, 163, 74)');
+
+### 조건이 안 맞으면 버튼을 누르지 못하게 (:disabled)
+> 조건을 따로 이름 붙여 두면 버튼 여러 개가 같이 씁니다. 버튼을 막는 것은 안내일 뿐이므로 서버에서도 다시 확인해야 합니다.
+--- Vue PartDelete.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', status: 'DRAFT', checked: false },
+  { partNo: '86511-N9000', status: 'APPROVED', checked: false },
+]);
+const checked = computed(() => rows.value.filter(r => r.checked));
+const canDelete = computed(() => checked.value.length > 0 && checked.value.every(r => r.status === 'DRAFT'));
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.partNo">
+    <label><input v-model="row.checked" type="checkbox" /> {{ row.partNo }}</label> {{ row.status }}
+  </p>
+  <button :disabled="!canDelete">선택 삭제</button>
+  <p v-if="checked.length > 0 && !canDelete">승인된 부품은 삭제할 수 없습니다.</p>
+</template>
+--- React PartDelete.tsx
+import { useState } from 'react';
+
+export default function PartDelete() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', status: 'DRAFT', checked: false },
+    { partNo: '86511-N9000', status: 'APPROVED', checked: false },
+  ]);
+  const checked = rows.filter(r => r.checked);
+  const canDelete = checked.length > 0 && checked.every(r => r.status === 'DRAFT');
+
+  const toggle = (partNo: string) => setRows(rows.map(r => (r.partNo === partNo ? { ...r, checked: !r.checked } : r)));
+
+  return (
+    <>
+      {rows.map(row => (
+        <p key={row.partNo}>
+          <label><input type="checkbox" checked={row.checked} onChange={() => toggle(row.partNo)} /> {row.partNo}</label> {row.status}
+        </p>
+      ))}
+      <button disabled={!canDelete}>선택 삭제</button>
+      {checked.length > 0 && !canDelete && <p>승인된 부품은 삭제할 수 없습니다.</p>}
+    </>
+  );
+}
+--- 확인
+ok(await button('선택 삭제').isDisabled(), '아무것도 안 골랐는데 눌림');
+await check('52910-P2000');
+ok(await button('선택 삭제').isEnabled(), '골랐는데 안 눌림');
+await check('86511-N9000');
+ok(await button('선택 삭제').isDisabled(), '승인된 부품이 있는데 눌림');
+await see('승인된 부품은 삭제할 수 없습니다.');
+
+### 개수가 0 일 때 화면에 0 이 찍히지 않게 (length > 0 &&)
+> React 에서 {rows.length && …} 로 쓰면 목록이 비었을 때 0 이 화면에 찍힙니다. rows.length > 0 처럼 true / false 로 만듭니다.
+> Vue 의 v-if="rows.length" 는 0 을 거짓으로만 보므로 그대로 써도 됩니다.
+--- Vue AttachSummary.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const files = ref(['52910-P2000.pdf', '검사성적서.xlsx']);
+</script>
+
+<template>
+  <h3>첨부 파일</h3>
+  <p v-if="files.length">{{ files.length }}개: {{ files.join(', ') }}</p>
+  <button @click="files = []">모두 지우기</button>
+</template>
+--- React AttachSummary.tsx
+import { useState } from 'react';
+
+export default function AttachSummary() {
+  const [files, setFiles] = useState(['52910-P2000.pdf', '검사성적서.xlsx']);
+
+  return (
+    <>
+      <h3>첨부 파일</h3>
+      {files.length > 0 && <p>{files.length}개: {files.join(', ')}</p>}
+      <button onClick={() => setFiles([])}>모두 지우기</button>
+    </>
+  );
+}
+--- 확인
+await see('2개: 52910-P2000.pdf, 검사성적서.xlsx');
+await shot();
+await click('모두 지우기');
+eq((await text('#app')).replace(/\s+/g, ' '), '첨부 파일 모두 지우기');
+
+### HTML 속성이 없는 DOM 프로퍼티에 값 넣기 (.prop · ref)
+> 체크박스의 「일부만」 표시(indeterminate)는 태그 속성이 아니라 DOM 프로퍼티입니다. Vue 는 .prop 으로 프로퍼티에 넣는다고 정합니다. 반대로 꼭 속성으로 넣을 때는 .attr 를 씁니다.
+> React 는 .prop 이 없어 ref 로 요소를 받아 넣습니다. Vue 도 요소에 그 이름이 있으면 알아서 프로퍼티로 넣지만, .prop 을 적으면 이름이 없어도 프로퍼티로 넣습니다.
+--- Vue ProcessCheck.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const processes = ref([
+  { name: '프레스', done: 4, total: 4 },
+  { name: '용접', done: 2, total: 4 },
+  { name: '도장', done: 0, total: 4 },
+]);
+</script>
+
+<template>
+  <div v-for="p in processes" :key="p.name">
+    <label><input type="checkbox" disabled :checked="p.done === p.total" :indeterminate.prop="p.done > 0 && p.done < p.total" /> {{ p.name }}</label>
+    {{ p.done }}/{{ p.total }}
+    <button :disabled="p.done === p.total" :aria-label="`${p.name} 1건 완료`" @click="p.done++">+1</button>
+  </div>
+</template>
+--- React ProcessCheck.tsx
+import { useState } from 'react';
+
+export default function ProcessCheck() {
+  const [processes, setProcesses] = useState([
+    { name: '프레스', done: 4, total: 4 },
+    { name: '용접', done: 2, total: 4 },
+    { name: '도장', done: 0, total: 4 },
+  ]);
+
+  const add = (name: string) => setProcesses(processes.map(p => (p.name === name ? { ...p, done: p.done + 1 } : p)));
+
+  return processes.map(p => (
+    <div key={p.name}>
+      <label>
+        <input
+          type="checkbox"
+          disabled
+          checked={p.done === p.total}
+          ref={el => { if (el) el.indeterminate = p.done > 0 && p.done < p.total; }}
+        /> {p.name}
+      </label>
+      {' '}{p.done}/{p.total}{' '}
+      <button disabled={p.done === p.total} aria-label={`${p.name} 1건 완료`} onClick={() => add(p.name)}>+1</button>
+    </div>
+  ));
+}
+--- 확인
+const some = () => page.locator('input').evaluateAll(all => all.map(x => x.indeterminate));
+eq(await some(), [false, true, false]);
+await click('도장 1건 완료');
+eq(await some(), [false, true, true]);
+await click('용접 1건 완료');
+await click('용접 1건 완료');
+eq(await some(), [false, false, true]);
+ok(await field('용접').isChecked(), '다 하면 체크');
+ok(await button('용접 1건 완료').isDisabled(), '다 하면 못 누름');
+
+## 목록
+### 목록을 줄마다 그리기 (v-for · map)
+> 배열을 돌며 줄마다 요소를 만들고 key 에 줄을 구분하는 값(품번)을 줍니다. key 는 형제끼리만 안 겹치면 됩니다.
+--- Vue PartTable.vue
+<script setup lang="ts">
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 60 },
+  { partNo: '92101-R5000', partName: '헤드램프 하우징', qty: 0 },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+        <td>{{ row.qty }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+--- React PartTable.tsx
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 60 },
+  { partNo: '92101-R5000', partName: '헤드램프 하우징', qty: 0 },
+];
+
+export default function PartTable() {
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.partNo}>
+            <td>{row.partNo}</td>
+            <td>{row.partName}</td>
+            <td>{row.qty}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+--- 확인
+eq(await count('tbody tr'), 3);
+eq((await texts('tbody tr'))[2], '92101-R5000 헤드램프 하우징 0');
+
+### 줄 번호 붙이기 (페이지를 넘겨도 이어지게)
+> 두 번째 값 i 는 0 부터 시작하는 순서입니다. 번호를 보이는 데만 쓰고 key 로는 쓰지 않습니다.
+> 페이지가 있으면 (page - 1) * 페이지 크기를 더해야 2 페이지가 다시 1 번부터 시작하지 않습니다.
+--- Vue NumberedList.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const PAGE_SIZE = 3;
+const partNos = ['52910-P2000', '52911-P2000', '86511-N9000', '86512-N9000', '92101-R5000'];
+const page = ref(1);
+const pageRows = computed(() => partNos.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE));
+</script>
+
+<template>
+  <p v-for="(partNo, i) in pageRows" :key="partNo">{{ (page - 1) * PAGE_SIZE + i + 1 }}. {{ partNo }}</p>
+  <button :disabled="page === 1" @click="page--">이전</button>
+  <button :disabled="page * PAGE_SIZE >= partNos.length" @click="page++">다음</button>
+</template>
+--- React NumberedList.tsx
+import { useState } from 'react';
+
+const PAGE_SIZE = 3;
+const partNos = ['52910-P2000', '52911-P2000', '86511-N9000', '86512-N9000', '92101-R5000'];
+
+export default function NumberedList() {
+  const [page, setPage] = useState(1);
+  const pageRows = partNos.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  return (
+    <>
+      {pageRows.map((partNo, i) => <p key={partNo}>{(page - 1) * PAGE_SIZE + i + 1}. {partNo}</p>)}
+      <button disabled={page === 1} onClick={() => setPage(page - 1)}>이전</button>
+      <button disabled={page * PAGE_SIZE >= partNos.length} onClick={() => setPage(page + 1)}>다음</button>
+    </>
+  );
+}
+--- 확인
+eq((await texts('p'))[0], '1. 52910-P2000');
+await click('다음');
+eq(await texts('p'), ['4. 86512-N9000', '5. 92101-R5000']);
+ok(await button('다음').isDisabled(), '마지막 페이지인데 다음이 눌림');
+
+### 객체의 키와 값 그리기 (v-for · Object.entries)
+> Vue 는 (값, 키) 순서, React 의 Object.entries 는 [키, 값] 순서입니다. 필드 이름을 화면 글로 바꿀 때는 라벨 맵을 도는 것이 안전합니다.
+--- Vue PartDetail.vue
+<script setup lang="ts">
+interface Part { partNo: string; partName: string; carType: string; vendor: string | null; }
+
+const LABELS: Record<keyof Part, string> = { partNo: '품번', partName: '품명', carType: '차종', vendor: '업체' };
+const part: Part = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', carType: 'NX4', vendor: null };
+</script>
+
+<template>
+  <table>
+    <tbody>
+      <tr v-for="(label, key) in LABELS" :key="key">
+        <th>{{ label }}</th>
+        <td>{{ part[key] ?? '-' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+--- React PartDetail.tsx
+interface Part { partNo: string; partName: string; carType: string; vendor: string | null; }
+
+const LABELS: Record<keyof Part, string> = { partNo: '품번', partName: '품명', carType: '차종', vendor: '업체' };
+const part: Part = { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', carType: 'NX4', vendor: null };
+
+export default function PartDetail() {
+  return (
+    <table>
+      <tbody>
+        {(Object.entries(LABELS) as [keyof Part, string][]).map(([key, label]) => (
+          <tr key={key}>
+            <th>{label}</th>
+            <td>{part[key] ?? '-'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+--- CSS
+th { width: 30%; }
+--- 확인
+eq(await texts('tr'), ['품번 52910-P2000', '품명 프런트 범퍼 브래킷', '차종 NX4', '업체 -']);
+
+### 정해진 횟수만큼 그리기 (v-for="n in 5")
+> Vue 는 숫자를 그대로 돌 수 있고 n 은 1 부터입니다. React 는 Array.from 으로 1 부터 시작하는 배열을 만듭니다.
+--- Vue ApprovalStep.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const LAST_STEP = 5;
+const step = ref(2);
+</script>
+
+<template>
+  <button v-for="n in LAST_STEP" :key="n" :class="{ on: n <= step }" @click="step = n">{{ n }}차</button>
+  <p>{{ LAST_STEP }}차 중 {{ step }}차 결재까지 끝났습니다.</p>
+</template>
+--- React ApprovalStep.tsx
+import { useState } from 'react';
+
+const LAST_STEP = 5;
+const STEPS = Array.from({ length: LAST_STEP }, (_, i) => i + 1);
+
+export default function ApprovalStep() {
+  const [step, setStep] = useState(2);
+
+  return (
+    <>
+      {STEPS.map(n => <button key={n} className={n <= step ? 'on' : ''} onClick={() => setStep(n)}>{n}차</button>)}
+      <p>{LAST_STEP}차 중 {step}차 결재까지 끝났습니다.</p>
+    </>
+  );
+}
+--- CSS
+.on { background: #dbeafe; border-color: #2563eb; }
+--- 확인
+eq(await count('button'), 5);
+await click('4차');
+eq(await count('.on'), 4);
+await see('4차 결재까지 끝났습니다.');
+
+### key 는 순서가 아니라 품번으로 주기 (줄을 지워도 입력이 안 섞이게)
+> key 에 인덱스를 주면 첫 줄을 지웠을 때 아래 줄이 지운 줄의 입력 값 · 포커스 · 체크를 물려받습니다. 데이터의 고유한 값을 씁니다.
+> 고유한 값이 없는 새 줄에는 화면에서만 쓰는 id 를 하나 만들어 붙입니다.
+--- Vue CheckMemo.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const rows = ref([{ partNo: '52910-P2000' }, { partNo: '86511-N9000' }, { partNo: '92101-R5000' }]);
+
+function remove(partNo: string) {
+  rows.value = rows.value.filter(r => r.partNo !== partNo);
+}
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.partNo">
+    {{ row.partNo }} <input :aria-label="`${row.partNo} 메모`" /> <button @click="remove(row.partNo)">{{ row.partNo }} 빼기</button>
+  </p>
+</template>
+--- React CheckMemo.tsx
+import { useState } from 'react';
+
+export default function CheckMemo() {
+  const [rows, setRows] = useState([{ partNo: '52910-P2000' }, { partNo: '86511-N9000' }, { partNo: '92101-R5000' }]);
+
+  function remove(partNo: string) {
+    setRows(rows.filter(r => r.partNo !== partNo));
+  }
+
+  return rows.map(row => (
+    <p key={row.partNo}>
+      {row.partNo} <input aria-label={`${row.partNo} 메모`} /> <button onClick={() => remove(row.partNo)}>{row.partNo} 빼기</button>
+    </p>
+  ));
+}
+--- 확인
+await fill('86511-N9000 메모', '재측정');
+await click('52910-P2000 빼기');
+eq(await count('p'), 2);
+eq(await value('86511-N9000 메모'), '재측정');
+eq(await value('92101-R5000 메모'), '');
+
+### 목록이 비었을 때 안내 문구 보이기 (rows.length === 0)
+> 목록과 문구 중 하나만 그립니다. 빈 배열 [] 은 참이므로 rows 만 조건에 쓰면 안 되고 length 를 봅니다.
+--- Vue DrawingList.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const drawings = ref(['52910-P2000_REV.B.pdf', '52910-P2000_REV.C.pdf']);
+</script>
+
+<template>
+  <p v-if="drawings.length === 0">등록된 도면이 없습니다.</p>
+  <ul v-else>
+    <li v-for="name in drawings" :key="name">{{ name }}</li>
+  </ul>
+  <button @click="drawings = drawings.slice(1)">맨 위 도면 빼기</button>
+</template>
+--- React DrawingList.tsx
+import { useState } from 'react';
+
+export default function DrawingList() {
+  const [drawings, setDrawings] = useState(['52910-P2000_REV.B.pdf', '52910-P2000_REV.C.pdf']);
+
+  return (
+    <>
+      {drawings.length === 0
+        ? <p>등록된 도면이 없습니다.</p>
+        : <ul>{drawings.map(name => <li key={name}>{name}</li>)}</ul>}
+      <button onClick={() => setDrawings(drawings.slice(1))}>맨 위 도면 빼기</button>
+    </>
+  );
+}
+--- 확인
+await click('맨 위 도면 빼기');
+eq(await texts('li'), ['52910-P2000_REV.C.pdf']);
+await click('맨 위 도면 빼기');
+await see('등록된 도면이 없습니다.');
+eq(await count('ul'), 0);
+
+### 테이블에서 「조회 전」 과 「결과 없음」 을 나눠 보이기 (colspan)
+> 조회하기 전은 null, 조회했는데 없으면 [] 로 둡니다. 처음부터 [] 로 두면 화면을 열자마자 「결과가 없습니다」 가 보입니다.
+> JSX 에서는 속성 이름이 colSpan 입니다.
+--- Vue IssueSearch.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+interface Issue { issueNo: string; title: string; }
+
+const ISSUES: Issue[] = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+const keyword = ref('');
+const rows = ref<Issue[] | null>(null);
+
+function search() {
+  rows.value = ISSUES.filter(r => r.title.includes(keyword.value));
+}
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="제목" />
+  <button @click="search">조회</button>
+  <table>
+    <thead><tr><th>이슈 번호</th><th>제목</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.issueNo"><td>{{ row.issueNo }}</td><td>{{ row.title }}</td></tr>
+      <tr v-if="!rows?.length"><td colspan="2">{{ rows ? '조회 결과가 없습니다.' : '조건을 넣고 조회하세요.' }}</td></tr>
+    </tbody>
+  </table>
+</template>
+--- React IssueSearch.tsx
+import { useState } from 'react';
+
+interface Issue { issueNo: string; title: string; }
+
+const ISSUES: Issue[] = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+
+export default function IssueSearch() {
+  const [keyword, setKeyword] = useState('');
+  const [rows, setRows] = useState<Issue[] | null>(null);
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="제목" />
+      <button onClick={() => setRows(ISSUES.filter(r => r.title.includes(keyword)))}>조회</button>
+      <table>
+        <thead><tr><th>이슈 번호</th><th>제목</th></tr></thead>
+        <tbody>
+          {rows?.map(row => <tr key={row.issueNo}><td>{row.issueNo}</td><td>{row.title}</td></tr>)}
+          {!rows?.length && <tr><td colSpan={2}>{rows ? '조회 결과가 없습니다.' : '조건을 넣고 조회하세요.'}</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}
+--- 확인
+await see('조건을 넣고 조회하세요.');
+await click('조회');
+eq(await count('tbody tr'), 2);
+await fill('제목', '균열');
+await click('조회');
+await see('조회 결과가 없습니다.');
+eq(await count('tbody tr'), 1);
+
+### 목록 안에 목록 그리기 (중첩 v-for)
+> 바깥과 안쪽 요소에 key 를 각각 줍니다. 안쪽 목록이 비거나 없는 줄도 문구로 알려 줍니다.
+--- Vue DeptMembers.vue
+<script setup lang="ts">
+interface Dept { deptCd: string; deptName: string; members?: { empNo: string; userName: string }[]; }
+
+const depts: Dept[] = [
+  { deptCd: 'QA', deptName: '품질보증팀', members: [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '박서연' }] },
+  { deptCd: 'PE', deptName: '생산기술팀', members: [] },
+  { deptCd: 'PU', deptName: '구매팀' },
+];
+</script>
+
+<template>
+  <section v-for="dept in depts" :key="dept.deptCd">
+    <b>{{ dept.deptName }}</b>
+    <ul v-if="dept.members?.length">
+      <li v-for="m in dept.members" :key="m.empNo">{{ m.userName }} ({{ m.empNo }})</li>
+    </ul>
+    <p v-else>소속 인원이 없습니다.</p>
+  </section>
+</template>
+--- React DeptMembers.tsx
+interface Dept { deptCd: string; deptName: string; members?: { empNo: string; userName: string }[]; }
+
+const depts: Dept[] = [
+  { deptCd: 'QA', deptName: '품질보증팀', members: [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '박서연' }] },
+  { deptCd: 'PE', deptName: '생산기술팀', members: [] },
+  { deptCd: 'PU', deptName: '구매팀' },
+];
+
+export default function DeptMembers() {
+  return depts.map(dept => (
+    <section key={dept.deptCd}>
+      <b>{dept.deptName}</b>
+      {dept.members?.length
+        ? <ul>{dept.members.map(m => <li key={m.empNo}>{m.userName} ({m.empNo})</li>)}</ul>
+        : <p>소속 인원이 없습니다.</p>}
+    </section>
+  ));
+}
+--- 확인
+eq(await texts('li'), ['김민수 (E1001)', '박서연 (E1002)']);
+eq(await count('section p'), 2);
+
+### 목록을 돌면서 조건에 맞는 줄만 그리기 (v-for 와 v-if)
+> Vue 3 은 같은 태그에 v-for 와 v-if 를 쓰면 v-if 가 먼저라 row 를 쓸 수 없어 에러가 납니다. template 에 v-for 를, 안쪽에 v-if 를 둡니다.
+> 줄마다 다르게 그릴 때 쓰는 방법입니다. 그냥 거르기만 할 때는 computed 나 filter 가 낫습니다.
+--- Vue NoticeList.vue
+<script setup lang="ts">
+const notices = [
+  { noticeNo: 31, title: '연말 재고 실사 안내', status: 'APPROVED', pinned: true },
+  { noticeNo: 32, title: '도면 양식 변경', status: 'DRAFT', pinned: false },
+  { noticeNo: 33, title: '시스템 점검', status: 'APPROVED', pinned: false },
+];
+</script>
+
+<template>
+  <ul>
+    <template v-for="n in notices" :key="n.noticeNo">
+      <li v-if="n.status === 'APPROVED'">{{ n.pinned ? '[공지] ' : '' }}{{ n.title }}</li>
+    </template>
+  </ul>
+</template>
+--- React NoticeList.tsx
+const notices = [
+  { noticeNo: 31, title: '연말 재고 실사 안내', status: 'APPROVED', pinned: true },
+  { noticeNo: 32, title: '도면 양식 변경', status: 'DRAFT', pinned: false },
+  { noticeNo: 33, title: '시스템 점검', status: 'APPROVED', pinned: false },
+];
+
+export default function NoticeList() {
+  return (
+    <ul>
+      {notices.map(n => n.status === 'APPROVED' && <li key={n.noticeNo}>{n.pinned ? '[공지] ' : ''}{n.title}</li>)}
+    </ul>
+  );
+}
+--- 확인
+eq(await texts('li'), ['[공지] 연말 재고 실사 안내', '시스템 점검']);
+
+### 화면에서 목록 걸러 보기 (computed · filter)
+> 원본 rows 는 그대로 두고 걸러진 목록은 계산해서 그립니다. 걸러진 목록을 상태로 따로 두면 원본이 바뀔 때 어긋납니다.
+> 영문 품번은 양쪽을 대문자로 바꿔 견줍니다. 빈 검색어는 전체가 나옵니다.
+--- Vue PartFilter.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', carType: 'NX4' },
+  { partNo: '86511-N9000', carType: 'CN7' },
+  { partNo: '92101-R5000', carType: 'NX4' },
+]);
+const keyword = ref('');
+const onlyNx4 = ref(false);
+
+const filtered = computed(() => {
+  const word = keyword.value.trim().toUpperCase();
+  return rows.value.filter(r => r.partNo.toUpperCase().includes(word) && (!onlyNx4.value || r.carType === 'NX4'));
+});
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="품번" />
+  <label><input v-model="onlyNx4" type="checkbox" /> NX4 만</label>
+  <p>{{ rows.length }}건 중 {{ filtered.length }}건</p>
+  <ul>
+    <li v-for="row in filtered" :key="row.partNo">{{ row.partNo }} {{ row.carType }}</li>
+  </ul>
+</template>
+--- React PartFilter.tsx
+import { useState } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', carType: 'NX4' },
+  { partNo: '86511-N9000', carType: 'CN7' },
+  { partNo: '92101-R5000', carType: 'NX4' },
+];
+
+export default function PartFilter() {
+  const [keyword, setKeyword] = useState('');
+  const [onlyNx4, setOnlyNx4] = useState(false);
+
+  const word = keyword.trim().toUpperCase();
+  const filtered = rows.filter(r => r.partNo.toUpperCase().includes(word) && (!onlyNx4 || r.carType === 'NX4'));
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="품번" />
+      <label><input type="checkbox" checked={onlyNx4} onChange={e => setOnlyNx4(e.target.checked)} /> NX4 만</label>
+      <p>{rows.length}건 중 {filtered.length}건</p>
+      <ul>
+        {filtered.map(row => <li key={row.partNo}>{row.partNo} {row.carType}</li>)}
+      </ul>
+    </>
+  );
+}
+--- CSS
+label { margin-left: 12px; }
+--- 확인
+await fill('품번', 'zz');
+await see('3건 중 0건');
+await fill('품번', '');
+await check('NX4 만');
+eq(await count('li'), 2);
+await fill('품번', ' r5 ');
+eq(await texts('li'), ['92101-R5000 NX4']);
+
+### 정렬해서 그리기 (원본은 그대로)
+> sort 는 원본 배열을 바꿉니다. [...rows] 로 복사한 뒤 정렬해야 「등록순」 으로 되돌릴 수 있고 React 에서 화면도 제대로 바뀝니다.
+> 숫자는 빼기로, 글자는 localeCompare 로 견줍니다. 값이 없는 줄은 맨 뒤로 보냅니다.
+--- Vue PriceSort.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partName: '프런트 범퍼 커버', unitPrice: 48200 as number | null },
+  { partName: '헤드램프 하우징', unitPrice: null },
+  { partName: '프런트 범퍼 브래킷', unitPrice: 1180 },
+]);
+const order = ref<'none' | 'name' | 'price'>('none');
+
+const sorted = computed(() => {
+  if (order.value === 'none') return rows.value;
+  return [...rows.value].sort((a, b) => order.value === 'name'
+    ? a.partName.localeCompare(b.partName, 'ko')
+    : (a.unitPrice ?? Number.MAX_VALUE) - (b.unitPrice ?? Number.MAX_VALUE));
+});
+</script>
+
+<template>
+  <button @click="order = 'none'">등록순</button>
+  <button @click="order = 'name'">품명순</button>
+  <button @click="order = 'price'">단가순</button>
+  <ul>
+    <li v-for="row in sorted" :key="row.partName">{{ row.partName }} {{ row.unitPrice?.toLocaleString('ko-KR') ?? '단가 없음' }}</li>
+  </ul>
+</template>
+--- React PriceSort.tsx
+import { useState } from 'react';
+
+const rows = [
+  { partName: '프런트 범퍼 커버', unitPrice: 48200 as number | null },
+  { partName: '헤드램프 하우징', unitPrice: null },
+  { partName: '프런트 범퍼 브래킷', unitPrice: 1180 },
+];
+
+export default function PriceSort() {
+  const [order, setOrder] = useState<'none' | 'name' | 'price'>('none');
+
+  const sorted = order === 'none' ? rows : [...rows].sort((a, b) => order === 'name'
+    ? a.partName.localeCompare(b.partName, 'ko')
+    : (a.unitPrice ?? Number.MAX_VALUE) - (b.unitPrice ?? Number.MAX_VALUE));
+
+  return (
+    <>
+      <button onClick={() => setOrder('none')}>등록순</button>
+      <button onClick={() => setOrder('name')}>품명순</button>
+      <button onClick={() => setOrder('price')}>단가순</button>
+      <ul>
+        {sorted.map(row => <li key={row.partName}>{row.partName} {row.unitPrice?.toLocaleString('ko-KR') ?? '단가 없음'}</li>)}
+      </ul>
+    </>
+  );
+}
+--- 확인
+await click('품명순');
+eq((await texts('li'))[0], '프런트 범퍼 브래킷 1,180');
+await click('등록순');
+eq((await texts('li'))[0], '프런트 범퍼 커버 48,200');
+await click('단가순');
+eq(await texts('li'), ['프런트 범퍼 브래킷 1,180', '프런트 범퍼 커버 48,200', '헤드램프 하우징 단가 없음']);
+
+### 업체별로 묶어서 그리기 (Map 으로 그룹 만들기)
+> 납작한 목록을 업체 → 줄 목록으로 묶고 소계를 냅니다. Map 은 처음 나온 순서를 지키므로 서버가 정렬해 준 순서가 남습니다.
+> 업체가 비어 있는 줄은 「업체 미정」 으로 모읍니다.
+--- Vue VendorGroup.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+interface Order { partNo: string; vendor: string | null; qty: number; }
+
+const rows = ref<Order[]>([
+  { partNo: '52910-P2000', vendor: '가온정밀', qty: 120 },
+  { partNo: '86511-N9000', vendor: '한울테크', qty: 60 },
+  { partNo: '52911-P2000', vendor: '가온정밀', qty: 80 },
+  { partNo: '92101-R5000', vendor: null, qty: 30 },
+]);
+
+const groups = computed(() => {
+  const map = new Map<string, Order[]>();
+  for (const row of rows.value) {
+    const vendor = row.vendor || '업체 미정';
+    map.set(vendor, [...(map.get(vendor) ?? []), row]);
+  }
+  return [...map].map(([vendor, list]) => ({ vendor, list, total: list.reduce((sum, r) => sum + r.qty, 0) }));
+});
+</script>
+
+<template>
+  <section v-for="g in groups" :key="g.vendor">
+    <b>{{ g.vendor }} (합계 {{ g.total }}개)</b>
+    <ul>
+      <li v-for="row in g.list" :key="row.partNo">{{ row.partNo }} {{ row.qty }}개</li>
+    </ul>
+  </section>
+</template>
+--- React VendorGroup.tsx
+interface Order { partNo: string; vendor: string | null; qty: number; }
+
+const ORDERS: Order[] = [
+  { partNo: '52910-P2000', vendor: '가온정밀', qty: 120 },
+  { partNo: '86511-N9000', vendor: '한울테크', qty: 60 },
+  { partNo: '52911-P2000', vendor: '가온정밀', qty: 80 },
+  { partNo: '92101-R5000', vendor: null, qty: 30 },
+];
+
+function groupByVendor(rows: Order[]) {
+  const map = new Map<string, Order[]>();
+  for (const row of rows) {
+    const vendor = row.vendor || '업체 미정';
+    map.set(vendor, [...(map.get(vendor) ?? []), row]);
+  }
+  return [...map].map(([vendor, list]) => ({ vendor, list, total: list.reduce((sum, r) => sum + r.qty, 0) }));
+}
+
+export default function VendorGroup() {
+  return groupByVendor(ORDERS).map(g => (
+    <section key={g.vendor}>
+      <b>{g.vendor} (합계 {g.total}개)</b>
+      <ul>
+        {g.list.map(row => <li key={row.partNo}>{row.partNo} {row.qty}개</li>)}
+      </ul>
+    </section>
+  ));
+}
+--- 확인
+eq(await texts('b'), ['가온정밀 (합계 200개)', '한울테크 (합계 60개)', '업체 미정 (합계 30개)']);
+eq(await count('section:first-of-type li'), 2);
+
+### 데이터 하나를 테이블 두 줄로 그리기 (template v-for · Fragment key)
+> 줄 아래에 비고 줄을 하나 더 그릴 때 씁니다. 감싸는 태그 없이 묶어야 하므로 key 는 template 과 Fragment 에 줍니다.
+> 줄여 쓴 <> 에는 key 를 줄 수 없어 Fragment 를 import 합니다.
+--- Vue PartWithRemark.vue
+<script setup lang="ts">
+const rows = [
+  { partNo: '52910-P2000', vendor: '가온정밀', remark: '홀 위치 변경품, 구형과 섞지 말 것' },
+  { partNo: '86511-N9000', vendor: '한울테크', remark: '' },
+  { partNo: '92101-R5000', vendor: '다온산업', remark: '2차 샘플 확인 중' },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>업체</th></tr></thead>
+    <tbody>
+      <template v-for="row in rows" :key="row.partNo">
+        <tr><td>{{ row.partNo }}</td><td>{{ row.vendor }}</td></tr>
+        <tr v-if="row.remark"><td colspan="2" class="remark">비고: {{ row.remark }}</td></tr>
+      </template>
+    </tbody>
+  </table>
+</template>
+--- React PartWithRemark.tsx
+import { Fragment } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', vendor: '가온정밀', remark: '홀 위치 변경품, 구형과 섞지 말 것' },
+  { partNo: '86511-N9000', vendor: '한울테크', remark: '' },
+  { partNo: '92101-R5000', vendor: '다온산업', remark: '2차 샘플 확인 중' },
+];
+
+export default function PartWithRemark() {
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>업체</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <Fragment key={row.partNo}>
+            <tr><td>{row.partNo}</td><td>{row.vendor}</td></tr>
+            {row.remark && <tr><td colSpan={2} className="remark">비고: {row.remark}</td></tr>}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+--- CSS
+.remark { background: #f8fafc; color: #64748b; }
+--- 확인
+eq(await count('tbody tr'), 5);
+eq(await count('.remark'), 2);
+
+### 누른 줄 하나를 선택 표시하기
+> 줄 객체가 아니라 키(품번)만 들고 있어야 다시 조회해 객체가 새로 와도 선택이 남습니다. 같은 줄을 다시 누르면 풀립니다.
+--- Vue PartSelect.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+]);
+const selectedNo = ref<string | null>(null);
+const selected = computed(() => rows.value.find(r => r.partNo === selectedNo.value));
+</script>
+
+<template>
+  <table>
+    <tbody>
+      <tr
+        v-for="row in rows"
+        :key="row.partNo"
+        :class="{ on: row.partNo === selectedNo }"
+        @click="selectedNo = row.partNo === selectedNo ? null : row.partNo"
+      >
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>선택: {{ selected?.partName ?? '없음' }}</p>
+</template>
+--- React PartSelect.tsx
+import { useState } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+];
+
+export default function PartSelect() {
+  const [selectedNo, setSelectedNo] = useState<string | null>(null);
+  const selected = rows.find(r => r.partNo === selectedNo);
+
+  return (
+    <>
+      <table>
+        <tbody>
+          {rows.map(row => (
+            <tr
+              key={row.partNo}
+              className={row.partNo === selectedNo ? 'on' : ''}
+              onClick={() => setSelectedNo(row.partNo === selectedNo ? null : row.partNo)}
+            >
+              <td>{row.partNo}</td>
+              <td>{row.partName}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>선택: {selected?.partName ?? '없음'}</p>
+    </>
+  );
+}
+--- CSS
+tr { cursor: pointer; }
+.on { background: #dbeafe; }
+--- 확인
+await clickText('52910-P2000');
+await see('선택: 프런트 범퍼 브래킷');
+await clickText('52910-P2000');
+await see('선택: 없음');
+await clickText('86511-N9000');
+eq(await count('.on'), 1);
+await see('선택: 프런트 범퍼 커버');
+
+### 목록에 줄 넣기 · 빼기 (push · filter)
+> 새 줄은 품번이 비어 있어 key 로 쓸 수 없습니다. 화면에서만 쓰는 id 를 만들어 붙입니다.
+> Vue 는 push 로 바로 넣어도 화면이 바뀌고, React 는 [...rows, 새 줄] 처럼 새 배열을 넣어야 바뀝니다.
+--- Vue PartRows.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+let nextId = 2;
+const rows = ref([{ id: 1, partNo: '52910-P2000' }]);
+
+function add() {
+  rows.value.push({ id: nextId++, partNo: '' });
+}
+
+function remove(id: number) {
+  rows.value = rows.value.filter(r => r.id !== id);
+}
+</script>
+
+<template>
+  <button @click="add">줄 추가</button>
+  <p v-for="(row, i) in rows" :key="row.id">
+    <input v-model="row.partNo" :aria-label="`${i + 1}번째 품번`" placeholder="품번" />
+    <button :aria-label="`${i + 1}번째 줄 빼기`" @click="remove(row.id)">빼기</button>
+  </p>
+  <p v-if="rows.length === 0">부품을 한 줄 이상 넣으세요.</p>
+</template>
+--- React PartRows.tsx
+import { useRef, useState } from 'react';
+
+export default function PartRows() {
+  const nextId = useRef(2);
+  const [rows, setRows] = useState([{ id: 1, partNo: '52910-P2000' }]);
+
+  function add() {
+    setRows([...rows, { id: nextId.current++, partNo: '' }]);
+  }
+
+  function change(id: number, partNo: string) {
+    setRows(rows.map(r => (r.id === id ? { ...r, partNo } : r)));
+  }
+
+  return (
+    <>
+      <button onClick={add}>줄 추가</button>
+      {rows.map((row, i) => (
+        <p key={row.id}>
+          <input value={row.partNo} onChange={e => change(row.id, e.target.value)} aria-label={`${i + 1}번째 품번`} placeholder="품번" />
+          <button aria-label={`${i + 1}번째 줄 빼기`} onClick={() => setRows(rows.filter(r => r.id !== row.id))}>빼기</button>
+        </p>
+      ))}
+      {rows.length === 0 && <p>부품을 한 줄 이상 넣으세요.</p>}
+    </>
+  );
+}
+--- 확인
+await click('1번째 줄 빼기');
+await see('부품을 한 줄 이상 넣으세요.');
+await click('줄 추가');
+await click('줄 추가');
+await fill('1번째 품번', '86511-N9000');
+await fill('2번째 품번', '92101-R5000');
+await click('1번째 줄 빼기');
+eq(await value('1번째 품번'), '92101-R5000');
+await click('줄 추가');
+eq(await value('2번째 품번'), '');
+
+### 목록에서 줄 하나의 값만 바꾸기
+> 키로 줄을 찾아 필요한 필드만 바꿉니다. React 는 원본 줄을 고치면 화면이 안 바뀌므로 그 줄만 새 객체로 바꾼 배열을 넣습니다.
+--- Vue QtyEditor.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120 },
+  { partNo: '86511-N9000', qty: 10 },
+]);
+
+function addQty(partNo: string, amount: number) {
+  const row = rows.value.find(r => r.partNo === partNo);
+  if (row) row.qty = Math.max(0, row.qty + amount);
+}
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.partNo">
+    {{ row.partNo }} {{ row.qty }}개
+    <button :aria-label="`${row.partNo} 빼기`" @click="addQty(row.partNo, -10)">-10</button>
+    <button :aria-label="`${row.partNo} 더하기`" @click="addQty(row.partNo, 10)">+10</button>
+  </p>
+</template>
+--- React QtyEditor.tsx
+import { useState } from 'react';
+
+export default function QtyEditor() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120 },
+    { partNo: '86511-N9000', qty: 10 },
+  ]);
+
+  function addQty(partNo: string, amount: number) {
+    setRows(prev => prev.map(r => (r.partNo === partNo ? { ...r, qty: Math.max(0, r.qty + amount) } : r)));
+  }
+
+  return rows.map(row => (
+    <p key={row.partNo}>
+      {row.partNo} {row.qty}개{' '}
+      <button aria-label={`${row.partNo} 빼기`} onClick={() => addQty(row.partNo, -10)}>-10</button>
+      <button aria-label={`${row.partNo} 더하기`} onClick={() => addQty(row.partNo, 10)}>+10</button>
+    </p>
+  ));
+}
+--- 확인
+await click('86511-N9000 빼기');
+await click('86511-N9000 빼기');
+await see('86511-N9000 0개');
+await click('52910-P2000 더하기');
+await see('52910-P2000 130개');
+
+### 줄 순서를 위 · 아래로 바꾸기
+> 결재선이나 표시 순서를 바꿀 때 씁니다. 두 줄을 맞바꾼 새 배열을 만들고, 첫 줄의 위 · 마지막 줄의 아래 버튼은 막습니다.
+--- Vue ApproverOrder.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const approvers = ref([
+  { empNo: 'E1001', userName: '김민수' },
+  { empNo: 'E1002', userName: '박서연' },
+  { empNo: 'E1003', userName: '이도윤' },
+]);
+
+function move(from: number, to: number) {
+  const next = [...approvers.value];
+  [next[from], next[to]] = [next[to], next[from]];
+  approvers.value = next;
+}
+</script>
+
+<template>
+  <p v-for="(user, i) in approvers" :key="user.empNo">
+    {{ i + 1 }}차 {{ user.userName }}
+    <button :aria-label="`${user.userName} 위로`" :disabled="i === 0" @click="move(i, i - 1)">▲</button>
+    <button :aria-label="`${user.userName} 아래로`" :disabled="i === approvers.length - 1" @click="move(i, i + 1)">▼</button>
+  </p>
+</template>
+--- React ApproverOrder.tsx
+import { useState } from 'react';
+
+export default function ApproverOrder() {
+  const [approvers, setApprovers] = useState([
+    { empNo: 'E1001', userName: '김민수' },
+    { empNo: 'E1002', userName: '박서연' },
+    { empNo: 'E1003', userName: '이도윤' },
+  ]);
+
+  function move(from: number, to: number) {
+    const next = [...approvers];
+    [next[from], next[to]] = [next[to], next[from]];
+    setApprovers(next);
+  }
+
+  return approvers.map((user, i) => (
+    <p key={user.empNo}>
+      {i + 1}차 {user.userName}{' '}
+      <button aria-label={`${user.userName} 위로`} disabled={i === 0} onClick={() => move(i, i - 1)}>▲</button>
+      <button aria-label={`${user.userName} 아래로`} disabled={i === approvers.length - 1} onClick={() => move(i, i + 1)}>▼</button>
+    </p>
+  ));
+}
+--- 확인
+ok(await button('김민수 위로').isDisabled(), '첫 줄이 위로 올라감');
+await click('이도윤 위로');
+await click('이도윤 위로');
+eq((await texts('p')).map(s => s.slice(0, 6)), ['1차 이도윤', '2차 김민수', '3차 박서연']);
+ok(await button('박서연 아래로').isDisabled(), '마지막 줄이 아래로 내려감');
+
+## 입력 (v-model)
+### 입력 필드와 값 연결하기 (v-model · value + onChange)
+> 입력하면 값이 바뀌고 값을 바꾸면 입력 필드도 바뀝니다. React 는 value 와 onChange 를 둘 다 줘야 입력이 됩니다.
+> React 의 첫 값은 null · undefined 가 아니라 빈 문자열로 둡니다. 안 그러면 「uncontrolled → controlled」 경고가 납니다.
+--- Vue PartNoInput.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const partNo = ref('');
+</script>
+
+<template>
+  <label>품번 <input v-model="partNo" /></label>
+  <button @click="partNo = '52910-P2000'">최근 품번 넣기</button>
+  <p>입력한 품번: {{ partNo || '없음' }}</p>
+</template>
+--- React PartNoInput.tsx
+import { useState } from 'react';
+
+export default function PartNoInput() {
+  const [partNo, setPartNo] = useState('');
+
+  return (
+    <>
+      <label>품번 <input value={partNo} onChange={e => setPartNo(e.target.value)} /></label>
+      <button onClick={() => setPartNo('52910-P2000')}>최근 품번 넣기</button>
+      <p>입력한 품번: {partNo || '없음'}</p>
+    </>
+  );
+}
+--- CSS
+label { margin-right: 6px; }
+--- 확인
+await see('입력한 품번: 없음');
+await fill('품번', '86511-N9000');
+await see('입력한 품번: 86511-N9000');
+await click('최근 품번 넣기');
+eq(await value('품번'), '52910-P2000');
+
+### 앞뒤 공백 빼고 받기 (.trim)
+> 엑셀에서 복사한 품번에는 공백이 따라옵니다. Vue 는 .trim 으로 값에서 빼고, 필드에 보이는 공백은 포커스가 나갈 때 정리됩니다.
+> React 는 입력 중에 trim 하면 글 사이 띄어쓰기를 못 칩니다. 상태는 그대로 두고 쓸 때 trim 합니다.
+--- Vue VendorSearch.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const vendor = ref('');
+</script>
+
+<template>
+  <input v-model.trim="vendor" placeholder="업체명" />
+  <button :disabled="!vendor">조회</button>
+  <p>조회할 값: [{{ vendor }}] {{ vendor.length }}자</p>
+</template>
+--- React VendorSearch.tsx
+import { useState } from 'react';
+
+export default function VendorSearch() {
+  const [input, setInput] = useState('');
+  const vendor = input.trim();
+
+  return (
+    <>
+      <input value={input} onChange={e => setInput(e.target.value)} onBlur={() => setInput(vendor)} placeholder="업체명" />
+      <button disabled={!vendor}>조회</button>
+      <p>조회할 값: [{vendor}] {vendor.length}자</p>
+    </>
+  );
+}
+--- 확인
+await fill('업체명', '   ');
+ok(await button('조회').isDisabled(), '공백만 있는데 조회됨');
+await fill('업체명', '  가온 정밀 ');
+await see('조회할 값: [가온 정밀] 5자');
+await field('업체명').blur();
+eq(await value('업체명'), '가온 정밀');
+
+### 숫자로 받아 계산하기 (.number)
+> 입력 값은 늘 문자열입니다. 그대로 더하면 '1' + 1 이 '11' 이 됩니다. 필드를 비우면 빈 문자열이 되므로 계산할 때 || 0 을 둡니다.
+> React 상태는 문자열로 두고 쓸 때 Number 로 바꿉니다. 상태를 숫자로 두면 필드를 비울 때 0 이 다시 나타납니다.
+--- Vue OrderQty.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const UNIT_PRICE = 1180;
+const qty = ref<number | ''>(10);
+</script>
+
+<template>
+  <label>수량 <input v-model.number="qty" type="number" min="1" /></label>
+  <p>금액 {{ ((qty || 0) * UNIT_PRICE).toLocaleString('ko-KR') }}원</p>
+  <p v-if="!qty || qty < 1">수량은 1 이상이어야 합니다.</p>
+</template>
+--- React OrderQty.tsx
+import { useState } from 'react';
+
+const UNIT_PRICE = 1180;
+
+export default function OrderQty() {
+  const [input, setInput] = useState('10');
+  const qty = Number(input) || 0;
+
+  return (
+    <>
+      <label>수량 <input type="number" min="1" value={input} onChange={e => setInput(e.target.value)} /></label>
+      <p>금액 {(qty * UNIT_PRICE).toLocaleString('ko-KR')}원</p>
+      {qty < 1 && <p>수량은 1 이상이어야 합니다.</p>}
+    </>
+  );
+}
+--- 확인
+await see('금액 11,800원');
+await fill('수량', '');
+await see('금액 0원');
+await see('수량은 1 이상이어야 합니다.');
+await fill('수량', '250');
+await see('금액 295,000원');
+await gone('수량은 1 이상이어야');
+
+### 입력을 마치고 나갈 때만 값 받기 (.lazy · onBlur)
+> 한 글자마다 계산하거나 조회하지 않고, 필드를 벗어날 때 한 번만 받습니다. Vue 의 .lazy 는 Enter 를 쳐도 받습니다.
+> React 의 onChange 는 한 글자마다 불리므로 defaultValue 와 onBlur 를 씁니다. Enter 로도 받으려면 onKeyDown 에서 blur() 를 부릅니다.
+--- Vue RateInput.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const rate = ref('10');
+</script>
+
+<template>
+  <label for="rate">할인율(%)</label>
+  <input id="rate" v-model.lazy="rate" inputmode="numeric" />
+  <p>적용된 할인율 {{ rate || '0' }}%</p>
+</template>
+--- React RateInput.tsx
+import { useState } from 'react';
+
+export default function RateInput() {
+  const [rate, setRate] = useState('10');
+
+  return (
+    <>
+      <label htmlFor="rate">할인율(%)</label>
+      <input
+        id="rate"
+        defaultValue={rate}
+        onBlur={e => setRate(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        inputMode="numeric"
+      />
+      <p>적용된 할인율 {rate || '0'}%</p>
+    </>
+  );
+}
+--- CSS
+label { margin-right: 6px; }
+--- 확인
+await fill('할인율(%)', '15');
+await see('적용된 할인율 10%');
+await key('Enter');
+await see('적용된 할인율 15%');
+await fill('할인율(%)', '');
+await field('할인율(%)').blur();
+await see('적용된 할인율 0%');
+
+### 여러 줄 입력 받기 (textarea)
+> HTML 과 달리 태그 사이에 글을 쓰지 않고 v-model 이나 value 로 값을 줍니다. 줄바꿈은 \n 으로 들어옵니다.
+--- Vue PartNoPaste.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const text = ref('');
+const partNos = computed(() => text.value.split('\n').map(s => s.trim()).filter(Boolean));
+</script>
+
+<template>
+  <label for="partNos">품번 (한 줄에 하나씩)</label>
+  <textarea id="partNos" v-model="text" rows="4" />
+  <p>{{ partNos.length }}건: {{ partNos.join(', ') || '없음' }}</p>
+</template>
+--- React PartNoPaste.tsx
+import { useState } from 'react';
+
+export default function PartNoPaste() {
+  const [text, setText] = useState('');
+  const partNos = text.split('\n').map(s => s.trim()).filter(Boolean);
+
+  return (
+    <>
+      <label htmlFor="partNos">품번 (한 줄에 하나씩)</label>
+      <textarea id="partNos" value={text} onChange={e => setText(e.target.value)} rows={4} />
+      <p>{partNos.length}건: {partNos.join(', ') || '없음'}</p>
+    </>
+  );
+}
+--- CSS
+textarea { display: block; width: 100%; }
+--- 확인
+await see('0건: 없음');
+await fill('품번 (한 줄에 하나씩)', '52910-P2000\n\n 86511-N9000 \n');
+await see('2건: 52910-P2000, 86511-N9000');
+
+### 글자 수 보이고 넘지 못하게 (maxlength)
+> maxlength 는 사용자가 치거나 붙여넣는 글만 막습니다. 코드로 넣은 값은 막지 않으므로 저장할 때 다시 확인합니다.
+> 글자 수입니다. DB 칼럼이 바이트 기준이면 한글은 한 글자가 3바이트(UTF-8)라 따로 재야 합니다.
+--- Vue OpinionInput.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const MAX = 20;
+const opinion = ref('');
+</script>
+
+<template>
+  <label for="opinion">결재 의견</label>
+  <textarea id="opinion" v-model="opinion" :maxlength="MAX" rows="2" />
+  <p :class="{ full: opinion.length >= MAX }">{{ opinion.length }} / {{ MAX }}자</p>
+</template>
+--- React OpinionInput.tsx
+import { useState } from 'react';
+
+const MAX = 20;
+
+export default function OpinionInput() {
+  const [opinion, setOpinion] = useState('');
+
+  return (
+    <>
+      <label htmlFor="opinion">결재 의견</label>
+      <textarea id="opinion" value={opinion} onChange={e => setOpinion(e.target.value)} maxLength={MAX} rows={2} />
+      <p className={opinion.length >= MAX ? 'full' : ''}>{opinion.length} / {MAX}자</p>
+    </>
+  );
+}
+--- CSS
+textarea { display: block; width: 100%; }
+.full { color: #dc2626; }
+--- 확인
+await see('0 / 20자');
+await type('결재 의견', '홀 위치를 도면대로 수정한 뒤 다시 상신하세요.');
+await see('20 / 20자');
+eq((await value('결재 의견')).length, 20);
+eq(await count('.full'), 1);
+
+### 체크박스 하나로 켜고 끄기 (true · false)
+> 체크박스는 value 가 아니라 checked 를 씁니다. React 에서 e.target.value 를 읽으면 늘 'on' 이 나옵니다.
+--- Vue AgreeCheck.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const agreed = ref(false);
+</script>
+
+<template>
+  <label><input v-model="agreed" type="checkbox" /> 도면을 확인했습니다</label>
+  <p>{{ agreed ? '상신할 수 있습니다.' : '확인란을 체크하세요.' }}</p>
+  <button :disabled="!agreed">상신</button>
+</template>
+--- React AgreeCheck.tsx
+import { useState } from 'react';
+
+export default function AgreeCheck() {
+  const [agreed, setAgreed] = useState(false);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} /> 도면을 확인했습니다</label>
+      <p>{agreed ? '상신할 수 있습니다.' : '확인란을 체크하세요.'}</p>
+      <button disabled={!agreed}>상신</button>
+    </>
+  );
+}
+--- 확인
+ok(await button('상신').isDisabled(), '체크 전인데 눌림');
+await check('도면을 확인했습니다');
+await see('상신할 수 있습니다.');
+await check('도면을 확인했습니다', false);
+ok(await button('상신').isDisabled(), '체크를 풀었는데 눌림');
+await check('도면을 확인했습니다');
+
+### 체크박스 여러 개로 값 여러 개 고르기 (배열)
+> Vue 는 여러 체크박스의 v-model 에 같은 배열을 주면 고른 value 가 배열에 들어갑니다. React 는 넣고 빼는 함수를 만듭니다.
+> 배열에는 고른 순서대로 들어갑니다. 목록 순서로 보이려면 원본 목록을 걸러서 씁니다.
+--- Vue CarTypeChecks.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const CAR_TYPES = ['NX4', 'CN7', 'DN8'];
+const selected = ref(['DN8']);
+</script>
+
+<template>
+  <label v-for="c in CAR_TYPES" :key="c"><input v-model="selected" type="checkbox" :value="c" /> {{ c }}</label>
+  <p>고른 차종: {{ CAR_TYPES.filter(c => selected.includes(c)).join(', ') || '없음' }}</p>
+</template>
+--- React CarTypeChecks.tsx
+import { useState } from 'react';
+
+const CAR_TYPES = ['NX4', 'CN7', 'DN8'];
+
+export default function CarTypeChecks() {
+  const [selected, setSelected] = useState(['DN8']);
+
+  function toggle(c: string) {
+    setSelected(selected.includes(c) ? selected.filter(v => v !== c) : [...selected, c]);
+  }
+
+  return (
+    <>
+      {CAR_TYPES.map(c => (
+        <label key={c}><input type="checkbox" checked={selected.includes(c)} onChange={() => toggle(c)} /> {c}</label>
+      ))}
+      <p>고른 차종: {CAR_TYPES.filter(c => selected.includes(c)).join(', ') || '없음'}</p>
+    </>
+  );
+}
+--- CSS
+label { margin-right: 12px; }
+--- 확인
+await check('DN8', false);
+await see('고른 차종: 없음');
+await check('DN8');
+await check('NX4');
+await see('고른 차종: NX4, DN8');
+
+### 체크박스 값을 Y · N 으로 받기 (true-value · false-value)
+> 서버가 Y / N 문자열로 주고받을 때 씁니다. true-value 는 값이 정확히 'Y' 일 때만 체크로 봅니다.
+> React 는 checked 에 비교식을, onChange 에 삼항을 씁니다.
+--- Vue UseYnCheck.vue
+<script setup lang="ts">
+import { reactive } from 'vue';
+
+const part = reactive({ partNo: '52910-P2000', useYn: 'Y', safetyYn: 'N' });
+</script>
+
+<template>
+  <label><input v-model="part.useYn" type="checkbox" true-value="Y" false-value="N" /> 사용</label>
+  <label><input v-model="part.safetyYn" type="checkbox" true-value="Y" false-value="N" /> 보안 부품</label>
+  <p>저장할 값: 사용 {{ part.useYn }}, 보안 부품 {{ part.safetyYn }}</p>
+</template>
+--- React UseYnCheck.tsx
+import { useState } from 'react';
+
+export default function UseYnCheck() {
+  const [part, setPart] = useState({ partNo: '52910-P2000', useYn: 'Y', safetyYn: 'N' });
+
+  return (
+    <>
+      <label>
+        <input type="checkbox" checked={part.useYn === 'Y'} onChange={e => setPart({ ...part, useYn: e.target.checked ? 'Y' : 'N' })} /> 사용
+      </label>
+      <label>
+        <input type="checkbox" checked={part.safetyYn === 'Y'} onChange={e => setPart({ ...part, safetyYn: e.target.checked ? 'Y' : 'N' })} /> 보안 부품
+      </label>
+      <p>저장할 값: 사용 {part.useYn}, 보안 부품 {part.safetyYn}</p>
+    </>
+  );
+}
+--- CSS
+label { margin-right: 12px; }
+--- 확인
+ok(await field('사용').isChecked(), 'Y 인데 체크 안 됨');
+await check('사용', false);
+await check('보안 부품');
+await see('저장할 값: 사용 N, 보안 부품 Y');
+
+### 전체 선택 체크박스 (일부만 고르면 가운데 줄)
+> 전체 선택은 상태로 따로 두지 않고 고른 개수로 계산합니다. 목록이 비면 고른 개수와 전체 개수가 둘 다 0 이라 같으므로 length > 0 을 같이 보고, 누르지 못하게 막습니다.
+> indeterminate 는 HTML 속성이 아니라 요소의 값이라 React 는 ref 에서 넣습니다.
+--- Vue CheckAll.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const rows = ['52910-P2000', '86511-N9000', '92101-R5000'];
+const selected = ref<string[]>([]);
+const all = computed(() => rows.length > 0 && selected.value.length === rows.length);
+</script>
+
+<template>
+  <label>
+    <input
+      type="checkbox"
+      :checked="all"
+      :disabled="rows.length === 0"
+      :indeterminate="selected.length > 0 && !all"
+      @change="selected = all ? [] : [...rows]"
+    /> 전체 선택
+  </label>
+  <p v-for="partNo in rows" :key="partNo">
+    <label><input v-model="selected" type="checkbox" :value="partNo" /> {{ partNo }}</label>
+  </p>
+  <p>{{ selected.length }}건 선택</p>
+</template>
+--- React CheckAll.tsx
+import { useState } from 'react';
+
+const rows = ['52910-P2000', '86511-N9000', '92101-R5000'];
+
+export default function CheckAll() {
+  const [selected, setSelected] = useState<string[]>([]);
+  const all = rows.length > 0 && selected.length === rows.length;
+
+  function toggle(partNo: string) {
+    setSelected(selected.includes(partNo) ? selected.filter(v => v !== partNo) : [...selected, partNo]);
+  }
+
+  return (
+    <>
+      <label>
+        <input
+          type="checkbox"
+          checked={all}
+          disabled={rows.length === 0}
+          ref={el => { if (el) el.indeterminate = selected.length > 0 && !all; }}
+          onChange={() => setSelected(all ? [] : rows)}
+        /> 전체 선택
+      </label>
+      {rows.map(partNo => (
+        <p key={partNo}>
+          <label><input type="checkbox" checked={selected.includes(partNo)} onChange={() => toggle(partNo)} /> {partNo}</label>
+        </p>
+      ))}
+      <p>{selected.length}건 선택</p>
+    </>
+  );
+}
+--- 확인
+const half = () => field('전체 선택').evaluate(x => x.indeterminate);
+await check('전체 선택');
+await see('3건 선택');
+eq(await half(), false);
+await check('52910-P2000', false);
+ok(!(await field('전체 선택').isChecked()), '하나 풀었는데 전체가 체크됨');
+eq(await half(), true);
+await shot();
+await field('전체 선택').click();
+await see('3건 선택');
+await field('전체 선택').click();
+await see('0건 선택');
+eq(await half(), false);
+
+### 라디오로 하나 고르기
+> 같은 v-model 을 준 라디오는 하나만 골라집니다. name 도 같게 줘야 방향키로 옮길 수 있습니다.
+> 아직 고르지 않은 상태는 빈 문자열로 둡니다.
+--- Vue ApproveRadio.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const result = ref('');
+</script>
+
+<template>
+  <label><input v-model="result" type="radio" name="result" value="APPROVED" /> 승인</label>
+  <label><input v-model="result" type="radio" name="result" value="REJECTED" /> 반려</label>
+  <p v-if="result === 'REJECTED'"><input placeholder="반려 사유" /></p>
+  <p v-else>{{ result ? '승인합니다.' : '결과를 고르세요.' }}</p>
+</template>
+--- React ApproveRadio.tsx
+import { useState } from 'react';
+
+export default function ApproveRadio() {
+  const [result, setResult] = useState('');
+
+  return (
+    <>
+      <label>
+        <input type="radio" name="result" value="APPROVED" checked={result === 'APPROVED'} onChange={e => setResult(e.target.value)} /> 승인
+      </label>
+      <label>
+        <input type="radio" name="result" value="REJECTED" checked={result === 'REJECTED'} onChange={e => setResult(e.target.value)} /> 반려
+      </label>
+      {result === 'REJECTED'
+        ? <p><input placeholder="반려 사유" /></p>
+        : <p>{result ? '승인합니다.' : '결과를 고르세요.'}</p>}
+    </>
+  );
+}
+--- CSS
+label { margin-right: 12px; }
+--- 확인
+await see('결과를 고르세요.');
+await check('승인');
+await see('승인합니다.');
+await check('반려');
+ok(!(await field('승인').isChecked()), '둘 다 골라짐');
+eq(await count('input[placeholder="반려 사유"]'), 1);
+
+### 라디오 목록을 코드로 그리기 (값이 숫자 · true / false)
+> Vue 는 :value 에 숫자나 true / false 를 그대로 주면 그 타입으로 받습니다. HTML 의 value 는 문자열이라 React 는 값을 onChange 에서 직접 넣습니다.
+--- Vue PeriodRadio.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const PERIODS = [{ days: 7, label: '1주' }, { days: 30, label: '1개월' }, { days: 90, label: '3개월' }];
+const days = ref(7);
+</script>
+
+<template>
+  <label v-for="p in PERIODS" :key="p.days"><input v-model="days" type="radio" name="period" :value="p.days" /> {{ p.label }}</label>
+  <p>최근 {{ days + 1 }}일 치를 조회합니다. (오늘 포함)</p>
+</template>
+--- React PeriodRadio.tsx
+import { useState } from 'react';
+
+const PERIODS = [{ days: 7, label: '1주' }, { days: 30, label: '1개월' }, { days: 90, label: '3개월' }];
+
+export default function PeriodRadio() {
+  const [days, setDays] = useState(7);
+
+  return (
+    <>
+      {PERIODS.map(p => (
+        <label key={p.days}><input type="radio" name="period" checked={days === p.days} onChange={() => setDays(p.days)} /> {p.label}</label>
+      ))}
+      <p>최근 {days + 1}일 치를 조회합니다. (오늘 포함)</p>
+    </>
+  );
+}
+--- CSS
+label { margin-right: 12px; }
+--- 확인
+await see('최근 8일 치');
+await check('1개월');
+await see('최근 31일 치');
+
+### 콤보에서 하나 고르기 (맨 앞 「전체」 포함)
+> 「전체」 는 빈 문자열 value 로 두고, 조회할 때 빈 값이면 조건을 빼면 됩니다.
+> React 는 option 에 selected 를 쓰지 않고 select 의 value 로 고릅니다.
+--- Vue StatusCombo.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const STATUS = [{ cd: 'DRAFT', cdNm: '작성 중' }, { cd: 'IN_PROGRESS', cdNm: '결재 중' }, { cd: 'APPROVED', cdNm: '승인' }];
+const rows = [{ issueNo: 'IS-2026-0142', status: 'APPROVED' }, { issueNo: 'IS-2026-0143', status: 'DRAFT' }];
+const status = ref('');
+const filtered = computed(() => rows.filter(r => !status.value || r.status === status.value));
+</script>
+
+<template>
+  <label for="status">상태</label>
+  <select id="status" v-model="status">
+    <option value="">전체</option>
+    <option v-for="o in STATUS" :key="o.cd" :value="o.cd">{{ o.cdNm }}</option>
+  </select>
+  <p>{{ filtered.map(r => r.issueNo).join(', ') || '해당하는 이슈가 없습니다.' }}</p>
+</template>
+--- React StatusCombo.tsx
+import { useState } from 'react';
+
+const STATUS = [{ cd: 'DRAFT', cdNm: '작성 중' }, { cd: 'IN_PROGRESS', cdNm: '결재 중' }, { cd: 'APPROVED', cdNm: '승인' }];
+const rows = [{ issueNo: 'IS-2026-0142', status: 'APPROVED' }, { issueNo: 'IS-2026-0143', status: 'DRAFT' }];
+
+export default function StatusCombo() {
+  const [status, setStatus] = useState('');
+  const filtered = rows.filter(r => !status || r.status === status);
+
+  return (
+    <>
+      <label htmlFor="status">상태</label>
+      <select id="status" value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="">전체</option>
+        {STATUS.map(o => <option key={o.cd} value={o.cd}>{o.cdNm}</option>)}
+      </select>
+      <p>{filtered.map(r => r.issueNo).join(', ') || '해당하는 이슈가 없습니다.'}</p>
+    </>
+  );
+}
+--- CSS
+select { margin-left: 8px; }
+--- 확인
+await see('IS-2026-0142, IS-2026-0143');
+await select('상태', '결재 중');
+await see('해당하는 이슈가 없습니다.');
+await select('상태', '승인');
+await gone('IS-2026-0143');
+await select('상태', '전체');
+await see('IS-2026-0142, IS-2026-0143');
+
+### 콤보에서 고른 줄의 다른 값까지 쓰기 (값이 객체)
+> 품번을 고르면 단가 · 업체도 같이 써야 할 때입니다. Vue 는 :value 에 객체를 줄 수 있고 v-model 로 그 객체를 받습니다.
+> React 의 option value 는 문자열만 되므로 키를 상태로 두고 find 로 찾습니다.
+--- Vue PartCombo.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+interface Part { partNo: string; vendor: string; unitPrice: number; }
+
+const parts: Part[] = [
+  { partNo: '52910-P2000', vendor: '가온정밀', unitPrice: 1180 },
+  { partNo: '86511-N9000', vendor: '한울테크', unitPrice: 48200 },
+];
+const part = ref<Part | null>(null);
+</script>
+
+<template>
+  <select v-model="part" aria-label="부품">
+    <option :value="null">선택하세요</option>
+    <option v-for="p in parts" :key="p.partNo" :value="p">{{ p.partNo }}</option>
+  </select>
+  <p>업체 {{ part?.vendor ?? '-' }}, 단가 {{ part?.unitPrice.toLocaleString('ko-KR') ?? '-' }}</p>
+</template>
+--- React PartCombo.tsx
+import { useState } from 'react';
+
+interface Part { partNo: string; vendor: string; unitPrice: number; }
+
+const parts: Part[] = [
+  { partNo: '52910-P2000', vendor: '가온정밀', unitPrice: 1180 },
+  { partNo: '86511-N9000', vendor: '한울테크', unitPrice: 48200 },
+];
+
+export default function PartCombo() {
+  const [partNo, setPartNo] = useState('');
+  const part = parts.find(p => p.partNo === partNo);
+
+  return (
+    <>
+      <select value={partNo} onChange={e => setPartNo(e.target.value)} aria-label="부품">
+        <option value="">선택하세요</option>
+        {parts.map(p => <option key={p.partNo} value={p.partNo}>{p.partNo}</option>)}
+      </select>
+      <p>업체 {part?.vendor ?? '-'}, 단가 {part?.unitPrice.toLocaleString('ko-KR') ?? '-'}</p>
+    </>
+  );
+}
+--- 확인
+await see('업체 -, 단가 -');
+await select('부품', '86511-N9000');
+await see('업체 한울테크, 단가 48,200');
+await select('부품', '선택하세요');
+await see('업체 -, 단가 -');
+await select('부품', '52910-P2000');
+
+### 콤보에서 여러 개 고르기 (multiple)
+> 값이 배열입니다. Ctrl 을 누른 채 골라야 여러 개가 되어 사용자가 어려워하므로, 항목이 적으면 체크박스가 낫습니다.
+> React 의 e.target.value 는 첫 값만 주므로 selectedOptions 에서 모읍니다.
+--- Vue VendorMulti.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const VENDORS = ['가온정밀', '한울테크', '다온산업', '세림화학'];
+const selected = ref<string[]>([]);
+</script>
+
+<template>
+  <select v-model="selected" multiple size="4" aria-label="업체">
+    <option v-for="v in VENDORS" :key="v" :value="v">{{ v }}</option>
+  </select>
+  <p>{{ selected.length }}곳: {{ selected.join(', ') || '없음' }}</p>
+</template>
+--- React VendorMulti.tsx
+import { useState } from 'react';
+
+const VENDORS = ['가온정밀', '한울테크', '다온산업', '세림화학'];
+
+export default function VendorMulti() {
+  const [selected, setSelected] = useState<string[]>([]);
+
+  return (
+    <>
+      <select
+        multiple
+        size={4}
+        value={selected}
+        onChange={e => setSelected(Array.from(e.target.selectedOptions, o => o.value))}
+        aria-label="업체"
+      >
+        {VENDORS.map(v => <option key={v} value={v}>{v}</option>)}
+      </select>
+      <p>{selected.length}곳: {selected.join(', ') || '없음'}</p>
+    </>
+  );
+}
+--- 확인
+await see('0곳: 없음');
+await select('업체', ['다온산업', '가온정밀']);
+await see('2곳: 가온정밀, 다온산업');
+
+### 날짜 · 월 입력 받기 (type="date" · "month")
+> 값은 늘 '2026-12-23', '2026-12' 문자열이고 비우면 빈 문자열입니다. 문자열끼리 견줘도 앞뒤가 맞습니다.
+> min · max 는 달력에서만 막습니다. 직접 치면 범위를 벗어난 값이 들어오므로 따로 확인합니다.
+--- Vue DueDateInput.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const month = ref('2026-12');
+const from = ref('2026-12-01');
+const to = ref('');
+const error = computed(() => (to.value && to.value < from.value ? '종료일이 시작일보다 빠릅니다.' : ''));
+</script>
+
+<template>
+  <p><label>마감 월 <input v-model="month" type="month" /></label></p>
+  <p>
+    <label>시작일 <input v-model="from" type="date" :max="to" /></label>
+    <label>종료일 <input v-model="to" type="date" :min="from" /></label>
+  </p>
+  <p>{{ month || '월 없음' }} / {{ error || `${from || '처음'} ~ ${to || '끝'}` }}</p>
+</template>
+--- React DueDateInput.tsx
+import { useState } from 'react';
+
+export default function DueDateInput() {
+  const [month, setMonth] = useState('2026-12');
+  const [from, setFrom] = useState('2026-12-01');
+  const [to, setTo] = useState('');
+  const error = to && to < from ? '종료일이 시작일보다 빠릅니다.' : '';
+
+  return (
+    <>
+      <p><label>마감 월 <input type="month" value={month} onChange={e => setMonth(e.target.value)} /></label></p>
+      <p>
+        <label>시작일 <input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
+        <label>종료일 <input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
+      </p>
+      <p>{month || '월 없음'} / {error || `${from || '처음'} ~ ${to || '끝'}`}</p>
+    </>
+  );
+}
+--- CSS
+label { margin-right: 12px; }
+--- 확인
+await see('2026-12 / 2026-12-01 ~ 끝');
+await fill('종료일', '2026-11-30');
+await see('종료일이 시작일보다 빠릅니다.');
+await fill('마감 월', '');
+await see('월 없음 /');
+await fill('마감 월', '2027-01');
+await fill('종료일', '2026-12-31');
+await see('2027-01 / 2026-12-01 ~ 2026-12-31');
+
+### 한글을 조합하는 중에도 바로 받기 (IME)
+> Vue 의 v-model 은 한글 한 글자가 완성될 때까지 값이 바뀌지 않아 글자 수나 검색이 한 글자 늦습니다. 바로 받으려면 :value 와 @input 을 씁니다.
+> React 의 onChange 는 조합 중에도 불립니다. 조합 중에 값을 잘라 내거나 바꾸면 글자가 깨지므로 받기만 합니다.
+--- Vue VendorKeyword.vue
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+const VENDORS = ['가온정밀', '가람테크', '한울테크'];
+const keyword = ref('');
+const found = computed(() => VENDORS.filter(v => v.includes(keyword.value)));
+
+function onInput(e: Event) {
+  keyword.value = (e.target as HTMLInputElement).value;
+}
+</script>
+
+<template>
+  <input :value="keyword" placeholder="업체명" @input="onInput" />
+  <p>{{ keyword.length }}자, {{ found.join(', ') || '없음' }}</p>
+</template>
+--- React VendorKeyword.tsx
+import { useState } from 'react';
+
+const VENDORS = ['가온정밀', '가람테크', '한울테크'];
+
+export default function VendorKeyword() {
+  const [keyword, setKeyword] = useState('');
+  const found = VENDORS.filter(v => v.includes(keyword));
+
+  return (
+    <>
+      <input value={keyword} placeholder="업체명" onChange={e => setKeyword(e.target.value)} />
+      <p>{keyword.length}자, {found.join(', ') || '없음'}</p>
+    </>
+  );
+}
+--- 확인
+await field('업체명').focus();
+const ime = await page.context().newCDPSession(page);
+await ime.send('Input.imeSetComposition', { text: '가', selectionStart: 1, selectionEnd: 1 });
+await see('1자, 가온정밀, 가람테크');
+await ime.send('Input.insertText', { text: '가온' });
+await see('2자, 가온정밀');
+await gone('가람테크');
+
+### 폼 객체의 필드 하나만 바꾸기
+> Vue 의 reactive 객체는 필드에 바로 넣습니다. 객체를 통째로 바꿔 넣으면 화면과 끊어집니다.
+> React 는 { ...form, 필드: 값 } 으로 새 객체를 넣습니다. 펼치기를 빠뜨리면 나머지 필드가 사라집니다.
+--- Vue RemarkForm.vue
+<script setup lang="ts">
+import { reactive } from 'vue';
+
+const form = reactive({ partNo: '52910-P2000', qty: 120, remark: '' });
+</script>
+
+<template>
+  <input v-model="form.remark" placeholder="비고" />
+  <button @click="form.qty += 10">수량 +10</button>
+  <p>{{ form.partNo }} / {{ form.qty }}개 / {{ form.remark || '비고 없음' }}</p>
+</template>
+--- React RemarkForm.tsx
+import { useState } from 'react';
+
+export default function RemarkForm() {
+  const [form, setForm] = useState({ partNo: '52910-P2000', qty: 120, remark: '' });
+
+  return (
+    <>
+      <input value={form.remark} onChange={e => setForm({ ...form, remark: e.target.value })} placeholder="비고" />
+      <button onClick={() => setForm(prev => ({ ...prev, qty: prev.qty + 10 }))}>수량 +10</button>
+      <p>{form.partNo} / {form.qty}개 / {form.remark || '비고 없음'}</p>
+    </>
+  );
+}
+--- 확인
+await see('52910-P2000 / 120개 / 비고 없음');
+await fill('비고', '긴급');
+await click('수량 +10');
+await see('52910-P2000 / 130개 / 긴급');
+
+### 필드 여러 개를 함수 하나로 받기 (name 으로 구분)
+> React 는 입력의 name 을 상태의 키와 같게 두면 onChange 함수 하나로 모두 받습니다. 필드가 늘어도 함수는 그대로입니다.
+> Vue 는 v-model 이 이 일을 하므로 필드마다 v-model 만 씁니다.
+--- Vue UserForm.vue
+<script setup lang="ts">
+import { reactive } from 'vue';
+
+const form = reactive({ empNo: 'E1001', userName: '김민수', deptCd: 'QA' });
+</script>
+
+<template>
+  <p><label>사번 <input v-model="form.empNo" name="empNo" /></label></p>
+  <p><label>이름 <input v-model="form.userName" name="userName" /></label></p>
+  <p>
+    <label for="deptCd">부서</label>
+    <select id="deptCd" v-model="form.deptCd" name="deptCd">
+      <option value="QA">품질보증팀</option>
+      <option value="PE">생산기술팀</option>
+    </select>
+  </p>
+  <p>저장할 값: {{ form.empNo }}, {{ form.userName }}, {{ form.deptCd }}</p>
+</template>
+--- React UserForm.tsx
+import { useState, type ChangeEvent } from 'react';
+
+export default function UserForm() {
+  const [form, setForm] = useState({ empNo: 'E1001', userName: '김민수', deptCd: 'QA' });
+
+  function onChange(e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
+    const { name, value } = e.target;
+    setForm(prev => ({ ...prev, [name]: value }));
+  }
+
+  return (
+    <>
+      <p><label>사번 <input name="empNo" value={form.empNo} onChange={onChange} /></label></p>
+      <p><label>이름 <input name="userName" value={form.userName} onChange={onChange} /></label></p>
+      <p>
+        <label htmlFor="deptCd">부서</label>{' '}
+        <select id="deptCd" name="deptCd" value={form.deptCd} onChange={onChange}>
+          <option value="QA">품질보증팀</option>
+          <option value="PE">생산기술팀</option>
+        </select>
+      </p>
+      <p>저장할 값: {form.empNo}, {form.userName}, {form.deptCd}</p>
+    </>
+  );
+}
+--- 확인
+await fill('이름', '박서연');
+await select('부서', '생산기술팀');
+await see('저장할 값: E1001, 박서연, PE');
+
+### 입력한 값 모두 비우기 (조회 조건 초기화)
+> 처음 값을 함수로 만들어 두면 첫 화면과 초기화가 같은 값을 씁니다. 배열 필드가 있을 때도 매번 새 배열이 나와 안전합니다.
+> Vue 의 reactive 는 Object.assign 으로 덮어씁니다. form = … 로 바꾸면 화면이 안 바뀝니다.
+--- Vue SearchReset.vue
+<script setup lang="ts">
+import { reactive } from 'vue';
+
+const emptyForm = () => ({ partNo: '', status: '', carTypes: ['NX4'] });
+const form = reactive(emptyForm());
+</script>
+
+<template>
+  <input v-model="form.partNo" placeholder="품번" />
+  <select v-model="form.status" aria-label="상태">
+    <option value="">전체</option>
+    <option value="APPROVED">승인</option>
+  </select>
+  <label v-for="c in ['NX4', 'CN7']" :key="c"><input v-model="form.carTypes" type="checkbox" :value="c" /> {{ c }}</label>
+  <button @click="Object.assign(form, emptyForm())">초기화</button>
+  <p>조건: {{ form.partNo || '품번 없음' }}, {{ form.status || '전체' }}, {{ form.carTypes.join(' · ') || '차종 없음' }}</p>
+</template>
+--- React SearchReset.tsx
+import { useState } from 'react';
+
+const emptyForm = () => ({ partNo: '', status: '', carTypes: ['NX4'] });
+
+export default function SearchReset() {
+  const [form, setForm] = useState(emptyForm);
+
+  function toggle(c: string) {
+    const carTypes = form.carTypes.includes(c) ? form.carTypes.filter(v => v !== c) : [...form.carTypes, c];
+    setForm({ ...form, carTypes });
+  }
+
+  return (
+    <>
+      <input value={form.partNo} onChange={e => setForm({ ...form, partNo: e.target.value })} placeholder="품번" />
+      <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} aria-label="상태">
+        <option value="">전체</option>
+        <option value="APPROVED">승인</option>
+      </select>
+      {['NX4', 'CN7'].map(c => (
+        <label key={c}><input type="checkbox" checked={form.carTypes.includes(c)} onChange={() => toggle(c)} /> {c}</label>
+      ))}
+      <button onClick={() => setForm(emptyForm())}>초기화</button>
+      <p>조건: {form.partNo || '품번 없음'}, {form.status || '전체'}, {form.carTypes.join(' · ') || '차종 없음'}</p>
+    </>
+  );
+}
+--- CSS
+label { margin: 0 6px; }
+--- 확인
+const first = '조건: 품번 없음, 전체, NX4';
+await see(first);
+await fill('품번', '52910-P2000');
+await select('상태', '승인');
+await check('CN7');
+await see('조건: 52910-P2000, APPROVED, NX4 · CN7');
+await click('초기화');
+await see(first);
+await check('CN7');
+await click('초기화');
+await see(first);
+
+### 소문자로 쳐도 대문자로 받기 (커서가 안 튀게)
+> 값을 바꿔 다시 넣으면 커서가 맨 끝으로 갑니다. 바꾸기 전 커서 위치를 기억했다가 되돌립니다.
+> 바뀐 것이 없으면 건드리지 않아야 한글 조합이 끊기지 않습니다. CSS text-transform 은 보이는 모양만 바꾸고 값은 소문자로 남습니다.
+--- Vue UpperPartNo.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const partNo = ref('');
+
+function onInput(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const upper = input.value.toUpperCase();
+  if (upper !== input.value) {
+    const at = input.selectionStart;
+    input.value = upper;
+    input.setSelectionRange(at, at);
+  }
+  partNo.value = upper;
+}
+</script>
+
+<template>
+  <input :value="partNo" placeholder="품번" @input="onInput" />
+  <p>받은 값: {{ partNo || '없음' }}</p>
+</template>
+--- React UpperPartNo.tsx
+import { useState, type ChangeEvent } from 'react';
+
+export default function UpperPartNo() {
+  const [partNo, setPartNo] = useState('');
+
+  function onChange(e: ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const upper = input.value.toUpperCase();
+    if (upper !== input.value) {
+      const at = input.selectionStart;
+      input.value = upper;
+      input.setSelectionRange(at, at);
+    }
+    setPartNo(upper);
+  }
+
+  return (
+    <>
+      <input value={partNo} placeholder="품번" onChange={onChange} />
+      <p>받은 값: {partNo || '없음'}</p>
+    </>
+  );
+}
+--- 확인
+await type('품번', '52910-p2000');
+await see('받은 값: 52910-P2000');
+for (let i = 0; i < 4; i++) await key('ArrowLeft');
+await page.keyboard.type('nx');
+eq(await value('품번'), '52910-PNX2000');
+
+### 숫자만 받기 (전화번호 · 사번)
+> 0 으로 시작하는 값은 type="number" 로 받으면 앞의 0 이 사라집니다. 글자로 받고 숫자가 아닌 글자를 뺍니다.
+> 뺀 결과가 앞 값과 같아도 필드에 친 글자가 남지 않게, Vue 는 요소의 값도 같이 맞춥니다.
+> maxlength 는 붙여넣은 010-1234-5678 의 하이픈까지 세어 뒷자리를 잘라 버립니다. 숫자만 남긴 뒤 slice 로 자릅니다.
+--- Vue PhoneInput.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const MAX = 11;
+const phone = ref('');
+
+function onInput(e: Event) {
+  const input = e.target as HTMLInputElement;
+  phone.value = input.value.replace(/\D/g, '').slice(0, MAX);
+  input.value = phone.value;
+}
+</script>
+
+<template>
+  <label>연락처 <input :value="phone" inputmode="numeric" @input="onInput" /></label>
+  <p>{{ phone.length < 10 ? '숫자 10자리 이상 넣으세요.' : `저장할 값: ${phone}` }}</p>
+</template>
+--- React PhoneInput.tsx
+import { useState } from 'react';
+
+const MAX = 11;
+
+export default function PhoneInput() {
+  const [phone, setPhone] = useState('');
+
+  return (
+    <>
+      <label>
+        연락처 <input value={phone} inputMode="numeric" onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, MAX))} />
+      </label>
+      <p>{phone.length < 10 ? '숫자 10자리 이상 넣으세요.' : `저장할 값: ${phone}`}</p>
+    </>
+  );
+}
+--- 확인
+await type('연락처', 'ab');
+eq(await value('연락처'), '');
+await see('숫자 10자리 이상 넣으세요.');
+await type('연락처', '010x0000y1234');
+await see('저장할 값: 01000001234');
+eq(await value('연락처'), '01000001234');
+await fill('연락처', '010-0000-5678');
+await see('저장할 값: 01000005678');
+await type('연락처', '9');
+eq(await value('연락처'), '01000005678');
+
+### 상태 없이 제출할 때 한 번에 읽기 (비제어 입력 · FormData)
+> 입력마다 상태를 두지 않고 제출할 때 폼에서 읽습니다. 필드가 많고 입력 중에 할 일이 없을 때 편합니다. name 이 없는 입력은 빠집니다.
+> 값은 모두 문자열이고 체크 안 한 체크박스는 아예 안 들어옵니다. 여러 개 고른 값은 getAll 로 읽습니다.
+--- Vue QuickOrder.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const result = ref('');
+
+function submit(e: Event) {
+  const data = new FormData(e.target as HTMLFormElement);
+  const partNo = String(data.get('partNo')).trim();
+  const qty = Number(data.get('qty'));
+  const urgent = data.has('urgent');
+  result.value = `${partNo} ${qty}개, ${urgent ? '긴급' : '일반'}, 차종 ${data.getAll('carType').join(' · ') || '없음'}`;
+}
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <input name="partNo" placeholder="품번" value="52910-P2000" pattern=".*\S.*" required />
+    <input name="qty" type="number" min="1" placeholder="수량" value="10" required />
+    <p>
+      <label><input name="carType" type="checkbox" value="NX4" /> NX4</label>
+      <label><input name="carType" type="checkbox" value="CN7" /> CN7</label>
+      <label><input name="urgent" type="checkbox" /> 긴급</label>
+      <button>발주</button>
+    </p>
+  </form>
+  <p>{{ result || '발주 전입니다.' }}</p>
+</template>
+--- React QuickOrder.tsx
+import { useState, type SyntheticEvent } from 'react';
+
+export default function QuickOrder() {
+  const [result, setResult] = useState('');
+
+  function submit(e: SyntheticEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const partNo = String(data.get('partNo')).trim();
+    const qty = Number(data.get('qty'));
+    const urgent = data.has('urgent');
+    setResult(`${partNo} ${qty}개, ${urgent ? '긴급' : '일반'}, 차종 ${data.getAll('carType').join(' · ') || '없음'}`);
+  }
+
+  return (
+    <>
+      <form onSubmit={submit}>
+        <input name="partNo" placeholder="품번" defaultValue="52910-P2000" pattern=".*\S.*" required />
+        <input name="qty" type="number" min="1" placeholder="수량" defaultValue="10" required />
+        <p>
+          <label><input name="carType" type="checkbox" value="NX4" /> NX4</label>
+          <label><input name="carType" type="checkbox" value="CN7" /> CN7</label>
+          <label><input name="urgent" type="checkbox" /> 긴급</label>
+          <button>발주</button>
+        </p>
+      </form>
+      <p>{result || '발주 전입니다.'}</p>
+    </>
+  );
+}
+--- CSS
+label { margin-right: 12px; }
+--- 확인
+await fill('수량', '');
+await click('발주');
+await see('발주 전입니다.');
+await fill('수량', '25');
+await fill('품번', '  ');
+await click('발주');
+await see('발주 전입니다.');
+await fill('품번', '52910-P2000');
+await click('발주');
+await see('52910-P2000 25개, 일반, 차종 없음');
+await check('NX4');
+await check('CN7');
+await check('긴급');
+await click('발주');
+await see('52910-P2000 25개, 긴급, 차종 NX4 · CN7');
+
+## 이벤트
+### 버튼을 누르면 함수 부르기 (@click · onClick)
+> 괄호 없이 함수 이름만 줍니다. React 에서 onClick={add()} 로 쓰면 렌더링하는 순간 바로 불립니다.
+> form 안의 버튼은 기본이 제출입니다. 제출이 아닌 버튼에는 type="button" 을 줍니다.
+--- Vue AddButton.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const qty = ref(0);
+
+function add() {
+  qty.value += 10;
+}
+</script>
+
+<template>
+  <p>입고 수량 {{ qty }}개</p>
+  <button type="button" @click="add">10개 입고</button>
+  <button type="button" @click="qty = 0">비우기</button>
+</template>
+--- React AddButton.tsx
+import { useState } from 'react';
+
+export default function AddButton() {
+  const [qty, setQty] = useState(0);
+
+  function add() {
+    setQty(qty + 10);
+  }
+
+  return (
+    <>
+      <p>입고 수량 {qty}개</p>
+      <button type="button" onClick={add}>10개 입고</button>
+      <button type="button" onClick={() => setQty(0)}>비우기</button>
+    </>
+  );
+}
+--- 확인
+await see('입고 수량 0개');
+await click('10개 입고');
+await click('10개 입고');
+await see('입고 수량 20개');
+await click('비우기');
+await see('입고 수량 0개');
+await click('10개 입고');
+
+### 누른 줄의 값을 함수에 넘기기 (파라미터)
+> Vue 는 @click="open(row)" 로 쓰면 누를 때 불립니다. React 는 () => open(row) 처럼 함수로 감싸야 누를 때 불립니다.
+--- Vue IssueOpen.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+interface Issue { issueNo: string; title: string; }
+
+const rows: Issue[] = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+const message = ref('이슈를 고르세요.');
+
+function open(row: Issue, mode: 'view' | 'edit') {
+  message.value = `${row.issueNo} ${row.title} ${mode === 'edit' ? '수정' : '보기'}`;
+}
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.issueNo">
+    {{ row.issueNo }}
+    <button :aria-label="`${row.issueNo} 보기`" @click="open(row, 'view')">보기</button>
+    <button :aria-label="`${row.issueNo} 수정`" @click="open(row, 'edit')">수정</button>
+  </p>
+  <p>{{ message }}</p>
+</template>
+--- React IssueOpen.tsx
+import { useState } from 'react';
+
+interface Issue { issueNo: string; title: string; }
+
+const rows: Issue[] = [{ issueNo: 'IS-2026-0142', title: '홀 위치 불일치' }, { issueNo: 'IS-2026-0143', title: '도장 두께 미달' }];
+
+export default function IssueOpen() {
+  const [message, setMessage] = useState('이슈를 고르세요.');
+
+  function open(row: Issue, mode: 'view' | 'edit') {
+    setMessage(`${row.issueNo} ${row.title} ${mode === 'edit' ? '수정' : '보기'}`);
+  }
+
+  return (
+    <>
+      {rows.map(row => (
+        <p key={row.issueNo}>
+          {row.issueNo}{' '}
+          <button aria-label={`${row.issueNo} 보기`} onClick={() => open(row, 'view')}>보기</button>
+          <button aria-label={`${row.issueNo} 수정`} onClick={() => open(row, 'edit')}>수정</button>
+        </p>
+      ))}
+      <p>{message}</p>
+    </>
+  );
+}
+--- 확인
+await see('이슈를 고르세요.');
+await click('IS-2026-0142 보기');
+await see('IS-2026-0142 홀 위치 불일치 보기');
+await click('IS-2026-0143 수정');
+await see('IS-2026-0143 도장 두께 미달 수정');
+
+### 파라미터와 이벤트 객체를 같이 받기 ($event)
+> 누를 때 Ctrl · Shift 를 눌렀는지, 마우스 위치가 어디인지는 이벤트 객체에 있습니다. Vue 템플릿에서는 $event 라는 이름으로 넘깁니다.
+> 여기서는 그냥 누르면 하나만, Ctrl(맥은 ⌘)을 누르고 누르면 여러 줄을 고릅니다.
+--- Vue RowPicker.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const partNos = ['52910-P2000', '86511-N9000', '92101-R5000'];
+const selected = ref<string[]>([]);
+
+function pick(partNo: string, e: MouseEvent) {
+  const on = selected.value.includes(partNo);
+  if (!(e.ctrlKey || e.metaKey)) selected.value = [partNo];
+  else selected.value = on ? selected.value.filter(v => v !== partNo) : [...selected.value, partNo];
+}
+</script>
+
+<template>
+  <ul>
+    <li v-for="p in partNos" :key="p" :class="{ on: selected.includes(p) }" @click="pick(p, $event)">{{ p }}</li>
+  </ul>
+  <p>{{ selected.length }}건 선택</p>
+</template>
+--- React RowPicker.tsx
+import { useState, type MouseEvent } from 'react';
+
+const partNos = ['52910-P2000', '86511-N9000', '92101-R5000'];
+
+export default function RowPicker() {
+  const [selected, setSelected] = useState<string[]>([]);
+
+  function pick(partNo: string, e: MouseEvent) {
+    const on = selected.includes(partNo);
+    if (!(e.ctrlKey || e.metaKey)) setSelected([partNo]);
+    else setSelected(on ? selected.filter(v => v !== partNo) : [...selected, partNo]);
+  }
+
+  return (
+    <>
+      <ul>
+        {partNos.map(p => <li key={p} className={selected.includes(p) ? 'on' : ''} onClick={e => pick(p, e)}>{p}</li>)}
+      </ul>
+      <p>{selected.length}건 선택</p>
+    </>
+  );
+}
+--- CSS
+li { padding: 2px 8px; cursor: pointer; user-select: none; }
+.on { background: #dbeafe; }
+--- 확인
+const row = n => page.locator('li').nth(n);
+await row(0).click();
+await row(1).click();
+await see('1건 선택');
+await row(2).click({ modifiers: ['Control'] });
+await see('2건 선택');
+await row(2).click({ modifiers: ['Control'] });
+await see('1건 선택');
+await row(0).click({ modifiers: ['Control'] });
+eq(await texts('.on'), ['52910-P2000', '86511-N9000']);
+
+### 링크의 화면 이동 막기 (.prevent · preventDefault)
+> 브라우저가 원래 하는 일(링크 이동 · 폼 제출 · 오른쪽 메뉴)을 막고 내 함수만 부릅니다. 조건에 따라 막으려면 함수 안에서 e.preventDefault() 를 부릅니다.
+--- Vue GuardedLink.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const locked = ref(true);
+const message = ref('');
+
+function openDrawing(e: MouseEvent) {
+  if (!locked.value) return;
+  e.preventDefault();
+  message.value = '승인 전 도면은 내려받을 수 없습니다.';
+}
+</script>
+
+<template>
+  <p><a href="#help" @click.prevent="message = '도움말: 승인된 도면만 배포됩니다.'">도움말</a></p>
+  <p><a href="#drawing" @click="openDrawing">52910-P2000_REV.C.pdf</a></p>
+  <button @click="locked = false">승인 처리</button>
+  <p>{{ message }}</p>
+</template>
+--- React GuardedLink.tsx
+import { useState, type MouseEvent } from 'react';
+
+export default function GuardedLink() {
+  const [locked, setLocked] = useState(true);
+  const [message, setMessage] = useState('');
+
+  function openDrawing(e: MouseEvent) {
+    if (!locked) return;
+    e.preventDefault();
+    setMessage('승인 전 도면은 내려받을 수 없습니다.');
+  }
+
+  return (
+    <>
+      <p><a href="#help" onClick={e => { e.preventDefault(); setMessage('도움말: 승인된 도면만 배포됩니다.'); }}>도움말</a></p>
+      <p><a href="#drawing" onClick={openDrawing}>52910-P2000_REV.C.pdf</a></p>
+      <button onClick={() => setLocked(false)}>승인 처리</button>
+      <p>{message}</p>
+    </>
+  );
+}
+--- 확인
+await click('도움말');
+await see('승인된 도면만 배포됩니다.');
+await click('52910-P2000_REV.C.pdf');
+await see('승인 전 도면은 내려받을 수 없습니다.');
+eq(new URL(page.url()).hash, '');
+await click('승인 처리');
+await click('52910-P2000_REV.C.pdf');
+eq(new URL(page.url()).hash, '#drawing');
+
+### 줄 안의 버튼을 눌렀을 때 줄 클릭은 안 되게 (.stop)
+> 클릭은 안쪽 요소에서 바깥으로 올라갑니다. 줄을 누르면 상세가 열리고 줄 안의 삭제 버튼은 삭제만 해야 할 때 버튼에서 멈춥니다.
+--- Vue RowWithButton.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const partNos = ref(['52910-P2000', '86511-N9000']);
+const opened = ref('');
+
+function remove(partNo: string) {
+  partNos.value = partNos.value.filter(p => p !== partNo);
+  if (opened.value === partNo) opened.value = '';
+}
+</script>
+
+<template>
+  <ul>
+    <li v-for="p in partNos" :key="p" @click="opened = p">
+      {{ p }} <button :aria-label="`${p} 삭제`" @click.stop="remove(p)">삭제</button>
+    </li>
+  </ul>
+  <p>열린 부품: {{ opened || '없음' }}</p>
+</template>
+--- React RowWithButton.tsx
+import { useState } from 'react';
+
+export default function RowWithButton() {
+  const [partNos, setPartNos] = useState(['52910-P2000', '86511-N9000']);
+  const [opened, setOpened] = useState('');
+
+  function remove(partNo: string) {
+    setPartNos(partNos.filter(p => p !== partNo));
+    if (opened === partNo) setOpened('');
+  }
+
+  return (
+    <>
+      <ul>
+        {partNos.map(p => (
+          <li key={p} onClick={() => setOpened(p)}>
+            {p} <button aria-label={`${p} 삭제`} onClick={e => { e.stopPropagation(); remove(p); }}>삭제</button>
+          </li>
+        ))}
+      </ul>
+      <p>열린 부품: {opened || '없음'}</p>
+    </>
+  );
+}
+--- CSS
+li { margin: 4px 0; cursor: pointer; }
+--- 확인
+await page.locator('li').first().click({ position: { x: 20, y: 10 } });
+await see('열린 부품: 52910-P2000');
+await click('86511-N9000 삭제');
+eq(await count('li'), 1);
+await see('열린 부품: 52910-P2000');
+await shot();
+await click('52910-P2000 삭제');
+await see('열린 부품: 없음');
+
+### 처음 한 번만 받기 (.once)
+> 두 번째부터는 불리지 않습니다. 화면을 새로 열면 다시 한 번 받습니다. 저장처럼 실패하면 다시 눌러야 하는 버튼에는 쓰지 않습니다.
+> React 에는 없어서 useRef 로 받았는지 기억합니다. 상태로 두면 렌더링 전에 연달아 누른 것을 못 거릅니다.
+--- Vue ReadMark.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const logs = ref<string[]>([]);
+
+function markRead() {
+  logs.value.push('읽음 처리: IS-2026-0142');
+}
+</script>
+
+<template>
+  <details @click.once="markRead">
+    <summary>IS-2026-0142 홀 위치 불일치</summary>
+    <p>도면과 실물의 홀 위치가 2mm 다릅니다.</p>
+  </details>
+  <p>기록 {{ logs.length }}건 {{ logs.join(', ') }}</p>
+</template>
+--- React ReadMark.tsx
+import { useRef, useState } from 'react';
+
+export default function ReadMark() {
+  const [logs, setLogs] = useState<string[]>([]);
+  const marked = useRef(false);
+
+  function markRead() {
+    if (marked.current) return;
+    marked.current = true;
+    setLogs(prev => [...prev, '읽음 처리: IS-2026-0142']);
+  }
+
+  return (
+    <>
+      <details onClick={markRead}>
+        <summary>IS-2026-0142 홀 위치 불일치</summary>
+        <p>도면과 실물의 홀 위치가 2mm 다릅니다.</p>
+      </details>
+      <p>기록 {logs.length}건 {logs.join(', ')}</p>
+    </>
+  );
+}
+--- 확인
+await see('기록 0건');
+for (let i = 0; i < 3; i++) await clickOn('summary');
+await see('기록 1건 읽음 처리: IS-2026-0142');
+
+### 팝업 바깥을 누르면 닫기 (.self)
+> .self 는 자기 자신을 눌렀을 때만 부르고 안쪽을 누른 것은 무시합니다. React 는 e.target 과 e.currentTarget 을 견줍니다.
+> click 대신 mousedown 을 씁니다. click 은 팝업 안에서 글자를 끌어 고르다 바깥에서 손을 떼도 바깥 클릭이 되어 닫힙니다.
+--- Vue OutsideClose.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const open = ref(false);
+</script>
+
+<template>
+  <div>
+    <button @click="open = true">부품 상세</button>
+    <div v-if="open" class="back" @mousedown.self="open = false">
+      <div class="popup" role="dialog" aria-label="부품 상세">
+        <h3>52910-P2000</h3>
+        <p>프런트 범퍼 브래킷</p>
+        <button @click="open = false">닫기</button>
+      </div>
+    </div>
+  </div>
+</template>
+--- React OutsideClose.tsx
+import { useState } from 'react';
+
+export default function OutsideClose() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div>
+      <button onClick={() => setOpen(true)}>부품 상세</button>
+      {open && (
+        <div className="back" onMouseDown={e => { if (e.target === e.currentTarget) setOpen(false); }}>
+          <div className="popup" role="dialog" aria-label="부품 상세">
+            <h3>52910-P2000</h3>
+            <p>프런트 범퍼 브래킷</p>
+            <button onClick={() => setOpen(false)}>닫기</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+--- CSS
+.back { position: fixed; inset: 0; background: rgb(15 23 42 / 40%); }
+.popup { width: 280px; margin: 60px auto 0; padding: 16px; border-radius: 6px; background: #fff; }
+--- 확인
+await click('부품 상세');
+await clickText('프런트 범퍼 브래킷');
+await see('프런트 범퍼 브래킷');
+await shot();
+await page.mouse.click(10, 300);
+await gone('프런트 범퍼 브래킷');
+await click('부품 상세');
+await click('닫기');
+await gone('프런트 범퍼 브래킷');
+
+### 안쪽 요소보다 먼저 받아 막기 (.capture)
+> 바깥에서 안쪽으로 내려가는 단계에 받아, 안쪽 버튼들의 클릭을 한곳에서 막습니다. 버튼마다 조건을 달지 않아도 됩니다.
+> stopPropagation 만으로는 제출 버튼 · 링크 · 체크박스의 원래 동작이 남아 preventDefault 도 부릅니다. 글자 입력까지 막으려면 fieldset 의 disabled 를 씁니다.
+--- Vue ReadOnlyArea.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const readOnly = ref(true);
+const message = ref('');
+
+function guard(e: MouseEvent) {
+  if (!readOnly.value) return;
+  e.stopPropagation();
+  e.preventDefault();
+  message.value = '조회 권한만 있어 바꿀 수 없습니다.';
+}
+</script>
+
+<template>
+  <label><input v-model="readOnly" type="checkbox" /> 조회 권한만</label>
+  <div @click.capture="guard">
+    <button @click="message = '저장했습니다.'">저장</button>
+    <button @click="message = '삭제했습니다.'">삭제</button>
+  </div>
+  <p>{{ message }}</p>
+</template>
+--- React ReadOnlyArea.tsx
+import { useState, type MouseEvent } from 'react';
+
+export default function ReadOnlyArea() {
+  const [readOnly, setReadOnly] = useState(true);
+  const [message, setMessage] = useState('');
+
+  function guard(e: MouseEvent) {
+    if (!readOnly) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setMessage('조회 권한만 있어 바꿀 수 없습니다.');
+  }
+
+  return (
+    <>
+      <label><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> 조회 권한만</label>
+      <div onClickCapture={guard}>
+        <button onClick={() => setMessage('저장했습니다.')}>저장</button>
+        <button onClick={() => setMessage('삭제했습니다.')}>삭제</button>
+      </div>
+      <p>{message}</p>
+    </>
+  );
+}
+--- 확인
+await check('조회 권한만', false);
+await click('저장');
+await see('저장했습니다.');
+await check('조회 권한만');
+await click('삭제');
+await see('조회 권한만 있어 바꿀 수 없습니다.');
+ok(await button('삭제').evaluate(x => !x.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))), '원래 동작이 안 막힘');
+
+### Enter 로 조회하기 (@keydown.enter · 한글 조합 중 거르기)
+> 한글을 조합하는 중에 친 Enter 는 글자를 완성하는 Enter 라 isComposing 으로 거릅니다. 안 거르면 두 번 조회되거나 마지막 글자가 빠집니다.
+> keyup 에서는 조합이 이미 끝나 isComposing 이 false 라 못 거릅니다. @keyup.enter 가 아니라 @keydown.enter 로 받습니다.
+--- Vue EnterSearch.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const keyword = ref('');
+const searched = ref<string[]>([]);
+
+function search() {
+  searched.value.push(keyword.value || '전체');
+}
+
+function onEnter(e: KeyboardEvent) {
+  if (!e.isComposing) search();
+}
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="업체명" @keydown.enter="onEnter" />
+  <button @click="search">조회</button>
+  <p>조회 {{ searched.length }}번: {{ searched.join(', ') }}</p>
+</template>
+--- React EnterSearch.tsx
+import { useState, type KeyboardEvent } from 'react';
+
+export default function EnterSearch() {
+  const [keyword, setKeyword] = useState('');
+  const [searched, setSearched] = useState<string[]>([]);
+
+  function search() {
+    setSearched([...searched, keyword || '전체']);
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) search();
+  }
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} onKeyDown={onKeyDown} placeholder="업체명" />
+      <button onClick={search}>조회</button>
+      <p>조회 {searched.length}번: {searched.join(', ')}</p>
+    </>
+  );
+}
+--- 확인
+await field('업체명').focus();
+await key('Enter');
+await see('조회 1번: 전체');
+await field('업체명').evaluate(x => x.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })));
+await see('조회 1번: 전체');
+await fill('업체명', '가온정밀');
+await key('Enter');
+await see('조회 2번: 전체, 가온정밀');
+await click('조회');
+await see('조회 3번');
+
+### Ctrl+S 로 저장하기 (조합키 .ctrl.s)
+> 영역 안에 포커스가 있을 때만 받습니다. prevent 를 빼면 브라우저의 「페이지 저장」 창이 뜹니다.
+> Caps Lock 이 켜져 있으면 key 가 'S' 로 옵니다. Vue 는 알아서 맞추고 React 는 소문자로 바꿔 견줍니다.
+--- Vue MemoEditor.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const memo = ref('');
+const saved = ref('');
+</script>
+
+<template>
+  <div @keydown.ctrl.s.prevent="saved = memo">
+    <label for="memo">작업 메모</label>
+    <textarea id="memo" v-model="memo" rows="3" />
+  </div>
+  <p>{{ memo === saved ? '저장됨' : '저장 안 함 (Ctrl+S)' }}</p>
+</template>
+--- React MemoEditor.tsx
+import { useState, type KeyboardEvent } from 'react';
+
+export default function MemoEditor() {
+  const [memo, setMemo] = useState('');
+  const [saved, setSaved] = useState('');
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (!e.ctrlKey || e.key.toLowerCase() !== 's') return;
+    e.preventDefault();
+    setSaved(memo);
+  }
+
+  return (
+    <>
+      <div onKeyDown={onKeyDown}>
+        <label htmlFor="memo">작업 메모</label>
+        <textarea id="memo" value={memo} onChange={e => setMemo(e.target.value)} rows={3} />
+      </div>
+      <p>{memo === saved ? '저장됨' : '저장 안 함 (Ctrl+S)'}</p>
+    </>
+  );
+}
+--- CSS
+textarea { display: block; width: 100%; }
+--- 확인
+await fill('작업 메모', '금형 3호기 온도 확인');
+await see('저장 안 함 (Ctrl+S)');
+await key('Control+s');
+await see('저장됨');
+await type('작업 메모', '!');
+await see('저장 안 함 (Ctrl+S)');
+await key('s');
+await see('저장 안 함 (Ctrl+S)');
+await fill('작업 메모', '금형 3호기 온도 확인 완료');
+await key('Control+S');
+await see('저장됨');
+
+### 두 번 눌러 상세 열기 (더블클릭)
+> 더블클릭하면 click 도 두 번 옵니다. 한 번 누르면 선택, 두 번 누르면 열기처럼 겹쳐도 되는 일로 나눕니다.
+> React 는 이름이 onDoubleClick 입니다. 글자가 파랗게 골라지지 않게 user-select: none 을 줍니다.
+--- Vue DoubleClickRow.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const rows = [{ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' }, { partNo: '86511-N9000', partName: '프런트 범퍼 커버' }];
+const selected = ref('');
+const opened = ref('');
+</script>
+
+<template>
+  <ul>
+    <li
+      v-for="row in rows"
+      :key="row.partNo"
+      :class="{ on: row.partNo === selected }"
+      @click="selected = row.partNo"
+      @dblclick="opened = row.partName"
+    >{{ row.partNo }}</li>
+  </ul>
+  <p>상세: {{ opened || '줄을 두 번 누르세요.' }}</p>
+</template>
+--- React DoubleClickRow.tsx
+import { useState } from 'react';
+
+const rows = [{ partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' }, { partNo: '86511-N9000', partName: '프런트 범퍼 커버' }];
+
+export default function DoubleClickRow() {
+  const [selected, setSelected] = useState('');
+  const [opened, setOpened] = useState('');
+
+  return (
+    <>
+      <ul>
+        {rows.map(row => (
+          <li
+            key={row.partNo}
+            className={row.partNo === selected ? 'on' : ''}
+            onClick={() => setSelected(row.partNo)}
+            onDoubleClick={() => setOpened(row.partName)}
+          >{row.partNo}</li>
+        ))}
+      </ul>
+      <p>상세: {opened || '줄을 두 번 누르세요.'}</p>
+    </>
+  );
+}
+--- CSS
+li { padding: 2px 8px; cursor: pointer; user-select: none; }
+.on { background: #dbeafe; }
+--- 확인
+await clickText('86511-N9000');
+eq(await texts('.on'), ['86511-N9000']);
+await see('줄을 두 번 누르세요.');
+await page.locator('li').first().dblclick();
+await see('상세: 프런트 범퍼 브래킷');
+eq(await texts('.on'), ['52910-P2000']);
+
+### 마우스 오른쪽 메뉴 띄우기 (contextmenu)
+> 브라우저 메뉴를 막고 누른 자리에 메뉴를 띄웁니다. clientX · clientY 는 화면 기준 좌표라 position: fixed 와 맞습니다.
+> 메뉴 뒤에 투명한 판을 깔아 바깥을 누르면 닫습니다. 창 끝에서는 메뉴가 잘리지 않게 위치를 당깁니다. 메뉴가 늘면 MENU_HEIGHT 도 키웁니다.
+--- Vue RowMenu.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const MENU_WIDTH = 140;
+const MENU_HEIGHT = 72;
+const partNos = ['52910-P2000', '86511-N9000'];
+const menu = ref<{ partNo: string; x: number; y: number } | null>(null);
+const message = ref('줄에서 마우스 오른쪽 버튼을 누르세요.');
+
+function openMenu(partNo: string, e: MouseEvent) {
+  menu.value = {
+    partNo,
+    x: Math.min(e.clientX, window.innerWidth - MENU_WIDTH),
+    y: Math.min(e.clientY, window.innerHeight - MENU_HEIGHT),
+  };
+}
+
+function run(name: string) {
+  if (menu.value) message.value = `${menu.value.partNo} ${name}`;
+  menu.value = null;
+}
+</script>
+
+<template>
+  <div>
+    <table>
+      <tbody>
+        <tr v-for="p in partNos" :key="p" @contextmenu.prevent="openMenu(p, $event)"><td>{{ p }}</td></tr>
+      </tbody>
+    </table>
+    <p>{{ message }}</p>
+    <template v-if="menu">
+      <div class="back" @click="menu = null" @contextmenu.prevent="menu = null" />
+      <div class="menu" :style="{ left: `${menu.x}px`, top: `${menu.y}px`, width: `${MENU_WIDTH}px` }">
+        <button @click="run('복사')">복사</button>
+        <button @click="run('이력 보기')">이력 보기</button>
+      </div>
+    </template>
+  </div>
+</template>
+--- React RowMenu.tsx
+import { useState, type MouseEvent } from 'react';
+
+const MENU_WIDTH = 140;
+const MENU_HEIGHT = 72;
+const partNos = ['52910-P2000', '86511-N9000'];
+
+export default function RowMenu() {
+  const [menu, setMenu] = useState<{ partNo: string; x: number; y: number } | null>(null);
+  const [message, setMessage] = useState('줄에서 마우스 오른쪽 버튼을 누르세요.');
+
+  function openMenu(partNo: string, e: MouseEvent) {
+    e.preventDefault();
+    setMenu({
+      partNo,
+      x: Math.min(e.clientX, window.innerWidth - MENU_WIDTH),
+      y: Math.min(e.clientY, window.innerHeight - MENU_HEIGHT),
+    });
+  }
+
+  function run(name: string) {
+    if (menu) setMessage(`${menu.partNo} ${name}`);
+    setMenu(null);
+  }
+
+  return (
+    <div>
+      <table>
+        <tbody>
+          {partNos.map(p => <tr key={p} onContextMenu={e => openMenu(p, e)}><td>{p}</td></tr>)}
+        </tbody>
+      </table>
+      <p>{message}</p>
+      {menu && (
+        <>
+          <div className="back" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null); }} />
+          <div className="menu" style={{ left: `${menu.x}px`, top: `${menu.y}px`, width: `${MENU_WIDTH}px` }}>
+            <button onClick={() => run('복사')}>복사</button>
+            <button onClick={() => run('이력 보기')}>이력 보기</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+--- CSS
+.back { position: fixed; inset: 0; }
+.menu { position: fixed; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; box-shadow: 0 4px 12px rgb(15 23 42 / 15%); }
+.menu button { display: block; width: 100%; margin: 0; border: 0; background: none; text-align: left; }
+--- 확인
+await page.getByText('86511-N9000').click({ button: 'right', position: { x: 60, y: 10 } });
+await see('이력 보기');
+await shot();
+await page.mouse.click(400, 300);
+await gone('이력 보기');
+await page.getByText('86511-N9000').click({ button: 'right' });
+await click('이력 보기');
+await see('86511-N9000 이력 보기');
+eq(await count('.menu'), 0);
+await page.locator('tr').first().evaluate(x => x.dispatchEvent(new MouseEvent('contextmenu', {
+  bubbles: true, cancelable: true, clientX: window.innerWidth - 2, clientY: window.innerHeight - 2,
+})));
+await see('이력 보기');
+ok(await page.locator('.menu').evaluate(x => {
+  const box = x.getBoundingClientRect();
+  return box.right <= window.innerWidth && box.bottom <= window.innerHeight;
+}), '창 끝에서 메뉴가 잘림');
+await click('복사');
+await see('52910-P2000 복사');
+
+### 여러 이벤트를 객체로 한꺼번에 걸기 (v-on="객체" · props 펼치기)
+> 같은 이벤트 묶음을 여러 요소에 걸 때 객체 하나로 만들어 v-on 에 넘깁니다. 키는 @ 를 뺀 이벤트 이름이고 .prevent 같은 모디파이어는 못 붙입니다.
+> 이벤트를 하나만 걸 때 쓰는 @click 은 v-on:click 을 줄인 표기입니다. React 는 onFocus · onBlur 를 담은 객체를 {...} 로 펼칩니다.
+--- Vue FieldGuide.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const EMPTY = '입력 필드에 마우스를 올리거나 포커스를 두세요.';
+const guide = ref(EMPTY);
+
+function guideEvents(text: string) {
+  const show = () => { guide.value = text; };
+  const hide = () => { guide.value = EMPTY; };
+  return { focus: show, blur: hide, mouseenter: show, mouseleave: hide };
+}
+
+const partNoEvents = guideEvents('품번은 52910-P2000 형식으로 입력합니다.');
+const qtyEvents = guideEvents('수량은 박스 단위로 입력합니다.');
+</script>
+
+<template>
+  <input v-on="partNoEvents" placeholder="품번" />
+  <input v-on="qtyEvents" placeholder="수량" />
+  <button v-on:click="guide = '저장했습니다.'">저장</button>
+  <p>{{ guide }}</p>
+</template>
+--- React FieldGuide.tsx
+import { useState } from 'react';
+
+const EMPTY = '입력 필드에 마우스를 올리거나 포커스를 두세요.';
+
+export default function FieldGuide() {
+  const [guide, setGuide] = useState(EMPTY);
+
+  function guideEvents(text: string) {
+    const show = () => setGuide(text);
+    const hide = () => setGuide(EMPTY);
+    return { onFocus: show, onBlur: hide, onMouseEnter: show, onMouseLeave: hide };
+  }
+
+  return (
+    <>
+      <input {...guideEvents('품번은 52910-P2000 형식으로 입력합니다.')} placeholder="품번" />
+      <input {...guideEvents('수량은 박스 단위로 입력합니다.')} placeholder="수량" />
+      <button onClick={() => setGuide('저장했습니다.')}>저장</button>
+      <p>{guide}</p>
+    </>
+  );
+}
+--- 확인
+await see('입력 필드에 마우스를 올리거나');
+await field('수량').hover();
+await see('박스 단위로');
+await click('저장');
+await see('저장했습니다.');
+await field('품번').focus();
+await see('52910-P2000 형식으로');
+
+### 조합키를 구별해 누르기 (.exact · .shift · shiftKey)
+> .exact 는 적은 조합키만 눌렀을 때 받습니다. @click.exact 는 조합키 없이 누를 때, @click.ctrl.exact 는 Ctrl 만 누를 때입니다.
+> .exact 가 없는 @click.ctrl 은 Ctrl 과 Shift 를 같이 눌러도 받습니다. 맥의 Command 는 .meta(metaKey)입니다.
+--- Vue PartPick.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const PARTS = ['52910-P2000', '86511-N9000', '64101-P2100', '86350-R0100'];
+const picked = ref<string[]>([]);
+const last = ref('');
+
+function pickOne(partNo: string) {
+  picked.value = [partNo];
+  last.value = partNo;
+}
+
+function toggle(partNo: string) {
+  picked.value = picked.value.includes(partNo) ? picked.value.filter(p => p !== partNo) : [...picked.value, partNo];
+  last.value = partNo;
+}
+
+function pickRange(partNo: string) {
+  const [from, to] = [Math.max(PARTS.indexOf(last.value), 0), PARTS.indexOf(partNo)].sort((a, b) => a - b);
+  picked.value = PARTS.slice(from, to! + 1);
+}
+</script>
+
+<template>
+  <button
+    v-for="partNo in PARTS"
+    :key="partNo"
+    :aria-pressed="picked.includes(partNo)"
+    @click.exact="pickOne(partNo)"
+    @click.ctrl.exact="toggle(partNo)"
+    @click.shift.exact="pickRange(partNo)"
+  >{{ partNo }}</button>
+  <p>고른 부품 {{ picked.length }}개: {{ picked.join(', ') || '없음' }}</p>
+</template>
+--- React PartPick.tsx
+import { useState, type MouseEvent } from 'react';
+
+const PARTS = ['52910-P2000', '86511-N9000', '64101-P2100', '86350-R0100'];
+
+export default function PartPick() {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [last, setLast] = useState('');
+
+  function pick(e: MouseEvent, partNo: string) {
+    if (e.altKey || e.metaKey || (e.ctrlKey && e.shiftKey)) return;
+    if (e.shiftKey) {
+      const [from, to] = [Math.max(PARTS.indexOf(last), 0), PARTS.indexOf(partNo)].sort((a, b) => a - b);
+      setPicked(PARTS.slice(from, to! + 1));
+      return;
+    }
+    setLast(partNo);
+    if (!e.ctrlKey) setPicked([partNo]);
+    else setPicked(picked.includes(partNo) ? picked.filter(p => p !== partNo) : [...picked, partNo]);
+  }
+
+  return (
+    <>
+      {PARTS.map(partNo => (
+        <button key={partNo} aria-pressed={picked.includes(partNo)} onClick={e => pick(e, partNo)}>{partNo}</button>
+      ))}
+      <p>고른 부품 {picked.length}개: {picked.join(', ') || '없음'}</p>
+    </>
+  );
+}
+--- CSS
+button[aria-pressed=true] { background: #dbeafe; border-color: #2563eb; }
+--- 확인
+await click('86511-N9000');
+await see('고른 부품 1개: 86511-N9000');
+await button('86350-R0100').click({ modifiers: ['Control'] });
+await see('고른 부품 2개: 86511-N9000, 86350-R0100');
+await button('86350-R0100').click({ modifiers: ['Control'] });
+await see('고른 부품 1개: 86511-N9000');
+await button('52910-P2000').click({ modifiers: ['Control', 'Shift'] });
+await see('고른 부품 1개: 86511-N9000');
+await click('52910-P2000');
+await button('64101-P2100').click({ modifiers: ['Shift'] });
+await see('고른 부품 3개: 52910-P2000, 86511-N9000, 64101-P2100');
+
+### 마우스 가운데 버튼으로 누르기 (.middle · onAuxClick)
+> 탭을 가운데 버튼(휠)으로 눌러 닫습니다. 가운데 버튼은 click 이 아니라 auxclick 이벤트로 옵니다. Vue 는 .middle 로 가운데 버튼만 받습니다.
+> 오른쪽 버튼도 auxclick 으로 오므로 React 에서는 e.button === 1 을 확인합니다.
+--- Vue OpenTabs.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const tabs = ref(['부품 관리', '이슈 목록', '결재함']);
+const current = ref('부품 관리');
+
+function close(tab: string) {
+  tabs.value = tabs.value.filter(t => t !== tab);
+  if (current.value === tab) current.value = tabs.value[0] ?? '';
+}
+</script>
+
+<template>
+  <button
+    v-for="tab in tabs"
+    :key="tab"
+    :aria-pressed="tab === current"
+    @click="current = tab"
+    @mousedown.middle.prevent
+    @auxclick.middle="close(tab)"
+  >{{ tab }}</button>
+  <p>{{ current ? `열린 화면: ${current}` : '열린 화면이 없습니다.' }}</p>
+</template>
+--- React OpenTabs.tsx
+import { useState } from 'react';
+
+const MIDDLE = 1;
+
+export default function OpenTabs() {
+  const [tabs, setTabs] = useState(['부품 관리', '이슈 목록', '결재함']);
+  const [current, setCurrent] = useState('부품 관리');
+
+  function close(tab: string) {
+    const rest = tabs.filter(t => t !== tab);
+    setTabs(rest);
+    if (current === tab) setCurrent(rest[0] ?? '');
+  }
+
+  return (
+    <>
+      {tabs.map(tab => (
+        <button
+          key={tab}
+          aria-pressed={tab === current}
+          onClick={() => setCurrent(tab)}
+          onMouseDown={e => { if (e.button === MIDDLE) e.preventDefault(); }}
+          onAuxClick={e => { if (e.button === MIDDLE) close(tab); }}
+        >{tab}</button>
+      ))}
+      <p>{current ? `열린 화면: ${current}` : '열린 화면이 없습니다.'}</p>
+    </>
+  );
+}
+--- CSS
+button[aria-pressed=true] { background: #dbeafe; border-color: #2563eb; }
+--- 확인
+await click('이슈 목록');
+await button('결재함').click({ button: 'right' });
+eq(await count('button'), 3, '오른쪽 버튼으로는 안 닫힘');
+await button('이슈 목록').click({ button: 'middle' });
+await see('열린 화면: 부품 관리');
+eq(await texts('button'), ['부품 관리', '결재함']);
+await shot();
+await button('부품 관리').click({ button: 'middle' });
+await button('결재함').click({ button: 'middle' });
+await see('열린 화면이 없습니다.');
+
+### 클릭 한 번에 함수 여러 개 부르기
+> 차례대로 불립니다. 앞 함수의 결과(성공 여부)에 따라 갈리면 나열하지 말고 함수 하나로 묶습니다.
+> async 함수를 나열하면 앞의 것이 끝나기를 기다리지 않습니다. 묶은 함수 안에서 await 합니다.
+--- Vue SaveAndClose.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const open = ref(true);
+const logs = ref<string[]>([]);
+
+function save() {
+  logs.value.push('저장');
+}
+
+function close() {
+  open.value = false;
+  logs.value.push('닫기');
+}
+</script>
+
+<template>
+  <fieldset v-if="open">
+    <legend>부품 수정</legend>
+    <button @click="save">저장</button>
+    <button @click="save(); close();">저장하고 닫기</button>
+  </fieldset>
+  <button v-else @click="open = true">다시 열기</button>
+  <p>실행 순서: {{ logs.join(' → ') || '없음' }}</p>
+</template>
+--- React SaveAndClose.tsx
+import { useState } from 'react';
+
+export default function SaveAndClose() {
+  const [open, setOpen] = useState(true);
+  const [logs, setLogs] = useState<string[]>([]);
+
+  function save() {
+    setLogs(prev => [...prev, '저장']);
+  }
+
+  function close() {
+    setOpen(false);
+    setLogs(prev => [...prev, '닫기']);
+  }
+
+  return (
+    <>
+      {open ? (
+        <fieldset>
+          <legend>부품 수정</legend>
+          <button onClick={save}>저장</button>
+          <button onClick={() => { save(); close(); }}>저장하고 닫기</button>
+        </fieldset>
+      ) : <button onClick={() => setOpen(true)}>다시 열기</button>}
+      <p>실행 순서: {logs.join(' → ') || '없음'}</p>
+    </>
+  );
+}
+--- 확인
+await click('저장하고 닫기');
+await see('실행 순서: 저장 → 닫기');
+await click('다시 열기');
+await click('저장');
+await see('실행 순서: 저장 → 닫기 → 저장');
+
+### 포커스가 들어오고 나갈 때 (focus · blur)
+> 들어오면 입력 방법을 보이고, 나갈 때 형식을 검사합니다. 입력하는 중에 에러를 띄우지 않아 덜 거슬립니다.
+> blur 는 필드를 건드리기만 하고 나가도 옵니다. 빈 값이면 에러를 띄우지 않고 제출할 때 필수 검사를 합니다.
+--- Vue PartNoCheck.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const PART_NO = /^\d{5}-[A-Z]\d{4}$/;
+const partNo = ref('');
+const focused = ref(false);
+const error = ref('');
+
+function onBlur() {
+  focused.value = false;
+  error.value = partNo.value && !PART_NO.test(partNo.value) ? '품번 형식이 아닙니다.' : '';
+}
+</script>
+
+<template>
+  <label>품번 <input v-model="partNo" @focus="focused = true" @blur="onBlur" /></label>
+  <p v-if="focused">숫자 5자리-영문 1자리+숫자 4자리 (52910-P2000)</p>
+  <p v-else-if="error" class="error">{{ error }}</p>
+</template>
+--- React PartNoCheck.tsx
+import { useState } from 'react';
+
+const PART_NO = /^\d{5}-[A-Z]\d{4}$/;
+
+export default function PartNoCheck() {
+  const [partNo, setPartNo] = useState('');
+  const [focused, setFocused] = useState(false);
+  const [error, setError] = useState('');
+
+  function onBlur() {
+    setFocused(false);
+    setError(partNo && !PART_NO.test(partNo) ? '품번 형식이 아닙니다.' : '');
+  }
+
+  return (
+    <>
+      <label>품번 <input value={partNo} onChange={e => setPartNo(e.target.value)} onFocus={() => setFocused(true)} onBlur={onBlur} /></label>
+      {focused ? <p>숫자 5자리-영문 1자리+숫자 4자리 (52910-P2000)</p> : error && <p className="error">{error}</p>}
+    </>
+  );
+}
+--- CSS
+.error { color: #dc2626; }
+--- 확인
+await field('품번').focus();
+await see('숫자 5자리');
+await field('품번').blur();
+await gone('숫자 5자리');
+eq(await count('.error'), 0);
+await fill('품번', '52910-P2000');
+await field('품번').blur();
+eq(await count('.error'), 0);
+await fill('품번', '52910P2000');
+await field('품번').blur();
+await see('품번 형식이 아닙니다.');
+
+### 폼 제출하기 (새로 고침 막고 저장)
+> 버튼의 click 이 아니라 form 의 submit 으로 받아야 Enter 제출과 required 검사가 같이 됩니다. prevent 를 빼면 화면이 새로 고침됩니다.
+> 저장하는 동안 버튼과 입력을 막아 두 번 저장되거나 값이 바뀌지 않게 하고, 실패하면 입력한 값을 남겨 둡니다. pattern 은 공백만 넣은 것을 막습니다.
+--- Vue OrderForm.vue
+<script setup lang="ts">
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const form = reactive({ partNo: '', qty: 10 });
+const saving = ref(false);
+const message = ref('');
+
+async function submit() {
+  saving.value = true;
+  message.value = '';
+  try {
+    await api.post('/order', form);
+    message.value = `${form.partNo} 발주했습니다.`;
+    form.partNo = '';
+  } catch {
+    message.value = '발주하지 못했습니다. 다시 시도하세요.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <input v-model.trim="form.partNo" placeholder="품번" pattern=".*\S.*" required :readonly="saving" />
+    <input v-model.number="form.qty" type="number" min="1" placeholder="수량" required :readonly="saving" />
+    <button :disabled="saving">{{ saving ? '저장 중' : '발주' }}</button>
+  </form>
+  <p>{{ message }}</p>
+</template>
+--- React OrderForm.tsx
+import { useState, type SyntheticEvent } from 'react';
+import api from '@/api';
+
+export default function OrderForm() {
+  const [partNo, setPartNo] = useState('');
+  const [qty, setQty] = useState('10');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function submit(e: SyntheticEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setMessage('');
+    try {
+      await api.post('/order', { partNo: partNo.trim(), qty: Number(qty) });
+      setMessage(`${partNo.trim()} 발주했습니다.`);
+      setPartNo('');
+    } catch {
+      setMessage('발주하지 못했습니다. 다시 시도하세요.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={submit}>
+        <input value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="품번" pattern=".*\S.*" required readOnly={saving} />
+        <input type="number" min="1" value={qty} onChange={e => setQty(e.target.value)} placeholder="수량" required readOnly={saving} />
+        <button disabled={saving}>{saving ? '저장 중' : '발주'}</button>
+      </form>
+      <p>{message}</p>
+    </>
+  );
+}
+--- CSS
+form { display: flex; }
+input { flex: 1; min-width: 0; }
+--- 서버
+return { 'POST /order': ({ count }) => count === 1 ? { $status: 500 } : { $delay: 300, body: { orderNo: 'PO-2026-0088' } } };
+--- 확인
+await click('발주');
+await fill('품번', '  ');
+await click('발주');
+eq(seen.requests.length, 0, '필수 값이 없는데 저장됨');
+await fill('품번', '52910-P2000');
+await key('Enter');
+await see('발주하지 못했습니다. 다시 시도하세요.');
+eq(await value('품번'), '52910-P2000');
+await click('발주');
+ok(await button('저장 중').isDisabled(), '저장 중에 또 눌림');
+ok(!(await field('품번').isEditable()), '저장 중에 품번이 바뀜');
+await see('52910-P2000 발주했습니다.');
+eq(seen.requests.length, 2);
+eq(seen.requests[1].body, { partNo: '52910-P2000', qty: 10 });
+eq(await value('품번'), '');
+
+### 스크롤할 때 받기 (.passive)
+> .passive 는 「이 함수는 preventDefault 를 안 부른다」 고 알려 브라우저가 기다리지 않고 바로 스크롤하게 합니다. wheel · touchmove 에서 효과가 나고, scroll 은 원래 막을 수 없는 이벤트라 붙여도 같습니다.
+> React 의 onWheel · onTouchMove 는 이미 passive 라 preventDefault 가 듣지 않습니다. 막아야 하면 addEventListener 에 { passive: false } 로 붙입니다.
+> 글이 짧아 스크롤이 안 생기면 이벤트도 오지 않습니다. 짧을 수 있는 글이면 readAll 의 첫 값을 true 로 둡니다.
+--- Vue TermsScroll.vue
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const CLAUSES = Array.from({ length: 12 }, (_, i) => `제${i + 1}조 납품 부품은 승인된 도면과 같아야 한다.`);
+const readAll = ref(false);
+
+function onScroll(e: Event) {
+  const box = e.target as HTMLElement;
+  if (box.scrollTop + box.clientHeight >= box.scrollHeight - 1) readAll.value = true;
+}
+</script>
+
+<template>
+  <div class="terms" tabindex="0" @scroll.passive="onScroll">
+    <p v-for="c in CLAUSES" :key="c">{{ c }}</p>
+  </div>
+  <button :disabled="!readAll">{{ readAll ? '동의' : '끝까지 읽으면 동의할 수 있습니다' }}</button>
+</template>
+--- React TermsScroll.tsx
+import { useState, type UIEvent } from 'react';
+
+const CLAUSES = Array.from({ length: 12 }, (_, i) => `제${i + 1}조 납품 부품은 승인된 도면과 같아야 한다.`);
+
+export default function TermsScroll() {
+  const [readAll, setReadAll] = useState(false);
+
+  function onScroll(e: UIEvent<HTMLDivElement>) {
+    const box = e.currentTarget;
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 1) setReadAll(true);
+  }
+
+  return (
+    <>
+      <div className="terms" tabIndex={0} onScroll={onScroll}>
+        {CLAUSES.map(c => <p key={c}>{c}</p>)}
+      </div>
+      <button disabled={!readAll}>{readAll ? '동의' : '끝까지 읽으면 동의할 수 있습니다'}</button>
+    </>
+  );
+}
+--- CSS
+.terms { height: 160px; padding: 0 12px 12px; border: 1px solid #cbd5e1; overflow-y: auto; }
+--- 확인
+await page.locator('.terms').evaluate(x => { x.scrollTop = 50; });
+await see('끝까지 읽으면 동의할 수 있습니다');
+await page.locator('.terms').evaluate(x => { x.scrollTop = x.scrollHeight; });
+await until(async () => button('동의').isEnabled(), '끝까지 내렸는데 안 열림');
+
+### 화면 어디서나 듣는 단축키 (window keydown)
+> 포커스와 관계없이 받으려면 window 에 붙이고, 화면을 떠날 때 반드시 뗍니다. 안 떼면 다른 화면에서도 불리고 들어올 때마다 하나씩 늘어납니다.
+> 글자 키는 입력 중일 때 거릅니다. 여기서는 F2 신규, Esc 닫기, / 검색 필드로 가기입니다. useTemplateRef 는 Vue 3.5 부터입니다.
+--- Vue PageShortcut.vue
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+
+const open = ref(false);
+const keywordInput = useTemplateRef('keywordInput');
+
+function onKeydown(e: KeyboardEvent) {
+  const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+  if (e.key === 'F2') open.value = true;
+  else if (e.key === 'Escape') open.value = false;
+  else if (e.key === '/' && !typing) keywordInput.value?.focus();
+  else return;
+  e.preventDefault();
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
+</script>
+
+<template>
+  <input ref="keywordInput" placeholder="품번 검색 ( / )" />
+  <fieldset v-if="open">
+    <legend>신규 부품</legend>
+    <input placeholder="품번" />
+  </fieldset>
+  <p v-else>F2 를 누르면 신규 등록이 열립니다.</p>
+</template>
+--- React PageShortcut.tsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function PageShortcut() {
+  const [open, setOpen] = useState(false);
+  const keywordInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+      if (e.key === 'F2') setOpen(true);
+      else if (e.key === 'Escape') setOpen(false);
+      else if (e.key === '/' && !typing) keywordInput.current?.focus();
+      else return;
+      e.preventDefault();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <>
+      <input ref={keywordInput} placeholder="품번 검색 ( / )" />
+      {open ? (
+        <fieldset>
+          <legend>신규 부품</legend>
+          <input placeholder="품번" />
+        </fieldset>
+      ) : <p>F2 를 누르면 신규 등록이 열립니다.</p>}
+    </>
+  );
+}
+--- 확인
+await key('/');
+await page.keyboard.type('5291/P');
+eq(await value('품번 검색 ( / )'), '5291/P');
+await key('F2');
+await see('신규 부품');
+await key('Escape');
+await gone('신규 부품');
+await key('F2');

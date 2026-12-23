@@ -1,0 +1,105 @@
+--- Vue RequiredFocus.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const form = reactive({ partNo: '', partName: '', carType: '' });
+const required = [
+  { key: 'partNo', label: '품번' },
+  { key: 'partName', label: '품명' },
+  { key: 'carType', label: '차종' },
+];
+const message = ref('');
+const saving = ref(false);
+
+async function save(e) {
+  const empty = required.find(f => !form[f.key].trim());
+  if (empty) {
+    message.value = `${empty.label} 필드를 입력하세요.`;
+    const input = e.target.elements.namedItem(empty.key);
+    input?.focus();
+    return;
+  }
+  saving.value = true;
+  try {
+    await api.post('/part', form);
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <form class="form" novalidate @submit.prevent="save">
+    <label for="partNo">품번 *</label>
+    <input id="partNo" v-model="form.partNo" name="partNo" />
+    <label for="partName">품명 *</label>
+    <input id="partName" v-model="form.partName" name="partName" />
+    <label for="carType">차종 *</label>
+    <select id="carType" v-model="form.carType" name="carType">
+      <option value="">선택하세요</option>
+      <option value="NX4">NX4</option>
+      <option value="CN7">CN7</option>
+    </select>
+    <div class="buttons"><button :disabled="saving">저장</button></div>
+  </form>
+  <p v-if="message" role="alert">{{ message }}</p>
+</template>
+
+--- React RequiredFocus.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const required = [
+  { key: 'partNo', label: '품번' },
+  { key: 'partName', label: '품명' },
+  { key: 'carType', label: '차종' },
+];
+
+export default function RequiredFocus() {
+  const [form, setForm] = useState({ partNo: '', partName: '', carType: '' });
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function save(e) {
+    e.preventDefault();
+    const empty = required.find(f => !form[f.key].trim());
+    if (empty) {
+      setMessage(`${empty.label} 필드를 입력하세요.`);
+      const input = e.currentTarget.elements.namedItem(empty.key);
+      input?.focus();
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.post('/part', form);
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <form className="form" noValidate onSubmit={save}>
+        <label htmlFor="partNo">품번 *</label>
+        <input id="partNo" name="partNo" value={form.partNo} onChange={e => setForm({ ...form, partNo: e.target.value })} />
+        <label htmlFor="partName">품명 *</label>
+        <input id="partName" name="partName" value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} />
+        <label htmlFor="carType">차종 *</label>
+        <select id="carType" name="carType" value={form.carType} onChange={e => setForm({ ...form, carType: e.target.value })}>
+          <option value="">선택하세요</option>
+          <option value="NX4">NX4</option>
+          <option value="CN7">CN7</option>
+        </select>
+        <div className="buttons"><button disabled={saving}>저장</button></div>
+      </form>
+      {message && <p role="alert">{message}</p>}
+    </>
+  );
+}

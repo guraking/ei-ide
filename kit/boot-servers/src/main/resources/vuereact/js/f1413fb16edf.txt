@@ -1,0 +1,34 @@
+--- Vue CarTypeChecks.vue
+<script setup>
+import { ref } from 'vue';
+
+const CAR_TYPES = ['NX4', 'CN7', 'DN8'];
+const selected = ref(['DN8']);
+</script>
+
+<template>
+  <label v-for="c in CAR_TYPES" :key="c"><input v-model="selected" type="checkbox" :value="c" /> {{ c }}</label>
+  <p>고른 차종: {{ CAR_TYPES.filter(c => selected.includes(c)).join(', ') || '없음' }}</p>
+</template>
+
+--- React CarTypeChecks.jsx
+import { useState } from 'react';
+
+const CAR_TYPES = ['NX4', 'CN7', 'DN8'];
+
+export default function CarTypeChecks() {
+  const [selected, setSelected] = useState(['DN8']);
+
+  function toggle(c) {
+    setSelected(selected.includes(c) ? selected.filter(v => v !== c) : [...selected, c]);
+  }
+
+  return (
+    <>
+      {CAR_TYPES.map(c => (
+        <label key={c}><input type="checkbox" checked={selected.includes(c)} onChange={() => toggle(c)} /> {c}</label>
+      ))}
+      <p>고른 차종: {CAR_TYPES.filter(c => selected.includes(c)).join(', ') || '없음'}</p>
+    </>
+  );
+}

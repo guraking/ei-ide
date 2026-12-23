@@ -1,0 +1,133 @@
+--- Vue App.vue
+<script setup>
+import { ref } from 'vue';
+import { useRouter } from 'vue-router';
+
+const router = useRouter();
+const moving = ref(false);
+const failedUrl = ref('');
+
+router.beforeEach(() => {
+  moving.value = true;
+  failedUrl.value = '';
+});
+router.afterEach(() => { moving.value = false; });
+router.onError((_error, to) => {
+  moving.value = false;
+  failedUrl.value = router.resolve(to.fullPath).href;
+});
+const reload = () => window.location.assign(failedUrl.value);
+</script>
+
+<template>
+  <nav>
+    <RouterLink to="/part">부품</RouterLink>
+    <RouterLink to="/stats">구매 통계</RouterLink>
+    <RouterLink to="/map">협력사 지도</RouterLink>
+    <span v-if="moving" role="status">화면을 여는 중…</span>
+  </nav>
+  <p v-if="failedUrl" role="alert">화면을 받지 못했습니다. <button @click="reload">새로 고침</button></p>
+  <RouterView v-else />
+</template>
+
+--- Vue PartList.vue
+<template>
+  <h2>부품 목록</h2>
+</template>
+
+--- Vue PartStats.vue
+<template>
+  <h2>구매 통계</h2>
+  <p>12월 발주 128건</p>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartList from './PartList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/part', component: PartList },
+    { path: '/stats', component: () => import('./PartStats.vue') },
+    // 받기에 실패한 경우를 보려고 일부러 실패시켰다
+    { path: '/map', component: () => Promise.reject(new Error('chunk')) },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { Link, Outlet, useNavigation } from 'react-router-dom';
+
+export default function App() {
+  const moving = useNavigation().state === 'loading';
+
+  return (
+    <>
+      <nav>
+        <Link to="/part">부품</Link>
+        <Link to="/stats">구매 통계</Link>
+        <Link to="/map">협력사 지도</Link>
+        {moving && <span role="status">화면을 여는 중…</span>}
+      </nav>
+      <Outlet />
+    </>
+  );
+}
+
+--- React LoadError.jsx
+export default function LoadError() {
+  return <p role="alert">화면을 받지 못했습니다. <button onClick={() => window.location.reload()}>새로 고침</button></p>;
+}
+
+--- React PartList.jsx
+export default function PartList() {
+  return <h2>부품 목록</h2>;
+}
+
+--- React PartStats.jsx
+export default function PartStats() {
+  return (
+    <>
+      <h2>구매 통계</h2>
+      <p>12월 발주 128건</p>
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import LoadError from './LoadError';
+import PartList from './PartList';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    HydrateFallback: () => null,
+    children: [
+      {
+        errorElement: <LoadError />,
+        children: [
+          { path: '/part', element: <PartList /> },
+          { path: '/stats', lazy: async () => ({ Component: (await import('./PartStats')).default }) },
+          // 받기에 실패한 경우를 보려고 일부러 실패시켰다
+          { path: '/map', lazy: () => Promise.reject(new Error('chunk')) },
+        ],
+      },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

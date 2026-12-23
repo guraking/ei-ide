@@ -1,0 +1,87 @@
+--- Vue IssueList.vue
+<script setup>
+import { ref } from 'vue';
+import { useUserStore } from './userStore';
+
+const user = useUserStore();
+const rows = ref([
+  { issueNo: 'IS-2026-0142', title: '브래킷 용접 불량', writerNo: 'E1001' },
+  { issueNo: 'IS-2026-0143', title: '커버 도장 얼룩', writerNo: 'E1002' },
+]);
+const canEdit = (row) => user.can('ISSUE_ADMIN') || (user.can('ISSUE_WRITE') && row.writerNo === user.empNo);
+</script>
+
+<template>
+  <button v-if="user.can('ISSUE_WRITE')">등록</button>
+  <button v-if="user.can('ISSUE_ADMIN')">일괄 마감</button>
+  <table>
+    <thead><tr><th>이슈번호</th><th>제목</th><th>작업</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.issueNo">
+        <td>{{ row.issueNo }}</td>
+        <td>{{ row.title }}</td>
+        <td><button v-if="canEdit(row)">수정</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>권한 바꿔 보기 <button @click="user.perms = []">조회만</button> <button @click="user.perms = ['ISSUE_WRITE', 'ISSUE_ADMIN']">관리자</button></p>
+</template>
+
+--- Vue userStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+export const useUserStore = defineStore('user', () => {
+  const empNo = ref('E1001');
+  const perms = ref(['ISSUE_WRITE']);
+  const can = (perm) => perms.value.includes(perm);
+
+  return { empNo, perms, can };
+});
+
+--- React IssueList.jsx
+import { useState } from 'react';
+import { useCan, useUserStore } from './userStore';
+
+export default function IssueList() {
+  const empNo = useUserStore(state => state.empNo);
+  const can = useCan();
+  const [rows] = useState([
+    { issueNo: 'IS-2026-0142', title: '브래킷 용접 불량', writerNo: 'E1001' },
+    { issueNo: 'IS-2026-0143', title: '커버 도장 얼룩', writerNo: 'E1002' },
+  ]);
+  const canEdit = (row) => can('ISSUE_ADMIN') || (can('ISSUE_WRITE') && row.writerNo === empNo);
+
+  return (
+    <>
+      {can('ISSUE_WRITE') && <button>등록</button>}
+      {can('ISSUE_ADMIN') && <button>일괄 마감</button>}
+      <table>
+        <thead><tr><th>이슈번호</th><th>제목</th><th>작업</th></tr></thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.issueNo}>
+              <td>{row.issueNo}</td>
+              <td>{row.title}</td>
+              <td>{canEdit(row) && <button>수정</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        권한 바꿔 보기 <button onClick={() => useUserStore.setState({ perms: [] })}>조회만</button>{' '}
+        <button onClick={() => useUserStore.setState({ perms: ['ISSUE_WRITE', 'ISSUE_ADMIN'] })}>관리자</button>
+      </p>
+    </>
+  );
+}
+
+--- React userStore.js
+import { create } from 'zustand';
+
+export const useUserStore = create()(() => ({ empNo: 'E1001', perms: ['ISSUE_WRITE'] }));
+
+export function useCan() {
+  const perms = useUserStore(state => state.perms);
+  return (perm) => perms.includes(perm);
+}

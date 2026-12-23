@@ -1,0 +1,165 @@
+--- Vue LoginPage.vue
+<script setup>
+import { useRoute, useRouter } from 'vue-router';
+import { login, safePath } from './auth';
+
+const route = useRoute();
+const router = useRouter();
+
+function submit() {
+  login();
+  router.replace(safePath(route.query.redirect));
+}
+</script>
+
+<template>
+  <h2>로그인</h2>
+  <p v-if="route.query.redirect">로그인이 필요한 화면입니다.</p>
+  <button @click="submit">로그인</button>
+</template>
+
+--- Vue PartDetail.vue
+<script setup>
+import { useRouter } from 'vue-router';
+import { logout } from './auth';
+
+const router = useRouter();
+
+function leave() {
+  logout();
+  router.replace('/login');
+}
+</script>
+
+<template>
+  <h2>부품 {{ $route.params.partNo || '목록' }}</h2>
+  <p>현재 주소 {{ $route.fullPath }}</p>
+  <button @click="leave">로그아웃</button>
+</template>
+
+--- Vue auth.js
+const KEY = 'token';
+
+export const isLogin = () => sessionStorage.getItem(KEY) !== null;
+export const login = () => sessionStorage.setItem(KEY, 'sample-token');
+export const logout = () => sessionStorage.removeItem(KEY);
+
+export function safePath(path) {
+  return typeof path === 'string' && /^\/(?![/\\])/.test(path) ? path : '/part';
+}
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import { isLogin } from './auth';
+import LoginPage from './LoginPage.vue';
+import PartDetail from './PartDetail.vue';
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/login', component: LoginPage, meta: { public: true } },
+    { path: '/part/:partNo?', component: PartDetail },
+  ],
+});
+
+router.beforeEach(to => {
+  if (!to.meta.public && !isLogin()) return { path: '/login', query: { redirect: to.fullPath }, replace: true };
+});
+
+export default router;
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React LoginPage.jsx
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { login, safePath } from './auth';
+
+export default function LoginPage() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const redirect = params.get('redirect');
+
+  function submit() {
+    login();
+    navigate(safePath(redirect), { replace: true });
+  }
+
+  return (
+    <>
+      <h2>로그인</h2>
+      {redirect && <p>로그인이 필요한 화면입니다.</p>}
+      <button onClick={submit}>로그인</button>
+    </>
+  );
+}
+
+--- React RequireLogin.jsx
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { isLogin } from './auth';
+
+export default function RequireLogin() {
+  const { pathname, search } = useLocation();
+
+  if (!isLogin()) return <Navigate to={`/login?redirect=${encodeURIComponent(pathname + search)}`} replace />;
+  return <Outlet />;
+}
+
+--- React PartDetail.jsx
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { logout } from './auth';
+
+export default function PartDetail() {
+  const { partNo } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  function leave() {
+    logout();
+    navigate('/login', { replace: true });
+  }
+
+  return (
+    <>
+      <h2>부품 {partNo ?? '목록'}</h2>
+      <p>현재 주소 {location.pathname + location.search}</p>
+      <button onClick={leave}>로그아웃</button>
+    </>
+  );
+}
+
+--- React auth.js
+const KEY = 'token';
+
+export const isLogin = () => sessionStorage.getItem(KEY) !== null;
+export const login = () => sessionStorage.setItem(KEY, 'sample-token');
+export const logout = () => sessionStorage.removeItem(KEY);
+
+export function safePath(path) {
+  return typeof path === 'string' && /^\/(?![/\\])/.test(path) ? path : '/part';
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import LoginPage from './LoginPage';
+import PartDetail from './PartDetail';
+import RequireLogin from './RequireLogin';
+
+export default createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  {
+    element: <RequireLogin />,
+    children: [{ path: '/part/:partNo?', element: <PartDetail /> }],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

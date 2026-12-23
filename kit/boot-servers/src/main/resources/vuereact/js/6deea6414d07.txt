@@ -1,0 +1,46 @@
+--- Vue TopBar.vue
+<script setup>
+import { ref } from 'vue';
+
+defineProps({
+  userName: String,
+  deptName: String,
+});
+const message = ref('부품 목록 화면입니다.');
+</script>
+
+<template>
+  <header>
+    <RouterLink to="/" class="logo">구매 시스템</RouterLink>
+    <button popovertarget="user-menu" aria-haspopup="true">{{ userName ?? '김민수' }} ▾</button>
+    <div id="user-menu" popover>
+      <p>{{ deptName ?? '구매1팀' }} · E1001</p>
+      <button popovertarget="user-menu" popovertargetaction="hide" @click="message = '내 정보 화면입니다.'">내 정보</button>
+      <button popovertarget="user-menu" popovertargetaction="hide" @click="message = '로그아웃했습니다.'">로그아웃</button>
+    </div>
+  </header>
+  <main>{{ message }}</main>
+</template>
+
+--- React TopBar.jsx
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+
+export default function TopBar({ userName = '김민수', deptName = '구매1팀' }) {
+  const [message, setMessage] = useState('부품 목록 화면입니다.');
+
+  return (
+    <>
+      <header>
+        <Link to="/" className="logo">구매 시스템</Link>
+        <button popoverTarget="user-menu" aria-haspopup="true">{userName} ▾</button>
+        <div id="user-menu" popover="auto">
+          <p>{deptName} · E1001</p>
+          <button popoverTarget="user-menu" popoverTargetAction="hide" onClick={() => setMessage('내 정보 화면입니다.')}>내 정보</button>
+          <button popoverTarget="user-menu" popoverTargetAction="hide" onClick={() => setMessage('로그아웃했습니다.')}>로그아웃</button>
+        </div>
+      </header>
+      <main>{message}</main>
+    </>
+  );
+}

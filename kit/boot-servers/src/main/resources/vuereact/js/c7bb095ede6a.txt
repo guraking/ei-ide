@@ -1,0 +1,61 @@
+--- Vue OnlineNotice.vue
+<script setup>
+import { ref } from 'vue';
+import { useEventListener } from './useEventListener';
+
+const online = ref(navigator.onLine);
+
+useEventListener('online', () => { online.value = true; });
+useEventListener('offline', () => { online.value = false; });
+</script>
+
+<template>
+  <p v-if="!online" role="alert" class="offline">네트워크 연결이 끊겼습니다. 저장은 연결된 뒤에 하세요.</p>
+  <button :disabled="!online">저장</button>
+</template>
+
+--- Vue useEventListener.js
+import { onMounted, onUnmounted } from 'vue';
+
+export function useEventListener(type, handler) {
+  onMounted(() => window.addEventListener(type, handler));
+  onUnmounted(() => window.removeEventListener(type, handler));
+}
+
+--- React OnlineNotice.jsx
+import { useState } from 'react';
+import { useEventListener } from './useEventListener';
+
+export default function OnlineNotice() {
+  const [online, setOnline] = useState(navigator.onLine);
+
+  useEventListener('online', () => setOnline(true));
+  useEventListener('offline', () => setOnline(false));
+
+  return (
+    <>
+      {!online && <p role="alert" className="offline">네트워크 연결이 끊겼습니다. 저장은 연결된 뒤에 하세요.</p>}
+      <button disabled={!online}>저장</button>
+    </>
+  );
+}
+
+--- React useEventListener.js
+import { useEffect, useRef } from 'react';
+
+export function useEventListener(type, handler) {
+  const latest = useRef(handler);
+
+  useEffect(() => {
+    latest.current = handler;
+  });
+
+  useEffect(() => {
+    function listener(e) {
+      latest.current(e);
+    }
+
+    window.addEventListener(type, listener);
+    return () => window.removeEventListener(type, listener);
+  }, [type]);
+}

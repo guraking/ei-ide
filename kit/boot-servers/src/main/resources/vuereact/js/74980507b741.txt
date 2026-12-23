@@ -1,0 +1,33 @@
+--- Vue CheckMemo.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = ref([{ partNo: '52910-P2000' }, { partNo: '86511-N9000' }, { partNo: '92101-R5000' }]);
+
+function remove(partNo) {
+  rows.value = rows.value.filter(r => r.partNo !== partNo);
+}
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.partNo">
+    {{ row.partNo }} <input :aria-label="`${row.partNo} 메모`" /> <button @click="remove(row.partNo)">{{ row.partNo }} 빼기</button>
+  </p>
+</template>
+
+--- React CheckMemo.jsx
+import { useState } from 'react';
+
+export default function CheckMemo() {
+  const [rows, setRows] = useState([{ partNo: '52910-P2000' }, { partNo: '86511-N9000' }, { partNo: '92101-R5000' }]);
+
+  function remove(partNo) {
+    setRows(rows.filter(r => r.partNo !== partNo));
+  }
+
+  return rows.map(row => (
+    <p key={row.partNo}>
+      {row.partNo} <input aria-label={`${row.partNo} 메모`} /> <button onClick={() => remove(row.partNo)}>{row.partNo} 빼기</button>
+    </p>
+  ));
+}

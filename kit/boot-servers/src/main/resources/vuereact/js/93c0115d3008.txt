@@ -1,0 +1,65 @@
+--- Vue IssuePage.vue
+<script setup>
+import IssueTable from './IssueTable.vue';
+
+const issues = [
+  { issueNo: 'IS-2026-0142', title: '도장 두께 불량', owner: { empNo: 'E1001', userName: '김민수' }, partNos: ['52910-P2000', '86511-N9000'] },
+  { issueNo: 'IS-2026-0143', title: '포장 라벨 누락', owner: null, partNos: [] },
+];
+</script>
+
+<template>
+  <IssueTable :issues="issues" />
+</template>
+
+--- Vue IssueTable.vue
+<script setup>
+defineProps({
+  issues: { type: Array, required: true },
+});
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>이슈 번호</th><th>제목</th><th>담당자</th><th>관련 부품</th></tr></thead>
+    <tbody>
+      <tr v-for="issue in issues" :key="issue.issueNo">
+        <td>{{ issue.issueNo }}</td>
+        <td>{{ issue.title }}</td>
+        <td>{{ issue.owner?.userName ?? '미지정' }}</td>
+        <td>{{ issue.partNos.join(', ') || '-' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React IssuePage.jsx
+import IssueTable from './IssueTable';
+
+const issues = [
+  { issueNo: 'IS-2026-0142', title: '도장 두께 불량', owner: { empNo: 'E1001', userName: '김민수' }, partNos: ['52910-P2000', '86511-N9000'] },
+  { issueNo: 'IS-2026-0143', title: '포장 라벨 누락', owner: null, partNos: [] },
+];
+
+export default function IssuePage() {
+  return <IssueTable issues={issues} />;
+}
+
+--- React IssueTable.jsx
+export default function IssueTable({ issues }) {
+  return (
+    <table>
+      <thead><tr><th>이슈 번호</th><th>제목</th><th>담당자</th><th>관련 부품</th></tr></thead>
+      <tbody>
+        {issues.map(issue => (
+          <tr key={issue.issueNo}>
+            <td>{issue.issueNo}</td>
+            <td>{issue.title}</td>
+            <td>{issue.owner?.userName ?? '미지정'}</td>
+            <td>{issue.partNos.join(', ') || '-'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

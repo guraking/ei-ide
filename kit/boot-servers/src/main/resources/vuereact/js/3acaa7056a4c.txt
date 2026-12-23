@@ -1,0 +1,45 @@
+--- Vue PartStock.vue
+<script setup>
+const rows = [
+  { partNo: '52910-P2000', vendor: '가온정밀', stockQty: 120 },
+  { partNo: '86511-N9000', vendor: '', stockQty: 0 },
+  { partNo: '92101-R5000', vendor: null, stockQty: null },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>업체</th><th>재고</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.vendor || '-' }}</td>
+        <td>{{ row.stockQty ?? '-' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartStock.jsx
+const rows = [
+  { partNo: '52910-P2000', vendor: '가온정밀', stockQty: 120 },
+  { partNo: '86511-N9000', vendor: '', stockQty: 0 },
+  { partNo: '92101-R5000', vendor: null, stockQty: null },
+];
+
+export default function PartStock() {
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>업체</th><th>재고</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.partNo}>
+            <td>{row.partNo}</td>
+            <td>{row.vendor || '-'}</td>
+            <td>{row.stockQty ?? '-'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
