@@ -9,6 +9,7 @@ import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectManager;
+import com.intellij.openapi.startup.StartupActivity;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowManager;
 import ei.db.EiDbBundle;
@@ -107,7 +108,7 @@ public final class AiAvailability {
   /** 설정 「AI 메뉴 숨기기」를 바꾼 뒤: 열린 창을 바로 맞춘다. */
   static void hideChanged() {
     cachedAt = 0;
-    refreshWindows(usable());
+    refreshWindows();
   }
 
   /** 도우미 폴더를 바꾼 뒤: 앞서 본 답을 버리고 시험한다. */
@@ -133,7 +134,7 @@ public final class AiAvailability {
       }
       cachedAt = 0;
       boolean after = usable();
-      if (after != before) refreshWindows(after);
+      if (after != before) refreshWindows();
     }
   }
 
@@ -190,14 +191,27 @@ public final class AiAvailability {
   }
 
   /** 열린 프로젝트마다 「AI 대화」 창을 보이거나 숨긴다. 메뉴 · 단추는 열 때 다시 묻는다. */
-  private static void refreshWindows(boolean on) {
-    ApplicationManager.getApplication().invokeLater(() -> {
-      for (Project project : ProjectManager.getInstance().getOpenProjects()) {
-        if (project.isDisposed()) continue;
-        ToolWindow w = ToolWindowManager.getInstance(project).getToolWindow(AiChatWindow.ID);
-        if (w != null) w.setAvailable(on);
-      }
+  private static void refreshWindows() {
+    for (Project project : ProjectManager.getInstance().getOpenProjects()) refreshWindow(project);
+  }
+
+  /** 프로젝트를 여는 중이면 도구 창이 모두 만들어진 뒤에 맞춘다. */
+  private static void refreshWindow(Project project) {
+    if (project.isDisposed()) return;
+    ToolWindowManager windows = ToolWindowManager.getInstance(project);
+    windows.invokeLater(() -> {
+      if (project.isDisposed()) return;
+      ToolWindow w = windows.getToolWindow(AiChatWindow.ID);
+      if (w != null) w.setAvailable(state() == State.USABLE);
     });
+  }
+
+  /** 프로젝트를 여는 사이에 엔진 시험이 끝났으면 창이 옛 답으로 숨어 있다. 연 뒤에 한 번 맞춘다. */
+  public static final class Opened implements StartupActivity.DumbAware {
+    @Override
+    public void runActivity(@NotNull Project project) {
+      refreshWindow(project);
+    }
   }
 
   /** IDE 가 뜬 뒤 한 번, 엔진 파일이 바뀌었으면 시험한다. 켜는 것을 기다리게 하지 않는다. */

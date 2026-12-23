@@ -57,6 +57,7 @@
     <!-- AI 대화: 회사 PC 의 AI 도우미 폴더(엔진 · 모델)와 대화. 창을 열어도 엔진을 켜지 않는다 -->
     <toolWindow id="ei.db.AiChat" anchor="right" icon="AllIcons.Actions.Lightning" doNotActivateOnStart="true"
                 factoryClass="ei.db.ai.ide.AiChatWindow$Factory"/>
+    <postStartupActivity implementation="ei.db.ai.ide.AiAvailability$Opened"/>
     <toolWindow id="ei.db.CodeFlow" anchor="bottom" icon="AllIcons.Hierarchy.Subtypes" doNotActivateOnStart="true"
                 factoryClass="ei.db.mybatis.CodeFlowView$Factory"/>
     <localInspection language="XML" shortName="EiMapperXmlMissingMethod" bundle="messages.EiDbBundle" key="inspection.EiMapperXmlMissingMethod.display.name"
