@@ -218,7 +218,6 @@ public final class TypeScriptBenchDialog extends DialogWrapper {
         versionRow.add(fixedButton);
         versionRow.setVisible(false);
 
-        description.setFont(JBFont.label());
         description.setText(BootServersBundle.message("tsb.intro"));
         output.setLineWrap(false);
         output.setTabSize(TABLE_TAB_SIZE);
@@ -631,6 +630,7 @@ public final class TypeScriptBenchDialog extends DialogWrapper {
         FileType type = byExtension != UnknownFileType.INSTANCE ? byExtension
                 : FileTypeRegistry.getInstance().getFileTypeByFile(new LightVirtualFile(CODE_NAME, ""));
         EditorTextField field = new EditorTextField(EditorFactory.getInstance().createDocument(text), project, type, false, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);
@@ -655,6 +655,8 @@ public final class TypeScriptBenchDialog extends DialogWrapper {
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
         area.setBorder(JBUI.Borders.empty(PADDING));
+        area.setFont(JBFont.label());
+        area.getEmptyText().setFont(JBFont.label());
         area.getEmptyText().setText(empty);
         return area;
     }

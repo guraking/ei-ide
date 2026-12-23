@@ -111,6 +111,7 @@ final class BigValueDialog extends DialogWrapper {
     Object value = row.get(col);
     binary = value instanceof QueryResult.BinaryValue;
     editor = new EditorTextField(EditorFactory.getInstance().createDocument(""), project, PlainTextFileType.INSTANCE, true, false);
+    editor.setFontInheritedFromLAF(false);
     editor.addSettingsProvider(e -> {
       e.getSettings().setUseSoftWraps(wrap);
       e.getSettings().setLineNumbersShown(true);

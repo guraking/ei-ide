@@ -3,6 +3,7 @@ package local.bootservers.lambda;
 import local.bootservers.BootServersBundle;
 import local.bootservers.MoaAi;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.ui.ListTitle;
 
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.CustomShortcutSet;
@@ -329,7 +330,7 @@ public final class LambdaBenchDialog extends DialogWrapper {
             protected void customizeCellRenderer(@NotNull JList<? extends LambdaExamples.Example> l, LambdaExamples.Example e, int index,
                                                  boolean selected, boolean focus) {
                 append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(e.title());
+                append(ListTitle.fit(l, this, e.title(), ""));
                 setToolTipText(e.title());
             }
         });
@@ -368,6 +369,7 @@ public final class LambdaBenchDialog extends DialogWrapper {
         aiWant.setLineWrap(true);
         aiStatus.setAllowAutoWrapping(true);
         aiWant.setWrapStyleWord(true);
+        aiWant.setFont(JBFont.label());
         aiWant.getEmptyText().setText(BootServersBundle.message("lambda.ai.empty"));
         JButton make = new JButton(BootServersBundle.message("lambda.ai.make"));
         make.addActionListener(e -> aiMake());
@@ -472,6 +474,7 @@ public final class LambdaBenchDialog extends DialogWrapper {
         output.setEditable(false);
         output.setFont(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN));
         output.setBorder(JBUI.Borders.empty(PADDING));
+        output.getEmptyText().setFont(JBFont.label());
         output.getEmptyText().setText(BootServersBundle.message("lambda.output.empty"))
                 .appendLine(BootServersBundle.message("lambda.output.empty.more"));
         JBTable table = new JBTable(tableModel);
@@ -581,6 +584,7 @@ public final class LambdaBenchDialog extends DialogWrapper {
         FileType type = FileTypeManager.getInstance().getFileTypeByExtension(JAVA_EXTENSION);
         Document document = EditorFactory.getInstance().createDocument(text);
         EditorTextField field = new EditorTextField(document, project, type, false, false);
+        field.setFontInheritedFromLAF(false);
         Supplier<LightVirtualFile> file = () -> new LightVirtualFile(name + "." + JAVA_EXTENSION, type, "");
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);

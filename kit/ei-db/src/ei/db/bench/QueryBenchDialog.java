@@ -150,6 +150,7 @@ public final class QueryBenchDialog extends DialogWrapper {
     // 문서를 .sql 메모리 파일에 붙여야 TextMate 가 SQL 문법을 고르고 ColumnColors 가 칼럼 색을 입힌다.
     LightVirtualFile sqlFile = new LightVirtualFile(SQL_FILE_NAME, FileTypes.byExtension("sql"), "");
     this.sql = new EditorTextField(FileDocumentManager.getInstance().getDocument(sqlFile), project, sqlFile.getFileType(), false, false);
+    this.sql.setFontInheritedFromLAF(false);
     this.console = console;
     this.bench = new Bench(project, this::fill, m -> setStatus("읽지 못했습니다: " + m, true));
     for (int i = 0; i < slots.length; i++) slots[i] = new JPanel(new BorderLayout());

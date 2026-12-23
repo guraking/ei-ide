@@ -1,5 +1,7 @@
 package ei.db.console;
 
+import com.intellij.openapi.editor.colors.EditorColorsManager;
+import com.intellij.openapi.editor.colors.EditorFontType;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
@@ -16,6 +18,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.table.JBTable;
+import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import ei.db.DbConfig;
@@ -123,6 +126,8 @@ public final class PasteRowsDialog extends DialogWrapper {
   @Override
   protected JComponent createCenterPanel() {
     reparse.setRepeats(false);
+    pasted.setFont(UIUtil.getFontWithFallback(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN)));
+    pasted.getEmptyText().setFont(JBFont.label());
     pasted.getEmptyText().setText(EiDbBundle.message("paste.text.empty"));
     pasted.getDocument().addDocumentListener(new DocumentAdapter() {
       @Override

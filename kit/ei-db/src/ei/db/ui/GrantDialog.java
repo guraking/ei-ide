@@ -113,6 +113,7 @@ final class GrantDialog extends DialogWrapper {
     this.objects = objects;
     this.program = program;
     preview = new EditorTextField(EditorFactory.getInstance().createDocument(""), project, FileTypes.byExtension("sql"), true, false);
+    preview.setFontInheritedFromLAF(false);
     preview.addSettingsProvider(e -> {
       e.setVerticalScrollbarVisible(true);
       e.setHorizontalScrollbarVisible(true);

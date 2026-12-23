@@ -5,6 +5,7 @@ import local.bootservers.MoaAi;
 import local.bootservers.lambda.LambdaBench;
 import local.bootservers.lambda.LambdaBenchDialog;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.ui.ListTitle;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.actionSystem.CustomShortcutSet;
@@ -211,6 +212,7 @@ public final class TextNumBenchDialog extends DialogWrapper {
 
         values.setFont(editorFont());
         values.setBorder(JBUI.Borders.empty(PADDING));
+        values.getEmptyText().setFont(JBFont.label());
         values.getEmptyText().setText(BootServersBundle.message("textnum.values.empty"))
                 .appendLine(BootServersBundle.message("textnum.values.empty.more"));
         JComponent valuesColumn = column(label(BootServersBundle.message("textnum.values")),
@@ -246,7 +248,7 @@ public final class TextNumBenchDialog extends DialogWrapper {
             protected void customizeCellRenderer(@NotNull JList<? extends TextNumExamples.Example> l, TextNumExamples.Example e, int index,
                                                  boolean selected, boolean focus) {
                 append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(e.title());
+                append(ListTitle.fit(l, this, e.title(), ""));
                 setToolTipText(e.title());
             }
         });
@@ -360,6 +362,7 @@ public final class TextNumBenchDialog extends DialogWrapper {
         output.setEditable(false);
         output.setFont(editorFont());
         output.setBorder(JBUI.Borders.empty(PADDING));
+        output.getEmptyText().setFont(JBFont.label());
         output.getEmptyText().setText(BootServersBundle.message("textnum.output.empty"));
         JComponent outputColumn = column(label(BootServersBundle.message("textnum.output")), null, ScrollPaneFactory.createScrollPane(output, true));
         OnePixelSplitter body = splitter(true, OUTPUT_SPLIT, "outputSplit", ScrollPaneFactory.createScrollPane(table, true), outputColumn);
@@ -414,6 +417,7 @@ public final class TextNumBenchDialog extends DialogWrapper {
         FileType type = FileTypeManager.getInstance().getFileTypeByExtension(JAVA_EXTENSION);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, false, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

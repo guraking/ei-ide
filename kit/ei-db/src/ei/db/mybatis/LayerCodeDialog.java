@@ -140,6 +140,7 @@ final class LayerCodeDialog extends DialogWrapper {
 
     Section(int height, @Nullable PsiClass target, Supplier<Set<String>> imports) {
       this.editor = new EditorTextField(EditorFactory.getInstance().createDocument(""), project, javaType, false, false);
+      this.editor.setFontInheritedFromLAF(false);
       // 폭은 정하지 않는다(0): 칸 목록이 창 폭을 다 채우고 긴 줄은 편집기 가로 막대로 본다.
       this.editor.setPreferredSize(new Dimension(0, JBUI.scale(height)));
       this.editor.addSettingsProvider(e -> {

@@ -393,6 +393,7 @@ public final class UtilBenchDialog extends DialogWrapper {
     private JComponent resultPanel() {
         values.setFont(editorFont());
         values.setBorder(JBUI.Borders.empty(PADDING));
+        values.getEmptyText().setFont(JBFont.label());
         values.getEmptyText().setText(BootServersBundle.message("utilbench.values.empty"));
         JComponent valuesColumn = column(label(BootServersBundle.message("utilbench.values")), null,
                 ScrollPaneFactory.createScrollPane(values, true));
@@ -446,6 +447,7 @@ public final class UtilBenchDialog extends DialogWrapper {
         output.setEditable(false);
         output.setFont(editorFont());
         output.setBorder(JBUI.Borders.empty(PADDING));
+        output.getEmptyText().setFont(JBFont.label());
         output.getEmptyText().setText(BootServersBundle.message("utilbench.output.empty"));
         OnePixelSplitter body = splitter(true, OUTPUT_SPLIT, "outputSplit", ScrollPaneFactory.createScrollPane(table, true),
                 column(label(BootServersBundle.message("utilbench.output")), null, ScrollPaneFactory.createScrollPane(output, true)));
@@ -1028,6 +1030,7 @@ public final class UtilBenchDialog extends DialogWrapper {
     private EditorTextField editorField(boolean viewer, String placeholder) {
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, JavaFileType.INSTANCE, viewer, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);
