@@ -1,0 +1,43 @@
+--- Vue PartSearch.vue
+<script setup>
+import { ref } from 'vue';
+import PartNoInput from './PartNoInput.vue';
+
+const partNo = ref('52910');
+</script>
+
+<template>
+  <PartNoInput v-model="partNo" />
+  <p>찾을 품번: {{ partNo }}</p>
+</template>
+
+--- Vue PartNoInput.vue
+<script setup>
+const model = defineModel({ type: String, required: true });
+</script>
+
+<template>
+  <label>품번 <input v-model="model"></label>
+</template>
+
+--- React PartSearch.jsx
+import { useState } from 'react';
+import PartNoInput from './PartNoInput';
+
+export default function PartSearch() {
+  const [partNo, setPartNo] = useState('52910');
+
+  return (
+    <>
+      <PartNoInput value={partNo} onChange={setPartNo} />
+      <p>찾을 품번: {partNo}</p>
+    </>
+  );
+}
+
+--- React PartNoInput.jsx
+export default function PartNoInput({ value, onChange }) {
+  return (
+    <label>품번 <input value={value} onChange={e => onChange(e.target.value)} /></label>
+  );
+}

@@ -1,0 +1,71 @@
+--- Vue IssueForm.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import SaveButton from './SaveButton.vue';
+
+const message = ref('');
+const saving = ref(false);
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.post('/issue/save');
+    message.value = '저장했습니다';
+  } catch {
+    message.value = '저장하지 못했습니다';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="save"><SaveButton :pending="saving" /></form>
+  <p>{{ message }}</p>
+</template>
+
+--- Vue SaveButton.vue
+<script setup>
+defineProps({
+  pending: { type: Boolean, required: true },
+});
+</script>
+
+<template>
+  <button :disabled="pending">{{ pending ? '저장 중…' : '저장' }}</button>
+</template>
+
+--- React IssueForm.jsx
+import { useState } from 'react';
+import api from '@/api';
+import SaveButton from './SaveButton';
+
+export default function IssueForm() {
+  const [message, setMessage] = useState('');
+
+  async function save() {
+    try {
+      await api.post('/issue/save');
+      setMessage('저장했습니다');
+    } catch {
+      setMessage('저장하지 못했습니다');
+    }
+  }
+
+  return (
+    <>
+      <form action={save}><SaveButton /></form>
+      <p>{message}</p>
+    </>
+  );
+}
+
+--- React SaveButton.jsx
+import { useFormStatus } from 'react-dom';
+
+export default function SaveButton() {
+  const { pending } = useFormStatus();
+
+  return <button disabled={pending}>{pending ? '저장 중…' : '저장'}</button>;
+}

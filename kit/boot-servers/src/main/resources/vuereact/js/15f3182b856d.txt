@@ -1,0 +1,58 @@
+--- Vue MemoForm.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const memo = ref('');
+const message = ref('');
+const isPending = ref(false);
+
+async function save() {
+  isPending.value = true;
+  try {
+    await api.post('/memo/save', { memo: memo.value });
+    memo.value = '';
+    message.value = '저장했습니다';
+  } catch {
+    message.value = '저장하지 못했습니다';
+  } finally {
+    isPending.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="save">
+    <label>메모 <input v-model="memo"></label>
+    <button :disabled="isPending">저장</button>
+  </form>
+  <p>{{ message }}</p>
+</template>
+
+--- React MemoForm.jsx
+import { useActionState } from 'react';
+import api from '@/api';
+
+async function saveMemo(_before, form) {
+  const memo = String(form.get('memo'));
+  try {
+    await api.post('/memo/save', { memo });
+    return { memo: '', message: '저장했습니다' };
+  } catch {
+    return { memo, message: '저장하지 못했습니다' };
+  }
+}
+
+export default function MemoForm() {
+  const [result, save, isPending] = useActionState(saveMemo, { memo: '', message: '' });
+
+  return (
+    <>
+      <form action={save}>
+        <label>메모 <input name="memo" defaultValue={result.memo} /></label>
+        <button disabled={isPending}>저장</button>
+      </form>
+      <p>{result.message}</p>
+    </>
+  );
+}

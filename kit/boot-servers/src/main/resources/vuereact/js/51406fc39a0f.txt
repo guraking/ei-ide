@@ -1,0 +1,55 @@
+--- Vue TabPage.vue
+<script setup>
+import { ref } from 'vue';
+import IssueTab from './IssueTab.vue';
+
+const open = ref(true);
+</script>
+
+<template>
+  <button @click="open = !open">{{ open ? '다른 탭으로' : '이슈 탭으로' }}</button>
+  <KeepAlive><IssueTab v-if="open" /></KeepAlive>
+</template>
+
+--- Vue IssueTab.vue
+<script setup>
+import { onActivated, onDeactivated, ref } from 'vue';
+
+const memo = ref('');
+
+onActivated(() => console.log('보임: 새로 조회'));
+onDeactivated(() => console.log('숨음: 타이머 멈춤'));
+</script>
+
+<template>
+  <p><label>메모 <input v-model="memo"></label></p>
+</template>
+
+--- React TabPage.jsx
+import { Activity, useState } from 'react';
+import IssueTab from './IssueTab';
+
+export default function TabPage() {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <>
+      <button onClick={() => setOpen(!open)}>{open ? '다른 탭으로' : '이슈 탭으로'}</button>
+      <Activity mode={open ? 'visible' : 'hidden'}><IssueTab /></Activity>
+    </>
+  );
+}
+
+--- React IssueTab.jsx
+import { useEffect, useState } from 'react';
+
+export default function IssueTab() {
+  const [memo, setMemo] = useState('');
+
+  useEffect(() => {
+    console.log('보임: 새로 조회');
+    return () => console.log('숨음: 타이머 멈춤');
+  }, []);
+
+  return <p><label>메모 <input value={memo} onChange={e => setMemo(e.target.value)} /></label></p>;
+}

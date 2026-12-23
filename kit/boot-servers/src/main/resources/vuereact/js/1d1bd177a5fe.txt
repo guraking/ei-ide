@@ -1,0 +1,40 @@
+--- Vue StockRows.vue
+<script setup>
+import { shallowRef, triggerRef } from 'vue';
+
+const rows = shallowRef([
+  { partNo: '52910-P2000', qty: 10 },
+  { partNo: '86511-N9000', qty: 4 },
+]);
+
+function receive() {
+  rows.value[0].qty += 1;
+  triggerRef(rows);
+}
+</script>
+
+<template>
+  <ul><li v-for="r in rows" :key="r.partNo">{{ r.partNo }} {{ r.qty }}개</li></ul>
+  <button @click="receive">첫 줄 입고</button>
+</template>
+
+--- React StockRows.jsx
+import { useState } from 'react';
+
+export default function StockRows() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 10 },
+    { partNo: '86511-N9000', qty: 4 },
+  ]);
+
+  function receive() {
+    setRows(rows.map((r, i) => (i === 0 ? { ...r, qty: r.qty + 1 } : r)));
+  }
+
+  return (
+    <>
+      <ul>{rows.map(r => <li key={r.partNo}>{r.partNo} {r.qty}개</li>)}</ul>
+      <button onClick={receive}>첫 줄 입고</button>
+    </>
+  );
+}

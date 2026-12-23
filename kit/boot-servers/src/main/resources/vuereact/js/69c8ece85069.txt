@@ -1,0 +1,65 @@
+--- Vue MainPage.vue
+<script setup>
+import { provide } from 'vue';
+import TopBar from './TopBar.vue';
+
+provide('userName', '김민수');
+</script>
+
+<template>
+  <TopBar />
+</template>
+
+--- Vue TopBar.vue
+<script setup>
+import UserLabel from './UserLabel.vue';
+</script>
+
+<template>
+  <div><UserLabel /></div>
+</template>
+
+--- Vue UserLabel.vue
+<script setup>
+import { inject } from 'vue';
+
+const userName = inject('userName', '로그인 전');
+</script>
+
+<template>
+  <strong>{{ userName }}</strong>
+</template>
+
+--- React MainPage.jsx
+import TopBar from './TopBar';
+import { UserContext } from './userContext';
+
+export default function MainPage() {
+  return (
+    <UserContext value="김민수">
+      <TopBar />
+    </UserContext>
+  );
+}
+
+--- React userContext.js
+import { createContext } from 'react';
+
+export const UserContext = createContext('로그인 전');
+
+--- React TopBar.jsx
+import UserLabel from './UserLabel';
+
+export default function TopBar() {
+  return <div><UserLabel /></div>;
+}
+
+--- React UserLabel.jsx
+import { useContext } from 'react';
+import { UserContext } from './userContext';
+
+export default function UserLabel() {
+  const userName = useContext(UserContext);
+
+  return <strong>{userName}</strong>;
+}

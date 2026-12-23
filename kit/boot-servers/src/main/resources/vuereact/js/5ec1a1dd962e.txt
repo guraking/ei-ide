@@ -1,0 +1,44 @@
+--- Vue StockLabel.vue
+<script setup>
+import { useStock } from './useStock';
+
+const { qty, take } = useStock(2);
+</script>
+
+<template>
+  <p>재고 {{ qty }}개</p>
+  <button @click="take">출고</button>
+</template>
+
+--- Vue useStock.js
+import { ref } from 'vue';
+
+export function useStock(first) {
+  const qty = ref(first);
+  const take = () => { qty.value = Math.max(0, qty.value - 1); };
+  return { qty, take };
+}
+
+--- React StockLabel.jsx
+import { useStock } from './useStock';
+
+export default function StockLabel() {
+  const { qty, take } = useStock(2);
+
+  return (
+    <>
+      <p>재고 {qty}개</p>
+      <button onClick={take}>출고</button>
+    </>
+  );
+}
+
+--- React useStock.js
+import { useDebugValue, useState } from 'react';
+
+export function useStock(first) {
+  const [qty, setQty] = useState(first);
+  const take = () => setQty(q => Math.max(0, q - 1));
+  useDebugValue(qty === 0 ? '재고 없음' : `재고 ${qty}`);
+  return { qty, take };
+}

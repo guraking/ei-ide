@@ -1,0 +1,59 @@
+--- Vue StockPage.vue
+<script setup>
+import { ref } from 'vue';
+import StockCount from './StockCount.vue';
+
+const open = ref(false);
+</script>
+
+<template>
+  <button @click="open = true">재고 보기</button>
+  <Suspense v-if="open">
+    <StockCount />
+    <template #fallback><p>조회 중…</p></template>
+  </Suspense>
+</template>
+
+--- Vue StockCount.vue
+<script setup>
+import api from '@/api';
+
+const count = await api.get('/stock/count').then(r => r.data).catch(() => null);
+</script>
+
+<template>
+  <p>{{ count === null ? '조회하지 못했습니다' : `재고 ${count}개` }}</p>
+</template>
+
+--- React StockPage.jsx
+import { Suspense, useState } from 'react';
+import api from '@/api';
+import StockCount from './StockCount';
+
+export default function StockPage() {
+  const [promise, setPromise] = useState(null);
+
+  function open() {
+    setPromise(api.get('/stock/count').then(r => r.data).catch(() => null));
+  }
+
+  return (
+    <>
+      <button onClick={open}>재고 보기</button>
+      {promise && (
+        <Suspense fallback={<p>조회 중…</p>}>
+          <StockCount promise={promise} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+--- React StockCount.jsx
+import { use } from 'react';
+
+export default function StockCount({ promise }) {
+  const count = use(promise);
+
+  return <p>{count === null ? '조회하지 못했습니다' : `재고 ${count}개`}</p>;
+}

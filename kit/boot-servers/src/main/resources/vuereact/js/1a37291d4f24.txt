@@ -1,0 +1,41 @@
+--- Vue OnlineLabel.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const online = ref(navigator.onLine);
+
+function update() {
+  online.value = navigator.onLine;
+}
+
+onMounted(() => {
+  window.addEventListener('online', update);
+  window.addEventListener('offline', update);
+});
+onUnmounted(() => {
+  window.removeEventListener('online', update);
+  window.removeEventListener('offline', update);
+});
+</script>
+
+<template>
+  <p>{{ online ? '네트워크 연결됨' : '네트워크 끊김' }}</p>
+</template>
+
+--- React OnlineLabel.jsx
+import { useSyncExternalStore } from 'react';
+
+function subscribe(onChange) {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+}
+
+export default function OnlineLabel() {
+  const online = useSyncExternalStore(subscribe, () => navigator.onLine);
+
+  return <p>{online ? '네트워크 연결됨' : '네트워크 끊김'}</p>;
+}

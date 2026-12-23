@@ -1,0 +1,44 @@
+--- Vue ShortcutSave.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const memo = ref('');
+const saved = ref('');
+
+function onKey(e) {
+  if (e.key === 'F2') saved.value = memo.value;
+}
+
+onMounted(() => window.addEventListener('keydown', onKey));
+onUnmounted(() => window.removeEventListener('keydown', onKey));
+</script>
+
+<template>
+  <label>메모(F2 로 저장) <input v-model="memo"></label>
+  <p>저장한 메모: {{ saved || '-' }}</p>
+</template>
+
+--- React ShortcutSave.jsx
+import { useEffect, useEffectEvent, useState } from 'react';
+
+export default function ShortcutSave() {
+  const [memo, setMemo] = useState('');
+  const [saved, setSaved] = useState('');
+
+  const onKey = useEffectEvent((e) => {
+    if (e.key === 'F2') setSaved(memo);
+  });
+
+  useEffect(() => {
+    const listener = (e) => onKey(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
+  return (
+    <>
+      <label>메모(F2 로 저장) <input value={memo} onChange={e => setMemo(e.target.value)} /></label>
+      <p>저장한 메모: {saved || '-'}</p>
+    </>
+  );
+}

@@ -1,0 +1,58 @@
+--- Vue DeferPage.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import PartList from './PartList.vue';
+
+const word = ref('');
+const lateWord = ref('');
+
+watch(word, value => {
+  const timer = setTimeout(() => { lateWord.value = value; }, 200);
+  onWatcherCleanup(() => clearTimeout(timer));
+});
+</script>
+
+<template>
+  <label>품번 <input v-model="word"></label>
+  <PartList :word="lateWord" />
+</template>
+
+--- Vue PartList.vue
+<script setup>
+const { word } = defineProps({
+  word: { type: String, required: true },
+});
+
+const partNos = ['52910-P2000', '86511-N9000', '86512-N9000'];
+</script>
+
+<template>
+  <p>{{ partNos.filter(x => x.includes(word)).join(' · ') || '결과 없음' }}</p>
+</template>
+
+--- React DeferPage.jsx
+import { useDeferredValue, useState } from 'react';
+import PartList from './PartList';
+
+export default function DeferPage() {
+  const [word, setWord] = useState('');
+  const lateWord = useDeferredValue(word);
+
+  return (
+    <>
+      <label>품번 <input value={word} onChange={e => setWord(e.target.value)} /></label>
+      <PartList word={lateWord} />
+    </>
+  );
+}
+
+--- React PartList.jsx
+import { memo } from 'react';
+
+const partNos = ['52910-P2000', '86511-N9000', '86512-N9000'];
+
+function PartList({ word }) {
+  return <p>{partNos.filter(x => x.includes(word)).join(' · ') || '결과 없음'}</p>;
+}
+
+export default memo(PartList);

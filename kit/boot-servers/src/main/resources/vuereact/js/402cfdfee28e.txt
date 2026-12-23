@@ -1,0 +1,47 @@
+--- Vue SearchPage.vue
+<script setup>
+import { useTemplateRef } from 'vue';
+import WordInput from './WordInput.vue';
+
+const input = useTemplateRef('input');
+</script>
+
+<template>
+  <WordInput ref="input" />
+  <button @click="input?.focus()">검색어로 가기</button>
+</template>
+
+--- Vue WordInput.vue
+<script setup>
+import { useTemplateRef } from 'vue';
+
+const element = useTemplateRef('element');
+
+defineExpose({ focus: () => element.value?.focus() });
+</script>
+
+<template>
+  <input ref="element" placeholder="검색어">
+</template>
+
+--- React SearchPage.jsx
+import { useRef } from 'react';
+import WordInput from './WordInput';
+
+export default function SearchPage() {
+  const input = useRef(null);
+
+  return (
+    <>
+      <WordInput ref={input} />
+      <button onClick={() => input.current?.focus()}>검색어로 가기</button>
+    </>
+  );
+}
+
+--- React WordInput.jsx
+import { forwardRef } from 'react';
+
+const WordInput = forwardRef((_props, ref) => <input ref={ref} placeholder="검색어" />);
+
+export default WordInput;

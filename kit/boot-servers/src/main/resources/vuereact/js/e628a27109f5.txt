@@ -1,0 +1,61 @@
+--- Vue ApprovePage.vue
+<script setup>
+import { ref } from 'vue';
+import ApproveButton from './ApproveButton.vue';
+
+const memo = ref('');
+const count = ref(0);
+
+function approve() {
+  count.value += 1;
+}
+</script>
+
+<template>
+  <label>의견 <input v-model="memo"></label>
+  <ApproveButton @approve="approve" />
+  <p>승인 {{ count }}건</p>
+</template>
+
+--- Vue ApproveButton.vue
+<script setup>
+import { onUpdated } from 'vue';
+
+const emit = defineEmits(['approve']);
+
+console.log('버튼 그리기');
+onUpdated(() => console.log('버튼 그리기'));
+</script>
+
+<template>
+  <button @click="emit('approve')">승인</button>
+</template>
+
+--- React ApprovePage.jsx
+import { useCallback, useState } from 'react';
+import ApproveButton from './ApproveButton';
+
+export default function ApprovePage() {
+  const [memo, setMemo] = useState('');
+  const [count, setCount] = useState(0);
+  const approve = useCallback(() => setCount(c => c + 1), []);
+
+  return (
+    <>
+      <label>의견 <input value={memo} onChange={e => setMemo(e.target.value)} /></label>
+      <ApproveButton onApprove={approve} />
+      <p>승인 {count}건</p>
+    </>
+  );
+}
+
+--- React ApproveButton.jsx
+import { memo } from 'react';
+
+function ApproveButton({ onApprove }) {
+  console.log('버튼 그리기');
+
+  return <button onClick={onApprove}>승인</button>;
+}
+
+export default memo(ApproveButton);

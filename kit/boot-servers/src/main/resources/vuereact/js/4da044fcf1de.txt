@@ -1,0 +1,48 @@
+--- Vue CardPage.vue
+<script setup>
+import InfoCard from './InfoCard.vue';
+</script>
+
+<template>
+  <InfoCard title="승인 대기">3건</InfoCard>
+  <InfoCard title="반려" />
+</template>
+
+--- Vue InfoCard.vue
+<script setup>
+import { useAttrs, useSlots } from 'vue';
+
+defineOptions({ inheritAttrs: false });
+
+const slots = useSlots();
+const attrs = useAttrs();
+</script>
+
+<template>
+  <section>
+    <h4>{{ attrs.title }}</h4>
+    <p><slot v-if="slots.default" /><template v-else>내용 없음</template></p>
+  </section>
+</template>
+
+--- React CardPage.jsx
+import InfoCard from './InfoCard';
+
+export default function CardPage() {
+  return (
+    <>
+      <InfoCard title="승인 대기">3건</InfoCard>
+      <InfoCard title="반려" />
+    </>
+  );
+}
+
+--- React InfoCard.jsx
+export default function InfoCard({ children, ...rest }) {
+  return (
+    <section>
+      <h4>{rest.title}</h4>
+      <p>{children ?? '내용 없음'}</p>
+    </section>
+  );
+}

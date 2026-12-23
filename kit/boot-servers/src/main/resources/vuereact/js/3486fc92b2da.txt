@@ -1,0 +1,56 @@
+--- Vue StarButton.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const starred = ref(false);
+const message = ref('');
+
+async function toggle() {
+  const before = starred.value;
+  starred.value = !before;
+  message.value = '';
+  try {
+    await api.post('/part/star', { starred: !before });
+  } catch {
+    starred.value = before;
+    message.value = '바꾸지 못했습니다';
+  }
+}
+</script>
+
+<template>
+  <button @click="toggle">{{ starred ? '★ 즐겨찾기' : '☆ 즐겨찾기' }}</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React StarButton.jsx
+import { startTransition, useOptimistic, useState } from 'react';
+import api from '@/api';
+
+export default function StarButton() {
+  const [starred, setStarred] = useState(false);
+  const [shown, setShown] = useOptimistic(starred);
+  const [message, setMessage] = useState('');
+
+  function toggle() {
+    const next = !shown;
+    setMessage('');
+    startTransition(async () => {
+      setShown(next);
+      try {
+        await api.post('/part/star', { starred: next });
+        startTransition(() => setStarred(next));
+      } catch {
+        startTransition(() => setMessage('바꾸지 못했습니다'));
+      }
+    });
+  }
+
+  return (
+    <>
+      <button onClick={toggle}>{shown ? '★ 즐겨찾기' : '☆ 즐겨찾기'}</button>
+      <p>{message}</p>
+    </>
+  );
+}

@@ -1,0 +1,37 @@
+--- Vue LogBox.vue
+<script setup>
+import { ref, useTemplateRef, watch } from 'vue';
+
+const count = ref(3);
+const box = useTemplateRef('box');
+
+watch(count, () => {
+  box.value?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+}, { flush: 'post' });
+</script>
+
+<template>
+  <ul ref="box" class="log"><li v-for="n in count" :key="n">처리 {{ n }}건째</li></ul>
+  <button @click="count += 5">5건 더</button>
+</template>
+
+--- React LogBox.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function LogBox() {
+  const [count, setCount] = useState(3);
+  const box = useRef(null);
+
+  useEffect(() => {
+    box.current?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  }, [count]);
+
+  return (
+    <>
+      <ul ref={box} className="log">
+        {Array.from({ length: count }, (_, i) => <li key={i + 1}>처리 {i + 1}건째</li>)}
+      </ul>
+      <button onClick={() => setCount(count + 5)}>5건 더</button>
+    </>
+  );
+}

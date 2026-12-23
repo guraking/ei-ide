@@ -1,0 +1,50 @@
+--- Vue UpperInput.vue
+<script setup>
+import { useUpper } from './useUpper';
+
+const carType = useUpper('nx4');
+</script>
+
+<template>
+  <label>차종 <input v-model="carType"></label>
+  <p>조회할 차종: {{ carType }}</p>
+</template>
+
+--- Vue useUpper.js
+import { customRef } from 'vue';
+
+export function useUpper(first) {
+  let value = first.toUpperCase();
+  return customRef((track, trigger) => ({
+    get() {
+      track();
+      return value;
+    },
+    set(next) {
+      value = next.toUpperCase();
+      trigger();
+    },
+  }));
+}
+
+--- React UpperInput.jsx
+import { useUpper } from './useUpper';
+
+export default function UpperInput() {
+  const [carType, setCarType] = useUpper('nx4');
+
+  return (
+    <>
+      <label>차종 <input value={carType} onChange={e => setCarType(e.target.value)} /></label>
+      <p>조회할 차종: {carType}</p>
+    </>
+  );
+}
+
+--- React useUpper.js
+import { useState } from 'react';
+
+export function useUpper(first) {
+  const [value, setValue] = useState(first.toUpperCase());
+  return [value, (next) => setValue(next.toUpperCase())];
+}

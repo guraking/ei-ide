@@ -1,0 +1,33 @@
+--- Vue RenderTime.vue
+<script setup>
+import { onBeforeUpdate, onUpdated, ref } from 'vue';
+
+const rows = ref(100);
+let start = 0;
+
+onBeforeUpdate(() => { start = performance.now(); });
+onUpdated(() => console.log(`update ${(performance.now() - start).toFixed(1)}ms`));
+</script>
+
+<template>
+  <button @click="rows += 100">100줄 더</button>
+  <p>{{ rows }}줄</p>
+  <ul class="rows"><li v-for="n in rows" :key="n">부품 {{ n }}</li></ul>
+</template>
+
+--- React RenderTime.jsx
+import { Profiler, useState } from 'react';
+
+export default function RenderTime() {
+  const [rows, setRows] = useState(100);
+
+  return (
+    <Profiler id="rows" onRender={(_id, phase, ms) => console.log(`${phase} ${ms.toFixed(1)}ms`)}>
+      <button onClick={() => setRows(rows + 100)}>100줄 더</button>
+      <p>{rows}줄</p>
+      <ul className="rows">
+        {Array.from({ length: rows }, (_, i) => <li key={i + 1}>부품 {i + 1}</li>)}
+      </ul>
+    </Profiler>
+  );
+}
