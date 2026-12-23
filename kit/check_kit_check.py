@@ -44,6 +44,9 @@ def make_source(src):
     texts.setdefault(exit_fast.TARGET, []).extend(old for _, old, _ in exit_fast.EDITS)
     git_widget = c.load("git-widget/apply_git_widget.py")
     texts.setdefault(git_widget.TARGET, []).extend(old for _, old, _ in git_widget.EDITS)
+    editor_tabs = c.load("editor-tabs/apply_editor_tabs.py")
+    for rel, old, _ in editor_tabs.EDITS:
+        texts.setdefault(rel, []).append(old)
     auth = c.load("git-auth/apply_git_auth.py")
     texts.setdefault(auth.TARGET, []).append(auth.ANCHOR)
     menu = c.load("menu/apply_menu.py")
@@ -63,7 +66,7 @@ def apply_all(root):
     for script in ("menu/apply_menu.py", "defaults/apply_defaults.py", "git-auth/apply_git_auth.py",
                    "defender/apply_defender.py", "git-retry/apply_git_retry.py",
                    "git-status/apply_git_status.py", "exit-fast/apply_exit_fast.py",
-                   "git-widget/apply_git_widget.py"):
+                   "git-widget/apply_git_widget.py", "editor-tabs/apply_editor_tabs.py"):
         run(KIT / script, src)
     for folder, target in c.BRAND_DIRS.items():
         shutil.copytree(KIT / "brand" / folder, src / target, dirs_exist_ok=True)
@@ -84,7 +87,7 @@ def main():
         (fonts / "Fake.ttf").write_bytes(b"ttf")
         c.compile_plugins.FONT_SOURCE = fonts
         c.compile_plugins.DRIVERS = [("fake/fake.jar", hashlib.sha256(b"jar").hexdigest())]
-        assert len(c.missing_steps(root)) == 14, c.missing_steps(root)
+        assert len(c.missing_steps(root)) == 15, c.missing_steps(root)
         make_source(root / c.SRC_DIR)
         apply_all(root)
         missing = c.missing_steps(root)

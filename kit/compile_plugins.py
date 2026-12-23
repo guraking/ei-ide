@@ -104,6 +104,7 @@ KIT_CHECKS = [KIT / "customize_check.py", KIT / "patchlib_check.py", KIT / "chec
               KIT / "git-status" / "apply_git_status_check.py",
               KIT / "exit-fast" / "apply_exit_fast_check.py",
               KIT / "git-widget" / "apply_git_widget_check.py",
+              KIT / "editor-tabs" / "apply_editor_tabs_check.py",
               KIT / "intellij" / "make_tool_zips_check.py"]
 # 순수 자바 점검: (소스 폴더, 점검 클래스, 함께 컴파일할 파일). IntelliJ 클래스 없이 JDK 만으로 컴파일 · 실행한다.
 KIT_JAVA_CHECKS = [(KIT / "git-auth", "git4idea.commands.EiGitAuthCheck", ["EiGitAuthCheck.java", "EiGitAuthText.java"])]

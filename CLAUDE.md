@@ -21,6 +21,7 @@
   - `kit/git-status` IntelliJ 가 Commit 창 변경 목록을 새로 읽을 때 저장소마다의 `git status` 와 켤 때 저장소 등록을 3개씩 동시에 돌리게 하는 손질(`apply_git_status.py`), 점검 `apply_git_status_check.py`
   - `kit/exit-fast` IDE 를 끄는 중이면 자동 빌드(Build project automatically)를 오래 기다리지 않게 하는 손질(`apply_exit_fast.py`, IntelliJ `BuildManager`), 점검 `apply_exit_fast_check.py`
   - `kit/git-widget` 상단 툴바 브랜치 단추가 IntelliJ 목록 대신 kinggura-sync 「브랜치 바꾸기」 창(`KingGura.SwitchBranch`)을 열게 하는 손질(`apply_git_widget.py`, IntelliJ `GitToolbarWidgetAction`), 점검 `apply_git_widget_check.py`
+  - `kit/editor-tabs` 에디터 탭 끌기 손질(`apply_editor_tabs.py`, IntelliJ `DragHelper` · `JBTabsImpl` · 탭 배치): 탭 높이만큼 벗어나야 떼어 내기, 탭 줄 끝 빈 자리 · 단추에 놓으면 맨 뒤, 양 끝에서 저절로 넘기기, 휠 한 칸에 탭 하나. 점검 `apply_editor_tabs_check.py`
   - `kit/defender` Microsoft Defender 알림의 「제외」 단추가 서명 없는 도우미 대본(`bin\defender-exclusions.ps1`)도 돌리게 하는 손질(`apply_defender.py`), 점검 `apply_defender_check.py`
   - `kit/git-retry` IntelliJ Git 의 서버 명령(Clone · Push · Fetch)이 보안 프로그램에 막혀 libcurl-4.dll 을 못 읽으면 1 · 2 · 3초 쉬고 세 번까지 다시 하는 손질(`apply_git_retry.py`), 점검 `apply_git_retry_check.py`
   - `kit/intellij/make_plugin_zips.py` 보안 프로그램이 Moa 를 막을 때 IntelliJ IDEA(2026.3 이상)에 「디스크에서 설치」로 넣을 플러그인 zip 셋을 묶는다(plugin.xml 판 표시 · Moa 전용 메뉴를 IntelliJ 메뉴로), 점검 `make_plugin_zips_check.py`. build-windows.bat 이 빌드 끝에 `release\intellij-plugins` 로 묶어 릴리스에 붙인다. 이 대본이 `make_tool_zips.py` 도 불러 Moa 에 든 Git · SVN · Gradle 과 Subversion 플러그인을 zip 으로 같이 만든다(점검 `make_tool_zips_check.py`, 경로를 설정에 넣는 코드는 kit/sync `ToolPlugins` · `GradleToolHome`). IntelliJ 에서만 도는 코드는 `MoaProduct.isMoa()` 로 가린다
@@ -81,6 +82,7 @@ python kit\git-retry\apply_git_retry.py intellij-community
 python kit\git-status\apply_git_status.py intellij-community
 python kit\exit-fast\apply_exit_fast.py intellij-community
 python kit\git-widget\apply_git_widget.py intellij-community
+python kit\editor-tabs\apply_editor_tabs.py intellij-community
 python kit\ko\apply_ko.py
 python kit\mingit\apply_mingit.py
 python kit\web\apply_web.py
