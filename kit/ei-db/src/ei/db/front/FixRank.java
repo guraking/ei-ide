@@ -534,7 +534,7 @@ public final class FixRank {
   }
 
   /** AI 에게 보내는 종류 이름. */
-  private static String kind(Kind k) {
+  static String kind(Kind k) {
     return switch (k) {
       case SCREEN -> "[화면]";
       case SCRIPT -> "[화면 함수]";

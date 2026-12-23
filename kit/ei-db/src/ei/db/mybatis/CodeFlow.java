@@ -577,6 +577,8 @@ final class CodeFlow {
     /** 가리키는 요소. 지워졌으면 null. 읽기 접근 안에서 부른다. */
     @Nullable PsiElement element() { return pointer.getElement(); }
 
+    @Nullable VirtualFile file() { return pointer.getVirtualFile(); }
+
     @Override
     public void navigate(boolean requestFocus) {
       PsiElement e = pointer.getElement();

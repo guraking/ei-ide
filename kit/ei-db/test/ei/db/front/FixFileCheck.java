@@ -1,0 +1,53 @@
+package ei.db.front;
+
+import java.util.List;
+import java.util.Set;
+
+/** FixFile 점검. */
+public final class FixFileCheck {
+  public static void main(String[] args) {
+    FixFile xml = file("OrderMapper.xml", "<mapper/>", FixSpot.Kind.UPDATE, "<mapper/>");
+    FixFile dto = file("Order.java", "class Order {}", FixSpot.Kind.DTO, "class Order {}");
+    FixFile vue = file("OrderView.vue", "<template/>", FixSpot.Kind.SCREEN, "<template/>");
+    List<FixFile> sorted = FixFile.sorted(List.of(vue, xml, dto));
+    eq(sorted, List.of(dto, xml, vue));
+
+    String first = FixFile.prompt("이메일 추가", "저장", "", sorted, List.of(), dto).user();
+    String second = FixFile.prompt("이메일 추가", "저장", "", sorted, List.of(new NewFile("Order.java", "바꾼 줄")), xml).user();
+    eq(first.contains("없는 필드: managerEmail / 필드 추가"), true);
+    eq(second.startsWith(first.substring(0, first.indexOf("[이번 파일]"))), true);
+    eq(second.contains("── Order.java ──\n바꾼 줄"), true);
+
+    eq(xml.stillMissing("MANAGER_EMAIL = #{x}"), List.of());
+    eq(xml.stillMissing("BUYER"), List.of("managerEmail"));
+
+    // 짧으면 전부, 길면 앞부분과 체크한 곳만. 떨어진 조각을 이은 쿼리도 찾는다.
+    String head = "<mapper>\n" + "  <!-- 앞 -->\n".repeat(FixFile.HEAD / 14 + 20);
+    String gap = "  <!-- 사이 -->\n".repeat(1_000);
+    String save = "  <update id=\"save\">\n    UPDATE A\n  </update>";
+    String cond = "<sql id=\"cond\">\n    AND B = 1\n  </sql>";
+    String text = head + gap + "  " + cond + "\n" + gap + save + "\n" + gap + "</mapper>";
+    FixFile big = file("Big.xml", text, FixSpot.Kind.UPDATE, save.strip() + "\n" + cond + "\n");
+    String shown = big.shown();
+    eq(shown.contains(save) && shown.contains(cond) && shown.startsWith("<mapper>"), true);
+    eq(shown.length() < FixFile.HEAD + 1_000, true);
+    eq(xml.shown(), "<mapper/>");
+    eq(file("Big.xml", text, FixSpot.Kind.UPDATE, "없는 글").shown(), text);
+
+    eq(big.apply("<<<<<<< SEARCH\n    UPDATE A\n=======\n    UPDATE B\n>>>>>>> REPLACE").text(), text.replace("UPDATE A", "UPDATE B"));
+    // 줄여 보낸 글을 통째로 돌려주면 파일을 덮지 않는다.
+    FixFile half = file("Half.xml", head + gap.substring(0, gap.length() * 7 / 10) + save + "\n</mapper>", FixSpot.Kind.UPDATE, save);
+    AiEdits.Result r = half.apply("```xml\n" + half.shown() + "\n" + "<!-- 더 -->\n".repeat(800) + "```");
+    eq(r.text().equals(half.text()) && r.applied() == 0 && r.failed().size() == 1, true);
+    System.out.println("FixFileCheck 통과");
+  }
+
+  private static FixFile file(String path, String text, FixSpot.Kind kind, String source) {
+    FixSpot spot = new FixSpot(kind, path, "", FixSpot.Side.NONE, Set.of(), source, 0);
+    return new FixFile(path, text, List.of(new FixFile.Point(spot, "필드 추가", List.of("managerEmail"))));
+  }
+
+  private static void eq(Object now, Object want) {
+    if (!now.equals(want)) throw new AssertionError(now + " ≠ " + want);
+  }
+}

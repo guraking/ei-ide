@@ -21,12 +21,12 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 「새로 만들기」 가 쓸 실제 테이블들: 만들 내용에 적힌 것과, 본보기 매퍼의 SQL 이 쓰는 것(같이 조인하는 테이블).
+ * 「새로 만들기」 · 「AI 로 고치기」 가 쓸 실제 테이블들: 요청에 적힌 것과, 매퍼의 SQL 이 쓰는 것(같이 조인하는 테이블).
  *
  * @param schema  AI 에게 줄 테이블 설명. 찾은 테이블이 없으면 빈 글
  * @param names   찾은 테이블 이름
- * @param named   만들 내용에 적힌 테이블을 DB 에서 하나라도 찾았다
- * @param unknown 만들 내용에 적혔지만 DB 에 없는 이름
+ * @param named   요청에 적힌 테이블을 DB 에서 하나라도 찾았다
+ * @param unknown 요청에 적혔지만 DB 에 없는 이름
  * @param error   DB 를 읽지 못한 까닭. 읽었으면 null
  */
 record NewTables(String schema, List<String> names, boolean named, List<String> unknown, String error) {
@@ -34,7 +34,7 @@ record NewTables(String schema, List<String> names, boolean named, List<String> 
   private static final int TABLE_LIMIT = 8;
   static final NewTables NONE = new NewTables("", List.of(), false, List.of(), null);
 
-  /** 작업 스레드에서 부른다. mappers 는 만들 매퍼 XML 의 글들. */
+  /** 작업 스레드에서 부른다. mappers 는 매퍼 XML 의 글들. */
   static NewTables read(Project project, ProgressIndicator indicator, DbConfig c, String request, List<String> mappers) {
     if (c == null) return NONE;
     indicator.setText(EiDbBundle.message("codeflow.new.db.reading"));
@@ -69,14 +69,18 @@ record NewTables(String schema, List<String> names, boolean named, List<String> 
         tables.add(new AiPrompt.Table(f.getKey().toUpperCase(Locale.ROOT), comments.get(f.getKey()), cols));
         names.add(f.getKey().toUpperCase(Locale.ROOT));
       }
-      return new NewTables(AiPrompt.schema(tables), names, named, SpecNames.unknown(request, comments.keySet(), columns), null);
+      List<String> unknown = SpecNames.unknown(request, comments.keySet(), columns);
+      String schema = AiPrompt.schema(tables);
+      // 요청의 이름을 그대로 쓰라는 규칙보다 DB 가 먼저다.
+      if (!schema.isEmpty() && !unknown.isEmpty()) schema += "(요청에 적은 " + String.join(", ", unknown) + " 은(는) 위 테이블에 없다. 같은 뜻의 칼럼이 위에 있으면 그 이름을 쓴다.)\n";
+      return new NewTables(schema, names, named, unknown, null);
     }
     catch (ProcessCanceledException e) {
       throw e;
     }
     // 드라이버 문제 같은 뜻밖의 오류여도 읽은 설계서 글과 AI 고치기를 버리지 않는다.
     catch (SQLException | RuntimeException e) {
-      LOG.info("새로 만들기: 테이블을 읽지 못했습니다: " + e.getMessage(), e);
+      LOG.info("테이블을 읽지 못했습니다: " + e.getMessage(), e);
       return new NewTables("", List.of(), false, List.of(), String.valueOf(e.getMessage()));
     }
     finally {

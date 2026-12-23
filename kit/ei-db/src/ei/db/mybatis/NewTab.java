@@ -1,10 +1,8 @@
 package ei.db.mybatis;
 
 import com.intellij.icons.AllIcons;
-import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.command.undo.UndoUtil;
 import com.intellij.openapi.editor.Document;
@@ -16,12 +14,8 @@ import com.intellij.openapi.editor.ex.EditorEx;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.impl.LoadTextUtil;
-import com.intellij.openapi.fileChooser.FileChooser;
-import com.intellij.openapi.fileChooser.FileChooserDescriptor;
-import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
@@ -29,15 +23,9 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDocumentManager;
-import com.intellij.psi.PsiErrorElement;
-import com.intellij.psi.PsiFile;
-import com.intellij.psi.PsiFileFactory;
-import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.LightVirtualFile;
-import com.intellij.ui.CollectionComboBoxModel;
 import com.intellij.ui.ColoredTableCellRenderer;
 import com.intellij.ui.OnePixelSplitter;
-import com.intellij.ui.SimpleListCellRenderer;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextField;
@@ -46,10 +34,8 @@ import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
 import ei.db.DbConfig;
-import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
-import ei.db.ai.AiImages;
 import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiIde;
 import ei.db.front.AiEdits;
@@ -120,8 +106,6 @@ final class NewTab extends JPanel implements Disposable {
 
   private final Project project;
   private final CodeFlowView.Runner runner;
-  /** 설계서 캡처를 읽는 일. 파일 목록을 만드는 동안에도 돈다. */
-  private final CodeFlowView.Runner reader;
   private final FixFind find;
   private final JBLabel sampleName = new JBLabel(" ");
   private final JBLabel time = new JBLabel(" ");
@@ -132,10 +116,8 @@ final class NewTab extends JPanel implements Disposable {
   private final JBTextField koreanTo = field("codeflow.new.korean.hint");
   private final JButton listButton = CodeFlowView.button(EiDbBundle.message("codeflow.new.list"), () -> listFiles());
   private final JButton makeButton = button("codeflow.new.make", AllIcons.Actions.AddFile, this::make);
-  private final JButton specButton = button("codeflow.new.spec", AllIcons.FileTypes.Image, this::pickSpec);
   private final JButton aiButton = button("codeflow.new.ai", AllIcons.Actions.Lightning, this::ai);
-  /** 테이블 · 칼럼을 읽을 접속. 매퍼 실행 창 · 매퍼 검사와 같은 것을 쓴다. */
-  private final ComboBox<DbConfig> connection = new ComboBox<>();
+  private final SpecReader spec;
   private final Model model = new Model();
   private final JBTable table = new JBTable(model);
   private final JPanel right = new JPanel(new BorderLayout());
@@ -148,10 +130,6 @@ final class NewTab extends JPanel implements Disposable {
   private @Nullable Editor editor;
   /** 프로그램이 글을 바꾸는 중(사용자가 고친 것으로 세지 않는다). */
   private boolean filling;
-  /** 아직 글로 바꾸지 못한 설계서 캡처들. 맨 앞은 읽는 중이다. */
-  private final List<String> specs = new ArrayList<>();
-  /** 마지막에 알린 테이블 이야기. */
-  private String told = "";
   /** AI 가 고치는 중인 파일. 그동안은 목록 · 만들기를 막는다. */
   private boolean busy;
 
@@ -161,22 +139,14 @@ final class NewTab extends JPanel implements Disposable {
     runner = new CodeFlowView.Runner(project);
     find = new FixFind(project);
     Disposer.register(this, runner);
-    reader = new CodeFlowView.Runner(project);
-    Disposer.register(this, reader);
-    request.onImage(this::readSpec, m -> Notify.warning(project, m));
-    specButton.setToolTipText(EiDbBundle.message("codeflow.new.spec.tip"));
+    spec = new SpecReader(project, this, request, NewFile.spec(), time::setText);
     aiButton.setToolTipText(EiDbBundle.message("codeflow.new.ai.tip"));
     JPanel buttons = new JPanel(new HorizontalLayout(JBUI.scale(GAP)));
     buttons.add(listButton);
-    buttons.add(specButton);
+    buttons.add(spec.button);
     buttons.add(aiButton);
     buttons.add(makeButton);
-    connection.setRenderer(SimpleListCellRenderer.create("", MyBatisRunDialog::connectionLabel));
-    connection.setToolTipText(EiDbBundle.message("codeflow.new.db.tip"));
-    connection.addActionListener(e -> {
-      if (!filling && connection.getSelectedItem() instanceof DbConfig c) PropertiesComponent.getInstance(project).setValue(MyBatisRunDialog.CONNECTION_KEY, c.id);
-    });
-    buttons.add(connection);
+    buttons.add(spec.connection);
     showAiButtons();
     time.setForeground(SimpleTextAttributes.GRAYED_ATTRIBUTES.getFgColor());
     buttons.add(time);
@@ -402,92 +372,13 @@ final class NewTab extends JPanel implements Disposable {
   // ---------------------------------------------------------------- AI
 
   private void showAiButtons() {
-    specButton.setVisible(AiAvailability.usable());
     aiButton.setVisible(AiAvailability.usable());
-    List<DbConfig> all = DbSettings.getInstance().connections();
-    connection.setVisible(AiAvailability.usable() && !all.isEmpty());
-    filling = true;
-    try {
-      connection.setModel(new CollectionComboBoxModel<>(new ArrayList<>(all), MapperSqlInspection.connection(project)));
-    }
-    finally {
-      filling = false;
-    }
-  }
-
-  /** DB 를 못 읽었거나 만들 내용에 DB 에 없는 이름이 있으면 알린다. 같은 말은 한 번만. */
-  private void tell(NewTables t) {
-    String now = t.error() != null ? EiDbBundle.message("codeflow.new.db.failed", t.error())
-                 : t.unknown().isEmpty() ? "" : EiDbBundle.message(t.named() ? "codeflow.new.db.unknown" : "codeflow.new.db.no.table", String.join(", ", t.unknown()));
-    if (!now.isEmpty() && !now.equals(told)) Notify.warning(project, now);
-    told = now;
-  }
-
-  private void pickSpec() {
-    FileChooserDescriptor images = FileChooserDescriptorFactory.createMultipleFilesNoJarsDescriptor().withExtensionFilter(EiDbBundle.message("codeflow.new.spec"), "png", "jpg", "jpeg", "gif", "bmp");
-    for (VirtualFile f : FileChooser.chooseFiles(images, project, null)) {
-      try {
-        readSpec(AiImages.fromFile(f.toNioPath()));
-      }
-      catch (IOException | UnsupportedOperationException e) {
-        Notify.warning(project, String.valueOf(e.getMessage()));
-      }
-    }
-  }
-
-  /** 설계서 캡처 한 장을 글로 바꿔 「만들 내용」 뒤에 붙인다. 읽는 중이면 차례를 기다린다. */
-  private void readSpec(String image) {
-    if (!AiAvailability.usable()) {
-      Notify.warning(project, EiDbBundle.message("codeflow.new.spec.no.ai"));
-      return;
-    }
-    if (busy) {
-      Notify.warning(project, EiDbBundle.message("codeflow.new.spec.busy"));
-      return;
-    }
-    specs.add(image);
-    if (specs.size() == 1) nextSpec();
-    else time.setText(EiDbBundle.message("codeflow.new.spec.reading", specs.size()));
-  }
-
-  private @Nullable DbConfig db() { return connection.getSelectedItem() instanceof DbConfig c ? c : null; }
-
-  private void nextSpec() {
-    String image = specs.get(0);
-    time.setText(EiDbBundle.message("codeflow.new.spec.reading", specs.size()));
-    FixRank.Prompt p = NewFile.spec();
-    reader.start(EiDbBundle.message("codeflow.new.spec.title"), "설계서 읽기", indicator -> AiIde.answer(project, indicator, p.system(), p.user(), List.of(image)), text -> {
-      if (text == null || text.isEmpty()) {
-        noSpec();
-        return;
-      }
-      request.add(text);
-      specs.remove(0);
-      time.setText(EiDbBundle.message("codeflow.new.spec.done"));
-      if (specs.isEmpty()) checkNames();
-      else nextSpec();
-    }, this::noSpec);
-  }
-
-  /** 캡처를 모두 옮긴 뒤 적힌 이름이 DB 에 있는지 본다(테이블과 칼럼이 다른 장에 있을 수 있다). */
-  private void checkNames() {
-    DbConfig db = db();
-    String text = request.text();
-    if (db != null) reader.start(EiDbBundle.message("codeflow.new.db.reading"), "테이블 읽기", indicator -> NewTables.read(project, indicator, db, text, List.of()), this::tell, () -> {});
-  }
-
-  private void noSpec() {
-    specs.clear();
-    time.setText(EiDbBundle.message("codeflow.new.spec.stopped"));
+    spec.refresh();
   }
 
   /** 체크한 파일들을 만드는 차례로 하나씩 고친다. 멈추면 그때까지 고친 것은 남는다. */
   private void ai() {
-    if (busy || !ready()) return;
-    if (!specs.isEmpty()) {
-      Notify.warning(project, EiDbBundle.message("codeflow.new.spec.wait"));
-      return;
-    }
+    if (busy || !ready() || spec.reading()) return;
     if (request.text().isEmpty()) {
       Notify.warning(project, EiDbBundle.message("codeflow.new.need.request"));
       request.focus();
@@ -506,11 +397,11 @@ final class NewTab extends JPanel implements Disposable {
     for (Row r : rows) now.add(new NewFile(r.name(), r.text.getText()));
     List<String> mappers = new ArrayList<>();
     for (Row r : rows) if (r.source.layer() == Layer.QUERY) mappers.add(r.text.getText());
-    DbConfig db = db();
+    DbConfig db = spec.db();
     busy(true);
     runner.start(EiDbBundle.message("codeflow.new.ai.title"), "새로 만들기 AI", indicator -> {
       NewTables tables = NewTables.read(project, indicator, db, text, mappers);
-      onScreen(() -> tell(tables));
+      onScreen(() -> spec.tell(tables));
       List<NewFile> before = new ArrayList<>();
       for (int i = 0; i < rows.size(); i++) {
         ProgressManager.checkCanceled();
@@ -529,10 +420,10 @@ final class NewTab extends JPanel implements Disposable {
         // 엔진이 꺼졌거나 실패했다(까닭은 알림에 있다). 나머지도 물을 수 없다.
         if (answer == null) return false;
         AiEdits.Result e = AiEdits.apply(f.text(), answer);
-        int line = errorLine(r.source, e.text());
+        int line = EditState.errorLine(project, r.source.file(), e.text());
         before.add(new NewFile(f.path(), e.text()));
         onScreen(() -> {
-          answered(r, f.text(), e, line);
+          answered(r, f.text(), e, line, tables.unknown());
           time.setText(EiDbBundle.message("codeflow.fix.time.ai", seconds(began)) + " · " + step + (tables.names().isEmpty() ? "" : " · DB: " + String.join(", ", tables.names())));
         });
       }
@@ -544,26 +435,19 @@ final class NewTab extends JPanel implements Disposable {
     ApplicationManager.getApplication().invokeLater(run, x -> project.isDisposed());
   }
 
-  private void answered(Row r, String asked, AiEdits.Result now, int line) {
+  private void answered(Row r, String asked, AiEdits.Result now, int line, List<String> unknown) {
     // 기다리는 동안 사용자가 고쳤으면 사용자의 글을 둔다.
     if (!r.text.getText().equals(asked)) {
       state(r, "codeflow.new.state.edited");
       return;
     }
-    r.bad = line > 0;
     if (now.applied() > 0) {
       set(r, now.text());
       r.changed = true;
     }
-    if (line > 0) r.state = EiDbBundle.message("codeflow.new.state.error", line);
-    else if (!now.failed().isEmpty()) r.state = now.applied() == 0 ? EiDbBundle.message("codeflow.new.state.failed") : EiDbBundle.message("codeflow.new.state.part", now.applied(), now.failed().size());
-    else r.state = now.applied() == 0 ? EiDbBundle.message("codeflow.new.state.same") : EiDbBundle.message("codeflow.new.state.done", now.applied());
-    r.bad |= !now.failed().isEmpty();
-    List<String> lost = r.source.code() ? NewFile.lost(asked, now.text()) : List.of();
-    if (!lost.isEmpty()) {
-      r.state += " · " + EiDbBundle.message("codeflow.new.state.lost", String.join(", ", lost));
-      r.bad = true;
-    }
+    EditState state = EditState.of(r.source.file().getName(), asked, now, line, unknown, List.of());
+    r.state = state.text();
+    r.bad = state.bad();
     model.changed(r);
   }
 
@@ -576,22 +460,12 @@ final class NewTab extends JPanel implements Disposable {
 
   private void busy(boolean now) {
     busy = now;
-    for (JButton b : List.of(listButton, specButton, aiButton, makeButton)) b.setEnabled(!now);
+    for (JButton b : List.of(listButton, spec.button, aiButton, makeButton)) b.setEnabled(!now);
   }
 
   private void state(Row r, String key) {
     r.state = EiDbBundle.message(key);
     model.changed(r);
-  }
-
-  /** 자바 · XML 의 첫 문법 에러 줄(1부터). 없거나 볼 수 없는 파일이면 0. */
-  private int errorLine(Source s, String text) {
-    if (!s.code()) return 0;
-    return ReadAction.compute(() -> {
-      PsiFile f = PsiFileFactory.getInstance(project).createFileFromText(s.file().getName(), s.file().getFileType(), text);
-      PsiErrorElement e = f == null ? null : PsiTreeUtil.findChildOfType(f, PsiErrorElement.class);
-      return e == null ? 0 : StringUtil.offsetToLineNumber(text, Math.min(e.getTextOffset(), text.length())) + 1;
-    });
   }
 
   // ---------------------------------------------------------------- 만들기
@@ -624,7 +498,7 @@ final class NewTab extends JPanel implements Disposable {
     List<Row> rows = checked();
     List<String> bad = new ArrayList<>();
     for (Row r : rows) {
-      int line = errorLine(r.source, r.text.getText());
+      int line = EditState.errorLine(project, r.source.file(), r.text.getText());
       if (line == 0) continue;
       r.bad = true;
       r.state = EiDbBundle.message("codeflow.new.state.error", line);

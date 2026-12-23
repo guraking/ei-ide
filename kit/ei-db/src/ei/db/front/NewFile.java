@@ -20,7 +20,7 @@ public record NewFile(String path, String text) {
       - 요청에 없는 본보기의 필드 · 쿼리 칼럼 · 화면 항목은 지우고, 요청에 있는 것을 넣는다.
       - 이력 남기기 · 권한 확인 · 에러 처리처럼 본보기가 하는 일은 요청에 빼라고 적은 것만 뺀다.
       - 테이블 · 칼럼 · 필드 이름은 요청에 적힌 것과 [앞에서 만든 파일] 에 있는 것을 그대로 쓴다. 앞 파일의 필드를 빠뜨리지 않는다.
-      - [테이블] 은 DB 에서 읽은 실제 테이블이다. 있으면 SQL 의 테이블 · 칼럼은 거기 있는 이름만 쓰고, 필드 타입도 칼럼 타입에 맞춘다.
+      - [테이블] 은 DB 에서 읽은 실제 테이블이다. 있으면 SQL 의 테이블 · 칼럼은 거기 있는 이름만 쓰고, 필드 타입도 칼럼 타입에 맞춘다. 요청에 적은 칼럼이 거기 없으면 같은 뜻의 칼럼 이름을 쓴다.
       - [앞에서 만든 파일] 에 있는 메서드 · 클래스 이름은 바꾸지 않는다.
       """ + AiEdits.FORMAT;
 
@@ -40,6 +40,20 @@ public record NewFile(String path, String text) {
       테이블: 테이블 이름(칼럼, …)
       규칙: 검증 · 계산 · 코드값 · 권한
       """;
+
+  private static final String READ_FIX = """
+      너는 수정 요청 캡처(메일 · 메신저 · 표 · 화면에 적은 표시 · 설계서)를 읽고 고칠 내용을 글로 옮겨 적는다.
+      규칙:
+      - 그림에 보이는 것만 적는다. 화면 항목 · 테이블 · 칼럼 · 코드값은 그림의 글자 그대로 쓴다.
+      - 할 일마다 번호를 붙여 한 줄로 적는다(1. … 2. …). 인사 · 보낸 사람 · 날짜는 뺀다.
+      - 화면 그림에 색 글씨 · 네모 · 화살표로 적은 말은 그것이 가리키는 항목 이름과 함께 적는다.
+      - 표는 줄마다 있는 것을 하나도 빠뜨리지 않는다.
+      - 흐리거나 잘려 확실하지 않은 이름 뒤에는 (확인 필요) 를 붙인다. 지어내지 않는다.
+      - 번호 붙은 줄만 쓴다. 인사 · 설명 · 마크다운은 쓰지 않는다.
+      """;
+
+  /** 수정 요청 캡처를 「고칠 내용」 에 넣을 글로 바꾸게 묻는 글. */
+  public static FixRank.Prompt fixSpec() { return new FixRank.Prompt(READ_FIX, "이 수정 요청을 글로 옮겨 줘."); }
 
   /** 설계서 캡처를 「만들 내용」 에 넣을 글로 바꾸게 묻는 글. */
   public static FixRank.Prompt spec() { return new FixRank.Prompt(READ_SPEC, "이 설계서를 글로 옮겨 줘."); }
@@ -70,6 +84,13 @@ public record NewFile(String path, String text) {
     StringBuilder b = new StringBuilder("[요청]\n").append(request.strip()).append("\n\n[이름]\n").append(names).append("\n\n").append(tables).append(tables.isEmpty() ? "" : "\n").append("[만들 파일]\n");
     for (String p : all) b.append("- ").append(p).append('\n');
     b.append("\n[앞에서 만든 파일]\n");
+    before(b, before);
+    b.append("[이번 파일]\n").append(now.path()).append("\n\n[지금 글]\n").append(now.text());
+    return new FixRank.Prompt(SYSTEM, b.toString());
+  }
+
+  /** 앞 파일들을 한도 안에서 적는다. */
+  static void before(StringBuilder b, List<NewFile> before) {
     int left = BEFORE_TOTAL;
     for (NewFile f : before) {
       String t = f.text().strip();
@@ -78,7 +99,5 @@ public record NewFile(String path, String text) {
       b.append("── ").append(f.path()).append(" ──\n").append(t).append("\n\n");
       left -= t.length();
     }
-    b.append("[이번 파일]\n").append(now.path()).append("\n\n[지금 글]\n").append(now.text());
-    return new FixRank.Prompt(SYSTEM, b.toString());
   }
 }

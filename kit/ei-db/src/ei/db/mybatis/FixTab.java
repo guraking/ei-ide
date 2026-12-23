@@ -2,6 +2,7 @@ package ei.db.mybatis;
 
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.RangeMarker;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
@@ -14,6 +15,7 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.pom.Navigatable;
 import com.intellij.ui.CollectionListModel;
 import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.ColoredTableCellRenderer;
@@ -27,15 +29,19 @@ import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
+import ei.db.DbConfig;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiChatWindow;
 import ei.db.ai.ide.AiIde;
+import ei.db.front.AiEdits;
+import ei.db.front.FixFile;
 import ei.db.front.FixRank;
 import ei.db.front.FixSpot;
 import ei.db.front.FixTasks;
 import ei.db.front.FrontFlow;
+import ei.db.front.NewFile;
 import ei.db.front.UrlMatch;
 import ei.db.mybatis.FixFind.Link;
 import ei.db.mybatis.FixFind.Traced;
@@ -57,6 +63,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -111,7 +118,11 @@ final class FixTab extends JPanel implements Disposable {
   private final PlaceModel places = new PlaceModel();
   private final JBTable linkTable = new JBTable(links);
   private final JBTable placeTable = new JBTable(places);
-  private final List<JButton> aiButtons = List.of(ai("codeflow.fix.ai", this::pickWithAi), ai("codeflow.fix.chat", this::sendToChat));
+  private final JButton editButton = ai("codeflow.fix.edit", this::editWithAi);
+  private final List<JButton> aiButtons = List.of(ai("codeflow.fix.ai", this::pickWithAi), editButton, ai("codeflow.fix.chat", this::sendToChat));
+  private final SpecReader spec;
+  /** AI 가 고치는 일. 그동안 다시 찾아도 멈추지 않는다. */
+  private final CodeFlowView.Runner editor;
 
   private @Nullable VirtualFile startFile;
   private int startOffset;
@@ -128,10 +139,15 @@ final class FixTab extends JPanel implements Disposable {
     finder = new CodeFlowView.Runner(project);
     find = new FixFind(project);
     Disposer.register(this, finder);
+    editor = new CodeFlowView.Runner(project);
+    Disposer.register(this, editor);
+    spec = new SpecReader(project, this, request, NewFile.fixSpec(), time::setText);
 
     JPanel buttons = new JPanel(new HorizontalLayout(JBUI.scale(BUTTON_GAP)));
     buttons.add(CodeFlowView.button(EiDbBundle.message("codeflow.fix.find"), () -> find(null)));
+    buttons.add(spec.button);
     for (JButton b : aiButtons) buttons.add(b);
+    buttons.add(spec.connection);
     showAiButtons();
     ActionLink names = new ActionLink(EiDbBundle.message("codeflow.fix.names"), (java.awt.event.ActionListener) e -> askCallNames());
     names.setToolTipText(EiDbBundle.message("codeflow.fix.names.tip"));
@@ -180,7 +196,10 @@ final class FixTab extends JPanel implements Disposable {
   }
 
   /** 창을 만든 뒤에 엔진을 확인하기도 해 찾을 때마다 다시 본다. */
-  private void showAiButtons() { for (JButton b : aiButtons) b.setVisible(AiAvailability.usable()); }
+  private void showAiButtons() {
+    for (JButton b : aiButtons) b.setVisible(AiAvailability.usable());
+    spec.refresh();
+  }
 
   private static JButton ai(String key, Runnable run) {
     JButton b = new JButton(EiDbBundle.message(key), AllIcons.Actions.Lightning);
@@ -403,6 +422,91 @@ final class FixTab extends JPanel implements Disposable {
         FixRank.chat(text, traced == null ? "" : traced.start(), spots, whys), false);
   }
 
+  /** 체크한 곳을 파일로 묶어 DTO 부터 화면까지 하나씩 고치고, 전 · 후를 나란히 보인다. 멈추면 그때까지 고친 것만 보인다. */
+  private void editWithAi() {
+    if (ready() == null || spec.reading()) return;
+    Map<VirtualFile, List<FixFile.Point>> byFile = new LinkedHashMap<>();
+    for (Map.Entry<FixTrace.Place, FixFile.Point> e : places.points().entrySet()) {
+      VirtualFile f = file(e.getKey().nav());
+      if (f != null && f.isInLocalFileSystem()) byFile.computeIfAbsent(f, k -> new ArrayList<>()).add(e.getValue());
+    }
+    if (byFile.isEmpty()) {
+      Notify.warning(project, EiDbBundle.message("codeflow.fix.need.checked"));
+      return;
+    }
+    Map<String, VirtualFile> files = new LinkedHashMap<>();
+    List<FixFile> all = new ArrayList<>();
+    List<String> mappers = new ArrayList<>();
+    byFile.forEach((f, points) -> {
+      Document d = FileDocumentManager.getInstance().getDocument(f);
+      if (d == null) return;
+      String path = shownPath(f);
+      files.put(path, f);
+      all.add(new FixFile(path, d.getText(), points));
+      // 테이블은 파일 전체가 아니라 체크한 쿼리의 것만 읽는다.
+      for (FixFile.Point p : points) if (f.getName().endsWith(".xml")) mappers.add("<mapper>" + p.spot().source() + "</mapper>");
+    });
+    List<FixFile> sorted = FixFile.sorted(all);
+    String text = request.text();
+    String from = traced == null ? "" : traced.start();
+    DbConfig db = spec.db();
+    List<FixReview.Edited> done = Collections.synchronizedList(new ArrayList<>());
+    long began = System.currentTimeMillis();
+    editing(true);
+    editor.start(EiDbBundle.message("codeflow.fix.edit.title"), "AI 로 고치기", indicator -> {
+      NewTables tables = NewTables.read(project, indicator, db, text, mappers);
+      onScreen(() -> spec.tell(tables));
+      List<NewFile> before = new ArrayList<>();
+      for (int i = 0; i < sorted.size(); i++) {
+        ProgressManager.checkCanceled();
+        FixFile f = sorted.get(i);
+        VirtualFile at = files.get(f.path());
+        String step = EiDbBundle.message("codeflow.new.ai.step", i + 1, sorted.size(), at.getName());
+        indicator.setText2(step);
+        onScreen(() -> time.setText(EiDbBundle.message("codeflow.fix.time.ai", seconds((System.currentTimeMillis() - began) / MILLIS)) + " · " + step
+            + (tables.names().isEmpty() ? "" : " · DB: " + String.join(", ", tables.names()))));
+        if (f.shown().length() > NewFile.MAX_FILE) {
+          done.add(new FixReview.Edited(at, f.path(), f.text(), f.text(), new EditState(EiDbBundle.message("codeflow.new.state.long"), true)));
+          continue;
+        }
+        FixRank.Prompt p = FixFile.prompt(text, from, tables.schema(), sorted, before, f);
+        String answer = AiIde.answer(project, indicator, p.system(), p.user());
+        ProgressManager.checkCanceled();
+        // 엔진이 꺼졌거나 실패했다(까닭은 알림에 있다). 나머지도 물을 수 없다.
+        if (answer == null) return false;
+        AiEdits.Result e = f.apply(answer);
+        EditState state = EditState.of(at.getName(), f.text(), e, EditState.errorLine(project, at, e.text()), tables.unknown(), f.stillMissing(e.text()));
+        if (e.applied() > 0) before.add(new NewFile(f.path(), answer));
+        done.add(new FixReview.Edited(at, f.path(), f.text(), e.text(), state));
+      }
+      return true;
+    }, ok -> review(done, began), () -> review(done, began));
+  }
+
+  private void review(List<FixReview.Edited> done, long began) {
+    editing(false);
+    aiSeconds = (System.currentTimeMillis() - began) / MILLIS;
+    showTime(places.ranked != null && places.ranked.cut());
+    if (!done.isEmpty()) new FixReview(project, List.copyOf(done), () -> find(null)).show();
+  }
+
+  private void editing(boolean now) {
+    editButton.setEnabled(!now);
+    spec.button.setEnabled(!now);
+  }
+
+  private void onScreen(Runnable run) { ApplicationManager.getApplication().invokeLater(run, x -> project.isDisposed()); }
+
+  private static @Nullable VirtualFile file(Navigatable nav) {
+    return nav instanceof OpenFileDescriptor d ? d.getFile() : nav instanceof CodeFlow.PsiNav p ? p.file() : null;
+  }
+
+  /** 프로젝트 폴더 아래면 그 아래 경로. */
+  private String shownPath(VirtualFile f) {
+    String base = project.getBasePath();
+    return base != null && f.getPath().startsWith(base + "/") ? f.getPath().substring(base.length() + 1) : f.getPath();
+  }
+
   /** 보이는 목록. 목록이나 고칠 내용이 없으면 알리고 null. */
   private @Nullable Ranked ready() {
     Ranked r = places.ranked;
@@ -582,6 +686,17 @@ final class FixTab extends JPanel implements Disposable {
         spots.add(ranked.places().get(ranked.rows().get(i).spot()).spot());
         why.add(whys.getOrDefault(i, ""));
       }
+    }
+
+    /** 체크한 것들과 AI 에게 줄 것(고칠 까닭 · 없는 필드). */
+    Map<FixTrace.Place, FixFile.Point> points() {
+      Map<FixTrace.Place, FixFile.Point> out = new LinkedHashMap<>();
+      for (int i = 0; i < ranked.rows().size(); i++) {
+        if (!on.contains(i)) continue;
+        FixTrace.Place p = ranked.places().get(ranked.rows().get(i).spot());
+        out.put(p, new FixFile.Point(p.spot(), whys.getOrDefault(i, ""), ranked.rows().get(i).missing()));
+      }
+      return out;
     }
 
     void toggle(int[] picked) {

@@ -1,0 +1,134 @@
+package ei.db.front;
+
+import ei.db.front.FixSpot.Kind;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * 「AI 로 고치기」 로 고칠 파일 하나와, 그 파일을 묻는 글. IntelliJ 클래스를 쓰지 않는다.
+ *
+ * @param path   화면에 보이는 경로
+ * @param text   지금 글
+ * @param points 이 파일 안에서 체크한 곳들
+ */
+public record FixFile(String path, String text, List<Point> points) {
+  /** 체크한 곳 하나. why 는 AI 가 고를 때 적은 것(없으면 빈 글), missing 은 Moa 가 견줘 없다고 본 필드들. */
+  public record Point(FixSpot spot, String why, List<String> missing) {}
+
+  /** 고치는 차례. 앞에서 정한 필드 이름을 뒤가 따른다. */
+  private static final List<Kind> ORDER = List.of(Kind.DTO, Kind.SELECT, Kind.INSERT, Kind.UPDATE, Kind.DELETE, Kind.MAPPER, Kind.REPOSITORY,
+                                                  Kind.METHOD, Kind.REMOTE, Kind.SERVICE, Kind.CONTROLLER, Kind.SCRIPT, Kind.SCREEN);
+  /** 이보다 긴 파일은 앞부분과 체크한 곳만 보낸다. 노트북에서 읽는 시간이 이 길이에 비례한다. */
+  static final int WHOLE = 12_000;
+  /** 긴 파일에서 같이 보내는 앞부분(import · 필드 · resultMap). */
+  static final int HEAD = 2_500;
+  private static final String CUT_MARK = "…(줄임. 이 자리는 고치지 않는다)…";
+  private static final String CUT = "\n" + CUT_MARK + "\n";
+
+  private static final String SYSTEM = """
+      너는 웹 프로젝트의 소스를 잘 아는 개발자다. [요청] 에 맞게 이미 돌고 있는 소스를 고친다. 한 번에 [이번 파일] 하나만 고친다.
+      규칙:
+      - [고칠 곳] 과 요청에 꼭 필요한 줄만 고친다. 요청과 상관없는 코드 · 주석 · 정리는 손대지 않는다.
+      - 지금 글의 구조 · 어노테이션 · 들여쓰기 · 주석 모양을 그대로 따른다.
+      - 「없는 필드」 는 이 파일에 아직 없는 것이다. 옆의 비슷한 필드와 같은 모양으로 넣는다.
+      - 필드 · 메서드 이름은 요청과 [앞에서 고친 것] 에 있는 것을 그대로 쓴다.
+      - [테이블] 은 DB 에서 읽은 실제 테이블이다. 있으면 SQL 의 테이블 · 칼럼은 거기 있는 이름을 쓴다. 요청에서 새로 만든다고 한 칼럼만 예외다.
+      - 새로 쓰는 클래스의 import 도 빠뜨리지 않는다.
+      """ + AiEdits.FORMAT;
+
+  int order() {
+    int first = ORDER.size();
+    for (Point p : points) first = Math.min(first, ORDER.indexOf(p.spot().kind()));
+    return first;
+  }
+
+  /** DTO → 쿼리 → 매퍼 → 서비스 → 컨트롤러 → 화면 차례로. */
+  public static List<FixFile> sorted(List<FixFile> files) {
+    List<FixFile> out = new ArrayList<>(files);
+    out.sort(Comparator.comparingInt(FixFile::order));
+    return out;
+  }
+
+  /** 이 파일에 있어야 하는데 now 에도 없는 필드들. 고친 뒤에 견준다. */
+  public List<String> stillMissing(String now) {
+    List<String> out = new ArrayList<>();
+    for (Point p : points) {
+      for (String f : p.missing()) if (!FixRank.keys(now).contains(FixRank.key(f)) && !out.contains(f)) out.add(f);
+    }
+    return out;
+  }
+
+  /** AI 에게 보일 글: 짧으면 전부, 길면 앞부분과 체크한 곳들(파일에 있는 차례). 체크한 곳을 하나도 못 찾으면 전부. */
+  public String shown() {
+    if (text.length() <= WHOLE) return text;
+    boolean[] on = new boolean[text.length()];
+    boolean any = false;
+    for (Point p : points) any |= mark(p.spot().source(), on);
+    if (!any) return text;
+    int head = text.lastIndexOf('\n', HEAD);
+    Arrays.fill(on, 0, Math.max(head, 0), true);
+    StringBuilder b = new StringBuilder();
+    for (int i = 0; i < on.length; i++) {
+      if (on[i]) b.append(text.charAt(i));
+      else if (i > 0 && on[i - 1]) b.append(CUT);
+    }
+    return b.toString();
+  }
+
+  /** AI 의 답을 넣는다. 줄여 보낸 글을 통째로 돌려준 답이면 넣지 않는다(줄인 자리가 사라진다). */
+  public AiEdits.Result apply(String answer) {
+    AiEdits.Result r = AiEdits.apply(text, answer);
+    return r.text().contains(CUT_MARK) ? new AiEdits.Result(text, 0, List.of(answer.strip())) : r;
+  }
+
+  /** source 가 있는 자리를 줄 단위로 표시한다. 쿼리의 source 는 떨어져 있는 문장과 sql 조각을 이은 것이라, 이어진 줄들씩 나눠 찾는다. */
+  private boolean mark(String source, boolean[] on) {
+    String[] lines = source.split("\n", -1);
+    boolean any = false;
+    for (int i = 0; i < lines.length; ) {
+      int at = lines[i].isBlank() ? -1 : text.indexOf(lines[i]);
+      int next = i + 1;
+      StringBuilder run = new StringBuilder(lines[i]);
+      while (at >= 0 && next < lines.length) {
+        int more = text.indexOf(run + "\n" + lines[next]);
+        if (more < 0) break;
+        at = more;
+        run.append('\n').append(lines[next++]);
+      }
+      if (at >= 0) {
+        int from = text.lastIndexOf('\n', at) + 1;
+        int to = text.indexOf('\n', at + run.length());
+        Arrays.fill(on, from, to < 0 ? text.length() : to, true);
+        any = true;
+      }
+      i = next;
+    }
+    return any;
+  }
+
+  /**
+   * 파일 하나를 묻는 글. 앞부분(요청 · 파일 목록 · 앞에서 고친 것)은 파일마다 뒤로만 늘어나, 엔진이 앞에서 읽은 것을 다시 읽지 않는다.
+   *
+   * @param start  시작한 화면 · 함수
+   * @param tables DB 에서 읽은 테이블 설명. 없으면 빈 글
+   * @param all    고칠 파일들(고치는 차례)
+   * @param before 앞에서 고친 파일들. text 는 AI 가 답한 고친 묶음들
+   */
+  public static FixRank.Prompt prompt(String request, String start, String tables, List<FixFile> all, List<NewFile> before, FixFile now) {
+    StringBuilder b = new StringBuilder("[요청]\n").append(request.strip()).append("\n\n[시작한 곳]\n").append(start).append("\n\n").append(tables).append(tables.isEmpty() ? "" : "\n").append("[고칠 파일]\n");
+    for (FixFile f : all) b.append("- ").append(f.path()).append('\n');
+    b.append("\n[앞에서 고친 것]\n");
+    NewFile.before(b, before);
+    b.append("[이번 파일]\n").append(now.path()).append("\n\n[고칠 곳]\n");
+    for (Point p : now.points()) {
+      b.append("- ").append(FixRank.kind(p.spot().kind())).append(' ').append(p.spot().name());
+      if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing()));
+      if (!p.why().isEmpty()) b.append(" / ").append(p.why());
+      b.append('\n');
+    }
+    return new FixRank.Prompt(SYSTEM, b.append("\n[지금 글]\n").append(now.shown()).toString());
+  }
+}
