@@ -515,7 +515,7 @@ public final class LambdaBenchDialog extends DialogWrapper {
     /** 칸 하나: 머리줄(왼쪽 west, 오른쪽 east) 아래 밑줄 한 줄, 그 아래 본문. 모든 칸 머리줄이 이 모양이라 높이 · 밑줄 위치가 같다. */
     private static JComponent column(JComponent west, @Nullable JComponent east, JComponent body) {
         JPanel head = new JPanel(new BorderLayout(JBUI.scale(PADDING), 0));
-        head.add(west, BorderLayout.WEST);
+        head.add(west, east == null ? BorderLayout.WEST : BorderLayout.CENTER);
         if (east != null) {
             head.add(east, BorderLayout.EAST);
         }
@@ -528,6 +528,7 @@ public final class LambdaBenchDialog extends DialogWrapper {
 
     private static JBLabel label(String text) {
         JBLabel label = new JBLabel(text);
+        label.setToolTipText(text);
         label.setForeground(UIUtil.getContextHelpForeground());
         return label;
     }

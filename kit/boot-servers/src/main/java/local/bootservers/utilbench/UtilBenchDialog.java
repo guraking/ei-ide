@@ -985,7 +985,7 @@ public final class UtilBenchDialog extends DialogWrapper {
     /** 영역 하나: 머리줄(왼쪽 west, 오른쪽 east) 아래 밑줄 한 줄, 그 아래 본문. 다른 작업대와 같은 모양이다. */
     private static JComponent column(JComponent west, @Nullable JComponent east, JComponent body) {
         JPanel head = new JPanel(new BorderLayout(JBUI.scale(PADDING), 0));
-        head.add(west, BorderLayout.WEST);
+        head.add(west, BorderLayout.CENTER);
         if (east != null) {
             head.add(east, BorderLayout.EAST);
         }
@@ -998,6 +998,7 @@ public final class UtilBenchDialog extends DialogWrapper {
 
     private static JBLabel label(String text) {
         JBLabel label = new JBLabel(text);
+        label.setToolTipText(text);
         label.setForeground(UIUtil.getContextHelpForeground());
         return label;
     }
