@@ -50,19 +50,25 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   private static final int RENDER_MILLIS = 100;
   /** 「복사됨」 을 보이는 동안. */
   private static final int COPIED_MILLIS = 1_500;
-  /** 바탕색에 글자색을 섞는 정도: 질문 · 코드 이름표 바탕, 테두리. */
+  /** 바탕색에 글자색을 섞는 정도: 코드 머리 바탕, 질문 바탕, 테두리. */
   private static final double SHADE = 0.07;
+  private static final double QUESTION = 0.10;
   private static final double LINE = 0.18;
   private static final int GAP = 8;
+  /** 말풍선이 넓어질 수 있는 대화 폭의 비율. */
+  private static final double BUBBLE = 0.85;
 
   private final Project project;
   private final Consumer<String> insert;
   private final JScrollPane scroll;
   private final List<Turn> turns = new ArrayList<>();
   private boolean disposed;
+  /** 대화가 비었을 때 보이는 것. */
+  private final JComponent empty;
 
-  AiTranscript(Project project, Consumer<String> insert) {
+  AiTranscript(Project project, Consumer<String> insert, JComponent empty) {
     super(new Stack(2 * GAP));
+    this.empty = empty;
     this.project = project;
     this.insert = insert;
     setBackground(background());
@@ -70,6 +76,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     scroll = ScrollPaneFactory.createScrollPane(this, true);
     scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
     scroll.getViewport().setBackground(background());
+    add(empty);
   }
 
   JComponent component() {
@@ -96,6 +103,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     for (Turn t : turns) t.release();
     turns.clear();
     removeAll();
+    add(empty);
     revalidate();
     repaint();
   }
@@ -108,6 +116,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   private void place(Turn t) {
     if (disposed) return;
+    if (turns.isEmpty()) remove(empty);
     turns.add(t);
     add(t);
     revalidate();
@@ -133,17 +142,43 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return JBColor.lazy(JBUI.CurrentTheme.ToolWindow::background);
   }
 
-  private static Color mix(double amount) {
+  static Color mix(double amount) {
     return JBColor.lazy(() -> ColorUtil.mix(JBUI.CurrentTheme.ToolWindow.background(), UIUtil.getLabelForeground(), amount));
   }
 
+  /** 오른쪽 둥근 말풍선. 짧으면 글 폭만큼, 길면 대화 폭의 BUBBLE 까지 넓어진다. */
   private static JComponent question(String text) {
     JBTextArea area = plain(text);
-    area.setOpaque(true);
-    area.setBackground(mix(SHADE));
-    area.setBorder(JBUI.Borders.empty(GAP, 10));
     area.getAccessibleContext().setAccessibleName(EiDbBundle.message("ai.me"));
-    return area;
+    JPanel bubble = new AiChip.Box(new BorderLayout(), mix(QUESTION));
+    bubble.setBorder(JBUI.Borders.empty(GAP, 12));
+    bubble.add(area, BorderLayout.CENTER);
+    JPanel row = new NonOpaquePanel((LayoutManager)null) {
+      private Dimension bubbleSize() {
+        Insets in = bubble.getInsets();
+        int side = in.left + in.right;
+        FontMetrics fm = area.getFontMetrics(area.getFont());
+        int natural = 0;
+        for (String line : area.getText().split("\n")) natural = Math.max(natural, fm.stringWidth(line));
+        // 줄 끝 커서 자리까지 있어야 마지막 글자가 다음 줄로 밀리지 않는다.
+        int width = Math.min(natural + side + JBUI.scale(2), (int)(getWidth() * BUBBLE));
+        area.setSize(Math.max(1, width - side), Short.MAX_VALUE);
+        return new Dimension(width, area.getPreferredSize().height + in.top + in.bottom);
+      }
+
+      @Override
+      public Dimension getPreferredSize() {
+        return new Dimension(getWidth(), bubbleSize().height);
+      }
+
+      @Override
+      public void doLayout() {
+        Dimension d = bubbleSize();
+        bubble.setBounds(getWidth() - d.width, 0, d.width, d.height);
+      }
+    };
+    row.add(bubble);
+    return row;
   }
 
   /** 고를 수 있고 폭에 맞춰 줄이 바뀌는 글. */
@@ -168,17 +203,21 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     CopyPasteManager.getInstance().setContents(new StringSelection(text));
   }
 
-  /** 누르면 text 를 복사하고 잠깐 「복사됨」 으로 바뀌는 링크. */
-  private static ActionLink copyLink(String label, Supplier<String> text) {
-    ActionLink link = new ActionLink(label);
-    Timer back = new Timer(COPIED_MILLIS, e -> link.setText(label));
+  /** 누르면 text 를 복사하고 잠깐 체크 표시로 바뀌는 아이콘. */
+  private static AiChip copyButton(String tip, Supplier<String> text) {
+    AiChip[] button = new AiChip[1];
+    Timer back = new Timer(COPIED_MILLIS, e -> {
+      button[0].setIcon(AllIcons.Actions.Copy);
+      button[0].setToolTipText(tip);
+    });
     back.setRepeats(false);
-    link.addActionListener(e -> {
+    button[0] = AiChip.button("", AllIcons.Actions.Copy, tip, () -> {
       copy(text.get());
-      link.setText(EiDbBundle.message("ai.copied"));
+      button[0].setIcon(AllIcons.Actions.Checked);
+      button[0].setToolTipText(EiDbBundle.message("ai.copied"));
       back.restart();
     });
-    return link;
+    return button[0];
   }
 
   /** 질문 하나와 그 답. */
@@ -189,7 +228,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private final JBLabel wait = new JBLabel("", AnimatedIcon.Default.INSTANCE, SwingConstants.LEFT);
     private final Timer render = new Timer(RENDER_MILLIS, e -> render());
 
-    /** 위에서부터 질문 · 참고한 소스 · 답 · 기다림 표시 · 오류나 복사 링크. */
+    /** 위에서부터 질문 · 참고한 소스 · 답 · 기다림 표시 · 오류나 복사 아이콘. */
     private Turn(JComponent question) {
       super(new Stack(GAP));
       render.setRepeats(false);
@@ -261,9 +300,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       for (View v : views) v.done();
     }
 
-    /** 답을 다 받았다: 글과 코드가 섞인 답 전체를 복사하는 링크를 단다. */
+    /** 답을 다 받았다: 글과 코드가 섞인 답 전체를 복사하는 아이콘을 단다. */
     void copyable() {
-      following(() -> add(left(copyLink(EiDbBundle.message("ai.copy.answer"), answer::toString))));
+      following(() -> add(left(copyButton(EiDbBundle.message("ai.copy.answer"), answer::toString))));
     }
 
     private boolean hasOpenView() {
@@ -408,27 +447,27 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return editor;
   }
 
-  /** 「에디터에 넣기」 · 「복사」. */
+  /** 「에디터에 넣기」 · 「복사」 아이콘. */
   static JPanel codeLinks(Supplier<String> code, Consumer<String> insert) {
-    JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(12), 0));
-    ActionLink put = new ActionLink(EiDbBundle.message("ai.insert"));
-    put.addActionListener(e -> insert.accept(code.get()));
-    links.add(put);
-    links.add(copyLink(EiDbBundle.message("ai.copy"), code));
+    JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(2), 0));
+    links.add(AiChip.button("", AllIcons.ToolbarDecorator.Import, EiDbBundle.message("ai.insert"), () -> insert.accept(code.get())));
+    links.add(copyButton(EiDbBundle.message("ai.copy"), code));
     return links;
   }
 
-  /** 코드 위 한 줄: 왼쪽에 언어, 오른쪽에 링크. 아래에 code. */
+  /** 코드 위 한 줄: 왼쪽에 언어, 오른쪽에 아이콘. 아래에 code. */
   static JPanel codePanel(String lang, JPanel links, JComponent code) {
     JBLabel name = new JBLabel(lang);
     name.setForeground(NamedColorUtil.getInactiveTextColor());
     JPanel head = new JPanel(new BorderLayout());
     head.setBackground(mix(SHADE));
-    head.setBorder(JBUI.Borders.empty(4, 10, 4, 0));
+    head.setBorder(JBUI.Borders.empty(3, 10, 3, 4));
     head.add(name, BorderLayout.CENTER);
     head.add(links, BorderLayout.EAST);
-    JPanel panel = new JPanel(new BorderLayout());
-    panel.setBorder(JBUI.Borders.customLine(mix(LINE)));
+    JPanel panel = new AiChip.Box(new BorderLayout(), mix(SHADE)) {
+      @Override Color line() { return mix(LINE); }
+    };
+    panel.setBorder(JBUI.Borders.empty(1));
     panel.add(head, BorderLayout.NORTH);
     panel.add(code, BorderLayout.CENTER);
     return panel;
@@ -467,8 +506,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
         }
       });
 
-      ActionLink big = new ActionLink(EiDbBundle.message("ai.code.big"));
-      big.addActionListener(e -> {
+      AiChip big = AiChip.button("", AllIcons.General.ExpandComponent, EiDbBundle.message("ai.code.big"), () -> {
         AiCodeDialog dialog = new AiCodeDialog(project, lang, doc.getText(), insert);
         Disposer.register(AiTranscript.this, dialog.getDisposable());
         dialog.show();
@@ -511,7 +549,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     @Override public boolean open() { return !closed; }
 
-    /** 다 받은 코드에만 링크를 보인다. */
+    /** 다 받은 코드에만 아이콘을 보인다. */
     @Override
     public void done() {
       closed = true;

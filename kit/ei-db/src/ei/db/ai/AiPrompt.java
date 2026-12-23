@@ -396,6 +396,15 @@ public final class AiPrompt {
   public static final String ERROR_QUESTION =
     "이 오류의 원인과 고칠 곳을 알려 줘. 우리 소스에서 관련된 곳이 보이면 파일 이름과 줄로 짚어 줘.";
   public static final String EXPLAIN_QUESTION = "고른 텍스트가 무엇을 하는지 설명해 줘. 고칠 점이 보이면 같이 알려 줘.";
+  public static final String FILE_EXPLAIN_QUESTION = "현재 파일이 무슨 일을 하는지 먼저 한 문단으로 요약하고, 주요 메서드(화면이면 기능)를 하나씩 짧게 설명해 줘.";
+  public static final String FILE_BUG_QUESTION =
+    "현재 파일에서 버그가 될 곳을 찾아 줘: 값이 없을 때(null · 빈 목록), 조건 빠짐, 예외 처리, 트랜잭션, 동시 실행. " +
+    "문제마다 메서드 이름 · 왜 문제인지 · 수정한 코드를 적어 줘. 문제가 없으면 없다고 해.";
+  public static final String FILE_QUERY_QUESTION =
+    "현재 파일에 있는 쿼리를 개선해 줘: 인덱스를 못 타는 조건, 불필요한 조회 · 반복 조회, 잘못된 조인. " +
+    "결과가 달라지지 않게 하고, 고친 쿼리 전체와 왜 나아지는지를 적어 줘. 쿼리가 없으면 없다고 해.";
+  public static final String FILE_COMMENT_QUESTION =
+    "현재 파일의 클래스와 메서드에 한국어 주석을 달아 줘. 코드는 바꾸지 말고, 무슨 업무를 하는지만 짧게 적어 줘.";
   public static final String CONFLICT_QUESTION =
     "이 파일의 충돌을 설명해 줘: <<<<<<< 와 ======= 사이(내 쪽)와 ======= 와 >>>>>>> 사이(받은 쪽)가 각각 무엇을 바꿨는지, " +
     "어떻게 합치면 되는지. 충돌마다 합친 결과를 코드 블록으로 보여 줘.";

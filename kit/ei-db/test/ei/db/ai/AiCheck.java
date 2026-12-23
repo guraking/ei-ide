@@ -346,6 +346,8 @@ public class AiCheck {
     java.nio.file.Path three = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf"), "m");
     eq(AiEngine.missingShards(three), List.of("Qwen4-35B-A3B-Q8_0-00002-of-00003.gguf", "Qwen4-35B-A3B-Q8_0-00003-of-00003.gguf"));
 
+    eq(AiEngine.shortName("Qwen3.5-9B-Q4_K_M.gguf"), "Qwen3.5-9B-Q4_K_M");
+    eq(AiEngine.shortName("Qwen4-35B-A3B-IQ2_S-00001-of-00002.GGUF"), "Qwen4-35B-A3B-IQ2_S");
     // 소스 낱말: 카멜 · 밑줄 이름이 같은 붙임 꼴로 만나고, 한글은 두 글자 조각.
     Map<String, Integer> w = AiSource.words("SupPartLink SUP_PART_LINK 공급사");
     eq(w.get("suppartlink"), 2);

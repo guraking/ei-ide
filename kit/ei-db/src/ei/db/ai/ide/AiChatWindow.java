@@ -1,11 +1,14 @@
 package ei.db.ai.ide;
 
+import com.intellij.icons.AllIcons;
 import com.intellij.ide.AppLifecycleListener;
 import com.intellij.ide.DataManager;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
+import com.intellij.openapi.actionSystem.ActionGroup;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.CommonShortcuts;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
@@ -18,6 +21,8 @@ import com.intellij.openapi.fileChooser.FileChooser;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
+import com.intellij.openapi.fileEditor.FileEditorManagerListener;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
@@ -27,7 +32,6 @@ import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.IndexNotReadyException;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
-import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.util.Disposer;
@@ -42,17 +46,24 @@ import com.intellij.psi.PsiImportStatementBase;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiManager;
-import com.intellij.ui.OnePixelSplitter;
-import com.intellij.ui.ScrollPaneFactory;
-import com.intellij.ui.SimpleListCellRenderer;
-import com.intellij.ui.components.JBCheckBox;
+import com.intellij.ui.AnimatedIcon;
+import com.intellij.ui.DocumentAdapter;
+import com.intellij.ui.awt.RelativePoint;
 import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.ui.components.TextComponentEmptyText;
+import com.intellij.ui.components.panels.NonOpaquePanel;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
 import com.intellij.util.ThrowableRunnable;
+import com.intellij.util.ui.EmptyIcon;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
+import com.intellij.util.ui.NamedColorUtil;
+import com.intellij.util.ui.UIUtil;
+import com.intellij.util.ui.update.Activatable;
+import com.intellij.util.ui.update.UiNotifyConnector;
 import com.intellij.ui.JBColor;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiChat;
@@ -67,10 +78,15 @@ import ei.db.mybatis.MapperFiles;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
+import javax.swing.text.DefaultEditorKit;
 import java.awt.*;
-import java.awt.datatransfer.StringSelection;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -83,12 +99,12 @@ import java.util.function.Consumer;
 
 /**
  * 「AI 대화」 도구 창: AI 도우미 폴더의 엔진(llama-server)과 대화한다. 엔진은 도우미 프로그램과 같이 쓴다.
- * 「현재 파일 같이 보내기」를 켜면 보고 있는 파일(고른 글이 있으면 그것)과, 자바면 import 한 프로젝트 클래스 · 짝 매퍼 XML,
+ * 「현재 파일」을 켜면 보고 있는 파일(고른 글이 있으면 그것)과, 자바면 import 한 프로젝트 클래스 · 짝 매퍼 XML,
  * Vue · JS · TS 면 import 한 프로젝트 안 파일을 질문에 붙인다.
- * 「소스 찾아 보내기」를 켜면 프로젝트 소스 색인(AiSourceService)에서 질문과 관련 있는 조각을 찾아 같이 보내고, 보낸 파일을 대화에 적는다.
+ * 「소스 찾기」를 켜면 프로젝트 소스 색인(AiSourceService)에서 질문과 관련 있는 조각을 찾아 같이 보내고, 보낸 파일을 대화에 적는다.
  * 규칙 파일(AiRules: 공통 · 이 프로젝트)은 매번 지시문 뒤에 붙인다.
  * 다른 화면(오류 설명 · 충돌 설명 · 매퍼 점검)은 askExternal 로 정해진 글과 질문을 보낸다.
- * 창을 열어도 엔진을 켜지 않는다(보내기 · 켜기 단추를 눌렀을 때만).
+ * 창을 열어도 엔진을 켜지 않는다(보내기 · ▶ 를 눌렀거나, 켜진 채 모델을 바꿨을 때만).
  */
 public final class AiChatWindow extends JPanel implements Disposable {
   public static final String ID = "ei.db.AiChat";
@@ -122,28 +138,41 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final String MIN_MARK = ".min.";
   /** import 별칭(paths · baseUrl)을 읽는 설정 파일, 앞의 것부터. */
   private static final List<String> ALIAS_CONFIGS = List.of("jsconfig.json", "tsconfig.json");
+  /** 질문 필드의 처음 줄 수와, 커질 수 있는 창 높이의 비율. */
+  private static final int INPUT_ROWS = 2;
+  private static final double INPUT_SHARE = 0.4;
+  /** 엔진을 켜는 동안 쥐는 자물쇠. */
+  private static final Object STARTING = new Object();
   /** 다시 보내는 앞 대화 수(질문 + 답). */
   private static final int HISTORY = 6;
   /** 엔진을 이 IDE 가 켰는지. IDE 를 끌 때 그때만 끈다. */
   static final AtomicBoolean STARTED_HERE = new AtomicBoolean();
 
   private final Project project;
-  private final ComboBox<Path> modelBox = new ComboBox<>();
-  private final JBCheckBox deep = new JBCheckBox(EiDbBundle.message("ai.deep"));
-  private final JBCheckBox withFile = new JBCheckBox(EiDbBundle.message("ai.with.file"), true);
-  private final JBCheckBox withSource = new JBCheckBox(EiDbBundle.message("ai.with.source"),
-                                                       PropertiesComponent.getInstance().getBoolean(SOURCE_KEY, true));
+  private final AiChip deep = AiChip.toggle(EiDbBundle.message("ai.deep"), EiDbBundle.message("ai.deep.tip"), false);
+  private final AiChip withFile = AiChip.toggle("", EiDbBundle.message("ai.with.file.tip"), true);
+  private final AiChip withSource = AiChip.toggle(EiDbBundle.message("ai.with.source"), EiDbBundle.message("ai.with.source.tip"),
+                                                  PropertiesComponent.getInstance().getBoolean(SOURCE_KEY, true));
+  private final AiChip modelButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.model"), this::pickModel);
+  private final AiChip engineButton = AiChip.button("", AllIcons.Actions.Execute, EiDbBundle.message("ai.engine.on"), this::switchEngine);
+  private final AiChip.Send send = new AiChip.Send();
+  /** 상태 한 줄. 비었을 때도 자리를 지켜 질문 상자가 움직이지 않는다. */
   private final JBLabel status = new JBLabel(" ");
   private final AiTranscript transcript;
-  private final JBTextArea input = new JBTextArea(4, 1);
-  private final JButton send = new JButton(EiDbBundle.message("ai.send"));
-  private final JButton stopButton = new JButton(EiDbBundle.message("ai.stop"));
+  private final JBTextArea input = new JBTextArea(INPUT_ROWS, 1);
+  /** 고른 모델 파일. 없으면 null. 아래 넷은 화면 스레드에서만 읽고 쓴다. */
+  private Path model;
+  /** 켜져 있는 엔진의 모델 파일 이름. 꺼져 있으면 null. */
+  private String runningModel;
+  /** 엔진을 켜거나 끄는 중. */
+  private boolean switching;
+  /** 답을 받는 중. */
+  private boolean busy;
   private final List<AiChat.Message> history = new ArrayList<>();
   /** 다음 질문에 붙일 그림. 보낸 뒤 비운다(대화 기록에는 글만 남긴다). */
   private final List<String> images = new ArrayList<>();
-  private final JBLabel imageInfo = new JBLabel();
+  private final AiChip imageInfo = AiChip.button("", AllIcons.Actions.Close, EiDbBundle.message("ai.image.clear"), this::clearImages);
   private final AtomicBoolean stop = new AtomicBoolean();
-  private volatile String lastAnswer = "";
   /** 이 대화에 마지막으로 적은 규칙 파일 알림. 같은 알림을 질문마다 되풀이하지 않는다. */
   private volatile List<String> rulesNotices = List.of();
   /** 답을 받는 중인 차례. 화면 스레드에서만 읽고 쓴다. 없으면 null. */
@@ -152,120 +181,267 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private AiChatWindow(Project project) {
     super(new BorderLayout());
     this.project = project;
-    add(top(), BorderLayout.NORTH);
-    transcript = new AiTranscript(project, this::insertCode);
+    transcript = new AiTranscript(project, this::insertCode, suggestions());
     Disposer.register(this, transcript);
-    input.setFont(JBFont.label());
-    input.getEmptyText().setText(EiDbBundle.message("ai.input.hint"));
-    input.setLineWrap(true);
-    input.setWrapStyleWord(true);
-    input.setBorder(JBUI.Borders.empty(6));
-    JPanel bottom = new JPanel(new BorderLayout());
-    bottom.add(ScrollPaneFactory.createScrollPane(input, true), BorderLayout.CENTER);
-    bottom.add(buttons(), BorderLayout.SOUTH);
-    OnePixelSplitter split = new OnePixelSplitter(true, 0.75f);
-    split.setHonorComponentsMinimumSize(false);
-    split.setFirstComponent(transcript.component());
-    split.setSecondComponent(bottom);
-    add(split, BorderLayout.CENTER);
+    add(transcript.component(), BorderLayout.CENTER);
+    add(inputBox(), BorderLayout.SOUTH);
+    project.getMessageBus().connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, new FileEditorManagerListener() {
+      @Override public void selectionChanged(@NotNull FileEditorManagerEvent event) { updateFile(); }
+    });
+    updateFile();
     loadModels();
+    updateButtons();
+    new UiNotifyConnector.Once(this, new Activatable() {
+      @Override public void showNotify() { refreshEngine(); }
+    });
   }
 
-  private JComponent top() {
-    JPanel p = new JPanel(new BorderLayout(JBUI.scale(6), JBUI.scale(4)));
-    p.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(4, 6)));
-    p.add(new JBLabel(EiDbBundle.message("ai.model")), BorderLayout.WEST);
-    p.add(modelBox, BorderLayout.CENTER);
-    JButton folder = new JButton(EiDbBundle.message("ai.folder"));
-    p.add(folder, BorderLayout.EAST);
-    JPanel row = new JPanel(new WrapFlow(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
-    JButton on = new JButton(EiDbBundle.message("ai.engine.on"));
-    JButton off = new JButton(EiDbBundle.message("ai.engine.off"));
-    JButton rules = new JButton(EiDbBundle.message("ai.rules"));
-    rules.setToolTipText(EiDbBundle.message("ai.rules.tip"));
-    withSource.setToolTipText(EiDbBundle.message("ai.with.source.tip"));
-    row.add(on);
-    row.add(off);
-    row.add(deep);
-    row.add(withFile);
-    row.add(withSource);
-    row.add(rules);
-    row.add(status);
-    withSource.addActionListener(e -> PropertiesComponent.getInstance().setValue(SOURCE_KEY, withSource.isSelected(), true));
-    rules.addActionListener(e -> openRules(rules));
-    p.add(row, BorderLayout.SOUTH);
-    modelBox.setRenderer(SimpleListCellRenderer.create("", m -> m.getFileName().toString()));
-    modelBox.addActionListener(e -> {
-      if (modelBox.getSelectedItem() instanceof Path m) PropertiesComponent.getInstance().setValue(MODEL_KEY, m.getFileName().toString());
-    });
-    folder.addActionListener(e -> chooseHome());
-    on.addActionListener(e -> startEngine(null));
-    off.addActionListener(e -> ApplicationManager.getApplication().executeOnPooledThread(() -> {
-      try {
-        AiEngine.stop();
-        STARTED_HERE.set(false);
-        setStatus(EiDbBundle.message("ai.engine.stopped"));
-      }
-      catch (IOException ex) {
-        setStatus(ex.getMessage());
-      }
-    }));
+  /** 대화가 비었을 때: 열린 파일로 바로 묻는 질문들. */
+  private JComponent suggestions() {
+    JBLabel title = new JBLabel(EiDbBundle.message("ai.empty.title"), SwingConstants.CENTER);
+    title.setFont(JBFont.h3());
+    JPanel row = new NonOpaquePanel(new WrapFlow(FlowLayout.CENTER, JBUI.scale(6), JBUI.scale(6)));
+    row.add(suggestion("ai.ask.explain", AiPrompt.FILE_EXPLAIN_QUESTION));
+    row.add(suggestion("ai.ask.bug", AiPrompt.FILE_BUG_QUESTION));
+    row.add(suggestion("ai.ask.query", AiPrompt.FILE_QUERY_QUESTION));
+    row.add(suggestion("ai.ask.comment", AiPrompt.FILE_COMMENT_QUESTION));
+    JPanel p = new NonOpaquePanel(new BorderLayout(0, JBUI.scale(10)));
+    p.setBorder(JBUI.Borders.emptyTop(40));
+    p.add(title, BorderLayout.NORTH);
+    p.add(row, BorderLayout.CENTER);
     return p;
   }
 
-  private JComponent buttons() {
-    JPanel row = new JPanel(new WrapFlow(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
-    row.setBorder(JBUI.Borders.customLineTop(JBColor.border()));
-    JButton insert = new JButton(EiDbBundle.message("ai.insert"));
-    JButton copy = new JButton(EiDbBundle.message("ai.copy"));
-    JButton fresh = new JButton(EiDbBundle.message("ai.new"));
-    JButton picture = new JButton(EiDbBundle.message("ai.image"));
-    picture.setToolTipText(EiDbBundle.message("ai.image.tip"));
-    row.add(send);
-    row.add(stopButton);
-    row.add(insert);
-    row.add(copy);
-    row.add(fresh);
-    row.add(picture);
+  private AiChip suggestion(String key, String question) {
+    String label = EiDbBundle.message(key);
+    return AiChip.outlined(label, () -> {
+      if (busy) return;
+      if (FileEditorManager.getInstance(project).getSelectedTextEditor() == null) {
+        setStatus(EiDbBundle.message("ai.no.file"));
+        return;
+      }
+      withFile.setSelected(true);
+      start(label, question, null, false);
+    });
+  }
+
+  /** 질문 상자: 글이 늘면 창 높이의 INPUT_SHARE 까지 커지고, 아래 줄에 그림 · 모델 · 엔진 · 같이 보낼 것과 보내기. 상자 밑에 상태 한 줄. */
+  private JComponent inputBox() {
+    input.setFont(JBFont.label());
+    input.getEmptyText().setText(EiDbBundle.message("ai.input.hint"));
+    // 커서가 있어도 글을 쓰기 전까지 안내를 보인다.
+    TextComponentEmptyText.setupPlaceholderVisibility(input);
+    input.setLineWrap(true);
+    input.setWrapStyleWord(true);
+    input.setOpaque(false);
+    input.setBorder(JBUI.Borders.empty(4, 6));
+    JBScrollPane scroll = new JBScrollPane(input) {
+      @Override
+      public Dimension getPreferredSize() {
+        Dimension d = super.getPreferredSize();
+        int rows = input.getFontMetrics(input.getFont()).getHeight() * INPUT_ROWS + JBUI.scale(8);
+        d.height = Math.max(rows, Math.min(input.getPreferredSize().height, (int)(AiChatWindow.this.getHeight() * INPUT_SHARE)));
+        return d;
+      }
+    };
+    scroll.setBorder(JBUI.Borders.empty());
+    scroll.setOpaque(false);
+    scroll.getViewport().setOpaque(false);
+    scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+
+    modelButton.setHorizontalTextPosition(SwingConstants.LEADING);
+    imageInfo.setHorizontalTextPosition(SwingConstants.LEADING);
+    withSource.addActionListener(e -> PropertiesComponent.getInstance().setValue(SOURCE_KEY, withSource.isSelected(), true));
+    JPanel row = new NonOpaquePanel(new WrapFlow(FlowLayout.LEFT, JBUI.scale(4), JBUI.scale(3)));
+    row.add(AiChip.button("", AllIcons.General.Add, EiDbBundle.message("ai.image.tip"), this::pickImage));
+    row.add(modelButton);
+    row.add(engineButton);
+    row.add(withFile);
+    row.add(withSource);
+    row.add(deep);
     row.add(imageInfo);
-    picture.addActionListener(e -> pickImage());
-    input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_V, KeyEvent.CTRL_DOWN_MASK), "ai.paste");
-    input.getActionMap().put("ai.paste", new AbstractAction() {
-      @Override public void actionPerformed(java.awt.event.ActionEvent e) {
-        try {
-          String img = AiImages.fromClipboard();
-          if (img == null) input.paste();
-          else addImage(img);
-        }
-        catch (IOException ex) {
-          setStatus(ex.getMessage());
-        }
+    updateImageInfo();
+    JPanel right = new NonOpaquePanel(new BorderLayout());
+    right.setBorder(JBUI.Borders.empty(0, 4, 3, 4));
+    right.add(send, BorderLayout.SOUTH);
+    JPanel bar = new NonOpaquePanel(new BorderLayout());
+    bar.add(row, BorderLayout.CENTER);
+    bar.add(right, BorderLayout.EAST);
+
+    JPanel box = new AiChip.Box(new BorderLayout(), JBColor.lazy(UIUtil::getTextFieldBackground)) {
+      @Override Color line() { return input.isFocusOwner() ? JBUI.CurrentTheme.Focus.focusColor() : JBColor.border(); }
+    };
+    box.setBorder(JBUI.Borders.empty(4));
+    box.add(scroll, BorderLayout.CENTER);
+    box.add(bar, BorderLayout.SOUTH);
+    input.addFocusListener(new FocusAdapter() {
+      @Override public void focusGained(FocusEvent e) {
+        box.repaint();
+        refreshEngine();
+      }
+      @Override public void focusLost(FocusEvent e) { box.repaint(); }
+    });
+    input.getDocument().addDocumentListener(new DocumentAdapter() {
+      @Override protected void textChanged(@NotNull javax.swing.event.DocumentEvent e) { box.revalidate(); }
+    });
+
+    status.setFont(JBFont.small());
+    status.setForeground(NamedColorUtil.getInactiveTextColor());
+    status.setBorder(JBUI.Borders.empty(4, 6, 0, 6));
+    JPanel p = new NonOpaquePanel(new BorderLayout());
+    p.setBorder(JBUI.Borders.empty(4, 10, 8, 10));
+    p.add(box, BorderLayout.CENTER);
+    p.add(status, BorderLayout.SOUTH);
+    // 버튼 줄의 줄 수는 폭이 정해진 뒤에야 알 수 있다.
+    p.addComponentListener(new ComponentAdapter() {
+      @Override public void componentResized(ComponentEvent e) { SwingUtilities.invokeLater(row::revalidate); }
+    });
+
+    // IDE 의 붙여넣기보다 먼저 받아야 그림이 붙는다.
+    DumbAwareAction.create(e -> paste()).registerCustomShortcutSet(CommonShortcuts.getPaste(), input);
+    bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "ai.send", this::ask);
+    bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "ai.send", this::ask);
+    input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.SHIFT_DOWN_MASK), DefaultEditorKit.insertBreakAction);
+    send.addActionListener(e -> {
+      if (busy) stop.set(true);
+      else ask();
+    });
+    return p;
+  }
+
+  private void bind(KeyStroke key, String name, Runnable run) {
+    input.getInputMap().put(key, name);
+    input.getActionMap().put(name, new AbstractAction() {
+      @Override public void actionPerformed(java.awt.event.ActionEvent e) { run.run(); }
+    });
+  }
+
+  private void paste() {
+    try {
+      String img = AiImages.fromClipboard();
+      if (img == null) input.paste();
+      else addImage(img);
+    }
+    catch (IOException ex) {
+      setStatus(ex.getMessage());
+    }
+  }
+
+  /** 새 대화: 받는 중인 답은 멈추고, 새 대화의 기록에 넣지 않는다. */
+  private void clear() {
+    stop.set(true);
+    turn = null;
+    history.clear();
+    images.clear();
+    updateImageInfo();
+    transcript.clear();
+    rulesNotices = List.of();
+    input.requestFocusInWindow();
+  }
+
+  /** 「현재 파일」 버튼에 에디터에 열린 파일 이름을 보인다. */
+  private void updateFile() {
+    Editor editor = project.isDisposed() ? null : FileEditorManager.getInstance(project).getSelectedTextEditor();
+    VirtualFile f = editor == null ? null : FileDocumentManager.getInstance().getFile(editor.getDocument());
+    withFile.setText(f == null ? EiDbBundle.message("ai.with.file") : f.getName());
+    withFile.setIcon(f == null ? null : f.getFileType().getIcon());
+  }
+
+  /** 모델 · 엔진 · 보내기 버튼을 지금 상태에 맞춘다. */
+  private void updateButtons() {
+    modelButton.setText(home() == null ? EiDbBundle.message("ai.folder")
+                                       : model == null ? EiDbBundle.message("ai.model.empty") : AiEngine.shortName(model.getFileName().toString()));
+    modelButton.setEnabled(!busy && !switching);
+    boolean on = runningModel != null;
+    Icon icon = switching ? AnimatedIcon.Default.INSTANCE : on ? AllIcons.Actions.Suspend : AllIcons.Actions.Execute;
+    engineButton.setIcon(icon);
+    engineButton.setDisabledIcon(switching ? icon : null);
+    engineButton.setToolTipText(switching ? EiDbBundle.message("ai.engine.starting") : EiDbBundle.message(on ? "ai.engine.off" : "ai.engine.on"));
+    engineButton.setEnabled(!switching && (on || !busy && model != null));
+    send.showStop(busy, EiDbBundle.message(busy ? "ai.stop" : "ai.send"));
+    revalidate();
+  }
+
+  /** 모델 목록을 열고, 고르면 바로 바꾼다. 엔진이 켜져 있으면 고른 모델로 다시 켠다. 폴더를 정하지 않았으면 폴더부터 고른다. */
+  private void pickModel() {
+    if (home() == null) {
+      chooseHome();
+      return;
+    }
+    List<Path> models = loadModels();
+    if (models.isEmpty()) return;
+    DefaultActionGroup menu = new DefaultActionGroup();
+    for (Path m : models) {
+      AnAction item = DumbAwareAction.create(e -> useModel(m));
+      item.getTemplatePresentation().setText(AiEngine.shortName(m.getFileName().toString()), false);
+      item.getTemplatePresentation().setIcon(m.equals(model) ? AllIcons.Actions.Checked : EmptyIcon.ICON_16);
+      menu.add(item);
+    }
+    JBPopupFactory.getInstance()
+      .createActionGroupPopup(null, menu, DataManager.getInstance().getDataContext(modelButton), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false)
+      .show(new RelativePoint(modelButton, new Point(0, 0)));
+  }
+
+  private void useModel(Path m) {
+    if (busy || switching) return;
+    input.requestFocusInWindow();
+    model = m;
+    PropertiesComponent.getInstance().setValue(MODEL_KEY, m.getFileName().toString());
+    updateButtons();
+    if (runningModel != null && !runningModel.equals(m.getFileName().toString())) startEngine(null);
+  }
+
+  private void switchEngine() {
+    if (switching) return;
+    if (runningModel == null) {
+      startEngine(null);
+      return;
+    }
+    if (busy) stop.set(true);
+    switching = true;
+    updateButtons();
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      try {
+        AiEngine.stop();
+        STARTED_HERE.set(false);
+        engineIs(null, EiDbBundle.message("ai.engine.stopped"));
+      }
+      catch (IOException ex) {
+        setStatus(ex.getMessage());
+        engineIs(AiEngine.running().orElse(null), null);
       }
     });
-    stopButton.setEnabled(false);
-    send.addActionListener(e -> ask());
-    stopButton.addActionListener(e -> stop.set(true));
-    insert.addActionListener(e -> insertCode(AiPrompt.lastCode(lastAnswer)));
-    copy.addActionListener(e -> {
-      String code = AiPrompt.lastCode(lastAnswer);
-      CopyPasteManager.getInstance().setContents(new StringSelection(code != null ? code : lastAnswer));
+  }
+
+  /** 엔진을 켜거나 끄는 일이 끝났다. running 이 null 이면 꺼진 상태, text 가 null 이면 상태 줄은 그대로. */
+  private void engineIs(AiEngine.Running running, String text) {
+    ApplicationManager.getApplication().invokeLater(() -> {
+      switching = false;
+      showEngine(running, text);
     });
-    fresh.addActionListener(e -> {
-      // 받는 중인 답은 멈추고, 새 대화의 기록에 넣지 않는다.
-      stop.set(true);
-      turn = null;
-      history.clear();
-      images.clear();
-      updateImageInfo();
-      transcript.clear();
-      lastAnswer = "";
-      rulesNotices = List.of();
+  }
+
+  private void showEngine(AiEngine.Running running, String text) {
+    runningModel = running == null ? null : running.model();
+    Path home = home();
+    if (running != null && home != null) {
+      Path file = home.resolve(AiEngine.MODELS).resolve(running.model());
+      if (Files.isRegularFile(file)) model = file;
+    }
+    if (text != null) showStatus(text);
+    updateButtons();
+  }
+
+  /** 도우미 프로그램이나 다른 프로젝트 창이 켜고 끈 엔진을 버튼에 맞춘다. */
+  private void refreshEngine() {
+    if (busy || switching) return;
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      AiEngine.Running r = AiEngine.running().orElse(null);
+      ApplicationManager.getApplication().invokeLater(() -> {
+        if (busy || switching || (r == null ? runningModel == null : r.model().equals(runningModel))) return;
+        showEngine(r, r == null ? EiDbBundle.message("ai.engine.off.status") : EiDbBundle.message("ai.engine.on.status", AiEngine.label(r.variant())));
+      });
     });
-    input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "ai.send");
-    input.getActionMap().put("ai.send", new AbstractAction() {
-      @Override public void actionPerformed(java.awt.event.ActionEvent e) { ask(); }
-    });
-    return row;
   }
 
   private void pickImage() {
@@ -285,8 +461,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
     updateImageInfo();
   }
 
+  private void clearImages() {
+    images.clear();
+    updateImageInfo();
+  }
+
   private void updateImageInfo() {
-    imageInfo.setText(images.isEmpty() ? "" : EiDbBundle.message("ai.image.count", images.size()));
+    imageInfo.setText(EiDbBundle.message("ai.image.added", images.size()));
+    imageInfo.setVisible(!images.isEmpty());
   }
 
   static Path home() {
@@ -308,58 +490,69 @@ public final class AiChatWindow extends JPanel implements Disposable {
     loadModels();
   }
 
-  private void loadModels() {
-    modelBox.removeAllItems();
+  /** models 폴더를 다시 읽고, 고른 모델이 없어졌으면 저장해 둔 것이나 첫 모델로 바꾼다. */
+  private List<Path> loadModels() {
     Path home = home();
-    if (home == null) {
-      setStatus(EiDbBundle.message("ai.folder.none"));
-      return;
-    }
-    try {
-      String saved = PropertiesComponent.getInstance().getValue(MODEL_KEY);
-      for (Path m : AiEngine.models(home)) {
-        modelBox.addItem(m);
-        if (m.getFileName().toString().equals(saved)) modelBox.setSelectedItem(m);
+    List<Path> models = List.of();
+    if (home == null) showStatus(EiDbBundle.message("ai.folder.none"));
+    else {
+      try {
+        models = AiEngine.models(home);
+        if (models.isEmpty()) showStatus(EiDbBundle.message("ai.model.none"));
       }
-      setStatus(modelBox.getItemCount() == 0 ? EiDbBundle.message("ai.model.none") : " ");
+      catch (IOException e) {
+        showStatus(e.getMessage());
+      }
     }
-    catch (IOException e) {
-      setStatus(e.getMessage());
+    if (!models.contains(model)) {
+      model = models.isEmpty() ? null : models.get(0);
+      String saved = PropertiesComponent.getInstance().getValue(MODEL_KEY);
+      for (Path m : models) if (m.getFileName().toString().equals(saved)) model = m;
     }
+    updateButtons();
+    return models;
   }
 
-  /** 엔진을 켜고(켜져 있으면 그대로) then 을 백그라운드에서 잇는다. */
+  /** 엔진을 켜고(켜져 있으면 그대로) then 을 백그라운드에서 잇는다. 화면 스레드에서 부른다. */
   private void startEngine(Runnable then) {
     Path home = home();
-    if (home == null || !(modelBox.getSelectedItem() instanceof Path model)) {
+    Path chosen = model;
+    if (home == null || chosen == null) {
       String why = EiDbBundle.message(home == null ? "ai.folder.none" : "ai.model.none");
       setStatus(why);
       onTurn(t -> t.error(why));
       finishAsk();
       return;
     }
+    String name = chosen.getFileName().toString();
+    switching = !name.equals(runningModel);
+    updateButtons();
     new Task.Backgroundable(project, EiDbBundle.message("ai.engine.starting"), true) {
       @Override public void run(@NotNull ProgressIndicator indicator) {
         try {
-          boolean already = AiEngine.running().filter(r -> r.model().equals(model.getFileName().toString())).isPresent();
-          if (!already) {
-            String warn = AiEngine.memoryWarning(model);
-            if (warn != null && !confirm(warn)) {
-              onTurn(t -> t.note(EiDbBundle.message("ai.stopped")));
-              finishAsk();
-              return;
+          // ▶ 를 누르고 바로 질문을 보내도 엔진을 두 번 켜지 않는다.
+          synchronized (STARTING) {
+            boolean already = AiEngine.running().filter(r -> r.model().equals(name)).isPresent();
+            if (!already) {
+              String warn = AiEngine.memoryWarning(chosen);
+              if (warn != null && !confirm(warn)) {
+                onTurn(t -> t.note(EiDbBundle.message("ai.stopped")));
+                engineIs(AiEngine.running().orElse(null), null);
+                finishAsk();
+                return;
+              }
             }
+            AiEngine.Running r = AiEngine.start(home, chosen, text -> {
+              indicator.setText(text);
+              setStatus(text);
+            });
+            if (!already) STARTED_HERE.set(true);
+            engineIs(r, EiDbBundle.message("ai.engine.on.status", AiEngine.label(r.variant())));
           }
-          AiEngine.Running r = AiEngine.start(home, model, text -> {
-            indicator.setText(text);
-            setStatus(text);
-          });
-          if (!already) STARTED_HERE.set(true);
-          setStatus(EiDbBundle.message("ai.engine.on.status", r.model(), AiEngine.label(r.variant())));
           if (then != null) then.run();
         }
         catch (IOException e) {
-          setStatus(EiDbBundle.message("ai.engine.failed"));
+          engineIs(AiEngine.running().orElse(null), EiDbBundle.message("ai.engine.failed"));
           ApplicationManager.getApplication().invokeLater(() -> {
             if (turn != null) turn.error(e.getMessage());
             else transcript.error(e.getMessage());
@@ -369,6 +562,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         }
         catch (InterruptedException e) {
           Thread.currentThread().interrupt();
+          engineIs(null, EiDbBundle.message("ai.engine.off.status"));
           finishAsk();
         }
       }
@@ -384,9 +578,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private void ask() {
     String question = input.getText().strip();
-    if (question.isEmpty() || !send.isEnabled()) return;
+    if (question.isEmpty() || busy) return;
     input.setText("");
-    start(question, question, null);
+    start(question, question, null, withSource.isSelected());
   }
 
   /**
@@ -394,25 +588,24 @@ public final class AiChatWindow extends JPanel implements Disposable {
    * 이미 답을 받는 중이면 보내지 않고 알린다. 화면 스레드에서 부른다.
    */
   void askExternal(String shown, String question, String context) {
-    if (!send.isEnabled()) {
+    if (busy) {
       setStatus(EiDbBundle.message("ai.busy"));
       return;
     }
-    start(shown, question, context);
+    start(shown, question, context, withSource.isSelected());
   }
 
-  /** given 이 null 이면 「현재 파일 같이 보내기」 에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. */
-  private void start(String shown, String question, String given) {
+  /** given 이 null 이면 「현재 파일」 버튼에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. */
+  private void start(String shown, String question, String given, boolean source) {
     WriteIntentReadAction.run(this::saveRules);
     List<String> pics = List.copyOf(images);
     images.clear();
     updateImageInfo();
-    send.setEnabled(false);
-    stopButton.setEnabled(true);
+    busy = true;
+    updateButtons();
     stop.set(false);
     boolean thinking = deep.isSelected();
     boolean attach = given == null && withFile.isSelected();
-    boolean source = withSource.isSelected();
     // 「전체 소스 보여줘」 처럼 이름이 없으면 앞에서 부른 이름을 따른다. 다른 화면에서 온 질문은 붙인 글만 본다.
     String naming = given == null ? AiParts.naming(question, history) : "";
     Set<String> names = AiSource.names(naming);
@@ -485,11 +678,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (!answer.isBlank()) mine.copyable();
         history.add(AiChat.Message.user(shown));
         history.add(AiChat.Message.assistant(answer));
-        lastAnswer = answer;
       });
     }
     catch (IOException | RuntimeException e) {
-      onTurn(t -> t.error(EiDbBundle.message("ai.failed") + " " + e.getMessage()));
+      // ■ 로 엔진을 끄면 받던 답이 끊긴다.
+      if (stop.get()) onTurn(t -> t.note(EiDbBundle.message("ai.stopped")));
+      else onTurn(t -> t.error(EiDbBundle.message("ai.failed") + " " + e.getMessage()));
     }
     catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -552,18 +746,24 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  /** 「규칙 파일」: 공통 · 이 프로젝트 규칙을 열거나, 다른 파일로 정하거나, 기본 자리로 돌린다. */
-  private void openRules(JComponent anchor) {
-    Path base = AiSourceService.baseDir(project);
-    DefaultActionGroup menu = new DefaultActionGroup();
-    addRules(menu, AiRules.common(), "ai.rules.common", AiRules::chooseCommon);
-    if (base != null) {
-      menu.addSeparator();
-      addRules(menu, AiRules.project(base), "ai.rules.project", f -> AiRules.chooseProject(base, f));
+  /** ⋮ 메뉴의 「규칙 파일」: 공통 · 이 프로젝트 규칙을 열거나, 다른 파일로 정하거나, 기본 자리로 돌린다. */
+  private final class RulesMenu extends ActionGroup implements DumbAware {
+    RulesMenu() {
+      super(EiDbBundle.message("ai.rules"), true);
+      getTemplatePresentation().setDescription(EiDbBundle.message("ai.rules.tip"));
     }
-    JBPopupFactory.getInstance()
-      .createActionGroupPopup(null, menu, DataManager.getInstance().getDataContext(anchor), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false)
-      .showUnderneathOf(anchor);
+
+    @Override
+    public AnAction @NotNull [] getChildren(AnActionEvent e) {
+      Path base = AiSourceService.baseDir(project);
+      DefaultActionGroup menu = new DefaultActionGroup();
+      addRules(menu, AiRules.common(), "ai.rules.common", AiRules::chooseCommon);
+      if (base != null) {
+        menu.addSeparator();
+        addRules(menu, AiRules.project(base), "ai.rules.project", f -> AiRules.chooseProject(base, f));
+      }
+      return menu.getChildren(e);
+    }
   }
 
   /** 규칙 파일 자리를 정한다. null 이면 기본 자리. */
@@ -610,8 +810,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     ApplicationManager.getApplication().invokeLater(() -> {
       if (turn != null) turn.finish();
       turn = null;
-      send.setEnabled(true);
-      stopButton.setEnabled(false);
+      busy = false;
+      updateButtons();
     });
   }
 
@@ -781,11 +981,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return text.length() <= limit ? text : text.substring(0, limit) + "\n…(길어서 " + (text.length() - limit) + "자 줄임)";
   }
 
-  /** 코드를 편집기 커서 자리(고른 글이 있으면 그 자리)에 넣는다. code 가 null 이면 넣을 코드가 없다고 알린다. */
+  /** 코드를 편집기 커서 자리(고른 글이 있으면 그 자리)에 넣는다. */
   private void insertCode(String code) {
     Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
-    if (code == null || editor == null) {
-      setStatus(EiDbBundle.message(code == null ? "ai.no.code" : "ai.no.editor"));
+    if (editor == null) {
+      setStatus(EiDbBundle.message("ai.no.editor"));
       return;
     }
     Document doc = editor.getDocument();
@@ -811,7 +1011,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   private void setStatus(String text) {
-    ApplicationManager.getApplication().invokeLater(() -> status.setText(text));
+    ApplicationManager.getApplication().invokeLater(() -> showStatus(text));
+  }
+
+  /** 상자 밑 한 줄. 넘치는 글은 … 로 줄고 마우스를 올리면 다 보인다. */
+  private void showStatus(String text) {
+    status.setText(text);
+    status.setToolTipText(text);
   }
 
   @Override
@@ -835,7 +1041,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
       AiChatWindow panel = new AiChatWindow(project);
       Content c = ContentFactory.getInstance().createContent(panel, "", false);
       c.setDisposer(panel);
+      c.setPreferredFocusableComponent(panel.input);
       toolWindow.getContentManager().addContent(c);
+      AnAction fresh = DumbAwareAction.create(e -> panel.clear());
+      fresh.getTemplatePresentation().setText(EiDbBundle.message("ai.new"));
+      fresh.getTemplatePresentation().setIcon(AllIcons.General.Add);
+      toolWindow.setTitleActions(List.of(fresh));
+      AnAction folder = DumbAwareAction.create(e -> panel.chooseHome());
+      folder.getTemplatePresentation().setText(EiDbBundle.message("ai.folder"));
+      toolWindow.setAdditionalGearActions(new DefaultActionGroup(folder, panel.new RulesMenu()));
     }
   }
 
@@ -849,7 +1063,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     });
   }
 
-  /** 「AI 에게 물어보기」: 창을 열고 「현재 파일 같이 보내기」를 켠 뒤 입력 칸으로 간다(고른 글이 같이 간다). */
+  /** 「AI 에게 물어보기」: 창을 열고 「현재 파일」을 켠 뒤 입력 칸으로 간다(고른 글이 같이 간다). */
   public static void focusInput(Project project) {
     ToolWindow w = ToolWindowManager.getInstance(project).getToolWindow(ID);
     if (w == null) return;
