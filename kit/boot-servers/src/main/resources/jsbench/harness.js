@@ -273,6 +273,7 @@ const AMBIENT_FILE = 'ambient.d.ts';
 // TypeScript 한국어 메시지의 번역체를 개발 용어로 바꾼다. 받침이 달라지는 말은 바로 뒤 조사도 바꾼다.
 const KO_TERMS = [['매개 변수', '파라미터'], ['매개변수', '파라미터'], ['인수', '아규먼트'], ['형식', '타입'], ['개체', '객체']];
 const KO_JOSA = { '은(는)': '은(는)', '은': '는', '이': '가', '을': '를', '과': '와', '으로': '로' };
+const KO_JOSA_FINAL = { '는': '은', '가': '이', '를': '을', '와': '과', '로': '으로' };
 
 function koreanMessages() {
   const file = path.join(tsLib, 'ko', 'diagnosticMessages.generated.json');
@@ -281,7 +282,8 @@ function koreanMessages() {
   for (const key of Object.keys(messages)) {
     let m = messages[key];
     for (const [from, to] of KO_TERMS) m = m.replaceAll(from, to);
-    messages[key] = m.replace(/(?<!종)속성(은\(는\)|으로|은|이(?= )|을|과)?/g, (_, josa) => '프로퍼티' + (josa ? KO_JOSA[josa] : ''));
+    messages[key] = m.replace(/(?<!종)속성(은\(는\)|으로|은|이(?= )|을|과)?/g, (_, josa) => '프로퍼티' + (josa ? KO_JOSA[josa] : ''))
+      .replace(/함수(는|가|를|와|로)?/g, (_, josa) => '펑션' + (josa ? KO_JOSA_FINAL[josa] : ''));
   }
   return messages;
 }
@@ -372,6 +374,14 @@ function runTypeScript(ts, code) {
     const entry = map.findEntry(Number(line) - 1, Math.max(0, Number(column ?? 1) - 1));
     return entry?.originalLine === undefined ? all : '작업대.ts:' + (entry.originalLine + 1) + ':' + (entry.originalColumn + 1);
   });
+  // import('./x') 처럼 돌다가 부르는 모듈은 부른 때에야 없다고 알린다.
+  globalThis.require = name => {
+    try {
+      return require(name);
+    } catch (e) {
+      throw e.code === 'MODULE_NOT_FOUND' ? new Error('import 한 모듈(' + name + ')이 작업대에 없습니다.') : e;
+    }
+  };
   // 감싼 머리를 첫 줄에 붙여 줄 번호가 밀리지 않게 한다. 모듈과 같이 최상위 await 을 쓸 수 있고 strict 로 돈다.
   const script = new vm.Script('(async (exports, module) => {' + js + '\n})', { filename: CODE_FILE });
   const module = { exports: {} };

@@ -89,6 +89,14 @@ public final class TypeScriptBenchCheck {
         check(!r.failed() && r.events().size() == 1 && r.events().get(0).kind() == JsBench.Kind.OUT, "import 한 모듈이 없으면 돌리지 않는다: " + r.events());
         r = run(node, tsLib, "declare module '*.vue' {\n  const component: object;\n  export default component;\n}\nconsole.log('ok');");
         check(!r.failed() && r.events().size() == 1 && r.events().get(0).text().equals("ok"), "declare module 은 에러로 보지 않는다: " + r.events());
+        r = run(node, tsLib, "console.log(1);\nconst page = await import('./page');\nconsole.log(page);");
+        check(r.failed() && r.events().size() == 3 && r.events().get(2).text().contains("(./page)이 작업대에 없습니다.")
+                && r.events().get(2).text().contains("작업대.ts:2:") && !r.events().get(2).text().contains("harness"), "부른 때에 없는 모듈: " + r.events());
+        r = run(node, tsLib, "function save(): number {\n}\nconst n: number = 3;\nn();");
+        for (JsBench.Event e : r.events()) {
+            check(e.kind() == JsBench.Kind.TYPE && !JsBench.TypeProblem.of(e).korean().contains("함수"), "한국어 메시지는 펑션: " + e);
+        }
+        check(r.events().stream().anyMatch(e -> JsBench.TypeProblem.of(e).korean().contains("펑션")), "한국어 메시지는 펑션: " + r.events());
         r = run(node, tsLib, "const a = {");
         check(r.events().size() == 1 && r.events().get(0).kind() == JsBench.Kind.TYPE, "문법 에러: " + r.events());
         r = run(node, tsLib, "const fixed = Object.freeze({ qty: 1 }) as { qty: number };\nfixed.qty = 2;");

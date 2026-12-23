@@ -4513,8 +4513,13 @@ function latestOnly<A extends unknown[], R>(call: (...args: A) => Promise<R>): (
   let lastSeq = 0;
   return async (...args) => {
     const seq = ++lastSeq;
-    const result = await call(...args);
-    return seq === lastSeq ? result : null;
+    try {
+      const result = await call(...args);
+      return seq === lastSeq ? result : null;
+    } catch (e) {
+      if (seq !== lastSeq) return null; // 뒤 조회에 밀린 요청의 실패는 알리지 않습니다
+      throw e;
+    }
   };
 }
 
@@ -5187,7 +5192,7 @@ console.log(sorts);
 ## 등록 · 수정 폼
 
 ### 폼 타입과 저장 요청 타입 나누기
-> 입력 필드는 문자열이고 서버는 숫자 · null 을 받습니다. 옮기는 펑션 하나에 변환을 모아 두면 화면 곳곳에서 Number() 를 부르지 않습니다.
+> 입력 필드는 문자열이고 서버는 숫자 · null 을 받습니다. 옮기는 펑션 하나에 변환을 모아 두면 화면 곳곳에서 Number() 를 부르지 않습니다. 숫자가 아닌 글자는 밸리데이션에서 먼저 거릅니다.
 interface PartForm {
   partNo: string;
   partName: string;
@@ -5653,7 +5658,7 @@ function toRequest(form: ApprovalForm): ApprovalRequest | string {
     case 'reject':
       return comment ? { action: 'reject', comment } : '반려 사유를 넣으세요.';
     case 'delegate':
-      return form.toUserId ? { action: 'delegate', toUserId: form.toUserId } : '위임할 사람을 고르세요.';
+      return form.toUserId ? { action: 'delegate', toUserId: form.toUserId, comment: comment || undefined } : '위임할 사람을 고르세요.';
   }
 }
 
@@ -6292,7 +6297,7 @@ const rows: PartRow[] = [
 ];
 console.table(applySaved(rows, new Map([['new-1', 201]])));
 
-### 컬럼 정의 타입 만들기 (field 와 format 의 타입 맞추기)
+### 칼럼 정의 타입 만들기 (field 와 format 의 타입 맞추기)
 > field 마다 format 이 받는 값의 타입이 달라집니다. 행 타입에 없는 field 를 적으면 에러가 납니다. AG Grid 같은 제품에 넘기기 전 공통 정의로도 씁니다.
 type ColumnDef<T> = {
   [K in keyof T & string]: {
@@ -6325,7 +6330,7 @@ function cellText<T>(row: T, column: ColumnDef<T>): string {
 const row: OrderRow = { orderNo: 'PO-2026-0011', amount: 1250000, dueDate: null };
 for (const column of columns) console.log(column.header, cellText(row, column));
 
-### 편집 방법이 다른 컬럼 정의 (text · number · select)
+### 편집 방법이 다른 칼럼 정의 (text · number · select)
 > 편집 방법마다 필요한 설정이 다릅니다. select 인데 options 를 빠뜨리거나 text 에 min 을 적으면 에러가 납니다.
 type Editor =
   | { type: 'readonly' }
@@ -6557,7 +6562,7 @@ type PasteColumn<T> = { [K in keyof T]: { field: K; parse: (text: string) => T[K
 
 const COLUMNS: PasteColumn<OrderLine>[] = [
   { field: 'partNo', parse: (text) => text.toUpperCase() || undefined },
-  { field: 'qty', parse: (text) => (/^[\d,]+$/.test(text) ? Number(text.replace(/,/g, '')) : undefined) },
+  { field: 'qty', parse: (text) => (/^\d[\d,]*$/.test(text) ? Number(text.replace(/,/g, '')) : undefined) },
   { field: 'dueDate', parse: (text) => (text === '' ? null : text) },
 ];
 
@@ -8703,13 +8708,13 @@ const DAY_MS = 86_400_000;
 
 function cellToDate(cell: DateCell): string | null {
   if (cell === null || cell === undefined || cell === '') return null;
-  const time = typeof cell === 'number'
-    ? EXCEL_EPOCH_MS + Math.floor(cell) * DAY_MS
-    : Date.parse(`${cell.trim().replaceAll(/[./]/g, '-')}T00:00:00Z`);
-  return Number.isNaN(time) ? null : new Date(time).toISOString().slice(0, 10);
+  if (typeof cell === 'number') return new Date(EXCEL_EPOCH_MS + Math.floor(cell) * DAY_MS).toISOString().slice(0, 10);
+  const text = cell.trim().replaceAll(/[./]/g, '-');
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text ? text : null;  // 2월 31일도 null
 }
 
-const cells: DateCell[] = [46086, '2026.03.05', '2026/03/05', '3월 5일', null];
+const cells: DateCell[] = [46086, '2026.03.05', '2026/03/05', '2026-02-31', '3월 5일', null];
 for (const cell of cells) console.log(cell, cellToDate(cell));
 
 ### 파일 확장자 검사하기 (허용 목록에서 타입 뽑기)
@@ -8818,7 +8823,7 @@ console.log(csv);
 ### CSV 문자열을 헤더 이름으로 읽기 (따옴표 안의 콤마 처리)
 > 헤더 이름을 타입 파라미터로 받아 결과 행의 필드로 씁니다. 헤더가 없으면 에러를 내므로 돌려준 행의 필드는 항상 문자열입니다. 줄바꿈이 든 값은 다루지 않습니다.
 function splitLine(line: string): string[] {
-  return [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)]
+  return [...`,${line}`.matchAll(/,(?:"((?:[^"]|"")*)"|([^,]*))/g)]  // 앞에 콤마를 붙여 첫 값이 비어도 자리를 지킴
     .map(match => match[1]?.replaceAll('""', '"') ?? match[2] ?? '');
 }
 
@@ -8834,9 +8839,9 @@ function parseCsv<H extends string>(csv: string, headers: readonly H[]): Record<
   });
 }
 
-const csv = '부품번호,부품명,수량\n52910-P2000,"휠, 17인치",30\n58101-P2A00,브레이크 패드,\n';
+const csv = '부품번호,부품명,수량\n52910-P2000,"휠, 17인치",30\n58101-P2A00,브레이크 패드,\n,이름만 있는 행,5\n';
 const rows = parseCsv(csv, ['부품번호', '부품명', '수량']);
-for (const row of rows) console.log(row.부품번호, row.부품명, row.수량 || '수량 없음');
+for (const row of rows) console.log(row.부품번호 || '번호 없음', row.부품명, row.수량 || '수량 없음');
 // console.log(rows[0]?.단가);  // TS2339
 
 ### 첨부 목록에서 기존 · 새 파일 · 삭제를 나누어 다루기
@@ -9724,8 +9729,13 @@ function latestOnly<Args extends unknown[], T>(request: (...args: Args) => Promi
   let lastId = 0;
   return async (...args) => {
     const id = ++lastId;
-    const value = await request(...args);
-    return id === lastId ? { stale: false, value } : { stale: true };
+    try {
+      const value = await request(...args);
+      return id === lastId ? { stale: false, value } : { stale: true };
+    } catch (error) {
+      if (id !== lastId) return { stale: true };  // 밀린 요청의 실패도 버림
+      throw error;
+    }
   };
 }
 
@@ -9804,7 +9814,7 @@ async function mapLimit<T, R>(
   const worker = async (): Promise<void> => {
     for (const [index, item] of queue) results[index] = await work(item, index);
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
   return results;
 }
 
@@ -12126,25 +12136,29 @@ type LastSegment<P extends string> = P extends `${string}/${infer Rest}` ? LastS
 const page: LastSegment<'/quality/issues'> = 'issues';
 console.log(page);
 
-### TS2322 객체에 담은 코드가 string 으로 넓어졌을 때
-> 객체의 필드는 나중에 바뀔 수 있어서 'READY' 가 아니라 string 으로 추론됩니다. 변수에 타입을 붙이거나 그 값에 as const 를 붙입니다.
-type OrderStatus = 'READY' | 'SENT';
-interface Order {
-  orderNo: string;
-  status: OrderStatus;
+### TS2345 옵션 객체를 변수에 담아 펑션에 넘겼을 때
+> 「Type 'string' is not assignable to type 'Method'」 이 메시지 아래 줄에 나옵니다. 바로 넘기면 되는 객체도 변수에 담으면 method 가 string 으로 넓어집니다. 넓어지면 안 되는 값에 as const 를 붙입니다.
+type Method = 'GET' | 'POST';
+interface RequestOption {
+  url: string;
+  method: Method;
 }
-const draft = { orderNo: 'PO-001', status: 'READY' };
-const order: Order = draft;
-console.log(order);
+function send(option: RequestOption): string {
+  return `${option.method} ${option.url}`;
+}
+const option = { url: '/api/orders', method: 'POST' };
+console.log(send(option));
 --- 고친 코드
-type OrderStatus = 'READY' | 'SENT';
-interface Order {
-  orderNo: string;
-  status: OrderStatus;
+type Method = 'GET' | 'POST';
+interface RequestOption {
+  url: string;
+  method: Method;
 }
-const draft: Order = { orderNo: 'PO-001', status: 'READY' };
-const order: Order = draft;
-console.log(order.status); // READY
+function send(option: RequestOption): string {
+  return `${option.method} ${option.url}`;
+}
+const option = { url: '/api/orders', method: 'POST' as const };
+console.log(send(option));
 
 ### TS18047 다시 넣을 수 있는 let 변수를 콜백에서 썼을 때
 > 콜백을 만든 뒤에 let 변수에 다시 값을 넣으면 콜백 안에서는 좁힌 타입이 풀립니다. 콜백에서 쓸 값을 const 에 담아 둡니다.
