@@ -106,6 +106,35 @@ public class AiCheck {
     eq(AiPrompt.lastCode("```java\nA\n```\n그리고\n```sql\nB\n```"), "B");
     eq(AiPrompt.lastCode("코드 없음"), null);
 
+    // 답을 화면 조각으로: 글(HTML)과 코드.
+    eq(AiMarkdown.parse("설명\n```sql\nSELECT 1\n\n  FROM DUAL\n```\n끝"), List.of(
+      new AiMarkdown.Block(false, "", "<p>설명</p>", true), new AiMarkdown.Block(true, "sql", "SELECT 1\n\n  FROM DUAL", true),
+      new AiMarkdown.Block(false, "", "<p>끝</p>", true)));
+    eq(AiMarkdown.parse("```java\nList<A> a;"), List.of(new AiMarkdown.Block(true, "java", "List<A> a;", false)));
+    eq(AiMarkdown.parse("```"), List.of(new AiMarkdown.Block(true, "", "", false)));
+    eq(AiMarkdown.parse(""), List.of());
+    eq(AiMarkdown.parse("1. 하나\n   ```xml\n   <if test='a'>\n     B\n   ```\n2. 둘"), List.of(
+      new AiMarkdown.Block(false, "", "<ol start=\"1\"><li>하나</li></ol>", true), new AiMarkdown.Block(true, "xml", "<if test='a'>\n  B", true),
+      new AiMarkdown.Block(false, "", "<ol start=\"2\"><li>둘</li></ol>", true)));
+    eq(AiMarkdown.parse("````\n```\n````").get(0).text(), "```");
+    String[][] texts = {
+      {"## 원인 ##\n글\n둘째", "<h2>원인</h2><p>글<br>둘째</p>"},
+      {"- a\n  - b\n  - c\n- d\n  이어짐\n\n글", "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d<br>이어짐</li></ul><p>글</p>"},
+      {"- a\n\n- b", "<ul><li>a</li><li>b</li></ul>"},
+      {"- a\n1. b", "<ul><li>a</li></ul><ol start=\"1\"><li>b</li></ol>"},
+      {"| 칼럼 | 값 |\n|---|:-:|\n| A | `x` |\n| B \\| C | |", "<table><tr><th>칼럼</th><th>값</th></tr><tr><td>A</td><td><code>x</code></td></tr><tr><td>B | C</td><td></td></tr></table>"},
+      {"| 표 아님 |", "<p>| 표 아님 |</p>"},
+      {"a\n---\n> 하나\n> 둘", "<p>a</p><hr><blockquote>하나<br>둘</blockquote>"},
+      {"**`USER_ID` 값**이 List<String> & \"빈 값\"", "<p><b><code>USER_ID</code> 값</b>이 List&lt;String&gt; &amp; &quot;빈 값&quot;</p>"},
+      {"COUNT(*) 와 SUM(*) , a * b * c, SELECT * FROM a, b.* c.*", "<p>COUNT(*) 와 SUM(*) , a * b * c, SELECT * FROM a, b.* c.*</p>"},
+      {"*기울임* USER_ID_NO `**그대로**` ``a`b``", "<p><i>기울임</i> USER_ID_NO <code>**그대로**</code> <code>a`b</code></p>"},
+      {"[문서](https://a.b/c?d=1&e=2) [x](javascript:a)", "<p><a href=\"https://a.b/c?d=1&amp;e=2\">문서</a> [x](javascript:a)</p>"},
+      {"**닫지 않음", "<p>**닫지 않음</p>"},
+    };
+    for (String[] t : texts) eq(AiMarkdown.parse(t[0]), List.of(new AiMarkdown.Block(false, "", t[1], true)));
+    eq(List.of(AiMarkdown.extension("SQL"), AiMarkdown.extension("typescript"), AiMarkdown.extension(""), AiMarkdown.extension("c++"), AiMarkdown.extension("vue")),
+       List.of("sql", "ts", "txt", "txt", "vue"));
+
     // 프런트 파일이 가져오는 프로젝트 안 파일.
     eq(AiPrompt.frontImports("""
       import { ref } from 'vue'
@@ -253,6 +282,11 @@ public class AiCheck {
     for (AiSource.Hit h : hits) eq(h.path().contains("node_modules"), false);
     eq(index.search("공급사 목록", 100_000).get(0).path(), "back/src/Legacy.properties");
     eq(index.search("전혀없는낱말", 100_000), List.of());
+    // 관련이 뚜렷한 파일만: 찾을 낱말이 없는 질문 · 반도 안 맞는 질문이면 보내지 않고, 이름을 부르면 그 이름이 든 파일만. 이미 보낸 파일은 뺀다.
+    eq(index.search("이 코드에서 뭐가 문제야? 왜 안돼? 수정하고 설명해줘 sql", 100_000), List.of());
+    eq(index.search("거래명세 목록", 100_000), List.of());
+    eq(index.search("SupPartLinkMapper 공급사 목록", 100_000).size(), 1);
+    eq(index.search("공급사 목록", 100_000, Set.of(legacy)), List.of());
     // # 파일 붙이기: 이름 앞부분이 맞는 것 먼저, 낱말은 모두 들어 있어야 한다. 색인 밖 경로는 읽지 않는다.
     eq(index.names("sup", 10), List.of("back/src/SupPartLinkMapper.xml", "back/src/SupplierSourcingReqTrxService.java"));
     eq(index.names("src legacy", 10), List.of("back/src/Legacy.properties"));

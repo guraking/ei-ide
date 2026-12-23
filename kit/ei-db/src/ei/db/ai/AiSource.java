@@ -28,6 +28,8 @@ import java.util.regex.Pattern;
  * 색인은 이 PC 의 메모리에만 두고 밖으로 보내지 않는다. 다시 읽을 때(refresh)는 크기 · 고친 시각이 바뀐 파일만 다시 읽는다.
  * 낱말: 영문 이름은 통째(소문자)와 카멜 · 밑줄 조각, 밑줄을 뺀 붙임 꼴(SUP_PART_LINK 와 SupPartLink 가 만나게), 한글은 두 글자 조각.
  * 파일 점수는 BM25, 질문에 파일 이름(확장자 뺀 것)이 그대로 있으면 크게 올린다. 고른 파일에서는 질문 낱말이 가장 많이 모인 줄 묶음을 보낸다.
+ * 질문과 관련이 뚜렷한 파일만 보낸다: 질문에 소스에 있는 영문 이름이 있으면 그 이름이 든 파일만, 한글뿐이면 한글 낱말이 대부분 든 파일만,
+ * 그중 맨 앞 파일보다 점수가 많이 낮은 것은 뺀다. 「이 코드 설명해줘」처럼 찾을 낱말이 없는 질문이면 아무것도 보내지 않는다.
  */
 public final class AiSource {
   public static final Set<String> EXTS = Set.of("java", "kt", "xml", "vue", "js", "ts", "jsx", "tsx", "mjs", "cjs", "sql", "jsp",
@@ -46,6 +48,10 @@ public final class AiSource {
   static final int NAME_WINDOW = 160;
   /** 파일 이름이 질문에 있을 때 더하는 점수(BM25 한 낱말 몫의 몇 배). */
   static final double NAME_BOOST = 8;
+  /** 맨 앞 파일 점수의 이 비율이 안 되는 파일은 보내지 않는다. */
+  private static final double SCORE_CUT = 0.4;
+  /** 한글로만 물었을 때 파일에 들어 있어야 하는 질문 낱말의 비율(드문 낱말일수록 무겁게). */
+  private static final double COVER_CUT = 0.6;
   /** 옛 소스(EUC-KR · MS949). */
   private static final java.nio.charset.Charset LEGACY = java.nio.charset.Charset.forName("MS949");
   private static final double K1 = 1.2;
@@ -61,6 +67,17 @@ public final class AiSource {
     "false", "if", "else", "for", "while", "int", "long", "string", "boolean", "the", "of", "and", "to", "in", "is", "var", "let", "const",
     "function", "export", "default", "from", "java", "util", "lang", "org", "com", "get", "set", "value", "id", "name", "type", "div",
     "span", "template", "script", "style", "props", "data", "xml", "version", "encoding", "utf", "param", "throws", "try", "catch");
+
+  /** 질문에만 나오는 말: 소스 · 언어를 두루 가리키거나 부탁하는 말이라 찾을 낱말로 쓰지 않는다. */
+  private static final Set<String> ASK_STOP = Set.of(
+    "vue", "react", "js", "ts", "javascript", "typescript", "jsp", "html", "css", "json", "sql", "yml", "spring", "mybatis", "ai", "api", "npe");
+  /** 앞 묶음은 그 말로 시작하면, 뒤 묶음(이름씨)은 조사 · 하다 꼴만 붙었을 때만 뺀다(수정이력 · 처리상태는 찾을 낱말이다). */
+  private static final Pattern ASK_KOREAN = Pattern.compile(
+    "(이거|이게|이건|이것|이걸|이렇게|그거|그게|그건|그것|그럼|그리고|그런데|근데|저거|여기|거기|왜|어떻게|어디|어느|어떤|뭐|뭘|무엇|무슨|안녕|"
+    + "안돼|안되|알려|고쳐|고치|해줘|해주|주세요|만들|찾아|보여|봐줘|바꿔|읽어|읽는|있는|있어|없어|하는|하면|이면|되는|되나|나와|나오).*"
+    + "|(설명|수정|부탁|가능|부분|코드|소스|파일|쿼리|에러|오류|원인|이유|방법|이상|문제|테스트|동작|처리|현재|지금|전체)"
+    + "(이|가|을|를|은|는|도|의|에|에서|에는|로|으로|만|랑|이랑|하고|좀|야|인데|[해하할한돼되됐된].*)?"
+    + "|.|에서|으로|까지|부터|이랑|에는|인데|는데|할까|인가|나요");
 
   /** 찾은 조각: 루트 기준 경로 · 줄 범위(1부터) · 글. */
   public record Hit(String path, int fromLine, int toLine, String text) {}
@@ -229,12 +246,26 @@ public final class AiSource {
     }
   }
 
-  /** 질문과 가장 관련 있는 조각들. 글 길이 합이 limit(글자)를 넘지 않게 자른다. 색인이 없거나 맞는 낱말이 없으면 빈 목록. */
-  public synchronized List<Hit> search(String query, int limit) {
-    Map<String, Integer> q = words(query);
+  /** 질문과 가장 관련 있는 조각들. 글 길이 합이 limit(글자)를 넘지 않게 자른다. 색인이 없거나 관련이 뚜렷한 파일이 없으면 빈 목록. */
+  public List<Hit> search(String query, int limit) {
+    return search(query, limit, Set.of());
+  }
+
+  /** exclude: 이미 같이 보내서 또 보내지 않을 파일. */
+  public synchronized List<Hit> search(String query, int limit, Set<Path> exclude) {
+    StringBuilder kept = new StringBuilder();
     Set<String> names = new HashSet<>();
     Matcher m = IDENT.matcher(query);
-    while (m.find()) if (m.group().length() > MIN_WORD) names.add(m.group().toLowerCase(Locale.ROOT));
+    while (m.find()) {
+      String name = m.group().toLowerCase(Locale.ROOT);
+      if (ASK_STOP.contains(name)) continue;
+      kept.append(m.group()).append(' ');
+      if (name.length() > MIN_WORD && !STOP.contains(name)) names.add(name);
+    }
+    List<String> korean = new ArrayList<>();
+    m = HANGUL.matcher(query);
+    while (m.find()) if (!ASK_KOREAN.matcher(m.group()).matches()) korean.add(m.group());
+    Map<String, Integer> q = words(kept.append(String.join(" ", korean)).toString());
     int live = docs.size() - dead.size();
     if (live == 0 || q.isEmpty()) return List.of();
     double avg = Math.max(1, (double)totalLength / live);
@@ -258,6 +289,10 @@ public final class AiSource {
         score.merge(doc, v * norm, Double::sum);
       }
     }
+    Set<Integer> containing = new HashSet<>();
+    for (String name : names) {
+      if (idf.containsKey(name)) containing.addAll(documents(name));
+    }
     Set<Integer> named = new HashSet<>();
     for (Map.Entry<Path, Integer> e : byPath.entrySet()) {
       String base = baseName(e.getKey()).toLowerCase(Locale.ROOT);
@@ -266,12 +301,20 @@ public final class AiSource {
         score.merge(e.getValue(), NAME_BOOST * Math.max(1, maxIdf), Double::sum);
       }
     }
+    Map<Integer, Double> covered = containing.isEmpty() && named.isEmpty() ? covered(korean, idf, live) : null;
     List<Map.Entry<Integer, Double>> ranked = new ArrayList<>(score.entrySet());
     ranked.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));
     List<Hit> out = new ArrayList<>();
     int used = 0;
+    double top = -1;
     for (Map.Entry<Integer, Double> e : ranked) {
       if (out.size() >= TOP_FILES || used >= limit) break;
+      boolean related = named.contains(e.getKey())
+                        || (covered == null ? containing.contains(e.getKey()) : covered.getOrDefault(e.getKey(), 0.0) >= COVER_CUT);
+      if (!related) continue;
+      if (top < 0) top = e.getValue();
+      if (e.getValue() < top * SCORE_CUT) break;
+      if (exclude.contains(docs.get(e.getKey()).path())) continue;
       Doc d = docs.get(e.getKey());
       String text;
       try {
@@ -285,6 +328,39 @@ public final class AiSource {
       out.add(h);
       used += h.text().length();
     }
+    return out;
+  }
+
+  /** 파일마다 질문의 한글 낱말이 든 비율(0~1). 소스 어디에도 없는 낱말은 가장 드문 낱말로 친다. */
+  private Map<Integer, Double> covered(List<String> korean, Map<String, Double> idf, int live) {
+    Map<Integer, Double> out = new HashMap<>();
+    double total = 0;
+    for (String word : new HashSet<>(korean)) {
+      Map<Integer, Double> found = new HashMap<>();
+      double sum = 0;
+      double weight = 0;
+      for (String part : words(word).keySet()) {
+        Double v = idf.get(part);
+        if (v == null) continue;
+        sum += v;
+        weight = Math.max(weight, v);
+        for (int doc : documents(part)) found.merge(doc, v, Double::sum);
+      }
+      if (sum == 0) {
+        total += Math.log(1 + live);
+        continue;
+      }
+      total += weight;
+      for (Map.Entry<Integer, Double> e : found.entrySet()) out.merge(e.getKey(), weight * e.getValue() / sum, Double::sum);
+    }
+    for (Map.Entry<Integer, Double> e : out.entrySet()) e.setValue(e.getValue() / total);
+    return out;
+  }
+
+  private List<Integer> documents(String word) {
+    Postings p = postings.get(word);
+    List<Integer> out = new ArrayList<>();
+    for (int k = 0; k < p.n; k += 2) if (!dead.contains(p.a[k])) out.add(p.a[k]);
     return out;
   }
 
