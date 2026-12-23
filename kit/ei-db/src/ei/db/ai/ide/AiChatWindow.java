@@ -1,12 +1,15 @@
 package ei.db.ai.ide;
 
 import com.intellij.ide.AppLifecycleListener;
+import com.intellij.ide.DataManager;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
@@ -19,13 +22,16 @@ import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.DumbAware;
+import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.IndexNotReadyException;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
@@ -43,6 +49,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
+import com.intellij.util.ThrowableRunnable;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.ui.JBColor;
@@ -82,6 +89,7 @@ import java.util.function.Consumer;
 public final class AiChatWindow extends JPanel implements Disposable {
   public static final String ID = "ei.db.AiChat";
   static final String HOME_KEY = "ei.db.ai.home";
+  private static final String[] RULES_EXTENSIONS = {"md", "txt"};
   static final String MODEL_KEY = "ei.db.ai.model";
   private static final String SOURCE_KEY = "ei.db.ai.source";
   /** 찾아 보내는 소스 글 길이(글자): 현재 파일 · 고른 글을 같이 보낼 때와 아닐 때. 엔진 글 칸(64k 토큰) 안에 들게. */
@@ -133,6 +141,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private final JBLabel imageInfo = new JBLabel();
   private final AtomicBoolean stop = new AtomicBoolean();
   private volatile String lastAnswer = "";
+  /** 이 대화에 마지막으로 적은 규칙 파일 알림. 같은 알림을 질문마다 되풀이하지 않는다. */
+  private volatile List<String> rulesNotices = List.of();
   /** 답을 받는 중인 차례. 화면 스레드에서만 읽고 쓴다. 없으면 null. */
   private AiTranscript.Turn turn;
 
@@ -246,6 +256,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       updateImageInfo();
       transcript.clear();
       lastAnswer = "";
+      rulesNotices = List.of();
     });
     input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "ai.send");
     input.getActionMap().put("ai.send", new AbstractAction() {
@@ -389,6 +400,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** given 이 null 이면 「현재 파일 같이 보내기」 에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. */
   private void start(String shown, String question, String given) {
+    WriteIntentReadAction.run(this::saveRules);
     List<String> pics = List.copyOf(images);
     images.clear();
     updateImageInfo();
@@ -440,7 +452,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       String found = search == null ? "" : sources(search, sourceLimit, sent);
       List<AiChat.Message> msgs = new ArrayList<>();
-      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(null), AiRules.text(AiSourceService.baseDir(project)))));
+      AiRules.Loaded rules = AiRules.load(AiSourceService.baseDir(project));
+      if (!rules.notices().isEmpty() && !rules.notices().equals(rulesNotices)) onTurn(t -> t.notice(String.join("\n", rules.notices())));
+      rulesNotices = rules.notices();
+      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(null), rules.text())));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(found + full, pics));
       boolean[] thinkingShown = {false};
@@ -496,26 +511,72 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  /** 「규칙 파일」: 공통 · 이 프로젝트 중 골라, 없으면 틀을 만들어 편집기로 연다. */
+  /** 에디터에서 고치고 아직 저장하지 않은 규칙도 이번 질문부터 쓰게 저장한다. */
+  private void saveRules() {
+    Path base = AiSourceService.baseDir(project);
+    Path common = AiRules.common();
+    Path own = base == null ? null : AiRules.project(base);
+    FileDocumentManager files = FileDocumentManager.getInstance();
+    for (Document d : files.getUnsavedDocuments()) {
+      VirtualFile f = files.getFile(d);
+      if (f == null || !f.isInLocalFileSystem()) continue;
+      Path p = f.toNioPath();
+      if (p.equals(common) || p.equals(own)) files.saveDocument(d);
+    }
+  }
+
+  /** 「규칙 파일」: 공통 · 이 프로젝트 규칙을 열거나, 다른 파일로 정하거나, 기본 자리로 돌린다. */
   private void openRules(JComponent anchor) {
     Path base = AiSourceService.baseDir(project);
-    List<Path> files = new ArrayList<>(List.of(AiRules.common()));
-    if (base != null) files.add(AiRules.project(base));
-    com.intellij.openapi.ui.popup.JBPopupFactory.getInstance()
-      .createPopupChooserBuilder(files)
-      .setRenderer(SimpleListCellRenderer.create("", f -> EiDbBundle.message(f.equals(AiRules.common()) ? "ai.rules.common" : "ai.rules.project",
-                                                                             f.toString())))
-      .setItemChosenCallback(f -> {
-        try {
-          VirtualFile vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(AiRules.ensure(f));
-          if (vf != null) FileEditorManager.getInstance(project).openFile(vf, true);
-        }
-        catch (IOException e) {
-          setStatus(e.getMessage());
-        }
-      })
-      .createPopup()
+    DefaultActionGroup menu = new DefaultActionGroup();
+    addRules(menu, AiRules.common(), "ai.rules.common", AiRules::chooseCommon);
+    if (base != null) {
+      menu.addSeparator();
+      addRules(menu, AiRules.project(base), "ai.rules.project", f -> AiRules.chooseProject(base, f));
+    }
+    JBPopupFactory.getInstance()
+      .createActionGroupPopup(null, menu, DataManager.getInstance().getDataContext(anchor), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false)
       .showUnderneathOf(anchor);
+  }
+
+  /** 규칙 파일 자리를 정한다. null 이면 기본 자리. */
+  private interface RulesChooser {
+    void choose(Path file) throws IOException;
+  }
+
+  /** key: 파일 줄 글. 고르기 · 되돌리기 줄은 key.choose · key.reset. */
+  private void addRules(DefaultActionGroup menu, Path now, String key, RulesChooser chooser) {
+    menu.add(rulesItem(EiDbBundle.message(key, now.toString()), () -> {
+      VirtualFile vf = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(AiRules.ensure(now));
+      if (vf != null) FileEditorManager.getInstance(project).openFile(vf, true);
+    }));
+    menu.add(rulesItem(EiDbBundle.message(key + ".choose"), () -> {
+      VirtualFile f = FileChooser.chooseFile(
+        FileChooserDescriptorFactory.createSingleFileDescriptor().withExtensionFilter(EiDbBundle.message("ai.rules.filter"), RULES_EXTENSIONS),
+        project, LocalFileSystem.getInstance().refreshAndFindFileByNioFile(now));
+      if (f == null) return;
+      chooser.choose(f.toNioPath());
+      setStatus(EiDbBundle.message(key, f.getPresentableUrl()));
+    }));
+    if (!AiRules.isChosen(now)) return;
+    menu.add(rulesItem(EiDbBundle.message(key + ".reset"), () -> {
+      chooser.choose(null);
+      setStatus(EiDbBundle.message(key + ".reset"));
+    }));
+  }
+
+  private AnAction rulesItem(String text, ThrowableRunnable<IOException> run) {
+    AnAction item = DumbAwareAction.create(e -> {
+      try {
+        run.run();
+      }
+      catch (IOException ex) {
+        setStatus(ex.getMessage());
+      }
+    });
+    // 경로의 밑줄을 단축 글자로 읽지 않게.
+    item.getTemplatePresentation().setText(text, false);
+    return item;
   }
 
   private void finishAsk() {

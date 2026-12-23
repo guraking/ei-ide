@@ -231,6 +231,13 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       following(() -> add(p, getComponentZOrder(body)));
     }
 
+    /** 답 위에 적는 알림(규칙 파일을 못 읽음 · 잘림). */
+    void notice(String text) {
+      JBTextArea area = plain(text);
+      area.setForeground(NamedColorUtil.getInactiveTextColor());
+      following(() -> add(area, getComponentZOrder(body)));
+    }
+
     void error(String text) {
       JBTextArea area = plain(text);
       area.setForeground(NamedColorUtil.getErrorForeground());

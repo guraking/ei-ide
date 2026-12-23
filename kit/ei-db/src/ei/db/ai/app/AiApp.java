@@ -144,6 +144,8 @@ public final class AiApp {
   private final JLabel imageInfo = new JLabel();
   private final AtomicBoolean stop = new AtomicBoolean();
   private volatile String lastAnswer = "";
+  /** 이 대화에 마지막으로 적은 규칙 파일 알림. 같은 알림을 질문마다 되풀이하지 않는다. */
+  private volatile List<String> rulesNotices = List.of();
 
   private final JTextField exampleFilter = new JTextField();
   private final DefaultListModel<Examples.Example> exampleModel = new DefaultListModel<>();
@@ -877,6 +879,7 @@ public final class AiApp {
       updateImageInfo();
       transcript.setText("");
       lastAnswer = "";
+      rulesNotices = List.of();
     });
     toSql.addActionListener(e -> {
       String code = AiPrompt.lastCode(lastAnswer);
@@ -956,7 +959,12 @@ public final class AiApp {
       }
       String found = src == null ? "" : sources(src, question);
       List<AiChat.Message> msgs = new ArrayList<>();
-      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(kind), AiRules.text(rulesRoot()))));
+      AiRules.Loaded rules = AiRules.load(rulesRoot());
+      if (!rules.notices().equals(rulesNotices)) {
+        for (String n : rules.notices()) append("(" + n + ")\n", SOURCE_NOTE);
+      }
+      rulesNotices = rules.notices();
+      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(kind), rules.text())));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(found + full, pics));
       append("AI", ai());

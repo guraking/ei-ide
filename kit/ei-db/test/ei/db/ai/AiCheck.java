@@ -306,21 +306,52 @@ public class AiCheck {
     eq(AiSource.format(List.of(new AiSource.Hit("a/B.java", 3, 4, "x\ny\n"))), "[찾은 소스: a/B.java (줄 3~4)]\nx\ny\n\n");
 
     // 규칙 파일: 틀 그대로면 보내지 않고, 적은 줄만 보낸다(공통 · 프로젝트).
-    eq(AiRules.useful(AiRules.TEMPLATE), "");
-    eq(AiRules.useful("# 제목\n- 표는 CommonGrid\n-\n\n  - 날짜는 UTC  \n"), "- 표는 CommonGrid\n- 날짜는 UTC\n");
+    eq(AiRules.useful(AiRules.TEMPLATE, AiRules.LIMIT), "");
+    eq(AiRules.useful("# 제목\n- 표는 CommonGrid\n-\n\n  - 날짜는 UTC  \n", AiRules.LIMIT), "- 표는 CommonGrid\n- 날짜는 UTC\n");
     String oldHome = System.getProperty("user.home");
     java.nio.file.Path fakeHome = java.nio.file.Files.createTempDirectory("ai-home");
     System.setProperty("user.home", fakeHome.toString());
     try {
-      eq(AiRules.text(src), "");
+      eq(AiRules.load(src).text(), "");
       java.nio.file.Path common = AiRules.ensure(AiRules.common());
       eq(java.nio.file.Files.readString(common), AiRules.TEMPLATE);
-      eq(AiRules.text(src), "");
+      eq(AiRules.load(src).text(), "");
       java.nio.file.Files.writeString(common, AiRules.TEMPLATE + "- 공통 규칙 줄\n");
       java.nio.file.Files.createDirectories(AiRules.project(src).getParent());
       java.nio.file.Files.writeString(AiRules.project(src), "- 프로젝트 규칙 줄\n");
-      eq(AiRules.text(src), "[회사 공통 규칙]\n- 공통 규칙 줄\n\n[이 프로젝트 규칙]\n- 프로젝트 규칙 줄\n");
-      eq(AiRules.text(null), "[회사 공통 규칙]\n- 공통 규칙 줄\n");
+      eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 공통 규칙 줄\n\n[이 프로젝트 규칙]\n- 프로젝트 규칙 줄\n");
+      eq(AiRules.load(null).text(), "[회사 공통 규칙]\n- 공통 규칙 줄\n");
+      eq(AiRules.load(src).notices(), List.of());
+
+      // 다른 파일로 정하기: 그 자리에서 읽고, 없어지거나 길면 알리고, 되돌리면 기본 자리.
+      java.nio.file.Path mine = fakeHome.resolve("팀 규칙").resolve("a=b #1.md");
+      java.nio.file.Files.createDirectories(mine.getParent());
+      java.nio.file.Files.writeString(mine, "- 고른 규칙 줄\n");
+      AiRules.chooseCommon(mine);
+      eq(AiRules.common(), mine);
+      eq(AiRules.isChosen(mine), true);
+      eq(AiRules.load(null).text(), "[회사 공통 규칙]\n- 고른 규칙 줄\n");
+      AiRules.chooseProject(src, mine);
+      eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 고른 규칙 줄\n");
+      eq(AiRules.project(fakeHome), fakeHome.resolve(".moa-ai").resolve("규칙.md"));
+      java.nio.file.Files.writeString(mine, "- 열 글자 줄이다\n".repeat(1_000));
+      eq(AiRules.load(null).notices().size(), 1);
+      eq(AiRules.load(null).text().length() <= AiRules.LIMIT + "[회사 공통 규칙]\n".length(), true);
+      java.nio.file.Files.delete(mine);
+      eq(AiRules.load(null), new AiRules.Loaded("", List.of("규칙 파일을 읽지 못해 빼고 묻습니다: " + mine)));
+      boolean refused = false;
+      try {
+        AiRules.ensure(mine);
+      }
+      catch (java.io.IOException e) {
+        refused = true;
+      }
+      eq(refused && !java.nio.file.Files.exists(mine), true);
+      AiRules.chooseCommon(null);
+      eq(AiRules.common(), common);
+      eq(AiRules.project(src), mine);
+      AiRules.chooseProject(src, null);
+      eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 공통 규칙 줄\n\n[이 프로젝트 규칙]\n- 프로젝트 규칙 줄\n");
       eq(AiPrompt.withRules("지시", ""), "지시");
       eq(AiPrompt.withRules("지시", "R\n").endsWith("R\n"), true);
     }
