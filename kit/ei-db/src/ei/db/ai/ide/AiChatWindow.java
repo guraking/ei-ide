@@ -39,6 +39,7 @@ import com.intellij.openapi.wm.ToolWindowManager;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiImportStatementBase;
+import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.ui.OnePixelSplitter;
@@ -57,6 +58,7 @@ import ei.db.EiDbBundle;
 import ei.db.ai.AiChat;
 import ei.db.ai.AiEngine;
 import ei.db.ai.AiImages;
+import ei.db.ai.AiParts;
 import ei.db.ai.AiPrompt;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
@@ -71,8 +73,10 @@ import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -99,8 +103,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final int SEARCH_HEAD = 6_000;
   /** 소스 색인을 다시 훑는 간격(바뀐 파일만 다시 읽는다). */
   private static final long SOURCE_REFRESH_MILLIS = 60_000;
-  /** 붙이는 글 길이(글자): 현재 파일, 참조 클래스 · 참조 프런트 파일 하나, 매퍼 XML 하나. 엔진 글 칸(64k 토큰)을 넘지 않게. */
-  private static final int FILE_LIMIT = 60_000;
+  /** 이름을 부르지 않은 파일의 글 길이(글자): 참조 클래스 · 참조 프런트 파일 하나, 매퍼 XML 하나. 이름을 부른 파일은 AiParts.WHOLE_LIMIT 까지. */
   private static final int CLASS_LIMIT = 6_000;
   private static final int XML_LIMIT = 12_000;
   private static final int CLASS_COUNT = 5;
@@ -410,25 +413,26 @@ public final class AiChatWindow extends JPanel implements Disposable {
     boolean thinking = deep.isSelected();
     boolean attach = given == null && withFile.isSelected();
     boolean source = withSource.isSelected();
+    // 「전체 소스 보여줘」 처럼 이름이 없으면 앞에서 부른 이름을 따른다. 다른 화면에서 온 질문은 붙인 글만 본다.
+    String naming = given == null ? AiParts.naming(question, history) : "";
+    Set<String> names = AiSource.names(naming);
     AiTranscript.Turn mine = transcript.ask(shown + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())));
     turn = mine;
     ReadAction.nonBlocking(() -> {
-        if (given != null) return new Attached(given, Set.of());
-        if (!attach) return new Attached("", Set.of());
+        Attached a = new Attached(new ArrayList<>(), new HashSet<>(), new HashSet<>());
+        if (!attach) return a;
         try {
-          return context();
+          context(names, a);
         }
         catch (IndexNotReadyException e) {
-          return new Attached("", Set.of());
+          // 인덱싱이 막 시작됐으면 그때까지 붙인 것만 보낸다.
         }
+        return a;
       })
       .finishOnUiThread(com.intellij.openapi.application.ModalityState.any(), attached -> {
-        String ctx = attached.text();
-        String full = ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question;
         String search = given == null ? question : question + "\n" + cut(given, SEARCH_HEAD);
-        int limit = ctx.isEmpty() ? SOURCE_LIMIT : SOURCE_LIMIT_WITH_FILE;
-        List<AiChat.Message> before = List.copyOf(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
-        startEngine(() -> chat(mine, shown, full, pics, before, thinking, source ? search : null, limit, attached.files()));
+        List<AiChat.Message> before = AiParts.recent(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
+        startEngine(() -> chat(mine, shown, question, given, attached, pics, before, thinking, source ? search : null, naming));
       })
       .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
       .onError(e -> {
@@ -439,10 +443,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /**
    * 백그라운드에서: 엔진에 묻고 (before: 화면 스레드에서 떠 둔 앞 대화) 답을 조각마다 붙인다.
-   * search 가 있으면 소스 색인에서 그 낱말로 찾은 조각(sourceLimit 글자까지)을 질문 앞에 붙인다. sent 는 이미 붙인 파일이라 뺀다.
+   * 질문 앞에 붙이는 것: 소스 색인에서 찾은 조각(search 가 있을 때) · 이름을 부른 파일과 현재 파일(attached) · 다른 화면에서 준 글(given).
    */
-  private void chat(AiTranscript.Turn mine, String question, String full, List<String> pics, List<AiChat.Message> before, boolean thinking,
-                    String search, int sourceLimit, Set<Path> sent) {
+  private void chat(AiTranscript.Turn mine, String shown, String question, String given, Attached attached, List<String> pics,
+                    List<AiChat.Message> before, boolean thinking, String search, String naming) {
     try {
       AiEngine.Running engine = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status")));
       int port = engine.port();
@@ -450,14 +454,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!pics.isEmpty() && (home == null || AiEngine.visionFile(home.resolve(AiEngine.MODELS).resolve(engine.model())) == null)) {
         throw new IOException(EiDbBundle.message("ai.image.none"));
       }
-      String found = search == null ? "" : sources(search, sourceLimit, sent);
+      int room = AiParts.TOTAL_LIMIT - question.length() - (given == null ? 0 : given.length());
+      for (AiChat.Message m : before) room -= m.content().length();
+      String found = search == null ? "" : sources(search, naming, given != null, attached, room);
+      AiParts.Fitted files = AiParts.fit(attached.parts(), AiSource.names(naming), room - found.length());
+      if (!files.cut().isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.files.cut", String.join(", ", files.cut()))));
+      String ctx = found + files.text() + (given == null ? "" : given);
       List<AiChat.Message> msgs = new ArrayList<>();
       AiRules.Loaded rules = AiRules.load(AiSourceService.baseDir(project));
       if (!rules.notices().isEmpty() && !rules.notices().equals(rulesNotices)) onTurn(t -> t.notice(String.join("\n", rules.notices())));
       rulesNotices = rules.notices();
       msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(null), rules.text())));
       msgs.addAll(before);
-      msgs.add(AiChat.Message.user(found + full, pics));
+      msgs.add(AiChat.Message.user(ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question, pics));
       boolean[] thinkingShown = {false};
       String answer = AiChat.send(port, msgs, thinking, stop, piece -> {
         if (piece.thinking()) {
@@ -474,7 +483,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         mine.finish();
         if (stopped) mine.note(EiDbBundle.message("ai.stopped"));
         if (!answer.isBlank()) mine.copyable();
-        history.add(AiChat.Message.user(question));
+        history.add(AiChat.Message.user(shown));
         history.add(AiChat.Message.assistant(answer));
         lastAnswer = answer;
       });
@@ -490,18 +499,36 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  /** 소스 색인을 (오래됐으면) 다시 훑고 search 로 찾은 조각. 찾은 파일 이름을 대화에 적는다. 실패하면 빈 글. */
-  private String sources(String search, int limit, Set<Path> sent) {
+  /**
+   * 소스 색인을 (오래됐으면) 다시 훑어 naming 에 이름이 나온 파일은 attached 에 통째로 더하고, search 로 찾은 다른 파일의 조각을 돌려준다.
+   * 찾은 파일 이름을 대화에 적는다. 조각은 이름을 부른 파일이 들어가고 남는 자리만 쓴다. 실패하면 빈 글.
+   */
+  private String sources(String search, String naming, boolean external, Attached attached, int room) {
     try {
       AiSource src = AiSourceService.get(project).source();
       boolean first = !src.built();
       if (first) setStatus(EiDbBundle.message("ai.source.indexing"));
       AiSource.Stats st = src.refreshIfOlder(SOURCE_REFRESH_MILLIS, stop::get, this::setStatus);
       if (first && src.built()) setStatus(EiDbBundle.message(st.skipped() > 0 ? "ai.source.built.skipped" : "ai.source.built", st.files(), st.skipped()));
-      List<AiSource.Hit> hits = src.search(search, limit, sent);
-      if (hits.isEmpty()) return "";
       List<String> names = new ArrayList<>();
-      for (AiSource.Hit h : hits) names.add(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")");
+      int limit = external || !attached.parts().isEmpty() ? SOURCE_LIMIT_WITH_FILE : SOURCE_LIMIT;
+      for (Path p : src.named(naming)) {
+        if (attached.named().contains(p)) continue;
+        String text;
+        try {
+          text = AiSource.read(p);
+        }
+        catch (IOException e) {
+          continue;
+        }
+        attached.add("[물어본 파일: " + src.relative(p) + "]", p.getFileName().toString(), p, text, AiParts.WHOLE_LIMIT, AiParts.Rank.ASKED);
+        names.add(src.relative(p));
+      }
+      limit = Math.min(limit, room - attached.asked());
+      List<AiSource.Hit> hits = limit <= 0 ? List.of() : src.search(search, limit, attached.whole());
+      if (hits.isEmpty() && limit > 0 && !external) hits = src.search(naming, limit, attached.whole());
+      if (names.isEmpty() && hits.isEmpty()) return "";
+      for (AiSource.Hit h : hits) if (!names.contains(h.path())) names.add(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")");
       onTurn(t -> t.sources(names));
       return AiSource.format(hits);
     }
@@ -588,36 +615,57 @@ public final class AiChatWindow extends JPanel implements Disposable {
     });
   }
 
-  /** 질문에 붙인 글과 그 파일들. */
-  private record Attached(String text, Set<Path> files) {}
+  /** 질문에 붙일 파일들. whole: 소스 찾기에서 또 찾지 않을 파일(한도를 넘어 잘리는 파일은 넣지 않는다), named: 이름을 불러 붙인 파일. */
+  private record Attached(List<AiParts.Part> parts, Set<Path> whole, Set<Path> named) {
+    void add(String kind, VirtualFile f, String text, int limit, AiParts.Rank rank, Set<String> names) {
+      Path path = f.isInLocalFileSystem() ? f.toNioPath() : null;
+      boolean asked = path != null && AiSource.named(path, names);
+      add("[" + kind + ": " + f.getName() + "]", f.getName(), path, text, asked ? AiParts.WHOLE_LIMIT : limit, asked ? AiParts.Rank.ASKED : rank);
+    }
 
-  /** 읽기 동작 안에서: 보고 있는 파일 · import 한 프로젝트 클래스 · 짝 매퍼 XML · 프런트 import · JSP/HTML 이 붙인 파일. 열린 파일이 없으면 빈 글. */
-  private Attached context() {
+    void add(String head, String name, Path path, String text, int limit, AiParts.Rank rank) {
+      parts.add(new AiParts.Part(head, name, text, limit, rank));
+      if (path == null) return;
+      if (rank == AiParts.Rank.ASKED) named.add(path);
+      if (text.length() <= limit) whole.add(path);
+    }
+
+    /** 이름을 부른 파일들이 쓸 글 길이. */
+    int asked() {
+      int n = 0;
+      for (AiParts.Part p : parts) if (p.rank() == AiParts.Rank.ASKED) n += Math.min(p.text().length(), p.limit());
+      return n;
+    }
+  }
+
+  /** 읽기 동작 안에서 out 에 더한다: 보고 있는 파일 · import 한 프로젝트 클래스 · 짝 매퍼 XML · 프런트 import · JSP/HTML 이 붙인 파일. names 에 이름이 있는 파일은 통째로. */
+  private void context(Set<String> names, Attached out) {
     Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
-    if (editor == null) return new Attached("", Set.of());
+    if (editor == null) return;
     Document doc = editor.getDocument();
     VirtualFile vf = FileDocumentManager.getInstance().getFile(doc);
-    if (vf == null) return new Attached("", Set.of());
-    Set<Path> files = new HashSet<>();
-    addPath(files, vf);
-    StringBuilder b = new StringBuilder();
+    if (vf == null) return;
     SelectionModel sel = editor.getSelectionModel();
-    String text = sel.hasSelection() ? sel.getSelectedText() : doc.getText();
-    b.append("[현재 파일: ").append(vf.getName()).append(sel.hasSelection() ? " 의 고른 부분" : "").append("]\n")
-      .append(cut(text == null ? "" : text, FILE_LIMIT)).append("\n\n");
+    // 이름을 부르면 고른 부분이 있어도 파일을 통째로 보낸다.
+    if (sel.hasSelection() && !(vf.isInLocalFileSystem() && AiSource.named(vf.toNioPath(), names))) {
+      out.add("현재 파일의 고른 부분", vf, String.valueOf(sel.getSelectedText()), AiParts.WHOLE_LIMIT, AiParts.Rank.CURRENT, names);
+    }
+    else out.add("현재 파일", vf, doc.getText(), AiParts.WHOLE_LIMIT, AiParts.Rank.CURRENT, names);
     PsiFile psi = PsiManager.getInstance(project).findFile(vf);
     // 인덱싱 중에는 참조를 풀 수 없어 현재 파일만 보낸다.
     if (psi instanceof PsiJavaFile java && !DumbService.isDumb(project)) {
       ProjectFileIndex index = ProjectFileIndex.getInstance(project);
       int added = 0;
       if (java.getImportList() != null) {
-        for (PsiImportStatementBase imp : java.getImportList().getAllImportStatements()) {
+        List<PsiImportStatementBase> imports = new ArrayList<>(List.of(java.getImportList().getAllImportStatements()));
+        // 이름을 부른 클래스가 개수 한도에 밀리지 않게 앞으로.
+        imports.sort(Comparator.comparing(i -> !namedImport(i, names)));
+        for (PsiImportStatementBase imp : imports) {
           if (added >= CLASS_COUNT) break;
           if (!(imp.resolve() instanceof PsiClass cls) || cls.getContainingFile() == null) continue;
           VirtualFile f = cls.getContainingFile().getVirtualFile();
           if (f == null || !index.isInSourceContent(f)) continue;
-          addPath(files, f);
-          b.append("[참조 클래스: ").append(f.getName()).append("]\n").append(cut(cls.getContainingFile().getText(), CLASS_LIMIT)).append("\n\n");
+          out.add("참조 클래스", f, cls.getContainingFile().getText(), CLASS_LIMIT, AiParts.Rank.OTHER, names);
           added++;
         }
       }
@@ -626,8 +674,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         for (VirtualFile xml : MapperFiles.xmlFor(project, cls.getQualifiedName())) {
           Document xd = FileDocumentManager.getInstance().getDocument(xml);
           if (xd == null) continue;
-          addPath(files, xml);
-          b.append("[매퍼 XML: ").append(xml.getName()).append("]\n").append(cut(xd.getText(), XML_LIMIT)).append("\n\n");
+          out.add("매퍼 XML", xml, xd.getText(), XML_LIMIT, AiParts.Rank.OTHER, names);
         }
       }
     }
@@ -643,16 +690,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (f == null || f.equals(vf) || f.getName().contains(MIN_MARK)) continue;
         Document fd = FileDocumentManager.getInstance().getDocument(f);
         if (fd == null) continue;
-        addPath(files, f);
-        b.append("[참조 파일: ").append(f.getName()).append("]\n").append(cut(fd.getText(), CLASS_LIMIT)).append("\n\n");
+        out.add("참조 파일", f, fd.getText(), CLASS_LIMIT, AiParts.Rank.OTHER, names);
         added++;
       }
     }
-    return new Attached(b.toString(), files);
   }
 
-  private static void addPath(Set<Path> files, VirtualFile f) {
-    if (f.isInLocalFileSystem()) files.add(f.toNioPath());
+  private static boolean namedImport(PsiImportStatementBase imp, Set<String> names) {
+    PsiJavaCodeReferenceElement ref = imp.getImportReference();
+    return ref != null && ref.getReferenceName() != null && names.contains(ref.getReferenceName().toLowerCase(Locale.ROOT));
   }
 
   /**

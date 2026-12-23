@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -46,6 +47,9 @@ public final class AiSource {
   static final int STEP = 20;
   /** 이름이 그대로 맞은 파일은 묶음을 이만큼 더 크게 보낸다. */
   static final int NAME_WINDOW = 160;
+  /** 이름을 부른 파일을 통째로 보낼 때, 같은 이름의 파일 수와 모두 더한 파일 수의 한도. */
+  private static final int SAME_NAME = 3;
+  private static final int NAMED_FILES = 5;
   /** 파일 이름이 질문에 있을 때 더하는 점수(BM25 한 낱말 몫의 몇 배). */
   static final double NAME_BOOST = 8;
   /** 맨 앞 파일 점수의 이 비율이 안 되는 파일은 보내지 않는다. */
@@ -70,7 +74,7 @@ public final class AiSource {
 
   /** 질문에만 나오는 말: 소스 · 언어를 두루 가리키거나 부탁하는 말이라 찾을 낱말로 쓰지 않는다. */
   private static final Set<String> ASK_STOP = Set.of(
-    "vue", "react", "js", "ts", "javascript", "typescript", "jsp", "html", "css", "json", "sql", "yml", "spring", "mybatis", "ai", "api", "npe");
+    "vue", "react", "js", "ts", "javascript", "typescript", "jsp", "html", "css", "json", "sql", "yml", "spring", "mybatis", "ai", "api", "npe", "ide", "moa");
   /** 앞 묶음은 그 말로 시작하면, 뒤 묶음(이름씨)은 조사 · 하다 꼴만 붙었을 때만 뺀다(수정이력 · 처리상태는 찾을 낱말이다). */
   private static final Pattern ASK_KOREAN = Pattern.compile(
     "(이거|이게|이건|이것|이걸|이렇게|그거|그게|그건|그것|그럼|그리고|그런데|근데|저거|여기|거기|왜|어떻게|어디|어느|어떤|뭐|뭘|무엇|무슨|안녕|"
@@ -251,16 +255,58 @@ public final class AiSource {
     return search(query, limit, Set.of());
   }
 
+  /** 질문에 나온 영문 이름(소문자): 클래스 · 메서드 · 테이블일 수 있는 것. */
+  public static Set<String> names(String question) {
+    Set<String> out = new HashSet<>();
+    Matcher m = IDENT.matcher(question);
+    while (m.find()) {
+      String name = m.group().toLowerCase(Locale.ROOT);
+      if (name.length() > MIN_WORD && !STOP.contains(name) && !ASK_STOP.contains(name)) out.add(name);
+    }
+    return out;
+  }
+
+  /** 파일 이름(확장자 뺀 것)이 names 에 있는가. */
+  public static boolean named(Path file, Set<String> names) {
+    return names.contains(baseName(file).toLowerCase(Locale.ROOT));
+  }
+
+  /**
+   * 질문에 이름이 나온 파일들. 확장자까지 적었으면 그 파일만.
+   * 같은 이름이 SAME_NAME 개를 넘으면(index.vue 따위) 어느 것인지 알 수 없어 빼고,
+   * 모두 NAMED_FILES 개를 넘으면(붙여 넣은 스택 트레이스 따위) 통째로 볼 파일을 고른 것이 아니라 빈 목록.
+   */
+  public synchronized List<Path> named(String question) {
+    Set<String> names = names(question);
+    String asked = question.toLowerCase(Locale.ROOT);
+    Map<String, List<Path>> found = new TreeMap<>();
+    for (Path p : byPath.keySet()) {
+      if (named(p, names)) found.computeIfAbsent(baseName(p).toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(p);
+    }
+    List<Path> out = new ArrayList<>();
+    for (List<Path> same : found.values()) {
+      List<Path> exact = new ArrayList<>();
+      for (Path p : same) if (asked.contains(p.getFileName().toString().toLowerCase(Locale.ROOT))) exact.add(p);
+      List<Path> use = exact.isEmpty() ? same : exact;
+      if (use.size() > SAME_NAME) continue;
+      use.sort(null);
+      out.addAll(use);
+    }
+    return out.size() > NAMED_FILES ? List.of() : out;
+  }
+
+  /** 색인한 파일의 루트 기준 경로. */
+  public synchronized String relative(Path file) {
+    return docs.get(byPath.get(file)).relative();
+  }
+
   /** exclude: 이미 같이 보내서 또 보내지 않을 파일. */
   public synchronized List<Hit> search(String query, int limit, Set<Path> exclude) {
     StringBuilder kept = new StringBuilder();
-    Set<String> names = new HashSet<>();
+    Set<String> names = names(query);
     Matcher m = IDENT.matcher(query);
     while (m.find()) {
-      String name = m.group().toLowerCase(Locale.ROOT);
-      if (ASK_STOP.contains(name)) continue;
-      kept.append(m.group()).append(' ');
-      if (name.length() > MIN_WORD && !STOP.contains(name)) names.add(name);
+      if (!ASK_STOP.contains(m.group().toLowerCase(Locale.ROOT))) kept.append(m.group()).append(' ');
     }
     List<String> korean = new ArrayList<>();
     m = HANGUL.matcher(query);
