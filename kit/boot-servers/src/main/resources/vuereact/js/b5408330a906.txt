@@ -1,0 +1,81 @@
+--- Vue MergeTable.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const KEYS = ['carType', 'vendor'];
+const rows = ref([
+  { carType: 'MQ4', vendor: '가온정밀', partNo: '86611-R5000', partName: '리어 범퍼 커버' },
+  { carType: 'NX4', vendor: '가온정밀', partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { carType: 'NX4', vendor: '가온정밀', partNo: '52920-P2000', partName: '리어 범퍼 브래킷' },
+  { carType: 'NX4', vendor: '한빛성형', partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+]);
+
+const same = (a, b, depth) => !!a && KEYS.slice(0, depth + 1).every(k => a[k] === b[k]);
+const spans = computed(() => rows.value.map((row, i) => KEYS.map((_, depth) => {
+  if (same(rows.value[i - 1], row, depth)) return 0;
+  let n = 1;
+  while (same(rows.value[i + n], row, depth)) n++;
+  return n;
+})));
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>차종</th><th>업체</th><th>품번</th><th>품명</th></tr></thead>
+    <tbody>
+      <tr v-for="(row, i) in rows" :key="row.partNo">
+        <template v-for="(key, depth) in KEYS" :key="key">
+          <td v-if="spans[i][depth]" :rowspan="spans[i][depth]">{{ row[key] }}</td>
+        </template>
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <button @click="rows = rows.filter(r => r.partNo !== '52920-P2000')">리어 범퍼 브래킷 빼기</button>
+</template>
+
+--- React MergeTable.jsx
+import { useState } from 'react';
+
+const KEYS = ['carType', 'vendor'];
+const PARTS = [
+  { carType: 'MQ4', vendor: '가온정밀', partNo: '86611-R5000', partName: '리어 범퍼 커버' },
+  { carType: 'NX4', vendor: '가온정밀', partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { carType: 'NX4', vendor: '가온정밀', partNo: '52920-P2000', partName: '리어 범퍼 브래킷' },
+  { carType: 'NX4', vendor: '한빛성형', partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+];
+
+const same = (a, b, depth) => !!a && KEYS.slice(0, depth + 1).every(k => a[k] === b[k]);
+function spanOf(rows, i, depth) {
+  const row = rows[i];
+  if (same(rows[i - 1], row, depth)) return 0;
+  let n = 1;
+  while (same(rows[i + n], row, depth)) n++;
+  return n;
+}
+
+export default function MergeTable() {
+  const [rows, setRows] = useState(PARTS);
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>차종</th><th>업체</th><th>품번</th><th>품명</th></tr></thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={row.partNo}>
+              {KEYS.map((key, depth) => {
+                const span = spanOf(rows, i, depth);
+                return span > 0 && <td key={key} rowSpan={span}>{row[key]}</td>;
+              })}
+              <td>{row.partNo}</td>
+              <td>{row.partName}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button onClick={() => setRows(rows.filter(r => r.partNo !== '52920-P2000'))}>리어 범퍼 브래킷 빼기</button>
+    </>
+  );
+}

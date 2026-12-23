@@ -1,0 +1,102 @@
+--- Vue BomTree.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const list = [
+  { partNo: '86500-P2000', parentNo: null, partName: '프런트 범퍼 어셈블리', qty: 1 },
+  { partNo: '86511-N9000', parentNo: '86500-P2000', partName: '프런트 범퍼 커버', qty: 1 },
+  { partNo: '52910-P2000', parentNo: '86500-P2000', partName: '프런트 범퍼 브래킷', qty: 2 },
+  { partNo: '52911-P2000', parentNo: '52910-P2000', partName: '브래킷 플레이트', qty: 1 },
+  { partNo: '52912-P2000', parentNo: '52910-P2000', partName: '용접 너트', qty: 4 },
+  { partNo: '52912-P2000', parentNo: '86511-N9000', partName: '용접 너트', qty: 2 },
+  { partNo: '86350-R0100', parentNo: null, partName: '라디에이터 그릴', qty: 1 },
+];
+const open = ref([]);
+const parents = [...new Set(list.map(b => b.parentNo).filter(no => no !== null))];
+
+function walk(parentNo, level, path = '') {
+  return list.filter(b => b.parentNo === parentNo).map(b => ({ ...b, level, path: `${path}/${b.partNo}` }))
+    .flatMap(b => [b, ...(open.value.includes(b.partNo) ? walk(b.partNo, level + 1, b.path) : [])]);
+}
+const visible = computed(() => walk(null, 0));
+
+function toggle(partNo) {
+  open.value = open.value.includes(partNo) ? open.value.filter(no => no !== partNo) : [...open.value, partNo];
+}
+</script>
+
+<template>
+  <div>
+    <button @click="open = parents">모두 펼치기</button>
+    <button @click="open = []">모두 접기</button>
+  </div>
+  <table>
+    <thead><tr><th>품명</th><th>품번</th><th class="qty">소요량</th></tr></thead>
+    <tbody>
+      <tr v-for="b in visible" :key="b.path">
+        <td :style="{ paddingLeft: `${8 + b.level * 24}px` }">
+          <button v-if="parents.includes(b.partNo)" class="toggle" :aria-label="`${b.partName} 하위`" :aria-expanded="open.includes(b.partNo)"
+            @click="toggle(b.partNo)">{{ open.includes(b.partNo) ? '▼' : '▶' }}</button>
+          <span v-else class="toggle"></span>
+          {{ b.partName }}
+        </td>
+        <td>{{ b.partNo }}</td>
+        <td class="qty">{{ b.qty }}</td>
+      </tr>
+      <tr v-if="!list.length"><td colspan="3">BOM 이 없습니다.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React BomTree.jsx
+import { useState } from 'react';
+
+const list = [
+  { partNo: '86500-P2000', parentNo: null, partName: '프런트 범퍼 어셈블리', qty: 1 },
+  { partNo: '86511-N9000', parentNo: '86500-P2000', partName: '프런트 범퍼 커버', qty: 1 },
+  { partNo: '52910-P2000', parentNo: '86500-P2000', partName: '프런트 범퍼 브래킷', qty: 2 },
+  { partNo: '52911-P2000', parentNo: '52910-P2000', partName: '브래킷 플레이트', qty: 1 },
+  { partNo: '52912-P2000', parentNo: '52910-P2000', partName: '용접 너트', qty: 4 },
+  { partNo: '52912-P2000', parentNo: '86511-N9000', partName: '용접 너트', qty: 2 },
+  { partNo: '86350-R0100', parentNo: null, partName: '라디에이터 그릴', qty: 1 },
+];
+const parents = [...new Set(list.map(b => b.parentNo).filter(no => no !== null))];
+
+function walk(parentNo, level, open, path = '') {
+  return list.filter(b => b.parentNo === parentNo).map(b => ({ ...b, level, path: `${path}/${b.partNo}` }))
+    .flatMap(b => [b, ...(open.includes(b.partNo) ? walk(b.partNo, level + 1, open, b.path) : [])]);
+}
+
+export default function BomTree() {
+  const [open, setOpen] = useState([]);
+
+  const toggle = (partNo) => setOpen(open.includes(partNo) ? open.filter(no => no !== partNo) : [...open, partNo]);
+
+  return (
+    <>
+      <div>
+        <button onClick={() => setOpen(parents)}>모두 펼치기</button>
+        <button onClick={() => setOpen([])}>모두 접기</button>
+      </div>
+      <table>
+        <thead><tr><th>품명</th><th>품번</th><th className="qty">소요량</th></tr></thead>
+        <tbody>
+          {walk(null, 0, open).map(b => (
+            <tr key={b.path}>
+              <td style={{ paddingLeft: 8 + b.level * 24 }}>
+                {parents.includes(b.partNo)
+                  ? <button className="toggle" aria-label={`${b.partName} 하위`} aria-expanded={open.includes(b.partNo)}
+                      onClick={() => toggle(b.partNo)}>{open.includes(b.partNo) ? '▼' : '▶'}</button>
+                  : <span className="toggle" />}
+                {' '}{b.partName}
+              </td>
+              <td>{b.partNo}</td>
+              <td className="qty">{b.qty}</td>
+            </tr>
+          ))}
+          {!list.length && <tr><td colSpan={3}>BOM 이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

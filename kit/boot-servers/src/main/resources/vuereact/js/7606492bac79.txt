@@ -1,0 +1,83 @@
+--- Vue CodeName.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const codes = ref([]);
+const parts = ref([]);
+const error = ref('');
+const names = computed(() => new Map(codes.value.map(c => [c.cd, c.cdNm])));
+
+function codeName(cd) {
+  return cd ? names.value.get(cd) ?? cd : '-';
+}
+
+onMounted(async () => {
+  try {
+    const [codeRes, partRes] = await Promise.all([
+      api.get('/code/list', { params: { grpCd: 'PART_STATUS' } }),
+      api.get('/part/list'),
+    ]);
+    codes.value = codeRes.data;
+    parts.value = partRes.data;
+  } catch {
+    error.value = '조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <p v-if="error">{{ error }}</p>
+  <table v-else>
+    <thead><tr><th>품번</th><th>품명</th><th>상태</th></tr></thead>
+    <tbody>
+      <tr v-for="p in parts" :key="p.partNo">
+        <td>{{ p.partNo }}</td><td>{{ p.partName }}</td><td>{{ codeName(p.status) }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React CodeName.jsx
+import { useEffect, useMemo, useState } from 'react';
+import api from '@/api';
+
+export default function CodeName() {
+  const [codes, setCodes] = useState([]);
+  const [parts, setParts] = useState([]);
+  const [error, setError] = useState('');
+  const names = useMemo(() => new Map(codes.map(c => [c.cd, c.cdNm])), [codes]);
+
+  function codeName(cd) {
+    return cd ? names.get(cd) ?? cd : '-';
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([
+      api.get('/code/list', { params: { grpCd: 'PART_STATUS' }, signal }),
+      api.get('/part/list', { signal }),
+    ]).then(([codeRes, partRes]) => {
+      setCodes(codeRes.data);
+      setParts(partRes.data);
+    }).catch(() => {
+      if (!signal.aborted) setError('조회하지 못했습니다.');
+    });
+    return () => controller.abort();
+  }, []);
+
+  if (error) return <p>{error}</p>;
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>상태</th></tr></thead>
+      <tbody>
+        {parts.map(p => (
+          <tr key={p.partNo}>
+            <td>{p.partNo}</td><td>{p.partName}</td><td>{codeName(p.status)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

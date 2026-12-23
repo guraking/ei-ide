@@ -1,0 +1,76 @@
+--- Vue MonthPicker.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const YEARS = 5;
+const toYm = (year, month) => new Date(year, month - 1, 1).toLocaleDateString('sv-SE').slice(0, 7);
+const now = new Date();
+const thisYm = toYm(now.getFullYear(), now.getMonth() + 1);
+const years = Array.from({ length: YEARS }, (_, i) => now.getFullYear() - i);
+const firstYm = toYm(years[YEARS - 1], 1);
+
+const ym = ref(thisYm);
+function change(y, m) {
+  const next = toYm(y, m);
+  ym.value = next > thisYm ? thisYm : next;
+}
+
+const year = computed({ get: () => Number(ym.value.slice(0, 4)), set: y => change(y, month.value) });
+const month = computed({ get: () => Number(ym.value.slice(5)), set: m => change(year.value, m) });
+</script>
+
+<template>
+  <h3>월 마감 조회</h3>
+  <p>
+    <button aria-label="이전 달" :disabled="ym <= firstYm" @click="change(year, month - 1)">◀</button>
+    <select v-model="year" aria-label="연도">
+      <option v-for="y in years" :key="y" :value="y">{{ y }}년</option>
+    </select>
+    <select v-model="month" aria-label="월">
+      <option v-for="m in 12" :key="m" :value="m" :disabled="toYm(year, m) > thisYm">{{ m }}월</option>
+    </select>
+    <button aria-label="다음 달" :disabled="ym >= thisYm" @click="change(year, month + 1)">▶</button>
+  </p>
+  <p>조회 월: {{ ym }}</p>
+</template>
+
+--- React MonthPicker.jsx
+import { useState } from 'react';
+
+const YEARS = 5;
+const toYm = (year, month) => new Date(year, month - 1, 1).toLocaleDateString('sv-SE').slice(0, 7);
+
+export default function MonthPicker() {
+  const now = new Date();
+  const thisYm = toYm(now.getFullYear(), now.getMonth() + 1);
+  const years = Array.from({ length: YEARS }, (_, i) => now.getFullYear() - i);
+  const firstYm = toYm(years[YEARS - 1], 1);
+
+  const [ym, setYm] = useState(thisYm);
+  const year = Number(ym.slice(0, 4));
+  const month = Number(ym.slice(5));
+
+  function change(y, m) {
+    const next = toYm(y, m);
+    setYm(next > thisYm ? thisYm : next);
+  }
+
+  return (
+    <>
+      <h3>월 마감 조회</h3>
+      <p>
+        <button aria-label="이전 달" disabled={ym <= firstYm} onClick={() => change(year, month - 1)}>◀</button>
+        <select aria-label="연도" value={year} onChange={e => change(Number(e.target.value), month)}>
+          {years.map(y => <option key={y} value={y}>{y}년</option>)}
+        </select>
+        <select aria-label="월" value={month} onChange={e => change(year, Number(e.target.value))}>
+          {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
+            <option key={m} value={m} disabled={toYm(year, m) > thisYm}>{m}월</option>
+          ))}
+        </select>
+        <button aria-label="다음 달" disabled={ym >= thisYm} onClick={() => change(year, month + 1)}>▶</button>
+      </p>
+      <p>조회 월: {ym}</p>
+    </>
+  );
+}

@@ -1,0 +1,92 @@
+--- Vue AutoSave.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const SAVE_DELAY = 800;
+
+const text = ref('프런트 범퍼 단차 1.2mm');
+const savedText = ref(text.value);
+const saving = ref(false);
+const failed = ref(false);
+const dirty = computed(() => text.value !== savedText.value);
+
+const status = computed(() => {
+  if (failed.value) return '저장하지 못했습니다.';
+  if (saving.value) return '저장 중…';
+  return dirty.value ? '입력 중…' : '모두 저장됨';
+});
+
+async function save() {
+  const sent = text.value;
+  saving.value = true;
+  try {
+    await api.put('/issue/IS-2026-0142/memo', { memo: sent });
+    savedText.value = sent;
+  } catch {
+    failed.value = true;
+  } finally {
+    saving.value = false;
+  }
+}
+
+watch([text, saving, failed], () => {
+  if (!dirty.value || saving.value || failed.value) return;
+  const timer = setTimeout(save, SAVE_DELAY);
+  onWatcherCleanup(() => clearTimeout(timer));
+});
+</script>
+
+<template>
+  <label for="memo">IS-2026-0142 메모</label>
+  <textarea id="memo" v-model="text" rows="4" @input="failed = false" />
+  <p role="status">
+    {{ status }}
+    <button v-if="failed" @click="failed = false">다시 저장</button>
+  </p>
+</template>
+
+--- React AutoSave.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const SAVE_DELAY = 800;
+
+export default function AutoSave() {
+  const [text, setText] = useState('프런트 범퍼 단차 1.2mm');
+  const [savedText, setSavedText] = useState(text);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const dirty = text !== savedText;
+
+  useEffect(() => {
+    if (!dirty || saving || failed) return;
+    const timer = setTimeout(async () => {
+      setSaving(true);
+      try {
+        await api.put('/issue/IS-2026-0142/memo', { memo: text });
+        setSavedText(text);
+      } catch {
+        setFailed(true);
+      } finally {
+        setSaving(false);
+      }
+    }, SAVE_DELAY);
+    return () => clearTimeout(timer);
+  }, [text, dirty, saving, failed]);
+
+  let status = dirty ? '입력 중…' : '모두 저장됨';
+  if (saving) status = '저장 중…';
+  if (failed) status = '저장하지 못했습니다.';
+
+  return (
+    <>
+      <label htmlFor="memo">IS-2026-0142 메모</label>
+      <textarea id="memo" value={text} rows={4} onChange={e => { setText(e.target.value); setFailed(false); }} />
+      <p role="status">
+        {status}{' '}
+        {failed && <button onClick={() => setFailed(false)}>다시 저장</button>}
+      </p>
+    </>
+  );
+}

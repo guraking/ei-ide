@@ -1,0 +1,157 @@
+--- Vue PartTable.vue
+<script setup>
+import { ref } from 'vue';
+import PartPopup from './PartPopup.vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 850 },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', qty: 640 },
+]);
+const editing = ref(null);
+
+function onSaved(saved) {
+  rows.value = rows.value.map(r => (r.partNo === saved.partNo ? saved : r));
+  editing.value = null;
+}
+</script>
+
+<template>
+  <div>
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+      <tbody>
+        <tr v-for="row in rows" :key="row.partNo" tabindex="0" @dblclick="editing = row" @keydown.enter.prevent="editing = row">
+          <td>{{ row.partNo }}</td>
+          <td>{{ row.partName }}</td>
+          <td>{{ row.qty.toLocaleString('ko-KR') }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <PartPopup v-if="editing" :part="editing" @saved="onSaved" @close="editing = null" />
+  </div>
+</template>
+
+--- Vue PartPopup.vue
+<script setup>
+import { onMounted, reactive, ref, useTemplateRef } from 'vue';
+import api from '@/api';
+
+const { part } = defineProps({
+  part: { type: Object, required: true },
+});
+const emit = defineEmits(['saved', 'close']);
+
+const dialog = useTemplateRef('dialog');
+const form = reactive({ ...part });
+const saving = ref(false);
+const error = ref('');
+
+onMounted(() => dialog.value?.showModal());
+
+async function save() {
+  saving.value = true;
+  error.value = '';
+  try {
+    emit('saved', (await api.put(`/part/${encodeURIComponent(form.partNo)}`, form)).data);
+  } catch {
+    error.value = '저장에 실패했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <dialog ref="dialog" aria-labelledby="popupTitle" @close="emit('close')">
+    <h3 id="popupTitle">{{ part.partNo }} 상세</h3>
+    <form @submit.prevent="save">
+      <label>품명 <input v-model.trim="form.partName" pattern=".*\S.*" title="품명을 넣으세요." required /></label>
+      <label>수량 <input v-model.number="form.qty" type="number" min="0" required /></label>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p><button :disabled="saving">저장</button><button type="button" :disabled="saving" @click="dialog?.close()">취소</button></p>
+    </form>
+  </dialog>
+</template>
+
+--- React PartTable.jsx
+import { useState } from 'react';
+import PartPopup from './PartPopup';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 850 },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', qty: 640 },
+];
+
+export default function PartTable() {
+  const [rows, setRows] = useState(PARTS);
+  const [editing, setEditing] = useState(null);
+
+  function onSaved(saved) {
+    setRows(prev => prev.map(r => (r.partNo === saved.partNo ? saved : r)));
+    setEditing(null);
+  }
+
+  return (
+    <div>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.partNo} tabIndex={0} onDoubleClick={() => setEditing(row)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setEditing(row); } }}>
+              <td>{row.partNo}</td>
+              <td>{row.partName}</td>
+              <td>{row.qty.toLocaleString('ko-KR')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {editing && <PartPopup part={editing} onSaved={onSaved} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+--- React PartPopup.jsx
+import { useEffect, useRef, useState } from 'react';
+import api from '@/api';
+
+export default function PartPopup({ part, onSaved, onClose }) {
+  const dialog = useRef(null);
+  const [form, setForm] = useState({ partName: part.partName, qty: String(part.qty) });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setError('');
+    try {
+      const body = { ...part, partName: form.partName.trim(), qty: Number(form.qty) };
+      onSaved((await api.put(`/part/${encodeURIComponent(part.partNo)}`, body)).data);
+    } catch {
+      setError('저장에 실패했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="popupTitle" onClose={onClose}>
+      <h3 id="popupTitle">{part.partNo} 상세</h3>
+      <form onSubmit={e => { e.preventDefault(); save(); }}>
+        <label>
+          품명 <input value={form.partName} pattern=".*\S.*" title="품명을 넣으세요." required
+            onChange={e => setForm({ ...form, partName: e.target.value })} />
+        </label>
+        <label>수량 <input type="number" min="0" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} required /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <p><button disabled={saving}>저장</button><button type="button" disabled={saving} onClick={() => dialog.current?.close()}>취소</button></p>
+      </form>
+    </dialog>
+  );
+}

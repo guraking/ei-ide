@@ -1,0 +1,87 @@
+--- Vue MemoPage.vue
+<script setup>
+import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+
+const memo = ref('');
+const saved = ref('');
+const help = ref(false);
+const search = useTemplateRef('search');
+
+const KEYS = {
+  'Ctrl+S': { name: '저장', run: () => { saved.value = memo.value; } },
+  'Ctrl+Enter': { name: '저장하고 새로 쓰기', run: () => { saved.value = memo.value; memo.value = ''; } },
+  '/': { name: '검색으로 이동', run: () => search.value?.focus() },
+  '?': { name: '단축키 도움말', run: () => { help.value = !help.value; } },
+  Escape: { name: '도움말 닫기', run: () => { help.value = false; } },
+};
+
+function keydown(e) {
+  if (e.isComposing || e.repeat) return;
+  const ctrl = e.ctrlKey || e.metaKey;
+  const typing = e.target.matches('input, textarea, select, [contenteditable]');
+  if (typing && !ctrl && e.key !== 'Escape') return;
+  const key = KEYS[ctrl ? `Ctrl+${e.key.length === 1 ? e.key.toUpperCase() : e.key}` : e.key];
+  if (!key) return;
+  e.preventDefault();
+  key.run();
+}
+onMounted(() => window.addEventListener('keydown', keydown));
+onUnmounted(() => window.removeEventListener('keydown', keydown));
+</script>
+
+<template>
+  <input ref="search" type="search" placeholder="품번 검색">
+  <textarea v-model="memo" placeholder="메모" rows="3"></textarea>
+  <p>저장된 메모: {{ saved || '없음' }}</p>
+  <dl v-if="help">
+    <div v-for="(k, name) in KEYS" :key="name"><dt><kbd>{{ name }}</kbd></dt><dd>{{ k.name }}</dd></div>
+  </dl>
+  <p v-else>? 를 누르면 단축키가 보입니다.</p>
+</template>
+
+--- React MemoPage.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function MemoPage() {
+  const [memo, setMemo] = useState('');
+  const [saved, setSaved] = useState('');
+  const [help, setHelp] = useState(false);
+  const search = useRef(null);
+
+  const KEYS = {
+    'Ctrl+S': { name: '저장', run: () => setSaved(memo) },
+    'Ctrl+Enter': { name: '저장하고 새로 쓰기', run: () => { setSaved(memo); setMemo(''); } },
+    '/': { name: '검색으로 이동', run: () => search.current?.focus() },
+    '?': { name: '단축키 도움말', run: () => setHelp(!help) },
+    Escape: { name: '도움말 닫기', run: () => setHelp(false) },
+  };
+
+  // 의존성 배열이 없으면 렌더링마다 다시 등록해 늘 최신 memo 를 읽는다
+  useEffect(() => {
+    function keydown(e) {
+      if (e.isComposing || e.repeat) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      const typing = e.target.matches('input, textarea, select, [contenteditable]');
+      if (typing && !ctrl && e.key !== 'Escape') return;
+      const key = KEYS[ctrl ? `Ctrl+${e.key.length === 1 ? e.key.toUpperCase() : e.key}` : e.key];
+      if (!key) return;
+      e.preventDefault();
+      key.run();
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  });
+
+  return (
+    <>
+      <input ref={search} type="search" placeholder="품번 검색" />
+      <textarea value={memo} placeholder="메모" rows={3} onChange={e => setMemo(e.target.value)} />
+      <p>저장된 메모: {saved || '없음'}</p>
+      {help ? (
+        <dl>
+          {Object.entries(KEYS).map(([name, k]) => <div key={name}><dt><kbd>{name}</kbd></dt><dd>{k.name}</dd></div>)}
+        </dl>
+      ) : <p>? 를 누르면 단축키가 보입니다.</p>}
+    </>
+  );
+}

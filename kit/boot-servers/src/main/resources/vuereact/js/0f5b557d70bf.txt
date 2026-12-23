@@ -1,0 +1,79 @@
+--- Vue DropFiles.vue
+<script setup>
+import { ref, shallowRef } from 'vue';
+
+const files = shallowRef([]);
+const over = ref(false);
+const message = ref('');
+
+function onDrop(e) {
+  over.value = false;
+  const items = Array.from(e.dataTransfer?.items ?? []).filter(i => i.kind === 'file');
+  const dropped = items.filter(i => !i.webkitGetAsEntry()?.isDirectory).map(i => i.getAsFile()).filter(f => f !== null);
+  message.value = dropped.length < items.length ? '폴더는 올릴 수 없어 뺐습니다.' : '';
+  files.value = [...files.value, ...dropped];
+}
+
+function onDragLeave(e) {
+  const area = e.currentTarget;
+  if (!area.contains(e.relatedTarget)) over.value = false;
+}
+
+function onPick(e) {
+  const input = e.target;
+  files.value = [...files.value, ...Array.from(input.files ?? [])];
+  input.value = '';
+}
+</script>
+
+<template>
+  <div class="drop" :class="{ over }" @dragover.prevent="over = true" @dragleave="onDragLeave" @drop.prevent="onDrop">
+    <p>{{ over ? '여기에 놓으세요' : '파일을 끌어다 놓거나 아래에서 고르세요' }}</p>
+    <input type="file" multiple aria-label="파일 고르기" @change="onPick" />
+  </div>
+  <p v-if="message">{{ message }}</p>
+  <p>{{ files.length ? `첨부 ${files.length}개: ${files.map(f => f.name).join(', ')}` : '첨부 없음' }}</p>
+</template>
+
+--- React DropFiles.jsx
+import { useState } from 'react';
+
+export default function DropFiles() {
+  const [files, setFiles] = useState([]);
+  const [over, setOver] = useState(false);
+  const [message, setMessage] = useState('');
+
+  function onDrop(e) {
+    e.preventDefault();
+    setOver(false);
+    const items = Array.from(e.dataTransfer.items).filter(i => i.kind === 'file');
+    const dropped = items.filter(i => !i.webkitGetAsEntry()?.isDirectory).map(i => i.getAsFile()).filter(f => f !== null);
+    setMessage(dropped.length < items.length ? '폴더는 올릴 수 없어 뺐습니다.' : '');
+    setFiles([...files, ...dropped]);
+  }
+
+  function onDragOver(e) {
+    e.preventDefault();
+    setOver(true);
+  }
+
+  function onDragLeave(e) {
+    if (!e.currentTarget.contains(e.relatedTarget)) setOver(false);
+  }
+
+  function onPick(e) {
+    setFiles([...files, ...Array.from(e.target.files ?? [])]);
+    e.target.value = '';
+  }
+
+  return (
+    <>
+      <div className={over ? 'drop over' : 'drop'} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+        <p>{over ? '여기에 놓으세요' : '파일을 끌어다 놓거나 아래에서 고르세요'}</p>
+        <input type="file" multiple aria-label="파일 고르기" onChange={onPick} />
+      </div>
+      {message && <p>{message}</p>}
+      <p>{files.length ? `첨부 ${files.length}개: ${files.map(f => f.name).join(', ')}` : '첨부 없음'}</p>
+    </>
+  );
+}

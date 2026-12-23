@@ -1,0 +1,30 @@
+--- Vue PeriodRadio.vue
+<script setup>
+import { ref } from 'vue';
+
+const PERIODS = [{ days: 7, label: '1주' }, { days: 30, label: '1개월' }, { days: 90, label: '3개월' }];
+const days = ref(7);
+</script>
+
+<template>
+  <label v-for="p in PERIODS" :key="p.days"><input v-model="days" type="radio" name="period" :value="p.days" /> {{ p.label }}</label>
+  <p>최근 {{ days + 1 }}일 치를 조회합니다. (오늘 포함)</p>
+</template>
+
+--- React PeriodRadio.jsx
+import { useState } from 'react';
+
+const PERIODS = [{ days: 7, label: '1주' }, { days: 30, label: '1개월' }, { days: 90, label: '3개월' }];
+
+export default function PeriodRadio() {
+  const [days, setDays] = useState(7);
+
+  return (
+    <>
+      {PERIODS.map(p => (
+        <label key={p.days}><input type="radio" name="period" checked={days === p.days} onChange={() => setDays(p.days)} /> {p.label}</label>
+      ))}
+      <p>최근 {days + 1}일 치를 조회합니다. (오늘 포함)</p>
+    </>
+  );
+}

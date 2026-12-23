@@ -1,0 +1,66 @@
+--- Vue PartTags.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNos = ref(['52910-P2000']);
+const input = ref('');
+
+function add() {
+  const partNo = input.value.trim();
+  if (!partNo || partNos.value.includes(partNo)) return;
+  partNos.value.push(partNo);
+  input.value = '';
+}
+
+function remove(partNo) {
+  partNos.value = partNos.value.filter(p => p !== partNo);
+}
+</script>
+
+<template>
+  <form @submit.prevent="add">
+    <input v-model="input" placeholder="품번">
+    <button>추가</button>
+  </form>
+  <ul>
+    <li v-for="partNo in partNos" :key="partNo">
+      {{ partNo }} <button :aria-label="`${partNo} 빼기`" @click="remove(partNo)">×</button>
+    </li>
+  </ul>
+  <p v-if="partNos.length === 0">추가한 품번이 없습니다.</p>
+</template>
+
+--- React PartTags.jsx
+import { useState } from 'react';
+
+export default function PartTags() {
+  const [partNos, setPartNos] = useState(['52910-P2000']);
+  const [input, setInput] = useState('');
+
+  function add(e) {
+    e.preventDefault();
+    const partNo = input.trim();
+    if (!partNo || partNos.includes(partNo)) return;
+    setPartNos([...partNos, partNo]);
+    setInput('');
+  }
+
+  function remove(partNo) {
+    setPartNos(partNos.filter(p => p !== partNo));
+  }
+
+  return (
+    <>
+      <form onSubmit={add}>
+        <input value={input} onChange={e => setInput(e.target.value)} placeholder="품번" />
+        <button>추가</button>
+      </form>
+      <ul>
+        {partNos.map(partNo => (
+          <li key={partNo}>{partNo} <button aria-label={`${partNo} 빼기`} onClick={() => remove(partNo)}>×</button></li>
+        ))}
+      </ul>
+      {partNos.length === 0 && <p>추가한 품번이 없습니다.</p>}
+    </>
+  );
+}

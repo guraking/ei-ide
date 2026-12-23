@@ -1,0 +1,87 @@
+--- Vue FieldErrors.vue
+<script setup>
+import { computed, reactive, ref } from 'vue';
+
+function validate(f) {
+  const errors = {};
+  if (!f.title.trim()) errors.title = '제목을 입력하세요.';
+  else if (f.title.length > 50) errors.title = '제목은 50자까지 입력할 수 있습니다.';
+  if (f.content.trim().length < 10) errors.content = '내용은 10자 이상 입력하세요.';
+  if (!f.dueDate) errors.dueDate = '완료 예정일을 선택하세요.';
+  return errors;
+}
+
+const form = reactive({ title: '', content: '', dueDate: '' });
+const touched = reactive({});
+const saved = ref(false);
+const errors = computed(() => validate(form));
+
+function save() {
+  Object.assign(touched, { title: true, content: true, dueDate: true });
+  saved.value = Object.keys(errors.value).length === 0;
+}
+</script>
+
+<template>
+  <form class="form" novalidate @submit.prevent="save">
+    <label for="title">제목</label>
+    <input id="title" v-model="form.title" :aria-invalid="!!(touched.title && errors.title)" @blur="touched.title = true" />
+    <p v-if="touched.title && errors.title" class="error">{{ errors.title }}</p>
+    <label for="content">내용</label>
+    <textarea id="content" v-model="form.content" :aria-invalid="!!(touched.content && errors.content)" @blur="touched.content = true" />
+    <p v-if="touched.content && errors.content" class="error">{{ errors.content }}</p>
+    <label for="dueDate">완료 예정일</label>
+    <input id="dueDate" v-model="form.dueDate" type="date" :aria-invalid="!!(touched.dueDate && errors.dueDate)" @blur="touched.dueDate = true" />
+    <p v-if="touched.dueDate && errors.dueDate" class="error">{{ errors.dueDate }}</p>
+    <div class="buttons"><button @mousedown.prevent>저장</button></div>
+  </form>
+  <p v-if="saved && !Object.keys(errors).length">저장할 수 있는 값입니다.</p>
+</template>
+
+--- React FieldErrors.jsx
+import { useState } from 'react';
+
+function validate(f) {
+  const errors = {};
+  if (!f.title.trim()) errors.title = '제목을 입력하세요.';
+  else if (f.title.length > 50) errors.title = '제목은 50자까지 입력할 수 있습니다.';
+  if (f.content.trim().length < 10) errors.content = '내용은 10자 이상 입력하세요.';
+  if (!f.dueDate) errors.dueDate = '완료 예정일을 선택하세요.';
+  return errors;
+}
+
+export default function FieldErrors() {
+  const [form, setForm] = useState({ title: '', content: '', dueDate: '' });
+  const [touched, setTouched] = useState({});
+  const [saved, setSaved] = useState(false);
+  const errors = validate(form);
+  const change = (patch) => setForm(prev => ({ ...prev, ...patch }));
+  const touch = (key) => setTouched(prev => ({ ...prev, [key]: true }));
+
+  function save(e) {
+    e.preventDefault();
+    setTouched({ title: true, content: true, dueDate: true });
+    setSaved(Object.keys(errors).length === 0);
+  }
+
+  return (
+    <>
+      <form className="form" noValidate onSubmit={save}>
+        <label htmlFor="title">제목</label>
+        <input id="title" value={form.title} aria-invalid={!!(touched.title && errors.title)}
+          onChange={e => change({ title: e.target.value })} onBlur={() => touch('title')} />
+        {touched.title && errors.title && <p className="error">{errors.title}</p>}
+        <label htmlFor="content">내용</label>
+        <textarea id="content" value={form.content} aria-invalid={!!(touched.content && errors.content)}
+          onChange={e => change({ content: e.target.value })} onBlur={() => touch('content')} />
+        {touched.content && errors.content && <p className="error">{errors.content}</p>}
+        <label htmlFor="dueDate">완료 예정일</label>
+        <input id="dueDate" type="date" value={form.dueDate} aria-invalid={!!(touched.dueDate && errors.dueDate)}
+          onChange={e => change({ dueDate: e.target.value })} onBlur={() => touch('dueDate')} />
+        {touched.dueDate && errors.dueDate && <p className="error">{errors.dueDate}</p>}
+        <div className="buttons"><button onMouseDown={e => e.preventDefault()}>저장</button></div>
+      </form>
+      {saved && Object.keys(errors).length === 0 && <p>저장할 수 있는 값입니다.</p>}
+    </>
+  );
+}

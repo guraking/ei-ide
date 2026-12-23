@@ -1,0 +1,86 @@
+--- Vue PartActions.vue
+<script setup>
+import { ref } from 'vue';
+import PermButton from './PermButton.vue';
+
+const status = ref('IN_PROGRESS');
+const message = ref('아직 한 일이 없습니다.');
+</script>
+
+<template>
+  <p>
+    <PermButton perm="PART_WRITE" :blocked="status === 'APPROVED' ? '승인된 부품은 고칠 수 없습니다.' : ''" @click="message = '수정했습니다.'">수정</PermButton>
+  </p>
+  <p><PermButton perm="PART_DELETE" @click="message = '삭제했습니다.'">삭제</PermButton></p>
+  <p><button @click="status = 'APPROVED'">승인 상태로 바꾸기</button></p>
+  <p>{{ message }}</p>
+</template>
+
+--- Vue PermButton.vue
+<script setup>
+import { computed, useId } from 'vue';
+import { hasPerm } from './perm';
+
+defineOptions({ inheritAttrs: false });
+const { perm, blocked = '' } = defineProps({
+  perm: { type: String, required: true },
+  blocked: String,
+});
+const reasonId = useId();
+const reason = computed(() => (hasPerm(perm) ? blocked : '권한이 없습니다. 관리자에게 요청하세요.'));
+</script>
+
+<template>
+  <button v-bind="$attrs" :disabled="reason !== ''" :aria-describedby="reason ? reasonId : undefined"><slot /></button>
+  <small v-if="reason" :id="reasonId">{{ reason }}</small>
+</template>
+
+--- Vue perm.js
+// 로그인한 사용자의 권한 목록으로 바꾼다
+const PERMS = ['PART_READ', 'PART_WRITE'];
+
+export const hasPerm = (perm) => PERMS.includes(perm);
+
+--- React PartActions.jsx
+import { useState } from 'react';
+import PermButton from './PermButton';
+
+export default function PartActions() {
+  const [status, setStatus] = useState('IN_PROGRESS');
+  const [message, setMessage] = useState('아직 한 일이 없습니다.');
+
+  return (
+    <>
+      <p>
+        <PermButton perm="PART_WRITE" blocked={status === 'APPROVED' ? '승인된 부품은 고칠 수 없습니다.' : ''} onClick={() => setMessage('수정했습니다.')}>
+          수정
+        </PermButton>
+      </p>
+      <p><PermButton perm="PART_DELETE" onClick={() => setMessage('삭제했습니다.')}>삭제</PermButton></p>
+      <p><button onClick={() => setStatus('APPROVED')}>승인 상태로 바꾸기</button></p>
+      <p>{message}</p>
+    </>
+  );
+}
+
+--- React PermButton.jsx
+import { useId } from 'react';
+import { hasPerm } from './perm';
+
+export default function PermButton({ perm, blocked = '', ...rest }) {
+  const reasonId = useId();
+  const reason = hasPerm(perm) ? blocked : '권한이 없습니다. 관리자에게 요청하세요.';
+
+  return (
+    <>
+      <button {...rest} disabled={reason !== ''} aria-describedby={reason ? reasonId : undefined} />
+      {reason && <small id={reasonId}>{reason}</small>}
+    </>
+  );
+}
+
+--- React perm.js
+// 로그인한 사용자의 권한 목록으로 바꾼다
+const PERMS = ['PART_READ', 'PART_WRITE'];
+
+export const hasPerm = (perm) => PERMS.includes(perm);

@@ -1,0 +1,29 @@
+--- Vue PartInfo.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNo = ref('52910-P2000');
+const qty = ref(120);
+</script>
+
+<template>
+  <p>품번 {{ partNo }}</p>
+  <p>수량 {{ qty.toLocaleString('ko-KR') }}개</p>
+  <button @click="qty += 10">+10</button>
+</template>
+
+--- React PartInfo.jsx
+import { useState } from 'react';
+
+export default function PartInfo() {
+  const [partNo] = useState('52910-P2000');
+  const [qty, setQty] = useState(120);
+
+  return (
+    <>
+      <p>품번 {partNo}</p>
+      <p>수량 {qty.toLocaleString('ko-KR')}개</p>
+      <button onClick={() => setQty(qty + 10)}>+10</button>
+    </>
+  );
+}

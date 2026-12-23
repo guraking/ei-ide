@@ -1,0 +1,83 @@
+--- Vue ApprovalPage.vue
+<script setup>
+import { computed, ref } from 'vue';
+import DraftPanel from './DraftPanel.vue';
+import ApprovedPanel from './ApprovedPanel.vue';
+
+const PANELS = { DRAFT: DraftPanel, APPROVED: ApprovedPanel };
+const status = ref('DRAFT');
+const panel = computed(() => PANELS[status.value]);
+</script>
+
+<template>
+  <button v-for="s in ['DRAFT', 'APPROVED', 'HOLD']" :key="s" @click="status = s">{{ s }}</button>
+  <component :is="panel" v-if="panel" doc-no="AP-2026-0031" />
+  <p v-else>{{ status }} 상태의 화면이 없습니다.</p>
+</template>
+
+--- Vue DraftPanel.vue
+<script setup>
+defineProps({
+  docNo: { type: String, required: true },
+});
+</script>
+
+<template>
+  <fieldset>
+    <legend>{{ docNo }} 작성</legend>
+    <input placeholder="결재 의견" /> <button>상신</button>
+  </fieldset>
+</template>
+
+--- Vue ApprovedPanel.vue
+<script setup>
+defineProps({
+  docNo: { type: String, required: true },
+});
+</script>
+
+<template>
+  <fieldset>
+    <legend>{{ docNo }} 승인 완료</legend>
+    <p>2026-12-23 박서연 팀장이 승인했습니다.</p>
+  </fieldset>
+</template>
+
+--- React ApprovalPage.jsx
+import { useState } from 'react';
+import DraftPanel from './DraftPanel';
+import ApprovedPanel from './ApprovedPanel';
+
+const PANELS = { DRAFT: DraftPanel, APPROVED: ApprovedPanel };
+
+export default function ApprovalPage() {
+  const [status, setStatus] = useState('DRAFT');
+  const Panel = PANELS[status];
+
+  return (
+    <>
+      {['DRAFT', 'APPROVED', 'HOLD'].map(s => <button key={s} onClick={() => setStatus(s)}>{s}</button>)}
+      {Panel ? <Panel docNo="AP-2026-0031" /> : <p>{status} 상태의 화면이 없습니다.</p>}
+    </>
+  );
+}
+
+--- React DraftPanel.jsx
+export default function DraftPanel({ docNo }) {
+  return (
+    <fieldset>
+      <legend>{docNo} 작성</legend>
+      <input placeholder="결재 의견" /> <button>상신</button>
+    </fieldset>
+  );
+}
+
+--- React ApprovedPanel.jsx
+export default function ApprovedPanel({ docNo }) {
+  return (
+    <fieldset>
+      <legend>{docNo} 승인 완료</legend>
+      <p>2026-12-23 박서연 팀장이 승인했습니다.</p>
+    </fieldset>
+  );
+}

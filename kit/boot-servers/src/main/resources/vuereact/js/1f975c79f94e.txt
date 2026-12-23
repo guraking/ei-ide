@@ -1,0 +1,98 @@
+--- Vue CheckSheet.vue
+<script setup>
+import { ref } from 'vue';
+import NumberField from './NumberField.vue';
+import TextField from './TextField.vue';
+import YesNoField from './YesNoField.vue';
+
+const INPUTS = { NUMBER: NumberField, YN: YesNoField, TEXT: TextField };
+const items = ref([
+  { id: 1, name: '도막 두께', type: 'NUMBER', value: '' },
+  { id: 2, name: '외관 이상', type: 'YN', value: 'N' },
+  { id: 3, name: '측정 위치', type: 'FREE', value: '' },
+]);
+</script>
+
+<template>
+  <div v-for="item in items" :key="item.id">
+    <component :is="INPUTS[item.type] ?? TextField" v-model="item.value" :label="item.name" />
+  </div>
+  <p>입력한 값: {{ items.map(item => item.value || '-').join(' / ') }}</p>
+</template>
+
+--- Vue NumberField.vue
+<script setup>
+defineProps({
+  label: { type: String, required: true },
+});
+const text = defineModel({ type: String, required: true });
+</script>
+
+<template>
+  <label>{{ label }} <input v-model="text" inputmode="decimal"> ㎛</label>
+</template>
+
+--- Vue YesNoField.vue
+<script setup>
+defineProps({
+  label: { type: String, required: true },
+});
+const text = defineModel({ type: String, required: true });
+</script>
+
+<template>
+  <label>{{ label }} <input v-model="text" type="checkbox" true-value="Y" false-value="N"></label>
+</template>
+
+--- Vue TextField.vue
+<script setup>
+defineProps({
+  label: { type: String, required: true },
+});
+const text = defineModel({ type: String, required: true });
+</script>
+
+<template>
+  <label>{{ label }} <input v-model="text"></label>
+</template>
+
+--- React CheckSheet.jsx
+import { useState } from 'react';
+import { NumberField, TextField, YesNoField } from './fields';
+
+const INPUTS = { NUMBER: NumberField, YN: YesNoField, TEXT: TextField };
+
+export default function CheckSheet() {
+  const [items, setItems] = useState([
+    { id: 1, name: '도막 두께', type: 'NUMBER', value: '' },
+    { id: 2, name: '외관 이상', type: 'YN', value: 'N' },
+    { id: 3, name: '측정 위치', type: 'FREE', value: '' },
+  ]);
+
+  function change(id, value) {
+    setItems(items.map(item => item.id === id ? { ...item, value } : item));
+  }
+
+  return (
+    <>
+      {items.map(item => {
+        const Field = INPUTS[item.type] ?? TextField;
+        return <div key={item.id}><Field label={item.name} value={item.value} onChange={value => change(item.id, value)} /></div>;
+      })}
+      <p>입력한 값: {items.map(item => item.value || '-').join(' / ')}</p>
+    </>
+  );
+}
+
+--- React fields.jsx
+export function NumberField({ label, value, onChange }) {
+  return <label>{label} <input inputMode="decimal" value={value} onChange={e => onChange(e.target.value)} /> ㎛</label>;
+}
+
+export function YesNoField({ label, value, onChange }) {
+  return <label>{label} <input type="checkbox" checked={value === 'Y'} onChange={e => onChange(e.target.checked ? 'Y' : 'N')} /></label>;
+}
+
+export function TextField({ label, value, onChange }) {
+  return <label>{label} <input value={value} onChange={e => onChange(e.target.value)} /></label>;
+}

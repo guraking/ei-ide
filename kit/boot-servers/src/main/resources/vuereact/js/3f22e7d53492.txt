@@ -1,0 +1,108 @@
+--- Vue PartSearchPage.vue
+<script setup>
+import { onWatcherCleanup, reactive, ref, watch } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const form = reactive({ partName: '', carType: '' });
+const query = ref({ ...form, page: 0, size: 3 });
+const rows = ref(null);
+const totalPages = ref(0);
+const error = ref('');
+
+const search = () => { query.value = { ...query.value, ...form, page: 0 }; };
+const go = (page) => { query.value = { ...query.value, page }; };
+
+watch(query, async params => {
+  const ctl = new AbortController();
+  onWatcherCleanup(() => ctl.abort());
+  try {
+    const { data } = await api.get('/part/page', { params, signal: ctl.signal });
+    rows.value = data.content;
+    totalPages.value = data.totalPages;
+    error.value = '';
+  } catch (e) {
+    if (!isCancel(e)) error.value = '조회에 실패했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <form @submit.prevent="search">
+    <input v-model="form.partName" placeholder="품명" />
+    <select v-model="form.carType" aria-label="차종">
+      <option value="">차종 전체</option>
+      <option value="NX4">NX4</option>
+      <option value="MQ4">MQ4</option>
+    </select>
+    <button>조회</button>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>차종</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.partName }}</td><td>{{ row.carType }}</td></tr>
+      <tr v-if="rows?.length === 0"><td colspan="3">조회된 부품이 없습니다.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <button :disabled="query.page === 0" @click="go(query.page - 1)">이전</button>
+    <span class="page">{{ totalPages ? query.page + 1 : 0 }} / {{ totalPages }}</span>
+    <button :disabled="query.page + 1 >= totalPages" @click="go(query.page + 1)">다음</button>
+  </p>
+</template>
+
+--- React PartSearchPage.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function PartSearchPage() {
+  const [form, setForm] = useState({ partName: '', carType: '' });
+  const [query, setQuery] = useState({ ...form, page: 0, size: 3 });
+  const [rows, setRows] = useState(null);
+  const [totalPages, setTotalPages] = useState(0);
+  const [error, setError] = useState('');
+
+  const search = () => setQuery({ ...query, ...form, page: 0 });
+  const go = (page) => setQuery({ ...query, page });
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    api.get('/part/page', { params: query, signal: ctl.signal })
+      .then(({ data }) => {
+        setRows(data.content);
+        setTotalPages(data.totalPages);
+        setError('');
+      })
+      .catch(e => { if (!isCancel(e)) setError('조회에 실패했습니다.'); });
+    return () => ctl.abort();
+  }, [query]);
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); search(); }}>
+        <input value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} placeholder="품명" />
+        <select value={form.carType} onChange={e => setForm({ ...form, carType: e.target.value })} aria-label="차종">
+          <option value="">차종 전체</option>
+          <option value="NX4">NX4</option>
+          <option value="MQ4">MQ4</option>
+        </select>
+        <button>조회</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>차종</th></tr></thead>
+        <tbody>
+          {rows?.map(row => <tr key={row.partNo}><td>{row.partNo}</td><td>{row.partName}</td><td>{row.carType}</td></tr>)}
+          {rows?.length === 0 && <tr><td colSpan={3}>조회된 부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <p>
+        <button disabled={query.page === 0} onClick={() => go(query.page - 1)}>이전</button>
+        <span className="page">{totalPages ? query.page + 1 : 0} / {totalPages}</span>
+        <button disabled={query.page + 1 >= totalPages} onClick={() => go(query.page + 1)}>다음</button>
+      </p>
+    </>
+  );
+}

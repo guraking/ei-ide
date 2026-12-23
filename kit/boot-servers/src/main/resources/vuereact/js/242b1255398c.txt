@@ -1,0 +1,79 @@
+--- Vue TagInput.vue
+<script setup>
+import { ref } from 'vue';
+
+const MAX_TAGS = 5;
+const tags = ref(['단차', '도금']);
+const text = ref('');
+
+function add() {
+  const names = text.value.split(',').map(t => t.trim()).filter(Boolean);
+  tags.value = [...new Set([...tags.value, ...names])].slice(0, MAX_TAGS);
+  text.value = '';
+}
+
+function onKeydown(e) {
+  if (e.isComposing) return;
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    add();
+  } else if (e.key === 'Backspace' && !text.value) {
+    tags.value = tags.value.slice(0, -1);
+  }
+}
+</script>
+
+<template>
+  <label for="tag">이슈 태그</label>
+  <div class="tags">
+    <span v-for="t in tags" :key="t" class="tag">
+      {{ t }}
+      <button type="button" :aria-label="`${t} 삭제`" @click="tags = tags.filter(x => x !== t)">×</button>
+    </span>
+    <input id="tag" v-model="text" :disabled="tags.length >= MAX_TAGS" @keydown="onKeydown" @blur="add" />
+  </div>
+  <p>{{ tags.length }} / {{ MAX_TAGS }}개</p>
+</template>
+
+--- React TagInput.jsx
+import { useState } from 'react';
+
+const MAX_TAGS = 5;
+
+export default function TagInput() {
+  const [tags, setTags] = useState(['단차', '도금']);
+  const [text, setText] = useState('');
+
+  function add() {
+    const names = text.split(',').map(t => t.trim()).filter(Boolean);
+    setTags([...new Set([...tags, ...names])].slice(0, MAX_TAGS));
+    setText('');
+  }
+
+  function onKeyDown(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      add();
+    } else if (e.key === 'Backspace' && !text) {
+      setTags(tags.slice(0, -1));
+    }
+  }
+
+  return (
+    <>
+      <label htmlFor="tag">이슈 태그</label>
+      <div className="tags">
+        {tags.map(t => (
+          <span key={t} className="tag">
+            {t}{' '}
+            <button type="button" aria-label={`${t} 삭제`} onClick={() => setTags(tags.filter(x => x !== t))}>×</button>
+          </span>
+        ))}
+        <input id="tag" value={text} disabled={tags.length >= MAX_TAGS}
+          onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} onBlur={add} />
+      </div>
+      <p>{tags.length} / {MAX_TAGS}개</p>
+    </>
+  );
+}

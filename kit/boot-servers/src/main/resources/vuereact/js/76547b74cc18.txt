@@ -1,0 +1,125 @@
+--- Vue UsePartList.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import { toPart, toRow } from './part';
+
+const parts = ref([]);
+const error = ref('');
+
+async function load() {
+  try {
+    parts.value = (await api.get('/part/list')).data?.map(toPart) ?? [];
+  } catch {
+    error.value = '조회에 실패했습니다.';
+  }
+}
+async function toggle(part) {
+  const next = { ...part, used: !part.used };
+  error.value = '';
+  try {
+    await api.put(`/part/${encodeURIComponent(part.partNo)}`, toRow(next));
+    parts.value = parts.value.map(p => (p.partNo === next.partNo ? next : p));
+  } catch {
+    error.value = '저장에 실패했습니다.';
+  }
+}
+load();
+</script>
+
+<template>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>등록일</th><th>사용</th></tr></thead>
+    <tbody>
+      <tr v-for="p in parts" :key="p.partNo">
+        <td>{{ p.partNo }}</td>
+        <td>{{ p.partName }}</td>
+        <td>{{ p.qty?.toLocaleString('ko-KR') ?? '-' }}</td>
+        <td>{{ p.regDate }}</td>
+        <td><button :aria-label="`${p.partNo} 사용`" @click="toggle(p)">{{ p.used ? '사용' : '중지' }}</button></td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- Vue part.js
+export const toPart = (row) => ({
+  partNo: row.PART_NO,
+  partName: row.PART_NAME ?? '',
+  qty: row.QTY === null || row.QTY === '' ? null : Number(row.QTY),
+  regDate: row.REG_DT.replace(/^(\d{4})(\d{2})(\d{2}).*$/, '$1-$2-$3'),
+  used: row.USE_YN === 'Y',
+});
+
+export const toRow = (part) => ({
+  PART_NO: part.partNo,
+  PART_NAME: part.partName,
+  QTY: part.qty === null ? null : String(part.qty),
+  REG_DT: part.regDate.replaceAll('-', ''),
+  USE_YN: part.used ? 'Y' : 'N',
+});
+
+--- React UsePartList.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+import { toPart, toRow } from './part';
+
+export default function UsePartList() {
+  const [parts, setParts] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.get('/part/list')
+      .then(res => setParts(res.data?.map(toPart) ?? []))
+      .catch(() => setError('조회에 실패했습니다.'));
+  }, []);
+
+  async function toggle(part) {
+    const next = { ...part, used: !part.used };
+    setError('');
+    try {
+      await api.put(`/part/${encodeURIComponent(part.partNo)}`, toRow(next));
+      setParts(prev => prev.map(p => (p.partNo === next.partNo ? next : p)));
+    } catch {
+      setError('저장에 실패했습니다.');
+    }
+  }
+
+  return (
+    <>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>등록일</th><th>사용</th></tr></thead>
+        <tbody>
+          {parts.map(p => (
+            <tr key={p.partNo}>
+              <td>{p.partNo}</td>
+              <td>{p.partName}</td>
+              <td>{p.qty?.toLocaleString('ko-KR') ?? '-'}</td>
+              <td>{p.regDate}</td>
+              <td><button aria-label={`${p.partNo} 사용`} onClick={() => toggle(p)}>{p.used ? '사용' : '중지'}</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+--- React part.js
+export const toPart = (row) => ({
+  partNo: row.PART_NO,
+  partName: row.PART_NAME ?? '',
+  qty: row.QTY === null || row.QTY === '' ? null : Number(row.QTY),
+  regDate: row.REG_DT.replace(/^(\d{4})(\d{2})(\d{2}).*$/, '$1-$2-$3'),
+  used: row.USE_YN === 'Y',
+});
+
+export const toRow = (part) => ({
+  PART_NO: part.partNo,
+  PART_NAME: part.partName,
+  QTY: part.qty === null ? null : String(part.qty),
+  REG_DT: part.regDate.replaceAll('-', ''),
+  USE_YN: part.used ? 'Y' : 'N',
+});

@@ -1,0 +1,76 @@
+--- Vue Dashboard.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const CARDS = [
+  { key: 'part', title: '등록 부품', url: '/dashboard/part' },
+  { key: 'issue', title: '미해결 이슈', url: '/dashboard/issue' },
+  { key: 'approval', title: '결재 대기', url: '/dashboard/approval' },
+];
+const counts = ref({});
+
+async function load(cards) {
+  const results = await Promise.allSettled(cards.map(c => api.get(c.url)));
+  const loaded = results.map((r, i) => [cards[i].key, r.status === 'fulfilled' ? r.value.data.count : 'error']);
+  counts.value = { ...counts.value, ...Object.fromEntries(loaded) };
+}
+load(CARDS);
+</script>
+
+<template>
+  <div class="cards">
+    <article v-for="card in CARDS" :key="card.key">
+      <h4>{{ card.title }}</h4>
+      <p v-if="counts[card.key] === undefined">불러오는 중…</p>
+      <p v-else-if="counts[card.key] === 'error'" class="error">
+        조회 실패 <button :aria-label="`${card.title} 다시 조회`" @click="load([card])">다시</button>
+      </p>
+      <p v-else class="big">{{ counts[card.key]?.toLocaleString('ko-KR') }}건</p>
+    </article>
+  </div>
+</template>
+
+--- React Dashboard.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const CARDS = [
+  { key: 'part', title: '등록 부품', url: '/dashboard/part' },
+  { key: 'issue', title: '미해결 이슈', url: '/dashboard/issue' },
+  { key: 'approval', title: '결재 대기', url: '/dashboard/approval' },
+];
+
+async function fetchCounts(cards) {
+  const results = await Promise.allSettled(cards.map(c => api.get(c.url)));
+  return Object.fromEntries(results.map((r, i) => [cards[i].key, r.status === 'fulfilled' ? r.value.data.count : 'error']));
+}
+
+export default function Dashboard() {
+  const [counts, setCounts] = useState({});
+  const load = async (cards) => {
+    const loaded = await fetchCounts(cards);
+    setCounts(prev => ({ ...prev, ...loaded }));
+  };
+
+  useEffect(() => {
+    let alive = true;
+    fetchCounts(CARDS).then(loaded => { if (alive) setCounts(loaded); });
+    return () => { alive = false; };
+  }, []);
+
+  return (
+    <div className="cards">
+      {CARDS.map(card => (
+        <article key={card.key}>
+          <h4>{card.title}</h4>
+          {counts[card.key] === undefined && <p>불러오는 중…</p>}
+          {counts[card.key] === 'error' && (
+            <p className="error">조회 실패 <button aria-label={`${card.title} 다시 조회`} onClick={() => load([card])}>다시</button></p>
+          )}
+          {typeof counts[card.key] === 'number' && <p className="big">{counts[card.key].toLocaleString('ko-KR')}건</p>}
+        </article>
+      ))}
+    </div>
+  );
+}

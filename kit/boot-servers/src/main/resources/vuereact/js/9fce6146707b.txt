@@ -1,0 +1,128 @@
+--- Vue IssueReject.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+import ReasonPopup from './ReasonPopup.vue';
+
+const popup = useTemplateRef('popup');
+const message = ref('');
+
+async function reject(issueNo) {
+  const reason = await popup.value?.open(issueNo);
+  message.value = reason ? `${issueNo} 반려: ${reason}` : '반려를 취소했습니다.';
+}
+</script>
+
+<template>
+  <div>
+    <button @click="reject('IS-2026-0142')">IS-2026-0142 반려</button>
+    <button @click="reject('IS-2026-0143')">IS-2026-0143 반려</button>
+    <p role="status">{{ message }}</p>
+    <ReasonPopup ref="popup" />
+  </div>
+</template>
+
+--- Vue ReasonPopup.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+
+const MAX_LENGTH = 100;
+const dialog = useTemplateRef('dialog');
+const issueNo = ref('');
+const reason = ref('');
+let answer = null;
+
+function open(no) {
+  issueNo.value = no;
+  reason.value = '';
+  dialog.value?.showModal();
+  return new Promise(resolve => { answer = resolve; });
+}
+defineExpose({ open });
+
+function submit() {
+  if (!reason.value.trim()) return;
+  answer?.(reason.value.trim());
+  dialog.value?.close();
+}
+</script>
+
+<template>
+  <dialog ref="dialog" aria-labelledby="reason-title" @close="answer?.(null)">
+    <h3 id="reason-title">{{ issueNo }} 반려</h3>
+    <form @submit.prevent="submit">
+      <label for="reason">반려 사유 (필수)</label>
+      <textarea id="reason" v-model="reason" rows="3" :maxlength="MAX_LENGTH"></textarea>
+      <div class="buttons">
+        <span>{{ reason.length }} / {{ MAX_LENGTH }}</span>
+        <button :disabled="!reason.trim()">반려하기</button>
+        <button type="button" @click="dialog?.close()">취소</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+--- React IssueReject.jsx
+import { useRef, useState } from 'react';
+import ReasonPopup from './ReasonPopup';
+
+export default function IssueReject() {
+  const popup = useRef(null);
+  const [message, setMessage] = useState('');
+
+  async function reject(issueNo) {
+    const reason = await popup.current?.open(issueNo);
+    setMessage(reason ? `${issueNo} 반려: ${reason}` : '반려를 취소했습니다.');
+  }
+
+  return (
+    <div>
+      <button onClick={() => reject('IS-2026-0142')}>IS-2026-0142 반려</button>
+      <button onClick={() => reject('IS-2026-0143')}>IS-2026-0143 반려</button>
+      <p role="status">{message}</p>
+      <ReasonPopup ref={popup} />
+    </div>
+  );
+}
+
+--- React ReasonPopup.jsx
+import { useImperativeHandle, useRef, useState } from 'react';
+
+const MAX_LENGTH = 100;
+
+export default function ReasonPopup({ ref }) {
+  const dialog = useRef(null);
+  const answer = useRef(null);
+  const [issueNo, setIssueNo] = useState('');
+  const [reason, setReason] = useState('');
+
+  useImperativeHandle(ref, () => ({
+    open(no) {
+      setIssueNo(no);
+      setReason('');
+      dialog.current?.showModal();
+      return new Promise(resolve => { answer.current = resolve; });
+    },
+  }), []);
+
+  function submit(e) {
+    e.preventDefault();
+    if (!reason.trim()) return;
+    answer.current?.(reason.trim());
+    dialog.current?.close();
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="reason-title" onClose={() => answer.current?.(null)}>
+      <h3 id="reason-title">{issueNo} 반려</h3>
+      <form onSubmit={submit}>
+        <label htmlFor="reason">반려 사유 (필수)</label>
+        <textarea id="reason" rows={3} maxLength={MAX_LENGTH} value={reason} onChange={e => setReason(e.target.value)} />
+        <div className="buttons">
+          <span>{reason.length} / {MAX_LENGTH}</span>
+          <button disabled={!reason.trim()}>반려하기</button>
+          <button type="button" onClick={() => dialog.current?.close()}>취소</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

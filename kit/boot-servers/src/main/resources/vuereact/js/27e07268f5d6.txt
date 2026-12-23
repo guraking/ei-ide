@@ -1,0 +1,36 @@
+--- Vue PartQty.vue
+<script setup>
+import { reactive, toRefs } from 'vue';
+
+const part = reactive({ partNo: '52910-P2000', qty: 120 });
+// const { partNo, qty } = part; 로 쓰면 +10 을 눌러도 화면의 수량이 그대로다
+const { partNo, qty } = toRefs(part);
+
+function add() {
+  part.qty += 10;
+}
+</script>
+
+<template>
+  <p>{{ partNo }} 수량 {{ qty }}개</p>
+  <button @click="add">+10</button>
+</template>
+
+--- React PartQty.jsx
+import { useState } from 'react';
+
+export default function PartQty() {
+  const [part, setPart] = useState({ partNo: '52910-P2000', qty: 120 });
+  const { partNo, qty } = part;
+
+  function add() {
+    setPart({ ...part, qty: qty + 10 });
+  }
+
+  return (
+    <>
+      <p>{partNo} 수량 {qty}개</p>
+      <button onClick={add}>+10</button>
+    </>
+  );
+}

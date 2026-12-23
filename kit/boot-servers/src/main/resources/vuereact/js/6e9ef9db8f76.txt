@@ -1,0 +1,98 @@
+--- Vue DefectHeatmap.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const LINES = ['1라인', '2라인', '3라인'];
+const HOURS = ['08시', '10시', '12시', '14시', '16시'];
+const cells = ref(new Map());
+const max = ref(1);
+const picked = ref('');
+const error = ref('');
+
+const cntOf = (line, hour) => cells.value.get(`${line} ${hour}`);
+function styleOf(cnt) {
+  if (!cnt) return {};
+  const strength = cnt / max.value;
+  return { background: `rgb(220 38 38 / ${0.1 + strength * 0.9})`, color: strength > 0.5 ? '#fff' : 'inherit' };
+}
+
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/stat/defect-hour');
+    cells.value = new Map(data.map(c => [`${c.line} ${c.hour}`, c.cnt]));
+    max.value = Math.max(1, ...data.map(c => c.cnt));
+  } catch {
+    error.value = '불량 현황을 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <p v-if="error" class="error">{{ error }}</p>
+  <table>
+    <thead><tr><th>라인</th><th v-for="h in HOURS" :key="h">{{ h }}</th></tr></thead>
+    <tbody>
+      <tr v-for="l in LINES" :key="l">
+        <th>{{ l }}</th>
+        <td v-for="h in HOURS" :key="h">
+          <button :disabled="cntOf(l, h) === undefined" :style="styleOf(cntOf(l, h))" @click="picked = `${l} ${h}`">{{ cntOf(l, h) ?? '-' }}</button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>{{ picked ? `${picked} 불량 ${cells.get(picked)}건` : '셀을 누르면 자세한 값이 표시됩니다.' }}</p>
+</template>
+
+--- React DefectHeatmap.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const LINES = ['1라인', '2라인', '3라인'];
+const HOURS = ['08시', '10시', '12시', '14시', '16시'];
+
+export default function DefectHeatmap() {
+  const [cells, setCells] = useState(() => new Map());
+  const [picked, setPicked] = useState('');
+  const [error, setError] = useState('');
+  const max = Math.max(1, ...cells.values());
+
+  useEffect(() => {
+    let ignore = false;
+    api.get('/stat/defect-hour')
+      .then(res => { if (!ignore) setCells(new Map(res.data.map(c => [`${c.line} ${c.hour}`, c.cnt]))); })
+      .catch(() => { if (!ignore) setError('불량 현황을 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, []);
+
+  function styleOf(cnt) {
+    if (!cnt) return {};
+    const strength = cnt / max;
+    return { background: `rgb(220 38 38 / ${0.1 + strength * 0.9})`, color: strength > 0.5 ? '#fff' : 'inherit' };
+  }
+
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead><tr><th>라인</th>{HOURS.map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>
+          {LINES.map(l => (
+            <tr key={l}>
+              <th>{l}</th>
+              {HOURS.map(h => {
+                const cnt = cells.get(`${l} ${h}`);
+                return (
+                  <td key={h}>
+                    <button disabled={cnt === undefined} style={styleOf(cnt)} onClick={() => setPicked(`${l} ${h}`)}>{cnt ?? '-'}</button>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>{picked ? `${picked} 불량 ${cells.get(picked)}건` : '셀을 누르면 자세한 값이 표시됩니다.'}</p>
+    </>
+  );
+}

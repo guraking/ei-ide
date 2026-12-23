@@ -1,0 +1,85 @@
+--- Vue RowMenu.vue
+<script setup>
+import { ref } from 'vue';
+import { vClickOutside } from './clickOutside';
+
+const open = ref(false);
+const message = ref('IS-2026-0142 도장 두께 불량');
+
+function run(text) {
+  message.value = text;
+  open.value = false;
+}
+</script>
+
+<template>
+  <p>{{ message }}</p>
+  <div v-click-outside="() => { open = false; }" class="menu">
+    <button :aria-expanded="open" @click="open = !open">더 보기</button>
+    <div v-if="open"><button @click="run('복사했습니다.')">복사</button><button @click="run('삭제했습니다.')">삭제</button></div>
+  </div>
+</template>
+
+--- Vue clickOutside.js
+const handlers = new WeakMap();
+const listeners = new WeakMap();
+
+export const vClickOutside = {
+  mounted(el, { value }) {
+    const listener = (e) => {
+      if (!e.composedPath().includes(el)) handlers.get(el)?.();
+    };
+    handlers.set(el, value);
+    listeners.set(el, listener);
+    document.addEventListener('pointerdown', listener);
+  },
+  updated(el, { value }) {
+    handlers.set(el, value);
+  },
+  unmounted(el) {
+    const listener = listeners.get(el);
+    if (listener) document.removeEventListener('pointerdown', listener);
+  },
+};
+
+--- React RowMenu.jsx
+import { useRef, useState } from 'react';
+import { useClickOutside } from './useClickOutside';
+
+export default function RowMenu() {
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState('IS-2026-0142 도장 두께 불량');
+  const menu = useRef(null);
+
+  useClickOutside(menu, () => setOpen(false));
+
+  function run(text) {
+    setMessage(text);
+    setOpen(false);
+  }
+
+  return (
+    <>
+      <p>{message}</p>
+      <div ref={menu} className="menu">
+        <button aria-expanded={open} onClick={() => setOpen(!open)}>더 보기</button>
+        {open && <div><button onClick={() => run('복사했습니다.')}>복사</button><button onClick={() => run('삭제했습니다.')}>삭제</button></div>}
+      </div>
+    </>
+  );
+}
+
+--- React useClickOutside.js
+import { useEffect, useEffectEvent } from 'react';
+
+export function useClickOutside(ref, onOutside) {
+  const notify = useEffectEvent(onOutside);
+
+  useEffect(() => {
+    const listener = (e) => {
+      if (ref.current && !e.composedPath().includes(ref.current)) notify();
+    };
+    document.addEventListener('pointerdown', listener);
+    return () => document.removeEventListener('pointerdown', listener);
+  }, [ref]);
+}

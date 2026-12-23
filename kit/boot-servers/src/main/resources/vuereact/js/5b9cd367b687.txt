@@ -1,0 +1,122 @@
+--- Vue MonthlyTrend.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const WIDTH = 600;
+const HEIGHT = 200;
+const PAD = 28;
+const now = new Date();
+const year = ref(now.getFullYear());
+const stats = ref([]);
+const error = ref('');
+
+const months = computed(() => Array.from({ length: 12 }, (_, i) => ({ month: i + 1, cnt: stats.value.find(s => s.month === i + 1)?.cnt ?? 0 })));
+const average = computed(() => {
+  const passed = year.value === now.getFullYear() ? now.getMonth() + 1 : 12;
+  return months.value.reduce((sum, m) => sum + m.cnt, 0) / passed;
+});
+const step = (WIDTH - PAD * 2) / 12;
+const y = (v) => HEIGHT - PAD - v / Math.max(1, ...months.value.map(m => m.cnt)) * (HEIGHT - PAD * 2);
+
+watch(year, async value => {
+  let stale = false;
+  onWatcherCleanup(() => { stale = true; });
+  stats.value = [];
+  error.value = '';
+  try {
+    const { data } = await api.get('/stat/defect', { params: { year: value } });
+    if (!stale) stats.value = data;
+  } catch {
+    if (!stale) error.value = '추이를 조회하지 못했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <div class="head">
+    <button aria-label="이전 연도" @click="year--">◀</button>
+    <b>{{ year }}년</b>
+    <button aria-label="다음 연도" :disabled="year >= now.getFullYear()" @click="year++">▶</button>
+    <span>월평균 {{ average.toFixed(1) }}건</span>
+  </div>
+  <p v-if="error" class="error">{{ error }}</p>
+  <svg v-else :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" role="img" aria-label="월별 불량 건수와 평균">
+    <rect
+      v-for="m in months" :key="m.month" :class="{ over: m.cnt > average }"
+      :x="PAD + step * (m.month - 0.8)" :y="y(m.cnt)" :width="step * 0.6" :height="y(0) - y(m.cnt)"
+    />
+    <line :x1="PAD" :x2="WIDTH - PAD" :y1="y(average)" :y2="y(average)" />
+    <g v-for="m in months" :key="m.month" text-anchor="middle">
+      <text class="cnt" :x="PAD + step * (m.month - 0.5)" :y="y(m.cnt) - 5">{{ m.cnt }}</text>
+      <text :x="PAD + step * (m.month - 0.5)" :y="HEIGHT - 8">{{ m.month }}월</text>
+    </g>
+  </svg>
+</template>
+
+--- React MonthlyTrend.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const WIDTH = 600;
+const HEIGHT = 200;
+const PAD = 28;
+
+export default function MonthlyTrend() {
+  const [now] = useState(() => new Date());
+  const [year, setYear] = useState(now.getFullYear());
+  const [stats, setStats] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let ignore = false;
+    api.get('/stat/defect', { params: { year } })
+      .then(res => {
+        if (ignore) return;
+        setStats(res.data);
+        setError('');
+      })
+      .catch(() => { if (!ignore) setError('추이를 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, [year]);
+
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, cnt: stats.find(s => s.month === i + 1)?.cnt ?? 0 }));
+  const passed = year === now.getFullYear() ? now.getMonth() + 1 : 12;
+  const average = months.reduce((sum, m) => sum + m.cnt, 0) / passed;
+  const step = (WIDTH - PAD * 2) / 12;
+  const y = (v) => HEIGHT - PAD - v / Math.max(1, ...months.map(m => m.cnt)) * (HEIGHT - PAD * 2);
+
+  function move(n) {
+    setYear(year + n);
+    setStats([]);
+    setError('');
+  }
+
+  return (
+    <>
+      <div className="head">
+        <button aria-label="이전 연도" onClick={() => move(-1)}>◀</button>
+        <b>{year}년</b>
+        <button aria-label="다음 연도" disabled={year >= now.getFullYear()} onClick={() => move(1)}>▶</button>
+        <span>월평균 {average.toFixed(1)}건</span>
+      </div>
+      {error ? <p className="error">{error}</p> : (
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="월별 불량 건수와 평균">
+          {months.map(m => (
+            <rect
+              key={m.month} className={m.cnt > average ? 'over' : ''}
+              x={PAD + step * (m.month - 0.8)} y={y(m.cnt)} width={step * 0.6} height={y(0) - y(m.cnt)}
+            />
+          ))}
+          <line x1={PAD} x2={WIDTH - PAD} y1={y(average)} y2={y(average)} />
+          {months.map(m => (
+            <g key={m.month} textAnchor="middle">
+              <text className="cnt" x={PAD + step * (m.month - 0.5)} y={y(m.cnt) - 5}>{m.cnt}</text>
+              <text x={PAD + step * (m.month - 0.5)} y={HEIGHT - 8}>{m.month}월</text>
+            </g>
+          ))}
+        </svg>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,85 @@
+--- Vue MemoPopup.vue
+<script setup>
+import { ref, useTemplateRef } from 'vue';
+
+const dialog = useTemplateRef('dialog');
+const memo = ref('');
+const saved = ref('');
+
+function open() {
+  memo.value = saved.value;
+  dialog.value?.showModal();
+}
+
+function tryClose() {
+  if (memo.value !== saved.value && !confirm('작성 중인 내용을 버리고 닫을까요?')) return;
+  dialog.value?.close();
+}
+
+function save() {
+  saved.value = memo.value;
+  dialog.value?.close();
+}
+</script>
+
+<template>
+  <div>
+    <button @click="open">검토 의견</button>
+    <p>{{ saved || '의견이 없습니다.' }}</p>
+    <dialog ref="dialog" aria-labelledby="memo-title" closedby="none" @mousedown.self="tryClose"
+      @keydown.esc.prevent="tryClose" @cancel.prevent="tryClose">
+      <div class="body">
+        <h3 id="memo-title">검토 의견</h3>
+        <textarea v-model="memo" rows="4" aria-label="의견"></textarea>
+        <div class="buttons">
+          <button @click="save">저장</button>
+          <button @click="tryClose">닫기</button>
+        </div>
+      </div>
+    </dialog>
+  </div>
+</template>
+
+--- React MemoPopup.jsx
+import { useRef, useState } from 'react';
+
+export default function MemoPopup() {
+  const dialog = useRef(null);
+  const [memo, setMemo] = useState('');
+  const [saved, setSaved] = useState('');
+
+  function open() {
+    setMemo(saved);
+    dialog.current?.showModal();
+  }
+
+  function tryClose() {
+    if (memo !== saved && !confirm('작성 중인 내용을 버리고 닫을까요?')) return;
+    dialog.current?.close();
+  }
+
+  function save() {
+    setSaved(memo);
+    dialog.current?.close();
+  }
+
+  return (
+    <div>
+      <button onClick={open}>검토 의견</button>
+      <p>{saved || '의견이 없습니다.'}</p>
+      <dialog ref={dialog} aria-labelledby="memo-title" closedby="none"
+        onMouseDown={e => { if (e.target === e.currentTarget) tryClose(); }}
+        onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); tryClose(); } }}
+        onCancel={e => { e.preventDefault(); tryClose(); }}>
+        <div className="body">
+          <h3 id="memo-title">검토 의견</h3>
+          <textarea rows={4} aria-label="의견" value={memo} onChange={e => setMemo(e.target.value)} />
+          <div className="buttons">
+            <button onClick={save}>저장</button>
+            <button onClick={tryClose}>닫기</button>
+          </div>
+        </div>
+      </dialog>
+    </div>
+  );
+}

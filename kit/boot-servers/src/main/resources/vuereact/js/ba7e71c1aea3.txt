@@ -1,0 +1,72 @@
+--- Vue OrderList.vue
+<script setup>
+import { ref } from 'vue';
+import QtyCell from './QtyCell.vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120 },
+  { partNo: '86511-N9000', qty: 0 },
+]);
+
+function changeQty(partNo, qty) {
+  const row = rows.value.find(r => r.partNo === partNo);
+  if (row) row.qty = qty;
+}
+</script>
+
+<template>
+  <QtyCell v-for="row in rows" :key="row.partNo" :part-no="row.partNo" :qty="row.qty" @change="changeQty" />
+  <p>합계 {{ rows.reduce((sum, row) => sum + row.qty, 0) }}개</p>
+</template>
+
+--- Vue QtyCell.vue
+<script setup>
+defineProps({
+  partNo: { type: String, required: true },
+  qty: { type: Number, required: true },
+});
+const emit = defineEmits(['change']);
+</script>
+
+<template>
+  <div>
+    {{ partNo }}
+    <button :aria-label="partNo + ' 빼기'" :disabled="qty < 10" @click="emit('change', partNo, qty - 10)">-10</button>
+    {{ qty }}
+    <button :aria-label="partNo + ' 더하기'" @click="emit('change', partNo, qty + 10)">+10</button>
+  </div>
+</template>
+
+--- React OrderList.jsx
+import { useState } from 'react';
+import QtyCell from './QtyCell';
+
+export default function OrderList() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120 },
+    { partNo: '86511-N9000', qty: 0 },
+  ]);
+
+  function changeQty(partNo, qty) {
+    setRows(rows.map(row => row.partNo === partNo ? { ...row, qty } : row));
+  }
+
+  return (
+    <>
+      {rows.map(row => <QtyCell key={row.partNo} partNo={row.partNo} qty={row.qty} onChange={changeQty} />)}
+      <p>합계 {rows.reduce((sum, row) => sum + row.qty, 0)}개</p>
+    </>
+  );
+}
+
+--- React QtyCell.jsx
+export default function QtyCell({ partNo, qty, onChange }) {
+  return (
+    <div>
+      {partNo}{' '}
+      <button aria-label={partNo + ' 빼기'} disabled={qty < 10} onClick={() => onChange(partNo, qty - 10)}>-10</button>
+      {' '}{qty}{' '}
+      <button aria-label={partNo + ' 더하기'} onClick={() => onChange(partNo, qty + 10)}>+10</button>
+    </div>
+  );
+}

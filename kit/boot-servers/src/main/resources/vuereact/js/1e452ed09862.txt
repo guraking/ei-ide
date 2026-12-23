@@ -1,0 +1,59 @@
+--- Vue IssueDraft.vue
+<script setup>
+import { useDraftStore } from './draftStore';
+
+const draft = useDraftStore();
+</script>
+
+<template>
+  <input v-model="draft.form.title" placeholder="이슈 제목">
+  <button @click="draft.addPart('52910-P2000')">부품 추가</button>
+  <button @click="draft.reset">처음으로</button>
+  <p>제목 {{ draft.form.title || '없음' }} · 부품 {{ draft.form.partNos.length }}개</p>
+</template>
+
+--- Vue draftStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+const initial = () => ({ title: '', partNos: [] });
+
+export const useDraftStore = defineStore('draft', () => {
+  const form = ref(initial());
+
+  function addPart(partNo) {
+    form.value.partNos.push(partNo);
+  }
+  function reset() {
+    form.value = initial();
+  }
+
+  return { form, addPart, reset };
+});
+
+--- React IssueDraft.jsx
+import { useDraftStore } from './draftStore';
+
+export default function IssueDraft() {
+  const { title, partNos, setTitle, addPart, reset } = useDraftStore();
+
+  return (
+    <>
+      <input value={title} onChange={e => setTitle(e.target.value)} placeholder="이슈 제목" />
+      <button onClick={() => addPart('52910-P2000')}>부품 추가</button>
+      <button onClick={reset}>처음으로</button>
+      <p>제목 {title || '없음'} · 부품 {partNos.length}개</p>
+    </>
+  );
+}
+
+--- React draftStore.js
+import { create } from 'zustand';
+
+export const useDraftStore = create()((set, _get, store) => ({
+  title: '',
+  partNos: [],
+  setTitle: title => set({ title }),
+  addPart: partNo => set(state => ({ partNos: [...state.partNos, partNo] })),
+  reset: () => set(store.getInitialState()),
+}));

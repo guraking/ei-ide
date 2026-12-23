@@ -1,0 +1,123 @@
+--- Vue PartContextMenu.vue
+<script setup>
+import { ref } from 'vue';
+
+const MENU_WIDTH = 140;
+const MENU_HEIGHT = 80;
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+]);
+const menu = ref(null);
+const message = ref('행을 우클릭하세요.');
+
+const vFocus = { mounted: (el) => el.focus() };
+
+function open(e, row) {
+  menu.value = { x: Math.min(e.clientX, innerWidth - MENU_WIDTH), y: Math.min(e.clientY, innerHeight - MENU_HEIGHT), row };
+}
+
+async function copyNo(partNo) {
+  menu.value = null;
+  try {
+    await navigator.clipboard.writeText(partNo);
+    message.value = `${partNo} 복사했습니다.`;
+  } catch {
+    message.value = '복사하지 못했습니다. 품번을 끌어서 복사하세요.';
+  }
+}
+
+function remove(partNo) {
+  menu.value = null;
+  rows.value = rows.value.filter(r => r.partNo !== partNo);
+  message.value = `${partNo} 삭제했습니다.`;
+}
+
+function onFocusout(e) {
+  if (!e.currentTarget.contains(e.relatedTarget)) menu.value = null;
+}
+</script>
+
+<template>
+  <div>
+    <table>
+      <thead><tr><th>품번</th><th>품명</th></tr></thead>
+      <tbody>
+        <tr v-for="r in rows" :key="r.partNo" :class="{ on: menu?.row.partNo === r.partNo }" @contextmenu.prevent="open($event, r)">
+          <td>{{ r.partNo }}</td>
+          <td>{{ r.partName }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p role="status">{{ message }}</p>
+    <div v-if="menu" v-focus class="menu" role="menu" tabindex="-1" :style="{ left: `${menu.x}px`, top: `${menu.y}px`, width: `${MENU_WIDTH}px` }"
+      @focusout="onFocusout" @keydown.esc="menu = null">
+      <button role="menuitem" @click="copyNo(menu.row.partNo)">품번 복사</button>
+      <button role="menuitem" @click="remove(menu.row.partNo)">행 삭제</button>
+    </div>
+  </div>
+</template>
+
+--- React PartContextMenu.jsx
+import { useState } from 'react';
+
+const MENU_WIDTH = 140;
+const MENU_HEIGHT = 80;
+const focusOnMount = (el) => el?.focus();
+
+export default function PartContextMenu() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+    { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+  ]);
+  const [menu, setMenu] = useState(null);
+  const [message, setMessage] = useState('행을 우클릭하세요.');
+
+  function open(e, row) {
+    e.preventDefault();
+    setMenu({ x: Math.min(e.clientX, innerWidth - MENU_WIDTH), y: Math.min(e.clientY, innerHeight - MENU_HEIGHT), row });
+  }
+
+  async function copyNo(partNo) {
+    setMenu(null);
+    try {
+      await navigator.clipboard.writeText(partNo);
+      setMessage(`${partNo} 복사했습니다.`);
+    } catch {
+      setMessage('복사하지 못했습니다. 품번을 끌어서 복사하세요.');
+    }
+  }
+
+  function remove(partNo) {
+    setMenu(null);
+    setRows(rows.filter(r => r.partNo !== partNo));
+    setMessage(`${partNo} 삭제했습니다.`);
+  }
+
+  return (
+    <div>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo} className={menu?.row.partNo === r.partNo ? 'on' : ''} onContextMenu={e => open(e, r)}>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+      {menu && (
+        <div ref={focusOnMount} className="menu" role="menu" tabIndex={-1} style={{ left: menu.x, top: menu.y, width: MENU_WIDTH }}
+          onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(null); }}
+          onKeyDown={e => { if (e.key === 'Escape') setMenu(null); }}>
+          <button role="menuitem" onClick={() => copyNo(menu.row.partNo)}>품번 복사</button>
+          <button role="menuitem" onClick={() => remove(menu.row.partNo)}>행 삭제</button>
+        </div>
+      )}
+    </div>
+  );
+}

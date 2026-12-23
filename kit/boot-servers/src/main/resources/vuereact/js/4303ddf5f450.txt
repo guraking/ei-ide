@@ -1,0 +1,60 @@
+--- Vue QuickOrder.vue
+<script setup>
+import { ref } from 'vue';
+
+const result = ref('');
+
+function submit(e) {
+  const data = new FormData(e.target);
+  const partNo = String(data.get('partNo')).trim();
+  const qty = Number(data.get('qty'));
+  const urgent = data.has('urgent');
+  result.value = `${partNo} ${qty}개, ${urgent ? '긴급' : '일반'}, 차종 ${data.getAll('carType').join(' · ') || '없음'}`;
+}
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <input name="partNo" placeholder="품번" value="52910-P2000" pattern=".*\S.*" required />
+    <input name="qty" type="number" min="1" placeholder="수량" value="10" required />
+    <p>
+      <label><input name="carType" type="checkbox" value="NX4" /> NX4</label>
+      <label><input name="carType" type="checkbox" value="CN7" /> CN7</label>
+      <label><input name="urgent" type="checkbox" /> 긴급</label>
+      <button>발주</button>
+    </p>
+  </form>
+  <p>{{ result || '발주 전입니다.' }}</p>
+</template>
+
+--- React QuickOrder.jsx
+import { useState } from 'react';
+
+export default function QuickOrder() {
+  const [result, setResult] = useState('');
+
+  function submit(e) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const partNo = String(data.get('partNo')).trim();
+    const qty = Number(data.get('qty'));
+    const urgent = data.has('urgent');
+    setResult(`${partNo} ${qty}개, ${urgent ? '긴급' : '일반'}, 차종 ${data.getAll('carType').join(' · ') || '없음'}`);
+  }
+
+  return (
+    <>
+      <form onSubmit={submit}>
+        <input name="partNo" placeholder="품번" defaultValue="52910-P2000" pattern=".*\S.*" required />
+        <input name="qty" type="number" min="1" placeholder="수량" defaultValue="10" required />
+        <p>
+          <label><input name="carType" type="checkbox" value="NX4" /> NX4</label>
+          <label><input name="carType" type="checkbox" value="CN7" /> CN7</label>
+          <label><input name="urgent" type="checkbox" /> 긴급</label>
+          <button>발주</button>
+        </p>
+      </form>
+      <p>{result || '발주 전입니다.'}</p>
+    </>
+  );
+}

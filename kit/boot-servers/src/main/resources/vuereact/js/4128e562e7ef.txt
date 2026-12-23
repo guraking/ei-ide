@@ -1,0 +1,77 @@
+--- Vue StockPage.vue
+<script setup>
+import { ref } from 'vue';
+import StockText from './StockText.vue';
+
+const partNo = ref('52910-P2000');
+</script>
+
+<template>
+  <button @click="partNo = '52910-P2000'">52910-P2000</button>
+  <button @click="partNo = '86511-N9000'">86511-N9000</button>
+  <button @click="partNo = '86350-P1000'">86350-P1000</button>
+  <StockText :part-no="partNo" />
+</template>
+
+--- Vue StockText.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const { partNo } = defineProps({
+  partNo: { type: String, required: true },
+});
+const result = ref(null);
+
+watch(() => partNo, async no => {
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  try {
+    const { data } = await api.get(`/stock/${no}`, { signal: controller.signal });
+    result.value = { partNo: no, text: `재고 ${data.qty}개` };
+  } catch {
+    if (!controller.signal.aborted) result.value = { partNo: no, text: '재고를 조회하지 못했습니다.' };
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <p>{{ partNo }}: {{ result?.partNo === partNo ? result.text : '조회 중…' }}</p>
+</template>
+
+--- React StockPage.jsx
+import { useState } from 'react';
+import StockText from './StockText';
+
+export default function StockPage() {
+  const [partNo, setPartNo] = useState('52910-P2000');
+
+  return (
+    <>
+      <button onClick={() => setPartNo('52910-P2000')}>52910-P2000</button>
+      <button onClick={() => setPartNo('86511-N9000')}>86511-N9000</button>
+      <button onClick={() => setPartNo('86350-P1000')}>86350-P1000</button>
+      <StockText partNo={partNo} />
+    </>
+  );
+}
+
+--- React StockText.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function StockText({ partNo }) {
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get(`/stock/${partNo}`, { signal: controller.signal })
+      .then(({ data }) => setResult({ partNo, text: `재고 ${data.qty}개` }))
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ partNo, text: '재고를 조회하지 못했습니다.' });
+      });
+    return () => controller.abort();
+  }, [partNo]);
+
+  return <p>{partNo}: {result?.partNo === partNo ? result.text : '조회 중…'}</p>;
+}

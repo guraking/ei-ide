@@ -1,0 +1,34 @@
+--- Vue ApproveRadio.vue
+<script setup>
+import { ref } from 'vue';
+
+const result = ref('');
+</script>
+
+<template>
+  <label><input v-model="result" type="radio" name="result" value="APPROVED" /> 승인</label>
+  <label><input v-model="result" type="radio" name="result" value="REJECTED" /> 반려</label>
+  <p v-if="result === 'REJECTED'"><input placeholder="반려 사유" /></p>
+  <p v-else>{{ result ? '승인합니다.' : '결과를 고르세요.' }}</p>
+</template>
+
+--- React ApproveRadio.jsx
+import { useState } from 'react';
+
+export default function ApproveRadio() {
+  const [result, setResult] = useState('');
+
+  return (
+    <>
+      <label>
+        <input type="radio" name="result" value="APPROVED" checked={result === 'APPROVED'} onChange={e => setResult(e.target.value)} /> 승인
+      </label>
+      <label>
+        <input type="radio" name="result" value="REJECTED" checked={result === 'REJECTED'} onChange={e => setResult(e.target.value)} /> 반려
+      </label>
+      {result === 'REJECTED'
+        ? <p><input placeholder="반려 사유" /></p>
+        : <p>{result ? '승인합니다.' : '결과를 고르세요.'}</p>}
+    </>
+  );
+}

@@ -1,0 +1,66 @@
+--- Vue PartPick.vue
+<script setup>
+import { ref } from 'vue';
+
+const PARTS = ['52910-P2000', '86511-N9000', '64101-P2100', '86350-R0100'];
+const picked = ref([]);
+const last = ref('');
+
+function pickOne(partNo) {
+  picked.value = [partNo];
+  last.value = partNo;
+}
+
+function toggle(partNo) {
+  picked.value = picked.value.includes(partNo) ? picked.value.filter(p => p !== partNo) : [...picked.value, partNo];
+  last.value = partNo;
+}
+
+function pickRange(partNo) {
+  const [from, to] = [Math.max(PARTS.indexOf(last.value), 0), PARTS.indexOf(partNo)].sort((a, b) => a - b);
+  picked.value = PARTS.slice(from, to + 1);
+}
+</script>
+
+<template>
+  <button
+    v-for="partNo in PARTS"
+    :key="partNo"
+    :aria-pressed="picked.includes(partNo)"
+    @click.exact="pickOne(partNo)"
+    @click.ctrl.exact="toggle(partNo)"
+    @click.shift.exact="pickRange(partNo)"
+  >{{ partNo }}</button>
+  <p>고른 부품 {{ picked.length }}개: {{ picked.join(', ') || '없음' }}</p>
+</template>
+
+--- React PartPick.jsx
+import { useState } from 'react';
+
+const PARTS = ['52910-P2000', '86511-N9000', '64101-P2100', '86350-R0100'];
+
+export default function PartPick() {
+  const [picked, setPicked] = useState([]);
+  const [last, setLast] = useState('');
+
+  function pick(e, partNo) {
+    if (e.altKey || e.metaKey || (e.ctrlKey && e.shiftKey)) return;
+    if (e.shiftKey) {
+      const [from, to] = [Math.max(PARTS.indexOf(last), 0), PARTS.indexOf(partNo)].sort((a, b) => a - b);
+      setPicked(PARTS.slice(from, to + 1));
+      return;
+    }
+    setLast(partNo);
+    if (!e.ctrlKey) setPicked([partNo]);
+    else setPicked(picked.includes(partNo) ? picked.filter(p => p !== partNo) : [...picked, partNo]);
+  }
+
+  return (
+    <>
+      {PARTS.map(partNo => (
+        <button key={partNo} aria-pressed={picked.includes(partNo)} onClick={e => pick(e, partNo)}>{partNo}</button>
+      ))}
+      <p>고른 부품 {picked.length}개: {picked.join(', ') || '없음'}</p>
+    </>
+  );
+}

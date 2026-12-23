@@ -1,0 +1,110 @@
+--- Vue MenuPage.vue
+<script setup>
+import { ref } from 'vue';
+import MenuTree from './MenuTree.vue';
+
+const menus = [
+  { menuId: 'M100', menuNm: '부품 관리', children: [
+    { menuId: 'M110', menuNm: '부품 조회' },
+    { menuId: 'M120', menuNm: '단가 관리', children: [{ menuId: 'M121', menuNm: '단가 등록' }, { menuId: 'M122', menuNm: '단가 이력' }] },
+  ] },
+  { menuId: 'M200', menuNm: '품질 관리', children: [{ menuId: 'M210', menuNm: '이슈 조회' }] },
+  { menuId: 'M300', menuNm: '공지 사항', children: [] },
+];
+const open = ref(new Set(['M100']));
+const picked = ref(null);
+
+function click(menu) {
+  if (!menu.children?.length) picked.value = menu;
+  else if (!open.value.delete(menu.menuId)) open.value.add(menu.menuId);
+}
+</script>
+
+<template>
+  <nav aria-label="메뉴">
+    <MenuTree :menus="menus" :open="open" :picked-id="picked?.menuId" @click-menu="click" />
+  </nav>
+  <p>열린 화면: {{ picked?.menuNm ?? '없음' }}</p>
+</template>
+
+--- Vue MenuTree.vue
+<script setup>
+defineProps({
+  menus: { type: Array, required: true },
+  open: { type: Set, required: true },
+  pickedId: String,
+});
+const emit = defineEmits(['clickMenu']);
+</script>
+
+<template>
+  <ul class="tree">
+    <li v-for="m in menus" :key="m.menuId">
+      <button
+        :class="{ on: pickedId === m.menuId }" :aria-expanded="m.children?.length ? open.has(m.menuId) : undefined"
+        @click="emit('clickMenu', m)"
+      ><i>{{ m.children?.length ? (open.has(m.menuId) ? '▾' : '▸') : '·' }}</i><span>{{ m.menuNm }}</span></button>
+      <MenuTree
+        v-if="m.children?.length && open.has(m.menuId)" :menus="m.children" :open="open" :picked-id="pickedId"
+        @click-menu="emit('clickMenu', $event)"
+      />
+    </li>
+  </ul>
+</template>
+
+--- React MenuPage.jsx
+import { useState } from 'react';
+import MenuTree from './MenuTree';
+
+const menus = [
+  { menuId: 'M100', menuNm: '부품 관리', children: [
+    { menuId: 'M110', menuNm: '부품 조회' },
+    { menuId: 'M120', menuNm: '단가 관리', children: [{ menuId: 'M121', menuNm: '단가 등록' }, { menuId: 'M122', menuNm: '단가 이력' }] },
+  ] },
+  { menuId: 'M200', menuNm: '품질 관리', children: [{ menuId: 'M210', menuNm: '이슈 조회' }] },
+  { menuId: 'M300', menuNm: '공지 사항', children: [] },
+];
+
+export default function MenuPage() {
+  const [open, setOpen] = useState(() => new Set(['M100']));
+  const [picked, setPicked] = useState(null);
+
+  function click(menu) {
+    if (!menu.children?.length) {
+      setPicked(menu);
+      return;
+    }
+    const next = new Set(open);
+    if (!next.delete(menu.menuId)) next.add(menu.menuId);
+    setOpen(next);
+  }
+
+  return (
+    <>
+      <nav aria-label="메뉴">
+        <MenuTree menus={menus} open={open} pickedId={picked?.menuId} onClickMenu={click} />
+      </nav>
+      <p>열린 화면: {picked?.menuNm ?? '없음'}</p>
+    </>
+  );
+}
+
+--- React MenuTree.jsx
+export default function MenuTree({ menus, open, pickedId, onClickMenu }) {
+  return (
+    <ul className="tree">
+      {menus.map(m => {
+        const children = m.children?.length ? m.children : null;
+        const isOpen = open.has(m.menuId);
+        return (
+          <li key={m.menuId}>
+            <button className={pickedId === m.menuId ? 'on' : ''} aria-expanded={children ? isOpen : undefined} onClick={() => onClickMenu(m)}>
+              <i>{children ? (isOpen ? '▾' : '▸') : '·'}</i><span>{m.menuNm}</span>
+            </button>
+            {children && isOpen && <MenuTree menus={children} open={open} pickedId={pickedId} onClickMenu={onClickMenu} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

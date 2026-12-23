@@ -1,0 +1,57 @@
+--- Vue F8Search.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const partNo = ref('');
+const message = ref('F8 을 누르면 조회합니다.');
+
+function search() {
+  message.value = partNo.value ? `${partNo.value} 조회` : '전체 조회';
+}
+
+function onKeydown(e) {
+  if (e.key !== 'F8') return;
+  e.preventDefault();
+  search();
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
+</script>
+
+<template>
+  <input v-model="partNo" placeholder="품번">
+  <button @click="search">조회 (F8)</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React F8Search.jsx
+import { useCallback, useEffect, useState } from 'react';
+
+export default function F8Search() {
+  const [partNo, setPartNo] = useState('');
+  const [message, setMessage] = useState('F8 을 누르면 조회합니다.');
+
+  const search = useCallback(() => {
+    setMessage(partNo ? `${partNo} 조회` : '전체 조회');
+  }, [partNo]);
+
+  useEffect(() => {
+    function onKeydown(e) {
+      if (e.key !== 'F8') return;
+      e.preventDefault();
+      search();
+    }
+
+    window.addEventListener('keydown', onKeydown);
+    return () => window.removeEventListener('keydown', onKeydown);
+  }, [search]);
+
+  return (
+    <>
+      <input value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="품번" />
+      <button onClick={search}>조회 (F8)</button>
+      <p>{message}</p>
+    </>
+  );
+}

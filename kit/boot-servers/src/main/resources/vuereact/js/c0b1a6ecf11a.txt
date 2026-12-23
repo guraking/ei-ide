@@ -1,0 +1,33 @@
+--- Vue PartPage.vue
+<script setup>
+import PartInfo from './PartInfo.vue';
+</script>
+
+<template>
+  <PartInfo part-no="52910-P2000" :qty="120" :due-date="new Date(2026, 11, 28)" />
+</template>
+
+--- Vue PartInfo.vue
+<script setup>
+defineProps({
+  partNo: { type: String, required: true },
+  qty: { type: Number, required: true },
+  dueDate: { type: Date, required: true },
+});
+</script>
+
+<template>
+  <p>{{ partNo }} · {{ qty.toLocaleString('ko-KR') }}개 · 납기 {{ dueDate.toLocaleDateString('ko-KR') }}</p>
+</template>
+
+--- React PartPage.jsx
+import PartInfo from './PartInfo';
+
+export default function PartPage() {
+  return <PartInfo partNo="52910-P2000" qty={120} dueDate={new Date(2026, 11, 28)} />;
+}
+
+--- React PartInfo.jsx
+export default function PartInfo({ partNo, qty, dueDate }) {
+  return <p>{partNo} · {qty.toLocaleString('ko-KR')}개 · 납기 {dueDate.toLocaleDateString('ko-KR')}</p>;
+}

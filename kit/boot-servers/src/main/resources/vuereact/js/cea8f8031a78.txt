@@ -1,0 +1,36 @@
+--- Vue PhoneInput.vue
+<script setup>
+import { ref } from 'vue';
+
+const MAX = 11;
+const phone = ref('');
+
+function onInput(e) {
+  const input = e.target;
+  phone.value = input.value.replace(/\D/g, '').slice(0, MAX);
+  input.value = phone.value;
+}
+</script>
+
+<template>
+  <label>연락처 <input :value="phone" inputmode="numeric" @input="onInput" /></label>
+  <p>{{ phone.length < 10 ? '숫자 10자리 이상 넣으세요.' : `저장할 값: ${phone}` }}</p>
+</template>
+
+--- React PhoneInput.jsx
+import { useState } from 'react';
+
+const MAX = 11;
+
+export default function PhoneInput() {
+  const [phone, setPhone] = useState('');
+
+  return (
+    <>
+      <label>
+        연락처 <input value={phone} inputMode="numeric" onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, MAX))} />
+      </label>
+      <p>{phone.length < 10 ? '숫자 10자리 이상 넣으세요.' : `저장할 값: ${phone}`}</p>
+    </>
+  );
+}

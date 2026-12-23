@@ -1,0 +1,45 @@
+--- Vue PartTable.vue
+<script setup>
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 60 },
+  { partNo: '92101-R5000', partName: '헤드램프 하우징', qty: 0 },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+        <td>{{ row.qty }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartTable.jsx
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 60 },
+  { partNo: '92101-R5000', partName: '헤드램프 하우징', qty: 0 },
+];
+
+export default function PartTable() {
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr key={row.partNo}>
+            <td>{row.partNo}</td>
+            <td>{row.partName}</td>
+            <td>{row.qty}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

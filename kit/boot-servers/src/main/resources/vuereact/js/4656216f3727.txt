@@ -1,0 +1,97 @@
+--- Vue AuthCode.vue
+<script setup>
+import { ref } from 'vue';
+import { useCountdown } from './useCountdown';
+
+const LIMIT_SECONDS = 180;
+const sent = ref(false);
+const { left, start } = useCountdown();
+
+function send() {
+  sent.value = true;
+  start(LIMIT_SECONDS);
+}
+
+function format(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+</script>
+
+<template>
+  <button :disabled="left > 0" @click="send">{{ sent ? '다시 받기' : '인증번호 받기' }}</button>
+  <p v-if="left > 0">남은 시간 {{ format(left) }}</p>
+  <p v-else-if="sent">시간이 지났습니다. 인증번호를 다시 받으세요.</p>
+</template>
+
+--- Vue useCountdown.js
+import { onScopeDispose, readonly, ref } from 'vue';
+
+export function useCountdown() {
+  const left = ref(0);
+  let timer;
+
+  function start(seconds) {
+    clearInterval(timer);
+    const endAt = Date.now() + seconds * 1000;
+    left.value = seconds;
+    timer = setInterval(() => {
+      left.value = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      if (left.value === 0) clearInterval(timer);
+    }, 250);
+  }
+
+  onScopeDispose(() => clearInterval(timer));
+
+  return { left: readonly(left), start };
+}
+
+--- React AuthCode.jsx
+import { useState } from 'react';
+import { useCountdown } from './useCountdown';
+
+const LIMIT_SECONDS = 180;
+
+function format(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export default function AuthCode() {
+  const [sent, setSent] = useState(false);
+  const { left, start } = useCountdown();
+
+  function send() {
+    setSent(true);
+    start(LIMIT_SECONDS);
+  }
+
+  return (
+    <>
+      <button disabled={left > 0} onClick={send}>{sent ? '다시 받기' : '인증번호 받기'}</button>
+      {left > 0 && <p>남은 시간 {format(left)}</p>}
+      {left === 0 && sent && <p>시간이 지났습니다. 인증번호를 다시 받으세요.</p>}
+    </>
+  );
+}
+
+--- React useCountdown.js
+import { useEffect, useRef, useState } from 'react';
+
+export function useCountdown() {
+  const [left, setLeft] = useState(0);
+  const timer = useRef(undefined);
+
+  useEffect(() => () => clearInterval(timer.current), []);
+
+  function start(seconds) {
+    clearInterval(timer.current);
+    const endAt = Date.now() + seconds * 1000;
+    setLeft(seconds);
+    timer.current = setInterval(() => {
+      const next = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      setLeft(next);
+      if (next === 0) clearInterval(timer.current);
+    }, 250);
+  }
+
+  return { left, start };
+}

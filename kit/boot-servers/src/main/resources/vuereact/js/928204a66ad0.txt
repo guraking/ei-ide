@@ -1,0 +1,120 @@
+--- Vue MentionInput.vue
+<script setup>
+import { computed, nextTick, ref, useTemplateRef } from 'vue';
+
+const USERS = [
+  { empNo: 'E1001', userName: '김민수', deptName: '차체설계팀' },
+  { empNo: 'E1004', userName: '김지우', deptName: '시작개발팀' },
+  { empNo: 'E2001', userName: '박지훈', deptName: '부품품질팀' },
+];
+const text = ref('');
+const caret = ref(0);
+const active = ref(0);
+const closed = ref(false);
+const box = useTemplateRef('box');
+
+const word = computed(() => /(?:^|\s)@(\S*)$/.exec(text.value.slice(0, caret.value))?.[1]);
+const found = computed(() => (closed.value || word.value === undefined ? [] : USERS.filter(u => u.userName.includes(word.value ?? ''))));
+const mentioned = computed(() => USERS.filter(u => text.value.includes(`@${u.userName}`)));
+
+function input(e) {
+  const el = e.target;
+  text.value = el.value;
+  caret.value = el.selectionStart;
+  active.value = 0;
+  closed.value = false;
+}
+async function pick(user) {
+  const start = caret.value - (word.value?.length ?? 0);
+  text.value = `${text.value.slice(0, start)}${user.userName} ${text.value.slice(caret.value)}`;
+  caret.value = start + user.userName.length + 1;
+  await nextTick();
+  box.value?.focus();
+  box.value?.setSelectionRange(caret.value, caret.value);
+}
+function keydown(e) {
+  if (e.isComposing || !found.value.length) return;
+  const cnt = found.value.length;
+  if (e.key === 'ArrowDown') active.value = (active.value + 1) % cnt;
+  else if (e.key === 'ArrowUp') active.value = (active.value + cnt - 1) % cnt;
+  else if (e.key === 'Enter') pick(found.value[active.value]);
+  else if (e.key === 'Escape') closed.value = true;
+  else return;
+  e.preventDefault();
+}
+</script>
+
+<template>
+  <textarea ref="box" :value="text" rows="3" placeholder="@이름으로 부르기" @input="input" @keydown="keydown"></textarea>
+  <ul v-if="found.length" class="users" role="listbox" aria-label="사용자">
+    <li v-for="(u, i) in found" :key="u.empNo" role="option" :aria-selected="i === active" @mousedown.prevent="pick(u)">
+      {{ u.userName }} <small>{{ u.deptName }}</small>
+    </li>
+  </ul>
+  <p>알림 받을 사람: {{ mentioned.map(u => u.userName).join(', ') || '없음' }}</p>
+</template>
+
+--- React MentionInput.jsx
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+
+const USERS = [
+  { empNo: 'E1001', userName: '김민수', deptName: '차체설계팀' },
+  { empNo: 'E1004', userName: '김지우', deptName: '시작개발팀' },
+  { empNo: 'E2001', userName: '박지훈', deptName: '부품품질팀' },
+];
+
+export default function MentionInput() {
+  const [text, setText] = useState('');
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  const [closed, setClosed] = useState(false);
+  const box = useRef(null);
+
+  const word = /(?:^|\s)@(\S*)$/.exec(text.slice(0, caret))?.[1];
+  const found = closed || word === undefined ? [] : USERS.filter(u => u.userName.includes(word));
+  const mentioned = USERS.filter(u => text.includes(`@${u.userName}`));
+
+  function input(el) {
+    setText(el.value);
+    setCaret(el.selectionStart);
+    setActive(0);
+    setClosed(false);
+  }
+  function pick(user) {
+    const start = caret - (word?.length ?? 0);
+    const end = start + user.userName.length + 1;
+    // 값이 화면에 들어간 뒤에 커서를 옮겨야 한다
+    flushSync(() => {
+      setText(`${text.slice(0, start)}${user.userName} ${text.slice(caret)}`);
+      setCaret(end);
+    });
+    box.current?.focus();
+    box.current?.setSelectionRange(end, end);
+  }
+  function keydown(e) {
+    if (e.nativeEvent.isComposing || !found.length) return;
+    if (e.key === 'ArrowDown') setActive((active + 1) % found.length);
+    else if (e.key === 'ArrowUp') setActive((active + found.length - 1) % found.length);
+    else if (e.key === 'Enter') pick(found[active]);
+    else if (e.key === 'Escape') setClosed(true);
+    else return;
+    e.preventDefault();
+  }
+
+  return (
+    <>
+      <textarea ref={box} value={text} rows={3} placeholder="@이름으로 부르기" onChange={e => input(e.target)} onKeyDown={keydown} />
+      {found.length > 0 && (
+        <ul className="users" role="listbox" aria-label="사용자">
+          {found.map((u, i) => (
+            <li key={u.empNo} role="option" aria-selected={i === active} onMouseDown={e => { e.preventDefault(); pick(u); }}>
+              {u.userName} <small>{u.deptName}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>알림 받을 사람: {mentioned.map(u => u.userName).join(', ') || '없음'}</p>
+    </>
+  );
+}

@@ -1,0 +1,110 @@
+--- Vue PartTabs.vue
+<script setup>
+import { ref } from 'vue';
+import PartHistory from './PartHistory.vue';
+
+const tab = ref('basic');
+</script>
+
+<template>
+  <div>
+    <button :aria-pressed="tab === 'basic'" @click="tab = 'basic'">기본 정보</button>
+    <button :aria-pressed="tab === 'history'" @click="tab = 'history'">변경 이력</button>
+  </div>
+  <p v-if="tab === 'basic'">52910-P2000 프런트 범퍼 브래킷</p>
+  <PartHistory v-else part-no="52910-P2000" />
+</template>
+
+--- Vue PartHistory.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const { partNo } = defineProps({
+  partNo: { type: String, required: true },
+});
+const changes = ref([]);
+const fileCount = ref(0);
+const message = ref('불러오는 중…');
+
+const ctl = new AbortController();
+onUnmounted(() => ctl.abort());
+
+async function load() {
+  const url = `/part/${encodeURIComponent(partNo)}`;
+  try {
+    const [history, files] = await Promise.all([
+      api.get(`${url}/history`, { signal: ctl.signal }),
+      api.get(`${url}/files`, { signal: ctl.signal }),
+    ]);
+    changes.value = history.data;
+    fileCount.value = files.data.length;
+    message.value = '';
+  } catch (e) {
+    if (!isCancel(e)) message.value = '조회에 실패했습니다.';
+  }
+}
+load();
+</script>
+
+<template>
+  <p v-if="message">{{ message }}</p>
+  <template v-else>
+    <ul><li v-for="c in changes" :key="c.changeNo">{{ c.changeNo }} {{ c.content }}</li></ul>
+    <p>첨부 도면 {{ fileCount }}개</p>
+  </template>
+</template>
+
+--- React PartTabs.jsx
+import { useState } from 'react';
+import PartHistory from './PartHistory';
+
+export default function PartTabs() {
+  const [tab, setTab] = useState('basic');
+
+  return (
+    <>
+      <div>
+        <button aria-pressed={tab === 'basic'} onClick={() => setTab('basic')}>기본 정보</button>
+        <button aria-pressed={tab === 'history'} onClick={() => setTab('history')}>변경 이력</button>
+      </div>
+      {tab === 'basic' ? <p>52910-P2000 프런트 범퍼 브래킷</p> : <PartHistory partNo="52910-P2000" />}
+    </>
+  );
+}
+
+--- React PartHistory.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function PartHistory({ partNo }) {
+  const [changes, setChanges] = useState([]);
+  const [fileCount, setFileCount] = useState(0);
+  const [message, setMessage] = useState('불러오는 중…');
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    const url = `/part/${encodeURIComponent(partNo)}`;
+    Promise.all([
+      api.get(`${url}/history`, { signal: ctl.signal }),
+      api.get(`${url}/files`, { signal: ctl.signal }),
+    ])
+      .then(([history, files]) => {
+        setChanges(history.data);
+        setFileCount(files.data.length);
+        setMessage('');
+      })
+      .catch(e => { if (!isCancel(e)) setMessage('조회에 실패했습니다.'); });
+    return () => ctl.abort();
+  }, [partNo]);
+
+  if (message) return <p>{message}</p>;
+  return (
+    <>
+      <ul>{changes.map(c => <li key={c.changeNo}>{c.changeNo} {c.content}</li>)}</ul>
+      <p>첨부 도면 {fileCount}개</p>
+    </>
+  );
+}

@@ -1,0 +1,105 @@
+--- Vue PartEditTabs.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const TABS = [
+  { key: 'info', label: '기본 정보', fields: [{ name: 'partName', label: '품명' }, { name: 'carType', label: '차종' }] },
+  { key: 'price', label: '단가', fields: [{ name: 'unitPrice', label: '단가' }, { name: 'applyDate', label: '적용일' }] },
+];
+const saved = reactive({
+  info: { partName: '프런트 범퍼 브래킷', carType: 'NX4' },
+  price: { unitPrice: '4180', applyDate: '2026-12-22' },
+});
+const form = reactive({ info: { ...saved.info }, price: { ...saved.price } });
+const tab = ref(TABS[0]);
+const saving = ref(false);
+const message = ref('');
+const isDirty = (key) => Object.keys(form[key]).some(name => form[key][name] !== saved[key][name]);
+
+async function save() {
+  const { key, label } = tab.value;
+  const body = { ...form[key] };
+  saving.value = true;
+  try {
+    await api.put(`/part/52910-P2000/${key}`, body);
+    saved[key] = body;
+    message.value = `${label} 탭을 저장했습니다.`;
+  } catch {
+    message.value = `${label} 탭을 저장하지 못했습니다.`;
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div role="tablist">
+    <button v-for="t in TABS" :key="t.key" role="tab" :aria-selected="tab.key === t.key" @click="tab = t">
+      {{ t.label }}<span v-if="isDirty(t.key)" class="dirty" title="저장 안 함"> ●</span>
+    </button>
+  </div>
+  <form @submit.prevent="save">
+    <label v-for="f in tab.fields" :key="f.name">{{ f.label }}<input v-model="form[tab.key][f.name]"></label>
+    <button :disabled="saving || !isDirty(tab.key)">저장</button>
+  </form>
+  <p>{{ message }}</p>
+</template>
+
+--- React PartEditTabs.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const TABS = [
+  { key: 'info', label: '기본 정보', fields: [{ name: 'partName', label: '품명' }, { name: 'carType', label: '차종' }] },
+  { key: 'price', label: '단가', fields: [{ name: 'unitPrice', label: '단가' }, { name: 'applyDate', label: '적용일' }] },
+];
+const INITIAL = {
+  info: { partName: '프런트 범퍼 브래킷', carType: 'NX4' },
+  price: { unitPrice: '4180', applyDate: '2026-12-22' },
+};
+
+export default function PartEditTabs() {
+  const [saved, setSaved] = useState(INITIAL);
+  const [form, setForm] = useState(INITIAL);
+  const [tab, setTab] = useState(TABS[0]);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const isDirty = (key) => Object.keys(form[key]).some(name => form[key][name] !== saved[key][name]);
+  const change = (name, value) => setForm({ ...form, [tab.key]: { ...form[tab.key], [name]: value } });
+
+  async function save(e) {
+    e.preventDefault();
+    const { key, label } = tab;
+    const body = form[key];
+    setSaving(true);
+    try {
+      await api.put(`/part/52910-P2000/${key}`, body);
+      setSaved(prev => ({ ...prev, [key]: body }));
+      setMessage(`${label} 탭을 저장했습니다.`);
+    } catch {
+      setMessage(`${label} 탭을 저장하지 못했습니다.`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <div role="tablist">
+        {TABS.map(t => (
+          <button key={t.key} role="tab" aria-selected={tab.key === t.key} onClick={() => setTab(t)}>
+            {t.label}{isDirty(t.key) && <span className="dirty" title="저장 안 함"> ●</span>}
+          </button>
+        ))}
+      </div>
+      <form onSubmit={save}>
+        {tab.fields.map(f => (
+          <label key={f.name}>{f.label}<input value={form[tab.key][f.name]} onChange={e => change(f.name, e.target.value)} /></label>
+        ))}
+        <button disabled={saving || !isDirty(tab.key)}>저장</button>
+      </form>
+      <p>{message}</p>
+    </>
+  );
+}

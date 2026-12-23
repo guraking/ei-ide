@@ -1,0 +1,74 @@
+--- Vue UserForm.vue
+<script setup>
+import { ref } from 'vue';
+import * as Form from './form';
+
+const userName = ref('김민수');
+const message = ref('');
+</script>
+
+<template>
+  <form @submit.prevent="message = userName + ' 저장'">
+    <Form.Row label="사번">E1001</Form.Row>
+    <Form.Row label="이름" required><input v-model="userName" aria-label="이름"></Form.Row>
+    <Form.Buttons><button :disabled="!userName.trim()">저장</button></Form.Buttons>
+  </form>
+  <p>{{ message || '수정한 내용이 없습니다.' }}</p>
+</template>
+
+--- Vue form.js
+export { default as Row } from './FormRow.vue';
+export { default as Buttons } from './FormButtons.vue';
+
+--- Vue FormRow.vue
+<script setup>
+defineProps({
+  label: { type: String, required: true },
+  required: Boolean,
+});
+</script>
+
+<template>
+  <div class="row"><strong>{{ label }}{{ required ? ' *' : '' }}</strong><slot /></div>
+</template>
+
+--- Vue FormButtons.vue
+<template>
+  <div class="buttons"><slot /></div>
+</template>
+
+--- React UserForm.jsx
+import { useState } from 'react';
+import * as Form from './form';
+
+export default function UserForm() {
+  const [userName, setUserName] = useState('김민수');
+  const [message, setMessage] = useState('');
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); setMessage(userName + ' 저장'); }}>
+        <Form.Row label="사번">E1001</Form.Row>
+        <Form.Row label="이름" required>
+          <input value={userName} onChange={e => setUserName(e.target.value)} aria-label="이름" />
+        </Form.Row>
+        <Form.Buttons><button disabled={!userName.trim()}>저장</button></Form.Buttons>
+      </form>
+      <p>{message || '수정한 내용이 없습니다.'}</p>
+    </>
+  );
+}
+
+--- React form.js
+export { default as Row } from './FormRow';
+export { default as Buttons } from './FormButtons';
+
+--- React FormRow.jsx
+export default function FormRow({ label, required, children }) {
+  return <div className="row"><strong>{label}{required ? ' *' : ''}</strong>{children}</div>;
+}
+
+--- React FormButtons.jsx
+export default function FormButtons({ children }) {
+  return <div className="buttons">{children}</div>;
+}

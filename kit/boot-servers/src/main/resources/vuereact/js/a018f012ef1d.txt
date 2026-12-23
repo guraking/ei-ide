@@ -1,0 +1,58 @@
+--- Vue CheckAll.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ['52910-P2000', '86511-N9000', '92101-R5000'];
+const selected = ref([]);
+const all = computed(() => rows.length > 0 && selected.value.length === rows.length);
+</script>
+
+<template>
+  <label>
+    <input
+      type="checkbox"
+      :checked="all"
+      :disabled="rows.length === 0"
+      :indeterminate="selected.length > 0 && !all"
+      @change="selected = all ? [] : [...rows]"
+    /> 전체 선택
+  </label>
+  <p v-for="partNo in rows" :key="partNo">
+    <label><input v-model="selected" type="checkbox" :value="partNo" /> {{ partNo }}</label>
+  </p>
+  <p>{{ selected.length }}건 선택</p>
+</template>
+
+--- React CheckAll.jsx
+import { useState } from 'react';
+
+const rows = ['52910-P2000', '86511-N9000', '92101-R5000'];
+
+export default function CheckAll() {
+  const [selected, setSelected] = useState([]);
+  const all = rows.length > 0 && selected.length === rows.length;
+
+  function toggle(partNo) {
+    setSelected(selected.includes(partNo) ? selected.filter(v => v !== partNo) : [...selected, partNo]);
+  }
+
+  return (
+    <>
+      <label>
+        <input
+          type="checkbox"
+          checked={all}
+          disabled={rows.length === 0}
+          ref={el => { if (el) el.indeterminate = selected.length > 0 && !all; }}
+          onChange={() => setSelected(all ? [] : rows)}
+        /> 전체 선택
+      </label>
+      {rows.map(partNo => (
+        <p key={partNo}>
+          <label><input type="checkbox" checked={selected.includes(partNo)} onChange={() => toggle(partNo)} /> {partNo}</label>
+        </p>
+      ))}
+      <p>{selected.length}건 선택</p>
+    </>
+  );
+}

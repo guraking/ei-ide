@@ -585,7 +585,7 @@ public final class JsBenchDialog extends DialogWrapper {
     }
 
     /** 확장자 표에 없으면(TextMate 가 맡는 .js · .ts) 메모리 파일을 감지시켜 TextMate 종류를 받는다. 감지도 안 되면 색 없는 글. */
-    private static FileType fileType(String name) {
+    public static FileType fileType(String name) {
         String extension = name.substring(name.lastIndexOf('.') + 1);
         FileType type = FileTypeManager.getInstance().getFileTypeByExtension(extension);
         if (type != UnknownFileType.INSTANCE) {

@@ -1,0 +1,89 @@
+--- Vue PartScroll.vue
+<script setup>
+import { onWatcherCleanup, ref, useTemplateRef, watch } from 'vue';
+import api from '@/api';
+
+const box = useTemplateRef('box');
+const end = useTemplateRef('end');
+const rows = ref([]);
+const page = ref(0);
+const last = ref(false);
+const error = ref('');
+
+async function more() {
+  try {
+    const { data } = await api.get('/part/page', { params: { page: page.value, size: 4 } });
+    rows.value = [...rows.value, ...data.content];
+    last.value = data.last;
+    page.value += 1;
+  } catch {
+    error.value = '더 불러오지 못했습니다.';
+  }
+}
+
+watch([end, page], () => {
+  if (!end.value) return;
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry?.isIntersecting) return;
+    observer.disconnect();
+    more();
+  }, { root: box.value, rootMargin: '40px' });
+  observer.observe(end.value);
+  onWatcherCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+</script>
+
+<template>
+  <div ref="box" class="scroll" tabindex="0" role="region" aria-label="부품 목록">
+    <p v-for="row in rows" :key="row.partNo">{{ row.partNo }} {{ row.partName }}</p>
+    <p v-if="error" class="error" role="alert">{{ error }} <button @click="error = ''">다시 시도</button></p>
+    <p v-else-if="!last" ref="end">불러오는 중…</p>
+  </div>
+  <p>{{ rows.length }}건{{ last ? ' (끝)' : '' }}</p>
+</template>
+
+--- React PartScroll.jsx
+import { useEffect, useRef, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function PartScroll() {
+  const box = useRef(null);
+  const end = useRef(null);
+  const [rows, setRows] = useState([]);
+  const [page, setPage] = useState(0);
+  const [last, setLast] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!end.current) return;
+    const ctl = new AbortController();
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      observer.disconnect();
+      api.get('/part/page', { params: { page, size: 4 }, signal: ctl.signal })
+        .then(({ data }) => {
+          setRows(prev => [...prev, ...data.content]);
+          setLast(data.last);
+          setPage(page + 1);
+        })
+        .catch(e => { if (!isCancel(e)) setError('더 불러오지 못했습니다.'); });
+    }, { root: box.current, rootMargin: '40px' });
+    observer.observe(end.current);
+    return () => {
+      observer.disconnect();
+      ctl.abort();
+    };
+  }, [page, error]);
+
+  return (
+    <>
+      <div ref={box} className="scroll" tabIndex={0} role="region" aria-label="부품 목록">
+        {rows.map(row => <p key={row.partNo}>{row.partNo} {row.partName}</p>)}
+        {error && <p className="error" role="alert">{error} <button onClick={() => setError('')}>다시 시도</button></p>}
+        {!error && !last && <p ref={end}>불러오는 중…</p>}
+      </div>
+      <p>{rows.length}건{last ? ' (끝)' : ''}</p>
+    </>
+  );
+}

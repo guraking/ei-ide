@@ -1,0 +1,61 @@
+--- Vue PartSearch.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([]);
+const loading = ref(false);
+const error = ref('');
+
+async function search() {
+  loading.value = true;
+  error.value = '';
+  try {
+    rows.value = (await api.get('/part/list')).data;
+  } catch {
+    error.value = '조회하지 못했습니다. 잠시 뒤 다시 조회하세요.';
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <button :disabled="loading" @click="search">{{ loading ? '조회 중…' : '조회' }}</button>
+  <p v-if="error" role="alert" class="error">{{ error }}</p>
+  <ul>
+    <li v-for="row in rows" :key="row.partNo">{{ row.partNo }} {{ row.partName }}</li>
+  </ul>
+</template>
+
+--- React PartSearch.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function PartSearch() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function search() {
+    setLoading(true);
+    setError('');
+    try {
+      setRows((await api.get('/part/list')).data);
+    } catch {
+      setError('조회하지 못했습니다. 잠시 뒤 다시 조회하세요.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <button disabled={loading} onClick={search}>{loading ? '조회 중…' : '조회'}</button>
+      {error && <p role="alert" className="error">{error}</p>}
+      <ul>
+        {rows.map(row => <li key={row.partNo}>{row.partNo} {row.partName}</li>)}
+      </ul>
+    </>
+  );
+}

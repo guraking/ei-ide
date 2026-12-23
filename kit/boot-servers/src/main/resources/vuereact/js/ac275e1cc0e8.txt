@@ -1,0 +1,119 @@
+--- Vue PartList.vue
+<script setup>
+import { ref } from 'vue';
+import { useRouter } from 'vue-router';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '86350-P1000'];
+const router = useRouter();
+const picked = ref([]);
+
+function register() {
+  router.push({ path: '/issue/new', state: { partNos: [...picked.value] } });
+}
+</script>
+
+<template>
+  <h2>부품 목록</h2>
+  <p v-for="partNo in PART_NOS" :key="partNo">
+    <label><input v-model="picked" type="checkbox" :value="partNo"> {{ partNo }}</label>
+  </p>
+  <p><button :disabled="!picked.length" @click="register">고른 부품으로 이슈 등록</button></p>
+</template>
+
+--- Vue IssueNew.vue
+<script setup>
+const partNos = window.history.state?.partNos ?? [];
+</script>
+
+<template>
+  <h2>이슈 등록</h2>
+  <ul v-if="partNos.length">
+    <li v-for="partNo in partNos" :key="partNo">{{ partNo }}</li>
+  </ul>
+  <p v-else>고른 부품이 없습니다. <RouterLink to="/part">부품 고르기</RouterLink></p>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import IssueNew from './IssueNew.vue';
+import PartList from './PartList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/part', component: PartList },
+    { path: '/issue/new', component: IssueNew },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React PartList.jsx
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '86350-P1000'];
+
+export default function PartList() {
+  const [picked, setPicked] = useState([]);
+  const navigate = useNavigate();
+
+  function toggle(partNo, on) {
+    setPicked(prev => (on ? [...prev, partNo] : prev.filter(p => p !== partNo)));
+  }
+
+  return (
+    <>
+      <h2>부품 목록</h2>
+      {PART_NOS.map(partNo => (
+        <p key={partNo}>
+          <label>
+            <input type="checkbox" checked={picked.includes(partNo)} onChange={e => toggle(partNo, e.target.checked)} /> {partNo}
+          </label>
+        </p>
+      ))}
+      <p>
+        <button disabled={!picked.length} onClick={() => navigate('/issue/new', { state: { partNos: picked } })}>고른 부품으로 이슈 등록</button>
+      </p>
+    </>
+  );
+}
+
+--- React IssueNew.jsx
+import { Link, useLocation } from 'react-router-dom';
+
+export default function IssueNew() {
+  const state = useLocation().state;
+  const partNos = state?.partNos ?? [];
+
+  return (
+    <>
+      <h2>이슈 등록</h2>
+      {partNos.length > 0
+        ? <ul>{partNos.map(partNo => <li key={partNo}>{partNo}</li>)}</ul>
+        : <p>고른 부품이 없습니다. <Link to="/part">부품 고르기</Link></p>}
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import IssueNew from './IssueNew';
+import PartList from './PartList';
+
+export default createBrowserRouter([
+  { path: '/part', element: <PartList /> },
+  { path: '/issue/new', element: <IssueNew /> },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

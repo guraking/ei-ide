@@ -1,0 +1,67 @@
+--- Vue OrderForm.vue
+<script setup>
+import { ref } from 'vue';
+import QtyInput from './QtyInput.vue';
+
+const qty = ref(10);
+</script>
+
+<template>
+  <QtyInput v-model="qty" />
+  <p>발주 수량 {{ qty }}개</p>
+  <button @click="qty = 0">초기화</button>
+</template>
+
+--- Vue QtyInput.vue
+<script setup>
+const qty = defineModel({ type: Number, required: true });
+
+function change(e) {
+  const input = e.target;
+  const next = Math.max(0, Number(input.value));
+  qty.value = next;
+  // 0 에서 0 으로 바뀌면 다시 그리지 않아 지운 글 · 음수가 화면에 남는다
+  if (input.value !== String(next)) input.value = String(next);
+}
+</script>
+
+<template>
+  <div>
+    <button aria-label="1개 빼기" :disabled="qty === 0" @click="qty--">-</button>
+    <input type="number" min="0" aria-label="수량" :value="qty" @input="change">
+    <button aria-label="1개 더하기" @click="qty++">+</button>
+  </div>
+</template>
+
+--- React OrderForm.jsx
+import { useState } from 'react';
+import QtyInput from './QtyInput';
+
+export default function OrderForm() {
+  const [qty, setQty] = useState(10);
+
+  return (
+    <>
+      <QtyInput value={qty} onChange={setQty} />
+      <p>발주 수량 {qty}개</p>
+      <button onClick={() => setQty(0)}>초기화</button>
+    </>
+  );
+}
+
+--- React QtyInput.jsx
+export default function QtyInput({ value, onChange }) {
+  return (
+    <div>
+      <button aria-label="1개 빼기" disabled={value === 0} onClick={() => onChange(value - 1)}>-</button>
+      <input
+        type="number"
+        min="0"
+        aria-label="수량"
+        value={value}
+        onChange={e => onChange(Math.max(0, Number(e.target.value)))}
+      />
+      <button aria-label="1개 더하기" onClick={() => onChange(value + 1)}>+</button>
+    </div>
+  );
+}

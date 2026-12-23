@@ -1,0 +1,115 @@
+--- Vue PartHistoryRows.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+];
+const open = ref([]);
+const details = ref({});
+
+async function toggle(partNo) {
+  if (open.value.includes(partNo)) {
+    open.value = open.value.filter(no => no !== partNo);
+    return;
+  }
+  open.value.push(partNo);
+  if (['loading', 'done'].includes(details.value[partNo]?.state)) return;
+  details.value[partNo] = { state: 'loading', list: [] };
+  try {
+    const { data } = await api.get(`/part/${partNo}/history`);
+    details.value[partNo] = { state: 'done', list: data };
+  } catch {
+    details.value[partNo] = { state: 'error', list: [] };
+  }
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th class="btn">이력</th><th>품번</th><th>품명</th></tr></thead>
+    <tbody>
+      <template v-for="r in rows" :key="r.partNo">
+        <tr>
+          <td>
+            <button :aria-label="`${r.partNo} 이력`" :aria-expanded="open.includes(r.partNo)"
+              @click="toggle(r.partNo)">{{ open.includes(r.partNo) ? '접기' : '펼치기' }}</button>
+          </td>
+          <td>{{ r.partNo }}</td>
+          <td>{{ r.partName }}</td>
+        </tr>
+        <tr v-if="open.includes(r.partNo)" class="detail">
+          <td colspan="3">
+            <template v-if="details[r.partNo].state === 'loading'">조회 중…</template>
+            <template v-else-if="details[r.partNo].state === 'error'">조회하지 못했습니다. 접었다 다시 펼치세요.</template>
+            <template v-else-if="!details[r.partNo].list.length">변경 이력이 없습니다.</template>
+            <ul v-else><li v-for="h in details[r.partNo].list" :key="h.seq">{{ h.changedAt }} {{ h.content }}</li></ul>
+          </td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+</template>
+
+--- React PartHistoryRows.jsx
+import { Fragment, useState } from 'react';
+import api from '@/api';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+];
+
+export default function PartHistoryRows() {
+  const [open, setOpen] = useState([]);
+  const [details, setDetails] = useState({});
+
+  async function toggle(partNo) {
+    if (open.includes(partNo)) {
+      setOpen(open.filter(no => no !== partNo));
+      return;
+    }
+    setOpen([...open, partNo]);
+    if (['loading', 'done'].includes(details[partNo]?.state)) return;
+    const put = (detail) => setDetails(all => ({ ...all, [partNo]: detail }));
+    put({ state: 'loading', list: [] });
+    try {
+      const { data } = await api.get(`/part/${partNo}/history`);
+      put({ state: 'done', list: data });
+    } catch {
+      put({ state: 'error', list: [] });
+    }
+  }
+
+  function renderDetail({ state, list }) {
+    if (state === 'loading') return '조회 중…';
+    if (state === 'error') return '조회하지 못했습니다. 접었다 다시 펼치세요.';
+    if (!list.length) return '변경 이력이 없습니다.';
+    return <ul>{list.map(h => <li key={h.seq}>{h.changedAt} {h.content}</li>)}</ul>;
+  }
+
+  return (
+    <table>
+      <thead><tr><th className="btn">이력</th><th>품번</th><th>품명</th></tr></thead>
+      <tbody>
+        {rows.map(r => (
+          <Fragment key={r.partNo}>
+            <tr>
+              <td>
+                <button aria-label={`${r.partNo} 이력`} aria-expanded={open.includes(r.partNo)}
+                  onClick={() => toggle(r.partNo)}>{open.includes(r.partNo) ? '접기' : '펼치기'}</button>
+              </td>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+            </tr>
+            {open.includes(r.partNo) && <tr className="detail"><td colSpan={3}>{renderDetail(details[r.partNo])}</td></tr>}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+}

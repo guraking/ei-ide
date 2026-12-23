@@ -1,0 +1,116 @@
+--- Vue PartPartialSave.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120, saved: false, error: '' },
+  { partNo: '86511-N9000', qty: 9000, saved: false, error: '' },
+  { partNo: '64101-P2100', qty: 15, saved: false, error: '' },
+]);
+const message = ref('');
+const saving = ref(false);
+const remaining = computed(() => rows.value.filter(r => !r.saved));
+
+function onEdit(row) {
+  row.saved = false;
+  row.error = '';
+}
+
+async function save() {
+  const sent = remaining.value;
+  if (sent.some(r => r.qty === '')) {
+    message.value = '수량을 입력하세요.';
+    return;
+  }
+  saving.value = true;
+  try {
+    const { data } = await api.post('/part/stock', sent.map(({ partNo, qty }) => ({ partNo, qty })));
+    for (const row of sent) {
+      row.error = data.failures.find(f => f.partNo === row.partNo)?.message ?? '';
+      row.saved = !row.error;
+    }
+    message.value = `성공 ${sent.length - data.failures.length}건 · 실패 ${data.failures.length}건`;
+  } catch {
+    message.value = '서버에 보내지 못했습니다. 모든 줄이 그대로입니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <button :disabled="saving || !remaining.length" @click="save">저장 ({{ remaining.length }})</button>
+  <table>
+    <thead><tr><th>품번</th><th>입고 수량</th><th>결과</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo" :class="{ failed: r.error }">
+        <td>{{ r.partNo }}</td>
+        <td><input v-model.number="r.qty" type="number" :disabled="saving" :aria-label="`${r.partNo} 수량`" @input="onEdit(r)"></td>
+        <td>{{ r.saved ? '저장됨' : r.error }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartPartialSave.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function PartPartialSave() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120, saved: false, error: '' },
+    { partNo: '86511-N9000', qty: 9000, saved: false, error: '' },
+    { partNo: '64101-P2100', qty: 15, saved: false, error: '' },
+  ]);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const remaining = rows.filter(r => !r.saved);
+
+  const edit = (partNo, value) => setRows(rows.map(r => (
+    r.partNo === partNo ? { ...r, qty: value === '' ? '' : Number(value), saved: false, error: '' } : r)));
+
+  async function save() {
+    if (remaining.some(r => r.qty === '')) {
+      setMessage('수량을 입력하세요.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const { data } = await api.post('/part/stock', remaining.map(({ partNo, qty }) => ({ partNo, qty })));
+      setRows(rows.map(r => {
+        if (r.saved) return r;
+        const error = data.failures.find(f => f.partNo === r.partNo)?.message ?? '';
+        return { ...r, error, saved: !error };
+      }));
+      setMessage(`성공 ${remaining.length - data.failures.length}건 · 실패 ${data.failures.length}건`);
+    } catch {
+      setMessage('서버에 보내지 못했습니다. 모든 줄이 그대로입니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <button disabled={saving || !remaining.length} onClick={save}>저장 ({remaining.length})</button>
+      <table>
+        <thead><tr><th>품번</th><th>입고 수량</th><th>결과</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo} className={r.error ? 'failed' : ''}>
+              <td>{r.partNo}</td>
+              <td>
+                <input type="number" value={r.qty} disabled={saving} aria-label={`${r.partNo} 수량`}
+                  onChange={e => edit(r.partNo, e.target.value)} />
+              </td>
+              <td>{r.saved ? '저장됨' : r.error}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

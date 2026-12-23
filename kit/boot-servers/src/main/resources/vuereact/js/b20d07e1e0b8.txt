@@ -1,0 +1,132 @@
+--- Vue UserPicker.vue
+<script setup>
+import { computed, onMounted, onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const depts = ref([]);
+const deptId = ref('');
+const users = ref(null);
+const picked = ref([]);
+const error = ref('');
+
+const flatten = (parentId, depth) =>
+  depts.value.filter(d => d.parentId === parentId).flatMap(d => [{ ...d, depth }, ...flatten(d.deptId, depth + 1)]);
+const rows = computed(() => flatten(null, 0));
+const isPicked = (u) => picked.value.some(p => p.empNo === u.empNo);
+
+function toggle(user) {
+  picked.value = isPicked(user) ? picked.value.filter(p => p.empNo !== user.empNo) : [...picked.value, user];
+}
+
+onMounted(async () => {
+  try {
+    depts.value = (await api.get('/dept/list')).data;
+  } catch {
+    error.value = '부서를 조회하지 못했습니다.';
+  }
+});
+watch(deptId, async value => {
+  let stale = false;
+  onWatcherCleanup(() => { stale = true; });
+  users.value = null;
+  error.value = '';
+  try {
+    const { data } = await api.get('/user/list', { params: { deptId: value } });
+    if (!stale) users.value = data;
+  } catch {
+    if (!stale) error.value = '사용자를 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <div class="picker">
+    <ul>
+      <li v-for="d in rows" :key="d.deptId">
+        <button :aria-pressed="deptId === d.deptId" :style="{ paddingLeft: `${8 + d.depth * 16}px` }" @click="deptId = d.deptId">
+          {{ d.deptName }}
+        </button>
+      </li>
+    </ul>
+    <ul>
+      <li v-for="u in users" :key="u.empNo">
+        <label><input type="checkbox" :checked="isPicked(u)" @change="toggle(u)"> {{ u.userName }} {{ u.position }}</label>
+      </li>
+      <li v-if="!users?.length">{{ error || (!deptId ? '부서를 고르세요.' : users ? '사용자가 없습니다.' : '조회 중…') }}</li>
+    </ul>
+  </div>
+  <p>선택 {{ picked.length }}명</p>
+  <div class="chips">
+    <span v-for="u in picked" :key="u.empNo">{{ u.userName }} <button :aria-label="`${u.userName} 빼기`" @click="toggle(u)">×</button></span>
+  </div>
+</template>
+
+--- React UserPicker.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const flatten = (depts, parentId, depth) =>
+  depts.filter(d => d.parentId === parentId).flatMap(d => [{ ...d, depth }, ...flatten(depts, d.deptId, depth + 1)]);
+
+export default function UserPicker() {
+  const [depts, setDepts] = useState([]);
+  const [deptId, setDeptId] = useState('');
+  const [users, setUsers] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const [error, setError] = useState('');
+  const isPicked = (u) => picked.some(p => p.empNo === u.empNo);
+  const toggle = (u) => setPicked(isPicked(u) ? picked.filter(p => p.empNo !== u.empNo) : [...picked, u]);
+
+  useEffect(() => {
+    let ignore = false;
+    api.get('/dept/list')
+      .then(res => { if (!ignore) setDepts(res.data); })
+      .catch(() => { if (!ignore) setError('부서를 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!deptId) return;
+    let ignore = false;
+    api.get('/user/list', { params: { deptId } })
+      .then(res => { if (!ignore) setUsers(res.data); })
+      .catch(() => { if (!ignore) setError('사용자를 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, [deptId]);
+
+  function changeDept(id) {
+    if (id === deptId) return;
+    setDeptId(id);
+    setUsers(null);
+    setError('');
+  }
+
+  return (
+    <>
+      <div className="picker">
+        <ul>
+          {flatten(depts, null, 0).map(d => (
+            <li key={d.deptId}>
+              <button
+                aria-pressed={deptId === d.deptId} style={{ paddingLeft: `${8 + d.depth * 16}px` }}
+                onClick={() => changeDept(d.deptId)}
+              >{d.deptName}</button>
+            </li>
+          ))}
+        </ul>
+        <ul>
+          {users?.map(u => (
+            <li key={u.empNo}>
+              <label><input type="checkbox" checked={isPicked(u)} onChange={() => toggle(u)} /> {u.userName} {u.position}</label>
+            </li>
+          ))}
+          {!users?.length && <li>{error || (!deptId ? '부서를 고르세요.' : users ? '사용자가 없습니다.' : '조회 중…')}</li>}
+        </ul>
+      </div>
+      <p>선택 {picked.length}명</p>
+      <div className="chips">
+        {picked.map(u => <span key={u.empNo}>{u.userName} <button aria-label={`${u.userName} 빼기`} onClick={() => toggle(u)}>×</button></span>)}
+      </div>
+    </>
+  );
+}

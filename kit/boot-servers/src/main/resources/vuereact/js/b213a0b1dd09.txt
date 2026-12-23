@@ -1,0 +1,76 @@
+--- Vue PartStatusTable.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const COLOR = { DRAFT: 'gray', IN_PROGRESS: 'blue', APPROVED: 'green', REJECTED: 'red' };
+const rows = ref([]);
+const names = ref({});
+const error = ref('');
+
+onMounted(async () => {
+  try {
+    const [parts, codes] = await Promise.all([api.get('/part/list'), api.get('/code/PART_STATUS')]);
+    names.value = Object.fromEntries(codes.data.map(c => [c.cd, c.cdNm]));
+    rows.value = parts.data;
+  } catch {
+    error.value = '부품을 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <p v-if="error" class="error">{{ error }}</p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>상태</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <td>{{ r.partName }}</td>
+        <td><span class="badge" :class="COLOR[r.status ?? ''] ?? 'gray'">{{ (names[r.status ?? ''] ?? r.status) || '-' }}</span></td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartStatusTable.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const COLOR = { DRAFT: 'gray', IN_PROGRESS: 'blue', APPROVED: 'green', REJECTED: 'red' };
+
+export default function PartStatusTable() {
+  const [rows, setRows] = useState([]);
+  const [names, setNames] = useState({});
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let ignore = false;
+    Promise.all([api.get('/part/list'), api.get('/code/PART_STATUS')])
+      .then(([parts, codes]) => {
+        if (ignore) return;
+        setNames(Object.fromEntries(codes.data.map(c => [c.cd, c.cdNm])));
+        setRows(parts.data);
+      })
+      .catch(() => { if (!ignore) setError('부품을 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, []);
+
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>상태</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+              <td><span className={`badge ${COLOR[r.status ?? ''] ?? 'gray'}`}>{(names[r.status ?? ''] ?? r.status) || '-'}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

@@ -1,0 +1,100 @@
+--- Vue PartSteps.vue
+<script setup>
+import { ref } from 'vue';
+import StepBar from './StepBar.vue';
+
+const steps = ref([
+  { stepCd: 'P1', stepNm: '계획 수립', planDate: '2026-09-30', actDate: '2026-09-28' },
+  { stepCd: 'P2', stepNm: '제품 설계', planDate: '2026-11-15', actDate: '2026-11-20' },
+  { stepCd: 'P3', stepNm: '공정 설계', planDate: '2026-12-18', actDate: null },
+  { stepCd: 'P4', stepNm: '유효성 확인', planDate: '2027-02-10', actDate: null },
+  { stepCd: 'P5', stepNm: '양산', planDate: '2027-04-01', actDate: null },
+]);
+
+function finish() {
+  const next = steps.value.find(s => !s.actDate);
+  if (next) next.actDate = new Date().toLocaleDateString('sv-SE');
+}
+</script>
+
+<template>
+  <h3>52910-P2000 프런트 범퍼 브래킷</h3>
+  <StepBar :steps="steps" />
+  <button :disabled="steps.every(s => s.actDate)" @click="finish">다음 단계 완료 처리</button>
+</template>
+
+--- Vue StepBar.vue
+<script setup>
+import { computed } from 'vue';
+
+const { steps, today = new Date().toLocaleDateString('sv-SE') } = defineProps({
+  steps: { type: Array, required: true },
+  today: String,
+});
+
+const NAME = { done: '완료', late: '지연', wait: '예정' };
+const stateOf = (s) => (s.actDate ? 'done' : s.planDate < today ? 'late' : 'wait');
+const rate = computed(() => (steps.length ? Math.round(steps.filter(s => s.actDate).length / steps.length * 100) : 0));
+</script>
+
+<template>
+  <ol class="steps">
+    <li v-for="s in steps" :key="s.stepCd" :class="stateOf(s)">
+      <b>{{ s.stepNm }}</b>
+      <small>{{ s.actDate ?? s.planDate }} {{ NAME[stateOf(s)] }}</small>
+    </li>
+  </ol>
+  <p>완료율 <b>{{ rate }}%</b></p>
+</template>
+
+--- React PartSteps.jsx
+import { useState } from 'react';
+import StepBar from './StepBar';
+
+const INITIAL = [
+  { stepCd: 'P1', stepNm: '계획 수립', planDate: '2026-09-30', actDate: '2026-09-28' },
+  { stepCd: 'P2', stepNm: '제품 설계', planDate: '2026-11-15', actDate: '2026-11-20' },
+  { stepCd: 'P3', stepNm: '공정 설계', planDate: '2026-12-18', actDate: null },
+  { stepCd: 'P4', stepNm: '유효성 확인', planDate: '2027-02-10', actDate: null },
+  { stepCd: 'P5', stepNm: '양산', planDate: '2027-04-01', actDate: null },
+];
+
+export default function PartSteps() {
+  const [steps, setSteps] = useState(INITIAL);
+
+  function finish() {
+    const next = steps.find(s => !s.actDate);
+    const today = new Date().toLocaleDateString('sv-SE');
+    setSteps(steps.map(s => (s === next ? { ...s, actDate: today } : s)));
+  }
+
+  return (
+    <>
+      <h3>52910-P2000 프런트 범퍼 브래킷</h3>
+      <StepBar steps={steps} />
+      <button disabled={steps.every(s => s.actDate)} onClick={finish}>다음 단계 완료 처리</button>
+    </>
+  );
+}
+
+--- React StepBar.jsx
+const NAME = { done: '완료', late: '지연', wait: '예정' };
+
+export default function StepBar({ steps, today = new Date().toLocaleDateString('sv-SE') }) {
+  const stateOf = (s) => (s.actDate ? 'done' : s.planDate < today ? 'late' : 'wait');
+  const rate = steps.length ? Math.round(steps.filter(s => s.actDate).length / steps.length * 100) : 0;
+
+  return (
+    <>
+      <ol className="steps">
+        {steps.map(s => (
+          <li key={s.stepCd} className={stateOf(s)}>
+            <b>{s.stepNm}</b>
+            <small>{s.actDate ?? s.planDate} {NAME[stateOf(s)]}</small>
+          </li>
+        ))}
+      </ol>
+      <p>완료율 <b>{rate}%</b></p>
+    </>
+  );
+}

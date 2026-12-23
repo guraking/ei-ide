@@ -1,0 +1,149 @@
+--- Vue VendorCrud.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref(null);
+const form = reactive({ vendorCd: '', vendorNm: '' });
+const editing = ref(false);
+const busy = ref(false);
+const error = ref('');
+
+async function run(work, failed) {
+  busy.value = true;
+  error.value = '';
+  try {
+    await work();
+  } catch {
+    error.value = failed;
+  } finally {
+    busy.value = false;
+  }
+}
+const load = () => run(async () => { rows.value = (await api.get('/vendor')).data; }, '조회에 실패했습니다.');
+function clear() {
+  Object.assign(form, { vendorCd: '', vendorNm: '' });
+  editing.value = false;
+}
+function edit(row) {
+  Object.assign(form, row);
+  editing.value = true;
+}
+const save = () => run(async () => {
+  if (editing.value) await api.put(`/vendor/${encodeURIComponent(form.vendorCd)}`, form);
+  else await api.post('/vendor', form);
+  clear();
+  await load();
+}, '저장에 실패했습니다.');
+const remove = (row) => run(async () => {
+  if (!confirm(`${row.vendorNm} 업체를 삭제할까요?`)) return;
+  await api.delete(`/vendor/${encodeURIComponent(row.vendorCd)}`);
+  if (form.vendorCd === row.vendorCd) clear();
+  await load();
+}, '삭제에 실패했습니다.');
+
+load();
+</script>
+
+<template>
+  <form @submit.prevent="save">
+    <input v-model.trim="form.vendorCd" placeholder="업체 코드" required :disabled="editing" />
+    <input v-model.trim="form.vendorNm" placeholder="업체명" required />
+    <button :disabled="busy">{{ editing ? '수정' : '등록' }}</button>
+    <button v-if="editing" type="button" @click="clear">취소</button>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <tbody>
+      <tr v-for="row in rows" :key="row.vendorCd">
+        <td>{{ row.vendorCd }}</td>
+        <td>{{ row.vendorNm }}</td>
+        <td>
+          <button :aria-label="`${row.vendorNm} 고치기`" :disabled="busy" @click="edit(row)">고치기</button>
+          <button :aria-label="`${row.vendorNm} 삭제`" :disabled="busy" @click="remove(row)">삭제</button>
+        </td>
+      </tr>
+      <tr v-if="rows?.length === 0"><td>등록된 업체가 없습니다.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React VendorCrud.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const EMPTY = { vendorCd: '', vendorNm: '' };
+const fetchVendors = async () => (await api.get('/vendor')).data;
+
+export default function VendorCrud() {
+  const [rows, setRows] = useState(null);
+  const [form, setForm] = useState(EMPTY);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    fetchVendors().then(setRows).catch(() => setError('조회에 실패했습니다.'));
+  }, []);
+
+  async function run(work, failed) {
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+    } catch {
+      setError(failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const reload = () => run(async () => setRows(await fetchVendors()), '조회에 실패했습니다.');
+  function clear() {
+    setForm(EMPTY);
+    setEditing(false);
+  }
+  function edit(row) {
+    setForm(row);
+    setEditing(true);
+  }
+  const save = () => run(async () => {
+    const body = { vendorCd: form.vendorCd.trim(), vendorNm: form.vendorNm.trim() };
+    if (editing) await api.put(`/vendor/${encodeURIComponent(body.vendorCd)}`, body);
+    else await api.post('/vendor', body);
+    clear();
+    await reload();
+  }, '저장에 실패했습니다.');
+  const remove = (row) => run(async () => {
+    if (!confirm(`${row.vendorNm} 업체를 삭제할까요?`)) return;
+    await api.delete(`/vendor/${encodeURIComponent(row.vendorCd)}`);
+    if (form.vendorCd === row.vendorCd) clear();
+    await reload();
+  }, '삭제에 실패했습니다.');
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); save(); }}>
+        <input value={form.vendorCd} onChange={e => setForm({ ...form, vendorCd: e.target.value })} placeholder="업체 코드" required disabled={editing} />
+        <input value={form.vendorNm} onChange={e => setForm({ ...form, vendorNm: e.target.value })} placeholder="업체명" required />
+        <button disabled={busy}>{editing ? '수정' : '등록'}</button>
+        {editing && <button type="button" onClick={clear}>취소</button>}
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <tbody>
+          {rows?.map(row => (
+            <tr key={row.vendorCd}>
+              <td>{row.vendorCd}</td>
+              <td>{row.vendorNm}</td>
+              <td>
+                <button aria-label={`${row.vendorNm} 고치기`} disabled={busy} onClick={() => edit(row)}>고치기</button>
+                <button aria-label={`${row.vendorNm} 삭제`} disabled={busy} onClick={() => remove(row)}>삭제</button>
+              </td>
+            </tr>
+          ))}
+          {rows?.length === 0 && <tr><td>등록된 업체가 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

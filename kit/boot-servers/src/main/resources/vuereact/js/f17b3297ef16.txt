@@ -1,0 +1,130 @@
+--- Vue PartCellEdit.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const COLS = [{ name: 'partName', label: '품명' }, { name: 'vendor', label: '업체' }];
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '한울테크' },
+]);
+const editing = ref(null);
+const draft = ref('');
+const message = ref('');
+
+const vFocus = { mounted: (el) => el.select() };
+const isEditing = (row, col) => editing.value?.partNo === row.partNo && editing.value.col === col;
+
+function start(row, col) {
+  editing.value = { partNo: row.partNo, col };
+  draft.value = row[col];
+}
+
+function onKeydown(e) {
+  if (e.isComposing) return;
+  if (e.key === 'Enter') e.target.blur();
+  if (e.key === 'Escape') editing.value = null;
+}
+
+async function commit(row, col) {
+  if (!isEditing(row, col)) return;
+  editing.value = null;
+  const before = row[col];
+  const after = draft.value.trim();
+  if (after === before) return;
+  row[col] = after;
+  try {
+    await api.put(`/part/${row.partNo}`, { [col]: after });
+    message.value = `${row.partNo} 저장했습니다.`;
+  } catch {
+    if (row[col] === after) row[col] = before;
+    message.value = `${row.partNo} 「${after}」 저장하지 못했습니다.`;
+  }
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th v-for="c in COLS" :key="c.name">{{ c.label }}</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <td v-for="c in COLS" :key="c.name" class="cell">
+          <input v-if="isEditing(r, c.name)" v-model="draft" v-focus :aria-label="`${r.partNo} ${c.label}`"
+            @keydown="onKeydown" @blur="commit(r, c.name)">
+          <button v-else @click="start(r, c.name)">{{ r[c.name] || '(없음)' }}</button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartCellEdit.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const COLS = [{ name: 'partName', label: '품명' }, { name: 'vendor', label: '업체' }];
+
+export default function PartCellEdit() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀' },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '' },
+    { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '한울테크' },
+  ]);
+  const [editing, setEditing] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [message, setMessage] = useState('');
+
+  const setCell = (partNo, col, value) => setRows(list => list.map(r => (r.partNo === partNo ? { ...r, [col]: value } : r)));
+
+  function start(row, col) {
+    setEditing({ partNo: row.partNo, col });
+    setDraft(row[col]);
+  }
+
+  function onKeyDown(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter') e.currentTarget.blur();
+    if (e.key === 'Escape') setEditing(null);
+  }
+
+  async function commit(row, col) {
+    setEditing(null);
+    const after = draft.trim();
+    if (after === row[col]) return;
+    setCell(row.partNo, col, after);
+    try {
+      await api.put(`/part/${row.partNo}`, { [col]: after });
+      setMessage(`${row.partNo} 저장했습니다.`);
+    } catch {
+      setRows(list => list.map(r => (r.partNo === row.partNo && r[col] === after ? { ...r, [col]: row[col] } : r)));
+      setMessage(`${row.partNo} 「${after}」 저장하지 못했습니다.`);
+    }
+  }
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>품번</th>{COLS.map(c => <th key={c.name}>{c.label}</th>)}</tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              {COLS.map(c => (
+                <td key={c.name} className="cell">
+                  {editing?.partNo === r.partNo && editing.col === c.name
+                    ? <input autoFocus value={draft} aria-label={`${r.partNo} ${c.label}`} onFocus={e => e.target.select()}
+                        onChange={e => setDraft(e.target.value)} onKeyDown={onKeyDown} onBlur={() => commit(r, c.name)} />
+                    : <button onClick={() => start(r, c.name)}>{r[c.name] || '(없음)'}</button>}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

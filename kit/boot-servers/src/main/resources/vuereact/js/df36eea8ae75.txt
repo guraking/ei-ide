@@ -1,0 +1,43 @@
+--- Vue PartNoCheck.vue
+<script setup>
+import { ref } from 'vue';
+
+const PART_NO = /^\d{5}-[A-Z]\d{4}$/;
+const partNo = ref('');
+const focused = ref(false);
+const error = ref('');
+
+function onBlur() {
+  focused.value = false;
+  error.value = partNo.value && !PART_NO.test(partNo.value) ? '품번 형식이 아닙니다.' : '';
+}
+</script>
+
+<template>
+  <label>품번 <input v-model="partNo" @focus="focused = true" @blur="onBlur" /></label>
+  <p v-if="focused">숫자 5자리-영문 1자리+숫자 4자리 (52910-P2000)</p>
+  <p v-else-if="error" class="error">{{ error }}</p>
+</template>
+
+--- React PartNoCheck.jsx
+import { useState } from 'react';
+
+const PART_NO = /^\d{5}-[A-Z]\d{4}$/;
+
+export default function PartNoCheck() {
+  const [partNo, setPartNo] = useState('');
+  const [focused, setFocused] = useState(false);
+  const [error, setError] = useState('');
+
+  function onBlur() {
+    setFocused(false);
+    setError(partNo && !PART_NO.test(partNo) ? '품번 형식이 아닙니다.' : '');
+  }
+
+  return (
+    <>
+      <label>품번 <input value={partNo} onChange={e => setPartNo(e.target.value)} onFocus={() => setFocused(true)} onBlur={onBlur} /></label>
+      {focused ? <p>숫자 5자리-영문 1자리+숫자 4자리 (52910-P2000)</p> : error && <p className="error">{error}</p>}
+    </>
+  );
+}

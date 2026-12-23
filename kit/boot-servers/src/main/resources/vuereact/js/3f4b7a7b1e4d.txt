@@ -1,0 +1,92 @@
+--- Vue ApprovalCount.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+import api from '@/api';
+
+const { interval = 30_000 } = defineProps({
+  interval: Number,
+});
+const cnt = ref(null);
+const failed = ref(false);
+let timer;
+let controller;
+
+async function poll() {
+  clearTimeout(timer);
+  controller?.abort();
+  const current = controller = new AbortController();
+  if (!document.hidden) {
+    try {
+      cnt.value = (await api.get('/approval/waiting', { signal: current.signal })).data.cnt;
+      failed.value = false;
+    } catch {
+      if (current.signal.aborted) return;
+      failed.value = true;
+    }
+  }
+  timer = window.setTimeout(poll, interval);
+}
+const onVisible = () => { if (!document.hidden) poll(); };
+
+onMounted(() => {
+  poll();
+  document.addEventListener('visibilitychange', onVisible);
+});
+onUnmounted(() => {
+  clearTimeout(timer);
+  controller?.abort();
+  document.removeEventListener('visibilitychange', onVisible);
+});
+</script>
+
+<template>
+  <p>결재 대기 <b class="cnt">{{ cnt === null ? '…' : cnt }}</b>건</p>
+  <p v-if="failed" class="error">최신 건수를 가져오지 못해 다시 시도하고 있습니다.</p>
+</template>
+
+--- React ApprovalCount.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function ApprovalCount({ interval = 30_000 }) {
+  const [cnt, setCnt] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let timer;
+    let controller;
+
+    async function poll() {
+      clearTimeout(timer);
+      controller?.abort();
+      const current = controller = new AbortController();
+      if (!document.hidden) {
+        try {
+          const { data } = await api.get('/approval/waiting', { signal: current.signal });
+          setCnt(data.cnt);
+          setFailed(false);
+        } catch {
+          if (current.signal.aborted) return;
+          setFailed(true);
+        }
+      }
+      timer = window.setTimeout(poll, interval);
+    }
+    const onVisible = () => { if (!document.hidden) poll(); };
+
+    poll();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(timer);
+      controller?.abort();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [interval]);
+
+  return (
+    <>
+      <p>결재 대기 <b className="cnt">{cnt === null ? '…' : cnt}</b>건</p>
+      {failed && <p className="error">최신 건수를 가져오지 못해 다시 시도하고 있습니다.</p>}
+    </>
+  );
+}

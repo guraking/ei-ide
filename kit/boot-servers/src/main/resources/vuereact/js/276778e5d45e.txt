@@ -1,0 +1,82 @@
+--- Vue DecimalFields.vue
+<script setup>
+import { computed, reactive, ref } from 'vue';
+
+const fields = [
+  { key: 'defectRate', label: '불량률(%)', min: 0, max: 100, digits: 2 },
+  { key: 'thickness', label: '두께(mm)', min: 0.1, max: 9.9, digits: 1 },
+];
+
+function check({ min, max, digits }, text) {
+  const v = text.trim();
+  if (!v) return '값을 입력하세요.';
+  if (!/^-?\d+(\.\d+)?$/.test(v)) return '숫자만 입력하세요.';
+  if ((v.split('.')[1] ?? '').length > digits) return `소수점 ${digits}자리까지 입력할 수 있습니다.`;
+  if (Number(v) < min || Number(v) > max) return `${min} ~ ${max} 사이로 입력하세요.`;
+  return '';
+}
+
+const form = reactive({ defectRate: '2.35', thickness: '1.2' });
+const errors = computed(() => fields.map(f => check(f, form[f.key])));
+const saved = ref('');
+
+function save() {
+  saved.value = JSON.stringify({ defectRate: Number(form.defectRate), thickness: Number(form.thickness) });
+}
+</script>
+
+<template>
+  <div class="form">
+    <template v-for="(f, i) in fields" :key="f.key">
+      <label :for="f.key">{{ f.label }}</label>
+      <input :id="f.key" v-model="form[f.key]" inputmode="decimal" autocomplete="off" />
+      <p v-if="errors[i]" class="error">{{ errors[i] }}</p>
+    </template>
+    <div class="buttons"><button :disabled="errors.some(Boolean)" @click="save">저장</button></div>
+  </div>
+  <p v-if="saved">보낸 값: {{ saved }}</p>
+</template>
+
+--- React DecimalFields.jsx
+import { Fragment, useState } from 'react';
+
+const fields = [
+  { key: 'defectRate', label: '불량률(%)', min: 0, max: 100, digits: 2 },
+  { key: 'thickness', label: '두께(mm)', min: 0.1, max: 9.9, digits: 1 },
+];
+
+function check({ min, max, digits }, text) {
+  const v = text.trim();
+  if (!v) return '값을 입력하세요.';
+  if (!/^-?\d+(\.\d+)?$/.test(v)) return '숫자만 입력하세요.';
+  if ((v.split('.')[1] ?? '').length > digits) return `소수점 ${digits}자리까지 입력할 수 있습니다.`;
+  if (Number(v) < min || Number(v) > max) return `${min} ~ ${max} 사이로 입력하세요.`;
+  return '';
+}
+
+export default function DecimalFields() {
+  const [form, setForm] = useState({ defectRate: '2.35', thickness: '1.2' });
+  const [saved, setSaved] = useState('');
+  const errors = fields.map(f => check(f, form[f.key]));
+
+  function save() {
+    setSaved(JSON.stringify({ defectRate: Number(form.defectRate), thickness: Number(form.thickness) }));
+  }
+
+  return (
+    <>
+      <div className="form">
+        {fields.map((f, i) => (
+          <Fragment key={f.key}>
+            <label htmlFor={f.key}>{f.label}</label>
+            <input id={f.key} value={form[f.key]} inputMode="decimal" autoComplete="off"
+              onChange={e => setForm({ ...form, [f.key]: e.target.value })} />
+            {errors[i] && <p className="error">{errors[i]}</p>}
+          </Fragment>
+        ))}
+        <div className="buttons"><button disabled={errors.some(Boolean)} onClick={save}>저장</button></div>
+      </div>
+      {saved && <p>보낸 값: {saved}</p>}
+    </>
+  );
+}

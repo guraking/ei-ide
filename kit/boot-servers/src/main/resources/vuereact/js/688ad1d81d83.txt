@@ -1,0 +1,46 @@
+--- Vue UserForm.vue
+<script setup>
+import { reactive } from 'vue';
+
+const form = reactive({ empNo: 'E1001', userName: '김민수', deptCd: 'QA' });
+</script>
+
+<template>
+  <p><label>사번 <input v-model="form.empNo" name="empNo" /></label></p>
+  <p><label>이름 <input v-model="form.userName" name="userName" /></label></p>
+  <p>
+    <label for="deptCd">부서</label>
+    <select id="deptCd" v-model="form.deptCd" name="deptCd">
+      <option value="QA">품질보증팀</option>
+      <option value="PE">생산기술팀</option>
+    </select>
+  </p>
+  <p>저장할 값: {{ form.empNo }}, {{ form.userName }}, {{ form.deptCd }}</p>
+</template>
+
+--- React UserForm.jsx
+import { useState } from 'react';
+
+export default function UserForm() {
+  const [form, setForm] = useState({ empNo: 'E1001', userName: '김민수', deptCd: 'QA' });
+
+  function onChange(e) {
+    const { name, value } = e.target;
+    setForm(prev => ({ ...prev, [name]: value }));
+  }
+
+  return (
+    <>
+      <p><label>사번 <input name="empNo" value={form.empNo} onChange={onChange} /></label></p>
+      <p><label>이름 <input name="userName" value={form.userName} onChange={onChange} /></label></p>
+      <p>
+        <label htmlFor="deptCd">부서</label>{' '}
+        <select id="deptCd" name="deptCd" value={form.deptCd} onChange={onChange}>
+          <option value="QA">품질보증팀</option>
+          <option value="PE">생산기술팀</option>
+        </select>
+      </p>
+      <p>저장할 값: {form.empNo}, {form.userName}, {form.deptCd}</p>
+    </>
+  );
+}

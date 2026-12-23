@@ -1,0 +1,23 @@
+--- Vue PartFlags.vue
+<script setup>
+const part = { useYn: true, safetyPart: false, inspected: null };
+</script>
+
+<template>
+  <p>사용 여부 {{ part.useYn ? '사용' : '미사용' }}</p>
+  <p>보안 부품 {{ part.safetyPart ? '예' : '아니오' }}</p>
+  <p>검사 결과 {{ part.inspected === null ? '검사 전' : part.inspected ? '합격' : '불합격' }}</p>
+</template>
+
+--- React PartFlags.jsx
+const part = { useYn: true, safetyPart: false, inspected: null };
+
+export default function PartFlags() {
+  return (
+    <>
+      <p>사용 여부 {part.useYn ? '사용' : '미사용'}</p>
+      <p>보안 부품 {part.safetyPart ? '예' : '아니오'}</p>
+      <p>검사 결과 {part.inspected === null ? '검사 전' : part.inspected ? '합격' : '불합격'}</p>
+    </>
+  );
+}

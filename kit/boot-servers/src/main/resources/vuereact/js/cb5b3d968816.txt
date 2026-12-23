@@ -1,0 +1,77 @@
+--- Vue DrawingViewer.vue
+<script setup>
+import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+
+const viewer = useTemplateRef('viewer');
+const full = ref(false);
+const error = ref('');
+
+async function toggle() {
+  error.value = '';
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await viewer.value?.requestFullscreen();
+  } catch {
+    error.value = '이 브라우저에서는 전체 화면을 쓸 수 없습니다.';
+  }
+}
+const sync = () => { full.value = document.fullscreenElement === viewer.value; };
+
+onMounted(() => document.addEventListener('fullscreenchange', sync));
+onUnmounted(() => document.removeEventListener('fullscreenchange', sync));
+</script>
+
+<template>
+  <div ref="viewer" class="viewer">
+    <div class="head">
+      <b>52910-P2000 브래킷 도면</b>
+      <button @click="toggle">{{ full ? '전체 화면 닫기' : '전체 화면' }}</button>
+    </div>
+    <svg viewBox="0 0 300 120" role="img" aria-label="브래킷 도면">
+      <path d="M20 100V30H110V60H280V100Z" />
+      <circle cx="65" cy="55" r="10" /><circle cx="240" cy="80" r="8" />
+    </svg>
+  </div>
+  <p v-if="error" role="alert">{{ error }}</p>
+</template>
+
+--- React DrawingViewer.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function DrawingViewer() {
+  const viewer = useRef(null);
+  const [full, setFull] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === viewer.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  async function toggle() {
+    setError('');
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await viewer.current?.requestFullscreen();
+    } catch {
+      setError('이 브라우저에서는 전체 화면을 쓸 수 없습니다.');
+    }
+  }
+
+  return (
+    <>
+      <div ref={viewer} className="viewer">
+        <div className="head">
+          <b>52910-P2000 브래킷 도면</b>
+          <button onClick={toggle}>{full ? '전체 화면 닫기' : '전체 화면'}</button>
+        </div>
+        <svg viewBox="0 0 300 120" role="img" aria-label="브래킷 도면">
+          <path d="M20 100V30H110V60H280V100Z" />
+          <circle cx="65" cy="55" r="10" /><circle cx="240" cy="80" r="8" />
+        </svg>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}

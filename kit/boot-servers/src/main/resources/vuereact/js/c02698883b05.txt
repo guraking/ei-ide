@@ -1,0 +1,90 @@
+--- Vue IssuePopup.vue
+<script setup>
+import { computed, ref, useTemplateRef } from 'vue';
+
+const USERS = [
+  { empNo: 'E1001', userName: '김민수', dept: '품질보증팀' },
+  { empNo: 'E1002', userName: '이서연', dept: '생산기술팀' },
+  { empNo: 'E1003', userName: '박지훈', dept: '품질보증팀' },
+];
+const issue = useTemplateRef('issue');
+const finder = useTemplateRef('finder');
+const owner = ref(null);
+const keyword = ref('');
+const found = computed(() => USERS.filter(u => `${u.userName} ${u.dept}`.includes(keyword.value.trim())));
+
+function openFinder() {
+  keyword.value = '';
+  finder.value?.showModal();
+}
+
+function pick(user) {
+  owner.value = user;
+  finder.value?.close();
+}
+</script>
+
+<template>
+  <div>
+    <button @click="issue?.showModal()">이슈 등록</button>
+    <dialog ref="issue" class="issue" aria-labelledby="issue-title">
+      <h3 id="issue-title">이슈 등록</h3>
+      <p>담당자: {{ owner ? `${owner.userName} (${owner.dept})` : '없음' }} <button @click="openFinder">찾기</button></p>
+      <div class="buttons"><button @click="issue?.close()">등록 닫기</button></div>
+    </dialog>
+    <dialog ref="finder" class="finder" aria-labelledby="finder-title">
+      <h3 id="finder-title">담당자 찾기</h3>
+      <input v-model="keyword" placeholder="이름 · 부서" aria-label="이름 · 부서">
+      <ul>
+        <li v-for="u in found" :key="u.empNo"><button @click="pick(u)">{{ u.userName }} · {{ u.dept }}</button></li>
+        <li v-if="!found.length">찾는 사람이 없습니다.</li>
+      </ul>
+    </dialog>
+  </div>
+</template>
+
+--- React IssuePopup.jsx
+import { useRef, useState } from 'react';
+
+const USERS = [
+  { empNo: 'E1001', userName: '김민수', dept: '품질보증팀' },
+  { empNo: 'E1002', userName: '이서연', dept: '생산기술팀' },
+  { empNo: 'E1003', userName: '박지훈', dept: '품질보증팀' },
+];
+
+export default function IssuePopup() {
+  const issue = useRef(null);
+  const finder = useRef(null);
+  const [owner, setOwner] = useState(null);
+  const [keyword, setKeyword] = useState('');
+  const found = USERS.filter(u => `${u.userName} ${u.dept}`.includes(keyword.trim()));
+
+  function openFinder() {
+    setKeyword('');
+    finder.current?.showModal();
+  }
+
+  function pick(user) {
+    setOwner(user);
+    finder.current?.close();
+  }
+
+  return (
+    <div>
+      <button onClick={() => issue.current?.showModal()}>이슈 등록</button>
+      <dialog ref={issue} className="issue" aria-labelledby="issue-title">
+        <h3 id="issue-title">이슈 등록</h3>
+        <p>담당자: {owner ? `${owner.userName} (${owner.dept})` : '없음'} <button onClick={openFinder}>찾기</button></p>
+        <div className="buttons"><button onClick={() => issue.current?.close()}>등록 닫기</button></div>
+      </dialog>
+      <dialog ref={finder} className="finder" aria-labelledby="finder-title">
+        <h3 id="finder-title">담당자 찾기</h3>
+        <input value={keyword} placeholder="이름 · 부서" aria-label="이름 · 부서" onChange={e => setKeyword(e.target.value)} />
+        <ul>
+          {found.map(u => <li key={u.empNo}><button onClick={() => pick(u)}>{u.userName} · {u.dept}</button></li>)}
+          {!found.length && <li>찾는 사람이 없습니다.</li>}
+        </ul>
+      </dialog>
+    </div>
+  );
+}

@@ -1,0 +1,31 @@
+--- Vue NoticeList.vue
+<script setup>
+const notices = [
+  { noticeNo: 31, title: '연말 재고 실사 안내', status: 'APPROVED', pinned: true },
+  { noticeNo: 32, title: '도면 양식 변경', status: 'DRAFT', pinned: false },
+  { noticeNo: 33, title: '시스템 점검', status: 'APPROVED', pinned: false },
+];
+</script>
+
+<template>
+  <ul>
+    <template v-for="n in notices" :key="n.noticeNo">
+      <li v-if="n.status === 'APPROVED'">{{ n.pinned ? '[공지] ' : '' }}{{ n.title }}</li>
+    </template>
+  </ul>
+</template>
+
+--- React NoticeList.jsx
+const notices = [
+  { noticeNo: 31, title: '연말 재고 실사 안내', status: 'APPROVED', pinned: true },
+  { noticeNo: 32, title: '도면 양식 변경', status: 'DRAFT', pinned: false },
+  { noticeNo: 33, title: '시스템 점검', status: 'APPROVED', pinned: false },
+];
+
+export default function NoticeList() {
+  return (
+    <ul>
+      {notices.map(n => n.status === 'APPROVED' && <li key={n.noticeNo}>{n.pinned ? '[공지] ' : ''}{n.title}</li>)}
+    </ul>
+  );
+}

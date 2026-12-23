@@ -1,0 +1,54 @@
+--- Vue SortedParts.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const rows = ref([
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '64900-N9000', partName: '대시 패널', qty: 75 },
+]);
+const keyword = ref('');
+const byQty = ref(false);
+
+const shown = computed(() => {
+  const found = rows.value.filter(r => r.partName.includes(keyword.value.trim()));
+  return byQty.value ? found.sort((a, b) => b.qty - a.qty) : found;
+});
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="품명">
+  <label><input v-model="byQty" type="checkbox"> 수량 많은 순</label>
+  <ul>
+    <li v-for="row in shown" :key="row.partNo">{{ row.partName }} {{ row.qty }}개</li>
+  </ul>
+  <p v-if="shown.length === 0">조회 결과가 없습니다.</p>
+</template>
+
+--- React SortedParts.jsx
+import { useState } from 'react';
+
+const rows = [
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 40 },
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '64900-N9000', partName: '대시 패널', qty: 75 },
+];
+
+export default function SortedParts() {
+  const [keyword, setKeyword] = useState('');
+  const [byQty, setByQty] = useState(false);
+
+  const found = rows.filter(r => r.partName.includes(keyword.trim()));
+  const shown = byQty ? found.sort((a, b) => b.qty - a.qty) : found;
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="품명" />
+      <label><input type="checkbox" checked={byQty} onChange={e => setByQty(e.target.checked)} /> 수량 많은 순</label>
+      <ul>
+        {shown.map(row => <li key={row.partNo}>{row.partName} {row.qty}개</li>)}
+      </ul>
+      {shown.length === 0 && <p>조회 결과가 없습니다.</p>}
+    </>
+  );
+}

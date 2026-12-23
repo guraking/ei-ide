@@ -1,0 +1,121 @@
+--- Vue PartDelete.vue
+<script setup>
+import { ref } from 'vue';
+import { useSelection } from './useSelection';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64900-N9000', partName: '대시 패널' },
+]);
+const { selected, allSelected, isSelected, toggle, toggleAll } = useSelection(rows, row => row.partNo);
+
+function removeSelected() {
+  rows.value = rows.value.filter(row => !isSelected(row));
+}
+</script>
+
+<template>
+  <table>
+    <thead>
+      <tr>
+        <th><input type="checkbox" aria-label="전체 선택" :checked="allSelected" @change="toggleAll"></th>
+        <th>품번</th>
+        <th>품명</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td><input type="checkbox" :aria-label="row.partNo" :checked="isSelected(row)" @change="toggle(row)"></td>
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+      </tr>
+      <tr v-if="rows.length === 0"><td colspan="3">부품이 없습니다.</td></tr>
+    </tbody>
+  </table>
+  <p><button :disabled="selected.length === 0" @click="removeSelected">선택 삭제 ({{ selected.length }})</button></p>
+</template>
+
+--- Vue useSelection.js
+import { computed, ref } from 'vue';
+
+export function useSelection(rows, keyOf) {
+  const keys = ref(new Set());
+  const isSelected = (row) => keys.value.has(keyOf(row));
+  const selected = computed(() => rows.value.filter(isSelected));
+  const allSelected = computed(() => rows.value.length > 0 && selected.value.length === rows.value.length);
+
+  function toggle(row) {
+    if (!keys.value.delete(keyOf(row))) keys.value.add(keyOf(row));
+  }
+
+  function toggleAll() {
+    keys.value = new Set(allSelected.value ? [] : rows.value.map(keyOf));
+  }
+
+  return { selected, allSelected, isSelected, toggle, toggleAll };
+}
+
+--- React PartDelete.jsx
+import { useState } from 'react';
+import { useSelection } from './useSelection';
+
+export default function PartDelete() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+    { partNo: '64900-N9000', partName: '대시 패널' },
+  ]);
+  const { selected, allSelected, isSelected, toggle, toggleAll } = useSelection(rows, row => row.partNo);
+
+  function removeSelected() {
+    setRows(rows.filter(row => !isSelected(row)));
+  }
+
+  return (
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th><input type="checkbox" aria-label="전체 선택" checked={allSelected} onChange={toggleAll} /></th>
+            <th>품번</th>
+            <th>품명</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.partNo}>
+              <td><input type="checkbox" aria-label={row.partNo} checked={isSelected(row)} onChange={() => toggle(row)} /></td>
+              <td>{row.partNo}</td>
+              <td>{row.partName}</td>
+            </tr>
+          ))}
+          {rows.length === 0 && <tr><td colSpan={3}>부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <p><button disabled={selected.length === 0} onClick={removeSelected}>선택 삭제 ({selected.length})</button></p>
+    </>
+  );
+}
+
+--- React useSelection.js
+import { useState } from 'react';
+
+export function useSelection(rows, keyOf) {
+  const [keys, setKeys] = useState(new Set());
+  const isSelected = (row) => keys.has(keyOf(row));
+  const selected = rows.filter(isSelected);
+  const allSelected = rows.length > 0 && selected.length === rows.length;
+
+  function toggle(row) {
+    const next = new Set(keys);
+    if (!next.delete(keyOf(row))) next.add(keyOf(row));
+    setKeys(next);
+  }
+
+  function toggleAll() {
+    setKeys(new Set(allSelected ? [] : rows.map(keyOf)));
+  }
+
+  return { selected, allSelected, isSelected, toggle, toggleAll };
+}

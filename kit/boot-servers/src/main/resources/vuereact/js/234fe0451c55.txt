@@ -1,0 +1,104 @@
+--- Vue FileDownload.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const files = [
+  { fileId: 11, title: '단차 측정 결과' },
+  { fileId: 12, title: '검사 성적서' },
+];
+const downloadingId = ref(0);
+const error = ref('');
+
+function fileNameOf(header) {
+  const text = String(header ?? '');
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(text);
+  if (encoded) return decodeURIComponent(encoded[1]);
+  return /filename="?([^";]+)"?/i.exec(text)?.[1] ?? 'download';
+}
+
+async function download(fileId) {
+  downloadingId.value = fileId;
+  error.value = '';
+  try {
+    const res = await api.get(`/file/${fileId}`, { responseType: 'blob' });
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileNameOf(res.headers['content-disposition']);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    error.value = '파일을 받지 못했습니다.';
+  } finally {
+    downloadingId.value = 0;
+  }
+}
+</script>
+
+<template>
+  <ul>
+    <li v-for="f in files" :key="f.fileId">
+      {{ f.title }}
+      <button :aria-label="`${f.title} 받기`" :disabled="downloadingId !== 0" @click="download(f.fileId)">
+        {{ downloadingId === f.fileId ? '받는 중…' : '받기' }}
+      </button>
+    </li>
+  </ul>
+  <p v-if="error" role="alert">{{ error }}</p>
+</template>
+
+--- React FileDownload.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const files = [
+  { fileId: 11, title: '단차 측정 결과' },
+  { fileId: 12, title: '검사 성적서' },
+];
+
+function fileNameOf(header) {
+  const text = String(header ?? '');
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(text);
+  if (encoded) return decodeURIComponent(encoded[1]);
+  return /filename="?([^";]+)"?/i.exec(text)?.[1] ?? 'download';
+}
+
+export default function FileDownload() {
+  const [downloadingId, setDownloadingId] = useState(0);
+  const [error, setError] = useState('');
+
+  async function download(fileId) {
+    setDownloadingId(fileId);
+    setError('');
+    try {
+      const res = await api.get(`/file/${fileId}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileNameOf(res.headers['content-disposition']);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError('파일을 받지 못했습니다.');
+    } finally {
+      setDownloadingId(0);
+    }
+  }
+
+  return (
+    <>
+      <ul>
+        {files.map(f => (
+          <li key={f.fileId}>
+            {f.title}{' '}
+            <button aria-label={`${f.title} 받기`} disabled={downloadingId !== 0} onClick={() => download(f.fileId)}>
+              {downloadingId === f.fileId ? '받는 중…' : '받기'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}

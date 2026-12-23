@@ -1,0 +1,167 @@
+--- Vue App.vue
+<template>
+  <nav>
+    <RouterLink to="/part/edit">새 부품 등록</RouterLink>
+    <RouterLink to="/part/edit/52910-P2000">52910-P2000 수정</RouterLink>
+  </nav>
+  <RouterView :key="$route.path" />
+</template>
+
+--- Vue PartEdit.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+import api from '@/api';
+
+const props = defineProps({
+  partNo: String,
+});
+const form = ref({ partNo: '', partName: '' });
+const busy = ref(!!props.partNo);
+const message = ref('');
+const abort = new AbortController();
+
+onMounted(async () => {
+  if (!props.partNo) return;
+  try {
+    form.value = (await api.get(`/part/${encodeURIComponent(props.partNo)}`, { signal: abort.signal })).data;
+    busy.value = false;
+  } catch {
+    if (!abort.signal.aborted) message.value = '조회하지 못했습니다.';
+  }
+});
+onUnmounted(() => abort.abort());
+
+async function save() {
+  message.value = '';
+  busy.value = true;
+  try {
+    if (props.partNo) await api.put(`/part/${encodeURIComponent(props.partNo)}`, form.value);
+    else await api.post('/part', form.value);
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <h2>{{ partNo ? '부품 수정' : '부품 등록' }}</h2>
+  <form @submit.prevent="save">
+    <fieldset :disabled="busy">
+      <label>품번 <input v-model.trim="form.partNo" :readonly="!!partNo" required></label>
+      <label>품명 <input v-model.trim="form.partName" required></label>
+      <button>저장</button>
+    </fieldset>
+  </form>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartEdit from './PartEdit.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [{ path: '/part/edit/:partNo?', component: PartEdit, props: true }],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { Link, Outlet, useLocation } from 'react-router-dom';
+
+export default function App() {
+  const { pathname } = useLocation();
+
+  return (
+    <>
+      <nav>
+        <Link to="/part/edit">새 부품 등록</Link>
+        <Link to="/part/edit/52910-P2000">52910-P2000 수정</Link>
+      </nav>
+      <Outlet key={pathname} />
+    </>
+  );
+}
+
+--- React PartEdit.jsx
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import api from '@/api';
+
+export default function PartEdit() {
+  const { partNo } = useParams();
+  const [form, setForm] = useState({ partNo: '', partName: '' });
+  const [busy, setBusy] = useState(!!partNo);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!partNo) return;
+    const abort = new AbortController();
+    api.get(`/part/${encodeURIComponent(partNo)}`, { signal: abort.signal })
+      .then(res => {
+        setForm(res.data);
+        setBusy(false);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setMessage('조회하지 못했습니다.');
+      });
+    return () => abort.abort();
+  }, [partNo]);
+
+  async function save(e) {
+    e.preventDefault();
+    setMessage('');
+    setBusy(true);
+    const body = { partNo: form.partNo.trim(), partName: form.partName.trim() };
+    try {
+      if (partNo) await api.put(`/part/${encodeURIComponent(partNo)}`, body);
+      else await api.post('/part', body);
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <h2>{partNo ? '부품 수정' : '부품 등록'}</h2>
+      <form onSubmit={save}>
+        <fieldset disabled={busy}>
+          <label>품번 <input value={form.partNo} onChange={e => setForm({ ...form, partNo: e.target.value })} readOnly={!!partNo} required /></label>
+          <label>품명 <input value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} required /></label>
+          <button>저장</button>
+        </fieldset>
+      </form>
+      <p role="status">{message}</p>
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import PartEdit from './PartEdit';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [{ path: '/part/edit/:partNo?', element: <PartEdit /> }],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

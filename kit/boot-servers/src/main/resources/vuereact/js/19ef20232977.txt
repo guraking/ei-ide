@@ -1,0 +1,106 @@
+--- Vue ServerErrors.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const form = reactive({ partNo: '52910-P2000', unitPrice: '0' });
+const errors = ref({});
+const common = ref([]);
+const saved = ref(false);
+const saving = ref(false);
+
+async function save() {
+  errors.value = {};
+  common.value = [];
+  saved.value = false;
+  saving.value = true;
+  try {
+    await api.post('/part', { partNo: form.partNo, unitPrice: Number(form.unitPrice) });
+    saved.value = true;
+  } catch (e) {
+    if (!axios.isAxiosError(e) || e.response?.status !== 400) {
+      common.value = ['저장하지 못했습니다. 관리자에게 문의하세요.'];
+      return;
+    }
+    for (const { field, message } of e.response.data.errors ?? []) {
+      if (field in form) errors.value[field] = message;
+      else common.value.push(message);
+    }
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <ul v-if="common.length" class="common" role="alert">
+    <li v-for="m in common" :key="m">{{ m }}</li>
+  </ul>
+  <form class="form" @submit.prevent="save">
+    <label for="partNo">품번</label>
+    <input id="partNo" v-model="form.partNo" @input="delete errors.partNo" />
+    <p v-if="errors.partNo" class="error">{{ errors.partNo }}</p>
+    <label for="unitPrice">단가</label>
+    <input id="unitPrice" v-model="form.unitPrice" inputmode="numeric" @input="delete errors.unitPrice" />
+    <p v-if="errors.unitPrice" class="error">{{ errors.unitPrice }}</p>
+    <div class="buttons"><button :disabled="saving">저장</button></div>
+  </form>
+  <p v-if="saved">저장했습니다.</p>
+</template>
+
+--- React ServerErrors.jsx
+import { useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function ServerErrors() {
+  const [form, setForm] = useState({ partNo: '52910-P2000', unitPrice: '0' });
+  const [errors, setErrors] = useState({});
+  const [common, setCommon] = useState([]);
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  function change(key, value) {
+    setForm({ ...form, [key]: value });
+    setErrors({ ...errors, [key]: '' });
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    setErrors({});
+    setCommon([]);
+    setSaved(false);
+    setSaving(true);
+    try {
+      await api.post('/part', { partNo: form.partNo, unitPrice: Number(form.unitPrice) });
+      setSaved(true);
+    } catch (err) {
+      if (!axios.isAxiosError(err) || err.response?.status !== 400) {
+        setCommon(['저장하지 못했습니다. 관리자에게 문의하세요.']);
+        return;
+      }
+      const list = err.response.data.errors ?? [];
+      setErrors(Object.fromEntries(list.filter(x => x.field in form).map(x => [x.field, x.message])));
+      setCommon(list.filter(x => !(x.field in form)).map(x => x.message));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {common.length > 0 && <ul className="common" role="alert">{common.map(m => <li key={m}>{m}</li>)}</ul>}
+      <form className="form" onSubmit={save}>
+        <label htmlFor="partNo">품번</label>
+        <input id="partNo" value={form.partNo} onChange={e => change('partNo', e.target.value)} />
+        {errors.partNo && <p className="error">{errors.partNo}</p>}
+        <label htmlFor="unitPrice">단가</label>
+        <input id="unitPrice" value={form.unitPrice} inputMode="numeric" onChange={e => change('unitPrice', e.target.value)} />
+        {errors.unitPrice && <p className="error">{errors.unitPrice}</p>}
+        <div className="buttons"><button disabled={saving}>저장</button></div>
+      </form>
+      {saved && <p>저장했습니다.</p>}
+    </>
+  );
+}

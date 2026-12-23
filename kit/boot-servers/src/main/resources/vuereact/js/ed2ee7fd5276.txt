@@ -1,0 +1,114 @@
+--- Vue PartBulkEdit.vue
+<script setup>
+import { ref } from 'vue';
+
+const VENDORS = ['가온정밀', '한울테크', '다온산업'];
+const STATUS_NAME = { DRAFT: '작성', IN_PROGRESS: '진행', APPROVED: '승인' };
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', status: 'DRAFT' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '', status: 'IN_PROGRESS' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '', status: 'DRAFT' },
+]);
+const checked = ref([]);
+const bulk = ref({ vendor: '', status: '' });
+const message = ref('');
+
+function apply() {
+  if (!checked.value.length || (!bulk.value.vendor && !bulk.value.status)) {
+    message.value = '행을 체크하고 넣을 값을 고르세요.';
+    return;
+  }
+  for (const row of rows.value) {
+    if (!checked.value.includes(row.partNo)) continue;
+    row.vendor = bulk.value.vendor || row.vendor;
+    row.status = bulk.value.status || row.status;
+  }
+  message.value = `${checked.value.length}개 행을 바꿨습니다.`;
+}
+</script>
+
+<template>
+  <div>
+    <select v-model="bulk.vendor" aria-label="넣을 업체">
+      <option value="">업체 그대로</option>
+      <option v-for="v in VENDORS" :key="v">{{ v }}</option>
+    </select>
+    <select v-model="bulk.status" aria-label="넣을 상태">
+      <option value="">상태 그대로</option>
+      <option v-for="(name, cd) in STATUS_NAME" :key="cd" :value="cd">{{ name }}</option>
+    </select>
+    <button class="apply" @click="apply">체크한 행에 넣기</button>
+  </div>
+  <table>
+    <thead><tr><th class="check">선택</th><th>품번</th><th>품명</th><th>업체</th><th>상태</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td><input v-model="checked" type="checkbox" :value="r.partNo" :aria-label="r.partNo"></td>
+        <td>{{ r.partNo }}</td>
+        <td>{{ r.partName }}</td>
+        <td>{{ r.vendor || '-' }}</td>
+        <td>{{ STATUS_NAME[r.status] ?? r.status }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartBulkEdit.jsx
+import { useState } from 'react';
+
+const VENDORS = ['가온정밀', '한울테크', '다온산업'];
+const STATUS_NAME = { DRAFT: '작성', IN_PROGRESS: '진행', APPROVED: '승인' };
+
+export default function PartBulkEdit() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', vendor: '가온정밀', status: 'DRAFT' },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', vendor: '', status: 'IN_PROGRESS' },
+    { partNo: '64101-P2100', partName: '라디에이터 서포트', vendor: '', status: 'DRAFT' },
+  ]);
+  const [checked, setChecked] = useState([]);
+  const [bulk, setBulk] = useState({ vendor: '', status: '' });
+  const [message, setMessage] = useState('');
+
+  const toggle = (partNo) => setChecked(checked.includes(partNo) ? checked.filter(no => no !== partNo) : [...checked, partNo]);
+
+  function apply() {
+    if (!checked.length || (!bulk.vendor && !bulk.status)) {
+      setMessage('행을 체크하고 넣을 값을 고르세요.');
+      return;
+    }
+    setRows(rows.map(r => (checked.includes(r.partNo) ? { ...r, vendor: bulk.vendor || r.vendor, status: bulk.status || r.status } : r)));
+    setMessage(`${checked.length}개 행을 바꿨습니다.`);
+  }
+
+  return (
+    <>
+      <div>
+        <select value={bulk.vendor} aria-label="넣을 업체" onChange={e => setBulk({ ...bulk, vendor: e.target.value })}>
+          <option value="">업체 그대로</option>
+          {VENDORS.map(v => <option key={v}>{v}</option>)}
+        </select>
+        <select value={bulk.status} aria-label="넣을 상태" onChange={e => setBulk({ ...bulk, status: e.target.value })}>
+          <option value="">상태 그대로</option>
+          {Object.entries(STATUS_NAME).map(([cd, name]) => <option key={cd} value={cd}>{name}</option>)}
+        </select>
+        <button className="apply" onClick={apply}>체크한 행에 넣기</button>
+      </div>
+      <table>
+        <thead><tr><th className="check">선택</th><th>품번</th><th>품명</th><th>업체</th><th>상태</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td><input type="checkbox" checked={checked.includes(r.partNo)} aria-label={r.partNo} onChange={() => toggle(r.partNo)} /></td>
+              <td>{r.partNo}</td>
+              <td>{r.partName}</td>
+              <td>{r.vendor || '-'}</td>
+              <td>{STATUS_NAME[r.status] ?? r.status}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

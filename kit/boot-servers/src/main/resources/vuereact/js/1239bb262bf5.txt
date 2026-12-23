@@ -1,0 +1,85 @@
+--- Vue PartSkeleton.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const SKELETON_ROWS = [1, 2, 3];
+const rows = ref(null);
+const loading = ref(false);
+const error = ref('');
+
+async function load() {
+  loading.value = true;
+  error.value = '';
+  try {
+    rows.value = (await api.get('/part/list')).data;
+  } catch {
+    error.value = '조회에 실패했습니다.';
+  } finally {
+    loading.value = false;
+  }
+}
+load();
+</script>
+
+<template>
+  <button :disabled="loading" @click="load">새로 고침</button>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table :aria-busy="loading">
+    <thead><tr><th>품번</th><th>품명</th><th>업체</th></tr></thead>
+    <tbody>
+      <template v-if="rows">
+        <tr v-for="row in rows" :key="row.partNo"><td>{{ row.partNo }}</td><td>{{ row.partName }}</td><td>{{ row.vendor }}</td></tr>
+        <tr v-if="!rows.length"><td colspan="3">등록된 부품이 없습니다.</td></tr>
+      </template>
+      <template v-else-if="loading">
+        <tr v-for="n in SKELETON_ROWS" :key="n" class="skeleton" aria-hidden="true"><td><i /></td><td><i /></td><td><i /></td></tr>
+      </template>
+    </tbody>
+  </table>
+</template>
+
+--- React PartSkeleton.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const SKELETON_ROWS = [1, 2, 3];
+
+export default function PartSkeleton() {
+  const [request, setRequest] = useState(1);
+  const [rows, setRows] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    api.get('/part/list', { signal: ctl.signal })
+      .then(res => { setRows(res.data); setLoading(false); })
+      .catch(e => { if (!isCancel(e)) { setError('조회에 실패했습니다.'); setLoading(false); } });
+    return () => ctl.abort();
+  }, [request]);
+
+  function reload() {
+    setLoading(true);
+    setError('');
+    setRequest(request + 1);
+  }
+
+  return (
+    <>
+      <button disabled={loading} onClick={reload}>새로 고침</button>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table aria-busy={loading}>
+        <thead><tr><th>품번</th><th>품명</th><th>업체</th></tr></thead>
+        <tbody>
+          {rows?.map(row => <tr key={row.partNo}><td>{row.partNo}</td><td>{row.partName}</td><td>{row.vendor}</td></tr>)}
+          {rows?.length === 0 && <tr><td colSpan={3}>등록된 부품이 없습니다.</td></tr>}
+          {!rows && loading && SKELETON_ROWS.map(n => (
+            <tr key={n} className="skeleton" aria-hidden="true"><td><i /></td><td><i /></td><td><i /></td></tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

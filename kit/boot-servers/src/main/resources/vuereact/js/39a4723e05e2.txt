@@ -1,0 +1,85 @@
+--- Vue AutoRefresh.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import { useInterval } from './useInterval';
+
+const REFRESH_MS = 30_000;
+const auto = ref(false);
+const message = ref('아직 조회하지 않았습니다.');
+
+async function load() {
+  try {
+    const res = await api.get('/issue/open-count');
+    message.value = `처리 중인 이슈 ${res.data}건`;
+  } catch {
+    message.value = '조회하지 못했습니다.';
+  }
+}
+
+useInterval(load, () => (auto.value ? REFRESH_MS : null));
+</script>
+
+<template>
+  <label><input v-model="auto" type="checkbox"> 자동 조회</label>
+  <p>{{ message }}</p>
+</template>
+
+--- Vue useInterval.js
+import { toValue, watchEffect } from 'vue';
+
+export function useInterval(callback, ms) {
+  watchEffect(onCleanup => {
+    const delay = toValue(ms);
+    if (delay === null) return;
+    const timer = setInterval(callback, delay);
+    onCleanup(() => clearInterval(timer));
+  });
+}
+
+--- React AutoRefresh.jsx
+import { useState } from 'react';
+import api from '@/api';
+import { useInterval } from './useInterval';
+
+const REFRESH_MS = 30_000;
+
+export default function AutoRefresh() {
+  const [auto, setAuto] = useState(false);
+  const [message, setMessage] = useState('아직 조회하지 않았습니다.');
+
+  async function load() {
+    try {
+      const res = await api.get('/issue/open-count');
+      setMessage(`처리 중인 이슈 ${res.data}건`);
+    } catch {
+      setMessage('조회하지 못했습니다.');
+    }
+  }
+
+  useInterval(load, auto ? REFRESH_MS : null);
+
+  return (
+    <>
+      <label><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> 자동 조회</label>
+      <p>{message}</p>
+    </>
+  );
+}
+
+--- React useInterval.js
+import { useEffect, useRef } from 'react';
+
+export function useInterval(callback, ms) {
+  const latest = useRef(callback);
+
+  useEffect(() => {
+    latest.current = callback;
+  });
+
+  useEffect(() => {
+    if (ms === null) return;
+    const timer = setInterval(() => latest.current(), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+}

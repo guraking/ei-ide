@@ -1,0 +1,103 @@
+--- Vue StockPage.vue
+<script setup>
+import { ref } from 'vue';
+import ErrorBoundary from './ErrorBoundary.vue';
+import StockText from './StockText.vue';
+
+const qty = ref(120);
+</script>
+
+<template>
+  <h3>재고 현황</h3>
+  <button @click="qty = -5">잘못된 값 받기</button>
+  <button @click="qty = 80">바른 값 받기</button>
+  <ErrorBoundary>
+    <StockText :qty="qty" />
+  </ErrorBoundary>
+</template>
+
+--- Vue ErrorBoundary.vue
+<script setup>
+import { onErrorCaptured, ref } from 'vue';
+
+const message = ref('');
+
+onErrorCaptured(error => {
+  message.value = error.message || '알 수 없는 에러';
+  // false 를 돌려주면 에러가 위 컴포넌트로 올라가지 않는다
+  return false;
+});
+</script>
+
+<template>
+  <div v-if="message" role="alert" class="fallback">
+    <p>표시하지 못했습니다. ({{ message }})</p>
+    <button @click="message = ''">다시 시도</button>
+  </div>
+  <slot v-else />
+</template>
+
+--- Vue StockText.vue
+<script setup>
+import { computed } from 'vue';
+
+const props = defineProps({
+  qty: { type: Number, required: true },
+});
+
+const text = computed(() => {
+  if (props.qty < 0) throw new Error(`재고 수량 ${props.qty}`);
+  return `52910-P2000 재고 ${props.qty}개`;
+});
+</script>
+
+<template>
+  <p>{{ text }}</p>
+</template>
+
+--- React StockPage.jsx
+import { useState } from 'react';
+import ErrorBoundary from './ErrorBoundary';
+import StockText from './StockText';
+
+export default function StockPage() {
+  const [qty, setQty] = useState(120);
+
+  return (
+    <>
+      <h3>재고 현황</h3>
+      <button onClick={() => setQty(-5)}>잘못된 값 받기</button>
+      <button onClick={() => setQty(80)}>바른 값 받기</button>
+      <ErrorBoundary>
+        <StockText qty={qty} />
+      </ErrorBoundary>
+    </>
+  );
+}
+
+--- React ErrorBoundary.jsx
+import { Component } from 'react';
+
+export default class ErrorBoundary extends Component {
+  state = { message: '' };
+
+  static getDerivedStateFromError(error) {
+    return { message: error.message || '알 수 없는 에러' };
+  }
+
+  render() {
+    if (!this.state.message) return this.props.children;
+    return (
+      <div role="alert" className="fallback">
+        <p>표시하지 못했습니다. ({this.state.message})</p>
+        <button onClick={() => this.setState({ message: '' })}>다시 시도</button>
+      </div>
+    );
+  }
+}
+
+--- React StockText.jsx
+export default function StockText({ qty }) {
+  if (qty < 0) throw new Error(`재고 수량 ${qty}`);
+  return <p>52910-P2000 재고 {qty}개</p>;
+}

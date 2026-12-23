@@ -1,0 +1,55 @@
+--- Vue PartFilter.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, watch } from 'vue';
+
+const WAIT = 200;
+const NAMES = ['프런트 범퍼 브래킷', '프런트 범퍼 커버', '라디에이터 그릴', '헤드램프 브래킷'];
+const parts = Array.from({ length: 2000 }, (_, i) => ({ partNo: `${52910 + i}-P2000`, partName: NAMES[i % NAMES.length] }));
+
+const word = ref('');
+const applied = ref('');
+const shown = computed(() => parts.filter(p => `${p.partNo} ${p.partName}`.includes(applied.value.trim())));
+
+watch(word, value => {
+  const timer = setTimeout(() => { applied.value = value; }, WAIT);
+  onWatcherCleanup(() => clearTimeout(timer));
+});
+</script>
+
+<template>
+  <input v-model="word" type="search" placeholder="품번 · 품명">
+  <div class="list" :class="{ stale: word !== applied }">
+    <p>{{ shown.length.toLocaleString('ko-KR') }}건</p>
+    <ul><li v-for="p in shown" :key="p.partNo">{{ p.partNo }} {{ p.partName }}</li></ul>
+  </div>
+</template>
+
+--- React PartFilter.jsx
+import { memo, useDeferredValue, useState } from 'react';
+
+const NAMES = ['프런트 범퍼 브래킷', '프런트 범퍼 커버', '라디에이터 그릴', '헤드램프 브래킷'];
+const parts = Array.from({ length: 2000 }, (_, i) => ({ partNo: `${52910 + i}-P2000`, partName: NAMES[i % NAMES.length] }));
+
+const PartList = memo(function PartList({ word }) {
+  const shown = parts.filter(p => `${p.partNo} ${p.partName}`.includes(word.trim()));
+  return (
+    <>
+      <p>{shown.length.toLocaleString('ko-KR')}건</p>
+      <ul>{shown.map(p => <li key={p.partNo}>{p.partNo} {p.partName}</li>)}</ul>
+    </>
+  );
+});
+
+export default function PartFilter() {
+  const [word, setWord] = useState('');
+  const applied = useDeferredValue(word);
+
+  return (
+    <>
+      <input type="search" placeholder="품번 · 품명" value={word} onChange={e => setWord(e.target.value)} />
+      <div className={word === applied ? 'list' : 'list stale'}>
+        <PartList word={applied} />
+      </div>
+    </>
+  );
+}

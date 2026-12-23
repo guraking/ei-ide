@@ -1,0 +1,106 @@
+--- Vue CodeCombo.vue
+<script setup>
+import { ref } from 'vue';
+import CodeSelect from './CodeSelect.vue';
+
+const searchStatus = ref('');
+const carType = ref('');
+</script>
+
+<template>
+  <p>
+    <label for="searchStatus">상태</label>
+    <CodeSelect id="searchStatus" v-model="searchStatus" grp-cd="PART_STATUS" empty-text="전체" />
+    조회 조건: {{ searchStatus || '전체' }}
+  </p>
+  <p>
+    <label for="carType">차종</label>
+    <CodeSelect id="carType" v-model="carType" grp-cd="CAR_TYPE" empty-text="선택하세요" />
+    저장할 값: {{ carType || '없음' }}
+  </p>
+</template>
+
+--- Vue CodeSelect.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const model = defineModel({ type: String, required: true });
+const { grpCd, emptyText = '전체' } = defineProps({
+  id: { type: String, required: true },
+  grpCd: { type: String, required: true },
+  emptyText: String,
+});
+
+const codes = ref([]);
+const failed = ref(false);
+
+watch(() => grpCd, async grp => {
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  failed.value = false;
+  try {
+    codes.value = (await api.get('/code/list', { params: { grpCd: grp }, signal: controller.signal })).data;
+  } catch {
+    failed.value = !controller.signal.aborted;
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <select :id="id" v-model="model">
+    <option value="">{{ failed ? '코드 조회 실패' : emptyText }}</option>
+    <option v-for="c in codes" :key="c.cd" :value="c.cd">{{ c.cdNm }}</option>
+  </select>
+</template>
+
+--- React CodeCombo.jsx
+import { useState } from 'react';
+import CodeSelect from './CodeSelect';
+
+export default function CodeCombo() {
+  const [searchStatus, setSearchStatus] = useState('');
+  const [carType, setCarType] = useState('');
+
+  return (
+    <>
+      <p>
+        <label htmlFor="searchStatus">상태</label>
+        <CodeSelect id="searchStatus" value={searchStatus} onChange={setSearchStatus} grpCd="PART_STATUS" emptyText="전체" />
+        {' '}조회 조건: {searchStatus || '전체'}
+      </p>
+      <p>
+        <label htmlFor="carType">차종</label>
+        <CodeSelect id="carType" value={carType} onChange={setCarType} grpCd="CAR_TYPE" emptyText="선택하세요" />
+        {' '}저장할 값: {carType || '없음'}
+      </p>
+    </>
+  );
+}
+
+--- React CodeSelect.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function CodeSelect({ id, value, onChange, grpCd, emptyText = '전체' }) {
+  const [codes, setCodes] = useState([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/code/list', { params: { grpCd }, signal: controller.signal }).then(({ data }) => {
+      setCodes(data);
+      setFailed(false);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [grpCd]);
+
+  return (
+    <select id={id} value={value} onChange={e => onChange(e.target.value)}>
+      <option value="">{failed ? '코드 조회 실패' : emptyText}</option>
+      {codes.map(c => <option key={c.cd} value={c.cd}>{c.cdNm}</option>)}
+    </select>
+  );
+}

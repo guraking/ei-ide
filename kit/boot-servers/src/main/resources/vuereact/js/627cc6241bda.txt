@@ -1,0 +1,90 @@
+--- Vue PartTabs.vue
+<script setup>
+import { ref, watch } from 'vue';
+import api from '@/api';
+
+const { partNo = '52910-P2000' } = defineProps({
+  partNo: String,
+});
+const TABS = [
+  { key: 'steps', label: '일정' },
+  { key: 'issues', label: '이슈' },
+  { key: 'files', label: '첨부' },
+];
+const tab = ref('steps');
+const data = ref({});
+const failed = ref({});
+const pending = new Set();
+
+async function load(key) {
+  if (data.value[key] || pending.has(key)) return;
+  pending.add(key);
+  failed.value[key] = false;
+  try {
+    data.value[key] = (await api.get(`/part/${partNo}/${key}`)).data;
+  } catch {
+    failed.value[key] = true;
+  } finally {
+    pending.delete(key);
+  }
+}
+watch(tab, key => { if (!failed.value[key]) load(key); }, { immediate: true });
+</script>
+
+<template>
+  <div role="tablist">
+    <button v-for="t in TABS" :key="t.key" role="tab" :aria-selected="tab === t.key" @click="tab = t.key">{{ t.label }}</button>
+  </div>
+  <div role="tabpanel">
+    <p v-if="failed[tab]">조회하지 못했습니다. <button @click="load(tab)">다시 조회</button></p>
+    <p v-else-if="!data[tab]">조회 중…</p>
+    <p v-else-if="!data[tab]?.length">등록된 내용이 없습니다.</p>
+    <ul v-else>
+      <li v-for="i in data[tab]" :key="i.id">{{ i.title }} <small>{{ i.note }}</small></li>
+    </ul>
+  </div>
+</template>
+
+--- React PartTabs.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const TABS = [
+  { key: 'steps', label: '일정' },
+  { key: 'issues', label: '이슈' },
+  { key: 'files', label: '첨부' },
+];
+
+export default function PartTabs({ partNo = '52910-P2000' }) {
+  const [tab, setTab] = useState('steps');
+  const [data, setData] = useState({});
+  const [failed, setFailed] = useState({});
+  const items = data[tab];
+  const needLoad = !items && !failed[tab];
+
+  useEffect(() => {
+    if (!needLoad) return;
+    let ignore = false;
+    api.get(`/part/${partNo}/${tab}`)
+      .then(res => { if (!ignore) setData(prev => ({ ...prev, [tab]: res.data })); })
+      .catch(() => { if (!ignore) setFailed(prev => ({ ...prev, [tab]: true })); });
+    return () => { ignore = true; };
+  }, [tab, partNo, needLoad]);
+
+  return (
+    <>
+      <div role="tablist">
+        {TABS.map(t => (
+          <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        {failed[tab]
+          ? <p>조회하지 못했습니다. <button onClick={() => setFailed({ ...failed, [tab]: false })}>다시 조회</button></p>
+          : !items ? <p>조회 중…</p>
+          : !items.length ? <p>등록된 내용이 없습니다.</p>
+          : <ul>{items.map(i => <li key={i.id}>{i.title} <small>{i.note}</small></li>)}</ul>}
+      </div>
+    </>
+  );
+}

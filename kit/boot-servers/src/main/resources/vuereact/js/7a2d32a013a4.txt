@@ -1,0 +1,98 @@
+--- Vue MultiCombo.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, useTemplateRef, watch } from 'vue';
+
+const depts = [
+  { cd: 'D100', cdNm: '품질보증팀' },
+  { cd: 'D200', cdNm: '생산기술팀' },
+  { cd: 'D300', cdNm: '구매팀' },
+  { cd: 'D400', cdNm: '설계팀' },
+];
+const selected = ref([]);
+const open = ref(false);
+const box = useTemplateRef('box');
+
+const label = computed(() => {
+  const names = depts.filter(d => selected.value.includes(d.cd)).map(d => d.cdNm);
+  if (names.length === 0) return '전체 부서';
+  return names.length === 1 ? names[0] : `${names[0]} 외 ${names.length - 1}`;
+});
+
+watch(open, isOpen => {
+  if (!isOpen) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  document.addEventListener('mousedown', e => {
+    if (!box.value?.contains(e.target)) open.value = false;
+  }, { signal });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') open.value = false;
+  }, { signal });
+  onWatcherCleanup(() => controller.abort());
+});
+</script>
+
+<template>
+  <div ref="box" class="multi">
+    <button :aria-expanded="open" @click="open = !open">{{ label }}</button>
+    <div v-if="open" class="list">
+      <label v-for="d in depts" :key="d.cd"><input v-model="selected" type="checkbox" :value="d.cd" /> {{ d.cdNm }}</label>
+      <button :disabled="!selected.length" @click="selected = []">모두 해제</button>
+    </div>
+  </div>
+  <p>조회 조건: {{ selected.join(',') || '없음' }}</p>
+</template>
+
+--- React MultiCombo.jsx
+import { useEffect, useRef, useState } from 'react';
+
+const depts = [
+  { cd: 'D100', cdNm: '품질보증팀' },
+  { cd: 'D200', cdNm: '생산기술팀' },
+  { cd: 'D300', cdNm: '구매팀' },
+  { cd: 'D400', cdNm: '설계팀' },
+];
+
+export default function MultiCombo() {
+  const [selected, setSelected] = useState([]);
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+
+  const names = depts.filter(d => selected.includes(d.cd)).map(d => d.cdNm);
+  let label = '전체 부서';
+  if (names.length > 0) label = names.length === 1 ? names[0] : `${names[0]} 외 ${names.length - 1}`;
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    document.addEventListener('mousedown', e => {
+      if (!box.current?.contains(e.target)) setOpen(false);
+    }, { signal });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') setOpen(false);
+    }, { signal });
+    return () => controller.abort();
+  }, [open]);
+
+  function toggle(cd) {
+    setSelected(prev => (prev.includes(cd) ? prev.filter(x => x !== cd) : [...prev, cd]));
+  }
+
+  return (
+    <>
+      <div ref={box} className="multi">
+        <button aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
+        {open && (
+          <div className="list">
+            {depts.map(d => (
+              <label key={d.cd}><input type="checkbox" checked={selected.includes(d.cd)} onChange={() => toggle(d.cd)} /> {d.cdNm}</label>
+            ))}
+            <button disabled={!selected.length} onClick={() => setSelected([])}>모두 해제</button>
+          </div>
+        )}
+      </div>
+      <p>조회 조건: {selected.join(',') || '없음'}</p>
+    </>
+  );
+}

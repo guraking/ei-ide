@@ -1,0 +1,42 @@
+--- Vue ProgressPage.vue
+<script setup>
+import ProgressText from './ProgressText.vue';
+</script>
+
+<template>
+  <ProgressText part-no="52910-P2000" :rate="80" />
+  <ProgressText part-no="86511-N9000" :rate="130" />
+  <ProgressText part-no="86350-P1000" />
+</template>
+
+--- Vue ProgressText.vue
+<script setup>
+defineProps({
+  partNo: { type: String, required: true },
+  rate: { type: Number, default: 0, validator: (rate) => rate >= 0 && rate <= 100 },
+});
+</script>
+
+<template>
+  <p>{{ partNo }} 진행률 {{ rate }}%</p>
+</template>
+
+--- React ProgressPage.jsx
+import ProgressText from './ProgressText';
+
+export default function ProgressPage() {
+  return (
+    <>
+      <ProgressText partNo="52910-P2000" rate={80} />
+      <ProgressText partNo="86511-N9000" rate={130} />
+      <ProgressText partNo="86350-P1000" />
+    </>
+  );
+}
+
+--- React ProgressText.jsx
+export default function ProgressText({ partNo, rate = 0 }) {
+  if (rate < 0 || rate > 100) console.error(`Invalid prop: rate=${rate} (0~100)`);
+
+  return <p>{partNo} 진행률 {rate}%</p>;
+}

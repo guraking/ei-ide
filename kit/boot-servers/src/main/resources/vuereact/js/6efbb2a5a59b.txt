@@ -1,0 +1,54 @@
+--- Vue IssueSearch.vue
+<script setup>
+import { ref } from 'vue';
+import DateRange from './DateRange.vue';
+
+const from = ref('2026-12-01');
+const to = ref('2026-12-23');
+</script>
+
+<template>
+  <DateRange v-model:from="from" v-model:to="to" />
+  <p>조회 기간: {{ from || '처음' }} ~ {{ to || '오늘' }}</p>
+</template>
+
+--- Vue DateRange.vue
+<script setup>
+const from = defineModel('from', { type: String, required: true });
+const to = defineModel('to', { type: String, required: true });
+</script>
+
+<template>
+  <div>
+    <input v-model="from" type="date" aria-label="시작일"> ~ <input v-model="to" type="date" aria-label="종료일">
+    <p v-if="from && to && from > to" class="error">종료일이 시작일보다 빠릅니다.</p>
+  </div>
+</template>
+
+--- React IssueSearch.jsx
+import { useState } from 'react';
+import DateRange from './DateRange';
+
+export default function IssueSearch() {
+  const [from, setFrom] = useState('2026-12-01');
+  const [to, setTo] = useState('2026-12-23');
+
+  return (
+    <>
+      <DateRange from={from} onFromChange={setFrom} to={to} onToChange={setTo} />
+      <p>조회 기간: {from || '처음'} ~ {to || '오늘'}</p>
+    </>
+  );
+}
+
+--- React DateRange.jsx
+export default function DateRange({ from, onFromChange, to, onToChange }) {
+  return (
+    <div>
+      <input type="date" aria-label="시작일" value={from} onChange={e => onFromChange(e.target.value)} />
+      {' ~ '}
+      <input type="date" aria-label="종료일" value={to} onChange={e => onToChange(e.target.value)} />
+      {from && to && from > to && <p className="error">종료일이 시작일보다 빠릅니다.</p>}
+    </div>
+  );
+}

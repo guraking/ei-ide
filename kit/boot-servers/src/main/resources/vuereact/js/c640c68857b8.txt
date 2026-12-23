@@ -1,0 +1,73 @@
+--- Vue ReportButton.vue
+<script setup>
+import { ref } from 'vue';
+import { AxiosError, isAxiosError } from 'axios';
+import api from '@/api';
+
+const LIMITS = [1000, 60000];
+const loading = ref(false);
+const message = ref('');
+const timedOut = ref(false);
+
+async function load(timeout) {
+  loading.value = true;
+  message.value = '집계 중…';
+  timedOut.value = false;
+  try {
+    const { data } = await api.get('/report/quality', { timeout });
+    message.value = `이번 달 불량률 ${data.defectRate}%`;
+  } catch (e) {
+    timedOut.value = isAxiosError(e) && e.code === AxiosError.ECONNABORTED;
+    message.value = timedOut.value ? `${timeout / 1000}초 안에 끝나지 않았습니다.` : '집계에 실패했습니다.';
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <div>
+    <button :disabled="loading" @click="load(LIMITS[0])">불량률 집계</button>
+    <button v-if="timedOut" @click="load(LIMITS[1])">1분까지 기다리기</button>
+  </div>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React ReportButton.jsx
+import { useState } from 'react';
+import { AxiosError, isAxiosError } from 'axios';
+import api from '@/api';
+
+const LIMITS = [1000, 60000];
+
+export default function ReportButton() {
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
+  const [timedOut, setTimedOut] = useState(false);
+
+  async function load(timeout) {
+    setLoading(true);
+    setMessage('집계 중…');
+    setTimedOut(false);
+    try {
+      const { data } = await api.get('/report/quality', { timeout });
+      setMessage(`이번 달 불량률 ${data.defectRate}%`);
+    } catch (e) {
+      const late = isAxiosError(e) && e.code === AxiosError.ECONNABORTED;
+      setTimedOut(late);
+      setMessage(late ? `${timeout / 1000}초 안에 끝나지 않았습니다.` : '집계에 실패했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <button disabled={loading} onClick={() => load(LIMITS[0])}>불량률 집계</button>
+        {timedOut && <button onClick={() => load(LIMITS[1])}>1분까지 기다리기</button>}
+      </div>
+      <p role="status">{message}</p>
+    </>
+  );
+}

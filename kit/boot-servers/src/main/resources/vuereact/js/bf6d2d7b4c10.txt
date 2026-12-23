@@ -1,0 +1,110 @@
+--- Vue LineBoard.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const { interval = 10_000 } = defineProps({
+  interval: Number,
+});
+const lines = ref([]);
+const updatedAt = ref('');
+const failed = ref(false);
+const paused = ref(false);
+
+watch(paused, value => {
+  if (value) return;
+  let stopped = false;
+  let timer;
+  onWatcherCleanup(() => {
+    stopped = true;
+    clearTimeout(timer);
+  });
+
+  async function refresh() {
+    try {
+      const { data } = await api.get('/line/status');
+      if (stopped) return;
+      lines.value = data;
+      updatedAt.value = new Date().toLocaleTimeString('sv-SE');
+      failed.value = false;
+    } catch {
+      if (stopped) return;
+      failed.value = true;
+    }
+    timer = window.setTimeout(refresh, interval);
+  }
+  refresh();
+}, { immediate: true });
+</script>
+
+<template>
+  <div class="board">
+    <div class="head">
+      <h3>생산 현황</h3>
+      <span v-if="failed" class="stop">갱신 실패</span>
+      <span class="time">마지막 갱신 {{ updatedAt || '-' }}</span>
+      <button @click="paused = !paused">{{ paused ? '다시 시작' : '일시 정지' }}</button>
+    </div>
+    <div v-for="l in lines" :key="l.lineNo" class="line">
+      <span>{{ l.lineNo }}</span>
+      <span>{{ l.partName }}</span>
+      <b>{{ l.doneQty }} / {{ l.planQty }}</b>
+      <span :class="l.stopped ? 'stop' : 'run'">{{ l.stopped ? '정지' : '가동' }}</span>
+    </div>
+  </div>
+</template>
+
+--- React LineBoard.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function LineBoard({ interval = 10_000 }) {
+  const [lines, setLines] = useState([]);
+  const [updatedAt, setUpdatedAt] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    let stopped = false;
+    let timer;
+
+    async function refresh() {
+      try {
+        const { data } = await api.get('/line/status');
+        if (stopped) return;
+        setLines(data);
+        setUpdatedAt(new Date().toLocaleTimeString('sv-SE'));
+        setFailed(false);
+      } catch {
+        if (stopped) return;
+        setFailed(true);
+      }
+      timer = window.setTimeout(refresh, interval);
+    }
+    refresh();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [paused, interval]);
+
+  return (
+    <div className="board">
+      <div className="head">
+        <h3>생산 현황</h3>
+        {failed && <span className="stop">갱신 실패</span>}
+        <span className="time">마지막 갱신 {updatedAt || '-'}</span>
+        <button onClick={() => setPaused(!paused)}>{paused ? '다시 시작' : '일시 정지'}</button>
+      </div>
+      {lines.map(l => (
+        <div key={l.lineNo} className="line">
+          <span>{l.lineNo}</span>
+          <span>{l.partName}</span>
+          <b>{l.doneQty} / {l.planQty}</b>
+          <span className={l.stopped ? 'stop' : 'run'}>{l.stopped ? '정지' : '가동'}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,61 @@
+--- Vue PriceForm.vue
+<script setup>
+import Tooltip from './Tooltip.vue';
+</script>
+
+<template>
+  <div class="page">
+    <Tooltip v-slot="{ id }" text="부가세를 뺀 금액입니다.">
+      <button aria-label="단가 도움말" :aria-describedby="id">단가 ?</button>
+    </Tooltip>
+    <Tooltip v-slot="{ id }" text="발주부터 입고까지 걸리는 영업일 수입니다.">
+      <button aria-label="리드타임 도움말" :aria-describedby="id">리드타임 ?</button>
+    </Tooltip>
+  </div>
+</template>
+
+--- Vue Tooltip.vue
+<script setup>
+import { useId } from 'vue';
+
+defineProps({
+  text: { type: String, required: true },
+});
+const id = useId();
+</script>
+
+<template>
+  <span class="tip">
+    <slot :id="id" />
+    <span :id="id" role="tooltip">{{ text }}</span>
+  </span>
+</template>
+
+--- React PriceForm.jsx
+import Tooltip from './Tooltip';
+
+export default function PriceForm() {
+  return (
+    <div className="page">
+      <Tooltip text="부가세를 뺀 금액입니다.">
+        {id => <button aria-label="단가 도움말" aria-describedby={id}>단가 ?</button>}
+      </Tooltip>
+      <Tooltip text="발주부터 입고까지 걸리는 영업일 수입니다.">
+        {id => <button aria-label="리드타임 도움말" aria-describedby={id}>리드타임 ?</button>}
+      </Tooltip>
+    </div>
+  );
+}
+
+--- React Tooltip.jsx
+import { useId } from 'react';
+
+export default function Tooltip({ text, children }) {
+  const id = useId();
+  return (
+    <span className="tip">
+      {children(id)}
+      <span id={id} role="tooltip">{text}</span>
+    </span>
+  );
+}

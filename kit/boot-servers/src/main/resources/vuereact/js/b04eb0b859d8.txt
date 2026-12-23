@@ -1,0 +1,62 @@
+--- Vue PartPage.vue
+<script setup>
+import { useTemplateRef } from 'vue';
+import PartPopup from './PartPopup.vue';
+
+const popup = useTemplateRef('popup');
+</script>
+
+<template>
+  <button @click="popup?.open('52910-P2000')">52910-P2000</button>
+  <button @click="popup?.open('86511-N9000')">86511-N9000</button>
+  <PartPopup ref="popup" />
+</template>
+
+--- Vue PartPopup.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNo = ref('');
+
+defineExpose({ open: (no) => { partNo.value = no; } });
+</script>
+
+<template>
+  <div v-if="partNo" role="dialog" aria-label="부품 상세">
+    <p>{{ partNo }} 상세</p>
+    <button @click="partNo = ''">닫기</button>
+  </div>
+</template>
+
+--- React PartPage.jsx
+import { useRef } from 'react';
+import PartPopup from './PartPopup';
+
+export default function PartPage() {
+  const popup = useRef(null);
+
+  return (
+    <>
+      <button onClick={() => popup.current?.open('52910-P2000')}>52910-P2000</button>
+      <button onClick={() => popup.current?.open('86511-N9000')}>86511-N9000</button>
+      <PartPopup ref={popup} />
+    </>
+  );
+}
+
+--- React PartPopup.jsx
+import { useImperativeHandle, useState } from 'react';
+
+export default function PartPopup({ ref }) {
+  const [partNo, setPartNo] = useState('');
+
+  useImperativeHandle(ref, () => ({ open: setPartNo }), []);
+
+  if (!partNo) return null;
+  return (
+    <div role="dialog" aria-label="부품 상세">
+      <p>{partNo} 상세</p>
+      <button onClick={() => setPartNo('')}>닫기</button>
+    </div>
+  );
+}

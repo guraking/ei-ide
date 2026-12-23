@@ -1,0 +1,61 @@
+--- Vue PageShortcut.vue
+<script setup>
+import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+
+const open = ref(false);
+const keywordInput = useTemplateRef('keywordInput');
+
+function onKeydown(e) {
+  const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+  if (e.key === 'F2') open.value = true;
+  else if (e.key === 'Escape') open.value = false;
+  else if (e.key === '/' && !typing) keywordInput.value?.focus();
+  else return;
+  e.preventDefault();
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
+</script>
+
+<template>
+  <input ref="keywordInput" placeholder="품번 검색 ( / )" />
+  <fieldset v-if="open">
+    <legend>신규 부품</legend>
+    <input placeholder="품번" />
+  </fieldset>
+  <p v-else>F2 를 누르면 신규 등록이 열립니다.</p>
+</template>
+
+--- React PageShortcut.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function PageShortcut() {
+  const [open, setOpen] = useState(false);
+  const keywordInput = useRef(null);
+
+  useEffect(() => {
+    function onKeyDown(e) {
+      const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+      if (e.key === 'F2') setOpen(true);
+      else if (e.key === 'Escape') setOpen(false);
+      else if (e.key === '/' && !typing) keywordInput.current?.focus();
+      else return;
+      e.preventDefault();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <>
+      <input ref={keywordInput} placeholder="품번 검색 ( / )" />
+      {open ? (
+        <fieldset>
+          <legend>신규 부품</legend>
+          <input placeholder="품번" />
+        </fieldset>
+      ) : <p>F2 를 누르면 신규 등록이 열립니다.</p>}
+    </>
+  );
+}

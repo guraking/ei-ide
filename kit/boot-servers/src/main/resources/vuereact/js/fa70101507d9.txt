@@ -1,0 +1,53 @@
+--- Vue PageSize.vue
+<script setup>
+import { useViewStore } from './viewStore';
+
+const SIZES = [20, 50, 100];
+const view = useViewStore();
+</script>
+
+<template>
+  <button v-for="size in SIZES" :key="size" :disabled="view.pageSize === size" @click="view.changePageSize(size)">{{ size }}건</button>
+  <p>한 페이지에 {{ view.pageSize }}건씩 봅니다.</p>
+</template>
+
+--- Vue viewStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+export const useViewStore = defineStore('view', () => {
+  const pageSize = ref(20);
+
+  function changePageSize(size) {
+    pageSize.value = size;
+  }
+
+  return { pageSize, changePageSize };
+});
+
+--- React PageSize.jsx
+import { useViewStore } from './viewStore';
+
+const SIZES = [20, 50, 100];
+
+export default function PageSize() {
+  const pageSize = useViewStore(state => state.pageSize);
+  const changePageSize = useViewStore(state => state.changePageSize);
+
+  return (
+    <>
+      {SIZES.map(size => (
+        <button key={size} disabled={pageSize === size} onClick={() => changePageSize(size)}>{size}건</button>
+      ))}
+      <p>한 페이지에 {pageSize}건씩 봅니다.</p>
+    </>
+  );
+}
+
+--- React viewStore.js
+import { create } from 'zustand';
+
+export const useViewStore = create()(set => ({
+  pageSize: 20,
+  changePageSize: size => set({ pageSize: size }),
+}));

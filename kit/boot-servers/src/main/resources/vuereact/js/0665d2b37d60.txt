@@ -1,0 +1,74 @@
+--- Vue GradeForm.vue
+<script setup>
+import { ref } from 'vue';
+import RadioGroup from './RadioGroup.vue';
+
+const grades = [{ cd: 'A', cdNm: '긴급' }, { cd: 'B', cdNm: '보통' }, { cd: 'C', cdNm: '낮음' }];
+const routes = [{ cd: 'CUSTOMER', cdNm: '고객 접수' }, { cd: 'INNER', cdNm: '사내 발견' }, { cd: 'VENDOR', cdNm: '협력사 통보', disabled: true }];
+const grade = ref('');
+const route = ref('INNER');
+</script>
+
+<template>
+  <RadioGroup v-model="grade" label="등급" :options="grades" />
+  <RadioGroup v-model="route" label="접수 경로" :options="routes" />
+  <p>{{ grade ? `저장할 값: ${grade}, ${route}` : '등급을 선택하세요.' }}</p>
+</template>
+
+--- Vue RadioGroup.vue
+<script setup>
+import { useId } from 'vue';
+
+const model = defineModel({ type: String, required: true });
+defineProps({
+  label: { type: String, required: true },
+  options: { type: Array, required: true },
+});
+const name = useId();
+</script>
+
+<template>
+  <fieldset class="radios">
+    <legend>{{ label }}</legend>
+    <label v-for="o in options" :key="o.cd">
+      <input v-model="model" type="radio" :name="name" :value="o.cd" :disabled="o.disabled" /> {{ o.cdNm }}
+    </label>
+  </fieldset>
+</template>
+
+--- React GradeForm.jsx
+import { useState } from 'react';
+import RadioGroup from './RadioGroup';
+
+const grades = [{ cd: 'A', cdNm: '긴급' }, { cd: 'B', cdNm: '보통' }, { cd: 'C', cdNm: '낮음' }];
+const routes = [{ cd: 'CUSTOMER', cdNm: '고객 접수' }, { cd: 'INNER', cdNm: '사내 발견' }, { cd: 'VENDOR', cdNm: '협력사 통보', disabled: true }];
+
+export default function GradeForm() {
+  const [grade, setGrade] = useState('');
+  const [route, setRoute] = useState('INNER');
+
+  return (
+    <>
+      <RadioGroup label="등급" options={grades} value={grade} onChange={setGrade} />
+      <RadioGroup label="접수 경로" options={routes} value={route} onChange={setRoute} />
+      <p>{grade ? `저장할 값: ${grade}, ${route}` : '등급을 선택하세요.'}</p>
+    </>
+  );
+}
+
+--- React RadioGroup.jsx
+import { useId } from 'react';
+
+export default function RadioGroup({ label, options, value, onChange }) {
+  const name = useId();
+  return (
+    <fieldset className="radios">
+      <legend>{label}</legend>
+      {options.map(o => (
+        <label key={o.cd}>
+          <input type="radio" name={name} checked={o.cd === value} disabled={o.disabled} onChange={() => onChange(o.cd)} /> {o.cdNm}
+        </label>
+      ))}
+    </fieldset>
+  );
+}

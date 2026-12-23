@@ -1,0 +1,36 @@
+--- Vue StockMessage.vue
+<script setup>
+import { ref } from 'vue';
+
+const SAFETY_STOCK = 50;
+const qty = ref(80);
+</script>
+
+<template>
+  <p v-if="qty === 0">재고가 없습니다. 긴급 발주하세요.</p>
+  <p v-else-if="qty < SAFETY_STOCK">안전 재고보다 {{ SAFETY_STOCK - qty }}개 부족합니다.</p>
+  <p v-else>재고 {{ qty }}개, 정상입니다.</p>
+  <button @click="qty = Math.max(0, qty - 40)">40개 출고</button>
+</template>
+
+--- React StockMessage.jsx
+import { useState } from 'react';
+
+const SAFETY_STOCK = 50;
+
+function StockText({ qty }) {
+  if (qty === 0) return <p>재고가 없습니다. 긴급 발주하세요.</p>;
+  if (qty < SAFETY_STOCK) return <p>안전 재고보다 {SAFETY_STOCK - qty}개 부족합니다.</p>;
+  return <p>재고 {qty}개, 정상입니다.</p>;
+}
+
+export default function StockMessage() {
+  const [qty, setQty] = useState(80);
+
+  return (
+    <>
+      <StockText qty={qty} />
+      <button onClick={() => setQty(Math.max(0, qty - 40))}>40개 출고</button>
+    </>
+  );
+}

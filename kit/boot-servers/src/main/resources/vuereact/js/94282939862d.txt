@@ -1,0 +1,97 @@
+--- Vue CalcPopup.vue
+<script setup>
+import { computed, ref, useTemplateRef } from 'vue';
+
+const dialog = useTemplateRef('dialog');
+const pos = ref({ x: 0, y: 0 });
+const memo = ref('');
+const rate = ref(1420);
+let drag = null;
+
+const dollar = computed(() => (rate.value > 0 ? (48500 / rate.value).toFixed(2) : '-'));
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+function open() {
+  pos.value = { x: 0, y: 0 };
+  dialog.value?.show();
+}
+
+function onDown(e) {
+  e.currentTarget.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, rect: dialog.value.getBoundingClientRect(), from: pos.value };
+}
+
+function onMove(e) {
+  if (!drag) return;
+  const { rect, from } = drag;
+  pos.value = {
+    x: from.x + clamp(e.clientX - drag.x, -rect.left, innerWidth - rect.right),
+    y: from.y + clamp(e.clientY - drag.y, -rect.top, innerHeight - rect.bottom),
+  };
+}
+</script>
+
+<template>
+  <div>
+    <button @click="open">환율 계산</button>
+    <label class="memo">메모 <input v-model="memo"></label>
+    <dialog ref="dialog" aria-labelledby="calc-title" :style="{ transform: `translate(${pos.x}px, ${pos.y}px)` }" @keydown.esc="dialog?.close()">
+      <header>
+        <h3 id="calc-title" @pointerdown="onDown" @pointermove="onMove" @lostpointercapture="drag = null">환율 계산</h3>
+        <button aria-label="닫기" @click="dialog?.close()">×</button>
+      </header>
+      <label>원/달러 <input v-model.number="rate" type="number"></label>
+      <p>48,500원 = {{ dollar }}달러</p>
+    </dialog>
+  </div>
+</template>
+
+--- React CalcPopup.jsx
+import { useRef, useState } from 'react';
+
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+export default function CalcPopup() {
+  const dialog = useRef(null);
+  const drag = useRef(null);
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const [memo, setMemo] = useState('');
+  const [rate, setRate] = useState('1420');
+
+  const dollar = Number(rate) > 0 ? (48500 / Number(rate)).toFixed(2) : '-';
+
+  function open() {
+    setPos({ x: 0, y: 0 });
+    dialog.current?.show();
+  }
+
+  function onDown(e) {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, rect: dialog.current.getBoundingClientRect(), from: pos };
+  }
+
+  function onMove(e) {
+    if (!drag.current) return;
+    const { x, y, rect, from } = drag.current;
+    setPos({
+      x: from.x + clamp(e.clientX - x, -rect.left, innerWidth - rect.right),
+      y: from.y + clamp(e.clientY - y, -rect.top, innerHeight - rect.bottom),
+    });
+  }
+
+  return (
+    <div>
+      <button onClick={open}>환율 계산</button>
+      <label className="memo">메모 <input value={memo} onChange={e => setMemo(e.target.value)} /></label>
+      <dialog ref={dialog} aria-labelledby="calc-title" style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
+        onKeyDown={e => { if (e.key === 'Escape') dialog.current?.close(); }}>
+        <header>
+          <h3 id="calc-title" onPointerDown={onDown} onPointerMove={onMove} onLostPointerCapture={() => { drag.current = null; }}>환율 계산</h3>
+          <button aria-label="닫기" onClick={() => dialog.current?.close()}>×</button>
+        </header>
+        <label>원/달러 <input type="number" value={rate} onChange={e => setRate(e.target.value)} /></label>
+        <p>48,500원 = {dollar}달러</p>
+      </dialog>
+    </div>
+  );
+}

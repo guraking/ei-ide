@@ -1,0 +1,132 @@
+--- Vue PartCheck.vue
+<script setup>
+import { computed, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', status: 'DRAFT' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', status: 'APPROVED' },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', status: 'DRAFT' },
+  { partNo: '92101-P1000', partName: '헤드램프 하우징', status: 'DRAFT' },
+]);
+const checked = ref([]);
+const saving = ref(false);
+const error = ref('');
+
+const selectable = computed(() => rows.value.filter(r => r.status === 'DRAFT').map(r => r.partNo));
+const all = computed({
+  get: () => selectable.value.length > 0 && checked.value.length === selectable.value.length,
+  set: on => { checked.value = on ? [...selectable.value] : []; },
+});
+
+async function approve() {
+  const partNos = checked.value;
+  saving.value = true;
+  error.value = '';
+  try {
+    await api.post('/part/approve', { partNos });
+    rows.value = rows.value.map(r => (partNos.includes(r.partNo) ? { ...r, status: 'APPROVED' } : r));
+    checked.value = checked.value.filter(p => !partNos.includes(p));
+  } catch {
+    error.value = '승인에 실패했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div>
+    <button :disabled="saving || !checked.length" @click="approve">선택 승인</button>
+    <span class="count">{{ selectable.length }}건 중 {{ checked.length }}건 선택</span>
+  </div>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <table>
+    <thead>
+      <tr>
+        <th><input v-model="all" type="checkbox" aria-label="전체 선택" :indeterminate="checked.length > 0 && !all" :disabled="!selectable.length" /></th>
+        <th>품번</th><th>품명</th><th>상태</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td><input v-model="checked" type="checkbox" :value="row.partNo" :aria-label="row.partNo" :disabled="row.status === 'APPROVED'" /></td>
+        <td>{{ row.partNo }}</td><td>{{ row.partName }}</td><td>{{ row.status === 'APPROVED' ? '승인' : '작성 중' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartCheck.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', status: 'DRAFT' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', status: 'APPROVED' },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', status: 'DRAFT' },
+  { partNo: '92101-P1000', partName: '헤드램프 하우징', status: 'DRAFT' },
+];
+
+export default function PartCheck() {
+  const [rows, setRows] = useState(PARTS);
+  const [checked, setChecked] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const selectable = rows.filter(r => r.status === 'DRAFT').map(r => r.partNo);
+  const all = selectable.length > 0 && checked.length === selectable.length;
+  const toggle = (partNo) => setChecked(checked.includes(partNo) ? checked.filter(p => p !== partNo) : [...checked, partNo]);
+
+  async function approve() {
+    setSaving(true);
+    setError('');
+    try {
+      await api.post('/part/approve', { partNos: checked });
+      setRows(prev => prev.map(r => (checked.includes(r.partNo) ? { ...r, status: 'APPROVED' } : r)));
+      setChecked(prev => prev.filter(p => !checked.includes(p)));
+    } catch {
+      setError('승인에 실패했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <button disabled={saving || !checked.length} onClick={approve}>선택 승인</button>
+        <span className="count">{selectable.length}건 중 {checked.length}건 선택</span>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>
+              <input
+                type="checkbox"
+                aria-label="전체 선택"
+                ref={el => { if (el) el.indeterminate = checked.length > 0 && !all; }}
+                checked={all}
+                disabled={!selectable.length}
+                onChange={e => setChecked(e.target.checked ? selectable : [])}
+              />
+            </th>
+            <th>품번</th><th>품명</th><th>상태</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.partNo}>
+              <td>
+                <input type="checkbox" aria-label={row.partNo} checked={checked.includes(row.partNo)}
+                  disabled={row.status === 'APPROVED'} onChange={() => toggle(row.partNo)} />
+              </td>
+              <td>{row.partNo}</td><td>{row.partName}</td><td>{row.status === 'APPROVED' ? '승인' : '작성 중'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

@@ -1,0 +1,111 @@
+--- Vue MultiSortTable.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const COLUMNS = [
+  { key: 'issueNo', label: '이슈 번호' },
+  { key: 'deptName', label: '부서' },
+  { key: 'priority', label: '우선순위' },
+  { key: 'regDate', label: '등록일' },
+];
+const rows = ref([
+  { issueNo: 'IS-2026-0142', deptName: '품질팀', priority: 2, regDate: '2026-12-20' },
+  { issueNo: 'IS-2026-0143', deptName: '설계팀', priority: 1, regDate: '2026-12-21' },
+  { issueNo: 'IS-2026-0144', deptName: '품질팀', priority: 1, regDate: '2026-12-22' },
+  { issueNo: 'IS-2026-0145', deptName: '설계팀', priority: 3, regDate: '2026-12-19' },
+]);
+const sorts = ref([]);
+
+const compare = (a, b, key) => String(a[key]).localeCompare(String(b[key]), 'ko', { numeric: true });
+const sorted = computed(() => [...rows.value].sort((a, b) => {
+  for (const { key, asc } of sorts.value) {
+    const order = compare(a, b, key);
+    if (order) return asc ? order : -order;
+  }
+  return 0;
+}));
+
+function toggle(key, add) {
+  const old = sorts.value.find(s => s.key === key);
+  if (!old) sorts.value = [...(add ? sorts.value : []), { key, asc: true }];
+  else if (old.asc) sorts.value = (add ? sorts.value : [old]).map(s => (s.key === key ? { key, asc: false } : s));
+  else sorts.value = add ? sorts.value.filter(s => s.key !== key) : [];
+}
+function mark(key) {
+  const at = sorts.value.findIndex(s => s.key === key);
+  return at < 0 ? '' : ` ${sorts.value[at]?.asc ? '▲' : '▼'}${at + 1}`;
+}
+</script>
+
+<template>
+  <table>
+    <thead>
+      <tr>
+        <th v-for="col in COLUMNS" :key="col.key"><button @click="toggle(col.key, $event.shiftKey)">{{ col.label }}{{ mark(col.key) }}</button></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="row in sorted" :key="row.issueNo">
+        <td v-for="col in COLUMNS" :key="col.key">{{ row[col.key] }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React MultiSortTable.jsx
+import { useMemo, useState } from 'react';
+
+const COLUMNS = [
+  { key: 'issueNo', label: '이슈 번호' },
+  { key: 'deptName', label: '부서' },
+  { key: 'priority', label: '우선순위' },
+  { key: 'regDate', label: '등록일' },
+];
+const ISSUES = [
+  { issueNo: 'IS-2026-0142', deptName: '품질팀', priority: 2, regDate: '2026-12-20' },
+  { issueNo: 'IS-2026-0143', deptName: '설계팀', priority: 1, regDate: '2026-12-21' },
+  { issueNo: 'IS-2026-0144', deptName: '품질팀', priority: 1, regDate: '2026-12-22' },
+  { issueNo: 'IS-2026-0145', deptName: '설계팀', priority: 3, regDate: '2026-12-19' },
+];
+const compare = (a, b, key) => String(a[key]).localeCompare(String(b[key]), 'ko', { numeric: true });
+
+export default function MultiSortTable() {
+  const [rows] = useState(ISSUES);
+  const [sorts, setSorts] = useState([]);
+
+  const sorted = useMemo(() => [...rows].sort((a, b) => {
+    for (const { key, asc } of sorts) {
+      const order = compare(a, b, key);
+      if (order) return asc ? order : -order;
+    }
+    return 0;
+  }), [rows, sorts]);
+
+  function toggle(key, add) {
+    const old = sorts.find(s => s.key === key);
+    if (!old) setSorts([...(add ? sorts : []), { key, asc: true }]);
+    else if (old.asc) setSorts((add ? sorts : [old]).map(s => (s.key === key ? { key, asc: false } : s)));
+    else setSorts(add ? sorts.filter(s => s.key !== key) : []);
+  }
+  function mark(key) {
+    const at = sorts.findIndex(s => s.key === key);
+    return at < 0 ? '' : ` ${sorts[at]?.asc ? '▲' : '▼'}${at + 1}`;
+  }
+
+  return (
+    <table>
+      <thead>
+        <tr>
+          {COLUMNS.map(col => <th key={col.key}><button onClick={e => toggle(col.key, e.shiftKey)}>{col.label}{mark(col.key)}</button></th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {sorted.map(row => (
+          <tr key={row.issueNo}>
+            {COLUMNS.map(col => <td key={col.key}>{row[col.key]}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

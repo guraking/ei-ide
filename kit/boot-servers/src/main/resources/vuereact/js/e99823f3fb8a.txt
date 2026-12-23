@@ -1,0 +1,102 @@
+--- Vue BomDiff.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const NAME = { added: '추가', removed: '삭제', changed: '변경', same: '그대로' };
+const before = [
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 1 },
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 2 },
+  { partNo: '14156-06201', partName: '스크루', qty: 6 },
+];
+const after = [
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 1 },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', qty: 1 },
+  { partNo: '14156-06201', partName: '스크루', qty: 8 },
+];
+
+const kind = ref('');
+const rows = computed(() => {
+  const old = new Map(before.map(b => [b.partNo, b]));
+  const next = new Set(after.map(a => a.partNo));
+  return [
+    ...after.map(a => {
+      const from = old.get(a.partNo)?.qty;
+      const state = from === undefined ? 'added' : from === a.qty ? 'same' : 'changed';
+      return { ...a, from, to: a.qty, kind: state };
+    }),
+    ...before.filter(b => !next.has(b.partNo)).map(b => ({ ...b, from: b.qty, to: undefined, kind: 'removed' })),
+  ];
+});
+const shown = computed(() => rows.value.filter(r => !kind.value || r.kind === kind.value));
+</script>
+
+<template>
+  <button :aria-pressed="!kind" @click="kind = ''">전체 {{ rows.length }}</button>
+  <button v-for="(name, k) in NAME" :key="k" :aria-pressed="kind === k" @click="kind = k">
+    {{ name }} {{ rows.filter(r => r.kind === k).length }}
+  </button>
+  <table>
+    <thead><tr><th>구분</th><th>품번</th><th>품명</th><th>이전 수량</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="r in shown" :key="r.partNo" :class="r.kind">
+        <td>{{ NAME[r.kind] }}</td><td>{{ r.partNo }}</td><td>{{ r.partName }}</td><td>{{ r.from ?? '-' }}</td><td>{{ r.to ?? '-' }}</td>
+      </tr>
+      <tr v-if="!shown.length"><td colspan="5">해당하는 품목이 없습니다.</td></tr>
+    </tbody>
+  </table>
+</template>
+
+--- React BomDiff.jsx
+import { useState } from 'react';
+
+const NAME = { added: '추가', removed: '삭제', changed: '변경', same: '그대로' };
+const KINDS = ['added', 'removed', 'changed', 'same'];
+const before = [
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 1 },
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 2 },
+  { partNo: '14156-06201', partName: '스크루', qty: 6 },
+];
+const after = [
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 1 },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', qty: 1 },
+  { partNo: '14156-06201', partName: '스크루', qty: 8 },
+];
+
+function compare(prev, next) {
+  const old = new Map(prev.map(b => [b.partNo, b]));
+  const kept = new Set(next.map(a => a.partNo));
+  return [
+    ...next.map(a => {
+      const from = old.get(a.partNo)?.qty;
+      const state = from === undefined ? 'added' : from === a.qty ? 'same' : 'changed';
+      return { ...a, from, to: a.qty, kind: state };
+    }),
+    ...prev.filter(b => !kept.has(b.partNo)).map(b => ({ ...b, from: b.qty, to: undefined, kind: 'removed' })),
+  ];
+}
+
+export default function BomDiff() {
+  const [kind, setKind] = useState('');
+  const rows = compare(before, after);
+  const shown = rows.filter(r => !kind || r.kind === kind);
+
+  return (
+    <>
+      <button aria-pressed={!kind} onClick={() => setKind('')}>전체 {rows.length}</button>
+      {KINDS.map(k => (
+        <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{NAME[k]} {rows.filter(r => r.kind === k).length}</button>
+      ))}
+      <table>
+        <thead><tr><th>구분</th><th>품번</th><th>품명</th><th>이전 수량</th><th>수량</th></tr></thead>
+        <tbody>
+          {shown.map(r => (
+            <tr key={r.partNo} className={r.kind}>
+              <td>{NAME[r.kind]}</td><td>{r.partNo}</td><td>{r.partName}</td><td>{r.from ?? '-'}</td><td>{r.to ?? '-'}</td>
+            </tr>
+          ))}
+          {!shown.length && <tr><td colSpan={5}>해당하는 품목이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

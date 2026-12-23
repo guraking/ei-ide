@@ -1,0 +1,46 @@
+--- Vue IssueRows.vue
+<script setup>
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'IN_PROGRESS', delayDays: 3 },
+  { issueNo: 'IS-2026-0143', status: 'APPROVED', delayDays: 0 },
+  { issueNo: 'IS-2026-0144', status: 'IN_PROGRESS', delayDays: 0 },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>이슈 번호</th><th>지연</th></tr></thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.issueNo" class="issue" :class="{ delayed: row.delayDays > 0, done: row.status === 'APPROVED' }">
+        <td>{{ row.issueNo }}</td>
+        <td :style="{ fontWeight: row.delayDays > 0 ? 700 : 400 }">{{ row.delayDays }}일</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React IssueRows.jsx
+const rows = [
+  { issueNo: 'IS-2026-0142', status: 'IN_PROGRESS', delayDays: 3 },
+  { issueNo: 'IS-2026-0143', status: 'APPROVED', delayDays: 0 },
+  { issueNo: 'IS-2026-0144', status: 'IN_PROGRESS', delayDays: 0 },
+];
+
+export default function IssueRows() {
+  return (
+    <table>
+      <thead><tr><th>이슈 번호</th><th>지연</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <tr
+            key={row.issueNo}
+            className={['issue', row.delayDays > 0 && 'delayed', row.status === 'APPROVED' && 'done'].filter(Boolean).join(' ')}
+          >
+            <td>{row.issueNo}</td>
+            <td style={{ fontWeight: row.delayDays > 0 ? 700 : 400 }}>{row.delayDays}일</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

@@ -1,0 +1,76 @@
+--- Vue MemoSave.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const memo = ref('');
+const saving = ref(false);
+const message = ref('');
+let lastSaved = '';
+
+async function save() {
+  if (memo.value === lastSaved) {
+    message.value = '바뀐 내용이 없습니다.';
+    return;
+  }
+  saving.value = true;
+  message.value = '';
+  try {
+    await api.put('/issue/IS-2026-0142/memo', { memo: memo.value });
+    lastSaved = memo.value;
+    message.value = '저장했습니다.';
+  } catch {
+    message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <input v-model="memo" :readonly="saving" placeholder="메모" @input="message = ''">
+  <button :disabled="saving" @click="save">저장</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React MemoSave.jsx
+import { useRef, useState } from 'react';
+import api from '@/api';
+
+export default function MemoSave() {
+  const [memo, setMemo] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const lastSaved = useRef('');
+
+  async function save() {
+    if (memo === lastSaved.current) {
+      setMessage('바뀐 내용이 없습니다.');
+      return;
+    }
+    setSaving(true);
+    setMessage('');
+    try {
+      await api.put('/issue/IS-2026-0142/memo', { memo });
+      lastSaved.current = memo;
+      setMessage('저장했습니다.');
+    } catch {
+      setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function change(value) {
+    setMemo(value);
+    setMessage('');
+  }
+
+  return (
+    <>
+      <input value={memo} readOnly={saving} onChange={e => change(e.target.value)} placeholder="메모" />
+      <button disabled={saving} onClick={save}>저장</button>
+      <p>{message}</p>
+    </>
+  );
+}

@@ -1,0 +1,97 @@
+--- Vue OrderPage.vue
+<script setup>
+import PrintArea from './PrintArea.vue';
+
+const orderNo = 'PO-2026-0331';
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200, unitPrice: 4180 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 500, unitPrice: 38500 },
+];
+const total = rows.reduce((sum, r) => sum + r.qty * r.unitPrice, 0);
+</script>
+
+<template>
+  <h2>발주 상세 화면</h2>
+  <PrintArea :file-name="`발주서_${orderNo}`">
+    <h3>발주서 {{ orderNo }}</h3>
+    <table>
+      <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>단가</th></tr></thead>
+      <tbody>
+        <tr v-for="r in rows" :key="r.partNo">
+          <td>{{ r.partNo }}</td><td>{{ r.partName }}</td>
+          <td>{{ r.qty.toLocaleString('ko-KR') }}</td><td>{{ r.unitPrice.toLocaleString('ko-KR') }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>합계 {{ total.toLocaleString('ko-KR') }}원</p>
+  </PrintArea>
+</template>
+
+--- Vue PrintArea.vue
+<script setup>
+const { fileName } = defineProps({
+  fileName: { type: String, required: true },
+});
+
+function print() {
+  const title = document.title;
+  document.title = fileName;
+  window.print();
+  document.title = title;
+}
+</script>
+
+<template>
+  <button @click="print">인쇄</button>
+  <section class="print-area"><slot /></section>
+</template>
+
+--- React OrderPage.jsx
+import PrintArea from './PrintArea';
+
+const orderNo = 'PO-2026-0331';
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200, unitPrice: 4180 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 500, unitPrice: 38500 },
+];
+const total = rows.reduce((sum, r) => sum + r.qty * r.unitPrice, 0);
+
+export default function OrderPage() {
+  return (
+    <>
+      <h2>발주 상세 화면</h2>
+      <PrintArea fileName={`발주서_${orderNo}`}>
+        <h3>발주서 {orderNo}</h3>
+        <table>
+          <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>단가</th></tr></thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.partNo}>
+                <td>{r.partNo}</td><td>{r.partName}</td>
+                <td>{r.qty.toLocaleString('ko-KR')}</td><td>{r.unitPrice.toLocaleString('ko-KR')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>합계 {total.toLocaleString('ko-KR')}원</p>
+      </PrintArea>
+    </>
+  );
+}
+
+--- React PrintArea.jsx
+export default function PrintArea({ fileName, children }) {
+  function print() {
+    const title = document.title;
+    document.title = fileName;
+    window.print();
+    document.title = title;
+  }
+
+  return (
+    <>
+      <button onClick={print}>인쇄</button>
+      <section className="print-area">{children}</section>
+    </>
+  );
+}

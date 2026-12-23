@@ -1,0 +1,45 @@
+--- Vue PartWithRemark.vue
+<script setup>
+const rows = [
+  { partNo: '52910-P2000', vendor: '가온정밀', remark: '홀 위치 변경품, 구형과 섞지 말 것' },
+  { partNo: '86511-N9000', vendor: '한울테크', remark: '' },
+  { partNo: '92101-R5000', vendor: '다온산업', remark: '2차 샘플 확인 중' },
+];
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>업체</th></tr></thead>
+    <tbody>
+      <template v-for="row in rows" :key="row.partNo">
+        <tr><td>{{ row.partNo }}</td><td>{{ row.vendor }}</td></tr>
+        <tr v-if="row.remark"><td colspan="2" class="remark">비고: {{ row.remark }}</td></tr>
+      </template>
+    </tbody>
+  </table>
+</template>
+
+--- React PartWithRemark.jsx
+import { Fragment } from 'react';
+
+const rows = [
+  { partNo: '52910-P2000', vendor: '가온정밀', remark: '홀 위치 변경품, 구형과 섞지 말 것' },
+  { partNo: '86511-N9000', vendor: '한울테크', remark: '' },
+  { partNo: '92101-R5000', vendor: '다온산업', remark: '2차 샘플 확인 중' },
+];
+
+export default function PartWithRemark() {
+  return (
+    <table>
+      <thead><tr><th>품번</th><th>업체</th></tr></thead>
+      <tbody>
+        {rows.map(row => (
+          <Fragment key={row.partNo}>
+            <tr><td>{row.partNo}</td><td>{row.vendor}</td></tr>
+            {row.remark && <tr><td colSpan={2} className="remark">비고: {row.remark}</td></tr>}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+}

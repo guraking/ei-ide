@@ -1,0 +1,110 @@
+--- Vue PartAssign.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+  { partNo: '86350-R0100', partName: '라디에이터 그릴' },
+];
+const assigned = ref(['86350-R0100']);
+const checked = ref([]);
+
+const sides = computed(() => [
+  { title: '전체 부품', rows: parts.filter(p => !assigned.value.includes(p.partNo)) },
+  { title: '담당 부품', rows: parts.filter(p => assigned.value.includes(p.partNo)) },
+]);
+const canAdd = computed(() => checked.value.some(no => !assigned.value.includes(no)));
+const canRemove = computed(() => checked.value.some(no => assigned.value.includes(no)));
+
+function add() {
+  assigned.value = [...new Set([...assigned.value, ...checked.value])];
+  checked.value = [];
+}
+
+function remove() {
+  assigned.value = assigned.value.filter(no => !checked.value.includes(no));
+  checked.value = [];
+}
+</script>
+
+<template>
+  <div class="sides">
+    <section v-for="s in sides" :key="s.title">
+      <h3>{{ s.title }} ({{ s.rows.length }})</h3>
+      <table>
+        <tbody>
+          <tr v-for="p in s.rows" :key="p.partNo">
+            <td><label><input v-model="checked" type="checkbox" :value="p.partNo"> {{ p.partName }}</label></td>
+          </tr>
+          <tr v-if="!s.rows.length"><td>부품이 없습니다.</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <div class="moves">
+      <button :disabled="!canAdd" @click="add">추가 ▶</button>
+      <button :disabled="!canRemove" @click="remove">◀ 빼기</button>
+    </div>
+  </div>
+</template>
+
+--- React PartAssign.jsx
+import { useState } from 'react';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트' },
+  { partNo: '86350-R0100', partName: '라디에이터 그릴' },
+];
+
+export default function PartAssign() {
+  const [assigned, setAssigned] = useState(['86350-R0100']);
+  const [checked, setChecked] = useState([]);
+
+  const sides = [
+    { title: '전체 부품', rows: parts.filter(p => !assigned.includes(p.partNo)) },
+    { title: '담당 부품', rows: parts.filter(p => assigned.includes(p.partNo)) },
+  ];
+  const canAdd = checked.some(no => !assigned.includes(no));
+  const canRemove = checked.some(no => assigned.includes(no));
+
+  const toggle = (partNo) => setChecked(checked.includes(partNo) ? checked.filter(no => no !== partNo) : [...checked, partNo]);
+
+  function add() {
+    setAssigned([...new Set([...assigned, ...checked])]);
+    setChecked([]);
+  }
+
+  function remove() {
+    setAssigned(assigned.filter(no => !checked.includes(no)));
+    setChecked([]);
+  }
+
+  return (
+    <div className="sides">
+      {sides.map(s => (
+        <section key={s.title}>
+          <h3>{s.title} ({s.rows.length})</h3>
+          <table>
+            <tbody>
+              {s.rows.map(p => (
+                <tr key={p.partNo}>
+                  <td>
+                    <label><input type="checkbox" checked={checked.includes(p.partNo)} onChange={() => toggle(p.partNo)} /> {p.partName}</label>
+                  </td>
+                </tr>
+              ))}
+              {!s.rows.length && <tr><td>부품이 없습니다.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      <div className="moves">
+        <button disabled={!canAdd} onClick={add}>추가 ▶</button>
+        <button disabled={!canRemove} onClick={remove}>◀ 빼기</button>
+      </div>
+    </div>
+  );
+}

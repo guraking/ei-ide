@@ -1,0 +1,73 @@
+--- Vue OrderCart.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNos = ['52910-P2000', '86511-N9000'];
+const items = ref([]);
+
+function add(partNo) {
+  const item = items.value.find(i => i.partNo === partNo);
+  if (item) item.qty += 1;
+  else items.value.push({ partNo, qty: 1 });
+}
+
+function remove(partNo) {
+  items.value = items.value.filter(i => i.partNo !== partNo);
+}
+
+function clear() {
+  items.value = [];
+}
+</script>
+
+<template>
+  <button v-for="partNo in partNos" :key="partNo" @click="add(partNo)">{{ partNo }} 담기</button>
+  <ul>
+    <li v-for="item in items" :key="item.partNo">
+      {{ item.partNo }} {{ item.qty }}개 <button :aria-label="`${item.partNo} 빼기`" @click="remove(item.partNo)">×</button>
+    </li>
+  </ul>
+  <p v-if="items.length === 0">담은 부품이 없습니다.</p>
+  <button v-else @click="clear">비우기</button>
+</template>
+
+--- React OrderCart.jsx
+import { useReducer } from 'react';
+
+const partNos = ['52910-P2000', '86511-N9000'];
+
+function cartReducer(items, action) {
+  switch (action.type) {
+    case 'add':
+      return items.some(i => i.partNo === action.partNo)
+        ? items.map(i => (i.partNo === action.partNo ? { ...i, qty: i.qty + 1 } : i))
+        : [...items, { partNo: action.partNo, qty: 1 }];
+    case 'remove':
+      return items.filter(i => i.partNo !== action.partNo);
+    case 'clear':
+      return [];
+  }
+}
+
+export default function OrderCart() {
+  const [items, dispatch] = useReducer(cartReducer, []);
+
+  return (
+    <>
+      {partNos.map(partNo => (
+        <button key={partNo} onClick={() => dispatch({ type: 'add', partNo })}>{partNo} 담기</button>
+      ))}
+      <ul>
+        {items.map(item => (
+          <li key={item.partNo}>
+            {item.partNo} {item.qty}개{' '}
+            <button aria-label={`${item.partNo} 빼기`} onClick={() => dispatch({ type: 'remove', partNo: item.partNo })}>×</button>
+          </li>
+        ))}
+      </ul>
+      {items.length === 0
+        ? <p>담은 부품이 없습니다.</p>
+        : <button onClick={() => dispatch({ type: 'clear' })}>비우기</button>}
+    </>
+  );
+}

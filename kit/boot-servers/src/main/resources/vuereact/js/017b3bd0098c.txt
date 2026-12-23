@@ -1,0 +1,53 @@
+--- Vue OrderQty.vue
+<script setup>
+import { useOrderQty } from './useOrderQty';
+
+const { qty, change } = useOrderQty(30);
+</script>
+
+<template>
+  <p>재고 30개 중 {{ qty }}개 발주</p>
+  <button @click="change(-20)">-20</button>
+  <button @click="change(20)">+20</button>
+</template>
+
+--- Vue useOrderQty.js
+import { readonly, ref } from 'vue';
+
+export function useOrderQty(stock) {
+  const qty = ref(0);
+
+  function change(amount) {
+    qty.value = Math.min(stock, Math.max(0, qty.value + amount));
+  }
+
+  return { qty: readonly(qty), change };
+}
+
+--- React OrderQty.jsx
+import { useOrderQty } from './useOrderQty';
+
+export default function OrderQty() {
+  const { qty, change } = useOrderQty(30);
+
+  return (
+    <>
+      <p>재고 30개 중 {qty}개 발주</p>
+      <button onClick={() => change(-20)}>-20</button>
+      <button onClick={() => change(20)}>+20</button>
+    </>
+  );
+}
+
+--- React useOrderQty.js
+import { useState } from 'react';
+
+export function useOrderQty(stock) {
+  const [qty, setQty] = useState(0);
+
+  function change(amount) {
+    setQty(q => Math.min(stock, Math.max(0, q + amount)));
+  }
+
+  return { qty, change };
+}

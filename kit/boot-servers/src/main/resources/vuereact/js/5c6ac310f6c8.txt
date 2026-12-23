@@ -1,0 +1,37 @@
+--- Vue TitleCount.vue
+<script setup>
+import { ref, watchEffect } from 'vue';
+
+const waiting = ref(3);
+const userName = ref('김민수');
+
+watchEffect(() => {
+  document.title = waiting.value > 0 ? `(${waiting.value}) ${userName.value} 결재함` : `${userName.value} 결재함`;
+});
+</script>
+
+<template>
+  <p>{{ userName }} 님의 결재 대기 {{ waiting }}건</p>
+  <button :disabled="waiting === 0" @click="waiting -= 1">1건 승인</button>
+  <button @click="userName = '이서연'">대결자로 전환</button>
+</template>
+
+--- React TitleCount.jsx
+import { useEffect, useState } from 'react';
+
+export default function TitleCount() {
+  const [waiting, setWaiting] = useState(3);
+  const [userName, setUserName] = useState('김민수');
+
+  useEffect(() => {
+    document.title = waiting > 0 ? `(${waiting}) ${userName} 결재함` : `${userName} 결재함`;
+  }, [waiting, userName]);
+
+  return (
+    <>
+      <p>{userName} 님의 결재 대기 {waiting}건</p>
+      <button disabled={waiting === 0} onClick={() => setWaiting(waiting - 1)}>1건 승인</button>
+      <button onClick={() => setUserName('이서연')}>대결자로 전환</button>
+    </>
+  );
+}

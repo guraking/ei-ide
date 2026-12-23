@@ -1,0 +1,31 @@
+--- Vue IssueOwner.vue
+<script setup>
+import { ref } from 'vue';
+
+const issue = ref({ issueNo: 'IS-2026-0142', owner: null });
+</script>
+
+<template>
+  <p>이슈 {{ issue.issueNo }}</p>
+  <p>담당자 {{ issue.owner?.userName ?? '미지정' }}</p>
+  <p>부서 {{ issue.owner?.deptName ?? '-' }}</p>
+  <button @click="issue.owner = { userName: '김민수', deptName: '품질보증팀' }">담당자 지정</button>
+  <button @click="issue.owner = null">지정 해제</button>
+</template>
+
+--- React IssueOwner.jsx
+import { useState } from 'react';
+
+export default function IssueOwner() {
+  const [issue, setIssue] = useState({ issueNo: 'IS-2026-0142', owner: null });
+
+  return (
+    <>
+      <p>이슈 {issue.issueNo}</p>
+      <p>담당자 {issue.owner?.userName ?? '미지정'}</p>
+      <p>부서 {issue.owner?.deptName ?? '-'}</p>
+      <button onClick={() => setIssue({ ...issue, owner: { userName: '김민수', deptName: '품질보증팀' } })}>담당자 지정</button>
+      <button onClick={() => setIssue({ ...issue, owner: null })}>지정 해제</button>
+    </>
+  );
+}

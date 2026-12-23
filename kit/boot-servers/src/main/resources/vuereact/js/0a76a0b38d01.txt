@@ -1,0 +1,55 @@
+--- Vue PartForm.vue
+<script setup>
+import { ref } from 'vue';
+import TextField from './TextField.vue';
+
+const partNo = ref('');
+const remark = ref('');
+</script>
+
+<template>
+  <TextField v-model.upper="partNo" label="품번" />
+  <TextField v-model="remark" label="비고" />
+  <p>품번 {{ partNo || '없음' }} / 비고 {{ remark || '없음' }}</p>
+</template>
+
+--- Vue TextField.vue
+<script setup>
+defineProps({
+  label: { type: String, required: true },
+});
+const [text, modifiers] = defineModel({
+  type: String, required: true,
+  set: (value) => modifiers.upper ? value.toUpperCase() : value,
+});
+</script>
+
+<template>
+  <div><label>{{ label }} <input v-model="text"></label></div>
+</template>
+
+--- React PartForm.jsx
+import { useState } from 'react';
+import TextField from './TextField';
+
+export default function PartForm() {
+  const [partNo, setPartNo] = useState('');
+  const [remark, setRemark] = useState('');
+
+  return (
+    <>
+      <TextField value={partNo} onChange={setPartNo} label="품번" upper />
+      <TextField value={remark} onChange={setRemark} label="비고" />
+      <p>품번 {partNo || '없음'} / 비고 {remark || '없음'}</p>
+    </>
+  );
+}
+
+--- React TextField.jsx
+export default function TextField({ label, value, onChange, upper }) {
+  return (
+    <div>
+      <label>{label} <input value={value} onChange={e => onChange(upper ? e.target.value.toUpperCase() : e.target.value)} /></label>
+    </div>
+  );
+}

@@ -1,0 +1,120 @@
+--- Vue PartCopy.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+
+const SHOW_TIME = 1500;
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 500 },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', qty: 300 },
+];
+const message = ref('');
+let timer;
+
+async function writeText(text) {
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  const done = document.execCommand('copy');
+  area.remove();
+  if (!done) throw new Error('복사할 수 없음');
+}
+async function copy(text, name) {
+  try {
+    await writeText(text);
+    message.value = `${name} 복사됨`;
+  } catch {
+    message.value = '복사하지 못했습니다.';
+  }
+  clearTimeout(timer);
+  timer = window.setTimeout(() => { message.value = ''; }, SHOW_TIME);
+}
+const copyAll = () => copy(
+  [['품번', '품명', '수량'], ...parts.map(p => [p.partNo, p.partName, p.qty])].map(r => r.join('\t')).join('\n'),
+  `${parts.length}건`,
+);
+onUnmounted(() => clearTimeout(timer));
+</script>
+
+<template>
+  <button @click="copyAll">엑셀용으로 전체 복사</button>
+  <span role="status" class="message">{{ message }}</span>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>복사</th></tr></thead>
+    <tbody>
+      <tr v-for="p in parts" :key="p.partNo">
+        <td>{{ p.partNo }}</td><td>{{ p.partName }}</td><td>{{ p.qty }}</td>
+        <td><button :aria-label="`${p.partNo} 복사`" @click="copy(p.partNo, p.partNo)">복사</button></td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartCopy.jsx
+import { useEffect, useRef, useState } from 'react';
+
+const SHOW_TIME = 1500;
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 1200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 500 },
+  { partNo: '86590-N9000', partName: '범퍼 가니시', qty: 300 },
+];
+
+async function writeText(text) {
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  const done = document.execCommand('copy');
+  area.remove();
+  if (!done) throw new Error('복사할 수 없음');
+}
+
+export default function PartCopy() {
+  const [message, setMessage] = useState('');
+  const timer = useRef(0);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function copy(text, name) {
+    try {
+      await writeText(text);
+      setMessage(`${name} 복사됨`);
+    } catch {
+      setMessage('복사하지 못했습니다.');
+    }
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setMessage(''), SHOW_TIME);
+  }
+  const copyAll = () => copy(
+    [['품번', '품명', '수량'], ...parts.map(p => [p.partNo, p.partName, p.qty])].map(r => r.join('\t')).join('\n'),
+    `${parts.length}건`,
+  );
+
+  return (
+    <>
+      <button onClick={copyAll}>엑셀용으로 전체 복사</button>
+      <span role="status" className="message">{message}</span>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th><th>복사</th></tr></thead>
+        <tbody>
+          {parts.map(p => (
+            <tr key={p.partNo}>
+              <td>{p.partNo}</td><td>{p.partName}</td><td>{p.qty}</td>
+              <td><button aria-label={`${p.partNo} 복사`} onClick={() => copy(p.partNo, p.partNo)}>복사</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

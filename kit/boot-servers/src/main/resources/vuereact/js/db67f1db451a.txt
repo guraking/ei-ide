@@ -1,0 +1,59 @@
+--- Vue PartPage.vue
+<script setup>
+import { ref } from 'vue';
+import PartPicker from './PartPicker.vue';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+];
+const picked = ref(null);
+</script>
+
+<template>
+  <PartPicker :rows="rows" @select="picked = $event" />
+  <p>선택한 부품: {{ picked?.partName ?? '없음' }}</p>
+</template>
+
+--- Vue PartPicker.vue
+<script setup>
+defineProps({
+  rows: { type: Array, required: true },
+});
+const emit = defineEmits(['select']);
+</script>
+
+<template>
+  <ul>
+    <li v-for="row in rows" :key="row.partNo"><button @click="emit('select', row)">{{ row.partNo }}</button></li>
+  </ul>
+</template>
+
+--- React PartPage.jsx
+import { useState } from 'react';
+import PartPicker from './PartPicker';
+
+const rows = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷' },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버' },
+];
+
+export default function PartPage() {
+  const [picked, setPicked] = useState(null);
+
+  return (
+    <>
+      <PartPicker rows={rows} onSelect={setPicked} />
+      <p>선택한 부품: {picked?.partName ?? '없음'}</p>
+    </>
+  );
+}
+
+--- React PartPicker.jsx
+export default function PartPicker({ rows, onSelect }) {
+  return (
+    <ul>
+      {rows.map(row => <li key={row.partNo}><button onClick={() => onSelect(row)}>{row.partNo}</button></li>)}
+    </ul>
+  );
+}

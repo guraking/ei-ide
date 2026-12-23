@@ -1,0 +1,126 @@
+--- Vue PartVersion.vue
+<script setup>
+import { ref } from 'vue';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+const { partNo = '52910-P2000' } = defineProps({
+  partNo: String,
+});
+const url = `/part/${encodeURIComponent(partNo)}`;
+
+const form = ref(null);
+const latest = ref(null);
+const saving = ref(false);
+const message = ref('');
+
+async function load() {
+  try {
+    form.value = (await api.get(url)).data;
+  } catch {
+    message.value = '조회에 실패했습니다.';
+  }
+}
+async function save(part) {
+  saving.value = true;
+  message.value = '';
+  try {
+    form.value = (await api.put(url, part)).data;
+    latest.value = null;
+    message.value = '저장했습니다.';
+  } catch (e) {
+    if (isAxiosError(e) && e.response?.status === 409) latest.value = e.response.data;
+    else message.value = '저장에 실패했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+function applyLatest() {
+  form.value = latest.value;
+  latest.value = null;
+}
+load();
+</script>
+
+<template>
+  <form v-if="form" @submit.prevent="save(form)">
+    <h3>{{ form.partNo }}</h3>
+    <label>품명 <input v-model="form.partName" :readonly="saving" required /></label>
+    <label>단가 <input v-model.number="form.unitPrice" type="number" min="0" :readonly="saving" required /></label>
+    <button :disabled="saving || !!latest">저장</button>
+  </form>
+  <div v-if="form && latest" class="conflict" role="alert">
+    <p>{{ latest.updatedBy }} 님이 먼저 저장했습니다.</p>
+    <p>지금 저장된 값: {{ latest.partName }} · {{ latest.unitPrice.toLocaleString('ko-KR') }}원</p>
+    <button :disabled="saving" @click="applyLatest">저장된 값 불러오기</button>
+    <button :disabled="saving" @click="save({ ...form, version: latest.version })">내 값으로 덮어쓰기</button>
+  </div>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartVersion.jsx
+import { useEffect, useState } from 'react';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+export default function PartVersion({ partNo = '52910-P2000' }) {
+  const url = `/part/${encodeURIComponent(partNo)}`;
+  const [form, setForm] = useState(null);
+  const [latest, setLatest] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    api.get(url)
+      .then(res => { if (alive) setForm(res.data); })
+      .catch(() => { if (alive) setMessage('조회에 실패했습니다.'); });
+    return () => { alive = false; };
+  }, [url]);
+
+  async function save(part) {
+    setSaving(true);
+    setMessage('');
+    try {
+      setForm((await api.put(url, part)).data);
+      setLatest(null);
+      setMessage('저장했습니다.');
+    } catch (e) {
+      if (isAxiosError(e) && e.response?.status === 409) setLatest(e.response.data);
+      else setMessage('저장에 실패했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+  function applyLatest() {
+    setForm(latest);
+    setLatest(null);
+  }
+
+  return (
+    <>
+      {form && (
+        <form onSubmit={e => { e.preventDefault(); save(form); }}>
+          <h3>{form.partNo}</h3>
+          <label>
+            품명 <input value={form.partName} readOnly={saving} required onChange={e => setForm({ ...form, partName: e.target.value })} />
+          </label>
+          <label>
+            단가 <input type="number" min="0" value={form.unitPrice} readOnly={saving} required
+              onChange={e => setForm({ ...form, unitPrice: e.target.value === '' ? '' : Number(e.target.value) })} />
+          </label>
+          <button disabled={saving || !!latest}>저장</button>
+        </form>
+      )}
+      {form && latest && (
+        <div className="conflict" role="alert">
+          <p>{latest.updatedBy} 님이 먼저 저장했습니다.</p>
+          <p>지금 저장된 값: {latest.partName} · {latest.unitPrice.toLocaleString('ko-KR')}원</p>
+          <button disabled={saving} onClick={applyLatest}>저장된 값 불러오기</button>
+          <button disabled={saving} onClick={() => save({ ...form, version: latest.version })}>내 값으로 덮어쓰기</button>
+        </div>
+      )}
+      <p role="status">{message}</p>
+    </>
+  );
+}

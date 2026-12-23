@@ -1,0 +1,87 @@
+--- Vue SplitView.vue
+<script setup>
+import { ref, useTemplateRef, watch } from 'vue';
+
+const KEY = 'split-ratio';
+const [MIN, MAX, DEFAULT, STEP] = [20, 80, 40, 5];
+const clamp = (v) => Math.min(MAX, Math.max(MIN, Math.round(v)));
+
+const box = useTemplateRef('box');
+const ratio = ref(clamp(Number(localStorage.getItem(KEY)) || DEFAULT));
+watch(ratio, v => localStorage.setItem(KEY, String(v)));
+
+function start(e) {
+  e.currentTarget.setPointerCapture(e.pointerId);
+}
+function drag(e) {
+  if (!box.value || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+  const { left, width } = box.value.getBoundingClientRect();
+  ratio.value = clamp((e.clientX - left) / width * 100);
+}
+</script>
+
+<template>
+  <div ref="box" class="split" :style="{ gridTemplateColumns: `${ratio}fr 6px ${100 - ratio}fr` }">
+    <div class="pane">
+      <b>부품 목록</b>
+      <ul><li>52910-P2000</li><li>86511-N9000</li><li>86590-N9000</li></ul>
+    </div>
+    <div
+      class="bar" role="separator" tabindex="0" aria-label="폭 조절" aria-orientation="vertical"
+      :aria-valuenow="ratio" :aria-valuemin="MIN" :aria-valuemax="MAX"
+      @pointerdown="start" @pointermove="drag" @dblclick="ratio = DEFAULT"
+      @keydown.left="ratio = clamp(ratio - STEP)" @keydown.right="ratio = clamp(ratio + STEP)"
+    ></div>
+    <div class="pane">
+      <b>상세</b>
+      <p>프런트 범퍼 브래킷 · 가온정밀 · 4,180원</p>
+    </div>
+  </div>
+  <p>왼쪽 {{ ratio }}%</p>
+</template>
+
+--- React SplitView.jsx
+import { useEffect, useRef, useState } from 'react';
+
+const KEY = 'split-ratio';
+const [MIN, MAX, DEFAULT, STEP] = [20, 80, 40, 5];
+const clamp = (v) => Math.min(MAX, Math.max(MIN, Math.round(v)));
+
+export default function SplitView() {
+  const box = useRef(null);
+  const [ratio, setRatio] = useState(() => clamp(Number(localStorage.getItem(KEY)) || DEFAULT));
+
+  useEffect(() => localStorage.setItem(KEY, String(ratio)), [ratio]);
+
+  function drag(e) {
+    if (!box.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const { left, width } = box.current.getBoundingClientRect();
+    setRatio(clamp((e.clientX - left) / width * 100));
+  }
+  function keydown(e) {
+    if (e.key === 'ArrowLeft') setRatio(clamp(ratio - STEP));
+    if (e.key === 'ArrowRight') setRatio(clamp(ratio + STEP));
+  }
+
+  return (
+    <>
+      <div ref={box} className="split" style={{ gridTemplateColumns: `${ratio}fr 6px ${100 - ratio}fr` }}>
+        <div className="pane">
+          <b>부품 목록</b>
+          <ul><li>52910-P2000</li><li>86511-N9000</li><li>86590-N9000</li></ul>
+        </div>
+        <div
+          className="bar" role="separator" tabIndex={0} aria-label="폭 조절" aria-orientation="vertical"
+          aria-valuenow={ratio} aria-valuemin={MIN} aria-valuemax={MAX}
+          onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={drag}
+          onDoubleClick={() => setRatio(DEFAULT)} onKeyDown={keydown}
+        />
+        <div className="pane">
+          <b>상세</b>
+          <p>프런트 범퍼 브래킷 · 가온정밀 · 4,180원</p>
+        </div>
+      </div>
+      <p>왼쪽 {ratio}%</p>
+    </>
+  );
+}

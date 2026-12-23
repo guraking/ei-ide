@@ -1,0 +1,141 @@
+--- Vue BomTree.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const children = ref({});
+const opened = ref(new Set());
+const loading = ref(new Set());
+const error = ref('');
+
+async function load(path, partNo) {
+  if (children.value[path]) return;
+  loading.value.add(path);
+  error.value = '';
+  try {
+    children.value[path] = (await api.get('/bom/children', { params: { partNo } })).data;
+  } catch {
+    opened.value.delete(path);
+    error.value = `${partNo} 하위 부품을 조회하지 못했습니다.`.trim();
+  } finally {
+    loading.value.delete(path);
+  }
+}
+function toggle(row) {
+  if (loading.value.has(row.path) || opened.value.delete(row.path)) return;
+  opened.value.add(row.path);
+  load(row.path, row.partNo);
+}
+function flatten(path, depth) {
+  return (children.value[path] ?? []).flatMap(b => {
+    const row = { ...b, path: `${path}/${b.partNo}`, depth };
+    return [row, ...(opened.value.has(row.path) ? flatten(row.path, depth + 1) : [])];
+  });
+}
+const rows = computed(() => flatten('', 0));
+
+onMounted(() => load('', ''));
+</script>
+
+<template>
+  <p v-if="error" class="error" role="alert">
+    {{ error }} <button v-if="!children['']" @click="load('', '')">다시 시도</button>
+  </p>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.path">
+        <td :style="{ paddingLeft: `${8 + r.depth * 20}px` }">
+          <button v-if="r.hasChild" class="icon" :aria-label="`${r.partNo} 하위 부품`" :aria-expanded="opened.has(r.path)" @click="toggle(r)">
+            {{ loading.has(r.path) ? '…' : opened.has(r.path) ? '▾' : '▸' }}
+          </button>
+          <span v-else class="icon"></span>
+          <span class="no">{{ r.partNo }}</span>
+        </td>
+        <td>{{ r.partName }}</td>
+        <td>{{ r.qty }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React BomTree.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const fetchChildren = async (partNo) => (await api.get('/bom/children', { params: { partNo } })).data;
+const without = (set, path) => new Set([...set].filter(p => p !== path));
+
+export default function BomTree() {
+  const [children, setChildren] = useState({});
+  const [opened, setOpened] = useState(() => new Set());
+  const [loading, setLoading] = useState(() => new Set());
+  const [error, setError] = useState('');
+  const [tryNo, setTryNo] = useState(0);
+
+  useEffect(() => {
+    let ignore = false;
+    fetchChildren('')
+      .then(list => { if (!ignore) setChildren(prev => ({ ...prev, '': list })); })
+      .catch(() => { if (!ignore) setError('하위 부품을 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, [tryNo]);
+
+  function retry() {
+    setError('');
+    setTryNo(tryNo + 1);
+  }
+
+  async function toggle({ path, partNo }) {
+    if (loading.has(path)) return;
+    if (opened.has(path)) {
+      setOpened(prev => without(prev, path));
+      return;
+    }
+    setOpened(prev => new Set(prev).add(path));
+    if (children[path]) return;
+    setLoading(prev => new Set(prev).add(path));
+    setError('');
+    try {
+      const list = await fetchChildren(partNo);
+      setChildren(prev => ({ ...prev, [path]: list }));
+    } catch {
+      setOpened(prev => without(prev, path));
+      setError(`${partNo} 하위 부품을 조회하지 못했습니다.`);
+    } finally {
+      setLoading(prev => without(prev, path));
+    }
+  }
+
+  function flatten(path, depth) {
+    return (children[path] ?? []).flatMap(b => {
+      const row = { ...b, path: `${path}/${b.partNo}`, depth };
+      return [row, ...(opened.has(row.path) ? flatten(row.path, depth + 1) : [])];
+    });
+  }
+
+  return (
+    <>
+      {error && <p className="error" role="alert">{error} {!children[''] && <button onClick={retry}>다시 시도</button>}</p>}
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+        <tbody>
+          {flatten('', 0).map(r => (
+            <tr key={r.path}>
+              <td style={{ paddingLeft: `${8 + r.depth * 20}px` }}>
+                {r.hasChild ? (
+                  <button className="icon" aria-label={`${r.partNo} 하위 부품`} aria-expanded={opened.has(r.path)} onClick={() => toggle(r)}>
+                    {loading.has(r.path) ? '…' : opened.has(r.path) ? '▾' : '▸'}
+                  </button>
+                ) : <span className="icon" />}
+                <span className="no">{r.partNo}</span>
+              </td>
+              <td>{r.partName}</td>
+              <td>{r.qty}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

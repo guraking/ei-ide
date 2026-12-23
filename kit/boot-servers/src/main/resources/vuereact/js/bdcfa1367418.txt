@@ -1,0 +1,134 @@
+--- Vue PartEdit.vue
+<script setup>
+import { computed, ref } from 'vue';
+import { useLeaveGuard } from './useLeaveGuard';
+
+const saved = ref('프런트 범퍼 브래킷');
+const partName = ref(saved.value);
+const dirty = computed(() => partName.value !== saved.value);
+useLeaveGuard(dirty);
+</script>
+
+<template>
+  <h2>부품 수정</h2>
+  <label>품명 <input v-model="partName"></label>
+  <button :disabled="!dirty" @click="saved = partName">저장</button>
+  <p>{{ dirty ? '저장하지 않은 변경이 있습니다.' : '변경이 없습니다.' }}</p>
+  <RouterLink to="/part">목록</RouterLink>
+</template>
+
+--- Vue useLeaveGuard.js
+import { onBeforeUnmount, onMounted } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
+
+export function useLeaveGuard(dirty) {
+  const ask = (to, from) =>
+    !dirty.value || to.path === from.path || window.confirm('저장하지 않은 내용이 있습니다. 나갈까요?');
+  onBeforeRouteLeave(ask);
+  // /part/1 → /part/2 처럼 파라미터만 바뀌면 화면을 떠난 것이 아니라 leave 가 안 불린다
+  onBeforeRouteUpdate(ask);
+
+  const onUnload = (e) => {
+    if (dirty.value) e.preventDefault();
+  };
+  onMounted(() => window.addEventListener('beforeunload', onUnload));
+  onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload));
+}
+
+--- Vue PartList.vue
+<template>
+  <h2>부품 목록</h2>
+  <RouterLink to="/part/edit">수정</RouterLink>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartEdit from './PartEdit.vue';
+import PartList from './PartList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/part', component: PartList },
+    { path: '/part/edit', component: PartEdit },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React PartEdit.jsx
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useLeaveGuard } from './useLeaveGuard';
+
+export default function PartEdit() {
+  const [saved, setSaved] = useState('프런트 범퍼 브래킷');
+  const [partName, setPartName] = useState(saved);
+  const dirty = partName !== saved;
+  useLeaveGuard(dirty);
+
+  return (
+    <>
+      <h2>부품 수정</h2>
+      <label>품명 <input value={partName} onChange={e => setPartName(e.target.value)} /></label>
+      <button disabled={!dirty} onClick={() => setSaved(partName)}>저장</button>
+      <p>{dirty ? '저장하지 않은 변경이 있습니다.' : '변경이 없습니다.'}</p>
+      <Link to="/part">목록</Link>
+    </>
+  );
+}
+
+--- React useLeaveGuard.js
+import { useEffect } from 'react';
+import { useBlocker } from 'react-router-dom';
+
+export function useLeaveGuard(dirty) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    if (window.confirm('저장하지 않은 내용이 있습니다. 나갈까요?')) blocker.proceed();
+    else blocker.reset();
+  }, [blocker]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onUnload = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [dirty]);
+}
+
+--- React PartList.jsx
+import { Link } from 'react-router-dom';
+
+export default function PartList() {
+  return (
+    <>
+      <h2>부품 목록</h2>
+      <Link to="/part/edit">수정</Link>
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import PartEdit from './PartEdit';
+import PartList from './PartList';
+
+export default createBrowserRouter([
+  { path: '/part', element: <PartList /> },
+  { path: '/part/edit', element: <PartEdit /> },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

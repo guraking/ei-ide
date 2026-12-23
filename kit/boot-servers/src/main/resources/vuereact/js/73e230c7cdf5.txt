@@ -1,0 +1,137 @@
+--- Vue IssueOwner.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const owner = ref(null);
+const error = ref('');
+
+function onMessage(e) {
+  if (e.origin !== location.origin || e.data?.type !== 'user-picked' || !e.data.user) return;
+  owner.value = e.data.user;
+}
+onMounted(() => addEventListener('message', onMessage));
+onUnmounted(() => removeEventListener('message', onMessage));
+
+function openPopup() {
+  const popup = window.open('/popup/user', 'user-popup', 'width=420,height=360');
+  error.value = popup ? '' : '팝업이 차단되었습니다. 이 사이트의 팝업을 허용하세요.';
+  popup?.focus();
+}
+</script>
+
+<template>
+  <div>
+    <button @click="openPopup">담당자 찾기</button>
+    <p>담당자: {{ owner ? `${owner.userName} (${owner.empNo})` : '없음' }}</p>
+    <p role="alert">{{ error }}</p>
+  </div>
+</template>
+
+--- Vue UserPopup.vue
+<script setup>
+import { ref } from 'vue';
+
+const USERS = [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '이서연' }];
+const error = ref('');
+
+function pick(user) {
+  if (!window.opener) {
+    error.value = '부모 창이 닫혔습니다. 화면을 다시 여세요.';
+    return;
+  }
+  window.opener.postMessage({ type: 'user-picked', user: { ...user } }, location.origin);
+  window.close();
+}
+</script>
+
+<template>
+  <div>
+    <h3>담당자 찾기</h3>
+    <button v-for="u in USERS" :key="u.empNo" @click="pick(u)">{{ u.userName }}</button>
+    <p role="alert">{{ error }}</p>
+  </div>
+</template>
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { createRouter, createWebHistory, RouterView } from 'vue-router';
+import IssueOwner from './IssueOwner.vue';
+import UserPopup from './UserPopup.vue';
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [{ path: '/', component: IssueOwner }, { path: '/popup/user', component: UserPopup }],
+});
+createApp(RouterView).use(router).mount('#app');
+
+--- React IssueOwner.jsx
+import { useEffect, useState } from 'react';
+
+export default function IssueOwner() {
+  const [owner, setOwner] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    function onMessage(e) {
+      if (e.origin !== location.origin || e.data?.type !== 'user-picked' || !e.data.user) return;
+      setOwner(e.data.user);
+    }
+    addEventListener('message', onMessage);
+    return () => removeEventListener('message', onMessage);
+  }, []);
+
+  function openPopup() {
+    const popup = window.open('/popup/user', 'user-popup', 'width=420,height=360');
+    setError(popup ? '' : '팝업이 차단되었습니다. 이 사이트의 팝업을 허용하세요.');
+    popup?.focus();
+  }
+
+  return (
+    <div>
+      <button onClick={openPopup}>담당자 찾기</button>
+      <p>담당자: {owner ? `${owner.userName} (${owner.empNo})` : '없음'}</p>
+      <p role="alert">{error}</p>
+    </div>
+  );
+}
+
+--- React UserPopup.jsx
+import { useState } from 'react';
+
+const USERS = [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '이서연' }];
+
+export default function UserPopup() {
+  const [error, setError] = useState('');
+
+  function pick(user) {
+    if (!window.opener) {
+      setError('부모 창이 닫혔습니다. 화면을 다시 여세요.');
+      return;
+    }
+    window.opener.postMessage({ type: 'user-picked', user }, location.origin);
+    window.close();
+  }
+
+  return (
+    <div>
+      <h3>담당자 찾기</h3>
+      {USERS.map(u => <button key={u.empNo} onClick={() => pick(u)}>{u.userName}</button>)}
+      <p role="alert">{error}</p>
+    </div>
+  );
+}
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import IssueOwner from './IssueOwner';
+import UserPopup from './UserPopup';
+
+createRoot(document.getElementById('app')).render(
+  <BrowserRouter>
+    <Routes>
+      <Route path="/" element={<IssueOwner />} />
+      <Route path="/popup/user" element={<UserPopup />} />
+    </Routes>
+  </BrowserRouter>,
+);

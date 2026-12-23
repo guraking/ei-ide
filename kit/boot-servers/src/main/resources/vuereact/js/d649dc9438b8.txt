@@ -1,0 +1,48 @@
+--- Vue CheckedParts.vue
+<script setup>
+import { ref } from 'vue';
+
+const partNos = ['52910-P2000', '86511-N9000', '64900-N9000'];
+const checked = ref(new Set());
+
+function toggle(partNo) {
+  if (!checked.value.delete(partNo)) checked.value.add(partNo);
+}
+</script>
+
+<template>
+  <p v-for="partNo in partNos" :key="partNo">
+    <label><input type="checkbox" :checked="checked.has(partNo)" @change="toggle(partNo)"> {{ partNo }}</label>
+  </p>
+  <p>선택 {{ checked.size }}건: {{ [...checked].join(', ') || '없음' }}</p>
+  <button :disabled="checked.size === 0" @click="checked.clear()">선택 해제</button>
+</template>
+
+--- React CheckedParts.jsx
+import { useState } from 'react';
+
+const partNos = ['52910-P2000', '86511-N9000', '64900-N9000'];
+
+export default function CheckedParts() {
+  const [checked, setChecked] = useState(new Set());
+
+  function toggle(partNo) {
+    setChecked(prev => {
+      const next = new Set(prev);
+      if (!next.delete(partNo)) next.add(partNo);
+      return next;
+    });
+  }
+
+  return (
+    <>
+      {partNos.map(partNo => (
+        <p key={partNo}>
+          <label><input type="checkbox" checked={checked.has(partNo)} onChange={() => toggle(partNo)} /> {partNo}</label>
+        </p>
+      ))}
+      <p>선택 {checked.size}건: {[...checked].join(', ') || '없음'}</p>
+      <button disabled={checked.size === 0} onClick={() => setChecked(new Set())}>선택 해제</button>
+    </>
+  );
+}

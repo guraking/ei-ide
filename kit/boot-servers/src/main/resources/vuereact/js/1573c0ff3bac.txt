@@ -1,0 +1,158 @@
+--- Vue PartSuggest.vue
+<script setup>
+import { onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const MIN_LENGTH = 2;
+const text = ref('');
+const query = ref('');
+const items = ref(null);
+const active = ref(-1);
+const picked = ref(null);
+
+watch(query, q => {
+  if (q.length < MIN_LENGTH) return;
+  const controller = new AbortController();
+  const timer = setTimeout(async () => {
+    try {
+      items.value = (await api.get('/part/suggest', { params: { q }, signal: controller.signal })).data;
+      active.value = -1;
+    } catch {
+      if (!controller.signal.aborted) items.value = [];
+    }
+  }, 300);
+  onWatcherCleanup(() => { clearTimeout(timer); controller.abort(); });
+});
+
+function close() {
+  query.value = '';
+  items.value = null;
+}
+
+function change(e) {
+  text.value = e.target.value;
+  picked.value = null;
+  const q = text.value.trim();
+  if (q === query.value) return;
+  items.value = null;
+  query.value = q;
+}
+
+function pick(part) {
+  picked.value = part;
+  text.value = part.partNo;
+  close();
+}
+
+function onKeydown(e) {
+  if (e.isComposing) return;
+  if (e.key === 'Escape') close();
+  const list = items.value;
+  if (!list?.length) return;
+  if (e.key === 'ArrowDown') active.value = (active.value + 1) % list.length;
+  else if (e.key === 'ArrowUp') active.value = active.value <= 0 ? list.length - 1 : active.value - 1;
+  else if (e.key === 'Enter' && active.value >= 0) pick(list[active.value]);
+  else return;
+  e.preventDefault();
+}
+</script>
+
+<template>
+  <label for="part">품번</label>
+  <div class="suggest">
+    <input
+      id="part" :value="text" placeholder="품번 · 품명 두 글자 이상" autocomplete="off" role="combobox"
+      aria-controls="part-list" :aria-expanded="items !== null" :aria-activedescendant="items && active >= 0 ? `part-${active}` : undefined"
+      @input="change" @keydown="onKeydown" @blur="close"
+    />
+    <ul v-if="items" id="part-list" role="listbox">
+      <li
+        v-for="(p, i) in items" :id="`part-${i}`" :key="p.partNo" role="option" :aria-selected="i === active"
+        @mousedown.prevent @click="pick(p)"
+      >{{ p.partNo }} {{ p.partName }}</li>
+      <li v-if="!items.length">조회된 부품이 없습니다.</li>
+    </ul>
+  </div>
+  <p>고른 부품: {{ picked?.partName ?? '없음' }}</p>
+</template>
+
+--- React PartSuggest.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const MIN_LENGTH = 2;
+
+export default function PartSuggest() {
+  const [text, setText] = useState('');
+  const [query, setQuery] = useState('');
+  const [items, setItems] = useState(null);
+  const [active, setActive] = useState(-1);
+  const [picked, setPicked] = useState(null);
+
+  useEffect(() => {
+    if (query.length < MIN_LENGTH) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.get('/part/suggest', { params: { q: query }, signal: controller.signal });
+        setItems(data);
+        setActive(-1);
+      } catch {
+        if (!controller.signal.aborted) setItems([]);
+      }
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query]);
+
+  function close() {
+    setQuery('');
+    setItems(null);
+  }
+
+  function change(value) {
+    setText(value);
+    setPicked(null);
+    const q = value.trim();
+    if (q === query) return;
+    setItems(null);
+    setQuery(q);
+  }
+
+  function pick(part) {
+    setPicked(part);
+    setText(part.partNo);
+    close();
+  }
+
+  function onKeyDown(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Escape') close();
+    if (!items?.length) return;
+    if (e.key === 'ArrowDown') setActive((active + 1) % items.length);
+    else if (e.key === 'ArrowUp') setActive(active <= 0 ? items.length - 1 : active - 1);
+    else if (e.key === 'Enter' && active >= 0) pick(items[active]);
+    else return;
+    e.preventDefault();
+  }
+
+  return (
+    <>
+      <label htmlFor="part">품번</label>
+      <div className="suggest">
+        <input id="part" value={text} placeholder="품번 · 품명 두 글자 이상" autoComplete="off" role="combobox"
+          aria-controls="part-list" aria-expanded={items !== null} aria-activedescendant={items && active >= 0 ? `part-${active}` : undefined}
+          onChange={e => change(e.target.value)} onKeyDown={onKeyDown} onBlur={close} />
+        {items && (
+          <ul id="part-list" role="listbox">
+            {items.map((p, i) => (
+              <li key={p.partNo} id={`part-${i}`} role="option" aria-selected={i === active}
+                onMouseDown={e => e.preventDefault()} onClick={() => pick(p)}>{p.partNo} {p.partName}</li>
+            ))}
+            {!items.length && <li>조회된 부품이 없습니다.</li>}
+          </ul>
+        )}
+      </div>
+      <p>고른 부품: {picked?.partName ?? '없음'}</p>
+    </>
+  );
+}

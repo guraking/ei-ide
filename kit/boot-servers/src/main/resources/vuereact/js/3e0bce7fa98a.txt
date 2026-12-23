@@ -1,0 +1,125 @@
+--- Vue ApprovalLine.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const users = ref([]);
+const line = ref([]);
+const empNo = ref('');
+const saving = ref(false);
+const message = ref('');
+const rest = computed(() => users.value.filter(u => !line.value.some(a => a.empNo === u.empNo)));
+
+function add() {
+  const user = rest.value.find(u => u.empNo === empNo.value);
+  if (user) line.value.push(user);
+  empNo.value = '';
+}
+const remove = (i) => line.value.splice(i, 1);
+const move = (i, by) => line.value.splice(i + by, 0, ...line.value.splice(i, 1));
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.put('/approval/A-1024/line', line.value.map((u, i) => ({ seq: i + 1, empNo: u.empNo })));
+    message.value = '결재선을 저장했습니다.';
+  } catch {
+    message.value = '결재선을 저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+
+onMounted(async () => {
+  try {
+    users.value = (await api.get('/user/approvers')).data;
+  } catch {
+    message.value = '결재자를 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <select v-model="empNo" aria-label="결재자">
+    <option value="">결재자 선택</option>
+    <option v-for="u in rest" :key="u.empNo" :value="u.empNo">{{ u.userName }} ({{ u.deptName }})</option>
+  </select>
+  <button :disabled="!empNo" @click="add">추가</button>
+  <ol>
+    <li v-for="(a, i) in line" :key="a.empNo">
+      <span class="name">{{ a.userName }} ({{ a.deptName }})</span>
+      <button :aria-label="`${a.userName} 위로`" :disabled="i === 0" @click="move(i, -1)">▲</button>
+      <button :aria-label="`${a.userName} 아래로`" :disabled="i === line.length - 1" @click="move(i, 1)">▼</button>
+      <button :aria-label="`${a.userName} 빼기`" @click="remove(i)">빼기</button>
+    </li>
+  </ol>
+  <p v-if="!line.length">결재자를 한 명 이상 추가하세요.</p>
+  <button :disabled="!line.length || saving" @click="save">결재선 저장</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React ApprovalLine.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function ApprovalLine() {
+  const [users, setUsers] = useState([]);
+  const [line, setLine] = useState([]);
+  const [empNo, setEmpNo] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const rest = users.filter(u => !line.some(a => a.empNo === u.empNo));
+
+  useEffect(() => {
+    let ignore = false;
+    api.get('/user/approvers')
+      .then(res => { if (!ignore) setUsers(res.data); })
+      .catch(() => { if (!ignore) setMessage('결재자를 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, []);
+
+  function add() {
+    const user = rest.find(u => u.empNo === empNo);
+    if (user) setLine([...line, user]);
+    setEmpNo('');
+  }
+  function move(i, by) {
+    const next = line.filter((_, n) => n !== i);
+    next.splice(i + by, 0, line[i]);
+    setLine(next);
+  }
+  async function save() {
+    setSaving(true);
+    try {
+      await api.put('/approval/A-1024/line', line.map((u, i) => ({ seq: i + 1, empNo: u.empNo })));
+      setMessage('결재선을 저장했습니다.');
+    } catch {
+      setMessage('결재선을 저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <select value={empNo} aria-label="결재자" onChange={e => setEmpNo(e.target.value)}>
+        <option value="">결재자 선택</option>
+        {rest.map(u => <option key={u.empNo} value={u.empNo}>{u.userName} ({u.deptName})</option>)}
+      </select>
+      <button disabled={!empNo} onClick={add}>추가</button>
+      <ol>
+        {line.map((a, i) => (
+          <li key={a.empNo}>
+            <span className="name">{a.userName} ({a.deptName})</span>
+            <button aria-label={`${a.userName} 위로`} disabled={i === 0} onClick={() => move(i, -1)}>▲</button>
+            <button aria-label={`${a.userName} 아래로`} disabled={i === line.length - 1} onClick={() => move(i, 1)}>▼</button>
+            <button aria-label={`${a.userName} 빼기`} onClick={() => setLine(line.filter(u => u !== a))}>빼기</button>
+          </li>
+        ))}
+      </ol>
+      {!line.length && <p>결재자를 한 명 이상 추가하세요.</p>}
+      <button disabled={!line.length || saving} onClick={save}>결재선 저장</button>
+      <p>{message}</p>
+    </>
+  );
+}

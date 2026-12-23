@@ -1,0 +1,45 @@
+--- Vue EnterSearch.vue
+<script setup>
+import { ref } from 'vue';
+
+const keyword = ref('');
+const searched = ref([]);
+
+function search() {
+  searched.value.push(keyword.value || '전체');
+}
+
+function onEnter(e) {
+  if (!e.isComposing) search();
+}
+</script>
+
+<template>
+  <input v-model="keyword" placeholder="업체명" @keydown.enter="onEnter" />
+  <button @click="search">조회</button>
+  <p>조회 {{ searched.length }}번: {{ searched.join(', ') }}</p>
+</template>
+
+--- React EnterSearch.jsx
+import { useState } from 'react';
+
+export default function EnterSearch() {
+  const [keyword, setKeyword] = useState('');
+  const [searched, setSearched] = useState([]);
+
+  function search() {
+    setSearched([...searched, keyword || '전체']);
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) search();
+  }
+
+  return (
+    <>
+      <input value={keyword} onChange={e => setKeyword(e.target.value)} onKeyDown={onKeyDown} placeholder="업체명" />
+      <button onClick={search}>조회</button>
+      <p>조회 {searched.length}번: {searched.join(', ')}</p>
+    </>
+  );
+}

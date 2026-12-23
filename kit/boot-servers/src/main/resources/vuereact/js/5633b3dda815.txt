@@ -1,0 +1,112 @@
+--- Vue PartMasterDetail.vue
+<script setup>
+import { onMounted, onWatcherCleanup, ref, watch } from 'vue';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+const rows = ref([]);
+const selected = ref({ partNo: '' });
+const steps = ref(null);
+const error = ref('');
+
+onMounted(async () => {
+  try {
+    rows.value = (await api.get('/part/list')).data;
+  } catch {
+    error.value = '목록 조회에 실패했습니다.';
+  }
+});
+
+watch(selected, async ({ partNo }) => {
+  const ctl = new AbortController();
+  onWatcherCleanup(() => ctl.abort());
+  steps.value = null;
+  error.value = '';
+  try {
+    steps.value = (await api.get(`/part/${encodeURIComponent(partNo)}/steps`, { signal: ctl.signal })).data;
+  } catch (e) {
+    if (!isCancel(e)) error.value = '상세 조회에 실패했습니다.';
+  }
+});
+</script>
+
+<template>
+  <div class="split">
+    <ul>
+      <li v-for="row in rows" :key="row.partNo">
+        <button :aria-pressed="row.partNo === selected.partNo" @click="selected = { partNo: row.partNo }">{{ row.partNo }} {{ row.partName }}</button>
+      </li>
+    </ul>
+    <section aria-label="단계 상세">
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-else-if="!selected.partNo">왼쪽에서 부품을 고르세요.</p>
+      <p v-else-if="!steps">불러오는 중…</p>
+      <p v-else-if="!steps.length">등록된 단계가 없습니다.</p>
+      <table v-else>
+        <thead><tr><th>단계</th><th>계획일</th></tr></thead>
+        <tbody>
+          <tr v-for="s in steps" :key="s.stepCd"><td>{{ s.stepNm }}</td><td>{{ s.planDate }}</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</template>
+
+--- React PartMasterDetail.jsx
+import { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
+import api from '@/api';
+
+export default function PartMasterDetail() {
+  const [rows, setRows] = useState([]);
+  const [listError, setListError] = useState('');
+  const [selected, setSelected] = useState({ partNo: '', no: 0 });
+
+  useEffect(() => {
+    api.get('/part/list').then(res => setRows(res.data)).catch(() => setListError('목록 조회에 실패했습니다.'));
+  }, []);
+
+  return (
+    <div className="split">
+      <ul>
+        {rows.map(row => (
+          <li key={row.partNo}>
+            <button aria-pressed={row.partNo === selected.partNo} onClick={() => setSelected({ partNo: row.partNo, no: selected.no + 1 })}>
+              {row.partNo} {row.partName}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <section aria-label="단계 상세">
+        {listError && <p className="error" role="alert">{listError}</p>}
+        {!listError && !selected.partNo && <p>왼쪽에서 부품을 고르세요.</p>}
+        {selected.partNo && <StepDetail key={selected.no} partNo={selected.partNo} />}
+      </section>
+    </div>
+  );
+}
+
+function StepDetail({ partNo }) {
+  const [steps, setSteps] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    api.get(`/part/${encodeURIComponent(partNo)}/steps`, { signal: ctl.signal })
+      .then(res => setSteps(res.data))
+      .catch(e => { if (!isCancel(e)) setError('상세 조회에 실패했습니다.'); });
+    return () => ctl.abort();
+  }, [partNo]);
+
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!steps) return <p>불러오는 중…</p>;
+  if (!steps.length) return <p>등록된 단계가 없습니다.</p>;
+  return (
+    <table>
+      <thead><tr><th>단계</th><th>계획일</th></tr></thead>
+      <tbody>
+        {steps.map(s => <tr key={s.stepCd}><td>{s.stepNm}</td><td>{s.planDate}</td></tr>)}
+      </tbody>
+    </table>
+  );
+}

@@ -1,0 +1,72 @@
+--- Vue OrderForm.vue
+<script setup>
+import { ref } from 'vue';
+import SelectBox from './SelectBox.vue';
+
+const parts = [{ partNo: '52910-P2000', price: 12500 }, { partNo: '86511-N9000', price: 48000 }];
+const users = [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '이서연' }];
+const part = ref();
+const user = ref();
+</script>
+
+<template>
+  <SelectBox v-model="part" label="부품" :options="parts" :value-of="p => p.partNo" :text-of="p => p.partNo" />
+  <SelectBox v-model="user" label="담당자" :options="users" :value-of="u => u.empNo" :text-of="u => u.userName" />
+  <p>단가 {{ part?.price.toLocaleString('ko-KR') ?? '-' }}원 · 담당 {{ user?.userName ?? '-' }}</p>
+</template>
+
+--- Vue SelectBox.vue
+<script setup>
+const { options, valueOf } = defineProps({
+  label: { type: String, required: true },
+  options: { type: Array, required: true },
+  valueOf: { type: Function, required: true },
+  textOf: { type: Function, required: true },
+});
+const picked = defineModel({ type: Object });
+
+function change(e) {
+  const { value } = e.target;
+  picked.value = options.find(row => valueOf(row) === value);
+}
+</script>
+
+<template>
+  <label>{{ label }} <select :value="picked ? valueOf(picked) : ''" @change="change">
+    <option value="">선택</option>
+    <option v-for="row in options" :key="valueOf(row)" :value="valueOf(row)">{{ textOf(row) }}</option>
+  </select></label>
+</template>
+
+--- React OrderForm.jsx
+import { useState } from 'react';
+import SelectBox from './SelectBox';
+
+const parts = [{ partNo: '52910-P2000', price: 12500 }, { partNo: '86511-N9000', price: 48000 }];
+const users = [{ empNo: 'E1001', userName: '김민수' }, { empNo: 'E1002', userName: '이서연' }];
+
+export default function OrderForm() {
+  const [part, setPart] = useState();
+  const [user, setUser] = useState();
+
+  return (
+    <>
+      <SelectBox label="부품" options={parts} valueOf={p => p.partNo} textOf={p => p.partNo} value={part} onChange={setPart} />
+      <SelectBox label="담당자" options={users} valueOf={u => u.empNo} textOf={u => u.userName} value={user} onChange={setUser} />
+      <p>단가 {part?.price.toLocaleString('ko-KR') ?? '-'}원 · 담당 {user?.userName ?? '-'}</p>
+    </>
+  );
+}
+
+--- React SelectBox.jsx
+export default function SelectBox({ label, options, valueOf, textOf, value, onChange }) {
+  return (
+    <label>{label} <select
+      value={value ? valueOf(value) : ''}
+      onChange={e => onChange(options.find(row => valueOf(row) === e.target.value))}
+    >
+      <option value="">선택</option>
+      {options.map(row => <option key={valueOf(row)} value={valueOf(row)}>{textOf(row)}</option>)}
+    </select></label>
+  );
+}

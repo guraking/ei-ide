@@ -1,0 +1,105 @@
+--- Vue WatchList.vue
+<script setup>
+import { useWatchStore } from './watchStore';
+
+const watchList = useWatchStore();
+</script>
+
+<template>
+  <ul>
+    <li v-for="row in watchList.rows" :key="row.partNo">
+      <button :aria-pressed="row.watched" :aria-label="`${row.partNo} 관심`" :disabled="row.sending" @click="watchList.toggle(row.partNo)">
+        {{ row.watched ? '★' : '☆' }}
+      </button>
+      {{ row.partNo }} {{ row.partName }}
+    </li>
+  </ul>
+  <p role="status">{{ watchList.message }}</p>
+</template>
+
+--- Vue watchStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+import api from '@/api';
+
+export const useWatchStore = defineStore('watchList', () => {
+  const rows = ref([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', watched: false, sending: false },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', watched: true, sending: false },
+  ]);
+  const message = ref('');
+
+  async function toggle(partNo) {
+    const row = rows.value.find(r => r.partNo === partNo);
+    if (!row || row.sending) return;
+    const watched = !row.watched;
+    Object.assign(row, { watched, sending: true });
+    message.value = '';
+    try {
+      await api.put(`/part/${encodeURIComponent(partNo)}/watch`, { watched });
+    } catch {
+      row.watched = !watched;
+      message.value = `${partNo} 관심 표시를 바꾸지 못했습니다.`;
+    } finally {
+      row.sending = false;
+    }
+  }
+
+  return { rows, message, toggle };
+});
+
+--- React WatchList.jsx
+import { useWatchStore } from './watchStore';
+
+export default function WatchList() {
+  const { rows, message, toggle } = useWatchStore();
+
+  return (
+    <>
+      <ul>
+        {rows.map(row => (
+          <li key={row.partNo}>
+            <button aria-pressed={row.watched} aria-label={`${row.partNo} 관심`} disabled={row.sending} onClick={() => toggle(row.partNo)}>
+              {row.watched ? '★' : '☆'}
+            </button>
+            {' '}{row.partNo} {row.partName}
+          </li>
+        ))}
+      </ul>
+      <p role="status">{message}</p>
+    </>
+  );
+}
+
+--- React watchStore.js
+import { create } from 'zustand';
+import api from '@/api';
+
+export const useWatchStore = create()((set, get) => {
+  const patch = (partNo, change) => set(state => ({
+    rows: state.rows.map(row => (row.partNo === partNo ? { ...row, ...change } : row)),
+  }));
+
+  return {
+    rows: [
+      { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', watched: false, sending: false },
+      { partNo: '86511-N9000', partName: '프런트 범퍼 커버', watched: true, sending: false },
+    ],
+    message: '',
+    toggle: async partNo => {
+      const row = get().rows.find(r => r.partNo === partNo);
+      if (!row || row.sending) return;
+      const watched = !row.watched;
+      patch(partNo, { watched, sending: true });
+      set({ message: '' });
+      try {
+        await api.put(`/part/${encodeURIComponent(partNo)}/watch`, { watched });
+      } catch {
+        patch(partNo, { watched: !watched });
+        set({ message: `${partNo} 관심 표시를 바꾸지 못했습니다.` });
+      } finally {
+        patch(partNo, { sending: false });
+      }
+    },
+  };
+});

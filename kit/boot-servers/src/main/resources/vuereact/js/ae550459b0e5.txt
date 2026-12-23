@@ -1,0 +1,38 @@
+--- Vue CharCount.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const MAX_LENGTH = 50;
+const cause = ref('');
+const left = computed(() => MAX_LENGTH - cause.value.length);
+</script>
+
+<template>
+  <label for="cause">원인</label>
+  <textarea id="cause" v-model="cause" rows="3" aria-describedby="causeCount" />
+  <p id="causeCount" :class="{ over: left < 0 }">
+    {{ left < 0 ? `${-left}자를 줄여야 합니다.` : `${cause.length} / ${MAX_LENGTH}자` }}
+  </p>
+  <button :disabled="left < 0 || !cause.trim()">저장</button>
+</template>
+
+--- React CharCount.jsx
+import { useState } from 'react';
+
+const MAX_LENGTH = 50;
+
+export default function CharCount() {
+  const [cause, setCause] = useState('');
+  const left = MAX_LENGTH - cause.length;
+
+  return (
+    <>
+      <label htmlFor="cause">원인</label>
+      <textarea id="cause" value={cause} rows={3} aria-describedby="causeCount" onChange={e => setCause(e.target.value)} />
+      <p id="causeCount" className={left < 0 ? 'over' : ''}>
+        {left < 0 ? `${-left}자를 줄여야 합니다.` : `${cause.length} / ${MAX_LENGTH}자`}
+      </p>
+      <button disabled={left < 0 || !cause.trim()}>저장</button>
+    </>
+  );
+}

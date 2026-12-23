@@ -1,0 +1,92 @@
+--- Vue App.vue
+<template>
+  <nav><RouterLink to="/part">부품</RouterLink></nav>
+  <RouterView />
+</template>
+
+--- Vue NotFound.vue
+<template>
+  <h2>없는 화면입니다</h2>
+  <p>{{ $route.path }} 주소를 확인하세요.</p>
+  <RouterLink to="/part" replace>부품 목록으로</RouterLink>
+</template>
+
+--- Vue PartList.vue
+<template>
+  <h2>부품 목록</h2>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import NotFound from './NotFound.vue';
+import PartList from './PartList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/part', component: PartList },
+    { path: '/:pathMatch(.*)*', component: NotFound },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { Link, Outlet } from 'react-router-dom';
+
+export default function App() {
+  return (
+    <>
+      <nav><Link to="/part">부품</Link></nav>
+      <Outlet />
+    </>
+  );
+}
+
+--- React NotFound.jsx
+import { Link, useLocation } from 'react-router-dom';
+
+export default function NotFound() {
+  const { pathname } = useLocation();
+
+  return (
+    <>
+      <h2>없는 화면입니다</h2>
+      <p>{pathname} 주소를 확인하세요.</p>
+      <Link to="/part" replace>부품 목록으로</Link>
+    </>
+  );
+}
+
+--- React PartList.jsx
+export default function PartList() {
+  return <h2>부품 목록</h2>;
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import NotFound from './NotFound';
+import PartList from './PartList';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [
+      { path: '/part', element: <PartList /> },
+      { path: '*', element: <NotFound /> },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

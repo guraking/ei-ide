@@ -1,0 +1,55 @@
+--- Vue SavePage.vue
+<script setup>
+import { ref } from 'vue';
+import SaveResult from './SaveResult.vue';
+
+const state = ref({ kind: 'idle' });
+</script>
+
+<template>
+  <button @click="state = { kind: 'saving' }">저장 중</button>
+  <button @click="state = { kind: 'done', savedCount: 12 }">성공</button>
+  <button @click="state = { kind: 'failed', code: 'E409', message: '다른 사용자가 먼저 수정했습니다.' }">실패</button>
+  <SaveResult :state="state" />
+</template>
+
+--- Vue SaveResult.vue
+<script setup>
+defineProps({
+  state: { type: Object, required: true },
+});
+</script>
+
+<template>
+  <p v-if="state.kind === 'saving'">저장하고 있습니다…</p>
+  <p v-else-if="state.kind === 'done'">{{ state.savedCount }}건 저장했습니다.</p>
+  <p v-else-if="state.kind === 'failed'" class="error">[{{ state.code }}] {{ state.message }}</p>
+  <p v-else>변경한 내용이 없습니다.</p>
+</template>
+
+--- React SavePage.jsx
+import { useState } from 'react';
+import SaveResult from './SaveResult';
+
+export default function SavePage() {
+  const [state, setState] = useState({ kind: 'idle' });
+
+  return (
+    <>
+      <button onClick={() => setState({ kind: 'saving' })}>저장 중</button>
+      <button onClick={() => setState({ kind: 'done', savedCount: 12 })}>성공</button>
+      <button onClick={() => setState({ kind: 'failed', code: 'E409', message: '다른 사용자가 먼저 수정했습니다.' })}>실패</button>
+      <SaveResult state={state} />
+    </>
+  );
+}
+
+--- React SaveResult.jsx
+export default function SaveResult({ state }) {
+  switch (state.kind) {
+    case 'saving': return <p>저장하고 있습니다…</p>;
+    case 'done': return <p>{state.savedCount}건 저장했습니다.</p>;
+    case 'failed': return <p className="error">[{state.code}] {state.message}</p>;
+    default: return <p>변경한 내용이 없습니다.</p>;
+  }
+}

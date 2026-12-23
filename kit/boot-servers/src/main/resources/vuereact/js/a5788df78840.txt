@@ -1,0 +1,127 @@
+--- Vue SearchCombo.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const depts = [
+  { cd: 'D100', cdNm: '품질보증팀' },
+  { cd: 'D110', cdNm: '품질관리팀' },
+  { cd: 'D200', cdNm: '생산기술팀' },
+  { cd: 'D300', cdNm: '구매팀' },
+];
+const deptCd = ref('');
+const open = ref(false);
+const keyword = ref('');
+
+const deptName = computed(() => depts.find(d => d.cd === deptCd.value)?.cdNm ?? '');
+const filtered = computed(() => depts.filter(d => d.cdNm.includes(keyword.value.trim())));
+
+function show() {
+  if (open.value) return;
+  keyword.value = '';
+  open.value = true;
+}
+
+function pick(cd) {
+  deptCd.value = cd;
+  open.value = false;
+}
+
+function change(e) {
+  keyword.value = e.target.value;
+  open.value = true;
+}
+
+function onKeydown(e) {
+  if (e.isComposing) return;
+  if (e.key === 'Escape') open.value = false;
+  if (e.key === 'Enter' && open.value) {
+    e.preventDefault();
+    if (keyword.value.trim() && filtered.value.length) pick(filtered.value[0].cd);
+  }
+}
+</script>
+
+<template>
+  <label for="dept">부서</label>
+  <div class="combo">
+    <input
+      id="dept" :value="open ? keyword : deptName" :placeholder="deptName || '부서 이름으로 찾기'" autocomplete="off" role="combobox"
+      aria-controls="dept-list" :aria-expanded="open" @focus="show" @click="show" @input="change" @keydown="onKeydown" @blur="open = false"
+    />
+    <ul v-if="open" id="dept-list" role="listbox">
+      <li v-for="d in filtered" :key="d.cd" role="option" :aria-selected="d.cd === deptCd" @mousedown.prevent @click="pick(d.cd)">{{ d.cdNm }}</li>
+      <li v-if="!filtered.length">맞는 부서가 없습니다.</li>
+    </ul>
+  </div>
+  <p>
+    저장할 값: {{ deptCd || '없음' }}
+    <button v-if="deptCd" @click="deptCd = ''">지우기</button>
+  </p>
+</template>
+
+--- React SearchCombo.jsx
+import { useState } from 'react';
+
+const depts = [
+  { cd: 'D100', cdNm: '품질보증팀' },
+  { cd: 'D110', cdNm: '품질관리팀' },
+  { cd: 'D200', cdNm: '생산기술팀' },
+  { cd: 'D300', cdNm: '구매팀' },
+];
+
+export default function SearchCombo() {
+  const [deptCd, setDeptCd] = useState('');
+  const [open, setOpen] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const deptName = depts.find(d => d.cd === deptCd)?.cdNm ?? '';
+  const filtered = depts.filter(d => d.cdNm.includes(keyword.trim()));
+
+  function show() {
+    if (open) return;
+    setKeyword('');
+    setOpen(true);
+  }
+
+  function pick(cd) {
+    setDeptCd(cd);
+    setOpen(false);
+  }
+
+  function change(value) {
+    setKeyword(value);
+    setOpen(true);
+  }
+
+  function onKeyDown(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Escape') setOpen(false);
+    if (e.key === 'Enter' && open) {
+      e.preventDefault();
+      if (keyword.trim() && filtered.length) pick(filtered[0].cd);
+    }
+  }
+
+  return (
+    <>
+      <label htmlFor="dept">부서</label>
+      <div className="combo">
+        <input id="dept" value={open ? keyword : deptName} placeholder={deptName || '부서 이름으로 찾기'} autoComplete="off" role="combobox"
+          aria-controls="dept-list" aria-expanded={open} onFocus={show} onClick={show} onChange={e => change(e.target.value)}
+          onKeyDown={onKeyDown} onBlur={() => setOpen(false)} />
+        {open && (
+          <ul id="dept-list" role="listbox">
+            {filtered.map(d => (
+              <li key={d.cd} role="option" aria-selected={d.cd === deptCd}
+                onMouseDown={e => e.preventDefault()} onClick={() => pick(d.cd)}>{d.cdNm}</li>
+            ))}
+            {!filtered.length && <li>맞는 부서가 없습니다.</li>}
+          </ul>
+        )}
+      </div>
+      <p>
+        저장할 값: {deptCd || '없음'}{' '}
+        {deptCd && <button onClick={() => setDeptCd('')}>지우기</button>}
+      </p>
+    </>
+  );
+}

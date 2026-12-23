@@ -1,0 +1,102 @@
+--- Vue SavePage.vue
+<script setup>
+import ToastList from './ToastList.vue';
+import { useToastStore } from './toastStore';
+
+const toast = useToastStore();
+</script>
+
+<template>
+  <button @click="toast.show('저장했습니다.')">저장</button>
+  <button @click="toast.show('저장하지 못했습니다. 다시 시도하세요.', 'error')">저장 실패</button>
+  <ToastList />
+</template>
+
+--- Vue ToastList.vue
+<script setup>
+import { useToastStore } from './toastStore';
+
+const toast = useToastStore();
+</script>
+
+<template>
+  <div class="toasts" aria-live="polite">
+    <div v-for="t in toast.toasts" :key="t.id" :class="['toast', t.type]">
+      {{ t.text }}
+      <button aria-label="닫기" @click="toast.close(t.id)">×</button>
+    </div>
+  </div>
+</template>
+
+--- Vue toastStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+
+const SHOW_MS = 2000;
+
+export const useToastStore = defineStore('toast', () => {
+  const toasts = ref([]);
+  let lastId = 0;
+
+  function show(text, type = 'info') {
+    const id = ++lastId;
+    toasts.value.push({ id, text, type });
+    if (type !== 'error') setTimeout(() => close(id), SHOW_MS);
+  }
+  function close(id) {
+    toasts.value = toasts.value.filter(t => t.id !== id);
+  }
+
+  return { toasts, show, close };
+});
+
+--- React SavePage.jsx
+import ToastList from './ToastList';
+import { showToast } from './toastStore';
+
+export default function SavePage() {
+  return (
+    <>
+      <button onClick={() => showToast('저장했습니다.')}>저장</button>
+      <button onClick={() => showToast('저장하지 못했습니다. 다시 시도하세요.', 'error')}>저장 실패</button>
+      <ToastList />
+    </>
+  );
+}
+
+--- React ToastList.jsx
+import { closeToast, useToastStore } from './toastStore';
+
+export default function ToastList() {
+  const toasts = useToastStore(state => state.toasts);
+
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map(t => (
+        <div key={t.id} className={`toast ${t.type}`}>
+          {t.text}{' '}
+          <button aria-label="닫기" onClick={() => closeToast(t.id)}>×</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+--- React toastStore.js
+import { create } from 'zustand';
+
+const SHOW_MS = 2000;
+let lastId = 0;
+
+export const useToastStore = create()(() => ({ toasts: [] }));
+
+// 스토어 밖 함수로 두면 훅을 못 쓰는 곳(인터셉터 등)에서도 부른다
+export function showToast(text, type = 'info') {
+  const id = ++lastId;
+  useToastStore.setState(state => ({ toasts: [...state.toasts, { id, text, type }] }));
+  if (type !== 'error') setTimeout(() => closeToast(id), SHOW_MS);
+}
+
+export function closeToast(id) {
+  useToastStore.setState(state => ({ toasts: state.toasts.filter(t => t.id !== id) }));
+}

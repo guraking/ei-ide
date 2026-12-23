@@ -1,0 +1,44 @@
+--- Vue QtyEditor.vue
+<script setup>
+import { ref } from 'vue';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120 },
+  { partNo: '86511-N9000', qty: 10 },
+]);
+
+function addQty(partNo, amount) {
+  const row = rows.value.find(r => r.partNo === partNo);
+  if (row) row.qty = Math.max(0, row.qty + amount);
+}
+</script>
+
+<template>
+  <p v-for="row in rows" :key="row.partNo">
+    {{ row.partNo }} {{ row.qty }}개
+    <button :aria-label="`${row.partNo} 빼기`" @click="addQty(row.partNo, -10)">-10</button>
+    <button :aria-label="`${row.partNo} 더하기`" @click="addQty(row.partNo, 10)">+10</button>
+  </p>
+</template>
+
+--- React QtyEditor.jsx
+import { useState } from 'react';
+
+export default function QtyEditor() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120 },
+    { partNo: '86511-N9000', qty: 10 },
+  ]);
+
+  function addQty(partNo, amount) {
+    setRows(prev => prev.map(r => (r.partNo === partNo ? { ...r, qty: Math.max(0, r.qty + amount) } : r)));
+  }
+
+  return rows.map(row => (
+    <p key={row.partNo}>
+      {row.partNo} {row.qty}개{' '}
+      <button aria-label={`${row.partNo} 빼기`} onClick={() => addQty(row.partNo, -10)}>-10</button>
+      <button aria-label={`${row.partNo} 더하기`} onClick={() => addQty(row.partNo, 10)}>+10</button>
+    </p>
+  ));
+}

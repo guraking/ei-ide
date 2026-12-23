@@ -1,0 +1,29 @@
+--- Vue ApprovalStep.vue
+<script setup>
+import { ref } from 'vue';
+
+const LAST_STEP = 5;
+const step = ref(2);
+</script>
+
+<template>
+  <button v-for="n in LAST_STEP" :key="n" :class="{ on: n <= step }" @click="step = n">{{ n }}차</button>
+  <p>{{ LAST_STEP }}차 중 {{ step }}차 결재까지 끝났습니다.</p>
+</template>
+
+--- React ApprovalStep.jsx
+import { useState } from 'react';
+
+const LAST_STEP = 5;
+const STEPS = Array.from({ length: LAST_STEP }, (_, i) => i + 1);
+
+export default function ApprovalStep() {
+  const [step, setStep] = useState(2);
+
+  return (
+    <>
+      {STEPS.map(n => <button key={n} className={n <= step ? 'on' : ''} onClick={() => setStep(n)}>{n}차</button>)}
+      <p>{LAST_STEP}차 중 {step}차 결재까지 끝났습니다.</p>
+    </>
+  );
+}

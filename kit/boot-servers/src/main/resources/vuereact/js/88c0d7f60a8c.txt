@@ -1,0 +1,30 @@
+--- Vue OpinionInput.vue
+<script setup>
+import { ref } from 'vue';
+
+const MAX = 20;
+const opinion = ref('');
+</script>
+
+<template>
+  <label for="opinion">결재 의견</label>
+  <textarea id="opinion" v-model="opinion" :maxlength="MAX" rows="2" />
+  <p :class="{ full: opinion.length >= MAX }">{{ opinion.length }} / {{ MAX }}자</p>
+</template>
+
+--- React OpinionInput.jsx
+import { useState } from 'react';
+
+const MAX = 20;
+
+export default function OpinionInput() {
+  const [opinion, setOpinion] = useState('');
+
+  return (
+    <>
+      <label htmlFor="opinion">결재 의견</label>
+      <textarea id="opinion" value={opinion} onChange={e => setOpinion(e.target.value)} maxLength={MAX} rows={2} />
+      <p className={opinion.length >= MAX ? 'full' : ''}>{opinion.length} / {MAX}자</p>
+    </>
+  );
+}

@@ -1,0 +1,96 @@
+--- Vue RecentParts.vue
+<script setup>
+import { useRecentStore } from './recentStore';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '86350-P1000', '86611-AA000'];
+const recent = useRecentStore();
+</script>
+
+<template>
+  <button v-for="partNo in PART_NOS" :key="partNo" @click="recent.open(partNo)">{{ partNo }}</button>
+  <p>지금 부품 {{ recent.current || '없음' }}</p>
+  <h3>최근 본 부품</h3>
+  <p v-if="!recent.partNos.length">최근 본 부품이 없습니다.</p>
+  <ol v-else>
+    <li v-for="partNo in recent.partNos" :key="partNo">{{ partNo }}</li>
+  </ol>
+</template>
+
+--- Vue recentStore.js
+import { ref, watch } from 'vue';
+import { defineStore } from 'pinia';
+
+const KEY = 'recent-parts';
+const MAX = 3;
+const isPartNos = (value) => Array.isArray(value) && value.every(v => typeof v === 'string');
+
+function read() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return isPartNos(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+export const useRecentStore = defineStore('recent', () => {
+  const partNos = ref(read());
+  const current = ref('');
+
+  watch(partNos, value => localStorage.setItem(KEY, JSON.stringify(value)));
+
+  function open(partNo) {
+    current.value = partNo;
+    partNos.value = [partNo, ...partNos.value.filter(p => p !== partNo)].slice(0, MAX);
+  }
+
+  return { partNos, current, open };
+});
+
+--- React RecentParts.jsx
+import { useRecentStore } from './recentStore';
+
+const PART_NOS = ['52910-P2000', '86511-N9000', '86350-P1000', '86611-AA000'];
+
+export default function RecentParts() {
+  const { partNos, current, open } = useRecentStore();
+
+  return (
+    <>
+      {PART_NOS.map(partNo => <button key={partNo} onClick={() => open(partNo)}>{partNo}</button>)}
+      <p>지금 부품 {current || '없음'}</p>
+      <h3>최근 본 부품</h3>
+      {!partNos.length ? <p>최근 본 부품이 없습니다.</p> : (
+        <ol>
+          {partNos.map(partNo => <li key={partNo}>{partNo}</li>)}
+        </ol>
+      )}
+    </>
+  );
+}
+
+--- React recentStore.js
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+
+const MAX = 3;
+const isPartNos = (value) => Array.isArray(value) && value.every(v => typeof v === 'string');
+
+export const useRecentStore = create()(persist(
+  set => ({
+    partNos: [],
+    current: '',
+    open: partNo => set(state => ({
+      current: partNo,
+      partNos: [partNo, ...state.partNos.filter(p => p !== partNo)].slice(0, MAX),
+    })),
+  }),
+  {
+    name: 'recent-parts',
+    partialize: state => ({ partNos: state.partNos }),
+    merge: (saved, state) => {
+      const partNos = saved?.partNos;
+      return isPartNos(partNos) ? { ...state, partNos } : state;
+    },
+  },
+));

@@ -1,0 +1,132 @@
+--- Vue PartConflict.vue
+<script setup>
+import { ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const rows = ref([
+  { partNo: '52910-P2000', qty: 120, version: 3, updatedBy: '김민수' },
+  { partNo: '86511-N9000', qty: 40, version: 7, updatedBy: '이서연' },
+]);
+const latest = ref(null);
+const message = ref('');
+const saving = ref(false);
+
+function replace(part) {
+  rows.value = rows.value.map(r => (r.partNo === part.partNo ? part : r));
+  if (latest.value?.partNo === part.partNo) latest.value = null;
+}
+
+async function save(row, version) {
+  if (row.qty === '') {
+    message.value = '수량을 입력하세요.';
+    return;
+  }
+  message.value = '';
+  saving.value = true;
+  try {
+    replace((await api.put(`/part/${row.partNo}`, { qty: row.qty, version })).data);
+    message.value = `${row.partNo} 저장했습니다.`;
+  } catch (e) {
+    if (axios.isAxiosError(e) && e.response?.status === 409) latest.value = e.response.data;
+    else message.value = '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <table :inert="saving">
+    <thead><tr><th>품번</th><th>수량</th><th>최종 수정</th><th>작업</th></tr></thead>
+    <tbody>
+      <template v-for="r in rows" :key="r.partNo">
+        <tr>
+          <td>{{ r.partNo }}</td>
+          <td><input v-model.number="r.qty" type="number" :aria-label="`${r.partNo} 수량`"></td>
+          <td>{{ r.updatedBy }}</td>
+          <td><button :aria-label="`${r.partNo} 저장`" @click="save(r, r.version)">저장</button></td>
+        </tr>
+        <tr v-if="latest?.partNo === r.partNo" class="conflict">
+          <td colspan="4">
+            {{ latest.updatedBy }} 님이 먼저 수량을 {{ latest.qty }}개로 바꿨습니다.
+            <button @click="replace(latest)">최신 값 받기</button>
+            <button @click="save(r, latest.version)">내 값으로 저장</button>
+          </td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartConflict.jsx
+import { Fragment, useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function PartConflict() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', qty: 120, version: 3, updatedBy: '김민수' },
+    { partNo: '86511-N9000', qty: 40, version: 7, updatedBy: '이서연' },
+  ]);
+  const [latest, setLatest] = useState(null);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const edit = (partNo, value) => setRows(rows.map(r => (
+    r.partNo === partNo ? { ...r, qty: value === '' ? '' : Number(value) } : r)));
+
+  function replace(part) {
+    setRows(list => list.map(r => (r.partNo === part.partNo ? part : r)));
+    setLatest(now => (now?.partNo === part.partNo ? null : now));
+  }
+
+  async function save(row, version) {
+    if (row.qty === '') {
+      setMessage('수량을 입력하세요.');
+      return;
+    }
+    setMessage('');
+    setSaving(true);
+    try {
+      replace((await api.put(`/part/${row.partNo}`, { qty: row.qty, version })).data);
+      setMessage(`${row.partNo} 저장했습니다.`);
+    } catch (e) {
+      if (axios.isAxiosError(e) && e.response?.status === 409) setLatest(e.response.data);
+      else setMessage('저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <table inert={saving}>
+        <thead><tr><th>품번</th><th>수량</th><th>최종 수정</th><th>작업</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <Fragment key={r.partNo}>
+              <tr>
+                <td>{r.partNo}</td>
+                <td><input type="number" value={r.qty} aria-label={`${r.partNo} 수량`} onChange={e => edit(r.partNo, e.target.value)} /></td>
+                <td>{r.updatedBy}</td>
+                <td><button aria-label={`${r.partNo} 저장`} onClick={() => save(r, r.version)}>저장</button></td>
+              </tr>
+              {latest?.partNo === r.partNo && (
+                <tr className="conflict">
+                  <td colSpan={4}>
+                    {latest.updatedBy} 님이 먼저 수량을 {latest.qty}개로 바꿨습니다.{' '}
+                    <button onClick={() => replace(latest)}>최신 값 받기</button>
+                    <button onClick={() => save(r, latest.version)}>내 값으로 저장</button>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

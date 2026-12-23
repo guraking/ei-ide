@@ -1,0 +1,21 @@
+/* 그림을 찍을 때만 입히는 기본 스타일. 예제 코드에는 들어가지 않는다. */
+@font-face { font-family: Shot; src: url(/__font); font-weight: 45 920; }
+* { box-sizing: border-box; }
+html { font: 14px/1.5 Shot, sans-serif; color: #1f2937; background: #fff; }
+body { margin: 16px; }
+:where(#app > * + *:not(dialog)) { margin-top: 8px; }
+p { margin: 8px 0 0; }
+h1, h2, h3, h4 { margin: 0 0 8px; font-size: 16px; }
+button, input, select, textarea { font: inherit; }
+button { padding: 4px 12px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: inherit; cursor: pointer; }
+button:disabled { color: #94a3b8; cursor: default; }
+input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=color]), select, textarea { padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; }
+input:disabled, select:disabled, textarea:disabled { background: #f1f5f9; }
+button + button, input + button, select + button, button + input, input + input, select + select, input + select, select + input { margin-left: 6px; }
+table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+th, td { padding: 5px 8px; border: 1px solid #e2e8f0; text-align: left; }
+th { background: #f1f5f9; font-weight: 600; }
+ul, ol { margin: 8px 0 0; padding-left: 20px; }
+a { color: #2563eb; }
+fieldset { border: 1px solid #e2e8f0; border-radius: 4px; }
+:focus-visible { outline: 2px solid #93c5fd; outline-offset: 0; }

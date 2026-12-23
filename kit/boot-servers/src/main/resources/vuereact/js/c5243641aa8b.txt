@@ -1,0 +1,100 @@
+--- Vue IssueList.vue
+<script setup>
+import { onMounted } from 'vue';
+import { useIssueStore } from './issueStore';
+
+const issue = useIssueStore();
+onMounted(() => issue.search(''));
+</script>
+
+<template>
+  <button @click="issue.search('')">전체</button>
+  <button @click="issue.search('IN_PROGRESS')">진행</button>
+  <button @click="issue.search('DRAFT')">작성 중</button>
+  <p v-if="issue.loading">조회 중…</p>
+  <p v-else-if="issue.error" role="alert">{{ issue.error }}</p>
+  <p v-else-if="!issue.rows.length">조회 결과가 없습니다.</p>
+  <ul v-else>
+    <li v-for="row in issue.rows" :key="row.issueNo">{{ row.issueNo }} {{ row.title }}</li>
+  </ul>
+</template>
+
+--- Vue issueStore.js
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+import api from '@/api';
+
+export const useIssueStore = defineStore('issue', () => {
+  const rows = ref([]);
+  const loading = ref(false);
+  const error = ref('');
+  let running = null;
+
+  async function search(status) {
+    running?.abort();
+    const abort = new AbortController();
+    running = abort;
+    loading.value = true;
+    error.value = '';
+    try {
+      rows.value = (await api.get('/issue/list', { params: { status }, signal: abort.signal })).data;
+    } catch {
+      if (abort.signal.aborted) return;
+      rows.value = [];
+      error.value = '조회하지 못했습니다.';
+    }
+    if (running === abort) loading.value = false;
+  }
+
+  return { rows, loading, error, search };
+});
+
+--- React IssueList.jsx
+import { useEffect } from 'react';
+import { useIssueStore } from './issueStore';
+
+export default function IssueList() {
+  const { rows, loading, error, search } = useIssueStore();
+
+  useEffect(() => {
+    search('');
+  }, [search]);
+
+  return (
+    <>
+      <button onClick={() => search('')}>전체</button>
+      <button onClick={() => search('IN_PROGRESS')}>진행</button>
+      <button onClick={() => search('DRAFT')}>작성 중</button>
+      {loading ? <p>조회 중…</p>
+        : error ? <p role="alert">{error}</p>
+        : !rows.length ? <p>조회 결과가 없습니다.</p>
+        : <ul>{rows.map(row => <li key={row.issueNo}>{row.issueNo} {row.title}</li>)}</ul>}
+    </>
+  );
+}
+
+--- React issueStore.js
+import { create } from 'zustand';
+import api from '@/api';
+
+let running = null;
+
+export const useIssueStore = create()(set => ({
+  rows: [],
+  loading: false,
+  error: '',
+  search: async status => {
+    running?.abort();
+    const abort = new AbortController();
+    running = abort;
+    set({ loading: true, error: '' });
+    try {
+      const { data } = await api.get('/issue/list', { params: { status }, signal: abort.signal });
+      set({ rows: data });
+    } catch {
+      if (abort.signal.aborted) return;
+      set({ rows: [], error: '조회하지 못했습니다.' });
+    }
+    if (running === abort) set({ loading: false });
+  },
+}));

@@ -1,0 +1,50 @@
+--- Vue PartFilter.vue
+<script setup>
+import { computed, reactive, ref } from 'vue';
+
+const emit = defineEmits(['search']);
+
+const cond = reactive({ partNo: '', vendor: '', carType: '', manager: '' });
+const open = ref(false);
+const hiddenCount = computed(() => [cond.vendor, cond.carType, cond.manager].filter(v => v.trim()).length);
+</script>
+
+<template>
+  <form @submit.prevent="emit('search', { ...cond })">
+    <input v-model="cond.partNo" placeholder="품번" />
+    <button>조회</button>
+    <button type="button" :aria-expanded="open" aria-controls="moreCond" @click="open = !open">
+      {{ open ? '접기' : '상세 조건' }}{{ hiddenCount ? ` (${hiddenCount})` : '' }}
+    </button>
+    <fieldset v-show="open" id="moreCond">
+      <input v-model="cond.vendor" placeholder="업체" />
+      <input v-model="cond.carType" placeholder="차종" />
+      <input v-model="cond.manager" placeholder="담당자" />
+    </fieldset>
+  </form>
+</template>
+
+--- React PartFilter.jsx
+import { useState } from 'react';
+
+export default function PartFilter({ onSearch }) {
+  const [cond, setCond] = useState({ partNo: '', vendor: '', carType: '', manager: '' });
+  const [open, setOpen] = useState(false);
+  const hiddenCount = [cond.vendor, cond.carType, cond.manager].filter(v => v.trim()).length;
+  const change = (e) => setCond({ ...cond, [e.target.name]: e.target.value });
+
+  return (
+    <form onSubmit={e => { e.preventDefault(); onSearch?.(cond); }}>
+      <input name="partNo" value={cond.partNo} onChange={change} placeholder="품번" />
+      <button>조회</button>
+      <button type="button" aria-expanded={open} aria-controls="moreCond" onClick={() => setOpen(!open)}>
+        {open ? '접기' : '상세 조건'}{hiddenCount ? ` (${hiddenCount})` : ''}
+      </button>
+      <fieldset hidden={!open} id="moreCond">
+        <input name="vendor" value={cond.vendor} onChange={change} placeholder="업체" />
+        <input name="carType" value={cond.carType} onChange={change} placeholder="차종" />
+        <input name="manager" value={cond.manager} onChange={change} placeholder="담당자" />
+      </fieldset>
+    </form>
+  );
+}

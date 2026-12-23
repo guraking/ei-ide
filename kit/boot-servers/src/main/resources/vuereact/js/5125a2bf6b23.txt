@@ -1,0 +1,125 @@
+--- Vue ScheduleCalendar.vue
+<script setup>
+import { computed, onWatcherCleanup, ref, watch } from 'vue';
+import api from '@/api';
+
+const MAX = 2;
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+const ymd = (d) => d.toLocaleDateString('sv-SE');
+const today = new Date();
+const first = ref(new Date(today.getFullYear(), today.getMonth(), 1));
+const list = ref([]);
+const error = ref('');
+
+const month = computed(() => ymd(first.value).slice(0, 7));
+const weeks = computed(() => {
+  const [y, m, blank] = [first.value.getFullYear(), first.value.getMonth(), first.value.getDay()];
+  const count = Math.ceil((blank + new Date(y, m + 1, 0).getDate()) / 7);
+  return Array.from({ length: count }, (_, w) => WEEK.map((_, d) => ymd(new Date(y, m, w * 7 + d + 1 - blank))));
+});
+const itemsOf = (date) => list.value.filter(s => s.date === date);
+const move = (n) => {
+  first.value = new Date(first.value.getFullYear(), first.value.getMonth() + n, 1);
+};
+
+watch(month, async value => {
+  let stale = false;
+  onWatcherCleanup(() => { stale = true; });
+  try {
+    const { data } = await api.get('/schedule/list', { params: { month: value } });
+    if (stale) return;
+    list.value = data;
+    error.value = '';
+  } catch {
+    if (!stale) error.value = '일정을 조회하지 못했습니다.';
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <div>
+    <button aria-label="이전 달" @click="move(-1)">◀</button>
+    <b class="month">{{ month }}</b>
+    <button aria-label="다음 달" @click="move(1)">▶</button>
+  </div>
+  <p v-if="error">{{ error }}</p>
+  <table>
+    <thead><tr><th v-for="w in WEEK" :key="w">{{ w }}</th></tr></thead>
+    <tbody>
+      <tr v-for="week in weeks" :key="week[0]">
+        <td v-for="date in week" :key="date" :class="{ other: !date.startsWith(month), today: date === ymd(today) }">
+          <span>{{ Number(date.slice(8)) }}</span>
+          <small v-if="itemsOf(date).length > MAX">+{{ itemsOf(date).length - MAX }}</small>
+          <div v-for="s in itemsOf(date).slice(0, MAX)" :key="s.id" class="item" :title="s.title">{{ s.title }}</div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React ScheduleCalendar.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const MAX = 2;
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+const ymd = (d) => d.toLocaleDateString('sv-SE');
+
+function weeksOf(first) {
+  const [y, m, blank] = [first.getFullYear(), first.getMonth(), first.getDay()];
+  const count = Math.ceil((blank + new Date(y, m + 1, 0).getDate()) / 7);
+  return Array.from({ length: count }, (_, w) => WEEK.map((_, d) => ymd(new Date(y, m, w * 7 + d + 1 - blank))));
+}
+
+export default function ScheduleCalendar() {
+  const [today] = useState(() => new Date());
+  const [first, setFirst] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const [list, setList] = useState([]);
+  const [error, setError] = useState('');
+
+  const month = ymd(first).slice(0, 7);
+  const itemsOf = (date) => list.filter(s => s.date === date);
+  const move = (n) => setFirst(new Date(first.getFullYear(), first.getMonth() + n, 1));
+
+  useEffect(() => {
+    let ignore = false;
+    api.get('/schedule/list', { params: { month } })
+      .then(res => {
+        if (ignore) return;
+        setList(res.data);
+        setError('');
+      })
+      .catch(() => { if (!ignore) setError('일정을 조회하지 못했습니다.'); });
+    return () => { ignore = true; };
+  }, [month]);
+
+  return (
+    <>
+      <div>
+        <button aria-label="이전 달" onClick={() => move(-1)}>◀</button>
+        <b className="month">{month}</b>
+        <button aria-label="다음 달" onClick={() => move(1)}>▶</button>
+      </div>
+      {error && <p>{error}</p>}
+      <table>
+        <thead><tr>{WEEK.map(w => <th key={w}>{w}</th>)}</tr></thead>
+        <tbody>
+          {weeksOf(first).map(week => (
+            <tr key={week[0]}>
+              {week.map(date => {
+                const items = itemsOf(date);
+                return (
+                  <td key={date} className={`${date.startsWith(month) ? '' : 'other'} ${date === ymd(today) ? 'today' : ''}`}>
+                    <span>{Number(date.slice(8))}</span>
+                    {items.length > MAX && <small>+{items.length - MAX}</small>}
+                    {items.slice(0, MAX).map(s => <div key={s.id} className="item" title={s.title}>{s.title}</div>)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

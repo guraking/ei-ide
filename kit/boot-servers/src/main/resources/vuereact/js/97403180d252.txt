@@ -1,0 +1,138 @@
+--- Vue PartActions.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import ToastList from './ToastList.vue';
+
+const result = ref('');
+
+async function request(url) {
+  result.value = '';
+  try {
+    await api.post(url);
+    result.value = '처리했습니다.';
+  } catch { /* 알림은 인터셉터가 띄운다 */ }
+}
+</script>
+
+<template>
+  <div>
+    <button @click="request('/part/approve')">승인 요청</button>
+    <button @click="request('/part/sync')">도면 동기화</button>
+    <button @click="request('/part/close')">마감</button>
+  </div>
+  <p role="status">{{ result }}</p>
+  <ToastList />
+</template>
+
+--- Vue ToastList.vue
+<script setup>
+import { closeToast, toasts } from './errorToast';
+</script>
+
+<template>
+  <div class="toasts" role="alert">
+    <p v-for="t in toasts" :key="t.id">
+      {{ t.message }}<button aria-label="알림 닫기" @click="closeToast(t.id)">×</button>
+    </p>
+  </div>
+</template>
+
+--- Vue errorToast.js
+import { ref } from 'vue';
+import { isAxiosError, isCancel } from 'axios';
+import api from '@/api';
+
+const SHOW_MS = 5000;
+let lastId = 0;
+
+export const toasts = ref([]);
+export const closeToast = (id) => { toasts.value = toasts.value.filter(t => t.id !== id); };
+
+function showToast(message) {
+  if (toasts.value.some(t => t.message === message)) return;
+  const id = ++lastId;
+  toasts.value = [...toasts.value, { id, message }];
+  setTimeout(() => closeToast(id), SHOW_MS);
+}
+
+api.interceptors.response.use(undefined, e => {
+  const status = isAxiosError(e) ? e.response?.status : undefined;
+  if (!isCancel(e) && status !== 400) {
+    const message = status && status < 500 ? e.response.data?.message : '';
+    showToast(message || (status ? `처리하지 못했습니다. (${status})` : '서버에 연결하지 못했습니다.'));
+  }
+  return Promise.reject(e);
+});
+
+--- React PartActions.jsx
+import { useState } from 'react';
+import api from '@/api';
+import ToastList from './ToastList';
+
+export default function PartActions() {
+  const [result, setResult] = useState('');
+
+  async function request(url) {
+    setResult('');
+    try {
+      await api.post(url);
+      setResult('처리했습니다.');
+    } catch { /* 알림은 인터셉터가 띄운다 */ }
+  }
+
+  return (
+    <>
+      <div>
+        <button onClick={() => request('/part/approve')}>승인 요청</button>
+        <button onClick={() => request('/part/sync')}>도면 동기화</button>
+        <button onClick={() => request('/part/close')}>마감</button>
+      </div>
+      <p role="status">{result}</p>
+      <ToastList />
+    </>
+  );
+}
+
+--- React ToastList.jsx
+import { closeToast, useToasts } from './errorToast';
+
+export default function ToastList() {
+  const toasts = useToasts(s => s.toasts);
+
+  return (
+    <div className="toasts" role="alert">
+      {toasts.map(t => (
+        <p key={t.id}>{t.message}<button aria-label="알림 닫기" onClick={() => closeToast(t.id)}>×</button></p>
+      ))}
+    </div>
+  );
+}
+
+--- React errorToast.js
+import { create } from 'zustand';
+import { isAxiosError, isCancel } from 'axios';
+import api from '@/api';
+
+const SHOW_MS = 5000;
+let lastId = 0;
+
+export const useToasts = create(() => ({ toasts: [] }));
+export const closeToast = (id) => useToasts.setState(s => ({ toasts: s.toasts.filter(t => t.id !== id) }));
+
+function showToast(message) {
+  const { toasts } = useToasts.getState();
+  if (toasts.some(t => t.message === message)) return;
+  const id = ++lastId;
+  useToasts.setState({ toasts: [...toasts, { id, message }] });
+  setTimeout(() => closeToast(id), SHOW_MS);
+}
+
+api.interceptors.response.use(undefined, e => {
+  const status = isAxiosError(e) ? e.response?.status : undefined;
+  if (!isCancel(e) && status !== 400) {
+    const message = status && status < 500 ? e.response.data?.message : '';
+    showToast(message || (status ? `처리하지 못했습니다. (${status})` : '서버에 연결하지 못했습니다.'));
+  }
+  return Promise.reject(e);
+});

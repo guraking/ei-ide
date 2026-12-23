@@ -1,0 +1,99 @@
+--- Vue VendorCombo.vue
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import api from '@/api';
+
+const partNo = ref('52910-P2000');
+const vendor = ref('');
+const vendors = ref([]);
+const state = ref('loading');
+
+const emptyText = computed(() => {
+  if (state.value === 'loading') return '조회 중…';
+  if (state.value === 'failed') return '조회 실패';
+  return vendors.value.length ? '협력사를 선택하세요' : '등록된 협력사 없음';
+});
+
+async function search() {
+  const no = partNo.value;
+  vendor.value = '';
+  vendors.value = [];
+  state.value = 'loading';
+  try {
+    const { data } = await api.get('/vendor/list', { params: { partNo: no } });
+    if (no !== partNo.value) return;
+    vendors.value = data;
+    state.value = 'done';
+  } catch {
+    if (no === partNo.value) state.value = 'failed';
+  }
+}
+
+onMounted(search);
+</script>
+
+<template>
+  <p>
+    <label for="partNo">부품</label>
+    <select id="partNo" v-model="partNo" @change="search">
+      <option value="52910-P2000">프런트 범퍼 브래킷</option>
+      <option value="86511-N9000">프런트 범퍼 커버</option>
+    </select>
+    <label for="vendor">협력사</label>
+    <select id="vendor" v-model="vendor" :disabled="!vendors.length">
+      <option value="">{{ emptyText }}</option>
+      <option v-for="v in vendors" :key="v.cd" :value="v.cd">{{ v.cdNm }}</option>
+    </select>
+    <button v-if="state === 'failed'" @click="search">다시 조회</button>
+  </p>
+</template>
+
+--- React VendorCombo.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+const loading = { state: 'loading', vendors: [] };
+
+export default function VendorCombo() {
+  const [query, setQuery] = useState({ partNo: '52910-P2000' });
+  const [vendor, setVendor] = useState('');
+  const [{ state, vendors }, setResult] = useState(loading);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/vendor/list', { params: { partNo: query.partNo }, signal: controller.signal })
+      .then(({ data }) => setResult({ state: 'done', vendors: data }))
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ state: 'failed', vendors: [] });
+      });
+    return () => controller.abort();
+  }, [query]);
+
+  function search(partNo) {
+    setVendor('');
+    setResult(loading);
+    setQuery({ partNo });
+  }
+
+  let emptyText = vendors.length ? '협력사를 선택하세요' : '등록된 협력사 없음';
+  if (state === 'loading') emptyText = '조회 중…';
+  if (state === 'failed') emptyText = '조회 실패';
+
+  return (
+    <>
+      <p>
+        <label htmlFor="partNo">부품</label>
+        <select id="partNo" value={query.partNo} onChange={e => search(e.target.value)}>
+          <option value="52910-P2000">프런트 범퍼 브래킷</option>
+          <option value="86511-N9000">프런트 범퍼 커버</option>
+        </select>
+        <label htmlFor="vendor">협력사</label>
+        <select id="vendor" value={vendor} disabled={!vendors.length} onChange={e => setVendor(e.target.value)}>
+          <option value="">{emptyText}</option>
+          {vendors.map(v => <option key={v.cd} value={v.cd}>{v.cdNm}</option>)}
+        </select>
+        {state === 'failed' && <button onClick={() => search(query.partNo)}>다시 조회</button>}
+      </p>
+    </>
+  );
+}

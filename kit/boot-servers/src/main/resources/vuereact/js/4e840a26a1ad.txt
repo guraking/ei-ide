@@ -1,0 +1,33 @@
+--- Vue MoldNotice.vue
+<script setup>
+import { ref } from 'vue';
+
+const level = ref('normal');
+const bold = ref(false);
+</script>
+
+<template>
+  <p :class="['notice', `notice-${level}`, { bold }]">금형 온도 알림</p>
+  <button @click="level = 'normal'">정상</button>
+  <button @click="level = 'warn'">주의</button>
+  <button @click="level = 'danger'">위험</button>
+  <label><input v-model="bold" type="checkbox" /> 굵게</label>
+</template>
+
+--- React MoldNotice.jsx
+import { useState } from 'react';
+
+export default function MoldNotice() {
+  const [level, setLevel] = useState('normal');
+  const [bold, setBold] = useState(false);
+
+  return (
+    <>
+      <p className={`notice notice-${level}${bold ? ' bold' : ''}`}>금형 온도 알림</p>
+      <button onClick={() => setLevel('normal')}>정상</button>
+      <button onClick={() => setLevel('warn')}>주의</button>
+      <button onClick={() => setLevel('danger')}>위험</button>
+      <label><input type="checkbox" checked={bold} onChange={e => setBold(e.target.checked)} /> 굵게</label>
+    </>
+  );
+}

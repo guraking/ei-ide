@@ -1,0 +1,121 @@
+--- Vue QtyChart.vue
+<script setup>
+import { onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { createBarChart } from './barChart';
+
+const values = ref([120, 40, 75, 90]);
+const canvas = useTemplateRef('canvas');
+let chart;
+
+onMounted(() => {
+  if (!canvas.value) return;
+  chart = createBarChart(canvas.value);
+  chart.draw(values.value);
+});
+watch(values, next => chart?.draw(next));
+onUnmounted(() => chart?.destroy());
+</script>
+
+<template>
+  <button @click="values = [60, 110, 30, 140]">다음 주</button>
+  <button @click="values = []">비우기</button>
+  <canvas ref="canvas" role="img" :aria-label="`수량 ${values.join(', ') || '없음'}`" />
+</template>
+
+--- Vue barChart.js
+const GAP = 12;
+const LABEL_HEIGHT = 18;
+
+export function createBarChart(canvas) {
+  let current = [];
+
+  function draw(values) {
+    current = values;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { clientWidth: width, clientHeight: height } = canvas;
+    canvas.width = width * devicePixelRatio;
+    canvas.height = height * devicePixelRatio;
+    ctx.scale(devicePixelRatio, devicePixelRatio);
+    ctx.textAlign = 'center';
+    const barWidth = (width - GAP) / values.length - GAP;
+    const max = Math.max(1, ...values);
+    for (const [i, value] of values.entries()) {
+      const barHeight = (value / max) * (height - LABEL_HEIGHT);
+      const x = GAP + i * (barWidth + GAP);
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+      ctx.fillStyle = '#1f2937';
+      ctx.fillText(String(value), x + barWidth / 2, height - barHeight - 5);
+    }
+  }
+
+  const observer = new ResizeObserver(() => draw(current));
+  observer.observe(canvas);
+  return { draw, destroy: () => observer.disconnect() };
+}
+
+--- React QtyChart.jsx
+import { useEffect, useRef, useState } from 'react';
+import { createBarChart } from './barChart';
+
+export default function QtyChart() {
+  const [values, setValues] = useState([120, 40, 75, 90]);
+  const canvas = useRef(null);
+  const chart = useRef(null);
+
+  useEffect(() => {
+    if (!canvas.current) return;
+    const created = createBarChart(canvas.current);
+    chart.current = created;
+    return () => {
+      created.destroy();
+      chart.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    chart.current?.draw(values);
+  }, [values]);
+
+  return (
+    <>
+      <button onClick={() => setValues([60, 110, 30, 140])}>다음 주</button>
+      <button onClick={() => setValues([])}>비우기</button>
+      <canvas ref={canvas} role="img" aria-label={`수량 ${values.join(', ') || '없음'}`} />
+    </>
+  );
+}
+
+--- React barChart.js
+const GAP = 12;
+const LABEL_HEIGHT = 18;
+
+export function createBarChart(canvas) {
+  let current = [];
+
+  function draw(values) {
+    current = values;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { clientWidth: width, clientHeight: height } = canvas;
+    canvas.width = width * devicePixelRatio;
+    canvas.height = height * devicePixelRatio;
+    ctx.scale(devicePixelRatio, devicePixelRatio);
+    ctx.textAlign = 'center';
+    const barWidth = (width - GAP) / values.length - GAP;
+    const max = Math.max(1, ...values);
+    for (const [i, value] of values.entries()) {
+      const barHeight = (value / max) * (height - LABEL_HEIGHT);
+      const x = GAP + i * (barWidth + GAP);
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+      ctx.fillStyle = '#1f2937';
+      ctx.fillText(String(value), x + barWidth / 2, height - barHeight - 5);
+    }
+  }
+
+  const observer = new ResizeObserver(() => draw(current));
+  observer.observe(canvas);
+  return { draw, destroy: () => observer.disconnect() };
+}

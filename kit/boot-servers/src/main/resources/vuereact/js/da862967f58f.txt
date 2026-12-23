@@ -1,0 +1,60 @@
+--- Vue StatusList.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const STATUS = {
+  DRAFT: { name: '작성', color: '#64748b' },
+  IN_PROGRESS: { name: '진행', color: '#d97706' },
+  APPROVED: { name: '승인', color: '#16a34a' },
+};
+const parts = [
+  { partNo: '52910-P2000', status: 'APPROVED' },
+  { partNo: '86511-N9000', status: 'IN_PROGRESS' },
+  { partNo: '86350-P1000', status: 'DRAFT' },
+];
+const status = ref('');
+const found = computed(() => parts.filter(part => !status.value || part.status === status.value));
+</script>
+
+<template>
+  <select v-model="status" aria-label="상태">
+    <option value="">전체</option>
+    <option v-for="(info, code) in STATUS" :key="code" :value="code">{{ info.name }}</option>
+  </select>
+  <p v-for="part in found" :key="part.partNo">
+    {{ part.partNo }} <strong :style="{ color: STATUS[part.status].color }">{{ STATUS[part.status].name }}</strong>
+  </p>
+</template>
+
+--- React StatusList.jsx
+import { useState } from 'react';
+
+const STATUS = {
+  DRAFT: { name: '작성', color: '#64748b' },
+  IN_PROGRESS: { name: '진행', color: '#d97706' },
+  APPROVED: { name: '승인', color: '#16a34a' },
+};
+const parts = [
+  { partNo: '52910-P2000', status: 'APPROVED' },
+  { partNo: '86511-N9000', status: 'IN_PROGRESS' },
+  { partNo: '86350-P1000', status: 'DRAFT' },
+];
+
+export default function StatusList() {
+  const [status, setStatus] = useState('');
+  const found = parts.filter(part => !status || part.status === status);
+
+  return (
+    <>
+      <select aria-label="상태" value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="">전체</option>
+        {Object.entries(STATUS).map(([code, info]) => <option key={code} value={code}>{info.name}</option>)}
+      </select>
+      {found.map(part => (
+        <p key={part.partNo}>
+          {part.partNo} <strong style={{ color: STATUS[part.status].color }}>{STATUS[part.status].name}</strong>
+        </p>
+      ))}
+    </>
+  );
+}

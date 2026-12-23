@@ -1,0 +1,53 @@
+--- Vue PartListPage.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref(null);
+const error = ref('');
+
+onMounted(async () => {
+  try {
+    rows.value = (await api.get('/part/list')).data;
+  } catch {
+    error.value = '조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <p v-if="error">{{ error }}</p>
+  <p v-else-if="!rows">조회 중…</p>
+  <p v-else-if="rows.length === 0">등록된 부품이 없습니다.</p>
+  <ul v-else>
+    <li v-for="row in rows" :key="row.partNo">{{ row.partNo }} {{ row.partName }}</li>
+  </ul>
+</template>
+
+--- React PartListPage.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function PartListPage() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/part/list', { signal: controller.signal })
+      .then(res => setRows(res.data))
+      .catch(() => {
+        if (!controller.signal.aborted) setError('조회하지 못했습니다.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (error) return <p>{error}</p>;
+  if (!rows) return <p>조회 중…</p>;
+  if (rows.length === 0) return <p>등록된 부품이 없습니다.</p>;
+  return (
+    <ul>
+      {rows.map(row => <li key={row.partNo}>{row.partNo} {row.partName}</li>)}
+    </ul>
+  );
+}

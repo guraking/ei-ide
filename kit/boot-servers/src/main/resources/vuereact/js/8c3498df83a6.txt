@@ -1,0 +1,115 @@
+--- Vue PartList.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+const cond = reactive({ partNo: '', carType: '' });
+const rows = ref(null);
+const loading = ref(false);
+const error = ref('');
+
+async function search() {
+  if (loading.value) return;
+  loading.value = true;
+  error.value = '';
+  try {
+    const params = { partNo: cond.partNo.trim() || undefined, carType: cond.carType || undefined };
+    rows.value = (await api.get('/part/list', { params })).data;
+  } catch (e) {
+    rows.value = null;
+    error.value = (isAxiosError(e) && e.response?.data?.message) || '조회에 실패했습니다.';
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="search">
+    <input v-model="cond.partNo" placeholder="품번" />
+    <select v-model="cond.carType" aria-label="차종">
+      <option value="">차종 전체</option>
+      <option value="NX4">NX4</option>
+      <option value="MQ4">MQ4</option>
+    </select>
+    <button :disabled="loading">{{ loading ? '조회 중…' : '조회' }}</button>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-else-if="!rows">조건을 넣고 조회하세요.</p>
+  <p v-else-if="!rows.length">조회된 부품이 없습니다.</p>
+  <table v-else>
+    <thead>
+      <tr><th>품번</th><th>품명</th><th>차종</th><th>수량</th></tr>
+    </thead>
+    <tbody>
+      <tr v-for="row in rows" :key="row.partNo">
+        <td>{{ row.partNo }}</td>
+        <td>{{ row.partName }}</td>
+        <td>{{ row.carType }}</td>
+        <td class="num">{{ row.qty.toLocaleString('ko-KR') }}</td>
+      </tr>
+    </tbody>
+  </table>
+</template>
+
+--- React PartList.jsx
+import { useState } from 'react';
+import { isAxiosError } from 'axios';
+import api from '@/api';
+
+export default function PartList() {
+  const [cond, setCond] = useState({ partNo: '', carType: '' });
+  const [rows, setRows] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function search() {
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      const params = { partNo: cond.partNo.trim() || undefined, carType: cond.carType || undefined };
+      setRows((await api.get('/part/list', { params })).data);
+    } catch (e) {
+      setRows(null);
+      setError((isAxiosError(e) && e.response?.data?.message) || '조회에 실패했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); search(); }}>
+        <input value={cond.partNo} onChange={e => setCond({ ...cond, partNo: e.target.value })} placeholder="품번" />
+        <select value={cond.carType} onChange={e => setCond({ ...cond, carType: e.target.value })} aria-label="차종">
+          <option value="">차종 전체</option>
+          <option value="NX4">NX4</option>
+          <option value="MQ4">MQ4</option>
+        </select>
+        <button disabled={loading}>{loading ? '조회 중…' : '조회'}</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!error && !rows && <p>조건을 넣고 조회하세요.</p>}
+      {rows?.length === 0 && !error && <p>조회된 부품이 없습니다.</p>}
+      {!!rows?.length && !error && (
+        <table>
+          <thead>
+            <tr><th>품번</th><th>품명</th><th>차종</th><th>수량</th></tr>
+          </thead>
+          <tbody>
+            {rows.map(row => (
+              <tr key={row.partNo}>
+                <td>{row.partNo}</td>
+                <td>{row.partName}</td>
+                <td>{row.carType}</td>
+                <td className="num">{row.qty.toLocaleString('ko-KR')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}

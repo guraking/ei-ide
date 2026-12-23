@@ -1,0 +1,49 @@
+--- Vue PartCards.vue
+<script setup>
+import PartCard from './PartCard.vue';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 0 },
+];
+</script>
+
+<template>
+  <PartCard v-for="part in parts" :key="part.partNo" v-bind="part" />
+  <PartCard v-bind="parts[0]" :qty="999" />
+</template>
+
+--- Vue PartCard.vue
+<script setup>
+defineProps({
+  partNo: { type: String, required: true },
+  partName: { type: String, required: true },
+  qty: { type: Number, required: true },
+});
+</script>
+
+<template>
+  <p>{{ partNo }} {{ partName }} · {{ qty > 0 ? qty + '개' : '재고 없음' }}</p>
+</template>
+
+--- React PartCards.jsx
+import PartCard from './PartCard';
+
+const parts = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', qty: 120 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', qty: 0 },
+];
+
+export default function PartCards() {
+  return (
+    <>
+      {parts.map(part => <PartCard key={part.partNo} {...part} />)}
+      <PartCard {...parts[0]} qty={999} />
+    </>
+  );
+}
+
+--- React PartCard.jsx
+export default function PartCard({ partNo, partName, qty }) {
+  return <p>{partNo} {partName} · {qty > 0 ? qty + '개' : '재고 없음'}</p>;
+}

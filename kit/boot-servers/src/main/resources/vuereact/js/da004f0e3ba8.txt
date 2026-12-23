@@ -1,0 +1,70 @@
+--- Vue UserPage.vue
+<script setup>
+import { ref } from 'vue';
+import UserEditor from './UserEditor.vue';
+
+const users = [
+  { empNo: 'E1001', userName: '김민수', dept: '차체설계팀' },
+  { empNo: 'E1002', userName: '이서연', dept: '품질보증팀' },
+];
+const selected = ref(users[0]);
+</script>
+
+<template>
+  <button v-for="user in users" :key="user.empNo" @click="selected = user">{{ user.userName }}</button>
+  <UserEditor :key="selected.empNo" :user="selected" />
+</template>
+
+--- Vue UserEditor.vue
+<script setup>
+import { ref } from 'vue';
+
+const props = defineProps({
+  user: { type: Object, required: true },
+});
+
+const dept = ref(props.user.dept);
+const memo = ref('');
+</script>
+
+<template>
+  <h3>{{ user.userName }} ({{ user.empNo }})</h3>
+  <p><label>부서 <input v-model="dept"></label></p>
+  <p><label>메모 <input v-model="memo"></label></p>
+</template>
+
+--- React UserPage.jsx
+import { useState } from 'react';
+import UserEditor from './UserEditor';
+
+const users = [
+  { empNo: 'E1001', userName: '김민수', dept: '차체설계팀' },
+  { empNo: 'E1002', userName: '이서연', dept: '품질보증팀' },
+];
+
+export default function UserPage() {
+  const [selected, setSelected] = useState(users[0]);
+
+  return (
+    <>
+      {users.map(user => <button key={user.empNo} onClick={() => setSelected(user)}>{user.userName}</button>)}
+      <UserEditor key={selected.empNo} user={selected} />
+    </>
+  );
+}
+
+--- React UserEditor.jsx
+import { useState } from 'react';
+
+export default function UserEditor({ user }) {
+  const [dept, setDept] = useState(user.dept);
+  const [memo, setMemo] = useState('');
+
+  return (
+    <>
+      <h3>{user.userName} ({user.empNo})</h3>
+      <p><label>부서 <input value={dept} onChange={e => setDept(e.target.value)} /></label></p>
+      <p><label>메모 <input value={memo} onChange={e => setMemo(e.target.value)} /></label></p>
+    </>
+  );
+}

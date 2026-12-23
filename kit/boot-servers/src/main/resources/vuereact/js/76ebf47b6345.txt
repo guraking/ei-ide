@@ -1,0 +1,109 @@
+--- Vue PartDetail.vue
+<template>
+  <h2>부품 {{ $route.params.partNo }}</h2>
+  <nav>
+    <RouterLink :to="{ name: 'part-info' }">기본 정보</RouterLink>
+    <RouterLink :to="{ name: 'part-history' }">변경 이력</RouterLink>
+  </nav>
+  <RouterView />
+</template>
+
+--- Vue PartInfo.vue
+<template>
+  <p>프런트 범퍼 브래킷 · 가온정밀</p>
+</template>
+
+--- Vue PartHistory.vue
+<template>
+  <ul>
+    <li>2026-12-10 두께 1.2 → 1.4 변경</li>
+    <li>2026-11-02 최초 등록</li>
+  </ul>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import PartDetail from './PartDetail.vue';
+import PartInfo from './PartInfo.vue';
+import PartHistory from './PartHistory.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  linkActiveClass: 'active',
+  routes: [
+    {
+      path: '/part/:partNo',
+      component: PartDetail,
+      children: [
+        { path: '', redirect: { name: 'part-info' } },
+        { path: 'info', name: 'part-info', component: PartInfo },
+        { path: 'history', name: 'part-history', component: PartHistory },
+      ],
+    },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import { RouterView } from 'vue-router';
+import router from './router';
+
+createApp(RouterView).use(router).mount('#app');
+
+--- React PartDetail.jsx
+import { NavLink, Outlet, useParams } from 'react-router-dom';
+
+export default function PartDetail() {
+  const { partNo } = useParams();
+
+  return (
+    <>
+      <h2>부품 {partNo}</h2>
+      <nav>
+        <NavLink to="info">기본 정보</NavLink>
+        <NavLink to="history">변경 이력</NavLink>
+      </nav>
+      <Outlet />
+    </>
+  );
+}
+
+--- React PartInfo.jsx
+export default function PartInfo() {
+  return <p>프런트 범퍼 브래킷 · 가온정밀</p>;
+}
+
+--- React PartHistory.jsx
+export default function PartHistory() {
+  return (
+    <ul>
+      <li>2026-12-10 두께 1.2 → 1.4 변경</li>
+      <li>2026-11-02 최초 등록</li>
+    </ul>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import PartDetail from './PartDetail';
+import PartInfo from './PartInfo';
+import PartHistory from './PartHistory';
+
+export default createBrowserRouter([
+  {
+    path: '/part/:partNo',
+    element: <PartDetail />,
+    children: [
+      { index: true, element: <Navigate to="info" replace /> },
+      { path: 'info', element: <PartInfo /> },
+      { path: 'history', element: <PartHistory /> },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

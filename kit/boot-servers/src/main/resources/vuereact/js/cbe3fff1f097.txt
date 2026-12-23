@@ -1,0 +1,56 @@
+--- Vue PartList.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const result = ref(null);
+const error = ref('');
+
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/part/list', { params: { page: 0, size: 20 } });
+    result.value = data;
+  } catch {
+    error.value = '부품을 조회하지 못했습니다.';
+  }
+});
+</script>
+
+<template>
+  <p v-if="error">{{ error }}</p>
+  <p v-else-if="!result">조회 중…</p>
+  <template v-else>
+    <p>전체 {{ result.totalElements }}건</p>
+    <ul>
+      <li v-for="part in result.content" :key="part.partNo">{{ part.partName }} ({{ part.regDt.slice(0, 10) }})</li>
+    </ul>
+  </template>
+</template>
+
+--- React PartList.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function PartList() {
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/part/list', { params: { page: 0, size: 20 }, signal: controller.signal })
+      .then(({ data }) => setResult(data))
+      .catch(() => { if (!controller.signal.aborted) setError('부품을 조회하지 못했습니다.'); });
+    return () => controller.abort();
+  }, []);
+
+  if (error) return <p>{error}</p>;
+  if (!result) return <p>조회 중…</p>;
+  return (
+    <>
+      <p>전체 {result.totalElements}건</p>
+      <ul>
+        {result.content.map(part => <li key={part.partNo}>{part.partName} ({part.regDt.slice(0, 10)})</li>)}
+      </ul>
+    </>
+  );
+}

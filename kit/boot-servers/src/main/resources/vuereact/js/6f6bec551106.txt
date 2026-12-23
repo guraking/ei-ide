@@ -1,0 +1,83 @@
+--- Vue GuidePage.vue
+<script setup>
+import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+
+const SECTIONS = [
+  { id: 'spec', title: '기본 정보', text: '품번 52910-P2000, 프런트 범퍼 브래킷입니다. 소재는 SPFC590, 두께는 1.6mm 입니다.' },
+  { id: 'price', title: '단가', text: '2026-12-22 부터 4,180원을 적용합니다. 이전 단가는 4,350원입니다.' },
+  { id: 'step', title: '개발 일정', text: '공정 설계를 진행하고 있습니다. 양산 예정일은 2027-04-01 입니다.' },
+  { id: 'issue', title: '이슈', text: '용접 비드 불량 1건을 조치하고 있습니다.' },
+];
+const box = useTemplateRef('box');
+const current = ref(SECTIONS[0].id);
+let observer;
+
+onMounted(() => {
+  const visible = new Set();
+  observer = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (e.isIntersecting) visible.add(e.target.id);
+      else visible.delete(e.target.id);
+    }
+    const first = SECTIONS.find(s => visible.has(s.id));
+    if (first) current.value = first.id;
+  }, { root: box.value, rootMargin: '-1px 0px -70% 0px' });
+  box.value?.querySelectorAll('section').forEach(el => observer.observe(el));
+});
+onUnmounted(() => observer.disconnect());
+
+const move = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+</script>
+
+<template>
+  <div class="guide">
+    <nav aria-label="목차">
+      <button v-for="s in SECTIONS" :key="s.id" :aria-current="current === s.id" @click="move(s.id)">{{ s.title }}</button>
+    </nav>
+    <div ref="box" class="content" tabindex="0">
+      <section v-for="s in SECTIONS" :id="s.id" :key="s.id"><h3>{{ s.title }}</h3><p>{{ s.text }}</p></section>
+    </div>
+  </div>
+</template>
+
+--- React GuidePage.jsx
+import { useEffect, useRef, useState } from 'react';
+
+const SECTIONS = [
+  { id: 'spec', title: '기본 정보', text: '품번 52910-P2000, 프런트 범퍼 브래킷입니다. 소재는 SPFC590, 두께는 1.6mm 입니다.' },
+  { id: 'price', title: '단가', text: '2026-12-22 부터 4,180원을 적용합니다. 이전 단가는 4,350원입니다.' },
+  { id: 'step', title: '개발 일정', text: '공정 설계를 진행하고 있습니다. 양산 예정일은 2027-04-01 입니다.' },
+  { id: 'issue', title: '이슈', text: '용접 비드 불량 1건을 조치하고 있습니다.' },
+];
+
+export default function GuidePage() {
+  const box = useRef(null);
+  const [current, setCurrent] = useState(SECTIONS[0].id);
+
+  useEffect(() => {
+    const visible = new Set();
+    const observer = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.isIntersecting) visible.add(e.target.id);
+        else visible.delete(e.target.id);
+      }
+      const first = SECTIONS.find(s => visible.has(s.id));
+      if (first) setCurrent(first.id);
+    }, { root: box.current, rootMargin: '-1px 0px -70% 0px' });
+    box.current?.querySelectorAll('section').forEach(el => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
+  const move = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  return (
+    <div className="guide">
+      <nav aria-label="목차">
+        {SECTIONS.map(s => <button key={s.id} aria-current={current === s.id} onClick={() => move(s.id)}>{s.title}</button>)}
+      </nav>
+      <div ref={box} className="content" tabIndex={0}>
+        {SECTIONS.map(s => <section key={s.id} id={s.id}><h3>{s.title}</h3><p>{s.text}</p></section>)}
+      </div>
+    </div>
+  );
+}

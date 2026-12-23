@@ -1,0 +1,67 @@
+--- Vue ByteLimit.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const MAX_BYTES = 30;
+const encoder = new TextEncoder();
+const byteLength = (text) => encoder.encode(text).length;
+
+function cutBytes(text, max) {
+  let out = '';
+  for (const ch of text) {
+    if (byteLength(out + ch) > max) break;
+    out += ch;
+  }
+  return out;
+}
+
+const partName = ref('프런트 범퍼');
+const bytes = computed(() => byteLength(partName.value));
+const over = computed(() => bytes.value > MAX_BYTES);
+</script>
+
+<template>
+  <label>품명 <input v-model="partName" :aria-invalid="over" /></label>
+  <p :class="{ over }">{{ bytes }} / {{ MAX_BYTES }} byte</p>
+  <p v-if="over">
+    저장할 수 있는 길이를 넘었습니다.
+    <button @click="partName = cutBytes(partName, MAX_BYTES)">넘친 글자 자르기</button>
+  </p>
+  <button :disabled="over || !partName">저장</button>
+</template>
+
+--- React ByteLimit.jsx
+import { useState } from 'react';
+
+const MAX_BYTES = 30;
+const encoder = new TextEncoder();
+const byteLength = (text) => encoder.encode(text).length;
+
+function cutBytes(text, max) {
+  let out = '';
+  for (const ch of text) {
+    if (byteLength(out + ch) > max) break;
+    out += ch;
+  }
+  return out;
+}
+
+export default function ByteLimit() {
+  const [partName, setPartName] = useState('프런트 범퍼');
+  const bytes = byteLength(partName);
+  const over = bytes > MAX_BYTES;
+
+  return (
+    <>
+      <label>품명 <input value={partName} aria-invalid={over} onChange={e => setPartName(e.target.value)} /></label>
+      <p className={over ? 'over' : ''}>{bytes} / {MAX_BYTES} byte</p>
+      {over && (
+        <p>
+          저장할 수 있는 길이를 넘었습니다.{' '}
+          <button onClick={() => setPartName(cutBytes(partName, MAX_BYTES))}>넘친 글자 자르기</button>
+        </p>
+      )}
+      <button disabled={over || !partName}>저장</button>
+    </>
+  );
+}

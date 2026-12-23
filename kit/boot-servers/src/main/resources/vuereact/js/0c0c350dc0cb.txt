@@ -1,0 +1,82 @@
+--- Vue PartVirtualTable.vue
+<script setup>
+import { computed, ref, shallowRef } from 'vue';
+
+const ROW_HEIGHT = 32;
+const VIEW_HEIGHT = 288;
+const EXTRA = 5;
+
+const rows = shallowRef(Array.from({ length: 10000 }, (_, i) => ({
+  partNo: `52910-${String(i + 1).padStart(5, '0')}`, partName: `범퍼 브래킷 ${i + 1}호`, qty: (i * 7) % 300,
+})));
+const scrollTop = ref(0);
+
+const start = computed(() => Math.max(0, Math.floor(scrollTop.value / ROW_HEIGHT) - EXTRA));
+const end = computed(() => Math.min(rows.value.length, Math.ceil((scrollTop.value + VIEW_HEIGHT) / ROW_HEIGHT) + EXTRA));
+const visible = computed(() => rows.value.slice(start.value, end.value));
+
+function onScroll(e) {
+  scrollTop.value = e.target.scrollTop;
+}
+</script>
+
+<template>
+  <p>전체 {{ rows.length.toLocaleString() }}줄 중 {{ visible.length }}줄만 그림</p>
+  <div class="view" :style="{ height: `${VIEW_HEIGHT}px` }" tabindex="0" @scroll="onScroll">
+    <table>
+      <thead><tr><th class="no">순번</th><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+      <tbody>
+        <tr aria-hidden="true" :style="{ height: `${start * ROW_HEIGHT}px` }"></tr>
+        <tr v-for="(r, i) in visible" :key="r.partNo" class="row" :style="{ height: `${ROW_HEIGHT}px` }">
+          <td>{{ start + i + 1 }}</td>
+          <td>{{ r.partNo }}</td>
+          <td>{{ r.partName }}</td>
+          <td>{{ r.qty }}</td>
+        </tr>
+        <tr aria-hidden="true" :style="{ height: `${(rows.length - end) * ROW_HEIGHT}px` }"></tr>
+      </tbody>
+    </table>
+  </div>
+</template>
+
+--- React PartVirtualTable.jsx
+import { useState } from 'react';
+
+const ROW_HEIGHT = 32;
+const VIEW_HEIGHT = 288;
+const EXTRA = 5;
+
+const rows = Array.from({ length: 10000 }, (_, i) => ({
+  partNo: `52910-${String(i + 1).padStart(5, '0')}`, partName: `범퍼 브래킷 ${i + 1}호`, qty: (i * 7) % 300,
+}));
+
+export default function PartVirtualTable() {
+  const [scrollTop, setScrollTop] = useState(0);
+
+  const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - EXTRA);
+  const end = Math.min(rows.length, Math.ceil((scrollTop + VIEW_HEIGHT) / ROW_HEIGHT) + EXTRA);
+  const visible = rows.slice(start, end);
+
+  return (
+    <>
+      <p>전체 {rows.length.toLocaleString()}줄 중 {visible.length}줄만 그림</p>
+      <div className="view" style={{ height: VIEW_HEIGHT }} tabIndex={0} onScroll={e => setScrollTop(e.currentTarget.scrollTop)}>
+        <table>
+          <thead><tr><th className="no">순번</th><th>품번</th><th>품명</th><th>수량</th></tr></thead>
+          <tbody>
+            <tr aria-hidden="true" style={{ height: start * ROW_HEIGHT }} />
+            {visible.map((r, i) => (
+              <tr key={r.partNo} className="row" style={{ height: ROW_HEIGHT }}>
+                <td>{start + i + 1}</td>
+                <td>{r.partNo}</td>
+                <td>{r.partName}</td>
+                <td>{r.qty}</td>
+              </tr>
+            ))}
+            <tr aria-hidden="true" style={{ height: (rows.length - end) * ROW_HEIGHT }} />
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

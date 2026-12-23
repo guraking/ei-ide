@@ -1,0 +1,38 @@
+--- Vue VendorMulti.vue
+<script setup>
+import { ref } from 'vue';
+
+const VENDORS = ['가온정밀', '한울테크', '다온산업', '세림화학'];
+const selected = ref([]);
+</script>
+
+<template>
+  <select v-model="selected" multiple size="4" aria-label="업체">
+    <option v-for="v in VENDORS" :key="v" :value="v">{{ v }}</option>
+  </select>
+  <p>{{ selected.length }}곳: {{ selected.join(', ') || '없음' }}</p>
+</template>
+
+--- React VendorMulti.jsx
+import { useState } from 'react';
+
+const VENDORS = ['가온정밀', '한울테크', '다온산업', '세림화학'];
+
+export default function VendorMulti() {
+  const [selected, setSelected] = useState([]);
+
+  return (
+    <>
+      <select
+        multiple
+        size={4}
+        value={selected}
+        onChange={e => setSelected(Array.from(e.target.selectedOptions, o => o.value))}
+        aria-label="업체"
+      >
+        {VENDORS.map(v => <option key={v} value={v}>{v}</option>)}
+      </select>
+      <p>{selected.length}곳: {selected.join(', ') || '없음'}</p>
+    </>
+  );
+}

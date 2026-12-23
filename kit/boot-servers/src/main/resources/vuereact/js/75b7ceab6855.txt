@@ -1,0 +1,136 @@
+--- Vue TokenPage.vue
+<script setup>
+import { ref } from 'vue';
+import http from './http';
+
+const URLS = ['/part/list', '/issue/list', '/code/list'];
+const message = ref('');
+
+async function loadAll() {
+  message.value = '조회 중…';
+  try {
+    const all = await Promise.all(URLS.map(url => http.get(url)));
+    message.value = `${all.length}개 모두 조회했습니다.`;
+  } catch {
+    message.value = sessionStorage.getItem('token') ? '조회하지 못했습니다.' : '로그인이 끝났습니다. 다시 로그인하세요.';
+  }
+}
+</script>
+
+<template>
+  <button @click="loadAll">세 가지 한꺼번에 조회</button>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- Vue http.js
+import axios from 'axios';
+import api from '@/api';
+
+const bearer = () => {
+  const token = sessionStorage.getItem('token');
+  return token ? `Bearer ${token}` : null;
+};
+const REFRESH_TIMEOUT_MS = 10000;
+let refreshing = null;
+
+async function refresh() {
+  try {
+    // 리프레시 토큰은 HttpOnly 쿠키로 오간다
+    const { data } = await axios.post('/api/auth/refresh', null, { timeout: REFRESH_TIMEOUT_MS });
+    sessionStorage.setItem('token', data.token);
+  } catch (e) {
+    if (axios.isAxiosError(e) && e.response?.status === 401) sessionStorage.removeItem('token');
+    throw e;
+  }
+}
+
+api.interceptors.request.use(config => {
+  const auth = bearer();
+  if (auth) config.headers.set('Authorization', auth);
+  return config;
+});
+
+api.interceptors.response.use(null, async (error) => {
+  if (!axios.isAxiosError(error) || error.response?.status !== 401 || !error.config) throw error;
+  const config = error.config;
+  if (config.retried) throw error;
+  // 늦게 온 401 이면 이미 새 토큰이 있으므로 받지 않고 다시 보내기만 한다
+  if ((config.headers.get('Authorization') ?? null) === bearer()) {
+    refreshing ??= refresh().finally(() => { refreshing = null; });
+    await refreshing;
+  }
+  config.retried = true;
+  return api(config);
+});
+
+export default api;
+
+--- React TokenPage.jsx
+import { useState } from 'react';
+import http from './http';
+
+const URLS = ['/part/list', '/issue/list', '/code/list'];
+
+export default function TokenPage() {
+  const [message, setMessage] = useState('');
+
+  async function loadAll() {
+    setMessage('조회 중…');
+    try {
+      const all = await Promise.all(URLS.map(url => http.get(url)));
+      setMessage(`${all.length}개 모두 조회했습니다.`);
+    } catch {
+      setMessage(sessionStorage.getItem('token') ? '조회하지 못했습니다.' : '로그인이 끝났습니다. 다시 로그인하세요.');
+    }
+  }
+
+  return (
+    <>
+      <button onClick={loadAll}>세 가지 한꺼번에 조회</button>
+      <p role="status">{message}</p>
+    </>
+  );
+}
+
+--- React http.js
+import axios from 'axios';
+import api from '@/api';
+
+const bearer = () => {
+  const token = sessionStorage.getItem('token');
+  return token ? `Bearer ${token}` : null;
+};
+const REFRESH_TIMEOUT_MS = 10000;
+let refreshing = null;
+
+async function refresh() {
+  try {
+    // 리프레시 토큰은 HttpOnly 쿠키로 오간다
+    const { data } = await axios.post('/api/auth/refresh', null, { timeout: REFRESH_TIMEOUT_MS });
+    sessionStorage.setItem('token', data.token);
+  } catch (e) {
+    if (axios.isAxiosError(e) && e.response?.status === 401) sessionStorage.removeItem('token');
+    throw e;
+  }
+}
+
+api.interceptors.request.use(config => {
+  const auth = bearer();
+  if (auth) config.headers.set('Authorization', auth);
+  return config;
+});
+
+api.interceptors.response.use(null, async (error) => {
+  if (!axios.isAxiosError(error) || error.response?.status !== 401 || !error.config) throw error;
+  const config = error.config;
+  if (config.retried) throw error;
+  // 늦게 온 401 이면 이미 새 토큰이 있으므로 받지 않고 다시 보내기만 한다
+  if ((config.headers.get('Authorization') ?? null) === bearer()) {
+    refreshing ??= refresh().finally(() => { refreshing = null; });
+    await refreshing;
+  }
+  config.retried = true;
+  return api(config);
+});
+
+export default api;

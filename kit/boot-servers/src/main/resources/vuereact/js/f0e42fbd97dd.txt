@@ -1,0 +1,69 @@
+--- Vue OrderForm.vue
+<script setup>
+import { reactive, ref } from 'vue';
+import api from '@/api';
+
+const form = reactive({ partNo: '', qty: 10 });
+const saving = ref(false);
+const message = ref('');
+
+async function submit() {
+  saving.value = true;
+  message.value = '';
+  try {
+    await api.post('/order', form);
+    message.value = `${form.partNo} 발주했습니다.`;
+    form.partNo = '';
+  } catch {
+    message.value = '발주하지 못했습니다. 다시 시도하세요.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <input v-model.trim="form.partNo" placeholder="품번" pattern=".*\S.*" required :readonly="saving" />
+    <input v-model.number="form.qty" type="number" min="1" placeholder="수량" required :readonly="saving" />
+    <button :disabled="saving">{{ saving ? '저장 중' : '발주' }}</button>
+  </form>
+  <p>{{ message }}</p>
+</template>
+
+--- React OrderForm.jsx
+import { useState } from 'react';
+import api from '@/api';
+
+export default function OrderForm() {
+  const [partNo, setPartNo] = useState('');
+  const [qty, setQty] = useState('10');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function submit(e) {
+    e.preventDefault();
+    setSaving(true);
+    setMessage('');
+    try {
+      await api.post('/order', { partNo: partNo.trim(), qty: Number(qty) });
+      setMessage(`${partNo.trim()} 발주했습니다.`);
+      setPartNo('');
+    } catch {
+      setMessage('발주하지 못했습니다. 다시 시도하세요.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={submit}>
+        <input value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="품번" pattern=".*\S.*" required readOnly={saving} />
+        <input type="number" min="1" value={qty} onChange={e => setQty(e.target.value)} placeholder="수량" required readOnly={saving} />
+        <button disabled={saving}>{saving ? '저장 중' : '발주'}</button>
+      </form>
+      <p>{message}</p>
+    </>
+  );
+}

@@ -1,0 +1,90 @@
+--- Vue FavoriteParts.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', favorite: false },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', favorite: true },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', favorite: false },
+]);
+const pending = ref([]);
+const error = ref('');
+
+const mark = (partNo, favorite) => {
+  rows.value = rows.value.map(r => (r.partNo === partNo ? { ...r, favorite } : r));
+};
+
+async function toggle({ partNo, partName, favorite }) {
+  if (pending.value.includes(partNo)) return;
+  pending.value = [...pending.value, partNo];
+  error.value = '';
+  mark(partNo, !favorite);
+  try {
+    await api.put(`/part/${encodeURIComponent(partNo)}/favorite`, { favorite: !favorite });
+  } catch {
+    mark(partNo, favorite);
+    error.value = `${partName} 관심 표시를 바꾸지 못했습니다.`;
+  } finally {
+    pending.value = pending.value.filter(p => p !== partNo);
+  }
+}
+</script>
+
+<template>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <ul>
+    <li v-for="row in rows" :key="row.partNo">
+      <button :aria-pressed="row.favorite" :aria-label="`${row.partName} 관심`" @click="toggle(row)">{{ row.favorite ? '★' : '☆' }}</button>
+      <span class="name">{{ row.partNo }} {{ row.partName }}</span>
+    </li>
+  </ul>
+</template>
+
+--- React FavoriteParts.jsx
+import { useRef, useState } from 'react';
+import api from '@/api';
+
+const PARTS = [
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', favorite: false },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', favorite: true },
+  { partNo: '86611-R5000', partName: '리어 범퍼 커버', favorite: false },
+];
+
+export default function FavoriteParts() {
+  const [rows, setRows] = useState(PARTS);
+  const [error, setError] = useState('');
+  const pending = useRef(new Set());
+
+  const mark = (partNo, favorite) =>
+    setRows(prev => prev.map(r => (r.partNo === partNo ? { ...r, favorite } : r)));
+
+  async function toggle({ partNo, partName, favorite }) {
+    if (pending.current.has(partNo)) return;
+    pending.current.add(partNo);
+    setError('');
+    mark(partNo, !favorite);
+    try {
+      await api.put(`/part/${encodeURIComponent(partNo)}/favorite`, { favorite: !favorite });
+    } catch {
+      mark(partNo, favorite);
+      setError(`${partName} 관심 표시를 바꾸지 못했습니다.`);
+    } finally {
+      pending.current.delete(partNo);
+    }
+  }
+
+  return (
+    <>
+      {error && <p className="error" role="alert">{error}</p>}
+      <ul>
+        {rows.map(row => (
+          <li key={row.partNo}>
+            <button aria-pressed={row.favorite} aria-label={`${row.partName} 관심`} onClick={() => toggle(row)}>{row.favorite ? '★' : '☆'}</button>
+            <span className="name">{row.partNo} {row.partName}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

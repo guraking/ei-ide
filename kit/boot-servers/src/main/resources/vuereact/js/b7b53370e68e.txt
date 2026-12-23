@@ -1,0 +1,174 @@
+--- Vue PartEditGrid.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const rows = ref([]);
+const message = ref('');
+const saving = ref(false);
+let newCount = 0;
+
+const stateOf = (r) => (r.isNew ? '추가' : r.deleted ? '삭제' : r.changed ? '수정' : '');
+const toPart = ({ partNo, partName, qty }) => ({ partNo, partName, qty });
+
+async function load() {
+  try {
+    const { data } = await api.get('/part/list');
+    rows.value = data.map(p => ({ ...p, key: p.partNo, isNew: false, changed: false, deleted: false }));
+  } catch {
+    message.value = '조회하지 못했습니다.';
+  }
+}
+onMounted(load);
+
+function addRow() {
+  rows.value.push({ key: `new-${++newCount}`, partNo: '', partName: '', qty: 1, isNew: true, changed: false, deleted: false });
+}
+
+function removeRow(row) {
+  if (row.isNew) rows.value = rows.value.filter(r => r.key !== row.key);
+  else row.deleted = !row.deleted;
+}
+
+async function save() {
+  const inserts = rows.value.filter(r => r.isNew).map(toPart);
+  const updates = rows.value.filter(r => r.changed && !r.isNew && !r.deleted).map(toPart);
+  const deletes = rows.value.filter(r => r.deleted).map(r => r.partNo);
+  if (!inserts.length && !updates.length && !deletes.length) {
+    message.value = '저장할 내용이 없습니다.';
+    return;
+  }
+  if ([...inserts, ...updates].some(p => !p.partNo.trim() || p.qty === '')) {
+    message.value = '품번과 수량을 입력하세요.';
+    return;
+  }
+  saving.value = true;
+  try {
+    await api.post('/part/save', { inserts, updates, deletes });
+    message.value = `추가 ${inserts.length} · 수정 ${updates.length} · 삭제 ${deletes.length}건을 저장했습니다.`;
+    rows.value = rows.value.filter(r => !r.deleted).map(r => ({ ...r, isNew: false, changed: false }));
+    await load();
+  } catch {
+    message.value = '저장하지 못했습니다. 입력한 내용은 그대로 있습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div>
+    <button :disabled="saving" @click="addRow">행 추가</button>
+    <button :disabled="saving" @click="save">저장</button>
+  </div>
+  <table :inert="saving">
+    <thead><tr><th class="state">상태</th><th>품번</th><th>품명</th><th class="qty">수량</th><th class="btn">삭제</th></tr></thead>
+    <tbody>
+      <tr v-for="(r, i) in rows" :key="r.key" :class="{ deleted: r.deleted }">
+        <td>{{ stateOf(r) }}</td>
+        <td><input v-model="r.partNo" :disabled="!r.isNew" :aria-label="`${i + 1}행 품번`"></td>
+        <td><input v-model="r.partName" :disabled="r.deleted" :aria-label="`${i + 1}행 품명`" @input="r.changed = true"></td>
+        <td><input v-model.number="r.qty" type="number" :disabled="r.deleted" :aria-label="`${i + 1}행 수량`" @input="r.changed = true"></td>
+        <td><button :aria-label="`${i + 1}행 삭제`" @click="removeRow(r)">{{ r.deleted ? '취소' : '삭제' }}</button></td>
+      </tr>
+      <tr v-if="!rows.length"><td colspan="5">부품이 없습니다.</td></tr>
+    </tbody>
+  </table>
+  <p role="status">{{ message }}</p>
+</template>
+
+--- React PartEditGrid.jsx
+import { useEffect, useRef, useState } from 'react';
+import api from '@/api';
+
+const stateOf = (r) => (r.isNew ? '추가' : r.deleted ? '삭제' : r.changed ? '수정' : '');
+const toPart = ({ partNo, partName, qty }) => ({ partNo, partName, qty });
+
+export default function PartEditGrid() {
+  const [rows, setRows] = useState([]);
+  const [version, setVersion] = useState(0);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const newCount = useRef(0);
+
+  useEffect(() => {
+    let alive = true;
+    api.get('/part/list')
+      .then(({ data }) => {
+        if (alive) setRows(data.map(p => ({ ...p, key: p.partNo, isNew: false, changed: false, deleted: false })));
+      })
+      .catch(() => { if (alive) setMessage('조회하지 못했습니다.'); });
+    return () => { alive = false; };
+  }, [version]);
+
+  const change = (key, part) => setRows(list => list.map(r => (r.key === key ? { ...r, ...part } : r)));
+
+  function addRow() {
+    const key = `new-${++newCount.current}`;
+    setRows([...rows, { key, partNo: '', partName: '', qty: 1, isNew: true, changed: false, deleted: false }]);
+  }
+
+  function removeRow(row) {
+    if (row.isNew) setRows(rows.filter(r => r.key !== row.key));
+    else change(row.key, { deleted: !row.deleted });
+  }
+
+  async function save() {
+    const inserts = rows.filter(r => r.isNew).map(toPart);
+    const updates = rows.filter(r => r.changed && !r.isNew && !r.deleted).map(toPart);
+    const deletes = rows.filter(r => r.deleted).map(r => r.partNo);
+    if (!inserts.length && !updates.length && !deletes.length) {
+      setMessage('저장할 내용이 없습니다.');
+      return;
+    }
+    if ([...inserts, ...updates].some(p => !p.partNo.trim() || p.qty === '')) {
+      setMessage('품번과 수량을 입력하세요.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.post('/part/save', { inserts, updates, deletes });
+      setMessage(`추가 ${inserts.length} · 수정 ${updates.length} · 삭제 ${deletes.length}건을 저장했습니다.`);
+      setRows(list => list.filter(r => !r.deleted).map(r => ({ ...r, isNew: false, changed: false })));
+      setVersion(v => v + 1);
+    } catch {
+      setMessage('저장하지 못했습니다. 입력한 내용은 그대로 있습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <button disabled={saving} onClick={addRow}>행 추가</button>
+        <button disabled={saving} onClick={save}>저장</button>
+      </div>
+      <table inert={saving}>
+        <thead><tr><th className="state">상태</th><th>품번</th><th>품명</th><th className="qty">수량</th><th className="btn">삭제</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.key} className={r.deleted ? 'deleted' : ''}>
+              <td>{stateOf(r)}</td>
+              <td>
+                <input value={r.partNo} disabled={!r.isNew} aria-label={`${i + 1}행 품번`}
+                  onChange={e => change(r.key, { partNo: e.target.value })} />
+              </td>
+              <td>
+                <input value={r.partName} disabled={r.deleted} aria-label={`${i + 1}행 품명`}
+                  onChange={e => change(r.key, { partName: e.target.value, changed: true })} />
+              </td>
+              <td>
+                <input type="number" value={r.qty} disabled={r.deleted} aria-label={`${i + 1}행 수량`}
+                  onChange={e => change(r.key, { qty: e.target.value === '' ? '' : Number(e.target.value), changed: true })} />
+              </td>
+              <td><button aria-label={`${i + 1}행 삭제`} onClick={() => removeRow(r)}>{r.deleted ? '취소' : '삭제'}</button></td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={5}>부품이 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <p role="status">{message}</p>
+    </>
+  );
+}

@@ -1,0 +1,98 @@
+--- Vue DashboardPage.vue
+<script setup>
+import ErrorBoundary from './ErrorBoundary.vue';
+import StockCard from './StockCard.vue';
+</script>
+
+<template>
+  <p>오늘 결재 3건</p>
+  <ErrorBoundary><StockCard /></ErrorBoundary>
+</template>
+
+--- Vue ErrorBoundary.vue
+<script setup>
+import { onErrorCaptured, ref } from 'vue';
+
+const failed = ref(false);
+
+onErrorCaptured(error => {
+  console.error('화면 에러', error);
+  failed.value = true;
+  return false;
+});
+</script>
+
+<template>
+  <div v-if="failed" role="alert">화면을 그리지 못했습니다. <button @click="failed = false">다시 시도</button></div>
+  <slot v-else />
+</template>
+
+--- Vue StockCard.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const stock = ref(null);
+
+onMounted(async () => {
+  stock.value = (await api.get('/stock/summary')).data;
+});
+</script>
+
+<template>
+  <p>{{ stock ? `총 재고 ${stock.total.toLocaleString('ko-KR')}개` : '조회 중…' }}</p>
+</template>
+
+--- React DashboardPage.jsx
+import ErrorBoundary from './ErrorBoundary';
+import StockCard from './StockCard';
+
+export default function DashboardPage() {
+  return (
+    <>
+      <p>오늘 결재 3건</p>
+      <ErrorBoundary><StockCard /></ErrorBoundary>
+    </>
+  );
+}
+
+--- React ErrorBoundary.jsx
+import { Component } from 'react';
+
+export default class ErrorBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error) {
+    console.error('화면 에러', error);
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div role="alert">화면을 그리지 못했습니다. <button onClick={() => this.setState({ failed: false })}>다시 시도</button></div>;
+  }
+}
+
+--- React StockCard.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function StockCard() {
+  const [stock, setStock] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/stock/summary', { signal: controller.signal })
+      .then(res => setStock(res.data))
+      .catch(e => { if (!controller.signal.aborted) setError(e); });
+    return () => controller.abort();
+  }, []);
+
+  if (error) throw error;
+
+  return <p>{stock ? `총 재고 ${stock.total.toLocaleString('ko-KR')}개` : '조회 중…'}</p>;
+}

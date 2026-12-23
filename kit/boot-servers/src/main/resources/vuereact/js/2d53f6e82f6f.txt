@@ -1,0 +1,150 @@
+--- Vue PartRowEdit.vue
+<script setup>
+import { ref } from 'vue';
+import axios from 'axios';
+import api from '@/api';
+
+const rows = ref([
+  { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', unitPrice: 3200 },
+  { partNo: '86511-N9000', partName: '프런트 범퍼 커버', unitPrice: 48500 },
+  { partNo: '64101-P2100', partName: '라디에이터 서포트', unitPrice: 21700 },
+]);
+const form = ref(null);
+const error = ref('');
+const saving = ref(false);
+
+function start(row) {
+  form.value = { ...row };
+  error.value = '';
+}
+
+function cancel() {
+  form.value = null;
+  error.value = '';
+}
+
+async function save() {
+  const saved = form.value;
+  if (!saved) return;
+  if (!saved.partName.trim() || saved.unitPrice === '') {
+    error.value = '품명과 단가를 입력하세요.';
+    return;
+  }
+  saving.value = true;
+  try {
+    await api.put(`/part/${saved.partNo}`, saved);
+    rows.value = rows.value.map(r => (r.partNo === saved.partNo ? saved : r));
+    cancel();
+  } catch (e) {
+    error.value = (axios.isAxiosError(e) && e.response?.data?.message) || '저장하지 못했습니다.';
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <table>
+    <thead><tr><th>품번</th><th>품명</th><th class="price">단가</th><th class="btn">작업</th></tr></thead>
+    <tbody>
+      <tr v-for="r in rows" :key="r.partNo">
+        <td>{{ r.partNo }}</td>
+        <template v-if="form?.partNo === r.partNo">
+          <td><input v-model="form.partName" aria-label="품명" :disabled="saving"></td>
+          <td><input v-model.number="form.unitPrice" type="number" aria-label="단가" :disabled="saving"></td>
+          <td>
+            <button :disabled="saving" @click="save">저장</button>
+            <button :disabled="saving" @click="cancel">취소</button>
+          </td>
+        </template>
+        <template v-else>
+          <td>{{ r.partName }}</td>
+          <td class="price">{{ r.unitPrice.toLocaleString() }}</td>
+          <td><button :disabled="!!form" :aria-label="`${r.partNo} 수정`" @click="start(r)">수정</button></td>
+        </template>
+      </tr>
+    </tbody>
+  </table>
+  <p class="error" role="alert">{{ error }}</p>
+</template>
+
+--- React PartRowEdit.jsx
+import { useState } from 'react';
+import axios from 'axios';
+import api from '@/api';
+
+export default function PartRowEdit() {
+  const [rows, setRows] = useState([
+    { partNo: '52910-P2000', partName: '프런트 범퍼 브래킷', unitPrice: 3200 },
+    { partNo: '86511-N9000', partName: '프런트 범퍼 커버', unitPrice: 48500 },
+    { partNo: '64101-P2100', partName: '라디에이터 서포트', unitPrice: 21700 },
+  ]);
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  function start(row) {
+    setForm({ ...row });
+    setError('');
+  }
+
+  function cancel() {
+    setForm(null);
+    setError('');
+  }
+
+  async function save(saved) {
+    if (!saved.partName.trim() || saved.unitPrice === '') {
+      setError('품명과 단가를 입력하세요.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.put(`/part/${saved.partNo}`, saved);
+      setRows(list => list.map(r => (r.partNo === saved.partNo ? saved : r)));
+      cancel();
+    } catch (e) {
+      setError((axios.isAxiosError(e) && e.response?.data?.message) || '저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <table>
+        <thead><tr><th>품번</th><th>품명</th><th className="price">단가</th><th className="btn">작업</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.partNo}>
+              <td>{r.partNo}</td>
+              {form?.partNo === r.partNo ? (
+                <>
+                  <td>
+                    <input value={form.partName} aria-label="품명" disabled={saving}
+                      onChange={e => setForm({ ...form, partName: e.target.value })} />
+                  </td>
+                  <td>
+                    <input type="number" value={form.unitPrice} aria-label="단가" disabled={saving}
+                      onChange={e => setForm({ ...form, unitPrice: e.target.value === '' ? '' : Number(e.target.value) })} />
+                  </td>
+                  <td>
+                    <button disabled={saving} onClick={() => save(form)}>저장</button>
+                    <button disabled={saving} onClick={cancel}>취소</button>
+                  </td>
+                </>
+              ) : (
+                <>
+                  <td>{r.partName}</td>
+                  <td className="price">{r.unitPrice.toLocaleString()}</td>
+                  <td><button disabled={!!form} aria-label={`${r.partNo} 수정`} onClick={() => start(r)}>수정</button></td>
+                </>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="error" role="alert">{error}</p>
+    </>
+  );
+}

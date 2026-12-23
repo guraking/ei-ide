@@ -1,0 +1,98 @@
+--- Vue App.vue
+<template>
+  <nav>
+    <RouterLink to="/">홈</RouterLink>
+    <RouterLink to="/part">부품</RouterLink>
+  </nav>
+  <RouterView />
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import Home from './Home.vue';
+import PartList from './PartList.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', component: Home },
+    { path: '/part', component: PartList },
+  ],
+});
+
+--- Vue Home.vue
+<template>
+  <h2>홈</h2>
+  <p>메뉴를 고르세요.</p>
+</template>
+
+--- Vue PartList.vue
+<template>
+  <h2>부품 목록</h2>
+  <p>52910-P2000 프런트 범퍼 브래킷</p>
+</template>
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { Link, Outlet } from 'react-router-dom';
+
+export default function App() {
+  return (
+    <>
+      <nav>
+        <Link to="/">홈</Link>
+        <Link to="/part">부품</Link>
+      </nav>
+      <Outlet />
+    </>
+  );
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import Home from './Home';
+import PartList from './PartList';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [
+      { path: '/', element: <Home /> },
+      { path: '/part', element: <PartList /> },
+    ],
+  },
+]);
+
+--- React Home.jsx
+export default function Home() {
+  return (
+    <>
+      <h2>홈</h2>
+      <p>메뉴를 고르세요.</p>
+    </>
+  );
+}
+
+--- React PartList.jsx
+export default function PartList() {
+  return (
+    <>
+      <h2>부품 목록</h2>
+      <p>52910-P2000 프런트 범퍼 브래킷</p>
+    </>
+  );
+}
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

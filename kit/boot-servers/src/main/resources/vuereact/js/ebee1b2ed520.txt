@@ -1,0 +1,129 @@
+--- Vue App.vue
+<script setup>
+import { computed } from 'vue';
+import { useRoute } from 'vue-router';
+const route = useRoute();
+const crumbs = computed(() => route.matched.filter(record => record.meta.title).map(record => {
+  const title = record.meta.title;
+  return {
+    path: record.path.replace(/:(\w+)/g, (_, name) => encodeURIComponent(String(route.params[name]))),
+    title: typeof title === 'function' ? title(route.params) : title,
+  };
+}));
+</script>
+
+<template>
+  <nav aria-label="현재 위치">
+    <ol>
+      <li v-for="(crumb, i) in crumbs" :key="crumb.path">
+        <span v-if="i === crumbs.length - 1" aria-current="page">{{ crumb.title }}</span>
+        <RouterLink v-else :to="crumb.path">{{ crumb.title }}</RouterLink>
+      </li>
+    </ol>
+  </nav>
+  <RouterView />
+</template>
+
+--- Vue Page.vue
+<template>
+  <p><RouterLink to="/part/52910-P2000/history">52910-P2000 변경 이력</RouterLink></p>
+</template>
+
+--- Vue router.js
+import { createRouter, createWebHistory } from 'vue-router';
+import Page from './Page.vue';
+
+export default createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/part',
+      meta: { title: '부품 목록' },
+      children: [
+        { path: '', component: Page },
+        {
+          path: ':partNo',
+          meta: { title: (params) => String(params.partNo) },
+          children: [
+            { path: '', component: Page },
+            { path: 'history', component: Page, meta: { title: '변경 이력' } },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+--- Vue main.js
+import { createApp } from 'vue';
+import App from './App.vue';
+import router from './router';
+
+createApp(App).use(router).mount('#app');
+
+--- React App.jsx
+import { Link, Outlet, useMatches } from 'react-router-dom';
+
+export default function App() {
+  const crumbs = useMatches().flatMap(match => {
+    const title = match.handle?.title;
+    return title ? [{ path: match.pathname, title: typeof title === 'function' ? title(match.params) : title }] : [];
+  });
+
+  return (
+    <>
+      <nav aria-label="현재 위치">
+        <ol>
+          {crumbs.map((crumb, i) => (
+            <li key={crumb.path}>
+              {i === crumbs.length - 1 ? <span aria-current="page">{crumb.title}</span> : <Link to={crumb.path}>{crumb.title}</Link>}
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <Outlet />
+    </>
+  );
+}
+
+--- React Page.jsx
+import { Link } from 'react-router-dom';
+
+export default function Page() {
+  return <p><Link to="/part/52910-P2000/history">52910-P2000 변경 이력</Link></p>;
+}
+
+--- React router.jsx
+import { createBrowserRouter } from 'react-router-dom';
+import App from './App';
+import Page from './Page';
+
+export default createBrowserRouter([
+  {
+    element: <App />,
+    children: [
+      {
+        path: '/part',
+        handle: { title: '부품 목록' },
+        children: [
+          { index: true, element: <Page /> },
+          {
+            path: ':partNo',
+            handle: { title: params => params.partNo ?? '' },
+            children: [
+              { index: true, element: <Page /> },
+              { path: 'history', element: <Page />, handle: { title: '변경 이력' } },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+]);
+
+--- React main.jsx
+import { createRoot } from 'react-dom/client';
+import { RouterProvider } from 'react-router-dom';
+import router from './router';
+
+createRoot(document.getElementById('app')).render(<RouterProvider router={router} />);

@@ -1,0 +1,109 @@
+--- Vue PartFind.vue
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+import { errorMessage } from './errorMessage';
+
+const partNo = ref('');
+const found = ref('');
+const error = ref('');
+const loading = ref(false);
+
+async function search() {
+  loading.value = true;
+  found.value = '';
+  error.value = '';
+  try {
+    found.value = (await api.get(`/part/${encodeURIComponent(partNo.value.trim())}`)).data.partName;
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="search">
+    <input v-model="partNo" placeholder="품번" required />
+    <button :disabled="loading">찾기</button>
+  </form>
+  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-if="found">품명 {{ found }}</p>
+</template>
+
+--- Vue errorMessage.js
+import { isAxiosError } from 'axios';
+
+const BY_STATUS = {
+  400: '입력한 값을 확인하세요.',
+  401: '로그인이 끝났습니다. 다시 로그인하세요.',
+  403: '이 기능을 쓸 권한이 없습니다.',
+  404: '없거나 삭제된 자료입니다.',
+  409: '다른 사용자가 먼저 바꿨습니다. 다시 조회하세요.',
+  413: '파일이 너무 큽니다.',
+};
+
+export function errorMessage(e) {
+  if (!isAxiosError(e)) return '화면 처리 중 에러가 났습니다.';
+  if (!e.response) return e.code === 'ECONNABORTED' ? '응답이 너무 늦습니다. 잠시 뒤 다시 하세요.' : '서버에 연결하지 못했습니다. 네트워크를 확인하세요.';
+  const { status, data } = e.response;
+  if (status >= 500) return '서버에서 처리하지 못했습니다. 계속되면 담당자에게 알려 주세요.';
+  return data?.message || BY_STATUS[status] || `요청을 처리하지 못했습니다. (${status})`;
+}
+
+--- React PartFind.jsx
+import { useState } from 'react';
+import api from '@/api';
+import { errorMessage } from './errorMessage';
+
+export default function PartFind() {
+  const [partNo, setPartNo] = useState('');
+  const [found, setFound] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function search() {
+    setLoading(true);
+    setFound('');
+    setError('');
+    try {
+      setFound((await api.get(`/part/${encodeURIComponent(partNo.trim())}`)).data.partName);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={e => { e.preventDefault(); search(); }}>
+        <input value={partNo} onChange={e => setPartNo(e.target.value)} placeholder="품번" required />
+        <button disabled={loading}>찾기</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {found && <p>품명 {found}</p>}
+    </>
+  );
+}
+
+--- React errorMessage.js
+import { isAxiosError } from 'axios';
+
+const BY_STATUS = {
+  400: '입력한 값을 확인하세요.',
+  401: '로그인이 끝났습니다. 다시 로그인하세요.',
+  403: '이 기능을 쓸 권한이 없습니다.',
+  404: '없거나 삭제된 자료입니다.',
+  409: '다른 사용자가 먼저 바꿨습니다. 다시 조회하세요.',
+  413: '파일이 너무 큽니다.',
+};
+
+export function errorMessage(e) {
+  if (!isAxiosError(e)) return '화면 처리 중 에러가 났습니다.';
+  if (!e.response) return e.code === 'ECONNABORTED' ? '응답이 너무 늦습니다. 잠시 뒤 다시 하세요.' : '서버에 연결하지 못했습니다. 네트워크를 확인하세요.';
+  const { status, data } = e.response;
+  if (status >= 500) return '서버에서 처리하지 못했습니다. 계속되면 담당자에게 알려 주세요.';
+  return data?.message || BY_STATUS[status] || `요청을 처리하지 못했습니다. (${status})`;
+}

@@ -1,0 +1,117 @@
+--- Vue NoticeHome.vue
+<script setup>
+import NoticeBadge from './NoticeBadge.vue';
+import NoticeList from './NoticeList.vue';
+</script>
+
+<template>
+  <NoticeBadge />
+  <NoticeList />
+</template>
+
+--- Vue NoticeBadge.vue
+<script setup>
+import { useNotices } from './useNotices';
+
+const { unreadCount } = useNotices();
+</script>
+
+<template>
+  <h3>알림 {{ unreadCount > 0 ? `${unreadCount}건` : '없음' }}</h3>
+</template>
+
+--- Vue NoticeList.vue
+<script setup>
+import { useNotices } from './useNotices';
+
+const { notices, read } = useNotices();
+</script>
+
+<template>
+  <ul>
+    <li v-for="notice in notices" :key="notice.id">
+      {{ notice.title }} <button v-if="!notice.read" :aria-label="`${notice.title} 읽음`" @click="read(notice.id)">읽음</button>
+    </li>
+  </ul>
+</template>
+
+--- Vue useNotices.js
+import { computed, readonly, ref } from 'vue';
+
+const notices = ref([
+  { id: 1, title: 'IS-2026-0142 담당자로 지정되었습니다.', read: false },
+  { id: 2, title: '52910-P2000 결재가 승인되었습니다.', read: false },
+]);
+const unreadCount = computed(() => notices.value.filter(n => !n.read).length);
+
+function read(id) {
+  const notice = notices.value.find(n => n.id === id);
+  if (notice) notice.read = true;
+}
+
+export function useNotices() {
+  return { notices: readonly(notices), unreadCount, read };
+}
+
+--- React NoticeHome.jsx
+import NoticeBadge from './NoticeBadge';
+import NoticeList from './NoticeList';
+
+export default function NoticeHome() {
+  return (
+    <>
+      <NoticeBadge />
+      <NoticeList />
+    </>
+  );
+}
+
+--- React NoticeBadge.jsx
+import { useNotices } from './useNotices';
+
+export default function NoticeBadge() {
+  const { unreadCount } = useNotices();
+  return <h3>알림 {unreadCount > 0 ? `${unreadCount}건` : '없음'}</h3>;
+}
+
+--- React NoticeList.jsx
+import { useNotices } from './useNotices';
+
+export default function NoticeList() {
+  const { notices, read } = useNotices();
+
+  return (
+    <ul>
+      {notices.map(notice => (
+        <li key={notice.id}>
+          {notice.title}{' '}
+          {!notice.read && <button aria-label={`${notice.title} 읽음`} onClick={() => read(notice.id)}>읽음</button>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+--- React useNotices.js
+import { useSyncExternalStore } from 'react';
+
+let notices = [
+  { id: 1, title: 'IS-2026-0142 담당자로 지정되었습니다.', read: false },
+  { id: 2, title: '52910-P2000 결재가 승인되었습니다.', read: false },
+];
+const listeners = new Set();
+
+function subscribe(listener) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function read(id) {
+  notices = notices.map(n => (n.id === id ? { ...n, read: true } : n));
+  for (const listener of listeners) listener();
+}
+
+export function useNotices() {
+  const current = useSyncExternalStore(subscribe, () => notices);
+  return { notices: current, unreadCount: current.filter(n => !n.read).length, read };
+}
