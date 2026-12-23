@@ -2469,6 +2469,7 @@ python kit\git-retry\apply_git_retry.py intellij-community
 python kit\git-status\apply_git_status.py intellij-community
 python kit\exit-fast\apply_exit_fast.py intellij-community
 python kit\git-widget\apply_git_widget.py intellij-community
+python kit\editor-tabs\apply_editor_tabs.py intellij-community
 python kit\ko\apply_ko.py
 python kit\mingit\apply_mingit.py
 python kit\web\apply_web.py
@@ -2488,6 +2489,7 @@ build-windows.bat
       <tr><td><code>kit\git-status\apply_git_status.py</code></td><td>Commit 창 변경 목록을 새로 읽을 때 저장소마다의 <code>git status</code> 와, 켤 때 저장소 등록을 3개씩 동시에 돌리게 손질합니다. 저장소 등록은 worktree 목록 · 최근 브랜치를 뒤에서 읽어 기다리지 않고, 사용자 이름 · 메일은 git 한 번으로 읽습니다. 결과는 그대로이고 기다리는 시간만 줄어듭니다.</td></tr>
       <tr><td><code>kit\exit-fast\apply_exit_fast.py</code></td><td>자동 빌드가 도는 중에 IDE 를 끄면 그 빌드를 15초 · 10초 기다리던 것을, 끄는 중일 때만 기다리지 않게 손질합니다.</td></tr>
       <tr><td><code>kit\git-widget\apply_git_widget.py</code></td><td>상단 툴바의 브랜치 단추가 IntelliJ 목록 대신 「브랜치 바꾸기」 창을 열게 손질합니다. IntelliJ 목록은 그 창의 「전체 메뉴…」 로 엽니다.</td></tr>
+      <tr><td><code>kit\editor-tabs\apply_editor_tabs.py</code></td><td>에디터 탭을 끌 때 탭 높이만큼 벗어나야 떼어 내고, 탭 줄 끝에 놓으면 맨 뒤로 가고, 양 끝에서 탭 줄이 저절로 넘어가게 손질합니다. 휠 한 칸에 탭 하나씩 넘어갑니다.</td></tr>
       <tr><td><code>kit\ko\apply_ko.py</code></td><td>한국어 팩에 우리 번역(kit\ko\override)을 덮어 본체에 넣습니다. 자리표시 · 태그 · 단축 글자 모양이 팩과 다르면 멈춥니다.</td></tr>
       <tr><td><code>kit\mingit\apply_mingit.py</code></td><td>PC 에 Git 이 없을 때 쓸 MinGit 을 받아 넣습니다(판 · SHA-256 고정).</td></tr>
       <tr><td><code>kit\web\apply_web.py</code></td><td>Node.js 와 JavaScript · TypeScript · Vue 언어 서버를 받아 넣습니다. 인터넷이 막힌 PC 에서도 언어 서버가 뜹니다.</td></tr>
