@@ -250,6 +250,33 @@ public class AiCheck {
     ei.db.ai.app.Parts.join(models, t -> {});
     eq(java.nio.file.Files.readString(models.resolve("B.gguf")), "new");
 
+    // 나눠진 모델 · ngram 파일: 첫 파일만 목록에 보이고, 빠진 둘째 파일은 ngram 파일로 채우거나 무엇이 없는지 알린다.
+    java.nio.file.Path home4 = java.nio.file.Files.createTempDirectory("aicheck4");
+    java.nio.file.Path models4 = java.nio.file.Files.createDirectories(home4.resolve(AiEngine.MODELS));
+    java.nio.file.Path single = java.nio.file.Files.writeString(models4.resolve("Qwen3.5-9B-Q4_K_M.gguf"), "m");
+    java.nio.file.Path first = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf"), "m");
+    java.nio.file.Path vision4 = java.nio.file.Files.writeString(models4.resolve("mmproj-Qwen4-35B-A3B-BF16.gguf"), "v");
+    java.nio.file.Path ngramDir = java.nio.file.Files.createDirectories(models4.resolve("ngram"));
+    java.nio.file.Files.writeString(ngramDir.resolve("Other-7B-ngram-Q8_0.gguf"), "x");
+    eq(AiEngine.separateNgram(single), null);
+    eq(AiEngine.visionFile(first), vision4);
+    try {
+      AiEngine.separateNgram(first);
+      throw new AssertionError("빠진 모델 파일을 못 알아챔");
+    }
+    catch (IOException e) {
+      if (!e.getMessage().contains("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf")) throw new AssertionError(e.getMessage());
+    }
+    java.nio.file.Path beside = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-ngram-Q8_0.gguf"), "n");
+    eq(AiEngine.separateNgram(first), beside);
+    java.nio.file.Path inDir = java.nio.file.Files.writeString(ngramDir.resolve("Qwen4-35B-A3B-ngram-Q8_0.gguf"), "n");
+    eq(AiEngine.separateNgram(first), inDir);
+    java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf"), "n");
+    eq(AiEngine.separateNgram(first), null);
+    eq(AiEngine.models(home4), List.of(single, first));
+    java.nio.file.Path three = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf"), "m");
+    eq(AiEngine.missingShards(three), List.of("Qwen4-35B-A3B-Q8_0-00002-of-00003.gguf", "Qwen4-35B-A3B-Q8_0-00003-of-00003.gguf"));
+
     // 소스 낱말: 카멜 · 밑줄 이름이 같은 붙임 꼴로 만나고, 한글은 두 글자 조각.
     Map<String, Integer> w = AiSource.words("SupPartLink SUP_PART_LINK 공급사");
     eq(w.get("suppartlink"), 2);
