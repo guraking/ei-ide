@@ -43,7 +43,7 @@ import java.util.List;
 final class FixReview extends DialogWrapper {
   private static final String DIMENSION_KEY = "ei.db.codeflow.fix.review";
   private static final String SPLIT_KEY = DIMENSION_KEY + ".split";
-  private static final float SPLIT_PROPORTION = 0.25f;
+  private static final float SPLIT_PROPORTION = 0.3f;
   private static final int WIDTH = 1200;
   private static final int HEIGHT = 760;
   private static final int CHECK = 0;
@@ -175,8 +175,21 @@ final class FixReview extends DialogWrapper {
     if (done[0] == 0) return;
     Notify.info(project, EiDbBundle.message("codeflow.fix.review.done", done[0]));
     applied.run();
-    // 넣지 못한 것이 있으면 까닭을 보게 창을 둔다.
-    if (done[0] == picked.size()) super.doOKAction();
+    // 아직 넣지 않은 것이 있으면 이어서 보게 창을 둔다.
+    if (left() == 0) super.doOKAction();
+  }
+
+  /** 고쳤지만 아직 소스에 넣지 않은 파일 수. */
+  private int left() {
+    int n = 0;
+    for (Edited r : rows) if (!r.applied && r.changed()) n++;
+    return n;
+  }
+
+  /** 몇 분 걸린 AI 답을 실수로 버리지 않게 묻는다. */
+  @Override
+  public void doCancelAction() {
+    if (left() == 0 || Messages.showYesNoDialog(getContentPane(), EiDbBundle.message("codeflow.fix.review.lose", left()), getTitle(), Messages.getQuestionIcon()) == Messages.YES) super.doCancelAction();
   }
 
   private void state(Edited r, String text, boolean bad) {

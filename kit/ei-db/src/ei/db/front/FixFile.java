@@ -6,6 +6,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 「AI 로 고치기」 로 고칠 파일 하나와, 그 파일을 묻는 글. IntelliJ 클래스를 쓰지 않는다.
@@ -25,8 +28,7 @@ public record FixFile(String path, String text, List<Point> points) {
   static final int WHOLE = 12_000;
   /** 긴 파일에서 같이 보내는 앞부분(import · 필드 · resultMap). */
   static final int HEAD = 2_500;
-  private static final String CUT_MARK = "…(줄임. 이 자리는 고치지 않는다)…";
-  private static final String CUT = "\n" + CUT_MARK + "\n";
+  private static final String CUT = "\n…(줄임. 이 자리는 고치지 않는다)…\n";
 
   private static final String SYSTEM = """
       너는 웹 프로젝트의 소스를 잘 아는 개발자다. [요청] 에 맞게 이미 돌고 있는 소스를 고친다. 한 번에 [이번 파일] 하나만 고친다.
@@ -36,6 +38,7 @@ public record FixFile(String path, String text, List<Point> points) {
       - 「없는 필드」 는 이 파일에 아직 없는 것이다. 옆의 비슷한 필드와 같은 모양으로 넣는다.
       - 필드 · 메서드 이름은 요청과 [앞에서 고친 것] 에 있는 것을 그대로 쓴다.
       - [테이블] 은 DB 에서 읽은 실제 테이블이다. 있으면 SQL 의 테이블 · 칼럼은 거기 있는 이름을 쓴다. 요청에서 새로 만든다고 한 칼럼만 예외다.
+      - SELECT 에 넣는 칼럼 이름이 자바 필드와 다르면 필드에 맞는 별칭을 붙인다(필드가 managerEmail 이면 A.MGR_EMAIL AS MANAGER_EMAIL). resultMap 을 쓰면 resultMap 에 넣는다.
       - 새로 쓰는 클래스의 import 도 빠뜨리지 않는다.
       """ + AiEdits.FORMAT;
 
@@ -56,9 +59,20 @@ public record FixFile(String path, String text, List<Point> points) {
   public List<String> stillMissing(String now) {
     List<String> out = new ArrayList<>();
     for (Point p : points) {
-      for (String f : p.missing()) if (!FixRank.keys(now).contains(FixRank.key(f)) && !out.contains(f)) out.add(f);
+      Set<String> names = FixRank.javaNames(statement(p.spot(), now));
+      for (String f : p.missing()) if (!names.contains(FixRank.key(f)) && !out.contains(f)) out.add(f);
     }
     return out;
+  }
+
+  private static final Pattern STATEMENT = Pattern.compile("(?s)<(select|insert|update|delete)\\b[^>]*?\\bid\\s*=\\s*[\"']([^\"']+)[\"'].*?</\\1>");
+
+  /** 쿼리면 그 문장만(다른 쿼리에 있는 이름에 속지 않게). resultMap 을 쓰거나 다른 곳이면 파일 전체. */
+  private static String statement(FixSpot spot, String now) {
+    if (!List.of(Kind.SELECT, Kind.INSERT, Kind.UPDATE).contains(spot.kind())) return now;
+    Matcher m = STATEMENT.matcher(now);
+    while (m.find()) if (spot.name().endsWith(" " + m.group(2))) return m.group().contains("resultMap") ? now : m.group();
+    return now;
   }
 
   /** AI 에게 보일 글: 짧으면 전부, 길면 앞부분과 체크한 곳들(파일에 있는 차례). 체크한 곳을 하나도 못 찾으면 전부. */
@@ -78,11 +92,8 @@ public record FixFile(String path, String text, List<Point> points) {
     return b.toString();
   }
 
-  /** AI 의 답을 넣는다. 줄여 보낸 글을 통째로 돌려준 답이면 넣지 않는다(줄인 자리가 사라진다). */
-  public AiEdits.Result apply(String answer) {
-    AiEdits.Result r = AiEdits.apply(text, answer);
-    return r.text().contains(CUT_MARK) ? new AiEdits.Result(text, 0, List.of(answer.strip())) : r;
-  }
+  /** AI 의 답을 넣는다. 줄여 보냈으면 파일 전체 답은 받지 않는다(보내지 않은 코드가 사라진다). */
+  public AiEdits.Result apply(String answer) { return AiEdits.apply(text, answer, shown().equals(text)); }
 
   /** source 가 있는 자리를 줄 단위로 표시한다. 쿼리의 source 는 떨어져 있는 문장과 sql 조각을 이은 것이라, 이어진 줄들씩 나눠 찾는다. */
   private boolean mark(String source, boolean[] on) {

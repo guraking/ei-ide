@@ -37,8 +37,10 @@ record NewTables(String schema, List<String> names, boolean named, List<String> 
   /** 작업 스레드에서 부른다. mappers 는 매퍼 XML 의 글들. */
   static NewTables read(Project project, ProgressIndicator indicator, DbConfig c, String request, List<String> mappers) {
     if (c == null) return NONE;
-    indicator.setText(EiDbBundle.message("codeflow.new.db.reading"));
     DbSessions sessions = DbSessions.get(project);
+    // 콘솔의 긴 쿼리가 끝날 때까지 멈춰 있지 않는다.
+    if (sessions.isRunning(c.id)) return new NewTables("", List.of(), false, List.of(), EiDbBundle.message("codeflow.new.db.busy"));
+    indicator.setText(EiDbBundle.message("codeflow.new.db.reading"));
     try {
       Connection conn = sessions.connection(c);
       String base = Meta.schemaOf(c);
@@ -69,7 +71,10 @@ record NewTables(String schema, List<String> names, boolean named, List<String> 
         tables.add(new AiPrompt.Table(f.getKey().toUpperCase(Locale.ROOT), comments.get(f.getKey()), cols));
         names.add(f.getKey().toUpperCase(Locale.ROOT));
       }
-      List<String> unknown = SpecNames.unknown(request, comments.keySet(), columns);
+      // 매퍼가 다른 스키마에서 읽는 테이블도 있는 이름이다.
+      List<String> known = new ArrayList<>(comments.keySet());
+      known.addAll(names);
+      List<String> unknown = SpecNames.unknown(request, known, columns);
       String schema = AiPrompt.schema(tables);
       // 요청의 이름을 그대로 쓰라는 규칙보다 DB 가 먼저다.
       if (!schema.isEmpty() && !unknown.isEmpty()) schema += "(요청에 적은 " + String.join(", ", unknown) + " 은(는) 위 테이블에 없다. 같은 뜻의 칼럼이 위에 있으면 그 이름을 쓴다.)\n";

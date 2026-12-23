@@ -22,6 +22,9 @@ import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.VirtualFileManager;
+import com.intellij.openapi.vfs.newvfs.BulkFileListener;
+import com.intellij.openapi.vfs.newvfs.events.VFileEvent;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.ui.ColoredTableCellRenderer;
@@ -137,6 +140,10 @@ final class NewTab extends JPanel implements Disposable {
     super(new BorderLayout());
     this.project = project;
     runner = new CodeFlowView.Runner(project);
+    // 만든 파일을 Ctrl+Z 로 되돌리거나 지우면 다시 만들 수 있게 한다.
+    project.getMessageBus().connect(this).subscribe(VirtualFileManager.VFS_CHANGES, new BulkFileListener() {
+      @Override public void after(@NotNull List<? extends VFileEvent> events) { gone(); }
+    });
     find = new FixFind(project);
     Disposer.register(this, runner);
     spec = new SpecReader(project, this, request, NewFile.spec(), time::setText);
@@ -335,6 +342,15 @@ final class NewTab extends JPanel implements Disposable {
     for (Row r : model.rows) if (!r.changed) UndoUtil.disableUndoIn(r.text, () -> set(r, NewTrace.draft(r.source, swap, copied)));
   }
 
+  private void gone() {
+    for (Row r : model.rows) {
+      if (!r.exists || LocalFileSystem.getInstance().findFileByPath(r.target) != null) continue;
+      r.exists = false;
+      r.on = true;
+      state(r, r.changed ? "codeflow.new.state.edited" : "codeflow.new.state.named");
+    }
+  }
+
   private void set(Row r, String text) {
     filling = true;
     try {
@@ -492,6 +508,20 @@ final class NewTab extends JPanel implements Disposable {
     return true;
   }
 
+  /** 만들 파일의 글에 체크하지 않은 새 파일(클래스 · 컴포넌트)의 이름이 있으면 「만들 파일 → 없는 이름」. AI 가 고친 뒤에 체크를 빼면 생긴다. */
+  private List<String> pointing(List<Row> rows) {
+    List<String> out = new ArrayList<>();
+    for (Row skipped : model.rows) {
+      String name = simpleName(skipped.target);
+      if (skipped.on || skipped.exists || name.equals(simpleName(skipped.source.path())) || !Character.isUpperCase(name.charAt(0))) continue;
+      Pattern word = Pattern.compile("\\b" + Pattern.quote(name) + "\\b");
+      for (Row r : rows) if (word.matcher(r.text.getImmutableCharSequence()).find()) out.add(simpleName(r.target) + " → " + name);
+    }
+    return out;
+  }
+
+  private static String simpleName(String path) { return path.substring(path.lastIndexOf('/') + 1).replaceFirst("\\.\\w+$", ""); }
+
   /** 체크한 파일들을 만든다. 그 사이 생긴 파일은 덮어쓰지 않는다. */
   private void make() {
     if (busy || !ready()) return;
@@ -506,6 +536,8 @@ final class NewTab extends JPanel implements Disposable {
       bad.add(r.target.substring(r.target.lastIndexOf('/') + 1));
     }
     if (!bad.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("codeflow.new.errors", String.join(", ", bad)), EiDbBundle.message("codeflow.tab.new"), Messages.getWarningIcon()) != Messages.YES) return;
+    List<String> pointing = pointing(rows);
+    if (!pointing.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("codeflow.new.pointing", String.join(", ", pointing)), EiDbBundle.message("codeflow.tab.new"), Messages.getWarningIcon()) != Messages.YES) return;
     List<VirtualFile> made = new ArrayList<>();
     try {
       WriteCommandAction.writeCommandAction(project).withName(EiDbBundle.message("codeflow.tab.new")).withGlobalUndo().run(() -> {

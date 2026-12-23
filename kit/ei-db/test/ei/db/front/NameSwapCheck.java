@@ -39,6 +39,14 @@ public class NameSwapCheck {
     eq(NameSwap.guess(List.of("PurchaseOrderList.vue", "PurchaseOrderController.java")), "PurchaseOrder");
     eq(NameSwap.guess(List.of("index.vue", "list.js")), "");
     eq(NameSwap.guess(List.of()), "");
+    // 줄임말 이름
+    eq(NameSwap.guess(List.of("BOMList.vue", "BOMController.java", "BOMService.java", "bom.js")), "BOM");
+    NameSwap bom = new NameSwap("BOM", "PartList", "", "");
+    eq(bom.apply("class BOMController { BOMVo bomVo; String s = \"/boms/TB_BOM\"; void saveBOM() {} }", true, List.of()),
+       "class PartListController { PartListVo partListVo; String s = \"/part-lists/TB_PART_LIST\"; void savePartList() {} }");
+    eq(bom.file("a/bom/BOMController.java"), "a/partlist/PartListController.java");
+    eq(ONE.apply("ORDER SIBLINGS BY A.NM ORDER /* 순서 */ BY 1 FROM TB_ORDER", false, List.of()), "ORDER SIBLINGS BY A.NM ORDER /* 순서 */ BY 1 FROM TB_DELIVERY_PLAN");
+    eq(ONE.apply("<div style=\"order: 1\" class=\"order-box\">", false, List.of()), "<div style=\"order: 1\" class=\"delivery-plan-box\">");
   }
 
   static String block(String search, String replace) { return "<<<<<<< SEARCH\n" + search + "=======\n" + replace + ">>>>>>> REPLACE\n"; }
@@ -54,6 +62,15 @@ public class NameSwapCheck {
     eq(AiEdits.apply(text, "그대로"), new AiEdits.Result(text, 0, List.of()));
     // 쓰다 끊긴 답
     eq(AiEdits.apply(text, "<<<<<<< SEARCH\n  b\n=======\n  B").text(), text);
+    // 끝 표시를 빠뜨린 묶음은 표시 줄까지 소스에 넣지 않는다. 끊긴 두 번째 묶음도 알린다
+    AiEdits.Result broken = AiEdits.apply("a\nb\n", "<<<<<<< SEARCH\na\n=======\nA\n<<<<<<< SEARCH\nb\n=======\nB\n>>>>>>> REPLACE\n");
+    eq(broken.text() + broken.applied() + broken.failed().size(), "a\nb\n01");
+    AiEdits.Result half = AiEdits.apply("a\nb\n", block("a\n", "A\n") + "\n<<<<<<< SEARCH\nb\n=======\nB");
+    eq(half.text() + half.applied() + half.failed().size(), "A\nb\n11");
+    // 긴 줄의 끝부분에 넣지 않고, 빠뜨린 들여쓰기를 되살린다
+    eq(AiEdits.apply("SELECT A.TOTAL_AMOUNT\n", block("AMOUNT\n", "AMOUNT, EMAIL\n")).applied(), 0);
+    eq(AiEdits.apply("  private String name;\n", block("private String name;\n", "private String name;\nprivate String email;\n")).text(), "  private String name;\n  private String email;\n");
+    eq(AiEdits.apply("  a = b;\nb;\n", block("b;\n", "c;\n")).text(), "  a = b;\nc;\n");
     // 파일 전체 답과 조각만 준 답
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\npackage a;\nclass A { int b; }\n```"), new AiEdits.Result("package a;\nclass A { int b; }\n", 1, List.of()));
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\nclass A { int b; int c; }\n```").applied(), 0);

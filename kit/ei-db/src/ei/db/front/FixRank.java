@@ -445,7 +445,8 @@ public final class FixRank {
       case NONE -> false;
       case BOTH -> true;
       case CONDITION -> verb != Verb.WRITE && CONDITION.matcher(request).find();
-      case REQUEST -> verb != Verb.READ;
+      // 「검색 조건에 추가」 는 저장하는 값의 일이 아니다.
+      case REQUEST -> verb == Verb.WRITE || verb != Verb.READ && !request.contains(ONLY_CONDITION);
       case RESPONSE -> verb != Verb.WRITE && !request.contains(ONLY_CONDITION);
     };
   }

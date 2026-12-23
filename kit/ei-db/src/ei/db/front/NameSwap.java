@@ -26,7 +26,7 @@ public final class NameSwap {
   private static final Pattern WORD = Pattern.compile("[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+");
   /** 자바 · 매퍼 글의 클래스 전체 이름과 package · import 줄: 이 안의 소문자 이름은 패키지다. */
   private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*(?:package|import)\\s+(?:static\\s+)?[\\w.*]+|\\b[a-z]\\w*(?:\\.[a-z]\\w*)+\\.(?=[A-Z])");
-  private static final Pattern STYLE = Pattern.compile("(?is)<style\\b[^>]*>.*?</style\\s*>");
+  private static final Pattern STYLE = Pattern.compile("(?is)<style\\b[^>]*>.*?</style\\s*>|\\bstyle\\s*=\\s*(?:\"[^\"]*\"|'[^']*')");
   /** 스타일 속성 이름들. */
   private static final Pattern CSS_NAMES = Pattern.compile("(?:align|justify|place)-items|user-select|content-visibility|(?<![\\w-])(?:order|content|color|font|position|display)(?=\\s*:)");
   /** 「주문자」 처럼 다른 낱말이 되는 뒤 글자. */
@@ -38,6 +38,7 @@ public final class NameSwap {
   private final Pattern korean;
   private final String koreanTo;
   private final boolean joined;
+  private final boolean rawForm;
 
   /** from · to 는 낱말마다 대문자로 시작하는 이름(DeliveryPlan). 한글 이름은 비어도 된다. */
   public NameSwap(String from, String to, String koreanFrom, String koreanTo) {
@@ -52,6 +53,12 @@ public final class NameSwap {
         "(?<pascal>" + pascal + ")(?<ps>e?s)?(?![a-z])",
         "(?<![A-Za-z])(?<camel>" + lower + ")(?<cs>e?s)?(?![a-z])",
         "(?<![A-Za-z])(?<upper>" + String.join("_", this.from).toUpperCase(Locale.ROOT) + ")(?<us>E?S)?(?![A-Za-z])"));
+    // 줄임말 이름(BOM)은 BOMController 처럼 대문자 그대로 붙는다.
+    String raw = from.trim();
+    if (!raw.equals(pascal) && raw.matches("[A-Z][A-Za-z0-9]*")) {
+      forms.add("(?<![A-Z])(?<raw>" + raw + ")" + (Character.isUpperCase(raw.charAt(raw.length() - 1)) ? "(?:(?=[A-Z][a-z])|(?<=[a-z]" + raw + ")(?![A-Za-z]))" : "(?![a-z])"));
+    }
+    rawForm = forms.size() > 3;
     if (joined) {
       forms.add("(?<![A-Za-z])(?<kebab>" + String.join("-", this.from) + ")(?<ks>e?s)?(?![a-z])");
       forms.add("(?<![A-Za-z])(?<snake>" + String.join("_", this.from) + ")(?<ss>e?s)?(?![a-z])");
@@ -122,14 +129,16 @@ public final class NameSwap {
     return false;
   }
 
-  /** ORDER BY · GROUP BY · orderBy · @Order. */
+  private static final Pattern BY = Pattern.compile("(?is)(?:\\s|/\\*.*?\\*/|--[^\\n]*\\n)+(?:siblings\\s+)?by\\b");
+
+  /** ORDER BY · ORDER SIBLINGS BY · GROUP BY · orderBy · @Order. */
   private static boolean clause(String text, Matcher m) {
-    String after = text.substring(m.end(), Math.min(text.length(), m.end() + 6));
     boolean word = m.group().equalsIgnoreCase("order") || m.group().equalsIgnoreCase("group");
-    return word && (after.matches("(?is)\\s+by\\b.*") || after.startsWith("By") || m.start() > 0 && text.charAt(m.start() - 1) == '@');
+    return word && (BY.matcher(text).region(m.end(), text.length()).lookingAt() || text.startsWith("By", m.end()) || m.start() > 0 && text.charAt(m.start() - 1) == '@');
   }
 
   private String replacement(String text, Matcher m, boolean inPackage) {
+    if (rawForm && m.group("raw") != null) return camel(to, true);
     if (m.group("pascal") != null) return camel(m.group("ps") == null ? to : plural(to), true);
     if (m.group("upper") != null) return String.join("_", m.group("us") == null ? to : plural(to)).toUpperCase(Locale.ROOT);
     boolean many = m.group("cs") != null || joined && (m.group("ks") != null || m.group("ss") != null || m.group("fs") != null);
@@ -174,6 +183,19 @@ public final class NameSwap {
         best = e.getKey();
       }
     }
+    return best.isEmpty() ? best : spelled(best, names);
+  }
+
+  /** 파일 이름들에 적힌 대소문자 그대로(Bom → BOM). 여러 가지면 많이 쓴 것. */
+  private static String spelled(String name, Collection<String> names) {
+    Map<String, Integer> count = new HashMap<>();
+    Pattern p = Pattern.compile(Pattern.quote(name), Pattern.CASE_INSENSITIVE);
+    for (String n : names) {
+      Matcher m = p.matcher(n);
+      if (m.find() && Character.isUpperCase(m.group().charAt(0))) count.merge(m.group(), 1, Integer::sum);
+    }
+    String best = name;
+    for (Map.Entry<String, Integer> e : count.entrySet()) if (e.getValue() > count.getOrDefault(best, 0)) best = e.getKey();
     return best;
   }
 }

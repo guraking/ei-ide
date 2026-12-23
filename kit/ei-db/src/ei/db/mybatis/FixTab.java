@@ -409,7 +409,7 @@ final class FixTab extends JPanel implements Disposable {
   }
 
   private void sendToChat() {
-    if (ready() == null) return;
+    if (stale()) return;
     List<FixSpot> spots = new ArrayList<>();
     List<String> whys = new ArrayList<>();
     places.checked(spots, whys);
@@ -424,7 +424,7 @@ final class FixTab extends JPanel implements Disposable {
 
   /** 체크한 곳을 파일로 묶어 DTO 부터 화면까지 하나씩 고치고, 전 · 후를 나란히 보인다. 멈추면 그때까지 고친 것만 보인다. */
   private void editWithAi() {
-    if (ready() == null || spec.reading()) return;
+    if (spec.reading() || stale()) return;
     Map<VirtualFile, List<FixFile.Point>> byFile = new LinkedHashMap<>();
     for (Map.Entry<FixTrace.Place, FixFile.Point> e : places.points().entrySet()) {
       VirtualFile f = file(e.getKey().nav());
@@ -505,6 +505,16 @@ final class FixTab extends JPanel implements Disposable {
   private String shownPath(VirtualFile f) {
     String base = project.getBasePath();
     return base != null && f.getPath().startsWith(base + "/") ? f.getPath().substring(base.length() + 1) : f.getPath();
+  }
+
+  /** 쓸 목록이 없거나, 찾은 뒤 고칠 내용이 바뀌었으면(체크 · 없는 필드가 앞의 것이다) 알리고 다시 찾는다. */
+  private boolean stale() {
+    Ranked r = ready();
+    if (r == null) return true;
+    if (r.request().equals(request.text())) return false;
+    Notify.info(project, EiDbBundle.message("codeflow.fix.edit.again"));
+    find(null);
+    return true;
   }
 
   /** 보이는 목록. 목록이나 고칠 내용이 없으면 알리고 null. */

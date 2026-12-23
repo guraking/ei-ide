@@ -35,6 +35,15 @@ public final class FixFileCheck {
     eq(file("Big.xml", text, FixSpot.Kind.UPDATE, "없는 글").shown(), text);
 
     eq(big.apply("<<<<<<< SEARCH\n    UPDATE A\n=======\n    UPDATE B\n>>>>>>> REPLACE").text(), text.replace("UPDATE A", "UPDATE B"));
+    // 쿼리는 그 문장 안에서만 본다. SET · GET 은 필드로 친다.
+    FixSpot select = new FixSpot(FixSpot.Kind.SELECT, "M.xml · list", "", FixSpot.Side.NONE, Set.of(), "", 0);
+    FixFile query = new FixFile("M.xml", "", List.of(new FixFile.Point(select, "", List.of("managerEmail"))));
+    String other = "<insert id=\"add\">#{managerEmail}</insert>";
+    eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL</select>" + other), List.of("managerEmail"));
+    eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL AS MANAGER_EMAIL</select>" + other), List.of());
+    eq(query.stillMissing("<select id=\"list\" resultMap=\"m\">SELECT A.MGR_EMAIL</select>" + other), List.of());
+    eq(dto.stillMissing("o.setManagerEmail(r.getManagerEmail());"), List.of());
+
     // 줄여 보낸 글을 통째로 돌려주면 파일을 덮지 않는다.
     FixFile half = file("Half.xml", head + gap.substring(0, gap.length() * 7 / 10) + save + "\n</mapper>", FixSpot.Kind.UPDATE, save);
     AiEdits.Result r = half.apply("```xml\n" + half.shown() + "\n" + "<!-- 더 -->\n".repeat(800) + "```");

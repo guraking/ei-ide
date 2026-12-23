@@ -32,15 +32,27 @@ public final class AiEdits {
   /** 파일 전체로 보려면 원래 글의 이만큼은 되어야 한다. 조각만 보여 준 답으로 파일을 덮지 않는다. */
   private static final double WHOLE = 0.5;
 
-  public static Result apply(String text, String answer) {
+  /** 고친 묶음 안에 또 있으면 앞 묶음의 끝을 빠뜨린 답이다. */
+  private static final Pattern MARK = Pattern.compile("(?m)^[ \\t]*(?:<{5,}[ \\t]*SEARCH|={5,}[ \\t]*$|>{5,}[ \\t]*REPLACE)");
+
+  private static final Pattern OPEN = Pattern.compile("(?m)^[ \\t]*<{5,}");
+
+  public static Result apply(String text, String answer) { return apply(text, answer, true); }
+
+  /** whole 이 false 면 파일 전체 답은 받지 않는다(줄여 보낸 글에 대한 답). */
+  static Result apply(String text, String answer, boolean whole) {
     String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
     String now = text;
     int applied = 0;
     List<String> failed = new ArrayList<>();
     Matcher m = BLOCK.matcher(a);
-    boolean blocks = false;
+    int end = 0;
     while (m.find()) {
-      blocks = true;
+      end = m.end();
+      if (MARK.matcher(m.group(1)).find() || MARK.matcher(m.group(2)).find()) {
+        failed.add(m.group().strip());
+        continue;
+      }
       String next = replace(now, m.group(1), m.group(2));
       if (next == null) failed.add(m.group(1));
       else if (!next.equals(now)) {
@@ -48,14 +60,15 @@ public final class AiEdits {
         applied++;
       }
     }
-    if (blocks) return new Result(now, applied, failed);
-    // 묶음을 쓰다 끊겼으면 넣을 것이 없다.
-    if (a.contains("<<<<<<<")) return new Result(text, 0, List.of(a.strip()));
+    // 쓰다 끊긴 묶음.
+    Matcher rest = OPEN.matcher(a).region(end, a.length());
+    if (rest.find()) failed.add(a.substring(rest.start()).strip());
+    if (end > 0 || !failed.isEmpty()) return new Result(now, applied, failed);
     Matcher f = FENCE.matcher(a);
     if (f.find()) {
-      String whole = f.group(1);
-      if (!f.find() && whole.strip().length() >= text.strip().length() * WHOLE && sameHead(text, whole)) return new Result(whole.stripTrailing() + "\n", whole.strip().equals(text.strip()) ? 0 : 1, List.of());
-      return new Result(text, 0, List.of(whole.strip()));
+      String all = f.group(1);
+      if (whole && !f.find() && all.strip().length() >= text.strip().length() * WHOLE && sameHead(text, all)) return new Result(all.stripTrailing() + "\n", all.strip().equals(text.strip()) ? 0 : 1, List.of());
+      return new Result(text, 0, List.of(all.strip()));
     }
     return new Result(text, 0, List.of());
   }
@@ -71,8 +84,8 @@ public final class AiEdits {
   /** search 가 한 곳에만 있으면 바꾼 글. 그대로 없으면 줄 앞뒤 빈칸을 무시하고 찾는다. 없거나 여러 곳이면 null. */
   private static String replace(String text, String search, String to) {
     if (search.isBlank()) return null;
-    int at = text.indexOf(search);
-    if (at >= 0) return text.indexOf(search, at + 1) >= 0 ? null : text.substring(0, at) + to + text.substring(at + search.length());
+    int at = line(text, search, 0);
+    if (at >= 0) return line(text, search, at + 1) >= 0 ? null : text.substring(0, at) + to + text.substring(at + search.length());
     String[] want = search.stripTrailing().replaceFirst("^\\s*\\n", "").split("\n");
     List<int[]> lines = new ArrayList<>();
     for (int from = 0; from < text.length(); ) {
@@ -99,6 +112,13 @@ public final class AiEdits {
     }
     int end = lines.get(found + want.length - 1)[1];
     return text.substring(0, lines.get(found)[0]) + b + (end < text.length() ? text.substring(end + 1) : "");
+  }
+
+  /** search 가 줄의 처음부터 있는 자리. 긴 줄의 끝부분만 같은 것은 세지 않는다. */
+  private static int line(String text, String search, int from) {
+    int at = text.indexOf(search, from);
+    while (at > 0 && text.charAt(at - 1) != '\n') at = text.indexOf(search, at + 1);
+    return at;
   }
 
   private static String indent(String line) { return line.substring(0, line.length() - line.stripLeading().length()); }
