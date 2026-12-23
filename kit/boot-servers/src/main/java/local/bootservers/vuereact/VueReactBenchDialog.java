@@ -38,6 +38,7 @@ import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBRadioButton;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
@@ -53,6 +54,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -209,7 +211,8 @@ public final class VueReactBenchDialog extends DialogWrapper {
                 PropertiesComponent.getInstance().setValue(JS_KEY, js);
             });
         }
-        JPanel links = new JPanel(new FlowLayout(FlowLayout.TRAILING, JBUI.scale(PADDING), 0));
+        JPanel links = new JPanel(new HorizontalLayout(JBUI.scale(PADDING), SwingConstants.CENTER));
+        links.setBorder(JBUI.Borders.emptyRight(PADDING));
         links.add(new ActionLink(BootServersBundle.message("vuereact.copy"), e -> {
             CopyPasteManager.getInstance().setContents(new StringSelection(code.getText()));
             setStatus(BootServersBundle.message("vuereact.copied"), false);
