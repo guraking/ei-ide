@@ -1,0 +1,28 @@
+--- Vue HeadingPage.vue
+<script setup>
+import { h } from 'vue';
+
+const Heading = (props) => h(`h${props.level}`, { class: 'heading' }, props.text);
+Heading.props = ['level', 'text'];
+</script>
+
+<template>
+  <Heading :level="2" text="부품 관리" />
+  <Heading :level="4" text="도면" />
+</template>
+
+--- React HeadingPage.jsx
+import { createElement } from 'react';
+
+function Heading({ level, text }) {
+  return createElement(`h${level}`, { className: 'heading' }, text);
+}
+
+export default function HeadingPage() {
+  return (
+    <>
+      <Heading level={2} text="부품 관리" />
+      <Heading level={4} text="도면" />
+    </>
+  );
+}

@@ -1,0 +1,32 @@
+--- Vue OrderTotal.vue
+<script setup>
+import { computed, ref } from 'vue';
+
+const unitPrice = 1500;
+const qty = ref(2);
+const total = computed(() => unitPrice * qty.value);
+</script>
+
+<template>
+  <p>수량 {{ qty }}개</p>
+  <p>합계 {{ total.toLocaleString('ko-KR') }}원</p>
+  <button @click="qty += 1">수량 늘리기</button>
+</template>
+
+--- React OrderTotal.jsx
+import { useMemo, useState } from 'react';
+
+const unitPrice = 1500;
+
+export default function OrderTotal() {
+  const [qty, setQty] = useState(2);
+  const total = useMemo(() => unitPrice * qty, [qty]);
+
+  return (
+    <>
+      <p>수량 {qty}개</p>
+      <p>합계 {total.toLocaleString('ko-KR')}원</p>
+      <button onClick={() => setQty(qty + 1)}>수량 늘리기</button>
+    </>
+  );
+}

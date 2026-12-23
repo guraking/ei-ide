@@ -1,0 +1,41 @@
+--- Vue CarTypeTitle.vue
+<script setup>
+import { ref, watch } from 'vue';
+
+const carType = ref('NX4');
+
+watch(carType, value => {
+  document.title = `${value} 부품 조회`;
+}, { immediate: true });
+</script>
+
+<template>
+  <label for="carType">차종</label>
+  <select id="carType" v-model="carType">
+    <option>NX4</option>
+    <option>CN7</option>
+  </select>
+  <p>차종을 바꾸면 브라우저 탭 제목이 바뀝니다.</p>
+</template>
+
+--- React CarTypeTitle.jsx
+import { useEffect, useState } from 'react';
+
+export default function CarTypeTitle() {
+  const [carType, setCarType] = useState('NX4');
+
+  useEffect(() => {
+    document.title = `${carType} 부품 조회`;
+  }, [carType]);
+
+  return (
+    <>
+      <label htmlFor="carType">차종</label>{' '}
+      <select id="carType" value={carType} onChange={e => setCarType(e.target.value)}>
+        <option>NX4</option>
+        <option>CN7</option>
+      </select>
+      <p>차종을 바꾸면 브라우저 탭 제목이 바뀝니다.</p>
+    </>
+  );
+}

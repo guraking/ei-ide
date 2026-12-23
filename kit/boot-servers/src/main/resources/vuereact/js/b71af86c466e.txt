@@ -1,0 +1,69 @@
+--- Vue LifecyclePage.vue
+<script setup>
+import { ref } from 'vue';
+import StockBox from './StockBox.vue';
+
+const open = ref(false);
+</script>
+
+<template>
+  <button @click="open = !open">{{ open ? '닫기' : '열기' }}</button>
+  <StockBox v-if="open" />
+</template>
+
+--- Vue StockBox.vue
+<script setup>
+import { onBeforeMount, onBeforeUnmount, onBeforeUpdate, onMounted, onUnmounted, onUpdated, ref } from 'vue';
+
+const qty = ref(0);
+
+onBeforeMount(() => console.log('붙기 전'));
+onMounted(() => console.log('화면에 붙음'));
+onBeforeUpdate(() => console.log('다시 그리기 전'));
+onUpdated(() => console.log('다시 그림'));
+onBeforeUnmount(() => console.log('빠지기 전'));
+onUnmounted(() => console.log('화면에서 빠짐'));
+</script>
+
+<template>
+  <p>재고 {{ qty }}개</p>
+  <button @click="qty += 1">입고</button>
+</template>
+
+--- React LifecyclePage.jsx
+import { useState } from 'react';
+import StockBox from './StockBox';
+
+export default function LifecyclePage() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button onClick={() => setOpen(!open)}>{open ? '닫기' : '열기'}</button>
+      {open && <StockBox />}
+    </>
+  );
+}
+
+--- React StockBox.jsx
+import { useEffect, useState } from 'react';
+
+export default function StockBox() {
+  const [qty, setQty] = useState(0);
+
+  useEffect(() => {
+    console.log('화면에 붙음');
+    return () => console.log('화면에서 빠짐');
+  }, []);
+
+  useEffect(() => {
+    if (qty > 0) console.log('다시 그림');
+  }, [qty]);
+
+  return (
+    <>
+      <p>재고 {qty}개</p>
+      <button onClick={() => setQty(qty + 1)}>입고</button>
+    </>
+  );
+}

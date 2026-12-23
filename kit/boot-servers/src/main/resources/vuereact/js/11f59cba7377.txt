@@ -1,0 +1,28 @@
+--- Vue WarnLabel.vue
+<script setup>
+import { onBeforeMount, onUnmounted } from 'vue';
+
+const style = document.createElement('style');
+style.textContent = '.warn-label { color: #c62828; font-weight: 700; }';
+
+onBeforeMount(() => document.head.append(style));
+onUnmounted(() => style.remove());
+</script>
+
+<template>
+  <p class="warn-label">재고 부족</p>
+</template>
+
+--- React WarnLabel.jsx
+import { useInsertionEffect } from 'react';
+
+export default function WarnLabel() {
+  useInsertionEffect(() => {
+    const style = document.createElement('style');
+    style.textContent = '.warn-label { color: #c62828; font-weight: 700; }';
+    document.head.append(style);
+    return () => style.remove();
+  }, []);
+
+  return <p className="warn-label">재고 부족</p>;
+}

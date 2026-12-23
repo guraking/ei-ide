@@ -1,0 +1,47 @@
+--- Vue HistoryTab.vue
+<script setup>
+import { ref } from 'vue';
+
+const open = ref(false);
+const isPending = ref(false);
+
+function show() {
+  isPending.value = true;
+  requestAnimationFrame(() => setTimeout(() => {
+    open.value = true;
+    isPending.value = false;
+  }));
+}
+</script>
+
+<template>
+  <button :disabled="isPending" @click="show">이력 열기</button>
+  <p v-if="isPending">여는 중…</p>
+  <ul v-if="open" class="history">
+    <li v-for="n in 2000" :key="n">변경 이력 {{ n }}</li>
+  </ul>
+</template>
+
+--- React HistoryTab.jsx
+import { useState, useTransition } from 'react';
+
+export default function HistoryTab() {
+  const [open, setOpen] = useState(false);
+  const [isPending, startTransition] = useTransition();
+
+  function show() {
+    startTransition(() => setOpen(true));
+  }
+
+  return (
+    <>
+      <button disabled={isPending} onClick={show}>이력 열기</button>
+      {isPending && <p>여는 중…</p>}
+      {open && (
+        <ul className="history">
+          {Array.from({ length: 2000 }, (_, i) => <li key={i + 1}>변경 이력 {i + 1}</li>)}
+        </ul>
+      )}
+    </>
+  );
+}

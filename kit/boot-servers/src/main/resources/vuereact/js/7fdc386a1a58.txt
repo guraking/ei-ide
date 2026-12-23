@@ -1,0 +1,35 @@
+--- Vue NoticeBox.vue
+<script setup>
+import { ref } from 'vue';
+
+const open = ref(false);
+</script>
+
+<template>
+  <button @click="open = true">안내 열기</button>
+  <Teleport to="body">
+    <div v-if="open" class="notice">
+      점검은 18시에 시작합니다. <button @click="open = false">닫기</button>
+    </div>
+  </Teleport>
+</template>
+
+--- React NoticeBox.jsx
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+
+export default function NoticeBox() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>안내 열기</button>
+      {open && createPortal(
+        <div className="notice">
+          점검은 18시에 시작합니다. <button onClick={() => setOpen(false)}>닫기</button>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}

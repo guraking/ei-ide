@@ -1,0 +1,54 @@
+--- Vue MemoPage.vue
+<script setup>
+import { ref } from 'vue';
+import StockTable from './StockTable.vue';
+
+const memo = ref('');
+</script>
+
+<template>
+  <label>메모 <input v-model="memo"></label>
+  <StockTable car-type="NX4" />
+</template>
+
+--- Vue StockTable.vue
+<script setup>
+import { onUpdated } from 'vue';
+
+defineProps({
+  carType: { type: String, required: true },
+});
+
+console.log('재고 그리기');
+onUpdated(() => console.log('재고 그리기'));
+</script>
+
+<template>
+  <p>{{ carType }} 재고 128개</p>
+</template>
+
+--- React MemoPage.jsx
+import { useState } from 'react';
+import StockTable from './StockTable';
+
+export default function MemoPage() {
+  const [memo, setMemo] = useState('');
+
+  return (
+    <>
+      <label>메모 <input value={memo} onChange={e => setMemo(e.target.value)} /></label>
+      <StockTable carType="NX4" />
+    </>
+  );
+}
+
+--- React StockTable.jsx
+import { memo } from 'react';
+
+function StockTable({ carType }) {
+  console.log('재고 그리기');
+
+  return <p>{carType} 재고 128개</p>;
+}
+
+export default memo(StockTable);
