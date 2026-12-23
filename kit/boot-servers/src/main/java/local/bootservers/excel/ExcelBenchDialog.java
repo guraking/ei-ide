@@ -12,6 +12,7 @@ import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Width;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.web.JsBenchDialog;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
@@ -53,7 +54,6 @@ import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import local.bootservers.web.JsBenchDialog;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
