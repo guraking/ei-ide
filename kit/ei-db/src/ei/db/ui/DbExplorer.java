@@ -45,6 +45,7 @@ import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.Alarm;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.JBUI;
+import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import ei.db.Comments;
 import ei.db.DbConfig;
@@ -118,6 +119,15 @@ final class DbExplorer extends SimpleToolWindowPanel {
   private static final Message LOADING = new Message("", false);
   private static final Color CONNECTED = JBColor.namedColor("EiDatabase.connected", new JBColor(0x3E9B47, 0x5FB865));
   private static final Color DANGER = JBColor.namedColor("EiDatabase.production", new JBColor(0xD9363E, 0xF75464));
+  /** 고른 접속 탭의 바탕. 창에 포커스가 없으면 IDE 가 40% 만 칠하므로 진한 색을 준다. */
+  private static final Color SELECTED_TAB = JBColor.namedColor("EiDatabase.selectedTab", new JBColor(0x6F9DF7, 0x3A6FD8));
+  private static final Color SELECTED_PRODUCTION_TAB = JBColor.namedColor("EiDatabase.selectedProductionTab", new JBColor(0xF28B8F, 0xC9393F));
+  /** 스키마 줄의 접속 이름 꼬리표(운영은 빨강). */
+  private static final SimpleTextAttributes NAME_TAG = tag(
+      JBColor.namedColor("EiDatabase.connectionBackground", new JBColor(0xDCE7FC, 0x22334D)),
+      JBColor.namedColor("EiDatabase.connection", new JBColor(0x2F63D3, 0x6F9DF7)));
+  private static final SimpleTextAttributes PRODUCTION_NAME_TAG = tag(
+      JBColor.namedColor("EiDatabase.productionBackground", new JBColor(0xFADBDC, 0x4D2A2C)), DANGER);
   /** 이름 · 주석 · 주소 사이 간격 글. */
   private static final String SPACE = "  ";
   private static final String DOT = " · ";
@@ -321,25 +331,36 @@ final class DbExplorer extends SimpleToolWindowPanel {
       tabs.addTab(info);
       if (select == null || c.id.equals(keep)) select = info;
     }
-    updateTabs();
     if (select != null) tabs.select(select, false);
     showConnection(select == null ? null : (DbConfig) select.getObject());
     updateTitle();
   }
 
-  /** 탭 글자 · 상태 점 · 운영 색 · 툴팁(주소 · 운영 · 읽기 전용)을 접속 상태에 맞춘다. */
+  /** 탭 글자 · 상태 점 · 고른 탭 바탕 · 운영 색 · 툴팁(주소 · 운영 · 읽기 전용)을 접속 상태에 맞춘다. */
   private void updateTabs() {
     DbSessions sessions = DbSessions.get(project);
+    TabInfo selected = tabs.getSelectedInfo();
     for (TabInfo info : tabs.getTabs()) {
       DbConfig c = (DbConfig) info.getObject();
+      boolean on = info == selected;
       info.setText(c.name);
       info.setIcon(new KindIcon(c.kind, sessions.isOpen(c.id) ? CONNECTED : JBColor.GRAY, null));
-      info.setDefaultForeground(c.production ? DANGER : null);
-      String tip = c.host + ":" + c.port
+      info.setDefaultStyle(on ? SimpleTextAttributes.STYLE_BOLD : SimpleTextAttributes.STYLE_PLAIN);
+      info.setDefaultForeground(on ? null : c.production ? DANGER : NamedColorUtil.getInactiveTextColor());
+      info.setTabColor(!on ? null : c.production ? SELECTED_PRODUCTION_TAB : SELECTED_TAB);
+      String tip = address(c)
                    + (c.production ? DOT + EiDbBundle.message("explorer.production") : "")
                    + (c.readOnly ? DOT + EiDbBundle.message("explorer.read.only") : "");
       info.setTooltipText(tip);
     }
+  }
+
+  private static String address(DbConfig c) {
+    return c.host + ":" + c.port;
+  }
+
+  private static SimpleTextAttributes tag(Color background, Color foreground) {
+    return new SimpleTextAttributes(background, foreground, null, SimpleTextAttributes.STYLE_BOLD | SimpleTextAttributes.STYLE_OPAQUE);
   }
 
   /** 그 접속의 뿌리를 나무에 올린다(null 이면 빈 나무). 찾는 글이 있으면 그 뿌리에 다시 거른다. */
@@ -347,6 +368,7 @@ final class DbExplorer extends SimpleToolWindowPanel {
     DefaultMutableTreeNode root = c == null ? empty : conns.get(c.id);
     if (root == null) root = empty;
     if (model.getRoot() != root) model.setRoot(root);
+    updateTabs();
     if (!query().isEmpty()) applyFilter();
   }
 
@@ -1023,6 +1045,9 @@ final class DbExplorer extends SimpleToolWindowPanel {
         setIcon(AllIcons.Nodes.DataSchema);
         append(s.name(), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
         append(EiDbBundle.message("explorer.default.schema"), SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES);
+        append(SPACE);
+        append(" " + s.c().name + " ", s.c().production ? PRODUCTION_NAME_TAG : NAME_TAG);
+        append(SPACE + address(s.c()), SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES);
       } else if (o instanceof Group g) {
         setIcon(AllIcons.Nodes.Folder);
         append(g.label());

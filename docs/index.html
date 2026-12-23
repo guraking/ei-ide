@@ -1358,16 +1358,15 @@ ${row.   앞 값의 타입이 가진 속성(getter) 완성
             <div class="title"><span class="dots"><i></i><i></i><i></i></span>데이터베이스</div>
             <div class="bar"><span class="mark">1</span><span class="btn">＋ 접속 추가</span><span class="mark">3</span><span class="btn">새 콘솔</span><span class="btn">새로고침</span><span class="mark">4</span><span class="btn">⌕ 찾기</span><span class="btn">⋯</span></div>
             <div class="treeview">
-              <div>▾ <span class="dot up"></span>dev · APP</div>
-              <div class="l1">▾ APP</div>
+              <div><span class="mark">●</span> <span class="tag in"><span class="dot up"></span><b>dev</b></span> &nbsp; <span class="dot down"></span><span class="tag cf">운영</span></div>
+              <div class="l1">▾ <b>APP</b> <span class="muted">기본 스키마</span> <span class="tag in">dev</span> <span class="muted">10.0.0.11:1521</span></div>
               <div class="l2">▾ 테이블</div>
               <div class="l3 sel">ORDERS <span class="muted">주문</span> <span class="mark">2</span></div>
               <div class="l3">ORDER_ITEM <span class="muted">주문 품목</span></div>
               <div class="l3">PRODUCT <span class="muted">상품</span></div>
               <div class="l2">▸ 뷰</div>
-              <div>▸ <span class="dot down"></span>운영 · APP <span class="tag cf">운영</span></div>
             </div>
-            <div class="menu" style="left:220px; top:118px">
+            <div class="menu" style="left:330px; top:118px">
               <div>데이터 보기</div>
               <hr>
               <div class="on">SELECT 문 만들기</div>
@@ -1383,6 +1382,7 @@ ${row.   앞 값의 타입이 가진 속성(getter) 완성
       </div>
       <ol class="legend">
         <li><span class="mark">1</span><div><b>접속 추가</b> <span class="t">종류 · 주소 · 계정 · 스키마. 비밀번호는 IDE 암호 리포지토리에 둡니다. 운영 · 읽기 전용 표시도 여기서 켭니다.</span></div></li>
+        <li><span class="mark">●</span><div><b>지금 어느 접속인지</b> <span class="t">선택한 접속 탭은 바탕색이 채워지고, 트리 첫 줄에 접속 이름과 서버 주소가 나옵니다. 일반 접속은 파랑, 「운영」 을 체크한 접속은 빨강입니다.</span></div></li>
         <li><span class="mark">D</span><div><b>드라이버는 알아서</b> <span class="t"><code>~/.m2</code> 에서 JDBC jar 를 찾고, 없으면 Moa 에 들어 있는 드라이버(Oracle · PostgreSQL · MySQL)를 씁니다. 인터넷이 막혀 있어도 받을 것이 없습니다. 다른 판을 쓰려면 접속 창에서 jar 를 직접 고릅니다.</span></div></li>
         <li><span class="mark">2</span><div><b>테이블 우클릭</b> <span class="t">데이터 보기(더블클릭과 같음), SELECT · INSERT · UPDATE 문 만들기, 매퍼 스켈레톤, ERD.</span></div></li>
         <li><span class="mark">X</span><div><b>테이블 정의서 엑셀</b> <span class="t">테이블 · 뷰(여럿) 또는 스키마 우클릭 「테이블 정의서 엑셀…」 → 칼럼 · 형 · 길이 · NULL · PK · 기본값 · 주석을 엑셀 한 장으로 저장. 진행 막대에서 취소할 수 있습니다.</span></div></li>
