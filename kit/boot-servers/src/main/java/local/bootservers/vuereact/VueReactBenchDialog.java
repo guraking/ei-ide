@@ -38,6 +38,7 @@ import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBRadioButton;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
@@ -53,6 +54,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -69,7 +71,6 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -77,7 +78,7 @@ import java.util.Map;
 
 /**
  * Vue · React 작업대. 모달이 아니라 에디터를 오가며 쓴다. 처음에는 화면의 FIRST_SIZE 비율로 열고, 바꾼 크기는 IntelliJ 가 기억한다.
- * 왼쪽 위: 찾기 · 그룹별 예제 트리. 왼쪽 아래: 결과 그림 · 설명. 오른쪽: 코드(고쳐 쓸 수 있음). Vue ↔ React, TypeScript ↔ JavaScript 를 바꾸고
+ * 왼쪽 위: 찾기 · 예제 트리(「기본 문법」 · 「실무 예제」 → 그룹 → 예제). 왼쪽 아래: 결과 그림 · 설명. 오른쪽: 코드(고쳐 쓸 수 있음). Vue ↔ React, TypeScript ↔ JavaScript 를 바꾸고
  * 파일이 여럿이면 콤보에서 고른다. 그림은 플러그인에 든 PNG 다(kit/boot-servers/vuereact-verify 가 찍음). 브라우저는 띄우지 않는다.
  */
 public final class VueReactBenchDialog extends DialogWrapper {
@@ -96,7 +97,6 @@ public final class VueReactBenchDialog extends DialogWrapper {
 
     private final Project project;
     private final List<Example> examples;
-    private final List<String> haystacks = new ArrayList<>();
     private final SearchTextField search = new SearchTextField(false);
     private final Tree tree = new Tree(new DefaultMutableTreeNode());
     private final JBTextArea description = new JBTextArea();
@@ -128,9 +128,6 @@ public final class VueReactBenchDialog extends DialogWrapper {
         super(project, null, true, IdeModalityType.MODELESS);
         this.project = project;
         this.examples = examples;
-        for (Example e : examples) {
-            haystacks.add(haystack(e));
-        }
         framework = PropertiesComponent.getInstance().getBoolean(REACT_KEY) ? Framework.REACT : Framework.VUE;
         javaScript = PropertiesComponent.getInstance().getBoolean(JS_KEY);
         code = codeField();
@@ -209,7 +206,8 @@ public final class VueReactBenchDialog extends DialogWrapper {
                 PropertiesComponent.getInstance().setValue(JS_KEY, js);
             });
         }
-        JPanel links = new JPanel(new FlowLayout(FlowLayout.TRAILING, JBUI.scale(PADDING), 0));
+        JPanel links = new JPanel(new HorizontalLayout(JBUI.scale(PADDING), SwingConstants.CENTER));
+        links.setBorder(JBUI.Borders.emptyRight(PADDING));
         links.add(new ActionLink(BootServersBundle.message("vuereact.copy"), e -> {
             CopyPasteManager.getInstance().setContents(new StringSelection(code.getText()));
             setStatus(BootServersBundle.message("vuereact.copied"), false);
@@ -288,7 +286,7 @@ public final class VueReactBenchDialog extends DialogWrapper {
                     setToolTipText(e.title());
                 } else if (o instanceof String group) {
                     append(group);
-                    append("  " + ((DefaultMutableTreeNode) value).getChildCount(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                    append("  " + ((DefaultMutableTreeNode) value).getLeafCount(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
                     setToolTipText(null);
                 }
             }
@@ -318,29 +316,20 @@ public final class VueReactBenchDialog extends DialogWrapper {
         return panel;
     }
 
-    /** 찾기 글의 단어가 모두 들어간 예제만 그룹별로 보인다. 찾는 중이면 그룹을 다 펼치고, 아니면 고른 예제의 그룹만 펼친다. */
+    /**
+     * 찾기 글의 단어가 모두 들어간 예제를 「기본 문법」 · 「실무 예제」 아래 그룹별로 보인다. 찾는 중이면 다 펼치고 제목이 맞는 예제가 든 그룹부터 보이며,
+     * 아니면 고른 예제의 그룹만 펼친다.
+     */
     private void showTree() {
-        String[] words = search.getText().strip().toLowerCase(Locale.ROOT).split("\\s+");
-        boolean searching = !search.getText().isBlank();
-        Map<String, DefaultMutableTreeNode> groups = new LinkedHashMap<>();
+        String text = search.getText().strip().toLowerCase(Locale.ROOT);
+        boolean searching = !text.isEmpty();
+        List<Example> found = searching ? VueReactExamples.find(examples, List.of(text.split("\\s+"))) : examples;
+        Map<String, DefaultMutableTreeNode> nodes = new LinkedHashMap<>();
         DefaultMutableTreeNode root = new DefaultMutableTreeNode();
         DefaultMutableTreeNode keep = null;
-        for (int i = 0; i < examples.size(); i++) {
-            boolean all = true;
-            for (String w : words) {
-                if (!w.isEmpty() && !haystacks.get(i).contains(w)) {
-                    all = false;
-                    break;
-                }
-            }
-            if (!all) {
-                continue;
-            }
-            Example e = examples.get(i);
-            DefaultMutableTreeNode group = groups.computeIfAbsent(e.group(), DefaultMutableTreeNode::new);
-            if (group.getParent() == null) {
-                root.add(group);
-            }
+        for (Example e : found) {
+            String section = BootServersBundle.message(e.basic() ? "vuereact.basic" : "vuereact.practice");
+            DefaultMutableTreeNode group = child(nodes, child(nodes, root, section), e.group());
             DefaultMutableTreeNode node = new DefaultMutableTreeNode(e);
             group.add(node);
             if (e == shown) {
@@ -348,17 +337,29 @@ public final class VueReactBenchDialog extends DialogWrapper {
             }
         }
         tree.setModel(new DefaultTreeModel(root));
-        for (int i = 0; i < root.getChildCount(); i++) {
-            DefaultMutableTreeNode group = (DefaultMutableTreeNode) root.getChildAt(i);
-            if (searching || (keep != null && keep.getParent() == group)) {
-                tree.expandPath(new TreePath(group.getPath()));
+        for (DefaultMutableTreeNode node : nodes.values()) {
+            if (searching || node.getLevel() == 1 || (keep != null && keep.getParent() == node)) {
+                tree.expandPath(new TreePath(node.getPath()));
             }
         }
         if (keep != null) {
             TreePath path = new TreePath(keep.getPath());
             tree.setSelectionPath(path);
-            tree.scrollPathToVisible(path);
+            if (!searching) {
+                tree.scrollPathToVisible(path);
+            }
         }
+        if (searching) {
+            tree.scrollRowToVisible(0);
+        }
+    }
+
+    private static DefaultMutableTreeNode child(Map<String, DefaultMutableTreeNode> nodes, DefaultMutableTreeNode parent, String name) {
+        DefaultMutableTreeNode node = nodes.computeIfAbsent(name, DefaultMutableTreeNode::new);
+        if (node.getParent() == null) {
+            parent.add(node);
+        }
+        return node;
     }
 
     /** 처음 열 때: 보이는 첫 예제를 골라 그림 · 코드를 채운다. */
@@ -367,21 +368,10 @@ public final class VueReactBenchDialog extends DialogWrapper {
         if (root.getChildCount() == 0) {
             return;
         }
-        DefaultMutableTreeNode group = (DefaultMutableTreeNode) root.getChildAt(0);
-        TreePath path = new TreePath(((DefaultMutableTreeNode) group.getChildAt(0)).getPath());
+        TreePath path = new TreePath(root.getFirstLeaf().getPath());
         tree.expandPath(path.getParentPath());
         tree.setSelectionPath(path);
-        tree.scrollPathToVisible(path);
-    }
-
-    private static String haystack(Example e) {
-        StringBuilder all = new StringBuilder(e.group()).append(' ').append(e.title()).append(' ').append(e.description()).append(' ').append(e.css());
-        for (Framework f : Framework.values()) {
-            for (CodeFile file : e.own(f)) {
-                all.append(' ').append(file.name()).append(' ').append(file.text());
-            }
-        }
-        return all.toString().toLowerCase(Locale.ROOT);
+        tree.scrollRowToVisible(0);
     }
 
     private void show(Example e) {
@@ -453,6 +443,7 @@ public final class VueReactBenchDialog extends DialogWrapper {
     private EditorTextField codeField() {
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, JsBenchDialog.fileType("Example." + extension), false, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

@@ -1,0 +1,38 @@
+--- Vue PartCount.vue
+<script setup>
+import { onMounted, ref } from 'vue';
+import api from '@/api';
+
+const message = ref('조회 중…');
+
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/part/count');
+    message.value = `부품 ${data}건`;
+  } catch {
+    message.value = '조회하지 못했습니다';
+  }
+});
+</script>
+
+<template>
+  <p>{{ message }}</p>
+</template>
+
+--- React PartCount.jsx
+import { useEffect, useState } from 'react';
+import api from '@/api';
+
+export default function PartCount() {
+  const [message, setMessage] = useState('조회 중…');
+
+  useEffect(() => {
+    let left = false;
+    api.get('/part/count')
+      .then(({ data }) => { if (!left) setMessage(`부품 ${data}건`); })
+      .catch(() => { if (!left) setMessage('조회하지 못했습니다'); });
+    return () => { left = true; };
+  }, []);
+
+  return <p>{message}</p>;
+}

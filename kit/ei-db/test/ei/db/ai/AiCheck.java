@@ -14,6 +14,75 @@ import java.util.Set;
 public class AiCheck {
   static void eq(Object a, Object b) { if (!java.util.Objects.equals(a, b)) throw new AssertionError("\n" + a + "\n!=\n" + b); }
 
+  /** 붙일 파일을 글 길이 안에 맞추기 · 긴 파일에서 메서드 고르기 · 앞 대화. */
+  private static void parts() {
+    AiParts.Part asked = new AiParts.Part("[물어본 파일: A.java]", "A.java", "a".repeat(50_000), AiParts.WHOLE_LIMIT, AiParts.Rank.ASKED);
+    AiParts.Part ref = new AiParts.Part("[참조 클래스: B.java]", "B.java", "b".repeat(14_532), 6_000, AiParts.Rank.OTHER);
+    AiParts.Fitted f = AiParts.fit(List.of(ref, asked), Set.of("a"), AiParts.TOTAL_LIMIT);
+    eq(f.text().contains("a".repeat(50_000)), true);
+    eq(f.text().indexOf("B.java") < f.text().indexOf("A.java"), true);
+    eq(f.cut().size(), 1);
+    eq(f.cut().get(0).startsWith("B.java (6,") && f.cut().get(0).endsWith("/ 14,532자)"), true);
+    // 자리가 모자라면 물어본 파일을 먼저 채우고 나머지는 보내지 않는다.
+    f = AiParts.fit(List.of(ref, asked), Set.of("a"), 50_100);
+    eq(f.text().contains("a".repeat(50_000)) && !f.text().contains("bbb"), true);
+    eq(f.cut(), List.of("B.java (0 / 14,532자)"));
+    eq(AiParts.fit(List.of(ref), Set.of(), -10).text(), "");
+    eq(AiParts.fit(List.of(), Set.of(), 100), new AiParts.Fitted("", List.of()));
+
+    // 한도를 넘는 파일: 물어본 메서드와 그 메서드가 부르는 메서드만 통째로.
+    String filler = "  void other%d() {\n" + "    // 다른 일 }{\n".repeat(200) + "  }\n\n";
+    StringBuilder big = new StringBuilder("package a;\n\n@Service(value = \"x{\")\npublic class Big {\n  private final Dao dao;\n\n  public Big(Dao dao) { this.dao = dao; }\n\n");
+    for (int k = 0; k < 30; k++) big.append(filler.formatted(k));
+    big.append("""
+        /** 저장한다. */
+        @PostMapping(value = {"/a", "/b"})
+        public <T> List<T> saveAll(@RequestBody Map<String, List<T>> in, int n) throws IOException, SqlException {
+          if (n > 0) { check(in); }
+          String s = "}";
+          return dao.save(in);
+        }
+
+      """);
+    for (int k = 30; k < 60; k++) big.append(filler.formatted(k));
+    big.append("  private void check(Object o) {\n    char c = '{';\n    for (;;) { break; }\n  }\n}\n");
+    AiParts.Part whole = new AiParts.Part("[물어본 파일: Big.java]", "Big.java", big.toString(), AiParts.WHOLE_LIMIT, AiParts.Rank.ASKED);
+    f = AiParts.fit(List.of(whole), AiSource.names("Big 의 saveAll 메서드 봐줘"), AiParts.TOTAL_LIMIT);
+    eq(big.length() > AiParts.WHOLE_LIMIT, true);
+    eq(f.text().contains("@Service") && f.text().contains("/** 저장한다. */") && f.text().contains("return dao.save(in);\n  }"), true);
+    eq(f.text().contains("char c = '{';") && !f.text().contains("void other5()") && f.text().contains("줄임)"), true);
+    eq(f.cut().size(), 1);
+    // 클래스 이름만 부르면 생성자를 부른 것이 아니다: 앞부분을 보낸다.
+    f = AiParts.fit(List.of(whole), AiSource.names("Big 전체 소스 보여줘"), AiParts.TOTAL_LIMIT);
+    eq(f.text().contains("void other5()") && f.text().length() > AiParts.WHOLE_LIMIT, true);
+
+    eq(methods("const save = async (a) => {\n x()\n}\nfunction load({ a, b }) { y() }\nexport default { methods: { go(e) { if (e) { z() } }, run: function (k) { } } }\nconst one = e => { q() }\n"),
+       List.of("save", "load", "go", "run", "one"));
+    eq(methods("class A(val b: Int) {\n fun find(id: Long): List<Int> { return x }\n}\n"), List.of("find"));
+    eq(methods("Runnable r = new Runnable() {\n public void run() { }\n};\n"), List.of("run"));
+    eq(methods("class A { void broken() { "), List.of());
+    String xml = "<mapper namespace=\"a\">\n<sql id=\"cols\">A, B</sql>\n<select id=\"findAll\" resultType=\"x\">SELECT <include refid=\"cols\"/> FROM T</select>\n"
+      + "<select id=\"other\">" + "x".repeat(2_000) + "</select>\n</mapper>";
+    String picked = AiMethods.pick(xml, Set.of("findall"), 1_000);
+    eq(picked.contains("A, B") && picked.contains("SELECT <include") && !picked.contains("xxx"), true);
+    eq(AiMethods.pick(xml, Set.of("none"), 1_000), null);
+
+    // 앞 대화: 길면 오래된 짝부터 빼고, 이름 없는 질문은 앞에서 부른 이름을 따른다.
+    List<AiChat.Message> h = List.of(AiChat.Message.user("OrderService 설명해줘"), AiChat.Message.assistant("x".repeat(30_000)),
+      AiChat.Message.user("왜 그래?"), AiChat.Message.assistant("y".repeat(20_000)));
+    eq(AiParts.recent(h), h.subList(2, 4));
+    eq(AiParts.recent(List.of()), List.of());
+    eq(AiParts.naming("전체 소스 보여줘", h), "OrderService 설명해줘");
+    eq(AiParts.naming("UserService 는?", h), "UserService 는?");
+    eq(AiParts.naming("전체 소스 보여줘", List.of()), "전체 소스 보여줘");
+  }
+
+  private static List<String> methods(String code) {
+    List<String> out = new java.util.ArrayList<>();
+    for (AiMethods.Method m : AiMethods.methods(code)) out.add(m.name());
+    return out;
+  }
+
   public static void main(String[] args) throws IOException {
     // JSON: 객체 · 배열 · 이스케이프 · 숫자 · 참거짓, 틀린 글은 예외.
     Object j = Json.parse("{\"a\":[1,2.5,{\"b\":\"줄\\n\\\"따옴\\\" \\u0041\"}],\"t\":true,\"n\":null}");
@@ -314,6 +383,27 @@ public class AiCheck {
     eq(index.search("거래명세 목록", 100_000), List.of());
     eq(index.search("SupPartLinkMapper 공급사 목록", 100_000).size(), 1);
     eq(index.search("공급사 목록", 100_000, Set.of(legacy)), List.of());
+    // 이름을 부른 파일: 확장자까지 적으면 그 파일만, 같은 이름이 너무 많으면 뺀다.
+    eq(index.named("SupPartLinkMapper 전체 소스 보여줘"), List.of(xml));
+    eq(index.named("suppartlinkmapper.xml 과 Legacy 봐줘"), List.of(legacy, xml));
+    eq(index.named("전체 소스 보여줘"), List.of());
+    eq(index.relative(xml), "back/src/SupPartLinkMapper.xml");
+    java.nio.file.Path same = java.nio.file.Files.createTempDirectory("ai-same");
+    for (int k = 0; k < 4; k++) {
+      java.nio.file.Files.createDirectories(same.resolve("p" + k));
+      java.nio.file.Files.writeString(same.resolve("p" + k + "/index.vue"), "<template/>");
+      if (k < 2) java.nio.file.Files.writeString(same.resolve("p" + k + "/Dup.java"), "class Dup {}");
+    }
+    java.nio.file.Files.writeString(same.resolve("p0/Dup.xml"), "<mapper/>");
+    for (int k = 0; k < 6; k++) java.nio.file.Files.writeString(same.resolve("Trace" + k + ".java"), "class T {}");
+    AiSource repeated = new AiSource(List.of(same));
+    repeated.refresh(() -> false, t -> {});
+    eq(repeated.named("index 봐줘"), List.of());
+    eq(repeated.named("Dup 봐줘").size(), 3);
+    eq(repeated.named("Dup.xml 봐줘"), List.of(same.resolve("p0/Dup.xml")));
+    eq(repeated.named("at Trace0 at Trace1 at Trace2 at Trace3 at Trace4").size(), 5);
+    eq(repeated.named("at Trace0 at Trace1 at Trace2 at Trace3 at Trace4 at Trace5"), List.of());
+    parts();
     // # 파일 붙이기: 이름 앞부분이 맞는 것 먼저, 낱말은 모두 들어 있어야 한다. 색인 밖 경로는 읽지 않는다.
     eq(index.names("sup", 10), List.of("back/src/SupPartLinkMapper.xml", "back/src/SupplierSourcingReqTrxService.java"));
     eq(index.names("src legacy", 10), List.of("back/src/Legacy.properties"));

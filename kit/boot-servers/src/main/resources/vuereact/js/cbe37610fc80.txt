@@ -1,0 +1,35 @@
+--- Vue PartState.vue
+<script setup>
+import { shallowReactive } from 'vue';
+
+const state = shallowReactive({ page: 1, part: { partNo: '52910-P2000', qty: 4 } });
+
+function changeQty() {
+  state.part = { ...state.part, qty: 5 };
+}
+</script>
+
+<template>
+  <p>{{ state.page }}페이지 · {{ state.part.partNo }} {{ state.part.qty }}개</p>
+  <button @click="state.page += 1">다음 페이지</button>
+  <button @click="changeQty">5개로 바꾸기</button>
+</template>
+
+--- React PartState.jsx
+import { useState } from 'react';
+
+export default function PartState() {
+  const [state, setState] = useState({ page: 1, part: { partNo: '52910-P2000', qty: 4 } });
+
+  function changeQty() {
+    setState({ ...state, part: { ...state.part, qty: 5 } });
+  }
+
+  return (
+    <>
+      <p>{state.page}페이지 · {state.part.partNo} {state.part.qty}개</p>
+      <button onClick={() => setState({ ...state, page: state.page + 1 })}>다음 페이지</button>
+      <button onClick={changeQty}>5개로 바꾸기</button>
+    </>
+  );
+}

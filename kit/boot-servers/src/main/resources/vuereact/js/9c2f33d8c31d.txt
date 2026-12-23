@@ -1,0 +1,35 @@
+--- Vue PartCard.vue
+<script setup>
+import { ref } from 'vue';
+
+const qty = ref(1);
+
+function add() {
+  qty.value += 1;
+}
+</script>
+
+<template>
+  <h3>프런트 범퍼 브래킷</h3>
+  <p>수량 {{ qty }}개</p>
+  <button @click="add">추가</button>
+</template>
+
+--- React PartCard.jsx
+import { useState } from 'react';
+
+export default function PartCard() {
+  const [qty, setQty] = useState(1);
+
+  function add() {
+    setQty(qty + 1);
+  }
+
+  return (
+    <>
+      <h3>프런트 범퍼 브래킷</h3>
+      <p>수량 {qty}개</p>
+      <button onClick={add}>추가</button>
+    </>
+  );
+}

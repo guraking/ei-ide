@@ -365,6 +365,7 @@ public final class CssBenchDialog extends DialogWrapper {
         FileType type = JsBenchDialog.fileType(name);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, false, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

@@ -3,6 +3,7 @@ package local.bootservers.cron;
 import local.bootservers.BootServersBundle;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.ui.ListTitle;
 
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
@@ -358,8 +359,9 @@ public final class CronBenchDialog extends DialogWrapper {
             protected void customizeCellRenderer(@NotNull JList<? extends CronExamples.Example> l, CronExamples.Example e, int index,
                                                  boolean selected, boolean focus) {
                 append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(e.title(), e.wrong() ? SimpleTextAttributes.ERROR_ATTRIBUTES : SimpleTextAttributes.REGULAR_ATTRIBUTES);
-                append("  " + e.cron(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                String cron = "  " + e.cron();
+                append(ListTitle.fit(l, this, e.title(), cron), e.wrong() ? SimpleTextAttributes.ERROR_ATTRIBUTES : SimpleTextAttributes.REGULAR_ATTRIBUTES);
+                append(cron, SimpleTextAttributes.GRAYED_ATTRIBUTES);
                 setToolTipText(e.title() + "  " + e.cron());
             }
         });
@@ -510,6 +512,7 @@ public final class CronBenchDialog extends DialogWrapper {
     private EditorTextField codeEditor() {
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type(codeExtension), true, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

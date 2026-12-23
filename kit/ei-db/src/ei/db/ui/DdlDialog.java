@@ -88,6 +88,7 @@ final class DdlDialog extends DialogWrapper {
     this.schema = schema;
     this.tables = List.copyOf(tables);
     editor = new EditorTextField(EditorFactory.getInstance().createDocument(""), project, FileTypes.byExtension("sql"), true, false);
+    editor.setFontInheritedFromLAF(false);
     editor.addSettingsProvider(e -> {
       e.setVerticalScrollbarVisible(true);
       e.setHorizontalScrollbarVisible(true);

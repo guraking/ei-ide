@@ -373,6 +373,7 @@ public final class SpringBenchDialog extends DialogWrapper {
         FileType type = FileTypeManager.getInstance().getFileTypeByExtension(JAVA_EXTENSION);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, false, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

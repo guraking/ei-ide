@@ -1,0 +1,43 @@
+--- Vue SaveNotice.vue
+<script setup>
+import { onUnmounted, ref } from 'vue';
+
+const message = ref('');
+let timer;
+
+function save() {
+  message.value = '저장했습니다';
+  clearTimeout(timer);
+  timer = window.setTimeout(() => { message.value = ''; }, 1000);
+}
+
+onUnmounted(() => clearTimeout(timer));
+</script>
+
+<template>
+  <button @click="save">저장</button>
+  <p>{{ message }}</p>
+</template>
+
+--- React SaveNotice.jsx
+import { useEffect, useRef, useState } from 'react';
+
+export default function SaveNotice() {
+  const [message, setMessage] = useState('');
+  const timer = useRef(undefined);
+
+  function save() {
+    setMessage('저장했습니다');
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setMessage(''), 1000);
+  }
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  return (
+    <>
+      <button onClick={save}>저장</button>
+      <p>{message}</p>
+    </>
+  );
+}

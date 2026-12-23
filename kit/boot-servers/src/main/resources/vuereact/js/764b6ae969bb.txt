@@ -1,0 +1,32 @@
+--- Vue LastKey.vue
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue';
+
+const key = ref('-');
+
+function onKey(e) {
+  key.value = e.key;
+}
+
+onMounted(() => window.addEventListener('keydown', onKey));
+onUnmounted(() => window.removeEventListener('keydown', onKey));
+</script>
+
+<template>
+  <p>누른 키: {{ key }}</p>
+</template>
+
+--- React LastKey.jsx
+import { useEffect, useState } from 'react';
+
+export default function LastKey() {
+  const [key, setKey] = useState('-');
+
+  useEffect(() => {
+    const onKey = (e) => setKey(e.key);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return <p>누른 키: {key}</p>;
+}

@@ -84,6 +84,7 @@ final class QueryPickDialog extends DialogWrapper {
     list.setEmptyText(EiDbBundle.message("querypick.empty"));
     preview = new EditorTextField(EditorFactory.getInstance().createDocument(""), project,
                                   FileTypes.byExtension("sql"), true, false);
+    preview.setFontInheritedFromLAF(false);
     preview.addSettingsProvider(e -> {
       e.setVerticalScrollbarVisible(true);
       e.setHorizontalScrollbarVisible(true);

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -28,8 +29,10 @@ import java.util.regex.Pattern;
 public final class VueReactExamples {
 
     public static final String FOLDER = "/vuereact/";
-    private static final List<String> FILES = List.of("01-basic-view.txt", "02-state-hook.txt", "03-component.txt", "04-router-store.txt",
-            "05-search.txt", "06-form.txt", "07-table-popup.txt", "08-dashboard.txt");
+    /** 「기본 문법」 으로 묶는 파일. 개념마다 하나씩인 00 이 맨 앞이다. */
+    private static final List<String> BASIC_FILES = List.of("00-concept.txt", "01-basic-view.txt", "02-state-hook.txt", "03-component.txt");
+    private static final List<String> PRACTICE_FILES = List.of("04-router-store.txt", "05-search.txt", "06-form.txt", "07-table-popup.txt",
+            "08-dashboard.txt");
     private static final String GROUP = "## ";
     private static final String TITLE = "### ";
     private static final String DESCRIPTION = "> ";
@@ -38,6 +41,8 @@ public final class VueReactExamples {
     private static final String TEST = "확인";
     private static final Set<String> PLAIN_PARTS = Set.of(CSS, "서버", TEST);
     private static final Pattern FILE_NAME = Pattern.compile("\\S+\\.\\w+");
+    /** 제목에서 단어 사이. v-if · {{ }} · $attrs 같은 이름은 나누지 않는다. */
+    private static final Pattern TITLE_WORD = Pattern.compile("[\\s·:,()]+");
     private static final int KEY_LENGTH = 12;
     private static final String API_IMPORT = "'@/api'";
     private static final String API_FILE = "api";
@@ -60,8 +65,9 @@ public final class VueReactExamples {
         }
     }
 
-    /** vue · react 는 TypeScript 파일들, css 는 두 쪽 공통 스타일(없으면 빈 글), key 는 그림 · JavaScript 파일 이름. */
-    public record Example(String group, String title, String description, List<CodeFile> vue, List<CodeFile> react, String css, String key) {
+    /** basic 은 「기본 문법」 이면 참, 「실무 예제」 면 거짓. vue · react 는 TypeScript 파일들, css 는 두 쪽 공통 스타일(없으면 빈 글), key 는 그림 · JavaScript 파일 이름, searchText 는 찾기에 쓰는 소문자 글. */
+    public record Example(boolean basic, String group, String title, String description, List<CodeFile> vue, List<CodeFile> react,
+                          String css, String key, String searchText) {
 
         List<CodeFile> own(Framework framework) {
             return framework == Framework.VUE ? vue : react;
@@ -77,10 +83,45 @@ public final class VueReactExamples {
 
     public static List<Example> load() throws IOException {
         List<Example> out = new ArrayList<>();
-        for (String name : FILES) {
-            out.addAll(parse(read(name)));
+        for (String name : BASIC_FILES) {
+            out.addAll(parse(read(name), true));
+        }
+        for (String name : PRACTICE_FILES) {
+            out.addAll(parse(read(name), false));
         }
         return out;
+    }
+
+    /** words(소문자)가 모두 들어간 예제를 찾는다. 제목에 그 단어가 따로 있는 것 → 제목에 들어 있는 것 → 나머지 순서이고, 같으면 파일 순서다. */
+    public static List<Example> find(List<Example> examples, List<String> words) {
+        List<Example> exact = new ArrayList<>();
+        List<Example> inTitle = new ArrayList<>();
+        List<Example> rest = new ArrayList<>();
+        for (Example e : examples) {
+            if (!containsAll(e.searchText(), words)) {
+                continue;
+            }
+            String title = e.title().toLowerCase(Locale.ROOT);
+            if (List.of(TITLE_WORD.split(title)).containsAll(words)) {
+                exact.add(e);
+            } else if (containsAll(title, words)) {
+                inTitle.add(e);
+            } else {
+                rest.add(e);
+            }
+        }
+        exact.addAll(inTitle);
+        exact.addAll(rest);
+        return exact;
+    }
+
+    private static boolean containsAll(String text, List<String> words) {
+        for (String w : words) {
+            if (!text.contains(w)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 복사해 갈 파일들. 공통 CSS 를 붙이고(Vue 는 style 블록, React 는 CSS 파일과 import), 공통 axios(@/api)를 쓰면 그 파일도 더한다. */
@@ -138,7 +179,7 @@ public final class VueReactExamples {
         }
     }
 
-    static List<Example> parse(String text) {
+    static List<Example> parse(String text, boolean basic) {
         List<Example> out = new ArrayList<>();
         Set<String> titles = new HashSet<>();
         String group = "";
@@ -148,7 +189,7 @@ public final class VueReactExamples {
             boolean newGroup = line.startsWith(GROUP);
             if (newGroup || line.startsWith(TITLE)) {
                 if (title != null) {
-                    out.add(example(group, title, body));
+                    out.add(example(basic, group, title, body));
                 }
                 body.clear();
                 title = newGroup ? null : line.substring(TITLE.length()).strip();
@@ -163,12 +204,12 @@ public final class VueReactExamples {
             }
         }
         if (title != null) {
-            out.add(example(group, title, body));
+            out.add(example(basic, group, title, body));
         }
         return out;
     }
 
-    private static Example example(String group, String title, List<String> body) {
+    private static Example example(boolean basic, String group, String title, List<String> body) {
         StringBuilder description = new StringBuilder();
         int start = 0;
         while (start < body.size() && !body.get(start).startsWith(PART)) {
@@ -206,7 +247,14 @@ public final class VueReactExamples {
         if (description.isEmpty() || vue.isEmpty() || react.isEmpty() || !tested) {
             throw new IllegalArgumentException("설명 · Vue · React · 확인이 모두 있어야 합니다: " + title);
         }
-        return new Example(group, title, description.toString(), List.copyOf(vue), List.copyOf(react), css, key(all.toString()));
+        StringBuilder searchText = new StringBuilder(group).append(' ').append(title).append(' ').append(description).append(' ').append(css);
+        for (List<CodeFile> files : List.of(vue, react)) {
+            for (CodeFile f : files) {
+                searchText.append(' ').append(f.name()).append(' ').append(f.text());
+            }
+        }
+        return new Example(basic, group, title, description.toString(), List.copyOf(vue), List.copyOf(react), css, key(all.toString()),
+                searchText.toString().toLowerCase(Locale.ROOT));
     }
 
     private static final class Part {

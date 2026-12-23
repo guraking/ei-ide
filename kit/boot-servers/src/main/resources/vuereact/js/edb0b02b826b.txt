@@ -1,0 +1,37 @@
+--- Vue AmountText.vue
+<script setup>
+import { ref, unref } from 'vue';
+
+const amount = ref(12000);
+
+function won(value) {
+  return `${unref(value).toLocaleString('ko-KR')}원`;
+}
+
+function log() {
+  console.log(won(amount), won(500));
+}
+</script>
+
+<template>
+  <p>단가 {{ won(amount) }} · 배송비 {{ won(500) }}</p>
+  <button @click="log">콘솔에 찍기</button>
+</template>
+
+--- React AmountText.jsx
+import { useState } from 'react';
+
+function won(value) {
+  return `${value.toLocaleString('ko-KR')}원`;
+}
+
+export default function AmountText() {
+  const [amount] = useState(12000);
+
+  return (
+    <>
+      <p>단가 {won(amount)} · 배송비 {won(500)}</p>
+      <button onClick={() => console.log(won(amount), won(500))}>콘솔에 찍기</button>
+    </>
+  );
+}

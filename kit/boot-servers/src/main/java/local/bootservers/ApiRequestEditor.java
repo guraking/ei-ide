@@ -528,6 +528,7 @@ final class ApiRequestEditor extends UserDataHolderBase implements FileEditor {
 
     private EditorTextField textField(FileType type, boolean viewer) {
         EditorTextField field = new EditorTextField(EditorFactory.getInstance().createDocument(""), project, type, viewer, false);
+        field.setFontInheritedFromLAF(false);
         // 탭 안에 넣으므로 편집기 틀 · 줄 번호 없이 평평하게 둔다.
         field.setBorder(JBUI.Borders.empty());
         field.addSettingsProvider(editor -> {

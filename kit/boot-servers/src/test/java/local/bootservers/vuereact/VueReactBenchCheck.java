@@ -22,12 +22,25 @@ import javax.imageio.ImageIO;
  */
 public final class VueReactBenchCheck {
 
-    private static final int MIN_EXAMPLES = 485;
+    private static final int MIN_EXAMPLES = 521;
     private static final int MIN_PER_GROUP = 6;
     private static final Pattern TYPESCRIPT = Pattern.compile("lang=\"ts\"|\\binterface \\w+ \\{|\\bas const\\b|^import type ", Pattern.MULTILINE);
     /** Vue 디렉티브는 하나도 빠지지 않는다. */
     private static final List<String> DIRECTIVES = List.of("v-if=", "v-else-if=", "v-else", "v-show=", "v-for=", "v-model=", "v-model.trim=",
             "v-model.number=", "v-model.lazy=", "v-bind=", "v-on=", "v-on:click=", ".exact=", ".middle=", ".prop=", "#[", "v-text=", "v-html=", "v-once", "v-memo=", "v-pre", "v-cloak", "v-slot", " #");
+
+    /** 이름으로 찾으면 그 개념의 설명 예제가 맨 위에 나와야 하는 것들. 앞은 Vue, 뒤는 React. */
+    private static final List<String> CONCEPTS = List.of("ref", "reactive", "computed", "watch", "watchEffect", "watchPostEffect", "readonly", "shallowRef",
+            "triggerRef", "shallowReactive", "toRef", "toRefs", "toRaw", "customRef", "effectScope", "isRef", "unref", "nextTick", "onBeforeMount",
+            "onMounted", "onUpdated", "onUnmounted", "onActivated", "onDeactivated", "useTemplateRef", "useId", "props", "defineProps", "emit", "defineEmits",
+            "defineModel", "defineExpose", "slot", "useSlots", "useAttrs", "$attrs", "provide", "inject", "Teleport", "Transition", "KeepAlive", "Suspense",
+            "defineAsyncComponent", "onErrorCaptured", "composable", "컴포넌트", "생명주기", "v-bind", "v-if", "v-else", "v-else-if", "v-show", "v-for", "v-on",
+            "v-model", "v-html", "key",
+            "useState", "useReducer", "useContext", "useRef", "useImperativeHandle", "useEffect", "useLayoutEffect", "useInsertionEffect", "useMemo",
+            "useCallback", "useTransition", "startTransition", "useDeferredValue", "useSyncExternalStore", "useActionState", "useFormStatus", "useOptimistic",
+            "use", "useEffectEvent", "useDebugValue", "memo", "lazy", "Fragment", "StrictMode", "Profiler", "createPortal", "forwardRef", "Activity",
+            "flushSync", "createElement", "ErrorBoundary", "children", "hook");
+    private static final String CONCEPT_GROUP = "개념 · ";
 
     public static void main(String[] args) throws Exception {
         List<Example> examples = VueReactExamples.load();
@@ -66,6 +79,16 @@ public final class VueReactBenchCheck {
             check(c.getValue() >= MIN_PER_GROUP, "예제가 적은 그룹: " + c);
         }
         check(examples.size() >= MIN_EXAMPLES, "예제 수: " + examples.size());
+        check(examples.get(0).basic() && examples.get(0).group().startsWith(CONCEPT_GROUP), "맨 앞은 기본 문법의 개념 예제");
+        check(!examples.get(examples.size() - 1).basic(), "맨 뒤는 실무 예제");
+        for (String c : CONCEPTS) {
+            List<Example> found = VueReactExamples.find(examples, List.of(c.toLowerCase(Locale.ROOT)));
+            check(!found.isEmpty() && found.get(0).group().startsWith(CONCEPT_GROUP) && found.get(0).title().toLowerCase(Locale.ROOT).contains(c.toLowerCase(Locale.ROOT)),
+                    "개념 이름으로 찾았을 때 설명 예제가 맨 위가 아님: " + c + " → " + (found.isEmpty() ? "없음" : found.get(0).title()));
+            System.out.println("  " + c + " → " + found.get(0).title());
+        }
+        check(VueReactExamples.find(examples, List.of("computed", "없는단어")).isEmpty(), "단어가 모두 든 예제만 찾아야 함");
+        check(VueReactExamples.find(examples, List.of("페이징")).stream().anyMatch(e -> !e.basic()), "실무 예제도 찾아야 함");
         for (String d : DIRECTIVES) {
             check(allVue.indexOf(d) >= 0, "예제가 없는 Vue 디렉티브: " + d);
         }
@@ -98,16 +121,16 @@ public final class VueReactBenchCheck {
                 --- 확인
                 await see('a');
                 """;
-        Example one = VueReactExamples.parse(good).get(0);
+        Example one = VueReactExamples.parse(good, false).get(0);
         check(one.description().equals("설명 둘째 줄"), "설명: " + one.description());
-        check(VueReactExamples.parse(good.replace("\n", "\r\n")).get(0).equals(one), "CRLF");
+        check(VueReactExamples.parse(good.replace("\n", "\r\n"), false).get(0).equals(one), "CRLF");
         check(VueReactExamples.files(one, Framework.VUE, false).get(0).text().endsWith("<style scoped>\n.a {}\n</style>"), "Vue CSS");
         List<CodeFile> react = VueReactExamples.files(one, Framework.REACT, false);
         check(react.size() == 2 && react.get(1).name().equals("A.css"), "React CSS 파일");
         check(react.get(0).text().contains("} from 'y';\nimport './A.css';\n\nx(y);"), "React CSS import: " + react.get(0).text());
-        Example noImport = VueReactExamples.parse(good.replaceAll("(?s)import x.*?'y';\n", "")).get(0);
+        Example noImport = VueReactExamples.parse(good.replaceAll("(?s)import x.*?'y';\n", ""), false).get(0);
         check(VueReactExamples.files(noImport, Framework.REACT, false).get(0).text().startsWith("import './A.css';\n\nx(y);"), "import 가 없는 파일");
-        Example two = VueReactExamples.parse(good.replace("--- React A", "--- Vue B.vue\n<p />'@/api'\n--- React A")).get(0);
+        Example two = VueReactExamples.parse(good.replace("--- React A", "--- Vue B.vue\n<p />'@/api'\n--- React A"), false).get(0);
         List<CodeFile> vue = VueReactExamples.files(two, Framework.VUE, false);
         check(vue.get(0).text().contains("<style>") && vue.get(2).name().equals("api.ts"), "컴포넌트 둘 · api");
         expectFail(good.replace("--- React A.tsx", "--- 리액트 A.tsx"), "모르는 영역");
@@ -119,7 +142,7 @@ public final class VueReactBenchCheck {
 
     private static void expectFail(String text, String what) {
         try {
-            VueReactExamples.parse(text);
+            VueReactExamples.parse(text, false);
         } catch (IllegalArgumentException e) {
             return;
         }

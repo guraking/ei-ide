@@ -1,0 +1,49 @@
+--- Vue SyncTitle.vue
+<script setup>
+import { effectScope, onUnmounted, ref, watchEffect } from 'vue';
+
+const qty = ref(1);
+const on = ref(false);
+let scope;
+
+function toggle() {
+  on.value = !on.value;
+  if (on.value) {
+    scope = effectScope();
+    scope.run(() => {
+      watchEffect(() => { document.title = `수량 ${qty.value}`; });
+    });
+  } else {
+    scope?.stop();
+  }
+}
+
+onUnmounted(() => scope?.stop());
+</script>
+
+<template>
+  <p>수량 {{ qty }}</p>
+  <button @click="qty += 1">늘리기</button>
+  <button @click="toggle">{{ on ? '제목 맞추기 끄기' : '제목 맞추기 켜기' }}</button>
+</template>
+
+--- React SyncTitle.jsx
+import { useEffect, useState } from 'react';
+
+export default function SyncTitle() {
+  const [qty, setQty] = useState(1);
+  const [on, setOn] = useState(false);
+
+  useEffect(() => {
+    if (!on) return;
+    document.title = `수량 ${qty}`;
+  }, [on, qty]);
+
+  return (
+    <>
+      <p>수량 {qty}</p>
+      <button onClick={() => setQty(qty + 1)}>늘리기</button>
+      <button onClick={() => setOn(!on)}>{on ? '제목 맞추기 끄기' : '제목 맞추기 켜기'}</button>
+    </>
+  );
+}

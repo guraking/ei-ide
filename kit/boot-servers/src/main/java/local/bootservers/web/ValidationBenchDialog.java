@@ -3,6 +3,7 @@ package local.bootservers.web;
 import local.bootservers.BootServersBundle;
 import local.bootservers.MoaAi;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.ui.ListTitle;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
@@ -353,7 +354,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
             protected void customizeCellRenderer(@NotNull JList<? extends ValidationCatalog.Preset> l, ValidationCatalog.Preset p, int index,
                                                  boolean selected, boolean focus) {
                 append(p.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(p.title());
+                append(ListTitle.fit(l, this, p.title(), ""));
                 setToolTipText(p.title());
             }
         });
@@ -385,6 +386,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
     private JComponent aiPanel() {
         aiWant.setLineWrap(true);
         aiWant.setWrapStyleWord(true);
+        aiWant.setFont(JBFont.label());
         aiWant.getEmptyText().setText(BootServersBundle.message("val.ai.empty"));
         JButton make = new JButton(BootServersBundle.message("val.ai.make"));
         make.addActionListener(e -> aiRules());
@@ -629,6 +631,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
         Document document = EditorFactory.getInstance().createDocument("");
         FileType type = fileType(CODE_NAME);
         EditorTextField field = new EditorTextField(document, project, type, true, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

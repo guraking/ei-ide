@@ -1,0 +1,34 @@
+--- Vue FormBackup.vue
+<script setup>
+import { reactive, toRaw } from 'vue';
+
+const form = reactive({ partNo: '52910-P2000', tags: ['도면', '샘플'] });
+const first = structuredClone(toRaw(form));
+
+function restore() {
+  Object.assign(form, structuredClone(first));
+}
+</script>
+
+<template>
+  <p>{{ form.tags.join(', ') }}</p>
+  <button @click="form.tags.push('긴급')">태그 추가</button>
+  <button @click="restore">되돌리기</button>
+</template>
+
+--- React FormBackup.jsx
+import { useState } from 'react';
+
+const FIRST = { partNo: '52910-P2000', tags: ['도면', '샘플'] };
+
+export default function FormBackup() {
+  const [form, setForm] = useState(() => structuredClone(FIRST));
+
+  return (
+    <>
+      <p>{form.tags.join(', ')}</p>
+      <button onClick={() => setForm({ ...form, tags: [...form.tags, '긴급'] })}>태그 추가</button>
+      <button onClick={() => setForm(structuredClone(FIRST))}>되돌리기</button>
+    </>
+  );
+}

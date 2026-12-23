@@ -127,6 +127,7 @@ final class GridDtoPanel {
     this.code = new Preview(project, CODE_EXTENSION, parent);
     LightVirtualFile javaFile = new LightVirtualFile(PASTE_FILE_NAME, JavaFileType.INSTANCE, dto == null ? GridSample.DTO : "");
     this.paste = new EditorTextField(FileDocumentManager.getInstance().getDocument(javaFile), project, JavaFileType.INSTANCE, false, false);
+    this.paste.setFontInheritedFromLAF(false);
     paste.addSettingsProvider(e -> {
       e.setVerticalScrollbarVisible(true);
       e.setHorizontalScrollbarVisible(true);

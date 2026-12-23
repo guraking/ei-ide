@@ -12,6 +12,7 @@ import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Width;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.ui.ListTitle;
 import local.bootservers.web.JsBenchDialog;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.command.WriteCommandAction;
@@ -20,6 +21,8 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.editor.RangeMarker;
+import com.intellij.openapi.editor.colors.EditorColorsManager;
+import com.intellij.openapi.editor.colors.EditorFontType;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.ide.CopyPasteManager;
@@ -379,7 +382,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
             protected void customizeCellRenderer(@NotNull JList<? extends ExcelExamples.Example> l, ExcelExamples.Example e, int index,
                                                  boolean selected, boolean focus) {
                 append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(e.title());
+                append(ListTitle.fit(l, this, e.title(), ""));
                 setToolTipText(e.title());
             }
         });
@@ -991,6 +994,8 @@ public final class ExcelBenchDialog extends DialogWrapper {
             return;
         }
         JBTextArea area = new JBTextArea(DTO_ROWS, 0);
+        area.setFont(UIUtil.getFontWithFallback(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN)));
+        area.getEmptyText().setFont(JBFont.label());
         area.getEmptyText().setText(BootServersBundle.message("excel.dto.empty"));
         DialogWrapper d = new DialogWrapper(project, true) {
             {
@@ -1110,6 +1115,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         FileType type = JsBenchDialog.fileType(name);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, true, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

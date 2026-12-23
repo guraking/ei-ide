@@ -1,0 +1,41 @@
+--- Vue OrderQty.vue
+<script setup>
+import { ref } from 'vue';
+
+const qty = ref(0);
+
+function change(action) {
+  if (action === 'add') qty.value += 1;
+  else if (action === 'remove') qty.value = Math.max(0, qty.value - 1);
+  else qty.value = 0;
+}
+</script>
+
+<template>
+  <p>주문 수량 {{ qty }}</p>
+  <button @click="change('add')">늘리기</button>
+  <button @click="change('remove')">줄이기</button>
+  <button @click="change('reset')">비우기</button>
+</template>
+
+--- React OrderQty.jsx
+import { useReducer } from 'react';
+
+function reducer(qty, action) {
+  if (action === 'add') return qty + 1;
+  if (action === 'remove') return Math.max(0, qty - 1);
+  return 0;
+}
+
+export default function OrderQty() {
+  const [qty, dispatch] = useReducer(reducer, 0);
+
+  return (
+    <>
+      <p>주문 수량 {qty}</p>
+      <button onClick={() => dispatch('add')}>늘리기</button>
+      <button onClick={() => dispatch('remove')}>줄이기</button>
+      <button onClick={() => dispatch('reset')}>비우기</button>
+    </>
+  );
+}

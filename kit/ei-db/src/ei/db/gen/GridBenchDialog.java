@@ -24,6 +24,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBRadioButton;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.table.JBTable;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.JBFont;
@@ -45,6 +46,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -189,7 +191,8 @@ public final class GridBenchDialog extends DialogWrapper {
       group.add(b);
       targets.add(b);
     }
-    JPanel links = new JPanel(new FlowLayout(FlowLayout.TRAILING, JBUI.scale(PADDING), 0));
+    JPanel links = new JPanel(new HorizontalLayout(JBUI.scale(PADDING), SwingConstants.CENTER));
+    links.setBorder(JBUI.Borders.emptyRight(PADDING));
     links.add(new ActionLink("복사", e -> {
       CopyPasteManager.getInstance().setContents(new StringSelection(codeText));
       setStatus("코드를 복사했습니다.", false);
