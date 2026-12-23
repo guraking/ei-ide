@@ -585,14 +585,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /**
    * 다른 화면에서 정해진 글(context)과 질문을 보낸다. shown 은 대화에 질문으로 보이는 짧은 글.
+   * search 가 false 면 context 에 소스가 다 들어 있어 「소스 찾기」가 켜져 있어도 더 찾지 않는다.
    * 이미 답을 받는 중이면 보내지 않고 알린다. 화면 스레드에서 부른다.
    */
-  void askExternal(String shown, String question, String context) {
+  void askExternal(String shown, String question, String context, boolean search) {
     if (busy) {
       setStatus(EiDbBundle.message("ai.busy"));
       return;
     }
-    start(shown, question, context, withSource.isSelected());
+    start(shown, question, context, search && withSource.isSelected());
   }
 
   /** given 이 null 이면 「현재 파일」 버튼에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. */
@@ -1054,12 +1055,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 「AI 대화」 창을 열고 정해진 글과 질문을 보낸다(오류 · 충돌 설명, 매퍼 점검). */
-  public static void send(Project project, String shown, String question, String context) {
+  public static void send(Project project, String shown, String question, String context) { send(project, shown, question, context, true); }
+
+  /** search 가 false 면 context 의 소스만 보낸다. */
+  public static void send(Project project, String shown, String question, String context, boolean search) {
     ToolWindow w = ToolWindowManager.getInstance(project).getToolWindow(ID);
     if (w == null) return;
     w.activate(() -> {
       Content c = w.getContentManager().getContent(0);
-      if (c != null && c.getComponent() instanceof AiChatWindow panel) panel.askExternal(shown, question, context);
+      if (c != null && c.getComponent() instanceof AiChatWindow panel) panel.askExternal(shown, question, context, search);
     });
   }
 
