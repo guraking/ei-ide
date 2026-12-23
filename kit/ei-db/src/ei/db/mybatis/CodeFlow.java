@@ -188,8 +188,12 @@ final class CodeFlow {
     return out;
   }
 
-  /** 프로젝트의 화면 파일들과 그 글. node_modules · 압축 · 큰 파일은 뺀다. */
-  static List<Front> fronts(Project project) {
+  static boolean isFront(VirtualFile f) { return f.getExtension() != null && FRONT_EXTENSIONS.contains(f.getExtension().toLowerCase(Locale.ROOT)); }
+
+  /** 프로젝트의 화면 파일들과 그 글. node_modules · 압축 · 큰 파일은 뺀다. known(앞서 읽은 것) 가운데 그 뒤 바뀌지 않은 파일은 다시 읽지 않는다. */
+  static List<Front> fronts(Project project, List<Front> known) {
+    Map<VirtualFile, Front> before = new HashMap<>();
+    for (Front f : known) before.put(f.file(), f);
     List<Front> out = new ArrayList<>();
     GlobalSearchScope scope = GlobalSearchScope.projectScope(project);
     ProjectFileIndex index = ProjectFileIndex.getInstance(project);
@@ -200,22 +204,9 @@ final class CodeFlow {
         VirtualFile root = index.getContentRootForFile(f);
         String relative = root == null ? null : VfsUtilCore.getRelativePath(f, root);
         if (FlowRules.skippedFront(relative == null ? f.getPath() : relative)) continue;
-        out.add(front(f));
+        Front old = before.get(f);
+        out.add(old != null && old.stamp() == stampOf(f) ? old : front(f));
       }
-    }
-    return out;
-  }
-
-  /**
-   * known 에서 읽은 뒤 바뀐 파일(수정 표시가 다름)은 다시 읽고, 지워진 파일은 뺀다. 읽기 접근 안에서 부른다.
-   * shortcut: 「조회」 뒤 새로 생긴 화면 파일은 들어가지 않는다. 다시 「조회」 하면 보인다.
-   */
-  static List<Front> refreshed(List<Front> known) {
-    List<Front> out = new ArrayList<>(known.size());
-    for (Front f : known) {
-      ProgressManager.checkCanceled();
-      if (!f.file().isValid()) continue;
-      out.add(stampOf(f.file()) == f.stamp() ? f : front(f.file()));
     }
     return out;
   }
@@ -234,22 +225,33 @@ final class CodeFlow {
   }
 
   /** api 를 부르는 화면 위치들(앞에서 MAX_FRONT_HITS 개). URL 에 글자 마디가 없으면 null(찾을 수 없음). */
-  static @Nullable List<Item> screens(Project project, Api api, List<Front> fronts) {
+  static @Nullable List<Item> screens(Project project, Api api, FrontSource source) {
     Pattern p = FlowRules.frontPattern(api.url());
     if (p == null) return null;
     List<Item> out = new ArrayList<>();
-    for (Front f : fronts) {
+    Set<String> lines = new HashSet<>();
+    for (Front f : source.fronts()) {
       ProgressManager.checkCanceled();
       if (out.size() >= MAX_FRONT_HITS) break;
       if (!f.file().isValid() || !f.mayCall(api)) continue;
       Matcher m = p.matcher(f.text());
       while (out.size() < MAX_FRONT_HITS && m.find()) {
-        int line = StringUtil.offsetToLineNumber(f.text(), m.start()) + 1;
-        out.add(new Item(f.file().getName() + ":" + line, f.file().getParent() == null ? "" : f.file().getParent().getPath(),
-            f.file().getFileType().getIcon(), new OpenFileDescriptor(project, f.file(), m.start())));
+        addScreen(project, f, m.start(), lines, out);
       }
     }
+    for (FrontSource.Use u : source.calls(api)) {
+      if (out.size() >= MAX_FRONT_HITS) break;
+      if (u.front().file().isValid()) addScreen(project, u.front(), u.offset(), lines, out);
+    }
     return out;
+  }
+
+  /** 같은 줄은 한 번만. */
+  private static void addScreen(Project project, Front f, int offset, Set<String> lines, List<Item> out) {
+    int line = StringUtil.offsetToLineNumber(f.text(), offset) + 1;
+    if (!lines.add(f.file().getPath() + ":" + line)) return;
+    out.add(new Item(f.file().getName() + ":" + line, f.file().getParent() == null ? "" : f.file().getParent().getPath(),
+        f.file().getFileType().getIcon(), new OpenFileDescriptor(project, f.file(), offset)));
   }
 
   // ---------------------------------------------------------------- 1 호출 흐름
@@ -274,12 +276,12 @@ final class CodeFlow {
     return new Found(run.finish(root), apis, !apis.isEmpty());
   }
 
-  /** apis 를 부르는 화면 묶음(새 마디). known 은 앞서 읽어 둔 화면 파일들(그 뒤 바뀐 것은 다시 읽는다), null 이면 새로 읽는다. 읽기 접근 안에서 부른다. */
-  static Item screensGroup(Project project, List<Api> apis, @Nullable List<Front> known) {
+  /** apis 를 부르는 화면 묶음(새 마디). 읽기 접근 안에서 부른다. */
+  static Item screensGroup(Project project, List<Api> apis, FrontSource source) {
     Run run = new Run(project);
     Item g = new Item(EiDbBundle.message("codeflow.group.screens"), "", AllIcons.FileTypes.Html, null);
     if (apis.isEmpty()) g.note = EiDbBundle.message("codeflow.note.none");
-    else run.addScreens(g, apis, known != null ? refreshed(known) : fronts(project));
+    else run.addScreens(g, apis, source);
     return run.finish(g);
   }
 
@@ -558,7 +560,7 @@ final class CodeFlow {
   }
 
   /** ranges 의 글을 이은 것(범위 사이는 줄바꿈). */
-  private static String textOf(CharSequence text, List<int[]> ranges) {
+  static String textOf(CharSequence text, List<int[]> ranges) {
     StringBuilder out = new StringBuilder();
     for (int[] r : ranges) {
       if (r[1] <= text.length()) out.append(text, r[0], r[1]).append('\n');
@@ -590,7 +592,7 @@ final class CodeFlow {
   }
 
   /** 찾기 한 번의 상태: 마디 수, 펼친 메서드, 읽은 XML, 만난 URL. */
-  private static final class Run {
+  static final class Run {
     final Project project;
     final GlobalSearchScope scope;
     final Set<PsiMethod> expanded = new HashSet<>();
@@ -758,8 +760,9 @@ final class CodeFlow {
     }
 
     /** 호출 대상 식의 형식 클래스(필드 · 변수 · 메서드 결과 모두). 대상이 없거나 클래스가 아니면 null. */
-    private static @Nullable PsiClass qualifierClass(PsiMethodCallExpression call) {
-      PsiExpression q = call.getMethodExpression().getQualifierExpression();
+    private static @Nullable PsiClass qualifierClass(PsiMethodCallExpression call) { return classOf(call.getMethodExpression().getQualifierExpression()); }
+
+    static @Nullable PsiClass classOf(@Nullable PsiExpression q) {
       return q != null && q.getType() instanceof PsiClassType t ? t.resolve() : null;
     }
 
@@ -984,7 +987,7 @@ final class CodeFlow {
       return out;
     }
 
-    private List<MapperIndex.Entry> sourceFirst(List<MapperIndex.Entry> same) {
+    List<MapperIndex.Entry> sourceFirst(List<MapperIndex.Entry> same) {
       ProjectFileIndex index = ProjectFileIndex.getInstance(project);
       List<MapperIndex.Entry> sources = new ArrayList<>();
       for (MapperIndex.Entry e : same) {
@@ -1045,7 +1048,7 @@ final class CodeFlow {
       }
     }
 
-    private static @Nullable MapperDoc.Node mapperNode(MapperDoc doc) {
+    static @Nullable MapperDoc.Node mapperNode(MapperDoc doc) {
       for (MapperDoc.Node n : doc.root.children) {
         if (MAPPER_TAG.equals(n.name)) return n;
       }
@@ -1136,15 +1139,15 @@ final class CodeFlow {
       return new Found(finish(root), list, true, cut || refsCut);
     }
 
-    void addScreens(Item parent, List<Api> list, List<Front> fronts) {
-      if (fronts.isEmpty()) {
+    void addScreens(Item parent, List<Api> list, FrontSource source) {
+      if (source.fronts().isEmpty()) {
         parent.note = EiDbBundle.message("codeflow.note.no.front");
         return;
       }
       int total = 0;
       for (Api a : list) {
         if (!room()) break;
-        List<Item> hits = screens(project, a, fronts);
+        List<Item> hits = screens(project, a, source);
         if (hits == null || hits.isEmpty()) continue;
         Item ai = add(parent, new Item(a.label(), a.where(), AllIcons.Nodes.PpWeb, null));
         for (Item h : hits) {

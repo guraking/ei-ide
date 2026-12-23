@@ -124,6 +124,11 @@ public final class AiEngine {
     return out;
   }
 
+  /** 화면에 보일 모델 이름: 확장자와 나뉜 파일 번호를 뺀다. */
+  public static String shortName(String file) {
+    return file.replaceFirst("(?i)(-\\d+-of-\\d+)?\\.gguf$", "");
+  }
+
   /** 혼자서는 켤 수 없는 파일인가: 나눠진 모델의 둘째 파일부터, ngram 파일. */
   private static boolean isModelPart(String name) {
     Matcher shard = SHARD.matcher(name);

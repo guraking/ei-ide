@@ -499,7 +499,7 @@ public final class JsBenchDialog extends DialogWrapper {
      */
     private static JComponent column(JComponent west, @Nullable JComponent east, JComponent body) {
         JPanel head = new JPanel(new BorderLayout(JBUI.scale(PADDING), 0));
-        head.add(west, BorderLayout.WEST);
+        head.add(west, east == null ? BorderLayout.WEST : BorderLayout.CENTER);
         if (east != null) {
             head.add(east, BorderLayout.EAST);
         }
@@ -512,6 +512,7 @@ public final class JsBenchDialog extends DialogWrapper {
 
     private static JBLabel label(String text) {
         JBLabel label = new JBLabel(text);
+        label.setToolTipText(text);
         label.setForeground(UIUtil.getContextHelpForeground());
         return label;
     }

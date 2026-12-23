@@ -13,6 +13,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.openapi.wm.ToolWindowManager;
@@ -72,7 +73,7 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * 아래쪽 「코드 흐름」 도구 창: 호출 흐름 · 바꾸면 영향 · 표에서 찾기 · 안 쓰는 것 네 탭.
+ * 아래쪽 「코드 흐름」 도구 창: 호출 흐름 · 고칠 곳 찾기(FixTab) · 바꾸면 영향 · 표에서 찾기 · 안 쓰는 것 탭.
  * 창을 열어도 아무것도 찾지 않는다. 「조회」 · 목록 고르기 · 우클릭 메뉴로만 찾고, 찾기는 뒤에서(진행 표시 · 취소 가능) 돈다.
  * 결과는 탭이 들고 있다가 다음 찾기나 창을 닫을 때 버린다. 찾는 데 걸린 시간은 idea.log 에 남긴다.
  */
@@ -100,12 +101,13 @@ public final class CodeFlowView {
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
       ContentManager cm = toolWindow.getContentManager();
       add(cm, new FlowTab(project), "codeflow.tab.flow");
+      add(cm, new FixTab(project), "codeflow.tab.fix");
       add(cm, new ImpactTab(project), "codeflow.tab.impact");
       add(cm, new TableTab(project), "codeflow.tab.table");
       add(cm, new UnusedTab(project), "codeflow.tab.unused");
     }
 
-    private static void add(ContentManager cm, Tab tab, String titleKey) {
+    private static <T extends JComponent & Disposable> void add(ContentManager cm, T tab, String titleKey) {
       Content c = ContentFactory.getInstance().createContent(tab, EiDbBundle.message(titleKey), false);
       Disposer.register(c, tab);
       cm.addContent(c);
@@ -113,7 +115,7 @@ public final class CodeFlowView {
   }
 
   /** 도구 창을 열고 type 탭을 고른 뒤 then 을 부른다. 화면 스레드에서 부른다. */
-  static <T extends Tab> void show(Project project, Class<T> type, Consumer<T> then) {
+  static <T extends JComponent> void show(Project project, Class<T> type, Consumer<T> then) {
     ToolWindow tw = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID);
     if (tw == null) return;
     tw.activate(() -> {
@@ -141,7 +143,7 @@ public final class CodeFlowView {
   }
 
   /** 한 자리(목록 · 나무)의 찾기. 새로 시작하면 앞의 것을 취소하고, 늦게 끝난 앞의 결과는 버린다. */
-  private static final class Runner implements Disposable {
+  static final class Runner implements Disposable {
     private final Project project;
     private volatile ProgressIndicator current;
     private volatile long generation;
@@ -272,8 +274,6 @@ public final class CodeFlowView {
     final Project project;
     final Runner runner;
     final ResultTree tree;
-    /** 「조회」 때 읽어 둔 화면 파일들(화면 스레드에서만 바꾼다). null 이면 화면 묶음을 붙일 때마다 새로 읽는다. */
-    @Nullable List<CodeFlow.Front> fronts;
 
     Tab(Project project, String empty) {
       super(new BorderLayout());
@@ -293,13 +293,14 @@ public final class CodeFlowView {
 
     /** find 로 찾은 뒤(요소가 지워졌으면 null) 화면 묶음을 따로 읽어 붙인다. */
     void searchFound(String op, java.util.concurrent.Callable<CodeFlow.Found> find) {
-      List<CodeFlow.Front> known = fronts;
       search(op, indicator -> {
         CodeFlow.Found found = CodeFlow.read(project, find);
         if (found == null) return null;
         if (found.screens()) {
           indicator.setText(EiDbBundle.message("codeflow.step.screens"));
-          found.root().kids.add(CodeFlow.read(project, () -> CodeFlow.screensGroup(project, found.apis(), known)));
+          FrontSource source = FrontSource.read(project);
+          source.prepare();
+          found.root().kids.add(CodeFlow.read(project, () -> CodeFlow.screensGroup(project, found.apis(), source)));
         }
         return found.root();
       }, EiDbBundle.message("codeflow.gone"));
@@ -310,10 +311,10 @@ public final class CodeFlowView {
   }
 
   /** 테두리 없는 스크롤 칸. 도구 창 안에서는 선을 겹치지 않게 칸에 테두리를 두지 않는다. */
-  private static JComponent scroll(JComponent c) { return ScrollPaneFactory.createScrollPane(c, true); }
+  static JComponent scroll(JComponent c) { return ScrollPaneFactory.createScrollPane(c, true); }
 
   /** 탭 위 줄(단추 · 입력). 아래 결과와는 선 하나로 나눈다. */
-  private static <T extends JComponent> T topRow(T row) {
+  static <T extends JComponent> T topRow(T row) {
     row.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(4, 6)));
     return row;
   }
@@ -335,7 +336,7 @@ public final class CodeFlowView {
     return bar.getComponent();
   }
 
-  private static JButton button(String text, Runnable run) {
+  static JButton button(String text, Runnable run) {
     JButton b = new JButton(text, AllIcons.Actions.Find);
     b.addActionListener(e -> run.run());
     return b;
@@ -352,9 +353,6 @@ public final class CodeFlowView {
     private List<CodeFlow.Api> all = List.of();
     /** 오른쪽에 흐름을 보인 URL(우클릭 메뉴로 다른 메서드를 보이면 null). */
     private CodeFlow.Api shown;
-
-    /** 「조회」 한 번에 읽는 URL 목록과 화면 파일들. */
-    private record Listing(List<CodeFlow.Api> apis, List<CodeFlow.Front> fronts) {}
 
     FlowTab(Project project) {
       super(project, EiDbBundle.message("codeflow.flow.empty"));
@@ -405,10 +403,9 @@ public final class CodeFlowView {
       list.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
       model.removeAll();
       listRunner.start(EiDbBundle.message("codeflow.progress"), "URL 목록",
-          indicator -> new Listing(CodeFlow.read(project, () -> CodeFlow.apis(project)), CodeFlow.read(project, () -> CodeFlow.fronts(project))),
-          listing -> {
-            all = listing.apis();
-            fronts = listing.fronts();
+          indicator -> CodeFlow.read(project, () -> CodeFlow.apis(project)),
+          apis -> {
+            all = apis;
             list.getEmptyText().setText(EiDbBundle.message("codeflow.flow.list.none"));
             applyFilter();
           },
@@ -532,15 +529,16 @@ public final class CodeFlowView {
 
       indicator.setText(EiDbBundle.message("codeflow.unused.step.api"));
       List<CodeFlow.Api> apis = CodeFlow.read(project, () -> CodeFlow.apis(project));
-      List<CodeFlow.Front> fronts = CodeFlow.read(project, () -> CodeFlow.fronts(project));
+      FrontSource source = FrontSource.read(project);
+      source.prepare();
       CodeFlow.Item api = group(root, "codeflow.unused.api", AllIcons.Nodes.PpWeb);
-      if (fronts.isEmpty()) {
+      if (source.fronts().isEmpty()) {
         api.note = EiDbBundle.message("codeflow.note.no.front");
       } else {
         for (CodeFlow.Api a : apis) {
           indicator.checkCanceled();
           Pattern p = FlowRules.frontPattern(a.url());
-          if (p == null || called(p, a, fronts)) continue;
+          if (p == null || called(p, a, source)) continue;
           api.kids.add(new CodeFlow.Item(a.label(), a.where(), AllIcons.Nodes.Method, new CodeFlow.PsiNav(a.method())));
         }
         api.note = EiDbBundle.message("codeflow.note.count", api.kids.size());
@@ -579,17 +577,22 @@ public final class CodeFlowView {
     }
 
     /** 낱말 조각이 모두 든 화면 파일에서만 정규식을 돌린다(파일 수 × URL 수만큼 글 전체를 훑지 않게). */
-    private static boolean called(Pattern p, CodeFlow.Api api, List<CodeFlow.Front> fronts) {
-      for (CodeFlow.Front f : fronts) {
+    private static boolean called(Pattern p, CodeFlow.Api api, FrontSource source) {
+      for (CodeFlow.Front f : source.fronts()) {
         if (f.mayCall(api) && FlowRules.find(p, f.text()) >= 0) return true;
       }
-      return false;
+      return !source.calls(api).isEmpty();
     }
   }
 
   /** 우클릭 메뉴에서: 호출 흐름 탭에 method 의 흐름을 보인다. */
   static void showFlow(Project project, SmartPsiElementPointer<PsiMethod> method) {
     show(project, FlowTab.class, t -> t.showMethod(method));
+  }
+
+  /** 화면 파일 우클릭 메뉴에서: 고칠 곳 찾기 탭에 offset 의 버튼 · 함수에서 시작하는 것을 찾는다. */
+  static void showFix(Project project, VirtualFile file, int offset) {
+    show(project, FixTab.class, t -> t.start(file, offset));
   }
 
   /** 우클릭 메뉴에서: 영향 탭에 target 의 영향을 보인다. */
