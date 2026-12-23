@@ -24,6 +24,7 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
+import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import ei.db.DbConfig;
@@ -199,7 +200,7 @@ final class ResultPanel extends SimpleToolWindowPanel {
   static JComponent error(String sql, String message) {
     JBTextArea text = readOnlyArea(message);
     text.setForeground(UiColors.DANGER);
-    text.setFont(text.getFont().deriveFont(Font.BOLD));
+    text.setFont(JBFont.label().asBold());
     JBLabel icon = new JBLabel(AllIcons.General.Error);
     icon.setVerticalAlignment(SwingConstants.TOP);
     JPanel head = new JPanel(new BorderLayout(JBUI.scale(ERROR_ICON_GAP), 0));

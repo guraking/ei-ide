@@ -1,8 +1,11 @@
 package local.bootservers;
 
+import com.intellij.openapi.editor.colors.EditorColorsManager;
+import com.intellij.openapi.editor.colors.EditorFontType;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
@@ -31,6 +34,10 @@ final class RegexExamples {
 
     RegexExamples(RegexBenchDialog.Use use) {
         this.use = use;
+        for (JBTextArea area : List.of(goodArea, badArea)) {
+            area.setFont(UIUtil.getFontWithFallback(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN)));
+            area.getEmptyText().setFont(JBFont.label());
+        }
         goodArea.getEmptyText().setText(BootServersBundle.message("regex.examples.good.empty"));
         badArea.getEmptyText().setText(BootServersBundle.message("regex.examples.bad.empty"));
         JPanel areas = new JPanel(new GridLayout(1, 2, JBUI.scale(UIUtil.DEFAULT_HGAP), 0));

@@ -115,6 +115,7 @@ public final class TestDataDialog extends DialogWrapper {
     }
     table = new JBTable(model);
     preview = new EditorTextField(EditorFactory.getInstance().createDocument(""), project, FileTypes.byExtension(SQL_EXT), true, false);
+    preview.setFontInheritedFromLAF(false);
     preview.addSettingsProvider(e -> {
       e.setVerticalScrollbarVisible(true);
       e.setHorizontalScrollbarVisible(true);

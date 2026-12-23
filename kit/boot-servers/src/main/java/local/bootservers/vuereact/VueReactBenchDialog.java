@@ -443,6 +443,7 @@ public final class VueReactBenchDialog extends DialogWrapper {
     private EditorTextField codeField() {
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, JsBenchDialog.fileType("Example." + extension), false, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

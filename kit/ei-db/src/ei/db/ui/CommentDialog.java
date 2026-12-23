@@ -158,6 +158,7 @@ final class CommentDialog extends DialogWrapper {
     this.schema = schema;
     this.table = table;
     preview = new EditorTextField(EditorFactory.getInstance().createDocument(""), project, FileTypes.byExtension("sql"), true, false);
+    preview.setFontInheritedFromLAF(false);
     preview.addSettingsProvider(e -> {
       e.setVerticalScrollbarVisible(true);
       e.setHorizontalScrollbarVisible(true);

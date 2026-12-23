@@ -181,6 +181,7 @@ public final class TsBenchDialog extends DialogWrapper {
         return e;
       }
     };
+    this.paste.setFontInheritedFromLAF(false);
     for (String c : classes) classNames.addElement(c);
     setTitle("Java → TS 타입 만들기");
     setModal(false);

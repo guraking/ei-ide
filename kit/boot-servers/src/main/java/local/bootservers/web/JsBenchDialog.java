@@ -4,6 +4,7 @@ import local.bootservers.BootServersBundle;
 import local.bootservers.MoaAi;
 import local.bootservers.MoaAiText;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.ui.ListTitle;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
@@ -314,10 +315,11 @@ public final class JsBenchDialog extends DialogWrapper {
             protected void customizeCellRenderer(@NotNull JList<? extends JsExamples.Example> l, JsExamples.Example e, int index,
                                                  boolean selected, boolean focus) {
                 append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(e.title());
+                String viewOnly = "  " + BootServersBundle.message("js.example.view.only");
+                append(ListTitle.fit(l, this, e.title(), e.viewOnly() ? viewOnly : ""));
                 setToolTipText(e.title());
                 if (e.viewOnly()) {
-                    append("  " + BootServersBundle.message("js.example.view.only"), SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES);
+                    append(viewOnly, SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES);
                 }
             }
         });
@@ -355,6 +357,7 @@ public final class JsBenchDialog extends DialogWrapper {
     private JComponent aiPanel() {
         aiWant.setLineWrap(true);
         aiWant.setWrapStyleWord(true);
+        aiWant.setFont(JBFont.label());
         aiWant.getEmptyText().setText(BootServersBundle.message("js.ai.empty"));
         JButton make = new JButton(BootServersBundle.message("js.ai.make"));
         make.addActionListener(e -> aiMake());
@@ -432,6 +435,7 @@ public final class JsBenchDialog extends DialogWrapper {
         output.setEditable(false);
         output.setFont(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN));
         output.setBorder(JBUI.Borders.empty(PADDING));
+        output.getEmptyText().setFont(JBFont.label());
         output.getEmptyText().setText(BootServersBundle.message("js.output.empty"))
                 .appendLine(BootServersBundle.message("js.output.empty.more"));
         JBTable table = new JBTable(tableModel);
@@ -567,6 +571,7 @@ public final class JsBenchDialog extends DialogWrapper {
     private EditorTextField editorField(java.util.function.Supplier<String> name, String text, boolean lineNumbers) {
         Document document = EditorFactory.getInstance().createDocument(text);
         EditorTextField field = new EditorTextField(document, project, fileType(name.get()), false, false);
+        field.setFontInheritedFromLAF(false);
         field.addSettingsProvider(e -> {
             e.setVerticalScrollbarVisible(true);
             e.setHorizontalScrollbarVisible(true);

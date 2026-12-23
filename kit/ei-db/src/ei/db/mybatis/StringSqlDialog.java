@@ -73,6 +73,7 @@ final class StringSqlDialog extends DialogWrapper {
   private JComponent section(String title, String copyText, String extension, String text) {
     EditorTextField editor = new EditorTextField(EditorFactory.getInstance().createDocument(text), project,
                                                  FileTypes.byExtension(extension), true, false);
+    editor.setFontInheritedFromLAF(false);
     editor.addSettingsProvider(e -> {
       e.setVerticalScrollbarVisible(true);
       e.setHorizontalScrollbarVisible(true);

@@ -8,6 +8,7 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.FormBuilder;
+import com.intellij.util.ui.JBFont;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
 import org.jetbrains.annotations.Nls;
@@ -73,6 +74,7 @@ public final class DocCommentSettings {
       author.getEmptyText().setText(EiDbBundle.message("doccomment.settings.author.empty"));
       date = new JBCheckBox(EiDbBundle.message("doccomment.settings.date"));
       words = new JBTextArea();
+      words.setFont(JBFont.label());
       words.getEmptyText().setText(EiDbBundle.message("doccomment.settings.words.empty"));
       reset();
       return FormBuilder.createFormBuilder()
