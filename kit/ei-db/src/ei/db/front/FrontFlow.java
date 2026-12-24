@@ -181,6 +181,15 @@ public final class FrontFlow {
     return found(d.path.substring(d.path.lastIndexOf('/') + 1), true, whole(d, out));
   }
 
+  /** 파일 전체에서 부르는 API 들. 파일을 못 읽으면 null. */
+  public Found whole(String path) {
+    FrontDoc d = doc(path);
+    if (d == null) return null;
+    steps = 0;
+    cut = false;
+    return found(d.path.substring(d.path.lastIndexOf('/') + 1), true, whole(d, new ArrayList<>()));
+  }
+
   private Found found(String name, boolean whole, List<Call> calls) { return new Found(name, whole, distinct(calls), cut); }
 
   /** 글자가 이 파일이나 import 한 함수를 부르는 이름 위면 그 호출 식의 토큰 범위, 아니면 null. */

@@ -1,0 +1,114 @@
+package ei.db.front;
+
+import java.util.List;
+import java.util.Set;
+
+/** FixFile 점검. */
+public final class FixFileCheck {
+  public static void main(String[] args) {
+    FixFile xml = file("OrderMapper.xml", "<mapper/>", FixSpot.Kind.UPDATE, "<mapper/>");
+    FixFile dto = file("Order.java", "class Order {}", FixSpot.Kind.DTO, "class Order {}");
+    FixFile vue = file("OrderView.vue", "<template/>", FixSpot.Kind.SCREEN, "<template/>");
+    List<FixFile> sorted = FixFile.sorted(List.of(vue, xml, dto));
+    eq(sorted, List.of(dto, xml, vue));
+
+    String first = FixFile.prompt("이메일 추가", "저장", "", sorted, List.of(), dto).user();
+    String second = FixFile.prompt("이메일 추가", "저장", "", sorted, List.of(new NewFile("Order.java", "바꾼 줄")), xml).user();
+    eq(first.contains("없는 필드: managerEmail / 필드 추가"), true);
+    eq(second.startsWith(first.substring(0, first.indexOf("[이번 파일]"))), true);
+    eq(second.contains("── Order.java ──\n바꾼 줄"), true);
+
+    eq(xml.stillMissing("MANAGER_EMAIL = #{x}"), List.of());
+    eq(xml.stillMissing("BUYER"), List.of("managerEmail"));
+
+    // 짧으면 전부, 길면 앞부분과 체크한 곳만. 떨어진 조각을 이은 쿼리도 찾는다.
+    String head = "<mapper>\n" + "  <!-- 앞 -->\n".repeat(FixFile.HEAD / 14 + 20);
+    String gap = "  <!-- 사이 -->\n".repeat(1_000);
+    String save = "  <update id=\"save\">\n    UPDATE A\n  </update>";
+    String cond = "<sql id=\"cond\">\n    AND B = 1\n  </sql>";
+    String text = head + gap + "  " + cond + "\n" + gap + save + "\n" + gap + "</mapper>";
+    FixFile big = file("Big.xml", text, FixSpot.Kind.UPDATE, save.strip() + "\n" + cond + "\n");
+    String shown = big.shown();
+    eq(shown.contains(save) && shown.contains(cond) && shown.startsWith("<mapper>"), true);
+    eq(shown.length() < FixFile.HEAD + 1_000, true);
+    eq(xml.shown(), "<mapper/>");
+    eq(file("Big.xml", text, FixSpot.Kind.UPDATE, "없는 글").shown(), text);
+
+    eq(big.apply("<<<<<<< SEARCH\n    UPDATE A\n=======\n    UPDATE B\n>>>>>>> REPLACE").text(), text.replace("UPDATE A", "UPDATE B"));
+    // 쿼리는 그 문장 안에서만 본다. SET · GET 은 필드로 친다.
+    FixSpot select = new FixSpot(FixSpot.Kind.SELECT, "M.xml · list", "", FixSpot.Side.NONE, Set.of(), "", 0);
+    FixFile query = new FixFile("M.xml", "", List.of(new FixFile.Point(select, "", List.of("managerEmail"), List.of())));
+    String other = "<insert id=\"add\">#{managerEmail}</insert>";
+    eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL</select>" + other), List.of("managerEmail"));
+    eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL AS MANAGER_EMAIL</select>" + other), List.of());
+    // 안에 다른 DTO 가 든 resultMap 이면 그 안에 있어야 한다. 별칭만 붙인 것은 빠진 것이다. 다른 파일의 resultMap 은 알 수 없다
+    String mapped = "<select id=\"list\" resultMap=\"m\">SELECT A.MGR_EMAIL AS MANAGER_EMAIL</select>";
+    eq(query.stillMissing("<resultMap id=\"m\" type=\"O\"><result property=\"no\"/><collection property=\"items\"/></resultMap>" + mapped), List.of("managerEmail"));
+    eq(query.stillMissing("<resultMap id=\"m\" type=\"O\"><result property=\"no\"/></resultMap>" + mapped), List.of());
+    eq(query.stillMissing("<resultMap id=\"m\"><collection property=\"items\" select=\"items\"/></resultMap>" + mapped), List.of());
+    eq(query.stillMissing("<mapper namespace=\"a.M\"><resultMap id=\"m\" extends=\"b.M.m\"><collection property=\"items\"/></resultMap>" + mapped), List.of());
+    eq(query.stillMissing("<resultMap id=\"b\"><result property=\"managerEmail\"/></resultMap><resultMap id=\"m\" type=\"O\" extends=\"b\"/>" + mapped), List.of());
+    eq(query.stillMissing("<sql id=\"c\"><if test=\"managerEmail != null\">AND A.MGR_EMAIL = #{managerEmail}</if></sql><select id=\"list\">SELECT A.MGR_EMAIL <include refid=\"c\"/></select>"), List.of("managerEmail"));
+    eq(FixFile.prompt("이메일", "저장", "", List.of(query), List.of(), query).user().contains("없는 필드: managerEmail (조회 결과에 이 이름이 없다. 칼럼이 이미 있어도 이름이 다르면 AS MANAGER_EMAIL 로"), true);
+    eq(query.stillMissing(mapped + other), List.of());
+    // 검색 조건은 #{} 로 받으면 된다. 돌려주는 이름은 보지 않는다
+    FixFile where = new FixFile("M.xml", "", List.of(new FixFile.Point(select, "", List.of(), List.of("managerEmail"))));
+    eq(where.stillMissing("<select id=\"list\">SELECT A.NO WHERE A.MGR_EMAIL = #{managerEmail}</select>"), List.of());
+    eq(where.stillMissing("<select id=\"list\">SELECT A.MANAGER_EMAIL</select>" + other), List.of("managerEmail"));
+    eq(asked(where).contains("없는 검색 조건: managerEmail") && !asked(where).contains("별칭을 붙인다)"), true);
+    // 빠진 필드가 없는 요청(로직만 바꾸는 말)이면 끝에 요청을 다시 적는다. 다른 파일에 빠진 필드가 있으면 이 파일은 그대로일 수 있다
+    FixSpot save1 = new FixSpot(FixSpot.Kind.SERVICE, "S.save", "", FixSpot.Side.NONE, Set.of(), "", 0);
+    FixFile logic = new FixFile("S.java", "class S {}", List.of(new FixFile.Point(save1, "", List.of(), List.of())));
+    FixFile told = new FixFile("S.java", "class S {}", List.of(new FixFile.Point(save1, "발행을 넣는다", List.of(), List.of())));
+    eq(asked(logic).contains("[꼭 고칠 것] 사용자가") && asked(logic).endsWith("1. 이메일\n"), true);
+    eq(FixFile.prompt("저장할 때 이벤트를 발행해줘. 키는 IdMaker 로 만들어", "", "", List.of(logic), List.of(), logic).user().endsWith("1. 저장할 때 이벤트를 발행해줘.\n2. 키는 IdMaker 로 만들어\n"), true);
+    eq(FixFile.prompt("이메일", "", "", List.of(dto, logic), List.of(), logic).user().contains("[꼭 고칠 것]"), false);
+    eq(FixFile.prompt("이메일", "", "", List.of(dto, told), List.of(), told).user().contains("[꼭 고칠 것] 사용자가"), true);
+    // 요청에 적은 유틸을 import 만 하고 안 쓴 것을 알린다. 주입받는 클래스는 이름 없이 쓰여 보지 않는다
+    String list = "[실제 메서드] 설명\nclass a.b.IdMaker\n  new IdMaker()\n  static String nextKey()\nclass a.b.OrderMapper\n  int save(Order o)\n";
+    eq(FixFile.unused("키는 IdMaker 로, OrderMapper 로 저장", list, List.of("import a.b.IdMaker;\nclass S {}")), List.of("IdMaker"));
+    eq(FixFile.unused("키는 IdMaker 로", list, List.of("import a.b.IdMaker;\nIdMaker.nextKey();")), List.of());
+    eq(FixFile.unused("이메일 추가", list, List.of("")), List.of());
+    eq(FixFile.listed(list), Set.of("IdMaker", "OrderMapper"));
+    // 유틸은 서비스가 부른다. 뒤에 컨트롤러가 있어도 서비스에 묻는다
+    FixFile web = new FixFile("C.java", "", List.of(new FixFile.Point(new FixSpot(FixSpot.Kind.CONTROLLER, "C.save", "", FixSpot.Side.NONE, Set.of(), "", 0), "", List.of(), List.of())));
+    eq(logic.callsUtils(List.of(dto, logic, web, vue)) && !web.callsUtils(List.of(dto, logic, web, vue)) && web.callsUtils(List.of(dto, web, vue)), true);
+    eq(FixFile.again(List.of("IdMaker"), List.of(), List.of()).contains("소스에 없다"), false);
+    // 한 번 더 물은 답은 원래 글이나 앞 답을 넣은 글 어느 쪽을 기준으로 적어도 들어간다
+    FixFile q = file("Q.xml", "<a>\n  SELECT A.X\n  FROM T A\n</a>\n", FixSpot.Kind.SELECT, "SELECT A.X");
+    AiEdits.Result wrong = q.apply("<<<<<<< SEARCH\n  SELECT A.X\n=======\n  SELECT R.NOPE\n>>>>>>> REPLACE");
+    String good = "<a>\n  SELECT B.OK\n  FROM T A\n</a>\n";
+    eq(q.apply(wrong, "<<<<<<< SEARCH\n  SELECT R.NOPE\n=======\n  SELECT B.OK\n>>>>>>> REPLACE").text(), good);
+    eq(q.apply(wrong, "<<<<<<< SEARCH\n  SELECT A.X\n=======\n  SELECT B.OK\n>>>>>>> REPLACE").text(), good);
+    eq(q.apply(wrong, "<<<<<<< SEARCH\n  SELECT Z.Z\n=======\n  SELECT B.OK\n>>>>>>> REPLACE").applied(), 0);
+    // resultMap 을 쓰면 resultMap 에, 별칭이 자바 이름이면 그 모양으로
+    eq(asked(file("M.xml", "<resultMap id=\"m\"><result property=\"no\"/></resultMap>" + mapped, FixSpot.Kind.SELECT, mapped)).contains("resultMap 에도 property=\"managerEmail\""), true);
+    eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS orderNo")).contains("AS managerEmail 로 별칭"), true);
+    eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS \"orderNo\"")).contains("AS \"managerEmail\" 로 별칭"), true);
+    // foreach · bind 로 받아도 조건이다
+    eq(where.stillMissing("<select id=\"list\"><foreach collection=\"q.managerEmail\" item=\"s\">#{s}</foreach></select>"), List.of());
+    eq(where.stillMissing("<select id=\"list\"><bind name=\"k\" value=\"'%' + managerEmail + '%'\"/>LIKE #{k}</select>"), List.of());
+    FixFile far = file("Far.xml", head + gap + "  <resultMap id=\"m\">\n    <result property=\"no\"/>\n  </resultMap>\n" + gap + "  " + mapped + "\n" + gap + "</mapper>", FixSpot.Kind.SELECT, mapped);
+    eq(far.shown().contains("<result property=\"no\"/>") && far.shown().length() < FixFile.HEAD + 1_000, true);
+    eq(query.stillMissing("<sql id=\"cols\">A.MANAGER_EMAIL</sql><select id=\"list\">SELECT <include refid=\"x.M.cols\"/></select>"), List.of());
+    eq(query.stillMissing("<sql id=\"cols\">A.B</sql><select id=\"list\">SELECT <include refid=\"cols\"/></select>" + other), List.of("managerEmail"));
+    eq(dto.stillMissing("o.setManagerEmail(r.getManagerEmail());"), List.of());
+
+    // 줄여 보낸 글을 통째로 돌려주면 파일을 덮지 않는다.
+    FixFile half = file("Half.xml", head + gap.substring(0, gap.length() * 7 / 10) + save + "\n</mapper>", FixSpot.Kind.UPDATE, save);
+    AiEdits.Result r = half.apply("```xml\n" + half.shown() + "\n" + "<!-- 더 -->\n".repeat(800) + "```");
+    eq(r.text().equals(half.text()) && r.applied() == 0 && r.failed().size() == 1, true);
+    System.out.println("FixFileCheck 통과");
+  }
+
+  private static String asked(FixFile f) { return FixFile.prompt("이메일", "", "", List.of(f), List.of(), f).user(); }
+
+  private static FixFile file(String path, String text, FixSpot.Kind kind, String source) {
+    FixSpot spot = new FixSpot(kind, path, "", FixSpot.Side.NONE, Set.of(), source, 0);
+    return new FixFile(path, text, List.of(new FixFile.Point(spot, "필드 추가", List.of("managerEmail"), List.of())));
+  }
+
+  private static void eq(Object now, Object want) {
+    if (!now.equals(want)) throw new AssertionError(now + " ≠ " + want);
+  }
+}

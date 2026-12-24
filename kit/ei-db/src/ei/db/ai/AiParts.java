@@ -20,6 +20,9 @@ public final class AiParts {
   /** 남은 자리가 이보다 적으면(글자) 그 파일은 보내지 않는다. */
   private static final int MIN = 500;
 
+  /** 파일 한도를 이만큼까지 넘으면 통째로 보낸다. */
+  private static final double SLACK = 1.2;
+
   /** 채우는 차례. */
   public enum Rank { ASKED, CURRENT, OTHER }
 
@@ -40,6 +43,8 @@ public final class AiParts {
       Part p = parts.get(k);
       int limit = Math.min(p.limit(), left);
       if (p.text().length() > limit && limit < MIN) continue;
+      // 조금 넘는 파일은 자르지 않는다. 줄임 표시를 붙이면 줄어들지도 않는다.
+      if (p.text().length() <= left && whole(p.text(), p.limit())) limit = p.text().length();
       // 클래스 이름은 생성자 이름이기도 하다. 파일을 부른 말이지 메서드를 부른 말이 아니다.
       Set<String> methods = new HashSet<>(asked);
       methods.remove(p.name().replaceFirst("\\..*", "").toLowerCase(Locale.ROOT));
@@ -51,10 +56,13 @@ public final class AiParts {
     for (int k = 0; k < sent.length; k++) {
       Part p = parts.get(k);
       if (sent[k] != null) b.append(p.head()).append('\n').append(sent[k]).append("\n\n");
-      if (!p.text().equals(sent[k])) cut.add(String.format("%s (%,d / %,d자)", p.name(), sent[k] == null ? 0 : sent[k].length(), p.text().length()));
+      if (!p.text().equals(sent[k])) cut.add(String.format("%s (%,d / %,d자)", p.name(), sent[k] == null ? 0 : Math.min(sent[k].length(), p.text().length()), p.text().length()));
     }
     return new Fitted(b.toString(), cut);
   }
+
+  /** 자리가 있으면 통째로 보내는 파일인가. */
+  public static boolean whole(String text, int limit) { return text.length() <= limit * SLACK; }
 
   static String shorten(String text, Set<String> asked, int limit) {
     if (text.length() <= limit) return text;

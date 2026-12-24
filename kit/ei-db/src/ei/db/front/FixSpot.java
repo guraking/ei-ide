@@ -15,14 +15,19 @@ import java.util.Set;
 public record FixSpot(Kind kind, String name, String about, Side side, Set<String> fields, String source, int depth) {
   public enum Kind { SCREEN, SCRIPT, CONTROLLER, SERVICE, METHOD, MAPPER, SELECT, INSERT, UPDATE, DELETE, REPOSITORY, DTO, REMOTE }
 
-  /** REQUEST 는 저장하려고 보낸 값, CONDITION 은 조회 조건으로 보낸 값, RESPONSE 는 화면에 보일 값, NONE 은 견주지 않음. */
+  /** REQUEST 는 저장하려고 보낸 값, CONDITION 은 조회 조건으로 보낸 값, RESPONSE 는 화면에 보일 값, READ 는 조회 조건이면서 화면에 보일 값(파라미터와 결과가 같은 VO), NONE 은 견주지 않음. */
   public enum Side {
-    REQUEST, CONDITION, RESPONSE, BOTH, NONE;
+    REQUEST, CONDITION, RESPONSE, READ, BOTH, NONE;
+
+    private boolean reads() { return this == CONDITION || this == RESPONSE || this == READ; }
 
     /** 같은 곳을 두 쪽에서 쓸 때의 쪽. 조회 조건으로만 견주는 것이 가장 약하다. */
     public Side with(Side o) {
-      if (this == o || o == NONE || o == CONDITION && this != NONE) return this;
-      return this == NONE || this == CONDITION ? o : BOTH;
+      if (this == o || o == NONE) return this;
+      if (this == NONE) return o;
+      if (reads() && o.reads()) return READ;
+      if (o == CONDITION) return this;
+      return this == CONDITION ? o : BOTH;
     }
   }
 

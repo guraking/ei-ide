@@ -66,7 +66,7 @@ public final class Merge {
     return new Result(addImports(body, imports), added, skipped);
   }
 
-  static String addImports(String text, List<String> imports) {
+  public static String addImports(String text, List<String> imports) {
     StringBuilder lines = new StringBuilder();
     for (String imp : imports) {
       if (!Pattern.compile("^import\\s+" + Pattern.quote(imp) + "\\s*;", Pattern.MULTILINE).matcher(text).find()) {

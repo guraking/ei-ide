@@ -27,8 +27,13 @@ import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
+import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiMarkdown;
+import ei.db.ai.AiSql;
+import ei.db.mybatis.AnswerMerge;
+import ei.db.mybatis.MapperDoc;
+import ei.db.mybatis.MapperPart;
 
 import javax.swing.*;
 import javax.swing.text.DefaultCaret;
@@ -38,6 +43,7 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseWheelEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -60,17 +66,23 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   private final Project project;
   private final Consumer<String> insert;
+  /** 조회 쿼리가 든 코드를 실행한다. 둘째는 누른 버튼. */
+  private final BiConsumer<String, JComponent> run;
+  /** 답의 코드를 프로젝트의 그 자리에 넣는 창을 연다. */
+  private final Consumer<String> apply;
   private final JScrollPane scroll;
   private final List<Turn> turns = new ArrayList<>();
   private boolean disposed;
   /** 대화가 비었을 때 보이는 것. */
   private final JComponent empty;
 
-  AiTranscript(Project project, Consumer<String> insert, JComponent empty) {
+  AiTranscript(Project project, Consumer<String> insert, BiConsumer<String, JComponent> run, Consumer<String> apply, JComponent empty) {
     super(new Stack(2 * GAP));
     this.empty = empty;
     this.project = project;
     this.insert = insert;
+    this.run = run;
+    this.apply = apply;
     setBackground(background());
     setBorder(JBUI.Borders.empty(GAP, 10));
     scroll = ScrollPaneFactory.createScrollPane(this, true);
@@ -89,6 +101,14 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     t.waiting(EiDbBundle.message("ai.preparing"));
     place(t);
     toBottom();
+    return t;
+  }
+
+  /** Moa 가 이어서 다시 묻는 답. 질문은 보이지 않는다. */
+  Turn again() {
+    Turn t = new Turn(null);
+    t.waiting(EiDbBundle.message("ai.again.waiting"));
+    following(() -> place(t));
     return t;
   }
 
@@ -480,6 +500,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private final EditorEx editor;
     private final JPanel panel;
     private final JPanel links;
+    private final AiChip runButton;
+    private final AiChip applyButton;
     private boolean closed;
 
     CodeView(AiMarkdown.Block b) {
@@ -513,6 +535,12 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       });
       links = codeLinks(doc::getText, insert);
       links.add(big);
+      runButton = AiChip.button(EiDbBundle.message("common.run"), AllIcons.Actions.Execute, EiDbBundle.message("ai.run.tip"), this::run);
+      runButton.setVisible(false);
+      links.add(runButton, 0);
+      applyButton = AiChip.button(EiDbBundle.message("ai.apply"), AllIcons.Actions.Checked, EiDbBundle.message("ai.apply.tip"), () -> apply.accept(doc.getText()));
+      applyButton.setVisible(false);
+      links.add(applyButton, 1);
       links.setVisible(false);
       JPanel code = new JPanel(new BorderLayout()) {
         @Override
@@ -549,10 +577,21 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     @Override public boolean open() { return !closed; }
 
-    /** 다 받은 코드에만 아이콘을 보인다. */
+    private void run() { run.accept(doc.getText(), runButton); }
+
+    /** 「실행」 할 조회 쿼리(SQL 이나 매퍼 XML 의 select)가 있다. */
+    private boolean runnable() {
+      String code = doc.getText();
+      return !DbSettings.getInstance().connections().isEmpty()
+             && (!AiSql.selects(code).isEmpty() || code.contains("<select") && !MapperPart.selects(MapperDoc.parse(MapperPart.whole(code, null))).isEmpty());
+    }
+
+    /** 다 받은 코드에만 아이콘을 보인다. 「실행」 은 조회 쿼리이고 등록한 접속이 있을 때만. */
     @Override
     public void done() {
       closed = true;
+      runButton.setVisible(runnable());
+      applyButton.setVisible(AnswerMerge.applicable(lang, doc.getText()));
       links.setVisible(true);
     }
 

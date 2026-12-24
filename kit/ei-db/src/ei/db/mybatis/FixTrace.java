@@ -113,7 +113,7 @@ final class FixTrace {
     t.method(controller, Kind.CONTROLLER, 0);
     if (t.readsOnly()) t.places.replaceAll((k, p) -> new Place(k, p.spot().on(switch (p.spot().side()) {
       case REQUEST -> Side.CONDITION;
-      case BOTH -> Side.RESPONSE;
+      case BOTH -> p.spot().kind() == Kind.DTO ? Side.READ : Side.RESPONSE;
       default -> p.spot().side();
     }), p.nav()));
     return new Result(new ArrayList<>(t.places.values()), t.labels, t.cut);

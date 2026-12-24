@@ -218,6 +218,8 @@
     <action id="ei.db.CodeFlow.Impact" class="ei.db.mybatis.CodeFlowAction$Impact" icon="AllIcons.Hierarchy.Supertypes"/>
     <!-- 화면 파일(vue · js · ts · jsx · tsx · html · jsp) 우클릭 Moa ▸: 화면부터 쿼리까지 고칠 곳 찾기(결과는 코드 흐름 창) -->
     <action id="ei.db.CodeFlow.Fix" class="ei.db.mybatis.FixAction" icon="AllIcons.Actions.Find"/>
+    <!-- 화면 파일 우클릭 Moa ▸: 이 화면과 서버 쪽 파일들을 본보기로 새 기능 만들기(결과는 코드 흐름 창) -->
+    <action id="ei.db.CodeFlow.New" class="ei.db.mybatis.FixAction$New" icon="AllIcons.Actions.Copy"/>
     <!-- 매퍼 편집기 우클릭 Moa ▸(테이블 이름 위): DB 바뀐 것 코드에 맞추기 -->
     <action id="EiDb.MyBatis.ColumnSync" class="ei.db.mybatis.ColumnSyncAction" icon="AllIcons.Actions.Refresh">
       <add-to-group group-id="KG.SourceMenu" anchor="last"/>
@@ -228,6 +230,7 @@
       <separator/>
       <reference ref="EiDb.MyBatis.FindSlow"/>
       <reference ref="ei.db.CodeFlow.Fix"/>
+      <reference ref="ei.db.CodeFlow.New"/>
       <reference ref="ei.db.CodeFlow.Flow"/>
       <reference ref="ei.db.CodeFlow.Impact"/>
       <separator/>
@@ -288,6 +291,7 @@
       <reference ref="ei.db.BackupView"/>
       <reference ref="EiDb.MyBatis.FindSlow"/>
       <reference ref="ei.db.CodeFlow.Fix"/>
+      <reference ref="ei.db.CodeFlow.New"/>
       <reference ref="ei.db.CodeFlow.Flow"/>
       <reference ref="ei.db.CodeFlow.Impact"/>
       <separator/>

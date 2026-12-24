@@ -183,22 +183,29 @@ final class MapperCompare {
    * 조각 파일을 다시 보게 하지 않는다(문장마다 VCS 를 부르지 않게).
    */
   static Outcome run(Project project, String beforeText, CharSequence nowText, String statementId, ProgressIndicator indicator) {
-    return run(project, beforeText, nowText, statementId, null, null, false, indicator);
+    return run(project, beforeText, nowText, statementId, null, null, false, true, indicator);
   }
 
   /** 백그라운드에서. 실행 창의 접속 · 값으로 돌린다(조각 파일도 바뀐 파일 목록에서 다시 보게 한다). */
   static Outcome run(Project project, String beforeText, CharSequence nowText, String statementId, @Nullable DbConfig given,
                      @Nullable Map<String, Object> values, ProgressIndicator indicator) {
-    return run(project, beforeText, nowText, statementId, given, values, true, indicator);
+    return run(project, beforeText, nowText, statementId, given, values, true, true, indicator);
+  }
+
+  /** 백그라운드에서. 매퍼의 지금 글(fileText)과 AI 답(answerText)을 실행 창의 접속 · 값으로 돌린다. 조각 파일은 둘 다 지금 글로 푼다. */
+  static Outcome runAnswer(Project project, String fileText, String answerText, String statementId, DbConfig given, Map<String, Object> values,
+                           ProgressIndicator indicator) {
+    return run(project, fileText, answerText, statementId, given, values, false, false, indicator);
   }
 
   /**
    * 백그라운드에서. statementId 의 고치기 전 · 지금 SQL 을 풀어 둘 다 돌린다.
    * given · values 가 null 이면 실행 창이 기억한 접속 · 값을 쓴다. values 에 없는 이름은 null 이다.
+   * committed 면 beforeText 가 마지막 커밋 글이라 include 하는 다른 매퍼 파일도 커밋 글로 푼다.
    * awaitOthers 면 include 하는 다른 매퍼 파일 가운데 바뀐 파일 목록에 없는 것을 다시 보게 하고 기다린다.
    */
   private static Outcome run(Project project, String beforeText, CharSequence nowText, String statementId, @Nullable DbConfig given,
-                             @Nullable Map<String, Object> values, boolean awaitOthers, ProgressIndicator indicator) {
+                             @Nullable Map<String, Object> values, boolean awaitOthers, boolean committed, ProgressIndicator indicator) {
     MapperDoc nowDoc = MapperDoc.parse(nowText);
     String title = nowDoc.shortNamespace() + "." + statementId;
     DbConfig c = given != null ? given : connection(project);
@@ -220,7 +227,7 @@ final class MapperCompare {
     // 다른 매퍼 파일도 바뀌었으면 고치기 전 쪽은 그 파일의 고치기 전 조각으로 푼다. VCS 읽기라 읽기 접근 밖에서.
     // 막 저장해 바뀐 파일 목록에 아직 없는 조각 파일도 있을 수 있어 한 번 다시 보게 하고 기다린다.
     boolean stale = awaitOthers && !awaitFiles(project, otherFiles.values());
-    for (Map.Entry<String, VirtualFile> e : otherFiles.entrySet()) {
+    if (committed) for (Map.Entry<String, VirtualFile> e : otherFiles.entrySet()) {
       indicator.checkCanceled();
       String text;
       try {
@@ -373,13 +380,17 @@ final class MapperCompare {
    * stale 이면 바뀐 파일 목록을 다 읽지 못했다는 말도 알린다.
    */
   static void show(Project project, Outcome outcome) {
+    show(project, outcome, EiDbBundle.message("mappercompare.before"), EiDbBundle.message("mappercompare.now"));
+  }
+
+  static void show(Project project, Outcome outcome, String beforeLabel, String nowLabel) {
     if (outcome.stale()) Notify.warning(project, staleMessage());
     if (!outcome.ok()) {
       Notify.warning(project, outcome.title() + " · " + outcome.message());
     } else if (outcome.sameSql()) {
       Notify.info(project, EiDbBundle.message("mappercompare.same.sql", outcome.title()));
     } else {
-      ResultCompare.show(project, outcome.before(), EiDbBundle.message("mappercompare.before"), outcome.now(), EiDbBundle.message("mappercompare.now"));
+      ResultCompare.show(project, outcome.before(), beforeLabel, outcome.now(), nowLabel);
     }
   }
 }
