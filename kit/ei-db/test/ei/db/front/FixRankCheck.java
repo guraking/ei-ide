@@ -61,7 +61,14 @@ public class FixRankCheck {
     eq(FixRank.fields("담당자 이메일이랑 이메일 저장", l, Set.of()), List.of("managerEmail", "email"));
     eq(FixRank.fields("orderNo 랑 DLV_MEMO 를 조회에 추가", l, Set.of()), List.of("orderNo", "DLV_MEMO"));
     // 소스에 있는 소문자 이름만 필드로 본다
+    // 쿼리 주석의 칼럼 이름은 화면 · DTO 의 필드를 모를 때만 쓴다
+    eq(FixRank.fields("비고 추가", java.util.Map.of("비고", new java.util.LinkedHashSet<>(List.of("RMK_TXT", "remark"))), Set.of()), List.of("remark"));
+    eq(FixRank.fields("비고 추가", java.util.Map.of("비고", Set.of("RMK_TXT")), Set.of()), List.of("RMK_TXT"));
     eq(FixRank.fields("remark 를 vue 에 보이게", l, Set.of("remark")), List.of("remark"));
+    // 클래스 · 토픽 · 부르는 메서드는 필드가 아니다.
+    eq(FixRank.fields("EventUtil.publishAll() 로 order.saved 토픽에 발행. 키는 IdMaker 로 만들어", l, Set.of("order", "idmaker")), List.of());
+    eq(FixRank.fields("OrderVO.managerEmail(담당) 과 form.dlvMemo, orderNo(주문번호) 추가", l, Set.of()), List.of("managerEmail", "dlvMemo", "orderNo"));
+    eq(FixRank.fields("ManagerEmail 컬럼 추가", l, Set.of()), List.of("ManagerEmail"));
     eq(FixRank.fields("", l, Set.of()), List.of());
     eq(FixRank.words("담당자를 저장할 때 이메일도 추가해줘"), List.of("담당자", "저장", "이메일", "추가해줘"));
   }
@@ -83,7 +90,7 @@ public class FixRankCheck {
 
   static List<String> missing(String request, FixSpot... spots) {
     List<String> out = new ArrayList<>();
-    for (FixRank.Row r : FixRank.rank(request, List.of(spots), List.of("managerEmail"))) if (!r.missing().isEmpty()) out.add(spots[r.spot()].name());
+    for (FixRank.Row r : FixRank.rank(request, List.of(spots), List.of("managerEmail"))) if (r.lacks()) out.add(spots[r.spot()].name());
     return out;
   }
 
@@ -103,6 +110,31 @@ public class FixRankCheck {
     eq(missing("담당자 이메일도 저장", condition, result), List.of());
     eq(missing("담당자 이메일도 보이게", condition, result), List.of("OrderResponse"));
     eq(missing("검색 조건에 담당자 이메일 추가", condition, result), List.of("OrderSearch"));
+    eq(missing("검색 조건에 담당자 이메일 추가", SPOTS.get(2)), List.of());
+    // 검색 조건이면 조회 쿼리는 받는 이름을 본다: 같이 검색하는 조건이 있는 목록 쿼리만
+    FixSpot list = new FixSpot(Kind.SELECT, "selectOrders", "", Side.RESPONSE, Set.of("buyername", "manageremail"), "SELECT A.MANAGER_EMAIL WHERE BUYER_NAME = #{buyerName}", 1);
+    FixSpot one = new FixSpot(Kind.SELECT, "selectOrder", "", Side.RESPONSE, Set.of("buyername"), "SELECT A.BUYER_NAME WHERE NO = #{no}", 1);
+    for (String said : List.of("검색 조건에 담당자 이메일 추가", "담당자 이메일로 검색되게 해줘", "담당자 이메일 검색 추가", "담당자 이메일로 조회되게 해줘", "주문 목록에서 담당자 이메일로 검색되게", "담당자 이메일 컬럼으로 검색할 수 있게", "담당자 이메일로 검색", "담당자 이메일 필터 넣어줘", "담당자 이메일로 찾을 수 있게", "담당자 이메일로 검색해주세요", "담당자 이메일로 검색이 가능하게", "담당자 이메일로 검색하고 싶어.", "등록자 담당자 이메일로 검색되게", "담당부서로 조회되게", "주문 목록에 담당자 이메일 검색 추가")) {
+      eq(Set.copyOf(missing(said, SPOTS.get(0), condition, result, list, one)), Set.of("OrderSearch", "selectOrders"));
+    }
+    eq(Set.copyOf(missing("담당자 이메일로 검색한 결과에 표시", SPOTS.get(0), condition, result, list, one)), Set.of("OrderSearch", "OrderResponse", "selectOrder"));
+    // 때를 말하는 「조회하면 · 새로 조회」 는 검색 조건이 아니다
+    for (String said : List.of("주문번호로 조회하면 담당자 이메일도 나오게", "주문번호로 조회할 때 담당자 이메일 추가", "검색 가능한 목록에 담당자 이메일 추가", "목록에 담당자 이메일 컬럼 추가, 검색도 가능하게")) {
+      eq(missing(said, SPOTS.get(0), result, one).containsAll(List.of("OrderResponse", "selectOrder")), true);
+    }
+    eq(missing("담당자 이메일도 저장한 뒤 새로 조회", SPOTS.get(2)), List.of("OrderSaveRequest"));
+    // 파라미터와 결과가 같은 VO 는 검색 조건도 본다. 저장하는 말이면 아니다
+    FixSpot vo = new FixSpot(Kind.DTO, "OrderVO", "", Side.READ, Set.of("buyername"), "", 0);
+    eq(missing("담당자 이메일로 검색되게", vo), List.of("OrderVO"));
+    eq(missing("담당자 이메일도 저장", vo), List.of());
+    // 필드가 많은 VO 가 있어도 조건이 하나뿐인 목록 쿼리를 짚는다
+    FixSpot wide = new FixSpot(Kind.DTO, "OrderVO", "", Side.READ, Set.of("buyername", "orderno", "totalamount", "x", "manageremail"), "buyerName orderNo totalAmount x managerEmail", 0);
+    eq(missing("담당자 이메일로 검색되게", SPOTS.get(0), wide, list), List.of("selectOrders"));
+    // 목록 쿼리가 이미 조건을 받으면 상세 쿼리를 대신 짚지 않는다
+    FixSpot done = new FixSpot(Kind.SELECT, "selectOrders", "", Side.RESPONSE, Set.of("buyername"), "WHERE BUYER_NAME = #{buyerName} AND ORDER_NO = #{orderNo} AND A = #{totalAmount} AND MGR_EMAIL = #{managerEmail}", 1);
+    FixSpot detail = new FixSpot(Kind.SELECT, "selectOrder", "", Side.RESPONSE, Set.of("buyername"), "WHERE ORDER_NO = #{orderNo}", 1);
+    eq(missing("검색 조건에 담당자 이메일 추가", SPOTS.get(0), done, detail), List.of());
+    eq(missing("결제조건 이메일 추가", result, SPOTS.get(2)), List.of("OrderResponse", "OrderSaveRequest"));
     // 지우라는 말이면 없는 것이 맞고, 지울 때 보내라는 말이면 빠진 것이다
     eq(missing("담당자 이메일 삭제", result, SPOTS.get(2)), List.of());
     eq(missing("삭제할 때 담당자 이메일도 넘겨줘", SPOTS.get(2)), List.of("OrderSaveRequest"));
@@ -123,6 +155,8 @@ public class FixRankCheck {
     eq(Side.RESPONSE.with(Side.BOTH), Side.BOTH);
     eq(Side.NONE.with(Side.CONDITION), Side.CONDITION);
     eq(Side.RESPONSE.with(Side.NONE), Side.RESPONSE);
+    eq(Side.CONDITION.with(Side.RESPONSE), Side.READ);
+    eq(Side.READ.with(Side.REQUEST), Side.BOTH);
     // 옮겨 담는 코드
     eq(FixRank.copied("o.setBuyerName(r.getBuyerName()); o .setMemo(x)"), Set.of("buyername", "memo"));
     eq(FixRank.copied("Order.builder().buyerName(r.name()).memo(x).build()"), Set.of("buyername", "memo", "name", "build", "builder"));
@@ -138,7 +172,7 @@ public class FixRankCheck {
   static void prompt() {
     List<String> f = List.of("managerEmail");
     List<FixRank.Row> rows = FixRank.rank("담당자 이메일도 저장되게", SPOTS, f);
-    FixRank.Prompt p = FixRank.prompt("담당자 이메일도 저장되게", "Order.vue · 저장", SPOTS, rows, f);
+    FixRank.Prompt p = FixRank.prompt("담당자 이메일도 저장되게", "Order.vue · 저장", SPOTS, rows, List.of(new FixRank.Task("담당자 이메일도 저장되게", f)));
     eq(p.user().contains("[요청]\n담당자 이메일도 저장되게\n"), true);
     eq(p.user().contains("필드 managerEmail: 있음 "), true);
     eq(p.user().contains("없음 1, 2번"), true);
@@ -147,7 +181,7 @@ public class FixRankCheck {
     List<FixSpot> many = new ArrayList<>();
     for (int i = 0; i < 300; i++) many.add(new FixSpot(Kind.SERVICE, "S" + i, "", Side.NONE, null, i + "x".repeat(5000), 1));
     List<FixRank.Row> r = FixRank.rank("저장", many, List.of());
-    String u = FixRank.prompt("저장", "s", many, r, List.of()).user();
+    String u = FixRank.prompt("저장", "s", many, r, List.of(new FixRank.Task("저장", List.of()))).user();
     eq(u.length() < FixRank.ASK_SOURCE + 3000, true);
     eq(FixRank.asked(r), FixRank.ASK_SPOTS);
     eq(u.contains("\n41. "), false);

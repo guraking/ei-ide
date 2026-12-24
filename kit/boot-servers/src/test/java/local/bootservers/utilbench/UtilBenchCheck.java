@@ -239,6 +239,10 @@ public final class UtilBenchCheck {
             throws Exception {
         String name = c.title() + "." + m.key();
         TextNumBench.Output o = TextNumBench.run(new LambdaBench.Run(), java, imports, helper, m.params(), m.results(), m.usage(), m.values());
+        // 다른 점검과 같이 돌아 PC 가 바쁘면 오래 걸리는 해시(PBKDF2)가 시간을 넘길 수 있어 한 번 더 돌린다.
+        if (o.result().timedOut()) {
+            o = TextNumBench.run(new LambdaBench.Run(), java, imports, helper, m.params(), m.results(), m.usage(), m.values());
+        }
         if (dump) {
             StringBuilder sb = new StringBuilder("\n=== " + name + " " + o.columns() + "\n");
             for (TextNumBench.Row r : o.rows()) {
@@ -250,7 +254,7 @@ public final class UtilBenchCheck {
             System.out.print(sb);
         }
         if (!o.result().compiled() || o.columns().isEmpty()) {
-            return name + " 실행 실패: " + o.output();
+            return name + " 실행 실패" + (o.result().timedOut() ? "(시간 초과)" : "") + ": " + o.output();
         }
         int expected = TextNumBench.values(m.values(), TextNumBench.params(m.params()).size()).size();
         if (o.rows().size() != expected) {

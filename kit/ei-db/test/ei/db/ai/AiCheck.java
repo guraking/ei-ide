@@ -27,6 +27,10 @@ public class AiCheck {
     f = AiParts.fit(List.of(ref, asked), Set.of("a"), 50_100);
     eq(f.text().contains("a".repeat(50_000)) && !f.text().contains("bbb"), true);
     eq(f.cut(), List.of("B.java (0 / 14,532자)"));
+    // 한도를 조금 넘는 파일은 통째로, 남은 자리가 모자라면 자르고 보낸 글자 수는 파일보다 크게 적지 않는다.
+    AiParts.Part near = new AiParts.Part("[참조 클래스: C.java]", "C.java", "c".repeat(6_013), 6_000, AiParts.Rank.OTHER);
+    eq(AiParts.fit(List.of(near), Set.of(), AiParts.TOTAL_LIMIT).cut(), List.of());
+    eq(AiParts.fit(List.of(near), Set.of(), 6_010).cut(), List.of("C.java (6,013 / 6,013자)"));
     eq(AiParts.fit(List.of(ref), Set.of(), -10).text(), "");
     eq(AiParts.fit(List.of(), Set.of(), 100), new AiParts.Fitted("", List.of()));
 
@@ -282,7 +286,13 @@ public class AiCheck {
     if (!withImage.contains("\"content\":[{\"type\":\"text\",\"text\":\"보여?\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,AA==\"}}]"))
       throw new AssertionError(withImage);
     if (!AiChat.body(List.of(AiChat.Message.user("글")), true).contains("\"content\":\"글\"")) throw new AssertionError("글만");
-    if (!AiChat.body(List.of(AiChat.Message.user("글")), true).contains("\"enable_thinking\":true")) throw new AssertionError("깊게 생각");
+    if (!AiChat.body(List.of(AiChat.Message.user("글")), true).contains("\"enable_thinking\":true")) throw new AssertionError("생각 켬");
+    if (!AiChat.body(List.of(AiChat.Message.user("글")), "xhigh", null).contains("\"enable_thinking\":true,\"reasoning_effort\":\"xhigh\"}}")) throw new AssertionError("생각 단계");
+    if (!AiChat.body(List.of(AiChat.Message.user("글")), AiChat.OFF, null).endsWith("{\"enable_thinking\":false}}")) throw new AssertionError("생각 끔");
+    eq(AiEngine.parseEfforts("{\"chat_template_caps\":{\"reasoning_effort_levels\":[\"xhigh\",\"low\",\"high\"]},\"chat_template\":\"\"}"), List.of(AiChat.OFF, "low", "high", "xhigh"));
+    eq(AiEngine.parseEfforts("{\"chat_template\":\"reasoning_effort not in ('xhigh', 'high', 'low', 'off')\"}"), List.of("low", "high", "xhigh"));
+    eq(AiEngine.parseEfforts("{\"chat_template\":\"enable_thinking reasoning_effort 'low' 'high'\"}"), List.of(AiChat.OFF, "low", "high"));
+    eq(AiEngine.parseEfforts("{\"chat_template\":\"enable_thinking 'high'\"}"), List.of());
 
     // 그림 읽기 보조 파일 짝 · 모델 목록(보조 파일 제외) · 조각 합치기.
     java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("aicheck");

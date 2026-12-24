@@ -39,12 +39,14 @@ import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
 import com.intellij.ui.content.ContentManager;
+import com.intellij.ui.table.JBTable;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.tree.TreeUtil;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
+import ei.db.ai.app.WrapFlow;
 import ei.db.ai.ide.AiAvailability;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -56,6 +58,7 @@ import javax.swing.JPanel;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
+import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -73,7 +76,7 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * 아래쪽 「코드 흐름」 도구 창: 호출 흐름 · 고칠 곳 찾기(FixTab) · 바꾸면 영향 · 표에서 찾기 · 안 쓰는 것 탭.
+ * 아래쪽 「코드 흐름」 도구 창: 호출 흐름 · 고칠 곳 찾기(FixTab) · 새로 만들기(NewTab) · 바꾸면 영향 · 표에서 찾기 · 안 쓰는 것 탭.
  * 창을 열어도 아무것도 찾지 않는다. 「조회」 · 목록 고르기 · 우클릭 메뉴로만 찾고, 찾기는 뒤에서(진행 표시 · 취소 가능) 돈다.
  * 결과는 탭이 들고 있다가 다음 찾기나 창을 닫을 때 버린다. 찾는 데 걸린 시간은 idea.log 에 남긴다.
  */
@@ -102,6 +105,7 @@ public final class CodeFlowView {
       ContentManager cm = toolWindow.getContentManager();
       add(cm, new FlowTab(project), "codeflow.tab.flow");
       add(cm, new FixTab(project), "codeflow.tab.fix");
+      add(cm, new NewTab(project), "codeflow.tab.new");
       add(cm, new ImpactTab(project), "codeflow.tab.impact");
       add(cm, new TableTab(project), "codeflow.tab.table");
       add(cm, new UnusedTab(project), "codeflow.tab.unused");
@@ -317,6 +321,20 @@ public final class CodeFlowView {
   static <T extends JComponent> T topRow(T row) {
     row.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(4, 6)));
     return row;
+  }
+
+  /** 빈 표의 안내문. 줄을 넘기지 않아 양 끝이 잘리므로 여러 줄로 나눠 적은 글을 줄마다 넣는다. */
+  static void say(JBTable table, String text) {
+    table.getEmptyText().clear();
+    for (String line : text.split("\n")) table.getEmptyText().appendLine(line);
+  }
+
+  /** 버튼 줄. 창이 좁으면 다음 줄로 넘긴다. FlowLayout 이 둘레에 두는 틈은 음수 여백으로 없앤다. */
+  static JPanel buttonRow(int gap) {
+    int g = JBUI.scale(gap);
+    JPanel p = new JPanel(new WrapFlow(FlowLayout.LEFT, g, g));
+    p.setBorder(new EmptyBorder(-g, -g, -g, -g));
+    return p;
   }
 
   /** 나무의 스톡 「전체 펼치기 · 전체 접기」 단추 줄. */

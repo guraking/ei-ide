@@ -52,7 +52,7 @@ public final class SqlGuard {
   private static final Pattern STRING_OR_COMMENT = Pattern.compile("'(?:[^']++|'')*+'|/\\*.*?\\*/|--[^\\n]*", Pattern.DOTALL);
 
   /** 주석과 문자열 안을 지우고 대문자로 바꾼 본문. 문자열은 '' 로 남는다. */
-  static String normalize(String sql) {
+  public static String normalize(String sql) {
     Matcher m = STRING_OR_COMMENT.matcher(sql);
     StringBuilder out = new StringBuilder();
     while (m.find()) m.appendReplacement(out, m.group().startsWith("'") ? "''" : " ");

@@ -53,7 +53,19 @@ public class MapperSqlScanCheck {
     return out;
   }
 
+  /** 고치며 새로 쓴, DB 에 없는 칼럼만. 전부터 있던 것과 읽지 않은 테이블은 말하지 않는다. */
+  static void missing() {
+    java.util.Map<String, java.util.Set<String>> db = java.util.Map.of("TB_ITEM", java.util.Set.of("ITEM_ID", "REP_ITEM_ID"), "TB_KICK", java.util.Set.of("ITEM_ID", "STATUS_CD"));
+    String head = "<mapper namespace=\"a.B\">\n<select id=\"s\">SELECT COUNT(CASE WHEN B.STATUS_CD = 'DONE' THEN 1 END), A.OLD_CD FROM TB_ITEM A, TB_KICK B";
+    String before = head + " WHERE B.ITEM_ID(+) = A.ITEM_ID</select>\n</mapper>";
+    eq(MapperSqlScan.missing(before, before, db), List.of());
+    eq(MapperSqlScan.missing(before, head.replace("B.STATUS_CD", "COALESCE(B.STATUS_CD, r.status_cd)") + ", TB_ITEM R WHERE B.ITEM_ID(+) = A.ITEM_ID AND R.ITEM_ID(+) = A.REP_ITEM_ID</select>\n</mapper>", db), List.of("TB_ITEM.STATUS_CD"));
+    eq(MapperSqlScan.missing(before, head + ", TB_NEW N WHERE N.ANY_CD = A.REP_ITEM_ID</select>\n</mapper>", db), List.of());
+    eq(MapperSqlScan.missing(before, before.replace("STATUS_CD", "NOPE_CD"), java.util.Map.of()), List.of());
+  }
+
   public static void main(String[] args) {
+    missing();
     // ---- 긋는 것: 별칭이 표 하나로 정해지는 칼럼
     eq(cols("SELECT a.USER_ID, b.DEPT_NM FROM TB_USER a, TB_DEPT b WHERE a.DEPT_ID = b.DEPT_ID(+)"),
         List.of("TB_USER.USER_ID", "TB_DEPT.DEPT_NM", "TB_USER.DEPT_ID", "TB_DEPT.DEPT_ID"));

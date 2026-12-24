@@ -30,7 +30,8 @@ public final class AiImages {
   /** 클립보드에 그림이 있으면 그 글, 없으면 null. */
   public static String fromClipboard() throws IOException {
     Clipboard cb = Toolkit.getDefaultToolkit().getSystemClipboard();
-    if (!cb.isDataFlavorAvailable(DataFlavor.imageFlavor)) return null;
+    // 엑셀 · 워드에서 복사하면 글과 그림이 같이 있다. 그때는 글로 붙인다.
+    if (!cb.isDataFlavorAvailable(DataFlavor.imageFlavor) || cb.isDataFlavorAvailable(DataFlavor.stringFlavor)) return null;
     try {
       return cb.getData(DataFlavor.imageFlavor) instanceof Image img ? dataUrl(img) : null;
     }

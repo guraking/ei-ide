@@ -1,0 +1,25 @@
+{
+ "name": "prisma",
+ "displayName": "Prisma (grammar only)",
+ "version": "2026-12-17",
+ "license": "Apache-2.0",
+ "repository": "https://github.com/prisma/language-tools",
+ "contributes": {
+  "languages": [
+   {
+    "id": "prisma",
+    "extensions": [
+     ".prisma"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "prisma",
+    "scopeName": "source.prisma",
+    "path": "./syntaxes/prisma.tmLanguage.json"
+   }
+  ]
+ }
+}

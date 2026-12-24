@@ -66,8 +66,18 @@ public final class AiIde {
     return text == null || text.isEmpty() ? null : text;
   }
 
-  /** 엔진을 켜고(꺼져 있으면) 한 번 묻는다. 진행 창 취소면 멈추고 null, 실패는 알리고 null. */
-  private static String answer(Project project, ProgressIndicator indicator, String system, String user) {
+  /** 엔진을 켜고(꺼져 있으면) 한 번 묻는다. 진행 창 취소면 멈추고 null, 실패는 알리고 null. 화면 스레드에서 부르지 않는다. */
+  public static String answer(Project project, ProgressIndicator indicator, String system, String user) {
+    return answer(project, indicator, system, user, List.of());
+  }
+
+  /** 그림(data:image/png;base64,…)도 같이 묻는다. 고른 모델에 그림 읽기 보조 파일이 없으면 알리고 null. */
+  public static String answer(Project project, ProgressIndicator indicator, String system, String user, List<String> images) {
+    return answer(project, indicator, List.of(AiChat.Message.system(system), AiChat.Message.user(user, images)));
+  }
+
+  /** 앞에 주고받은 것까지 넘겨 이어 묻는다. */
+  public static String answer(Project project, ProgressIndicator indicator, List<AiChat.Message> messages) {
     AtomicBoolean stop = new AtomicBoolean();
     Thread watcher = Thread.ofVirtual().start(() -> {
       try {
@@ -83,8 +93,9 @@ public final class AiIde {
     try {
       AiEngine.Running engine = engine(project, indicator);
       if (engine == null) return null;
+      for (AiChat.Message m : messages) if (!m.images().isEmpty() && !AiChatWindow.readsImages(engine)) throw new IOException(EiDbBundle.message("ai.image.none"));
       indicator.setText(EiDbBundle.message("ai.waiting"));
-      String text = AiChat.send(engine.port(), List.of(AiChat.Message.system(system), AiChat.Message.user(user)), false, stop, piece -> {});
+      String text = AiChat.send(engine.port(), messages, false, stop, piece -> {});
       return stop.get() ? null : text.strip();
     }
     catch (IOException | RuntimeException e) {

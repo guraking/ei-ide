@@ -7,8 +7,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 화면 쪽의 고칠 수 있는 곳들: 라벨 · 필드가 있는 화면 파일과, 시작한 곳에서 API 호출까지 거쳐 간 함수 · 태그. IntelliJ 클래스를 쓰지 않는다. */
 public final class FrontSpots {
@@ -133,5 +137,42 @@ public final class FrontSpots {
       if (!s.isEmpty() && !s.startsWith("@")) return s;
     }
     return "";
+  }
+
+  /** 다른 파일을 가리키는 자리. owner 는 그 파일의 경로, 프로젝트에 없는 것(npm 패키지 · 전역 컴포넌트)이면 빈 글. */
+  public record Ref(int from, int to, String owner) {}
+
+  /** 파일 글에서 import 한 이름 · import 경로 · import 없이 쓰는 컴포넌트 태그의 자리들. */
+  public static List<Ref> refs(FrontFlow flow, String path) {
+    FrontDoc d = flow.doc(path);
+    List<Ref> out = new ArrayList<>();
+    if (d == null) return out;
+    Set<String> known = new LinkedHashSet<>();
+    for (Map.Entry<String, FrontDoc.Import> e : d.imports.entrySet()) {
+      String target = flow.path(path, e.getValue().spec());
+      String owner = target == null ? "" : target;
+      String tag = key(e.getKey());
+      known.add(tag);
+      for (Pattern p : List.of(Pattern.compile("(?<=['\"`])" + Pattern.quote(e.getValue().spec()) + "(?=['\"`])"), word(e.getKey()), word(e.getValue().name()))) {
+        Matcher m = p.matcher(d.text);
+        while (m.find()) out.add(new Ref(m.start(), m.end(), owner));
+      }
+      tags(d, t -> key(t).equals(tag), owner, out);
+    }
+    tags(d, t -> (t.indexOf('-') > 0 || Character.isUpperCase(t.charAt(0))) && !known.contains(key(t)), "", out);
+    return out;
+  }
+
+  private static Pattern word(String name) { return Pattern.compile("(?<![\\w$-])" + Pattern.quote(name) + "(?![\\w$-])"); }
+
+  private static String key(String component) { return component.replace("-", "").toLowerCase(Locale.ROOT); }
+
+  private static void tags(FrontDoc d, Predicate<String> which, String owner, List<Ref> out) {
+    Set<String> names = new LinkedHashSet<>();
+    for (FrontDoc.Tag t : d.tags) if (!t.name().isEmpty() && which.test(t.name())) names.add(t.name());
+    for (String n : names) {
+      Matcher m = Pattern.compile("(?<=</?)" + Pattern.quote(n) + "(?![\\w-])").matcher(d.text);
+      while (m.find()) out.add(new Ref(m.start(), m.end(), owner));
+    }
   }
 }

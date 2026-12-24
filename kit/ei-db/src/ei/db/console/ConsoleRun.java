@@ -148,6 +148,17 @@ public final class ConsoleRun {
     if (b != null) SqlRunner.run(project, c, b.sql(), b.binds());
   }
 
+  /** 조회 문장들을 차례로 실행한다. 값 자리는 처음에 한 번 묻고, 하나가 실패하면 남은 것은 실행하지 않는다. */
+  public static void runSelects(Project project, DbConfig c, List<String> sqls) {
+    List<SqlParams.Bound> bound = BindDialog.ask(project, sqls);
+    if (bound != null) runNext(project, c, new ArrayDeque<>(bound));
+  }
+
+  private static void runNext(Project project, DbConfig c, Deque<SqlParams.Bound> rest) {
+    SqlParams.Bound b = rest.poll();
+    if (b != null) SqlRunner.run(project, c, b.sql(), b.binds(), done -> runNext(project, c, rest));
+  }
+
   /** 문장 하나의 값 자리를 묻는다. 자리가 없으면 창 없이 그대로(binds null), 취소하면 null. */
   public static SqlParams.Bound bind(Project project, String sql) {
     List<SqlParams.Bound> bound = BindDialog.ask(project, List.of(sql));

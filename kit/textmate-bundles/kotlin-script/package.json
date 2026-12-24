@@ -1,0 +1,23 @@
+{
+ "name": "kotlin-script",
+ "displayName": "Kotlin Script (grammar only)",
+ "version": "2026-12-24",
+ "contributes": {
+  "languages": [
+   {
+    "id": "kotlin-script",
+    "extensions": [
+     ".kts"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "kotlin-script",
+    "scopeName": "source.kotlin.script",
+    "path": "./syntaxes/kotlin-script.tmLanguage.json"
+   }
+  ]
+ }
+}

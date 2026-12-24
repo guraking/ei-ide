@@ -54,6 +54,7 @@ def make_source(src):
     for name, anchor, _added in menu.DEPS:
         texts[f"{menu.MODULE}/{name}"] = [anchor]
     (src / menu.MODULE / menu.JAVA_DIR).mkdir(parents=True)
+    (src / c.load("textmate-bundles/apply_textmate_bundles.py").TARGET).mkdir(parents=True)
     for rel, parts in texts.items():
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         (src / rel).write_bytes("\n//--\n".join(parts).encode("utf-8"))
@@ -66,7 +67,8 @@ def apply_all(root):
     for script in ("menu/apply_menu.py", "defaults/apply_defaults.py", "git-auth/apply_git_auth.py",
                    "defender/apply_defender.py", "git-retry/apply_git_retry.py",
                    "git-status/apply_git_status.py", "exit-fast/apply_exit_fast.py",
-                   "git-widget/apply_git_widget.py", "editor-tabs/apply_editor_tabs.py"):
+                   "git-widget/apply_git_widget.py", "editor-tabs/apply_editor_tabs.py",
+                   "textmate-bundles/apply_textmate_bundles.py"):
         run(KIT / script, src)
     for folder, target in c.BRAND_DIRS.items():
         shutil.copytree(KIT / "brand" / folder, src / target, dirs_exist_ok=True)
@@ -87,7 +89,7 @@ def main():
         (fonts / "Fake.ttf").write_bytes(b"ttf")
         c.compile_plugins.FONT_SOURCE = fonts
         c.compile_plugins.DRIVERS = [("fake/fake.jar", hashlib.sha256(b"jar").hexdigest())]
-        assert len(c.missing_steps(root)) == 15, c.missing_steps(root)
+        assert len(c.missing_steps(root)) == 16, c.missing_steps(root)
         make_source(root / c.SRC_DIR)
         apply_all(root)
         missing = c.missing_steps(root)
@@ -96,6 +98,9 @@ def main():
         target = root / c.SRC_DIR / defender.TARGET
         target.write_bytes(target.read_bytes().replace(defender.PATCHED.encode(), defender.ORIGINAL.encode()))
         assert [label for label, _ in c.missing_steps(root)] == ["Defender 제외"], c.missing_steps(root)
+        # 소스를 새로 받아 색칠 번들이 없으면 알린다(1107 ~ 1165 는 이 확인이 없어 .vue 색이 빠진 채 나갔다).
+        shutil.rmtree(root / c.SRC_DIR / "plugins/textmate/lib/bundles/vue")
+        assert "TextMate 색칠 번들" in [label for label, _ in c.missing_steps(root)]
         # 판을 올린 뒤 옛 드라이버가 남아 있으면 다시 맞추라고 한다.
         (root / "bundled-plugins/ei-db/drivers/old.jar").write_bytes(b"old")
         assert "DB 드라이버" in [label for label, _ in c.missing_steps(root)]

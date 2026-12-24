@@ -96,7 +96,11 @@ public final class MyBatisRunDialog extends DialogWrapper {
   private final boolean findSlow;
   /** 문장이 든 매퍼 파일. 「고치기 전과 비교」 가 VCS 의 고치기 전 글을 찾는 데 쓴다(모르면 null, 단추를 두지 않음). */
   private final @Nullable VirtualFile file;
+  /** 파일이 아니라 AI 답을 돌릴 때: 답(매퍼로 감싼 글)과, 답이 고친 매퍼의 지금 글(모르면 null). 아니면 null. */
+  private final @Nullable Answer answer;
   private DynamicSql.Result result;
+
+  private record Answer(String text, @Nullable String current) {}
 
   private static final class Row {
     final JBTextField value = new JBTextField();
@@ -111,6 +115,15 @@ public final class MyBatisRunDialog extends DialogWrapper {
 
   /** findSlow 가 참이면 같은 창을 「느린 곳 찾기」로 연다. */
   public static void openAt(Project project, @Nullable VirtualFile file, CharSequence text, int offset, boolean findSlow) {
+    open(project, file, null, text, offset, findSlow);
+  }
+
+  /** AI 답의 문장을 돌리는 창. current(답이 고친 매퍼의 지금 글)에 같은 id 의 문장이 있으면 「수정 전과 비교」 로 둘을 견준다. */
+  public static void openAnswer(Project project, String text, @Nullable String current, int offset) {
+    open(project, null, new Answer(text, current), text, offset, false);
+  }
+
+  private static void open(Project project, @Nullable VirtualFile file, @Nullable Answer answer, CharSequence text, int offset, boolean findSlow) {
     MapperDoc doc = MapperDoc.parse(text);
     MapperDoc.Node s = doc.statementAt(offset);
     if (s == null) {
@@ -121,17 +134,18 @@ public final class MyBatisRunDialog extends DialogWrapper {
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
         DtoFields.ForRun types = ReadAction.nonBlocking(() -> DtoFields.forRun(project, doc, s)).wrapProgress(indicator).executeSynchronously();
-        ApplicationManager.getApplication().invokeLater(() -> new MyBatisRunDialog(project, file, doc, s, types, findSlow).show(), project.getDisposed());
+        ApplicationManager.getApplication().invokeLater(() -> new MyBatisRunDialog(project, file, answer, doc, s, types, findSlow).show(), project.getDisposed());
       }
     }.queue();
   }
 
   /** 값은 이 문장에서 지난번에 넣은 것으로 채운다. types 는 색인 · PSI 를 보는 일이라 화면 스레드 밖에서 DtoFields.forRun 으로 구해 넘긴다. */
-  private MyBatisRunDialog(Project project, @Nullable VirtualFile file, MapperDoc doc, MapperDoc.Node statement, DtoFields.ForRun types,
+  private MyBatisRunDialog(Project project, @Nullable VirtualFile file, @Nullable Answer answer, MapperDoc doc, MapperDoc.Node statement, DtoFields.ForRun types,
                            boolean findSlow) {
     super(project);
     this.findSlow = findSlow;
     this.file = file;
+    this.answer = answer;
     this.project = project;
     this.doc = doc;
     this.statement = statement;
@@ -162,7 +176,7 @@ public final class MyBatisRunDialog extends DialogWrapper {
     refresh();
   }
 
-  static String connectionLabel(DbConfig c) {
+  public static String connectionLabel(DbConfig c) {
     if (c == null) return "";
     String schema = c.effectiveSchema();
     return c.name + (schema.isEmpty() ? "" : " · " + schema) + (c.readOnly ? EiDbBundle.message("common.read.only.suffix") : "");
@@ -377,7 +391,9 @@ public final class MyBatisRunDialog extends DialogWrapper {
       }
     };
     String id = statement.attr("id");
-    if (findSlow || file == null || !file.isInLocalFileSystem() || id == null || id.isBlank() || !"select".equals(statement.name)) {
+    boolean comparable = answer == null ? file != null && file.isInLocalFileSystem()
+                                        : answer.current != null && MapperDoc.parse(answer.current).statement(id) != null;
+    if (findSlow || !comparable || id == null || id.isBlank() || !"select".equals(statement.name)) {
       return new Action[] {getCancelAction(), toConsole, getOKAction()};
     }
     Action compare = new AbstractAction(EiDbBundle.message("mappercompare.button")) {
@@ -393,7 +409,8 @@ public final class MyBatisRunDialog extends DialogWrapper {
         Map<String, Object> values = values();
         if (!ei.db.bench.LintGate.confirm(project, result.sql)) return;
         close(NEXT_USER_EXIT_CODE);
-        compareWithBefore(project, file, id, c, values);
+        if (answer == null) compareWithBefore(project, file, id, c, values);
+        else compareWithFile(project, answer, id, c, values);
       }
     };
     return new Action[] {getCancelAction(), compare, toConsole, getOKAction()};
@@ -434,6 +451,18 @@ public final class MyBatisRunDialog extends DialogWrapper {
         }
         MapperCompare.Outcome outcome = MapperCompare.run(project, before, now, statementId, c, values, indicator);
         ApplicationManager.getApplication().invokeLater(() -> MapperCompare.show(project, outcome), project.getDisposed());
+      }
+    }.queue();
+  }
+
+  /** AI 답과 매퍼의 지금 글로 같은 문장을 돌려 결과 비교 창을 연다. */
+  private static void compareWithFile(Project project, Answer answer, String statementId, DbConfig c, Map<String, Object> values) {
+    new Task.Backgroundable(project, EiDbBundle.message("mappercompare.answer.progress"), true) {
+      @Override
+      public void run(@NotNull ProgressIndicator indicator) {
+        MapperCompare.Outcome outcome = MapperCompare.runAnswer(project, answer.current, answer.text, statementId, c, values, indicator);
+        ApplicationManager.getApplication().invokeLater(
+          () -> MapperCompare.show(project, outcome, EiDbBundle.message("mappercompare.file"), EiDbBundle.message("mappercompare.answer")), project.getDisposed());
       }
     }.queue();
   }
