@@ -12,6 +12,7 @@ import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.AiChat;
 import ei.db.ai.AiEngine;
+import ei.db.ai.AiGpus;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -140,6 +141,8 @@ public final class AiIde {
       throw e;
     }
     AiChatWindow.STARTED_HERE.set(true);
+    String missing = AiGpus.missing(r);
+    if (missing != null) Notify.warning(project, missing);
     return r;
   }
 

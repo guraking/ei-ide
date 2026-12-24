@@ -270,6 +270,40 @@ public class AiCheck {
     eq(AiEngine.parseState("x\t1\ta\tb"), null);
     eq(AiEngine.parseState("1\t2\t3"), null);
 
+    // 그래픽 카드: 메모리 큰 것부터, 연결이 끊긴 카드의 에러 줄 · 메모리를 못 읽은 카드는 뺀다.
+    List<AiGpus.Gpu> two = AiGpus.parse("GPU-a, NVIDIA GeForce RTX 3060 Laptop GPU, 412, 6144\r\n" +
+                                        "GPU-b, NVIDIA GeForce RTX 5060 Ti, 300, 16311\r\n" +
+                                        "GPU-c, NVIDIA T400, [N/A], [N/A]\r\nUnable to determine the device handle for GPU1: GPU is lost.\r\n");
+    long mb = 1024L * 1024;
+    AiGpus.Gpu smallCard = new AiGpus.Gpu("GPU-a", "RTX 3060 Laptop", 412 * mb, 6144 * mb);
+    AiGpus.Gpu bigCard = new AiGpus.Gpu("GPU-b", "RTX 5060 Ti", 300 * mb, 16311 * mb);
+    eq(two, List.of(bigCard, smallCard));
+    eq(AiGpus.parse(""), List.of());
+    long q3 = 13_414 * mb;
+    long q4 = 14_960 * mb;
+    AiGpus.Choice auto = AiGpus.parseChoice("");
+    eq(auto, new AiGpus.Choice(AiGpus.AUTO, ""));
+    eq(AiGpus.pick(auto, two, q3), List.of(bigCard));
+    eq(AiGpus.pick(auto, two, q4), two);
+    eq(AiGpus.pick(AiGpus.parseChoice("all\t"), two, q3), two);
+    eq(AiGpus.pick(AiGpus.parseChoice("GPU-a\tRTX 3060 Laptop"), two, q4), List.of(smallCard));
+    // 고른 카드가 빠졌으면 자동, 한 장뿐이면 그 카드, 카드가 없으면 빈 목록(엔진이 고름).
+    eq(AiGpus.pick(new AiGpus.Choice("GPU-x", "RTX 4090"), two, q3), List.of(bigCard));
+    eq(AiGpus.pick(new AiGpus.Choice("GPU-b", "RTX 5060 Ti"), List.of(smallCard), q4), List.of(smallCard));
+    eq(AiGpus.pick(auto, List.of(), q3), List.of());
+    // 다른 프로그램이 큰 카드를 쓰고 있어 모자라면 같이 쓴다.
+    AiGpus.Gpu crowded = new AiGpus.Gpu("GPU-b", "RTX 5060 Ti", 8_000 * mb, 16311 * mb);
+    eq(AiGpus.pick(auto, List.of(crowded, smallCard), q3), List.of(crowded, smallCard));
+    // 엔진이 쓰는 카드 기록: 다른 엔진 것이면 모름(null), CPU 로 켰으면 빈 목록.
+    String used = AiGpus.formatUsed(77, two);
+    eq(AiGpus.parseUsed(used, 77, 0), List.of("GPU-b", "GPU-a"));
+    eq(AiGpus.parseUsed(used, 77, 1), List.of("RTX 5060 Ti", "RTX 3060 Laptop"));
+    eq(AiGpus.parseUsed(used, 78, 0), null);
+    eq(AiGpus.parseUsed(AiGpus.formatUsed(77, List.of()), 77, 0), List.of());
+    // 메모리 안내: 카드를 못 읽으면 6 GB 노트북 기준, 읽었으면 카드마다 여유 1 GB 를 뺀 합.
+    eq(AiEngine.gpuShare(List.of()), 4_500 * mb);
+    eq(AiEngine.gpuShare(two), (16311 - 300 - 1024 + 6144 - 412 - 1024) * mb);
+
     // 빈 포트: 운영체제가 준 포트를 바로 열 수 있다(다른 서버와 겹치지 않음).
     int port = AiEngine.freePort();
     try (ServerSocket s = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
@@ -353,6 +387,8 @@ public class AiCheck {
     java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf"), "n");
     eq(AiEngine.separateNgram(first), null);
     eq(AiEngine.models(home4), List.of(single, first));
+    eq(AiEngine.modelBytes(first), 2L);
+    eq(AiEngine.modelBytes(single), 1L);
     java.nio.file.Path three = java.nio.file.Files.writeString(models4.resolve("Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf"), "m");
     eq(AiEngine.missingShards(three), List.of("Qwen4-35B-A3B-Q8_0-00002-of-00003.gguf", "Qwen4-35B-A3B-Q8_0-00003-of-00003.gguf"));
 
