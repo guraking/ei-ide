@@ -1,0 +1,25 @@
+{
+ "name": "sass",
+ "displayName": "Sass (grammar only)",
+ "version": "2025-01-19",
+ "license": "MIT",
+ "repository": "https://github.com/TheRealSyler/vscode-sass-indented",
+ "contributes": {
+  "languages": [
+   {
+    "id": "sass",
+    "extensions": [
+     ".sass"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "sass",
+    "scopeName": "source.sass",
+    "path": "./syntaxes/sass.tmLanguage.json"
+   }
+  ]
+ }
+}

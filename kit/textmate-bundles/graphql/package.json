@@ -1,0 +1,27 @@
+{
+ "name": "graphql",
+ "displayName": "GraphQL (grammar only)",
+ "version": "2026-12-15",
+ "license": "MIT",
+ "repository": "https://github.com/graphql/graphiql",
+ "contributes": {
+  "languages": [
+   {
+    "id": "graphql",
+    "extensions": [
+     ".graphql",
+     ".graphqls",
+     ".gql"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "graphql",
+    "scopeName": "source.graphql",
+    "path": "./syntaxes/graphql.tmLanguage.json"
+   }
+  ]
+ }
+}

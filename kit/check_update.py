@@ -123,6 +123,7 @@ def apply_kit():
         ("끄기 빨리", [KIT / "exit-fast" / "apply_exit_fast.py", NEW_SRC]),
         ("브랜치 단추", [KIT / "git-widget" / "apply_git_widget.py", NEW_SRC]),
         ("에디터 탭 끌기", [KIT / "editor-tabs" / "apply_editor_tabs.py", NEW_SRC]),
+        ("TextMate 색칠 번들", [KIT / "textmate-bundles" / "apply_textmate_bundles.py", NEW_SRC]),
     ]
     results = []
     for name, args in steps:

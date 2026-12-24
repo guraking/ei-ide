@@ -80,6 +80,7 @@ def missing_steps(root):
     exit_fast = load("exit-fast/apply_exit_fast.py")
     git_widget = load("git-widget/apply_git_widget.py")
     editor_tabs = load("editor-tabs/apply_editor_tabs.py")
+    textmate = load("textmate-bundles/apply_textmate_bundles.py")
     steps = [
         ("이름 바꾸기(brand)", f'python kit\\customize.py {SRC_DIR} "{PRODUCT_NAME}" brand',
          lambda: edits_applied(src, customize.brand_edits(PRODUCT_NAME))),
@@ -95,6 +96,7 @@ def missing_steps(root):
         ("끄기 빨리", f"python kit\\exit-fast\\apply_exit_fast.py {SRC_DIR}", lambda: edits_applied(src, exit_fast.EDITS)),
         ("브랜치 단추", f"python kit\\git-widget\\apply_git_widget.py {SRC_DIR}", lambda: edits_applied(src, git_widget.EDITS)),
         ("에디터 탭 끌기", f"python kit\\editor-tabs\\apply_editor_tabs.py {SRC_DIR}", lambda: edits_applied(src, editor_tabs.EDITS)),
+        ("TextMate 색칠 번들", f"python kit\\textmate-bundles\\apply_textmate_bundles.py {SRC_DIR}", lambda: textmate.applied(src)),
         ("한국어 팩", "python kit\\ko\\apply_ko.py", lambda: any((root / KO_LIB).glob("*.jar"))),
         ("그림(아이콘 · 시작 화면)", "kit\\brand\\apply_brand.bat",
          lambda: all(same_files(KIT / "brand" / d, src / t) for d, t in BRAND_DIRS.items())),
