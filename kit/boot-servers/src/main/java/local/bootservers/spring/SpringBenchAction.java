@@ -11,9 +11,26 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * 주 메뉴 Moa · 에디터 우클릭 Moa ▸ 의 「Spring 어노테이션 작업대…」.
+ * 하위 클래스 Security 는 「로그인 · 권한 작업대…」.
  * 커서가 어노테이션 위에 있으면 그 어노테이션으로, 짧은 글을 골랐으면 그 글로 찾은 채 연다.
  */
-public final class SpringBenchAction extends DumbAwareAction {
+public class SpringBenchAction extends DumbAwareAction {
+
+    private final SpringBenchDialog.Kind kind;
+
+    public SpringBenchAction() {
+        this(SpringBenchDialog.Kind.SPRING);
+    }
+
+    private SpringBenchAction(SpringBenchDialog.Kind kind) {
+        this.kind = kind;
+    }
+
+    public static final class Security extends SpringBenchAction {
+        public Security() {
+            super(SpringBenchDialog.Kind.SECURITY);
+        }
+    }
 
     @Override
     public void update(@NotNull AnActionEvent e) {
@@ -32,7 +49,7 @@ public final class SpringBenchAction extends DumbAwareAction {
             String selected = editor.getSelectionModel().getSelectedText();
             find = selected != null ? selected : annotationAt(editor.getDocument().getCharsSequence(), editor.getCaretModel().getOffset());
         }
-        SpringBenchDialog.open(project, editor, find);
+        SpringBenchDialog.open(project, editor, find, kind);
     }
 
     /** offset 이 「@이름」 위(@ 앞 포함)에 있으면 「@이름」, 아니면 null. */
