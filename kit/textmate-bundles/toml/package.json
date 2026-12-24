@@ -1,0 +1,25 @@
+{
+ "name": "toml",
+ "displayName": "TOML (grammar only)",
+ "version": "2026-12-24",
+ "license": "MIT",
+ "repository": "https://github.com/tamasfe/taplo",
+ "contributes": {
+  "languages": [
+   {
+    "id": "toml",
+    "extensions": [
+     ".toml"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "toml",
+    "scopeName": "source.toml",
+    "path": "./syntaxes/toml.tmLanguage.json"
+   }
+  ]
+ }
+}

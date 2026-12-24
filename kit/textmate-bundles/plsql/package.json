@@ -1,0 +1,35 @@
+{
+ "name": "plsql",
+ "displayName": "PL/SQL (grammar only)",
+ "version": "2019-03-31",
+ "license": "MIT",
+ "repository": "https://github.com/zabel-xyz/plsql-language",
+ "contributes": {
+  "languages": [
+   {
+    "id": "plsql",
+    "extensions": [
+     ".pkb",
+     ".pks",
+     ".pkh",
+     ".pck",
+     ".pls",
+     ".plb",
+     ".prc",
+     ".fnc",
+     ".trg",
+     ".tps",
+     ".tpb"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "plsql",
+    "scopeName": "source.plsql.oracle",
+    "path": "./syntaxes/plsql.tmLanguage.json"
+   }
+  ]
+ }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""IntelliJ 에 없는 TextMate 색칠 번들(이 폴더의 vue · svelte · astro · sass · stylus · graphql)을 소스의 내장 번들 폴더에 넣는다.
+"""IntelliJ 에 없는 TextMate 색칠 번들(이 폴더의 하위 폴더 전부)을 소스의 내장 번들 폴더에 넣는다.
 
 사용법: python kit\\textmate-bundles\\apply_textmate_bundles.py <intellij-community 폴더>
 내장 번들 폴더는 통째로 설치본에 들어간다. 여러 번 돌려도 된다.
