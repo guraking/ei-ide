@@ -1,0 +1,2453 @@
+## 배치 완성본
+
+### CSV 받기 배치 (찾기 → 검사 → 1,000건씩 저장 → 옮기기 → 요약)
+> 가장 기본이 되는 한 벌입니다. 파일에 틀린 줄이 하나라도 있으면 그 파일은 저장하지 않고 이유와 함께 error 로 옮기며, 다음 파일은 계속합니다. 저장 중간에 죽는 경우까지 막으려면 파일 하나를 한 트랜잭션으로 묶고, 옮기지 못한 파일이 다시 저장되는 것은 이력 테이블로 막습니다. 값에 쉼표나 따옴표가 들어오는 CSV 는 toPart 의 줄 나누기를 바꿉니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+static void runBatch(Path in, PartMapper mapper) throws IOException {
+    int done = 0;
+    int failed = 0;
+    int total = 0;
+    for (Path file : findFiles(in, "PART_*.csv")) {
+        List<String> errors = new ArrayList<>();
+        int saved = 0;
+        try {
+            List<Part> parts = read(file, errors);
+            if (errors.isEmpty()) {
+                saved = saveAll(parts, mapper);
+            }
+        } catch (IOException | RuntimeException e) {
+            errors.add("처리 에러: " + e);
+        }
+        if (errors.isEmpty()) {
+            moveTo(file, Paths.get("done"));
+            System.out.println(file.getFileName() + " 저장 " + saved + "건");
+            done++;
+            total += saved;
+        } else {
+            Path moved = moveTo(file, Paths.get("error"));
+            Files.write(moved.resolveSibling(moved.getFileName() + ".err.txt"), (String.join("\n", errors) + "\n").getBytes(StandardCharsets.UTF_8));
+            System.out.println(file.getFileName() + " 에러 " + errors.size() + "건");
+            failed++;
+        }
+    }
+    System.out.println("결과 성공 " + done + "개 · 실패 " + failed + "개 · 저장 " + total + "건");
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+static List<Part> read(Path file, List<String> errors) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line = reader.readLine();
+        if (line == null) {
+            errors.add("빈 파일입니다");
+            return parts;
+        }
+        // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+        if (line.startsWith("\uFEFF")) {
+            line = line.substring(1);
+        }
+        if (!line.equals(HEADER)) {
+            errors.add("1줄: 헤더가 다릅니다 [" + line + "]");
+            return parts;
+        }
+        int lineNo = 1;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            try {
+                parts.add(toPart(line));
+            } catch (IllegalArgumentException e) {
+                errors.add(lineNo + "줄: " + e.getMessage());
+            }
+        }
+    } catch (CharacterCodingException e) {
+        errors.add("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요");
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static int saveAll(List<Part> parts, PartMapper mapper) {
+    int saved = 0;
+    for (int from = 0; from < parts.size(); from += CHUNK) {
+        saved += mapper.insertList(parts.subList(from, Math.min(from + CHUNK, parts.size())));
+    }
+    return saved;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static Path moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    return Files.move(file, target);
+}
+--- 사용
+// 스프링에서는 주입받은 PartMapper 를 넘긴다
+PartMapper mapper = list -> {
+    System.out.println("  INSERT " + list.size() + "건");
+    return list.size();
+};
+runBatch(Paths.get("in"), mapper);
+--- 파일 in/PART_02.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,3A
+
+,볼트,500
+WHL-7,휠
+--- 파일 in/PART_03.csv MS949
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_04.csv UTF-8-BOM CRLF
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_05.csv
+--- 준비
+StringBuilder text = new StringBuilder("부품번호,부품명,수량\n");
+for (int i = 1; i <= 2500; i++) {
+    text.append(String.format("BRK-%04d,필터,%d\n", i, i % 100));
+}
+Files.write(Paths.get("in/PART_01.csv"), text.toString().getBytes(StandardCharsets.UTF_8));
+
+### 고정 길이 전문 받기 배치 (헤더 · 데이터 · 트레일러)
+> 트레일러의 건수와 수량 합계가 데이터와 맞을 때만 저장합니다. 트레일러가 없으면 전송이 중간에 끊긴 파일입니다. 필드 위치는 글자 수가 아니라 MS949 바이트로 셉니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static final int CHUNK = 1000;
+static final Charset MS949 = Charset.forName("MS949");
+// 규격(바이트): 헤더 H · 날짜 8 / 데이터 D · 부품번호 10 · 부품명 20 · 수량 8 / 트레일러 T · 건수 6 · 수량 합계 10
+static final int DATA_LENGTH = 39;
+static final int TRAILER_LENGTH = 17;
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    long qtySum = 0;
+    boolean trailer = false;
+    int lineNo = 0;
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, MS949);
+    } catch (CharacterCodingException e) {
+        throw new IOException("MS949 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    for (String text : lines) {
+        lineNo++;
+        byte[] line = text.getBytes(MS949);
+        if (trailer) {
+            throw new IOException(lineNo + "줄: 트레일러 뒤에 데이터가 있습니다");
+        }
+        if (lineNo == 1) {
+            if (!text.matches("H\\d{8}")) {
+                throw new IOException("1줄: 헤더가 아닙니다 [" + text + "]");
+            }
+        } else if (text.startsWith("D") && line.length == DATA_LENGTH) {
+            Part part = new Part();
+            part.partNo = cut(line, 1, 10);
+            part.partNm = cut(line, 11, 20);
+            part.qty = (int) number(line, 31, 8, lineNo);
+            qtySum += part.qty;
+            parts.add(part);
+        } else if (text.startsWith("T") && line.length == TRAILER_LENGTH) {
+            trailer = true;
+            long count = number(line, 1, 6, lineNo);
+            long sum = number(line, 7, 10, lineNo);
+            if (count != parts.size() || sum != qtySum) {
+                throw new IOException("트레일러와 다릅니다. 건수 " + count + " / " + parts.size() + ", 수량 합계 " + sum + " / " + qtySum);
+            }
+        } else {
+            throw new IOException(lineNo + "줄: 구분이나 길이가 틀립니다 (" + line.length + " byte)");
+        }
+    }
+    if (!trailer) {
+        throw new IOException("트레일러가 없습니다. 전송이 끊긴 파일입니다");
+    }
+    return parts;
+}
+
+static String cut(byte[] line, int start, int length) {
+    return new String(line, start, length, MS949).trim();
+}
+
+static long number(byte[] line, int start, int length, int lineNo) throws IOException {
+    String value = cut(line, start, length);
+    if (!value.matches("\\d+")) {
+        throw new IOException(lineNo + "줄: 숫자가 아닙니다 [" + value + "]");
+    }
+    return Long.parseLong(value);
+}
+
+static int saveAll(List<Part> parts, PartMapper mapper) {
+    int saved = 0;
+    for (int from = 0; from < parts.size(); from += CHUNK) {
+        saved += mapper.insertList(parts.subList(from, Math.min(from + CHUNK, parts.size())));
+    }
+    return saved;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+PartMapper mapper = list -> list.size();
+for (Path file : findFiles(Paths.get("in"), "*.dat")) {
+    String dir = "done";
+    try {
+        System.out.println(file.getFileName() + " 저장 " + saveAll(read(file), mapper) + "건");
+    } catch (IOException | RuntimeException e) {
+        System.out.println(file.getFileName() + " 에러 " + e.getMessage());
+        dir = "error";
+    }
+    moveTo(file, Paths.get(dir));
+}
+--- 파일 in/PART_01.dat MS949 CRLF
+H20260302
+DBRK-1001  브레이크 패드       00000120
+DFLT-20    필터                00000030
+T0000020000000150
+--- 파일 in/PART_02.dat MS949 CRLF
+H20260302
+DBLT-300   볼트                00000500
+DWHL-7     휠                  0000004A
+T0000020000000504
+--- 파일 in/PART_03.dat MS949 CRLF
+H20260302
+DBRK-1001  브레이크 패드       00000120
+--- 파일 in/PART_04.dat MS949 CRLF
+H20260302
+DBRK-1001  브레이크 패드       00000120
+DFLT-20    필터                00000030
+T0000030000000150
+
+### 정상 줄은 저장하고 에러 줄만 파일로 남기는 배치
+> 틀린 줄 때문에 나머지까지 미룰 수 없을 때 씁니다. 에러 줄은 원본 그대로 헤더와 함께 out/이름_error.csv 에 모아, 거래처가 고쳐서 바로 다시 보낼 수 있게 합니다. 이유는 별도 파일에 적습니다. 한 줄씩 읽으므로 큰 파일도 메모리를 적게 씁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+/** {저장 건수, 에러 건수}. 비었거나 헤더가 다르면 예외. */
+static int[] load(Path file, PartMapper mapper) throws IOException {
+    int saved = 0;
+    List<Part> chunk = new ArrayList<>(CHUNK);
+    List<String> badLines = new ArrayList<>();
+    List<String> reasons = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line = reader.readLine();
+        // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+        if (line == null || !line.replace("\uFEFF", "").equals(HEADER)) {
+            throw new IOException(line == null ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + line + "]");
+        }
+        badLines.add(line);
+        int lineNo = 1;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            try {
+                chunk.add(toPart(line));
+            } catch (IllegalArgumentException e) {
+                badLines.add(line);
+                reasons.add(lineNo + "줄: " + e.getMessage());
+            }
+            if (chunk.size() == CHUNK) {
+                saved += mapper.insertList(chunk);
+                chunk = new ArrayList<>(CHUNK);
+            }
+        }
+    }
+    if (!chunk.isEmpty()) {
+        saved += mapper.insertList(chunk);
+    }
+    if (!reasons.isEmpty()) {
+        String base = file.getFileName().toString().replaceAll("\\.csv$", "");
+        Files.createDirectories(Paths.get("out"));
+        Files.write(Paths.get("out", base + "_error.csv"), (String.join("\n", badLines) + "\n").getBytes(StandardCharsets.UTF_8));
+        Files.write(Paths.get("out", base + "_error.txt"), (String.join("\n", reasons) + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+    return new int[]{saved, reasons.size()};
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+PartMapper mapper = list -> list.size();
+Path file = Paths.get("in/PART.csv");
+int[] result = load(file, mapper);
+moveTo(file, Paths.get("done"));
+System.out.println("저장 " + result[0] + "건 · 에러 " + result[1] + "건");
+--- 파일 in/PART.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,3A
+BLT-300,볼트,500
+,이름만 있음,10
+WHL-7,휠,4
+
+### 모든 파일을 먼저 검사하고 에러가 없을 때만 저장하는 배치
+> 여러 파일이 한 묶음이라 일부만 들어가면 안 될 때 씁니다. 하나라도 틀리면 아무것도 저장하지 않고 파일도 in 에 그대로 두어, 고친 파일을 다시 받으면 처음부터 돌립니다. 저장 중에 나는 DB 에러까지 되돌리려면 트랜잭션을 함께 씁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+static boolean runAllOrNothing(Path in, PartMapper mapper) throws IOException {
+    List<Path> files = findFiles(in, "*.csv");
+    List<Part> all = new ArrayList<>();
+    int failed = 0;
+    for (Path file : files) {
+        try {
+            all.addAll(read(file));
+        } catch (IOException e) {
+            System.out.println("에러 " + file.getFileName() + " " + e.getMessage());
+            failed++;
+        }
+    }
+    if (failed > 0) {
+        System.out.println("파일 " + files.size() + "개 중 " + failed + "개가 틀려 저장하지 않았습니다");
+        return false;
+    }
+    System.out.println("파일 " + files.size() + "개 · 저장 " + saveAll(all, mapper) + "건");
+    for (Path file : files) {
+        moveTo(file, Paths.get("done"));
+    }
+    return true;
+}
+
+/** 파일을 읽는다. 틀린 줄이 하나라도 있으면 줄 번호를 모두 담은 예외. */
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        throw new IOException("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+    if (lines.isEmpty() || !lines.get(0).replace("\uFEFF", "").equals(HEADER)) {
+        throw new IOException(lines.isEmpty() ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + lines.get(0) + "]");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        try {
+            parts.add(toPart(lines.get(i)));
+        } catch (IllegalArgumentException e) {
+            errors.add((i + 1) + "줄: " + e.getMessage());
+        }
+    }
+    if (!errors.isEmpty()) {
+        throw new IOException(String.join(", ", errors));
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static int saveAll(List<Part> parts, PartMapper mapper) {
+    int saved = 0;
+    for (int from = 0; from < parts.size(); from += CHUNK) {
+        saved += mapper.insertList(parts.subList(from, Math.min(from + CHUNK, parts.size())));
+    }
+    return saved;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+PartMapper mapper = list -> list.size();
+if (!runAllOrNothing(Paths.get("in"), mapper)) {
+    // 거래처가 고친 파일을 다시 보낸 상황
+    Files.write(Paths.get("in/PART_02.csv"), "부품번호,부품명,수량\nBLT-300,볼트,500\n".getBytes(StandardCharsets.UTF_8));
+    runAllOrNothing(Paths.get("in"), mapper);
+}
+--- 파일 in/PART_01.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_02.csv
+부품번호,부품명,수량
+BLT-300,볼트,오백
+
+### .done 이 있는 파일만 처리하는 배치
+> 보내는 쪽이 데이터를 다 쓴 뒤 .done 파일을 만들기로 약속한 경우입니다. .done 안에 적힌 건수와 실제 건수를 비교해 덜 온 파일을 걸러냅니다. .done 이 없는 파일은 아직 전송 중이므로 건드리지 않습니다. 옮길 때는 .done 을 먼저 옮겨 다시 처리되지 않게 합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+static final String DONE = ".done";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+static void runDoneBatch(Path in, PartMapper mapper) throws IOException {
+    for (Path mark : findFiles(in, "*.csv" + DONE)) {
+        String markName = mark.getFileName().toString();
+        Path data = in.resolve(markName.substring(0, markName.length() - DONE.length()));
+        String dir = "done";
+        try {
+            List<Part> parts = read(data);
+            String expected = new String(Files.readAllBytes(mark), StandardCharsets.UTF_8).trim();
+            if (!expected.equals(String.valueOf(parts.size()))) {
+                throw new IOException("건수가 다릅니다. 보낸 건수 [" + expected + "], 받은 건수 " + parts.size());
+            }
+            System.out.println(data.getFileName() + " 저장 " + saveAll(parts, mapper) + "건");
+        } catch (NoSuchFileException e) {
+            System.out.println(data.getFileName() + " 에러 데이터 파일이 없습니다");
+            dir = "error";
+        } catch (IOException | RuntimeException e) {
+            System.out.println(data.getFileName() + " 에러 " + e.getMessage());
+            dir = "error";
+        }
+        moveTo(mark, Paths.get(dir));
+        if (Files.exists(data)) {
+            moveTo(data, Paths.get(dir));
+        }
+    }
+}
+
+/** 파일을 읽는다. 틀린 줄이 하나라도 있으면 줄 번호를 모두 담은 예외. */
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        throw new IOException("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+    if (lines.isEmpty() || !lines.get(0).replace("\uFEFF", "").equals(HEADER)) {
+        throw new IOException(lines.isEmpty() ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + lines.get(0) + "]");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        try {
+            parts.add(toPart(lines.get(i)));
+        } catch (IllegalArgumentException e) {
+            errors.add((i + 1) + "줄: " + e.getMessage());
+        }
+    }
+    if (!errors.isEmpty()) {
+        throw new IOException(String.join(", ", errors));
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static int saveAll(List<Part> parts, PartMapper mapper) {
+    int saved = 0;
+    for (int from = 0; from < parts.size(); from += CHUNK) {
+        saved += mapper.insertList(parts.subList(from, Math.min(from + CHUNK, parts.size())));
+    }
+    return saved;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+PartMapper mapper = list -> list.size();
+runDoneBatch(Paths.get("in"), mapper);
+for (Path file : findFiles(Paths.get("in"), "*")) {
+    System.out.println("다음 실행에서 처리 " + file.getFileName());
+}
+--- 파일 in/PART_01.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_01.csv.done
+2
+--- 파일 in/PART_02.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_02.csv.done
+3
+--- 파일 in/PART_03.csv
+부품번호,부품명,수량
+BLT-300,볼
+--- 파일 in/PART_04.csv.done
+5
+
+### 여러 거래처 폴더를 도는 배치
+> in/거래처코드/ 폴더마다 파일을 처리하고 거래처별로 결과를 보입니다. 한 거래처가 실패해도 다른 거래처는 계속하며, 파일을 안 보낸 거래처도 알립니다. 완료 · 에러 폴더도 거래처별로 나눕니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+
+static class Part {
+    String vendorCd;
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+static void runVendor(Path vendorDir, PartMapper mapper) throws IOException {
+    String vendorCd = vendorDir.getFileName().toString();
+    List<Path> files = findFiles(vendorDir, "*.csv");
+    if (files.isEmpty()) {
+        System.out.println(vendorCd + " 받은 파일이 없습니다");
+    }
+    for (Path file : files) {
+        String result = "done";
+        try {
+            List<Part> parts = read(file);
+            for (Part part : parts) {
+                part.vendorCd = vendorCd;
+            }
+            System.out.println(vendorCd + " " + file.getFileName() + " 저장 " + saveAll(parts, mapper) + "건");
+        } catch (IOException | RuntimeException e) {
+            System.out.println(vendorCd + " " + file.getFileName() + " 에러 " + e.getMessage());
+            result = "error";
+        }
+        moveTo(file, Paths.get(result, vendorCd));
+    }
+}
+
+/** 파일을 읽는다. 틀린 줄이 하나라도 있으면 줄 번호를 모두 담은 예외. */
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        throw new IOException("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+    if (lines.isEmpty() || !lines.get(0).replace("\uFEFF", "").equals(HEADER)) {
+        throw new IOException(lines.isEmpty() ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + lines.get(0) + "]");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        try {
+            parts.add(toPart(lines.get(i)));
+        } catch (IllegalArgumentException e) {
+            errors.add((i + 1) + "줄: " + e.getMessage());
+        }
+    }
+    if (!errors.isEmpty()) {
+        throw new IOException(String.join(", ", errors));
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static int saveAll(List<Part> parts, PartMapper mapper) {
+    int saved = 0;
+    for (int from = 0; from < parts.size(); from += CHUNK) {
+        saved += mapper.insertList(parts.subList(from, Math.min(from + CHUNK, parts.size())));
+    }
+    return saved;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+Map<String, Integer> savedByVendor = new TreeMap<>();
+PartMapper mapper = list -> {
+    for (Part part : list) {
+        savedByVendor.merge(part.vendorCd, 1, Integer::sum);
+    }
+    return list.size();
+};
+for (Path dir : findFiles(Paths.get("in"), "V[0-9][0-9][0-9]")) {
+    runVendor(dir, mapper);
+}
+System.out.println("거래처별 저장 " + savedByVendor);
+--- 파일 in/V001/PART_01.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/V001/PART_02.csv
+부품번호,부품명,수량
+BLT-300,볼트,500
+--- 파일 in/V002/PART_01.csv
+부품번호,부품명,수량
+WHL-7,휠,-4
+--- 준비
+Files.createDirectories(Paths.get("in/V003"));
+
+### zip 으로 온 파일을 풀지 않고 처리하는 배치
+> zip 안의 CSV 를 디스크에 풀지 않고 바로 읽습니다. 안의 파일이 하나라도 틀리면 zip 전체를 error 로 옮기고 저장하지 않습니다. 윈도우에서 만든 zip 은 한글 파일 이름이 MS949 일 때가 많아 이름 문자셋을 줍니다(UTF-8 표시가 있는 zip 은 저절로 UTF-8 로 읽습니다).
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+static final Charset NAME_CHARSET = Charset.forName("MS949");
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+static List<Part> readZip(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    int csvCount = 0;
+    try (ZipFile zip = new ZipFile(file.toFile(), NAME_CHARSET)) {
+        for (ZipEntry entry : Collections.list(zip.entries())) {
+            if (entry.isDirectory() || !entry.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) {
+                continue;
+            }
+            csvCount++;
+            // newDecoder() 를 넘겨야 깨진 글자를 ? 로 바꾸지 않고 예외를 낸다
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8.newDecoder()))) {
+                int lineNo = 0;
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    lineNo++;
+                    if (lineNo == 1 && !line.replace("\uFEFF", "").equals(HEADER)) {
+                        throw new IOException(entry.getName() + " 1줄: 헤더가 다릅니다 [" + line + "]");
+                    }
+                    if (lineNo == 1 || line.trim().isEmpty()) {
+                        continue;
+                    }
+                    try {
+                        parts.add(toPart(line));
+                    } catch (IllegalArgumentException e) {
+                        throw new IOException(entry.getName() + " " + lineNo + "줄: " + e.getMessage(), e);
+                    }
+                }
+            }
+        }
+    }
+    if (csvCount == 0) {
+        throw new IOException("zip 안에 CSV 가 없습니다");
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static int saveAll(List<Part> parts, PartMapper mapper) {
+    int saved = 0;
+    for (int from = 0; from < parts.size(); from += CHUNK) {
+        saved += mapper.insertList(parts.subList(from, Math.min(from + CHUNK, parts.size())));
+    }
+    return saved;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+PartMapper mapper = list -> list.size();
+for (Path file : findFiles(Paths.get("in"), "*.zip")) {
+    String dir = "done";
+    try {
+        System.out.println(file.getFileName() + " 저장 " + saveAll(readZip(file), mapper) + "건");
+    } catch (ZipException e) {
+        System.out.println(file.getFileName() + " 에러 zip 이 깨졌습니다");
+        dir = "error";
+    } catch (IOException | RuntimeException e) {
+        System.out.println(file.getFileName() + " 에러 " + e.getMessage());
+        dir = "error";
+    }
+    moveTo(file, Paths.get(dir));
+}
+--- 파일 in/PART_04.zip
+전송 중 끊긴 파일
+--- 준비
+String[][][] zips = {
+        {{"부품_서울.csv", "부품번호,부품명,수량\nBRK-1001,브레이크 패드,120\nFLT-20,필터,30\n"}, {"부품_부산.csv", "부품번호,부품명,수량\nBLT-300,볼트,500\n"}, {"안내.txt", "3월분\n"}},
+        {{"부품_서울.csv", "부품번호,부품명,수량\nBRK-1001,브레이크 패드,120\n"}, {"부품_부산.csv", "부품번호,부품명,수량\nBLT-300,볼트,\n"}},
+        {{"안내.txt", "3월분\n"}}};
+for (int i = 0; i < zips.length; i++) {
+    try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/PART_0" + (i + 1) + ".zip")), Charset.forName("MS949"))) {
+        for (String[] file : zips[i]) {
+            zip.putNextEntry(new java.util.zip.ZipEntry(file[0]));
+            zip.write(file[1].getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+    }
+}
+
+### 업무 순서대로 처리하는 배치 (거래처 → 부품 → 주문)
+> 주문이 부품을, 부품이 거래처를 참조하면 순서대로 넣어야 합니다. 필요한 파일이 모두 왔는지 먼저 확인하고, 앞 단계가 실패하면 뒤 단계는 시작하지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+interface Loader {
+    int load(Path file) throws IOException;
+}
+
+static final DateTimeFormatter YMD = DateTimeFormatter.BASIC_ISO_DATE;
+
+static boolean runInOrder(Path in, LocalDate date, Map<String, Loader> steps) {
+    List<String> missing = new ArrayList<>();
+    for (String job : steps.keySet()) {
+        String name = job + "_" + date.format(YMD) + ".csv";
+        if (Files.notExists(in.resolve(name))) {
+            missing.add(name);
+        }
+    }
+    if (!missing.isEmpty()) {
+        System.out.println(date + " 시작하지 않음. 안 온 파일 " + missing);
+        return false;
+    }
+    for (Map.Entry<String, Loader> step : steps.entrySet()) {
+        try {
+            int count = step.getValue().load(in.resolve(step.getKey() + "_" + date.format(YMD) + ".csv"));
+            System.out.println(date + " " + step.getKey() + " " + count + "건");
+        } catch (IOException | RuntimeException e) {
+            System.out.println(date + " " + step.getKey() + " 에러 " + e.getMessage() + ". 뒤 단계는 하지 않습니다");
+            return false;
+        }
+    }
+    return true;
+}
+
+static int countLines(Path file, String rule) throws IOException {
+    int lineNo = 0;
+    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        lineNo++;
+        if (!line.matches(rule)) {
+            throw new IOException(lineNo + "줄: 형식이 틀립니다 [" + line + "]");
+        }
+    }
+    return lineNo;
+}
+--- 사용
+// 넣은 순서대로 돌아야 하므로 LinkedHashMap 을 쓴다. 실제로는 업무마다 저장 메서드를 넣는다
+Map<String, Loader> steps = new LinkedHashMap<>();
+steps.put("VENDOR", file -> countLines(file, "V\\d{3},.+"));
+steps.put("PART", file -> countLines(file, "[^,]+,V\\d{3}"));
+steps.put("ORDER", file -> countLines(file, "SO-\\d+,[^,]+,\\d+"));
+for (int day = 2; day <= 4; day++) {
+    runInOrder(Paths.get("in"), LocalDate.of(2026, 3, day), steps);
+}
+--- 파일 in/VENDOR_20260302.csv
+V001,서울부품
+--- 파일 in/PART_20260302.csv
+BRK-1001,V001
+FLT-20,V001
+--- 파일 in/ORDER_20260302.csv
+SO-1001,BRK-1001,120
+--- 파일 in/VENDOR_20260303.csv
+V002,부산부품
+--- 파일 in/PART_20260303.csv
+BLT-300,V002
+WHL-7,
+--- 파일 in/ORDER_20260303.csv
+SO-1002,BLT-300,500
+--- 파일 in/ORDER_20260304.csv
+SO-1003,WHL-7,4
+
+### 동시에 두 번 실행되지 않게 막는 배치 (잠금 파일)
+> 앞 실행이 길어져 다음 시각에 또 시작되는 것을 막습니다. 파일이 있는지만 보는 방식은 배치가 죽으면 잠긴 채로 남지만, FileLock 은 프로세스가 끝나면 OS 가 풀어 줍니다. 잠금 파일은 지우지 않습니다. 서버가 여러 대면 DB 잠금을 쓰고, NFS 에서는 잠금이 안 될 수 있습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+
+interface Job {
+    void run() throws IOException;
+}
+
+/** 잠금을 얻으면 job 을 돌리고 true, 이미 실행 중이면 false. */
+static boolean runExclusive(Path lockFile, Job job) throws IOException {
+    Files.createDirectories(lockFile.getParent());
+    try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+         FileLock lock = channel.tryLock()) {
+        // 다른 프로세스가 잡고 있으면 null
+        if (lock == null) {
+            return false;
+        }
+        job.run();
+        return true;
+    } catch (OverlappingFileLockException e) {
+        // 같은 JVM 의 다른 스레드가 잡고 있을 때
+        return false;
+    }
+}
+--- 사용
+Path lockFile = Paths.get("work/part-batch.lock");
+boolean first = runExclusive(lockFile, () -> {
+    System.out.println("첫 번째 실행 " + Files.readAllLines(Paths.get("in/PART.csv"), StandardCharsets.UTF_8).size() + "건 처리");
+    // 처리하는 동안 스케줄러가 또 시작한 상황
+    boolean second = runExclusive(lockFile, () -> System.out.println("두 번째 실행"));
+    System.out.println("두 번째 실행 " + (second ? "처리함" : "이미 실행 중이라 끝냄"));
+});
+System.out.println("첫 번째 실행 " + (first ? "끝" : "못 함"));
+System.out.println("다시 실행 " + (runExclusive(lockFile, () -> System.out.println("세 번째 실행")) ? "끝" : "못 함"));
+--- 파일 in/PART.csv
+BRK-1001,120
+FLT-20,30
+
+### 중단된 줄부터 이어서 하는 대용량 배치
+> 수십만 건을 1,000건씩 커밋하다 죽으면 처음부터 다시 하지 않고 마지막으로 저장한 줄 다음부터 잇습니다. 저장한 줄 번호를 1,000건마다 진행 파일에 적습니다. 저장과 진행 파일 쓰기 사이에 죽으면 그 1,000건은 한 번 더 저장되므로 MERGE 로 저장합니다. 파일을 고쳐 다시 받았으면 진행 파일을 지우고 처음부터 합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+
+static final int CHUNK = 1000;
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int mergeList(List<Part> list);
+}
+
+static int resume(Path file, Path progress, PartMapper mapper) throws IOException {
+    int savedLine = Files.exists(progress) ? Integer.parseInt(new String(Files.readAllBytes(progress), StandardCharsets.UTF_8).trim()) : 0;
+    System.out.println((savedLine + 1) + "줄부터 시작");
+    int saved = 0;
+    int lineNo = 0;
+    List<Part> chunk = new ArrayList<>(CHUNK);
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (lineNo <= savedLine) {
+                continue;
+            }
+            try {
+                chunk.add(toPart(line));
+            } catch (IllegalArgumentException e) {
+                throw new IOException(lineNo + "줄: " + e.getMessage(), e);
+            }
+            if (chunk.size() == CHUNK) {
+                saved += mapper.mergeList(chunk);
+                writeProgress(progress, lineNo);
+                chunk = new ArrayList<>(CHUNK);
+            }
+        }
+    }
+    if (!chunk.isEmpty()) {
+        saved += mapper.mergeList(chunk);
+    }
+    Files.deleteIfExists(progress);
+    return saved;
+}
+
+/** 쓰다가 죽어도 진행 파일이 깨지지 않게 임시 이름으로 쓴 뒤 바꾼다. */
+static void writeProgress(Path progress, int lineNo) throws IOException {
+    Path temp = progress.resolveSibling(progress.getFileName() + ".tmp");
+    Files.write(temp, String.valueOf(lineNo).getBytes(StandardCharsets.UTF_8));
+    Files.move(temp, progress, StandardCopyOption.REPLACE_EXISTING);
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+--- 사용
+int[] calls = {0};
+PartMapper mapper = list -> {
+    calls[0]++;
+    if (calls[0] == 3) {
+        throw new IllegalStateException("DB 연결이 끊겼습니다");
+    }
+    return list.size();
+};
+Path progress = Paths.get("work/PART.csv.progress");
+for (int run = 1; run <= 2; run++) {
+    try {
+        System.out.println(run + "번째 실행 저장 " + resume(Paths.get("in/PART.csv"), progress, mapper) + "건");
+        Files.createDirectories(Paths.get("done"));
+        Files.move(Paths.get("in/PART.csv"), Paths.get("done/PART.csv"));
+    } catch (IOException | RuntimeException e) {
+        System.out.println(run + "번째 실행 에러 " + e.getMessage() + ", 저장한 줄 " + new String(Files.readAllBytes(progress), StandardCharsets.UTF_8));
+    }
+}
+--- 준비
+StringBuilder text = new StringBuilder();
+for (int i = 1; i <= 2500; i++) {
+    text.append("BRK-").append(i).append(",필터,").append(i % 100).append('\n');
+}
+Files.createDirectories(Paths.get("in"));
+Files.createDirectories(Paths.get("work"));
+Files.write(Paths.get("in/PART.csv"), text.toString().getBytes(StandardCharsets.UTF_8));
+
+### 처리 결과를 회신 파일로 돌려주는 배치
+> 받은 줄마다 결과 코드와 메시지를 붙여 거래처에 돌려줍니다. 마지막 줄에 전체 · 정상 · 에러 건수를 적습니다. 회신 파일은 임시 이름으로 다 쓴 뒤 이름을 바꿔, 상대가 절반만 쓴 파일을 가져가지 않게 합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int insertList(List<Part> list);
+}
+
+// 회신 규격: 줄번호,부품번호,결과코드(0000 정상 · 1001 형식 에러),메시지 / 마지막 줄 T,전체,정상,에러
+static void processAndReply(Path file, Path replyDir, PartMapper mapper) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> replies = new ArrayList<>();
+    int errors = 0;
+    int lineNo = 0;
+    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        lineNo++;
+        if (lineNo == 1 && !line.replace("\uFEFF", "").equals(HEADER)) {
+            throw new IOException("1줄: 헤더가 다릅니다 [" + line + "]");
+        }
+        if (lineNo == 1 || line.trim().isEmpty()) {
+            continue;
+        }
+        String partNo = line.split(",", 2)[0].trim();
+        try {
+            parts.add(toPart(line));
+            replies.add(lineNo + "," + partNo + ",0000,정상");
+        } catch (IllegalArgumentException e) {
+            replies.add(lineNo + "," + partNo + ",1001," + e.getMessage().replaceAll(" \\[.*", ""));
+            errors++;
+        }
+    }
+    int total = replies.size();
+    replies.add("T," + total + "," + (total - errors) + "," + errors);
+    // 저장이 끝난 뒤에 회신을 쓴다. 저장이 실패하면 회신도 나가지 않는다
+    int saved = saveAll(parts, mapper);
+    Files.createDirectories(replyDir);
+    Path reply = replyDir.resolve("RE_" + file.getFileName());
+    Path temp = replyDir.resolve(reply.getFileName() + ".tmp");
+    Files.write(temp, (String.join("\r\n", replies) + "\r\n").getBytes(StandardCharsets.UTF_8));
+    Files.move(temp, reply, StandardCopyOption.REPLACE_EXISTING);
+    System.out.println(file.getFileName() + " 저장 " + saved + "건 · 에러 " + errors + "건 -> " + reply.getFileName());
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static int saveAll(List<Part> parts, PartMapper mapper) {
+    int saved = 0;
+    for (int from = 0; from < parts.size(); from += CHUNK) {
+        saved += mapper.insertList(parts.subList(from, Math.min(from + CHUNK, parts.size())));
+    }
+    return saved;
+}
+--- 사용
+PartMapper mapper = list -> list.size();
+processAndReply(Paths.get("in/PART_20260302.csv"), Paths.get("out"), mapper);
+--- 파일 in/PART_20260302.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,3A
+BLT-300,볼트,500
+,휠,4
+
+### 내보내기 배치 (조회 → 파일 → 이름 바꾸기 → .done)
+> 부품번호 순으로 1,000건씩 끊어 조회해 메모리를 적게 씁니다. 임시 이름으로 다 쓴 뒤 이름을 바꾸고 마지막에 건수를 적은 .done 을 만듭니다. 0건이어도 헤더만 있는 파일을 보내 「안 보낸 것」과 구분합니다. MS949 에 없는 글자는 ? 로 바꾸지 않고 예외를 냅니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeMap;
+
+static final int CHUNK = 1000;
+static final Charset MS949 = Charset.forName("MS949");
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    /** PART_NO 가 lastPartNo 보다 큰 것을 PART_NO 순으로 size 건까지. */
+    List<Part> selectNext(String lastPartNo, int size);
+}
+
+static int export(Path target, PartMapper mapper) throws IOException {
+    Files.createDirectories(target.getParent());
+    Path temp = target.resolveSibling(target.getFileName() + ".tmp");
+    Path mark = target.resolveSibling(target.getFileName() + ".done");
+    // 다시 만들 때 지난 .done 이 남아 있으면 상대가 쓰는 중인 파일을 가져간다
+    Files.deleteIfExists(mark);
+    int count = 0;
+    try (BufferedWriter writer = Files.newBufferedWriter(temp, MS949)) {
+        writer.write("부품번호,부품명,수량\r\n");
+        String last = "";
+        List<Part> page;
+        while (!(page = mapper.selectNext(last, CHUNK)).isEmpty()) {
+            for (Part part : page) {
+                writer.write(quote(part.partNo) + "," + quote(part.partNm) + "," + part.qty + "\r\n");
+                count++;
+            }
+            last = page.get(page.size() - 1).partNo;
+        }
+    } catch (IOException | RuntimeException e) {
+        Files.deleteIfExists(temp);
+        throw e;
+    }
+    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+    Files.write(mark, String.valueOf(count).getBytes(StandardCharsets.US_ASCII));
+    return count;
+}
+
+static String quote(String value) {
+    if (value == null) {
+        return "";
+    }
+    return value.matches("(?s).*[,\"\r\n].*") ? "\"" + value.replace("\"", "\"\"") + "\"" : value;
+}
+--- 사용
+// DB 대신 쓰는 부품 목록
+TreeMap<String, Part> table = new TreeMap<>();
+String[][] rows = {{"BRK-1001", "브레이크 패드", "120"}, {"FLT-20", "필터, 대형", "30"}, {"BLT-300", "볼트 3\"", "500"}, {"WHL-7", null, "4"}};
+for (String[] row : rows) {
+    Part part = new Part();
+    part.partNo = row[0];
+    part.partNm = row[1];
+    part.qty = Integer.parseInt(row[2]);
+    table.put(part.partNo, part);
+}
+PartMapper mapper = (last, size) -> {
+    List<Part> page = new ArrayList<>(table.tailMap(last, false).values());
+    return page.subList(0, Math.min(size, page.size()));
+};
+System.out.println("보냄 " + export(Paths.get("out/PART_20260302.csv"), mapper) + "건");
+System.out.println("보냄 " + export(Paths.get("out/PART_20260303.csv"), (last, size) -> new ArrayList<>()) + "건");
+table.get("WHL-7").partNm = "휠 \u2705";
+try {
+    export(Paths.get("out/PART_20260304.csv"), mapper);
+} catch (CharacterCodingException e) {
+    System.out.println("에러 MS949 에 없는 글자가 있어 파일을 만들지 않았습니다");
+}
+
+### 어제 파일과 비교해 바뀐 것만 뽑는 배치
+> 매일 전체를 보내는 파일에서 신규 · 변경 · 삭제만 골라 저장 건수를 줄입니다. 부품번호를 키로 비교하므로 줄 순서가 바뀌어도 됩니다. 어제 파일이 없으면 모두 신규입니다. 오늘 파일이 어제의 절반도 안 되면 잘린 파일로 보고 멈춰 대량 삭제를 막습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+static final String HEADER = "부품번호,부품명,수량";
+
+static Map<String, String> readByKey(Path file) throws IOException {
+    Map<String, String> rows = new LinkedHashMap<>();
+    if (Files.notExists(file)) {
+        return rows;
+    }
+    int lineNo = 0;
+    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        lineNo++;
+        if (lineNo == 1 && !line.replace("\uFEFF", "").equals(HEADER)) {
+            throw new IOException(file.getFileName() + " 1줄: 헤더가 다릅니다 [" + line + "]");
+        }
+        if (lineNo == 1 || line.trim().isEmpty()) {
+            continue;
+        }
+        String partNo = line.split(",", 2)[0].trim();
+        if (partNo.isEmpty() || rows.put(partNo, line) != null) {
+            throw new IOException(file.getFileName() + " " + lineNo + "줄: 부품번호가 없거나 겹칩니다 [" + line + "]");
+        }
+    }
+    return rows;
+}
+
+/** 결과 줄: 구분(I 신규 · U 변경 · D 삭제),원래 줄 */
+static List<String> diff(Path before, Path today) throws IOException {
+    if (Files.notExists(today)) {
+        throw new IOException("오늘 파일이 없습니다: " + today.getFileName());
+    }
+    Map<String, String> old = readByKey(before);
+    Map<String, String> now = readByKey(today);
+    if (now.size() * 2 < old.size()) {
+        throw new IOException("건수가 크게 줄어 멈춥니다. 어제 " + old.size() + "건, 오늘 " + now.size() + "건");
+    }
+    List<String> changes = new ArrayList<>();
+    for (Map.Entry<String, String> row : now.entrySet()) {
+        String oldLine = old.remove(row.getKey());
+        if (oldLine == null) {
+            changes.add("I," + row.getValue());
+        } else if (!oldLine.equals(row.getValue())) {
+            changes.add("U," + row.getValue());
+        }
+    }
+    // 오늘 파일에 없어 남은 것이 삭제다
+    for (String line : old.values()) {
+        changes.add("D," + line);
+    }
+    return changes;
+}
+--- 사용
+List<String> changes = diff(Paths.get("done/PART_20260301.csv"), Paths.get("in/PART_20260302.csv"));
+for (String line : changes) {
+    System.out.println(line);
+}
+Files.createDirectories(Paths.get("out"));
+Files.write(Paths.get("out/PART_DIFF_20260302.csv"), ("구분,부품번호,부품명,수량\n" + String.join("\n", changes) + (changes.isEmpty() ? "" : "\n")).getBytes(StandardCharsets.UTF_8));
+System.out.println("변경분 " + changes.size() + "건");
+try {
+    diff(Paths.get("done/PART_20260301.csv"), Paths.get("in/PART_20260303.csv"));
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+--- 파일 done/PART_20260301.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+BLT-300,볼트,500
+--- 파일 in/PART_20260302.csv
+부품번호,부품명,수량
+BLT-300,볼트,500
+BRK-1001,브레이크 패드,95
+WHL-7,휠,4
+--- 파일 in/PART_20260303.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,95
+
+### 날짜를 받아 지난 기간을 다시 처리하는 배치
+> 시작일부터 종료일까지 하루씩 다시 돌립니다. 그 날짜 데이터를 먼저 지우고 넣어 몇 번을 돌려도 결과가 같습니다. 파일이 없는 날은 지우지 않고 건너뜁니다. 지우기와 넣기는 실제로는 한 트랜잭션으로 묶습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+interface PartMapper {
+    int deleteByDate(LocalDate date);
+
+    int insertList(LocalDate date, List<Part> list);
+}
+
+static void reprocess(Path dir, LocalDate from, LocalDate to, PartMapper mapper) {
+    if (from.isAfter(to)) {
+        throw new IllegalArgumentException("시작일이 종료일보다 늦습니다: " + from + " ~ " + to);
+    }
+    for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+        Path file = dir.resolve("PART_" + date.format(DateTimeFormatter.BASIC_ISO_DATE) + ".csv");
+        if (Files.notExists(file)) {
+            System.out.println(date + " 파일 없음");
+            continue;
+        }
+        try {
+            // 다 읽고 검사한 뒤에 지운다
+            List<Part> parts = read(file);
+            int deleted = mapper.deleteByDate(date);
+            int saved = 0;
+            for (int i = 0; i < parts.size(); i += CHUNK) {
+                saved += mapper.insertList(date, parts.subList(i, Math.min(i + CHUNK, parts.size())));
+            }
+            System.out.println(date + " 삭제 " + deleted + "건 · 저장 " + saved + "건");
+        } catch (IOException | RuntimeException e) {
+            System.out.println(date + " 에러 " + e.getMessage());
+        }
+    }
+}
+
+/** 파일을 읽는다. 틀린 줄이 하나라도 있으면 줄 번호를 모두 담은 예외. */
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        throw new IOException("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+    if (lines.isEmpty() || !lines.get(0).replace("\uFEFF", "").equals(HEADER)) {
+        throw new IOException(lines.isEmpty() ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + lines.get(0) + "]");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        try {
+            parts.add(toPart(lines.get(i)));
+        } catch (IllegalArgumentException e) {
+            errors.add((i + 1) + "줄: " + e.getMessage());
+        }
+    }
+    if (!errors.isEmpty()) {
+        throw new IOException(String.join(", ", errors));
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+--- 사용
+// DB 대신 날짜별 건수를 센다
+Map<LocalDate, Integer> table = new HashMap<>();
+table.put(LocalDate.of(2026, 2, 27), 5);
+PartMapper mapper = new PartMapper() {
+    @Override
+    public int deleteByDate(LocalDate date) {
+        Integer count = table.remove(date);
+        return count == null ? 0 : count;
+    }
+
+    @Override
+    public int insertList(LocalDate date, List<Part> list) {
+        table.merge(date, list.size(), Integer::sum);
+        return list.size();
+    }
+};
+for (int run = 1; run <= 2; run++) {
+    System.out.println("실행 " + run);
+    reprocess(Paths.get("done"), LocalDate.of(2026, 2, 27), LocalDate.of(2026, 3, 2), mapper);
+}
+--- 파일 done/PART_20260227.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 done/PART_20260301.csv
+부품번호,부품명,수량
+BLT-300,볼트,
+--- 파일 done/PART_20260302.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+
+### 결과 메일 본문 만들기
+> 파일마다 결과를 모아 담당자에게 보낼 제목과 본문을 만듭니다(보내지는 않습니다). 제목만 보고 확인이 필요한지 알 수 있게 실패 개수를 앞에 적고, 본문은 실패한 파일을 먼저 보입니다. 에러가 많으면 앞의 몇 건만 적습니다.
+--- 메서드
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static final int MAX_ERRORS = 3;
+
+static class FileResult {
+    final String fileName;
+    final int saved;
+    final List<String> errors;
+
+    FileResult(String fileName, int saved, List<String> errors) {
+        this.fileName = fileName;
+        this.saved = saved;
+        this.errors = errors;
+    }
+}
+
+static int failedCount(List<FileResult> results) {
+    int failed = 0;
+    for (FileResult r : results) {
+        failed += r.errors.isEmpty() ? 0 : 1;
+    }
+    return failed;
+}
+
+static String subject(LocalDate date, List<FileResult> results) {
+    int failed = failedCount(results);
+    String state = results.isEmpty() ? "[파일 없음]" : failed > 0 ? "[실패 " + failed + "개]" : "[정상]";
+    return state + " 부품 수신 배치 " + date;
+}
+
+static String body(List<FileResult> results) {
+    StringBuilder failures = new StringBuilder();
+    StringBuilder successes = new StringBuilder();
+    int saved = 0;
+    for (FileResult r : results) {
+        saved += r.saved;
+        if (r.errors.isEmpty()) {
+            successes.append("- ").append(r.fileName).append(" 저장 ").append(String.format("%,d", r.saved)).append("건\n");
+            continue;
+        }
+        failures.append("- ").append(r.fileName).append(" 에러 ").append(r.errors.size()).append("건\n");
+        for (String error : r.errors.subList(0, Math.min(MAX_ERRORS, r.errors.size()))) {
+            failures.append("    ").append(error).append('\n');
+        }
+        if (r.errors.size() > MAX_ERRORS) {
+            failures.append("    그 밖에 ").append(r.errors.size() - MAX_ERRORS).append("건\n");
+        }
+    }
+    int failed = failedCount(results);
+    return "파일 " + results.size() + "개 · 성공 " + (results.size() - failed) + "개 · 실패 " + failed + "개 · 저장 " + String.format("%,d", saved) + "건\n"
+            + (failures.length() == 0 ? "" : "\n실패\n" + failures)
+            + (successes.length() == 0 ? "" : "\n성공\n" + successes);
+}
+--- 사용
+LocalDate date = LocalDate.of(2026, 3, 2);
+List<FileResult> results = new ArrayList<>();
+results.add(new FileResult("PART_01.csv", 12500, new ArrayList<>()));
+results.add(new FileResult("PART_02.csv", 0, Arrays.asList("3줄: 수량이 숫자가 아닙니다 [3A]", "7줄: 부품번호가 없습니다", "8줄: 부품번호가 없습니다", "9줄: 부품번호가 없습니다")));
+results.add(new FileResult("PART_03.csv", 30, new ArrayList<>()));
+System.out.println(subject(date, results));
+System.out.println(body(results));
+System.out.println(subject(date, new ArrayList<>()));
+
+### 명령 파라미터로 도는 배치 (종료 코드)
+> 스케줄러나 셸에서 java 로 직접 돌리는 모양입니다. 종료 코드로 성공 여부를 알리므로 일부 파일이 실패하면 1, 파라미터가 틀리면 2를 돌려줍니다. 모두 0으로 끝내면 스케줄러가 실패를 모릅니다. main 에서는 System.exit(run(args)) 한 줄만 부릅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+static final int OK = 0;
+static final int SOME_FAILED = 1;
+static final int BAD_USAGE = 2;
+
+// public static void main(String[] args) { System.exit(run(args)); }
+static int run(String[] args) {
+    if (args.length != 2) {
+        System.out.println("사용법: java -jar part-batch.jar 받는폴더 yyyyMMdd");
+        return BAD_USAGE;
+    }
+    Path in = Paths.get(args[0]);
+    if (!Files.isDirectory(in)) {
+        System.out.println("받는 폴더가 없습니다: " + args[0]);
+        return BAD_USAGE;
+    }
+    LocalDate date;
+    try {
+        date = LocalDate.parse(args[1], DateTimeFormatter.BASIC_ISO_DATE);
+    } catch (DateTimeParseException e) {
+        System.out.println("날짜가 틀립니다: " + args[1]);
+        return BAD_USAGE;
+    }
+    int failed = 0;
+    try {
+        for (Path file : findFiles(in, "*_" + date.format(DateTimeFormatter.BASIC_ISO_DATE) + ".csv")) {
+            try {
+                System.out.println(file.getFileName() + " " + process(file) + "건");
+            } catch (IOException | RuntimeException e) {
+                System.out.println(file.getFileName() + " 에러 " + e.getMessage());
+                failed++;
+            }
+        }
+    } catch (IOException e) {
+        System.out.println("폴더를 읽지 못했습니다: " + e);
+        return SOME_FAILED;
+    }
+    return failed == 0 ? OK : SOME_FAILED;
+}
+
+static int process(Path file) throws IOException {
+    int lineNo = 0;
+    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        lineNo++;
+        if (!line.matches("[^,]+,\\d+")) {
+            throw new IOException(lineNo + "줄: 형식이 틀립니다 [" + line + "]");
+        }
+    }
+    return lineNo;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+--- 사용
+String[][] commands = {{"in", "20260302"}, {"in", "20260303"}, {"in", "2026-03-02"}, {"inbox", "20260302"}, {}};
+for (String[] args : commands) {
+    System.out.println(Arrays.toString(args) + " 종료 코드 " + run(args));
+}
+--- 파일 in/PART_20260302.csv
+BRK-1001,120
+FLT-20,30
+--- 파일 in/PART_20260303.csv
+BLT-300,500
+--- 파일 in/ORDER_20260303.csv
+SO-1001,
+
+### 파일 여러 개를 한 트랜잭션으로 저장하는 배치 (하나라도 에러면 전부 되돌리기)
+> DB 저장 중에 난 에러(중복 키 등)까지 모두 되돌립니다. 파일은 커밋이 끝난 뒤에만 옮기므로 되돌린 뒤에는 in 에 그대로 있습니다. dataSource 는 스프링 빈입니다.
+@필요 DB
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import javax.sql.DataSource;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+static final String INSERT_PART = "INSERT INTO PART"
+        + " ( PART_NO"
+        + " , PART_NM"
+        + " , QTY"
+        + " ) VALUES (?, ?, ?)";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+static int loadAll(DataSource dataSource, List<Path> files) throws IOException, SQLException {
+    int saved = 0;
+    try (Connection connection = dataSource.getConnection()) {
+        connection.setAutoCommit(false);
+        try {
+            for (Path file : files) {
+                try {
+                    saved += insertParts(connection, read(file));
+                } catch (IOException | SQLException e) {
+                    throw new IOException(file.getFileName() + " " + e.getMessage(), e);
+                }
+            }
+            connection.commit();
+        } catch (IOException | SQLException | RuntimeException e) {
+            connection.rollback();
+            throw e;
+        }
+    }
+    for (Path file : files) {
+        moveTo(file, Paths.get("done"));
+    }
+    return saved;
+}
+
+static int insertParts(Connection connection, List<Part> parts) throws SQLException {
+    try (PreparedStatement ps = connection.prepareStatement(INSERT_PART)) {
+        int count = 0;
+        for (Part part : parts) {
+            ps.setString(1, part.partNo);
+            ps.setString(2, part.partNm);
+            ps.setInt(3, part.qty);
+            ps.addBatch();
+            count++;
+            if (count % CHUNK == 0) {
+                ps.executeBatch();
+            }
+        }
+        ps.executeBatch();
+        return count;
+    }
+}
+
+/** 파일을 읽는다. 틀린 줄이 하나라도 있으면 줄 번호를 모두 담은 예외. */
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        throw new IOException("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+    if (lines.isEmpty() || !lines.get(0).replace("\uFEFF", "").equals(HEADER)) {
+        throw new IOException(lines.isEmpty() ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + lines.get(0) + "]");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        try {
+            parts.add(toPart(lines.get(i)));
+        } catch (IllegalArgumentException e) {
+            errors.add((i + 1) + "줄: " + e.getMessage());
+        }
+    }
+    if (!errors.isEmpty()) {
+        throw new IOException(String.join(", ", errors));
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+Path in = Paths.get("in");
+try {
+    loadAll(dataSource, findFiles(in, "*.csv"));
+} catch (IOException e) {
+    // 드라이버마다 메시지가 다르므로 원인의 종류를 보인다
+    System.out.println("되돌림 (" + e.getCause().getClass().getSuperclass().getSimpleName() + ")");
+}
+System.out.println("PART " + jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PART", Integer.class) + "건, in 에 남은 파일 " + findFiles(in, "*.csv").size() + "개");
+// 거래처가 고친 파일을 다시 보낸 상황
+Files.write(in.resolve("PART_02.csv"), "부품번호,부품명,수량\nBLT-300,볼트,500\n".getBytes(StandardCharsets.UTF_8));
+System.out.println("저장 " + loadAll(dataSource, findFiles(in, "*.csv")) + "건");
+System.out.println("PART " + jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PART", Integer.class) + "건, in 에 남은 파일 " + findFiles(in, "*.csv").size() + "개");
+--- 파일 in/PART_01.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_02.csv
+부품번호,부품명,수량
+BLT-300,볼트,500
+BRK-1001,PART_01 과 겹침,10
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 다시 돌려도 두 번 저장되지 않는 배치 (파일 이력 테이블)
+> 파일 이름을 이력 테이블에 데이터와 같은 트랜잭션으로 넣습니다. 이미 있는 이름이면 기본 키 에러가 나서 건너뛰므로, 저장한 뒤 옮기지 못했거나 거래처가 같은 파일을 또 보내도 한 번만 저장됩니다. 서버 두 대가 동시에 돌아도 한쪽만 저장합니다. 매일 같은 이름으로 오는 파일은 날짜를 함께 키로 씁니다. dataSource 는 스프링 빈입니다.
+@필요 DB
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
+import java.util.ArrayList;
+import java.util.List;
+import javax.sql.DataSource;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+static final String INSERT_PART = "INSERT INTO PART"
+        + " ( PART_NO"
+        + " , PART_NM"
+        + " , QTY"
+        + " ) VALUES (?, ?, ?)";
+static final String INSERT_HISTORY = "INSERT INTO BATCH_FILE"
+        + " ( FILE_NM"
+        + " , FILE_SIZE"
+        + " ) VALUES (?, ?)";
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+/** 저장한 건수. 이미 처리한 파일이면 -1. */
+static int loadOnce(DataSource dataSource, Path file) throws IOException, SQLException {
+    List<Part> parts = read(file);
+    try (Connection connection = dataSource.getConnection()) {
+        connection.setAutoCommit(false);
+        try {
+            if (!insertHistory(connection, file)) {
+                connection.rollback();
+                return -1;
+            }
+            int saved = insertParts(connection, parts);
+            connection.commit();
+            return saved;
+        } catch (IOException | SQLException | RuntimeException e) {
+            connection.rollback();
+            throw e;
+        }
+    }
+}
+
+static boolean insertHistory(Connection connection, Path file) throws IOException, SQLException {
+    try (PreparedStatement ps = connection.prepareStatement(INSERT_HISTORY)) {
+        ps.setString(1, file.getFileName().toString());
+        ps.setLong(2, Files.size(file));
+        ps.executeUpdate();
+        return true;
+    } catch (SQLIntegrityConstraintViolationException e) {
+        return false;
+    }
+}
+
+static int insertParts(Connection connection, List<Part> parts) throws SQLException {
+    try (PreparedStatement ps = connection.prepareStatement(INSERT_PART)) {
+        int count = 0;
+        for (Part part : parts) {
+            ps.setString(1, part.partNo);
+            ps.setString(2, part.partNm);
+            ps.setInt(3, part.qty);
+            ps.addBatch();
+            count++;
+            if (count % CHUNK == 0) {
+                ps.executeBatch();
+            }
+        }
+        ps.executeBatch();
+        return count;
+    }
+}
+
+/** 파일을 읽는다. 틀린 줄이 하나라도 있으면 줄 번호를 모두 담은 예외. */
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        throw new IOException("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+    if (lines.isEmpty() || !lines.get(0).replace("\uFEFF", "").equals(HEADER)) {
+        throw new IOException(lines.isEmpty() ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + lines.get(0) + "]");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        try {
+            parts.add(toPart(lines.get(i)));
+        } catch (IllegalArgumentException e) {
+            errors.add((i + 1) + "줄: " + e.getMessage());
+        }
+    }
+    if (!errors.isEmpty()) {
+        throw new IOException(String.join(", ", errors));
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+--- 사용
+for (int run = 1; run <= 2; run++) {
+    // 옮기기가 실패해 파일이 in 에 남은 상황
+    int saved = loadOnce(dataSource, Paths.get("in/PART_20260302.csv"));
+    System.out.println(run + "번째 실행 " + (saved < 0 ? "이미 처리한 파일" : "저장 " + saved + "건"));
+}
+System.out.println("PART " + jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PART", Integer.class) + "건");
+System.out.println("이력 " + jdbcTemplate.queryForList("SELECT FILE_NM FROM BATCH_FILE", String.class));
+--- 파일 in/PART_20260302.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20), PART_NM VARCHAR2(100), QTY NUMBER(10))");
+jdbcTemplate.execute("CREATE TABLE BATCH_FILE (FILE_NM VARCHAR2(200) PRIMARY KEY, FILE_SIZE NUMBER(15))");
+
+### MyBatis 로 있으면 수정, 없으면 등록하는 배치 (MERGE)
+> 같은 부품을 매일 다시 받을 때 MERGE 로 저장합니다. ExecutorType.BATCH 로 열고 1,000건마다 flushStatements 를 불러 한꺼번에 보냅니다. BATCH 에서는 매퍼가 돌려주는 값이 처리 건수가 아니므로 건수는 직접 셉니다. sqlSessionFactory 는 스프링 빈입니다.
+@의존성 org.mybatis:mybatis:3.5.19
+@필요 DB
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import org.apache.ibatis.session.ExecutorType;
+import org.apache.ibatis.session.SqlSession;
+import org.apache.ibatis.session.SqlSessionFactory;
+
+static final int CHUNK = 1000;
+static final String HEADER = "부품번호,부품명,수량";
+
+public static class Part {
+    private String partNo;
+    private String partNm;
+    private int qty;
+
+    public String getPartNo() {
+        return partNo;
+    }
+
+    public String getPartNm() {
+        return partNm;
+    }
+
+    public int getQty() {
+        return qty;
+    }
+}
+
+interface PartMapper {
+    int mergePart(Part part);
+}
+
+static int mergeFile(SqlSessionFactory sqlSessionFactory, Path file) throws IOException {
+    int count = 0;
+    // 커밋 전에 예외가 나면 close() 가 되돌린다
+    try (SqlSession session = sqlSessionFactory.openSession(ExecutorType.BATCH, false);
+         BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        PartMapper mapper = session.getMapper(PartMapper.class);
+        String line = reader.readLine();
+        // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+        if (line == null || !line.replace("\uFEFF", "").equals(HEADER)) {
+            throw new IOException(line == null ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + line + "]");
+        }
+        int lineNo = 1;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            try {
+                mapper.mergePart(toPart(line));
+            } catch (IllegalArgumentException e) {
+                throw new IOException(lineNo + "줄: " + e.getMessage(), e);
+            }
+            count++;
+            if (count % CHUNK == 0) {
+                session.flushStatements();
+            }
+        }
+        session.commit();
+    }
+    return count;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+--- 사용
+for (String name : new String[]{"PART_01.csv", "PART_02.csv", "PART_03.csv"}) {
+    try {
+        System.out.println(name + " " + mergeFile(sqlSessionFactory, Paths.get("in", name)) + "건");
+    } catch (IOException e) {
+        System.out.println(name + " 되돌림 " + e.getMessage());
+    }
+}
+for (Object row : jdbcTemplate.queryForList("SELECT PART_NO, PART_NM, QTY FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/PART_01.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_02.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드 (개선),95
+BLT-300,볼트,500
+--- 파일 in/PART_03.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,1
+WHL-7,휠,4A
+--- 파일 mapper/PartMapper.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.part.PartMapper">
+    <update id="mergePart" parameterType="Part">
+        MERGE INTO PART P
+        USING DUAL
+           ON (P.PART_NO = #{partNo})
+         WHEN MATCHED THEN
+              UPDATE
+                 SET P.PART_NM = #{partNm}
+                   , P.QTY = #{qty}
+         WHEN NOT MATCHED THEN
+              INSERT
+                   ( PART_NO
+                   , PART_NM
+                   , QTY
+                   )
+              VALUES
+                   ( #{partNo}
+                   , #{partNm}
+                   , #{qty}
+                   )
+    </update>
+</mapper>
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 스프링 스케줄 서비스 모양의 배치 (파일마다 트랜잭션)
+> 정해진 시각에 도는 스프링 서비스 모양입니다. 스케줄을 켜려면 설정 클래스에 @EnableScheduling 이 있어야 합니다. 같은 클래스 안에서 부르는 메서드에는 @Transactional 이 걸리지 않으므로, 파일마다 커밋하도록 TransactionTemplate 을 씁니다. 받는 폴더는 application.yml 의 part.receive.dir 에 적습니다.
+@의존성 org.springframework:spring-jdbc:5.3.39
+@의존성 org.springframework:spring-tx:5.3.39
+@의존성 org.springframework:spring-context:5.3.39
+@필요 DB
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+static final String HEADER = "부품번호,부품명,수량";
+
+@Service
+static class PartReceiveService {
+    private static final int CHUNK = 1000;
+    private static final String INSERT_PART = "INSERT INTO PART"
+            + " ( PART_NO"
+            + " , PART_NM"
+            + " , QTY"
+            + " ) VALUES (?, ?, ?)";
+
+    private final JdbcTemplate jdbcTemplate;
+    private final TransactionTemplate transaction;
+    private final Path in;
+
+    PartReceiveService(JdbcTemplate jdbcTemplate, TransactionTemplate transaction, @Value("${part.receive.dir}") Path in) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.transaction = transaction;
+        this.in = in;
+    }
+
+    @Scheduled(cron = "0 0 6 * * *", zone = "Asia/Seoul")
+    public void run() throws IOException {
+        for (Path file : findFiles(in, "PART_*.csv")) {
+            String dir = "done";
+            try {
+                List<Part> parts = read(file);
+                transaction.executeWithoutResult(status -> insertParts(parts));
+                System.out.println(file.getFileName() + " 저장 " + parts.size() + "건");
+            } catch (IOException | RuntimeException e) {
+                System.out.println(file.getFileName() + " 되돌림 " + e.getMessage());
+                dir = "error";
+            }
+            moveTo(file, Paths.get(dir));
+        }
+    }
+
+    private void insertParts(List<Part> parts) {
+        jdbcTemplate.batchUpdate(INSERT_PART, parts, CHUNK, (ps, part) -> {
+            ps.setString(1, part.partNo);
+            ps.setString(2, part.partNm);
+            ps.setInt(3, part.qty);
+        });
+    }
+}
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+}
+
+/** 파일을 읽는다. 틀린 줄이 하나라도 있으면 줄 번호를 모두 담은 예외. */
+static List<Part> read(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        throw new IOException("UTF-8 로 읽을 수 없습니다. 파일의 문자셋을 확인하세요", e);
+    }
+    // 엑셀이 저장한 UTF-8 파일은 앞에 BOM 이 붙는다
+    if (lines.isEmpty() || !lines.get(0).replace("\uFEFF", "").equals(HEADER)) {
+        throw new IOException(lines.isEmpty() ? "빈 파일입니다" : "1줄: 헤더가 다릅니다 [" + lines.get(0) + "]");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        try {
+            parts.add(toPart(lines.get(i)));
+        } catch (IllegalArgumentException e) {
+            errors.add((i + 1) + "줄: " + e.getMessage());
+        }
+    }
+    if (!errors.isEmpty()) {
+        throw new IOException(String.join(", ", errors));
+    }
+    return parts;
+}
+
+/** 한 줄을 검사해 Part 로 바꾼다. 틀리면 이유를 담은 예외. */
+static Part toPart(String line) {
+    String[] f = line.split(",", -1);
+    if (f.length != 3) {
+        throw new IllegalArgumentException("칼럼이 3개가 아닙니다 [" + line + "]");
+    }
+    if (f[0].trim().isEmpty()) {
+        throw new IllegalArgumentException("부품번호가 없습니다 [" + line + "]");
+    }
+    if (!f[2].trim().matches("\\d{1,9}")) {
+        throw new IllegalArgumentException("수량이 숫자가 아닙니다 [" + line + "]");
+    }
+    Part part = new Part();
+    part.partNo = f[0].trim();
+    part.partNm = f[1].trim();
+    part.qty = Integer.parseInt(f[2].trim());
+    return part;
+}
+
+static List<Path> findFiles(Path dir, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    return files;
+}
+
+/** 옮길 폴더에 같은 이름이 있으면 뒤에 .2, .3 을 붙인다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName());
+    for (int seq = 2; Files.exists(target); seq++) {
+        target = dir.resolve(file.getFileName() + "." + seq);
+    }
+    Files.move(file, target);
+}
+--- 사용
+TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+new PartReceiveService(jdbcTemplate, transaction, Paths.get("in")).run();
+System.out.println("PART " + jdbcTemplate.queryForList("SELECT PART_NO FROM PART ORDER BY PART_NO", String.class));
+--- 파일 in/PART_01.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,필터,30
+--- 파일 in/PART_02.csv
+부품번호,부품명,수량
+BLT-300,볼트,500
+BRK-1001,이미 있는 부품,10
+--- 파일 in/PART_03.csv
+부품번호,부품명,수량
+WHL-7,휠,4
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");

@@ -1,0 +1,1088 @@
+## 한글 인코딩
+
+### MS949 파일을 UTF-8 파일로 바꾸기
+> 옛 시스템이 준 MS949(CP949) 파일을 UTF-8 로 다시 씁니다. Files.newBufferedReader 는 MS949 가 아닌 바이트를 만나면 예외를 내므로 깨진 채로 저장되지 않습니다. 조각으로 옮겨 큰 파일도 되고 줄바꿈은 원본 그대로입니다.
+--- 메서드
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static void convert(Path src, Charset from, Path dst, Charset to) throws IOException {
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (Reader reader = Files.newBufferedReader(src, from);
+             Writer writer = Files.newBufferedWriter(tmp, to)) {
+            char[] buffer = new char[8192];
+            int n;
+            while ((n = reader.read(buffer)) != -1) {
+                writer.write(buffer, 0, n);
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+--- 사용
+convert(Paths.get("in/parts.csv"), MS949, Paths.get("out/parts.csv"), StandardCharsets.UTF_8);
+System.out.println("MS949 " + Files.size(Paths.get("in/parts.csv")) + " byte -> UTF-8 " + Files.size(Paths.get("out/parts.csv")) + " byte");
+try {
+    convert(Paths.get("in/utf8.csv"), MS949, Paths.get("out/utf8.csv"), StandardCharsets.UTF_8);
+} catch (CharacterCodingException e) {
+    System.out.println("MS949 파일이 아님 · 결과 파일 있음 " + Files.exists(Paths.get("out/utf8.csv")));
+}
+--- 파일 in/parts.csv MS949 CRLF
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,35
+--- 파일 in/utf8.csv UTF-8
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+
+### UTF-8 파일을 MS949 파일로 바꾸기
+> MS949 만 받는 곳에 보낼 때 씁니다. UTF-8 에는 있고 MS949 에는 없는 문자(이모지, NBSP, 「–」 등)가 있으면 예외로 멈추고 파일을 남기지 않습니다. getBytes("MS949") 는 이런 문자를 말없이 ? 로 바꾸므로 쓰지 않습니다. 맨 앞 BOM 은 뺍니다.
+--- 메서드
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static void toMs949(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (Reader reader = Files.newBufferedReader(src, StandardCharsets.UTF_8);
+             Writer writer = Files.newBufferedWriter(tmp, MS949)) {
+            int first = reader.read();
+            if (first != -1 && first != '\uFEFF') {
+                writer.write(first);
+            }
+            char[] buffer = new char[8192];
+            int n;
+            while ((n = reader.read(buffer)) != -1) {
+                writer.write(buffer, 0, n);
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+--- 사용
+toMs949(Paths.get("in/parts.csv"), Paths.get("out/parts.csv"));
+System.out.print(new String(Files.readAllBytes(Paths.get("out/parts.csv")), MS949));
+try {
+    toMs949(Paths.get("in/memo.csv"), Paths.get("out/memo.csv"));
+} catch (CharacterCodingException e) {
+    System.out.println("MS949 로 못 쓰는 문자가 있음 · 결과 파일 있음 " + Files.exists(Paths.get("out/memo.csv")));
+}
+--- 파일 in/parts.csv UTF-8-BOM
+부품번호,부품명
+BRK-1001,브레이크 패드
+FLT-20,오일 필터(똠방)
+--- 파일 in/memo.csv
+BRK-1001,규격 10–20mm
+
+### MS949 로 못 쓰는 문자가 있는 줄 찾기
+> 변환이 실패했을 때 어느 줄의 어떤 문자인지 보낸 곳에 알려 줄 수 있습니다. 눈에 안 보이는 NBSP(U+00A0)나 이모지도 코드 값으로 나옵니다. 문자셋을 EUC-KR 로 주면 EUC-KR 규격에서 못 쓰는 한글(똠 · 펲)까지 찾습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<String> findUnmappable(Path file, Charset target) throws IOException {
+    List<String> found = new ArrayList<>();
+    CharsetEncoder encoder = target.newEncoder();
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        int lineNo = 0;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            // 이모지는 char 두 개이므로 코드 포인트로 돈다
+            for (int i = 0; i < line.length(); i = line.offsetByCodePoints(i, 1)) {
+                int codePoint = line.codePointAt(i);
+                String c = new String(Character.toChars(codePoint));
+                if (!encoder.canEncode(c)) {
+                    found.add(String.format("%d줄 %d번째 문자 [%s] U+%04X", lineNo, line.codePointCount(0, i) + 1, c, codePoint));
+                }
+            }
+        }
+    }
+    return found;
+}
+--- 사용
+for (String f : findUnmappable(Paths.get("in/memo.csv"), Charset.forName("MS949"))) {
+    System.out.println("MS949 " + f);
+}
+for (String f : findUnmappable(Paths.get("in/euckr.csv"), Charset.forName("EUC-KR"))) {
+    System.out.println("EUC-KR " + f);
+}
+--- 파일 in/memo.csv
+BRK-1001,브레이크 패드
+FLT-20,규격 10–20mm
+WPR-7,당일 출고 😀 부탁
+--- 파일 in/euckr.csv
+SPK-3,똠방 플러그
+--- 준비
+Files.write(Paths.get("in/memo.csv"), "SPK-3,점화\u00A0플러그\n".getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
+
+### 못 쓰는 문자를 대체 문자로 바꾸고 목록 남기기
+> 문자 몇 개 때문에 전체 전송을 멈출 수 없을 때 씁니다. 뜻이 같은 문자로 바꿀 것은 표에 두고, 표에 없는 문자만 ? 로 바꿉니다. 바꾼 줄은 원래 문자와 함께 모두 파일로 남깁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+static final Charset MS949 = Charset.forName("MS949");
+static final Map<String, String> REPLACE = new HashMap<>();
+static {
+    REPLACE.put("\u00A0", " ");  // NBSP
+    REPLACE.put("\u200B", "");   // 폭 없는 공백
+    REPLACE.put("\u2013", "-");  // en dash
+    REPLACE.put("\u2022", "·");  // 글머리표
+}
+
+/** 바꾼 목록을 돌려준다. */
+static List<String> convert(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    List<String> changes = new ArrayList<>();
+    CharsetEncoder encoder = MS949.newEncoder();
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (BufferedReader reader = Files.newBufferedReader(src, StandardCharsets.UTF_8);
+             BufferedWriter writer = Files.newBufferedWriter(tmp, MS949)) {
+            String line;
+            int lineNo = 0;
+            while ((line = reader.readLine()) != null) {
+                lineNo++;
+                StringBuilder out = new StringBuilder();
+                for (int i = 0; i < line.length(); i = line.offsetByCodePoints(i, 1)) {
+                    String c = new String(Character.toChars(line.codePointAt(i)));
+                    if (encoder.canEncode(c)) {
+                        out.append(c);
+                    } else {
+                        String to = REPLACE.getOrDefault(c, "?");
+                        out.append(to);
+                        changes.add(String.format("%d줄 U+%04X -> [%s]", lineNo, c.codePointAt(0), to));
+                    }
+                }
+                writer.write(out + "\r\n");
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return changes;
+}
+--- 사용
+List<String> changes = convert(Paths.get("in/memo.csv"), Paths.get("out/memo.csv"));
+Files.write(Paths.get("out/memo_changes.txt"), changes, StandardCharsets.UTF_8);
+System.out.println("바꾼 문자 " + changes.size() + "개 " + changes);
+System.out.print(new String(Files.readAllBytes(Paths.get("out/memo.csv")), MS949));
+--- 파일 in/memo.csv
+BRK-1001,브레이크 패드
+FLT-20,규격 10–20mm
+WPR-7,당일 출고 😀 부탁
+
+### UTF-8 파일인지 MS949 파일인지 알아내기
+> 엄격한 UTF-8 디코더로 읽어 보고 틀린 바이트가 나오면 MS949 로 봅니다. 한글이 있는 MS949 파일이 우연히 UTF-8 규칙에 맞는 일은 드물지만, 한글이 몇 자뿐이면 그럴 수 있습니다. 영문 · 숫자만 있으면 둘 다 같으므로 UTF-8 로 답합니다. 조각으로 읽어 큰 파일도 됩니다.
+--- 메서드
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static Charset detect(Path file) throws IOException {
+    for (Charset charset : new Charset[]{StandardCharsets.UTF_8, MS949}) {
+        if (readable(file, charset)) {
+            return charset;
+        }
+    }
+    throw new IOException("UTF-8 도 MS949 도 아닙니다: " + file.getFileName());
+}
+
+static boolean readable(Path file, Charset charset) throws IOException {
+    char[] buffer = new char[8192];
+    // Files.newBufferedReader 는 틀린 바이트에서 CharacterCodingException 을 낸다
+    try (Reader reader = Files.newBufferedReader(file, charset)) {
+        while (reader.read(buffer) != -1) {
+            // 끝까지 읽히는지만 본다
+        }
+        return true;
+    } catch (CharacterCodingException e) {
+        return false;
+    }
+}
+--- 사용
+for (String name : new String[]{"utf8.csv", "ms949.csv", "ascii.csv", "broken.csv"}) {
+    try {
+        System.out.println(name + " " + detect(Paths.get("in", name)).name());
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+}
+--- 파일 in/utf8.csv
+BRK-1001,브레이크 패드
+--- 파일 in/ms949.csv MS949
+BRK-1001,브레이크 패드
+--- 파일 in/ascii.csv
+BRK-1001,PAD
+--- 준비
+Files.write(Paths.get("in/broken.csv"), new byte[]{'A', (byte) 0xB0, (byte) 0xFF, '\n'});
+
+### 폴더 안 파일을 모두 UTF-8 로 바꾸기
+> 하위 폴더까지 돌며 MS949 인 파일만 바꾸고, 이미 UTF-8 이면 그대로 둡니다. 원본은 건드리지 않고 다른 폴더에 같은 구조로 만듭니다. 둘 다 아닌 파일은 깨뜨리지 않고 실패로 보고합니다. 텍스트 확장자만 고릅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static void convertAll(Path src, Path dst) throws IOException {
+    List<Path> files;
+    try (Stream<Path> walk = Files.walk(src)) {
+        files = walk.filter(p -> Files.isRegularFile(p) && p.toString().matches("(?i).*\\.(csv|txt|java|sql|properties)")).sorted().collect(Collectors.toList());
+    }
+    for (Path file : files) {
+        Path relative = src.relativize(file);
+        Path target = dst.resolve(relative.toString());
+        Files.createDirectories(target.getParent());
+        byte[] bytes = Files.readAllBytes(file);
+        if (decode(bytes, StandardCharsets.UTF_8) != null) {
+            Files.copy(file, target, StandardCopyOption.REPLACE_EXISTING);
+            System.out.println("그대로 " + relative);
+            continue;
+        }
+        String text = decode(bytes, MS949);
+        if (text == null) {
+            System.out.println("실패   " + relative + " (UTF-8 도 MS949 도 아님)");
+            continue;
+        }
+        Files.write(target, text.getBytes(StandardCharsets.UTF_8));
+        System.out.println("바꿈   " + relative);
+    }
+}
+
+/** charset 으로 읽히지 않으면 null. */
+static String decode(byte[] bytes, Charset charset) {
+    try {
+        return charset.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+    } catch (CharacterCodingException e) {
+        return null;
+    }
+}
+--- 사용
+convertAll(Paths.get("in"), Paths.get("out"));
+--- 파일 in/ddl/part.sql MS949 CRLF
+COMMENT ON TABLE PART IS '부품';
+--- 파일 in/orders.csv
+ORD-1,브레이크 패드
+--- 파일 in/parts.csv MS949
+BRK-1001,브레이크 패드
+--- 준비
+Files.write(Paths.get("in/broken.txt"), new byte[]{'A', (byte) 0xB0, (byte) 0xFF, '\n'});
+
+### UTF-8 BOM 떼기
+> 엑셀 · 메모장이 붙인 BOM(EF BB BF)이 남으면 첫 칼럼 이름이 "부품번호" 와 똑같아 보여도 equals 가 false 입니다. BOM 이 있을 때만 떼고 나머지 바이트는 그대로 옮깁니다. 여러 파일을 이어 붙여 중간에 낀 BOM 은 떼지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.io.PushbackInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+/** BOM 이 있었으면 true. */
+static boolean removeBom(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    boolean removed;
+    try {
+        try (PushbackInputStream in = new PushbackInputStream(Files.newInputStream(src), 3)) {
+            byte[] head = new byte[3];
+            int length = 0;
+            int n;
+            while (length < 3 && (n = in.read(head, length, 3 - length)) != -1) {
+                length += n;
+            }
+            boolean bom = length == 3 && head[0] == (byte) 0xEF && head[1] == (byte) 0xBB && head[2] == (byte) 0xBF;
+            if (!bom) {
+                in.unread(head, 0, length);
+            }
+            Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+            removed = bom;
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return removed;
+}
+--- 사용
+String before = Files.readAllLines(Paths.get("in/parts.csv"), StandardCharsets.UTF_8).get(0).split(",")[0];
+System.out.println("떼기 전 첫 칼럼 같음 " + before.equals("부품번호"));
+System.out.println("parts.csv BOM 있었음 " + removeBom(Paths.get("in/parts.csv"), Paths.get("out/parts.csv")));
+String after = Files.readAllLines(Paths.get("out/parts.csv"), StandardCharsets.UTF_8).get(0).split(",")[0];
+System.out.println("뗀 뒤 첫 칼럼 같음 " + after.equals("부품번호"));
+System.out.println("no_bom.csv BOM 있었음 " + removeBom(Paths.get("in/no_bom.csv"), Paths.get("out/no_bom.csv")));
+System.out.println("empty.csv BOM 있었음 " + removeBom(Paths.get("in/empty.csv"), Paths.get("out/empty.csv")));
+--- 파일 in/parts.csv UTF-8-BOM
+부품번호,부품명
+BRK-1001,브레이크 패드
+--- 파일 in/no_bom.csv
+부품번호,부품명
+FLT-20,오일 필터
+--- 파일 in/empty.csv
+
+### UTF-8 BOM 붙이기 (엑셀에서 바로 여는 CSV)
+> BOM 없는 UTF-8 CSV 를 엑셀에서 두 번 눌러 열면 한글이 깨집니다. 맨 앞에 BOM 3바이트를 붙이면 됩니다. 이미 있으면 또 붙이지 않습니다. 배치끼리 주고받는 파일에는 붙이지 않습니다.
+--- 메서드
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static final byte[] BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+
+static void addBom(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (InputStream in = new BufferedInputStream(Files.newInputStream(src));
+             OutputStream out = Files.newOutputStream(tmp)) {
+            in.mark(3);
+            boolean has = in.read() == 0xEF && in.read() == 0xBB && in.read() == 0xBF;
+            in.reset();
+            if (!has) {
+                out.write(BOM);
+            }
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                out.write(buffer, 0, n);
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+--- 사용
+addBom(Paths.get("in/parts.csv"), Paths.get("out/parts.csv"));
+addBom(Paths.get("out/parts.csv"), Paths.get("out/parts2.csv"));
+System.out.println("원본 " + Files.size(Paths.get("in/parts.csv")) + " byte");
+System.out.println("BOM 붙임 " + Files.size(Paths.get("out/parts.csv")) + " byte");
+System.out.println("한 번 더 " + Files.size(Paths.get("out/parts2.csv")) + " byte");
+--- 파일 in/parts.csv
+부품번호,부품명
+BRK-1001,브레이크 패드
+
+### 깨진 바이트가 있는 줄 찾기
+> 파일 전체가 예외로 멈출 때 어느 줄의 몇 번째 바이트가 문제인지 찾습니다. 줄을 바이트로 나눈 뒤 줄마다 엄격한 디코더로 읽습니다. 고정 길이로 자르다가 한글 가운데가 끊긴 줄이 가장 흔합니다.
+--- 메서드
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.CoderResult;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static int findBroken(Path file, Charset charset) throws IOException {
+    int broken = 0;
+    int lineNo = 1;
+    ByteArrayOutputStream line = new ByteArrayOutputStream();
+    try (InputStream in = new BufferedInputStream(Files.newInputStream(file))) {
+        int b;
+        do {
+            b = in.read();
+            if (b != '\n' && b != -1) {
+                line.write(b);
+                continue;
+            }
+            ByteBuffer bytes = ByteBuffer.wrap(line.toByteArray());
+            CoderResult result = charset.newDecoder().decode(bytes, CharBuffer.allocate(line.size() + 1), true);
+            if (result.isError()) {
+                broken++;
+                // 디코더는 틀린 바이트 앞에서 멈춘다
+                System.out.println(String.format("%d줄 %d번째 바이트 0x%02X: %s", lineNo, bytes.position() + 1,
+                        line.toByteArray()[bytes.position()], new String(line.toByteArray(), charset)));
+            }
+            line.reset();
+            lineNo++;
+        } while (b != -1);
+    }
+    return broken;
+}
+--- 사용
+System.out.println("깨진 줄 " + findBroken(Paths.get("in/parts.txt"), Charset.forName("MS949")) + "개");
+System.out.println("정상 파일 " + findBroken(Paths.get("in/ok.txt"), StandardCharsets.UTF_8) + "개");
+--- 파일 in/ok.txt
+BRK-1001 브레이크 패드
+--- 준비
+ByteArrayOutputStream out = new ByteArrayOutputStream();
+out.write("BRK-1001 브레이크 패드\n".getBytes("MS949"));
+// 부품명 9바이트로 잘려 「드」 의 앞 바이트만 남은 줄
+out.write("BRK-1002 앞패드".getBytes("MS949"), 0, 14);
+out.write("\nFLT-20 오일 필터\n".getBytes("MS949"));
+Files.write(Paths.get("in/parts.txt"), out.toByteArray());
+
+### 인코딩이 섞인 파일을 줄마다 읽기
+> 여러 시스템의 로그나 파일을 그냥 이어 붙이면 줄마다 인코딩이 다릅니다. 줄을 바이트로 읽어 UTF-8 로 안 읽히는 줄만 MS949 로 읽고, 결과는 모두 UTF-8 로 씁니다. 한 줄 안에서 섞인 것은 고칠 수 없어 줄 번호와 함께 멈춥니다.
+--- 메서드
+import java.io.BufferedInputStream;
+import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+/** MS949 로 읽은 줄 수를 돌려준다. */
+static int unify(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    int ms949Lines = 0;
+    int lineNo = 0;
+    try {
+        try (InputStream in = new BufferedInputStream(Files.newInputStream(src));
+             BufferedWriter writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            byte[] line;
+            while ((line = readLine(in)) != null) {
+                lineNo++;
+                String text = decode(line, StandardCharsets.UTF_8);
+                if (text == null) {
+                    text = decode(line, MS949);
+                    ms949Lines++;
+                }
+                if (text == null) {
+                    throw new IOException(lineNo + "줄은 UTF-8 도 MS949 도 아닙니다.");
+                }
+                writer.write(text);
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return ms949Lines;
+}
+
+/** 줄바꿈까지 든 한 줄. 끝이면 null. */
+static byte[] readLine(InputStream in) throws IOException {
+    ByteArrayOutputStream line = new ByteArrayOutputStream();
+    int b;
+    while ((b = in.read()) != -1) {
+        line.write(b);
+        if (b == '\n') {
+            break;
+        }
+    }
+    return line.size() == 0 ? null : line.toByteArray();
+}
+
+static String decode(byte[] bytes, Charset charset) {
+    try {
+        return charset.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+    } catch (CharacterCodingException e) {
+        return null;
+    }
+}
+--- 사용
+System.out.println("MS949 줄 " + unify(Paths.get("in/app.log"), Paths.get("out/app.log")) + "개");
+System.out.print(new String(Files.readAllBytes(Paths.get("out/app.log")), StandardCharsets.UTF_8));
+--- 준비
+ByteArrayOutputStream out = new ByteArrayOutputStream();
+out.write("01:00 INFO 주문 접수\n".getBytes(StandardCharsets.UTF_8));
+out.write("01:01 ERROR 부품번호 없음\n".getBytes("MS949"));
+out.write("01:02 INFO 출고 완료\n".getBytes(StandardCharsets.UTF_8));
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/app.log"), out.toByteArray());
+
+### 이미 깨져서 저장된 글자 찾기 (占쏙옙 · �)
+> 보내는 쪽에서 문자셋을 잘못 읽고 다시 저장한 파일입니다. � (U+FFFD)로 바뀐 글자는 원래 값이 사라져 되살릴 수 없으므로 줄을 찾아 다시 받아야 합니다. 占쏙옙 은 � 를 UTF-8 로 쓴 것을 MS949 로 다시 읽은 흔적입니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<String> findLost(Path file) throws IOException {
+    List<String> found = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        int lineNo = 0;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.indexOf('\uFFFD') >= 0 || line.contains("占") || line.contains("쏙옙")) {
+                found.add(lineNo + "줄 " + line);
+            }
+        }
+    }
+    return found;
+}
+--- 사용
+List<String> lost = findLost(Paths.get("in/parts.csv"));
+for (String line : lost) {
+    System.out.println(line);
+}
+System.out.println(lost.isEmpty() ? "정상" : "다시 받아야 할 줄 " + lost.size() + "개");
+--- 파일 in/parts.csv
+BRK-1001,브레이크 패드
+FLT-20,占쏙옙占쏙옙 占쏙옙占쏙옙
+SPK-3,점화 플러그
+--- 준비
+String broken = new String("WPR-7,와이퍼\n".getBytes("MS949"), StandardCharsets.UTF_8);
+Files.write(Paths.get("in/parts.csv"), broken.getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
+
+### ISO-8859-1 로 잘못 읽어 저장한 파일 되살리기 (ºÎÇ°)
+> 「부품」 이 「ºÎÇ°」 처럼 보이면 MS949 바이트를 ISO-8859-1 로 읽어 저장한 것입니다. 이 경우는 바이트가 그대로 남아 있어 되살릴 수 있습니다. 이미 정상인 한글이 섞인 줄은 건드리지 않습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+/** 되살린 줄 수를 돌려준다. */
+static int restore(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    int restored = 0;
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (BufferedReader reader = Files.newBufferedReader(src, StandardCharsets.UTF_8);
+             BufferedWriter writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String fixed = restore(line);
+                if (!fixed.equals(line)) {
+                    restored++;
+                }
+                writer.write(fixed + "\n");
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return restored;
+}
+
+static String restore(String line) {
+    if (!StandardCharsets.ISO_8859_1.newEncoder().canEncode(line)) {
+        return line; // 정상 한글이 있는 줄
+    }
+    try {
+        return MS949.newDecoder().decode(ByteBuffer.wrap(line.getBytes(StandardCharsets.ISO_8859_1))).toString();
+    } catch (CharacterCodingException e) {
+        return line; // MS949 바이트가 아니면 원래 줄
+    }
+}
+--- 사용
+System.out.println("되살린 줄 " + restore(Paths.get("in/parts.csv"), Paths.get("out/parts.csv")) + "개");
+System.out.print(new String(Files.readAllBytes(Paths.get("out/parts.csv")), StandardCharsets.UTF_8));
+--- 파일 in/parts.csv
+BRK-1001,브레이크 패드
+FLT-20,OIL FILTER
+--- 준비
+String wrong = new String("WPR-7,와이퍼\n부품번호,부품명\n".getBytes("MS949"), StandardCharsets.ISO_8859_1);
+Files.write(Paths.get("in/parts.csv"), wrong.getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
+
+### 줄바꿈 바꾸기 (CRLF · LF)
+> 리눅스 셸 스크립트에 CRLF 가 있으면 실행이 안 되고, 윈도우 옛 프로그램은 LF 만 있으면 한 줄로 보입니다. 바이트만 보므로 UTF-8 · MS949 를 몰라도 됩니다(UTF-16 은 안 됨). 이미 CRLF 인 줄에 CR 이 두 번 붙지 않습니다.
+--- 메서드
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static void convertNewLine(Path src, Path dst, boolean crlf) throws IOException {
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (InputStream in = new BufferedInputStream(Files.newInputStream(src));
+             OutputStream out = new BufferedOutputStream(Files.newOutputStream(tmp))) {
+            int b = in.read();
+            while (b != -1) {
+                int next = in.read();
+                if (b == '\r' && next == '\n') {
+                    b = next; // CRLF 의 CR 은 버리고 LF 로 본다
+                    continue;
+                }
+                if (b == '\n' && crlf) {
+                    out.write('\r');
+                }
+                out.write(b);
+                b = next;
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+
+static String count(Path file) throws IOException {
+    int crlf = 0;
+    int lf = 0;
+    int before = -1;
+    for (byte b : Files.readAllBytes(file)) {
+        if (b == '\n') {
+            if (before == '\r') {
+                crlf++;
+            } else {
+                lf++;
+            }
+        }
+        before = b;
+    }
+    return "CRLF " + crlf + " · LF " + lf;
+}
+--- 사용
+Path mixed = Paths.get("in/start.sh");
+convertNewLine(mixed, Paths.get("out/start_lf.sh"), false);
+convertNewLine(mixed, Paths.get("out/start_crlf.txt"), true);
+System.out.println("원본 " + count(mixed));
+System.out.println("LF 로 " + count(Paths.get("out/start_lf.sh")));
+System.out.println("CRLF 로 " + count(Paths.get("out/start_crlf.txt")));
+--- 준비
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/start.sh"), "#!/bin/bash\r\n# 배치 시작\r\necho start\nexit 0\n".getBytes(StandardCharsets.UTF_8));
+
+### 줄바꿈이 섞인 줄 찾기
+> 값 안에 줄바꿈이 들어간 CSV 나 여러 사람이 고친 파일은 CRLF 와 LF 가 섞입니다. CRLF 파일인데 LF 만으로 끝난 줄은 값 중간에서 끊긴 줄일 때가 많습니다. 그런 줄의 번호를 찾습니다.
+--- 메서드
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+/** CR 없이 LF 로만 끝난 줄 번호. */
+static List<Integer> findLfOnly(Path file) throws IOException {
+    List<Integer> out = new ArrayList<>();
+    try (InputStream in = new BufferedInputStream(Files.newInputStream(file))) {
+        int before = -1;
+        int lineNo = 1;
+        int b;
+        while ((b = in.read()) != -1) {
+            if (b == '\n') {
+                if (before != '\r') {
+                    out.add(lineNo);
+                }
+                lineNo++;
+            }
+            before = b;
+        }
+    }
+    return out;
+}
+--- 사용
+System.out.println("LF 만 있는 줄 " + findLfOnly(Paths.get("in/memo.csv")));
+System.out.println("정상 파일 " + findLfOnly(Paths.get("in/parts.csv")));
+--- 파일 in/parts.csv MS949 CRLF
+BRK-1001,브레이크 패드
+FLT-20,오일 필터
+--- 준비
+Files.write(Paths.get("in/memo.csv"), "ORD-1,빠른 배송\r\nORD-2,문 앞에\n놓아 주세요\r\nORD-3,\r\n".getBytes("MS949"));
+
+### UTF-16 파일 읽어 UTF-8 로 쓰기 (엑셀 유니코드 텍스트)
+> 엑셀의 「유니코드 텍스트」 와 SQL Server 내보내기는 UTF-16 입니다. 문자셋을 UTF-16 으로 주면 맨 앞 BOM 을 보고 LE · BE 를 저절로 맞추고 BOM 은 뺍니다. UTF_16LE 로 주면 BOM 이 첫 글자로 남습니다. 칼럼 구분자는 탭 그대로 둡니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+/** 줄 수를 돌려준다. */
+static int utf16ToUtf8(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    int count = 0;
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (BufferedReader reader = Files.newBufferedReader(src, StandardCharsets.UTF_16);
+             BufferedWriter writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                writer.write(line + "\n");
+                count++;
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return count;
+}
+--- 사용
+System.out.println(utf16ToUtf8(Paths.get("in/parts_unicode.txt"), Paths.get("out/parts.txt")) + "줄");
+System.out.print(new String(Files.readAllBytes(Paths.get("out/parts.txt")), StandardCharsets.UTF_8));
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("in/parts_unicode.txt"), StandardCharsets.UTF_16LE)) {
+    System.out.println("UTF_16LE 로 읽으면 첫 글자가 BOM " + (reader.read() == '\uFEFF'));
+}
+--- 준비
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/parts_unicode.txt"), "\uFEFF부품번호\t부품명\r\nBRK-1001\t브레이크 패드\r\n".getBytes(StandardCharsets.UTF_16LE));
+
+### BOM 없는 UTF-16 파일의 엔디언 알아내기
+> UTF-16 은 BOM 이 없으면 바이트 순서를 알 수 없고, 자바는 BE 로 읽어 전부 깨집니다. 영문 · 숫자 · 쉼표는 한쪽 바이트가 0 이므로, 0 이 홀수 자리에 많으면 LE, 짝수 자리에 많으면 BE 입니다. 0 이 없으면 UTF-16 이 아니거나 한글만 있는 파일이라 알 수 없습니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** 알 수 없으면 null. BOM 이 있으면 UTF_16(읽을 때 BOM 을 뺀다). */
+static Charset detectUtf16(Path file) throws IOException {
+    byte[] head = new byte[4096];
+    int length = 0;
+    try (InputStream in = Files.newInputStream(file)) {
+        int n;
+        while (length < head.length && (n = in.read(head, length, head.length - length)) != -1) {
+            length += n;
+        }
+    }
+    if (length >= 2 && ((head[0] == (byte) 0xFF && head[1] == (byte) 0xFE) || (head[0] == (byte) 0xFE && head[1] == (byte) 0xFF))) {
+        return StandardCharsets.UTF_16;
+    }
+    int evenZeros = 0;
+    int oddZeros = 0;
+    for (int i = 0; i < length; i++) {
+        if (head[i] == 0) {
+            if (i % 2 == 0) {
+                evenZeros++;
+            } else {
+                oddZeros++;
+            }
+        }
+    }
+    if (evenZeros == oddZeros) {
+        return null;
+    }
+    return oddZeros > evenZeros ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE;
+}
+--- 사용
+for (String name : new String[]{"le.txt", "be.txt", "bom.txt", "utf8.txt"}) {
+    Path file = Paths.get("in", name);
+    Charset charset = detectUtf16(file);
+    System.out.println(name + " " + (charset == null ? "알 수 없음" : charset.name() + " " + new String(Files.readAllBytes(file), charset).trim()));
+}
+--- 파일 in/utf8.txt
+BRK-1001,브레이크 패드
+--- 준비
+String text = "BRK-1001,브레이크 패드\r\n";
+Files.write(Paths.get("in/le.txt"), text.getBytes(StandardCharsets.UTF_16LE));
+Files.write(Paths.get("in/be.txt"), text.getBytes(StandardCharsets.UTF_16BE));
+Files.write(Paths.get("in/bom.txt"), ("\uFEFF" + text).getBytes(StandardCharsets.UTF_16LE));
+
+### UTF-16 LE 파일로 쓰기 (BOM 포함)
+> 받는 쪽 규격이 「유니코드 텍스트」 일 때 씁니다. 자바의 UTF_16 으로 쓰면 BE 로 나가므로, UTF_16LE 로 쓰고 BOM 문자를 맨 앞에 직접 넣습니다. 엑셀이 칼럼을 나누도록 구분자는 탭으로 합니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.List;
+
+static void writeUnicodeText(Path file, List<String[]> rows) throws IOException {
+    Files.createDirectories(file.getParent());
+    Path tmp = Paths.get(file + ".tmp");
+    try {
+        try (BufferedWriter writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_16LE)) {
+            writer.write('\uFEFF');
+            for (String[] row : rows) {
+                writer.write(String.join("\t", row) + "\r\n");
+            }
+        }
+        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+--- 사용
+writeUnicodeText(Paths.get("out/parts.txt"), Arrays.asList(
+        new String[]{"부품번호", "부품명"},
+        new String[]{"BRK-1001", "브레이크 패드"}));
+byte[] bytes = Files.readAllBytes(Paths.get("out/parts.txt"));
+System.out.println(String.format("맨 앞 %02X %02X · %d byte", bytes[0], bytes[1], bytes.length));
+System.out.print(new String(bytes, StandardCharsets.UTF_16));
+
+### 전각 문자가 섞인 파일을 반각으로 맞추기
+> 화면에서 한글 상태로 입력한 「ＢＲＫ－１００１」 은 "BRK-1001" 과 달라 조회가 안 됩니다. 전각 영문 · 숫자 · 기호(FF01~FF5E)와 전각 공백(U+3000)만 반각으로 바꾸고 한글과 ㈜ 는 그대로 둡니다. 바뀐 줄을 보고합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static String toHalf(String text) {
+    StringBuilder out = new StringBuilder(text.length());
+    for (char c : text.toCharArray()) {
+        if (c >= '\uFF01' && c <= '\uFF5E') {
+            out.append((char) (c - 0xFEE0));
+        } else {
+            out.append(c == '\u3000' ? ' ' : c);
+        }
+    }
+    return out.toString();
+}
+
+static int convert(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    int changed = 0;
+    int lineNo = 0;
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (BufferedReader reader = Files.newBufferedReader(src, StandardCharsets.UTF_8);
+             BufferedWriter writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lineNo++;
+                String half = toHalf(line);
+                if (!half.equals(line)) {
+                    changed++;
+                    System.out.println(lineNo + "줄 " + line + " -> " + half);
+                }
+                writer.write(half + "\n");
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return changed;
+}
+--- 사용
+System.out.println("바꾼 줄 " + convert(Paths.get("in/parts.csv"), Paths.get("out/parts.csv")) + "개");
+--- 파일 in/parts.csv
+BRK-1001,브레이크 패드,㈜당사
+ＢＲＫ－１００２,브레이크　패드,㈜당사
+FLT-20,오일 필터（대）,㈜당사
+
+### 자모가 분리된 한글 파일 합치기 (맥에서 온 파일)
+> 맥에서 만든 파일 이름이나 텍스트는 「한」 이 「ㅎㅏㄴ」 처럼 자모로 나뉜 형태(NFD)일 수 있습니다. 보기에는 같지만 equals 가 false 이고 MS949 로 쓸 수 없습니다. NFC 로 합치면 됩니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.text.Normalizer;
+
+/** 합친 줄 수를 돌려준다. */
+static int toNfc(Path src, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    int changed = 0;
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (BufferedReader reader = Files.newBufferedReader(src, StandardCharsets.UTF_8);
+             BufferedWriter writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (!Normalizer.isNormalized(line, Normalizer.Form.NFC)) {
+                    line = Normalizer.normalize(line, Normalizer.Form.NFC);
+                    changed++;
+                }
+                writer.write(line + "\n");
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return changed;
+}
+--- 사용
+String before = Files.readAllLines(Paths.get("in/parts.csv"), StandardCharsets.UTF_8).get(0);
+System.out.println("합치기 전 " + before.length() + "자 · 같음 " + before.equals("FLT-20,필터"));
+System.out.println("합친 줄 " + toNfc(Paths.get("in/parts.csv"), Paths.get("out/parts.csv")) + "개");
+String after = Files.readAllLines(Paths.get("out/parts.csv"), StandardCharsets.UTF_8).get(0);
+System.out.println("합친 뒤 " + after.length() + "자 · 같음 " + after.equals("FLT-20,필터"));
+--- 준비
+String text = "FLT-20,필터\nWPR-7,와이퍼\nBRK-1001,PAD\n";
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/parts.csv"), java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).getBytes(StandardCharsets.UTF_8));
+
+### 변환하면 DB 칼럼 길이를 넘는 줄 찾기
+> 한글은 MS949 에서 2바이트, UTF-8 에서 3바이트입니다. MS949 DB 에 맞던 VARCHAR2(20 BYTE) 값이 UTF-8 DB 에서는 넘쳐 ORA-12899 가 납니다. 넣기 전에 넘치는 줄과 바이트 수를 찾습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+/** index 는 0부터 세는 칼럼 위치, maxBytes 는 UTF-8 DB 칼럼의 바이트 길이. */
+static int findTooLong(Path file, int index, int maxBytes) throws IOException {
+    int count = 0;
+    int lineNo = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, MS949)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            String[] f = line.split(",", -1);
+            if (f.length <= index) {
+                throw new IOException(lineNo + "줄에 " + (index + 1) + "번째 칼럼이 없습니다: " + line);
+            }
+            int bytes = f[index].getBytes(StandardCharsets.UTF_8).length;
+            if (bytes > maxBytes) {
+                count++;
+                System.out.println(String.format("%d줄 [%s] MS949 %d byte -> UTF-8 %d byte (한도 %d)",
+                        lineNo, f[index], f[index].getBytes(MS949).length, bytes, maxBytes));
+            }
+        }
+    }
+    return count;
+}
+--- 사용
+System.out.println("넘치는 줄 " + findTooLong(Paths.get("in/parts.csv"), 1, 20) + "개");
+--- 파일 in/parts.csv MS949 CRLF
+BRK-1001,브레이크 패드
+FLT-20,오일 필터
+SPK-3,점화 플러그 세트
+
+### 문자셋을 빼면 서버마다 다르게 읽힘 (Java 18 부터 UTF-8)
+> 문자셋 없이 쓴 FileReader · FileWriter · getBytes() · new String(bytes) 는 기본 문자셋을 씁니다. Java 17 까지는 한글 윈도우에서 MS949, 리눅스에서 대개 UTF-8 이고, Java 18 부터는 어디서나 UTF-8 이라 Java 를 올리면 MS949 파일이 갑자기 깨집니다. 늘 문자셋을 적으면 Java 버전 · OS 와 상관없이 같습니다. 코드를 못 고칠 때만 -Dfile.encoding=COMPAT(Java 18 이상)으로 예전처럼 돌립니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** new FileReader(파일) 이 기본 문자셋 defaultCharset 인 서버에서 하는 일: 틀린 바이트를 예외 없이 � 로 바꾼다. */
+static String readLikeFileReader(Path file, Charset defaultCharset) throws IOException {
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(Files.newInputStream(file), defaultCharset))) {
+        return reader.readLine();
+    }
+}
+
+/** 파일의 문자셋을 적는다. 틀리면 예외가 난다. */
+static String readWithCharset(Path file, Charset charset) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(file, charset)) {
+        return reader.readLine();
+    }
+}
+--- 사용
+Path file = Paths.get("in/parts.csv"); // MS949 파일
+System.out.println("Java 17 · 한글 윈도우: " + readLikeFileReader(file, Charset.forName("MS949")));
+System.out.println("Java 18 이상:          " + readLikeFileReader(file, StandardCharsets.UTF_8));
+System.out.println("문자셋을 적은 코드:    " + readWithCharset(file, Charset.forName("MS949")));
+--- 파일 in/parts.csv MS949 CRLF
+FLT-20,오일 필터

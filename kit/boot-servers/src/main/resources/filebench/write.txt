@@ -1,0 +1,1099 @@
+## 파일 쓰기
+
+### 목록을 CSV 파일로 쓰기
+> 값에 쉼표 · 따옴표 · 줄바꿈이 있으면 따옴표로 감쌉니다. null 은 빈 값, 날짜는 yyyy-MM-dd, 금액은 콤마 없는 숫자로 씁니다. BigDecimal 은 toString 이 1E+3 처럼 나올 수 있어 toPlainString 을 씁니다. PrintWriter 는 디스크가 차도 예외를 내지 않으므로 BufferedWriter 를 씁니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+static class Order {
+    String orderNo;
+    String custNm;
+    LocalDate dueDate;
+    BigDecimal amount;
+
+    Order(String orderNo, String custNm, LocalDate dueDate, BigDecimal amount) {
+        this.orderNo = orderNo;
+        this.custNm = custNm;
+        this.dueDate = dueDate;
+        this.amount = amount;
+    }
+}
+
+static String csv(Object value) {
+    String text = value == null ? "" : value.toString();
+    if (text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r")) {
+        return "\"" + text.replace("\"", "\"\"") + "\"";
+    }
+    return text;
+}
+
+static void writeCsv(Path file, List<Order> orders) throws IOException {
+    try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+        out.write("주문번호,고객명,납기일,금액\r\n");
+        for (Order o : orders) {
+            out.write(csv(o.orderNo) + "," + csv(o.custNm) + "," + csv(o.dueDate) + ","
+                    + (o.amount == null ? "" : o.amount.toPlainString()) + "\r\n");
+        }
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<Order> orders = new ArrayList<>();
+orders.add(new Order("ORD-1001", "한빛상사, 본점", LocalDate.of(2026, 3, 10), new BigDecimal("1200000.50")));
+orders.add(new Order("ORD-1002", "대한 \"특수\" 유통", null, new BigDecimal("1E+3")));
+orders.add(new Order("ORD-1003", "서울상사\n2층", LocalDate.of(2026, 3, 12), null));
+writeCsv(Paths.get("out/orders.csv"), orders);
+System.out.println("쓰기 " + orders.size() + "건");
+
+### 엑셀에서 한글이 안 깨지는 CSV 쓰기 (BOM)
+> 엑셀은 BOM 이 없는 UTF-8 CSV 를 MS949 로 열어 한글이 깨집니다. 맨 앞에 \uFEFF 를 한 번 씁니다. 다른 시스템이 읽는 파일에는 BOM 을 넣지 않습니다. 첫 칼럼 이름이 달라 보입니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+
+static void writeForExcel(Path file, List<String> lines) throws IOException {
+    try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+        out.write('\uFEFF');
+        for (String line : lines) {
+            out.write(line);
+            out.write("\r\n");
+        }
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Path file = Paths.get("out/parts.csv");
+writeForExcel(file, Arrays.asList("부품번호,부품명", "BRK-1001,브레이크 패드"));
+byte[] bytes = Files.readAllBytes(file);
+System.out.println(String.format("앞 3바이트 %02X %02X %02X", bytes[0], bytes[1], bytes[2]));
+
+### 엑셀에서 앞자리 0 · 긴 번호가 바뀌지 않게 쓰기
+> 엑셀은 CSV 의 00123 을 123 으로, 12자리 이상 번호를 1.23E+12 로 바꿉니다. ="00123" 모양으로 쓰면 글자 그대로 보입니다. 사람이 엑셀로 여는 파일에만 쓰고, 다른 시스템에 보내는 파일에는 쓰지 않습니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+/** 숫자로만 된 코드 · 바코드용. CSV 규칙대로 따옴표를 두 번 쓴다. */
+static String excelText(String digits) {
+    if (!digits.matches("\\d*")) {
+        throw new IllegalArgumentException("숫자가 아닙니다. [" + digits + "]");
+    }
+    return digits.isEmpty() ? "" : "\"=\"\"" + digits + "\"\"\"";
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+String[][] parts = {{"00123", "8801234567893", "브레이크 패드"}, {"00124", "", "오일 필터"}};
+try (BufferedWriter out = Files.newBufferedWriter(Paths.get("out/parts.csv"), StandardCharsets.UTF_8)) {
+    out.write("\uFEFF부품코드,바코드,부품명\r\n");
+    for (String[] p : parts) {
+        String line = excelText(p[0]) + "," + excelText(p[1]) + "," + p[2];
+        System.out.println(line);
+        out.write(line + "\r\n");
+    }
+}
+
+### 엑셀에서 수식으로 실행되는 값 막기
+> 사용자가 입력한 값이 = + - @ 로 시작하면 엑셀이 수식으로 실행합니다. 앞에 작은따옴표를 붙여 글자로 보이게 합니다. 숫자 칼럼의 음수(-5)까지 바꾸지 않도록 사용자가 입력한 글자 칼럼에만 씁니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static String safeText(String value) {
+    if (value == null || value.isEmpty()) {
+        return "";
+    }
+    String text = "=+-@\t\r".indexOf(value.charAt(0)) >= 0 ? "'" + value : value;
+    if (text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r")) {
+        return "\"" + text.replace("\"", "\"\"") + "\"";
+    }
+    return text;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+String[][] orders = {
+        {"ORD-1001", "오전 배송", "-5"},
+        {"ORD-1002", "=HYPERLINK(\"http://example.com\",\"확인\")", "3"},
+        {"ORD-1003", "@담당자 확인", "1"},
+        {"ORD-1004", null, "2"}};
+try (BufferedWriter out = Files.newBufferedWriter(Paths.get("out/orders.csv"), StandardCharsets.UTF_8)) {
+    out.write("\uFEFF주문번호,비고,조정수량\r\n");
+    for (String[] o : orders) {
+        String line = o[0] + "," + safeText(o[1]) + "," + o[2];
+        System.out.println(line);
+        out.write(line + "\r\n");
+    }
+}
+
+### 탭 구분 파일 쓰기
+> 탭 구분 파일은 따옴표 규칙이 없는 경우가 많아 값 안의 탭 · 줄바꿈이 칼럼과 줄을 밀어냅니다. 공백으로 바꿔 씁니다. 값이 달라지면 안 되는 칼럼(번호 · 코드)은 바꾸지 말고 다음 예제처럼 에러로 잡습니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static String tsv(Object value) {
+    return value == null ? "" : value.toString().replaceAll("[\t\r\n]+", " ");
+}
+
+static String tsvLine(Object... values) {
+    StringBuilder line = new StringBuilder();
+    for (int i = 0; i < values.length; i++) {
+        line.append(i == 0 ? "" : "\t").append(tsv(values[i]));
+    }
+    return line.append('\n').toString();
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Path file = Paths.get("out/orders.tsv");
+try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+    out.write(tsvLine("ORD-1001", 120, "오전 배송\r\n경비실\t보관"));
+    out.write(tsvLine("ORD-1002", 30, null));
+}
+for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+    System.out.println(line.split("\t", -1).length + "개 " + line.replace("\t", " | "));
+}
+
+### 파이프 구분 파일 쓰기 (값에 구분자가 있을 때)
+> 받는 쪽이 따옴표를 모르는 파일은 값에 구분자가 들면 칼럼이 밀립니다. 몰래 바꾸지 않고 어느 건의 어떤 값인지 알리며, 쓰기 전에 모두 확인해 반쪽 파일이 남지 않게 합니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static String pipeLine(List<String> values) {
+    for (String value : values) {
+        if (value != null && (value.contains("|") || value.contains("\n") || value.contains("\r"))) {
+            throw new IllegalArgumentException("값에 구분자(|)나 줄바꿈이 있습니다. [" + value + "]");
+        }
+    }
+    StringBuilder line = new StringBuilder();
+    for (int i = 0; i < values.size(); i++) {
+        line.append(i == 0 ? "" : "|").append(values.get(i) == null ? "" : values.get(i));
+    }
+    return line.toString();
+}
+
+static void writePipe(Path file, List<List<String>> rows) throws IOException {
+    List<String> lines = new ArrayList<>();
+    for (List<String> row : rows) {
+        lines.add(pipeLine(row));
+    }
+    try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+        for (String line : lines) {
+            out.write(line);
+            out.write('\n');
+        }
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<List<String>> rows = new ArrayList<>();
+rows.add(Arrays.asList("ORD-1001", "BRK-1001", "120", null));
+writePipe(Paths.get("out/orders_0302.txt"), rows);
+rows.add(Arrays.asList("ORD-1002", "FLT-2001", "30", "문 앞|경비실"));
+try {
+    writePipe(Paths.get("out/orders_0303.txt"), rows);
+} catch (IllegalArgumentException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+System.out.println("orders_0303.txt 생겼는가 " + Files.exists(Paths.get("out/orders_0303.txt")));
+
+### 줄바꿈을 CRLF 로 고정해서 쓰기
+> newLine() · println() · String.format("%n") 은 PC 에서 CRLF, 리눅스 서버에서 LF 로 써서 개발 때는 되고 서버에서 틀립니다. 규격에 정한 줄바꿈을 상수로 직접 씁니다. 마지막 줄 뒤에도 줄바꿈을 붙일지 규격에서 확인합니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+
+static final String EOL = "\r\n";
+
+static void writeLines(Path file, List<String> lines, boolean eolAtEnd) throws IOException {
+    try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+        for (int i = 0; i < lines.size(); i++) {
+            out.write(lines.get(i));
+            if (eolAtEnd || i < lines.size() - 1) {
+                out.write(EOL);
+            }
+        }
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<String> lines = Arrays.asList("ORD-1001|120", "ORD-1002|30");
+writeLines(Paths.get("out/with_eol.txt"), lines, true);
+writeLines(Paths.get("out/no_eol.txt"), lines, false);
+for (String name : new String[]{"with_eol.txt", "no_eol.txt"}) {
+    String text = new String(Files.readAllBytes(Paths.get("out", name)), StandardCharsets.UTF_8);
+    System.out.println(name + " " + text.replace("\r", "\\r").replace("\n", "\\n"));
+}
+
+### MS949 로 쓰기 (표현 못 하는 문자 찾기)
+> MS949 에 없는 문자(é, 긴 줄표, 이모지)는 getBytes 로 바꾸면 조용히 ? 가 됩니다. 쓰기 전에 canEncode 로 확인해 몇 번째 줄의 어떤 문자인지 알립니다. 확인을 빠뜨려도 Files.newBufferedWriter 는 ? 대신 예외를 냅니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static List<String> findUnmappable(List<String> lines) {
+    List<String> errors = new ArrayList<>();
+    CharsetEncoder encoder = MS949.newEncoder();
+    for (int i = 0; i < lines.size(); i++) {
+        String line = lines.get(i);
+        for (int pos = 0; pos < line.length(); pos += Character.charCount(line.codePointAt(pos))) {
+            int code = line.codePointAt(pos);
+            String letter = new String(Character.toChars(code));
+            if (!encoder.canEncode(letter)) {
+                errors.add((i + 1) + "줄 " + (pos + 1) + "번째 [" + letter + "] U+" + String.format("%04X", code));
+            }
+        }
+    }
+    return errors;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<String> lines = new ArrayList<>(Arrays.asList("ORD-1001,한빛상사", "ORD-1002,Café 서울"));
+System.out.println("에러 " + findUnmappable(lines));
+lines.set(1, "ORD-1002,Cafe 서울");
+if (findUnmappable(lines).isEmpty()) {
+    try (BufferedWriter out = Files.newBufferedWriter(Paths.get("out/orders.txt"), MS949)) {
+        for (String line : lines) {
+            out.write(line + "\r\n");
+        }
+    }
+    System.out.println("쓰기 " + lines.size() + "건");
+}
+
+### MS949 에 없는 문자를 비슷한 문자로 바꿔 쓰기
+> 메신저 · 워드에서 복사한 긴 줄표 · 특수 공백은 뜻이 같은 문자로 바꿔도 됩니다. 정한 문자만 바꾸고, 그래도 남는 문자는 ? 로 쓰지 않고 에러로 알립니다. 고객명처럼 원문이 중요한 값에는 쓰지 않습니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static String toMs949Text(String value) {
+    String text = value
+            .replace('\u2013', '-')
+            .replace('\u2014', '-')
+            .replace('\u2212', '-')
+            .replace('\u00A0', ' ')
+            .replace("\u200B", "");
+    if (!MS949.newEncoder().canEncode(text)) {
+        throw new IllegalArgumentException("MS949 에 없는 문자가 있습니다. [" + value + "]");
+    }
+    return text;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+String[] remarks = {"규격 10\u201320mm", "교환\u00A0주기 1만 km\u200B", "Café 납품"};
+try (BufferedWriter out = Files.newBufferedWriter(Paths.get("out/remarks.txt"), MS949)) {
+    for (String remark : remarks) {
+        try {
+            String text = toMs949Text(remark);
+            out.write(text + "\r\n");
+            System.out.println("쓰기 [" + text + "]");
+        } catch (IllegalArgumentException e) {
+            System.out.println("에러 " + e.getMessage());
+        }
+    }
+}
+
+### 큰 목록을 나눠 조회하며 쓰기
+> 수십만 건을 List 로 한 번에 받지 않고, 마지막 key 다음부터 정한 건수씩 조회해 바로 씁니다. 조회 SQL 은 PART_NO > 마지막 key 조건에 PART_NO 순 정렬입니다. 페이지 번호로 나누면 도중에 데이터가 바뀔 때 빠지거나 겹칩니다. 조회가 실패하면 .tmp 만 남고 결과 파일은 생기지 않습니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+
+static class Part {
+    String partNo;
+    int qty;
+}
+
+interface PartMapper {
+    /** partNo 가 lastPartNo 보다 큰 것을 partNo 순으로 size 건. */
+    List<Part> selectNext(String lastPartNo, int size);
+}
+
+static int export(PartMapper mapper, Path file, int size) throws IOException {
+    int count = 0;
+    String lastPartNo = "";
+    Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+    try (BufferedWriter out = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+        List<Part> parts;
+        while (!(parts = mapper.selectNext(lastPartNo, size)).isEmpty()) {
+            for (Part p : parts) {
+                out.write(p.partNo + "," + p.qty + "\n");
+            }
+            count += parts.size();
+            lastPartNo = parts.get(parts.size() - 1).partNo;
+        }
+    }
+    Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);
+    return count;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+// 프로젝트에서는 MyBatis 매퍼를 넘긴다. 여기서는 7건이 든 테이블을 흉내 낸다
+PartMapper mapper = (lastPartNo, size) -> {
+    List<Part> page = new ArrayList<>();
+    for (int i = 1; i <= 7 && page.size() < size; i++) {
+        Part p = new Part();
+        p.partNo = String.format("BRK-%04d", i);
+        p.qty = i * 10;
+        if (p.partNo.compareTo(lastPartNo) > 0) {
+            page.add(p);
+        }
+    }
+    System.out.println("조회 " + page.size() + "건 (" + lastPartNo + " 다음부터)");
+    return page;
+};
+System.out.println("쓰기 " + export(mapper, Paths.get("out/parts.csv"), 3) + "건");
+
+### 건수마다 파일 나누기
+> 한 파일에 담을 최대 건수가 정해진 거래처에 보낼 때 씁니다. 파일마다 헤더를 다시 씁니다. 다음 줄이 있을 때만 새 파일을 열어 헤더만 있는 파일이 생기지 않습니다. 0건이면 파일을 만들지 않습니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<Path> writeSplit(Path dir, String prefix, String header, List<String> lines, int maxRows) throws IOException {
+    List<Path> files = new ArrayList<>();
+    for (int from = 0; from < lines.size(); from += maxRows) {
+        Path file = dir.resolve(String.format("%s_%03d.csv", prefix, files.size() + 1));
+        try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            out.write(header + "\n");
+            for (String line : lines.subList(from, Math.min(from + maxRows, lines.size()))) {
+                out.write(line + "\n");
+            }
+        }
+        files.add(file);
+    }
+    return files;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<String> lines = new ArrayList<>();
+for (int i = 1; i <= 6; i++) {
+    lines.add("ORD-100" + i + "," + i * 10);
+}
+for (Path file : writeSplit(Paths.get("out"), "orders", "주문번호,수량", lines, 4)) {
+    System.out.println(file.getFileName() + " " + (Files.readAllLines(file, StandardCharsets.UTF_8).size() - 1) + "건");
+}
+System.out.println("0건이면 파일 " + writeSplit(Paths.get("out"), "empty", "주문번호,수량", new ArrayList<>(), 4).size() + "개");
+
+### 용량마다 파일 나누기
+> 첨부 용량이 제한된 곳에 보낼 때 씁니다. 글자 수가 아니라 쓸 문자셋의 바이트로 셉니다(한글은 UTF-8 3바이트, MS949 2바이트). 줄 가운데서 자르지 않으며, 한 줄이 제한보다 크면 파일을 만들기 전에 에러로 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static List<Path> writeBySize(Path dir, String prefix, List<String> lines, int maxBytes) throws IOException {
+    for (int i = 0; i < lines.size(); i++) {
+        int length = (lines.get(i) + "\n").getBytes(StandardCharsets.UTF_8).length;
+        if (length > maxBytes) {
+            throw new IOException((i + 1) + "줄이 " + length + " byte 로 제한 " + maxBytes + " byte 보다 큽니다.");
+        }
+    }
+    List<Path> files = new ArrayList<>();
+    int row = 0;
+    while (row < lines.size()) {
+        Path file = dir.resolve(String.format("%s_%03d.txt", prefix, files.size() + 1));
+        int size = 0;
+        try (OutputStream out = Files.newOutputStream(file)) {
+            while (row < lines.size()) {
+                byte[] bytes = (lines.get(row) + "\n").getBytes(StandardCharsets.UTF_8);
+                if (size + bytes.length > maxBytes) {
+                    break;
+                }
+                out.write(bytes);
+                size += bytes.length;
+                row++;
+            }
+        }
+        files.add(file);
+    }
+    return files;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<String> lines = Arrays.asList("ORD-1001 브레이크 패드", "ORD-1002 오일 필터", "ORD-1003 점화 플러그", "ORD-1004 엔진 오일");
+for (Path file : writeBySize(Paths.get("out"), "orders", lines, 60)) {
+    System.out.println(file.getFileName() + " " + Files.size(file) + " byte " + Files.readAllLines(file, StandardCharsets.UTF_8));
+}
+try {
+    writeBySize(Paths.get("out"), "small", lines, 20);
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+
+### 거래처별로 파일 나누기
+> 한 목록을 거래처 코드별 파일로 씁니다. 먼저 거래처별로 묶은 뒤 하나씩 열고 닫아, 거래처가 많아도 열린 파일이 쌓이지 않습니다. 거래처 코드가 파일 이름이 되므로 영문 · 숫자만 허용합니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+static Map<String, Integer> writeByVendor(Path dir, List<String[]> orders) throws IOException {
+    Map<String, List<String>> linesByVendor = new TreeMap<>();
+    for (String[] order : orders) {
+        String vendorCd = order[0];
+        if (!vendorCd.matches("[A-Za-z0-9]+")) {
+            throw new IllegalArgumentException("파일 이름으로 쓸 수 없는 거래처 코드입니다. [" + vendorCd + "]");
+        }
+        linesByVendor.computeIfAbsent(vendorCd, k -> new ArrayList<>()).add(order[1] + "," + order[2]);
+    }
+    Map<String, Integer> countByFile = new LinkedHashMap<>();
+    for (Map.Entry<String, List<String>> e : linesByVendor.entrySet()) {
+        Path file = dir.resolve("orders_" + e.getKey() + ".csv");
+        try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            out.write("주문번호,수량\n");
+            for (String line : e.getValue()) {
+                out.write(line + "\n");
+            }
+        }
+        countByFile.put(file.getFileName().toString(), e.getValue().size());
+    }
+    return countByFile;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<String[]> orders = new ArrayList<>();
+orders.add(new String[]{"V002", "ORD-1001", "120"});
+orders.add(new String[]{"V001", "ORD-1002", "30"});
+orders.add(new String[]{"V002", "ORD-1003", "4"});
+System.out.println(writeByVendor(Paths.get("out"), orders));
+orders.add(new String[]{"../V003", "ORD-1004", "5"});
+try {
+    writeByVendor(Paths.get("out"), orders);
+} catch (IllegalArgumentException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+
+### 있는 파일에 이어 쓰기 (헤더는 처음 한 번)
+> CREATE · APPEND 를 함께 주면 파일이 없을 때 만들고 있을 때 뒤에 붙입니다. 옵션 없이 쓰면 있던 내용이 지워집니다. 파일이 없거나 비었을 때만 헤더를 씁니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
+import java.util.List;
+
+static void append(Path file, String header, List<String> lines) throws IOException {
+    boolean first = !Files.exists(file) || Files.size(file) == 0;
+    try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+        if (first) {
+            out.write(header + "\n");
+        }
+        for (String line : lines) {
+            out.write(line + "\n");
+        }
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Path file = Paths.get("out/orders.csv");
+append(file, "주문번호,수량", Arrays.asList("ORD-1001,120", "ORD-1002,30"));
+append(file, "주문번호,수량", Arrays.asList("ORD-1003,4"));
+System.out.println(Files.readAllLines(file, StandardCharsets.UTF_8));
+
+### 헤더 · 트레일러(건수 · 합계) 붙여 쓰기
+> 받는 쪽이 파일이 다 왔는지 확인하도록 마지막 줄에 건수와 금액 합계를 씁니다. 건수는 목록 크기가 아니라 실제로 쓴 줄에서 셉니다. 데이터가 0건이어도 헤더와 트레일러는 씁니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+// 규격: H|작성일  D|주문번호|금액  T|건수|금액 합계
+static void writeOrders(Path file, LocalDate date, Map<String, BigDecimal> amountByOrder) throws IOException {
+    int count = 0;
+    BigDecimal sum = BigDecimal.ZERO;
+    try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+        out.write("H|" + date.format(DateTimeFormatter.BASIC_ISO_DATE) + "\r\n");
+        for (Map.Entry<String, BigDecimal> e : amountByOrder.entrySet()) {
+            out.write("D|" + e.getKey() + "|" + e.getValue().toPlainString() + "\r\n");
+            count++;
+            sum = sum.add(e.getValue());
+        }
+        out.write("T|" + count + "|" + sum.toPlainString() + "\r\n");
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Map<String, BigDecimal> orders = new LinkedHashMap<>();
+writeOrders(Paths.get("out/orders_20260301.txt"), LocalDate.of(2026, 3, 1), orders);
+orders.put("ORD-1001", new BigDecimal("1440000"));
+orders.put("ORD-1002", new BigDecimal("105000"));
+writeOrders(Paths.get("out/orders_20260302.txt"), LocalDate.of(2026, 3, 2), orders);
+for (String name : new String[]{"orders_20260301.txt", "orders_20260302.txt"}) {
+    System.out.println(name + " " + Files.readAllLines(Paths.get("out", name), StandardCharsets.UTF_8));
+}
+
+### 임시 이름으로 다 쓴 뒤 이름 바꾸기
+> 받는 쪽 배치가 *.csv 를 주기적으로 집어 가면 쓰는 중인 반쪽 파일을 읽을 수 있습니다. .tmp 로 다 쓰고 닫은 뒤 이름을 바꿉니다. 같은 폴더 안에서 ATOMIC_MOVE 로 바꾸면 중간 상태가 보이지 않습니다. 실패하면 .tmp 를 지우고, 전에 만든 파일은 그대로 남습니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.List;
+
+static void writeSafely(Path file, List<String> lines) throws IOException {
+    Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+    try {
+        try (BufferedWriter out = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+            for (String line : lines) {
+                if (line == null) {
+                    throw new IllegalArgumentException("쓸 데이터가 없는 줄이 있습니다.");
+                }
+                out.write(line + "\n");
+            }
+        }
+        Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);
+    } catch (IOException | RuntimeException e) {
+        Files.deleteIfExists(temp);
+        throw e;
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Path file = Paths.get("out/stock.csv");
+writeSafely(file, Arrays.asList("BRK-1001,120", "FLT-2001,30"));
+try {
+    writeSafely(file, Arrays.asList("BRK-1001,100", null));
+} catch (IllegalArgumentException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+System.out.println("stock.csv " + Files.readAllLines(file, StandardCharsets.UTF_8));
+System.out.println("임시 파일 남았는가 " + Files.exists(Paths.get("out/stock.csv.tmp")));
+
+### 완료 표시 파일(.done) 만들기
+> 받는 쪽이 .done 이 있을 때만 데이터 파일을 읽기로 정한 연동에 씁니다. 다시 만들 때는 먼저 .done 을 지워야 옛 완료 표시를 보고 반쪽 파일을 읽지 않습니다. 데이터 파일을 닫은 뒤 맨 마지막에 .done 을 만들고, 건수를 적어 두면 확인에 씁니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+
+static void writeWithDone(Path file, List<String> lines) throws IOException {
+    Path done = file.resolveSibling(file.getFileName() + ".done");
+    Files.deleteIfExists(done);
+    try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+        for (String line : lines) {
+            out.write(line + "\n");
+        }
+    }
+    Files.write(done, (lines.size() + "\n").getBytes(StandardCharsets.UTF_8));
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+writeWithDone(Paths.get("out/orders.csv"), Arrays.asList("ORD-1001,120", "ORD-1002,30"));
+System.out.println("완료 표시 " + Files.exists(Paths.get("out/orders.csv.done")));
+System.out.println("건수 " + Files.readAllLines(Paths.get("out/orders.csv.done"), StandardCharsets.UTF_8).get(0));
+
+### 여러 파일을 쓰다 실패하면 모두 지우기
+> 주문 파일과 상세 파일처럼 짝이 맞아야 하는 파일은 하나만 남으면 안 됩니다. 새로 만든 파일을 적어 두었다가 실패하면 지웁니다. CREATE_NEW 로 열어 전부터 있던 파일은 덮지도 지우지도 않습니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+static void writeAll(Path dir, Map<String, List<String>> linesByFile) throws IOException {
+    List<Path> created = new ArrayList<>();
+    try {
+        for (Map.Entry<String, List<String>> e : linesByFile.entrySet()) {
+            Path file = dir.resolve(e.getKey());
+            try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                created.add(file);
+                for (String line : e.getValue()) {
+                    out.write(line + "\n");
+                }
+            }
+        }
+    } catch (IOException | RuntimeException e) {
+        for (Path file : created) {
+            Files.deleteIfExists(file);
+        }
+        throw e;
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Map<String, List<String>> files = new LinkedHashMap<>();
+files.put("order_0302.csv", Arrays.asList("ORD-1001,한빛상사"));
+files.put("detail_0302.csv", Arrays.asList("ORD-1001,BRK-1001,120"));
+writeAll(Paths.get("out"), files);
+System.out.println("0302 두 파일 쓰기 완료");
+Map<String, List<String>> next = new LinkedHashMap<>();
+next.put("order_0303.csv", Arrays.asList("ORD-1002,대한유통"));
+next.put("detail_0302.csv", Arrays.asList("ORD-1002,FLT-2001,30"));
+try {
+    writeAll(Paths.get("out"), next);
+} catch (FileAlreadyExistsException e) {
+    System.out.println("에러 이미 있는 파일입니다: " + Paths.get(e.getFile()).getFileName());
+}
+System.out.println("order_0303.csv 남았는가 " + Files.exists(Paths.get("out/order_0303.csv")));
+
+### 하루에 여러 번 만드는 파일에 차수 붙이기
+> orders_20260302_01.csv 처럼 날짜와 차수로 이름을 짓습니다. 있는지 확인한 뒤 쓰면 두 서버가 같은 차수를 잡을 수 있습니다. CREATE_NEW 는 확인과 생성을 한 번에 해서 먼저 만든 쪽만 성공합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+
+static final int MAX_SEQ = 99;
+
+static Path createNext(Path dir, String prefix, LocalDate date) throws IOException {
+    String day = date.format(DateTimeFormatter.BASIC_ISO_DATE);
+    for (int seq = 1; seq <= MAX_SEQ; seq++) {
+        try {
+            return Files.createFile(dir.resolve(String.format("%s_%s_%02d.csv", prefix, day, seq)));
+        } catch (FileAlreadyExistsException e) {
+            // 다음 차수로 다시 만든다
+        }
+    }
+    throw new IOException(day + " 차수가 " + MAX_SEQ + "를 넘었습니다.");
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+for (int i = 1; i <= 2; i++) {
+    Path file = createNext(Paths.get("out"), "orders", LocalDate.of(2026, 3, 2));
+    Files.write(file, ("ORD-200" + i + ",10\n").getBytes(StandardCharsets.UTF_8));
+    System.out.println("만든 파일 " + file.getFileName());
+}
+--- 파일 out/orders_20260302_01.csv
+ORD-1001,120
+
+### 연 · 월 폴더를 만들어 쓰기
+> 파일이 한 폴더에 수만 개 쌓이면 목록 조회가 느려집니다. out/2026/03 처럼 나눠 둡니다. createDirectories 는 위 폴더까지 만들고 이미 있어도 에러가 나지 않습니다. createDirectory 는 둘 다 에러입니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+
+static Path monthlyFile(Path root, LocalDate date, String name) throws IOException {
+    Path dir = root.resolve(date.format(DateTimeFormatter.ofPattern("yyyy"))).resolve(date.format(DateTimeFormatter.ofPattern("MM")));
+    Files.createDirectories(dir);
+    return dir.resolve(name);
+}
+--- 사용
+LocalDate[] dates = {LocalDate.of(2026, 2, 28), LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 3)};
+for (LocalDate date : dates) {
+    Path file = monthlyFile(Paths.get("out"), date, "orders_" + date + ".csv");
+    Files.write(file, "ORD-1001,120\n".getBytes(StandardCharsets.UTF_8));
+    System.out.println(file.toString().replace('\\', '/'));
+}
+
+### 칼럼 하나만 바꿔 새 파일로 쓰기
+> 원본은 그대로 두고 한 줄씩 읽어 바꾼 줄을 새 파일에 씁니다. 읽는 파일에 바로 쓰면 내용이 지워집니다. 다 쓴 뒤 이름을 바꾸므로 도중에 에러가 나도 반쪽 결과 파일이 생기지 않습니다. 연락처를 가리는 예제이며, 모양이 다른 연락처는 원문이 새지 않게 전부 가립니다. 값에 따옴표가 있는 CSV 는 「CSV 읽기」 의 splitCsv 로 나눕니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static final int PHONE = 2;
+
+static String maskPhone(String phone) {
+    if (phone.isEmpty()) {
+        return "";
+    }
+    return phone.matches("\\d{2,3}-\\d{3,4}-\\d{4}") ? phone.replaceAll("-\\d{3,4}-", "-****-") : "****";
+}
+
+static int convert(Path source, Path target) throws IOException {
+    int count = 0;
+    Path temp = target.resolveSibling(target.getFileName() + ".tmp");
+    try (BufferedReader in = Files.newBufferedReader(source, StandardCharsets.UTF_8);
+         BufferedWriter out = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+        String line = in.readLine();
+        if (line == null) {
+            throw new IOException("빈 파일입니다: " + source.getFileName());
+        }
+        int columnCount = line.split(",", -1).length;
+        out.write(line + "\n");
+        while ((line = in.readLine()) != null) {
+            count++;
+            String[] cols = line.split(",", -1);
+            if (cols.length != columnCount) {
+                throw new IOException((count + 1) + "줄: 칼럼이 " + cols.length + "개입니다(헤더 " + columnCount + "개).");
+            }
+            cols[PHONE] = maskPhone(cols[PHONE]);
+            out.write(String.join(",", cols) + "\n");
+        }
+    }
+    Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
+    return count;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+System.out.println("변환 " + convert(Paths.get("in/customers.csv"), Paths.get("out/customers.csv")) + "건");
+for (String line : Files.readAllLines(Paths.get("out/customers.csv"), StandardCharsets.UTF_8)) {
+    System.out.println(line);
+}
+--- 파일 in/customers.csv
+고객번호,고객명,연락처
+C001,한빛상사,010-0000-0000
+C002,대한유통,
+C003,서울상사,01000000000
+
+### 처리 결과를 한 줄씩 남기기
+> 배치가 끝날 때마다 파일 이름 · 건수 · 결과를 한 파일에 쌓습니다. 한 줄을 다 만든 뒤 한 번에 써서 줄이 섞이지 않게 합니다. 에러 메시지의 줄바꿈 · 탭은 공백으로 바꿔 한 건이 한 줄이 되게 합니다. 시각은 파라미터로 받습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+static void writeResult(Path file, LocalDateTime at, String name, int ok, int fail, String message) throws IOException {
+    String text = message == null ? "" : message.replaceAll("[\\r\\n\\t]+", " ");
+    String line = at.format(TIME) + "\t" + (fail == 0 && text.isEmpty() ? "성공" : "실패") + "\t" + name + "\t" + ok + "\t" + fail + "\t" + text + "\n";
+    Files.write(file, line.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+}
+--- 사용
+Files.createDirectories(Paths.get("logs"));
+Path file = Paths.get("logs/result_202603.tsv");
+// 배치에서는 LocalDateTime.now() 를 넘긴다
+writeResult(file, LocalDateTime.of(2026, 3, 2, 1, 0, 0), "orders_01.csv", 118, 0, null);
+writeResult(file, LocalDateTime.of(2026, 3, 2, 1, 5, 0), "orders_02.csv", 0, 0, "칼럼이 다릅니다.\n헤더 [부품번호]");
+for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+    System.out.println(line);
+}
+
+### properties 파일로 저장하기
+> Properties.store 는 저장한 시각을 주석으로 넣고 순서도 일정하지 않아 저장할 때마다 파일이 달라집니다. store 가 만든 글에서 주석을 빼고 정렬해 씁니다. 역슬래시 · 앞 공백 처리는 store 가 해 줍니다. Writer 로 저장하므로 한글이 그대로 남고, 읽을 때도 UTF-8 Reader 로 읽습니다.
+--- 메서드
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Properties;
+
+static void saveProperties(Path file, Properties props) throws IOException {
+    StringWriter text = new StringWriter();
+    props.store(text, null);
+    List<String> lines = new ArrayList<>();
+    for (String line : text.toString().split("\r?\n")) {
+        if (!line.startsWith("#")) {
+            lines.add(line);
+        }
+    }
+    Collections.sort(lines);
+    Files.write(file, (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
+}
+--- 사용
+Files.createDirectories(Paths.get("conf"));
+Path file = Paths.get("conf/last_run.properties");
+Properties props = new Properties();
+props.setProperty("last.date", "2026-03-02");
+props.setProperty("job.name", "발주서 받기");
+props.setProperty("in.dir", "D:\\recv\\발주");
+saveProperties(file, props);
+Properties saved = new Properties();
+try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+    saved.load(in);
+}
+System.out.println("다시 읽어 같은가 " + saved.equals(props));
+System.out.println("받는 폴더 " + saved.getProperty("in.dir"));
+
+### 설정 파일에서 값 하나만 바꾸기 (주석 · 순서 유지)
+> Properties 로 읽어 다시 저장하면 주석과 순서가 사라집니다. 줄 단위로 읽어 해당 key 줄만 바꿉니다. key 가 없으면 새로 붙이지 않고 에러로 알려 오타를 잡습니다. 임시 파일에 쓴 뒤 바꿔 도중에 꺼져도 설정이 깨지지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+
+static void changeValue(Path file, String key, String value) throws IOException {
+    List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    int found = 0;
+    for (int i = 0; i < lines.size(); i++) {
+        String line = lines.get(i);
+        int eq = line.indexOf('=');
+        if (eq > 0 && line.substring(0, eq).trim().equals(key)) {
+            lines.set(i, line.substring(0, eq + 1) + value.replace("\\", "\\\\"));
+            found++;
+        }
+    }
+    if (found != 1) {
+        throw new IOException(key + " 줄이 " + found + "개라 바꾸지 않았습니다.");
+    }
+    Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+    Files.write(temp, (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
+    Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);
+}
+--- 사용
+Path file = Paths.get("conf/batch.properties");
+changeValue(file, "in.dir", "E:\\recv");
+try {
+    changeValue(file, "chunk.sizes", "500");
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+    System.out.println(line);
+}
+--- 파일 conf/batch.properties
+\# 받는 폴더
+in.dir=D:\\recv
+
+\# 한 번에 저장할 건수
+chunk.size=1000
+
+### 여러 프로그램이 한 파일에 쓸 때 잠그기 (FileLock)
+> 두 배치가 같은 결과 파일에 이어 쓰면 줄이 섞일 수 있어 파일을 잠그고 씁니다. FileLock 은 다른 프로세스를 막는 잠금이고, 같은 프로그램 안의 스레드끼리는 예외가 나므로 synchronized 도 함께 씁니다. 네트워크 드라이브(NFS)에서는 잠금이 안 될 수 있습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+static synchronized void appendLocked(Path file, List<String> lines) throws IOException {
+    if (lines.isEmpty()) {
+        return;
+    }
+    byte[] bytes = (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8);
+    try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+         FileLock lock = channel.lock()) {
+        ByteBuffer buffer = ByteBuffer.wrap(bytes);
+        while (buffer.hasRemaining()) {
+            channel.write(buffer);
+        }
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Path file = Paths.get("out/result.txt");
+List<Thread> workers = new ArrayList<>();
+List<String> failures = Collections.synchronizedList(new ArrayList<>());
+for (int i = 0; i < 2; i++) {
+    Thread worker = new Thread(() -> {
+        try {
+            for (int n = 0; n < 5; n++) {
+                appendLocked(file, Arrays.asList("저장 시작", "저장 끝"));
+            }
+        } catch (IOException e) {
+            failures.add(e.toString());
+        }
+    });
+    worker.start();
+    workers.add(worker);
+}
+for (Thread worker : workers) {
+    worker.join();
+}
+List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+int broken = 0;
+for (int i = 0; i < lines.size(); i++) {
+    if (!lines.get(i).equals(i % 2 == 0 ? "저장 시작" : "저장 끝")) {
+        broken++;
+    }
+}
+System.out.println("전체 " + lines.size() + "줄 · 섞인 줄 " + broken + " · 에러 " + failures);
+
+### 큰 XML 파일 쓰기 (StAX)
+> 문자열로 이어 붙이면 값의 & · < 때문에 XML 이 깨집니다. XMLStreamWriter 는 알아서 &amp; 로 바꾸고, 한 건씩 바로 써서 메모리를 적게 씁니다. 선언의 encoding 과 실제 쓰는 문자셋을 같게 줍니다. XMLStreamWriter 를 닫아도 파일은 안 닫히므로 파일은 try 로 닫습니다.
+--- 메서드
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamWriter;
+
+static void writeXml(Path file, List<String[]> parts) throws IOException, XMLStreamException {
+    try (OutputStream out = Files.newOutputStream(file)) {
+        XMLStreamWriter xml = XMLOutputFactory.newInstance().createXMLStreamWriter(out, "UTF-8");
+        xml.writeStartDocument("UTF-8", "1.0");
+        xml.writeCharacters("\n");
+        xml.writeStartElement("parts");
+        for (String[] part : parts) {
+            xml.writeCharacters("\n  ");
+            xml.writeStartElement("part");
+            xml.writeAttribute("no", part[0]);
+            xml.writeStartElement("name");
+            xml.writeCharacters(part[1]);
+            xml.writeEndElement();
+            if (part[2] != null) {
+                xml.writeStartElement("qty");
+                xml.writeCharacters(part[2]);
+                xml.writeEndElement();
+            }
+            xml.writeEndElement();
+        }
+        xml.writeCharacters("\n");
+        xml.writeEndElement();
+        xml.writeEndDocument();
+        xml.close();
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+List<String[]> parts = new ArrayList<>();
+parts.add(new String[]{"BRK-1001", "패드 <앞> & 볼트", "120"});
+parts.add(new String[]{"FLT-2001", "오일 필터", null});
+writeXml(Paths.get("out/parts.xml"), parts);
+for (String line : Files.readAllLines(Paths.get("out/parts.xml"), StandardCharsets.UTF_8)) {
+    System.out.println(line);
+}
+
+### commons-csv 로 쓰기
+> 라이브러리를 쓸 수 있으면 감싸기 규칙을 직접 만들지 않아도 됩니다. printRecord 에 값을 그대로 넘기면 필요한 값만 따옴표로 감싸고 null 은 빈 값으로 씁니다. 기본 줄바꿈은 CRLF 입니다.
+@의존성 org.apache.commons:commons-csv:1.14.0
+--- 메서드
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
+
+static final CSVFormat FORMAT = CSVFormat.DEFAULT.builder().setHeader("주문번호", "고객명", "납기일", "금액").get();
+--- 사용
+Files.createDirectories(Paths.get("out"));
+try (CSVPrinter printer = new CSVPrinter(Files.newBufferedWriter(Paths.get("out/orders.csv"), StandardCharsets.UTF_8), FORMAT)) {
+    printer.printRecord("ORD-1001", "한빛상사, 본점", LocalDate.of(2026, 3, 10), new BigDecimal("1200000.50"));
+    printer.printRecord("ORD-1002", "대한 \"특수\" 유통", null, new BigDecimal("30000"));
+    printer.printRecord("ORD-1003", "서울상사\n2층", LocalDate.of(2026, 3, 12), null);
+}
+System.out.println("줄 수 " + Files.readAllLines(Paths.get("out/orders.csv"), StandardCharsets.UTF_8).size());

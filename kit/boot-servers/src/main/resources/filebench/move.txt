@@ -1,0 +1,1427 @@
+## 처리한 파일 옮기기
+
+### 성공은 done, 실패는 error 폴더로 옮기기
+> 처리가 끝난 파일을 받은 폴더에 그대로 두면 다음 실행 때 다시 처리합니다. 결과에 따라 폴더를 나눠 옮기고, 한 파일이 실패해도 다음 파일을 계속합니다. 같은 이름이 이미 있으면 Files.move 가 예외를 내고 덮어쓰지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static int process(Path file) throws IOException {
+    int lineNo = 0;
+    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        lineNo++;
+        if (!line.matches("[^,]+,\\d+")) {
+            throw new IOException(lineNo + "줄: 형식이 틀립니다 [" + line + "]");
+        }
+    }
+    return lineNo;
+}
+
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Files.move(file, dir.resolve(file.getFileName()));
+}
+--- 사용
+List<Path> files = new ArrayList<>();
+try (DirectoryStream<Path> stream = Files.newDirectoryStream(Paths.get("in"), "*.csv")) {
+    for (Path p : stream) {
+        files.add(p);
+    }
+}
+Collections.sort(files);
+for (Path file : files) {
+    Path dir = Paths.get("done");
+    try {
+        System.out.println(file.getFileName() + " " + process(file) + "건");
+    } catch (IOException e) {
+        System.out.println(file.getFileName() + " 에러 " + e.getMessage());
+        dir = Paths.get("error");
+    }
+    moveTo(file, dir);
+}
+--- 파일 in/PART_01.csv
+BRK-1001,120
+FLT-20,30
+--- 파일 in/PART_02.csv
+BRK-1001,120
+FLT-20,3A
+--- 파일 in/PART_03.csv
+BLT-300,500
+
+### 날짜 폴더로 나눠 옮기기 (done/2026/03/02)
+> 완료 폴더에 파일이 수만 개 쌓이면 목록을 여는 것부터 느려집니다. 처리한 날짜로 나눠 두면 찾기와 지우기가 쉽습니다. 자정을 넘기는 배치는 시작할 때 정한 날짜를 끝까지 씁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+
+static final DateTimeFormatter DATE_DIR = DateTimeFormatter.ofPattern("yyyy/MM/dd");
+
+static Path moveToDateDir(Path file, Path root, LocalDate date) throws IOException {
+    Path dir = root.resolve(date.format(DATE_DIR));
+    Files.createDirectories(dir);
+    return Files.move(file, dir.resolve(file.getFileName()));
+}
+--- 사용
+LocalDate batchDate = LocalDate.of(2026, 3, 2);
+Path moved = moveToDateDir(Paths.get("in/PART_01.csv"), Paths.get("done"), batchDate);
+System.out.println("옮김 " + moved.toString().replace('\\', '/'));
+--- 파일 in/PART_01.csv
+BRK-1001,120
+
+### 이름이 겹치면 순번을 붙여 옮기기
+> 거래처가 매일 같은 이름으로 보내면 완료 폴더에 이미 같은 파일이 있습니다. 덮어쓰면 지난 파일이 사라지므로 _2, _3 을 붙입니다. 이름을 미리 확인하지 않고 옮겨 본 뒤 겹치면 다음 순번을 쓰므로 조건이 한 곳에만 있습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static final int MAX_SEQ = 999;
+
+static Path moveNoOverwrite(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    String name = file.getFileName().toString();
+    int dot = name.lastIndexOf('.');
+    String base = dot > 0 ? name.substring(0, dot) : name;
+    String extension = dot > 0 ? name.substring(dot) : "";
+    for (int seq = 1; seq <= MAX_SEQ; seq++) {
+        Path target = dir.resolve(seq == 1 ? name : base + "_" + seq + extension);
+        try {
+            return Files.move(file, target);
+        } catch (FileAlreadyExistsException e) {
+            // 다음 순번으로
+        }
+    }
+    throw new IOException("같은 이름이 " + MAX_SEQ + "개를 넘습니다: " + name);
+}
+--- 사용
+for (String name : new String[]{"PART.csv", "ORDER.csv", "README"}) {
+    System.out.println(name + " -> " + moveNoOverwrite(Paths.get("in", name), Paths.get("done")).getFileName());
+}
+--- 파일 in/PART.csv
+BRK-1001,130
+--- 파일 in/ORDER.csv
+SO-1001
+--- 파일 in/README
+새 안내문
+--- 파일 done/PART.csv
+BRK-1001,110
+--- 파일 done/PART_2.csv
+BRK-1001,120
+--- 파일 done/README
+안내문
+
+### 처리 시각을 이름에 붙여 옮기기
+> 언제 처리한 파일인지 이름만 보고 알 수 있고, 같은 이름이 매일 와도 겹치지 않습니다. 시각은 배치를 시작할 때 한 번만 정해 같은 실행에서 옮긴 파일이 모두 같은 시각을 갖게 합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+static Path moveWithTime(Path file, Path dir, LocalDateTime startedAt) throws IOException {
+    Files.createDirectories(dir);
+    return Files.move(file, dir.resolve(startedAt.format(STAMP) + "_" + file.getFileName()));
+}
+--- 사용
+// 운영에서는 LocalDateTime.now() 를 배치 시작 때 한 번만 부른다
+LocalDateTime startedAt = LocalDateTime.of(2026, 3, 2, 6, 0, 0);
+System.out.println(moveWithTime(Paths.get("in/PART.csv"), Paths.get("done"), startedAt).getFileName());
+System.out.println(moveWithTime(Paths.get("in/ORDER.csv"), Paths.get("done"), startedAt).getFileName());
+--- 파일 in/PART.csv
+BRK-1001,120
+--- 파일 in/ORDER.csv
+SO-1001
+
+### 먼저 work 로 옮기고 처리하기 (서버 두 대가 같은 파일을 잡지 않게)
+> 서버 두 대가 같은 폴더를 볼 때 옮기기에 성공한 쪽만 처리합니다. 이름 바꾸기는 한쪽만 성공하므로 잠금이 따로 필요 없습니다. work 폴더는 서버마다 따로 두고, in 과 같은 디스크에 있어야 합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Optional;
+
+/** 내가 잡았으면 work 아래 경로, 다른 서버가 먼저 잡았으면 빈 값. */
+static Optional<Path> take(Path file, Path workDir) throws IOException {
+    Files.createDirectories(workDir);
+    Path target = workDir.resolve(file.getFileName());
+    // ATOMIC_MOVE 는 리눅스에서 있는 파일을 덮어쓰므로 먼저 확인한다
+    if (Files.exists(target)) {
+        throw new FileAlreadyExistsException(target.toString(), null, "지난 실행에서 남은 파일이 있습니다");
+    }
+    try {
+        return Optional.of(Files.move(file, target, StandardCopyOption.ATOMIC_MOVE));
+    } catch (NoSuchFileException e) {
+        return Optional.empty();
+    }
+}
+--- 사용
+Path file = Paths.get("in/PART_01.csv");
+for (String server : new String[]{"was01", "was02"}) {
+    Optional<Path> taken = take(file, Paths.get("work", server));
+    if (!taken.isPresent()) {
+        System.out.println(server + " 다른 서버가 처리 중이라 건너뜀");
+        continue;
+    }
+    System.out.println(server + " 처리 " + Files.size(taken.get()) + " byte");
+}
+--- 파일 in/PART_01.csv
+BRK-1001,120
+
+### 처리 중인 파일에 이름으로 표시하기
+> 폴더를 나누지 않고 같은 폴더에서 .processing 을 붙였다가 끝나면 .complete 로 바꿉니다. 폴더 목록만 보고도 어디까지 됐는지 알 수 있습니다. 찾을 때 *.csv 로 찾으므로 표시가 붙은 파일은 다시 잡히지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static void processMarked(Path file) throws IOException {
+    String name = file.getFileName().toString();
+    Path working = Files.move(file, file.resolveSibling(name + ".processing"));
+    String result = ".failed";
+    try {
+        int lineNo = 0;
+        for (String line : Files.readAllLines(working, StandardCharsets.UTF_8)) {
+            lineNo++;
+            if (!line.matches("[^,]+,\\d+")) {
+                throw new IOException(lineNo + "줄: 형식이 틀립니다 [" + line + "]");
+            }
+        }
+        System.out.println(name + " " + lineNo + "건");
+        result = ".complete";
+    } finally {
+        Files.move(working, file.resolveSibling(name + result));
+    }
+}
+--- 사용
+for (String name : new String[]{"PART_01.csv", "PART_02.csv"}) {
+    try {
+        processMarked(Paths.get("in", name));
+    } catch (IOException | RuntimeException e) {
+        System.out.println(name + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/PART_01.csv
+BRK-1001,120
+--- 파일 in/PART_02.csv
+FLT-20,3A
+
+### 배치가 죽어 work 에 남은 파일 되돌리기
+> 처리 중에 서버가 꺼지면 파일이 work 에 남아 아무도 처리하지 않습니다. 배치를 시작할 때 자기 서버의 work 폴더를 먼저 in 으로 돌립니다. 일부 저장된 뒤 죽었을 수 있으므로 처리가 한 트랜잭션이거나 두 번 돌아도 괜찮을 때만 씁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static int restoreLeftovers(Path workDir, Path in) throws IOException {
+    if (Files.notExists(workDir)) {
+        return 0;
+    }
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(workDir)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    for (Path file : files) {
+        Files.move(file, in.resolve(file.getFileName()));
+        System.out.println("되돌림 " + file.getFileName());
+    }
+    return files.size();
+}
+--- 사용
+System.out.println("was01 남은 파일 " + restoreLeftovers(Paths.get("work/was01"), Paths.get("in")) + "개");
+System.out.println("was03 남은 파일 " + restoreLeftovers(Paths.get("work/was03"), Paths.get("in")) + "개");
+--- 파일 in/PART_03.csv
+BLT-300,500
+--- 파일 work/was01/PART_01.csv
+BRK-1001,120
+--- 파일 work/was01/PART_02.csv
+FLT-20,30
+
+### 에러 이유를 파일로 함께 남기기
+> error 폴더만 보고 왜 실패했는지 알 수 있게 같은 이름 뒤에 .err.txt 를 붙여 이유를 남깁니다. 이유 파일을 먼저 쓰고 원본을 옮겨, error 에 있는 파일에는 늘 이유가 있게 합니다. 지난번 에러 파일이 같은 이름으로 있으면 그 이유를 덮어쓰지 않고 예외를 냅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static void moveToError(Path file, Path errorDir, List<String> reasons) throws IOException {
+    Files.createDirectories(errorDir);
+    if (Files.exists(errorDir.resolve(file.getFileName()))) {
+        throw new FileAlreadyExistsException(errorDir.resolve(file.getFileName()).toString());
+    }
+    String text = String.join("\n", reasons) + "\n";
+    Files.write(errorDir.resolve(file.getFileName() + ".err.txt"), text.getBytes(StandardCharsets.UTF_8));
+    Files.move(file, errorDir.resolve(file.getFileName()));
+}
+--- 사용
+Path file = Paths.get("in/PART_01.csv");
+List<String> reasons = new ArrayList<>();
+int lineNo = 0;
+for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+    lineNo++;
+    if (!line.matches("[^,]+,\\d+")) {
+        reasons.add(lineNo + "줄: 수량이 숫자가 아닙니다 [" + line + "]");
+    }
+}
+if (!reasons.isEmpty()) {
+    moveToError(file, Paths.get("error"), reasons);
+}
+System.out.println("에러 " + reasons.size() + "건");
+--- 파일 in/PART_01.csv
+BRK-1001,120
+필터,3A
+BLT-300,
+
+### 다른 디스크로 옮기기 (복사 → 크기 확인 → 삭제)
+> 받은 폴더와 보관 폴더의 디스크(마운트)가 다르면 ATOMIC_MOVE 가 AtomicMoveNotSupportedException 을 냅니다. 그때는 임시 이름으로 복사하고 크기가 같은지 확인한 뒤 이름을 바꾸고 원본을 지웁니다. 중간에 죽어도 원본이나 완성된 파일 중 하나는 남습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static void moveAcrossDisk(Path file, Path target) throws IOException {
+    Files.createDirectories(target.getParent());
+    if (Files.exists(target)) {
+        throw new FileAlreadyExistsException(target.toString());
+    }
+    try {
+        Files.move(file, target, StandardCopyOption.ATOMIC_MOVE);
+    } catch (AtomicMoveNotSupportedException e) {
+        copyThenDelete(file, target);
+    }
+}
+
+static void copyThenDelete(Path file, Path target) throws IOException {
+    Path temp = target.resolveSibling(target.getFileName() + ".tmp");
+    Files.copy(file, temp, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+    long expected = Files.size(file);
+    long copied = Files.size(temp);
+    if (expected != copied) {
+        Files.delete(temp);
+        throw new IOException("복사한 크기가 다릅니다: " + file + " " + expected + " / " + copied + " byte");
+    }
+    Files.move(temp, target);
+    Files.delete(file);
+}
+--- 사용
+moveAcrossDisk(Paths.get("in/PART_01.csv"), Paths.get("archive/PART_01.csv"));
+// 디스크가 다를 때 도는 쪽을 바로 불러 확인한다
+copyThenDelete(Paths.get("in/PART_02.csv"), Paths.get("archive/PART_02.csv"));
+for (String name : new String[]{"PART_01.csv", "PART_02.csv"}) {
+    System.out.println(name + " 원본 " + (Files.exists(Paths.get("in", name)) ? "남음" : "없음")
+            + ", 보관 " + Files.size(Paths.get("archive", name)) + " byte");
+}
+--- 파일 in/PART_01.csv
+BRK-1001,120
+--- 파일 in/PART_02.csv
+FLT-20,30
+
+### 짝 파일(.dat + .done) 함께 옮기기
+> .done 을 먼저 옮깁니다. 데이터 파일을 옮기다 실패해도 .done 이 없으므로 다음 실행이 같은 파일을 다시 처리하지 않습니다. 반대로 다른 시스템에 넘기는 폴더로 옮길 때는 데이터 파일을 먼저, .done 을 나중에 옮깁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static void movePair(Path data, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path mark = data.resolveSibling(data.getFileName() + ".done");
+    // 둘 중 하나라도 옮길 수 없는 상태면 시작하지 않는다
+    for (Path file : new Path[]{mark, data}) {
+        if (Files.notExists(file)) {
+            throw new IOException("짝 파일이 없습니다: " + file.getFileName());
+        }
+        if (Files.exists(dir.resolve(file.getFileName()))) {
+            throw new IOException("이미 있는 이름입니다: " + file.getFileName());
+        }
+    }
+    Files.move(mark, dir.resolve(mark.getFileName()));
+    Files.move(data, dir.resolve(data.getFileName()));
+}
+--- 사용
+for (String name : new String[]{"PART_01.dat", "PART_02.dat", "PART_03.dat"}) {
+    try {
+        movePair(Paths.get("in", name), Paths.get("done"));
+        System.out.println("옮김 " + name);
+    } catch (IOException e) {
+        System.out.println("에러 " + name + " " + e.getMessage());
+    }
+}
+--- 파일 in/PART_01.dat
+D0001
+--- 파일 in/PART_01.dat.done
+--- 파일 in/PART_02.dat
+D0002
+--- 파일 in/PART_03.dat
+D0003
+--- 파일 in/PART_03.dat.done
+--- 파일 done/PART_03.dat
+어제 파일
+
+### 여러 파일을 옮기다 일부가 실패해도 계속하기
+> 하나가 실패해도 나머지를 옮기고, 못 옮긴 파일과 이유를 모아 마지막에 예외 하나로 알립니다. 이유를 로그로만 남기고 정상 종료하면 스케줄러가 성공으로 봅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static int moveAll(List<Path> files, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    List<IOException> errors = new ArrayList<>();
+    for (Path file : files) {
+        try {
+            Files.move(file, dir.resolve(file.getFileName()));
+        } catch (IOException e) {
+            errors.add(e);
+        }
+    }
+    if (!errors.isEmpty()) {
+        IOException failed = new IOException(files.size() + "개 중 " + errors.size() + "개를 옮기지 못했습니다");
+        for (IOException e : errors) {
+            failed.addSuppressed(e);
+        }
+        throw failed;
+    }
+    return files.size();
+}
+--- 사용
+List<Path> files = new ArrayList<>();
+try (DirectoryStream<Path> stream = Files.newDirectoryStream(Paths.get("in"), "*.csv")) {
+    for (Path p : stream) {
+        files.add(p);
+    }
+}
+Collections.sort(files);
+try {
+    System.out.println("옮김 " + moveAll(files, Paths.get("done")) + "개");
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+    for (Throwable reason : e.getSuppressed()) {
+        System.out.println("  " + reason.getClass().getSimpleName() + " " + reason.getMessage().replace('\\', '/'));
+    }
+}
+--- 파일 in/PART_01.csv
+BRK-1001,120
+--- 파일 in/PART_02.csv
+FLT-20,30
+--- 파일 in/PART_03.csv
+BLT-300,500
+--- 파일 done/PART_02.csv
+어제 파일
+
+### 여러 파일을 한 묶음으로 옮기기 (중간에 실패하면 되돌리기)
+> 헤더 파일과 상세 파일처럼 함께 있어야 뜻이 있는 파일은 하나라도 못 옮기면 이미 옮긴 것을 제자리로 돌립니다. 되돌리기까지 실패하면 그 이유도 예외에 함께 담습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static void moveTogether(List<Path> files, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    List<Path> moved = new ArrayList<>();
+    try {
+        for (Path file : files) {
+            Files.move(file, dir.resolve(file.getFileName()));
+            moved.add(file);
+        }
+    } catch (IOException e) {
+        for (Path file : moved) {
+            try {
+                Files.move(dir.resolve(file.getFileName()), file);
+            } catch (IOException back) {
+                e.addSuppressed(back);
+            }
+        }
+        throw e;
+    }
+}
+--- 사용
+for (String orderNo : new String[]{"SO-1001", "SO-1002"}) {
+    List<Path> files = Arrays.asList(Paths.get("in", orderNo + "_HEADER.csv"), Paths.get("in", orderNo + "_DETAIL.csv"));
+    try {
+        moveTogether(files, Paths.get("done"));
+        System.out.println(orderNo + " 옮김");
+    } catch (IOException e) {
+        System.out.println(orderNo + " 되돌림 (" + e.getClass().getSimpleName() + "), 되돌리기 실패 " + e.getSuppressed().length + "개");
+    }
+}
+--- 파일 in/SO-1001_HEADER.csv
+SO-1001,V001
+--- 파일 in/SO-1001_DETAIL.csv
+SO-1001,BRK-1001,120
+--- 파일 in/SO-1002_HEADER.csv
+SO-1002,V002
+
+### 옮기기에 실패해도 다시 처리하지 않기 (처리 이력)
+> 저장은 끝났는데 옮기기가 실패하면 파일이 in 에 남아 다음 실행이 또 저장합니다. 처리한 파일을 이력에 적어 두고, 이력에 있으면 처리는 건너뛰고 옮기기만 다시 합니다. 이름이 같아도 크기나 수정 시각이 다르면 새 파일로 봅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+
+static final Path HISTORY = Paths.get("history.txt");
+
+static void processOnce(Path file, Path doneDir) throws IOException {
+    String key = file.getFileName() + "|" + Files.size(file) + "|" + Files.getLastModifiedTime(file).toMillis();
+    boolean processed = Files.exists(HISTORY) && Files.readAllLines(HISTORY, StandardCharsets.UTF_8).contains(key);
+    if (processed) {
+        System.out.println("이미 처리한 파일이라 옮기기만 합니다");
+    } else {
+        System.out.println("저장 " + Files.readAllLines(file, StandardCharsets.UTF_8).size() + "건");
+        Files.write(HISTORY, (key + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+    Files.createDirectories(doneDir);
+    Files.move(file, doneDir.resolve(file.getFileName()));
+    System.out.println("옮김");
+}
+--- 사용
+Path file = Paths.get("in/PART.csv");
+for (int run = 1; run <= 2; run++) {
+    System.out.println("실행 " + run);
+    try {
+        processOnce(file, Paths.get("done"));
+    } catch (IOException e) {
+        System.out.println("에러 옮기지 못했습니다 (" + e.getClass().getSimpleName() + ")");
+        // 담당자가 겹친 파일을 치운 상황
+        Files.move(Paths.get("done/PART.csv"), Paths.get("done/PART_old.csv"));
+    }
+}
+--- 파일 in/PART.csv
+BRK-1001,120
+FLT-20,30
+--- 파일 done/PART.csv
+어제 파일
+--- 준비
+Files.setLastModifiedTime(Paths.get("in/PART.csv"), java.nio.file.attribute.FileTime.from(Instant.parse("2026-03-02T01:00:00Z")));
+
+### 이름의 거래처코드로 폴더를 나눠 옮기기
+> 한 폴더로 온 파일을 거래처별 폴더로 나눕니다. 코드가 없거나 등록되지 않은 거래처는 unknown 폴더로 보내고 이름을 알립니다. 파일 이름에서 꺼낸 글자를 그대로 폴더로 쓰지 않고 등록된 코드와 비교합니다.
+--- 메서드
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+// 규칙: 거래처코드_업무_순번.csv
+static String vendorDir(Path file, Set<String> vendorCds) {
+    String vendorCd = file.getFileName().toString().split("_", 2)[0];
+    return vendorCds.contains(vendorCd) ? vendorCd : "unknown";
+}
+--- 사용
+Set<String> vendorCds = new HashSet<>(Arrays.asList("V001", "V002"));
+List<Path> files = new ArrayList<>();
+try (DirectoryStream<Path> stream = Files.newDirectoryStream(Paths.get("in"), "*.csv")) {
+    for (Path p : stream) {
+        files.add(p);
+    }
+}
+Collections.sort(files);
+for (Path file : files) {
+    Path dir = Files.createDirectories(Paths.get("vendor", vendorDir(file, vendorCds)));
+    Files.move(file, dir.resolve(file.getFileName()));
+    System.out.println(file.getFileName() + " -> " + dir.getFileName());
+}
+--- 파일 in/V001_PART_01.csv
+BRK-1001,120
+--- 파일 in/V002_PART_01.csv
+FLT-20,30
+--- 파일 in/V999_PART_01.csv
+등록 안 된 거래처
+--- 파일 in/PART.csv
+거래처코드 없음
+
+### 하위 폴더 모양 그대로 옮기기
+> in/V001/PART.csv 를 done/V001/PART.csv 로 옮깁니다. 기준 폴더에서의 상대 경로를 구해 새 기준 폴더에 붙입니다. 파일 목록을 먼저 다 읽고 옮겨야 도는 중에 폴더가 바뀌지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
+
+static List<Path> moveTree(Path from, Path to) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(from)) {
+        for (Path p : (Iterable<Path>) walk::iterator) {
+            if (Files.isRegularFile(p)) {
+                files.add(p);
+            }
+        }
+    }
+    Collections.sort(files);
+    List<Path> moved = new ArrayList<>();
+    for (Path file : files) {
+        Path target = to.resolve(from.relativize(file));
+        Files.createDirectories(target.getParent());
+        moved.add(Files.move(file, target));
+    }
+    return moved;
+}
+--- 사용
+for (Path file : moveTree(Paths.get("in"), Paths.get("done"))) {
+    System.out.println(file.toString().replace('\\', '/'));
+}
+--- 파일 in/PART.csv
+BRK-1001,120
+--- 파일 in/V001/PART.csv
+FLT-20,30
+--- 파일 in/V002/03/ORDER.csv
+SO-1001
+
+### 덮어쓰기 전에 이전 파일을 백업하기
+> 늘 같은 이름(PRICE.csv)으로 두고 쓰는 파일을 새 것으로 바꿀 때, 지금 파일을 backup 에 복사한 뒤 바꿉니다. 새 파일이 비어 있으면 바꾸지 않습니다. 처음이라 지금 파일이 없으면 백업을 건너뜁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+static void replaceWithBackup(Path newFile, Path current, Path backupDir, LocalDateTime now) throws IOException {
+    if (Files.size(newFile) == 0) {
+        throw new IOException("새 파일이 비어 있어 바꾸지 않습니다: " + newFile.getFileName());
+    }
+    if (Files.exists(current)) {
+        Files.createDirectories(backupDir);
+        String name = now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")) + "_" + current.getFileName();
+        Files.copy(current, backupDir.resolve(name), StandardCopyOption.COPY_ATTRIBUTES);
+    }
+    Files.move(newFile, current, StandardCopyOption.REPLACE_EXISTING);
+}
+--- 사용
+for (String name : new String[]{"PRICE.csv", "VENDOR.csv", "PART.csv"}) {
+    try {
+        replaceWithBackup(Paths.get("in", name), Paths.get("master", name), Paths.get("backup"), LocalDateTime.of(2026, 3, 2, 6, 0, 0));
+        System.out.println("바꿈 " + name);
+    } catch (IOException e) {
+        System.out.println("에러 " + e.getMessage());
+    }
+}
+--- 파일 in/PRICE.csv
+BRK-1001,15000
+--- 파일 in/VENDOR.csv
+V001,서울부품
+--- 파일 in/PART.csv
+--- 파일 master/PRICE.csv
+BRK-1001,14000
+--- 파일 master/PART.csv
+BRK-1001,브레이크 패드
+
+### 열려 있는 파일은 닫고 옮기기 (윈도우)
+> 윈도우에서는 읽고 있는 파일을 옮기거나 지울 수 없어 「다른 프로세스가 파일을 사용 중」 에러가 납니다. 리눅스에서는 그냥 되므로 서버에서는 모르고 지나갑니다. try 블록 안에서 옮기지 말고, 블록이 끝나 스트림이 닫힌 뒤에 옮깁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static int processAndMove(Path file, Path dir) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        while (reader.readLine() != null) {
+            count++;
+        }
+    }
+    // reader 가 닫힌 뒤에 옮긴다
+    Files.createDirectories(dir);
+    Files.move(file, dir.resolve(file.getFileName()));
+    return count;
+}
+--- 사용
+System.out.println("처리 " + processAndMove(Paths.get("in/PART.csv"), Paths.get("done")) + "건, 옮김");
+--- 파일 in/PART.csv
+BRK-1001,120
+FLT-20,30
+
+### 잠깐 잠긴 파일은 다시 시도해서 옮기기
+> 백신이나 백업 프로그램이 파일을 잠깐 잡고 있으면 옮기기가 실패했다가 곧 됩니다. 정해진 횟수만 쉬었다 다시 하고, 파일이 없거나 이름이 겹친 것처럼 기다려도 안 풀리는 에러는 바로 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static void moveWithRetry(Path file, Path target, int maxTry, long waitMillis) throws IOException, InterruptedException {
+    for (int attempt = 1; ; attempt++) {
+        try {
+            Files.move(file, target);
+            return;
+        } catch (NoSuchFileException | FileAlreadyExistsException e) {
+            throw e;
+        } catch (FileSystemException e) {
+            if (attempt >= maxTry) {
+                throw e;
+            }
+            System.out.println(attempt + "번째 실패, 다시 시도합니다");
+            Thread.sleep(waitMillis);
+        }
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("done"));
+for (String name : new String[]{"PART.csv", "ORDER.csv", "VENDOR.csv"}) {
+    try {
+        moveWithRetry(Paths.get("in", name), Paths.get("done", name), 3, 1000);
+        System.out.println("옮김 " + name);
+    } catch (IOException e) {
+        System.out.println("에러 " + name + " " + e.getClass().getSimpleName());
+    }
+}
+--- 파일 in/PART.csv
+BRK-1001,120
+--- 파일 in/ORDER.csv
+SO-1001
+--- 파일 done/ORDER.csv
+어제 파일
+
+### 쓸 수 있는 폴더인지 배치 시작 전에 확인하기
+> 처리를 다 한 뒤 옮기다 권한 에러가 나면 되돌리기 어렵습니다. 시작할 때 폴더마다 임시 파일을 실제로 만들어 보고 지웁니다. Files.isWritable 은 윈도우 공유 폴더에서 실제와 다르게 답할 때가 있습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static List<String> checkDirs(List<Path> dirs) {
+    List<String> errors = new ArrayList<>();
+    for (Path dir : dirs) {
+        if (!Files.isDirectory(dir)) {
+            errors.add(dir + ": 폴더가 없습니다");
+            continue;
+        }
+        try {
+            Files.delete(Files.createTempFile(dir, ".write", ".tmp"));
+        } catch (IOException e) {
+            errors.add(dir + ": 쓸 수 없습니다 (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+    return errors;
+}
+--- 사용
+List<String> errors = checkDirs(Arrays.asList(Paths.get("in"), Paths.get("done"), Paths.get("error")));
+System.out.println(errors.isEmpty() ? "배치를 시작합니다" : "배치를 시작하지 않습니다 " + errors);
+Files.createDirectories(Paths.get("error"));
+errors = checkDirs(Arrays.asList(Paths.get("in"), Paths.get("done"), Paths.get("error")));
+System.out.println(errors.isEmpty() ? "배치를 시작합니다" : "배치를 시작하지 않습니다 " + errors);
+--- 파일 in/PART.csv
+BRK-1001,120
+--- 준비
+Files.createDirectories(Paths.get("done"));
+
+### 읽기 전용 파일 옮기고 지우기
+> 거래처가 준 파일에 읽기 전용 속성이 붙어 있으면 윈도우에서 지우기와 덮어쓰기가 AccessDeniedException 으로 실패합니다. 속성을 풀고 다시 합니다. 리눅스에서 지우기는 파일이 아니라 폴더의 쓰기 권한을 따릅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static void deleteReadOnly(Path file) throws IOException {
+    try {
+        Files.delete(file);
+    } catch (AccessDeniedException e) {
+        if (!file.toFile().setWritable(true)) {
+            throw e;
+        }
+        Files.delete(file);
+    }
+}
+--- 사용
+Path file = Paths.get("in/PART.csv");
+if (!file.toFile().setReadOnly()) {
+    throw new IOException("읽기 전용으로 바꾸지 못했습니다: " + file);
+}
+Files.createDirectories(Paths.get("done"));
+Path moved = Files.move(file, Paths.get("done/PART.csv"));
+System.out.println("옮김 " + moved.getFileName());
+deleteReadOnly(moved);
+System.out.println(Files.exists(moved) ? "남아 있음" : "지움");
+--- 파일 in/PART.csv
+BRK-1001,120
+
+### 옮기기 전에 디스크 여유 공간 확인하기
+> 다른 디스크로 복사하다 공간이 떨어지면 절반만 쓴 파일이 남습니다. 옮길 파일의 전체 크기에 남겨 둘 공간을 더해 먼저 비교합니다. 같은 디스크 안에서 옮길 때는 공간이 더 들지 않아 필요 없습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static void requireSpace(Path from, Path to, long reserveBytes) throws IOException {
+    long need = 0;
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(from)) {
+        for (Path p : stream) {
+            need += Files.isRegularFile(p) ? Files.size(p) : 0;
+        }
+    }
+    if (Files.getFileStore(to).getUsableSpace() - reserveBytes < need) {
+        throw new IOException("디스크 여유가 부족합니다. 옮길 파일 " + need + " byte");
+    }
+}
+--- 사용
+long mb = 1024L * 1024;
+// 뒤의 값은 부족한 상황을 보이려고 크게 준 것
+for (long reserve : new long[]{mb, Long.MAX_VALUE}) {
+    try {
+        requireSpace(Paths.get("in"), Paths.get("archive"), reserve);
+        System.out.println("여유가 있어 옮깁니다");
+    } catch (IOException e) {
+        System.out.println("에러 " + e.getMessage());
+    }
+}
+--- 파일 in/PART_01.csv
+BRK-1001,120
+--- 파일 in/PART_02.csv
+FLT-20,30
+--- 준비
+Files.createDirectories(Paths.get("archive"));
+
+### 기준 폴더 밖으로 나가는 경로 막기
+> 화면 파라미터나 DB 에서 받은 파일 이름에 ../ 나 절대 경로가 들어 있으면 엉뚱한 파일을 옮기거나 지웁니다. 경로를 정리한 뒤 기준 폴더로 시작하는지 확인합니다. 글자로 비교하면 /data/in 과 /data/in2 를 구분하지 못하므로 Path.startsWith 를 씁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static Path resolveInside(Path baseDir, String name) throws IOException {
+    if (name == null || name.trim().isEmpty()) {
+        throw new IOException("파일 이름이 없습니다");
+    }
+    Path base = baseDir.toRealPath();
+    Path file;
+    try {
+        file = base.resolve(name).normalize();
+    } catch (InvalidPathException e) {
+        throw new IOException("파일 이름에 쓸 수 없는 글자가 있습니다: " + name, e);
+    }
+    // 링크를 따라간 실제 위치도 기준 폴더 안이어야 한다
+    if (!file.startsWith(base) || file.equals(base) || (Files.exists(file) && !file.toRealPath().startsWith(base))) {
+        throw new IOException("기준 폴더 밖입니다: " + name);
+    }
+    return file;
+}
+--- 사용
+for (String name : new String[]{"PART.csv", "V001/PART.csv", "../conf/db.properties", "../in2/PART.csv", "/etc/passwd", ".", ""}) {
+    try {
+        Path file = resolveInside(Paths.get("in"), name);
+        System.out.println("[" + name + "] " + (Files.exists(file) ? "사용" : "파일 없음"));
+    } catch (IOException e) {
+        System.out.println("[" + name + "] 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/PART.csv
+BRK-1001,120
+--- 파일 in2/PART.csv
+FLT-20,30
+--- 파일 conf/db.properties
+url=
+
+### 작업 폴더 비우기 (비워도 되는 폴더만)
+> 배치 시작 때 work 폴더를 비웁니다. 경로 설정이 비어 있거나 틀리면 다른 폴더를 통째로 지울 수 있으므로, 비워도 되는 폴더에 미리 둔 표시 파일(.cleanable)이 있을 때만 지웁니다. 하위 폴더가 있으면 지우지 않고 에러로 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static final String CLEANABLE = ".cleanable";
+
+static int clearDir(Path dir) throws IOException {
+    if (!Files.isRegularFile(dir.resolve(CLEANABLE))) {
+        throw new IOException(CLEANABLE + " 파일이 없어 비우지 않습니다: " + dir);
+    }
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+        for (Path p : stream) {
+            if (Files.isDirectory(p)) {
+                throw new IOException("하위 폴더가 있어 비우지 않습니다: " + p.getFileName());
+            }
+            if (!p.getFileName().toString().equals(CLEANABLE)) {
+                files.add(p);
+            }
+        }
+    }
+    for (Path file : files) {
+        Files.delete(file);
+    }
+    return files.size();
+}
+--- 사용
+for (String dir : new String[]{"work", "in"}) {
+    try {
+        System.out.println(dir + " 지움 " + clearDir(Paths.get(dir)) + "개");
+    } catch (IOException e) {
+        System.out.println(dir + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 work/.cleanable
+--- 파일 work/PART.tmp
+BRK-1001
+--- 파일 work/ORDER.tmp
+SO-1001
+--- 파일 in/PART.csv
+BRK-1001,120
+
+### 보관 일수 지난 파일 지우기 (지우기 전에 목록만 보기)
+> 이름에 든 날짜로 보관 일수를 셉니다. dryRun 이 true 면 지울 목록만 보이고 지우지 않습니다. 처음 붙일 때는 며칠 동안 true 로 돌려 목록을 확인합니다. 날짜를 알 수 없는 파일은 지우지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+static final Pattern DATED = Pattern.compile("[A-Z]+_(\\d{8})\\.csv");
+
+static List<Path> deleteExpired(Path dir, LocalDate today, int keepDays, boolean dryRun) throws IOException {
+    if (keepDays < 1) {
+        throw new IllegalArgumentException("보관 일수는 1 이상이어야 합니다: " + keepDays);
+    }
+    String oldest = today.minusDays(keepDays).format(DateTimeFormatter.BASIC_ISO_DATE);
+    List<Path> expired = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+        for (Path p : stream) {
+            Matcher m = DATED.matcher(p.getFileName().toString());
+            if (m.matches() && m.group(1).compareTo(oldest) < 0) {
+                expired.add(p);
+            }
+        }
+    }
+    Collections.sort(expired);
+    if (!dryRun) {
+        for (Path file : expired) {
+            Files.delete(file);
+        }
+    }
+    return expired;
+}
+--- 사용
+LocalDate today = LocalDate.of(2026, 3, 2);
+for (boolean dryRun : new boolean[]{true, false}) {
+    System.out.println(dryRun ? "지울 목록" : "지운 목록");
+    for (Path file : deleteExpired(Paths.get("done"), today, 30, dryRun)) {
+        System.out.println("  " + file.getFileName());
+    }
+}
+--- 파일 done/PART_20260115.csv
+BRK-1001,90
+--- 파일 done/PART_20260130.csv
+BRK-1001,100
+--- 파일 done/PART_20260131.csv
+BRK-1001,110
+--- 파일 done/PART_20260301.csv
+BRK-1001,120
+--- 파일 done/README.txt
+지우면 안 되는 안내문
+
+### 날짜 폴더(done/2026/03/02) 단위로 지우기
+> 날짜 폴더로 나눠 옮겼을 때 보관 기간이 지난 날짜 폴더를 통째로 지웁니다. 폴더 이름이 연 · 월 · 일 모양이고 실제 날짜일 때만 지우므로 다른 폴더는 남습니다. 비게 된 월 · 연 폴더도 치웁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
+
+static List<LocalDate> deleteDateDirs(Path root, LocalDate deleteBefore) throws IOException {
+    List<Path> dirs = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(root, 3)) {
+        for (Path p : (Iterable<Path>) walk::iterator) {
+            if (root.relativize(p).getNameCount() == 3 && Files.isDirectory(p)) {
+                dirs.add(p);
+            }
+        }
+    }
+    Collections.sort(dirs);
+    List<LocalDate> deleted = new ArrayList<>();
+    for (Path dir : dirs) {
+        LocalDate date;
+        try {
+            date = LocalDate.parse(root.relativize(dir).toString().replace('\\', '/').replace('/', '-'));
+        } catch (DateTimeParseException e) {
+            System.out.println("날짜 폴더가 아니라 남김 " + root.relativize(dir).toString().replace('\\', '/'));
+            continue;
+        }
+        if (date.isBefore(deleteBefore)) {
+            deleteDir(dir);
+            deleteIfEmpty(dir.getParent());
+            deleteIfEmpty(dir.getParent().getParent());
+            deleted.add(date);
+        }
+    }
+    return deleted;
+}
+
+/** 파일만 든 폴더를 지운다. 하위 폴더에 파일이 있으면 예외. */
+static void deleteDir(Path dir) throws IOException {
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+        for (Path p : stream) {
+            Files.delete(p);
+        }
+    }
+    Files.delete(dir);
+}
+
+static void deleteIfEmpty(Path dir) throws IOException {
+    try {
+        Files.delete(dir);
+    } catch (DirectoryNotEmptyException e) {
+        // 남은 것이 있으면 그대로 둔다
+    }
+}
+--- 사용
+LocalDate today = LocalDate.of(2026, 3, 2);
+System.out.println("지운 날짜 " + deleteDateDirs(Paths.get("done"), today.minusMonths(1)));
+--- 파일 done/2025/12/31/PART.csv
+BRK-1001,80
+--- 파일 done/2026/02/01/PART.csv
+BRK-1001,90
+--- 파일 done/2026/02/01/ORDER.csv
+SO-1001
+--- 파일 done/2026/02/02/PART.csv
+BRK-1001,100
+--- 파일 done/2026/02/수동/PART.csv
+사람이 넣은 폴더
+
+### 오래된 파일을 지우되 최근 N개는 남기기
+> 전송이 한동안 끊기면 보관 일수만으로는 남은 파일이 모두 지워질 수 있습니다. 가장 최근 N개는 날짜와 상관없이 남기고, 나머지 중 기준일보다 오래된 것만 지웁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+// 규칙: STOCK_yyyyMMdd.csv (이름순이 날짜순)
+static int deleteOldKeepRecent(Path dir, LocalDate deleteBefore, int keepCount) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "STOCK_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].csv")) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    String firstKept = "STOCK_" + deleteBefore.format(DateTimeFormatter.BASIC_ISO_DATE) + ".csv";
+    int deleted = 0;
+    for (int i = 0; i < files.size() - keepCount; i++) {
+        if (files.get(i).getFileName().toString().compareTo(firstKept) < 0) {
+            Files.delete(files.get(i));
+            System.out.println("지움 " + files.get(i).getFileName());
+            deleted++;
+        }
+    }
+    return deleted;
+}
+--- 사용
+LocalDate today = LocalDate.of(2026, 3, 2);
+System.out.println("지운 파일 " + deleteOldKeepRecent(Paths.get("backup"), today.minusDays(30), 3) + "개");
+--- 파일 backup/STOCK_20251201.csv
+BRK-1001,80
+--- 파일 backup/STOCK_20251215.csv
+BRK-1001,90
+--- 파일 backup/STOCK_20260105.csv
+BRK-1001,100
+--- 파일 backup/STOCK_20260110.csv
+BRK-1001,110
+--- 파일 backup/STOCK_20260115.csv
+BRK-1001,120
+
+### 폴더 용량이 넘으면 오래된 파일부터 지우기
+> 디스크를 정해진 크기까지만 쓰게 합니다. 전체 크기가 한도 아래로 내려갈 때까지 수정 시각이 오래된 것부터 지웁니다. 가장 최근 파일 하나는 그것만으로 한도를 넘더라도 남깁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+static long shrink(Path dir, long maxBytes) throws IOException {
+    Map<Path, FileTime> times = new HashMap<>();
+    long total = 0;
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.log")) {
+        for (Path p : stream) {
+            times.put(p, Files.getLastModifiedTime(p));
+            total += Files.size(p);
+        }
+    }
+    List<Path> files = new ArrayList<>(times.keySet());
+    files.sort(Comparator.comparing((Path p) -> times.get(p)).thenComparing(Comparator.naturalOrder()));
+    for (int i = 0; i < files.size() - 1 && total > maxBytes; i++) {
+        long size = Files.size(files.get(i));
+        Files.delete(files.get(i));
+        total -= size;
+        System.out.println("지움 " + files.get(i).getFileName() + " " + size + " byte");
+    }
+    return total;
+}
+--- 사용
+System.out.println("남은 크기 " + shrink(Paths.get("logs"), 2500) + " byte");
+System.out.println("남은 크기 " + shrink(Paths.get("logs"), 100) + " byte");
+--- 준비
+Files.createDirectories(Paths.get("logs"));
+String[] names = {"batch_d.log", "batch_c.log", "batch_b.log", "batch_a.log"};
+for (int i = 0; i < names.length; i++) {
+    char[] text = new char[1000];
+    Arrays.fill(text, '0');
+    Path file = Files.write(Paths.get("logs", names[i]), new String(text).getBytes(StandardCharsets.UTF_8));
+    Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(Instant.parse("2026-03-0" + (i + 1) + "T00:00:00Z")));
+}
+
+### 처리한 파일을 gz 로 압축해 보관하기
+> CSV · 전문처럼 같은 글이 되풀이되는 파일은 압축하면 크게 줄어듭니다. 임시 이름으로 압축하고, 풀어서 원본과 같은지 확인한 뒤에만 원본을 지웁니다. 리눅스에서는 zcat · zgrep 으로 풀지 않고 볼 수 있습니다.
+--- 메서드
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+
+static Path gzipAndDelete(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Path target = dir.resolve(file.getFileName() + ".gz");
+    if (Files.exists(target)) {
+        throw new FileAlreadyExistsException(target.toString());
+    }
+    Path temp = dir.resolve(file.getFileName() + ".gz.tmp");
+    try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(temp))) {
+        Files.copy(file, out);
+    }
+    if (!sameContent(file, temp)) {
+        Files.delete(temp);
+        throw new IOException("압축한 내용이 원본과 다릅니다: " + file);
+    }
+    Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
+    Files.delete(file);
+    return target;
+}
+
+static boolean sameContent(Path file, Path gz) throws IOException {
+    try (InputStream a = new BufferedInputStream(Files.newInputStream(file));
+         InputStream b = new BufferedInputStream(new GZIPInputStream(Files.newInputStream(gz)))) {
+        int read;
+        while ((read = a.read()) != -1) {
+            if (read != b.read()) {
+                return false;
+            }
+        }
+        return b.read() == -1;
+    }
+}
+--- 사용
+Path file = Paths.get("done/PART.csv");
+long before = Files.size(file);
+Path gz = gzipAndDelete(file, Paths.get("archive"));
+System.out.println(gz.getFileName() + " 원본 " + before + " byte -> 압축 " + Files.size(gz) + " byte");
+System.out.println("원본 " + (Files.exists(file) ? "남음" : "지움"));
+--- 준비
+StringBuilder text = new StringBuilder();
+for (int i = 1; i <= 300; i++) {
+    text.append("BRK-1001,브레이크 패드,120\n");
+}
+Files.createDirectories(Paths.get("done"));
+Files.write(Paths.get("done/PART.csv"), text.toString().getBytes(StandardCharsets.UTF_8));
+
+### 지난달 파일을 zip 하나로 묶고 원본 지우기
+> 월초에 지난달 파일을 zip 하나로 묶습니다. 묶은 zip 을 다시 열어 파일 개수와 크기를 확인한 뒤 원본을 지웁니다. 대상이 없으면 빈 zip 을 만들지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
+
+static int zipMonth(Path dir, YearMonth month, Path archiveDir) throws IOException {
+    String yyyymm = month.format(DateTimeFormatter.ofPattern("yyyyMM"));
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*_" + yyyymm + "[0-9][0-9].csv")) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    if (files.isEmpty()) {
+        return 0;
+    }
+    Collections.sort(files);
+    Files.createDirectories(archiveDir);
+    Path target = archiveDir.resolve(yyyymm + ".zip");
+    if (Files.exists(target)) {
+        throw new FileAlreadyExistsException(target.toString());
+    }
+    Path temp = archiveDir.resolve(yyyymm + ".zip.tmp");
+    try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temp), StandardCharsets.UTF_8)) {
+        for (Path file : files) {
+            ZipEntry entry = new ZipEntry(file.getFileName().toString());
+            entry.setLastModifiedTime(Files.getLastModifiedTime(file));
+            zip.putNextEntry(entry);
+            Files.copy(file, zip);
+            zip.closeEntry();
+        }
+    }
+    try (ZipFile zip = new ZipFile(temp.toFile(), StandardCharsets.UTF_8)) {
+        for (Path file : files) {
+            ZipEntry entry = zip.getEntry(file.getFileName().toString());
+            if (entry == null || entry.getSize() != Files.size(file)) {
+                throw new IOException("zip 안의 파일이 원본과 다릅니다: " + file.getFileName());
+            }
+        }
+    }
+    Files.move(temp, target);
+    for (Path file : files) {
+        Files.delete(file);
+    }
+    return files.size();
+}
+--- 사용
+YearMonth thisMonth = YearMonth.of(2026, 3);
+System.out.println("지난달 묶은 파일 " + zipMonth(Paths.get("done"), thisMonth.minusMonths(1), Paths.get("archive")) + "개");
+System.out.println("두 달 전 묶은 파일 " + zipMonth(Paths.get("done"), thisMonth.minusMonths(2), Paths.get("archive")) + "개");
+--- 파일 done/PART_20260201.csv
+BRK-1001,100
+--- 파일 done/PART_20260228.csv
+BRK-1001,110
+--- 파일 done/PART_20260301.csv
+BRK-1001,120
+
+### 파일을 옮긴 뒤 빈 폴더 치우기
+> 하위 폴더의 파일을 다 옮기면 빈 폴더만 남습니다. 깊은 폴더부터 지워야 안쪽을 지워 비게 된 바깥 폴더도 함께 지워집니다. 파일이 남은 폴더는 Files.delete 가 지우지 않으므로 안전합니다. 기준 폴더 자체는 남깁니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
+
+static int deleteEmptyDirs(Path root) throws IOException {
+    List<Path> dirs = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(root)) {
+        for (Path p : (Iterable<Path>) walk::iterator) {
+            if (Files.isDirectory(p) && !p.equals(root)) {
+                dirs.add(p);
+            }
+        }
+    }
+    Collections.sort(dirs, Collections.reverseOrder());
+    int deleted = 0;
+    for (Path dir : dirs) {
+        try {
+            Files.delete(dir);
+            deleted++;
+        } catch (DirectoryNotEmptyException e) {
+            System.out.println("남김 " + root.relativize(dir).toString().replace('\\', '/'));
+        }
+    }
+    return deleted;
+}
+--- 사용
+System.out.println("지운 폴더 " + deleteEmptyDirs(Paths.get("in")) + "개");
+--- 파일 in/V003/PART.csv
+BLT-300,500
+--- 준비
+Files.createDirectories(Paths.get("in/V001/2026/03"));
+Files.createDirectories(Paths.get("in/V002"));
+
+### error 폴더의 파일을 다시 처리하게 되돌리기
+> 원인을 고친 뒤 error 의 파일을 in 으로 돌려 다음 실행이 처리하게 합니다. 함께 남긴 이유 파일(.err.txt)은 지웁니다. in 에 같은 이름의 새 파일이 와 있으면 덮어쓰지 않고 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static int retryErrors(Path errorDir, Path in, String glob) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(errorDir, glob)) {
+        for (Path p : stream) {
+            files.add(p);
+        }
+    }
+    Collections.sort(files);
+    int moved = 0;
+    for (Path file : files) {
+        try {
+            Files.move(file, in.resolve(file.getFileName()));
+            Files.deleteIfExists(errorDir.resolve(file.getFileName() + ".err.txt"));
+            moved++;
+        } catch (FileAlreadyExistsException e) {
+            System.out.println("in 에 같은 이름이 있어 남김 " + file.getFileName());
+        }
+    }
+    return moved;
+}
+--- 사용
+System.out.println("되돌림 " + retryErrors(Paths.get("error"), Paths.get("in"), "PART_*.csv") + "개");
+--- 파일 error/PART_01.csv
+BRK-1001,120
+--- 파일 error/PART_01.csv.err.txt
+DB 연결 실패
+--- 파일 error/PART_02.csv
+FLT-20,30
+--- 파일 error/PART_02.csv.err.txt
+DB 연결 실패
+--- 파일 error/ORDER_01.csv
+SO-1001
+--- 파일 in/PART_02.csv
+FLT-20,40
+
+### 재시도 횟수를 이름에 남기고 N번 넘으면 멈추기
+> DB 연결 실패처럼 다시 하면 될 수 있는 에러는 in 에 남겨 다음 실행에서 다시 처리합니다. 이름 뒤 .retry1, .retry2 로 횟수를 세고, 정한 횟수를 넘으면 error 로 보내 끝없이 되풀이하지 않게 합니다. 찾을 때 glob 을 *.csv{,.retry[0-9]} 로 주어야 횟수가 붙은 파일도 잡힙니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+static final int MAX_RETRY = 2;
+static final Pattern RETRY = Pattern.compile("(.+?)(?:\\.retry(\\d))?");
+
+/** 실패한 파일의 다음 경로를 정해 옮긴다. */
+static Path moveForRetry(Path file, Path errorDir) throws IOException {
+    Matcher m = RETRY.matcher(file.getFileName().toString());
+    if (!m.matches()) {
+        throw new IOException("이름을 읽지 못했습니다: " + file);
+    }
+    int count = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+    if (count < MAX_RETRY) {
+        return Files.move(file, file.resolveSibling(m.group(1) + ".retry" + (count + 1)));
+    }
+    Files.createDirectories(errorDir);
+    return Files.move(file, errorDir.resolve(m.group(1)));
+}
+--- 사용
+Path file = Paths.get("in/PART.csv");
+for (int run = 1; run <= 3; run++) {
+    file = moveForRetry(file, Paths.get("error"));
+    System.out.println(run + "번째 실패 -> " + file.toString().replace('\\', '/'));
+}
+--- 파일 in/PART.csv
+BRK-1001,120
