@@ -11,6 +11,7 @@
 - `kit/` 소스 손질 대본과 우리 플러그인 소스
   - `kit/ei-db` 데이터베이스(접속 · 콘솔 · 결과 · MyBatis · 생성 · ERD), 점검 `kit/ei-db/test/**/*Check.java`
   - `kit/ei-db/gridbench-verify` AG Grid 작업대 예제를 실제 AG Grid 로 확인하고 그림을 찍는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `GridCheck` 실패)
+  - `kit/ei-db/plsqlbench-verify` PL/SQL 작업대 예제를 실제 Oracle(도커)에서 돌려 결과를 예제 파일에 써 넣는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `PlsqlBenchCheck` 실패)
   - `kit/boot-servers` 서버 창(스프링 부트 · WAS), 점검 `src/test/java`
   - `kit/boot-servers/vuereact-verify` Vue · React 작업대 예제를 실제 Vue · React 로 돌려 확인하고 그림 · JavaScript 코드를 만드는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `VueReactBenchCheck` 실패)
   - `kit/sync` 동기화 창(Git · SVN), 점검 `SyncCheck.java`

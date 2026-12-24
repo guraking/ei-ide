@@ -20,7 +20,8 @@ import java.util.Set;
  * END IF · END LOOP · END WHILE · END REPEAT 는 겹을 닫지 않고, END CASE 는 CASE 만 닫는다.
  * CREATE 블록은 짝이 맞은 END 뒤 이름이 없거나 객체 이름과 같을 때만 끝난다(그 밖에는 / 줄에서). PostgreSQL 의 $$ 본문은 하나의 글자열로 본다.
  * 본문 겹(BEGIN · DECLARE · IS/AS)을 하나도 열지 않은 CREATE 블록(PostgreSQL EXECUTE FUNCTION 트리거 · RETURN 식 함수, MySQL 한 문장 트리거)과
- * IS/AS 바로 뒤가 글자열 · LANGUAGE · EXTERNAL 인 것(PostgreSQL 따옴표 본문, Oracle 호출 명세)은 첫 ; 에서 끝난다. 복합 트리거는 예외.
+ * IS/AS 바로 뒤가 글자열 · LANGUAGE · EXTERNAL 인 것(PostgreSQL 따옴표 본문, Oracle 호출 명세)은 첫 ; 에서 끝난다. 복합 트리거는 COMPOUND 가 한 겹을 열어 예외.
+ * 맨 앞의 라벨 <<이름>> 은 블록에 넣는다.
  * BEGIN 뒤가 TRANSACTION · WORK · ISOLATION 등이면 트랜잭션 시작 문장이다.
  * Oracle 의 WITH FUNCTION · PROCEDURE … END; SELECT … 는 안의 END; 에서 끊지 않고 겹이 모두 닫힌 뒤 본문 문장의 ; 에서 끝난다.
  * 문장 앞의 공백 · 주석은 문장에 넣지 않는다. hashComment 면(MySQL) 따옴표 밖의 # 부터 줄 끝까지도 주석이다.
@@ -92,6 +93,12 @@ public final class SqlSplitter {
         continue;
       }
       seg.code(i);
+      if (ch == '<' && next == '<' && seg.words.isEmpty()) {
+        // 블록 앞 라벨 <<이름>> 은 뒤의 DECLARE · BEGIN 과 한 문장이다.
+        int close = text.indexOf(">>", i);
+        i = seg.lastCode = close < 0 ? n : close + 2;
+        continue;
+      }
       if (ch == ';') {
         seg.other(ch);
         seg.lastCode = i + 1;
@@ -303,6 +310,10 @@ public final class SqlSplitter {
           header = false;
         }
         case "CASE" -> open.push("CASE");
+        // 복합 트리거는 COMPOUND TRIGGER 부터 맨 끝 END 까지가 한 겹이다(안의 지역 프로시저 END; 에서 끝나지 않는다).
+        case "COMPOUND" -> {
+          if (!opened && !header) open.push("COMPOUND");
+        }
         case "IS", "AS" -> {
           if (header) {
             open.push(DECL);
@@ -378,7 +389,7 @@ public final class SqlSplitter {
       if (tx) return true;
       if (withPlsql) return withMain && open.isEmpty();
       if (dollar || callSpec) return true;
-      if (!opened && open.isEmpty() && !words.contains("COMPOUND")) return true;
+      if (!opened && open.isEmpty()) return true;
       return closed && (name == null || endLabel == null || endLabel.equals(name));
     }
 

@@ -1,0 +1,2105 @@
+# PL/SQL 작업대 예제: 자주 나는 에러
+## 에러 원인 찾기
+### ORA-01403 데이터를 찾을 수 없습니다 | SELECT INTO 결과가 0건이면 납니다. 없을 수 있는 값이면 NO_DATA_FOUND 를 잡습니다
+DECLARE
+  V_USER_NM EX_USER.USER_NM%TYPE;
+BEGIN
+  SELECT USER_NM
+    INTO V_USER_NM
+    FROM EX_USER
+   WHERE USER_ID = 'nobody';
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    DBMS_OUTPUT.PUT_LINE('없는 사용자입니다');
+END;
+/
+@wrong
+DECLARE
+  V_USER_NM EX_USER.USER_NM%TYPE;
+BEGIN
+  SELECT USER_NM
+    INTO V_USER_NM
+    FROM EX_USER
+   WHERE USER_ID = 'nobody';
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+END;
+/
+@out 29379420
+[에러가 나는 코드]
+ORA-01403: 데이터를 찾을 수 없습니다.
+ORA-06512:  4행
+[고친 코드]
+없는 사용자입니다
+
+### PLS-00201 식별자를 선언해야 합니다 | 변수 이름을 잘못 썼거나 선언하지 않았을 때 납니다. 에러에 나온 줄의 이름을 DECLARE 와 비교합니다
+CREATE OR REPLACE PROCEDURE PR_ITEM_CNT IS
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ITEM;
+  DBMS_OUTPUT.PUT_LINE('품목 ' || V_CNT || '개');
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_ITEM_CNT IS
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ITEM;
+  DBMS_OUTPUT.PUT_LINE('품목 ' || V_COUNT || '개');
+END;
+/
+@out 478bc94b
+[에러가 나는 코드]
+PROCEDURE PR_ITEM_CNT 컴파일 에러
+  5행: PLS-00201: 'V_COUNT' 식별자가 정의되어야 합니다
+  5행: PL/SQL: Statement ignored
+[고친 코드]
+PROCEDURE PR_ITEM_CNT 컴파일 완료
+
+### ORA-01422 실제 인출은 요구된 것보다 많은 수의 행을 추출합니다 | SELECT INTO 결과가 2건 이상이면 납니다. 한 건만 나오게 조건을 PK 로 바꾸거나, 여러 건이 맞으면 FOR 문으로 돕니다
+BEGIN
+  FOR r IN (
+    SELECT USER_NM
+      FROM EX_USER
+     WHERE DEPT_CD = 'D110'
+     ORDER BY USER_ID
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE(r.USER_NM);
+  END LOOP;
+END;
+/
+@wrong
+DECLARE
+  V_USER_NM EX_USER.USER_NM%TYPE;
+BEGIN
+  SELECT USER_NM
+    INTO V_USER_NM
+    FROM EX_USER
+   WHERE DEPT_CD = 'D110';
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+END;
+/
+@out 298f7be2
+[에러가 나는 코드]
+ORA-01422: 정확한 인출로 인해 요청된 행 수 을(를) 초과하는 행이 반환되었습니다.
+ORA-06512:  4행
+[고친 코드]
+김철수
+이영희
+
+### ORA-06502 문자열 버퍼가 너무 작습니다 | 변수 길이보다 긴 값을 넣으면 납니다. 길이를 직접 적지 말고 칼럼의 %TYPE 을 쓰면 칼럼이 늘어나도 안 납니다
+DECLARE
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+BEGIN
+  SELECT ITEM_NM INTO V_ITEM_NM FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  DBMS_OUTPUT.PUT_LINE(V_ITEM_NM);
+END;
+/
+@wrong
+DECLARE
+  V_ITEM_NM VARCHAR2(5);
+BEGIN
+  SELECT ITEM_NM INTO V_ITEM_NM FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  DBMS_OUTPUT.PUT_LINE(V_ITEM_NM);
+END;
+/
+@out 678343e1
+[에러가 나는 코드]
+ORA-06502: PL/SQL: 값 또는 변환 오류 : 문자열 버퍼가 너무 작습니다
+ORA-06512:  4행
+[고친 코드]
+완제품 A
+
+### ORA-06502 숫자 정도가 너무 큽니다 | NUMBER(3) 처럼 자릿수를 정한 변수에 더 큰 값을 넣으면 납니다. 합계 · 계산 결과를 담는 변수는 넉넉하게 잡습니다
+DECLARE
+  V_TOTAL_QTY NUMBER;
+BEGIN
+  SELECT SUM(QTY) INTO V_TOTAL_QTY FROM EX_STOCK_TXN WHERE TXN_TYPE = 'IN';
+  V_TOTAL_QTY := V_TOTAL_QTY * 10;
+  DBMS_OUTPUT.PUT_LINE('10개월 입고 예상 ' || V_TOTAL_QTY);
+END;
+/
+@wrong
+DECLARE
+  V_TOTAL_QTY NUMBER(3);
+BEGIN
+  SELECT SUM(QTY) INTO V_TOTAL_QTY FROM EX_STOCK_TXN WHERE TXN_TYPE = 'IN';
+  V_TOTAL_QTY := V_TOTAL_QTY * 10;
+  DBMS_OUTPUT.PUT_LINE('10개월 입고 예상 ' || V_TOTAL_QTY);
+END;
+/
+@out ce6c0b43
+[에러가 나는 코드]
+ORA-06502: PL/SQL: 값 또는 변환 오류 : 숫자 정도가 너무 큽니다
+ORA-06512:  5행
+[고친 코드]
+10개월 입고 예상 7300
+
+### ORA-06502 문자를 숫자로 변환하는데 오류입니다 | PL/SQL 변수에 숫자가 아닌 문자열을 넣으면 납니다. 숫자가 아닐 수 있는 값은 TO_NUMBER 에 DEFAULT 를 적어 NULL 로 받습니다
+DECLARE
+  V_PRICE NUMBER;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_NM
+         , PRICE_TEXT
+      FROM EX_IF_ITEM
+     WHERE STATUS = 'READY'
+     ORDER BY IF_ID
+  ) LOOP
+    V_PRICE := TO_NUMBER(r.PRICE_TEXT DEFAULT NULL ON CONVERSION ERROR);
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_NM || ' ' || NVL(TO_CHAR(V_PRICE), '단가 확인 필요'));
+  END LOOP;
+END;
+/
+@wrong
+DECLARE
+  V_PRICE NUMBER;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_NM
+         , PRICE_TEXT
+      FROM EX_IF_ITEM
+     WHERE STATUS = 'READY'
+     ORDER BY IF_ID
+  ) LOOP
+    V_PRICE := r.PRICE_TEXT;
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_NM || ' ' || NVL(TO_CHAR(V_PRICE), '단가 확인 필요'));
+  END LOOP;
+END;
+/
+@out 7840be86
+[에러가 나는 코드]
+완제품 A (새 이름) 15500
+새 품목 D 2300
+ORA-06502: PL/SQL: 값 또는 변환 오류 : 문자를 숫자로 변환하는데 오류입니다
+ORA-06512:  12행
+ORA-06512:  12행
+[고친 코드]
+완제품 A (새 이름) 15500
+새 품목 D 2300
+반제품 B 단가 확인 필요
+코드 없는 품목 100
+
+### ORA-01722 수치가 부적합합니다 | SQL 안에서 숫자가 아닌 문자열을 숫자로 바꾸면 납니다. 문자 칼럼을 숫자와 바로 비교해도 칼럼 쪽이 숫자로 바뀌어 같은 에러가 납니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*)
+    INTO V_CNT
+    FROM EX_IF_ITEM
+   WHERE TO_NUMBER(PRICE_TEXT DEFAULT NULL ON CONVERSION ERROR) >= 2000;
+  DBMS_OUTPUT.PUT_LINE('2000원 이상 ' || V_CNT || '건');
+END;
+/
+@wrong
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*)
+    INTO V_CNT
+    FROM EX_IF_ITEM
+   WHERE PRICE_TEXT >= 2000;
+  DBMS_OUTPUT.PUT_LINE('2000원 이상 ' || V_CNT || '건');
+END;
+/
+@out c06f4e52
+[에러가 나는 코드]
+ORA-01722: UNISTR('\C721')을(를) 포함하는 문자열 값을 숫자로 변환할 수 없음: PRICE_TEXT
+ORA-03302: (ORA-01722 세부정보) 부적합한 문자열 값: 육천원
+ORA-06512:  4행
+[고친 코드]
+2000원 이상 2건
+
+### ORA-00001 무결성 제약 조건에 위배됩니다 (중복) | PK · 유니크 칼럼에 이미 있는 값을 넣으면 납니다. 있으면 수정하는 업무라면 DUP_VAL_ON_INDEX 를 잡아 UPDATE 합니다
+BEGIN
+  INSERT INTO EX_CODE (GROUP_CD, CODE, CODE_NM)
+  VALUES ('ITEM_TYPE', 'ROH', '원재료');
+  DBMS_OUTPUT.PUT_LINE('등록');
+EXCEPTION
+  WHEN DUP_VAL_ON_INDEX THEN
+    UPDATE EX_CODE
+       SET CODE_NM = '원재료'
+     WHERE GROUP_CD = 'ITEM_TYPE'
+       AND CODE = 'ROH';
+    DBMS_OUTPUT.PUT_LINE('이미 있어 이름만 수정');
+END;
+/
+@wrong
+BEGIN
+  INSERT INTO EX_CODE (GROUP_CD, CODE, CODE_NM)
+  VALUES ('ITEM_TYPE', 'ROH', '원재료');
+  DBMS_OUTPUT.PUT_LINE('등록');
+END;
+/
+@out 36189518
+[에러가 나는 코드]
+ORA-00001: 고유한 제약 조건(EX_CODE_PK)이 테이블 EX_CODE 열(GROUP_CD, CODE)에서 위반되었습니다.
+ORA-03301: (ORA-00001 세부정보) 열 값(GROUP_CD:'ITEM_TYPE', CODE:'ROH')이 있는 행이 존재합니다.
+ORA-06512:  2행
+[고친 코드]
+이미 있어 이름만 수정
+
+### ORA-02291 부모 키가 없습니다 | FK 칼럼에 부모 테이블에 없는 값을 넣으면 납니다. 부모를 먼저 넣거나 있는 값으로 바꿉니다
+BEGIN
+  INSERT INTO EX_DEPT (DEPT_CD, DEPT_NM) VALUES ('D300', '품질팀');
+  INSERT INTO EX_USER (USER_ID, USER_NM, DEPT_CD) VALUES ('user07', '새 사용자', 'D300');
+  DBMS_OUTPUT.PUT_LINE('등록했습니다');
+END;
+/
+@wrong
+BEGIN
+  INSERT INTO EX_USER (USER_ID, USER_NM, DEPT_CD) VALUES ('user07', '새 사용자', 'D300');
+  DBMS_OUTPUT.PUT_LINE('등록했습니다');
+END;
+/
+@out e6aaeaa1
+[에러가 나는 코드]
+ORA-02291: 무결성 제약조건(EX_USER_FK)이 위배되었습니다- 부모 키가 없습니다
+ORA-06512:  2행
+[고친 코드]
+등록했습니다
+
+### ORA-02292 자식 레코드가 발견되었습니다 | 다른 테이블이 참조하는 행을 지우면 납니다. 자식 행을 먼저 지우고 부모를 지웁니다
+BEGIN
+  DELETE FROM EX_ORDER_ITEM WHERE ORDER_ID = 1;
+  DELETE FROM EX_ORDER WHERE ORDER_ID = 1;
+  DBMS_OUTPUT.PUT_LINE('주문 ' || SQL%ROWCOUNT || '건 삭제');
+END;
+/
+@wrong
+BEGIN
+  DELETE FROM EX_ORDER WHERE ORDER_ID = 1;
+  DBMS_OUTPUT.PUT_LINE('주문 ' || SQL%ROWCOUNT || '건 삭제');
+END;
+/
+@out 5104a5ac
+[에러가 나는 코드]
+ORA-02292: 무결성 제약조건(EX_ORDER_ITEM_FK)이 위배되었습니다- 자식 레코드가 발견되었습니다
+ORA-06512:  2행
+[고친 코드]
+주문 1건 삭제
+
+### ORA-02290 체크 제약조건이 위배되었습니다 | CHECK 조건(여기서는 재고 0 이상)에 안 맞는 값이면 납니다. 수정할 때 조건을 같이 걸고 바뀐 건수로 부족한지 봅니다
+BEGIN
+  UPDATE EX_ITEM
+     SET STOCK_QTY = STOCK_QTY - 100
+   WHERE ITEM_CD = 'A100'
+     AND STOCK_QTY >= 100;
+  IF SQL%ROWCOUNT = 0 THEN
+    DBMS_OUTPUT.PUT_LINE('재고가 부족합니다');
+  END IF;
+END;
+/
+@wrong
+BEGIN
+  UPDATE EX_ITEM
+     SET STOCK_QTY = STOCK_QTY - 100
+   WHERE ITEM_CD = 'A100';
+  IF SQL%ROWCOUNT = 0 THEN
+    DBMS_OUTPUT.PUT_LINE('재고가 부족합니다');
+  END IF;
+END;
+/
+@out 21d81453
+[에러가 나는 코드]
+ORA-02290: 체크 제약조건(EX_ITEM_CK)이 위배되었습니다
+ORA-06512:  2행
+[고친 코드]
+재고가 부족합니다
+
+### ORA-01400 NULL 을 삽입할 수 없습니다 | NOT NULL 칼럼에 값을 안 넣거나 NULL 을 넣으면 납니다. 에러에 나온 칼럼에 넣는 값이 어디서 비는지 봅니다
+BEGIN
+  INSERT INTO EX_ORDER (ORDER_ID, ORDER_NO, USER_ID, ORDER_DT)
+  VALUES (EX_ORDER_SEQ.NEXTVAL, 'PO-202603-0001', 'user01', TRUNC(SYSDATE));
+  DBMS_OUTPUT.PUT_LINE('주문을 등록했습니다');
+END;
+/
+@wrong
+BEGIN
+  INSERT INTO EX_ORDER (ORDER_ID, ORDER_NO, USER_ID)
+  VALUES (EX_ORDER_SEQ.NEXTVAL, 'PO-202603-0001', 'user01');
+  DBMS_OUTPUT.PUT_LINE('주문을 등록했습니다');
+END;
+/
+@out 9402cb64
+[에러가 나는 코드]
+ORA-01400: NULL을 ("EX_ORDER"."ORDER_DT") 안에 삽입할 수 없습니다
+ORA-06512:  2행
+[고친 코드]
+주문을 등록했습니다
+
+### ORA-01407 NULL 로 업데이트할 수 없습니다 | 서브쿼리로 수정할 때 맞는 행이 없으면 NULL 이 들어가 납니다. NVL 로 0건일 때 값을 정합니다
+BEGIN
+  UPDATE EX_ORDER o
+     SET o.TOTAL_AMT = NVL((SELECT SUM(l.AMT) FROM EX_ORDER_ITEM l WHERE l.ORDER_ID = o.ORDER_ID), 0);
+  DBMS_OUTPUT.PUT_LINE(SQL%ROWCOUNT || '건 합계를 맞췄습니다');
+END;
+/
+@wrong
+BEGIN
+  UPDATE EX_ORDER o
+     SET o.TOTAL_AMT = (SELECT SUM(l.AMT) FROM EX_ORDER_ITEM l WHERE l.ORDER_ID = o.ORDER_ID);
+  DBMS_OUTPUT.PUT_LINE(SQL%ROWCOUNT || '건 합계를 맞췄습니다');
+END;
+/
+@out f02fb0d0
+[에러가 나는 코드]
+ORA-01407: NULL로 ("EX_ORDER"."TOTAL_AMT")을 업데이트할 수 없습니다
+ORA-06512:  2행
+[고친 코드]
+5건 합계를 맞췄습니다
+
+### ORA-12899 열에 대한 값이 너무 큼 | 칼럼 길이보다 긴 문자열을 넣으면 납니다. 길이는 바이트 기준일 수 있어 한글은 한 자가 3바이트입니다. 잘라도 되는 값이면 SUBSTRB 로 자릅니다
+BEGIN
+  UPDATE EX_IF_ITEM
+     SET ERR_MSG = SUBSTRB(RPAD('단가가 숫자가 아닙니다. ', 600, '확인 필요 '), 1, 500)
+   WHERE IF_ID = 3;
+  DBMS_OUTPUT.PUT_LINE('에러 내용을 남겼습니다');
+END;
+/
+@wrong
+BEGIN
+  UPDATE EX_IF_ITEM
+     SET ERR_MSG = RPAD('단가가 숫자가 아닙니다. ', 600, '확인 필요 ')
+   WHERE IF_ID = 3;
+  DBMS_OUTPUT.PUT_LINE('에러 내용을 남겼습니다');
+END;
+/
+@out 50e503a9
+[에러가 나는 코드]
+ORA-12899: "EX_IF_ITEM"."ERR_MSG" 열에 대한 값이 너무 큼(실제: 840, 최대값: 500)
+ORA-06512:  2행
+[고친 코드]
+에러 내용을 남겼습니다
+
+### ORA-01438 지정한 전체 자릿수보다 큰 값이 허용됩니다 | NUMBER(3) 칼럼에 네 자리 숫자를 넣으면 납니다. 넣기 전에 상한을 정하거나 칼럼을 늘립니다
+BEGIN
+  UPDATE EX_IF_ITEM
+     SET RETRY_CNT = LEAST(RETRY_CNT + 1000, 999)
+   WHERE IF_ID = 5;
+  DBMS_OUTPUT.PUT_LINE(SQL%ROWCOUNT || '건 수정');
+END;
+/
+@wrong
+BEGIN
+  UPDATE EX_IF_ITEM
+     SET RETRY_CNT = RETRY_CNT + 1000
+   WHERE IF_ID = 5;
+  DBMS_OUTPUT.PUT_LINE(SQL%ROWCOUNT || '건 수정');
+END;
+/
+@out aa3d2e6c
+[에러가 나는 코드]
+ORA-01438: 1001 값이 지정된 전체 자릿수 (3, 0)( 열)보다 큽니다.
+ORA-06512:  2행
+[고친 코드]
+1건 수정
+
+### ORA-01476 제수가 0 입니다 | 0으로 나누면 납니다. NULLIF 로 0을 NULL 로 바꾸면 결과가 NULL 이 되고 에러가 안 납니다
+DECLARE
+  V_RATE NUMBER;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , SAFE_QTY
+         , STOCK_QTY
+      FROM EX_ITEM
+     WHERE ITEM_TYPE = 'ROH'
+     ORDER BY ITEM_CD
+  ) LOOP
+    V_RATE := ROUND(r.SAFE_QTY / NULLIF(r.STOCK_QTY, 0) * 100, 1);
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || NVL(TO_CHAR(V_RATE), '재고 없음'));
+  END LOOP;
+END;
+/
+@wrong
+DECLARE
+  V_RATE NUMBER;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , SAFE_QTY
+         , STOCK_QTY
+      FROM EX_ITEM
+     WHERE ITEM_TYPE = 'ROH'
+     ORDER BY ITEM_CD
+  ) LOOP
+    V_RATE := ROUND(r.SAFE_QTY / r.STOCK_QTY * 100, 1);
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || NVL(TO_CHAR(V_RATE), '재고 없음'));
+  END LOOP;
+END;
+/
+@out efd8330c
+[에러가 나는 코드]
+C300 20
+ORA-01476: 제수가 0 입니다
+ORA-06512:  13행
+ORA-06512:  13행
+[고친 코드]
+C300 20
+C310 재고 없음
+
+### ORA-01858 숫자가 있어야 할 자리에 숫자가 아닌 문자가 있습니다 | 날짜 자리에 숫자가 아닌 문자열이 오면 납니다. 외부에서 받은 값은 DEFAULT NULL ON CONVERSION ERROR 로 NULL 로 받아 걸러 냅니다
+DECLARE
+  V_TEXT VARCHAR2(20) := '2026-03-미정';
+  V_DT   DATE;
+BEGIN
+  V_DT := TO_DATE(V_TEXT DEFAULT NULL ON CONVERSION ERROR, 'YYYY-MM-DD');
+  DBMS_OUTPUT.PUT_LINE('납기 ' || NVL(TO_CHAR(V_DT, 'YYYY-MM-DD'), '확인 필요'));
+END;
+/
+@wrong
+DECLARE
+  V_TEXT VARCHAR2(20) := '2026-03-미정';
+  V_DT   DATE;
+BEGIN
+  V_DT := TO_DATE(V_TEXT, 'YYYY-MM-DD');
+  DBMS_OUTPUT.PUT_LINE('납기 ' || NVL(TO_CHAR(V_DT, 'YYYY-MM-DD'), '확인 필요'));
+END;
+/
+@out 9f75d6e
+[에러가 나는 코드]
+ORA-01858: 숫자 문자 대신 숫자가 아닌 문자가 발견되었습니다.
+ORA-06512:  5행
+[고친 코드]
+납기 확인 필요
+
+### ORA-01861 리터럴이 형식 문자열과 일치하지 않음 | 날짜 문자열에 든 구분 글자가 형식과 다르면 납니다. JSON 에서 온 시각처럼 T 가 들어 있으면 형식에 "T" 를 적습니다
+DECLARE
+  V_DT DATE;
+BEGIN
+  V_DT := TO_DATE('2026-02-03T09:30:00', 'YYYY-MM-DD"T"HH24:MI:SS');
+  DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DT, 'YYYY-MM-DD HH24:MI'));
+END;
+/
+@wrong
+DECLARE
+  V_DT DATE;
+BEGIN
+  V_DT := TO_DATE('2026-02-03T09:30:00', 'YYYY-MM-DD HH24:MI:SS');
+  DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DT, 'YYYY-MM-DD HH24:MI'));
+END;
+/
+@out bdbdad21
+[에러가 나는 코드]
+ORA-01861: 리터럴이 형식 문자열과 일치하지 않음
+ORA-06512:  4행
+[고친 코드]
+2026-02-03 09:30
+
+### ORA-01843 월이 부적합합니다 | 월 자리에 01~12 가 아닌 값이 오면 납니다. 대부분 일 · 월 차례가 형식과 다릅니다
+DECLARE
+  V_DT DATE;
+BEGIN
+  V_DT := TO_DATE('20/01/2026', 'DD/MM/YYYY');
+  DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DT, 'YYYY-MM-DD'));
+END;
+/
+@wrong
+DECLARE
+  V_DT DATE;
+BEGIN
+  V_DT := TO_DATE('20/01/2026', 'MM/DD/YYYY');
+  DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DT, 'YYYY-MM-DD'));
+END;
+/
+@out 266bd2b1
+[에러가 나는 코드]
+ORA-01843: 부적합한 월이 지정되었습니다.
+ORA-06512:  4행
+[고친 코드]
+2026-01-20
+
+### ORA-01830 날짜 형식의 지정에 불필요한 데이터가 포함되어 있습니다 | 형식보다 날짜 문자열이 길면(보통 시각까지 있으면) 납니다. 형식에 시각까지 적습니다
+DECLARE
+  V_DT DATE;
+BEGIN
+  V_DT := TO_DATE('2026-01-05 13:20:00', 'YYYY-MM-DD HH24:MI:SS');
+  DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DT, 'YYYY-MM-DD HH24:MI'));
+END;
+/
+@wrong
+DECLARE
+  V_DT DATE;
+BEGIN
+  V_DT := TO_DATE('2026-01-05 13:20:00', 'YYYY-MM-DD');
+  DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DT, 'YYYY-MM-DD HH24:MI'));
+END;
+/
+@out 21cea491
+[에러가 나는 코드]
+ORA-01830: 전체 입력 문자열을 변환하기 전에 날짜 형식 그림이 끝납니다.
+ORA-06512:  4행
+[고친 코드]
+2026-01-05 13:20
+
+### ORA-00942 테이블 또는 뷰가 존재하지 않습니다 | 이름을 잘못 썼거나, 다른 스키마 테이블인데 스키마 이름 · 권한이 없을 때 납니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ORDER;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@wrong
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ORDERS;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@out 318a00c0
+[에러가 나는 코드]
+ORA-06550: 줄 4, 열35:PL/SQL: ORA-00942: 테이블 또는 뷰 이(가) 존재하지 않습니다.
+ORA-06550: 줄 4, 열3:PL/SQL: SQL Statement ignored
+[고친 코드]
+5건
+
+### ORA-00904 부적합한 식별자 | 테이블에 없는 칼럼 이름을 쓰면 납니다. 따옴표를 빼먹은 문자열 값(READY)도 칼럼으로 읽어 같은 에러가 납니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ORDER WHERE STATUS = 'READY';
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@wrong
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ORDER WHERE STATUS = READY;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@out 18b824b9
+[에러가 나는 코드]
+ORA-06550: 줄 4, 열59:PL/SQL: ORA-00904: "READY": 부적합한 식별자
+ORA-06550: 줄 4, 열3:PL/SQL: SQL Statement ignored
+[고친 코드]
+2건
+
+### ORA-00918 열의 정의가 애매합니다 | 조인한 테이블 여러 곳에 있는 칼럼을 별칭 없이 쓰면 납니다. 조인에서는 모든 칼럼에 별칭을 붙입니다
+SELECT
+       o.ORDER_NO
+     , o.USER_ID
+     , u.USER_NM
+  FROM EX_ORDER o
+     , EX_USER u
+ WHERE o.USER_ID = u.USER_ID
+   AND o.ORDER_ID = 1;
+@wrong
+SELECT
+       o.ORDER_NO
+     , USER_ID
+     , u.USER_NM
+  FROM EX_ORDER o
+     , EX_USER u
+ WHERE o.USER_ID = u.USER_ID
+   AND o.ORDER_ID = 1;
+@out a1b7db92
+[에러가 나는 코드]
+ORA-00918: USER_ID: 모호하게 지정된 열 - EX_USER 및 EX_ORDER에 표시됩니다.
+[고친 코드]
+ORDER_NO        USER_ID  USER_NM
+PO-202601-0001  user01   홍길동
+(1건)
+
+### ORA-00979 GROUP BY 표현식이 아닙니다 | 집계 함수가 아닌 칼럼은 모두 GROUP BY 에 있어야 합니다
+SELECT
+       d.DEPT_CD
+     , d.DEPT_NM
+     , COUNT(*) AS USER_CNT
+  FROM EX_DEPT d
+     , EX_USER u
+ WHERE d.DEPT_CD = u.DEPT_CD
+ GROUP BY d.DEPT_CD
+     , d.DEPT_NM
+ ORDER BY d.DEPT_CD;
+@wrong
+SELECT
+       d.DEPT_CD
+     , d.DEPT_NM
+     , COUNT(*) AS USER_CNT
+  FROM EX_DEPT d
+     , EX_USER u
+ WHERE d.DEPT_CD = u.DEPT_CD
+ GROUP BY d.DEPT_CD
+ ORDER BY d.DEPT_CD;
+@out b40aed32
+[에러가 나는 코드]
+ORA-00979: "D"."DEPT_NM"은(는) GROUP BY 절에 나타나거나 집계 함수에서 사용되어야 합니다.
+[고친 코드]
+DEPT_CD  DEPT_NM     USER_CNT
+D100     개발팀      1
+D110     개발 1파트  2
+D200     구매팀      2
+(3건)
+
+### ORA-00937 단일 그룹의 그룹 함수가 아닙니다 | COUNT · SUM 과 일반 칼럼을 같이 조회하면서 GROUP BY 가 없으면 납니다
+SELECT
+       STATUS
+     , COUNT(*) AS CNT
+  FROM EX_ORDER
+ GROUP BY STATUS
+ ORDER BY STATUS;
+@wrong
+SELECT
+       STATUS
+     , COUNT(*) AS CNT
+  FROM EX_ORDER
+ ORDER BY STATUS;
+@out c92d447
+[에러가 나는 코드]
+ORA-00937: 단일 그룹의 그룹 함수가 아닙니다
+[고친 코드]
+STATUS   CNT
+APPROVE  1
+CANCEL   1
+DONE     1
+READY    2
+(4건)
+
+### ORA-00947 값의 수가 충분하지 않습니다 | INSERT 칼럼 수보다 값이 적으면 납니다. 반대로 값이 많으면 ORA-00913 입니다. 칼럼과 값의 수 · 차례를 맞춥니다
+BEGIN
+  INSERT INTO EX_CODE (GROUP_CD, CODE, CODE_NM, SORT_NO)
+  VALUES ('ITEM_TYPE', 'PACK', '포장재', 4);
+  DBMS_OUTPUT.PUT_LINE('등록했습니다');
+END;
+/
+@wrong
+BEGIN
+  INSERT INTO EX_CODE (GROUP_CD, CODE, CODE_NM, SORT_NO)
+  VALUES ('ITEM_TYPE', 'PACK', '포장재');
+  DBMS_OUTPUT.PUT_LINE('등록했습니다');
+END;
+/
+@out d1df1813
+[에러가 나는 코드]
+ORA-06550: 줄 3, 열3:PL/SQL: ORA-00947: 값의 수가 충분하지 않습니다
+ORA-06550: 줄 2, 열3:PL/SQL: SQL Statement ignored
+[고친 코드]
+등록했습니다
+
+### ORA-01427 단일 행 하위 질의에 2개 이상의 행이 리턴되었습니다 | = 뒤나 SELECT 칼럼 자리의 서브쿼리가 여러 건이면 납니다. 여러 건이 맞으면 IN, 하나만 필요하면 MAX 를 씁니다
+SELECT
+       USER_ID
+     , USER_NM
+  FROM EX_USER
+ WHERE DEPT_CD IN (SELECT DEPT_CD FROM EX_DEPT WHERE UP_DEPT_CD = 'D000')
+ ORDER BY USER_ID;
+@wrong
+SELECT
+       USER_ID
+     , USER_NM
+  FROM EX_USER
+ WHERE DEPT_CD = (SELECT DEPT_CD FROM EX_DEPT WHERE UP_DEPT_CD = 'D000')
+ ORDER BY USER_ID;
+@out edced4fb
+[에러가 나는 코드]
+ORA-01427: 단일 행 하위 질의에 2개 이상의 행이 리턴되었습니다.
+[고친 코드]
+USER_ID  USER_NM
+user01   홍길동
+user04   박민수
+user05   최지우
+(3건)
+
+### ORA-30926 원본 테이블의 고정 행 집합을 가져올 수 없습니다 | MERGE 의 USING 쪽에 같은 키가 여러 건이면 납니다. USING 안에서 키마다 한 건이 되게 묶습니다
+MERGE INTO EX_ITEM t
+USING (
+  SELECT
+         ITEM_CD
+       , SUM(QTY) AS QTY
+    FROM EX_STOCK_TXN
+   WHERE TXN_TYPE = 'OUT'
+   GROUP BY ITEM_CD
+) s
+   ON (t.ITEM_CD = s.ITEM_CD)
+ WHEN MATCHED THEN
+   UPDATE SET t.STOCK_QTY = t.STOCK_QTY - s.QTY;
+@wrong
+MERGE INTO EX_ITEM t
+USING (
+  SELECT
+         ITEM_CD
+       , QTY
+    FROM EX_STOCK_TXN
+   WHERE TXN_TYPE = 'OUT'
+) s
+   ON (t.ITEM_CD = s.ITEM_CD)
+ WHEN MATCHED THEN
+   UPDATE SET t.STOCK_QTY = t.STOCK_QTY - s.QTY;
+@out efab7f0e
+[에러가 나는 코드]
+ORA-30926: 작업에서 동일한 행(rowid: 'AAAjSpAAYAAAABzAAA')을 두 번 업데이트하려고 시도했습니다.
+[고친 코드]
+MERGE 2건
+
+### ORA-38104 ON 절에서 참조된 열은 업데이트할 수 없습니다 | MERGE 의 ON 에 쓴 칼럼은 UPDATE SET 에 못 씁니다. 키 칼럼은 SET 에서 뺍니다
+MERGE INTO EX_CODE t
+USING (
+  SELECT
+         'ITEM_TYPE' AS GROUP_CD
+       , 'ROH' AS CODE
+       , '원재료' AS CODE_NM
+    FROM DUAL
+) s
+   ON (t.GROUP_CD = s.GROUP_CD AND t.CODE = s.CODE)
+ WHEN MATCHED THEN
+   UPDATE SET t.CODE_NM = s.CODE_NM;
+@wrong
+MERGE INTO EX_CODE t
+USING (
+  SELECT
+         'ITEM_TYPE' AS GROUP_CD
+       , 'ROH' AS CODE
+       , '원재료' AS CODE_NM
+    FROM DUAL
+) s
+   ON (t.GROUP_CD = s.GROUP_CD AND t.CODE = s.CODE)
+ WHEN MATCHED THEN
+   UPDATE SET t.CODE = s.CODE, t.CODE_NM = s.CODE_NM;
+@out aca54d69
+[에러가 나는 코드]
+ORA-38104: ON 절에서 참조되는 열은 업데이트할 수 없음: "T"."CODE"
+[고친 코드]
+MERGE 1건
+
+### ORA-02289 시퀀스가 존재하지 않습니다 | 시퀀스 이름이 틀렸거나 권한이 없을 때 납니다. USER_SEQUENCES 에서 이름을 확인합니다. PL/SQL 변수에 바로 넣을 때는 PLS-00201 로 나옵니다
+BEGIN
+  INSERT INTO EX_STOCK_TXN (TXN_ID, TXN_DT, ITEM_CD, TXN_TYPE, QTY)
+  VALUES (EX_TXN_SEQ.NEXTVAL, TRUNC(SYSDATE), 'A100', 'IN', 10);
+  DBMS_OUTPUT.PUT_LINE('입고했습니다');
+END;
+/
+@wrong
+BEGIN
+  INSERT INTO EX_STOCK_TXN (TXN_ID, TXN_DT, ITEM_CD, TXN_TYPE, QTY)
+  VALUES (EX_STOCK_TXN_SEQ.NEXTVAL, TRUNC(SYSDATE), 'A100', 'IN', 10);
+  DBMS_OUTPUT.PUT_LINE('입고했습니다');
+END;
+/
+@out 2a57a7c8
+[에러가 나는 코드]
+ORA-06550: 줄 3, 열11:PL/SQL: ORA-02289: 시퀀스가 존재하지 않습니다.
+ORA-06550: 줄 2, 열3:PL/SQL: SQL Statement ignored
+[고친 코드]
+입고했습니다
+
+### ORA-08002 시퀀스 CURRVAL 은 이 세션에서는 정의 되어 있지 않습니다 | CURRVAL 은 같은 세션에서 NEXTVAL 을 한 번 부른 뒤에만 쓸 수 있습니다
+DECLARE
+  V_ORDER_ID EX_ORDER.ORDER_ID%TYPE;
+BEGIN
+  V_ORDER_ID := EX_ORDER_SEQ.NEXTVAL;
+  DBMS_OUTPUT.PUT_LINE('방금 딴 번호 ' || EX_ORDER_SEQ.CURRVAL);
+END;
+/
+@wrong
+DECLARE
+  V_ORDER_ID EX_ORDER.ORDER_ID%TYPE;
+BEGIN
+  V_ORDER_ID := EX_ORDER_SEQ.CURRVAL;
+  DBMS_OUTPUT.PUT_LINE('방금 딴 번호 ' || EX_ORDER_SEQ.CURRVAL);
+END;
+/
+@out 81e3b110
+[에러가 나는 코드]
+ORA-08002: 시퀀스 EX_ORDER_SEQ.CURRVAL은 아직 이 세션에서 정의되어 있지 않습니다.
+ORA-06512:  4행
+[고친 코드]
+방금 딴 번호 1001
+
+### ORA-01008 모든 변수가 바인드되지 않았습니다 | 동적 SQL 의 바인드(:1, :2)보다 USING 값이 적으면 납니다. 같은 이름의 바인드도 SQL 에서는 나온 횟수만큼 넘깁니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM EX_ORDER WHERE STATUS = :1 AND USER_ID = :2'
+    INTO V_CNT
+    USING 'READY', 'user01';
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@wrong
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM EX_ORDER WHERE STATUS = :1 AND USER_ID = :2'
+    INTO V_CNT
+    USING 'READY';
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@out 217a5f99
+[에러가 나는 코드]
+ORA-01008: 바인드 변수 위치 표시자 2에 대한 값이 제공되지 않았습니다.
+ORA-06512:  4행
+[고친 코드]
+1건
+
+### ORA-01006 바인드 변수가 없습니다 | 동적 SQL 의 바인드보다 USING 값이 많으면 납니다. 조건을 붙이고 뺄 때 USING 도 같이 고칩니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM EX_ORDER WHERE STATUS = :1'
+    INTO V_CNT
+    USING 'READY';
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@wrong
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM EX_ORDER WHERE STATUS = :1'
+    INTO V_CNT
+    USING 'READY', 'user01';
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@out 2b3eadf5
+[에러가 나는 코드]
+ORA-01006: 바인드 변수가 존재하지 않습니다.
+ORA-06512:  4행
+[고친 코드]
+2건
+
+### ORA-00903 테이블 이름이 부적합합니다 | 테이블 이름은 바인드로 넘길 수 없습니다. DBMS_ASSERT 로 확인한 이름을 SQL 에 이어 붙입니다
+DECLARE
+  V_TABLE VARCHAR2(30) := 'EX_ORDER';
+  V_CNT   NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || DBMS_ASSERT.SQL_OBJECT_NAME(V_TABLE)
+    INTO V_CNT;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@wrong
+DECLARE
+  V_TABLE VARCHAR2(30) := 'EX_ORDER';
+  V_CNT   NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM :1'
+    INTO V_CNT
+    USING V_TABLE;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건');
+END;
+/
+@out 9501d736
+[에러가 나는 코드]
+ORA-00903: 테이블명이 부적합합니다
+ORA-06512:  5행
+[고친 코드]
+5건
+
+### ORA-06511 커서가 이미 열려 있습니다 | 닫지 않은 커서를 다시 OPEN 하면 납니다. 다 읽으면 CLOSE 합니다
+DECLARE
+  CURSOR CUR_USER(P_DEPT_CD VARCHAR2) IS
+    SELECT USER_NM FROM EX_USER WHERE DEPT_CD = P_DEPT_CD ORDER BY USER_ID;
+  V_USER_NM EX_USER.USER_NM%TYPE;
+BEGIN
+  OPEN CUR_USER('D100');
+  FETCH CUR_USER INTO V_USER_NM;
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+  CLOSE CUR_USER;
+
+  OPEN CUR_USER('D200');
+  FETCH CUR_USER INTO V_USER_NM;
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+  CLOSE CUR_USER;
+END;
+/
+@wrong
+DECLARE
+  CURSOR CUR_USER(P_DEPT_CD VARCHAR2) IS
+    SELECT USER_NM FROM EX_USER WHERE DEPT_CD = P_DEPT_CD ORDER BY USER_ID;
+  V_USER_NM EX_USER.USER_NM%TYPE;
+BEGIN
+  OPEN CUR_USER('D100');
+  FETCH CUR_USER INTO V_USER_NM;
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+
+  OPEN CUR_USER('D200');
+  FETCH CUR_USER INTO V_USER_NM;
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+  CLOSE CUR_USER;
+END;
+/
+@out 3f9dc97e
+[에러가 나는 코드]
+홍길동
+ORA-06511: PL/SQL: 커서가 이미 열려있습니다
+ORA-06512:  3행
+ORA-06512:  10행
+[고친 코드]
+홍길동
+박민수
+
+### ORA-01001 커서가 부적합합니다 | 열지 않았거나 이미 닫은 커서를 FETCH · CLOSE 하면 납니다. OPEN, FETCH, CLOSE 차례를 확인합니다
+DECLARE
+  CURSOR CUR_ITEM IS
+    SELECT ITEM_NM FROM EX_ITEM WHERE ITEM_TYPE = 'ROH' ORDER BY ITEM_CD;
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+BEGIN
+  OPEN CUR_ITEM;
+  LOOP
+    FETCH CUR_ITEM INTO V_ITEM_NM;
+    EXIT WHEN CUR_ITEM%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE(V_ITEM_NM);
+  END LOOP;
+  CLOSE CUR_ITEM;
+END;
+/
+@wrong
+DECLARE
+  CURSOR CUR_ITEM IS
+    SELECT ITEM_NM FROM EX_ITEM WHERE ITEM_TYPE = 'ROH' ORDER BY ITEM_CD;
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+BEGIN
+  LOOP
+    FETCH CUR_ITEM INTO V_ITEM_NM;
+    EXIT WHEN CUR_ITEM%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE(V_ITEM_NM);
+  END LOOP;
+  CLOSE CUR_ITEM;
+END;
+/
+@out de48d1da
+[에러가 나는 코드]
+ORA-01001: 커서 번호가 부적합하거나 없습니다.
+ORA-06512:  7행
+[고친 코드]
+원자재 C
+원자재 C1
+
+### ORA-01002 인출 시퀀스가 틀립니다 | FOR UPDATE 커서를 도는 중에 COMMIT 하면 잠금이 풀려 다음 FETCH 에서 납니다. COMMIT 은 LOOP 가 끝난 뒤에 합니다
+DECLARE
+  CURSOR CUR_IF IS
+    SELECT IF_ID FROM EX_IF_ITEM WHERE STATUS = 'READY' ORDER BY IF_ID FOR UPDATE;
+  V_CNT NUMBER := 0;
+BEGIN
+  FOR r IN CUR_IF LOOP
+    UPDATE EX_IF_ITEM SET STATUS = 'DONE' WHERE CURRENT OF CUR_IF;
+    V_CNT := V_CNT + 1;
+  END LOOP;
+  COMMIT;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건 처리');
+END;
+/
+@wrong
+DECLARE
+  CURSOR CUR_IF IS
+    SELECT IF_ID FROM EX_IF_ITEM WHERE STATUS = 'READY' ORDER BY IF_ID FOR UPDATE;
+  V_CNT NUMBER := 0;
+BEGIN
+  FOR r IN CUR_IF LOOP
+    UPDATE EX_IF_ITEM SET STATUS = 'DONE' WHERE CURRENT OF CUR_IF;
+    V_CNT := V_CNT + 1;
+    COMMIT;
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '건 처리');
+END;
+/
+@out 7eadad77
+[에러가 나는 코드]
+ORA-01002: 인출 시퀀스가 틀립니다
+ORA-06512:  6행
+ORA-06512:  6행
+[고친 코드]
+3건 처리
+
+### ORA-06530 초기화되지 않은 합성을 참조합니다 | 객체 타입 변수는 생성자로 만들기 전에는 NULL 이라 속성에 값을 못 넣습니다. 선언할 때 생성자를 부릅니다
+CREATE OR REPLACE TYPE TY_ADDR AS OBJECT (ZIP_CD VARCHAR2(5), ADDR VARCHAR2(200));
+/
+DECLARE
+  V_ADDR TY_ADDR := TY_ADDR(NULL, NULL);
+BEGIN
+  V_ADDR.ZIP_CD := '04524';
+  DBMS_OUTPUT.PUT_LINE('우편번호 ' || V_ADDR.ZIP_CD);
+END;
+/
+@wrong
+CREATE OR REPLACE TYPE TY_ADDR AS OBJECT (ZIP_CD VARCHAR2(5), ADDR VARCHAR2(200));
+/
+DECLARE
+  V_ADDR TY_ADDR;
+BEGIN
+  V_ADDR.ZIP_CD := '04524';
+  DBMS_OUTPUT.PUT_LINE('우편번호 ' || V_ADDR.ZIP_CD);
+END;
+/
+@out 4bfb6e2e
+[에러가 나는 코드]
+TYPE TY_ADDR 컴파일 완료
+ORA-06530: 초기화되지 않은 조합을 참조합니다
+ORA-06512:  4행
+[고친 코드]
+TYPE TY_ADDR 컴파일 완료
+우편번호 04524
+
+### ORA-06531 초기화되지 않은 모음을 참조합니다 | TABLE OF 변수는 생성자로 만들기 전에는 NULL 입니다. 선언할 때 빈 생성자 T_NAMES() 를 넣습니다
+DECLARE
+  TYPE T_NAMES IS TABLE OF VARCHAR2(100);
+  V_NAMES T_NAMES := T_NAMES();
+BEGIN
+  V_NAMES.EXTEND;
+  V_NAMES(1) := '완제품 A';
+  DBMS_OUTPUT.PUT_LINE(V_NAMES.COUNT || '개');
+END;
+/
+@wrong
+DECLARE
+  TYPE T_NAMES IS TABLE OF VARCHAR2(100);
+  V_NAMES T_NAMES;
+BEGIN
+  V_NAMES.EXTEND;
+  V_NAMES(1) := '완제품 A';
+  DBMS_OUTPUT.PUT_LINE(V_NAMES.COUNT || '개');
+END;
+/
+@out 976caea6
+[에러가 나는 코드]
+ORA-06531: 초기화되지 않은 모음을 참조합니다
+ORA-06512:  5행
+[고친 코드]
+1개
+
+### ORA-06533 첨자가 개수를 넘었습니다 | TABLE OF 변수는 값을 넣기 전에 EXTEND 로 자리를 늘려야 합니다. INDEX BY 타입은 EXTEND 가 필요 없습니다
+DECLARE
+  TYPE T_NAMES IS TABLE OF VARCHAR2(100);
+  V_NAMES T_NAMES := T_NAMES();
+BEGIN
+  FOR i IN 1 .. 3 LOOP
+    V_NAMES.EXTEND;
+    V_NAMES(i) := '품목 ' || i;
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE(V_NAMES.COUNT || '개');
+END;
+/
+@wrong
+DECLARE
+  TYPE T_NAMES IS TABLE OF VARCHAR2(100);
+  V_NAMES T_NAMES := T_NAMES();
+BEGIN
+  FOR i IN 1 .. 3 LOOP
+    V_NAMES(i) := '품목 ' || i;
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE(V_NAMES.COUNT || '개');
+END;
+/
+@out 49df7ae9
+[에러가 나는 코드]
+ORA-06533: 첨자가 개수를 넘었습니다
+ORA-06512:  6행
+[고친 코드]
+3개
+
+### ORA-06502 빈 배열을 FIRST .. LAST 로 돌 때 | 배열이 비면 FIRST · LAST 가 NULL 이라 FOR 문에서 납니다. 1 .. COUNT 로 돌면 0번 돌고 끝납니다
+DECLARE
+  TYPE T_NAMES IS TABLE OF EX_USER.USER_NM%TYPE;
+  V_NAMES T_NAMES;
+BEGIN
+  SELECT USER_NM BULK COLLECT INTO V_NAMES FROM EX_USER WHERE DEPT_CD = 'D900';
+  FOR i IN 1 .. V_NAMES.COUNT LOOP
+    DBMS_OUTPUT.PUT_LINE(V_NAMES(i));
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE(V_NAMES.COUNT || '명');
+END;
+/
+@wrong
+DECLARE
+  TYPE T_NAMES IS TABLE OF EX_USER.USER_NM%TYPE;
+  V_NAMES T_NAMES;
+BEGIN
+  SELECT USER_NM BULK COLLECT INTO V_NAMES FROM EX_USER WHERE DEPT_CD = 'D900';
+  FOR i IN V_NAMES.FIRST .. V_NAMES.LAST LOOP
+    DBMS_OUTPUT.PUT_LINE(V_NAMES(i));
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE(V_NAMES.COUNT || '명');
+END;
+/
+@out 487b44f4
+[에러가 나는 코드]
+ORA-06502: PL/SQL: 값 또는 변환 오류 
+ORA-06512:  6행
+[고친 코드]
+0명
+
+### ORA-01403 배열에 없는 키를 읽을 때 | INDEX BY 배열에서 없는 키를 읽어도 NO_DATA_FOUND 가 납니다. EXISTS 로 먼저 확인합니다
+DECLARE
+  TYPE T_CODES IS TABLE OF EX_CODE.CODE_NM%TYPE INDEX BY EX_CODE.CODE%TYPE;
+  V_CODES T_CODES;
+BEGIN
+  V_CODES('READY') := '작성중';
+  IF V_CODES.EXISTS('DONE') THEN
+    DBMS_OUTPUT.PUT_LINE(V_CODES('DONE'));
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('코드 이름이 없습니다');
+  END IF;
+END;
+/
+@wrong
+DECLARE
+  TYPE T_CODES IS TABLE OF EX_CODE.CODE_NM%TYPE INDEX BY EX_CODE.CODE%TYPE;
+  V_CODES T_CODES;
+BEGIN
+  V_CODES('READY') := '작성중';
+  DBMS_OUTPUT.PUT_LINE(V_CODES('DONE'));
+END;
+/
+@out 657a5184
+[에러가 나는 코드]
+ORA-01403: 데이터를 찾을 수 없습니다.
+ORA-06512:  6행
+[고친 코드]
+코드 이름이 없습니다
+
+### ORA-06592 CASE 문 실행 중 CASE 가 발견되지 않았습니다 | CASE 문에 맞는 WHEN 이 없고 ELSE 도 없으면 납니다. ELSE 를 꼭 적습니다
+DECLARE
+  V_STATUS EX_ORDER.STATUS%TYPE;
+BEGIN
+  SELECT STATUS INTO V_STATUS FROM EX_ORDER WHERE ORDER_ID = 5;
+  CASE V_STATUS
+    WHEN 'READY' THEN DBMS_OUTPUT.PUT_LINE('승인할 수 있습니다');
+    WHEN 'DONE'  THEN DBMS_OUTPUT.PUT_LINE('이미 끝났습니다');
+    ELSE DBMS_OUTPUT.PUT_LINE('처리할 수 없는 상태입니다: ' || V_STATUS);
+  END CASE;
+END;
+/
+@wrong
+DECLARE
+  V_STATUS EX_ORDER.STATUS%TYPE;
+BEGIN
+  SELECT STATUS INTO V_STATUS FROM EX_ORDER WHERE ORDER_ID = 5;
+  CASE V_STATUS
+    WHEN 'READY' THEN DBMS_OUTPUT.PUT_LINE('승인할 수 있습니다');
+    WHEN 'DONE'  THEN DBMS_OUTPUT.PUT_LINE('이미 끝났습니다');
+  END CASE;
+END;
+/
+@out c3a5ec9b
+[에러가 나는 코드]
+ORA-06592: CASE 문을 실행하는 중 CASE를 찾을 수 없음
+ORA-06512:  8행
+[고친 코드]
+처리할 수 없는 상태입니다: CANCEL
+
+### ORA-06503 함수가 값을 반환하지 않았습니다 | 펑션이 RETURN 없이 끝나는 길이 있으면 납니다. 모든 갈래가 RETURN 으로 끝나는지 봅니다
+CREATE OR REPLACE FUNCTION FN_GRADE(P_SALARY IN NUMBER) RETURN VARCHAR2 IS
+BEGIN
+  IF P_SALARY >= 5000000 THEN
+    RETURN 'A';
+  ELSIF P_SALARY >= 4000000 THEN
+    RETURN 'B';
+  END IF;
+  RETURN 'C';
+END;
+/
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(FN_GRADE(3600000));
+END;
+/
+@wrong
+CREATE OR REPLACE FUNCTION FN_GRADE(P_SALARY IN NUMBER) RETURN VARCHAR2 IS
+BEGIN
+  IF P_SALARY >= 5000000 THEN
+    RETURN 'A';
+  ELSIF P_SALARY >= 4000000 THEN
+    RETURN 'B';
+  END IF;
+END;
+/
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(FN_GRADE(3600000));
+END;
+/
+@out b26701db
+[에러가 나는 코드]
+FUNCTION FN_GRADE 컴파일 완료
+ORA-06503: PL/SQL: 함수가 값 없이 반환되었습니다.
+ORA-06512: "FN_GRADE",  8행
+ORA-06512:  2행
+[고친 코드]
+FUNCTION FN_GRADE 컴파일 완료
+C
+
+### ORA-06508 PL/SQL 프로그램 단위를 찾을 수 없습니다 (ORA-04063) | 부른 패키지가 쓰는 테이블 · 뷰가 바뀌어 깨진 상태면 납니다. 부르는 쪽이 아니라 깨진 패키지를 고쳐 다시 컴파일합니다
+CREATE OR REPLACE VIEW EX_TMP_ITEM_V AS
+SELECT
+       ITEM_CD
+     , SAFE_QTY AS MIN_QTY
+  FROM EX_ITEM;
+CREATE OR REPLACE PACKAGE PKG_ITEM IS
+  FUNCTION FN_MIN_QTY(P_ITEM_CD IN VARCHAR2) RETURN NUMBER;
+END;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_ITEM IS
+  FUNCTION FN_MIN_QTY(P_ITEM_CD IN VARCHAR2) RETURN NUMBER IS
+    V_QTY NUMBER;
+  BEGIN
+    SELECT MIN_QTY INTO V_QTY FROM EX_TMP_ITEM_V WHERE ITEM_CD = P_ITEM_CD;
+    RETURN V_QTY;
+  END;
+END;
+/
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(PKG_ITEM.FN_MIN_QTY('A100'));
+END;
+/
+@wrong
+CREATE OR REPLACE VIEW EX_TMP_ITEM_V AS
+SELECT
+       ITEM_CD
+     , SAFE_QTY
+  FROM EX_ITEM;
+CREATE OR REPLACE PACKAGE PKG_ITEM IS
+  FUNCTION FN_MIN_QTY(P_ITEM_CD IN VARCHAR2) RETURN NUMBER;
+END;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_ITEM IS
+  FUNCTION FN_MIN_QTY(P_ITEM_CD IN VARCHAR2) RETURN NUMBER IS
+    V_QTY NUMBER;
+  BEGIN
+    SELECT SAFE_QTY INTO V_QTY FROM EX_TMP_ITEM_V WHERE ITEM_CD = P_ITEM_CD;
+    RETURN V_QTY;
+  END;
+END;
+/
+-- 뷰의 칼럼 이름이 바뀌면 패키지가 깨진다
+CREATE OR REPLACE VIEW EX_TMP_ITEM_V AS
+SELECT
+       ITEM_CD
+     , SAFE_QTY AS MIN_QTY
+  FROM EX_ITEM;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(PKG_ITEM.FN_MIN_QTY('A100'));
+END;
+/
+@out 25499217
+[에러가 나는 코드]
+CREATE 완료
+PACKAGE PKG_ITEM 컴파일 완료
+PACKAGE BODY PKG_ITEM 컴파일 완료
+CREATE 완료
+ORA-04063: package body "PKG_ITEM"에 오류가 있습니다
+ORA-06508: PL/SQL: 호출 중인 프로그램 단위를 찾을 수 없습니다(: "PKG_ITEM").
+ORA-06512:  2행
+[고친 코드]
+CREATE 완료
+PACKAGE PKG_ITEM 컴파일 완료
+PACKAGE BODY PKG_ITEM 컴파일 완료
+10
+
+### ORA-04091 테이블이 변경되어 트리거가 볼 수 없습니다 | 행 트리거(FOR EACH ROW)에서 자기 테이블을 조회하면 납니다. 문장 트리거로 바꾸면 수정이 끝난 뒤의 값을 볼 수 있습니다
+CREATE OR REPLACE TRIGGER TRG_CODE_CHECK
+AFTER UPDATE OF USE_YN ON EX_CODE
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_CODE WHERE GROUP_CD = 'ITEM_TYPE' AND USE_YN = 'Y';
+  IF V_CNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '쓰는 품목 유형이 하나는 있어야 합니다.');
+  END IF;
+END;
+/
+UPDATE EX_CODE SET USE_YN = 'N' WHERE GROUP_CD = 'ITEM_TYPE' AND CODE = 'ROH';
+@wrong
+CREATE OR REPLACE TRIGGER TRG_CODE_CHECK
+AFTER UPDATE OF USE_YN ON EX_CODE
+FOR EACH ROW
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_CODE WHERE GROUP_CD = 'ITEM_TYPE' AND USE_YN = 'Y';
+  IF V_CNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '쓰는 품목 유형이 하나는 있어야 합니다.');
+  END IF;
+END;
+/
+UPDATE EX_CODE SET USE_YN = 'N' WHERE GROUP_CD = 'ITEM_TYPE' AND CODE = 'ROH';
+@out 5dac4c15
+[에러가 나는 코드]
+TRIGGER TRG_CODE_CHECK 컴파일 완료
+ORA-04091: EX_CODE 테이블이 변경되어 트리거/함수가 볼 수 없습니다.
+ORA-06512: "TRG_CODE_CHECK",  4행
+ORA-04088: 트리거 'TRG_CODE_CHECK'의 수행시 오류
+[고친 코드]
+TRIGGER TRG_CODE_CHECK 컴파일 완료
+UPDATE 1건
+
+### ORA-04092 트리거에서 COMMIT 을 할 수 없습니다 | 트리거는 부른 문장의 트랜잭션 안에서 돌아 COMMIT · ROLLBACK 을 못 합니다. COMMIT 을 빼면 부른 쪽이 커밋할 때 같이 저장됩니다
+CREATE OR REPLACE TRIGGER TRG_DEPT_HIST
+AFTER UPDATE OF DEPT_NM ON EX_DEPT
+FOR EACH ROW
+BEGIN
+  INSERT INTO EX_HISTORY (HIST_ID, TABLE_NM, KEY_VALUE, OLD_VALUE, NEW_VALUE)
+  VALUES (EX_HIST_SEQ.NEXTVAL, 'EX_DEPT', :OLD.DEPT_CD, :OLD.DEPT_NM, :NEW.DEPT_NM);
+END;
+/
+UPDATE EX_DEPT SET DEPT_NM = '자재팀' WHERE DEPT_CD = 'D200';
+@wrong
+CREATE OR REPLACE TRIGGER TRG_DEPT_HIST
+AFTER UPDATE OF DEPT_NM ON EX_DEPT
+FOR EACH ROW
+BEGIN
+  INSERT INTO EX_HISTORY (HIST_ID, TABLE_NM, KEY_VALUE, OLD_VALUE, NEW_VALUE)
+  VALUES (EX_HIST_SEQ.NEXTVAL, 'EX_DEPT', :OLD.DEPT_CD, :OLD.DEPT_NM, :NEW.DEPT_NM);
+  COMMIT;
+END;
+/
+UPDATE EX_DEPT SET DEPT_NM = '자재팀' WHERE DEPT_CD = 'D200';
+@out 26da41c5
+[에러가 나는 코드]
+TRIGGER TRG_DEPT_HIST 컴파일 완료
+ORA-04092: 트리거 안에 COMMIT를 할 수 없습니다
+ORA-06512: "TRG_DEPT_HIST",  4행
+ORA-04088: 트리거 'TRG_DEPT_HIST'의 수행시 오류
+[고친 코드]
+TRIGGER TRG_DEPT_HIST 컴파일 완료
+UPDATE 1건
+
+### ORA-14551 질의 안에 DML 작업을 수행할 수 없습니다 | INSERT · UPDATE 를 하는 펑션을 SELECT 에서 부르면 납니다. PL/SQL 블록에서 변수로 받아 부릅니다
+CREATE OR REPLACE FUNCTION FN_RETRY_ADD(P_IF_ID IN NUMBER) RETURN NUMBER IS
+  V_CNT EX_IF_ITEM.RETRY_CNT%TYPE;
+BEGIN
+  UPDATE EX_IF_ITEM SET RETRY_CNT = RETRY_CNT + 1 WHERE IF_ID = P_IF_ID
+  RETURNING RETRY_CNT INTO V_CNT;
+  RETURN V_CNT;
+END;
+/
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  V_CNT := FN_RETRY_ADD(5);
+  DBMS_OUTPUT.PUT_LINE('재시도 ' || V_CNT || '번');
+END;
+/
+@wrong
+CREATE OR REPLACE FUNCTION FN_RETRY_ADD(P_IF_ID IN NUMBER) RETURN NUMBER IS
+  V_CNT EX_IF_ITEM.RETRY_CNT%TYPE;
+BEGIN
+  UPDATE EX_IF_ITEM SET RETRY_CNT = RETRY_CNT + 1 WHERE IF_ID = P_IF_ID
+  RETURNING RETRY_CNT INTO V_CNT;
+  RETURN V_CNT;
+END;
+/
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT FN_RETRY_ADD(5) INTO V_CNT FROM DUAL;
+  DBMS_OUTPUT.PUT_LINE('재시도 ' || V_CNT || '번');
+END;
+/
+@out d43938f8
+[에러가 나는 코드]
+FUNCTION FN_RETRY_ADD 컴파일 완료
+ORA-14551: 질의 안에 DML 작업을 수행할 수 없습니다 
+ORA-06512: "FN_RETRY_ADD",  4행
+ORA-06512:  4행
+[고친 코드]
+FUNCTION FN_RETRY_ADD 컴파일 완료
+재시도 2번
+
+### ORA-14552 질의 안에 DDL, 커밋, 롤백을 수행할 수 없습니다 | SELECT 에서 부르는 펑션 안에 COMMIT 이 있으면 납니다. 조회용 펑션에서는 COMMIT 을 뺍니다
+CREATE OR REPLACE FUNCTION FN_STOCK_QTY(P_ITEM_CD IN VARCHAR2) RETURN NUMBER IS
+  V_QTY EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  SELECT STOCK_QTY INTO V_QTY FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD;
+  RETURN V_QTY;
+END;
+/
+SELECT FN_STOCK_QTY('A100') AS STOCK_QTY FROM DUAL;
+@wrong
+CREATE OR REPLACE FUNCTION FN_STOCK_QTY(P_ITEM_CD IN VARCHAR2) RETURN NUMBER IS
+  V_QTY EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  SELECT STOCK_QTY INTO V_QTY FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD;
+  COMMIT;
+  RETURN V_QTY;
+END;
+/
+SELECT FN_STOCK_QTY('A100') AS STOCK_QTY FROM DUAL;
+@out 8a59dfb9
+[에러가 나는 코드]
+FUNCTION FN_STOCK_QTY 컴파일 완료
+ORA-14552: 질의 안에 또는 DML 안에 DDL, 커밋 또는 롤백을 수행할 수 없습니다 
+ORA-06512: "FN_STOCK_QTY",  5행
+[고친 코드]
+FUNCTION FN_STOCK_QTY 컴파일 완료
+STOCK_QTY
+30
+(1건)
+
+### ORA-06519 활성 자율 트랜잭션이 발견되어 롤백되었습니다 | PRAGMA AUTONOMOUS_TRANSACTION 프로시저가 COMMIT · ROLLBACK 없이 끝나면 납니다. 끝나기 전에 COMMIT 합니다
+CREATE OR REPLACE PROCEDURE PR_ERROR_LOG(P_MSG IN VARCHAR2) IS
+  PRAGMA AUTONOMOUS_TRANSACTION;
+BEGIN
+  INSERT INTO EX_ERROR_LOG (LOG_ID, ERR_MSG, LOG_DT) VALUES (EX_LOG_SEQ.NEXTVAL, P_MSG, SYSDATE);
+  COMMIT;
+END;
+/
+BEGIN
+  PR_ERROR_LOG('단가가 없습니다');
+  DBMS_OUTPUT.PUT_LINE('로그를 남겼습니다');
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_ERROR_LOG(P_MSG IN VARCHAR2) IS
+  PRAGMA AUTONOMOUS_TRANSACTION;
+BEGIN
+  INSERT INTO EX_ERROR_LOG (LOG_ID, ERR_MSG, LOG_DT) VALUES (EX_LOG_SEQ.NEXTVAL, P_MSG, SYSDATE);
+END;
+/
+BEGIN
+  PR_ERROR_LOG('단가가 없습니다');
+  DBMS_OUTPUT.PUT_LINE('로그를 남겼습니다');
+END;
+/
+@out 7d7a61b7
+[에러가 나는 코드]
+PROCEDURE PR_ERROR_LOG 컴파일 완료
+ORA-06519: 자율적인 트랜잭션 사용이 발견되었고 롤백 되었습니다
+ORA-06512: "PR_ERROR_LOG",  5행
+ORA-06512:  2행
+[고친 코드]
+PROCEDURE PR_ERROR_LOG 컴파일 완료
+로그를 남겼습니다
+
+### ORA-00054 리소스가 사용 중입니다 (NOWAIT) | 다른 트랜잭션이 잠근 행을 FOR UPDATE NOWAIT 로 읽으면 납니다. 에러를 잡아 「처리 중」 으로 돌려줍니다. 자율 트랜잭션은 다른 접속을 대신한 것입니다
+CREATE OR REPLACE PROCEDURE PR_ITEM_LOCK(P_ITEM_CD IN VARCHAR2) IS
+  PRAGMA AUTONOMOUS_TRANSACTION;
+  V_QTY  EX_ITEM.STOCK_QTY%TYPE;
+  E_BUSY EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_BUSY, -54);
+BEGIN
+  SELECT STOCK_QTY INTO V_QTY FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD FOR UPDATE NOWAIT;
+  DBMS_OUTPUT.PUT_LINE('잠갔습니다');
+  ROLLBACK;
+EXCEPTION
+  WHEN E_BUSY THEN
+    DBMS_OUTPUT.PUT_LINE('다른 사용자가 처리 중입니다');
+END;
+/
+BEGIN
+  UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY - 1 WHERE ITEM_CD = 'A100';
+  PR_ITEM_LOCK('A100');
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_ITEM_LOCK(P_ITEM_CD IN VARCHAR2) IS
+  PRAGMA AUTONOMOUS_TRANSACTION;
+  V_QTY  EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  SELECT STOCK_QTY INTO V_QTY FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD FOR UPDATE NOWAIT;
+  DBMS_OUTPUT.PUT_LINE('잠갔습니다');
+  ROLLBACK;
+END;
+/
+BEGIN
+  UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY - 1 WHERE ITEM_CD = 'A100';
+  PR_ITEM_LOCK('A100');
+END;
+/
+@out 7733e45d
+[에러가 나는 코드]
+PROCEDURE PR_ITEM_LOCK 컴파일 완료
+ORA-00054: 잠금(유형: "TX", 이름: "Transaction", 설명: "Lock held by a transaction to allow other transactions to wait for it")은 현재 다른 세션에서 보유하고 있으므로 확보를 실패했습니다. 잠그려는 리소스가 131105("usn<<16 | slot") 및 2668("sequence")에 의해 식별될 수 있습니다.
+ORA-40097: 현재 트랜잭션 ID 2.33.2668이(가) 보유한 행 잠금 확보를 실패했습니다.
+ORA-06512: "PR_ITEM_LOCK",  5행
+ORA-06512:  3행
+[고친 코드]
+PROCEDURE PR_ITEM_LOCK 컴파일 완료
+다른 사용자가 처리 중입니다
+
+### ORA-00060 자원 대기중 교착 상태가 검출되었습니다 | 서로 상대가 잠근 행을 기다리면 납니다. 여기서는 부른 쪽이 고친 행을 자율 트랜잭션이 또 고쳐서 났습니다. 같은 행은 같은 트랜잭션에서 고칩니다
+CREATE OR REPLACE PROCEDURE PR_ITEM_UPD_DT(P_ITEM_CD IN VARCHAR2) IS
+BEGIN
+  UPDATE EX_ITEM SET UPD_DT = SYSDATE WHERE ITEM_CD = P_ITEM_CD;
+END;
+/
+BEGIN
+  UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY - 1 WHERE ITEM_CD = 'A100';
+  PR_ITEM_UPD_DT('A100');
+  DBMS_OUTPUT.PUT_LINE('수정했습니다');
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_ITEM_UPD_DT(P_ITEM_CD IN VARCHAR2) IS
+  PRAGMA AUTONOMOUS_TRANSACTION;
+BEGIN
+  UPDATE EX_ITEM SET UPD_DT = SYSDATE WHERE ITEM_CD = P_ITEM_CD;
+  COMMIT;
+END;
+/
+BEGIN
+  UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY - 1 WHERE ITEM_CD = 'A100';
+  PR_ITEM_UPD_DT('A100');
+  DBMS_OUTPUT.PUT_LINE('수정했습니다');
+END;
+/
+@out c111296d
+[에러가 나는 코드]
+PROCEDURE PR_ITEM_UPD_DT 컴파일 완료
+ORA-00060: 자원 대기중 교착 상태가 검출되었습니다
+ORA-06512: "PR_ITEM_UPD_DT",  4행
+ORA-06512:  3행
+[고친 코드]
+PROCEDURE PR_ITEM_UPD_DT 컴파일 완료
+수정했습니다
+
+### ORA-20001 RAISE_APPLICATION_ERROR 로 낸 업무 에러 | ORA-20000 ~ 20999 는 개발자가 직접 낸 에러입니다. 메시지가 원인이므로 업무 조건을 맞추거나, 부르는 쪽에서 EXCEPTION_INIT 으로 잡습니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_APPROVE(P_ORDER_ID IN NUMBER) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'APPROVE' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '승인할 수 없는 주문입니다: ' || P_ORDER_ID);
+  END IF;
+END;
+/
+DECLARE
+  E_BIZ EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_BIZ, -20001);
+BEGIN
+  PR_ORDER_APPROVE(3);
+EXCEPTION
+  WHEN E_BIZ THEN
+    DBMS_OUTPUT.PUT_LINE('건너뜀: ' || SQLERRM);
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_ORDER_APPROVE(P_ORDER_ID IN NUMBER) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'APPROVE' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '승인할 수 없는 주문입니다: ' || P_ORDER_ID);
+  END IF;
+END;
+/
+BEGIN
+  PR_ORDER_APPROVE(3);
+END;
+/
+@out f829f3a8
+[에러가 나는 코드]
+PROCEDURE PR_ORDER_APPROVE 컴파일 완료
+ORA-20001: 승인할 수 없는 주문입니다: 3
+ORA-06512: "PR_ORDER_APPROVE",  5행
+ORA-06512:  2행
+[고친 코드]
+PROCEDURE PR_ORDER_APPROVE 컴파일 완료
+건너뜀: ORA-20001: 승인할 수 없는 주문입니다: 3
+
+### ORA-21000 raise_application_error 에 대한 오류 번호 인수가 범위를 벗어났습니다 | RAISE_APPLICATION_ERROR 의 번호는 -20000 ~ -20999 만 됩니다. 빼기 기호를 빼먹어도 납니다
+DECLARE
+  V_QTY NUMBER := -5;
+  E_QTY EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_QTY, -20010);
+BEGIN
+  IF V_QTY < 0 THEN
+    RAISE_APPLICATION_ERROR(-20010, '수량은 0 이상이어야 합니다.');
+  END IF;
+EXCEPTION
+  WHEN E_QTY THEN
+    DBMS_OUTPUT.PUT_LINE(SQLERRM);
+END;
+/
+@wrong
+DECLARE
+  V_QTY NUMBER := -5;
+  E_QTY EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_QTY, -20010);
+BEGIN
+  IF V_QTY < 0 THEN
+    RAISE_APPLICATION_ERROR(20010, '수량은 0 이상이어야 합니다.');
+  END IF;
+EXCEPTION
+  WHEN E_QTY THEN
+    DBMS_OUTPUT.PUT_LINE(SQLERRM);
+END;
+/
+@out 8896c3d8
+[에러가 나는 코드]
+ORA-21000: raise_application_error의 20010에 대한 수치인수가 범위를 벗어났음, -20000과 -20999 사이에 있어야만 합니다
+ORA-06512:  7행
+[고친 코드]
+ORA-20010: 수량은 0 이상이어야 합니다.
+
+### ORA-06550 줄과 열이 나오는 PL/SQL 컴파일 에러 | 블록이 실행되기 전에 문법 · 이름이 틀려 납니다. 진짜 원인은 그 뒤의 PLS- 번호이고, 줄 번호는 블록 첫 줄부터 셉니다
+CREATE OR REPLACE PROCEDURE PR_HELLO(P_NAME IN VARCHAR2) IS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(P_NAME || '님 안녕하세요');
+END;
+/
+BEGIN
+  PR_HELLO('홍길동');
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_HELLO(P_NAME IN VARCHAR2) IS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(P_NAME || '님 안녕하세요');
+END;
+/
+BEGIN
+  PR_HELO('홍길동');
+END;
+/
+@out 404cd5ab
+[에러가 나는 코드]
+PROCEDURE PR_HELLO 컴파일 완료
+ORA-06550: 줄 2, 열3:PLS-00201: 'PR_HELO' 식별자가 정의되어야 합니다
+ORA-06550: 줄 2, 열3:PL/SQL: Statement ignored
+[고친 코드]
+PROCEDURE PR_HELLO 컴파일 완료
+홍길동님 안녕하세요
+
+### PLS-00103 심볼을 만났습니다 (세미콜론 빠짐) | 문법이 깨졌을 때 납니다. 에러에 나온 줄의 바로 앞 줄에서 세미콜론 · THEN · END IF 가 빠졌는지 봅니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ITEM;
+  V_CNT := V_CNT + 1;
+  DBMS_OUTPUT.PUT_LINE(V_CNT);
+END;
+/
+@wrong
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_ITEM;
+  V_CNT := V_CNT + 1
+  DBMS_OUTPUT.PUT_LINE(V_CNT);
+END;
+/
+@out 604c2c30
+[에러가 나는 코드]
+ORA-06550: 줄 6, 열3:PLS-00103: 심볼 "DBMS_OUTPUT"를 만났습니다 다음 중 하나가 기대될 때:
+   * & = - + ; < / > at in is mod remainder not rem <지수(**)>
+   <> or != or ~= >= <= <> and or like like2 like4 likec between
+   || member submultiset <=> <-> <#>
+심볼이 "*" 계속하기 위하여 "DBMS_OUTPUT"로 치환되었습니다
+[고친 코드]
+7
+
+### PLS-00103 심볼을 만났습니다 (ELSE IF) | ELSE IF 는 새 IF 가 하나 더 열려 END IF 가 모자랍니다. ELSIF 로 붙여 씁니다
+DECLARE
+  V_QTY NUMBER := 20;
+BEGIN
+  IF V_QTY = 0 THEN
+    DBMS_OUTPUT.PUT_LINE('재고 없음');
+  ELSIF V_QTY < 50 THEN
+    DBMS_OUTPUT.PUT_LINE('부족');
+  END IF;
+END;
+/
+@wrong
+DECLARE
+  V_QTY NUMBER := 20;
+BEGIN
+  IF V_QTY = 0 THEN
+    DBMS_OUTPUT.PUT_LINE('재고 없음');
+  ELSE IF V_QTY < 50 THEN
+    DBMS_OUTPUT.PUT_LINE('부족');
+  END IF;
+END;
+/
+@out 64b88e8c
+[에러가 나는 코드]
+ORA-06550: 줄 9, 열4:PLS-00103: 심볼 ";"를 만났습니다 다음 중 하나가 기대될 때:
+   if
+[고친 코드]
+부족
+
+### PLS-00103 심볼을 만났습니다 (블록 안의 TRUNCATE) | 블록 안에는 TRUNCATE · CREATE 같은 DDL 을 바로 못 씁니다. EXECUTE IMMEDIATE 로 실행합니다. DDL 은 앞의 작업까지 커밋합니다
+BEGIN
+  EXECUTE IMMEDIATE 'TRUNCATE TABLE EX_BATCH_LOG';
+  DBMS_OUTPUT.PUT_LINE('비웠습니다');
+END;
+/
+@wrong
+BEGIN
+  TRUNCATE TABLE EX_BATCH_LOG;
+  DBMS_OUTPUT.PUT_LINE('비웠습니다');
+END;
+/
+@out ef971e6f
+[에러가 나는 코드]
+ORA-06550: 줄 2, 열12:PLS-00103: 심볼 "TABLE"를 만났습니다 다음 중 하나가 기대될 때:
+   := . ( @ % ;
+심볼이 ":= 계속하기 위해 "TABLE" 전에 삽입되었음
+[고친 코드]
+비웠습니다
+
+### PLS-00103 심볼을 만났습니다 (파라미터 길이) | 프로시저 파라미터 타입에는 길이를 못 적습니다. VARCHAR2 만 쓰거나 %TYPE 을 씁니다
+CREATE OR REPLACE PROCEDURE PR_USER_PRINT(P_USER_ID IN EX_USER.USER_ID%TYPE) IS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('사용자 ' || P_USER_ID);
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_USER_PRINT(P_USER_ID IN VARCHAR2(20)) IS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('사용자 ' || P_USER_ID);
+END;
+/
+@out 247f0420
+[에러가 나는 코드]
+PROCEDURE PR_USER_PRINT 컴파일 에러
+  1행: PLS-00103: 심볼 "("를 만났습니다 다음 중 하나가 기대될 때:
+   := . ) , @ % default character
+심볼이 ":=" 계속하기 위하여 "("로 치환되었습니다
+[고친 코드]
+PROCEDURE PR_USER_PRINT 컴파일 완료
+
+### PLS-00306 호출 시 인수의 갯수나 유형이 잘못되었습니다 | 부를 때 파라미터 개수나 타입이 선언과 다르면 납니다. OUT 파라미터도 변수를 넘겨야 합니다
+CREATE OR REPLACE PROCEDURE PR_USER_NM(P_USER_ID IN VARCHAR2, O_USER_NM OUT VARCHAR2) IS
+BEGIN
+  SELECT USER_NM INTO O_USER_NM FROM EX_USER WHERE USER_ID = P_USER_ID;
+END;
+/
+DECLARE
+  V_USER_NM EX_USER.USER_NM%TYPE;
+BEGIN
+  PR_USER_NM('user01', V_USER_NM);
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_USER_NM(P_USER_ID IN VARCHAR2, O_USER_NM OUT VARCHAR2) IS
+BEGIN
+  SELECT USER_NM INTO O_USER_NM FROM EX_USER WHERE USER_ID = P_USER_ID;
+END;
+/
+DECLARE
+  V_USER_NM EX_USER.USER_NM%TYPE;
+BEGIN
+  PR_USER_NM('user01');
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+END;
+/
+@out a676ed6d
+[에러가 나는 코드]
+PROCEDURE PR_USER_NM 컴파일 완료
+ORA-06550: 줄 4, 열3:PLS-00306: 'PR_USER_NM' 호출 시 인수의 갯수나 유형이 잘못되었습니다
+ORA-06550: 줄 4, 열3:PL/SQL: Statement ignored
+[고친 코드]
+PROCEDURE PR_USER_NM 컴파일 완료
+홍길동
+
+### PLS-00382 식이 잘못된 유형입니다 | 서로 바꿀 수 없는 타입을 넣으면 납니다. BOOLEAN 변수에는 'Y' 가 아니라 비교식을 넣습니다
+DECLARE
+  V_USE_YN EX_ITEM.USE_YN%TYPE;
+  V_USABLE BOOLEAN;
+BEGIN
+  SELECT USE_YN INTO V_USE_YN FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  V_USABLE := V_USE_YN = 'Y';
+  IF V_USABLE THEN
+    DBMS_OUTPUT.PUT_LINE('쓸 수 있는 품목');
+  END IF;
+END;
+/
+@wrong
+DECLARE
+  V_USE_YN EX_ITEM.USE_YN%TYPE;
+  V_USABLE BOOLEAN;
+BEGIN
+  SELECT USE_YN INTO V_USE_YN FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  V_USABLE := V_USE_YN;
+  IF V_USABLE THEN
+    DBMS_OUTPUT.PUT_LINE('쓸 수 있는 품목');
+  END IF;
+END;
+/
+@out c197fbe3
+[에러가 나는 코드]
+ORA-06550: 줄 6, 열15:PLS-00382: 식이 잘못된 유형입니다
+ORA-06550: 줄 6, 열3:PL/SQL: Statement ignored
+[고친 코드]
+쓸 수 있는 품목
+
+### PLS-00428 이 SELECT 문에는 INTO 절이 필요합니다 | PL/SQL 안의 SELECT 는 결과를 담을 곳이 있어야 합니다. INTO 로 변수에 받거나 FOR 문으로 돕니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '명');
+END;
+/
+@wrong
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) FROM EX_USER;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '명');
+END;
+/
+@out aeeb6a5f
+[에러가 나는 코드]
+ORA-06550: 줄 4, 열3:PLS-00428: 해당 SELECT 문에 INTO 절이 필요합니다.
+[고친 코드]
+6명
+
+### PLS-00049 바인드 변수가 잘못되었습니다 | 프로시저 안에서 변수 앞에 콜론을 붙이면 납니다. 매퍼 · 콘솔의 SQL 을 옮길 때 자주 나며, 콜론을 빼고 파라미터 이름을 씁니다
+CREATE OR REPLACE PROCEDURE PR_USER_CNT(P_DEPT_CD IN EX_USER.DEPT_CD%TYPE) IS
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE DEPT_CD = P_DEPT_CD;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '명');
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_USER_CNT(P_DEPT_CD IN EX_USER.DEPT_CD%TYPE) IS
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE DEPT_CD = :P_DEPT_CD;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '명');
+END;
+/
+@out 3ba9e6a3
+[에러가 나는 코드]
+PROCEDURE PR_USER_CNT 컴파일 에러
+  4행: PLS-00049: 잘못된 'P_DEPT_CD' 변수 바인드
+[고친 코드]
+PROCEDURE PR_USER_CNT 컴파일 완료
+
+### PLS-00302 구성 요소가 정의되어야 합니다 | 레코드에 없는 칼럼이나 패키지 스펙에 없는 이름을 쓰면 납니다. 점(.) 뒤의 이름을 확인합니다
+DECLARE
+  R_USER EX_USER%ROWTYPE;
+BEGIN
+  SELECT * INTO R_USER FROM EX_USER WHERE USER_ID = 'user01';
+  DBMS_OUTPUT.PUT_LINE(R_USER.USER_NM);
+END;
+/
+@wrong
+DECLARE
+  R_USER EX_USER%ROWTYPE;
+BEGIN
+  SELECT * INTO R_USER FROM EX_USER WHERE USER_ID = 'user01';
+  DBMS_OUTPUT.PUT_LINE(R_USER.USER_NAME);
+END;
+/
+@out bb551d65
+[에러가 나는 코드]
+ORA-06550: 줄 5, 열31:PLS-00302: 'USER_NAME' 구성요소가 정의되어야 합니다
+ORA-06550: 줄 5, 열3:PL/SQL: Statement ignored
+[고친 코드]
+홍길동
+
+### PLS-00357 이 문맥에서 테이블, 뷰 또는 시퀀스 참조는 허용되지 않습니다 | 테이블의 칼럼을 변수처럼 바로 쓰면 납니다. SELECT INTO 로 변수에 담아 씁니다
+DECLARE
+  V_QTY EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  SELECT STOCK_QTY INTO V_QTY FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  DBMS_OUTPUT.PUT_LINE('재고 ' || V_QTY);
+END;
+/
+@wrong
+DECLARE
+  V_QTY EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  V_QTY := EX_ITEM.STOCK_QTY;
+  DBMS_OUTPUT.PUT_LINE('재고 ' || V_QTY);
+END;
+/
+@out 1624e757
+[에러가 나는 코드]
+ORA-06550: 줄 4, 열20:PLS-00357: 테이블, 뷰 혹은 시퀀스로 'EX_ITEM.STOCK_QTY'을(를) 참조하는 것은 이 문맥에서 허용하지 않습니다
+ORA-06550: 줄 4, 열3:PL/SQL: Statement ignored
+[고친 코드]
+재고 30
+
+### PLS-00204 함수 또는 의사열은 SQL 문 안에서만 사용 가능합니다 | DECODE · COUNT · EXISTS 는 SQL 안에서만 됩니다. PL/SQL 에서는 CASE 를 씁니다
+DECLARE
+  V_STATUS EX_USER.STATUS%TYPE := 'LOCK';
+  V_NM     VARCHAR2(20);
+BEGIN
+  V_NM := CASE V_STATUS WHEN 'ACTIVE' THEN '사용' WHEN 'LOCK' THEN '잠김' ELSE '퇴직' END;
+  DBMS_OUTPUT.PUT_LINE(V_NM);
+END;
+/
+@wrong
+DECLARE
+  V_STATUS EX_USER.STATUS%TYPE := 'LOCK';
+  V_NM     VARCHAR2(20);
+BEGIN
+  V_NM := DECODE(V_STATUS, 'ACTIVE', '사용', 'LOCK', '잠김', '퇴직');
+  DBMS_OUTPUT.PUT_LINE(V_NM);
+END;
+/
+@out f10381c
+[에러가 나는 코드]
+ORA-06550: 줄 5, 열11:PLS-00204: 함수 또는 의사열 'DECODE'는 SQL 문장에서만 사용될 수 있습니다
+ORA-06550: 줄 5, 열3:PL/SQL: Statement ignored
+[고친 코드]
+잠김
+
+### PLS-00363 식은 피할당자로 사용될 수 없습니다 | IN 파라미터 · 상수 · FOR 문의 변수에 값을 넣으면 납니다. 변수를 하나 두고 거기에 담습니다
+CREATE OR REPLACE PROCEDURE PR_USER_FIND(P_DEPT_CD IN EX_USER.DEPT_CD%TYPE) IS
+  V_DEPT_CD EX_USER.DEPT_CD%TYPE;
+  V_CNT     NUMBER;
+BEGIN
+  V_DEPT_CD := UPPER(P_DEPT_CD);
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE DEPT_CD = V_DEPT_CD;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '명');
+END;
+/
+@wrong
+CREATE OR REPLACE PROCEDURE PR_USER_FIND(P_DEPT_CD IN EX_USER.DEPT_CD%TYPE) IS
+  V_CNT     NUMBER;
+BEGIN
+  P_DEPT_CD := UPPER(P_DEPT_CD);
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE DEPT_CD = P_DEPT_CD;
+  DBMS_OUTPUT.PUT_LINE(V_CNT || '명');
+END;
+/
+@out 7dc5bb49
+[에러가 나는 코드]
+PROCEDURE PR_USER_FIND 컴파일 에러
+  4행: PLS-00363: 'P_DEPT_CD' 식은 피할당자로 사용될 수 없습니다
+  4행: PL/SQL: Statement ignored
+[고친 코드]
+PROCEDURE PR_USER_FIND 컴파일 완료
+
+### PLS-00221 프로시저가 아니거나 정의되지 않았습니다 | 펑션을 프로시저처럼 결과를 안 받고 부르면 납니다. 반환값을 변수나 출력에 씁니다
+CREATE OR REPLACE FUNCTION FN_DEPT_NM(P_DEPT_CD IN VARCHAR2) RETURN VARCHAR2 IS
+  V_NM EX_DEPT.DEPT_NM%TYPE;
+BEGIN
+  SELECT DEPT_NM INTO V_NM FROM EX_DEPT WHERE DEPT_CD = P_DEPT_CD;
+  RETURN V_NM;
+END;
+/
+DECLARE
+  V_NM EX_DEPT.DEPT_NM%TYPE;
+BEGIN
+  V_NM := FN_DEPT_NM('D100');
+  DBMS_OUTPUT.PUT_LINE(V_NM);
+END;
+/
+@wrong
+CREATE OR REPLACE FUNCTION FN_DEPT_NM(P_DEPT_CD IN VARCHAR2) RETURN VARCHAR2 IS
+  V_NM EX_DEPT.DEPT_NM%TYPE;
+BEGIN
+  SELECT DEPT_NM INTO V_NM FROM EX_DEPT WHERE DEPT_CD = P_DEPT_CD;
+  RETURN V_NM;
+END;
+/
+DECLARE
+  V_NM EX_DEPT.DEPT_NM%TYPE;
+BEGIN
+  FN_DEPT_NM('D100');
+  DBMS_OUTPUT.PUT_LINE(V_NM);
+END;
+/
+@out a3187196
+[에러가 나는 코드]
+FUNCTION FN_DEPT_NM 컴파일 완료
+ORA-06550: 줄 4, 열3:PLS-00221: 'FN_DEPT_NM'는 프로시저가 아니거나 정의되지 않았습니다
+ORA-06550: 줄 4, 열3:PL/SQL: Statement ignored
+[고친 코드]
+FUNCTION FN_DEPT_NM 컴파일 완료
+개발팀
+
+### PLS-00323 패키지 스펙에 선언했지만 본문에 정의해야 합니다 | 스펙과 본문의 파라미터 이름 · 타입 · 개수가 하나라도 다르면 납니다. 스펙의 선언을 본문에 그대로 복사합니다
+CREATE OR REPLACE PACKAGE PKG_USER IS
+  PROCEDURE PR_LOCK(P_USER_ID IN VARCHAR2);
+END;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_USER IS
+  PROCEDURE PR_LOCK(P_USER_ID IN VARCHAR2) IS
+  BEGIN
+    UPDATE EX_USER SET STATUS = 'LOCK' WHERE USER_ID = P_USER_ID;
+  END;
+END;
+/
+@wrong
+CREATE OR REPLACE PACKAGE PKG_USER IS
+  PROCEDURE PR_LOCK(P_USER_ID IN VARCHAR2);
+END;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_USER IS
+  PROCEDURE PR_LOCK(P_ID IN VARCHAR2) IS
+  BEGIN
+    UPDATE EX_USER SET STATUS = 'LOCK' WHERE USER_ID = P_ID;
+  END;
+END;
+/
+@out 6dbac55b
+[에러가 나는 코드]
+PACKAGE PKG_USER 컴파일 완료
+PACKAGE BODY PKG_USER 컴파일 에러
+  6행: PLS-00323: 부프로그램 또는 'PR_LOCK' 커서는 패키지 지정에 정의되고 패키지 본체에 나타나야합니다
+[고친 코드]
+PACKAGE PKG_USER 컴파일 완료
+PACKAGE BODY PKG_USER 컴파일 완료
+
+### PLS-00231 함수는 SQL 에서 사용할 수 없습니다 | 블록이나 패키지 본문에만 있는 펑션을 SQL 에서 부르면 납니다. 변수에 먼저 담아 쓰거나, 패키지 스펙에 올립니다
+DECLARE
+  V_PRICE NUMBER;
+  FUNCTION FN_VAT(P_AMT IN NUMBER) RETURN NUMBER IS
+  BEGIN
+    RETURN P_AMT * 1.1;
+  END;
+BEGIN
+  SELECT UNIT_PRICE INTO V_PRICE FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  V_PRICE := FN_VAT(V_PRICE);
+  DBMS_OUTPUT.PUT_LINE('부가세 포함 ' || V_PRICE);
+END;
+/
+@wrong
+DECLARE
+  V_PRICE NUMBER;
+  FUNCTION FN_VAT(P_AMT IN NUMBER) RETURN NUMBER IS
+  BEGIN
+    RETURN P_AMT * 1.1;
+  END;
+BEGIN
+  SELECT FN_VAT(UNIT_PRICE) INTO V_PRICE FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  DBMS_OUTPUT.PUT_LINE('부가세 포함 ' || V_PRICE);
+END;
+/
+@out 12339699
+[에러가 나는 코드]
+ORA-06550: 줄 8, 열10:PLS-00231: 함수 'FN_VAT'는 SQL 문장에서 사용될 수 없습니다
+ORA-06550: 줄 8, 열10:PL/SQL: ORA-03066: 부적합한 PL/SQL 표현식
+ORA-06550: 줄 8, 열3:PL/SQL: SQL Statement ignored
+[고친 코드]
+부가세 포함 16500
+
+### ORA-20000 버퍼 오버플로우 (ORU-10027) | DBMS_OUTPUT 을 크기를 정해 켜 두면(여기서는 2000바이트) 많이 찍을 때 납니다. 크기를 NULL 로 켜면 제한이 없습니다
+BEGIN
+  DBMS_OUTPUT.ENABLE(NULL);
+  FOR i IN 1 .. 5 LOOP
+    DBMS_OUTPUT.PUT_LINE('처리 ' || i || ' ' || RPAD('.', 500, '.'));
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('끝');
+END;
+/
+@wrong
+BEGIN
+  DBMS_OUTPUT.ENABLE(2000);
+  FOR i IN 1 .. 5 LOOP
+    DBMS_OUTPUT.PUT_LINE('처리 ' || i || ' ' || RPAD('.', 500, '.'));
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('끝');
+END;
+/
+@out 5d05a516
+[에러가 나는 코드]
+처리 1 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+처리 2 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+처리 3 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+ORA-20000: ORU-10027: buffer overflow, limit of 2000 bytes
+ORA-06512: "SYS.DBMS_OUTPUT",  32행
+ORA-06512: "SYS.DBMS_OUTPUT",  145행
+ORA-06512: "SYS.DBMS_OUTPUT",  167행
+ORA-06512:  4행
+[고친 코드]
+처리 1 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+처리 2 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+처리 3 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+처리 4 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+처리 5 ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+끝

@@ -16,6 +16,8 @@ public class CoreCheck {
   }
   public static void main(String[] args) {
     eq(SqlGuard.danger("DELETE FROM order_item;"), "WHERE 없는 DELETE");
+    // 라벨 <<이름>> 이 앞에 붙은 블록도 PL/SQL 로 보고 끝의 ; 를 남긴다.
+    eq(SqlGuard.trimStatement("<<a>>\nBEGIN NULL; END a;"), "<<a>>\nBEGIN NULL; END a;");
     eq(SqlGuard.danger("delete order_item where id = 1"), null);
     eq(SqlGuard.danger("UPDATE product SET a = 'WHERE'"), "WHERE 없는 UPDATE");
     eq(SqlGuard.danger("-- WHERE\nUPDATE product SET a = 1"), "WHERE 없는 UPDATE");

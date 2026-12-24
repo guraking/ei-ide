@@ -193,6 +193,8 @@
     <action id="ei.db.TsBench" class="ei.db.gen.TsBenchAction" icon="AllIcons.Nodes.Interface">
       <add-to-group group-id="KG.MoaProjectPopup" anchor="last"/>
     </action>
+    <!-- 「PL/SQL 작업대」: Oracle 예제와 바로 실행. 메뉴 자리는 서버 창 플러그인 작업대 줄이라 ei-db-bootservers.xml 에서 넣는다. -->
+    <action id="ei.db.PlsqlBench" class="ei.db.gen.PlsqlBenchAction" icon="AllIcons.Nodes.Function"/>
     <!-- 「AG Grid 작업대」: 예제와 DTO → columnDefs. 메뉴 자리는 서버 창 플러그인 작업대 줄이라 ei-db-bootservers.xml 에서 넣는다. -->
     <action id="ei.db.GridBench" class="ei.db.gen.GridBenchAction" icon="AllIcons.Nodes.DataTables"/>
     <!-- 프로젝트 창 자바 패키지 우클릭 Moa ▸: 테이블을 골라 그 패키지에 뼈대 만들기 -->
