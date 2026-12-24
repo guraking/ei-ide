@@ -37,6 +37,7 @@ import ei.db.front.FixSpot.Kind;
 import ei.db.front.FrontFlow;
 import ei.db.front.FrontSpots;
 import ei.db.front.NameSwap;
+import ei.db.front.ResultAliases;
 import ei.db.gen.Merge;
 import org.jetbrains.annotations.Nullable;
 
@@ -281,14 +282,13 @@ final class NewTrace {
   private static final Pattern BIND = Pattern.compile("[#$]\\{\\s*([\\w.]+)");
   private static final Pattern TEST = Pattern.compile("\\b(?:test|collection|value|keyProperty)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')");
   private static final Pattern PROPERTY = Pattern.compile("\\bproperty\\s*=\\s*[\"']([\\w.]+)");
-  private static final Pattern ALIAS = Pattern.compile("(?i)\\bAS\\s+\"?(\\w+)");
   private static final Pattern NAME = Pattern.compile("[A-Za-z_]\\w*");
   /** 한 자리가 여러 클래스의 필드일 수 있을 때 owner 의 경로들을 나누는 글자. 모두 복사하지 않을 때만 이름을 그대로 둔다. */
   private static final String OR = "\n";
 
   /** 문장(또는 sql 조각)이 받는 것과 돌려주는 것: 클래스마다 필드 이름 → 그 필드를 적은 파일, 그리고 매퍼 메서드의 파라미터 · foreach · bind 이름. */
-  private record Scope(Map<PsiClass, Map<String, String>> in, Map<PsiClass, Map<String, String>> back, Set<String> locals) {
-    Scope() { this(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashSet<>()); }
+  private record Scope(Map<PsiClass, Map<String, String>> in, Map<PsiClass, Map<String, String>> back, Set<String> locals, ResultAliases aliases) {
+    Scope() { this(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashSet<>(), new ResultAliases()); }
   }
 
   /**
@@ -311,15 +311,16 @@ final class NewTrace {
         }
         holders(m.getReturnType(), back);
       }
+      scope.aliases().read(whole(doc, text, st, new LinkedHashSet<>()));
       include(doc, st, scope, fragments, new LinkedHashSet<>());
       scope.locals().addAll(MapperParams.localNames(st));
       binds(text, st, scope, out);
-      aliases(text, st, scope.back(), out);
+      aliases(text, st, scope, out);
     }
     fragments.forEach((sql, scope) -> {
       scope.locals().addAll(MapperParams.localNames(sql));
       binds(text, sql, scope, out);
-      aliases(text, sql, scope.back(), out);
+      aliases(text, sql, scope, out);
     });
     for (MapperDoc.Node mapper : doc.root.children) for (MapperDoc.Node map : mapper.children) {
       if (!"resultMap".equals(map.name)) continue;
@@ -344,6 +345,7 @@ final class NewTrace {
       Scope to = fragments.computeIfAbsent(sql, k -> new Scope());
       to.in().putAll(scope.in());
       to.back().putAll(scope.back());
+      to.aliases().add(scope.aliases());
       to.locals().addAll(scope.locals());
       include(doc, sql, scope, fragments, seen);
     }
@@ -363,26 +365,25 @@ final class NewTrace {
     }
   }
 
-  /** 돌려주는 클래스의 필드에 맞춘 별칭과, 그 문장에서 별칭을 다시 적은 자리(바깥 SELECT · ORDER BY). */
-  private static void aliases(String text, MapperDoc.Node st, Map<PsiClass, Map<String, String>> back, List<Ref> out) {
-    Map<String, String> found = new LinkedHashMap<>();
-    Matcher m = ALIAS.matcher(text).region(st.start, st.end);
-    while (m.find()) {
-      String owner = owner(back, m.group(1));
-      if (!owner.isEmpty()) found.put(m.group(1), owner);
+  /** 돌려주는 클래스의 필드에 맞춘 별칭과, 그 별칭을 다시 적은 자리(바깥 SELECT · ORDER BY). 자리를 가리는 것은 {@link ResultAliases} 가 한다. */
+  private static void aliases(String text, MapperDoc.Node at, Scope scope, List<Ref> out) {
+    for (int[] r : scope.aliases().keep(text.substring(at.start, at.end))) {
+      String owner = owner(scope.back(), text.substring(at.start + r[0], at.start + r[1]));
+      if (!owner.isEmpty()) out.add(new Ref(at.start + r[0], at.start + r[1], owner, null));
     }
-    found.forEach((alias, owner) -> {
-      // 태그 안(test)과 #{} 는 받는 이름이고, 테이블을 앞에 적은 것(A.ORDER_NO)은 칼럼이라 별칭이 아니다. 안쪽 SELECT 를 앞에 적은 것은 별칭이다.
-      Matcher all = Pattern.compile("</?[A-Za-z][^>]*>|[#$]\\{[^}]*}|(?:\\b(\\w+)\\.)?\\b(" + Pattern.quote(alias) + ")\\b").matcher(text).region(st.start, st.end);
-      while (all.find()) {
-        if (all.group(2) != null && (all.group(1) == null || inner(text.substring(st.start, st.end), all.group(1)))) out.add(new Ref(all.start(2), all.end(2), owner, null));
-      }
-    });
   }
 
-  /** name 이 안쪽 SELECT 의 이름인가: (SELECT …) T · WITH T AS (. */
-  private static boolean inner(String sql, String name) {
-    return Pattern.compile("(?i)\\)\\s*(?:AS\\s+)?" + name + "\\b|\\b" + name + "\\s+AS\\s*\\(").matcher(sql).find();
+  private static final Pattern INCLUDE = Pattern.compile("<include\\b[^>]*?\\brefid\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>");
+
+  /** 문장 글에 끌어 쓰는 sql 조각들을 끼운 것. */
+  private static String whole(MapperDoc doc, String text, MapperDoc.Node at, Set<MapperDoc.Node> open) {
+    if (!open.add(at)) return "";
+    String out = INCLUDE.matcher(text.substring(at.start, at.end)).replaceAll(m -> {
+      MapperDoc.Node sql = doc.fragment(m.group(1));
+      return sql == null ? "" : Matcher.quoteReplacement(whole(doc, text, sql, open));
+    });
+    open.remove(at);
+    return out;
   }
 
   private static String owner(Map<PsiClass, Map<String, String>> holders, String name) {

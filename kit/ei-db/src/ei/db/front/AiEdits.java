@@ -42,7 +42,7 @@ public final class AiEdits {
 
   public static Result apply(String text, String answer) { return apply(text, answer, 1); }
 
-  /** mayLose 는 파일 전체 답에서 사라져도 되는 원래 줄의 비율. 음수면 전체 답을 받지 않는다(줄여 보낸 글에 대한 답). */
+  /** mayLose 는 파일 전체 답에서 줄어들어도 되는 줄의 비율. 음수면 전체 답을 받지 않는다(줄여 보낸 글에 대한 답). */
   static Result apply(String text, String answer, double mayLose) {
     String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
     String now = text;
@@ -78,10 +78,10 @@ public final class AiEdits {
 
   /** 「// ... 나머지는 그대로」 처럼 줄여 적은 자리. 자바스크립트의 ...펼침은 주석이 아니라 걸리지 않는다. */
   private static final Pattern ELIDED = Pattern.compile("(?m)^\\s*(?://|/\\*+|\\*|<!--|\\{/\\*|--|#)\\s*(?:\\.{3}|…|\\(?(?:기존 (?:코드|내용|필드|메서드)들?|(?:나머지|이하|기존)[^\\n]{0,20}?(?:그대로|동일|생략|같음|유지|\\.{3}|…)(?:함|합니다|한다|입니다)?)[ .)]*(?:\\*/}?|-->)?[ \\t]*$).*$");
-  /** 이만큼까지는 정말 고쳐서 사라진 줄로 본다. */
+  /** 이만큼까지는 정말 지워서 줄어든 것으로 본다. */
   private static final int LOST_LINES = 3;
 
-  /** 파일 전체라면서 뒤를 줄였거나 원래 줄이 많이 사라진 답인가. */
+  /** 파일 전체라면서 뒤를 줄였거나 줄 수가 많이 줄어든 답인가. */
   private static boolean shortened(String text, String all, double mayLose) {
     Set<String> now = new HashSet<>();
     for (String l : all.split("\n")) now.add(l.strip());
@@ -94,7 +94,8 @@ public final class AiEdits {
     }
     Matcher m = ELIDED.matcher(all);
     while (lost > 0 && m.find()) if (!text.contains(m.group().strip())) return true;
-    return lost > LOST_LINES && lost > lines * mayLose;
+    int less = lines - (int)all.lines().filter(l -> !l.isBlank()).count();
+    return less > LOST_LINES && less > lines * mayLose;
   }
 
   /** 파일의 첫 줄(package · &lt;?xml · &lt;template · import)이 같은가. 메서드 하나만 준 답을 거른다. */

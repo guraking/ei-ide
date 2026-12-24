@@ -92,6 +92,8 @@ public class NameSwapCheck {
     eq(AiEdits.apply(many + "}\n", "```java\n" + many + "  ...a;\n}\n```").applied(), 1);
     // 사라진 줄이 없으면 「기존 필드」 는 구역 제목이다
     eq(AiEdits.apply("package a;\nclass A {\n}\n", "```java\npackage a;\nclass A {\n// 기존 필드\n}\n```").applied(), 1);
+    // 여러 줄을 고친 전체 답은 줄 수가 줄지 않으면 받는다
+    eq(AiEdits.apply("package a;\n1\n2\n3\n4\n5\n6\n", "```\npackage a;\n1a\n2a\n3a\n4a\n5\n6\n7\n```", 0.2).applied(), 1);
     // 파일 전체 답과 조각만 준 답
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\npackage a;\nclass A { int b; }\n```"), new AiEdits.Result("package a;\nclass A { int b; }\n", 1, List.of()));
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\nclass A { int b; int c; }\n```").applied(), 0);

@@ -45,6 +45,7 @@ import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.tree.TreeUtil;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
+import ei.db.ai.app.WrapFlow;
 import ei.db.ai.ide.AiAvailability;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -56,6 +57,7 @@ import javax.swing.JPanel;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
+import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -318,6 +320,14 @@ public final class CodeFlowView {
   static <T extends JComponent> T topRow(T row) {
     row.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(4, 6)));
     return row;
+  }
+
+  /** 버튼 줄. 창이 좁으면 다음 줄로 넘긴다. FlowLayout 이 둘레에 두는 틈은 음수 여백으로 없앤다. */
+  static JPanel buttonRow(int gap) {
+    int g = JBUI.scale(gap);
+    JPanel p = new JPanel(new WrapFlow(FlowLayout.LEFT, g, g));
+    p.setBorder(new EmptyBorder(-g, -g, -g, -g));
+    return p;
   }
 
   /** 나무의 스톡 「전체 펼치기 · 전체 접기」 단추 줄. */

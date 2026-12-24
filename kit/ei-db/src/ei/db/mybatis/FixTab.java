@@ -3,6 +3,7 @@ package ei.db.mybatis;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.RangeMarker;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
@@ -25,7 +26,6 @@ import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
-import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
@@ -143,7 +143,7 @@ final class FixTab extends JPanel implements Disposable {
     Disposer.register(this, editor);
     spec = new SpecReader(project, this, request, NewFile.fixSpec(), this::queries, time::setText);
 
-    JPanel buttons = new JPanel(new HorizontalLayout(JBUI.scale(BUTTON_GAP)));
+    JPanel buttons = CodeFlowView.buttonRow(BUTTON_GAP);
     buttons.add(CodeFlowView.button(EiDbBundle.message("codeflow.fix.find"), () -> find(null)));
     buttons.add(spec.button);
     for (JButton b : aiButtons) buttons.add(b);
@@ -235,7 +235,7 @@ final class FixTab extends JPanel implements Disposable {
     startFile = file;
     startOffset = offset;
     if (startMark != null) startMark.dispose();
-    Document doc = FileDocumentManager.getInstance().getDocument(file);
+    Document doc = ReadAction.compute(() -> FileDocumentManager.getInstance().getDocument(file));
     startMark = doc == null || offset > doc.getTextLength() ? null : doc.createRangeMarker(offset, offset);
     start.setText(file.getName());
     linksTouched = false;
@@ -439,7 +439,7 @@ final class FixTab extends JPanel implements Disposable {
     List<FixFile> all = new ArrayList<>();
     List<String> mappers = new ArrayList<>();
     byFile.forEach((f, points) -> {
-      Document d = FileDocumentManager.getInstance().getDocument(f);
+      Document d = ReadAction.compute(() -> FileDocumentManager.getInstance().getDocument(f));
       if (d == null) return;
       String path = shownPath(f);
       files.put(path, f);

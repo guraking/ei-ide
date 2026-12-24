@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -68,7 +69,8 @@ public record FixFile(String path, String text, List<Point> points) {
 
   private static final Pattern STATEMENT = Pattern.compile("(?s)<(select|insert|update|delete)\\b[^>]*?\\bid\\s*=\\s*[\"']([^\"']+)[\"'].*?</\\1>");
 
-  private static final Pattern BIND = Pattern.compile("[#$]\\{[^}]*}");
+  /** 받는 이름: 태그(test)와 #{}. SELECT 가 돌려주는 이름이 아니다. */
+  private static final Pattern GIVEN = Pattern.compile("</?[A-Za-z][^>]*>|[#$]\\{[^}]*}");
   /** resultMap 을 가리키는 자리: 문장 · 안에 든 association 의 resultMap 과 이어받는 extends. */
   private static final Pattern MAP_REF = Pattern.compile("\\b(?:resultMap|extends)\\s*=\\s*[\"'](?:([^\"']*)\\.)?([^\"'.]+)[\"']");
   private static final Pattern NAMESPACE = Pattern.compile("<mapper\\b[^>]*?\\bnamespace\\s*=\\s*[\"']([^\"']+)");
@@ -98,19 +100,17 @@ public record FixFile(String path, String text, List<Point> points) {
     return out;
   }
 
-  /** 쿼리면 그 문장만(다른 쿼리에 있는 이름에 속지 않게). 안에 다른 DTO 가 든 resultMap 을 쓰면 SELECT 의 별칭이 아니라 resultMap 과 조건의 #{} 에서 본다. */
+  /** 쿼리면 그 문장만(다른 쿼리에 있는 이름에 속지 않게). SELECT 는 돌려주는 이름만 보고(검색 조건의 #{} 는 빼고), 안에 다른 DTO 가 든 resultMap 을 쓰면 resultMap 에서만 본다. */
   private static String statement(FixSpot spot, String now) {
     if (!List.of(Kind.SELECT, Kind.INSERT, Kind.UPDATE).contains(spot.kind())) return now;
     Matcher m = STATEMENT.matcher(now);
     while (m.find()) if (spot.name().endsWith(" " + m.group(2))) {
-      List<String> maps = resultMaps(m.group(), now);
       String all = withFragments(m.group(), now);
-      if (maps == null || maps.isEmpty()) return maps == null ? now : all;
-      StringBuilder b = new StringBuilder(String.join("\n", maps));
-      if (!NO_AUTO.matcher(b).find() || AUTO.matcher(b).find()) return b.append('\n').append(all).toString();
-      Matcher bind = BIND.matcher(all);
-      while (bind.find()) b.append('\n').append(bind.group());
-      return b.toString();
+      if (spot.kind() != Kind.SELECT) return all;
+      List<String> maps = resultMaps(m.group(), now);
+      if (maps == null) return now;
+      String map = String.join("\n", maps);
+      return NO_AUTO.matcher(map).find() && !AUTO.matcher(map).find() ? map : map + '\n' + GIVEN.matcher(all).replaceAll(" ");
     }
     return now;
   }
@@ -156,7 +156,7 @@ public record FixFile(String path, String text, List<Point> points) {
   /** AI 의 답을 넣는다. 줄여 보냈으면 파일 전체 답은 받지 않는다(보내지 않은 코드가 사라진다). */
   public AiEdits.Result apply(String answer) { return AiEdits.apply(text, answer, shown().equals(text) ? MAY_LOSE : -1); }
 
-  /** 몇 줄 고치는 답에서 원래 줄이 이보다 많이 사라지면 뒤를 빠뜨린 것이다. */
+  /** 몇 줄 고치는 답에서 줄 수가 이보다 많이 줄면 뒤를 빠뜨린 것이다. */
   private static final double MAY_LOSE = 0.2;
 
   /** source 가 있는 자리를 줄 단위로 표시한다. 쿼리의 source 는 떨어져 있는 문장과 sql 조각을 이은 것이라, 이어진 줄들씩 나눠 찾는다. */
@@ -184,6 +184,13 @@ public record FixFile(String path, String text, List<Point> points) {
     return any;
   }
 
+  /** managerEmail → AS MANAGER_EMAIL. */
+  private static String aliases(List<String> fields) {
+    List<String> out = new ArrayList<>();
+    for (String f : fields) out.add("AS " + f.replaceAll("(?<=[a-z0-9])(?=[A-Z])", "_").toUpperCase(Locale.ROOT));
+    return String.join(", ", out);
+  }
+
   /**
    * 파일 하나를 묻는 글. 앞부분(요청 · 파일 목록 · 앞에서 고친 것)은 파일마다 뒤로만 늘어나, 엔진이 앞에서 읽은 것을 다시 읽지 않는다.
    *
@@ -200,7 +207,7 @@ public record FixFile(String path, String text, List<Point> points) {
     b.append("[이번 파일]\n").append(now.path()).append("\n\n[고칠 곳]\n");
     for (Point p : now.points()) {
       b.append("- ").append(FixRank.kind(p.spot().kind())).append(' ').append(p.spot().name());
-      if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing()));
+      if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing())).append(p.spot().kind() == Kind.SELECT ? " (칼럼 이름이 다르면 " + aliases(p.missing()) + " 로 별칭을 붙인다)" : "");
       if (!p.why().isEmpty()) b.append(" / ").append(p.why());
       b.append('\n');
     }

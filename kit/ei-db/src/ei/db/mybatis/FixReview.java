@@ -5,6 +5,7 @@ import com.intellij.diff.DiffManager;
 import com.intellij.diff.DiffRequestPanel;
 import com.intellij.diff.contents.DiffContent;
 import com.intellij.diff.requests.SimpleDiffRequest;
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.EditorFactory;
@@ -183,7 +184,7 @@ final class FixReview extends DialogWrapper {
     if (left() == 0) super.doOKAction();
   }
 
-  private static @Nullable Document document(VirtualFile file) { return file.isValid() ? FileDocumentManager.getInstance().getDocument(file) : null; }
+  private static @Nullable Document document(VirtualFile file) { return ReadAction.compute(() -> file.isValid() ? FileDocumentManager.getInstance().getDocument(file) : null); }
 
   /**
    * 파일마다 따로 명령을 준다. 한 명령으로 묶으면 저장할 때의 서식 맞춤 · import 정리로 한 파일만 바뀌어도 Ctrl+Z 가 모두 막힌다.

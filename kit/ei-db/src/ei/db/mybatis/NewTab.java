@@ -32,7 +32,6 @@ import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextField;
-import com.intellij.ui.components.panels.HorizontalLayout;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
@@ -148,7 +147,7 @@ final class NewTab extends JPanel implements Disposable {
     Disposer.register(this, runner);
     spec = new SpecReader(project, this, request, NewFile.spec(), List::of, time::setText);
     aiButton.setToolTipText(EiDbBundle.message("codeflow.new.ai.tip"));
-    JPanel buttons = new JPanel(new HorizontalLayout(JBUI.scale(GAP)));
+    JPanel buttons = CodeFlowView.buttonRow(GAP);
     buttons.add(listButton);
     buttons.add(spec.button);
     buttons.add(aiButton);
