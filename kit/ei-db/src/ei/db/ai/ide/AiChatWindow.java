@@ -24,7 +24,6 @@ import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
 import com.intellij.openapi.ide.CopyPasteManager;
-import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
@@ -115,7 +114,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
   static final String HOME_KEY = "ei.db.ai.home";
   private static final String[] RULES_EXTENSIONS = {"md", "txt"};
   static final String MODEL_KEY = "ei.db.ai.model";
-  private static final Logger LOG = Logger.getInstance(AiChatWindow.class);
   private static final String SOURCE_KEY = "ei.db.ai.source";
   /** 찾아 보내는 소스 글 길이(글자): 현재 파일 · 고른 글을 같이 보낼 때와 아닐 때. 엔진 글 칸(64k 토큰) 안에 들게. */
   private static final int SOURCE_LIMIT = 40_000;
@@ -155,7 +153,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private static final String EFFORT_KEY = "ei.db.ai.effort";
   /** 뒤에 모델 파일 이름을 붙인다. */
-  private static final String EFFORTS_KEY = "ei.db.ai.efforts.";
+  private static final String EFFORTS_KEY = "ei.db.ai.levels.";
   private static final String DEFAULT_EFFORT = "high";
 
   private final Project project;
@@ -688,12 +686,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
         Attached a = new Attached(new ArrayList<>(), new HashSet<>(), new HashSet<>(), new StringBuilder(), currentFile());
         try {
           if (attach) context(names, a);
-          // 유틸 · 빌더의 메서드를 지어내지 않게, 소스가 라이브러리(jar)에 있어도 실제 메서드를 보낸다.
-          if (given == null) a.real().append(RealMethods.describe(project, attach ? a.current() : null, naming.equals(question) ? question : naming + "\n" + question, a.surelyWhole(), RealMethods.LIMIT));
         }
         catch (IndexNotReadyException e) {
           // 인덱싱이 막 시작됐으면 그때까지 붙인 것만 보낸다.
         }
+        // 유틸 · 빌더의 메서드를 지어내지 않게, 소스가 라이브러리(jar)에 있어도 실제 메서드를 보낸다.
+        if (given == null) a.real().append(RealMethods.describe(project, attach ? a.current() : null, naming.equals(question) ? question : naming + "\n" + question, a.surelyWhole(), RealMethods.LIMIT));
         return a;
       })
       .finishOnUiThread(com.intellij.openapi.application.ModalityState.any(), attached -> {
@@ -835,10 +833,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     catch (ProcessCanceledException e) {
       return "";
     }
-    catch (RuntimeException e) {
-      LOG.warn("답의 메서드를 소스와 견주지 못했습니다", e);
-      return "";
-    }
   }
 
   /** 에디터에서 고치고 아직 저장하지 않은 규칙도 이번 질문부터 쓰게 저장한다. */
@@ -949,7 +943,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     /** 이름을 부른 파일들이 쓸 글 길이. */
     int asked() {
       int n = 0;
-      for (AiParts.Part p : parts) if (p.rank() == AiParts.Rank.ASKED) n += Math.min(p.text().length(), p.limit());
+      for (AiParts.Part p : parts) if (p.rank() == AiParts.Rank.ASKED) n += AiParts.whole(p.text(), p.limit()) ? p.text().length() : p.limit();
       return n;
     }
   }

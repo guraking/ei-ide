@@ -286,10 +286,12 @@ public final class FixRank {
   public static List<String> fields(String request, Map<String, Set<String>> labels, Set<String> known) {
     List<String> out = new ArrayList<>();
     Set<String> seen = new LinkedHashSet<>();
+    Set<String> named = new LinkedHashSet<>();
+    for (Set<String> one : labels.values()) for (String f : one) named.add(key(f));
     Matcher m = NAME.matcher(request);
     while (m.find()) {
       String n = m.group();
-      if (code(request, m)) continue;
+      if (code(request, m, named)) continue;
       if (n.length() > 2 && !STOP.contains(n.toLowerCase(Locale.ROOT)) && (known.contains(key(n)) || !n.equals(n.toLowerCase(Locale.ROOT)) && !n.equals(n.toUpperCase(Locale.ROOT)) || n.indexOf('_') > 0) && seen.add(key(n))) out.add(n);
     }
     String said = request.replaceAll("\\s+", "");
@@ -309,11 +311,12 @@ public final class FixRank {
     return out.size() > MAX_FIELDS ? new ArrayList<>(out.subList(0, MAX_FIELDS)) : out;
   }
 
-  /** 필드가 아니라 코드를 적은 말인가: 클래스 이름(EventUtil), 점으로 이은 이름의 앞쪽(order.saved 의 order), 부르는 메서드(util.send(), send()). */
-  private static boolean code(String request, Matcher m) {
-    if (CLASS_NAME.matcher(m.group()).matches()) return true;
+  /** 필드가 아니라 코드를 적은 말인가: 클래스 이름(EventUtil), 점으로 이은 이름의 앞쪽(order.saved 의 order), 부르는 메서드(util.send(), send()). named 는 라벨이 붙은 필드들(key): 첫 글자를 대문자로 적었어도 필드다. */
+  private static boolean code(String request, Matcher m, Set<String> named) {
+    if (CLASS_NAME.matcher(m.group()).matches() && !named.contains(key(m.group()))) return true;
     String rest = request.substring(m.end());
-    return DOT_NAME.matcher(rest).lookingAt() || rest.startsWith("()") || rest.startsWith("(") && m.start() > 0 && request.charAt(m.start() - 1) == '.';
+    // orderVO.managerEmail(담당자 이메일) 의 괄호는 설명이다.
+    return DOT_NAME.matcher(rest).lookingAt() || rest.startsWith("()") || rest.length() > 1 && rest.charAt(0) == '(' && !hangul(rest.substring(1, 2)) && m.start() > 0 && request.charAt(m.start() - 1) == '.';
   }
 
   private static final Pattern CLASS_NAME = Pattern.compile("[A-Z][A-Za-z0-9$]*[a-z][A-Za-z0-9$]*");

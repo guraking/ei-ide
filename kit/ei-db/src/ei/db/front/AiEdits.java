@@ -58,12 +58,13 @@ public final class AiEdits {
         continue;
       }
       // 작은 모델은 같은 묶음을 되풀이하곤 한다. 한 번만 넣는다.
-      if (!seen.add(m.group(1) + "\0" + m.group(2))) continue;
+      if (seen.contains(m.group(1) + "\0" + m.group(2))) continue;
       String next = replace(now, m.group(1), m.group(2));
       if (next == null) failed.add(m.group(1));
       else if (!next.equals(now)) {
         now = next;
         applied++;
+        seen.add(m.group(1) + "\0" + m.group(2));
       }
     }
     // 쓰다 끊긴 묶음.

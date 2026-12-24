@@ -442,15 +442,24 @@ final class NewTab extends JPanel implements Disposable {
         AiEdits.Result e = AiEdits.apply(f.text(), answer);
         int line = EditState.errorLine(project, r.source.file(), e.text());
         before.add(new NewFile(f.path(), e.text()));
-        answers.add(new Answer(r, f.text(), e.text(), EditState.of(r.source.file().getName(), f.text(), e, line, tables.unknown(), List.of())));
+        Answer one = new Answer(r, f.text(), e.text(), EditState.of(r.source.file().getName(), f.text(), e, line, tables.unknown(), List.of()));
+        answers.add(one);
+        onScreen(() -> {
+          answered(r, f.text(), e);
+          state(one, one.state());
+          time.setText(EiDbBundle.message("codeflow.fix.time.ai", seconds(began)) + " · " + step + (tables.names().isEmpty() ? "" : " · DB: " + String.join(", ", tables.names())));
+        });
         List<String> texts = new ArrayList<>();
-        for (Answer a : answers) texts.add(a.after());
+        // 아직 묻지 않았거나 길어서 건너뛴 파일은 초안을 본다.
+        for (int k = 0; k < rows.size(); k++) {
+          String shown = now.get(k).text();
+          for (Answer a : answers) if (a.row() == rows.get(k)) shown = a.after();
+          texts.add(shown);
+        }
         List<EditState> states = new ArrayList<>();
         for (Answer a : answers) states.add(a.state().calls(project, a.row().source.file().getName(), a.before(), a.after(), texts));
         onScreen(() -> {
-          answered(r, f.text(), e);
           for (int k = 0; k < states.size(); k++) state(answers.get(k), states.get(k));
-          time.setText(EiDbBundle.message("codeflow.fix.time.ai", seconds(began)) + " · " + step + (tables.names().isEmpty() ? "" : " · DB: " + String.join(", ", tables.names())));
         });
       }
       return true;

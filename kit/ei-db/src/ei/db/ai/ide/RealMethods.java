@@ -1,7 +1,10 @@
 package ei.db.ai.ide;
 
 import com.intellij.ide.highlighter.JavaFileType;
+import com.intellij.openapi.application.NonBlockingReadAction;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -26,6 +29,7 @@ import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiReferenceExpression;
+import com.intellij.psi.PsiSuperExpression;
 import com.intellij.psi.PsiTypeParameter;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiSearchHelper;
@@ -59,6 +63,9 @@ import java.util.regex.Pattern;
  * 답에 나온 메서드가 정말 있는지 견준다. 화면 스레드에서 부르지 않는다. 인덱싱 중이면 빈 값.
  */
 public final class RealMethods {
+  private static final String FAILED = "클래스의 메서드를 읽지 못했습니다";
+  private static final Logger LOG = Logger.getInstance(RealMethods.class);
+
   private RealMethods() {}
 
   /** 답이 부른, 소스에 없는 메서드 하나. real: 그 클래스에 실제로 있는 비슷한 메서드들(클래스가 없으면 빈 목록), owners: 그 클래스와 상위 클래스들 이름, in: 부르는 자리의 메서드. */
@@ -72,7 +79,7 @@ public final class RealMethods {
   private static final Pattern TYPE_NAME = Pattern.compile("(?<![\\w$.])[A-Z][A-Za-z0-9_$]*[a-z][A-Za-z0-9_$]*");
   private static final Pattern NAME = Pattern.compile("(?<![\\w$])[A-Za-z_$][\\w$]{2,}");
   private static final Pattern HELPER = Pattern.compile(".*(?:Utils?|Helper|Builder|Provider|Sender|Producer|Publisher)");
-  private static final Pattern DECLARES_TYPE = Pattern.compile("(?m)^\\s*(?:(?:public|abstract|final|static)\\s+)*(?:class|interface|enum|record)\\s+\\w+");
+  private static final Pattern DECLARES_TYPE = Pattern.compile("(?m)^\\s*(?:(?:@[\\w.]+(?:\\([^)\\n]*\\))?|public|protected|private|abstract|final|static|sealed|non-sealed)\\s+)*(?:class|interface|enum|record)\\s+\\w+");
   private static final Pattern XML_ID = Pattern.compile("<(?:select|insert|update|delete)\\b[^>]*?\\bid\\s*=\\s*[\"'](\\w+)");
   /** 대화에 보내는 글 길이(글자): 클래스 하나 · 모두 · 사용 예 하나. 노트북에서 읽는 시간이 이 길이에 비례한다. */
   private static final int CLASS_LIMIT = 2_000;
@@ -90,14 +97,26 @@ public final class RealMethods {
   private static final String SNIPPET = "Answer__";
 
   /**
-   * AI 에게 줄 [실제 메서드] · [사용 예]. 없으면 빈 글.
+   * AI 에게 줄 [실제 메서드] · [사용 예]. 없거나 못 읽으면 빈 글.
    *
    * @param current  보고 있는 파일. 여기서 쓰는 클래스들도 넣는다. 없으면 null
    * @param question 질문이나 고칠 내용. 여기 적힌 클래스를 먼저 넣고, 사용 예를 찾는다
    * @param whole    통째로 보내서 메서드 목록이 필요 없는 파일들
    */
   public static String describe(Project project, @Nullable VirtualFile current, String question, Set<Path> whole, int limit) {
-    if (DumbService.isDumb(project)) return "";
+    try {
+      return DumbService.isDumb(project) ? "" : find(project, current, question, whole, limit);
+    }
+    catch (ProcessCanceledException e) {
+      throw e;
+    }
+    catch (RuntimeException e) {
+      LOG.warn(FAILED, e);
+      return "";
+    }
+  }
+
+  private static String find(Project project, @Nullable VirtualFile current, String question, Set<Path> whole, int limit) {
     Set<PsiClass> named = new LinkedHashSet<>();
     Matcher m = TYPE_NAME.matcher(question);
     while (m.find()) named.addAll(classes(project, m.group()));
@@ -114,7 +133,8 @@ public final class RealMethods {
     List<PsiClass> order = new ArrayList<>(used);
     order.sort(Comparator.comparing(c -> named.contains(c) ? 0 : HELPER.matcher(String.valueOf(c.getName())).matches() ? 1 : 2));
     for (PsiClass c : order) {
-      if (c.getQualifiedName() == null || KNOWN.matcher(c.getQualifiedName()).matches() || c.isAnnotationType() || whole.contains(path(c))) continue;
+      Path at = path(c);
+      if (c.getQualifiedName() == null || KNOWN.matcher(c.getQualifiedName()).matches() || c.isAnnotationType() || at != null && whole.contains(at)) continue;
       String one = members(c);
       if (one.isEmpty() || list.length() + one.length() > limit) continue;
       list.append(one);
@@ -123,7 +143,7 @@ public final class RealMethods {
     Set<String> words = new HashSet<>();
     m = NAME.matcher(question);
     while (m.find()) words.add(m.group());
-    if (file != null) for (PsiClass c : file.getClasses()) if (HELPER.matcher(String.valueOf(c.getName())).matches() || calledBy(c, words) != null) targets.add(c);
+    if (file != null) for (PsiClass c : file.getClasses()) if (HELPER.matcher(String.valueOf(c.getName())).matches() || !calledBy(c, words).isEmpty()) targets.add(c);
     StringBuilder usages = new StringBuilder();
     int n = 0;
     for (PsiClass c : targets) {
@@ -140,6 +160,20 @@ public final class RealMethods {
   /** {@link #describe} 를 백그라운드에서. */
   public static String read(Project project, String question, int limit) {
     return ReadAction.nonBlocking(() -> describe(project, null, question, Set.of(), limit)).expireWhen(project::isDisposed).executeSynchronously();
+  }
+
+  /** 있으면 좋은 것이라, 깨진 클래스 파일 등으로 실패해도 하던 일을 멈추지 않는다. */
+  private static List<Invented> quiet(NonBlockingReadAction<List<Invented>> action) {
+    try {
+      return action.executeSynchronously();
+    }
+    catch (ProcessCanceledException e) {
+      throw e;
+    }
+    catch (RuntimeException e) {
+      LOG.warn(FAILED, e);
+      return List.of();
+    }
   }
 
   private static List<PsiClass> classes(Project project, String name) {
@@ -172,7 +206,7 @@ public final class RealMethods {
       else if (!f.hasModifierProperty(PsiModifier.STATIC) && (PropertyUtilBase.findGetterForField(f) != null || PropertyUtilBase.findSetterForField(f) != null)) fields.add(f.getType().getPresentableText() + " " + f.getName());
     }
     if (!constants.isEmpty()) b.append("  상수: ").append(String.join(", ", constants.subList(0, Math.min(CONSTANTS, constants.size())))).append(constants.size() > CONSTANTS ? " …" : "").append('\n');
-    if (!fields.isEmpty()) b.append("  필드(getter · setter): ").append(String.join(", ", fields)).append('\n');
+    if (!fields.isEmpty()) b.append("  필드(getter · setter): ").append(cut(String.join(", ", fields))).append('\n');
     for (String s : signatures(c, false)) {
       if (b.length() + s.length() > CLASS_LIMIT) {
         b.append("  …(더 있음)\n");
@@ -182,6 +216,8 @@ public final class RealMethods {
     }
     return b.length() == head ? "" : b.toString();
   }
+
+  private static String cut(String s) { return s.length() <= CLASS_LIMIT ? s : s.substring(0, s.lastIndexOf(',', CLASS_LIMIT)) + " …(더 있음)"; }
 
   /** 밖에서 부를 수 있는 메서드들(상속한 것도). Object 의 것은 뺀다. accessors 가 false 면 필드로 적은 getter · setter 도 뺀다. */
   private static Collection<String> signatures(PsiClass c, boolean accessors) {
@@ -207,16 +243,19 @@ public final class RealMethods {
     return (m.hasModifierProperty(PsiModifier.STATIC) ? "static " : "") + (m.getReturnType() == null ? "new " : m.getReturnType().getPresentableText() + " ") + m.getName() + "(" + String.join(", ", params) + ")";
   }
 
-  private static @Nullable PsiMethod calledBy(PsiClass c, Set<String> words) {
-    for (PsiMethod m : c.getMethods()) if (!m.isConstructor() && words.contains(m.getName())) return m;
-    return null;
+  private static List<PsiMethod> calledBy(PsiClass c, Set<String> words) {
+    List<PsiMethod> out = new ArrayList<>();
+    for (PsiMethod m : c.getMethods()) if (!m.isConstructor() && words.contains(m.getName())) out.add(m);
+    return out;
   }
 
   /** 프로젝트에서 이 클래스(질문에 메서드 이름이 있으면 그 메서드)를 부르는 메서드 하나. 없으면 빈 글. */
   private static String usage(Project project, PsiClass c, Set<String> words) {
-    PsiMethod method = calledBy(c, words);
-    if (method == null && signatures(c, false).isEmpty()) return "";
-    if (method != null) return usage(project, c, method);
+    for (PsiMethod m : calledBy(c, words)) {
+      String found = usage(project, c, m);
+      if (!found.isEmpty()) return found;
+    }
+    if (signatures(c, false).isEmpty()) return "";
     String found = usage(project, c, c);
     // 주입받은 빈은 부르는 자리에 클래스 이름이 없다. 메서드로 찾는다.
     int n = 0;
@@ -254,12 +293,13 @@ public final class RealMethods {
     final Set<String> loose = new HashSet<>();
     final Set<String> statements = new HashSet<>();
 
-    void java(PsiJavaFile f) {
+    /** borrowed: 조각을 감싸며 빌려 온 필드들. 답이 만든 것이 아니다. */
+    void java(PsiJavaFile f, Set<String> borrowed) {
       for (PsiClass c : PsiTreeUtil.findChildrenOfType(f, PsiClass.class)) {
         if (c.getName() == null || c instanceof PsiTypeParameter) continue;
         Set<String> names = SNIPPET.equals(c.getName()) ? loose : byClass.computeIfAbsent(c.getName(), k -> new HashSet<>());
         for (PsiMethod m : c.getMethods()) names.add(m.getName().toLowerCase(Locale.ROOT));
-        for (PsiField m : c.getFields()) names.add(m.getName().toLowerCase(Locale.ROOT));
+        for (PsiField m : c.getFields()) if (names != loose || !borrowed.contains(m.getName())) names.add(m.getName().toLowerCase(Locale.ROOT));
         for (PsiRecordComponent m : c.getRecordComponents()) if (m.getName() != null) names.add(m.getName().toLowerCase(Locale.ROOT));
       }
     }
@@ -290,9 +330,11 @@ public final class RealMethods {
    * @param before  앞 답들의 코드. 거기서 만든 것은 아직 저장하지 않았어도 있는 것으로 본다
    */
   static List<Invented> inAnswer(Project project, @Nullable VirtualFile current, List<AiMarkdown.Block> now, List<AiMarkdown.Block> before) {
-    return ReadAction.nonBlocking(() -> {
+    return quiet(ReadAction.nonBlocking(() -> {
       if (DumbService.isDumb(project)) return List.<Invented>of();
       PsiJavaFile context = java(project, current);
+      Set<String> borrowed = new HashSet<>();
+      if (context != null && context.getClasses().length > 0) for (PsiField f : context.getClasses()[0].getFields()) borrowed.add(f.getName());
       Declared made = new Declared();
       List<PsiJavaFile> files = new ArrayList<>();
       for (List<AiMarkdown.Block> blocks : List.of(before, now)) {
@@ -300,31 +342,31 @@ public final class RealMethods {
           if (b.lang().equalsIgnoreCase("xml")) made.xml(b.text());
           PsiJavaFile f = b.lang().equalsIgnoreCase("java") ? parse(project, context, b.text()) : null;
           if (f == null) continue;
-          made.java(f);
+          made.java(f, borrowed);
           if (blocks == now) files.add(f);
         }
       }
       Map<String, Invented> out = new LinkedHashMap<>();
       for (PsiJavaFile f : files) for (Invented i : invented(project, f)) if (!made.has(i)) out.putIfAbsent(i.call(), i);
       return List.copyOf(out.values());
-    }).expireWhen(project::isDisposed).executeSynchronously();
+    }).expireWhen(project::isDisposed));
   }
 
   /** 고친 자바 파일이 새로 부르는, 소스에 없는 메서드들. all 은 같이 고친 파일들(자바 · 매퍼 XML)의 고친 뒤 글. */
   public static List<Invented> inFile(Project project, String before, String after, List<String> all) {
-    return ReadAction.nonBlocking(() -> {
+    return quiet(ReadAction.nonBlocking(() -> {
       if (DumbService.isDumb(project)) return List.<Invented>of();
       Set<String> had = new HashSet<>();
       for (Invented i : invented(project, file(project, before))) had.add(i.call());
       Declared made = new Declared();
       for (String text : all) {
         if (text.stripLeading().startsWith("<")) made.xml(text);
-        else if (DECLARES_TYPE.matcher(text).find()) made.java(file(project, text));
+        else if (DECLARES_TYPE.matcher(text).find()) made.java(file(project, text), Set.of());
       }
       List<Invented> out = new ArrayList<>();
       for (Invented i : invented(project, file(project, after))) if (had.add(i.call()) && !made.has(i)) out.add(i);
       return out;
-    }).expireWhen(project::isDisposed).executeSynchronously();
+    }).expireWhen(project::isDisposed));
   }
 
   private static PsiJavaFile file(Project project, String text) {
@@ -382,7 +424,7 @@ public final class RealMethods {
       PsiReferenceExpression ref = call.getMethodExpression();
       PsiExpression on = ref.getQualifierExpression();
       String name = ref.getReferenceName();
-      if (on == null || name == null || ref.multiResolve(true).length > 0) continue;
+      if (on == null || on instanceof PsiSuperExpression || name == null || ref.multiResolve(true).length > 0) continue;
       PsiElement target = on instanceof PsiReferenceExpression r ? r.resolve() : null;
       if (target == null && on instanceof PsiReferenceExpression r && !r.isQualified() && TYPE_NAME.matcher(r.getText()).matches()) {
         if (PsiShortNamesCache.getInstance(project).getClassesByName(r.getText(), GlobalSearchScope.allScope(project)).length == 0) out.add(new Invented(r.getText() + "." + name, List.of(), name, Set.of(r.getText()), in(call)));
@@ -395,7 +437,8 @@ public final class RealMethods {
       real.sort(Comparator.comparingInt(s -> EditDistance.optimalAlignment(name, s.substring(0, s.indexOf('(')).replaceFirst(".* ", ""), false)));
       Set<String> owners = new HashSet<>();
       for (PsiClass o : InheritanceUtil.getSuperClasses(c)) owners.add(o.getName());
-      owners.add(c.getName());
+      // 만들어지는 builder 의 메서드는 바깥 클래스의 필드다.
+      for (PsiClass o = c; o != null; o = o.getContainingClass()) owners.add(o.getName());
       out.add(new Invented(c.getName() + "." + name, List.copyOf(real.subList(0, Math.min(SIMILAR, real.size()))), name, owners, in(call)));
     }
     return out;

@@ -42,7 +42,7 @@ public record FixFile(String path, String text, List<Point> points) {
       - [테이블] 은 DB 에서 읽은 실제 테이블이다. 있으면 SQL 의 테이블 · 칼럼은 거기 있는 이름을 쓴다. 요청에서 새로 만든다고 한 칼럼만 예외다.
       - SELECT 에 넣는 칼럼 이름이 자바 필드와 다르면 필드에 맞는 별칭을 붙인다(필드가 managerEmail 이면 A.MGR_EMAIL AS MANAGER_EMAIL). resultMap 을 쓰면 resultMap 에 넣는다.
       - 새로 쓰는 클래스의 import 도 빠뜨리지 않는다.
-      - [실제 메서드] 에 적힌 클래스에서는 거기 있는 메서드만 부른다. [사용 예] 가 있으면 목록을 넘기는 방식까지 그대로 따른다.
+      - [실제 메서드] 에 적힌 클래스에서는 거기 있는 메서드와 [앞에서 고친 것] 에서 더한 것만 부른다. [사용 예] 가 있으면 목록을 넘기는 방식까지 그대로 따른다.
       """ + AiEdits.FORMAT;
 
   int order() {
