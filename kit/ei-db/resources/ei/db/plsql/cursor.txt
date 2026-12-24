@@ -1,0 +1,1455 @@
+# PL/SQL 작업대 예제: 커서
+## 커서
+### FOR 문으로 조회 결과를 한 행씩 읽기 | 가장 많이 쓰는 모양입니다. 커서를 여닫는 일과 행을 담을 변수 선언을 Oracle 이 알아서 합니다
+BEGIN
+  FOR r IN (
+    SELECT
+           USER_ID
+         , USER_NM
+      FROM EX_USER
+     WHERE STATUS = 'ACTIVE'
+     ORDER BY USER_ID
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE(r.USER_ID || ' ' || r.USER_NM);
+  END LOOP;
+END;
+/
+@out 19c64102
+user01 홍길동
+user02 김철수
+user03 이영희
+user04 박민수
+
+### 커서에 이름을 붙여 선언하고 FOR 문으로 읽기 | 쿼리가 길거나 같은 쿼리를 여러 번 읽을 때 CURSOR 로 따로 선언하면 처리 부분이 짧아집니다
+DECLARE
+  CURSOR CUR_SHORT_ITEM IS
+    SELECT
+           ITEM_CD
+         , ITEM_NM
+         , SAFE_QTY - STOCK_QTY AS SHORT_QTY
+      FROM EX_ITEM
+     WHERE STOCK_QTY < SAFE_QTY
+     ORDER BY ITEM_CD;
+BEGIN
+  FOR r IN CUR_SHORT_ITEM LOOP
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || r.ITEM_NM || ' 부족 ' || r.SHORT_QTY);
+  END LOOP;
+END;
+/
+@out c43cae87
+B210 반제품 B2 부족 30
+C310 원자재 C1 부족 100
+
+### OPEN · FETCH · CLOSE 로 직접 읽기 | 읽는 도중에 멈추거나 여러 번 나눠 읽어야 할 때 씁니다. FETCH 바로 다음 줄에서 %NOTFOUND 를 확인해야 마지막 행이 두 번 처리되지 않습니다
+DECLARE
+  CURSOR CUR_DEPT IS
+    SELECT
+           DEPT_CD
+         , DEPT_NM
+      FROM EX_DEPT
+     WHERE USE_YN = 'Y'
+     ORDER BY DEPT_CD;
+  V_DEPT_CD EX_DEPT.DEPT_CD%TYPE;
+  V_DEPT_NM EX_DEPT.DEPT_NM%TYPE;
+BEGIN
+  OPEN CUR_DEPT;
+  LOOP
+    FETCH CUR_DEPT INTO V_DEPT_CD, V_DEPT_NM;
+    EXIT WHEN CUR_DEPT%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE(V_DEPT_CD || ' ' || V_DEPT_NM);
+  END LOOP;
+  CLOSE CUR_DEPT;
+END;
+/
+@out 349f65ca
+D000 본사
+D100 개발팀
+D110 개발 1파트
+D200 구매팀
+
+### 커서 %ROWTYPE 으로 한 행을 변수 하나에 담기 | 커서의 칼럼마다 변수를 만들지 않아도 됩니다. 커서에 칼럼을 더해도 FETCH 문은 그대로입니다
+DECLARE
+  CURSOR CUR_ORDER IS
+    SELECT
+           o.ORDER_NO
+         , o.TOTAL_AMT
+         , u.USER_NM
+      FROM EX_ORDER o
+         , EX_USER u
+     WHERE o.USER_ID = u.USER_ID(+)
+       AND o.STATUS = 'READY'
+     ORDER BY o.ORDER_ID;
+  V_ORDER CUR_ORDER%ROWTYPE;
+BEGIN
+  OPEN CUR_ORDER;
+  LOOP
+    FETCH CUR_ORDER INTO V_ORDER;
+    EXIT WHEN CUR_ORDER%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE(V_ORDER.ORDER_NO || ' ' || V_ORDER.USER_NM || ' ' || V_ORDER.TOTAL_AMT);
+  END LOOP;
+  CLOSE CUR_ORDER;
+END;
+/
+@out 2420882
+PO-202601-0001 홍길동 42000
+PO-202602-0001 이영희 12005
+
+### 파라미터를 받는 커서로 조건만 바꿔 다시 읽기 | 같은 쿼리를 부서마다 다른 값으로 읽을 때 씁니다. DEFAULT 를 주면 파라미터를 빼고 부를 수 있습니다
+DECLARE
+  CURSOR CUR_USER(
+      P_DEPT_CD EX_USER.DEPT_CD%TYPE
+    , P_STATUS  EX_USER.STATUS%TYPE DEFAULT 'ACTIVE'
+  ) IS
+    SELECT
+           USER_ID
+         , USER_NM
+      FROM EX_USER
+     WHERE DEPT_CD = P_DEPT_CD
+       AND STATUS = P_STATUS
+     ORDER BY USER_ID;
+BEGIN
+  FOR r IN CUR_USER('D110') LOOP
+    DBMS_OUTPUT.PUT_LINE('D110 사용중 ' || r.USER_NM);
+  END LOOP;
+
+  FOR r IN CUR_USER('D200', 'LOCK') LOOP
+    DBMS_OUTPUT.PUT_LINE('D200 잠김 ' || r.USER_NM);
+  END LOOP;
+END;
+/
+@out cf7b1247
+D110 사용중 김철수
+D110 사용중 이영희
+D200 잠김 최지우
+
+### 파라미터가 NULL 이면 전체를 읽는 커서 | 화면의 검색 조건이 비어 있으면 그 조건을 빼고 읽습니다. 칼럼 = NULL 은 언제나 0건이라 IS NULL 을 같이 씁니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_PRINT(
+    P_STATUS  IN EX_ORDER.STATUS%TYPE  DEFAULT NULL
+  , P_USER_ID IN EX_ORDER.USER_ID%TYPE DEFAULT NULL
+) IS
+BEGIN
+  FOR r IN (
+    SELECT
+           ORDER_NO
+         , USER_ID
+         , STATUS
+      FROM EX_ORDER
+     WHERE (P_STATUS IS NULL OR STATUS = P_STATUS)
+       AND (P_USER_ID IS NULL OR USER_ID = P_USER_ID)
+     ORDER BY ORDER_ID
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE(r.ORDER_NO || ' ' || r.USER_ID || ' ' || r.STATUS);
+  END LOOP;
+END;
+/
+@call
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('[조건 없음]');
+  PR_ORDER_PRINT;
+  DBMS_OUTPUT.PUT_LINE('[작성중만]');
+  PR_ORDER_PRINT(P_STATUS => 'READY');
+  DBMS_OUTPUT.PUT_LINE('[user01 의 승인만]');
+  PR_ORDER_PRINT(P_STATUS => 'APPROVE', P_USER_ID => 'user01');
+END;
+/
+@out ed02bf64
+PROCEDURE PR_ORDER_PRINT 컴파일 완료
+[조건 없음]
+PO-202601-0001 user01 READY
+PO-202601-0002 user01 APPROVE
+PO-202601-0003 user02 DONE
+PO-202602-0001 user03 READY
+PO-202602-0002 user04 CANCEL
+[작성중만]
+PO-202601-0001 user01 READY
+PO-202602-0001 user03 READY
+[user01 의 승인만]
+PO-202601-0002 user01 APPROVE
+
+### 커서 속성으로 열림 여부 · 읽은 건수 확인 | %ISOPEN 은 열려 있는지, %FOUND 는 방금 읽은 행이 있는지, %ROWCOUNT 는 지금까지 읽은 건수입니다. %ISOPEN 말고는 커서가 열려 있을 때만 쓸 수 있습니다
+DECLARE
+  CURSOR CUR_CODE IS
+    SELECT CODE FROM EX_CODE WHERE GROUP_CD = 'ITEM_TYPE' ORDER BY SORT_NO;
+  V_CODE EX_CODE.CODE%TYPE;
+
+  FUNCTION YN(P_FLAG BOOLEAN) RETURN VARCHAR2 IS
+  BEGIN
+    RETURN CASE WHEN P_FLAG THEN 'Y' ELSE 'N' END;
+  END;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('열기 전 ISOPEN=' || YN(CUR_CODE%ISOPEN));
+  OPEN CUR_CODE;
+  LOOP
+    FETCH CUR_CODE INTO V_CODE;
+    DBMS_OUTPUT.PUT_LINE('FOUND=' || YN(CUR_CODE%FOUND) || ' ROWCOUNT=' || CUR_CODE%ROWCOUNT);
+    EXIT WHEN CUR_CODE%NOTFOUND;
+  END LOOP;
+  CLOSE CUR_CODE;
+  DBMS_OUTPUT.PUT_LINE('닫은 뒤 ISOPEN=' || YN(CUR_CODE%ISOPEN));
+END;
+/
+@out ec7e2b71
+열기 전 ISOPEN=N
+FOUND=Y ROWCOUNT=1
+FOUND=Y ROWCOUNT=2
+FOUND=Y ROWCOUNT=3
+FOUND=N ROWCOUNT=3
+닫은 뒤 ISOPEN=N
+
+### SQL%ROWCOUNT 로 방금 바뀐 건수 확인 | UPDATE · DELETE · INSERT 바로 다음 줄에서 변수에 담아 둡니다. 사이에 다른 SQL 이 끼면 그 SQL 의 건수로 바뀝니다
+DECLARE
+  V_CNT PLS_INTEGER;
+BEGIN
+  UPDATE EX_ITEM
+     SET USE_YN = 'N'
+   WHERE STOCK_QTY = 0;
+  V_CNT := SQL%ROWCOUNT;
+  DBMS_OUTPUT.PUT_LINE('사용 중지 ' || V_CNT || '건');
+
+  UPDATE EX_ITEM
+     SET USE_YN = 'N'
+   WHERE ITEM_CD = 'NONE';
+  IF SQL%NOTFOUND THEN
+    DBMS_OUTPUT.PUT_LINE('바뀐 품목이 없습니다');
+  END IF;
+END;
+/
+@out 7902a7a6
+사용 중지 1건
+바뀐 품목이 없습니다
+
+### FOR 커서가 0건인지 확인 | FOR 커서는 0건이어도 에러 없이 지나갑니다. 루프가 끝나면 커서 속성을 볼 수 없으므로 건수를 직접 셉니다
+CREATE OR REPLACE PROCEDURE PR_DEPT_USER_PRINT(
+    P_DEPT_CD IN EX_DEPT.DEPT_CD%TYPE
+) IS
+  V_CNT PLS_INTEGER := 0;
+BEGIN
+  FOR r IN (SELECT USER_NM FROM EX_USER WHERE DEPT_CD = P_DEPT_CD ORDER BY USER_ID) LOOP
+    V_CNT := V_CNT + 1;
+    DBMS_OUTPUT.PUT_LINE(P_DEPT_CD || ' ' || r.USER_NM);
+  END LOOP;
+
+  IF V_CNT = 0 THEN
+    DBMS_OUTPUT.PUT_LINE(P_DEPT_CD || ' 소속 사용자가 없습니다');
+  END IF;
+END;
+/
+@call
+BEGIN
+  PR_DEPT_USER_PRINT('D110');
+  PR_DEPT_USER_PRINT('D900');
+END;
+/
+@out 8030cd3e
+PROCEDURE PR_DEPT_USER_PRINT 컴파일 완료
+D110 김철수
+D110 이영희
+D900 소속 사용자가 없습니다
+
+### 정렬한 첫 행 하나만 읽기 (없으면 NULL 반환) | 가장 최근 주문처럼 여러 건 가운데 하나만 필요할 때 한 번만 FETCH 합니다. SELECT INTO 와 달리 0건이나 여러 건이어도 에러가 나지 않습니다
+CREATE OR REPLACE FUNCTION FN_LAST_ORDER_NO(
+    P_USER_ID IN EX_ORDER.USER_ID%TYPE
+) RETURN EX_ORDER.ORDER_NO%TYPE IS
+  CURSOR CUR_LAST IS
+    SELECT ORDER_NO FROM EX_ORDER WHERE USER_ID = P_USER_ID ORDER BY ORDER_DT DESC, ORDER_ID DESC;
+  V_ORDER_NO EX_ORDER.ORDER_NO%TYPE;
+BEGIN
+  OPEN CUR_LAST;
+  FETCH CUR_LAST INTO V_ORDER_NO;
+  CLOSE CUR_LAST;
+  RETURN V_ORDER_NO;
+END;
+/
+@call
+SELECT
+       USER_ID
+     , FN_LAST_ORDER_NO(USER_ID) AS LAST_ORDER_NO
+  FROM EX_USER
+ ORDER BY USER_ID;
+@out 11fb4c97
+FUNCTION FN_LAST_ORDER_NO 컴파일 완료
+USER_ID  LAST_ORDER_NO
+user01   PO-202601-0002
+user02   PO-202601-0003
+user03   PO-202602-0001
+user04   PO-202602-0002
+user05   (null)
+user06   (null)
+(6건)
+
+### 조건에 맞는 행은 건너뛰고 한도를 넘으면 멈추기 | CONTINUE WHEN 은 다음 행으로 넘어가고 EXIT WHEN 은 루프를 끝냅니다. FOR 커서는 EXIT 로 나가도 저절로 닫힙니다
+DECLARE
+  C_BUDGET CONSTANT NUMBER := 80000;
+  V_SUM    NUMBER := 0;
+BEGIN
+  FOR r IN (
+    SELECT
+           ORDER_NO
+         , STATUS
+         , TOTAL_AMT
+      FROM EX_ORDER
+     ORDER BY ORDER_ID
+  ) LOOP
+    CONTINUE WHEN r.STATUS = 'CANCEL';
+    EXIT WHEN V_SUM + r.TOTAL_AMT > C_BUDGET;
+    V_SUM := V_SUM + r.TOTAL_AMT;
+    DBMS_OUTPUT.PUT_LINE(r.ORDER_NO || ' 포함, 누계 ' || V_SUM);
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('예산 ' || C_BUDGET || ' 중 ' || V_SUM || ' 사용');
+END;
+/
+@out 307b625a
+PO-202601-0001 포함, 누계 42000
+PO-202601-0002 포함, 누계 66000
+예산 80000 중 66000 사용
+
+### 전체 건수를 같이 읽어 진행 상황 남기기 | COUNT(*) OVER () 를 칼럼으로 넣으면 건수를 세는 쿼리를 따로 돌리지 않아도 됩니다. SET_CLIENT_INFO 에 넣은 값은 도는 동안 다른 세션에서 V$SESSION.CLIENT_INFO 로 볼 수 있습니다
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , ROW_NUMBER() OVER (ORDER BY ITEM_CD) AS ROW_NO
+         , COUNT(*) OVER () AS TOTAL_CNT
+      FROM EX_ITEM
+     WHERE USE_YN = 'Y'
+     ORDER BY ITEM_CD
+  ) LOOP
+    DBMS_APPLICATION_INFO.SET_CLIENT_INFO(r.ROW_NO || '/' || r.TOTAL_CNT);
+    DBMS_OUTPUT.PUT_LINE('[' || r.ROW_NO || '/' || r.TOTAL_CNT || '] ' || r.ITEM_CD);
+  END LOOP;
+  DBMS_APPLICATION_INFO.SET_CLIENT_INFO(NULL);
+END;
+/
+@out 10851dfc
+[1/5] A100
+[2/5] B200
+[3/5] B210
+[4/5] C300
+[5/5] C310
+
+### 이름이 같은 칼럼이 둘이라 나는 PLS-00402 고치기 | 조인한 두 테이블에 같은 이름의 칼럼이 있으면 r.STATUS 가 어느 쪽인지 알 수 없습니다. 겹치는 칼럼과 계산식 칼럼에는 별칭을 붙입니다
+DECLARE
+  CURSOR CUR_ORDER IS
+    SELECT
+           o.ORDER_NO
+         , o.STATUS AS ORDER_STATUS
+         , u.STATUS AS USER_STATUS
+      FROM EX_ORDER o
+         , EX_USER u
+     WHERE o.USER_ID = u.USER_ID
+     ORDER BY o.ORDER_ID;
+BEGIN
+  FOR r IN CUR_ORDER LOOP
+    DBMS_OUTPUT.PUT_LINE(r.ORDER_NO || ' 주문 ' || r.ORDER_STATUS || ', 사용자 ' || r.USER_STATUS);
+  END LOOP;
+END;
+/
+@wrong
+DECLARE
+  CURSOR CUR_ORDER IS
+    SELECT
+           o.ORDER_NO
+         , o.STATUS
+         , u.STATUS
+      FROM EX_ORDER o
+         , EX_USER u
+     WHERE o.USER_ID = u.USER_ID
+     ORDER BY o.ORDER_ID;
+BEGIN
+  FOR r IN CUR_ORDER LOOP
+    DBMS_OUTPUT.PUT_LINE(r.ORDER_NO || ' ' || r.STATUS);
+  END LOOP;
+END;
+/
+@out 37c3ecf6
+[에러가 나는 코드]
+ORA-06550: 줄 12, 열12:PLS-00402: 커서의 SELECT 목록에는 열 이름 중복을 방지하기 위해 별칭이 필요합니다.
+ORA-06550: 줄 12, 열3:PL/SQL: Statement ignored
+[고친 코드]
+PO-202601-0001 주문 READY, 사용자 ACTIVE
+PO-202601-0002 주문 APPROVE, 사용자 ACTIVE
+PO-202601-0003 주문 DONE, 사용자 ACTIVE
+PO-202602-0001 주문 READY, 사용자 ACTIVE
+PO-202602-0002 주문 CANCEL, 사용자 ACTIVE
+
+### 열지 않은 커서를 읽어서 나는 ORA-01001 고치기 | OPEN 을 빠뜨렸거나 이미 CLOSE 한 커서를 FETCH 하면 납니다. OPEN → FETCH → CLOSE 차례를 지킵니다
+DECLARE
+  CURSOR CUR_ITEM IS
+    SELECT ITEM_NM FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+BEGIN
+  OPEN CUR_ITEM;
+  FETCH CUR_ITEM INTO V_ITEM_NM;
+  CLOSE CUR_ITEM;
+  DBMS_OUTPUT.PUT_LINE(V_ITEM_NM);
+END;
+/
+@wrong
+DECLARE
+  CURSOR CUR_ITEM IS
+    SELECT ITEM_NM FROM EX_ITEM WHERE ITEM_CD = 'A100';
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+BEGIN
+  FETCH CUR_ITEM INTO V_ITEM_NM;
+  CLOSE CUR_ITEM;
+  DBMS_OUTPUT.PUT_LINE(V_ITEM_NM);
+END;
+/
+@out 90e1714e
+[에러가 나는 코드]
+ORA-01001: 커서 번호가 부적합하거나 없습니다.
+ORA-06512:  6행
+[고친 코드]
+완제품 A
+
+### 이미 열린 커서를 또 열어서 나는 ORA-06511 고치기 | 같은 커서를 조건만 바꿔 다시 열려면 먼저 닫아야 합니다. 루프 안에서 열었으면 같은 루프 안에서 닫습니다
+DECLARE
+  CURSOR CUR_CNT(P_STATUS EX_ORDER.STATUS%TYPE) IS
+    SELECT COUNT(*) FROM EX_ORDER WHERE STATUS = P_STATUS;
+  V_CNT PLS_INTEGER;
+BEGIN
+  FOR c IN (SELECT CODE FROM EX_CODE WHERE GROUP_CD = 'ORDER_STATUS' ORDER BY SORT_NO) LOOP
+    OPEN CUR_CNT(c.CODE);
+    FETCH CUR_CNT INTO V_CNT;
+    CLOSE CUR_CNT;
+    DBMS_OUTPUT.PUT_LINE(c.CODE || ' ' || V_CNT || '건');
+  END LOOP;
+END;
+/
+@wrong
+DECLARE
+  CURSOR CUR_CNT(P_STATUS EX_ORDER.STATUS%TYPE) IS
+    SELECT COUNT(*) FROM EX_ORDER WHERE STATUS = P_STATUS;
+  V_CNT PLS_INTEGER;
+BEGIN
+  FOR c IN (SELECT CODE FROM EX_CODE WHERE GROUP_CD = 'ORDER_STATUS' ORDER BY SORT_NO) LOOP
+    OPEN CUR_CNT(c.CODE);
+    FETCH CUR_CNT INTO V_CNT;
+    DBMS_OUTPUT.PUT_LINE(c.CODE || ' ' || V_CNT || '건');
+  END LOOP;
+  CLOSE CUR_CNT;
+END;
+/
+@out e9a75f93
+[에러가 나는 코드]
+READY 2건
+ORA-06511: PL/SQL: 커서가 이미 열려있습니다
+ORA-06512:  3행
+ORA-06512:  7행
+ORA-06512:  7행
+[고친 코드]
+READY 2건
+APPROVE 1건
+DONE 1건
+CANCEL 1건
+HOLD 0건
+
+### 루프 안에서 값을 바꿔도 커서는 연 시점의 데이터를 읽기 | 커서는 OPEN 한 순간의 값을 끝까지 보여 줍니다. 루프 안에서 바꾼 최신 값이 필요하면 그때 다시 조회합니다
+DECLARE
+  V_NOW_QTY EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , STOCK_QTY
+      FROM EX_ITEM
+     WHERE ITEM_TYPE = 'HALB'
+     ORDER BY ITEM_CD
+  ) LOOP
+    UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY + 100 WHERE ITEM_TYPE = 'HALB';
+    SELECT STOCK_QTY INTO V_NOW_QTY FROM EX_ITEM WHERE ITEM_CD = r.ITEM_CD;
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' 커서 값 ' || r.STOCK_QTY || ', 지금 값 ' || V_NOW_QTY);
+  END LOOP;
+END;
+/
+@out 1953cef
+B200 커서 값 80, 지금 값 180
+B210 커서 값 20, 지금 값 220
+
+### 읽은 행을 잠그고 바로 그 행을 수정하기 | FOR UPDATE 로 읽는 동안 다른 세션이 못 바꾸게 잠그고, WHERE CURRENT OF 로 방금 읽은 행을 수정합니다. 잠금은 커밋이나 롤백 때 풀립니다
+DECLARE
+  C_RATE CONSTANT NUMBER := 1.1;
+  CURSOR CUR_ITEM IS
+    SELECT
+           ITEM_CD
+         , UNIT_PRICE
+      FROM EX_ITEM
+     WHERE ITEM_TYPE = 'HALB'
+     ORDER BY ITEM_CD
+       FOR UPDATE OF UNIT_PRICE;
+BEGIN
+  FOR r IN CUR_ITEM LOOP
+    UPDATE EX_ITEM
+       SET UNIT_PRICE = ROUND(r.UNIT_PRICE * C_RATE)
+     WHERE CURRENT OF CUR_ITEM;
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || r.UNIT_PRICE || ' → ' || ROUND(r.UNIT_PRICE * C_RATE));
+  END LOOP;
+END;
+/
+@out 254c5944
+B200 6000 → 6600
+B210 4500 → 4950
+
+### 조인한 커서에서 한 테이블만 잠그기 | FOR UPDATE OF 뒤에 적은 칼럼의 테이블만 잠깁니다. OF 를 빼면 조인한 테이블이 모두 잠겨 관계없는 화면까지 기다리게 됩니다
+DECLARE
+  CURSOR CUR_ORDER IS
+    SELECT
+           o.ORDER_NO
+         , u.USER_NM
+      FROM EX_ORDER o
+         , EX_USER u
+     WHERE o.USER_ID = u.USER_ID
+       AND o.STATUS = 'READY'
+     ORDER BY o.ORDER_ID
+       FOR UPDATE OF o.STATUS;
+BEGIN
+  FOR r IN CUR_ORDER LOOP
+    UPDATE EX_ORDER
+       SET STATUS = 'APPROVE'
+     WHERE CURRENT OF CUR_ORDER;
+    DBMS_OUTPUT.PUT_LINE(r.ORDER_NO || ' ' || r.USER_NM || ' 승인');
+  END LOOP;
+END;
+/
+@out 1bee1723
+PO-202601-0001 홍길동 승인
+PO-202602-0001 이영희 승인
+
+### 잠긴 행이 있으면 기다리지 않고 바로 알리기 | FOR UPDATE NOWAIT 는 다른 세션이 잡고 있으면 바로 ORA-00054 를 냅니다. 몇 초만 기다리려면 WAIT 3 처럼 쓰고 이때는 ORA-30006 이 납니다
+CREATE OR REPLACE PROCEDURE PR_ITEM_LOCK(
+    P_ITEM_CD IN  EX_ITEM.ITEM_CD%TYPE
+  , O_MESSAGE OUT VARCHAR2
+) IS
+  E_LOCKED EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_LOCKED, -54);
+  CURSOR CUR_ITEM IS
+    SELECT ITEM_NM FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD FOR UPDATE NOWAIT;
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+BEGIN
+  OPEN CUR_ITEM;
+  FETCH CUR_ITEM INTO V_ITEM_NM;
+  O_MESSAGE := CASE WHEN CUR_ITEM%FOUND THEN V_ITEM_NM || ' 수정할 수 있습니다' ELSE '없는 품목입니다' END;
+  CLOSE CUR_ITEM;
+EXCEPTION
+  WHEN E_LOCKED THEN
+    O_MESSAGE := '다른 사용자가 수정하고 있습니다';
+END;
+/
+@call
+DECLARE
+  -- 별도 트랜잭션이라 다른 세션에서 부른 것과 같습니다
+  PROCEDURE OTHER_SESSION(P_ITEM_CD VARCHAR2) IS
+    PRAGMA AUTONOMOUS_TRANSACTION;
+    V_MESSAGE VARCHAR2(200);
+  BEGIN
+    PR_ITEM_LOCK(P_ITEM_CD, V_MESSAGE);
+    DBMS_OUTPUT.PUT_LINE(P_ITEM_CD || ': ' || V_MESSAGE);
+    ROLLBACK;
+  END;
+BEGIN
+  UPDATE EX_ITEM SET STOCK_QTY = 31 WHERE ITEM_CD = 'A100';
+  OTHER_SESSION('A100');
+  OTHER_SESSION('B200');
+  OTHER_SESSION('NONE');
+END;
+/
+@out 1b05764b
+PROCEDURE PR_ITEM_LOCK 컴파일 완료
+A100: 다른 사용자가 수정하고 있습니다
+B200: 반제품 B 수정할 수 있습니다
+NONE: 없는 품목입니다
+
+### 잠긴 행은 건너뛰고 남은 행만 처리하기 | 같은 배치를 여러 개 동시에 돌려도 SKIP LOCKED 가 다른 배치가 잡은 행을 건너뛰어 같은 건을 두 번 처리하지 않습니다
+CREATE OR REPLACE PROCEDURE PR_IF_ITEM_TAKE IS
+  CURSOR CUR_IF IS
+    SELECT IF_ID FROM EX_IF_ITEM WHERE STATUS = 'READY' ORDER BY IF_ID FOR UPDATE SKIP LOCKED;
+BEGIN
+  FOR r IN CUR_IF LOOP
+    UPDATE EX_IF_ITEM
+       SET STATUS = 'DONE'
+     WHERE CURRENT OF CUR_IF;
+    DBMS_OUTPUT.PUT_LINE('처리 ' || r.IF_ID);
+  END LOOP;
+END;
+/
+@call
+DECLARE
+  PROCEDURE OTHER_BATCH IS
+    PRAGMA AUTONOMOUS_TRANSACTION;
+  BEGIN
+    PR_IF_ITEM_TAKE;
+    COMMIT;
+  END;
+BEGIN
+  -- 먼저 돌던 배치가 1, 2번을 잡고 있습니다
+  UPDATE EX_IF_ITEM SET STATUS = 'RUN' WHERE IF_ID IN (1, 2);
+  OTHER_BATCH;
+END;
+/
+@out cc25f490
+PROCEDURE PR_IF_ITEM_TAKE 컴파일 완료
+처리 3
+처리 4
+
+### FOR UPDATE 커서를 읽는 도중에 커밋해서 나는 ORA-01002 고치기 | 커밋하면 잠금이 풀려 다음 FETCH 에서 에러가 납니다. 커밋은 루프가 끝난 뒤에 한 번만 합니다
+DECLARE
+  CURSOR CUR_IF IS
+    SELECT IF_ID FROM EX_IF_ITEM WHERE STATUS = 'READY' ORDER BY IF_ID FOR UPDATE;
+  V_IF_ID EX_IF_ITEM.IF_ID%TYPE;
+BEGIN
+  OPEN CUR_IF;
+  LOOP
+    FETCH CUR_IF INTO V_IF_ID;
+    EXIT WHEN CUR_IF%NOTFOUND;
+    UPDATE EX_IF_ITEM SET STATUS = 'DONE' WHERE CURRENT OF CUR_IF;
+    DBMS_OUTPUT.PUT_LINE('처리 ' || V_IF_ID);
+  END LOOP;
+  CLOSE CUR_IF;
+  COMMIT;
+END;
+/
+@wrong
+DECLARE
+  CURSOR CUR_IF IS
+    SELECT IF_ID FROM EX_IF_ITEM WHERE STATUS = 'READY' ORDER BY IF_ID FOR UPDATE;
+  V_IF_ID EX_IF_ITEM.IF_ID%TYPE;
+BEGIN
+  OPEN CUR_IF;
+  LOOP
+    FETCH CUR_IF INTO V_IF_ID;
+    EXIT WHEN CUR_IF%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE('처리 ' || V_IF_ID);
+    COMMIT;
+  END LOOP;
+  CLOSE CUR_IF;
+END;
+/
+@out 84206706
+[에러가 나는 코드]
+처리 1
+ORA-01002: 인출 시퀀스가 틀립니다
+ORA-06512:  8행
+[고친 코드]
+처리 1
+처리 2
+처리 3
+처리 4
+
+### 많은 행을 N건마다 커밋하면서 처리하기 | 대상이 많은 배치에서 씁니다. 처리한 행의 STATUS 를 바꾸므로 중간에 멈춰도 다시 돌리면 남은 것부터 이어집니다. 한꺼번에 취소되어야 하는 일에는 쓰지 않습니다. 커서를 오래 열어 두면 ORA-01555 가 날 수 있어 N 을 너무 작게 잡지 않습니다
+CREATE OR REPLACE PROCEDURE PR_IF_ITEM_DONE_ALL(
+    P_COMMIT_CNT IN PLS_INTEGER DEFAULT 1000
+) IS
+  V_CNT PLS_INTEGER := 0;
+BEGIN
+  FOR r IN (SELECT IF_ID FROM EX_IF_ITEM WHERE STATUS = 'READY' ORDER BY IF_ID) LOOP
+    UPDATE EX_IF_ITEM
+       SET STATUS  = 'DONE'
+         , PROC_DT = SYSDATE
+     WHERE IF_ID = r.IF_ID
+       AND STATUS = 'READY';
+    V_CNT := V_CNT + SQL%ROWCOUNT;
+
+    IF V_CNT > 0 AND MOD(V_CNT, P_COMMIT_CNT) = 0 THEN
+      COMMIT;
+      DBMS_OUTPUT.PUT_LINE(V_CNT || '건 커밋');
+    END IF;
+  END LOOP;
+  COMMIT;
+  DBMS_OUTPUT.PUT_LINE('모두 ' || V_CNT || '건');
+END;
+/
+@call
+BEGIN
+  PR_IF_ITEM_DONE_ALL(P_COMMIT_CNT => 3);
+  PR_IF_ITEM_DONE_ALL(P_COMMIT_CNT => 3);   -- 이미 다 처리한 뒤
+END;
+/
+@out b31b104d
+PROCEDURE PR_IF_ITEM_DONE_ALL 컴파일 완료
+3건 커밋
+모두 4건
+모두 0건
+
+### 커서를 N건씩 묶어 읽기 | BULK COLLECT … LIMIT 은 여러 행을 한 번에 가져와 한 행씩 읽을 때보다 빠릅니다. %NOTFOUND 로 나가면 마지막 묶음이 빠지므로 COUNT = 0 으로 끝냅니다
+DECLARE
+  C_LIMIT CONSTANT PLS_INTEGER := 4;
+  CURSOR CUR_ITEM IS
+    SELECT
+           ITEM_CD
+         , STOCK_QTY
+      FROM EX_ITEM
+     ORDER BY ITEM_CD;
+  TYPE T_ITEMS IS TABLE OF CUR_ITEM%ROWTYPE;
+  V_ITEMS T_ITEMS;
+BEGIN
+  OPEN CUR_ITEM;
+  LOOP
+    FETCH CUR_ITEM BULK COLLECT INTO V_ITEMS LIMIT C_LIMIT;
+    EXIT WHEN V_ITEMS.COUNT = 0;
+    DBMS_OUTPUT.PUT_LINE('--- ' || V_ITEMS.COUNT || '건 읽음');
+    FOR i IN 1 .. V_ITEMS.COUNT LOOP
+      DBMS_OUTPUT.PUT_LINE(V_ITEMS(i).ITEM_CD || ' ' || V_ITEMS(i).STOCK_QTY);
+    END LOOP;
+  END LOOP;
+  CLOSE CUR_ITEM;
+END;
+/
+@out 775a509a
+--- 4건 읽음
+A100 30
+B200 80
+B210 20
+C300 500
+--- 2건 읽음
+C310 0
+Z999 5
+
+### 한 행씩 고치는 루프를 UPDATE 한 문장으로 바꾸기 | 루프 안에 UPDATE 하나뿐이면 커서가 필요 없습니다. 한 문장으로 쓰면 행이 많을수록 훨씬 빠릅니다
+BEGIN
+  -- 주문 금액 = 품목 금액의 합 + 부가세 10%. 품목이 없는 주문은 0
+  UPDATE EX_ORDER o
+     SET o.TOTAL_AMT = (SELECT NVL(SUM(i.QTY * i.UNIT_PRICE), 0) * 1.1
+                          FROM EX_ORDER_ITEM i
+                         WHERE i.ORDER_ID = o.ORDER_ID)
+   WHERE o.STATUS IN ('READY', 'APPROVE');
+  DBMS_OUTPUT.PUT_LINE('수정 ' || SQL%ROWCOUNT || '건');
+END;
+/
+@call
+SELECT
+       ORDER_NO
+     , TOTAL_AMT
+  FROM EX_ORDER
+ ORDER BY ORDER_ID;
+@out 2c9910ba
+수정 3건
+ORDER_NO        TOTAL_AMT
+PO-202601-0001  46200
+PO-202601-0002  26400
+PO-202601-0003  90000
+PO-202602-0001  13205.5
+PO-202602-0002  0
+(5건)
+
+### 주문마다 품목을 찍는 마스터-디테일 (중첩 커서) | 바깥 커서의 키를 안쪽 커서의 파라미터로 넘깁니다. 디테일이 0건인 마스터도 빠지지 않습니다
+DECLARE
+  CURSOR CUR_LINE(P_ORDER_ID EX_ORDER.ORDER_ID%TYPE) IS
+    SELECT
+           d.LINE_NO
+         , NVL(i.ITEM_NM, d.ITEM_CD) AS ITEM_NM
+         , d.QTY
+      FROM EX_ORDER_ITEM d
+         , EX_ITEM i
+     WHERE d.ITEM_CD = i.ITEM_CD(+)
+       AND d.ORDER_ID = P_ORDER_ID
+     ORDER BY d.LINE_NO;
+  V_LINE_CNT PLS_INTEGER;
+BEGIN
+  FOR m IN (
+    SELECT
+           ORDER_ID
+         , ORDER_NO
+      FROM EX_ORDER
+     ORDER BY ORDER_ID
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE(m.ORDER_NO);
+    V_LINE_CNT := 0;
+    FOR d IN CUR_LINE(m.ORDER_ID) LOOP
+      V_LINE_CNT := V_LINE_CNT + 1;
+      DBMS_OUTPUT.PUT_LINE('  - ' || d.LINE_NO || '. ' || d.ITEM_NM || ' ' || d.QTY || '개');
+    END LOOP;
+    IF V_LINE_CNT = 0 THEN
+      DBMS_OUTPUT.PUT_LINE('  - 품목 없음');
+    END IF;
+  END LOOP;
+END;
+/
+@out 1fc4bdb0
+PO-202601-0001
+  - 1. 완제품 A 2개
+  - 2. 반제품 B 2개
+PO-202601-0002
+  - 1. 반제품 B 4개
+PO-202601-0003
+  - 1. 완제품 A 6개
+PO-202602-0001
+  - 1. 원자재 C 10개
+PO-202602-0002
+  - 품목 없음
+
+### 조인 한 번으로 읽고 키가 바뀔 때만 머리글 찍기 | 중첩 커서는 마스터 수만큼 쿼리가 돌아 느립니다. 조인해서 한 번에 읽고 앞 행과 키가 다르면 새 묶음으로 봅니다
+DECLARE
+  V_PREV_DEPT_CD EX_DEPT.DEPT_CD%TYPE;
+BEGIN
+  FOR r IN (
+    SELECT
+           d.DEPT_CD
+         , d.DEPT_NM
+         , u.USER_NM
+      FROM EX_DEPT d
+         , EX_USER u
+     WHERE d.DEPT_CD = u.DEPT_CD(+)
+       AND d.USE_YN = 'Y'
+     ORDER BY d.DEPT_CD, u.USER_ID
+  ) LOOP
+    IF V_PREV_DEPT_CD IS NULL OR V_PREV_DEPT_CD != r.DEPT_CD THEN
+      DBMS_OUTPUT.PUT_LINE('[' || r.DEPT_NM || ']');
+      V_PREV_DEPT_CD := r.DEPT_CD;
+    END IF;
+    DBMS_OUTPUT.PUT_LINE('  ' || NVL(r.USER_NM, '(사용자 없음)'));
+  END LOOP;
+END;
+/
+@out 643caf0b
+[본사]
+  (사용자 없음)
+[개발팀]
+  홍길동
+[개발 1파트]
+  김철수
+  이영희
+[구매팀]
+  박민수
+  최지우
+
+### 앞 행과 비교해 그룹 소계 · 총계 찍기 | 그룹 키가 바뀌는 순간 앞 그룹의 소계를 찍습니다. 마지막 그룹은 루프가 끝난 뒤에 찍어야 빠지지 않습니다
+DECLARE
+  V_PREV_TYPE EX_ITEM.ITEM_TYPE%TYPE;
+  V_SUB_QTY   NUMBER := 0;
+  V_TOTAL_QTY NUMBER := 0;
+
+  PROCEDURE PRINT_SUB IS
+  BEGIN
+    DBMS_OUTPUT.PUT_LINE('  ' || V_PREV_TYPE || ' 소계 ' || V_SUB_QTY);
+    V_SUB_QTY := 0;
+  END;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_TYPE
+         , ITEM_CD
+         , STOCK_QTY
+      FROM EX_ITEM
+     WHERE ITEM_TYPE IS NOT NULL
+     ORDER BY ITEM_TYPE, ITEM_CD
+  ) LOOP
+    IF V_PREV_TYPE != r.ITEM_TYPE THEN
+      PRINT_SUB;
+    END IF;
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || r.STOCK_QTY);
+    V_PREV_TYPE := r.ITEM_TYPE;
+    V_SUB_QTY   := V_SUB_QTY + r.STOCK_QTY;
+    V_TOTAL_QTY := V_TOTAL_QTY + r.STOCK_QTY;
+  END LOOP;
+
+  IF V_PREV_TYPE IS NOT NULL THEN
+    PRINT_SUB;
+  END IF;
+  DBMS_OUTPUT.PUT_LINE('총계 ' || V_TOTAL_QTY);
+END;
+/
+@out 559ce24
+A100 30
+Z999 5
+  FERT 소계 35
+B200 80
+B210 20
+  HALB 소계 100
+C300 500
+C310 0
+  ROH 소계 500
+총계 635
+
+### 수불을 차례로 읽어 품목별 잔량 계산하기 | 입고는 더하고 출고는 빼면서 잔량을 이어 갑니다. 품목이 바뀌면 0 부터 다시 시작합니다
+DECLARE
+  V_PREV_ITEM_CD EX_STOCK_TXN.ITEM_CD%TYPE;
+  V_BALANCE      NUMBER := 0;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , TXN_DT
+         , TXN_TYPE
+         , QTY
+      FROM EX_STOCK_TXN
+     ORDER BY ITEM_CD, TXN_DT, TXN_ID
+  ) LOOP
+    IF V_PREV_ITEM_CD IS NULL OR V_PREV_ITEM_CD != r.ITEM_CD THEN
+      V_BALANCE := 0;
+      V_PREV_ITEM_CD := r.ITEM_CD;
+    END IF;
+    V_BALANCE := V_BALANCE + CASE r.TXN_TYPE WHEN 'IN' THEN r.QTY ELSE -r.QTY END;
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || TO_CHAR(r.TXN_DT, 'YYYY-MM-DD') || ' '
+                         || RPAD(r.TXN_TYPE, 4) || LPAD(r.QTY, 4) || ' 잔량 ' || V_BALANCE);
+  END LOOP;
+END;
+/
+@out 3029db03
+A100 2026-01-03 IN    50 잔량 50
+A100 2026-01-15 OUT   12 잔량 38
+A100 2026-01-28 OUT    8 잔량 30
+B200 2026-01-10 IN    80 잔량 80
+C300 2026-02-02 IN   600 잔량 600
+C300 2026-02-05 OUT  100 잔량 500
+
+### 필요 수량을 먼저 들어온 재고부터 나눠 배정하기 | 선입선출 출고에 씁니다. 필요 수량이 다 채워지면 멈추고, 끝까지 읽어도 모자라면 부족 수량을 알립니다
+CREATE OR REPLACE PROCEDURE PR_FIFO_PLAN(
+    P_ITEM_CD  IN EX_STOCK_TXN.ITEM_CD%TYPE
+  , P_NEED_QTY IN NUMBER
+) IS
+  V_REMAIN NUMBER := P_NEED_QTY;
+  V_TAKE   NUMBER;
+BEGIN
+  FOR r IN (
+    SELECT
+           REF_NO
+         , QTY
+      FROM EX_STOCK_TXN
+     WHERE ITEM_CD = P_ITEM_CD
+       AND TXN_TYPE = 'IN'
+     ORDER BY TXN_DT, TXN_ID
+  ) LOOP
+    EXIT WHEN V_REMAIN <= 0;
+    V_TAKE   := LEAST(V_REMAIN, r.QTY);
+    V_REMAIN := V_REMAIN - V_TAKE;
+    DBMS_OUTPUT.PUT_LINE('  ' || r.REF_NO || ' 에서 ' || V_TAKE || '개');
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('  ' || CASE WHEN V_REMAIN > 0 THEN V_REMAIN || '개 부족' ELSE '모두 배정' END);
+END;
+/
+@call
+BEGIN
+  INSERT INTO EX_STOCK_TXN VALUES (EX_TXN_SEQ.NEXTVAL, DATE '2026-02-10', 'A100', 'IN', 30, 'IN-010');
+  DBMS_OUTPUT.PUT_LINE('60개 필요');
+  PR_FIFO_PLAN('A100', 60);
+  DBMS_OUTPUT.PUT_LINE('100개 필요');
+  PR_FIFO_PLAN('A100', 100);
+END;
+/
+@out 9368617b
+PROCEDURE PR_FIFO_PLAN 컴파일 완료
+60개 필요
+  IN-001 에서 50개
+  IN-010 에서 10개
+  모두 배정
+100개 필요
+  IN-001 에서 50개
+  IN-010 에서 30개
+  20개 부족
+
+### 조회 결과를 SYS_REFCURSOR 로 돌려주는 프로시저 | 화면 목록 조회에 가장 많이 쓰는 모양입니다. 프로시저는 커서를 열기만 하고, 받은 쪽(Java · MyBatis · 다른 프로시저)이 읽고 닫습니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_LIST(
+    P_STATUS IN  EX_ORDER.STATUS%TYPE
+  , O_CURSOR OUT SYS_REFCURSOR
+) IS
+BEGIN
+  OPEN O_CURSOR FOR
+    SELECT
+           o.ORDER_NO
+         , u.USER_NM
+         , o.TOTAL_AMT
+      FROM EX_ORDER o
+         , EX_USER u
+     WHERE o.USER_ID = u.USER_ID(+)
+       AND o.STATUS = P_STATUS
+     ORDER BY o.ORDER_ID;
+END;
+/
+@call
+DECLARE
+  V_CURSOR    SYS_REFCURSOR;
+  V_ORDER_NO  EX_ORDER.ORDER_NO%TYPE;
+  V_USER_NM   EX_USER.USER_NM%TYPE;
+  V_TOTAL_AMT EX_ORDER.TOTAL_AMT%TYPE;
+BEGIN
+  PR_ORDER_LIST('READY', V_CURSOR);
+  LOOP
+    FETCH V_CURSOR INTO V_ORDER_NO, V_USER_NM, V_TOTAL_AMT;
+    EXIT WHEN V_CURSOR%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE(V_ORDER_NO || ' ' || V_USER_NM || ' ' || V_TOTAL_AMT);
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('조회 ' || V_CURSOR%ROWCOUNT || '건');
+  CLOSE V_CURSOR;
+END;
+/
+@out dad61663
+PROCEDURE PR_ORDER_LIST 컴파일 완료
+PO-202601-0001 홍길동 42000
+PO-202602-0001 이영희 12005
+조회 2건
+
+### SYS_REFCURSOR 를 반환하는 펑션 | OUT 파라미터 대신 RETURN 으로 커서를 돌려줍니다. 받는 쪽에서 BULK COLLECT 로 한 번에 담으면 읽는 코드가 짧습니다
+CREATE OR REPLACE FUNCTION FN_CODE_CURSOR(
+    P_GROUP_CD IN EX_CODE.GROUP_CD%TYPE
+) RETURN SYS_REFCURSOR IS
+  V_CURSOR SYS_REFCURSOR;
+BEGIN
+  OPEN V_CURSOR FOR
+    SELECT CODE_NM FROM EX_CODE WHERE GROUP_CD = P_GROUP_CD AND USE_YN = 'Y' ORDER BY SORT_NO;
+  RETURN V_CURSOR;
+END;
+/
+@call
+DECLARE
+  TYPE T_NAMES IS TABLE OF EX_CODE.CODE_NM%TYPE;
+  V_CURSOR SYS_REFCURSOR;
+  V_NAMES  T_NAMES;
+BEGIN
+  V_CURSOR := FN_CODE_CURSOR('ORDER_STATUS');
+  FETCH V_CURSOR BULK COLLECT INTO V_NAMES;
+  CLOSE V_CURSOR;
+  FOR i IN 1 .. V_NAMES.COUNT LOOP
+    DBMS_OUTPUT.PUT_LINE(i || '. ' || V_NAMES(i));
+  END LOOP;
+END;
+/
+@out 18401499
+FUNCTION FN_CODE_CURSOR 컴파일 완료
+1. 작성중
+2. 승인
+3. 완료
+4. 취소
+
+### 검색 구분에 따라 다른 쿼리를 여는 커서 | 파라미터 값에 따라 OPEN … FOR 를 나눠 씁니다. 받는 쪽이 같은 변수로 읽을 수 있게 칼럼 수와 타입을 맞추고, 모르는 구분은 에러로 알립니다
+CREATE OR REPLACE PROCEDURE PR_SUMMARY(
+    P_GUBUN  IN  VARCHAR2
+  , O_CURSOR OUT SYS_REFCURSOR
+) IS
+BEGIN
+  CASE P_GUBUN
+    WHEN 'USER' THEN
+      OPEN O_CURSOR FOR
+        SELECT
+               u.USER_NM         AS NAME
+             , SUM(o.TOTAL_AMT)  AS AMT
+          FROM EX_ORDER o
+             , EX_USER u
+         WHERE o.USER_ID = u.USER_ID
+         GROUP BY u.USER_NM
+         ORDER BY u.USER_NM;
+    WHEN 'MONTH' THEN
+      OPEN O_CURSOR FOR
+        SELECT
+               TO_CHAR(ORDER_DT, 'YYYY-MM') AS NAME
+             , SUM(TOTAL_AMT)               AS AMT
+          FROM EX_ORDER
+         GROUP BY TO_CHAR(ORDER_DT, 'YYYY-MM')
+         ORDER BY TO_CHAR(ORDER_DT, 'YYYY-MM');
+    ELSE
+      RAISE_APPLICATION_ERROR(-20001, '모르는 집계 구분입니다: ' || P_GUBUN);
+  END CASE;
+END;
+/
+@call
+DECLARE
+  PROCEDURE PRINT(P_GUBUN VARCHAR2) IS
+    V_CURSOR SYS_REFCURSOR;
+    V_NAME   VARCHAR2(100);
+    V_AMT    NUMBER;
+  BEGIN
+    DBMS_OUTPUT.PUT_LINE('[' || P_GUBUN || ']');
+    PR_SUMMARY(P_GUBUN, V_CURSOR);
+    LOOP
+      FETCH V_CURSOR INTO V_NAME, V_AMT;
+      EXIT WHEN V_CURSOR%NOTFOUND;
+      DBMS_OUTPUT.PUT_LINE(V_NAME || ' ' || V_AMT);
+    END LOOP;
+    CLOSE V_CURSOR;
+  END;
+BEGIN
+  PRINT('USER');
+  PRINT('MONTH');
+END;
+/
+@out 5a383350
+PROCEDURE PR_SUMMARY 컴파일 완료
+[USER]
+김철수 90000
+박민수 0
+이영희 12005
+홍길동 66000
+[MONTH]
+2026-01 156000
+2026-02 12005
+
+### 입력한 조건만 붙여 동적으로 여는 커서 | 검색 조건이 많아 인덱스를 제대로 타야 할 때 씁니다. 값은 문자열로 붙이지 않고 USING 으로 바인드합니다. 조건이 없을 때도 바인드 개수가 같게 맞춥니다
+CREATE OR REPLACE PROCEDURE PR_ITEM_SEARCH(
+    P_ITEM_NM   IN  EX_ITEM.ITEM_NM%TYPE
+  , P_ITEM_TYPE IN  EX_ITEM.ITEM_TYPE%TYPE
+  , O_CURSOR    OUT SYS_REFCURSOR
+) IS
+  V_SQL VARCHAR2(4000);
+BEGIN
+  V_SQL := 'SELECT ITEM_CD, ITEM_NM FROM EX_ITEM WHERE USE_YN = ''Y''';
+  V_SQL := V_SQL || CASE WHEN P_ITEM_NM IS NOT NULL THEN ' AND ITEM_NM LIKE :NM || ''%'''
+                         ELSE ' AND :NM IS NULL' END;
+  V_SQL := V_SQL || CASE WHEN P_ITEM_TYPE IS NOT NULL THEN ' AND ITEM_TYPE = :TP'
+                         ELSE ' AND :TP IS NULL' END;
+  V_SQL := V_SQL || ' ORDER BY ITEM_CD';
+  OPEN O_CURSOR FOR V_SQL USING P_ITEM_NM, P_ITEM_TYPE;
+END;
+/
+@call
+DECLARE
+  PROCEDURE PRINT(P_ITEM_NM VARCHAR2, P_ITEM_TYPE VARCHAR2) IS
+    V_CURSOR  SYS_REFCURSOR;
+    V_ITEM_CD EX_ITEM.ITEM_CD%TYPE;
+    V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+  BEGIN
+    DBMS_OUTPUT.PUT_LINE('[이름=' || P_ITEM_NM || ', 타입=' || P_ITEM_TYPE || ']');
+    PR_ITEM_SEARCH(P_ITEM_NM, P_ITEM_TYPE, V_CURSOR);
+    LOOP
+      FETCH V_CURSOR INTO V_ITEM_CD, V_ITEM_NM;
+      EXIT WHEN V_CURSOR%NOTFOUND;
+      DBMS_OUTPUT.PUT_LINE(V_ITEM_CD || ' ' || V_ITEM_NM);
+    END LOOP;
+    CLOSE V_CURSOR;
+  END;
+BEGIN
+  PRINT(NULL, NULL);
+  PRINT('반제품', NULL);
+  PRINT('원자재 C1', 'ROH');
+END;
+/
+@out 3bdd5b8e
+PROCEDURE PR_ITEM_SEARCH 컴파일 완료
+[이름=, 타입=]
+A100 완제품 A
+B200 반제품 B
+B210 반제품 B2
+C300 원자재 C
+C310 원자재 C1
+[이름=반제품, 타입=]
+B200 반제품 B
+B210 반제품 B2
+[이름=원자재 C1, 타입=ROH]
+C310 원자재 C1
+
+### 입력값이 잘못돼도 빈 커서를 열어 돌려주기 | 커서를 열지 않고 돌려주면 받는 쪽에서 커서가 닫혀 있다는 에러가 납니다. 0건짜리 쿼리로 열어 주면 받는 쪽은 늘 같은 방법으로 읽습니다
+CREATE OR REPLACE PROCEDURE PR_USER_LIST(
+    P_DEPT_CD IN  EX_USER.DEPT_CD%TYPE
+  , O_CURSOR  OUT SYS_REFCURSOR
+  , O_MESSAGE OUT VARCHAR2
+) IS
+BEGIN
+  IF P_DEPT_CD IS NULL THEN
+    O_MESSAGE := '부서를 고르세요.';
+    OPEN O_CURSOR FOR SELECT USER_NM FROM EX_USER WHERE 1 = 0;
+    RETURN;
+  END IF;
+
+  OPEN O_CURSOR FOR
+    SELECT USER_NM FROM EX_USER WHERE DEPT_CD = P_DEPT_CD ORDER BY USER_ID;
+  O_MESSAGE := '조회했습니다.';
+END;
+/
+@call
+DECLARE
+  PROCEDURE PRINT(P_DEPT_CD VARCHAR2) IS
+    V_CURSOR  SYS_REFCURSOR;
+    V_MESSAGE VARCHAR2(200);
+    V_USER_NM EX_USER.USER_NM%TYPE;
+  BEGIN
+    PR_USER_LIST(P_DEPT_CD, V_CURSOR, V_MESSAGE);
+    LOOP
+      FETCH V_CURSOR INTO V_USER_NM;
+      EXIT WHEN V_CURSOR%NOTFOUND;
+      DBMS_OUTPUT.PUT_LINE(V_USER_NM);
+    END LOOP;
+    DBMS_OUTPUT.PUT_LINE(V_MESSAGE || ' ' || V_CURSOR%ROWCOUNT || '건');
+    CLOSE V_CURSOR;
+  END;
+BEGIN
+  PRINT('D200');
+  PRINT(NULL);
+END;
+/
+@out e8c5fffa
+PROCEDURE PR_USER_LIST 컴파일 완료
+박민수
+최지우
+조회했습니다. 2건
+부서를 고르세요. 0건
+
+### 칼럼 모양을 정해 둔 REF CURSOR 타입 쓰기 | RETURN 을 적은 REF CURSOR 는 칼럼이 다른 쿼리를 열면 컴파일할 때 에러가 나서 실수를 일찍 찾습니다. 동적 SQL 은 열 수 없습니다
+CREATE OR REPLACE PACKAGE PKG_ITEM_CUR IS
+  TYPE T_ITEM_CUR IS REF CURSOR RETURN EX_ITEM%ROWTYPE;
+
+  PROCEDURE OPEN_BY_TYPE(
+      P_ITEM_TYPE IN  EX_ITEM.ITEM_TYPE%TYPE
+    , O_CURSOR    OUT T_ITEM_CUR
+  );
+END;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_ITEM_CUR IS
+  PROCEDURE OPEN_BY_TYPE(
+      P_ITEM_TYPE IN  EX_ITEM.ITEM_TYPE%TYPE
+    , O_CURSOR    OUT T_ITEM_CUR
+  ) IS
+  BEGIN
+    OPEN O_CURSOR FOR
+      SELECT * FROM EX_ITEM WHERE ITEM_TYPE = P_ITEM_TYPE ORDER BY ITEM_CD;
+  END;
+END;
+/
+@call
+DECLARE
+  V_CURSOR PKG_ITEM_CUR.T_ITEM_CUR;
+  V_ITEM   EX_ITEM%ROWTYPE;
+BEGIN
+  PKG_ITEM_CUR.OPEN_BY_TYPE('ROH', V_CURSOR);
+  LOOP
+    FETCH V_CURSOR INTO V_ITEM;
+    EXIT WHEN V_CURSOR%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE(V_ITEM.ITEM_CD || ' ' || V_ITEM.ITEM_NM);
+  END LOOP;
+  CLOSE V_CURSOR;
+END;
+/
+@out 722acd0
+PACKAGE PKG_ITEM_CUR 컴파일 완료
+PACKAGE BODY PKG_ITEM_CUR 컴파일 완료
+C300 원자재 C
+C310 원자재 C1
+
+### 커서를 파라미터로 받아 CSV 로 찍는 공용 프로시저 | 쿼리는 부르는 쪽이 열고 출력은 한 곳에서 합니다. DBMS_SQL 로 칼럼 이름과 개수를 알아내므로 어떤 쿼리의 커서든 넘길 수 있습니다
+CREATE OR REPLACE PROCEDURE PR_CURSOR_TO_CSV(
+    IO_CURSOR IN OUT SYS_REFCURSOR
+) IS
+  V_CUR_NO  INTEGER;
+  V_COL_CNT INTEGER;
+  V_COLS    DBMS_SQL.DESC_TAB;
+  V_VALUE   VARCHAR2(4000);
+  V_LINE    VARCHAR2(32767);
+BEGIN
+  V_CUR_NO := DBMS_SQL.TO_CURSOR_NUMBER(IO_CURSOR);
+  DBMS_SQL.DESCRIBE_COLUMNS(V_CUR_NO, V_COL_CNT, V_COLS);
+  FOR i IN 1 .. V_COL_CNT LOOP
+    DBMS_SQL.DEFINE_COLUMN(V_CUR_NO, i, V_VALUE, 4000);
+    V_LINE := V_LINE || CASE WHEN i > 1 THEN ',' END || V_COLS(i).COL_NAME;
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE(V_LINE);
+
+  WHILE DBMS_SQL.FETCH_ROWS(V_CUR_NO) > 0 LOOP
+    V_LINE := NULL;
+    FOR i IN 1 .. V_COL_CNT LOOP
+      DBMS_SQL.COLUMN_VALUE(V_CUR_NO, i, V_VALUE);
+      V_LINE := V_LINE || CASE WHEN i > 1 THEN ',' END || '"' || REPLACE(V_VALUE, '"', '""') || '"';
+    END LOOP;
+    DBMS_OUTPUT.PUT_LINE(V_LINE);
+  END LOOP;
+  DBMS_SQL.CLOSE_CURSOR(V_CUR_NO);
+EXCEPTION
+  WHEN OTHERS THEN
+    IF V_CUR_NO IS NOT NULL AND DBMS_SQL.IS_OPEN(V_CUR_NO) THEN
+      DBMS_SQL.CLOSE_CURSOR(V_CUR_NO);
+    END IF;
+    RAISE;
+END;
+/
+@call
+DECLARE
+  V_CURSOR SYS_REFCURSOR;
+BEGIN
+  OPEN V_CURSOR FOR
+    SELECT
+           ITEM_CD
+         , ITEM_NM
+         , UNIT_PRICE
+      FROM EX_ITEM
+     WHERE ITEM_TYPE = 'ROH'
+     ORDER BY ITEM_CD;
+  PR_CURSOR_TO_CSV(V_CURSOR);
+END;
+/
+@out 642ad866
+PROCEDURE PR_CURSOR_TO_CSV 컴파일 완료
+ITEM_CD,ITEM_NM,UNIT_PRICE
+"C300","원자재 C","1200.5"
+"C310","원자재 C1",""
+
+### 여러 프로시저가 같이 쓰는 커서를 패키지에 두기 | 같은 대상 쿼리를 두 프로시저가 읽을 때 조건이 서로 달라지지 않게 한 번만 선언합니다. 스펙에는 RETURN 만, 쿼리는 바디에 둘 수 있습니다
+CREATE OR REPLACE PACKAGE PKG_ORDER_TARGET IS
+  CURSOR CUR_TARGET(P_YM VARCHAR2) RETURN EX_ORDER%ROWTYPE;
+  PROCEDURE PRINT_LIST(P_YM IN VARCHAR2);
+  FUNCTION SUM_AMT(P_YM IN VARCHAR2) RETURN NUMBER;
+END;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_ORDER_TARGET IS
+  -- 취소를 뺀 그 달의 주문
+  CURSOR CUR_TARGET(P_YM VARCHAR2) RETURN EX_ORDER%ROWTYPE IS
+    SELECT *
+      FROM EX_ORDER
+     WHERE ORDER_DT >= TO_DATE(P_YM, 'YYYYMM')
+       AND ORDER_DT < ADD_MONTHS(TO_DATE(P_YM, 'YYYYMM'), 1)
+       AND STATUS != 'CANCEL'
+     ORDER BY ORDER_ID;
+
+  PROCEDURE PRINT_LIST(P_YM IN VARCHAR2) IS
+  BEGIN
+    FOR r IN CUR_TARGET(P_YM) LOOP
+      DBMS_OUTPUT.PUT_LINE(r.ORDER_NO || ' ' || r.TOTAL_AMT);
+    END LOOP;
+  END;
+
+  FUNCTION SUM_AMT(P_YM IN VARCHAR2) RETURN NUMBER IS
+    V_SUM NUMBER := 0;
+  BEGIN
+    FOR r IN CUR_TARGET(P_YM) LOOP
+      V_SUM := V_SUM + r.TOTAL_AMT;
+    END LOOP;
+    RETURN V_SUM;
+  END;
+END;
+/
+@call
+BEGIN
+  PKG_ORDER_TARGET.PRINT_LIST('202601');
+  DBMS_OUTPUT.PUT_LINE('1월 합계 ' || PKG_ORDER_TARGET.SUM_AMT('202601'));
+  DBMS_OUTPUT.PUT_LINE('3월 합계 ' || PKG_ORDER_TARGET.SUM_AMT('202603'));
+END;
+/
+@out 54d81375
+PACKAGE PKG_ORDER_TARGET 컴파일 완료
+PACKAGE BODY PKG_ORDER_TARGET 컴파일 완료
+PO-202601-0001 42000
+PO-202601-0002 24000
+PO-202601-0003 90000
+1월 합계 156000
+3월 합계 0
+
+### 패키지 커서를 열어 두고 부를 때마다 이어서 읽기 | 패키지에 선언한 커서는 프로시저가 끝나도 세션이 끝날 때까지 열려 있습니다. 다 읽으면 꼭 닫습니다. 커넥션 풀을 쓰는 웹에서는 부를 때마다 세션이 달라질 수 있어 쓰지 않습니다
+CREATE OR REPLACE PACKAGE PKG_ITEM_PAGE IS
+  PROCEDURE NEXT_PAGE(P_SIZE IN PLS_INTEGER);
+END;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_ITEM_PAGE IS
+  CURSOR CUR_ITEM IS
+    SELECT ITEM_CD FROM EX_ITEM ORDER BY ITEM_CD;
+
+  PROCEDURE NEXT_PAGE(P_SIZE IN PLS_INTEGER) IS
+    TYPE T_CODES IS TABLE OF EX_ITEM.ITEM_CD%TYPE;
+    V_CODES T_CODES;
+  BEGIN
+    IF NOT CUR_ITEM%ISOPEN THEN
+      OPEN CUR_ITEM;
+    END IF;
+
+    FETCH CUR_ITEM BULK COLLECT INTO V_CODES LIMIT P_SIZE;
+    FOR i IN 1 .. V_CODES.COUNT LOOP
+      DBMS_OUTPUT.PUT_LINE(V_CODES(i));
+    END LOOP;
+
+    IF CUR_ITEM%NOTFOUND THEN
+      CLOSE CUR_ITEM;
+      DBMS_OUTPUT.PUT_LINE('끝까지 읽었습니다');
+    END IF;
+  END;
+END;
+/
+@call
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('[첫 번째 호출]');
+  PKG_ITEM_PAGE.NEXT_PAGE(4);
+  DBMS_OUTPUT.PUT_LINE('[두 번째 호출]');
+  PKG_ITEM_PAGE.NEXT_PAGE(4);
+END;
+/
+@out 2b407936
+PACKAGE PKG_ITEM_PAGE 컴파일 완료
+PACKAGE BODY PKG_ITEM_PAGE 컴파일 완료
+[첫 번째 호출]
+A100
+B200
+B210
+C300
+[두 번째 호출]
+C310
+Z999
+끝까지 읽었습니다
+
+### 처리 중 에러가 나도 커서를 꼭 닫기 | REF CURSOR 와 패키지 커서를 안 닫으면 쌓이다가 ORA-01000(최대 열기 커서 수 초과)이 납니다. 예외 처리에서 %ISOPEN 을 보고 닫은 뒤 에러를 다시 던집니다
+CREATE OR REPLACE PROCEDURE PR_IF_PRICE_SUM(
+    IO_CURSOR IN OUT SYS_REFCURSOR
+  , O_SUM     OUT NUMBER
+) IS
+  V_PRICE_TEXT EX_IF_ITEM.PRICE_TEXT%TYPE;
+BEGIN
+  O_SUM := 0;
+  LOOP
+    FETCH IO_CURSOR INTO V_PRICE_TEXT;
+    EXIT WHEN IO_CURSOR%NOTFOUND;
+    O_SUM := O_SUM + TO_NUMBER(V_PRICE_TEXT);
+  END LOOP;
+  CLOSE IO_CURSOR;
+EXCEPTION
+  WHEN OTHERS THEN
+    IF IO_CURSOR%ISOPEN THEN
+      CLOSE IO_CURSOR;
+    END IF;
+    RAISE;
+END;
+/
+@call
+DECLARE
+  V_CURSOR SYS_REFCURSOR;
+  V_SUM    NUMBER;
+BEGIN
+  OPEN V_CURSOR FOR SELECT PRICE_TEXT FROM EX_IF_ITEM WHERE IF_ID IN (1, 2);
+  PR_IF_PRICE_SUM(V_CURSOR, V_SUM);
+  DBMS_OUTPUT.PUT_LINE('합계 ' || V_SUM);
+
+  OPEN V_CURSOR FOR SELECT PRICE_TEXT FROM EX_IF_ITEM WHERE STATUS = 'READY' ORDER BY IF_ID;
+  PR_IF_PRICE_SUM(V_CURSOR, V_SUM);
+EXCEPTION
+  WHEN VALUE_ERROR OR INVALID_NUMBER THEN
+    DBMS_OUTPUT.PUT_LINE('숫자가 아닌 단가가 있습니다. 커서 ' || CASE WHEN V_CURSOR%ISOPEN THEN '열림' ELSE '닫힘' END);
+END;
+/
+@out efd33701
+PROCEDURE PR_IF_PRICE_SUM 컴파일 완료
+합계 17800
+숫자가 아닌 단가가 있습니다. 커서 닫힘
+
+### CURSOR 표현식으로 마스터와 디테일을 한 쿼리로 읽기 | SELECT 안의 CURSOR( ) 는 행마다 디테일 커서를 하나씩 돌려줍니다. 디테일 커서는 바깥 행으로 넘어가면 저절로 닫힙니다
+DECLARE
+  CURSOR CUR_ORDER IS
+    SELECT
+           o.ORDER_NO
+         , CURSOR(
+             SELECT
+                    d.ITEM_CD
+                  , d.QTY
+               FROM EX_ORDER_ITEM d
+              WHERE d.ORDER_ID = o.ORDER_ID
+              ORDER BY d.LINE_NO
+           ) AS LINES
+      FROM EX_ORDER o
+     WHERE o.STATUS IN ('READY', 'CANCEL')
+     ORDER BY o.ORDER_ID;
+  V_ORDER_NO EX_ORDER.ORDER_NO%TYPE;
+  V_LINES    SYS_REFCURSOR;
+  V_ITEM_CD  EX_ORDER_ITEM.ITEM_CD%TYPE;
+  V_QTY      EX_ORDER_ITEM.QTY%TYPE;
+BEGIN
+  OPEN CUR_ORDER;
+  LOOP
+    FETCH CUR_ORDER INTO V_ORDER_NO, V_LINES;
+    EXIT WHEN CUR_ORDER%NOTFOUND;
+    DBMS_OUTPUT.PUT_LINE(V_ORDER_NO);
+    LOOP
+      FETCH V_LINES INTO V_ITEM_CD, V_QTY;
+      EXIT WHEN V_LINES%NOTFOUND;
+      DBMS_OUTPUT.PUT_LINE('  ' || V_ITEM_CD || ' ' || V_QTY || '개');
+    END LOOP;
+  END LOOP;
+  CLOSE CUR_ORDER;
+END;
+/
+@out 25b2709
+PO-202601-0001
+  A100 2개
+  B200 2개
+PO-202602-0001
+  C300 10개
+PO-202602-0002

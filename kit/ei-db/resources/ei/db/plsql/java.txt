@@ -1,0 +1,1680 @@
+# PL/SQL 작업대 예제: Java · MyBatis 에서 부르기
+## Java · MyBatis 에서 부르기
+### JDBC 로 OUT 파라미터 받기 | CallableStatement 로 부르고, OUT 파라미터는 부르기 전에 타입을 등록합니다
+@lang java
+public String cancelOrder(Connection conn, long orderId) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_ORDER_CANCEL(?, ?, ?)}")) {
+        cs.setLong(1, orderId);
+        cs.registerOutParameter(2, Types.VARCHAR);
+        cs.registerOutParameter(3, Types.VARCHAR);
+        cs.execute();
+        if (!"S".equals(cs.getString(2))) {
+            throw new IllegalStateException(cs.getString(3));
+        }
+        return cs.getString(3);
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CANCEL(
+    P_ORDER_ID IN  EX_ORDER.ORDER_ID%TYPE
+  , O_RESULT   OUT VARCHAR2
+  , O_MESSAGE  OUT VARCHAR2
+) IS
+BEGIN
+  UPDATE EX_ORDER
+     SET STATUS = 'CANCEL'
+   WHERE ORDER_ID = P_ORDER_ID
+     AND STATUS = 'READY';
+
+  IF SQL%ROWCOUNT = 0 THEN
+    O_RESULT  := 'E';
+    O_MESSAGE := '취소할 수 있는 주문이 아닙니다.';
+    RETURN;
+  END IF;
+
+  O_RESULT  := 'S';
+  O_MESSAGE := '취소되었습니다.';
+END;
+/
+@test
+System.out.println(cancelOrder(conn, 1));
+try {
+    cancelOrder(conn, 3);
+} catch (IllegalStateException e) {
+    System.out.println("에러: " + e.getMessage());
+}
+@out 26cf1976
+취소되었습니다.
+에러: 취소할 수 있는 주문이 아닙니다.
+
+### 매퍼 XML 에서 프로시저 부르기 (OUT 은 Map 으로) | statementType="CALLABLE" 과 mode=OUT, jdbcType 을 적으면 부른 뒤 파라미터 Map 에 결과가 들어 있습니다
+@lang xml
+<update id="cancelOrder" statementType="CALLABLE" parameterType="map">
+  {call PR_ORDER_CANCEL(
+      #{orderId, mode=IN,  jdbcType=NUMERIC}
+    , #{result,  mode=OUT, jdbcType=VARCHAR}
+    , #{message, mode=OUT, jdbcType=VARCHAR}
+  )}
+</update>
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CANCEL(
+    P_ORDER_ID IN  EX_ORDER.ORDER_ID%TYPE
+  , O_RESULT   OUT VARCHAR2
+  , O_MESSAGE  OUT VARCHAR2
+) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'CANCEL' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  O_RESULT  := CASE WHEN SQL%ROWCOUNT = 1 THEN 'S' ELSE 'E' END;
+  O_MESSAGE := CASE O_RESULT WHEN 'S' THEN '취소되었습니다.' ELSE '취소할 수 있는 주문이 아닙니다.' END;
+END;
+/
+@test
+Map<String, Object> param = new HashMap<>();
+param.put("orderId", 1);
+mybatis(dataSource, XML).update("test.cancelOrder", param);
+System.out.println(param.get("result") + " " + param.get("message"));
+@out bab05fcc
+S 취소되었습니다.
+
+### JDBC 로 OUT 파라미터 여러 개를 객체로 받기 | OUT 이 많으면 record 에 담아 돌려줍니다. 숫자가 NULL 일 수 있으면 getInt 대신 getBigDecimal 을 써야 0과 구분됩니다
+@lang java
+import java.math.BigDecimal;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Types;
+
+public record ItemInfo(String itemNm, BigDecimal unitPrice, int stockQty) {}
+
+public ItemInfo findItem(Connection conn, String itemCd) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_ITEM_INFO(?, ?, ?, ?)}")) {
+        cs.setString(1, itemCd);
+        cs.registerOutParameter(2, Types.VARCHAR);
+        cs.registerOutParameter(3, Types.NUMERIC);
+        cs.registerOutParameter(4, Types.INTEGER);
+        cs.execute();
+        return new ItemInfo(cs.getString(2), cs.getBigDecimal(3), cs.getInt(4));
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ITEM_INFO(
+    P_ITEM_CD    IN  EX_ITEM.ITEM_CD%TYPE
+  , O_ITEM_NM    OUT EX_ITEM.ITEM_NM%TYPE
+  , O_UNIT_PRICE OUT EX_ITEM.UNIT_PRICE%TYPE
+  , O_STOCK_QTY  OUT EX_ITEM.STOCK_QTY%TYPE
+) IS
+BEGIN
+  SELECT
+         ITEM_NM
+       , UNIT_PRICE
+       , STOCK_QTY
+    INTO O_ITEM_NM
+       , O_UNIT_PRICE
+       , O_STOCK_QTY
+    FROM EX_ITEM
+   WHERE ITEM_CD = P_ITEM_CD;
+END;
+/
+@test
+System.out.println(findItem(conn, "A100"));
+System.out.println(findItem(conn, "C310"));
+@out b7a91b23
+ItemInfo[itemNm=완제품 A, unitPrice=15000, stockQty=30]
+ItemInfo[itemNm=원자재 C1, unitPrice=null, stockQty=0]
+
+### JDBC 로 IN OUT 파라미터 주고받기 | 같은 번호에 값을 넣고(set) 타입도 등록(registerOutParameter)합니다. 둘 중 하나를 빼면 에러가 납니다
+@lang java
+public int allocate(Connection conn, String itemCd, int qty) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_STOCK_ALLOC(?, ?)}")) {
+        cs.setString(1, itemCd);
+        cs.setInt(2, qty);
+        cs.registerOutParameter(2, Types.INTEGER);
+        cs.execute();
+        return cs.getInt(2);
+    }
+}
+@proc
+-- IO_QTY: 요청 수량을 받아 실제로 잡은 수량을 돌려준다
+CREATE OR REPLACE PROCEDURE PR_STOCK_ALLOC(
+    P_ITEM_CD IN     EX_ITEM.ITEM_CD%TYPE
+  , IO_QTY    IN OUT EX_ITEM.STOCK_QTY%TYPE
+) IS
+  V_STOCK_QTY EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  SELECT STOCK_QTY INTO V_STOCK_QTY FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD FOR UPDATE;
+  IO_QTY := LEAST(IO_QTY, V_STOCK_QTY);
+  UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY - IO_QTY WHERE ITEM_CD = P_ITEM_CD;
+END;
+/
+@test
+System.out.println("20개 요청 → " + allocate(conn, "A100", 20));
+System.out.println("20개 요청 → " + allocate(conn, "A100", 20));
+System.out.println("20개 요청 → " + allocate(conn, "A100", 20));
+@out 2461bf70
+20개 요청 → 20
+20개 요청 → 10
+20개 요청 → 0
+
+### JDBC 로 펑션 반환값 받기 | {? = call 펑션(?)} 로 부르고 첫 번째 ? 를 OUT 으로 등록합니다. 파라미터는 2번부터입니다
+@lang java
+public String getCodeName(Connection conn, String groupCd, String code) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{? = call FN_CODE_NM(?, ?)}")) {
+        cs.registerOutParameter(1, Types.VARCHAR);
+        cs.setString(2, groupCd);
+        cs.setString(3, code);
+        cs.execute();
+        return cs.getString(1);
+    }
+}
+@proc
+CREATE OR REPLACE FUNCTION FN_CODE_NM(
+    P_GROUP_CD IN EX_CODE.GROUP_CD%TYPE
+  , P_CODE     IN EX_CODE.CODE%TYPE
+) RETURN VARCHAR2 IS
+  V_CODE_NM EX_CODE.CODE_NM%TYPE;
+BEGIN
+  SELECT CODE_NM INTO V_CODE_NM FROM EX_CODE WHERE GROUP_CD = P_GROUP_CD AND CODE = P_CODE;
+  RETURN V_CODE_NM;
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    RETURN NULL;
+END;
+/
+@test
+System.out.println(getCodeName(conn, "ORDER_STATUS", "READY"));
+System.out.println(getCodeName(conn, "ORDER_STATUS", "NONE"));
+@out cf8a3568
+작성중
+null
+
+### JDBC 로 커서(SYS_REFCURSOR) 결과를 목록으로 받기 | Types.REF_CURSOR 로 등록하고 getObject 를 ResultSet 으로 받아 읽습니다. ResultSet 도 닫아야 커서가 쌓이지 않습니다
+@lang java
+public record UserRow(String userId, String userNm) {}
+
+public List<UserRow> findUsers(Connection conn, String deptCd) throws SQLException {
+    List<UserRow> list = new ArrayList<>();
+    try (CallableStatement cs = conn.prepareCall("{call PR_USER_LIST(?, ?)}")) {
+        cs.setString(1, deptCd);
+        cs.registerOutParameter(2, Types.REF_CURSOR);
+        cs.execute();
+        try (ResultSet rs = cs.getObject(2, ResultSet.class)) {
+            while (rs.next()) {
+                list.add(new UserRow(rs.getString("USER_ID"), rs.getString("USER_NM")));
+            }
+        }
+    }
+    return list;
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_USER_LIST(
+    P_DEPT_CD IN  EX_USER.DEPT_CD%TYPE
+  , O_LIST    OUT SYS_REFCURSOR
+) IS
+BEGIN
+  OPEN O_LIST FOR
+    SELECT
+           USER_ID
+         , USER_NM
+      FROM EX_USER
+     WHERE DEPT_CD = P_DEPT_CD
+     ORDER BY USER_ID;
+END;
+/
+@test
+System.out.println(findUsers(conn, "D110"));
+System.out.println(findUsers(conn, "D900"));
+@out 175243af
+[UserRow[userId=user02, userNm=김철수], UserRow[userId=user03, userNm=이영희]]
+[]
+
+### JDBC 로 코드 목록을 배열로 넘기기 | 스키마에 만든 TABLE OF 타입으로 배열을 만들어 한 번에 넘깁니다. 풀에서 얻은 커넥션이면 unwrap 으로 OracleConnection 을 꺼냅니다
+@lang java
+import java.sql.Array;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.util.List;
+import oracle.jdbc.OracleConnection;
+
+public int stopItems(Connection conn, List<String> itemCds) throws SQLException {
+    Array array = conn.unwrap(OracleConnection.class)
+            .createOracleArray("TY_CODE_LIST", itemCds.toArray());
+    try (CallableStatement cs = conn.prepareCall("{call PR_ITEM_STOP(?, ?)}")) {
+        cs.setArray(1, array);
+        cs.registerOutParameter(2, Types.INTEGER);
+        cs.execute();
+        return cs.getInt(2);
+    } finally {
+        array.free();
+    }
+}
+@proc
+CREATE OR REPLACE TYPE TY_CODE_LIST AS TABLE OF VARCHAR2(20);
+/
+CREATE OR REPLACE PROCEDURE PR_ITEM_STOP(
+    P_ITEM_CDS IN  TY_CODE_LIST
+  , O_CNT      OUT NUMBER
+) IS
+BEGIN
+  UPDATE EX_ITEM
+     SET USE_YN = 'N'
+   WHERE ITEM_CD IN (SELECT COLUMN_VALUE FROM TABLE(P_ITEM_CDS))
+     AND USE_YN = 'Y';
+  O_CNT := SQL%ROWCOUNT;
+END;
+/
+@test
+System.out.println(stopItems(conn, List.of("A100", "B200", "Z999")) + "건 중지");
+System.out.println(stopItems(conn, List.of()) + "건 중지");
+@out 18dc708b
+2건 중지
+0건 중지
+
+### JDBC 로 여러 행을 객체 배열로 넘기기 | 칼럼이 여러 개인 행은 OBJECT 타입을 만들고, 행마다 Struct 로 바꿔 배열에 담습니다. 속성 차례는 TYPE 에 적은 차례와 같아야 합니다
+@lang java
+import java.sql.Array;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.List;
+import oracle.jdbc.OracleConnection;
+
+public record OrderLine(String itemCd, int qty) {}
+
+public void addLines(Connection conn, long orderId, List<OrderLine> lines) throws SQLException {
+    Object[] rows = new Object[lines.size()];
+    for (int i = 0; i < rows.length; i++) {
+        OrderLine line = lines.get(i);
+        rows[i] = conn.createStruct("TY_ORDER_LINE", new Object[] {line.itemCd(), line.qty()});
+    }
+    Array array = conn.unwrap(OracleConnection.class).createOracleArray("TY_ORDER_LINES", rows);
+    try (CallableStatement cs = conn.prepareCall("{call PR_ORDER_ADD_LINES(?, ?)}")) {
+        cs.setLong(1, orderId);
+        cs.setArray(2, array);
+        cs.execute();
+    } finally {
+        array.free();
+    }
+}
+@proc
+CREATE OR REPLACE TYPE TY_ORDER_LINE AS OBJECT (ITEM_CD VARCHAR2(20), QTY NUMBER(12));
+/
+CREATE OR REPLACE TYPE TY_ORDER_LINES AS TABLE OF TY_ORDER_LINE;
+/
+CREATE OR REPLACE PROCEDURE PR_ORDER_ADD_LINES(
+    P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE
+  , P_LINES    IN TY_ORDER_LINES
+) IS
+  V_LINE_NO EX_ORDER_ITEM.LINE_NO%TYPE;
+BEGIN
+  SELECT NVL(MAX(LINE_NO), 0) INTO V_LINE_NO FROM EX_ORDER_ITEM WHERE ORDER_ID = P_ORDER_ID;
+
+  INSERT INTO EX_ORDER_ITEM (ORDER_ID, LINE_NO, ITEM_CD, QTY, UNIT_PRICE, AMT)
+  SELECT
+         P_ORDER_ID
+       , V_LINE_NO + ROWNUM
+       , t.ITEM_CD
+       , t.QTY
+       , i.UNIT_PRICE
+       , t.QTY * i.UNIT_PRICE
+    FROM TABLE(P_LINES) t
+       , EX_ITEM i
+   WHERE t.ITEM_CD = i.ITEM_CD;
+END;
+/
+@test
+addLines(conn, 2, List.of(new OrderLine("A100", 1), new OrderLine("C300", 5)));
+try (ResultSet rs = conn.createStatement().executeQuery("SELECT LINE_NO, ITEM_CD, QTY, AMT FROM EX_ORDER_ITEM WHERE ORDER_ID = 2 ORDER BY ITEM_CD, LINE_NO")) {
+    while (rs.next()) System.out.println(rs.getString(2) + " " + rs.getInt(3) + "개 " + rs.getBigDecimal(4));
+}
+@out 78ec2f14
+A100 1개 15000
+B200 4개 24000
+C300 5개 6002.5
+
+### JDBC 로 DBMS_OUTPUT 내용 읽기 | 부르기 전에 같은 커넥션에서 ENABLE 하고, 끝난 뒤 GET_LINE 을 상태가 1이 될 때까지 읽습니다. 개발 중에 프로시저 안의 출력을 자바 로그로 볼 때 씁니다
+@lang java
+public List<String> runWithOutput(Connection conn, String call) throws SQLException {
+    List<String> lines = new ArrayList<>();
+    try (Statement st = conn.createStatement();
+         CallableStatement cs = conn.prepareCall("{call DBMS_OUTPUT.GET_LINE(?, ?)}")) {
+        st.execute("BEGIN DBMS_OUTPUT.ENABLE(NULL); END;");
+        st.execute(call);
+        cs.registerOutParameter(1, Types.VARCHAR);
+        cs.registerOutParameter(2, Types.INTEGER);
+        cs.execute();
+        while (cs.getInt(2) == 0) {   // 0 = 줄이 있음, 1 = 더 없음
+            lines.add(cs.getString(1));
+            cs.execute();
+        }
+    }
+    return lines;
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_STOCK_PRINT IS
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , STOCK_QTY
+      FROM EX_ITEM
+     WHERE STOCK_QTY < SAFE_QTY
+     ORDER BY ITEM_CD
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' 부족, 재고 ' || r.STOCK_QTY);
+  END LOOP;
+END;
+/
+@test
+for (String line : runWithOutput(conn, "BEGIN PR_STOCK_PRINT; END;")) System.out.println(line);
+@out e7f79490
+B210 부족, 재고 20
+C310 부족, 재고 0
+
+### JDBC 로 업무 에러(ORA-20xxx)와 시스템 에러 구분하기 | getErrorCode 가 20000~20999 면 RAISE_APPLICATION_ERROR 로 낸 에러입니다. 첫 줄의 메시지만 사용자에게 보이고, 나머지 에러는 그대로 올립니다
+@lang java
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.SQLException;
+
+public class BizException extends RuntimeException {
+    public BizException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+
+public void changeStock(Connection conn, String itemCd, int qty) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_STOCK_CHANGE(?, ?)}")) {
+        cs.setString(1, itemCd);
+        cs.setInt(2, qty);
+        cs.execute();
+    } catch (SQLException e) {
+        if (e.getErrorCode() >= 20000 && e.getErrorCode() <= 20999) {
+            String firstLine = e.getMessage().lines().findFirst().orElse("");
+            throw new BizException(firstLine.replaceFirst("^ORA-\\d+: ", ""), e);
+        }
+        throw e;
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_STOCK_CHANGE(
+    P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE
+  , P_QTY     IN EX_ITEM.STOCK_QTY%TYPE
+) IS
+BEGIN
+  UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY + P_QTY WHERE ITEM_CD = P_ITEM_CD;
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '없는 품목입니다: ' || P_ITEM_CD);
+  END IF;
+END;
+/
+@test
+try {
+    changeStock(conn, "X000", 10);
+} catch (BizException e) {
+    System.out.println("업무 에러: " + e.getMessage());
+}
+try {
+    changeStock(conn, "A100", -9999);
+} catch (SQLException e) {
+    System.out.println("시스템 에러: " + String.format("ORA-%05d", e.getErrorCode()));
+}
+@out 8366776f
+업무 에러: 없는 품목입니다: X000
+시스템 에러: ORA-02290
+
+### JDBC 로 NULL 넘기고 NULL 받기 | 값이 없을 수 있으면 setObject 에 타입을 같이 적습니다. OUT 숫자는 getInt 가 NULL 을 0으로 바꾸므로 getObject 나 wasNull 로 구분합니다
+@lang java
+public Integer changeSafeQty(Connection conn, String itemCd, Integer safeQty) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_SAFE_QTY_CHANGE(?, ?, ?)}")) {
+        cs.setString(1, itemCd);
+        cs.setObject(2, safeQty, Types.INTEGER);
+        cs.registerOutParameter(3, Types.INTEGER);
+        cs.execute();
+        return cs.getObject(3, Integer.class);
+    }
+}
+@proc
+-- O_OLD_QTY: 바꾸기 전 값
+CREATE OR REPLACE PROCEDURE PR_SAFE_QTY_CHANGE(
+    P_ITEM_CD  IN  EX_ITEM.ITEM_CD%TYPE
+  , P_SAFE_QTY IN  EX_ITEM.SAFE_QTY%TYPE
+  , O_OLD_QTY  OUT EX_ITEM.SAFE_QTY%TYPE
+) IS
+BEGIN
+  SELECT SAFE_QTY INTO O_OLD_QTY FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD FOR UPDATE;
+  UPDATE EX_ITEM SET SAFE_QTY = P_SAFE_QTY WHERE ITEM_CD = P_ITEM_CD;
+END;
+/
+@test
+System.out.println("이전 값 " + changeSafeQty(conn, "A100", null));
+System.out.println("이전 값 " + changeSafeQty(conn, "A100", 30));
+@out 13b7f8af
+이전 값 10
+이전 값 null
+
+### JDBC 로 날짜 · 시각 주고받기 (LocalDate) | setObject 로 LocalDate · LocalDateTime 을 그대로 넘깁니다. 문자열로 바꿔 넘기면 NLS 설정에 따라 에러가 납니다. 받을 때 DATE 도 Types.TIMESTAMP 로 등록해야 시각이 안 잘립니다
+@lang java
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+public LocalDateTime getCloseTime(Connection conn, LocalDate orderDt) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_CLOSE_TIME(?, ?)}")) {
+        cs.setObject(1, orderDt);
+        cs.registerOutParameter(2, Types.TIMESTAMP);
+        cs.execute();
+        return cs.getObject(2, LocalDateTime.class);
+    }
+}
+@proc
+-- 주문 마감은 다음 날 17시 30분. 토 · 일이면 월요일
+CREATE OR REPLACE PROCEDURE PR_CLOSE_TIME(
+    P_ORDER_DT IN  DATE
+  , O_CLOSE_DT OUT DATE
+) IS
+  V_DT DATE := TRUNC(P_ORDER_DT) + 1;
+BEGIN
+  -- IW 는 그 주 월요일이라 NLS 설정과 상관없이 요일을 셀 수 있다
+  IF V_DT - TRUNC(V_DT, 'IW') >= 5 THEN
+    V_DT := TRUNC(V_DT, 'IW') + 7;
+  END IF;
+  O_CLOSE_DT := V_DT + NUMTODSINTERVAL(17.5, 'HOUR');
+END;
+/
+@test
+System.out.println(getCloseTime(conn, LocalDate.of(2026, 1, 5)));
+System.out.println(getCloseTime(conn, LocalDate.of(2026, 1, 9)));
+@out bda78354
+2026-01-06T17:30
+2026-01-12T17:30
+
+### JDBC 로 파라미터 이름을 적어 필요한 것만 넘기기 | BEGIN … END 블록 안에서 P_이름 => ? 로 적으면, 안 적은 파라미터는 프로시저의 DEFAULT 값이 됩니다
+@lang java
+public long createOrder(Connection conn, String userId, String remark) throws SQLException {
+    String sql = "BEGIN PR_ORDER_CREATE(P_USER_ID => ?, P_REMARK => ?, O_ORDER_ID => ?); END;";
+    try (CallableStatement cs = conn.prepareCall(sql)) {
+        cs.setString(1, userId);
+        cs.setString(2, remark);
+        cs.registerOutParameter(3, Types.NUMERIC);
+        cs.execute();
+        return cs.getLong(3);
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CREATE(
+    P_USER_ID  IN  EX_ORDER.USER_ID%TYPE
+  , P_STATUS   IN  EX_ORDER.STATUS%TYPE DEFAULT 'READY'
+  , P_ORDER_DT IN  EX_ORDER.ORDER_DT%TYPE DEFAULT TRUNC(SYSDATE)
+  , P_REMARK   IN  EX_ORDER.REMARK%TYPE DEFAULT NULL
+  , O_ORDER_ID OUT EX_ORDER.ORDER_ID%TYPE
+) IS
+BEGIN
+  O_ORDER_ID := EX_ORDER_SEQ.NEXTVAL;
+  INSERT INTO EX_ORDER (ORDER_ID, ORDER_NO, USER_ID, ORDER_DT, STATUS, REMARK)
+  VALUES (O_ORDER_ID, 'PO-' || O_ORDER_ID, P_USER_ID, P_ORDER_DT, P_STATUS, P_REMARK);
+END;
+/
+@test
+System.out.println("새 주문 ID " + createOrder(conn, "user01", "빠른 납품"));
+try (ResultSet rs = conn.createStatement().executeQuery("SELECT ORDER_NO, STATUS, REMARK FROM EX_ORDER WHERE ORDER_ID = 1001")) {
+    rs.next();
+    System.out.println(rs.getString(1) + " " + rs.getString(2) + " " + rs.getString(3));
+}
+@out b55a7300
+새 주문 ID 1001
+PO-1001 READY 빠른 납품
+
+### JDBC 로 BOOLEAN 파라미터가 있는 프로시저 부르기 | BOOLEAN 파라미터에는 값을 바로 못 넘깁니다. 블록 안에서 비교식으로 만들어 넘기고, OUT 은 변수에 받아 Y · N 으로 바꿉니다
+@lang java
+public boolean isOrderable(Connection conn, String itemCd, boolean checkStock) throws SQLException {
+    String sql = """
+            DECLARE
+              V_RESULT BOOLEAN;
+            BEGIN
+              PR_ORDERABLE(?, ? = 'Y', V_RESULT);
+              ? := CASE WHEN V_RESULT THEN 'Y' ELSE 'N' END;
+            END;""";
+    try (CallableStatement cs = conn.prepareCall(sql)) {
+        cs.setString(1, itemCd);
+        cs.setString(2, checkStock ? "Y" : "N");
+        cs.registerOutParameter(3, Types.VARCHAR);
+        cs.execute();
+        return "Y".equals(cs.getString(3));
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDERABLE(
+    P_ITEM_CD     IN  EX_ITEM.ITEM_CD%TYPE
+  , P_CHECK_STOCK IN  BOOLEAN
+  , O_RESULT      OUT BOOLEAN
+) IS
+  R_ITEM EX_ITEM%ROWTYPE;
+BEGIN
+  SELECT * INTO R_ITEM FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD;
+  O_RESULT := R_ITEM.USE_YN = 'Y' AND (NOT P_CHECK_STOCK OR R_ITEM.STOCK_QTY > 0);
+END;
+/
+@test
+System.out.println("재고 안 봄: " + isOrderable(conn, "C310", false));
+System.out.println("재고 봄: " + isOrderable(conn, "C310", true));
+@out 7fa68afa
+재고 안 봄: true
+재고 봄: false
+
+### JDBC 로 긴 문자열(CLOB) 받기 | 4000바이트가 넘을 수 있는 OUT 은 CLOB 으로 등록합니다. 드라이버가 getString 으로 바로 읽어 줍니다
+@lang java
+public String getOrderCsv(Connection conn) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_ORDER_CSV(?)}")) {
+        cs.registerOutParameter(1, Types.CLOB);
+        cs.execute();
+        return cs.getString(1);
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CSV(O_CSV OUT CLOB) IS
+BEGIN
+  O_CSV := '주문번호,금액' || CHR(10);
+  FOR r IN (
+    SELECT
+           ORDER_NO
+         , TOTAL_AMT
+      FROM EX_ORDER
+     ORDER BY ORDER_ID
+  ) LOOP
+    O_CSV := O_CSV || r.ORDER_NO || ',' || r.TOTAL_AMT || CHR(10);
+  END LOOP;
+END;
+/
+@test
+System.out.print(getOrderCsv(conn));
+@out d9a65a4f
+주문번호,금액
+PO-202601-0001,42000
+PO-202601-0002,24000
+PO-202601-0003,90000
+PO-202602-0001,12005
+PO-202602-0002,0
+
+### JDBC 로 여러 번 부르기를 묶어 보내기 (addBatch) | OUT 이 없는 프로시저를 많이 부를 때 네트워크 왕복을 줄입니다. 수가 많으면 1000건쯤마다 executeBatch 합니다
+@lang java
+private static final int BATCH_SIZE = 1000;
+
+public void saveCodes(Connection conn, String groupCd, Map<String, String> codes) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_CODE_SAVE(?, ?, ?)}")) {
+        int count = 0;
+        for (Map.Entry<String, String> code : codes.entrySet()) {
+            cs.setString(1, groupCd);
+            cs.setString(2, code.getKey());
+            cs.setString(3, code.getValue());
+            cs.addBatch();
+            if (++count % BATCH_SIZE == 0) {
+                cs.executeBatch();
+            }
+        }
+        cs.executeBatch();
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_CODE_SAVE(
+    P_GROUP_CD IN EX_CODE.GROUP_CD%TYPE
+  , P_CODE     IN EX_CODE.CODE%TYPE
+  , P_CODE_NM  IN EX_CODE.CODE_NM%TYPE
+) IS
+BEGIN
+  UPDATE EX_CODE SET CODE_NM = P_CODE_NM WHERE GROUP_CD = P_GROUP_CD AND CODE = P_CODE;
+  IF SQL%ROWCOUNT = 0 THEN
+    INSERT INTO EX_CODE (GROUP_CD, CODE, CODE_NM) VALUES (P_GROUP_CD, P_CODE, P_CODE_NM);
+  END IF;
+END;
+/
+@test
+Map<String, String> codes = new LinkedHashMap<>();
+codes.put("ROH", "원재료");
+codes.put("PACK", "포장재");
+saveCodes(conn, "ITEM_TYPE", codes);
+try (ResultSet rs = conn.createStatement().executeQuery("SELECT CODE, CODE_NM FROM EX_CODE WHERE GROUP_CD = 'ITEM_TYPE' ORDER BY CODE")) {
+    while (rs.next()) System.out.println(rs.getString(1) + " " + rs.getString(2));
+}
+@out 7301a008
+FERT 완제품
+HALB 반제품
+PACK 포장재
+ROH 원재료
+
+### JDBC 로 프로시저 두 개를 한 트랜잭션으로 묶기 | 자동 커밋을 끄고 둘 다 성공하면 커밋, 하나라도 실패하면 롤백합니다. 프로시저 안에 COMMIT 이 있으면 롤백해도 되돌아가지 않습니다
+@lang java
+public void moveStock(Connection conn, String fromItem, String toItem, int qty) throws SQLException {
+    boolean autoCommit = conn.getAutoCommit();
+    conn.setAutoCommit(false);
+    try (CallableStatement cs = conn.prepareCall("{call PR_STOCK_ADD(?, ?)}")) {
+        cs.setString(1, toItem);
+        cs.setInt(2, qty);
+        cs.execute();
+
+        cs.setString(1, fromItem);
+        cs.setInt(2, -qty);
+        cs.execute();
+        conn.commit();
+    } catch (SQLException e) {
+        conn.rollback();
+        throw e;
+    } finally {
+        conn.setAutoCommit(autoCommit);
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_STOCK_ADD(
+    P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE
+  , P_QTY     IN EX_ITEM.STOCK_QTY%TYPE
+) IS
+BEGIN
+  UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY + P_QTY WHERE ITEM_CD = P_ITEM_CD;
+END;
+/
+@test
+for (int qty : new int[] {10, 9999}) {
+    try {
+        moveStock(conn, "B200", "B210", qty);
+        System.out.println(qty + "개 이동");
+    } catch (SQLException e) {
+        System.out.println(qty + "개 이동 실패: " + String.format("ORA-%05d", e.getErrorCode()));
+    }
+    try (ResultSet rs = conn.createStatement().executeQuery("SELECT ITEM_CD, STOCK_QTY FROM EX_ITEM WHERE ITEM_CD LIKE 'B2%' ORDER BY ITEM_CD")) {
+        while (rs.next()) System.out.println("  " + rs.getString(1) + " " + rs.getInt(2));
+    }
+}
+@out 97c849f8
+10개 이동
+  B200 70
+  B210 30
+9999개 이동 실패: ORA-02290
+  B200 70
+  B210 30
+
+### JDBC 로 오래 걸리는 프로시저에 시간 제한 걸기 | setQueryTimeout 초를 넘기면 ORA-01013 이 나고 하던 작업이 취소됩니다. 0이면 제한이 없습니다
+@lang java
+private static final int CANCELED = 1013;   // ORA-01013 작업 취소
+
+public boolean runBatch(Connection conn, int timeoutSeconds) throws SQLException {
+    try (CallableStatement cs = conn.prepareCall("{call PR_LONG_BATCH}")) {
+        cs.setQueryTimeout(timeoutSeconds);
+        cs.execute();
+        return true;
+    } catch (SQLException e) {
+        if (e.getErrorCode() == CANCELED) {
+            return false;
+        }
+        throw e;
+    }
+}
+@proc
+-- 오래 걸리는 배치 대신 3초 동안 조회를 되풀이한다
+CREATE OR REPLACE PROCEDURE PR_LONG_BATCH IS
+  V_END_DT DATE := SYSDATE + 3 / 86400;
+  V_CNT    NUMBER;
+BEGIN
+  WHILE SYSDATE < V_END_DT LOOP
+    SELECT COUNT(*) INTO V_CNT FROM EX_ORDER;
+  END LOOP;
+END;
+/
+@test
+System.out.println(runBatch(conn, 1) ? "끝남" : "시간 초과로 취소");
+System.out.println(runBatch(conn, 30) ? "끝남" : "시간 초과로 취소");
+@out 9045222c
+시간 초과로 취소
+끝남
+
+### Spring 으로 프로시저 부르기 (SimpleJdbcCall) | 프로시저 이름만 적으면 파라미터 이름 · 타입을 DB 에서 읽어 옵니다. OUT 은 프로시저에 적은 이름 그대로 Map 에서 꺼냅니다
+@lang java
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.simple.SimpleJdbcCall;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class OrderDao {
+    private final SimpleJdbcCall cancelCall;
+
+    public OrderDao(DataSource dataSource) {
+        this.cancelCall = new SimpleJdbcCall(dataSource).withProcedureName("PR_ORDER_CANCEL");
+    }
+
+    public String cancel(long orderId) {
+        Map<String, Object> out = cancelCall.execute(new MapSqlParameterSource("P_ORDER_ID", orderId));
+        return out.get("O_RESULT") + " " + out.get("O_MESSAGE");
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CANCEL(
+    P_ORDER_ID IN  EX_ORDER.ORDER_ID%TYPE
+  , O_RESULT   OUT VARCHAR2
+  , O_MESSAGE  OUT VARCHAR2
+) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'CANCEL' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  O_RESULT  := CASE WHEN SQL%ROWCOUNT = 1 THEN 'S' ELSE 'E' END;
+  O_MESSAGE := CASE O_RESULT WHEN 'S' THEN '취소되었습니다.' ELSE '취소할 수 있는 주문이 아닙니다.' END;
+END;
+/
+@test
+OrderDao dao = new OrderDao(dataSource);
+System.out.println(dao.cancel(1));
+System.out.println(dao.cancel(3));
+@out ba484c9a
+S 취소되었습니다.
+E 취소할 수 있는 주문이 아닙니다.
+
+### Spring 으로 펑션 부르기 (SimpleJdbcCall) | withFunctionName 으로 만들고 executeFunction 에 받을 타입을 적습니다. 결과가 NULL 이면 null 이 옵니다
+@lang java
+import java.math.BigDecimal;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.simple.SimpleJdbcCall;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class ItemDao {
+    private final SimpleJdbcCall amountCall;
+
+    public ItemDao(DataSource dataSource) {
+        this.amountCall = new SimpleJdbcCall(dataSource).withFunctionName("FN_STOCK_AMT");
+    }
+
+    public BigDecimal getStockAmount(String itemCd) {
+        return amountCall.executeFunction(BigDecimal.class, new MapSqlParameterSource("P_ITEM_CD", itemCd));
+    }
+}
+@proc
+-- 재고 금액. 단가가 없으면 NULL
+CREATE OR REPLACE FUNCTION FN_STOCK_AMT(P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE) RETURN NUMBER IS
+  V_AMT NUMBER;
+BEGIN
+  SELECT STOCK_QTY * UNIT_PRICE INTO V_AMT FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD;
+  RETURN V_AMT;
+END;
+/
+@test
+ItemDao dao = new ItemDao(dataSource);
+System.out.println(dao.getStockAmount("A100"));
+System.out.println(dao.getStockAmount("C310"));
+@out 83416264
+450000
+null
+
+### Spring 으로 커서 결과를 목록으로 받기 (RowMapper) | returningResultSet 에 커서 OUT 파라미터 이름과 RowMapper 를 적으면 execute 결과에 List 가 들어 있습니다
+@lang java
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.simple.SimpleJdbcCall;
+import org.springframework.stereotype.Repository;
+
+public record UserRow(String userId, String userNm) {}
+
+@Repository
+public class UserDao {
+    private final SimpleJdbcCall listCall;
+
+    public UserDao(DataSource dataSource) {
+        this.listCall = new SimpleJdbcCall(dataSource)
+                .withProcedureName("PR_USER_LIST")
+                .returningResultSet("O_LIST", (rs, rowNum) -> new UserRow(rs.getString("USER_ID"), rs.getString("USER_NM")));
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<UserRow> findByDept(String deptCd) {
+        Map<String, Object> out = listCall.execute(new MapSqlParameterSource("P_DEPT_CD", deptCd));
+        return (List<UserRow>) out.get("O_LIST");
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_USER_LIST(
+    P_DEPT_CD IN  EX_USER.DEPT_CD%TYPE
+  , O_LIST    OUT SYS_REFCURSOR
+) IS
+BEGIN
+  OPEN O_LIST FOR
+    SELECT
+           USER_ID
+         , USER_NM
+      FROM EX_USER
+     WHERE DEPT_CD = P_DEPT_CD
+     ORDER BY USER_ID;
+END;
+/
+@test
+UserDao dao = new UserDao(dataSource);
+System.out.println(dao.findByDept("D110"));
+System.out.println(dao.findByDept("D900"));
+@out 6c7b0da4
+[UserRow[userId=user02, userNm=김철수], UserRow[userId=user03, userNm=이영희]]
+[]
+
+### Spring 으로 패키지 안의 프로시저 부르기 | 패키지 이름은 withCatalogName, 다른 스키마의 패키지면 withSchemaName 도 적습니다
+@lang java
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.simple.SimpleJdbcCall;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class StockDao {
+    private final SimpleJdbcCall inCall;
+
+    public StockDao(DataSource dataSource) {
+        this.inCall = new SimpleJdbcCall(dataSource)
+                .withCatalogName("PKG_STOCK")
+                .withProcedureName("PR_IN");
+    }
+
+    public int stockIn(String itemCd, int qty) {
+        Map<String, Object> out = inCall.execute(new MapSqlParameterSource()
+                .addValue("P_ITEM_CD", itemCd)
+                .addValue("P_QTY", qty));
+        return ((Number) out.get("O_STOCK_QTY")).intValue();
+    }
+}
+@proc
+CREATE OR REPLACE PACKAGE PKG_STOCK IS
+  PROCEDURE PR_IN(P_ITEM_CD IN VARCHAR2, P_QTY IN NUMBER, O_STOCK_QTY OUT NUMBER);
+END PKG_STOCK;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_STOCK IS
+  PROCEDURE PR_IN(P_ITEM_CD IN VARCHAR2, P_QTY IN NUMBER, O_STOCK_QTY OUT NUMBER) IS
+  BEGIN
+    INSERT INTO EX_STOCK_TXN (TXN_ID, TXN_DT, ITEM_CD, TXN_TYPE, QTY)
+    VALUES (EX_TXN_SEQ.NEXTVAL, SYSDATE, P_ITEM_CD, 'IN', P_QTY);
+
+    UPDATE EX_ITEM SET STOCK_QTY = STOCK_QTY + P_QTY WHERE ITEM_CD = P_ITEM_CD
+    RETURNING STOCK_QTY INTO O_STOCK_QTY;
+  END PR_IN;
+END PKG_STOCK;
+/
+@test
+StockDao dao = new StockDao(dataSource);
+System.out.println("입고 뒤 재고 " + dao.stockIn("A100", 5));
+@out 54bc2daa
+입고 뒤 재고 35
+
+### Spring 에서 파라미터 타입을 직접 적어 부르기 | SimpleJdbcCall 이 파라미터를 못 읽을 때(시노님 · 권한 · 첫 호출이 느릴 때) 자동 조회를 끄고 프로시저에 적힌 차례대로 선언합니다
+@lang java
+import java.sql.Types;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.SqlOutParameter;
+import org.springframework.jdbc.core.SqlParameter;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.simple.SimpleJdbcCall;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class UserDao {
+    private final SimpleJdbcCall nameCall;
+
+    public UserDao(DataSource dataSource) {
+        this.nameCall = new SimpleJdbcCall(dataSource)
+                .withProcedureName("PR_USER_NM")
+                .withoutProcedureColumnMetaDataAccess()
+                .declareParameters(
+                        new SqlParameter("P_USER_ID", Types.VARCHAR),
+                        new SqlOutParameter("O_USER_NM", Types.VARCHAR));
+    }
+
+    public String getName(String userId) {
+        return nameCall.executeObject(String.class, new MapSqlParameterSource("P_USER_ID", userId));
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_USER_NM(
+    P_USER_ID IN  EX_USER.USER_ID%TYPE
+  , O_USER_NM OUT EX_USER.USER_NM%TYPE
+) IS
+BEGIN
+  SELECT USER_NM INTO O_USER_NM FROM EX_USER WHERE USER_ID = P_USER_ID;
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    O_USER_NM := NULL;
+END;
+/
+@test
+UserDao dao = new UserDao(dataSource);
+System.out.println(dao.getName("user01"));
+System.out.println(dao.getName("nobody"));
+@out c9af7f49
+홍길동
+null
+
+### Spring 으로 OUT 없는 프로시저 부르기 (JdbcTemplate.update) | OUT 이 없으면 update 한 줄로 끝납니다. 돌려받는 건수는 프로시저가 바꾼 건수가 아니므로 쓰지 않습니다
+@lang java
+import org.springframework.jdbc.core.JdbcTemplate;
+
+public void lockUser(JdbcTemplate jdbcTemplate, String userId) {
+    jdbcTemplate.update("{call PR_USER_LOCK(?)}", userId);
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_USER_LOCK(P_USER_ID IN EX_USER.USER_ID%TYPE) IS
+BEGIN
+  UPDATE EX_USER SET STATUS = 'LOCK' WHERE USER_ID = P_USER_ID;
+END;
+/
+@test
+JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+lockUser(jdbcTemplate, "user01");
+System.out.println(jdbcTemplate.queryForObject("SELECT STATUS FROM EX_USER WHERE USER_ID = 'user01'", String.class));
+@out 52cf52b
+LOCK
+
+### Spring 으로 OUT 파라미터 직접 받기 (JdbcTemplate.execute) | CallableStatement 를 직접 다루면서 커넥션 닫기와 에러 변환은 Spring 에 맡깁니다. 한 번만 부르는 프로시저에 간단합니다
+@lang java
+import java.sql.Types;
+import org.springframework.jdbc.core.CallableStatementCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+public int countReadyOrders(JdbcTemplate jdbcTemplate, String userId) {
+    return jdbcTemplate.execute("{call PR_ORDER_CNT(?, ?, ?)}", (CallableStatementCallback<Integer>) cs -> {
+        cs.setString(1, userId);
+        cs.setString(2, "READY");
+        cs.registerOutParameter(3, Types.INTEGER);
+        cs.execute();
+        return cs.getInt(3);
+    });
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CNT(
+    P_USER_ID IN  EX_ORDER.USER_ID%TYPE
+  , P_STATUS  IN  EX_ORDER.STATUS%TYPE
+  , O_CNT     OUT NUMBER
+) IS
+BEGIN
+  SELECT COUNT(*) INTO O_CNT FROM EX_ORDER WHERE USER_ID = P_USER_ID AND STATUS = P_STATUS;
+END;
+/
+@test
+JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+System.out.println("user01 작성중 " + countReadyOrders(jdbcTemplate, "user01") + "건");
+System.out.println("user02 작성중 " + countReadyOrders(jdbcTemplate, "user02") + "건");
+@out 14e19912
+user01 작성중 1건
+user02 작성중 0건
+
+### Spring 에서 프로시저의 업무 에러 메시지 꺼내기 | Spring 은 SQLException 을 DataAccessException 으로 감쌉니다. getCause 로 SQLException 을 꺼내 번호가 20000~20999 인지 봅니다. getMostSpecificCause 는 드라이버 안쪽 에러를 돌려줘 번호를 못 읽습니다
+@lang java
+import java.sql.SQLException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+public String approve(JdbcTemplate jdbcTemplate, long orderId) {
+    try {
+        jdbcTemplate.update("{call PR_ORDER_APPROVE(?)}", orderId);
+        return "승인되었습니다.";
+    } catch (DataAccessException e) {
+        if (e.getCause() instanceof SQLException sql
+                && sql.getErrorCode() >= 20000 && sql.getErrorCode() <= 20999) {
+            return sql.getMessage().lines().findFirst().orElse("").replaceFirst("^ORA-\\d+: ", "");
+        }
+        throw e;
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_APPROVE(P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'APPROVE' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '작성중인 주문만 승인할 수 있습니다.');
+  END IF;
+END;
+/
+@test
+JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+System.out.println(approve(jdbcTemplate, 1));
+System.out.println(approve(jdbcTemplate, 3));
+@out 1df1ce2d
+승인되었습니다.
+작성중인 주문만 승인할 수 있습니다.
+
+### Spring 트랜잭션 안에서 프로시저 부르기 | 프로시저도 같은 커넥션으로 돌아 @Transactional 메서드의 다른 SQL 과 같이 롤백됩니다. 여기서는 TransactionTemplate 으로 보입니다. 프로시저 안에 COMMIT 이 있으면 앞의 작업까지 커밋됩니다
+@lang java
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+public void approveWithHistory(TransactionTemplate tx, JdbcTemplate jdbcTemplate, long orderId) {
+    tx.executeWithoutResult(status -> {
+        jdbcTemplate.update(
+                "INSERT INTO EX_HISTORY (HIST_ID, TABLE_NM, KEY_VALUE) VALUES (EX_HIST_SEQ.NEXTVAL, 'EX_ORDER', ?)", orderId);
+        jdbcTemplate.update("{call PR_ORDER_APPROVE(?)}", orderId);
+    });
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_APPROVE(P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'APPROVE' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '작성중인 주문만 승인할 수 있습니다.');
+  END IF;
+END;
+/
+@test
+JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+TransactionTemplate tx = new TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource));
+for (long orderId : new long[] {1, 3}) {
+    try {
+        approveWithHistory(tx, jdbcTemplate, orderId);
+        System.out.print("주문 " + orderId + " 승인");
+    } catch (org.springframework.dao.DataAccessException e) {
+        System.out.print("주문 " + orderId + " 실패");
+    }
+    System.out.println(", 이력 " + jdbcTemplate.queryForObject("SELECT COUNT(*) FROM EX_HISTORY", Integer.class) + "건");
+}
+@out 3a786a0e
+주문 1 승인, 이력 1건
+주문 3 실패, 이력 1건
+
+### 매퍼 XML 에서 OUT 파라미터를 DTO 로 받기 | DTO 를 넘기면 OUT 값이 같은 이름의 필드에 들어갑니다. 메서드는 void 로 둡니다. 숫자는 필드 타입에 맞는 javaType 을 적어야 합니다(안 적으면 BigDecimal 로 와서 에러)
+@lang xml
+<!-- void createOrder(OrderDto order);  OrderDto: String userId, remark, orderNo; Long orderId 와 getter · setter -->
+<insert id="createOrder" statementType="CALLABLE">
+  {call PR_ORDER_CREATE(
+      #{userId,  mode=IN,  jdbcType=VARCHAR}
+    , #{remark,  mode=IN,  jdbcType=VARCHAR}
+    , #{orderId, mode=OUT, jdbcType=NUMERIC, javaType=long}
+    , #{orderNo, mode=OUT, jdbcType=VARCHAR}
+  )}
+</insert>
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CREATE(
+    P_USER_ID  IN  EX_ORDER.USER_ID%TYPE
+  , P_REMARK   IN  EX_ORDER.REMARK%TYPE
+  , O_ORDER_ID OUT EX_ORDER.ORDER_ID%TYPE
+  , O_ORDER_NO OUT EX_ORDER.ORDER_NO%TYPE
+) IS
+BEGIN
+  O_ORDER_ID := EX_ORDER_SEQ.NEXTVAL;
+  O_ORDER_NO := 'PO-202603-' || LPAD(O_ORDER_ID, 5, '0');
+  INSERT INTO EX_ORDER (ORDER_ID, ORDER_NO, USER_ID, ORDER_DT, REMARK)
+  VALUES (O_ORDER_ID, O_ORDER_NO, P_USER_ID, SYSDATE, P_REMARK);
+END;
+/
+@test
+class OrderDto {
+    private String userId, remark, orderNo;
+    private Long orderId;
+    public String getUserId() { return userId; }
+    public void setUserId(String v) { userId = v; }
+    public String getRemark() { return remark; }
+    public void setRemark(String v) { remark = v; }
+    public String getOrderNo() { return orderNo; }
+    public void setOrderNo(String v) { orderNo = v; }
+    public Long getOrderId() { return orderId; }
+    public void setOrderId(Long v) { orderId = v; }
+}
+interface OrderMapper { void createOrder(OrderDto order); }
+OrderDto order = new OrderDto();
+order.setUserId("user01");
+mybatis(dataSource, XML, OrderMapper.class).getMapper(OrderMapper.class).createOrder(order);
+System.out.println(order.getOrderId() + " " + order.getOrderNo());
+@out 9f8979ea
+1001 PO-202603-01001
+
+### 매퍼 XML 에서 펑션 반환값 받기 | #{이름, mode=OUT} = call 로 적으면 반환값이 파라미터 Map 의 그 이름에 들어갑니다. INSERT · UPDATE 를 하는 펑션은 SELECT 로 못 부르므로 이렇게 부릅니다
+@lang xml
+<update id="addRetry" statementType="CALLABLE" parameterType="map">
+  {#{retryCnt, mode=OUT, jdbcType=INTEGER} = call FN_RETRY_ADD(#{ifId, mode=IN, jdbcType=NUMERIC})}
+</update>
+@proc
+CREATE OR REPLACE FUNCTION FN_RETRY_ADD(P_IF_ID IN EX_IF_ITEM.IF_ID%TYPE) RETURN NUMBER IS
+  V_CNT EX_IF_ITEM.RETRY_CNT%TYPE;
+BEGIN
+  UPDATE EX_IF_ITEM SET RETRY_CNT = RETRY_CNT + 1 WHERE IF_ID = P_IF_ID
+  RETURNING RETRY_CNT INTO V_CNT;
+  RETURN V_CNT;
+END;
+/
+@test
+Map<String, Object> param = new HashMap<>();
+param.put("ifId", 5);
+mybatis(dataSource, XML).update("test.addRetry", param);
+System.out.println("재시도 " + param.get("retryCnt") + "번");
+@out f218344f
+재시도 2번
+
+### 매퍼 XML 에서 커서 결과를 목록으로 받기 (resultMap) | jdbcType=CURSOR 와 resultMap 을 적으면 부른 뒤 Map 의 list 에 목록이 들어 있습니다. resultMap 의 type 은 DTO 전체 이름이나 별칭으로 바꿉니다
+@lang xml
+<resultMap id="userRow" type="map">
+  <id     property="userId" column="USER_ID"/>
+  <result property="userNm" column="USER_NM"/>
+</resultMap>
+
+<select id="findUsers" statementType="CALLABLE" parameterType="map">
+  {call PR_USER_LIST(
+      #{deptCd, mode=IN,  jdbcType=VARCHAR}
+    , #{list,   mode=OUT, jdbcType=CURSOR, javaType=java.sql.ResultSet, resultMap=userRow}
+  )}
+</select>
+@proc
+CREATE OR REPLACE PROCEDURE PR_USER_LIST(
+    P_DEPT_CD IN  EX_USER.DEPT_CD%TYPE
+  , O_LIST    OUT SYS_REFCURSOR
+) IS
+BEGIN
+  OPEN O_LIST FOR
+    SELECT
+           USER_ID
+         , USER_NM
+      FROM EX_USER
+     WHERE DEPT_CD = P_DEPT_CD
+     ORDER BY USER_ID;
+END;
+/
+@test
+var session = mybatis(dataSource, XML);
+for (String deptCd : List.of("D110", "D900")) {
+    Map<String, Object> param = new HashMap<>();
+    param.put("deptCd", deptCd);
+    session.selectOne("test.findUsers", param);
+    System.out.println(deptCd + " " + ((List<?>) param.get("list")).size() + "명");
+    for (Object row : (List<?>) param.get("list")) System.out.println("  " + ((Map<?, ?>) row).get("userId") + " " + ((Map<?, ?>) row).get("userNm"));
+}
+@out 6032ddb2
+D110 2명
+  user02 김철수
+  user03 이영희
+D900 0명
+
+### 매퍼 XML 에서 커서 두 개를 한 번에 받기 | 주문과 주문 상세처럼 화면 하나에 필요한 조회를 한 번에 받습니다. 커서마다 resultMap 을 따로 적습니다
+@lang xml
+<resultMap id="orderRow" type="map">
+  <id     property="orderNo" column="ORDER_NO"/>
+  <result property="status"  column="STATUS"/>
+</resultMap>
+<resultMap id="lineRow" type="map">
+  <id     property="lineNo" column="LINE_NO"/>
+  <result property="itemCd" column="ITEM_CD"/>
+  <result property="qty"    column="QTY"/>
+</resultMap>
+
+<select id="findOrder" statementType="CALLABLE" parameterType="map">
+  {call PR_ORDER_VIEW(
+      #{orderId, mode=IN,  jdbcType=NUMERIC}
+    , #{order,   mode=OUT, jdbcType=CURSOR, javaType=java.sql.ResultSet, resultMap=orderRow}
+    , #{lines,   mode=OUT, jdbcType=CURSOR, javaType=java.sql.ResultSet, resultMap=lineRow}
+  )}
+</select>
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_VIEW(
+    P_ORDER_ID IN  EX_ORDER.ORDER_ID%TYPE
+  , O_ORDER    OUT SYS_REFCURSOR
+  , O_LINES    OUT SYS_REFCURSOR
+) IS
+BEGIN
+  OPEN O_ORDER FOR
+    SELECT
+           ORDER_NO
+         , STATUS
+      FROM EX_ORDER
+     WHERE ORDER_ID = P_ORDER_ID;
+
+  OPEN O_LINES FOR
+    SELECT
+           LINE_NO
+         , ITEM_CD
+         , QTY
+      FROM EX_ORDER_ITEM
+     WHERE ORDER_ID = P_ORDER_ID
+     ORDER BY LINE_NO;
+END;
+/
+@test
+Map<String, Object> param = new HashMap<>();
+param.put("orderId", 1);
+mybatis(dataSource, XML).selectOne("test.findOrder", param);
+for (Object row : (List<?>) param.get("order")) System.out.println(new TreeMap<>((Map<?, ?>) row));
+for (Object row : (List<?>) param.get("lines")) System.out.println("  " + new TreeMap<>((Map<?, ?>) row));
+@out 80854d09
+{orderNo=PO-202601-0001, status=READY}
+  {itemCd=A100, lineNo=1, qty=2}
+  {itemCd=B200, lineNo=2, qty=2}
+
+### 매퍼 XML 에서 패키지 프로시저 부르기 | 패키지이름.프로시저이름 으로 적습니다. 다른 스키마에 있으면 스키마이름을 앞에 더 붙입니다
+@lang xml
+<update id="stockOut" statementType="CALLABLE" parameterType="map">
+  {call PKG_STOCK.PR_OUT(
+      #{itemCd,   mode=IN,  jdbcType=VARCHAR}
+    , #{qty,      mode=IN,  jdbcType=NUMERIC}
+    , #{stockQty, mode=OUT, jdbcType=INTEGER}
+    , #{message,  mode=OUT, jdbcType=VARCHAR}
+  )}
+</update>
+@proc
+CREATE OR REPLACE PACKAGE PKG_STOCK IS
+  PROCEDURE PR_OUT(P_ITEM_CD IN VARCHAR2, P_QTY IN NUMBER, O_STOCK_QTY OUT NUMBER, O_MESSAGE OUT VARCHAR2);
+END PKG_STOCK;
+/
+CREATE OR REPLACE PACKAGE BODY PKG_STOCK IS
+  PROCEDURE PR_OUT(P_ITEM_CD IN VARCHAR2, P_QTY IN NUMBER, O_STOCK_QTY OUT NUMBER, O_MESSAGE OUT VARCHAR2) IS
+  BEGIN
+    UPDATE EX_ITEM
+       SET STOCK_QTY = STOCK_QTY - P_QTY
+     WHERE ITEM_CD = P_ITEM_CD
+       AND STOCK_QTY >= P_QTY
+    RETURNING STOCK_QTY INTO O_STOCK_QTY;
+    O_MESSAGE := CASE WHEN SQL%ROWCOUNT = 1 THEN '출고했습니다.' ELSE '재고가 부족합니다.' END;
+  END PR_OUT;
+END PKG_STOCK;
+/
+@test
+var session = mybatis(dataSource, XML);
+for (int qty : new int[] {10, 100}) {
+    Map<String, Object> param = new HashMap<>(Map.of("itemCd", "A100", "qty", qty));
+    session.update("test.stockOut", param);
+    System.out.println(qty + "개: " + param.get("message") + " 남은 재고 " + param.get("stockQty"));
+}
+@out 751a4e18
+10개: 출고했습니다. 남은 재고 20
+100개: 재고가 부족합니다. 남은 재고 null
+
+### 매퍼 XML 에서 SELECT 로 펑션 부르기 | 조회만 하는 펑션은 CALLABLE 없이 보통 SELECT 로 부릅니다. 목록 조회에서는 행마다 펑션이 돌아 느려지므로 조인으로 바꿀 수 있는지 봅니다
+@lang xml
+<select id="findOrders" resultType="map">
+  SELECT
+         o.ORDER_NO
+       , FN_CODE_NM('ORDER_STATUS', o.STATUS) AS STATUS_NM
+    FROM EX_ORDER o
+   WHERE o.USER_ID = #{userId}
+   ORDER BY o.ORDER_ID
+</select>
+@proc
+CREATE OR REPLACE FUNCTION FN_CODE_NM(
+    P_GROUP_CD IN EX_CODE.GROUP_CD%TYPE
+  , P_CODE     IN EX_CODE.CODE%TYPE
+) RETURN VARCHAR2 IS
+  V_CODE_NM EX_CODE.CODE_NM%TYPE;
+BEGIN
+  SELECT CODE_NM INTO V_CODE_NM FROM EX_CODE WHERE GROUP_CD = P_GROUP_CD AND CODE = P_CODE;
+  RETURN V_CODE_NM;
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    RETURN NULL;
+END;
+/
+@test
+for (Object row : mybatis(dataSource, XML).selectList("test.findOrders", "user01")) {
+    System.out.println(((Map<?, ?>) row).get("ORDER_NO") + " " + ((Map<?, ?>) row).get("STATUS_NM"));
+}
+@out 7be6fc38
+PO-202601-0001 작성중
+PO-202601-0002 승인
+
+### 매퍼 XML 에서 BEGIN … END 블록으로 부르기 | 파라미터 이름을 적어 필요한 것만 넘기거나 프로시저 둘을 이어 부를 때 씁니다. 블록 안에서는 문장마다 세미콜론을 붙이고 END 뒤에도 붙입니다
+@lang xml
+<update id="closeOrder" statementType="CALLABLE" parameterType="map">
+  BEGIN
+    PR_ORDER_STATUS(P_ORDER_ID => #{orderId, mode=IN, jdbcType=NUMERIC}, P_STATUS => 'DONE');
+    PR_HISTORY_ADD(
+        P_TABLE_NM => 'EX_ORDER'
+      , P_KEY      => #{orderId, mode=IN,  jdbcType=NUMERIC}
+      , O_HIST_ID  => #{histId,  mode=OUT, jdbcType=NUMERIC}
+    );
+  END;
+</update>
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_STATUS(
+    P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE
+  , P_STATUS   IN EX_ORDER.STATUS%TYPE
+) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = P_STATUS WHERE ORDER_ID = P_ORDER_ID;
+END;
+/
+CREATE OR REPLACE PROCEDURE PR_HISTORY_ADD(
+    P_TABLE_NM IN  EX_HISTORY.TABLE_NM%TYPE
+  , P_KEY      IN  EX_HISTORY.KEY_VALUE%TYPE
+  , P_CHG_ID   IN  EX_HISTORY.CHG_ID%TYPE DEFAULT 'system'
+  , O_HIST_ID  OUT EX_HISTORY.HIST_ID%TYPE
+) IS
+BEGIN
+  O_HIST_ID := EX_HIST_SEQ.NEXTVAL;
+  INSERT INTO EX_HISTORY (HIST_ID, TABLE_NM, KEY_VALUE, CHG_ID, CHG_DT)
+  VALUES (O_HIST_ID, P_TABLE_NM, P_KEY, P_CHG_ID, SYSDATE);
+END;
+/
+@test
+Map<String, Object> param = new HashMap<>();
+param.put("orderId", 2);
+mybatis(dataSource, XML).update("test.closeOrder", param);
+System.out.println("이력 번호 " + param.get("histId"));
+try (ResultSet rs = conn.createStatement().executeQuery("SELECT STATUS FROM EX_ORDER WHERE ORDER_ID = 2")) {
+    rs.next();
+    System.out.println("상태 " + rs.getString(1));
+}
+@out 4b9c44bb
+이력 번호 1
+상태 DONE
+
+### 매퍼 XML 에서 NULL 일 수 있는 값 넘기기 | jdbcType 이 없으면 값이 null 일 때 ORA-17004 「열 유형이 부적합합니다: 1111」 에러가 납니다. 프로시저로 넘기는 값에는 jdbcType 을 꼭 적습니다
+@lang xml
+<update id="updateRemark" statementType="CALLABLE" parameterType="map">
+  {call PR_ORDER_REMARK(
+      #{orderId, mode=IN, jdbcType=NUMERIC}
+    , #{remark,  mode=IN, jdbcType=VARCHAR}
+  )}
+</update>
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_REMARK(
+    P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE
+  , P_REMARK   IN EX_ORDER.REMARK%TYPE
+) IS
+BEGIN
+  UPDATE EX_ORDER SET REMARK = P_REMARK WHERE ORDER_ID = P_ORDER_ID;
+END;
+/
+@test
+Map<String, Object> param = new HashMap<>();
+param.put("orderId", 2);
+param.put("remark", null);
+mybatis(dataSource, XML).update("test.updateRemark", param);
+try (ResultSet rs = conn.createStatement().executeQuery("SELECT REMARK FROM EX_ORDER WHERE ORDER_ID = 2")) {
+    rs.next();
+    System.out.println("비고 " + rs.getString(1));
+}
+try {
+    mybatis(dataSource, XML.replace(", jdbcType=VARCHAR", "")).update("test.updateRemark", param);
+} catch (org.apache.ibatis.exceptions.PersistenceException e) {
+    Throwable cause = e;
+    while (cause.getCause() != null) cause = cause.getCause();
+    System.out.println("jdbcType 을 빼면: " + cause.getMessage().lines().findFirst().orElse(""));
+}
+@out 385902fb
+비고 null
+jdbcType 을 빼면: ORA-17004: 열 유형이 부적합합니다.: 1111
+
+### 매퍼 XML 에서 같은 프로시저를 목록만큼 부르기 (foreach) | BEGIN 과 END 사이에서 foreach 로 돌려 한 번에 보냅니다. 목록이 비면 빈 블록이라 에러가 나므로 NULL; 을 넣어 둡니다. 수백 건이 넘으면 배열로 넘깁니다
+@lang xml
+<update id="saveCodes" statementType="CALLABLE">
+  BEGIN
+    NULL;
+    <foreach collection="codes" item="c">
+      PR_CODE_SAVE(#{groupCd, jdbcType=VARCHAR}, #{c.code, jdbcType=VARCHAR}, #{c.codeNm, jdbcType=VARCHAR});
+    </foreach>
+  END;
+</update>
+@proc
+CREATE OR REPLACE PROCEDURE PR_CODE_SAVE(
+    P_GROUP_CD IN EX_CODE.GROUP_CD%TYPE
+  , P_CODE     IN EX_CODE.CODE%TYPE
+  , P_CODE_NM  IN EX_CODE.CODE_NM%TYPE
+) IS
+BEGIN
+  UPDATE EX_CODE SET CODE_NM = P_CODE_NM WHERE GROUP_CD = P_GROUP_CD AND CODE = P_CODE;
+  IF SQL%ROWCOUNT = 0 THEN
+    INSERT INTO EX_CODE (GROUP_CD, CODE, CODE_NM) VALUES (P_GROUP_CD, P_CODE, P_CODE_NM);
+  END IF;
+END;
+/
+@test
+var session = mybatis(dataSource, XML);
+session.update("test.saveCodes", Map.of("groupCd", "ITEM_TYPE", "codes", List.of(
+        Map.of("code", "ROH", "codeNm", "원재료"), Map.of("code", "PACK", "codeNm", "포장재"))));
+session.update("test.saveCodes", Map.of("groupCd", "ITEM_TYPE", "codes", List.of()));
+try (ResultSet rs = conn.createStatement().executeQuery("SELECT CODE, CODE_NM FROM EX_CODE WHERE GROUP_CD = 'ITEM_TYPE' ORDER BY CODE")) {
+    while (rs.next()) System.out.println(rs.getString(1) + " " + rs.getString(2));
+}
+@out e5c3661
+FERT 완제품
+HALB 반제품
+PACK 포장재
+ROH 원재료
+
+### 매퍼 XML 에서 부른 결과가 캐시에 남지 않게 하기 | select 로 부르는 프로시저는 같은 트랜잭션에서 같은 값으로 다시 부르면 DB 에 안 가고 앞의 결과를 돌려줍니다. 값을 바꾸는 프로시저는 update 로 적거나 flushCache="true" 를 붙입니다
+@lang xml
+<select id="nextNo" statementType="CALLABLE" parameterType="map" flushCache="true" useCache="false">
+  {call PR_ORDER_NO_NEXT(
+      #{prefix,  mode=IN,  jdbcType=VARCHAR}
+    , #{orderNo, mode=OUT, jdbcType=VARCHAR}
+  )}
+</select>
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_NO_NEXT(
+    P_PREFIX   IN  VARCHAR2
+  , O_ORDER_NO OUT VARCHAR2
+) IS
+BEGIN
+  O_ORDER_NO := P_PREFIX || '-' || EX_ORDER_SEQ.NEXTVAL;
+END;
+/
+@test
+for (String xml : List.of(XML, XML.replace(" flushCache=\"true\"", ""))) {
+    var session = mybatis(dataSource, xml);
+    List<Object> numbers = new ArrayList<>();
+    for (int i = 0; i < 2; i++) {
+        Map<String, Object> param = new HashMap<>(Map.of("prefix", "PO"));
+        session.selectOne("test.nextNo", param);
+        numbers.add(param.get("orderNo"));
+    }
+    System.out.println((xml.equals(XML) ? "flushCache 있음 " : "flushCache 없음 ") + numbers);
+}
+@out 64fffd76
+flushCache 있음 [PO-1001, PO-1002]
+flushCache 없음 [PO-1003, PO-1003]
+
+### 매퍼 인터페이스에 어노테이션으로 프로시저 부르기 | XML 없이 @Update 와 @Options(statementType = CALLABLE) 로 씁니다. OUT 은 넘긴 Map 에 들어갑니다
+@lang java
+import java.util.Map;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Update;
+import org.apache.ibatis.mapping.StatementType;
+
+@Mapper
+public interface OrderMapper {
+
+    @Update("""
+            {call PR_ORDER_CANCEL(
+                #{orderId, mode=IN,  jdbcType=NUMERIC}
+              , #{result,  mode=OUT, jdbcType=VARCHAR}
+              , #{message, mode=OUT, jdbcType=VARCHAR}
+            )}""")
+    @Options(statementType = StatementType.CALLABLE)
+    void cancelOrder(Map<String, Object> param);
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_CANCEL(
+    P_ORDER_ID IN  EX_ORDER.ORDER_ID%TYPE
+  , O_RESULT   OUT VARCHAR2
+  , O_MESSAGE  OUT VARCHAR2
+) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'CANCEL' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  O_RESULT  := CASE WHEN SQL%ROWCOUNT = 1 THEN 'S' ELSE 'E' END;
+  O_MESSAGE := CASE O_RESULT WHEN 'S' THEN '취소되었습니다.' ELSE '취소할 수 있는 주문이 아닙니다.' END;
+END;
+/
+@test
+OrderMapper mapper = mybatis(dataSource, null, OrderMapper.class).getMapper(OrderMapper.class);
+for (int orderId : new int[] {1, 3}) {
+    Map<String, Object> param = new HashMap<>(Map.of("orderId", orderId));
+    mapper.cancelOrder(param);
+    System.out.println(param.get("result") + " " + param.get("message"));
+}
+@out 9bd2c8cf
+S 취소되었습니다.
+E 취소할 수 있는 주문이 아닙니다.
+
+### 매퍼 인터페이스에 어노테이션으로 커서 받기 | @Select 와 @Options(statementType = CALLABLE) 을 씁니다. 커서의 resultMap 에는 다른 조회 메서드의 @Results 에 적은 id 를 적습니다
+@lang java
+import java.util.Map;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Result;
+import org.apache.ibatis.annotations.Results;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.mapping.StatementType;
+
+@Mapper
+public interface UserMapper {
+
+    @Results(id = "userRow", value = {
+        @Result(property = "userId", column = "USER_ID", id = true),
+        @Result(property = "userNm", column = "USER_NM")
+    })
+    @Select("""
+            SELECT
+                   USER_ID
+                 , USER_NM
+              FROM EX_USER
+             WHERE USER_ID = #{userId}""")
+    Map<String, Object> findUser(String userId);
+
+    @Select("""
+            {call PR_USER_LIST(
+                #{deptCd, mode=IN,  jdbcType=VARCHAR}
+              , #{list,   mode=OUT, jdbcType=CURSOR, javaType=java.sql.ResultSet, resultMap=userRow}
+            )}""")
+    @Options(statementType = StatementType.CALLABLE)
+    void findUsers(Map<String, Object> param);
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_USER_LIST(
+    P_DEPT_CD IN  EX_USER.DEPT_CD%TYPE
+  , O_LIST    OUT SYS_REFCURSOR
+) IS
+BEGIN
+  OPEN O_LIST FOR
+    SELECT
+           USER_ID
+         , USER_NM
+      FROM EX_USER
+     WHERE DEPT_CD = P_DEPT_CD
+     ORDER BY USER_ID;
+END;
+/
+@test
+UserMapper mapper = mybatis(dataSource, null, UserMapper.class).getMapper(UserMapper.class);
+Map<String, Object> param = new HashMap<>(Map.of("deptCd", "D110"));
+mapper.findUsers(param);
+for (Object row : (List<?>) param.get("list")) System.out.println(((Map<?, ?>) row).get("userId") + " " + ((Map<?, ?>) row).get("userNm"));
+@out 7ea2c1a5
+user02 김철수
+user03 이영희
+
+### MyBatis 에서 프로시저의 업무 에러 메시지 꺼내기 | 원인을 끝까지 따라가 SQLException 을 찾고, 번호가 20000~20999 면 첫 줄의 메시지만 화면에 보냅니다. MyBatis 만 쓸 때와 Spring 과 같이 쓸 때 모두 됩니다
+@lang java
+import java.sql.SQLException;
+import java.util.function.Supplier;
+
+public class BizException extends RuntimeException {
+    public BizException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+
+public <T> T callProcedure(Supplier<T> call) {
+    try {
+        return call.get();
+    } catch (RuntimeException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql && sql.getErrorCode() >= 20000 && sql.getErrorCode() <= 20999) {
+                String firstLine = sql.getMessage().lines().findFirst().orElse("");
+                throw new BizException(firstLine.replaceFirst("^ORA-\\d+: ", ""), e);
+            }
+        }
+        throw e;
+    }
+}
+@proc
+CREATE OR REPLACE PROCEDURE PR_ORDER_APPROVE(P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE) IS
+BEGIN
+  UPDATE EX_ORDER SET STATUS = 'APPROVE' WHERE ORDER_ID = P_ORDER_ID AND STATUS = 'READY';
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '작성중인 주문만 승인할 수 있습니다.');
+  END IF;
+END;
+/
+@test
+var session = mybatis(dataSource, """
+        <update id="approve" statementType="CALLABLE">{call PR_ORDER_APPROVE(#{orderId, jdbcType=NUMERIC})}</update>""");
+for (int orderId : new int[] {1, 3}) {
+    try {
+        callProcedure(() -> session.update("test.approve", orderId));
+        System.out.println("승인되었습니다.");
+    } catch (BizException e) {
+        System.out.println("화면 메시지: " + e.getMessage());
+    }
+}
+@out d24c0c73
+승인되었습니다.
+화면 메시지: 작성중인 주문만 승인할 수 있습니다.
+
+### MyBatis 에서 목록을 배열로 넘기기 (TypeHandler) | 스키마의 TABLE OF 타입에 List 를 넘기는 핸들러입니다. 매퍼에는 #{itemCds, jdbcType=ARRAY, typeHandler=패키지.CodeListTypeHandler} 로 적습니다. 파라미터로 넘길 때만 쓰는 핸들러입니다
+@lang java
+import java.sql.CallableStatement;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import oracle.jdbc.OracleConnection;
+import org.apache.ibatis.type.JdbcType;
+import org.apache.ibatis.type.TypeHandler;
+
+public static class CodeListTypeHandler implements TypeHandler<List<String>> {
+    private static final String TYPE_NAME = "TY_CODE_LIST";
+
+    @Override
+    public void setParameter(PreparedStatement ps, int i, List<String> value, JdbcType jdbcType) throws SQLException {
+        Object[] codes = value == null ? new Object[0] : value.toArray();
+        ps.setArray(i, ps.getConnection().unwrap(OracleConnection.class).createOracleArray(TYPE_NAME, codes));
+    }
+
+    @Override
+    public List<String> getResult(ResultSet rs, String columnName) {
+        throw new UnsupportedOperationException("넘기기 전용");
+    }
+
+    @Override
+    public List<String> getResult(ResultSet rs, int columnIndex) {
+        throw new UnsupportedOperationException("넘기기 전용");
+    }
+
+    @Override
+    public List<String> getResult(CallableStatement cs, int columnIndex) {
+        throw new UnsupportedOperationException("넘기기 전용");
+    }
+}
+@proc
+CREATE OR REPLACE TYPE TY_CODE_LIST AS TABLE OF VARCHAR2(20);
+/
+CREATE OR REPLACE PROCEDURE PR_ITEM_STOP(
+    P_ITEM_CDS IN  TY_CODE_LIST
+  , O_CNT      OUT NUMBER
+) IS
+BEGIN
+  UPDATE EX_ITEM
+     SET USE_YN = 'N'
+   WHERE ITEM_CD IN (SELECT COLUMN_VALUE FROM TABLE(P_ITEM_CDS))
+     AND USE_YN = 'Y';
+  O_CNT := SQL%ROWCOUNT;
+END;
+/
+@test
+var session = mybatis(dataSource, """
+        <update id="stopItems" statementType="CALLABLE">
+          {call PR_ITEM_STOP(
+              #{itemCds, mode=IN,  jdbcType=ARRAY, typeHandler=Verify$CodeListTypeHandler}
+            , #{cnt,     mode=OUT, jdbcType=INTEGER}
+          )}
+        </update>""");
+for (List<String> itemCds : List.of(List.of("A100", "B200", "Z999"), List.<String>of())) {
+    Map<String, Object> param = new HashMap<>(Map.of("itemCds", itemCds));
+    session.update("test.stopItems", param);
+    System.out.println(param.get("cnt") + "건 중지");
+}
+@out 7b0bb350
+2건 중지
+0건 중지

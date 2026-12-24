@@ -89,6 +89,14 @@ public class SqlSplitterCheck {
     }
     String compoundVar = "CREATE TRIGGER t3 FOR INSERT ON t COMPOUND TRIGGER\n  v NUMBER;\n  BEFORE STATEMENT IS\n  BEGIN\n    v := 1;\n  END BEFORE STATEMENT;\nEND t3;";
     eq(texts(compoundVar + "\n/\nSELECT 8 FROM dual;"), List.of(compoundVar, "SELECT 8 FROM dual;"));
+    // 복합 트리거 안 지역 프로시저의 END; 에서 끝나지 않는다. 트리거의 마지막 END 에 이름이 없어도 거기서 끝난다.
+    for (String last : List.of("END t4;", "END;")) {
+      String withLocal = "CREATE OR REPLACE TRIGGER t4 FOR UPDATE ON t COMPOUND TRIGGER\n  PROCEDURE p IS\n  BEGIN\n    NULL;\n  END;\n  AFTER STATEMENT IS\n    v NUMBER;\n  BEGIN\n    p;\n  END AFTER STATEMENT;\n" + last;
+      eq(texts(withLocal + "\nSELECT 8 FROM dual;"), List.of(withLocal, "SELECT 8 FROM dual;"));
+    }
+    // 블록 앞 라벨 <<이름>> 은 블록과 한 문장이다.
+    String label = "<<outer>>\nDECLARE\n  v NUMBER := 1;\nBEGIN\n  outer.v := 2;\nEND outer;";
+    eq(texts(label + "\n/\nSELECT 9 FROM dual;"), List.of(label, "SELECT 9 FROM dual;"));
     // 빈 줄 앞이 덜 끝났거나(, · AND · UNION ALL) 빈 줄 뒤가 본문(WITH 뒤 SELECT · VALUES · SET · WHEN)이면 이어진다.
     for (String one : List.of(
         "SELECT a\n  FROM t\n\nUNION ALL\n\nSELECT b FROM u",

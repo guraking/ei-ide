@@ -1,5 +1,7 @@
 package ei.db.bench;
 
+import ei.db.SqlGuard;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,6 +41,7 @@ public final class SqlLint {
 
   public static List<Issue> check(String sql) {
     List<Issue> out = new ArrayList<>();
+    if (SqlGuard.isPlsql(sql)) return out;
     List<SqlParts.Part> parts = SqlParts.split(sql);
     if (parts.isEmpty()) return out;
     String first = parts.get(0).key();

@@ -1,0 +1,2767 @@
+# PL/SQL 작업대 예제: 기본 문법
+## 변수 · 타입
+### 변수를 선언하고 값 찍어 보기 | DECLARE 에 변수, BEGIN 과 END 사이에 할 일을 적습니다. 대입은 = 이 아니라 := 입니다
+DECLARE
+  V_NAME VARCHAR2(100);
+  V_QTY  NUMBER;
+  V_DATE DATE;
+BEGIN
+  V_NAME := '완제품 A';
+  V_QTY  := 30;
+  V_DATE := DATE '2026-01-05';
+
+  DBMS_OUTPUT.PUT_LINE('품목: ' || V_NAME);
+  DBMS_OUTPUT.PUT_LINE('수량: ' || V_QTY);
+  DBMS_OUTPUT.PUT_LINE('날짜: ' || TO_CHAR(V_DATE, 'YYYY-MM-DD'));
+END;
+/
+@out 8fd217e4
+품목: 완제품 A
+수량: 30
+날짜: 2026-01-05
+
+### 선언할 때 기본값 넣기 | 기본값을 안 넣은 변수는 0이나 빈 값이 아니라 NULL 입니다. 합계 · 건수 변수는 꼭 0으로 시작합니다
+DECLARE
+  V_TOTAL NUMBER := 0;
+  V_COUNT NUMBER;
+BEGIN
+  V_TOTAL := V_TOTAL + 100;
+  V_COUNT := V_COUNT + 1;
+
+  DBMS_OUTPUT.PUT_LINE('0으로 시작한 합계: ' || V_TOTAL);
+  DBMS_OUTPUT.PUT_LINE('기본값이 없는 건수: ' || NVL(TO_CHAR(V_COUNT), 'NULL'));
+END;
+/
+@out 31cbe5a2
+0으로 시작한 합계: 100
+기본값이 없는 건수: NULL
+
+### 바뀌면 안 되는 값을 상수로 두기 | 세율 · 상태 코드처럼 고정된 값은 CONSTANT 로 선언합니다. 다시 대입하면 컴파일 에러가 납니다
+DECLARE
+  C_TAX_RATE CONSTANT NUMBER       := 0.1;
+  C_READY    CONSTANT VARCHAR2(10) := 'READY';
+  V_AMT      NUMBER;
+BEGIN
+  SELECT SUM(TOTAL_AMT) INTO V_AMT FROM EX_ORDER WHERE STATUS = C_READY;
+
+  DBMS_OUTPUT.PUT_LINE('작성중 금액: ' || V_AMT);
+  DBMS_OUTPUT.PUT_LINE('부가세: ' || V_AMT * C_TAX_RATE);
+END;
+/
+@out 88ca2a46
+작성중 금액: 54005
+부가세: 5400.5
+
+### 비어 있으면 안 되는 변수에 NOT NULL 걸기 | NULL 이 들어오는 순간 ORA-06502 가 나서 잘못된 값이 뒤로 넘어가지 않습니다. 선언할 때 기본값이 꼭 있어야 합니다
+DECLARE
+  V_STATUS EX_ORDER.STATUS%TYPE NOT NULL := 'READY';
+  V_INPUT  EX_ORDER.STATUS%TYPE;
+BEGIN
+  V_STATUS := V_INPUT;
+  DBMS_OUTPUT.PUT_LINE('상태: ' || V_STATUS);
+EXCEPTION
+  WHEN VALUE_ERROR THEN
+    DBMS_OUTPUT.PUT_LINE('상태에 NULL 을 넣을 수 없습니다. 지금 값: ' || V_STATUS);
+END;
+/
+@out dd4a3637
+상태에 NULL 을 넣을 수 없습니다. 지금 값: READY
+
+### 칼럼 타입을 그대로 따라가는 변수 | 테이블.칼럼%TYPE 으로 선언하면 칼럼 길이가 늘어나도 코드를 고치지 않습니다. 실무 변수는 되도록 이렇게 선언합니다
+DECLARE
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+  V_PRICE   EX_ITEM.UNIT_PRICE%TYPE;
+  V_TAX     V_PRICE%TYPE;
+BEGIN
+  SELECT
+         ITEM_NM
+       , UNIT_PRICE
+    INTO V_ITEM_NM
+       , V_PRICE
+    FROM EX_ITEM
+   WHERE ITEM_CD = 'A100';
+
+  V_TAX := V_PRICE * 0.1;
+  DBMS_OUTPUT.PUT_LINE(V_ITEM_NM || ' ' || V_PRICE || '원, 부가세 ' || V_TAX || '원');
+END;
+/
+@out 22f0df78
+완제품 A 15000원, 부가세 1500원
+
+### 한 행을 통째로 담는 변수 | 테이블%ROWTYPE 변수 하나에 모든 칼럼이 들어 있습니다. 변수.칼럼 으로 꺼냅니다
+DECLARE
+  V_USER EX_USER%ROWTYPE;
+BEGIN
+  SELECT * INTO V_USER FROM EX_USER WHERE USER_ID = 'user01';
+
+  DBMS_OUTPUT.PUT_LINE('이름: ' || V_USER.USER_NM);
+  DBMS_OUTPUT.PUT_LINE('부서: ' || V_USER.DEPT_CD);
+  DBMS_OUTPUT.PUT_LINE('입사일: ' || TO_CHAR(V_USER.HIRE_DT, 'YYYY-MM-DD'));
+END;
+/
+@out c62c0de5
+이름: 홍길동
+부서: D100
+입사일: 2020-03-02
+
+### 필요한 값만 묶어 레코드 타입 만들기 | 여러 테이블의 값이나 계산한 값을 한 덩어리로 다룰 때 TYPE … IS RECORD 를 씁니다
+DECLARE
+  TYPE T_STOCK IS RECORD (
+      ITEM_CD   EX_ITEM.ITEM_CD%TYPE
+    , STOCK_QTY EX_ITEM.STOCK_QTY%TYPE := 0
+    , SHORT_YN  VARCHAR2(1)            := 'N'
+  );
+  V_STOCK T_STOCK;
+BEGIN
+  V_STOCK.ITEM_CD   := 'B210';
+  V_STOCK.STOCK_QTY := 20;
+  V_STOCK.SHORT_YN  := 'Y';
+
+  DBMS_OUTPUT.PUT_LINE(V_STOCK.ITEM_CD || ' 재고 ' || V_STOCK.STOCK_QTY || ' 부족 ' || V_STOCK.SHORT_YN);
+END;
+/
+@out 76c56023
+B210 재고 20 부족 Y
+
+### 레코드를 복사하고 비우기 | 같은 타입끼리는 한 번에 대입됩니다. 반복문에서 앞 행의 값이 남지 않게 하려면 NULL 을 대입해 비웁니다
+DECLARE
+  V_BEFORE EX_ITEM%ROWTYPE;
+  V_AFTER  EX_ITEM%ROWTYPE;
+BEGIN
+  SELECT * INTO V_BEFORE FROM EX_ITEM WHERE ITEM_CD = 'A100';
+
+  V_AFTER            := V_BEFORE;
+  V_AFTER.UNIT_PRICE := 16000;
+  DBMS_OUTPUT.PUT_LINE(V_AFTER.ITEM_CD || ' 단가 ' || V_BEFORE.UNIT_PRICE || ' → ' || V_AFTER.UNIT_PRICE);
+
+  V_AFTER := NULL;
+  DBMS_OUTPUT.PUT_LINE('비운 뒤 코드: [' || V_AFTER.ITEM_CD || ']');
+END;
+/
+@out 99bb74d6
+A100 단가 15000 → 16000
+비운 뒤 코드: []
+
+### 자주 쓰는 타입에 이름 붙이기 | SUBTYPE 으로 금액 · 여부 같은 타입을 한 번만 정하면 길이와 소수 자리를 변수마다 다시 적지 않습니다
+DECLARE
+  SUBTYPE T_AMT IS NUMBER(15, 2);
+  SUBTYPE T_YN  IS VARCHAR2(1) NOT NULL;
+  V_SUPPLY_AMT T_AMT := 12004.567;
+  V_TAX_AMT    T_AMT;
+  V_FREE_YN    T_YN  := 'N';
+BEGIN
+  V_TAX_AMT := V_SUPPLY_AMT * 0.1;
+  DBMS_OUTPUT.PUT_LINE('공급가 ' || V_SUPPLY_AMT || ', 부가세 ' || V_TAX_AMT || ', 면세 ' || V_FREE_YN);
+END;
+/
+@out 9a5c907d
+공급가 12004.57, 부가세 1200.46, 면세 N
+
+### 안쪽 블록에서만 쓰는 변수 | 안쪽 블록의 변수는 그 블록이 끝나면 없어집니다. 바깥과 이름이 같으면 안쪽 값이 보이므로, 바깥 값은 블록 이름을 붙여 부릅니다
+BEGIN
+  <<OUTER_BLOCK>>
+  DECLARE
+    V_QTY NUMBER := 100;
+  BEGIN
+    DECLARE
+      V_QTY NUMBER := 5;
+    BEGIN
+      DBMS_OUTPUT.PUT_LINE('안쪽: ' || V_QTY || ', 바깥: ' || OUTER_BLOCK.V_QTY);
+    END;
+    DBMS_OUTPUT.PUT_LINE('블록이 끝난 뒤: ' || V_QTY);
+  END;
+END;
+/
+@out 7ce26f85
+안쪽: 5, 바깥: 100
+블록이 끝난 뒤: 100
+
+### 변수 이름이 칼럼 이름과 같으면 모든 행이 걸리는 문제 | SQL 안에서는 칼럼이 먼저라 USER_ID = USER_ID 가 항상 참이 됩니다. 변수에는 V_, 파라미터에는 P_ 를 붙입니다
+DECLARE
+  USER_ID   EX_USER.USER_ID%TYPE := 'user01';
+  V_USER_ID EX_USER.USER_ID%TYPE := 'user01';
+  V_CNT     NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE USER_ID = USER_ID;
+  DBMS_OUTPUT.PUT_LINE('이름이 같을 때: ' || V_CNT || '건');
+
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE USER_ID = V_USER_ID;
+  DBMS_OUTPUT.PUT_LINE('V_ 를 붙였을 때: ' || V_CNT || '건');
+END;
+/
+@out b701251d
+이름이 같을 때: 6건
+V_ 를 붙였을 때: 1건
+
+### 반올림 · 버림 · 올림 · 나머지 구하기 | 둘째 자리 숫자를 음수로 주면 십 · 백 단위에서 처리합니다. 원 단위 절사는 TRUNC(금액, -1) 입니다
+DECLARE
+  V_AMT NUMBER := 12345.678;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('반올림: ' || ROUND(V_AMT, 1));
+  DBMS_OUTPUT.PUT_LINE('버림: ' || TRUNC(V_AMT));
+  DBMS_OUTPUT.PUT_LINE('원 단위 절사: ' || TRUNC(V_AMT, -1));
+  DBMS_OUTPUT.PUT_LINE('올림: ' || CEIL(V_AMT));
+  DBMS_OUTPUT.PUT_LINE('몫과 나머지: ' || TRUNC(47 / 20) || ', ' || MOD(47, 20));
+END;
+/
+@out c8bc658a
+반올림: 12345.7
+버림: 12345
+원 단위 절사: 12340
+올림: 12346
+몫과 나머지: 2, 7
+
+### 0으로 나누기 에러 피하기 | NULLIF(값, 0) 은 값이 0이면 NULL 이 되고, NULL 로 나누면 에러 대신 NULL 이 나옵니다
+DECLARE
+  V_DONE  NUMBER := 0;
+  V_TOTAL NUMBER := 0;
+  V_RATE  NUMBER;
+BEGIN
+  V_RATE := NVL(ROUND(V_DONE / NULLIF(V_TOTAL, 0) * 100, 1), 0);
+  DBMS_OUTPUT.PUT_LINE('진행률: ' || V_RATE || '%');
+END;
+/
+@wrong
+DECLARE
+  V_DONE  NUMBER := 0;
+  V_TOTAL NUMBER := 0;
+  V_RATE  NUMBER;
+BEGIN
+  V_RATE := ROUND(V_DONE / V_TOTAL * 100, 1);
+  DBMS_OUTPUT.PUT_LINE('진행률: ' || V_RATE || '%');
+END;
+/
+@out 942022df
+[에러가 나는 코드]
+ORA-01476: 제수가 0 입니다
+ORA-06512:  6행
+[고친 코드]
+진행률: 0%
+
+### PLS_INTEGER 끼리 곱하다 넘치는 문제 | PLS_INTEGER 는 약 21억까지입니다. 받는 변수가 NUMBER 라도 곱하는 순간 넘치므로 금액 계산에는 NUMBER 를 씁니다
+DECLARE
+  V_QTY   NUMBER := 50000;
+  V_PRICE NUMBER := 60000;
+  V_AMT   NUMBER;
+BEGIN
+  V_AMT := V_QTY * V_PRICE;
+  DBMS_OUTPUT.PUT_LINE('금액: ' || V_AMT);
+END;
+/
+@wrong
+DECLARE
+  V_QTY   PLS_INTEGER := 50000;
+  V_PRICE PLS_INTEGER := 60000;
+  V_AMT   NUMBER;
+BEGIN
+  V_AMT := V_QTY * V_PRICE;
+  DBMS_OUTPUT.PUT_LINE('금액: ' || V_AMT);
+END;
+/
+@out 79c475d3
+[에러가 나는 코드]
+ORA-01426: 수치 오버플로우
+ORA-06512:  6행
+[고친 코드]
+금액: 3000000000
+
+### 숫자를 천 단위 쉼표로 보이기 | FM 은 앞 공백을 없앱니다. 자릿수가 모자라면 값 대신 #### 이 나오므로 9를 넉넉히 적습니다
+DECLARE
+  V_AMT NUMBER := 1234567.5;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('쉼표: ' || TO_CHAR(V_AMT, 'FM999,999,999,990'));
+  DBMS_OUTPUT.PUT_LINE('소수 둘째 자리: ' || TO_CHAR(V_AMT, 'FM999,999,999,990.00'));
+  DBMS_OUTPUT.PUT_LINE('0 앞자리 보이기: ' || TO_CHAR(0.5, 'FM990.0') || ' (그냥 붙이면 ' || 0.5 || ')');
+  DBMS_OUTPUT.PUT_LINE('자릿수 부족: ' || TO_CHAR(V_AMT, 'FM999,990'));
+END;
+/
+@out 7e61c70e
+쉼표: 1,234,568
+소수 둘째 자리: 1,234,567.50
+0 앞자리 보이기: 0.5 (그냥 붙이면 .5)
+자릿수 부족: ########
+
+### 쉼표와 원이 섞인 금액 문자를 숫자로 바꾸기 | 숫자 · 소수점 · 빼기 기호만 남기고 TO_NUMBER 로 바꿉니다. 엑셀에서 붙여 넣은 금액에 씁니다
+DECLARE
+  V_TEXT VARCHAR2(50) := ' 1,234,500원 ';
+  V_AMT  NUMBER;
+BEGIN
+  V_AMT := TO_NUMBER(REGEXP_REPLACE(V_TEXT, '[^0-9.-]'));
+  DBMS_OUTPUT.PUT_LINE('금액: ' || V_AMT);
+END;
+/
+@out 3170f0ac
+금액: 1234500
+
+### 숫자가 아닌 값은 에러 없이 기본값으로 바꾸기 | DEFAULT … ON CONVERSION ERROR 는 바꿀 수 없는 값일 때만 기본값을 줍니다. 원래 NULL 인 값은 NULL 그대로입니다
+SELECT
+       IF_ID
+     , PRICE_TEXT
+     , TO_NUMBER(PRICE_TEXT DEFAULT -1 ON CONVERSION ERROR) AS PRICE
+  FROM EX_IF_ITEM
+ ORDER BY IF_ID;
+
+DECLARE
+  V_TEXT  VARCHAR2(50) := '육천원';
+  V_PRICE NUMBER;
+BEGIN
+  SELECT TO_NUMBER(V_TEXT DEFAULT NULL ON CONVERSION ERROR) INTO V_PRICE FROM DUAL;
+  DBMS_OUTPUT.PUT_LINE(V_TEXT || ' → ' || NVL(TO_CHAR(V_PRICE), '숫자 아님'));
+END;
+/
+@out 70e06af7
+IF_ID  PRICE_TEXT  PRICE
+1      15500       15500
+2      2300        2300
+3      육천원      -1
+4      100         100
+5      1250.5      1250.5
+(5건)
+육천원 → 숫자 아님
+
+### 날짜에 일 · 월 더하기 | 숫자를 더하면 하루씩, 달은 ADD_MONTHS 로 더합니다. 말일에서 더하면 그 달의 말일로 맞춰집니다
+DECLARE
+  V_DATE DATE := DATE '2026-01-31';
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('다음 날: ' || TO_CHAR(V_DATE + 1, 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('7일 전: ' || TO_CHAR(V_DATE - 7, 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('한 달 뒤: ' || TO_CHAR(ADD_MONTHS(V_DATE, 1), 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('1년 전: ' || TO_CHAR(ADD_MONTHS(V_DATE, -12), 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('2월 28일의 한 달 뒤: ' || TO_CHAR(ADD_MONTHS(DATE '2026-02-28', 1), 'YYYY-MM-DD'));
+END;
+/
+@out 89b4e171
+다음 날: 2026-02-01
+7일 전: 2026-01-24
+한 달 뒤: 2026-02-28
+1년 전: 2025-01-31
+2월 28일의 한 달 뒤: 2026-03-31
+
+### 월초 · 월말 · 분기 첫날 구하기 | TRUNC(날짜, 단위) 는 그 단위의 첫날 0시입니다. 단위를 안 적으면 시각만 버립니다
+DECLARE
+  V_DATE DATE := TO_DATE('2026-02-10 14:30:00', 'YYYY-MM-DD HH24:MI:SS');
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('시각 버리기: ' || TO_CHAR(TRUNC(V_DATE), 'YYYY-MM-DD HH24:MI:SS'));
+  DBMS_OUTPUT.PUT_LINE('월초: ' || TO_CHAR(TRUNC(V_DATE, 'MM'), 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('월말: ' || TO_CHAR(TRUNC(LAST_DAY(V_DATE)), 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('이번 주 월요일: ' || TO_CHAR(TRUNC(V_DATE, 'IW'), 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('분기 첫날: ' || TO_CHAR(TRUNC(V_DATE, 'Q'), 'YYYY-MM-DD'));
+  DBMS_OUTPUT.PUT_LINE('올해 첫날: ' || TO_CHAR(TRUNC(V_DATE, 'YYYY'), 'YYYY-MM-DD'));
+END;
+/
+@out cbb27ff5
+시각 버리기: 2026-02-10 00:00:00
+월초: 2026-02-01
+월말: 2026-02-28
+이번 주 월요일: 2026-02-09
+분기 첫날: 2026-01-01
+올해 첫날: 2026-01-01
+
+### 두 시각 사이의 시간 · 분 구하기 | DATE 끼리 빼면 일 단위 소수입니다. 24를 곱하면 시간, 1440을 곱하면 분입니다. 소수 오차가 있어 ROUND 를 씁니다
+DECLARE
+  V_START DATE := TO_DATE('2026-01-05 09:00:00', 'YYYY-MM-DD HH24:MI:SS');
+  V_END   DATE := TO_DATE('2026-01-06 11:25:00', 'YYYY-MM-DD HH24:MI:SS');
+  V_MIN   NUMBER;
+BEGIN
+  V_MIN := ROUND((V_END - V_START) * 24 * 60);
+
+  DBMS_OUTPUT.PUT_LINE('날짜 차이: ' || (TRUNC(V_END) - TRUNC(V_START)) || '일');
+  DBMS_OUTPUT.PUT_LINE('전체 분: ' || V_MIN || '분');
+  DBMS_OUTPUT.PUT_LINE('걸린 시간: ' || TRUNC(V_MIN / 60) || '시간 ' || MOD(V_MIN, 60) || '분');
+END;
+/
+@out 53979e17
+날짜 차이: 1일
+전체 분: 1585분
+걸린 시간: 26시간 25분
+
+### 근속 개월 · 연수 구하기 | MONTHS_BETWEEN 은 뒤 날짜에서 앞 날짜까지의 개월 수를 소수로 줍니다. 채운 달만 세려면 TRUNC 로 버립니다
+DECLARE
+  C_BASE_DT CONSTANT DATE := DATE '2026-01-31';
+  V_MONTHS  NUMBER;
+BEGIN
+  FOR r IN (
+    SELECT
+           USER_NM
+         , HIRE_DT
+      FROM EX_USER
+     WHERE STATUS = 'ACTIVE'
+     ORDER BY HIRE_DT
+  ) LOOP
+    V_MONTHS := TRUNC(MONTHS_BETWEEN(C_BASE_DT, r.HIRE_DT));
+    DBMS_OUTPUT.PUT_LINE(r.USER_NM || ' ' || TRUNC(V_MONTHS / 12) || '년 ' || MOD(V_MONTHS, 12) || '개월');
+  END LOOP;
+END;
+/
+@out 4a4e676c
+홍길동 5년 10개월
+이영희 5년 0개월
+김철수 3년 6개월
+박민수 1년 8개월
+
+### 시간 · 분 · 초 더하기 | INTERVAL 로 적으면 30/1440 같은 계산보다 뜻이 분명합니다. 변수 값만큼 더할 때는 NUMTODSINTERVAL 을 씁니다
+DECLARE
+  V_START   DATE   := TO_DATE('2026-01-05 23:50:00', 'YYYY-MM-DD HH24:MI:SS');
+  V_MINUTES NUMBER := 95;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('30분 뒤: ' || TO_CHAR(V_START + INTERVAL '30' MINUTE, 'YYYY-MM-DD HH24:MI:SS'));
+  DBMS_OUTPUT.PUT_LINE('2시간 전: ' || TO_CHAR(V_START - INTERVAL '2' HOUR, 'YYYY-MM-DD HH24:MI:SS'));
+  DBMS_OUTPUT.PUT_LINE('95분 뒤: ' || TO_CHAR(V_START + NUMTODSINTERVAL(V_MINUTES, 'MINUTE'), 'YYYY-MM-DD HH24:MI:SS'));
+END;
+/
+@out e36de962
+30분 뒤: 2026-01-06 00:20:00
+2시간 전: 2026-01-05 21:50:00
+95분 뒤: 2026-01-06 01:25:00
+
+### 문자를 날짜로 바꾸기 | 형식을 꼭 같이 적습니다. 안 적으면 접속한 PC 설정에 따라 에러가 나거나 다른 날짜가 됩니다. 분은 MM 이 아니라 MI 입니다
+DECLARE
+  V_DATE DATE;
+BEGIN
+  V_DATE := TO_DATE('20260105', 'YYYYMMDD');
+  DBMS_OUTPUT.PUT_LINE('날짜: ' || TO_CHAR(V_DATE, 'YYYY-MM-DD HH24:MI:SS'));
+
+  V_DATE := TO_DATE('2026-01-05 14:30', 'YYYY-MM-DD HH24:MI');
+  DBMS_OUTPUT.PUT_LINE('시각까지: ' || TO_CHAR(V_DATE, 'YYYY-MM-DD HH24:MI:SS'));
+
+  V_DATE := TO_DATE('202601', 'YYYYMM');
+  DBMS_OUTPUT.PUT_LINE('년월만 주면 1일: ' || TO_CHAR(V_DATE, 'YYYY-MM-DD'));
+END;
+/
+@out 91b4660d
+날짜: 2026-01-05 00:00:00
+시각까지: 2026-01-05 14:30:00
+년월만 주면 1일: 2026-01-01
+
+### 있는 날짜인지 확인하기 | VALIDATE_CONVERSION 은 바꿀 수 있으면 1, 없으면 0입니다. NULL 은 1이 나오므로 필수 값이면 따로 확인합니다
+DECLARE
+  PROCEDURE CHECK_DATE(P_TEXT IN VARCHAR2) IS
+    V_OK NUMBER;
+  BEGIN
+    IF P_TEXT IS NULL THEN
+      DBMS_OUTPUT.PUT_LINE('날짜를 입력하세요');
+      RETURN;
+    END IF;
+    SELECT VALIDATE_CONVERSION(P_TEXT AS DATE, 'FXYYYYMMDD') INTO V_OK FROM DUAL;
+    DBMS_OUTPUT.PUT_LINE(P_TEXT || ': ' || CASE V_OK WHEN 1 THEN '올바른 날짜' ELSE '없는 날짜' END);
+  END;
+BEGIN
+  CHECK_DATE('20260228');
+  CHECK_DATE('20260230');
+  CHECK_DATE('2026-02-28');
+  CHECK_DATE(NULL);
+END;
+/
+@out b1066f9d
+20260228: 올바른 날짜
+20260230: 없는 날짜
+2026-02-28: 없는 날짜
+날짜를 입력하세요
+
+### 언어 설정과 상관없이 요일 구하기 | TO_CHAR(날짜, 'D') 는 나라 설정에 따라 1이 일요일일 수도 월요일일 수도 있습니다. 월요일부터 센 숫자로 구하면 항상 같습니다
+DECLARE
+  V_DATE DATE := DATE '2026-02-14';
+  V_NO   PLS_INTEGER;
+BEGIN
+  -- 1 = 월요일, 7 = 일요일
+  V_NO := TRUNC(V_DATE) - TRUNC(V_DATE, 'IW') + 1;
+
+  DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DATE, 'YYYY-MM-DD') || ' ' || SUBSTR('월화수목금토일', V_NO, 1) || '요일');
+  DBMS_OUTPUT.PUT_LINE('주말: ' || CASE WHEN V_NO >= 6 THEN 'Y' ELSE 'N' END);
+END;
+/
+@out 9d40701f
+2026-02-14 토요일
+주말: Y
+
+### 밀리초까지 있는 시각 다루기 | DATE 는 초까지, TIMESTAMP 는 소수 초까지 담습니다. 뺀 결과는 숫자가 아니라 INTERVAL 이라 EXTRACT 로 꺼냅니다
+DECLARE
+  V_START TIMESTAMP := TIMESTAMP '2026-01-05 09:00:00.250';
+  V_END   TIMESTAMP := TIMESTAMP '2026-01-05 09:01:03.900';
+  V_GAP   INTERVAL DAY TO SECOND;
+  V_SEC   NUMBER;
+BEGIN
+  V_GAP := V_END - V_START;
+  V_SEC := EXTRACT(DAY FROM V_GAP) * 86400 + EXTRACT(HOUR FROM V_GAP) * 3600
+         + EXTRACT(MINUTE FROM V_GAP) * 60 + EXTRACT(SECOND FROM V_GAP);
+
+  DBMS_OUTPUT.PUT_LINE('시작: ' || TO_CHAR(V_START, 'YYYY-MM-DD HH24:MI:SS.FF3'));
+  DBMS_OUTPUT.PUT_LINE('걸린 시간: ' || V_SEC || '초');
+END;
+/
+@out e818e8b4
+시작: 2026-01-05 09:00:00.250
+걸린 시간: 63.65초
+
+### NULL 이면 다른 값으로 바꾸기 | NVL(값, 기본값) 은 NULL 일 때만 기본값을 줍니다. 0이나 공백 한 칸은 NULL 이 아니라 그대로 나옵니다
+DECLARE
+  V_PRICE EX_ITEM.UNIT_PRICE%TYPE;
+BEGIN
+  SELECT UNIT_PRICE INTO V_PRICE FROM EX_ITEM WHERE ITEM_CD = 'C310';
+
+  DBMS_OUTPUT.PUT_LINE('단가: ' || NVL(V_PRICE, 0));
+  DBMS_OUTPUT.PUT_LINE('화면에 보일 단가: ' || NVL(TO_CHAR(V_PRICE), '미정'));
+END;
+/
+@out f5fe3a3
+단가: 0
+화면에 보일 단가: 미정
+
+### 값이 있을 때와 없을 때를 나눠 보이기 | NVL2(값, 있을 때, 없을 때) 입니다. PL/SQL 대입문에서는 못 쓰고 SELECT 안에서만 됩니다
+SELECT
+       USER_ID
+     , NVL2(EMAIL, '메일 발송', '메일 없음') AS SEND_TYPE
+     , NVL2(DEPT_CD, 'Y', 'N') AS DEPT_YN
+  FROM EX_USER
+ ORDER BY USER_ID;
+@out 163899ec
+USER_ID  SEND_TYPE  DEPT_YN
+user01   메일 발송  Y
+user02   메일 발송  Y
+user03   메일 발송  Y
+user04   메일 발송  Y
+user05   메일 없음  Y
+user06   메일 발송  N
+(6건)
+
+### 여러 값 중 처음으로 NULL 이 아닌 값 쓰기 | COALESCE 는 앞에서부터 보다가 값이 있으면 멈춥니다. 개별 설정, 공통 설정, 기본값 차례로 찾을 때 씁니다
+DECLARE
+  C_DEFAULT_QTY CONSTANT NUMBER := 10;
+  V_USER_QTY    NUMBER;
+  V_ITEM_QTY    NUMBER := 50;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('적용 수량: ' || COALESCE(V_USER_QTY, V_ITEM_QTY, C_DEFAULT_QTY));
+
+  V_ITEM_QTY := NULL;
+  DBMS_OUTPUT.PUT_LINE('둘 다 없을 때: ' || COALESCE(V_USER_QTY, V_ITEM_QTY, C_DEFAULT_QTY));
+END;
+/
+@out 6703b63
+적용 수량: 50
+둘 다 없을 때: 10
+
+### 빈 문자열은 NULL 과 같습니다 | Oracle 은 '' 를 NULL 로 다룹니다. = '' 비교는 절대 참이 되지 않으므로 IS NULL 로 확인합니다
+DECLARE
+  V_REMARK VARCHAR2(100) := '';
+BEGIN
+  IF V_REMARK = '' THEN
+    DBMS_OUTPUT.PUT_LINE('= 비교: 비어 있음');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('= 비교: 못 찾음');
+  END IF;
+
+  IF V_REMARK IS NULL THEN
+    DBMS_OUTPUT.PUT_LINE('IS NULL 비교: 비어 있음');
+  END IF;
+
+  DBMS_OUTPUT.PUT_LINE('길이: ' || NVL(TO_CHAR(LENGTH(V_REMARK)), 'NULL'));
+
+  V_REMARK := '   ';
+  IF TRIM(V_REMARK) IS NULL THEN
+    DBMS_OUTPUT.PUT_LINE('공백만 있는 값도 TRIM 하면 비어 있음');
+  END IF;
+END;
+/
+@out bbe9ce81
+= 비교: 못 찾음
+IS NULL 비교: 비어 있음
+길이: NULL
+공백만 있는 값도 TRIM 하면 비어 있음
+
+### NULL 이 섞인 계산과 문자 붙이기 | 숫자 계산에 NULL 이 하나라도 있으면 결과가 NULL 입니다. 문자를 || 로 붙일 때는 NULL 이 빈 문자로 처리됩니다
+DECLARE
+  V_AMT      NUMBER := 1000;
+  V_DISCOUNT NUMBER;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('그냥 빼기: ' || NVL(TO_CHAR(V_AMT - V_DISCOUNT), 'NULL'));
+  DBMS_OUTPUT.PUT_LINE('NVL 로 빼기: ' || (V_AMT - NVL(V_DISCOUNT, 0)));
+  DBMS_OUTPUT.PUT_LINE('붙이기: [' || '할인' || V_DISCOUNT || ']');
+END;
+/
+@out ccaca74e
+그냥 빼기: NULL
+NVL 로 빼기: 1000
+붙이기: [할인]
+
+### BOOLEAN 값 찍어 보기 | BOOLEAN 은 PUT_LINE 에 바로 넣거나 || 로 붙일 수 없습니다. CASE 로 문자로 바꾸고, NULL 도 따로 보입니다
+DECLARE
+  V_FOUND BOOLEAN := TRUE;
+  V_EMPTY BOOLEAN;
+
+  FUNCTION TEXT_OF(P_VALUE IN BOOLEAN) RETURN VARCHAR2 IS
+  BEGIN
+    RETURN CASE WHEN P_VALUE THEN 'TRUE' WHEN NOT P_VALUE THEN 'FALSE' ELSE 'NULL' END;
+  END;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('찾음: ' || TEXT_OF(V_FOUND));
+  DBMS_OUTPUT.PUT_LINE('반대: ' || TEXT_OF(NOT V_FOUND));
+  DBMS_OUTPUT.PUT_LINE('값 없음: ' || TEXT_OF(V_EMPTY));
+END;
+/
+@out e80187f2
+찾음: TRUE
+반대: FALSE
+값 없음: NULL
+
+### 출력 줄을 칸 맞춰 찍기 | RPAD 는 왼쪽 정렬, LPAD 는 오른쪽 정렬입니다. 한글은 두 칸으로 계산합니다. 값이 NULL 이면 결과도 NULL 이라 NVL 을 먼저 씁니다
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(RPAD('코드', 8) || RPAD('품목명', 16) || LPAD('재고', 8) || LPAD('단가', 12));
+  DBMS_OUTPUT.PUT_LINE(RPAD('-', 44, '-'));
+
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , ITEM_NM
+         , STOCK_QTY
+         , UNIT_PRICE
+      FROM EX_ITEM
+     ORDER BY ITEM_CD
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE(RPAD(r.ITEM_CD, 8) || RPAD(r.ITEM_NM, 16)
+      || LPAD(TO_CHAR(r.STOCK_QTY, 'FM999,990'), 8)
+      || LPAD(NVL(TO_CHAR(r.UNIT_PRICE, 'FM999,990.0'), '-'), 12));
+  END LOOP;
+END;
+/
+@out 2aa28452
+코드    품목명              재고        단가
+--------------------------------------------
+A100    완제품 A              30    15,000.0
+B200    반제품 B              80     6,000.0
+B210    반제품 B2             20     4,500.0
+C300    원자재 C             500     1,200.5
+C310    원자재 C1              0           -
+Z999    단종 품목              5     9,000.0
+
+### 여러 번에 나눠 한 줄로 찍기 | PUT 은 줄을 바꾸지 않습니다. NEW_LINE 을 불러야 화면에 나오므로 마지막에 꼭 넣습니다
+BEGIN
+  DBMS_OUTPUT.PUT('사용 중인 부서:');
+  FOR r IN (SELECT DEPT_NM FROM EX_DEPT WHERE USE_YN = 'Y' ORDER BY DEPT_CD) LOOP
+    DBMS_OUTPUT.PUT(' [' || r.DEPT_NM || ']');
+  END LOOP;
+  DBMS_OUTPUT.NEW_LINE;
+END;
+/
+@out f9caae46
+사용 중인 부서: [본사] [개발팀] [개발 1파트] [구매팀]
+
+### 문자열에서 필요한 부분만 자르기 | SUBSTR(값, 시작, 길이) 이고 첫 글자는 1입니다. 시작이 음수면 뒤에서부터, 구분 문자의 위치는 INSTR 로 찾습니다
+DECLARE
+  V_ORDER_NO VARCHAR2(20)  := 'PO-202601-0002';
+  V_EMAIL    VARCHAR2(100) := 'user01@example.com';
+  V_AT       PLS_INTEGER;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('년월: ' || SUBSTR(V_ORDER_NO, 4, 6));
+  DBMS_OUTPUT.PUT_LINE('뒤 4자리: ' || SUBSTR(V_ORDER_NO, -4));
+
+  -- 못 찾으면 0
+  V_AT := INSTR(V_EMAIL, '@');
+  IF V_AT > 0 THEN
+    DBMS_OUTPUT.PUT_LINE('아이디: ' || SUBSTR(V_EMAIL, 1, V_AT - 1));
+    DBMS_OUTPUT.PUT_LINE('도메인: ' || SUBSTR(V_EMAIL, V_AT + 1));
+  END IF;
+END;
+/
+@out cb0e1841
+년월: 202601
+뒤 4자리: 0002
+아이디: user01
+도메인: example.com
+
+### 번호 앞에 0 채우기 | LPAD 는 자릿수보다 긴 값을 조용히 잘라 냅니다. 번호가 겹칠 수 있으니 넘치는지 먼저 확인합니다
+DECLARE
+  C_LEN CONSTANT PLS_INTEGER := 4;
+  V_NO  NUMBER := 27;
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('27 → ' || LPAD(V_NO, C_LEN, '0'));
+
+  V_NO := 12345;
+  DBMS_OUTPUT.PUT_LINE('12345 → ' || LPAD(V_NO, C_LEN, '0') || ' (잘림)');
+  IF LENGTH(V_NO) > C_LEN THEN
+    DBMS_OUTPUT.PUT_LINE('번호가 ' || C_LEN || '자리를 넘었습니다');
+  END IF;
+END;
+/
+@out df02e3ee
+27 → 0027
+12345 → 1234 (잘림)
+번호가 4자리를 넘었습니다
+
+### 문자 바꾸기 · 지우기 | REPLACE 는 문자열을 통째로, TRANSLATE 는 글자마다 하나씩 바꿉니다. REPLACE 에 바꿀 값을 안 주면 지웁니다
+DECLARE
+  V_BIZ_NO VARCHAR2(20)  := '123-45-67890';
+  V_PATH   VARCHAR2(100) := 'A/B:C*D';
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('빼기 기호 지우기: ' || REPLACE(V_BIZ_NO, '-'));
+  DBMS_OUTPUT.PUT_LINE('파일 이름에 못 쓰는 글자 바꾸기: ' || TRANSLATE(V_PATH, '/:*', '___'));
+END;
+/
+@out 11e8505
+빼기 기호 지우기: 1234567890
+파일 이름에 못 쓰는 글자 바꾸기: A_B_C_D
+
+### 앞뒤 공백 · 줄바꿈 지우기 | TRIM 은 보통 공백만 지웁니다. 엑셀에서 붙여 넣은 탭 · 줄바꿈까지 지우려면 정규식을 씁니다
+DECLARE
+  V_TEXT VARCHAR2(100) := '  A100' || CHR(9) || CHR(13) || CHR(10);
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('원래 길이: ' || LENGTH(V_TEXT));
+  DBMS_OUTPUT.PUT_LINE('TRIM 뒤 길이: ' || LENGTH(TRIM(V_TEXT)));
+  DBMS_OUTPUT.PUT_LINE('정규식 뒤: [' || REGEXP_REPLACE(V_TEXT, '^[[:space:]]+|[[:space:]]+$') || ']');
+  DBMS_OUTPUT.PUT_LINE('중간 공백 하나로: [' || REGEXP_REPLACE('완제품    A  1호', ' {2,}', ' ') || ']');
+END;
+/
+@out 2ee51a6b
+원래 길이: 9
+TRIM 뒤 길이: 7
+정규식 뒤: [A100]
+중간 공백 하나로: [완제품 A 1호]
+
+### 형식이 맞는지 정규식으로 확인하기 | ^ 와 $ 로 처음과 끝을 묶어야 일부만 맞는 값이 통과하지 않습니다. 값이 NULL 이면 REGEXP_LIKE 는 참이 되지 않습니다
+DECLARE
+  C_EMAIL    CONSTANT VARCHAR2(100) := '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$';
+  C_ORDER_NO CONSTANT VARCHAR2(100) := '^PO-[0-9]{6}-[0-9]{4}$';
+
+  PROCEDURE CHECK_VALUE(P_VALUE IN VARCHAR2, P_PATTERN IN VARCHAR2) IS
+  BEGIN
+    DBMS_OUTPUT.PUT_LINE(NVL(P_VALUE, '(NULL)') || ': ' || CASE WHEN REGEXP_LIKE(P_VALUE, P_PATTERN) THEN '맞음' ELSE '틀림' END);
+  END;
+BEGIN
+  CHECK_VALUE('user01@example.com', C_EMAIL);
+  CHECK_VALUE('user01@example', C_EMAIL);
+  CHECK_VALUE('PO-202601-0001', C_ORDER_NO);
+  CHECK_VALUE('PO-202601-0001X', C_ORDER_NO);
+  CHECK_VALUE(NULL, C_ORDER_NO);
+END;
+/
+@out 20af293d
+user01@example.com: 맞음
+user01@example: 틀림
+PO-202601-0001: 맞음
+PO-202601-0001X: 틀림
+(NULL): 틀림
+
+### 정규식으로 원하는 조각 꺼내기 | REGEXP_SUBSTR 의 마지막 숫자는 몇 번째 괄호를 꺼낼지입니다. 못 찾으면 에러가 아니라 NULL 입니다
+DECLARE
+  V_TEXT VARCHAR2(100) := '품목=A100, 수량=25, 단가=15000';
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('수량: ' || REGEXP_SUBSTR(V_TEXT, '수량=([0-9]+)', 1, 1, NULL, 1));
+  DBMS_OUTPUT.PUT_LINE('세 번째 숫자 묶음: ' || REGEXP_SUBSTR(V_TEXT, '[0-9]+', 1, 3));
+  DBMS_OUTPUT.PUT_LINE('없는 값: ' || NVL(REGEXP_SUBSTR(V_TEXT, '할인=([0-9]+)', 1, 1, NULL, 1), 'NULL'));
+END;
+/
+@out 8b793e35
+수량: 25
+세 번째 숫자 묶음: 15000
+없는 값: NULL
+
+### 전화번호 · 이름 · 메일 가리기 | 정규식의 괄호로 남길 부분을 잡고 \1 로 다시 넣습니다. 로그나 화면에 개인정보를 남길 때 씁니다
+DECLARE
+  V_PHONE VARCHAR2(20)  := '01012345678';
+  V_NAME  VARCHAR2(20)  := '홍길동';
+  V_EMAIL VARCHAR2(100) := 'user01@example.com';
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(REGEXP_REPLACE(V_PHONE, '^([0-9]{3})([0-9]{3,4})([0-9]{4})$', '\1-****-\3'));
+  DBMS_OUTPUT.PUT_LINE(SUBSTR(V_NAME, 1, 1) || '*' || SUBSTR(V_NAME, 3));
+  DBMS_OUTPUT.PUT_LINE(REGEXP_REPLACE(V_EMAIL, '^(.{2})[^@]*', '\1****'));
+END;
+/
+@out fb21deb5
+010-****-5678
+홍*동
+us****@example.com
+
+### 한글이 섞인 값의 바이트 길이 확인하고 자르기 | UTF-8 에서 한글은 3바이트입니다. VARCHAR2(20) 은 보통 20바이트라 한글은 6글자까지 들어갑니다. SUBSTRB 는 글자 중간에서 잘리면 그 자리를 공백으로 채웁니다
+DECLARE
+  C_MAX_BYTE CONSTANT PLS_INTEGER := 20;
+  V_TEXT     VARCHAR2(200) := '원자재 입고지연 안내';
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('글자 수: ' || LENGTH(V_TEXT) || ', 바이트: ' || LENGTHB(V_TEXT));
+  IF LENGTHB(V_TEXT) > C_MAX_BYTE THEN
+    V_TEXT := RTRIM(SUBSTRB(V_TEXT, 1, C_MAX_BYTE));
+    DBMS_OUTPUT.PUT_LINE('자른 값: [' || V_TEXT || '] ' || LENGTHB(V_TEXT) || '바이트');
+  END IF;
+END;
+/
+@out 419bcc83
+글자 수: 11, 바이트: 29
+자른 값: [원자재 입고지] 19바이트
+
+### CHAR 변수와 비교가 안 맞는 문제 | CHAR 는 남는 자리를 공백으로 채워 VARCHAR2 와 비교하면 다른 값이 됩니다. 변수는 VARCHAR2 로 선언하고, CHAR 값은 RTRIM 한 뒤 비교합니다
+DECLARE
+  V_CHAR_CD CHAR(10)     := 'A100';
+  V_CD      VARCHAR2(10) := 'A100';
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('CHAR 길이: ' || LENGTH(V_CHAR_CD) || ', VARCHAR2 길이: ' || LENGTH(V_CD));
+  DBMS_OUTPUT.PUT_LINE('그냥 비교: ' || CASE WHEN V_CHAR_CD = V_CD THEN '같음' ELSE '다름' END);
+  DBMS_OUTPUT.PUT_LINE('RTRIM 뒤 비교: ' || CASE WHEN RTRIM(V_CHAR_CD) = V_CD THEN '같음' ELSE '다름' END);
+END;
+/
+@out 9ea8954
+CHAR 길이: 10, VARCHAR2 길이: 4
+그냥 비교: 다름
+RTRIM 뒤 비교: 같음
+
+## 조건 · 반복
+### IF 로 조건 나누기 | 위에서부터 보고 처음 맞은 곳만 실행합니다. ELSE IF 가 아니라 ELSIF 로 씁니다
+DECLARE
+  V_STOCK EX_ITEM.STOCK_QTY%TYPE;
+  V_SAFE  EX_ITEM.SAFE_QTY%TYPE;
+BEGIN
+  SELECT
+         STOCK_QTY
+       , SAFE_QTY
+    INTO V_STOCK
+       , V_SAFE
+    FROM EX_ITEM
+   WHERE ITEM_CD = 'B210';
+
+  IF V_STOCK = 0 THEN
+    DBMS_OUTPUT.PUT_LINE('재고 없음');
+  ELSIF V_STOCK < V_SAFE THEN
+    DBMS_OUTPUT.PUT_LINE('재고 부족: ' || V_STOCK || ' / ' || V_SAFE);
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('정상');
+  END IF;
+END;
+/
+@out fd8691ee
+재고 부족: 20 / 50
+
+### 여러 조건을 함께 확인하기 | AND 가 OR 보다 먼저 계산됩니다. OR 를 섞을 때는 괄호로 묶어야 뜻대로 됩니다
+DECLARE
+  V_STATUS VARCHAR2(10) := 'DONE';
+  V_AMT    NUMBER       := 90000;
+  V_USE_YN VARCHAR2(1)  := 'N';
+BEGIN
+  IF V_STATUS IN ('APPROVE', 'DONE') AND V_AMT BETWEEN 10000 AND 100000 THEN
+    DBMS_OUTPUT.PUT_LINE('처리 대상');
+  END IF;
+
+  IF V_STATUS = 'DONE' OR V_STATUS = 'READY' AND V_USE_YN = 'Y' THEN
+    DBMS_OUTPUT.PUT_LINE('괄호 없음: 사용 안 함인데도 통과');
+  END IF;
+
+  IF (V_STATUS = 'DONE' OR V_STATUS = 'READY') AND V_USE_YN = 'Y' THEN
+    DBMS_OUTPUT.PUT_LINE('괄호 있음: 통과');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('괄호 있음: 걸러짐');
+  END IF;
+END;
+/
+@out e2c7aa7a
+처리 대상
+괄호 없음: 사용 안 함인데도 통과
+괄호 있음: 걸러짐
+
+### 값 하나로 여러 갈래 나누기 | CASE 값 WHEN … 은 상태 · 구분 코드처럼 한 값을 여러 값과 비교할 때 씁니다
+DECLARE
+  V_TXN_TYPE EX_STOCK_TXN.TXN_TYPE%TYPE := 'OUT';
+  V_STOCK    NUMBER := 100;
+  V_QTY      NUMBER := 30;
+BEGIN
+  CASE V_TXN_TYPE
+    WHEN 'IN' THEN
+      V_STOCK := V_STOCK + V_QTY;
+    WHEN 'OUT' THEN
+      V_STOCK := V_STOCK - V_QTY;
+    ELSE
+      DBMS_OUTPUT.PUT_LINE('모르는 구분: ' || V_TXN_TYPE);
+  END CASE;
+
+  DBMS_OUTPUT.PUT_LINE('재고: ' || V_STOCK);
+END;
+/
+@out 5600aed0
+재고: 70
+
+### 범위로 등급 나누기 | CASE WHEN 조건 … 은 위에서부터 처음 맞은 조건을 씁니다. 큰 값부터 적으면 범위의 위쪽을 따로 적지 않아도 됩니다
+DECLARE
+  V_GRADE VARCHAR2(20);
+BEGIN
+  FOR r IN (
+    SELECT
+           ORDER_NO
+         , TOTAL_AMT
+      FROM EX_ORDER
+     ORDER BY ORDER_ID
+  ) LOOP
+    V_GRADE := CASE
+                 WHEN r.TOTAL_AMT >= 50000 THEN '큰 주문'
+                 WHEN r.TOTAL_AMT >= 20000 THEN '보통'
+                 WHEN r.TOTAL_AMT > 0      THEN '작은 주문'
+                 ELSE '금액 없음'
+               END;
+    DBMS_OUTPUT.PUT_LINE(r.ORDER_NO || ' ' || r.TOTAL_AMT || ' ' || V_GRADE);
+  END LOOP;
+END;
+/
+@out 9788c1f5
+PO-202601-0001 42000 보통
+PO-202601-0002 24000 보통
+PO-202601-0003 90000 큰 주문
+PO-202602-0001 12005 작은 주문
+PO-202602-0002 0 금액 없음
+
+### CASE 문에 ELSE 가 없어 나는 에러 | CASE 문은 맞는 WHEN 이 없으면 ORA-06592 가 납니다. 값을 돌려주는 CASE 식은 에러 없이 NULL 이 됩니다
+DECLARE
+  V_STATUS EX_ORDER.STATUS%TYPE := 'HOLD';
+BEGIN
+  CASE V_STATUS
+    WHEN 'READY' THEN DBMS_OUTPUT.PUT_LINE('작성중');
+    WHEN 'DONE'  THEN DBMS_OUTPUT.PUT_LINE('완료');
+    ELSE DBMS_OUTPUT.PUT_LINE('처리 대상이 아닌 상태: ' || V_STATUS);
+  END CASE;
+END;
+/
+@wrong
+DECLARE
+  V_STATUS EX_ORDER.STATUS%TYPE := 'HOLD';
+BEGIN
+  CASE V_STATUS
+    WHEN 'READY' THEN DBMS_OUTPUT.PUT_LINE('작성중');
+    WHEN 'DONE'  THEN DBMS_OUTPUT.PUT_LINE('완료');
+  END CASE;
+END;
+/
+@out 9abdd79f
+[에러가 나는 코드]
+ORA-06592: CASE 문을 실행하는 중 CASE를 찾을 수 없음
+ORA-06512:  7행
+[고친 코드]
+처리 대상이 아닌 상태: HOLD
+
+### NULL 과 비교하면 항상 ELSE 로 가는 문제 | NULL 이 낀 비교는 참도 거짓도 아니라서 = 도 != 도 통과하지 못합니다. NULL 일 수 있는 값은 IS NULL 을 먼저 확인합니다
+DECLARE
+  V_SAFE_QTY EX_ITEM.SAFE_QTY%TYPE;
+BEGIN
+  -- 안전 재고를 안 정한 품목
+  SELECT SAFE_QTY INTO V_SAFE_QTY FROM EX_ITEM WHERE ITEM_CD = 'Z999';
+
+  IF 5 >= V_SAFE_QTY THEN
+    DBMS_OUTPUT.PUT_LINE('재고 충분');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('확인 안 했을 때: 재고 부족으로 잘못 나옴');
+  END IF;
+
+  IF V_SAFE_QTY IS NULL THEN
+    DBMS_OUTPUT.PUT_LINE('먼저 확인했을 때: 안전 재고를 정하지 않은 품목');
+  ELSIF 5 >= V_SAFE_QTY THEN
+    DBMS_OUTPUT.PUT_LINE('재고 충분');
+  ELSE
+    DBMS_OUTPUT.PUT_LINE('재고 부족');
+  END IF;
+END;
+/
+@out a3f1d22
+확인 안 했을 때: 재고 부족으로 잘못 나옴
+먼저 확인했을 때: 안전 재고를 정하지 않은 품목
+
+### 값이 바뀌었는지 NULL 까지 비교하기 | != 만 쓰면 NULL 에서 값으로, 값에서 NULL 로 바뀐 것을 놓칩니다. 변경 이력을 남길지 정할 때 씁니다
+DECLARE
+  FUNCTION IS_CHANGED(P_OLD IN VARCHAR2, P_NEW IN VARCHAR2) RETURN BOOLEAN IS
+  BEGIN
+    RETURN (P_OLD IS NULL AND P_NEW IS NOT NULL)
+        OR (P_OLD IS NOT NULL AND P_NEW IS NULL)
+        OR (P_OLD IS NOT NULL AND P_NEW IS NOT NULL AND P_OLD != P_NEW);
+  END;
+
+  PROCEDURE SHOW(P_OLD IN VARCHAR2, P_NEW IN VARCHAR2) IS
+  BEGIN
+    DBMS_OUTPUT.PUT_LINE(NVL(P_OLD, 'NULL') || ' → ' || NVL(P_NEW, 'NULL') || ': '
+      || CASE WHEN IS_CHANGED(P_OLD, P_NEW) THEN '바뀜' ELSE '그대로' END);
+  END;
+BEGIN
+  SHOW('D100', 'D200');
+  SHOW('D100', 'D100');
+  SHOW(NULL, 'D200');
+  SHOW('D100', NULL);
+  SHOW(NULL, NULL);
+END;
+/
+@out f99f0187
+D100 → D200: 바뀜
+D100 → D100: 그대로
+NULL → D200: 바뀜
+D100 → NULL: 바뀜
+NULL → NULL: 그대로
+
+### NOT IN 목록에 NULL 이 있으면 0건이 되는 문제 | 서브쿼리 결과에 NULL 이 하나라도 있으면 NOT IN 은 아무것도 안 나옵니다. NOT EXISTS 로 쓰면 안전합니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  -- 사용자가 없는 부서. 부서가 없는 사용자(DEPT_CD = NULL)가 있음
+  SELECT COUNT(*) INTO V_CNT FROM EX_DEPT WHERE DEPT_CD NOT IN (SELECT DEPT_CD FROM EX_USER);
+  DBMS_OUTPUT.PUT_LINE('NOT IN: ' || V_CNT || '건');
+
+  SELECT COUNT(*)
+    INTO V_CNT
+    FROM EX_DEPT d
+   WHERE NOT EXISTS (SELECT 1 FROM EX_USER u WHERE u.DEPT_CD = d.DEPT_CD);
+  DBMS_OUTPUT.PUT_LINE('NOT EXISTS: ' || V_CNT || '건');
+END;
+/
+@out ddfa57a7
+NOT IN: 0건
+NOT EXISTS: 2건
+
+### 조건이 될 때까지 반복하기 | LOOP 는 스스로 끝나지 않습니다. EXIT WHEN 조건을 꼭 넣고, 조건에 쓰는 값이 반복마다 바뀌는지 확인합니다
+DECLARE
+  V_BALANCE NUMBER      := 100;
+  V_DAY     PLS_INTEGER := 0;
+BEGIN
+  LOOP
+    V_DAY     := V_DAY + 1;
+    V_BALANCE := V_BALANCE - 30;
+    DBMS_OUTPUT.PUT_LINE(V_DAY || '일째 재고 ' || V_BALANCE);
+    EXIT WHEN V_BALANCE < 30;
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('하루 사용량 30보다 적어 발주가 필요합니다');
+END;
+/
+@out c3b9752
+1일째 재고 70
+2일째 재고 40
+3일째 재고 10
+하루 사용량 30보다 적어 발주가 필요합니다
+
+### 조건이 맞는 동안 반복하기 | WHILE 은 시작 전에 조건을 봅니다. 처음부터 조건이 안 맞으면 한 번도 돌지 않습니다
+DECLARE
+  C_BOX    CONSTANT NUMBER := 20;
+  V_REMAIN NUMBER          := 47;
+  V_BOX_NO PLS_INTEGER     := 0;
+BEGIN
+  WHILE V_REMAIN > 0 LOOP
+    V_BOX_NO := V_BOX_NO + 1;
+    DBMS_OUTPUT.PUT_LINE(V_BOX_NO || '번 박스: ' || LEAST(V_REMAIN, C_BOX) || '개');
+    V_REMAIN := V_REMAIN - C_BOX;
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('박스 ' || V_BOX_NO || '개');
+END;
+/
+@out 4695230d
+1번 박스: 20개
+2번 박스: 20개
+3번 박스: 7개
+박스 3개
+
+### 정해진 횟수만큼 반복하기 | FOR 의 i 는 선언하지 않아도 되고 1씩 늘어납니다. 안에서 i 에 값을 넣을 수 없고, 루프 밖에서는 보이지 않습니다
+DECLARE
+  V_SUM NUMBER := 0;
+BEGIN
+  FOR i IN 1 .. 5 LOOP
+    V_SUM := V_SUM + i;
+    DBMS_OUTPUT.PUT_LINE(i || '까지 합계 ' || V_SUM);
+  END LOOP;
+END;
+/
+@out 9626edd4
+1까지 합계 1
+2까지 합계 3
+3까지 합계 6
+4까지 합계 10
+5까지 합계 15
+
+### 거꾸로 세며 반복하기 | REVERSE 를 써도 범위는 작은 수부터 적습니다. 5 .. 1 로 적으면 한 번도 돌지 않습니다
+BEGIN
+  FOR i IN REVERSE 1 .. 3 LOOP
+    DBMS_OUTPUT.PUT_LINE('D-' || i);
+  END LOOP;
+
+  FOR i IN REVERSE 3 .. 1 LOOP
+    DBMS_OUTPUT.PUT_LINE('이 줄은 나오지 않습니다');
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('끝');
+END;
+/
+@out 75f197a4
+D-3
+D-2
+D-1
+끝
+
+### 10씩 건너뛰며 반복하기 | 횟수로 돌고 안에서 실제 값을 계산합니다. 화면 순번을 10 단위로 매길 때 씁니다
+DECLARE
+  C_STEP CONSTANT PLS_INTEGER := 10;
+BEGIN
+  FOR i IN 1 .. 4 LOOP
+    DBMS_OUTPUT.PUT_LINE(i || '번째 줄 순번 ' || i * C_STEP);
+  END LOOP;
+END;
+/
+@out cee954e5
+1번째 줄 순번 10
+2번째 줄 순번 20
+3번째 줄 순번 30
+4번째 줄 순번 40
+
+### 반복 끝 값이 NULL 이라 나는 에러 | FOR 범위에 NULL 이 들어가면 ORA-06502 가 납니다. 횟수가 변수로 오면 NVL 로 0을 줍니다. 0이면 돌지 않고 넘어갑니다
+DECLARE
+  V_COUNT PLS_INTEGER;
+BEGIN
+  FOR i IN 1 .. NVL(V_COUNT, 0) LOOP
+    DBMS_OUTPUT.PUT_LINE(i);
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('반복할 것이 없습니다');
+END;
+/
+@wrong
+DECLARE
+  V_COUNT PLS_INTEGER;
+BEGIN
+  FOR i IN 1 .. V_COUNT LOOP
+    DBMS_OUTPUT.PUT_LINE(i);
+  END LOOP;
+END;
+/
+@out 9fa889f1
+[에러가 나는 코드]
+ORA-06502: PL/SQL: 값 또는 변환 오류 
+ORA-06512:  4행
+[고친 코드]
+반복할 것이 없습니다
+
+### 조건에 맞지 않는 건은 건너뛰기 | CONTINUE WHEN 은 아래를 하지 않고 다음 반복으로 갑니다. IF 를 여러 겹 쌓지 않아도 됩니다
+DECLARE
+  V_CNT NUMBER := 0;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , UNIT_PRICE
+         , USE_YN
+      FROM EX_ITEM
+     ORDER BY ITEM_CD
+  ) LOOP
+    CONTINUE WHEN r.USE_YN = 'N';
+
+    IF r.UNIT_PRICE IS NULL THEN
+      DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' 건너뜀: 단가 없음');
+      CONTINUE;
+    END IF;
+
+    V_CNT := V_CNT + 1;
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('처리 ' || V_CNT || '건');
+END;
+/
+@out 1f6576f0
+C310 건너뜀: 단가 없음
+처리 4건
+
+### 안쪽 루프에서 바깥 루프까지 끝내기 | 루프에 <<이름>> 을 붙이면 EXIT 이름 으로 바깥까지 한 번에 빠져나오고, CONTINUE 이름 으로 바깥의 다음 반복으로 갑니다
+DECLARE
+  C_TARGET CONSTANT PLS_INTEGER := 12;
+BEGIN
+  <<ROW_LOOP>>
+  FOR i IN 1 .. 9 LOOP
+    FOR j IN 1 .. 9 LOOP
+      CONTINUE ROW_LOOP WHEN i * j > C_TARGET;
+      IF i * j = C_TARGET THEN
+        DBMS_OUTPUT.PUT_LINE('처음 찾은 곳: ' || i || ' x ' || j);
+        EXIT ROW_LOOP;
+      END IF;
+    END LOOP;
+  END LOOP ROW_LOOP;
+END;
+/
+@out 802eced4
+처음 찾은 곳: 2 x 6
+
+### 루프 두 개를 겹쳐 조합 만들기 | 창고 위치 · 좌석처럼 여러 값의 조합을 만들 때 씁니다. 돌아가는 횟수는 바깥 횟수 곱하기 안쪽 횟수입니다
+DECLARE
+  C_ZONES CONSTANT VARCHAR2(10) := 'AB';
+BEGIN
+  FOR z IN 1 .. LENGTH(C_ZONES) LOOP
+    FOR i IN 1 .. 3 LOOP
+      DBMS_OUTPUT.PUT_LINE('위치 ' || SUBSTR(C_ZONES, z, 1) || '-' || LPAD(i, 2, '0'));
+    END LOOP;
+  END LOOP;
+END;
+/
+@out 1805e5a7
+위치 A-01
+위치 A-02
+위치 A-03
+위치 B-01
+위치 B-02
+위치 B-03
+
+### 시작일부터 종료일까지 하루씩 반복하기 | 날짜 차이에 1을 더해야 종료일이 들어갑니다. 여기서는 0부터 세어 시작일에 더합니다. 입고가 없던 날도 0으로 나옵니다
+DECLARE
+  V_FROM DATE := DATE '2026-01-30';
+  V_TO   DATE := DATE '2026-02-03';
+  V_DATE DATE;
+  V_QTY  NUMBER;
+BEGIN
+  FOR i IN 0 .. V_TO - V_FROM LOOP
+    V_DATE := V_FROM + i;
+
+    SELECT NVL(SUM(QTY), 0)
+      INTO V_QTY
+      FROM EX_STOCK_TXN
+     WHERE TXN_TYPE = 'IN'
+       AND TXN_DT >= V_DATE
+       AND TXN_DT < V_DATE + 1;
+
+    DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_DATE, 'YYYY-MM-DD') || ' 입고 ' || V_QTY);
+  END LOOP;
+END;
+/
+@out 79809
+2026-01-30 입고 0
+2026-01-31 입고 0
+2026-02-01 입고 0
+2026-02-02 입고 600
+2026-02-03 입고 0
+
+### 시작 월부터 종료 월까지 한 달씩 반복하기 | 년월 문자를 그 달 1일로 바꿔 ADD_MONTHS 로 넘깁니다. 숫자로 1을 더하면 202512 다음이 202513 이 됩니다
+DECLARE
+  V_FROM_YM VARCHAR2(6) := '202512';
+  V_TO_YM   VARCHAR2(6) := '202602';
+  V_MONTH   DATE        := TO_DATE(V_FROM_YM, 'YYYYMM');
+  V_CNT     NUMBER;
+BEGIN
+  WHILE V_MONTH <= TO_DATE(V_TO_YM, 'YYYYMM') LOOP
+    SELECT COUNT(*)
+      INTO V_CNT
+      FROM EX_ORDER
+     WHERE ORDER_DT >= V_MONTH
+       AND ORDER_DT < ADD_MONTHS(V_MONTH, 1);
+
+    DBMS_OUTPUT.PUT_LINE(TO_CHAR(V_MONTH, 'YYYY-MM') || ' 주문 ' || V_CNT || '건');
+    V_MONTH := ADD_MONTHS(V_MONTH, 1);
+  END LOOP;
+END;
+/
+@out 1dd08d89
+2025-12 주문 0건
+2026-01 주문 3건
+2026-02 주문 2건
+
+### 주말을 빼고 며칠 뒤 날짜 구하기 | 하루씩 넘기면서 토 · 일요일은 세지 않습니다. 공휴일 테이블이 있으면 건너뛰는 조건에 EXISTS 로 확인한 결과를 더합니다
+CREATE OR REPLACE FUNCTION FN_ADD_WORKDAY(
+    P_DATE IN DATE
+  , P_DAYS IN PLS_INTEGER
+) RETURN DATE IS
+  C_SATURDAY CONSTANT PLS_INTEGER := 6;
+  V_DATE  DATE        := TRUNC(P_DATE);
+  V_COUNT PLS_INTEGER := 0;
+BEGIN
+  WHILE V_COUNT < P_DAYS LOOP
+    V_DATE := V_DATE + 1;
+    -- 월요일 = 1, 일요일 = 7
+    CONTINUE WHEN V_DATE - TRUNC(V_DATE, 'IW') + 1 >= C_SATURDAY;
+    V_COUNT := V_COUNT + 1;
+  END LOOP;
+  RETURN V_DATE;
+END;
+/
+@call
+SELECT
+       TO_CHAR(FN_ADD_WORKDAY(DATE '2026-01-05', 3), 'YYYY-MM-DD') AS FROM_MONDAY
+     , TO_CHAR(FN_ADD_WORKDAY(DATE '2026-01-09', 3), 'YYYY-MM-DD') AS FROM_FRIDAY
+     , TO_CHAR(FN_ADD_WORKDAY(DATE '2026-01-10', 0), 'YYYY-MM-DD') AS ZERO_DAY
+  FROM DUAL;
+@out 8728fd6d
+FUNCTION FN_ADD_WORKDAY 컴파일 완료
+FROM_MONDAY  FROM_FRIDAY  ZERO_DAY
+2026-01-08   2026-01-14   2026-01-10
+(1건)
+
+### 쉼표로 이은 문자열을 하나씩 나누기 | 화면에서 고른 코드가 A100,B200 처럼 올 때 씁니다. 구분 문자를 찾아 자르므로 중간에 빈 값이 있어도 순서가 밀리지 않습니다
+DECLARE
+  V_LIST  VARCHAR2(4000) := 'A100, B200,,C300';
+  V_START PLS_INTEGER := 1;
+  V_END   PLS_INTEGER;
+  V_NO    PLS_INTEGER := 0;
+  V_VALUE VARCHAR2(100);
+BEGIN
+  WHILE V_START <= LENGTH(V_LIST) + 1 LOOP
+    V_END := INSTR(V_LIST || ',', ',', V_START);
+    V_VALUE := TRIM(SUBSTR(V_LIST, V_START, V_END - V_START));
+    V_START := V_END + 1;
+    V_NO    := V_NO + 1;
+    DBMS_OUTPUT.PUT_LINE(V_NO || ': ' || NVL(V_VALUE, '(빈 값)'));
+  END LOOP;
+END;
+/
+@out f31d58c
+1: A100
+2: B200
+3: (빈 값)
+4: C300
+
+### 쉼표로 이은 코드로 여러 건 조회하기 | IN (변수) 는 쉼표 문자열 전체를 값 하나로 봅니다. 행으로 나눈 서브쿼리를 IN 에 넣습니다
+DECLARE
+  V_CODES VARCHAR2(4000) := 'A100,C300,X000';
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_CD
+         , ITEM_NM
+      FROM EX_ITEM
+     WHERE ITEM_CD IN (SELECT TRIM(REGEXP_SUBSTR(V_CODES, '[^,]+', 1, LEVEL))
+                         FROM DUAL
+                      CONNECT BY REGEXP_SUBSTR(V_CODES, '[^,]+', 1, LEVEL) IS NOT NULL)
+     ORDER BY ITEM_CD
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || r.ITEM_NM);
+  END LOOP;
+END;
+/
+@out a431dc45
+A100 완제품 A
+C300 원자재 C
+
+### 이름=값 으로 이은 옵션 문자열 읽기 | 배치 파라미터를 한 칼럼에 담아 둘 때 씁니다. = 이 없는 조각은 건너뛰고 알립니다
+DECLARE
+  V_OPTIONS VARCHAR2(1000) := 'YM=202601;ITEM=A100;DEBUG;MEMO=a=b';
+  V_PART    VARCHAR2(200);
+  V_EQ      PLS_INTEGER;
+BEGIN
+  FOR i IN 1 .. REGEXP_COUNT(V_OPTIONS, '[^;]+') LOOP
+    V_PART := REGEXP_SUBSTR(V_OPTIONS, '[^;]+', 1, i);
+    V_EQ   := INSTR(V_PART, '=');
+    IF V_EQ = 0 THEN
+      DBMS_OUTPUT.PUT_LINE('값이 없는 옵션: ' || V_PART);
+      CONTINUE;
+    END IF;
+    DBMS_OUTPUT.PUT_LINE(SUBSTR(V_PART, 1, V_EQ - 1) || ' → ' || SUBSTR(V_PART, V_EQ + 1));
+  END LOOP;
+END;
+/
+@out 6f05579c
+YM → 202601
+ITEM → A100
+값이 없는 옵션: DEBUG
+MEMO → a=b
+
+### 문자열을 한 글자씩 확인하기 | 허용하지 않는 글자가 몇 번째에 있는지 알려 줄 때 씁니다
+DECLARE
+  V_ITEM_CD VARCHAR2(20) := 'A1-0가';
+  V_CHAR    VARCHAR2(4);
+BEGIN
+  FOR i IN 1 .. NVL(LENGTH(V_ITEM_CD), 0) LOOP
+    V_CHAR := SUBSTR(V_ITEM_CD, i, 1);
+    IF NOT REGEXP_LIKE(V_CHAR, '[A-Z0-9]') THEN
+      DBMS_OUTPUT.PUT_LINE(i || '번째 글자 「' || V_CHAR || '」 는 쓸 수 없습니다');
+    END IF;
+  END LOOP;
+END;
+/
+@out 7d1905b5
+3번째 글자 「-」 는 쓸 수 없습니다
+5번째 글자 「가」 는 쓸 수 없습니다
+
+### 금액을 나누고 남은 차이를 마지막 건에 더하기 | 나눈 금액을 반올림 · 버림하면 합계가 원래 금액과 달라집니다. 앞에서 나눈 합을 빼서 마지막 건을 정합니다
+DECLARE
+  V_TOTAL NUMBER := 100000;
+  V_MONTH PLS_INTEGER := 3;
+  V_AMT   NUMBER;
+  V_SUM   NUMBER := 0;
+BEGIN
+  FOR i IN 1 .. V_MONTH LOOP
+    V_AMT := CASE WHEN i < V_MONTH THEN TRUNC(V_TOTAL / V_MONTH) ELSE V_TOTAL - V_SUM END;
+    V_SUM := V_SUM + V_AMT;
+    DBMS_OUTPUT.PUT_LINE(i || '회차 ' || V_AMT || '원');
+  END LOOP;
+  DBMS_OUTPUT.PUT_LINE('합계 ' || V_SUM || '원');
+END;
+/
+@out 450dd78b
+1회차 33333원
+2회차 33333원
+3회차 33334원
+합계 100000원
+
+### 입력값을 모두 확인하고 메시지를 한 번에 알려 주기 | 첫 에러에서 멈추지 않고 줄을 이어 모읍니다. 결과가 NULL 이면 통과입니다
+CREATE OR REPLACE FUNCTION FN_ITEM_CHECK(
+    P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE
+  , P_ITEM_NM IN EX_ITEM.ITEM_NM%TYPE
+  , P_PRICE   IN EX_ITEM.UNIT_PRICE%TYPE
+) RETURN VARCHAR2 IS
+  V_MESSAGE VARCHAR2(4000);
+
+  PROCEDURE ADD_MESSAGE(P_TEXT IN VARCHAR2) IS
+  BEGIN
+    V_MESSAGE := V_MESSAGE || CASE WHEN V_MESSAGE IS NOT NULL THEN CHR(10) END || P_TEXT;
+  END;
+BEGIN
+  IF P_ITEM_CD IS NULL THEN
+    ADD_MESSAGE('품목 코드는 필수입니다.');
+  ELSIF NOT REGEXP_LIKE(P_ITEM_CD, '^[A-Z][0-9]{3}$') THEN
+    ADD_MESSAGE('품목 코드는 영문 대문자 1자와 숫자 3자입니다.');
+  END IF;
+
+  IF TRIM(P_ITEM_NM) IS NULL THEN
+    ADD_MESSAGE('품목명은 필수입니다.');
+  END IF;
+
+  -- 단가는 비워 둘 수 있음
+  IF P_PRICE < 0 THEN
+    ADD_MESSAGE('단가는 0 이상이어야 합니다.');
+  END IF;
+
+  RETURN V_MESSAGE;
+END;
+/
+@call
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('정상: ' || NVL(FN_ITEM_CHECK('A500', '새 품목', NULL), '통과'));
+  DBMS_OUTPUT.PUT_LINE('여러 개 틀림:');
+  DBMS_OUTPUT.PUT_LINE(FN_ITEM_CHECK('a5', ' ', -1));
+END;
+/
+@out 217497a7
+FUNCTION FN_ITEM_CHECK 컴파일 완료
+정상: 통과
+여러 개 틀림:
+품목 코드는 영문 대문자 1자와 숫자 3자입니다.
+품목명은 필수입니다.
+단가는 0 이상이어야 합니다.
+
+### 처리할 수 없으면 앞에서 바로 끝내기 | RETURN 으로 먼저 끝내면 본 처리가 IF 안으로 깊어지지 않습니다. 이미 처리된 건과 없는 건의 메시지를 나눕니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_APPROVE(
+    P_ORDER_ID IN  EX_ORDER.ORDER_ID%TYPE
+  , O_MESSAGE  OUT VARCHAR2
+) IS
+  V_STATUS EX_ORDER.STATUS%TYPE;
+BEGIN
+  IF P_ORDER_ID IS NULL THEN
+    O_MESSAGE := '주문을 고르세요.';
+    RETURN;
+  END IF;
+
+  SELECT MAX(STATUS) INTO V_STATUS FROM EX_ORDER WHERE ORDER_ID = P_ORDER_ID;
+  IF V_STATUS IS NULL THEN
+    O_MESSAGE := '없는 주문입니다.';
+    RETURN;
+  END IF;
+
+  UPDATE EX_ORDER
+     SET STATUS = 'APPROVE'
+   WHERE ORDER_ID = P_ORDER_ID
+     AND STATUS = 'READY';
+
+  O_MESSAGE := CASE SQL%ROWCOUNT WHEN 1 THEN '승인되었습니다.' ELSE '승인할 수 없는 상태입니다: ' || V_STATUS END;
+END;
+/
+@call
+DECLARE
+  V_MESSAGE VARCHAR2(200);
+BEGIN
+  PR_ORDER_APPROVE(1, V_MESSAGE);
+  DBMS_OUTPUT.PUT_LINE('1번: ' || V_MESSAGE);
+  PR_ORDER_APPROVE(3, V_MESSAGE);
+  DBMS_OUTPUT.PUT_LINE('3번: ' || V_MESSAGE);
+  PR_ORDER_APPROVE(999, V_MESSAGE);
+  DBMS_OUTPUT.PUT_LINE('999번: ' || V_MESSAGE);
+  PR_ORDER_APPROVE(NULL, V_MESSAGE);
+  DBMS_OUTPUT.PUT_LINE('NULL: ' || V_MESSAGE);
+END;
+/
+@out a122cf9b
+PROCEDURE PR_ORDER_APPROVE 컴파일 완료
+1번: 승인되었습니다.
+3번: 승인할 수 없는 상태입니다: DONE
+999번: 없는 주문입니다.
+NULL: 주문을 고르세요.
+
+### 실패하면 정해진 횟수만큼 다시 하기 | 성공하면 EXIT 로 끝내고, 마지막 시도까지 실패하면 RAISE 로 에러를 그대로 올립니다. 잠깐 뒤 풀리는 에러에만 씁니다
+DECLARE
+  C_MAX_TRY CONSTANT PLS_INTEGER := 3;
+  E_BUSY    EXCEPTION;
+
+  PROCEDURE CALL_JOB(P_TRY IN PLS_INTEGER) IS
+  BEGIN
+    IF P_TRY < 3 THEN
+      RAISE E_BUSY;
+    END IF;
+  END;
+BEGIN
+  FOR i IN 1 .. C_MAX_TRY LOOP
+    BEGIN
+      CALL_JOB(i);
+      DBMS_OUTPUT.PUT_LINE(i || '번째 성공');
+      EXIT;
+    EXCEPTION
+      WHEN E_BUSY THEN
+        DBMS_OUTPUT.PUT_LINE(i || '번째 실패');
+        IF i = C_MAX_TRY THEN
+          RAISE;
+        END IF;
+    END;
+  END LOOP;
+END;
+/
+@out 8c16d37a
+1번째 실패
+2번째 실패
+3번째 성공
+
+### 앞 행과 비교해 그룹이 바뀔 때 소계 찍기 | 정렬 칼럼이 그룹과 같아야 합니다. 마지막 그룹은 루프가 끝난 뒤 따로 찍습니다
+DECLARE
+  V_PREV  EX_ITEM.ITEM_TYPE%TYPE;
+  V_SUM   NUMBER := 0;
+
+  PROCEDURE PRINT_SUM IS
+  BEGIN
+    IF V_PREV IS NOT NULL THEN
+      DBMS_OUTPUT.PUT_LINE('  ' || V_PREV || ' 소계 ' || V_SUM);
+    END IF;
+  END;
+BEGIN
+  FOR r IN (
+    SELECT
+           ITEM_TYPE
+         , ITEM_CD
+         , STOCK_QTY
+      FROM EX_ITEM
+     WHERE ITEM_TYPE IS NOT NULL
+     ORDER BY ITEM_TYPE
+            , ITEM_CD
+  ) LOOP
+    IF V_PREV IS NULL OR V_PREV != r.ITEM_TYPE THEN
+      PRINT_SUM;
+      V_PREV := r.ITEM_TYPE;
+      V_SUM  := 0;
+    END IF;
+    V_SUM := V_SUM + r.STOCK_QTY;
+    DBMS_OUTPUT.PUT_LINE(r.ITEM_CD || ' ' || r.STOCK_QTY);
+  END LOOP;
+  PRINT_SUM;
+END;
+/
+@out 869afade
+A100 30
+Z999 5
+  FERT 소계 35
+B200 80
+B210 20
+  HALB 소계 100
+C300 500
+C310 0
+  ROH 소계 500
+
+## SELECT INTO · DML
+### 조회한 값을 변수에 담기 | SELECT INTO 는 결과가 꼭 한 건이어야 합니다. 칼럼과 INTO 의 변수는 개수와 순서를 맞춥니다
+DECLARE
+  V_USER_NM EX_USER.USER_NM%TYPE;
+  V_EMAIL   EX_USER.EMAIL%TYPE;
+BEGIN
+  SELECT
+         USER_NM
+       , EMAIL
+    INTO V_USER_NM
+       , V_EMAIL
+    FROM EX_USER
+   WHERE USER_ID = 'user01';
+
+  DBMS_OUTPUT.PUT_LINE(V_USER_NM || ' ' || V_EMAIL);
+END;
+/
+@out aac6e43c
+홍길동 user01@example.com
+
+### 조회 결과가 0건이면 기본값 쓰기 | SELECT INTO 를 안쪽 블록으로 감싸고 NO_DATA_FOUND 만 잡으면, 못 찾아도 다음 줄로 계속 갑니다
+DECLARE
+  V_CODE_NM EX_CODE.CODE_NM%TYPE;
+BEGIN
+  BEGIN
+    SELECT CODE_NM
+      INTO V_CODE_NM
+      FROM EX_CODE
+     WHERE GROUP_CD = 'ORDER_STATUS'
+       AND CODE = 'RETURN';
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      V_CODE_NM := '(없는 코드)';
+  END;
+
+  DBMS_OUTPUT.PUT_LINE('상태: ' || V_CODE_NM);
+  DBMS_OUTPUT.PUT_LINE('다음 처리로 계속');
+END;
+/
+@out 97eaaf85
+상태: (없는 코드)
+다음 처리로 계속
+
+### 여러 건이 나올 수 있는 조회 처리하기 | 두 건 이상이면 TOO_MANY_ROWS 가 납니다. 아무거나 한 건을 고르지 말고, 한 건이어야 하는 값이면 데이터가 잘못됐다고 알립니다
+CREATE OR REPLACE FUNCTION FN_USER_ID_OF(P_DEPT_CD IN EX_USER.DEPT_CD%TYPE) RETURN VARCHAR2 IS
+  V_USER_ID EX_USER.USER_ID%TYPE;
+BEGIN
+  SELECT USER_ID INTO V_USER_ID FROM EX_USER WHERE DEPT_CD = P_DEPT_CD;
+  RETURN V_USER_ID;
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    RETURN NULL;
+  WHEN TOO_MANY_ROWS THEN
+    RAISE_APPLICATION_ERROR(-20001, '부서에 사용자가 두 명 이상입니다: ' || P_DEPT_CD);
+END;
+/
+@call
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('한 명: ' || FN_USER_ID_OF('D100'));
+  DBMS_OUTPUT.PUT_LINE('없음: ' || NVL(FN_USER_ID_OF('D900'), 'NULL'));
+  DBMS_OUTPUT.PUT_LINE(FN_USER_ID_OF('D110'));
+EXCEPTION
+  WHEN OTHERS THEN
+    -- 불러 보는 블록이라 에러 글만 보입니다
+    DBMS_OUTPUT.PUT_LINE(SQLERRM);
+END;
+/
+@out 9c7cfe47
+FUNCTION FN_USER_ID_OF 컴파일 완료
+한 명: user01
+없음: NULL
+ORA-20001: 부서에 사용자가 두 명 이상입니다: D110
+
+### 여러 건 중 가장 최근 한 건만 가져오기 | 정렬한 뒤 FETCH FIRST 1 ROW ONLY 로 자릅니다. 날짜가 같은 건이 있을 수 있으니 키 칼럼까지 정렬해야 항상 같은 건이 나옵니다
+DECLARE
+  V_ORDER_NO EX_ORDER.ORDER_NO%TYPE;
+  V_ORDER_DT EX_ORDER.ORDER_DT%TYPE;
+BEGIN
+  SELECT
+         ORDER_NO
+       , ORDER_DT
+    INTO V_ORDER_NO
+       , V_ORDER_DT
+    FROM EX_ORDER
+   WHERE USER_ID = 'user01'
+   ORDER BY ORDER_DT DESC
+          , ORDER_ID DESC
+   FETCH FIRST 1 ROW ONLY;
+
+  DBMS_OUTPUT.PUT_LINE('최근 주문: ' || V_ORDER_NO || ' ' || TO_CHAR(V_ORDER_DT, 'YYYY-MM-DD'));
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    DBMS_OUTPUT.PUT_LINE('주문이 없습니다');
+END;
+/
+@out b8238743
+최근 주문: PO-202601-0002 2026-01-12
+
+### 집계로 받아 0건 에러 없애기 | GROUP BY 가 없는 MAX · SUM · COUNT 는 대상이 없어도 한 건을 돌려줍니다. MAX · SUM 은 NULL, COUNT 는 0입니다
+DECLARE
+  V_CNT  NUMBER;
+  V_AMT  NUMBER;
+  V_LAST DATE;
+BEGIN
+  SELECT
+         COUNT(*)
+       , NVL(SUM(TOTAL_AMT), 0)
+       , MAX(ORDER_DT)
+    INTO V_CNT
+       , V_AMT
+       , V_LAST
+    FROM EX_ORDER
+   WHERE USER_ID = 'nobody';
+
+  DBMS_OUTPUT.PUT_LINE('건수 ' || V_CNT || ', 금액 ' || V_AMT || ', 마지막 주문일 ' || NVL(TO_CHAR(V_LAST, 'YYYY-MM-DD'), '없음'));
+END;
+/
+@out 29cb9efc
+건수 0, 금액 0, 마지막 주문일 없음
+
+### 데이터가 있는지만 확인하기 | ROWNUM = 1 을 붙이면 한 건을 찾는 즉시 멈춰 큰 테이블에서도 빠릅니다. 결과는 0 또는 1입니다
+DECLARE
+  V_EXISTS NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO V_EXISTS FROM EX_ORDER_ITEM WHERE ITEM_CD = 'A100' AND ROWNUM = 1;
+  DBMS_OUTPUT.PUT_LINE('A100: ' || CASE V_EXISTS WHEN 1 THEN '주문에 쓰여 지울 수 없음' ELSE '지울 수 있음' END);
+
+  SELECT COUNT(*) INTO V_EXISTS FROM EX_ORDER_ITEM WHERE ITEM_CD = 'Z999' AND ROWNUM = 1;
+  DBMS_OUTPUT.PUT_LINE('Z999: ' || CASE V_EXISTS WHEN 1 THEN '주문에 쓰여 지울 수 없음' ELSE '지울 수 있음' END);
+END;
+/
+@out 832146d3
+A100: 주문에 쓰여 지울 수 없음
+Z999: 지울 수 있음
+
+### 조인한 결과를 레코드 하나로 받기 | 받을 칼럼이 많으면 변수를 늘어놓지 말고 RECORD 로 받습니다. SELECT 칼럼 순서가 RECORD 항목 순서와 같아야 합니다
+DECLARE
+  TYPE T_ORDER IS RECORD (
+      ORDER_NO  EX_ORDER.ORDER_NO%TYPE
+    , USER_NM   EX_USER.USER_NM%TYPE
+    , DEPT_NM   EX_DEPT.DEPT_NM%TYPE
+    , TOTAL_AMT EX_ORDER.TOTAL_AMT%TYPE
+  );
+  V_ORDER T_ORDER;
+BEGIN
+  SELECT
+         o.ORDER_NO
+       , u.USER_NM
+       , d.DEPT_NM
+       , o.TOTAL_AMT
+    INTO V_ORDER
+    FROM EX_ORDER o
+       , EX_USER u
+       , EX_DEPT d
+   WHERE o.USER_ID = u.USER_ID(+)
+     AND u.DEPT_CD = d.DEPT_CD(+)
+     AND o.ORDER_ID = 1;
+
+  DBMS_OUTPUT.PUT_LINE(V_ORDER.ORDER_NO || ' ' || V_ORDER.USER_NM || ' ' || V_ORDER.DEPT_NM || ' ' || V_ORDER.TOTAL_AMT);
+END;
+/
+@out 997eeda1
+PO-202601-0001 홍길동 개발팀 42000
+
+### 시각이 섞인 날짜를 하루 단위로 조회하기 | = 날짜 는 0시 정각만 찾습니다. 시작일 이상, 종료일 다음 날 미만으로 조회하면 시각이 있어도 빠지지 않고 인덱스도 탑니다
+DECLARE
+  V_FROM DATE := DATE '2026-01-05';
+  V_TO   DATE := DATE '2026-01-05';
+  V_CNT  NUMBER;
+BEGIN
+  UPDATE EX_ORDER
+     SET ORDER_DT = TO_DATE('2026-01-05 15:20:00', 'YYYY-MM-DD HH24:MI:SS')
+   WHERE ORDER_ID = 1;
+
+  SELECT COUNT(*) INTO V_CNT FROM EX_ORDER WHERE ORDER_DT BETWEEN V_FROM AND V_TO;
+  DBMS_OUTPUT.PUT_LINE('BETWEEN: ' || V_CNT || '건');
+
+  SELECT COUNT(*) INTO V_CNT FROM EX_ORDER WHERE ORDER_DT >= V_FROM AND ORDER_DT < V_TO + 1;
+  DBMS_OUTPUT.PUT_LINE('다음 날 미만: ' || V_CNT || '건');
+END;
+/
+@out 2e40699b
+BETWEEN: 0건
+다음 날 미만: 1건
+
+### 검색 조건이 비어 있으면 전체 조회하기 | 파라미터가 NULL 이면 그 조건을 건너뜁니다. 칼럼 = NVL(파라미터, 칼럼) 으로 쓰면 칼럼이 NULL 인 행이 빠집니다
+CREATE OR REPLACE FUNCTION FN_USER_CNT(
+    P_DEPT_CD IN EX_USER.DEPT_CD%TYPE DEFAULT NULL
+  , P_STATUS  IN EX_USER.STATUS%TYPE  DEFAULT NULL
+) RETURN NUMBER IS
+  V_CNT NUMBER;
+BEGIN
+  SELECT COUNT(*)
+    INTO V_CNT
+    FROM EX_USER
+   WHERE (P_DEPT_CD IS NULL OR DEPT_CD = P_DEPT_CD)
+     AND (P_STATUS IS NULL OR STATUS = P_STATUS);
+  RETURN V_CNT;
+END;
+/
+@call
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('조건 없음: ' || FN_USER_CNT);
+  DBMS_OUTPUT.PUT_LINE('구매팀: ' || FN_USER_CNT('D200'));
+  DBMS_OUTPUT.PUT_LINE('구매팀 중 사용중: ' || FN_USER_CNT('D200', 'ACTIVE'));
+  DBMS_OUTPUT.PUT_LINE('사용중 전체: ' || FN_USER_CNT(P_STATUS => 'ACTIVE'));
+END;
+/
+@out 39390873
+FUNCTION FN_USER_CNT 컴파일 완료
+조건 없음: 6
+구매팀: 2
+구매팀 중 사용중: 1
+사용중 전체: 4
+
+### 한 건 등록하기 | 칼럼 이름을 꼭 적습니다. 칼럼을 안 적은 INSERT 는 테이블에 칼럼이 늘어나면 에러가 납니다. 커밋 전에는 다른 접속에서 보이지 않습니다
+BEGIN
+  INSERT INTO EX_ITEM (
+      ITEM_CD
+    , ITEM_NM
+    , ITEM_TYPE
+    , UNIT_PRICE
+    , UPD_ID
+    , UPD_DT
+  ) VALUES (
+      'D400'
+    , '새 품목 D'
+    , 'ROH'
+    , 2300
+    , 'user01'
+    , DATE '2026-02-01'
+  );
+  DBMS_OUTPUT.PUT_LINE('등록 ' || SQL%ROWCOUNT || '건');
+END;
+/
+@call
+SELECT
+       ITEM_CD
+     , ITEM_NM
+     , UNIT_PRICE
+     , STOCK_QTY
+     , USE_YN
+  FROM EX_ITEM
+ WHERE ITEM_CD = 'D400';
+@out fcc1f359
+등록 1건
+ITEM_CD  ITEM_NM    UNIT_PRICE  STOCK_QTY  USE_YN
+D400     새 품목 D  2300        0          Y
+(1건)
+
+### 기존 행을 복사해 일부만 바꿔 등록하기 | %ROWTYPE 변수로 읽어 키만 바꾼 뒤 VALUES 에 변수를 그대로 넣습니다. VALUES 뒤에 괄호를 쓰지 않습니다
+DECLARE
+  V_ITEM EX_ITEM%ROWTYPE;
+BEGIN
+  SELECT * INTO V_ITEM FROM EX_ITEM WHERE ITEM_CD = 'A100';
+
+  V_ITEM.ITEM_CD   := 'A101';
+  V_ITEM.ITEM_NM   := V_ITEM.ITEM_NM || ' 복사';
+  V_ITEM.STOCK_QTY := 0;
+
+  INSERT INTO EX_ITEM VALUES V_ITEM;
+END;
+/
+@call
+SELECT
+       ITEM_CD
+     , ITEM_NM
+     , UNIT_PRICE
+     , STOCK_QTY
+     , SAFE_QTY
+  FROM EX_ITEM
+ WHERE ITEM_CD IN ('A100', 'A101')
+ ORDER BY ITEM_CD;
+@out f46c4917
+ITEM_CD  ITEM_NM        UNIT_PRICE  STOCK_QTY  SAFE_QTY
+A100     완제품 A       15000       30         10
+A101     완제품 A 복사  15000       0          10
+(2건)
+
+### 조회 결과를 그대로 여러 건 등록하기 | INSERT … SELECT 는 한 건씩 도는 루프보다 훨씬 빠릅니다. 이미 있는 건은 NOT EXISTS 로 빼서 다시 돌려도 중복되지 않게 합니다
+CREATE OR REPLACE PROCEDURE PR_CLOSE_INIT(P_CLOSE_YM IN EX_MONTH_CLOSE.CLOSE_YM%TYPE) IS
+BEGIN
+  INSERT INTO EX_MONTH_CLOSE (
+      CLOSE_YM
+    , ITEM_CD
+    , BASE_QTY
+  )
+  SELECT
+         P_CLOSE_YM
+       , i.ITEM_CD
+       , i.STOCK_QTY
+    FROM EX_ITEM i
+   WHERE i.USE_YN = 'Y'
+     AND NOT EXISTS (SELECT 1
+                       FROM EX_MONTH_CLOSE m
+                      WHERE m.CLOSE_YM = P_CLOSE_YM
+                        AND m.ITEM_CD = i.ITEM_CD);
+  DBMS_OUTPUT.PUT_LINE('등록 ' || SQL%ROWCOUNT || '건');
+END;
+/
+@call
+BEGIN
+  PR_CLOSE_INIT('202601');
+  PR_CLOSE_INIT('202601');   -- 다시 돌린 경우
+END;
+/
+@out 427d13b1
+PROCEDURE PR_CLOSE_INIT 컴파일 완료
+등록 5건
+등록 0건
+
+### 주문과 상세를 새 번호로 복사하기 | 헤더를 먼저 등록해 새 ID 를 받고, 상세는 그 ID 로 한 번에 복사합니다. 상태와 메모는 복사하지 않습니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_COPY(
+    P_ORDER_ID IN  EX_ORDER.ORDER_ID%TYPE
+  , P_ORDER_NO IN  EX_ORDER.ORDER_NO%TYPE
+  , P_ORDER_DT IN  EX_ORDER.ORDER_DT%TYPE
+  , O_ORDER_ID OUT EX_ORDER.ORDER_ID%TYPE
+) IS
+  V_NEW_ID EX_ORDER.ORDER_ID%TYPE := EX_ORDER_SEQ.NEXTVAL;
+BEGIN
+  INSERT INTO EX_ORDER (
+      ORDER_ID
+    , ORDER_NO
+    , USER_ID
+    , ORDER_DT
+    , TOTAL_AMT
+  )
+  SELECT
+         V_NEW_ID
+       , P_ORDER_NO
+       , USER_ID
+       , P_ORDER_DT
+       , TOTAL_AMT
+    FROM EX_ORDER
+   WHERE ORDER_ID = P_ORDER_ID;
+
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '복사할 주문이 없습니다: ' || P_ORDER_ID);
+  END IF;
+
+  INSERT INTO EX_ORDER_ITEM (
+      ORDER_ID
+    , LINE_NO
+    , ITEM_CD
+    , QTY
+    , UNIT_PRICE
+    , AMT
+  )
+  SELECT
+         V_NEW_ID
+       , LINE_NO
+       , ITEM_CD
+       , QTY
+       , UNIT_PRICE
+       , AMT
+    FROM EX_ORDER_ITEM
+   WHERE ORDER_ID = P_ORDER_ID;
+
+  O_ORDER_ID := V_NEW_ID;
+END;
+/
+@call
+DECLARE
+  V_ORDER_ID EX_ORDER.ORDER_ID%TYPE;
+  V_CNT      NUMBER;
+BEGIN
+  PR_ORDER_COPY(1, 'PO-202603-0001', DATE '2026-03-02', V_ORDER_ID);
+  SELECT COUNT(*) INTO V_CNT FROM EX_ORDER_ITEM WHERE ORDER_ID = V_ORDER_ID;
+  DBMS_OUTPUT.PUT_LINE('새 주문 ID ' || V_ORDER_ID || ', 상세 ' || V_CNT || '건');
+
+  PR_ORDER_COPY(999, 'PO-202603-0002', DATE '2026-03-02', V_ORDER_ID);
+EXCEPTION
+  WHEN OTHERS THEN
+    -- 불러 보는 블록이라 에러 글만 보입니다
+    DBMS_OUTPUT.PUT_LINE(SQLERRM);
+END;
+/
+@out cf8c24c8
+PROCEDURE PR_ORDER_COPY 컴파일 완료
+새 주문 ID 1001, 상세 2건
+ORA-20001: 복사할 주문이 없습니다: 999
+
+### 값을 수정하고 바뀐 건수 확인하기 | UPDATE 는 대상이 없어도 에러가 나지 않습니다. SQL%ROWCOUNT 가 0이면 없는 건입니다
+DECLARE
+  PROCEDURE CHANGE_PRICE(P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE, P_PRICE IN EX_ITEM.UNIT_PRICE%TYPE) IS
+  BEGIN
+    UPDATE EX_ITEM
+       SET UNIT_PRICE = P_PRICE
+         , UPD_ID     = 'user01'
+         , UPD_DT     = SYSDATE
+     WHERE ITEM_CD = P_ITEM_CD;
+
+    IF SQL%ROWCOUNT = 0 THEN
+      DBMS_OUTPUT.PUT_LINE(P_ITEM_CD || ': 없는 품목입니다');
+    ELSE
+      DBMS_OUTPUT.PUT_LINE(P_ITEM_CD || ': ' || SQL%ROWCOUNT || '건 수정');
+    END IF;
+  END;
+BEGIN
+  CHANGE_PRICE('C310', 1500);
+  CHANGE_PRICE('X000', 1500);
+END;
+/
+@out a5f9095e
+C310: 1건 수정
+X000: 없는 품목입니다
+
+### 넘어온 값만 수정하고 나머지는 그대로 두기 | NVL(파라미터, 칼럼) 은 NULL 로 온 항목을 원래 값으로 둡니다. 이 방식으로는 값을 비울 수 없으니, 비워야 하는 칼럼은 여부 파라미터를 따로 받습니다
+CREATE OR REPLACE PROCEDURE PR_USER_UPDATE(
+    P_USER_ID     IN EX_USER.USER_ID%TYPE
+  , P_USER_NM     IN EX_USER.USER_NM%TYPE DEFAULT NULL
+  , P_SALARY      IN EX_USER.SALARY%TYPE  DEFAULT NULL
+  , P_EMAIL       IN EX_USER.EMAIL%TYPE   DEFAULT NULL
+  , P_EMAIL_CLEAR IN VARCHAR2             DEFAULT 'N'
+) IS
+BEGIN
+  UPDATE EX_USER
+     SET USER_NM = NVL(P_USER_NM, USER_NM)
+       , SALARY  = NVL(P_SALARY, SALARY)
+       , EMAIL   = CASE WHEN P_EMAIL_CLEAR = 'Y' THEN NULL ELSE NVL(P_EMAIL, EMAIL) END
+   WHERE USER_ID = P_USER_ID;
+
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '없는 사용자입니다: ' || P_USER_ID);
+  END IF;
+END;
+/
+@call
+BEGIN
+  PR_USER_UPDATE('user01', P_SALARY => 5500000);
+  PR_USER_UPDATE('user02', P_EMAIL_CLEAR => 'Y');
+END;
+/
+SELECT
+       USER_ID
+     , USER_NM
+     , SALARY
+     , EMAIL
+  FROM EX_USER
+ WHERE USER_ID IN ('user01', 'user02')
+ ORDER BY USER_ID;
+@out b79b6ec3
+PROCEDURE PR_USER_UPDATE 컴파일 완료
+USER_ID  USER_NM  SALARY   EMAIL
+user01   홍길동   5500000  user01@example.com
+user02   김철수   4100000  (null)
+(2건)
+
+### 다른 테이블 값으로 한 번에 수정하기 | 상세 합계로 주문 금액을 다시 맞춥니다. WHERE EXISTS 를 빼면 상세가 없는 주문까지 0으로 바뀝니다
+BEGIN
+  UPDATE EX_ORDER_ITEM SET AMT = 31000 WHERE ORDER_ID = 1 AND LINE_NO = 1;
+
+  UPDATE EX_ORDER o
+     SET o.TOTAL_AMT = (SELECT NVL(SUM(d.AMT), 0) FROM EX_ORDER_ITEM d WHERE d.ORDER_ID = o.ORDER_ID)
+   WHERE EXISTS (SELECT 1 FROM EX_ORDER_ITEM d WHERE d.ORDER_ID = o.ORDER_ID);
+  DBMS_OUTPUT.PUT_LINE('금액을 맞춘 주문 ' || SQL%ROWCOUNT || '건');
+END;
+/
+@call
+SELECT
+       ORDER_ID
+     , TOTAL_AMT
+  FROM EX_ORDER
+ ORDER BY ORDER_ID;
+@out 8208018a
+금액을 맞춘 주문 4건
+ORDER_ID  TOTAL_AMT
+1         43000
+2         24000
+3         90000
+4         12005
+5         0
+(5건)
+
+### 레코드 변수로 한 행 전체 수정하기 | SET ROW = 변수 는 키까지 모든 칼럼을 덮어씁니다. 먼저 %ROWTYPE 으로 읽은 행에서 필요한 칼럼만 바꿔 씁니다
+DECLARE
+  V_CODE EX_CODE%ROWTYPE;
+BEGIN
+  SELECT *
+    INTO V_CODE
+    FROM EX_CODE
+   WHERE GROUP_CD = 'ORDER_STATUS'
+     AND CODE = 'HOLD'
+     FOR UPDATE;
+
+  V_CODE.CODE_NM := '잠시 보류';
+  V_CODE.USE_YN  := 'Y';
+
+  UPDATE EX_CODE
+     SET ROW = V_CODE
+   WHERE GROUP_CD = V_CODE.GROUP_CD
+     AND CODE = V_CODE.CODE;
+END;
+/
+@call
+SELECT
+       CODE
+     , CODE_NM
+     , SORT_NO
+     , USE_YN
+  FROM EX_CODE
+ WHERE GROUP_CD = 'ORDER_STATUS'
+   AND CODE = 'HOLD';
+@out f6991d03
+CODE  CODE_NM    SORT_NO  USE_YN
+HOLD  잠시 보류  5        Y
+(1건)
+
+### 상세를 먼저 지우고 헤더 지우기 | FK 가 있으면 상세부터 지웁니다. 헤더 상태를 먼저 잠그고 확인해야 지울 수 없는 주문의 상세만 지워지는 일이 없습니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_DELETE(P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE) IS
+  V_STATUS EX_ORDER.STATUS%TYPE;
+BEGIN
+  SELECT STATUS INTO V_STATUS FROM EX_ORDER WHERE ORDER_ID = P_ORDER_ID FOR UPDATE;
+
+  IF V_STATUS != 'READY' THEN
+    RAISE_APPLICATION_ERROR(-20002, '작성중인 주문만 지울 수 있습니다. 지금 상태: ' || V_STATUS);
+  END IF;
+
+  DELETE FROM EX_ORDER_ITEM WHERE ORDER_ID = P_ORDER_ID;
+  DBMS_OUTPUT.PUT_LINE('상세 ' || SQL%ROWCOUNT || '건 삭제');
+  DELETE FROM EX_ORDER WHERE ORDER_ID = P_ORDER_ID;
+  DBMS_OUTPUT.PUT_LINE('주문 ' || SQL%ROWCOUNT || '건 삭제');
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    RAISE_APPLICATION_ERROR(-20001, '없는 주문입니다: ' || P_ORDER_ID);
+END;
+/
+@call
+DECLARE
+  PROCEDURE TRY_DELETE(P_ORDER_ID IN NUMBER) IS
+  BEGIN
+    PR_ORDER_DELETE(P_ORDER_ID);
+  EXCEPTION
+    WHEN OTHERS THEN
+      -- 불러 보는 블록이라 에러 글만 보입니다
+      DBMS_OUTPUT.PUT_LINE(SQLERRM);
+  END;
+BEGIN
+  TRY_DELETE(1);
+  TRY_DELETE(3);
+  TRY_DELETE(999);
+END;
+/
+@out 4ab69c45
+PROCEDURE PR_ORDER_DELETE 컴파일 완료
+상세 2건 삭제
+주문 1건 삭제
+ORA-20002: 작성중인 주문만 지울 수 있습니다. 지금 상태: DONE
+ORA-20001: 없는 주문입니다: 999
+
+### 처리한 건이 있는지 SQL%FOUND 로 확인하기 | SQL%FOUND 는 바뀐 건이 하나라도 있으면 참, SQL%NOTFOUND 는 그 반대입니다. 바로 앞 DML 의 결과만 봅니다
+BEGIN
+  DELETE FROM EX_IF_ITEM WHERE STATUS = 'ERROR';
+  IF SQL%FOUND THEN
+    DBMS_OUTPUT.PUT_LINE('에러 건을 지웠습니다');
+  END IF;
+
+  DELETE FROM EX_IF_ITEM WHERE STATUS = 'DONE';
+  IF SQL%NOTFOUND THEN
+    DBMS_OUTPUT.PUT_LINE('지울 완료 건이 없습니다');
+  END IF;
+END;
+/
+@out 8f78d6b9
+에러 건을 지웠습니다
+지울 완료 건이 없습니다
+
+### 처리 건수가 뒤 문장 때문에 바뀌는 문제 | SQL%ROWCOUNT 는 가장 최근 SQL 의 건수입니다. 로그를 남기거나 커밋하기 전에 변수로 옮겨 둡니다
+DECLARE
+  V_CNT NUMBER;
+  V_LOG NUMBER;
+BEGIN
+  UPDATE EX_ITEM SET UPD_ID = 'user01' WHERE USE_YN = 'Y';
+  V_CNT := SQL%ROWCOUNT;
+
+  SELECT COUNT(*) INTO V_LOG FROM EX_BATCH_LOG;
+
+  DBMS_OUTPUT.PUT_LINE('바로 옮긴 건수: ' || V_CNT);
+  DBMS_OUTPUT.PUT_LINE('SELECT 뒤의 SQL%ROWCOUNT: ' || SQL%ROWCOUNT);
+END;
+/
+@out e8d939c7
+바로 옮긴 건수: 5
+SELECT 뒤의 SQL%ROWCOUNT: 1
+
+### 등록하면서 만들어진 키 바로 받기 | RETURNING INTO 를 쓰면 시퀀스로 만든 ID 와 기본값이 들어간 칼럼을 다시 조회하지 않아도 됩니다
+DECLARE
+  V_ORDER_ID EX_ORDER.ORDER_ID%TYPE;
+  V_STATUS   EX_ORDER.STATUS%TYPE;
+BEGIN
+  INSERT INTO EX_ORDER (
+      ORDER_ID
+    , ORDER_NO
+    , USER_ID
+    , ORDER_DT
+  ) VALUES (
+      EX_ORDER_SEQ.NEXTVAL
+    , 'PO-202603-0001'
+    , 'user01'
+    , DATE '2026-03-02'
+  )
+  RETURNING ORDER_ID, STATUS INTO V_ORDER_ID, V_STATUS;
+
+  INSERT INTO EX_ORDER_ITEM (
+      ORDER_ID
+    , LINE_NO
+    , ITEM_CD
+    , QTY
+  ) VALUES (
+      V_ORDER_ID
+    , 1
+    , 'A100'
+    , 3
+  );
+  DBMS_OUTPUT.PUT_LINE('주문 ID ' || V_ORDER_ID || ', 상태 ' || V_STATUS);
+END;
+/
+@out 466a2e46
+주문 ID 1001, 상태 READY
+
+### 수정 · 삭제한 값을 바로 받기 | UPDATE 는 바뀐 뒤의 값, DELETE 는 지워진 값을 돌려줍니다. 대상이 0건이면 변수에 앞에서 받은 값이 그대로 남으므로 SQL%ROWCOUNT 를 꼭 확인합니다. 여러 건이면 에러가 납니다
+DECLARE
+  V_STOCK   EX_ITEM.STOCK_QTY%TYPE;
+  V_ITEM_NM EX_ITEM.ITEM_NM%TYPE;
+BEGIN
+  UPDATE EX_ITEM
+     SET STOCK_QTY = STOCK_QTY + 10
+   WHERE ITEM_CD = 'A100'
+  RETURNING STOCK_QTY INTO V_STOCK;
+  DBMS_OUTPUT.PUT_LINE('입고 뒤 재고: ' || V_STOCK);
+
+  DELETE FROM EX_ITEM
+   WHERE ITEM_CD = 'Z999'
+  RETURNING ITEM_NM INTO V_ITEM_NM;
+  DBMS_OUTPUT.PUT_LINE('지운 품목: ' || V_ITEM_NM);
+
+  DELETE FROM EX_ITEM
+   WHERE ITEM_CD = 'X000'
+  RETURNING ITEM_NM INTO V_ITEM_NM;
+  IF SQL%ROWCOUNT = 0 THEN
+    DBMS_OUTPUT.PUT_LINE('지운 건이 없습니다. 변수에 남은 앞 값: ' || V_ITEM_NM);
+  END IF;
+END;
+/
+@out cf7dd885
+입고 뒤 재고: 40
+지운 품목: 단종 품목
+지운 건이 없습니다. 변수에 남은 앞 값: 단종 품목
+
+### 있으면 수정하고 없으면 등록하기 | MERGE 한 문장으로 처리합니다. ON 에 쓴 칼럼은 UPDATE SET 에 넣을 수 없습니다
+CREATE OR REPLACE PROCEDURE PR_CODE_SAVE(
+    P_GROUP_CD IN EX_CODE.GROUP_CD%TYPE
+  , P_CODE     IN EX_CODE.CODE%TYPE
+  , P_CODE_NM  IN EX_CODE.CODE_NM%TYPE
+  , P_SORT_NO  IN EX_CODE.SORT_NO%TYPE DEFAULT 0
+) IS
+BEGIN
+  MERGE INTO EX_CODE c
+  USING (SELECT
+                P_GROUP_CD AS GROUP_CD
+              , P_CODE AS CODE
+           FROM DUAL) s
+     ON (c.GROUP_CD = s.GROUP_CD AND c.CODE = s.CODE)
+   WHEN MATCHED THEN
+     UPDATE SET c.CODE_NM = P_CODE_NM
+              , c.SORT_NO = P_SORT_NO
+   WHEN NOT MATCHED THEN
+     INSERT (c.GROUP_CD, c.CODE, c.CODE_NM, c.SORT_NO)
+     VALUES (s.GROUP_CD, s.CODE, P_CODE_NM, P_SORT_NO);
+END;
+/
+@call
+BEGIN
+  PR_CODE_SAVE('ITEM_TYPE', 'ROH', '원재료', 3);
+  PR_CODE_SAVE('ITEM_TYPE', 'HAWA', '상품', 4);
+END;
+/
+SELECT
+       CODE
+     , CODE_NM
+     , SORT_NO
+  FROM EX_CODE
+ WHERE GROUP_CD = 'ITEM_TYPE'
+ ORDER BY SORT_NO;
+@out 961c8fa1
+PROCEDURE PR_CODE_SAVE 컴파일 완료
+CODE  CODE_NM  SORT_NO
+FERT  완제품   1
+HALB  반제품   2
+ROH   원재료   3
+HAWA  상품     4
+(4건)
+
+### 받은 데이터를 품목 테이블에 한 번에 반영하기 | USING 에서 코드 · 이름이 없거나 단가가 숫자가 아닌 건을 먼저 빼고, 단가가 비어 온 건은 기존 단가를 둡니다. USING 쪽에 같은 키가 두 건이면 ORA-30926 이 나므로 가장 나중 건만 남깁니다
+BEGIN
+  MERGE INTO EX_ITEM i
+  USING (SELECT
+                ITEM_CD
+              , ITEM_NM
+              , TO_NUMBER(PRICE_TEXT DEFAULT NULL ON CONVERSION ERROR) AS UNIT_PRICE
+           FROM (SELECT
+                        f.ITEM_CD
+                      , f.ITEM_NM
+                      , f.PRICE_TEXT
+                      , ROW_NUMBER() OVER (PARTITION BY f.ITEM_CD ORDER BY f.IF_ID DESC) AS RN
+                   FROM EX_IF_ITEM f
+                  WHERE f.STATUS = 'READY'
+                    AND f.ITEM_CD IS NOT NULL
+                    AND f.ITEM_NM IS NOT NULL
+                    AND VALIDATE_CONVERSION(f.PRICE_TEXT AS NUMBER) = 1)
+          WHERE RN = 1) s
+     ON (i.ITEM_CD = s.ITEM_CD)
+   WHEN MATCHED THEN
+     UPDATE SET i.ITEM_NM    = s.ITEM_NM
+              , i.UNIT_PRICE = NVL(s.UNIT_PRICE, i.UNIT_PRICE)
+   WHEN NOT MATCHED THEN
+     INSERT (i.ITEM_CD, i.ITEM_NM, i.UNIT_PRICE)
+     VALUES (s.ITEM_CD, s.ITEM_NM, s.UNIT_PRICE);
+  DBMS_OUTPUT.PUT_LINE('반영 ' || SQL%ROWCOUNT || '건');
+END;
+/
+@call
+SELECT
+       ITEM_CD
+     , ITEM_NM
+     , UNIT_PRICE
+  FROM EX_ITEM
+ WHERE ITEM_CD IN ('A100', 'B200', 'D400')
+ ORDER BY ITEM_CD;
+@out 87e26f35
+반영 2건
+ITEM_CD  ITEM_NM             UNIT_PRICE
+A100     완제품 A (새 이름)  15500
+B200     반제품 B            6000
+D400     새 품목 D           2300
+(3건)
+
+### 먼저 수정해 보고 0건이면 등록하기 | 수정했는지 등록했는지 알아야 할 때 씁니다. 두 접속이 동시에 등록하면 한쪽은 중복 에러가 나므로 그때는 다시 수정합니다
+CREATE OR REPLACE PROCEDURE PR_DEPT_SAVE(
+    P_DEPT_CD IN  EX_DEPT.DEPT_CD%TYPE
+  , P_DEPT_NM IN  EX_DEPT.DEPT_NM%TYPE
+  , O_ACTION  OUT VARCHAR2
+) IS
+  FUNCTION UPDATE_DEPT RETURN BOOLEAN IS
+  BEGIN
+    UPDATE EX_DEPT SET DEPT_NM = P_DEPT_NM WHERE DEPT_CD = P_DEPT_CD;
+    RETURN SQL%FOUND;
+  END;
+BEGIN
+  O_ACTION := 'UPDATE';
+  IF UPDATE_DEPT THEN
+    RETURN;
+  END IF;
+
+  INSERT INTO EX_DEPT (DEPT_CD, DEPT_NM) VALUES (P_DEPT_CD, P_DEPT_NM);
+  O_ACTION := 'INSERT';
+EXCEPTION
+  WHEN DUP_VAL_ON_INDEX THEN
+    IF NOT UPDATE_DEPT THEN
+      RAISE;
+    END IF;
+END;
+/
+@call
+DECLARE
+  V_ACTION VARCHAR2(10);
+BEGIN
+  PR_DEPT_SAVE('D200', '구매 1팀', V_ACTION);
+  DBMS_OUTPUT.PUT_LINE('D200: ' || V_ACTION);
+  PR_DEPT_SAVE('D300', '품질팀', V_ACTION);
+  DBMS_OUTPUT.PUT_LINE('D300: ' || V_ACTION);
+END;
+/
+@out c21f959a
+PROCEDURE PR_DEPT_SAVE 컴파일 완료
+D200: UPDATE
+D300: INSERT
+
+### 이미 있으면 등록하지 않고 넘어가기 | 중복은 정상으로 볼 때만 DUP_VAL_ON_INDEX 를 잡습니다. 키가 아닌 다른 UNIQUE 칼럼이 겹쳐도 같은 예외이므로, 키로 다시 확인하고 아니면 그대로 올립니다
+CREATE OR REPLACE PROCEDURE PR_USER_ADD(
+    P_USER_ID IN EX_USER.USER_ID%TYPE
+  , P_USER_NM IN EX_USER.USER_NM%TYPE
+  , P_EMAIL   IN EX_USER.EMAIL%TYPE
+) IS
+  V_CNT NUMBER;
+BEGIN
+  INSERT INTO EX_USER (USER_ID, USER_NM, EMAIL) VALUES (P_USER_ID, P_USER_NM, P_EMAIL);
+  DBMS_OUTPUT.PUT_LINE(P_USER_ID || ': 등록');
+EXCEPTION
+  WHEN DUP_VAL_ON_INDEX THEN
+    SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE USER_ID = P_USER_ID;
+    IF V_CNT = 0 THEN
+      RAISE_APPLICATION_ERROR(-20001, '이미 쓰는 메일입니다: ' || P_EMAIL);
+    END IF;
+    DBMS_OUTPUT.PUT_LINE(P_USER_ID || ': 이미 있어 넘어감');
+END;
+/
+@call
+BEGIN
+  PR_USER_ADD('user07', '새 사용자', 'user07@example.com');
+  PR_USER_ADD('user01', '홍길동', 'user01@example.com');
+  PR_USER_ADD('user08', '다른 사용자', 'user01@example.com');
+EXCEPTION
+  WHEN OTHERS THEN
+    -- 불러 보는 블록이라 에러 글만 보입니다
+    DBMS_OUTPUT.PUT_LINE(SQLERRM);
+END;
+/
+@out 8ca322ef
+PROCEDURE PR_USER_ADD 컴파일 완료
+user07: 등록
+user01: 이미 있어 넘어감
+ORA-20001: 이미 쓰는 메일입니다: user01@example.com
+
+### 재고가 모자라면 빼지 않기 | 조회하고 나서 빼면 그 사이 다른 접속이 재고를 가져갈 수 있습니다. 재고 조건을 UPDATE 의 WHERE 에 넣으면 확인과 차감이 한 번에 됩니다
+CREATE OR REPLACE PROCEDURE PR_STOCK_OUT(
+    P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE
+  , P_QTY     IN EX_ITEM.STOCK_QTY%TYPE
+) IS
+  V_STOCK EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  IF P_QTY IS NULL OR P_QTY <= 0 THEN
+    RAISE_APPLICATION_ERROR(-20001, '출고 수량은 1 이상이어야 합니다.');
+  END IF;
+
+  UPDATE EX_ITEM
+     SET STOCK_QTY = STOCK_QTY - P_QTY
+   WHERE ITEM_CD = P_ITEM_CD
+     AND STOCK_QTY >= P_QTY
+  RETURNING STOCK_QTY INTO V_STOCK;
+
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20002, '없는 품목이거나 재고가 모자랍니다: ' || P_ITEM_CD);
+  END IF;
+  DBMS_OUTPUT.PUT_LINE(P_ITEM_CD || ' 남은 재고 ' || V_STOCK);
+END;
+/
+@call
+DECLARE
+  PROCEDURE TRY_OUT(P_ITEM_CD IN VARCHAR2, P_QTY IN NUMBER) IS
+  BEGIN
+    PR_STOCK_OUT(P_ITEM_CD, P_QTY);
+  EXCEPTION
+    WHEN OTHERS THEN
+      -- 불러 보는 블록이라 에러 글만 보입니다
+      DBMS_OUTPUT.PUT_LINE(SQLERRM);
+  END;
+BEGIN
+  TRY_OUT('A100', 25);
+  TRY_OUT('A100', 25);
+  TRY_OUT('A100', 0);
+END;
+/
+@out 90de1cb0
+PROCEDURE PR_STOCK_OUT 컴파일 완료
+A100 남은 재고 5
+ORA-20002: 없는 품목이거나 재고가 모자랍니다: A100
+ORA-20001: 출고 수량은 1 이상이어야 합니다.
+
+### 읽은 행을 잠그고 계산해서 수정하기 | FOR UPDATE 로 읽으면 커밋 · 롤백할 때까지 다른 접속이 그 행을 못 바꿉니다. 읽은 값으로 계산해 다시 저장할 때 씁니다
+DECLARE
+  V_ITEM EX_ITEM%ROWTYPE;
+  V_ADD  NUMBER;
+BEGIN
+  SELECT * INTO V_ITEM FROM EX_ITEM WHERE ITEM_CD = 'B210' FOR UPDATE;
+
+  -- 안전 재고의 두 배까지 채움
+  V_ADD := GREATEST(NVL(V_ITEM.SAFE_QTY, 0) * 2 - V_ITEM.STOCK_QTY, 0);
+
+  UPDATE EX_ITEM
+     SET STOCK_QTY = V_ITEM.STOCK_QTY + V_ADD
+   WHERE ITEM_CD = V_ITEM.ITEM_CD;
+  DBMS_OUTPUT.PUT_LINE('채운 수량 ' || V_ADD || ', 재고 ' || (V_ITEM.STOCK_QTY + V_ADD));
+END;
+/
+@out 8017442b
+채운 수량 80, 재고 100
+
+### 다른 사람이 수정 중이면 기다리지 않고 알리기 | NOWAIT 는 행이 잠겨 있으면 바로 ORA-00054 를 냅니다. 화면에서 부르는 프로시저가 멈춘 듯 보이지 않게 합니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_LOCK(P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE) IS
+  E_LOCKED EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_LOCKED, -54);
+  V_STATUS EX_ORDER.STATUS%TYPE;
+BEGIN
+  SELECT STATUS INTO V_STATUS FROM EX_ORDER WHERE ORDER_ID = P_ORDER_ID FOR UPDATE NOWAIT;
+  DBMS_OUTPUT.PUT_LINE('수정할 수 있습니다. 상태: ' || V_STATUS);
+EXCEPTION
+  WHEN E_LOCKED THEN
+    DBMS_OUTPUT.PUT_LINE('다른 사용자가 수정 중입니다. 잠시 뒤 다시 하세요.');
+  WHEN NO_DATA_FOUND THEN
+    DBMS_OUTPUT.PUT_LINE('없는 주문입니다.');
+END;
+/
+@call
+DECLARE
+  -- 다른 접속처럼 따로 도는 트랜잭션
+  PROCEDURE OTHER_SESSION(P_ORDER_ID IN NUMBER) IS
+    PRAGMA AUTONOMOUS_TRANSACTION;
+  BEGIN
+    PR_ORDER_LOCK(P_ORDER_ID);
+    ROLLBACK;
+  END;
+BEGIN
+  UPDATE EX_ORDER SET REMARK = '수정 중' WHERE ORDER_ID = 1;
+  OTHER_SESSION(1);
+  OTHER_SESSION(2);
+  OTHER_SESSION(999);
+END;
+/
+@out a5804254
+PROCEDURE PR_ORDER_LOCK 컴파일 완료
+다른 사용자가 수정 중입니다. 잠시 뒤 다시 하세요.
+수정할 수 있습니다. 상태: APPROVE
+없는 주문입니다.
+
+### 정해진 초까지만 기다렸다가 포기하기 | WAIT 3 은 3초 안에 잠금이 풀리면 이어서 처리하고, 안 풀리면 에러를 냅니다. 에러 번호가 19c 는 ORA-30006, 23ai 는 ORA-00054 라 둘 다 잡습니다. 잠깐 겹치는 일이 잦은 배치에 맞습니다
+CREATE OR REPLACE PROCEDURE PR_ITEM_LOCK_WAIT(P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE) IS
+  E_WAIT_TIMEOUT EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_WAIT_TIMEOUT, -30006);
+  E_LOCKED       EXCEPTION;
+  PRAGMA EXCEPTION_INIT(E_LOCKED, -54);
+  V_STOCK EX_ITEM.STOCK_QTY%TYPE;
+BEGIN
+  SELECT STOCK_QTY INTO V_STOCK FROM EX_ITEM WHERE ITEM_CD = P_ITEM_CD FOR UPDATE WAIT 3;
+  DBMS_OUTPUT.PUT_LINE('잠금 성공, 재고 ' || V_STOCK);
+EXCEPTION
+  WHEN E_WAIT_TIMEOUT OR E_LOCKED THEN
+    RAISE_APPLICATION_ERROR(-20003, '3초를 기다렸지만 품목이 계속 수정 중입니다: ' || P_ITEM_CD);
+END;
+/
+@call
+BEGIN
+  -- 다른 접속에서 A100 을 수정하고 커밋하지 않은 채 부르면 3초 뒤 ORA-20003
+  PR_ITEM_LOCK_WAIT('A100');
+END;
+/
+@out f12fb45f
+PROCEDURE PR_ITEM_LOCK_WAIT 컴파일 완료
+잠금 성공, 재고 30
+
+### 다른 접속이 잡은 행은 건너뛰고 처리하기 | SKIP LOCKED 는 잠긴 행을 기다리지 않고 뺍니다. 같은 배치를 여러 개 동시에 돌려 대기 건을 나눠 처리할 때 씁니다
+CREATE OR REPLACE PROCEDURE PR_IF_ITEM_TAKE IS
+BEGIN
+  FOR r IN (
+    SELECT
+           IF_ID
+         , ITEM_NM
+      FROM EX_IF_ITEM
+     WHERE STATUS = 'READY'
+     ORDER BY IF_ID
+       FOR UPDATE SKIP LOCKED
+  ) LOOP
+    UPDATE EX_IF_ITEM SET STATUS = 'RUN' WHERE IF_ID = r.IF_ID;
+    DBMS_OUTPUT.PUT_LINE('처리: ' || r.IF_ID || ' ' || r.ITEM_NM);
+  END LOOP;
+END;
+/
+@call
+DECLARE
+  -- 다른 접속처럼 따로 도는 트랜잭션
+  PROCEDURE OTHER_SESSION IS
+    PRAGMA AUTONOMOUS_TRANSACTION;
+  BEGIN
+    PR_IF_ITEM_TAKE;
+    ROLLBACK;
+  END;
+BEGIN
+  UPDATE EX_IF_ITEM SET STATUS = 'RUN' WHERE IF_ID IN (1, 2);
+  DBMS_OUTPUT.PUT_LINE('1번과 2번은 이 접속이 잡고 있음');
+  OTHER_SESSION;
+END;
+/
+@out db0f24ff
+PROCEDURE PR_IF_ITEM_TAKE 컴파일 완료
+1번과 2번은 이 접속이 잡고 있음
+처리: 3 반제품 B
+처리: 4 코드 없는 품목
+
+### 화면을 열어 둔 사이 바뀐 데이터 덮어쓰지 않기 | 조회할 때 받은 수정일시를 저장할 때 같이 보내 비교합니다. 0건이면 그 사이 다른 사람이 고쳤거나 지운 것입니다
+CREATE OR REPLACE PROCEDURE PR_ITEM_SAVE(
+    P_ITEM_CD IN EX_ITEM.ITEM_CD%TYPE
+  , P_ITEM_NM IN EX_ITEM.ITEM_NM%TYPE
+  , P_UPD_DT  IN EX_ITEM.UPD_DT%TYPE
+  , P_USER_ID IN EX_ITEM.UPD_ID%TYPE
+) IS
+BEGIN
+  -- 한 번도 수정되지 않은 품목은 UPD_DT 가 NULL
+  UPDATE EX_ITEM
+     SET ITEM_NM = P_ITEM_NM
+       , UPD_ID  = P_USER_ID
+       , UPD_DT  = SYSDATE
+   WHERE ITEM_CD = P_ITEM_CD
+     AND (UPD_DT = P_UPD_DT OR (UPD_DT IS NULL AND P_UPD_DT IS NULL));
+
+  IF SQL%ROWCOUNT = 0 THEN
+    RAISE_APPLICATION_ERROR(-20004, '다른 사용자가 먼저 수정했습니다. 다시 조회하세요.');
+  END IF;
+  DBMS_OUTPUT.PUT_LINE(P_USER_ID || ' 저장 성공');
+END;
+/
+@call
+DECLARE
+  V_READ_DT EX_ITEM.UPD_DT%TYPE;
+BEGIN
+  -- 두 사용자가 같은 때 조회
+  SELECT UPD_DT INTO V_READ_DT FROM EX_ITEM WHERE ITEM_CD = 'A100';
+
+  PR_ITEM_SAVE('A100', '완제품 A 1차', V_READ_DT, 'user01');
+  PR_ITEM_SAVE('A100', '완제품 A 2차', V_READ_DT, 'user02');
+EXCEPTION
+  WHEN OTHERS THEN
+    -- 불러 보는 블록이라 에러 글만 보입니다
+    DBMS_OUTPUT.PUT_LINE('user02 저장 실패: ' || SQLERRM);
+END;
+/
+@out 381fe750
+PROCEDURE PR_ITEM_SAVE 컴파일 완료
+user01 저장 성공
+user02 저장 실패: ORA-20004: 다른 사용자가 먼저 수정했습니다. 다시 조회하세요.
+
+### 일부만 되돌리기 | SAVEPOINT 를 찍고 ROLLBACK TO 를 하면 그 뒤에 한 것만 취소됩니다. 앞에서 한 등록은 남고, 커밋은 부르는 쪽이 합니다
+DECLARE
+  V_CNT NUMBER;
+BEGIN
+  INSERT INTO EX_DEPT (DEPT_CD, DEPT_NM) VALUES ('D300', '품질팀');
+
+  SAVEPOINT SP_USER;
+  BEGIN
+    UPDATE EX_USER SET DEPT_CD = 'D300' WHERE USER_ID = 'user01';
+    UPDATE EX_USER SET DEPT_CD = 'D777' WHERE USER_ID = 'user02';
+  EXCEPTION
+    WHEN OTHERS THEN
+      -- 사용자 이동은 실패해도 부서 등록은 남긴다
+      ROLLBACK TO SP_USER;
+      DBMS_OUTPUT.PUT_LINE('사용자 이동 취소: ' || SQLCODE);
+  END;
+
+  SELECT COUNT(*) INTO V_CNT FROM EX_DEPT WHERE DEPT_CD = 'D300';
+  DBMS_OUTPUT.PUT_LINE('등록된 품질팀: ' || V_CNT || '건');
+  SELECT COUNT(*) INTO V_CNT FROM EX_USER WHERE DEPT_CD = 'D300';
+  DBMS_OUTPUT.PUT_LINE('품질팀으로 옮긴 사용자: ' || V_CNT || '명');
+END;
+/
+@out a83d0a16
+사용자 이동 취소: -2291
+등록된 품질팀: 1건
+품질팀으로 옮긴 사용자: 0명
+
+### 시퀀스로 번호 받기 | NEXTVAL 은 새 번호, CURRVAL 은 이 접속이 방금 받은 번호입니다. 롤백해도 번호는 돌아오지 않아 중간에 빈 번호가 생깁니다
+DECLARE
+  V_ID1 NUMBER;
+  V_ID2 NUMBER;
+BEGIN
+  V_ID1 := EX_TXN_SEQ.NEXTVAL;
+  DBMS_OUTPUT.PUT_LINE('첫 번호 ' || V_ID1 || ', CURRVAL ' || EX_TXN_SEQ.CURRVAL);
+
+  ROLLBACK;
+  V_ID2 := EX_TXN_SEQ.NEXTVAL;
+  DBMS_OUTPUT.PUT_LINE('롤백한 뒤 번호 ' || V_ID2);
+END;
+/
+@out a116cde8
+첫 번호 1001, CURRVAL 1001
+롤백한 뒤 번호 1002
+
+### 월마다 0001 부터 시작하는 주문 번호 만들기 | 채번 테이블의 그 달 행을 UPDATE 해 잠그므로 동시에 받아도 겹치지 않습니다. MAX + 1 은 동시에 부르면 같은 번호가 나옵니다
+CREATE TABLE EX_TMP_NUMBERING (
+    PREFIX  VARCHAR2(10) NOT NULL
+  , YM      VARCHAR2(6)  NOT NULL
+  , LAST_NO NUMBER(4)    NOT NULL
+  , CONSTRAINT EX_TMP_NUMBERING_PK PRIMARY KEY (PREFIX, YM)
+);
+CREATE OR REPLACE FUNCTION FN_NEXT_ORDER_NO(P_DATE IN DATE) RETURN VARCHAR2 IS
+  C_PREFIX CONSTANT EX_TMP_NUMBERING.PREFIX%TYPE := 'PO';
+  V_YM EX_TMP_NUMBERING.YM%TYPE := TO_CHAR(P_DATE, 'YYYYMM');
+  V_NO EX_TMP_NUMBERING.LAST_NO%TYPE;
+
+  PROCEDURE NEXT_NO IS
+  BEGIN
+    UPDATE EX_TMP_NUMBERING
+       SET LAST_NO = LAST_NO + 1
+     WHERE PREFIX = C_PREFIX
+       AND YM = V_YM
+    RETURNING LAST_NO INTO V_NO;
+  END;
+BEGIN
+  NEXT_NO;
+  IF V_NO IS NULL THEN
+    BEGIN
+      INSERT INTO EX_TMP_NUMBERING (PREFIX, YM, LAST_NO) VALUES (C_PREFIX, V_YM, 1);
+      V_NO := 1;
+    EXCEPTION
+      -- 다른 접속이 그 달의 첫 번호를 먼저 받은 경우
+      WHEN DUP_VAL_ON_INDEX THEN
+        NEXT_NO;
+    END;
+  END IF;
+  RETURN C_PREFIX || '-' || V_YM || '-' || LPAD(V_NO, 4, '0');
+END;
+/
+@call
+BEGIN
+  DBMS_OUTPUT.PUT_LINE(FN_NEXT_ORDER_NO(DATE '2026-03-02'));
+  DBMS_OUTPUT.PUT_LINE(FN_NEXT_ORDER_NO(DATE '2026-03-15'));
+  DBMS_OUTPUT.PUT_LINE(FN_NEXT_ORDER_NO(DATE '2026-04-01'));
+END;
+/
+@out 1b457078
+CREATE 완료
+FUNCTION FN_NEXT_ORDER_NO 컴파일 완료
+PO-202603-0001
+PO-202603-0002
+PO-202604-0001
+
+### 상세 줄 번호를 이어서 매기기 | 헤더 행을 먼저 잠그면 같은 주문에 동시에 추가해도 줄 번호가 겹치지 않습니다. 상세가 없으면 1부터 시작합니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_LINE_ADD(
+    P_ORDER_ID IN  EX_ORDER_ITEM.ORDER_ID%TYPE
+  , P_ITEM_CD  IN  EX_ORDER_ITEM.ITEM_CD%TYPE
+  , P_QTY      IN  EX_ORDER_ITEM.QTY%TYPE
+  , O_LINE_NO  OUT EX_ORDER_ITEM.LINE_NO%TYPE
+) IS
+  V_ORDER_ID EX_ORDER.ORDER_ID%TYPE;
+BEGIN
+  SELECT ORDER_ID INTO V_ORDER_ID FROM EX_ORDER WHERE ORDER_ID = P_ORDER_ID FOR UPDATE;
+
+  SELECT NVL(MAX(LINE_NO), 0) + 1 INTO O_LINE_NO FROM EX_ORDER_ITEM WHERE ORDER_ID = P_ORDER_ID;
+
+  INSERT INTO EX_ORDER_ITEM (
+      ORDER_ID
+    , LINE_NO
+    , ITEM_CD
+    , QTY
+  ) VALUES (
+      P_ORDER_ID
+    , O_LINE_NO
+    , P_ITEM_CD
+    , P_QTY
+  );
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    RAISE_APPLICATION_ERROR(-20001, '없는 주문입니다: ' || P_ORDER_ID);
+END;
+/
+@call
+DECLARE
+  V_LINE_NO NUMBER;
+BEGIN
+  PR_ORDER_LINE_ADD(1, 'C300', 5, V_LINE_NO);
+  DBMS_OUTPUT.PUT_LINE('상세가 있던 주문: ' || V_LINE_NO || '번 줄');
+  PR_ORDER_LINE_ADD(5, 'C300', 5, V_LINE_NO);
+  DBMS_OUTPUT.PUT_LINE('상세가 없던 주문: ' || V_LINE_NO || '번 줄');
+END;
+/
+@out c2a2b78e
+PROCEDURE PR_ORDER_LINE_ADD 컴파일 완료
+상세가 있던 주문: 3번 줄
+상세가 없던 주문: 1번 줄
+
+### 상태를 바꾸면서 이력도 같이 남기기 | 바꾸기 전 값을 FOR UPDATE 로 읽어 이력에 씁니다. 두 문장이 같은 트랜잭션이라 한쪽만 남는 일이 없습니다
+CREATE OR REPLACE PROCEDURE PR_ORDER_STATUS_CHANGE(
+    P_ORDER_ID IN EX_ORDER.ORDER_ID%TYPE
+  , P_STATUS   IN EX_ORDER.STATUS%TYPE
+  , P_USER_ID  IN EX_ORDER.UPD_ID%TYPE
+) IS
+  V_OLD EX_ORDER.STATUS%TYPE;
+BEGIN
+  SELECT STATUS INTO V_OLD FROM EX_ORDER WHERE ORDER_ID = P_ORDER_ID FOR UPDATE;
+
+  IF V_OLD = P_STATUS THEN
+    RETURN;
+  END IF;
+
+  UPDATE EX_ORDER
+     SET STATUS = P_STATUS
+       , UPD_ID = P_USER_ID
+       , UPD_DT = SYSDATE
+   WHERE ORDER_ID = P_ORDER_ID;
+
+  INSERT INTO EX_HISTORY (
+      HIST_ID
+    , TABLE_NM
+    , KEY_VALUE
+    , COLUMN_NM
+    , OLD_VALUE
+    , NEW_VALUE
+    , CHG_ID
+    , CHG_DT
+  ) VALUES (
+      EX_HIST_SEQ.NEXTVAL
+    , 'EX_ORDER'
+    , P_ORDER_ID
+    , 'STATUS'
+    , V_OLD
+    , P_STATUS
+    , P_USER_ID
+    , SYSDATE
+  );
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    RAISE_APPLICATION_ERROR(-20001, '없는 주문입니다: ' || P_ORDER_ID);
+END;
+/
+@call
+BEGIN
+  PR_ORDER_STATUS_CHANGE(1, 'APPROVE', 'user01');
+  PR_ORDER_STATUS_CHANGE(1, 'APPROVE', 'user01');   -- 이미 같은 상태
+  PR_ORDER_STATUS_CHANGE(1, 'DONE', 'user02');
+END;
+/
+SELECT
+       KEY_VALUE
+     , OLD_VALUE
+     , NEW_VALUE
+     , CHG_ID
+  FROM EX_HISTORY
+ ORDER BY HIST_ID;
+@out 9385844a
+PROCEDURE PR_ORDER_STATUS_CHANGE 컴파일 완료
+KEY_VALUE  OLD_VALUE  NEW_VALUE  CHG_ID
+1          READY      APPROVE    user01
+1          APPROVE    DONE       user02
+(2건)
