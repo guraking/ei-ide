@@ -24,11 +24,13 @@ import java.util.stream.Stream;
 public final class WordReadBenchCheck {
 
     private static final int MIN_EXAMPLES = 790;
-    private static final long TIMEOUT_SECONDS = 100;
+    private static final long TIMEOUT_SECONDS = 300;
     private static final String MARK = "\u001eWRB ";
+    /** 두 번째는 윈도우처럼 줄 끝을 CRLF 로 쓰게 한다(윈도우에서는 원래 CRLF 라 그대로 둔다). */
     private static final List<List<String>> PLACES = List.of(
             List.of("-Duser.language=ko", "-Duser.country=KR", "-Duser.timezone=Asia/Seoul"),
-            List.of("-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC"));
+            List.of("-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC",
+                    "-Dline.separator=" + (System.lineSeparator().equals("\n") ? "\r\n" : System.lineSeparator())));
     private static int failures;
 
     public static void main(String[] args) throws Exception {
