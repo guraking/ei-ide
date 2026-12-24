@@ -46,6 +46,18 @@ public class FixTasksCheck {
     t = FixRank.tasks("- 담당자 이메일 저장\n- 저장 버튼 두 번 눌림 막기\n- 목록에도 보이게", l, Set.of());
     eq(t.get(1).fields(), List.of());
     eq(t.get(2).fields(), List.of("managerEmail"));
+    // 세는 법을 고치는 말에 나온 필드는 세는 기준이다. 넣거나 보이라는 할 일의 것만 새 필드다
+    eq(FixRank.tasks("담당자 이메일이 같으면 한 건으로 집계되어야 함.", l, Set.of()).get(0).fields(), List.of());
+    t = FixRank.tasks("- 담당자 이메일이 같은 품목도 같이 Count되어야 함\n- 목록에 담당자 이메일도 보이게", l, Set.of());
+    eq(t.get(0).fields(), List.of());
+    eq(t.get(1).fields(), List.of("managerEmail"));
+    t = FixRank.tasks("- 담당자 이메일로 검색되게\n- 목록 건수가 안 맞음", l, Set.of());
+    eq(t.get(0).fields(), List.of("managerEmail"));
+    for (String said : List.of("담당자 이메일이 누락됨", "상세 화면에 담당자 이메일이 안 나옴", "담당자 이메일을 입력받게", "담당자 이메일 수정되게")) {
+      eq(FixRank.tasks("- " + said + "\n- 건수도 틀림", l, Set.of()).get(0).fields(), List.of("managerEmail"));
+    }
+    eq(FixRank.tasks("담당자 이메일이 같은 건 집계 누락", l, Set.of()).get(0).fields(), List.of());
+    eq(FixRank.tasks("담당자 이메일별 건수도 화면에 보이게", l, Set.of()).get(0).fields(), List.of("managerEmail"));
     eq(FixRank.tasks("", l, Set.of()), List.of(new FixRank.Task("", List.of())));
   }
 

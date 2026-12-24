@@ -76,8 +76,9 @@ public final class RealMethods {
   }
 
   /** 모델이 이미 아는 라이브러리. 메서드 목록을 보내지 않는다. */
-  private static final Pattern KNOWN = Pattern.compile("(?:javax?|jakarta|kotlin|lombok|org\\.(?:springframework|apache|slf4j|mybatis|hibernate|junit|assertj|mockito|json|w3c|xml)|com\\.(?:fasterxml|google|sun|querydsl)|io\\.(?:swagger|micrometer))\\..*");
+  private static final Pattern KNOWN = Pattern.compile("(?:javax?|jdk|sun|jakarta|kotlin|lombok|org\\.(?:springframework|apache|slf4j|mybatis|hibernate|junit|assertj|mockito|json|w3c|xml)|com\\.(?:fasterxml|google|sun|querydsl)|io\\.(?:swagger|micrometer))\\..*");
   private static final Pattern TYPE_NAME = Pattern.compile("(?<![\\w$.])[A-Z][A-Za-z0-9_$]*[a-z][A-Za-z0-9_$]*");
+  private static final Pattern ONE_WORD = Pattern.compile("[A-Z][a-z0-9]*");
   private static final Pattern NAME = Pattern.compile("(?<![\\w$])[A-Za-z_$][\\w$]{2,}");
   private static final Pattern HELPER = Pattern.compile(".*(?:Utils?|Helper|Builder|Provider|Sender|Producer|Publisher)");
   private static final Pattern DECLARES_TYPE = Pattern.compile("(?m)^\\s*(?:(?:@[\\w.]+(?:\\([^)\\n]*\\))?|public|protected|private|abstract|final|static|sealed|non-sealed)\\s+)*(?:class|interface|enum|record)\\s+\\w+");
@@ -120,7 +121,11 @@ public final class RealMethods {
   private static String find(Project project, @Nullable VirtualFile current, String question, Set<Path> whole, int limit) {
     Set<PsiClass> named = new LinkedHashSet<>();
     Matcher m = TYPE_NAME.matcher(question);
-    while (m.find()) named.addAll(classes(project, m.group()));
+    while (m.find()) {
+      // 요청 글의 「Count · Summary · Tab」 은 그냥 영어 낱말이다. 한 낱말 이름은 프로젝트 소스에 있는 클래스만 본다.
+      boolean word = ONE_WORD.matcher(m.group()).matches();
+      for (PsiClass c : classes(project, m.group())) if (!word || path(c) != null) named.add(c);
+    }
     Set<PsiClass> used = new LinkedHashSet<>(named);
     PsiJavaFile file = java(project, current);
     if (file != null) {

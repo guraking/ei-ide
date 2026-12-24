@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,6 +55,23 @@ final class MapperSqlScan {
     } catch (Skip | StackOverflowError skip) {
       // 확실하지 않은 문장 · 서브쿼리가 수천 겹인 문장: 아무것도 내지 않는다.
     }
+  }
+
+  /** 매퍼 글을 before 에서 after 로 고치며 새로 쓴, 그 테이블에 없는 칼럼들(「테이블.칼럼」). columns 는 테이블 → 칼럼(대문자)이고 여기 없는 테이블은 보지 않는다. */
+  static List<String> missing(String before, String after, Map<String, Set<String>> columns) {
+    Set<String> out = missing(after, columns);
+    if (!out.isEmpty()) out.removeAll(missing(before, columns));
+    return List.copyOf(out);
+  }
+
+  private static Set<String> missing(String xml, Map<String, Set<String>> columns) {
+    Set<String> out = new LinkedHashSet<>();
+    for (Column c : scan(xml, MapperDoc.parse(xml)).columns()) {
+      String table = bare(c.table().name()).toUpperCase(Locale.ROOT);
+      String name = bare(c.name()).toUpperCase(Locale.ROOT);
+      if (columns.containsKey(table) && !columns.get(table).contains(name)) out.add(table + "." + name);
+    }
+    return out;
   }
 
   /** SQL 글 하나를 훑어 out 에 더한다. base 는 sql 첫 글자의 문서 오프셋. 건너뛸 문장이면 아무것도 더하지 않는다. */

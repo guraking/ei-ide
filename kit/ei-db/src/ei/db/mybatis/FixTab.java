@@ -487,18 +487,20 @@ final class FixTab extends JPanel implements Disposable {
         for (FixReview.Answer d : done) soFar.add(d.after());
         List<String> unused = f.callsUtils(sorted) ? FixFile.unused(text, known, with(soFar, e.text())) : List.of();
         List<String> invented = invented(f, e.text(), known, soFar);
-        if (!unused.isEmpty() || !invented.isEmpty()) {
-          String second = AiIde.answer(project, indicator, List.of(AiChat.Message.system(p.system()), AiChat.Message.user(p.user()), AiChat.Message.assistant(answer), AiChat.Message.user(FixFile.again(unused, invented))));
+        List<String> strange = strange(f, e.text(), tables);
+        if (!unused.isEmpty() || !invented.isEmpty() || !strange.isEmpty()) {
+          String second = AiIde.answer(project, indicator, List.of(AiChat.Message.system(p.system()), AiChat.Message.user(p.user()), AiChat.Message.assistant(answer), AiChat.Message.user(FixFile.again(unused, invented, strange))));
           ProgressManager.checkCanceled();
-          AiEdits.Result better = second == null ? e : f.apply(second);
+          AiEdits.Result better = second == null ? e : f.apply(e, second);
           // 더 나아졌을 때만 바꾼다. 아니면 첫 답을 두고 상태 칸에 알린다.
-          if (better.applied() > 0 && better.failed().size() <= e.failed().size()
-              && (unused.isEmpty() ? 0 : FixFile.unused(text, known, with(soFar, better.text())).size()) + invented(f, better.text(), known, soFar).size() < unused.size() + invented.size()) {
+          if (better.applied() > 0 && better.failed().size() <= e.failed().size() && f.stillMissing(better.text()).size() <= f.stillMissing(e.text()).size()
+              && (unused.isEmpty() ? 0 : FixFile.unused(text, known, with(soFar, better.text())).size()) + invented(f, better.text(), known, soFar).size() + strange(f, better.text(), tables).size()
+                 < unused.size() + invented.size() + strange.size()) {
             answer = second;
             e = better;
           }
         }
-        EditState state = EditState.of(at.getName(), f.text(), e, EditState.errorLine(project, at, e.text()), tables.unknown(), f.stillMissing(e.text()));
+        EditState state = EditState.of(at.getName(), f.text(), e, EditState.errorLine(project, at, e.text()), tables, f.stillMissing(e.text()));
         if (e.applied() > 0) before.add(new NewFile(f.path(), answer));
         done.add(new FixReview.Answer(at, f.path(), f.text(), e.text(), state));
         states.add(state);
@@ -532,6 +534,14 @@ final class FixTab extends JPanel implements Disposable {
     Set<String> listed = FixFile.listed(known);
     List<String> out = new ArrayList<>();
     for (RealMethods.Invented i : RealMethods.inFile(project, f.text(), after, with(before, after))) if (!Collections.disjoint(i.owners(), listed)) out.add(i.call());
+    return out;
+  }
+
+  /** 고친 쿼리가 새로 쓴, DB 에 없는 칼럼들. 요청에 적은 이름은 새로 만들 칼럼일 수 있어 묻지 않는다. */
+  private static List<String> strange(FixFile f, String after, NewTables tables) {
+    if (!f.path().endsWith(".xml")) return List.of();
+    List<String> out = new ArrayList<>(MapperSqlScan.missing(f.text(), after, tables.columns()));
+    out.removeIf(c -> tables.unknown().contains(c.substring(c.indexOf('.') + 1)));
     return out;
   }
 

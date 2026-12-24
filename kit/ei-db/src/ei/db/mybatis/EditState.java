@@ -23,10 +23,10 @@ record EditState(String text, boolean bad) {
   /**
    * @param before  고치기 전의 글
    * @param line    문법 에러 줄. 없으면 0
-   * @param unknown 요청에 적혔지만 DB 에 없는 이름들. 매퍼 XML 에 그대로 들어갔는지 본다
+   * @param tables  DB 에서 읽은 테이블. 요청에 적혔지만 DB 에 없는 이름이 매퍼 XML 에 그대로 들어갔는지, 새로 쓴 칼럼이 그 테이블에 있는지 본다
    * @param missing 있어야 하는데 고친 뒤에도 없는 필드들
    */
-  static EditState of(String name, String before, AiEdits.Result now, int line, List<String> unknown, List<String> missing) {
+  static EditState of(String name, String before, AiEdits.Result now, int line, NewTables tables, List<String> missing) {
     List<String> out = new ArrayList<>();
     if (line > 0) out.add(EiDbBundle.message("codeflow.new.state.error", line));
     if (now.applied() == 0) out.add(EiDbBundle.message(now.failed().isEmpty() ? "codeflow.new.state.same" : "codeflow.new.state.failed"));
@@ -36,7 +36,8 @@ record EditState(String text, boolean bad) {
     List<String> lost = name.endsWith(".java") ? NewFile.lost(before, now.text()) : List.of();
     if (!lost.isEmpty()) out.add(EiDbBundle.message("codeflow.new.state.lost", String.join(", ", lost)));
     List<String> strange = new ArrayList<>();
-    for (String u : unknown) if (name.endsWith(".xml") && has(now.text(), u) && !has(before, u)) strange.add(u);
+    for (String u : tables.unknown()) if (name.endsWith(".xml") && has(now.text(), u) && !has(before, u)) strange.add(u);
+    if (name.endsWith(".xml")) for (String c : MapperSqlScan.missing(before, now.text(), tables.columns())) if (!strange.contains(c.substring(c.indexOf('.') + 1))) strange.add(c);
     if (!strange.isEmpty()) out.add(EiDbBundle.message("codeflow.new.state.strange", String.join(", ", strange)));
     if (!missing.isEmpty()) out.add(EiDbBundle.message("codeflow.fix.missing", String.join(", ", missing)));
     return new EditState(String.join(" · ", out), bad || !lost.isEmpty() || !strange.isEmpty() || !missing.isEmpty());

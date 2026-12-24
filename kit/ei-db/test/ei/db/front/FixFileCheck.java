@@ -73,7 +73,14 @@ public final class FixFileCheck {
     // 유틸은 서비스가 부른다. 뒤에 컨트롤러가 있어도 서비스에 묻는다
     FixFile web = new FixFile("C.java", "", List.of(new FixFile.Point(new FixSpot(FixSpot.Kind.CONTROLLER, "C.save", "", FixSpot.Side.NONE, Set.of(), "", 0), "", List.of(), List.of())));
     eq(logic.callsUtils(List.of(dto, logic, web, vue)) && !web.callsUtils(List.of(dto, logic, web, vue)) && web.callsUtils(List.of(dto, web, vue)), true);
-    eq(FixFile.again(List.of("IdMaker"), List.of()).contains("소스에 없다"), false);
+    eq(FixFile.again(List.of("IdMaker"), List.of(), List.of()).contains("소스에 없다"), false);
+    // 한 번 더 물은 답은 원래 글이나 앞 답을 넣은 글 어느 쪽을 기준으로 적어도 들어간다
+    FixFile q = file("Q.xml", "<a>\n  SELECT A.X\n  FROM T A\n</a>\n", FixSpot.Kind.SELECT, "SELECT A.X");
+    AiEdits.Result wrong = q.apply("<<<<<<< SEARCH\n  SELECT A.X\n=======\n  SELECT R.NOPE\n>>>>>>> REPLACE");
+    String good = "<a>\n  SELECT B.OK\n  FROM T A\n</a>\n";
+    eq(q.apply(wrong, "<<<<<<< SEARCH\n  SELECT R.NOPE\n=======\n  SELECT B.OK\n>>>>>>> REPLACE").text(), good);
+    eq(q.apply(wrong, "<<<<<<< SEARCH\n  SELECT A.X\n=======\n  SELECT B.OK\n>>>>>>> REPLACE").text(), good);
+    eq(q.apply(wrong, "<<<<<<< SEARCH\n  SELECT Z.Z\n=======\n  SELECT B.OK\n>>>>>>> REPLACE").applied(), 0);
     // resultMap 을 쓰면 resultMap 에, 별칭이 자바 이름이면 그 모양으로
     eq(asked(file("M.xml", "<resultMap id=\"m\"><result property=\"no\"/></resultMap>" + mapped, FixSpot.Kind.SELECT, mapped)).contains("resultMap 에도 property=\"managerEmail\""), true);
     eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS orderNo")).contains("AS managerEmail 로 별칭"), true);

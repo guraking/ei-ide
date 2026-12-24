@@ -341,14 +341,25 @@ public final class FixRank {
   public static List<Task> tasks(String request, Map<String, Set<String>> labels, Set<String> known) {
     List<Task> out = new ArrayList<>();
     List<String> before = List.of();
+    boolean counting = COUNTING.matcher(request).find();
     for (FixTasks.Task t : FixTasks.split(request)) {
+      if (counting && !ADDS.matcher(t.text()).find() && (COUNTING.matcher(t.text()).find() || !LACKS.matcher(t.text()).find())) {
+        out.add(new Task(t.text(), List.of()));
+        continue;
+      }
       List<String> fields = fields(t.text(), labels, known);
       if (fields.isEmpty() && t.follows()) fields = before;
       if (!fields.isEmpty()) before = fields;
       out.add(new Task(t.text(), fields));
     }
-    return out.size() > 1 ? out : List.of(new Task(request, fields(request, labels, known)));
+    return out.size() > 1 ? out : List.of(new Task(request, out.isEmpty() ? fields(request, labels, known) : out.get(0).fields()));
   }
+
+  /** 세는 법을 고치는 말. 여기 나온 「대표품번 · 상태」 는 세는 기준이지 새로 넣을 필드가 아니다. */
+  private static final Pattern COUNTING = Pattern.compile("집계|합산|합계|카운트|건수|(?<![A-Za-z])count(?![A-Za-z])|(?<![가-힣])(?:센다|세어|세야|세도록|세게|세지)", Pattern.CASE_INSENSITIVE);
+  private static final Pattern ADDS = Pattern.compile("추가|넣|보이|보여|표시|노출|출력|나오게|나와야|검색|필터|저장(?!소)|(?:필드|칼럼|컬럼|항목)(?:도|을|를)");
+  /** 「이메일이 누락됨」 은 필드의 일이고 「집계 누락」 은 세는 법의 일이라, 세는 말이 없는 할 일에서만 본다. */
+  private static final Pattern LACKS = Pattern.compile("누락|빠[져졌진]|안\\s*(?:나[오옴와왔]|보|들어)|없[음다어]|입력|수정|등록");
 
   /** 할 일마다 줄 세운 것({@link #rank})을 한 줄 목록으로: 어느 할 일에서든 앞에 나온 곳이 앞이다. */
   public static List<Row> merge(List<List<Row>> byTask) {

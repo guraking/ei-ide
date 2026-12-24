@@ -442,7 +442,7 @@ final class NewTab extends JPanel implements Disposable {
         AiEdits.Result e = AiEdits.apply(f.text(), answer);
         int line = EditState.errorLine(project, r.source.file(), e.text());
         before.add(new NewFile(f.path(), e.text()));
-        Answer one = new Answer(r, f.text(), e.text(), EditState.of(r.source.file().getName(), f.text(), e, line, tables.unknown(), List.of()));
+        Answer one = new Answer(r, f.text(), e.text(), EditState.of(r.source.file().getName(), f.text(), e, line, tables, List.of()));
         answers.add(one);
         onScreen(() -> {
           answered(r, f.text(), e);

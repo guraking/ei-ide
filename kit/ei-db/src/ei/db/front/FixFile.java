@@ -166,6 +166,14 @@ public record FixFile(String path, String text, List<Point> points) {
   /** AI 의 답을 넣는다. 줄여 보냈으면 파일 전체 답은 받지 않는다(보내지 않은 코드가 사라진다). */
   public AiEdits.Result apply(String answer) { return AiEdits.apply(text, answer, shown().equals(text) ? MAY_LOSE : -1); }
 
+  /** 한 번 더 물은 답을 넣는다. 원래 글이 아니라 앞 답을 넣은 글을 기준으로 적기도 해서, 원래 글에 다 못 넣으면 그 글에 넣어 본다. */
+  public AiEdits.Result apply(AiEdits.Result first, String second) {
+    AiEdits.Result fresh = apply(second);
+    if (fresh.applied() > 0 && fresh.failed().isEmpty()) return fresh;
+    AiEdits.Result onTop = AiEdits.apply(first.text(), second, -1);
+    return onTop.applied() > 0 && onTop.failed().isEmpty() ? new AiEdits.Result(onTop.text(), onTop.applied(), first.failed()) : fresh;
+  }
+
   /** 몇 줄 고치는 답에서 줄 수가 이보다 많이 줄면 뒤를 빠뜨린 것이다. */
   private static final double MAY_LOSE = 0.2;
 
@@ -251,13 +259,14 @@ public record FixFile(String path, String text, List<Point> points) {
   private static final List<Kind> LOGIC = List.of(Kind.METHOD, Kind.REMOTE, Kind.SERVICE);
 
   /** 답에서 빠뜨리거나 지어낸 것을 짚어 한 번 더 묻는 글. 처음부터 세게 적는 것보다 작은 모델이 잘 따른다. */
-  public static String again(List<String> unused, List<String> invented) {
+  public static String again(List<String> unused, List<String> invented, List<String> strange) {
     StringBuilder b = new StringBuilder();
     if (!unused.isEmpty()) {
       String names = String.join(", ", unused);
       b.append("이 답은 요청에 적은 ").append(names).append(" 를 부르지 않았다. import 만 넣은 것은 쓴 것이 아니다. ").append(names).append(" 를 넘길 수 있는 메서드를 [사용 예] 처럼 고른다.\n");
     }
     if (!invented.isEmpty()) b.append("이 답이 부른 ").append(String.join(", ", invented)).append(" 는 소스에 없다. [실제 메서드] 에 있는 것으로 바꾼다.\n");
+    if (!strange.isEmpty()) b.append("이 답이 쓴 칼럼 ").append(String.join(", ", strange)).append(" 는 DB 에 없다. [테이블] 에서 그 값을 가진 테이블을 찾아 그 테이블을 조인하고 거기 있는 칼럼을 쓴다.\n");
     return b.append("[지금 글] 에서 고칠 묶음을 처음부터 모두 다시 쓴다.").toString();
   }
 
