@@ -25,6 +25,7 @@ import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.DumbAware;
@@ -66,6 +67,9 @@ import com.intellij.util.ui.UIUtil;
 import com.intellij.util.ui.update.Activatable;
 import com.intellij.util.ui.update.UiNotifyConnector;
 import com.intellij.ui.JBColor;
+import ei.db.DbConfig;
+import ei.db.DbSessions;
+import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiChat;
 import ei.db.ai.AiEngine;
@@ -75,8 +79,14 @@ import ei.db.ai.AiParts;
 import ei.db.ai.AiPrompt;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
+import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
+import ei.db.console.ConsoleRun;
+import ei.db.mybatis.ChatTables;
+import ei.db.mybatis.MapperDoc;
 import ei.db.mybatis.MapperFiles;
+import ei.db.mybatis.MapperPart;
+import ei.db.mybatis.MyBatisRunDialog;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.concurrency.CancellablePromise;
 
@@ -97,6 +107,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -155,6 +170,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 뒤에 모델 파일 이름을 붙인다. */
   private static final String EFFORTS_KEY = "ei.db.ai.levels.";
   private static final String DEFAULT_EFFORT = "high";
+  /** 이 프로젝트에서 고른 접속 id. 「DB 안 씀」 이면 NO_DB, 고른 적이 없으면 빈 글. */
+  private static final String DB_KEY = "ei.db.ai.connection";
+  private static final String NO_DB = "none";
+  /** 테이블과 견줄 답의 코드. */
+  private static final Set<String> SQL_CODES = Set.of("xml", "sql");
+  /** DB 를 읽는 동안 「멈추기」 를 다시 보는 간격. */
+  private static final long DB_POLL_MILLIS = 200;
 
   private final Project project;
   private final AiChip effortButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.effort.tip"), this::pickEffort);
@@ -162,6 +184,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private final AiChip withSource = AiChip.toggle(EiDbBundle.message("ai.with.source"), EiDbBundle.message("ai.with.source.tip"),
                                                   PropertiesComponent.getInstance().getBoolean(SOURCE_KEY, true));
   private final AiChip modelButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.model"), this::pickModel);
+  private final AiChip dbButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.db.tip"), this::pickDb);
   private final AiChip engineButton = AiChip.button("", AllIcons.Actions.Execute, EiDbBundle.message("ai.engine.on"), this::switchEngine);
   private final AiChip.Send send = new AiChip.Send();
   /** 상태 한 줄. 비었을 때도 자리를 지켜 질문 상자가 움직이지 않는다. */
@@ -177,6 +200,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 답을 받는 중. */
   private boolean busy;
   private final List<AiChat.Message> history = new ArrayList<>();
+  /** 앞 답의 쿼리가 쓴 테이블(쿼리가 없었으면 앞 질문에 보낸 것). 「거기에 납기일도」 처럼 테이블을 말하지 않은 다음 질문에 쓴다. 화면 스레드에서만 읽고 쓴다. */
+  private List<String> lastTables = List.of();
   /** 다음 질문에 붙일 그림. 보낸 뒤 비운다(대화 기록에는 글만 남긴다). */
   private final List<String> images = new ArrayList<>();
   private final AiChip imageInfo = AiChip.button("", AllIcons.Actions.Close, EiDbBundle.message("ai.image.clear"), this::clearImages);
@@ -191,7 +216,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private AiChatWindow(Project project) {
     super(new BorderLayout());
     this.project = project;
-    transcript = new AiTranscript(project, this::insertCode, suggestions());
+    transcript = new AiTranscript(project, this::insertCode, this::runSelects, suggestions());
     Disposer.register(this, transcript);
     add(transcript.component(), BorderLayout.CENTER);
     add(inputBox(), BorderLayout.SOUTH);
@@ -261,6 +286,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
     modelButton.setHorizontalTextPosition(SwingConstants.LEADING);
     effortButton.setHorizontalTextPosition(SwingConstants.LEADING);
+    dbButton.setHorizontalTextPosition(SwingConstants.LEADING);
     imageInfo.setHorizontalTextPosition(SwingConstants.LEADING);
     withSource.addActionListener(e -> PropertiesComponent.getInstance().setValue(SOURCE_KEY, withSource.isSelected(), true));
     JPanel row = new NonOpaquePanel(new WrapFlow(FlowLayout.LEFT, JBUI.scale(4), JBUI.scale(3)));
@@ -269,6 +295,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     row.add(engineButton);
     row.add(withFile);
     row.add(withSource);
+    row.add(dbButton);
     row.add(effortButton);
     row.add(imageInfo);
     updateImageInfo();
@@ -288,6 +315,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     input.addFocusListener(new FocusAdapter() {
       @Override public void focusGained(FocusEvent e) {
         box.repaint();
+        updateDb();
         refreshEngine();
       }
       @Override public void focusLost(FocusEvent e) { box.repaint(); }
@@ -343,6 +371,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     halt();
     turn = null;
     history.clear();
+    lastTables = List.of();
     images.clear();
     updateImageInfo();
     transcript.clear();
@@ -370,6 +399,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     engineButton.setDisabledIcon(switching ? icon : null);
     engineButton.setToolTipText(switching ? EiDbBundle.message("ai.engine.starting") : EiDbBundle.message(on ? "ai.engine.off" : "ai.engine.on"));
     engineButton.setEnabled(!switching && (on || !busy && model != null));
+    updateDb();
     send.showStop(busy, EiDbBundle.message(busy ? "ai.stop" : "ai.send"));
     revalidate();
   }
@@ -399,6 +429,95 @@ public final class AiChatWindow extends JPanel implements Disposable {
     PropertiesComponent.getInstance().setValue(MODEL_KEY, m.getFileName().toString());
     updateButtons();
     if (runningModel != null && !runningModel.equals(m.getFileName().toString())) startEngine(null);
+  }
+
+  private String savedDb() { return PropertiesComponent.getInstance(project).getValue(DB_KEY, ""); }
+
+  private void saveDb(DbConfig c) {
+    PropertiesComponent.getInstance(project).setValue(DB_KEY, c == null ? NO_DB : c.id);
+    updateDb();
+  }
+
+  /** 고른 접속. 고른 적이 없고 등록한 접속이 운영이 아닌 것 하나뿐이면 그것. 정할 수 없으면 null. */
+  private DbConfig db() {
+    String saved = savedDb();
+    if (saved.equals(NO_DB)) return null;
+    DbConfig c = DbSettings.getInstance().find(saved);
+    List<DbConfig> all = DbSettings.getInstance().connections();
+    return c != null ? c : all.size() == 1 && !all.get(0).production ? all.get(0) : null;
+  }
+
+  /** 등록한 접속이 있는데 아직 고른 적이 없다(고른 접속을 지웠을 때도). */
+  private boolean dbUndecided() { return db() == null && !savedDb().equals(NO_DB) && !DbSettings.getInstance().connections().isEmpty(); }
+
+  /** 접속 버튼을 지금 상태에 맞춘다. 등록한 접속이 없으면 숨긴다. */
+  private void updateDb() {
+    DbConfig c = db();
+    dbButton.setText(c != null ? c.name : EiDbBundle.message(dbUndecided() ? "ai.db.pick" : "ai.db.none"));
+    dbButton.setVisible(!DbSettings.getInstance().connections().isEmpty());
+  }
+
+  private void pickDb() {
+    DefaultActionGroup menu = new DefaultActionGroup();
+    DbConfig now = db();
+    for (DbConfig c : DbSettings.getInstance().connections()) menu.add(dbItem(MyBatisRunDialog.connectionLabel(c), c, now != null && now.id.equals(c.id)));
+    menu.addSeparator();
+    menu.add(dbItem(EiDbBundle.message("ai.db.none"), null, savedDb().equals(NO_DB)));
+    popup(menu, dbButton);
+  }
+
+  private AnAction dbItem(String text, DbConfig c, boolean on) {
+    AnAction item = DumbAwareAction.create(e -> {
+      saveDb(c);
+      input.requestFocusInWindow();
+    });
+    item.getTemplatePresentation().setText(text, false);
+    item.getTemplatePresentation().setIcon(on ? AllIcons.Actions.Checked : EmptyIcon.ICON_16);
+    return item;
+  }
+
+  /** 어느 접속을 쓸지 묻고 기억한다. withNone 이면 「DB 안 씀」 도 고를 수 있다. 취소했거나 「DB 안 씀」 이면 null. */
+  private DbConfig askDb(boolean withNone) {
+    List<DbConfig> all = DbSettings.getInstance().connections();
+    if (all.isEmpty()) return null;
+    List<String> names = new ArrayList<>();
+    if (withNone) names.add(EiDbBundle.message("ai.db.none"));
+    // 처음 골라 둘 것: 운영이 아닌 첫 접속.
+    int first = -1;
+    for (DbConfig c : all) {
+      if (first < 0 && !c.production) first = names.size();
+      names.add(MyBatisRunDialog.connectionLabel(c));
+    }
+    int i = Messages.showChooseDialog(project, EiDbBundle.message(withNone ? "ai.db.ask" : "ai.db.ask.run"), EiDbBundle.message("ai.title"), null, names.toArray(new String[0]), names.get(Math.max(first, 0)));
+    if (i < 0) return null;
+    DbConfig c = withNone ? i == 0 ? null : all.get(i - 1) : all.get(i);
+    saveDb(c);
+    return c;
+  }
+
+  /** 답의 조회 쿼리를 고른 접속에서 실행해 결과 창에 보인다. 매퍼 XML 이면 「쿼리 실행」 창을 연다(select 가 여럿이면 고르게 한다). */
+  private void runSelects(String code, JComponent button) {
+    DbConfig c = db();
+    if (c == null) c = askDb(false);
+    if (c == null) return;
+    List<String> sqls = AiSql.selects(code);
+    if (!sqls.isEmpty()) {
+      ConsoleRun.runSelects(project, c, sqls);
+      return;
+    }
+    PropertiesComponent.getInstance(project).setValue(MyBatisRunDialog.CONNECTION_KEY, c.id);
+    Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
+    String mapper = MapperPart.whole(code, editor != null && MapperDoc.isMapperText(editor.getDocument().getText()) ? editor.getDocument().getText() : null);
+    List<MapperDoc.Node> selects = MapperPart.selects(MapperDoc.parse(mapper));
+    if (selects.size() == 1) MyBatisRunDialog.openAt(project, null, mapper, selects.get(0).start);
+    if (selects.size() < 2) return;
+    DefaultActionGroup menu = new DefaultActionGroup();
+    for (MapperDoc.Node s : selects) {
+      AnAction item = DumbAwareAction.create(e -> MyBatisRunDialog.openAt(project, null, mapper, s.start));
+      item.getTemplatePresentation().setText(s.attr("id"), false);
+      menu.add(item);
+    }
+    popup(menu, button);
   }
 
   /** 고른 모델이 받는 생각 단계들. 엔진을 켠 적이 없는 모델이면 켜고 끄기만. */
@@ -668,6 +787,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** given 이 null 이면 「현재 파일」 버튼에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. */
   private void start(String shown, String question, String given, boolean source) {
+    boolean attach = given == null && withFile.isSelected();
+    boolean aboutDb = AiSql.aboutDb(question) || given == null && !lastTables.isEmpty() || attach && sqlOpen();
+    DbConfig db = aboutDb && dbUndecided() ? askDb(true) : db();
+    List<String> tables = given == null ? lastTables : List.of();
     WriteIntentReadAction.run(this::saveRules);
     List<String> pics = List.copyOf(images);
     images.clear();
@@ -676,7 +799,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     updateButtons();
     stop.set(false);
     String effort = effort();
-    boolean attach = given == null && withFile.isSelected();
     // 「전체 소스 보여줘」 처럼 이름이 없으면 앞에서 부른 이름을 따른다. 다른 화면에서 온 질문은 붙인 글만 본다.
     String naming = given == null ? AiParts.naming(question, history) : "";
     Set<String> names = AiSource.names(naming);
@@ -697,7 +819,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       .finishOnUiThread(com.intellij.openapi.application.ModalityState.any(), attached -> {
         String search = given == null ? question : question + "\n" + cut(given, SEARCH_HEAD);
         List<AiChat.Message> before = AiParts.recent(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
-        startEngine(() -> chat(mine, shown, question, given, attached, pics, before, effort, source ? search : null, naming));
+        startEngine(() -> chat(mine, shown, question, given, attached, pics, before, effort, source ? search : null, naming, db, aboutDb, tables));
       })
       .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService());
     reading = read;
@@ -712,10 +834,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /**
    * 백그라운드에서: 엔진에 묻고 (before: 화면 스레드에서 떠 둔 앞 대화) 답을 조각마다 붙인다.
-   * 질문 앞에 붙이는 것: 소스 색인에서 찾은 조각(search 가 있을 때) · 이름을 부른 파일과 현재 파일(attached) · 다른 화면에서 준 글(given).
+   * 질문 앞에 붙이는 것: 소스 색인에서 찾은 조각(search 가 있을 때) · 이름을 부른 파일과 현재 파일(attached) · 다른 화면에서 준 글(given) · 실제 테이블(aboutDb 일 때 db 에서).
    */
   private void chat(AiTranscript.Turn mine, String shown, String question, String given, Attached attached, List<String> pics,
-                    List<AiChat.Message> before, String effort, String search, String naming) {
+                    List<AiChat.Message> before, String effort, String search, String naming, DbConfig db, boolean aboutDb, List<String> tables) {
     try {
       AiEngine.Running engine = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status")));
       int port = engine.port();
@@ -725,15 +847,17 @@ public final class AiChatWindow extends JPanel implements Disposable {
       int room = AiParts.TOTAL_LIMIT - question.length() - (given == null ? 0 : given.length());
       for (AiChat.Message m : before) room -= m.content().length();
       room -= attached.real().length();
+      ChatTables.Found schema = db == null || !aboutDb ? null : tables(db, question, tables, given, attached);
+      if (schema != null) room -= schema.schema().length();
       String found = search == null ? "" : sources(search, naming, given != null, attached, room);
       AiParts.Fitted files = AiParts.fit(attached.parts(), AiSource.names(naming), room - found.length());
       if (!files.cut().isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.files.cut", String.join(", ", files.cut()))));
-      String ctx = found + files.text() + attached.real() + (given == null ? "" : given);
+      String ctx = found + files.text() + attached.real() + (given == null ? "" : given) + (schema == null || schema.schema().isEmpty() ? "" : "\n" + schema.schema());
       List<AiChat.Message> msgs = new ArrayList<>();
       AiRules.Loaded rules = AiRules.load(AiSourceService.baseDir(project));
       if (!rules.notices().isEmpty() && !rules.notices().equals(rulesNotices)) onTurn(t -> t.notice(String.join("\n", rules.notices())));
       rulesNotices = rules.notices();
-      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(null), rules.text())));
+      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind), rules.text())));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question, pics));
       boolean[] thinkingShown = {false};
@@ -747,15 +871,23 @@ public final class AiChatWindow extends JPanel implements Disposable {
       });
       boolean stopped = stop.get();
       String invented = stopped ? "" : invented(attached.current(), answer, before);
+      ChatTables.Checked real = db == null || stopped ? null : checked(db, answer);
       ApplicationManager.getApplication().invokeLater(() -> {
         // 「새 대화」 로 지웠으면 남기지 않는다.
         if (turn != mine) return;
         mine.finish();
         if (stopped) mine.note(EiDbBundle.message("ai.stopped"));
         if (!invented.isEmpty()) mine.error(EiDbBundle.message("ai.invented", invented));
+        String wrong = real == null ? "" : String.join(", ", real.wrong());
+        if (!wrong.isEmpty()) mine.error(EiDbBundle.message("ai.db.wrong", db.name, wrong));
+        // 이야기가 다른 테이블로 넘어가면 앞의 것은 놓는다.
+        if (real != null && !real.used().isEmpty()) lastTables = real.used();
+        else if (schema != null && !schema.names().isEmpty()) lastTables = schema.names();
         if (!answer.isBlank()) mine.copyable();
         history.add(AiChat.Message.user(shown));
-        history.add(AiChat.Message.assistant(invented.isEmpty() ? answer : answer + "\n\n[Moa 확인] 위 답의 이 메서드는 소스에 없다. 실제 메서드로 고쳐야 한다.\n" + invented));
+        history.add(AiChat.Message.assistant(answer
+          + (invented.isEmpty() ? "" : "\n\n[Moa 확인] 위 답의 이 메서드는 소스에 없다. 실제 메서드로 고쳐야 한다.\n" + invented)
+          + (wrong.isEmpty() ? "" : "\n\n[Moa 확인] 위 쿼리의 이 테이블 · 칼럼은 DB 에 없다. 실제 이름으로 고쳐야 한다.\n" + wrong)));
       });
     }
     catch (IOException | RuntimeException e) {
@@ -808,6 +940,68 @@ public final class AiChatWindow extends JPanel implements Disposable {
       setStatus(EiDbBundle.message("ai.source.failed", e.getMessage()));
       return "";
     }
+  }
+
+  /** 질문 · 붙인 글이 쓰는 테이블을 db 에서 읽고 무엇을 읽었는지 대화에 적는다. 읽지 못해도 질문은 보낸다. */
+  private ChatTables.Found tables(DbConfig db, String question, List<String> before, String given, Attached attached) throws IOException, InterruptedException {
+    onTurn(t -> t.waiting(EiDbBundle.message("codeflow.new.db.reading")));
+    List<String> files = new ArrayList<>();
+    for (AiParts.Part p : attached.parts()) if (p.rank() != AiParts.Rank.OTHER) files.add(p.text());
+    for (AiParts.Part p : attached.parts()) if (p.rank() == AiParts.Rank.OTHER) files.add(p.text());
+    if (given != null) files.add(given);
+    ProgressIndicator indicator = new EmptyProgressIndicator();
+    ChatTables.Found f;
+    try {
+      f = whileNotStopped(() -> ChatTables.read(project, indicator, db, question, before, files));
+    }
+    catch (ProcessCanceledException e) {
+      indicator.cancel();
+      throw e;
+    }
+    if (f.error() != null) onTurn(t -> t.notice(EiDbBundle.message("ai.db.failed", db.name, f.error())));
+    else if (!f.names().isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.db.sent", db.name, String.join(", ", f.names()))));
+    onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
+    return f;
+  }
+
+  /** 답의 쿼리를 이미 붙은 접속의 테이블과 견준다. 견줄 수 없으면 null. 실패해도 답은 남긴다. */
+  private ChatTables.Checked checked(DbConfig db, String answer) {
+    List<String> codes = new ArrayList<>();
+    for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (b.code() && SQL_CODES.contains(AiMarkdown.extension(b.lang()))) codes.add(b.text());
+    if (codes.isEmpty() || !DbSessions.get(project).isOpen(db.id)) return null;
+    try {
+      return whileNotStopped(() -> ChatTables.check(project, db, codes));
+    }
+    catch (IOException | RuntimeException e) {
+      return null;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
+  }
+
+  /** 접속이 막혀 있어도 「멈추기」 를 누르면 기다리지 않는다. */
+  private <T> T whileNotStopped(Callable<T> work) throws IOException, InterruptedException {
+    Future<T> f = ApplicationManager.getApplication().executeOnPooledThread(work);
+    while (true) {
+      try {
+        return f.get(DB_POLL_MILLIS, TimeUnit.MILLISECONDS);
+      }
+      catch (TimeoutException e) {
+        if (stop.get()) throw new ProcessCanceledException();
+      }
+      catch (ExecutionException e) {
+        throw new IOException(String.valueOf(e.getCause().getMessage()), e.getCause());
+      }
+    }
+  }
+
+  /** 매퍼 XML 이나 SQL 파일을 보고 있다. */
+  private boolean sqlOpen() {
+    Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
+    VirtualFile f = editor == null ? null : FileDocumentManager.getInstance().getFile(editor.getDocument());
+    return f != null && ("sql".equalsIgnoreCase(f.getExtension()) || "xml".equalsIgnoreCase(f.getExtension()) && MapperDoc.isMapperText(editor.getDocument().getText()));
   }
 
   /** 답을 멈춘다. 질문에 붙일 것을 찾는 중이면 그것도. */

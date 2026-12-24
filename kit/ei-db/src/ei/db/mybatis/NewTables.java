@@ -15,6 +15,7 @@ import ei.db.front.SpecNames;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 「새로 만들기」 · 「AI 로 고치기」 가 쓸 실제 테이블들: 요청에 적힌 것과, 매퍼의 SQL 이 쓰는 것(같이 조인하는 테이블).
@@ -38,6 +40,12 @@ record NewTables(String schema, List<String> names, List<String> unknown, Map<St
 
   /** 작업 스레드에서 부른다. mappers 는 매퍼 XML 의 글들. */
   static NewTables read(Project project, ProgressIndicator indicator, DbConfig c, String request, List<String> mappers) {
+    return read(project, indicator, c, request, mappers, comments -> SpecNames.tables(request, comments.keySet()));
+  }
+
+  /** pick: DB 의 테이블 → 주석을 받아 요청이 가리키는 테이블을 앞의 것부터 고른다. */
+  static NewTables read(Project project, ProgressIndicator indicator, DbConfig c, String request, List<String> mappers,
+                        Function<Map<String, String>, Collection<String>> pick) {
     if (c == null) return NONE;
     DbSessions sessions = DbSessions.get(project);
     // 콘솔의 긴 쿼리가 끝날 때까지 멈춰 있지 않는다.
@@ -50,7 +58,7 @@ record NewTables(String schema, List<String> names, List<String> unknown, Map<St
       for (Meta.Table t : SchemaCache.tables(conn, c, base)) comments.put(t.name(), t.comment());
       // 테이블 이름(메타 이름) → 스키마
       Map<String, String> found = new LinkedHashMap<>();
-      for (String t : SpecNames.tables(request, comments.keySet())) found.put(t, base);
+      for (String t : pick.apply(comments)) found.put(t, base);
       for (String xml : mappers) {
         for (MapperSqlScan.Table t : MapperSqlScan.scan(xml, MapperDoc.parse(xml)).tables()) {
           String bare = MapperSqlScan.bare(t.name());

@@ -162,7 +162,7 @@ public final class MyBatisRunDialog extends DialogWrapper {
     refresh();
   }
 
-  static String connectionLabel(DbConfig c) {
+  public static String connectionLabel(DbConfig c) {
     if (c == null) return "";
     String schema = c.effectiveSchema();
     return c.name + (schema.isEmpty() ? "" : " · " + schema) + (c.readOnly ? EiDbBundle.message("common.read.only.suffix") : "");
