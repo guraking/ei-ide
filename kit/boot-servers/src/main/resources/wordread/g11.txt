@@ -1,0 +1,2289 @@
+## 걸린 시간
+--- 파일 app.log
+2026-12-24 09:00:01.120 INFO  [exec-1] GET /api/orders elapsed=350ms
+2026-12-24 09:00:02.310 INFO  [exec-2] GET /api/parts elapsed=42ms
+2026-12-24 09:00:07.004 WARN  [exec-1] POST /api/orders elapsed=5120ms
+2026-12-24 09:10:11.700 INFO  [exec-3] GET /api/orders elapsed=410ms
+2026-12-24 09:10:12.000 INFO  [exec-3] 재고 캐시 갱신
+2026-12-24 10:02:30.500 INFO  [exec-2] GET /api/orders elapsed=3240ms
+2026-12-24 10:03:01.090 INFO  [exec-1] GET /api/parts elapsed=58ms
+2026-12-24 10:15:44.810 INFO  [exec-4] POST /api/orders elapsed=880ms
+### elapsed=350ms 에서 숫자만 읽기
+> 키 바로 뒤에서 숫자가 끝나는 곳까지 자릅니다. 단위(ms)가 붙어 있어도 되고, 키가 없거나 값이 숫자가 아니면 -1 입니다.
+--- 코드
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(elapsedOf(line));
+    }
+}
+--- 파일 app.log
+2026-12-24 09:00:01.120 INFO  [exec-1] GET /api/orders elapsed=350ms
+2026-12-24 09:00:02.310 INFO  [exec-2] GET /api/parts elapsed=42
+2026-12-24 09:10:12.000 INFO  [exec-3] 재고 캐시 갱신
+2026-12-24 09:10:13.000 INFO  [exec-3] GET /api/parts elapsed=null
+--- 결과
+350
+42
+-1
+-1
+### 3초 넘게 걸린 줄만 뽑기
+> 기준은 밀리초 상수로 둡니다. 정확히 3초인 줄도 넣으려면 > 를 >= 로 바꾸십시오. 걸린 시간이 없는 줄은 -1 이라 나오지 않습니다.
+--- 코드
+static final long LIMIT_MILLIS = 3000;
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+static List<String> readSlow(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (elapsedOf(line) > LIMIT_MILLIS) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSlow(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:07.004 WARN  [exec-1] POST /api/orders elapsed=5120ms
+2026-12-24 10:02:30.500 INFO  [exec-2] GET /api/orders elapsed=3240ms
+### 단위가 섞인 값을 밀리초로 맞추기 (350ms · 1.2s · 3초 · 2분)
+> 로그마다 단위가 다르면 먼저 밀리초로 맞춰야 비교할 수 있습니다. 소수는 BigDecimal 로 읽어 1.2초가 1199 가 되지 않게 합니다. 단위가 없으면 밀리초로 보고, 모르는 단위면 -1 입니다.
+--- 코드
+static final Map<String, Integer> UNIT_MILLIS = new HashMap<>();
+
+static {
+    UNIT_MILLIS.put("", 1);
+    UNIT_MILLIS.put("ms", 1);
+    UNIT_MILLIS.put("밀리초", 1);
+    UNIT_MILLIS.put("s", 1000);
+    UNIT_MILLIS.put("sec", 1000);
+    UNIT_MILLIS.put("초", 1000);
+    UNIT_MILLIS.put("min", 60_000);
+    UNIT_MILLIS.put("분", 60_000);
+}
+
+/** 「숫자 + 단위」 를 밀리초로. 숫자가 없거나 모르는 단위면 -1. */
+static long toMillis(String text) {
+    String value = text.trim();
+    int end = 0;
+    while (end < value.length() && (Character.isDigit(value.charAt(end)) || value.charAt(end) == '.')) {
+        end++;
+    }
+    Integer unit = UNIT_MILLIS.get(value.substring(end).trim().toLowerCase(Locale.ENGLISH));
+    if (unit == null || !value.substring(0, end).matches("[0-9]+(\\.[0-9]+)?")) {
+        return -1;
+    }
+    return new BigDecimal(value.substring(0, end)).multiply(BigDecimal.valueOf(unit)).longValue();
+}
+
+// 사용
+String key = "소요시간: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("mixed.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        if (start >= 0) {
+            String text = line.substring(start + key.length());
+            System.out.println(text + " -> " + toMillis(text));
+        }
+    }
+}
+--- 파일 mixed.log
+주문 조회 소요시간: 350ms
+부품 조회 소요시간: 1.2s
+재고 집계 소요시간: 3 초
+월 마감 소요시간: 2분
+ERP 전송 소요시간: 0.05 sec
+단위 없음 소요시간: 77
+값 없음 소요시간: 
+측정 실패 소요시간: N/A
+--- 결과
+350ms -> 350
+1.2s -> 1200
+3 초 -> 3000
+2분 -> 120000
+0.05 sec -> 50
+77 -> 77
+ -> -1
+N/A -> -1
+### 「1시간 2분 3초」 를 초로 바꾸기
+> 배치 로그처럼 사람이 읽게 쓴 시간을 더합니다. 숫자를 모으다가 시간 · 분 · 초를 만나면 단위를 곱합니다. 「2분」 처럼 일부만 있어도 되고, 시간 표시가 하나도 없으면 -1 입니다.
+--- 코드
+/** 「1시간 2분 3초」 를 초로. */
+static long toSeconds(String text) {
+    long total = 0;
+    long number = -1;
+    boolean found = false;
+    for (char c : text.toCharArray()) {
+        if (Character.isDigit(c)) {
+            number = Math.max(number, 0) * 10 + (c - '0');
+            continue;
+        }
+        int unit = c == '시' ? 3600 : c == '분' ? 60 : c == '초' ? 1 : 0;
+        if (unit > 0 && number >= 0) {
+            total += number * unit;
+            found = true;
+        }
+        if (c != ' ') {
+            number = -1;
+        }
+    }
+    return found ? total : -1;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String text = line.substring(line.indexOf(':') + 1).trim();
+        System.out.println(text + " -> " + toSeconds(text) + "초");
+    }
+}
+--- 파일 batch.log
+재고 집계: 1시간 2분 3초
+ERP 전송: 2분
+주문 마감: 1시간 5초
+파일 정리: 45 초
+로그 삭제: 하지 않음
+--- 결과
+1시간 2분 3초 -> 3723초
+2분 -> 120초
+1시간 5초 -> 3605초
+45 초 -> 45초
+하지 않음 -> -1초
+### 「00:01:23.450」 모양의 걸린 시간을 밀리초로
+> 시:분:초 모양은 뒤에서부터 초 · 분 · 시로 읽습니다. 01:23 처럼 시간이 빠져도 되고, 24시간이 넘어(26:00:00) LocalTime 으로 못 읽는 값도 됩니다. 숫자가 아닌 값은 -1 입니다.
+--- 코드
+static long toMillis(String text) {
+    if (!text.matches("([0-9]+:)?[0-9]+:[0-9]+(\\.[0-9]+)?")) {
+        return -1;
+    }
+    BigDecimal seconds = BigDecimal.ZERO;
+    for (String part : text.split(":")) {
+        seconds = seconds.multiply(BigDecimal.valueOf(60)).add(new BigDecimal(part));
+    }
+    return seconds.multiply(BigDecimal.valueOf(1000)).longValue();
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String text = line.substring(line.lastIndexOf(' ') + 1);
+        System.out.println(text + " -> " + toMillis(text));
+    }
+}
+--- 파일 batch.log
+재고 집계 걸린 시간 00:01:23.450
+ERP 전송 걸린 시간 02:05
+월 마감 걸린 시간 26:00:00
+로그 삭제 걸린 시간 -
+--- 결과
+00:01:23.450 -> 83450
+02:05 -> 125000
+26:00:00 -> 93600000
+- -> -1
+### 밀리초를 HH:mm:ss 로 보기
+> LocalTime 을 쓰면 24시간이 넘을 때 0으로 돌아갑니다. 나눗셈으로 시 · 분 · 초를 구하면 26시간도 그대로 나옵니다. 1초보다 짧은 값도 보이게 밀리초를 붙입니다.
+--- 코드
+static final long SECOND = 1000;
+static final long MINUTE = 60 * SECOND;
+static final long HOUR = 60 * MINUTE;
+
+static String format(long millis) {
+    return String.format("%02d:%02d:%02d.%03d",
+            millis / HOUR, millis % HOUR / MINUTE, millis % MINUTE / SECOND, millis % SECOND);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] words = line.split(" ");
+        System.out.println(words[0] + " " + format(Long.parseLong(words[1])));
+    }
+}
+--- 파일 batch.log
+재고집계 83450
+부품조회 42
+월마감 93600000
+--- 결과
+재고집계 00:01:23.450
+부품조회 00:00:00.042
+월마감 26:00:00.000
+### 느린 순으로 상위 n개
+> 걸린 시간이 있는 줄만 모아 큰 값부터 정렬합니다. 줄 수가 n보다 적으면 있는 만큼만 나옵니다. 같은 값이면 먼저 나온 줄이 앞에 옵니다.
+--- 코드
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+static List<String> readSlowest(Path path, int limit) throws IOException {
+    List<String> lines = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (elapsedOf(line) >= 0) {
+                lines.add(line);
+            }
+        }
+    }
+    lines.sort((a, b) -> Long.compare(elapsedOf(b), elapsedOf(a)));
+    return lines.subList(0, Math.min(limit, lines.size()));
+}
+
+// 사용
+for (String line : readSlowest(Paths.get("app.log"), 3)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:07.004 WARN  [exec-1] POST /api/orders elapsed=5120ms
+2026-12-24 10:02:30.500 INFO  [exec-2] GET /api/orders elapsed=3240ms
+2026-12-24 10:15:44.810 INFO  [exec-4] POST /api/orders elapsed=880ms
+### 평균 · 최대 · 최소 · 건수 구하기
+> 줄을 모으지 않고 읽으면서 바로 계산하므로 큰 파일도 됩니다. 한 건도 없으면 평균에서 0으로 나누지 않도록 「값 없음」 을 돌려줍니다.
+--- 코드
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+static String summarize(Path path) throws IOException {
+    int count = 0;
+    long sum = 0;
+    long max = 0;
+    long min = Long.MAX_VALUE;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            long elapsed = elapsedOf(line);
+            if (elapsed < 0) {
+                continue;
+            }
+            count++;
+            sum += elapsed;
+            max = Math.max(max, elapsed);
+            min = Math.min(min, elapsed);
+        }
+    }
+    if (count == 0) {
+        return "값 없음";
+    }
+    return count + "건 · 평균 " + sum / count + "ms · 최대 " + max + "ms · 최소 " + min + "ms";
+}
+
+// 사용
+System.out.println(summarize(Paths.get("app.log")));
+--- 결과
+7건 · 평균 1442ms · 최대 5120ms · 최소 42ms
+### 중앙값 · 95퍼센트 값 구하기
+> 아주 느린 몇 건이 평균을 끌어올릴 때는 중앙값과 95퍼센트 값을 봅니다. 정렬한 뒤 「건수 × 퍼센트」 를 올림한 순서의 값을 고릅니다. 95퍼센트 값은 요청 100건 중 95건이 이 시간 안에 끝났다는 뜻입니다.
+--- 코드
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** sorted 는 작은 값부터 정렬된 목록. 비었으면 -1. */
+static long percentile(List<Long> sorted, int percent) {
+    if (sorted.isEmpty()) {
+        return -1;
+    }
+    int rank = (int) Math.ceil(sorted.size() * percent / 100.0);
+    return sorted.get(Math.max(rank, 1) - 1);
+}
+
+// 사용
+List<Long> values = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (elapsedOf(line) >= 0) {
+            values.add(elapsedOf(line));
+        }
+    }
+}
+Collections.sort(values);
+System.out.println("중앙값 " + percentile(values, 50) + "ms");
+System.out.println("95퍼센트 " + percentile(values, 95) + "ms");
+--- 결과
+중앙값 410ms
+95퍼센트 5120ms
+### API 별 평균 걸린 시간 (느린 순)
+> 메서드와 URL 을 키로 합계와 건수를 모은 뒤 나눕니다. GET 과 POST 는 다른 API 로 봅니다. 걸린 시간이 없는 줄은 건너뜁니다.
+--- 코드
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** 「GET /api/orders」 처럼 메서드와 URL. 요청 줄이 아니면 빈 문자열. */
+static String apiOf(String line) {
+    int close = line.indexOf("] ");
+    int end = line.indexOf(" " + KEY);
+    return close < 0 || end < close + 2 ? "" : line.substring(close + 2, end);
+}
+
+/** 키: API, 값: [합계, 건수]. */
+static Map<String, long[]> sumByApi(Path path) throws IOException {
+    Map<String, long[]> sums = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            long elapsed = elapsedOf(line);
+            String api = apiOf(line);
+            if (elapsed >= 0 && !api.isEmpty()) {
+                long[] sum = sums.computeIfAbsent(api, key -> new long[2]);
+                sum[0] += elapsed;
+                sum[1]++;
+            }
+        }
+    }
+    return sums;
+}
+
+// 사용
+Map<String, Long> averages = new LinkedHashMap<>();
+for (Map.Entry<String, long[]> entry : sumByApi(Paths.get("app.log")).entrySet()) {
+    averages.put(entry.getKey(), entry.getValue()[0] / entry.getValue()[1]);
+}
+List<Map.Entry<String, Long>> entries = new ArrayList<>(averages.entrySet());
+entries.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+for (Map.Entry<String, Long> entry : entries) {
+    System.out.println(entry.getValue() + "ms " + entry.getKey());
+}
+--- 결과
+3000ms POST /api/orders
+1333ms GET /api/orders
+50ms GET /api/parts
+### API 별 건수 · 평균 · 최대 · 기준 초과 건수 표
+> 성능 점검 결과를 정리할 때 쓰는 표입니다. API 마다 DTO 하나에 값을 쌓습니다. 평균은 괜찮은데 가끔 느린 API 는 최대와 초과 건수에서 드러납니다.
+--- 코드
+static final long LIMIT_MILLIS = 3000;
+
+static class ApiTime {
+    int count;
+    long sum;
+    long max;
+    int over;
+}
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** 「GET /api/orders」 처럼 메서드와 URL. 요청 줄이 아니면 빈 문자열. */
+static String apiOf(String line) {
+    int close = line.indexOf("] ");
+    int end = line.indexOf(" " + KEY);
+    return close < 0 || end < close + 2 ? "" : line.substring(close + 2, end);
+}
+
+static Map<String, ApiTime> readTimes(Path path) throws IOException {
+    Map<String, ApiTime> times = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            long elapsed = elapsedOf(line);
+            String api = apiOf(line);
+            if (elapsed < 0 || api.isEmpty()) {
+                continue;
+            }
+            ApiTime time = times.computeIfAbsent(api, key -> new ApiTime());
+            time.count++;
+            time.sum += elapsed;
+            time.max = Math.max(time.max, elapsed);
+            if (elapsed > LIMIT_MILLIS) {
+                time.over++;
+            }
+        }
+    }
+    return times;
+}
+
+// 사용
+System.out.println("API\t건수\t평균\t최대\t초과");
+for (Map.Entry<String, ApiTime> entry : readTimes(Paths.get("app.log")).entrySet()) {
+    ApiTime time = entry.getValue();
+    System.out.println(entry.getKey() + "\t" + time.count + "\t" + time.sum / time.count + "\t" + time.max + "\t" + time.over);
+}
+--- 결과
+API	건수	평균	최대	초과
+GET /api/orders	3	1333	3240	1
+GET /api/parts	2	50	58	0
+POST /api/orders	2	3000	5120	1
+### URL 의 번호 · 쿼리스트링을 지우고 API 별로 묶기
+> /api/orders/SO-1001 과 /api/orders/SO-1002 는 같은 API 입니다. ? 뒤를 버리고, 숫자가 든 경로는 {id} 로 바꿔 묶습니다. v1 같은 버전 경로는 그대로 두도록 예외 목록에 넣습니다.
+--- 코드
+static final Set<String> KEEP = new HashSet<>(Arrays.asList("v1", "v2"));
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** /api/v1/orders/SO-1001?lang=ko → /api/v1/orders/{id} */
+static String normalize(String url) {
+    int query = url.indexOf('?');
+    String path = query < 0 ? url : url.substring(0, query);
+    StringBuilder result = new StringBuilder();
+    for (String part : path.split("/")) {
+        if (!part.isEmpty()) {
+            boolean id = part.matches(".*[0-9].*") && !KEEP.contains(part);
+            result.append('/').append(id ? "{id}" : part);
+        }
+    }
+    return result.length() == 0 ? "/" : result.toString();
+}
+
+// 사용
+Map<String, List<Long>> times = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] words = line.split(" ");
+        if (words.length >= 3 && elapsedOf(line) >= 0) {
+            times.computeIfAbsent(words[0] + " " + normalize(words[1]), key -> new ArrayList<>()).add(elapsedOf(line));
+        }
+    }
+}
+for (Map.Entry<String, List<Long>> entry : times.entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue());
+}
+--- 파일 access.log
+GET /api/v1/orders/SO-1001 elapsed=120ms
+GET /api/v1/orders/SO-1002?lang=ko elapsed=340ms
+GET /api/v1/orders?page=2 elapsed=80ms
+GET /api/v1/parts/FLT-20/stocks elapsed=55ms
+GET / elapsed=3ms
+--- 결과
+GET / [3]
+GET /api/v1/orders [80]
+GET /api/v1/orders/{id} [120, 340]
+GET /api/v1/parts/{id}/stocks [55]
+### 시작 줄과 종료 줄의 시각 차이
+> 걸린 시간을 따로 찍지 않는 작업은 두 줄의 시각을 빼서 구합니다. 시작이나 종료 중 하나라도 없으면 null 을 돌려줘 부르는 쪽에서 확인합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** startWord 줄부터 그 뒤 첫 endWord 줄까지. 둘 중 하나라도 없으면 null. */
+static Duration between(Path path, String startWord, String endWord) throws IOException {
+    LocalDateTime start = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (start == null) {
+                if (line.contains(startWord)) {
+                    start = time;
+                }
+            } else if (line.contains(endWord)) {
+                return Duration.between(start, time);
+            }
+        }
+    }
+    return null;
+}
+
+// 사용
+Duration elapsed = between(Paths.get("batch.log"), "재고 집계 시작", "재고 집계 종료");
+System.out.println(elapsed == null ? "시작이나 종료 없음" : elapsed.toMillis() + "ms");
+--- 파일 batch.log
+2026-12-24 02:00:00.120 INFO  [sched-1] 재고 집계 시작
+2026-12-24 02:00:45.300 INFO  [sched-1] 부품 12500건 읽음
+2026-12-24 02:01:30.620 INFO  [sched-1] 재고 집계 종료
+--- 결과
+90500ms
+### 배치 이름마다 시작 · 종료 짝지어 걸린 시간 (여러 배치가 섞인 로그)
+> 배치 여러 개가 겹쳐 돌아도 이름으로 짝을 찾습니다. 시작 시각을 Map 에 넣고 종료를 만나면 꺼냅니다. 시작 없이 종료만 있으면 건너뛰고, 같은 이름이 여러 번 돌면 마지막 것만 남습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 키: 배치 이름, 값: 걸린 밀리초. */
+static Map<String, Long> readJobs(Path path) throws IOException {
+    Map<String, LocalDateTime> starts = new HashMap<>();
+    Map<String, Long> result = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            String job = after(line, "job=");
+            if (time == null || job.isEmpty()) {
+                continue;
+            }
+            if (line.endsWith(" 시작")) {
+                starts.put(job, time);
+            } else if (line.endsWith(" 종료")) {
+                LocalDateTime start = starts.remove(job);
+                if (start != null) {
+                    result.put(job, Duration.between(start, time).toMillis());
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, Long> entry : readJobs(Paths.get("batch.log")).entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue() + "ms");
+}
+--- 파일 batch.log
+2026-12-24 01:59:59.000 INFO  job=LOG_CLEAN 종료
+2026-12-24 02:00:00.000 INFO  job=STOCK_SUM 시작
+2026-12-24 02:00:10.000 INFO  job=ERP_SEND 시작
+2026-12-24 02:00:12.500 INFO  job=ERP_SEND 종료
+2026-12-24 02:01:30.250 INFO  job=STOCK_SUM 종료
+--- 결과
+ERP_SEND 2500ms
+STOCK_SUM 90250ms
+### 같은 작업이 여러 번 돌 때 회차별 걸린 시간
+> 10분마다 도는 배치처럼 시작 · 종료가 되풀이되면 회차마다 한 줄씩 냅니다. 종료를 만나면 시작을 지워 다음 회차와 섞이지 않게 합니다. 종료 없이 다시 시작하면 앞 회차는 「종료 없음」 으로 남깁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static List<String> readRuns(Path path, String startWord, String endWord) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime start = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (line.contains(startWord)) {
+                if (start != null) {
+                    result.add(start.toLocalTime() + " 종료 없음");
+                }
+                start = time;
+            } else if (line.contains(endWord) && start != null) {
+                result.add(start.toLocalTime() + " " + Duration.between(start, time).toMillis() + "ms");
+                start = null;
+            }
+        }
+    }
+    if (start != null) {
+        result.add(start.toLocalTime() + " 종료 없음");
+    }
+    return result;
+}
+
+// 사용
+for (String line : readRuns(Paths.get("batch.log"), "ERP 전송 시작", "ERP 전송 종료")) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 09:00:00.100 INFO  ERP 전송 시작
+2026-12-24 09:00:03.600 INFO  ERP 전송 종료 20건
+2026-12-24 09:10:00.100 INFO  ERP 전송 시작
+2026-12-24 09:20:00.100 INFO  ERP 전송 시작
+2026-12-24 09:20:12.400 INFO  ERP 전송 종료 85건
+--- 결과
+09:00:00.100 3500ms
+09:10:00.100 종료 없음
+09:20:00.100 12300ms
+### 끝나지 않은 작업 찾기 (지금까지 돌고 있는 시간)
+> 시작만 있고 종료가 없는 작업을 시작 순서로 보여 줍니다. 현재 시각까지 얼마나 지났는지 같이 봅니다. 기준 시각을 파라미터로 받아 지난 로그도 확인할 수 있습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 키: 작업 이름, 값: 시작 시각. 종료된 작업은 없다. */
+static Map<String, LocalDateTime> readRunning(Path path) throws IOException {
+    Map<String, LocalDateTime> running = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            String job = after(line, "job=");
+            if (time == null || job.isEmpty()) {
+                continue;
+            }
+            if (line.endsWith(" 시작")) {
+                running.put(job, time);
+            } else if (line.endsWith(" 종료")) {
+                running.remove(job);
+            }
+        }
+    }
+    return running;
+}
+
+// 사용
+LocalDateTime now = LocalDateTime.of(2026, 12, 24, 14, 30); // 실제로는 LocalDateTime.now()
+for (Map.Entry<String, LocalDateTime> entry : readRunning(Paths.get("batch.log")).entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue().format(DateTimeFormatter.ofPattern("MM-dd HH:mm")) + " 시작, " + Duration.between(entry.getValue(), now).toMinutes() + "분째");
+}
+--- 파일 batch.log
+2026-12-24 13:10:00.000 INFO  job=MONTH_CLOSE 시작
+2026-12-24 14:00:00.000 INFO  job=STOCK_SUM 시작
+2026-12-24 14:03:20.000 INFO  job=STOCK_SUM 종료
+2026-12-24 14:20:00.000 INFO  job=ERP_SEND 시작
+--- 결과
+MONTH_CLOSE 12-24 13:10 시작, 80분째
+ERP_SEND 12-24 14:20 시작, 10분째
+### 성공 · 실패 어느 쪽으로 끝나도 걸린 시간 구하기
+> 실패한 작업은 「종료」 대신 「실패」 로 남는 일이 많습니다. 끝나는 단어를 목록으로 두면 실패한 작업이 끝나지 않은 것으로 보이지 않습니다. 결과도 같이 보여 줍니다.
+--- 코드
+static final List<String> END_WORDS = Arrays.asList("종료", "실패", "중단");
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+static List<String> readResults(Path path) throws IOException {
+    Map<String, LocalDateTime> starts = new HashMap<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            String job = after(line, "job=");
+            if (time == null || job.isEmpty()) {
+                continue;
+            }
+            String state = after(line, "job=" + job + " ");
+            if (state.equals("시작")) {
+                starts.put(job, time);
+            } else if (END_WORDS.contains(state) && starts.containsKey(job)) {
+                result.add(job + " " + state + " " + Duration.between(starts.remove(job), time).toMillis() + "ms");
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readResults(Paths.get("batch.log"))) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 02:00:00.000 INFO  job=STOCK_SUM 시작
+2026-12-24 02:00:01.000 INFO  job=ERP_SEND 시작
+2026-12-24 02:00:31.500 ERROR job=ERP_SEND 실패 Read timed out
+2026-12-24 02:00:40.000 INFO  job=STOCK_SUM 진행 5000건
+2026-12-24 02:01:10.000 INFO  job=STOCK_SUM 종료 12500건
+2026-12-24 03:00:00.000 INFO  job=FILE_LOAD 시작
+2026-12-24 03:00:02.000 WARN  job=FILE_LOAD 중단 파일 없음
+--- 결과
+ERP_SEND 실패 30500ms
+STOCK_SUM 종료 70000ms
+FILE_LOAD 중단 2000ms
+### 날짜 없이 시각만 있는 로그에서 자정을 넘을 때
+> 23:58:10 에 시작해 00:03:25 에 끝나면 그냥 빼면 음수가 나옵니다. 끝 시각이 시작보다 이르면 하루를 더합니다. 하루를 넘게 도는 작업은 날짜가 있는 로그로 구해야 합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
+static final int TIME_LENGTH = 8;
+
+/** 「HH:mm:ss」 로 시작하는 줄의 시각. 아니면 null. */
+static LocalTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static Duration between(LocalTime start, LocalTime end) {
+    Duration elapsed = Duration.between(start, end);
+    return elapsed.isNegative() ? elapsed.plusDays(1) : elapsed;
+}
+
+// 사용
+LocalTime start = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("night.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalTime time = timeOf(line);
+        if (time != null && line.contains("시작")) {
+            start = time;
+        } else if (time != null && start != null && line.contains("종료")) {
+            System.out.println(start.format(LOG_TIME) + " ~ " + time.format(LOG_TIME) + " " + between(start, time).getSeconds() + "초");
+            start = null;
+        }
+    }
+}
+--- 파일 night.log
+23:58:10 재고 마감 시작
+23:59:40 창고 A01 처리
+00:03:25 재고 마감 종료
+00:10:00 ERP 전송 시작
+00:10:07 ERP 전송 종료
+--- 결과
+23:58:10 ~ 00:03:25 315초
+00:10:00 ~ 00:10:07 7초
+### 시작은 어제 파일, 종료는 오늘 파일에 있을 때
+> 날짜마다 파일이 나뉘면 자정을 넘긴 작업은 두 파일에 걸칩니다. 파일을 날짜 순서로 이어 읽고 시작 시각을 파일 밖에서 들고 있으면 됩니다. 없는 파일은 건너뜁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static Duration between(List<Path> paths, String startWord, String endWord) throws IOException {
+    LocalDateTime start = null;
+    for (Path path : paths) {
+        if (!Files.exists(path)) {
+            continue;
+        }
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                LocalDateTime time = timeOf(line);
+                if (time != null && line.contains(startWord)) {
+                    start = time;
+                } else if (time != null && start != null && line.contains(endWord)) {
+                    return Duration.between(start, time);
+                }
+            }
+        }
+    }
+    return null;
+}
+
+// 사용
+List<Path> paths = Arrays.asList(
+        Paths.get("batch-20261222.log"), Paths.get("batch-20261223.log"), Paths.get("batch-20261224.log"));
+Duration elapsed = between(paths, "월 마감 시작", "월 마감 종료");
+System.out.println(elapsed == null ? "시작이나 종료 없음" : elapsed.toMinutes() + "분");
+--- 파일 batch-20261223.log
+2026-12-23 23:30:00.000 INFO  월 마감 시작
+2026-12-23 23:59:58.000 INFO  창고 A01 처리
+--- 파일 batch-20261224.log
+2026-12-24 00:00:02.000 INFO  창고 A02 처리
+2026-12-24 01:15:00.000 INFO  월 마감 종료
+--- 결과
+105분
+### 스레드가 섞인 로그에서 스레드별로 시작 · 종료 짝짓기
+> 작업 이름이 같고 요청 번호도 없으면 스레드 이름으로 짝을 찾습니다. 한 스레드는 한 번에 한 요청만 처리하므로 섞이지 않습니다. 비동기로 스레드가 바뀌는 작업은 요청 번호로 짝지어야 합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 첫 대괄호 안의 스레드 이름. 없으면 빈 문자열. */
+static String threadOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? "" : line.substring(open + 1, close);
+}
+
+static List<String> readByThread(Path path, String startWord, String endWord) throws IOException {
+    Map<String, LocalDateTime> starts = new HashMap<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            String thread = threadOf(line);
+            if (time == null || thread.isEmpty()) {
+                continue;
+            }
+            if (line.contains(startWord)) {
+                starts.put(thread, time);
+            } else if (line.contains(endWord) && starts.containsKey(thread)) {
+                result.add(thread + " " + Duration.between(starts.remove(thread), time).toMillis() + "ms");
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readByThread(Paths.get("order.log"), "주문 저장 시작", "주문 저장 종료")) {
+    System.out.println(line);
+}
+--- 파일 order.log
+2026-12-24 09:00:01.000 INFO  [exec-1] 주문 저장 시작
+2026-12-24 09:00:01.200 INFO  [exec-2] 주문 저장 시작
+2026-12-24 09:00:01.450 INFO  [exec-2] 주문 저장 종료
+2026-12-24 09:00:03.800 INFO  [exec-1] 주문 저장 종료
+2026-12-24 09:00:04.000 INFO  [exec-2] 주문 저장 시작
+2026-12-24 09:00:04.120 INFO  [exec-2] 주문 저장 종료
+--- 결과
+exec-2 250ms
+exec-1 2800ms
+exec-2 120ms
+### 요청 번호로 첫 줄과 마지막 줄 시각 차이 구하기
+> 시작 · 종료 단어가 없어도 요청 번호(traceId)만 있으면 됩니다. 번호마다 처음 나온 시각과 마지막 시각을 기억해 뺍니다. 줄이 하나뿐인 요청은 0ms 입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 키: 요청 번호, 값: [처음, 마지막]. */
+static Map<String, LocalDateTime[]> readRequests(Path path) throws IOException {
+    Map<String, LocalDateTime[]> requests = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            String traceId = after(line, "traceId=");
+            if (time != null && !traceId.isEmpty()) {
+                requests.computeIfAbsent(traceId, key -> new LocalDateTime[] {time, time})[1] = time;
+            }
+        }
+    }
+    return requests;
+}
+
+// 사용
+for (Map.Entry<String, LocalDateTime[]> entry : readRequests(Paths.get("trace.log")).entrySet()) {
+    LocalDateTime[] times = entry.getValue();
+    System.out.println(entry.getKey() + " " + Duration.between(times[0], times[1]).toMillis() + "ms");
+}
+--- 파일 trace.log
+2026-12-24 09:00:01.000 INFO  traceId=a1f3 [exec-1] 주문 요청
+2026-12-24 09:00:01.050 INFO  traceId=b207 [exec-2] 부품 조회
+2026-12-24 09:00:01.090 INFO  traceId=b207 [exec-2] 부품 1건
+2026-12-24 09:00:01.700 INFO  traceId=a1f3 [exec-1] 주문 저장
+2026-12-24 09:00:02.300 INFO  traceId=a1f3 [async-1] 메일 발송
+2026-12-24 09:00:05.000 INFO  traceId=c900 [exec-1] 상태 확인
+--- 결과
+a1f3 1300ms
+b207 40ms
+c900 0ms
+### 배치 단계별 걸린 시간 (다음 단계 시작까지)
+> 단계 시작 줄만 있고 끝 줄이 없는 로그에서 씁니다. 다음 단계가 시작된 시각을 앞 단계의 끝으로 봅니다. 마지막 단계는 종료 줄까지로 계산하고, 종료 줄이 없으면 「진행 중」 입니다.
+--- 코드
+static final String STEP = "단계: ";
+static final String END = "배치 종료";
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static List<String> readSteps(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    String step = null;
+    LocalDateTime start = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            int index = line.indexOf(STEP);
+            if (time == null || index < 0 && !line.contains(END)) {
+                continue;
+            }
+            if (step != null) {
+                result.add(step + " " + Duration.between(start, time).toMillis() + "ms");
+            }
+            step = index < 0 ? null : line.substring(index + STEP.length()).trim();
+            start = time;
+        }
+    }
+    if (step != null) {
+        result.add(step + " 진행 중");
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSteps(Paths.get("batch.log"))) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 02:00:00.000 INFO  배치 시작
+2026-12-24 02:00:00.100 INFO  단계: 파일 읽기
+2026-12-24 02:00:12.600 INFO  단계: 밸리데이션
+2026-12-24 02:00:13.000 WARN  수량 없음 partNo=FLT-20
+2026-12-24 02:00:15.100 INFO  단계: DB 저장
+2026-12-24 02:01:45.100 INFO  배치 종료
+--- 결과
+파일 읽기 12500ms
+밸리데이션 2500ms
+DB 저장 90000ms
+### 단계별 비율(%) 로 어디가 오래 걸리는지 보기
+> 전체에서 각 단계가 차지하는 비율을 구합니다. # 막대를 같이 찍어 가장 긴 단계가 바로 보입니다. 전체가 0ms 면 나누지 않습니다.
+--- 코드
+static final int PERCENT_PER_MARK = 5;
+
+static String bar(int length) {
+    StringBuilder bar = new StringBuilder();
+    for (int i = 0; i < length; i++) {
+        bar.append('#');
+    }
+    return bar.toString();
+}
+
+/** 「이름=밀리초」 줄을 순서대로 읽는다. 값이 숫자가 아니면 건너뛴다. */
+static Map<String, Long> readSteps(Path path) throws IOException {
+    Map<String, Long> steps = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int equal = line.lastIndexOf('=');
+            String value = line.substring(equal + 1).trim();
+            if (equal > 0 && value.matches("[0-9]+")) {
+                steps.merge(line.substring(0, equal).trim(), Long.parseLong(value), Long::sum);
+            }
+        }
+    }
+    return steps;
+}
+
+// 사용
+Map<String, Long> steps = readSteps(Paths.get("steps.txt"));
+long total = 0;
+for (long millis : steps.values()) {
+    total += millis;
+}
+for (Map.Entry<String, Long> entry : steps.entrySet()) {
+    long percent = total == 0 ? 0 : Math.round(entry.getValue() * 100.0 / total);
+    System.out.println(String.format("%3d%% %-20s %s", percent, bar((int) percent / PERCENT_PER_MARK), entry.getKey()));
+}
+--- 파일 steps.txt
+# 재고 집계 2026-12-24
+파일 읽기=12500
+밸리데이션=2500
+DB 저장=90000
+ERP 전송=20000
+메일 발송=
+--- 결과
+ 10% ##                   파일 읽기
+  2%                      밸리데이션
+ 72% ##############       DB 저장
+ 16% ###                  ERP 전송
+### 줄과 줄 사이 간격이 큰 곳 찾기 (멈춘 구간)
+> 걸린 시간을 안 찍는 프로그램에서 어디서 멈췄는지 볼 때 씁니다. 앞 줄과 뒤 줄을 같이 보여 줘 그 사이에 무엇을 했는지 알 수 있습니다. 날짜가 없는 줄은 건너뛰고 앞 시각을 그대로 씁니다.
+--- 코드
+static final long GAP_MILLIS = 5000;
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static List<String> readGaps(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime before = null;
+    String beforeLine = "";
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (before != null && Duration.between(before, time).toMillis() >= GAP_MILLIS) {
+                result.add("■ " + Duration.between(before, time).toMillis() + "ms");
+                result.add("  " + beforeLine);
+                result.add("  " + line);
+            }
+            before = time;
+            beforeLine = line;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readGaps(Paths.get("batch.log"))) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 02:00:00.000 INFO  부품 목록 읽기
+2026-12-24 02:00:00.800 INFO  부품 12500건
+2026-12-24 02:00:41.300 INFO  재고 합계 계산 끝
+2026-12-24 02:00:41.500 WARN  수량 없음
+    partNo=FLT-20
+2026-12-24 02:00:46.500 INFO  저장 끝
+--- 결과
+■ 40500ms
+  2026-12-24 02:00:00.800 INFO  부품 12500건
+  2026-12-24 02:00:41.300 INFO  재고 합계 계산 끝
+■ 5000ms
+  2026-12-24 02:00:41.500 WARN  수량 없음
+  2026-12-24 02:00:46.500 INFO  저장 끝
+### 간격이 가장 큰 순서로 상위 n곳 (한 스레드만)
+> 기준 시간을 모를 때는 간격이 큰 순서로 봅니다. 여러 스레드가 섞이면 간격이 가려지므로 한 스레드의 줄만 비교합니다. 간격과 멈추기 직전의 줄을 보여 줍니다.
+--- 코드
+static class Gap {
+    long millis;
+    String line;
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static List<Gap> readGaps(Path path, String thread) throws IOException {
+    List<Gap> gaps = new ArrayList<>();
+    LocalDateTime before = null;
+    String beforeLine = "";
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null || !line.contains("[" + thread + "]")) {
+                continue;
+            }
+            if (before != null) {
+                Gap gap = new Gap();
+                gap.millis = Duration.between(before, time).toMillis();
+                gap.line = beforeLine;
+                gaps.add(gap);
+            }
+            before = time;
+            beforeLine = line;
+        }
+    }
+    gaps.sort((a, b) -> Long.compare(b.millis, a.millis));
+    return gaps;
+}
+
+// 사용
+int limit = 2;
+List<Gap> gaps = readGaps(Paths.get("order.log"), "exec-1");
+for (Gap gap : gaps.subList(0, Math.min(limit, gaps.size()))) {
+    System.out.println(gap.millis + "ms 다음 줄까지 | " + gap.line);
+}
+--- 파일 order.log
+2026-12-24 09:00:01.000 INFO  [exec-1] 주문 요청 orderNo=SO-1001
+2026-12-24 09:00:01.030 INFO  [exec-1] 재고 조회 partNo=FLT-20
+2026-12-24 09:00:01.900 INFO  [exec-2] 부품 조회
+2026-12-24 09:00:03.130 INFO  [exec-1] 주문 저장
+2026-12-24 09:00:03.500 INFO  [exec-2] 부품 1건
+2026-12-24 09:00:03.630 INFO  [exec-1] ERP 전송
+2026-12-24 09:00:08.630 INFO  [exec-1] 응답 200
+--- 결과
+5000ms 다음 줄까지 | 2026-12-24 09:00:03.630 INFO  [exec-1] ERP 전송
+2100ms 다음 줄까지 | 2026-12-24 09:00:01.030 INFO  [exec-1] 재고 조회 partNo=FLT-20
+### 시간대별 평균 걸린 시간
+> 점심 이후나 배치 시간에 느려지는지 봅니다. 시각의 앞 13글자(yyyy-MM-dd HH)로 묶어 평균과 건수를 냅니다. 요청이 없던 시간은 나오지 않습니다.
+--- 코드
+static final int HOUR_LENGTH = 13;
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** 키: 날짜와 시, 값: [합계, 건수]. */
+static Map<String, long[]> sumByHour(Path path) throws IOException {
+    Map<String, long[]> sums = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            long elapsed = elapsedOf(line);
+            if (elapsed >= 0 && line.length() > HOUR_LENGTH) {
+                long[] sum = sums.computeIfAbsent(line.substring(0, HOUR_LENGTH), key -> new long[2]);
+                sum[0] += elapsed;
+                sum[1]++;
+            }
+        }
+    }
+    return sums;
+}
+
+// 사용
+for (Map.Entry<String, long[]> entry : sumByHour(Paths.get("app.log")).entrySet()) {
+    long[] sum = entry.getValue();
+    System.out.println(entry.getKey() + "시 평균 " + sum[0] / sum[1] + "ms (" + sum[1] + "건)");
+}
+--- 결과
+2026-12-24 09시 평균 1480ms (4건)
+2026-12-24 10시 평균 1392ms (3건)
+### 걸린 시간 구간별 건수 (1초 미만 · 1~3초 · 3초 이상)
+> 평균 하나로는 안 보이는 분포를 봅니다. 구간의 경계를 배열에 두면 원하는 만큼 나눌 수 있습니다. 경계값은 뒤 구간에 들어갑니다.
+--- 코드
+static final long[] LIMITS = {1000, 3000};
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** 구간별 건수. 마지막은 가장 큰 경계 이상. */
+static int[] countRanges(Path path) throws IOException {
+    int[] counts = new int[LIMITS.length + 1];
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            long elapsed = elapsedOf(line);
+            if (elapsed < 0) {
+                continue;
+            }
+            int index = 0;
+            while (index < LIMITS.length && elapsed >= LIMITS[index]) {
+                index++;
+            }
+            counts[index]++;
+        }
+    }
+    return counts;
+}
+
+// 사용
+int[] counts = countRanges(Paths.get("app.log"));
+for (int i = 0; i < counts.length; i++) {
+    long from = i == 0 ? 0 : LIMITS[i - 1];
+    String name = i < LIMITS.length ? from + "~" + LIMITS[i] + "ms 미만" : from + "ms 이상";
+    System.out.println(name + " " + counts[i] + "건");
+}
+--- 결과
+0~1000ms 미만 5건
+1000~3000ms 미만 0건
+3000ms 이상 2건
+### 요청 하나에서 SQL 걸린 시간 합계 구하기
+> SQL 하나하나는 빠른데 수십 번 불러 느린 요청을 찾습니다. 요청 번호마다 SQL 시간의 합계와 횟수를 모읍니다. SQL 줄이 아닌 줄의 시간은 더하지 않습니다.
+--- 코드
+static final String SQL_WORD = " SQL ";
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 키: 요청 번호, 값: [합계, 횟수]. */
+static Map<String, long[]> sumSql(Path path) throws IOException {
+    Map<String, long[]> sums = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String traceId = after(line, "traceId=");
+            if (line.contains(SQL_WORD) && !traceId.isEmpty() && elapsedOf(line) >= 0) {
+                long[] sum = sums.computeIfAbsent(traceId, key -> new long[2]);
+                sum[0] += elapsedOf(line);
+                sum[1]++;
+            }
+        }
+    }
+    return sums;
+}
+
+// 사용
+for (Map.Entry<String, long[]> entry : sumSql(Paths.get("sql.log")).entrySet()) {
+    System.out.println(entry.getKey() + " SQL " + entry.getValue()[1] + "번 합계 " + entry.getValue()[0] + "ms");
+}
+--- 파일 sql.log
+09:00:01.100 traceId=a1f3 SQL OrderMapper.selectList elapsed=120ms
+09:00:01.200 traceId=b207 SQL PartMapper.select elapsed=15ms
+09:00:01.300 traceId=a1f3 SQL PartMapper.select elapsed=14ms
+09:00:01.320 traceId=a1f3 SQL PartMapper.select elapsed=16ms
+09:00:01.500 traceId=a1f3 요청 끝 elapsed=410ms
+09:00:01.510 traceId=b207 요청 끝 elapsed=30ms
+--- 결과
+a1f3 SQL 3번 합계 150ms
+b207 SQL 1번 합계 15ms
+### 느린 요청의 로그 전부 뽑기 (파일 두 번 읽기)
+> 먼저 기준을 넘은 요청 번호를 모으고, 다시 읽으며 그 번호의 줄을 모두 뽑습니다. 요청이 끝나야 걸린 시간을 알 수 있어 두 번 읽습니다. 넘은 요청이 없으면 아무것도 나오지 않습니다.
+--- 코드
+static final long LIMIT_MILLIS = 3000;
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+static List<String> readSlowRequests(Path path) throws IOException {
+    Set<String> slow = new HashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String traceId = after(line, "traceId=");
+            if (!traceId.isEmpty() && elapsedOf(line) > LIMIT_MILLIS) {
+                slow.add(traceId);
+            }
+        }
+    }
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (slow.contains(after(line, "traceId="))) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSlowRequests(Paths.get("trace.log"))) {
+    System.out.println(line);
+}
+--- 파일 trace.log
+09:00:01.000 traceId=a1f3 주문 요청 orderNo=SO-1001
+09:00:01.050 traceId=b207 부품 조회 partNo=FLT-20
+09:00:01.080 traceId=b207 요청 끝 elapsed=30ms
+09:00:01.200 traceId=a1f3 재고 확인 partNo=FLT-20
+09:00:04.900 traceId=a1f3 ERP 응답 수신
+09:00:05.000 traceId=a1f3 요청 끝 elapsed=4000ms
+--- 결과
+09:00:01.000 traceId=a1f3 주문 요청 orderNo=SO-1001
+09:00:01.200 traceId=a1f3 재고 확인 partNo=FLT-20
+09:00:04.900 traceId=a1f3 ERP 응답 수신
+09:00:05.000 traceId=a1f3 요청 끝 elapsed=4000ms
+### 전날보다 느려진 API 찾기
+> 두 날짜의 평균을 API 별로 비교해 정한 배율보다 느려진 것만 냅니다. 원래 아주 빠른 API 는 몇 ms 차이로도 배율이 커지므로 최소 차이도 같이 봅니다. 전날에 없던 API 는 비교하지 않습니다.
+--- 코드
+static final double RATE = 1.5;
+static final long MIN_DIFF_MILLIS = 100;
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** 「GET /api/orders」 처럼 메서드와 URL. 요청 줄이 아니면 빈 문자열. */
+static String apiOf(String line) {
+    int close = line.indexOf("] ");
+    int end = line.indexOf(" " + KEY);
+    return close < 0 || end < close + 2 ? "" : line.substring(close + 2, end);
+}
+
+/** 키: API, 값: 평균 밀리초. */
+static Map<String, Long> averages(Path path) throws IOException {
+    Map<String, long[]> sums = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (elapsedOf(line) >= 0 && !apiOf(line).isEmpty()) {
+                long[] sum = sums.computeIfAbsent(apiOf(line), key -> new long[2]);
+                sum[0] += elapsedOf(line);
+                sum[1]++;
+            }
+        }
+    }
+    Map<String, Long> averages = new TreeMap<>();
+    for (Map.Entry<String, long[]> entry : sums.entrySet()) {
+        averages.put(entry.getKey(), entry.getValue()[0] / entry.getValue()[1]);
+    }
+    return averages;
+}
+
+// 사용
+Map<String, Long> before = averages(Paths.get("app-20261223.log"));
+for (Map.Entry<String, Long> entry : averages(Paths.get("app-20261224.log")).entrySet()) {
+    Long old = before.get(entry.getKey());
+    long now = entry.getValue();
+    if (old != null && now >= old * RATE && now - old >= MIN_DIFF_MILLIS) {
+        System.out.println(entry.getKey() + " " + old + "ms -> " + now + "ms");
+    }
+}
+--- 파일 app-20261223.log
+2026-12-23 09:00:01.120 INFO  [exec-1] GET /api/orders elapsed=300ms
+2026-12-23 09:10:01.120 INFO  [exec-1] GET /api/orders elapsed=320ms
+2026-12-23 09:20:01.120 INFO  [exec-1] GET /api/parts elapsed=10ms
+2026-12-23 09:30:01.120 INFO  [exec-1] POST /api/orders elapsed=800ms
+--- 파일 app-20261224.log
+2026-12-24 09:00:01.120 INFO  [exec-1] GET /api/orders elapsed=900ms
+2026-12-24 09:10:01.120 INFO  [exec-1] GET /api/orders elapsed=700ms
+2026-12-24 09:20:01.120 INFO  [exec-1] GET /api/parts elapsed=40ms
+2026-12-24 09:30:01.120 INFO  [exec-1] POST /api/orders elapsed=850ms
+2026-12-24 09:40:01.120 INFO  [exec-1] GET /api/stocks elapsed=2000ms
+--- 결과
+GET /api/orders 310ms -> 800ms
+### 배치마다 다른 제한 시간을 넘은 것 찾기
+> 1분이면 끝나야 하는 배치와 1시간이 정상인 배치를 한 기준으로 볼 수 없습니다. 작업별 제한 시간을 Map 에 두고, 없는 작업은 기본값을 씁니다. 넘은 시간을 같이 보여 줍니다.
+--- 코드
+static final int DEFAULT_LIMIT_SECONDS = 600;
+static final Map<String, Integer> LIMIT_SECONDS = new HashMap<>();
+
+static {
+    LIMIT_SECONDS.put("ERP_SEND", 60);
+    LIMIT_SECONDS.put("MONTH_CLOSE", 3600);
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+static List<String> readOverLimit(Path path) throws IOException {
+    Map<String, LocalDateTime> starts = new HashMap<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            String job = after(line, "job=");
+            if (time == null || job.isEmpty()) {
+                continue;
+            }
+            if (line.endsWith(" 시작")) {
+                starts.put(job, time);
+            } else if (line.endsWith(" 종료") && starts.containsKey(job)) {
+                long seconds = Duration.between(starts.remove(job), time).getSeconds();
+                int limit = LIMIT_SECONDS.getOrDefault(job, DEFAULT_LIMIT_SECONDS);
+                if (seconds > limit) {
+                    result.add(job + " " + seconds + "초 (제한 " + limit + "초, " + (seconds - limit) + "초 초과)");
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readOverLimit(Paths.get("batch.log"))) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 01:00:00.000 INFO  job=MONTH_CLOSE 시작
+2026-12-24 01:50:00.000 INFO  job=MONTH_CLOSE 종료
+2026-12-24 02:00:00.000 INFO  job=ERP_SEND 시작
+2026-12-24 02:01:35.000 INFO  job=ERP_SEND 종료
+2026-12-24 03:00:00.000 INFO  job=STOCK_SUM 시작
+2026-12-24 03:12:00.000 INFO  job=STOCK_SUM 종료
+--- 결과
+ERP_SEND 95초 (제한 60초, 35초 초과)
+STOCK_SUM 720초 (제한 600초, 120초 초과)
+### 처리 건수로 초당 처리량 구하기 (진행 로그 구간별)
+> 「진행 5000건」 처럼 누적 건수를 찍는 배치에서 어느 구간부터 느려졌는지 봅니다. 앞 줄과의 건수 차이를 시각 차이로 나눕니다. 같은 시각에 두 줄이 찍히면 나누지 않고 다음 줄과 비교합니다.
+--- 코드
+static final String KEY = "진행 ";
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 「진행 5000건」 의 5000. 없으면 -1. */
+static long countOf(String line) {
+    int start = line.indexOf(KEY);
+    int end = line.indexOf("건", start + 1);
+    if (start < 0 || end < 0) {
+        return -1;
+    }
+    String number = line.substring(start + KEY.length(), end).replace(",", "").trim();
+    return number.matches("[0-9]+") ? Long.parseLong(number) : -1;
+}
+
+static List<String> readSpeed(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime beforeTime = null;
+    long beforeCount = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            long count = countOf(line);
+            if (time == null || count < 0) {
+                continue;
+            }
+            long millis = beforeTime == null ? 0 : Duration.between(beforeTime, time).toMillis();
+            if (millis > 0) {
+                result.add(beforeCount + "~" + count + "건: 초당 " + (count - beforeCount) * 1000 / millis + "건");
+            }
+            if (beforeTime == null || millis > 0) {
+                beforeTime = time;
+                beforeCount = count;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSpeed(Paths.get("batch.log"))) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 02:00:00.000 INFO  진행 0건
+2026-12-24 02:00:05.000 INFO  진행 5,000건
+2026-12-24 02:00:10.500 INFO  진행 10,000건
+2026-12-24 02:00:12.000 INFO  창고 A02 로 바뀜
+2026-12-24 02:00:35.500 INFO  진행 15,000건
+--- 결과
+0~5000건: 초당 1000건
+5000~10000건: 초당 909건
+10000~15000건: 초당 200건
+### 안쪽 호출이 있는 시작 · 종료에서 자기 시간만 구하기
+> 메서드 안에서 다른 메서드를 부르면 시작 · 종료가 겹쳐 찍힙니다. 스택에 쌓았다가 종료에서 꺼내고, 안쪽에서 쓴 시간을 빼면 그 메서드만의 시간이 나옵니다. 한 스레드의 로그에 쓰고, 이름이 맞지 않는 종료 줄은 건너뜁니다.
+--- 코드
+static final String START = "start ";
+static final String END = "end ";
+
+static class Call {
+    String name;
+    LocalDateTime start;
+    long inner;
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+static List<String> readCalls(Path path) throws IOException {
+    Deque<Call> stack = new ArrayDeque<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (line.contains(START)) {
+                Call call = new Call();
+                call.name = after(line, START);
+                call.start = time;
+                stack.push(call);
+            } else if (!stack.isEmpty() && line.contains(END) && after(line, END).equals(stack.peek().name)) {
+                Call call = stack.pop();
+                long total = Duration.between(call.start, time).toMillis();
+                result.add(call.name + " 전체 " + total + "ms, 자기 시간 " + (total - call.inner) + "ms");
+                if (!stack.isEmpty()) {
+                    stack.peek().inner += total;
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readCalls(Paths.get("call.log"))) {
+    System.out.println(line);
+}
+--- 파일 call.log
+2026-12-24 09:00:01.000 DEBUG start OrderService.save
+2026-12-24 09:00:01.100 DEBUG start StockService.reserve
+2026-12-24 09:00:01.150 DEBUG start StockDao.update
+2026-12-24 09:00:01.950 DEBUG end StockDao.update
+2026-12-24 09:00:02.000 DEBUG end StockService.reserve
+2026-12-24 09:00:02.010 DEBUG start OrderDao.insert
+2026-12-24 09:00:02.040 DEBUG end OrderDao.insert
+2026-12-24 09:00:02.200 DEBUG end OrderService.save
+--- 결과
+StockDao.update 전체 800ms, 자기 시간 800ms
+StockService.reserve 전체 900ms, 자기 시간 100ms
+OrderDao.insert 전체 30ms, 자기 시간 30ms
+OrderService.save 전체 1200ms, 자기 시간 270ms
+### 같은 시간에 겹쳐 돈 배치 찾기
+> 배치끼리 겹쳐 DB 가 느려질 때 무엇과 무엇이 같이 돌았는지 봅니다. 시작할 때 이미 돌고 있는 작업을 모두 적습니다. 종료 줄이 빠진 작업은 계속 돌고 있는 것으로 나오니 함께 확인하십시오.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+static List<String> readOverlaps(Path path) throws IOException {
+    Set<String> running = new LinkedHashSet<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String job = after(line, "job=");
+            if (job.isEmpty()) {
+                continue;
+            }
+            if (line.endsWith(" 시작")) {
+                if (!running.isEmpty() && line.length() > TIME_LENGTH) {
+                    result.add(line.substring(0, TIME_LENGTH) + " " + job + " 시작 때 실행 중: " + running);
+                }
+                running.add(job);
+            } else if (line.endsWith(" 종료")) {
+                running.remove(job);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readOverlaps(Paths.get("batch.log"))) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 02:00:00.000 INFO  job=STOCK_SUM 시작
+2026-12-24 02:10:00.000 INFO  job=ERP_SEND 시작
+2026-12-24 02:12:00.000 INFO  job=MONTH_CLOSE 시작
+2026-12-24 02:12:30.000 INFO  job=ERP_SEND 종료
+2026-12-24 02:30:00.000 INFO  job=STOCK_SUM 종료
+2026-12-24 02:40:00.000 INFO  job=MONTH_CLOSE 종료
+2026-12-24 03:00:00.000 INFO  job=FILE_LOAD 시작
+2026-12-24 03:01:00.000 INFO  job=FILE_LOAD 종료
+--- 결과
+2026-12-24 02:10:00 ERP_SEND 시작 때 실행 중: [STOCK_SUM]
+2026-12-24 02:12:00 MONTH_CLOSE 시작 때 실행 중: [STOCK_SUM, ERP_SEND]
+### 날짜별 배치 시간 추이 (폴더 안 파일 여러 개)
+> 데이터가 늘며 배치가 조금씩 느려지는지 봅니다. 날짜가 든 파일 이름으로 정렬해 하루에 한 줄씩 내고 앞날과의 차이를 붙입니다. 종료 줄이 없는 날은 「종료 없음」 으로 남깁니다.
+--- 코드
+static final String START_WORD = "재고 집계 시작";
+static final String END_WORD = "재고 집계 종료";
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 한 파일의 걸린 초. 시작이나 종료가 없으면 -1. */
+static long secondsOf(Path path) throws IOException {
+    LocalDateTime start = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && line.contains(START_WORD)) {
+                start = time;
+            } else if (time != null && start != null && line.contains(END_WORD)) {
+                return Duration.between(start, time).getSeconds();
+            }
+        }
+    }
+    return -1;
+}
+
+// 사용
+List<Path> files = new ArrayList<>();
+try (DirectoryStream<Path> stream = Files.newDirectoryStream(Paths.get("logs"), "batch-*.log")) {
+    for (Path file : stream) {
+        files.add(file);
+    }
+}
+Collections.sort(files);
+long before = -1;
+for (Path file : files) {
+    long seconds = secondsOf(file);
+    if (seconds < 0) {
+        System.out.println(file.getFileName() + " 종료 없음");
+        continue;
+    }
+    System.out.println(file.getFileName() + " " + seconds + "초" + (before < 0 ? "" : String.format(" (%+d)", seconds - before)));
+    before = seconds;
+}
+--- 파일 logs/batch-20261221.log
+2026-12-21 02:00:00.000 INFO  재고 집계 시작
+2026-12-21 02:01:20.000 INFO  재고 집계 종료
+--- 파일 logs/batch-20261222.log
+2026-12-22 02:00:00.000 INFO  재고 집계 시작
+2026-12-22 02:01:32.000 INFO  재고 집계 종료
+--- 파일 logs/batch-20261223.log
+2026-12-23 02:00:00.000 INFO  재고 집계 시작
+2026-12-23 02:00:10.000 ERROR 파일 없음
+--- 파일 logs/batch-20261224.log
+2026-12-24 02:00:00.000 INFO  재고 집계 시작
+2026-12-24 02:02:15.000 INFO  재고 집계 종료
+--- 결과
+batch-20261221.log 80초
+batch-20261222.log 92초 (+12)
+batch-20261223.log 종료 없음
+batch-20261224.log 135초 (+43)
+### MyBatis SQL 걸린 시간 (Preparing 부터 Total 까지)
+> MyBatis DEBUG 로그에는 걸린 시간이 없어 「==>  Preparing:」 과 「<==      Total:」 · 「<==    Updates:」 줄의 시각을 뺍니다. 매퍼 이름과 스레드가 같은 것끼리 짝지어 동시에 돈 SQL 이 섞이지 않습니다. 결과 줄 수에 따라 받는 시간까지 들어간 값입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 스레드부터 매퍼 이름까지(「 - 」 앞). 같은 SQL 의 줄을 묶는 키. */
+static String keyOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < TIME_LENGTH ? "" : line.substring(TIME_LENGTH, end).trim();
+}
+
+static List<String> readSqlTimes(Path path) throws IOException {
+    Map<String, LocalDateTime> starts = new HashMap<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            String key = keyOf(line);
+            if (time == null || key.isEmpty()) {
+                continue;
+            }
+            if (line.contains("Preparing:")) {
+                starts.put(key, time);
+            } else if ((line.contains("Total:") || line.contains("Updates:")) && starts.containsKey(key)) {
+                String mapper = key.substring(key.lastIndexOf(' ') + 1);
+                String rows = line.substring(line.lastIndexOf(':') + 1).trim();
+                result.add(mapper + " " + Duration.between(starts.remove(key), time).toMillis() + "ms " + rows + "건");
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSqlTimes(Paths.get("mybatis.log"))) {
+    System.out.println(line);
+}
+--- 파일 mybatis.log
+2026-12-24 09:00:01.000 [exec-1] DEBUG OrderMapper.selectList - ==>  Preparing: SELECT ORDER_NO FROM TB_ORDER WHERE ORDER_DATE = ?
+2026-12-24 09:00:01.002 [exec-1] DEBUG OrderMapper.selectList - ==> Parameters: 20261224(String)
+2026-12-24 09:00:01.010 [exec-2] DEBUG OrderMapper.selectList - ==>  Preparing: SELECT ORDER_NO FROM TB_ORDER WHERE ORDER_DATE = ?
+2026-12-24 09:00:01.060 [exec-2] DEBUG OrderMapper.selectList - <==      Total: 3
+2026-12-24 09:00:02.450 [exec-1] DEBUG OrderMapper.selectList - <==      Total: 5210
+2026-12-24 09:00:02.500 [exec-1] DEBUG OrderMapper.update - ==>  Preparing: UPDATE TB_ORDER SET STATUS = ? WHERE ORDER_NO = ?
+2026-12-24 09:00:02.512 [exec-1] DEBUG OrderMapper.update - <==    Updates: 1
+--- 결과
+OrderMapper.selectList 50ms 3건
+OrderMapper.selectList 1450ms 5210건
+OrderMapper.update 12ms 1건
+### Tomcat access log 에서 느린 요청 (줄 끝의 %D)
+> AccessLogValve 패턴 끝에 %D 를 넣으면 걸린 시간이 줄 맨 뒤에 나옵니다. 단위는 Tomcat 9 까지 밀리초이고 그 뒤 판은 마이크로초이므로, 서버 판에 맞게 나누는 값을 바꾸십시오. 큰따옴표 사이가 요청 메서드와 URL 입니다.
+--- 코드
+static final long LIMIT_MILLIS = 1000;
+/** %D 가 밀리초면 1, 마이크로초면 1000. */
+static final long UNITS_PER_MILLI = 1;
+
+static List<String> readSlow(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int open = line.indexOf('"');
+            int close = line.indexOf('"', open + 1);
+            String last = line.substring(line.lastIndexOf(' ') + 1);
+            if (open < 0 || close < 0 || !last.matches("[0-9]+")) {
+                continue;
+            }
+            long millis = Long.parseLong(last) / UNITS_PER_MILLI;
+            if (millis > LIMIT_MILLIS) {
+                result.add(millis + "ms " + line.substring(open + 1, close));
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSlow(Paths.get("localhost_access_log.2026-12-24.txt"))) {
+    System.out.println(line);
+}
+--- 파일 localhost_access_log.2026-12-24.txt
+192.0.2.15 - - [24/Dec/2026:09:00:01 +0900] "GET /api/orders HTTP/1.1" 200 5120 350
+192.0.2.18 - - [24/Dec/2026:09:00:07 +0900] "POST /api/orders HTTP/1.1" 200 88 5120
+192.0.2.18 - - [24/Dec/2026:09:00:09 +0900] "GET /api/parts/excel HTTP/1.1" 200 - 2210
+192.0.2.20 - - [24/Dec/2026:09:00:10 +0900] "GET /favicon.ico HTTP/1.1" 404 - -
+--- 결과
+5120ms POST /api/orders HTTP/1.1
+2210ms GET /api/parts/excel HTTP/1.1
+### nginx 로그의 초 단위 값 읽기 (request_time · upstream_response_time)
+> nginx 는 0.350 처럼 초로 남깁니다. 전체 시간에서 WAS 응답 시간을 빼면 네트워크 · nginx 쪽에서 쓴 시간입니다. WAS 로 넘기지 않은 요청은 - 로 찍히므로 0으로 봅니다.
+--- 코드
+/** word 바로 뒤부터 공백까지. 없으면 빈 문자열. */
+static String after(String line, String word) {
+    int start = line.indexOf(word);
+    if (start < 0) {
+        return "";
+    }
+    start += word.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 「0.350」 초를 밀리초로. 「-」 이나 빈 값, 여러 서버 값(쉼표)처럼 숫자가 아니면 0. */
+static long toMillis(String seconds) {
+    if (!seconds.matches("[0-9]+(\\.[0-9]+)?")) {
+        return 0;
+    }
+    return new BigDecimal(seconds).multiply(BigDecimal.valueOf(1000)).longValue();
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("nginx.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!after(line, "rt=").isEmpty()) {
+            long total = toMillis(after(line, "rt="));
+            long was = toMillis(after(line, "urt="));
+            System.out.println(after(line, "uri=") + " 전체 " + total + "ms, WAS " + was + "ms, 그 밖 " + (total - was) + "ms");
+        }
+    }
+}
+--- 파일 nginx.log
+2026-12-24T09:00:01+09:00 uri=/api/orders status=200 rt=0.350 urt=0.342
+2026-12-24T09:00:05+09:00 uri=/api/parts/excel status=200 rt=4.120 urt=1.005
+2026-12-24T09:00:06+09:00 uri=/css/main.css status=304 rt=0.000 urt=-
+--- 결과
+/api/orders 전체 350ms, WAS 342ms, 그 밖 8ms
+/api/parts/excel 전체 4120ms, WAS 1005ms, 그 밖 3115ms
+/css/main.css 전체 0ms, WAS 0ms, 그 밖 0ms
+### Spring StopWatch prettyPrint 표 읽기 (나노초)
+> StopWatch.prettyPrint() 출력에서 작업 이름과 시간을 뽑습니다. 첫 값이 숫자이고 둘째 값이 % 로 끝나는 줄만 작업 줄로 봅니다. 작업 이름에 공백이 있어도 되도록 셋으로만 나눕니다. 머리글이 ns 가 아니라 ms 이면 나누는 값을 1로 바꾸십시오. Spring 6.1 부터는 초(소수)가 기본이므로 prettyPrint(TimeUnit.NANOSECONDS) 로 찍은 출력에 씁니다.
+--- 코드
+static final long NANOS_PER_MILLI = 1_000_000;
+
+/** 키: 작업 이름, 값: 밀리초. */
+static Map<String, Long> readTasks(Path path) throws IOException {
+    Map<String, Long> tasks = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String[] words = line.trim().split("\\s+", 3);
+            if (words.length == 3 && words[0].matches("[0-9]+") && words[1].endsWith("%")) {
+                tasks.put(words[2], Long.parseLong(words[0]) / NANOS_PER_MILLI);
+            }
+        }
+    }
+    return tasks;
+}
+
+// 사용
+for (Map.Entry<String, Long> entry : readTasks(Paths.get("app.log")).entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue() + "ms");
+}
+--- 파일 app.log
+2026-12-24 09:00:05.310 INFO  [sched-1] StopWatch '주문 배치': running time = 1850000000 ns
+---------------------------------------------
+ns         %     Task name
+---------------------------------------------
+350000000  019%  주문 읽기
+1200000000  065%  ERP 전송
+300000000  016%  결과 저장
+
+2026-12-24 09:00:05.320 INFO  [sched-1] 주문 배치 종료
+--- 결과
+주문 읽기 350ms
+ERP 전송 1200ms
+결과 저장 300ms
+### StopWatch 한 줄 출력 읽기 (이름 · 전체 시간)
+> shortSummary() 나 toString() 은 「StopWatch '이름': 시간」 한 줄로 찍습니다. Spring 판에 따라 「running time (millis) = 1234」 · 「running time = 1234 ns」 · 「1.234 seconds」 로 다르므로 단위까지 읽어 밀리초로 맞춥니다. 숫자가 아니거나 모르는 단위면 건너뜁니다.
+--- 코드
+static final String NAME = "StopWatch '";
+static final List<String> TIME_WORDS = Arrays.asList("running time (millis) = ", "running time = ");
+static final Map<String, String> UNIT_MILLIS = new HashMap<>();
+
+static {
+    UNIT_MILLIS.put("", "1");
+    UNIT_MILLIS.put("ns", "0.000001");
+    UNIT_MILLIS.put("seconds", "1000");
+}
+
+/** 「이름 밀리초ms」. StopWatch 줄이 아니면 null. */
+static String parse(String line) {
+    int nameStart = line.indexOf(NAME);
+    int nameEnd = line.indexOf("':", nameStart + NAME.length());
+    if (nameStart < 0 || nameEnd < 0) {
+        return null;
+    }
+    String text = line.substring(nameEnd + 2).trim();
+    for (String word : TIME_WORDS) {
+        text = text.replace(word, "");
+    }
+    String[] words = text.split("[ ;]");
+    String unit = UNIT_MILLIS.get(words.length < 2 ? "" : words[1]);
+    if (unit == null || !words[0].matches("[0-9]+(\\.[0-9]+)?")) {
+        return null;
+    }
+    BigDecimal millis = new BigDecimal(words[0]).multiply(new BigDecimal(unit));
+    return line.substring(nameStart + NAME.length(), nameEnd) + " " + millis.longValue() + "ms";
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("watch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String result = parse(line);
+        if (result != null) {
+            System.out.println(result);
+        }
+    }
+}
+--- 파일 watch.log
+2026-12-24 09:00:05 INFO  StopWatch '주문 배치': running time = 1850000000 ns
+2026-12-24 09:10:05 INFO  StopWatch '재고 집계': running time (millis) = 1234; [읽기] took 1000 = 81%
+2026-12-24 09:20:05 INFO  StopWatch 'ERP 전송': 2.35 seconds
+2026-12-24 09:30:05 INFO  StopWatch 이름 없음
+--- 결과
+주문 배치 1850ms
+재고 집계 1234ms
+ERP 전송 2350ms
+### 걸린 시간 결과를 탭 구분 파일로 저장 (엑셀에 붙이기)
+> 시각 · API · 밀리초만 뽑아 표로 씁니다. 탭으로 나눠 두면 엑셀에 그대로 붙여 그래프를 그릴 수 있습니다. 리턴값은 쓴 건수이고, 0이면 제목 줄만 남습니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+static final String KEY = "elapsed=";
+
+/** elapsed= 뒤의 밀리초. 없거나 숫자가 아니면 -1. */
+static long elapsedOf(String line) {
+    int start = line.indexOf(KEY);
+    if (start < 0) {
+        return -1;
+    }
+    start += KEY.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** 「GET /api/orders」 처럼 메서드와 URL. 요청 줄이 아니면 빈 문자열. */
+static String apiOf(String line) {
+    int close = line.indexOf("] ");
+    int end = line.indexOf(" " + KEY);
+    return close < 0 || end < close + 2 ? "" : line.substring(close + 2, end);
+}
+
+static int writeTable(Path source, Path target) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8);
+         BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
+        writer.write("시각\tAPI\t밀리초");
+        writer.newLine();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            long elapsed = elapsedOf(line);
+            if (elapsed >= 0 && !apiOf(line).isEmpty() && line.length() > TIME_LENGTH) {
+                writer.write(line.substring(0, TIME_LENGTH) + "\t" + apiOf(line) + "\t" + elapsed);
+                writer.newLine();
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+System.out.println(writeTable(Paths.get("app.log"), Paths.get("elapsed.txt")) + "건");
+--- 결과
+7건
+── 만든 파일: elapsed.txt
+시각	API	밀리초
+2026-12-24 09:00:01	GET /api/orders	350
+2026-12-24 09:00:02	GET /api/parts	42
+2026-12-24 09:00:07	POST /api/orders	5120
+2026-12-24 09:10:11	GET /api/orders	410
+2026-12-24 10:02:30	GET /api/orders	3240
+2026-12-24 10:03:01	GET /api/parts	58
+2026-12-24 10:15:44	POST /api/orders	880

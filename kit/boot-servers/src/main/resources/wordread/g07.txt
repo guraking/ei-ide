@@ -1,0 +1,1713 @@
+## 앞뒤 줄 같이
+--- 파일 app.log
+2026-12-24 10:00:00 INFO  [exec-1] 주문 조회 orderNo=SO-1001
+2026-12-24 10:00:01 INFO  [exec-2] 재고 조회 partNo=FLT-20
+2026-12-24 10:00:02 DEBUG [exec-1] UPDATE TB_ORDER SET STATUS = 'C'
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+    at com.example.OrderDao.update(OrderDao.java:42)
+2026-12-24 10:00:04 WARN  [exec-2] 재고 부족 partNo=FLT-20
+2026-12-24 10:00:05 INFO  [exec-3] 배치 상태 확인
+2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+### 찾은 줄과 그 뒤 n줄 (grep -A)
+> 에러 다음에 이어지는 내용을 볼 때 씁니다. 뒤 n줄을 읽는 중에 단어가 또 나오면 거기서부터 다시 n줄을 셉니다.
+--- 코드
+/** word 가 든 줄과 그 뒤 after 줄. */
+static List<String> withAfter(Path path, String word, int after) throws IOException {
+    List<String> result = new ArrayList<>();
+    int remain = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                remain = after + 1;
+            }
+            if (remain > 0) {
+                result.add(line);
+                remain--;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : withAfter(Paths.get("app.log"), "ERROR", 2)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+    at com.example.OrderDao.update(OrderDao.java:42)
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+### 찾은 줄과 그 앞 n줄 (grep -B)
+> 에러가 나기 직전에 무엇을 했는지 볼 때 씁니다. 지나간 줄은 n개만 들고 있어 큰 파일도 메모리를 거의 쓰지 않습니다.
+--- 코드
+/** word 가 든 줄과 그 앞 before 줄. */
+static List<String> withBefore(Path path, String word, int before) throws IOException {
+    List<String> result = new ArrayList<>();
+    Deque<String> recent = new ArrayDeque<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                result.addAll(recent);
+                recent.clear();
+                result.add(line);
+                continue;
+            }
+            recent.addLast(line);
+            if (recent.size() > before) {
+                recent.removeFirst();
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : withBefore(Paths.get("app.log"), "ERROR", 2)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 10:00:01 INFO  [exec-2] 재고 조회 partNo=FLT-20
+2026-12-24 10:00:02 DEBUG [exec-1] UPDATE TB_ORDER SET STATUS = 'C'
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+2026-12-24 10:00:05 INFO  [exec-3] 배치 상태 확인
+2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+### 앞 n줄 · 뒤 m줄 같이, 겹친 줄은 한 번만 (grep -C)
+> 앞에 보일 줄 수와 뒤에 보일 줄 수를 따로 정합니다. 찾은 줄이 가까이 있어도 같은 줄이 두 번 나오지 않습니다.
+--- 코드
+/** word 가 든 줄의 앞 before 줄, 뒤 after 줄까지. 겹친 줄은 한 번만. */
+static List<String> around(Path path, String word, int before, int after) throws IOException {
+    List<String> result = new ArrayList<>();
+    Deque<String> recent = new ArrayDeque<>();
+    int remain = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                result.addAll(recent);
+                recent.clear();
+                remain = after + 1;
+            }
+            if (remain > 0) {
+                result.add(line);
+                remain--;
+                continue;
+            }
+            recent.addLast(line);
+            if (recent.size() > before) {
+                recent.removeFirst();
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int before = 1;
+int after = 2;
+for (String line : around(Paths.get("app.log"), "ERROR", before, after)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 10:00:02 DEBUG [exec-1] UPDATE TB_ORDER SET STATUS = 'C'
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+    at com.example.OrderDao.update(OrderDao.java:42)
+2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+### 떨어진 묶음 사이에 구분선 넣기 (--)
+> 앞뒤 줄을 여러 묶음 출력할 때 어디서 끊겼는지 보이게 합니다. 바로 이어진 묶음 사이에는 선을 넣지 않습니다.
+--- 코드
+static final String SEPARATOR = "--";
+
+/** word 앞뒤 줄. 줄이 건너뛴 곳에만 SEPARATOR 를 넣는다. */
+static List<String> aroundWithLines(Path path, String word, int before, int after) throws IOException {
+    List<String> result = new ArrayList<>();
+    Deque<String> recent = new ArrayDeque<>();
+    int remain = 0;
+    boolean skipped = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                if (skipped && !result.isEmpty()) {
+                    result.add(SEPARATOR);
+                }
+                skipped = false;
+                result.addAll(recent);
+                recent.clear();
+                remain = after + 1;
+            }
+            if (remain > 0) {
+                result.add(line);
+                remain--;
+                continue;
+            }
+            recent.addLast(line);
+            if (recent.size() > before) {
+                recent.removeFirst();
+                skipped = true;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : aroundWithLines(Paths.get("app.log"), "ERROR", 1, 1)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 10:00:02 DEBUG [exec-1] UPDATE TB_ORDER SET STATUS = 'C'
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+--
+2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+### 앞뒤 줄에 줄 번호 붙이고 찾은 줄에 > 표시
+> 편집기에서 그 줄로 바로 갈 수 있게 줄 번호를 붙입니다. 찾은 줄만 > 로 시작해 눈에 띕니다.
+--- 코드
+/** 「표시 줄번호: 내용」 모양의 앞뒤 줄. */
+static List<String> numberedAround(Path path, String word, int before, int after) throws IOException {
+    List<String> result = new ArrayList<>();
+    Deque<String> recent = new ArrayDeque<>();
+    int lineNo = 0;
+    int remain = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            boolean found = line.contains(word);
+            String numbered = (found ? "> " : "  ") + lineNo + ": " + line;
+            if (found) {
+                result.addAll(recent);
+                recent.clear();
+                remain = after + 1;
+            }
+            if (remain > 0) {
+                result.add(numbered);
+                remain--;
+                continue;
+            }
+            recent.addLast(numbered);
+            if (recent.size() > before) {
+                recent.removeFirst();
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : numberedAround(Paths.get("app.log"), "메일 발송 실패", 2, 2)) {
+    System.out.println(line);
+}
+--- 결과
+  8: 2026-12-24 10:00:05 INFO  [exec-3] 배치 상태 확인
+  9: 2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+> 10: 2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+  11: 2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+### 작은 파일에서 줄 번호로 앞뒤 자르기 (파일 처음 · 끝에 걸릴 때)
+> 전체를 읽어 두고 번호로 자릅니다. Math.max 와 Math.min 으로 막아 첫 줄이나 마지막 줄에서 찾아도 예외가 나지 않습니다. 설정 파일처럼 작은 파일에만 씁니다.
+--- 코드
+/** center 번째(0부터) 줄의 앞뒤 줄. 파일 처음 · 끝을 넘지 않는다. */
+static List<String> slice(List<String> lines, int center, int before, int after) {
+    int from = Math.max(0, center - before);
+    int to = Math.min(lines.size(), center + after + 1);
+    return lines.subList(from, to);
+}
+
+// 사용
+List<String> lines = Files.readAllLines(Paths.get("server.properties"), StandardCharsets.UTF_8);
+for (int i = 0; i < lines.size(); i++) {
+    if (lines.get(i).contains("port=")) {
+        System.out.println((i + 1) + "번째 줄 앞뒤 " + slice(lines, i, 2, 2));
+    }
+}
+--- 파일 server.properties
+http.port=8080
+http.timeout=30
+db.host=10.0.0.15
+db.pool=20
+db.port=1521
+--- 결과
+1번째 줄 앞뒤 [http.port=8080, http.timeout=30, db.host=10.0.0.15]
+5번째 줄 앞뒤 [db.host=10.0.0.15, db.pool=20, db.port=1521]
+### 찾은 줄은 빼고 앞뒤 줄만
+> 제목이나 표시 줄로 자리를 찾되 그 줄은 필요 없을 때 씁니다. 앞 줄과 뒤 줄을 따로 받아 보기 쉽게 나눕니다.
+--- 코드
+// 사용
+String word = "===== 마감 =====";
+int count = 2;
+Deque<String> recent = new ArrayDeque<>();
+int remain = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("close.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.equals(word)) {
+            System.out.println("마감 전 " + recent);
+            remain = count;
+        } else if (remain > 0) {
+            System.out.println("마감 후 " + line);
+            remain--;
+        }
+        recent.addLast(line);
+        if (recent.size() > count) {
+            recent.removeFirst();
+        }
+    }
+}
+--- 파일 close.log
+접수 120건
+확정 118건
+미처리 2건
+===== 마감 =====
+이월 2건
+신규 0건
+서버 시각 18:00
+--- 결과
+마감 전 [확정 118건, 미처리 2건]
+마감 후 이월 2건
+마감 후 신규 0건
+### 처음 찾은 것만 앞뒤 줄 보고 끝내기
+> 같은 에러가 되풀이될 때 맨 처음 것이 원인인 경우가 많습니다. 뒤 줄까지 채우면 바로 return 해서 나머지 파일은 읽지 않습니다.
+--- 코드
+/** 처음 나온 word 의 앞 before 줄 · 뒤 after 줄. 없으면 빈 목록. */
+static List<String> firstAround(Path path, String word, int before, int after) throws IOException {
+    Deque<String> lines = new ArrayDeque<>();
+    int remain = -1;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lines.addLast(line);
+            if (remain < 0 && line.contains(word)) {
+                remain = after;
+            } else if (remain > 0) {
+                remain--;
+            } else if (remain < 0 && lines.size() > before) {
+                lines.removeFirst();
+            }
+            if (remain == 0) {
+                return new ArrayList<>(lines);
+            }
+        }
+    }
+    return remain < 0 ? new ArrayList<>() : new ArrayList<>(lines);
+}
+
+// 사용
+for (String line : firstAround(Paths.get("app.log"), "ERROR", 1, 2)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 10:00:02 DEBUG [exec-1] UPDATE TB_ORDER SET STATUS = 'C'
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+    at com.example.OrderDao.update(OrderDao.java:42)
+### 마지막으로 찾은 것만 앞뒤 줄
+> 가장 최근 에러 하나만 볼 때 씁니다. 찾을 때마다 묶음을 새로 만들어 끝에는 마지막 묶음만 남습니다.
+--- 코드
+/** 마지막에 나온 word 의 앞 before 줄 · 뒤 after 줄. 없으면 빈 목록. */
+static List<String> lastAround(Path path, String word, int before, int after) throws IOException {
+    List<String> block = new ArrayList<>();
+    Deque<String> recent = new ArrayDeque<>();
+    int remain = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                block = new ArrayList<>(recent);
+                block.add(line);
+                remain = after;
+            } else if (remain > 0) {
+                block.add(line);
+                remain--;
+            }
+            recent.addLast(line);
+            if (recent.size() > before) {
+                recent.removeFirst();
+            }
+        }
+    }
+    return block;
+}
+
+// 사용
+for (String line : lastAround(Paths.get("app.log"), "ERROR", 2, 3)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 10:00:05 INFO  [exec-3] 배치 상태 확인
+2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+### n번째로 찾은 줄과 뒤 줄
+> 세 번째 재시도처럼 몇 번째인지 정해져 있을 때 씁니다. 그만큼 나오지 않으면 빈 목록이라 안내를 출력합니다.
+--- 코드
+/** word 가 nth 번째(1부터)로 나온 줄과 뒤 after 줄. 그만큼 없으면 빈 목록. */
+static List<String> nthWithAfter(Path path, String word, int nth, int after) throws IOException {
+    List<String> result = new ArrayList<>();
+    int found = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                found++;
+            }
+            if (found >= nth) {
+                result.add(line);
+                if (result.size() > after) {
+                    break;
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+System.out.println(nthWithAfter(Paths.get("retry.log"), "재시도", 3, 1));
+List<String> fifth = nthWithAfter(Paths.get("retry.log"), "재시도", 5, 1);
+System.out.println(fifth.isEmpty() ? "다섯 번째 재시도는 없습니다." : fifth);
+--- 파일 retry.log
+09:00:01 재시도 IF_ORDER_01
+09:00:01 결과 FAIL
+09:00:11 재시도 IF_ORDER_01
+09:00:11 결과 FAIL
+09:00:21 재시도 IF_ORDER_01
+09:00:21 결과 OK
+--- 결과
+[09:00:21 재시도 IF_ORDER_01, 09:00:21 결과 OK]
+다섯 번째 재시도는 없습니다.
+### 묶음은 몇 개까지만 (에러가 수천 번일 때)
+> 같은 에러가 끝없이 나오는 로그에서 앞의 몇 묶음만 봅니다. 정한 수를 넘으면 읽기를 멈춥니다.
+--- 코드
+// 사용
+String word = "ERROR";
+int maxBlocks = 2;
+int after = 1;
+int blocks = 0;
+int remain = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("loop.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (remain == 0 && line.contains(word)) {
+            if (blocks == maxBlocks) {
+                System.out.println("... 더 있음");
+                break;
+            }
+            blocks++;
+            remain = after + 1;
+            System.out.println("[" + blocks + "]");
+        }
+        if (remain > 0) {
+            System.out.println(line);
+            remain--;
+        }
+    }
+}
+--- 파일 loop.log
+09:00:01 ERROR 연결 실패 server=10.0.0.15
+09:00:01 INFO  5초 뒤 재연결
+09:00:06 ERROR 연결 실패 server=10.0.0.15
+09:00:06 INFO  5초 뒤 재연결
+09:00:11 ERROR 연결 실패 server=10.0.0.15
+09:00:11 INFO  5초 뒤 재연결
+--- 결과
+[1]
+09:00:01 ERROR 연결 실패 server=10.0.0.15
+09:00:01 INFO  5초 뒤 재연결
+[2]
+09:00:06 ERROR 연결 실패 server=10.0.0.15
+09:00:06 INFO  5초 뒤 재연결
+... 더 있음
+### 바로 다음 줄의 값
+> 제목 줄 아래에 값이 따로 찍히는 로그에서 씁니다. 찾은 줄이 파일의 마지막 줄이면 다음 줄이 없으므로 아무것도 나오지 않습니다.
+--- 코드
+/** word 가 든 줄마다 바로 다음 줄. */
+static List<String> nextLines(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean found = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (found) {
+                result.add(line.trim());
+            }
+            found = line.contains(word);
+        }
+    }
+    return result;
+}
+
+// 사용
+System.out.println(nextLines(Paths.get("recv.log"), "수신 전문:"));
+--- 파일 recv.log
+09:00:01 수신 전문:
+  SO-1001|BRG-6204|120
+09:00:02 저장 완료
+09:00:05 수신 전문:
+  SO-1002|FLT-20|15
+09:00:09 수신 전문:
+--- 결과
+[SO-1001|BRG-6204|120, SO-1002|FLT-20|15]
+### 바로 앞줄의 값
+> 결과만 찍히고 대상은 앞줄에 있는 로그에서 씁니다. 첫 줄에서 찾으면 앞줄이 없어 null 이므로 안내로 바꿔 출력합니다.
+--- 코드
+// 사용
+String word = "결과 FAIL";
+String previous = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("if.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(word)) {
+            System.out.println(previous == null ? "(앞줄 없음)" : previous);
+        }
+        previous = line;
+    }
+}
+--- 파일 if.log
+결과 FAIL
+전송 IF_ORDER_01
+결과 OK
+전송 IF_ORDER_02
+결과 FAIL
+전송 IF_STOCK_01
+결과 FAIL
+--- 결과
+(앞줄 없음)
+전송 IF_ORDER_02
+전송 IF_STOCK_01
+### 찾은 줄에서 n줄 아래의 값
+> 출력 모양이 고정된 보고서에서 제목으로부터 몇 줄 아래에 값이 있을 때 씁니다. 파일이 먼저 끝나면 null 입니다.
+--- 코드
+/** 처음 나온 word 에서 offset 줄 아래의 줄. 없으면 null. */
+static String lineBelow(Path path, String word, int offset) throws IOException {
+    int remain = -1;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (remain < 0) {
+                if (line.contains(word)) {
+                    remain = offset;
+                }
+                continue;
+            }
+            remain--;
+            if (remain == 0) {
+                return line.trim();
+            }
+        }
+    }
+    return null;
+}
+
+// 사용
+int totalOffset = 3;
+System.out.println(lineBelow(Paths.get("report.txt"), "[A창고]", totalOffset));
+System.out.println(lineBelow(Paths.get("report.txt"), "[B창고]", totalOffset));
+--- 파일 report.txt
+재고 보고서 2026-12-24
+[A창고]
+ BRG-6204   120
+ FLT-20      15
+ 합계       135
+[B창고]
+ VLV-7        3
+--- 결과
+합계       135
+null
+### 찾은 줄에서 n줄 위의 값
+> 「합계 0」 이 나온 표의 이름이 두 줄 위에 있는 것처럼 위쪽 줄이 필요할 때 씁니다. 지나간 n줄 중 가장 오래된 것이 n줄 위입니다.
+--- 코드
+// 사용
+String word = "처리 0건";
+int offset = 2;
+Deque<String> recent = new ArrayDeque<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(word) && recent.size() == offset) {
+            System.out.println(recent.peekFirst());
+        }
+        recent.addLast(line);
+        if (recent.size() > offset) {
+            recent.removeFirst();
+        }
+    }
+}
+--- 파일 batch.log
+JOB ORDER_CLOSE
+대상 조회
+처리 120건
+JOB STOCK_SYNC
+대상 조회
+처리 0건
+JOB PART_MASTER
+대상 조회
+처리 0건
+--- 결과
+JOB STOCK_SYNC
+JOB PART_MASTER
+### 빈 줄을 건너뛰고 다음에 나오는 값
+> 제목 아래에 빈 줄이 하나일 수도 여러 개일 수도 있을 때 씁니다. 비어 있지 않은 첫 줄을 값으로 봅니다.
+--- 코드
+/** 처음 나온 word 아래에서 비어 있지 않은 첫 줄. 없으면 null. */
+static String nextNonBlank(Path path, String word) throws IOException {
+    boolean found = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (found && !line.trim().isEmpty()) {
+                return line.trim();
+            }
+            if (line.contains(word)) {
+                found = true;
+            }
+        }
+    }
+    return null;
+}
+
+// 사용
+System.out.println(nextNonBlank(Paths.get("notice.txt"), "작업 시각"));
+System.out.println(nextNonBlank(Paths.get("notice.txt"), "대상 서버"));
+System.out.println(nextNonBlank(Paths.get("notice.txt"), "담당"));
+--- 파일 notice.txt
+작업 시각
+
+2026-12-24 22:00
+
+대상 서버
+
+
+10.0.0.15
+담당
+--- 결과
+2026-12-24 22:00
+10.0.0.15
+null
+### 다음 빈 줄 전까지 읽기
+> 문단이 빈 줄로 나뉜 txt 에서 제목 아래 내용만 읽습니다. 공백만 든 줄도 빈 줄로 봅니다. 마지막 문단이라 빈 줄이 없으면 파일 끝까지입니다.
+--- 코드
+/** 처음 나온 title 줄 아래에서 빈 줄 전까지. title 이 없으면 빈 목록. */
+static List<String> untilBlank(Path path, String title) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (inside && line.trim().isEmpty()) {
+                break;
+            }
+            if (inside) {
+                result.add(line);
+            } else if (line.startsWith(title)) {
+                inside = true;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : untilBlank(Paths.get("release.txt"), "변경 내용")) {
+    System.out.println(line);
+}
+--- 파일 release.txt
+버전 2.3.1
+
+변경 내용
+- 주문 목록 정렬 추가
+- 재고 음수 표시 오류 수정
+   
+적용 서버
+- 10.0.0.15
+--- 결과
+- 주문 목록 정렬 추가
+- 재고 음수 표시 오류 수정
+### 찾은 줄 아래 들여쓴 줄까지
+> 공백이나 탭으로 시작하는 줄은 바로 위 줄에 딸린 내용으로 봅니다. YAML · 스택트레이스 · 상세 목록에 씁니다.
+--- 코드
+/** word 가 든 줄과 그 아래 들여쓴 줄. */
+static List<String> withIndented(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean indented = line.startsWith(" ") || line.startsWith("\t");
+            if (!indented) {
+                inside = line.contains(word);
+            }
+            if (inside) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : withIndented(Paths.get("order.log"), "SO-1002")) {
+    System.out.println(line);
+}
+--- 파일 order.log
+주문 SO-1001
+  BRG-6204 10
+주문 SO-1002
+  FLT-20 5
+    비고: 긴급
+  VLV-7 1
+주문 SO-1003
+  PMP-100 2
+--- 결과
+주문 SO-1002
+  FLT-20 5
+    비고: 긴급
+  VLV-7 1
+### 다음 날짜 줄이 나오기 전까지 (에러 전체 내용)
+> 날짜로 시작하지 않는 줄은 앞 로그에 이어진 내용입니다. 에러 줄부터 다음 로그 줄 전까지 읽으면 스택트레이스가 통째로 나옵니다.
+--- 코드
+/** yyyy-MM-dd 로 시작하는 줄인지. */
+static boolean startsWithDate(String line) {
+    return line.length() >= 10 && line.charAt(4) == '-' && line.charAt(7) == '-' && Character.isDigit(line.charAt(0));
+}
+
+// 사용
+String word = " ERROR ";
+boolean inside = false;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (startsWithDate(line)) {
+            inside = line.contains(word);
+        }
+        if (inside) {
+            System.out.println(line);
+        }
+    }
+}
+--- 결과
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+    at com.example.OrderDao.update(OrderDao.java:42)
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+### 찾은 줄부터 끝 단어가 나올 때까지 뒤로
+> 요청을 받은 줄부터 응답을 보낸 줄까지 봅니다. 끝 단어가 끝내 안 나올 수 있으므로 최대 줄 수를 정해 둡니다.
+--- 코드
+/** start 줄부터 end 줄까지. end 가 없으면 maxLines 줄에서 끊는다. */
+static List<String> untilWord(Path path, String start, String end, int maxLines) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (result.isEmpty() && !line.contains(start)) {
+                continue;
+            }
+            result.add(line);
+            if (line.contains(end) || result.size() == maxLines) {
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int maxLines = 3;
+System.out.println(untilWord(Paths.get("api.log"), "요청 SO-1001", "응답", maxLines));
+System.out.println(untilWord(Paths.get("api.log"), "요청 SO-1002", "응답", maxLines));
+--- 파일 api.log
+요청 SO-1001
+조회 TB_ORDER
+응답 200
+요청 SO-1002
+조회 TB_ORDER
+락 대기 1초
+락 대기 2초
+락 대기 3초
+--- 결과
+[요청 SO-1001, 조회 TB_ORDER, 응답 200]
+[요청 SO-1002, 조회 TB_ORDER, 락 대기 1초]
+### 찾은 줄에서 시작 단어까지 앞으로 거슬러 올라가기
+> 실패한 줄을 찾은 뒤 그 작업의 시작 줄부터 전부 봅니다. 시작 단어가 나올 때마다 모으기를 새로 하므로 앞 작업은 섞이지 않습니다.
+--- 코드
+/** start 부터 word 까지의 묶음들. 사이에 start 가 다시 나오면 거기서부터 새로 모은다. */
+static List<List<String>> backTo(Path path, String start, String word) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> block = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                block = new ArrayList<>();
+            }
+            if (block == null) {
+                continue;
+            }
+            block.add(line);
+            if (line.contains(word)) {
+                result.add(block);
+                block = null;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (List<String> block : backTo(Paths.get("job.log"), "JOB 시작", "실패")) {
+    System.out.println(String.join("\n", block));
+}
+--- 파일 job.log
+JOB 시작 ORDER_CLOSE
+ 대상 120건
+ 완료
+JOB 시작 STOCK_SYNC
+ 대상 35건
+ 파일 열기 stock_20261224.dat
+ 실패 파일 없음
+JOB 시작 PART_MASTER
+ 대상 10건
+ 완료
+--- 결과
+JOB 시작 STOCK_SYNC
+ 대상 35건
+ 파일 열기 stock_20261224.dat
+ 실패 파일 없음
+### 위쪽에서 가장 가까운 제목 줄 같이
+> 어느 구역에서 나온 내용인지 알 수 있게 바로 위의 [제목] 줄을 붙여 보여 줍니다. 제목이 나오기 전의 줄은 (제목 없음) 입니다.
+--- 코드
+// 사용
+String word = "timeout";
+String title = "(제목 없음)";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("server.ini"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.startsWith("[")) {
+            title = line;
+        } else if (line.contains(word)) {
+            System.out.println(title + " " + line);
+        }
+    }
+}
+--- 파일 server.ini
+timeout=10
+[order-api]
+port=8080
+timeout=30
+[stock-api]
+port=8081
+[batch]
+timeout=600
+--- 결과
+(제목 없음) timeout=10
+[order-api] timeout=30
+[batch] timeout=600
+### 같은 스레드의 앞 n줄만
+> 여러 요청이 섞여 찍히는 로그에서 다른 스레드 줄을 빼고 봅니다. 스레드마다 최근 줄을 따로 들고 있습니다. 스레드 이름이 없는 줄은 뺍니다.
+--- 코드
+/** 처음 나오는 [ ] 안의 스레드 이름. 없으면 null. */
+static String threadOf(String line) {
+    int open = line.indexOf('[');
+    int close = open < 0 ? -1 : line.indexOf(']', open);
+    return close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+String word = "ERROR";
+int before = 2;
+Map<String, Deque<String>> recentByThread = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String thread = threadOf(line);
+        if (thread == null) {
+            continue;
+        }
+        Deque<String> recent = recentByThread.computeIfAbsent(thread, k -> new ArrayDeque<>());
+        if (line.contains(word)) {
+            System.out.println("[" + thread + "]");
+            for (String previous : recent) {
+                System.out.println("  " + previous);
+            }
+            System.out.println("> " + line);
+        }
+        recent.addLast(line);
+        if (recent.size() > before) {
+            recent.removeFirst();
+        }
+    }
+}
+--- 결과
+[exec-1]
+  2026-12-24 10:00:00 INFO  [exec-1] 주문 조회 orderNo=SO-1001
+  2026-12-24 10:00:02 DEBUG [exec-1] UPDATE TB_ORDER SET STATUS = 'C'
+> 2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+[exec-3]
+  2026-12-24 10:00:05 INFO  [exec-3] 배치 상태 확인
+  2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+> 2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+### 같은 스레드의 뒤 n줄만
+> 에러 뒤에 그 요청이 어떻게 끝났는지 볼 때 씁니다. 찾은 스레드 이름을 기억해 두고 그 이름이 든 줄만 n개 셉니다.
+--- 코드
+// 사용
+String word = "재고 부족";
+int after = 2;
+String thread = null;
+int remain = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("mixed.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(word)) {
+            int open = line.indexOf('[');
+            thread = line.substring(Math.max(open, 0), line.indexOf(']') + 1);
+            remain = after;
+            System.out.println(line);
+        } else if (remain > 0 && line.contains(thread)) {
+            System.out.println(line);
+            remain--;
+        }
+    }
+}
+--- 파일 mixed.log
+09:00:01 [exec-1] 주문 접수 SO-1001
+09:00:02 [exec-2] 주문 접수 SO-1002
+09:00:03 [exec-1] 재고 부족 FLT-20
+09:00:04 [exec-2] 주문 저장 SO-1002
+09:00:05 [exec-1] 대체 부품 조회
+09:00:06 [exec-2] 응답 200
+09:00:07 [exec-1] 응답 409
+09:00:08 [exec-1] 주문 접수 SO-1003
+--- 결과
+09:00:03 [exec-1] 재고 부족 FLT-20
+09:00:05 [exec-1] 대체 부품 조회
+09:00:07 [exec-1] 응답 409
+### 에러 바로 전에 실행한 SQL 한 줄
+> 앞 n줄을 모두 보지 않고 앞쪽에서 가장 가까운 SQL 줄만 붙입니다. 에러를 출력한 뒤에는 비워서 다음 에러에 엉뚱한 SQL 이 붙지 않습니다.
+--- 코드
+// 사용
+String sqlWord = "Preparing:";
+String errorWord = "ERROR";
+String lastSql = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("dao.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(sqlWord);
+        if (at >= 0) {
+            lastSql = line.substring(at + sqlWord.length()).trim();
+        } else if (line.contains(errorWord)) {
+            System.out.println(line);
+            System.out.println("  직전 SQL: " + (lastSql == null ? "없음" : lastSql));
+            lastSql = null;
+        }
+    }
+}
+--- 파일 dao.log
+09:00:01 DEBUG ==>  Preparing: SELECT * FROM TB_PART WHERE PART_NO = ?
+09:00:01 DEBUG <==      Total: 1
+09:00:02 DEBUG ==>  Preparing: INSERT INTO TB_ORDER VALUES (?, ?)
+09:00:02 DEBUG ==> Parameters: SO-1001(String), 120(Integer)
+09:00:03 ERROR 저장 실패 ORA-00001
+09:00:09 ERROR 메일 서버 연결 실패
+--- 결과
+09:00:03 ERROR 저장 실패 ORA-00001
+  직전 SQL: INSERT INTO TB_ORDER VALUES (?, ?)
+09:00:09 ERROR 메일 서버 연결 실패
+  직전 SQL: 없음
+### 두 줄이 한 쌍인 파일을 Map 으로 (이름 줄 · 값 줄)
+> 첫 줄은 이름, 다음 줄은 값이 번갈아 나오는 txt 에 씁니다. 빈 줄은 건너뛰고, 마지막에 값이 없는 이름은 빈 값으로 넣습니다.
+--- 코드
+/** 이름 줄과 값 줄이 번갈아 나오는 파일. 짝이 없는 마지막 이름은 빈 값. */
+static Map<String, String> readPairs(Path path) throws IOException {
+    Map<String, String> result = new LinkedHashMap<>();
+    String name = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            if (name == null) {
+                name = line.trim();
+            } else {
+                result.put(name, line.trim());
+                name = null;
+            }
+        }
+    }
+    if (name != null) {
+        result.put(name, "");
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, String> entry : readPairs(Paths.get("info.txt")).entrySet()) {
+    System.out.println(entry.getKey() + " = " + entry.getValue());
+}
+--- 파일 info.txt
+주문 번호
+SO-1001
+
+납품처
+1공장 A동
+비고
+--- 결과
+주문 번호 = SO-1001
+납품처 = 1공장 A동
+비고 = 
+### 요청 줄과 응답 줄을 짝지어 걸린 시간 보기
+> 요청이 겹쳐 들어와 바로 다음 줄이 응답이 아닐 때 번호로 짝을 찾습니다. 끝까지 남은 번호는 응답이 없는 요청입니다. 줄 맨 앞이 시각인 로그 기준입니다.
+--- 코드
+static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ENGLISH);
+static final int TIME_LENGTH = 12;
+
+/** key 뒤부터 줄 끝까지. 없으면 null. */
+static String idAfter(String line, String key) {
+    int start = line.indexOf(key);
+    return start < 0 ? null : line.substring(start + key.length()).trim();
+}
+
+// 사용
+Map<String, LocalTime> started = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("if.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.length() < TIME_LENGTH) {
+            continue;
+        }
+        String request = idAfter(line, "요청 ");
+        String response = idAfter(line, "응답 ");
+        if (request != null) {
+            started.put(request, LocalTime.parse(line.substring(0, TIME_LENGTH), TIME));
+        } else if (response != null && started.containsKey(response)) {
+            LocalTime end = LocalTime.parse(line.substring(0, TIME_LENGTH), TIME);
+            System.out.println(response + " " + Duration.between(started.remove(response), end).toMillis() + "ms");
+        }
+    }
+}
+System.out.println("응답 없음 " + started.keySet());
+--- 파일 if.log
+09:00:01.000 요청 IF-001
+09:00:01.200 요청 IF-002
+09:00:01.350 응답 IF-001
+09:00:02.000 요청 IF-003
+09:00:04.700 응답 IF-002
+--- 결과
+IF-001 350ms
+IF-002 3500ms
+응답 없음 [IF-003]
+### 뒤 n줄 안에 다른 단어가 있을 때만
+> 「연결 실패」 뒤 몇 줄 안에 「재연결 성공」 이 나온 것만 뽑습니다. 정한 줄 수를 넘기거나 같은 실패가 또 나오면 앞 것은 버립니다.
+--- 코드
+/** first 가 든 줄 중 뒤 within 줄 안에 second 가 나온 것만. */
+static List<String> followedBy(Path path, String first, String second, int within) throws IOException {
+    List<String> result = new ArrayList<>();
+    String candidate = null;
+    int remain = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(first)) {
+                candidate = line;
+                remain = within;
+            } else if (candidate != null) {
+                if (line.contains(second)) {
+                    result.add(candidate + "  =>  " + line);
+                    candidate = null;
+                } else if (--remain == 0) {
+                    candidate = null;
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : followedBy(Paths.get("conn.log"), "연결 실패", "재연결 성공", 2)) {
+    System.out.println(line);
+}
+--- 파일 conn.log
+09:00:01 연결 실패 10.0.0.15
+09:00:02 대기
+09:00:03 재연결 성공 10.0.0.15
+09:10:01 연결 실패 10.0.0.16
+09:10:02 대기
+09:10:03 대기
+09:10:04 재연결 성공 10.0.0.16
+--- 결과
+09:00:01 연결 실패 10.0.0.15  =>  09:00:03 재연결 성공 10.0.0.15
+### 뒤 n줄 안에 와야 할 단어가 없는 줄 (응답 없는 전송)
+> 「전송」 뒤에 「수신 확인」 이 와야 하는데 오지 않은 것만 찾습니다. 파일이 끝날 때까지 안 온 마지막 전송도 넣습니다.
+--- 코드
+/** first 가 든 줄 중 뒤 within 줄 안에 expected 가 안 나온 것만. */
+static List<String> notFollowedBy(Path path, String first, String expected, int within) throws IOException {
+    List<String> result = new ArrayList<>();
+    String candidate = null;
+    int remain = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (candidate != null) {
+                if (line.contains(expected)) {
+                    candidate = null;
+                } else if (line.contains(first) || --remain == 0) {
+                    result.add(candidate);
+                    candidate = null;
+                }
+            }
+            if (line.contains(first)) {
+                candidate = line;
+                remain = within;
+            }
+        }
+    }
+    if (candidate != null) {
+        result.add(candidate);
+    }
+    return result;
+}
+
+// 사용
+for (String line : notFollowedBy(Paths.get("send.log"), "전송 ", "수신 확인", 2)) {
+    System.out.println("확인 필요: " + line);
+}
+--- 파일 send.log
+09:00:01 전송 order_01.dat
+09:00:02 수신 확인
+09:01:01 전송 order_02.dat
+09:02:01 전송 order_03.dat
+09:02:02 대기
+09:02:03 수신 확인
+09:03:01 전송 order_04.dat
+--- 결과
+확인 필요: 09:01:01 전송 order_02.dat
+확인 필요: 09:03:01 전송 order_04.dat
+### 앞 n줄 안에 다른 단어가 있었던 줄만
+> 배포 직후의 에러처럼 앞에 어떤 일이 있었던 줄만 고릅니다. 앞 단어가 나온 줄 번호만 기억해 거리를 잽니다.
+--- 코드
+// 사용
+String before = "배포 완료";
+String word = "ERROR";
+int within = 3;
+int lineNo = 0;
+int beforeLineNo = -1;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("deploy.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        if (line.contains(before)) {
+            beforeLineNo = lineNo;
+        } else if (line.contains(word) && beforeLineNo > 0 && lineNo - beforeLineNo <= within) {
+            System.out.println((lineNo - beforeLineNo) + "줄 뒤: " + line);
+        }
+    }
+}
+--- 파일 deploy.log
+09:00:00 ERROR 세션 만료
+09:10:00 INFO  배포 완료 order-api
+09:10:01 INFO  시작
+09:10:02 ERROR 설정 order.mail.host 없음
+09:10:03 INFO  접속
+09:20:00 ERROR 세션 만료
+--- 결과
+2줄 뒤: 09:10:02 ERROR 설정 order.mail.host 없음
+### 순서와 상관없이 두 단어가 n줄 안에 모여 있는 곳
+> 어느 단어가 먼저 나오든 가까이 있으면 찾습니다. 두 단어의 마지막 줄 번호를 비교해 줄 번호 범위로 알려 줍니다.
+--- 코드
+// 사용
+String wordA = "락 대기";
+String wordB = "ORA-";
+int within = 2;
+int lineNo = 0;
+int lastA = -1;
+int lastB = -1;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("lock.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        if (line.contains(wordA)) {
+            lastA = lineNo;
+        }
+        if (line.contains(wordB)) {
+            lastB = lineNo;
+        }
+        if (lastA > 0 && lastB > 0 && Math.abs(lastA - lastB) <= within) {
+            System.out.println(Math.min(lastA, lastB) + " ~ " + Math.max(lastA, lastB) + "줄");
+            lastA = -1;
+            lastB = -1;
+        }
+    }
+}
+--- 파일 lock.log
+락 대기 TB_ORDER
+재시도 1
+ORA-00054 자원이 사용 중
+처리 완료
+조회
+ORA-00060 교착 상태
+락 대기 TB_STOCK
+처리 완료
+조회
+락 대기 TB_PART
+--- 결과
+1 ~ 3줄
+6 ~ 7줄
+### 이어진 두 줄에 두 단어가 차례로 있을 때
+> 바로 앞줄까지 같이 봐야 뜻이 정해지는 경우입니다. 「삭제 요청」 바로 다음에 「승인」 이 온 것만 고르고 두 줄을 한 줄로 붙여 보여 줍니다.
+--- 코드
+// 사용
+String first = "삭제 요청";
+String second = "승인";
+String previous = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("audit.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (previous.contains(first) && line.contains(second)) {
+            System.out.println(previous + " / " + line);
+        }
+        previous = line;
+    }
+}
+--- 파일 audit.log
+user01 삭제 요청 SO-1001
+user09 승인
+user02 삭제 요청 SO-1002
+user09 반려
+user03 수정 요청 SO-1003
+user09 승인
+--- 결과
+user01 삭제 요청 SO-1001 / user09 승인
+### 표 제목 아래의 데이터 줄만 (구분선 건너뛰기)
+> 조회 결과가 표 모양으로 찍힌 txt 에서 제목과 ---- 줄은 빼고 데이터만 읽습니다. 같은 이름이 든 SQL 문에 걸리지 않게 줄 앞이 제목인지 보고, 빈 줄이 나오면 끝냅니다.
+--- 코드
+/** header 로 시작하는 줄 아래 데이터 줄. 구분선은 빼고 빈 줄에서 멈춘다. */
+static List<String> tableRows(Path path, String header) throws IOException {
+    List<String> rows = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!inside) {
+                inside = line.trim().startsWith(header);
+            } else if (line.trim().isEmpty()) {
+                break;
+            } else if (!line.startsWith("---")) {
+                rows.add(line);
+            }
+        }
+    }
+    return rows;
+}
+
+// 사용
+for (String row : tableRows(Paths.get("spool.txt"), "PART_NO")) {
+    System.out.println(String.join("|", row.trim().split("\\s+")));
+}
+--- 파일 spool.txt
+SQL> SELECT PART_NO, QTY FROM TB_STOCK;
+
+PART_NO           QTY
+---------- ----------
+BRG-6204          120
+FLT-20             15
+
+2 개의 행이 선택되었습니다.
+--- 결과
+BRG-6204|120
+FLT-20|15
+### 단어가 든 문단 전체 (빈 줄로 나뉜 묶음)
+> 문단 중간 어디에 단어가 있어도 문단을 통째로 보여 줍니다. 빈 줄이 없는 마지막 문단도 빠지지 않게 끝에서 한 번 더 확인합니다.
+--- 코드
+/** 빈 줄로 나뉜 묶음 중 word 가 든 것만. */
+static List<List<String>> paragraphsWith(Path path, String word) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> block = new ArrayList<>();
+    boolean found = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.trim().isEmpty()) {
+                if (found) {
+                    result.add(block);
+                }
+                block = new ArrayList<>();
+                found = false;
+                continue;
+            }
+            block.add(line);
+            found = found || line.contains(word);
+        }
+    }
+    if (found) {
+        result.add(block);
+    }
+    return result;
+}
+
+// 사용
+for (List<String> block : paragraphsWith(Paths.get("orders.txt"), "FLT-20")) {
+    System.out.println(String.join("\n", block));
+    System.out.println("----");
+}
+--- 파일 orders.txt
+주문 SO-1001
+품목 BRG-6204 10
+
+주문 SO-1002
+품목 FLT-20 5
+비고 긴급
+
+주문 SO-1003
+품목 FLT-20 1
+--- 결과
+주문 SO-1002
+품목 FLT-20 5
+비고 긴급
+----
+주문 SO-1003
+품목 FLT-20 1
+----
+### 스택트레이스까지 한 건으로 세어 앞 n건 같이
+> 줄 수로 세면 앞쪽이 at 줄로만 채워질 수 있습니다. 날짜로 시작하는 줄부터 다음 날짜 줄 전까지를 한 건으로 묶어 앞 n건을 봅니다.
+--- 코드
+/** 날짜로 시작하는 줄마다 한 건으로 묶는다. 첫 날짜 줄 앞의 줄은 따로 한 건이다. */
+static List<String> entries(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    StringBuilder entry = new StringBuilder();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean newEntry = line.length() >= 10 && line.charAt(4) == '-' && line.charAt(7) == '-';
+            if (newEntry && entry.length() > 0) {
+                result.add(entry.toString());
+                entry.setLength(0);
+            }
+            entry.append(entry.length() == 0 ? "" : "\n").append(line);
+        }
+    }
+    if (entry.length() > 0) {
+        result.add(entry.toString());
+    }
+    return result;
+}
+
+// 사용
+String word = "재고 부족";
+int before = 1;
+List<String> entries = entries(Paths.get("app.log"));
+for (int i = 0; i < entries.size(); i++) {
+    if (entries.get(i).contains(word)) {
+        for (String entry : entries.subList(Math.max(0, i - before), i + 1)) {
+            System.out.println(entry);
+        }
+    }
+}
+--- 결과
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+    at com.example.OrderDao.update(OrderDao.java:42)
+2026-12-24 10:00:04 WARN  [exec-2] 재고 부족 partNo=FLT-20
+### 단어마다 보여 줄 뒤 줄 수를 다르게
+> ERROR 는 뒤 3줄까지, WARN 은 그 줄만 보고 싶을 때 단어별 줄 수를 Map 에 적습니다. 두 단어가 겹치면 더 긴 쪽을 따릅니다.
+--- 코드
+/** 줄에 든 단어 중 가장 많이 보여 줄 줄 수. 아무 단어도 없으면 0. */
+static int linesFor(String line, Map<String, Integer> afterByWord) {
+    int lines = 0;
+    for (Map.Entry<String, Integer> entry : afterByWord.entrySet()) {
+        if (line.contains(entry.getKey())) {
+            lines = Math.max(lines, entry.getValue() + 1);
+        }
+    }
+    return lines;
+}
+
+// 사용
+Map<String, Integer> afterByWord = new LinkedHashMap<>();
+afterByWord.put(" ERROR ", 3);
+afterByWord.put(" WARN ", 0);
+int remain = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        remain = Math.max(remain, linesFor(line, afterByWord));
+        if (remain > 0) {
+            System.out.println(line);
+            remain--;
+        }
+    }
+}
+--- 결과
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+    at com.example.OrderDao.update(OrderDao.java:42)
+2026-12-24 10:00:04 WARN  [exec-2] 재고 부족 partNo=FLT-20
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+### 에러 아래 스택트레이스에서 우리 패키지 첫 줄만
+> 길게 이어지는 at 줄 중 우리 코드가 나오는 첫 줄이 고칠 곳입니다. 에러마다 한 줄만 찾고, 우리 코드가 없으면 나오지 않습니다.
+--- 코드
+// 사용
+String ourPackage = "at com.example.";
+String error = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("error.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(" ERROR ")) {
+            error = line;
+        } else if (error != null && line.trim().startsWith(ourPackage)) {
+            System.out.println(error);
+            System.out.println("  " + line.trim());
+            error = null;
+        }
+    }
+}
+--- 파일 error.log
+2026-12-24 09:00:01 ERROR 주문 저장 실패 SO-1001
+java.lang.NullPointerException
+    at java.util.Objects.requireNonNull(Objects.java:203)
+    at com.example.order.OrderService.save(OrderService.java:88)
+    at com.example.order.OrderController.create(OrderController.java:41)
+2026-12-24 09:00:05 INFO  재시도
+2026-12-24 09:00:09 ERROR 메일 발송 실패
+java.net.ConnectException: Connection refused
+    at java.net.Socket.connect(Socket.java:606)
+--- 결과
+2026-12-24 09:00:01 ERROR 주문 저장 실패 SO-1001
+  at com.example.order.OrderService.save(OrderService.java:88)
+### 앞줄과 시간이 크게 벌어진 곳의 앞뒤 줄
+> 처리가 멈춰 있던 곳을 찾습니다. 앞줄 시각과의 차이가 기준보다 크면 두 줄을 함께 보여 줍니다. 시각이 없는 줄은 건너뜁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 시각. 없으면 null. */
+static LocalDateTime timeOf(String line) {
+    try {
+        return line.length() < TIME_LENGTH ? null : LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+long gapSeconds = 30;
+String previous = null;
+LocalDateTime previousTime = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time == null) {
+            continue;
+        }
+        if (previousTime != null && Duration.between(previousTime, time).getSeconds() >= gapSeconds) {
+            System.out.println(previous);
+            System.out.println("   ... " + Duration.between(previousTime, time).getSeconds() + "초 ...");
+            System.out.println(line);
+        }
+        previous = line;
+        previousTime = time;
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 대상 조회
+2026-12-24 01:00:02 대상 120건
+2026-12-24 01:03:40 저장 시작
+    커밋 단위 1000
+2026-12-24 01:03:41 저장 완료
+2026-12-24 01:04:20 파일 생성
+--- 결과
+2026-12-24 01:00:02 대상 120건
+   ... 218초 ...
+2026-12-24 01:03:40 저장 시작
+2026-12-24 01:03:41 저장 완료
+   ... 39초 ...
+2026-12-24 01:04:20 파일 생성
+### 찾은 줄 앞 n초 안의 줄
+> 줄 수가 아니라 시간으로 앞쪽을 봅니다. 줄이 몰리는 시간에도 필요한 만큼만 나옵니다. 정한 시간보다 오래된 줄은 바로 버리고, 시각이 없는 줄은 건너뜁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 시각. 없으면 null. */
+static LocalDateTime timeOf(String line) {
+    try {
+        return line.length() < TIME_LENGTH ? null : LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+String word = "응답 시간 초과";
+long seconds = 5;
+Deque<String> recent = new ArrayDeque<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("gateway.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time == null) {
+            continue;
+        }
+        LocalDateTime from = time.minusSeconds(seconds);
+        while (!recent.isEmpty() && timeOf(recent.peekFirst()).isBefore(from)) {
+            recent.removeFirst();
+        }
+        recent.addLast(line);
+        if (line.contains(word)) {
+            System.out.println(String.join("\n", recent));
+        }
+    }
+}
+--- 파일 gateway.log
+2026-12-24 11:00:00 GET /orders 200
+2026-12-24 11:00:10 GET /stock 200
+2026-12-24 11:00:11 POST /orders 대기
+  본문 512 bytes
+2026-12-24 11:00:12 GET /parts 200
+2026-12-24 11:00:15 POST /orders 응답 시간 초과
+2026-12-24 11:00:16 GET /orders 200
+--- 결과
+2026-12-24 11:00:10 GET /stock 200
+2026-12-24 11:00:11 POST /orders 대기
+2026-12-24 11:00:12 GET /parts 200
+2026-12-24 11:00:15 POST /orders 응답 시간 초과
+### 찾은 줄과 뒤 n줄을 빼고 나머지만 남기기
+> 늘 나오는 경고 묶음을 지워 로그를 읽기 쉽게 합니다. 빼는 줄 수를 정해 두므로 그 뒤의 다른 로그는 남습니다.
+--- 코드
+/** word 가 든 줄과 뒤 after 줄을 뺀 나머지. */
+static List<String> without(Path path, String word, int after) throws IOException {
+    List<String> result = new ArrayList<>();
+    int skip = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                skip = after + 1;
+            }
+            if (skip > 0) {
+                skip--;
+            } else {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : without(Paths.get("noisy.log"), "WARN  인증서 만료 예정", 2)) {
+    System.out.println(line);
+}
+--- 파일 noisy.log
+09:00:01 INFO  주문 접수 SO-1001
+09:00:02 WARN  인증서 만료 예정
+    대상 api.example.com
+    남은 날 20
+09:00:03 INFO  주문 저장 SO-1001
+09:00:04 WARN  인증서 만료 예정
+    대상 api.example.com
+    남은 날 20
+09:00:05 INFO  응답 200
+--- 결과
+09:00:01 INFO  주문 접수 SO-1001
+09:00:03 INFO  주문 저장 SO-1001
+09:00:05 INFO  응답 200
+### 찾은 줄과 뒤 줄들을 한 줄로 합치기
+> 엑셀이나 메신저에 붙이기 좋게 묶음 하나를 한 줄로 만듭니다. 줄 앞 공백은 떼고 구분자로 잇습니다. 파일 끝에서 잘린 묶음도 출력합니다.
+--- 코드
+/** word 가 든 줄과 뒤 after 줄을 joiner 로 이은 줄들. */
+static List<String> joined(Path path, String word, int after, String joiner) throws IOException {
+    List<String> result = new ArrayList<>();
+    List<String> block = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (block.isEmpty() && !line.contains(word)) {
+                continue;
+            }
+            block.add(line.trim());
+            if (block.size() > after) {
+                result.add(String.join(joiner, block));
+                block.clear();
+            }
+        }
+    }
+    if (!block.isEmpty()) {
+        result.add(String.join(joiner, block));
+    }
+    return result;
+}
+
+// 사용
+for (String line : joined(Paths.get("label.txt"), "라벨", 2, " | ")) {
+    System.out.println(line);
+}
+--- 파일 label.txt
+라벨 L-001
+  BRG-6204
+  120 EA
+라벨 L-002
+  FLT-20
+  15 EA
+라벨 L-003
+  VLV-7
+--- 결과
+라벨 L-001 | BRG-6204 | 120 EA
+라벨 L-002 | FLT-20 | 15 EA
+라벨 L-003 | VLV-7
+### 묶음마다 파일 하나로 저장
+> 찾은 곳마다 앞뒤 줄을 따로 파일에 담아 담당자에게 나눠 줄 때 씁니다. 파일 이름은 찾은 줄 번호로 붙입니다.
+--- 코드
+// 사용
+String word = "ERROR";
+int before = 1;
+int after = 1;
+Path folder = Files.createDirectories(Paths.get("errors"));
+Deque<String> recent = new ArrayDeque<>();
+Path target = null;
+int lineNo = 0;
+int remain = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        if (line.contains(word)) {
+            target = folder.resolve("line-" + lineNo + ".txt");
+            Files.write(target, recent, StandardCharsets.UTF_8);
+            remain = after + 1;
+        }
+        if (remain > 0) {
+            Files.write(target, Collections.singletonList(line), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+            remain--;
+        }
+        recent.addLast(line);
+        if (recent.size() > before) {
+            recent.removeFirst();
+        }
+    }
+}
+--- 결과
+── 만든 파일: errors/line-10.txt
+2026-12-24 10:00:06 INFO  [exec-3] 메일 발송
+2026-12-24 10:00:07 ERROR [exec-3] 메일 발송 실패 orderNo=SO-1002
+2026-12-24 10:00:08 INFO  [exec-1] 재시도 orderNo=SO-1001
+── 만든 파일: errors/line-4.txt
+2026-12-24 10:00:02 DEBUG [exec-1] UPDATE TB_ORDER SET STATUS = 'C'
+2026-12-24 10:00:03 ERROR [exec-1] 저장 실패 orderNo=SO-1001
+java.sql.SQLException: ORA-00054
+### 나뉜 로그 파일의 경계에서도 앞 줄 이어 보기
+> 에러가 새 파일의 첫 줄이면 앞 줄은 이전 파일 끝에 있습니다. 오래된 파일부터 차례로 읽으며 최근 줄을 파일이 바뀌어도 비우지 않습니다.
+--- 코드
+// 사용
+List<String> names = Arrays.asList("logs/app.log.2", "logs/app.log.1", "logs/app.log");
+String word = "ERROR";
+int before = 2;
+Deque<String> recent = new ArrayDeque<>();
+for (String name : names) {
+    Path path = Paths.get(name);
+    if (!Files.exists(path)) {
+        continue;
+    }
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                System.out.println(String.join("\n", recent));
+                System.out.println(line);
+            }
+            recent.addLast(path.getFileName() + ": " + line);
+            if (recent.size() > before) {
+                recent.removeFirst();
+            }
+        }
+    }
+}
+--- 파일 logs/app.log.1
+09:59:57 주문 접수 SO-1001
+09:59:58 재고 조회 FLT-20
+09:59:59 주문 저장 SO-1001
+--- 파일 logs/app.log
+10:00:00 ERROR 저장 실패 SO-1001
+10:00:01 재시도 SO-1001
+--- 결과
+app.log.1: 09:59:58 재고 조회 FLT-20
+app.log.1: 09:59:59 주문 저장 SO-1001
+10:00:00 ERROR 저장 실패 SO-1001
+### 마지막으로 나온 줄부터 파일 끝까지
+> 서버를 마지막으로 켠 뒤의 로그만 볼 때 씁니다. 단어가 나올 때마다 모으던 것을 비우고 다시 모읍니다. 단어가 한 번도 없으면 빈 목록입니다.
+--- 코드
+/** 마지막에 나온 word 줄부터 끝까지. 없으면 빈 목록. */
+static List<String> fromLast(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean found = line.contains(word);
+            if (found) {
+                result.clear();
+            }
+            if (found || !result.isEmpty()) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : fromLast(Paths.get("catalina.log"), "Starting service")) {
+    System.out.println(line);
+}
+--- 파일 catalina.log
+08:00:00 INFO [main] Starting service [Catalina]
+08:00:09 INFO [main] Server startup in 9120 ms
+12:10:00 INFO [main] Stopping service [Catalina]
+12:11:00 INFO [main] Starting service [Catalina]
+12:11:03 WARN [main] 설정 파일 없음: order.properties
+12:11:10 INFO [main] Server startup in 9800 ms
+--- 결과
+12:11:00 INFO [main] Starting service [Catalina]
+12:11:03 WARN [main] 설정 파일 없음: order.properties
+12:11:10 INFO [main] Server startup in 9800 ms
+### 처음 나온 줄의 앞 내용만 (문제가 생기기 전까지)
+> 첫 에러가 나기 전까지 정상으로 처리한 내용만 봅니다. 에러 줄은 넣지 않고 거기서 읽기를 멈춥니다. 에러가 없으면 파일 전체가 나옵니다.
+--- 코드
+// 사용
+String word = "ERROR";
+int count = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("import.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(word)) {
+            System.out.println("멈춘 곳: " + line);
+            break;
+        }
+        System.out.println(line);
+        count++;
+    }
+}
+System.out.println("그 전까지 " + count + "줄");
+--- 파일 import.log
+1 BRG-6204 등록
+2 FLT-20 등록
+3 VLV-7 ERROR 단가 없음
+4 PMP-100 등록
+--- 결과
+1 BRG-6204 등록
+2 FLT-20 등록
+멈춘 곳: 3 VLV-7 ERROR 단가 없음
+그 전까지 2줄

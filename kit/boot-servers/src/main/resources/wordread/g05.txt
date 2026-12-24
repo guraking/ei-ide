@@ -1,0 +1,3335 @@
+## 단어 뒤 · 앞의 값
+--- 파일 app.log
+2026-12-24 09:00:01.120 INFO  [exec-1] OrderService - 주문 접수 orderNo=SO-1001 partNo=BRG-6204 qty=120 userId=user01
+2026-12-24 09:00:02.345 INFO  [exec-2] OrderService - 주문 접수 orderNo=SO-1002 partNo=FLT-20 qty=15 userId=user02
+2026-12-24 09:00:03.010 WARN  [exec-1] StockService - 재고 부족 partNo=FLT-20 qty=-3 userId=
+2026-12-24 09:00:04.777 ERROR [exec-3] OrderService - 저장 실패 orderNo=SO-1003 qty=N/A
+2026-12-24 09:00:05.000 INFO  [batch-1] StockBatch - 배치 종료 처리: 120건, 실패: 2건, 소요 350ms
+### = 뒤의 값을 공백 전까지 (indexOf · substring)
+> 가장 많이 쓰는 모양입니다. 단어가 없는 줄은 null 이라 건너뛰고, 줄 끝에 있는 값도 그대로 나옵니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+String key = "partNo=";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String value = valueAfter(line, key);
+        if (value != null) {
+            System.out.println(value);
+        }
+    }
+}
+--- 결과
+BRG-6204
+FLT-20
+FLT-20
+### 단어 뒤부터 줄 끝까지 (공백이 든 메시지)
+> 메시지처럼 공백이 들어 있는 값은 줄 끝까지 읽습니다. 값이 비어 있으면 빈 문자열이 나옵니다.
+--- 코드
+/** key 뒤부터 줄 끝까지 앞뒤 공백을 떼고 돌려준다. key 가 없으면 null. */
+static String restAfter(String line, String key) {
+    int start = line.indexOf(key);
+    return start < 0 ? null : line.substring(start + key.length()).trim();
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("if.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String message = restAfter(line, "resultMsg=");
+        if (message != null) {
+            System.out.println("[" + message + "]");
+        }
+    }
+}
+--- 파일 if.log
+2026-12-24 10:00:00 INFO  IF_ORDER_01 resultCode=S resultMsg=정상 처리되었습니다
+2026-12-24 10:00:05 ERROR IF_ORDER_02 resultCode=E resultMsg=필수 필드 누락: partNo, qty 
+2026-12-24 10:00:09 ERROR IF_ORDER_03 resultCode=E resultMsg=
+2026-12-24 10:00:10 INFO  IF_ORDER_03 재전송 대기
+--- 결과
+[정상 처리되었습니다]
+[필수 필드 누락: partNo, qty]
+[]
+### 콜론 뒤의 값 (시각의 콜론은 건너뛰기)
+> 줄 앞의 시각에도 콜론이 있으므로 콜론만 찾지 않고 「처리:」 처럼 단어까지 붙여 찾습니다. 콜론 뒤 공백은 몇 개든 건너뜁니다.
+--- 코드
+/** 「name:」 뒤의 값을 쉼표나 줄 끝 전까지. 없으면 null. */
+static String colonValue(String line, String name) {
+    int start = line.indexOf(name + ":");
+    if (start < 0) {
+        return null;
+    }
+    start += name.length() + 1;
+    int end = line.indexOf(',', start);
+    return line.substring(start, end < 0 ? line.length() : end).trim();
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String done = colonValue(line, "처리");
+        if (done != null) {
+            System.out.println("처리 = " + done + " / 실패 = " + colonValue(line, "실패"));
+        }
+    }
+}
+--- 결과
+처리 = 120건 / 실패 = 2건
+### 기호 없이 띄어쓰기로 이어진 다음 단어
+> 「Started OrderApplication」 처럼 = 이나 : 없이 단어 뒤에 바로 값이 나올 때 씁니다. 공백이 여러 개여도 됩니다.
+--- 코드
+/** word 다음에 나오는 단어 하나. word 가 없거나 뒤가 비었으면 null. */
+static String nextWord(String line, String word) {
+    int at = line.indexOf(word + " ");
+    if (at < 0) {
+        return null;
+    }
+    String rest = line.substring(at + word.length()).trim();
+    int end = rest.indexOf(' ');
+    String value = end < 0 ? rest : rest.substring(0, end);
+    return value.isEmpty() ? null : value;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("boot.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String app = nextWord(line, "Started");
+        String profile = nextWord(line, "profile is active:");
+        if (app != null) {
+            System.out.println("애플리케이션 " + app);
+        }
+        if (profile != null) {
+            System.out.println("프로파일 " + profile);
+        }
+    }
+}
+--- 파일 boot.log
+2026-12-24 08:59:50.001  INFO 4120 --- [main] c.e.OrderApplication : The following 1 profile is active: "prod"
+2026-12-24 08:59:55.310  INFO 4120 --- [main] o.s.b.w.embedded.tomcat.TomcatWebServer : Tomcat started on port 8080
+2026-12-24 08:59:55.402  INFO 4120 --- [main] c.e.OrderApplication : Started   OrderApplication in 5.9 seconds
+--- 결과
+프로파일 "prod"
+애플리케이션 OrderApplication
+### 세미콜론으로 나뉜 접속 문자열에서 값 하나
+> 「이름=값;이름=값」 모양에서 하나만 읽습니다. 마지막 값처럼 세미콜론이 없어도 줄 끝까지 읽습니다.
+--- 코드
+/** ;name= 뒤의 값을 세미콜론 전까지. 없으면 null. */
+static String option(String url, String name) {
+    int start = url.indexOf(";" + name + "=");
+    if (start < 0) {
+        return null;
+    }
+    start += name.length() + 2;
+    int end = url.indexOf(';', start);
+    return end < 0 ? url.substring(start) : url.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("db.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println("DB=" + option(line, "databaseName") + ", 타임아웃=" + option(line, "loginTimeout"));
+    }
+}
+--- 파일 db.log
+연결 jdbc:sqlserver://10.0.0.15:1433;databaseName=ORDERDB;encrypt=false;loginTimeout=30
+연결 jdbc:sqlserver://10.0.0.16:1433;encrypt=false;databaseName=STOCKDB
+--- 결과
+DB=ORDERDB, 타임아웃=30
+DB=STOCKDB, 타임아웃=null
+### 여러 구분자 중 먼저 나오는 것까지
+> 로그마다 값 뒤에 쉼표 · 공백 · 닫는 괄호가 제각각 올 때 씁니다. 구분자로 쓸 글자만 END_CHARS 에 적으면 됩니다.
+--- 코드
+static final String END_CHARS = " ,;)]\t";
+
+/** key 뒤부터 END_CHARS 중 하나가 나오기 전까지. key 가 없으면 null. */
+static String valueUntilAny(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = start;
+    while (end < line.length() && END_CHARS.indexOf(line.charAt(end)) < 0) {
+        end++;
+    }
+    return line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("mixed.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(valueUntilAny(line, "partNo="));
+    }
+}
+--- 파일 mixed.log
+재고 조회 partNo=BRG-6204, qty=10
+재고 조회 (partNo=FLT-20) 결과 없음
+재고 조회 [partNo=VLV-7]; qty=3
+재고 조회 partNo=PMP-100
+--- 결과
+BRG-6204
+FLT-20
+VLV-7
+PMP-100
+### 큰따옴표 안의 값
+> 단어 뒤에 처음 나오는 큰따옴표 한 쌍 안을 읽습니다. 닫는 따옴표가 없는 잘린 줄은 null 입니다.
+--- 코드
+/** word 뒤 첫 따옴표(quote) 한 쌍 안의 값. 없거나 안 닫혔으면 null. */
+static String quoted(String line, String word, char quote) {
+    int at = line.indexOf(word);
+    int open = at < 0 ? -1 : line.indexOf(quote, at + word.length());
+    int close = open < 0 ? -1 : line.indexOf(quote, open + 1);
+    return close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("file.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String file = quoted(line, "파일", '"');
+        System.out.println(file == null ? "(파일 이름 없음) " + line : file);
+    }
+}
+--- 파일 file.log
+업로드 파일 "주문 목록 12월.xlsx" 크기 20480
+업로드 파일 "part list.csv" 크기 512
+업로드 파일 "stock_2026
+--- 결과
+주문 목록 12월.xlsx
+part list.csv
+(파일 이름 없음) 업로드 파일 "stock_2026
+### SQL 로그의 작은따옴표 값 전부
+> WHERE 절 조건 값처럼 작은따옴표로 감싼 값을 나온 순서대로 모두 모읍니다. 값 안의 '' 는 ' 한 글자로 바꿉니다.
+--- 코드
+/** 작은따옴표로 감싼 값 전부. 닫히지 않은 마지막 값은 뺀다. */
+static List<String> sqlLiterals(String sql) {
+    List<String> values = new ArrayList<>();
+    int open = sql.indexOf('\'');
+    while (open >= 0) {
+        int close = sql.indexOf('\'', open + 1);
+        // '' 는 값 안의 작은따옴표
+        while (close >= 0 && close + 1 < sql.length() && sql.charAt(close + 1) == '\'') {
+            close = sql.indexOf('\'', close + 2);
+        }
+        if (close < 0) {
+            break;
+        }
+        values.add(sql.substring(open + 1, close).replace("''", "'"));
+        open = sql.indexOf('\'', close + 1);
+    }
+    return values;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("sql.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("SELECT")) {
+            System.out.println(sqlLiterals(line));
+        }
+    }
+}
+--- 파일 sql.log
+DEBUG SELECT * FROM TB_ORDER WHERE ORDER_NO = 'SO-1001' AND STATUS = 'N'
+DEBUG SELECT * FROM TB_PART WHERE PART_NM = 'O''RING 20' AND USE_YN = 'Y'
+DEBUG SELECT COUNT(*) FROM TB_STOCK
+--- 결과
+[SO-1001, N]
+[O'RING 20, Y]
+[]
+### 단어 뒤 소괄호 안의 값
+> 「저장 완료(SO-1001)」 처럼 단어 바로 뒤 괄호 안을 읽습니다. 단어 앞쪽에 있는 다른 괄호는 보지 않습니다.
+--- 코드
+/** word( 뒤부터 ) 전까지. 없으면 null. */
+static String inParens(String line, String word) {
+    int at = line.indexOf(word + "(");
+    if (at < 0) {
+        return null;
+    }
+    int start = at + word.length() + 1;
+    int end = line.indexOf(')', start);
+    return end < 0 ? null : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("save.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String orderNo = inParens(line, "완료");
+        if (orderNo != null) {
+            System.out.println(orderNo);
+        }
+    }
+}
+--- 파일 save.log
+09:00:01 (exec-1) 저장 완료(SO-1001) 120건
+09:00:02 (exec-2) 저장 시작
+09:00:03 (exec-2) 저장 완료(SO-1002) 15건
+--- 결과
+SO-1001
+SO-1002
+### 괄호 안에 괄호가 또 있을 때 짝 맞는 곳까지
+> 처음 나오는 ) 에서 자르면 값이 중간에 끊깁니다. 여는 괄호와 닫는 괄호 수를 세어 짝이 맞는 곳까지 읽습니다.
+--- 코드
+/** open 위치의 괄호와 짝이 맞는 닫는 괄호 위치. 안 닫혔으면 -1. */
+static int closeIndex(String text, int open) {
+    int depth = 0;
+    for (int i = open; i < text.length(); i++) {
+        if (text.charAt(i) == '(') {
+            depth++;
+        } else if (text.charAt(i) == ')' && --depth == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("call.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int open = line.indexOf('(');
+        int close = open < 0 ? -1 : closeIndex(line, open);
+        if (close >= 0) {
+            System.out.println("[" + line.substring(open + 1, close) + "]");
+        }
+    }
+}
+--- 파일 call.log
+CALL calcPrice(nvl(qty, 0), round(price * (1 + rate), 2)) => 1320
+CALL refresh() => OK
+CALL saveOrder(SO-1001, (잘린 줄
+--- 결과
+[nvl(qty, 0), round(price * (1 + rate), 2)]
+[]
+### 대괄호 안의 스레드 이름
+> Logback · Log4j 의 [스레드] 자리를 읽습니다. 메시지에도 대괄호가 있을 수 있어 줄에서 처음 나오는 것만 봅니다.
+--- 코드
+/** 줄에서 처음 나오는 [ ] 안의 값. 없으면 null. */
+static String threadOf(String line) {
+    int open = line.indexOf('[');
+    int close = open < 0 ? -1 : line.indexOf(']', open);
+    return close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String thread = threadOf(line);
+        if (thread != null) {
+            System.out.println(thread);
+        }
+    }
+}
+--- 결과
+exec-1
+exec-2
+exec-1
+exec-3
+batch-1
+### 중괄호 안의 요청 본문만
+> 로그 줄 앞뒤 글은 버리고 { 부터 마지막 } 까지 잘라 냅니다. 안에 중괄호가 또 있어도 되도록 lastIndexOf 로 끝을 찾습니다.
+--- 코드
+/** 처음 { 부터 마지막 } 까지. 없으면 null. */
+static String bodyOf(String line) {
+    int open = line.indexOf('{');
+    int close = line.lastIndexOf('}');
+    return open < 0 || close < open ? null : line.substring(open, close + 1);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("api.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String body = bodyOf(line);
+        if (body != null) {
+            System.out.println(body);
+        }
+    }
+}
+--- 파일 api.log
+09:10:00 POST /api/orders body={"orderNo":"SO-1001","part":{"no":"FLT-20","qty":3}} 200 12ms
+09:10:01 GET /api/orders/SO-1001 200 5ms
+09:10:02 POST /api/stock body={"partNo":"BRG-6204"} 400 3ms
+--- 결과
+{"orderNo":"SO-1001","part":{"no":"FLT-20","qty":3}}
+{"partNo":"BRG-6204"}
+### 앞 단어와 뒤 단어 사이의 글
+> 구분자가 없고 앞뒤에 늘 같은 말이 붙는 메시지에서 씁니다. 둘 중 하나라도 없으면 null 입니다.
+--- 코드
+/** before 와 after 사이의 값. 하나라도 없으면 null. */
+static String between(String line, String before, String after) {
+    int start = line.indexOf(before);
+    if (start < 0) {
+        return null;
+    }
+    start += before.length();
+    int end = line.indexOf(after, start);
+    return end < 0 ? null : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("move.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String part = between(line, "부품 ", " 을 창고 ");
+        String warehouse = between(line, " 을 창고 ", " 로 옮겼습니다");
+        if (part != null && warehouse != null) {
+            System.out.println(part + " / " + warehouse);
+        }
+    }
+}
+--- 파일 move.log
+부품 BRG-6204 베어링 을 창고 A동 2층 로 옮겼습니다
+부품 FLT-20 필터 재고를 확인했습니다
+부품 VLV-7 밸브 을 창고 B동 로 옮겼습니다
+--- 결과
+BRG-6204 베어링 / A동 2층
+VLV-7 밸브 / B동
+### 단어 앞의 숫자 (「120건」 에서 120)
+> 단위가 숫자 뒤에 붙는 경우입니다. 단위 위치에서 앞으로 가며 숫자인 동안만 모읍니다. 숫자 없이 단위만 있으면 null 입니다.
+--- 코드
+/** word 바로 앞에 붙은 숫자. 없으면 null. */
+static String numberBefore(String line, String word) {
+    int end = line.indexOf(word);
+    int start = end;
+    while (start > 0 && Character.isDigit(line.charAt(start - 1))) {
+        start--;
+    }
+    return end < 0 || start == end ? null : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String count = numberBefore(line, "건");
+        if (count != null) {
+            System.out.println("처리 " + count + ", 소요 " + numberBefore(line, "ms"));
+        }
+    }
+}
+--- 결과
+처리 120, 소요 350
+### 단위 앞의 숫자가 한 줄에 여러 개일 때 전부 (「3.5초」 「12초」)
+> 소수점까지 포함해 단위 앞의 숫자를 모두 모읍니다. 「초」 가 다른 단어에 들어 있으면 앞에 숫자가 없으므로 저절로 빠집니다.
+--- 코드
+/** unit 바로 앞에 붙은 숫자(소수 포함) 전부. */
+static List<String> numbersBefore(String line, String unit) {
+    List<String> result = new ArrayList<>();
+    int end = line.indexOf(unit);
+    while (end >= 0) {
+        int start = end;
+        while (start > 0 && (Character.isDigit(line.charAt(start - 1)) || line.charAt(start - 1) == '.')) {
+            start--;
+        }
+        if (start < end) {
+            result.add(line.substring(start, end));
+        }
+        end = line.indexOf(unit, end + unit.length());
+    }
+    return result;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("time.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(numbersBefore(line, "초"));
+    }
+}
+--- 파일 time.log
+초기화 완료: 조회 3.5초, 계산 12초, 저장 0.25초
+초과 재고 정리 7초
+최초 실행
+--- 결과
+[3.5, 12, 0.25]
+[7]
+[]
+### 단어 앞에 있는 단어 하나 (「SO-1001 취소」 에서 SO-1001)
+> 「취소」 바로 앞의 단어를 읽습니다. 사이에 공백이 여러 개여도 됩니다. 단어가 줄 맨 앞이면 null 입니다.
+--- 코드
+/** word 앞의 단어 하나. 없으면 null. */
+static String wordBefore(String line, String word) {
+    int at = line.indexOf(word);
+    if (at < 0) {
+        return null;
+    }
+    String head = line.substring(0, at).trim();
+    return head.isEmpty() ? null : head.substring(head.lastIndexOf(' ') + 1);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("cancel.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(wordBefore(line, "취소"));
+    }
+}
+--- 파일 cancel.log
+2026-12-24 11:00:00 주문 SO-1001 취소
+2026-12-24 11:00:10 주문 SO-1002   취소 요청
+취소 목록 갱신
+2026-12-24 11:00:20 주문 SO-1003 확정
+--- 결과
+SO-1001
+SO-1002
+null
+null
+### 단어 뒤 n글자 (길이가 정해진 코드)
+> 구분자 없이 다음 글이 붙어 나오는 코드에 씁니다. 줄이 짧으면 남은 만큼만 읽어 예외가 나지 않습니다.
+--- 코드
+/** key 뒤 length 글자. 줄이 짧으면 있는 만큼, key 가 없으면 null. */
+static String charsAfter(String line, String key, int length) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    return line.substring(start, Math.min(line.length(), start + length));
+}
+
+// 사용
+int codeLength = 4;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("code.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(charsAfter(line, "응답코드", codeLength));
+    }
+}
+--- 파일 code.log
+IF_STOCK_01 응답코드0000정상
+IF_STOCK_02 응답코드E102재고없음
+IF_STOCK_03 응답코드99
+IF_STOCK_04 응답 없음
+--- 결과
+0000
+E102
+99
+null
+### 단어 앞 n글자 (확장자 앞의 날짜 8자리)
+> 「stock_20261224.dat」 에서 날짜만 읽듯이 뒤에 오는 말이 정해져 있을 때 씁니다. 앞이 n글자보다 짧으면 null 입니다.
+--- 코드
+/** word 바로 앞 length 글자. 없거나 모자라면 null. */
+static String charsBefore(String line, String word, int length) {
+    int end = line.indexOf(word);
+    return end < length ? null : line.substring(end - length, end);
+}
+
+// 사용
+int dateLength = 8;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("recv.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String date = charsBefore(line, ".dat", dateLength);
+        if (date != null) {
+            System.out.println(date);
+        }
+    }
+}
+--- 파일 recv.log
+수신 완료 stock_20261223.dat 1024 bytes
+수신 완료 stock_20261224.dat 2048 bytes
+a.dat
+수신 대기
+--- 결과
+20261223
+20261224
+### 단어 뒤에서 처음 나오는 숫자만
+> 단어와 숫자 사이에 「는」 「: 약」 같은 말이 끼어 있어도 숫자가 시작되는 곳부터 끝나는 곳까지 읽습니다. 뒤에 숫자가 없으면 null 입니다.
+--- 코드
+/** word 뒤에서 처음 나오는 이어진 숫자. 없으면 null. */
+static String firstNumberAfter(String line, String word) {
+    int at = line.indexOf(word);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + word.length();
+    while (start < line.length() && !Character.isDigit(line.charAt(start))) {
+        start++;
+    }
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return start == end ? null : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("memo.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(firstNumberAfter(line, "재고"));
+    }
+}
+--- 파일 memo.log
+BRG-6204 재고는 120개입니다
+FLT-20 재고: 약 35 EA
+VLV-7 재고 확인 필요
+PMP-100 입고 대기
+--- 결과
+120
+35
+null
+null
+### 음수 · 양수 부호까지 읽어 int 로
+> 「-3」 「+12」 는 부호까지 읽고, 부호만 있거나 숫자가 아닌 값(N/A)은 null 로 돌려줍니다.
+--- 코드
+/** key 뒤의 부호 있는 정수. key 가 없거나 숫자가 아니면 null. */
+static Integer signedInt(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = start;
+    while (end < line.length() && (Character.isDigit(line.charAt(end)) || (end == start && "+-".indexOf(line.charAt(end)) >= 0))) {
+        end++;
+    }
+    try {
+        return Integer.valueOf(line.substring(start, end));
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+int sum = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Integer qty = signedInt(line, "qty=");
+        if (qty != null) {
+            System.out.println(qty);
+            sum += qty;
+        }
+    }
+}
+System.out.println("합계 " + sum);
+--- 결과
+120
+15
+-3
+합계 132
+### 금액의 천 단위 쉼표를 떼고 BigDecimal 로
+> 「1,234,500.50」 처럼 쉼표가 든 금액은 쉼표에서 자르면 안 됩니다. 공백까지 읽은 뒤 쉼표를 지우고 바꿉니다. double 을 쓰지 않아 소수 오차가 없습니다.
+--- 코드
+/** key 뒤의 금액. key 가 없거나 숫자가 아니면 null. */
+static BigDecimal amountAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    String text = line.substring(start, end < 0 ? line.length() : end).replace(",", "");
+    try {
+        return new BigDecimal(text);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+BigDecimal total = BigDecimal.ZERO;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("price.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        BigDecimal amount = amountAfter(line, "amount=");
+        if (amount == null) {
+            System.out.println("금액 아님: " + line);
+        } else {
+            total = total.add(amount);
+        }
+    }
+}
+System.out.println("합계 " + total.toPlainString());
+--- 파일 price.log
+정산 SO-1001 amount=1,234,500.50 KRW
+정산 SO-1002 amount=-34,500 KRW
+정산 SO-1003 amount=0.10
+정산 SO-1004 amount=- KRW
+--- 결과
+금액 아님: 정산 SO-1004 amount=- KRW
+합계 1200000.60
+### 숫자가 아니면 기본값을 쓰는 int 변환
+> 값이 없거나 비었거나 N/A 여도 멈추지 않고 정해 둔 기본값으로 계속 갑니다. 단어가 없는 줄과 값이 0 인 줄을 구분해야 하면 기본값을 -1 처럼 나올 수 없는 값으로 둡니다.
+--- 코드
+/** key 뒤 값을 int 로. 없거나 숫자가 아니면 defaultValue. */
+static int intAfter(String line, String key, int defaultValue) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return defaultValue;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    try {
+        return Integer.parseInt(line.substring(start, end < 0 ? line.length() : end));
+    } catch (NumberFormatException e) {
+        return defaultValue;
+    }
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("retry.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println("재시도 " + intAfter(line, "retry=", 0) + "회");
+    }
+}
+--- 파일 retry.log
+IF_ORDER_01 retry=3 result=OK
+IF_ORDER_02 retry= result=OK
+IF_ORDER_03 retry=N/A result=FAIL
+IF_ORDER_04 result=OK
+--- 결과
+재시도 3회
+재시도 0회
+재시도 0회
+재시도 0회
+### 21억이 넘는 값은 long 으로 (바이트 수 · 일련번호)
+> int 로 바꾸면 2,147,483,647 을 넘는 값에서 NumberFormatException 이 납니다. 파일 크기 · 메모리 · 시퀀스는 처음부터 long 으로 읽습니다.
+--- 코드
+/** key 뒤의 이어진 숫자를 long 으로. 없으면 0. */
+static long longAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return 0L;
+    }
+    start += key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? 0L : Long.parseLong(line.substring(start, end));
+}
+
+// 사용
+long totalBytes = 0L;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("send.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        totalBytes += longAfter(line, "bytes=");
+    }
+}
+System.out.println(totalBytes + " 바이트");
+--- 파일 send.log
+전송 order_1224.dat bytes=3221225472, OK
+전송 stock_1224.dat bytes=1048576, OK
+전송 part_1224.dat bytes=, FAIL
+--- 결과
+3222274048 바이트
+### 날짜 값을 LocalDate 로 (20261224 와 2026-12-24 둘 다)
+> 시스템마다 날짜 모양이 다를 때 구분자를 지우고 yyyyMMdd 하나로 맞춰 바꿉니다. 없는 날짜(2월 31일)나 빈 값은 null 입니다.
+--- 코드
+/** 20261224 · 2026-12-24 · 2026/12/24 · 2026.12.24 를 날짜로. 날짜가 아니면 null. */
+static LocalDate toDate(String text) {
+    String digits = text.replace("-", "").replace("/", "").replace(".", "");
+    try {
+        return LocalDate.parse(digits, DateTimeFormatter.BASIC_ISO_DATE);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+String key = "dueDate=";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("due.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(key);
+        if (at >= 0) {
+            System.out.println(toDate(line.substring(at + key.length()).trim()));
+        }
+    }
+}
+--- 파일 due.log
+SO-1001 dueDate=20261224
+SO-1002 dueDate=2026-12-31
+SO-1003 dueDate=2027/01/05
+SO-1004 dueDate=20260231
+SO-1005 dueDate=
+SO-1006 납기 미정
+--- 결과
+2026-12-24
+2026-12-31
+2027-01-05
+null
+null
+### 공백이 든 날짜 시각 값 읽기 (길이로 자르기)
+> 「lastRun=2026-12-24 01:00:00」 은 공백에서 자르면 날짜만 남습니다. 형식 길이만큼 잘라 LocalDateTime 으로 바꿉니다.
+--- 코드
+static final String TIME_PATTERN = "yyyy-MM-dd HH:mm:ss";
+static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern(TIME_PATTERN);
+
+/** key 뒤의 날짜 · 시각. 없거나 형식이 다르면 null. */
+static LocalDateTime dateTimeAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0 || line.length() < start + key.length() + TIME_PATTERN.length()) {
+        return null;
+    }
+    start += key.length();
+    try {
+        return LocalDateTime.parse(line.substring(start, start + TIME_PATTERN.length()), TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime lastRun = dateTimeAfter(line, "lastRun=");
+        LocalDateTime nextRun = dateTimeAfter(line, "nextRun=");
+        if (lastRun != null && nextRun != null) {
+            System.out.println("간격 " + Duration.between(lastRun, nextRun).toMinutes() + "분");
+        } else {
+            System.out.println("실행 기록 없음: " + line);
+        }
+    }
+}
+--- 파일 batch.log
+ORDER_CLOSE lastRun=2026-12-24 01:00:00 nextRun=2026-12-24 02:30:00
+STOCK_SYNC lastRun=- nextRun=2026-12-24 03:00:00
+--- 결과
+간격 90분
+실행 기록 없음: STOCK_SYNC lastRun=- nextRun=2026-12-24 03:00:00
+### 밀리초 숫자(epoch)를 서울 시각으로
+> 1798095600000 같은 값을 사람이 읽는 시각으로 바꿉니다. 시간대를 정해 두어야 서버 설정이 달라도 같은 값이 나옵니다. 10자리면 초, 13자리면 밀리초입니다.
+--- 코드
+static final int SECONDS_DIGITS = 10;
+static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
+
+/** 10자리는 초, 그보다 길면 밀리초로 보고 바꾼다. */
+static LocalDateTime fromEpoch(String digits) {
+    long value = Long.parseLong(digits);
+    Instant instant = digits.length() <= SECONDS_DIGITS ? Instant.ofEpochSecond(value) : Instant.ofEpochMilli(value);
+    return LocalDateTime.ofInstant(instant, ZONE);
+}
+
+// 사용
+String key = "ts=";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("event.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        int end = line.indexOf(' ', Math.max(start, 0));
+        if (start >= 0 && end > start + key.length()) {
+            System.out.println(fromEpoch(line.substring(start + key.length(), end)) + line.substring(end));
+        }
+    }
+}
+--- 파일 event.log
+ts=1798095600000 주문 생성 SO-1001
+ts=1798095660 주문 확정 SO-1001
+ts= 시각 없음
+--- 결과
+2026-12-24T16:00 주문 생성 SO-1001
+2026-12-24T16:01 주문 확정 SO-1001
+### Y · true · 1 · 사용 을 boolean 으로
+> 시스템마다 다르게 적는 여부 값을 하나로 맞춥니다. 모르는 값을 false 로 넘기지 않도록 null 로 구분합니다.
+--- 코드
+static final List<String> YES = Arrays.asList("y", "yes", "true", "1", "on", "사용");
+static final List<String> NO = Arrays.asList("n", "no", "false", "0", "off", "미사용");
+
+/** 여부 값. 어느 쪽도 아니면 null. */
+static Boolean toBoolean(String text) {
+    String value = text.trim().toLowerCase(Locale.ROOT);
+    if (YES.contains(value)) {
+        return true;
+    }
+    return NO.contains(value) ? Boolean.FALSE : null;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("flag.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int eq = line.indexOf('=');
+        if (eq >= 0) {
+            System.out.println(line.substring(0, eq) + " -> " + toBoolean(line.substring(eq + 1)));
+        }
+    }
+}
+--- 파일 flag.txt
+useYn=Y
+delYn=n
+autoClose=TRUE
+retry=1
+stockCheck=미사용
+mail=
+--- 결과
+useYn -> true
+delYn -> false
+autoClose -> true
+retry -> true
+stockCheck -> false
+mail -> null
+### 코드 값을 이름으로 바꿔 출력 (S → 성공)
+> 상태 코드만 있는 로그를 업무 담당자에게 줄 때 씁니다. 표에 없는 코드는 버리지 않고 코드 그대로 보여 줍니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Map<String, String> names = new LinkedHashMap<>();
+names.put("S", "성공");
+names.put("E", "오류");
+names.put("R", "재전송 대기");
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("status.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String code = valueAfter(line, "status=");
+        if (code != null) {
+            System.out.println(line.substring(0, line.indexOf(' ')) + " " + names.getOrDefault(code, "알 수 없음(" + code + ")"));
+        }
+    }
+}
+--- 파일 status.log
+IF_ORDER_01 status=S time=12
+IF_ORDER_02 status=E time=8
+IF_ORDER_03 status=R
+IF_ORDER_04 status=X time=1
+IF_ORDER_05 시작
+--- 결과
+IF_ORDER_01 성공
+IF_ORDER_02 오류
+IF_ORDER_03 재전송 대기
+IF_ORDER_04 알 수 없음(X)
+### 16진수 값(0x1F)을 숫자로
+> 장비 · 드라이버 로그의 0x 값은 진수를 16 으로 주고 읽습니다. 0xFFFFFFFF 처럼 큰 값도 되도록 long 으로 읽습니다.
+--- 코드
+static final int HEX = 16;
+
+/** 0x 뒤의 16진수. 없으면 null. */
+static Long hexAfter(String line) {
+    int start = line.indexOf("0x");
+    if (start < 0) {
+        return null;
+    }
+    start += "0x".length();
+    int end = start;
+    while (end < line.length() && Character.digit(line.charAt(end), HEX) >= 0) {
+        end++;
+    }
+    return start == end ? null : Long.valueOf(line.substring(start, end), HEX);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("device.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(hexAfter(line));
+    }
+}
+--- 파일 device.log
+바코드 리더 오류 코드 0x1F, 재연결
+프린터 상태=0xFFFFFFFF
+저울 정상
+--- 결과
+31
+4294967295
+null
+### 통화와 금액을 따로 (USD 1,200.50 · ₩35,000)
+> 통화가 앞에 문자 코드로 오거나 기호로 붙어 있어도 숫자가 시작되는 곳에서 나눕니다. 금액이 줄 끝에 있는 로그 기준입니다.
+--- 코드
+/** text 에서 첫 숫자의 위치. 없으면 -1. */
+static int firstDigit(String text) {
+    for (int i = 0; i < text.length(); i++) {
+        if (Character.isDigit(text.charAt(i))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// 사용
+String key = "금액: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("invoice.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        String value = start < 0 ? "" : line.substring(start + key.length());
+        int digit = firstDigit(value);
+        if (digit < 0) {
+            System.out.println("금액 없음: " + line);
+        } else {
+            String currency = value.substring(0, digit).trim();
+            BigDecimal amount = new BigDecimal(value.substring(digit).trim().replace(",", ""));
+            System.out.println(currency + " | " + amount);
+        }
+    }
+}
+--- 파일 invoice.log
+SO-1001 금액: USD 1,200.50
+SO-1002 금액: ₩35,000
+SO-1003 금액: 미정
+--- 결과
+USD | 1200.50
+₩ | 35000
+금액 없음: SO-1003 금액: 미정
+### 값이 비었거나 단어가 없으면 기본 문자열로
+> 화면이나 파일에 null 이 찍히지 않게 합니다. 단어가 없을 때와 값이 빈 때를 똑같이 다뤄도 되는 경우에 씁니다.
+--- 코드
+/** key 뒤의 값. 단어가 없거나 값이 비었으면 defaultValue. */
+static String valueOr(String line, String key, String defaultValue) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return defaultValue;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    String value = line.substring(start, end < 0 ? line.length() : end);
+    return value.isEmpty() ? defaultValue : value;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(valueOr(line, "userId=", "(사용자 없음)"));
+    }
+}
+--- 결과
+user01
+user02
+(사용자 없음)
+(사용자 없음)
+(사용자 없음)
+### 단어가 없는 것과 값이 빈 것을 구분하기 (null · "")
+> 「필드가 아예 안 왔다」 와 「빈 값으로 왔다」 는 원인이 다릅니다. 없으면 null, 비었으면 빈 문자열로 받아 나눠 처리합니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+int missing = 0;
+int empty = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String userId = valueAfter(line, "userId=");
+        if (userId == null) {
+            missing++;
+        } else if (userId.isEmpty()) {
+            empty++;
+            System.out.println("빈 값: " + line);
+        }
+    }
+}
+System.out.println("필드 없음 " + missing + "줄, 빈 값 " + empty + "줄");
+--- 결과
+빈 값: 2026-12-24 09:00:03.010 WARN  [exec-1] StockService - 재고 부족 partNo=FLT-20 qty=-3 userId=
+필드 없음 2줄, 빈 값 1줄
+### 꼭 있어야 하는 값이 없으면 줄 번호와 함께 멈추기
+> 데이터 파일을 읽을 때 빠진 값을 넘기지 않고 어느 줄인지 알려 주는 예외를 냅니다. 부르는 쪽은 메시지만 보고 바로 고칠 수 있습니다.
+--- 코드
+/** key 뒤의 값. 없거나 비었으면 줄 번호가 든 IllegalArgumentException. */
+static String required(String line, String key, int lineNo) {
+    int start = line.indexOf(key);
+    int end = start < 0 ? -1 : line.indexOf(' ', start + key.length());
+    String value = start < 0 ? "" : line.substring(start + key.length(), end < 0 ? line.length() : end);
+    if (value.isEmpty()) {
+        throw new IllegalArgumentException(lineNo + "줄: " + key + " 값이 없습니다. [" + line + "]");
+    }
+    return value;
+}
+
+// 사용
+int lineNo = 0;
+try {
+    try (BufferedReader reader = Files.newBufferedReader(Paths.get("order.txt"), StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            System.out.println(required(line, "partNo=", lineNo) + " " + required(line, "qty=", lineNo));
+        }
+    }
+} catch (IllegalArgumentException e) {
+    System.out.println("중단: " + e.getMessage());
+}
+--- 파일 order.txt
+partNo=BRG-6204 qty=10
+partNo=FLT-20 qty=
+partNo=VLV-7 qty=1
+--- 결과
+BRG-6204 10
+중단: 2줄: qty= 값이 없습니다. [partNo=FLT-20 qty=]
+### 한 줄에 같은 단어가 여러 번 나올 때 값 전부
+> 앞에서부터 찾고, 찾은 자리 뒤에서 다시 찾기를 되풀이합니다. 하나도 없으면 빈 목록이라 null 검사가 필요 없습니다.
+--- 코드
+/** key 뒤의 값을 나온 순서대로 전부. */
+static List<String> allValues(String line, String key) {
+    List<String> values = new ArrayList<>();
+    int at = line.indexOf(key);
+    while (at >= 0) {
+        int start = at + key.length();
+        int end = line.indexOf(' ', start);
+        if (end < 0) {
+            end = line.length();
+        }
+        values.add(line.substring(start, end));
+        at = line.indexOf(key, end);
+    }
+    return values;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("multi.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(allValues(line, "partNo="));
+    }
+}
+--- 파일 multi.log
+주문 SO-1001 partNo=BRG-6204 qty=1 partNo=FLT-20 qty=2 partNo=VLV-7 qty=3
+주문 SO-1002 partNo=PMP-100 qty=1
+주문 SO-1003 품목 없음
+--- 결과
+[BRG-6204, FLT-20, VLV-7]
+[PMP-100]
+[]
+### 한 줄에서 마지막에 나온 값 (lastIndexOf)
+> 상태가 뒤로 이어 붙는 로그에서 최종 값만 볼 때 씁니다. 앞에서부터 찾지 않고 뒤에서 한 번에 찾습니다.
+--- 코드
+/** key 가 마지막으로 나온 곳의 값. 없으면 null. */
+static String lastValue(String line, String key) {
+    int at = line.lastIndexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("flow.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(lastValue(line, "status="));
+    }
+}
+--- 파일 flow.log
+SO-1001 status=접수 -> status=확정 -> status=출하 (3단계)
+SO-1002 status=접수
+SO-1003 이력 없음
+--- 결과
+출하
+접수
+null
+### 한 줄에서 n번째로 나온 값
+> 두 번째 금액, 세 번째 시각처럼 순서로 골라야 할 때 씁니다. 그만큼 나오지 않으면 null 입니다.
+--- 코드
+/** key 가 n번째(1부터)로 나온 곳의 값. 그만큼 없으면 null. */
+static String nthValue(String line, String key, int n) {
+    int start = 0;
+    for (int i = 0; i < n; i++) {
+        int at = line.indexOf(key, start);
+        if (at < 0) {
+            return null;
+        }
+        start = at + key.length();
+    }
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+int wanted = 2;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("step.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(nthValue(line, "elapsed=", wanted));
+    }
+}
+--- 파일 step.log
+IF_ORDER_01 조회 elapsed=120ms 저장 elapsed=45ms 전송 elapsed=300ms
+IF_ORDER_02 조회 elapsed=98ms
+--- 결과
+45ms
+null
+### 파일에서 처음 나온 값 하나만 찾고 끝내기
+> 버전 · 시작 설정처럼 한 번만 찍히는 값에 씁니다. 찾자마자 return 하므로 큰 파일도 끝까지 읽지 않습니다.
+--- 코드
+/** 파일에서 key 가 처음 나온 줄의 값. 끝까지 없으면 null. */
+static String findFirst(Path path, String key) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int at = line.indexOf(key);
+            if (at >= 0) {
+                return line.substring(at + key.length()).trim();
+            }
+        }
+    }
+    return null;
+}
+
+// 사용
+System.out.println(findFirst(Paths.get("start.log"), "Server version:"));
+System.out.println(findFirst(Paths.get("start.log"), "Server port:"));
+--- 파일 start.log
+24-Dec-2026 08:59:00.100 INFO [main] VersionLoggerListener.log Server version:  Apache Tomcat/9.0.98
+24-Dec-2026 08:59:00.101 INFO [main] VersionLoggerListener.log OS Name:         Linux
+24-Dec-2026 09:59:00.100 INFO [main] VersionLoggerListener.log Server version:  Apache Tomcat/9.0.99
+--- 결과
+Apache Tomcat/9.0.98
+null
+### 파일에서 마지막에 나온 값 (지금 적용된 값)
+> 설정이 바뀔 때마다 찍히는 로그에서 최종 값을 봅니다. 끝까지 읽으며 덮어쓰고, 빈 값으로 덮이지 않게 합니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+String last = null;
+int changed = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("config.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String value = valueAfter(line, "poolSize=");
+        if (value != null && !value.isEmpty()) {
+            last = value;
+            changed++;
+        }
+    }
+}
+System.out.println(last == null ? "값이 없습니다." : "현재 poolSize " + last + " (" + changed + "번 기록)");
+--- 파일 config.log
+09:00:00 설정 적용 poolSize=10 timeout=30
+11:20:00 설정 변경 poolSize=20
+13:00:00 설정 조회 poolSize=
+15:45:00 설정 변경 poolSize=50 timeout=60
+--- 결과
+현재 poolSize 50 (3번 기록)
+### 필요한 key 몇 개를 한 번에 Map 으로
+> 단어마다 메서드를 부르지 않고 목록으로 넘겨 한 번에 받습니다. 없는 key 는 Map 에 넣지 않아 containsKey 로 구분할 수 있습니다. 앞에 공백을 붙여 찾으므로 줄 맨 앞의 key 는 해당하지 않습니다.
+--- 코드
+/** names 중 줄에 있는 것만 이름 → 값. 순서는 names 순서. */
+static Map<String, String> pick(String line, List<String> names) {
+    Map<String, String> result = new LinkedHashMap<>();
+    for (String name : names) {
+        String key = " " + name + "=";
+        int at = line.indexOf(key);
+        if (at >= 0) {
+            int start = at + key.length();
+            int end = line.indexOf(' ', start);
+            result.put(name, line.substring(start, end < 0 ? line.length() : end));
+        }
+    }
+    return result;
+}
+
+// 사용
+List<String> names = Arrays.asList("orderNo", "partNo", "qty");
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Map<String, String> values = pick(line, names);
+        if (!values.isEmpty()) {
+            System.out.println(values);
+        }
+    }
+}
+--- 결과
+{orderNo=SO-1001, partNo=BRG-6204, qty=120}
+{orderNo=SO-1002, partNo=FLT-20, qty=15}
+{partNo=FLT-20, qty=-3}
+{orderNo=SO-1003, qty=N/A}
+### 줄에 있는 key=value 를 모두 Map 으로
+> 어떤 key 가 올지 모를 때 공백으로 나눠 = 이 든 것만 모읍니다. 첫 = 에서만 나누므로 값에 = 이 든 토큰도 그대로 남습니다.
+--- 코드
+/** 공백으로 나뉜 key=value 전부. = 이 없는 단어는 뺀다. */
+static Map<String, String> pairs(String line) {
+    Map<String, String> result = new LinkedHashMap<>();
+    for (String word : line.trim().split("\\s+")) {
+        int eq = word.indexOf('=');
+        if (eq > 0) {
+            result.put(word.substring(0, eq), word.substring(eq + 1));
+        }
+    }
+    return result;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("kv.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(pairs(line));
+    }
+}
+--- 파일 kv.log
+2026-12-24 09:00:01 INFO 주문 접수 orderNo=SO-1001  qty=120 token=YWJjZA==
+2026-12-24 09:00:02 WARN 재고 부족 partNo=FLT-20 userId=
+2026-12-24 09:00:03 INFO 종료
+--- 결과
+{orderNo=SO-1001, qty=120, token=YWJjZA==}
+{partNo=FLT-20, userId=}
+{}
+### 값을 DTO 에 담아 목록으로
+> 읽은 값을 뒤에서 계속 쓸 때는 Map 보다 클래스가 편합니다. 숫자로 바꿀 수 없는 줄은 목록에 넣지 않고 따로 알립니다.
+--- 코드
+static class OrderLine {
+    String orderNo;
+    String partNo;
+    int qty;
+
+    @Override
+    public String toString() {
+        return orderNo + " " + partNo + " " + qty + "개";
+    }
+}
+
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 주문 접수 줄을 DTO 로. 필요한 값이 빠졌거나 수량이 숫자가 아니면 null. */
+static OrderLine toOrder(String line) {
+    OrderLine order = new OrderLine();
+    order.orderNo = valueAfter(line, "orderNo=");
+    order.partNo = valueAfter(line, "partNo=");
+    String qty = valueAfter(line, "qty=");
+    if (order.orderNo == null || order.partNo == null || qty == null) {
+        return null;
+    }
+    try {
+        order.qty = Integer.parseInt(qty);
+        return order;
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+List<OrderLine> orders = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("accept.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        OrderLine order = toOrder(line);
+        if (order == null) {
+            System.out.println("제외: " + line);
+        } else {
+            orders.add(order);
+        }
+    }
+}
+System.out.println(orders);
+--- 파일 accept.log
+주문 접수 orderNo=SO-1001 partNo=BRG-6204 qty=120
+주문 접수 orderNo=SO-1002 partNo=FLT-20 qty=십오
+주문 접수 orderNo=SO-1003 qty=3
+주문 접수 orderNo=SO-1004 partNo=VLV-7 qty=7
+--- 결과
+제외: 주문 접수 orderNo=SO-1002 partNo=FLT-20 qty=십오
+제외: 주문 접수 orderNo=SO-1003 qty=3
+[SO-1001 BRG-6204 120개, SO-1004 VLV-7 7개]
+### 이름이 비슷한 key 구분 (qty 와 totalqty · req_qty)
+> 「qty=」 만 찾으면 「req_qty=」 안에서도 찾아집니다. 바로 앞 글자가 이름에 쓰는 글자면 다른 key 로 보고 뒤에서 다시 찾습니다.
+--- 코드
+/** name 이 온전한 이름일 때만 값. 없으면 null. */
+static String exactValue(String line, String name) {
+    String key = name + "=";
+    int at = line.indexOf(key);
+    while (at > 0 && isNameChar(line.charAt(at - 1))) {
+        at = line.indexOf(key, at + 1);
+    }
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+static boolean isNameChar(char c) {
+    return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.';
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("qty.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println("qty=" + exactValue(line, "qty") + " / 그냥 찾으면 " + line.substring(line.indexOf("qty=") + "qty=".length()).split(" ")[0]);
+    }
+}
+--- 파일 qty.log
+SO-1001 totalqty=500 req_qty=120 qty=100
+SO-1002 qty=7 totalqty=70
+SO-1003 totalqty=30 req_qty=30
+--- 결과
+qty=100 / 그냥 찾으면 500
+qty=7 / 그냥 찾으면 7
+qty=null / 그냥 찾으면 30
+### 대소문자를 가리지 않고 key 찾기 (regionMatches)
+> PartNo · PARTNO · partno 가 섞여 있어도 찾습니다. 값의 대소문자는 원래대로 남습니다. 줄 전체를 소문자로 바꾸지 않아 글자 위치가 어긋나지 않습니다.
+--- 코드
+/** 대소문자를 무시하고 key 를 찾은 위치. 없으면 -1. */
+static int indexOfIgnoreCase(String line, String key) {
+    for (int i = 0; i + key.length() <= line.length(); i++) {
+        if (line.regionMatches(true, i, key, 0, key.length())) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// 사용
+String key = "partNo=";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("case.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = indexOfIgnoreCase(line, key);
+        if (at >= 0) {
+            System.out.println(line.substring(at + key.length()).split(" ")[0]);
+        }
+    }
+}
+--- 파일 case.log
+IF_A PartNo=brg-6204 qty=1
+IF_B PARTNO=FLT-20
+IF_C partno=Vlv-7 qty=3
+IF_D item=PMP-100
+--- 결과
+brg-6204
+FLT-20
+Vlv-7
+### = 앞뒤에 공백이 있거나 없거나
+> 「qty = 10」 「qty=10」 「qty  =10」 이 섞인 줄을 모두 읽습니다. 이름 뒤 공백을 건너뛴 자리에 = 이 없으면 값이 아니므로 null 입니다.
+--- 코드
+/** from 부터 공백을 건너뛴 위치. */
+static int skipSpaces(String line, int from) {
+    while (from < line.length() && line.charAt(from) == ' ') {
+        from++;
+    }
+    return from;
+}
+
+/** name 과 = 과 값 사이의 공백을 무시하고 값을 읽는다. 없으면 null. */
+static String looseValue(String line, String name) {
+    int at = line.indexOf(name);
+    if (at < 0) {
+        return null;
+    }
+    int eq = skipSpaces(line, at + name.length());
+    if (eq >= line.length() || line.charAt(eq) != '=') {
+        return null;
+    }
+    int start = skipSpaces(line, eq + 1);
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("space.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(looseValue(line, "qty"));
+    }
+}
+--- 파일 space.log
+SO-1001 qty = 10 unit = EA
+SO-1002 qty=20 unit=EA
+SO-1003 qty  =30
+SO-1004 qty 미정
+--- 결과
+10
+20
+30
+null
+### 이름이 시스템마다 다른 값 (partNo · part_no · 품번)
+> 같은 값을 시스템마다 다른 이름으로 찍을 때 후보를 차례로 찾습니다. 앞에 적은 이름이 먼저이고, 비어 있으면 다음 이름을 봅니다.
+--- 코드
+/** keys 를 순서대로 찾아 처음으로 비어 있지 않은 값. 모두 없으면 null. */
+static String firstOf(String line, List<String> keys) {
+    for (String key : keys) {
+        int at = line.indexOf(key);
+        if (at >= 0) {
+            String value = line.substring(at + key.length()).trim().split("[ ,]", 2)[0];
+            if (!value.isEmpty()) {
+                return value;
+            }
+        }
+    }
+    return null;
+}
+
+// 사용
+List<String> keys = Arrays.asList("partNo=", "part_no=", "품번:");
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("alias.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(firstOf(line, keys));
+    }
+}
+--- 파일 alias.log
+[ERP] partNo=BRG-6204 qty=1
+[MES] part_no=FLT-20, qty=2
+[WMS] 품번: VLV-7, 수량: 3
+[ERP] 확인 partNo=, part_no=PMP-100
+[WMS] 수량: 3
+--- 결과
+BRG-6204
+FLT-20
+VLV-7
+PMP-100
+null
+### 값 하나에 든 목록 나누기 (partNos=A,B,C)
+> 값 안의 쉼표로 다시 나눕니다. 쉼표 앞뒤 공백과 비어 있는 자리는 뺍니다. 값이 비면 빈 목록입니다.
+--- 코드
+/** 「A,B, C」 를 목록으로. 빈 자리는 뺀다. */
+static List<String> splitList(String value) {
+    List<String> result = new ArrayList<>();
+    for (String item : value.split(",")) {
+        if (!item.trim().isEmpty()) {
+            result.add(item.trim());
+        }
+    }
+    return result;
+}
+
+// 사용
+String key = "partNos=";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("list.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(key);
+        if (at >= 0) {
+            List<String> partNos = splitList(line.substring(at + key.length()));
+            System.out.println(partNos.size() + "개 " + partNos);
+        }
+    }
+}
+--- 파일 list.log
+IF_STOCK_01 partNos=BRG-6204,FLT-20, VLV-7
+IF_STOCK_02 partNos=PMP-100,,FLT-20,
+IF_STOCK_03 partNos=
+--- 결과
+3개 [BRG-6204, FLT-20, VLV-7]
+2개 [PMP-100, FLT-20]
+0개 []
+### 범위 값을 시작 · 끝으로 (qty=10~20)
+> 물결표나 하이픈으로 이은 범위를 두 숫자로 나눕니다. 숫자 하나만 있으면 시작과 끝이 같은 범위로 봅니다. 음수가 나올 수 있는 값에는 쓰지 않습니다.
+--- 코드
+/** 「10~20」 · 「10-20」 · 「10」 을 {시작, 끝} 으로. 숫자가 아니면 null. */
+static int[] range(String value) {
+    String[] ends = value.replace('-', '~').split("~", 2);
+    try {
+        int from = Integer.parseInt(ends[0].trim());
+        return new int[] {from, ends.length == 1 ? from : Integer.parseInt(ends[1].trim())};
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+String key = "qty=";
+int wanted = 15;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("price.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(key);
+        int[] qty = at < 0 ? null : range(line.substring(at + key.length()));
+        if (qty != null && qty[0] <= wanted && wanted <= qty[1]) {
+            System.out.println("적용 단가: " + line);
+        }
+    }
+}
+--- 파일 price.txt
+1구간 price=1200 qty=1~9
+2구간 price=1100 qty=10-49
+3구간 price=1000 qty=50
+4구간 price=협의 qty=
+--- 결과
+적용 단가: 2구간 price=1100 qty=10-49
+### 따옴표 안에 공백 · 쉼표가 든 값 (name="베어링, 6204")
+> 값이 큰따옴표로 시작하면 닫는 따옴표까지, 아니면 공백 전까지 읽습니다. 따옴표가 있는 값과 없는 값이 섞인 로그에 씁니다.
+--- 코드
+/** 따옴표로 감싼 값이면 안쪽만, 아니면 공백 전까지. key 가 없으면 null. */
+static String quotedOrPlain(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    boolean quoted = line.startsWith("\"", start);
+    if (quoted) {
+        start++;
+    }
+    int end = line.indexOf(quoted ? '"' : ' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("part.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(quotedOrPlain(line, "partNo=") + " | " + quotedOrPlain(line, "name="));
+    }
+}
+--- 파일 part.log
+등록 partNo=BRG-6204 name="베어링, 6204 ZZ" qty=10
+등록 partNo="FLT 20" name=필터 qty=5
+등록 partNo=VLV-7 name=""
+등록 partNo=PMP-100 qty=1
+--- 결과
+BRG-6204 | 베어링, 6204 ZZ
+FLT 20 | 필터
+VLV-7 | 
+PMP-100 | null
+### 이스케이프된 따옴표(\")가 든 값
+> 값 안에 \" 가 있으면 첫 따옴표에서 끊기지 않게 백슬래시 뒤 한 글자를 그대로 넣습니다. 닫는 따옴표가 없으면 줄 끝까지 읽은 값입니다.
+--- 코드
+/** key 뒤 큰따옴표 안의 값. \" 와 \\ 는 풀어서 돌려준다. 없으면 null. */
+static String escapedValue(String line, String key) {
+    int at = line.indexOf(key + "\"");
+    if (at < 0) {
+        return null;
+    }
+    StringBuilder value = new StringBuilder();
+    for (int i = at + key.length() + 1; i < line.length(); i++) {
+        char c = line.charAt(i);
+        if (c == '"') {
+            break;
+        }
+        if (c == '\\' && i + 1 < line.length()) {
+            i++;
+            c = line.charAt(i);
+        }
+        value.append(c);
+    }
+    return value.toString();
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("note.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(escapedValue(line, "note="));
+    }
+}
+--- 파일 note.log
+SO-1001 note="납품처에서 \"긴급\" 요청" userId=user01
+SO-1002 note="경로 D:\\out\\label.txt" userId=user02
+SO-1003 userId=user03
+--- 결과
+납품처에서 "긴급" 요청
+경로 D:\out\label.txt
+null
+### JSON 한 줄에서 문자열 값 하나
+> 라이브러리 없이 값 하나만 볼 때 씁니다. 이름과 콜론, 콜론과 값 사이의 공백은 있어도 됩니다. 값 안에 \" 가 들어올 수 있는 필드에는 쓰지 않습니다.
+--- 코드
+/** "name" : "값" 의 값. 없거나 문자열이 아니면 null. */
+static String jsonString(String json, String name) {
+    String key = "\"" + name + "\"";
+    int at = json.indexOf(key);
+    int colon = at < 0 ? -1 : json.indexOf(':', at + key.length());
+    if (colon < 0) {
+        return null;
+    }
+    String rest = json.substring(colon + 1).trim();
+    int end = rest.indexOf('"', 1);
+    return rest.startsWith("\"") && end > 0 ? rest.substring(1, end) : null;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("send.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(jsonString(line, "orderNo") + " / " + jsonString(line, "memo"));
+    }
+}
+--- 파일 send.log
+09:10:00 SEND {"orderNo":"SO-1001","memo":"오전 도착, 2층"}
+09:10:05 SEND {"orderNo" : "SO-1002", "memo" : ""}
+09:10:09 SEND {"orderNo":"SO-1003","memo":null}
+--- 결과
+SO-1001 / 오전 도착, 2층
+SO-1002 / 
+SO-1003 / null
+### JSON 의 숫자 · true/false · null 값
+> 따옴표가 없는 값은 쉼표나 닫는 괄호 전까지가 값입니다. 필드가 없으면 자바의 null, 값이 null 이면 문자열 "null" 로 받아 구분합니다.
+--- 코드
+/** 따옴표가 없는 JSON 값을 글자 그대로. 필드가 없으면 null. */
+static String jsonRaw(String json, String name) {
+    String key = "\"" + name + "\":";
+    int start = json.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = start;
+    while (end < json.length() && ",}]".indexOf(json.charAt(end)) < 0) {
+        end++;
+    }
+    return json.substring(start, end).trim();
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stock.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String qty = jsonRaw(line, "qty");
+        boolean locked = Boolean.parseBoolean(jsonRaw(line, "locked"));
+        if (qty == null) {
+            System.out.println("qty 필드 없음");
+        } else if (qty.equals("null")) {
+            System.out.println("qty 가 null, 잠김 " + locked);
+        } else {
+            System.out.println("수량 " + new BigDecimal(qty) + ", 잠김 " + locked);
+        }
+    }
+}
+--- 파일 stock.log
+{"partNo":"BRG-6204","qty": 120,"locked":false}
+{"partNo":"FLT-20","qty":-3.5,"locked":true}
+{"partNo":"VLV-7","qty":null,"locked":true}
+{"partNo":"PMP-100"}
+--- 결과
+수량 120, 잠김 false
+수량 -3.5, 잠김 true
+qty 가 null, 잠김 true
+qty 필드 없음
+### JSON 안쪽 객체의 값 (buyer 안의 code)
+> 「code」 가 여러 객체에 있을 때 바깥 이름을 먼저 찾고 그 뒤에서 읽습니다. 안쪽 객체가 끝나는 } 를 넘어가지 않게 막습니다.
+--- 코드
+/** parent 객체 안의 문자열 값. parent 안에 객체가 또 있으면 그 앞까지만 본다. 없으면 null. */
+static String nestedString(String json, String parent, String name) {
+    int open = json.indexOf("\"" + parent + "\":{");
+    int close = open < 0 ? -1 : json.indexOf('}', open);
+    if (close < 0) {
+        return null;
+    }
+    String inner = json.substring(open, close);
+    String key = "\"" + name + "\":\"";
+    int start = inner.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = inner.indexOf('"', start);
+    return end < 0 ? null : inner.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("order.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println("발주 " + nestedString(line, "buyer", "code") + ", 납품 " + nestedString(line, "seller", "code"));
+    }
+}
+--- 파일 order.log
+{"code":"SO-1001","buyer":{"code":"B001","name":"본사"},"seller":{"code":"S777","name":"1공장"}}
+{"code":"SO-1002","buyer":{"name":"본사"},"seller":{"code":"S778"}}
+{"code":"SO-1003","buyer":null}
+--- 결과
+발주 B001, 납품 S777
+발주 null, 납품 S778
+발주 null, 납품 null
+### JSON 문자열 배열을 List 로 (["A","B"])
+> 대괄호 안을 잘라 따옴표 쌍을 차례로 읽습니다. 빈 배열과 필드가 없는 줄은 모두 빈 목록입니다.
+--- 코드
+/** "name":["a","b"] 의 값 목록. 없으면 빈 목록. */
+static List<String> jsonArray(String json, String name) {
+    List<String> values = new ArrayList<>();
+    int open = json.indexOf("\"" + name + "\":[");
+    int close = open < 0 ? -1 : json.indexOf(']', open);
+    if (close < 0) {
+        return values;
+    }
+    String body = json.substring(json.indexOf('[', open) + 1, close);
+    int start = body.indexOf('"');
+    while (start >= 0) {
+        int end = body.indexOf('"', start + 1);
+        if (end < 0) {
+            break;
+        }
+        values.add(body.substring(start + 1, end));
+        start = body.indexOf('"', end + 1);
+    }
+    return values;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("array.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(jsonArray(line, "partNos"));
+    }
+}
+--- 파일 array.log
+{"orderNo":"SO-1001","partNos":["BRG-6204","FLT-20"],"tags":["긴급"]}
+{"orderNo":"SO-1002","partNos":[]}
+{"orderNo":"SO-1003"}
+--- 결과
+[BRG-6204, FLT-20]
+[]
+[]
+### JSON 배열 안 객체마다 같은 필드 모으기
+> 품목 목록처럼 객체가 되풀이되는 응답에서 한 필드만 전부 모읍니다. 숫자 필드라 쉼표나 } 까지 읽어 합계를 냅니다.
+--- 코드
+/** "name":숫자 를 나온 순서대로 전부. */
+static List<Integer> jsonInts(String json, String name) {
+    List<Integer> values = new ArrayList<>();
+    String key = "\"" + name + "\":";
+    int at = json.indexOf(key);
+    while (at >= 0) {
+        int start = at + key.length();
+        int end = start;
+        while (end < json.length() && Character.isDigit(json.charAt(end))) {
+            end++;
+        }
+        if (end > start) {
+            values.add(Integer.valueOf(json.substring(start, end)));
+        }
+        at = json.indexOf(key, end);
+    }
+    return values;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("items.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        List<Integer> quantities = jsonInts(line, "qty");
+        int sum = 0;
+        for (int qty : quantities) {
+            sum += qty;
+        }
+        System.out.println(quantities + " 합계 " + sum);
+    }
+}
+--- 파일 items.log
+{"orderNo":"SO-1001","items":[{"partNo":"BRG-6204","qty":10},{"partNo":"FLT-20","qty":5},{"partNo":"VLV-7","qty":null}]}
+{"orderNo":"SO-1002","items":[]}
+--- 결과
+[10, 5] 합계 15
+[] 합계 0
+### XML 태그 안의 값
+> 여는 태그와 닫는 태그 사이를 읽습니다. 태그가 없으면 null, <qty/> 처럼 닫힌 빈 태그면 빈 문자열입니다.
+--- 코드
+/** 처음 나오는 tag 의 값. 태그가 없으면 null, 빈 태그면 "". */
+static String tagValue(String xml, String tag) {
+    if (xml.contains("<" + tag + "/>")) {
+        return "";
+    }
+    int open = xml.indexOf("<" + tag + ">");
+    int close = xml.indexOf("</" + tag + ">", Math.max(open, 0));
+    return open < 0 || close < 0 ? null : xml.substring(open + tag.length() + 2, close).trim();
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("soap.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println("partNo=[" + tagValue(line, "partNo") + "] qty=[" + tagValue(line, "qty") + "]");
+    }
+}
+--- 파일 soap.log
+RECV <order><partNo>BRG-6204</partNo><qty> 120 </qty></order>
+RECV <order><partNo>FLT-20</partNo><qty/></order>
+RECV <order><orderNo>SO-1003</orderNo></order>
+--- 결과
+partNo=[BRG-6204] qty=[120]
+partNo=[FLT-20] qty=[]
+partNo=[null] qty=[null]
+### XML 태그의 속성 값
+> <item no="1" partNo="FLT-20"> 에서 속성 하나를 읽습니다. 다른 태그의 같은 속성을 읽지 않도록 그 태그의 > 앞까지만 봅니다.
+--- 코드
+/** tag 의 attribute 속성 값. 없으면 null. */
+static String attribute(String xml, String tag, String attribute) {
+    int open = xml.indexOf("<" + tag + " ");
+    int close = open < 0 ? -1 : xml.indexOf('>', open);
+    if (close < 0) {
+        return null;
+    }
+    String head = xml.substring(open, close);
+    String key = " " + attribute + "=\"";
+    int start = head.indexOf(key);
+    int end = start < 0 ? -1 : head.indexOf('"', start + key.length());
+    return end < 0 ? null : head.substring(start + key.length(), end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("order.xml"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = attribute(line, "item", "partNo");
+        if (partNo != null) {
+            System.out.println(partNo + " 단위 " + attribute(line, "item", "unit"));
+        }
+    }
+}
+--- 파일 order.xml
+<order no="SO-1001" partNo="합계">
+  <item no="1" partNo="BRG-6204" unit="EA">120</item>
+  <item no="2" partNo="FLT-20">15</item>
+</order>
+--- 결과
+BRG-6204 단위 EA
+FLT-20 단위 null
+### 접두사가 붙은 XML 태그 (ns2:partNo) · 엔티티 풀기
+> SOAP 응답은 시스템마다 ns1 · ns2 처럼 접두사가 달라집니다. 접두사를 보지 않고 태그 이름으로 찾고, &lt; &amp; 같은 엔티티는 원래 글자로 바꿉니다.
+--- 코드
+/** 접두사가 있든 없든 localName 태그의 값. 없으면 null. */
+static String anyPrefixValue(String xml, String localName) {
+    int at = xml.indexOf(localName + ">");
+    while (at > 0 && xml.charAt(at - 1) != ':' && xml.charAt(at - 1) != '<') {
+        at = xml.indexOf(localName + ">", at + 1);
+    }
+    int end = at < 0 ? -1 : xml.indexOf("</", at);
+    return end < 0 ? null : unescape(xml.substring(at + localName.length() + 1, end));
+}
+
+/** &amp; 는 마지막에 바꿔야 &amp;lt; 가 두 번 풀리지 않는다. */
+static String unescape(String text) {
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("ns.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(anyPrefixValue(line, "name"));
+    }
+}
+--- 파일 ns.log
+<ns2:part><ns2:fullname>x</ns2:fullname><ns2:name>볼트 &amp; 너트</ns2:name></ns2:part>
+<part><name>호스 &lt;20mm&gt;</name></part>
+<ns1:part><ns1:no>VLV-7</ns1:no></ns1:part>
+--- 결과
+볼트 & 너트
+호스 <20mm>
+null
+### URL 쿼리에서 파라미터 하나 읽고 디코딩
+> 접속 로그의 한글 검색어(%EB%B2%A0…)를 원래 글자로 바꿉니다. ? 나 & 바로 뒤에서만 찾아 이름이 비슷한 파라미터와 섞이지 않습니다.
+--- 코드
+/** 쿼리 파라미터 값. 없으면 null. */
+static String queryParam(String url, String name) throws IOException {
+    int start = Math.max(url.indexOf("?" + name + "="), url.indexOf("&" + name + "="));
+    if (start < 0) {
+        return null;
+    }
+    start += name.length() + 2;
+    int end = start;
+    while (end < url.length() && "& #\"".indexOf(url.charAt(end)) < 0) {
+        end++;
+    }
+    return java.net.URLDecoder.decode(url.substring(start, end), "UTF-8");
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String keyword = queryParam(line, "q");
+        if (keyword != null) {
+            System.out.println("[" + keyword + "]");
+        }
+    }
+}
+--- 파일 access.log
+10.0.0.21 "GET /parts?seq=1&q=%EB%B2%A0%EC%96%B4%EB%A7%81+6204&page=1 HTTP/1.1" 200
+10.0.0.22 "GET /parts?q=FLT-20 HTTP/1.1" 200
+10.0.0.23 "GET /parts?q= HTTP/1.1" 400
+10.0.0.24 "GET /orders HTTP/1.1" 200
+--- 결과
+[베어링 6204]
+[FLT-20]
+[]
+### URL 쿼리 전체를 Map 으로 (같은 이름이 여러 번)
+> 체크박스처럼 같은 이름이 되풀이되는 파라미터도 잃지 않게 값을 목록으로 담습니다. = 없이 이름만 있는 파라미터는 빈 값입니다.
+--- 코드
+/** 쿼리 파라미터 전부. ? 가 없으면 빈 Map. */
+static Map<String, List<String>> query(String url) throws IOException {
+    Map<String, List<String>> result = new LinkedHashMap<>();
+    int question = url.indexOf('?');
+    if (question < 0) {
+        return result;
+    }
+    for (String pair : url.substring(question + 1).split("&")) {
+        String[] parts = pair.split("=", 2);
+        String value = parts.length == 1 ? "" : java.net.URLDecoder.decode(parts[1], "UTF-8");
+        result.computeIfAbsent(parts[0], k -> new ArrayList<>()).add(value);
+    }
+    return result;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("url.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(query(line));
+    }
+}
+--- 파일 url.txt
+/orders?status=N&status=C&wh=A%EB%8F%99&all
+/orders/SO-1001
+--- 결과
+{status=[N, C], wh=[A동], all=[]}
+{}
+### URL 경로 중간의 번호 (/orders/SO-1001/items)
+> 정해진 경로 이름 다음 조각을 읽습니다. 뒤가 / 든 ? 든 공백이든 거기서 끝냅니다.
+--- 코드
+/** segment 다음 경로 조각. 없으면 null. */
+static String pathAfter(String line, String segment) {
+    int start = line.indexOf("/" + segment + "/");
+    if (start < 0) {
+        return null;
+    }
+    start += segment.length() + 2;
+    int end = start;
+    while (end < line.length() && "/? ".indexOf(line.charAt(end)) < 0) {
+        end++;
+    }
+    return end == start ? null : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("path.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(pathAfter(line, "orders"));
+    }
+}
+--- 파일 path.log
+GET /api/orders/SO-1001/items HTTP/1.1
+DELETE /api/orders/SO-1002?force=true HTTP/1.1
+GET /api/orders/SO-1003 HTTP/1.1
+GET /api/orders/ HTTP/1.1
+GET /api/parts/FLT-20 HTTP/1.1
+--- 결과
+SO-1001
+SO-1002
+SO-1003
+null
+null
+### toString 모양 Order(no=1, qty=2) 에서 필드 하나
+> Lombok @ToString 이 찍은 줄에서 필드를 읽습니다. 다음 구분자가 쉼표일 수도, 닫는 괄호일 수도 있어 먼저 나오는 쪽에서 끝냅니다.
+--- 코드
+/** 클래스 이름 뒤 괄호 안에서 field 의 값. 없으면 null. */
+static String fieldOf(String line, String className, String field) {
+    int open = line.indexOf(className + "(");
+    int close = open < 0 ? -1 : line.indexOf(')', open);
+    if (close < 0) {
+        return null;
+    }
+    for (String pair : line.substring(open + className.length() + 1, close).split(", ")) {
+        if (pair.startsWith(field + "=")) {
+            return pair.substring(field.length() + 1);
+        }
+    }
+    return null;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("dto.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = fieldOf(line, "OrderDto", "partNo");
+        if (partNo != null) {
+            System.out.println(partNo + " " + fieldOf(line, "OrderDto", "qty"));
+        }
+    }
+}
+--- 파일 dto.log
+DEBUG 저장 전 OrderDto(orderNo=SO-1001, partNo=BRG-6204, qty=120)
+DEBUG 저장 전 OrderDto(orderNo=SO-1002, partNo=null, qty=0)
+DEBUG 조회 PartDto(partNo=FLT-20, name=필터)
+--- 결과
+BRG-6204 120
+null 0
+### toString 이 되풀이된 목록 [Item(...), Item(...)]
+> List 를 통째로 찍은 줄을 객체 하나씩 나눕니다. 「Item(」 을 찾을 때마다 닫는 괄호까지 읽습니다.
+--- 코드
+/** 「className(...)」 의 괄호 안을 나온 순서대로 전부. */
+static List<String> bodies(String line, String className) {
+    List<String> result = new ArrayList<>();
+    String open = className + "(";
+    int at = line.indexOf(open);
+    while (at >= 0) {
+        int start = at + open.length();
+        int end = line.indexOf(')', start);
+        if (end < 0) {
+            break;
+        }
+        result.add(line.substring(start, end));
+        at = line.indexOf(open, end);
+    }
+    return result;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("dtos.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        List<String> items = bodies(line, "Item");
+        System.out.println(items.size() + "건");
+        for (String item : items) {
+            System.out.println("  " + item);
+        }
+    }
+}
+--- 파일 dtos.log
+조회 결과 [Item(partNo=BRG-6204, qty=120), Item(partNo=FLT-20, qty=15)]
+조회 결과 []
+--- 결과
+2건
+  partNo=BRG-6204, qty=120
+  partNo=FLT-20, qty=15
+0건
+### Map 을 찍은 줄 {a=1, b=2} 를 다시 Map 으로
+> 마이바티스 resultType 이 map 인 조회 결과 로그에 씁니다. 값 안에 쉼표가 들어 있을 수 있어, = 이 없는 조각은 앞 값에 이어 붙입니다.
+--- 코드
+/** {a=1, b=2} 를 Map 으로. 중괄호가 없으면 빈 Map. */
+static Map<String, String> parseMap(String line) {
+    Map<String, String> result = new LinkedHashMap<>();
+    int open = line.indexOf('{');
+    int close = line.lastIndexOf('}');
+    if (open < 0 || close < open) {
+        return result;
+    }
+    String last = null;
+    for (String pair : line.substring(open + 1, close).split(", ")) {
+        int eq = pair.indexOf('=');
+        if (eq > 0) {
+            last = pair.substring(0, eq);
+            result.put(last, pair.substring(eq + 1));
+        } else if (last != null) {
+            result.put(last, result.get(last) + ", " + pair);
+        }
+    }
+    return result;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("map.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (Map.Entry<String, String> entry : parseMap(line).entrySet()) {
+            System.out.println(entry.getKey() + " -> " + entry.getValue());
+        }
+    }
+}
+--- 파일 map.log
+DEBUG row {PART_NO=BRG-6204, PART_NM=베어링, 6204 ZZ, QTY=120, REMARK=null}
+DEBUG row {}
+--- 결과
+PART_NO -> BRG-6204
+PART_NM -> 베어링, 6204 ZZ
+QTY -> 120
+REMARK -> null
+### List 를 찍은 줄 [a, b, c] 를 다시 List 로
+> 「대상=[SO-1001, SO-1002]」 처럼 List.toString() 이 찍힌 값을 목록으로 되돌립니다. [] 는 빈 목록입니다.
+--- 코드
+/** key 바로 뒤의 [a, b] 를 목록으로. 없거나 비었으면 빈 목록. */
+static List<String> listAfter(String line, String key) {
+    int at = line.indexOf(key + "[");
+    int close = at < 0 ? -1 : line.indexOf(']', at);
+    String body = close < 0 ? "" : line.substring(at + key.length() + 1, close);
+    return body.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(body.split(", ")));
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("target.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (String orderNo : listAfter(line, "대상=")) {
+            System.out.println(orderNo);
+        }
+    }
+}
+--- 파일 target.log
+[batch-1] 마감 시작 대상=[SO-1001, SO-1002, SO-1005]
+[batch-1] 재처리 시작 대상=[]
+[batch-1] 마감 종료
+--- 결과
+SO-1001
+SO-1002
+SO-1005
+### 「A -> B」 에서 바뀌기 전 값과 바뀐 값
+> 변경 이력 로그의 화살표 앞뒤를 나눕니다. 화살표 뒤에 설명이 더 붙어 있으면 공백에서 끊습니다. 실제로 달라진 것만 출력합니다.
+--- 코드
+static final String ARROW = " -> ";
+
+/** key 뒤의 「전 -> 후」 를 {전, 후} 로. 없으면 null. */
+static String[] change(String line, String key) {
+    int start = line.indexOf(key);
+    int arrow = start < 0 ? -1 : line.indexOf(ARROW, start);
+    if (arrow < 0) {
+        return null;
+    }
+    String after = line.substring(arrow + ARROW.length()).split("[ ,]", 2)[0];
+    return new String[] {line.substring(start + key.length(), arrow), after};
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("hist.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] status = change(line, "상태: ");
+        if (status != null && !status[0].equals(status[1])) {
+            System.out.println("전 " + status[0] + " / 후 " + status[1]);
+        }
+    }
+}
+--- 파일 hist.log
+SO-1001 상태: 접수 -> 확정, 처리자 user01
+SO-1002 상태: 확정 -> 확정
+SO-1003 상태: 확정 -> 취소 (재고 부족)
+SO-1004 상태: 접수
+--- 결과
+전 접수 / 후 확정
+전 확정 / 후 취소
+### 진행 비율 3/120 을 퍼센트로
+> 「3/120」 을 처리한 수와 전체 수로 나눕니다. 전체가 0 이면 나누지 않고 100% 로 봅니다.
+--- 코드
+static final int PERCENT = 100;
+
+/** 「처리/전체」 를 퍼센트(소수 버림)로. 전체가 0 이면 100, 비율이 아니면 -1. */
+static int percent(String ratio) {
+    String[] parts = ratio.split("/", 2);
+    if (parts.length < 2) {
+        return -1;
+    }
+    try {
+        long done = Long.parseLong(parts[0].trim());
+        long total = Long.parseLong(parts[1].trim());
+        return total == 0 ? PERCENT : (int) (done * PERCENT / total);
+    } catch (NumberFormatException e) {
+        return -1;
+    }
+}
+
+// 사용
+String key = "진행 ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("progress.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        String ratio = start < 0 ? "" : line.substring(start + key.length());
+        if (percent(ratio) >= 0) {
+            System.out.println(ratio + " = " + percent(ratio) + "%");
+        }
+    }
+}
+--- 파일 progress.log
+10:00:00 진행 3/120
+10:00:30 진행 60/120
+10:01:00 진행 상태 저장
+10:01:30 진행 120/120
+10:02:00 진행 0/0
+--- 결과
+3/120 = 2%
+60/120 = 50%
+120/120 = 100%
+0/0 = 100%
+### 단위 붙은 용량을 바이트로 (1.5GB · 512K)
+> KB 와 K, 대소문자를 모두 받아 1024 단위로 계산합니다. 크기를 비교하거나 더하려면 먼저 같은 단위로 맞춰야 합니다. 값이 비었거나 모르는 단위면 -1 입니다.
+--- 코드
+static final long KILO = 1024L;
+static final String UNITS = "BKMGT";
+
+/** 「1.5GB」 · 「512K」 · 「100」 을 바이트로. 용량이 아니면 -1. */
+static long toBytes(String text) {
+    String value = text.trim().toUpperCase(Locale.ROOT);
+    int unitAt = 0;
+    while (unitAt < value.length() && (Character.isDigit(value.charAt(unitAt)) || value.charAt(unitAt) == '.')) {
+        unitAt++;
+    }
+    String unit = value.substring(unitAt).trim();
+    int power = unit.isEmpty() ? 0 : UNITS.indexOf(unit.charAt(0));
+    if (unitAt == 0 || power < 0) {
+        return -1;
+    }
+    BigDecimal bytes = new BigDecimal(value.substring(0, unitAt));
+    return bytes.multiply(BigDecimal.valueOf(KILO).pow(power)).longValue();
+}
+
+// 사용
+String key = "size=";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("backup.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        if (start >= 0) {
+            String size = line.substring(start + key.length());
+            System.out.println("[" + size + "] " + toBytes(size));
+        }
+    }
+}
+--- 파일 backup.log
+order.dmp size=1.5GB
+stock.dmp size=512K
+part.dmp size=100
+log.zip size=20 mb
+if.dmp size=
+백업 종료
+--- 결과
+[1.5GB] 1610612736
+[512K] 524288
+[100] 100
+[20 mb] 20971520
+[] -1
+### 「1시간 2분 3초」 를 초로
+> 시 · 분 · 초 중 빠진 단위가 있어도 됩니다. 단위 앞의 숫자만 읽고 없는 단위는 0 으로 셉니다.
+--- 코드
+static final int SECONDS_PER_HOUR = 3600;
+static final int SECONDS_PER_MINUTE = 60;
+
+/** unit 바로 앞에 붙은 숫자. 없으면 0. */
+static int amountOf(String text, String unit) {
+    int end = text.indexOf(unit);
+    int start = end;
+    while (start > 0 && Character.isDigit(text.charAt(start - 1))) {
+        start--;
+    }
+    return end < 0 || start == end ? 0 : Integer.parseInt(text.substring(start, end));
+}
+
+static int toSeconds(String text) {
+    return amountOf(text, "시간") * SECONDS_PER_HOUR + amountOf(text, "분") * SECONDS_PER_MINUTE + amountOf(text, "초");
+}
+
+// 사용
+String key = "소요 ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("elapsed.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        if (start >= 0) {
+            System.out.println(line.substring(0, start) + toSeconds(line.substring(start)) + "초");
+        }
+    }
+}
+--- 파일 elapsed.log
+ORDER_CLOSE 소요 1시간 2분 3초
+STOCK_SYNC 소요 15분
+PART_MASTER 소요 48초
+IF_RESEND 대기
+--- 결과
+ORDER_CLOSE 3723초
+STOCK_SYNC 900초
+PART_MASTER 48초
+### 경로에서 파일 이름 · 폴더 · 확장자 나누기
+> 윈도우(\)와 리눅스(/) 경로가 섞인 로그를 같이 처리합니다. 뒤쪽 구분자를 기준으로 나누고 확장자가 없으면 빈 문자열입니다.
+--- 코드
+/** 경로에서 파일 이름만. */
+static String fileName(String path) {
+    return path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+}
+
+/** 점 없는 확장자. 없으면 빈 문자열. */
+static String extension(String fileName) {
+    int dot = fileName.lastIndexOf('.');
+    return dot <= 0 ? "" : fileName.substring(dot + 1);
+}
+
+// 사용
+String key = "file=";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("path.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        if (start >= 0) {
+            String path = line.substring(start + key.length());
+            String name = fileName(path);
+            String folder = path.substring(0, path.length() - name.length());
+            System.out.println(name + " | 확장자 [" + extension(name) + "] | 폴더 " + folder);
+        }
+    }
+}
+--- 파일 path.log
+수신 file=/data/if/in/order.20261224.dat
+수신 file=D:\if\in\stock list.TXT
+수신 file=/data/if/in/README
+수신 종료
+--- 결과
+order.20261224.dat | 확장자 [dat] | 폴더 /data/if/in/
+stock list.TXT | 확장자 [TXT] | 폴더 D:\if\in\
+README | 확장자 [] | 폴더 /data/if/in/
+### 이메일 주소에서 아이디와 도메인
+> @ 앞뒤의 단어를 읽습니다. <user01@example.com> 처럼 꺾쇠나 따옴표가 붙어 있어도 됩니다.
+--- 코드
+static final String EDGE = " <>\"'=,;:()";
+
+/** 줄에서 처음 나오는 이메일 주소. 없으면 null. */
+static String emailOf(String line) {
+    int at = line.indexOf('@');
+    if (at < 0) {
+        return null;
+    }
+    int start = at;
+    while (start > 0 && EDGE.indexOf(line.charAt(start - 1)) < 0) {
+        start--;
+    }
+    int end = at;
+    while (end < line.length() && EDGE.indexOf(line.charAt(end)) < 0) {
+        end++;
+    }
+    return start == at || end == at + 1 ? null : line.substring(start, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("mail.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String email = emailOf(line);
+        if (email != null) {
+            int at = email.indexOf('@');
+            System.out.println(email.substring(0, at) + " / " + email.substring(at + 1));
+        }
+    }
+}
+--- 파일 mail.log
+메일 발송 to=<user01@example.com> 성공
+메일 발송 to=order.admin@mail.example.com, 실패
+메일 발송 to=@example.com 주소 오류
+메일 발송 종료
+--- 결과
+user01 / example.com
+order.admin / mail.example.com
+### 서버 주소를 IP 와 포트로 (10.0.0.15:1521)
+> 마지막 콜론에서 나누고, 포트가 없으면 기본 포트를 씁니다.
+--- 코드
+/** 「주소:포트」 의 포트. 없으면 defaultPort. */
+static int portOf(String address, int defaultPort) {
+    int colon = address.lastIndexOf(':');
+    return colon < 0 || colon == address.length() - 1 ? defaultPort : Integer.parseInt(address.substring(colon + 1));
+}
+
+// 사용
+String key = "server=";
+int defaultPort = 1521;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("conn.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        if (start >= 0) {
+            String address = line.substring(start + key.length()).split(" ", 2)[0];
+            System.out.println(address.split(":", 2)[0] + " 포트 " + portOf(address, defaultPort));
+        }
+    }
+}
+--- 파일 conn.log
+연결 성공 server=10.0.0.15:1522 user=APP
+연결 성공 server=db01.example.com user=APP
+연결 종료
+--- 결과
+10.0.0.15 포트 1522
+db01.example.com 포트 1521
+### 공백으로 줄 맞춘 로그에서 n번째 값
+> 공백 개수가 줄마다 달라도 되게 이어진 공백을 하나로 보고 나눕니다. 자리가 모자란 줄은 건너뜁니다.
+--- 코드
+/** 공백으로 나눈 index 번째(0부터) 값. 모자라면 null. */
+static String column(String line, int index) {
+    String[] words = line.trim().split("\\s+");
+    return index < words.length ? words[index] : null;
+}
+
+// 사용
+int nameIndex = 0;
+int usedIndex = 4;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("df.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String used = column(line, usedIndex);
+        if (used != null && used.endsWith("%") && Character.isDigit(used.charAt(0))) {
+            System.out.println(column(line, nameIndex) + " " + used);
+        }
+    }
+}
+--- 파일 df.log
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        50G   41G  9.0G  83% /
+/dev/sdb1       500G  120G  380G  24% /data
+
+조회 끝
+--- 결과
+/dev/sda1 83%
+/dev/sdb1 24%
+### 접속 로그 한 줄에서 메서드 · URL · 상태 · 크기
+> Tomcat · Apache 접속 로그는 요청이 큰따옴표 안에 있습니다. 따옴표를 기준으로 먼저 나누고 뒤쪽을 공백으로 나눕니다. 크기가 - 면 0 입니다.
+--- 코드
+/** {메서드, URL, 상태, 크기}. 접속 로그 모양이 아니면 null. */
+static String[] accessParts(String line) {
+    String[] byQuote = line.split("\"");
+    if (byQuote.length < 3) {
+        return null;
+    }
+    String[] request = byQuote[1].split(" ");
+    String[] response = byQuote[2].trim().split(" ");
+    if (request.length < 2 || response.length < 2) {
+        return null;
+    }
+    return new String[] {request[0], request[1], response[0], response[1].equals("-") ? "0" : response[1]};
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("localhost_access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] parts = accessParts(line);
+        System.out.println(parts == null ? "건너뜀: " + line : String.join(" | ", parts));
+    }
+}
+--- 파일 localhost_access.log
+10.0.0.21 - - [24/Dec/2026:09:00:01 +0900] "GET /orders?page=1 HTTP/1.1" 200 5120
+10.0.0.22 - user01 [24/Dec/2026:09:00:02 +0900] "POST /orders HTTP/1.1" 302 -
+10.0.0.23 - - [24/Dec/2026:09:00:03 +0900] "-" 408 -
+--- 결과
+GET | /orders?page=1 | 200 | 5120
+POST | /orders | 302 | 0
+건너뜀: 10.0.0.23 - - [24/Dec/2026:09:00:03 +0900] "-" 408 -
+### MyBatis Parameters 줄의 값과 타입
+> 「120(Integer), FLT-20(String), null」 을 값과 타입으로 나눕니다. 값 안에 괄호가 있어도 되게 뒤쪽 괄호를 기준으로 자릅니다. 값 안에 「, 」 가 든 줄은 한 값이 여러 개로 나뉘므로 눈으로 확인합니다.
+--- 코드
+/** Parameters 줄의 바인딩 값. 「값(타입)」 또는 null 그대로. 해당 줄이 아니면 빈 목록. */
+static List<String> parameters(String line) {
+    String key = "==> Parameters:";
+    int at = line.indexOf(key);
+    String rest = at < 0 ? "" : line.substring(at + key.length()).trim();
+    return rest.isEmpty() ? new ArrayList<>() : Arrays.asList(rest.split(", "));
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("mapper.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (String parameter : parameters(line)) {
+            int open = parameter.lastIndexOf('(');
+            boolean typed = open >= 0 && parameter.endsWith(")");
+            System.out.println(typed ? parameter.substring(0, open) + " : " + parameter.substring(open + 1, parameter.length() - 1) : parameter);
+        }
+    }
+}
+--- 파일 mapper.log
+DEBUG c.e.OrderMapper.insert - ==>  Preparing: INSERT INTO TB_ORDER VALUES (?, ?, ?, ?)
+DEBUG c.e.OrderMapper.insert - ==> Parameters: SO-1001(String), 베어링(대)(String), 120(Integer), null
+DEBUG c.e.OrderMapper.selectAll - ==> Parameters:
+--- 결과
+SO-1001 : String
+베어링(대) : String
+120 : Integer
+null
+### Spring Boot 로그의 traceId · spanId
+> 「[order-api,64f1a…,9c2b…]」 처럼 대괄호 안에 쉼표로 적힌 추적 값을 읽습니다. 요청 밖에서 찍힌 줄은 값이 비어 있습니다.
+--- 코드
+/** [앱이름,traceId,spanId] 의 값 셋. 그런 자리가 없으면 null. */
+static String[] traceOf(String line, String appName) {
+    int start = line.indexOf("[" + appName + ",");
+    int end = start < 0 ? -1 : line.indexOf(']', start);
+    // -1: 끝의 빈 값도 남긴다
+    return end < 0 ? null : line.substring(start + 1, end).split(",", -1);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("trace.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] trace = traceOf(line, "order-api");
+        if (trace != null && trace.length > 2) {
+            System.out.println("traceId=" + (trace[1].isEmpty() ? "(없음)" : trace[1]) + " spanId=" + trace[2]);
+        }
+    }
+}
+--- 파일 trace.log
+2026-12-24 09:00:00.000  INFO [order-api,,] 1 --- [main] c.e.OrderApplication : Started
+2026-12-24 09:00:01.120  INFO [order-api,64f1a2b3c4d5e6f7,9c2b1a00d4e5f601] 1 --- [exec-1] c.e.OrderService : 주문 접수
+2026-12-24 09:00:01.300 ERROR [order-api,64f1a2b3c4d5e6f7,77aa00bb11cc22dd] 1 --- [exec-1] c.e.StockClient : 재고 조회 실패
+--- 결과
+traceId=(없음) spanId=
+traceId=64f1a2b3c4d5e6f7 spanId=9c2b1a00d4e5f601
+traceId=64f1a2b3c4d5e6f7 spanId=77aa00bb11cc22dd
+### 패키지를 뗀 클래스 이름 (com.example.order.OrderService)
+> 로거 이름의 마지막 점 뒤만 읽어 클래스별로 보기 쉽게 만듭니다. 패키지가 없는 이름은 그대로 나옵니다.
+--- 코드
+/** 마지막 점 뒤의 이름. */
+static String simpleName(String logger) {
+    return logger.substring(logger.lastIndexOf('.') + 1);
+}
+
+// 사용
+String separator = " - ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("logger.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int end = line.indexOf(separator);
+        if (end > 0) {
+            String head = line.substring(0, end);
+            String logger = head.substring(head.lastIndexOf(' ') + 1);
+            System.out.println(simpleName(logger) + ": " + line.substring(end + separator.length()));
+        }
+    }
+}
+--- 파일 logger.log
+09:00:01 INFO  [exec-1] com.example.order.OrderService - 주문 접수
+09:00:02 WARN  [exec-1] c.e.stock.StockService - 재고 부족
+09:00:03 INFO  [main] ROOT - 종료
+--- 결과
+OrderService: 주문 접수
+StockService: 재고 부족
+ROOT: 종료
+### ${ } 로 감싼 설정 이름 전부
+> 설정 파일에서 쓰는 환경 변수 이름을 뽑아 빠진 것이 없는지 볼 때 씁니다. 「${이름:기본값}」 이면 콜론 앞이 이름입니다.
+--- 코드
+/** 줄 안의 ${이름} · ${이름:기본값} 에서 이름만 전부. */
+static List<String> placeholders(String line) {
+    List<String> names = new ArrayList<>();
+    int open = line.indexOf("${");
+    while (open >= 0) {
+        int close = line.indexOf('}', open);
+        if (close < 0) {
+            break;
+        }
+        names.add(line.substring(open + 2, close).split(":", 2)[0]);
+        open = line.indexOf("${", close);
+    }
+    return names;
+}
+
+// 사용
+Set<String> names = new TreeSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("application.properties"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.startsWith("#")) {
+            names.addAll(placeholders(line));
+        }
+    }
+}
+System.out.println(names);
+--- 파일 application.properties
+spring.datasource.url=jdbc:oracle:thin:@${DB_HOST}:${DB_PORT:1521}/${DB_NAME}
+spring.datasource.username=${DB_USER}
+# old.url=${OLD_HOST}
+server.port=${SERVER_PORT:8080}
+order.mail.enabled=true
+--- 결과
+[DB_HOST, DB_NAME, DB_PORT, DB_USER, SERVER_PORT]
+### 값이 다음 줄로 이어질 때 (줄 끝의 \)
+> 줄 끝에 \ 가 있으면 다음 줄을 이어 붙여 한 값으로 만듭니다. 다음 줄 앞의 들여쓰기는 뗍니다. 마지막 줄에 \ 가 남아 있어도 끝까지 읽습니다.
+--- 코드
+/** key 의 값. 줄 끝이 \ 면 다음 줄까지 잇는다. 없으면 null. */
+static String continuedValue(Path path, String key) throws IOException {
+    StringBuilder value = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String part;
+            if (value != null) {
+                part = line.trim();
+            } else if (line.startsWith(key)) {
+                value = new StringBuilder();
+                part = line.substring(key.length()).trim();
+            } else {
+                continue;
+            }
+            if (!part.endsWith("\\")) {
+                return value.append(part).toString();
+            }
+            value.append(part, 0, part.length() - 1);
+        }
+    }
+    return value == null ? null : value.toString();
+}
+
+// 사용
+System.out.println(continuedValue(Paths.get("batch.properties"), "target.parts="));
+System.out.println(continuedValue(Paths.get("batch.properties"), "target.date="));
+--- 파일 batch.properties
+batch.name=STOCK_SYNC
+target.parts=BRG-6204,\
+             FLT-20,\
+             VLV-7
+target.date=20261224
+--- 결과
+BRG-6204,FLT-20,VLV-7
+20261224
+### 여러 줄에 걸친 값을 끝 단어까지 이어 한 줄로
+> 로그에 줄바꿈된 채 찍힌 SQL 을 한 줄로 만듭니다. 시작 단어 뒤부터 끝 단어가 나온 줄까지 공백 하나로 잇습니다.
+--- 코드
+/** start 뒤부터 end 앞까지를 한 줄로 이은 값들. 끝이 안 나온 마지막 값은 뺀다. */
+static List<String> joinedValues(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    StringBuilder value = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int from = line.indexOf(start);
+            if (from >= 0) {
+                value = new StringBuilder();
+                line = line.substring(from + start.length());
+            }
+            if (value != null) {
+                int to = line.indexOf(end);
+                value.append(' ').append((to < 0 ? line : line.substring(0, to)).trim());
+                if (to >= 0) {
+                    result.add(value.toString().trim());
+                    value = null;
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String sql : joinedValues(Paths.get("sql.log"), "SQL:", ";")) {
+    System.out.println(sql);
+}
+--- 파일 sql.log
+09:00:01 DEBUG SQL: SELECT a.ORDER_NO
+     , a.QTY
+  FROM TB_ORDER a
+ WHERE a.STATUS = 'N';
+09:00:01 DEBUG 결과 3건
+09:00:02 DEBUG SQL: SELECT SYSDATE FROM DUAL;
+--- 결과
+SELECT a.ORDER_NO , a.QTY FROM TB_ORDER a WHERE a.STATUS = 'N'
+SELECT SYSDATE FROM DUAL
+### 값 목록을 중복 없이 나온 순서대로
+> 어떤 주문이 로그에 나왔는지 한 번씩만 봅니다. LinkedHashSet 이라 처음 나온 순서가 남습니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Set<String> partNos = new LinkedHashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = valueAfter(line, "partNo=");
+        if (partNo != null && !partNo.isEmpty()) {
+            partNos.add(partNo);
+        }
+    }
+}
+System.out.println(partNos.size() + "종 " + partNos);
+--- 결과
+2종 [BRG-6204, FLT-20]
+### 뽑은 값으로 SQL IN 목록 만들기
+> 로그에 나온 주문 번호를 바로 조회할 수 있게 작은따옴표와 쉼표를 붙입니다. 오라클은 IN 목록이 1,000개를 넘으면 오류가 나므로 그 수에서 나눕니다.
+--- 코드
+static final int IN_LIMIT = 1000;
+
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Set<String> orderNos = new LinkedHashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("fail.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String orderNo = valueAfter(line, "orderNo=");
+        if (line.contains("저장 실패") && orderNo != null) {
+            orderNos.add("'" + orderNo.replace("'", "''") + "'");
+        }
+    }
+}
+List<String> all = new ArrayList<>(orderNos);
+for (int i = 0; i < all.size(); i += IN_LIMIT) {
+    List<String> part = all.subList(i, Math.min(all.size(), i + IN_LIMIT));
+    System.out.println("AND a.ORDER_NO IN (" + String.join(", ", part) + ")");
+}
+--- 파일 fail.log
+09:00:01 ERROR 저장 실패 orderNo=SO-1001 ORA-00001
+09:00:02 INFO  저장 성공 orderNo=SO-1002
+09:00:03 ERROR 저장 실패 orderNo=SO-1003 ORA-01438
+09:00:09 ERROR 저장 실패 orderNo=SO-1001 ORA-00001
+--- 결과
+AND a.ORDER_NO IN ('SO-1001', 'SO-1003')
+### 값이 기준 이상인 줄만 (elapsed=1000ms 이상)
+> 느린 요청만 볼 때 씁니다. 숫자로 바꿔 비교하므로 「900ms」 가 「1200ms」 보다 크다고 나오지 않습니다. 값이 없는 줄은 뺍니다.
+--- 코드
+/** key 뒤의 이어진 숫자. 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return -1;
+    }
+    start += key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+// 사용
+long slowMillis = 1000;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("api.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (numberAfter(line, "elapsed=") >= slowMillis) {
+            System.out.println(line);
+        }
+    }
+}
+--- 파일 api.log
+09:00:01 GET /orders elapsed=120ms
+09:00:02 GET /orders/SO-1001 elapsed=1200ms
+09:00:03 POST /orders elapsed=900ms
+09:00:04 GET /stock elapsed=ms
+09:00:05 GET /parts elapsed=1000ms
+--- 결과
+09:00:02 GET /orders/SO-1001 elapsed=1200ms
+09:00:05 GET /parts elapsed=1000ms
+### 값이 가장 큰 줄 찾기
+> 가장 오래 걸린 요청 한 줄을 찾습니다. 같은 값이 여러 번이면 먼저 나온 줄이고, 값이 하나도 없으면 안내만 나옵니다.
+--- 코드
+/** key 뒤의 정수. 없거나 숫자가 아니면 null. */
+static Integer intAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    try {
+        return Integer.valueOf(line.substring(start + key.length()).split(" ", 2)[0]);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+int max = 0;
+String maxLine = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("api.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Integer elapsed = intAfter(line, "elapsedMs=");
+        if (elapsed != null && (maxLine == null || elapsed > max)) {
+            max = elapsed;
+            maxLine = line;
+        }
+    }
+}
+System.out.println(maxLine == null ? "값이 없습니다." : max + "ms | " + maxLine);
+--- 파일 api.log
+09:00:01 GET /orders elapsedMs=120
+09:00:02 GET /orders/SO-1001 elapsedMs=2300 status=200
+09:00:03 POST /orders elapsedMs=900
+09:00:04 GET /health elapsedMs=
+--- 결과
+2300ms | 09:00:02 GET /orders/SO-1001 elapsedMs=2300 status=200
+### 줄을 값 크기로 정렬 (큰 것부터)
+> 값과 줄을 같이 담아 정렬합니다. 값이 같으면 로그에 나온 순서가 남습니다. 해당하는 줄만 메모리에 모읍니다.
+--- 코드
+static class Entry {
+    final int value;
+    final String line;
+
+    Entry(int value, String line) {
+        this.value = value;
+        this.line = line;
+    }
+
+    int getValue() {
+        return value;
+    }
+}
+
+/** key 뒤의 정수. 없거나 숫자가 아니면 null. */
+static Integer intAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    try {
+        return Integer.valueOf(line.substring(start + key.length()).split(" ", 2)[0]);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+List<Entry> entries = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stock.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Integer qty = intAfter(line, "qty=");
+        if (qty != null) {
+            entries.add(new Entry(qty, line));
+        }
+    }
+}
+entries.sort(Comparator.comparing(Entry::getValue).reversed());
+for (Entry entry : entries) {
+    System.out.println(entry.line);
+}
+--- 파일 stock.log
+BRG-6204 qty=9 창고=A
+FLT-20 qty=120 창고=A
+재고 확인 시작
+VLV-7 qty=-3 창고=B
+PMP-100 qty=9 창고=B
+--- 결과
+FLT-20 qty=120 창고=A
+BRG-6204 qty=9 창고=A
+PMP-100 qty=9 창고=B
+VLV-7 qty=-3 창고=B
+### 앞줄과 값이 달라진 때만 뽑기
+> 몇 초마다 찍히는 상태 로그에서 상태가 바뀐 줄만 남깁니다. 값이 없는 줄은 비교에 넣지 않습니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+String before = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("state.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String state = valueAfter(line, "state=");
+        if (state != null && !state.equals(before)) {
+            System.out.println(line);
+            before = state;
+        }
+    }
+}
+--- 파일 state.log
+09:00:00 LINE-1 state=RUN
+09:00:10 LINE-1 state=RUN
+09:00:20 LINE-1 state=STOP
+09:00:25 점검 메시지
+09:00:30 LINE-1 state=STOP
+09:00:40 LINE-1 state=RUN
+--- 결과
+09:00:00 LINE-1 state=RUN
+09:00:20 LINE-1 state=STOP
+09:00:40 LINE-1 state=RUN
+### 앞줄 값과의 차이(증감) 같이 출력
+> 큐에 쌓인 건수나 메모리처럼 계속 찍히는 숫자가 얼마나 늘고 줄었는지 봅니다. 첫 줄은 비교할 값이 없어 - 로 표시합니다.
+--- 코드
+/** key 뒤의 정수. 없거나 숫자가 아니면 null. */
+static Integer intAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    try {
+        return Integer.valueOf(line.substring(start + key.length()).split(" ", 2)[0]);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+Integer before = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("queue.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Integer now = intAfter(line, "waiting=");
+        if (now != null) {
+            System.out.println(line + "  (" + (before == null ? "-" : String.format("%+d", now - before)) + ")");
+            before = now;
+        }
+    }
+}
+--- 파일 queue.log
+09:00 ORDER_Q waiting=10
+09:05 ORDER_Q waiting=35
+수신 지연 경고
+09:10 ORDER_Q waiting=35
+09:15 ORDER_Q waiting=4
+--- 결과
+09:00 ORDER_Q waiting=10  (-)
+09:05 ORDER_Q waiting=35  (+25)
+09:10 ORDER_Q waiting=35  (+0)
+09:15 ORDER_Q waiting=4  (-31)
+### 부품마다 마지막 값만 (현재 재고)
+> 같은 부품이 여러 번 나올 때 나중 값으로 덮어써 최종 상태를 봅니다. TreeMap 이라 부품 번호 순서로 나옵니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Map<String, String> latest = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stock.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = valueAfter(line, "partNo=");
+        String stock = valueAfter(line, "stock=");
+        if (partNo != null && stock != null) {
+            latest.put(partNo, stock);
+        }
+    }
+}
+for (Map.Entry<String, String> entry : latest.entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue());
+}
+--- 파일 stock.log
+09:00 출고 partNo=FLT-20 stock=40
+09:05 출고 partNo=BRG-6204 stock=100
+09:10 입고 partNo=FLT-20 stock=90
+09:15 조회 partNo=FLT-20
+09:20 출고 partNo=BRG-6204 stock=80
+--- 결과
+BRG-6204 80
+FLT-20 90
+### 한 줄 안의 두 값이 서로 다른 줄 (요청 수량과 출고 수량)
+> 두 값을 숫자로 바꿔 비교해 「10」 과 「10.0」 을 같은 값으로 봅니다. 둘 중 하나가 없으면 확인 대상으로 따로 표시합니다.
+--- 코드
+/** key 뒤의 숫자. 없거나 숫자가 아니면 null. */
+static BigDecimal decimalAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    try {
+        return new BigDecimal(line.substring(start + key.length()).split(" ", 2)[0]);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("ship.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        BigDecimal requested = decimalAfter(line, "reqQty=");
+        BigDecimal shipped = decimalAfter(line, "shipQty=");
+        if (requested == null || shipped == null) {
+            System.out.println("값 없음: " + line);
+        } else if (requested.compareTo(shipped) != 0) {
+            System.out.println("차이 " + requested.subtract(shipped) + ": " + line);
+        }
+    }
+}
+--- 파일 ship.log
+SO-1001 reqQty=10 shipQty=10.0
+SO-1002 reqQty=20 shipQty=15
+SO-1003 reqQty=5
+SO-1004 reqQty=2.5 shipQty=3
+--- 결과
+차이 5: SO-1002 reqQty=20 shipQty=15
+값 없음: SO-1003 reqQty=5
+차이 -0.5: SO-1004 reqQty=2.5 shipQty=3
+### 정해 둔 값에 드는 줄만 (주문 번호 목록 파일)
+> 확인할 번호를 txt 한 줄에 하나씩 적어 두고 그 번호가 값인 줄만 뽑습니다. 값 전체를 비교하므로 SO-100 을 찾을 때 SO-1001 이 나오지 않습니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Set<String> wanted = new HashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("orders.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.trim().isEmpty()) {
+            wanted.add(line.trim());
+        }
+    }
+}
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String orderNo = valueAfter(line, "orderNo=");
+        if (orderNo != null && wanted.contains(orderNo)) {
+            System.out.println(line);
+        }
+    }
+}
+--- 파일 orders.txt
+SO-100
+SO-1002
+
+--- 파일 app.log
+주문 접수 orderNo=SO-100 qty=1
+주문 접수 orderNo=SO-1001 qty=2
+주문 접수 orderNo=SO-1002 qty=3
+--- 결과
+주문 접수 orderNo=SO-100 qty=1
+주문 접수 orderNo=SO-1002 qty=3
+### 일련번호가 빠진 곳 찾기 (seq=)
+> 번호가 1씩 늘어야 하는 로그에서 받지 못한 번호를 찾습니다. 번호가 줄면 다시 시작한 것으로 보고 이어서 봅니다.
+--- 코드
+/** key 뒤의 정수. 없거나 숫자가 아니면 null. */
+static Integer intAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    try {
+        return Integer.valueOf(line.substring(start + key.length()).split(" ", 2)[0]);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+Integer before = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("recv.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Integer seq = intAfter(line, "seq=");
+        if (seq == null) {
+            continue;
+        }
+        if (before != null && seq > before + 1) {
+            System.out.println("빠진 번호 " + (before + 1) + " ~ " + (seq - 1));
+        }
+        before = seq;
+    }
+}
+--- 파일 recv.log
+수신 seq=101 OK
+수신 seq=102 OK
+수신 seq=105 OK
+연결 재시작
+수신 seq=1 OK
+수신 seq=2 OK
+수신 seq=4 OK
+--- 결과
+빠진 번호 103 ~ 104
+빠진 번호 3 ~ 3
+### 비밀번호 · 토큰 값을 *** 로 가려 새 파일에
+> 로그를 밖으로 보내기 전에 값만 가립니다. 한 줄에 여러 번 나와도 모두 바꾸고, 원본은 그대로 둡니다.
+--- 코드
+static final String MASK = "***";
+
+/** key 뒤의 값을 모두 *** 로 바꾼 줄. 값은 공백 · 쉼표 · & 전까지. */
+static String mask(String line, String key) {
+    StringBuilder result = new StringBuilder(line);
+    int at = result.indexOf(key);
+    while (at >= 0) {
+        int start = at + key.length();
+        int end = start;
+        while (end < result.length() && " ,&".indexOf(result.charAt(end)) < 0) {
+            end++;
+        }
+        if (end > start) {
+            result.replace(start, end, MASK);
+        }
+        at = result.indexOf(key, start);
+    }
+    return result.toString();
+}
+
+// 사용
+List<String> keys = Arrays.asList("password=", "token=");
+try (BufferedWriter writer = Files.newBufferedWriter(Paths.get("login_masked.log"), StandardCharsets.UTF_8)) {
+    try (BufferedReader reader = Files.newBufferedReader(Paths.get("login.log"), StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            for (String key : keys) {
+                line = mask(line, key);
+            }
+            writer.write(line);
+            writer.newLine();
+        }
+    }
+}
+--- 파일 login.log
+09:00:01 로그인 userId=user01 password=abc123!, ip=10.0.0.21
+09:00:02 GET /api?token=eyJhbGci&page=1 token=eyJhbGci
+09:00:03 로그인 userId=user02 password= ip=10.0.0.22
+--- 결과
+── 만든 파일: login_masked.log
+09:00:01 로그인 userId=user01 password=***, ip=10.0.0.21
+09:00:02 GET /api?token=***&page=1 token=***
+09:00:03 로그인 userId=user02 password= ip=10.0.0.22
+### 앞 · 뒤 몇 글자만 남기고 가운데 가리기
+> 누구 것인지 구분은 되면서 전체 값은 안 보이게 합니다. 남길 글자보다 짧은 값은 전부 가려 그대로 드러나지 않게 합니다.
+--- 코드
+/** 앞 head 글자와 뒤 tail 글자만 남긴다. 짧은 값은 모두 * 로. */
+static String maskMiddle(String value, int head, int tail) {
+    StringBuilder result = new StringBuilder(value);
+    boolean tooShort = value.length() <= head + tail;
+    int from = tooShort ? 0 : head;
+    int to = tooShort ? value.length() : value.length() - tail;
+    for (int i = from; i < to; i++) {
+        result.setCharAt(i, '*');
+    }
+    return result.toString();
+}
+
+// 사용
+String key = "accountNo=";
+int head = 3;
+int tail = 4;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("pay.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf(key);
+        if (start >= 0) {
+            start += key.length();
+            int end = line.indexOf(' ', start);
+            end = end < 0 ? line.length() : end;
+            line = line.substring(0, start) + maskMiddle(line.substring(start, end), head, tail) + line.substring(end);
+        }
+        System.out.println(line);
+    }
+}
+--- 파일 pay.log
+정산 요청 accountNo=000123456789 amount=35000
+정산 요청 accountNo=00012
+정산 완료 2건
+--- 결과
+정산 요청 accountNo=000*****6789 amount=35000
+정산 요청 accountNo=*****
+정산 완료 2건
+### 설정 파일에서 값 하나만 바꿔 새 파일로
+> 주석과 순서 · 다른 줄은 그대로 두고 해당 key 의 값만 바꿉니다. key 가 없으면 맨 끝에 한 줄 더합니다.
+--- 코드
+/** source 에서 key 의 값만 newValue 로 바꿔 target 에 쓴다. */
+static void replaceValue(Path source, Path target, String key, String newValue) throws IOException {
+    boolean found = false;
+    try (BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
+        try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith(key + "=")) {
+                    line = key + "=" + newValue;
+                    found = true;
+                }
+                writer.write(line + "\n");
+            }
+        }
+        if (!found) {
+            writer.write(key + "=" + newValue + "\n");
+        }
+    }
+}
+
+// 사용
+replaceValue(Paths.get("app.properties"), Paths.get("app-dev.properties"), "db.url", "jdbc:oracle:thin:@10.0.0.31:1521/DEV");
+--- 파일 app.properties
+# 데이터베이스
+db.url=jdbc:oracle:thin:@10.0.0.15:1521/PROD
+db.url.backup=jdbc:oracle:thin:@10.0.0.16:1521/PROD
+db.pool=20
+--- 결과
+── 만든 파일: app-dev.properties
+# 데이터베이스
+db.url=jdbc:oracle:thin:@10.0.0.31:1521/DEV
+db.url.backup=jdbc:oracle:thin:@10.0.0.16:1521/PROD
+db.pool=20
+### 뽑은 값을 탭으로 이어 엑셀에 붙일 txt 로
+> 필요한 값만 탭으로 나눠 쓰면 엑셀에 복사해 붙였을 때 셀이 나뉩니다. 없는 값은 빈 자리로 두어 열이 밀리지 않습니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. key 가 없으면 null. */
+static String valueAfter(String line, String key) {
+    int start = line.indexOf(key);
+    if (start < 0) {
+        return null;
+    }
+    start += key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+List<String> names = Arrays.asList("orderNo", "partNo", "qty");
+try (BufferedWriter writer = Files.newBufferedWriter(Paths.get("orders.txt"), StandardCharsets.UTF_8)) {
+    writer.write(String.join("\t", names) + "\n");
+    try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.contains("orderNo=")) {
+                continue;
+            }
+            List<String> cells = new ArrayList<>();
+            for (String name : names) {
+                String value = valueAfter(line, name + "=");
+                cells.add(value == null ? "" : value);
+            }
+            writer.write(String.join("\t", cells) + "\n");
+        }
+    }
+}
+--- 결과
+── 만든 파일: orders.txt
+orderNo	partNo	qty
+SO-1001	BRG-6204	120
+SO-1002	FLT-20	15
+SO-1003		N/A

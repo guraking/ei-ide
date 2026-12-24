@@ -1,0 +1,3122 @@
+## 날짜별로 나누기 · 세기
+--- 파일 app.log
+2026-12-21 05:58:10 INFO  야간 배치 종료 qty=120
+2026-12-21 08:30:02 INFO  주문 저장 user=u101 qty=50
+2026-12-21 08:41:15 ERROR 저장 실패 user=u102 ORA-00001
+java.sql.SQLException: ORA-00001
+    at com.example.PartDao.insert(PartDao.java:42)
+2026-12-21 14:05:33 WARN  재고 부족 user=u101 partNo=FLT-20
+2026-12-22 08:12:40 INFO  주문 저장 user=u101 qty=30
+2026-12-22 08:55:01 ERROR 저장 실패 user=u103 ORA-00001
+2026-12-22 09:03:27 ERROR 수신 타임아웃 user=u101 ifId=IF-ORD-01
+2026-12-22 22:10:05 INFO  야간 배치 시작
+2026-12-24 02:20:00 INFO  야간 배치 종료 qty=340
+2026-12-24 08:01:11 INFO  주문 저장 user=u104 qty=75
+2026-12-24 08:02:59 ERROR 저장 실패 user=u104 ORA-12899
+### 날짜별 건수 세기 (TreeMap.merge)
+> 로그가 하루에 몇 건씩 쌓였는지 셉니다. 스택트레이스처럼 날짜로 시작하지 않는 줄은 세지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 날짜별 로그 건수(날짜 순서). */
+static Map<String, Integer> countByDay(Path path) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                counts.merge(day, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> entry : countByDay(Paths.get("app.log")).entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 결과
+2026-12-21  4건
+2026-12-22  4건
+2026-12-24  3건
+### 시간별 건수 세기 (yyyy-MM-dd HH)
+> 줄 앞 13글자까지 자르면 날짜와 시가 됩니다. 로그가 없는 시간은 나오지 않습니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각(yyyy-MM-dd HH:mm:ss). 날짜로 시작하지 않는 줄이면 null. */
+static String stampOf(String line) {
+    boolean dated = line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(10) == ' ' && line.charAt(13) == ':';
+    return dated ? line.substring(0, TIME_LENGTH) : null;
+}
+
+static final int HOUR_END = 13;
+
+/** 날짜 + 시별 로그 건수. */
+static Map<String, Integer> countByHour(Path path) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String stamp = stampOf(line);
+            if (stamp != null) {
+                counts.merge(stamp.substring(0, HOUR_END), 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> entry : countByHour(Paths.get("app.log")).entrySet()) {
+    System.out.println(entry.getKey() + "시  " + entry.getValue() + "건");
+}
+--- 결과
+2026-12-21 05시  1건
+2026-12-21 08시  2건
+2026-12-21 14시  1건
+2026-12-22 08시  2건
+2026-12-22 09시  1건
+2026-12-22 22시  1건
+2026-12-24 02시  1건
+2026-12-24 08시  2건
+### 분별 건수 세고 n건 이상인 분만 보기
+> 1분에 갑자기 몰린 때를 찾습니다. 기준 건수보다 적은 분은 보이지 않습니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각(yyyy-MM-dd HH:mm:ss). 날짜로 시작하지 않는 줄이면 null. */
+static String stampOf(String line) {
+    boolean dated = line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(10) == ' ' && line.charAt(13) == ':';
+    return dated ? line.substring(0, TIME_LENGTH) : null;
+}
+
+static final int MINUTE_END = 16;
+
+/** 분별 건수 중 minCount 건 이상인 것만. */
+static Map<String, Integer> busyMinutes(Path path, int minCount) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String stamp = stampOf(line);
+            if (stamp != null) {
+                counts.merge(stamp.substring(0, MINUTE_END), 1, Integer::sum);
+            }
+        }
+    }
+    Iterator<Integer> it = counts.values().iterator();
+    while (it.hasNext()) {
+        if (it.next() < minCount) {
+            it.remove();
+        }
+    }
+    return counts;
+}
+
+// 사용
+int minCount = 3;
+for (Map.Entry<String, Integer> entry : busyMinutes(Paths.get("if.log"), minCount).entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 if.log
+2026-12-24 08:00:01 INFO  수신 IF-ORD-01
+2026-12-24 08:00:30 INFO  수신 IF-ORD-01
+2026-12-24 08:01:02 ERROR 연결 실패 IF-ORD-01
+2026-12-24 08:01:12 ERROR 연결 실패 IF-ORD-01
+2026-12-24 08:01:22 ERROR 연결 실패 IF-ORD-01
+2026-12-24 08:01:32 ERROR 연결 실패 IF-ORD-01
+2026-12-24 08:02:05 INFO  수신 IF-ORD-01
+2026-12-24 08:05:00 INFO  수신 IF-STK-02
+2026-12-24 08:05:10 INFO  수신 IF-STK-02
+2026-12-24 08:05:40 INFO  수신 IF-STK-02
+--- 결과
+2026-12-24 08:01  4건
+2026-12-24 08:05  3건
+### 10분별 건수 세기 (n분 단위로 묶기)
+> 분을 묶음 크기로 나눈 몫만 남깁니다. UNIT_MINUTES 를 5 · 15 · 30 으로 바꾸면 그 단위로 셉니다. 60 을 나눌 수 있는 숫자만 씁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static final int UNIT_MINUTES = 10;
+
+/** UNIT_MINUTES 분 단위 시작 시각별 건수. */
+static Map<LocalDateTime, Integer> countByUnit(Path path) throws IOException {
+    Map<LocalDateTime, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                int minute = time.getMinute() / UNIT_MINUTES * UNIT_MINUTES;
+                counts.merge(time.truncatedTo(ChronoUnit.HOURS).withMinute(minute), 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+DateTimeFormatter view = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+for (Map.Entry<LocalDateTime, Integer> entry : countByUnit(Paths.get("if.log")).entrySet()) {
+    System.out.println(entry.getKey().format(view) + "부터  " + entry.getValue() + "건");
+}
+--- 파일 if.log
+2026-12-24 08:00:01 INFO  수신 IF-ORD-01
+2026-12-24 08:09:59 INFO  수신 IF-ORD-01
+2026-12-24 08:10:00 INFO  수신 IF-ORD-01
+2026-12-24 08:17:12 INFO  수신 IF-STK-02
+2026-12-24 08:19:40 INFO  수신 IF-ORD-01
+2026-12-24 08:47:05 INFO  수신 IF-STK-02
+2026-12-24 09:00:00 INFO  수신 IF-ORD-01
+--- 결과
+2026-12-24 08:00부터  2건
+2026-12-24 08:10부터  3건
+2026-12-24 08:40부터  1건
+2026-12-24 09:00부터  1건
+### 월별 건수 세기 (yyyy-MM)
+> 여러 달이 이어진 로그에서 달마다 몇 건인지 셉니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final int MONTH_END = 7;
+
+/** 월별 로그 건수. */
+static Map<String, Integer> countByMonth(Path path) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                counts.merge(day.substring(0, MONTH_END), 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> entry : countByMonth(Paths.get("close.log")).entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 close.log
+2026-10-30 18:00:00 INFO  월 마감 시작
+2026-10-31 18:00:00 INFO  월 마감 완료
+2026-11-30 18:00:00 INFO  월 마감 시작
+2026-11-30 18:20:11 ERROR 월 마감 실패 closeYm=202611
+2026-12-01 07:30:00 INFO  월 마감 완료
+2026-12-24 08:00:00 INFO  가마감 실행
+--- 결과
+2026-10  2건
+2026-11  2건
+2026-12  2건
+### 요일별 건수 세기 (월요일부터 일요일까지)
+> 어느 요일에 일이 몰리는지 봅니다. 로그가 없는 요일도 0건으로 나옵니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 요일별 건수. 월요일부터 일요일까지 모두 들어 있다. */
+static Map<DayOfWeek, Integer> countByWeekday(Path path) throws IOException {
+    Map<DayOfWeek, Integer> counts = new TreeMap<>();
+    for (DayOfWeek day : DayOfWeek.values()) {
+        counts.put(day, 0);
+    }
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                counts.merge(time.getDayOfWeek(), 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<DayOfWeek, Integer> entry : countByWeekday(Paths.get("app.log")).entrySet()) {
+    String name = entry.getKey().getDisplayName(java.time.format.TextStyle.SHORT, Locale.KOREAN);
+    System.out.println(name + "  " + entry.getValue() + "건");
+}
+--- 결과
+월  4건
+화  4건
+수  0건
+목  3건
+금  0건
+토  0건
+일  0건
+### 주별 건수 세기 (그 주 월요일 날짜로 묶기)
+> 주차 번호는 나라마다 다르게 세므로 그 주 월요일 날짜를 키로 씁니다. 연말과 연초가 한 주에 있어도 나뉘지 않습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 그 주 월요일 날짜별 건수. */
+static Map<LocalDate, Integer> countByWeek(Path path) throws IOException {
+    Map<LocalDate, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                LocalDate monday = time.toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                counts.merge(monday, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<LocalDate, Integer> entry : countByWeek(Paths.get("order.log")).entrySet()) {
+    System.out.println(entry.getKey() + " ~ " + entry.getKey().plusDays(6) + "  " + entry.getValue() + "건");
+}
+--- 파일 order.log
+2026-12-20 23:10:00 INFO  주문 접수 orderNo=O-1001
+2026-12-21 08:30:00 INFO  주문 접수 orderNo=O-1002
+2026-12-27 10:00:00 INFO  주문 접수 orderNo=O-1003
+2026-12-28 09:00:00 INFO  주문 접수 orderNo=O-1004
+2026-12-31 17:59:00 INFO  주문 접수 orderNo=O-1005
+2027-01-02 11:20:00 INFO  주문 접수 orderNo=O-1006
+--- 결과
+2026-12-14 ~ 2026-12-20  1건
+2026-12-21 ~ 2026-12-27  2건
+2026-12-28 ~ 2027-01-03  3건
+### 평일과 주말 건수 나눠 세기
+> 토요일 · 일요일만 주말로 봅니다. 공휴일까지 빼려면 HOLIDAYS 에 날짜를 넣습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static final Set<LocalDate> HOLIDAYS = new HashSet<>(Arrays.asList(LocalDate.of(2026, 12, 25)));
+
+static boolean isHoliday(LocalDate day) {
+    return day.getDayOfWeek() == DayOfWeek.SATURDAY || day.getDayOfWeek() == DayOfWeek.SUNDAY || HOLIDAYS.contains(day);
+}
+
+// 사용
+int workday = 0;
+int holiday = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("login.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time == null) {
+            continue;
+        }
+        if (isHoliday(time.toLocalDate())) {
+            holiday++;
+        } else {
+            workday++;
+        }
+    }
+}
+System.out.println("평일 " + workday + "건, 휴일 " + holiday + "건");
+--- 파일 login.log
+2026-12-24 08:29:11 INFO  로그인 user=u101
+2026-12-24 08:31:40 INFO  로그인 user=u102
+2026-12-25 10:02:00 INFO  로그인 user=u101
+2026-12-26 09:15:22 INFO  로그인 user=u103
+2026-12-28 08:28:01 INFO  로그인 user=u101
+--- 결과
+평일 3건, 휴일 2건
+### 특정 단어가 있는 줄만 날짜별로 세기
+> 「저장 실패」 가 날마다 몇 번 났는지 봅니다. 한 번도 없던 날은 나오지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** word 가 있는 줄의 날짜별 건수. */
+static Map<String, Integer> countWordByDay(Path path, String word) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && line.contains(word)) {
+                counts.merge(day, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> entry : countWordByDay(Paths.get("app.log"), "저장 실패").entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 결과
+2026-12-21  1건
+2026-12-22  1건
+2026-12-24  1건
+### 스택트레이스에만 있는 단어를 날짜별로 세기
+> Caused by 처럼 날짜 없는 줄에 있는 단어는 바로 위 로그의 날짜로 셉니다. 파일이 날짜 없는 줄로 시작하면 그 부분은 세지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** word 가 있는 줄을 바로 위 로그의 날짜로 센다. */
+static Map<String, Integer> countWithTrace(Path path, String word) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    String current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                current = day;
+            }
+            if (current != null && line.contains(word)) {
+                counts.merge(current, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> entry : countWithTrace(Paths.get("batch.log"), "Caused by: ").entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 batch.log
+    at com.example.Old.run(Old.java:10)
+Caused by: java.io.IOException: 앞 파일에서 이어진 줄
+2026-12-21 01:00:00 ERROR 배치 실패 jobId=JOB_ORD
+org.springframework.dao.DataAccessException: 저장 오류
+Caused by: java.sql.SQLException: ORA-01400
+2026-12-22 01:00:00 INFO  배치 완료 jobId=JOB_ORD
+2026-12-24 01:00:00 ERROR 배치 실패 jobId=JOB_ORD
+java.lang.IllegalStateException: 연결 없음
+Caused by: java.net.SocketTimeoutException: Read timed out
+Caused by: java.net.SocketException: Connection reset
+--- 결과
+2026-12-21  1건
+2026-12-24  2건
+### 여러 단어를 날짜별 표로 세기 (단어마다 칼럼)
+> 찾는 단어를 WORDS 에 적은 순서대로 칼럼이 됩니다. 하나도 없는 날은 0 으로 나옵니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final String[] WORDS = {"주문 저장", "저장 실패", "타임아웃"};
+
+/** 날짜별 건수 배열. 배열 순서는 WORDS 와 같다. */
+static Map<String, int[]> countWords(Path path) throws IOException {
+    Map<String, int[]> table = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day == null) {
+                continue;
+            }
+            int[] counts = table.computeIfAbsent(day, key -> new int[WORDS.length]);
+            for (int i = 0; i < WORDS.length; i++) {
+                if (line.contains(WORDS[i])) {
+                    counts[i]++;
+                }
+            }
+        }
+    }
+    return table;
+}
+
+// 사용
+System.out.println("날짜\t" + String.join("\t", WORDS));
+for (Map.Entry<String, int[]> entry : countWords(Paths.get("app.log")).entrySet()) {
+    StringBuilder row = new StringBuilder(entry.getKey());
+    for (int count : entry.getValue()) {
+        row.append('\t').append(count);
+    }
+    System.out.println(row);
+}
+--- 결과
+날짜	주문 저장	저장 실패	타임아웃
+2026-12-21	1	1	0
+2026-12-22	1	1	1
+2026-12-24	1	1	0
+### 날짜 × 레벨 표 만들기 (INFO · WARN · ERROR)
+> 레벨은 시각 바로 다음 단어입니다. 메시지에 ERROR 라는 글자가 있어도 잘못 세지 않습니다. LEVELS 에 없는 레벨은 세지 않습니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각(yyyy-MM-dd HH:mm:ss). 날짜로 시작하지 않는 줄이면 null. */
+static String stampOf(String line) {
+    boolean dated = line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(10) == ' ' && line.charAt(13) == ':';
+    return dated ? line.substring(0, TIME_LENGTH) : null;
+}
+
+static final List<String> LEVELS = Arrays.asList("INFO", "WARN", "ERROR");
+
+/** 날짜별 레벨 건수. 배열 순서는 LEVELS 와 같다. */
+static Map<String, int[]> countLevels(Path path) throws IOException {
+    Map<String, int[]> table = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String stamp = stampOf(line);
+            if (stamp == null) {
+                continue;
+            }
+            String rest = line.substring(TIME_LENGTH).trim();
+            int space = rest.indexOf(' ');
+            int column = LEVELS.indexOf(space < 0 ? rest : rest.substring(0, space));
+            if (column >= 0) {
+                table.computeIfAbsent(stamp.substring(0, 10), key -> new int[LEVELS.size()])[column]++;
+            }
+        }
+    }
+    return table;
+}
+
+// 사용
+System.out.println(String.format("%-10s%7s%7s%7s", "DATE", "INFO", "WARN", "ERROR"));
+for (Map.Entry<String, int[]> entry : countLevels(Paths.get("app.log")).entrySet()) {
+    int[] c = entry.getValue();
+    System.out.println(String.format("%-10s%7d%7d%7d", entry.getKey(), c[0], c[1], c[2]));
+}
+--- 결과
+DATE         INFO   WARN  ERROR
+2026-12-21      2      1      1
+2026-12-22      2      0      2
+2026-12-24      2      0      1
+### 날짜 × 시간 표 만들기 (0시부터 23시)
+> 같은 시간대를 날짜끼리 비교합니다. 로그가 없는 시간은 점으로 표시해서 비어 있는 때가 눈에 띕니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static final int HOURS = 24;
+
+/** 날짜별 24개 시간의 건수. */
+static Map<LocalDate, int[]> countDayHour(Path path) throws IOException {
+    Map<LocalDate, int[]> table = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                table.computeIfAbsent(time.toLocalDate(), key -> new int[HOURS])[time.getHour()]++;
+            }
+        }
+    }
+    return table;
+}
+
+// 사용
+StringBuilder head = new StringBuilder("          ");
+for (int hour = 0; hour < HOURS; hour++) {
+    head.append(String.format("%3d", hour));
+}
+System.out.println(head);
+for (Map.Entry<LocalDate, int[]> entry : countDayHour(Paths.get("app.log")).entrySet()) {
+    StringBuilder row = new StringBuilder(entry.getKey().toString());
+    for (int count : entry.getValue()) {
+        row.append(count == 0 ? "  ." : String.format("%3d", count));
+    }
+    System.out.println(row);
+}
+--- 결과
+            0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+2026-12-21  .  .  .  .  .  1  .  .  2  .  .  .  .  .  1  .  .  .  .  .  .  .  .  .
+2026-12-22  .  .  .  .  .  .  .  .  2  1  .  .  .  .  .  .  .  .  .  .  .  .  1  .
+2026-12-24  .  .  1  .  .  .  .  .  2  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
+### 0건인 날짜도 표시하기 (시작일부터 종료일까지)
+> 보고서에 빠진 날이 없도록 기간 안의 날짜를 먼저 0으로 채웁니다. 기간 밖의 로그는 세지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** from 부터 to 까지(to 포함) 모든 날짜의 건수. */
+static Map<String, Integer> countEveryDay(Path path, LocalDate from, LocalDate to) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+        counts.put(day.toString(), 0);
+    }
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && counts.containsKey(day)) {
+                counts.merge(day, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+LocalDate from = LocalDate.of(2026, 12, 20);
+LocalDate to = LocalDate.of(2026, 12, 24);
+for (Map.Entry<String, Integer> entry : countEveryDay(Paths.get("app.log"), from, to).entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 결과
+2026-12-20  0건
+2026-12-21  4건
+2026-12-22  4건
+2026-12-23  0건
+2026-12-24  3건
+### 하루의 0건인 시간도 표시하기 (업무 시간만)
+> 하루를 정해 시간마다 셉니다. 로그가 없던 시간이 0건으로 나와서 멈춘 때를 알 수 있습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** day 하루의 시간별 건수. */
+static int[] countHours(Path path, LocalDate day) throws IOException {
+    int[] counts = new int[24];
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && time.toLocalDate().equals(day)) {
+                counts[time.getHour()]++;
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+int[] counts = countHours(Paths.get("app.log"), LocalDate.of(2026, 12, 22));
+int openHour = 7;
+int closeHour = 12;
+for (int hour = openHour; hour < closeHour; hour++) {
+    System.out.println(String.format("%02d시  %d건", hour, counts[hour]));
+}
+--- 결과
+07시  0건
+08시  2건
+09시  1건
+10시  0건
+11시  0건
+### 로그가 가장 많은 시간대 찾기
+> 날짜는 보지 않고 0시부터 23시까지 모두 더해 제일 바쁜 시간을 찾습니다. 건수가 같으면 이른 시간이 나오고, 로그가 없으면 -1 입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 건수가 가장 많은 시(0~23). 로그가 없으면 -1. */
+static int busiestHour(Path path) throws IOException {
+    int[] counts = new int[24];
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                counts[time.getHour()]++;
+            }
+        }
+    }
+    int best = -1;
+    int max = 0;
+    for (int hour = 0; hour < counts.length; hour++) {
+        if (counts[hour] > max) {
+            max = counts[hour];
+            best = hour;
+        }
+    }
+    return best;
+}
+
+// 사용
+int hour = busiestHour(Paths.get("app.log"));
+System.out.println(hour < 0 ? "로그 없음" : hour + "시 ~ " + (hour + 1) + "시");
+--- 결과
+8시 ~ 9시
+### 건수가 많은 날짜 상위 n개
+> 날짜별로 센 뒤 건수가 많은 순서로 정렬합니다. 건수가 같으면 최근 날짜가 먼저 나옵니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 건수가 많은 날짜부터 최대 top 개. */
+static List<Map.Entry<String, Integer>> topDays(Path path, int top) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>(Comparator.reverseOrder());
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                counts.merge(day, 1, Integer::sum);
+            }
+        }
+    }
+    List<Map.Entry<String, Integer>> entries = new ArrayList<>(counts.entrySet());
+    entries.sort(Map.Entry.comparingByValue(Comparator.reverseOrder()));
+    return entries.subList(0, Math.min(top, entries.size()));
+}
+
+// 사용
+int rank = 1;
+for (Map.Entry<String, Integer> entry : topDays(Paths.get("app.log"), 2)) {
+    System.out.println(rank++ + "위 " + entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 결과
+1위 2026-12-22  4건
+2위 2026-12-21  4건
+### 날짜별 처음 줄과 마지막 줄
+> 하루가 무엇으로 시작해서 무엇으로 끝났는지 봅니다. 로그가 한 줄뿐인 날은 처음과 마지막이 같습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 날짜별 [처음 줄, 마지막 줄]. */
+static Map<String, String[]> firstAndLast(Path path) throws IOException {
+    Map<String, String[]> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day == null) {
+                continue;
+            }
+            String[] pair = result.get(day);
+            if (pair == null) {
+                result.put(day, new String[] {line, line});
+            } else {
+                pair[1] = line;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, String[]> entry : firstAndLast(Paths.get("app.log")).entrySet()) {
+    System.out.println("[" + entry.getKey() + "]");
+    System.out.println("  처음   " + entry.getValue()[0]);
+    System.out.println("  마지막 " + entry.getValue()[1]);
+}
+--- 결과
+[2026-12-21]
+  처음   2026-12-21 05:58:10 INFO  야간 배치 종료 qty=120
+  마지막 2026-12-21 14:05:33 WARN  재고 부족 user=u101 partNo=FLT-20
+[2026-12-22]
+  처음   2026-12-22 08:12:40 INFO  주문 저장 user=u101 qty=30
+  마지막 2026-12-22 22:10:05 INFO  야간 배치 시작
+[2026-12-24]
+  처음   2026-12-24 02:20:00 INFO  야간 배치 종료 qty=340
+  마지막 2026-12-24 08:02:59 ERROR 저장 실패 user=u104 ORA-12899
+### 날짜별 첫 로그인과 마지막 로그아웃 시각
+> 처음 만난 로그인과 마지막에 만난 로그아웃만 남깁니다. 둘 중 하나가 없는 날은 - 로 나옵니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각(yyyy-MM-dd HH:mm:ss). 날짜로 시작하지 않는 줄이면 null. */
+static String stampOf(String line) {
+    boolean dated = line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(10) == ' ' && line.charAt(13) == ':';
+    return dated ? line.substring(0, TIME_LENGTH) : null;
+}
+
+static final String IN_WORD = " 로그인 ";
+static final String OUT_WORD = " 로그아웃 ";
+
+// 사용
+Map<String, String> firstIn = new TreeMap<>();
+Map<String, String> lastOut = new TreeMap<>();
+Set<String> days = new TreeSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("login.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String stamp = stampOf(line);
+        if (stamp == null) {
+            continue;
+        }
+        String day = stamp.substring(0, 10);
+        String time = stamp.substring(11);
+        days.add(day);
+        if (line.contains(IN_WORD)) {
+            firstIn.putIfAbsent(day, time);
+        } else if (line.contains(OUT_WORD)) {
+            lastOut.put(day, time);
+        }
+    }
+}
+for (String day : days) {
+    System.out.println(day + "  " + firstIn.getOrDefault(day, "-") + " ~ " + lastOut.getOrDefault(day, "-"));
+}
+--- 파일 login.log
+2026-12-21 08:12:01 INFO  로그인 user=u101
+2026-12-21 08:40:22 INFO  로그인 user=u102
+2026-12-21 17:58:00 INFO  로그아웃 user=u102
+2026-12-21 18:32:45 INFO  로그아웃 user=u101
+2026-12-22 08:05:13 INFO  로그인 user=u101
+2026-12-22 23:59:59 WARN  세션 만료 user=u101
+2026-12-23 00:10:00 INFO  로그아웃 user=u101
+--- 결과
+2026-12-21  08:12:01 ~ 18:32:45
+2026-12-22  08:05:13 ~ -
+2026-12-23  - ~ 00:10:00
+### 날짜별 수량 합계 구하기 (qty=)
+> qty= 뒤의 숫자를 날짜별로 더합니다. qty 가 없는 줄은 건너뜁니다. 값이 클 수 있어 long 으로 더합니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 이름= 바로 뒤의 정수(음수 가능). 이름이 없거나 숫자가 아니면 null. */
+static Long numberAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.startsWith("-", start) ? start + 1 : start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    try {
+        return Long.valueOf(line.substring(start, end));
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+/** 날짜별 name 값의 합계. */
+static Map<String, Long> sumByDay(Path path, String name) throws IOException {
+    Map<String, Long> sums = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            Long value = numberAfter(line, name);
+            if (day != null && value != null) {
+                sums.merge(day, value, Long::sum);
+            }
+        }
+    }
+    return sums;
+}
+
+// 사용
+for (Map.Entry<String, Long> entry : sumByDay(Paths.get("app.log"), " qty=").entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "개");
+}
+--- 결과
+2026-12-21  170개
+2026-12-22  30개
+2026-12-24  415개
+### 날짜별 건수 · 합계 · 평균 · 최소 · 최대 한 번에 구하기 (LongSummaryStatistics)
+> 숫자를 한 번만 읽어 다섯 값을 함께 구합니다. 값이 하나도 없는 날은 나오지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 이름= 바로 뒤의 정수(음수 가능). 이름이 없거나 숫자가 아니면 null. */
+static Long numberAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.startsWith("-", start) ? start + 1 : start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    try {
+        return Long.valueOf(line.substring(start, end));
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+/** 날짜별 name 값의 통계. */
+static Map<String, java.util.LongSummaryStatistics> statsByDay(Path path, String name) throws IOException {
+    Map<String, java.util.LongSummaryStatistics> stats = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            Long value = numberAfter(line, name);
+            if (day != null && value != null) {
+                stats.computeIfAbsent(day, key -> new java.util.LongSummaryStatistics()).accept(value);
+            }
+        }
+    }
+    return stats;
+}
+
+// 사용
+for (Map.Entry<String, java.util.LongSummaryStatistics> entry : statsByDay(Paths.get("app.log"), " qty=").entrySet()) {
+    java.util.LongSummaryStatistics s = entry.getValue();
+    System.out.println(entry.getKey() + "  건수 " + s.getCount() + ", 합계 " + s.getSum()
+            + ", 평균 " + String.format(Locale.ROOT, "%.1f", s.getAverage()) + ", 최소 " + s.getMin() + ", 최대 " + s.getMax());
+}
+--- 결과
+2026-12-21  건수 2, 합계 170, 평균 85.0, 최소 50, 최대 120
+2026-12-22  건수 1, 합계 30, 평균 30.0, 최소 30, 최대 30
+2026-12-24  건수 2, 합계 415, 평균 207.5, 최소 75, 최대 340
+### 날짜별 금액 합계 구하기 (쉼표 · 소수점, BigDecimal)
+> 금액은 double 로 더하면 끝자리가 틀어지므로 BigDecimal 을 씁니다. 숫자로 바꿀 수 없는 값은 건너뛰고 몇 건인지 알려 줍니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 이름= 바로 뒤부터 공백 전까지의 값. 이름이 없거나 값이 비었으면 null. */
+static String valueAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.indexOf(' ', start);
+    String value = end < 0 ? line.substring(start) : line.substring(start, end);
+    return value.isEmpty() ? null : value;
+}
+
+// 사용
+Map<String, BigDecimal> sums = new TreeMap<>();
+int skipped = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("pay.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String day = dayOf(line);
+        String amount = valueAfter(line, " amount=");
+        if (day == null || amount == null) {
+            continue;
+        }
+        try {
+            sums.merge(day, new BigDecimal(amount.replace(",", "")), BigDecimal::add);
+        } catch (NumberFormatException e) {
+            skipped++;
+        }
+    }
+}
+for (Map.Entry<String, BigDecimal> entry : sums.entrySet()) {
+    System.out.println(entry.getKey() + "  " + String.format(Locale.ROOT, "%,.2f", entry.getValue()));
+}
+System.out.println("숫자가 아니라서 뺀 줄 " + skipped + "건");
+--- 파일 pay.log
+2026-12-21 09:00:00 INFO  결제 orderNo=O-1001 amount=1,250,000.10
+2026-12-21 10:00:00 INFO  결제 orderNo=O-1002 amount=300.20
+2026-12-22 09:00:00 INFO  결제 orderNo=O-1003 amount=N/A
+2026-12-22 09:30:00 INFO  취소 orderNo=O-1001 amount=-1,250,000.10
+2026-12-22 11:00:00 INFO  결제 orderNo=O-1004 amount=99.90
+2026-12-22 11:10:00 INFO  조회 orderNo=O-1004
+--- 결과
+2026-12-21  1,250,300.30
+2026-12-22  -1,249,900.20
+숫자가 아니라서 뺀 줄 1건
+### 날짜별로 값이 가장 큰 줄 찾기
+> 하루 중 가장 오래 걸린 요청의 줄을 통째로 남깁니다. 값이 같으면 먼저 나온 줄이 남습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 이름= 바로 뒤의 정수(음수 가능). 이름이 없거나 숫자가 아니면 null. */
+static Long numberAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.startsWith("-", start) ? start + 1 : start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    try {
+        return Long.valueOf(line.substring(start, end));
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+/** 날짜별로 name 값이 가장 큰 줄. */
+static Map<String, String> maxLineByDay(Path path, String name) throws IOException {
+    Map<String, String> lines = new TreeMap<>();
+    Map<String, Long> max = new HashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            Long value = numberAfter(line, name);
+            if (day == null || value == null) {
+                continue;
+            }
+            if (!max.containsKey(day) || value > max.get(day)) {
+                max.put(day, value);
+                lines.put(day, line);
+            }
+        }
+    }
+    return lines;
+}
+
+// 사용
+for (String line : maxLineByDay(Paths.get("access.log"), " elapsed=").values()) {
+    System.out.println(line);
+}
+--- 파일 access.log
+2026-12-21 08:30:00 INFO  GET /api/parts elapsed=120
+2026-12-21 08:31:00 INFO  GET /api/orders elapsed=3520
+2026-12-21 08:32:00 INFO  GET /api/stock elapsed=88
+2026-12-22 09:00:00 INFO  POST /api/orders elapsed=910
+2026-12-22 09:01:00 INFO  GET /api/parts elapsed=45
+2026-12-22 09:02:00 INFO  GET /health
+--- 결과
+2026-12-21 08:31:00 INFO  GET /api/orders elapsed=3520
+2026-12-22 09:00:00 INFO  POST /api/orders elapsed=910
+### 시간별 평균 응답 시간 구하기
+> 시간대마다 느려지는지 봅니다. 배열에 [합계, 건수] 를 모아 두고 마지막에 나눕니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각(yyyy-MM-dd HH:mm:ss). 날짜로 시작하지 않는 줄이면 null. */
+static String stampOf(String line) {
+    boolean dated = line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(10) == ' ' && line.charAt(13) == ':';
+    return dated ? line.substring(0, TIME_LENGTH) : null;
+}
+
+static final int HOUR_END = 13;
+
+/** 이름= 바로 뒤의 정수(음수 가능). 이름이 없거나 숫자가 아니면 null. */
+static Long numberAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.startsWith("-", start) ? start + 1 : start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    try {
+        return Long.valueOf(line.substring(start, end));
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+/** 날짜 + 시별 [합계, 건수]. */
+static Map<String, long[]> elapsedByHour(Path path, String name) throws IOException {
+    Map<String, long[]> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String stamp = stampOf(line);
+            Long value = numberAfter(line, name);
+            if (stamp != null && value != null) {
+                long[] sum = result.computeIfAbsent(stamp.substring(0, HOUR_END), key -> new long[2]);
+                sum[0] += value;
+                sum[1]++;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, long[]> entry : elapsedByHour(Paths.get("access.log"), " elapsed=").entrySet()) {
+    long[] sum = entry.getValue();
+    System.out.println(entry.getKey() + "시  평균 " + sum[0] / sum[1] + "ms (" + sum[1] + "건)");
+}
+--- 파일 access.log
+2026-12-24 08:10:00 INFO  GET /api/parts elapsed=100
+2026-12-24 08:20:00 INFO  GET /api/orders elapsed=300
+2026-12-24 08:59:59 INFO  GET /health
+2026-12-24 09:00:00 INFO  GET /api/orders elapsed=1500
+2026-12-24 09:10:00 INFO  GET /api/orders elapsed=2100
+2026-12-24 09:30:00 INFO  GET /api/parts elapsed=900
+2026-12-24 11:00:00 INFO  GET /api/parts elapsed=120
+--- 결과
+2026-12-24 08시  평균 200ms (2건)
+2026-12-24 09시  평균 1500ms (3건)
+2026-12-24 11시  평균 120ms (1건)
+### 로그가 끊긴 구간 찾기 (n분 넘게 로그 없음)
+> 바로 앞 로그와의 간격이 기준보다 길면 알려 줍니다. 서버가 멈췄거나 배치가 안 돈 때를 찾을 때 씁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 앞뒤 로그 간격이 limit 보다 긴 구간. */
+static List<String> findGaps(Path path, Duration limit) throws IOException {
+    List<String> gaps = new ArrayList<>();
+    LocalDateTime previous = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (previous != null && Duration.between(previous, time).compareTo(limit) > 0) {
+                long minutes = Duration.between(previous, time).toMinutes();
+                gaps.add(previous.format(LOG_TIME) + " ~ " + time.format(LOG_TIME) + "  " + minutes + "분");
+            }
+            previous = time;
+        }
+    }
+    return gaps;
+}
+
+// 사용
+for (String line : findGaps(Paths.get("poll.log"), Duration.ofMinutes(10))) {
+    System.out.println(line);
+}
+--- 파일 poll.log
+2026-12-24 08:00:00 INFO  폴링 IF-ORD-01
+2026-12-24 08:05:00 INFO  폴링 IF-ORD-01
+2026-12-24 08:15:00 INFO  폴링 IF-ORD-01
+2026-12-24 08:47:30 INFO  폴링 IF-ORD-01
+2026-12-24 08:50:00 INFO  폴링 IF-ORD-01
+2026-12-24 10:00:00 INFO  폴링 IF-ORD-01
+--- 결과
+2026-12-24 08:15:00 ~ 2026-12-24 08:47:30  32분
+2026-12-24 08:50:00 ~ 2026-12-24 10:00:00  70분
+### 시각이 거꾸로 간 줄 찾기 (줄 번호와 함께)
+> 앞 줄보다 시각이 이른 줄을 찾습니다. 여러 서버 로그를 이어 붙였거나 서버 시계가 바뀐 때 생깁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 바로 앞 로그보다 시각이 이른 줄. */
+static List<String> findBackward(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime previous = null;
+    int lineNo = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (previous != null && time.isBefore(previous)) {
+                result.add(lineNo + "줄: " + previous.format(LOG_TIME) + " 다음에 " + line);
+            }
+            previous = time;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : findBackward(Paths.get("merged.log"))) {
+    System.out.println(line);
+}
+--- 파일 merged.log
+2026-12-24 08:00:00 INFO  [was1] 기동 완료
+2026-12-24 08:10:00 INFO  [was1] 주문 저장
+java.lang.IllegalStateException: 날짜 없는 줄
+2026-12-24 07:59:58 INFO  [was2] 기동 완료
+2026-12-24 08:12:00 INFO  [was2] 주문 저장
+2026-12-23 23:59:59 INFO  [was3] 기동 완료
+--- 결과
+4줄: 2026-12-24 08:10:00 다음에 2026-12-24 07:59:58 INFO  [was2] 기동 완료
+6줄: 2026-12-24 08:12:00 다음에 2026-12-23 23:59:59 INFO  [was3] 기동 완료
+### 전날과 비교해서 늘고 준 건수 보기
+> 처음 날짜부터 마지막 날짜까지 하루씩 전날과 비교합니다. 한 건도 없던 날도 0건으로 넣어서 줄어든 것까지 보입니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** word 가 있는 줄의 날짜별 건수. 날짜로 바꿀 수 없는 줄은 뺀다. */
+static TreeMap<LocalDate, Integer> countWordByDay(Path path, String word) throws IOException {
+    TreeMap<LocalDate, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day == null || !line.contains(word)) {
+                continue;
+            }
+            try {
+                counts.merge(LocalDate.parse(day), 1, Integer::sum);
+            } catch (DateTimeParseException e) {
+                // 2026-13-01 처럼 없는 날짜
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+TreeMap<LocalDate, Integer> counts = countWordByDay(Paths.get("error.log"), " ERROR ");
+if (counts.isEmpty()) {
+    System.out.println("에러 없음");
+} else {
+    int before = 0;
+    for (LocalDate day = counts.firstKey(); !day.isAfter(counts.lastKey()); day = day.plusDays(1)) {
+        int count = counts.getOrDefault(day, 0);
+        System.out.println(day + "  " + count + "건 (전날보다 " + String.format("%+d", count - before) + ")");
+        before = count;
+    }
+}
+--- 파일 error.log
+2026-12-20 08:00:00 ERROR 저장 실패 partNo=FLT-20
+2026-12-21 08:00:00 ERROR 저장 실패 partNo=FLT-20
+2026-12-21 08:10:00 ERROR 저장 실패 partNo=FLT-21
+2026-12-21 08:20:00 ERROR 연결 실패 ifId=IF-ORD-01
+2026-12-22 08:00:00 ERROR 연결 실패 ifId=IF-ORD-01
+2026-12-23 08:00:00 INFO  주문 저장 orderNo=O-1001
+2026-12-24 08:00:00 ERROR 저장 실패 partNo=FLT-20
+2026-12-24 08:05:00 ERROR 저장 실패 partNo=FLT-22
+--- 결과
+2026-12-20  1건 (전날보다 +1)
+2026-12-21  3건 (전날보다 +2)
+2026-12-22  1건 (전날보다 -2)
+2026-12-23  0건 (전날보다 -1)
+2026-12-24  2건 (전날보다 +2)
+### 오늘 건수가 최근 평균의 n배를 넘는지 보기
+> 최근 n일 평균보다 오늘 에러가 얼마나 많은지 봅니다. 로그가 없는 날도 0건으로 넣어 평균을 냅니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** word 가 있는 줄의 날짜별 건수. */
+static Map<String, Integer> countWordByDay(Path path, String word) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && line.contains(word)) {
+                counts.merge(day, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+int days = 3;
+double limitTimes = 2.0;
+Map<String, Integer> counts = countWordByDay(Paths.get("error.log"), " ERROR ");
+int sum = 0;
+for (int i = 1; i <= days; i++) {
+    sum += counts.getOrDefault(today.minusDays(i).toString(), 0);
+}
+double average = (double) sum / days;
+int count = counts.getOrDefault(today.toString(), 0);
+System.out.println("최근 " + days + "일 평균 " + String.format(Locale.ROOT, "%.1f", average) + "건, 오늘 " + count + "건");
+System.out.println(count > average * limitTimes ? "평소보다 많음" : "평소 수준");
+--- 파일 error.log
+2026-12-21 08:00:00 ERROR 저장 실패 partNo=FLT-20
+2026-12-22 08:00:00 ERROR 저장 실패 partNo=FLT-21
+2026-12-22 09:00:00 ERROR 저장 실패 partNo=FLT-22
+2026-12-24 08:00:00 ERROR 연결 실패 ifId=IF-ORD-01
+2026-12-24 08:01:00 ERROR 연결 실패 ifId=IF-ORD-01
+2026-12-24 08:02:00 ERROR 연결 실패 ifId=IF-ORD-01
+--- 결과
+최근 3일 평균 1.0건, 오늘 3건
+평소보다 많음
+### 날짜별로 처음 나온 에러 코드만 뽑기
+> 앞 날짜에 이미 나온 코드는 빼고 그날 새로 생긴 코드만 보여 줍니다. 로그가 날짜 순서로 쌓인 파일에서 씁니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final String CODE_PREFIX = "ORA-";
+
+/** 줄에서 CODE_PREFIX 로 시작하는 코드. 없으면 null. */
+static String codeOf(String line) {
+    int start = line.indexOf(CODE_PREFIX);
+    if (start < 0) {
+        return null;
+    }
+    int end = start + CODE_PREFIX.length();
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return line.substring(start, end);
+}
+
+/** 날짜별로 그날 처음 나온 코드. 새 코드가 없는 날은 넣지 않는다. */
+static Map<String, List<String>> newCodesByDay(Path path) throws IOException {
+    Map<String, List<String>> result = new TreeMap<>();
+    Set<String> seen = new HashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            String code = codeOf(line);
+            if (day != null && code != null && seen.add(code)) {
+                result.computeIfAbsent(day, key -> new ArrayList<>()).add(code);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, List<String>> entry : newCodesByDay(Paths.get("app.log")).entrySet()) {
+    System.out.println(entry.getKey() + "  " + String.join(", ", entry.getValue()));
+}
+--- 결과
+2026-12-21  ORA-00001
+2026-12-24  ORA-12899
+### 어제는 있었는데 오늘은 없는 에러 찾기
+> 이틀의 에러 메시지를 Set 으로 모아 서로 뺍니다. 고친 에러가 사라졌는지, 새로 생긴 에러가 있는지 함께 봅니다.
+--- 코드
+static final String LEVEL = " ERROR ";
+
+/** day 하루의 에러 메시지(LEVEL 뒤 텍스트, 중복 없음). */
+static Set<String> errorsOf(Path path, String day) throws IOException {
+    Set<String> errors = new LinkedHashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int level = line.indexOf(LEVEL);
+            if (level > 0 && line.startsWith(day)) {
+                errors.add(line.substring(level + LEVEL.length()).trim());
+            }
+        }
+    }
+    return errors;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+Path path = Paths.get("error.log");
+Set<String> before = errorsOf(path, today.minusDays(1).toString());
+Set<String> now = errorsOf(path, today.toString());
+Set<String> gone = new LinkedHashSet<>(before);
+gone.removeAll(now);
+Set<String> added = new LinkedHashSet<>(now);
+added.removeAll(before);
+System.out.println("사라진 에러: " + gone);
+System.out.println("새로 생긴 에러: " + added);
+--- 파일 error.log
+2026-12-23 08:00:00 ERROR 저장 실패 ORA-00001
+2026-12-23 08:30:00 ERROR 연결 실패 IF-ORD-01
+2026-12-23 09:30:00 ERROR 연결 실패 IF-ORD-01
+2026-12-24 08:00:00 ERROR 연결 실패 IF-ORD-01
+2026-12-24 08:10:00 ERROR 칼럼 길이 초과 ORA-12899
+--- 결과
+사라진 에러: [저장 실패 ORA-00001]
+새로 생긴 에러: [칼럼 길이 초과 ORA-12899]
+### 날짜별 중복 없는 사용자 수 (Set 크기)
+> 같은 사용자가 여러 번 나와도 하루에 한 명으로 셉니다. user 값이 없는 줄은 세지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 이름= 바로 뒤부터 공백 전까지의 값. 이름이 없거나 값이 비었으면 null. */
+static String valueAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.indexOf(' ', start);
+    String value = end < 0 ? line.substring(start) : line.substring(start, end);
+    return value.isEmpty() ? null : value;
+}
+
+/** 날짜별로 나온 name 값(중복 없음). */
+static Map<String, Set<String>> valuesByDay(Path path, String name) throws IOException {
+    Map<String, Set<String>> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            String value = valueAfter(line, name);
+            if (day != null && value != null) {
+                result.computeIfAbsent(day, key -> new TreeSet<>()).add(value);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, Set<String>> entry : valuesByDay(Paths.get("app.log"), " user=").entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue().size() + "명 " + entry.getValue());
+}
+--- 결과
+2026-12-21  2명 [u101, u102]
+2026-12-22  2명 [u101, u103]
+2026-12-24  1명 [u104]
+### 06시에 하루가 바뀌는 근무일로 세기
+> 새벽 0시부터 05:59 까지는 전날 근무일로 셉니다. 시각에서 기준 시만큼 빼면 근무일 날짜가 됩니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static final int DAY_START_HOUR = 6;
+
+/** 06시 기준 근무일별 건수. */
+static Map<LocalDate, Integer> countByWorkday(Path path) throws IOException {
+    Map<LocalDate, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                counts.merge(time.minusHours(DAY_START_HOUR).toLocalDate(), 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<LocalDate, Integer> entry : countByWorkday(Paths.get("app.log")).entrySet()) {
+    System.out.println("근무일 " + entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 결과
+근무일 2026-12-20  1건
+근무일 2026-12-21  3건
+근무일 2026-12-22  4건
+근무일 2026-12-23  1건
+근무일 2026-12-24  2건
+### 근무조별로 세기 (주간 08시 ~ 20시 · 야간)
+> 야간조는 자정을 넘기므로 새벽 로그를 전날 야간조로 셉니다. 시작 시각은 상수로 바꿉니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static final int DAY_SHIFT = 8;
+static final int NIGHT_SHIFT = 20;
+
+/** 근무일과 조 이름. 08시 전이면 전날 야간조. */
+static String shiftOf(LocalDateTime time) {
+    LocalDate day = time.minusHours(DAY_SHIFT).toLocalDate();
+    boolean daytime = time.getHour() >= DAY_SHIFT && time.getHour() < NIGHT_SHIFT;
+    return day + (daytime ? " 주간" : " 야간");
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("prod.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time != null) {
+            counts.merge(shiftOf(time), 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 prod.log
+2026-12-24 07:59:59 INFO  실적 등록 lotNo=L-001
+2026-12-24 08:00:00 INFO  실적 등록 lotNo=L-002
+2026-12-24 13:20:00 INFO  실적 등록 lotNo=L-003
+2026-12-24 19:59:59 INFO  실적 등록 lotNo=L-004
+2026-12-24 20:00:00 INFO  실적 등록 lotNo=L-005
+2026-12-24 23:40:00 INFO  실적 등록 lotNo=L-006
+2026-12-25 03:15:00 INFO  실적 등록 lotNo=L-007
+2026-12-25 08:00:00 INFO  실적 등록 lotNo=L-008
+--- 결과
+2026-12-23 야간  1건
+2026-12-24 주간  3건
+2026-12-24 야간  3건
+2026-12-25 주간  1건
+### 3교대 근무조별 수량 합계 (06 · 14 · 22시)
+> 조 이름과 시작 시를 나란히 적어 두고 뒤에서부터 찾습니다. 06시 전은 전날의 마지막 조입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static final int[] SHIFT_STARTS = {6, 14, 22};
+static final String[] SHIFT_NAMES = {"A조", "B조", "C조"};
+
+/** 이름= 바로 뒤의 정수(음수 가능). 이름이 없거나 숫자가 아니면 null. */
+static Long numberAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.startsWith("-", start) ? start + 1 : start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    try {
+        return Long.valueOf(line.substring(start, end));
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+/** 근무일과 조 이름. */
+static String shiftOf(LocalDateTime time) {
+    for (int i = SHIFT_STARTS.length - 1; i >= 0; i--) {
+        if (time.getHour() >= SHIFT_STARTS[i]) {
+            return time.toLocalDate() + " " + SHIFT_NAMES[i];
+        }
+    }
+    return time.toLocalDate().minusDays(1) + " " + SHIFT_NAMES[SHIFT_NAMES.length - 1];
+}
+
+// 사용
+Map<String, Long> sums = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("prod.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        Long qty = numberAfter(line, " qty=");
+        if (time != null && qty != null) {
+            sums.merge(shiftOf(time), qty, Long::sum);
+        }
+    }
+}
+for (Map.Entry<String, Long> entry : sums.entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "개");
+}
+--- 파일 prod.log
+2026-12-24 05:59:59 INFO  실적 등록 lotNo=L-001 qty=10
+2026-12-24 06:00:00 INFO  실적 등록 lotNo=L-002 qty=20
+2026-12-24 13:59:59 INFO  실적 등록 lotNo=L-003 qty=30
+2026-12-24 14:00:00 INFO  실적 등록 lotNo=L-004 qty=40
+2026-12-24 22:00:00 INFO  실적 등록 lotNo=L-005 qty=50
+2026-12-25 01:30:00 INFO  실적 등록 lotNo=L-006 qty=60
+2026-12-25 02:00:00 WARN  설비 정지 lotNo=L-006
+--- 결과
+2026-12-23 C조  10개
+2026-12-24 A조  50개
+2026-12-24 B조  40개
+2026-12-24 C조  110개
+### 업무 시간 안과 밖 건수 나눠 세기 (LocalTime)
+> 08:30 부터 17:30 전까지를 업무 시간으로 봅니다. 날짜마다 업무 시간 밖에 접속이 있었는지 볼 때 씁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static final LocalTime OPEN = LocalTime.of(8, 30);
+static final LocalTime CLOSE = LocalTime.of(17, 30);
+
+/** 날짜별 [업무 시간 안, 업무 시간 밖] 건수. */
+static Map<LocalDate, int[]> countOfficeHours(Path path) throws IOException {
+    Map<LocalDate, int[]> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            LocalTime clock = time.toLocalTime();
+            boolean inside = !clock.isBefore(OPEN) && clock.isBefore(CLOSE);
+            result.computeIfAbsent(time.toLocalDate(), key -> new int[2])[inside ? 0 : 1]++;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<LocalDate, int[]> entry : countOfficeHours(Paths.get("app.log")).entrySet()) {
+    System.out.println(entry.getKey() + "  안 " + entry.getValue()[0] + "건, 밖 " + entry.getValue()[1] + "건");
+}
+--- 결과
+2026-12-21  안 3건, 밖 1건
+2026-12-22  안 2건, 밖 2건
+2026-12-24  안 0건, 밖 3건
+### 날짜별 누적 건수 구하기
+> 그날 건수와 처음부터 그날까지 더한 건수를 나란히 보여 줍니다. 날짜 순서로 더해야 하므로 TreeMap 을 씁니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 날짜별 로그 건수(날짜 순서). */
+static TreeMap<String, Integer> countByDay(Path path) throws IOException {
+    TreeMap<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                counts.merge(day, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+int total = 0;
+for (Map.Entry<String, Integer> entry : countByDay(Paths.get("app.log")).entrySet()) {
+    total += entry.getValue();
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건, 누적 " + total + "건");
+}
+--- 결과
+2026-12-21  4건, 누적 4건
+2026-12-22  4건, 누적 8건
+2026-12-24  3건, 누적 11건
+### 월별로 다시 시작하는 누적 수량
+> 달이 바뀌면 누적을 0부터 다시 셉니다. 로그가 날짜 순서로 쌓인 파일에서 씁니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 이름= 바로 뒤의 정수(음수 가능). 이름이 없거나 숫자가 아니면 null. */
+static Long numberAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.startsWith("-", start) ? start + 1 : start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    try {
+        return Long.valueOf(line.substring(start, end));
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+String month = "";
+long total = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("sales.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String day = dayOf(line);
+        Long qty = numberAfter(line, " qty=");
+        if (day == null || qty == null) {
+            continue;
+        }
+        if (!day.startsWith(month) || month.isEmpty()) {
+            month = day.substring(0, 7);
+            total = 0;
+        }
+        total += qty;
+        System.out.println(day + "  " + qty + "  (" + month + " 누적 " + total + ")");
+    }
+}
+--- 파일 sales.log
+2026-11-29 18:00:00 INFO  출고 마감 qty=100
+2026-11-30 18:00:00 INFO  출고 마감 qty=250
+2026-12-01 18:00:00 INFO  출고 마감 qty=80
+2026-12-02 18:00:00 WARN  출고 없음
+2026-12-03 18:00:00 INFO  출고 마감 qty=120
+--- 결과
+2026-11-29  100  (2026-11 누적 100)
+2026-11-30  250  (2026-11 누적 350)
+2026-12-01  80  (2026-12 누적 80)
+2026-12-03  120  (2026-12 누적 200)
+### 로그가 없는 빠진 날짜 찾기
+> 파일의 첫 날짜와 마지막 날짜 사이에서 한 줄도 없는 날을 찾습니다. 로그가 하루치뿐이면 빈 목록입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 첫 날짜와 마지막 날짜 사이에서 로그가 없는 날짜. */
+static List<LocalDate> missingDays(Path path) throws IOException {
+    TreeSet<LocalDate> found = new TreeSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                found.add(time.toLocalDate());
+            }
+        }
+    }
+    List<LocalDate> missing = new ArrayList<>();
+    if (found.isEmpty()) {
+        return missing;
+    }
+    for (LocalDate day = found.first(); day.isBefore(found.last()); day = day.plusDays(1)) {
+        if (!found.contains(day)) {
+            missing.add(day);
+        }
+    }
+    return missing;
+}
+
+// 사용
+System.out.println("빠진 날짜: " + missingDays(Paths.get("app.log")));
+--- 결과
+빠진 날짜: [2026-12-23]
+### 매일 도는 배치가 안 끝난 날 찾기
+> 기간 안의 날마다 완료 단어가 있었는지 봅니다. 시작만 있고 완료가 없는 날과 아예 안 돈 날을 구분합니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final String START_WORD = "정산 배치 시작";
+static final String END_WORD = "정산 배치 완료";
+
+/** word 가 있는 줄의 날짜(중복 없음). */
+static Set<String> daysWith(Path path, String word) throws IOException {
+    Set<String> days = new HashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && line.contains(word)) {
+                days.add(day);
+            }
+        }
+    }
+    return days;
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Set<String> started = daysWith(path, START_WORD);
+Set<String> ended = daysWith(path, END_WORD);
+LocalDate to = LocalDate.of(2026, 12, 24);
+for (LocalDate day = LocalDate.of(2026, 12, 21); !day.isAfter(to); day = day.plusDays(1)) {
+    String key = day.toString();
+    String state = ended.contains(key) ? "완료" : started.contains(key) ? "완료 안 됨" : "실행 안 됨";
+    System.out.println(key + "  " + state);
+}
+--- 파일 batch.log
+2026-12-21 01:00:00 INFO  정산 배치 시작
+2026-12-21 01:20:00 INFO  정산 배치 완료
+2026-12-22 01:00:00 INFO  정산 배치 시작
+2026-12-22 01:05:00 ERROR 정산 배치 실패 ORA-01555
+2026-12-24 01:00:00 INFO  정산 배치 시작
+2026-12-24 01:18:00 INFO  정산 배치 완료
+--- 결과
+2026-12-21  완료
+2026-12-22  완료 안 됨
+2026-12-23  실행 안 됨
+2026-12-24  완료
+### 날짜별 줄 목록을 Map 에 모으기 (computeIfAbsent)
+> 날짜를 키로 그날의 줄을 모두 담습니다. 스택트레이스도 바로 위 로그와 같은 날짜에 들어갑니다. 파일이 아주 크면 메모리를 많이 쓰므로 필요한 줄만 담습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 날짜별 줄 목록. 첫 날짜가 나오기 전의 줄은 버린다. */
+static Map<String, List<String>> linesByDay(Path path) throws IOException {
+    Map<String, List<String>> result = new TreeMap<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                current = result.computeIfAbsent(day, key -> new ArrayList<>());
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Map<String, List<String>> byDay = linesByDay(Paths.get("app.log"));
+for (Map.Entry<String, List<String>> entry : byDay.entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue().size() + "줄");
+}
+System.out.println("--- 12월 22일");
+for (String line : byDay.getOrDefault("2026-12-22", Collections.emptyList())) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-21  6줄
+2026-12-22  4줄
+2026-12-24  3줄
+--- 12월 22일
+2026-12-22 08:12:40 INFO  주문 저장 user=u101 qty=30
+2026-12-22 08:55:01 ERROR 저장 실패 user=u103 ORA-00001
+2026-12-22 09:03:27 ERROR 수신 타임아웃 user=u101 ifId=IF-ORD-01
+2026-12-22 22:10:05 INFO  야간 배치 시작
+### 날짜별 · 시간별 이중 Map 으로 모으기
+> 날짜 안에 시간별 줄 목록을 한 번 더 담습니다. 화면에서 날짜를 펼치면 시간이 나오는 모양으로 쓸 때 맞습니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각(yyyy-MM-dd HH:mm:ss). 날짜로 시작하지 않는 줄이면 null. */
+static String stampOf(String line) {
+    boolean dated = line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(10) == ' ' && line.charAt(13) == ':';
+    return dated ? line.substring(0, TIME_LENGTH) : null;
+}
+
+/** 날짜 → 시(HH) → 줄 목록. */
+static Map<String, Map<String, List<String>>> linesByDayHour(Path path) throws IOException {
+    Map<String, Map<String, List<String>>> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String stamp = stampOf(line);
+            if (stamp != null) {
+                result.computeIfAbsent(stamp.substring(0, 10), key -> new TreeMap<>())
+                        .computeIfAbsent(stamp.substring(11, 13), key -> new ArrayList<>())
+                        .add(line.substring(TIME_LENGTH).trim());
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, Map<String, List<String>>> day : linesByDayHour(Paths.get("app.log")).entrySet()) {
+    System.out.println(day.getKey());
+    for (Map.Entry<String, List<String>> hour : day.getValue().entrySet()) {
+        System.out.println("  " + hour.getKey() + "시 " + hour.getValue());
+    }
+}
+--- 결과
+2026-12-21
+  05시 [INFO  야간 배치 종료 qty=120]
+  08시 [INFO  주문 저장 user=u101 qty=50, ERROR 저장 실패 user=u102 ORA-00001]
+  14시 [WARN  재고 부족 user=u101 partNo=FLT-20]
+2026-12-22
+  08시 [INFO  주문 저장 user=u101 qty=30, ERROR 저장 실패 user=u103 ORA-00001]
+  09시 [ERROR 수신 타임아웃 user=u101 ifId=IF-ORD-01]
+  22시 [INFO  야간 배치 시작]
+2026-12-24
+  02시 [INFO  야간 배치 종료 qty=340]
+  08시 [INFO  주문 저장 user=u104 qty=75, ERROR 저장 실패 user=u104 ORA-12899]
+### 날짜별로 많이 나온 에러 메시지 상위 n개
+> 날짜마다 메시지를 세고 많은 순서로 n개만 보여 줍니다. 건수가 같으면 먼저 나온 메시지가 앞에 옵니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final String LEVEL = " ERROR ";
+
+/** 날짜 → 메시지 → 건수. */
+static Map<String, Map<String, Integer>> countMessages(Path path) throws IOException {
+    Map<String, Map<String, Integer>> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            int level = line.indexOf(LEVEL);
+            if (day != null && level > 0) {
+                result.computeIfAbsent(day, key -> new LinkedHashMap<>())
+                        .merge(line.substring(level + LEVEL.length()).trim(), 1, Integer::sum);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int top = 2;
+for (Map.Entry<String, Map<String, Integer>> day : countMessages(Paths.get("error.log")).entrySet()) {
+    List<Map.Entry<String, Integer>> entries = new ArrayList<>(day.getValue().entrySet());
+    entries.sort(Map.Entry.comparingByValue(Comparator.reverseOrder()));
+    System.out.println(day.getKey());
+    for (Map.Entry<String, Integer> entry : entries.subList(0, Math.min(top, entries.size()))) {
+        System.out.println("  " + entry.getValue() + "건  " + entry.getKey());
+    }
+}
+--- 파일 error.log
+2026-12-23 08:00:00 ERROR 연결 실패 IF-STK-02
+2026-12-23 08:10:00 ERROR 저장 실패 ORA-00001
+2026-12-23 08:20:00 ERROR 저장 실패 ORA-00001
+2026-12-23 08:30:00 ERROR 칼럼 길이 초과 ORA-12899
+2026-12-24 09:00:00 ERROR 연결 실패 IF-ORD-01
+2026-12-24 09:10:00 INFO  재시도 성공 IF-ORD-01
+--- 결과
+2026-12-23
+  2건  저장 실패 ORA-00001
+  1건  연결 실패 IF-STK-02
+2026-12-24
+  1건  연결 실패 IF-ORD-01
+### 날짜별로 앞의 n줄만 남기기
+> 날마다 처음 몇 줄만 보고 어떤 로그인지 훑어봅니다. 하루가 n줄보다 적으면 있는 만큼만 나옵니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 날짜마다 앞에서부터 최대 limit 줄. */
+static List<String> headPerDay(Path path, int limit) throws IOException {
+    List<String> result = new ArrayList<>();
+    Map<String, Integer> counts = new HashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && counts.merge(day, 1, Integer::sum) <= limit) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : headPerDay(Paths.get("app.log"), 2)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-21 05:58:10 INFO  야간 배치 종료 qty=120
+2026-12-21 08:30:02 INFO  주문 저장 user=u101 qty=50
+2026-12-22 08:12:40 INFO  주문 저장 user=u101 qty=30
+2026-12-22 08:55:01 ERROR 저장 실패 user=u103 ORA-00001
+2026-12-24 02:20:00 INFO  야간 배치 종료 qty=340
+2026-12-24 08:01:11 INFO  주문 저장 user=u104 qty=75
+### 날짜별 키의 마지막 값만 남기기 (부품별 재고)
+> 하루에 여러 번 바뀐 재고 중 그날 마지막 값만 남깁니다. 날짜와 부품번호를 합쳐 키로 씁니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 이름= 바로 뒤부터 공백 전까지의 값. 이름이 없거나 값이 비었으면 null. */
+static String valueAfter(String line, String name) {
+    int start = line.indexOf(name);
+    if (start < 0) {
+        return null;
+    }
+    start += name.length();
+    int end = line.indexOf(' ', start);
+    String value = end < 0 ? line.substring(start) : line.substring(start, end);
+    return value.isEmpty() ? null : value;
+}
+
+// 사용
+Map<String, String> last = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stock.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String day = dayOf(line);
+        String partNo = valueAfter(line, " partNo=");
+        String stock = valueAfter(line, " stock=");
+        if (day != null && partNo != null && stock != null) {
+            last.put(day + " " + partNo, stock);
+        }
+    }
+}
+for (Map.Entry<String, String> entry : last.entrySet()) {
+    System.out.println(entry.getKey() + "  재고 " + entry.getValue());
+}
+--- 파일 stock.log
+2026-12-23 08:00:00 INFO  재고 변경 partNo=FLT-20 stock=100
+2026-12-23 11:00:00 INFO  재고 변경 partNo=FLT-20 stock=85
+2026-12-23 15:00:00 INFO  재고 변경 partNo=BRG-07 stock=12
+2026-12-23 16:00:00 WARN  재고 조회 실패 partNo=BRG-07 stock=
+2026-12-24 08:30:00 INFO  재고 변경 partNo=FLT-20 stock=60
+--- 결과
+2026-12-23 BRG-07  재고 12
+2026-12-23 FLT-20  재고 85
+2026-12-24 FLT-20  재고 60
+### 날짜별 에러 비율 구하기 (%)
+> 전체 건수에서 ERROR 가 몇 퍼센트인지 봅니다. 건수가 많은 날과 적은 날을 같은 기준으로 비교할 수 있습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 날짜별 [전체 건수, word 가 있는 건수]. */
+static Map<String, int[]> countWithTotal(Path path, String word) throws IOException {
+    Map<String, int[]> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day == null) {
+                continue;
+            }
+            int[] counts = result.computeIfAbsent(day, key -> new int[2]);
+            counts[0]++;
+            if (line.contains(word)) {
+                counts[1]++;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, int[]> entry : countWithTotal(Paths.get("app.log"), " ERROR ").entrySet()) {
+    int[] c = entry.getValue();
+    System.out.println(entry.getKey() + "  " + c[1] + "/" + c[0] + "건  "
+            + String.format(Locale.ROOT, "%.1f%%", c[1] * 100.0 / c[0]));
+}
+--- 결과
+2026-12-21  1/4건  25.0%
+2026-12-22  2/4건  50.0%
+2026-12-24  1/3건  33.3%
+### 날짜별 건수를 글자 막대그래프로 보기
+> 가장 많은 날을 기준 길이로 놓고 나머지를 비율로 그립니다. 1건이라도 있으면 막대가 한 글자는 나옵니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final int BAR_WIDTH = 20;
+
+/** max 를 BAR_WIDTH 로 봤을 때 count 만큼의 막대. */
+static String bar(int count, int max) {
+    char[] bar = new char[Math.max(1, count * BAR_WIDTH / max)];
+    Arrays.fill(bar, '#');
+    return new String(bar);
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String day = dayOf(line);
+        if (day != null) {
+            counts.merge(day, 1, Integer::sum);
+        }
+    }
+}
+int max = counts.isEmpty() ? 0 : Collections.max(counts.values());
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + " " + bar(entry.getValue(), max) + " " + entry.getValue());
+}
+--- 결과
+2026-12-21 #################### 4
+2026-12-22 #################### 4
+2026-12-24 ############### 3
+### n분 안에 같은 에러가 m번 이상 난 때 찾기
+> 최근 시각만 ArrayDeque 에 남겨 두고 개수를 봅니다. 정각 단위로 묶으면 놓치는 몰림도 찾습니다. 한 번 알린 뒤에는 처음부터 다시 셉니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 가 window 안에 minCount 번 이상 난 구간. */
+static List<String> findBursts(Path path, String word, Duration window, int minCount) throws IOException {
+    List<String> result = new ArrayList<>();
+    Deque<LocalDateTime> recent = new ArrayDeque<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null || !line.contains(word)) {
+                continue;
+            }
+            recent.addLast(time);
+            while (!recent.isEmpty() && recent.peekFirst().isBefore(time.minus(window))) {
+                recent.removeFirst();
+            }
+            if (recent.size() >= minCount) {
+                result.add(recent.peekFirst().format(LOG_TIME) + " ~ " + time.format(LOG_TIME) + "  " + recent.size() + "건");
+                recent.clear();
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : findBursts(Paths.get("if.log"), "연결 실패", Duration.ofMinutes(5), 3)) {
+    System.out.println(line);
+}
+--- 파일 if.log
+2026-12-24 07:30:00 ERROR 연결 실패 IF-ORD-01
+2026-12-24 07:58:00 ERROR 연결 실패 IF-ORD-01
+2026-12-24 07:59:30 INFO  수신 완료 IF-STK-02
+2026-12-24 08:00:10 ERROR 연결 실패 IF-ORD-01
+2026-12-24 08:01:20 ERROR 연결 실패 IF-ORD-01
+2026-12-24 09:00:00 ERROR 연결 실패 IF-ORD-01
+--- 결과
+2026-12-24 07:58:00 ~ 2026-12-24 08:01:20  3건
+### 에러가 며칠째 이어지는지 세기
+> 기준일부터 하루씩 거꾸로 가며 에러가 있던 날을 셉니다. 기준일에 에러가 없으면 0일입니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** today 부터 거꾸로 word 가 하루도 빠짐없이 나온 날 수. */
+static int streak(Path path, String word, LocalDate today) throws IOException {
+    Set<String> days = new HashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && line.contains(word)) {
+                days.add(day);
+            }
+        }
+    }
+    int count = 0;
+    while (days.contains(today.minusDays(count).toString())) {
+        count++;
+    }
+    return count;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+System.out.println("IF-ORD-01 연결 실패 " + streak(Paths.get("if.log"), "연결 실패 IF-ORD-01", today) + "일째");
+System.out.println("IF-STK-02 연결 실패 " + streak(Paths.get("if.log"), "연결 실패 IF-STK-02", today) + "일째");
+--- 파일 if.log
+2026-12-20 08:00:00 ERROR 연결 실패 IF-ORD-01
+2026-12-22 08:00:00 ERROR 연결 실패 IF-ORD-01
+2026-12-23 08:00:00 ERROR 연결 실패 IF-ORD-01
+2026-12-23 08:30:00 ERROR 연결 실패 IF-STK-02
+2026-12-24 08:00:00 ERROR 연결 실패 IF-ORD-01
+--- 결과
+IF-ORD-01 연결 실패 3일째
+IF-STK-02 연결 실패 0일째
+### 여러 로그 파일을 합쳐서 날짜별로 세기 (app*.log)
+> 폴더에서 이름이 맞는 파일을 모두 읽어 한 Map 에 더합니다. 서버마다 로그 파일이 따로 있을 때 씁니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** 파일 하나의 날짜별 건수를 counts 에 더한다. */
+static void addCounts(Path path, Map<String, Integer> counts) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                counts.merge(day, 1, Integer::sum);
+            }
+        }
+    }
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (DirectoryStream<Path> files = Files.newDirectoryStream(Paths.get("logs"), "app*.log")) {
+    for (Path file : files) {
+        addCounts(file, counts);
+    }
+}
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 logs/app-was1.log
+2026-12-23 08:00:00 INFO  주문 저장 orderNo=O-1001
+2026-12-24 08:00:00 INFO  주문 저장 orderNo=O-1003
+--- 파일 logs/app-was2.log
+2026-12-23 08:00:01 INFO  주문 저장 orderNo=O-1002
+2026-12-24 09:00:00 INFO  주문 저장 orderNo=O-1004
+2026-12-24 09:10:00 INFO  주문 저장 orderNo=O-1005
+--- 파일 logs/access.log
+2026-12-24 08:00:00 GET /api/parts 200
+--- 결과
+2026-12-23  2건
+2026-12-24  3건
+### 파일 이름에 있는 날짜로 세기 (줄에는 시각만 있을 때)
+> 줄 앞에 08:30:01 처럼 시각만 있는 로그는 파일 이름 app-2026-12-23.log 에서 날짜를 가져옵니다. 이름에 날짜가 없는 파일은 건너뜁니다.
+--- 코드
+static final String PREFIX = "app-";
+static final String SUFFIX = ".log";
+static final int DAY_LENGTH = 10;
+
+/** app-날짜.log 의 날짜. 이름 모양이 다르면 null. */
+static String dayOfName(String name) {
+    boolean match = name.startsWith(PREFIX) && name.endsWith(SUFFIX)
+            && name.length() == PREFIX.length() + DAY_LENGTH + SUFFIX.length();
+    return match ? name.substring(PREFIX.length(), PREFIX.length() + DAY_LENGTH) : null;
+}
+
+/** word 가 있는 줄 수. */
+static int countLines(Path path, String word) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (DirectoryStream<Path> files = Files.newDirectoryStream(Paths.get("logs"))) {
+    for (Path file : files) {
+        String day = dayOfName(file.getFileName().toString());
+        if (day != null) {
+            counts.put(day, countLines(file, "ERROR"));
+        }
+    }
+}
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 logs/app-2026-12-22.log
+08:30:01 INFO  주문 저장
+08:31:10 ERROR 저장 실패
+--- 파일 logs/app-2026-12-23.log
+09:00:00 INFO  주문 저장
+--- 파일 logs/app-2026-12-24.log
+08:00:00 ERROR 연결 실패
+08:00:30 ERROR 연결 실패
+--- 파일 logs/app.log
+08:00:00 ERROR 이름에 날짜 없음
+--- 결과
+2026-12-22  1건
+2026-12-23  0건
+2026-12-24  2건
+### 날짜 모양이 섞인 로그를 날짜별로 세기 (2026/12/24 · 20261224)
+> 구분 기호를 빼고 숫자 8개만 모아 같은 키로 만듭니다. 숫자 8개가 안 되면 날짜 없는 줄로 봅니다.
+--- 코드
+static final int DAY_DIGITS = 8;
+
+/** 줄 맨 앞의 날짜를 yyyyMMdd 로 맞춘 값. 날짜로 시작하지 않으면 null. */
+static String dayKey(String line) {
+    StringBuilder digits = new StringBuilder();
+    for (int i = 0; i < line.length() && digits.length() < DAY_DIGITS; i++) {
+        char c = line.charAt(i);
+        if (c >= '0' && c <= '9') {
+            digits.append(c);
+        } else if (c != '-' && c != '/' && c != '.') {
+            return null;
+        }
+    }
+    return digits.length() == DAY_DIGITS ? digits.toString() : null;
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("mixed.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String day = dayKey(line);
+        if (day != null) {
+            counts.merge(day, 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 mixed.log
+2026-12-23 08:00:00 INFO  주문 저장
+2026/12/23 08:10:00 INFO  주문 저장
+20261223 081500 INFO  주문 저장
+2026.12.24 09:00:00 INFO  주문 저장
+20261224091000 ERROR 저장 실패
+12건 처리 완료
+--- 결과
+20261223  3건
+20261224  2건
+### UTC 로그를 한국 날짜로 세기 (2026-12-23T15:00:00Z)
+> 끝에 Z 가 붙은 시각은 한국보다 9시간 이릅니다. 그대로 자르면 날짜가 하루 어긋나므로 Asia/Seoul 로 바꾼 뒤 셉니다.
+--- 코드
+static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
+/** 줄 첫 단어를 한국 날짜로 바꾼 값. 시각이 아니면 null. */
+static LocalDate seoulDay(String line) {
+    int space = line.indexOf(' ');
+    try {
+        return Instant.parse(space < 0 ? line : line.substring(0, space)).atZone(SEOUL).toLocalDate();
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+Map<LocalDate, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("container.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDate day = seoulDay(line);
+        if (day != null) {
+            counts.merge(day, 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<LocalDate, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + "  " + entry.getValue() + "건");
+}
+--- 파일 container.log
+2026-12-23T14:59:59Z INFO  주문 저장 orderNo=O-1001
+2026-12-23T15:00:00Z INFO  주문 저장 orderNo=O-1002
+2026-12-23T23:30:00.123Z INFO  주문 저장 orderNo=O-1003
+	at com.example.OrderService.save(OrderService.java:55)
+2026-12-24T15:10:00Z INFO  주문 저장 orderNo=O-1004
+--- 결과
+2026-12-23  1건
+2026-12-24  2건
+2026-12-25  1건
+### 날짜별 파일로 나누기 (날짜 순서인 로그)
+> 날짜가 바뀌면 앞 파일을 닫고 새 파일을 엽니다. 스택트레이스는 바로 위 로그와 같은 파일에 들어가고, 첫 날짜 앞의 줄은 버립니다. 이미 있던 파일은 새로 씁니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** source 를 outDir/app-날짜.log 로 나눈다. 로그가 날짜 순서로 쌓여 있어야 한다. */
+static void splitByDay(Path source, Path outDir) throws IOException {
+    Files.createDirectories(outDir);
+    String current = null;
+    BufferedWriter writer = null;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && !day.equals(current)) {
+                if (writer != null) {
+                    writer.close();
+                }
+                writer = Files.newBufferedWriter(outDir.resolve("app-" + day + ".log"), StandardCharsets.UTF_8);
+                current = day;
+            }
+            if (writer != null) {
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    } finally {
+        if (writer != null) {
+            writer.close();
+        }
+    }
+}
+
+// 사용
+splitByDay(Paths.get("app.log"), Paths.get("out"));
+--- 결과
+── 만든 파일: out/app-2026-12-21.log
+2026-12-21 05:58:10 INFO  야간 배치 종료 qty=120
+2026-12-21 08:30:02 INFO  주문 저장 user=u101 qty=50
+2026-12-21 08:41:15 ERROR 저장 실패 user=u102 ORA-00001
+java.sql.SQLException: ORA-00001
+    at com.example.PartDao.insert(PartDao.java:42)
+2026-12-21 14:05:33 WARN  재고 부족 user=u101 partNo=FLT-20
+── 만든 파일: out/app-2026-12-22.log
+2026-12-22 08:12:40 INFO  주문 저장 user=u101 qty=30
+2026-12-22 08:55:01 ERROR 저장 실패 user=u103 ORA-00001
+2026-12-22 09:03:27 ERROR 수신 타임아웃 user=u101 ifId=IF-ORD-01
+2026-12-22 22:10:05 INFO  야간 배치 시작
+── 만든 파일: out/app-2026-12-24.log
+2026-12-24 02:20:00 INFO  야간 배치 종료 qty=340
+2026-12-24 08:01:11 INFO  주문 저장 user=u104 qty=75
+2026-12-24 08:02:59 ERROR 저장 실패 user=u104 ORA-12899
+### 날짜가 뒤섞인 로그를 날짜별 파일로 나누기
+> 날짜마다 파일을 하나씩 열어 두고 맞는 파일에 이어 씁니다. 마지막에 모두 닫습니다. 날짜가 수백 개면 열린 파일이 많아지므로 먼저 정렬하는 편이 낫습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** source 를 날짜별 파일로 나눈다. 날짜 순서가 아니어도 된다. */
+static void splitMixed(Path source, Path outDir) throws IOException {
+    Files.createDirectories(outDir);
+    Map<String, BufferedWriter> writers = new HashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+        BufferedWriter writer = null;
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                writer = writers.get(day);
+                if (writer == null) {
+                    writer = Files.newBufferedWriter(outDir.resolve(day + ".log"), StandardCharsets.UTF_8);
+                    writers.put(day, writer);
+                }
+            }
+            if (writer != null) {
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    } finally {
+        for (BufferedWriter writer : writers.values()) {
+            writer.close();
+        }
+    }
+}
+
+// 사용
+splitMixed(Paths.get("merged.log"), Paths.get("out"));
+--- 파일 merged.log
+2026-12-23 08:00:00 INFO  [was1] 주문 저장 orderNo=O-1001
+2026-12-24 08:00:00 INFO  [was1] 주문 저장 orderNo=O-1003
+2026-12-23 08:30:00 ERROR [was2] 저장 실패 orderNo=O-1002
+java.sql.SQLException: ORA-00001
+2026-12-24 09:00:00 INFO  [was2] 주문 저장 orderNo=O-1004
+--- 결과
+── 만든 파일: out/2026-12-23.log
+2026-12-23 08:00:00 INFO  [was1] 주문 저장 orderNo=O-1001
+2026-12-23 08:30:00 ERROR [was2] 저장 실패 orderNo=O-1002
+java.sql.SQLException: ORA-00001
+── 만든 파일: out/2026-12-24.log
+2026-12-24 08:00:00 INFO  [was1] 주문 저장 orderNo=O-1003
+2026-12-24 09:00:00 INFO  [was2] 주문 저장 orderNo=O-1004
+### 시간별 파일로 나누기 (app-20261224-08.log)
+> 하루 로그도 너무 커서 열리지 않을 때 한 시간씩 나눕니다. 윈도우 파일 이름에는 콜론을 쓸 수 없어서 숫자와 - 만 씁니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각(yyyy-MM-dd HH:mm:ss). 날짜로 시작하지 않는 줄이면 null. */
+static String stampOf(String line) {
+    boolean dated = line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(10) == ' ' && line.charAt(13) == ':';
+    return dated ? line.substring(0, TIME_LENGTH) : null;
+}
+
+static final int HOUR_END = 13;
+
+/** source 를 outDir/app-yyyyMMdd-HH.log 로 나눈다. 로그가 시각 순서로 쌓여 있어야 한다. */
+static void splitByHour(Path source, Path outDir) throws IOException {
+    Files.createDirectories(outDir);
+    String current = null;
+    BufferedWriter writer = null;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String stamp = stampOf(line);
+            if (stamp != null && !stamp.substring(0, HOUR_END).equals(current)) {
+                if (writer != null) {
+                    writer.close();
+                }
+                current = stamp.substring(0, HOUR_END);
+                String name = "app-" + current.replace("-", "").replace(' ', '-') + ".log";
+                writer = Files.newBufferedWriter(outDir.resolve(name), StandardCharsets.UTF_8);
+            }
+            if (writer != null) {
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    } finally {
+        if (writer != null) {
+            writer.close();
+        }
+    }
+}
+
+// 사용
+splitByHour(Paths.get("day.log"), Paths.get("out"));
+--- 파일 day.log
+2026-12-24 08:00:00 INFO  주문 저장 orderNo=O-1001
+2026-12-24 08:59:59 ERROR 저장 실패 orderNo=O-1002
+    at com.example.OrderDao.insert(OrderDao.java:31)
+2026-12-24 09:00:00 INFO  주문 저장 orderNo=O-1003
+2026-12-24 11:20:00 INFO  주문 저장 orderNo=O-1004
+--- 결과
+── 만든 파일: out/app-20261224-08.log
+2026-12-24 08:00:00 INFO  주문 저장 orderNo=O-1001
+2026-12-24 08:59:59 ERROR 저장 실패 orderNo=O-1002
+    at com.example.OrderDao.insert(OrderDao.java:31)
+── 만든 파일: out/app-20261224-09.log
+2026-12-24 09:00:00 INFO  주문 저장 orderNo=O-1003
+── 만든 파일: out/app-20261224-11.log
+2026-12-24 11:20:00 INFO  주문 저장 orderNo=O-1004
+### 월별 파일로 나누면서 이어 쓰기 (APPEND)
+> 달마다 파일 하나에 모읍니다. 파일이 이미 있으면 뒤에 붙이므로 같은 로그를 두 번 넣지 않게 주의합니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final int MONTH_END = 7;
+
+/** source 를 outDir/yyyy-MM.log 뒤에 이어 붙인다. */
+static void appendByMonth(Path source, Path outDir) throws IOException {
+    Files.createDirectories(outDir);
+    String current = null;
+    BufferedWriter writer = null;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && !day.substring(0, MONTH_END).equals(current)) {
+                if (writer != null) {
+                    writer.close();
+                }
+                current = day.substring(0, MONTH_END);
+                writer = Files.newBufferedWriter(outDir.resolve(current + ".log"), StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            }
+            if (writer != null) {
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    } finally {
+        if (writer != null) {
+            writer.close();
+        }
+    }
+}
+
+// 사용
+appendByMonth(Paths.get("close.log"), Paths.get("month"));
+--- 파일 month/2026-11.log
+2026-11-29 18:00:00 INFO  월 마감 준비
+--- 파일 close.log
+2026-11-30 18:00:00 INFO  월 마감 시작
+2026-11-30 18:20:11 ERROR 월 마감 실패 closeYm=202611
+2026-12-01 07:30:00 INFO  월 마감 완료
+--- 결과
+── 바뀐 파일: month/2026-11.log
+2026-11-29 18:00:00 INFO  월 마감 준비
+2026-11-30 18:00:00 INFO  월 마감 시작
+2026-11-30 18:20:11 ERROR 월 마감 실패 closeYm=202611
+── 만든 파일: month/2026-12.log
+2026-12-01 07:30:00 INFO  월 마감 완료
+### 월 폴더 아래 날짜별 파일로 나누기 (2026-12/24.log)
+> 파일이 많아지면 한 폴더에서 찾기 어려우므로 달마다 폴더를 만듭니다. 폴더가 없으면 만들고 나서 씁니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** yyyy-MM-dd 를 root/yyyy-MM/dd.log 로 바꾼다. */
+static Path fileOf(Path root, String day) {
+    return root.resolve(day.substring(0, 7)).resolve(day.substring(8) + ".log");
+}
+
+// 사용
+Path root = Paths.get("archive");
+Map<String, List<String>> byDay = new TreeMap<>();
+List<String> current = null;
+// 하루치를 메모리에 모으므로 큰 파일이면 날짜가 바뀔 때마다 써야 한다
+for (String line : Files.readAllLines(Paths.get("close.log"), StandardCharsets.UTF_8)) {
+    String day = dayOf(line);
+    if (day != null) {
+        current = byDay.computeIfAbsent(day, key -> new ArrayList<>());
+    }
+    if (current != null) {
+        current.add(line);
+    }
+}
+for (Map.Entry<String, List<String>> entry : byDay.entrySet()) {
+    Path file = fileOf(root, entry.getKey());
+    Files.createDirectories(file.getParent());
+    Files.write(file, entry.getValue(), StandardCharsets.UTF_8);
+}
+--- 파일 close.log
+2026-11-30 18:00:00 INFO  월 마감 시작
+2026-12-01 07:30:00 INFO  월 마감 완료
+2026-12-24 08:00:00 ERROR 가마감 실패 closeYm=202612
+java.lang.IllegalStateException: 전표 미확정
+--- 결과
+── 만든 파일: archive/2026-11/30.log
+2026-11-30 18:00:00 INFO  월 마감 시작
+── 만든 파일: archive/2026-12/01.log
+2026-12-01 07:30:00 INFO  월 마감 완료
+── 만든 파일: archive/2026-12/24.log
+2026-12-24 08:00:00 ERROR 가마감 실패 closeYm=202612
+java.lang.IllegalStateException: 전표 미확정
+### 에러와 스택트레이스만 날짜별 파일로 나누기
+> ERROR 로 시작한 로그와 그 아래 스택트레이스만 error-날짜.log 에 씁니다. 에러가 없는 날은 파일을 만들지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final String LEVEL = " ERROR ";
+
+/** 날짜별 에러 로그(스택트레이스 포함). */
+static Map<String, List<String>> errorsByDay(Path path) throws IOException {
+    Map<String, List<String>> result = new TreeMap<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                current = line.contains(LEVEL) ? result.computeIfAbsent(day, key -> new ArrayList<>()) : null;
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path outDir = Files.createDirectories(Paths.get("error"));
+for (Map.Entry<String, List<String>> entry : errorsByDay(Paths.get("app.log")).entrySet()) {
+    Files.write(outDir.resolve("error-" + entry.getKey() + ".log"), entry.getValue(), StandardCharsets.UTF_8);
+}
+--- 결과
+── 만든 파일: error/error-2026-12-21.log
+2026-12-21 08:41:15 ERROR 저장 실패 user=u102 ORA-00001
+java.sql.SQLException: ORA-00001
+    at com.example.PartDao.insert(PartDao.java:42)
+── 만든 파일: error/error-2026-12-22.log
+2026-12-22 08:55:01 ERROR 저장 실패 user=u103 ORA-00001
+2026-12-22 09:03:27 ERROR 수신 타임아웃 user=u101 ifId=IF-ORD-01
+── 만든 파일: error/error-2026-12-24.log
+2026-12-24 08:02:59 ERROR 저장 실패 user=u104 ORA-12899
+### 날짜별 파일로 나누면서 바로 압축하기 (.log.gz)
+> 나눈 파일을 gz 로 써서 디스크를 아낍니다. writer 를 닫아야 압축이 끝나므로 try 안에서 닫습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static BufferedWriter gzipWriter(Path path) throws IOException {
+    return new BufferedWriter(new OutputStreamWriter(
+            new GZIPOutputStream(Files.newOutputStream(path)), StandardCharsets.UTF_8));
+}
+
+/** source 를 날짜별 .log.gz 로 나눈다. 로그가 날짜 순서로 쌓여 있어야 한다. */
+static void splitAndGzip(Path source, Path outDir) throws IOException {
+    Files.createDirectories(outDir);
+    String current = null;
+    BufferedWriter writer = null;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null && !day.equals(current)) {
+                if (writer != null) {
+                    writer.close();
+                }
+                writer = gzipWriter(outDir.resolve(day + ".log.gz"));
+                current = day;
+            }
+            if (writer != null) {
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    } finally {
+        if (writer != null) {
+            writer.close();
+        }
+    }
+}
+
+// 사용
+splitAndGzip(Paths.get("app.log"), Paths.get("gz"));
+--- 결과
+── 만든 파일: gz/2026-12-21.log.gz
+2026-12-21 05:58:10 INFO  야간 배치 종료 qty=120
+2026-12-21 08:30:02 INFO  주문 저장 user=u101 qty=50
+2026-12-21 08:41:15 ERROR 저장 실패 user=u102 ORA-00001
+java.sql.SQLException: ORA-00001
+    at com.example.PartDao.insert(PartDao.java:42)
+2026-12-21 14:05:33 WARN  재고 부족 user=u101 partNo=FLT-20
+── 만든 파일: gz/2026-12-22.log.gz
+2026-12-22 08:12:40 INFO  주문 저장 user=u101 qty=30
+2026-12-22 08:55:01 ERROR 저장 실패 user=u103 ORA-00001
+2026-12-22 09:03:27 ERROR 수신 타임아웃 user=u101 ifId=IF-ORD-01
+2026-12-22 22:10:05 INFO  야간 배치 시작
+── 만든 파일: gz/2026-12-24.log.gz
+2026-12-24 02:20:00 INFO  야간 배치 종료 qty=340
+2026-12-24 08:01:11 INFO  주문 저장 user=u104 qty=75
+2026-12-24 08:02:59 ERROR 저장 실패 user=u104 ORA-12899
+### 보관 기간이 지난 로그와 남길 로그로 나누기
+> 기준일에서 n일 전보다 오래된 줄은 old.log 로, 나머지는 keep.log 로 보냅니다. 원본은 지우지 않습니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+/** firstDay 이후 줄은 keep, 그 전 줄은 old 에 쓴다. */
+static void splitByAge(Path source, String firstDay, Path keep, Path old) throws IOException {
+    boolean recent = false;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8);
+         BufferedWriter keepWriter = Files.newBufferedWriter(keep, StandardCharsets.UTF_8);
+         BufferedWriter oldWriter = Files.newBufferedWriter(old, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day != null) {
+                recent = day.compareTo(firstDay) >= 0;
+            }
+            BufferedWriter writer = recent ? keepWriter : oldWriter;
+            writer.write(line);
+            writer.newLine();
+        }
+    }
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+int keepDays = 2;
+splitByAge(Paths.get("app.log"), today.minusDays(keepDays).toString(), Paths.get("keep.log"), Paths.get("old.log"));
+--- 결과
+── 만든 파일: keep.log
+2026-12-22 08:12:40 INFO  주문 저장 user=u101 qty=30
+2026-12-22 08:55:01 ERROR 저장 실패 user=u103 ORA-00001
+2026-12-22 09:03:27 ERROR 수신 타임아웃 user=u101 ifId=IF-ORD-01
+2026-12-22 22:10:05 INFO  야간 배치 시작
+2026-12-24 02:20:00 INFO  야간 배치 종료 qty=340
+2026-12-24 08:01:11 INFO  주문 저장 user=u104 qty=75
+2026-12-24 08:02:59 ERROR 저장 실패 user=u104 ORA-12899
+── 만든 파일: old.log
+2026-12-21 05:58:10 INFO  야간 배치 종료 qty=120
+2026-12-21 08:30:02 INFO  주문 저장 user=u101 qty=50
+2026-12-21 08:41:15 ERROR 저장 실패 user=u102 ORA-00001
+java.sql.SQLException: ORA-00001
+    at com.example.PartDao.insert(PartDao.java:42)
+2026-12-21 14:05:33 WARN  재고 부족 user=u101 partNo=FLT-20
+### 날짜별 건수를 탭 구분 파일로 저장하기 (엑셀에 붙여 넣기)
+> 칼럼 사이를 탭으로 나누면 엑셀에 붙여 넣을 때 셀이 나뉩니다. 마지막 줄에 합계를 붙입니다.
+--- 코드
+static final int DAY_LENGTH = 10;
+
+/** 줄 맨 앞의 날짜(yyyy-MM-dd). 날짜로 시작하지 않는 줄이면 null. */
+static String dayOf(String line) {
+    boolean dated = line.length() >= DAY_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(7) == '-';
+    return dated ? line.substring(0, DAY_LENGTH) : null;
+}
+
+static final String[] LEVELS = {" INFO ", " WARN ", " ERROR "};
+
+/** 날짜별 레벨 건수. 배열 순서는 LEVELS 와 같다. */
+static Map<String, int[]> countLevels(Path path) throws IOException {
+    Map<String, int[]> table = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String day = dayOf(line);
+            if (day == null) {
+                continue;
+            }
+            int[] counts = table.computeIfAbsent(day, key -> new int[LEVELS.length]);
+            for (int i = 0; i < LEVELS.length; i++) {
+                if (line.contains(LEVELS[i])) {
+                    counts[i]++;
+                    break;
+                }
+            }
+        }
+    }
+    return table;
+}
+
+// 사용
+List<String> rows = new ArrayList<>();
+rows.add("날짜\tINFO\tWARN\tERROR");
+int[] total = new int[LEVELS.length];
+for (Map.Entry<String, int[]> entry : countLevels(Paths.get("app.log")).entrySet()) {
+    StringBuilder row = new StringBuilder(entry.getKey());
+    for (int i = 0; i < total.length; i++) {
+        row.append('\t').append(entry.getValue()[i]);
+        total[i] += entry.getValue()[i];
+    }
+    rows.add(row.toString());
+}
+rows.add("합계\t" + total[0] + "\t" + total[1] + "\t" + total[2]);
+Files.write(Paths.get("count.txt"), rows, StandardCharsets.UTF_8);
+--- 결과
+── 만든 파일: count.txt
+날짜	INFO	WARN	ERROR
+2026-12-21	2	1	1
+2026-12-22	2	0	2
+2026-12-24	2	0	1
+합계	6	1	4
+### 어제 하루만 요약해서 메일 본문 만들기
+> 전체 건수, 에러 건수, 에러 코드별 건수를 한 문자열로 만듭니다. 로그가 없던 날도 「로그 없음」 으로 나와서 매일 같은 모양입니다.
+--- 코드
+static final String CODE_PREFIX = "ORA-";
+static final int CODE_LENGTH = 9;
+
+/** day 하루의 요약 글. */
+static String summary(Path path, LocalDate day) throws IOException {
+    int total = 0;
+    int errors = 0;
+    Map<String, Integer> codes = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.startsWith(day.toString())) {
+                continue;
+            }
+            total++;
+            if (!line.contains(" ERROR ")) {
+                continue;
+            }
+            errors++;
+            int code = line.indexOf(CODE_PREFIX);
+            String key = code < 0 ? "코드 없음" : line.substring(code, Math.min(line.length(), code + CODE_LENGTH));
+            codes.merge(key, 1, Integer::sum);
+        }
+    }
+    if (total == 0) {
+        return "[" + day + "] 로그 없음";
+    }
+    StringBuilder text = new StringBuilder("[" + day + "] 전체 " + total + "건, 에러 " + errors + "건");
+    for (Map.Entry<String, Integer> entry : codes.entrySet()) {
+        text.append("\n  - ").append(entry.getKey()).append(": ").append(entry.getValue()).append("건");
+    }
+    return text.toString();
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 23); // 실제로는 LocalDate.now()
+System.out.println(summary(Paths.get("app.log"), today.minusDays(1)));
+System.out.println(summary(Paths.get("app.log"), today));
+--- 결과
+[2026-12-22] 전체 4건, 에러 2건
+  - ORA-00001: 1건
+  - 코드 없음: 1건
+[2026-12-23] 로그 없음

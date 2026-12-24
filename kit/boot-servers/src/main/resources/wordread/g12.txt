@@ -1,0 +1,1798 @@
+## 요청 번호 · 사용자별
+--- 파일 app.log
+2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders userId=kim01
+2026-12-24 09:00:01.135 INFO  [exec-2] [traceId=b27c] PartController - 요청 GET /api/parts/FLT-20 userId=lee02
+2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+2026-12-24 09:00:01.210 INFO  [exec-2] [traceId=b27c] PartController - 응답 200 75ms
+2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고 부족 partNo=FLT-20
+    at com.example.StockService.minus(StockService.java:58)
+2026-12-24 09:00:02.010 INFO  [exec-1] [traceId=a1f3] OrderController - 응답 500 890ms
+2026-12-24 09:00:03.400 INFO  [exec-3] [traceId=c90d] OrderController - 요청 GET /api/orders/SO-1001 userId=kim01
+2026-12-24 09:00:03.420 WARN  [pool-1] [traceId=] HealthCheck - 커넥션 풀 사용률 85%
+2026-12-24 09:00:05.900 INFO  [exec-2] [traceId=d4e8] StockController - 요청 GET /api/stock?whCd=A01 userId=park03
+2026-12-24 09:00:06.020 INFO  [exec-2] [traceId=d4e8] StockController - 응답 200 120ms
+### 요청 번호 하나의 줄만 보기 (contains)
+> 에러 화면이나 응답 헤더에서 받은 번호로 그 요청의 로그만 봅니다. 닫는 대괄호까지 붙여 찾으면 a1f3 을 찾을 때 a1f30 이 섞이지 않습니다.
+--- 코드
+static List<String> linesOf(Path path, String id) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains("traceId=" + id + "]")) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : linesOf(Paths.get("app.log"), "a1f3")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders userId=kim01
+2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+2026-12-24 09:00:02.010 INFO  [exec-1] [traceId=a1f3] OrderController - 응답 500 890ms
+### 요청 번호 하나의 줄을 스택트레이스까지 보기
+> 스택트레이스 줄에는 번호가 없습니다. 날짜로 시작하지 않는 줄은 바로 위 로그에 딸린 줄로 봅니다.
+--- 코드
+static final String DATE_START = "20";
+
+static List<String> linesOf(Path path, String id) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean mine = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(DATE_START)) {
+                mine = line.contains("traceId=" + id + "]");
+            }
+            if (mine) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : linesOf(Paths.get("app.log"), "a1f3")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders userId=kim01
+2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고 부족 partNo=FLT-20
+    at com.example.StockService.minus(StockService.java:58)
+2026-12-24 09:00:02.010 INFO  [exec-1] [traceId=a1f3] OrderController - 응답 500 890ms
+### 로그에 나온 요청 번호 목록 (처음 나온 순서, 중복 없이)
+> LinkedHashSet 에 넣으면 겹치는 번호가 빠지고 나온 순서가 유지됩니다. 번호가 빈 줄 [traceId=] 은 건너뜁니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+// 사용
+Set<String> ids = new LinkedHashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String id = idOf(line);
+        if (id != null) {
+            ids.add(id);
+        }
+    }
+}
+System.out.println(ids.size() + "건 " + ids);
+--- 결과
+4건 [a1f3, b27c, c90d, d4e8]
+### 번호 앞 몇 글자만 알 때 요청 찾기
+> 화면 캡처에서 번호가 잘렸을 때 앞부분으로 찾습니다. 여러 요청이 걸릴 수 있으므로 번호별 첫 줄만 보여 줍니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+/** 번호가 prefix 로 시작하는 요청의 첫 줄. */
+static Map<String, String> findByPrefix(Path path, String prefix) throws IOException {
+    Map<String, String> first = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = idOf(line);
+            if (id != null && id.startsWith(prefix)) {
+                first.putIfAbsent(id, line);
+            }
+        }
+    }
+    return first;
+}
+
+// 사용
+for (Map.Entry<String, String> e : findByPrefix(Paths.get("app.log"), "b2").entrySet()) {
+    System.out.println(e.getKey() + " | " + e.getValue());
+}
+--- 결과
+b27c | 2026-12-24 09:00:01.135 INFO  [exec-2] [traceId=b27c] PartController - 요청 GET /api/parts/FLT-20 userId=lee02
+### 섞인 로그를 요청 번호별로 풀어서 보기 (Map<번호, 줄 목록>)
+> 여러 요청이 동시에 처리되면 로그가 섞입니다. 번호별 목록에 모은 뒤 한 요청씩 이어서 출력합니다. 날짜가 없는 스택트레이스 줄은 위 로그의 번호를 따라갑니다. 모두 메모리에 올리므로 큰 파일은 시간 범위로 먼저 줄입니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+static Map<String, List<String>> groupById(Path path) throws IOException {
+    Map<String, List<String>> groups = new LinkedHashMap<>();
+    String id = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20")) {
+                id = idOf(line);
+            }
+            if (id != null) {
+                groups.computeIfAbsent(id, key -> new ArrayList<>()).add(line);
+            }
+        }
+    }
+    return groups;
+}
+
+// 사용
+for (Map.Entry<String, List<String>> e : groupById(Paths.get("app.log")).entrySet()) {
+    System.out.println("[" + e.getKey() + "]");
+    for (String line : e.getValue()) {
+        System.out.println("  " + line);
+    }
+}
+--- 결과
+[a1f3]
+  2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders userId=kim01
+  2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+  2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+  java.lang.IllegalStateException: 재고 부족 partNo=FLT-20
+      at com.example.StockService.minus(StockService.java:58)
+  2026-12-24 09:00:02.010 INFO  [exec-1] [traceId=a1f3] OrderController - 응답 500 890ms
+[b27c]
+  2026-12-24 09:00:01.135 INFO  [exec-2] [traceId=b27c] PartController - 요청 GET /api/parts/FLT-20 userId=lee02
+  2026-12-24 09:00:01.210 INFO  [exec-2] [traceId=b27c] PartController - 응답 200 75ms
+[c90d]
+  2026-12-24 09:00:03.400 INFO  [exec-3] [traceId=c90d] OrderController - 요청 GET /api/orders/SO-1001 userId=kim01
+[d4e8]
+  2026-12-24 09:00:05.900 INFO  [exec-2] [traceId=d4e8] StockController - 요청 GET /api/stock?whCd=A01 userId=park03
+  2026-12-24 09:00:06.020 INFO  [exec-2] [traceId=d4e8] StockController - 응답 200 120ms
+### 요청 번호별 줄 수 세어 많은 순으로 보기 (merge)
+> 로그를 유난히 많이 남기는 요청(반복문 안 로그, 재시도)을 찾을 때 씁니다. 줄 수가 같으면 먼저 나온 번호가 앞에 옵니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+static Map<String, Integer> countById(Path path) throws IOException {
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = idOf(line);
+            if (id != null) {
+                counts.merge(id, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+List<Map.Entry<String, Integer>> list = new ArrayList<>(countById(Paths.get("app.log")).entrySet());
+list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+for (Map.Entry<String, Integer> e : list) {
+    System.out.println(e.getKey() + " " + e.getValue() + "줄");
+}
+--- 결과
+a1f3 4줄
+b27c 2줄
+d4e8 2줄
+c90d 1줄
+### 요청 번호별 처음 ~ 마지막 시각과 걸린 시간
+> 응답 시간을 따로 남기지 않는 로그에서 요청 하나가 얼마나 걸렸는지 봅니다. 줄이 하나뿐인 요청은 0ms 로 나옵니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+Map<String, LocalDateTime> first = new LinkedHashMap<>();
+Map<String, LocalDateTime> last = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String id = idOf(line);
+        LocalDateTime time = timeOf(line);
+        if (id != null && time != null) {
+            first.putIfAbsent(id, time);
+            last.put(id, time);
+        }
+    }
+}
+for (Map.Entry<String, LocalDateTime> e : first.entrySet()) {
+    LocalDateTime end = last.get(e.getKey());
+    System.out.println(e.getKey() + " " + e.getValue().toLocalTime() + " ~ " + end.toLocalTime()
+            + " " + Duration.between(e.getValue(), end).toMillis() + "ms");
+}
+--- 결과
+a1f3 09:00:01.120 ~ 09:00:02.010 890ms
+b27c 09:00:01.135 ~ 09:00:01.210 75ms
+c90d 09:00:03.400 ~ 09:00:03.400 0ms
+d4e8 09:00:05.900 ~ 09:00:06.020 120ms
+### 응답이 없는 요청 찾기 (요청은 있는데 응답이 없음)
+> 요청 줄이 나오면 담고 응답 줄이 나오면 뺍니다. 끝까지 남은 것이 멈췄거나 아직 처리 중인 요청입니다. 로그 파일이 바뀌는 시각에 걸친 요청은 다음 파일도 확인합니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+static List<String> withoutResponse(Path path, String request, String response) throws IOException {
+    Map<String, String> waiting = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = idOf(line);
+            if (id == null) {
+                continue;
+            }
+            if (line.contains(request)) {
+                waiting.put(id, line);
+            } else if (line.contains(response)) {
+                waiting.remove(id);
+            }
+        }
+    }
+    return new ArrayList<>(waiting.values());
+}
+
+// 사용
+for (String line : withoutResponse(Paths.get("app.log"), " - 요청 ", " - 응답 ")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:03.400 INFO  [exec-3] [traceId=c90d] OrderController - 요청 GET /api/orders/SO-1001 userId=kim01
+### 에러가 난 요청만 처음 줄부터 전부 보기
+> ERROR 줄만 보면 어떤 요청이었는지 알 수 없습니다. 파일을 두 번 읽어 먼저 에러 난 번호를 모으고, 다시 읽으며 그 번호의 줄을 모두 출력합니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+static Set<String> errorIds(Path path) throws IOException {
+    Set<String> ids = new LinkedHashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = idOf(line);
+            if (id != null && line.contains(" ERROR ")) {
+                ids.add(id);
+            }
+        }
+    }
+    return ids;
+}
+
+/** ids 에 든 번호의 줄. 번호도 날짜도 없는 스택트레이스 줄은 위 로그를 따라간다. */
+static List<String> linesOf(Path path, Set<String> ids) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean mine = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20")) {
+                mine = ids.contains(idOf(line));
+            }
+            if (mine) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+for (String line : linesOf(path, errorIds(path))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders userId=kim01
+2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고 부족 partNo=FLT-20
+    at com.example.StockService.minus(StockService.java:58)
+2026-12-24 09:00:02.010 INFO  [exec-1] [traceId=a1f3] OrderController - 응답 500 890ms
+### 번호 없는 줄을 같은 스레드의 앞 번호로 붙이기
+> 라이브러리 로그처럼 번호를 안 남기는 줄은 같은 스레드에서 마지막으로 나온 번호를 붙입니다. 스레드는 다시 쓰이므로 응답 줄이 나오면 번호를 지웁니다.
+--- 코드
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+static List<String> withId(Path path) throws IOException {
+    Map<String, String> idOfThread = new HashMap<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String thread = between(line, "[", "]");
+            String id = valueOf(line, "traceId=");
+            if (id != null) {
+                idOfThread.put(thread, id);
+            }
+            result.add(idOfThread.getOrDefault(thread, "-") + " | " + line);
+            if (line.contains("응답 ")) {
+                idOfThread.remove(thread);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : withId(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 파일 app.log
+09:00:01.120 INFO  [exec-1] 요청 traceId=a1f3 POST /api/orders
+09:00:01.130 INFO  [exec-2] 요청 traceId=b27c GET /api/parts
+09:00:01.150 DEBUG [exec-1] HikariPool-1 - Added connection
+09:00:01.160 DEBUG [exec-2] Fetched SqlSession
+09:00:01.300 INFO  [exec-1] 응답 200
+09:00:04.000 DEBUG [exec-1] HikariPool-1 - Cleanup
+--- 결과
+a1f3 | 09:00:01.120 INFO  [exec-1] 요청 traceId=a1f3 POST /api/orders
+b27c | 09:00:01.130 INFO  [exec-2] 요청 traceId=b27c GET /api/parts
+a1f3 | 09:00:01.150 DEBUG [exec-1] HikariPool-1 - Added connection
+b27c | 09:00:01.160 DEBUG [exec-2] Fetched SqlSession
+a1f3 | 09:00:01.300 INFO  [exec-1] 응답 200
+- | 09:00:04.000 DEBUG [exec-1] HikariPool-1 - Cleanup
+### 요청 번호별로 파일 나누기
+> 에러 분석을 여럿이 나눠 하거나 요청 하나를 메일로 보낼 때 씁니다. 줄이 나올 때마다 그 번호의 파일 끝에 붙이므로 큰 로그도 메모리를 쓰지 않습니다. 다시 돌리면 이어 붙으므로 결과 폴더를 먼저 비웁니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+static int splitById(Path path, Path folder) throws IOException {
+    Files.createDirectories(folder);
+    Set<String> ids = new HashSet<>();
+    String id = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20")) {
+                id = idOf(line);
+            }
+            if (id != null) {
+                ids.add(id);
+                Files.write(folder.resolve(id + ".log"), Collections.singletonList(line), StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            }
+        }
+    }
+    return ids.size();
+}
+
+// 사용
+System.out.println("파일 " + splitById(Paths.get("app.log"), Paths.get("trace")) + "개");
+--- 결과
+파일 4개
+── 만든 파일: trace/a1f3.log
+2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders userId=kim01
+2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고 부족 partNo=FLT-20
+    at com.example.StockService.minus(StockService.java:58)
+2026-12-24 09:00:02.010 INFO  [exec-1] [traceId=a1f3] OrderController - 응답 500 890ms
+── 만든 파일: trace/b27c.log
+2026-12-24 09:00:01.135 INFO  [exec-2] [traceId=b27c] PartController - 요청 GET /api/parts/FLT-20 userId=lee02
+2026-12-24 09:00:01.210 INFO  [exec-2] [traceId=b27c] PartController - 응답 200 75ms
+── 만든 파일: trace/c90d.log
+2026-12-24 09:00:03.400 INFO  [exec-3] [traceId=c90d] OrderController - 요청 GET /api/orders/SO-1001 userId=kim01
+── 만든 파일: trace/d4e8.log
+2026-12-24 09:00:05.900 INFO  [exec-2] [traceId=d4e8] StockController - 요청 GET /api/stock?whCd=A01 userId=park03
+2026-12-24 09:00:06.020 INFO  [exec-2] [traceId=d4e8] StockController - 응답 200 120ms
+### 번호 목록 파일로 여러 요청 한 번에 찾기
+> 문의받은 번호를 ids.txt 에 한 줄씩 적어 두고 찾습니다. 번호 목록은 HashSet 에 넣어 번호가 많아도 로그를 한 번만 읽습니다. 목록의 빈 줄과 공백은 무시합니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+static Set<String> readIds(Path path) throws IOException {
+    Set<String> ids = new LinkedHashSet<>();
+    for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
+        if (!line.trim().isEmpty()) {
+            ids.add(line.trim());
+        }
+    }
+    return ids;
+}
+
+// 사용
+Set<String> ids = readIds(Paths.get("ids.txt"));
+Set<String> missing = new LinkedHashSet<>(ids);
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String id = idOf(line);
+        if (ids.contains(id)) {
+            System.out.println(line);
+            missing.remove(id);
+        }
+    }
+}
+System.out.println("로그에 없는 번호: " + missing);
+--- 파일 ids.txt
+b27c
+
+ zz99 
+d4e8
+--- 파일 app.log
+2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders
+2026-12-24 09:00:01.135 INFO  [exec-2] [traceId=b27c] PartController - 요청 GET /api/parts/FLT-20
+2026-12-24 09:00:01.210 INFO  [exec-2] [traceId=b27c] PartController - 응답 200 75ms
+2026-12-24 09:00:03.420 WARN  [pool-1] [traceId=] HealthCheck - 커넥션 풀 사용률 85%
+2026-12-24 09:00:06.020 INFO  [exec-2] [traceId=d4e8] StockController - 응답 200 120ms
+--- 결과
+2026-12-24 09:00:01.135 INFO  [exec-2] [traceId=b27c] PartController - 요청 GET /api/parts/FLT-20
+2026-12-24 09:00:01.210 INFO  [exec-2] [traceId=b27c] PartController - 응답 200 75ms
+2026-12-24 09:00:06.020 INFO  [exec-2] [traceId=d4e8] StockController - 응답 200 120ms
+로그에 없는 번호: [zz99]
+### 파일마다 번호 이름이 다를 때 한 메서드로 꺼내기 (traceId= · X-Request-Id: · "requestId":")
+> 게이트웨이 · API · 배치가 번호를 서로 다른 모양으로 남길 때 씁니다. 시작 단어를 차례로 찾고, 번호에 쓰는 글자(영문 · 숫자 · - · _)가 끝나는 곳까지 읽습니다.
+--- 코드
+static final String[] ID_WORDS = {"traceId=", "X-Request-Id: ", "\"requestId\":\""};
+
+/** 줄의 요청 번호. 아는 모양이 없으면 null. */
+static String idOf(String line) {
+    for (String word : ID_WORDS) {
+        int from = line.indexOf(word);
+        if (from < 0) {
+            continue;
+        }
+        from += word.length();
+        int to = from;
+        while (to < line.length() && (Character.isLetterOrDigit(line.charAt(to)) || "-_".indexOf(line.charAt(to)) >= 0)) {
+            to++;
+        }
+        if (to > from) {
+            return line.substring(from, to);
+        }
+    }
+    return null;
+}
+
+// 사용
+for (String name : new String[]{"gateway.log", "api.log", "batch.log"}) {
+    try (BufferedReader reader = Files.newBufferedReader(Paths.get(name), StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            System.out.println(name + " " + idOf(line));
+        }
+    }
+}
+--- 파일 gateway.log
+09:00:01 POST /api/orders X-Request-Id: req-1001
+09:00:02 GET /health
+--- 파일 api.log
+09:00:01 [exec-1] [traceId=req-1001] 주문 저장
+--- 파일 batch.log
+{"time":"09:00:05","requestId":"req-1001","msg":"출고 지시"}
+{"time":"09:00:06","requestId":"","msg":"대기"}
+--- 결과
+gateway.log req-1001
+gateway.log null
+api.log req-1001
+batch.log req-1001
+batch.log null
+### 요청 번호별 한 줄 요약 만들기 (API · 사용자 · 상태 · 시간)
+> 요청 줄과 응답 줄에 나뉜 정보를 DTO 하나로 모읍니다. 응답이 없으면 상태가 「응답 없음」 으로 남습니다.
+--- 코드
+static class Call {
+    String api = "";
+    String userId = "";
+    String response = "응답 없음";
+    int errors;
+}
+
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+static Map<String, Call> summarize(Path path) throws IOException {
+    Map<String, Call> calls = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = idOf(line);
+            if (id == null) {
+                continue;
+            }
+            Call call = calls.computeIfAbsent(id, key -> new Call());
+            int request = line.indexOf(" - 요청 ");
+            int user = line.indexOf(" userId=");
+            int response = line.indexOf(" - 응답 ");
+            if (request >= 0 && user > request) {
+                call.api = line.substring(request + " - 요청 ".length(), user);
+                call.userId = valueOf(line, "userId=");
+            } else if (response >= 0) {
+                call.response = line.substring(response + " - 응답 ".length());
+            } else if (line.contains(" ERROR ")) {
+                call.errors++;
+            }
+        }
+    }
+    return calls;
+}
+
+// 사용
+for (Map.Entry<String, Call> e : summarize(Paths.get("app.log")).entrySet()) {
+    Call c = e.getValue();
+    System.out.println(e.getKey() + " | " + c.api + " | " + c.userId + " | " + c.response + " | 에러 " + c.errors);
+}
+--- 결과
+a1f3 | POST /api/orders | kim01 | 500 890ms | 에러 1
+b27c | GET /api/parts/FLT-20 | lee02 | 200 75ms | 에러 0
+c90d | GET /api/orders/SO-1001 | kim01 | 응답 없음 | 에러 0
+d4e8 | GET /api/stock?whCd=A01 | park03 | 200 120ms | 에러 0
+### 요청 안에서 가장 오래 걸린 구간 찾기 (줄 사이 시간 차이)
+> 느린 요청 하나에서 어디가 느린지 볼 때 씁니다. 같은 번호의 앞줄과 시각 차이가 가장 큰 두 줄을 보여 줍니다. 줄이 하나뿐이면 구간이 없습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+String id = "a1f3";
+String before = null;
+String slowFrom = null;
+String slowTo = null;
+long max = -1;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (timeOf(line) == null || !line.contains("traceId=" + id + "]")) {
+            continue;
+        }
+        if (before != null) {
+            long ms = Duration.between(timeOf(before), timeOf(line)).toMillis();
+            if (ms > max) {
+                max = ms;
+                slowFrom = before;
+                slowTo = line;
+            }
+        }
+        before = line;
+    }
+}
+if (slowTo == null) {
+    System.out.println("구간 없음: " + id);
+} else {
+    System.out.println(max + "ms\n  " + slowFrom + "\n  " + slowTo);
+}
+--- 결과
+825ms
+  2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+  2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+### 동시에 처리 중이던 요청 수의 최댓값
+> 스레드 풀 크기를 정할 때 봅니다. 요청 줄에서 번호를 넣고 응답 줄에서 빼며 가장 많았던 때를 기억합니다. 응답이 없는 요청은 계속 처리 중으로 셉니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+// 사용
+Set<String> running = new HashSet<>();
+int max = 0;
+String maxLine = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String id = idOf(line);
+        if (id == null) {
+            continue;
+        }
+        if (line.contains(" - 요청 ")) {
+            running.add(id);
+            if (running.size() > max) {
+                max = running.size();
+                maxLine = line;
+            }
+        } else if (line.contains(" - 응답 ")) {
+            running.remove(id);
+        }
+    }
+}
+System.out.println("최대 " + max + "건: " + maxLine + "\n끝까지 남은 요청 " + running);
+--- 결과
+최대 2건: 2026-12-24 09:00:01.135 INFO  [exec-2] [traceId=b27c] PartController - 요청 GET /api/parts/FLT-20 userId=lee02
+끝까지 남은 요청 [c90d]
+### 같은 요청 번호가 두 번 들어온 것 찾기 (중복 요청)
+> 더블 클릭이나 게이트웨이 재전송으로 같은 번호가 두 번 처리된 것을 찾습니다. 첫 요청의 시각을 기억했다가 다시 나오면 두 시각을 함께 보여 줍니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, String> firstTime = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("order.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String id = valueOf(line, "requestId=");
+        if (id == null || !line.contains("주문 접수")) {
+            continue;
+        }
+        String time = line.substring(0, line.indexOf(' '));
+        String before = firstTime.putIfAbsent(id, time);
+        if (before != null) {
+            System.out.println(id + " 중복: " + before + " → " + time);
+        }
+    }
+}
+--- 파일 order.log
+09:00:01.100 주문 접수 requestId=R-101 custCd=C001
+09:00:01.180 주문 접수 requestId=R-102 custCd=C002
+09:00:01.350 주문 접수 requestId=R-101 custCd=C001
+09:00:01.900 주문 완료 requestId=R-101 orderNo=SO-1001
+09:00:04.200 주문 접수 requestId=R-103 custCd=C003
+--- 결과
+R-101 중복: 09:00:01.100 → 09:00:01.350
+### 번호별 재시도 횟수와 마지막 결과
+> 재시도 끝에 성공했는지 결국 실패했는지를 번호마다 한 줄로 봅니다. 재시도가 한 번도 없던 번호는 나오지 않습니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, Integer> retries = new LinkedHashMap<>();
+Map<String, String> results = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("send.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String key = valueOf(line, "msgId=");
+        if (key == null) {
+            continue;
+        }
+        if (line.contains("재시도")) {
+            retries.merge(key, 1, Integer::sum);
+        } else if (line.contains("성공") || line.contains("최종 실패")) {
+            results.put(key, line.contains("성공") ? "성공" : "최종 실패");
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : retries.entrySet()) {
+    System.out.println(e.getKey() + " 재시도 " + e.getValue() + "회 → " + results.getOrDefault(e.getKey(), "결과 없음"));
+}
+--- 파일 send.log
+10:00:01 WARN  전송 재시도 1/3 msgId=M-501 Read timed out
+10:00:02 INFO  전송 성공 msgId=M-502
+10:00:06 WARN  전송 재시도 2/3 msgId=M-501 Read timed out
+10:00:07 INFO  전송 성공 msgId=M-501
+10:01:00 WARN  전송 재시도 1/3 msgId=M-503 Connection refused
+10:01:05 WARN  전송 재시도 2/3 msgId=M-503 Connection refused
+10:01:10 WARN  전송 재시도 3/3 msgId=M-503 Connection refused
+10:01:10 ERROR 최종 실패 msgId=M-503
+10:02:00 WARN  전송 재시도 1/3 msgId=M-504 Read timed out
+--- 결과
+M-501 재시도 2회 → 성공
+M-503 재시도 3회 → 최종 실패
+M-504 재시도 1회 → 결과 없음
+### 사용자별 요청 건수 많은 순 (userId=)
+> 특정 계정이 호출을 몰아서 하는지 볼 때 씁니다. userId 가 없는 줄(배치 · 헬스 체크)은 세지 않습니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+static Map<String, Integer> countByUser(Path path) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String userId = valueOf(line, "userId=");
+            if (userId != null) {
+                counts.merge(userId, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+List<Map.Entry<String, Integer>> list = new ArrayList<>(countByUser(Paths.get("app.log")).entrySet());
+list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+for (Map.Entry<String, Integer> e : list) {
+    System.out.println(e.getKey() + " " + e.getValue() + "건");
+}
+--- 결과
+kim01 2건
+lee02 1건
+park03 1건
+### 사용자별 마지막 접속 시각
+> 로그는 시간 순서로 쌓이므로 같은 userId 를 계속 덮어쓰면 마지막 시각만 남습니다. 오래 안 쓴 계정을 정리할 때 씁니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, String> last = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String userId = valueOf(line, "userId=");
+        int timeEnd = line.indexOf('.');
+        if (userId != null && timeEnd > 0) {
+            last.put(userId, line.substring(0, timeEnd));
+        }
+    }
+}
+for (Map.Entry<String, String> e : last.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue());
+}
+--- 결과
+kim01 2026-12-24 09:00:03
+lee02 2026-12-24 09:00:01
+park03 2026-12-24 09:00:05
+### 사용자별로 호출한 API 목록 (중복 없이)
+> 권한을 줄이거나 화면 사용 현황을 볼 때 씁니다. 쿼리스트링은 떼고 같은 API 는 한 번만 넣습니다.
+--- 코드
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+static Map<String, Set<String>> apisByUser(Path path) throws IOException {
+    Map<String, Set<String>> apis = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String api = between(line, "요청 ", " userId=");
+            if (api == null) {
+                continue;
+            }
+            int query = api.indexOf('?');
+            apis.computeIfAbsent(valueOf(line, "userId="), key -> new TreeSet<>())
+                    .add(query < 0 ? api : api.substring(0, query));
+        }
+    }
+    return apis;
+}
+
+// 사용
+for (Map.Entry<String, Set<String>> e : apisByUser(Paths.get("app.log")).entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue());
+}
+--- 결과
+kim01 [GET /api/orders/SO-1001, POST /api/orders]
+lee02 [GET /api/parts/FLT-20]
+park03 [GET /api/stock]
+### 사용자 한 명의 하루를 순서대로 보기 (앞 동작과의 간격)
+> 「몇 시에 무엇을 했는지」 문의에 답할 때 씁니다. 앞 동작에서 몇 분 지났는지 함께 보여 줍니다. 그날 기록이 없으면 아무것도 나오지 않습니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+String day = "2026-12-24";
+String userId = "kim01";
+DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+LocalDateTime before = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("audit.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.startsWith(day) || !userId.equals(valueOf(line, "userId="))) {
+            continue;
+        }
+        LocalDateTime time = LocalDateTime.parse(line.substring(0, 19), format);
+        String gap = before == null ? "" : " (+" + Duration.between(before, time).toMinutes() + "분)";
+        System.out.println(time.toLocalTime() + " " + valueOf(line, "menu=") + " " + valueOf(line, "action=") + gap);
+        before = time;
+    }
+}
+--- 파일 audit.log
+2026-12-23 17:50:11 userId=kim01 menu=주문조회 action=조회
+2026-12-24 08:58:02 userId=kim01 menu=로그인 action=성공
+2026-12-24 09:01:40 userId=lee02 menu=재고조회 action=조회
+2026-12-24 09:03:15 userId=kim01 menu=주문등록 action=저장
+2026-12-24 09:03:59 userId=kim011 menu=주문조회 action=조회
+2026-12-24 11:20:30 userId=kim01 menu=주문조회 action=엑셀
+--- 결과
+08:58:02 로그인 성공
+09:03:15 주문등록 저장 (+5분)
+11:20:30 주문조회 엑셀 (+137분)
+### 사용자 이름은 첫 줄에만 있을 때 그 사용자의 요청 전체 보기
+> userId 가 요청 줄에만 찍히고 뒤의 서비스 로그에는 번호만 있을 때 씁니다. userId 로 번호를 기억해 두고 그 번호의 줄을 모두 출력합니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+static List<String> linesOfUser(Path path, String userId) throws IOException {
+    Set<String> ids = new HashSet<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = idOf(line);
+            if (id == null) {
+                continue;
+            }
+            if (userId.equals(valueOf(line, "userId="))) {
+                ids.add(id);
+            }
+            if (ids.contains(id)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : linesOfUser(Paths.get("app.log"), "kim01")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:01.120 INFO  [exec-1] [traceId=a1f3] OrderController - 요청 POST /api/orders userId=kim01
+2026-12-24 09:00:01.180 INFO  [exec-1] [traceId=a1f3] OrderService - 주문 저장 orderNo=SO-1001 partNo=FLT-20 qty=4
+2026-12-24 09:00:02.005 ERROR [exec-1] [traceId=a1f3] StockService - 재고 차감 실패 orderNo=SO-1001
+2026-12-24 09:00:02.010 INFO  [exec-1] [traceId=a1f3] OrderController - 응답 500 890ms
+2026-12-24 09:00:03.400 INFO  [exec-3] [traceId=c90d] OrderController - 요청 GET /api/orders/SO-1001 userId=kim01
+### 사용자별 에러 건수와 에러 비율
+> 에러 줄에 userId 가 없어도 요청 번호로 사용자를 찾아 셉니다. 특정 사용자에게만 나는 에러(권한 · 데이터 문제)를 가려낼 때 씁니다.
+--- 코드
+static final String ID_KEY = "traceId=";
+
+/** 줄의 요청 번호. 번호가 없거나 비었으면 null. */
+static String idOf(String line) {
+    int from = line.indexOf(ID_KEY);
+    int to = from < 0 ? -1 : line.indexOf(']', from);
+    if (to < 0 || to == from + ID_KEY.length()) {
+        return null;
+    }
+    return line.substring(from + ID_KEY.length(), to);
+}
+
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, String> userOfId = new HashMap<>();
+Map<String, Integer> requests = new TreeMap<>();
+Map<String, Set<String>> errors = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String id = idOf(line);
+        String userId = valueOf(line, "userId=");
+        if (id == null) {
+            continue;
+        }
+        if (userId != null && userOfId.put(id, userId) == null) {
+            requests.merge(userId, 1, Integer::sum);
+        }
+        if (line.contains(" ERROR ") && userOfId.containsKey(id)) {
+            errors.computeIfAbsent(userOfId.get(id), key -> new HashSet<>()).add(id);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : requests.entrySet()) {
+    int count = errors.getOrDefault(e.getKey(), Collections.emptySet()).size();
+    System.out.println(e.getKey() + " 요청 " + e.getValue() + " 에러 " + count + " (" + count * 100 / e.getValue() + "%)");
+}
+--- 결과
+kim01 요청 2 에러 1 (50%)
+lee02 요청 1 에러 0 (0%)
+park03 요청 1 에러 0 (0%)
+### 로그인 · 로그아웃 짝 맞춰 사용 시간 보기
+> 로그인 시각을 기억했다가 로그아웃이 나오면 차이를 냅니다. 브라우저를 그냥 닫아 로그아웃이 없는 사용자는 끝에 따로 보여 줍니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, LocalTime> loginTimes = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("login.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String userId = valueOf(line, "userId=");
+        if (userId == null) {
+            continue;
+        }
+        LocalTime time = LocalTime.parse(line.substring(0, 8));
+        if (line.contains(" LOGIN ")) {
+            loginTimes.put(userId, time);
+        } else if (line.contains(" LOGOUT ")) {
+            LocalTime login = loginTimes.remove(userId);
+            System.out.println(userId + " " + (login == null ? "로그인 기록 없음" : login + " ~ " + time + " "
+                    + Duration.between(login, time).toMinutes() + "분"));
+        }
+    }
+}
+System.out.println("로그아웃 없음: " + loginTimes);
+--- 파일 login.log
+07:59:00 LOGOUT userId=choi04
+08:55:10 LOGIN userId=kim01 ip=10.0.0.11
+09:00:00 배치 상태 확인
+09:02:30 LOGIN userId=lee02 ip=10.0.0.12
+11:40:10 LOGOUT userId=kim01
+13:00:07 LOGIN userId=park03 ip=10.0.0.13
+15:32:30 LOGOUT userId=lee02
+--- 결과
+choi04 로그인 기록 없음
+kim01 08:55:10 ~ 11:40:10 165분
+lee02 09:02:30 ~ 15:32:30 390분
+로그아웃 없음: {park03=13:00:07}
+### 로그인을 연속으로 실패한 사용자 찾기 (n번 이상)
+> 성공하면 카운트를 0 으로 되돌리므로 「연속」 실패만 셉니다. 비밀번호 대입 시도나 잠긴 계정 문의를 확인할 때 씁니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+int limit = 3;
+Map<String, Integer> fails = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("login.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String userId = valueOf(line, "userId=");
+        if (userId == null) {
+            continue;
+        }
+        if (line.contains("로그인 성공")) {
+            fails.remove(userId);
+        } else if (line.contains("로그인 실패") && fails.merge(userId, 1, Integer::sum) == limit) {
+            System.out.println(userId + " 연속 " + limit + "회 실패: " + line);
+        }
+    }
+}
+--- 파일 login.log
+09:00:01 로그인 실패 userId=kim01 ip=10.0.0.11
+09:00:09 로그인 실패 userId=kim01 ip=10.0.0.11
+09:00:20 로그인 성공 userId=kim01 ip=10.0.0.11
+09:01:00 로그인 실패 userId=admin ip=192.0.2.77
+09:01:01 로그인 실패 userId=admin ip=192.0.2.77
+09:01:02 로그인 실패 userId=admin ip=192.0.2.77
+09:01:03 로그인 실패 userId=admin ip=192.0.2.77
+09:05:00 로그인 실패 userId=kim01 ip=10.0.0.11
+--- 결과
+admin 연속 3회 실패: 09:01:02 로그인 실패 userId=admin ip=192.0.2.77
+### 세션별로 사용자와 줄 수 보기 (JSESSIONID)
+> 로그인 전에는 userId 가 없고 세션만 있습니다. 세션으로 묶으면 로그인 전 동작까지 한 사용자로 이어집니다. 끝까지 로그인하지 않은 세션은 「비로그인」 으로 나옵니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+Map<String, String> users = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("web.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String session = valueOf(line, "JSESSIONID=");
+        if (session == null) {
+            continue;
+        }
+        counts.merge(session, 1, Integer::sum);
+        String userId = valueOf(line, "userId=");
+        if (userId != null) {
+            users.put(session, userId);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getKey() + " " + users.getOrDefault(e.getKey(), "비로그인") + " " + e.getValue() + "줄");
+}
+--- 파일 web.log
+09:00:00 GET /login JSESSIONID=8F21
+09:00:05 GET /notice JSESSIONID=77AB
+09:00:12 POST /login JSESSIONID=8F21 userId=kim01
+09:00:13 GET /main JSESSIONID=8F21 userId=kim01
+09:00:40 GET /health
+09:01:00 GET /orders JSESSIONID=8F21 userId=kim01
+--- 결과
+8F21 kim01 4줄
+77AB 비로그인 1줄
+### 30분 넘게 쉬면 새 방문으로 나누기
+> 세션 ID 가 로그에 없을 때 앞 요청과의 간격으로 방문을 나눕니다. 방문마다 시작 · 끝 · 요청 수를 셉니다.
+--- 코드
+static class Visit {
+    LocalTime start;
+    LocalTime end;
+    int count;
+}
+
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Duration idle = Duration.ofMinutes(30);
+Map<String, List<Visit>> visits = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("web.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String userId = valueOf(line, "userId=");
+        if (userId == null) {
+            continue;
+        }
+        LocalTime time = LocalTime.parse(line.substring(0, 8));
+        List<Visit> list = visits.computeIfAbsent(userId, key -> new ArrayList<>());
+        Visit visit = list.isEmpty() ? null : list.get(list.size() - 1);
+        if (visit == null || Duration.between(visit.end, time).compareTo(idle) > 0) {
+            visit = new Visit();
+            visit.start = time;
+            list.add(visit);
+        }
+        visit.end = time;
+        visit.count++;
+    }
+}
+for (Map.Entry<String, List<Visit>> e : visits.entrySet()) {
+    for (Visit v : e.getValue()) {
+        System.out.println(e.getKey() + " " + v.start + " ~ " + v.end + " " + v.count + "건");
+    }
+}
+--- 파일 web.log
+09:00:10 GET /orders userId=kim01
+09:05:20 GET /orders/1001 userId=kim01
+09:06:20 GET /stock userId=lee02
+09:30:15 POST /orders userId=kim01
+13:10:05 GET /orders userId=kim01
+13:12:45 GET /parts userId=kim01
+--- 결과
+kim01 09:00:10 ~ 09:30:15 3건
+kim01 13:10:05 ~ 13:12:45 2건
+lee02 09:06:20 ~ 09:06:20 1건
+### 한 계정이 여러 IP 에서 쓰인 것 찾기 (계정 공유 의심)
+> 사용자마다 IP 를 Set 에 모아 두 개 이상인 계정만 봅니다. 사무실과 VPN 처럼 IP 가 바뀌는 정상 사용도 있으므로 의심 목록으로만 씁니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+int limit = 2;
+Map<String, Set<String>> ips = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("login.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String userId = valueOf(line, "userId=");
+        String ip = valueOf(line, "ip=");
+        if (userId != null && ip != null) {
+            ips.computeIfAbsent(userId, key -> new LinkedHashSet<>()).add(ip);
+        }
+    }
+}
+for (Map.Entry<String, Set<String>> e : ips.entrySet()) {
+    if (e.getValue().size() >= limit) {
+        System.out.println(e.getKey() + " " + e.getValue());
+    }
+}
+--- 파일 login.log
+08:55:10 LOGIN userId=kim01 ip=10.0.0.11
+09:02:30 LOGIN userId=lee02 ip=10.0.0.12
+09:10:00 LOGIN userId=kim01 ip=10.0.0.11
+09:15:41 LOGIN userId=lee02 ip=192.0.2.30
+09:20:00 LOGIN userId=park03
+--- 결과
+lee02 [10.0.0.12, 192.0.2.30]
+### 주문번호로 여러 시스템 로그 따라가기 (파일 이름을 붙여 시각 순)
+> 주문 · 재고 · 출고 로그에서 주문번호가 든 줄만 모아 시각 순으로 세웁니다. 뒤에 공백을 붙여 비교하므로 SO-10011 은 걸리지 않습니다. 날짜 모양이 같아야 문자열 비교로 정렬됩니다. 서버 시계가 다르면 순서가 조금 어긋날 수 있습니다.
+--- 코드
+static class Hit {
+    final String file;
+    final String line;
+
+    Hit(String file, String line) {
+        this.file = file;
+        this.line = line;
+    }
+}
+
+static List<Hit> trace(List<Path> paths, String orderNo) throws IOException {
+    List<Hit> hits = new ArrayList<>();
+    for (Path path : paths) {
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if ((line + " ").contains("orderNo=" + orderNo + " ")) {
+                    hits.add(new Hit(path.getFileName().toString(), line));
+                }
+            }
+        }
+    }
+    hits.sort(Comparator.comparing(hit -> hit.line));
+    return hits;
+}
+
+// 사용
+List<Path> paths = Arrays.asList(Paths.get("order.log"), Paths.get("stock.log"), Paths.get("ship.log"));
+for (Hit hit : trace(paths, "SO-1001")) {
+    System.out.println(String.format("%-10s", hit.file) + hit.line);
+}
+--- 파일 order.log
+2026-12-24 09:00:01.180 주문 저장 orderNo=SO-1001
+2026-12-24 09:00:02.300 주문 저장 orderNo=SO-1002
+2026-12-24 09:20:10.050 주문 완료 orderNo=SO-1001
+--- 파일 stock.log
+2026-12-24 09:00:03.010 재고 할당 orderNo=SO-1001 partNo=FLT-20 qty=4
+--- 파일 ship.log
+2026-12-24 09:18:44.700 출고 확정 orderNo=SO-1001 invoice=77001
+2026-12-24 09:19:00.000 출고 대기 orderNo=SO-1002
+--- 결과
+order.log 2026-12-24 09:00:01.180 주문 저장 orderNo=SO-1001
+stock.log 2026-12-24 09:00:03.010 재고 할당 orderNo=SO-1001 partNo=FLT-20 qty=4
+ship.log  2026-12-24 09:18:44.700 출고 확정 orderNo=SO-1001 invoice=77001
+order.log 2026-12-24 09:20:10.050 주문 완료 orderNo=SO-1001
+### 여러 서버 로그를 시각 순으로 합쳐 파일 하나로 (스택트레이스 유지)
+> 이중화된 서버의 로그를 하나로 봅니다. 날짜로 시작하는 줄에 딸린 줄(스택트레이스)을 한 덩어리로 묶어 정렬하므로 순서가 깨지지 않습니다. 전체를 메모리에 올립니다.
+--- 코드
+static class Entry {
+    final String time;
+    final StringBuilder text = new StringBuilder();
+
+    Entry(String time) {
+        this.time = time;
+    }
+}
+
+static final int TIME_LENGTH = 23;
+
+static void readEntries(Path path, String server, List<Entry> entries) throws IOException {
+    Entry current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.length() >= TIME_LENGTH) {
+                current = new Entry(line.substring(0, TIME_LENGTH));
+                entries.add(current);
+            }
+            if (current != null) {
+                current.text.append(server).append(' ').append(line).append('\n');
+            }
+        }
+    }
+}
+
+// 사용
+List<Entry> entries = new ArrayList<>();
+readEntries(Paths.get("was1.log"), "was1", entries);
+readEntries(Paths.get("was2.log"), "was2", entries);
+entries.sort(Comparator.comparing(entry -> entry.time));
+try (BufferedWriter writer = Files.newBufferedWriter(Paths.get("merged.log"), StandardCharsets.UTF_8)) {
+    for (Entry entry : entries) {
+        writer.write(entry.text.toString());
+    }
+}
+System.out.println("로그 " + entries.size() + "건 합침");
+--- 파일 was1.log
+2026-12-24 09:00:01.100 INFO  주문 조회
+2026-12-24 09:00:03.500 ERROR 주문 저장 실패
+java.sql.SQLException: ORA-00001
+    at com.example.OrderDao.insert(OrderDao.java:42)
+--- 파일 was2.log
+2026-12-24 09:00:02.000 INFO  재고 조회
+2026-12-24 09:00:03.700 INFO  주문 저장 orderNo=SO-1002
+--- 결과
+로그 4건 합침
+── 만든 파일: merged.log
+was1 2026-12-24 09:00:01.100 INFO  주문 조회
+was2 2026-12-24 09:00:02.000 INFO  재고 조회
+was1 2026-12-24 09:00:03.500 ERROR 주문 저장 실패
+was1 java.sql.SQLException: ORA-00001
+was1     at com.example.OrderDao.insert(OrderDao.java:42)
+was2 2026-12-24 09:00:03.700 INFO  주문 저장 orderNo=SO-1002
+### 큰 로그 두 개를 메모리에 안 올리고 시각 순으로 합치기
+> 두 파일에서 한 줄씩 읽어 시각이 빠른 줄부터 씁니다. 각 파일이 이미 시간 순서로 쌓여 있어야 합니다. 날짜 없는 줄은 바로 앞줄에 이어 씁니다.
+--- 코드
+static final int TIME_LENGTH = 23;
+
+static String timeOf(String line, String before) {
+    return line.startsWith("20") && line.length() >= TIME_LENGTH ? line.substring(0, TIME_LENGTH) : before;
+}
+
+static void merge(Path first, Path second, Path out) throws IOException {
+    try (BufferedReader a = Files.newBufferedReader(first, StandardCharsets.UTF_8);
+         BufferedReader b = Files.newBufferedReader(second, StandardCharsets.UTF_8);
+         BufferedWriter writer = Files.newBufferedWriter(out, StandardCharsets.UTF_8)) {
+        String lineA = a.readLine();
+        String lineB = b.readLine();
+        String timeA = lineA == null ? "" : timeOf(lineA, "");
+        String timeB = lineB == null ? "" : timeOf(lineB, "");
+        while (lineA != null || lineB != null) {
+            if (lineB == null || lineA != null && timeA.compareTo(timeB) <= 0) {
+                writer.write(lineA + "\n");
+                lineA = a.readLine();
+                timeA = lineA == null ? timeA : timeOf(lineA, timeA);
+            } else {
+                writer.write(lineB + "\n");
+                lineB = b.readLine();
+                timeB = lineB == null ? timeB : timeOf(lineB, timeB);
+            }
+        }
+    }
+}
+
+// 사용
+merge(Paths.get("was1.log"), Paths.get("was2.log"), Paths.get("merged.log"));
+System.out.println("합친 크기 " + Files.size(Paths.get("merged.log")) + "바이트");
+--- 파일 was1.log
+2026-12-24 09:00:01.100 INFO  [was1] 배치 시작
+2026-12-24 09:00:03.500 ERROR [was1] 저장 실패
+java.sql.SQLException: ORA-00001
+2026-12-24 09:00:09.000 INFO  [was1] 배치 종료
+--- 파일 was2.log
+2026-12-24 09:00:02.000 INFO  [was2] 재고 조회
+2026-12-24 09:00:03.700 INFO  [was2] 주문 저장
+--- 결과
+합친 크기 288바이트
+── 만든 파일: merged.log
+2026-12-24 09:00:01.100 INFO  [was1] 배치 시작
+2026-12-24 09:00:02.000 INFO  [was2] 재고 조회
+2026-12-24 09:00:03.500 ERROR [was1] 저장 실패
+java.sql.SQLException: ORA-00001
+2026-12-24 09:00:03.700 INFO  [was2] 주문 저장
+2026-12-24 09:00:09.000 INFO  [was1] 배치 종료
+### IF 송신 · 수신 짝 맞춰 응답 시간과 미수신 보기
+> 인터페이스 로그에서 SEND 의 txId 를 기억했다가 RECV 가 나오면 걸린 시간을 냅니다. 끝까지 RECV 가 없으면 미수신입니다. SEND 없이 RECV 만 있으면 따로 알려 줍니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+DateTimeFormatter format = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
+Map<String, String> sent = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("if.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String txId = valueOf(line, "txId=");
+        if (txId == null) {
+            continue;
+        }
+        if (line.contains(" SEND ")) {
+            sent.put(txId, line);
+        } else if (line.contains(" RECV ")) {
+            String send = sent.remove(txId);
+            if (send == null) {
+                System.out.println(txId + " 송신 기록 없음");
+                continue;
+            }
+            long ms = Duration.between(LocalTime.parse(send.substring(0, 12), format), LocalTime.parse(line.substring(0, 12), format)).toMillis();
+            System.out.println(txId + " " + valueOf(send, "ifId=") + " " + ms + "ms 결과=" + valueOf(line, "rsltCd="));
+        }
+    }
+}
+for (String line : sent.values()) {
+    System.out.println("미수신: " + line);
+}
+--- 파일 if.log
+09:10:00.100 SEND ifId=IF_ORD_001 txId=T0001 count=12
+09:10:00.300 SEND ifId=IF_STK_002 txId=T0002 count=3
+09:10:00.850 RECV ifId=IF_ORD_001 txId=T0001 rsltCd=S
+09:10:01.000 큐 상태 확인
+09:10:02.000 RECV ifId=IF_STK_009 txId=T0099 rsltCd=S
+09:10:05.000 SEND ifId=IF_ORD_001 txId=T0003 count=1
+09:10:07.200 RECV ifId=IF_STK_002 txId=T0002 rsltCd=E
+--- 결과
+T0001 IF_ORD_001 750ms 결과=S
+T0099 송신 기록 없음
+T0002 IF_STK_002 6900ms 결과=E
+미수신: 09:10:05.000 SEND ifId=IF_ORD_001 txId=T0003 count=1
+### 보낸 쪽 로그에는 있고 받은 쪽 로그에는 없는 번호 (removeAll)
+> 두 시스템이 서로 「보냈다 · 못 받았다」 할 때 두 로그의 번호를 빼서 비교합니다. 반대로 빼면 보낸 기록 없이 받은 번호가 나옵니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+static Set<String> idsOf(Path path, String word) throws IOException {
+    Set<String> ids = new TreeSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = valueOf(line, "txId=");
+            if (id != null && line.contains(word)) {
+                ids.add(id);
+            }
+        }
+    }
+    return ids;
+}
+
+// 사용
+Set<String> sent = idsOf(Paths.get("erp.log"), "전송");
+Set<String> received = idsOf(Paths.get("wms.log"), "수신");
+Set<String> lost = new TreeSet<>(sent);
+lost.removeAll(received);
+Set<String> unknown = new TreeSet<>(received);
+unknown.removeAll(sent);
+System.out.println("보냈는데 못 받음: " + lost);
+System.out.println("보낸 기록 없음: " + unknown);
+--- 파일 erp.log
+09:00:00 전송 txId=T0001
+09:00:01 전송 txId=T0002
+09:00:02 전송 txId=T0003
+--- 파일 wms.log
+09:00:01 수신 txId=T0001
+09:00:03 수신 txId=T0003
+09:00:09 수신 txId=T0010
+--- 결과
+보냈는데 못 받음: [T0002]
+보낸 기록 없음: [T0010]
+### 메시지 key 별 상태 변화 이어 보기 (READY → SENT → ACK)
+> 상태가 바뀔 때마다 한 줄씩 남는 로그를 key 하나에 한 줄로 이어 붙입니다. 같은 상태가 연달아 나오면 한 번만 적습니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, List<String>> history = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("queue.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String key = valueOf(line, "key=");
+        String status = valueOf(line, "status=");
+        if (key == null || status == null) {
+            continue;
+        }
+        List<String> list = history.computeIfAbsent(key, k -> new ArrayList<>());
+        if (list.isEmpty() || !list.get(list.size() - 1).equals(status)) {
+            list.add(status);
+        }
+    }
+}
+for (Map.Entry<String, List<String>> e : history.entrySet()) {
+    System.out.println(e.getKey() + ": " + String.join(" → ", e.getValue()));
+}
+--- 파일 queue.log
+09:00:00 key=SO-1001 status=READY
+09:00:01 key=SO-1002 status=READY
+09:00:02 key=SO-1001 status=SENT
+09:00:03 key=SO-1002 status=SENT
+09:00:04 key=SO-1002 status=SENT
+09:00:05 key=SO-1001 status=ACK
+09:00:33 key=SO-1002 status=TIMEOUT
+09:00:34 key=SO-1002 status=READY
+--- 결과
+SO-1001: READY → SENT → ACK
+SO-1002: READY → SENT → TIMEOUT → READY
+### 마지막 상태가 완료가 아닌 key 만 찾기
+> 배치가 끝난 뒤 처리되지 않고 남은 건을 뽑아 다시 보낼 때 씁니다. key 마다 마지막 줄만 남기고 완료 상태가 아닌 것을 봅니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Set<String> doneStatus = new HashSet<>(Arrays.asList("ACK", "CANCEL"));
+Map<String, String> lastLine = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("queue.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String key = valueOf(line, "key=");
+        if (key != null && valueOf(line, "status=") != null) {
+            lastLine.put(key, line);
+        }
+    }
+}
+for (String line : lastLine.values()) {
+    if (!doneStatus.contains(valueOf(line, "status="))) {
+        System.out.println(line);
+    }
+}
+--- 파일 queue.log
+09:00:00 key=SO-1001 status=READY
+09:00:01 key=SO-1002 status=READY
+09:00:02 key=SO-1001 status=SENT
+09:00:03 key=SO-1003 status=READY
+09:00:05 key=SO-1001 status=ACK
+09:00:06 key=SO-1003 status=CANCEL
+09:00:33 key=SO-1002 status=TIMEOUT
+--- 결과
+09:00:33 key=SO-1002 status=TIMEOUT
+### 게이트웨이 번호를 내부 번호로 바꿔 끝까지 따라가기
+> 게이트웨이가 받은 번호와 안쪽 서비스의 traceId 가 다를 때 씁니다. 게이트웨이 로그에서 연결된 traceId 를 모두 찾고(한 요청이 여러 서비스를 부르면 여러 개), 그 번호로 서비스 로그를 봅니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+static Set<String> childIds(Path path, String requestId) throws IOException {
+    Set<String> ids = new LinkedHashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String traceId = valueOf(line, "traceId=");
+            if (traceId != null && requestId.equals(valueOf(line, "requestId="))) {
+                ids.add(traceId);
+            }
+        }
+    }
+    return ids;
+}
+
+// 사용
+Set<String> ids = childIds(Paths.get("gateway.log"), "G-77");
+System.out.println("G-77 → " + ids);
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("service.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (ids.contains(valueOf(line, "traceId="))) {
+            System.out.println(line);
+        }
+    }
+}
+--- 파일 gateway.log
+09:00:00 requestId=G-76 traceId=a100 → order-service
+09:00:01 requestId=G-77 traceId=a101 → order-service
+09:00:01 requestId=G-77 traceId=a102 → stock-service
+--- 파일 service.log
+09:00:00 traceId=a100 주문 조회
+09:00:01 traceId=a101 주문 저장 orderNo=SO-1001
+09:00:01 traceId=a102 재고 할당 partNo=FLT-20
+09:00:02 traceId=a101 주문 완료
+--- 결과
+G-77 → [a101, a102]
+09:00:01 traceId=a101 주문 저장 orderNo=SO-1001
+09:00:01 traceId=a102 재고 할당 partNo=FLT-20
+09:00:02 traceId=a101 주문 완료
+### 일련번호가 빠진 곳 찾기 (전문 순번 누락)
+> 순번이 1 씩 늘어야 하는 전송 로그에서 건너뛴 구간을 찾습니다. 순번이 앞보다 작거나 같으면 되돌아온 것(재전송)이라 따로 알려 줍니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+long before = -1;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("send.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String value = valueOf(line, "seq=");
+        if (value == null) {
+            continue;
+        }
+        long seq = Long.parseLong(value);
+        if (before >= 0 && seq <= before) {
+            System.out.println("재전송: " + line);
+            continue;
+        }
+        if (before >= 0 && seq > before + 1) {
+            System.out.println("누락: " + (before + 1) + " ~ " + (seq - 1) + " (" + (seq - before - 1) + "건)");
+        }
+        before = seq;
+    }
+}
+--- 파일 send.log
+10:00:00 전문 전송 seq=000101 size=512
+10:00:01 전문 전송 seq=000102 size=512
+10:00:02 연결 끊김
+10:00:05 전문 전송 seq=000105 size=512
+10:00:06 전문 전송 seq=000105 size=512
+10:00:07 전문 전송 seq=000106 size=512
+10:00:09 전문 전송 seq=000108 size=512
+--- 결과
+누락: 103 ~ 104 (2건)
+재전송: 10:00:06 전문 전송 seq=000105 size=512
+누락: 107 ~ 107 (1건)
