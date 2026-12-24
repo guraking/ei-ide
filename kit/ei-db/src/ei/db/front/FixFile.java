@@ -217,6 +217,13 @@ public record FixFile(String path, String text, List<Point> points) {
     return b.toString();
   }
 
+  /** AI 가 이 파일에서 할 일을 적었거나, 어느 파일에도 빠진 필드가 없는 요청(로직만 바꾸는 말)이면 이 파일에 할 일이 있다고 본다. */
+  private static boolean toDo(List<FixFile> all, FixFile now) {
+    for (Point p : now.points()) if (!p.why().isEmpty()) return true;
+    for (FixFile f : all) for (Point p : f.points()) if (!p.missing().isEmpty() || !p.conditions().isEmpty()) return false;
+    return true;
+  }
+
   /**
    * 파일 하나를 묻는 글. 앞부분(요청 · 파일 목록 · 앞에서 고친 것)은 파일마다 뒤로만 늘어나, 엔진이 앞에서 읽은 것을 다시 읽지 않는다.
    *
@@ -242,6 +249,11 @@ public record FixFile(String path, String text, List<Point> points) {
     StringBuilder lacks = new StringBuilder();
     for (Point p : now.points()) if (!p.missing().isEmpty() || !p.conditions().isEmpty()) lacks.append("- ").append(p.spot().name()).append(lacking(p, now.text())).append('\n');
     if (!lacks.isEmpty()) b.append("\n\n[꼭 고칠 것] 소스를 읽어 아직 없는 것을 확인했다. 「그대로」 라고 답하지 않는다.\n").append(lacks);
+    else if (toDo(all, now)) {
+      b.append("\n\n[꼭 고칠 것] 사용자가 이 파일을 고칠 곳으로 골랐다. 이 파일에서 할 일이 [지금 글] 에 이미 다 되어 있을 때만 「그대로」 라고 답한다. 할 일을 하나도 빠뜨리지 않는다.\n");
+      int n = 0;
+      for (FixTasks.Task t : FixTasks.split(request)) b.append(++n).append(". ").append(t.text()).append('\n');
+    }
     return new FixRank.Prompt(SYSTEM, b.toString());
   }
 }

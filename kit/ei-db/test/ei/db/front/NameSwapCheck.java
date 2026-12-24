@@ -68,6 +68,15 @@ public class NameSwapCheck {
     // 같은 묶음을 되풀이한 답은 한 번만 넣는다.
     eq(AiEdits.apply(text, block("  b\n", "  b\n  n\n") + block("  b\n", "  b\n  n\n")), new AiEdits.Result("a\n  b\n  n\nc\nd\n", 1, List.of()));
     eq(AiEdits.apply(text, "그대로"), new AiEdits.Result(text, 0, List.of()));
+    // SEARCH 를 빠뜨리고 바꾼 줄만 적은 답: 앞뒤 줄로 자리를 찾는다. 원래 줄이 사라지거나 자리가 여럿이면 넣지 않는다
+    eq(AiEdits.apply(text, "=======\n  b\n  n\n\nc\n=======\n>>>>>>> REPLACE\n\n=======\nc\nd\n=======\n>>>>>>> REPLACE"), new AiEdits.Result("a\n  b\n  n\n\nc\nd\n", 1, List.of()));
+    eq(AiEdits.apply(text, "=======\nb\nn\nc\n>>>>>>> REPLACE").text(), "a\n  b\nn\nc\nd\n");
+    eq(AiEdits.apply(text, "=======\na\nn\nc\n=======\n>>>>>>> REPLACE"), new AiEdits.Result(text, 0, List.of("a\nn\nc\n")));
+    eq(AiEdits.apply("a\nb\na\nb\n", "=======\na\nn\nb\n=======\n>>>>>>> REPLACE").applied(), 0);
+    eq(AiEdits.apply(text, "=======\n  b\n=======\n  b\n  n\n>>>>>>> REPLACE").text(), "a\n  b\n  n\nc\nd\n");
+    // 못 알아들은 답은 「고칠 것 없음」 이 아니다
+    eq(AiEdits.apply(text, "이렇게 고치면 됩니다.\nn\n나머지는 그대로").failed().size() + AiEdits.apply(text, "").failed().size(), 2);
+    eq(AiEdits.apply(text, "고칠 것이 없습니다.").failed(), List.of());
     // 쓰다 끊긴 답
     eq(AiEdits.apply(text, "<<<<<<< SEARCH\n  b\n=======\n  B").text(), text);
     // 끝 표시를 빠뜨린 묶음은 표시 줄까지 소스에 넣지 않는다. 끊긴 두 번째 묶음도 알린다

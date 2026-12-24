@@ -25,12 +25,18 @@ public final class AiEdits {
       바꾼 줄들
       >>>>>>> REPLACE
       새로 넣을 때도 넣을 자리의 앞 줄을 SEARCH 에 적고 REPLACE 에 그 줄과 새 줄을 함께 쓴다.
+      묶음마다 <<<<<<< SEARCH 줄로 시작하고, 지금 글의 줄을 먼저 적은 다음 ======= 를 쓴다.
       고칠 것이 없으면 「그대로」 라고만 쓴다. 설명은 쓰지 않는다.
       """;
 
   private static final Pattern THINK = Pattern.compile("(?s)<think>.*?(?:</think>|$)");
   /** 가운데 줄은 「=======」. 더 긴 것은 소스의 주석 줄이다. */
   private static final Pattern BLOCK = Pattern.compile("(?ms)^[ \\t]*<{5,}[ \\t]*SEARCH[^\\n]*\\n(.*?)^[ \\t]*={5,9}[ \\t]*\\n(.*?)^[ \\t]*>{5,}(?:[ \\t]*REPLACE)?[^\\n]*$");
+  /** 「=======」 로 바로 시작한 묶음. */
+  private static final Pattern NO_SEARCH = Pattern.compile("(?ms)^[ \\t]*={5,9}[ \\t]*\\n(.*?)^(?:[ \\t]*={5,9}[ \\t]*\\n)?[ \\t]*>{5,}(?:[ \\t]*REPLACE)?[^\\n]*$");
+  private static final Pattern LINE = Pattern.compile("(?m)^[ \\t]*={5,9}[ \\t]*\\n");
+  /** 고칠 것이 없다는 답의 첫 줄. */
+  private static final Pattern NOTHING = Pattern.compile("그대로|고칠 (?:것|곳|내용|필요)[이가은]? ?없");
   private static final Pattern FENCE = Pattern.compile("(?ms)^[ \\t]*```[^\\n]*\\n(.*?)^[ \\t]*```[ \\t]*$");
   /** 파일 전체로 보려면 원래 글의 이만큼은 되어야 한다. 조각만 보여 준 답으로 파일을 덮지 않는다. */
   private static final double WHOLE = 0.5;
@@ -71,13 +77,59 @@ public final class AiEdits {
     Matcher rest = OPEN.matcher(a).region(end, a.length());
     if (rest.find()) failed.add(a.substring(rest.start()).strip());
     if (end > 0 || !failed.isEmpty()) return new Result(now, applied, failed);
+    // SEARCH 를 빠뜨리고 바꾼 줄만 적은 묶음들.
+    m = NO_SEARCH.matcher(a);
+    while (m.find()) {
+      end = m.end();
+      String[] two = LINE.split(m.group(1), 2);
+      String next = two.length == 2 ? replace(now, two[0], two[1]) : widen(now, two[0]);
+      if (next == null) failed.add(m.group(1));
+      else if (!next.equals(now)) {
+        now = next;
+        applied++;
+      }
+    }
+    if (end > 0) return new Result(now, applied, failed);
     Matcher f = FENCE.matcher(a);
     if (f.find()) {
       String all = f.group(1);
       if (mayLose >= 0 && !f.find() && !shortened(text, all, mayLose) && all.strip().length() >= text.strip().length() * WHOLE && sameHead(text, all)) return new Result(all.stripTrailing() + "\n", all.strip().equals(text.strip()) ? 0 : 1, List.of());
       return new Result(text, 0, List.of(all.strip()));
     }
-    return new Result(text, 0, List.of());
+    // 고칠 것이 없다는 말이 아니면 못 알아들은 답이다.
+    return new Result(text, 0, NOTHING.matcher(a.strip().lines().findFirst().orElse("")).find() ? List.of() : List.of(a.strip()));
+  }
+
+  /**
+   * 바꾼 줄들만 있을 때: 첫 줄과 끝 줄이 있는 자리를 찾아 그 사이를 바꾼다. 그 자리의 줄이 하나라도 사라지거나, 자리가 없거나 여럿이면 null.
+   */
+  private static String widen(String text, String to) {
+    List<String> want = to.lines().filter(l -> !l.isBlank()).map(String::strip).toList();
+    if (want.size() < 2) return null;
+    String[] lines = text.split("\n", -1);
+    int from = -1;
+    int last = -1;
+    for (int i = 0; i < lines.length; i++) {
+      if (!lines[i].strip().equals(want.get(0))) continue;
+      // want 를 앞에서부터 훑으며 소스의 줄이 차례로 다 들어 있는 동안만 넓힌다.
+      int k = 1;
+      for (int j = i + 1; j < lines.length; j++) {
+        if (lines[j].isBlank()) continue;
+        String line = lines[j].strip();
+        if (line.equals(want.get(want.size() - 1))) {
+          if (from >= 0) return null;
+          from = i;
+          last = j;
+        }
+        while (k < want.size() && !want.get(k).equals(line)) k++;
+        if (k++ >= want.size()) break;
+      }
+    }
+    if (from < 0) return null;
+    List<String> out = new ArrayList<>(List.of(lines).subList(0, from));
+    out.add(indent(lines[from]) + to.strip());
+    out.addAll(List.of(lines).subList(last + 1, lines.length));
+    return String.join("\n", out);
   }
 
   /** 「// ... 나머지는 그대로」 처럼 줄여 적은 자리. 자바스크립트의 ...펼침은 주석이 아니라 걸리지 않는다. */

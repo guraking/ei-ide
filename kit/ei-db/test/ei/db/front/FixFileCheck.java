@@ -56,6 +56,14 @@ public final class FixFileCheck {
     eq(where.stillMissing("<select id=\"list\">SELECT A.NO WHERE A.MGR_EMAIL = #{managerEmail}</select>"), List.of());
     eq(where.stillMissing("<select id=\"list\">SELECT A.MANAGER_EMAIL</select>" + other), List.of("managerEmail"));
     eq(asked(where).contains("없는 검색 조건: managerEmail") && !asked(where).contains("별칭을 붙인다)"), true);
+    // 빠진 필드가 없는 요청(로직만 바꾸는 말)이면 끝에 요청을 다시 적는다. 다른 파일에 빠진 필드가 있으면 이 파일은 그대로일 수 있다
+    FixSpot save1 = new FixSpot(FixSpot.Kind.SERVICE, "S.save", "", FixSpot.Side.NONE, Set.of(), "", 0);
+    FixFile logic = new FixFile("S.java", "class S {}", List.of(new FixFile.Point(save1, "", List.of(), List.of())));
+    FixFile told = new FixFile("S.java", "class S {}", List.of(new FixFile.Point(save1, "발행을 넣는다", List.of(), List.of())));
+    eq(asked(logic).contains("[꼭 고칠 것] 사용자가") && asked(logic).endsWith("1. 이메일\n"), true);
+    eq(FixFile.prompt("저장할 때 이벤트를 발행해줘. 키는 IdMaker 로 만들어", "", "", List.of(logic), List.of(), logic).user().endsWith("1. 저장할 때 이벤트를 발행해줘.\n2. 키는 IdMaker 로 만들어\n"), true);
+    eq(FixFile.prompt("이메일", "", "", List.of(dto, logic), List.of(), logic).user().contains("[꼭 고칠 것]"), false);
+    eq(FixFile.prompt("이메일", "", "", List.of(dto, told), List.of(), told).user().contains("[꼭 고칠 것] 사용자가"), true);
     // resultMap 을 쓰면 resultMap 에, 별칭이 자바 이름이면 그 모양으로
     eq(asked(file("M.xml", "<resultMap id=\"m\"><result property=\"no\"/></resultMap>" + mapped, FixSpot.Kind.SELECT, mapped)).contains("resultMap 에도 property=\"managerEmail\""), true);
     eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS orderNo")).contains("AS managerEmail 로 별칭"), true);

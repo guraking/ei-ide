@@ -55,6 +55,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -280,7 +281,13 @@ public final class RealMethods {
       if (in != null && in.getBody() != null && PsiTreeUtil.isAncestor(in.getBody(), e, true) && in.getTextLength() <= USAGE_LIMIT && !same(in, c)) found[0] = in;
       return found[0] == null && ++seen[0] < REFERENCES;
     });
-    return found[0] == null ? "" : "── " + found[0].getContainingFile().getName() + " · " + found[0].getName() + " ──\n" + found[0].getText() + "\n";
+    if (found[0] == null) return "";
+    // 예에 나오는 클래스의 패키지를 짐작하지 않게 import 도 준다.
+    Set<String> imports = new TreeSet<>();
+    for (PsiJavaCodeReferenceElement r : PsiTreeUtil.findChildrenOfType(found[0], PsiJavaCodeReferenceElement.class)) {
+      if (r.resolve() instanceof PsiClass used && used.getQualifiedName() != null && !KNOWN.matcher(used.getQualifiedName()).matches()) imports.add("import " + used.getQualifiedName() + ";\n");
+    }
+    return "── " + found[0].getContainingFile().getName() + " · " + found[0].getName() + " ──\n" + String.join("", imports) + found[0].getText() + "\n";
   }
 
   private static boolean same(PsiElement e, PsiClass c) { return e.getContainingFile().getOriginalFile().equals(c.getContainingFile()); }
