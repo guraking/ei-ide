@@ -1,0 +1,9 @@
+{
+ "name": "Kotlin Script",
+ "scopeName": "source.kotlin.script",
+ "patterns": [
+  {
+   "include": "source.kotlin"
+  }
+ ]
+}

@@ -415,7 +415,8 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <div class="card"><h4>저장하면 자동 빌드</h4><p>자바 import 정리, 바뀐 줄만 서식. Gradle 빌드 · 실행도 IDE 가 직접.</p><span class="was">끔, Gradle 에 위임</span></div>
       <div class="card"><h4>한글 폭이 맞는 폰트</h4><p>Moa Mono 내장(JetBrains Mono + Pretendard 한글 + Noto Sans CJK 한자 · 일본어). 에디터 · 콘솔 · 코드 칸은 이 폰트로, 메뉴 · 창 글자는 IntelliJ 기본 폰트로 씁니다.</p><span class="was">JetBrains Mono, 한글 폭 어긋남</span></div>
       <div class="card"><h4>실행 설정 창</h4><p>VM 옵션 칸이 처음부터 보입니다.</p><span class="was">「Modify options」로 꺼내야 함</span></div>
-      <div class="card"><h4>프론트 파일 색</h4><p>JS · JSX · TS · TSX · HTML · CSS · SCSS · LESS · JSON · Vue · Svelte · Astro</p><span class="was">Vue · Svelte · Astro 없음</span></div>
+      <div class="card"><h4>프론트 파일 색</h4><p>JS · JSX · TS · TSX · HTML · CSS · SCSS · LESS · Sass · Stylus · PostCSS · GraphQL · JSON · Vue · Svelte · Astro</p><span class="was">Vue · Svelte · Astro · Sass · Stylus · PostCSS · GraphQL 없음</span></div>
+      <div class="card"><h4>오라클 패키지 · 설정 파일 색</h4><p>PL/SQL(<code>.pkb</code> · <code>.pks</code> · <code>.pkh</code> · <code>.pck</code> · <code>.pls</code> · <code>.plb</code> · <code>.prc</code> · <code>.fnc</code> · <code>.trg</code> · <code>.tps</code> · <code>.tpb</code>) · TOML · Kotlin 스크립트(<code>.kts</code>) · Protobuf · Prisma</p><span class="was">모두 없음</span></div>
       <div class="card"><h4>형상 관리</h4><p>Git · GitHub · GitLab · SVN. IDE 파일(<code>*.iml</code> · <code>.idea/</code> · <code>.project</code> · <code>.classpath</code> · <code>.settings/</code>)은 체인지리스트에 안 뜸. 커밋 전 코드 분석 · TODO 검사 끔.</p><span class="was">SVN 없음, 커밋 전 검사 켬</span></div>
       <div class="card"><h4>콘솔 검색</h4><p>실행 창 콘솔에서 <kbd>Ctrl</kbd>+<kbd>F</kbd>.</p><span class="was">이클립스 단축키에서는 없음</span></div>
       <div class="card"><h4>에디터</h4><p>오른쪽 「세로로 분할」 단추, 120자 여백선 숨김, 커밋 뒤 메시지 비움.</p><span class="was">분할 단추 없음, 여백선 보임</span></div>
@@ -2482,6 +2483,7 @@ python kit\git-status\apply_git_status.py intellij-community
 python kit\exit-fast\apply_exit_fast.py intellij-community
 python kit\git-widget\apply_git_widget.py intellij-community
 python kit\editor-tabs\apply_editor_tabs.py intellij-community
+python kit\textmate-bundles\apply_textmate_bundles.py intellij-community
 python kit\ko\apply_ko.py
 python kit\mingit\apply_mingit.py
 python kit\web\apply_web.py
@@ -2502,6 +2504,7 @@ build-windows.bat
       <tr><td><code>kit\exit-fast\apply_exit_fast.py</code></td><td>자동 빌드가 도는 중에 IDE 를 끄면 그 빌드를 15초 · 10초 기다리던 것을, 끄는 중일 때만 기다리지 않게 손질합니다.</td></tr>
       <tr><td><code>kit\git-widget\apply_git_widget.py</code></td><td>상단 툴바의 브랜치 단추가 IntelliJ 목록 대신 「브랜치 바꾸기」 창을 열게 손질합니다. IntelliJ 목록은 그 창의 「전체 메뉴…」 로 엽니다.</td></tr>
       <tr><td><code>kit\editor-tabs\apply_editor_tabs.py</code></td><td>에디터 탭을 끌 때 탭 높이만큼 벗어나야 떼어 내고, 탭 줄 끝에 놓으면 맨 뒤로 가고, 양 끝에서 탭 줄이 저절로 넘어가게 손질합니다. 휠 한 칸에 탭 하나씩 넘어갑니다.</td></tr>
+      <tr><td><code>kit\textmate-bundles\apply_textmate_bundles.py</code></td><td>IntelliJ 에 없는 색칠 번들(Vue · Svelte · Astro · PostCSS · Sass · Stylus · GraphQL · TOML · PL/SQL · Kotlin 스크립트 · Protobuf · Prisma)을 넣습니다. 빠진 채로는 빌드가 멈춥니다.</td></tr>
       <tr><td><code>kit\ko\apply_ko.py</code></td><td>한국어 팩에 우리 번역(kit\ko\override)을 덮어 본체에 넣습니다. 자리표시 · 태그 · 단축 글자 모양이 팩과 다르면 멈춥니다.</td></tr>
       <tr><td><code>kit\mingit\apply_mingit.py</code></td><td>PC 에 Git 이 없을 때 쓸 MinGit 을 받아 넣습니다(판 · SHA-256 고정).</td></tr>
       <tr><td><code>kit\web\apply_web.py</code></td><td>Node.js 와 JavaScript · TypeScript · Vue 언어 서버를 받아 넣습니다. 인터넷이 막힌 PC 에서도 언어 서버가 뜹니다.</td></tr>

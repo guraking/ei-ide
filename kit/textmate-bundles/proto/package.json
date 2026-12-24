@@ -1,0 +1,25 @@
+{
+ "name": "proto",
+ "displayName": "Protocol Buffers (grammar only)",
+ "version": "2026-12-17",
+ "license": "MIT",
+ "repository": "https://github.com/DrBlury/protobuf-vsc-extension",
+ "contributes": {
+  "languages": [
+   {
+    "id": "proto",
+    "extensions": [
+     ".proto"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "proto",
+    "scopeName": "source.proto",
+    "path": "./syntaxes/proto.tmLanguage.json"
+   }
+  ]
+ }
+}

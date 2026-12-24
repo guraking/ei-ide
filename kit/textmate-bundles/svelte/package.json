@@ -16,6 +16,13 @@
      ".svelte"
     ],
     "configuration": "./language-configuration.json"
+   },
+   {
+    "id": "postcss",
+    "extensions": [
+     ".pcss",
+     ".postcss"
+    ]
    }
   ],
   "grammars": [
@@ -55,6 +62,7 @@
     }
    },
    {
+    "language": "postcss",
     "scopeName": "source.css.postcss",
     "path": "./syntaxes/postcss.json",
     "injectTo": [

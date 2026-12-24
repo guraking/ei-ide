@@ -34,7 +34,7 @@ findstr /c:"Moa IDE" "intellij-community\community-resources\resources\idea\Idea
     echo 이름 바꾸기가 적용되지 않은 소스입니다. 먼저 이름 바꾸기를 적용해야 합니다.
     exit /b 1
 )
-rem 손질 대본(이름 · 덜기 · 메뉴 · 기본값 · Git 인증 · Defender · 한국어 팩 · 그림 · 글꼴 파일)이 모두 들어갔는지 본다.
+rem 손질 대본(이름 · 덜기 · 메뉴 · 기본값 · Git 인증 · Defender · 색칠 번들 · 한국어 팩 · 그림 · 글꼴 파일)이 모두 들어갔는지 본다.
 rem 하나라도 빠지면 빠진 단계와 돌릴 명령을 적고 멈춘다. 손질이 빠진 설치 파일이 릴리스로 올라가지 않게 한다.
 rem 파이썬은 py 실행기(py -3)를 먼저, 없으면 python 을 쓴다.
 set "KIT_PY="

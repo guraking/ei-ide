@@ -1,0 +1,26 @@
+{
+ "name": "stylus",
+ "displayName": "Stylus (grammar only)",
+ "version": "2021-11-19",
+ "license": "MIT",
+ "repository": "https://github.com/d4rkr00t/language-stylus",
+ "contributes": {
+  "languages": [
+   {
+    "id": "stylus",
+    "extensions": [
+     ".styl",
+     ".stylus"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "stylus",
+    "scopeName": "source.stylus",
+    "path": "./syntaxes/stylus.tmLanguage.json"
+   }
+  ]
+ }
+}
