@@ -5,7 +5,9 @@ import com.intellij.diff.DiffManager;
 import com.intellij.diff.DiffRequestPanel;
 import com.intellij.diff.contents.DiffContent;
 import com.intellij.diff.requests.SimpleDiffRequest;
+import com.intellij.icons.AllIcons;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.EditorFactory;
@@ -13,27 +15,35 @@ import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.vfs.ReadonlyStatusHandler;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.ui.ColoredTableCellRenderer;
 import com.intellij.ui.JBSplitter;
 import com.intellij.ui.ScrollPaneFactory;
+import com.intellij.ui.SimpleListCellRenderer;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
+import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
+import ei.db.front.FileFormat;
 import ei.db.gen.Ui;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.JComponent;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,6 +82,8 @@ final class FixReview extends DialogWrapper {
     boolean bad;
     boolean on;
     boolean applied;
+    /** 「CRLF · UTF-8」. */
+    final String format;
 
     /** 살펴볼 것이 있는 파일은 사용자가 보고 체크하게 둔다. */
     Edited(Answer a) {
@@ -79,10 +91,30 @@ final class FixReview extends DialogWrapper {
       path = a.path();
       before = a.before();
       after = EditorFactory.getInstance().createDocument(a.after());
-      state = a.state().text();
-      bad = a.state().bad();
+      byte[] raw = raw();
+      List<String> lines = FileFormat.lines(new String(raw, file.getCharset()));
+      format = String.join(" + ", lines) + (lines.isEmpty() ? "" : " · ") + file.getCharset().displayName() + (file.getBOM() == null ? "" : " BOM");
+      List<String> notes = new ArrayList<>(List.of(a.state().text()));
+      if (lines.size() > 1) notes.add(EiDbBundle.message("codeflow.fix.review.mixed", String.join(" · ", lines)));
+      if (FileFormat.misread(raw, file.getCharset())) notes.add(EiDbBundle.message("codeflow.fix.review.misread", file.getCharset().displayName()));
+      if (!unsupported().isEmpty()) notes.add(EiDbBundle.message("codeflow.fix.review.charset", file.getCharset().displayName(), String.join(" ", unsupported())));
+      state = String.join(" · ", notes);
+      bad = a.state().bad() || notes.size() > 1;
       on = !bad && changed();
     }
+
+    private byte[] raw() {
+      try {
+        return file.contentsToByteArray();
+      }
+      catch (IOException e) {
+        // 줄바꿈을 못 보여 줄 뿐이다.
+        return new byte[0];
+      }
+    }
+
+    /** 이 파일의 인코딩으로 저장할 수 없는 글자들. */
+    List<String> unsupported() { return FileFormat.unsupported(after.getText(), file.getCharset()); }
 
     boolean changed() { return !before.contentEquals(after.getImmutableCharSequence()); }
   }
@@ -93,6 +125,9 @@ final class FixReview extends DialogWrapper {
   private final Model model = new Model();
   private final JBTable table = new JBTable(model);
   private final DiffRequestPanel diff;
+  private final Action compare = new AbstractAction(EiDbBundle.message("mappercompare.button")) {
+    @Override public void actionPerformed(ActionEvent e) { compare(); }
+  };
 
   /** applied 는 소스에 넣은 뒤에 할 일. */
   FixReview(Project project, List<Edited> rows, Runnable applied) {
@@ -134,6 +169,22 @@ final class FixReview extends DialogWrapper {
     return split;
   }
 
+  @Override protected Action @NotNull [] createLeftSideActions() { return new Action[]{compare}; }
+
+  /** 고른 매퍼에서 달라진 조회 쿼리를 골라, 고치기 전 · 후를 같은 값으로 돌려 견주는 창을 연다. */
+  private void compare() {
+    if (table.getSelectedRow() < 0) return;
+    Edited r = rows.get(table.getSelectedRow());
+    String after = r.after.getText();
+    List<MapperDoc.Node> changed = AnswerMerge.changedSelects(r.before, after);
+    if (changed.isEmpty()) Notify.info(project, EiDbBundle.message("codeflow.fix.review.no.query"));
+    else if (changed.size() == 1) MyBatisRunDialog.openAnswer(project, after, r.before, changed.get(0).start);
+    else JBPopupFactory.getInstance().createPopupChooserBuilder(changed)
+      .setRenderer(SimpleListCellRenderer.create("", s -> s.attr("id")))
+      .setItemChosenCallback(s -> MyBatisRunDialog.openAnswer(project, after, r.before, s.start))
+      .createPopup().showUnderneathOf(getButton(compare));
+  }
+
   @Override protected String getDimensionServiceKey() { return DIMENSION_KEY; }
   @Override public @Nullable JComponent getPreferredFocusedComponent() { return table; }
 
@@ -141,6 +192,7 @@ final class FixReview extends DialogWrapper {
     int row = table.getSelectedRow();
     if (row < 0) return;
     Edited r = rows.get(row);
+    compare.setEnabled(!DbSettings.getInstance().connections().isEmpty() && MapperDoc.isMapperText(r.before));
     DiffContentFactory contents = DiffContentFactory.getInstance();
     DiffContent before = contents.create(project, r.before, r.file);
     diff.setRequest(new SimpleDiffRequest(r.path, before, contents.create(project, r.after, r.file), EiDbBundle.message("codeflow.fix.review.before"), EiDbBundle.message("codeflow.fix.review.after")), r);
@@ -156,13 +208,16 @@ final class FixReview extends DialogWrapper {
       return;
     }
     List<String> errors = new ArrayList<>();
+    List<String> strange = new ArrayList<>();
     for (Edited r : picked) {
+      if (!r.unsupported().isEmpty()) strange.add(r.file.getName() + " (" + r.file.getCharset().displayName() + ": " + String.join(" ", r.unsupported()) + ")");
       int line = EditState.errorLine(project, r.file, r.after.getText());
       if (line == 0) continue;
       state(r, EiDbBundle.message("codeflow.new.state.error", line), true);
       errors.add(r.file.getName());
     }
     if (!errors.isEmpty() && Messages.showYesNoDialog(getContentPane(), EiDbBundle.message("codeflow.fix.review.errors", String.join(", ", errors)), getTitle(), Messages.getWarningIcon()) != Messages.YES) return;
+    if (!strange.isEmpty() && Messages.showYesNoDialog(getContentPane(), EiDbBundle.message("codeflow.fix.review.charset.ask", String.join(", ", strange)), getTitle(), Messages.getWarningIcon()) != Messages.YES) return;
     List<VirtualFile> files = new ArrayList<>();
     for (Edited r : picked) if (r.file.isValid()) files.add(r.file);
     if (ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(files).hasReadonlyFiles()) return;
@@ -193,7 +248,7 @@ final class FixReview extends DialogWrapper {
   private static @Nullable Document document(VirtualFile file) { return ReadAction.compute(() -> file.isValid() ? FileDocumentManager.getInstance().getDocument(file) : null); }
 
   /**
-   * 파일마다 따로 명령을 준다. 한 명령으로 묶으면 저장할 때의 서식 맞춤 · import 정리로 한 파일만 바뀌어도 Ctrl+Z 가 모두 막힌다.
+   * 파일마다 따로 명령을 준다. 한 명령으로 묶으면 그중 한 파일만 더 고쳐도 Ctrl+Z 가 모두 막힌다.
    * 한 번에 되돌리는 것은 {@link #undo} 가 한다.
    */
   private static void write(Project project, Map<VirtualFile, String> texts) {
@@ -203,6 +258,11 @@ final class FixReview extends DialogWrapper {
       d.setText(text);
       PsiDocumentManager.getInstance(project).commitDocument(d);
     }));
+    // 창에서 본 그대로 저장한다. 미루면 저장할 때의 서식 맞춤 · import 정리가 고치지 않은 줄까지 바꾼다.
+    for (VirtualFile file : texts.keySet()) {
+      Document d = document(file);
+      if (d != null) WriteIntentReadAction.run(() -> FileDocumentManager.getInstance().saveDocumentAsIs(d));
+    }
   }
 
   /** 넣은 파일들을 모두 고치기 전으로 돌리고 저장한다. 사용자가 그만두면 false. 넣은 뒤 더 고친 파일이 있으면(빈칸 · import 는 저장할 때 바뀌어 세지 않는다) 묻는다. */
@@ -219,11 +279,6 @@ final class FixReview extends DialogWrapper {
     if (!more.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("codeflow.fix.review.undo.more", String.join(", ", more)), EiDbBundle.message("codeflow.fix.review.undo"), Messages.getWarningIcon()) != Messages.YES) return false;
     if (ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(back.keySet()).hasReadonlyFiles()) return false;
     write(project, back);
-    // 바로 저장해 두지 않으면 다음 저장 때 import 정리가 원래 글을 다시 바꾼다.
-    for (VirtualFile file : back.keySet()) {
-      Document d = document(file);
-      if (d != null) FileDocumentManager.getInstance().saveDocumentAsIs(d);
-    }
     return true;
   }
 
@@ -287,10 +342,14 @@ final class FixReview extends DialogWrapper {
         setIcon(r.file.getFileType().getIcon());
         append(r.file.getName());
         int slash = r.path.lastIndexOf('/');
-        if (slash > 0) append("  " + r.path.substring(0, slash), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+        append("  " + r.format + (slash > 0 ? "  " + r.path.substring(0, slash) : ""), SimpleTextAttributes.GRAYED_ATTRIBUTES);
       }
-      else append(r.state, r.bad ? SimpleTextAttributes.ERROR_ATTRIBUTES : SimpleTextAttributes.REGULAR_ATTRIBUTES);
-      setToolTipText(column == FILE ? r.path : r.state);
+      else {
+        // 고른 줄은 글자색이 한 가지라 아이콘으로도 알린다.
+        if (r.bad) setIcon(AllIcons.General.Warning);
+        append(r.state, r.bad ? SimpleTextAttributes.ERROR_ATTRIBUTES : SimpleTextAttributes.REGULAR_ATTRIBUTES);
+      }
+      setToolTipText(column == FILE ? r.path + " · " + r.format : r.state);
     }
   }
 }

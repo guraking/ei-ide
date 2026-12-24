@@ -134,6 +134,13 @@ public final class AiEdits {
 
   /** 「// ... 나머지는 그대로」 처럼 줄여 적은 자리. 자바스크립트의 ...펼침은 주석이 아니라 걸리지 않는다. */
   private static final Pattern ELIDED = Pattern.compile("(?m)^\\s*(?://|/\\*+|\\*|<!--|\\{/\\*|--|#)\\s*(?:\\.{3}|…|\\(?(?:기존 (?:코드|내용|필드|메서드)들?|(?:나머지|이하|기존)[^\\n]{0,20}?(?:그대로|동일|생략|같음|유지|\\.{3}|…)(?:함|합니다|한다|입니다)?)[ .)]*(?:\\*/}?|-->)?[ \\t]*$).*$");
+  /** 원래 글에 없던 「나머지는 그대로」 같은 줄임이 있는 답인가. */
+  public static boolean elided(String before, String after) {
+    Matcher m = ELIDED.matcher(after);
+    while (m.find()) if (!before.contains(m.group().strip())) return true;
+    return false;
+  }
+
   /** 이만큼까지는 정말 지워서 줄어든 것으로 본다. */
   private static final int LOST_LINES = 3;
 
@@ -148,8 +155,7 @@ public final class AiEdits {
       lines++;
       if (!now.contains(l.strip())) lost++;
     }
-    Matcher m = ELIDED.matcher(all);
-    while (lost > 0 && m.find()) if (!text.contains(m.group().strip())) return true;
+    if (lost > 0 && elided(text, all)) return true;
     int less = lines - (int)all.lines().filter(l -> !l.isBlank()).count();
     return less > LOST_LINES && less > lines * mayLose;
   }
@@ -204,6 +210,17 @@ public final class AiEdits {
     while (at > 0 && text.charAt(at - 1) != '\n') at = text.indexOf(search, at + 1);
     return at;
   }
+
+  /** 첫 줄 뒤의 줄들을 from 들여쓰기에서 to 들여쓰기로 옮긴 글. */
+  public static String indented(String text, String from, String to) {
+    if (from.equals(to)) return text;
+    StringBuilder b = new StringBuilder();
+    for (String line : text.split("\n", -1)) b.append(b.isEmpty() || line.isBlank() || !line.startsWith(from) ? line : to + line.substring(from.length())).append('\n');
+    return b.substring(0, b.length() - 1);
+  }
+
+  /** at 이 있는 줄의 들여쓰기. */
+  public static String indentAt(String text, int at) { return indent(text.substring(text.lastIndexOf('\n', at - 1) + 1, text.indexOf('\n', at) < 0 ? text.length() : text.indexOf('\n', at))); }
 
   private static String indent(String line) { return line.substring(0, line.length() - line.stripLeading().length()); }
 }

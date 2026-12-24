@@ -97,7 +97,7 @@ public final class RealMethods {
   private static final int USAGE_METHODS = 10;
   private static final String ACCESSOR = "^(?:get|set|is|with)(?=[A-Z])";
   /** 클래스 없이 적은 코드 조각을 감싸는 이름. */
-  private static final String SNIPPET = "Answer__";
+  public static final String SNIPPET = "Answer__";
 
   /**
    * AI 에게 줄 [실제 메서드] · [사용 예]. 없거나 못 읽으면 빈 글.
@@ -364,6 +364,9 @@ public final class RealMethods {
       return List.copyOf(out.values());
     }).expireWhen(project::isDisposed));
   }
+
+  /** 답의 자바 코드. 메서드만 준 조각은 {@link #SNIPPET} 클래스로 감싼다. 자바가 아니면 null. 읽기 동작 안에서 부른다. */
+  public static @Nullable PsiJavaFile answer(Project project, String code) { return parse(project, null, code); }
 
   /** 고친 자바 파일이 새로 부르는, 소스에 없는 메서드들. all 은 같이 고친 파일들(자바 · 매퍼 XML)의 고친 뒤 글. */
   public static List<Invented> inFile(Project project, String before, String after, List<String> all) {

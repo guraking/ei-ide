@@ -31,6 +31,7 @@ import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiSql;
+import ei.db.mybatis.AnswerMerge;
 import ei.db.mybatis.MapperDoc;
 import ei.db.mybatis.MapperPart;
 
@@ -67,18 +68,21 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   private final Consumer<String> insert;
   /** 조회 쿼리가 든 코드를 실행한다. 둘째는 누른 버튼. */
   private final BiConsumer<String, JComponent> run;
+  /** 답의 코드를 프로젝트의 그 자리에 넣는 창을 연다. */
+  private final Consumer<String> apply;
   private final JScrollPane scroll;
   private final List<Turn> turns = new ArrayList<>();
   private boolean disposed;
   /** 대화가 비었을 때 보이는 것. */
   private final JComponent empty;
 
-  AiTranscript(Project project, Consumer<String> insert, BiConsumer<String, JComponent> run, JComponent empty) {
+  AiTranscript(Project project, Consumer<String> insert, BiConsumer<String, JComponent> run, Consumer<String> apply, JComponent empty) {
     super(new Stack(2 * GAP));
     this.empty = empty;
     this.project = project;
     this.insert = insert;
     this.run = run;
+    this.apply = apply;
     setBackground(background());
     setBorder(JBUI.Borders.empty(GAP, 10));
     scroll = ScrollPaneFactory.createScrollPane(this, true);
@@ -497,6 +501,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private final JPanel panel;
     private final JPanel links;
     private final AiChip runButton;
+    private final AiChip applyButton;
     private boolean closed;
 
     CodeView(AiMarkdown.Block b) {
@@ -533,6 +538,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       runButton = AiChip.button(EiDbBundle.message("common.run"), AllIcons.Actions.Execute, EiDbBundle.message("ai.run.tip"), this::run);
       runButton.setVisible(false);
       links.add(runButton, 0);
+      applyButton = AiChip.button(EiDbBundle.message("ai.apply"), AllIcons.Actions.Checked, EiDbBundle.message("ai.apply.tip"), () -> apply.accept(doc.getText()));
+      applyButton.setVisible(false);
+      links.add(applyButton, 1);
       links.setVisible(false);
       JPanel code = new JPanel(new BorderLayout()) {
         @Override
@@ -583,6 +591,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     public void done() {
       closed = true;
       runButton.setVisible(runnable());
+      applyButton.setVisible(AnswerMerge.applicable(lang, doc.getText()));
       links.setVisible(true);
     }
 

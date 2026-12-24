@@ -85,6 +85,7 @@ import ei.db.ai.AiSource;
 import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
 import ei.db.console.ConsoleRun;
+import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.ChatTables;
 import ei.db.mybatis.MapperDoc;
 import ei.db.mybatis.MapperFiles;
@@ -219,7 +220,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private AiChatWindow(Project project) {
     super(new BorderLayout());
     this.project = project;
-    transcript = new AiTranscript(project, this::insertCode, this::runSelects, suggestions());
+    transcript = new AiTranscript(project, this::insertCode, this::runSelects, code -> AnswerApply.open(project, code, currentFile()), suggestions());
     Disposer.register(this, transcript);
     add(transcript.component(), BorderLayout.CENTER);
     add(inputBox(), BorderLayout.SOUTH);
@@ -509,11 +510,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
       return;
     }
     PropertiesComponent.getInstance(project).setValue(MyBatisRunDialog.CONNECTION_KEY, c.id);
-    Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
-    CharSequence open = editor == null ? null : editor.getDocument().getImmutableCharSequence();
-    ReadAction.nonBlocking(() -> MapperFiles.current(project, code, open))
+    VirtualFile open = currentFile();
+    ReadAction.nonBlocking(() -> {
+        VirtualFile f = MapperFiles.of(project, code, open);
+        return f == null ? "" : MapperFiles.text(f);
+      })
       .expireWith(this)
-      .finishOnUiThread(ModalityState.defaultModalityState(), current -> runMapper(code, current.orElse(null), button))
+      .finishOnUiThread(ModalityState.defaultModalityState(), current -> runMapper(code, current.isEmpty() ? null : current, button))
       .submit(AppExecutorUtil.getAppExecutorService());
   }
 
