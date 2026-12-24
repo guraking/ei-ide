@@ -13,6 +13,7 @@
   - `kit/ei-db/gridbench-verify` AG Grid 작업대 예제를 실제 AG Grid 로 확인하고 그림을 찍는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `GridCheck` 실패)
   - `kit/boot-servers` 서버 창(스프링 부트 · WAS), 점검 `src/test/java`
   - `kit/boot-servers/vuereact-verify` Vue · React 작업대 예제를 실제 Vue · React 로 돌려 확인하고 그림 · JavaScript 코드를 만드는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `VueReactBenchCheck` 실패)
+  - `kit/boot-servers/filebench-verify` 파일 처리 작업대 예제를 실제로 돌려(SFTP · SSH · 텔넷은 테스트 서버에 붙여) 창에 보일 결과 `results.json` 을 만드는 대본(`README.md`). 예제를 고치면 `run.sh -w` 로 다시 돌린다(안 하면 `FileBenchCheck` 실패)
   - `kit/sync` 동기화 창(Git · SVN), 점검 `SyncCheck.java`
   - `kit/ko/apply_ko.py` 한국어 팩에 우리 번역 `kit/ko/override/<jar 안 경로>` 를 덮어 `bundled-plugins/localization-ko` 에 넣음(모양이 팩과 다르면 멈춤), 점검 `apply_ko_check.py`. 번역 기준은 `kit/ko/용어집.md`. 메뉴 · 단추도 한국어(2026-11-09부터, 우리 플러그인 `_ko` 도 같음)
   - `kit/mingit/apply_mingit.py` 설치본에 넣을 MinGit 을 받아 `bundled-plugins/kinggura-sync/git` 에 푼다(판 · SHA-256 고정, 저장소에는 안 올림). PC 에 Git 이 없을 때만 쓰인다

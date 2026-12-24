@@ -1,0 +1,3282 @@
+## Spring Batch
+
+### CSV 파일을 DB 에 저장하기
+> 파일을 읽어 1,000건씩 커밋합니다. 프로젝트에 넣을 때는 PartJobConfig 와 Part 를 파일로 만들고 static 만 떼면 됩니다. 스프링 부트 3 이면 JobRepository · DataSource · 트랜잭션 매니저가 이미 있으므로 @EnableBatchProcessing 은 붙이지 않습니다. 사용 코드의 jobLauncher · job · jdbcTemplate 은 스프링 빈입니다.
+> 틀린 줄이 하나라도 있으면 그 청크부터 저장하지 않고 FAILED 로 끝납니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,35
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 파일 이름을 실행 파라미터로 받기
+> 날짜마다 파일 이름이 다를 때 JobParameters 로 넘깁니다. @StepScope 를 붙여야 실행할 때 값이 들어오고, 리턴 타입은 FlatFileItemReader 그대로 둡니다(ItemReader 로 바꾸면 파일이 안 열립니다). 파일 이름이 파라미터라서 같은 파일을 두 번 적재하는 것도 막힙니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    @StepScope
+    FlatFileItemReader<Part> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/parts_20260301.csv", "in/parts_20260302.csv")) {
+    JobParameters params = new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters();
+    JobExecution execution = jobLauncher.run(job, params);
+    System.out.println(inputFile + " " + execution.getStatus());
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts_20260301.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+--- 파일 in/parts_20260302.csv
+부품번호,부품명,수량
+FLT-20,오일 필터,35
+WPR-7,와이퍼,40
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 헤더가 맞는지 확인하고 건너뛰기
+> 칼럼 순서가 바뀐 파일을 그대로 넣으면 값이 엉뚱한 칼럼에 들어갑니다. 건너뛰는 첫 줄을 기대한 헤더와 비교해 다르면 한 건도 넣지 않고 실패시킵니다. 엑셀에서 저장한 UTF-8 파일은 맨 앞에 BOM 이 있어 떼고 비교합니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    private static final String HEADER = "부품번호,부품명,수량";
+
+    static void checkHeader(String line) {
+        String header = line.startsWith("\uFEFF") ? line.substring(1) : line;
+        if (!HEADER.equals(header)) {
+            throw new IllegalStateException("헤더가 다릅니다: " + header);
+        }
+    }
+
+    @Bean
+    @StepScope
+    FlatFileItemReader<Part> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .skippedLinesCallback(PartJobConfig::checkHeader)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/parts.csv", "in/parts_wrong.csv")) {
+    JobParameters params = new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters();
+    JobExecution execution = jobLauncher.run(job, params);
+    System.out.println(inputFile + " " + execution.getStatus());
+    for (Throwable e : execution.getAllFailureExceptions()) {
+        System.out.println("  " + (e.getCause() == null ? e : e.getCause()).getMessage());
+    }
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv UTF-8-BOM
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+--- 파일 in/parts_wrong.csv
+부품명,부품번호,수량
+오일 필터,FLT-20,35
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 빈 줄 건너뛰기
+> 파일 끝이나 중간에 빈 줄이 있으면 칼럼 수가 안 맞아 실패합니다. 빈 줄이면 다음 줄까지 이어서 읽게 해 건너뜁니다. 값이 빠진 줄은 그대로 에러가 납니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.separator.SimpleRecordSeparatorPolicy;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static class BlankLineSkipPolicy extends SimpleRecordSeparatorPolicy {
+    @Override
+    public boolean isEndOfRecord(String line) {
+        return !line.isBlank();
+    }
+
+    @Override
+    public String preProcess(String line) {
+        return "";
+    }
+
+    @Override
+    public String postProcess(String line) {
+        return line.isBlank() ? null : line;
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .recordSeparatorPolicy(new BlankLineSkipPolicy())
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+
+   
+FLT-20,오일 필터,35
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+Files.write(Paths.get("in/parts.csv"), "\n\n".getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
+
+### 구분자 · 따옴표가 든 파일 읽기
+> 구분자를 바꾸고, 따옴표 안에 든 구분자 · 따옴표("") · 줄바꿈을 값으로 읽습니다. 따옴표 안 줄바꿈은 DefaultRecordSeparatorPolicy 가 있어야 한 건으로 읽힙니다. FlatFileItemReader 는 # 으로 시작하는 줄을 주석으로 보고 말없이 건너뛰므로, 그런 값이 올 수 있으면 comments 를 비웁니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.separator.DefaultRecordSeparatorPolicy;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .recordSeparatorPolicy(new DefaultRecordSeparatorPolicy())
+                .comments(new String[0])
+                .delimited().delimiter(";").quoteCharacter('"').names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row.toString().replace("\n", "\\n"));
+}
+--- 파일 in/parts.csv
+부품번호;부품명;수량
+BRK-1001;"패드; 앞";120
+BLT-3;"볼트 3"" 용";35
+FLT-20;"오일 필터
+(대형)";7
+#A-100;와셔;9
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### MS949 파일 읽기
+> 국내 시스템이나 엑셀에서 저장한 CSV 는 MS949(EUC-KR)인 일이 많습니다. encoding 을 안 주면 UTF-8 로 읽어 한글이 깨진 채 저장되고 에러는 나지 않습니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("MS949")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv MS949 CRLF
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,35
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 고정 길이 파일 읽기
+> 구분자 없이 자리로 나뉜 파일(전문)을 읽습니다. Range 는 1부터 세고 양쪽 끝을 포함합니다. 줄 길이가 다르면 에러가 납니다. targetType 을 쓰면 뒤 공백이 붙은 채 저장되므로 readString(공백을 떼 줌)으로 꺼냅니다. 문자 수로 자르므로 영문 · 숫자만 있는 파일에 쓰고, 한글이 있으면 다음 예제를 씁니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.transform.Range;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+// 규격: 부품번호 10 · 거래처코드 5 · 수량 8
+public record Stock(String partNo, String vendorCd, int qty) {
+}
+
+@Configuration
+static class StockJobConfig {
+    @Bean
+    FlatFileItemReader<Stock> stockReader() {
+        return new FlatFileItemReaderBuilder<Stock>()
+                .name("stockReader")
+                .resource(new FileSystemResource("in/stock.dat"))
+                .encoding("UTF-8")
+                .fixedLength()
+                .columns(new Range(1, 10), new Range(11, 15), new Range(16, 23))
+                .names("partNo", "vendorCd", "qty")
+                .fieldSetMapper(f -> new Stock(f.readString("partNo"), f.readString("vendorCd"), f.readInt("qty")))
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Stock> stockWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Stock>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO STOCK (
+                               PART_NO
+                             , VENDOR_CD
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :vendorCd
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Job stockJob(JobRepository jobRepository, PlatformTransactionManager tx,
+                 FlatFileItemReader<Stock> stockReader, JdbcBatchItemWriter<Stock> stockWriter) {
+        Step step = new StepBuilder("stockStep", jobRepository)
+                .<Stock, Stock>chunk(1000, tx)
+                .reader(stockReader)
+                .writer(stockWriter)
+                .build();
+        return new JobBuilder("stockJob", jobRepository).start(step).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM STOCK ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/stock.dat
+BRK-1001  V010000000120
+FLT-20    V020000000035
+--- 준비
+jdbcTemplate.execute("CREATE TABLE STOCK (PART_NO VARCHAR2(20), VENDOR_CD VARCHAR2(5), QTY NUMBER(10))");
+
+### 고정 길이 파일에 한글이 있을 때(바이트로 자르기)
+> 전문 규격의 길이는 대개 바이트인데 fixedLength 는 문자 수로 잘라, 한글이 있는 줄에서 길이 에러가 나거나 뒤 필드가 밀립니다. 줄을 MS949 바이트로 바꿔 자르는 LineTokenizer 를 씁니다. 줄 길이가 규격과 다르면 에러를 냅니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.nio.charset.Charset;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.transform.DefaultFieldSet;
+import org.springframework.batch.item.file.transform.FieldSet;
+import org.springframework.batch.item.file.transform.FixedLengthTokenizer;
+import org.springframework.batch.item.file.transform.IncorrectLineLengthException;
+import org.springframework.batch.item.file.transform.LineTokenizer;
+import org.springframework.batch.item.file.transform.Range;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static class ByteLineTokenizer implements LineTokenizer {
+    private static final Charset MS949 = Charset.forName("MS949");
+    // 규격: 부품번호 10 · 부품명 20 · 수량 8 (바이트)
+    private static final int[] LENGTHS = {10, 20, 8};
+    private static final String[] NAMES = {"partNo", "partNm", "qty"};
+    private static final int TOTAL = 38;
+
+    @Override
+    public FieldSet tokenize(String line) {
+        byte[] bytes = line.getBytes(MS949);
+        if (bytes.length != TOTAL) {
+            throw new IllegalArgumentException("줄 길이 " + bytes.length + "바이트, 규격은 " + TOTAL + "바이트입니다.");
+        }
+        String[] values = new String[LENGTHS.length];
+        int from = 0;
+        for (int i = 0; i < LENGTHS.length; i++) {
+            values[i] = new String(bytes, from, LENGTHS[i], MS949).trim();
+            from += LENGTHS[i];
+        }
+        return new DefaultFieldSet(values, NAMES);
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.dat"))
+                .encoding("MS949")
+                .lineTokenizer(new ByteLineTokenizer())
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+FixedLengthTokenizer byChar = new FixedLengthTokenizer();
+byChar.setColumns(new Range(1, 10), new Range(11, 30), new Range(31, 38));
+try {
+    byChar.tokenize("BRK-1001  브레이크 패드       00000120");
+} catch (IncorrectLineLengthException e) {
+    System.out.println("문자 수로 자르면 줄 길이 에러: 기대 " + e.getExpectedLength() + " · 실제 " + e.getActualLength());
+}
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.dat MS949 CRLF
+BRK-1001  브레이크 패드       00000120
+FLT-20    오일 필터           00000035
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 여러 파일을 한 번에 읽기
+> 폴더에 쌓인 파일을 이름 순서로 이어서 읽습니다. 파일마다 헤더를 건너뜁니다. 목록은 @StepScope 로 실행할 때 만듭니다. 안 붙이면 서버를 켤 때의 목록이 굳어 나중에 온 파일을 못 봅니다. 파일이 하나도 없으면 0건으로 끝납니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.io.IOException;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.MultiResourceItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.builder.MultiResourceItemReaderBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    @StepScope
+    MultiResourceItemReader<Part> partReader() throws IOException {
+        Resource[] files = new PathMatchingResourcePatternResolver().getResources("file:in/parts_*.csv");
+        FlatFileItemReader<Part> oneFile = new FlatFileItemReaderBuilder<Part>()
+                .name("oneFileReader")
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+        return new MultiResourceItemReaderBuilder<Part>()
+                .name("partReader")
+                .resources(files)
+                .delegate(oneFile)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  MultiResourceItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts_20260301.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+--- 파일 in/parts_20260302.csv
+부품번호,부품명,수량
+FLT-20,오일 필터,35
+WPR-7,와이퍼,40
+--- 파일 in/orders_20260302.csv
+주문번호,수량
+ORD-1,2
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 파일이 없거나 비었을 때
+> 파일이 안 온 날도 정상으로 끝내야 하면 strict(false) 를 씁니다. 0건을 성공으로만 남기면 안 온 것을 모르므로, 읽은 건수가 0 이면 종료 상태를 NO_DATA 로 바꿔 구분합니다. 파일이 꼭 있어야 하면 strict 를 빼면 되고, 그러면 FAILED 로 끝납니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.List;
+import javax.sql.DataSource;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.ExitStatus;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.StepExecutionListener;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static class NoDataListener implements StepExecutionListener {
+    @Override
+    public ExitStatus afterStep(StepExecution step) {
+        if (step.getStatus() == BatchStatus.COMPLETED && step.getReadCount() == 0) {
+            return new ExitStatus("NO_DATA");
+        }
+        return step.getExitStatus();
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    @StepScope
+    FlatFileItemReader<Part> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .strict(false)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .writer(partWriter)
+                .listener(new NoDataListener())
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/parts_20260301.csv", "in/parts_20260302.csv", "in/parts_20260303.csv")) {
+    JobParameters params = new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters();
+    JobExecution execution = jobLauncher.run(job, params);
+    System.out.println(inputFile + " " + execution.getStatus() + " · " + execution.getExitStatus().getExitCode());
+}
+--- 파일 in/parts_20260301.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+--- 파일 in/parts_20260302.csv
+부품번호,부품명,수량
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 이미 있으면 UPDATE, 없으면 INSERT 하기(MERGE)
+> 같은 부품번호가 다시 올 수 있는 파일은 MERGE 로 저장해 중복 키 에러 없이 최신 값으로 바꿉니다. 파일 안에 같은 키가 두 번 있으면 뒤 줄이 남습니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        MERGE INTO PART p
+                        USING DUAL
+                           ON (p.PART_NO = :partNo)
+                         WHEN MATCHED THEN
+                              UPDATE SET p.PART_NM = :partNm
+                                       , p.QTY = :qty
+                         WHEN NOT MATCHED THEN
+                              INSERT (
+                                     PART_NO
+                                   , PART_NM
+                                   , QTY
+                              ) VALUES (
+                                     :partNo
+                                   , :partNm
+                                   , :qty
+                              )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,200
+WPR-7,와이퍼,40
+WPR-7,와이퍼,45
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "BRK-1001", "브레이크 패드", 120);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "FLT-20", "오일 필터", 35);
+
+### ItemProcessor 로 값 바꾸고 거르기
+> 읽은 값을 저장하기 전에 다듬습니다. null 을 돌려주면 그 건은 저장하지 않고, 에러가 아니라 「거른 건수」(filterCount)로 셉니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.ItemProcessor;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static class PartProcessor implements ItemProcessor<Part, Part> {
+    @Override
+    public Part process(Part part) {
+        if (part.qty() == 0) {
+            return null;
+        }
+        return new Part(part.partNo().trim().toUpperCase(), part.partNm().trim(), part.qty());
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .processor(new PartProcessor())
+                .writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (StepExecution step : execution.getStepExecutions()) {
+    System.out.println("읽음 " + step.getReadCount() + "건 · 거름 " + step.getFilterCount() + "건 · 저장 " + step.getWriteCount() + "건");
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+brk-1001, 브레이크 패드 ,120
+FLT-20,오일 필터,0
+WPR-7,와이퍼,40
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 밸리데이션해서 틀린 건만 빼고 저장하기
+> 형식은 맞지만 값이 규칙에 안 맞는 건을 걸러 이유와 함께 남깁니다. ValidatingItemProcessor 의 setFilter(true) 는 이유 없이 버리므로 쓰지 않고, 예외를 skip 으로 넘깁니다. skipLimit 을 넘으면 파일이 통째로 이상한 것으로 보고 실패합니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.SkipListener;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.validator.ValidatingItemProcessor;
+import org.springframework.batch.item.validator.ValidationException;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static void validate(Part part) {
+    if (part.partNo().isBlank()) {
+        throw new ValidationException("부품번호가 없습니다");
+    }
+    if (part.qty() < 1) {
+        throw new ValidationException("수량은 1 이상이어야 합니다: " + part.qty());
+    }
+}
+
+static class InvalidPartListener implements SkipListener<Part, Part> {
+    @Override
+    public void onSkipInProcess(Part part, Throwable e) {
+        System.out.println("제외 " + part + " " + e.getMessage());
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .processor(new ValidatingItemProcessor<>(part -> validate(part)))
+                .writer(partWriter)
+                .faultTolerant()
+                .skip(ValidationException.class)
+                .skipLimit(100)
+                .listener(new InvalidPartListener())
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+,이름만 있음,5
+FLT-20,오일 필터,-3
+WPR-7,와이퍼,40
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 에러 줄은 건너뛰고 파일로 남기기
+> 형식이 틀린 줄(칼럼 수 · 숫자)만 건너뛰고 나머지를 저장합니다. 건너뛴 줄은 줄 번호와 함께 error 파일에 이어 씁니다. skipLimit 을 넘으면 실패하므로 파일 전체가 틀린 경우는 놓치지 않습니다. 저장 에러까지 skip 하면 청크를 한 건씩 다시 저장하면서 onSkipInRead 가 여러 번 불리므로 여기서는 읽기 에러만 다룹니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.SkipListener;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileParseException;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static class ErrorFileListener implements SkipListener<Part, Part> {
+    private static final Path FILE = Path.of("error/parts.csv.err");
+
+    @Override
+    public void onSkipInRead(Throwable e) {
+        if (e instanceof FlatFileParseException p) {
+            write(p.getLineNumber() + "줄 형식 에러: " + p.getInput());
+        } else {
+            write("읽기 에러: " + e.getMessage());
+        }
+    }
+
+    private static void write(String line) {
+        try {
+            Files.createDirectories(FILE.getParent());
+            Files.writeString(FILE, line + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            throw new IllegalStateException("에러 파일을 쓰지 못했습니다: " + line, e);
+        }
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .writer(partWriter)
+                .faultTolerant()
+                .skip(FlatFileParseException.class)
+                .skipLimit(100)
+                .listener(new ErrorFileListener())
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (StepExecution step : execution.getStepExecutions()) {
+    System.out.println("저장 " + step.getWriteCount() + "건 · 에러 " + step.getSkipCount() + "건");
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,열개
+WPR-7,와이퍼
+BLT-3,볼트,900
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### LineMapper 로 한 줄을 직접 바꾸기
+> 칼럼 이름 · 타입만으로 안 되는 줄(빈 값은 null, 날짜 형식, 쓰지 않는 칼럼)을 코드로 바꿉니다. 여기서 던진 예외는 줄 번호가 든 FlatFileParseException 으로 감싸져 나옵니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileParseException;
+import org.springframework.batch.item.file.LineMapper;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Order(String orderNo, String partNo, Integer qty, LocalDate dueDate) {
+}
+
+static class OrderLineMapper implements LineMapper<Order> {
+    // 규격: 주문번호|부품번호|수량(없으면 빈 값)|납기일 yyyyMMdd|비고(안 씀)
+    @Override
+    public Order mapLine(String line, int lineNumber) {
+        String[] v = line.split("\\|", -1);
+        if (v.length != 5) {
+            throw new IllegalArgumentException("필드가 " + v.length + "개입니다. 규격은 5개입니다.");
+        }
+        Integer qty = v[2].isBlank() ? null : Integer.valueOf(v[2].trim());
+        return new Order(v[0], v[1], qty, LocalDate.parse(v[3], DateTimeFormatter.BASIC_ISO_DATE));
+    }
+}
+
+@Configuration
+static class OrderJobConfig {
+    @Bean
+    @StepScope
+    FlatFileItemReader<Order> orderReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Order>()
+                .name("orderReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .lineMapper(new OrderLineMapper())
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Order> orderWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Order>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO ORDERS (
+                               ORDER_NO
+                             , PART_NO
+                             , QTY
+                             , DUE_DATE
+                        ) VALUES (
+                               :orderNo
+                             , :partNo
+                             , :qty
+                             , :dueDate
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Job orderJob(JobRepository jobRepository, PlatformTransactionManager tx,
+                 FlatFileItemReader<Order> orderReader, JdbcBatchItemWriter<Order> orderWriter) {
+        Step step = new StepBuilder("orderStep", jobRepository)
+                .<Order, Order>chunk(1000, tx)
+                .reader(orderReader)
+                .writer(orderWriter)
+                .build();
+        return new JobBuilder("orderJob", jobRepository).start(step).build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/orders.txt", "in/orders_wrong.txt")) {
+    JobParameters params = new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters();
+    JobExecution execution = jobLauncher.run(job, params);
+    System.out.println(inputFile + " " + execution.getStatus());
+    for (Throwable e : execution.getAllFailureExceptions()) {
+        if (e instanceof FlatFileParseException p) {
+            System.out.println("  " + p.getLineNumber() + "줄: " + p.getCause().getMessage());
+        }
+    }
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM ORDERS ORDER BY ORDER_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/orders.txt
+ORD-1|BRK-1001|2|20260310|급함
+ORD-2|FLT-20||20260312|
+--- 파일 in/orders_wrong.txt
+ORD-3|WPR-7|4|20260315|
+ORD-4|BLT-3|1
+--- 준비
+jdbcTemplate.execute("CREATE TABLE ORDERS (ORDER_NO VARCHAR2(20), PART_NO VARCHAR2(20), QTY NUMBER(10), DUE_DATE DATE)");
+
+### 여러 줄이 한 건인 파일 읽기(주문 + 상세)
+> H 줄 하나에 D 줄이 여러 개 따라오는 파일을 주문 한 건으로 묶습니다. 다음 줄을 미리 보는(peek) 리더로 다음 H 가 나올 때까지 D 를 모읍니다. 청크 크기는 줄 수가 아니라 묶은 건수로 셉니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.ExecutionContext;
+import org.springframework.batch.item.ItemStreamReader;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.mapping.PassThroughLineMapper;
+import org.springframework.batch.item.support.SingleItemPeekableItemReader;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Order(String orderNo, String custNm, int itemCnt, int totalQty) {
+}
+
+static class OrderReader implements ItemStreamReader<Order> {
+    private final SingleItemPeekableItemReader<String> lines = new SingleItemPeekableItemReader<>();
+
+    OrderReader(FlatFileItemReader<String> file) {
+        lines.setDelegate(file);
+    }
+
+    // 규격: H,주문번호,고객명 다음에 D,부품번호,수량 이 1줄 이상
+    @Override
+    public Order read() throws Exception {
+        String line = lines.read();
+        if (line == null) {
+            return null;
+        }
+        String[] head = line.split(",", -1);
+        if (!head[0].equals("H") || head.length != 3) {
+            throw new IllegalStateException("H 줄이 와야 합니다: " + line);
+        }
+        int itemCnt = 0;
+        int totalQty = 0;
+        while (lines.peek() != null && lines.peek().startsWith("D,")) {
+            String[] detail = lines.read().split(",", -1);
+            itemCnt++;
+            totalQty += Integer.parseInt(detail[2].trim());
+        }
+        if (itemCnt == 0) {
+            throw new IllegalStateException("상세 줄이 없는 주문입니다: " + head[1]);
+        }
+        return new Order(head[1], head[2], itemCnt, totalQty);
+    }
+
+    @Override
+    public void open(ExecutionContext context) {
+        lines.open(context);
+    }
+
+    @Override
+    public void update(ExecutionContext context) {
+        lines.update(context);
+    }
+
+    @Override
+    public void close() {
+        lines.close();
+    }
+}
+
+@Configuration
+static class OrderJobConfig {
+    @Bean
+    OrderReader orderReader() {
+        return new OrderReader(new FlatFileItemReaderBuilder<String>()
+                .name("orderLineReader")
+                .resource(new FileSystemResource("in/orders.txt"))
+                .encoding("UTF-8")
+                .lineMapper(new PassThroughLineMapper())
+                .build());
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Order> orderWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Order>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO ORDERS (
+                               ORDER_NO
+                             , CUST_NM
+                             , ITEM_CNT
+                             , TOTAL_QTY
+                        ) VALUES (
+                               :orderNo
+                             , :custNm
+                             , :itemCnt
+                             , :totalQty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Job orderJob(JobRepository jobRepository, PlatformTransactionManager tx,
+                 OrderReader orderReader, JdbcBatchItemWriter<Order> orderWriter) {
+        Step step = new StepBuilder("orderStep", jobRepository)
+                .<Order, Order>chunk(1000, tx)
+                .reader(orderReader)
+                .writer(orderWriter)
+                .build();
+        return new JobBuilder("orderJob", jobRepository).start(step).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM ORDERS ORDER BY ORDER_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/orders.txt
+H,ORD-1,가나상사
+D,BRK-1001,2
+D,FLT-20,1
+H,ORD-2,다라정비
+D,WPR-7,4
+--- 준비
+jdbcTemplate.execute("CREATE TABLE ORDERS (ORDER_NO VARCHAR2(20), CUST_NM VARCHAR2(100), ITEM_CNT NUMBER(10), TOTAL_QTY NUMBER(10))");
+
+### 레코드 종류별로 다르게 읽기(헤더 · 데이터 · 트레일러)
+> 줄 맨 앞 구분값에 따라 다른 규격으로 읽고 데이터(D)만 저장합니다. 적재 전에 트레일러(T)의 건수를 확인하는 스텝을 먼저 돌려, 건수가 다르거나 트레일러가 없는(중간에 잘린) 파일은 한 건도 넣지 않습니다. 모르는 구분값이 나오면 에러가 납니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.mapping.PatternMatchingCompositeLineMapper;
+import org.springframework.batch.item.file.transform.DelimitedLineTokenizer;
+import org.springframework.batch.item.file.transform.LineTokenizer;
+import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+public record Header(String workDate) {
+}
+
+public record Trailer(int count) {
+}
+
+static LineTokenizer pipe(String... names) {
+    DelimitedLineTokenizer tokenizer = new DelimitedLineTokenizer("|");
+    tokenizer.setNames(names);
+    return tokenizer;
+}
+
+static void checkTrailer(Path file) throws IOException {
+    int count = 0;
+    String last = "";
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = in.readLine()) != null) {
+            if (line.startsWith("D|")) {
+                count++;
+            }
+            last = line;
+        }
+    }
+    if (!last.equals("T|" + count)) {
+        throw new IllegalStateException("트레일러가 틀렸습니다. 데이터 " + count + "건 · 마지막 줄 " + last);
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    @StepScope
+    FlatFileItemReader<Object> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        PatternMatchingCompositeLineMapper<Object> mapper = new PatternMatchingCompositeLineMapper<>();
+        mapper.setTokenizers(Map.of(
+                "H|*", pipe("type", "workDate"),
+                "D|*", pipe("type", "partNo", "partNm", "qty"),
+                "T|*", pipe("type", "count")));
+        mapper.setFieldSetMappers(Map.of(
+                "H|*", f -> new Header(f.readString("workDate")),
+                "D|*", f -> new Part(f.readString("partNo"), f.readString("partNm"), f.readInt("qty")),
+                "T|*", f -> new Trailer(f.readInt("count"))));
+        return new FlatFileItemReaderBuilder<Object>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .lineMapper(mapper)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, PlatformTransactionManager tx,
+                FlatFileItemReader<Object> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        Step checkStep = new StepBuilder("checkStep", jobRepository)
+                .tasklet((contribution, context) -> {
+                    checkTrailer(Path.of((String) context.getStepContext().getJobParameters().get("inputFile")));
+                    return RepeatStatus.FINISHED;
+                }, tx)
+                .build();
+        Step loadStep = new StepBuilder("loadStep", jobRepository)
+                .<Object, Part>chunk(1000, tx)
+                .reader(partReader)
+                .processor(item -> item instanceof Part part ? part : null)
+                .writer(partWriter)
+                .build();
+        return new JobBuilder("partJob", jobRepository).start(checkStep).next(loadStep).build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/parts_ok.txt", "in/parts_short.txt", "in/parts_cut.txt")) {
+    JobParameters params = new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters();
+    JobExecution execution = jobLauncher.run(job, params);
+    System.out.println(inputFile + " " + execution.getStatus());
+    for (Throwable e : execution.getAllFailureExceptions()) {
+        System.out.println("  " + e.getMessage());
+    }
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts_ok.txt
+H|20260302
+D|BRK-1001|브레이크 패드|120
+D|FLT-20|오일 필터|35
+T|2
+--- 파일 in/parts_short.txt
+H|20260303
+D|WPR-7|와이퍼|40
+T|2
+--- 파일 in/parts_cut.txt
+H|20260304
+D|BLT-3|볼트|900
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### DB 를 CSV 파일로 만들기(헤더 · 합계 줄)
+> 테이블을 커서로 조금씩 읽어 파일로 씁니다. 부품명에 쉼표나 따옴표가 있어도 칼럼이 안 밀리게 감쌉니다. 마지막 줄의 건수는 실제로 쓴 건수입니다. 엑셀로 바로 여는 파일이면 encoding 을 MS949 로 바꿉니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcCursorItemReader;
+import org.springframework.batch.item.database.builder.JdbcCursorItemReaderBuilder;
+import org.springframework.batch.item.file.FlatFileItemWriter;
+import org.springframework.batch.item.file.builder.FlatFileItemWriterBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.DataClassRowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static String csv(String value) {
+    if (value == null) {
+        return "";
+    }
+    if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+    return value;
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    JdbcCursorItemReader<Part> partReader(DataSource dataSource) {
+        return new JdbcCursorItemReaderBuilder<Part>()
+                .name("partReader")
+                .dataSource(dataSource)
+                .fetchSize(1000)
+                .sql("""
+                        SELECT
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                          FROM PART
+                         ORDER BY PART_NO
+                        """)
+                .rowMapper(new DataClassRowMapper<>(Part.class))
+                .build();
+    }
+
+    @Bean
+    @StepScope
+    FlatFileItemWriter<Part> partWriter(@Value("#{stepExecution}") StepExecution step) {
+        return new FlatFileItemWriterBuilder<Part>()
+                .name("partWriter")
+                .resource(new FileSystemResource("out/parts.csv"))
+                .encoding("UTF-8")
+                .lineSeparator("\n")
+                .headerCallback(out -> out.write("부품번호,부품명,수량"))
+                .lineAggregator(part -> csv(part.partNo()) + "," + csv(part.partNm()) + "," + part.qty())
+                .footerCallback(out -> out.write("합계," + step.getWriteCount() + "건"))
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  JdbcCursorItemReader<Part> partReader, FlatFileItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+System.out.print(Files.readString(Path.of("out/parts.csv")));
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "BRK-1001", "브레이크 패드", 120);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "FLT-20", "필터, 오일용 \"대\"", 35);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "WPR-7", null, 0);
+
+### 다 만든 뒤에 파일 이름 바꾸기
+> 받는 쪽이 절반만 쓴 파일을 가져가지 않게 .tmp 로 쓰고, 스텝이 성공하면 다음 스텝에서 진짜 이름으로 바꿉니다. 실패하면 .tmp 만 남고 out/parts.csv 는 그대로입니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcCursorItemReader;
+import org.springframework.batch.item.database.builder.JdbcCursorItemReaderBuilder;
+import org.springframework.batch.item.file.FlatFileItemWriter;
+import org.springframework.batch.item.file.builder.FlatFileItemWriterBuilder;
+import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.DataClassRowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static String csv(String value) {
+    if (value == null) {
+        return "";
+    }
+    if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+    return value;
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    JdbcCursorItemReader<Part> partReader(DataSource dataSource) {
+        return new JdbcCursorItemReaderBuilder<Part>()
+                .name("partReader")
+                .dataSource(dataSource)
+                .fetchSize(1000)
+                .sql("""
+                        SELECT
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                          FROM PART
+                         ORDER BY PART_NO
+                        """)
+                .rowMapper(new DataClassRowMapper<>(Part.class))
+                .build();
+    }
+
+    @Bean
+    FlatFileItemWriter<Part> partWriter() {
+        return new FlatFileItemWriterBuilder<Part>()
+                .name("partWriter")
+                .resource(new FileSystemResource("out/parts.csv.tmp"))
+                .encoding("UTF-8")
+                .lineSeparator("\n")
+                .headerCallback(out -> out.write("부품번호,부품명,수량"))
+                .lineAggregator(part -> csv(part.partNo()) + "," + csv(part.partNm()) + "," + part.qty())
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, PlatformTransactionManager tx,
+                JdbcCursorItemReader<Part> partReader, FlatFileItemWriter<Part> partWriter) {
+        Step writeStep = new StepBuilder("writeStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .writer(partWriter)
+                .build();
+        Step renameStep = new StepBuilder("renameStep", jobRepository)
+                .tasklet((contribution, context) -> {
+                    Files.move(Path.of("out/parts.csv.tmp"), Path.of("out/parts.csv"), StandardCopyOption.REPLACE_EXISTING);
+                    return RepeatStatus.FINISHED;
+                }, tx)
+                .build();
+        return new JobBuilder("partJob", jobRepository).start(writeStep).next(renameStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+System.out.println("parts.csv " + Files.exists(Path.of("out/parts.csv")) + " · parts.csv.tmp " + Files.exists(Path.of("out/parts.csv.tmp")));
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "BRK-1001", "브레이크 패드", 120);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "FLT-20", "필터, 오일용 \"대\"", 35);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "WPR-7", null, 0);
+
+### DB 를 고정 길이 파일로 만들기
+> 길이를 MS949 바이트로 맞춰 씁니다. formatted() 의 %-20s 는 문자 수로 채워 한글이 있으면 줄 길이가 어긋납니다. 규격보다 길거나 MS949 에 없는 글자가 있으면 자르거나 ? 로 바꾸지 않고 실패시킵니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcCursorItemReader;
+import org.springframework.batch.item.database.builder.JdbcCursorItemReaderBuilder;
+import org.springframework.batch.item.file.FlatFileItemWriter;
+import org.springframework.batch.item.file.builder.FlatFileItemWriterBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.DataClassRowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static String text(String value, int length) {
+    String v = value == null ? "" : value;
+    if (!MS949.newEncoder().canEncode(v)) {
+        throw new IllegalArgumentException("MS949 에 없는 글자가 있습니다: " + v);
+    }
+    int pad = length - v.getBytes(MS949).length;
+    if (pad < 0) {
+        throw new IllegalArgumentException(length + "바이트를 넘습니다: " + v);
+    }
+    return v + " ".repeat(pad);
+}
+
+static String number(int value, int length) {
+    String v = String.format("%0" + length + "d", value);
+    if (value < 0 || v.length() > length) {
+        throw new IllegalArgumentException(length + "자리 숫자가 아닙니다: " + value);
+    }
+    return v;
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    JdbcCursorItemReader<Part> partReader(DataSource dataSource) {
+        return new JdbcCursorItemReaderBuilder<Part>()
+                .name("partReader")
+                .dataSource(dataSource)
+                .fetchSize(1000)
+                .sql("""
+                        SELECT
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                          FROM PART
+                         ORDER BY PART_NO
+                        """)
+                .rowMapper(new DataClassRowMapper<>(Part.class))
+                .build();
+    }
+
+    // 규격: 부품번호 10 · 부품명 20 · 수량 8 (바이트)
+    @Bean
+    FlatFileItemWriter<Part> partWriter() {
+        return new FlatFileItemWriterBuilder<Part>()
+                .name("partWriter")
+                .resource(new FileSystemResource("out/parts.dat"))
+                .encoding("MS949")
+                .lineSeparator("\r\n")
+                .lineAggregator(part -> text(part.partNo(), 10) + text(part.partNm(), 20) + number(part.qty(), 8))
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  JdbcCursorItemReader<Part> partReader, FlatFileItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (String line : Files.readAllLines(Path.of("out/parts.dat"), MS949)) {
+    System.out.println("[" + line + "] " + line.getBytes(MS949).length + "바이트");
+}
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "BRK-1001", "브레이크 패드", 120);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "FLT-20", "오일 필터 A", 35);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "WPR-7", null, 0);
+
+### 건수마다 파일 나눠 쓰기
+> 한 파일에 정한 건수까지만 넣고 다음 파일로 넘어갑니다. 파일마다 헤더가 들어갑니다. 받는 쪽에 건수 제한이 있을 때 씁니다. MultiResourceItemWriter 는 폴더를 만들어 주지 않으므로 먼저 만듭니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcCursorItemReader;
+import org.springframework.batch.item.database.builder.JdbcCursorItemReaderBuilder;
+import org.springframework.batch.item.file.FlatFileItemWriter;
+import org.springframework.batch.item.file.MultiResourceItemWriter;
+import org.springframework.batch.item.file.builder.FlatFileItemWriterBuilder;
+import org.springframework.batch.item.file.builder.MultiResourceItemWriterBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.DataClassRowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static String csv(String value) {
+    if (value == null) {
+        return "";
+    }
+    if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+    return value;
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    JdbcCursorItemReader<Part> partReader(DataSource dataSource) {
+        return new JdbcCursorItemReaderBuilder<Part>()
+                .name("partReader")
+                .dataSource(dataSource)
+                .fetchSize(1000)
+                .sql("""
+                        SELECT
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                          FROM PART
+                         ORDER BY PART_NO
+                        """)
+                .rowMapper(new DataClassRowMapper<>(Part.class))
+                .build();
+    }
+
+    @Bean
+    MultiResourceItemWriter<Part> partWriter() throws IOException {
+        Files.createDirectories(Path.of("out"));
+        FlatFileItemWriter<Part> oneFile = new FlatFileItemWriterBuilder<Part>()
+                .name("oneFileWriter")
+                .encoding("UTF-8")
+                .lineSeparator("\n")
+                .headerCallback(out -> out.write("부품번호,부품명,수량"))
+                .lineAggregator(part -> csv(part.partNo()) + "," + csv(part.partNm()) + "," + part.qty())
+                .build();
+        return new MultiResourceItemWriterBuilder<Part>()
+                .name("partWriter")
+                .resource(new FileSystemResource("out/parts_"))
+                .resourceSuffixCreator(index -> String.format("%03d.csv", index))
+                .itemCountLimitPerResource(2)
+                .delegate(oneFile)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  JdbcCursorItemReader<Part> partReader, MultiResourceItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (int i = 1; Files.exists(Path.of(String.format("out/parts_%03d.csv", i))); i++) {
+    Path file = Path.of(String.format("out/parts_%03d.csv", i));
+    System.out.println(file.getFileName() + " " + (Files.readAllLines(file).size() - 1) + "건");
+}
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "BLT-3", "볼트", 900);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "BRK-1001", "브레이크 패드", 120);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "FLT-20", "오일 필터", 35);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "NUT-8", "너트", 700);
+jdbcTemplate.update("INSERT INTO PART VALUES (?, ?, ?)", "WPR-7", "와이퍼", 40);
+
+### DB 와 파일에 같이 쓰기(Composite)
+> 한 번 읽어 여러 곳에 모두 씁니다. 하나라도 실패하면 그 청크는 DB 도 파일도 되돌립니다. 적은 순서대로 쓰므로 에러가 날 만한 DB 를 앞에 둡니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileItemWriter;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.builder.FlatFileItemWriterBuilder;
+import org.springframework.batch.item.support.CompositeItemWriter;
+import org.springframework.batch.item.support.builder.CompositeItemWriterBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static String csv(String value) {
+    if (value == null) {
+        return "";
+    }
+    if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+    return value;
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> dbWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    FlatFileItemWriter<Part> fileWriter() {
+        return new FlatFileItemWriterBuilder<Part>()
+                .name("fileWriter")
+                .resource(new FileSystemResource("out/saved_parts.csv"))
+                .encoding("UTF-8")
+                .lineSeparator("\n")
+                .headerCallback(out -> out.write("부품번호,부품명,수량"))
+                .lineAggregator(part -> csv(part.partNo()) + "," + csv(part.partNm()) + "," + part.qty())
+                .build();
+    }
+
+    @Bean
+    CompositeItemWriter<Part> partWriter(JdbcBatchItemWriter<Part> dbWriter, FlatFileItemWriter<Part> fileWriter) {
+        return new CompositeItemWriterBuilder<Part>().delegates(dbWriter, fileWriter).build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, CompositeItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+System.out.print(Files.readString(Path.of("out/saved_parts.csv")));
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,35
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 조건에 따라 다른 파일에 쓰기(Classifier)
+> 값에 따라 쓰는 곳을 고릅니다. 고르는 쪽(ClassifierCompositeItemWriter)은 파일을 열어 주지 않으므로 .stream() 에 쓰는 파일을 모두 등록해야 합니다. 빠뜨리면 Writer must be open 에러가 납니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileItemWriter;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.item.file.builder.FlatFileItemWriterBuilder;
+import org.springframework.batch.item.support.ClassifierCompositeItemWriter;
+import org.springframework.batch.item.support.builder.ClassifierCompositeItemWriterBuilder;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static String csv(String value) {
+    if (value == null) {
+        return "";
+    }
+    if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+    return value;
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    FlatFileItemWriter<Part> stockWriter() {
+        return new FlatFileItemWriterBuilder<Part>()
+                .name("stockWriter")
+                .resource(new FileSystemResource("out/in_stock.csv"))
+                .encoding("UTF-8")
+                .lineSeparator("\n")
+                .headerCallback(out -> out.write("부품번호,부품명,수량"))
+                .lineAggregator(part -> csv(part.partNo()) + "," + csv(part.partNm()) + "," + part.qty())
+                .build();
+    }
+
+    @Bean
+    FlatFileItemWriter<Part> emptyWriter() {
+        return new FlatFileItemWriterBuilder<Part>()
+                .name("emptyWriter")
+                .resource(new FileSystemResource("out/sold_out.csv"))
+                .encoding("UTF-8")
+                .lineSeparator("\n")
+                .headerCallback(out -> out.write("부품번호,부품명,수량"))
+                .lineAggregator(part -> csv(part.partNo()) + "," + csv(part.partNm()) + "," + part.qty())
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx, FlatFileItemReader<Part> partReader,
+                  @Qualifier("stockWriter") FlatFileItemWriter<Part> stockWriter, @Qualifier("emptyWriter") FlatFileItemWriter<Part> emptyWriter) {
+        ClassifierCompositeItemWriter<Part> writer = new ClassifierCompositeItemWriterBuilder<Part>()
+                .classifier(part -> part.qty() > 0 ? stockWriter : emptyWriter)
+                .build();
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .writer(writer)
+                .stream(stockWriter)
+                .stream(emptyWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+System.out.println("재고 있음 " + (Files.readAllLines(Path.of("out/in_stock.csv")).size() - 1) + "건");
+System.out.println("재고 없음 " + (Files.readAllLines(Path.of("out/sold_out.csv")).size() - 1) + "건");
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,0
+WPR-7,와이퍼,40
+
+### 적재가 끝난 파일 옮기는 스텝(Tasklet)
+> 읽고 쓰는 스텝이 성공한 뒤에만 파일을 done 폴더로 옮깁니다. 파일 옮기기 · 삭제 · 외부 명령처럼 한 번만 하는 일은 Tasklet 으로 만듭니다. done 에 같은 이름이 있으면 덮어쓰지 않고 실패합니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static Path move(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    return Files.move(file, dir.resolve(file.getFileName()));
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, PlatformTransactionManager tx,
+                FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        Step loadStep = new StepBuilder("loadStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .writer(partWriter)
+                .build();
+        Step moveStep = new StepBuilder("moveStep", jobRepository)
+                .tasklet((contribution, context) -> {
+                    move(Path.of("in/parts.csv"), Path.of("done"));
+                    return RepeatStatus.FINISHED;
+                }, tx)
+                .build();
+        return new JobBuilder("partJob", jobRepository).start(loadStep).next(moveStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution execution = jobLauncher.run(job, params);
+System.out.println(execution.getStatus());
+System.out.println("in " + Files.exists(Path.of("in/parts.csv")) + " · done " + Files.exists(Path.of("done/parts.csv")));
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,35
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 스텝이 실패하면 다른 스텝으로 보내기
+> 적재가 성공하면 done, 실패하면 error 폴더로 옮깁니다. on("FAILED") 뒤에 fail() 을 붙여야 Job 이 FAILED 로 끝납니다. end() 로 끝내면 적재가 실패했는데도 배치가 성공으로 보입니다. 실패한 스텝은 ABANDONED 로 남아 재시작해도 다시 돌지 않으므로, 고친 파일은 새 이름으로 다시 넣습니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static Path move(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    return Files.move(file, dir.resolve(file.getFileName()));
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    @StepScope
+    FlatFileItemReader<Part> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Step doneStep(JobRepository jobRepository, PlatformTransactionManager tx) {
+        return moveStep("doneStep", "done", jobRepository, tx);
+    }
+
+    @Bean
+    Step errorStep(JobRepository jobRepository, PlatformTransactionManager tx) {
+        return moveStep("errorStep", "error", jobRepository, tx);
+    }
+
+    private static Step moveStep(String name, String dir, JobRepository jobRepository, PlatformTransactionManager tx) {
+        return new StepBuilder(name, jobRepository)
+                .tasklet((contribution, context) -> {
+                    String inputFile = (String) context.getStepContext().getJobParameters().get("inputFile");
+                    move(Path.of(inputFile), Path.of(dir));
+                    return RepeatStatus.FINISHED;
+                }, tx)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, @Qualifier("partStep") Step partStep,
+                @Qualifier("doneStep") Step doneStep, @Qualifier("errorStep") Step errorStep) {
+        return new JobBuilder("partJob", jobRepository)
+                .start(partStep).on("FAILED").to(errorStep).on("*").fail()
+                .from(partStep).on("*").to(doneStep)
+                .end()
+                .build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/parts_20260301.csv", "in/parts_20260302.csv")) {
+    JobParameters params = new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters();
+    JobExecution execution = jobLauncher.run(job, params);
+    System.out.println(inputFile + " " + execution.getStatus());
+    for (StepExecution step : execution.getStepExecutions()) {
+        System.out.println("  " + step.getStepName() + " " + step.getStatus());
+    }
+}
+--- 파일 in/parts_20260301.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+--- 파일 in/parts_20260302.csv
+부품번호,부품명,수량
+FLT-20,오일 필터,열개
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 실패한 곳부터 다시 돌리기(재시작)
+> 실패한 Job 을 같은 파라미터로 다시 돌리면 커밋된 다음 줄부터 이어서 읽습니다. 리더의 name 과 줄 수로 위치를 기억하므로, 파일을 고칠 때 앞쪽 줄을 지우거나 더하면 위치가 어긋납니다. 틀린 줄만 고칩니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    FlatFileItemReader<Part> partReader() {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource("in/parts.csv"))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(2, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+JobExecution first = jobLauncher.run(job, params);
+System.out.println("첫 실행 " + first.getStatus() + " · 저장된 건수 " + jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PART", Integer.class));
+
+Path file = Path.of("in/parts.csv");
+Files.writeString(file, Files.readString(file).replace("열개", "10"));
+
+JobExecution second = jobLauncher.run(job, params);
+for (StepExecution step : second.getStepExecutions()) {
+    System.out.println("다시 실행 " + second.getStatus() + " · 이번에 읽은 건수 " + step.getReadCount());
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BLT-3,볼트,900
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,35
+NUT-8,너트,열개
+WPR-7,와이퍼,40
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 같은 날짜로 두 번 돌리지 않기 · 다시 돌리기
+> 성공한 Job 을 같은 파라미터로 다시 돌리면 예외가 나서 두 번 적재되지 않습니다. 일부러 다시 돌릴 때만 RunIdIncrementer 로 run.id 를 올립니다. 늘 run.id 를 올리면 중복 방지와 재시작이 둘 다 안 되므로 평소에는 쓰지 않습니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.explore.JobExplorer;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.launch.support.RunIdIncrementer;
+import org.springframework.batch.core.repository.JobInstanceAlreadyCompleteException;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+
+@Configuration
+static class CloseJobConfig {
+    @Bean
+    Job closeJob(JobRepository jobRepository, PlatformTransactionManager tx) {
+        Step step = new StepBuilder("closeStep", jobRepository)
+                .tasklet((contribution, context) -> {
+                    System.out.println("마감 실행 " + context.getStepContext().getJobParameters().get("workDate"));
+                    return RepeatStatus.FINISHED;
+                }, tx)
+                .build();
+        return new JobBuilder("closeJob", jobRepository)
+                .incrementer(new RunIdIncrementer())
+                .start(step)
+                .build();
+    }
+}
+--- 사용
+JobParameters params = new JobParametersBuilder().addString("workDate", "20260302").toJobParameters();
+System.out.println(jobLauncher.run(job, params).getStatus());
+try {
+    jobLauncher.run(job, params);
+} catch (JobInstanceAlreadyCompleteException e) {
+    System.out.println("이미 끝난 날짜라 돌리지 않습니다");
+}
+JobParameters again = new JobParametersBuilder(context.getBean(JobExplorer.class))
+        .addString("workDate", "20260302")
+        .getNextJobParameters(job)
+        .toJobParameters();
+System.out.println("run.id " + again.getLong("run.id") + " " + jobLauncher.run(job, again).getStatus());
+
+### 끝나면 처리 건수 남기기(리스너)
+> Job 이 끝날 때 스텝마다 읽은 · 거른 · 저장한 · 건너뛴 건수와 실패 원인을 한 번에 남깁니다. 실패해도 불리므로 메일 · 알림도 여기서 보냅니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.List;
+import javax.sql.DataSource;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobExecutionListener;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileParseException;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static class SummaryListener implements JobExecutionListener {
+    @Override
+    public void afterJob(JobExecution job) {
+        System.out.println(job.getJobInstance().getJobName() + " " + job.getStatus());
+        for (StepExecution step : job.getStepExecutions()) {
+            System.out.println("  " + step.getStepName() + " 읽음 " + step.getReadCount() + " · 거름 " + step.getFilterCount()
+                    + " · 저장 " + step.getWriteCount() + " · 건너뜀 " + step.getSkipCount());
+        }
+        for (Throwable e : job.getAllFailureExceptions()) {
+            System.out.println("  실패 원인 " + e.getClass().getSimpleName());
+        }
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    @StepScope
+    FlatFileItemReader<Part> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader)
+                .processor(part -> part.qty() == 0 ? null : part)
+                .writer(partWriter)
+                .faultTolerant()
+                .skip(FlatFileParseException.class)
+                .skipLimit(1)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).listener(new SummaryListener()).start(partStep).build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/parts_20260301.csv", "in/parts_20260302.csv")) {
+    jobLauncher.run(job, new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters());
+}
+--- 파일 in/parts_20260301.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,0
+WPR-7,와이퍼,마흔
+BLT-3,볼트,900
+--- 파일 in/parts_20260302.csv
+부품번호,부품명,수량
+NUT-8,너트,칠백
+NUT-9,너트,팔백
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 청크 크기 정하기(커밋 단위)
+> 청크 크기만큼 모아 한 번에 저장하고 커밋합니다. 실패하면 그 청크만 되돌아가고 앞 청크는 남습니다. 보통 500~1,000 으로 시작합니다. 너무 작으면 커밋이 많아 느리고, 너무 크면 메모리와 되돌리는 양이 커집니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.util.List;
+import javax.sql.DataSource;
+import org.springframework.batch.core.ItemWriteListener;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.Chunk;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+static class ChunkLogListener implements ItemWriteListener<Part> {
+    @Override
+    public void afterWrite(Chunk<? extends Part> parts) {
+        System.out.println("  저장 " + parts.size() + "건");
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    private static final int CHUNK_SIZE = 3;
+
+    @Bean
+    @StepScope
+    FlatFileItemReader<Part> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(CHUNK_SIZE, tx)
+                .reader(partReader)
+                .writer(partWriter)
+                .listener(new ChunkLogListener())
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+for (String inputFile : List.of("in/parts_ok.csv", "in/parts_wrong.csv")) {
+    JobParameters params = new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters();
+    JobExecution execution = jobLauncher.run(job, params);
+    System.out.println(inputFile + " " + execution.getStatus() + " · 테이블 " + jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PART", Integer.class) + "건");
+}
+--- 파일 in/parts_ok.csv
+부품번호,부품명,수량
+BLT-1,볼트,10
+BLT-2,볼트,20
+BLT-3,볼트,30
+BLT-4,볼트,40
+BLT-5,볼트,50
+BLT-6,볼트,60
+BLT-7,볼트,70
+--- 파일 in/parts_wrong.csv
+부품번호,부품명,수량
+NUT-1,너트,10
+NUT-2,너트,20
+NUT-3,너트,30
+NUT-4,너트,40
+NUT-5,너트,오십
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");
+
+### 스케줄로 매일 돌리기
+> 매일 01시에 그날 파일을 적재합니다. 설정 클래스에 @EnableScheduling 을 붙이고, 부트가 켜질 때 Job 이 저절로 도는 것을 막으려면 spring.batch.job.enabled=false 를 넣습니다. jobLauncher.run 은 Job 이 실패해도 예외를 던지지 않으므로 상태를 꼭 확인합니다.
+@의존성 org.springframework.batch:spring-batch-core:5.2.2
+@자바 17
+--- 메서드
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobExecutionException;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+
+public record Part(String partNo, String partNm, int qty) {
+}
+
+@Component
+static class PartScheduler {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private final JobLauncher jobLauncher;
+    private final Job partJob;
+
+    PartScheduler(JobLauncher jobLauncher, Job partJob) {
+        this.jobLauncher = jobLauncher;
+        this.partJob = partJob;
+    }
+
+    @Scheduled(cron = "0 0 1 * * *", zone = "Asia/Seoul")
+    public void runDaily() throws JobExecutionException {
+        run(LocalDate.now(SEOUL));
+    }
+
+    public void run(LocalDate workDate) throws JobExecutionException {
+        String inputFile = "in/parts_" + workDate.format(DateTimeFormatter.BASIC_ISO_DATE) + ".csv";
+        JobExecution execution = jobLauncher.run(partJob, new JobParametersBuilder().addString("inputFile", inputFile).toJobParameters());
+        if (execution.getStatus() != BatchStatus.COMPLETED) {
+            throw new JobExecutionException("부품 적재 실패 " + inputFile + " " + execution.getStatus());
+        }
+        System.out.println("부품 적재 성공 " + inputFile);
+    }
+}
+
+@Configuration
+static class PartJobConfig {
+    @Bean
+    @StepScope
+    FlatFileItemReader<Part> partReader(@Value("#{jobParameters['inputFile']}") String inputFile) {
+        return new FlatFileItemReaderBuilder<Part>()
+                .name("partReader")
+                .resource(new FileSystemResource(inputFile))
+                .encoding("UTF-8")
+                .linesToSkip(1)
+                .delimited().names("partNo", "partNm", "qty")
+                .targetType(Part.class)
+                .build();
+    }
+
+    @Bean
+    JdbcBatchItemWriter<Part> partWriter(DataSource dataSource) {
+        return new JdbcBatchItemWriterBuilder<Part>()
+                .dataSource(dataSource)
+                .sql("""
+                        INSERT INTO PART (
+                               PART_NO
+                             , PART_NM
+                             , QTY
+                        ) VALUES (
+                               :partNo
+                             , :partNm
+                             , :qty
+                        )
+                        """)
+                .itemSqlParameterSourceProvider(SimplePropertySqlParameterSource::new)
+                .build();
+    }
+
+    @Bean
+    Step partStep(JobRepository jobRepository, PlatformTransactionManager tx,
+                  FlatFileItemReader<Part> partReader, JdbcBatchItemWriter<Part> partWriter) {
+        return new StepBuilder("partStep", jobRepository)
+                .<Part, Part>chunk(1000, tx)
+                .reader(partReader).writer(partWriter)
+                .build();
+    }
+
+    @Bean
+    Job partJob(JobRepository jobRepository, Step partStep) {
+        return new JobBuilder("partJob", jobRepository).start(partStep).build();
+    }
+}
+--- 사용
+PartScheduler scheduler = context.getBean(PartScheduler.class);
+scheduler.run(LocalDate.of(2026, 3, 2));
+try {
+    scheduler.run(LocalDate.of(2026, 3, 3));
+} catch (JobExecutionException e) {
+    System.out.println(e.getMessage());
+}
+for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT * FROM PART ORDER BY PART_NO")) {
+    System.out.println(row);
+}
+--- 파일 in/parts_20260302.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,120
+FLT-20,오일 필터,35
+--- 준비
+jdbcTemplate.execute("CREATE TABLE PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100), QTY NUMBER(10))");

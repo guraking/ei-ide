@@ -1,0 +1,2076 @@
+## CSV 읽기
+
+### CSV 파일을 행 목록으로 읽기 (따옴표 처리)
+> 따옴표 안의 쉼표 · 줄바꿈, 따옴표 한 글자를 뜻하는 "" 까지 처리합니다. 빈 값도 칼럼으로 남고, 마지막 줄에 줄바꿈이 없어도 읽습니다. 빈 줄은 빈 값 한 개짜리 행으로 나옵니다. 따옴표가 안 닫힌 파일은 에러로 알립니다. 파일 전체를 메모리에 올립니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<List<String>> readCsv(Path file, Charset charset) throws IOException {
+    List<List<String>> rows = new ArrayList<>();
+    List<String> row = new ArrayList<>();
+    StringBuilder value = new StringBuilder();
+    boolean quoted = false;
+    boolean closed = false;
+    try (BufferedReader in = Files.newBufferedReader(file, charset)) {
+        int c;
+        while ((c = in.read()) != -1) {
+            if (quoted) {
+                if (c == '"') {
+                    quoted = false;
+                    closed = true;
+                } else {
+                    value.append((char) c);
+                }
+                continue;
+            }
+            if (c == '"' && (closed || value.length() == 0)) {
+                if (closed) {
+                    value.append('"');
+                }
+                quoted = true;
+            } else if (c == ',' || c == '\n') {
+                row.add(value.toString());
+                value.setLength(0);
+                if (c == '\n') {
+                    rows.add(row);
+                    row = new ArrayList<>();
+                }
+            } else if (c != '\r') {
+                value.append((char) c);
+            }
+            closed = false;
+        }
+    }
+    if (quoted) {
+        throw new IOException((rows.size() + 1) + "행: 따옴표가 닫히지 않았습니다.");
+    }
+    if (closed || value.length() > 0 || !row.isEmpty()) {
+        row.add(value.toString());
+        rows.add(row);
+    }
+    return rows;
+}
+--- 사용
+for (List<String> row : readCsv(Paths.get("in/parts.csv"), StandardCharsets.UTF_8)) {
+    System.out.println(row.size() + "개 " + row.toString().replace("\n", "\\n"));
+}
+try {
+    readCsv(Paths.get("in/broken.csv"), StandardCharsets.UTF_8);
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+--- 파일 in/broken.csv
+부품번호,부품명
+BRK-1001,"브레이크 패드
+--- 준비
+String text = "부품번호,부품명,규격,비고\r\n"
+        + "BRK-1001,\"패드, 앞\",\"10\"\" 디스크용\",\r\n"
+        + "FLT-2001,오일 필터,\"\",\"교환 주기\n1만 km\"\r\n"
+        + "SPK-3001,점화 플러그,5\" 연장형,마지막 줄";
+Files.write(Paths.get("in/parts.csv"), text.getBytes(StandardCharsets.UTF_8));
+
+### 따옴표가 없는 단순 CSV 읽기
+> 값에 쉼표 · 따옴표가 절대 없는 파일(코드 목록, 시스템이 만든 숫자 파일)이면 split(",", -1) 로 충분합니다. -1 이 없으면 줄 끝 빈 칼럼이 사라집니다. 따옴표가 보이면 칼럼이 밀리므로 멈추고 알립니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static List<String[]> readSimple(Path file) throws IOException {
+    List<String[]> rows = new ArrayList<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        int lineNo = 0;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            if (line.indexOf('"') >= 0) {
+                throw new IOException(lineNo + "줄: 따옴표가 있어 단순 CSV 로 읽을 수 없습니다. [" + line + "]");
+            }
+            rows.add(line.split(",", -1));
+        }
+    }
+    return rows;
+}
+--- 사용
+for (String[] cols : readSimple(Paths.get("in/stock.csv"))) {
+    System.out.println(cols.length + "개 " + Arrays.toString(cols));
+}
+try {
+    readSimple(Paths.get("in/quoted.csv"));
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+--- 파일 in/stock.csv
+BRK-1001,120,V001
+FLT-2001,,
+
+SPK-3001,4,
+--- 파일 in/quoted.csv
+BRK-1001,120,V001
+FLT-2001,"1,200",V002
+
+### 헤더 이름으로 값 꺼내기
+> 칼럼 번호 대신 헤더 이름으로 꺼내면 보내는 쪽이 칼럼 순서를 바꾸거나 끼워 넣어도 틀리지 않습니다. 값 안에 줄바꿈이 있는 파일은 「따옴표 안 줄바꿈이 있는 CSV 를 한 건씩 읽기」 를 씁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+static List<String> splitCsv(String line) {
+    List<String> cols = new ArrayList<>();
+    StringBuilder value = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+        char c = line.charAt(i);
+        if (quoted && c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+            value.append('"');
+            i++;
+        } else if (c == '"' && (quoted || value.length() == 0)) {
+            quoted = !quoted;
+        } else if (c == ',' && !quoted) {
+            cols.add(value.toString());
+            value.setLength(0);
+        } else {
+            value.append(c);
+        }
+    }
+    if (quoted) {
+        throw new IllegalArgumentException("따옴표가 닫히지 않았습니다.");
+    }
+    cols.add(value.toString());
+    return cols;
+}
+
+static List<Map<String, String>> readRows(Path file) throws IOException {
+    List<Map<String, String>> rows = new ArrayList<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line = in.readLine();
+        if (line == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        List<String> header = splitCsv(line);
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            List<String> cols = splitCsv(line);
+            if (cols.size() != header.size()) {
+                throw new IOException(lineNo + "줄: 칼럼이 " + cols.size() + "개입니다(헤더 " + header.size() + "개).");
+            }
+            Map<String, String> row = new LinkedHashMap<>();
+            for (int i = 0; i < header.size(); i++) {
+                row.put(header.get(i).trim(), cols.get(i));
+            }
+            rows.add(row);
+        }
+    }
+    return rows;
+}
+--- 사용
+for (String name : new String[]{"parts_v1.csv", "parts_v2.csv"}) {
+    for (Map<String, String> row : readRows(Paths.get("in", name))) {
+        System.out.println(name + " " + row.get("부품번호") + " / " + row.get("부품명") + " / " + row.get("수량"));
+    }
+}
+--- 파일 in/parts_v1.csv
+부품번호,부품명,수량
+BRK-1001,"패드, 앞","1,200"
+--- 파일 in/parts_v2.csv
+수량, 부품번호 ,창고,부품명
+30,FLT-2001,A동,오일 필터
+
+### 거래처마다 다른 헤더 이름 맞추기
+> 같은 칼럼을 「부품번호」 「품번」 「PART_NO」 처럼 다르게 보내는 파일을 읽습니다. 공백 · 대소문자 · _ 차이는 무시합니다. 맞는 헤더가 없거나 둘 이상이면 에러로 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+static final String[] PART_NO = {"부품번호", "품번", "PART_NO"};
+static final String[] QTY = {"수량", "QTY", "주문수량"};
+
+static String normalize(String header) {
+    return header.replaceAll("[\\s_]", "").toUpperCase(Locale.ROOT);
+}
+
+static int indexOf(String[] header, String... names) throws IOException {
+    int found = -1;
+    for (int i = 0; i < header.length; i++) {
+        for (String name : names) {
+            if (normalize(header[i]).equals(normalize(name))) {
+                if (found >= 0) {
+                    throw new IOException("같은 뜻의 헤더가 두 개입니다: " + header[found] + ", " + header[i]);
+                }
+                found = i;
+            }
+        }
+    }
+    if (found < 0) {
+        throw new IOException("헤더가 없습니다: " + Arrays.toString(names));
+    }
+    return found;
+}
+--- 사용
+for (String name : new String[]{"V001.csv", "V002.csv", "V003.csv", "V004.csv"}) {
+    List<String> lines = Files.readAllLines(Paths.get("in", name), StandardCharsets.UTF_8);
+    String[] header = lines.get(0).split(",", -1);
+    try {
+        int partNo = indexOf(header, PART_NO);
+        int qty = indexOf(header, QTY);
+        String[] cols = lines.get(1).split(",", -1);
+        System.out.println(name + " 부품번호 " + cols[partNo] + " 수량 " + cols[qty]);
+    } catch (IOException e) {
+        System.out.println(name + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/V001.csv
+부품번호,수량
+BRK-1001,120
+--- 파일 in/V002.csv
+순번,part no,주문 수량
+1,FLT-2001,30
+--- 파일 in/V003.csv
+품번,단가
+SPK-3001,4200
+--- 파일 in/V004.csv
+품번,부품번호,수량
+A-1,OIL-4001,5
+
+### 필수 칼럼 헤더 확인하기
+> 데이터를 읽기 전에 헤더부터 확인해 없는 칼럼을 한 번에 모두 알립니다. 같은 이름의 헤더가 두 번 나오는 파일도 잡습니다. 모르는 칼럼은 있어도 되므로 알리기만 합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+static final List<String> REQUIRED = Arrays.asList("부품번호", "부품명", "수량", "납기일");
+
+static List<String> checkHeader(List<String> header) {
+    List<String> errors = new ArrayList<>();
+    for (String name : REQUIRED) {
+        int count = Collections.frequency(header, name);
+        if (count == 0) {
+            errors.add("[" + name + "] 칼럼이 없습니다.");
+        } else if (count > 1) {
+            errors.add("[" + name + "] 칼럼이 " + count + "개입니다.");
+        }
+    }
+    return errors;
+}
+--- 사용
+for (String name : new String[]{"ok.csv", "missing.csv"}) {
+    try (BufferedReader in = Files.newBufferedReader(Paths.get("in", name), StandardCharsets.UTF_8)) {
+        String line = in.readLine();
+        List<String> header = Arrays.asList(line == null ? new String[0] : line.split(",", -1));
+        List<String> unknown = new ArrayList<>(header);
+        unknown.removeAll(REQUIRED);
+        System.out.println(name + " 에러 " + checkHeader(header) + " / 모르는 칼럼 " + unknown);
+    }
+}
+--- 파일 in/ok.csv
+납기일,부품번호,부품명,수량,창고
+2026-03-10,BRK-1001,브레이크 패드,120,A동
+--- 파일 in/missing.csv
+부품번호,수량,부품번호
+BRK-1001,120,BRK-1001
+
+### 칼럼이 모자라거나 남는 줄 찾기
+> 값에 따옴표 없는 쉼표가 들었거나 줄이 중간에 끊기면 칼럼 수가 달라집니다. 그대로 쓰면 옆 칼럼 값이 들어가므로 그 줄은 뺍니다. 엑셀이 줄 끝에 붙인 빈 칼럼은 남아도 받아 줍니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<String> splitCsv(String line) {
+    List<String> cols = new ArrayList<>();
+    StringBuilder value = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+        char c = line.charAt(i);
+        if (quoted && c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+            value.append('"');
+            i++;
+        } else if (c == '"' && (quoted || value.length() == 0)) {
+            quoted = !quoted;
+        } else if (c == ',' && !quoted) {
+            cols.add(value.toString());
+            value.setLength(0);
+        } else {
+            value.append(c);
+        }
+    }
+    if (quoted) {
+        throw new IllegalArgumentException("따옴표가 닫히지 않았습니다.");
+    }
+    cols.add(value.toString());
+    return cols;
+}
+
+/** 칼럼 수가 맞으면 null, 틀리면 이유. */
+static String checkColumns(List<String> cols, int expected) {
+    if (cols.size() < expected) {
+        return "칼럼 " + (expected - cols.size()) + "개 모자람";
+    }
+    for (int i = expected; i < cols.size(); i++) {
+        if (!cols.get(i).trim().isEmpty()) {
+            return "칼럼 " + (cols.size() - expected) + "개 남음";
+        }
+    }
+    return null;
+}
+--- 사용
+try (BufferedReader in = Files.newBufferedReader(Paths.get("in/parts.csv"), StandardCharsets.UTF_8)) {
+    String line = in.readLine();
+    if (line == null) {
+        throw new IOException("빈 파일입니다.");
+    }
+    int expected = splitCsv(line).size();
+    int lineNo = 1;
+    while ((line = in.readLine()) != null) {
+        lineNo++;
+        List<String> cols = splitCsv(line);
+        String error = checkColumns(cols, expected);
+        System.out.println(lineNo + "줄 " + (error == null ? "정상 " + cols.subList(0, expected) : "에러 " + error + " [" + line + "]"));
+    }
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,"패드, 앞",120
+BRK-1002,패드, 뒤,80
+FLT-2001,오일 필터
+SPK-3001,점화 플러그,4,,
+
+### CSV 를 객체(DTO) 목록으로 바꾸기
+> 헤더에서 칼럼 위치를 한 번 찾아 두고 줄마다 객체를 만듭니다. 틀린 값이 있으면 줄 번호와 함께 멈춥니다. 끝까지 읽고 에러를 모두 모으려면 「에러 줄 모으기」 예제를 씁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+
+static class Part {
+    String partNo;
+    String partNm;
+    int qty;
+    LocalDate dueDate;
+}
+
+static List<String> splitCsv(String line) {
+    List<String> cols = new ArrayList<>();
+    StringBuilder value = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+        char c = line.charAt(i);
+        if (quoted && c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+            value.append('"');
+            i++;
+        } else if (c == '"' && (quoted || value.length() == 0)) {
+            quoted = !quoted;
+        } else if (c == ',' && !quoted) {
+            cols.add(value.toString());
+            value.setLength(0);
+        } else {
+            value.append(c);
+        }
+    }
+    if (quoted) {
+        throw new IllegalArgumentException("따옴표가 닫히지 않았습니다.");
+    }
+    cols.add(value.toString());
+    return cols;
+}
+
+static List<Part> readParts(Path file) throws IOException {
+    List<Part> parts = new ArrayList<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line = in.readLine();
+        if (line == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        List<String> header = splitCsv(line);
+        int partNo = header.indexOf("부품번호");
+        int partNm = header.indexOf("부품명");
+        int qty = header.indexOf("수량");
+        int dueDate = header.indexOf("납기일");
+        if (partNo < 0 || partNm < 0 || qty < 0 || dueDate < 0) {
+            throw new IOException("필수 칼럼이 없습니다. 헤더 " + header);
+        }
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            try {
+                List<String> cols = splitCsv(line);
+                if (cols.size() != header.size()) {
+                    throw new IllegalArgumentException("칼럼이 " + cols.size() + "개입니다.");
+                }
+                Part part = new Part();
+                part.partNo = cols.get(partNo).trim();
+                part.partNm = cols.get(partNm).trim();
+                part.qty = Integer.parseInt(cols.get(qty).trim());
+                part.dueDate = LocalDate.parse(cols.get(dueDate).trim());
+                parts.add(part);
+            } catch (IllegalArgumentException | DateTimeParseException e) {
+                throw new IOException(lineNo + "줄: " + e.getMessage() + " [" + line + "]", e);
+            }
+        }
+    }
+    return parts;
+}
+--- 사용
+for (Part p : readParts(Paths.get("in/parts.csv"))) {
+    System.out.println(p.partNo + " / " + p.partNm + " / " + p.qty + " / " + p.dueDate);
+}
+try {
+    readParts(Paths.get("in/bad.csv"));
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량,납기일
+BRK-1001,"패드, 앞",120,2026-03-10
+
+FLT-2001,오일 필터,30,2026-03-12
+--- 파일 in/bad.csv
+부품번호,부품명,수량,납기일
+BRK-1001,브레이크 패드,120,2026-03-10
+SPK-3001,점화 플러그,,2026-03-12
+
+### 빈 값 · NULL 글자 정리하기
+> 공백만 있는 값과 「NULL」 「-」 처럼 값이 없다는 뜻으로 쓴 글자를 null 로 바꿉니다. 웹에서 복사한 값에 붙는 특수 공백(\u00A0)과 전각 공백은 trim 으로 안 빠지므로 따로 뺍니다. 무엇을 빈 값으로 볼지는 보내는 쪽과 정합니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+static final Set<String> NULL_WORDS = new HashSet<>(Arrays.asList("NULL", "-", "N/A"));
+
+static String clean(String value) {
+    String text = value.replaceAll("^[\\s\\u00A0\\u3000]+|[\\s\\u00A0\\u3000]+$", "");
+    return text.isEmpty() || NULL_WORDS.contains(text.toUpperCase(Locale.ROOT)) ? null : text;
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/customers.csv"), StandardCharsets.UTF_8)) {
+    List<String> values = new ArrayList<>();
+    for (String value : line.split(",", -1)) {
+        values.add(clean(value));
+    }
+    System.out.println(values);
+}
+--- 준비
+String text = "C001, 한빛상사 ,서울\n"
+        + "C002,\u00A0대한유통\u3000,-\n"
+        + "C003,null,   \n"
+        + "C004,A-1 상사,\n";
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/customers.csv"), text.getBytes(StandardCharsets.UTF_8));
+
+### 수량 변환 (천 단위 콤마 · 빈 값)
+> "1,200" 은 1200 으로 바꾸고, 빈 값은 0 이 아니라 null 로 둡니다. 콤마 위치가 틀린 "12,00" 은 잘못 입력한 값일 수 있어 에러로 봅니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.regex.Pattern;
+
+static final Pattern QTY = Pattern.compile("[+-]?(\\d+|\\d{1,3}(,\\d{3})+)");
+
+static Integer toQty(String value) {
+    String text = value.trim();
+    if (text.isEmpty()) {
+        return null;
+    }
+    if (!QTY.matcher(text).matches()) {
+        throw new IllegalArgumentException("수량이 정수가 아닙니다. [" + value + "]");
+    }
+    try {
+        return Integer.valueOf(text.replace(",", ""));
+    } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("수량이 너무 큽니다. [" + value + "]", e);
+    }
+}
+--- 사용
+int lineNo = 0;
+for (String line : Files.readAllLines(Paths.get("in/qty.txt"), StandardCharsets.UTF_8)) {
+    lineNo++;
+    try {
+        System.out.println(lineNo + "줄 [" + line + "] -> " + toQty(line));
+    } catch (IllegalArgumentException e) {
+        System.out.println(lineNo + "줄 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/qty.txt
+120
+1,200
+ -5 
+
+12,00
+12.5
+3,000,000,000
+12O
+
+### 금액 변환 (소수 · 괄호 음수 · 통화 기호)
+> 금액은 double 로 바꾸면 소수가 어긋나므로 BigDecimal 로 읽습니다. 회계 파일의 (1,200) · 1,200- · △1,200 은 음수입니다. 빈 값은 null, 정한 모양이 아니면 에러입니다.
+--- 메서드
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.regex.Pattern;
+
+static final Pattern AMOUNT = Pattern.compile("(\\d+|\\d{1,3}(,\\d{3})+)(\\.\\d+)?");
+
+static BigDecimal toAmount(String value) {
+    // MS949 파일의 ₩ 는 \ 로 읽힌다
+    String text = value.replaceAll("[\\s₩\\\\원]", "");
+    if (text.isEmpty()) {
+        return null;
+    }
+    boolean minus = true;
+    if (text.startsWith("(") && text.endsWith(")")) {
+        text = text.substring(1, text.length() - 1);
+    } else if (text.startsWith("-") || text.startsWith("△")) {
+        text = text.substring(1);
+    } else if (text.endsWith("-")) {
+        text = text.substring(0, text.length() - 1);
+    } else {
+        minus = false;
+    }
+    if (!AMOUNT.matcher(text).matches()) {
+        throw new IllegalArgumentException("금액이 아닙니다. [" + value + "]");
+    }
+    BigDecimal amount = new BigDecimal(text.replace(",", ""));
+    return minus ? amount.negate() : amount;
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/amounts.txt"), StandardCharsets.UTF_8)) {
+    try {
+        System.out.println("[" + line + "] -> " + toAmount(line));
+    } catch (IllegalArgumentException e) {
+        System.out.println("에러 " + e.getMessage());
+    }
+}
+--- 파일 in/amounts.txt
+12,000
+1234.50
+₩ 3,500
+(1,200)
+1,200-
+△850
+
+-(500)
+1.234.567
+
+### 날짜 변환 (여러 형식)
+> 거래처마다 다른 날짜 모양을 차례로 맞춰 봅니다. ResolverStyle.STRICT 를 써야 2026-02-30 이 2월 28일로 조용히 바뀌지 않습니다. STRICT 에서는 연도를 yyyy 가 아니라 uuuu 로 적습니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.util.Arrays;
+import java.util.List;
+
+static final List<DateTimeFormatter> DATE_FORMATS = Arrays.asList(
+        DateTimeFormatter.ofPattern("uuuu-M-d").withResolverStyle(ResolverStyle.STRICT),
+        DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT),
+        DateTimeFormatter.ofPattern("uuuu/M/d").withResolverStyle(ResolverStyle.STRICT),
+        DateTimeFormatter.ofPattern("uuuu.M.d").withResolverStyle(ResolverStyle.STRICT),
+        DateTimeFormatter.ofPattern("uuuu년 M월 d일").withResolverStyle(ResolverStyle.STRICT));
+
+static LocalDate toDate(String value) {
+    String text = value.trim();
+    if (text.isEmpty()) {
+        return null;
+    }
+    for (DateTimeFormatter format : DATE_FORMATS) {
+        try {
+            return LocalDate.parse(text, format);
+        } catch (DateTimeParseException e) {
+            // 다음 형식으로 다시 본다
+        }
+    }
+    throw new IllegalArgumentException("날짜가 아닙니다. [" + value + "]");
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/dates.txt"), StandardCharsets.UTF_8)) {
+    try {
+        System.out.println("[" + line + "] -> " + toDate(line));
+    } catch (IllegalArgumentException e) {
+        System.out.println("에러 " + e.getMessage());
+    }
+}
+--- 파일 in/dates.txt
+2026-03-02
+20260302
+2026/3/2
+2026.03.02
+2026년 3월 2일
+
+2026-02-30
+03/02/2026
+
+### 엑셀 날짜 숫자(46083) 변환
+> 엑셀에서 날짜 셀이 「일반」 서식이면 CSV 에 46083 같은 숫자로 저장됩니다. 1899-12-30 에 더하면 날짜가 됩니다. 소수 부분은 시각이라 버리지 않고 알립니다. 수량 같은 숫자를 날짜로 잘못 읽지 않게 범위를 확인합니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+
+static final LocalDate EXCEL_BASE = LocalDate.of(1899, 12, 30);
+static final LocalDate MIN_DATE = LocalDate.of(2000, 1, 1);
+static final LocalDate MAX_DATE = LocalDate.of(2099, 12, 31);
+
+static LocalDate toDate(String value) {
+    String text = value.trim();
+    if (!text.matches("\\d{1,6}")) {
+        throw new IllegalArgumentException("엑셀 날짜 숫자가 아닙니다. [" + value + "]");
+    }
+    LocalDate date = EXCEL_BASE.plusDays(Integer.parseInt(text));
+    if (date.isBefore(MIN_DATE) || date.isAfter(MAX_DATE)) {
+        throw new IllegalArgumentException("날짜 범위를 벗어났습니다. [" + value + " = " + date + "]");
+    }
+    return date;
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/dates.txt"), StandardCharsets.UTF_8)) {
+    try {
+        System.out.println(line + " -> " + toDate(line));
+    } catch (IllegalArgumentException e) {
+        System.out.println("에러 " + e.getMessage());
+    }
+}
+--- 파일 in/dates.txt
+46083
+46022
+120
+46083.5
+2026-03-02
+
+### Y/N 값 맞추기
+> 「Y」 「1」 「TRUE」 「예」 「사용」 처럼 제각각인 값을 Y · N 으로 맞춥니다. 모르는 값을 N 으로 바꾸면 사용 중인 부품이 조용히 빠지므로 에러로 봅니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
+static final Set<String> YES = new HashSet<>(Arrays.asList("Y", "YES", "1", "TRUE", "O", "예", "사용"));
+static final Set<String> NO = new HashSet<>(Arrays.asList("N", "NO", "0", "FALSE", "X", "아니오", "미사용"));
+
+static String toYn(String value) {
+    String text = value.trim().toUpperCase(Locale.ROOT);
+    if (YES.contains(text)) {
+        return "Y";
+    }
+    if (NO.contains(text)) {
+        return "N";
+    }
+    throw new IllegalArgumentException(text.isEmpty() ? "사용 여부가 비었습니다." : "사용 여부를 알 수 없습니다. [" + value + "]");
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/parts.csv"), StandardCharsets.UTF_8)) {
+    String[] cols = line.split(",", -1);
+    try {
+        System.out.println(cols[0] + " " + toYn(cols[1]));
+    } catch (IllegalArgumentException e) {
+        System.out.println(cols[0] + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/parts.csv
+BRK-1001,Y
+FLT-2001,미사용
+SPK-3001,true
+OIL-4001,
+WIP-5001,보류
+BAT-6001, n 
+
+### 단위가 붙은 값 나누기 (10 EA · 3 BOX)
+> 숫자와 단위를 정규식으로 나눠 단위까지 확인합니다. 숫자만 뽑아 쓰면 BOX 와 EA 가 섞여도 모릅니다. 허용한 단위가 아니면 에러로 봅니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+static final Pattern QTY_UNIT = Pattern.compile("(\\d+|\\d{1,3}(?:,\\d{3})+)\\s*([A-Za-z]+)");
+static final int EA_PER_BOX = 24;
+
+/** 낱개(EA) 수량으로 맞춘다. */
+static int toEa(String value) {
+    Matcher m = QTY_UNIT.matcher(value.trim());
+    if (!m.matches()) {
+        throw new IllegalArgumentException("수량 · 단위 모양이 아닙니다. [" + value + "]");
+    }
+    int qty = Integer.parseInt(m.group(1).replace(",", ""));
+    String unit = m.group(2).toUpperCase(Locale.ROOT);
+    if (unit.equals("EA")) {
+        return qty;
+    }
+    if (unit.equals("BOX")) {
+        return Math.multiplyExact(qty, EA_PER_BOX);
+    }
+    throw new IllegalArgumentException("모르는 단위입니다. [" + unit + "]");
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/qty.txt"), StandardCharsets.UTF_8)) {
+    try {
+        System.out.println(line + " -> " + toEa(line) + " EA");
+    } catch (IllegalArgumentException e) {
+        System.out.println("에러 " + e.getMessage());
+    }
+}
+--- 파일 in/qty.txt
+10 EA
+3box
+1,200EA
+5 KG
+12
+
+### 코드값 확인하기 (코드명을 코드로)
+> 파일의 값이 코드 테이블에 있는지 보고, 코드명으로 온 값은 코드로 바꿉니다. 코드 목록은 DB 에서 한 번만 읽어 Map 으로 넘깁니다. 줄마다 조회하면 느립니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+static String toCode(Map<String, String> nameByCode, String value) {
+    String text = value.trim();
+    if (nameByCode.containsKey(text)) {
+        return text;
+    }
+    for (Map.Entry<String, String> e : nameByCode.entrySet()) {
+        if (e.getValue().equals(text)) {
+            return e.getKey();
+        }
+    }
+    throw new IllegalArgumentException("없는 코드입니다. [" + value + "] 허용 " + nameByCode);
+}
+--- 사용
+Map<String, String> statusCodes = new LinkedHashMap<>();
+statusCodes.put("10", "접수");
+statusCodes.put("20", "출고");
+statusCodes.put("90", "취소");
+for (String line : Files.readAllLines(Paths.get("in/orders.csv"), StandardCharsets.UTF_8)) {
+    String[] cols = line.split(",", -1);
+    try {
+        System.out.println(cols[0] + " " + toCode(statusCodes, cols[1]));
+    } catch (IllegalArgumentException e) {
+        System.out.println(cols[0] + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/orders.csv
+ORD-1001,10
+ORD-1002,출고
+ORD-1003,30
+ORD-1004,
+
+### 에러 줄 모으기 (줄 번호 · 칼럼 · 이유)
+> 한 줄에 틀린 값이 여러 개면 모두 알려 줘야 보내는 쪽이 한 번에 고칩니다. 에러가 하나도 없는 줄만 정상 목록에 담습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+
+static class Part {
+    String partNo;
+    int qty;
+    LocalDate dueDate;
+}
+
+static Part toPart(String line, int lineNo, List<String> errors) {
+    int before = errors.size();
+    String[] cols = line.split(",", -1);
+    if (cols.length != 3) {
+        errors.add(lineNo + "줄 [전체] 칼럼이 " + cols.length + "개입니다(3개여야 함).");
+        return null;
+    }
+    Part part = new Part();
+    part.partNo = cols[0].trim();
+    if (part.partNo.isEmpty()) {
+        errors.add(lineNo + "줄 [부품번호] 값이 없습니다.");
+    }
+    try {
+        part.qty = Integer.parseInt(cols[1].trim());
+        if (part.qty <= 0) {
+            errors.add(lineNo + "줄 [수량] 1 이상이어야 합니다. 값 " + part.qty);
+        }
+    } catch (NumberFormatException e) {
+        errors.add(lineNo + "줄 [수량] 숫자가 아닙니다. 값 [" + cols[1] + "]");
+    }
+    try {
+        part.dueDate = LocalDate.parse(cols[2].trim());
+    } catch (DateTimeParseException e) {
+        errors.add(lineNo + "줄 [납기일] yyyy-MM-dd 날짜가 아닙니다. 값 [" + cols[2] + "]");
+    }
+    return errors.size() == before ? part : null;
+}
+--- 사용
+List<Part> parts = new ArrayList<>();
+List<String> errors = new ArrayList<>();
+try (BufferedReader in = Files.newBufferedReader(Paths.get("in/parts.csv"), StandardCharsets.UTF_8)) {
+    if (in.readLine() == null) {
+        throw new IOException("빈 파일입니다.");
+    }
+    String line;
+    int lineNo = 1;
+    while ((line = in.readLine()) != null) {
+        lineNo++;
+        if (line.trim().isEmpty()) {
+            continue;
+        }
+        Part part = toPart(line, lineNo, errors);
+        if (part != null) {
+            parts.add(part);
+        }
+    }
+}
+System.out.println("정상 " + parts.size() + "건 · 에러 " + errors.size() + "개");
+for (String error : errors) {
+    System.out.println(error);
+}
+--- 파일 in/parts.csv
+부품번호,수량,납기일
+BRK-1001,120,2026-03-10
+,12O,2026-02-30
+FLT-2001,0,2026-03-12
+
+SPK-3001,4
+OIL-4001,5,2026-03-15
+
+### 에러 줄만 따로 파일로 쓰기
+> 정상 줄은 처리하고, 틀린 줄은 원래 줄 그대로에 줄 번호 · 이유 칼럼을 붙여 error 폴더에 남깁니다. 받는 쪽이 이 파일만 고쳐 다시 보내면 됩니다. 에러가 없으면 에러 파일을 만들지 않습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 정상이면 null, 틀리면 이유. */
+static String check(String line) {
+    String[] cols = line.split(",", -1);
+    if (cols.length != 2) {
+        return "칼럼이 " + cols.length + "개";
+    }
+    if (!cols[1].trim().matches("\\d{1,9}")) {
+        return "수량이 숫자가 아님";
+    }
+    return null;
+}
+
+static void split(Path file, Path errorFile, List<String> goods) throws IOException {
+    List<String> errors = new ArrayList<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line = in.readLine();
+        if (line == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        errors.add("줄번호,이유," + line);
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            String reason = check(line);
+            if (reason == null) {
+                goods.add(line);
+            } else {
+                errors.add(lineNo + "," + reason + "," + line);
+            }
+        }
+    }
+    if (errors.size() > 1) {
+        Files.write(errorFile, (String.join("\r\n", errors) + "\r\n").getBytes(StandardCharsets.UTF_8));
+    }
+}
+--- 사용
+Files.createDirectories(Paths.get("error"));
+for (String name : new String[]{"stock_01.csv", "stock_02.csv"}) {
+    List<String> goods = new ArrayList<>();
+    Path errorFile = Paths.get("error", name);
+    split(Paths.get("in", name), errorFile, goods);
+    System.out.println(name + " 정상 " + goods.size() + "건, 에러 파일 " + (Files.exists(errorFile) ? "있음" : "없음"));
+}
+--- 파일 in/stock_01.csv
+부품번호,수량
+BRK-1001,120
+FLT-2001,12O
+SPK-3001
+OIL-4001,5
+--- 파일 in/stock_02.csv
+부품번호,수량
+BRK-1001,80
+
+### 에러가 많으면 전체를 멈추기
+> 칼럼이 밀린 파일은 거의 모든 줄이 에러입니다. 에러가 정한 비율을 넘으면 일부만 저장하지 않고 파일 전체를 돌려보냅니다. 저장하기 전에 확인해야 합니다. 데이터가 0건일 때도 따로 알립니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static final double MAX_ERROR_RATE = 0.1;
+
+static void checkErrorRate(int total, int errors) {
+    if (total == 0) {
+        throw new IllegalStateException("데이터가 0건입니다.");
+    }
+    if (errors > total * MAX_ERROR_RATE) {
+        throw new IllegalStateException("에러가 " + total + "건 중 " + errors + "건이라 저장하지 않습니다.");
+    }
+}
+--- 사용
+for (String name : new String[]{"good.csv", "shifted.csv", "empty.csv"}) {
+    int total = 0;
+    int errors = 0;
+    for (String line : Files.readAllLines(Paths.get("in", name), StandardCharsets.UTF_8)) {
+        total++;
+        String[] cols = line.split(",", -1);
+        if (cols.length != 2 || !cols[1].matches("\\d+")) {
+            errors++;
+        }
+    }
+    try {
+        checkErrorRate(total, errors);
+        System.out.println(name + " 저장 " + (total - errors) + "건 · 에러 " + errors + "건");
+    } catch (IllegalStateException e) {
+        System.out.println(name + " 중단: " + e.getMessage());
+    }
+}
+--- 파일 in/good.csv
+BRK-1001,120
+BRK-1002,80
+BRK-1003,12O
+BRK-1004,10
+BRK-1005,10
+BRK-1006,10
+BRK-1007,10
+BRK-1008,10
+BRK-1009,10
+BRK-1010,10
+--- 파일 in/shifted.csv
+브레이크 패드,BRK-1001,120
+오일 필터,FLT-2001,30
+--- 파일 in/empty.csv
+
+### 파일 안에서 중복된 key 찾기
+> DB 에 넣기 전에 파일 안 중복을 먼저 잡습니다. 처음 나온 줄 번호를 함께 알려야 찾기 쉽습니다. key 가 여러 칼럼이면 구분 글자를 넣어 붙입니다. 그냥 붙이면 A1+11 과 A11+1 이 같아집니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+static List<String> findDuplicates(Path file) throws IOException {
+    List<String> errors = new ArrayList<>();
+    Map<String, Integer> firstLine = new HashMap<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        if (in.readLine() == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        String line;
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            String[] cols = line.split(",", -1);
+            if (cols.length < 2) {
+                errors.add(lineNo + "줄: key 칼럼이 모자랍니다. [" + line + "]");
+                continue;
+            }
+            String key = cols[0].trim() + "|" + cols[1].trim();
+            Integer first = firstLine.putIfAbsent(key, lineNo);
+            if (first != null) {
+                errors.add(lineNo + "줄: " + first + "줄과 중복 [" + key + "]");
+            }
+        }
+    }
+    return errors;
+}
+--- 사용
+// key 는 주문번호 + 순번
+for (String error : findDuplicates(Paths.get("in/order_lines.csv"))) {
+    System.out.println(error);
+}
+--- 파일 in/order_lines.csv
+주문번호,순번,부품번호
+ORD-1,11,BRK-1001
+ORD-11,1,FLT-2001
+ORD-1,12,SPK-3001
+ORD-1,11 ,BRK-1002
+ORD-1,11,BRK-1003
+
+### 같은 key 는 가장 최근 줄만 쓰기
+> 같은 부품이 여러 번 바뀐 이력 파일에서 마지막 상태만 뽑습니다. 줄 순서를 믿지 않고 수정일시로 비교합니다. 일시가 같으면 뒤에 나온 줄을 씁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+static final DateTimeFormatter UPDATED = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
+
+static class Price {
+    String partNo;
+    String unitPrice;
+    LocalDateTime updated;
+}
+
+static Map<String, Price> latest(Path file) throws IOException {
+    Map<String, Price> latest = new LinkedHashMap<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        if (in.readLine() == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        String line;
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            String[] cols = line.split(",", -1);
+            if (cols.length != 3) {
+                throw new IOException(lineNo + "줄: 칼럼이 " + cols.length + "개입니다. [" + line + "]");
+            }
+            Price price = new Price();
+            price.partNo = cols[0];
+            price.unitPrice = cols[1];
+            try {
+                price.updated = LocalDateTime.parse(cols[2], UPDATED);
+            } catch (DateTimeParseException e) {
+                throw new IOException(lineNo + "줄: 수정일시가 틀렸습니다. [" + cols[2] + "]", e);
+            }
+            Price old = latest.get(price.partNo);
+            if (old == null || !price.updated.isBefore(old.updated)) {
+                latest.put(price.partNo, price);
+            }
+        }
+    }
+    return latest;
+}
+--- 사용
+for (Price p : latest(Paths.get("in/price_history.csv")).values()) {
+    System.out.println(p.partNo + " 단가 " + p.unitPrice + " (" + p.updated.format(UPDATED) + ")");
+}
+--- 파일 in/price_history.csv
+부품번호,단가,수정일시
+BRK-1001,12500,2026-03-01 18:00:00
+FLT-2001,3500,2026-02-10 09:00:00
+BRK-1001,12000,2026-01-15 09:00:00
+FLT-2001,3600,2026-02-10 09:00:00
+
+### 거래처별 합계 내기
+> 한 줄씩 읽으며 거래처별 건수와 금액을 더합니다. 줄을 모두 담지 않아 큰 파일에서도 됩니다. TreeMap 이라 거래처 코드 순으로 나옵니다. 전체 합계를 같이 내면 원본과 맞춰 볼 수 있습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Map;
+import java.util.TreeMap;
+
+static class Sum {
+    int count;
+    BigDecimal amount = BigDecimal.ZERO;
+}
+
+static Map<String, Sum> sumByVendor(Path file) throws IOException {
+    Map<String, Sum> sums = new TreeMap<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        if (in.readLine() == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        String line;
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            String[] cols = line.split(",", -1);
+            if (cols.length != 4) {
+                throw new IOException(lineNo + "줄: 칼럼이 " + cols.length + "개입니다. [" + line + "]");
+            }
+            try {
+                BigDecimal amount = new BigDecimal(cols[2]).multiply(new BigDecimal(cols[3]));
+                Sum sum = sums.computeIfAbsent(cols[0], k -> new Sum());
+                sum.count++;
+                sum.amount = sum.amount.add(amount);
+            } catch (NumberFormatException e) {
+                throw new IOException(lineNo + "줄: 수량 · 단가를 읽지 못했습니다. [" + line + "]", e);
+            }
+        }
+    }
+    return sums;
+}
+--- 사용
+BigDecimal total = BigDecimal.ZERO;
+for (Map.Entry<String, Sum> e : sumByVendor(Paths.get("in/orders.csv")).entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue().count + "건 " + String.format("%,d", e.getValue().amount.longValueExact()) + "원");
+    total = total.add(e.getValue().amount);
+}
+System.out.println("합계 " + String.format("%,d", total.longValueExact()) + "원");
+--- 파일 in/orders.csv
+거래처,부품번호,수량,단가
+V002,FLT-2001,30,3500
+V001,BRK-1001,120,12000
+V002,SPK-3001,4,4200
+V001,OIL-4001,5,28000
+
+### 주문번호로 묶어 주문 · 상세 만들기
+> 한 줄에 주문 정보와 상세가 같이 있는 CSV 를 주문별로 묶습니다. 같은 주문이 떨어져 나와도 한 주문으로 모입니다. 같은 주문인데 고객명이 다르면 파일이 잘못된 것이므로 에러로 알립니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+static class Order {
+    String orderNo;
+    String custNm;
+    List<String> details = new ArrayList<>();
+}
+
+static Map<String, Order> readOrders(Path file) throws IOException {
+    Map<String, Order> orders = new LinkedHashMap<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        if (in.readLine() == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        String line;
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            String[] cols = line.split(",", -1);
+            if (cols.length != 4) {
+                throw new IOException(lineNo + "줄: 칼럼이 " + cols.length + "개입니다.");
+            }
+            Order order = orders.get(cols[0]);
+            if (order == null) {
+                order = new Order();
+                order.orderNo = cols[0];
+                order.custNm = cols[1];
+                orders.put(cols[0], order);
+            } else if (!order.custNm.equals(cols[1])) {
+                throw new IOException(lineNo + "줄: " + cols[0] + " 고객명이 다릅니다. [" + order.custNm + " / " + cols[1] + "]");
+            }
+            order.details.add(cols[2] + " x " + cols[3]);
+        }
+    }
+    return orders;
+}
+--- 사용
+for (Order order : readOrders(Paths.get("in/orders.csv")).values()) {
+    System.out.println(order.orderNo + " " + order.custNm + " " + order.details);
+}
+try {
+    readOrders(Paths.get("in/mixed.csv"));
+} catch (IOException e) {
+    System.out.println("에러 " + e.getMessage());
+}
+--- 파일 in/orders.csv
+주문번호,고객명,부품번호,수량
+ORD-1001,한빛상사,BRK-1001,120
+ORD-1002,대한유통,FLT-2001,30
+ORD-1001,한빛상사,SPK-3001,4
+--- 파일 in/mixed.csv
+주문번호,고객명,부품번호,수량
+ORD-1003,한빛상사,BRK-1001,120
+ORD-1003,대한유통,FLT-2001,30
+
+### 병합한 셀 때문에 빈 값을 위 값으로 채우기
+> 엑셀에서 병합한 셀을 CSV 로 저장하면 첫 줄에만 값이 있고 아래는 비어 있습니다. 바로 위 값을 이어 씁니다. 병합했던 칼럼에만 적용합니다. 수량처럼 정말 빈 값까지 채우면 틀린 데이터가 됩니다. 모든 칼럼이 빈 줄은 건너뜁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static List<String[]> fillDown(Path file, int... mergedColumns) throws IOException {
+    List<String[]> rows = new ArrayList<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String[] above = null;
+        String line = in.readLine();
+        if (line == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        int columnCount = line.split(",", -1).length;
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            if (line.replace(",", "").trim().isEmpty()) {
+                continue;
+            }
+            String[] cols = line.split(",", -1);
+            if (cols.length != columnCount) {
+                throw new IOException(lineNo + "줄: 칼럼이 " + cols.length + "개입니다(헤더 " + columnCount + "개).");
+            }
+            for (int column : mergedColumns) {
+                if (cols[column].trim().isEmpty()) {
+                    if (above == null) {
+                        throw new IOException(lineNo + "줄: 첫 데이터부터 비어 있어 채울 값이 없습니다.");
+                    }
+                    cols[column] = above[column];
+                }
+            }
+            rows.add(cols);
+            above = cols;
+        }
+    }
+    return rows;
+}
+--- 사용
+// 병합한 칼럼: 0 창고, 1 구역
+for (String[] cols : fillDown(Paths.get("in/stock.csv"), 0, 1)) {
+    System.out.println(Arrays.toString(cols));
+}
+--- 파일 in/stock.csv
+창고,구역,부품번호,수량
+A동,1구역,BRK-1001,120
+,,BRK-1002,
+,2구역,FLT-2001,30
+,,,
+B동,1구역,SPK-3001,4
+
+### 헤더가 두 줄인 CSV 읽기
+> 윗줄이 묶음 이름(병합 셀), 아랫줄이 세부 이름인 파일입니다. 윗줄의 빈 값을 왼쪽 값으로 채운 뒤 「3월.수량」 처럼 합쳐 이름을 만듭니다. 아랫줄이 빈 칼럼은 윗줄 이름만 씁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<String> mergeHeader(String[] upper, String[] lower) {
+    if (upper.length != lower.length) {
+        throw new IllegalArgumentException("헤더 두 줄의 칼럼 수가 다릅니다. " + upper.length + " / " + lower.length);
+    }
+    List<String> names = new ArrayList<>();
+    String group = "";
+    for (int i = 0; i < upper.length; i++) {
+        if (!upper[i].trim().isEmpty()) {
+            group = upper[i].trim();
+        }
+        String name = lower[i].trim();
+        names.add(name.isEmpty() ? group : group + "." + name);
+    }
+    return names;
+}
+--- 사용
+try (BufferedReader in = Files.newBufferedReader(Paths.get("in/plan.csv"), StandardCharsets.UTF_8)) {
+    String upper = in.readLine();
+    String lower = in.readLine();
+    if (lower == null) {
+        throw new IOException("헤더 두 줄이 없습니다.");
+    }
+    List<String> header = mergeHeader(upper.split(",", -1), lower.split(",", -1));
+    System.out.println("헤더 " + header);
+    int partNo = header.indexOf("부품번호");
+    int marchQty = header.indexOf("3월.수량");
+    String line;
+    while ((line = in.readLine()) != null) {
+        String[] cols = line.split(",", -1);
+        System.out.println(cols[partNo] + " 3월 수량 " + cols[marchQty]);
+    }
+}
+--- 파일 in/plan.csv
+부품번호,2월,,3월,
+,수량,금액,수량,금액
+BRK-1001,100,1200000,120,1440000
+FLT-2001,50,175000,30,105000
+
+### 제목 · 조회 조건 줄이 위에 있는 CSV 읽기
+> 화면에서 내려받은 CSV 는 헤더 위에 제목 · 조회 조건 · 빈 줄이 있습니다. 줄 수를 세지 않고 필요한 칼럼이 모두 든 줄을 헤더로 찾습니다. 앞쪽 몇 줄 안에 없으면 다른 파일로 보고 에러로 알립니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static final List<String> HEADER = Arrays.asList("부품번호", "수량");
+static final int HEADER_SEARCH_LINES = 20;
+
+/** 헤더 줄까지 읽고 칼럼 이름을 돌려준다. 다음 readLine 이 첫 데이터다. */
+static List<String> skipToHeader(BufferedReader in) throws IOException {
+    String line;
+    for (int i = 0; i < HEADER_SEARCH_LINES && (line = in.readLine()) != null; i++) {
+        List<String> cols = new ArrayList<>();
+        for (String col : line.split(",", -1)) {
+            cols.add(col.trim());
+        }
+        if (cols.containsAll(HEADER)) {
+            return cols;
+        }
+    }
+    throw new IOException("헤더 줄을 찾지 못했습니다. 필요한 칼럼 " + HEADER);
+}
+--- 사용
+for (String name : new String[]{"stock.csv", "other.csv"}) {
+    try (BufferedReader in = Files.newBufferedReader(Paths.get("in", name), StandardCharsets.UTF_8)) {
+        List<String> header = skipToHeader(in);
+        String line;
+        while ((line = in.readLine()) != null) {
+            String[] cols = line.split(",", -1);
+            System.out.println(cols[header.indexOf("부품번호")] + " " + cols[header.indexOf("수량")]);
+        }
+    } catch (IOException e) {
+        System.out.println(name + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/stock.csv
+재고 현황
+창고: A동,부품번호: 전체
+
+순번,부품번호,부품명,수량
+1,BRK-1001,브레이크 패드,120
+2,FLT-2001,오일 필터,30
+--- 파일 in/other.csv
+거래처 목록
+거래처코드,거래처명
+V001,한빛상사
+
+### 합계 · 소계 줄 빼고 읽기
+> 보고서에서 내려받은 CSV 의 소계 · 합계 줄을 그대로 넣으면 수량이 두 배가 됩니다. 합계 줄은 빼되, 데이터 합과 파일의 합계가 같은지 확인하는 데 씁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static List<String[]> readWithoutTotals(Path file) throws IOException {
+    List<String[]> rows = new ArrayList<>();
+    long sum = 0;
+    Long total = null;
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        if (in.readLine() == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        String line;
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            String[] cols = line.split(",", -1);
+            if (cols.length != 3 || !cols[2].matches("\\d{1,18}")) {
+                throw new IOException(lineNo + "줄: 칼럼 수나 수량이 틀렸습니다. [" + line + "]");
+            }
+            long qty = Long.parseLong(cols[2]);
+            String first = cols[0].replace(" ", "");
+            if (first.equals("합계")) {
+                total = qty;
+            } else if (!first.equals("소계")) {
+                rows.add(cols);
+                sum += qty;
+            }
+        }
+    }
+    if (total == null || total != sum) {
+        throw new IOException("합계가 맞지 않습니다. 파일 " + total + " / 계산 " + sum);
+    }
+    return rows;
+}
+--- 사용
+for (String[] cols : readWithoutTotals(Paths.get("in/stock.csv"))) {
+    System.out.println(Arrays.toString(cols));
+}
+--- 파일 in/stock.csv
+창고,부품번호,수량
+A동,BRK-1001,120
+A동,FLT-2001,30
+소 계,,150
+B동,SPK-3001,4
+소 계,,4
+합 계,,154
+
+### 월별 칼럼을 행으로 바꾸기
+> 「1월 · 2월 · 3월」 이 옆으로 늘어선 계획 파일을 DB 에 넣기 좋게 부품 · 월 · 수량 행으로 바꿉니다. 헤더에서 월 칼럼을 찾으므로 몇 달치든 됩니다. 빈 값은 계획이 없는 것이라 행을 만들지 않고, 0 은 0 으로 남깁니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+static final Pattern MONTH = Pattern.compile("(\\d{4})-(\\d{2})");
+
+static List<String> unpivot(Path file) throws IOException {
+    List<String> rows = new ArrayList<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line = in.readLine();
+        if (line == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        String[] header = line.split(",", -1);
+        int lineNo = 1;
+        while ((line = in.readLine()) != null) {
+            lineNo++;
+            String[] cols = line.split(",", -1);
+            if (cols.length != header.length) {
+                throw new IOException(lineNo + "줄: 칼럼이 " + cols.length + "개입니다(헤더 " + header.length + "개).");
+            }
+            for (int i = 1; i < cols.length; i++) {
+                if (MONTH.matcher(header[i]).matches() && !cols[i].trim().isEmpty()) {
+                    rows.add(cols[0] + "," + header[i] + "," + cols[i].trim());
+                }
+            }
+        }
+    }
+    return rows;
+}
+--- 사용
+for (String row : unpivot(Paths.get("in/plan.csv"))) {
+    System.out.println(row);
+}
+--- 파일 in/plan.csv
+부품번호,담당,2026-01,2026-02,2026-03
+BRK-1001,생산1팀,100,0,120
+FLT-2001,생산2팀,,50,
+
+### 엑셀이 MS949 로 저장한 CSV 읽기
+> 한글 윈도우 엑셀에서 「CSV (쉼표로 분리)」 로 저장하면 MS949 · CRLF 입니다. 「CSV UTF-8」 로 저장한 파일은 다음 예제를 씁니다. 금액 셀은 "1,200" 처럼 따옴표와 콤마가 붙어 오므로 따옴표를 처리해야 합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static List<String> splitCsv(String line) {
+    List<String> cols = new ArrayList<>();
+    StringBuilder value = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+        char c = line.charAt(i);
+        if (quoted && c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+            value.append('"');
+            i++;
+        } else if (c == '"' && (quoted || value.length() == 0)) {
+            quoted = !quoted;
+        } else if (c == ',' && !quoted) {
+            cols.add(value.toString());
+            value.setLength(0);
+        } else {
+            value.append(c);
+        }
+    }
+    if (quoted) {
+        throw new IllegalArgumentException("따옴표가 닫히지 않았습니다.");
+    }
+    cols.add(value.toString());
+    return cols;
+}
+--- 사용
+try (BufferedReader in = Files.newBufferedReader(Paths.get("in/parts.csv"), MS949)) {
+    String line = in.readLine();
+    if (line == null) {
+        throw new IOException("빈 파일입니다.");
+    }
+    List<String> header = splitCsv(line);
+    while ((line = in.readLine()) != null) {
+        List<String> cols = splitCsv(line);
+        String price = cols.get(header.indexOf("단가")).trim().replace(",", "");
+        System.out.println(cols.get(header.indexOf("부품명")) + " / 단가 " + Integer.parseInt(price));
+    }
+} catch (CharacterCodingException e) {
+    System.out.println("MS949 파일이 아닙니다. 「CSV UTF-8」 로 저장했는지 확인하세요.");
+}
+--- 파일 in/parts.csv MS949 CRLF
+부품번호,부품명,단가
+BRK-1001,브레이크 패드," 12,000 "
+FLT-2001,"필터, 오일",950
+
+### 엑셀 「CSV UTF-8」 파일 읽기 (BOM)
+> 맨 앞에 보이지 않는 BOM 이 있어 첫 칼럼만 이름으로 못 찾는 일이 생깁니다. 헤더를 읽자마자 BOM 을 뗍니다. BOM 이 없는 UTF-8 파일도 읽습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+
+static List<String> readHeader(BufferedReader in) throws IOException {
+    String line = in.readLine();
+    if (line == null) {
+        throw new IOException("빈 파일입니다.");
+    }
+    if (line.startsWith("\uFEFF")) {
+        line = line.substring(1);
+    }
+    return Arrays.asList(line.split(",", -1));
+}
+--- 사용
+Path file = Paths.get("in/parts.csv");
+String raw = Files.readAllLines(file, StandardCharsets.UTF_8).get(0);
+System.out.println("BOM 을 안 떼면 부품번호 위치 " + Arrays.asList(raw.split(",", -1)).indexOf("부품번호"));
+try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+    List<String> header = readHeader(in);
+    System.out.println("BOM 을 떼면 부품번호 위치 " + header.indexOf("부품번호"));
+    System.out.println("첫 부품 " + in.readLine().split(",", -1)[header.indexOf("부품번호")]);
+}
+--- 파일 in/parts.csv UTF-8-BOM CRLF
+부품번호,부품명
+BRK-1001,브레이크 패드
+
+### 엑셀이 1.23E+11 로 바꾼 번호 찾기
+> 12자리 이상 번호를 엑셀에서 열어 저장하면 1.23457E+12 로 바뀌고 뒷자리는 사라집니다. 되돌릴 수 없으므로 숫자로 바꾸지 말고 에러로 돌려보내야 합니다. 16자리 이상은 지수 표기가 아니어도 끝이 0 으로 바뀌었을 수 있습니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.regex.Pattern;
+
+static final Pattern EXPONENT = Pattern.compile("\\d(\\.\\d+)?[Ee]\\+?\\d+");
+static final Pattern LOST_DIGITS = Pattern.compile("\\d{15}0+");
+
+/** 정상이면 null, 의심스러우면 이유. */
+static String checkNumberText(String value) {
+    String text = value.trim();
+    if (EXPONENT.matcher(text).matches()) {
+        return "지수 표기로 바뀌어 뒷자리가 없습니다.";
+    }
+    if (LOST_DIGITS.matcher(text).matches()) {
+        return "16자리째부터 0 입니다. 엑셀이 바꾼 값인지 확인하세요.";
+    }
+    return null;
+}
+--- 사용
+int lineNo = 0;
+for (String line : Files.readAllLines(Paths.get("in/barcodes.txt"), StandardCharsets.UTF_8)) {
+    lineNo++;
+    String reason = checkNumberText(line);
+    System.out.println(lineNo + "줄 " + line + " " + (reason == null ? "정상" : "에러: " + reason));
+}
+--- 파일 in/barcodes.txt
+8801234567893
+8.80123E+12
+1234567890123450
+1234567890123456
+E1001
+
+### 엑셀에서 사라진 앞자리 0 채우기
+> 부품 코드 00123 을 엑셀에서 저장하면 123 이 됩니다. 자릿수가 정해진 숫자 코드만 0 을 채웁니다. 자릿수가 제각각인 코드에 쓰면 다른 코드가 되므로 쓰지 않습니다. 더 길거나 숫자가 아니면 에러입니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static final int PART_CD_LENGTH = 5;
+
+static String toPartCd(String value) {
+    String text = value.trim();
+    if (!text.matches("\\d{1," + PART_CD_LENGTH + "}")) {
+        throw new IllegalArgumentException("부품 코드가 숫자 " + PART_CD_LENGTH + "자리가 아닙니다. [" + value + "]");
+    }
+    return String.format("%0" + PART_CD_LENGTH + "d", Integer.parseInt(text));
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/codes.txt"), StandardCharsets.UTF_8)) {
+    try {
+        System.out.println("[" + line + "] -> " + toPartCd(line));
+    } catch (IllegalArgumentException e) {
+        System.out.println("에러 " + e.getMessage());
+    }
+}
+--- 파일 in/codes.txt
+00123
+123
+7
+123456
+A0123
+
+### ="00123" · '00123 벗기기
+> 앞자리 0 을 지키려고 값을 ="00123" 이나 '00123 으로 적어 보낸 파일을 읽습니다. CSV 따옴표를 먼저 푼 뒤에 적용합니다. 값 가운데 있는 작은따옴표는 그대로 둡니다.
+--- 메서드
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<String> splitCsv(String line) {
+    List<String> cols = new ArrayList<>();
+    StringBuilder value = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+        char c = line.charAt(i);
+        if (quoted && c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+            value.append('"');
+            i++;
+        } else if (c == '"' && (quoted || value.length() == 0)) {
+            quoted = !quoted;
+        } else if (c == ',' && !quoted) {
+            cols.add(value.toString());
+            value.setLength(0);
+        } else {
+            value.append(c);
+        }
+    }
+    if (quoted) {
+        throw new IllegalArgumentException("따옴표가 닫히지 않았습니다.");
+    }
+    cols.add(value.toString());
+    return cols;
+}
+
+static String unwrap(String value) {
+    String text = value.trim();
+    if (text.length() >= 3 && text.startsWith("=\"") && text.endsWith("\"")) {
+        return text.substring(2, text.length() - 1);
+    }
+    return text.startsWith("'") ? text.substring(1) : text;
+}
+--- 사용
+for (String line : Files.readAllLines(Paths.get("in/parts.csv"), StandardCharsets.UTF_8)) {
+    List<String> cols = splitCsv(line);
+    System.out.println(line + " -> " + unwrap(cols.get(0)) + " / " + unwrap(cols.get(1)));
+}
+--- 파일 in/parts.csv
+="00123",브레이크 패드
+"=""00124""",오일 필터
+'00125,점화 플러그
+00126,5' 호스
+
+### 따옴표 안 줄바꿈이 있는 CSV 를 한 건씩 읽기
+> 비고에 줄바꿈이 든 큰 CSV 를 메모리에 다 올리지 않고 읽습니다. 따옴표 수가 짝수가 될 때까지 다음 줄을 이어 붙입니다. 줄 번호는 그 건이 시작한 줄이라 에디터에서 바로 찾을 수 있습니다. 끝까지 안 닫히면 에러입니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+static List<String> splitCsv(String line) {
+    List<String> cols = new ArrayList<>();
+    StringBuilder value = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+        char c = line.charAt(i);
+        if (quoted && c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+            value.append('"');
+            i++;
+        } else if (c == '"' && (quoted || value.length() == 0)) {
+            quoted = !quoted;
+        } else if (c == ',' && !quoted) {
+            cols.add(value.toString());
+            value.setLength(0);
+        } else {
+            value.append(c);
+        }
+    }
+    if (quoted) {
+        throw new IllegalArgumentException("따옴표가 닫히지 않았습니다.");
+    }
+    cols.add(value.toString());
+    return cols;
+}
+
+/** 한 건(여러 줄일 수 있음)을 읽는다. 끝이면 null. 읽은 줄 수를 lineNo[0] 에 더한다. */
+static String readRecord(BufferedReader in, int[] lineNo) throws IOException {
+    String line = in.readLine();
+    if (line == null) {
+        return null;
+    }
+    int start = ++lineNo[0];
+    StringBuilder record = new StringBuilder(line);
+    boolean open = hasOddQuotes(line);
+    while (open) {
+        line = in.readLine();
+        if (line == null) {
+            throw new IOException(start + "줄: 따옴표가 닫히지 않았습니다.");
+        }
+        lineNo[0]++;
+        record.append('\n').append(line);
+        open ^= hasOddQuotes(line);
+    }
+    return record.toString();
+}
+
+static boolean hasOddQuotes(String line) {
+    boolean odd = false;
+    for (int i = 0; i < line.length(); i++) {
+        odd ^= line.charAt(i) == '"';
+    }
+    return odd;
+}
+--- 사용
+for (String name : new String[]{"orders.csv", "broken.csv"}) {
+    int[] lineNo = {0};
+    try (BufferedReader in = Files.newBufferedReader(Paths.get("in", name), StandardCharsets.UTF_8)) {
+        String record;
+        int start = 1;
+        while ((record = readRecord(in, lineNo)) != null) {
+            System.out.println(name + " " + start + "줄 " + splitCsv(record).toString().replace("\n", "\\n"));
+            start = lineNo[0] + 1;
+        }
+    } catch (IOException e) {
+        System.out.println(name + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/orders.csv
+주문번호,비고,수량
+ORD-1001,"오전 배송
+경비실 ""보관""",120
+ORD-1002,,30
+--- 파일 in/broken.csv
+주문번호,비고,수량
+ORD-1003,"문 앞,4
+ORD-1004,,5
+
+### 구분자가 쉼표인지 탭 · 세미콜론인지 알아내기
+> 확장자는 csv 인데 탭이나 세미콜론으로 나뉜 파일이 섞여 옵니다. 헤더에 꼭 있는 칼럼 이름이 제대로 나뉘는 구분자를 고릅니다. 글자 수만 세면 헤더 이름에 쉼표가 있을 때 틀립니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Pattern;
+
+static final String[] DELIMITERS = {",", "\t", ";", "|"};
+
+static String findDelimiter(Path file, List<String> required) throws IOException {
+    String header;
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        header = in.readLine();
+    }
+    if (header == null) {
+        throw new IOException("빈 파일입니다: " + file.getFileName());
+    }
+    for (String delimiter : DELIMITERS) {
+        if (Arrays.asList(header.split(Pattern.quote(delimiter), -1)).containsAll(required)) {
+            return delimiter;
+        }
+    }
+    throw new IOException("구분자를 알 수 없습니다. 헤더 [" + header + "]");
+}
+--- 사용
+List<String> required = Arrays.asList("부품번호", "수량");
+for (String name : new String[]{"comma.csv", "tab.csv", "semicolon.csv", "space.csv"}) {
+    try {
+        System.out.println(name + " 구분자 [" + findDelimiter(Paths.get("in", name), required).replace("\t", "\\t") + "]");
+    } catch (IOException e) {
+        System.out.println(name + " 에러 " + e.getMessage());
+    }
+}
+--- 파일 in/comma.csv
+부품번호,부품명,수량
+--- 파일 in/tab.csv
+부품번호	부품명	수량
+--- 파일 in/semicolon.csv
+부품번호;규격(가로,세로,높이);수량
+--- 파일 in/space.csv
+부품번호 부품명 수량
+
+### 칼럼끼리 맞는지 확인하기
+> 값 하나씩은 맞아도 서로 어긋난 줄을 잡습니다. 시작일이 종료일보다 늦거나, 수량 x 단가가 금액과 다르거나, 할인 구분이 있는데 할인율이 없는 경우입니다. BigDecimal 은 equals 대신 compareTo 로 비교합니다(12.0 과 12.00 은 equals 가 false).
+--- 메서드
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+// 규격: 부품번호,적용시작일,적용종료일,수량,단가,금액,할인구분,할인율
+static List<String> checkRow(String[] cols) {
+    List<String> errors = new ArrayList<>();
+    if (LocalDate.parse(cols[1]).isAfter(LocalDate.parse(cols[2]))) {
+        errors.add("시작일이 종료일보다 늦음");
+    }
+    BigDecimal expected = new BigDecimal(cols[3]).multiply(new BigDecimal(cols[4]));
+    if (expected.compareTo(new BigDecimal(cols[5])) != 0) {
+        errors.add("금액 " + cols[5] + " (계산 " + expected + ")");
+    }
+    if (cols[6].equals("Y") && cols[7].isEmpty()) {
+        errors.add("할인 구분은 Y 인데 할인율이 없음");
+    }
+    return errors;
+}
+--- 사용
+int lineNo = 0;
+for (String line : Files.readAllLines(Paths.get("in/prices.csv"), StandardCharsets.UTF_8)) {
+    lineNo++;
+    System.out.println(lineNo + "줄 " + checkRow(line.split(",", -1)));
+}
+--- 파일 in/prices.csv
+BRK-1001,2026-03-01,2026-03-31,10,1200.5,12005.00,N,
+FLT-2001,2026-04-01,2026-03-01,3,3500,10000,N,
+SPK-3001,2026-03-01,2026-03-31,1,4200,4200,Y,
+
+### 두 CSV 를 맞춰 부품명 붙이기
+> 주문 파일의 부품번호로 부품 파일에서 부품명을 찾아 붙입니다. 작은 쪽(부품)만 Map 에 올리고 큰 쪽(주문)은 한 줄씩 읽습니다. 부품 파일에 없는 번호는 빠뜨리지 않고 따로 모읍니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+static Map<String, String> readPartNames(Path file) throws IOException {
+    Map<String, String> names = new HashMap<>();
+    try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        if (in.readLine() == null) {
+            throw new IOException("빈 파일입니다: " + file.getFileName());
+        }
+        String line;
+        while ((line = in.readLine()) != null) {
+            String[] cols = line.split(",", -1);
+            if (cols.length != 2 || names.put(cols[0], cols[1]) != null) {
+                throw new IOException("칼럼 수가 틀렸거나 부품번호가 중복입니다. [" + line + "]");
+            }
+        }
+    }
+    return names;
+}
+--- 사용
+Map<String, String> partNames = readPartNames(Paths.get("in/parts.csv"));
+Set<String> notFound = new TreeSet<>();
+try (BufferedReader in = Files.newBufferedReader(Paths.get("in/orders.csv"), StandardCharsets.UTF_8)) {
+    if (in.readLine() == null) {
+        throw new IOException("빈 파일입니다.");
+    }
+    String line;
+    while ((line = in.readLine()) != null) {
+        String[] cols = line.split(",", -1);
+        String partNm = partNames.get(cols[1]);
+        if (partNm == null) {
+            notFound.add(cols[1]);
+            continue;
+        }
+        System.out.println(cols[0] + " " + cols[1] + " " + partNm + " " + cols[2]);
+    }
+}
+System.out.println("부품 파일에 없는 번호 " + notFound);
+--- 파일 in/parts.csv
+부품번호,부품명
+BRK-1001,브레이크 패드
+FLT-2001,오일 필터
+--- 파일 in/orders.csv
+주문번호,부품번호,수량
+ORD-1001,BRK-1001,120
+ORD-1002,SPK-3001,4
+ORD-1003,FLT-2001,30
+
+### commons-csv 로 읽기 (헤더 이름)
+> 라이브러리를 쓸 수 있으면 따옴표 · 줄바꿈 처리를 맡기는 편이 안전합니다. setHeader() 를 빈 값으로 부르면 첫 줄을 헤더로 씁니다. 없는 칼럼 이름으로 꺼내면 IllegalArgumentException 이 납니다. 빈 줄은 기본으로 건너뜁니다.
+@의존성 org.apache.commons:commons-csv:1.14.0
+--- 메서드
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+
+static final CSVFormat FORMAT = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).setTrim(true).get();
+--- 사용
+try (Reader in = Files.newBufferedReader(Paths.get("in/parts.csv"), StandardCharsets.UTF_8);
+     CSVParser parser = FORMAT.parse(in)) {
+    System.out.println("헤더 " + parser.getHeaderNames());
+    for (CSVRecord record : parser) {
+        System.out.println(record.get("부품번호") + " / " + record.get("부품명") + " / " + record.get("비고").replace("\n", "\\n"));
+    }
+}
+--- 파일 in/parts.csv
+부품번호,부품명,비고
+BRK-1001,"패드, 앞","10"" 디스크용"
+
+FLT-2001,오일 필터,"교환 주기
+1만 km"
+SPK-3001, 점화 플러그 ,
+
+### commons-csv 로 에러 줄 모으기
+> isConsistent() 는 칼럼 수가 헤더와 같은지 봅니다. getCurrentLineNumber() 는 방금 읽은 줄까지의 번호라, 따옴표 안 줄바꿈이 있으면 그 건의 마지막 줄입니다. setNullString("") 을 주면 빈 값이 null 로 나옵니다.
+@의존성 org.apache.commons:commons-csv:1.14.0
+--- 메서드
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+
+static final CSVFormat FORMAT = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).setTrim(true).setNullString("").get();
+
+static Map<String, Integer> readQty(Path file, List<String> errors) throws IOException {
+    Map<String, Integer> qtyByPart = new LinkedHashMap<>();
+    try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8);
+         CSVParser parser = FORMAT.parse(in)) {
+        for (CSVRecord record : parser) {
+            long lineNo = parser.getCurrentLineNumber();
+            if (!record.isConsistent()) {
+                errors.add(lineNo + "줄: 칼럼이 " + record.size() + "개입니다.");
+                continue;
+            }
+            String partNo = record.get("부품번호");
+            String qty = record.get("수량");
+            if (partNo == null || qty == null) {
+                errors.add(lineNo + "줄: 부품번호 · 수량은 필수입니다.");
+                continue;
+            }
+            try {
+                if (qtyByPart.putIfAbsent(partNo, Integer.valueOf(qty.replace(",", ""))) != null) {
+                    errors.add(lineNo + "줄: 부품번호가 중복입니다. [" + partNo + "]");
+                }
+            } catch (NumberFormatException e) {
+                errors.add(lineNo + "줄: 수량이 숫자가 아닙니다. [" + qty + "]");
+            }
+        }
+    }
+    return qtyByPart;
+}
+--- 사용
+List<String> errors = new ArrayList<>();
+System.out.println("정상 " + readQty(Paths.get("in/parts.csv"), errors));
+for (String error : errors) {
+    System.out.println(error);
+}
+--- 파일 in/parts.csv
+부품번호,수량,비고
+BRK-1001,"1,200","오전 배송
+경비실 보관"
+FLT-2001,12O,
+SPK-3001,4
+OIL-4001,,교환용
+BRK-1001,5,
+WIP-5001,7,

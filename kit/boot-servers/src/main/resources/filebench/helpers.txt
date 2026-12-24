@@ -1,0 +1,106 @@
+
+    private static final int MOA_FILE_LIMIT = 100;
+    private static final int MOA_TEXT_LIMIT = 64 * 1024;
+
+    /** 샘플 파일 하나를 쓴다. 긴 내용은 문자열 상수 한도 때문에 여러 조각으로 온다. */
+    private static void moaWrite(String path, String charset, String... parts) throws java.io.IOException {
+        java.nio.file.Path file = java.nio.file.Paths.get(path);
+        if (file.getParent() != null) {
+            java.nio.file.Files.createDirectories(file.getParent());
+        }
+        boolean bom = charset.equals("UTF-8-BOM");
+        String text = (bom ? "\uFEFF" : "") + String.join("", parts);
+        java.nio.file.Files.write(file, text.getBytes(java.nio.charset.Charset.forName(bom ? "UTF-8" : charset)));
+    }
+
+    /** 실행 뒤 작업 폴더에 있는 파일 · 빈 폴더를 경로 순으로 낸다. 작업대 소스 파일은 뺀다. */
+    private static void moaFiles() {
+        List<java.nio.file.Path> paths;
+        java.nio.file.Path root = java.nio.file.Paths.get("");
+        try (java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(root)) {
+            paths = walk.filter(p -> !p.toString().isEmpty() && !p.toString().equals("MoaLambda.java")).sorted().toList();
+        } catch (java.io.IOException | java.io.UncheckedIOException e) {
+            moaEvent("text", null, "파일 목록을 읽지 못했습니다: " + e);
+            return;
+        }
+        int count = 0;
+        for (java.nio.file.Path p : paths) {
+            String name = p.toString().replace('\\', '/');
+            try {
+                if (java.nio.file.Files.isDirectory(p)) {
+                    try (java.util.stream.Stream<java.nio.file.Path> inside = java.nio.file.Files.list(p)) {
+                        if (inside.findAny().isPresent()) {
+                            continue;
+                        }
+                    }
+                    moaEvent("value", "moaFile", name + "/\n빈 폴더\n");
+                } else {
+                    byte[] head;
+                    try (java.io.InputStream in = java.nio.file.Files.newInputStream(p)) {
+                        head = in.readNBytes(MOA_TEXT_LIMIT + 1);
+                    }
+                    String[] shown = moaContent(p, head);
+                    moaEvent("value", "moaFile", name + "\n" + shown[0] + " · " + String.format("%,d", java.nio.file.Files.size(p)) + " byte\n" + shown[1]);
+                }
+            } catch (java.io.IOException | RuntimeException e) {
+                moaEvent("value", "moaFile", name + "\n읽지 못함\n" + e);
+            }
+            if (++count == MOA_FILE_LIMIT) {
+                moaEvent("value", "moaFile", "… 그 밖의 파일\n" + MOA_FILE_LIMIT + "개까지만 보임\n");
+                return;
+            }
+        }
+    }
+
+    /** {형식, 보일 내용}. zip 은 목록, gzip 은 푼 내용, 텍스트는 UTF-8 → MS949 순으로 읽히는 문자셋으로. */
+    private static String[] moaContent(java.nio.file.Path p, byte[] head) throws java.io.IOException {
+        if (head.length > 3 && head[0] == 'P' && head[1] == 'K' && head[2] < 10) {
+            for (String charset : new String[]{"UTF-8", "MS949"}) {
+                StringBuilder out = new StringBuilder();
+                try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(p.toFile(), java.nio.charset.Charset.forName(charset))) {
+                    for (java.util.zip.ZipEntry e : Collections.list(zip.entries())) {
+                        out.append(e.getName()).append(e.isDirectory() ? "" : "  " + String.format("%,d", e.getSize()) + " byte").append('\n');
+                    }
+                    return new String[]{"zip", out.toString()};
+                } catch (java.util.zip.ZipException | IllegalArgumentException e) {
+                    // 이름이 이 문자셋이 아니면 다음 문자셋으로
+                }
+            }
+            return new String[]{"zip", "목록을 읽지 못했습니다. 암호 zip 은 압축 프로그램으로 엽니다."};
+        }
+        if (head.length > 2 && (head[0] & 0xFF) == 0x1F && (head[1] & 0xFF) == 0x8B) {
+            try (java.io.InputStream in = new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(p))) {
+                String[] inside = moaText(in.readNBytes(MOA_TEXT_LIMIT + 1));
+                return new String[]{"gzip(푼 내용 " + inside[0] + ")", inside[1]};
+            } catch (java.io.IOException e) {
+                return new String[]{"gzip", "풀지 못했습니다: " + e.getMessage()};
+            }
+        }
+        return moaText(head);
+    }
+
+    private static String[] moaText(byte[] bytes) {
+        boolean more = bytes.length > MOA_TEXT_LIMIT;
+        int length = Math.min(bytes.length, MOA_TEXT_LIMIT);
+        if (more) {
+            // 여러 바이트 문자 가운데서 끊기지 않게 마지막 줄바꿈까지만
+            int cut = length;
+            while (cut > 0 && bytes[cut - 1] != '\n') {
+                cut--;
+            }
+            length = cut == 0 ? length : cut;
+        }
+        boolean bom = length >= 3 && (bytes[0] & 0xFF) == 0xEF && (bytes[1] & 0xFF) == 0xBB && (bytes[2] & 0xFF) == 0xBF;
+        for (String charset : new String[]{"UTF-8", "MS949"}) {
+            try {
+                String text = java.nio.charset.Charset.forName(charset).newDecoder().decode(java.nio.ByteBuffer.wrap(bytes, bom ? 3 : 0, length - (bom ? 3 : 0))).toString();
+                if (text.indexOf('\0') >= 0) {
+                    break;
+                }
+                return new String[]{charset + (bom ? "(BOM)" : "") + (text.contains("\r\n") ? " · CRLF" : ""), text + (more ? "…(앞부분만 보임)" : "")};
+            } catch (java.nio.charset.CharacterCodingException e) {
+                // 이 문자셋으로 읽히지 않으면 다음 문자셋으로
+            }
+        }
+        return new String[]{"바이너리", HexFormat.ofDelimiter(" ").formatHex(bytes, 0, Math.min(length, 64)) + (length > 64 ? " …" : "")};
+    }
