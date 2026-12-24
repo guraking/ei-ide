@@ -1,0 +1,2061 @@
+## 여러 건 호출
+### 끝 페이지까지 모두 받기
+> 페이지로 나눠 주는 목록 API 를 마지막 페이지까지 차례로 불러 한 List 로 모은다. 상대가 last 를 잘못 주면 끝없이 돌 수 있으므로 최대 페이지 수를 정해 둔다. 건수가 아주 많으면 한 페이지 받을 때마다 저장하고 버린다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private static final int PAGE_SIZE = 100;
+    private static final int MAX_PAGE = 500;
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public List<StockResponse> getAll() {
+        List<StockResponse> all = new ArrayList<>();
+        for (int page = 0; page < MAX_PAGE; page++) {
+            StockPage result = restTemplate.getForObject("/api/stocks?page={page}&size={size}", StockPage.class, page, PAGE_SIZE);
+            all.addAll(result.getContent());
+            if (result.isLast()) {
+                return all;
+            }
+        }
+        throw new IllegalStateException("재고 목록이 " + MAX_PAGE + "페이지를 넘습니다.");
+    }
+}
+--- WebClient
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private static final int PAGE_SIZE = 100;
+    private static final int MAX_PAGE = 500;
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<StockResponse> getAll() {
+        List<StockResponse> all = new ArrayList<>();
+        for (int page = 0; page < MAX_PAGE; page++) {
+            StockPage result = webClient.get()
+                    .uri("/api/stocks?page={page}&size={size}", page, PAGE_SIZE)
+                    .retrieve()
+                    .bodyToMono(StockPage.class)
+                    .block();
+            all.addAll(result.getContent());
+            if (result.isLast()) {
+                return all;
+            }
+        }
+        throw new IllegalStateException("재고 목록이 " + MAX_PAGE + "페이지를 넘습니다.");
+    }
+}
+--- RestClient
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private static final int PAGE_SIZE = 100;
+    private static final int MAX_PAGE = 500;
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<StockResponse> getAll() {
+        List<StockResponse> all = new ArrayList<>();
+        for (int page = 0; page < MAX_PAGE; page++) {
+            StockPage result = restClient.get()
+                    .uri("/api/stocks?page={page}&size={size}", page, PAGE_SIZE)
+                    .retrieve()
+                    .body(StockPage.class);
+            all.addAll(result.getContent());
+            if (result.isLast()) {
+                return all;
+            }
+        }
+        throw new IllegalStateException("재고 목록이 " + MAX_PAGE + "페이지를 넘습니다.");
+    }
+}
+--- 공통
+import java.util.List;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockPage {
+    private List<StockResponse> content;
+    private boolean last;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+2건 · 2건 · 1건으로 3페이지를 주면 | 5건 | 페이지 순서대로 모임
+상대가 받은 요청 수 | 3번 | last 가 true 인 페이지에서 멈춤
+마지막으로 나간 요청 | GET /api/stocks?page=2&size=100 | page 는 0 부터. 1 부터인 API 면 시작값만 바꿈
+조회 결과가 없으면 | 0건 | content 가 [] 이고 last 가 true
+상대가 last 를 계속 false 로 주면 | IllegalStateException: 재고 목록이 500페이지를 넘습니다. | 끝없이 부르지 않음
+--- 서버
+GET /api/stocks?page=0&size=100 | 200 | {"content":[{"partNo":"A-1","qty":1},{"partNo":"A-2","qty":2}],"last":false}
+GET /api/stocks?page=1&size=100 | 200 | {"content":[{"partNo":"A-3","qty":3},{"partNo":"A-4","qty":4}],"last":false}
+GET /api/stocks?page=2&size=100 | 200 | {"content":[{"partNo":"A-5","qty":5}],"last":true}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+List<StockResponse> all = api.getAll();
+c.row(1, all.size() + "건");
+c.check(all.get(4).getPartNo().equals("A-5"), "순서가 다름");
+c.row(2, c.server().count("GET") + "번");
+c.row(3, c.server().last());
+c.server().on("GET /api/stocks?page=0&size=100", q -> Res.of(200, "{\"content\":[],\"last\":true}"));
+api.getAll();
+c.row(4, api.getAll().size() + "건");
+for (int p = 0; p < 3; p++) {
+    c.server().on("GET /api/stocks?page=" + p + "&size=100", q -> Res.of(200, "{\"content\":[],\"last\":false}"));
+    if (p > 0) {
+        new org.springframework.web.client.RestTemplate().getForObject("https://stock.example.com/api/stocks?page=" + p + "&size=100", String.class);
+    }
+}
+c.server().on("GET /api/stocks", q -> Res.of(200, "{\"content\":[],\"last\":false}"));
+new org.springframework.web.client.RestTemplate().getForObject("https://stock.example.com/api/stocks?page=0&size=100", String.class);
+c.row(5, c.errorMessage(() -> api.getAll()));
+
+### 다음 페이지 커서(nextCursor)로 받기
+> 응답에 든 nextCursor 를 다음 요청에 넣어 더 없을 때까지 받는다. 커서에는 + 나 = 가 들어 있을 때가 많다. RestTemplate 의 rootUri 는 + 를 인코딩하지 않아 상대가 공백으로 읽으므로 DefaultUriBuilderFactory 를 쓴다.
+--- 설정
+order.api.url=https://order.example.com
+--- RestTemplate
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.DefaultUriBuilderFactory;
+
+@Service
+public class OrderApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public OrderApiClient(RestTemplateBuilder builder, @Value("${order.api.url}") String url) {
+        this.restTemplate = builder.uriTemplateHandler(new DefaultUriBuilderFactory(url)).build();
+    }
+
+    public List<OrderResponse> getAll() {
+        List<OrderResponse> all = new ArrayList<>();
+        OrderPage page = restTemplate.getForObject("/api/orders?size=100", OrderPage.class);
+        all.addAll(page.getItems());
+        while (StringUtils.hasText(page.getNextCursor())) {
+            String cursor = page.getNextCursor();
+            page = restTemplate.getForObject("/api/orders?size=100&cursor={cursor}", OrderPage.class, cursor);
+            if (cursor.equals(page.getNextCursor())) {
+                throw new IllegalStateException("다음 커서가 바뀌지 않습니다: " + cursor);
+            }
+            all.addAll(page.getItems());
+        }
+        return all;
+    }
+}
+--- WebClient
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class OrderApiClient {
+
+    private final WebClient webClient;
+
+    public OrderApiClient(WebClient.Builder builder, @Value("${order.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<OrderResponse> getAll() {
+        List<OrderResponse> all = new ArrayList<>();
+        OrderPage page = getPage("/api/orders?size=100");
+        all.addAll(page.getItems());
+        while (StringUtils.hasText(page.getNextCursor())) {
+            String cursor = page.getNextCursor();
+            page = getPage("/api/orders?size=100&cursor={cursor}", cursor);
+            if (cursor.equals(page.getNextCursor())) {
+                throw new IllegalStateException("다음 커서가 바뀌지 않습니다: " + cursor);
+            }
+            all.addAll(page.getItems());
+        }
+        return all;
+    }
+
+    private OrderPage getPage(String uri, Object... values) {
+        return webClient.get()
+                .uri(uri, values)
+                .retrieve()
+                .bodyToMono(OrderPage.class)
+                .block();
+    }
+}
+--- RestClient
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class OrderApiClient {
+
+    private final RestClient restClient;
+
+    public OrderApiClient(RestClient.Builder builder, @Value("${order.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<OrderResponse> getAll() {
+        List<OrderResponse> all = new ArrayList<>();
+        OrderPage page = getPage("/api/orders?size=100");
+        all.addAll(page.getItems());
+        while (StringUtils.hasText(page.getNextCursor())) {
+            String cursor = page.getNextCursor();
+            page = getPage("/api/orders?size=100&cursor={cursor}", cursor);
+            if (cursor.equals(page.getNextCursor())) {
+                throw new IllegalStateException("다음 커서가 바뀌지 않습니다: " + cursor);
+            }
+            all.addAll(page.getItems());
+        }
+        return all;
+    }
+
+    private OrderPage getPage(String uri, Object... values) {
+        return restClient.get()
+                .uri(uri, values)
+                .retrieve()
+                .body(OrderPage.class);
+    }
+}
+--- 공통
+import java.util.List;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class OrderPage {
+    private List<OrderResponse> items;
+    private String nextCursor;
+}
+
+@Getter
+@Setter
+public class OrderResponse {
+    private String orderNo;
+}
+--- 동작
+첫 요청 | GET /api/orders?size=100 | 커서 없이 부름
+nextCursor 가 "aB+9/w==" 이면 다음 요청 | GET /api/orders?size=100&cursor=aB%2B9%2Fw%3D%3D | + / = 이 모두 인코딩됨
+nextCursor 가 null 이 될 때까지 받으면 | 3건 | 2건 + 1건
+조회 결과가 없으면 | 0건 | 한 번만 부르고 끝남
+상대가 같은 커서를 계속 주면 | IllegalStateException: 다음 커서가 바뀌지 않습니다: SAME | 끝없이 부르지 않음
+--- 서버
+GET /api/orders?size=100 | 200 | {"items":[{"orderNo":"O-1"},{"orderNo":"O-2"}],"nextCursor":"aB+9/w=="}
+GET /api/orders?size=100 | 200 | {"items":[],"nextCursor":null}
+GET /api/orders?size=100 | 200 | {"items":[],"nextCursor":"SAME"}
+GET /api/orders?size=100&cursor=aB%2B9%2Fw%3D%3D | 200 | {"items":[{"orderNo":"O-3"}],"nextCursor":null}
+GET /api/orders?size=100&cursor=SAME | 200 | {"items":[],"nextCursor":"SAME"}
+GET /api/raw | 200 | {}
+--- 확인
+OrderApiClient api = c.bean(OrderApiClient.class);
+List<OrderResponse> all = api.getAll();
+c.row(1, c.server().requests().get(0));
+c.row(2, c.server().requests().get(1));
+c.row(3, all.size() + "건");
+c.row(4, api.getAll().size() + "건");
+c.check(c.server().count("GET") == 3, "빈 결과인데 더 부름");
+c.row(5, c.errorMessage(() -> api.getAll()));
+c.bean(org.springframework.boot.web.client.RestTemplateBuilder.class).rootUri("https://order.example.com").build()
+        .getForObject("/api/raw?cursor={cursor}", String.class, "a+b");
+c.check(c.server().last().uri().endsWith("cursor=a+b"), "rootUri 의 + 인코딩: " + c.server().last());
+
+### 1000건을 100건씩 나눠 보내기
+> 한 번에 받을 수 있는 건수가 정해진 API 에 목록을 잘라서 보낸다. 중간에 실패하면 앞의 묶음은 이미 상대에 반영된 상태이므로, 다시 보내도 중복되지 않게 상대가 키(partNo)로 갱신하는지 확인한다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private static final int CHUNK_SIZE = 100;
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void sendAll(List<StockRequest> stocks) {
+        for (int from = 0; from < stocks.size(); from += CHUNK_SIZE) {
+            int to = Math.min(from + CHUNK_SIZE, stocks.size());
+            List<StockRequest> chunk = stocks.subList(from, to);
+            restTemplate.postForEntity("/api/stocks/bulk", chunk, Void.class);
+        }
+    }
+}
+--- WebClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private static final int CHUNK_SIZE = 100;
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void sendAll(List<StockRequest> stocks) {
+        for (int from = 0; from < stocks.size(); from += CHUNK_SIZE) {
+            int to = Math.min(from + CHUNK_SIZE, stocks.size());
+            List<StockRequest> chunk = stocks.subList(from, to);
+            webClient.post()
+                    .uri("/api/stocks/bulk")
+                    .bodyValue(chunk)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .block();
+        }
+    }
+}
+--- RestClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private static final int CHUNK_SIZE = 100;
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void sendAll(List<StockRequest> stocks) {
+        for (int from = 0; from < stocks.size(); from += CHUNK_SIZE) {
+            int to = Math.min(from + CHUNK_SIZE, stocks.size());
+            List<StockRequest> chunk = stocks.subList(from, to);
+            restClient.post()
+                    .uri("/api/stocks/bulk")
+                    .body(chunk)
+                    .retrieve()
+                    .toBodilessEntity();
+        }
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+@Getter
+@AllArgsConstructor
+public class StockRequest {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+1000건을 넘기면 | 10번 | 100건씩 차례로 호출
+250건을 넘기면 | 100건, 100건, 50건 | 마지막 묶음은 남은 만큼만
+빈 목록을 넘기면 | 0번 | 호출하지 않음
+250건 중 두 번째 묶음에서 상대가 500 을 주면 | InternalServerError | 세 번째 묶음은 보내지 않음. 첫 번째 100건은 이미 반영됨
+--- 서버
+POST /api/stocks/bulk | 200 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.function.IntFunction<List<StockRequest>> make = n -> {
+    List<StockRequest> l = new ArrayList<>();
+    for (int i = 0; i < n; i++) l.add(new StockRequest("A-" + i, i));
+    return l;
+};
+com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+api.sendAll(make.apply(1000));
+c.row(1, c.server().count("POST") + "번");
+Set<String> seen = new HashSet<>();
+for (Req q : c.server().requests()) for (com.fasterxml.jackson.databind.JsonNode n : om.readTree(q.body())) seen.add(n.get("partNo").asText());
+c.check(seen.size() == 1000, "빠지거나 겹친 건: " + seen.size());
+api.sendAll(make.apply(250));
+List<String> sizes = new ArrayList<>();
+for (Req q : c.server().requests().subList(10, c.server().requests().size())) sizes.add(om.readTree(q.body()).size() + "건");
+c.row(2, String.join(", ", sizes));
+int before = c.server().count("POST");
+api.sendAll(make.apply(0));
+c.row(3, (c.server().count("POST") - before) + "번");
+int[] n = {0};
+c.server().on("POST /api/stocks/bulk", q -> Res.of(200, ""));
+c.server().on("POST /api/stocks/bulk", q -> Res.of(++n[0] == 2 ? 500 : 200, ""));
+api.sendAll(make.apply(1));
+api.sendAll(make.apply(1));
+n[0] = 0;
+c.row(4, c.error(() -> api.sendAll(make.apply(250))));
+c.check(n[0] == 2, "실패한 뒤에도 보냄: " + n[0]);
+
+### 건별로 보내고 실패한 것만 모으기
+> 한 건씩 보내다가 실패하면 번호와 이유를 모아 두고 다음 건으로 넘어간다. 돌려받은 목록은 화면에 보여 주거나 다시 보낼 대상으로 저장한다. 응답 없이 끊긴 건은 상대가 이미 처리했을 수도 있으므로 다시 보내기 전에 확인한다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    // 한 건이 실패해도 나머지는 계속 보낸다
+    public List<SendFail> sendAll(List<PoRequest> orders) {
+        List<SendFail> fails = new ArrayList<>();
+        for (PoRequest order : orders) {
+            try {
+                restTemplate.postForEntity("/api/orders", order, Void.class);
+            } catch (RestClientException e) {
+                fails.add(new SendFail(order.getPoNo(), e.getMessage()));
+            }
+        }
+        return fails;
+    }
+}
+--- WebClient
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientException;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 한 건이 실패해도 나머지는 계속 보낸다
+    public List<SendFail> sendAll(List<PoRequest> orders) {
+        List<SendFail> fails = new ArrayList<>();
+        for (PoRequest order : orders) {
+            try {
+                webClient.post()
+                        .uri("/api/orders")
+                        .bodyValue(order)
+                        .retrieve()
+                        .toBodilessEntity()
+                        .block();
+            } catch (WebClientException e) {
+                fails.add(new SendFail(order.getPoNo(), e.getMessage()));
+            }
+        }
+        return fails;
+    }
+}
+--- RestClient
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    // 한 건이 실패해도 나머지는 계속 보낸다
+    public List<SendFail> sendAll(List<PoRequest> orders) {
+        List<SendFail> fails = new ArrayList<>();
+        for (PoRequest order : orders) {
+            try {
+                restClient.post()
+                        .uri("/api/orders")
+                        .body(order)
+                        .retrieve()
+                        .toBodilessEntity();
+            } catch (RestClientException e) {
+                fails.add(new SendFail(order.getPoNo(), e.getMessage()));
+            }
+        }
+        return fails;
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+@Getter
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private int qty;
+}
+
+@Getter
+@AllArgsConstructor
+public class SendFail {
+    private String poNo;
+    private String reason;
+}
+--- 동작
+4건 중 PO-2 는 400, PO-3 은 응답 없이 끊기면 | PO-2, PO-3 | 돌려받은 실패 목록의 발주 번호
+PO-2 의 reason | 400 | 메시지에 상태 코드가 들어 있음
+PO-3 뒤의 PO-4 | 전송됨 | 앞 건의 실패와 상관없이 보냄
+모두 성공하면 | 0건 | 빈 List
+--- 서버
+POST /api/orders | 200 |
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+Set<String> arrived = Collections.synchronizedSet(new TreeSet<>());
+c.row(4, api.sendAll(Arrays.asList(new PoRequest("PO-0", 1))).size() + "건");
+c.server().on("POST /api/orders", q -> {
+    String b = q.body();
+    arrived.add(b.substring(b.indexOf("PO-"), b.indexOf("PO-") + 4));
+    return b.contains("PO-3") ? new Res(0, new byte[0], Map.of(), 0) : Res.of(b.contains("PO-2") ? 400 : 200, b.contains("PO-2") ? "{\"message\":\"qty\"}" : "");
+});
+api.sendAll(Arrays.asList(new PoRequest("PO-0", 1)));
+List<SendFail> fails = api.sendAll(Arrays.asList(new PoRequest("PO-1", 1), new PoRequest("PO-2", 0), new PoRequest("PO-3", 3), new PoRequest("PO-4", 4)));
+List<String> nos = new ArrayList<>();
+for (SendFail f : fails) nos.add(f.getPoNo());
+c.row(1, String.join(", ", nos));
+java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b[45]\\d\\d\\b").matcher(fails.get(0).getReason());
+c.check(m.find(), "상태 코드 없음: " + fails.get(0).getReason());
+c.row(2, m.group());
+c.row(3, arrived.contains("PO-4") ? "전송됨" : "안 감");
+
+### 여러 API 를 동시에 불러 합치기
+> 서로 상관없는 조회 셋을 한꺼번에 불러 화면에 필요한 값을 하나로 합친다. RestTemplate · RestClient 는 CompletableFuture 와 전용 스레드 풀을 쓰고, WebClient 는 Mono.zip 만 쓰면 된다. supplyAsync 에 풀을 안 넘기면 서버 전체가 같이 쓰는 공용 풀을 다 써 버릴 수 있다.
+--- 설정
+part.api.url=https://part.example.com
+--- RestTemplate
+import java.util.concurrent.CompletableFuture;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Service
+public class PartApiClient {
+
+    private final RestTemplate restTemplate;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public PartApiClient(RestTemplateBuilder builder, @Value("${part.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public PartDetail getDetail(String partNo) {
+        CompletableFuture<StockResponse> stock = CompletableFuture.supplyAsync(
+                () -> restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo), apiExecutor);
+        CompletableFuture<PriceResponse> price = CompletableFuture.supplyAsync(
+                () -> restTemplate.getForObject("/api/prices/{partNo}", PriceResponse.class, partNo), apiExecutor);
+        CompletableFuture<DeliveryResponse> delivery = CompletableFuture.supplyAsync(
+                () -> restTemplate.getForObject("/api/deliveries/{partNo}", DeliveryResponse.class, partNo), apiExecutor);
+        return new PartDetail(stock.join(), price.join(), delivery.join());
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(100);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 호출한다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class PartApiClient {
+
+    private final WebClient webClient;
+
+    public PartApiClient(WebClient.Builder builder, @Value("${part.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public PartDetail getDetail(String partNo) {
+        return Mono.zip(
+                        get("/api/stocks/{partNo}", StockResponse.class, partNo),
+                        get("/api/prices/{partNo}", PriceResponse.class, partNo),
+                        get("/api/deliveries/{partNo}", DeliveryResponse.class, partNo))
+                .map(result -> new PartDetail(result.getT1(), result.getT2(), result.getT3()))
+                .block();
+    }
+
+    private <T> Mono<T> get(String uri, Class<T> type, String partNo) {
+        return webClient.get()
+                .uri(uri, partNo)
+                .retrieve()
+                .bodyToMono(type);
+    }
+}
+--- RestClient
+import java.util.concurrent.CompletableFuture;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Service
+public class PartApiClient {
+
+    private final RestClient restClient;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public PartApiClient(RestClient.Builder builder, @Value("${part.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restClient = builder.baseUrl(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public PartDetail getDetail(String partNo) {
+        CompletableFuture<StockResponse> stock = CompletableFuture.supplyAsync(
+                () -> restClient.get().uri("/api/stocks/{partNo}", partNo).retrieve().body(StockResponse.class), apiExecutor);
+        CompletableFuture<PriceResponse> price = CompletableFuture.supplyAsync(
+                () -> restClient.get().uri("/api/prices/{partNo}", partNo).retrieve().body(PriceResponse.class), apiExecutor);
+        CompletableFuture<DeliveryResponse> delivery = CompletableFuture.supplyAsync(
+                () -> restClient.get().uri("/api/deliveries/{partNo}", partNo).retrieve().body(DeliveryResponse.class), apiExecutor);
+        return new PartDetail(stock.join(), price.join(), delivery.join());
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(100);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 호출한다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- 공통
+import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@AllArgsConstructor
+public class PartDetail {
+    private StockResponse stock;
+    private PriceResponse price;
+    private DeliveryResponse delivery;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PriceResponse {
+    private BigDecimal price;
+}
+
+@Getter
+@Setter
+public class DeliveryResponse {
+    private String status;
+}
+--- 동작
+0.3초 걸리는 API 셋을 부르면 | 0.8초 이내 | 차례로 부르면 0.9초. 가장 느린 API 하나만큼만 기다림
+합친 결과 | 120 / 3500 / 배송중 | 재고 수량 / 단가 / 배송 상태
+하나라도 500 을 주면 | CompletionException | join() 이 감싸서 던짐. 원래 예외(InternalServerError)는 getCause() 에 있음
+--- 동작 WebClient
+0.3초 걸리는 API 셋을 부르면 | 0.8초 이내 | 차례로 부르면 0.9초. 가장 느린 API 하나만큼만 기다림
+합친 결과 | 120 / 3500 / 배송중 | 재고 수량 / 단가 / 배송 상태
+하나라도 500 을 주면 | InternalServerError | WebClientResponseException 의 하위 클래스. 나머지 호출은 취소됨
+--- 서버
+GET /api/stocks/WARM | 200 | {"qty":1}
+GET /api/prices/WARM | 200 | {"price":1}
+GET /api/deliveries/WARM | 200 | {"status":"-"}
+GET /api/stocks/A-100 | 200 | {"qty":120} || 지연=300
+GET /api/prices/A-100 | 200 | {"price":3500} || 지연=300
+GET /api/deliveries/A-100 | 200 | {"status":"배송중"} || 지연=300
+GET /api/stocks/BAD | 200 | {"qty":120}
+GET /api/prices/BAD | 500 | {"message":"error"}
+GET /api/deliveries/BAD | 200 | {"status":"배송중"}
+--- 확인
+PartApiClient api = c.bean(PartApiClient.class);
+api.getDetail("WARM");
+long start = System.nanoTime();
+PartDetail d = api.getDetail("A-100");
+long ms = (System.nanoTime() - start) / 1_000_000;
+c.row(1, ms < 800 ? "0.8초 이내" : ms + "ms");
+c.row(2, d.getStock().getQty() + " / " + d.getPrice().getPrice() + " / " + d.getDelivery().getStatus());
+Throwable t = c.thrown(() -> api.getDetail("BAD"));
+c.row(3, t.getClass().getSimpleName());
+c.check(t.getClass().getSimpleName().equals("InternalServerError") || t.getCause().getClass().getSimpleName().equals("InternalServerError"), "원인: " + t.getCause());
+
+### 동시에 부르는 수 제한하기
+> 단건 조회 API 를 여러 품번으로 부를 때 상대가 받아 줄 만큼만 동시에 부른다. RestTemplate · RestClient 는 스레드 풀 크기가 곧 제한이고 서버 전체에 적용된다. WebClient 는 flatMapSequential 의 두 번째 파라미터이며 호출한 메서드 하나에만 적용된다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public List<StockResponse> getStocks(List<String> partNos) {
+        List<CompletableFuture<StockResponse>> futures = new ArrayList<>();
+        for (String partNo : partNos) {
+            futures.add(CompletableFuture.supplyAsync(
+                    () -> restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo), apiExecutor));
+        }
+        List<StockResponse> stocks = new ArrayList<>();
+        for (CompletableFuture<StockResponse> future : futures) {
+            stocks.add(future.join());
+        }
+        return stocks;
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    private static final int MAX_CONCURRENT = 5;
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(MAX_CONCURRENT);
+        executor.setMaxPoolSize(MAX_CONCURRENT);
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- WebClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+@Service
+public class StockApiClient {
+
+    private static final int MAX_CONCURRENT = 5;
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<StockResponse> getStocks(List<String> partNos) {
+        return Flux.fromIterable(partNos)
+                .flatMapSequential(this::getStock, MAX_CONCURRENT)
+                .collectList()
+                .block();
+    }
+
+    private Mono<StockResponse> getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class);
+    }
+}
+--- RestClient
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restClient = builder.baseUrl(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public List<StockResponse> getStocks(List<String> partNos) {
+        List<CompletableFuture<StockResponse>> futures = new ArrayList<>();
+        for (String partNo : partNos) {
+            futures.add(CompletableFuture.supplyAsync(
+                    () -> restClient.get().uri("/api/stocks/{partNo}", partNo).retrieve().body(StockResponse.class), apiExecutor));
+        }
+        List<StockResponse> stocks = new ArrayList<>();
+        for (CompletableFuture<StockResponse> future : futures) {
+            stocks.add(future.join());
+        }
+        return stocks;
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    private static final int MAX_CONCURRENT = 5;
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(MAX_CONCURRENT);
+        executor.setMaxPoolSize(MAX_CONCURRENT);
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+품번 20개를 부르면 | 5개 | 상대가 동시에 받은 요청의 최대 수
+돌려받은 목록 | 20건 | 빠진 것 없음
+순서 | A-1, A-2, A-3 | 앞의 3건. 응답이 늦게 와도 넘긴 순서대로 담김
+빈 목록을 넘기면 | 0건 | 호출하지 않음
+--- 확인
+java.util.concurrent.atomic.AtomicInteger now = new java.util.concurrent.atomic.AtomicInteger();
+java.util.concurrent.atomic.AtomicInteger max = new java.util.concurrent.atomic.AtomicInteger();
+List<String> nos = new ArrayList<>();
+for (int i = 1; i <= 20; i++) {
+    String no = "A-" + i;
+    int delay = i % 5 == 1 ? 300 : 150;
+    nos.add(no);
+    c.server().on("GET /api/stocks/" + no, q -> {
+        max.accumulateAndGet(now.incrementAndGet(), Math::max);
+        Thread.sleep(delay);
+        now.decrementAndGet();
+        return Res.of(200, "{\"partNo\":\"" + no + "\",\"qty\":1}");
+    });
+}
+StockApiClient api = c.bean(StockApiClient.class);
+List<StockResponse> r = api.getStocks(nos);
+c.row(1, max.get() + "개");
+c.row(2, r.size() + "건");
+List<String> got = new ArrayList<>();
+for (StockResponse s : r) got.add(s.getPartNo());
+c.check(got.equals(nos), "순서가 다름: " + got);
+c.row(3, String.join(", ", got.subList(0, 3)));
+c.row(4, api.getStocks(new ArrayList<>()).size() + "건");
+
+### 하나가 실패해도 나머지는 화면에 보이기
+> 첫 화면처럼 여러 시스템의 값을 모을 때, 한 곳이 죽어도 나머지는 보여 준다. 실패한 값은 0 이 아니라 null 로 두어 화면이 「확인 불가」 로 표시하게 한다. 실패를 조용히 넘기지 않도록 로그는 반드시 남긴다.
+--- 설정
+portal.api.url=https://portal.example.com
+--- RestTemplate
+import java.util.concurrent.CompletableFuture;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Slf4j
+@Service
+public class HomeApiClient {
+
+    private final RestTemplate restTemplate;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public HomeApiClient(RestTemplateBuilder builder, @Value("${portal.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public HomeSummary getSummary(String userId) {
+        CompletableFuture<CountResponse> approval = getCount("/api/approvals/count?userId={userId}", userId);
+        CompletableFuture<CountResponse> message = getCount("/api/messages/count?userId={userId}", userId);
+        return new HomeSummary(approval.join().getCount(), message.join().getCount());
+    }
+
+    private CompletableFuture<CountResponse> getCount(String uri, String userId) {
+        return CompletableFuture
+                .supplyAsync(() -> restTemplate.getForObject(uri, CountResponse.class, userId), apiExecutor)
+                .exceptionally(e -> {
+                    log.warn("건수 조회 실패 uri={} 원인={}", uri, e.getMessage());
+                    return new CountResponse();
+                });
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(100);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 호출한다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- WebClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Slf4j
+@Service
+public class HomeApiClient {
+
+    private final WebClient webClient;
+
+    public HomeApiClient(WebClient.Builder builder, @Value("${portal.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public HomeSummary getSummary(String userId) {
+        return Mono.zip(
+                        getCount("/api/approvals/count?userId={userId}", userId),
+                        getCount("/api/messages/count?userId={userId}", userId))
+                .map(result -> new HomeSummary(result.getT1().getCount(), result.getT2().getCount()))
+                .block();
+    }
+
+    private Mono<CountResponse> getCount(String uri, String userId) {
+        return webClient.get()
+                .uri(uri, userId)
+                .retrieve()
+                .bodyToMono(CountResponse.class)
+                .onErrorResume(e -> {
+                    log.warn("건수 조회 실패 uri={} 원인={}", uri, e.getMessage());
+                    return Mono.just(new CountResponse());
+                });
+    }
+}
+--- RestClient
+import java.util.concurrent.CompletableFuture;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Slf4j
+@Service
+public class HomeApiClient {
+
+    private final RestClient restClient;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public HomeApiClient(RestClient.Builder builder, @Value("${portal.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restClient = builder.baseUrl(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public HomeSummary getSummary(String userId) {
+        CompletableFuture<CountResponse> approval = getCount("/api/approvals/count?userId={userId}", userId);
+        CompletableFuture<CountResponse> message = getCount("/api/messages/count?userId={userId}", userId);
+        return new HomeSummary(approval.join().getCount(), message.join().getCount());
+    }
+
+    private CompletableFuture<CountResponse> getCount(String uri, String userId) {
+        return CompletableFuture
+                .supplyAsync(() -> restClient.get().uri(uri, userId).retrieve().body(CountResponse.class), apiExecutor)
+                .exceptionally(e -> {
+                    log.warn("건수 조회 실패 uri={} 원인={}", uri, e.getMessage());
+                    return new CountResponse();
+                });
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(100);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 호출한다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@AllArgsConstructor
+public class HomeSummary {
+    private Integer approvalCount;
+    private Integer messageCount;
+}
+
+@Getter
+@Setter
+public class CountResponse {
+    private Integer count;
+}
+--- 동작
+둘 다 정상이면 | 결재 3 / 쪽지 7 | 화면에 그대로 표시
+쪽지 시스템이 500 을 주면 | 결재 3 / 쪽지 null | 결재 건수는 그대로 보임
+쪽지 시스템이 응답 없이 끊으면 | 결재 3 / 쪽지 null | 연결 에러도 같게 처리
+실패했을 때 남는 로그 | WARN 건수 조회 실패 uri=/api/messages/count?userId={userId} | 뒤에 원인 메시지가 붙음
+--- 서버
+GET /api/approvals/count?userId=U1 | 200 | {"count":3}
+GET /api/messages/count?userId=U1 | 200 | {"count":7}
+GET /api/messages/count?userId=U1 | 500 | {"message":"error"}
+GET /api/messages/count?userId=U2 | 끊김
+GET /api/approvals/count?userId=U2 | 200 | {"count":3}
+--- 확인
+HomeApiClient api = c.bean(HomeApiClient.class);
+HomeSummary a = api.getSummary("U1");
+c.row(1, "결재 " + a.getApprovalCount() + " / 쪽지 " + a.getMessageCount());
+c.check(!c.log().contains("건수 조회 실패"), "정상인데 실패 로그");
+HomeSummary b = api.getSummary("U1");
+c.row(2, "결재 " + b.getApprovalCount() + " / 쪽지 " + b.getMessageCount());
+String warn = "";
+for (String l : c.log().split("\\R")) if (l.contains("건수 조회 실패")) warn = l;
+c.row(4, warn.substring(0, Math.max(0, warn.indexOf(" 원인="))));
+HomeSummary d = api.getSummary("U2");
+c.row(3, "결재 " + d.getApprovalCount() + " / 쪽지 " + d.getMessageCount());
+
+### 여러 호출의 전체 타임아웃 정하기
+> 호출마다의 타임아웃과 별개로, 화면이 기다리는 전체 시간을 정한다. RestTemplate · RestClient 는 시간이 지나도 남은 호출이 뒤에서 계속되므로 read 타임아웃도 함께 정해야 스레드가 쌓이지 않는다. WebClient 는 남은 호출을 취소한다.
+--- 설정
+part.api.url=https://part.example.com
+--- RestTemplate
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Service
+public class PartApiClient {
+
+    private static final Duration TOTAL_TIMEOUT = Duration.ofSeconds(2);
+
+    private final RestTemplate restTemplate;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public PartApiClient(RestTemplateBuilder builder, @Value("${part.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public PartDetail getDetail(String partNo) {
+        CompletableFuture<StockResponse> stock = CompletableFuture.supplyAsync(
+                () -> restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo), apiExecutor);
+        CompletableFuture<PriceResponse> price = CompletableFuture.supplyAsync(
+                () -> restTemplate.getForObject("/api/prices/{partNo}", PriceResponse.class, partNo), apiExecutor);
+        try {
+            CompletableFuture.allOf(stock, price).get(TOTAL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            return new PartDetail(stock.join(), price.join());
+        } catch (TimeoutException e) {
+            throw new ApiTimeoutException("품목 상세를 " + TOTAL_TIMEOUT.getSeconds() + "초 안에 받지 못했습니다.", e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("품목 상세 조회 실패", e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("품목 상세 조회 중단", e);
+        }
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(100);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 호출한다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- WebClient
+import java.time.Duration;
+import java.util.concurrent.TimeoutException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class PartApiClient {
+
+    private static final Duration TOTAL_TIMEOUT = Duration.ofSeconds(2);
+
+    private final WebClient webClient;
+
+    public PartApiClient(WebClient.Builder builder, @Value("${part.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public PartDetail getDetail(String partNo) {
+        return Mono.zip(
+                        get("/api/stocks/{partNo}", StockResponse.class, partNo),
+                        get("/api/prices/{partNo}", PriceResponse.class, partNo))
+                .map(result -> new PartDetail(result.getT1(), result.getT2()))
+                .timeout(TOTAL_TIMEOUT)
+                .onErrorMap(TimeoutException.class, e -> new ApiTimeoutException(
+                        "품목 상세를 " + TOTAL_TIMEOUT.getSeconds() + "초 안에 받지 못했습니다.", e))
+                .block();
+    }
+
+    private <T> Mono<T> get(String uri, Class<T> type, String partNo) {
+        return webClient.get()
+                .uri(uri, partNo)
+                .retrieve()
+                .bodyToMono(type);
+    }
+}
+--- RestClient
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Service
+public class PartApiClient {
+
+    private static final Duration TOTAL_TIMEOUT = Duration.ofSeconds(2);
+
+    private final RestClient restClient;
+    private final ThreadPoolTaskExecutor apiExecutor;
+
+    public PartApiClient(RestClient.Builder builder, @Value("${part.api.url}") String url,
+            @Qualifier("apiExecutor") ThreadPoolTaskExecutor apiExecutor) {
+        this.restClient = builder.baseUrl(url).build();
+        this.apiExecutor = apiExecutor;
+    }
+
+    public PartDetail getDetail(String partNo) {
+        CompletableFuture<StockResponse> stock = CompletableFuture.supplyAsync(
+                () -> restClient.get().uri("/api/stocks/{partNo}", partNo).retrieve().body(StockResponse.class), apiExecutor);
+        CompletableFuture<PriceResponse> price = CompletableFuture.supplyAsync(
+                () -> restClient.get().uri("/api/prices/{partNo}", partNo).retrieve().body(PriceResponse.class), apiExecutor);
+        try {
+            CompletableFuture.allOf(stock, price).get(TOTAL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            return new PartDetail(stock.join(), price.join());
+        } catch (TimeoutException e) {
+            throw new ApiTimeoutException("품목 상세를 " + TOTAL_TIMEOUT.getSeconds() + "초 안에 받지 못했습니다.", e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("품목 상세 조회 실패", e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("품목 상세 조회 중단", e);
+        }
+    }
+}
+
+@Configuration
+public class ApiExecutorConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor apiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(100);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 호출한다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setThreadNamePrefix("api-");
+        return executor;
+    }
+}
+--- 공통
+import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@AllArgsConstructor
+public class PartDetail {
+    private StockResponse stock;
+    private PriceResponse price;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PriceResponse {
+    private BigDecimal price;
+}
+
+public class ApiTimeoutException extends RuntimeException {
+    public ApiTimeoutException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+--- 동작
+둘 다 바로 응답하면 | 120 / 3500 | 재고 수량 / 단가
+단가 API 만 4초 걸리면 | ApiTimeoutException: 품목 상세를 2초 안에 받지 못했습니다. | 재고가 먼저 와도 전체를 실패로 봄
+그때 화면이 기다린 시간 | 2초대 | 4초를 다 기다리지 않음
+--- 서버
+GET /api/stocks/A-100 | 200 | {"qty":120}
+GET /api/prices/A-100 | 200 | {"price":3500}
+GET /api/stocks/SLOW | 200 | {"qty":120}
+GET /api/prices/SLOW | 200 | {"price":3500} || 지연=4000
+--- 확인
+PartApiClient api = c.bean(PartApiClient.class);
+PartDetail d = api.getDetail("A-100");
+c.row(1, d.getStock().getQty() + " / " + d.getPrice().getPrice());
+long start = System.nanoTime();
+c.row(2, c.errorMessage(() -> api.getDetail("SLOW")));
+long ms = (System.nanoTime() - start) / 1_000_000;
+c.row(3, ms / 1000 + "초대");
+
+### 초당 호출 수 지키기
+> 「초당 5건까지」 처럼 호출 수가 정해진 API 를 부를 때 호출 사이를 벌린다. CallPace 를 여러 스레드가 같이 써도 간격이 지켜진다. 서버가 2대면 서버마다 따로 세므로 PER_SECOND 를 서버 수로 나눈 값으로 정한다.
+--- 설정
+shipping.api.url=https://shipping.example.com
+--- RestTemplate
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class ShippingApiClient {
+
+    private final RestTemplate restTemplate;
+    private final CallPace pace;
+
+    public ShippingApiClient(RestTemplateBuilder builder, @Value("${shipping.api.url}") String url, CallPace pace) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.pace = pace;
+    }
+
+    public void sendAll(List<ShippingRequest> shippings) {
+        for (ShippingRequest shipping : shippings) {
+            pace.waitTurn();
+            restTemplate.postForEntity("/api/shippings", shipping, Void.class);
+        }
+    }
+}
+--- WebClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class ShippingApiClient {
+
+    private final WebClient webClient;
+    private final CallPace pace;
+
+    public ShippingApiClient(WebClient.Builder builder, @Value("${shipping.api.url}") String url, CallPace pace) {
+        this.webClient = builder.baseUrl(url).build();
+        this.pace = pace;
+    }
+
+    public void sendAll(List<ShippingRequest> shippings) {
+        for (ShippingRequest shipping : shippings) {
+            pace.waitTurn();
+            webClient.post()
+                    .uri("/api/shippings")
+                    .bodyValue(shipping)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .block();
+        }
+    }
+}
+--- RestClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class ShippingApiClient {
+
+    private final RestClient restClient;
+    private final CallPace pace;
+
+    public ShippingApiClient(RestClient.Builder builder, @Value("${shipping.api.url}") String url, CallPace pace) {
+        this.restClient = builder.baseUrl(url).build();
+        this.pace = pace;
+    }
+
+    public void sendAll(List<ShippingRequest> shippings) {
+        for (ShippingRequest shipping : shippings) {
+            pace.waitTurn();
+            restClient.post()
+                    .uri("/api/shippings")
+                    .body(shipping)
+                    .retrieve()
+                    .toBodilessEntity();
+        }
+    }
+}
+--- 공통
+import java.util.concurrent.TimeUnit;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import org.springframework.stereotype.Component;
+
+@Component
+public class CallPace {
+
+    private static final int PER_SECOND = 5;
+    private static final long INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(1) / PER_SECOND;
+
+    private long nextTime = System.nanoTime();
+
+    public void waitTurn() {
+        long waitNanos;
+        synchronized (this) {
+            long now = System.nanoTime();
+            long myTime = Math.max(now, nextTime);
+            nextTime = myTime + INTERVAL_NANOS;
+            waitNanos = myTime - now;
+        }
+        try {
+            TimeUnit.NANOSECONDS.sleep(waitNanos);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("호출 순서를 기다리다 중단되었습니다.", e);
+        }
+    }
+}
+
+@Getter
+@AllArgsConstructor
+public class ShippingRequest {
+    private String orderNo;
+}
+--- 동작
+6건을 보내면 | 1초 이상 | 호출 사이가 0.2초씩 벌어짐
+스레드 2개가 3건씩 같이 보내면 | 1초 이상 | 합쳐서 초당 5건을 지킴
+한동안 안 부르다가 1건을 보내면 | 바로 | 기다리지 않고 나감
+--- 서버
+POST /api/shippings | 200 |
+--- 확인
+ShippingApiClient api = c.bean(ShippingApiClient.class);
+api.sendAll(Arrays.asList(new ShippingRequest("WARM")));
+java.util.function.LongFunction<String> over = ms -> ms >= 1000 ? "1초 이상" : ms + "ms";
+List<ShippingRequest> three = Arrays.asList(new ShippingRequest("O-1"), new ShippingRequest("O-2"), new ShippingRequest("O-3"));
+List<ShippingRequest> six = new ArrayList<>(three);
+six.addAll(three);
+Thread.sleep(300);
+long start = System.nanoTime();
+api.sendAll(six);
+c.row(1, over.apply((System.nanoTime() - start) / 1_000_000));
+Thread.sleep(300);
+start = System.nanoTime();
+Thread a = new Thread(() -> api.sendAll(three));
+Thread b = new Thread(() -> api.sendAll(three));
+a.start();
+b.start();
+a.join();
+b.join();
+c.row(2, over.apply((System.nanoTime() - start) / 1_000_000));
+Thread.sleep(300);
+start = System.nanoTime();
+c.bean(CallPace.class).waitTurn();
+long ms = (System.nanoTime() - start) / 1_000_000;
+c.row(3, ms < 100 ? "바로" : ms + "ms");
+c.check(c.server().count("POST") == 13, "보낸 수: " + c.server().count("POST"));
+
+### 같은 값은 한 번만 부르기
+> 목록의 행마다 거래처 이름을 채울 때, 같은 거래처 코드는 한 번만 조회하고 결과를 Map 에서 꺼내 쓴다. 상대에 여러 코드를 한 번에 조회하는 API 가 있으면 그쪽이 더 빠르다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void fillVendorNames(List<PoRow> rows) {
+        Map<String, VendorResponse> vendors = new HashMap<>();
+        for (PoRow row : rows) {
+            String vendorCd = row.getVendorCd();
+            if (!StringUtils.hasText(vendorCd)) {
+                continue;
+            }
+            if (!vendors.containsKey(vendorCd)) {
+                vendors.put(vendorCd, getVendor(vendorCd));
+            }
+            row.setVendorNm(vendors.get(vendorCd).getVendorNm());
+        }
+    }
+
+    private VendorResponse getVendor(String vendorCd) {
+        return restTemplate.getForObject("/api/vendors/{vendorCd}", VendorResponse.class, vendorCd);
+    }
+}
+--- WebClient
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void fillVendorNames(List<PoRow> rows) {
+        Map<String, VendorResponse> vendors = new HashMap<>();
+        for (PoRow row : rows) {
+            String vendorCd = row.getVendorCd();
+            if (!StringUtils.hasText(vendorCd)) {
+                continue;
+            }
+            if (!vendors.containsKey(vendorCd)) {
+                vendors.put(vendorCd, getVendor(vendorCd));
+            }
+            row.setVendorNm(vendors.get(vendorCd).getVendorNm());
+        }
+    }
+
+    private VendorResponse getVendor(String vendorCd) {
+        return webClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .bodyToMono(VendorResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void fillVendorNames(List<PoRow> rows) {
+        Map<String, VendorResponse> vendors = new HashMap<>();
+        for (PoRow row : rows) {
+            String vendorCd = row.getVendorCd();
+            if (!StringUtils.hasText(vendorCd)) {
+                continue;
+            }
+            if (!vendors.containsKey(vendorCd)) {
+                vendors.put(vendorCd, getVendor(vendorCd));
+            }
+            row.setVendorNm(vendors.get(vendorCd).getVendorNm());
+        }
+    }
+
+    private VendorResponse getVendor(String vendorCd) {
+        return restClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .body(VendorResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class PoRow {
+    private String poNo;
+    private String vendorCd;
+    private String vendorNm;
+}
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+발주 5건의 거래처가 V100 3건 · V200 1건 · 빈 값 1건이면 | 2번 | 상대가 받은 요청 수
+채워진 거래처 이름 | 가나산업, 가나산업, 다라전자, 가나산업, null | 거래처 코드가 빈 행은 조회하지 않고 그대로 둠
+빈 목록을 넘기면 | 0번 | 호출하지 않음
+--- 서버
+GET /api/vendors/V100 | 200 | {"vendorCd":"V100","vendorNm":"가나산업"}
+GET /api/vendors/V200 | 200 | {"vendorCd":"V200","vendorNm":"다라전자"}
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+List<PoRow> rows = new ArrayList<>();
+for (String cd : new String[]{"V100", "V100", "V200", "V100", null}) {
+    PoRow r = new PoRow();
+    r.setVendorCd(cd);
+    rows.add(r);
+}
+api.fillVendorNames(rows);
+int n = c.server().count("GET");
+c.row(1, n + "번");
+List<String> names = new ArrayList<>();
+for (PoRow r : rows) names.add(r.getVendorNm());
+c.row(2, String.join(", ", names));
+api.fillVendorNames(new ArrayList<>());
+c.row(3, (c.server().count("GET") - n) + "번");
+
+### 자주 안 바뀌는 값을 잠깐 기억해 두기(만료 시간)
+> 환율 · 공통코드처럼 자주 안 바뀌는 값을 정한 시간 동안 메모리에 두고 다시 쓴다. 서버가 여러 대면 서버마다 따로 기억하므로 잠깐 다른 값이 보일 수 있다. 키가 끝없이 늘어나는 값(사용자 ID · 주문번호)에는 쓰지 않는다.
+--- 설정
+rate.api.url=https://rate.example.com
+rate.cache-time=10m
+--- RestTemplate
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class RateApiClient {
+
+    private final RestTemplate restTemplate;
+    private final Duration cacheTime;
+    private final Map<String, CachedRate> cache = new ConcurrentHashMap<>();
+
+    public RateApiClient(RestTemplateBuilder builder, @Value("${rate.api.url}") String url,
+            @Value("${rate.cache-time}") Duration cacheTime) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.cacheTime = cacheTime;
+    }
+
+    public BigDecimal getRate(String currency) {
+        // 같은 통화를 여러 요청이 동시에 물어도 한 번만 부른다
+        return cache.compute(currency, (key, cached) -> {
+            if (cached != null && Instant.now().isBefore(cached.getExpiresAt())) {
+                return cached;
+            }
+            return new CachedRate(callRate(key), Instant.now().plus(cacheTime));
+        }).getRate();
+    }
+
+    private BigDecimal callRate(String currency) {
+        return restTemplate.getForObject("/api/rates/{currency}", RateResponse.class, currency).getRate();
+    }
+}
+--- WebClient
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class RateApiClient {
+
+    private final WebClient webClient;
+    private final Duration cacheTime;
+    private final Map<String, CachedRate> cache = new ConcurrentHashMap<>();
+
+    public RateApiClient(WebClient.Builder builder, @Value("${rate.api.url}") String url,
+            @Value("${rate.cache-time}") Duration cacheTime) {
+        this.webClient = builder.baseUrl(url).build();
+        this.cacheTime = cacheTime;
+    }
+
+    public BigDecimal getRate(String currency) {
+        // 같은 통화를 여러 요청이 동시에 물어도 한 번만 부른다
+        return cache.compute(currency, (key, cached) -> {
+            if (cached != null && Instant.now().isBefore(cached.getExpiresAt())) {
+                return cached;
+            }
+            return new CachedRate(callRate(key), Instant.now().plus(cacheTime));
+        }).getRate();
+    }
+
+    private BigDecimal callRate(String currency) {
+        return webClient.get()
+                .uri("/api/rates/{currency}", currency)
+                .retrieve()
+                .bodyToMono(RateResponse.class)
+                .block()
+                .getRate();
+    }
+}
+--- RestClient
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class RateApiClient {
+
+    private final RestClient restClient;
+    private final Duration cacheTime;
+    private final Map<String, CachedRate> cache = new ConcurrentHashMap<>();
+
+    public RateApiClient(RestClient.Builder builder, @Value("${rate.api.url}") String url,
+            @Value("${rate.cache-time}") Duration cacheTime) {
+        this.restClient = builder.baseUrl(url).build();
+        this.cacheTime = cacheTime;
+    }
+
+    public BigDecimal getRate(String currency) {
+        // 같은 통화를 여러 요청이 동시에 물어도 한 번만 부른다
+        return cache.compute(currency, (key, cached) -> {
+            if (cached != null && Instant.now().isBefore(cached.getExpiresAt())) {
+                return cached;
+            }
+            return new CachedRate(callRate(key), Instant.now().plus(cacheTime));
+        }).getRate();
+    }
+
+    private BigDecimal callRate(String currency) {
+        return restClient.get()
+                .uri("/api/rates/{currency}", currency)
+                .retrieve()
+                .body(RateResponse.class)
+                .getRate();
+    }
+}
+--- 공통
+import java.math.BigDecimal;
+import java.time.Instant;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@AllArgsConstructor
+public class CachedRate {
+    private BigDecimal rate;
+    private Instant expiresAt;
+}
+
+@Getter
+@Setter
+public class RateResponse {
+    private BigDecimal rate;
+}
+--- 동작
+USD 를 연달아 두 번 물으면 | 1번 | 상대가 받은 요청 수. 두 번째는 기억한 값
+요청 10개가 동시에 JPY 를 물으면 | 1번 | 나머지 9개는 첫 호출이 끝나기를 기다렸다가 같은 값을 씀
+만료 시간이 지난 뒤 물으면 | 1390.5 -> 1402.0 | 다시 불러 새 값을 씀
+상대가 500 을 주면 | InternalServerError | 실패는 기억하지 않음
+그 뒤 상대가 정상이 되면 | 1510.2 | 바로 다시 불러 값을 받음
+--- 서버
+GET /api/rates/USD | 200 | {"rate":1390.5}
+GET /api/rates/JPY | 200 | {"rate":9.2} || 지연=300
+GET /api/rates/EUR | 500 | {"message":"error"}
+GET /api/rates/EUR | 200 | {"rate":1510.2}
+--- 확인
+RateApiClient api = c.bean(RateApiClient.class);
+api.getRate("USD");
+api.getRate("USD");
+c.row(1, c.server().count("GET /api/rates/USD") + "번");
+List<Thread> threads = new ArrayList<>();
+List<BigDecimal> got = Collections.synchronizedList(new ArrayList<>());
+for (int i = 0; i < 10; i++) {
+    Thread t = new Thread(() -> got.add(api.getRate("JPY")));
+    threads.add(t);
+    t.start();
+}
+for (Thread t : threads) t.join();
+c.check(got.size() == 10 && new HashSet<>(got).size() == 1, "받은 값: " + got);
+c.row(2, c.server().count("GET /api/rates/JPY") + "번");
+c.server().on("GET /api/rates/CNY", q -> Res.of(200, "{\"rate\":1390.5}"));
+c.server().on("GET /api/rates/CNY", q -> Res.of(200, "{\"rate\":1402.0}"));
+java.lang.reflect.Constructor<?> k = RateApiClient.class.getConstructors()[0];
+RateApiClient shortApi = (RateApiClient) k.newInstance(c.bean(k.getParameterTypes()[0]), "https://rate.example.com", Duration.ofMillis(300));
+String first = shortApi.getRate("CNY").toString();
+Thread.sleep(400);
+c.row(3, first + " -> " + shortApi.getRate("CNY"));
+c.row(4, c.error(() -> api.getRate("EUR")));
+c.row(5, api.getRate("EUR"));
+
+### 비동기로 보내고 화면은 바로 응답하기(@Async)
+> 저장 뒤의 알림 발송처럼 결과를 기다릴 필요가 없는 호출을 다른 스레드에 맡긴다. @Async 는 다른 클래스에서 불러야 하고, 같은 클래스 안에서 부르면 그냥 차례로 실행된다. WebClient 는 @Async 없이 block() 대신 subscribe() 를 쓰면 된다.
+--- 설정
+alarm.api.url=https://alarm.example.com
+--- RestTemplate
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Slf4j
+@Service
+public class AlarmApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public AlarmApiClient(RestTemplateBuilder builder, @Value("${alarm.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    // 화면은 이미 응답했으므로 실패는 로그로만 남긴다
+    @Async("alarmExecutor")
+    public void send(AlarmRequest request) {
+        try {
+            restTemplate.postForEntity("/api/alarms", request, Void.class);
+        } catch (RestClientException e) {
+            log.error("알림 발송 실패 userId={}", request.getUserId(), e);
+        }
+    }
+}
+
+@Configuration
+@EnableAsync
+public class AsyncConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor alarmExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(5);
+        executor.setMaxPoolSize(5);
+        executor.setQueueCapacity(1000);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 보낸다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        // 서버를 내릴 때 남은 발송을 끝내고 종료한다
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.setThreadNamePrefix("alarm-");
+        return executor;
+    }
+}
+--- WebClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Slf4j
+@Service
+public class AlarmApiClient {
+
+    private final WebClient webClient;
+
+    public AlarmApiClient(WebClient.Builder builder, @Value("${alarm.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 화면은 이미 응답했으므로 실패는 로그로만 남긴다
+    public void send(AlarmRequest request) {
+        webClient.post()
+                .uri("/api/alarms")
+                .bodyValue(request)
+                .retrieve()
+                .toBodilessEntity()
+                .subscribe(
+                        response -> log.debug("알림 발송 userId={}", request.getUserId()),
+                        e -> log.error("알림 발송 실패 userId={}", request.getUserId(), e));
+    }
+}
+--- RestClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Slf4j
+@Service
+public class AlarmApiClient {
+
+    private final RestClient restClient;
+
+    public AlarmApiClient(RestClient.Builder builder, @Value("${alarm.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    // 화면은 이미 응답했으므로 실패는 로그로만 남긴다
+    @Async("alarmExecutor")
+    public void send(AlarmRequest request) {
+        try {
+            restClient.post()
+                    .uri("/api/alarms")
+                    .body(request)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientException e) {
+            log.error("알림 발송 실패 userId={}", request.getUserId(), e);
+        }
+    }
+}
+
+@Configuration
+@EnableAsync
+public class AsyncConfig {
+
+    @Bean
+    public ThreadPoolTaskExecutor alarmExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(5);
+        executor.setMaxPoolSize(5);
+        executor.setQueueCapacity(1000);
+        // 큐가 가득 차면 버리지 않고 부른 스레드가 직접 보낸다
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        // 서버를 내릴 때 남은 발송을 끝내고 종료한다
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.setThreadNamePrefix("alarm-");
+        return executor;
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+@Getter
+@AllArgsConstructor
+public class AlarmRequest {
+    private String userId;
+    private String message;
+}
+--- 동작
+1초 걸리는 알림 API 를 부르면 | 0.5초 이내 | send() 가 돌아오는 시간. 화면은 바로 응답함
+뒤에서 나간 요청 | POST /api/alarms | 다른 스레드에서 발송
+상대가 500 을 주면 send() 를 부른 쪽은 | 정상 | 예외가 넘어오지 않음
+그때 남는 로그 | ERROR 알림 발송 실패 userId=U2 | 다시 보내야 하는 알림이면 로그 대신 DB 에 남김
+--- 서버
+POST /api/alarms | 200 | || 지연=1
+POST /api/alarms | 200 | || 지연=1000
+POST /api/alarms | 500 | {"message":"error"}
+--- 확인
+AlarmApiClient api = c.bean(AlarmApiClient.class);
+api.send(new AlarmRequest("WARM", "warm"));
+Thread.sleep(1500);
+long start = System.nanoTime();
+api.send(new AlarmRequest("U1", "발주가 승인되었습니다."));
+long ms = (System.nanoTime() - start) / 1_000_000;
+c.row(1, ms < 500 ? "0.5초 이내" : ms + "ms");
+for (int i = 0; i < 50 && c.server().count("POST") < 2; i++) Thread.sleep(100);
+c.check(c.server().last().body().contains("U1"), "U1 이 안 감");
+c.row(2, c.server().last());
+c.row(3, c.error(() -> api.send(new AlarmRequest("U2", "x"))));
+String line = "";
+for (int i = 0; i < 50 && line.isEmpty(); i++) {
+    Thread.sleep(100);
+    for (String l : c.log().split("\\R")) if (l.contains("알림 발송 실패")) line = l;
+}
+c.row(4, line);
