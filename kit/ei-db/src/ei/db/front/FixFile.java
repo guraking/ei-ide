@@ -217,6 +217,20 @@ public record FixFile(String path, String text, List<Point> points) {
     return b.toString();
   }
 
+  /** [실제 메서드] 에 적힌 클래스 하나와 그 아래 줄들. */
+  private static final Pattern LISTED = Pattern.compile("(?m)^class (?:[\\w$]+\\.)*([\\w$]+)\\n((?:  .*\\n?)*)");
+
+  /** 요청에 적은 유틸(static 메서드가 있는 클래스) 가운데 고친 파일 어디에서도 쓰지 않은 것. import 만 한 것은 쓴 것이 아니다. */
+  public static List<String> unused(String request, String known, List<String> texts) {
+    String all = String.join("\n", texts).replaceAll("(?m)^\\s*import .*$", "");
+    List<String> out = new ArrayList<>();
+    Matcher m = LISTED.matcher(known);
+    while (m.find()) if (m.group(2).contains("  static ") && word(request, m.group(1)) && !word(all, m.group(1)) && !out.contains(m.group(1))) out.add(m.group(1));
+    return out;
+  }
+
+  private static boolean word(String text, String name) { return Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
+
   /** AI 가 이 파일에서 할 일을 적었거나, 어느 파일에도 빠진 필드가 없는 요청(로직만 바꾸는 말)이면 이 파일에 할 일이 있다고 본다. */
   private static boolean toDo(List<FixFile> all, FixFile now) {
     for (Point p : now.points()) if (!p.why().isEmpty()) return true;

@@ -490,6 +490,16 @@ final class FixTab extends JPanel implements Disposable {
         for (FixReview.Answer d : done) texts.add(d.after());
         for (int k = 0; k < states.size(); k++) done.set(k, done.get(k).checked(project, states.get(k), texts));
       }
+      // 요청에 적은 유틸을 아무 데서도 안 썼으면 마지막으로 고친 자바 파일에 알린다.
+      List<String> now = new ArrayList<>();
+      for (FixReview.Answer d : done) now.add(d.after());
+      List<String> utils = FixFile.unused(text, known, now);
+      for (int k = done.size() - 1; k >= 0; k--) {
+        FixReview.Answer d = done.get(k);
+        if (!d.path().endsWith(".java") || d.after().equals(d.before())) continue;
+        done.set(k, new FixReview.Answer(d.file(), d.path(), d.before(), d.after(), d.state().unused(utils)));
+        break;
+      }
       return true;
     }, ok -> review(done, began), () -> review(done, began));
   }

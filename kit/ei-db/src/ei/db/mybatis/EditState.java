@@ -50,6 +50,11 @@ record EditState(String text, boolean bad) {
     return calls.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("codeflow.state.invented", String.join(", ", calls)), true);
   }
 
+  /** 요청에 적은 유틸을 고친 파일 어디에서도 안 쓴 것을 더한 결과. */
+  EditState unused(List<String> utils) {
+    return utils.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("codeflow.fix.unused", String.join(", ", utils)), true);
+  }
+
   private static boolean has(String text, String name) {
     return Pattern.compile("(?<![\\w$#])" + Pattern.quote(name) + "(?![\\w$#])").matcher(text.toUpperCase(Locale.ROOT)).find();
   }

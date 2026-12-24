@@ -64,6 +64,11 @@ public final class FixFileCheck {
     eq(FixFile.prompt("저장할 때 이벤트를 발행해줘. 키는 IdMaker 로 만들어", "", "", List.of(logic), List.of(), logic).user().endsWith("1. 저장할 때 이벤트를 발행해줘.\n2. 키는 IdMaker 로 만들어\n"), true);
     eq(FixFile.prompt("이메일", "", "", List.of(dto, logic), List.of(), logic).user().contains("[꼭 고칠 것]"), false);
     eq(FixFile.prompt("이메일", "", "", List.of(dto, told), List.of(), told).user().contains("[꼭 고칠 것] 사용자가"), true);
+    // 요청에 적은 유틸을 import 만 하고 안 쓴 것을 알린다. 주입받는 클래스는 이름 없이 쓰여 보지 않는다
+    String list = "[실제 메서드] 설명\nclass a.b.IdMaker\n  new IdMaker()\n  static String nextKey()\nclass a.b.OrderMapper\n  int save(Order o)\n";
+    eq(FixFile.unused("키는 IdMaker 로, OrderMapper 로 저장", list, List.of("import a.b.IdMaker;\nclass S {}")), List.of("IdMaker"));
+    eq(FixFile.unused("키는 IdMaker 로", list, List.of("import a.b.IdMaker;\nIdMaker.nextKey();")), List.of());
+    eq(FixFile.unused("이메일 추가", list, List.of("")), List.of());
     // resultMap 을 쓰면 resultMap 에, 별칭이 자바 이름이면 그 모양으로
     eq(asked(file("M.xml", "<resultMap id=\"m\"><result property=\"no\"/></resultMap>" + mapped, FixSpot.Kind.SELECT, mapped)).contains("resultMap 에도 property=\"managerEmail\""), true);
     eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS orderNo")).contains("AS managerEmail 로 별칭"), true);
