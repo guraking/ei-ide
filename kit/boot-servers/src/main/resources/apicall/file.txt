@@ -1,0 +1,1651 @@
+## 파일 전송
+### 파일 하나 업로드(multipart)
+> 디스크의 파일을 multipart/form-data 로 보낸다. 파트 이름 "file" 은 상대 시스템의 API 문서에 적힌 이름과 같아야 한다. Content-Type 헤더는 boundary 까지 저절로 붙으므로 문자열로 직접 쓰지 않는다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.io.File;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public FileResponse upload(File file) {
+        if (!file.isFile()) {
+            throw new IllegalArgumentException("보낼 파일이 없습니다: " + file);
+        }
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", new FileSystemResource(file));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return restTemplate.postForObject("/api/files", new HttpEntity<>(parts, headers), FileResponse.class);
+    }
+}
+--- WebClient
+import java.io.File;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse upload(File file) {
+        if (!file.isFile()) {
+            throw new IllegalArgumentException("보낼 파일이 없습니다: " + file);
+        }
+        return webClient.post()
+                .uri("/api/files")
+                .body(BodyInserters.fromMultipartData("file", new FileSystemResource(file)))
+                .retrieve()
+                .bodyToMono(FileResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.io.File;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse upload(File file) {
+        if (!file.isFile()) {
+            throw new IllegalArgumentException("보낼 파일이 없습니다: " + file);
+        }
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", new FileSystemResource(file));
+
+        return restClient.post()
+                .uri("/api/files")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(parts)
+                .retrieve()
+                .body(FileResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class FileResponse {
+    private String fileId;
+}
+--- 동작
+upload(new File("C:/doc/invoice.pdf")) | multipart/form-data | 나가는 Content-Type. 뒤에 boundary 가 저절로 붙음
+파트의 헤더 | Content-Disposition: form-data; name="file"; filename="invoice.pdf" | 폴더를 뺀 파일 이름만 나감
+상대가 {"fileId":"F-1001"} 을 주면 | F-1001 | 나중에 조회할 때 쓰도록 DB 에 저장해 둠
+없는 파일을 넘기면 | IllegalArgumentException | 호출하지 않음
+--- 서버
+POST /api/files | 200 | {"fileId":"F-1001"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+java.io.File dir = java.nio.file.Files.createTempDirectory("up").toFile();
+java.io.File f = new java.io.File(dir, "invoice.pdf");
+java.nio.file.Files.write(f.toPath(), "PDF-내용".getBytes("UTF-8"));
+FileResponse r = api.upload(f);
+Req q = c.server().last();
+c.row(1, q.header("Content-Type").split(";")[0]);
+c.check(q.header("Content-Type").contains("boundary="), "boundary 없음");
+c.check(q.body().contains("PDF-내용"), "파일 내용이 안 나감");
+String disp = "";
+for (String l : q.body().split("\r\n")) if (l.startsWith("Content-Disposition")) disp = l;
+c.row(2, disp);
+c.row(3, r.getFileId());
+c.row(4, c.error(() -> api.upload(new java.io.File(dir, "none.pdf"))));
+c.check(c.server().count("POST") == 1, "없는 파일인데 호출함");
+
+### 파일과 JSON 을 같이 보내기
+> multipart 안에 JSON 파트와 파일 파트를 함께 넣는다. 상대가 스프링이면 @RequestPart 두 개로 받는 모양이다. JSON 파트에 Content-Type: application/json 을 직접 붙여야 하며, 없으면 상대가 415 를 주거나 XML 로 나갈 수 있다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.io.File;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class ContractApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public ContractApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public ContractResponse send(ContractRequest request, File file) {
+        HttpHeaders jsonHeaders = new HttpHeaders();
+        jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("contract", new HttpEntity<>(request, jsonHeaders));
+        parts.add("file", new FileSystemResource(file));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return restTemplate.postForObject("/api/contracts", new HttpEntity<>(parts, headers), ContractResponse.class);
+    }
+}
+--- WebClient
+import java.io.File;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class ContractApiClient {
+
+    private final WebClient webClient;
+
+    public ContractApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public ContractResponse send(ContractRequest request, File file) {
+        MultipartBodyBuilder parts = new MultipartBodyBuilder();
+        parts.part("contract", request, MediaType.APPLICATION_JSON);
+        parts.part("file", new FileSystemResource(file));
+
+        return webClient.post()
+                .uri("/api/contracts")
+                .body(BodyInserters.fromMultipartData(parts.build()))
+                .retrieve()
+                .bodyToMono(ContractResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.io.File;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class ContractApiClient {
+
+    private final RestClient restClient;
+
+    public ContractApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public ContractResponse send(ContractRequest request, File file) {
+        HttpHeaders jsonHeaders = new HttpHeaders();
+        jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("contract", new HttpEntity<>(request, jsonHeaders));
+        parts.add("file", new FileSystemResource(file));
+
+        return restClient.post()
+                .uri("/api/contracts")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(parts)
+                .retrieve()
+                .body(ContractResponse.class);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+public class ContractRequest {
+    private String contractNo;
+    private String vendorCd;
+}
+
+@Getter
+@Setter
+public class ContractResponse {
+    private String receiptNo;
+}
+--- 동작
+contract 파트의 Content-Type | application/json | 상대의 @RequestPart("contract") 가 DTO 로 받음
+contract 파트의 내용 | {"contractNo":"C-26-001","vendorCd":"V100"} | DTO 가 JSON 으로 바뀌어 나감
+file 파트의 파일 이름 | contract.pdf | 상대의 @RequestPart("file") MultipartFile 로 들어감
+상대가 {"receiptNo":"R-77"} 을 주면 | R-77 | 접수 번호
+--- 서버
+POST /api/contracts | 200 | {"receiptNo":"R-77"}
+--- 확인
+java.io.File f = new java.io.File(java.nio.file.Files.createTempDirectory("up").toFile(), "contract.pdf");
+java.nio.file.Files.write(f.toPath(), new byte[]{1, 2, 3});
+ContractResponse r = c.bean(ContractApiClient.class).send(new ContractRequest("C-26-001", "V100"), f);
+String b = c.server().last().body();
+String json = "";
+for (String p : b.split("\r\n--")) if (p.contains("name=\"contract\"")) json = p;
+java.util.regex.Matcher m = java.util.regex.Pattern.compile("Content-Type: (\\S+)").matcher(json);
+c.check(m.find(), "JSON 파트 Content-Type 없음");
+c.row(1, m.group(1));
+c.row(2, json.substring(json.indexOf('{'), json.indexOf('}') + 1));
+java.util.regex.Matcher n = java.util.regex.Pattern.compile("filename=\"([^\"]+)\"").matcher(b);
+c.check(n.find(), "파일 이름 없음");
+c.row(3, n.group(1));
+c.row(4, r.getReceiptNo());
+
+### 파일 여러 개를 한 번에 업로드
+> 같은 파트 이름으로 파일 수만큼 반복해서 넣는다. 상대가 스프링이면 List<MultipartFile> 로 받는다. 상대가 files[] 나 file1, file2 같은 이름을 요구하면 파트 이름만 바꾼다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.io.File;
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public List<FileResponse> uploadAll(List<File> files) {
+        if (files.isEmpty()) {
+            return Collections.emptyList();
+        }
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        for (File file : files) {
+            parts.add("files", new FileSystemResource(file));
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return restTemplate.exchange("/api/files/batch", HttpMethod.POST, new HttpEntity<>(parts, headers),
+                new ParameterizedTypeReference<List<FileResponse>>() {}).getBody();
+    }
+}
+--- WebClient
+import java.io.File;
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<FileResponse> uploadAll(List<File> files) {
+        if (files.isEmpty()) {
+            return Collections.emptyList();
+        }
+        MultipartBodyBuilder parts = new MultipartBodyBuilder();
+        for (File file : files) {
+            parts.part("files", new FileSystemResource(file));
+        }
+        return webClient.post()
+                .uri("/api/files/batch")
+                .body(BodyInserters.fromMultipartData(parts.build()))
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<List<FileResponse>>() {})
+                .block();
+    }
+}
+--- RestClient
+import java.io.File;
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<FileResponse> uploadAll(List<File> files) {
+        if (files.isEmpty()) {
+            return Collections.emptyList();
+        }
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        for (File file : files) {
+            parts.add("files", new FileSystemResource(file));
+        }
+        return restClient.post()
+                .uri("/api/files/batch")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(parts)
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<FileResponse>>() {});
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class FileResponse {
+    private String fileId;
+    private String fileName;
+}
+--- 동작
+파일 2개를 넘기면 | 파트 2개 | 둘 다 name="files"
+나간 파일 이름 | a.pdf, b.pdf | 넘긴 순서대로 나감
+응답 목록의 크기 | 2건 | 파일마다 fileId 를 받음
+빈 목록을 넘기면 | 0건 | 호출하지 않고 빈 List 를 돌려줌
+--- 서버
+POST /api/files/batch | 200 | [{"fileId":"F-1","fileName":"a.pdf"},{"fileId":"F-2","fileName":"b.pdf"}]
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+java.io.File dir = java.nio.file.Files.createTempDirectory("up").toFile();
+List<java.io.File> files = new ArrayList<>();
+for (String n : new String[]{"a.pdf", "b.pdf"}) {
+    java.io.File f = new java.io.File(dir, n);
+    java.nio.file.Files.write(f.toPath(), n.getBytes());
+    files.add(f);
+}
+List<FileResponse> r = api.uploadAll(files);
+java.util.regex.Matcher m = java.util.regex.Pattern.compile("name=\"files\"; filename=\"([^\"]+)\"").matcher(c.server().last().body());
+List<String> names = new ArrayList<>();
+while (m.find()) names.add(m.group(1));
+c.row(1, "파트 " + names.size() + "개");
+c.row(2, String.join(", ", names));
+c.row(3, r.size() + "건");
+c.row(4, api.uploadAll(new ArrayList<>()).size() + "건");
+c.check(c.server().count("POST") == 1, "빈 목록인데 호출함");
+
+### 화면에서 받은 MultipartFile 을 그대로 다른 시스템으로
+> 컨트롤러가 받은 MultipartFile 의 getResource() 를 그대로 파트로 넣는다. 원래 파일 이름과 크기가 같이 넘어가고, 서버에 임시 파일을 따로 만들 필요가 없다. 파일을 고르지 않고 전송하면 빈 MultipartFile 이 오므로 먼저 확인한다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public FileResponse forward(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("첨부 파일을 선택하세요.");
+        }
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", file.getResource());
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return restTemplate.postForObject("/api/files", new HttpEntity<>(parts, headers), FileResponse.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse forward(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("첨부 파일을 선택하세요.");
+        }
+        return webClient.post()
+                .uri("/api/files")
+                .body(BodyInserters.fromMultipartData("file", file.getResource()))
+                .retrieve()
+                .bodyToMono(FileResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse forward(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("첨부 파일을 선택하세요.");
+        }
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", file.getResource());
+
+        return restClient.post()
+                .uri("/api/files")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(parts)
+                .retrieve()
+                .body(FileResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class FileResponse {
+    private String fileId;
+}
+--- 동작
+사용자가 올린 photo.png 를 넘기면 | photo.png | 상대가 받는 파일 이름. 사용자가 올린 이름 그대로
+상대가 받는 내용 | 5 byte | 올린 파일과 같은 크기
+상대가 {"fileId":"F-9"} 를 주면 | F-9 | 컨트롤러가 화면으로 돌려줄 값
+파일을 고르지 않고 전송하면 | IllegalArgumentException: 첨부 파일을 선택하세요. | 호출하지 않음
+--- 서버
+POST /api/files | 200 | {"fileId":"F-9"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+org.springframework.mock.web.MockMultipartFile f = new org.springframework.mock.web.MockMultipartFile("upload", "photo.png", "image/png", "12345".getBytes());
+FileResponse r = api.forward(f);
+String b = c.server().last().body();
+java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename=\"([^\"]+)\"").matcher(b);
+c.check(m.find(), "파일 이름 없음");
+c.row(1, m.group(1));
+int start = b.indexOf("\r\n\r\n") + 4;
+c.row(2, (b.indexOf("\r\n--", start) - start) + " byte");
+c.row(3, r.getFileId());
+c.row(4, c.errorMessage(() -> api.forward(new org.springframework.mock.web.MockMultipartFile("upload", "", null, new byte[0]))));
+c.check(c.server().count("POST") == 1, "빈 파일인데 호출함");
+
+### byte[] 로 만든 내용을 파일로 업로드(엑셀 · PDF)
+> 화면에서 만든 엑셀 · PDF 를 디스크에 쓰지 않고 바로 보낸다. ByteArrayResource 는 파일 이름이 없어 그대로 넣으면 상대가 파일이 아니라 일반 값으로 받는다. getFilename() 을 만들어 파일 이름을 붙인다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public FileResponse upload(final String fileName, byte[] content) {
+        ByteArrayResource resource = new ByteArrayResource(content) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        };
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", resource);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return restTemplate.postForObject("/api/files", new HttpEntity<>(parts, headers), FileResponse.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse upload(final String fileName, byte[] content) {
+        ByteArrayResource resource = new ByteArrayResource(content) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        };
+        return webClient.post()
+                .uri("/api/files")
+                .body(BodyInserters.fromMultipartData("file", resource))
+                .retrieve()
+                .bodyToMono(FileResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse upload(final String fileName, byte[] content) {
+        ByteArrayResource resource = new ByteArrayResource(content) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        };
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", resource);
+
+        return restClient.post()
+                .uri("/api/files")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(parts)
+                .retrieve()
+                .body(FileResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class FileResponse {
+    private String fileId;
+}
+--- 동작
+upload("stock-20261224.xlsx", 엑셀 byte[]) | filename="stock-20261224.xlsx" | 파트의 파일 이름
+파트의 Content-Type | application/vnd.openxmlformats-officedocument.spreadsheetml.sheet | 파일 이름의 확장자를 보고 저절로 붙음
+getFilename() 없이 ByteArrayResource 를 그냥 넣으면 | filename 없음 | 상대가 스프링이면 MissingServletRequestPartException 이 나고 400 을 돌려줌
+--- 서버
+POST /api/files | 200 | {"fileId":"F-5"}
+--- 확인
+c.bean(DocApiClient.class).upload("stock-20261224.xlsx", new byte[]{80, 75, 3, 4});
+String b = c.server().last().body();
+java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename=\"[^\"]+\"").matcher(b);
+c.check(m.find(), "파일 이름 없음");
+c.row(1, m.group());
+java.util.regex.Matcher t = java.util.regex.Pattern.compile("Content-Type: (\\S+)").matcher(b);
+c.check(t.find(), "파트 Content-Type 없음");
+c.row(2, t.group(1));
+org.springframework.util.MultiValueMap<String, Object> raw = new org.springframework.util.LinkedMultiValueMap<>();
+raw.add("file", new org.springframework.core.io.ByteArrayResource(new byte[]{1}));
+new org.springframework.web.client.RestTemplate().postForObject("https://doc.example.com/api/files", raw, String.class);
+c.row(3, c.server().last().body().contains("filename") ? c.server().last().body() : "filename 없음");
+
+### 한글 파일 이름으로 업로드
+> 파일 이름은 UTF-8 그대로 나가므로 상대가 스프링 부트이면 upload() 로 충분하다. 상대가 UTF-8 을 못 읽어 이름이 깨지거나 API 문서에 「파일 이름은 URL 인코딩」 이라고 적혀 있을 때만 uploadEncodedName() 을 쓴다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriUtils;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public FileResponse upload(File file) {
+        return send(new FileSystemResource(file));
+    }
+
+    public FileResponse uploadEncodedName(File file) {
+        return send(new FileSystemResource(file) {
+            @Override
+            public String getFilename() {
+                return UriUtils.encode(super.getFilename(), StandardCharsets.UTF_8);
+            }
+        });
+    }
+
+    private FileResponse send(Resource resource) {
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", resource);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return restTemplate.postForObject("/api/files", new HttpEntity<>(parts, headers), FileResponse.class);
+    }
+}
+--- WebClient
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.util.UriUtils;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse upload(File file) {
+        return send(new FileSystemResource(file));
+    }
+
+    public FileResponse uploadEncodedName(File file) {
+        return send(new FileSystemResource(file) {
+            @Override
+            public String getFilename() {
+                return UriUtils.encode(super.getFilename(), StandardCharsets.UTF_8);
+            }
+        });
+    }
+
+    private FileResponse send(Resource resource) {
+        return webClient.post()
+                .uri("/api/files")
+                .body(BodyInserters.fromMultipartData("file", resource))
+                .retrieve()
+                .bodyToMono(FileResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriUtils;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public FileResponse upload(File file) {
+        return send(new FileSystemResource(file));
+    }
+
+    public FileResponse uploadEncodedName(File file) {
+        return send(new FileSystemResource(file) {
+            @Override
+            public String getFilename() {
+                return UriUtils.encode(super.getFilename(), StandardCharsets.UTF_8);
+            }
+        });
+    }
+
+    private FileResponse send(Resource resource) {
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add("file", resource);
+
+        return restClient.post()
+                .uri("/api/files")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(parts)
+                .retrieve()
+                .body(FileResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class FileResponse {
+    private String fileId;
+}
+--- 동작
+upload(new File("재고 목록.xlsx")) | filename="재고 목록.xlsx" | UTF-8 그대로 나감. 상대가 스프링 부트이면 getOriginalFilename() 으로 그대로 읽힘
+uploadEncodedName(new File("재고 목록.xlsx")) | filename="%EC%9E%AC%EA%B3%A0%20%EB%AA%A9%EB%A1%9D.xlsx" | 상대가 URL 디코딩을 해야 함. 안 하면 이 글자 그대로 저장됨
+uploadEncodedName(new File("stock.xlsx")) | filename="stock.xlsx" | 영문 이름은 바뀌지 않음
+--- 서버
+POST /api/files | 200 | {"fileId":"F-5"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+java.io.File dir = java.nio.file.Files.createTempDirectory("up").toFile();
+java.io.File kor = new java.io.File(dir, "재고 목록.xlsx");
+java.io.File eng = new java.io.File(dir, "stock.xlsx");
+java.nio.file.Files.write(kor.toPath(), new byte[]{65});
+java.nio.file.Files.write(eng.toPath(), new byte[]{65});
+api.upload(kor);
+api.uploadEncodedName(kor);
+api.uploadEncodedName(eng);
+int row = 1;
+for (Req q : c.server().requests()) {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename=\"[^\"]+\"").matcher(q.body());
+    c.check(m.find(), "파일 이름 없음");
+    c.row(row++, m.group());
+}
+
+### 작은 파일 내려받기(byte[])
+> 증명서 PDF · 이미지처럼 몇 MB 이하인 파일을 한 번에 메모리로 받는다. WebClient 는 기본 한도가 256KB 라 maxInMemorySize 를 늘려야 한다. 수십 MB 가 넘을 수 있으면 파일로 바로 저장하는 예제를 쓴다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public byte[] download(String fileId) {
+        return restTemplate.getForObject("/api/files/{fileId}", byte[].class, fileId);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DocApiClient {
+
+    private static final int MAX_BYTES = 10 * 1024 * 1024;
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url)
+                .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(MAX_BYTES))
+                .build();
+    }
+
+    public byte[] download(String fileId) {
+        return webClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .retrieve()
+                .bodyToMono(byte[].class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public byte[] download(String fileId) {
+        return restClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .retrieve()
+                .body(byte[].class);
+    }
+}
+--- 동작
+download("F-1") | 1048576 byte | 1MB 파일을 그대로 받음
+상대가 0 byte 파일을 주면 | null | 빈 배열이 아니므로 length 를 읽기 전에 확인
+없는 파일이라 상대가 404 를 주면 | NotFound | HttpClientErrorException 의 하위 클래스
+--- 동작 WebClient
+download("F-1") | 1048576 byte | 1MB 파일을 그대로 받음. maxInMemorySize 를 안 늘리면 DataBufferLimitException
+상대가 0 byte 파일을 주면 | null | 빈 배열이 아니므로 length 를 읽기 전에 확인
+없는 파일이라 상대가 404 를 주면 | NotFound | WebClientResponseException 의 하위 클래스
+MAX_BYTES(10MB)를 넘는 파일을 받으면 | DataBufferLimitException | 에러의 원인(cause). 한도를 무작정 늘리지 말고 파일로 바로 저장
+--- 서버
+GET /api/files/F-0 | 200 |
+GET /api/files/NONE | 404 | {"message":"not found"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+byte[] data = new byte[1024 * 1024];
+new Random(1).nextBytes(data);
+c.server().on("GET /api/files/F-1", q -> new Res(200, data, Map.of("Content-Type", "application/pdf"), 0));
+byte[] got = api.download("F-1");
+c.check(Arrays.equals(got, data), "내용이 다름");
+c.row(1, got.length + " byte");
+c.row(2, api.download("F-0"));
+c.row(3, c.error(() -> api.download("NONE")));
+--- 확인 WebClient
+DocApiClient api = c.bean(DocApiClient.class);
+byte[] data = new byte[1024 * 1024];
+new Random(1).nextBytes(data);
+c.server().on("GET /api/files/F-1", q -> new Res(200, data, Map.of("Content-Type", "application/pdf"), 0));
+c.server().on("GET /api/files/BIG", q -> new Res(200, new byte[11 * 1024 * 1024], Map.of("Content-Type", "application/pdf"), 0));
+byte[] got = api.download("F-1");
+c.check(Arrays.equals(got, data), "내용이 다름");
+c.row(1, got.length + " byte");
+c.row(2, api.download("F-0"));
+c.row(3, c.error(() -> api.download("NONE")));
+Throwable t = c.thrown(() -> api.download("BIG"));
+while (t.getCause() != null && t.getCause() != t) t = t.getCause();
+c.row(4, t.getClass().getSimpleName());
+Throwable small = c.thrown(() -> c.bean(WebClient.Builder.class).build().get()
+        .uri("https://doc.example.com/api/files/F-1").retrieve().bodyToMono(byte[].class).block());
+c.check(String.valueOf(small).contains("DataBufferLimit") || String.valueOf(small.getCause()).contains("DataBufferLimit"), "기본 한도 에러: " + small);
+
+### 대용량 파일을 메모리에 올리지 않고 저장
+> 받는 대로 디스크에 흘려 쓰므로 수백 MB 여도 메모리는 버퍼 크기만큼만 쓴다. byte[] 나 Resource 로 받으면 전체가 메모리에 올라가 OutOfMemoryError 가 날 수 있다. RestClient 의 exchange() 는 4xx · 5xx 를 예외로 바꿔 주지 않으므로 직접 확인한다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void download(String fileId, Path target) {
+        restTemplate.execute("/api/files/{fileId}", HttpMethod.GET, null,
+                response -> Files.copy(response.getBody(), target, StandardCopyOption.REPLACE_EXISTING), fileId);
+    }
+}
+--- WebClient
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void download(String fileId, Path target) {
+        Flux<DataBuffer> body = webClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .retrieve()
+                .bodyToFlux(DataBuffer.class);
+        DataBufferUtils.write(body, target, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING).block();
+    }
+}
+--- RestClient
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void download(String fileId, Path target) {
+        restClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .exchange((request, response) -> {
+                    if (response.getStatusCode().isError()) {
+                        throw new RestClientException("파일 내려받기 실패: HTTP " + response.getStatusCode().value());
+                    }
+                    return Files.copy(response.getBody(), target, StandardCopyOption.REPLACE_EXISTING);
+                });
+    }
+}
+--- 동작
+60MB 파일을 받으면 | 62914560 byte | 저장된 파일 크기
+이미 있는 파일에 다시 받으면 | 62914560 byte | 뒤에 덧붙지 않고 새로 씀
+없는 파일이라 상대가 404 를 주면 | NotFound | 파일은 만들어지지 않음
+--- 동작 WebClient
+60MB 파일을 받으면 | 62914560 byte | 저장된 파일 크기. maxInMemorySize 를 늘리지 않아도 됨
+이미 있는 파일에 다시 받으면 | 62914560 byte | 뒤에 덧붙지 않고 새로 씀
+없는 파일이라 상대가 404 를 주면 | NotFound | 0 byte 파일이 남음. 임시 파일로 받고 이름을 바꾸는 예제를 쓰면 남지 않음
+--- 동작 RestClient
+60MB 파일을 받으면 | 62914560 byte | 저장된 파일 크기
+이미 있는 파일에 다시 받으면 | 62914560 byte | 뒤에 덧붙지 않고 새로 씀
+없는 파일이라 상대가 404 를 주면 | RestClientException | 직접 던진 예외. 확인을 빼면 에러 응답 JSON 이 파일로 저장됨
+--- 서버
+GET /api/files/NONE | 404 | {"message":"not found"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+byte[] data = new byte[60 * 1024 * 1024];
+new Random(1).nextBytes(data);
+c.server().on("GET /api/files/BIG", q -> new Res(200, data, Map.of("Content-Type", "application/octet-stream"), 0));
+java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("down");
+java.nio.file.Path target = dir.resolve("big.zip");
+com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+long before = mx.getCurrentThreadAllocatedBytes();
+api.download("BIG", target);
+long used = mx.getCurrentThreadAllocatedBytes() - before;
+c.check(used < 20L * 1024 * 1024, "받는 스레드가 " + used + " byte 를 씀");
+c.row(1, java.nio.file.Files.size(target) + " byte");
+c.check(Arrays.equals(java.nio.file.Files.readAllBytes(target), data), "내용이 다름");
+api.download("BIG", target);
+c.row(2, java.nio.file.Files.size(target) + " byte");
+java.nio.file.Path none = dir.resolve("none.zip");
+c.row(3, c.error(() -> api.download("NONE", none)));
+boolean web = DocApiClient.class.getPackage().getName().endsWith("webclient");
+c.check(java.nio.file.Files.exists(none) == web && (!web || java.nio.file.Files.size(none) == 0), "404 뒤 파일: " + java.nio.file.Files.exists(none));
+java.nio.file.Files.delete(target);
+
+### 내려받은 파일의 이름 읽기(Content-Disposition)
+> 상대가 응답 헤더로 알려 준 파일 이름을 읽는다. 한글 이름은 상대마다 filename* · UTF-8 그대로 · URL 인코딩으로 다르게 온다. 이름에 ../ 가 섞여 오면 엉뚱한 폴더에 저장될 수 있으므로 폴더 부분은 버린다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public DownloadFile download(String fileId) {
+        ResponseEntity<byte[]> response = restTemplate.getForEntity("/api/files/{fileId}", byte[].class, fileId);
+        return new DownloadFile(DownloadName.of(response.getHeaders(), fileId), response.getBody());
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public DownloadFile download(String fileId) {
+        ResponseEntity<byte[]> response = webClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .retrieve()
+                .toEntity(byte[].class)
+                .block();
+        return new DownloadFile(DownloadName.of(response.getHeaders(), fileId), response.getBody());
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public DownloadFile download(String fileId) {
+        ResponseEntity<byte[]> response = restClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .retrieve()
+                .toEntity(byte[].class);
+        return new DownloadFile(DownloadName.of(response.getHeaders(), fileId), response.getBody());
+    }
+}
+--- 공통
+import java.nio.charset.StandardCharsets;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import org.springframework.http.HttpHeaders;
+import org.springframework.util.StringUtils;
+import org.springframework.web.util.UriUtils;
+
+public class DownloadName {
+
+    private static final char LATIN1_MAX = 0xFF;
+    private static final String URL_ENCODED = "(?:[^%]|%[0-9A-Fa-f]{2})+";
+
+    // 헤더에 파일 이름이 없으면 defaultName 을 쓴다
+    public static String of(HttpHeaders headers, String defaultName) {
+        String name = headers.getContentDisposition().getFilename();
+        if (!StringUtils.hasText(name)) {
+            return defaultName;
+        }
+        if (isLatin1(name)) {
+            name = new String(name.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+        }
+        if (name.matches(URL_ENCODED)) {
+            name = UriUtils.decode(name, StandardCharsets.UTF_8);
+        }
+        return StringUtils.getFilename(name.replace('\\', '/'));
+    }
+
+    // 헤더 값은 ISO-8859-1 로 읽히므로 UTF-8 로 온 한글은 깨진 채 들어온다
+    private static boolean isLatin1(String name) {
+        for (char ch : name.toCharArray()) {
+            if (ch > LATIN1_MAX) {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+@Getter
+@AllArgsConstructor
+public class DownloadFile {
+    private String fileName;
+    private byte[] content;
+}
+--- 동작
+filename*=UTF-8''%EC%9E%AC%EA%B3%A0.xlsx 로 오면 | 재고.xlsx | 표준 방식. 스프링이 디코딩해 줌
+filename="재고.xlsx" 로 오면 | 재고.xlsx | UTF-8 그대로 보내는 상대
+filename="%EC%9E%AC%EA%B3%A0.xlsx" 로 오면 | 재고.xlsx | URL 인코딩해서 보내는 상대
+filename="stock.xlsx" 로 오면 | stock.xlsx | 영문 이름
+filename="../../etc/stock.xlsx" 로 오면 | stock.xlsx | 폴더 부분은 버림
+Content-Disposition 헤더가 없으면 | F-6 | 두 번째 파라미터로 넘긴 fileId 를 이름으로 씀
+--- 서버
+GET /api/files/F-6 | 200 | x
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+String[] names = {"filename*=UTF-8''%EC%9E%AC%EA%B3%A0.xlsx", "filename=\"재고.xlsx\"", "filename=\"%EC%9E%AC%EA%B3%A0.xlsx\"",
+        "filename=\"stock.xlsx\"", "filename=\"../../etc/stock.xlsx\""};
+for (int i = 0; i < names.length; i++) {
+    String value = "attachment; " + names[i];
+    c.server().on("GET /api/files/N-" + i, q -> new Res(200, new byte[]{1}, Map.of("Content-Disposition", value, "Content-Type", "application/octet-stream"), 0));
+    c.row(i + 1, api.download("N-" + i).getFileName());
+}
+c.row(6, api.download("F-6").getFileName());
+
+### 받은 파일을 화면으로 바로 흘려 보내기
+> 다른 시스템의 파일을 우리 서버에 저장하지 않고 사용자에게 바로 넘긴다. 컨트롤러는 Content-Type · Content-Disposition 헤더를 먼저 정하고 response.getOutputStream() 을 넘긴다. 내용이 나가기 시작한 뒤에는 상태 코드를 바꿀 수 없다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.io.OutputStream;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void writeTo(String fileId, OutputStream out) {
+        restTemplate.execute("/api/files/{fileId}", HttpMethod.GET, null,
+                response -> StreamUtils.copy(response.getBody(), out), fileId);
+    }
+}
+--- WebClient
+import java.io.OutputStream;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void writeTo(String fileId, OutputStream out) {
+        Flux<DataBuffer> body = webClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .retrieve()
+                .bodyToFlux(DataBuffer.class);
+        // 다 쓴 버퍼는 직접 돌려줘야 메모리가 새지 않는다
+        DataBufferUtils.write(body, out)
+                .doOnNext(DataBufferUtils::release)
+                .blockLast();
+    }
+}
+--- RestClient
+import java.io.OutputStream;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void writeTo(String fileId, OutputStream out) {
+        restClient.get()
+                .uri("/api/files/{fileId}", fileId)
+                .exchange((request, response) -> {
+                    if (response.getStatusCode().isError()) {
+                        throw new RestClientException("파일 내려받기 실패: HTTP " + response.getStatusCode().value());
+                    }
+                    return StreamUtils.copy(response.getBody(), out);
+                });
+    }
+}
+--- 동작
+30MB 파일을 넘기면 | 31457280 byte | OutputStream 으로 나간 크기. 메모리에는 버퍼만큼만 올라감
+없는 파일이라 상대가 404 를 주면 | NotFound | 화면에는 아직 아무것도 안 나갔으므로 에러 응답으로 바꿀 수 있음
+404 일 때 OutputStream 으로 나간 크기 | 0 byte | 상대의 에러 JSON 이 파일에 섞이지 않음
+다 보낸 뒤 OutputStream | 열려 있음 | 닫는 것은 넘겨준 쪽(톰캣)이 함
+--- 동작 RestClient
+30MB 파일을 넘기면 | 31457280 byte | OutputStream 으로 나간 크기. 메모리에는 버퍼만큼만 올라감
+없는 파일이라 상대가 404 를 주면 | RestClientException | exchange() 는 상태를 직접 확인해야 함. 아직 아무것도 안 나갔으므로 에러 응답으로 바꿀 수 있음
+404 일 때 OutputStream 으로 나간 크기 | 0 byte | 상대의 에러 JSON 이 파일에 섞이지 않음
+다 보낸 뒤 OutputStream | 열려 있음 | 닫는 것은 넘겨준 쪽(톰캣)이 함
+--- 서버
+GET /api/files/NONE | 404 | {"message":"not found"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+byte[] data = new byte[30 * 1024 * 1024];
+new Random(1).nextBytes(data);
+c.server().on("GET /api/files/BIG", q -> new Res(200, data, Map.of("Content-Type", "application/octet-stream"), 0));
+boolean[] closed = new boolean[1];
+class Out extends java.io.OutputStream {
+    long size;
+    final java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+    public void write(int b) { size++; crc.update(b); }
+    public void write(byte[] b, int off, int len) { size += len; crc.update(b, off, len); }
+    public void close() { closed[0] = true; }
+}
+Out out = new Out();
+api.writeTo("BIG", out);
+java.util.zip.CRC32 want = new java.util.zip.CRC32();
+want.update(data);
+c.check(want.getValue() == out.crc.getValue(), "내용이 다름");
+c.row(1, out.size + " byte");
+Out none = new Out();
+c.row(2, c.error(() -> api.writeTo("NONE", none)));
+c.row(3, none.size + " byte");
+c.row(4, closed[0] ? "닫힘" : "열려 있음");
+
+### 다 받은 뒤에만 파일이 보이게(임시 파일 · 이름 바꾸기)
+> 받다가 끊기면 반쪽짜리 파일이 남아 배치가 잘못 읽을 수 있다. 같은 폴더에 임시 파일로 받고, 다 받은 뒤 이름을 바꾼다. 임시 파일이 다른 드라이브에 있으면 이름 바꾸기가 복사로 바뀌므로 반드시 같은 폴더에 만든다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void download(String fileId, Path target) throws IOException {
+        Path temp = Files.createTempFile(target.toAbsolutePath().getParent(), "down", ".part");
+        try {
+            restTemplate.execute("/api/files/{fileId}", HttpMethod.GET, null,
+                    response -> Files.copy(response.getBody(), temp, StandardCopyOption.REPLACE_EXISTING), fileId);
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+}
+--- WebClient
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void download(String fileId, Path target) throws IOException {
+        Path temp = Files.createTempFile(target.toAbsolutePath().getParent(), "down", ".part");
+        try {
+            Flux<DataBuffer> body = webClient.get()
+                    .uri("/api/files/{fileId}", fileId)
+                    .retrieve()
+                    .bodyToFlux(DataBuffer.class);
+            DataBufferUtils.write(body, temp, StandardOpenOption.WRITE).block();
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void download(String fileId, Path target) throws IOException {
+        Path temp = Files.createTempFile(target.toAbsolutePath().getParent(), "down", ".part");
+        try {
+            restClient.get()
+                    .uri("/api/files/{fileId}", fileId)
+                    .exchange((request, response) -> {
+                        if (response.getStatusCode().isError()) {
+                            throw new RestClientException("파일 내려받기 실패: HTTP " + response.getStatusCode().value());
+                        }
+                        return Files.copy(response.getBody(), temp, StandardCopyOption.REPLACE_EXISTING);
+                    });
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+}
+--- 동작
+끝까지 받으면 | 20971520 byte | 20MB 를 다 받은 뒤 이름이 바뀜
+받다가 연결이 끊기면 | ResourceAccessException | 상대가 알려 준 Content-Length 보다 적게 오면 에러가 남
+끊긴 뒤 폴더에 남은 파일 | big.zip | 먼저 받아 둔 정상 파일만 그대로 있고 임시 파일은 지워짐
+없는 파일이라 상대가 404 를 주면 | NotFound | 이때도 임시 파일은 지워짐
+--- 동작 WebClient
+끝까지 받으면 | 20971520 byte | 20MB 를 다 받은 뒤 이름이 바뀜
+받다가 연결이 끊기면 | WebClientResponseException | 상태 코드는 200 이지만 Content-Length 보다 적게 와서 나는 에러
+끊긴 뒤 폴더에 남은 파일 | big.zip | 먼저 받아 둔 정상 파일만 그대로 있고 임시 파일은 지워짐
+없는 파일이라 상대가 404 를 주면 | NotFound | 이때도 임시 파일은 지워짐
+--- 동작 RestClient
+끝까지 받으면 | 20971520 byte | 20MB 를 다 받은 뒤 이름이 바뀜
+받다가 연결이 끊기면 | ResourceAccessException | 상대가 알려 준 Content-Length 보다 적게 오면 에러가 남
+끊긴 뒤 폴더에 남은 파일 | big.zip | 먼저 받아 둔 정상 파일만 그대로 있고 임시 파일은 지워짐
+없는 파일이라 상대가 404 를 주면 | RestClientException | 이때도 임시 파일은 지워짐
+--- 서버
+GET /api/files/NONE | 404 | {"message":"not found"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+byte[] data = new byte[20 * 1024 * 1024];
+new Random(1).nextBytes(data);
+c.server().on("GET /api/files/BIG", q -> new Res(200, data, Map.of("Content-Type", "application/octet-stream"), 0));
+java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("down");
+java.nio.file.Path target = dir.resolve("big.zip");
+api.download("BIG", target);
+c.row(1, java.nio.file.Files.size(target) + " byte");
+try (java.net.ServerSocket broken = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+    Thread t = new Thread(() -> {
+        try {
+            while (true) {
+                try (java.net.Socket s = broken.accept()) {
+                    s.getInputStream().read(new byte[8192]);
+                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 1000000\r\n\r\n".getBytes());
+                    s.getOutputStream().write(new byte[300000]);
+                    s.getOutputStream().flush();
+                }
+            }
+        } catch (java.io.IOException end) {
+        }
+    });
+    t.setDaemon(true);
+    t.start();
+    java.lang.reflect.Constructor<?> k = DocApiClient.class.getConstructors()[0];
+    DocApiClient cut = (DocApiClient) k.newInstance(c.bean(k.getParameterTypes()[0]), "http://localhost:" + broken.getLocalPort());
+    c.row(2, c.error(() -> cut.download("BIG", target)));
+}
+c.check(Arrays.equals(java.nio.file.Files.readAllBytes(target), data), "먼저 받은 파일이 바뀜");
+c.row(3, String.join(", ", dir.toFile().list()));
+c.row(4, c.error(() -> api.download("NONE", dir.resolve("none.zip"))));
+c.check(dir.toFile().list().length == 1, "임시 파일이 남음");
+java.nio.file.Files.delete(target);
+
+### Base64 로 JSON 안에 파일 넣기
+> 상대가 multipart 를 받지 않고 JSON 필드에 Base64 문자열을 요구할 때 쓴다. 크기가 약 1.33배로 늘고 전체가 메모리에 올라가므로 몇 MB 이하에만 쓴다. getMimeEncoder() 는 76자마다 줄바꿈을 넣으므로 getEncoder() 를 쓴다.
+--- 설정
+approval.api.url=https://approval.example.com
+--- RestTemplate
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Base64;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class ApprovalApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public ApprovalApiClient(RestTemplateBuilder builder, @Value("${approval.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public ApprovalResponse send(String title, File file) throws IOException {
+        String content = Base64.getEncoder().encodeToString(Files.readAllBytes(file.toPath()));
+        ApprovalRequest request = new ApprovalRequest(title, file.getName(), content);
+        return restTemplate.postForObject("/api/approvals", request, ApprovalResponse.class);
+    }
+}
+--- WebClient
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Base64;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class ApprovalApiClient {
+
+    private final WebClient webClient;
+
+    public ApprovalApiClient(WebClient.Builder builder, @Value("${approval.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public ApprovalResponse send(String title, File file) throws IOException {
+        String content = Base64.getEncoder().encodeToString(Files.readAllBytes(file.toPath()));
+        ApprovalRequest request = new ApprovalRequest(title, file.getName(), content);
+        return webClient.post()
+                .uri("/api/approvals")
+                .bodyValue(request)
+                .retrieve()
+                .bodyToMono(ApprovalResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Base64;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class ApprovalApiClient {
+
+    private final RestClient restClient;
+
+    public ApprovalApiClient(RestClient.Builder builder, @Value("${approval.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public ApprovalResponse send(String title, File file) throws IOException {
+        String content = Base64.getEncoder().encodeToString(Files.readAllBytes(file.toPath()));
+        ApprovalRequest request = new ApprovalRequest(title, file.getName(), content);
+        return restClient.post()
+                .uri("/api/approvals")
+                .body(request)
+                .retrieve()
+                .body(ApprovalResponse.class);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@AllArgsConstructor
+public class ApprovalRequest {
+    private String title;
+    private String fileName;
+    private String fileContent;
+}
+
+@Getter
+@Setter
+public class ApprovalResponse {
+    private String approvalNo;
+}
+--- 동작
+내용이 "발주서" 인 파일을 보내면 | {"title":"발주 품의","fileName":"발주서.txt","fileContent":"67Cc7KO87ISc"} | 나가는 JSON. 한글 파일 이름도 JSON 이라 깨지지 않음
+3000 byte 파일을 보내면 | 4000자 | fileContent 의 길이. 줄바꿈 없음
+상대가 {"approvalNo":"AP-10"} 을 주면 | AP-10 | 결재 번호
+없는 파일을 넘기면 | NoSuchFileException | 읽다가 에러가 나므로 호출하지 않음
+--- 서버
+POST /api/approvals | 200 | {"approvalNo":"AP-10"}
+--- 확인
+ApprovalApiClient api = c.bean(ApprovalApiClient.class);
+java.io.File dir = java.nio.file.Files.createTempDirectory("up").toFile();
+java.io.File f = new java.io.File(dir, "발주서.txt");
+java.nio.file.Files.write(f.toPath(), "발주서".getBytes("UTF-8"));
+ApprovalResponse r = api.send("발주 품의", f);
+c.row(1, c.server().last().body());
+byte[] data = new byte[3000];
+new Random(1).nextBytes(data);
+java.io.File g = new java.io.File(dir, "b.bin");
+java.nio.file.Files.write(g.toPath(), data);
+api.send("큰 파일", g);
+String text = new com.fasterxml.jackson.databind.ObjectMapper().readTree(c.server().last().body()).get("fileContent").asText();
+c.check(Arrays.equals(java.util.Base64.getDecoder().decode(text), data), "되돌린 내용이 다름");
+c.row(2, text.length() + "자");
+c.row(3, r.getApprovalNo());
+c.row(4, c.error(() -> api.send("없음", new java.io.File(dir, "none.txt"))));
+c.check(c.server().count("POST") == 2, "없는 파일인데 호출함");

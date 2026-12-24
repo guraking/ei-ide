@@ -1,0 +1,1491 @@
+## 로그
+### 호출마다 한 줄 로그 남기기
+> 메서드 · 주소 · 상태 코드를 호출마다 한 줄로 남긴다. 클라이언트를 만들 때 한 번만 붙이면 모든 호출에 적용된다. RestTemplate · RestClient 는 인터셉터, WebClient 는 필터를 쓴다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.io.IOException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(new ApiLogInterceptor())
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+
+@Slf4j
+public class ApiLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        try {
+            ClientHttpResponse response = execution.execute(request, body);
+            log.info("{} {} {}", request.getMethod(), request.getURI(), response.getStatusCode().value());
+            return response;
+        } catch (IOException e) {
+            log.warn("{} {} 연결 실패: {}", request.getMethod(), request.getURI(), e.toString());
+            throw e;
+        }
+    }
+}
+--- WebClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url)
+                .filter(new ApiLogFilter())
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+
+@Slf4j
+public class ApiLogFilter implements ExchangeFilterFunction {
+
+    @Override
+    public Mono<ClientResponse> filter(ClientRequest request, ExchangeFunction next) {
+        return next.exchange(request)
+                .doOnNext(response -> log.info("{} {} {}", request.method(), request.url(), response.statusCode().value()))
+                .doOnError(e -> log.warn("{} {} 연결 실패: {}", request.method(), request.url(), e.toString()));
+    }
+}
+--- RestClient
+import java.io.IOException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(new ApiLogInterceptor())
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+
+@Slf4j
+public class ApiLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        try {
+            ClientHttpResponse response = execution.execute(request, body);
+            log.info("{} {} {}", request.getMethod(), request.getURI(), response.getStatusCode().value());
+            return response;
+        } catch (IOException e) {
+            log.warn("{} {} 연결 실패: {}", request.getMethod(), request.getURI(), e.toString());
+            throw e;
+        }
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+정상 응답이면 | INFO GET https://stock.example.com/api/stocks/A-100 200 | 메서드 · 주소 · 상태 코드
+상대가 500 을 주면 | INFO GET https://stock.example.com/api/stocks/ERR 500 | 4xx · 5xx 도 응답이므로 같은 모양으로 남음
+응답 없이 끊기면 | WARN GET https://stock.example.com/api/stocks/DROP 연결 실패: | 뒤에 예외 이름과 메시지가 붙음. 예외는 그대로 다시 던짐
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+GET /api/stocks/ERR | 500 | {"message":"error"}
+GET /api/stocks/DROP | 끊김
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+c.check(api.getStock("A-100").getQty() == 120, "응답을 못 읽음");
+c.check(!c.error(() -> api.getStock("ERR")).equals("정상"), "500 인데 예외 없음");
+c.check(!c.error(() -> api.getStock("DROP")).equals("정상"), "끊겼는데 예외 없음");
+String[] lines = c.log().replaceAll("http://localhost:\\d+", "https://stock.exam" + "ple.com").strip().split("\\R");
+c.row(1, lines[0]);
+c.row(2, lines[1]);
+c.row(3, lines[2].substring(0, lines[2].indexOf("실패:") + 3));
+
+### 요청 · 응답 바디까지 로그로 남기기
+> 연동 초기에 무엇을 보내고 받았는지 그대로 남긴다. 응답 바디는 한 번만 읽을 수 있어 로그에서 읽어 버리면 DTO 를 못 만들므로, 담아 두었다가 다시 읽게 한다. 개인정보 · 토큰이 그대로 찍히므로 운영에서는 가리는 예제와 같이 쓴다. WebClient 의 요청 로그는 바디가 있는 요청(POST · PUT)만 남는다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.BufferingClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+        // 로그에서 한 번, DTO 로 바꿀 때 또 한 번 읽을 수 있게 응답을 담아 둔다
+        restTemplate.setRequestFactory(new BufferingClientHttpRequestFactory(restTemplate.getRequestFactory()));
+        restTemplate.getInterceptors().add(new BodyLogInterceptor());
+    }
+
+    public PoResponse send(PoRequest order) {
+        return restTemplate.postForObject("/api/orders", order, PoResponse.class);
+    }
+}
+
+@Slf4j
+public class BodyLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        log.info("요청 {} {} {}", request.getMethod(), request.getURI(), new String(body, StandardCharsets.UTF_8));
+        ClientHttpResponse response = execution.execute(request, body);
+        log.info("응답 {} {}", response.getStatusCode().value(),
+                StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8));
+        return response;
+    }
+}
+--- WebClient
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import org.reactivestreams.Publisher;
+import org.springframework.http.client.reactive.ClientHttpRequest;
+import org.springframework.http.client.reactive.ClientHttpRequestDecorator;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url)
+                .filter(new BodyLogFilter())
+                .build();
+    }
+
+    public PoResponse send(PoRequest order) {
+        return webClient.post()
+                .uri("/api/orders")
+                .bodyValue(order)
+                .retrieve()
+                .bodyToMono(PoResponse.class)
+                .block();
+    }
+}
+
+@Slf4j
+public class BodyLogFilter implements ExchangeFilterFunction {
+
+    @Override
+    public Mono<ClientResponse> filter(ClientRequest request, ExchangeFunction next) {
+        ClientRequest logged = ClientRequest.from(request)
+                .body((output, context) -> request.body().insert(new BodyLogRequest(output), context))
+                .build();
+        return next.exchange(logged)
+                .flatMap(response -> response.bodyToMono(String.class)
+                        .defaultIfEmpty("")
+                        .map(body -> {
+                            log.info("응답 {} {}", response.statusCode().value(), body);
+                            // 바디는 한 번만 읽을 수 있으므로 읽은 내용을 다시 담아 돌려준다
+                            return response.mutate().body(body).build();
+                        }));
+    }
+}
+
+@Slf4j
+public class BodyLogRequest extends ClientHttpRequestDecorator {
+
+    public BodyLogRequest(ClientHttpRequest request) {
+        super(request);
+    }
+
+    @Override
+    public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+        return super.writeWith(DataBufferUtils.join(body)
+                .doOnNext(buffer -> log.info("요청 {} {} {}", getMethod(), getURI(), buffer.toString(StandardCharsets.UTF_8))));
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.BufferingClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
+        factory.setReadTimeout(Duration.ofSeconds(10));
+        this.restClient = builder.baseUrl(url)
+                // 로그에서 한 번, DTO 로 바꿀 때 또 한 번 읽을 수 있게 응답을 담아 둔다
+                .requestFactory(new BufferingClientHttpRequestFactory(factory))
+                .requestInterceptor(new BodyLogInterceptor())
+                .build();
+    }
+
+    public PoResponse send(PoRequest order) {
+        return restClient.post()
+                .uri("/api/orders")
+                .body(order)
+                .retrieve()
+                .body(PoResponse.class);
+    }
+}
+
+@Slf4j
+public class BodyLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        log.info("요청 {} {} {}", request.getMethod(), request.getURI(), new String(body, StandardCharsets.UTF_8));
+        ClientHttpResponse response = execution.execute(request, body);
+        log.info("응답 {} {}", response.getStatusCode().value(),
+                StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8));
+        return response;
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String receiptNo;
+}
+--- 동작
+요청 로그 | INFO 요청 POST https://po.example.com/api/orders {"poNo":"PO-1","qty":10} | 실제로 나간 JSON
+응답 로그 | INFO 응답 200 {"receiptNo":"접수-77"} | 한글도 깨지지 않음
+로그를 남긴 뒤 받은 DTO | 접수-77 | 바디를 다시 읽을 수 있어 값이 그대로 들어옴
+상대가 400 을 주면 | INFO 응답 400 {"message":"qty 는 1 이상"} | 에러 바디도 남음
+그때 예외에서 읽은 바디 | {"message":"qty 는 1 이상"} | 로그가 먼저 읽어도 예외의 바디가 비지 않음
+--- 서버
+POST /api/orders | 200 | {"receiptNo":"접수-77"}
+POST /api/orders | 400 | {"message":"qty 는 1 이상"}
+POST /api/orders | 200 | {"receiptNo":"접수-77"}
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+PoResponse r = api.send(new PoRequest("PO-1", 10));
+Throwable t = c.thrown(() -> api.send(new PoRequest("PO-2", 0)));
+String[] lines = c.log().replaceAll("http://localhost:\\d+", "https://po.exam" + "ple.com").strip().split("\\R");
+c.row(1, lines[0]);
+c.row(2, lines[1]);
+c.row(3, r.getReceiptNo());
+c.row(4, lines[3]);
+c.row(5, ((org.springframework.web.client.RestClientResponseException) t).getResponseBodyAsString());
+PoResponse[] empty = new PoResponse[1];
+Throwable lost = c.thrown(() -> empty[0] = c.bean(org.springframework.boot.web.client.RestTemplateBuilder.class).rootUri("https://po.example.com")
+        .additionalInterceptors(new BodyLogInterceptor()).build().postForObject("/api/orders", new PoRequest("PO-3", 1), PoResponse.class));
+c.check(lost != null || empty[0] == null || empty[0].getReceiptNo() == null, "버퍼 없이도 DTO 가 채워짐");
+--- 확인 WebClient
+PoApiClient api = c.bean(PoApiClient.class);
+PoResponse r = api.send(new PoRequest("PO-1", 10));
+Throwable t = c.thrown(() -> api.send(new PoRequest("PO-2", 0)));
+String[] lines = c.log().replaceAll("http://localhost:\\d+", "https://po.exam" + "ple.com").strip().split("\\R");
+c.row(1, lines[0]);
+c.row(2, lines[1]);
+c.row(3, r.getReceiptNo());
+c.row(4, lines[3]);
+c.row(5, new String(((org.springframework.web.reactive.function.client.WebClientResponseException) t).getResponseBodyAsByteArray(), "UTF-8"));
+
+### 로그에서 토큰 · 비밀번호 가리기
+> 요청 로그를 남기되 인증 헤더와 비밀번호 필드는 **** 로 바꿔 찍는다. 실제로 나가는 요청은 바뀌지 않는다. 연동하는 시스템의 키 헤더 이름과 필드 이름을 목록에 더해서 쓴다. WebClient 는 바디가 있는 요청(POST · PUT)만 남는다.
+--- 설정
+account.api.url=https://account.example.com
+account.api.key=${ACCOUNT_API_KEY:local-key}
+--- RestTemplate
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class AccountApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public AccountApiClient(RestTemplateBuilder builder, @Value("${account.api.url}") String url,
+            @Value("${account.api.key}") String apiKey) {
+        this.restTemplate = builder.rootUri(url)
+                .defaultHeader("X-API-KEY", apiKey)
+                .additionalInterceptors(new SafeLogInterceptor())
+                .build();
+    }
+
+    public AccountResponse create(AccountRequest request) {
+        return restTemplate.postForObject("/api/accounts", request, AccountResponse.class);
+    }
+}
+
+@Slf4j
+public class SafeLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        log.info("요청 {} {} headers={} body={}", request.getMethod(), request.getURI(),
+                SecretMask.headers(request.getHeaders()), SecretMask.body(new String(body, StandardCharsets.UTF_8)));
+        return execution.execute(request, body);
+    }
+}
+--- WebClient
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import org.reactivestreams.Publisher;
+import org.springframework.http.client.reactive.ClientHttpRequest;
+import org.springframework.http.client.reactive.ClientHttpRequestDecorator;
+
+@Service
+public class AccountApiClient {
+
+    private final WebClient webClient;
+
+    public AccountApiClient(WebClient.Builder builder, @Value("${account.api.url}") String url,
+            @Value("${account.api.key}") String apiKey) {
+        this.webClient = builder.baseUrl(url)
+                .defaultHeader("X-API-KEY", apiKey)
+                .filter(new SafeLogFilter())
+                .build();
+    }
+
+    public AccountResponse create(AccountRequest request) {
+        return webClient.post()
+                .uri("/api/accounts")
+                .bodyValue(request)
+                .retrieve()
+                .bodyToMono(AccountResponse.class)
+                .block();
+    }
+}
+
+public class SafeLogFilter implements ExchangeFilterFunction {
+
+    @Override
+    public Mono<ClientResponse> filter(ClientRequest request, ExchangeFunction next) {
+        ClientRequest logged = ClientRequest.from(request)
+                .body((output, context) -> request.body().insert(new SafeLogRequest(output), context))
+                .build();
+        return next.exchange(logged);
+    }
+}
+
+@Slf4j
+public class SafeLogRequest extends ClientHttpRequestDecorator {
+
+    public SafeLogRequest(ClientHttpRequest request) {
+        super(request);
+    }
+
+    @Override
+    public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
+        return super.writeWith(DataBufferUtils.join(body)
+                .doOnNext(buffer -> log.info("요청 {} {} headers={} body={}", getMethod(), getURI(),
+                        SecretMask.headers(getHeaders()), SecretMask.body(buffer.toString(StandardCharsets.UTF_8)))));
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class AccountApiClient {
+
+    private final RestClient restClient;
+
+    public AccountApiClient(RestClient.Builder builder, @Value("${account.api.url}") String url,
+            @Value("${account.api.key}") String apiKey) {
+        this.restClient = builder.baseUrl(url)
+                .defaultHeader("X-API-KEY", apiKey)
+                .requestInterceptor(new SafeLogInterceptor())
+                .build();
+    }
+
+    public AccountResponse create(AccountRequest request) {
+        return restClient.post()
+                .uri("/api/accounts")
+                .body(request)
+                .retrieve()
+                .body(AccountResponse.class);
+    }
+}
+
+@Slf4j
+public class SafeLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        log.info("요청 {} {} headers={} body={}", request.getMethod(), request.getURI(),
+                SecretMask.headers(request.getHeaders()), SecretMask.body(new String(body, StandardCharsets.UTF_8)));
+        return execution.execute(request, body);
+    }
+}
+--- 공통
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.http.HttpHeaders;
+import java.util.regex.Pattern;
+
+public class SecretMask {
+
+    private static final String MASK = "****";
+    private static final Set<String> SECRET_HEADERS = new HashSet<>(Arrays.asList("authorization", "x-api-key", "cookie"));
+    private static final Pattern SECRET_FIELDS = Pattern.compile(
+            "(\"(?:password|accessToken|refreshToken|access_token|refresh_token|client_secret)\"\\s*:\\s*)\"(?:\\\\.|[^\"\\\\])*\"",
+            Pattern.CASE_INSENSITIVE);
+
+    public static Map<String, String> headers(HttpHeaders headers) {
+        Map<String, String> masked = new LinkedHashMap<>();
+        for (String name : headers.keySet()) {
+            boolean secret = SECRET_HEADERS.contains(name.toLowerCase(Locale.ROOT));
+            masked.put(name, secret ? MASK : headers.getFirst(name));
+        }
+        return masked;
+    }
+
+    public static String body(String body) {
+        return SECRET_FIELDS.matcher(body).replaceAll("$1\"" + MASK + "\"");
+    }
+}
+
+@Getter
+@AllArgsConstructor
+public class AccountRequest {
+    private String userId;
+    private String password;
+}
+
+@Getter
+@Setter
+public class AccountResponse {
+    private String userId;
+}
+--- 동작
+로그에 찍힌 X-API-KEY 헤더 | X-API-KEY=**** | Authorization · Cookie 도 같음
+로그에 찍힌 바디 | {"userId":"U1","password":"****"} | 비밀번호 안에 큰따옴표가 있어도 끝까지 가림
+상대가 받은 X-API-KEY | local-key | 실제 요청은 그대로 나감
+상대가 받은 바디 | {"userId":"U1","password":"p@ss\"w0rd"} | 로그용 글만 바뀜
+SecretMask.body() 에 {"access_token":"eyJhbGci","expires_in":3600} 을 넣으면 | {"access_token":"****","expires_in":3600} | 토큰 발급 응답을 남길 때도 같은 메서드를 씀
+--- 서버
+POST /api/accounts | 200 | {"userId":"U1"}
+--- 확인
+AccountApiClient api = c.bean(AccountApiClient.class);
+api.create(new AccountRequest("U1", "p@ss\"w0rd"));
+String log = c.log();
+java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)x-api-key=[^,}]*").matcher(log);
+c.check(m.find(), "헤더가 로그에 없음: " + log);
+c.row(1, m.group());
+c.row(2, log.substring(log.indexOf("body=") + 5).strip());
+c.check(!log.contains("local-key") && !log.contains("w0rd"), "비밀 값이 로그에 있음");
+c.row(3, c.server().last().header("X-API-KEY"));
+c.row(4, c.server().last().body());
+c.row(5, SecretMask.body("{\"access_token\":\"eyJhbGci\",\"expires_in\":3600}"));
+
+### 로그에서 개인정보 필드 가리기
+> DTO 를 로그에 그대로 찍어도 이름 · 전화번호 · 이메일이 가려지도록 toString() 을 직접 만든다. getter 는 원래 값을 주므로 화면 · DB 저장에는 영향이 없다. Lombok 의 @ToString 이나 @Data 를 붙이면 전부 그대로 찍히니 주의한다.
+--- 설정
+customer.api.url=https://customer.example.com
+--- RestTemplate
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Slf4j
+@Service
+public class CustomerApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public CustomerApiClient(RestTemplateBuilder builder, @Value("${customer.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public CustomerResponse getCustomer(String customerNo) {
+        CustomerResponse customer = restTemplate.getForObject("/api/customers/{customerNo}", CustomerResponse.class, customerNo);
+        log.info("고객 조회 {}", customer);
+        return customer;
+    }
+}
+--- WebClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Slf4j
+@Service
+public class CustomerApiClient {
+
+    private final WebClient webClient;
+
+    public CustomerApiClient(WebClient.Builder builder, @Value("${customer.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public CustomerResponse getCustomer(String customerNo) {
+        CustomerResponse customer = webClient.get()
+                .uri("/api/customers/{customerNo}", customerNo)
+                .retrieve()
+                .bodyToMono(CustomerResponse.class)
+                .block();
+        log.info("고객 조회 {}", customer);
+        return customer;
+    }
+}
+--- RestClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Slf4j
+@Service
+public class CustomerApiClient {
+
+    private final RestClient restClient;
+
+    public CustomerApiClient(RestClient.Builder builder, @Value("${customer.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public CustomerResponse getCustomer(String customerNo) {
+        CustomerResponse customer = restClient.get()
+                .uri("/api/customers/{customerNo}", customerNo)
+                .retrieve()
+                .body(CustomerResponse.class);
+        log.info("고객 조회 {}", customer);
+        return customer;
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.util.StringUtils;
+
+@Getter
+@Setter
+public class CustomerResponse {
+    private String customerNo;
+    private String name;
+    private String phone;
+    private String email;
+
+    @Override
+    public String toString() {
+        return "CustomerResponse(customerNo=" + customerNo
+                + ", name=" + PersonalMask.name(name)
+                + ", phone=" + PersonalMask.phone(phone)
+                + ", email=" + PersonalMask.email(email) + ")";
+    }
+}
+
+public class PersonalMask {
+
+    // 가운데 글자를 가린다. 두 글자 이름은 뒤 글자를 가린다
+    public static String name(String name) {
+        if (!StringUtils.hasText(name)) {
+            return name;
+        }
+        if (name.length() <= 2) {
+            return name.charAt(0) + "*";
+        }
+        return name.charAt(0) + name.substring(1, name.length() - 1).replaceAll(".", "*") + name.charAt(name.length() - 1);
+    }
+
+    // 뒤 네 자리 앞의 국번을 가린다
+    public static String phone(String phone) {
+        return phone == null ? null : phone.replaceAll("\\d{3,4}(-?\\d{4})$", "****$1");
+    }
+
+    // 아이디는 앞 두 글자만 남긴다
+    public static String email(String email) {
+        return email == null ? null : email.replaceAll("^([^@]{1,2})[^@]*", "$1***");
+    }
+}
+--- 동작
+고객 C-1 을 조회하면 | INFO 고객 조회 CustomerResponse(customerNo=C-1, name=홍*동, phone=010-****-5678, email=ho***@example.com) | 로그에는 가려져 찍힘
+getPhone() 으로 꺼낸 값 | 010-1234-5678 | 화면 · DB 에는 원래 값을 씀
+이름이 두 글자, 전화번호에 - 가 없으면 | INFO 고객 조회 CustomerResponse(customerNo=C-2, name=이*, phone=010****5678, email=a***@example.com) | 이메일 아이디가 한 글자여도 가림
+값이 없으면 | INFO 고객 조회 CustomerResponse(customerNo=C-3, name=null, phone=null, email=null) | 에러 없이 null 로 찍힘
+--- 서버
+GET /api/customers/C-1 | 200 | {"customerNo":"C-1","name":"홍길동","phone":"010-1234-5678","email":"hong@example.com"}
+GET /api/customers/C-2 | 200 | {"customerNo":"C-2","name":"이순","phone":"01012345678","email":"a@example.com"}
+GET /api/customers/C-3 | 200 | {"customerNo":"C-3"}
+--- 확인
+CustomerApiClient api = c.bean(CustomerApiClient.class);
+CustomerResponse r = api.getCustomer("C-1");
+api.getCustomer("C-2");
+api.getCustomer("C-3");
+String[] lines = c.log().strip().split("\\R");
+c.row(1, lines[0]);
+c.row(2, r.getPhone());
+c.row(3, lines[1]);
+c.row(4, lines[2]);
+
+### 걸린 시간을 남기고 느린 호출은 경고하기
+> 호출마다 걸린 시간을 남기고, 정한 시간을 넘으면 WARN 으로 남겨 따로 찾기 쉽게 한다. 응답 헤더를 받을 때까지의 시간이므로 큰 파일의 바디를 받는 시간은 들어가지 않는다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.slow-time=1s
+--- RestTemplate
+import java.io.IOException;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.slow-time}") Duration slowTime) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(new ElapsedLogInterceptor(slowTime))
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+
+@Slf4j
+public class ElapsedLogInterceptor implements ClientHttpRequestInterceptor {
+
+    private final long slowMs;
+
+    public ElapsedLogInterceptor(Duration slowTime) {
+        this.slowMs = slowTime.toMillis();
+    }
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        long start = System.nanoTime();
+        try {
+            ClientHttpResponse response = execution.execute(request, body);
+            write(request, String.valueOf(response.getStatusCode().value()), start);
+            return response;
+        } catch (IOException e) {
+            write(request, e.getClass().getSimpleName(), start);
+            throw e;
+        }
+    }
+
+    private void write(HttpRequest request, String result, long start) {
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        if (elapsedMs >= slowMs) {
+            log.warn("느린 호출 {} {} {} {}ms", request.getMethod(), request.getURI(), result, elapsedMs);
+        } else {
+            log.info("{} {} {} {}ms", request.getMethod(), request.getURI(), result, elapsedMs);
+        }
+    }
+}
+--- WebClient
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.slow-time}") Duration slowTime) {
+        this.webClient = builder.baseUrl(url)
+                .filter(new ElapsedLogFilter(slowTime))
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+
+@Slf4j
+public class ElapsedLogFilter implements ExchangeFilterFunction {
+
+    private final long slowMs;
+
+    public ElapsedLogFilter(Duration slowTime) {
+        this.slowMs = slowTime.toMillis();
+    }
+
+    @Override
+    public Mono<ClientResponse> filter(ClientRequest request, ExchangeFunction next) {
+        long start = System.nanoTime();
+        return next.exchange(request)
+                .doOnNext(response -> write(request, String.valueOf(response.statusCode().value()), start))
+                .doOnError(e -> write(request, e.getClass().getSimpleName(), start));
+    }
+
+    private void write(ClientRequest request, String result, long start) {
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        if (elapsedMs >= slowMs) {
+            log.warn("느린 호출 {} {} {} {}ms", request.method(), request.url(), result, elapsedMs);
+        } else {
+            log.info("{} {} {} {}ms", request.method(), request.url(), result, elapsedMs);
+        }
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.slow-time}") Duration slowTime) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(new ElapsedLogInterceptor(slowTime))
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+
+@Slf4j
+public class ElapsedLogInterceptor implements ClientHttpRequestInterceptor {
+
+    private final long slowMs;
+
+    public ElapsedLogInterceptor(Duration slowTime) {
+        this.slowMs = slowTime.toMillis();
+    }
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        long start = System.nanoTime();
+        try {
+            ClientHttpResponse response = execution.execute(request, body);
+            write(request, String.valueOf(response.getStatusCode().value()), start);
+            return response;
+        } catch (IOException e) {
+            write(request, e.getClass().getSimpleName(), start);
+            throw e;
+        }
+    }
+
+    private void write(HttpRequest request, String result, long start) {
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        if (elapsedMs >= slowMs) {
+            log.warn("느린 호출 {} {} {} {}ms", request.getMethod(), request.getURI(), result, elapsedMs);
+        } else {
+            log.info("{} {} {} {}ms", request.getMethod(), request.getURI(), result, elapsedMs);
+        }
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+바로 응답하면 | INFO GET https://stock.example.com/api/stocks/A-100 200 35ms | 끝의 숫자가 걸린 시간
+1.2초 걸리면 | WARN 느린 호출 GET https://stock.example.com/api/stocks/SLOW 200 1215ms | 정한 1초를 넘어 WARN 으로 남음
+1.2초 뒤 응답 없이 끊기면 | WARN 느린 호출 GET https://stock.example.com/api/stocks/DROP | 뒤에 상태 코드 대신 예외 이름과 걸린 시간이 붙음
+--- 서버
+GET /api/stocks/WARM | 200 | {"partNo":"WARM","qty":1}
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+GET /api/stocks/SLOW | 200 | {"partNo":"SLOW","qty":1} || 지연=1200
+GET /api/stocks/DROP | 끊김 | || 지연=1200
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+api.getStock("WARM");
+api.getStock("A-100");
+api.getStock("SLOW");
+c.error(() -> api.getStock("DROP"));
+String[] lines = c.log().replaceAll("http://localhost:\\d+", "https://stock.exam" + "ple.com").strip().split("\\R");
+java.util.function.UnaryOperator<String> cut = l -> l.substring(0, l.lastIndexOf(' '));
+c.check(lines[1].matches(".* \\d+ms") && lines[2].matches(".* 1[2-9]\\d\\dms"), "걸린 시간: " + lines[1] + " / " + lines[2]);
+c.row(1, cut.apply(lines[1]));
+c.row(2, cut.apply(lines[2]));
+c.check(lines[3].matches(".*/DROP \\w+ \\d+ms"), "끊김 로그: " + lines[3]);
+c.row(3, cut.apply(cut.apply(lines[3])));
+
+### 요청마다 추적 ID 를 헤더로 넘기기(MDC)
+> 화면 요청 하나에서 나간 모든 호출에 같은 ID 를 붙여, 우리 로그와 상대 로그를 ID 하나로 찾는다. MDC 의 traceId 는 우리 서버의 필터에서 요청마다 넣어 둔 값이다. 로그 패턴에 %X{traceId} 를 넣으면 우리 로그에도 같이 찍힌다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(new TraceIdInterceptor())
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+
+public class TraceIdInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        request.getHeaders().set(TraceId.HEADER, TraceId.current());
+        return execution.execute(request, body);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url)
+                .filter(new TraceIdFilter())
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+
+public class TraceIdFilter implements ExchangeFilterFunction {
+
+    @Override
+    public Mono<ClientResponse> filter(ClientRequest request, ExchangeFunction next) {
+        ClientRequest traced = ClientRequest.from(request)
+                .header(TraceId.HEADER, TraceId.current())
+                .build();
+        return next.exchange(traced);
+    }
+}
+--- RestClient
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(new TraceIdInterceptor())
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+
+public class TraceIdInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        request.getHeaders().set(TraceId.HEADER, TraceId.current());
+        return execution.execute(request, body);
+    }
+}
+--- 공통
+import java.util.UUID;
+import lombok.Getter;
+import lombok.Setter;
+import org.slf4j.MDC;
+
+public class TraceId {
+
+    public static final String HEADER = "X-Trace-Id";
+    private static final String MDC_KEY = "traceId";
+
+    // 배치처럼 화면 요청 없이 부르면 MDC 가 비어 있으므로 새로 만든다
+    public static String current() {
+        String traceId = MDC.get(MDC_KEY);
+        return traceId == null ? UUID.randomUUID().toString().replace("-", "") : traceId;
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+MDC 의 traceId 가 req-1001 일 때 부르면 | req-1001 | 상대가 받은 X-Trace-Id 헤더
+같은 요청에서 다시 부르면 | req-1001 | 한 화면에서 나간 호출이 하나로 묶임
+MDC 에 값이 없으면 | 32자 | 새로 만든 ID 의 길이
+@Async 등 다른 스레드에서 부르면 | 새 ID | MDC 는 스레드마다 따로임. 같은 ID 를 쓰려면 스레드 풀의 setTaskDecorator 로 옮겨 줌
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.function.Supplier<String> call = () -> {
+    api.getStock("A-100");
+    return c.server().last().header("X-Trace-Id");
+};
+org.slf4j.MDC.put("traceId", "req-1001");
+try {
+    c.row(1, call.get());
+    c.row(2, call.get());
+    String[] other = new String[1];
+    Thread t = new Thread(() -> other[0] = call.get());
+    t.start();
+    t.join();
+    c.row(4, "req-1001".equals(other[0]) ? "같은 ID" : other[0].length() == 32 ? "새 ID" : other[0]);
+} finally {
+    org.slf4j.MDC.remove("traceId");
+}
+c.row(3, call.get().length() + "자");
+
+### 실패할 때만 자세히 남기기
+> 정상일 때는 남기지 않고, 실패하면 보낸 값과 상대의 응답 바디를 함께 남긴다. 상대에게 문의할 때 이 한 줄이면 된다. 예외는 그대로 다시 던져서 부른 쪽이 처리하게 한다. Boot 2 의 WebClient 는 상대가 charset 을 안 주면 getResponseBodyAsString() 의 한글이 깨지므로 byte[] 로 꺼내 UTF-8 로 읽는다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestTemplate;
+
+@Slf4j
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public PoResponse send(PoRequest order) {
+        try {
+            return restTemplate.postForObject("/api/orders", order, PoResponse.class);
+        } catch (HttpStatusCodeException e) {
+            log.error("발주 전송 실패 {} 응답={} {}", order, e.getStatusCode().value(), e.getResponseBodyAsString());
+            throw e;
+        } catch (ResourceAccessException e) {
+            log.error("발주 전송 실패 {} 연결 에러={}", order, e.getMessage());
+            throw e;
+        }
+    }
+}
+--- WebClient
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Slf4j
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse send(PoRequest order) {
+        try {
+            return webClient.post()
+                    .uri("/api/orders")
+                    .bodyValue(order)
+                    .retrieve()
+                    .bodyToMono(PoResponse.class)
+                    .block();
+        } catch (WebClientResponseException e) {
+            log.error("발주 전송 실패 {} 응답={} {}", order, e.getStatusCode().value(),
+                    new String(e.getResponseBodyAsByteArray(), StandardCharsets.UTF_8));
+            throw e;
+        } catch (WebClientRequestException e) {
+            log.error("발주 전송 실패 {} 연결 에러={}", order, e.getMessage());
+            throw e;
+        }
+    }
+}
+--- RestClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+@Slf4j
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse send(PoRequest order) {
+        try {
+            return restClient.post()
+                    .uri("/api/orders")
+                    .body(order)
+                    .retrieve()
+                    .body(PoResponse.class);
+        } catch (RestClientResponseException e) {
+            log.error("발주 전송 실패 {} 응답={} {}", order, e.getStatusCode().value(), e.getResponseBodyAsString());
+            throw e;
+        } catch (ResourceAccessException e) {
+            log.error("발주 전송 실패 {} 연결 에러={}", order, e.getMessage());
+            throw e;
+        }
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
+
+@Getter
+@AllArgsConstructor
+@ToString
+public class PoRequest {
+    private String poNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String receiptNo;
+}
+--- 동작
+정상이면 | 0줄 | 로그 없음
+상대가 400 을 주면 | ERROR 발주 전송 실패 PoRequest(poNo=PO-2, qty=0) 응답=400 {"message":"qty 는 1 이상"} | 보낸 값은 @ToString 으로 찍힘
+응답 없이 끊기면 | ERROR 발주 전송 실패 PoRequest(poNo=PO-3, qty=3) 연결 | 「연결 에러=」 뒤에 원인이 붙음. 상대가 처리했는지는 알 수 없음
+로그를 남긴 뒤 부른 쪽에는 | BadRequest | 400 의 원래 예외가 그대로 넘어감
+--- 서버
+POST /api/orders | 200 | {"receiptNo":"R-77"}
+POST /api/orders | 400 | {"message":"qty 는 1 이상"}
+POST /api/orders | 끊김
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+api.send(new PoRequest("PO-1", 10));
+c.row(1, (c.log().isBlank() ? 0 : c.log().strip().split("\\R").length) + "줄");
+c.row(4, c.error(() -> api.send(new PoRequest("PO-2", 0))));
+c.error(() -> api.send(new PoRequest("PO-3", 3)));
+String[] lines = c.log().strip().split("\\R");
+c.row(2, lines[0]);
+c.row(3, lines[1].substring(0, lines[1].indexOf(" 에러=")));
+
+### 큰 바디는 앞부분만 남기기
+> 목록 응답이 커도 로그 파일이 커지지 않게 앞부분과 전체 길이만 남긴다. PDF · 엑셀 같은 파일은 내용 대신 종류와 크기만 남긴다. RestTemplate · RestClient 는 응답 전체를 메모리에 담으므로 대용량 파일을 받는 클라이언트에는 붙이지 않는다.
+--- 설정
+doc.api.url=https://doc.example.com
+--- RestTemplate
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.BufferingClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DocApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DocApiClient(RestTemplateBuilder builder, @Value("${doc.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+        // 로그에서 한 번, DTO 로 바꿀 때 또 한 번 읽을 수 있게 응답을 담아 둔다
+        restTemplate.setRequestFactory(new BufferingClientHttpRequestFactory(restTemplate.getRequestFactory()));
+        restTemplate.getInterceptors().add(new ShortLogInterceptor());
+    }
+
+    public byte[] getContent(String docId) {
+        return restTemplate.getForObject("/api/docs/{docId}", byte[].class, docId);
+    }
+}
+
+@Slf4j
+public class ShortLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        ClientHttpResponse response = execution.execute(request, body);
+        HttpHeaders headers = response.getHeaders();
+        String text = ShortText.isText(headers.getContentType())
+                ? ShortText.cut(StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8))
+                : ShortText.file(headers);
+        log.info("응답 {} {}", response.getStatusCode().value(), text);
+        return response;
+    }
+}
+--- WebClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class DocApiClient {
+
+    private final WebClient webClient;
+
+    public DocApiClient(WebClient.Builder builder, @Value("${doc.api.url}") String url) {
+        this.webClient = builder.baseUrl(url)
+                .filter(new ShortLogFilter())
+                .build();
+    }
+
+    public byte[] getContent(String docId) {
+        return webClient.get()
+                .uri("/api/docs/{docId}", docId)
+                .retrieve()
+                .bodyToMono(byte[].class)
+                .block();
+    }
+}
+
+@Slf4j
+public class ShortLogFilter implements ExchangeFilterFunction {
+
+    @Override
+    public Mono<ClientResponse> filter(ClientRequest request, ExchangeFunction next) {
+        return next.exchange(request).flatMap(response -> {
+            HttpHeaders headers = response.headers().asHttpHeaders();
+            if (!ShortText.isText(headers.getContentType())) {
+                log.info("응답 {} {}", response.statusCode().value(), ShortText.file(headers));
+                return Mono.just(response);
+            }
+            return response.bodyToMono(String.class)
+                    .defaultIfEmpty("")
+                    .map(body -> {
+                        log.info("응답 {} {}", response.statusCode().value(), ShortText.cut(body));
+                        // 바디는 한 번만 읽을 수 있으므로 읽은 내용을 다시 담아 돌려준다
+                        return response.mutate().body(body).build();
+                    });
+        });
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.BufferingClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DocApiClient {
+
+    private final RestClient restClient;
+
+    public DocApiClient(RestClient.Builder builder, @Value("${doc.api.url}") String url) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
+        factory.setReadTimeout(Duration.ofSeconds(10));
+        this.restClient = builder.baseUrl(url)
+                // 로그에서 한 번, DTO 로 바꿀 때 또 한 번 읽을 수 있게 응답을 담아 둔다
+                .requestFactory(new BufferingClientHttpRequestFactory(factory))
+                .requestInterceptor(new ShortLogInterceptor())
+                .build();
+    }
+
+    public byte[] getContent(String docId) {
+        return restClient.get()
+                .uri("/api/docs/{docId}", docId)
+                .retrieve()
+                .body(byte[].class);
+    }
+}
+
+@Slf4j
+public class ShortLogInterceptor implements ClientHttpRequestInterceptor {
+
+    @Override
+    public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution) throws IOException {
+        ClientHttpResponse response = execution.execute(request, body);
+        HttpHeaders headers = response.getHeaders();
+        String text = ShortText.isText(headers.getContentType())
+                ? ShortText.cut(StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8))
+                : ShortText.file(headers);
+        log.info("응답 {} {}", response.getStatusCode().value(), text);
+        return response;
+    }
+}
+--- 공통
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+
+public class ShortText {
+
+    private static final int MAX_LENGTH = 200;
+
+    public static boolean isText(MediaType type) {
+        return type != null && ("text".equals(type.getType())
+                || type.getSubtype().endsWith("json") || type.getSubtype().endsWith("xml"));
+    }
+
+    public static String cut(String text) {
+        if (text.length() <= MAX_LENGTH) {
+            return text;
+        }
+        return text.substring(0, MAX_LENGTH) + "... (전체 " + text.length() + "자)";
+    }
+
+    public static String file(HttpHeaders headers) {
+        return "(" + headers.getContentType() + " " + headers.getContentLength() + " byte)";
+    }
+}
+--- 동작
+짧은 JSON 이면 | INFO 응답 200 {"docNo":"D-1"} | 전부 남김
+5000자 JSON 이면 | ... (전체 5000자) | 앞 200자 뒤에 이 글이 붙음
+그때 받은 값 | 5000 byte | 로그만 자르고 받은 값은 그대로임
+PDF 파일이면 | INFO 응답 200 (application/pdf 2048 byte) | 내용은 남기지 않음
+엑셀 파일이면 | INFO 응답 200 (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet 100 byte) | 이름에 xml 이 들어 있어도 파일로 봄
+--- 서버
+GET /api/docs/D-1 | 200 | {"docNo":"D-1"}
+--- 확인
+DocApiClient api = c.bean(DocApiClient.class);
+c.server().on("GET /api/docs/BIG", q -> Res.of(200, "x".repeat(5000)));
+c.server().on("GET /api/docs/PDF", q -> new Res(200, new byte[2048], Map.of("Content-Type", "application/pdf"), 0));
+c.server().on("GET /api/docs/XLSX", q -> new Res(200, new byte[100], Map.of("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), 0));
+api.getContent("D-1");
+byte[] big = api.getContent("BIG");
+c.check(api.getContent("PDF").length == 2048, "PDF 내용이 안 옴");
+api.getContent("XLSX");
+String[] lines = c.log().strip().split("\\R");
+c.row(1, lines[0]);
+c.check(lines[1].startsWith("INFO 응답 200 " + "x".repeat(200) + "..."), "앞부분: " + lines[1]);
+c.row(2, lines[1].substring(lines[1].indexOf("...")));
+c.row(3, big.length + " byte");
+c.row(4, lines[2]);
+c.row(5, lines[3]);

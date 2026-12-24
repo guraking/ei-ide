@@ -1,0 +1,1602 @@
+## 응답 받기
+### 상태 코드와 헤더까지 받기
+> 바디만으로 부족할 때 ResponseEntity 로 받는다. 등록 API 가 새 주소를 Location 헤더로 주거나, 문의할 때 쓸 요청 번호를 헤더로 줄 때 쓴다. 4xx · 5xx 는 ResponseEntity 로 돌아오지 않고 예외가 난다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public ResponseEntity<PoResponse> createPo(PoRequest request) {
+        return restTemplate.postForEntity("/api/pos", request, PoResponse.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public ResponseEntity<PoResponse> createPo(PoRequest request) {
+        return webClient.post()
+                .uri("/api/pos")
+                .bodyValue(request)
+                .retrieve()
+                .toEntity(PoResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public ResponseEntity<PoResponse> createPo(PoRequest request) {
+        return restClient.post()
+                .uri("/api/pos")
+                .body(request)
+                .retrieve()
+                .toEntity(PoResponse.class);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+public class PoRequest {
+    private String vendorCd;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String poNo;
+}
+--- 동작
+response.getStatusCode().value() | 201 | 200 과 201 을 나눠 볼 수 있음
+response.getBody().getPoNo() | PO-2026-001 | 바디는 DTO 로 들어옴
+response.getHeaders().getFirst("Location") | /api/pos/PO-2026-001 | 헤더 이름은 대소문자를 가리지 않음
+response.getHeaders().getFirst("X-Request-Id") | null | 상대가 안 준 헤더는 null
+상대가 400 을 주면 | BadRequest | ResponseEntity 가 아니라 예외
+--- 서버
+POST /api/pos | 201 | {"poNo":"PO-2026-001"} || Location=/api/pos/PO-2026-001
+POST /api/pos | 400 | {"message":"수량이 없습니다"}
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+ResponseEntity<PoResponse> response = api.createPo(new PoRequest("V001", 10));
+c.row(1, response.getStatusCode().value());
+c.row(2, response.getBody().getPoNo());
+c.check(response.getHeaders().getFirst("location") != null, "헤더 대소문자");
+c.row(3, response.getHeaders().getFirst("Location"));
+c.row(4, response.getHeaders().getFirst("X-Request-Id"));
+c.row(5, c.error(() -> api.createPo(new PoRequest("V001", 0))));
+
+### 공통 응답으로 감싼 것에서 data 꺼내기
+> 모든 응답이 {"code":"0000","message":"정상","data":{...}} 모양일 때 ApiResponse<T> 하나로 받는다. ApiResponse.class 로 받으면 data 가 Map 이 되므로 ParameterizedTypeReference 로 안의 타입까지 알려 준다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        ApiResponse<StockResponse> body = restTemplate.exchange("/api/stocks/{partNo}", HttpMethod.GET, null,
+                new ParameterizedTypeReference<ApiResponse<StockResponse>>() {}, partNo).getBody();
+        return body == null ? null : body.getData();
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        ApiResponse<StockResponse> body = webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<ApiResponse<StockResponse>>() {})
+                .block();
+        return body == null ? null : body.getData();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        ApiResponse<StockResponse> body = restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(new ParameterizedTypeReference<ApiResponse<StockResponse>>() {});
+        return body == null ? null : body.getData();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class ApiResponse<T> {
+    private String code;
+    private String message;
+    private T data;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+data 가 {"partNo":"A-100","qty":10} 이면 | A-100 / 10 | 감싼 껍데기 없이 StockResponse 만 리턴
+data 가 null 이면 | null | 부르는 쪽에서 null 체크
+data 필드가 아예 없으면 | null | 에러가 아님
+바디가 비었으면 | null | body 가 null 이라 먼저 확인
+--- 서버
+GET /api/stocks/A-100 | 200 | {"code":"0000","message":"정상","data":{"partNo":"A-100","qty":10}}
+GET /api/stocks/A-200 | 200 | {"code":"0000","message":"정상","data":null}
+GET /api/stocks/A-300 | 200 | {"code":"0000","message":"정상"}
+GET /api/stocks/A-400 | 200 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+StockResponse r = api.getStock("A-100");
+c.row(1, r.getPartNo() + " / " + r.getQty());
+c.row(2, api.getStock("A-200"));
+c.row(3, api.getStock("A-300"));
+c.row(4, api.getStock("A-400"));
+
+### 공통 응답의 data 가 목록일 때
+> data 가 배열이면 ApiResponse<List<VendorResponse>> 로 받는다. 0건일 때 [] 대신 null 을 주는 상대가 많아서, 부르는 쪽이 바로 for 문을 돌릴 수 있게 빈 List 로 바꿔 돌려준다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.DefaultUriBuilderFactory;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        // rootUri 로 만들면 값에 든 + 가 인코딩되지 않아 상대가 공백으로 읽는다
+        this.restTemplate = builder.uriTemplateHandler(new DefaultUriBuilderFactory(url)).build();
+    }
+
+    public List<VendorResponse> getVendors(String vendorNm) {
+        ApiResponse<List<VendorResponse>> body = restTemplate.exchange("/api/vendors?name={name}", HttpMethod.GET, null,
+                new ParameterizedTypeReference<ApiResponse<List<VendorResponse>>>() {}, vendorNm).getBody();
+        return body == null || body.getData() == null ? Collections.emptyList() : body.getData();
+    }
+}
+--- WebClient
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<VendorResponse> getVendors(String vendorNm) {
+        ApiResponse<List<VendorResponse>> body = webClient.get()
+                .uri("/api/vendors?name={name}", vendorNm)
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<ApiResponse<List<VendorResponse>>>() {})
+                .block();
+        return body == null || body.getData() == null ? Collections.emptyList() : body.getData();
+    }
+}
+--- RestClient
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<VendorResponse> getVendors(String vendorNm) {
+        ApiResponse<List<VendorResponse>> body = restClient.get()
+                .uri("/api/vendors?name={name}", vendorNm)
+                .retrieve()
+                .body(new ParameterizedTypeReference<ApiResponse<List<VendorResponse>>>() {});
+        return body == null || body.getData() == null ? Collections.emptyList() : body.getData();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class ApiResponse<T> {
+    private String code;
+    private String message;
+    private T data;
+}
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+data 에 2건이 오면 | 2건 | V001, V002
+두 번째 값의 getVendorNm() | 나라상사 | Map 이 아니라 VendorResponse 로 들어옴
+data 가 [] 이면 | 0건 | 빈 List
+data 가 null 이면 | 0건 | null 대신 빈 List
+바디가 비었으면 | 0건 | NullPointerException 이 나지 않음
+--- 서버
+GET /api/vendors | 200 | {"code":"0000","message":"정상","data":[{"vendorCd":"V001","vendorNm":"가람상사"},{"vendorCd":"V002","vendorNm":"나라상사"}]}
+GET /api/vendors | 200 | {"code":"0000","message":"정상","data":[]}
+GET /api/vendors | 200 | {"code":"0000","message":"조회 결과 없음","data":null}
+GET /api/vendors | 200 |
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+List<VendorResponse> list = api.getVendors("상사");
+c.row(1, list.size() + "건");
+c.row(2, list.get(1).getVendorNm());
+c.row(3, api.getVendors("없음").size() + "건");
+c.row(4, api.getVendors("없음").size() + "건");
+c.row(5, api.getVendors("없음").size() + "건");
+
+### JSON 필드 이름이 DTO 와 다를 때
+> 상대가 part_no · STOCK_QTY 처럼 우리와 다른 이름으로 주면 @JsonProperty 로 이어 준다. 상대 시스템마다 · 판마다 이름이 조금씩 다르면 @JsonAlias 에 여러 이름을 적는다. 이름이 안 맞으면 에러 없이 null · 0 이 되므로 주의한다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+
+    @JsonProperty("part_no")
+    private String partNo;
+
+    @JsonProperty("STOCK_QTY")
+    private int qty;
+
+    @JsonAlias({"wh_cd", "warehouseCode"})
+    private String whCd;
+}
+--- 동작
+{"part_no":"A-100","STOCK_QTY":10,"wh_cd":"W1"} | A-100 / 10 / W1 | 적어 둔 이름으로 들어옴
+{"part_no":"A-100","STOCK_QTY":10,"warehouseCode":"W2"} | A-100 / 10 / W2 | @JsonAlias 는 여러 이름을 받음
+{"partNo":"A-100","qty":10,"whCd":"W3"} | null / 0 / W3 | @JsonProperty 를 붙이면 원래 필드 이름으로는 안 들어옴. @JsonAlias 는 원래 이름도 받음
+이 DTO 를 JSON 으로 쓰면 | {"part_no":"A-100","STOCK_QTY":10,"whCd":"W1"} | @JsonProperty 는 보낼 때도 그 이름, @JsonAlias 는 받을 때만
+--- 서버
+GET /api/stocks/A-100 | 200 | {"part_no":"A-100","STOCK_QTY":10,"wh_cd":"W1"}
+GET /api/stocks/A-100 | 200 | {"part_no":"A-100","STOCK_QTY":10,"warehouseCode":"W2"}
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10,"whCd":"W3"}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+StockResponse first = api.getStock("A-100");
+c.row(1, first.getPartNo() + " / " + first.getQty() + " / " + first.getWhCd());
+StockResponse r = api.getStock("A-100");
+c.row(2, r.getPartNo() + " / " + r.getQty() + " / " + r.getWhCd());
+r = api.getStock("A-100");
+c.row(3, r.getPartNo() + " / " + r.getQty() + " / " + r.getWhCd());
+java.util.Map<?, ?> sent = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(first, java.util.Map.class);
+c.check(sent.size() == 3, "필드 셋: " + sent);
+c.row(4, "{\"part_no\":\"" + sent.get("part_no") + "\",\"STOCK_QTY\":" + sent.get("STOCK_QTY") + ",\"whCd\":\"" + sent.get("whCd") + "\"}");
+
+### 날짜 · 일시 필드 받기(yyyyMMdd · yyyyMMddHHmmss)
+> "20260115" · "20260115093000" 처럼 붙여 쓴 날짜를 @JsonFormat 으로 LocalDate · LocalDateTime 에 바로 받는다. 상대가 따옴표 없는 숫자로 주면 엉뚱한 날짜가 되므로 그때는 String 으로 받아 직접 바꾼다.
+--- 설정
+delivery.api.url=https://delivery.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DeliveryApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DeliveryApiClient(RestTemplateBuilder builder, @Value("${delivery.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public DeliveryResponse getDelivery(String deliveryNo) {
+        return restTemplate.getForObject("/api/deliveries/{no}", DeliveryResponse.class, deliveryNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private final WebClient webClient;
+
+    public DeliveryApiClient(WebClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public DeliveryResponse getDelivery(String deliveryNo) {
+        return webClient.get()
+                .uri("/api/deliveries/{no}", deliveryNo)
+                .retrieve()
+                .bodyToMono(DeliveryResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private final RestClient restClient;
+
+    public DeliveryApiClient(RestClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public DeliveryResponse getDelivery(String deliveryNo) {
+        return restClient.get()
+                .uri("/api/deliveries/{no}", deliveryNo)
+                .retrieve()
+                .body(DeliveryResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class DeliveryResponse {
+
+    private String deliveryNo;
+
+    @JsonFormat(pattern = "yyyyMMdd")
+    private LocalDate shipDate;
+
+    @JsonFormat(pattern = "yyyyMMddHHmmss")
+    private LocalDateTime arrivedAt;
+}
+--- 동작
+"shipDate":"20260115" | 2026-01-15 | LocalDate
+"arrivedAt":"20260116093000" | 2026-01-16T09:30 | LocalDateTime
+"arrivedAt":"" (아직 도착 전) | null | 빈 글은 null 로 들어옴
+"arrivedAt":null | null | null 도 그대로 null
+"shipDate":"00000000" | DateTimeException | 없는 날짜면 실패. RestTemplate · RestClient 는 RestClientException, WebClient 는 DecodingException 안에 들어 있음
+"shipDate":20260115 (따옴표 없음) | +57440-04-24 | 에러 없이 1970-01-01 부터 센 날수로 읽음
+--- 서버
+GET /api/deliveries/D1 | 200 | {"deliveryNo":"D1","shipDate":"20260115","arrivedAt":"20260116093000"}
+GET /api/deliveries/D2 | 200 | {"deliveryNo":"D2","shipDate":"20260115","arrivedAt":""}
+GET /api/deliveries/D3 | 200 | {"deliveryNo":"D3","shipDate":"20260115","arrivedAt":null}
+GET /api/deliveries/D4 | 200 | {"deliveryNo":"D4","shipDate":"00000000","arrivedAt":null}
+GET /api/deliveries/D5 | 200 | {"deliveryNo":"D5","shipDate":20260115,"arrivedAt":null}
+--- 확인
+DeliveryApiClient api = c.bean(DeliveryApiClient.class);
+DeliveryResponse r = api.getDelivery("D1");
+c.row(1, r.getShipDate());
+c.row(2, r.getArrivedAt());
+c.row(3, api.getDelivery("D2").getArrivedAt());
+c.row(4, api.getDelivery("D3").getArrivedAt());
+Throwable failure = c.thrown(() -> api.getDelivery("D4"));
+c.check(failure.getClass().getSimpleName().equals(failure instanceof org.springframework.web.client.RestClientException ? "RestClientException" : "DecodingException"), "감싼 예외: " + failure);
+while (failure.getCause() != null) {
+    failure = failure.getCause();
+}
+c.row(5, failure.getClass().getSimpleName());
+c.row(6, api.getDelivery("D5").getShipDate());
+
+### 금액 · 쉼표 든 숫자 글을 BigDecimal 로 받기
+> 금액은 double 로 받으면 소수 계산이 틀어지므로 BigDecimal 로 받는다. "1,250,000" 처럼 쉼표가 든 글은 그대로는 못 바꾸므로 쉼표를 빼는 Deserializer 를 그 필드에만 붙인다.
+--- 설정
+price.api.url=https://price.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PriceApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PriceApiClient(RestTemplateBuilder builder, @Value("${price.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public PriceResponse getPrice(String partNo) {
+        return restTemplate.getForObject("/api/prices/{partNo}", PriceResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PriceApiClient {
+
+    private final WebClient webClient;
+
+    public PriceApiClient(WebClient.Builder builder, @Value("${price.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public PriceResponse getPrice(String partNo) {
+        return webClient.get()
+                .uri("/api/prices/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(PriceResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PriceApiClient {
+
+    private final RestClient restClient;
+
+    public PriceApiClient(RestClient.Builder builder, @Value("${price.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public PriceResponse getPrice(String partNo) {
+        return restClient.get()
+                .uri("/api/prices/{partNo}", partNo)
+                .retrieve()
+                .body(PriceResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.io.IOException;
+import java.math.BigDecimal;
+import lombok.Getter;
+import lombok.Setter;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+
+@Getter
+@Setter
+public class PriceResponse {
+
+    private BigDecimal unitPrice;
+
+    @JsonDeserialize(using = CommaNumberDeserializer.class)
+    private BigDecimal totalAmt;
+}
+
+public class CommaNumberDeserializer extends JsonDeserializer<BigDecimal> {
+
+    @Override
+    public BigDecimal deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+        String text = parser.getValueAsString("").replace(",", "").trim();
+        return text.isEmpty() ? null : new BigDecimal(text);
+    }
+}
+--- 동작
+"unitPrice":1250.50 | 1250.50 | 소수 자릿수까지 그대로
+"totalAmt":"1,250,000" | 1250000 | 쉼표를 빼고 숫자로
+"totalAmt":1250000 | 1250000 | 숫자로 와도 됨
+"totalAmt":"" | null | 0 원과 값 없음을 구분
+"totalAmt":"-3,500.5" | -3500.5 | 마이너스 · 소수도 됨
+"totalAmt":"별도 협의" | NumberFormatException | 숫자가 아니면 실패. RestTemplate · RestClient 는 RestClientException, WebClient 는 DecodingException 안에 들어 있음
+--- 서버
+GET /api/prices/P1 | 200 | {"unitPrice":1250.50,"totalAmt":"1,250,000"}
+GET /api/prices/P2 | 200 | {"unitPrice":1250.50,"totalAmt":1250000}
+GET /api/prices/P3 | 200 | {"unitPrice":1250.50,"totalAmt":""}
+GET /api/prices/P4 | 200 | {"unitPrice":1250.50,"totalAmt":"-3,500.5"}
+GET /api/prices/P5 | 200 | {"unitPrice":1250.50,"totalAmt":"별도 협의"}
+--- 확인
+PriceApiClient api = c.bean(PriceApiClient.class);
+PriceResponse r = api.getPrice("P1");
+c.row(1, r.getUnitPrice());
+c.row(2, r.getTotalAmt());
+c.row(3, api.getPrice("P2").getTotalAmt());
+c.row(4, api.getPrice("P3").getTotalAmt());
+c.row(5, api.getPrice("P4").getTotalAmt());
+Throwable failure = c.thrown(() -> api.getPrice("P5"));
+c.check(failure.getClass().getSimpleName().equals(failure instanceof org.springframework.web.client.RestClientException ? "RestClientException" : "DecodingException"), "감싼 예외: " + failure);
+while (failure.getCause() != null) {
+    failure = failure.getCause();
+}
+c.row(6, failure.getClass().getSimpleName());
+
+### 바디가 비어 올 수 있을 때(204 · 바디 없는 200)
+> 결과가 없으면 204 를 주거나 200 에 바디 없이 주는 API 를 부를 때 쓴다. 세 클라이언트 모두 바디가 없으면 null 이 나오므로, 부르는 쪽이 잊지 않게 Optional 로 감싸 돌려준다.
+--- 설정
+delivery.api.url=https://delivery.example.com
+--- RestTemplate
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DeliveryApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DeliveryApiClient(RestTemplateBuilder builder, @Value("${delivery.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public Optional<DeliveryResponse> findDelivery(String deliveryNo) {
+        return Optional.ofNullable(
+                restTemplate.getForObject("/api/deliveries/{no}", DeliveryResponse.class, deliveryNo));
+    }
+}
+--- WebClient
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private final WebClient webClient;
+
+    public DeliveryApiClient(WebClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public Optional<DeliveryResponse> findDelivery(String deliveryNo) {
+        return webClient.get()
+                .uri("/api/deliveries/{no}", deliveryNo)
+                .retrieve()
+                .bodyToMono(DeliveryResponse.class)
+                .blockOptional();
+    }
+}
+--- RestClient
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private final RestClient restClient;
+
+    public DeliveryApiClient(RestClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public Optional<DeliveryResponse> findDelivery(String deliveryNo) {
+        return Optional.ofNullable(restClient.get()
+                .uri("/api/deliveries/{no}", deliveryNo)
+                .retrieve()
+                .body(DeliveryResponse.class));
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class DeliveryResponse {
+    private String deliveryNo;
+    private String status;
+}
+--- 동작
+200 에 바디가 있으면 | 배송중 | findDelivery("D1").get().getStatus()
+204 가 오면 | Optional.empty | isPresent() 가 false
+200 인데 바디가 없으면 | Optional.empty | 에러가 아님
+바디가 null 글자이면 | Optional.empty | JSON 의 null
+바디가 {} 이면 | null | DTO 는 만들어지고 필드만 null. isPresent() 로는 걸러지지 않음
+--- 서버
+GET /api/deliveries/D1 | 200 | {"deliveryNo":"D1","status":"배송중"}
+GET /api/deliveries/D2 | 204 |
+GET /api/deliveries/D3 | 200 |
+GET /api/deliveries/D4 | 200 | null
+GET /api/deliveries/D5 | 200 | {}
+--- 확인
+DeliveryApiClient api = c.bean(DeliveryApiClient.class);
+c.row(1, api.findDelivery("D1").get().getStatus());
+c.row(2, api.findDelivery("D2"));
+c.row(3, api.findDelivery("D3"));
+c.row(4, api.findDelivery("D4"));
+c.row(5, api.findDelivery("D5").get().getStatus());
+
+### DTO 에 없는 필드가 와도 받기
+> 상대가 응답에 필드를 더해도 우리 쪽이 깨지지 않게 받는 DTO 에 @JsonIgnoreProperties(ignoreUnknown = true) 를 붙인다. Spring Boot 기본 설정은 모르는 필드를 무시하지만, 프로젝트가 아래 설정으로 엄격하게 바꿨거나 new ObjectMapper() 를 직접 쓰면 에러가 난다.
+--- 설정
+stock.api.url=https://stock.example.com
+spring.jackson.deserialization.fail-on-unknown-properties=true
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+{"partNo":"A-100","qty":10,"safetyQty":5} 가 오면 | A-100 / 10 | DTO 에 없는 safetyQty 는 버림
+qty 없이 {"partNo":"A-100"} 만 오면 | A-100 / 0 | 빠진 필드는 이 어노테이션과 상관없이 기본값
+어노테이션 없는 DTO 로 받으면 | UnrecognizedPropertyException | 상대가 필드를 하나 더하는 날 에러
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10,"safetyQty":5}
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100"}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+StockResponse r = api.getStock("A-100");
+c.row(1, r.getPartNo() + " / " + r.getQty());
+r = api.getStock("A-100");
+c.row(2, r.getPartNo() + " / " + r.getQty());
+record Plain(String partNo, int qty) {}
+c.row(3, c.error(() -> c.bean(com.fasterxml.jackson.databind.ObjectMapper.class)
+        .readValue("{\"partNo\":\"A-100\",\"qty\":10,\"safetyQty\":5}", Plain.class)));
+
+### 한 건이면 객체, 여러 건이면 배열로 오는 필드 받기
+> XML 을 JSON 으로 바꿔 주는 상대는 품목이 하나면 "items":{...}, 여러 개면 "items":[{...},{...}] 로 준다. 그 필드에만 ACCEPT_SINGLE_VALUE_AS_ARRAY 를 붙이면 언제나 List 로 받는다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public PoResponse getPo(String poNo) {
+        return restTemplate.getForObject("/api/pos/{poNo}", PoResponse.class, poNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse getPo(String poNo) {
+        return webClient.get()
+                .uri("/api/pos/{poNo}", poNo)
+                .retrieve()
+                .bodyToMono(PoResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse getPo(String poNo) {
+        return restClient.get()
+                .uri("/api/pos/{poNo}", poNo)
+                .retrieve()
+                .body(PoResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.Getter;
+import lombok.Setter;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+
+@Getter
+@Setter
+public class PoResponse {
+
+    private String poNo;
+
+    // items 가 null 이거나 없으면 빈 목록
+    @JsonFormat(with = JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    private List<PoItem> items = new ArrayList<>();
+}
+
+@Getter
+@Setter
+public class PoItem {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+"items":[{...},{...}] | 2건 | A-100, B-200
+"items":{"partNo":"C-300","qty":3} | 1건 C-300 | 객체 하나도 List 에 담김
+"items":[] | 0건 | 빈 List
+"items":null | 0건 | null 대신 빈 List
+items 필드가 없으면 | 0건 | 필드에 적어 둔 new ArrayList 가 남음
+--- 서버
+GET /api/pos/1 | 200 | {"poNo":"1","items":[{"partNo":"A-100","qty":1},{"partNo":"B-200","qty":2}]}
+GET /api/pos/2 | 200 | {"poNo":"2","items":{"partNo":"C-300","qty":3}}
+GET /api/pos/3 | 200 | {"poNo":"3","items":[]}
+GET /api/pos/4 | 200 | {"poNo":"4","items":null}
+GET /api/pos/5 | 200 | {"poNo":"5"}
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+c.row(1, api.getPo("1").getItems().size() + "건");
+List<PoItem> one = api.getPo("2").getItems();
+c.row(2, one.size() + "건 " + one.get(0).getPartNo());
+c.row(3, api.getPo("3").getItems().size() + "건");
+c.row(4, api.getPo("4").getItems().size() + "건");
+c.row(5, api.getPo("5").getItems().size() + "건");
+
+### Y · N 글을 boolean 으로 받기
+> "useYn":"Y" 를 boolean 필드에 그대로 받으면 에러가 난다. Y 일 때만 true 로 바꾸는 Deserializer 를 만들어 필요한 필드에 붙인다. 값이 비었을 때는 N 으로 본다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restTemplate.getForObject("/api/vendors/{cd}", VendorResponse.class, vendorCd);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return webClient.get()
+                .uri("/api/vendors/{cd}", vendorCd)
+                .retrieve()
+                .bodyToMono(VendorResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restClient.get()
+                .uri("/api/vendors/{cd}", vendorCd)
+                .retrieve()
+                .body(VendorResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.io.IOException;
+import lombok.Getter;
+import lombok.Setter;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+
+@Getter
+@Setter
+public class VendorResponse {
+
+    private String vendorCd;
+
+    @JsonDeserialize(using = YnDeserializer.class)
+    private boolean useYn;
+}
+
+public class YnDeserializer extends JsonDeserializer<Boolean> {
+
+    @Override
+    public Boolean deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+        return "Y".equalsIgnoreCase(parser.getValueAsString("").trim());
+    }
+
+    // JSON 값이 null 이면 deserialize 대신 이 메서드가 불린다
+    @Override
+    public Boolean getNullValue(DeserializationContext context) {
+        return false;
+    }
+}
+--- 동작
+"useYn":"Y" | true | vendor.isUseYn()
+"useYn":"y" | true | 소문자도 받음
+"useYn":"N" | false |
+"useYn":"" | false | 빈 글은 N 으로 봄
+"useYn":null | false | getNullValue 가 없으면 여기서 에러
+useYn 필드가 없으면 | false | boolean 기본값
+--- 서버
+GET /api/vendors/1 | 200 | {"vendorCd":"1","useYn":"Y"}
+GET /api/vendors/2 | 200 | {"vendorCd":"2","useYn":"y"}
+GET /api/vendors/3 | 200 | {"vendorCd":"3","useYn":"N"}
+GET /api/vendors/4 | 200 | {"vendorCd":"4","useYn":""}
+GET /api/vendors/5 | 200 | {"vendorCd":"5","useYn":null}
+GET /api/vendors/6 | 200 | {"vendorCd":"6"}
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+for (int i = 1; i <= 6; i++) {
+    c.row(i, api.getVendor(String.valueOf(i)).isUseYn());
+}
+
+### 깊이 중첩된 JSON 에서 필요한 값만 꺼내기
+> response > body > items 처럼 여러 겹인 응답에서 값 한두 개만 필요하면 DTO 를 겹겹이 만들지 말고 JsonNode 로 받는다. path() 는 없는 필드를 만나도 null 을 주지 않아 중간에 NullPointerException 이 나지 않는다.
+--- 설정
+rate.api.url=https://rate.example.com
+--- RestTemplate
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class RateApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public RateApiClient(RestTemplateBuilder builder, @Value("${rate.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    /** 그 통화의 환율. 없으면 null. */
+    public BigDecimal getRate(String currencyCd) {
+        JsonNode root = restTemplate.getForObject("/api/rates", JsonNode.class);
+        return RateParser.findRate(root, currencyCd);
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class RateApiClient {
+
+    private final WebClient webClient;
+
+    public RateApiClient(WebClient.Builder builder, @Value("${rate.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    /** 그 통화의 환율. 없으면 null. */
+    public BigDecimal getRate(String currencyCd) {
+        JsonNode root = webClient.get()
+                .uri("/api/rates")
+                .retrieve()
+                .bodyToMono(JsonNode.class)
+                .block();
+        return RateParser.findRate(root, currencyCd);
+    }
+}
+--- RestClient
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class RateApiClient {
+
+    private final RestClient restClient;
+
+    public RateApiClient(RestClient.Builder builder, @Value("${rate.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    /** 그 통화의 환율. 없으면 null. */
+    public BigDecimal getRate(String currencyCd) {
+        JsonNode root = restClient.get()
+                .uri("/api/rates")
+                .retrieve()
+                .body(JsonNode.class);
+        return RateParser.findRate(root, currencyCd);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+
+public class RateParser {
+
+    public static BigDecimal findRate(JsonNode root, String currencyCd) {
+        if (root == null) {
+            return null;
+        }
+        for (JsonNode item : root.path("response").path("body").path("items")) {
+            if (currencyCd.equals(item.path("currencyCd").asText())) {
+                String rate = item.path("rate").asText("");
+                return rate.isEmpty() ? null : new BigDecimal(rate);
+            }
+        }
+        return null;
+    }
+}
+--- 동작
+getRate("USD") | 1385.50 | "rate":"1385.50" 처럼 글로 온 값
+getRate("JPY") | 9.21 | "rate":9.21 처럼 숫자로 온 값
+getRate("EUR") | null | "rate":null 로 온 값. asText() 만 쓰면 "null" 이라는 글이 됨
+getRate("CNY") | null | 목록에 없는 통화
+상대가 {"response":{"header":{"code":"03"}}} 만 주면 | null | body 가 없어도 에러가 나지 않음
+--- 서버
+GET /api/rates | 200 | {"response":{"header":{"code":"00"},"body":{"items":[{"currencyCd":"USD","rate":"1385.50"},{"currencyCd":"JPY","rate":9.21},{"currencyCd":"EUR","rate":null}]}}}
+--- 확인
+RateApiClient api = c.bean(RateApiClient.class);
+c.row(1, api.getRate("USD"));
+c.row(2, api.getRate("JPY"));
+c.row(3, api.getRate("EUR"));
+c.row(4, api.getRate("CNY"));
+c.server().on("GET /api/rates", r -> Res.of(200, "{\"response\":{\"header\":{\"code\":\"03\"}}}"));
+api.getRate("USD");
+c.row(5, api.getRate("USD"));
+
+### XML 응답을 DTO 로 받기
+> 디펜던시: com.fasterxml.jackson.dataformat:jackson-dataformat-xml. 넣기만 하면 RestTemplate · RestClient 는 XML 응답을 DTO 로 바꿔 준다. WebClient 는 XML 디코더를 직접 등록해야 한다. 이 디펜던시를 넣으면 우리 서버도 Accept 가 XML 인 요청에 XML 로 답하게 된다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import java.util.Collections;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public VendorListResponse getVendors() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setAccept(Collections.singletonList(MediaType.APPLICATION_XML));
+        return restTemplate.exchange("/api/vendors", HttpMethod.GET, new HttpEntity<>(headers),
+                VendorListResponse.class).getBody();
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.json.Jackson2JsonDecoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        ObjectMapper xmlMapper = Jackson2ObjectMapperBuilder.xml().build();
+        // 이름은 Json 이지만 XmlMapper 를 넣으면 XML 을 읽는다
+        this.webClient = builder.baseUrl(url)
+                .codecs(codecs -> codecs.customCodecs().register(
+                        new Jackson2JsonDecoder(xmlMapper, MediaType.APPLICATION_XML, MediaType.TEXT_XML)))
+                .build();
+    }
+
+    public VendorListResponse getVendors() {
+        return webClient.get()
+                .uri("/api/vendors")
+                .accept(MediaType.APPLICATION_XML)
+                .retrieve()
+                .bodyToMono(VendorListResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public VendorListResponse getVendors() {
+        return restClient.get()
+                .uri("/api/vendors")
+                .accept(MediaType.APPLICATION_XML)
+                .retrieve()
+                .body(VendorListResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@JacksonXmlRootElement(localName = "response")
+public class VendorListResponse {
+
+    private String resultCode;
+
+    // <vendors> 로 묶지 않고 <vendor> 가 바로 여러 번 온다
+    @JacksonXmlElementWrapper(useWrapping = false)
+    @JacksonXmlProperty(localName = "vendor")
+    private List<VendorResponse> vendors = new ArrayList<>();
+}
+
+@Getter
+@Setter
+public class VendorResponse {
+
+    @JacksonXmlProperty(isAttribute = true)
+    private String code;
+
+    private String name;
+}
+--- 동작
+나가는 Accept 헤더 | application/xml | 안 보내면 JSON 을 주는 상대도 있음
+<vendor code="V001"><name>가람상사</name></vendor> 가 둘 오면 | 2건 | 태그가 반복되면 List 로
+첫 번째 값 | V001 / 가람상사 | 속성(code)은 isAttribute = true
+<vendor> 가 하나만 오면 | 1건 | 하나여도 List
+<vendor> 가 없으면 | 0건 | null 이 아니라 빈 List
+--- 서버
+GET /api/vendors | 200 | <?xml version="1.0" encoding="UTF-8"?><response><resultCode>00</resultCode><vendor code="V001"><name>가람상사</name></vendor><vendor code="V002"><name>나라상사</name></vendor></response> || Content-Type=application/xml
+GET /api/vendors | 200 | <response><resultCode>00</resultCode><vendor code="V001"><name>가람상사</name></vendor></response> || Content-Type=text/xml
+GET /api/vendors | 200 | <response><resultCode>00</resultCode></response> || Content-Type=application/xml
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+VendorListResponse r = api.getVendors();
+c.row(1, c.server().last().header("Accept"));
+c.row(2, r.getVendors().size() + "건");
+c.row(3, r.getVendors().get(0).getCode() + " / " + r.getVendors().get(0).getName());
+c.row(4, api.getVendors().getVendors().size() + "건");
+c.row(5, api.getVendors().getVendors().size() + "건");
+
+### XML 로 요청을 보내고 XML 로 받기
+> 디펜던시: com.fasterxml.jackson.dataformat:jackson-dataformat-xml. DTO 를 바디에 넣고 Content-Type 을 application/xml 로 정하면 XML 로 바뀌어 나간다. WebClient 는 XML 인코더 · 디코더를 둘 다 등록한다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import java.util.Collections;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public PoResult sendPo(PoRequest request) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_XML);
+        headers.setAccept(Collections.singletonList(MediaType.APPLICATION_XML));
+        return restTemplate.postForObject("/api/pos", new HttpEntity<>(request, headers), PoResult.class);
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.json.Jackson2JsonDecoder;
+import org.springframework.http.codec.json.Jackson2JsonEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        ObjectMapper xmlMapper = Jackson2ObjectMapperBuilder.xml().build();
+        // 이름은 Json 이지만 XmlMapper 를 넣으면 XML 을 쓰고 읽는다
+        this.webClient = builder.baseUrl(url)
+                .codecs(codecs -> {
+                    codecs.customCodecs().register(new Jackson2JsonEncoder(xmlMapper, MediaType.APPLICATION_XML));
+                    codecs.customCodecs().register(new Jackson2JsonDecoder(xmlMapper, MediaType.APPLICATION_XML));
+                })
+                .build();
+    }
+
+    public PoResult sendPo(PoRequest request) {
+        return webClient.post()
+                .uri("/api/pos")
+                .contentType(MediaType.APPLICATION_XML)
+                .accept(MediaType.APPLICATION_XML)
+                .bodyValue(request)
+                .retrieve()
+                .bodyToMono(PoResult.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public PoResult sendPo(PoRequest request) {
+        return restClient.post()
+                .uri("/api/pos")
+                .contentType(MediaType.APPLICATION_XML)
+                .accept(MediaType.APPLICATION_XML)
+                .body(request)
+                .retrieve()
+                .body(PoResult.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+@JsonInclude(JsonInclude.Include.NON_NULL)
+@JacksonXmlRootElement(localName = "PurchaseOrder")
+public class PoRequest {
+
+    @JacksonXmlProperty(localName = "PoNo")
+    private String poNo;
+
+    @JacksonXmlProperty(localName = "Qty")
+    private int qty;
+
+    @JacksonXmlProperty(localName = "Remark")
+    private String remark;
+}
+
+@Getter
+@Setter
+@JacksonXmlRootElement(localName = "Result")
+public class PoResult {
+
+    @JacksonXmlProperty(localName = "Code")
+    private String code;
+
+    @JacksonXmlProperty(localName = "Message")
+    private String message;
+}
+--- 동작
+new PoRequest("PO-1", 10, "급함") 을 보내면 | <PurchaseOrder><PoNo>PO-1</PoNo><Qty>10</Qty><Remark>급함</Remark></PurchaseOrder> | 나가는 바디
+remark 가 null 이면 | <PurchaseOrder><PoNo>PO-2</PoNo><Qty>5</Qty></PurchaseOrder> | NON_NULL 이라 태그가 빠짐
+비고에 A&B <긴급> 을 넣으면 | <Remark>A&amp;B &lt;긴급></Remark> | &amp; · &lt; 로 저절로 바뀜. 직접 바꾸면 두 번 바뀜
+나가는 Content-Type | application/xml | 뒤에 ;charset=UTF-8 이 붙을 수 있음
+상대가 <Result><Code>00</Code><Message>접수</Message></Result> 를 주면 | 00 / 접수 | PoResult 로 들어옴
+--- 서버
+POST /api/pos | 200 | <Result><Code>00</Code><Message>접수</Message></Result> || Content-Type=application/xml
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+PoResult r = api.sendPo(new PoRequest("PO-1", 10, "급함"));
+c.row(1, c.server().last().body());
+c.row(4, c.server().last().header("Content-Type").split(";")[0]);
+c.row(5, r.getCode() + " / " + r.getMessage());
+api.sendPo(new PoRequest("PO-2", 5, null));
+c.row(2, c.server().last().body());
+api.sendPo(new PoRequest("PO-3", 1, "A&B <긴급>"));
+String body = c.server().last().body();
+c.row(3, body.substring(body.indexOf("<Remark>"), body.indexOf("</PurchaseOrder>")));
+
+### EUC-KR 응답의 한글 받기
+> 오래된 시스템이 EUC-KR 로 주는데 응답 헤더에 charset 이 없으면 String 으로 받을 때 한글이 깨진다. byte[] 로 받아 직접 바꾸면 헤더와 상관없이 읽힌다. EUC-KR 대신 MS949 를 쓰면 "펲" · "똠" 같은 글자까지 읽힌다.
+--- 설정
+delivery.api.url=https://delivery.example.com
+--- RestTemplate
+import java.nio.charset.Charset;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DeliveryApiClient {
+
+    private static final Charset KOREAN = Charset.forName("MS949");
+
+    private final RestTemplate restTemplate;
+
+    public DeliveryApiClient(RestTemplateBuilder builder, @Value("${delivery.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public String getStatusText(String deliveryNo) {
+        byte[] body = restTemplate.getForObject("/status?no={no}", byte[].class, deliveryNo);
+        return body == null ? "" : new String(body, KOREAN);
+    }
+}
+--- WebClient
+import java.nio.charset.Charset;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private static final Charset KOREAN = Charset.forName("MS949");
+
+    private final WebClient webClient;
+
+    public DeliveryApiClient(WebClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public String getStatusText(String deliveryNo) {
+        byte[] body = webClient.get()
+                .uri("/status?no={no}", deliveryNo)
+                .retrieve()
+                .bodyToMono(byte[].class)
+                .block();
+        return body == null ? "" : new String(body, KOREAN);
+    }
+}
+--- RestClient
+import java.nio.charset.Charset;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private static final Charset KOREAN = Charset.forName("MS949");
+
+    private final RestClient restClient;
+
+    public DeliveryApiClient(RestClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public String getStatusText(String deliveryNo) {
+        byte[] body = restClient.get()
+                .uri("/status?no={no}", deliveryNo)
+                .retrieve()
+                .body(byte[].class);
+        return body == null ? "" : new String(body, KOREAN);
+    }
+}
+--- 동작
+헤더가 text/plain;charset=EUC-KR 이면 | 배송중 |
+헤더가 text/plain 뿐이면(charset 없음) | 배송중 | 같은 응답을 String.class 로 받으면 깨짐
+"펲시 배송완료" 가 오면 | 펲시 배송완료 | Charset.forName("EUC-KR") 로 읽으면 "펲" 이 깨짐
+바디가 비었으면 | "" | null 대신 빈 글
+--- 확인
+java.nio.charset.Charset ms949 = java.nio.charset.Charset.forName("MS949");
+c.server().on("GET /status", r -> new Res(200, "배송중".getBytes(ms949), java.util.Map.of("Content-Type", "text/plain;charset=EUC-KR"), 0));
+c.server().on("GET /status", r -> new Res(200, "배송중".getBytes(ms949), java.util.Map.of("Content-Type", "text/plain"), 0));
+c.server().on("GET /status", r -> new Res(200, "펲시 배송완료".getBytes(ms949), java.util.Map.of("Content-Type", "text/plain"), 0));
+c.server().on("GET /status", r -> new Res(200, new byte[0], java.util.Map.of(), 0));
+DeliveryApiClient api = c.bean(DeliveryApiClient.class);
+c.row(1, api.getStatusText("D1"));
+c.row(2, api.getStatusText("D1"));
+c.row(3, api.getStatusText("D1"));
+c.check(!new String("펲".getBytes(ms949), java.nio.charset.Charset.forName("EUC-KR")).equals("펲"), "EUC-KR 로 펲");
+c.row(4, "\"" + api.getStatusText("D1") + "\"");

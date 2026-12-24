@@ -1,0 +1,1393 @@
+## 자주 나는 에러
+### 응답 한글이 깨짐(ê³µêµ¬ 처럼 보임)
+> 상대가 Content-Type 에 charset 을 안 적으면 new RestTemplate() · RestClient.create() 는 ISO-8859-1 로 읽는다. UTF-8 컨버터를 맨 앞에 넣는다. Boot 의 RestTemplateBuilder · RestClient.Builder 를 주입받아 만들면 처음부터 UTF-8 이다. WebClient 는 기본이 UTF-8 이라 나지 않는다.
+--- 설정
+part.api.url=https://part.example.com
+--- RestTemplate
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.converter.StringHttpMessageConverter;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PartApiClient {
+
+    private final String url;
+    private final RestTemplate restTemplate = new RestTemplate();
+
+    public PartApiClient(@Value("${part.api.url}") String url) {
+        this.url = url;
+        restTemplate.getMessageConverters().add(0, new StringHttpMessageConverter(StandardCharsets.UTF_8));
+    }
+
+    // 에러 나는 코드
+    public String getPartNameBroken(String partNo) {
+        return new RestTemplate().getForObject(url + "/api/parts/{partNo}/name", String.class, partNo);
+    }
+
+    public String getPartName(String partNo) {
+        return restTemplate.getForObject(url + "/api/parts/{partNo}/name", String.class, partNo);
+    }
+}
+--- RestClient
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.converter.StringHttpMessageConverter;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PartApiClient {
+
+    private final String url;
+    private final RestClient restClient;
+
+    public PartApiClient(@Value("${part.api.url}") String url) {
+        this.url = url;
+        this.restClient = RestClient.builder()
+                .baseUrl(url)
+                .messageConverters(converters -> converters.add(0, new StringHttpMessageConverter(StandardCharsets.UTF_8)))
+                .build();
+    }
+
+    // 에러 나는 코드
+    public String getPartNameBroken(String partNo) {
+        return RestClient.create(url).get()
+                .uri("/api/parts/{partNo}/name", partNo)
+                .retrieve()
+                .body(String.class);
+    }
+
+    public String getPartName(String partNo) {
+        return restClient.get()
+                .uri("/api/parts/{partNo}/name", partNo)
+                .retrieve()
+                .body(String.class);
+    }
+}
+--- 동작
+고치기 전: 상대가 text/plain 으로 「공구」 를 주면 | ê³µêµ¬ | UTF-8 바이트를 ISO-8859-1 로 읽음
+고친 뒤: 같은 응답 | 공구 | charset 이 없으면 UTF-8 로 읽음
+고치기 전: 상대가 text/plain;charset=UTF-8 로 주면 | 공구 | charset 이 있으면 원래 코드도 정상
+--- 서버
+GET /api/parts/A-1/name | 200 | 공구 || Content-Type=text/plain
+--- 확인
+c.server().on("GET /api/parts/A-2/name", req -> new Res(200, "공구".getBytes(java.nio.charset.StandardCharsets.UTF_8), Map.of("Content-Type", "text/plain;charset=UTF-8"), 0));
+PartApiClient api = c.bean(PartApiClient.class);
+c.row(1, api.getPartNameBroken("A-1"));
+c.row(2, api.getPartName("A-1"));
+c.row(3, api.getPartNameBroken("A-2"));
+String url = "https://part.example.com/api/parts/A-1/name";
+c.check("공구".equals(c.bean(org.springframework.boot.web.client.RestTemplateBuilder.class).build().getForObject(url, String.class)), "RestTemplateBuilder 는 UTF-8");
+c.check("공구".equals(org.springframework.web.reactive.function.client.WebClient.create().get().uri(url).retrieve().bodyToMono(String.class).block()), "WebClient 는 UTF-8");
+--- 확인 RestClient
+c.server().on("GET /api/parts/A-2/name", req -> new Res(200, "공구".getBytes(java.nio.charset.StandardCharsets.UTF_8), Map.of("Content-Type", "text/plain;charset=UTF-8"), 0));
+PartApiClient api = c.bean(PartApiClient.class);
+c.row(1, api.getPartNameBroken("A-1"));
+c.row(2, api.getPartName("A-1"));
+c.row(3, api.getPartNameBroken("A-2"));
+String url = "https://part.example.com/api/parts/A-1/name";
+c.check("공구".equals(c.bean(RestClient.Builder.class).build().get().uri(url).retrieve().body(String.class)), "RestClient.Builder 는 UTF-8");
+
+### 요청 한글이 ?? 로 감
+> XML 전문처럼 String 을 그대로 보낼 때 난다. new RestTemplate() · RestClient.create() 는 charset 이 없는 String 바디를 ISO-8859-1 로 바꿔 한글이 ? 가 된다. Content-Type 에 charset 을 적으면 그 값으로 보낸다. WebClient 는 기본이 UTF-8 이라 나지 않는다.
+--- 설정
+part.api.url=https://part.example.com
+--- RestTemplate
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PartApiClient {
+
+    private static final MediaType XML_UTF8 = new MediaType(MediaType.TEXT_XML, StandardCharsets.UTF_8);
+
+    private final String url;
+    private final RestTemplate restTemplate = new RestTemplate();
+
+    public PartApiClient(@Value("${part.api.url}") String url) {
+        this.url = url;
+    }
+
+    // 에러 나는 코드
+    public void sendBroken(String xml) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.TEXT_XML);
+        restTemplate.postForEntity(url + "/api/parts", new HttpEntity<>(xml, headers), Void.class);
+    }
+
+    public void send(String xml) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(XML_UTF8);
+        restTemplate.postForEntity(url + "/api/parts", new HttpEntity<>(xml, headers), Void.class);
+    }
+}
+--- RestClient
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PartApiClient {
+
+    private static final MediaType XML_UTF8 = new MediaType(MediaType.TEXT_XML, StandardCharsets.UTF_8);
+
+    private final RestClient restClient;
+
+    public PartApiClient(@Value("${part.api.url}") String url) {
+        this.restClient = RestClient.create(url);
+    }
+
+    // 에러 나는 코드
+    public void sendBroken(String xml) {
+        restClient.post()
+                .uri("/api/parts")
+                .contentType(MediaType.TEXT_XML)
+                .body(xml)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    public void send(String xml) {
+        restClient.post()
+                .uri("/api/parts")
+                .contentType(XML_UTF8)
+                .body(xml)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 동작
+고치기 전: 상대가 받은 바디 | <part>??</part> | 보내기 전에 이미 깨져 상대는 되돌릴 수 없음
+고친 뒤: 상대가 받은 바디 | <part>공구</part> | UTF-8 바이트로 감
+고친 뒤: Content-Type | text/xml;charset=UTF-8 | 상대도 UTF-8 로 읽음
+--- 서버
+POST /api/parts | 200 |
+--- 확인
+PartApiClient api = c.bean(PartApiClient.class);
+api.sendBroken("<part>공구</part>");
+c.row(1, c.server().last().body());
+api.send("<part>공구</part>");
+c.row(2, c.server().last().body());
+c.row(3, c.server().last().header("Content-Type"));
+org.springframework.web.reactive.function.client.WebClient.create().post().uri("https://part.example.com/api/parts")
+        .contentType(MediaType.TEXT_XML).bodyValue("<part>공구</part>").retrieve().toBodilessEntity().block();
+c.check(c.server().last().body().equals("<part>공구</part>"), "WebClient 는 UTF-8");
+
+### 주소가 두 번 인코딩됨(%25)
+> 값을 URLEncoder 로 바꾼 뒤 주소에 넣으면 클라이언트가 % 를 다시 %25 로 바꿔 404 가 나거나 조회가 안 된다. {vendorNm} 자리에 원래 값을 그대로 넣는다. 이미 인코딩된 주소를 받았으면 URI.create(주소) 로 넘기면 더 바꾸지 않는다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import java.net.URI;
+import java.net.URLEncoder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import java.io.UnsupportedEncodingException;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    // 에러 나는 코드
+    public String findBroken(String vendorNm) throws UnsupportedEncodingException {
+        String encoded = URLEncoder.encode(vendorNm, "UTF-8");
+        return restTemplate.getForObject("/api/vendors?name={vendorNm}", String.class, encoded);
+    }
+
+    public String find(String vendorNm) {
+        return restTemplate.getForObject("/api/vendors?name={vendorNm}", String.class, vendorNm);
+    }
+
+    // 상대가 준 다음 페이지 주소처럼 이미 인코딩된 주소
+    public String findByEncodedUrl(String encodedUrl) {
+        return restTemplate.getForObject(URI.create(encodedUrl), String.class);
+    }
+}
+--- WebClient
+import java.net.URI;
+import java.net.URLEncoder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import java.io.UnsupportedEncodingException;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public String findBroken(String vendorNm) throws UnsupportedEncodingException {
+        String encoded = URLEncoder.encode(vendorNm, "UTF-8");
+        return webClient.get()
+                .uri("/api/vendors?name={vendorNm}", encoded)
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+
+    public String find(String vendorNm) {
+        return webClient.get()
+                .uri("/api/vendors?name={vendorNm}", vendorNm)
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+
+    // 상대가 준 다음 페이지 주소처럼 이미 인코딩된 주소
+    public String findByEncodedUrl(String encodedUrl) {
+        return webClient.get()
+                .uri(URI.create(encodedUrl))
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+}
+--- RestClient
+import java.net.URI;
+import java.net.URLEncoder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.io.UnsupportedEncodingException;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public String findBroken(String vendorNm) throws UnsupportedEncodingException {
+        String encoded = URLEncoder.encode(vendorNm, "UTF-8");
+        return restClient.get()
+                .uri("/api/vendors?name={vendorNm}", encoded)
+                .retrieve()
+                .body(String.class);
+    }
+
+    public String find(String vendorNm) {
+        return restClient.get()
+                .uri("/api/vendors?name={vendorNm}", vendorNm)
+                .retrieve()
+                .body(String.class);
+    }
+
+    // 상대가 준 다음 페이지 주소처럼 이미 인코딩된 주소
+    public String findByEncodedUrl(String encodedUrl) {
+        return restClient.get()
+                .uri(URI.create(encodedUrl))
+                .retrieve()
+                .body(String.class);
+    }
+}
+--- 동작
+고치기 전: findBroken("상사") 의 주소 | /api/vendors?name=%25EC%2583%2581%25EC%2582%25AC | % 가 %25 로 한 번 더 바뀜
+고친 뒤: find("상사") 의 주소 | /api/vendors?name=%EC%83%81%EC%82%AC | 한 번만 인코딩
+이미 인코딩된 주소를 URI.create() 로 넘기면 | /api/vendors?name=%EC%83%81%EC%82%AC | 받은 그대로 나감
+--- 서버
+GET /api/vendors | 200 | []
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+api.findBroken("상사");
+c.row(1, c.server().last().uri());
+api.find("상사");
+c.row(2, c.server().last().uri());
+api.findByEncodedUrl("https://vendor.example.com/api/vendors?name=%EC%83%81%EC%82%AC");
+c.row(3, c.server().last().uri());
+
+### + · & 가 든 파라미터가 잘려서 감
+> 주소에 값을 + 로 이어 붙이면 & 뒤는 다른 파라미터가 되고, + 는 상대가 공백으로 읽는다. {name} 자리에 넣어 인코딩한다. RestTemplate 은 rootUri 로 만들면 {name} 에 넣어도 + 가 그대로 나가므로 DefaultUriBuilderFactory 를 쓴다.
+--- 설정
+part.api.url=https://part.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.DefaultUriBuilderFactory;
+
+@Service
+public class PartApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PartApiClient(RestTemplateBuilder builder, @Value("${part.api.url}") String url) {
+        this.restTemplate = builder.uriTemplateHandler(new DefaultUriBuilderFactory(url)).build();
+    }
+
+    // 에러 나는 코드
+    public String findBroken(String name) {
+        return restTemplate.getForObject("/api/parts?name=" + name, String.class);
+    }
+
+    public String find(String name) {
+        return restTemplate.getForObject("/api/parts?name={name}", String.class, name);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PartApiClient {
+
+    private final WebClient webClient;
+
+    public PartApiClient(WebClient.Builder builder, @Value("${part.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public String findBroken(String name) {
+        return webClient.get()
+                .uri("/api/parts?name=" + name)
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+
+    public String find(String name) {
+        return webClient.get()
+                .uri("/api/parts?name={name}", name)
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PartApiClient {
+
+    private final RestClient restClient;
+
+    public PartApiClient(RestClient.Builder builder, @Value("${part.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public String findBroken(String name) {
+        return restClient.get()
+                .uri("/api/parts?name=" + name)
+                .retrieve()
+                .body(String.class);
+    }
+
+    public String find(String name) {
+        return restClient.get()
+                .uri("/api/parts?name={name}", name)
+                .retrieve()
+                .body(String.class);
+    }
+}
+--- 동작
+고치기 전: findBroken("M8+M10&SUS") 를 상대가 읽은 name | M8 M10 | + 는 공백이 되고 &SUS 는 잘림
+고친 뒤: find("M8+M10&SUS") 를 상대가 읽은 name | M8+M10&SUS | 원래 값 그대로
+고친 뒤: 나가는 주소 | /api/parts?name=M8%2BM10%26SUS | + 는 %2B, & 는 %26
+--- 동작 RestTemplate
+고치기 전: findBroken("M8+M10&SUS") 를 상대가 읽은 name | M8 M10 | + 는 공백이 되고 &SUS 는 잘림
+고친 뒤: find("M8+M10&SUS") 를 상대가 읽은 name | M8+M10&SUS | 원래 값 그대로
+고친 뒤: 나가는 주소 | /api/parts?name=M8%2BM10%26SUS | + 는 %2B, & 는 %26
+builder.rootUri(url) 로 만들고 {name} 에 넣으면 | M8 M10&SUS | & 는 인코딩되지만 + 는 그대로 나가 공백으로 읽힘
+--- 서버
+GET /api/parts | 200 | []
+--- 확인
+java.util.function.Supplier<String> name = () -> java.net.URLDecoder.decode(c.server().last().uri().split("name=")[1].split("&")[0], java.nio.charset.StandardCharsets.UTF_8);
+PartApiClient api = c.bean(PartApiClient.class);
+api.findBroken("M8+M10&SUS");
+c.row(1, name.get());
+api.find("M8+M10&SUS");
+c.row(2, name.get());
+c.row(3, c.server().last().uri());
+--- 확인 RestTemplate
+java.util.function.Supplier<String> name = () -> java.net.URLDecoder.decode(c.server().last().uri().split("name=")[1].split("&")[0], java.nio.charset.StandardCharsets.UTF_8);
+PartApiClient api = c.bean(PartApiClient.class);
+api.findBroken("M8+M10&SUS");
+c.row(1, name.get());
+api.find("M8+M10&SUS");
+c.row(2, name.get());
+c.row(3, c.server().last().uri());
+c.bean(RestTemplateBuilder.class).rootUri("https://part.example.com").build().getForObject("/api/parts?name={name}", String.class, "M8+M10&SUS");
+c.row(4, name.get());
+
+### PKIX path building failed
+> 상대 인증서가 사설 인증서이거나 회사 보안 장비가 인증서를 바꿔 끼워, 자바가 믿는 기관 목록에 없을 때 난다. 상대에게 받은 인증서를 신뢰 저장소에 넣어 이 클라이언트에만 쓴다. 인증서 검증을 끄면 중간에서 가로채도 모르므로 끄지 않는다. 저장소 만들기: keytool -importcert -alias partner -file partner.cer -storetype PKCS12 -keystore partner-trust.p12
+--- 설정
+partner.api.url=https://self-signed.example.com
+partner.trust-store=C:/certs/partner-trust.p12
+partner.trust-store-password=changeit
+--- RestTemplate
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.security.GeneralSecurityException;
+import javax.net.ssl.SSLContext;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import javax.net.ssl.HttpsURLConnection;
+
+@Service
+public class PartnerApiClient {
+
+    private final String url;
+    private final RestTemplate restTemplate;
+
+    public PartnerApiClient(@Value("${partner.api.url}") String url,
+                            @Value("${partner.trust-store}") String trustStore,
+                            @Value("${partner.trust-store-password}") String password)
+            throws GeneralSecurityException, IOException {
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, PartnerTrustStore.load(trustStore, password).getTrustManagers(), null);
+        this.url = url;
+        this.restTemplate = new RestTemplate(new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
+                super.prepareConnection(connection, httpMethod);
+                if (connection instanceof HttpsURLConnection) {
+                    ((HttpsURLConnection) connection).setSSLSocketFactory(sslContext.getSocketFactory());
+                }
+            }
+        });
+    }
+
+    // 에러 나는 코드
+    public String getStatusBroken() {
+        return new RestTemplate().getForObject(url + "/api/status", String.class);
+    }
+
+    public String getStatus() {
+        return restTemplate.getForObject(url + "/api/status", String.class);
+    }
+}
+--- WebClient
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+
+@Service
+public class PartnerApiClient {
+
+    private final String url;
+    private final WebClient webClient;
+
+    public PartnerApiClient(@Value("${partner.api.url}") String url,
+                            @Value("${partner.trust-store}") String trustStore,
+                            @Value("${partner.trust-store-password}") String password)
+            throws GeneralSecurityException, IOException {
+        SslContext sslContext = SslContextBuilder.forClient()
+                .trustManager(PartnerTrustStore.load(trustStore, password))
+                .build();
+        HttpClient httpClient = HttpClient.create().secure(spec -> spec.sslContext(sslContext));
+        this.url = url;
+        this.webClient = WebClient.builder()
+                .baseUrl(url)
+                .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .build();
+    }
+
+    // 에러 나는 코드
+    public String getStatusBroken() {
+        return WebClient.create(url).get()
+                .uri("/api/status")
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+
+    public String getStatus() {
+        return webClient.get()
+                .uri("/api/status")
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import javax.net.ssl.SSLContext;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.net.http.HttpClient;
+
+@Service
+public class PartnerApiClient {
+
+    private final String url;
+    private final RestClient restClient;
+
+    public PartnerApiClient(@Value("${partner.api.url}") String url,
+                            @Value("${partner.trust-store}") String trustStore,
+                            @Value("${partner.trust-store-password}") String password)
+            throws GeneralSecurityException, IOException {
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, PartnerTrustStore.load(trustStore, password).getTrustManagers(), null);
+        HttpClient httpClient = HttpClient.newBuilder().sslContext(sslContext).build();
+        this.url = url;
+        this.restClient = RestClient.builder()
+                .baseUrl(url)
+                .requestFactory(new JdkClientHttpRequestFactory(httpClient))
+                .build();
+    }
+
+    // 에러 나는 코드
+    public String getStatusBroken() {
+        return RestClient.create(url).get()
+                .uri("/api/status")
+                .retrieve()
+                .body(String.class);
+    }
+
+    public String getStatus() {
+        return restClient.get()
+                .uri("/api/status")
+                .retrieve()
+                .body(String.class);
+    }
+}
+--- 공통
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import javax.net.ssl.TrustManagerFactory;
+
+public class PartnerTrustStore {
+
+    private PartnerTrustStore() {
+    }
+
+    public static TrustManagerFactory load(String path, String password) throws GeneralSecurityException, IOException {
+        KeyStore keyStore = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(Paths.get(path))) {
+            keyStore.load(in, password.toCharArray());
+        }
+        TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        factory.init(keyStore);
+        return factory;
+    }
+}
+--- 동작
+고치기 전: 나는 예외 | ResourceAccessException | 연결 단계에서 실패해 상대 서버에는 요청이 안 남음
+고치기 전: 원인 예외의 메시지 | PKIX path building failed | Caused by 를 따라가면 보임
+고친 뒤: 상대 응답 | OK | 신뢰 저장소에 넣은 인증서라 통과
+신뢰 저장소 파일이 없으면 | NoSuchFileException | 앱이 뜰 때 바로 알 수 있음
+--- 동작 WebClient
+고치기 전: 나는 예외 | WebClientRequestException | 연결 단계에서 실패해 상대 서버에는 요청이 안 남음
+고치기 전: 원인 예외의 메시지 | PKIX path building failed | Caused by 를 따라가면 보임
+고친 뒤: 상대 응답 | OK | 신뢰 저장소에 넣은 인증서라 통과
+신뢰 저장소 파일이 없으면 | NoSuchFileException | 앱이 뜰 때 바로 알 수 있음
+--- 서버
+GET /api/status | 200 | OK || Content-Type=text/plain
+--- 확인
+PartnerApiClient api = c.bean(PartnerApiClient.class);
+Throwable t = c.thrown(api::getStatusBroken);
+c.row(1, t.getClass().getSimpleName());
+c.check(c.server().requests().isEmpty(), "요청이 안 감");
+String pkix = "없음";
+for (Throwable x = t; x != null; x = x.getCause()) {
+    String m = String.valueOf(x.getMessage());
+    if (m.startsWith("PKIX")) {
+        pkix = m.substring(0, m.indexOf(':'));
+        break;
+    }
+}
+c.row(2, pkix);
+c.row(3, api.getStatus());
+c.row(4, c.error(() -> new PartnerApiClient("https://self-signed.example.com", "C:/certs/none.p12", "changeit")));
+
+### 415 Unsupported Media Type
+> JSON 을 String 으로 만들어 그대로 보내면 Content-Type 이 text/plain 으로 나가 상대가 거절한다. Content-Type 을 application/json 으로 적는다. String 대신 DTO 를 넘기면 저절로 application/json 이 된다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    // 에러 나는 코드
+    public void sendBroken(String json) {
+        restTemplate.postForEntity("/api/pos", json, Void.class);
+    }
+
+    public void send(String json) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        restTemplate.postForEntity("/api/pos", new HttpEntity<>(json, headers), Void.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public void sendBroken(String json) {
+        webClient.post()
+                .uri("/api/pos")
+                .bodyValue(json)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+
+    public void send(String json) {
+        webClient.post()
+                .uri("/api/pos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(json)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public void sendBroken(String json) {
+        restClient.post()
+                .uri("/api/pos")
+                .body(json)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    public void send(String json) {
+        restClient.post()
+                .uri("/api/pos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(json)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 동작
+고치기 전: 나가는 Content-Type | text/plain | String 바디의 기본값. 뒤에 charset 이 붙음
+고치기 전: 나는 예외 | UnsupportedMediaType | 상대가 415 로 거절
+고친 뒤: 나가는 Content-Type | application/json | 상대가 200 으로 받음
+--- 확인
+c.server().on("POST /api/pos", req -> Res.of(req.header("Content-Type").startsWith("application/json") ? 200 : 415, ""));
+PoApiClient api = c.bean(PoApiClient.class);
+String broken = c.error(() -> api.sendBroken("{\"poNo\":\"PO-1\"}"));
+c.row(1, c.server().last().header("Content-Type").split(";")[0]);
+c.check(c.server().last().header("Content-Type").contains(";charset="), "charset: " + c.server().last().header("Content-Type"));
+c.row(2, broken);
+api.send("{\"poNo\":\"PO-1\"}");
+c.row(3, c.server().last().header("Content-Type"));
+
+### 필드 이름이 달라 상대에 null 로 감(400)
+> 상대 문서는 part_no 인데 DTO 필드 이름 그대로 partNo 로 나가면, 상대는 값을 못 찾아 null 로 보고 400 을 준다. 전부 스네이크 표기면 @JsonNaming 하나로, 몇 개만 다르면 그 필드에 @JsonProperty("part_no") 를 붙인다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    // 에러 나는 코드
+    public void reserveBroken(String partNo, int orderQty) {
+        restTemplate.postForEntity("/api/reserves", new ReserveRequestBroken(partNo, orderQty), Void.class);
+    }
+
+    public void reserve(String partNo, int orderQty) {
+        restTemplate.postForEntity("/api/reserves", new ReserveRequest(partNo, orderQty), Void.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public void reserveBroken(String partNo, int orderQty) {
+        webClient.post()
+                .uri("/api/reserves")
+                .bodyValue(new ReserveRequestBroken(partNo, orderQty))
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+
+    public void reserve(String partNo, int orderQty) {
+        webClient.post()
+                .uri("/api/reserves")
+                .bodyValue(new ReserveRequest(partNo, orderQty))
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public void reserveBroken(String partNo, int orderQty) {
+        restClient.post()
+                .uri("/api/reserves")
+                .body(new ReserveRequestBroken(partNo, orderQty))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    public void reserve(String partNo, int orderQty) {
+        restClient.post()
+                .uri("/api/reserves")
+                .body(new ReserveRequest(partNo, orderQty))
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+// 에러 나는 코드
+@Getter
+@AllArgsConstructor
+public class ReserveRequestBroken {
+    private String partNo;
+    private int orderQty;
+}
+
+@Getter
+@AllArgsConstructor
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+public class ReserveRequest {
+    private String partNo;
+    private int orderQty;
+}
+--- 동작
+고치기 전: 나가는 바디 | {"partNo":"A-100","orderQty":5} | 상대가 찾는 part_no 가 없음
+고치기 전: 나는 예외 | BadRequest | 상대는 part_no 를 null 로 보고 400
+고친 뒤: 나가는 바디 | {"part_no":"A-100","order_qty":5} | 상대 문서의 이름과 같음
+고친 뒤: 결과 | 정상 | 200
+--- 확인
+c.server().on("POST /api/reserves", req -> new com.fasterxml.jackson.databind.ObjectMapper().readTree(req.body()).hasNonNull("part_no")
+        ? Res.of(200, "") : Res.of(400, "{\"message\":\"part_no must not be null\"}"));
+StockApiClient api = c.bean(StockApiClient.class);
+String broken = c.error(() -> api.reserveBroken("A-100", 5));
+c.row(1, c.server().last().body());
+c.row(2, broken);
+String fixed = c.error(() -> api.reserve("A-100", 5));
+c.row(3, c.server().last().body());
+c.row(4, fixed);
+
+### DataBufferLimitException: 응답이 256KB 를 넘음
+> WebClient 는 응답을 메모리에 256KB 까지만 모아 목록이 커지면 갑자기 에러가 난다. 테스트 데이터가 적은 개발 서버에서는 안 나고 운영에서 난다. 상대가 줄 수 있는 크기에 맞춰 한도를 늘리고, 끝없이 커지는 목록이면 페이지로 나눠 받는다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private static final int MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+
+    private final WebClient brokenClient;
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.brokenClient = builder.baseUrl(url).build();
+        this.webClient = builder.codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(MAX_RESPONSE_BYTES)).build();
+    }
+
+    // 에러 나는 코드
+    public String getStocksBroken() {
+        return brokenClient.get()
+                .uri("/api/stocks")
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+
+    public String getStocks() {
+        return webClient.get()
+                .uri("/api/stocks")
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+    }
+}
+--- 동작
+고치기 전: 300KB 응답을 받으면 원인 예외는 | DataBufferLimitException | 상대는 200 을 줬는데 우리 쪽에서 난 에러
+고치기 전: 그 메시지 | Exceeded limit on max bytes to buffer : 262144 | 262144 = 256KB
+고치기 전: 200KB 응답 | 정상 | 한도 안이라 문제를 못 느낌
+고친 뒤: 300KB 응답 | 307200바이트 | 10MB 까지 받음
+--- 확인
+int[] kb = {300};
+c.server().on("GET /api/stocks", req -> Res.of(200, "x".repeat(kb[0] * 1024)));
+StockApiClient api = c.bean(StockApiClient.class);
+Throwable t = c.thrown(api::getStocksBroken);
+while (t.getCause() != null && !t.getClass().getSimpleName().equals("DataBufferLimitException")) {
+    t = t.getCause();
+}
+c.row(1, t.getClass().getSimpleName());
+c.row(2, t.getMessage());
+kb[0] = 200;
+c.row(3, c.error(api::getStocksBroken));
+kb[0] = 300;
+c.row(4, api.getStocks().length() + "바이트");
+
+### block()/blockFirst()/blockLast() are blocking
+> map · flatMap · doOnNext 안은 응답을 받는 이벤트 루프 스레드에서 돌아서, 거기서 block() 을 부르면 에러가 난다. 두 번째 호출은 flatMap 으로 잇고 block() 은 맨 끝에 한 번만 부른다.
+--- 설정
+order.api.url=https://order.example.com
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class OrderApiClient {
+
+    private final WebClient webClient;
+
+    public OrderApiClient(WebClient.Builder builder, @Value("${order.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public DeliveryResponse getDeliveryBroken(String orderNo) {
+        return getOrder(orderNo)
+                .map(order -> getDelivery(order.getInvoiceNo()).block())
+                .block();
+    }
+
+    public DeliveryResponse getDeliveryOfOrder(String orderNo) {
+        return getOrder(orderNo)
+                .flatMap(order -> getDelivery(order.getInvoiceNo()))
+                .block();
+    }
+
+    private Mono<OrderResponse> getOrder(String orderNo) {
+        return webClient.get()
+                .uri("/api/orders/{orderNo}", orderNo)
+                .retrieve()
+                .bodyToMono(OrderResponse.class);
+    }
+
+    private Mono<DeliveryResponse> getDelivery(String invoiceNo) {
+        return webClient.get()
+                .uri("/api/deliveries/{invoiceNo}", invoiceNo)
+                .retrieve()
+                .bodyToMono(DeliveryResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class OrderResponse {
+    private String orderNo;
+    private String invoiceNo;
+}
+
+@Getter
+@Setter
+public class DeliveryResponse {
+    private String invoiceNo;
+    private String status;
+}
+--- 동작
+고치기 전: 나는 예외 | IllegalStateException | 메시지에 block() ... are blocking, which is not supported in thread reactor-http- 로 나옴
+고치기 전: 상대가 받은 배송 조회 | 1번 | 우리 쪽은 에러인데 요청은 나감. POST 였다면 상대에는 등록됨
+고친 뒤: 배송 상태 | 배송중 | 주문의 송장 번호로 이어서 조회
+고친 뒤: 부른 순서 | /api/orders/O-1, /api/deliveries/6000-0001 | 앞 응답을 받은 뒤 두 번째를 부름
+--- 서버
+GET /api/orders/O-1 | 200 | {"orderNo":"O-1","invoiceNo":"6000-0001"}
+GET /api/deliveries/6000-0001 | 200 | {"invoiceNo":"6000-0001","status":"배송중"}
+--- 확인
+OrderApiClient api = c.bean(OrderApiClient.class);
+Throwable t = c.thrown(() -> api.getDeliveryBroken("O-1"));
+c.row(1, t.getClass().getSimpleName());
+c.check(t.getMessage().contains("are blocking, which is not supported in thread reactor-http-"), "메시지: " + t.getMessage());
+for (int i = 0; i < 60 && c.server().count("GET /api/deliveries") == 0; i++) {
+    Thread.sleep(50);
+}
+c.row(2, c.server().count("GET /api/deliveries") + "번");
+int before = c.server().requests().size();
+c.row(3, api.getDeliveryOfOrder("O-1").getStatus());
+List<String> order = new ArrayList<>();
+for (Req r : c.server().requests().subList(before, c.server().requests().size())) {
+    order.add(r.uri());
+}
+c.row(4, String.join(", ", order));
+
+### 에러도 없는데 요청이 안 나감(subscribe · block 빠짐)
+> WebClient 는 block() 이나 subscribe() 를 불러야 요청이 나간다. 빠뜨리면 에러도 로그도 없이 넘어간다. 결과를 기다리려면 block(), 기다리지 않으려면 subscribe() 를 쓰고 실패를 꼭 로그로 남긴다.
+--- 설정
+notify.api.url=https://notify.example.com
+--- WebClient
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Slf4j
+@Service
+public class NotifyApiClient {
+
+    private final WebClient webClient;
+
+    public NotifyApiClient(WebClient.Builder builder, @Value("${notify.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    public void sendBroken(String msgNo) {
+        webClient.post()
+                .uri("/api/notify/{msgNo}", msgNo)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    public void send(String msgNo) {
+        webClient.post()
+                .uri("/api/notify/{msgNo}", msgNo)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+
+    // 응답을 기다리지 않는다
+    public void sendAsync(String msgNo) {
+        webClient.post()
+                .uri("/api/notify/{msgNo}", msgNo)
+                .retrieve()
+                .toBodilessEntity()
+                .subscribe(response -> log.debug("알림 전송 완료. msgNo={}", msgNo),
+                        e -> log.error("알림 전송 실패. msgNo={}", msgNo, e));
+    }
+}
+--- 동작
+고치기 전: sendBroken("M-1") 뒤 상대가 받은 요청 | 0번 | 예외도 나지 않음
+고친 뒤: send("M-2") | 1번 | 응답을 받은 뒤 끝남
+고친 뒤: sendAsync("M-3") | 1번 | 바로 끝나고 요청은 뒤에서 나감
+sendAsync("M-4") 에서 상대가 500 을 주면 | 정상 | 부른 쪽에는 예외가 안 오고 「알림 전송 실패. msgNo=M-4」 로그가 남음
+--- 서버
+POST /api/notify/M-2 | 200 |
+POST /api/notify/M-3 | 200 |
+POST /api/notify/M-4 | 500 | {"message":"error"}
+--- 확인
+NotifyApiClient api = c.bean(NotifyApiClient.class);
+api.sendBroken("M-1");
+Thread.sleep(500);
+c.row(1, c.server().count("POST /api/notify/M-1") + "번");
+api.send("M-2");
+c.row(2, c.server().count("POST /api/notify/M-2") + "번");
+api.sendAsync("M-3");
+for (int i = 0; i < 50 && !c.log().contains("msgNo=M-3"); i++) {
+    Thread.sleep(50);
+}
+c.row(3, c.server().count("POST /api/notify/M-3") + "번");
+c.row(4, c.error(() -> api.sendAsync("M-4")));
+for (int i = 0; i < 50 && !c.log().contains("msgNo=M-4"); i++) {
+    Thread.sleep(50);
+}
+c.check(c.log().contains("알림 전송 실패. msgNo=M-4"), "실패 로그");
+
+### LinkedHashMap cannot be cast to DTO
+> List.class 로 받으면 안의 타입을 몰라 DTO 대신 LinkedHashMap 이 들어간다. 받을 때는 멀쩡하고 꺼내 쓸 때 ClassCastException 이 나서 원인을 찾기 어렵다. ParameterizedTypeReference 로 안의 타입까지 알려 준다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    // 에러 나는 코드
+    @SuppressWarnings("unchecked")
+    public List<StockResponse> getStocksBroken() {
+        return restTemplate.getForObject("/api/stocks", List.class);
+    }
+
+    public List<StockResponse> getStocks() {
+        return restTemplate.exchange("/api/stocks", HttpMethod.GET, null,
+                new ParameterizedTypeReference<List<StockResponse>>() {}).getBody();
+    }
+}
+--- WebClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    @SuppressWarnings("unchecked")
+    public List<StockResponse> getStocksBroken() {
+        return webClient.get()
+                .uri("/api/stocks")
+                .retrieve()
+                .bodyToMono(List.class)
+                .block();
+    }
+
+    public List<StockResponse> getStocks() {
+        return webClient.get()
+                .uri("/api/stocks")
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<List<StockResponse>>() {})
+                .block();
+    }
+}
+--- RestClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    // 에러 나는 코드
+    @SuppressWarnings("unchecked")
+    public List<StockResponse> getStocksBroken() {
+        return restClient.get()
+                .uri("/api/stocks")
+                .retrieve()
+                .body(List.class);
+    }
+
+    public List<StockResponse> getStocks() {
+        return restClient.get()
+                .uri("/api/stocks")
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<StockResponse>>() {});
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+고치기 전: 받기만 할 때 | 2건 | 여기서는 에러가 안 남
+고치기 전: 리스트 안의 실제 타입 | LinkedHashMap | StockResponse 가 아님
+고치기 전: for (StockResponse s : list) 로 꺼내면 | ClassCastException | 호출한 곳이 아니라 쓰는 곳에서 남
+고친 뒤: qty 합계 | 30 | StockResponse 로 들어옴
+--- 서버
+GET /api/stocks | 200 | [{"partNo":"A-100","qty":10},{"partNo":"B-200","qty":20}]
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+List<StockResponse> broken = api.getStocksBroken();
+c.row(1, broken.size() + "건");
+c.row(2, ((List<?>) broken).get(0).getClass().getSimpleName());
+c.row(3, c.error(() -> {
+    for (StockResponse s : broken) {
+        s.getQty();
+    }
+}));
+int sum = 0;
+for (StockResponse s : api.getStocks()) {
+    sum += s.getQty();
+}
+c.row(4, sum);
+
+### JSON 인데 Content-Type 이 text/html 이라 못 읽음
+> 바디는 JSON 인데 상대가 Content-Type 을 text/html 로 주면 RestTemplate 은 no suitable HttpMessageConverter, WebClient 는 Content type not supported 로 실패한다. String 으로 받아 ObjectMapper 로 바꾼다. 로그인 · 점검 화면 같은 진짜 HTML 이 온 때는 앞부분을 예외 메시지에 넣어 바로 알 수 있게 한다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final StockJsonReader stockJsonReader;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+                          StockJsonReader stockJsonReader) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.stockJsonReader = stockJsonReader;
+    }
+
+    // 에러 나는 코드
+    public StockResponse getStockBroken(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    public StockResponse getStock(String partNo) {
+        return stockJsonReader.read(restTemplate.getForObject("/api/stocks/{partNo}", String.class, partNo));
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final StockJsonReader stockJsonReader;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+                          StockJsonReader stockJsonReader) {
+        this.webClient = builder.baseUrl(url).build();
+        this.stockJsonReader = stockJsonReader;
+    }
+
+    // 에러 나는 코드
+    public StockResponse getStockBroken(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    public StockResponse getStock(String partNo) {
+        String body = webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+        return stockJsonReader.read(body);
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final StockJsonReader stockJsonReader;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+                          StockJsonReader stockJsonReader) {
+        this.restClient = builder.baseUrl(url).build();
+        this.stockJsonReader = stockJsonReader;
+    }
+
+    // 에러 나는 코드
+    public StockResponse getStockBroken(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    public StockResponse getStock(String partNo) {
+        String body = restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(String.class);
+        return stockJsonReader.read(body);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+@Component
+@RequiredArgsConstructor
+public class StockJsonReader {
+
+    private static final int HEAD_LENGTH = 30;
+
+    private final ObjectMapper objectMapper;
+
+    public StockResponse read(String body) {
+        if (!StringUtils.hasText(body)) {
+            throw new IllegalStateException("재고 응답이 비어 있습니다.");
+        }
+        try {
+            return objectMapper.readValue(body, StockResponse.class);
+        } catch (JsonProcessingException e) {
+            String head = body.substring(0, Math.min(body.length(), HEAD_LENGTH));
+            throw new IllegalStateException("재고 응답이 JSON 이 아닙니다. 앞부분: " + head, e);
+        }
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+고치기 전: 나는 예외 | UnknownContentTypeException | 상태는 200 이고 바디도 JSON 인데 실패
+고친 뒤: 같은 응답 | qty = 10 | Content-Type 을 보지 않고 JSON 으로 읽음
+고친 뒤: 로그인 화면이 오면 | IllegalStateException: 재고 응답이 JSON 이 아닙니다. 앞부분: <html><body>로그인</body></html> | 세션 · 인증 문제인 것을 바로 알 수 있음
+고친 뒤: 바디가 비면 | IllegalStateException: 재고 응답이 비어 있습니다. | null 을 돌려주지 않음
+--- 동작 WebClient
+고치기 전: 원인 예외 | UnsupportedMediaTypeException | 상태는 200 이고 바디도 JSON 인데 실패
+고친 뒤: 같은 응답 | qty = 10 | Content-Type 을 보지 않고 JSON 으로 읽음
+고친 뒤: 로그인 화면이 오면 | IllegalStateException: 재고 응답이 JSON 이 아닙니다. 앞부분: <html><body>로그인</body></html> | 세션 · 인증 문제인 것을 바로 알 수 있음
+고친 뒤: 바디가 비면 | IllegalStateException: 재고 응답이 비어 있습니다. | null 을 돌려주지 않음
+--- 확인
+java.util.function.Function<String, Res> html = body -> new Res(200, body.getBytes(java.nio.charset.StandardCharsets.UTF_8), Map.of("Content-Type", "text/html;charset=UTF-8"), 0);
+c.server().on("GET /api/stocks/A-100", req -> html.apply("{\"partNo\":\"A-100\",\"qty\":10}"));
+c.server().on("GET /api/stocks/B-200", req -> html.apply("<html><body>로그인</body></html>"));
+c.server().on("GET /api/stocks/C-300", req -> html.apply(""));
+StockApiClient api = c.bean(StockApiClient.class);
+Throwable t = c.thrown(() -> api.getStockBroken("A-100"));
+while (t.getCause() != null) {
+    t = t.getCause();
+}
+c.row(1, t.getClass().getSimpleName());
+c.check(t.getMessage().contains("no suitable HttpMessageConverter") || t.getMessage().matches("Content type .* not supported.*"), "메시지: " + t.getMessage());
+c.row(2, "qty = " + api.getStock("A-100").getQty());
+c.row(3, c.errorMessage(() -> api.getStock("B-200")));
+c.row(4, c.errorMessage(() -> api.getStock("C-300")));

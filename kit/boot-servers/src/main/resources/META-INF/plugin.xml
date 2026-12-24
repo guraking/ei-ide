@@ -201,6 +201,8 @@
         <action id="KingGura.SpringBench" class="local.bootservers.spring.SpringBenchAction" icon="AllIcons.Nodes.Annotationtype"/>
         <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: 로그인 · 권한 작업대(Spring Security). Spring 어노테이션 작업대와 같은 창을 쓴다. 다른 메뉴에는 넣지 않는다. -->
         <action id="KingGura.SecurityBench" class="local.bootservers.spring.SpringBenchAction$Security" icon="AllIcons.Nodes.SecurityRole"/>
+        <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: 외부 API 호출 작업대. 에디터에서 고른 짧은 글로 찾은 채 연다. 다른 메뉴에는 넣지 않는다. -->
+        <action id="KingGura.ApiCallBench" class="local.bootservers.apicall.ApiCallAction" icon="AllIcons.General.Web"/>
         <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: 엑셀 작업대. 에디터에서 열면 「에디터에 넣기」 가 그 자리에 넣는다. 다른 메뉴에는 넣지 않는다. -->
         <action id="KingGura.ExcelBench" class="local.bootservers.excel.ExcelBenchAction" icon="AllIcons.FileTypes.Csv"/>
         <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: Java 문자열 · 숫자 작업대. 에디터에서 고른 코드가 코드 영역이 된다. 다른 메뉴에는 넣지 않는다. -->
@@ -228,6 +230,7 @@
             <reference ref="KingGura.CronBench"/>
             <reference ref="KingGura.SpringBench"/>
             <reference ref="KingGura.SecurityBench"/>
+            <reference ref="KingGura.ApiCallBench"/>
             <reference ref="KingGura.ExcelBench"/>
             <reference ref="KingGura.TextNumBench"/>
             <reference ref="KingGura.FileBench"/>
@@ -290,6 +293,7 @@
             <reference ref="KingGura.CronBench"/>
             <reference ref="KingGura.SpringBench"/>
             <reference ref="KingGura.SecurityBench"/>
+            <reference ref="KingGura.ApiCallBench"/>
             <reference ref="KingGura.ExcelBench"/>
             <reference ref="KingGura.TextNumBench"/>
             <reference ref="KingGura.FileBench"/>
