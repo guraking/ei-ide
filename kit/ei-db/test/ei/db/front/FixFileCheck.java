@@ -69,6 +69,11 @@ public final class FixFileCheck {
     eq(FixFile.unused("키는 IdMaker 로, OrderMapper 로 저장", list, List.of("import a.b.IdMaker;\nclass S {}")), List.of("IdMaker"));
     eq(FixFile.unused("키는 IdMaker 로", list, List.of("import a.b.IdMaker;\nIdMaker.nextKey();")), List.of());
     eq(FixFile.unused("이메일 추가", list, List.of("")), List.of());
+    eq(FixFile.listed(list), Set.of("IdMaker", "OrderMapper"));
+    // 유틸은 서비스가 부른다. 뒤에 컨트롤러가 있어도 서비스에 묻는다
+    FixFile web = new FixFile("C.java", "", List.of(new FixFile.Point(new FixSpot(FixSpot.Kind.CONTROLLER, "C.save", "", FixSpot.Side.NONE, Set.of(), "", 0), "", List.of(), List.of())));
+    eq(logic.callsUtils(List.of(dto, logic, web, vue)) && !web.callsUtils(List.of(dto, logic, web, vue)) && web.callsUtils(List.of(dto, web, vue)), true);
+    eq(FixFile.again(List.of("IdMaker"), List.of()).contains("소스에 없다"), false);
     // resultMap 을 쓰면 resultMap 에, 별칭이 자바 이름이면 그 모양으로
     eq(asked(file("M.xml", "<resultMap id=\"m\"><result property=\"no\"/></resultMap>" + mapped, FixSpot.Kind.SELECT, mapped)).contains("resultMap 에도 property=\"managerEmail\""), true);
     eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS orderNo")).contains("AS managerEmail 로 별칭"), true);

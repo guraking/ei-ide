@@ -229,6 +229,38 @@ public record FixFile(String path, String text, List<Point> points) {
     return out;
   }
 
+  /** [실제 메서드] 에 적은 클래스들. */
+  public static Set<String> listed(String known) {
+    Set<String> out = new HashSet<>();
+    Matcher m = LISTED.matcher(known);
+    while (m.find()) out.add(m.group(1));
+    return out;
+  }
+
+  /** 요청에 적은 유틸을 쓸 파일인가: 마지막 서비스 · 메서드 파일. 없으면 마지막 자바 파일. */
+  public boolean callsUtils(List<FixFile> sorted) {
+    FixFile last = null;
+    FixFile logic = null;
+    for (FixFile f : sorted) {
+      if (f.path().endsWith(".java")) last = f;
+      for (Point p : f.points()) if (f.path().endsWith(".java") && LOGIC.contains(p.spot().kind())) logic = f;
+    }
+    return this == (logic != null ? logic : last);
+  }
+
+  private static final List<Kind> LOGIC = List.of(Kind.METHOD, Kind.REMOTE, Kind.SERVICE);
+
+  /** 답에서 빠뜨리거나 지어낸 것을 짚어 한 번 더 묻는 글. 처음부터 세게 적는 것보다 작은 모델이 잘 따른다. */
+  public static String again(List<String> unused, List<String> invented) {
+    StringBuilder b = new StringBuilder();
+    if (!unused.isEmpty()) {
+      String names = String.join(", ", unused);
+      b.append("이 답은 요청에 적은 ").append(names).append(" 를 부르지 않았다. import 만 넣은 것은 쓴 것이 아니다. ").append(names).append(" 를 넘길 수 있는 메서드를 [사용 예] 처럼 고른다.\n");
+    }
+    if (!invented.isEmpty()) b.append("이 답이 부른 ").append(String.join(", ", invented)).append(" 는 소스에 없다. [실제 메서드] 에 있는 것으로 바꾼다.\n");
+    return b.append("[지금 글] 에서 고칠 묶음을 처음부터 모두 다시 쓴다.").toString();
+  }
+
   private static boolean word(String text, String name) { return Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
 
   /** AI 가 이 파일에서 할 일을 적었거나, 어느 파일에도 빠진 필드가 없는 요청(로직만 바꾸는 말)이면 이 파일에 할 일이 있다고 본다. */

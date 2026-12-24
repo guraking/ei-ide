@@ -34,6 +34,7 @@ import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiChatWindow;
+import ei.db.ai.AiChat;
 import ei.db.ai.ide.AiIde;
 import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
@@ -482,6 +483,21 @@ final class FixTab extends JPanel implements Disposable {
         // 엔진이 꺼졌거나 실패했다(까닭은 알림에 있다). 나머지도 물을 수 없다.
         if (answer == null) return false;
         AiEdits.Result e = f.apply(answer);
+        List<String> soFar = new ArrayList<>();
+        for (FixReview.Answer d : done) soFar.add(d.after());
+        List<String> unused = f.callsUtils(sorted) ? FixFile.unused(text, known, with(soFar, e.text())) : List.of();
+        List<String> invented = invented(f, e.text(), known, soFar);
+        if (!unused.isEmpty() || !invented.isEmpty()) {
+          String second = AiIde.answer(project, indicator, List.of(AiChat.Message.system(p.system()), AiChat.Message.user(p.user()), AiChat.Message.assistant(answer), AiChat.Message.user(FixFile.again(unused, invented))));
+          ProgressManager.checkCanceled();
+          AiEdits.Result better = second == null ? e : f.apply(second);
+          // 더 나아졌을 때만 바꾼다. 아니면 첫 답을 두고 상태 칸에 알린다.
+          if (better.applied() > 0 && better.failed().size() <= e.failed().size()
+              && (unused.isEmpty() ? 0 : FixFile.unused(text, known, with(soFar, better.text())).size()) + invented(f, better.text(), known, soFar).size() < unused.size() + invented.size()) {
+            answer = second;
+            e = better;
+          }
+        }
         EditState state = EditState.of(at.getName(), f.text(), e, EditState.errorLine(project, at, e.text()), tables.unknown(), f.stillMissing(e.text()));
         if (e.applied() > 0) before.add(new NewFile(f.path(), answer));
         done.add(new FixReview.Answer(at, f.path(), f.text(), e.text(), state));
@@ -502,6 +518,21 @@ final class FixTab extends JPanel implements Disposable {
       }
       return true;
     }, ok -> review(done, began), () -> review(done, began));
+  }
+
+  private static List<String> with(List<String> texts, String one) {
+    List<String> out = new ArrayList<>(texts);
+    out.add(one);
+    return out;
+  }
+
+  /** 고친 글이 부르는, 요청에 적은 클래스에 없는 메서드들. 다른 클래스의 것은 뒤 파일이 만들 수 있어 여기서 묻지 않는다. */
+  private List<String> invented(FixFile f, String after, String known, List<String> before) {
+    if (!f.path().endsWith(".java") || after.equals(f.text())) return List.of();
+    Set<String> listed = FixFile.listed(known);
+    List<String> out = new ArrayList<>();
+    for (RealMethods.Invented i : RealMethods.inFile(project, f.text(), after, with(before, after))) if (!Collections.disjoint(i.owners(), listed)) out.add(i.call());
+    return out;
   }
 
   private static String mapper(FixSpot s) { return "<mapper>" + s.source() + "</mapper>"; }
