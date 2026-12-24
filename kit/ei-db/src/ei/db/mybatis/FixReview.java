@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 「AI 로 고치기」 의 결과: 파일마다 지금 소스와 고친 뒤를 나란히 보고(고친 뒤는 여기서 더 고칠 수 있다), 체크한 파일만 소스에 넣는다.
@@ -174,7 +175,9 @@ final class FixReview extends DialogWrapper {
     }
     if (to.isEmpty()) return;
     write(project, to);
-    Notify.info(project, EiDbBundle.message("codeflow.fix.review.done", to.size()), EiDbBundle.message("codeflow.fix.review.undo"), () -> undo(project, from, to));
+    Notify.info(project, EiDbBundle.message("codeflow.fix.review.done", to.size()), EiDbBundle.message("codeflow.fix.review.undo"), () -> {
+      if (undo(project, from, to)) undone(from.keySet());
+    });
     applied.run();
     // 아직 넣지 않은 것이 있으면 이어서 보게 창을 둔다.
     if (left() == 0) super.doOKAction();
@@ -195,8 +198,8 @@ final class FixReview extends DialogWrapper {
     }));
   }
 
-  /** 넣은 파일들을 모두 고치기 전으로 돌린다. 넣은 뒤 더 고친 파일이 있으면(빈칸 · import 는 저장할 때 바뀌어 세지 않는다) 묻는다. */
-  private static void undo(Project project, Map<VirtualFile, String> from, Map<VirtualFile, String> to) {
+  /** 넣은 파일들을 모두 고치기 전으로 돌리고 저장한다. 사용자가 그만두면 false. 넣은 뒤 더 고친 파일이 있으면(빈칸 · import 는 저장할 때 바뀌어 세지 않는다) 묻는다. */
+  private static boolean undo(Project project, Map<VirtualFile, String> from, Map<VirtualFile, String> to) {
     Map<VirtualFile, String> back = new LinkedHashMap<>();
     List<String> more = new ArrayList<>();
     from.forEach((file, before) -> {
@@ -205,9 +208,25 @@ final class FixReview extends DialogWrapper {
       back.put(file, before);
       if (!bare(d.getText()).equals(bare(to.get(file)))) more.add(file.getName());
     });
-    if (back.isEmpty()) return;
-    if (!more.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("codeflow.fix.review.undo.more", String.join(", ", more)), EiDbBundle.message("codeflow.fix.review.undo"), Messages.getWarningIcon()) != Messages.YES) return;
-    if (!ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(back.keySet()).hasReadonlyFiles()) write(project, back);
+    if (back.isEmpty()) return true;
+    if (!more.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("codeflow.fix.review.undo.more", String.join(", ", more)), EiDbBundle.message("codeflow.fix.review.undo"), Messages.getWarningIcon()) != Messages.YES) return false;
+    if (ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(back.keySet()).hasReadonlyFiles()) return false;
+    write(project, back);
+    // 바로 저장해 두지 않으면 다음 저장 때 import 정리가 원래 글을 다시 바꾼다.
+    for (VirtualFile file : back.keySet()) {
+      Document d = document(file);
+      if (d != null) FileDocumentManager.getInstance().saveDocumentAsIs(d);
+    }
+    return true;
+  }
+
+  /** 창이 아직 열려 있으면 되돌린 파일을 다시 넣을 수 있게 한다. */
+  private void undone(Set<VirtualFile> files) {
+    for (Edited r : rows) {
+      if (!files.contains(r.file)) continue;
+      r.applied = false;
+      state(r, EiDbBundle.message("codeflow.fix.review.undone"), false);
+    }
   }
 
   private static String bare(String text) { return text.replaceAll("(?m)^import .*$|\\s|\\*", ""); }

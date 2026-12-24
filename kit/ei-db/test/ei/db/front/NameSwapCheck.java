@@ -39,6 +39,11 @@ public class NameSwapCheck {
     eq(NameSwap.guess(List.of("PurchaseOrderList.vue", "PurchaseOrderController.java")), "PurchaseOrder");
     eq(NameSwap.guess(List.of("index.vue", "list.js")), "");
     eq(NameSwap.guess(List.of()), "");
+    // 람다 · 나눗셈 · 감소 뒤의 이름은 주소 마디가 아니다
+    swap("list.map(order->order.getNo()); total/order.getCount(); order--; \"/order/\"", "list.map(deliveryPlan->deliveryPlan.getNo()); total/deliveryPlan.getCount(); deliveryPlan--; \"/delivery-plan/\"");
+    swap("page-order--active", "page-delivery-plan--active");
+    eq(new NameSwap("Group", "Team", "", "").apply("LISTAGG(A.NM) WITHIN GROUP (ORDER BY 1), GROUP_CONCAT(A.NM), GROUP_ID(), A.GROUP_ID(+) FROM TB_GROUP GROUP BY 1", true, List.of()),
+       "LISTAGG(A.NM) WITHIN GROUP (ORDER BY 1), GROUP_CONCAT(A.NM), GROUP_ID(), A.TEAM_ID(+) FROM TB_TEAM GROUP BY 1");
     // 줄임말 이름
     eq(NameSwap.guess(List.of("BOMList.vue", "BOMController.java", "BOMService.java", "bom.js")), "BOM");
     NameSwap bom = new NameSwap("BOM", "PartList", "", "");
@@ -75,6 +80,18 @@ public class NameSwapCheck {
     eq(AiEdits.apply("    int a;\n    int b;\n", block("int a;\n    int b;\n", "int a;\n    int b;\n    int c;\n")).text(), "    int a;\n    int b;\n    int c;\n");
     // 주석의 줄 긋기는 묶음 표시가 아니다
     eq(AiEdits.apply("x\n", block("x\n", "<!--\n=====================\n이메일\n=====================\n-->\nx\n")).applied(), 1);
+    // 뒤를 줄였거나 줄이 많이 사라진 전체 답은 넣지 않는다
+    StringBuilder many = new StringBuilder("package a;\nclass A {\n");
+    for (int i = 0; i < 40; i++) many.append("  void m").append(i).append("() {}\n");
+    String cut = many.substring(0, many.indexOf("  void m30("));
+    eq(AiEdits.apply(many + "}\n", "```java\n" + cut + "  // ... 나머지는 그대로\n}\n```").failed().size(), 1);
+    eq(AiEdits.apply(many + "}\n", "```java\n" + cut + "}\n```", 0.2).failed().size(), 1);
+    // 새로 만들 때는 본보기의 줄이 많이 바뀌어도 받는다. 「기존 주문 코드」 는 줄인 표시가 아니다
+    eq(AiEdits.apply(many + "}\n", "```java\n" + cut + "  /** 기존 주문 코드 */ int a;\n}\n```").applied(), 1);
+    for (String say : List.of("기존 코드", "나머지 메서드는 동일", "이하 생략", "기존 필드들 ...")) eq(AiEdits.apply(many + "}\n", "```java\n" + cut + "  // " + say + "\n}\n```").applied(), 0);
+    eq(AiEdits.apply(many + "}\n", "```java\n" + many + "  ...a;\n}\n```").applied(), 1);
+    // 사라진 줄이 없으면 「기존 필드」 는 구역 제목이다
+    eq(AiEdits.apply("package a;\nclass A {\n}\n", "```java\npackage a;\nclass A {\n// 기존 필드\n}\n```").applied(), 1);
     // 파일 전체 답과 조각만 준 답
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\npackage a;\nclass A { int b; }\n```"), new AiEdits.Result("package a;\nclass A { int b; }\n", 1, List.of()));
     eq(AiEdits.apply("package a;\nclass A {}\n", "```java\nclass A { int b; int c; }\n```").applied(), 0);

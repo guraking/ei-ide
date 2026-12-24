@@ -41,7 +41,17 @@ public final class FixFileCheck {
     String other = "<insert id=\"add\">#{managerEmail}</insert>";
     eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL</select>" + other), List.of("managerEmail"));
     eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL AS MANAGER_EMAIL</select>" + other), List.of());
-    eq(query.stillMissing("<select id=\"list\" resultMap=\"m\">SELECT A.MGR_EMAIL</select>" + other), List.of());
+    // 안에 다른 DTO 가 든 resultMap 이면 그 안에 있어야 한다. 별칭만 붙인 것은 빠진 것이고, 검색 조건의 #{} 는 있는 것이다. 다른 파일의 resultMap 은 알 수 없다
+    String mapped = "<select id=\"list\" resultMap=\"m\">SELECT A.MGR_EMAIL AS MANAGER_EMAIL</select>";
+    eq(query.stillMissing("<resultMap id=\"m\" type=\"O\"><result property=\"no\"/><collection property=\"items\"/></resultMap>" + mapped), List.of("managerEmail"));
+    eq(query.stillMissing("<resultMap id=\"m\" type=\"O\"><result property=\"no\"/></resultMap>" + mapped), List.of());
+    eq(query.stillMissing("<resultMap id=\"m\"><collection property=\"items\" select=\"items\"/></resultMap>" + mapped), List.of());
+    eq(query.stillMissing("<mapper namespace=\"a.M\"><resultMap id=\"m\" extends=\"b.M.m\"><collection property=\"items\"/></resultMap>" + mapped), List.of());
+    eq(query.stillMissing("<resultMap id=\"b\"><result property=\"managerEmail\"/></resultMap><resultMap id=\"m\" type=\"O\" extends=\"b\"/>" + mapped), List.of());
+    eq(query.stillMissing("<resultMap id=\"m\"><collection property=\"items\"/></resultMap>" + mapped.replace("MANAGER_EMAIL", "ME").replace("</select>", " WHERE A.E = #{managerEmail}</select>")), List.of());
+    eq(query.stillMissing(mapped + other), List.of());
+    FixFile far = file("Far.xml", head + gap + "  <resultMap id=\"m\">\n    <result property=\"no\"/>\n  </resultMap>\n" + gap + "  " + mapped + "\n" + gap + "</mapper>", FixSpot.Kind.SELECT, mapped);
+    eq(far.shown().contains("<result property=\"no\"/>") && far.shown().length() < FixFile.HEAD + 1_000, true);
     eq(query.stillMissing("<sql id=\"cols\">A.MANAGER_EMAIL</sql><select id=\"list\">SELECT <include refid=\"x.M.cols\"/></select>"), List.of());
     eq(query.stillMissing("<sql id=\"cols\">A.B</sql><select id=\"list\">SELECT <include refid=\"cols\"/></select>" + other), List.of("managerEmail"));
     eq(dto.stillMissing("o.setManagerEmail(r.getManagerEmail());"), List.of());

@@ -131,11 +131,19 @@ public final class NameSwap {
 
   private static final Pattern BY = Pattern.compile("(?is)(?:\\s|/\\*.*?\\*/|--[^\\n]*\\n)+(?:siblings\\s+)?by\\b");
 
-  /** ORDER BY · ORDER SIBLINGS BY · GROUP BY · orderBy · @Order. */
+  /** WITHIN GROUP ( · GROUP_CONCAT( · GROUP_ID(. */
+  private static final Pattern FUNCTION = Pattern.compile("(?i)_(?:CONCAT|ID)\\s*\\((?!\\s*\\+)");
+  private static final Pattern WITHIN = Pattern.compile("(?i)\\bWITHIN\\s+$");
+
+  /** ORDER BY · ORDER SIBLINGS BY · GROUP BY · orderBy · @Order · SQL 함수. */
   private static boolean clause(String text, Matcher m) {
     boolean word = m.group().equalsIgnoreCase("order") || m.group().equalsIgnoreCase("group");
+    if (word && m.group().equalsIgnoreCase("group") && (FUNCTION.matcher(text).region(m.end(), text.length()).lookingAt() || WITHIN.matcher(text).region(Math.max(0, m.start() - 20), m.start()).find())) return true;
     return word && (BY.matcher(text).region(m.end(), text.length()).lookingAt() || text.startsWith("By", m.end()) || m.start() > 0 && text.charAt(m.start() - 1) == '@');
   }
+
+  /** 이름 바로 뒤가 람다 · 감소 · 메서드 호출이면 주소 마디가 아니라 변수다. */
+  private static final Pattern VARIABLE = Pattern.compile("->|--(?![\\w-])|\\.\\w+\\(");
 
   private String replacement(String text, Matcher m, boolean inPackage) {
     if (rawForm && m.group("raw") != null) return camel(m.group("rs") == null ? to : plural(to), true);
@@ -149,6 +157,7 @@ public final class NameSwap {
     if (Character.isUpperCase(after)) return camel(w, false);
     if (joined && m.group("snake") != null || after == '_' || before == '_' && m.start() > 1 && Character.isLetterOrDigit(text.charAt(m.start() - 2))) return String.join("_", w);
     // 주소 · 파일 경로 · class="order-list" 의 마디.
+    if (!(joined && m.group("kebab") != null) && VARIABLE.matcher(text).region(m.end(), text.length()).lookingAt()) return camel(w, false);
     if (joined && m.group("kebab") != null || before == '/' || after == '/' || before == '-' || after == '-') return String.join("-", w);
     return camel(w, false);
   }

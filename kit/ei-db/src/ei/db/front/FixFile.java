@@ -68,11 +68,50 @@ public record FixFile(String path, String text, List<Point> points) {
 
   private static final Pattern STATEMENT = Pattern.compile("(?s)<(select|insert|update|delete)\\b[^>]*?\\bid\\s*=\\s*[\"']([^\"']+)[\"'].*?</\\1>");
 
-  /** 쿼리면 그 문장만(다른 쿼리에 있는 이름에 속지 않게). resultMap 을 쓰거나 다른 곳이면 파일 전체. */
+  private static final Pattern BIND = Pattern.compile("[#$]\\{[^}]*}");
+  /** resultMap 을 가리키는 자리: 문장 · 안에 든 association 의 resultMap 과 이어받는 extends. */
+  private static final Pattern MAP_REF = Pattern.compile("\\b(?:resultMap|extends)\\s*=\\s*[\"'](?:([^\"']*)\\.)?([^\"'.]+)[\"']");
+  private static final Pattern NAMESPACE = Pattern.compile("<mapper\\b[^>]*?\\bnamespace\\s*=\\s*[\"']([^\"']+)");
+  /** 이런 resultMap 은 적지 않은 칼럼을 MyBatis 가 저절로 채우지 않는다. */
+  private static final Pattern NO_AUTO = Pattern.compile("<(?:association|collection)\\b(?![^>]*\\bselect\\s*=)|autoMapping\\s*=\\s*[\"']false");
+
+  private static final Pattern AUTO = Pattern.compile("autoMapping\\s*=\\s*[\"']true");
+
+  /** 문장이 쓰는 resultMap 들(이어받거나 안에 든 것까지). 다른 파일에 있는 것이 있으면 null. */
+  private static List<String> resultMaps(String statement, String now) {
+    List<String> out = new ArrayList<>();
+    Matcher ns = NAMESPACE.matcher(now);
+    String own = ns.find() ? ns.group(1) : "";
+    Set<String> seen = new HashSet<>();
+    List<String> todo = new ArrayList<>(List.of(statement));
+    while (!todo.isEmpty()) {
+      Matcher m = MAP_REF.matcher(todo.remove(0));
+      while (m.find()) {
+        if (m.group(1) != null && !m.group(1).equals(own)) return null;
+        if (!seen.add(m.group(2))) continue;
+        Matcher map = Pattern.compile("(?s)<resultMap\\b[^>]*?\\bid\\s*=\\s*[\"']" + Pattern.quote(m.group(2)) + "[\"'][^>]*?(?:/>|>.*?</resultMap>)").matcher(now);
+        if (!map.find()) return null;
+        out.add(map.group());
+        todo.add(map.group());
+      }
+    }
+    return out;
+  }
+
+  /** 쿼리면 그 문장만(다른 쿼리에 있는 이름에 속지 않게). 안에 다른 DTO 가 든 resultMap 을 쓰면 SELECT 의 별칭이 아니라 resultMap 과 조건의 #{} 에서 본다. */
   private static String statement(FixSpot spot, String now) {
     if (!List.of(Kind.SELECT, Kind.INSERT, Kind.UPDATE).contains(spot.kind())) return now;
     Matcher m = STATEMENT.matcher(now);
-    while (m.find()) if (spot.name().endsWith(" " + m.group(2))) return m.group().contains("resultMap") ? now : withFragments(m.group(), now);
+    while (m.find()) if (spot.name().endsWith(" " + m.group(2))) {
+      List<String> maps = resultMaps(m.group(), now);
+      String all = withFragments(m.group(), now);
+      if (maps == null || maps.isEmpty()) return maps == null ? now : all;
+      StringBuilder b = new StringBuilder(String.join("\n", maps));
+      if (!NO_AUTO.matcher(b).find() || AUTO.matcher(b).find()) return b.append('\n').append(all).toString();
+      Matcher bind = BIND.matcher(all);
+      while (bind.find()) b.append('\n').append(bind.group());
+      return b.toString();
+    }
     return now;
   }
 
@@ -98,7 +137,11 @@ public record FixFile(String path, String text, List<Point> points) {
     if (text.length() <= WHOLE) return text;
     boolean[] on = new boolean[text.length()];
     boolean any = false;
-    for (Point p : points) any |= mark(p.spot().source(), on);
+    for (Point p : points) {
+      any |= mark(p.spot().source(), on);
+      List<String> maps = p.spot().kind() == Kind.SELECT ? resultMaps(p.spot().source(), text) : null;
+      if (maps != null) for (String map : maps) mark(map, on);
+    }
     if (!any) return text;
     int head = text.lastIndexOf('\n', HEAD);
     Arrays.fill(on, 0, Math.max(head, 0), true);
@@ -111,7 +154,10 @@ public record FixFile(String path, String text, List<Point> points) {
   }
 
   /** AI 의 답을 넣는다. 줄여 보냈으면 파일 전체 답은 받지 않는다(보내지 않은 코드가 사라진다). */
-  public AiEdits.Result apply(String answer) { return AiEdits.apply(text, answer, shown().equals(text)); }
+  public AiEdits.Result apply(String answer) { return AiEdits.apply(text, answer, shown().equals(text) ? MAY_LOSE : -1); }
+
+  /** 몇 줄 고치는 답에서 원래 줄이 이보다 많이 사라지면 뒤를 빠뜨린 것이다. */
+  private static final double MAY_LOSE = 0.2;
 
   /** source 가 있는 자리를 줄 단위로 표시한다. 쿼리의 source 는 떨어져 있는 문장과 sql 조각을 이은 것이라, 이어진 줄들씩 나눠 찾는다. */
   private boolean mark(String source, boolean[] on) {

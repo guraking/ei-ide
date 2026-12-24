@@ -299,7 +299,8 @@ final class NewTab extends JPanel implements Disposable {
 
   private void fill(Sample s) {
     List<String> n = names();
-    if (n.get(0).isEmpty() || !NAME.matcher(n.get(0)).matches()) return;
+    // 본보기를 읽는 사이에 이름을 고쳤을 수 있다.
+    if (!NAME.matcher(n.get(0)).matches() || !NAME.matcher(n.get(1)).matches() || n.get(0).equalsIgnoreCase(n.get(1))) return;
     // 소문자로 적은 이름(deliveryPlan)도 받는다.
     NameSwap now = new NameSwap(StringUtil.capitalize(n.get(0)), StringUtil.capitalize(n.get(1)), n.get(2), n.get(3));
     List<Row> rows = new ArrayList<>();
@@ -513,8 +514,9 @@ final class NewTab extends JPanel implements Disposable {
     List<String> out = new ArrayList<>();
     for (Row skipped : model.rows) {
       String name = simpleName(skipped.target);
-      if (skipped.on || skipped.exists || name.equals(simpleName(skipped.source.path())) || !Character.isUpperCase(name.charAt(0))) continue;
-      Pattern word = Pattern.compile("\\b" + Pattern.quote(name) + "\\b");
+      if (skipped.on || skipped.exists || name.equals(simpleName(skipped.source.path()))) continue;
+      // 소문자 이름(delivery-plan.js)은 변수와 헷갈리므로 import 경로의 끝일 때만 센다.
+      Pattern word = Pattern.compile(Character.isUpperCase(name.charAt(0)) ? "\\b" + Pattern.quote(name) + "\\b" : "\\b(?:from|import|require)\\s*\\(?\\s*['\"`][^'\"`]*/" + Pattern.quote(name) + "(?:\\.\\w+)?['\"`]");
       for (Row r : rows) if (word.matcher(r.text.getImmutableCharSequence()).find()) out.add(simpleName(r.target) + " → " + name);
     }
     return out;
