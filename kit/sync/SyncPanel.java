@@ -2823,7 +2823,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
   /**
    * 위쪽 상태 글: 종류 색 숫자(↓ 들어올 · ↑ 나갈 · ⚠ 충돌, 0 은 뺀다) 뒤에 회색 tail. 풍선 도움말은 글로 쓴 요약.
    * tail 이 null 이면 마지막 원격 확인이 얼마 전인지(「원격 확인 3분 전」), STALE_MINUTES 가 지났으면 주황 「새로고침 필요」.
-   * 원격 확인에 실패한 저장소가 있으면 끝에 빨간 「저장소 N개 원격 확인 실패」, 풍선 도움말에 오류 원문.
+   * 원격 확인에 실패한 저장소가 있으면 끝에 빨간 「저장소 N개 원격 확인 실패」, 풍선 도움말에 오류 원문. 이때 「원격과 같습니다」 는 보이지 않는다.
    */
   private void showSummary(List<Change> list, String tail) {
     if (!"".equals(tail)) gauge.setVisible(false);
@@ -2831,9 +2831,10 @@ final class SyncPanel extends SimpleToolWindowPanel {
     for (Change c : list) count.merge(c.kind(), 1, Integer::sum);
     int assumed = count.getOrDefault(Kind.ASSUMED, 0);
     int secured = count.getOrDefault(Kind.SECURED, 0);
+    String text = summary(list, !repoErrors.isEmpty());
     status.clear();
     if (list.size() == assumed + secured) {
-      status.append(summary(list), SimpleTextAttributes.GRAYED_ATTRIBUTES);
+      if (!text.isEmpty()) status.append(text, SimpleTextAttributes.GRAYED_ATTRIBUTES);
     }
     else {
       String lead = "";
@@ -2848,25 +2849,29 @@ final class SyncPanel extends SimpleToolWindowPanel {
       if (assumed > 0) status.append(SUMMARY_SEP + Kind.ASSUMED.label() + " " + assumed, SimpleTextAttributes.GRAYED_ATTRIBUTES);
     }
     if (tail != null) {
-      if (!tail.isEmpty()) status.append(SUMMARY_SEP + tail, SimpleTextAttributes.GRAYED_ATTRIBUTES);
+      if (!tail.isEmpty()) status.append(statusSep() + tail, SimpleTextAttributes.GRAYED_ATTRIBUTES);
     }
     else if (lastCheck > 0) {
       long minutes = TimeUnit.MILLISECONDS.toMinutes(System.currentTimeMillis() - lastCheck);
-      status.append(SUMMARY_SEP + (minutes == 0 ? SyncBundle.message("sync.checked.now") : SyncBundle.message("sync.checked.ago", minutes)),
+      status.append(statusSep() + (minutes == 0 ? SyncBundle.message("sync.checked.now") : SyncBundle.message("sync.checked.ago", minutes)),
                     SimpleTextAttributes.GRAYED_ATTRIBUTES);
       if (minutes >= STALE_MINUTES || unlisted) {
         status.append(SUMMARY_SEP + SyncBundle.message("sync.checked.stale"),
                       new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, ReverseMergeAction.MINE_COLOR));
       }
     }
-    String tip = summary(list);
+    String tip = text;
     if (!repoErrors.isEmpty()) {
-      status.append(SUMMARY_SEP + SyncBundle.message("sync.remote.failed", repoErrors.size()), SimpleTextAttributes.ERROR_ATTRIBUTES);
-      tip += "\n\n" + String.join("\n", repoErrors.values());
+      status.append(statusSep() + SyncBundle.message("sync.remote.failed", repoErrors.size()), SimpleTextAttributes.ERROR_ATTRIBUTES);
+      tip += (tip.isEmpty() ? "" : "\n\n") + String.join("\n", repoErrors.values());
     }
     status.setToolTipText(tip);
     summaryTail = tail;
     summaryShown = true;
+  }
+
+  private String statusSep() {
+    return status.getFragmentCount() == 0 ? "" : SUMMARY_SEP;
   }
 
   /** 위쪽 저장소 글: Git 저장소 하나면 브랜치 아이콘 · 굵은 브랜치 · 회색 「↔ upstream」, 그 밖에는 글 한 조각. */
@@ -3144,7 +3149,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
         notifyRepoErrors(notify, vcsOf);
         if (seq != compareSeq) {
           showSummary(changes, null);
-          tree.repaint();
+          rebuildTree();
           return;
         }
         showSummary(finalResult, null);
@@ -3272,10 +3277,9 @@ final class SyncPanel extends SimpleToolWindowPanel {
             withFailed.add(row);
             repos = List.copyOf(withFailed);
             showTitle(repos);
-            rebuildTree();
           }
+          rebuildTree();
           showStatus(name + ": " + finalError);
-          tree.repaint();
           notifyRepoError(root, vcs, finalError);
           return;
         }
@@ -4431,13 +4435,14 @@ final class SyncPanel extends SimpleToolWindowPanel {
     return unquote(line.endsWith("\r") ? line.substring(0, line.length() - 1) : line);
   }
 
-  static String summary(List<Change> changes) {
+  /** 종류별 개수 글. 보일 변경이 없으면 「원격과 같습니다」, 원격 확인에 실패한 저장소가 있으면(failed) 같은지 알 수 없어 그 말을 뺀다(남는 것이 없으면 빈 글). */
+  static String summary(List<Change> changes, boolean failed) {
     Map<Kind, Integer> count = new EnumMap<>(Kind.class);
     for (Change c : changes) count.merge(c.kind(), 1, Integer::sum);
     int assumed = count.getOrDefault(Kind.ASSUMED, 0);
     int secured = count.getOrDefault(Kind.SECURED, 0);
     String tail = (secured > 0 ? " · 문서 보안 " + secured : "") + (assumed > 0 ? " · Assume Unchanged " + assumed : "");
-    if (changes.size() == assumed + secured) return "원격과 같습니다" + tail;
+    if (changes.size() == assumed + secured) return failed ? tail.replaceFirst("^ · ", "") : "원격과 같습니다" + tail;
     return "들어올 " + count.getOrDefault(Kind.INCOMING, 0) + " · 나갈 " + count.getOrDefault(Kind.OUTGOING, 0)
            + " · 둘 다 수정 " + count.getOrDefault(Kind.BOTH, 0) + " · 풀지 않은 충돌 " + count.getOrDefault(Kind.UNRESOLVED, 0) + tail;
   }

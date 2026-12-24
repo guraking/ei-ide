@@ -214,8 +214,11 @@ public class SyncCheck {
 
     SyncPanel.Repo r = new SyncPanel.Repo(new File("."), SyncPanel.Vcs.GIT, "main", "origin/main");
     SyncPanel.Repo svn = new SyncPanel.Repo(new File("."), SyncPanel.Vcs.SVN, null, "12");
-    eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.ASSUMED, "Assume Unchanged", "a", r))), "원격과 같습니다 · Assume Unchanged 1");
-    eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.OUTGOING, "M", "b", r))), "들어올 0 · 나갈 1 · 둘 다 수정 0 · 풀지 않은 충돌 0");
+    eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.ASSUMED, "Assume Unchanged", "a", r)), false), "원격과 같습니다 · Assume Unchanged 1");
+    eq(SyncPanel.summary(List.of(), false), "원격과 같습니다");
+    eq(SyncPanel.summary(List.of(), true), "");
+    eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.ASSUMED, "Assume Unchanged", "a", r)), true), "Assume Unchanged 1");
+    eq(SyncPanel.summary(List.of(new SyncPanel.Change(SyncPanel.Kind.OUTGOING, "M", "b", r)), false), "들어올 0 · 나갈 1 · 둘 다 수정 0 · 풀지 않은 충돌 0");
 
     // 되돌리기 판정: Git 의 A · R · C 는 스테이징만 풀기, 새 파일은 아무것도, SVN 추가는 svn revert 가 파일을 남기므로 되돌리기.
     for (String s : List.of("A", "AM", "AD", "R", "RM", "C")) eq(SyncPanel.undoOf(out(s, r)), SyncPanel.Undo.UNSTAGE);
@@ -475,8 +478,8 @@ public class SyncCheck {
     eq(SyncPanel.isDocument("pptx"), false);
     eq(SyncPanel.isDocument("a.java"), false);
     eq(SyncPanel.undoOf(marked.get(1)), SyncPanel.Undo.NONE);
-    eq(SyncPanel.summary(List.of(marked.get(1))), "원격과 같습니다 · 문서 보안 1");
-    eq(SyncPanel.summary(List.of(marked.get(0), marked.get(1))), "들어올 0 · 나갈 1 · 둘 다 수정 0 · 풀지 않은 충돌 0 · 문서 보안 1");
+    eq(SyncPanel.summary(List.of(marked.get(1)), false), "원격과 같습니다 · 문서 보안 1");
+    eq(SyncPanel.summary(List.of(marked.get(0), marked.get(1)), false), "들어올 0 · 나갈 1 · 둘 다 수정 0 · 풀지 않은 충돌 0 · 문서 보안 1");
 
     eq(ExcludeIdeFiles.isIdeFile(".idea"), true);
     eq(ExcludeIdeFiles.isIdeFile("mod/.idea/"), true);
