@@ -1,0 +1,2111 @@
+## 배치 로그
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001 trigger=SCHEDULE
+2026-12-24 01:00:12 INFO  [PART_SYNC] 진행 500/1200
+2026-12-24 01:00:20 ERROR [PART_SYNC] 저장 실패 partNo=FLT-20 reason=품번 중복
+2026-12-24 01:00:31 INFO  [PART_SYNC] 진행 1000/1200
+2026-12-24 01:00:33 ERROR [PART_SYNC] 저장 실패 partNo=BRK-07 reason=단가 없음
+2026-12-24 01:00:35 WARN  [PART_SYNC] 건너뜀 partNo=OIL-99 reason=사용 중지 품번
+2026-12-24 01:00:41 INFO  [PART_SYNC] 배치 종료 runId=1001 읽음=1200 저장=1197 실패=2 건너뜀=1
+2026-12-24 01:30:00 INFO  [STOCK_CLOSE] 배치 시작 runId=1002 trigger=SCHEDULE
+2026-12-24 01:30:25 ERROR [STOCK_CLOSE] 저장 실패 partNo=FLT-20 reason=재고 마이너스
+2026-12-24 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 runId=1002 읽음=800 저장=797 실패=1 건너뜀=0
+2026-12-24 02:00:00 INFO  [ORDER_IF] 배치 시작 runId=1003 trigger=SCHEDULE
+2026-12-24 02:00:02 INFO  [ORDER_IF] 배치 종료 runId=1003 읽음=0 저장=0 실패=0 건너뜀=0
+2026-12-24 02:30:00 INFO  [PRICE_CALC] 배치 시작 runId=1004 trigger=SCHEDULE
+2026-12-24 02:30:09 INFO  [PRICE_CALC] 진행 300/2000
+2026-12-24 02:30:15 ERROR [PRICE_CALC] 저장 실패 partNo=TIR-11 reason=단가 없음
+2026-12-24 02:30:40 INFO  [PART_SYNC] 배치 시작 runId=1005 trigger=MANUAL
+2026-12-24 02:31:20 INFO  [PART_SYNC] 배치 종료 runId=1005 읽음=1200 저장=1200 실패=0 건너뜀=0
+### 배치 시작 · 종료 줄만 보기
+> 하루치 배치 로그에서 언제 무엇이 돌았는지 먼저 훑어볼 때 씁니다. 단어는 회사 로그에 맞게 바꿉니다.
+--- 코드
+static final String START = "배치 시작";
+static final String END = "배치 종료";
+
+// 사용
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(START) || line.contains(END)) {
+            System.out.println(line);
+        }
+    }
+}
+--- 결과
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001 trigger=SCHEDULE
+2026-12-24 01:00:41 INFO  [PART_SYNC] 배치 종료 runId=1001 읽음=1200 저장=1197 실패=2 건너뜀=1
+2026-12-24 01:30:00 INFO  [STOCK_CLOSE] 배치 시작 runId=1002 trigger=SCHEDULE
+2026-12-24 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 runId=1002 읽음=800 저장=797 실패=1 건너뜀=0
+2026-12-24 02:00:00 INFO  [ORDER_IF] 배치 시작 runId=1003 trigger=SCHEDULE
+2026-12-24 02:00:02 INFO  [ORDER_IF] 배치 종료 runId=1003 읽음=0 저장=0 실패=0 건너뜀=0
+2026-12-24 02:30:00 INFO  [PRICE_CALC] 배치 시작 runId=1004 trigger=SCHEDULE
+2026-12-24 02:30:40 INFO  [PART_SYNC] 배치 시작 runId=1005 trigger=MANUAL
+2026-12-24 02:31:20 INFO  [PART_SYNC] 배치 종료 runId=1005 읽음=1200 저장=1200 실패=0 건너뜀=0
+### 종료 줄에서 읽음 · 저장 · 실패 · 건너뜀 건수 읽기
+> 「읽음=1200」 처럼 key 뒤에 붙은 숫자만 int 로 가져옵니다. 항목이 없는 줄은 0 으로 봅니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 종료")) {
+            int read = countAfter(line, "읽음=");
+            int saved = countAfter(line, "저장=");
+            int failed = countAfter(line, "실패=");
+            int skipped = countAfter(line, "건너뜀=");
+            System.out.println("읽음 " + read + " / 저장 " + saved + " / 실패 " + failed + " / 건너뜀 " + skipped);
+        }
+    }
+}
+--- 결과
+읽음 1200 / 저장 1197 / 실패 2 / 건너뜀 1
+읽음 800 / 저장 797 / 실패 1 / 건너뜀 0
+읽음 0 / 저장 0 / 실패 0 / 건너뜀 0
+읽음 1200 / 저장 1200 / 실패 0 / 건너뜀 0
+### 「저장 1,197건」 모양의 건수 읽기 (쉼표 · 건)
+> 문장으로 적힌 건수에서 단어와 「건」 사이의 숫자를 읽습니다. 쉼표와 공백은 빼고, 단어가 없으면 null 을 리턴합니다.
+--- 코드
+static final String UNIT = "건";
+
+/** word 와 「건」 사이의 숫자. 단어가 없거나 숫자가 아니면 null. */
+static Integer countOf(String line, String word) {
+    int at = line.indexOf(word);
+    int end = at < 0 ? -1 : line.indexOf(UNIT, at);
+    if (end < 0) {
+        return null;
+    }
+    String number = line.substring(at + word.length(), end).replace(",", "").trim();
+    try {
+        return Integer.valueOf(number);
+    } catch (NumberFormatException e) {
+        return null;
+    }
+}
+
+// 사용
+Path path = Paths.get("result.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println("저장 " + countOf(line, "저장") + ", 실패 " + countOf(line, "실패"));
+    }
+}
+--- 파일 result.log
+2026-12-24 01:00:41 INFO  품번 동기화 완료: 읽음 1,200건, 저장 1,197건, 실패 3건
+2026-12-24 01:31:10 INFO  재고 마감 완료: 읽음 800 건, 저장 800 건
+--- 결과
+저장 1197, 실패 3
+저장 800, 실패 null
+### 배치 하나의 로그만 뽑아 파일로 저장 ([배치이름])
+> 여러 배치가 한 파일에 섞여 쌓일 때 한 배치만 떼어 냅니다. 대괄호까지 넣어 찾아야 STOCK_CLOSE_ALL 같은 비슷한 이름이 섞이지 않습니다.
+--- 코드
+/** jobName 의 줄만 target 에 쓰고 줄 수를 리턴한다. */
+static int copyJob(Path source, Path target, String jobName) throws IOException {
+    String mark = "[" + jobName + "]";
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8);
+         BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(mark)) {
+                writer.write(line);
+                writer.newLine();
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+int count = copyJob(Paths.get("batch.log"), Paths.get("STOCK_CLOSE.log"), "STOCK_CLOSE");
+System.out.println(count + "줄 저장");
+--- 결과
+3줄 저장
+── 만든 파일: STOCK_CLOSE.log
+2026-12-24 01:30:00 INFO  [STOCK_CLOSE] 배치 시작 runId=1002 trigger=SCHEDULE
+2026-12-24 01:30:25 ERROR [STOCK_CLOSE] 저장 실패 partNo=FLT-20 reason=재고 마이너스
+2026-12-24 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 runId=1002 읽음=800 저장=797 실패=1 건너뜀=0
+### 배치별 결과 한 줄 요약 (소요 시간 · 건수)
+> 시작 줄을 기억했다가 같은 runId 의 종료 줄을 만나면 한 줄로 냅니다. 같은 배치가 두 번 돌아도 섞이지 않게 배치 이름이 아니라 runId 로 짝을 맞춥니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, LocalDateTime> startTimes = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String runId = valueAfter(line, "runId=");
+        LocalDateTime time = timeOf(line);
+        if (runId == null || time == null) {
+            continue;
+        }
+        if (line.contains("배치 시작")) {
+            startTimes.put(runId, time);
+        } else if (line.contains("배치 종료") && startTimes.containsKey(runId)) {
+            long seconds = Duration.between(startTimes.get(runId), time).getSeconds();
+            System.out.println(runId + " " + jobOf(line) + " " + seconds + "초 저장 " + valueAfter(line, "저장=")
+                    + " 실패 " + valueAfter(line, "실패="));
+        }
+    }
+}
+--- 결과
+1001 PART_SYNC 41초 저장 1197 실패 2
+1002 STOCK_CLOSE 70초 저장 797 실패 1
+1003 ORDER_IF 2초 저장 0 실패 0
+1005 PART_SYNC 40초 저장 1200 실패 0
+### 실패한 품번 목록 (중복 없이, 나온 순서로)
+> 「저장 실패」 줄의 partNo 만 모읍니다. LinkedHashSet 이라 같은 품번은 한 번만 남고 로그에 나온 순서가 지켜집니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 실패 줄의 품번. 하나도 없으면 빈 Set. */
+static Set<String> failedParts(Path path) throws IOException {
+    Set<String> result = new LinkedHashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String partNo = line.contains("저장 실패") ? valueAfter(line, "partNo=") : null;
+            if (partNo != null) {
+                result.add(partNo);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<String> parts = failedParts(Paths.get("batch.log"));
+System.out.println(parts.size() + "개 " + String.join(", ", parts));
+--- 결과
+3개 FLT-20, BRK-07, TIR-11
+### 실패 이유별 건수 (reason 이 줄 끝까지일 때)
+> 이유에 공백이 들어가므로 공백에서 끊지 않고 줄 끝까지 읽습니다. 많은 이유부터 보여 줍니다.
+--- 코드
+/** key 뒤부터 줄 끝까지. 없으면 null. */
+static String restAfter(String line, String key) {
+    int at = line.indexOf(key);
+    return at < 0 ? null : line.substring(at + key.length()).trim();
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String reason = line.contains("저장 실패") ? restAfter(line, "reason=") : null;
+        if (reason != null) {
+            counts.merge(reason, 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> rows = new ArrayList<>(counts.entrySet());
+rows.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+for (Map.Entry<String, Integer> row : rows) {
+    System.out.println(row.getValue() + "건 " + row.getKey());
+}
+--- 결과
+2건 단가 없음
+1건 재고 마이너스
+1건 품번 중복
+### 여러 배치에서 계속 실패한 품번
+> 한 품번이 배치 두 개 이상에서 실패했으면 데이터 자체가 잘못됐을 때가 많습니다. 품번마다 실패한 배치 이름을 모아 두 개 이상인 것만 봅니다.
+--- 코드
+static final int MIN_JOBS = 2;
+
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, Set<String>> jobsByPart = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = line.contains("저장 실패") ? valueAfter(line, "partNo=") : null;
+        if (partNo != null) {
+            jobsByPart.computeIfAbsent(partNo, key -> new LinkedHashSet<>()).add(jobOf(line));
+        }
+    }
+}
+for (Map.Entry<String, Set<String>> entry : jobsByPart.entrySet()) {
+    if (entry.getValue().size() >= MIN_JOBS) {
+        System.out.println(entry.getKey() + " " + entry.getValue());
+    }
+}
+--- 결과
+FLT-20 [PART_SYNC, STOCK_CLOSE]
+### 건너뛴 품번과 이유만 보기 (WARN 건너뜀)
+> 실패는 아니지만 처리되지 않은 품번입니다. 종료 줄에도 「건너뜀=」 이 있으므로 partNo 가 있는 줄만 봅니다.
+--- 코드
+static final String PART = "partNo=";
+static final String REASON = "reason=";
+
+// 사용
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int part = line.indexOf(PART);
+        int reason = line.indexOf(REASON);
+        if (line.contains("건너뜀") && part >= 0 && reason > part) {
+            String partNo = line.substring(part + PART.length(), reason).trim();
+            System.out.println(partNo + " → " + line.substring(reason + REASON.length()));
+        }
+    }
+}
+--- 결과
+OIL-99 → 사용 중지 품번
+### 시작만 있고 종료 줄이 없는 배치 찾기
+> 시작 줄을 모아 두고 종료 줄이 나오면 지웁니다. 끝까지 남은 것이 아직 돌고 있거나 중간에 죽은 배치입니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** runId → 시작 줄. 종료 줄이 나온 것은 빠져 있다. */
+static Map<String, String> notFinished(Path path) throws IOException {
+    Map<String, String> running = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String runId = valueAfter(line, "runId=");
+            if (runId == null) {
+                continue;
+            }
+            if (line.contains("배치 시작")) {
+                running.put(runId, line);
+            } else if (line.contains("배치 종료")) {
+                running.remove(runId);
+            }
+        }
+    }
+    return running;
+}
+
+// 사용
+Map<String, String> running = notFinished(Paths.get("batch.log"));
+System.out.println("종료 줄 없음 " + running.size() + "개");
+for (String line : running.values()) {
+    System.out.println(line);
+}
+--- 결과
+종료 줄 없음 1개
+2026-12-24 02:30:00 INFO  [PRICE_CALC] 배치 시작 runId=1004 trigger=SCHEDULE
+### 중간에 멈춘 배치의 마지막 로그 줄 보기
+> 종료 줄이 없는 배치가 어디까지 갔는지 봅니다. 배치마다 마지막 줄을 덮어쓰며 기억하고, 그 줄이 종료 줄이 아니면 멈춘 배치입니다.
+--- 코드
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, String> lastLines = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String job = jobOf(line);
+        if (job != null) {
+            lastLines.put(job, line);
+        }
+    }
+}
+for (Map.Entry<String, String> entry : lastLines.entrySet()) {
+    if (!entry.getValue().contains("배치 종료")) {
+        System.out.println(entry.getKey() + " 마지막 줄: " + entry.getValue());
+    }
+}
+--- 결과
+PRICE_CALC 마지막 줄: 2026-12-24 02:30:15 ERROR [PRICE_CALC] 저장 실패 partNo=TIR-11 reason=단가 없음
+### 하루에 두 번 돈 배치 찾기 (수동 재실행 포함)
+> 배치 이름별로 시작 줄을 모아 두 번 이상이면 그 줄을 모두 냅니다. trigger 값을 보면 수동 실행인지 스케줄이 겹친 것인지 바로 압니다.
+--- 코드
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, List<String>> starts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            starts.computeIfAbsent(jobOf(line), key -> new ArrayList<>()).add(line);
+        }
+    }
+}
+for (Map.Entry<String, List<String>> entry : starts.entrySet()) {
+    if (entry.getValue().size() > 1) {
+        System.out.println(entry.getKey() + " " + entry.getValue().size() + "번");
+        for (String start : entry.getValue()) {
+            System.out.println("  " + start);
+        }
+    }
+}
+--- 결과
+PART_SYNC 2번
+  2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001 trigger=SCHEDULE
+  2026-12-24 02:30:40 INFO  [PART_SYNC] 배치 시작 runId=1005 trigger=MANUAL
+### 읽음 ≠ 저장 + 실패 + 건너뜀 인 배치 찾기
+> 건수가 안 맞으면 로그에도 안 남고 사라진 건이 있다는 뜻입니다. 몇 건이 비는지까지 보여 줍니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.contains("배치 종료")) {
+            continue;
+        }
+        int read = countAfter(line, "읽음=");
+        int done = countAfter(line, "저장=") + countAfter(line, "실패=") + countAfter(line, "건너뜀=");
+        if (read != done) {
+            System.out.println(jobOf(line) + " 읽음 " + read + " / 처리 " + done + " / 차이 " + (read - done) + "건");
+        }
+    }
+}
+--- 결과
+STOCK_CLOSE 읽음 800 / 처리 798 / 차이 2건
+### 종료 줄의 실패 건수와 실제 실패 줄 수 맞춰 보기
+> 실패 5건이라고 끝났는데 품번 로그는 3줄뿐이면 로그가 빠진 것입니다. 시작 줄에서 0 으로 되돌리고 종료 줄에서 비교합니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, Integer> errorLines = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String job = jobOf(line);
+        if (line.contains("배치 시작")) {
+            errorLines.put(job, 0);
+        } else if (line.contains("저장 실패")) {
+            errorLines.merge(job, 1, Integer::sum);
+        } else if (line.contains("배치 종료")) {
+            int reported = countAfter(line, "실패=");
+            int logged = errorLines.getOrDefault(job, 0);
+            System.out.println(job + " 종료 줄 " + reported + "건 / 실패 줄 " + logged + "줄 " + (reported == logged ? "일치" : "불일치"));
+        }
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001
+2026-12-24 01:00:20 ERROR [PART_SYNC] 저장 실패 partNo=FLT-20 reason=품번 중복
+2026-12-24 01:00:33 ERROR [PART_SYNC] 저장 실패 partNo=BRK-07 reason=단가 없음
+2026-12-24 01:00:41 INFO  [PART_SYNC] 배치 종료 runId=1001 읽음=1200 저장=1198 실패=2
+2026-12-24 01:30:00 INFO  [STOCK_CLOSE] 배치 시작 runId=1002
+2026-12-24 01:30:25 ERROR [STOCK_CLOSE] 저장 실패 partNo=FLT-20 reason=재고 마이너스
+2026-12-24 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 runId=1002 읽음=800 저장=797 실패=3
+--- 결과
+PART_SYNC 종료 줄 2건 / 실패 줄 2줄 일치
+STOCK_CLOSE 종료 줄 3건 / 실패 줄 1줄 불일치
+### 정상 종료했지만 0건 처리한 배치 찾기
+> 에러 없이 끝나 놓치기 쉬운 경우입니다. 「읽음=」 이 아예 없는 종료 줄을 0건으로 잘못 보지 않게 먼저 확인합니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 종료") && line.contains("읽음=") && countAfter(line, "읽음=") == 0) {
+            System.out.println("0건 처리: " + jobOf(line) + " → " + line);
+        }
+    }
+}
+--- 결과
+0건 처리: ORDER_IF → 2026-12-24 02:00:02 INFO  [ORDER_IF] 배치 종료 runId=1003 읽음=0 저장=0 실패=0 건너뜀=0
+### 실패율이 기준을 넘은 배치 찾기
+> 실패 건수만 보면 큰 배치가 늘 걸리므로 읽음 대비 비율로 봅니다. 읽음이 0 이면 나누지 않고 건너뜁니다.
+--- 코드
+static final double LIMIT_PERCENT = 1.0;
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int read = countAfter(line, "읽음=");
+        if (!line.contains("배치 종료") || read == 0) {
+            continue;
+        }
+        double percent = countAfter(line, "실패=") * 100.0 / read;
+        if (percent > LIMIT_PERCENT) {
+            System.out.println(jobOf(line) + " 실패율 " + String.format(Locale.ENGLISH, "%.2f", percent) + "%");
+        }
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:41 INFO  [PART_SYNC] 배치 종료 runId=1001 읽음=1200 저장=1197 실패=3
+2026-12-24 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 runId=1002 읽음=800 저장=752 실패=48
+2026-12-24 02:00:02 INFO  [ORDER_IF] 배치 종료 runId=1003 읽음=0 저장=0 실패=0
+--- 결과
+STOCK_CLOSE 실패율 6.00%
+### 예정 시각에 안 돈 배치 찾기 (스케줄 목록과 비교)
+> 스케줄 txt 의 배치마다 예정 시각부터 정해진 시간 안에 시작 줄이 있는지 봅니다. 아직 예정 시각이 안 된 배치는 빼고 봅니다.
+--- 코드
+static final int ALLOW_MINUTES = 10;
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+LocalDateTime now = LocalDateTime.of(2026, 12, 24, 2, 40); // 실제로는 LocalDateTime.now()
+Map<String, List<LocalDateTime>> starts = new HashMap<>();
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time != null && line.contains("배치 시작")) {
+            starts.computeIfAbsent(jobOf(line), key -> new ArrayList<>()).add(time);
+        }
+    }
+}
+for (String row : Files.readAllLines(Paths.get("schedule.txt"), StandardCharsets.UTF_8)) {
+    String[] words = row.trim().split(" +");
+    if (words.length < 2) {
+        continue;
+    }
+    LocalDateTime planned = now.toLocalDate().atTime(LocalTime.parse(words[0]));
+    LocalDateTime limit = planned.plusMinutes(ALLOW_MINUTES);
+    boolean started = false;
+    for (LocalDateTime start : starts.getOrDefault(words[1], Collections.emptyList())) {
+        started |= !start.isBefore(planned) && !start.isAfter(limit);
+    }
+    if (!started && now.isAfter(limit)) {
+        System.out.println(words[0] + " " + words[1] + " 시작 줄 없음");
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001
+2026-12-24 01:55:00 INFO  [ORDER_IF] 배치 시작 runId=1002
+2026-12-24 02:00:03 INFO  [PRICE_CALC] 배치 시작 runId=1003
+--- 파일 schedule.txt
+01:00 PART_SYNC
+01:30 STOCK_CLOSE
+02:00 PRICE_CALC
+02:10 ORDER_IF
+05:00 REPORT_MAIL
+--- 결과
+01:30 STOCK_CLOSE 시작 줄 없음
+02:10 ORDER_IF 시작 줄 없음
+### 예정보다 늦게 시작한 배치와 늦은 시간
+> 앞 배치가 밀리면 뒤 배치의 시작이 늦어집니다. 스케줄 시각과 실제 시작 시각의 차이를 분으로 냅니다.
+--- 코드
+static final int LATE_MINUTES = 5;
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Map<String, LocalTime> plan = new HashMap<>();
+plan.put("PART_SYNC", LocalTime.of(1, 0));
+plan.put("STOCK_CLOSE", LocalTime.of(1, 30));
+plan.put("PRICE_CALC", LocalTime.of(2, 0));
+
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        LocalTime planned = plan.get(jobOf(line));
+        if (time == null || planned == null || !line.contains("배치 시작")) {
+            continue;
+        }
+        long late = Duration.between(planned, time.toLocalTime()).toMinutes();
+        if (late >= LATE_MINUTES) {
+            System.out.println(jobOf(line) + " 예정 " + planned + " → " + time.toLocalTime() + " (" + late + "분 늦음)");
+        }
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:01 INFO  [PART_SYNC] 배치 시작 runId=1001
+2026-12-24 01:48:20 INFO  [STOCK_CLOSE] 배치 시작 runId=1002
+2026-12-24 02:07:00 INFO  [PRICE_CALC] 배치 시작 runId=1003
+--- 결과
+STOCK_CLOSE 예정 01:30 → 01:48:20 (18분 늦음)
+PRICE_CALC 예정 02:00 → 02:07 (7분 늦음)
+### 단계(step)별 읽음 · 저장 건수 표로 보기
+> 배치 하나가 여러 step 으로 나뉠 때 어느 step 에서 건수가 줄었는지 봅니다. 앞 step 의 저장과 다음 step 의 읽음이 다르면 표시합니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+int before = -1;
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String step = valueAfter(line, "step=");
+        if (step == null || !line.contains("단계 종료")) {
+            continue;
+        }
+        int read = countAfter(line, "read=");
+        int write = countAfter(line, "write=");
+        String mark = before >= 0 && before != read ? "  ← 앞 단계 저장 " + before : "";
+        System.out.println(String.format("%-10s %6d %6d", step, read, write) + mark);
+        before = write;
+    }
+}
+--- 파일 batch.log
+2026-12-24 03:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001
+2026-12-24 03:00:01 INFO  [PART_SYNC] 단계 시작 step=load
+2026-12-24 03:02:10 INFO  [PART_SYNC] 단계 종료 step=load read=1200 write=1200
+2026-12-24 03:02:11 INFO  [PART_SYNC] 단계 시작 step=validate
+2026-12-24 03:02:50 INFO  [PART_SYNC] 단계 종료 step=validate read=1200 write=1188
+2026-12-24 03:02:51 INFO  [PART_SYNC] 단계 시작 step=save
+2026-12-24 03:04:02 INFO  [PART_SYNC] 단계 종료 step=save read=1180 write=1180
+--- 결과
+load         1200   1200
+validate     1200   1188
+save         1180   1180  ← 앞 단계 저장 1188
+### 가장 오래 걸린 단계(step) 찾기
+> 「단계 시작」 과 「단계 종료」 줄의 시각 차이를 step 이름으로 짝지어 구합니다. 끝나지 않은 step 은 결과에서 빠집니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, LocalDateTime> starts = new HashMap<>();
+String slowest = null;
+long slowestSeconds = -1;
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String step = valueAfter(line, "step=");
+        LocalDateTime time = timeOf(line);
+        if (step == null || time == null) {
+            continue;
+        }
+        if (line.contains("단계 시작")) {
+            starts.put(step, time);
+        } else if (line.contains("단계 종료") && starts.containsKey(step)) {
+            long seconds = Duration.between(starts.get(step), time).getSeconds();
+            System.out.println(step + " " + seconds + "초");
+            if (seconds > slowestSeconds) {
+                slowest = step;
+                slowestSeconds = seconds;
+            }
+        }
+    }
+}
+System.out.println("가장 오래 걸린 단계: " + slowest);
+--- 파일 batch.log
+2026-12-24 03:00:01 INFO  [PART_SYNC] 단계 시작 step=load
+2026-12-24 03:02:10 INFO  [PART_SYNC] 단계 종료 step=load read=1200 write=1200
+2026-12-24 03:02:11 INFO  [PART_SYNC] 단계 시작 step=validate
+2026-12-24 03:02:50 INFO  [PART_SYNC] 단계 종료 step=validate read=1200 write=1188
+2026-12-24 03:02:51 INFO  [PART_SYNC] 단계 시작 step=save
+--- 결과
+load 129초
+validate 39초
+가장 오래 걸린 단계: load
+### 진행 줄에서 배치별 마지막 진행률 (진행 1000/1200)
+> 돌고 있는 배치가 지금 몇 % 인지 봅니다. 마지막 진행 줄만 남기고, 전체 건수를 못 읽었거나 0 이면 건너뜁니다.
+--- 코드
+static final String PROGRESS = "진행 ";
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, String> last = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(PROGRESS)) {
+            last.put(jobOf(line), line);
+        }
+    }
+}
+for (Map.Entry<String, String> entry : last.entrySet()) {
+    int done = countAfter(entry.getValue(), PROGRESS);
+    int total = countAfter(entry.getValue(), "/");
+    if (total > 0) {
+        System.out.println(entry.getKey() + " " + done + "/" + total + " " + done * 100L / total + "%");
+    }
+}
+--- 결과
+PART_SYNC 1000/1200 83%
+PRICE_CALC 300/2000 15%
+### 진행이 오래 멈춘 구간 찾기 (청크 사이 시간)
+> 진행 줄 사이가 기준보다 벌어진 곳을 냅니다. 그 시각의 DB 락이나 느린 SQL 을 찾아볼 때 시작점이 됩니다.
+--- 코드
+static final int LIMIT_MINUTES = 5;
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+String beforeLine = null;
+LocalDateTime beforeTime = null;
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time == null || !line.contains("진행 ")) {
+            continue;
+        }
+        if (beforeTime != null && Duration.between(beforeTime, time).toMinutes() >= LIMIT_MINUTES) {
+            System.out.println(Duration.between(beforeTime, time).toMinutes() + "분 멈춤");
+            System.out.println("  " + beforeLine);
+            System.out.println("  " + line);
+        }
+        beforeLine = line;
+        beforeTime = time;
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:10 INFO  [PRICE_CALC] 진행 1000/5000
+2026-12-24 01:01:05 INFO  [PRICE_CALC] 진행 2000/5000
+2026-12-24 01:13:40 INFO  [PRICE_CALC] 진행 3000/5000
+2026-12-24 01:14:30 INFO  [PRICE_CALC] 진행 4000/5000
+--- 결과
+12분 멈춤
+  2026-12-24 01:01:05 INFO  [PRICE_CALC] 진행 2000/5000
+  2026-12-24 01:13:40 INFO  [PRICE_CALC] 진행 3000/5000
+### 진행 줄 두 개로 끝날 시각 예상하기
+> 첫 진행 줄과 마지막 진행 줄 사이의 속도로 남은 건수를 나눕니다. 진행 줄이 하나뿐이거나 건수가 늘지 않았으면 계산하지 않습니다.
+--- 코드
+static final String PROGRESS = "진행 ";
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+String first = null;
+String last = null;
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(PROGRESS) && line.contains("/") && timeOf(line) != null) {
+            first = first == null ? line : first;
+            last = line;
+        }
+    }
+}
+int done = last == null ? 0 : countAfter(last, PROGRESS);
+int moved = last == null ? 0 : done - countAfter(first, PROGRESS);
+if (moved <= 0) {
+    System.out.println("진행 줄이 모자라 예상할 수 없습니다.");
+} else {
+    int remain = countAfter(last, "/") - done;
+    long seconds = Duration.between(timeOf(first), timeOf(last)).getSeconds() * remain / moved;
+    System.out.println("남은 " + remain + "건, 예상 종료 " + timeOf(last).plusSeconds(seconds).format(LOG_TIME));
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  [PRICE_CALC] 배치 시작 runId=1004
+2026-12-24 01:01:00 INFO  [PRICE_CALC] 진행 1000/10000
+2026-12-24 01:02:10 INFO  [PRICE_CALC] 진행 2000/10000
+2026-12-24 01:03:00 INFO  [PRICE_CALC] 진행 3000/10000
+--- 결과
+남은 7000건, 예상 종료 2026-12-24 01:10:00
+### 실패한 뒤 재시작한 배치와 이어서 시작한 위치
+> 재시작 줄에 적힌 이어받기 위치(from)를 읽고, 그 전 실행이 어디서 멈췄는지 나란히 봅니다. 두 숫자가 다르면 빠지거나 두 번 처리된 건이 있습니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, Integer> lastDone = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String job = jobOf(line);
+        if (line.contains("진행 ")) {
+            lastDone.put(job, countAfter(line, "진행 "));
+        } else if (line.contains("배치 재시작")) {
+            int from = countAfter(line, "from=");
+            int stopped = lastDone.getOrDefault(job, 0);
+            System.out.println(job + " 멈춘 위치 " + stopped + ", 재시작 위치 " + from + (from == stopped ? "" : " ← 다름"));
+        }
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001
+2026-12-24 01:00:12 INFO  [PART_SYNC] 진행 500/1200
+2026-12-24 01:00:13 ERROR [PART_SYNC] 배치 중단 java.net.SocketTimeoutException: Read timed out
+2026-12-24 01:10:00 INFO  [PART_SYNC] 배치 재시작 runId=1002 from=500
+2026-12-24 01:10:20 INFO  [PART_SYNC] 배치 종료 runId=1002
+2026-12-24 02:00:00 INFO  [PRICE_CALC] 배치 시작 runId=1003
+2026-12-24 02:00:40 INFO  [PRICE_CALC] 진행 1000/3000
+2026-12-24 02:00:41 ERROR [PRICE_CALC] 배치 중단 java.sql.SQLRecoverableException: Closed Connection
+2026-12-24 02:20:00 INFO  [PRICE_CALC] 배치 재시작 runId=1004 from=0
+--- 결과
+PART_SYNC 멈춘 위치 500, 재시작 위치 500
+PRICE_CALC 멈춘 위치 1000, 재시작 위치 0 ← 다름
+### 시작 파라미터 {date=20261224, mode=FULL} 를 Map 으로 읽기
+> 재현하려면 어떤 파라미터로 돌았는지부터 알아야 합니다. 중괄호 안을 쉼표로 나누고, 값에 = 가 들어 있어도 첫 = 에서만 끊습니다.
+--- 코드
+/** open 과 close 사이의 key=value 목록. 괄호가 없으면 빈 Map. */
+static Map<String, String> paramsOf(String line, String open, String close) {
+    Map<String, String> result = new LinkedHashMap<>();
+    int start = line.indexOf(open);
+    int end = line.indexOf(close, start + 1);
+    if (start < 0 || end < 0) {
+        return result;
+    }
+    for (String pair : line.substring(start + open.length(), end).split(",")) {
+        int equal = pair.indexOf('=');
+        if (equal > 0) {
+            result.put(pair.substring(0, equal).trim(), pair.substring(equal + 1).trim());
+        }
+    }
+    return result;
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("jobParameters")) {
+            Map<String, String> params = paramsOf(line, "{", "}");
+            System.out.println("date=" + params.get("date") + ", mode=" + params.getOrDefault("mode", "DELTA") + ", 전체 " + params);
+        }
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 jobParameters={date=20261224, mode=FULL, filter=type=A}
+2026-12-24 02:00:00 INFO  [ORDER_IF] 배치 시작 jobParameters={date=20261224, plant=}
+--- 결과
+date=20261224, mode=FULL, 전체 {date=20261224, mode=FULL, filter=type=A}
+date=20261224, mode=DELTA, 전체 {date=20261224, plant=}
+### Spring Batch 로그에서 Job 결과 읽기 (completed with ... status)
+> SimpleJobLauncher 가 남기는 한 줄에서 Job 이름과 상태를 읽습니다. FlowJob · SimpleJob 어느 쪽이든 되게 「[name=」 을 기준으로 자릅니다.
+--- 코드
+/** left 와 right 사이의 문자열. 없으면 null. */
+static String between(String line, String left, String right) {
+    int at = line.indexOf(left);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + left.length();
+    int end = line.indexOf(right, start);
+    return end < 0 ? null : line.substring(start, end);
+}
+
+// 사용
+Path path = Paths.get("spring-batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("completed with the following parameters")) {
+            String job = between(line, "[name=", "]");
+            String status = between(line, "status: [", "]");
+            System.out.println(job + " " + status);
+        }
+    }
+}
+--- 파일 spring-batch.log
+2026-12-24 01:00:00.112  INFO 4120 --- [   scheduling-1] o.s.b.c.l.support.SimpleJobLauncher      : Job: [FlowJob: [name=partSyncJob]] launched with the following parameters: [{date=20261224}]
+2026-12-24 01:02:10.518  INFO 4120 --- [   scheduling-1] o.s.b.c.l.support.SimpleJobLauncher      : Job: [FlowJob: [name=partSyncJob]] completed with the following parameters: [{date=20261224}] and the following status: [COMPLETED] in 2m10s406ms
+2026-12-24 02:00:00.090  INFO 4120 --- [   scheduling-1] o.s.b.c.l.support.SimpleJobLauncher      : Job: [SimpleJob: [name=orderIfJob]] launched with the following parameters: [{date=20261224}]
+2026-12-24 02:00:31.204  INFO 4120 --- [   scheduling-1] o.s.b.c.l.support.SimpleJobLauncher      : Job: [SimpleJob: [name=orderIfJob]] completed with the following parameters: [{date=20261224}] and the following status: [FAILED] in 31s114ms
+--- 결과
+partSyncJob COMPLETED
+orderIfJob FAILED
+### Spring Batch 의 FAILED Job 과 그 전 에러 메시지 묶기
+> Job 이 끝난 줄에는 이유가 없으므로 그 앞의 ERROR 줄과 바로 아래 예외 줄을 기억했다가 같이 냅니다. 새 Job 이 시작하면 비웁니다.
+--- 코드
+// 사용
+Path path = Paths.get("spring-batch.log");
+List<String> errors = new ArrayList<>();
+boolean nextIsException = false;
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("launched with the following parameters")) {
+            errors.clear();
+        } else if (line.contains("status: [FAILED]")) {
+            System.out.println(line);
+            for (String error : errors) {
+                System.out.println("  " + error);
+            }
+        }
+        if (line.contains(" ERROR ") || nextIsException && !line.trim().isEmpty()) {
+            errors.add(line.trim());
+            nextIsException = line.contains(" ERROR ");
+        }
+    }
+}
+--- 파일 spring-batch.log
+2026-12-24 01:00:00.112  INFO 4120 --- [scheduling-1] SimpleJobLauncher : Job: [SimpleJob: [name=partSyncJob]] launched with the following parameters: [{date=20261224}]
+2026-12-24 01:02:10.518  INFO 4120 --- [scheduling-1] SimpleJobLauncher : Job: [SimpleJob: [name=partSyncJob]] completed with the following parameters: [{date=20261224}] and the following status: [COMPLETED]
+2026-12-24 02:00:00.090  INFO 4120 --- [scheduling-1] SimpleJobLauncher : Job: [SimpleJob: [name=orderIfJob]] launched with the following parameters: [{date=20261224}]
+2026-12-24 02:00:31.100 ERROR 4120 --- [scheduling-1] AbstractStep : Encountered an error executing step receiveStep in job orderIfJob
+
+org.springframework.web.client.ResourceAccessException: I/O error on GET request: Read timed out
+	at com.example.order.OrderClient.receive(OrderClient.java:58)
+2026-12-24 02:00:31.204  INFO 4120 --- [scheduling-1] SimpleJobLauncher : Job: [SimpleJob: [name=orderIfJob]] completed with the following parameters: [{date=20261224}] and the following status: [FAILED]
+--- 결과
+2026-12-24 02:00:31.204  INFO 4120 --- [scheduling-1] SimpleJobLauncher : Job: [SimpleJob: [name=orderIfJob]] completed with the following parameters: [{date=20261224}] and the following status: [FAILED]
+  2026-12-24 02:00:31.100 ERROR 4120 --- [scheduling-1] AbstractStep : Encountered an error executing step receiveStep in job orderIfJob
+  org.springframework.web.client.ResourceAccessException: I/O error on GET request: Read timed out
+### Spring Batch Step 실행 시간을 초로 바꾸기 (executed in 1m2s345ms)
+> 「Step: [saveStep] executed in 1m2s345ms」 줄에서 시간을 읽어 느린 순서로 냅니다. h · m · s · ms 중 빠진 단위가 있어도 됩니다.
+--- 코드
+static final String EXECUTED = "] executed in ";
+
+/** 1h2m3s45ms 모양을 밀리초로. */
+static long millisOf(String text) {
+    long total = 0;
+    long number = 0;
+    for (int i = 0; i < text.length(); i++) {
+        char c = text.charAt(i);
+        if (Character.isDigit(c)) {
+            number = number * 10 + (c - '0');
+            continue;
+        }
+        if (text.startsWith("ms", i)) {
+            total += number;
+            i++;
+        } else if (c == 's') {
+            total += number * 1000;
+        } else if (c == 'm') {
+            total += number * 60_000;
+        } else if (c == 'h') {
+            total += number * 3_600_000;
+        }
+        number = 0;
+    }
+    return total;
+}
+
+// 사용
+Path path = Paths.get("spring-batch.log");
+Map<String, Long> times = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int step = line.indexOf("Step: [");
+        int executed = line.indexOf(EXECUTED);
+        if (step >= 0 && executed > step) {
+            times.put(line.substring(step + "Step: [".length(), executed), millisOf(line.substring(executed + EXECUTED.length())));
+        }
+    }
+}
+List<Map.Entry<String, Long>> rows = new ArrayList<>(times.entrySet());
+rows.sort(Map.Entry.<String, Long>comparingByValue().reversed());
+for (Map.Entry<String, Long> row : rows) {
+    System.out.println(row.getKey() + " " + row.getValue() / 1000.0 + "초");
+}
+--- 파일 spring-batch.log
+2026-12-24 01:00:00.300  INFO 4120 --- [scheduling-1] SimpleStepHandler : Executing step: [loadStep]
+2026-12-24 01:00:01.150  INFO 4120 --- [scheduling-1] AbstractStep : Step: [loadStep] executed in 850ms
+2026-12-24 01:01:03.495  INFO 4120 --- [scheduling-1] AbstractStep : Step: [saveStep] executed in 1m2s345ms
+2026-12-24 01:01:07.515  INFO 4120 --- [scheduling-1] AbstractStep : Step: [reportStep] executed in 4s20ms
+--- 결과
+saveStep 62.345초
+reportStep 4.02초
+loadStep 0.85초
+### StepExecution 요약 줄을 DTO 로 읽기 (readCount · writeCount · rollbackCount)
+> StepExecution 을 로그에 찍으면 key=value 가 쉼표로 이어집니다. 필요한 항목만 DTO 에 담고, 없는 숫자는 0 으로 둡니다.
+--- 코드
+static class StepResult {
+    String name;
+    String status;
+    int readCount;
+    int writeCount;
+    int rollbackCount;
+}
+
+/** key= 뒤부터 쉼표 전까지. 없으면 null. */
+static String field(String line, String key) {
+    int at = line.indexOf(key + "=");
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length() + 1;
+    int end = line.indexOf(',', start);
+    return (end < 0 ? line.substring(start) : line.substring(start, end)).trim();
+}
+
+static int number(String text) {
+    return text == null || text.isEmpty() ? 0 : Integer.parseInt(text);
+}
+
+static StepResult parse(String line) {
+    StepResult result = new StepResult();
+    result.name = field(line, "name");
+    result.status = field(line, "status");
+    result.readCount = number(field(line, "readCount"));
+    result.writeCount = number(field(line, "writeCount"));
+    result.rollbackCount = number(field(line, "rollbackCount"));
+    return result;
+}
+
+// 사용
+Path path = Paths.get("spring-batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("StepExecution:")) {
+            StepResult step = parse(line);
+            System.out.println(step.name + " " + step.status + " 읽음 " + step.readCount + " 저장 " + step.writeCount + " 롤백 " + step.rollbackCount);
+        }
+    }
+}
+--- 파일 spring-batch.log
+2026-12-24 01:01:03.500  INFO 4120 --- [scheduling-1] c.e.batch.StepLogger : StepExecution: id=31, version=5, name=loadStep, status=COMPLETED, exitStatus=COMPLETED, readCount=1200, filterCount=3, writeCount=1197, readSkipCount=0, writeSkipCount=0, commitCount=13, rollbackCount=0
+2026-12-24 01:02:03.500  INFO 4120 --- [scheduling-1] c.e.batch.StepLogger : StepExecution: id=32, version=3, name=saveStep, status=FAILED, exitStatus=FAILED, readCount=1197, writeCount=600, commitCount=6, rollbackCount=1
+--- 결과
+loadStep COMPLETED 읽음 1200 저장 1197 롤백 0
+saveStep FAILED 읽음 1197 저장 600 롤백 1
+### 배치가 정해진 순서대로 돌았는지 확인
+> 순서 목록을 앞에서부터 따라가며 시작 줄을 맞춰 봅니다. 순서가 뒤바뀐 배치와 아예 안 돈 배치를 나눠 보여 줍니다.
+--- 코드
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+List<String> order = Arrays.asList("PART_SYNC", "PRICE_CALC", "STOCK_CLOSE", "REPORT_MAIL");
+List<String> started = new ArrayList<>();
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String job = jobOf(line);
+        if (line.contains("배치 시작") && order.contains(job) && !started.contains(job)) {
+            started.add(job);
+        }
+    }
+}
+System.out.println("실제 순서 " + started);
+for (int i = 1; i < started.size(); i++) {
+    if (order.indexOf(started.get(i)) < order.indexOf(started.get(i - 1))) {
+        System.out.println("순서 바뀜: " + started.get(i) + " 가 " + started.get(i - 1) + " 보다 늦게 시작");
+    }
+}
+for (String job : order) {
+    if (!started.contains(job)) {
+        System.out.println("안 돈 배치: " + job);
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001
+2026-12-24 01:05:00 INFO  [HEALTH_CHECK] 배치 시작 runId=1002
+2026-12-24 01:30:00 INFO  [STOCK_CLOSE] 배치 시작 runId=1003
+2026-12-24 02:00:00 INFO  [PRICE_CALC] 배치 시작 runId=1004
+--- 결과
+실제 순서 [PART_SYNC, STOCK_CLOSE, PRICE_CALC]
+순서 바뀜: PRICE_CALC 가 STOCK_CLOSE 보다 늦게 시작
+안 돈 배치: REPORT_MAIL
+### 앞 배치가 끝나기 전에 시작한 배치 찾기
+> 시작 줄이 나왔을 때 아직 종료 줄이 없는 배치가 있으면 겹친 것입니다. 같은 테이블을 쓰는 배치가 겹치면 락 대기나 건수 오류가 납니다.
+--- 코드
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Set<String> running = new LinkedHashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String job = jobOf(line);
+        if (line.contains("배치 시작")) {
+            if (!running.isEmpty()) {
+                System.out.println(job + " 시작할 때 돌고 있던 배치 " + running);
+                System.out.println("  " + line);
+            }
+            running.add(job);
+        } else if (line.contains("배치 종료")) {
+            running.remove(job);
+        }
+    }
+}
+--- 결과
+PART_SYNC 시작할 때 돌고 있던 배치 [PRICE_CALC]
+  2026-12-24 02:30:40 INFO  [PART_SYNC] 배치 시작 runId=1005 trigger=MANUAL
+### 마감 시각까지 못 끝난 배치 찾기
+> 업무 시작 전에 끝나야 하는 배치를 봅니다. 마감 뒤에 끝난 것과 아직 안 끝난 것을 나눠 냅니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+LocalDateTime deadline = LocalDateTime.of(2026, 12, 24, 7, 0);
+Path path = Paths.get("batch.log");
+Set<String> running = new LinkedHashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time == null) {
+            continue;
+        }
+        if (line.contains("배치 시작") && time.isBefore(deadline)) {
+            running.add(jobOf(line));
+        } else if (line.contains("배치 종료") && running.remove(jobOf(line)) && time.isAfter(deadline)) {
+            System.out.println("마감 뒤 종료: " + jobOf(line) + " " + time.toLocalTime());
+        }
+    }
+}
+for (String job : running) {
+    System.out.println("종료 줄 없음: " + job);
+}
+--- 파일 batch.log
+2026-12-24 05:00:00 INFO  [PART_SYNC] 배치 시작 runId=1001
+2026-12-24 05:20:00 INFO  [PART_SYNC] 배치 종료 runId=1001
+2026-12-24 05:30:00 INFO  [PRICE_CALC] 배치 시작 runId=1002
+2026-12-24 06:10:00 INFO  [REPORT_MAIL] 배치 시작 runId=1003
+2026-12-24 07:42:15 INFO  [PRICE_CALC] 배치 종료 runId=1002
+2026-12-24 09:00:00 INFO  [STOCK_CHECK] 배치 시작 runId=1004
+--- 결과
+마감 뒤 종료: PRICE_CALC 07:42:15
+종료 줄 없음: REPORT_MAIL
+### 날짜별 처리 건수 추이 (전날과 차이)
+> 여러 날이 쌓인 로그에서 한 배치의 저장 건수를 날짜별로 더합니다. 하루에 여러 번 돌면 합쳐지고, 로그가 없는 날은 나오지 않습니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 날짜 → 저장 건수 합. */
+static Map<String, Integer> savedByDate(Path path, String jobName) throws IOException {
+    Map<String, Integer> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() > DATE_LENGTH && line.contains("[" + jobName + "]") && line.contains("배치 종료")) {
+                result.merge(line.substring(0, DATE_LENGTH), countAfter(line, "저장="), Integer::sum);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Integer before = null;
+for (Map.Entry<String, Integer> entry : savedByDate(Paths.get("batch.log"), "ORDER_IF").entrySet()) {
+    int count = entry.getValue();
+    String diff = before == null ? "" : String.format(" (%+d)", count - before);
+    System.out.println(entry.getKey() + " " + count + "건" + diff);
+    before = count;
+}
+--- 파일 batch.log
+2026-12-21 02:00:30 INFO  [ORDER_IF] 배치 종료 runId=970 읽음=410 저장=410 실패=0
+2026-12-22 02:00:31 INFO  [ORDER_IF] 배치 종료 runId=980 읽음=432 저장=430 실패=2
+2026-12-22 03:00:40 INFO  [PART_SYNC] 배치 종료 runId=981 읽음=1200 저장=1200 실패=0
+2026-12-22 14:00:05 INFO  [ORDER_IF] 배치 종료 runId=985 읽음=2 저장=2 실패=0
+2026-12-23 02:00:30 INFO  [ORDER_IF] 배치 종료 runId=990 읽음=95 저장=95 실패=0
+--- 결과
+2026-12-21 410건
+2026-12-22 432건 (+22)
+2026-12-23 95건 (-337)
+### 평소보다 처리 건수가 크게 적은 날 찾기
+> 앞선 날들의 평균과 견줘 정해진 비율보다 적으면 표시합니다. 에러 없이 끝났지만 원천 데이터가 덜 온 날을 찾을 때 씁니다.
+--- 코드
+static final double MIN_RATIO = 0.5;
+static final int MIN_DAYS = 3;
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+// 사용
+Path path = Paths.get("result.log");
+long sum = 0;
+int days = 0;
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.contains("저장=")) {
+            continue;
+        }
+        int saved = countAfter(line, "저장=");
+        if (days >= MIN_DAYS && saved < sum * MIN_RATIO / days) {
+            System.out.println(line + " ← 평균 " + sum / days + "건");
+            continue; // 적은 날은 평균에 넣지 않는다
+        }
+        sum += saved;
+        days++;
+    }
+}
+--- 파일 result.log
+2026-12-18 ORDER_IF 저장=410
+2026-12-19 ORDER_IF 저장=398
+2026-12-20 ORDER_IF 저장=425
+2026-12-21 ORDER_IF 저장=95
+2026-12-22 ORDER_IF 저장=430
+2026-12-23 ORDER_IF 저장=0
+--- 결과
+2026-12-21 ORDER_IF 저장=95 ← 평균 411건
+2026-12-23 ORDER_IF 저장=0 ← 평균 415건
+### 어제 파일과 오늘 파일의 배치별 건수 비교
+> 날짜가 이름에 들어간 두 파일을 읽어 배치별로 나란히 보여 줍니다. 한쪽에만 있는 배치는 「-」 로 나옵니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+/** 배치 이름 → 저장 건수. 파일이 없으면 빈 Map. */
+static Map<String, Integer> savedByJob(Path path) throws IOException {
+    Map<String, Integer> result = new TreeMap<>();
+    if (Files.notExists(path)) {
+        return result;
+    }
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains("배치 종료")) {
+                result.put(jobOf(line), countAfter(line, "저장="));
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+Map<String, Integer> before = savedByJob(Paths.get("logs", "batch." + today.minusDays(1) + ".log"));
+Map<String, Integer> after = savedByJob(Paths.get("logs", "batch." + today + ".log"));
+Set<String> jobs = new TreeSet<>(before.keySet());
+jobs.addAll(after.keySet());
+for (String job : jobs) {
+    Object left = before.containsKey(job) ? before.get(job) : "-";
+    Object right = after.containsKey(job) ? after.get(job) : "-";
+    System.out.println(String.format("%-12s %6s → %6s", job, left, right));
+}
+--- 파일 logs/batch.2026-12-23.log
+2026-12-23 01:00:41 INFO  [PART_SYNC] 배치 종료 읽음=1200 저장=1200 실패=0
+2026-12-23 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 읽음=800 저장=800 실패=0
+2026-12-23 02:00:20 INFO  [ORDER_IF] 배치 종료 읽음=95 저장=95 실패=0
+--- 파일 logs/batch.2026-12-24.log
+2026-12-24 01:00:41 INFO  [PART_SYNC] 배치 종료 읽음=1200 저장=1197 실패=3
+2026-12-24 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 읽음=800 저장=800 실패=0
+2026-12-24 03:10:00 INFO  [PRICE_CALC] 배치 종료 읽음=2000 저장=2000 실패=0
+--- 결과
+ORDER_IF         95 →      -
+PART_SYNC      1200 →   1197
+PRICE_CALC        - →   2000
+STOCK_CLOSE     800 →    800
+### 여러 날 파일에서 배치별 평균 · 최대 소요 시간
+> logs 폴더의 배치 로그를 이름 순으로 읽어 「소요=」 초를 배치마다 모읍니다. 점점 느려지는 배치를 고를 때 씁니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+List<Path> files = new ArrayList<>();
+try (DirectoryStream<Path> stream = Files.newDirectoryStream(Paths.get("logs"), "batch.*.log")) {
+    for (Path file : stream) {
+        files.add(file);
+    }
+}
+Collections.sort(files);
+Map<String, List<Integer>> times = new TreeMap<>();
+for (Path file : files) {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains("배치 종료") && line.contains("소요=")) {
+                times.computeIfAbsent(jobOf(line), key -> new ArrayList<>()).add(countAfter(line, "소요="));
+            }
+        }
+    }
+}
+for (Map.Entry<String, List<Integer>> entry : times.entrySet()) {
+    long sum = 0;
+    for (int seconds : entry.getValue()) {
+        sum += seconds;
+    }
+    int count = entry.getValue().size();
+    System.out.println(entry.getKey() + " " + count + "번, 평균 " + sum / count + "초, 최대 " + Collections.max(entry.getValue()) + "초");
+}
+--- 파일 logs/batch.2026-12-22.log
+2026-12-22 01:00:41 INFO  [PART_SYNC] 배치 종료 소요=41초
+2026-12-22 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 소요=70초
+--- 파일 logs/batch.2026-12-23.log
+2026-12-23 01:01:20 INFO  [PART_SYNC] 배치 종료 소요=80초
+2026-12-23 01:31:12 INFO  [STOCK_CLOSE] 배치 종료 소요=72초
+--- 파일 logs/batch.2026-12-24.log
+2026-12-24 01:02:05 INFO  [PART_SYNC] 배치 종료 소요=125초
+--- 결과
+PART_SYNC 3번, 평균 82초, 최대 125초
+STOCK_CLOSE 2번, 평균 71초, 최대 72초
+### 인터페이스 송신 건수와 수신 건수 대조
+> 보낸 쪽 로그와 받은 쪽 로그를 인터페이스 ID 로 맞춥니다. 받은 쪽에 줄이 없으면 수신 없음으로 봅니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** ifId → 건수. 같은 ID 가 여러 줄이면 더한다. */
+static Map<String, Integer> countById(Path path, String word) throws IOException {
+    Map<String, Integer> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = line.contains(word) ? valueAfter(line, "ifId=") : null;
+            if (id != null) {
+                result.merge(id, countAfter(line, "count="), Integer::sum);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Map<String, Integer> sent = countById(Paths.get("send.log"), "송신 완료");
+Map<String, Integer> received = countById(Paths.get("receive.log"), "수신 완료");
+for (Map.Entry<String, Integer> entry : sent.entrySet()) {
+    Integer count = received.get(entry.getKey());
+    if (count == null) {
+        System.out.println(entry.getKey() + " 송신 " + entry.getValue() + " / 수신 없음");
+    } else if (!count.equals(entry.getValue())) {
+        System.out.println(entry.getKey() + " 송신 " + entry.getValue() + " / 수신 " + count + " / 차이 " + (entry.getValue() - count));
+    }
+}
+--- 파일 send.log
+2026-12-24 04:00:01 INFO  송신 완료 ifId=IF_ORDER_01 count=300
+2026-12-24 04:00:05 INFO  송신 완료 ifId=IF_ORDER_01 count=120
+2026-12-24 04:01:00 INFO  송신 완료 ifId=IF_STOCK_02 count=800
+2026-12-24 04:02:00 INFO  송신 완료 ifId=IF_PRICE_03 count=50
+--- 파일 receive.log
+2026-12-24 04:00:03 INFO  수신 완료 ifId=IF_ORDER_01 count=300
+2026-12-24 04:00:07 INFO  수신 완료 ifId=IF_ORDER_01 count=118
+2026-12-24 04:01:02 INFO  수신 완료 ifId=IF_STOCK_02 count=800
+--- 결과
+IF_ORDER_01 송신 420 / 수신 418 / 차이 2
+IF_PRICE_03 송신 50 / 수신 없음
+### 보냈는데 응답이 없는 전문 번호 찾기 (msgNo)
+> 송신 줄의 msgNo 를 모으고 응답 줄이 나오면 뺍니다. 남은 번호가 재전송 대상입니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Path path = Paths.get("interface.log");
+Map<String, String> waiting = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String msgNo = valueAfter(line, "msgNo=");
+        if (msgNo == null) {
+            continue;
+        }
+        if (line.contains("송신")) {
+            waiting.put(msgNo, line);
+        } else if (line.contains("응답")) {
+            waiting.remove(msgNo);
+        }
+    }
+}
+System.out.println("응답 없음 " + waiting.keySet());
+for (String line : waiting.values()) {
+    System.out.println(line);
+}
+--- 파일 interface.log
+2026-12-24 04:00:01 INFO  송신 msgNo=M0001 ifId=IF_ORDER_01
+2026-12-24 04:00:01 INFO  송신 msgNo=M0002 ifId=IF_ORDER_01
+2026-12-24 04:00:02 INFO  응답 msgNo=M0001 result=OK
+2026-12-24 04:00:03 INFO  송신 msgNo=M0003 ifId=IF_STOCK_02
+2026-12-24 04:00:04 INFO  응답 msgNo=M0003 result=OK
+--- 결과
+응답 없음 [M0002]
+2026-12-24 04:00:01 INFO  송신 msgNo=M0002 ifId=IF_ORDER_01
+### 실패 품번을 재처리 목록 파일로 저장 (retry-20261224.txt)
+> 실패한 품번만 한 줄에 하나씩 파일로 만들어 재처리 배치에 넘깁니다. 실패가 없으면 빈 파일을 만들지 않습니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+Path target = Paths.get("retry-" + today.format(DateTimeFormatter.BASIC_ISO_DATE) + ".txt");
+Set<String> parts = new TreeSet<>();
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = line.contains("저장 실패") ? valueAfter(line, "partNo=") : null;
+        if (partNo != null) {
+            parts.add(partNo);
+        }
+    }
+}
+if (parts.isEmpty()) {
+    System.out.println("재처리할 품번이 없습니다.");
+} else {
+    Files.write(target, parts, StandardCharsets.UTF_8);
+    System.out.println(target + " 에 " + parts.size() + "건 저장");
+}
+--- 결과
+retry-20261224.txt 에 3건 저장
+── 만든 파일: retry-20261224.txt
+BRK-07
+FLT-20
+TIR-11
+### 재처리에서 성공한 품번을 빼고 남은 실패만 보기
+> 같은 로그에 실패와 재처리 성공이 같이 있을 때 마지막 상태만 남깁니다. 성공 뒤에 다시 실패하면 실패로 봅니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Path path = Paths.get("batch.log");
+Map<String, String> failed = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = valueAfter(line, "partNo=");
+        if (partNo == null) {
+            continue;
+        }
+        if (line.contains("저장 실패")) {
+            failed.put(partNo, line);
+        } else if (line.contains("재처리 성공")) {
+            failed.remove(partNo);
+        }
+    }
+}
+for (Map.Entry<String, String> entry : failed.entrySet()) {
+    System.out.println(entry.getKey() + " ← " + entry.getValue());
+}
+--- 파일 batch.log
+2026-12-24 01:00:20 ERROR [PART_SYNC] 저장 실패 partNo=FLT-20 reason=품번 중복
+2026-12-24 01:00:33 ERROR [PART_SYNC] 저장 실패 partNo=BRK-07 reason=단가 없음
+2026-12-24 01:00:35 ERROR [PART_SYNC] 저장 실패 partNo=TIR-11 reason=단가 없음
+2026-12-24 05:00:02 INFO  [PART_RETRY] 재처리 성공 partNo=FLT-20
+2026-12-24 05:00:03 ERROR [PART_RETRY] 저장 실패 partNo=BRK-07 reason=단가 없음
+2026-12-24 05:00:04 INFO  [PART_RETRY] 재처리 성공 partNo=TIR-11
+--- 결과
+BRK-07 ← 2026-12-24 05:00:03 ERROR [PART_RETRY] 저장 실패 partNo=BRK-07 reason=단가 없음
+### cron 로그에서 실행된 스크립트와 시각 보기 (CMD)
+> /var/log/cron 모양의 줄에서 「CMD (」 와 닫는 괄호 사이의 명령을 읽습니다. 내 계정의 줄만 보도록 계정 이름으로 거릅니다.
+--- 코드
+static final String CMD = ") CMD (";
+static final int TIME_LENGTH = 15;
+
+// 사용
+String user = "(batch)";
+Path path = Paths.get("cron");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(CMD);
+        int end = line.lastIndexOf(')');
+        if (at >= TIME_LENGTH && end >= at + CMD.length() && line.contains(user)) {
+            System.out.println(line.substring(0, TIME_LENGTH) + " " + line.substring(at + CMD.length(), end));
+        }
+    }
+}
+--- 파일 cron
+Dec 24 01:00:01 app01 CROND[21401]: (batch) CMD (/app/bin/part_sync.sh 20261224 > /dev/null 2>&1)
+Dec 24 01:01:01 app01 CROND[21455]: (root) CMD (run-parts /etc/cron.hourly)
+Dec 24 01:30:01 app01 CROND[21980]: (batch) CMD (/app/bin/stock_close.sh)
+Dec 24 01:35:12 app01 crontab[22010]: (batch) LIST (batch)
+--- 결과
+Dec 24 01:00:01 /app/bin/part_sync.sh 20261224 > /dev/null 2>&1
+Dec 24 01:30:01 /app/bin/stock_close.sh
+### 스케줄러가 실행을 건너뛴 기록 찾기 (misfire · already running)
+> 스케줄러가 앞 실행 때문에 그냥 넘어간 줄을 이유별로 셉니다. 단어는 쓰는 스케줄러에 맞게 배열에 더합니다.
+--- 코드
+static final String[] SKIP_WORDS = {"misfired", "already running", "maximum number of running instances"};
+
+// 사용
+Path path = Paths.get("scheduler.log");
+Map<String, Integer> counts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (String word : SKIP_WORDS) {
+            if (line.contains(word)) {
+                counts.merge(word, 1, Integer::sum);
+                System.out.println(line);
+                break;
+            }
+        }
+    }
+}
+System.out.println(counts);
+--- 파일 scheduler.log
+2026-12-24 01:00:00 INFO  [scheduler_Worker-1] Job batch.PART_SYNC started
+2026-12-24 01:05:00 WARN  [scheduler_Worker-2] Job batch.PART_SYNC is already running, skipped
+2026-12-24 01:10:00 WARN  [scheduler_Worker-2] Job batch.PART_SYNC is already running, skipped
+2026-12-24 01:12:40 INFO  [scheduler_Worker-1] Job batch.PART_SYNC finished
+2026-12-24 02:06:03 INFO  [scheduler_MisfireHandler] Trigger batch.ORDER_IF misfired, next fire time 03:00:00
+--- 결과
+2026-12-24 01:05:00 WARN  [scheduler_Worker-2] Job batch.PART_SYNC is already running, skipped
+2026-12-24 01:10:00 WARN  [scheduler_Worker-2] Job batch.PART_SYNC is already running, skipped
+2026-12-24 02:06:03 INFO  [scheduler_MisfireHandler] Trigger batch.ORDER_IF misfired, next fire time 03:00:00
+{already running=2, misfired=1}
+### 종료 코드가 0 이 아닌 배치 찾기 (exit code)
+> 쉘로 감싼 배치는 자바 로그가 정상이어도 종료 코드로 실패를 알립니다. 종료 코드 뜻을 Map 에 적어 두면 같이 보여 줍니다.
+--- 코드
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+// 사용
+Map<Integer, String> meanings = new HashMap<>();
+meanings.put(1, "일반 오류");
+meanings.put(127, "명령을 찾을 수 없음");
+meanings.put(137, "강제 종료(kill -9, 메모리 부족)");
+Path path = Paths.get("shell.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("exit=") && countAfter(line, "exit=") != 0) {
+            int code = countAfter(line, "exit=");
+            System.out.println(valueAfter(line, "script=") + " " + code + " " + meanings.getOrDefault(code, "뜻 모름"));
+        }
+    }
+}
+--- 파일 shell.log
+2026-12-24 01:00:41 END script=part_sync.sh exit=0 elapsed=41s
+2026-12-24 01:31:10 END script=stock_close.sh exit=1 elapsed=70s
+2026-12-24 02:10:00 END script=price_calc.sh exit=137 elapsed=600s
+2026-12-24 02:30:00 END script=old_batch.sh exit=127 elapsed=0s
+2026-12-24 03:00:00 END script=report.sh exit=3 elapsed=12s
+--- 결과
+stock_close.sh 1 일반 오류
+price_calc.sh 137 강제 종료(kill -9, 메모리 부족)
+old_batch.sh 127 명령을 찾을 수 없음
+report.sh 3 뜻 모름
+### 서버 두 대가 같은 배치를 같이 돌렸는지 확인
+> 서버별 로그에서 배치 이름과 시작 분이 같으면 이중 실행입니다. 이중화 서버에서 배치 락이 빠졌을 때 나타납니다.
+--- 코드
+static final int MINUTE_LENGTH = 16;
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+// 사용
+Map<String, List<String>> servers = new TreeMap<>();
+for (String server : Arrays.asList("app01", "app02")) {
+    Path path = Paths.get(server, "batch.log");
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() > MINUTE_LENGTH && line.contains("배치 시작")) {
+                String key = line.substring(0, MINUTE_LENGTH) + " " + jobOf(line);
+                servers.computeIfAbsent(key, name -> new ArrayList<>()).add(server);
+            }
+        }
+    }
+}
+for (Map.Entry<String, List<String>> entry : servers.entrySet()) {
+    if (entry.getValue().size() > 1) {
+        System.out.println("이중 실행 " + entry.getKey() + " " + entry.getValue());
+    }
+}
+--- 파일 app01/batch.log
+2026-12-24 01:00:00 INFO  [PART_SYNC] 배치 시작
+2026-12-24 01:30:00 INFO  [STOCK_CLOSE] 배치 시작
+--- 파일 app02/batch.log
+2026-12-24 01:00:01 INFO  [PART_SYNC] 배치 시작
+2026-12-24 02:00:00 INFO  [ORDER_IF] 배치 시작
+--- 결과
+이중 실행 2026-12-24 01:00 PART_SYNC [app01, app02]
+### 배치 결과를 메일 본문 텍스트로 만들기
+> 성공 · 실패 · 미종료를 맨 위에 세고, 실패가 있거나 종료 줄이 없는 배치에 표시를 붙입니다. 리턴된 문자열을 그대로 메일 본문에 넣으면 됩니다.
+--- 코드
+/** key 바로 뒤의 숫자. 없으면 0. */
+static int countAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return 0;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && line.charAt(end) >= '0' && line.charAt(end) <= '9') {
+        end++;
+    }
+    return end == start ? 0 : Integer.parseInt(line.substring(start, end));
+}
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+/** 배치별 마지막 상태로 만든 메일 본문. */
+static String mailBody(Path path, LocalDate date) throws IOException {
+    Map<String, String> lastLines = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains("배치 시작") || line.contains("배치 종료")) {
+                lastLines.put(jobOf(line), line);
+            }
+        }
+    }
+    StringBuilder rows = new StringBuilder();
+    int ok = 0;
+    for (Map.Entry<String, String> entry : lastLines.entrySet()) {
+        String last = entry.getValue();
+        if (last.contains("배치 시작")) {
+            rows.append("[미종료] ").append(entry.getKey()).append("\n");
+        } else if (countAfter(last, "실패=") > 0) {
+            rows.append("[실패] ").append(entry.getKey()).append(" 저장 ").append(countAfter(last, "저장="))
+                    .append("건, 실패 ").append(countAfter(last, "실패=")).append("건\n");
+        } else {
+            rows.append("[정상] ").append(entry.getKey()).append(" 저장 ").append(countAfter(last, "저장=")).append("건\n");
+            ok++;
+        }
+    }
+    return "배치 결과 " + date + "\n전체 " + lastLines.size() + "개, 정상 " + ok + "개, 확인 필요 " + (lastLines.size() - ok) + "개\n\n" + rows;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+System.out.print(mailBody(Paths.get("batch.log"), today));
+--- 결과
+배치 결과 2026-12-24
+전체 4개, 정상 2개, 확인 필요 2개
+
+[정상] PART_SYNC 저장 1200건
+[실패] STOCK_CLOSE 저장 797건, 실패 1건
+[정상] ORDER_IF 저장 0건
+[미종료] PRICE_CALC
+### 오늘 결과를 누적 파일에 한 줄씩 더하기 (batch-history.txt)
+> 날마다 한 줄씩 쌓아 두면 나중에 추이를 바로 봅니다. 같은 날 다시 돌려도 두 번 쌓이지 않게 이미 있는 줄은 건너뜁니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+
+/** 첫 대괄호 안의 배치 이름. 없으면 null. */
+static String jobOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+/** key 바로 뒤부터 공백 전까지. 없으면 null. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return null;
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return end < 0 ? line.substring(start) : line.substring(start, end);
+}
+
+// 사용
+Path history = Paths.get("batch-history.txt");
+Set<String> saved = new HashSet<>();
+if (Files.exists(history)) {
+    saved.addAll(Files.readAllLines(history, StandardCharsets.UTF_8));
+}
+List<String> rows = new ArrayList<>();
+Path path = Paths.get("batch.log");
+try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.length() > DATE_LENGTH && line.contains("배치 종료")) {
+            String row = line.substring(0, DATE_LENGTH) + "|" + jobOf(line) + "|" + valueAfter(line, "runId=") + "|" + valueAfter(line, "저장=");
+            if (saved.add(row)) {
+                rows.add(row);
+            }
+        }
+    }
+}
+Files.write(history, rows, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+System.out.println("새로 더한 줄 " + rows.size());
+--- 파일 batch.log
+2026-12-24 01:00:41 INFO  [PART_SYNC] 배치 종료 runId=1001 저장=1197
+2026-12-24 01:31:10 INFO  [STOCK_CLOSE] 배치 종료 runId=1002 저장=797
+--- 파일 batch-history.txt
+2026-12-23|PART_SYNC|990|1200
+2026-12-24|PART_SYNC|1001|1197
+--- 결과
+새로 더한 줄 1
+── 바뀐 파일: batch-history.txt
+2026-12-23|PART_SYNC|990|1200
+2026-12-24|PART_SYNC|1001|1197
+2026-12-24|STOCK_CLOSE|1002|797

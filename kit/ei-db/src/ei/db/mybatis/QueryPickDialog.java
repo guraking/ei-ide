@@ -1,11 +1,8 @@
 package ei.db.mybatis;
 
 
-import com.intellij.openapi.actionSystem.AnActionEvent;
-import com.intellij.openapi.actionSystem.CustomShortcutSet;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.ide.CopyPasteManager;
-import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.util.text.StringUtil;
@@ -157,12 +154,10 @@ final class QueryPickDialog extends DialogWrapper {
     JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(6)));
     panel.add(split, BorderLayout.CENTER);
     panel.add(hint, BorderLayout.SOUTH);
-    new DumbAwareAction() {
-      @Override
-      public void actionPerformed(@NotNull AnActionEvent e) {
-        if (list.getSelectedValue() != null) close(RUN_EXIT);
-      }
-    }.registerCustomShortcutSet(new CustomShortcutSet(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK)), panel);
+    // 대화창의 Ctrl+Enter 는 IntelliJ 가 액션 단축키로 넘기지 않아 Swing 키로 받는다
+    panel.registerKeyboardAction(e -> {
+      if (list.getSelectedValue() != null) close(RUN_EXIT);
+    }, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK), JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
     return panel;
   }
 

@@ -1,0 +1,2184 @@
+## MyBatis SQL 로그
+--- 파일 app.log
+2026-12-24 09:10:00.101 DEBUG [exec-1] c.e.m.OrderMapper.selectOrderList - ==>  Preparing: SELECT a.ORDER_NO , a.CUST_CD , b.CUST_NM FROM TB_ORDER a , TB_CUST b WHERE a.CUST_CD = b.CUST_CD(+) AND a.ORDER_DT >= ? AND a.CUST_CD = ? AND a.QTY > ?
+2026-12-24 09:10:00.103 DEBUG [exec-1] c.e.m.OrderMapper.selectOrderList - ==> Parameters: 20261201(String), C001(String), 10(Integer)
+2026-12-24 09:10:00.128 DEBUG [exec-1] c.e.m.OrderMapper.selectOrderList - <==      Total: 3
+2026-12-24 09:10:01.200 DEBUG [exec-1] c.e.m.PartMapper.selectPart - ==>  Preparing: SELECT PART_NO , PART_NM FROM TB_PART WHERE PART_NO = ?
+2026-12-24 09:10:01.201 DEBUG [exec-1] c.e.m.PartMapper.selectPart - ==> Parameters: FLT-99(String)
+2026-12-24 09:10:01.205 DEBUG [exec-1] c.e.m.PartMapper.selectPart - <==      Total: 0
+2026-12-24 09:10:01.300 INFO  [exec-1] c.e.service.OrderService - 주문 저장 orderNo=SO-1001
+2026-12-24 09:10:01.310 DEBUG [exec-1] c.e.m.OrderMapper.insertOrderDtl - ==>  Preparing: INSERT INTO TB_ORDER_DTL ( ORDER_NO , SEQ , PART_NO , QTY , REMARK ) VALUES ( ? , ? , ? , ? , ? )
+2026-12-24 09:10:01.311 DEBUG [exec-1] c.e.m.OrderMapper.insertOrderDtl - ==> Parameters: SO-1001(String), 1(Integer), FLT-20(String), 4(Integer), null
+2026-12-24 09:10:01.318 DEBUG [exec-1] c.e.m.OrderMapper.insertOrderDtl - <==    Updates: 1
+2026-12-24 09:10:01.320 DEBUG [exec-1] c.e.m.StockMapper.updateStock - ==>  Preparing: UPDATE TB_STOCK SET QTY = QTY - ? , UPD_ID = ? WHERE WH_CD = ? AND PART_NO = ?
+2026-12-24 09:10:01.321 DEBUG [exec-1] c.e.m.StockMapper.updateStock - ==> Parameters: 4(Integer), kim01(String), A01(String), FLT-20(String)
+2026-12-24 09:10:01.330 DEBUG [exec-1] c.e.m.StockMapper.updateStock - <==    Updates: 1
+2026-12-24 09:10:02.000 DEBUG [exec-1] c.e.m.CodeMapper.selectCodeList - ==>  Preparing: SELECT CD , CD_NM FROM TB_CODE ORDER BY SORT_NO
+2026-12-24 09:10:02.001 DEBUG [exec-1] c.e.m.CodeMapper.selectCodeList - ==> Parameters: 
+2026-12-24 09:10:02.090 DEBUG [exec-1] c.e.m.CodeMapper.selectCodeList - <==      Total: 1520
+2026-12-24 09:10:03.000 DEBUG [exec-1] c.e.m.StockMapper.deleteStockTemp - ==>  Preparing: DELETE FROM TB_STOCK_TEMP WHERE WORK_DT < ?
+2026-12-24 09:10:03.001 DEBUG [exec-1] c.e.m.StockMapper.deleteStockTemp - ==> Parameters: 20261217(String)
+2026-12-24 09:10:05.345 DEBUG [exec-1] c.e.m.StockMapper.deleteStockTemp - <==    Updates: 0
+### 실행된 SQL 문장만 뽑기 (Preparing:)
+> MyBatis 는 실행 직전 SQL 을 Preparing: 뒤에 한 줄로 남깁니다. ? 가 든 원래 문장만 볼 때 씁니다. 매퍼 로그 레벨이 DEBUG 여야 나옵니다.
+--- 코드
+// 사용
+String word = "Preparing: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at >= 0) {
+            System.out.println(line.substring(at + word.length()));
+        }
+    }
+}
+--- 결과
+SELECT a.ORDER_NO , a.CUST_CD , b.CUST_NM FROM TB_ORDER a , TB_CUST b WHERE a.CUST_CD = b.CUST_CD(+) AND a.ORDER_DT >= ? AND a.CUST_CD = ? AND a.QTY > ?
+SELECT PART_NO , PART_NM FROM TB_PART WHERE PART_NO = ?
+INSERT INTO TB_ORDER_DTL ( ORDER_NO , SEQ , PART_NO , QTY , REMARK ) VALUES ( ? , ? , ? , ? , ? )
+UPDATE TB_STOCK SET QTY = QTY - ? , UPD_ID = ? WHERE WH_CD = ? AND PART_NO = ?
+SELECT CD , CD_NM FROM TB_CODE ORDER BY SORT_NO
+DELETE FROM TB_STOCK_TEMP WHERE WORK_DT < ?
+### Preparing 과 Parameters 를 합쳐 실행할 SQL 로 바꾸기
+> 로그의 SQL 을 DB 툴에 바로 붙여 넣을 수 있게 만듭니다. 문자열은 따옴표를 붙이고 숫자는 그대로, null 은 NULL 로 넣습니다. 값 안에 쉼표 · 괄호 · ? 가 있어도 되고, SQL 안의 '?' 문자열은 건드리지 않습니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 값(타입) 하나. 다른 타입이 로그에 있으면 이름을 더 적는다. */
+static final Pattern VALUE = Pattern.compile("\\G(?:null|(.*?)\\((String|Integer|Long|Short|Double|Float|BigDecimal|Timestamp|Date)\\))(?:, |$)");
+static final Set<String> NUMBERS = new HashSet<>(Arrays.asList("Integer", "Long", "Short", "Double", "Float", "BigDecimal"));
+
+/** SQL 에 그대로 쓸 수 있는 값. */
+static String literal(String value, String type) {
+    if (value == null) {
+        return "NULL";
+    }
+    if (NUMBERS.contains(type)) {
+        return value;
+    }
+    String quoted = "'" + value.replace("'", "''") + "'";
+    return type.equals("Timestamp") ? "TIMESTAMP " + quoted : type.equals("Date") ? "DATE " + quoted : quoted;
+}
+
+/** SQL 의 ? 를 Parameters 값으로 차례로 바꾼다. */
+static String fill(String sql, String params) {
+    Matcher values = VALUE.matcher(params);
+    StringBuilder result = new StringBuilder();
+    boolean quoted = false;
+    for (char c : sql.toCharArray()) {
+        if (c == '\'') {
+            quoted = !quoted;
+        }
+        if (c == '?' && !quoted && values.find()) {
+            result.append(literal(values.group(1), values.group(2)));
+        } else {
+            result.append(c);
+        }
+    }
+    return result.toString();
+}
+
+// 사용
+String sql = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String preparing = after(line, "Preparing:");
+        String params = after(line, "Parameters:");
+        if (preparing != null) {
+            sql = preparing;
+        } else if (params != null && sql != null) {
+            System.out.println(fill(sql, params) + ";");
+        }
+    }
+}
+--- 결과
+SELECT a.ORDER_NO , a.CUST_CD , b.CUST_NM FROM TB_ORDER a , TB_CUST b WHERE a.CUST_CD = b.CUST_CD(+) AND a.ORDER_DT >= '20261201' AND a.CUST_CD = 'C001' AND a.QTY > 10;
+SELECT PART_NO , PART_NM FROM TB_PART WHERE PART_NO = 'FLT-99';
+INSERT INTO TB_ORDER_DTL ( ORDER_NO , SEQ , PART_NO , QTY , REMARK ) VALUES ( 'SO-1001' , 1 , 'FLT-20' , 4 , NULL );
+UPDATE TB_STOCK SET QTY = QTY - 4 , UPD_ID = 'kim01' WHERE WH_CD = 'A01' AND PART_NO = 'FLT-20';
+SELECT CD , CD_NM FROM TB_CODE ORDER BY SORT_NO;
+DELETE FROM TB_STOCK_TEMP WHERE WORK_DT < '20261217';
+### 복사한 로그 두 줄을 SQL 로 바꾸기 (가장 짧은 모양)
+> 값에 쉼표와 ? 가 없을 때 쓰는 짧은 코드입니다. split 으로 값을 나누고 앞에서부터 ? 를 하나씩 바꿉니다. (String) 만 따옴표를 붙이므로 날짜 값이 있으면 날짜 파라미터 예제를 함께 봅니다.
+--- 코드
+// 사용
+List<String> lines = Files.readAllLines(Paths.get("copy.txt"), StandardCharsets.UTF_8);
+String sql = lines.get(0).substring(lines.get(0).indexOf("Preparing:") + "Preparing:".length()).trim();
+String params = lines.get(1).substring(lines.get(1).indexOf("Parameters:") + "Parameters:".length()).trim();
+for (String param : params.split(", ")) {
+    int type = param.lastIndexOf('(');
+    int mark = sql.indexOf('?');
+    if (mark < 0) {
+        break;
+    }
+    String value = type < 0 ? "NULL" : param.substring(0, type);
+    if (param.endsWith("(String)")) {
+        value = "'" + value + "'";
+    }
+    sql = sql.substring(0, mark) + value + sql.substring(mark + 1);
+}
+System.out.println(sql);
+--- 파일 copy.txt
+==>  Preparing: SELECT * FROM TB_STOCK WHERE WH_CD = ? AND QTY < ? AND DEL_YN = ?
+==> Parameters: A01(String), 5(Integer), N(String)
+--- 결과
+SELECT * FROM TB_STOCK WHERE WH_CD = 'A01' AND QTY < 5 AND DEL_YN = 'N'
+### 값 안에 쉼표 · 괄호가 있을 때 값 나누기
+> split(", ") 은 「볼트(M8), 너트」 같은 값을 둘로 쪼갭니다. 「(타입 이름)」 뒤에 쉼표나 줄 끝이 올 때만 값이 끝난 것으로 봅니다. 로그에 다른 타입이 있으면 목록에 더합니다.
+--- 코드
+static final Pattern VALUE = Pattern.compile("\\G(?:null|(.*?)\\((String|Integer|Long|BigDecimal|Timestamp|Date)\\))(?:, |$)");
+
+/** Parameters 뒤의 값 목록. null 파라미터는 null 로 담는다. */
+static List<String> values(String params) {
+    List<String> result = new ArrayList<>();
+    Matcher matcher = VALUE.matcher(params);
+    while (matcher.find()) {
+        result.add(matcher.group(1));
+    }
+    return result;
+}
+
+// 사용
+String word = "Parameters: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at < 0) {
+            continue;
+        }
+        String params = line.substring(at + word.length());
+        System.out.println("split " + params.split(", ").length + "개, 실제 " + values(params).size() + "개");
+        for (String value : values(params)) {
+            System.out.println("  [" + value + "]");
+        }
+    }
+}
+--- 파일 app.log
+09:10:01 ==> Parameters: 볼트(M8), 너트(String), 창고 A, 2층(String), 3(Integer), null
+--- 결과
+split 6개, 실제 4개
+  [볼트(M8), 너트]
+  [창고 A, 2층]
+  [3]
+  [null]
+### 값 안의 ? 와 작은따옴표 처리하기
+> 앞에서부터 ? 를 찾아 바꾸면 방금 넣은 값 안의 ? 까지 바꿔 SQL 이 깨집니다. SQL 을 ? 기준으로 나눠 사이사이에 값을 끼우면 안전합니다. 값의 작은따옴표는 두 개로 늘립니다.
+--- 코드
+/** ? 자리에 values 를 차례로 끼운다. */
+static String fill(String sql, List<String> values) {
+    String[] parts = sql.split("\\?", -1);
+    StringBuilder result = new StringBuilder(parts[0]);
+    for (int i = 1; i < parts.length; i++) {
+        String value = i <= values.size() ? "'" + values.get(i - 1).replace("'", "''") + "'" : "?";
+        result.append(value).append(parts[i]);
+    }
+    return result.toString();
+}
+
+// 사용
+List<String> lines = Files.readAllLines(Paths.get("copy.txt"), StandardCharsets.UTF_8);
+String sql = lines.get(0).substring(lines.get(0).indexOf(": ") + 2);
+String params = lines.get(1).substring(lines.get(1).indexOf(": ") + 2);
+List<String> values = new ArrayList<>();
+for (String part : params.split("\\(String\\)(, |$)")) {
+    values.add(part);
+}
+System.out.println(fill(sql, values));
+--- 파일 copy.txt
+==>  Preparing: UPDATE TB_QNA SET TITLE = ? , BODY = ? WHERE QNA_NO = ?
+==> Parameters: 입고 언제?(String), O'Ring 재고 있나요?(String), Q-15(String)
+--- 결과
+UPDATE TB_QNA SET TITLE = '입고 언제?' , BODY = 'O''Ring 재고 있나요?' WHERE QNA_NO = 'Q-15'
+### 날짜 파라미터를 Oracle 함수로 바꾸기 (Timestamp · Date · LocalDateTime)
+> 날짜 값은 따옴표만 붙이면 세션의 날짜 형식에 따라 에러가 납니다. 타입별로 TO_DATE · TO_TIMESTAMP 를 씌웁니다. LocalDateTime 은 가운데가 T 이고 초가 0 이면 초가 빠지므로 맞춰 줍니다.
+--- 코드
+static String literal(String value, String type) {
+    switch (type) {
+        case "Timestamp":
+            return "TO_TIMESTAMP('" + value + "', 'YYYY-MM-DD HH24:MI:SS.FF')";
+        case "LocalDateTime":
+            String time = value.length() == "2026-12-24T09:00".length() ? value + ":00" : value;
+            return "TO_TIMESTAMP('" + time.replace('T', ' ') + "', 'YYYY-MM-DD HH24:MI:SS.FF')";
+        case "Date":
+        case "LocalDate":
+            return "TO_DATE('" + value + "', 'YYYY-MM-DD')";
+        case "Boolean":
+            return value.equals("true") ? "1" : "0";
+        case "String":
+            return "'" + value.replace("'", "''") + "'";
+        default:
+            return value;
+    }
+}
+
+// 사용
+String word = "Parameters: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at < 0) {
+            continue;
+        }
+        for (String param : line.substring(at + word.length()).split(", ")) {
+            int type = param.lastIndexOf('(');
+            System.out.println(type < 0 ? "NULL" : literal(param.substring(0, type), param.substring(type + 1, param.length() - 1)));
+        }
+    }
+}
+--- 파일 app.log
+09:10:01 ==> Parameters: 2026-12-24 09:00:00.0(Timestamp), 2026-12-24(Date), 2026-12-24T09:00(LocalDateTime), 2026-12-24T09:00:05.120(LocalDateTime), true(Boolean), 1200.50(BigDecimal), null
+--- 결과
+TO_TIMESTAMP('2026-12-24 09:00:00.0', 'YYYY-MM-DD HH24:MI:SS.FF')
+TO_DATE('2026-12-24', 'YYYY-MM-DD')
+TO_TIMESTAMP('2026-12-24 09:00:00', 'YYYY-MM-DD HH24:MI:SS.FF')
+TO_TIMESTAMP('2026-12-24 09:00:05.120', 'YYYY-MM-DD HH24:MI:SS.FF')
+1
+1200.50
+NULL
+### 빈 문자열과 null 파라미터 구분해 보기
+> 빈 문자열은 (String) 만 남고 null 은 타입 없이 null 로 찍힙니다. 조건에 값이 안 들어가 조회가 안 될 때 어느 쪽인지 확인합니다. Oracle 은 빈 문자열을 NULL 로 다룹니다.
+--- 코드
+// 사용
+String word = "Parameters: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at < 0) {
+            continue;
+        }
+        String[] params = line.substring(at + word.length()).split(", ");
+        for (int i = 0; i < params.length; i++) {
+            if (params[i].equals("null")) {
+                System.out.println((i + 1) + "번째 null");
+            } else if (params[i].startsWith("(")) {
+                System.out.println((i + 1) + "번째 빈 문자열");
+            } else if (params[i].startsWith(" ") || params[i].contains(" (")) {
+                System.out.println((i + 1) + "번째 앞뒤 공백 [" + params[i] + "]");
+            }
+        }
+    }
+}
+--- 파일 app.log
+09:10:01 ==>  Preparing: SELECT * FROM TB_PART WHERE PART_NO = ? AND WH_CD = ? AND MAKER = ? AND USE_YN = ?
+09:10:01 ==> Parameters: FLT-20 (String), (String), null, Y(String)
+--- 결과
+1번째 앞뒤 공백 [FLT-20 (String)]
+2번째 빈 문자열
+3번째 null
+### ? 개수와 파라미터 개수가 다른 SQL 찾기
+> 로그가 잘렸거나 값에 줄바꿈이 있으면 두 개수가 어긋납니다. 합치기 전에 확인하면 틀린 SQL 을 돌리는 일을 막습니다. 파라미터가 없는 SQL 은 0 개로 셉니다.
+--- 코드
+static int count(String text, String word) {
+    int count = 0;
+    for (int at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length())) {
+        count++;
+    }
+    return count;
+}
+
+// 사용
+String sql = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int params = line.indexOf("Parameters:");
+        if (line.contains("Preparing: ")) {
+            sql = line.substring(line.indexOf("Preparing: ") + "Preparing: ".length());
+        } else if (params >= 0) {
+            String text = line.substring(params + "Parameters:".length()).trim();
+            int marks = count(sql, "?");
+            int values = text.isEmpty() ? 0 : count(text, "), ") + count(text, "null, ") + 1;
+            System.out.println((marks == values ? "같음 " : "다름 ") + "? " + marks + "개 · 값 " + values + "개 | " + sql);
+        }
+    }
+}
+--- 파일 app.log
+09:10:01 ==>  Preparing: SELECT PART_NM FROM TB_PART WHERE PART_NO = ? AND MAKER = ? AND USE_YN = ?
+09:10:01 ==> Parameters: FLT-20(String), null, Y(String)
+09:10:02 ==>  Preparing: SELECT CD FROM TB_CODE
+09:10:02 ==> Parameters: 
+09:10:03 ==>  Preparing: INSERT INTO TB_MEMO ( MEMO_NO , BODY , REG_ID ) VALUES ( ? , ? , ? )
+09:10:03 ==> Parameters: 15(Integer), 첫째 줄
+둘째 줄(String), kim01(String)
+--- 결과
+같음 ? 3개 · 값 3개 | SELECT PART_NM FROM TB_PART WHERE PART_NO = ? AND MAKER = ? AND USE_YN = ?
+같음 ? 0개 · 값 0개 | SELECT CD FROM TB_CODE
+다름 ? 3개 · 값 2개 | INSERT INTO TB_MEMO ( MEMO_NO , BODY , REG_ID ) VALUES ( ? , ? , ? )
+### 매퍼 id 별 조회 건수 · 수정 건수 보기 (Total: · Updates:)
+> 매퍼가 몇 건을 돌려줬고 몇 건을 바꿨는지 한눈에 봅니다. 매퍼 id 는 로거 이름에 들어 있습니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String total = after(line, "<==      Total: ");
+        String updates = after(line, "<==    Updates: ");
+        if (total != null) {
+            System.out.println(mapperOf(line) + " 조회 " + total + "건");
+        } else if (updates != null) {
+            System.out.println(mapperOf(line) + " 수정 " + updates + "건");
+        }
+    }
+}
+--- 결과
+c.e.m.OrderMapper.selectOrderList 조회 3건
+c.e.m.PartMapper.selectPart 조회 0건
+c.e.m.OrderMapper.insertOrderDtl 수정 1건
+c.e.m.StockMapper.updateStock 수정 1건
+c.e.m.CodeMapper.selectCodeList 조회 1520건
+c.e.m.StockMapper.deleteStockTemp 수정 0건
+### 0건 조회를 조건 값과 함께 찾기 (Total: 0)
+> 「화면에 데이터가 안 나와요」 문의에서 어떤 값으로 찾다가 0 건이 나왔는지 봅니다. Total 줄 앞의 Parameters 를 기억해 두었다가 함께 출력합니다. 여러 스레드가 섞인 로그면 스레드별로 기억해야 합니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+String params = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String values = after(line, "Parameters:");
+        if (values != null) {
+            params = values;
+        } else if ("0".equals(after(line, "Total:"))) {
+            System.out.println(mapperOf(line) + " | " + params);
+        }
+    }
+}
+--- 결과
+c.e.m.PartMapper.selectPart | FLT-99(String)
+### 한 건도 안 바뀐 UPDATE · DELETE 찾기 (Updates: 0)
+> 에러 없이 끝났는데 저장이 안 된 경우를 찾습니다. WHERE 조건에 맞는 행이 없었다는 뜻이므로 SQL 과 값을 함께 확인합니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+// 사용
+String sql = "";
+String params = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("Preparing:")) {
+            sql = after(line, "Preparing:");
+        } else if (line.contains("Parameters:")) {
+            params = after(line, "Parameters:");
+        } else if ("0".equals(after(line, "Updates:"))) {
+            System.out.println(sql + "\n  값: " + params);
+        }
+    }
+}
+--- 결과
+DELETE FROM TB_STOCK_TEMP WHERE WORK_DT < ?
+  값: 20261217(String)
+### 건수가 많은 조회 찾기 (n건 이상)
+> 페이징이 빠져 수천 건을 한 번에 읽는 조회를 찾습니다. 메모리 부족이 났을 때 먼저 봅니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+int limit = 1000;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String total = after(line, "<==      Total: ");
+        if (total != null && Integer.parseInt(total) >= limit) {
+            System.out.println(line.substring(0, 19) + " " + mapperOf(line) + " " + total + "건");
+        }
+    }
+}
+--- 결과
+2026-12-24 09:10:02 c.e.m.CodeMapper.selectCodeList 1520건
+### 특정 매퍼 id 의 SQL 로그만 보기
+> 매퍼 id 앞에 점, 뒤에 공백을 붙여 찾습니다. selectPart 를 찾을 때 selectPartList 가 섞이지 않습니다.
+--- 코드
+// 사용
+String mapperId = "StockMapper.updateStock";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("." + mapperId + " ")) {
+            System.out.println(line);
+        }
+    }
+}
+--- 결과
+2026-12-24 09:10:01.320 DEBUG [exec-1] c.e.m.StockMapper.updateStock - ==>  Preparing: UPDATE TB_STOCK SET QTY = QTY - ? , UPD_ID = ? WHERE WH_CD = ? AND PART_NO = ?
+2026-12-24 09:10:01.321 DEBUG [exec-1] c.e.m.StockMapper.updateStock - ==> Parameters: 4(Integer), kim01(String), A01(String), FLT-20(String)
+2026-12-24 09:10:01.330 DEBUG [exec-1] c.e.m.StockMapper.updateStock - <==    Updates: 1
+### 특정 테이블을 쓰는 SQL 만 보기 (TB_ORDER 와 TB_ORDER_DTL 구분)
+> contains 만 쓰면 TB_ORDER 를 찾을 때 TB_ORDER_DTL 까지 나옵니다. 앞뒤 글자가 이름에 쓰는 글자(영문 · 숫자 · _)가 아닐 때만 찾은 것으로 봅니다.
+--- 코드
+static boolean isNameChar(String text, int at) {
+    return at >= 0 && at < text.length() && (Character.isLetterOrDigit(text.charAt(at)) || text.charAt(at) == '_');
+}
+
+/** table 이 한 단어로 들어 있으면 true. 대소문자는 가리지 않는다. */
+static boolean usesTable(String sql, String table) {
+    String upper = sql.toUpperCase(Locale.ENGLISH);
+    for (int at = upper.indexOf(table); at >= 0; at = upper.indexOf(table, at + 1)) {
+        if (!isNameChar(upper, at - 1) && !isNameChar(upper, at + table.length())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 사용
+String table = "TB_ORDER";
+String word = "Preparing: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at >= 0 && usesTable(line.substring(at + word.length()), table)) {
+            System.out.println(line.substring(at + word.length()));
+        }
+    }
+}
+--- 결과
+SELECT a.ORDER_NO , a.CUST_CD , b.CUST_NM FROM TB_ORDER a , TB_CUST b WHERE a.CUST_CD = b.CUST_CD(+) AND a.ORDER_DT >= ? AND a.CUST_CD = ? AND a.QTY > ?
+### 매퍼 id 별 실행 횟수 세기
+> 자주 도는 SQL 부터 튜닝할 때 순서를 정합니다. Preparing 줄만 세므로 한 번 실행이 한 건입니다.
+--- 코드
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("Preparing: ") && mapperOf(line) != null) {
+            counts.merge(mapperOf(line), 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> list = new ArrayList<>(counts.entrySet());
+list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+for (Map.Entry<String, Integer> e : list) {
+    System.out.println(e.getValue() + "회 " + e.getKey());
+}
+--- 파일 app.log
+09:10:00.101 DEBUG [exec-1] c.e.m.OrderMapper.selectOrder - ==>  Preparing: SELECT * FROM TB_ORDER WHERE ORDER_NO = ?
+09:10:00.103 DEBUG [exec-1] c.e.m.OrderMapper.selectOrder - ==> Parameters: SO-1001(String)
+09:10:00.200 DEBUG [exec-1] c.e.m.CodeMapper.selectCode - ==>  Preparing: SELECT CD_NM FROM TB_CODE WHERE CD = ?
+09:10:00.300 DEBUG [exec-2] c.e.m.CodeMapper.selectCode - ==>  Preparing: SELECT CD_NM FROM TB_CODE WHERE CD = ?
+09:10:00.400 DEBUG [exec-1] c.e.m.CodeMapper.selectCode - ==>  Preparing: SELECT CD_NM FROM TB_CODE WHERE CD = ?
+--- 결과
+3회 c.e.m.CodeMapper.selectCode
+1회 c.e.m.OrderMapper.selectOrder
+### SELECT · INSERT · UPDATE · DELETE · MERGE · CALL 별 건수
+> SQL 의 첫 단어로 나눕니다. WITH 로 시작하면 SELECT 로, 프로시저는 { CALL 의 괄호를 떼고 셉니다. 앞에 힌트가 아닌 주석(/* 매퍼 id */)이 있으면 주석을 먼저 뗍니다.
+--- 코드
+static String kindOf(String sql) {
+    String text = sql.trim();
+    while (text.startsWith("/*") && text.contains("*/")) {
+        text = text.substring(text.indexOf("*/") + 2).trim();
+    }
+    if (text.startsWith("{")) {
+        text = text.substring(1).trim();
+    }
+    String word = text.split("[\\s(]", 2)[0].toUpperCase(Locale.ENGLISH);
+    return word.equals("WITH") ? "SELECT" : word;
+}
+
+// 사용
+String word = "Preparing: ";
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at >= 0) {
+            counts.merge(kindOf(line.substring(at + word.length())), 1, Integer::sum);
+        }
+    }
+}
+System.out.println(counts);
+--- 파일 app.log
+09:10:00 ==>  Preparing: SELECT * FROM TB_ORDER WHERE ORDER_NO = ?
+09:10:01 ==>  Preparing: /* OrderMapper.selectOrderTree */ select ORDER_NO from TB_ORDER
+09:10:02 ==>  Preparing: WITH T AS ( SELECT ORDER_NO FROM TB_ORDER ) SELECT COUNT(*) FROM T
+09:10:03 ==>  Preparing: INSERT INTO TB_ORDER_DTL ( ORDER_NO ) VALUES ( ? )
+09:10:04 ==>  Preparing: MERGE INTO TB_STOCK a USING DUAL ON ( a.PART_NO = ? ) WHEN MATCHED THEN UPDATE SET QTY = ?
+09:10:05 ==>  Preparing: { CALL PKG_STOCK.CLOSE_DAY(?, ?) }
+09:10:06 ==>  Preparing: UPDATE TB_STOCK SET QTY = ? WHERE PART_NO = ?
+--- 결과
+{CALL=1, INSERT=1, MERGE=1, SELECT=3, UPDATE=1}
+### 요청 하나가 실행한 SQL 을 순서대로 보기 (traceId 별 실행 SQL)
+> 화면 버튼 하나가 어떤 SQL 을 어떤 순서로 도는지 봅니다. 요청 번호로 줄을 거른 뒤 값을 채우고 번호와 건수를 붙입니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 값(타입) 하나. 다른 타입이 로그에 있으면 이름을 더 적는다. */
+static final Pattern VALUE = Pattern.compile("\\G(?:null|(.*?)\\((String|Integer|Long|Short|Double|Float|BigDecimal|Timestamp|Date)\\))(?:, |$)");
+static final Set<String> NUMBERS = new HashSet<>(Arrays.asList("Integer", "Long", "Short", "Double", "Float", "BigDecimal"));
+
+/** SQL 에 그대로 쓸 수 있는 값. */
+static String literal(String value, String type) {
+    if (value == null) {
+        return "NULL";
+    }
+    if (NUMBERS.contains(type)) {
+        return value;
+    }
+    String quoted = "'" + value.replace("'", "''") + "'";
+    return type.equals("Timestamp") ? "TIMESTAMP " + quoted : type.equals("Date") ? "DATE " + quoted : quoted;
+}
+
+/** SQL 의 ? 를 Parameters 값으로 차례로 바꾼다. */
+static String fill(String sql, String params) {
+    Matcher values = VALUE.matcher(params);
+    StringBuilder result = new StringBuilder();
+    boolean quoted = false;
+    for (char c : sql.toCharArray()) {
+        if (c == '\'') {
+            quoted = !quoted;
+        }
+        if (c == '?' && !quoted && values.find()) {
+            result.append(literal(values.group(1), values.group(2)));
+        } else {
+            result.append(c);
+        }
+    }
+    return result.toString();
+}
+
+// 사용
+String id = "traceId=a1f3]";
+int no = 0;
+String sql = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.contains(id)) {
+            continue;
+        }
+        if (line.contains("Preparing:")) {
+            sql = after(line, "Preparing:");
+        } else if (line.contains("Parameters:")) {
+            no++;
+            System.out.println(no + ". " + fill(sql, after(line, "Parameters:")));
+        } else if (line.contains("<==")) {
+            System.out.println("   → " + after(line, "<=="));
+        }
+    }
+}
+--- 파일 app.log
+09:10:00.101 DEBUG [traceId=a1f3] c.e.m.StockMapper.selectQty - ==>  Preparing: SELECT QTY FROM TB_STOCK WHERE PART_NO = ? FOR UPDATE
+09:10:00.102 DEBUG [traceId=b27c] c.e.m.PartMapper.selectPart - ==>  Preparing: SELECT PART_NM FROM TB_PART WHERE PART_NO = ?
+09:10:00.103 DEBUG [traceId=a1f3] c.e.m.StockMapper.selectQty - ==> Parameters: FLT-20(String)
+09:10:00.104 DEBUG [traceId=b27c] c.e.m.PartMapper.selectPart - ==> Parameters: BRK-11(String)
+09:10:00.110 DEBUG [traceId=a1f3] c.e.m.StockMapper.selectQty - <==      Total: 1
+09:10:00.111 DEBUG [traceId=b27c] c.e.m.PartMapper.selectPart - <==      Total: 1
+09:10:00.120 DEBUG [traceId=a1f3] c.e.m.StockMapper.updateQty - ==>  Preparing: UPDATE TB_STOCK SET QTY = ? WHERE PART_NO = ?
+09:10:00.121 DEBUG [traceId=a1f3] c.e.m.StockMapper.updateQty - ==> Parameters: 16(Long), FLT-20(String)
+09:10:00.130 DEBUG [traceId=a1f3] c.e.m.StockMapper.updateQty - <==    Updates: 1
+--- 결과
+1. SELECT QTY FROM TB_STOCK WHERE PART_NO = 'FLT-20' FOR UPDATE
+   → Total: 1
+2. UPDATE TB_STOCK SET QTY = 16 WHERE PART_NO = 'FLT-20'
+   → Updates: 1
+### 여러 스레드가 섞인 로그에서 SQL 과 값 짝 맞추기
+> 동시에 실행되면 Preparing 바로 다음 줄이 다른 스레드의 Parameters 일 수 있습니다. 스레드 이름별로 마지막 SQL 을 기억해 짝을 맞춥니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** 값(타입) 하나. 다른 타입이 로그에 있으면 이름을 더 적는다. */
+static final Pattern VALUE = Pattern.compile("\\G(?:null|(.*?)\\((String|Integer|Long|Short|Double|Float|BigDecimal|Timestamp|Date)\\))(?:, |$)");
+static final Set<String> NUMBERS = new HashSet<>(Arrays.asList("Integer", "Long", "Short", "Double", "Float", "BigDecimal"));
+
+/** SQL 에 그대로 쓸 수 있는 값. */
+static String literal(String value, String type) {
+    if (value == null) {
+        return "NULL";
+    }
+    if (NUMBERS.contains(type)) {
+        return value;
+    }
+    String quoted = "'" + value.replace("'", "''") + "'";
+    return type.equals("Timestamp") ? "TIMESTAMP " + quoted : type.equals("Date") ? "DATE " + quoted : quoted;
+}
+
+/** SQL 의 ? 를 Parameters 값으로 차례로 바꾼다. */
+static String fill(String sql, String params) {
+    Matcher values = VALUE.matcher(params);
+    StringBuilder result = new StringBuilder();
+    boolean quoted = false;
+    for (char c : sql.toCharArray()) {
+        if (c == '\'') {
+            quoted = !quoted;
+        }
+        if (c == '?' && !quoted && values.find()) {
+            result.append(literal(values.group(1), values.group(2)));
+        } else {
+            result.append(c);
+        }
+    }
+    return result.toString();
+}
+
+// 사용
+Map<String, String> sqlOfThread = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String thread = between(line, "[", "]");
+        String sql = after(line, "Preparing:");
+        String params = after(line, "Parameters:");
+        if (sql != null) {
+            sqlOfThread.put(thread, sql);
+        } else if (params != null && sqlOfThread.containsKey(thread)) {
+            System.out.println(thread + " " + fill(sqlOfThread.get(thread), params));
+        }
+    }
+}
+--- 파일 app.log
+09:10:00.101 DEBUG [exec-1] c.e.m.OrderMapper.selectOrder - ==>  Preparing: SELECT CUST_CD FROM TB_ORDER WHERE ORDER_NO = ?
+09:10:00.101 DEBUG [exec-2] c.e.m.PartMapper.selectPart - ==>  Preparing: SELECT PART_NM FROM TB_PART WHERE PART_NO = ? AND USE_YN = ?
+09:10:00.103 DEBUG [exec-2] c.e.m.PartMapper.selectPart - ==> Parameters: FLT-20(String), Y(String)
+09:10:00.104 DEBUG [exec-1] c.e.m.OrderMapper.selectOrder - ==> Parameters: SO-1001(String)
+--- 결과
+exec-2 SELECT PART_NM FROM TB_PART WHERE PART_NO = 'FLT-20' AND USE_YN = 'Y'
+exec-1 SELECT CUST_CD FROM TB_ORDER WHERE ORDER_NO = 'SO-1001'
+### 같은 SQL 이 한 요청에서 반복된 것 찾기 (N+1)
+> 목록을 조회한 뒤 행마다 상세를 또 조회하면 같은 SQL 이 줄줄이 찍힙니다. 스레드와 SQL 을 묶어 연달아 실행된 횟수를 세고 기준을 넘으면 알려 줍니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+// 사용
+int limit = 3;
+Map<String, String> lastSql = new HashMap<>();
+Map<String, Integer> repeat = new HashMap<>();
+Map<String, Integer> found = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String sql = after(line, "Preparing:");
+        if (sql == null) {
+            continue;
+        }
+        String thread = between(line, "[", "]");
+        int count = sql.equals(lastSql.put(thread, sql)) ? repeat.get(thread) + 1 : 1;
+        repeat.put(thread, count);
+        if (count >= limit) {
+            found.merge(thread + " " + mapperOf(line), count, Math::max);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : found.entrySet()) {
+    System.out.println(e.getKey() + " 연속 " + e.getValue() + "회");
+}
+--- 파일 app.log
+09:10:00.100 DEBUG [exec-1] c.e.m.OrderMapper.selectOrderList - ==>  Preparing: SELECT ORDER_NO FROM TB_ORDER WHERE ORDER_DT = ?
+09:10:00.110 DEBUG [exec-1] c.e.m.CustMapper.selectCust - ==>  Preparing: SELECT CUST_NM FROM TB_CUST WHERE CUST_CD = ?
+09:10:00.112 DEBUG [exec-2] c.e.m.PartMapper.selectPart - ==>  Preparing: SELECT PART_NM FROM TB_PART WHERE PART_NO = ?
+09:10:00.120 DEBUG [exec-1] c.e.m.CustMapper.selectCust - ==>  Preparing: SELECT CUST_NM FROM TB_CUST WHERE CUST_CD = ?
+09:10:00.130 DEBUG [exec-1] c.e.m.CustMapper.selectCust - ==>  Preparing: SELECT CUST_NM FROM TB_CUST WHERE CUST_CD = ?
+09:10:00.140 DEBUG [exec-1] c.e.m.CustMapper.selectCust - ==>  Preparing: SELECT CUST_NM FROM TB_CUST WHERE CUST_CD = ?
+09:10:00.150 DEBUG [exec-2] c.e.m.PartMapper.selectPart - ==>  Preparing: SELECT PART_NM FROM TB_PART WHERE PART_NO = ?
+--- 결과
+exec-1 c.e.m.CustMapper.selectCust 연속 4회
+### 같은 SQL 을 같은 값으로 두 번 이상 부른 것 찾기 (중복 조회)
+> 공통 코드나 사용자 정보를 화면 하나에서 여러 번 읽는 경우입니다. 값까지 같으므로 한 번만 읽어 넘기거나 캐시를 쓰면 됩니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+int limit = 2;
+Map<String, Integer> counts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String params = after(line, "Parameters:");
+        if (params != null) {
+            counts.merge(mapperOf(line) + " | " + params, 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    if (e.getValue() >= limit) {
+        System.out.println(e.getValue() + "회 " + e.getKey());
+    }
+}
+--- 파일 app.log
+09:10:00.100 DEBUG [exec-1] c.e.m.UserMapper.selectUser - ==> Parameters: kim01(String)
+09:10:00.110 DEBUG [exec-1] c.e.m.CodeMapper.selectCode - ==> Parameters: WH(String)
+09:10:00.120 DEBUG [exec-1] c.e.m.CodeMapper.selectCode - ==> Parameters: UOM(String)
+09:10:00.130 DEBUG [exec-1] c.e.m.UserMapper.selectUser - ==> Parameters: kim01(String)
+09:10:00.140 DEBUG [exec-1] c.e.m.CodeMapper.selectCode - ==> Parameters: WH(String)
+09:10:00.150 DEBUG [exec-1] c.e.m.UserMapper.selectUser - ==> Parameters: kim01(String)
+--- 결과
+3회 c.e.m.UserMapper.selectUser | kim01(String)
+2회 c.e.m.CodeMapper.selectCode | WH(String)
+### 느린 쿼리 찾기 (Parameters 와 Total · Updates 의 시각 차이)
+> MyBatis 로그에는 실행 시간이 없으므로 두 줄의 시각 차이로 잽니다. 조회는 결과를 읽어 오는 시간까지 들어갑니다. 스레드별로 시작 시각을 기억합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+long limitMs = 80;
+Map<String, LocalDateTime> started = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        String thread = between(line, "[", "]");
+        if (time != null && line.contains("==> Parameters:")) {
+            started.put(thread, time);
+        } else if (time != null && line.contains(" - <== ") && started.containsKey(thread)) {
+            long ms = Duration.between(started.remove(thread), time).toMillis();
+            if (ms >= limitMs) {
+                System.out.println(ms + "ms " + mapperOf(line));
+            }
+        }
+    }
+}
+--- 결과
+89ms c.e.m.CodeMapper.selectCodeList
+2344ms c.e.m.StockMapper.deleteStockTemp
+### 매퍼별 실행 횟수 · 평균 · 최대 시간 보기
+> 한 번은 빨라도 많이 도는 SQL 이 전체를 느리게 합니다. 합계 시간이 큰 순서로 세워 튜닝 대상을 고릅니다. 같은 매퍼가 동시에 도는 로그면 started 의 키에 스레드 이름도 붙입니다.
+--- 코드
+static class Stat {
+    int count;
+    long total;
+    long max;
+}
+
+static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
+
+/** 줄 맨 앞 시각(HH:mm:ss.SSS). 시각이 아니면 null. */
+static LocalTime timeOf(String line) {
+    try {
+        return line.length() < 12 ? null : LocalTime.parse(line.substring(0, 12), TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+Map<String, LocalTime> started = new HashMap<>();
+Map<String, Stat> stats = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalTime time = timeOf(line);
+        String mapper = mapperOf(line);
+        if (time == null || mapper == null) {
+            continue;
+        }
+        if (line.contains("==>  Preparing:")) {
+            started.put(mapper, time);
+        } else if (line.contains(" - <== ") && started.containsKey(mapper)) {
+            long ms = Duration.between(started.remove(mapper), time).toMillis();
+            Stat stat = stats.computeIfAbsent(mapper, key -> new Stat());
+            stat.count++;
+            stat.total += ms;
+            stat.max = Math.max(stat.max, ms);
+        }
+    }
+}
+List<Map.Entry<String, Stat>> list = new ArrayList<>(stats.entrySet());
+list.sort(Comparator.comparing(e -> -e.getValue().total));
+for (Map.Entry<String, Stat> e : list) {
+    Stat s = e.getValue();
+    System.out.println(e.getKey() + " " + s.count + "회 합계 " + s.total + "ms 평균 " + s.total / s.count + "ms 최대 " + s.max + "ms");
+}
+--- 파일 app.log
+09:10:00.100 DEBUG c.e.m.OrderMapper.selectList - ==>  Preparing: SELECT * FROM TB_ORDER
+09:10:00.220 DEBUG c.e.m.OrderMapper.selectList - <==      Total: 30
+09:10:00.300 DEBUG c.e.m.CustMapper.selectCust - ==>  Preparing: SELECT * FROM TB_CUST WHERE CUST_CD = ?
+09:10:00.350 DEBUG c.e.m.CustMapper.selectCust - <==      Total: 1
+09:10:00.400 DEBUG c.e.m.CustMapper.selectCust - ==>  Preparing: SELECT * FROM TB_CUST WHERE CUST_CD = ?
+09:10:00.460 DEBUG c.e.m.CustMapper.selectCust - <==      Total: 1
+09:10:00.500 DEBUG c.e.m.CustMapper.selectCust - ==>  Preparing: SELECT * FROM TB_CUST WHERE CUST_CD = ?
+09:10:00.540 DEBUG c.e.m.CustMapper.selectCust - <==      Total: 1
+--- 결과
+c.e.m.CustMapper.selectCust 3회 합계 150ms 평균 50ms 최대 60ms
+c.e.m.OrderMapper.selectList 1회 합계 120ms 평균 120ms 최대 120ms
+### 파라미터 값으로 SQL 찾기 (이 주문번호를 건드린 SQL)
+> 값과 「(」 를 붙여 찾으면 SO-1001 로 찾을 때 SO-10011 이 나오지 않습니다. 줄의 맨 앞이거나 쉼표 뒤인지도 확인합니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+// 사용
+String value = "SO-1001";
+String sql = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String params = after(line, "Parameters:");
+        if (line.contains("Preparing:")) {
+            sql = after(line, "Preparing:");
+        } else if (params != null && (", " + params).contains(", " + value + "(")) {
+            System.out.println(sql + "\n  값: " + params);
+        }
+    }
+}
+--- 파일 app.log
+09:10:00 ==>  Preparing: SELECT * FROM TB_ORDER WHERE ORDER_NO = ?
+09:10:00 ==> Parameters: SO-10011(String)
+09:10:01 ==>  Preparing: UPDATE TB_ORDER SET STATUS = ? WHERE ORDER_NO = ?
+09:10:01 ==> Parameters: 20(String), SO-1001(String)
+09:10:02 ==>  Preparing: INSERT INTO TB_ORDER_HIS ( ORDER_NO , REMARK ) VALUES ( ? , ? )
+09:10:02 ==> Parameters: SO-1001(String), 상태 변경(String)
+--- 결과
+UPDATE TB_ORDER SET STATUS = ? WHERE ORDER_NO = ?
+  값: 20(String), SO-1001(String)
+INSERT INTO TB_ORDER_HIS ( ORDER_NO , REMARK ) VALUES ( ? , ? )
+  값: SO-1001(String), 상태 변경(String)
+### INSERT 칼럼과 값을 짝지어 보기 (칼럼 = 값)
+> 칼럼이 수십 개인 INSERT 에서 어느 칼럼에 어떤 값이 들어갔는지 셀 필요가 없습니다. VALUES 안에 SYSDATE 같은 함수가 있으면 ? 자리만 값으로 바꿉니다. 칼럼 목록이 없는 INSERT 는 건너뜁니다. 함수 안에 쉼표가 있는 SQL 은 짝이 밀릴 수 있습니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+// 사용
+String sql = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String params = after(line, "Parameters:");
+        if (line.contains("Preparing:")) {
+            sql = after(line, "Preparing:");
+        }
+        int valuesAt = sql.indexOf("VALUES");
+        int columnEnd = sql.lastIndexOf(')', valuesAt);
+        int markStart = sql.indexOf('(', valuesAt) + 1;
+        int markEnd = sql.lastIndexOf(')');
+        if (params == null || !sql.startsWith("INSERT") || valuesAt < 0 || columnEnd < 0 || markEnd < markStart) {
+            continue;
+        }
+        String[] columns = sql.substring(sql.indexOf('(') + 1, columnEnd).split(",");
+        String[] marks = sql.substring(markStart, markEnd).split(",");
+        String[] values = params.split(", ");
+        int next = 0;
+        for (int i = 0; i < columns.length && i < marks.length; i++) {
+            String value = marks[i].trim();
+            if (value.equals("?") && next < values.length) {
+                value = values[next++];
+            }
+            System.out.println(columns[i].trim() + " = " + value);
+        }
+    }
+}
+--- 파일 app.log
+09:10:01 ==>  Preparing: INSERT INTO TB_ORDER_DTL ( ORDER_NO , SEQ , PART_NO , QTY , REG_DT , REMARK ) VALUES ( ? , ? , ? , ? , SYSDATE , ? )
+09:10:01 ==> Parameters: SO-1001(String), 1(Integer), FLT-20(String), 4(Integer), null
+--- 결과
+ORDER_NO = SO-1001(String)
+SEQ = 1(Integer)
+PART_NO = FLT-20(String)
+QTY = 4(Integer)
+REG_DT = SYSDATE
+REMARK = null
+### 배치 INSERT 에서 건마다 실행 SQL 만들기 (Preparing 한 번에 Parameters 여러 번)
+> ExecutorType.BATCH 로 돌리면 Preparing 은 한 번, Parameters 는 건수만큼 찍힙니다. SQL 을 기억해 두고 Parameters 가 나올 때마다 채웁니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 값(타입) 하나. 다른 타입이 로그에 있으면 이름을 더 적는다. */
+static final Pattern VALUE = Pattern.compile("\\G(?:null|(.*?)\\((String|Integer|Long|Short|Double|Float|BigDecimal|Timestamp|Date)\\))(?:, |$)");
+static final Set<String> NUMBERS = new HashSet<>(Arrays.asList("Integer", "Long", "Short", "Double", "Float", "BigDecimal"));
+
+/** SQL 에 그대로 쓸 수 있는 값. */
+static String literal(String value, String type) {
+    if (value == null) {
+        return "NULL";
+    }
+    if (NUMBERS.contains(type)) {
+        return value;
+    }
+    String quoted = "'" + value.replace("'", "''") + "'";
+    return type.equals("Timestamp") ? "TIMESTAMP " + quoted : type.equals("Date") ? "DATE " + quoted : quoted;
+}
+
+/** SQL 의 ? 를 Parameters 값으로 차례로 바꾼다. */
+static String fill(String sql, String params) {
+    Matcher values = VALUE.matcher(params);
+    StringBuilder result = new StringBuilder();
+    boolean quoted = false;
+    for (char c : sql.toCharArray()) {
+        if (c == '\'') {
+            quoted = !quoted;
+        }
+        if (c == '?' && !quoted && values.find()) {
+            result.append(literal(values.group(1), values.group(2)));
+        } else {
+            result.append(c);
+        }
+    }
+    return result.toString();
+}
+
+// 사용
+String sql = "";
+int count = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8);
+     BufferedWriter writer = Files.newBufferedWriter(Paths.get("batch.sql"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String params = after(line, "Parameters:");
+        if (line.contains("Preparing:")) {
+            sql = after(line, "Preparing:");
+        } else if (params != null) {
+            writer.write(fill(sql, params) + ";\n");
+            count++;
+        }
+    }
+}
+System.out.println(count + "건 저장");
+--- 파일 batch.log
+02:00:00 ==>  Preparing: INSERT INTO TB_STOCK_HIS ( WORK_DT , PART_NO , QTY ) VALUES ( ? , ? , ? )
+02:00:00 ==> Parameters: 20261224(String), FLT-20(String), 120(Integer)
+02:00:00 ==> Parameters: 20261224(String), BRK-11(String), 35(Integer)
+02:00:00 ==> Parameters: 20261224(String), OIL-05(String), 0(Integer)
+--- 결과
+3건 저장
+── 만든 파일: batch.sql
+INSERT INTO TB_STOCK_HIS ( WORK_DT , PART_NO , QTY ) VALUES ( '20261224' , 'FLT-20' , 120 );
+INSERT INTO TB_STOCK_HIS ( WORK_DT , PART_NO , QTY ) VALUES ( '20261224' , 'BRK-11' , 35 );
+INSERT INTO TB_STOCK_HIS ( WORK_DT , PART_NO , QTY ) VALUES ( '20261224' , 'OIL-05' , 0 );
+### SQL 로그에서 테이블 이름 모으기 (FROM · JOIN · INTO · UPDATE)
+> 화면이나 배치가 쓰는 테이블 목록을 만들 때 씁니다. 「FROM A a , B b」 처럼 쉼표로 이은 조인도 읽고, 서브쿼리의 여는 괄호는 건너뜁니다.
+--- 코드
+static final Set<String> BEFORE_TABLE = new HashSet<>(Arrays.asList("FROM", "JOIN", "INTO", "UPDATE"));
+static final Set<String> END_OF_FROM = new HashSet<>(Arrays.asList("WHERE", "SET", "ON", "ORDER", "GROUP", "SELECT", "VALUES", "(", ")",
+        "OF", "NOWAIT", "WAIT", "SKIP"));
+
+static Set<String> tablesOf(String sql) {
+    Set<String> tables = new TreeSet<>();
+    String[] words = sql.toUpperCase(Locale.ENGLISH).replace(",", " , ").replace("(", " ( ").replace(")", " ) ").trim().split("\\s+");
+    boolean inFrom = false;
+    for (int i = 0; i < words.length - 1; i++) {
+        if (END_OF_FROM.contains(words[i])) {
+            inFrom = false;
+        } else if (words[i].equals("FROM")) {
+            inFrom = true;
+        }
+        if ((BEFORE_TABLE.contains(words[i]) || inFrom && words[i].equals(",")) && !END_OF_FROM.contains(words[i + 1])) {
+            tables.add(words[i + 1]);
+        }
+    }
+    return tables;
+}
+
+// 사용
+String word = "Preparing: ";
+Set<String> all = new TreeSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at >= 0) {
+            all.addAll(tablesOf(line.substring(at + word.length())));
+        }
+    }
+}
+System.out.println(all);
+--- 파일 app.log
+09:10:00 ==>  Preparing: SELECT a.ORDER_NO , b.CUST_NM FROM TB_ORDER a , TB_CUST b WHERE a.CUST_CD = b.CUST_CD(+)
+09:10:01 ==>  Preparing: select a.PART_NO from tb_part a left join tb_stock b on a.PART_NO = b.PART_NO
+09:10:02 ==>  Preparing: SELECT COUNT(*) FROM ( SELECT PART_NO FROM TB_PART_HIS WHERE USE_YN = ? )
+09:10:03 ==>  Preparing: INSERT INTO TB_ORDER_DTL(ORDER_NO) VALUES(?)
+09:10:04 ==>  Preparing: UPDATE TB_STOCK SET QTY = ? WHERE PART_NO = ?
+09:10:05 ==>  Preparing: DELETE FROM TB_TEMP
+--- 결과
+[TB_CUST, TB_ORDER, TB_ORDER_DTL, TB_PART, TB_PART_HIS, TB_STOCK, TB_TEMP]
+### 테이블별로 어떤 매퍼가 넣고 고치고 지우는지 보기
+> 「이 테이블을 누가 바꾸나」 를 로그로 확인합니다. INSERT · UPDATE · DELETE 만 봅니다. 테이블 이름은 INSERT INTO 와 DELETE FROM 다음은 셋째 단어, UPDATE 다음은 둘째 단어입니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+Map<String, Set<String>> changes = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String sql = after(line, "Preparing:");
+        if (sql == null) {
+            continue;
+        }
+        String[] words = sql.split("[\\s(]+");
+        String kind = words[0].toUpperCase(Locale.ENGLISH);
+        int tableAt = kind.equals("UPDATE") ? 1 : 2;
+        if ((kind.equals("INSERT") || kind.equals("UPDATE") || kind.equals("DELETE")) && words.length > tableAt) {
+            changes.computeIfAbsent(words[tableAt], key -> new TreeSet<>()).add(kind + " " + mapperOf(line));
+        }
+    }
+}
+for (Map.Entry<String, Set<String>> e : changes.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue());
+}
+--- 결과
+TB_ORDER_DTL [INSERT c.e.m.OrderMapper.insertOrderDtl]
+TB_STOCK [UPDATE c.e.m.StockMapper.updateStock]
+TB_STOCK_TEMP [DELETE c.e.m.StockMapper.deleteStockTemp]
+### WHERE 없는 UPDATE · DELETE 찾기
+> 동적 SQL 의 조건이 모두 빠지면 테이블 전체가 바뀝니다. 운영 반영 전에 개발 서버 로그로 확인합니다. MERGE 와 TRUNCATE 는 보지 않습니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String sql = after(line, "Preparing:");
+        if (sql == null) {
+            continue;
+        }
+        String upper = sql.toUpperCase(Locale.ENGLISH);
+        if ((upper.startsWith("UPDATE ") || upper.startsWith("DELETE ")) && !upper.contains(" WHERE ")) {
+            System.out.println(mapperOf(line) + " | " + sql);
+        }
+    }
+}
+--- 파일 app.log
+09:10:00 DEBUG c.e.m.PartMapper.updateUseYn - ==>  Preparing: UPDATE TB_PART SET USE_YN = ?
+09:10:01 DEBUG c.e.m.PartMapper.updatePart - ==>  Preparing: UPDATE TB_PART SET PART_NM = ? WHERE PART_NO = ?
+09:10:02 DEBUG c.e.m.TempMapper.deleteAll - ==>  Preparing: delete from TB_TEMP
+--- 결과
+c.e.m.PartMapper.updateUseYn | UPDATE TB_PART SET USE_YN = ?
+c.e.m.TempMapper.deleteAll | delete from TB_TEMP
+### IN 조건의 ? 개수만 다른 SQL 을 하나로 묶기
+> foreach 로 만든 IN 은 개수마다 다른 SQL 로 찍혀 건수가 흩어집니다. 연달아 나오는 「? , ?」 를 하나로 줄여 같은 SQL 로 세고, 값이 가장 많았던 개수를 함께 봅니다.
+--- 코드
+/** 쉼표로 이어진 ? 를 하나로 줄인다. */
+static String shrink(String sql) {
+    return sql.replaceAll("\\?(\\s*,\\s*\\?)+", "?");
+}
+
+static int marks(String sql) {
+    return sql.length() - sql.replace("?", "").length();
+}
+
+// 사용
+String word = "Preparing: ";
+Map<String, Integer> counts = new LinkedHashMap<>();
+Map<String, Integer> maxMarks = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at >= 0) {
+            String sql = line.substring(at + word.length());
+            counts.merge(shrink(sql), 1, Integer::sum);
+            maxMarks.merge(shrink(sql), marks(sql), Math::max);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getValue() + "회 (? 최대 " + maxMarks.get(e.getKey()) + "개) " + e.getKey());
+}
+--- 파일 app.log
+09:10:00 ==>  Preparing: SELECT * FROM TB_PART WHERE PART_NO IN ( ? , ? , ? )
+09:10:01 ==>  Preparing: SELECT * FROM TB_PART WHERE PART_NO IN ( ? )
+09:10:02 ==>  Preparing: SELECT * FROM TB_PART WHERE PART_NO IN ( ? , ? , ? , ? , ? )
+09:10:03 ==>  Preparing: SELECT * FROM TB_CUST WHERE CUST_CD = ?
+--- 결과
+3회 (? 최대 5개) SELECT * FROM TB_PART WHERE PART_NO IN ( ? )
+1회 (? 최대 1개) SELECT * FROM TB_CUST WHERE CUST_CD = ?
+### 실행할 SQL 을 .sql 파일로 저장 (매퍼 id 주석을 붙여)
+> 화면을 한 번 눌러 나온 SQL 을 모아 DB 툴에서 하나씩 돌려 봅니다. 문장마다 매퍼 id 와 시각을 주석으로 남깁니다. INSERT · UPDATE · DELETE 가 섞여 있으므로 운영 DB 에서 한꺼번에 돌리지 않습니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+/** 값(타입) 하나. 다른 타입이 로그에 있으면 이름을 더 적는다. */
+static final Pattern VALUE = Pattern.compile("\\G(?:null|(.*?)\\((String|Integer|Long|Short|Double|Float|BigDecimal|Timestamp|Date)\\))(?:, |$)");
+static final Set<String> NUMBERS = new HashSet<>(Arrays.asList("Integer", "Long", "Short", "Double", "Float", "BigDecimal"));
+
+/** SQL 에 그대로 쓸 수 있는 값. */
+static String literal(String value, String type) {
+    if (value == null) {
+        return "NULL";
+    }
+    if (NUMBERS.contains(type)) {
+        return value;
+    }
+    String quoted = "'" + value.replace("'", "''") + "'";
+    return type.equals("Timestamp") ? "TIMESTAMP " + quoted : type.equals("Date") ? "DATE " + quoted : quoted;
+}
+
+/** SQL 의 ? 를 Parameters 값으로 차례로 바꾼다. */
+static String fill(String sql, String params) {
+    Matcher values = VALUE.matcher(params);
+    StringBuilder result = new StringBuilder();
+    boolean quoted = false;
+    for (char c : sql.toCharArray()) {
+        if (c == '\'') {
+            quoted = !quoted;
+        }
+        if (c == '?' && !quoted && values.find()) {
+            result.append(literal(values.group(1), values.group(2)));
+        } else {
+            result.append(c);
+        }
+    }
+    return result.toString();
+}
+
+// 사용
+String sql = "";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8);
+     BufferedWriter writer = Files.newBufferedWriter(Paths.get("run.sql"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String params = after(line, "Parameters:");
+        if (line.contains("Preparing:")) {
+            sql = after(line, "Preparing:");
+        } else if (params != null) {
+            writer.write("-- " + line.substring(0, line.indexOf(' ', 11)) + " " + mapperOf(line) + "\n");
+            writer.write(fill(sql, params) + ";\n\n");
+        }
+    }
+}
+System.out.println("run.sql 저장");
+--- 결과
+run.sql 저장
+── 만든 파일: run.sql
+-- 2026-12-24 09:10:00.103 c.e.m.OrderMapper.selectOrderList
+SELECT a.ORDER_NO , a.CUST_CD , b.CUST_NM FROM TB_ORDER a , TB_CUST b WHERE a.CUST_CD = b.CUST_CD(+) AND a.ORDER_DT >= '20261201' AND a.CUST_CD = 'C001' AND a.QTY > 10;
+
+-- 2026-12-24 09:10:01.201 c.e.m.PartMapper.selectPart
+SELECT PART_NO , PART_NM FROM TB_PART WHERE PART_NO = 'FLT-99';
+
+-- 2026-12-24 09:10:01.311 c.e.m.OrderMapper.insertOrderDtl
+INSERT INTO TB_ORDER_DTL ( ORDER_NO , SEQ , PART_NO , QTY , REMARK ) VALUES ( 'SO-1001' , 1 , 'FLT-20' , 4 , NULL );
+
+-- 2026-12-24 09:10:01.321 c.e.m.StockMapper.updateStock
+UPDATE TB_STOCK SET QTY = QTY - 4 , UPD_ID = 'kim01' WHERE WH_CD = 'A01' AND PART_NO = 'FLT-20';
+
+-- 2026-12-24 09:10:02.001 c.e.m.CodeMapper.selectCodeList
+SELECT CD , CD_NM FROM TB_CODE ORDER BY SORT_NO;
+
+-- 2026-12-24 09:10:03.001 c.e.m.StockMapper.deleteStockTemp
+DELETE FROM TB_STOCK_TEMP WHERE WORK_DT < '20261217';
+### 한 줄 SQL 을 보기 좋게 줄바꿈하기 (FROM · WHERE · AND · 쉼표 앞)
+> 로그의 긴 SQL 을 키워드 앞에서 줄을 바꾸고 쉼표를 줄 앞에 둡니다. 괄호 안(함수 · 서브쿼리)과 따옴표 안은 그대로 둡니다. BETWEEN 의 AND 는 줄을 바꾸지 않습니다.
+--- 코드
+static final Set<String> NEW_LINE = new HashSet<>(Arrays.asList("FROM", "WHERE", "AND", "ORDER", "GROUP", "HAVING", "SET", "VALUES", ","));
+static final int KEYWORD_WIDTH = 6;
+
+static String format(String sql) {
+    StringBuilder result = new StringBuilder();
+    int depth = 0;
+    boolean quoted = false;
+    boolean between = false;
+    for (String word : sql.trim().split("\\s+")) {
+        String upper = word.toUpperCase(Locale.ENGLISH);
+        boolean top = depth == 0 && !quoted;
+        if (top && NEW_LINE.contains(upper) && !(between && upper.equals("AND"))) {
+            result.append('\n').append(String.format("%" + KEYWORD_WIDTH + "s", word));
+        } else {
+            result.append(result.length() == 0 ? "" : " ").append(word);
+        }
+        between = top && (upper.equals("BETWEEN") || between && !upper.equals("AND"));
+        for (char c : word.toCharArray()) {
+            if (c == '\'') {
+                quoted = !quoted;
+            } else if (!quoted && c == '(') {
+                depth++;
+            } else if (!quoted && c == ')') {
+                depth--;
+            }
+        }
+    }
+    return result.toString();
+}
+
+// 사용
+String word = "Preparing: ";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int at = line.indexOf(word);
+        if (at >= 0) {
+            System.out.println(format(line.substring(at + word.length())) + "\n");
+        }
+    }
+}
+--- 파일 app.log
+09:10:00 ==>  Preparing: SELECT a.ORDER_NO , NVL(a.QTY , 0) AS QTY , b.CUST_NM FROM TB_ORDER a , TB_CUST b WHERE a.CUST_CD = b.CUST_CD(+) AND a.ORDER_DT BETWEEN ? AND ? AND a.MEMO LIKE '% AND %' ORDER BY a.ORDER_NO
+09:10:01 ==>  Preparing: UPDATE TB_STOCK SET QTY = ? , UPD_DT = SYSDATE WHERE PART_NO = ?
+--- 결과
+SELECT a.ORDER_NO
+     , NVL(a.QTY , 0) AS QTY
+     , b.CUST_NM
+  FROM TB_ORDER a
+     , TB_CUST b
+ WHERE a.CUST_CD = b.CUST_CD(+)
+   AND a.ORDER_DT BETWEEN ? AND ?
+   AND a.MEMO LIKE '% AND %'
+ ORDER BY a.ORDER_NO
+
+UPDATE TB_STOCK
+   SET QTY = ?
+     , UPD_DT = SYSDATE
+ WHERE PART_NO = ?
+### MyBatis 에러에서 SQL 과 원인 뽑기 (### SQL: · ### Cause:)
+> MyBatis 예외 메시지에는 매퍼 · SQL · 원인이 ### 줄로 나옵니다. contains 로 찾으므로 줄 앞에 컨테이너 이름이나 시각이 붙어 있어도 됩니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+// 사용
+String[] words = {"### The error may involve ", "### SQL: ", "### Cause: "};
+String[] names = {"매퍼", "SQL ", "원인"};
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("docker.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (int i = 0; i < words.length; i++) {
+            String value = after(line, words[i]);
+            if (value != null) {
+                System.out.println(names[i] + " " + value);
+            }
+        }
+    }
+}
+--- 파일 docker.log
+order-api | 2026-12-24 09:20:00 ERROR c.e.web.ErrorHandler - 주문 저장 실패
+order-api | org.springframework.dao.DuplicateKeyException: 
+order-api | ### Error updating database.  Cause: java.sql.SQLIntegrityConstraintViolationException: ORA-00001: unique constraint (APP.PK_ORDER) violated
+order-api | ### The error may exist in file [mapper/OrderMapper.xml]
+order-api | ### The error may involve com.example.mapper.OrderMapper.insertOrder-Inline
+order-api | ### The error occurred while setting parameters
+order-api | ### SQL: INSERT INTO TB_ORDER ( ORDER_NO , CUST_CD ) VALUES ( ? , ? )
+order-api | ### Cause: java.sql.SQLIntegrityConstraintViolationException: ORA-00001: unique constraint (APP.PK_ORDER) violated
+order-api |     at com.example.service.OrderService.save(OrderService.java:77)
+--- 결과
+매퍼 com.example.mapper.OrderMapper.insertOrder-Inline
+SQL  INSERT INTO TB_ORDER ( ORDER_NO , CUST_CD ) VALUES ( ? , ? )
+원인 java.sql.SQLIntegrityConstraintViolationException: ORA-00001: unique constraint (APP.PK_ORDER) violated
+### 에러 난 SQL 을 매퍼 · ORA 코드별로 세기
+> 같은 에러가 몇 번 났는지 묶어 봅니다. 매퍼 줄을 기억했다가 ### Cause: 줄에서 ORA-숫자 다섯 자리를 꺼냅니다. ORA 코드가 없으면 예외 이름으로 셉니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+static String codeOf(String cause) {
+    int at = cause.indexOf("ORA-");
+    if (at >= 0 && cause.length() >= at + "ORA-00000".length()) {
+        return cause.substring(at, at + "ORA-00000".length());
+    }
+    int colon = cause.indexOf(':');
+    return colon < 0 ? cause : cause.substring(0, colon);
+}
+
+// 사용
+String mapper = "?";
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("docker.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String involve = after(line, "### The error may involve ");
+        String cause = after(line, "### Cause: ");
+        if (involve != null) {
+            mapper = involve.replace("-Inline", "");
+        } else if (cause != null) {
+            counts.merge(codeOf(cause) + " " + mapper, 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getValue() + "건 " + e.getKey());
+}
+--- 파일 docker.log
+order-api | ### The error may involve com.example.mapper.OrderMapper.insertOrder-Inline
+order-api | ### Cause: java.sql.SQLIntegrityConstraintViolationException: ORA-00001: unique constraint (APP.PK_ORDER) violated
+order-api | ### The error may involve com.example.mapper.PartMapper.updatePart-Inline
+order-api | ### Cause: java.sql.SQLException: ORA-12899: value too large for column "APP"."TB_PART"."PART_NM"
+order-api | ### The error may involve com.example.mapper.OrderMapper.insertOrder-Inline
+order-api | ### Cause: java.sql.SQLIntegrityConstraintViolationException: ORA-00001: unique constraint (APP.PK_ORDER) violated
+order-api | ### The error may involve com.example.mapper.StockMapper.selectStock
+order-api | ### Cause: java.net.SocketTimeoutException: Read timed out
+--- 결과
+2건 ORA-00001 com.example.mapper.OrderMapper.insertOrder
+1건 ORA-12899 com.example.mapper.PartMapper.updatePart
+1건 java.net.SocketTimeoutException com.example.mapper.StockMapper.selectStock
+### 에러가 난 SQL 을 실제 값까지 채워 보기 (결과 줄이 없는 SQL)
+> 예외 메시지에는 ? 만 있고 값이 없습니다. 같은 스레드에서 Parameters 까지 찍히고 Total · Updates 없이 ERROR 가 나온 SQL 이 에러가 난 SQL 입니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** 값(타입) 하나. 다른 타입이 로그에 있으면 이름을 더 적는다. */
+static final Pattern VALUE = Pattern.compile("\\G(?:null|(.*?)\\((String|Integer|Long|Short|Double|Float|BigDecimal|Timestamp|Date)\\))(?:, |$)");
+static final Set<String> NUMBERS = new HashSet<>(Arrays.asList("Integer", "Long", "Short", "Double", "Float", "BigDecimal"));
+
+/** SQL 에 그대로 쓸 수 있는 값. */
+static String literal(String value, String type) {
+    if (value == null) {
+        return "NULL";
+    }
+    if (NUMBERS.contains(type)) {
+        return value;
+    }
+    String quoted = "'" + value.replace("'", "''") + "'";
+    return type.equals("Timestamp") ? "TIMESTAMP " + quoted : type.equals("Date") ? "DATE " + quoted : quoted;
+}
+
+/** SQL 의 ? 를 Parameters 값으로 차례로 바꾼다. */
+static String fill(String sql, String params) {
+    Matcher values = VALUE.matcher(params);
+    StringBuilder result = new StringBuilder();
+    boolean quoted = false;
+    for (char c : sql.toCharArray()) {
+        if (c == '\'') {
+            quoted = !quoted;
+        }
+        if (c == '?' && !quoted && values.find()) {
+            result.append(literal(values.group(1), values.group(2)));
+        } else {
+            result.append(c);
+        }
+    }
+    return result.toString();
+}
+
+// 사용
+Map<String, String> running = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String thread = between(line, "[", "]");
+        if (line.contains("Preparing:")) {
+            running.put(thread, after(line, "Preparing:"));
+        } else if (line.contains("Parameters:") && running.containsKey(thread)) {
+            running.put(thread, fill(running.get(thread), after(line, "Parameters:")));
+        } else if (line.contains(" - <== ")) {
+            running.remove(thread);
+        } else if (line.contains(" ERROR ") && running.containsKey(thread)) {
+            System.out.println(line + "\n  SQL: " + running.remove(thread));
+        }
+    }
+}
+--- 파일 app.log
+09:20:00.100 DEBUG [exec-1] c.e.m.OrderMapper.selectOrder - ==>  Preparing: SELECT * FROM TB_ORDER WHERE ORDER_NO = ?
+09:20:00.101 DEBUG [exec-1] c.e.m.OrderMapper.selectOrder - ==> Parameters: SO-1001(String)
+09:20:00.105 DEBUG [exec-1] c.e.m.OrderMapper.selectOrder - <==      Total: 0
+09:20:00.110 DEBUG [exec-1] c.e.m.OrderMapper.insertOrder - ==>  Preparing: INSERT INTO TB_ORDER ( ORDER_NO , CUST_CD ) VALUES ( ? , ? )
+09:20:00.111 DEBUG [exec-1] c.e.m.OrderMapper.insertOrder - ==> Parameters: SO-1001(String), C001(String)
+09:20:00.120 ERROR [exec-1] c.e.web.ErrorHandler - ORA-00001: unique constraint (APP.PK_ORDER) violated
+09:20:00.300 ERROR [exec-1] c.e.web.ErrorHandler - 세션이 만료되었습니다.
+--- 결과
+09:20:00.120 ERROR [exec-1] c.e.web.ErrorHandler - ORA-00001: unique constraint (APP.PK_ORDER) violated
+  SQL: INSERT INTO TB_ORDER ( ORDER_NO , CUST_CD ) VALUES ( 'SO-1001' , 'C001' )
+### 조회 결과 로그를 칼럼 이름과 함께 읽기 (Columns · Row → Map)
+> 로그 레벨이 TRACE 면 MyBatis 가 결과 행까지 남깁니다. Columns 줄의 이름과 Row 줄의 값을 차례로 짝지어 Map 으로 만듭니다. 값 안에 쉼표가 있으면 칼럼이 밀리므로 개수가 다른 행은 원문을 보여 줍니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** 이름과 값의 개수가 다르면 null. */
+static Map<String, String> toRow(String[] names, String text) {
+    String[] values = text.split(", ", -1);
+    if (values.length != names.length) {
+        return null;
+    }
+    Map<String, String> row = new LinkedHashMap<>();
+    for (int i = 0; i < names.length; i++) {
+        row.put(names[i], values[i]);
+    }
+    return row;
+}
+
+// 사용
+String[] names = {};
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String columns = after(line, "<==    Columns: ");
+        String values = after(line, "<==        Row: ");
+        if (columns != null) {
+            names = columns.split(", ");
+        } else if (values != null) {
+            Map<String, String> row = toRow(names, values);
+            System.out.println(row == null ? "개수 다름: " + values : row.toString());
+        }
+    }
+}
+--- 파일 app.log
+09:10:00 TRACE c.e.m.StockMapper.selectStock - <==    Columns: WH_CD, PART_NO, QTY
+09:10:00 TRACE c.e.m.StockMapper.selectStock - <==        Row: A01, FLT-20, 120
+09:10:00 TRACE c.e.m.StockMapper.selectStock - <==        Row: B02, FLT-20, null
+09:10:00 TRACE c.e.m.StockMapper.selectStock - <==        Row: B02, 볼트, 너트, 5
+09:10:00 DEBUG c.e.m.StockMapper.selectStock - <==      Total: 3
+--- 결과
+{WH_CD=A01, PART_NO=FLT-20, QTY=120}
+{WH_CD=B02, PART_NO=FLT-20, QTY=null}
+개수 다름: B02, 볼트, 너트, 5
+### 조회 결과 로그에서 칼럼 하나만 모으기 (Row 의 n번째 값)
+> 로그에 찍힌 행에서 주문번호만 뽑아 다시 조회하거나 IN 조건으로 붙여 넣을 때 씁니다. 칼럼 위치는 Columns 줄에서 이름으로 찾고, 그 칼럼이 없는 조회는 건너뜁니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+// 사용
+String column = "ORDER_NO";
+int index = -1;
+Set<String> found = new LinkedHashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String columns = after(line, "Columns: ");
+        String row = after(line, "Row: ");
+        if (columns != null) {
+            index = Arrays.asList(columns.split(", ")).indexOf(column);
+        } else if (row != null && index >= 0) {
+            String[] values = row.split(", ", -1);
+            if (index < values.length) {
+                found.add(values[index]);
+            }
+        }
+    }
+}
+System.out.println(found);
+System.out.println("IN ('" + String.join("', '", found) + "')");
+--- 파일 app.log
+09:10:00 TRACE c.e.m.CodeMapper.selectCode - <==    Columns: CD, CD_NM
+09:10:00 TRACE c.e.m.CodeMapper.selectCode - <==        Row: 10, 접수
+09:10:01 TRACE c.e.m.OrderMapper.selectList - <==    Columns: CUST_CD, ORDER_NO, STATUS
+09:10:01 TRACE c.e.m.OrderMapper.selectList - <==        Row: C001, SO-1001, 10
+09:10:01 TRACE c.e.m.OrderMapper.selectList - <==        Row: C002, SO-1002, 20
+09:10:01 TRACE c.e.m.OrderMapper.selectList - <==        Row: C002, SO-1002, 30
+--- 결과
+[SO-1001, SO-1002]
+IN ('SO-1001', 'SO-1002')
+### 트랜잭션마다 실행한 SQL 과 커밋 · 롤백 보기
+> Spring 의 트랜잭션 로그(DataSourceTransactionManager DEBUG)와 MyBatis 로그를 함께 읽습니다. 저장했는데 데이터가 없을 때 롤백됐는지 확인합니다.
+--- 코드
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+// 사용
+Map<String, List<String>> sqls = new HashMap<>();
+Map<String, String> names = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String thread = between(line, "[", "]");
+        String name = between(line, "Creating new transaction with name [", "]");
+        String end = after(line, "Initiating transaction ");
+        if (name != null) {
+            names.put(thread, name);
+            sqls.put(thread, new ArrayList<>());
+        } else if (line.contains("Preparing:") && sqls.containsKey(thread)) {
+            sqls.get(thread).add(mapperOf(line));
+        } else if (end != null && sqls.containsKey(thread)) {
+            System.out.println(names.remove(thread) + " → " + end + " " + sqls.remove(thread));
+        }
+    }
+}
+--- 파일 app.log
+09:30:00 DEBUG [exec-1] o.s.j.d.DataSourceTransactionManager - Creating new transaction with name [c.e.OrderService.save]: PROPAGATION_REQUIRED,ISOLATION_DEFAULT
+09:30:00 DEBUG [exec-1] c.e.m.OrderMapper.insertOrder - ==>  Preparing: INSERT INTO TB_ORDER ( ORDER_NO ) VALUES ( ? )
+09:30:00 DEBUG [exec-2] o.s.j.d.DataSourceTransactionManager - Creating new transaction with name [c.e.PartService.edit]: PROPAGATION_REQUIRED,ISOLATION_DEFAULT
+09:30:00 DEBUG [exec-2] c.e.m.PartMapper.updatePart - ==>  Preparing: UPDATE TB_PART SET PART_NM = ? WHERE PART_NO = ?
+09:30:01 DEBUG [exec-1] c.e.m.StockMapper.updateStock - ==>  Preparing: UPDATE TB_STOCK SET QTY = ? WHERE PART_NO = ?
+09:30:01 DEBUG [exec-2] o.s.j.d.DataSourceTransactionManager - Initiating transaction commit
+09:30:01 DEBUG [exec-1] o.s.j.d.DataSourceTransactionManager - Initiating transaction rollback
+--- 결과
+c.e.PartService.edit → commit [c.e.m.PartMapper.updatePart]
+c.e.OrderService.save → rollback [c.e.m.OrderMapper.insertOrder, c.e.m.StockMapper.updateStock]
+### 매퍼 캐시 적중률 보기 (Cache Hit Ratio)
+> 매퍼 XML 에 <cache/> 를 켜면 조회마다 적중률이 찍힙니다. 매퍼별로 마지막 값만 남기고 낮은 것부터 봅니다. 계속 0.0 이면 캐시가 도움이 안 되는 매퍼입니다.
+--- 코드
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+// 사용
+Map<String, Double> ratios = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String mapper = between(line, "Cache Hit Ratio [", "]");
+        if (mapper != null) {
+            ratios.put(mapper, Double.parseDouble(after(line, "]:")));
+        }
+    }
+}
+List<Map.Entry<String, Double>> list = new ArrayList<>(ratios.entrySet());
+list.sort(Map.Entry.comparingByValue());
+for (Map.Entry<String, Double> e : list) {
+    System.out.println(Math.round(e.getValue() * 100) + "% " + e.getKey());
+}
+--- 파일 app.log
+09:10:00 DEBUG c.e.mapper.CodeMapper - Cache Hit Ratio [com.example.mapper.CodeMapper]: 0.0
+09:10:01 DEBUG c.e.mapper.CodeMapper - Cache Hit Ratio [com.example.mapper.CodeMapper]: 0.5
+09:10:02 DEBUG c.e.mapper.OrderMapper - Cache Hit Ratio [com.example.mapper.OrderMapper]: 0.0
+09:10:03 DEBUG c.e.mapper.CodeMapper - Cache Hit Ratio [com.example.mapper.CodeMapper]: 0.6666666666666666
+09:10:04 DEBUG c.e.mapper.OrderMapper - Cache Hit Ratio [com.example.mapper.OrderMapper]: 0.0
+--- 결과
+0% com.example.mapper.OrderMapper
+67% com.example.mapper.CodeMapper
+### 어제 로그에는 없고 오늘 처음 나온 매퍼 찾기
+> 배포 뒤 새로 돌기 시작한 SQL 을 찾습니다. 두 파일의 매퍼 id 를 모아 빼기만 합니다. 거꾸로 빼면 더 이상 안 쓰는 매퍼가 나옵니다.
+--- 코드
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+static Set<String> mappers(Path path) throws IOException {
+    Set<String> result = new TreeSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains("Preparing: ")) {
+                result.add(mapperOf(line));
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<String> added = mappers(Paths.get("app.2026-12-24.log"));
+Set<String> removed = mappers(Paths.get("app.2026-12-23.log"));
+Set<String> yesterday = new TreeSet<>(removed);
+removed.removeAll(added);
+added.removeAll(yesterday);
+System.out.println("새로 나옴: " + added);
+System.out.println("안 나옴: " + removed);
+--- 파일 app.2026-12-23.log
+09:10:00 DEBUG c.e.m.OrderMapper.selectList - ==>  Preparing: SELECT * FROM TB_ORDER
+09:10:01 DEBUG c.e.m.OrderMapper.selectOld - ==>  Preparing: SELECT * FROM TB_ORDER_OLD
+--- 파일 app.2026-12-24.log
+09:10:00 DEBUG c.e.m.OrderMapper.selectList - ==>  Preparing: SELECT * FROM TB_ORDER
+09:10:01 DEBUG c.e.m.OrderMapper.selectListV2 - ==>  Preparing: SELECT * FROM TB_ORDER
+--- 결과
+새로 나옴: [c.e.m.OrderMapper.selectListV2]
+안 나옴: [c.e.m.OrderMapper.selectOld]
+### p6spy 한 줄 로그에서 실행 시간과 SQL 읽기 (split 개수 지정)
+> p6spy 기본 형식은 「시각|걸린 시간|종류|connection|url|? 있는 SQL|값이 든 SQL」 입니다. 앞 다섯 값만 나누고, 남은 텍스트는 두 SQL 에 든 | 개수가 같으므로 절반에서 나눕니다. 그래서 SQL 안에 || 가 있어도 됩니다. commit 줄은 건너뜁니다.
+--- 코드
+// 사용
+long limitMs = 100;
+int columns = 6;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("spy.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] parts = line.split("\\|", columns);
+        if (parts.length < columns || !parts[2].equals("statement")) {
+            continue;
+        }
+        long ms = Long.parseLong(parts[1]);
+        List<String> pieces = Arrays.asList(parts[5].split("\\|", -1));
+        String sql = String.join("|", pieces.subList(pieces.size() / 2, pieces.size()));
+        System.out.println(ms + "ms" + (ms >= limitMs ? " 느림 " : " ") + sql);
+    }
+}
+--- 파일 spy.log
+1798070400100|12|statement|connection 3|jdbc:oracle:thin:@10.0.0.5:1521/APP|SELECT * FROM TB_PART WHERE PART_NO = ?|SELECT * FROM TB_PART WHERE PART_NO = 'FLT-20'
+1798070400300|340|statement|connection 3|jdbc:oracle:thin:@10.0.0.5:1521/APP|UPDATE TB_STOCK SET QTY = ?|UPDATE TB_STOCK SET QTY = 4
+1798070400310|1|commit|connection 3|jdbc:oracle:thin:@10.0.0.5:1521/APP||
+1798070400400|8|statement|connection 4|jdbc:oracle:thin:@10.0.0.5:1521/APP|SELECT CD || ':' || CD_NM FROM TB_CODE WHERE GRP = ?|SELECT CD || ':' || CD_NM FROM TB_CODE WHERE GRP = 'WH'
+--- 결과
+12ms SELECT * FROM TB_PART WHERE PART_NO = 'FLT-20'
+340ms 느림 UPDATE TB_STOCK SET QTY = 4
+8ms SELECT CD || ':' || CD_NM FROM TB_CODE WHERE GRP = 'WH'
+### p6spy 여러 줄 로그에서 완성된 SQL 만 읽기 (took ... ms | statement)
+> MultiLineFormat 은 머리 줄 아래에 ? 가 있는 SQL 과 값이 든 SQL 을 차례로 찍고 세미콜론으로 끝냅니다. 다음 머리 줄이 나올 때까지를 한 덩어리로 모읍니다. 매퍼 SQL 이 여러 줄이면 두 SQL 의 줄 수가 같으므로 뒤쪽 절반만 씁니다.
+--- 코드
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+static void print(String took, List<String> body) {
+    if (took != null) {
+        System.out.println(took + "ms");
+        for (String line : body.subList(body.size() / 2, body.size())) {
+            System.out.println("  " + line);
+        }
+    }
+}
+
+// 사용
+String took = null;
+List<String> body = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("spy.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.startsWith("#")) {
+            print(took, body);
+            body.clear();
+            took = line.contains("| statement |") ? between(line, "took ", "ms") : null;
+        } else if (!line.trim().isEmpty()) {
+            body.add(line);
+        }
+    }
+}
+print(took, body);
+--- 파일 spy.log
+#1798070400100 | took 12ms | statement | connection 3| url jdbc:oracle:thin:@10.0.0.5:1521/APP
+SELECT PART_NO
+     , PART_NM
+  FROM TB_PART
+ WHERE PART_NO = ?
+SELECT PART_NO
+     , PART_NM
+  FROM TB_PART
+ WHERE PART_NO = 'FLT-20';
+#1798070400110 | took 0ms | commit | connection 3| url jdbc:oracle:thin:@10.0.0.5:1521/APP
+;
+#1798070400200 | took 5ms | statement | connection 3| url jdbc:oracle:thin:@10.0.0.5:1521/APP
+DELETE FROM TB_TEMP WHERE WORK_DT < ?
+DELETE FROM TB_TEMP WHERE WORK_DT < '20261217';
+--- 결과
+12ms
+  SELECT PART_NO
+       , PART_NM
+    FROM TB_PART
+   WHERE PART_NO = 'FLT-20';
+5ms
+  DELETE FROM TB_TEMP WHERE WORK_DT < '20261217';
+### log4jdbc 여러 줄 SQL 과 실행 시간 읽기 (executed in n msec)
+> jdbc.sqltiming 은 로그 줄 다음에 SQL 을 여러 줄로 찍고 「{executed in 12 msec}」 로 끝냅니다. 끝 표시가 나올 때까지 모아 SQL 하나로 만듭니다.
+--- 코드
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+// 사용
+StringBuilder sql = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf("jdbc.sqltiming - ");
+        String ms = between(line, "{executed in ", " msec}");
+        if (start >= 0) {
+            sql = new StringBuilder(line.substring(start + "jdbc.sqltiming - ".length()));
+        } else if (sql != null && ms == null) {
+            sql.append('\n').append(line);
+        }
+        if (ms != null && sql != null) {
+            System.out.println("[" + ms + "ms]\n" + sql.toString().trim());
+            sql = null;
+        }
+    }
+}
+--- 파일 app.log
+2026-12-24 09:10:00 INFO  [exec-1] jdbc.sqltiming - SELECT PART_NO
+     , QTY
+  FROM TB_STOCK
+ WHERE WH_CD = 'A01' 
+ {executed in 12 msec}
+2026-12-24 09:10:01 INFO  [exec-1] c.e.StockService - 재고 조회 완료
+2026-12-24 09:10:02 INFO  [exec-1] jdbc.sqltiming - UPDATE TB_STOCK
+   SET QTY = 4
+ WHERE PART_NO = 'FLT-20' 
+ {executed in 231 msec}
+--- 결과
+[12ms]
+SELECT PART_NO
+     , QTY
+  FROM TB_STOCK
+ WHERE WH_CD = 'A01'
+[231ms]
+UPDATE TB_STOCK
+   SET QTY = 4
+ WHERE PART_NO = 'FLT-20'
+### log4jdbc 결과 표에서 값 읽기 (jdbc.resultsettable)
+> 조회 결과를 |---| 모양 표로 찍은 로그입니다. 첫 표 줄은 칼럼 이름, 나머지는 행입니다. 가로줄은 건너뛰고 | 로 나눠 공백을 뗍니다. 여기서는 QTY 칼럼만 합산합니다.
+--- 코드
+static String[] cells(String line) {
+    String[] cells = line.substring(1, line.lastIndexOf('|')).split("\\|", -1);
+    for (int i = 0; i < cells.length; i++) {
+        cells[i] = cells[i].trim();
+    }
+    return cells;
+}
+
+// 사용
+List<String> names = null;
+long total = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.startsWith("|")) {
+            names = null;
+            continue;
+        }
+        if (line.startsWith("|--") || line.length() < 2) {
+            continue;
+        }
+        String[] cells = cells(line);
+        if (names == null) {
+            names = Arrays.asList(cells);
+            continue;
+        }
+        int qty = names.indexOf("QTY");
+        System.out.println(Arrays.toString(cells));
+        if (qty >= 0 && qty < cells.length && !cells[qty].equals("[null]")) {
+            total += Long.parseLong(cells[qty]);
+        }
+    }
+}
+System.out.println("QTY 합계 " + total);
+--- 파일 app.log
+2026-12-24 09:10:00 INFO  [exec-1] jdbc.resultsettable - 
+|--------|--------|-------|
+|WH_CD   |PART_NO |QTY    |
+|--------|--------|-------|
+|A01     |FLT-20  |120    |
+|B02     |FLT-20  |[null] |
+|B02     |BRK-11  |35     |
+|--------|--------|-------|
+2026-12-24 09:10:01 INFO  [exec-1] c.e.StockService - 재고 조회 완료
+--- 결과
+[A01, FLT-20, 120]
+[B02, FLT-20, [null]]
+[B02, BRK-11, 35]
+QTY 합계 155
+### Hibernate 의 여러 줄 SQL 을 한 줄로 읽기 (format_sql)
+> hibernate.format_sql 을 켜면 「Hibernate:」 다음 줄부터 들여쓴 SQL 이 이어집니다. 들여쓰기가 없는 줄이 나오면 SQL 이 끝난 것으로 봅니다.
+--- 코드
+static List<String> readSqls(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    StringBuilder sql = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean start = line.startsWith("Hibernate:");
+            boolean inside = line.startsWith(" ") || line.isEmpty();
+            if (sql != null && (start || !inside)) {
+                result.add(sql.toString().trim());
+                sql = null;
+            }
+            if (start) {
+                sql = new StringBuilder(line.substring("Hibernate:".length()).trim());
+            } else if (sql != null) {
+                sql.append(' ').append(line.trim());
+            }
+        }
+    }
+    if (sql != null) {
+        result.add(sql.toString().trim());
+    }
+    return result;
+}
+
+// 사용
+for (String sql : readSqls(Paths.get("app.log"))) {
+    System.out.println(sql);
+}
+--- 파일 app.log
+2026-12-24 09:10:00 INFO  [exec-1] c.e.PartController - 부품 조회
+Hibernate: 
+    select
+        p1_0.part_no,
+        p1_0.part_nm 
+    from
+        tb_part p1_0 
+    where
+        p1_0.part_no=?
+2026-12-24 09:10:01 INFO  [exec-1] c.e.PartController - 응답 200
+Hibernate: update tb_part set part_nm=? where part_no=?
+Hibernate: 
+    delete 
+    from
+        tb_temp
+--- 결과
+select p1_0.part_no, p1_0.part_nm from tb_part p1_0 where p1_0.part_no=?
+update tb_part set part_nm=? where part_no=?
+delete from tb_temp
+### Hibernate SQL 과 binding parameter 합치기
+> Hibernate 6 은 「binding parameter (1:VARCHAR) <- [값]」, 5 는 「binding parameter [1] as [VARCHAR] - [값]」 으로 찍습니다. 두 모양 모두 마지막 대괄호가 값입니다. 숫자 타입은 따옴표를 빼고 null 은 NULL 로 넣습니다.
+--- 코드
+static final Set<String> NUMBERS = new HashSet<>(Arrays.asList("INTEGER", "BIGINT", "NUMERIC", "DECIMAL", "DOUBLE"));
+
+/** binding parameter 줄의 값. 값이 없는 줄이면 null. */
+static String literal(String line) {
+    int from = Math.max(line.indexOf(" <- ["), line.indexOf(" - [", line.indexOf(" as [")));
+    if (from < 0 || !line.endsWith("]")) {
+        return null;
+    }
+    String value = line.substring(line.indexOf('[', from) + 1, line.length() - 1);
+    for (String number : NUMBERS) {
+        if (line.substring(0, from).contains(number)) {
+            return value;
+        }
+    }
+    return value.equals("null") ? "NULL" : "'" + value.replace("'", "''") + "'";
+}
+
+// 사용
+String[] parts = null;
+int next = 1;
+StringBuilder sql = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf("org.hibernate.SQL - ");
+        if (start >= 0) {
+            parts = line.substring(start + "org.hibernate.SQL - ".length()).split("\\?", -1);
+            sql = new StringBuilder(parts[0]);
+            next = 1;
+        } else if (parts != null && next < parts.length && line.contains("binding parameter ")) {
+            sql.append(literal(line)).append(parts[next++]);
+        }
+        if (parts != null && next == parts.length) {
+            System.out.println(sql + ";");
+            parts = null;
+        }
+    }
+}
+--- 파일 app.log
+09:10:00 DEBUG [exec-1] org.hibernate.SQL - select part_nm from tb_part where part_no=? and qty>?
+09:10:00 TRACE [exec-1] org.hibernate.orm.jdbc.bind - binding parameter (1:VARCHAR) <- [FLT-20]
+09:10:00 TRACE [exec-1] org.hibernate.orm.jdbc.bind - binding parameter (2:INTEGER) <- [10]
+09:10:01 DEBUG [exec-1] org.hibernate.SQL - select count(*) from tb_part
+09:10:02 DEBUG [exec-1] org.hibernate.SQL - update tb_part set part_nm=?, remark=? where part_no=?
+09:10:02 TRACE [exec-1] o.h.type.descriptor.sql.BasicBinder - binding parameter [1] as [VARCHAR] - [O'Ring]
+09:10:02 TRACE [exec-1] o.h.type.descriptor.sql.BasicBinder - binding parameter [2] as [VARCHAR] - [null]
+09:10:02 TRACE [exec-1] o.h.type.descriptor.sql.BasicBinder - binding parameter [3] as [VARCHAR] - [ORN-01]
+--- 결과
+select part_nm from tb_part where part_no='FLT-20' and qty>10;
+select count(*) from tb_part;
+update tb_part set part_nm='O''Ring', remark=NULL where part_no='ORN-01';
+### SQL 로그 한 건을 DTO 로 만들기 (매퍼 · SQL · 값 · 건수 · 시간)
+> 여러 줄에 나뉜 정보를 객체 하나로 모아 두면 정렬 · 필터를 마음대로 할 수 있습니다. 여기서는 시간이 오래 걸린 순서로 보여 줍니다. 결과 줄이 없는 SQL(실행 중 · 에러)은 목록에 넣지 않습니다.
+--- 코드
+static class SqlRun {
+    String mapper;
+    LocalDateTime start;
+    String sql;
+    String params = "";
+    int count;
+    long ms;
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** word 뒤의 텍스트. word 가 없으면 null. */
+static String after(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** 로거 이름(「 - 」 바로 앞 단어) = 매퍼 id. 없으면 null. */
+static String mapperOf(String line) {
+    int end = line.indexOf(" - ");
+    return end < 0 ? null : line.substring(line.lastIndexOf(' ', end - 1) + 1, end);
+}
+
+static List<SqlRun> readRuns(Path path) throws IOException {
+    List<SqlRun> result = new ArrayList<>();
+    Map<String, SqlRun> running = new HashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String thread = between(line, "[", "]");
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (line.contains("==>  Preparing:")) {
+                SqlRun run = new SqlRun();
+                run.mapper = mapperOf(line);
+                run.start = time;
+                run.sql = after(line, "Preparing:");
+                running.put(thread, run);
+                continue;
+            }
+            SqlRun run = running.get(thread);
+            if (run != null && line.contains("==> Parameters:")) {
+                run.params = after(line, "Parameters:");
+            } else if (run != null && (line.contains("Total: ") || line.contains("Updates: "))) {
+                run.count = Integer.parseInt(line.substring(line.lastIndexOf(' ') + 1));
+                run.ms = Duration.between(run.start, time).toMillis();
+                result.add(running.remove(thread));
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+List<SqlRun> runs = readRuns(Paths.get("app.log"));
+runs.sort(Comparator.comparing(run -> -run.ms));
+for (SqlRun run : runs) {
+    System.out.println(run.ms + "ms " + run.count + "건 " + run.mapper + " [" + run.params + "]");
+}
+--- 결과
+2345ms 0건 c.e.m.StockMapper.deleteStockTemp [20261217(String)]
+90ms 1520건 c.e.m.CodeMapper.selectCodeList []
+27ms 3건 c.e.m.OrderMapper.selectOrderList [20261201(String), C001(String), 10(Integer)]
+10ms 1건 c.e.m.StockMapper.updateStock [4(Integer), kim01(String), A01(String), FLT-20(String)]
+8ms 1건 c.e.m.OrderMapper.insertOrderDtl [SO-1001(String), 1(Integer), FLT-20(String), 4(Integer), null]
+5ms 0건 c.e.m.PartMapper.selectPart [FLT-99(String)]

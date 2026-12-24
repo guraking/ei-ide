@@ -1,0 +1,2662 @@
+## 단어부터 단어까지 구간
+--- 파일 batch.log
+2026-12-24 01:00:00 INFO  스케줄러 실행
+2026-12-24 01:00:01 INFO  배치 시작 job=partSync
+2026-12-24 01:00:05 INFO  수신 건수=120
+2026-12-24 01:00:09 INFO  배치 종료 job=partSync
+2026-12-24 01:05:00 INFO  스케줄러 대기
+2026-12-24 01:10:00 INFO  배치 시작 job=orderClose
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+2026-12-24 01:12:30 INFO  처리 건수=57
+2026-12-24 01:12:31 INFO  배치 종료 job=orderClose
+2026-12-24 01:20:00 INFO  스케줄러 대기
+2026-12-24 02:00:01 INFO  배치 시작 job=partSync
+2026-12-24 02:00:03 WARN  수신 지연
+2026-12-24 02:00:07 INFO  수신 건수=80
+2026-12-24 02:00:08 INFO  배치 종료 job=partSync
+2026-12-24 02:00:10 INFO  스케줄러 종료
+### 시작 단어 줄부터 종료 단어 줄까지 (두 줄 포함)
+> 구간 뽑기의 기본 모양입니다. 구간이 여러 번 나오면 모두 이어서 나옵니다. 종료 줄이 없으면 파일 끝까지 나옵니다.
+--- 코드
+/** start 가 든 줄부터 end 가 든 줄까지. 두 줄도 넣는다. */
+static List<String> readSections(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                inside = true;
+            }
+            if (inside) {
+                result.add(line);
+            }
+            if (line.contains(end)) {
+                inside = false;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSections(Paths.get("batch.log"), "배치 시작", "배치 종료")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 01:00:01 INFO  배치 시작 job=partSync
+2026-12-24 01:00:05 INFO  수신 건수=120
+2026-12-24 01:00:09 INFO  배치 종료 job=partSync
+2026-12-24 01:10:00 INFO  배치 시작 job=orderClose
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+2026-12-24 01:12:30 INFO  처리 건수=57
+2026-12-24 01:12:31 INFO  배치 종료 job=orderClose
+2026-12-24 02:00:01 INFO  배치 시작 job=partSync
+2026-12-24 02:00:03 WARN  수신 지연
+2026-12-24 02:00:07 INFO  수신 건수=80
+2026-12-24 02:00:08 INFO  배치 종료 job=partSync
+### 시작 줄과 종료 줄은 빼고 안쪽 줄만
+> 검사 순서만 다릅니다. 종료 줄을 먼저 보고 끄고, 줄을 담은 다음 시작 줄에서 켭니다.
+--- 코드
+/** start 줄 다음부터 end 줄 바로 앞까지. */
+static List<String> readInside(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(end)) {
+                inside = false;
+            }
+            if (inside) {
+                result.add(line);
+            }
+            if (line.contains(start)) {
+                inside = true;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readInside(Paths.get("batch.log"), "배치 시작", "배치 종료")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 01:00:05 INFO  수신 건수=120
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+2026-12-24 01:12:30 INFO  처리 건수=57
+2026-12-24 02:00:03 WARN  수신 지연
+2026-12-24 02:00:07 INFO  수신 건수=80
+### 시작 줄은 넣고 종료 줄은 빼기
+> 종료 단어가 다음 내용의 첫 줄일 때 씁니다. 여기서는 목차 파일에서 「2.」 장만 꺼내고 「3.」 줄은 넣지 않습니다.
+--- 코드
+/** start 로 시작하는 줄부터 end 로 시작하는 줄 앞까지. */
+static List<String> readChapter(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(end) && !result.isEmpty()) {
+                break;
+            }
+            if (line.startsWith(start) || !result.isEmpty()) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readChapter(Paths.get("manual.txt"), "2.", "3.")) {
+    System.out.println(line);
+}
+--- 파일 manual.txt
+1. 개요
+부품 재고를 관리합니다.
+2. 배포 순서
+서버를 한 대씩 내립니다.
+파일을 바꾸고 다시 올립니다.
+3. 문의
+담당 부서로 연락합니다.
+--- 결과
+2. 배포 순서
+서버를 한 대씩 내립니다.
+파일을 바꾸고 다시 올립니다.
+### 첫 구간만 읽고 파일 읽기를 멈추기
+> 큰 파일의 앞쪽에 있는 구간 하나만 필요할 때 씁니다. 종료 줄에서 바로 리턴하므로 나머지는 읽지 않습니다.
+--- 코드
+/** 첫 구간. 구간이 없으면 빈 목록, 종료 줄이 없으면 파일 끝까지. */
+static List<String> firstSection(Path path, String start, String end) throws IOException {
+    List<String> section = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (section.isEmpty() && !line.contains(start)) {
+                continue;
+            }
+            section.add(line);
+            if (line.contains(end)) {
+                return section;
+            }
+        }
+    }
+    return section;
+}
+
+// 사용
+for (String line : firstSection(Paths.get("batch.log"), "배치 시작", "배치 종료")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 01:00:01 INFO  배치 시작 job=partSync
+2026-12-24 01:00:05 INFO  수신 건수=120
+2026-12-24 01:00:09 INFO  배치 종료 job=partSync
+### 마지막 구간만
+> 가장 최근 실행만 볼 때 씁니다. 시작 줄을 만날 때마다 모으던 것을 비우므로 메모리에는 구간 하나만 남습니다. 아직 안 끝난 구간도 나옵니다.
+--- 코드
+/** 마지막 시작 줄부터 그 종료 줄까지. 종료 줄이 없으면 파일 끝까지. */
+static List<String> lastSection(Path path, String start, String end) throws IOException {
+    List<String> section = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                section.clear();
+                inside = true;
+            }
+            if (inside) {
+                section.add(line);
+            }
+            if (line.contains(end)) {
+                inside = false;
+            }
+        }
+    }
+    return section;
+}
+
+// 사용
+for (String line : lastSection(Paths.get("batch.log"), "배치 시작", "배치 종료")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 02:00:01 INFO  배치 시작 job=partSync
+2026-12-24 02:00:03 WARN  수신 지연
+2026-12-24 02:00:07 INFO  수신 건수=80
+2026-12-24 02:00:08 INFO  배치 종료 job=partSync
+### n번째 구간만
+> 시작 줄이 나온 횟수를 세어 원하는 번호일 때만 담습니다. 구간이 그만큼 없으면 빈 목록입니다.
+--- 코드
+/** nth 번째(1부터) 구간. */
+static List<String> nthSection(Path path, String start, String end, int nth) throws IOException {
+    List<String> section = new ArrayList<>();
+    int number = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                number++;
+            }
+            if (number == nth) {
+                section.add(line);
+                if (line.contains(end)) {
+                    break;
+                }
+            }
+            if (number > nth) {
+                break;
+            }
+        }
+    }
+    return section;
+}
+
+// 사용
+for (String line : nthSection(Paths.get("batch.log"), "배치 시작", "배치 종료", 2)) {
+    System.out.println(line);
+}
+System.out.println("9번째: " + nthSection(Paths.get("batch.log"), "배치 시작", "배치 종료", 9));
+--- 결과
+2026-12-24 01:10:00 INFO  배치 시작 job=orderClose
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+2026-12-24 01:12:30 INFO  처리 건수=57
+2026-12-24 01:12:31 INFO  배치 종료 job=orderClose
+9번째: []
+### 모든 구간을 구간별 목록으로 (List<List<String>>)
+> 구간마다 따로 처리해야 할 때 씁니다. 종료 줄을 만나야 목록에 넣으므로 끝나지 않은 구간은 빠집니다.
+--- 코드
+/** 끝까지 나온 구간들. 구간 하나가 줄 목록 하나. */
+static List<List<String>> sections(Path path, String start, String end) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> section = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                section = new ArrayList<>();
+            }
+            if (section == null) {
+                continue;
+            }
+            section.add(line);
+            if (line.contains(end)) {
+                result.add(section);
+                section = null;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int number = 1;
+for (List<String> section : sections(Paths.get("batch.log"), "배치 시작", "배치 종료")) {
+    System.out.println(number++ + "번째 구간 " + section.size() + "줄, 첫 줄: " + section.get(0));
+}
+--- 결과
+1번째 구간 3줄, 첫 줄: 2026-12-24 01:00:01 INFO  배치 시작 job=partSync
+2번째 구간 6줄, 첫 줄: 2026-12-24 01:10:00 INFO  배치 시작 job=orderClose
+3번째 구간 4줄, 첫 줄: 2026-12-24 02:00:01 INFO  배치 시작 job=partSync
+### 구간의 시작 줄 번호와 종료 줄 번호만 찾기
+> 편집기에서 바로 그 줄로 가거나 sed 로 자를 때 씁니다. 내용은 메모리에 담지 않습니다.
+--- 코드
+// 사용
+String start = "배치 시작";
+String end = "배치 종료";
+int startLine = 0;
+int lineNo = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        if (line.contains(start)) {
+            startLine = lineNo;
+        }
+        if (line.contains(end) && startLine > 0) {
+            System.out.println(startLine + "~" + lineNo + "줄 (" + (lineNo - startLine + 1) + "줄)");
+            startLine = 0;
+        }
+    }
+}
+--- 결과
+2~4줄 (3줄)
+6~11줄 (6줄)
+13~16줄 (4줄)
+### 시작 단어가 나온 줄부터 파일 끝까지
+> 어느 시점 뒤의 로그를 모두 볼 때 씁니다. 한 번 켜지면 끄지 않습니다.
+--- 코드
+/** word 가 처음 나온 줄부터 끝까지. */
+static List<String> readFrom(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean found = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            found = found || line.contains(word);
+            if (found) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readFrom(Paths.get("batch.log"), "02:00:03")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 02:00:03 WARN  수신 지연
+2026-12-24 02:00:07 INFO  수신 건수=80
+2026-12-24 02:00:08 INFO  배치 종료 job=partSync
+2026-12-24 02:00:10 INFO  스케줄러 종료
+### 파일 처음부터 종료 단어가 나온 줄까지
+> 파일 머리말이나 기동 로그처럼 앞부분만 필요할 때 씁니다. 종료 단어가 없으면 파일 전체가 되므로 못 찾았다고 알려 줍니다.
+--- 코드
+// 사용
+String end = "기동 완료";
+boolean found = false;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("boot.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while (!found && (line = reader.readLine()) != null) {
+        System.out.println(line);
+        found = line.contains(end);
+    }
+}
+if (!found) {
+    System.out.println("종료 단어를 찾지 못했습니다: " + end);
+}
+--- 파일 boot.log
+09:00:00 설정 읽기 profile=prod
+09:00:02 DB 접속 완료
+09:00:05 기동 완료 (5초)
+09:00:10 요청 GET /parts
+09:00:11 요청 GET /orders
+--- 결과
+09:00:00 설정 읽기 profile=prod
+09:00:02 DB 접속 완료
+09:00:05 기동 완료 (5초)
+### 시작 단어 줄부터 정해진 줄 수만
+> 종료 단어가 따로 없고 뒤따르는 줄 수가 정해진 로그에 씁니다. 도중에 시작 단어가 또 나오면 그 줄부터 다시 셉니다.
+--- 코드
+/** word 가 든 줄을 포함해 count 줄씩. */
+static List<String> readCount(Path path, String word, int count) throws IOException {
+    List<String> result = new ArrayList<>();
+    int left = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                left = count;
+            }
+            if (left > 0) {
+                result.add(line);
+                left--;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readCount(Paths.get("batch.log"), "ERROR", 3)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+### 종료 단어가 없으면 최대 줄 수에서 끊기
+> 종료 로그가 빠진 파일에서 뒤쪽 전부가 한 구간으로 딸려 오는 것을 막습니다. 끊었을 때는 표시를 남깁니다.
+--- 코드
+static final int MAX_LINES = 4;
+
+/** 구간의 줄들. MAX_LINES 까지 종료 줄이 안 나오면 끊고 표시 줄을 넣는다. */
+static List<String> readLimited(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                count = 1;
+            } else if (count > 0) {
+                count++;
+            }
+            if (count > 0) {
+                result.add(line);
+            }
+            if (line.contains(end)) {
+                count = 0;
+            } else if (count == MAX_LINES) {
+                result.add("... " + MAX_LINES + "줄에서 끊음 (종료 줄 없음)");
+                count = 0;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readLimited(Paths.get("if.log"), "전송 시작", "전송 종료")) {
+    System.out.println(line);
+}
+--- 파일 if.log
+09:00:01 전송 시작 IF-ORD-001
+09:00:02 3건 전송
+09:00:03 전송 종료 IF-ORD-001
+09:10:01 전송 시작 IF-ORD-002
+09:10:02 1건 전송
+09:10:05 재고 조회
+09:10:06 재고 조회
+09:10:07 재고 조회
+09:20:01 전송 시작 IF-ORD-003
+09:20:02 전송 종료 IF-ORD-003
+--- 결과
+09:00:01 전송 시작 IF-ORD-001
+09:00:02 3건 전송
+09:00:03 전송 종료 IF-ORD-001
+09:10:01 전송 시작 IF-ORD-002
+09:10:02 1건 전송
+09:10:05 재고 조회
+09:10:06 재고 조회
+... 4줄에서 끊음 (종료 줄 없음)
+09:20:01 전송 시작 IF-ORD-003
+09:20:02 전송 종료 IF-ORD-003
+### 끝나지 않은 구간까지 표시와 함께 꺼내기
+> 지금 돌고 있거나 도중에 죽은 배치는 종료 줄이 없습니다. 파일이 끝났을 때 남은 구간을 버리지 않고 「진행 중」 으로 알려 줍니다.
+--- 코드
+static void print(String state, List<String> section) {
+    System.out.println("[" + state + "] " + section.size() + "줄");
+    for (String line : section) {
+        System.out.println("  " + line);
+    }
+}
+
+// 사용
+List<String> section = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            section = new ArrayList<>();
+        }
+        if (section != null) {
+            section.add(line);
+            if (line.contains("배치 종료")) {
+                print("완료", section);
+                section = null;
+            }
+        }
+    }
+}
+if (section != null) {
+    print("진행 중", section);
+}
+--- 파일 batch.log
+01:00:01 배치 시작 job=partSync
+01:00:09 배치 종료 job=partSync
+02:00:01 배치 시작 job=orderClose
+02:00:05 처리 1/3
+02:00:40 처리 2/3
+--- 결과
+[완료] 2줄
+  01:00:01 배치 시작 job=partSync
+  01:00:09 배치 종료 job=partSync
+[진행 중] 3줄
+  02:00:01 배치 시작 job=orderClose
+  02:00:05 처리 1/3
+  02:00:40 처리 2/3
+### 안 끝난 구간이 어디에서 멈췄는지 마지막 줄 보기
+> 종료 줄 없이 끝난 배치가 무엇을 하다 멈췄는지 찾습니다. 줄을 모으지 않고 마지막 줄만 기억합니다.
+--- 코드
+// 사용
+String startLine = null;
+String lastLine = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            startLine = line;
+        }
+        if (startLine != null && !line.trim().isEmpty()) {
+            lastLine = line;
+        }
+        if (line.contains("배치 종료")) {
+            startLine = null;
+        }
+    }
+}
+if (startLine == null) {
+    System.out.println("모두 끝났습니다.");
+} else {
+    System.out.println("시작: " + startLine);
+    System.out.println("마지막: " + lastLine);
+}
+--- 파일 batch.log
+01:00:01 배치 시작 job=partSync
+01:00:09 배치 종료 job=partSync
+02:00:01 배치 시작 job=orderClose
+02:00:05 주문 조회 57건
+02:00:06 파일 잠금 기다림 close.lock
+--- 결과
+시작: 02:00:01 배치 시작 job=orderClose
+마지막: 02:00:06 파일 잠금 기다림 close.lock
+### 종료 없이 다시 시작한 구간을 끊어서 나누기
+> 도중에 죽고 다시 돈 배치는 시작 줄이 두 번 이어 나옵니다. 시작 줄을 또 만나면 앞의 것을 「중단」 으로 끝내고 새로 셉니다.
+--- 코드
+// 사용
+String current = null;
+int lines = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            if (current != null) {
+                System.out.println("중단 " + lines + "줄: " + current);
+            }
+            current = line;
+            lines = 0;
+        }
+        if (current != null) {
+            lines++;
+            if (line.contains("배치 종료")) {
+                System.out.println("완료 " + lines + "줄: " + current);
+                current = null;
+            }
+        }
+    }
+}
+if (current != null) {
+    System.out.println("파일 끝 " + lines + "줄: " + current);
+}
+--- 파일 batch.log
+01:00:01 배치 시작 job=partSync
+01:00:03 수신 40건
+01:05:00 배치 시작 job=partSync
+01:05:02 수신 120건
+01:05:04 배치 종료 job=partSync
+02:00:01 배치 시작 job=orderClose
+--- 결과
+중단 2줄: 01:00:01 배치 시작 job=partSync
+완료 3줄: 01:05:00 배치 시작 job=partSync
+파일 끝 1줄: 02:00:01 배치 시작 job=orderClose
+### 시작과 종료의 짝이 안 맞는 줄 목록
+> 종료 없는 시작과 시작 없는 종료를 줄 번호와 함께 모읍니다. 로그가 빠졌거나 배치가 죽은 자리를 찾을 때 먼저 돌려 봅니다.
+--- 코드
+/** 짝이 안 맞는 줄. 이상이 없으면 빈 목록. */
+static List<String> unmatched(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    String open = null;
+    int lineNo = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.contains(start)) {
+                if (open != null) {
+                    result.add("종료 없음 " + open);
+                }
+                open = lineNo + "줄 " + line;
+            } else if (line.contains(end)) {
+                if (open == null) {
+                    result.add("시작 없음 " + lineNo + "줄 " + line);
+                }
+                open = null;
+            }
+        }
+    }
+    if (open != null) {
+        result.add("종료 없음 " + open);
+    }
+    return result;
+}
+
+// 사용
+for (String problem : unmatched(Paths.get("batch.log"), "배치 시작", "배치 종료")) {
+    System.out.println(problem);
+}
+--- 파일 batch.log
+00:59:59 배치 종료 job=nightBackup
+01:00:01 배치 시작 job=partSync
+01:05:00 배치 시작 job=partSync
+01:05:04 배치 종료 job=partSync
+02:00:01 배치 시작 job=orderClose
+--- 결과
+시작 없음 1줄 00:59:59 배치 종료 job=nightBackup
+종료 없음 2줄 01:00:01 배치 시작 job=partSync
+종료 없음 5줄 02:00:01 배치 시작 job=orderClose
+### 시작과 종료가 한 줄에 같이 있을 때
+> 짧은 작업은 시작과 종료가 한 줄에 찍히기도 합니다. 종료 단어는 시작 단어의 뒤쪽에서만 찾아야 앞 구간의 종료와 섞이지 않습니다.
+--- 코드
+/** 구간들. 시작 줄에서는 start 뒤쪽만 보고 종료를 정한다. */
+static List<List<String>> read(Path path, String start, String end) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> section = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int startAt = line.indexOf(start);
+            if (section == null && startAt >= 0) {
+                section = new ArrayList<>();
+                section.add(line);
+                if (line.indexOf(end, startAt + start.length()) < 0) {
+                    continue;
+                }
+            } else if (section != null) {
+                section.add(line);
+                if (!line.contains(end)) {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            result.add(section);
+            section = null;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (List<String> section : read(Paths.get("job.log"), "BEGIN", "END")) {
+    System.out.println(section);
+}
+--- 파일 job.log
+01:00 BEGIN 임시 파일 삭제 END
+01:01 대기
+01:02 BEGIN 재고 집계
+01:03 창고 A01
+01:04 END
+01:05 이전 END 확인 후 BEGIN 메일 발송
+01:06 END
+--- 결과
+[01:00 BEGIN 임시 파일 삭제 END]
+[01:02 BEGIN 재고 집계, 01:03 창고 A01, 01:04 END]
+[01:05 이전 END 확인 후 BEGIN 메일 발송, 01:06 END]
+### 구간이 겹겹이 들어 있을 때 바깥 구간 통째로 (깊이 세기)
+> 안쪽에도 같은 시작 · 종료 단어가 나오면 첫 종료 줄에서 끊기면 안 됩니다. 깊이가 0 으로 돌아온 줄이 바깥 구간의 끝입니다.
+--- 코드
+/** 바깥 구간 목록. 종료가 모자라면 그 구간은 넣지 않는다. */
+static List<List<String>> outerSections(Path path, String start, String end) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> section = new ArrayList<>();
+    int depth = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                depth++;
+            }
+            if (depth == 0) {
+                continue;
+            }
+            section.add(line);
+            if (line.contains(end)) {
+                depth--;
+                if (depth == 0) {
+                    result.add(section);
+                    section = new ArrayList<>();
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (List<String> section : outerSections(Paths.get("proc.log"), "START", "FINISH")) {
+    System.out.println("== " + section.size() + "줄");
+    for (String line : section) {
+        System.out.println(line);
+    }
+}
+--- 파일 proc.log
+01:00:00 START 월마감
+01:00:01   START 주문 집계
+01:00:20   FINISH 주문 집계
+01:00:21   START 재고 집계
+01:01:05   FINISH 재고 집계
+01:01:06 FINISH 월마감
+01:01:10 대기
+01:02:00 START 메일 발송
+01:02:03 FINISH 메일 발송
+--- 결과
+== 6줄
+01:00:00 START 월마감
+01:00:01   START 주문 집계
+01:00:20   FINISH 주문 집계
+01:00:21   START 재고 집계
+01:01:05   FINISH 재고 집계
+01:01:06 FINISH 월마감
+== 2줄
+01:02:00 START 메일 발송
+01:02:03 FINISH 메일 발송
+### 겹겹이 든 구간마다 깊이와 걸린 시간 보기 (Deque)
+> 시작 줄을 쌓아 두고 종료 줄이 나오면 맨 위 것을 꺼내 짝을 맞춥니다. 안쪽 구간이 먼저 끝나므로 안쪽부터 출력됩니다. 자정을 넘기는 배치는 날짜까지 읽어야 시간이 맞습니다.
+--- 코드
+static final int TIME_LENGTH = 8;
+
+/** 줄 맨 앞의 HH:mm:ss. 시각이 없으면 null. */
+static LocalTime timeOf(String line) {
+    try {
+        return line.length() < TIME_LENGTH ? null : LocalTime.parse(line.substring(0, TIME_LENGTH));
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+String start = "START ";
+String end = "FINISH ";
+Deque<String> open = new ArrayDeque<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("proc.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(start)) {
+            open.push(line);
+        } else if (line.contains(end) && !open.isEmpty()) {
+            String startLine = open.pop();
+            String name = startLine.substring(startLine.indexOf(start) + start.length());
+            LocalTime from = timeOf(startLine);
+            LocalTime to = timeOf(line);
+            String took = from == null || to == null ? "시각 없음" : Duration.between(from, to).getSeconds() + "초";
+            System.out.println("깊이 " + (open.size() + 1) + " " + name + " " + took);
+        }
+    }
+}
+--- 파일 proc.log
+01:00:00 START 월마감
+01:00:01   START 주문 집계
+01:00:20   FINISH 주문 집계
+01:00:21   START 재고 집계
+01:00:22     START 창고 A01
+01:00:50     FINISH 창고 A01
+01:01:05   FINISH 재고 집계
+01:01:06 FINISH 월마감
+--- 결과
+깊이 2 주문 집계 19초
+깊이 3 창고 A01 28초
+깊이 2 재고 집계 44초
+깊이 1 월마감 66초
+### 특정 단어가 든 구간만 통째로
+> 구간 안 어느 줄에든 단어가 있으면 시작 줄부터 종료 줄까지 모두 꺼냅니다. 구간이 끝나 봐야 알 수 있으므로 끝날 때까지 모아 둡니다.
+--- 코드
+/** 안에 word 가 든 구간만. */
+static List<List<String>> sectionsWith(Path path, String start, String end, String word) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> section = null;
+    boolean matched = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                section = new ArrayList<>();
+                matched = false;
+            }
+            if (section == null) {
+                continue;
+            }
+            section.add(line);
+            matched = matched || line.contains(word);
+            if (line.contains(end)) {
+                if (matched) {
+                    result.add(section);
+                }
+                section = null;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (List<String> section : sectionsWith(Paths.get("batch.log"), "배치 시작", "배치 종료", "수신 지연")) {
+    for (String line : section) {
+        System.out.println(line);
+    }
+}
+--- 결과
+2026-12-24 02:00:01 INFO  배치 시작 job=partSync
+2026-12-24 02:00:03 WARN  수신 지연
+2026-12-24 02:00:07 INFO  수신 건수=80
+2026-12-24 02:00:08 INFO  배치 종료 job=partSync
+### 있어야 할 단어가 빠진 구간만 찾기
+> 「검증 완료」 처럼 꼭 찍혀야 하는 로그가 없는 실행을 찾습니다. 시작 줄만 기억하면 되므로 줄을 모으지 않습니다.
+--- 코드
+/** required 가 한 번도 안 나온 구간의 시작 줄. */
+static List<String> missing(Path path, String start, String end, String required) throws IOException {
+    List<String> result = new ArrayList<>();
+    String startLine = null;
+    boolean found = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                startLine = line;
+                found = false;
+            }
+            found = found || line.contains(required);
+            if (line.contains(end)) {
+                if (startLine != null && !found) {
+                    result.add(startLine);
+                }
+                startLine = null;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : missing(Paths.get("deploy.log"), "배포 시작", "배포 종료", "검증 완료")) {
+    System.out.println("검증 없음: " + line);
+}
+--- 파일 deploy.log
+10:00:00 배포 시작 server=web01
+10:00:30 검증 완료
+10:00:31 배포 종료
+10:05:00 배포 시작 server=web02
+10:05:20 배포 종료
+10:10:00 배포 시작 server=web03
+10:10:40 검증 완료
+10:10:41 배포 종료
+--- 결과
+검증 없음: 10:05:00 배포 시작 server=web02
+### 에러가 난 구간만 모아 새 파일로 저장하기
+> 담당자에게 보낼 때 실패한 실행의 로그만 추립니다. 단어 여러 개 중 하나라도 있으면 실패로 봅니다. 저장한 구간 사이에는 빈 줄을 넣습니다.
+--- 코드
+static final List<String> ERROR_WORDS = Arrays.asList(" ERROR ", " FATAL ", "Exception");
+
+static boolean hasError(String line) {
+    for (String word : ERROR_WORDS) {
+        if (line.contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** 에러가 든 구간을 target 에 쓰고 구간 수를 리턴한다. */
+static int writeFailed(Path source, Path target, String start, String end) throws IOException {
+    int count = 0;
+    List<String> section = new ArrayList<>();
+    boolean failed = false;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8);
+         BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                section.clear();
+                failed = false;
+            } else if (section.isEmpty()) {
+                continue;
+            }
+            section.add(line);
+            failed = failed || hasError(line);
+            if (line.contains(end)) {
+                if (failed) {
+                    for (String one : section) {
+                        writer.write(one);
+                        writer.newLine();
+                    }
+                    writer.newLine();
+                    count++;
+                }
+                section.clear();
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+int count = writeFailed(Paths.get("batch.log"), Paths.get("failed.log"), "배치 시작", "배치 종료");
+System.out.println("에러가 난 구간 " + count + "개");
+--- 결과
+에러가 난 구간 1개
+── 만든 파일: failed.log
+2026-12-24 01:10:00 INFO  배치 시작 job=orderClose
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+2026-12-24 01:12:30 INFO  처리 건수=57
+2026-12-24 01:12:31 INFO  배치 종료 job=orderClose
+### 특정 이름의 배치 구간만
+> 시작 줄의 job= 값으로 고릅니다. partSync 를 찾을 때 partSyncAll 까지 걸리지 않게 이름 뒤가 줄 끝이거나 공백인지 봅니다.
+--- 코드
+/** 줄에 name 이 있고 바로 뒤가 줄 끝이거나 공백인지. */
+static boolean hasName(String line, String name) {
+    int at = line.indexOf(name);
+    if (at < 0) {
+        return false;
+    }
+    int after = at + name.length();
+    return after == line.length() || line.charAt(after) == ' ';
+}
+
+// 사용
+String job = "job=partSync";
+boolean inside = false;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            inside = hasName(line, job);
+        }
+        if (inside) {
+            System.out.println(line);
+        }
+        if (line.contains("배치 종료")) {
+            inside = false;
+        }
+    }
+}
+--- 파일 batch.log
+01:00:01 배치 시작 job=partSyncAll
+01:00:05 수신 900건
+01:00:09 배치 종료 job=partSyncAll
+02:00:01 배치 시작 job=partSync user=batch
+02:00:07 수신 80건
+02:00:08 배치 종료 job=partSync
+--- 결과
+02:00:01 배치 시작 job=partSync user=batch
+02:00:07 수신 80건
+02:00:08 배치 종료 job=partSync
+### 구간별 줄 수 세기
+> 평소보다 짧거나 긴 실행을 눈으로 찾을 때 씁니다. 이름이 같은 구간도 실행한 순서대로 한 줄씩 나옵니다.
+--- 코드
+static final String JOB = "job=";
+
+// 사용
+String name = null;
+int lines = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            int at = line.indexOf(JOB);
+            name = at < 0 ? "이름 없음" : line.substring(at + JOB.length());
+            lines = 0;
+        }
+        lines++;
+        if (line.contains("배치 종료") && name != null) {
+            System.out.println(name + " " + lines + "줄");
+            name = null;
+        }
+    }
+}
+--- 결과
+partSync 3줄
+orderClose 6줄
+partSync 4줄
+### 구간별 걸린 시간 구하기
+> 시작 줄과 종료 줄의 시각을 뺍니다. 날짜까지 읽으므로 자정을 넘긴 배치도 맞습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 없으면 null. */
+static LocalDateTime timeOf(String line) {
+    try {
+        return line.length() < TIME_LENGTH ? null : LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+LocalDateTime from = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            from = timeOf(line);
+        } else if (line.contains("배치 종료") && from != null) {
+            LocalDateTime to = timeOf(line);
+            if (to != null) {
+                Duration took = Duration.between(from, to);
+                System.out.println(line.substring(line.indexOf("배치 종료")) + " " + took.toMinutes() + "분 " + took.getSeconds() % 60 + "초");
+            }
+            from = null;
+        }
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:01 INFO  배치 시작 job=partSync
+2026-12-24 01:00:09 INFO  배치 종료 job=partSync
+2026-12-24 23:58:30 INFO  배치 시작 job=orderClose
+2026-12-25 00:12:45 INFO  배치 종료 job=orderClose
+--- 결과
+배치 종료 job=partSync 0분 8초
+배치 종료 job=orderClose 14분 15초
+### 구간 안의 건수를 더하기
+> 한 번 실행하는 동안 여러 번 찍힌 건수= 값을 구간마다 합칩니다. 구간 밖의 건수는 더하지 않습니다.
+--- 코드
+static final String COUNT = "건수=";
+
+/** 줄에 든 건수. 없으면 0. */
+static long countOf(String line) {
+    int at = line.indexOf(COUNT);
+    if (at < 0) {
+        return 0;
+    }
+    int from = at + COUNT.length();
+    int to = from;
+    while (to < line.length() && Character.isDigit(line.charAt(to))) {
+        to++;
+    }
+    return to == from ? 0 : Long.parseLong(line.substring(from, to));
+}
+
+// 사용
+boolean inside = false;
+long total = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            inside = true;
+            total = 0;
+        }
+        if (inside) {
+            total += countOf(line);
+        }
+        if (line.contains("배치 종료") && inside) {
+            System.out.println(line.substring(line.indexOf("배치 종료")) + " 합계 " + total);
+            inside = false;
+        }
+    }
+}
+--- 파일 batch.log
+01:00:01 배치 시작 job=partSync
+01:00:02 창고 A01 수신 건수=120
+01:00:03 창고 B02 수신 건수=35건
+01:00:04 창고 C07 수신 건수=
+01:00:05 배치 종료 job=partSync
+01:30:00 화면 조회 건수=999
+02:00:01 배치 시작 job=orderClose
+02:00:02 처리 건수=57
+02:00:03 배치 종료 job=orderClose
+--- 결과
+배치 종료 job=partSync 합계 155
+배치 종료 job=orderClose 합계 57
+### 구간별 INFO · WARN · ERROR 카운트 표
+> 어느 실행이 시끄러웠는지 한눈에 봅니다. 레벨이 없는 스택트레이스 줄은 세지 않습니다.
+--- 코드
+static final String[] LEVELS = {" INFO ", " WARN ", " ERROR "};
+
+// 사용
+int[] counts = null;
+System.out.println("INFO\tWARN\tERROR\t배치");
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            counts = new int[LEVELS.length];
+        }
+        if (counts == null) {
+            continue;
+        }
+        for (int i = 0; i < LEVELS.length; i++) {
+            if (line.contains(LEVELS[i])) {
+                counts[i]++;
+                break;
+            }
+        }
+        if (line.contains("배치 종료")) {
+            System.out.println(counts[0] + "\t" + counts[1] + "\t" + counts[2] + "\t" + line.substring(line.indexOf("배치 종료")));
+            counts = null;
+        }
+    }
+}
+--- 결과
+INFO	WARN	ERROR	배치
+3	0	0	배치 종료 job=partSync
+3	0	1	배치 종료 job=orderClose
+3	1	0	배치 종료 job=partSync
+### 구간마다 번호를 붙인 파일로 나누기
+> 큰 로그를 실행 한 번에 파일 하나로 쪼갭니다. 구간을 메모리에 모으지 않고 바로 쓰므로 구간이 커도 됩니다. 종료 줄이 없는 구간도 파일이 됩니다.
+--- 코드
+/** 구간마다 section-001.log 모양의 파일을 만들고 개수를 리턴한다. */
+static int split(Path source, Path folder, String start, String end) throws IOException {
+    Files.createDirectories(folder);
+    int number = 0;
+    BufferedWriter writer = null;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                if (writer != null) {
+                    writer.close();
+                }
+                number++;
+                writer = Files.newBufferedWriter(folder.resolve(String.format("section-%03d.log", number)), StandardCharsets.UTF_8);
+            }
+            if (writer == null) {
+                continue;
+            }
+            writer.write(line);
+            writer.newLine();
+            if (line.contains(end)) {
+                writer.close();
+                writer = null;
+            }
+        }
+    } finally {
+        if (writer != null) {
+            writer.close();
+        }
+    }
+    return number;
+}
+
+// 사용
+System.out.println(split(Paths.get("batch.log"), Paths.get("out"), "배치 시작", "배치 종료") + "개로 나눔");
+--- 결과
+3개로 나눔
+── 만든 파일: out/section-001.log
+2026-12-24 01:00:01 INFO  배치 시작 job=partSync
+2026-12-24 01:00:05 INFO  수신 건수=120
+2026-12-24 01:00:09 INFO  배치 종료 job=partSync
+── 만든 파일: out/section-002.log
+2026-12-24 01:10:00 INFO  배치 시작 job=orderClose
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+2026-12-24 01:12:30 INFO  처리 건수=57
+2026-12-24 01:12:31 INFO  배치 종료 job=orderClose
+── 만든 파일: out/section-003.log
+2026-12-24 02:00:01 INFO  배치 시작 job=partSync
+2026-12-24 02:00:03 WARN  수신 지연
+2026-12-24 02:00:07 INFO  수신 건수=80
+2026-12-24 02:00:08 INFO  배치 종료 job=partSync
+### 이름이 같은 구간끼리 한 파일에 모으기
+> 배치마다 파일 하나가 되고, 같은 배치가 여러 번 돌았으면 뒤에 이어 씁니다. 두 번 돌리면 내용이 겹치므로 먼저 지난 결과를 지웁니다.
+--- 코드
+static final String JOB = "job=";
+
+/** 시작 줄의 job 이름. 파일 이름에 못 쓰는 글자는 _ 로 바꾼다. */
+static String fileName(String startLine) {
+    int at = startLine.indexOf(JOB);
+    String name = at < 0 ? "unknown" : startLine.substring(at + JOB.length()).trim();
+    return name.replaceAll("[\\\\/:*?\"<>|\\s]", "_") + ".log";
+}
+
+// 사용
+Path folder = Files.createDirectories(Paths.get("jobs"));
+try (DirectoryStream<Path> old = Files.newDirectoryStream(folder, "*.log")) {
+    for (Path file : old) {
+        Files.delete(file);
+    }
+}
+List<String> section = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            section = new ArrayList<>();
+        }
+        if (section == null) {
+            continue;
+        }
+        section.add(line);
+        if (line.contains("배치 종료")) {
+            Files.write(folder.resolve(fileName(section.get(0))), section, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            section = null;
+        }
+    }
+}
+--- 파일 batch.log
+01:00:01 배치 시작 job=partSync
+01:00:09 배치 종료 job=partSync
+02:00:01 배치 시작 job=order/close
+02:00:05 배치 종료 job=order/close
+03:00:01 배치 시작 job=partSync
+03:00:07 배치 종료 job=partSync
+--- 결과
+── 만든 파일: jobs/order_close.log
+02:00:01 배치 시작 job=order/close
+02:00:05 배치 종료 job=order/close
+── 만든 파일: jobs/partSync.log
+01:00:01 배치 시작 job=partSync
+01:00:09 배치 종료 job=partSync
+03:00:01 배치 시작 job=partSync
+03:00:07 배치 종료 job=partSync
+### 시작 줄의 값을 key 로 구간 찾기 (Map)
+> 주문번호로 그 주문의 구간을 바로 꺼냅니다. 같은 key 가 다시 나오면 나중 구간이 남습니다.
+--- 코드
+/** startWord 뒤의 값 -> 그 구간의 줄들. */
+static Map<String, List<String>> byKey(Path path, String startWord, String end) throws IOException {
+    Map<String, List<String>> result = new LinkedHashMap<>();
+    List<String> section = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int at = line.indexOf(startWord);
+            if (at >= 0) {
+                section = new ArrayList<>();
+                result.put(line.substring(at + startWord.length()).trim(), section);
+            }
+            if (section != null) {
+                section.add(line);
+            }
+            if (line.contains(end)) {
+                section = null;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Map<String, List<String>> sections = byKey(Paths.get("order.log"), "주문 처리 시작 ", "주문 처리 끝");
+System.out.println("주문 " + sections.keySet());
+for (String line : sections.getOrDefault("ORD-1002", Collections.emptyList())) {
+    System.out.println(line);
+}
+--- 파일 order.log
+09:00:01 주문 처리 시작 ORD-1001
+09:00:02 재고 확인 FLT-20
+09:00:03 주문 처리 끝
+09:00:04 주문 처리 시작 ORD-1002
+09:00:05 재고 없음 BRK-11
+09:00:06 주문 처리 끝
+--- 결과
+주문 [ORD-1001, ORD-1002]
+09:00:04 주문 처리 시작 ORD-1002
+09:00:05 재고 없음 BRK-11
+09:00:06 주문 처리 끝
+### 구간 안의 「이름 : 값」 줄을 객체로 읽기
+> 장비나 레거시 시스템이 남기는 영수증 모양의 txt 에 씁니다. 모르는 이름은 무시하고, 빠진 항목은 기본값으로 남습니다. 수량이 비었거나 숫자가 아니면 0 입니다.
+--- 코드
+static class Receipt {
+    String orderNo = "";
+    String partNo = "";
+    int qty;
+
+    @Override
+    public String toString() {
+        return orderNo + " / " + partNo + " / " + qty + "개";
+    }
+}
+
+/** 이름 : 값 한 줄을 객체에 넣는다. */
+static void set(Receipt receipt, String line) {
+    int colon = line.indexOf(':');
+    if (colon < 0) {
+        return;
+    }
+    String name = line.substring(0, colon).trim();
+    String value = line.substring(colon + 1).trim();
+    if (name.equals("주문번호")) {
+        receipt.orderNo = value;
+    } else if (name.equals("품번")) {
+        receipt.partNo = value;
+    } else if (name.equals("수량")) {
+        try {
+            receipt.qty = Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            receipt.qty = 0;
+        }
+    }
+}
+
+// 사용
+List<Receipt> receipts = new ArrayList<>();
+Receipt receipt = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("receipt.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("<입고증>")) {
+            receipt = new Receipt();
+        } else if (line.contains("<끝>") && receipt != null) {
+            receipts.add(receipt);
+            receipt = null;
+        } else if (receipt != null) {
+            set(receipt, line);
+        }
+    }
+}
+for (Receipt one : receipts) {
+    System.out.println(one);
+}
+--- 파일 receipt.txt
+<입고증>
+주문번호 : ORD-1001
+품번     : FLT-20
+수량     : 3
+비고     : 급송
+<끝>
+<입고증>
+주문번호 : ORD-1002
+품번     : BRK-11
+수량     :
+<끝>
+--- 결과
+ORD-1001 / FLT-20 / 3개
+ORD-1002 / BRK-11 / 0개
+### 빈 줄로 나뉜 구간
+> 시작 · 종료 단어 없이 빈 줄이 경계인 파일에 씁니다. 빈 줄이 여러 개 이어지거나 공백만 있는 줄이어도 하나의 경계로 봅니다.
+--- 코드
+/** 빈 줄 사이의 줄 묶음들. */
+static List<List<String>> paragraphs(Path path) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> current = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.trim().isEmpty()) {
+                current.add(line);
+            } else if (!current.isEmpty()) {
+                result.add(current);
+                current = new ArrayList<>();
+            }
+        }
+    }
+    if (!current.isEmpty()) {
+        result.add(current);
+    }
+    return result;
+}
+
+// 사용
+for (List<String> paragraph : paragraphs(Paths.get("servers.txt"))) {
+    System.out.println(paragraph);
+}
+--- 파일 servers.txt
+
+web01
+10.0.0.11
+
+
+web02
+10.0.0.12
+점검 중
+   
+db01
+10.0.0.21
+--- 결과
+[web01, 10.0.0.11]
+[web02, 10.0.0.12, 점검 중]
+[db01, 10.0.0.21]
+### 구분선(----)으로 나뉜 구간
+> 줄 전체가 - 로만 된 줄을 경계로 봅니다. 줄 안에 대시가 섞인 내용은 끊기지 않고, 선의 길이가 달라도 됩니다.
+--- 코드
+static final int MIN_LENGTH = 5;
+
+/** MIN_LENGTH 이상이고 mark 글자로만 된 줄인지. */
+static boolean isRule(String line, char mark) {
+    String text = line.trim();
+    if (text.length() < MIN_LENGTH) {
+        return false;
+    }
+    for (int i = 0; i < text.length(); i++) {
+        if (text.charAt(i) != mark) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 사용
+List<List<String>> blocks = new ArrayList<>();
+List<String> block = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("report.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!isRule(line, '-')) {
+            block.add(line);
+        } else if (!block.isEmpty()) {
+            blocks.add(block);
+            block = new ArrayList<>();
+        }
+    }
+}
+if (!block.isEmpty()) {
+    blocks.add(block);
+}
+for (List<String> one : blocks) {
+    System.out.println(one);
+}
+--- 파일 report.txt
+----------------------------
+주문 ORD-1001 -- 급송
+FLT-20 3개
+----------------------------
+주문 ORD-1002
+BRK-11 1개
+--------------------
+주문 ORD-1003
+--- 결과
+[주문 ORD-1001 -- 급송, FLT-20 3개]
+[주문 ORD-1002, BRK-11 1개]
+[주문 ORD-1003]
+### [제목] 줄로 나뉜 설정 파일에서 섹션 하나만
+> ini 모양의 파일에 씁니다. 원하는 제목에서 켜고 다른 제목이 나오면 끕니다. 빈 줄과 # · ; 주석은 뺍니다.
+--- 코드
+/** [name] 아래의 줄들. 섹션이 없으면 빈 목록. */
+static List<String> iniSection(Path path, String name) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String text = line.trim();
+            if (text.startsWith("[") && text.endsWith("]")) {
+                inside = text.equals("[" + name + "]");
+            } else if (inside && !text.isEmpty() && !text.startsWith("#") && !text.startsWith(";")) {
+                result.add(text);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+System.out.println(iniSection(Paths.get("agent.ini"), "database"));
+System.out.println(iniSection(Paths.get("agent.ini"), "mail"));
+--- 파일 agent.ini
+[server]
+port=8080
+
+[database]
+# 개발 DB
+url=jdbc:oracle:thin:@db.example.com:1521:DEV
+user=part
+
+[log]
+level=INFO
+--- 결과
+[url=jdbc:oracle:thin:@db.example.com:1521:DEV, user=part]
+[]
+### 제목 줄마다 나눠 제목별 Map 으로 (■ 제목)
+> 보고서처럼 종료 표시 없이 다음 제목이 곧 끝인 파일에 씁니다. 첫 제목 앞에 있는 줄은 「머리말」 로 모읍니다.
+--- 코드
+static final String TITLE = "■ ";
+
+/** 제목 -> 그 아래 줄들. */
+static Map<String, List<String>> byTitle(Path path) throws IOException {
+    Map<String, List<String>> result = new LinkedHashMap<>();
+    String title = "머리말";
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(TITLE)) {
+                title = line.substring(TITLE.length()).trim();
+                result.putIfAbsent(title, new ArrayList<>());
+            } else if (!line.trim().isEmpty()) {
+                result.computeIfAbsent(title, key -> new ArrayList<>()).add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, List<String>> entry : byTitle(Paths.get("daily.txt")).entrySet()) {
+    System.out.println(entry.getKey() + " -> " + entry.getValue());
+}
+--- 파일 daily.txt
+일일 점검 2026-12-24
+
+■ 재고
+A01 정상
+B02 부족 2건
+
+■ 장애
+■ 배치
+partSync 정상
+--- 결과
+머리말 -> [일일 점검 2026-12-24]
+재고 -> [A01 정상, B02 부족 2건]
+장애 -> []
+배치 -> [partSync 정상]
+### CREATE TABLE 스크립트에서 테이블 하나만
+> DDL 을 모아 둔 큰 파일에서 필요한 테이블만 꺼냅니다. TB_PART 를 찾을 때 TB_PART_HIST 가 걸리지 않게 이름 뒤 글자를 봅니다. 종료는 세미콜론으로 끝나는 줄입니다.
+--- 코드
+/** CREATE TABLE 뒤의 이름이 table 과 같은 줄인지. */
+static boolean isCreate(String line, String table) {
+    String text = line.trim();
+    String head = "CREATE TABLE " + table;
+    if (!text.regionMatches(true, 0, head, 0, head.length())) {
+        return false;
+    }
+    return text.length() == head.length() || " (".indexOf(text.charAt(head.length())) >= 0;
+}
+
+// 사용
+boolean inside = false;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("schema.sql"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        inside = inside || isCreate(line, "TB_PART");
+        if (inside) {
+            System.out.println(line);
+            if (line.trim().endsWith(";")) {
+                break;
+            }
+        }
+    }
+}
+--- 파일 schema.sql
+CREATE TABLE TB_PART_HIST (
+    PART_NO   VARCHAR2(20)
+);
+create table TB_PART
+(
+    PART_NO   VARCHAR2(20)
+  , PART_NAME VARCHAR2(100)
+);
+CREATE INDEX IDX_PART_01 ON TB_PART (PART_NAME);
+--- 결과
+create table TB_PART
+(
+    PART_NO   VARCHAR2(20)
+  , PART_NAME VARCHAR2(100)
+);
+### 같은 줄이 구간을 열고 닫을 때 (===== 로 감싼 상자)
+> 시작 줄과 종료 줄의 모양이 똑같으면 contains 두 번으로는 구분되지 않습니다. 만날 때마다 안과 밖을 뒤집습니다.
+--- 코드
+/** mark 로 시작하는 줄 두 개 사이에 든 줄. */
+static List<String> boxed(Path path, String mark) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(mark)) {
+                inside = !inside;
+            } else if (inside) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : boxed(Paths.get("app.log"), "=====")) {
+    System.out.println(line);
+}
+--- 파일 app.log
+09:00:00 기동 시작
+==============================
+ profile : prod
+ port    : 8080
+==============================
+09:00:05 기동 완료
+==============================
+ 점검 공지: 22:00 ~ 23:00
+==============================
+09:00:10 요청 GET /parts
+--- 결과
+ profile : prod
+ port    : 8080
+ 점검 공지: 22:00 ~ 23:00
+### 스레드별로 섞인 구간을 따로 풀기
+> 동시에 도는 배치의 로그는 줄이 서로 섞입니다. 스레드 이름마다 열린 구간을 하나씩 두면 섞여 있어도 나뉩니다. 스레드 이름이 없는 줄은 바로 앞 줄의 스레드에 붙입니다.
+--- 코드
+/** 첫 [ ] 안의 스레드 이름. 없으면 null. */
+static String threadOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? null : line.substring(open + 1, close);
+}
+
+/** 끝난 순서대로 구간 목록. */
+static List<List<String>> byThread(Path path, String start, String end) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    Map<String, List<String>> opened = new HashMap<>();
+    String thread = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String name = threadOf(line);
+            thread = name == null ? thread : name;
+            if (line.contains(start)) {
+                opened.put(thread, new ArrayList<>());
+            }
+            List<String> section = opened.get(thread);
+            if (section == null) {
+                continue;
+            }
+            section.add(line);
+            if (line.contains(end)) {
+                result.add(opened.remove(thread));
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (List<String> section : byThread(Paths.get("batch.log"), "작업 시작", "작업 종료")) {
+    System.out.println("== " + threadOf(section.get(0)));
+    for (String line : section) {
+        System.out.println(line);
+    }
+}
+--- 파일 batch.log
+01:00:00 [batch-1] 작업 시작 재고 집계
+01:00:01 [batch-2] 작업 시작 주문 마감
+01:00:02 [batch-1] 창고 A01 완료
+01:00:03 [batch-2] 저장 실패
+java.lang.IllegalStateException: 재고 없음
+01:00:04 [batch-1] 작업 종료
+01:00:05 [batch-2] 작업 종료
+--- 결과
+== batch-1
+01:00:00 [batch-1] 작업 시작 재고 집계
+01:00:02 [batch-1] 창고 A01 완료
+01:00:04 [batch-1] 작업 종료
+== batch-2
+01:00:01 [batch-2] 작업 시작 주문 마감
+01:00:03 [batch-2] 저장 실패
+java.lang.IllegalStateException: 재고 없음
+01:00:05 [batch-2] 작업 종료
+### 요청 ID 로 섞인 요청 → 응답 구간 짝짓기
+> 요청과 응답 사이에 다른 요청이 끼어드는 로그입니다. 요청 ID 를 key 로 시작 줄을 기억했다가 응답이 오면 꺼냅니다. 끝까지 남은 것은 응답이 없는 요청입니다.
+--- 코드
+static final String ID = "reqId=";
+
+/** reqId= 뒤 공백 전까지. 없으면 null. */
+static String idOf(String line) {
+    int at = line.indexOf(ID);
+    if (at < 0) {
+        return null;
+    }
+    int from = at + ID.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+Map<String, String> waiting = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("api.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String id = idOf(line);
+        if (id == null) {
+            continue;
+        }
+        if (line.contains(" 요청 ")) {
+            waiting.put(id, line);
+        } else if (line.contains(" 응답 ")) {
+            String request = waiting.remove(id);
+            System.out.println(request == null ? "요청 없음" : request);
+            System.out.println("  -> " + line);
+        }
+    }
+}
+for (String request : waiting.values()) {
+    System.out.println("응답 없음 " + request);
+}
+--- 파일 api.log
+09:00:00 reqId=r7 응답 200 3ms
+09:00:01 reqId=r8 요청 GET /parts/FLT-20
+09:00:01 reqId=r9 요청 POST /orders
+09:00:02 reqId=r8 응답 200 850ms
+09:00:03 재고 확인
+09:00:04 reqId=r10 요청 GET /stocks
+09:00:09 reqId=r9 응답 500 8012ms
+--- 결과
+요청 없음
+  -> 09:00:00 reqId=r7 응답 200 3ms
+09:00:01 reqId=r8 요청 GET /parts/FLT-20
+  -> 09:00:02 reqId=r8 응답 200 850ms
+09:00:01 reqId=r9 요청 POST /orders
+  -> 09:00:09 reqId=r9 응답 500 8012ms
+응답 없음 09:00:04 reqId=r10 요청 GET /stocks
+### 같은 이름끼리 시작과 종료 짝짓기 (겹쳐 도는 배치)
+> 이름이 다른 배치가 겹쳐 돌 때 종료 줄의 이름과 같은 시작 줄을 찾습니다. 순서만 보고 짝을 맞추면 서로 뒤바뀝니다.
+--- 코드
+/** word 뒤의 배치 이름. word 가 없으면 null. */
+static String nameAfter(String line, String word) {
+    int at = line.indexOf(word);
+    return at < 0 ? null : line.substring(at + word.length()).trim();
+}
+
+// 사용
+Map<String, Integer> startLines = new LinkedHashMap<>();
+int lineNo = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        String started = nameAfter(line, "배치 시작 ");
+        String ended = nameAfter(line, "배치 종료 ");
+        if (started != null) {
+            startLines.put(started, lineNo);
+        } else if (ended != null) {
+            Integer startLine = startLines.remove(ended);
+            System.out.println(ended + " " + (startLine == null ? "시작 없음" : startLine + "줄") + " ~ " + lineNo + "줄");
+        }
+    }
+}
+System.out.println("아직 안 끝난 배치 " + startLines.keySet());
+--- 파일 batch.log
+01:00:00 배치 시작 partSync
+01:00:05 배치 시작 orderClose
+01:00:20 배치 종료 partSync
+01:00:30 배치 시작 stockSum
+01:01:00 배치 종료 orderClose
+--- 결과
+partSync 1줄 ~ 3줄
+orderClose 2줄 ~ 5줄
+아직 안 끝난 배치 [stockSum]
+### 같은 배치가 겹쳐서 두 번 돈 것 찾기
+> 앞 실행이 끝나기 전에 같은 이름이 또 시작되면 중복 실행입니다. 스케줄러가 두 서버에서 돌거나 앞 실행이 길어질 때 생깁니다.
+--- 코드
+/** 이미 돌고 있는데 또 시작된 줄. */
+static List<String> doubleRuns(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    Map<String, Integer> running = new HashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int startAt = line.indexOf(start);
+            int endAt = line.indexOf(end);
+            if (startAt >= 0) {
+                String name = line.substring(startAt + start.length()).trim();
+                if (running.merge(name, 1, Integer::sum) > 1) {
+                    result.add(line);
+                }
+            } else if (endAt >= 0) {
+                String name = line.substring(endAt + end.length()).trim();
+                running.computeIfPresent(name, (key, count) -> count > 1 ? count - 1 : null);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : doubleRuns(Paths.get("batch.log"), "배치 시작 ", "배치 종료 ")) {
+    System.out.println("중복 실행: " + line);
+}
+--- 파일 batch.log
+01:00:00 web01 배치 시작 partSync
+01:00:03 web02 배치 시작 partSync
+01:00:09 web01 배치 종료 partSync
+01:00:10 web02 배치 종료 partSync
+01:10:00 web01 배치 시작 orderClose
+01:12:00 web01 배치 종료 orderClose
+02:00:00 web01 배치 시작 partSync
+02:00:08 web01 배치 종료 partSync
+--- 결과
+중복 실행: 01:00:03 web02 배치 시작 partSync
+### 구간은 빼고 나머지 줄만
+> 배치 로그가 너무 많아 다른 로그가 안 보일 때 씁니다. 시작 줄부터 종료 줄까지 건너뛰고 나머지를 출력합니다.
+--- 코드
+/** 구간 밖의 줄. */
+static List<String> outside(Path path, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean skipping = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            skipping = skipping || line.contains(start);
+            if (!skipping) {
+                result.add(line);
+            }
+            if (line.contains(end)) {
+                skipping = false;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : outside(Paths.get("batch.log"), "배치 시작", "배치 종료")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 01:00:00 INFO  스케줄러 실행
+2026-12-24 01:05:00 INFO  스케줄러 대기
+2026-12-24 01:20:00 INFO  스케줄러 대기
+2026-12-24 02:00:10 INFO  스케줄러 종료
+### 표시 줄 사이의 내용만 새 내용으로 바꿔 저장하기
+> 설정 파일에서 자동으로 관리하는 부분만 갈아 끼웁니다. 표시 줄과 바깥 내용은 그대로 둡니다. 표시 줄이 하나라도 없으면 원본을 건드리지 않고 예외를 던집니다.
+--- 코드
+/** begin 줄과 end 줄 사이를 newLines 로 바꾼다. */
+static void replaceSection(Path path, String begin, String end, List<String> newLines) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    boolean replaced = false;
+    for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
+        if (inside && line.trim().equals(end)) {
+            inside = false;
+            replaced = true;
+        }
+        if (!inside) {
+            result.add(line);
+        }
+        if (line.trim().equals(begin)) {
+            inside = true;
+            result.addAll(newLines);
+        }
+    }
+    if (inside || !replaced) {
+        throw new IllegalStateException("표시 줄을 찾지 못했습니다: " + begin + " ~ " + end);
+    }
+    Files.write(path, result, StandardCharsets.UTF_8);
+}
+
+// 사용
+List<String> servers = Arrays.asList("server 10.0.0.11:8080;", "server 10.0.0.13:8080;");
+replaceSection(Paths.get("upstream.conf"), "# BEGIN 서버 목록", "# END 서버 목록", servers);
+--- 파일 upstream.conf
+upstream part {
+# BEGIN 서버 목록
+server 10.0.0.11:8080;
+server 10.0.0.12:8080;
+# END 서버 목록
+keepalive 16;
+}
+--- 결과
+── 바뀐 파일: upstream.conf
+upstream part {
+# BEGIN 서버 목록
+server 10.0.0.11:8080;
+server 10.0.0.13:8080;
+# END 서버 목록
+keepalive 16;
+}
+### 구간 안에서 단어가 든 줄만
+> 배치가 도는 동안 난 경고만 볼 때처럼 구간과 단어를 함께 겁니다. 어느 구간이었는지 보이게 시작 줄도 한 번 출력합니다.
+--- 코드
+// 사용
+String word = "WARN";
+String header = null;
+boolean inside = false;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            inside = true;
+            header = line;
+        }
+        if (inside && line.contains(word)) {
+            if (header != null) {
+                System.out.println(header);
+                header = null;
+            }
+            System.out.println("  " + line);
+        }
+        if (line.contains("배치 종료")) {
+            inside = false;
+        }
+    }
+}
+--- 파일 app.log
+01:00:00 WARN  세션 만료 임박
+01:00:01 INFO  배치 시작 partSync
+01:00:03 WARN  수신 지연 3초
+01:00:05 WARN  수신 지연 5초
+01:00:09 INFO  배치 종료 partSync
+01:05:00 WARN  세션 만료 임박
+01:10:00 INFO  배치 시작 orderClose
+01:12:00 INFO  배치 종료 orderClose
+--- 결과
+01:00:01 INFO  배치 시작 partSync
+  01:00:03 WARN  수신 지연 3초
+  01:00:05 WARN  수신 지연 5초
+### 구간 밖에서 난 에러만
+> 점검 시간에 난 에러는 빼고 볼 때 씁니다. 점검 시작과 종료 사이의 에러는 세기만 합니다.
+--- 코드
+// 사용
+boolean maintenance = false;
+int ignored = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("점검 시작")) {
+            maintenance = true;
+        } else if (line.contains("점검 종료")) {
+            maintenance = false;
+        } else if (line.contains(" ERROR ")) {
+            if (maintenance) {
+                ignored++;
+            } else {
+                System.out.println(line);
+            }
+        }
+    }
+}
+System.out.println("점검 중 에러 " + ignored + "건은 뺐습니다.");
+--- 파일 app.log
+21:40:00 ERROR 저장 실패 ORD-1001
+22:00:00 INFO  점검 시작
+22:00:05 ERROR DB 접속 끊김
+22:01:05 ERROR DB 접속 끊김
+22:30:00 INFO  점검 종료
+22:35:00 ERROR 저장 실패 ORD-1002
+--- 결과
+21:40:00 ERROR 저장 실패 ORD-1001
+22:35:00 ERROR 저장 실패 ORD-1002
+점검 중 에러 2건은 뺐습니다.
+### 줄 수가 가장 많은 구간
+> 로그가 갑자기 커졌을 때 어느 실행이 많이 찍었는지 찾습니다. 지금까지 가장 긴 것 하나만 기억합니다. 줄 수가 같으면 먼저 나온 구간입니다.
+--- 코드
+/** 가장 긴 구간. 구간이 없으면 빈 목록. */
+static List<String> longest(Path path, String start, String end) throws IOException {
+    List<String> best = new ArrayList<>();
+    List<String> section = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                inside = true;
+                section = new ArrayList<>();
+            }
+            if (inside) {
+                section.add(line);
+            }
+            if (line.contains(end)) {
+                inside = false;
+                if (section.size() > best.size()) {
+                    best = section;
+                }
+            }
+        }
+    }
+    return best;
+}
+
+// 사용
+List<String> section = longest(Paths.get("batch.log"), "배치 시작", "배치 종료");
+System.out.println(section.size() + "줄");
+for (String line : section) {
+    System.out.println(line);
+}
+--- 결과
+6줄
+2026-12-24 01:10:00 INFO  배치 시작 job=orderClose
+2026-12-24 01:10:20 ERROR 저장 실패 orderNo=ORD-1002
+java.sql.SQLException: ORA-00001
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+2026-12-24 01:12:30 INFO  처리 건수=57
+2026-12-24 01:12:31 INFO  배치 종료 job=orderClose
+### 오래 걸린 구간부터 n개 (Comparator)
+> 느린 요청이나 배치를 순위로 봅니다. 구간을 객체로 모아 걸린 시간의 큰 순서로 정렬합니다. 같은 시간이면 로그에 나온 순서입니다.
+--- 코드
+static class Section {
+    final String name;
+    final long millis;
+
+    Section(String name, long millis) {
+        this.name = name;
+        this.millis = millis;
+    }
+
+    long getMillis() {
+        return millis;
+    }
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** 줄 맨 앞의 날짜 · 시각. 없으면 null. */
+static LocalDateTime logTime(String line) {
+    try {
+        return line.length() < TIME_LENGTH ? null : LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+int top = 2;
+String start = "조회 시작 ";
+List<Section> sections = new ArrayList<>();
+String name = null;
+LocalDateTime from = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = logTime(line);
+        if (time == null) {
+            continue;
+        }
+        if (line.contains(start)) {
+            name = line.substring(line.indexOf(start) + start.length());
+            from = time;
+        } else if (line.contains("조회 종료") && from != null) {
+            sections.add(new Section(name, Duration.between(from, time).toMillis()));
+            from = null;
+        }
+    }
+}
+sections.sort(Comparator.comparing(Section::getMillis).reversed());
+for (Section section : sections.subList(0, Math.min(top, sections.size()))) {
+    System.out.println(section.millis + "ms " + section.name);
+}
+--- 파일 app.log
+2026-12-24 09:00:00.100 조회 시작 부품 목록
+2026-12-24 09:00:00.450 조회 종료
+2026-12-24 09:00:01.000 조회 시작 재고 현황
+2026-12-24 09:00:04.200 조회 종료
+2026-12-24 09:00:05.000 조회 시작 주문 이력
+2026-12-24 09:00:06.010 조회 종료
+--- 결과
+3200ms 재고 현황
+1010ms 주문 이력
+### 정한 시간보다 오래 걸린 구간의 내용 전부
+> 느린 실행은 순위보다 그 안에서 무엇을 했는지가 필요합니다. 종료 줄에서 시간을 재서 기준을 넘은 구간만 통째로 출력합니다. 시각만 있는 로그라 자정을 넘긴 구간은 나오지 않으니, 그런 배치는 날짜까지 읽어 비교합니다.
+--- 코드
+static final int TIME_LENGTH = 8;
+
+/** 줄 맨 앞의 HH:mm:ss 를 초로. 시각이 없으면 -1. */
+static int secondOfDay(String line) {
+    try {
+        return line.length() < TIME_LENGTH ? -1 : LocalTime.parse(line.substring(0, TIME_LENGTH)).toSecondOfDay();
+    } catch (DateTimeParseException e) {
+        return -1;
+    }
+}
+
+// 사용
+int limitSeconds = 30;
+List<String> section = new ArrayList<>();
+int startSecond = -1;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("배치 시작")) {
+            section.clear();
+            startSecond = secondOfDay(line);
+        }
+        if (startSecond < 0) {
+            continue;
+        }
+        section.add(line);
+        if (line.contains("배치 종료")) {
+            int took = secondOfDay(line) - startSecond;
+            if (took > limitSeconds) {
+                System.out.println("== " + took + "초");
+                for (String one : section) {
+                    System.out.println(one);
+                }
+            }
+            startSecond = -1;
+            section.clear();
+        }
+    }
+}
+--- 파일 batch.log
+01:00:00 배치 시작 partSync
+01:00:08 배치 종료 partSync
+01:10:00 배치 시작 orderClose
+01:10:01 주문 조회 57건
+01:11:20 잠금 기다림 78초
+01:11:25 배치 종료 orderClose
+02:00:00 배치 시작 stockSum
+02:00:30 배치 종료 stockSum
+--- 결과
+== 85초
+01:10:00 배치 시작 orderClose
+01:10:01 주문 조회 57건
+01:11:20 잠금 기다림 78초
+01:11:25 배치 종료 orderClose
+### 원하는 날짜에 시작한 구간만
+> 시작 줄의 날짜로 고릅니다. 자정을 넘겨 다음 날 끝난 줄도 함께 나옵니다. 줄마다 날짜를 비교하면 구간 뒤쪽이 잘립니다.
+--- 코드
+/** date 에 시작한 구간의 줄들. */
+static List<String> startedOn(Path path, LocalDate date, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(start)) {
+                inside = line.startsWith(date.toString());
+            }
+            if (inside) {
+                result.add(line);
+            }
+            if (line.contains(end)) {
+                inside = false;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate date = LocalDate.of(2026, 12, 24);
+for (String line : startedOn(Paths.get("batch.log"), date, "배치 시작", "배치 종료")) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-23 23:59:50 배치 시작 partSync
+2026-12-24 00:00:05 배치 종료 partSync
+2026-12-24 23:59:50 배치 시작 partSync
+2026-12-25 00:00:03 수신 120건
+2026-12-25 00:00:05 배치 종료 partSync
+2026-12-25 23:59:50 배치 시작 partSync
+2026-12-25 23:59:58 배치 종료 partSync
+--- 결과
+2026-12-24 23:59:50 배치 시작 partSync
+2026-12-25 00:00:03 수신 120건
+2026-12-25 00:00:05 배치 종료 partSync
+### 특정 시각에 돌고 있던 구간 찾기
+> 장애가 난 시각에 어떤 배치가 돌고 있었는지 봅니다. 날짜 · 시각이 yyyy-MM-dd HH:mm:ss 모양이면 문자열 비교로 앞뒤를 알 수 있습니다. 안 끝난 배치도 돌고 있던 것으로 봅니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** time 에 돌고 있던 배치 이름. */
+static List<String> runningAt(Path path, String time, String start, String end) throws IOException {
+    Map<String, String> started = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int startAt = line.indexOf(start);
+            int endAt = line.indexOf(end);
+            if (startAt < TIME_LENGTH && endAt < TIME_LENGTH) {
+                continue;
+            }
+            if (line.substring(0, TIME_LENGTH).compareTo(time) > 0) {
+                break;
+            }
+            if (startAt >= 0) {
+                started.put(line.substring(startAt + start.length()).trim(), line);
+            } else {
+                started.remove(line.substring(endAt + end.length()).trim());
+            }
+        }
+    }
+    return new ArrayList<>(started.values());
+}
+
+// 사용
+for (String line : runningAt(Paths.get("batch.log"), "2026-12-24 01:11:00", "배치 시작 ", "배치 종료 ")) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 배치 시작 partSync
+2026-12-24 01:00:09 배치 종료 partSync
+2026-12-24 01:10:00 배치 시작 orderClose
+2026-12-24 01:10:30 배치 시작 stockSum
+2026-12-24 01:12:30 배치 종료 orderClose
+2026-12-24 01:13:00 배치 종료 stockSum
+--- 결과
+2026-12-24 01:10:00 배치 시작 orderClose
+2026-12-24 01:10:30 배치 시작 stockSum
+### 롤백된 트랜잭션의 SQL 만 모으기
+> begin 부터 모으다가 commit 이 나오면 버리고 rollback 이 나오면 출력합니다. 어떤 SQL 까지 실행했다가 되돌렸는지 알 수 있습니다.
+--- 코드
+// 사용
+List<String> statements = null;
+int commits = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("tx.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("tx begin")) {
+            statements = new ArrayList<>();
+        } else if (statements == null) {
+            continue;
+        } else if (line.contains("tx commit")) {
+            commits++;
+            statements = null;
+        } else if (line.contains("tx rollback")) {
+            System.out.println("롤백: " + line);
+            for (String statement : statements) {
+                System.out.println("  " + statement);
+            }
+            statements = null;
+        } else if (line.contains("SQL: ")) {
+            statements.add(line.substring(line.indexOf("SQL: ") + "SQL: ".length()));
+        }
+    }
+}
+System.out.println("커밋 " + commits + "건");
+--- 파일 tx.log
+09:00:00 tx begin
+09:00:01 SQL: UPDATE TB_STOCK SET QTY = 3 WHERE PART_NO = 'FLT-20'
+09:00:02 tx commit
+09:00:05 tx begin
+09:00:06 SQL: INSERT INTO TB_ORDER VALUES ('ORD-1002', 'BRK-11')
+09:00:07 재고 부족 BRK-11
+09:00:07 SQL: UPDATE TB_STOCK SET QTY = -1 WHERE PART_NO = 'BRK-11'
+09:00:08 tx rollback 사유=재고 부족
+--- 결과
+롤백: 09:00:08 tx rollback 사유=재고 부족
+  INSERT INTO TB_ORDER VALUES ('ORD-1002', 'BRK-11')
+  UPDATE TB_STOCK SET QTY = -1 WHERE PART_NO = 'BRK-11'
+커밋 1건
+### 종료 단어가 여럿일 때 결과까지 구분하기 (완료 · 실패 · 취소)
+> 끝나는 모양이 하나가 아닌 작업에 씁니다. 어느 단어로 끝났는지를 결과로 남기고, 목록에 단어를 더하면 됩니다.
+--- 코드
+static final List<String> ENDS = Arrays.asList("전송 완료", "전송 실패", "전송 취소");
+
+/** 줄에 든 종료 단어. 없으면 null. */
+static String endWord(String line) {
+    for (String end : ENDS) {
+        if (line.contains(end)) {
+            return end;
+        }
+    }
+    return null;
+}
+
+// 사용
+String startLine = null;
+int lines = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("if.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("전송 시작")) {
+            startLine = line;
+            lines = 0;
+        }
+        lines++;
+        String end = endWord(line);
+        if (end != null && startLine != null) {
+            System.out.println("[" + end + "] " + lines + "줄 " + startLine);
+            startLine = null;
+        }
+    }
+}
+--- 파일 if.log
+09:00:00 전송 시작 IF-ORD-001
+09:00:01 3건
+09:00:02 전송 완료
+09:01:00 전송 시작 IF-STK-002
+09:01:30 전송 실패 응답 없음
+09:02:00 전송 시작 IF-PRT-003
+09:02:01 대상 0건
+09:02:02 담당자 요청
+09:02:03 전송 취소
+--- 결과
+[전송 완료] 3줄 09:00:00 전송 시작 IF-ORD-001
+[전송 실패] 2줄 09:01:00 전송 시작 IF-STK-002
+[전송 취소] 4줄 09:02:00 전송 시작 IF-PRT-003
+### 시작 단어마다 종료 단어가 다른 구간 (Map)
+> 한 파일에 종류가 다른 구간이 섞여 있을 때 씁니다. 시작 줄에서 종류를 정하고, 그 종류의 종료 단어만 기다립니다.
+--- 코드
+/** 시작 단어 -> 종료 단어. */
+static final Map<String, String> PAIRS = new LinkedHashMap<>();
+static {
+    PAIRS.put("<<주문", "주문>>");
+    PAIRS.put("{재고", "재고}");
+}
+
+// 사용
+String end = null;
+String kind = null;
+List<String> body = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("mixed.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String text = line.trim();
+        if (end == null) {
+            end = PAIRS.get(text);
+            kind = text;
+            body.clear();
+        } else if (text.equals(end)) {
+            System.out.println(kind + " " + body);
+            end = null;
+        } else {
+            body.add(text);
+        }
+    }
+}
+--- 파일 mixed.txt
+<<주문
+ORD-1001 FLT-20 3
+재고}
+주문>>
+메모 줄
+{재고
+A01 FLT-20 57
+B02 FLT-20 8
+재고}
+--- 결과
+<<주문 [ORD-1001 FLT-20 3, 재고}]
+{재고 [A01 FLT-20 57, B02 FLT-20 8]
+### 애플리케이션 재시작마다 구간 나누기 (Started … 부터 다음 Started 전까지)
+> 종료 단어 없이 다음 시작 줄이 곧 끝입니다. 재시작할 때마다 에러가 몇 건 났는지 보면 언제 배포한 것부터 문제였는지 알 수 있습니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+static void printRun(String startLine, int lines, int errors) {
+    String time = startLine.substring(0, Math.min(TIME_LENGTH, startLine.length()));
+    System.out.println(time + " 기동 뒤 " + lines + "줄, 에러 " + errors + "건");
+}
+
+// 사용
+String startLine = null;
+int lines = 0;
+int errors = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(": Started ")) {
+            if (startLine != null) {
+                printRun(startLine, lines, errors);
+            }
+            startLine = line;
+            lines = 0;
+            errors = 0;
+        } else if (startLine != null) {
+            lines++;
+            errors += line.contains(" ERROR ") ? 1 : 0;
+        }
+    }
+}
+if (startLine != null) {
+    printRun(startLine, lines, errors);
+}
+--- 파일 app.log
+2026-12-24 08:59:58.100  INFO 1200 --- [main] com.example.PartApplication : Starting PartApplication
+2026-12-24 09:00:05.120  INFO 1200 --- [main] com.example.PartApplication : Started PartApplication in 7.02 seconds
+2026-12-24 09:10:00.000  INFO 1200 --- [nio-8080-exec-1] com.example.PartController : 부품 조회
+2026-12-24 13:00:07.300  INFO 3400 --- [main] com.example.PartApplication : Started PartApplication in 8.11 seconds
+2026-12-24 13:01:00.000 ERROR 3400 --- [nio-8080-exec-1] com.example.OrderService : 저장 실패
+2026-12-24 13:02:00.000 ERROR 3400 --- [nio-8080-exec-3] com.example.OrderService : 저장 실패
+2026-12-24 13:03:00.000  INFO 3400 --- [nio-8080-exec-3] com.example.PartController : 부품 조회
+--- 결과
+2026-12-24 09:00:05 기동 뒤 1줄, 에러 0건
+2026-12-24 13:00:07 기동 뒤 3줄, 에러 2건
+### 마지막으로 켠 뒤의 로그만
+> 재시작 전의 옛 로그는 볼 필요가 없을 때 씁니다. 시작 단어가 나올 때마다 모은 것을 비우고, 시작 단어가 한 번도 없으면 빈 목록입니다. 켠 뒤의 로그가 메모리에 다 올라오므로 아주 크면 줄 번호만 찾아 다시 읽습니다.
+--- 코드
+/** word 가 마지막으로 나온 줄부터 파일 끝까지. */
+static List<String> afterLast(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean start = line.contains(word);
+            if (start) {
+                result.clear();
+            }
+            if (start || !result.isEmpty()) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : afterLast(Paths.get("catalina.out"), "Server startup in")) {
+    System.out.println(line);
+}
+--- 파일 catalina.out
+24-Dec-2026 08:00:10.100 INFO [main] org.apache.catalina.startup.Catalina.start Server startup in [9120] milliseconds
+24-Dec-2026 08:30:00.000 SEVERE [http-nio-8080-exec-2] com.example.OrderServlet.doPost 저장 실패
+24-Dec-2026 12:00:12.300 INFO [main] org.apache.catalina.startup.Catalina.start Server startup in [8450] milliseconds
+24-Dec-2026 12:05:00.000 INFO [http-nio-8080-exec-1] com.example.PartServlet.doGet 부품 조회
+24-Dec-2026 12:06:00.000 WARNING [http-nio-8080-exec-4] com.example.PartServlet.doGet 응답 지연
+--- 결과
+24-Dec-2026 12:00:12.300 INFO [main] org.apache.catalina.startup.Catalina.start Server startup in [8450] milliseconds
+24-Dec-2026 12:05:00.000 INFO [http-nio-8080-exec-1] com.example.PartServlet.doGet 부품 조회
+24-Dec-2026 12:06:00.000 WARNING [http-nio-8080-exec-4] com.example.PartServlet.doGet 응답 지연
+### 구간의 바로 앞 n줄까지 함께 보기
+> 배치가 왜 그때 시작됐는지처럼 앞 상황이 필요할 때 씁니다. 최근 n줄만 담아 두다가 시작 줄에서 먼저 출력합니다.
+--- 코드
+// 사용
+int before = 2;
+Deque<String> recent = new ArrayDeque<>();
+boolean inside = false;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!inside && line.contains("장애 시작")) {
+            inside = true;
+            for (String old : recent) {
+                System.out.println("(앞) " + old);
+            }
+            recent.clear();
+        }
+        if (inside) {
+            System.out.println("     " + line);
+            inside = !line.contains("장애 종료");
+        } else {
+            recent.addLast(line);
+            if (recent.size() > before) {
+                recent.removeFirst();
+            }
+        }
+    }
+}
+--- 파일 app.log
+09:00:00 부품 조회
+09:01:00 주문 저장
+09:02:00 DB 응답 3초
+09:02:10 DB 응답 9초
+09:02:20 장애 시작 DB 접속 불가
+09:05:00 재접속 시도
+09:07:00 장애 종료
+09:08:00 부품 조회
+--- 결과
+(앞) 09:02:00 DB 응답 3초
+(앞) 09:02:10 DB 응답 9초
+     09:02:20 장애 시작 DB 접속 불가
+     09:05:00 재접속 시도
+     09:07:00 장애 종료
+### 롤링된 파일에 걸쳐 이어지는 구간 (app.log.1 → app.log)
+> 배치가 도는 중에 로그 파일이 바뀌면 시작과 종료가 다른 파일에 있습니다. 오래된 파일부터 차례로 읽고, 구간 안인지는 파일이 바뀌어도 그대로 둡니다.
+--- 코드
+/** 오래된 순서로 준 파일들을 하나처럼 이어서 읽는다. */
+static List<String> acrossFiles(List<Path> files, String start, String end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inside = false;
+    for (Path file : files) {
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                inside = inside || line.contains(start);
+                if (inside) {
+                    result.add(file.getFileName() + ": " + line);
+                }
+                if (line.contains(end)) {
+                    inside = false;
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+List<Path> files = Arrays.asList(Paths.get("logs/app.log.1"), Paths.get("logs/app.log"));
+for (String line : acrossFiles(files, "배치 시작", "배치 종료")) {
+    System.out.println(line);
+}
+--- 파일 logs/app.log.1
+23:59:00 부품 조회
+23:59:50 배치 시작 orderClose
+23:59:58 처리 1/2
+--- 파일 logs/app.log
+00:00:04 처리 2/2
+00:00:05 배치 종료 orderClose
+00:01:00 부품 조회
+--- 결과
+app.log.1: 23:59:50 배치 시작 orderClose
+app.log.1: 23:59:58 처리 1/2
+app.log: 00:00:04 처리 2/2
+app.log: 00:00:05 배치 종료 orderClose
+### 구간과 다음 구간 사이에 쉰 시간
+> 5분마다 돌아야 하는 배치가 제때 다시 시작했는지 봅니다. 종료 줄의 시각을 기억했다가 다음 시작 줄에서 뺍니다. 기준보다 길면 표시합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 없으면 null. */
+static LocalDateTime readTime(String line) {
+    try {
+        return line.length() < TIME_LENGTH ? null : LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+long limitMinutes = 5;
+LocalDateTime lastEnd = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        LocalDateTime time = readTime(line);
+        if (time == null) {
+            continue;
+        }
+        if (line.contains("배치 시작") && lastEnd != null) {
+            long minutes = Duration.between(lastEnd, time).toMinutes();
+            System.out.println(lastEnd.toLocalTime() + " ~ " + time.toLocalTime() + " " + minutes + "분" + (minutes > limitMinutes ? " <- 늦음" : ""));
+        }
+        if (line.contains("배치 종료")) {
+            lastEnd = time;
+        }
+    }
+}
+--- 파일 batch.log
+2026-12-24 01:00:00 배치 시작 partSync
+2026-12-24 01:00:09 배치 종료 partSync
+2026-12-24 01:05:10 배치 시작 partSync
+2026-12-24 01:05:20 배치 종료 partSync
+2026-12-24 01:47:20 배치 시작 partSync
+2026-12-24 01:47:31 배치 종료 partSync
+--- 결과
+01:00:09 ~ 01:05:10 5분
+01:05:20 ~ 01:47:20 42분 <- 늦음
+### 구간마다 한 줄로 요약해 파일로 (이름 · 시작 · 종료 · 결과)
+> 하루치 배치 실행을 표로 만들어 보고합니다. 탭으로 나눠 엑셀에 바로 붙습니다. 에러 줄이 하나라도 있으면 실패, 종료 줄이 없으면 미종료입니다.
+--- 코드
+static final int TIME_LENGTH = 8;
+
+/** 줄 앞의 시각. 줄이 짧으면 있는 만큼. */
+static String clock(String line) {
+    return line.substring(0, Math.min(TIME_LENGTH, line.length()));
+}
+
+// 사용
+String start = "배치 시작 ";
+String name = null;
+String from = "";
+boolean failed = false;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8);
+     BufferedWriter writer = Files.newBufferedWriter(Paths.get("summary.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(start)) {
+            if (name != null) {
+                writer.write(name + "\t" + from + "\t-\t미종료\n");
+            }
+            name = line.substring(line.indexOf(start) + start.length()).trim();
+            from = clock(line);
+            failed = false;
+        }
+        failed = failed || line.contains(" ERROR ");
+        if (line.contains("배치 종료") && name != null) {
+            writer.write(name + "\t" + from + "\t" + clock(line) + "\t" + (failed ? "실패" : "정상") + "\n");
+            name = null;
+        }
+    }
+    if (name != null) {
+        writer.write(name + "\t" + from + "\t-\t미종료\n");
+    }
+}
+--- 파일 batch.log
+01:00:00 INFO  배치 시작 partSync
+01:00:09 INFO  배치 종료 partSync
+01:10:00 INFO  배치 시작 orderClose
+01:10:20 ERROR 저장 실패 ORD-1002
+01:12:30 INFO  배치 종료 orderClose
+02:00:00 INFO  배치 시작 stockSum
+03:00:00 INFO  배치 시작 partSync
+--- 결과
+── 만든 파일: summary.txt
+partSync	01:00:00	01:00:09	정상
+orderClose	01:10:00	01:12:30	실패
+stockSum	02:00:00	-	미종료
+partSync	03:00:00	-	미종료
+### 스레드 덤프에서 BLOCKED 인 스레드 구간만
+> 스레드 하나가 따옴표로 시작해 빈 줄에서 끝납니다. 구간을 모은 뒤 상태 줄을 보고 고릅니다. jstack 결과 파일에 바로 씁니다.
+--- 코드
+/** state 인 스레드의 줄 묶음들. */
+static List<List<String>> threads(Path path, String state) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> thread = new ArrayList<>();
+    boolean matched = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        do {
+            line = reader.readLine();
+            if (line == null || line.trim().isEmpty()) {
+                if (matched) {
+                    result.add(thread);
+                }
+                thread = new ArrayList<>();
+                matched = false;
+            } else if (line.startsWith("\"") || !thread.isEmpty()) {
+                thread.add(line);
+                matched = matched || line.contains("java.lang.Thread.State: " + state);
+            }
+        } while (line != null);
+    }
+    return result;
+}
+
+// 사용
+for (List<String> thread : threads(Paths.get("thread.txt"), "BLOCKED")) {
+    for (String line : thread) {
+        System.out.println(line);
+    }
+}
+--- 파일 thread.txt
+2026-12-24 14:30:00
+Full thread dump OpenJDK 64-Bit Server VM:
+
+"http-nio-8080-exec-1" #31 daemon prio=5 tid=0x01 nid=0x2a runnable
+   java.lang.Thread.State: RUNNABLE
+    at com.example.PartDao.find(PartDao.java:42)
+
+"http-nio-8080-exec-2" #32 daemon prio=5 tid=0x02 nid=0x2b waiting for monitor entry
+   java.lang.Thread.State: BLOCKED (on object monitor)
+    at com.example.StockService.lock(StockService.java:18)
+    - waiting to lock <0x00000000c0a1b2c3> (a java.lang.Object)
+
+"main" #1 prio=5 tid=0x03 nid=0x01 waiting on condition
+   java.lang.Thread.State: WAITING (parking)
+--- 결과
+"http-nio-8080-exec-2" #32 daemon prio=5 tid=0x02 nid=0x2b waiting for monitor entry
+   java.lang.Thread.State: BLOCKED (on object monitor)
+    at com.example.StockService.lock(StockService.java:18)
+    - waiting to lock <0x00000000c0a1b2c3> (a java.lang.Object)
+### 두 파일의 같은 구간을 비교해 달라진 줄 찾기
+> 개발 서버와 운영 서버 설정에서 한 섹션만 비교합니다. 한쪽에만 있는 줄이 나오고, 줄 순서가 다른 것은 같은 것으로 봅니다.
+--- 코드
+/** start 줄과 end 줄 사이의 줄(빈 줄 제외). */
+static Set<String> sectionLines(Path path, String start, String end) throws IOException {
+    Set<String> result = new LinkedHashSet<>();
+    boolean inside = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String text = line.trim();
+            if (text.equals(end)) {
+                inside = false;
+            }
+            if (inside && !text.isEmpty()) {
+                result.add(text);
+            }
+            if (text.equals(start)) {
+                inside = true;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<String> dev = sectionLines(Paths.get("dev.conf"), "<Pool>", "</Pool>");
+Set<String> prod = sectionLines(Paths.get("prod.conf"), "<Pool>", "</Pool>");
+for (String line : dev) {
+    if (!prod.contains(line)) {
+        System.out.println("개발에만: " + line);
+    }
+}
+for (String line : prod) {
+    if (!dev.contains(line)) {
+        System.out.println("운영에만: " + line);
+    }
+}
+--- 파일 dev.conf
+<Pool>
+maxActive=10
+maxWait=3000
+testQuery=SELECT 1 FROM DUAL
+</Pool>
+port=8080
+--- 파일 prod.conf
+port=80
+<Pool>
+testQuery=SELECT 1 FROM DUAL
+maxActive=50
+maxWait=3000
+minIdle=5
+</Pool>
+--- 결과
+개발에만: maxActive=10
+운영에만: maxActive=50
+운영에만: minIdle=5
