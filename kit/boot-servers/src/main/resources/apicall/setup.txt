@@ -1,0 +1,2092 @@
+## 클라이언트 설정
+### 타임아웃을 넣은 @Configuration Bean
+> 타임아웃을 안 넣으면 상대가 멈췄을 때 우리 화면도 끝없이 기다린다. 커넥트(연결)는 짧게, 리드(응답)는 상대가 실제로 걸리는 시간보다 조금 길게 잡는다. RestTemplate 의 setConnectTimeout · setReadTimeout 은 Boot 3.4 부터 connectTimeout · readTimeout 으로 이름이 바뀌었고 3.5 까지는 옛 이름도 된다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.connect-timeout=1s
+stock.api.read-timeout=2s
+--- RestTemplate
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Configuration
+public class StockApiConfig {
+
+    @Bean
+    public RestTemplate stockRestTemplate(RestTemplateBuilder builder,
+                                          @Value("${stock.api.url}") String url,
+                                          @Value("${stock.api.connect-timeout}") Duration connectTimeout,
+                                          @Value("${stock.api.read-timeout}") Duration readTimeout) {
+        return builder.rootUri(url)
+                .setConnectTimeout(connectTimeout)
+                .setReadTimeout(readTimeout)
+                .build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplate stockRestTemplate) {
+        this.restTemplate = stockRestTemplate;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import io.netty.channel.ChannelOption;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+
+@Configuration
+public class StockApiConfig {
+
+    @Bean
+    public WebClient stockWebClient(WebClient.Builder builder,
+                                    @Value("${stock.api.url}") String url,
+                                    @Value("${stock.api.connect-timeout}") Duration connectTimeout,
+                                    @Value("${stock.api.read-timeout}") Duration readTimeout) {
+        HttpClient httpClient = HttpClient.create()
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, (int) connectTimeout.toMillis())
+                .responseTimeout(readTimeout);
+        return builder.baseUrl(url)
+                .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient stockWebClient) {
+        this.webClient = stockWebClient;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.net.http.HttpClient;
+
+@Configuration
+public class StockApiConfig {
+
+    @Bean
+    public RestClient stockRestClient(RestClient.Builder builder,
+                                      @Value("${stock.api.url}") String url,
+                                      @Value("${stock.api.connect-timeout}") Duration connectTimeout,
+                                      @Value("${stock.api.read-timeout}") Duration readTimeout) {
+        HttpClient httpClient = HttpClient.newBuilder().connectTimeout(connectTimeout).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(readTimeout);
+        return builder.baseUrl(url).requestFactory(factory).build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient stockRestClient) {
+        this.restClient = stockRestClient;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+2초 안에 응답이 오면 | qty = 10 | 정상
+응답이 3초 걸리면 | ResourceAccessException | 리드 타임아웃
+리드 타임아웃까지 걸린 시간 | 2초 | 3초를 다 기다리지 않음
+상대 서버가 연결을 안 받아 주면 | 1초 뒤 ResourceAccessException | 커넥트 타임아웃. 방화벽이 막은 곳을 부를 때도 이렇게 됨
+--- 동작 WebClient
+2초 안에 응답이 오면 | qty = 10 | 정상
+응답이 3초 걸리면 | WebClientRequestException | 리드 타임아웃. 원인은 ReadTimeoutException
+리드 타임아웃까지 걸린 시간 | 2초 | 3초를 다 기다리지 않음
+상대 서버가 연결을 안 받아 주면 | 1초 뒤 WebClientRequestException | 커넥트 타임아웃. 방화벽이 막은 곳을 부를 때도 이렇게 됨
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10}
+GET /api/stocks/SLOW | 200 | {"partNo":"SLOW","qty":1} || 지연=3000
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, "qty = " + api.getStock("A-100").getQty());
+long start = System.nanoTime();
+c.row(2, c.error(() -> api.getStock("SLOW")));
+c.row(3, (System.nanoTime() - start) / 1_000_000_000L + "초");
+List<java.net.Socket> waiting = new ArrayList<>();
+try (java.net.ServerSocket full = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress());
+     var other = new org.springframework.boot.builder.SpringApplicationBuilder(BenchApp.class).web(org.springframework.boot.WebApplicationType.NONE)
+             .run("--spring.main.banner-mode=off", "--stock.api.url=http://127.0.0.1:" + full.getLocalPort(), "--stock.api.connect-timeout=1s", "--stock.api.read-timeout=2s")) {
+    for (int i = 0; i < 4; i++) {
+        java.net.Socket s = new java.net.Socket();
+        waiting.add(s);
+        try {
+            s.connect(full.getLocalSocketAddress(), 100);
+        } catch (java.net.SocketTimeoutException backlogFull) {
+            break;
+        }
+    }
+    StockApiClient blocked = other.getBean(StockApiClient.class);
+    start = System.nanoTime();
+    String error = c.error(() -> blocked.getStock("A-100"));
+    c.row(4, (System.nanoTime() - start) / 1_000_000_000L + "초 뒤 " + error);
+} finally {
+    for (java.net.Socket s : waiting) {
+        s.close();
+    }
+}
+
+### 상대 시스템마다 다른 Bean(@Qualifier)
+> 재고 · 거래처처럼 상대가 둘 이상이면 주소 · 타임아웃이 다르므로 Bean 을 따로 만들고 @Qualifier 에 Bean 이름을 적어 골라 받는다. lombok @RequiredArgsConstructor 는 필드의 @Qualifier 를 생성자로 옮기지 않으니 생성자를 직접 쓴다.
+--- 설정
+stock.api.url=https://stock.example.com/stock-svc
+vendor.api.url=https://vendor.example.com/vendor-svc
+--- RestTemplate
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Configuration
+public class ApiClientConfig {
+
+    private static final Duration STOCK_READ_TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration VENDOR_READ_TIMEOUT = Duration.ofSeconds(10);
+
+    @Bean
+    public RestTemplate stockRestTemplate(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        return builder.rootUri(url).setReadTimeout(STOCK_READ_TIMEOUT).build();
+    }
+
+    @Bean
+    public RestTemplate vendorRestTemplate(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        return builder.rootUri(url).setReadTimeout(VENDOR_READ_TIMEOUT).build();
+    }
+}
+
+@Service
+public class PartApiClient {
+
+    private final RestTemplate stockApi;
+    private final RestTemplate vendorApi;
+
+    public PartApiClient(@Qualifier("stockRestTemplate") RestTemplate stockApi,
+                         @Qualifier("vendorRestTemplate") RestTemplate vendorApi) {
+        this.stockApi = stockApi;
+        this.vendorApi = vendorApi;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return stockApi.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return vendorApi.getForObject("/api/vendors/{vendorCd}", VendorResponse.class, vendorCd);
+    }
+}
+--- WebClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+
+@Configuration
+public class ApiClientConfig {
+
+    private static final Duration STOCK_READ_TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration VENDOR_READ_TIMEOUT = Duration.ofSeconds(10);
+
+    @Bean
+    public WebClient stockWebClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        HttpClient httpClient = HttpClient.create().responseTimeout(STOCK_READ_TIMEOUT);
+        return builder.baseUrl(url).clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+    }
+
+    @Bean
+    public WebClient vendorWebClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        HttpClient httpClient = HttpClient.create().responseTimeout(VENDOR_READ_TIMEOUT);
+        return builder.baseUrl(url).clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+    }
+}
+
+@Service
+public class PartApiClient {
+
+    private final WebClient stockApi;
+    private final WebClient vendorApi;
+
+    public PartApiClient(@Qualifier("stockWebClient") WebClient stockApi,
+                         @Qualifier("vendorWebClient") WebClient vendorApi) {
+        this.stockApi = stockApi;
+        this.vendorApi = vendorApi;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return stockApi.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return vendorApi.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .bodyToMono(VendorResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Configuration
+public class ApiClientConfig {
+
+    private static final Duration STOCK_READ_TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration VENDOR_READ_TIMEOUT = Duration.ofSeconds(10);
+
+    @Bean
+    public RestClient stockRestClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
+        factory.setReadTimeout(STOCK_READ_TIMEOUT);
+        return builder.baseUrl(url).requestFactory(factory).build();
+    }
+
+    @Bean
+    public RestClient vendorRestClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
+        factory.setReadTimeout(VENDOR_READ_TIMEOUT);
+        return builder.baseUrl(url).requestFactory(factory).build();
+    }
+}
+
+@Service
+public class PartApiClient {
+
+    private final RestClient stockApi;
+    private final RestClient vendorApi;
+
+    public PartApiClient(@Qualifier("stockRestClient") RestClient stockApi,
+                         @Qualifier("vendorRestClient") RestClient vendorApi) {
+        this.stockApi = stockApi;
+        this.vendorApi = vendorApi;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return stockApi.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return vendorApi.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .body(VendorResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+getStock("A-100") | GET /stock-svc/api/stocks/A-100 | 재고 주소로 나감
+getVendor("V001") | GET /vendor-svc/api/vendors/V001 | 거래처 주소로 나감
+@Qualifier 없이 타입만으로 찾으면 | NoUniqueBeanDefinitionException | 같은 타입 Bean 이 둘이라 기동할 때 에러
+--- 서버
+GET /stock-svc/api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10}
+GET /vendor-svc/api/vendors/V001 | 200 | {"vendorCd":"V001","vendorNm":"한빛상사"}
+--- 확인 RestTemplate
+PartApiClient api = c.bean(PartApiClient.class);
+c.check(api.getStock("A-100").getQty() == 10, "qty");
+c.row(1, c.server().last());
+c.check(api.getVendor("V001").getVendorNm().equals("한빛상사"), "vendorNm");
+c.row(2, c.server().last());
+c.row(3, c.error(() -> c.bean(RestTemplate.class)));
+--- 확인 WebClient
+PartApiClient api = c.bean(PartApiClient.class);
+c.check(api.getStock("A-100").getQty() == 10, "qty");
+c.row(1, c.server().last());
+c.check(api.getVendor("V001").getVendorNm().equals("한빛상사"), "vendorNm");
+c.row(2, c.server().last());
+c.row(3, c.error(() -> c.bean(WebClient.class)));
+--- 확인 RestClient
+PartApiClient api = c.bean(PartApiClient.class);
+c.check(api.getStock("A-100").getQty() == 10, "qty");
+c.row(1, c.server().last());
+c.check(api.getVendor("V001").getVendorNm().equals("한빛상사"), "vendorNm");
+c.row(2, c.server().last());
+c.row(3, c.error(() -> c.bean(RestClient.class)));
+
+### 모든 호출에 공통 헤더 넣기
+> 시스템 ID · Accept-Language 처럼 늘 같은 헤더는 클라이언트를 만들 때 한 번만 넣는다. 부를 때마다 값이 바뀌는 헤더는 여기에 넣으면 처음 값이 계속 나가므로 「이 호출에만 헤더 넣기」 로 한다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.system-id=ERP01
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder,
+                          @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.system-id}") String systemId) {
+        this.restTemplate = builder.rootUri(url)
+                .defaultHeader("X-System-Id", systemId)
+                .defaultHeader(HttpHeaders.ACCEPT_LANGUAGE, "ko-KR")
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    public void saveStock(StockResponse stock) {
+        restTemplate.postForEntity("/api/stocks", stock, Void.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder,
+                          @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.system-id}") String systemId) {
+        this.webClient = builder.baseUrl(url)
+                .defaultHeader("X-System-Id", systemId)
+                .defaultHeader(HttpHeaders.ACCEPT_LANGUAGE, "ko-KR")
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    public void saveStock(StockResponse stock) {
+        webClient.post()
+                .uri("/api/stocks")
+                .bodyValue(stock)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder,
+                          @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.system-id}") String systemId) {
+        this.restClient = builder.baseUrl(url)
+                .defaultHeader("X-System-Id", systemId)
+                .defaultHeader(HttpHeaders.ACCEPT_LANGUAGE, "ko-KR")
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    public void saveStock(StockResponse stock) {
+        restClient.post()
+                .uri("/api/stocks")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(stock)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+getStock("A-100") | ERP01 / ko-KR | 상대가 받은 X-System-Id / Accept-Language
+saveStock(재고) | ERP01 / ko-KR | POST 에도 똑같이 붙음
+saveStock 의 Content-Type | application/json | 공통 헤더를 넣어도 바디 타입은 그대로
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10}
+POST /api/stocks | 201 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+StockResponse stock = api.getStock("A-100");
+c.row(1, c.server().last().header("X-System-Id") + " / " + c.server().last().header("Accept-Language"));
+api.saveStock(stock);
+c.row(2, c.server().last().header("X-System-Id") + " / " + c.server().last().header("Accept-Language"));
+c.row(3, c.server().last().header("Content-Type"));
+
+### 이 호출만 타임아웃 길게
+> 조회는 1초, 월마감처럼 오래 걸리는 호출만 60초로 둔다. 전체 타임아웃을 늘리면 조회가 멈췄을 때도 다 같이 기다리게 된다. WebClient 는 호출마다 바꿀 수 있고, RestTemplate · RestClient 는 타임아웃만 다른 것을 하나 더 만든다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.read-timeout=1s
+stock.api.close-timeout=60s
+--- RestTemplate
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final RestTemplate closeRestTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder,
+                          @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.read-timeout}") Duration readTimeout,
+                          @Value("${stock.api.close-timeout}") Duration closeTimeout) {
+        this.restTemplate = builder.rootUri(url).setReadTimeout(readTimeout).build();
+        this.closeRestTemplate = builder.rootUri(url).setReadTimeout(closeTimeout).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    public CloseResult closeMonth(String yyyymm) {
+        return closeRestTemplate.postForObject("/api/stocks/close/{yyyymm}", null, CloseResult.class, yyyymm);
+    }
+}
+--- WebClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+import reactor.netty.http.client.HttpClientRequest;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final Duration closeTimeout;
+
+    public StockApiClient(WebClient.Builder builder,
+                          @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.read-timeout}") Duration readTimeout,
+                          @Value("${stock.api.close-timeout}") Duration closeTimeout) {
+        HttpClient httpClient = HttpClient.create().responseTimeout(readTimeout);
+        this.webClient = builder.baseUrl(url).clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+        this.closeTimeout = closeTimeout;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    public CloseResult closeMonth(String yyyymm) {
+        return webClient.post()
+                .uri("/api/stocks/close/{yyyymm}", yyyymm)
+                .httpRequest(request -> {
+                    HttpClientRequest nettyRequest = request.getNativeRequest();
+                    nettyRequest.responseTimeout(closeTimeout);
+                })
+                .retrieve()
+                .bodyToMono(CloseResult.class)
+                .block();
+    }
+}
+--- RestClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final RestClient closeRestClient;
+
+    public StockApiClient(RestClient.Builder builder,
+                          @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.read-timeout}") Duration readTimeout,
+                          @Value("${stock.api.close-timeout}") Duration closeTimeout) {
+        this.restClient = builder.baseUrl(url).requestFactory(factory(readTimeout)).build();
+        // 주소 · 헤더는 같고 타임아웃만 다르다
+        this.closeRestClient = restClient.mutate().requestFactory(factory(closeTimeout)).build();
+    }
+
+    private static JdkClientHttpRequestFactory factory(Duration readTimeout) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
+        factory.setReadTimeout(readTimeout);
+        return factory;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    public CloseResult closeMonth(String yyyymm) {
+        return closeRestClient.post()
+                .uri("/api/stocks/close/{yyyymm}", yyyymm)
+                .retrieve()
+                .body(CloseResult.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class CloseResult {
+    private int closedCount;
+}
+--- 동작
+getStock 이 2초 걸리면 | ResourceAccessException | 1초에서 끊음
+closeMonth 가 2초 걸리면 | 350건 마감 | 60초까지 기다리므로 정상
+그 뒤 다시 getStock 이 2초 걸리면 | ResourceAccessException | 조회 타임아웃은 그대로 1초
+--- 동작 WebClient
+getStock 이 2초 걸리면 | WebClientRequestException | 1초에서 끊음
+closeMonth 가 2초 걸리면 | 350건 마감 | 60초까지 기다리므로 정상
+그 뒤 다시 getStock 이 2초 걸리면 | WebClientRequestException | 조회 타임아웃은 그대로 1초
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10} || 지연=2000
+POST /api/stocks/close/202607 | 200 | {"closedCount":350} || 지연=2000
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, c.error(() -> api.getStock("A-100")));
+c.row(2, api.closeMonth("202607").getClosedCount() + "건 마감");
+c.row(3, c.error(() -> api.getStock("A-100")));
+
+### 커넥션 풀 넣기(Boot 2)
+> 짧은 시간에 많이 부르면 연결을 다시 쓰는 커넥션 풀을 넣는다. RestTemplate 은 HttpClient 4 를 쓴다. 상대 하나에 여는 연결 수는 setMaxConnPerRoute 로 정하는데 안 정하면 2개뿐이다. 빈 연결을 기다리는 시간도 꼭 넣는다(안 넣으면 끝없이 기다림). WebClient 는 ConnectionProvider 로 정하고 추가 디펜던시가 없다. RestTemplate 디펜던시: org.apache.httpcomponents:httpclient
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import org.apache.http.impl.client.CloseableHttpClient;
+import org.apache.http.impl.client.HttpClients;
+
+@Configuration
+public class StockApiConfig {
+
+    private static final int MAX_TOTAL = 100;
+    private static final int MAX_PER_ROUTE = 20;
+    private static final int IDLE_SECONDS = 30;
+    private static final int POOL_WAIT_MS = 1000;
+    private static final int CONNECT_TIMEOUT_MS = 2000;
+    private static final int READ_TIMEOUT_MS = 5000;
+
+    @Bean
+    public CloseableHttpClient stockHttpClient() {
+        return HttpClients.custom()
+                .setMaxConnTotal(MAX_TOTAL)
+                .setMaxConnPerRoute(MAX_PER_ROUTE)
+                .evictIdleConnections(IDLE_SECONDS, TimeUnit.SECONDS)
+                .build();
+    }
+
+    @Bean
+    public RestTemplate stockRestTemplate(RestTemplateBuilder builder, CloseableHttpClient stockHttpClient,
+                                          @Value("${stock.api.url}") String url) {
+        HttpComponentsClientHttpRequestFactory factory = new HttpComponentsClientHttpRequestFactory(stockHttpClient);
+        factory.setConnectionRequestTimeout(POOL_WAIT_MS);
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
+        return builder.rootUri(url).requestFactory(() -> factory).build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplate stockRestTemplate) {
+        this.restTemplate = stockRestTemplate;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import io.netty.channel.ChannelOption;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+import reactor.netty.resources.ConnectionProvider;
+
+@Configuration
+public class StockApiConfig {
+
+    private static final int MAX_CONNECTIONS = 20;
+    private static final Duration IDLE_TIME = Duration.ofSeconds(30);
+    private static final Duration POOL_WAIT = Duration.ofSeconds(1);
+    private static final int CONNECT_TIMEOUT_MS = 2000;
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    @Bean
+    public WebClient stockWebClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        ConnectionProvider pool = ConnectionProvider.builder("stock")
+                .maxConnections(MAX_CONNECTIONS)
+                .maxIdleTime(IDLE_TIME)
+                .pendingAcquireTimeout(POOL_WAIT)
+                .build();
+        HttpClient httpClient = HttpClient.create(pool)
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT_MS)
+                .responseTimeout(READ_TIMEOUT);
+        return builder.baseUrl(url).clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient stockWebClient) {
+        this.webClient = stockWebClient;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+한꺼번에 30건을 부르면 | 동시 연결 20개 | 나머지 10건은 빈 연결이 날 때까지 기다림
+그 30건의 결과 | 30건 성공 | 응답이 0.3초라 1초 안에 차례가 옴
+3초 걸리는 호출 20건이 연결을 다 쓰는 동안 한 건 더 부르면 | ResourceAccessException | 1초 기다리다 포기. 이 에러가 잦으면 상대 응답이 느리거나 풀이 작은 것
+--- 동작 WebClient
+한꺼번에 30건을 부르면 | 동시 연결 20개 | 나머지 10건은 빈 연결이 날 때까지 기다림
+그 30건의 결과 | 30건 성공 | 응답이 0.3초라 1초 안에 차례가 옴
+3초 걸리는 호출 20건이 연결을 다 쓰는 동안 한 건 더 부르면 | WebClientRequestException | 1초 기다리다 포기. 이 에러가 잦으면 상대 응답이 느리거나 풀이 작은 것
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.concurrent.atomic.AtomicInteger now = new java.util.concurrent.atomic.AtomicInteger();
+java.util.concurrent.atomic.AtomicInteger max = new java.util.concurrent.atomic.AtomicInteger();
+for (int ms : new int[] {300, 3000}) {
+    c.server().on("GET /api/stocks/T" + ms, req -> {
+        max.accumulateAndGet(now.incrementAndGet(), Math::max);
+        Thread.sleep(ms);
+        now.decrementAndGet();
+        return Res.of(200, "{\"partNo\":\"T\",\"qty\":1}");
+    });
+}
+java.util.concurrent.ExecutorService threads = java.util.concurrent.Executors.newFixedThreadPool(30);
+try {
+    List<java.util.concurrent.Future<StockResponse>> calls = new ArrayList<>();
+    for (int i = 0; i < 30; i++) {
+        calls.add(threads.submit(() -> api.getStock("T300")));
+    }
+    int ok = 0;
+    for (java.util.concurrent.Future<StockResponse> call : calls) {
+        ok += call.get().getQty();
+    }
+    c.row(1, "동시 연결 " + max.get() + "개");
+    c.row(2, ok + "건 성공");
+    calls.clear();
+    for (int i = 0; i < 20; i++) {
+        calls.add(threads.submit(() -> api.getStock("T3000")));
+    }
+    while (now.get() < 20) {
+        Thread.sleep(20);
+    }
+    c.row(3, c.error(() -> api.getStock("T300")));
+    for (java.util.concurrent.Future<StockResponse> call : calls) {
+        call.get();
+    }
+} finally {
+    threads.shutdown();
+}
+
+### 커넥션 풀 넣기(Boot 3)
+> 짧은 시간에 많이 부르면 연결을 다시 쓰는 커넥션 풀을 넣는다. RestTemplate · RestClient 는 HttpClient 5 를 쓴다. 상대 하나에 여는 연결 수는 setMaxConnPerRoute 로 정하는데 안 정하면 5개뿐이다. 빈 연결을 기다리는 시간(setConnectionRequestTimeout)은 기본이 3분이라 짧게 넣는다. WebClient 는 ConnectionProvider 로 정하고 추가 디펜던시가 없다. RestTemplate · RestClient 디펜던시: org.apache.httpcomponents.client5:httpclient5
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.util.TimeValue;
+import org.apache.hc.core5.util.Timeout;
+
+@Configuration
+public class StockApiConfig {
+
+    private static final int MAX_TOTAL = 100;
+    private static final int MAX_PER_ROUTE = 20;
+    private static final Timeout CONNECT_TIMEOUT = Timeout.ofSeconds(2);
+    private static final TimeValue IDLE_TIME = TimeValue.ofSeconds(30);
+    private static final Duration POOL_WAIT = Duration.ofSeconds(1);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    @Bean
+    public CloseableHttpClient stockHttpClient() {
+        PoolingHttpClientConnectionManager pool = PoolingHttpClientConnectionManagerBuilder.create()
+                .setMaxConnTotal(MAX_TOTAL)
+                .setMaxConnPerRoute(MAX_PER_ROUTE)
+                .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(CONNECT_TIMEOUT).build())
+                .build();
+        return HttpClients.custom()
+                .setConnectionManager(pool)
+                .evictIdleConnections(IDLE_TIME)
+                .build();
+    }
+
+    @Bean
+    public RestTemplate stockRestTemplate(RestTemplateBuilder builder, CloseableHttpClient stockHttpClient,
+                                          @Value("${stock.api.url}") String url) {
+        HttpComponentsClientHttpRequestFactory factory = new HttpComponentsClientHttpRequestFactory(stockHttpClient);
+        factory.setConnectionRequestTimeout(POOL_WAIT);
+        factory.setReadTimeout(READ_TIMEOUT);
+        return builder.rootUri(url).requestFactory(() -> factory).build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplate stockRestTemplate) {
+        this.restTemplate = stockRestTemplate;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- RestClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.util.TimeValue;
+import org.apache.hc.core5.util.Timeout;
+
+@Configuration
+public class StockApiConfig {
+
+    private static final int MAX_TOTAL = 100;
+    private static final int MAX_PER_ROUTE = 20;
+    private static final Timeout CONNECT_TIMEOUT = Timeout.ofSeconds(2);
+    private static final TimeValue IDLE_TIME = TimeValue.ofSeconds(30);
+    private static final Duration POOL_WAIT = Duration.ofSeconds(1);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    @Bean
+    public CloseableHttpClient stockHttpClient() {
+        PoolingHttpClientConnectionManager pool = PoolingHttpClientConnectionManagerBuilder.create()
+                .setMaxConnTotal(MAX_TOTAL)
+                .setMaxConnPerRoute(MAX_PER_ROUTE)
+                .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(CONNECT_TIMEOUT).build())
+                .build();
+        return HttpClients.custom()
+                .setConnectionManager(pool)
+                .evictIdleConnections(IDLE_TIME)
+                .build();
+    }
+
+    @Bean
+    public RestClient stockRestClient(RestClient.Builder builder, CloseableHttpClient stockHttpClient,
+                                      @Value("${stock.api.url}") String url) {
+        HttpComponentsClientHttpRequestFactory factory = new HttpComponentsClientHttpRequestFactory(stockHttpClient);
+        factory.setConnectionRequestTimeout(POOL_WAIT);
+        factory.setReadTimeout(READ_TIMEOUT);
+        return builder.baseUrl(url).requestFactory(factory).build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient stockRestClient) {
+        this.restClient = stockRestClient;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- WebClient
+import io.netty.channel.ChannelOption;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+import reactor.netty.resources.ConnectionProvider;
+
+@Configuration
+public class StockApiConfig {
+
+    private static final int MAX_CONNECTIONS = 20;
+    private static final Duration IDLE_TIME = Duration.ofSeconds(30);
+    private static final Duration POOL_WAIT = Duration.ofSeconds(1);
+    private static final int CONNECT_TIMEOUT_MS = 2000;
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    @Bean
+    public WebClient stockWebClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        ConnectionProvider pool = ConnectionProvider.builder("stock")
+                .maxConnections(MAX_CONNECTIONS)
+                .maxIdleTime(IDLE_TIME)
+                .pendingAcquireTimeout(POOL_WAIT)
+                .build();
+        HttpClient httpClient = HttpClient.create(pool)
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT_MS)
+                .responseTimeout(READ_TIMEOUT);
+        return builder.baseUrl(url).clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient stockWebClient) {
+        this.webClient = stockWebClient;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+한꺼번에 30건을 부르면 | 동시 연결 20개 | 나머지 10건은 빈 연결이 날 때까지 기다림
+그 30건의 결과 | 30건 성공 | 응답이 0.3초라 1초 안에 차례가 옴
+3초 걸리는 호출 20건이 연결을 다 쓰는 동안 한 건 더 부르면 | ResourceAccessException | 1초 기다리다 포기. 이 에러가 잦으면 상대 응답이 느리거나 풀이 작은 것
+--- 동작 WebClient
+한꺼번에 30건을 부르면 | 동시 연결 20개 | 나머지 10건은 빈 연결이 날 때까지 기다림
+그 30건의 결과 | 30건 성공 | 응답이 0.3초라 1초 안에 차례가 옴
+3초 걸리는 호출 20건이 연결을 다 쓰는 동안 한 건 더 부르면 | WebClientRequestException | 1초 기다리다 포기. 이 에러가 잦으면 상대 응답이 느리거나 풀이 작은 것
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.concurrent.atomic.AtomicInteger now = new java.util.concurrent.atomic.AtomicInteger();
+java.util.concurrent.atomic.AtomicInteger max = new java.util.concurrent.atomic.AtomicInteger();
+for (int ms : new int[] {300, 3000}) {
+    c.server().on("GET /api/stocks/T" + ms, req -> {
+        max.accumulateAndGet(now.incrementAndGet(), Math::max);
+        Thread.sleep(ms);
+        now.decrementAndGet();
+        return Res.of(200, "{\"partNo\":\"T\",\"qty\":1}");
+    });
+}
+java.util.concurrent.ExecutorService threads = java.util.concurrent.Executors.newFixedThreadPool(30);
+try {
+    List<java.util.concurrent.Future<StockResponse>> calls = new ArrayList<>();
+    for (int i = 0; i < 30; i++) {
+        calls.add(threads.submit(() -> api.getStock("T300")));
+    }
+    int ok = 0;
+    for (java.util.concurrent.Future<StockResponse> call : calls) {
+        ok += call.get().getQty();
+    }
+    c.row(1, "동시 연결 " + max.get() + "개");
+    c.row(2, ok + "건 성공");
+    calls.clear();
+    for (int i = 0; i < 20; i++) {
+        calls.add(threads.submit(() -> api.getStock("T3000")));
+    }
+    while (now.get() < 20) {
+        Thread.sleep(20);
+    }
+    c.row(3, c.error(() -> api.getStock("T300")));
+    for (java.util.concurrent.Future<StockResponse> call : calls) {
+        call.get();
+    }
+} finally {
+    threads.shutdown();
+}
+
+### 프록시 거쳐 나가기
+> 사내망에서 밖으로 바로 못 나가고 프록시를 거쳐야 할 때 이 클라이언트에만 프록시를 넣는다. -Dhttp.proxyHost 로 JVM 전체에 넣으면 사내 시스템 호출까지 프록시로 가서 에러가 난다.
+--- 설정
+rate.api.url=https://rate.example.com
+rate.proxy.host=proxy.example.com
+rate.proxy.port=3128
+--- RestTemplate
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class ExchangeRateApiClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 2000;
+    private static final int READ_TIMEOUT_MS = 5000;
+
+    private final RestTemplate restTemplate;
+
+    public ExchangeRateApiClient(RestTemplateBuilder builder,
+                                 @Value("${rate.api.url}") String url,
+                                 @Value("${rate.proxy.host}") String proxyHost,
+                                 @Value("${rate.proxy.port}") int proxyPort) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setProxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxyHost, proxyPort)));
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
+        this.restTemplate = builder.rootUri(url).requestFactory(() -> factory).build();
+    }
+
+    public RateResponse getRate(String currencyCd) {
+        return restTemplate.getForObject("/api/rates/{currencyCd}", RateResponse.class, currencyCd);
+    }
+}
+--- WebClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+import reactor.netty.transport.ProxyProvider;
+
+@Service
+public class ExchangeRateApiClient {
+
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    private final WebClient webClient;
+
+    public ExchangeRateApiClient(WebClient.Builder builder,
+                                 @Value("${rate.api.url}") String url,
+                                 @Value("${rate.proxy.host}") String proxyHost,
+                                 @Value("${rate.proxy.port}") int proxyPort) {
+        HttpClient httpClient = HttpClient.create()
+                .proxy(proxy -> proxy.type(ProxyProvider.Proxy.HTTP).host(proxyHost).port(proxyPort))
+                .responseTimeout(READ_TIMEOUT);
+        this.webClient = builder.baseUrl(url).clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+    }
+
+    public RateResponse getRate(String currencyCd) {
+        return webClient.get()
+                .uri("/api/rates/{currencyCd}", currencyCd)
+                .retrieve()
+                .bodyToMono(RateResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.net.InetSocketAddress;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.net.ProxySelector;
+import java.net.http.HttpClient;
+
+@Service
+public class ExchangeRateApiClient {
+
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    private final RestClient restClient;
+
+    public ExchangeRateApiClient(RestClient.Builder builder,
+                                 @Value("${rate.api.url}") String url,
+                                 @Value("${rate.proxy.host}") String proxyHost,
+                                 @Value("${rate.proxy.port}") int proxyPort) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .proxy(ProxySelector.of(new InetSocketAddress(proxyHost, proxyPort)))
+                .connectTimeout(CONNECT_TIMEOUT)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(READ_TIMEOUT);
+        this.restClient = builder.baseUrl(url).requestFactory(factory).build();
+    }
+
+    public RateResponse getRate(String currencyCd) {
+        return restClient.get()
+                .uri("/api/rates/{currencyCd}", currencyCd)
+                .retrieve()
+                .body(RateResponse.class);
+    }
+}
+--- 공통
+import java.math.BigDecimal;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class RateResponse {
+    private String currencyCd;
+    private BigDecimal rate;
+}
+--- 동작
+getRate("USD") | USD 1385.50 | 프록시를 거쳐 받은 응답
+프록시가 받은 연결 | 1번 | 상대에 바로 가지 않음
+프록시 주소가 틀리면 | ResourceAccessException | 상대가 아니라 프록시 연결 에러라 메시지를 끝까지 읽음
+--- 동작 WebClient
+getRate("USD") | USD 1385.50 | 프록시를 거쳐 받은 응답
+프록시가 받은 연결 | 1번 | 상대에 바로 가지 않음
+프록시 주소가 틀리면 | WebClientRequestException | 상대가 아니라 프록시 연결 에러라 메시지를 끝까지 읽음
+--- 서버
+GET /api/rates/USD | 200 | {"currencyCd":"USD","rate":1385.50}
+--- 확인
+int target = Integer.getInteger("apicall.port");
+java.util.concurrent.atomic.AtomicInteger tunnels = new java.util.concurrent.atomic.AtomicInteger();
+try (java.net.ServerSocket proxy = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
+    Thread t = new Thread(() -> {
+        while (true) {
+            try {
+                java.net.Socket in = proxy.accept();
+                tunnels.incrementAndGet();
+                java.io.ByteArrayOutputStream head = new java.io.ByteArrayOutputStream();
+                while (!head.toString().endsWith("\r\n\r\n")) {
+                    head.write(in.getInputStream().read());
+                }
+                java.net.Socket out = new java.net.Socket("localhost", target);
+                if (head.toString().startsWith("CONNECT ")) {
+                    in.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".getBytes());
+                } else {
+                    out.getOutputStream().write(head.toByteArray());
+                }
+                for (java.net.Socket[] pair : new java.net.Socket[][] {{in, out}, {out, in}}) {
+                    Thread copy = new Thread(() -> {
+                        try {
+                            pair[0].getInputStream().transferTo(pair[1].getOutputStream());
+                        } catch (java.io.IOException closed) {
+                            // 한쪽이 끊으면 끝
+                        }
+                    });
+                    copy.setDaemon(true);
+                    copy.start();
+                }
+            } catch (java.io.IOException closed) {
+                return;
+            }
+        }
+    });
+    t.setDaemon(true);
+    t.start();
+    try (var app = new org.springframework.boot.builder.SpringApplicationBuilder(BenchApp.class).web(org.springframework.boot.WebApplicationType.NONE)
+            .run("--spring.main.banner-mode=off", "--rate.api.url=https://rate.example.com", "--rate.proxy.host=localhost", "--rate.proxy.port=" + proxy.getLocalPort())) {
+        RateResponse r = app.getBean(ExchangeRateApiClient.class).getRate("USD");
+        c.row(1, r.getCurrencyCd() + " " + r.getRate());
+        c.row(2, tunnels.get() + "번");
+    }
+}
+c.row(3, c.error(() -> c.bean(ExchangeRateApiClient.class).getRate("USD")));
+
+### 사내 인증서 신뢰 저장소 넣기
+> 상대가 사내 인증서나 스스로 서명한 인증서를 쓰면 PKIX path building failed 가 난다. 인증서 검증을 끄지 말고 상대 인증서를 담은 신뢰 저장소를 이 클라이언트에만 넣는다. 저장소는 keytool -importcert -alias partner -file partner.cer -storetype PKCS12 -keystore partner-trust.p12 로 만든다. 이 클라이언트는 저장소에 든 인증서만 믿는다.
+--- 설정
+partner.api.url=https://self-signed.example.com
+partner.trust-store.path=C:/certs/partner-trust.p12
+partner.trust-store.password=changeit
+--- RestTemplate
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import javax.net.ssl.HttpsURLConnection;
+
+@Configuration
+public class PartnerApiConfig {
+
+    private static final int CONNECT_TIMEOUT_MS = 2000;
+    private static final int READ_TIMEOUT_MS = 5000;
+
+    @Bean
+    public SSLContext partnerSslContext(@Value("${partner.trust-store.path}") String path,
+                                        @Value("${partner.trust-store.password}") String password)
+            throws IOException, GeneralSecurityException {
+        KeyStore trustStore = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(Paths.get(path))) {
+            trustStore.load(in, password.toCharArray());
+        }
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(trustStore);
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, trust.getTrustManagers(), null);
+        return sslContext;
+    }
+
+    @Bean
+    public RestTemplate partnerRestTemplate(RestTemplateBuilder builder, SSLContext partnerSslContext,
+                                            @Value("${partner.api.url}") String url) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
+                if (connection instanceof HttpsURLConnection) {
+                    ((HttpsURLConnection) connection).setSSLSocketFactory(partnerSslContext.getSocketFactory());
+                }
+                super.prepareConnection(connection, httpMethod);
+            }
+        };
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
+        return builder.rootUri(url).requestFactory(() -> factory).build();
+    }
+}
+
+@Service
+public class PartnerApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PartnerApiClient(RestTemplate partnerRestTemplate) {
+        this.restTemplate = partnerRestTemplate;
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restTemplate.getForObject("/api/vendors/{vendorCd}", VendorResponse.class, vendorCd);
+    }
+}
+--- WebClient
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.time.Duration;
+import javax.net.ssl.TrustManagerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+
+@Configuration
+public class PartnerApiConfig {
+
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    @Bean
+    public WebClient partnerWebClient(WebClient.Builder builder,
+                                      @Value("${partner.api.url}") String url,
+                                      @Value("${partner.trust-store.path}") String path,
+                                      @Value("${partner.trust-store.password}") String password)
+            throws IOException, GeneralSecurityException {
+        KeyStore trustStore = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(Paths.get(path))) {
+            trustStore.load(in, password.toCharArray());
+        }
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(trustStore);
+        SslContext sslContext = SslContextBuilder.forClient().trustManager(trust).build();
+        HttpClient httpClient = HttpClient.create()
+                .secure(ssl -> ssl.sslContext(sslContext))
+                .responseTimeout(READ_TIMEOUT);
+        return builder.baseUrl(url).clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+    }
+}
+
+@Service
+public class PartnerApiClient {
+
+    private final WebClient webClient;
+
+    public PartnerApiClient(WebClient partnerWebClient) {
+        this.webClient = partnerWebClient;
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return webClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .bodyToMono(VendorResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.time.Duration;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import java.net.http.HttpClient;
+
+@Configuration
+public class PartnerApiConfig {
+
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+
+    @Bean
+    public SSLContext partnerSslContext(@Value("${partner.trust-store.path}") String path,
+                                        @Value("${partner.trust-store.password}") String password)
+            throws IOException, GeneralSecurityException {
+        KeyStore trustStore = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(Paths.get(path))) {
+            trustStore.load(in, password.toCharArray());
+        }
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(trustStore);
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, trust.getTrustManagers(), null);
+        return sslContext;
+    }
+
+    @Bean
+    public RestClient partnerRestClient(RestClient.Builder builder, SSLContext partnerSslContext,
+                                        @Value("${partner.api.url}") String url) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .sslContext(partnerSslContext)
+                .connectTimeout(CONNECT_TIMEOUT)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(READ_TIMEOUT);
+        return builder.baseUrl(url).requestFactory(factory).build();
+    }
+}
+
+@Service
+public class PartnerApiClient {
+
+    private final RestClient restClient;
+
+    public PartnerApiClient(RestClient partnerRestClient) {
+        this.restClient = partnerRestClient;
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .body(VendorResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+신뢰 저장소를 넣고 getVendor("V001") | 한빛상사 | https 로 정상 호출
+신뢰 저장소 없이 부르면 | ResourceAccessException | 원인이 SSLHandshakeException 이고 메시지에 PKIX path building failed
+--- 동작 WebClient
+신뢰 저장소를 넣고 getVendor("V001") | 한빛상사 | https 로 정상 호출
+신뢰 저장소 없이 부르면 | WebClientRequestException | 원인이 SSLHandshakeException 이고 메시지에 PKIX path building failed
+--- 서버
+GET /api/vendors/V001 | 200 | {"vendorCd":"V001","vendorNm":"한빛상사"}
+--- 확인
+c.row(1, c.bean(PartnerApiClient.class).getVendor("V001").getVendorNm());
+Throwable t = c.thrown(() -> new org.springframework.web.client.RestTemplate()
+        .getForObject("https://self-signed.example.com/api/vendors/V001", VendorResponse.class));
+c.row(2, t.getClass().getSimpleName());
+c.check(t.getCause() instanceof javax.net.ssl.SSLHandshakeException && t.getCause().getMessage().contains("PKIX path building failed"), "원인 " + t.getCause());
+--- 확인 WebClient
+c.row(1, c.bean(PartnerApiClient.class).getVendor("V001").getVendorNm());
+Throwable t = c.thrown(() -> WebClient.create("https://self-signed.example.com").get().uri("/api/vendors/V001").retrieve().bodyToMono(VendorResponse.class).block());
+c.row(2, t.getClass().getSimpleName());
+c.check(t.getCause() instanceof javax.net.ssl.SSLHandshakeException && t.getCause().getMessage().contains("PKIX path building failed"), "원인 " + t.getCause());
+
+### snake_case 로 주고받는 상대에 맞추기
+> 상대가 part_no 처럼 쓰면 필드마다 @JsonProperty 를 붙이지 말고 이 클라이언트에만 SNAKE_CASE ObjectMapper 를 넣는다. 주입받은 ObjectMapper 를 그대로 바꾸면 우리 화면의 JSON 까지 바뀌므로 copy() 한 것을 바꾼다. RestTemplate 의 messageConverters 는 기본 컨버터를 모두 바꾸므로 이 클라이언트는 JSON 만 주고받는다.
+--- 설정
+partner.api.url=https://partner.example.com
+--- RestTemplate
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PartnerStockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PartnerStockApiClient(RestTemplateBuilder builder, ObjectMapper objectMapper,
+                                 @Value("${partner.api.url}") String url) {
+        ObjectMapper snakeMapper = objectMapper.copy()
+                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        this.restTemplate = builder.rootUri(url)
+                .messageConverters(new MappingJackson2HttpMessageConverter(snakeMapper))
+                .build();
+    }
+
+    public StockDto save(StockDto stock) {
+        return restTemplate.postForObject("/api/stocks", stock, StockDto.class);
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.codec.json.Jackson2JsonDecoder;
+import org.springframework.http.codec.json.Jackson2JsonEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PartnerStockApiClient {
+
+    private final WebClient webClient;
+
+    public PartnerStockApiClient(WebClient.Builder builder, ObjectMapper objectMapper,
+                                 @Value("${partner.api.url}") String url) {
+        ObjectMapper snakeMapper = objectMapper.copy()
+                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        this.webClient = builder.baseUrl(url)
+                .codecs(codecs -> {
+                    codecs.defaultCodecs().jackson2JsonEncoder(new Jackson2JsonEncoder(snakeMapper));
+                    codecs.defaultCodecs().jackson2JsonDecoder(new Jackson2JsonDecoder(snakeMapper));
+                })
+                .build();
+    }
+
+    public StockDto save(StockDto stock) {
+        return webClient.post()
+                .uri("/api/stocks")
+                .bodyValue(stock)
+                .retrieve()
+                .bodyToMono(StockDto.class)
+                .block();
+    }
+}
+--- RestClient
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PartnerStockApiClient {
+
+    private final RestClient restClient;
+
+    public PartnerStockApiClient(RestClient.Builder builder, ObjectMapper objectMapper,
+                                 @Value("${partner.api.url}") String url) {
+        ObjectMapper snakeMapper = objectMapper.copy()
+                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        this.restClient = builder.baseUrl(url)
+                // 맨 앞에 넣어야 기본 JSON 컨버터보다 먼저 쓰인다
+                .messageConverters(converters -> converters.add(0, new MappingJackson2HttpMessageConverter(snakeMapper)))
+                .build();
+    }
+
+    public StockDto save(StockDto stock) {
+        return restClient.post()
+                .uri("/api/stocks")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(stock)
+                .retrieve()
+                .body(StockDto.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockDto {
+    private String partNo;
+    private String warehouseCd;
+    private int stockQty;
+}
+--- 동작
+나가는 바디 | {"part_no":"A-100","warehouse_cd":"W01","stock_qty":5} | 자바 필드는 partNo 그대로
+상대가 {"part_no":"A-100","stock_qty":15} 를 주면 | A-100 / 15 | 받을 때도 저절로 맞음
+같은 DTO 를 우리 화면으로 보낼 때 | {"partNo":"A-100","warehouseCd":"W01","stockQty":5} | 앱 전체 ObjectMapper 는 그대로
+--- 서버
+POST /api/stocks | 200 | {"part_no":"A-100","stock_qty":15}
+--- 확인
+StockDto stock = new StockDto();
+stock.setPartNo("A-100");
+stock.setWarehouseCd("W01");
+stock.setStockQty(5);
+StockDto r = c.bean(PartnerStockApiClient.class).save(stock);
+c.row(1, c.server().last().body());
+c.row(2, r.getPartNo() + " / " + r.getStockQty());
+c.row(3, c.bean(ObjectMapper.class).writeValueAsString(stock));
+
+### 모르는 필드 무시 · 엄격하게 받기
+> 스프링 부트의 ObjectMapper 는 DTO 에 없는 필드를 조용히 무시한다. 상대가 필드 이름을 바꾼 것을 바로 알아야 하는 연동(금액 · 정산)은 엄격한 ObjectMapper 를 이 클라이언트에만 넣고, 그 안에서 무시해도 되는 DTO 에는 @JsonIgnoreProperties 를 붙인다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PaymentApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PaymentApiClient(RestTemplateBuilder builder, ObjectMapper objectMapper,
+                            @Value("${vendor.api.url}") String url) {
+        ObjectMapper strictMapper = objectMapper.copy()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
+        this.restTemplate = builder.rootUri(url)
+                .messageConverters(new MappingJackson2HttpMessageConverter(strictMapper))
+                .build();
+    }
+
+    public PaymentResponse getPayment(String paymentNo) {
+        return restTemplate.getForObject("/api/payments/{paymentNo}", PaymentResponse.class, paymentNo);
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restTemplate.getForObject("/api/vendors/{vendorCd}", VendorResponse.class, vendorCd);
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.codec.json.Jackson2JsonDecoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PaymentApiClient {
+
+    private final WebClient webClient;
+
+    public PaymentApiClient(WebClient.Builder builder, ObjectMapper objectMapper,
+                            @Value("${vendor.api.url}") String url) {
+        ObjectMapper strictMapper = objectMapper.copy()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
+        this.webClient = builder.baseUrl(url)
+                .codecs(codecs -> codecs.defaultCodecs().jackson2JsonDecoder(new Jackson2JsonDecoder(strictMapper)))
+                .build();
+    }
+
+    public PaymentResponse getPayment(String paymentNo) {
+        return webClient.get()
+                .uri("/api/payments/{paymentNo}", paymentNo)
+                .retrieve()
+                .bodyToMono(PaymentResponse.class)
+                .block();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return webClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .bodyToMono(VendorResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PaymentApiClient {
+
+    private final RestClient restClient;
+
+    public PaymentApiClient(RestClient.Builder builder, ObjectMapper objectMapper,
+                            @Value("${vendor.api.url}") String url) {
+        ObjectMapper strictMapper = objectMapper.copy()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
+        this.restClient = builder.baseUrl(url)
+                // 맨 앞에 넣어야 기본 JSON 컨버터보다 먼저 쓰인다
+                .messageConverters(converters -> converters.add(0, new MappingJackson2HttpMessageConverter(strictMapper)))
+                .build();
+    }
+
+    public PaymentResponse getPayment(String paymentNo) {
+        return restClient.get()
+                .uri("/api/payments/{paymentNo}", paymentNo)
+                .retrieve()
+                .body(PaymentResponse.class);
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .body(VendorResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.math.BigDecimal;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class PaymentResponse {
+    private String paymentNo;
+    private BigDecimal amount;
+}
+
+@Getter
+@Setter
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class VendorResponse {
+    private String vendorCd;
+}
+--- 동작
+getPayment, 필드가 스펙대로 오면 | 15000 | 정상
+getPayment, amount 가 totalAmount 로 바뀌어 오면 | RestClientException | 원인 메시지에 Unrecognized field "totalAmount" 가 나와 바로 찾음
+getVendor, 모르는 필드가 더 오면 | V001 | @JsonIgnoreProperties 를 붙인 DTO 는 무시
+기본 ObjectMapper 로 totalAmount 를 받으면 | amount = null | 에러 없이 빈 금액이 저장될 수 있음
+--- 동작 WebClient
+getPayment, 필드가 스펙대로 오면 | 15000 | 정상
+getPayment, amount 가 totalAmount 로 바뀌어 오면 | DecodingException | 메시지에 Unrecognized field "totalAmount" 가 나와 바로 찾음
+getVendor, 모르는 필드가 더 오면 | V001 | @JsonIgnoreProperties 를 붙인 DTO 는 무시
+기본 ObjectMapper 로 totalAmount 를 받으면 | amount = null | 에러 없이 빈 금액이 저장될 수 있음
+--- 서버
+GET /api/payments/PAY-1 | 200 | {"paymentNo":"PAY-1","amount":15000}
+GET /api/payments/PAY-2 | 200 | {"paymentNo":"PAY-2","totalAmount":15000}
+GET /api/vendors/V001 | 200 | {"vendorCd":"V001","ceoNm":"홍길동"}
+--- 확인
+PaymentApiClient api = c.bean(PaymentApiClient.class);
+c.row(1, api.getPayment("PAY-1").getAmount());
+Throwable t = c.thrown(() -> api.getPayment("PAY-2"));
+c.row(2, t.getClass().getSimpleName());
+String messages = "";
+for (Throwable x = t; x != null; x = x.getCause()) {
+    messages += x.getMessage() + "\n";
+}
+c.check(messages.contains("Unrecognized field \"totalAmount\""), messages);
+c.row(3, api.getVendor("V001").getVendorCd());
+c.row(4, "amount = " + c.bean(ObjectMapper.class).readValue("{\"paymentNo\":\"PAY-2\",\"totalAmount\":15000}", PaymentResponse.class).getAmount());
+
+### 개발 · 운영 주소를 프로필로 나누기
+> 주소를 코드에서 if 로 가르지 않고 application-프로필.properties 에 나눠 적는다. 운영 서버는 java -jar app.jar --spring.profiles.active=prod 로 띄운다. 공통 파일에 개발 주소를 기본값으로 적어 두면 운영에서 빠뜨려도 개발 서버를 부르게 되므로 프로필 파일에만 적는다.
+--- 설정
+# application.properties
+spring.profiles.active=dev
+
+# application-dev.properties
+stock.api.url=https://gateway.example.com/dev
+
+# application-prod.properties
+stock.api.url=https://gateway.example.com/prod
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+프로필을 안 주고 띄우면 | GET /dev/api/stocks/A-100 | application.properties 에 적은 dev
+--spring.profiles.active=prod | GET /prod/api/stocks/A-100 | 명령줄 값이 파일보다 먼저
+주소를 안 적은 프로필(stage)로 띄우면 | Could not resolve placeholder 'stock.api.url' | 엉뚱한 서버를 부르는 대신 기동할 때 바로 앎
+--- 서버
+GET /dev/api/stocks/A-100 | 200 | {"partNo":"A-100","qty":1}
+GET /prod/api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10}
+--- 확인
+java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("apicall-profile");
+java.nio.file.Files.writeString(dir.resolve("application.properties"), "spring.profiles.active=dev\nspring.main.banner-mode=off\nlogging.level.root=OFF\n");
+java.nio.file.Files.writeString(dir.resolve("application-dev.properties"), "stock.api.url=https://gateway.example.com/dev\n");
+java.nio.file.Files.writeString(dir.resolve("application-prod.properties"), "stock.api.url=https://gateway.example.com/prod\n");
+String location = "--spring.config.location=file:" + dir + "/";
+String[][] launches = {{location}, {location, "--spring.profiles.active=prod"}};
+for (int i = 0; i < launches.length; i++) {
+    try (var app = new org.springframework.boot.builder.SpringApplicationBuilder(BenchApp.class).web(org.springframework.boot.WebApplicationType.NONE).run(launches[i])) {
+        app.getBean(StockApiClient.class).getStock("A-100");
+        c.row(i + 1, c.server().last());
+    }
+}
+Throwable t = c.thrown(() -> new org.springframework.boot.builder.SpringApplicationBuilder(BenchApp.class).web(org.springframework.boot.WebApplicationType.NONE)
+        .run(location, "--spring.profiles.active=stage"));
+while (t.getCause() != null) {
+    t = t.getCause();
+}
+c.row(3, t.getMessage().split(" in value")[0]);
+
+### application.properties 로 타임아웃 한 번에(Boot 3)
+> 코드를 안 고치고 모든 클라이언트에 같은 타임아웃을 넣는다. spring.http.client.* 는 RestTemplateBuilder · RestClient.Builder(Boot 3.4 이상), spring.http.reactiveclient.* 는 WebClient.Builder(Boot 3.5 이상)에 들어간다. Builder 를 주입받아 만든 것에만 들어가고, 코드에서 requestFactory · clientConnector 를 직접 넣은 클라이언트에는 안 들어간다.
+--- 설정
+stock.api.url=https://stock.example.com
+spring.http.client.connect-timeout=1s
+spring.http.client.read-timeout=2s
+spring.http.reactiveclient.connect-timeout=1s
+spring.http.reactiveclient.read-timeout=2s
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+2초 안에 응답이 오면 | qty = 10 | 정상
+응답이 3초 걸리면 | 2초 뒤 ResourceAccessException | 코드에 타임아웃이 없어도 끊김
+new RestTemplate() 으로 만들어 부르면 | qty = 1 | 설정이 안 들어가 3초를 다 기다림
+--- 동작 WebClient
+2초 안에 응답이 오면 | qty = 10 | 정상
+응답이 3초 걸리면 | 2초 뒤 WebClientRequestException | 코드에 타임아웃이 없어도 끊김
+WebClient.create(주소) 로 만들어 부르면 | qty = 1 | 설정이 안 들어가 3초를 다 기다림
+--- 동작 RestClient
+2초 안에 응답이 오면 | qty = 10 | 정상
+응답이 3초 걸리면 | 2초 뒤 ResourceAccessException | 코드에 타임아웃이 없어도 끊김
+RestClient.create(주소) 로 만들어 부르면 | qty = 1 | 설정이 안 들어가 3초를 다 기다림
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10}
+GET /api/stocks/SLOW | 200 | {"partNo":"SLOW","qty":1} || 지연=3000
+--- 확인 RestTemplate
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, "qty = " + api.getStock("A-100").getQty());
+long start = System.nanoTime();
+String error = c.error(() -> api.getStock("SLOW"));
+c.row(2, (System.nanoTime() - start) / 1_000_000_000L + "초 뒤 " + error);
+c.row(3, "qty = " + new RestTemplate().getForObject("https://stock.example.com/api/stocks/SLOW", StockResponse.class).getQty());
+--- 확인 WebClient
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, "qty = " + api.getStock("A-100").getQty());
+long start = System.nanoTime();
+String error = c.error(() -> api.getStock("SLOW"));
+c.row(2, (System.nanoTime() - start) / 1_000_000_000L + "초 뒤 " + error);
+c.row(3, "qty = " + WebClient.create("https://stock.example.com").get().uri("/api/stocks/SLOW").retrieve().bodyToMono(StockResponse.class).block().getQty());
+--- 확인 RestClient
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, "qty = " + api.getStock("A-100").getQty());
+long start = System.nanoTime();
+String error = c.error(() -> api.getStock("SLOW"));
+c.row(2, (System.nanoTime() - start) / 1_000_000_000L + "초 뒤 " + error);
+c.row(3, "qty = " + RestClient.create("https://stock.example.com").get().uri("/api/stocks/SLOW").retrieve().body(StockResponse.class).getQty());
+
+### 쓰던 RestTemplate 설정 그대로 RestClient 로 옮기기
+> 이미 주소 · 타임아웃 · 헤더 · 인터셉터를 넣어 둔 RestTemplate Bean 이 있으면 RestClient.create(restTemplate) 로 설정을 물려받는다. 옛 코드는 RestTemplate, 새 코드는 RestClient 로 두고 조금씩 옮길 수 있다. RestClient 를 만든 뒤에 RestTemplate 설정을 바꾸면 옮겨지지 않는다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.system-id=ERP01
+--- RestClient
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestTemplate;
+
+@Configuration
+public class StockApiConfig {
+
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(1);
+
+    @Bean
+    public RestTemplate stockRestTemplate(RestTemplateBuilder builder,
+                                          @Value("${stock.api.url}") String url,
+                                          @Value("${stock.api.system-id}") String systemId) {
+        return builder.rootUri(url)
+                .defaultHeader("X-System-Id", systemId)
+                .setReadTimeout(READ_TIMEOUT)
+                .build();
+    }
+
+    @Bean
+    public RestClient stockRestClient(RestTemplate stockRestTemplate) {
+        return RestClient.create(stockRestTemplate);
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient stockRestClient) {
+        this.restClient = stockRestClient;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+RestClient 로 getStock("A-100") | GET /api/stocks/A-100 | rootUri 를 물려받아 주소를 다시 안 적음
+상대가 받은 X-System-Id | ERP01 | defaultHeader 도 그대로
+응답이 2초 걸리면 | ResourceAccessException | 타임아웃 1초도 그대로
+상대가 404 를 주면 | NotFound | 예외도 RestTemplate 과 같아 catch 를 안 고침
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10}
+GET /api/stocks/SLOW | 200 | {"partNo":"SLOW","qty":1} || 지연=2000
+GET /api/stocks/NONE | 404 | {"message":"not found"}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+c.check(api.getStock("A-100").getQty() == 10, "qty");
+c.row(1, c.server().last());
+c.row(2, c.server().last().header("X-System-Id"));
+c.row(3, c.error(() -> api.getStock("SLOW")));
+c.row(4, c.error(() -> api.getStock("NONE")));
+c.check(c.error(() -> c.bean(org.springframework.web.client.RestTemplate.class).getForObject("/api/stocks/NONE", String.class)).equals("NotFound"), "RestTemplate 예외");

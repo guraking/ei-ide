@@ -14,6 +14,11 @@
       <add-to-group group-id="KingGura.Workbenches" anchor="after" relative-to-action="ei.db.console.QueryBench"/>
       <add-to-group group-id="BootServers.MoaWorkbenches" anchor="after" relative-to-action="ei.db.QueryBench"/>
     </reference>
+    <!-- MyBatis 작업대 다음에 PL/SQL 작업대. -->
+    <reference ref="ei.db.PlsqlBench">
+      <add-to-group group-id="KingGura.Workbenches" anchor="after" relative-to-action="ei.db.MyBatisBench"/>
+      <add-to-group group-id="BootServers.MoaWorkbenches" anchor="after" relative-to-action="ei.db.MyBatisBench"/>
+    </reference>
     <!-- 에디터 우클릭 Moa ▸ · 주 메뉴 Moa 작업대 줄 람다 작업대 다음에 Java → TS 타입 만들기. -->
     <reference ref="ei.db.TsBench">
       <add-to-group group-id="KingGura.Workbenches" anchor="after" relative-to-action="KingGura.LambdaBench"/>

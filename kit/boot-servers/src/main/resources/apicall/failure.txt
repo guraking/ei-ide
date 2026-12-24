@@ -1,0 +1,2433 @@
+## 실패 응답 처리
+### 404 · 5xx · 타임아웃을 나눠 처리하기
+> 실패마다 사용자에게 할 말이 다르다. 없는 값(404), 상대 시스템 에러(5xx), 연결 실패 · 타임아웃을 나눠 잡아 우리 메시지로 바꾼다. RestTemplate · RestClient 는 상태마다 예외 클래스가 다르고, WebClient 는 5xx 를 묶은 클래스가 없어 상태 코드로 본다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 1000;
+    private static final int READ_TIMEOUT_MS = 2000;
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
+        this.restTemplate = builder.rootUri(url).requestFactory(() -> factory).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new StockApiException("등록되지 않은 품번입니다: " + partNo, e);
+        } catch (HttpServerErrorException e) {
+            throw new StockApiException("재고 시스템에 에러가 났습니다.", e);
+        } catch (ResourceAccessException e) {
+            throw new StockApiException("재고 시스템이 응답하지 않습니다.", e);
+        }
+    }
+}
+--- WebClient
+import io.netty.channel.ChannelOption;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.netty.http.client.HttpClient;
+
+@Service
+public class StockApiClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 1000;
+    private static final int READ_TIMEOUT_MS = 2000;
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        HttpClient httpClient = HttpClient.create()
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT_MS)
+                .responseTimeout(Duration.ofMillis(READ_TIMEOUT_MS));
+        this.webClient = builder.baseUrl(url)
+                .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return webClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .bodyToMono(StockResponse.class)
+                    .block();
+        } catch (WebClientResponseException.NotFound e) {
+            throw new StockApiException("등록되지 않은 품번입니다: " + partNo, e);
+        } catch (WebClientResponseException e) {
+            if (e.getStatusCode().is5xxServerError()) {
+                throw new StockApiException("재고 시스템에 에러가 났습니다.", e);
+            }
+            throw e;
+        } catch (WebClientRequestException e) {
+            throw new StockApiException("재고 시스템이 응답하지 않습니다.", e);
+        }
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 1000;
+    private static final int READ_TIMEOUT_MS = 2000;
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
+        this.restClient = builder.baseUrl(url).requestFactory(factory).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .body(StockResponse.class);
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new StockApiException("등록되지 않은 품번입니다: " + partNo, e);
+        } catch (HttpServerErrorException e) {
+            throw new StockApiException("재고 시스템에 에러가 났습니다.", e);
+        } catch (ResourceAccessException e) {
+            throw new StockApiException("재고 시스템이 응답하지 않습니다.", e);
+        }
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+public class StockApiException extends RuntimeException {
+
+    public StockApiException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+--- 동작
+200 이면 | 120 | 그대로 DTO 리턴
+404 면 | 등록되지 않은 품번입니다: Z-999 | StockApiException 의 메시지
+500 이면 | 재고 시스템에 에러가 났습니다. | 502 · 503 도 같음
+2초 안에 응답이 없으면 | 재고 시스템이 응답하지 않습니다. | 연결 자체가 안 될 때도 같음
+400 이면 | BadRequest | 우리가 잘못 보낸 것이라 원래 예외 그대로 둠
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+GET /api/stocks/Z-999 | 404 | {"message":"not found"}
+GET /api/stocks/E-500 | 500 | {"message":"internal error"}
+GET /api/stocks/E-503 | 503 |
+GET /api/stocks/T-100 | 200 | {"partNo":"T-100","qty":1} || 지연=2600
+GET /api/stocks/B-400 | 400 | {"message":"bad request"}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, api.getStock("A-100").getQty());
+c.row(2, c.thrown(() -> api.getStock("Z-999")).getMessage());
+c.row(3, c.thrown(() -> api.getStock("E-500")).getMessage());
+c.check(c.error(() -> api.getStock("E-503")).equals("StockApiException"), "503");
+c.row(4, c.thrown(() -> api.getStock("T-100")).getMessage());
+c.row(5, c.error(() -> api.getStock("B-400")));
+
+### 404 면 예외 대신 null 돌려주기
+> 상대가 「없는 값」 을 404 로 알려 줄 때 쓴다. 404 만 잡고 나머지 에러는 그대로 올려 보낸다. 주소를 잘못 적어도 404 가 오므로 처음 붙일 때는 있는 값으로 먼저 확인한다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    /** 거래처. 없으면 null. */
+    public VendorResponse findVendor(String vendorCd) {
+        try {
+            return restTemplate.getForObject("/api/vendors/{cd}", VendorResponse.class, vendorCd);
+        } catch (HttpClientErrorException.NotFound e) {
+            return null;
+        }
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.publisher.Mono;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    /** 거래처. 없으면 null. */
+    public VendorResponse findVendor(String vendorCd) {
+        return webClient.get()
+                .uri("/api/vendors/{cd}", vendorCd)
+                .retrieve()
+                .bodyToMono(VendorResponse.class)
+                .onErrorResume(WebClientResponseException.NotFound.class, e -> Mono.empty())
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    /** 거래처. 없으면 null. */
+    public VendorResponse findVendor(String vendorCd) {
+        try {
+            return restClient.get()
+                    .uri("/api/vendors/{cd}", vendorCd)
+                    .retrieve()
+                    .body(VendorResponse.class);
+        } catch (HttpClientErrorException.NotFound e) {
+            return null;
+        }
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+있는 거래처면 | 가람상사 | findVendor("V001").getVendorNm()
+404 면 | null | 부르는 쪽에서 null 체크
+500 이면 | InternalServerError | 「없음」 과 「장애」 를 섞지 않게 예외 그대로
+401 이면 | Unauthorized | 인증 실패도 예외 그대로
+--- 서버
+GET /api/vendors/V001 | 200 | {"vendorCd":"V001","vendorNm":"가람상사"}
+GET /api/vendors/V999 | 404 | {"message":"not found"}
+GET /api/vendors/V500 | 500 |
+GET /api/vendors/V401 | 401 |
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+c.row(1, api.findVendor("V001").getVendorNm());
+c.row(2, api.findVendor("V999"));
+c.row(3, c.error(() -> api.findVendor("V500")));
+c.row(4, c.error(() -> api.findVendor("V401")));
+
+### 에러 바디의 JSON 에서 메시지 꺼내 보여 주기
+> 상대가 4xx 와 함께 {"code":"E101","message":"수량은 1 이상이어야 합니다"} 를 줄 때, 그 메시지를 우리 예외에 담는다. 글로 받는 getResponseBodyAsString() 은 charset 이 없으면 한글이 깨질 수 있어 바이트로 받아 ObjectMapper 로 읽는다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+@Slf4j
+public class PoApiClient {
+
+    private static final String DEFAULT_MESSAGE = "발주를 등록하지 못했습니다.";
+
+    private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper;
+
+    public PoApiClient(RestTemplateBuilder builder, ObjectMapper objectMapper, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.objectMapper = objectMapper;
+    }
+
+    public void createPo(PoRequest request) {
+        try {
+            restTemplate.postForEntity("/api/pos", request, Void.class);
+        } catch (HttpClientErrorException e) {
+            throw new PoApiException(readMessage(e.getResponseBodyAsByteArray()), e);
+        }
+    }
+
+    private String readMessage(byte[] body) {
+        try {
+            String message = objectMapper.readValue(body, ErrorResponse.class).getMessage();
+            return StringUtils.hasText(message) ? message : DEFAULT_MESSAGE;
+        } catch (IOException e) {
+            log.warn("발주 API 에러 바디를 읽지 못함: {}", e.getMessage());
+            return DEFAULT_MESSAGE;
+        }
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Service
+@Slf4j
+public class PoApiClient {
+
+    private static final String DEFAULT_MESSAGE = "발주를 등록하지 못했습니다.";
+
+    private final WebClient webClient;
+    private final ObjectMapper objectMapper;
+
+    public PoApiClient(WebClient.Builder builder, ObjectMapper objectMapper, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+        this.objectMapper = objectMapper;
+    }
+
+    public void createPo(PoRequest request) {
+        try {
+            webClient.post()
+                    .uri("/api/pos")
+                    .bodyValue(request)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .block();
+        } catch (WebClientResponseException e) {
+            if (!e.getStatusCode().is4xxClientError()) {
+                throw e;
+            }
+            throw new PoApiException(readMessage(e.getResponseBodyAsByteArray()), e);
+        }
+    }
+
+    private String readMessage(byte[] body) {
+        try {
+            String message = objectMapper.readValue(body, ErrorResponse.class).getMessage();
+            return StringUtils.hasText(message) ? message : DEFAULT_MESSAGE;
+        } catch (IOException e) {
+            log.warn("발주 API 에러 바디를 읽지 못함: {}", e.getMessage());
+            return DEFAULT_MESSAGE;
+        }
+    }
+}
+--- RestClient
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+
+@Service
+@Slf4j
+public class PoApiClient {
+
+    private static final String DEFAULT_MESSAGE = "발주를 등록하지 못했습니다.";
+
+    private final RestClient restClient;
+    private final ObjectMapper objectMapper;
+
+    public PoApiClient(RestClient.Builder builder, ObjectMapper objectMapper, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+        this.objectMapper = objectMapper;
+    }
+
+    public void createPo(PoRequest request) {
+        try {
+            restClient.post()
+                    .uri("/api/pos")
+                    .body(request)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException e) {
+            throw new PoApiException(readMessage(e.getResponseBodyAsByteArray()), e);
+        }
+    }
+
+    private String readMessage(byte[] body) {
+        try {
+            String message = objectMapper.readValue(body, ErrorResponse.class).getMessage();
+            return StringUtils.hasText(message) ? message : DEFAULT_MESSAGE;
+        } catch (IOException e) {
+            log.warn("발주 API 에러 바디를 읽지 못함: {}", e.getMessage());
+            return DEFAULT_MESSAGE;
+        }
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+public class PoRequest {
+    private String partNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class ErrorResponse {
+    private String code;
+    private String message;
+}
+
+public class PoApiException extends RuntimeException {
+
+    public PoApiException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+--- 동작
+400 + {"code":"E101","message":"수량은 1 이상이어야 합니다"} | 수량은 1 이상이어야 합니다 | PoApiException 의 메시지. 한글이 깨지지 않음
+400 + {"code":"E102","message":""} | 발주를 등록하지 못했습니다. | 메시지가 비었으면 기본 메시지
+400 + {"code":"E103"} | 발주를 등록하지 못했습니다. | 메시지 필드가 없어도 같음
+400 인데 바디가 비었으면 | 발주를 등록하지 못했습니다. | 바디를 못 읽어도 원래 실패는 그대로 알림
+500 이면 | InternalServerError | 여기서는 4xx 만 바꾸고 5xx 는 원래 예외
+--- 서버
+POST /api/pos | 400 | {"code":"E101","message":"수량은 1 이상이어야 합니다"}
+POST /api/pos | 400 | {"code":"E102","message":""}
+POST /api/pos | 400 | {"code":"E103"}
+POST /api/pos | 400 |
+POST /api/pos | 500 | {"code":"E999"}
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+for (int i = 1; i <= 4; i++) {
+    c.row(i, c.thrown(() -> api.createPo(new PoRequest("A-100", 0))).getMessage());
+}
+c.row(5, c.error(() -> api.createPo(new PoRequest("A-100", 0))));
+
+### 에러 바디가 JSON 이 아닐 때(HTML 에러 페이지)
+> 상대 앞단의 웹 서버 · 방화벽이 대신 답하면 JSON 대신 HTML 페이지가 온다. Content-Type 을 먼저 보고, JSON 이 아니면 앞부분만 로그에 남기고 기본 메시지를 쓴다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+        } catch (HttpStatusCodeException e) {
+            throw new StockApiException(ErrorBody.message(e.getStatusCode().value(), e.getResponseHeaders(),
+                    e.getResponseBodyAsByteArray()), e);
+        }
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return webClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .bodyToMono(StockResponse.class)
+                    .block();
+        } catch (WebClientResponseException e) {
+            throw new StockApiException(ErrorBody.message(e.getStatusCode().value(), e.getHeaders(),
+                    e.getResponseBodyAsByteArray()), e);
+        }
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .body(StockResponse.class);
+        } catch (HttpStatusCodeException e) {
+            throw new StockApiException(ErrorBody.message(e.getStatusCode().value(), e.getResponseHeaders(),
+                    e.getResponseBodyAsByteArray()), e);
+        }
+    }
+}
+--- 공통
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+
+@Slf4j
+public class ErrorBody {
+
+    private static final int LOG_LENGTH = 200;
+    private static final String DEFAULT_MESSAGE = "재고 시스템에 에러가 났습니다.";
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** 에러 바디가 JSON 이면 그 안의 message, 아니면 기본 메시지. */
+    public static String message(int status, HttpHeaders headers, byte[] body) {
+        MediaType type = headers == null ? null : headers.getContentType();
+        String text = new String(body, StandardCharsets.UTF_8);
+        if (type != null && type.isCompatibleWith(MediaType.APPLICATION_JSON)) {
+            try {
+                return MAPPER.readTree(text).path("message").asText(DEFAULT_MESSAGE);
+            } catch (JsonProcessingException e) {
+                log.warn("JSON 이라고 왔지만 읽지 못함: {}", e.getOriginalMessage());
+            }
+        }
+        log.warn("재고 API 에러: status={}, type={}, body={}", status, type,
+                text.substring(0, Math.min(text.length(), LOG_LENGTH)));
+        return DEFAULT_MESSAGE;
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+public class StockApiException extends RuntimeException {
+
+    public StockApiException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+--- 동작
+502 + HTML 페이지가 오면 | 재고 시스템에 에러가 났습니다. | HTML 을 화면에 그대로 보이지 않음
+그때 남는 로그 | 재고 API 에러: status=502, type=text/html, body=<html><body><h1>502 Bad Gateway</h1></body></html> | 누가 답했는지 여기서 알 수 있음
+400 + {"message":"품번 형식이 틀립니다"} | 품번 형식이 틀립니다 | JSON 이면 상대 메시지
+JSON 이라고 했는데 HTML 이 오면 | 재고 시스템에 에러가 났습니다. | Content-Type 이 틀려도 에러가 또 나지 않음
+503 에 바디가 비었으면 | 재고 시스템에 에러가 났습니다. | Content-Type 도 없음
+--- 서버
+GET /api/stocks/A | 502 | <html><body><h1>502 Bad Gateway</h1></body></html> || Content-Type=text/html
+GET /api/stocks/B | 400 | {"message":"품번 형식이 틀립니다"}
+GET /api/stocks/C | 500 | <html>error</html>
+GET /api/stocks/D | 503 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, c.thrown(() -> api.getStock("A")).getMessage());
+c.row(2, c.log().strip().replaceFirst("^WARN ", ""));
+c.row(3, c.thrown(() -> api.getStock("B")).getMessage());
+c.row(4, c.thrown(() -> api.getStock("C")).getMessage());
+c.row(5, c.thrown(() -> api.getStock("D")).getMessage());
+
+### 200 인데 결과 코드가 실패일 때
+> 업무 에러도 200 으로 주고 바디의 code 로 알리는 API 가 많다. 상태 코드만 보면 실패를 놓치므로 code 가 성공 코드가 아니면 우리 예외로 바꾼다. code 가 비었거나 바디가 없을 때도 실패로 본다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        ApiResponse<VendorResponse> body = restTemplate.exchange("/api/vendors/{cd}", HttpMethod.GET, null,
+                new ParameterizedTypeReference<ApiResponse<VendorResponse>>() {}, vendorCd).getBody();
+        return ApiResponse.dataOf(body);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        ApiResponse<VendorResponse> body = webClient.get()
+                .uri("/api/vendors/{cd}", vendorCd)
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<ApiResponse<VendorResponse>>() {})
+                .block();
+        return ApiResponse.dataOf(body);
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        ApiResponse<VendorResponse> body = restClient.get()
+                .uri("/api/vendors/{cd}", vendorCd)
+                .retrieve()
+                .body(new ParameterizedTypeReference<ApiResponse<VendorResponse>>() {});
+        return ApiResponse.dataOf(body);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class ApiResponse<T> {
+
+    private static final String SUCCESS = "0000";
+
+    private String code;
+    private String message;
+    private T data;
+
+    /** 성공이면 data. 결과 코드가 성공이 아니면 VendorApiException. */
+    public static <T> T dataOf(ApiResponse<T> body) {
+        if (body == null) {
+            throw new VendorApiException(null, "응답 바디가 없습니다.");
+        }
+        if (!SUCCESS.equals(body.getCode())) {
+            throw new VendorApiException(body.getCode(), body.getMessage());
+        }
+        return body.getData();
+    }
+}
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+
+@Getter
+public class VendorApiException extends RuntimeException {
+
+    private final String code;
+
+    public VendorApiException(String code, String message) {
+        super("[" + code + "] " + message);
+        this.code = code;
+    }
+}
+--- 동작
+code 가 "0000" 이면 | 가람상사 | data 리턴
+200 + {"code":"E404","message":"미등록 거래처"} | [E404] 미등록 거래처 | VendorApiException. e.getCode() 로 나눠 처리할 수 있음
+code 가 "" 이면 | [] 처리 중 | 성공 코드가 아니면 모두 실패
+code 필드가 없으면 | [null] null | 응답 모양이 바뀐 것도 여기서 드러남
+바디가 비었으면 | [null] 응답 바디가 없습니다. | NullPointerException 대신 이유가 보임
+--- 서버
+GET /api/vendors/1 | 200 | {"code":"0000","message":"정상","data":{"vendorCd":"1","vendorNm":"가람상사"}}
+GET /api/vendors/2 | 200 | {"code":"E404","message":"미등록 거래처","data":null}
+GET /api/vendors/3 | 200 | {"code":"","message":"처리 중"}
+GET /api/vendors/4 | 200 | {"result":"ok"}
+GET /api/vendors/5 | 200 |
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+c.row(1, api.getVendor("1").getVendorNm());
+for (int i = 2; i <= 5; i++) {
+    String cd = String.valueOf(i);
+    Throwable t = c.thrown(() -> api.getVendor(cd));
+    c.check(t instanceof VendorApiException, cd + ": " + t);
+    c.row(i, t.getMessage());
+}
+
+### 모든 실패를 우리 예외 하나로 바꾸기
+> 부르는 쪽이 RestTemplate · WebClient 예외를 알 필요가 없게 ExternalApiException 하나로 바꾼다. 원래 예외는 cause 로 넣어 스택 트레이스를 잃지 않는다. 상대가 답한 상태 코드는 status 에 담고, 답을 못 받았으면 0 이다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+        } catch (HttpStatusCodeException e) {
+            throw new ExternalApiException("재고", e.getStatusCode().value(), e);
+        } catch (RestClientException e) {
+            throw new ExternalApiException("재고", ExternalApiException.NO_STATUS, e);
+        }
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import org.springframework.core.codec.CodecException;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return webClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .bodyToMono(StockResponse.class)
+                    .block();
+        } catch (WebClientResponseException e) {
+            throw new ExternalApiException("재고", e.getStatusCode().value(), e);
+        } catch (WebClientException | CodecException e) {
+            // CodecException 은 응답 JSON 을 DTO 로 바꾸지 못한 것
+            throw new ExternalApiException("재고", ExternalApiException.NO_STATUS, e);
+        }
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .body(StockResponse.class);
+        } catch (HttpStatusCodeException e) {
+            throw new ExternalApiException("재고", e.getStatusCode().value(), e);
+        } catch (RestClientException e) {
+            throw new ExternalApiException("재고", ExternalApiException.NO_STATUS, e);
+        }
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+public class ExternalApiException extends RuntimeException {
+
+    public static final int NO_STATUS = 0;
+
+    private final String system;
+    private final int status;
+
+    public ExternalApiException(String system, int status, Throwable cause) {
+        super(system + " API 호출 실패(status=" + status + ")", cause);
+        this.system = system;
+        this.status = status;
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+400 이면 | ExternalApiException: 재고 API 호출 실패(status=400) | e.getStatus() 로 나눠 처리
+503 이면 | ExternalApiException: 재고 API 호출 실패(status=503) |
+응답 없이 연결이 끊기면 | ExternalApiException: 재고 API 호출 실패(status=0) | 타임아웃 · 연결 거부도 0
+응답 JSON 이 깨져 있으면 | ExternalApiException: 재고 API 호출 실패(status=0) | 200 이어도 못 읽으면 실패
+e.getCause() | BadRequest | 원래 예외가 남아 로그에서 원인을 찾을 수 있음
+--- 서버
+GET /api/stocks/1 | 400 | {"message":"bad"}
+GET /api/stocks/2 | 503 |
+GET /api/stocks/3 | 끊김
+GET /api/stocks/4 | 200 | {"partNo":"A-1
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+for (int i = 1; i <= 4; i++) {
+    String no = String.valueOf(i);
+    c.row(i, c.errorMessage(() -> api.getStock(no)));
+}
+c.row(5, c.thrown(() -> api.getStock("1")).getCause().getClass().getSimpleName());
+
+### 실패 처리를 클라이언트 설정 한 곳에 모으기
+> 메서드마다 try-catch 를 쓰지 않고 클라이언트를 만들 때 4xx · 5xx 처리를 한 번 정한다. RestTemplate 은 errorHandler, WebClient 는 filter, RestClient 는 defaultStatusHandler 를 쓴다. 타임아웃 · 연결 실패는 응답이 없으므로 여기로 오지 않는다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.ResponseErrorHandler;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).errorHandler(new StockErrorHandler()).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    public void deleteStock(String partNo) {
+        restTemplate.delete("/api/stocks/{partNo}", partNo);
+    }
+}
+
+public class StockErrorHandler implements ResponseErrorHandler {
+
+    @Override
+    public boolean hasError(ClientHttpResponse response) throws IOException {
+        return response.getStatusCode().isError();
+    }
+
+    @Override
+    public void handleError(ClientHttpResponse response) throws IOException {
+        String body = StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8);
+        throw new StockApiException(response.getStatusCode().value(), body);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url)
+                .filter(ExchangeFilterFunction.ofResponseProcessor(StockApiClient::checkStatus))
+                .build();
+    }
+
+    private static Mono<ClientResponse> checkStatus(ClientResponse response) {
+        if (!response.statusCode().isError()) {
+            return Mono.just(response);
+        }
+        return response.bodyToMono(String.class)
+                .defaultIfEmpty("")
+                .flatMap(body -> Mono.error(new StockApiException(response.statusCode().value(), body)));
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    public void deleteStock(String partNo) {
+        webClient.delete()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url)
+                .defaultStatusHandler(status -> status.isError(), (request, response) -> {
+                    String body = StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8);
+                    throw new StockApiException(response.getStatusCode().value(), body);
+                })
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    public void deleteStock(String partNo) {
+        restClient.delete()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+@Getter
+public class StockApiException extends RuntimeException {
+
+    private final int status;
+
+    public StockApiException(int status, String body) {
+        super("재고 API 에러 " + status + ": " + body);
+        this.status = status;
+    }
+}
+--- 동작
+getStock 이 404 를 받으면 | StockApiException: 재고 API 에러 404: {"message":"없는 품번"} | 메서드에는 try-catch 가 없음
+deleteStock 이 409 를 받으면 | StockApiException: 재고 API 에러 409: {"message":"출고 중"} | 다른 메서드도 같은 처리를 거침
+500 에 바디가 비었으면 | 500 | e.getStatus(). 바디는 빈 글
+200 이면 | 10 | 정상 응답은 거치지 않음
+--- 서버
+GET /api/stocks/1 | 404 | {"message":"없는 품번"}
+DELETE /api/stocks/2 | 409 | {"message":"출고 중"}
+GET /api/stocks/3 | 500 |
+GET /api/stocks/4 | 200 | {"partNo":"4","qty":10}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(1, c.errorMessage(() -> api.getStock("1")));
+c.row(2, c.errorMessage(() -> api.deleteStock("2")));
+c.row(3, ((StockApiException) c.thrown(() -> api.getStock("3"))).getStatus());
+c.row(4, api.getStock("4").getQty());
+
+### 4xx · 5xx 에도 예외 없이 상태와 바디 받기
+> 상대 응답을 그대로 이력에 남기거나 상태마다 직접 갈라 처리할 때 쓴다. 예외가 나지 않으므로 부르는 쪽이 반드시 상태를 확인한다. 타임아웃 · 연결 실패는 여전히 예외다.
+--- 설정
+notice.api.url=https://notice.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.DefaultResponseErrorHandler;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class NoticeApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public NoticeApiClient(RestTemplateBuilder builder, @Value("${notice.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).errorHandler(new DefaultResponseErrorHandler() {
+            @Override
+            public boolean hasError(ClientHttpResponse response) {
+                return false;
+            }
+        }).build();
+    }
+
+    public ResponseEntity<String> send(NoticeRequest request) {
+        return restTemplate.postForEntity("/api/notices", request, String.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class NoticeApiClient {
+
+    private final WebClient webClient;
+
+    public NoticeApiClient(WebClient.Builder builder, @Value("${notice.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public ResponseEntity<String> send(NoticeRequest request) {
+        return webClient.post()
+                .uri("/api/notices")
+                .bodyValue(request)
+                .exchangeToMono(response -> response.toEntity(String.class))
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class NoticeApiClient {
+
+    private final RestClient restClient;
+
+    public NoticeApiClient(RestClient.Builder builder, @Value("${notice.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public ResponseEntity<String> send(NoticeRequest request) {
+        return restClient.post()
+                .uri("/api/notices")
+                .body(request)
+                .retrieve()
+                .onStatus(status -> status.isError(), (req, res) -> { })
+                .toEntity(String.class);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+public class NoticeRequest {
+    private String receiver;
+    private String message;
+}
+--- 동작
+200 이면 | 200 {"id":"N1"} | getStatusCode().value() 와 getBody()
+400 이면 | 400 {"code":"E1"} | 예외가 아니라 ResponseEntity
+500 이면 | 500 {"code":"E9"} | 예외가 아니라 ResponseEntity
+503 에 바디가 비었으면 | 503 null | 바디는 null 일 수 있음
+--- 서버
+POST /api/notices | 200 | {"id":"N1"}
+POST /api/notices | 400 | {"code":"E1"}
+POST /api/notices | 500 | {"code":"E9"}
+POST /api/notices | 503 |
+--- 확인
+NoticeApiClient api = c.bean(NoticeApiClient.class);
+for (int i = 1; i <= 4; i++) {
+    ResponseEntity<String> r = api.send(new NoticeRequest("user@example.com", "입고 완료"));
+    c.row(i, r.getStatusCode().value() + " " + r.getBody());
+}
+
+### 이미 있음(409)만 정상으로 보기
+> 등록 요청이 두 번 나가도 문제없게 하려고 상대가 주는 409(이미 있음)를 성공으로 본다. 나머지 4xx 는 그대로 예외다. 409 를 다른 뜻으로도 쓰는 상대면 에러 바디의 코드까지 확인한다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    /** 새로 등록했으면 true, 이미 등록된 발주면 false. */
+    public boolean register(PoRequest request) {
+        try {
+            restTemplate.postForEntity("/api/pos", request, Void.class);
+            return true;
+        } catch (HttpClientErrorException.Conflict e) {
+            return false;
+        }
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    /** 새로 등록했으면 true, 이미 등록된 발주면 false. */
+    public boolean register(PoRequest request) {
+        try {
+            webClient.post()
+                    .uri("/api/pos")
+                    .bodyValue(request)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .block();
+            return true;
+        } catch (WebClientResponseException.Conflict e) {
+            return false;
+        }
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    /** 새로 등록했으면 true, 이미 등록된 발주면 false. */
+    public boolean register(PoRequest request) {
+        try {
+            restClient.post()
+                    .uri("/api/pos")
+                    .body(request)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (HttpClientErrorException.Conflict e) {
+            return false;
+        }
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private int qty;
+}
+--- 동작
+처음 보내면(201) | true | 새로 등록
+같은 발주번호를 또 보내면(409) | false | 예외가 아님
+400 이면 | BadRequest | 다른 4xx 는 그대로 예외
+500 이면 | InternalServerError | 등록됐는지 알 수 없으므로 성공으로 보지 않음
+--- 서버
+POST /api/pos | 201 | {"poNo":"PO-1"}
+POST /api/pos | 409 | {"message":"이미 있는 발주번호"}
+POST /api/pos | 400 | {"message":"수량 오류"}
+POST /api/pos | 500 |
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+c.row(1, api.register(new PoRequest("PO-1", 10)));
+c.row(2, api.register(new PoRequest("PO-1", 10)));
+c.row(3, c.error(() -> api.register(new PoRequest("PO-2", 0))));
+c.row(4, c.error(() -> api.register(new PoRequest("PO-3", 1))));
+
+### 커넥트 타임아웃과 리드 타임아웃 구분하기
+> 커넥트 타임아웃은 요청이 나가지 않은 것이라 다시 보내도 되지만, 리드 타임아웃은 상대가 이미 처리했을 수 있어 등록 요청을 그냥 다시 보내면 안 된다. RestTemplate · RestClient 코드는 SimpleClientHttpRequestFactory 기준이고, Apache HttpClient · JDK HttpClient 로 바꾸면 안에 든 예외 이름이 달라진다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import java.net.SocketTimeoutException;
+import java.util.Locale;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 1000;
+    private static final int READ_TIMEOUT_MS = 2000;
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
+        this.restTemplate = builder.rootUri(url).requestFactory(() -> factory).build();
+    }
+
+    public void createPo(PoRequest request) {
+        try {
+            restTemplate.postForEntity("/api/pos", request, Void.class);
+        } catch (ResourceAccessException e) {
+            throw toPoApiException(e);
+        }
+    }
+
+    private RuntimeException toPoApiException(ResourceAccessException e) {
+        if (!(e.getCause() instanceof SocketTimeoutException)) {
+            return e;
+        }
+        // 두 타임아웃의 예외 클래스가 같아 메시지로 나눈다: connect timed out / Read timed out
+        boolean connect = e.getCause().getMessage().toLowerCase(Locale.ROOT).contains("connect");
+        return connect
+                ? new PoApiException("발주 시스템에 연결하지 못했습니다. 다시 보내도 됩니다.", e)
+                : new PoApiException("응답이 늦습니다. 등록됐는지 조회한 뒤 다시 보내세요.", e);
+    }
+}
+--- WebClient
+import io.netty.channel.ChannelOption;
+import io.netty.handler.timeout.ReadTimeoutException;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import reactor.netty.http.client.HttpClient;
+import io.netty.channel.ConnectTimeoutException;
+
+@Service
+public class PoApiClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 1000;
+    private static final int READ_TIMEOUT_MS = 2000;
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        HttpClient httpClient = HttpClient.create()
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT_MS)
+                .responseTimeout(Duration.ofMillis(READ_TIMEOUT_MS));
+        this.webClient = builder.baseUrl(url)
+                .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .build();
+    }
+
+    public void createPo(PoRequest request) {
+        try {
+            webClient.post()
+                    .uri("/api/pos")
+                    .bodyValue(request)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .block();
+        } catch (WebClientRequestException e) {
+            throw toPoApiException(e);
+        }
+    }
+
+    private RuntimeException toPoApiException(WebClientRequestException e) {
+        if (e.contains(ConnectTimeoutException.class)) {
+            return new PoApiException("발주 시스템에 연결하지 못했습니다. 다시 보내도 됩니다.", e);
+        }
+        if (e.contains(ReadTimeoutException.class)) {
+            return new PoApiException("응답이 늦습니다. 등록됐는지 조회한 뒤 다시 보내세요.", e);
+        }
+        return e;
+    }
+}
+--- RestClient
+import java.net.SocketTimeoutException;
+import java.util.Locale;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 1000;
+    private static final int READ_TIMEOUT_MS = 2000;
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
+        this.restClient = builder.baseUrl(url).requestFactory(factory).build();
+    }
+
+    public void createPo(PoRequest request) {
+        try {
+            restClient.post()
+                    .uri("/api/pos")
+                    .body(request)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (ResourceAccessException e) {
+            throw toPoApiException(e);
+        }
+    }
+
+    private RuntimeException toPoApiException(ResourceAccessException e) {
+        if (!(e.getCause() instanceof SocketTimeoutException)) {
+            return e;
+        }
+        // 두 타임아웃의 예외 클래스가 같아 메시지로 나눈다: connect timed out / Read timed out
+        boolean connect = e.getCause().getMessage().toLowerCase(Locale.ROOT).contains("connect");
+        return connect
+                ? new PoApiException("발주 시스템에 연결하지 못했습니다. 다시 보내도 됩니다.", e)
+                : new PoApiException("응답이 늦습니다. 등록됐는지 조회한 뒤 다시 보내세요.", e);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private int qty;
+}
+
+public class PoApiException extends RuntimeException {
+
+    public PoApiException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+--- 동작
+1초 안에 연결이 안 되면 | 발주 시스템에 연결하지 못했습니다. 다시 보내도 됩니다. | 방화벽이 패킷을 버릴 때 흔함
+연결은 됐는데 2초 안에 답이 없으면 | 응답이 늦습니다. 등록됐는지 조회한 뒤 다시 보내세요. | 상대는 요청을 받은 상태
+그때 상대가 받은 요청 수 | 1번 | 리드 타임아웃이 나도 등록은 끝났을 수 있음
+2초 안에 답이 오면 | 정상 | 예외 없음
+--- 서버
+POST /api/pos | 201 | {"poNo":"PO-1"} || 지연=2600
+POST /api/pos | 201 | {"poNo":"PO-2"}
+--- 확인
+java.lang.reflect.Constructor<?> maker = PoApiClient.class.getConstructors()[0];
+// 대기열이 꽉 찬 서버 소켓: 연결 요청에 답이 없다
+try (java.net.ServerSocket full = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+    List<java.net.Socket> fill = new ArrayList<>();
+    for (int i = 0; i < 4; i++) {
+        java.net.Socket s = new java.net.Socket();
+        fill.add(s);
+        try {
+            s.connect(full.getLocalSocketAddress(), 200);
+        } catch (java.net.SocketTimeoutException e) {
+            break;
+        }
+    }
+    PoApiClient blocked = (PoApiClient) maker.newInstance(c.bean(maker.getParameterTypes()[0]), "http://localhost:" + full.getLocalPort());
+    c.row(1, c.thrown(() -> blocked.createPo(new PoRequest("PO-1", 1))).getMessage());
+    for (java.net.Socket s : fill) {
+        s.close();
+    }
+}
+PoApiClient api = c.bean(PoApiClient.class);
+c.row(2, c.thrown(() -> api.createPo(new PoRequest("PO-1", 1))).getMessage());
+c.row(3, c.server().count("POST /api/pos") + "번");
+c.row(4, c.error(() -> api.createPo(new PoRequest("PO-2", 1))));
+
+### 상대 서버가 꺼져 있을 때(연결 거부)
+> 상대가 꺼졌거나 포트 · 주소가 틀리면 기다리지 않고 바로 실패한다. 예외 안에 ConnectException · UnknownHostException 이 있는지 contains() 로 보고, 늦은 응답과 나눠 알린다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.net.ConnectException;
+import java.net.UnknownHostException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+        } catch (ResourceAccessException e) {
+            if (e.contains(ConnectException.class) || e.contains(UnknownHostException.class)) {
+                throw new StockApiException("재고 시스템에 연결할 수 없습니다. 서버가 켜져 있는지, 주소가 맞는지 확인하세요.", e);
+            }
+            throw e;
+        }
+    }
+}
+--- WebClient
+import java.net.ConnectException;
+import java.net.UnknownHostException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return webClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .bodyToMono(StockResponse.class)
+                    .block();
+        } catch (WebClientRequestException e) {
+            if (e.contains(ConnectException.class) || e.contains(UnknownHostException.class)) {
+                throw new StockApiException("재고 시스템에 연결할 수 없습니다. 서버가 켜져 있는지, 주소가 맞는지 확인하세요.", e);
+            }
+            throw e;
+        }
+    }
+}
+--- RestClient
+import java.net.ConnectException;
+import java.net.UnknownHostException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .body(StockResponse.class);
+        } catch (ResourceAccessException e) {
+            if (e.contains(ConnectException.class) || e.contains(UnknownHostException.class)) {
+                throw new StockApiException("재고 시스템에 연결할 수 없습니다. 서버가 켜져 있는지, 주소가 맞는지 확인하세요.", e);
+            }
+            throw e;
+        }
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+public class StockApiException extends RuntimeException {
+
+    public StockApiException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+--- 동작
+상대 서버가 꺼져 있으면 | StockApiException | 메시지는 「재고 시스템에 연결할 수 없습니다. ...」
+주소(호스트 이름)가 틀리면 | StockApiException | DNS 에 없는 이름
+켜져 있으면 | 10 | 그대로 DTO 리턴
+켜져 있는데 500 이면 | InternalServerError | 연결은 된 것이라 원래 예외
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":10}
+GET /api/stocks/E-500 | 500 |
+--- 확인
+java.lang.reflect.Constructor<?> maker = StockApiClient.class.getConstructors()[0];
+int closed;
+try (java.net.ServerSocket s = new java.net.ServerSocket(0)) {
+    closed = s.getLocalPort();
+}
+StockApiClient off = (StockApiClient) maker.newInstance(c.bean(maker.getParameterTypes()[0]), "http://localhost:" + closed);
+c.row(1, c.error(() -> off.getStock("A-100")));
+StockApiClient typo = (StockApiClient) maker.newInstance(c.bean(maker.getParameterTypes()[0]), "http://no-such-host.invalid");
+c.row(2, c.error(() -> typo.getStock("A-100")));
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(3, api.getStock("A-100").getQty());
+c.row(4, c.error(() -> api.getStock("E-500")));
+
+### 응답을 받는 중에 연결이 끊겼을 때
+> 등록 요청 뒤에 연결이 끊기면 상대가 처리했는지 알 수 없다. 실패로 단정하지 말고 「결과 모름」 예외로 나눠, 발주번호로 조회해 확인하게 한다. 상대가 4xx 로 답한 것만 확실한 실패로 본다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public PoResponse createPo(PoRequest request) {
+        try {
+            return restTemplate.postForObject("/api/pos", request, PoResponse.class);
+        } catch (HttpClientErrorException e) {
+            throw e;
+        } catch (RestClientException e) {
+            // 연결 끊김 · 타임아웃 · 5xx 는 등록됐을 수도 있다
+            throw new PoResultUnknownException(request.getPoNo(), e);
+        }
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse createPo(PoRequest request) {
+        try {
+            return webClient.post()
+                    .uri("/api/pos")
+                    .bodyValue(request)
+                    .retrieve()
+                    .bodyToMono(PoResponse.class)
+                    .block();
+        } catch (RuntimeException e) {
+            if (e instanceof WebClientResponseException
+                    && ((WebClientResponseException) e).getStatusCode().is4xxClientError()) {
+                throw e;
+            }
+            // 연결 끊김 · 타임아웃 · 5xx 는 등록됐을 수도 있다
+            throw new PoResultUnknownException(request.getPoNo(), e);
+        }
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse createPo(PoRequest request) {
+        try {
+            return restClient.post()
+                    .uri("/api/pos")
+                    .body(request)
+                    .retrieve()
+                    .body(PoResponse.class);
+        } catch (HttpClientErrorException e) {
+            throw e;
+        } catch (RestClientException e) {
+            // 연결 끊김 · 타임아웃 · 5xx 는 등록됐을 수도 있다
+            throw new PoResultUnknownException(request.getPoNo(), e);
+        }
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String poNo;
+}
+
+public class PoResultUnknownException extends RuntimeException {
+
+    public PoResultUnknownException(String poNo, Throwable cause) {
+        super("등록 결과를 모릅니다. 조회해서 확인하세요: " + poNo, cause);
+    }
+}
+--- 동작
+정상 응답이면 | PO-1 | 그대로 DTO 리턴
+응답이 오기 전에 끊기면 | PoResultUnknownException: 등록 결과를 모릅니다. 조회해서 확인하세요: PO-2 | 상대는 요청을 받은 뒤일 수 있음
+바디를 반만 받고 끊기면 | PoResultUnknownException: 등록 결과를 모릅니다. 조회해서 확인하세요: PO-3 | 상태는 200 이어도 결과를 읽지 못함
+500 이면 | PoResultUnknownException: 등록 결과를 모릅니다. 조회해서 확인하세요: PO-4 | 상대가 저장한 뒤 에러가 났을 수도 있음
+400 이면 | BadRequest | 상대가 거절한 것이 분명하므로 원래 예외
+--- 서버
+POST /api/pos | 201 | {"poNo":"PO-1"}
+POST /api/pos | 500 |
+POST /api/pos | 400 | {"message":"수량 오류"}
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+c.row(1, api.createPo(new PoRequest("PO-1", 1)).getPoNo());
+c.row(4, c.errorMessage(() -> api.createPo(new PoRequest("PO-4", 1))));
+c.row(5, c.error(() -> api.createPo(new PoRequest("PO-5", 0))));
+java.lang.reflect.Constructor<?> maker = PoApiClient.class.getConstructors()[0];
+String half = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"poNo\":";
+for (String answer : new String[] {"", half}) {
+    try (java.net.ServerSocket cut = new java.net.ServerSocket(0)) {
+        Thread server = new Thread(() -> {
+            while (!cut.isClosed()) {
+                try (java.net.Socket s = cut.accept()) {
+                    s.setSoTimeout(300);
+                    byte[] buffer = new byte[8192];
+                    StringBuilder got = new StringBuilder();
+                    int n;
+                    while (!got.toString().contains("}") && (n = s.getInputStream().read(buffer)) > 0) {
+                        got.append(new String(buffer, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1));
+                    }
+                    s.getOutputStream().write(answer.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                    s.shutdownOutput();
+                    while (s.getInputStream().read(buffer) > 0) {
+                    }
+                } catch (java.io.IOException e) {
+                    // 확인이 끝나 닫힌 소켓
+                }
+            }
+        });
+        server.setDaemon(true);
+        server.start();
+        PoApiClient broken = (PoApiClient) maker.newInstance(c.bean(maker.getParameterTypes()[0]), "http://localhost:" + cut.getLocalPort());
+        c.row(answer.isEmpty() ? 2 : 3, c.errorMessage(() -> broken.createPo(new PoRequest(answer.isEmpty() ? "PO-2" : "PO-3", 1))));
+    }
+}
+
+### 실패해도 화면은 떠야 할 때 기본값 쓰기
+> 메인 화면의 공지처럼 없어도 되는 정보는 실패하면 빈 목록으로 대신한다. 조용히 넘기면 장애를 모르므로 로그는 꼭 남긴다. 금액 · 재고처럼 틀리면 안 되는 값에는 쓰지 않는다.
+--- 설정
+notice.api.url=https://notice.example.com
+--- RestTemplate
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+@Slf4j
+public class NoticeApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public NoticeApiClient(RestTemplateBuilder builder, @Value("${notice.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public List<NoticeResponse> getNotices() {
+        try {
+            NoticeResponse[] notices = restTemplate.getForObject("/api/notices", NoticeResponse[].class);
+            return notices == null ? Collections.emptyList() : Arrays.asList(notices);
+        } catch (RestClientException e) {
+            log.warn("공지 조회 실패. 빈 목록으로 대신함: {}", e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+}
+--- WebClient
+import java.util.Collections;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+@Slf4j
+public class NoticeApiClient {
+
+    private final WebClient webClient;
+
+    public NoticeApiClient(WebClient.Builder builder, @Value("${notice.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<NoticeResponse> getNotices() {
+        return webClient.get()
+                .uri("/api/notices")
+                .retrieve()
+                .bodyToFlux(NoticeResponse.class)
+                .collectList()
+                .onErrorResume(e -> {
+                    log.warn("공지 조회 실패. 빈 목록으로 대신함: {}", e.getMessage());
+                    return Mono.just(Collections.emptyList());
+                })
+                .block();
+    }
+}
+--- RestClient
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+@Slf4j
+public class NoticeApiClient {
+
+    private final RestClient restClient;
+
+    public NoticeApiClient(RestClient.Builder builder, @Value("${notice.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<NoticeResponse> getNotices() {
+        try {
+            NoticeResponse[] notices = restClient.get()
+                    .uri("/api/notices")
+                    .retrieve()
+                    .body(NoticeResponse[].class);
+            return notices == null ? Collections.emptyList() : Arrays.asList(notices);
+        } catch (RestClientException e) {
+            log.warn("공지 조회 실패. 빈 목록으로 대신함: {}", e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class NoticeResponse {
+    private String title;
+}
+--- 동작
+2건이 오면 | 2건 |
+500 이면 | 0건 | 예외가 화면까지 올라가지 않음
+연결이 끊기면 | 0건 | 타임아웃도 같음
+JSON 이 깨져 있으면 | 0건 | 못 읽는 응답도 실패로 봄
+실패한 3번이 남긴 로그 | 3줄 | 「공지 조회 실패」 로 찾을 수 있음
+바디가 비었으면 | 0건 | 실패가 아니므로 로그 없음
+--- 서버
+GET /api/notices | 200 | [{"title":"점검 안내"},{"title":"휴무 안내"}]
+--- 확인
+NoticeApiClient api = c.bean(NoticeApiClient.class);
+c.server().on("GET /api/notices", r -> Res.of(500, "{}"));
+c.row(1, api.getNotices().size() + "건");
+c.row(2, api.getNotices().size() + "건");
+// 클라이언트가 스스로 한 번 더 보낼 수 있어, 응답을 바꿀 때마다 앞 응답을 다 쓴 상태로 맞춘다
+java.util.concurrent.atomic.AtomicReference<Res> now = new java.util.concurrent.atomic.AtomicReference<>(new Res(0, new byte[0], java.util.Map.of(), 0));
+c.server().on("GET /api/notices", r -> now.get());
+api.getNotices();
+int before = c.log().split("공지 조회 실패", -1).length - 1;
+c.row(3, api.getNotices().size() + "건");
+now.set(Res.of(200, "[{\"title\":"));
+c.row(4, api.getNotices().size() + "건");
+now.set(Res.of(500, "{}"));
+c.check(api.getNotices().isEmpty(), "500");
+int after = c.log().split("공지 조회 실패", -1).length - 1;
+c.row(5, (after - before) + "줄");
+now.set(new Res(200, new byte[0], java.util.Map.of(), 0));
+c.row(6, api.getNotices().size() + "건");
+c.check(c.log().split("공지 조회 실패", -1).length - 1 == after, "빈 바디에 로그가 남음");
+
+### 실패하면 마지막으로 받은 값 쓰기
+> 환율처럼 조금 지난 값이라도 있는 편이 나은 정보에 쓴다. 성공할 때마다 값을 기억해 두고, 실패하면 그 값을 돌려준다. 메모리에만 있으므로 서버를 다시 켜면 사라지고, 서버가 여러 대면 저마다 다른 값일 수 있다.
+--- 설정
+rate.api.url=https://rate.example.com
+--- RestTemplate
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+@Slf4j
+public class RateApiClient {
+
+    private final Map<String, BigDecimal> lastRates = new ConcurrentHashMap<>();
+    private final RestTemplate restTemplate;
+
+    public RateApiClient(RestTemplateBuilder builder, @Value("${rate.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public BigDecimal getRate(String currencyCd) {
+        BigDecimal rate = callRate(currencyCd);
+        if (rate != null) {
+            lastRates.put(currencyCd, rate);
+            return rate;
+        }
+        BigDecimal last = lastRates.get(currencyCd);
+        if (last == null) {
+            throw new IllegalStateException("환율을 받은 적이 없습니다: " + currencyCd);
+        }
+        log.warn("환율 조회 실패. 마지막으로 받은 값을 씀: {} {}", currencyCd, last);
+        return last;
+    }
+
+    private BigDecimal callRate(String currencyCd) {
+        try {
+            RateResponse response = restTemplate.getForObject("/api/rates/{cd}", RateResponse.class, currencyCd);
+            return response == null ? null : response.getRate();
+        } catch (RestClientException e) {
+            log.warn("환율 API 에러: {}", e.getMessage());
+            return null;
+        }
+    }
+}
+--- WebClient
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientException;
+import org.springframework.core.codec.CodecException;
+
+@Service
+@Slf4j
+public class RateApiClient {
+
+    private final Map<String, BigDecimal> lastRates = new ConcurrentHashMap<>();
+    private final WebClient webClient;
+
+    public RateApiClient(WebClient.Builder builder, @Value("${rate.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public BigDecimal getRate(String currencyCd) {
+        BigDecimal rate = callRate(currencyCd);
+        if (rate != null) {
+            lastRates.put(currencyCd, rate);
+            return rate;
+        }
+        BigDecimal last = lastRates.get(currencyCd);
+        if (last == null) {
+            throw new IllegalStateException("환율을 받은 적이 없습니다: " + currencyCd);
+        }
+        log.warn("환율 조회 실패. 마지막으로 받은 값을 씀: {} {}", currencyCd, last);
+        return last;
+    }
+
+    private BigDecimal callRate(String currencyCd) {
+        try {
+            RateResponse response = webClient.get()
+                    .uri("/api/rates/{cd}", currencyCd)
+                    .retrieve()
+                    .bodyToMono(RateResponse.class)
+                    .block();
+            return response == null ? null : response.getRate();
+        } catch (WebClientException | CodecException e) {
+            log.warn("환율 API 에러: {}", e.getMessage());
+            return null;
+        }
+    }
+}
+--- RestClient
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+@Slf4j
+public class RateApiClient {
+
+    private final Map<String, BigDecimal> lastRates = new ConcurrentHashMap<>();
+    private final RestClient restClient;
+
+    public RateApiClient(RestClient.Builder builder, @Value("${rate.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public BigDecimal getRate(String currencyCd) {
+        BigDecimal rate = callRate(currencyCd);
+        if (rate != null) {
+            lastRates.put(currencyCd, rate);
+            return rate;
+        }
+        BigDecimal last = lastRates.get(currencyCd);
+        if (last == null) {
+            throw new IllegalStateException("환율을 받은 적이 없습니다: " + currencyCd);
+        }
+        log.warn("환율 조회 실패. 마지막으로 받은 값을 씀: {} {}", currencyCd, last);
+        return last;
+    }
+
+    private BigDecimal callRate(String currencyCd) {
+        try {
+            RateResponse response = restClient.get()
+                    .uri("/api/rates/{cd}", currencyCd)
+                    .retrieve()
+                    .body(RateResponse.class);
+            return response == null ? null : response.getRate();
+        } catch (RestClientException e) {
+            log.warn("환율 API 에러: {}", e.getMessage());
+            return null;
+        }
+    }
+}
+--- 공통
+import java.math.BigDecimal;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class RateResponse {
+    private BigDecimal rate;
+}
+--- 동작
+처음에 1385.5 를 받으면 | 1385.5 | 받은 값을 기억
+다음에 500 이면 | 1385.5 | 마지막으로 받은 값
+200 인데 rate 가 null 이면 | 1385.5 | 비어 온 값으로 덮어쓰지 않음
+다시 1390.0 을 받으면 | 1390.0 | 새 값으로 바뀜
+한 번도 못 받은 통화가 실패하면 | IllegalStateException: 환율을 받은 적이 없습니다: JPY | 0 이나 1 로 대신하지 않음
+--- 서버
+GET /api/rates/USD | 200 | {"rate":1385.5}
+GET /api/rates/USD | 500 |
+GET /api/rates/USD | 200 | {"rate":null}
+GET /api/rates/USD | 200 | {"rate":1390.0}
+GET /api/rates/JPY | 500 |
+--- 확인
+RateApiClient api = c.bean(RateApiClient.class);
+for (int i = 1; i <= 4; i++) {
+    c.row(i, api.getRate("USD"));
+}
+c.row(5, c.errorMessage(() -> api.getRate("JPY")));
+
+### 화면에 보낼 메시지와 로그에 남길 내용 나누기(502)
+> 상대가 500 을 줬다고 우리 API 도 500 이면 어느 쪽 잘못인지 알 수 없다. 상대 상태 · 바디는 로그에만 남기고, 화면에는 502 와 안내 메시지만 보낸다. 상대 에러 바디에는 서버 경로 · SQL 이 들어 있을 수 있어 화면에 넘기지 않는다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+@Slf4j
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+        } catch (HttpStatusCodeException e) {
+            log.error("재고 API 에러: partNo={}, status={}, body={}",
+                    partNo, e.getStatusCode().value(), e.getResponseBodyAsString(StandardCharsets.UTF_8));
+            throw new ExternalApiException("재고를 조회하지 못했습니다. 잠시 뒤 다시 시도하세요.", e);
+        } catch (RestClientException e) {
+            log.error("재고 API 호출 실패: partNo={}", partNo, e);
+            throw new ExternalApiException("재고 시스템과 통신하지 못했습니다.", e);
+        }
+    }
+}
+--- WebClient
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import org.springframework.core.codec.CodecException;
+
+@Service
+@Slf4j
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return webClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .bodyToMono(StockResponse.class)
+                    .block();
+        } catch (WebClientResponseException e) {
+            log.error("재고 API 에러: partNo={}, status={}, body={}",
+                    partNo, e.getStatusCode().value(), e.getResponseBodyAsString(StandardCharsets.UTF_8));
+            throw new ExternalApiException("재고를 조회하지 못했습니다. 잠시 뒤 다시 시도하세요.", e);
+        } catch (WebClientException | CodecException e) {
+            log.error("재고 API 호출 실패: partNo={}", partNo, e);
+            throw new ExternalApiException("재고 시스템과 통신하지 못했습니다.", e);
+        }
+    }
+}
+--- RestClient
+import java.nio.charset.StandardCharsets;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+@Service
+@Slf4j
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .body(StockResponse.class);
+        } catch (HttpStatusCodeException e) {
+            log.error("재고 API 에러: partNo={}, status={}, body={}",
+                    partNo, e.getStatusCode().value(), e.getResponseBodyAsString(StandardCharsets.UTF_8));
+            throw new ExternalApiException("재고를 조회하지 못했습니다. 잠시 뒤 다시 시도하세요.", e);
+        } catch (RestClientException e) {
+            log.error("재고 API 호출 실패: partNo={}", partNo, e);
+            throw new ExternalApiException("재고 시스템과 통신하지 못했습니다.", e);
+        }
+    }
+}
+--- 공통
+import java.util.Collections;
+import java.util.Map;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestController
+@RequiredArgsConstructor
+public class StockController {
+
+    private final StockApiClient stockApiClient;
+
+    @GetMapping("/stocks/{partNo}")
+    public StockResponse getStock(@PathVariable("partNo") String partNo) {
+        return stockApiClient.getStock(partNo);
+    }
+}
+
+@RestControllerAdvice
+public class ExternalApiExceptionHandler {
+
+    @ExceptionHandler(ExternalApiException.class)
+    public ResponseEntity<Map<String, String>> handle(ExternalApiException e) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(Collections.singletonMap("message", e.getMessage()));
+    }
+}
+
+/** message 는 화면에 그대로 보이므로 상대 에러 내용을 넣지 않는다. */
+public class ExternalApiException extends RuntimeException {
+
+    public ExternalApiException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+상대가 500 이면 우리 API 의 상태 | 502 | 우리 서버 에러(500)와 구분됨
+화면이 받는 바디 | {"message":"재고를 조회하지 못했습니다. 잠시 뒤 다시 시도하세요."} | 상대 에러 바디는 없음
+로그에 남는 것 | ERROR 재고 API 에러: partNo=A-100, status=500, body={"error":"ORA-00942: 테이블 없음 (/app/stock)"} | 상대에게 문의할 때 그대로 보냄
+상대가 응답 없이 끊으면 | 502 {"message":"재고 시스템과 통신하지 못했습니다."} | 로그에는 스택 트레이스까지
+상대가 200 이면 | 200 {"partNo":"A-300","qty":10} |
+--- 서버
+GET /api/stocks/A-100 | 500 | {"error":"ORA-00942: 테이블 없음 (/app/stock)"}
+GET /api/stocks/A-200 | 끊김
+GET /api/stocks/A-300 | 200 | {"partNo":"A-300","qty":10}
+--- 확인
+org.springframework.test.web.servlet.MockMvc mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+        .standaloneSetup(c.bean(StockController.class)).setControllerAdvice(c.bean(ExternalApiExceptionHandler.class)).build();
+int row = 1;
+for (String no : new String[] {"A-100", "A-200", "A-300"}) {
+    var res = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/stocks/" + no)
+            .accept(org.springframework.http.MediaType.APPLICATION_JSON)).andReturn().getResponse();
+    String body = res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    if (row == 1) {
+        c.row(1, res.getStatus());
+        c.row(2, body);
+        c.row(3, c.log().strip());
+        row = 4;
+    } else {
+        c.row(row++, res.getStatus() + " " + body);
+    }
+}
+c.check(c.log().contains("ERROR 재고 API 호출 실패: partNo=A-200") && c.log().contains("\tat "), "스택 트레이스");
+
+### 요청이 너무 많다고 할 때(429) 기다릴 시간 읽기
+> 상대가 호출 횟수를 넘겼다고 429 를 주면 Retry-After 헤더에 언제 다시 부를지 적어 준다. 초로 주는 곳과 날짜로 주는 곳이 있어 둘 다 읽는다. 값이 없거나 못 읽으면 60초로 본다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        try {
+            return restTemplate.getForObject("/api/vendors/{cd}", VendorResponse.class, vendorCd);
+        } catch (HttpClientErrorException.TooManyRequests e) {
+            throw new TooManyCallsException(RetryAfter.seconds(e.getResponseHeaders()), e);
+        }
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        try {
+            return webClient.get()
+                    .uri("/api/vendors/{cd}", vendorCd)
+                    .retrieve()
+                    .bodyToMono(VendorResponse.class)
+                    .block();
+        } catch (WebClientResponseException.TooManyRequests e) {
+            throw new TooManyCallsException(RetryAfter.seconds(e.getHeaders()), e);
+        }
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        try {
+            return restClient.get()
+                    .uri("/api/vendors/{cd}", vendorCd)
+                    .retrieve()
+                    .body(VendorResponse.class);
+        } catch (HttpClientErrorException.TooManyRequests e) {
+            throw new TooManyCallsException(RetryAfter.seconds(e.getResponseHeaders()), e);
+        }
+    }
+}
+--- 공통
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.http.HttpHeaders;
+import java.time.format.DateTimeParseException;
+
+public class RetryAfter {
+
+    private static final long DEFAULT_SECONDS = 60;
+
+    /** Retry-After 를 초로. 「30」 과 「Thu, 15 Jan 2026 00:00:30 GMT」 두 모양을 읽는다. */
+    public static long seconds(HttpHeaders headers) {
+        String value = headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER);
+        if (value == null) {
+            return DEFAULT_SECONDS;
+        }
+        if (value.matches("\\d{1,9}")) {
+            return Long.parseLong(value);
+        }
+        try {
+            ZonedDateTime until = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME);
+            return Math.max(0, Duration.between(Instant.now(), until).getSeconds());
+        } catch (DateTimeParseException e) {
+            return DEFAULT_SECONDS;
+        }
+    }
+}
+
+@Getter
+public class TooManyCallsException extends RuntimeException {
+
+    private final long waitSeconds;
+
+    public TooManyCallsException(long waitSeconds, Throwable cause) {
+        super(waitSeconds + "초 뒤에 다시 호출하세요.", cause);
+        this.waitSeconds = waitSeconds;
+    }
+}
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+Retry-After: 30 | 30초 뒤에 다시 호출하세요. | e.getWaitSeconds() 로 숫자만 꺼낼 수 있음
+Retry-After 가 1시간 뒤 날짜면 | 3600초 (걸린 시간만큼 1 ~ 2초 적음) | 서버 시계가 서로 다르면 그만큼 틀어짐
+Retry-After 가 지난 날짜면 | 0초 뒤에 다시 호출하세요. | 마이너스가 되지 않음
+Retry-After 가 없으면 | 60초 뒤에 다시 호출하세요. | 기본값
+Retry-After: soon | 60초 뒤에 다시 호출하세요. | 못 읽는 값도 기본값
+--- 서버
+GET /api/vendors/1 | 429 | {"message":"too many"} || Retry-After=30
+GET /api/vendors/3 | 429 | {"message":"too many"} || Retry-After=Thu, 15 Jan 2026 00:00:30 GMT
+GET /api/vendors/4 | 429 | {"message":"too many"}
+GET /api/vendors/5 | 429 | {"message":"too many"} || Retry-After=soon
+--- 확인
+VendorApiClient api = c.bean(VendorApiClient.class);
+c.server().on("GET /api/vendors/2", r -> new Res(429, new byte[0], java.util.Map.of("Retry-After",
+        java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusHours(1))), 0));
+for (int i : new int[] {1, 3, 4, 5}) {
+    c.row(i, c.thrown(() -> api.getVendor(String.valueOf(i))).getMessage());
+}
+long wait = ((TooManyCallsException) c.thrown(() -> api.getVendor("2"))).getWaitSeconds();
+c.row(2, wait > 3590 && wait <= 3600 ? "3600초" : wait + "초");

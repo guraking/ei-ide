@@ -233,6 +233,8 @@ public class QueryBenchCheck {
     StringBuilder many = new StringBuilder();
     for (int i = 0; i < 1500; i++) many.append(i).append('\n');
     yes(SqlTools.inList(many.toString(), List.of("ID"), DbKind.ORACLE).sql().contains("\n    OR ID IN ("), "split");
+    eq(SqlTools.inList("00123\n456\n", List.of("PART_NO"), DbKind.ORACLE).sql(), "-- 값 2개\nPART_NO IN ('00123', '456')");
+    eq(SqlTools.inList("0\n0.5\n-10\n", List.of("QTY"), DbKind.ORACLE).sql(), "-- 값 3개\nQTY IN (0, 0.5, -10)");
     eq(SqlTools.countOf("SELECT * FROM T WHERE A = 1 ORDER BY B"), "SELECT COUNT(*) AS CNT\n  FROM (\n        SELECT * FROM T WHERE A = 1\n       ) q");
     SqlTools.Dml del = SqlTools.toDelete("SELECT o.* FROM ORDERS o WHERE o.STATUS = 'X' AND 1 = 1", DbKind.ORACLE);
     eq(del.sql(), "DELETE\n  FROM ORDERS o\n WHERE o.STATUS = 'X'");

@@ -1,0 +1,1290 @@
+## 파일 검사
+
+### 파일이 없음 · 0바이트 · 헤더만 있음 가려내기
+> 세 경우는 뜻이 다릅니다. 파일이 없으면 아직 안 온 것이고, 0바이트면 전송 실패이고, 헤더만 있으면 오늘 보낼 데이터가 0건인 것일 수 있습니다. 0건을 정상으로 볼지는 업무 담당자와 정합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** 첫 줄은 헤더. 빈 줄은 데이터로 세지 않는다. */
+static String checkEmpty(Path file, Charset charset) throws IOException {
+    if (!Files.isRegularFile(file)) {
+        return "파일 없음";
+    }
+    if (Files.size(file) == 0) {
+        return "0바이트";
+    }
+    int rows = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, charset)) {
+        reader.readLine();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.trim().isEmpty()) {
+                rows++;
+            }
+        }
+    }
+    return rows == 0 ? "헤더만 있음" : "데이터 " + rows + "건";
+}
+--- 사용
+String[] names = {"PART_1.csv", "PART_2.csv", "PART_3.csv", "PART_4.csv"};
+for (String name : names) {
+    System.out.println(name + " -> " + checkEmpty(Paths.get("in", name), StandardCharsets.UTF_8));
+}
+--- 파일 in/PART_1.csv
+부품번호,수량
+BRK-1001,120
+
+FLT-20,35
+--- 파일 in/PART_2.csv
+부품번호,수량
+--- 파일 in/PART_3.csv
+
+### 헤더 칼럼이 약속과 같은지 확인하기
+> 상대가 칼럼을 더하거나 순서를 바꾸면 값이 엉뚱한 칼럼에 저장됩니다. 읽기 전에 첫 줄을 비교해 빠진 칼럼 · 모르는 칼럼 · 순서를 알립니다. 엑셀이 붙인 BOM 은 떼고 비교합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static final List<String> COLUMNS = Arrays.asList("부품번호", "부품명", "수량", "단가");
+
+static List<String> checkHeader(Path file) throws IOException {
+    String line;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        line = reader.readLine();
+    }
+    List<String> errors = new ArrayList<>();
+    if (line == null) {
+        errors.add("헤더 없음");
+        return errors;
+    }
+    List<String> actual = new ArrayList<>();
+    for (String column : line.replace("\uFEFF", "").split(",", -1)) {
+        actual.add(column.trim());
+    }
+    List<String> missing = new ArrayList<>(COLUMNS);
+    missing.removeAll(actual);
+    List<String> unknown = new ArrayList<>(actual);
+    unknown.removeAll(COLUMNS);
+    if (!missing.isEmpty()) {
+        errors.add("빠진 칼럼 " + missing);
+    }
+    if (!unknown.isEmpty()) {
+        errors.add("모르는 칼럼 " + unknown);
+    }
+    if (errors.isEmpty() && !actual.equals(COLUMNS)) {
+        errors.add("칼럼 순서 · 개수 다름 " + actual);
+    }
+    return errors;
+}
+--- 사용
+String[] names = {"ok.csv", "missing.csv", "order.csv", "empty.csv"};
+for (String name : names) {
+    List<String> errors = checkHeader(Paths.get("in", name));
+    System.out.println(name + " -> " + (errors.isEmpty() ? "정상" : errors));
+}
+--- 파일 in/ok.csv UTF-8-BOM CRLF
+부품번호,부품명,수량,단가
+BRK-1001,브레이크 패드,120,12500
+--- 파일 in/missing.csv
+부품번호,부품명,재고수량,단가
+BRK-1001,브레이크 패드,120,12500
+--- 파일 in/order.csv
+부품번호,부품명,단가,수량
+BRK-1001,브레이크 패드,12500,120
+--- 파일 in/empty.csv
+
+### 필드 값을 검사해 줄 번호와 함께 모으기
+> 필수 값 · 숫자 · 날짜를 줄마다 보고 틀린 것을 모두 모읍니다. 한 줄에 에러가 여러 개면 다 적어 상대가 한 번에 고치게 합니다. 값 안에 쉼표나 줄바꿈이 든 CSV 는 CSV 라이브러리로 나눈 뒤 같은 방법으로 검사합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.util.ArrayList;
+import java.util.List;
+
+static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
+
+/** 칼럼: 부품번호(필수) · 수량(필수, 0 이상 정수) · 납기일(없어도 됨) */
+static List<String> checkRows(Path file) throws IOException {
+    List<String> errors = new ArrayList<>();
+    List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    for (int i = 1; i < lines.size(); i++) {
+        if (lines.get(i).trim().isEmpty()) {
+            continue;
+        }
+        String at = (i + 1) + "줄 ";
+        String[] columns = lines.get(i).split(",", -1);
+        if (columns.length != 3) {
+            errors.add(at + "칼럼 " + columns.length + "개 (약속 3개)");
+            continue;
+        }
+        if (columns[0].trim().isEmpty()) {
+            errors.add(at + "부품번호 없음");
+        }
+        if (!columns[1].trim().matches("\\d{1,9}")) {
+            errors.add(at + "수량 [" + columns[1] + "]");
+        }
+        String dueDate = columns[2].trim();
+        if (!dueDate.isEmpty()) {
+            try {
+                LocalDate.parse(dueDate, DATE);
+            } catch (DateTimeParseException e) {
+                errors.add(at + "납기일 [" + dueDate + "]");
+            }
+        }
+    }
+    return errors;
+}
+--- 사용
+List<String> errors = checkRows(Paths.get("in/parts.csv"));
+System.out.println("에러 " + errors.size() + "건");
+for (String error : errors) {
+    System.out.println(error);
+}
+--- 파일 in/parts.csv
+부품번호,수량,납기일
+BRK-1001,120,2026-03-02
+FLT-20,35,
+,3A,2026-02-30
+
+BLT-300,-7,2026-03-05
+OIL-5,10
+
+### 칼럼 수가 다른 줄 찾기
+> 구분자가 빠지거나 값 안에 구분자가 들어가면 그 줄부터 값이 밀립니다. 헤더의 칼럼 수와 다른 줄을 먼저 찾습니다. split 에 -1 을 주지 않으면 끝의 빈 값이 없어져 정상 줄까지 틀린 것으로 나옵니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 구분자 | 로 나눈 파일. 헤더와 칼럼 수가 다른 줄을 돌려준다. */
+static List<String> checkColumnCount(Path file) throws IOException {
+    List<String> errors = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line = reader.readLine();
+        if (line == null) {
+            errors.add("빈 파일");
+            return errors;
+        }
+        int expected = line.split("\\|", -1).length;
+        int lineNo = 1;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            int actual = line.split("\\|", -1).length;
+            if (actual != expected) {
+                errors.add(lineNo + "줄: 칼럼 " + actual + "개 (헤더 " + expected + "개) [" + line + "]");
+            }
+        }
+    }
+    return errors;
+}
+--- 사용
+for (String error : checkColumnCount(Paths.get("in/vendors.txt"))) {
+    System.out.println(error);
+}
+--- 파일 in/vendors.txt
+거래처코드|거래처명|담당자|비고
+V00001|가나상사|구매팀|
+V00002|다라물산|A|B팀|신규
+V00003|마바기계
+
+V00005||구매팀|휴업
+
+### 파일 안에서 키가 겹치는 줄 찾기
+> 같은 주문번호가 두 번 있으면 뒤 줄이 앞 줄을 덮거나 PK 에러가 납니다. 처음 나온 줄 번호를 함께 알려 어느 쪽이 맞는지 확인하게 합니다. 키가 둘 이상이면 구분자로 이어 하나로 만듭니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 키: 주문번호 + 부품번호 (첫째 · 둘째 칼럼) */
+static List<String> findDuplicates(Path file) throws IOException {
+    List<String> errors = new ArrayList<>();
+    Map<String, Integer> firstLines = new HashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        reader.readLine();
+        int lineNo = 1;
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            String[] columns = line.split(",", -1);
+            if (columns.length < 2) {
+                errors.add(lineNo + "줄: 키 칼럼이 없습니다. [" + line + "]");
+                continue;
+            }
+            String key = columns[0].trim() + "|" + columns[1].trim();
+            Integer first = firstLines.putIfAbsent(key, lineNo);
+            if (first != null) {
+                errors.add(lineNo + "줄: " + key + " 은 " + first + "줄에 이미 있습니다.");
+            }
+        }
+    }
+    return errors;
+}
+--- 사용
+for (String error : findDuplicates(Paths.get("in/orders.csv"))) {
+    System.out.println(error);
+}
+--- 파일 in/orders.csv
+주문번호,부품번호,수량
+A0000001,BRK-1001,120
+A0000001,FLT-20,35
+A0000002,BRK-1001,10
+A0000001,BRK-1001,130
+A0000003
+A0000001,BRK-1001,120
+
+### 마지막 줄에 적힌 건수와 대조하기
+> 마지막 줄이 TOTAL,3 처럼 건수를 적은 줄인 파일입니다. 실제 데이터 건수와 다르면 중간에 빠진 것이고, 마지막 줄이 아예 없으면 전송이 끊긴 것입니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+
+/** 첫 줄은 헤더, 마지막 줄은 TOTAL,건수. 맞으면 데이터 건수, 다르면 예외. */
+static int checkTrailer(Path file) throws IOException {
+    List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    String last = lines.isEmpty() ? "" : lines.get(lines.size() - 1);
+    if (!last.matches("TOTAL,\\d{1,9}")) {
+        throw new IOException("건수 줄(TOTAL)이 없습니다. 전송이 끊긴 파일입니다.");
+    }
+    int expected = Integer.parseInt(last.substring("TOTAL,".length()));
+    int actual = lines.size() - 2;
+    if (expected != actual) {
+        throw new IOException("건수가 다릅니다: TOTAL " + expected + " · 실제 " + actual);
+    }
+    return actual;
+}
+--- 사용
+String[] names = {"ok.csv", "missing.csv", "broken.csv"};
+for (String name : names) {
+    try {
+        System.out.println(name + " -> 정상 " + checkTrailer(Paths.get("in", name)) + "건");
+    } catch (IOException e) {
+        System.out.println(name + " -> " + e.getMessage());
+    }
+}
+--- 파일 in/ok.csv
+부품번호,수량
+BRK-1001,120
+FLT-20,35
+TOTAL,2
+--- 파일 in/missing.csv
+부품번호,수량
+BRK-1001,120
+TOTAL,2
+--- 파일 in/broken.csv
+부품번호,수량
+BRK-1001,120
+
+### 건수 파일(.cnt)과 대조하기
+> 데이터 파일 옆에 건수만 적은 .cnt 파일을 함께 보내는 방식입니다. .cnt 는 보통 데이터를 다 보낸 뒤에 만들므로 없으면 아직 전송 중으로 보고 다음 차례에 다시 확인합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** 데이터 파일은 헤더가 없고 한 줄이 1건. */
+static String checkCount(Path data) throws IOException {
+    String name = data.getFileName().toString();
+    Path count = data.resolveSibling(name.substring(0, name.lastIndexOf('.')) + ".cnt");
+    if (!Files.exists(count)) {
+        return "건수 파일 없음(전송 중)";
+    }
+    String text = new String(Files.readAllBytes(count), StandardCharsets.UTF_8).trim();
+    if (!text.matches("\\d{1,10}")) {
+        return "건수 파일 내용이 틀림 [" + text + "]";
+    }
+    long expected = Long.parseLong(text);
+    long actual = 0;
+    try (BufferedReader reader = Files.newBufferedReader(data, StandardCharsets.UTF_8)) {
+        while (reader.readLine() != null) {
+            actual++;
+        }
+    }
+    return expected == actual ? "정상 " + actual + "건" : "건수 다름: cnt " + expected + " · 실제 " + actual;
+}
+--- 사용
+String[] names = {"PART_001.dat", "PART_002.dat", "PART_003.dat", "PART_004.dat"};
+for (String name : names) {
+    System.out.println(name + " -> " + checkCount(Paths.get("in", name)));
+}
+--- 파일 in/PART_001.dat
+BRK-1001|120
+FLT-20|35
+--- 파일 in/PART_001.cnt
+2
+--- 파일 in/PART_002.dat
+BLT-300|7
+--- 파일 in/PART_002.cnt
+0000000003
+--- 파일 in/PART_003.dat
+OIL-5|10
+--- 파일 in/PART_004.dat
+OIL-5|10
+--- 파일 in/PART_004.cnt
+1건
+
+### 금액 합계가 맞는지 확인하기
+> 건수가 맞아도 값이 바뀌어 올 수 있으므로 금액 합계도 비교합니다. 소수가 있으면 double 로 더하지 않고 BigDecimal 로 더하고, 1000.0 과 1000.00 이 같게 나오도록 equals 대신 compareTo 를 씁니다. 읽지 못한 금액이 있으면 합계를 비교하지 않고 그 줄을 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+
+/** 칼럼: 주문번호 · 금액. 마지막 줄은 SUM,금액합계 */
+static String checkSum(Path file) throws IOException {
+    List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    BigDecimal sum = BigDecimal.ZERO;
+    BigDecimal expected = null;
+    for (int i = 1; i < lines.size(); i++) {
+        String[] columns = lines.get(i).split(",", -1);
+        BigDecimal amount;
+        try {
+            amount = new BigDecimal(columns[1].trim());
+        } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+            return (i + 1) + "줄 금액을 읽지 못했습니다. [" + lines.get(i) + "]";
+        }
+        if (columns[0].equals("SUM")) {
+            expected = amount;
+        } else {
+            sum = sum.add(amount);
+        }
+    }
+    if (expected == null) {
+        return "합계 줄(SUM)이 없습니다.";
+    }
+    return expected.compareTo(sum) == 0 ? "정상 " + sum : "합계 다름: SUM " + expected + " · 실제 " + sum;
+}
+--- 사용
+String[] names = {"ok.csv", "ng.csv", "bad.csv"};
+for (String name : names) {
+    System.out.println(name + " -> " + checkSum(Paths.get("in", name)));
+}
+--- 파일 in/ok.csv
+주문번호,금액
+A0000001,1500.10
+A0000002,-500.10
+SUM,1000.0
+--- 파일 in/ng.csv
+주문번호,금액
+A0000001,1500.10
+A0000002,500.10
+SUM,1000.00
+--- 파일 in/bad.csv
+주문번호,금액
+A0000001,
+SUM,1000.00
+
+### 파일 이름 규칙 확인하기
+> 약속한 이름이 아닌 파일은 다른 업무 파일이거나 사람이 잘못 올린 것이므로 처리하지 않습니다. 정규식의 그룹으로 업무 · 날짜 · 순번을 바로 꺼냅니다. .tmp 나 (1) 이 붙은 이름도 걸러집니다.
+--- 메서드
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** ORDER_20260302_001.csv: 업무(ORDER · STOCK)_날짜 8_순번 3.csv */
+static final Pattern FILE_NAME = Pattern.compile("(ORDER|STOCK)_(\\d{8})_(\\d{3})\\.csv");
+--- 사용
+String[] names = {"ORDER_20260302_001.csv", "STOCK_20260302_012.csv", "ORDER_20260302_001.csv.tmp", "ORDER_20260302_001 (1).csv", "order_20260302_001.csv", "ORDER_260302_001.csv"};
+for (String name : names) {
+    Matcher m = FILE_NAME.matcher(name);
+    if (m.matches()) {
+        System.out.println(name + " -> 업무 " + m.group(1) + " · 날짜 " + m.group(2) + " · 순번 " + Integer.parseInt(m.group(3)));
+    } else {
+        System.out.println(name + " -> 이름 규칙과 다름");
+    }
+}
+
+### 파일 날짜가 오늘 것인지 확인하기
+> 상대가 어제 파일을 다시 올리면 이름도 모양도 정상이라 그냥 저장됩니다. 파일 이름의 날짜를 기준일과 비교합니다. 자정 넘어 도는 배치는 기준일이 어제이므로 오늘 날짜를 메서드 안에서 구하지 않고 파라미터로 받습니다.
+--- 메서드
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.time.temporal.ChronoUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+static final Pattern FILE_DATE = Pattern.compile("_(\\d{8})[_.]");
+static final DateTimeFormatter DATE8 = DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT);
+
+static String checkDate(String fileName, LocalDate baseDate) {
+    Matcher m = FILE_DATE.matcher(fileName);
+    if (!m.find()) {
+        return "이름에 날짜 없음";
+    }
+    LocalDate fileDate;
+    try {
+        fileDate = LocalDate.parse(m.group(1), DATE8);
+    } catch (DateTimeParseException e) {
+        return "없는 날짜 " + m.group(1);
+    }
+    long days = ChronoUnit.DAYS.between(fileDate, baseDate);
+    if (days == 0) {
+        return "정상";
+    }
+    return days > 0 ? days + "일 지난 파일" : -days + "일 뒤 날짜의 파일";
+}
+--- 사용
+// 배치에서는 LocalDate.now() 또는 실행 파라미터로 받은 기준일
+LocalDate baseDate = LocalDate.of(2026, 3, 2);
+String[] names = {"ORDER_20260302_001.csv", "ORDER_20260228_001.csv", "ORDER_20260303.csv", "ORDER_20260230.csv", "ORDER.csv"};
+for (String name : names) {
+    System.out.println(name + " -> " + checkDate(name, baseDate));
+}
+
+### 파일 크기 한도 확인하기
+> 잘못 만든 큰 파일을 readAllLines 로 읽으면 메모리가 모자라 배치 전체가 죽습니다. 읽기 전에 크기를 보고 한도를 넘으면 멈춥니다. 너무 작은 파일도 전송이 끊긴 것일 수 있어 최소 크기를 함께 봅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static final long MIN_BYTES = 20;
+static final long MAX_BYTES = 1024 * 1024;
+
+static String checkSize(Path file) throws IOException {
+    long size = Files.size(file);
+    if (size < MIN_BYTES) {
+        return String.format("너무 작음: %,d바이트 (최소 %,d)", size, MIN_BYTES);
+    }
+    if (size > MAX_BYTES) {
+        return String.format("너무 큼: %,d바이트 (최대 %,d)", size, MAX_BYTES);
+    }
+    return String.format("정상 %,d바이트", size);
+}
+--- 사용
+String[] names = {"PART_1.csv", "PART_2.csv", "PART_3.csv"};
+for (String name : names) {
+    System.out.println(name + " -> " + checkSize(Paths.get("in", name)));
+}
+--- 파일 in/PART_1.csv
+partNo,qty
+BRK-1001,120
+FLT-20,35
+--- 파일 in/PART_2.csv
+partNo,qty
+--- 준비
+Files.write(Paths.get("in/PART_3.csv"), new byte[2 * 1024 * 1024]);
+
+### 확장자가 아니라 내용으로 파일 종류 보기
+> 이름만 .csv 이고 실제로는 엑셀인 파일이 자주 옵니다. 앞 몇 바이트(매직 넘버)를 보면 종류를 알 수 있습니다. xlsx · docx · zip 은 모두 PK 로 시작하므로 zip 계열까지만 구분됩니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static String detectType(Path file) throws IOException {
+    byte[] head = new byte[512];
+    int size = 0;
+    try (InputStream in = Files.newInputStream(file)) {
+        int n;
+        while (size < head.length && (n = in.read(head, size, head.length - size)) > 0) {
+            size += n;
+        }
+    }
+    if (size == 0) {
+        return "빈 파일";
+    }
+    StringBuilder hex = new StringBuilder();
+    for (int i = 0; i < Math.min(size, 8); i++) {
+        hex.append(String.format("%02X", head[i] & 0xFF));
+    }
+    String magic = hex.toString();
+    if (magic.startsWith("504B0304")) {
+        return "zip 계열(xlsx · zip)";
+    }
+    if (magic.equals("D0CF11E0A1B11AE1")) {
+        return "옛 오피스(xls · doc)";
+    }
+    if (magic.startsWith("1F8B")) {
+        return "gzip";
+    }
+    if (magic.startsWith("25504446")) {
+        return "pdf";
+    }
+    if (magic.startsWith("4D5A")) {
+        return "윈도우 실행 파일";
+    }
+    for (int i = 0; i < size; i++) {
+        if (head[i] == 0) {
+            return "바이너리";
+        }
+    }
+    return "텍스트";
+}
+--- 사용
+String[] names = {"parts.csv", "stock.csv", "order.csv", "report.csv", "setup.csv", "empty.csv"};
+for (String name : names) {
+    String type = detectType(Paths.get("in", name));
+    System.out.println(name + " -> " + type + (type.equals("텍스트") ? "" : " : 처리하지 않음"));
+}
+--- 파일 in/parts.csv MS949
+부품번호,부품명
+BRK-1001,브레이크 패드
+--- 파일 in/empty.csv
+--- 준비
+Files.write(Paths.get("in/stock.csv"), new byte[]{0x50, 0x4B, 0x03, 0x04, 0x14, 0x00});
+Files.write(Paths.get("in/order.csv"), new byte[]{(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1});
+Files.write(Paths.get("in/report.csv"), "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII));
+Files.write(Paths.get("in/setup.csv"), new byte[]{0x4D, 0x5A, 0x00, 0x03});
+
+### 완료 표시 파일(.done)이 있는 것만 처리하기
+> 전송 중인 파일을 읽으면 앞부분만 저장됩니다. 상대가 데이터를 다 보낸 뒤 만드는 빈 파일(ORDER_001.csv.done)이 있을 때만 처리합니다. 데이터 없이 표시만 있으면 전송 실패이므로 따로 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static final String DONE = ".done";
+
+/** 완료 표시가 있는 데이터 파일을 이름 순으로 돌려준다. */
+static List<Path> readyFiles(Path dir) throws IOException {
+    List<Path> ready = new ArrayList<>();
+    try (DirectoryStream<Path> marks = Files.newDirectoryStream(dir, "*" + DONE)) {
+        for (Path mark : marks) {
+            String name = mark.getFileName().toString();
+            Path data = dir.resolve(name.substring(0, name.length() - DONE.length()));
+            if (Files.isRegularFile(data)) {
+                ready.add(data);
+            } else {
+                System.out.println("데이터 없이 완료 표시만 있음: " + name);
+            }
+        }
+    }
+    Collections.sort(ready);
+    return ready;
+}
+--- 사용
+for (Path file : readyFiles(Paths.get("in"))) {
+    System.out.println("처리 " + file.getFileName());
+}
+--- 파일 in/ORDER_002.csv
+A0000002,35
+--- 파일 in/ORDER_002.csv.done
+--- 파일 in/ORDER_001.csv
+A0000001,120
+--- 파일 in/ORDER_001.csv.done
+--- 파일 in/ORDER_003.csv
+A0000003,1
+--- 파일 in/ORDER_004.csv.done
+
+### 체크섬 파일(.sha256)과 대조하기
+> 받은 파일의 SHA-256 을 계산해 함께 온 .sha256 파일의 값과 비교합니다. 내용이 한 바이트만 달라도 값이 달라지므로 전송 중에 깨진 파일을 찾습니다. FTP 를 텍스트 모드로 받아 줄바꿈이 바뀐 경우도 여기서 걸립니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+
+static String sha256(Path file) throws IOException, NoSuchAlgorithmException {
+    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    byte[] buffer = new byte[8192];
+    try (InputStream in = Files.newInputStream(file)) {
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            digest.update(buffer, 0, n);
+        }
+    }
+    StringBuilder hex = new StringBuilder();
+    for (byte b : digest.digest()) {
+        hex.append(String.format("%02x", b));
+    }
+    return hex.toString();
+}
+
+/** 체크섬 파일은 「해시」 또는 「해시  파일이름」 한 줄. 대소문자는 가리지 않는다. */
+static String checkSha256(Path file) throws IOException, NoSuchAlgorithmException {
+    Path sum = file.resolveSibling(file.getFileName() + ".sha256");
+    if (!Files.exists(sum)) {
+        return "체크섬 파일 없음";
+    }
+    String expected = new String(Files.readAllBytes(sum), StandardCharsets.UTF_8).trim().split("\\s+")[0];
+    if (!expected.matches("[0-9a-fA-F]{64}")) {
+        return "체크섬 파일 내용이 틀림 [" + expected + "]";
+    }
+    return expected.equalsIgnoreCase(sha256(file)) ? "정상" : "내용이 다름(다시 받아야 함)";
+}
+--- 사용
+String[] names = {"ORDER_001.csv", "ORDER_002.csv", "ORDER_003.csv", "ORDER_004.csv"};
+for (String name : names) {
+    System.out.println(name + " -> " + checkSha256(Paths.get("in", name)));
+}
+--- 파일 in/ORDER_001.csv
+A0000001,120
+--- 파일 in/ORDER_001.csv.sha256
+0e5559e2ca87a72b948ba9969b06e7a39271f795b908ec78cc58bbe29872a86c  ORDER_001.csv
+--- 파일 in/ORDER_002.csv CRLF
+A0000002,35
+--- 파일 in/ORDER_002.csv.sha256
+90df1eb159bb755f681cbb84b753179fa361e776bb808ec05c7ed52e6ce67cdf  ORDER_002.csv
+--- 파일 in/ORDER_003.csv
+A0000003,1
+--- 파일 in/ORDER_004.csv
+A0000004,2
+--- 파일 in/ORDER_004.csv.sha256
+
+### 여러 파일의 md5 목록과 한꺼번에 대조하기
+> 리눅스 md5sum 이 만드는 목록 파일(해시와 파일 이름이 한 줄씩)로 폴더의 파일을 모두 확인합니다. 목록에 있는데 없는 파일과 목록에 없는 파일도 알립니다. MD5 는 깨진 파일을 찾는 데만 쓰고 위조를 막는 데는 쓰지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** 배치 파일은 작으므로 통째로 읽는다. 큰 파일은 나누어 update 한다. */
+static String md5(Path file) throws IOException, NoSuchAlgorithmException {
+    byte[] hash = MessageDigest.getInstance("MD5").digest(Files.readAllBytes(file));
+    return String.format("%032x", new BigInteger(1, hash));
+}
+
+/** 파일 이름 → 결과(이름 순). 이름 앞의 * 는 md5sum 의 바이너리 표시라 뗀다. */
+static Map<String, String> checkMd5List(Path list) throws IOException, NoSuchAlgorithmException {
+    Path dir = list.getParent();
+    Map<String, String> result = new TreeMap<>();
+    try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
+        for (Path file : files) {
+            if (!file.equals(list)) {
+                result.put(file.getFileName().toString(), "목록에 없음");
+            }
+        }
+    }
+    for (String line : Files.readAllLines(list, StandardCharsets.UTF_8)) {
+        String[] parts = line.trim().split("\\s+\\*?", 2);
+        if (parts.length != 2 || !parts[0].matches("[0-9a-fA-F]{32}")) {
+            throw new IOException("md5 목록이 아닙니다. [" + line + "]");
+        }
+        // 목록의 이름은 폴더 안 파일만 받는다(../ 로 다른 폴더를 읽지 않게)
+        if (!result.containsKey(parts[1])) {
+            result.put(parts[1], "파일 없음");
+        } else {
+            result.put(parts[1], parts[0].equalsIgnoreCase(md5(dir.resolve(parts[1]))) ? "정상" : "내용이 다름");
+        }
+    }
+    return result;
+}
+--- 사용
+for (Map.Entry<String, String> e : checkMd5List(Paths.get("in/MD5SUMS")).entrySet()) {
+    System.out.println(e.getKey() + " -> " + e.getValue());
+}
+--- 파일 in/MD5SUMS
+b3b9331f1d36bb40874653aad05a7fde  ORDER_001.csv
+48aae5e21a591246b66a729cc1ae2a4e *ORDER_002.csv
+da40df720c8447bc13dbe2182f10ca57  ORDER_003.csv
+--- 파일 in/ORDER_001.csv
+A0000001,120
+--- 파일 in/ORDER_002.csv
+A0000002,350
+--- 파일 in/ORDER_004.csv
+A0000004,2
+
+### 같은 파일을 두 번 받았는지 이력으로 확인하기
+> 처리한 파일의 이름과 SHA-256 을 이력 파일에 한 줄씩 남겨 두고 비교합니다. 이름과 내용이 같으면 재전송, 내용만 같으면 이름을 바꿔 다시 보낸 것, 이름만 같으면 고쳐서 다시 보낸 것입니다. 이력은 저장까지 끝난 뒤에 남겨야 실패한 파일을 다시 처리할 수 있습니다.
+--- 메서드
+import java.io.IOException;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+
+static String sha256(Path file) throws IOException, NoSuchAlgorithmException {
+    byte[] hash = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
+    return String.format("%064x", new BigInteger(1, hash));
+}
+
+/** 이력 한 줄: 해시|파일이름 */
+static String checkHistory(Path file, Path history) throws IOException, NoSuchAlgorithmException {
+    if (!Files.exists(history)) {
+        return "처음";
+    }
+    String hash = sha256(file);
+    String name = file.getFileName().toString();
+    String result = "처음";
+    for (String line : Files.readAllLines(history, StandardCharsets.UTF_8)) {
+        String[] parts = line.split("\\|", 2);
+        if (parts.length != 2) {
+            throw new IOException("이력 파일이 깨졌습니다. [" + line + "]");
+        }
+        if (parts[0].equals(hash)) {
+            return parts[1].equals(name) ? "이미 처리함" : "이름만 다른 같은 파일(" + parts[1] + ")";
+        }
+        if (parts[1].equals(name)) {
+            result = "이름은 같고 내용이 바뀜";
+        }
+    }
+    return result;
+}
+
+static void addHistory(Path file, Path history) throws IOException, NoSuchAlgorithmException {
+    Files.createDirectories(history.getParent());
+    Files.write(history, (sha256(file) + "|" + file.getFileName() + "\n").getBytes(StandardCharsets.UTF_8),
+            StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+}
+--- 사용
+Path history = Paths.get("done/history.txt");
+String[] files = {"day1/ORDER_001.csv", "day2/ORDER_001.csv", "day2/ORDER_002.csv", "day3/ORDER_001.csv", "day3/ORDER_003.csv"};
+for (String name : files) {
+    Path file = Paths.get("in", name);
+    String result = checkHistory(file, history);
+    System.out.println(name + " -> " + result);
+    if (result.equals("처음")) {
+        // 여기서 저장하고, 끝난 뒤에 이력을 남긴다
+        addHistory(file, history);
+    }
+}
+--- 파일 in/day1/ORDER_001.csv
+A0000001,120
+--- 파일 in/day2/ORDER_001.csv
+A0000001,120
+--- 파일 in/day2/ORDER_002.csv
+A0000001,120
+--- 파일 in/day3/ORDER_001.csv
+A0000001,130
+--- 파일 in/day3/ORDER_003.csv
+A0000003,1
+
+### 전날과 건수 차이가 크면 멈추기
+> 전체를 지우고 다시 넣는 마스터 파일은 절반만 와도 모양이 정상이라 데이터가 사라집니다. 지난번 건수와 비율로 비교해 한도를 넘으면 멈추고 사람이 확인합니다. 처음 도는 날처럼 지난 건수가 없으면 비교하지 않고 그 사실을 알립니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** 첫 줄은 헤더 */
+static int countRows(Path file) throws IOException {
+    return Math.max(0, Files.readAllLines(file, StandardCharsets.UTF_8).size() - 1);
+}
+
+/** previous 가 0 이면 비교할 수 없는 것으로 본다. limitPercent 는 늘거나 줄어도 되는 비율. */
+static String checkChange(int previous, int current, int limitPercent) {
+    if (previous == 0) {
+        return "지난 건수 없음: 비교하지 않음 (이번 " + current + "건)";
+    }
+    long change = Math.abs((long) current - previous) * 100;
+    String text = previous + "건 -> " + current + "건";
+    return change > (long) previous * limitPercent ? "멈춤: " + text + " (한도 " + limitPercent + "%)" : "정상: " + text;
+}
+--- 사용
+int yesterday = countRows(Paths.get("done/PART_20260301.csv"));
+System.out.println(checkChange(yesterday, countRows(Paths.get("in/PART_20260302.csv")), 20));
+System.out.println(checkChange(1000, 1200, 20));
+System.out.println(checkChange(1000, 1201, 20));
+System.out.println(checkChange(0, 5, 20));
+--- 파일 done/PART_20260301.csv
+부품번호,수량
+BRK-1001,120
+FLT-20,35
+BLT-300,7
+OIL-5,10
+--- 파일 in/PART_20260302.csv
+부품번호,수량
+BRK-1001,120
+FLT-20,35
+
+### 빠진 순번 찾기 (001 · 003 만 옴)
+> 하루에 여러 번 나누어 보내는 파일은 순번이 이어지는지 봅니다. 빠진 채로 다음 순번을 처리하면 취소가 주문보다 먼저 들어가는 일이 생깁니다. 마지막 순번이 빠진 것은 이름만으로 알 수 없으므로 약속한 개수를 파라미터로 받습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+static final Pattern FILE_NAME = Pattern.compile("ORDER_(\\d{8})_(\\d{3})\\.csv");
+
+/** 순번은 1부터 expected 까지. 하나도 빠지지 않았으면 빈 목록. */
+static List<Integer> missingNumbers(Path dir, String date, int expected) throws IOException {
+    TreeSet<Integer> numbers = new TreeSet<>();
+    try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
+        for (Path file : files) {
+            Matcher m = FILE_NAME.matcher(file.getFileName().toString());
+            if (m.matches() && m.group(1).equals(date)) {
+                numbers.add(Integer.parseInt(m.group(2)));
+            }
+        }
+    }
+    System.out.println(date + " 받은 순번 " + numbers);
+    List<Integer> missing = new ArrayList<>();
+    for (int i = 1; i <= expected; i++) {
+        if (!numbers.contains(i)) {
+            missing.add(i);
+        }
+    }
+    return missing;
+}
+--- 사용
+System.out.println("빠진 순번 " + missingNumbers(Paths.get("in"), "20260302", 4));
+System.out.println("빠진 순번 " + missingNumbers(Paths.get("in"), "20260301", 1));
+--- 파일 in/ORDER_20260301_001.csv
+A0000001,120
+--- 파일 in/ORDER_20260302_003.csv
+A0000004,1
+--- 파일 in/ORDER_20260302_001.csv
+A0000002,35
+--- 파일 in/ORDER_20260302_002.csv.tmp
+A0000003,7
+
+### 필수 파일이 다 왔는지 확인하기
+> 주문과 주문 상세처럼 함께 처리해야 하는 파일은 하나라도 없으면 시작하지 않습니다. 없는 파일을 한꺼번에 알려 상대에게 한 번만 요청하게 합니다. 0바이트 파일은 온 것으로 치지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/** %s 에 기준일(yyyyMMdd)이 들어간다. */
+static final List<String> REQUIRED = Arrays.asList("ORDER_%s.csv", "ORDER_ITEM_%s.csv", "VENDOR_%s.csv");
+
+static List<String> missingFiles(Path dir, LocalDate baseDate) throws IOException {
+    List<String> missing = new ArrayList<>();
+    for (String pattern : REQUIRED) {
+        String name = String.format(pattern, baseDate.format(DateTimeFormatter.BASIC_ISO_DATE));
+        Path file = dir.resolve(name);
+        if (!Files.isRegularFile(file)) {
+            missing.add(name + "(없음)");
+        } else if (Files.size(file) == 0) {
+            missing.add(name + "(0바이트)");
+        }
+    }
+    return missing;
+}
+--- 사용
+for (int day = 1; day <= 2; day++) {
+    LocalDate baseDate = LocalDate.of(2026, 3, day);
+    List<String> missing = missingFiles(Paths.get("in"), baseDate);
+    System.out.println(baseDate + " -> " + (missing.isEmpty() ? "모두 도착, 처리 시작" : "기다림 " + missing));
+}
+--- 파일 in/ORDER_20260301.csv
+A0000001
+--- 파일 in/ORDER_ITEM_20260301.csv
+A0000001,BRK-1001
+--- 파일 in/VENDOR_20260301.csv
+V00001
+--- 파일 in/ORDER_20260302.csv
+A0000002
+--- 파일 in/ORDER_ITEM_20260302.csv
+
+### 약속한 인코딩이 아닌 줄 찾기
+> UTF-8 로 받기로 했는데 MS949 로 온 줄이나 깨진 줄을 줄 번호로 알립니다. new String 으로 읽으면 예외 없이 깨진 글자로 저장되므로, 바이트로 나눈 뒤 예외를 내는 디코더로 확인합니다. MS949 로 받기로 한 파일은 파라미터만 바꿉니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+/** ISO_8859_1 로 읽으면 바이트가 그대로 문자가 되어 어떤 파일이든 줄로 나눌 수 있다. UTF-16 파일에는 쓰지 않는다. */
+static List<Integer> brokenLines(Path file, Charset charset) throws IOException {
+    List<Integer> broken = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.ISO_8859_1)) {
+        int lineNo = 0;
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            try {
+                charset.newDecoder().decode(ByteBuffer.wrap(line.getBytes(StandardCharsets.ISO_8859_1)));
+            } catch (CharacterCodingException e) {
+                broken.add(lineNo);
+            }
+        }
+    }
+    return broken;
+}
+--- 사용
+String[] names = {"ok.csv", "ms949.csv", "mixed.csv"};
+for (String name : names) {
+    List<Integer> broken = brokenLines(Paths.get("in", name), StandardCharsets.UTF_8);
+    System.out.println(name + " -> " + (broken.isEmpty() ? "정상" : "UTF-8 이 아닌 줄 " + broken));
+}
+--- 파일 in/ok.csv
+부품번호,부품명
+BRK-1001,브레이크 패드
+--- 파일 in/ms949.csv MS949
+부품번호,부품명
+BRK-1001,브레이크 패드
+FLT-20,FILTER
+--- 준비
+ByteArrayOutputStream out = new ByteArrayOutputStream();
+out.write("부품번호,부품명\nBRK-1001,브레이크 패드\n".getBytes(StandardCharsets.UTF_8));
+out.write("FLT-20,필터\n".getBytes(Charset.forName("MS949")));
+Files.write(Paths.get("in/mixed.csv"), out.toByteArray());
+
+### 마지막 줄이 줄바꿈으로 끝나는지 확인하기
+> 줄바꿈까지 보내기로 한 파일이 줄 가운데서 끝나면 전송이 끊긴 것입니다. 12000 이 120 에서 잘려도 숫자라 값 검사로는 찾지 못합니다. 마지막 1바이트만 읽으므로 큰 파일도 바로 확인됩니다.
+--- 메서드
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+static boolean endsWithNewLine(Path file) throws IOException {
+    try (RandomAccessFile in = new RandomAccessFile(file.toFile(), "r")) {
+        if (in.length() == 0) {
+            return false;
+        }
+        in.seek(in.length() - 1);
+        return in.read() == '\n';
+    }
+}
+--- 사용
+String[] names = {"ORDER_001.csv", "ORDER_002.csv", "ORDER_003.csv"};
+for (String name : names) {
+    System.out.println(name + " -> " + (endsWithNewLine(Paths.get("in", name)) ? "정상" : "줄이 끊겼거나 빈 파일"));
+}
+--- 파일 in/ORDER_001.csv CRLF
+A0000001,12000
+A0000002,35000
+--- 파일 in/ORDER_003.csv
+--- 준비
+Files.write(Paths.get("in/ORDER_002.csv"), "A0000001,12000\r\nA0000002,350".getBytes(StandardCharsets.UTF_8));
+
+### 제어 문자 · 보이지 않는 문자 찾기
+> 화면에는 안 보이는 널 문자 · 폭 없는 공백 · 줄바꿈 없는 공백이 섞이면 같은 부품번호인데 조회가 안 됩니다. 줄 · 자리와 유니코드 번호를 함께 알려 상대가 찾을 수 있게 합니다. 탭은 구분자로 쓰는 파일이 있어 뺍니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 제어 문자, 서식 문자(폭 없는 공백 · 파일 가운데의 BOM), 줄바꿈 없는 공백, 깨진 글자 */
+static boolean isHidden(char c) {
+    return (Character.isISOControl(c) && c != '\t') || Character.getType(c) == Character.FORMAT || c == '\u00A0' || c == '\uFFFD';
+}
+
+static List<String> findHidden(Path file) throws IOException {
+    List<String> found = new ArrayList<>();
+    int lineNo = 0;
+    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        lineNo++;
+        for (int i = 0; i < line.length(); i++) {
+            if (isHidden(line.charAt(i))) {
+                found.add(String.format("%d줄 %d번째 U+%04X", lineNo, i + 1, (int) line.charAt(i)));
+            }
+        }
+    }
+    return found;
+}
+--- 사용
+for (String error : findHidden(Paths.get("in/parts.csv"))) {
+    System.out.println(error);
+}
+--- 준비
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/parts.csv"), ("BRK-1001,브레이크 패드\n" + "FLT-20\u200B,필터\n" + "BLT-300,벨트\u00A0대형\n" + "OIL-5\u0000,오일\n").getBytes(StandardCharsets.UTF_8));
+
+### 필드마다 허용한 문자만 있는지 확인하기
+> 부품번호에 한글 · 소문자 · 전각 숫자가 섞이면 다른 부품으로 등록됩니다. 막을 문자를 늘어놓지 않고 되는 문자만 정규식으로 적습니다. 틀린 값은 어떤 글자 때문인지 함께 보입니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 부품번호: 영문 대문자 · 숫자 · 하이픈 */
+static final String PART_NO_ALLOWED = "A-Z0-9-";
+
+static List<String> checkPartNo(Path file) throws IOException {
+    List<String> errors = new ArrayList<>();
+    List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    for (int i = 1; i < lines.size(); i++) {
+        String partNo = lines.get(i).split(",", -1)[0];
+        String bad = partNo.replaceAll("[" + PART_NO_ALLOWED + "]", "");
+        if (partNo.isEmpty()) {
+            errors.add((i + 1) + "줄: 부품번호 없음");
+        } else if (!bad.isEmpty()) {
+            errors.add((i + 1) + "줄: [" + partNo + "] 허용 안 된 문자 [" + bad + "]");
+        }
+    }
+    return errors;
+}
+--- 사용
+for (String error : checkPartNo(Paths.get("in/parts.csv"))) {
+    System.out.println(error);
+}
+--- 파일 in/parts.csv
+부품번호,수량
+BRK-1001,120
+flt-20,35
+BLT-３００,7
+,10
+OIL 5/A,10
+
+### 마스터에 없는 코드 찾기
+> 거래처 · 부품처럼 이미 등록된 코드만 와야 하는 필드를 확인합니다. 파일의 코드를 마스터 목록과 비교해 없는 코드마다 처음 나온 줄과 건수를 알립니다. 마스터를 DB 에서 한 번만 읽어 Set 에 담으면 줄마다 조회하지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 없는 거래처코드 → {처음 나온 줄, 건수}. 거래처코드는 둘째 칼럼. */
+static Map<String, int[]> unknownVendors(Path file, Set<String> vendorCds) throws IOException {
+    Map<String, int[]> unknown = new LinkedHashMap<>();
+    List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    for (int i = 1; i < lines.size(); i++) {
+        String[] columns = lines.get(i).split(",", -1);
+        String vendorCd = columns.length < 2 ? "" : columns[1].trim();
+        if (!vendorCds.contains(vendorCd)) {
+            unknown.putIfAbsent(vendorCd, new int[]{i + 1, 0});
+            unknown.get(vendorCd)[1]++;
+        }
+    }
+    return unknown;
+}
+--- 사용
+// 실제로는 vendorMapper.selectVendorCdList() 결과를 담는다
+Set<String> vendorCds = new HashSet<>(Files.readAllLines(Paths.get("conf/vendors.txt"), StandardCharsets.UTF_8));
+for (Map.Entry<String, int[]> e : unknownVendors(Paths.get("in/orders.csv"), vendorCds).entrySet()) {
+    System.out.println("없는 거래처 [" + e.getKey() + "] " + e.getValue()[0] + "줄부터 " + e.getValue()[1] + "건");
+}
+--- 파일 conf/vendors.txt
+V00001
+V00002
+--- 파일 in/orders.csv
+주문번호,거래처코드
+A0000001,V00001
+A0000002,V00009
+A0000003,V00002
+A0000004,V00009
+A0000005,
+
+### 여러 검사를 한꺼번에 돌려 결과를 목록으로 모으기
+> 첫 에러에서 멈추면 상대가 하나 고칠 때마다 다시 받아야 합니다. 서로 상관없는 검사는 모두 돌려 목록으로 모으고, 내용을 읽을 수 없는 에러(빈 파일 · 인코딩)만 거기서 끝냅니다. 목록이 비어 있으면 처리해도 되는 파일입니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+static List<String> verify(Path file) throws IOException {
+    List<String> errors = new ArrayList<>();
+    if (!file.getFileName().toString().matches("PART_\\d{8}\\.csv")) {
+        errors.add("파일 이름 규칙과 다름");
+    }
+    if (Files.size(file) == 0) {
+        errors.add("0바이트");
+        return errors;
+    }
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        errors.add("UTF-8 파일이 아님");
+        return errors;
+    }
+    if (!lines.get(0).equals("부품번호,수량")) {
+        errors.add("헤더 다름 [" + lines.get(0) + "]");
+    }
+    Set<String> partNos = new HashSet<>();
+    for (int i = 1; i < lines.size(); i++) {
+        String[] columns = lines.get(i).split(",", -1);
+        if (columns.length != 2) {
+            errors.add((i + 1) + "줄 칼럼 " + columns.length + "개");
+            continue;
+        }
+        if (!partNos.add(columns[0])) {
+            errors.add((i + 1) + "줄 부품번호 중복 [" + columns[0] + "]");
+        }
+        if (!columns[1].matches("\\d{1,9}")) {
+            errors.add((i + 1) + "줄 수량 [" + columns[1] + "]");
+        }
+    }
+    return errors;
+}
+--- 사용
+String[] names = {"PART_20260302.csv", "PART_0302.csv", "PART_20260303.csv", "PART_20260304.csv"};
+for (String name : names) {
+    List<String> errors = verify(Paths.get("in", name));
+    System.out.println(name + " -> " + (errors.isEmpty() ? "정상" : "에러 " + errors.size() + "건 " + errors));
+}
+--- 파일 in/PART_20260302.csv
+부품번호,수량
+BRK-1001,120
+FLT-20,35
+--- 파일 in/PART_0302.csv
+부품번호,재고
+BRK-1001,120
+BRK-1001,3A
+FLT-20
+--- 파일 in/PART_20260303.csv MS949
+부품번호,수량
+BRK-1001,120
+--- 파일 in/PART_20260304.csv
+
+### 검사 결과에 따라 done · error 폴더로 보내기
+> 틀린 파일을 in 폴더에 두면 다음 차례에 또 걸리므로 error 폴더로 옮기고, 사유를 같은 이름의 .err 파일로 남깁니다. 정상 파일은 처리까지 끝난 뒤에 done 으로 옮깁니다. 같은 이름이 이미 있으면 덮지 않고 예외를 냅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** 칼럼: 부품번호 · 수량. 맞으면 빈 목록. */
+static List<String> verify(Path file) throws IOException {
+    List<String> errors = new ArrayList<>();
+    List<String> lines;
+    try {
+        lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    } catch (CharacterCodingException e) {
+        errors.add("UTF-8 파일이 아님");
+        return errors;
+    }
+    if (lines.size() < 2) {
+        errors.add("데이터 없음");
+    }
+    for (int i = 1; i < lines.size(); i++) {
+        if (!lines.get(i).matches("[^,]+,\\d{1,9}")) {
+            errors.add((i + 1) + "줄 [" + lines.get(i) + "]");
+        }
+    }
+    return errors;
+}
+
+/** Files.move 는 대상이 있으면 FileAlreadyExistsException 을 낸다. */
+static void moveTo(Path file, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    Files.move(file, dir.resolve(file.getFileName()));
+}
+--- 사용
+List<Path> files = new ArrayList<>();
+try (DirectoryStream<Path> found = Files.newDirectoryStream(Paths.get("in"), "*.csv")) {
+    for (Path file : found) {
+        files.add(file);
+    }
+}
+Collections.sort(files);
+for (Path file : files) {
+    List<String> errors = verify(file);
+    if (errors.isEmpty()) {
+        // 여기서 저장하고, 끝난 뒤에 옮긴다
+        moveTo(file, Paths.get("done"));
+        System.out.println(file.getFileName() + " -> done");
+    } else {
+        moveTo(file, Paths.get("error"));
+        Files.write(Paths.get("error", file.getFileName() + ".err"), (String.join("\n", errors) + "\n").getBytes(StandardCharsets.UTF_8));
+        System.out.println(file.getFileName() + " -> error (" + errors.size() + "건)");
+    }
+}
+--- 파일 in/PART_001.csv
+부품번호,수량
+BRK-1001,120
+--- 파일 in/PART_002.csv
+부품번호,수량
+BRK-1001,3A
+FLT-20,35
+,7
+--- 파일 in/PART_003.csv
+부품번호,수량
+--- 파일 in/PART_004.csv MS949
+부품번호,수량
+BRK-1001,120

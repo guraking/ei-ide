@@ -1,0 +1,3921 @@
+## 날짜 · 시간 범위로 뽑기
+--- 파일 app.log
+2026-12-16 10:00:00 INFO  주문 수신 7건
+2026-12-19 10:15:00 INFO  주말 재고 실사 시작
+2026-12-21 09:00:12 INFO  주문 수신 12건
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+2026-12-23 17:30:00 INFO  출하 마감
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+2026-12-24 12:20:00 INFO  주문 수신 3건
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 오늘 로그만 뽑기 (startsWith)
+> 줄이 오늘 날짜로 시작하면 가져옵니다. LocalDate 의 toString 이 yyyy-MM-dd 라 로그 날짜와 바로 비교됩니다. 날짜가 없는 스택트레이스 줄은 빠집니다.
+--- 코드
+/** 이 날짜로 시작하는 줄. */
+static List<String> readDay(Path path, LocalDate day) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(day.toString())) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+for (String line : readDay(Paths.get("app.log"), today)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+2026-12-24 12:20:00 INFO  주문 수신 3건
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 오늘 로그를 스택트레이스까지 뽑기
+> 날짜로 시작하는 줄에서만 오늘인지 다시 판단하고, 날짜가 없는 줄은 바로 위 로그의 판단을 따라갑니다. 예외 내용까지 같이 봐야 할 때 씁니다.
+--- 코드
+/** yyyy-MM-dd 모양으로 시작하는 줄인지. */
+static boolean startsWithDate(String line) {
+    return line.length() >= 10 && Character.isDigit(line.charAt(0)) && line.charAt(4) == '-' && line.charAt(7) == '-';
+}
+
+/** 이 날짜의 로그와 그 아래 딸린 줄. */
+static List<String> readDay(Path path, LocalDate day) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (startsWithDate(line)) {
+                inRange = line.startsWith(day.toString());
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+for (String line : readDay(Paths.get("app.log"), today)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+2026-12-24 12:20:00 INFO  주문 수신 3건
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 어제 로그만 뽑기 (minusDays)
+> 매일 아침 전날 로그를 확인할 때 씁니다. minusDays 를 쓰면 1일이나 1월 1일에도 전날이 맞게 나옵니다. 로그가 없는 날이면 없다고 알려 줍니다.
+--- 코드
+/** 이 날짜로 시작하는 줄. */
+static List<String> readDay(Path path, LocalDate day) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(day.toString())) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+LocalDate yesterday = today.minusDays(1);
+List<String> lines = readDay(Paths.get("app.log"), yesterday);
+if (lines.isEmpty()) {
+    System.out.println(yesterday + " 로그가 없습니다.");
+}
+for (String line : lines) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-23 17:30:00 INFO  출하 마감
+### 특정 날짜 하루만 뽑아 다른 파일로 저장
+> 로그 파일이 커서 하루 분량만 잘라 전달할 때 씁니다. 결과를 메모리에 모으지 않고 읽으면서 바로 쓰고, 옮긴 줄 수를 리턴합니다. 날짜 없는 줄도 윗줄을 따라갑니다.
+--- 코드
+/** 이 날짜의 로그를 target 에 쓰고 줄 수를 돌려준다. */
+static int copyDay(Path source, Path target, LocalDate day) throws IOException {
+    int count = 0;
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8);
+         BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= 10 && line.charAt(4) == '-' && line.charAt(7) == '-';
+            if (dated) {
+                inRange = line.startsWith(day.toString());
+            }
+            if (inRange) {
+                writer.write(line);
+                writer.newLine();
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+LocalDate day = LocalDate.of(2026, 12, 22);
+int count = copyDay(Paths.get("app.log"), Paths.get("app-" + day + ".txt"), day);
+System.out.println(day + " " + count + "줄 저장");
+--- 결과
+2026-12-22 4줄 저장
+── 만든 파일: app-2026-12-22.txt
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+### 며칠부터 며칠까지 문자열로만 비교하기 (compareTo)
+> yyyy-MM-dd 는 글자 순서와 날짜 순서가 같아 날짜로 바꾸지 않고 compareTo 로 비교할 수 있습니다. 변환이 없어 큰 파일에서 빠릅니다. 26-1-5 처럼 자릿수가 들쭉날쭉한 날짜에는 쓰지 않습니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+
+/** from 날짜부터 to 날짜까지(둘 다 포함) 로그. 날짜 없는 줄은 빠진다. */
+static List<String> readDays(Path path, String from, String to) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < DATE_LENGTH || !Character.isDigit(line.charAt(0))) {
+                continue;
+            }
+            String date = line.substring(0, DATE_LENGTH);
+            if (date.compareTo(from) >= 0 && date.compareTo(to) <= 0) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readDays(Paths.get("app.log"), "2026-12-21", "2026-12-23")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-21 09:00:12 INFO  주문 수신 12건
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+2026-12-23 17:30:00 INFO  출하 마감
+### 끝 날짜까지 포함해서 뽑기 (plusDays(1))
+> 화면에서 받은 끝 날짜를 그대로 비교하면 그날 00시 뒤의 로그가 모두 빠집니다. 끝 날짜의 다음 날 00시 전까지로 바꾸면 마지막 날 전체가 들어옵니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** startDate 0시부터 endDate 하루 전체까지의 줄. */
+static List<String> readDays(Path path, LocalDate startDate, LocalDate endDate) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(startDate.atStartOfDay()) && time.isBefore(endDate.plusDays(1).atStartOfDay());
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate startDate = LocalDate.of(2026, 12, 22);
+LocalDate endDate = LocalDate.of(2026, 12, 23);
+for (String line : readDays(Paths.get("app.log"), startDate, endDate)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+2026-12-23 17:30:00 INFO  출하 마감
+### 시작 시각부터 끝 시각 전까지 (자정을 넘는 구간)
+> 줄 맨 앞의 날짜 · 시각을 LocalDateTime 으로 바꿔 비교합니다. 날짜가 없는 스택트레이스 줄은 바로 위 로그를 따라갑니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 부터 to 전까지의 줄. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from) && time.isBefore(to);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime from = LocalDateTime.of(2026, 12, 24, 23, 50);
+LocalDateTime to = LocalDateTime.of(2026, 12, 25, 0, 10);
+for (String line : readBetween(Paths.get("app.log"), from, to)) {
+    System.out.println(line);
+}
+--- 파일 app.log
+2026-12-24 23:49:58 INFO  배치 시작
+2026-12-24 23:50:00 INFO  수신 120건
+2026-12-24 23:58:12 ERROR 저장 실패 partNo=FLT-20
+java.sql.SQLException: ORA-00001
+    at com.example.PartDao.insert(PartDao.java:42)
+2026-12-25 00:03:07 INFO  재시도 성공
+2026-12-25 00:10:00 INFO  배치 종료
+--- 결과
+2026-12-24 23:50:00 INFO  수신 120건
+2026-12-24 23:58:12 ERROR 저장 실패 partNo=FLT-20
+java.sql.SQLException: ORA-00001
+    at com.example.PartDao.insert(PartDao.java:42)
+2026-12-25 00:03:07 INFO  재시도 성공
+### 떨어져 있는 날짜 여러 개만 뽑기 (Set.contains)
+> 월 마감일 · 이관일처럼 이어지지 않는 날짜 목록이 있을 때 씁니다. 로그 앞 10글자가 목록에 있는지만 봅니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+
+/** 목록에 있는 날짜의 로그. */
+static List<String> readDates(Path path, Set<String> dates) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() >= DATE_LENGTH && dates.contains(line.substring(0, DATE_LENGTH))) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<String> closingDates = new HashSet<>(Arrays.asList("2026-12-16", "2026-12-23"));
+for (String line : readDates(Paths.get("app.log"), closingDates)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-16 10:00:00 INFO  주문 수신 7건
+2026-12-23 17:30:00 INFO  출하 마감
+### 특정 날짜만 빼고 뽑기
+> 작업으로 로그가 어지러운 날이나 이미 확인한 날을 뺄 때 씁니다. 그날의 스택트레이스도 함께 빠집니다.
+--- 코드
+/** 이 날짜의 로그와 딸린 줄을 뺀 나머지. */
+static List<String> readExceptDay(Path path, LocalDate excluded) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean skipping = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= 10 && line.charAt(4) == '-' && line.charAt(7) == '-';
+            if (dated) {
+                skipping = line.startsWith(excluded.toString());
+            }
+            if (!skipping) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readExceptDay(Paths.get("app.log"), LocalDate.of(2026, 12, 24))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-16 10:00:00 INFO  주문 수신 7건
+2026-12-19 10:15:00 INFO  주말 재고 실사 시작
+2026-12-21 09:00:12 INFO  주문 수신 12건
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+2026-12-23 17:30:00 INFO  출하 마감
+### 몇 시 몇 분대 로그만 바로 뽑기 (startsWith)
+> 「24일 2시대에 무슨 일이 있었지?」를 가장 짧게 확인합니다. 앞부분을 「2026-12-24 02」로 주면 한 시간, 「2026-12-24 02:3」이면 10분, 「2026-12-24 02:31」이면 1분 분량입니다.
+--- 코드
+/** 이 글자로 시작하는 줄. */
+static List<String> readPrefix(Path path, String prefix) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(prefix)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+System.out.println("2시대: " + readPrefix(path, "2026-12-24 02"));
+System.out.println("2시 30분대: " + readPrefix(path, "2026-12-24 02:3"));
+--- 결과
+2시대: [2026-12-24 02:05:00 INFO  야간 배치 시작, 2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건]
+2시 30분대: [2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건]
+### 이 시각 이후 전부 뽑기
+> 배포한 시각이나 장애 신고 시각부터 파일 끝까지 읽습니다. 시작 지점을 찾은 뒤에는 날짜를 다시 해석하지 않아 스택트레이스도 그대로 따라오고 빠릅니다. 로그가 시각순으로 쌓인 파일이어야 합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 이후 첫 로그부터 파일 끝까지. */
+static List<String> readFrom(Path path, LocalDateTime from) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean found = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!found) {
+                LocalDateTime time = timeOf(line);
+                found = time != null && !time.isBefore(from);
+            }
+            if (found) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime deployed = LocalDateTime.of(2026, 12, 24, 13, 0);
+for (String line : readFrom(Paths.get("app.log"), deployed)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 이 시각 전까지만 뽑기
+> 장애가 나기 전 상태를 볼 때 씁니다. 처음으로 to 이후 로그가 나오면 거기서 읽기를 멈춥니다. 로그가 시각순으로 쌓인 파일이어야 합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 파일 처음부터 to 전까지. */
+static List<String> readUntil(Path path, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && !time.isBefore(to)) {
+                break;
+            }
+            result.add(line);
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime failed = LocalDateTime.of(2026, 12, 23, 0, 0);
+for (String line : readUntil(Paths.get("app.log"), failed)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-16 10:00:00 INFO  주문 수신 7건
+2026-12-19 10:15:00 INFO  주말 재고 실사 시작
+2026-12-21 09:00:12 INFO  주문 수신 12건
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+### 시작이나 끝이 없어도 되는 범위 (null 이면 제한 없음)
+> 조회 화면에서 시작 · 끝 중 하나만 넣거나 둘 다 비울 수 있을 때 씁니다. null 인 쪽은 조건을 걸지 않습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 부터 to 전까지의 줄. 어느 쪽이든 null 이면 그쪽은 제한하지 않는다. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = (from == null || !time.isBefore(from)) && (to == null || time.isBefore(to));
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+LocalDateTime noon = LocalDateTime.of(2026, 12, 24, 12, 0);
+System.out.println("시작만: " + readBetween(path, noon, null).size() + "줄");
+System.out.println("끝만: " + readBetween(path, null, noon).size() + "줄");
+System.out.println("둘 다 없음: " + readBetween(path, null, null).size() + "줄");
+--- 결과
+시작만: 6줄
+끝만: 11줄
+둘 다 없음: 17줄
+### 범위를 지나면 그만 읽기 (break)
+> 몇 GB 로그에서 앞쪽 구간만 필요할 때 끝까지 읽지 않습니다. 시각순으로 쌓인 파일에서만 씁니다. 순서가 섞인 로그는 뒤쪽에 있는 범위 안 로그를 놓칩니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 부터 to 전까지의 줄. to 이후 로그가 나오면 읽기를 멈춘다. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    int readCount = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            readCount++;
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                if (!time.isBefore(to)) {
+                    break;
+                }
+                inRange = !time.isBefore(from);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    System.out.println("읽은 줄 " + readCount);
+    return result;
+}
+
+// 사용
+LocalDateTime from = LocalDateTime.of(2026, 12, 21, 0, 0);
+LocalDateTime to = LocalDateTime.of(2026, 12, 22, 3, 0);
+for (String line : readBetween(Paths.get("app.log"), from, to)) {
+    System.out.println(line);
+}
+--- 결과
+읽은 줄 5
+2026-12-21 09:00:12 INFO  주문 수신 12건
+2026-12-22 02:10:00 INFO  야간 배치 시작
+### 시각까지 문자열로 빠르게 비교하기
+> 「yyyy-MM-dd HH:mm:ss」는 문자열 비교만으로 앞뒤가 정해집니다. 날짜로 바꾸지 않아 큰 파일에서 유리합니다. 끝을 「2026-12-24 03」처럼 짧게 줘도 03시 전까지로 맞게 동작합니다.
+--- 코드
+/** from 부터 to 전까지의 줄. from · to 는 yyyy-MM-dd HH:mm:ss 를 앞에서부터 원하는 만큼 쓴다. */
+static List<String> readBetween(Path path, String from, String to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= 19 && line.charAt(4) == '-' && line.charAt(13) == ':';
+            if (dated) {
+                inRange = line.compareTo(from) >= 0 && line.compareTo(to) < 0;
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readBetween(Paths.get("app.log"), "2026-12-22 03:30", "2026-12-24 03")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+2026-12-23 17:30:00 INFO  출하 마감
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+### 밀리초까지 비교해서 뽑기
+> 1초 안에 여러 로그가 몰린 구간을 자를 때 씁니다. LocalDateTime.of 의 마지막 값은 나노초라 밀리초에 1,000,000 을 곱합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+static final int NANOS_PER_MILLI = 1_000_000;
+
+/** 줄 맨 앞의 밀리초까지의 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** from 부터 to 까지(to 포함)의 줄. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from) && !time.isAfter(to);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime from = LocalDateTime.of(2026, 12, 24, 14, 0, 1, 250 * NANOS_PER_MILLI);
+LocalDateTime to = LocalDateTime.of(2026, 12, 24, 14, 0, 1, 480 * NANOS_PER_MILLI);
+for (String line : readBetween(Paths.get("api.log"), from, to)) {
+    System.out.println(line);
+}
+--- 파일 api.log
+2026-12-24 14:00:01.120 DEBUG 요청 POST /orders
+2026-12-24 14:00:01.250 DEBUG 단가 조회 시작
+2026-12-24 14:00:01.478 ERROR 단가 조회 실패 partNo=FLT-20
+java.net.SocketTimeoutException: Read timed out
+2026-12-24 14:00:01.481 DEBUG 응답 500
+--- 결과
+2026-12-24 14:00:01.250 DEBUG 단가 조회 시작
+2026-12-24 14:00:01.478 ERROR 단가 조회 실패 partNo=FLT-20
+java.net.SocketTimeoutException: Read timed out
+### 하루 끝을 23:59:59 로 주면 빠지는 로그
+> 끝을 23:59:59 까지로 비교하면 23:59:59.500 같은 마지막 1초의 로그가 빠집니다. 끝은 항상 「다음 날 0시 전까지」로 비교합니다. 두 방법의 결과 차이를 보여 줍니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** limit 전 로그 수. includeLimit 이면 limit 과 같은 시각도 센다. */
+static int countUntil(Path path, LocalDateTime limit, boolean includeLimit) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < TIME_LENGTH) {
+                continue;
+            }
+            LocalDateTime time = LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+            if (time.isBefore(limit) || includeLimit && time.equals(limit)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+Path path = Paths.get("close.log");
+LocalDate day = LocalDate.of(2026, 12, 24);
+System.out.println("23:59:59 까지: " + countUntil(path, day.atTime(23, 59, 59), true) + "건");
+System.out.println("다음 날 0시 전까지: " + countUntil(path, day.plusDays(1).atStartOfDay(), false) + "건");
+--- 파일 close.log
+2026-12-24 23:59:58.010 INFO  마감 대상 집계
+2026-12-24 23:59:59.000 INFO  마감 처리
+2026-12-24 23:59:59.732 INFO  마감 완료 12건
+2026-12-25 00:00:00.004 INFO  다음 영업일 시작
+--- 결과
+23:59:59 까지: 2건
+다음 날 0시 전까지: 3건
+### 최근 10분 로그만 뽑기 (minusMinutes)
+> 지금 시각에서 10분을 뺀 시각부터 읽습니다. 방금 난 문제를 확인할 때 씁니다. 결과가 비면 최근에 찍힌 로그가 없다는 뜻입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 이후의 줄. */
+static List<String> readSince(Path path, LocalDateTime from) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int minutes = 10;
+LocalDateTime now = LocalDateTime.of(2026, 12, 24, 14, 30); // 실제로는 LocalDateTime.now()
+for (String line : readSince(Paths.get("app.log"), now.minusMinutes(minutes))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 최근 1시간 안의 ERROR 만 뽑기 (minusHours)
+> 시각과 레벨을 함께 봅니다. ERROR 로그에 딸린 스택트레이스도 같이 가져옵니다. 최근 1시간에 에러가 없으면 결과가 빕니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 이후이면서 level 이 든 로그와 딸린 줄. */
+static List<String> readSince(Path path, LocalDateTime from, String level) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from) && line.contains(" " + level + " ");
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime now = LocalDateTime.of(2026, 12, 24, 14, 30); // 실제로는 LocalDateTime.now()
+for (String line : readSince(Paths.get("app.log"), now.minusHours(1), "ERROR")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+### 최근 24시간 로그를 어제 파일과 오늘 파일에서 이어 읽기
+> 날짜별로 파일이 나뉘면 최근 24시간은 파일 두 개에 걸칩니다. 어제 파일, 오늘 파일 순서로 읽고, 아직 없는 파일은 건너뜁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 이후의 줄을 result 에 이어 붙인다. 파일이 없으면 아무것도 하지 않는다. */
+static void addSince(Path path, LocalDateTime from, List<String> result) throws IOException {
+    if (!Files.exists(path)) {
+        return;
+    }
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+}
+
+// 사용
+LocalDateTime now = LocalDateTime.of(2026, 12, 24, 14, 30); // 실제로는 LocalDateTime.now()
+LocalDateTime from = now.minusHours(24);
+List<String> result = new ArrayList<>();
+addSince(Paths.get("logs/app.log." + from.toLocalDate()), from, result);
+addSince(Paths.get("logs/app.log"), from, result);
+for (String line : result) {
+    System.out.println(line);
+}
+--- 파일 logs/app.log.2026-12-23
+2026-12-23 14:29:59 INFO  입고 확정 GR-0101
+2026-12-23 14:30:00 INFO  입고 확정 GR-0102
+2026-12-23 23:59:40 WARN  재고 동기화 지연 32초
+--- 파일 logs/app.log
+2026-12-24 00:00:12 INFO  재고 동기화 완료
+2026-12-24 14:21:05 INFO  입고 확정 GR-0103
+--- 결과
+2026-12-23 14:30:00 INFO  입고 확정 GR-0102
+2026-12-23 23:59:40 WARN  재고 동기화 지연 32초
+2026-12-24 00:00:12 INFO  재고 동기화 완료
+2026-12-24 14:21:05 INFO  입고 확정 GR-0103
+### 오늘까지 최근 7일 뽑기 (minusDays)
+> 오늘을 넣어 7일이면 시작일은 6일 전입니다. 시각이 아니라 날짜로 자르므로 시작일의 0시 로그부터 모두 들어옵니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+
+/** firstDay 부터 lastDay 까지(둘 다 포함) 로그. 날짜 없는 줄은 빠진다. */
+static List<String> readDays(Path path, LocalDate firstDay, LocalDate lastDay) throws IOException {
+    String first = firstDay.toString();
+    String last = lastDay.toString();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < DATE_LENGTH || !Character.isDigit(line.charAt(0))) {
+                continue;
+            }
+            String date = line.substring(0, DATE_LENGTH);
+            if (date.compareTo(first) >= 0 && date.compareTo(last) <= 0) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int days = 7;
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+LocalDate firstDay = today.minusDays(days - 1);
+System.out.println(firstDay + " ~ " + today);
+for (String line : readDays(Paths.get("app.log"), firstDay, today)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-18 ~ 2026-12-24
+2026-12-19 10:15:00 INFO  주말 재고 실사 시작
+2026-12-21 09:00:12 INFO  주문 수신 12건
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+2026-12-23 17:30:00 INFO  출하 마감
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+2026-12-24 12:20:00 INFO  주문 수신 3건
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 최근 기간을 10m · 1h · 7d 로 받기 (Duration)
+> 배치 파라미터나 설정 값으로 기간을 바꿀 때 씁니다. 숫자 뒤 글자가 m 은 분, h 는 시간, d 는 일입니다. 모르는 단위거나 숫자가 아니면 바로 예외로 알립니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 10m · 1h · 7d 를 Duration 으로 바꾼다. */
+static Duration periodOf(String text) {
+    if (text == null || text.length() < 2) {
+        throw new IllegalArgumentException("기간은 10m · 1h · 7d 처럼 씁니다: " + text);
+    }
+    int last = text.length() - 1;
+    long amount = Long.parseLong(text.substring(0, last));
+    switch (text.charAt(last)) {
+        case 'm':
+            return Duration.ofMinutes(amount);
+        case 'h':
+            return Duration.ofHours(amount);
+        case 'd':
+            return Duration.ofDays(amount);
+        default:
+            throw new IllegalArgumentException("기간 단위는 m · h · d 입니다: " + text);
+    }
+}
+
+/** from 이후의 줄. */
+static List<String> readSince(Path path, LocalDateTime from) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime now = LocalDateTime.of(2026, 12, 24, 14, 30); // 실제로는 LocalDateTime.now()
+for (String period : Arrays.asList("10m", "1h", "24h", "7d")) {
+    List<String> lines = readSince(Paths.get("app.log"), now.minus(periodOf(period)));
+    System.out.println(period + ": " + lines.size() + "줄, 첫 줄 " + (lines.isEmpty() ? "없음" : lines.get(0)));
+}
+--- 결과
+10m: 1줄, 첫 줄 2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+1h: 5줄, 첫 줄 2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+24h: 10줄, 첫 줄 2026-12-23 17:30:00 INFO  출하 마감
+7d: 16줄, 첫 줄 2026-12-19 10:15:00 INFO  주말 재고 실사 시작
+### 첫 로그부터 n분 동안만 뽑기 (plusMinutes)
+> 서버를 켠 직후 몇 분을 볼 때 씁니다. 지금 시각이 아니라 파일의 첫 로그 시각이 기준입니다. 범위를 지나면 바로 멈춥니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 첫 로그 시각부터 minutes 분 전까지의 줄. */
+static List<String> readFirstMinutes(Path path, int minutes) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime to = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                if (to == null) {
+                    to = time.plusMinutes(minutes);
+                }
+                if (!time.isBefore(to)) {
+                    break;
+                }
+            }
+            result.add(line);
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readFirstMinutes(Paths.get("boot.log"), 2)) {
+    System.out.println(line);
+}
+--- 파일 boot.log
+2026-12-24 08:00:03 INFO  Starting OrderApplication
+2026-12-24 08:00:41 WARN  spring.jpa.open-in-view is enabled
+2026-12-24 08:01:58 INFO  Started OrderApplication in 114.8 seconds
+2026-12-24 08:02:03 INFO  첫 요청 GET /orders
+2026-12-24 08:15:00 INFO  재고 동기화 시작
+--- 결과
+2026-12-24 08:00:03 INFO  Starting OrderApplication
+2026-12-24 08:00:41 WARN  spring.jpa.open-in-view is enabled
+2026-12-24 08:01:58 INFO  Started OrderApplication in 114.8 seconds
+### 마지막 로그부터 거꾸로 n분 뽑기 (ArrayDeque)
+> 이미 멈춘 서버의 로그는 지금 시각이 아니라 마지막 로그가 기준입니다. 읽으면서 n분보다 오래된 앞쪽을 버리므로 한 번만 읽고 메모리도 적게 씁니다. 스택트레이스는 윗줄의 시각을 따라갑니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 마지막 로그 시각에서 minutes 분 전부터 끝까지의 줄. */
+static List<String> readLastMinutes(Path path, int minutes) throws IOException {
+    Deque<String> lines = new ArrayDeque<>();
+    Deque<LocalDateTime> times = new ArrayDeque<>();
+    LocalDateTime last = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                last = time;
+            }
+            if (last == null) {
+                continue;
+            }
+            lines.addLast(line);
+            times.addLast(last);
+            while (times.peekFirst().isBefore(last.minusMinutes(minutes))) {
+                times.removeFirst();
+                lines.removeFirst();
+            }
+        }
+    }
+    return new ArrayList<>(lines);
+}
+
+// 사용
+for (String line : readLastMinutes(Paths.get("app.log"), 45)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 매일 02시~04시만 뽑기 (LocalTime)
+> 여러 날이 든 파일에서 야간 배치 시간대만 모아 봅니다. 날짜는 보지 않고 시각만 비교합니다. 04:00:00 은 들어가지 않습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 날짜와 상관없이 start 부터 end 전까지 찍힌 로그와 딸린 줄. */
+static List<String> readDaily(Path path, LocalTime start, LocalTime end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime dateTime = timeOf(line);
+            if (dateTime != null) {
+                LocalTime time = dateTime.toLocalTime();
+                inRange = !time.isBefore(start) && time.isBefore(end);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readDaily(Paths.get("app.log"), LocalTime.of(2, 0), LocalTime.of(4, 0))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+### 자정을 넘는 매일 구간 뽑기 (22시~02시)
+> 시작 시각이 끝 시각보다 늦으면 자정을 넘는 구간입니다. 이때는 「시작 이후 이거나 끝 전」으로 비교합니다. 09시~18시처럼 넘지 않는 구간도 같은 메서드로 됩니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** start 부터 end 전까지인지. start 가 end 보다 늦으면 자정을 넘는 구간으로 본다. */
+static boolean isBetween(LocalTime time, LocalTime start, LocalTime end) {
+    if (start.isBefore(end)) {
+        return !time.isBefore(start) && time.isBefore(end);
+    }
+    return !time.isBefore(start) || time.isBefore(end);
+}
+
+/** 매일 start 부터 end 전까지의 줄. */
+static List<String> readDaily(Path path, LocalTime start, LocalTime end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = isBetween(time.toLocalTime(), start, end);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readDaily(Paths.get("night.log"), LocalTime.of(22, 0), LocalTime.of(2, 0))) {
+    System.out.println(line);
+}
+--- 파일 night.log
+2026-12-22 21:59:59 INFO  주간 마감
+2026-12-22 22:00:00 INFO  야간 이관 시작
+2026-12-23 01:59:30 ERROR 이관 실패 table=TB_ORDER
+java.sql.SQLTimeoutException: 60초 초과
+2026-12-23 02:00:00 INFO  야간 이관 종료
+2026-12-23 14:10:00 INFO  수동 재처리
+2026-12-23 23:20:00 INFO  야간 이관 시작
+2026-12-24 00:40:00 INFO  야간 이관 종료
+--- 결과
+2026-12-22 22:00:00 INFO  야간 이관 시작
+2026-12-23 01:59:30 ERROR 이관 실패 table=TB_ORDER
+java.sql.SQLTimeoutException: 60초 초과
+2026-12-23 23:20:00 INFO  야간 이관 시작
+2026-12-24 00:40:00 INFO  야간 이관 종료
+### 새벽 로그를 전날 야간작업으로 묶기 (minusHours)
+> 22시에 시작해 새벽에 끝나는 작업은 달력 날짜로 나누면 둘로 갈라집니다. 하루가 바뀌는 기준을 06시로 잡고, 6시간을 뺀 날짜를 작업일로 씁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 작업일(하루가 dayStartHour 시에 시작)마다 로그를 모은다. */
+static Map<LocalDate, List<String>> groupByWorkDay(Path path, int dayStartHour) throws IOException {
+    Map<LocalDate, List<String>> result = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                LocalDate workDay = time.minusHours(dayStartHour).toLocalDate();
+                result.computeIfAbsent(workDay, key -> new ArrayList<>()).add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<LocalDate, List<String>> entry : groupByWorkDay(Paths.get("night.log"), 6).entrySet()) {
+    System.out.println("[" + entry.getKey() + " 작업]");
+    for (String line : entry.getValue()) {
+        System.out.println(line);
+    }
+}
+--- 파일 night.log
+2026-12-22 22:00:00 INFO  야간 이관 시작
+2026-12-23 01:59:30 WARN  이관 지연 table=TB_ORDER
+2026-12-23 03:12:00 INFO  야간 이관 종료
+2026-12-23 22:00:00 INFO  야간 이관 시작
+2026-12-24 00:40:00 INFO  야간 이관 종료
+--- 결과
+[2026-12-22 작업]
+2026-12-22 22:00:00 INFO  야간 이관 시작
+2026-12-23 01:59:30 WARN  이관 지연 table=TB_ORDER
+2026-12-23 03:12:00 INFO  야간 이관 종료
+[2026-12-23 작업]
+2026-12-23 22:00:00 INFO  야간 이관 시작
+2026-12-24 00:40:00 INFO  야간 이관 종료
+### 점심시간(12시~13시)만 빼고 뽑기
+> 점심시간 트래픽이나 자리 비움 시간을 빼고 볼 때 씁니다. 조건을 뒤집은 것이라 「12시 전이거나 13시 이후」가 됩니다.
+--- 코드
+static final LocalTime LUNCH_START = LocalTime.of(12, 0);
+static final LocalTime LUNCH_END = LocalTime.of(13, 0);
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 점심시간에 찍힌 로그를 뺀 줄. */
+static List<String> readWithoutLunch(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = time.toLocalTime().isBefore(LUNCH_START) || !time.toLocalTime().isBefore(LUNCH_END);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readWithoutLunch(Paths.get("login.log"))) {
+    System.out.println(line);
+}
+--- 파일 login.log
+2026-12-24 11:59:59 INFO  로그인 userId=U1001
+2026-12-24 12:00:00 INFO  자동 로그아웃 userId=U1001
+2026-12-24 12:41:10 INFO  로그인 userId=U1002
+2026-12-24 13:00:00 INFO  로그인 userId=U1001
+--- 결과
+2026-12-24 11:59:59 INFO  로그인 userId=U1001
+2026-12-24 13:00:00 INFO  로그인 userId=U1001
+### 특정 시(時)들만 뽑기 (getHour)
+> 2시, 8시, 14시처럼 떨어진 시간대를 한 번에 봅니다. 하루 세 번 도는 배치 로그를 모을 때 씁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** hours 에 든 시간대의 줄. */
+static List<String> readHours(Path path, Set<Integer> hours) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = hours.contains(time.getHour());
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<Integer> batchHours = new HashSet<>(Arrays.asList(2, 8, 14));
+for (String line : readHours(Paths.get("app.log"), batchHours)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 매시 정각부터 5분 동안만 뽑기 (getMinute)
+> 매시 정각에 도는 스케줄러 때문에 느려지는지 확인할 때 씁니다. 시는 보지 않고 분만 비교합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 매시 0분부터 minutes 분 전까지 찍힌 줄. */
+static List<String> readAfterEachHour(Path path, int minutes) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = time.getMinute() < minutes;
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readAfterEachHour(Paths.get("slow.log"), 5)) {
+    System.out.println(line);
+}
+--- 파일 slow.log
+2026-12-24 09:00:02 WARN  slow query 3,120ms
+2026-12-24 09:04:59 WARN  slow query 1,870ms
+2026-12-24 09:05:00 WARN  slow query 1,020ms
+2026-12-24 09:37:12 WARN  slow query 1,204ms
+2026-12-24 10:01:33 WARN  slow query 2,951ms
+--- 결과
+2026-12-24 09:00:02 WARN  slow query 3,120ms
+2026-12-24 09:04:59 WARN  slow query 1,870ms
+2026-12-24 10:01:33 WARN  slow query 2,951ms
+### 주말 로그만 뽑기 (DayOfWeek)
+> 토요일 · 일요일에 접속하거나 작업한 기록을 찾을 때 씁니다. 요일은 날짜에서 계산하므로 로그에 요일이 없어도 됩니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+static boolean isWeekend(LocalDateTime time) {
+    return time.getDayOfWeek() == DayOfWeek.SATURDAY || time.getDayOfWeek() == DayOfWeek.SUNDAY;
+}
+
+/** 토 · 일요일의 줄. */
+static List<String> readWeekend(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = isWeekend(time);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readWeekend(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-19 10:15:00 INFO  주말 재고 실사 시작
+### 평일 업무시간(09시~18시)만 뽑기
+> 운영 시간 안에 난 문제만 셀 때 씁니다. 요일과 시각을 함께 봅니다. 18:00:00 은 업무시간 밖으로 봅니다.
+--- 코드
+static final LocalTime WORK_START = LocalTime.of(9, 0);
+static final LocalTime WORK_END = LocalTime.of(18, 0);
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 평일(월~금) 업무시간인지. */
+static boolean isWorkTime(LocalDateTime dateTime) {
+    boolean weekday = dateTime.getDayOfWeek().getValue() <= DayOfWeek.FRIDAY.getValue();
+    LocalTime time = dateTime.toLocalTime();
+    return weekday && !time.isBefore(WORK_START) && time.isBefore(WORK_END);
+}
+
+/** 평일 업무시간의 줄. */
+static List<String> readWorkTime(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = isWorkTime(time);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readWorkTime(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-16 10:00:00 INFO  주문 수신 7건
+2026-12-21 09:00:12 INFO  주문 수신 12건
+2026-12-23 17:30:00 INFO  출하 마감
+2026-12-24 12:20:00 INFO  주문 수신 3건
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 업무시간 밖의 로그인만 뽑기 (밤 · 주말 점검)
+> 보안 점검에서 야간 · 주말 접속 기록을 낼 때 씁니다. 업무시간이 아닌 로그 중 찾는 단어가 든 줄만 가져옵니다.
+--- 코드
+static final int WORK_START_HOUR = 9;
+static final int WORK_END_HOUR = 18;
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 평일 업무시간이 아닌 때 찍힌, word 가 든 줄. */
+static List<String> readOffHours(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null || !line.contains(word)) {
+                continue;
+            }
+            boolean weekend = time.getDayOfWeek() == DayOfWeek.SATURDAY || time.getDayOfWeek() == DayOfWeek.SUNDAY;
+            boolean night = time.getHour() < WORK_START_HOUR || time.getHour() >= WORK_END_HOUR;
+            if (weekend || night) {
+                result.add(time.getDayOfWeek() + " " + line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readOffHours(Paths.get("login.log"), "로그인 성공")) {
+    System.out.println(line);
+}
+--- 파일 login.log
+2026-12-19 11:20:00 INFO  로그인 성공 userId=U1003 ip=192.0.2.15
+2026-12-23 08:59:59 INFO  로그인 성공 userId=U1001 ip=10.0.0.21
+2026-12-23 09:00:00 INFO  로그인 성공 userId=U1002 ip=10.0.0.22
+2026-12-23 23:41:07 INFO  로그인 실패 userId=U1009 ip=192.0.2.77
+2026-12-23 23:41:30 INFO  로그인 성공 userId=U1009 ip=192.0.2.77
+--- 결과
+SATURDAY 2026-12-19 11:20:00 INFO  로그인 성공 userId=U1003 ip=192.0.2.15
+WEDNESDAY 2026-12-23 08:59:59 INFO  로그인 성공 userId=U1001 ip=10.0.0.21
+WEDNESDAY 2026-12-23 23:41:30 INFO  로그인 성공 userId=U1009 ip=192.0.2.77
+### 특정 요일만 뽑기 (매주 화요일 · 목요일)
+> 매주 정해진 요일에 도는 배치의 로그만 모읍니다. 요일은 여러 개를 줄 수 있습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** days 에 든 요일의 줄. */
+static List<String> readDaysOfWeek(Path path, List<DayOfWeek> days) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = days.contains(time.getDayOfWeek());
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+List<DayOfWeek> batchDays = Arrays.asList(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY);
+for (String line : readDaysOfWeek(Paths.get("app.log"), batchDays)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+2026-12-24 12:20:00 INFO  주문 수신 3건
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 공휴일 목록 파일로 휴일을 뺀 영업일만 뽑기
+> 공휴일은 해마다 바뀌므로 코드에 넣지 않고 txt 로 둡니다. 주말과 목록에 있는 날을 뺍니다. 목록의 빈 줄과 # 주석은 건너뜁니다.
+--- 코드
+/** 한 줄에 날짜 하나(뒤에 설명 가능)인 파일을 읽는다. */
+static Set<LocalDate> readHolidays(Path path) throws IOException {
+    Set<LocalDate> result = new HashSet<>();
+    for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
+        if (line.trim().isEmpty() || line.startsWith("#")) {
+            continue;
+        }
+        result.add(LocalDate.parse(line.trim().substring(0, 10)));
+    }
+    return result;
+}
+
+/** 주말 · 공휴일이 아닌 날의 줄. 날짜 없는 줄은 빠진다. */
+static List<String> readBusinessDays(Path path, Set<LocalDate> holidays) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < 10 || line.charAt(4) != '-' || line.charAt(7) != '-') {
+                continue;
+            }
+            LocalDate date = LocalDate.parse(line.substring(0, 10));
+            boolean weekend = date.getDayOfWeek() == DayOfWeek.SATURDAY || date.getDayOfWeek() == DayOfWeek.SUNDAY;
+            if (!weekend && !holidays.contains(date)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<LocalDate> holidays = readHolidays(Paths.get("holiday.txt"));
+for (String line : readBusinessDays(Paths.get("ship.log"), holidays)) {
+    System.out.println(line);
+}
+--- 파일 holiday.txt
+# 2026년 휴일
+2026-12-25 성탄절
+
+2027-01-01 신정
+--- 파일 ship.log
+2026-12-24 17:00:00 INFO  출하 31건
+2026-12-25 17:00:00 INFO  출하 0건
+2026-12-26 17:00:00 INFO  출하 2건
+2026-12-28 17:00:00 INFO  출하 44건
+--- 결과
+2026-12-24 17:00:00 INFO  출하 31건
+2026-12-28 17:00:00 INFO  출하 44건
+### 이번 달 로그만 뽑기 (YearMonth)
+> YearMonth 의 toString 은 yyyy-MM 이라 로그 앞부분과 바로 비교됩니다. 월별 집계 전에 이번 달 분량만 거를 때 씁니다.
+--- 코드
+/** 이 달의 로그. 날짜 없는 줄은 빠진다. */
+static List<String> readMonth(Path path, YearMonth month) throws IOException {
+    String prefix = month + "-";
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(prefix)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+YearMonth thisMonth = YearMonth.from(LocalDate.of(2026, 12, 24)); // 실제로는 YearMonth.now()
+for (String line : readMonth(Paths.get("order.log"), thisMonth)) {
+    System.out.println(line);
+}
+--- 파일 order.log
+2026-09-30 23:58:00 INFO  9월 주문 마감 402건
+2026-10-31 23:58:00 INFO  10월 주문 마감 388건
+2026-11-30 23:58:00 INFO  11월 주문 마감 415건
+2026-12-01 09:03:11 INFO  주문 수신 12건
+2026-12-24 10:20:00 INFO  주문 수신 9건
+2027-01-04 09:00:00 INFO  주문 수신 21건
+--- 결과
+2026-12-01 09:03:11 INFO  주문 수신 12건
+2026-12-24 10:20:00 INFO  주문 수신 9건
+### 지난달 로그만 뽑기 (1월이면 작년 12월)
+> 월초에 지난달 보고서를 만들 때 씁니다. 월에서 1을 빼면 1월에 0월이 되지만, minusMonths 는 작년 12월로 넘어갑니다.
+--- 코드
+/** 이 달의 로그. 날짜 없는 줄은 빠진다. */
+static List<String> readMonth(Path path, YearMonth month) throws IOException {
+    String prefix = month + "-";
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(prefix)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+YearMonth lastMonth = YearMonth.of(2027, 1).minusMonths(1); // 실제로는 YearMonth.now().minusMonths(1)
+System.out.println("지난달: " + lastMonth);
+for (String line : readMonth(Paths.get("order.log"), lastMonth)) {
+    System.out.println(line);
+}
+--- 파일 order.log
+2026-11-30 23:58:00 INFO  11월 주문 마감 415건
+2026-12-01 09:03:11 INFO  주문 수신 12건
+2026-12-24 10:20:00 INFO  주문 수신 9건
+2027-01-04 09:00:00 INFO  주문 수신 21건
+--- 결과
+지난달: 2026-12
+2026-12-01 09:03:11 INFO  주문 수신 12건
+2026-12-24 10:20:00 INFO  주문 수신 9건
+### 이번 분기 로그만 뽑기
+> 분기 첫 달은 (월 - 1) / 3 * 3 + 1 로 구합니다. 12월이면 10월부터 다음 해 1월 1일 0시 전까지입니다. 지난 분기는 시작일에서 minusMonths(3) 을 합니다.
+--- 코드
+static final int MONTHS_PER_QUARTER = 3;
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 이 날짜가 든 분기의 첫날. */
+static LocalDate quarterStart(LocalDate date) {
+    int firstMonth = (date.getMonthValue() - 1) / MONTHS_PER_QUARTER * MONTHS_PER_QUARTER + 1;
+    return LocalDate.of(date.getYear(), firstMonth, 1);
+}
+
+/** from 부터 to 전까지의 줄. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from) && time.isBefore(to);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate start = quarterStart(LocalDate.of(2026, 12, 24)); // 실제로는 LocalDate.now()
+LocalDate end = start.plusMonths(MONTHS_PER_QUARTER);
+System.out.println(start + " 부터 " + end + " 전까지");
+for (String line : readBetween(Paths.get("order.log"), start.atStartOfDay(), end.atStartOfDay())) {
+    System.out.println(line);
+}
+--- 파일 order.log
+2026-09-30 23:58:00 INFO  9월 주문 마감 402건
+2026-10-31 23:58:00 INFO  10월 주문 마감 388건
+2026-11-30 23:58:00 INFO  11월 주문 마감 415건
+2026-12-24 10:20:00 INFO  주문 수신 9건
+2027-01-04 09:00:00 INFO  주문 수신 21건
+--- 결과
+2026-10-01 부터 2027-01-01 전까지
+2026-10-31 23:58:00 INFO  10월 주문 마감 388건
+2026-11-30 23:58:00 INFO  11월 주문 마감 415건
+2026-12-24 10:20:00 INFO  주문 수신 9건
+### 지난주 월요일~일요일 로그만 뽑기 (TemporalAdjusters)
+> 주간 보고용입니다. previousOrSame(MONDAY) 는 이번 주 월요일이고, 오늘이 월요일이면 오늘입니다. 거기서 1주를 빼면 지난주 월요일입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 부터 to 전까지의 줄. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from) && time.isBefore(to);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+LocalDate thisMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+LocalDate lastMonday = thisMonday.minusWeeks(1);
+System.out.println(lastMonday + " ~ " + thisMonday.minusDays(1));
+for (String line : readBetween(Paths.get("app.log"), lastMonday.atStartOfDay(), thisMonday.atStartOfDay())) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-14 ~ 2026-12-20
+2026-12-16 10:00:00 INFO  주문 수신 7건
+2026-12-19 10:15:00 INFO  주말 재고 실사 시작
+### 매월 마지막 3일 로그만 뽑기 (lengthOfMonth)
+> 월말 마감 기간의 로그를 모을 때 씁니다. 말일은 28 · 29 · 30 · 31일로 달라서 lengthOfMonth 로 구합니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+
+/** 매월 마지막 days 일 동안의 로그. 날짜 없는 줄은 빠진다. */
+static List<String> readMonthEnd(Path path, int days) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < DATE_LENGTH || line.charAt(4) != '-' || line.charAt(7) != '-') {
+                continue;
+            }
+            LocalDate date = LocalDate.parse(line.substring(0, DATE_LENGTH));
+            if (date.getDayOfMonth() > date.lengthOfMonth() - days) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readMonthEnd(Paths.get("close.log"), 3)) {
+    System.out.println(line);
+}
+--- 파일 close.log
+2026-02-25 18:00:00 INFO  마감 준비
+2026-02-26 18:00:00 INFO  가마감
+2026-02-28 18:00:00 INFO  2월 마감
+2026-04-28 18:00:00 INFO  가마감
+2026-04-30 18:00:00 INFO  4월 마감
+2026-12-28 18:00:00 INFO  마감 준비
+2026-12-31 18:00:00 INFO  12월 마감
+--- 결과
+2026-02-26 18:00:00 INFO  가마감
+2026-02-28 18:00:00 INFO  2월 마감
+2026-04-28 18:00:00 INFO  가마감
+2026-04-30 18:00:00 INFO  4월 마감
+2026-12-31 18:00:00 INFO  12월 마감
+### 날짜와 단어를 함께 걸기
+> 가장 많이 쓰는 조건입니다. 날짜로 시작하면서 단어가 든 줄만 가져옵니다. 단어가 없으면 빈 목록이 나옵니다.
+--- 코드
+/** day 에 찍히고 word 가 든 줄. */
+static List<String> readDayWord(Path path, LocalDate day, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(day.toString()) && line.contains(word)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate day = LocalDate.of(2026, 12, 24);
+for (String line : readDayWord(Paths.get("app.log"), day, "SO-1007")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+### 날짜와 레벨을 함께 걸기 (WARN 이상)
+> 레벨은 시각 바로 뒤에서 꺼내 비교합니다. contains 로 찾으면 메시지에 「ERROR」 글자가 든 INFO 로그까지 나옵니다. 스택트레이스는 윗줄을 따라갑니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 시각 뒤 첫 단어. 줄이 짧으면 빈 문자열. */
+static String levelOf(String line) {
+    if (line.length() <= TIME_LENGTH) {
+        return "";
+    }
+    String rest = line.substring(TIME_LENGTH).trim();
+    int space = rest.indexOf(' ');
+    return space < 0 ? rest : rest.substring(0, space);
+}
+
+/** day 에 찍힌 로그 중 levels 에 든 레벨만. */
+static List<String> readDayLevels(Path path, LocalDate day, Set<String> levels) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= TIME_LENGTH && line.charAt(4) == '-' && line.charAt(13) == ':';
+            if (dated) {
+                inRange = line.startsWith(day.toString()) && levels.contains(levelOf(line));
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<String> levels = new HashSet<>(Arrays.asList("WARN", "ERROR"));
+for (String line : readDayLevels(Paths.get("batch.log"), LocalDate.of(2026, 12, 24), levels)) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-23 02:00:00 ERROR 접속 실패 host=10.0.0.31
+2026-12-24 02:00:00 INFO  ERROR 테이블 정리 시작
+2026-12-24 02:00:09 WARN  대상 0건 table=IF_ERROR
+2026-12-24 02:01:15 ERROR 메일 발송 실패
+java.net.ConnectException: Connection refused
+2026-12-24 02:02:00 INFO  종료
+--- 결과
+2026-12-24 02:00:09 WARN  대상 0건 table=IF_ERROR
+2026-12-24 02:01:15 ERROR 메일 발송 실패
+java.net.ConnectException: Connection refused
+### 기간 안에서 헬스체크 같은 잡음 빼기
+> 범위 안이라도 제외 단어가 든 로그는 버립니다. 버린 로그에 딸린 줄도 함께 버립니다. 제외 단어는 여러 개 줄 수 있습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+static boolean containsAny(String line, List<String> words) {
+    for (String word : words) {
+        if (line.contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** from 부터 to 전까지에서 excluded 단어가 든 로그를 뺀 줄. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to, List<String> excluded) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from) && time.isBefore(to) && !containsAny(line, excluded);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime from = LocalDateTime.of(2026, 12, 24, 9, 0);
+List<String> excluded = Arrays.asList("/health", "/favicon.ico");
+for (String line : readBetween(Paths.get("access.log"), from, from.plusHours(1), excluded)) {
+    System.out.println(line);
+}
+--- 파일 access.log
+2026-12-24 09:00:00 INFO  GET /health 200
+2026-12-24 09:00:07 INFO  GET /orders 200
+2026-12-24 09:00:30 INFO  GET /health 200
+2026-12-24 09:00:31 INFO  GET /favicon.ico 404
+2026-12-24 09:12:44 INFO  POST /orders 201
+2026-12-24 10:00:00 INFO  GET /health 200
+--- 결과
+2026-12-24 09:00:07 INFO  GET /orders 200
+2026-12-24 09:12:44 INFO  POST /orders 201
+### 기간 안에 단어가 있었는지만 확인하기 (boolean)
+> 배치가 돌았는지 점검할 때 씁니다. 찾는 순간 읽기를 멈춥니다. 날짜가 맞고 단어도 있어야 true 입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 부터 to 전까지 word 가 든 로그가 있는지. */
+static boolean existsBetween(Path path, LocalDateTime from, LocalDateTime to, String word) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && !time.isBefore(from) && time.isBefore(to) && line.contains(word)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+String word = "야간 배치 종료";
+for (int day = 22; day <= 24; day++) {
+    LocalDateTime from = LocalDateTime.of(2026, 12, day, 2, 0);
+    System.out.println(from.toLocalDate() + " " + word + ": " + existsBetween(path, from, from.plusHours(4), word));
+}
+--- 결과
+2026-12-22 야간 배치 종료: false
+2026-12-23 야간 배치 종료: false
+2026-12-24 야간 배치 종료: true
+### 기간 안에서 첫 에러 하나만 스택트레이스까지 읽기
+> 장애는 보통 첫 에러가 원인입니다. 기간 안의 첫 ERROR 부터 다음 로그가 나오기 전까지 읽고 멈춥니다. 에러가 없으면 빈 목록입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** from 부터 to 전까지의 첫 ERROR 로그와 딸린 줄. */
+static List<String> readFirstError(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && !result.isEmpty()) {
+                break;
+            }
+            boolean found = time != null && !time.isBefore(from) && time.isBefore(to) && line.contains(" ERROR ");
+            if (found || !result.isEmpty()) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime from = LocalDateTime.of(2026, 12, 23, 0, 0);
+for (String line : readFirstError(Paths.get("app.log"), from, from.plusDays(2))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)
+### 기간에 로그가 없을 때 이유 알려 주기
+> 결과가 0줄이면 기간이 틀렸는지 파일이 다른지 알기 어렵습니다. 파일에 든 첫 로그와 마지막 로그 시각을 같이 보여 줍니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 범위 안 로그를 출력하고, 없으면 파일에 든 기간을 알려 준다. */
+static void printBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    LocalDateTime first = null;
+    LocalDateTime last = null;
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (first == null) {
+                first = time;
+            }
+            last = time;
+            if (!time.isBefore(from) && time.isBefore(to)) {
+                System.out.println(line);
+                count++;
+            }
+        }
+    }
+    if (count > 0) {
+        return;
+    }
+    System.out.println(from + " ~ " + to + " 로그가 없습니다.");
+    System.out.println(first == null ? "날짜가 있는 줄이 없습니다." : "이 파일의 기간: " + first + " ~ " + last);
+}
+
+// 사용
+LocalDateTime from = LocalDateTime.of(2026, 11, 24, 0, 0);
+printBetween(Paths.get("app.log"), from, from.plusDays(1));
+--- 결과
+2026-11-24T00:00 ~ 2026-11-25T00:00 로그가 없습니다.
+이 파일의 기간: 2026-12-16T10:00 ~ 2026-12-24T14:25
+### 첫 에러 시각 앞뒤 5분 뽑기
+> 먼저 파일을 읽어 에러 시각을 찾고, 다시 읽어 그 앞뒤를 가져옵니다. 에러 전에 무슨 일이 있었는지 볼 때 씁니다. 에러가 없으면 없다고 알려 줍니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** word 가 처음 나온 로그의 시각. 없으면 null. */
+static LocalDateTime firstTimeOf(Path path, String word) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && line.contains(word)) {
+                return time;
+            }
+        }
+    }
+    return null;
+}
+
+/** from 부터 to 까지(to 포함)의 줄. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(from) && !time.isAfter(to);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int minutes = 5;
+Path path = Paths.get("order.log");
+LocalDateTime failed = firstTimeOf(path, " ERROR ");
+if (failed == null) {
+    System.out.println("에러가 없습니다.");
+} else {
+    for (String line : readBetween(path, failed.minusMinutes(minutes), failed.plusMinutes(minutes))) {
+        System.out.println(line);
+    }
+}
+--- 파일 order.log
+2026-12-24 10:00:00 INFO  주문 수신 SO-1001
+2026-12-24 10:07:30 INFO  단가 파일 교체
+2026-12-24 10:11:02 WARN  단가 없음 partNo=FLT-20
+2026-12-24 10:12:00 ERROR 주문 저장 실패 SO-1002
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 10:16:40 INFO  단가 파일 복구
+2026-12-24 10:21:00 INFO  주문 저장 완료 SO-1002
+--- 결과
+2026-12-24 10:07:30 INFO  단가 파일 교체
+2026-12-24 10:11:02 WARN  단가 없음 partNo=FLT-20
+2026-12-24 10:12:00 ERROR 주문 저장 실패 SO-1002
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 10:16:40 INFO  단가 파일 복구
+### 에러마다 앞뒤 1분씩, 겹치면 합쳐서 뽑기
+> 에러가 몰려 있으면 앞뒤 구간이 겹쳐 같은 줄이 여러 번 나옵니다. 앞 구간의 끝을 늘려 하나로 합치고, 구간이 바뀔 때 구분선을 넣습니다. 로그가 시각순으로 쌓인 파일이어야 합니다.
+--- 코드
+static class TimeRange {
+    final LocalDateTime from;
+    LocalDateTime to;
+
+    TimeRange(LocalDateTime from, LocalDateTime to) {
+        this.from = from;
+        this.to = to;
+    }
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** word 가 든 로그마다 앞뒤 margin 만큼의 구간. 겹치는 구간은 합친다. */
+static List<TimeRange> rangesAround(Path path, String word, Duration margin) throws IOException {
+    List<TimeRange> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null || !line.contains(word)) {
+                continue;
+            }
+            TimeRange last = result.isEmpty() ? null : result.get(result.size() - 1);
+            if (last != null && !time.minus(margin).isAfter(last.to)) {
+                last.to = time.plus(margin);
+            } else {
+                result.add(new TimeRange(time.minus(margin), time.plus(margin)));
+            }
+        }
+    }
+    return result;
+}
+
+/** 구간마다 구분선을 넣어 출력한다. */
+static void printRanges(Path path, List<TimeRange> ranges) throws IOException {
+    int printed = -1;
+    int current = -1;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                current = -1;
+                for (int i = 0; i < ranges.size(); i++) {
+                    if (!time.isBefore(ranges.get(i).from) && !time.isAfter(ranges.get(i).to)) {
+                        current = i;
+                    }
+                }
+            }
+            if (current < 0) {
+                continue;
+            }
+            if (current != printed) {
+                System.out.println("---- " + ranges.get(current).from + " ~ " + ranges.get(current).to);
+                printed = current;
+            }
+            System.out.println(line);
+        }
+    }
+}
+
+// 사용
+Path path = Paths.get("order.log");
+printRanges(path, rangesAround(path, " ERROR ", Duration.ofMinutes(1)));
+--- 파일 order.log
+2026-12-24 10:00:00 INFO  주문 수신 SO-1001
+2026-12-24 10:11:20 WARN  단가 없음 partNo=FLT-20
+2026-12-24 10:12:00 ERROR 주문 저장 실패 SO-1002
+2026-12-24 10:12:40 ERROR 주문 저장 실패 SO-1003
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 10:13:35 INFO  단가 파일 복구
+2026-12-24 10:20:00 INFO  주문 수신 SO-1004
+2026-12-24 11:30:00 ERROR 메일 발송 실패
+2026-12-24 11:30:10 INFO  메일 재발송
+--- 결과
+---- 2026-12-24T10:11 ~ 2026-12-24T10:13:40
+2026-12-24 10:11:20 WARN  단가 없음 partNo=FLT-20
+2026-12-24 10:12:00 ERROR 주문 저장 실패 SO-1002
+2026-12-24 10:12:40 ERROR 주문 저장 실패 SO-1003
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 10:13:35 INFO  단가 파일 복구
+---- 2026-12-24T11:29 ~ 2026-12-24T11:31
+2026-12-24 11:30:00 ERROR 메일 발송 실패
+2026-12-24 11:30:10 INFO  메일 재발송
+### 에러 직전 30초만 뽑기 (한 번만 읽기)
+> 최근 30초 분량만 들고 읽다가 에러를 만나면 그대로 돌려줍니다. 파일을 두 번 읽지 않아 큰 로그에 맞습니다. 에러가 없으면 빈 목록입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** word 가 처음 나온 로그까지, 그 앞 seconds 초의 줄. */
+static List<String> readBefore(Path path, String word, int seconds) throws IOException {
+    Deque<String> lines = new ArrayDeque<>();
+    Deque<LocalDateTime> times = new ArrayDeque<>();
+    LocalDateTime current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                current = time;
+            }
+            if (current == null) {
+                continue;
+            }
+            lines.addLast(line);
+            times.addLast(current);
+            while (times.peekFirst().isBefore(current.minusSeconds(seconds))) {
+                times.removeFirst();
+                lines.removeFirst();
+            }
+            if (line.contains(word)) {
+                return new ArrayList<>(lines);
+            }
+        }
+    }
+    return new ArrayList<>();
+}
+
+// 사용
+for (String line : readBefore(Paths.get("order.log"), " ERROR ", 30)) {
+    System.out.println(line);
+}
+--- 파일 order.log
+2026-12-24 10:11:00 INFO  주문 수신 SO-1001
+2026-12-24 10:11:31 INFO  주문 수신 SO-1002
+2026-12-24 10:11:45 WARN  커넥션 풀 대기 12초 active=50
+2026-12-24 10:12:00 ERROR 주문 저장 실패 SO-1002
+2026-12-24 10:12:05 INFO  주문 수신 SO-1003
+--- 결과
+2026-12-24 10:11:31 INFO  주문 수신 SO-1002
+2026-12-24 10:11:45 WARN  커넥션 풀 대기 12초 active=50
+2026-12-24 10:12:00 ERROR 주문 저장 실패 SO-1002
+### 특정 단어가 처음 나온 시각부터 10분 뽑기
+> 배포 시작이나 점검 시작처럼 기준이 되는 로그가 있을 때 씁니다. 시각을 몰라도 단어로 시작점을 찾습니다. 단어가 없으면 빈 목록입니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** word 가 처음 나온 로그부터 minutes 분 전까지의 줄. */
+static List<String> readAfterWord(Path path, String word, int minutes) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime to = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (to == null && time != null && line.contains(word)) {
+                to = time.plusMinutes(minutes);
+            }
+            if (to == null) {
+                continue;
+            }
+            if (time != null && !time.isBefore(to)) {
+                break;
+            }
+            result.add(line);
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readAfterWord(Paths.get("deploy.log"), "배포 시작", 10)) {
+    System.out.println(line);
+}
+--- 파일 deploy.log
+2026-12-24 13:50:00 INFO  주문 수신 SO-1010
+2026-12-24 14:00:00 INFO  배포 시작 version=1.8.2
+2026-12-24 14:02:11 WARN  세션 34건 종료
+2026-12-24 14:09:59 INFO  첫 요청 GET /orders
+2026-12-24 14:10:00 INFO  주문 수신 SO-1011
+--- 결과
+2026-12-24 14:00:00 INFO  배포 시작 version=1.8.2
+2026-12-24 14:02:11 WARN  세션 34건 종료
+2026-12-24 14:09:59 INFO  첫 요청 GET /orders
+### 단어가 마지막으로 나온 뒤만 뽑기 (마지막 재기동 이후)
+> 서버를 여러 번 재기동한 로그에서 마지막 기동 뒤만 볼 때 씁니다. 단어가 나올 때마다 모은 것을 비우고 다시 모읍니다. 단어가 한 번도 없으면 빈 목록입니다.
+--- 코드
+/** word 가 마지막으로 나온 줄부터 끝까지. */
+static List<String> readAfterLast(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean found = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                result.clear();
+                found = true;
+            }
+            if (found) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readAfterLast(Paths.get("boot.log"), "Starting OrderApplication")) {
+    System.out.println(line);
+}
+--- 파일 boot.log
+2026-12-24 08:00:03 INFO  Starting OrderApplication
+2026-12-24 08:00:20 ERROR Port 8080 was already in use
+2026-12-24 08:05:10 INFO  Starting OrderApplication
+2026-12-24 08:05:52 INFO  Started OrderApplication in 41.3 seconds
+2026-12-24 08:06:01 INFO  첫 요청 GET /orders
+--- 결과
+2026-12-24 08:05:10 INFO  Starting OrderApplication
+2026-12-24 08:05:52 INFO  Started OrderApplication in 41.3 seconds
+2026-12-24 08:06:01 INFO  첫 요청 GET /orders
+### 장애 신고 시각에 가장 가까운 로그 찾기 (Duration.abs)
+> 「2시쯤 안 됐어요」처럼 시각이 정확하지 않을 때 가장 가까운 로그를 찾습니다. 앞이든 뒤든 차이가 가장 작은 것을 고르고, 같으면 먼저 나온 로그를 씁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** target 과 시각 차이가 가장 작은 로그. 날짜 있는 줄이 없으면 null. */
+static String nearest(Path path, LocalDateTime target) throws IOException {
+    String result = null;
+    Duration best = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            Duration gap = Duration.between(target, time).abs();
+            if (best == null || gap.compareTo(best) < 0) {
+                best = gap;
+                result = line;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDateTime reported = LocalDateTime.of(2026, 12, 24, 14, 0);
+System.out.println(nearest(Paths.get("app.log"), reported));
+--- 결과
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+### 여러 구간을 한 번에 뽑기
+> 떨어진 구간 여러 개를 파일을 한 번만 읽어 가져옵니다. 구간 목록에 하나라도 들면 가져오므로 구간이 겹쳐도 줄이 두 번 나오지 않습니다.
+--- 코드
+static class TimeRange {
+    final LocalDateTime from;
+    final LocalDateTime to;
+
+    TimeRange(String from, String to) {
+        this.from = LocalDateTime.parse(from);
+        this.to = LocalDateTime.parse(to);
+    }
+
+    boolean contains(LocalDateTime time) {
+        return !time.isBefore(from) && time.isBefore(to);
+    }
+}
+
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+static boolean containsAny(List<TimeRange> ranges, LocalDateTime time) {
+    for (TimeRange range : ranges) {
+        if (range.contains(time)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** ranges 중 하나에라도 든 줄. */
+static List<String> readRanges(Path path, List<TimeRange> ranges) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = containsAny(ranges, time);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+List<TimeRange> ranges = Arrays.asList(
+        new TimeRange("2026-12-22T02:00", "2026-12-22T03:00"),
+        new TimeRange("2026-12-24T02:00", "2026-12-24T03:00"),
+        new TimeRange("2026-12-24T14:00", "2026-12-24T14:10"));
+for (String line : readRanges(Paths.get("app.log"), ranges)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-22 02:10:00 INFO  야간 배치 시작
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+### 점검 시간표 txt 에 적힌 시간은 빼고 에러 뽑기
+> 점검 중에 난 에러는 무시할 때 씁니다. 시간표는 「시작 ~ 끝」 한 줄에 하나씩 적습니다. 구분 기호가 없는 줄은 건너뜁니다.
+--- 코드
+static final String RANGE_MARK = "~";
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 「2026-12-24 02:00:00 ~ 2026-12-24 03:00:00」 줄들을 시작 → 끝으로 읽는다. */
+static Map<LocalDateTime, LocalDateTime> readSchedule(Path path) throws IOException {
+    Map<LocalDateTime, LocalDateTime> result = new LinkedHashMap<>();
+    for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
+        int mark = line.indexOf(RANGE_MARK);
+        if (mark < 0) {
+            continue;
+        }
+        LocalDateTime from = timeOf(line.substring(0, mark).trim());
+        LocalDateTime to = timeOf(line.substring(mark + RANGE_MARK.length()).trim());
+        if (from != null && to != null) {
+            result.put(from, to);
+        }
+    }
+    return result;
+}
+
+static boolean inSchedule(Map<LocalDateTime, LocalDateTime> schedule, LocalDateTime time) {
+    for (Map.Entry<LocalDateTime, LocalDateTime> range : schedule.entrySet()) {
+        if (!time.isBefore(range.getKey()) && time.isBefore(range.getValue())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** 점검 시간이 아닐 때 난 ERROR 로그와 딸린 줄. */
+static List<String> readErrors(Path path, Map<LocalDateTime, LocalDateTime> schedule) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = line.contains(" ERROR ") && !inSchedule(schedule, time);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Map<LocalDateTime, LocalDateTime> schedule = readSchedule(Paths.get("maintenance.txt"));
+for (String line : readErrors(Paths.get("error.log"), schedule)) {
+    System.out.println(line);
+}
+--- 파일 maintenance.txt
+정기 점검 시간표
+2026-12-23 02:00:00 ~ 2026-12-23 03:00:00 DB 패치
+2026-12-24 02:00:00 ~ 2026-12-24 02:30:00 WAS 재기동
+--- 파일 error.log
+2026-12-23 02:10:00 ERROR DB 접속 실패 host=10.0.0.31
+2026-12-24 02:15:00 ERROR 연결 거부 port=8080
+2026-12-24 02:30:00 ERROR 재고 동기화 실패
+java.sql.SQLRecoverableException: Closed Connection
+2026-12-24 02:31:00 INFO  재고 동기화 완료
+--- 결과
+2026-12-24 02:30:00 ERROR 재고 동기화 실패
+java.sql.SQLRecoverableException: Closed Connection
+### 날짜별 파일로 나눠 저장하기
+> 한 파일에 여러 날이 쌓인 로그를 「app-날짜.log」로 나눕니다. 날짜가 바뀔 때 파일을 바꿔 열어, 큰 파일도 메모리를 쓰지 않습니다. 첫 날짜 전의 줄은 버립니다. 파일 뒤에 이어 쓰므로 다시 돌릴 때는 결과 폴더를 먼저 비웁니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+
+/** source 를 날짜마다 folder/app-날짜.log 로 나눠 쓴다. */
+static void splitByDay(Path source, Path folder) throws IOException {
+    Files.createDirectories(folder);
+    String current = "";
+    BufferedWriter writer = null;
+    try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= DATE_LENGTH && line.charAt(4) == '-' && line.charAt(7) == '-';
+            if (dated && (writer == null || !line.startsWith(current))) {
+                if (writer != null) {
+                    writer.close();
+                }
+                current = line.substring(0, DATE_LENGTH);
+                writer = Files.newBufferedWriter(folder.resolve("app-" + current + ".log"), StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            }
+            if (writer != null) {
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    } finally {
+        if (writer != null) {
+            writer.close();
+        }
+    }
+}
+
+// 사용
+splitByDay(Paths.get("order.log"), Paths.get("days"));
+--- 파일 order.log
+2026-12-23 23:59:58 INFO  주문 수신 SO-1001
+2026-12-24 00:00:03 ERROR 주문 저장 실패 SO-1001
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 09:10:00 INFO  주문 수신 SO-1002
+--- 결과
+── 만든 파일: days/app-2026-12-23.log
+2026-12-23 23:59:58 INFO  주문 수신 SO-1001
+── 만든 파일: days/app-2026-12-24.log
+2026-12-24 00:00:03 ERROR 주문 저장 실패 SO-1001
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 09:10:00 INFO  주문 수신 SO-1002
+### 날짜 없는 줄을 버리고 로그 첫 줄만 남기기
+> 목록으로 훑어볼 때 스택트레이스와 여러 줄 SQL 을 빼고 한 줄씩만 봅니다. 시각을 실제로 해석해 보므로 숫자로 시작하는 데이터 줄도 걸러집니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 날짜 · 시각으로 시작하는 줄만. */
+static List<String> readHeadLines(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (timeOf(line) != null) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readHeadLines(Paths.get("sql.log"))) {
+    System.out.println(line);
+}
+--- 파일 sql.log
+2026-12-24 09:00:00 DEBUG ==>  Preparing: SELECT
+       PART_NO
+     , QTY
+  FROM TB_STOCK
+2026-12-24 09:00:00 DEBUG <==      Total: 2
+1000-01 재고 12 창고 A 위치 03-11
+2026-12-24 09:00:01 INFO  재고 조회 완료
+--- 결과
+2026-12-24 09:00:00 DEBUG ==>  Preparing: SELECT
+2026-12-24 09:00:00 DEBUG <==      Total: 2
+2026-12-24 09:00:01 INFO  재고 조회 완료
+### 날짜 없는 줄을 윗줄에 붙여 로그 한 건으로 만들기
+> 여러 줄짜리 로그를 한 건으로 묶으면 단어 검색이 정확해집니다. 여기서는 스택트레이스에만 있는 클래스 이름으로 찾아도 에러 시각까지 나옵니다. 첫 로그 앞의 머리글 줄은 버립니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 로그 한 건(딸린 줄은 줄바꿈으로 붙임)씩의 목록. */
+static List<String> readEvents(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    StringBuilder event = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (timeOf(line) != null) {
+                if (event != null) {
+                    result.add(event.toString());
+                }
+                event = new StringBuilder(line);
+            } else if (event != null) {
+                event.append('\n').append(line);
+            }
+        }
+    }
+    if (event != null) {
+        result.add(event.toString());
+    }
+    return result;
+}
+
+// 사용
+String word = "StockDao";
+for (String event : readEvents(Paths.get("app.log"))) {
+    if (event.contains(word)) {
+        System.out.println(event);
+    }
+}
+--- 결과
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+java.sql.SQLException: ORA-12899: value too large
+    at com.example.StockDao.update(StockDao.java:57)
+### 시작이 끝보다 늦으면 예외로 알리기
+> 시작과 끝을 바꿔 넣으면 결과가 늘 0줄이라 로그가 없는 줄 압니다. 읽기 전에 검사해 바로 알립니다. 시작과 끝이 같은 때도 결과가 있을 수 없어 막습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 시작 · 끝이 비었거나 순서가 틀리면 IllegalArgumentException. */
+static void checkRange(LocalDateTime from, LocalDateTime to) {
+    if (from == null || to == null) {
+        throw new IllegalArgumentException("시작과 끝을 모두 넣어 주세요.");
+    }
+    if (!from.isBefore(to)) {
+        throw new IllegalArgumentException("시작이 끝보다 앞이어야 합니다: " + from + " ~ " + to);
+    }
+}
+
+/** from 부터 to 전까지의 로그 수. */
+static int countBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    checkRange(from, to);
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && !time.isBefore(from) && time.isBefore(to)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+LocalDateTime from = LocalDateTime.of(2026, 12, 24, 0, 0);
+LocalDateTime to = LocalDateTime.of(2026, 12, 25, 0, 0);
+System.out.println(countBetween(path, from, to) + "건");
+try {
+    countBetween(path, to, from);
+} catch (IllegalArgumentException e) {
+    System.out.println(e.getMessage());
+}
+--- 결과
+7건
+시작이 끝보다 앞이어야 합니다: 2026-12-25T00:00 ~ 2026-12-24T00:00
+### 조회 기간을 최대 31일로 제한하기 (ChronoUnit.DAYS)
+> 화면에서 1년치를 조회해 서버가 느려지는 일을 막습니다. 끝 날짜를 포함하므로 차이에 1을 더해 일수를 셉니다.
+--- 코드
+static final int MAX_DAYS = 31;
+static final int DATE_LENGTH = 10;
+
+/** 두 날짜를 모두 포함한 일수가 MAX_DAYS 를 넘으면 IllegalArgumentException. */
+static void checkDays(LocalDate from, LocalDate to) {
+    long days = ChronoUnit.DAYS.between(from, to) + 1;
+    if (days < 1 || days > MAX_DAYS) {
+        throw new IllegalArgumentException("기간은 1~" + MAX_DAYS + "일입니다: " + from + " ~ " + to + " (" + days + "일)");
+    }
+}
+
+/** from 부터 to 까지(둘 다 포함) 찍힌 로그 수. */
+static int countDays(Path path, LocalDate from, LocalDate to) throws IOException {
+    checkDays(from, to);
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= DATE_LENGTH && line.charAt(4) == '-' && line.charAt(7) == '-';
+            if (dated && line.substring(0, DATE_LENGTH).compareTo(from.toString()) >= 0
+                    && line.substring(0, DATE_LENGTH).compareTo(to.toString()) <= 0) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+System.out.println(countDays(path, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)) + "건");
+try {
+    countDays(path, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31));
+} catch (IllegalArgumentException e) {
+    System.out.println(e.getMessage());
+}
+--- 결과
+13건
+기간은 1~31일입니다: 2026-01-01 ~ 2026-12-31 (365일)
+### 입력받은 yyyy-MM-dd 문자열로 기간 뽑기 (빈 값이면 오늘)
+> 배치 파라미터나 화면 입력은 문자열로 옵니다. 빈 값은 오늘로 보고, 잘못된 날짜는 어떤 필드가 틀렸는지 알려 줍니다.
+--- 코드
+/** yyyy-MM-dd 를 날짜로. 비었으면 defaultDay. */
+static LocalDate dayOf(String name, String text, LocalDate defaultDay) {
+    if (text == null || text.trim().isEmpty()) {
+        return defaultDay;
+    }
+    try {
+        return LocalDate.parse(text.trim());
+    } catch (DateTimeParseException e) {
+        throw new IllegalArgumentException(name + "은 yyyy-MM-dd 로 넣어 주세요: " + text, e);
+    }
+}
+
+/** from 부터 to 까지(둘 다 포함) 로그. 날짜 없는 줄은 빠진다. */
+static List<String> readDays(Path path, LocalDate from, LocalDate to) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < 10 || line.charAt(4) != '-' || line.charAt(7) != '-') {
+                continue;
+            }
+            LocalDate day = LocalDate.parse(line.substring(0, 10));
+            if (!day.isBefore(from) && !day.isAfter(to)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+LocalDate from = dayOf("시작일", " 2026-12-23 ", today);
+LocalDate to = dayOf("종료일", "", today);
+for (String line : readDays(Paths.get("app.log"), from, to)) {
+    System.out.println(line);
+}
+try {
+    dayOf("시작일", "2026-13-01", today);
+} catch (IllegalArgumentException e) {
+    System.out.println(e.getMessage());
+}
+--- 결과
+2026-12-23 17:30:00 INFO  출하 마감
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+2026-12-24 12:20:00 INFO  주문 수신 3건
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+2026-12-24 14:05:00 INFO  주문 재처리 orderNo=SO-1007
+2026-12-24 14:25:00 INFO  주문 저장 완료 orderNo=SO-1007
+시작일은 yyyy-MM-dd 로 넣어 주세요: 2026-13-01
+### 날짜만 줘도, 시각까지 줘도 되는 입력 받기
+> 「2026-12-24」는 그날 0시, 「2026-12-24 14:00」은 14시로 받습니다. 끝을 날짜만 주면 그날 전체가 들어가도록 다음 날 0시로 바꿉니다.
+--- 코드
+static final int DATE_LENGTH = 10;
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 시작 입력. 날짜만 있으면 그날 0시. */
+static LocalDateTime startOf(String text) {
+    String value = text.trim();
+    return value.length() == DATE_LENGTH ? LocalDate.parse(value).atStartOfDay() : LocalDateTime.parse(value.replace(' ', 'T'));
+}
+
+/** 끝 입력(그 전까지). 날짜만 있으면 다음 날 0시. */
+static LocalDateTime endOf(String text) {
+    String value = text.trim();
+    return value.length() == DATE_LENGTH ? LocalDate.parse(value).plusDays(1).atStartOfDay() : LocalDateTime.parse(value.replace(' ', 'T'));
+}
+
+/** start 부터 end 전까지의 줄. */
+static List<String> readBetween(Path path, LocalDateTime start, LocalDateTime end) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                inRange = !time.isBefore(start) && time.isBefore(end);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+System.out.println("날짜만: " + readBetween(path, startOf("2026-12-23"), endOf("2026-12-24")).size() + "줄");
+System.out.println("시각까지: " + readBetween(path, startOf("2026-12-24 02:00"), endOf("2026-12-24 02:30")).size() + "줄");
+--- 결과
+날짜만: 10줄
+시각까지: 1줄
+### 8자리 yyyyMMdd 파라미터로 뽑기 (BASIC_ISO_DATE)
+> 배치 실행 파라미터는 20261224 모양이 많습니다. 로그는 2026-12-24 모양이므로 LocalDate 로 바꿨다가 비교합니다.
+--- 코드
+/** 이 날짜로 시작하는 줄. */
+static List<String> readDay(Path path, LocalDate day) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(day.toString())) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+String baseDate = "20261223"; // 배치 파라미터
+LocalDate day = LocalDate.parse(baseDate, DateTimeFormatter.BASIC_ISO_DATE);
+for (String line : readDay(Paths.get("app.log"), day)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-23 17:30:00 INFO  출하 마감
+### 오늘 · 어제 · 이번 주 · 지난달 이름으로 기간 고르기
+> 화면의 기간 단추처럼 이름만 받아 시작일 · 종료일(포함)을 정합니다. 모르는 이름이면 예외로 알립니다.
+--- 코드
+/** 기간 이름의 시작일 · 종료일(둘 다 포함). */
+static LocalDate[] periodOf(String name, LocalDate today) {
+    switch (name) {
+        case "오늘":
+            return new LocalDate[]{today, today};
+        case "어제":
+            return new LocalDate[]{today.minusDays(1), today.minusDays(1)};
+        case "이번 주":
+            return new LocalDate[]{today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), today};
+        case "지난달":
+            YearMonth month = YearMonth.from(today).minusMonths(1);
+            return new LocalDate[]{month.atDay(1), month.atEndOfMonth()};
+        default:
+            throw new IllegalArgumentException("모르는 기간: " + name);
+    }
+}
+
+/** from 부터 to 까지(둘 다 포함) 찍힌 로그 수. */
+static int countDays(Path path, LocalDate from, LocalDate to) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < 10 || line.charAt(4) != '-' || line.charAt(7) != '-') {
+                continue;
+            }
+            LocalDate day = LocalDate.parse(line.substring(0, 10));
+            if (!day.isBefore(from) && !day.isAfter(to)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+for (String name : Arrays.asList("오늘", "어제", "이번 주", "지난달")) {
+    LocalDate[] period = periodOf(name, today);
+    System.out.println(name + " " + period[0] + " ~ " + period[1] + ": " + countDays(Paths.get("app.log"), period[0], period[1]) + "건");
+}
+--- 결과
+오늘 2026-12-24 ~ 2026-12-24: 7건
+어제 2026-12-23 ~ 2026-12-23: 1건
+이번 주 2026-12-21 ~ 2026-12-24: 11건
+지난달 2026-11-01 ~ 2026-11-30: 0건
+### 10초마다 로그 하나씩만 남기기 (솎아 내기)
+> 같은 로그가 초마다 쌓일 때 흐름만 훑어봅니다. 마지막으로 남긴 로그에서 n초가 지나야 다음 것을 남깁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 앞에 남긴 로그보다 seconds 초 이상 지난 로그만. */
+static List<String> readEvery(Path path, int seconds) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime next = LocalDateTime.MIN;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null && !time.isBefore(next)) {
+                result.add(line);
+                next = time.plusSeconds(seconds);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readEvery(Paths.get("pool.log"), 10)) {
+    System.out.println(line);
+}
+--- 파일 pool.log
+2026-12-24 10:00:00 INFO  pool active=3 idle=7
+2026-12-24 10:00:04 INFO  pool active=5 idle=5
+2026-12-24 10:00:09 INFO  pool active=9 idle=1
+2026-12-24 10:00:10 WARN  pool active=10 idle=0
+2026-12-24 10:00:18 WARN  pool active=10 idle=0
+2026-12-24 10:00:31 INFO  pool active=6 idle=4
+--- 결과
+2026-12-24 10:00:00 INFO  pool active=3 idle=7
+2026-12-24 10:00:10 WARN  pool active=10 idle=0
+2026-12-24 10:00:31 INFO  pool active=6 idle=4
+### 분마다 마지막 값 하나씩 뽑기 (LinkedHashMap)
+> 초 단위로 찍힌 상태 로그를 분 단위로 줄입니다. 시각 앞 16글자(분까지)를 키로 넣으면 같은 분의 뒤 로그가 앞 로그를 덮어씁니다. 첫 값이 필요하면 put 대신 putIfAbsent 를 씁니다.
+--- 코드
+static final int MINUTE_LENGTH = 16;
+
+/** 분(yyyy-MM-dd HH:mm) → 그 분의 마지막 로그. */
+static Map<String, String> readLastPerMinute(Path path) throws IOException {
+    Map<String, String> result = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() > MINUTE_LENGTH && line.charAt(4) == '-' && line.charAt(13) == ':') {
+                result.put(line.substring(0, MINUTE_LENGTH), line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readLastPerMinute(Paths.get("pool.log")).values()) {
+    System.out.println(line);
+}
+--- 파일 pool.log
+2026-12-24 10:00:00 INFO  queue size=3
+2026-12-24 10:00:40 INFO  queue size=18
+2026-12-24 10:01:05 INFO  queue size=44
+2026-12-24 10:01:59 WARN  queue size=97
+2026-12-24 10:03:10 INFO  queue size=5
+--- 결과
+2026-12-24 10:00:40 INFO  queue size=18
+2026-12-24 10:01:59 WARN  queue size=97
+2026-12-24 10:03:10 INFO  queue size=5
+### 로그가 5분 넘게 끊긴 구간 찾기
+> 서버가 멈췄거나 GC 로 굳은 시간을 찾을 때 씁니다. 바로 앞 로그와의 시각 차이를 봅니다. 끊긴 뒤 첫 로그도 함께 보여 줍니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 앞 로그와 minutes 분 넘게 벌어진 곳. */
+static List<String> findGaps(Path path, int minutes) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime previous = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (previous != null && previous.plusMinutes(minutes).isBefore(time)) {
+                long seconds = Duration.between(previous, time).getSeconds();
+                result.add(previous + " 부터 " + seconds + "초 끊김 → " + line);
+            }
+            previous = time;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : findGaps(Paths.get("was.log"), 5)) {
+    System.out.println(line);
+}
+--- 파일 was.log
+2026-12-24 10:00:00 INFO  GET /orders 200
+2026-12-24 10:04:59 INFO  GET /stocks 200
+2026-12-24 10:05:10 WARN  GC overhead 92%
+java.lang.OutOfMemoryError: Java heap space
+2026-12-24 10:17:40 INFO  Starting OrderApplication
+2026-12-24 10:18:22 INFO  Started OrderApplication
+--- 결과
+2026-12-24T10:05:10 부터 750초 끊김 → 2026-12-24 10:17:40 INFO  Starting OrderApplication
+### 다음 로그까지 오래 걸린 줄 찾기 (밀리초 차이)
+> 로그에 걸린 시간이 없어도 앞뒤 시각 차이로 느린 지점을 찾습니다. 여러 요청이 섞인 로그에서는 스레드 이름 하나로 먼저 거른 뒤에 씁니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+static final int TIME_LENGTH = 23;
+
+/** thread 의 로그 중 다음 로그까지 limitMillis 를 넘은 줄. */
+static List<String> findSlowSteps(Path path, String thread, long limitMillis) throws IOException {
+    List<String> result = new ArrayList<>();
+    String previousLine = null;
+    LocalDateTime previousTime = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < TIME_LENGTH || !line.contains("[" + thread + "]")) {
+                continue;
+            }
+            LocalDateTime time = LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+            if (previousTime != null) {
+                long millis = Duration.between(previousTime, time).toMillis();
+                if (millis > limitMillis) {
+                    result.add(millis + "ms " + previousLine);
+                }
+            }
+            previousLine = line;
+            previousTime = time;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : findSlowSteps(Paths.get("api.log"), "exec-1", 1000)) {
+    System.out.println(line);
+}
+--- 파일 api.log
+2026-12-24 14:00:01.100 [exec-1] DEBUG 주문 조회 시작
+2026-12-24 14:00:01.180 [exec-2] DEBUG 재고 조회 시작
+2026-12-24 14:00:01.250 [exec-1] DEBUG 단가 조회 시작
+2026-12-24 14:00:03.900 [exec-2] DEBUG 재고 조회 끝
+2026-12-24 14:00:04.730 [exec-1] DEBUG 단가 조회 끝
+2026-12-24 14:00:04.790 [exec-1] DEBUG 응답 200
+--- 결과
+3480ms 2026-12-24 14:00:01.250 [exec-1] DEBUG 단가 조회 시작
+### 시각이 앞 로그보다 거꾸로 간 줄 찾기
+> 서버 시계가 맞춰졌거나 여러 파일을 순서 없이 이어 붙인 로그를 가려냅니다. 이런 파일에는 「범위를 지나면 그만 읽기」를 쓰면 안 됩니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 앞 로그보다 이른 시각이 찍힌 로그. */
+static List<String> findBackward(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    LocalDateTime previous = null;
+    int lineNo = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            LocalDateTime time = timeOf(line);
+            if (time == null) {
+                continue;
+            }
+            if (previous != null && time.isBefore(previous)) {
+                result.add(lineNo + "줄: " + previous.toLocalTime() + " 다음에 " + line);
+            }
+            previous = time;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : findBackward(Paths.get("merged.log"))) {
+    System.out.println(line);
+}
+--- 파일 merged.log
+2026-12-24 10:00:00 INFO  주문 수신 SO-1001
+2026-12-24 10:00:05 INFO  주문 저장 SO-1001
+2026-12-24 09:59:58 INFO  시각 동기화
+2026-12-24 10:00:03 INFO  주문 수신 SO-1002
+--- 결과
+3줄: 10:00:05 다음에 2026-12-24 09:59:58 INFO  시각 동기화
+### 순서가 섞인 로그를 범위로 뽑아 시각순으로 정렬하기
+> 비동기 로그나 이어 붙인 파일은 순서가 섞입니다. 끝까지 읽어 범위 안의 로그를 모은 뒤 정렬합니다. sort 는 같은 시각의 원래 순서를 지킵니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** from 부터 to 전까지의 로그를 시각순으로. 딸린 줄은 로그에 붙여 함께 옮긴다. */
+static List<String> readSorted(Path path, String from, String to) throws IOException {
+    List<String> events = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= TIME_LENGTH && line.charAt(4) == '-' && line.charAt(13) == ':';
+            if (dated) {
+                inRange = line.compareTo(from) >= 0 && line.compareTo(to) < 0;
+                if (inRange) {
+                    events.add(line);
+                }
+            } else if (inRange) {
+                int last = events.size() - 1;
+                events.set(last, events.get(last) + "\n" + line);
+            }
+        }
+    }
+    events.sort(Comparator.comparing(event -> event.substring(0, TIME_LENGTH)));
+    return events;
+}
+
+// 사용
+for (String line : readSorted(Paths.get("async.log"), "2026-12-24 10:00", "2026-12-24 10:01")) {
+    System.out.println(line);
+}
+--- 파일 async.log
+2026-12-24 10:00:07 INFO  주문 저장 SO-1002
+2026-12-24 10:00:02 INFO  주문 수신 SO-1001
+2026-12-24 10:00:05 ERROR 주문 저장 실패 SO-1001
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 10:01:00 INFO  주문 수신 SO-1003
+2026-12-24 10:00:02 INFO  주문 수신 SO-1002
+--- 결과
+2026-12-24 10:00:02 INFO  주문 수신 SO-1001
+2026-12-24 10:00:02 INFO  주문 수신 SO-1002
+2026-12-24 10:00:05 ERROR 주문 저장 실패 SO-1001
+java.lang.IllegalStateException: 단가 없음
+2026-12-24 10:00:07 INFO  주문 저장 SO-1002
+### 파일에 든 로그의 첫 시각과 마지막 시각 구하기
+> 받은 로그가 필요한 기간을 담고 있는지 먼저 확인합니다. 날짜가 있는 줄이 하나도 없으면 null 을 리턴합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** 첫 로그와 마지막 로그의 시각. 날짜 있는 줄이 없으면 null. */
+static LocalDateTime[] periodOf(Path path) throws IOException {
+    LocalDateTime first = null;
+    LocalDateTime last = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                first = first == null ? time : first;
+                last = time;
+            }
+        }
+    }
+    return first == null ? null : new LocalDateTime[]{first, last};
+}
+
+// 사용
+LocalDateTime[] period = periodOf(Paths.get("app.log"));
+if (period == null) {
+    System.out.println("날짜가 있는 줄이 없습니다.");
+} else {
+    Duration length = Duration.between(period[0], period[1]);
+    System.out.println(period[0] + " ~ " + period[1] + " (" + length.toDays() + "일 " + length.toHours() % 24 + "시간)");
+}
+--- 결과
+2026-12-16T10:00 ~ 2026-12-24T14:25 (8일 4시간)
+### 서버 두 대 로그를 같은 시간대만 뽑아 합치기
+> 이중화한 서버는 요청이 두 파일에 나뉘어 찍힙니다. 줄 앞에 서버 이름을 붙이고 시각순으로 섞어 한 흐름으로 봅니다.
+--- 코드
+static final int TIME_LENGTH = 23;
+
+/** from 부터 to 전까지의 로그를 「시각 [서버] 나머지」 로 result 에 더한다. */
+static void addServer(Path path, String server, String from, String to, List<String> result) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= TIME_LENGTH && line.charAt(4) == '-' && line.charAt(13) == ':';
+            if (dated && line.compareTo(from) >= 0 && line.compareTo(to) < 0) {
+                result.add(line.substring(0, TIME_LENGTH) + " [" + server + "]" + line.substring(TIME_LENGTH));
+            }
+        }
+    }
+}
+
+// 사용
+String from = "2026-12-24 10:00:00";
+String to = "2026-12-24 10:00:02";
+List<String> merged = new ArrayList<>();
+addServer(Paths.get("was1/app.log"), "was1", from, to, merged);
+addServer(Paths.get("was2/app.log"), "was2", from, to, merged);
+merged.sort(Comparator.comparing(line -> line.substring(0, TIME_LENGTH)));
+for (String line : merged) {
+    System.out.println(line);
+}
+--- 파일 was1/app.log
+2026-12-24 09:59:59.900 INFO  GET /orders
+2026-12-24 10:00:00.120 INFO  POST /orders SO-1001
+2026-12-24 10:00:01.405 ERROR 재고 예약 실패 SO-1001
+--- 파일 was2/app.log
+2026-12-24 10:00:00.310 INFO  재고 예약 요청 SO-1001
+2026-12-24 10:00:01.398 WARN  재고 잠금 대기 1,070ms
+2026-12-24 10:00:02.000 INFO  GET /stocks
+--- 결과
+2026-12-24 10:00:00.120 [was1] INFO  POST /orders SO-1001
+2026-12-24 10:00:00.310 [was2] INFO  재고 예약 요청 SO-1001
+2026-12-24 10:00:01.398 [was2] WARN  재고 잠금 대기 1,070ms
+2026-12-24 10:00:01.405 [was1] ERROR 재고 예약 실패 SO-1001
+### 날짜별 로그 파일을 기간만큼 이어 읽기 (없는 날은 건너뜀)
+> 파일 이름에 날짜가 있으면 기간의 하루하루로 이름을 만들어 엽니다. 폴더를 뒤질 필요가 없습니다. 휴일처럼 파일이 없는 날은 알리고 넘어갑니다.
+--- 코드
+/** from 부터 to 까지(둘 다 포함) app-날짜.log 에서 word 가 든 줄. */
+static List<String> readDailyFiles(Path folder, LocalDate from, LocalDate to, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+        Path path = folder.resolve("app-" + day + ".log");
+        if (!Files.exists(path)) {
+            System.out.println("파일 없음: " + path.getFileName());
+            continue;
+        }
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains(word)) {
+                    result.add(line);
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readDailyFiles(Paths.get("logs"), LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 24), "ERROR")) {
+    System.out.println(line);
+}
+--- 파일 logs/app-2026-12-21.log
+2026-12-21 09:00:00 ERROR 단가 없음 partNo=FLT-10
+--- 파일 logs/app-2026-12-22.log
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+2026-12-22 04:00:00 INFO  재시도 성공
+--- 파일 logs/app-2026-12-24.log
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+--- 결과
+파일 없음: app-2026-12-23.log
+2026-12-22 03:40:21 ERROR 야간 배치 실패 jobId=STK010
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+### 압축된 지난 로그까지 기간으로 읽기 (.gz)
+> 며칠 지난 로그는 gz 로 압축되어 있습니다. 압축 파일이 있으면 풀면서 읽고, 없으면 그냥 파일을 읽습니다. 따로 압축을 풀어 둘 필요가 없습니다.
+--- 코드
+/** app-날짜.log.gz 나 app-날짜.log 를 연다. 둘 다 없으면 null. */
+static BufferedReader open(Path folder, LocalDate day) throws IOException {
+    Path plain = folder.resolve("app-" + day + ".log");
+    Path zipped = folder.resolve("app-" + day + ".log.gz");
+    if (Files.exists(zipped)) {
+        return new BufferedReader(new InputStreamReader(new GZIPInputStream(Files.newInputStream(zipped)), StandardCharsets.UTF_8));
+    }
+    return Files.exists(plain) ? Files.newBufferedReader(plain, StandardCharsets.UTF_8) : null;
+}
+
+/** from 부터 to 까지(둘 다 포함) 파일의 모든 줄. */
+static List<String> readDays(Path folder, LocalDate from, LocalDate to) throws IOException {
+    List<String> result = new ArrayList<>();
+    for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+        try (BufferedReader reader = open(folder, day)) {
+            String line;
+            while (reader != null && (line = reader.readLine()) != null) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readDays(Paths.get("logs"), LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 24))) {
+    System.out.println(line);
+}
+--- 파일 logs/app-2026-12-22.log.gz
+2026-12-22 23:10:00 INFO  출하 마감 31건
+--- 파일 logs/app-2026-12-24.log
+2026-12-24 09:10:00 INFO  주문 수신 SO-1002
+--- 결과
+2026-12-22 23:10:00 INFO  출하 마감 31건
+2026-12-24 09:10:00 INFO  주문 수신 SO-1002
+### 많이 나와도 앞에서 100줄까지만 뽑기 (개수 제한)
+> 기간을 넓게 줘서 수십만 줄이 나오는 일을 막습니다. 제한에 걸리면 읽기를 멈추고 더 있다고 알려 줍니다. 예제는 3줄로 줄였습니다.
+--- 코드
+static final int MAX_LINES = 3; // 실제로는 100
+
+/** day 의 줄을 MAX_LINES 까지만. 넘치면 끝에 안내를 붙인다. */
+static List<String> readDayLimited(Path path, LocalDate day) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.startsWith(day.toString())) {
+                continue;
+            }
+            if (result.size() == MAX_LINES) {
+                result.add("... " + MAX_LINES + "줄까지만 표시합니다. 기간을 좁혀 주세요.");
+                break;
+            }
+            result.add(line);
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readDayLimited(Paths.get("app.log"), LocalDate.of(2026, 12, 24))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 02:05:00 INFO  야간 배치 시작
+2026-12-24 02:31:09 INFO  야간 배치 종료 1,204건
+2026-12-24 08:59:59 WARN  재고 부족 partNo=FLT-20
+... 3줄까지만 표시합니다. 기간을 좁혀 주세요.
+### 마지막으로 읽은 시각을 저장해 새 로그만 읽기
+> 5분마다 도는 감시 배치에서 같은 로그를 두 번 처리하지 않습니다. 마지막 로그 시각을 txt 에 적고 다음에는 그 뒤만 읽습니다. 저장한 시각과 같은 초에 늦게 찍힌 로그는 놓칠 수 있어 밀리초가 있는 로그에 더 맞습니다.
+--- 코드
+static final int TIME_LENGTH = 23;
+
+/** 저장한 시각 뒤의 로그만 읽고, 마지막 시각을 stateFile 에 다시 적는다. */
+static List<String> readNew(Path path, Path stateFile) throws IOException {
+    String last = "";
+    if (Files.exists(stateFile)) {
+        last = new String(Files.readAllBytes(stateFile), StandardCharsets.UTF_8).trim();
+    }
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean dated = line.length() >= TIME_LENGTH && line.charAt(4) == '-' && line.charAt(13) == ':';
+            if (dated && line.substring(0, TIME_LENGTH).compareTo(last) > 0) {
+                result.add(line);
+            }
+        }
+    }
+    if (!result.isEmpty()) {
+        String time = result.get(result.size() - 1).substring(0, TIME_LENGTH);
+        Files.write(stateFile, time.getBytes(StandardCharsets.UTF_8));
+    }
+    return result;
+}
+
+// 사용
+Path state = Paths.get("last-time.txt");
+for (String line : readNew(Paths.get("api.log"), state)) {
+    System.out.println(line);
+}
+System.out.println("바로 다시 읽으면 " + readNew(Paths.get("api.log"), state).size() + "건");
+--- 파일 last-time.txt
+2026-12-24 14:00:00.500
+--- 파일 api.log
+2026-12-24 13:59:58.120 INFO  주문 수신 SO-1001
+2026-12-24 14:00:00.500 ERROR 단가 조회 실패 SO-1001
+2026-12-24 14:00:03.007 INFO  주문 수신 SO-1002
+2026-12-24 14:00:09.310 ERROR 단가 조회 실패 SO-1002
+--- 결과
+2026-12-24 14:00:03.007 INFO  주문 수신 SO-1002
+2026-12-24 14:00:09.310 ERROR 단가 조회 실패 SO-1002
+바로 다시 읽으면 0건
+── 바뀐 파일: last-time.txt
+2026-12-24 14:00:09.310
+### txt 본문의 「발주일:」 필드로 발주서 뽑기
+> 날짜가 줄 앞이 아니라 필드 값으로 있는 문서입니다. 빈 줄로 나뉜 한 건씩 모았다가 발주일이 기간 안이면 가져옵니다. 발주일이 없거나 「미정」인 건은 건너뜁니다.
+--- 코드
+static final String DATE_LABEL = "발주일:";
+
+/** 「발주일:」 값을 날짜로. 날짜가 아니면 null. */
+static LocalDate orderDateOf(List<String> block) {
+    for (String line : block) {
+        if (line.startsWith(DATE_LABEL)) {
+            try {
+                return LocalDate.parse(line.substring(DATE_LABEL.length()).trim());
+            } catch (DateTimeParseException e) {
+                return null;
+            }
+        }
+    }
+    return null;
+}
+
+/** 빈 줄로 나뉜 건 중 발주일이 from 부터 to 까지(둘 다 포함)인 것. */
+static List<List<String>> readOrders(Path path, LocalDate from, LocalDate to) throws IOException {
+    List<List<String>> result = new ArrayList<>();
+    List<String> block = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        do {
+            line = reader.readLine();
+            if (line != null && !line.trim().isEmpty()) {
+                block.add(line);
+                continue;
+            }
+            LocalDate date = orderDateOf(block);
+            if (date != null && !date.isBefore(from) && !date.isAfter(to)) {
+                result.add(block);
+            }
+            block = new ArrayList<>();
+        } while (line != null);
+    }
+    return result;
+}
+
+// 사용
+for (List<String> order : readOrders(Paths.get("order.txt"), LocalDate.of(2026, 12, 23), LocalDate.of(2026, 12, 24))) {
+    System.out.println(order);
+}
+--- 파일 order.txt
+발주번호: PO-3001
+발주일: 2026-12-20
+부품: FLT-20
+
+발주번호: PO-3002
+발주일: 2026-12-23
+부품: BRG-11
+
+발주번호: PO-3003
+발주일: 미정
+부품: FLT-30
+
+발주번호: PO-3004
+발주일: 2026-12-24
+부품: GSK-07
+--- 결과
+[발주번호: PO-3002, 발주일: 2026-12-23, 부품: BRG-11]
+[발주번호: PO-3004, 발주일: 2026-12-24, 부품: GSK-07]
+### 납기가 3일 안에 오거나 이미 지난 것 뽑기 (ChronoUnit)
+> 오늘부터 납기까지 남은 날을 셉니다. 음수면 이미 지난 것입니다. 납기 값이 없는 줄은 건너뜁니다.
+--- 코드
+static final String DUE_LABEL = "납기일:";
+static final int DATE_LENGTH = 10;
+
+/** 납기까지 남은 날이 limitDays 이하인 줄 앞에 상태를 붙인다. */
+static List<String> readDueSoon(Path path, LocalDate today, int limitDays) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int at = line.indexOf(DUE_LABEL);
+            String value = at < 0 ? "" : line.substring(at + DUE_LABEL.length()).trim();
+            if (value.length() < DATE_LENGTH || value.charAt(4) != '-') {
+                continue;
+            }
+            long left = ChronoUnit.DAYS.between(today, LocalDate.parse(value.substring(0, DATE_LENGTH)));
+            if (left <= limitDays) {
+                result.add((left < 0 ? -left + "일 지남" : left + "일 남음") + " | " + line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+for (String line : readDueSoon(Paths.get("due.txt"), today, 3)) {
+    System.out.println(line);
+}
+--- 파일 due.txt
+PO-3001 FLT-20 납기일: 2026-12-22 수량: 100
+PO-3002 BRG-11 납기일: 2026-12-24 수량: 40
+PO-3003 FLT-30 납기일:
+PO-3004 GSK-07 납기일: 2026-12-27 수량: 12
+PO-3005 GSK-08 납기일: 2027-01-05 수량: 12
+--- 결과
+2일 지남 | PO-3001 FLT-20 납기일: 2026-12-22 수량: 100
+0일 남음 | PO-3002 BRG-11 납기일: 2026-12-24 수량: 40
+3일 남음 | PO-3004 GSK-07 납기일: 2026-12-27 수량: 12
+### 파이프(|)로 나뉜 txt 에서 날짜 칼럼으로 뽑기
+> 인터페이스 결과 파일처럼 날짜가 세 번째 칼럼에 있을 때 씁니다. 헤더와 칼럼이 모자란 줄, 날짜가 빈 줄은 건너뜁니다. split 의 -1 은 끝의 빈 칼럼을 살립니다.
+--- 코드
+static final int DATE_COLUMN = 2;
+static final String DELIMITER = "|";
+
+/** 날짜 칼럼이 from 부터 to 까지(둘 다 포함)인 줄. */
+static List<String> readByColumn(Path path, String from, String to) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String[] columns = line.split(Pattern.quote(DELIMITER), -1);
+            if (columns.length <= DATE_COLUMN) {
+                continue;
+            }
+            String date = columns[DATE_COLUMN].trim();
+            if (date.compareTo(from) >= 0 && date.compareTo(to) <= 0) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readByColumn(Paths.get("receipt.txt"), "2026-12-23", "2026-12-24")) {
+    System.out.println(line);
+}
+--- 파일 receipt.txt
+입고번호|부품|입고일|수량
+GR-0101|FLT-20|2026-12-22|100
+GR-0102|BRG-11|2026-12-23|40
+GR-0103|FLT-30||15
+GR-0104|GSK-07|2026-12-24|
+합계 4건
+--- 결과
+GR-0102|BRG-11|2026-12-23|40
+GR-0104|GSK-07|2026-12-24|
+### 날짜 제목 아래 내용을 기간으로 뽑기 (작업일지)
+> 「[2026-12-24]」 같은 제목 줄 아래에 여러 줄이 달린 txt 입니다. 제목 줄에서 날짜가 바뀌고 다음 제목까지 그 날짜가 이어집니다.
+--- 코드
+/** 「[yyyy-MM-dd]」 제목 줄의 날짜. 제목 줄이 아니면 null. */
+static LocalDate headingDate(String line) {
+    int end = line.indexOf(']');
+    if (!line.startsWith("[") || end < 0) {
+        return null;
+    }
+    try {
+        return LocalDate.parse(line.substring(1, end));
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 제목 날짜가 from 부터 to 까지(둘 다 포함)인 부분. 제목도 넣는다. */
+static List<String> readJournal(Path path, LocalDate from, LocalDate to) throws IOException {
+    List<String> result = new ArrayList<>();
+    boolean inRange = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDate date = headingDate(line);
+            if (date != null) {
+                inRange = !date.isBefore(from) && !date.isAfter(to);
+            }
+            if (inRange && !line.isEmpty()) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readJournal(Paths.get("journal.txt"), LocalDate.of(2026, 12, 23), LocalDate.of(2026, 12, 24))) {
+    System.out.println(line);
+}
+--- 파일 journal.txt
+2026년 12월 작업일지
+
+[2026-12-22]
+재고 실사
+
+[2026-12-23]
+단가표 갱신
+[완료] FLT-20 단가 변경
+
+[2026-12-24]
+주문 화면 배포
+--- 결과
+[2026-12-23]
+단가표 갱신
+[완료] FLT-20 단가 변경
+[2026-12-24]
+주문 화면 배포
+### 적용 기간(시작일~종료일)에 오늘이 든 줄 뽑기
+> 단가표 · 계약처럼 한 줄에 시작일과 종료일이 있을 때 지금 유효한 것만 고릅니다. 종료일이 비었으면 계속 유효한 것으로 봅니다. 종료일 당일은 유효합니다.
+--- 코드
+static final int FROM_COLUMN = 2;
+static final int TO_COLUMN = 3;
+
+/** day 가 적용 기간 안인 줄. */
+static List<String> readValid(Path path, LocalDate day) throws IOException {
+    String target = day.toString();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String[] columns = line.split(",", -1);
+            if (columns.length <= TO_COLUMN || !Character.isDigit((columns[FROM_COLUMN] + " ").charAt(0))) {
+                continue;
+            }
+            String to = columns[TO_COLUMN].trim();
+            if (columns[FROM_COLUMN].trim().compareTo(target) <= 0 && (to.isEmpty() || to.compareTo(target) >= 0)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+for (String line : readValid(Paths.get("price.txt"), today)) {
+    System.out.println(line);
+}
+--- 파일 price.txt
+부품,단가,시작일,종료일
+FLT-20,1200,2026-01-01,2026-12-23
+FLT-20,1350,2026-12-24,
+BRG-11,800,2026-06-01,2026-12-24
+GSK-07,300,2027-01-01,
+--- 결과
+FLT-20,1350,2026-12-24,
+BRG-11,800,2026-06-01,2026-12-24
+### 큰 파일에서 시작 시각까지 건너뛰기 (이분 탐색)
+> 수십 GB 로그의 뒤쪽 몇 분만 필요할 때 앞을 읽지 않습니다. 파일 가운데로 건너뛰어 시각을 확인하며 절반씩 좁힙니다. 로그가 시각순으로 쌓인 파일이어야 합니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+
+/** 줄 맨 앞의 날짜 · 시각. 날짜로 시작하지 않는 줄이면 null. */
+static LocalDateTime timeOf(String line) {
+    if (line.length() < TIME_LENGTH) {
+        return null;
+    }
+    try {
+        return LocalDateTime.parse(line.substring(0, TIME_LENGTH), LOG_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+/** position 뒤에서 처음 시작하는 로그의 시각. 없으면 null. */
+static LocalDateTime firstTimeAfter(RandomAccessFile file, long position) throws IOException {
+    if (position == 0) {
+        file.seek(0);
+    } else {
+        file.seek(position - 1);
+        file.readLine();
+    }
+    String line;
+    while ((line = file.readLine()) != null) {
+        LocalDateTime time = timeOf(line);
+        if (time != null) {
+            return time;
+        }
+    }
+    return null;
+}
+
+/** from 이후 첫 로그보다 조금 앞의 바이트 위치. 여기부터 읽으면 앞쪽을 건너뛴다. */
+static long findStart(Path path, LocalDateTime from) throws IOException {
+    try (RandomAccessFile file = new RandomAccessFile(path.toFile(), "r")) {
+        long low = 0;
+        long high = file.length();
+        while (low < high) {
+            long middle = (low + high) / 2;
+            LocalDateTime time = firstTimeAfter(file, middle);
+            if (time != null && time.isBefore(from)) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
+    }
+}
+
+/** from 부터 to 전까지의 줄. */
+static List<String> readBetween(Path path, LocalDateTime from, LocalDateTime to) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (InputStream in = Files.newInputStream(path)) {
+        in.skip(findStart(path, from));
+        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        boolean inRange = false;
+        String line;
+        while ((line = reader.readLine()) != null) {
+            LocalDateTime time = timeOf(line);
+            if (time != null) {
+                if (!time.isBefore(to)) {
+                    break;
+                }
+                inRange = !time.isBefore(from);
+            }
+            if (inRange) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path path = Paths.get("app.log");
+LocalDateTime from = LocalDateTime.of(2026, 12, 24, 13, 0);
+System.out.println("파일 " + Files.size(path) + "바이트 중 " + findStart(path, from) + "바이트를 건너뜀");
+for (String line : readBetween(path, from, from.plusHours(1))) {
+    System.out.println(line);
+}
+--- 결과
+파일 888바이트 중 553바이트를 건너뜀
+2026-12-24 13:45:30 ERROR 주문 저장 실패 orderNo=SO-1007
+java.lang.IllegalStateException: 단가 없음
+    at com.example.OrderService.save(OrderService.java:88)

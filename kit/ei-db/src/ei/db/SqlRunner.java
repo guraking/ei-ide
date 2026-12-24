@@ -15,6 +15,7 @@ import ei.db.console.RunHistory;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Deque;
@@ -164,6 +165,13 @@ public final class SqlRunner {
   public static boolean runAll(Project project, DbConfig given, List<String> sqls, java.util.function.BiConsumer<Integer, String> onDone) {
     if (sqls.isEmpty()) return false;
     DbConfig c = DbSettings.getInstance().latest(given);
+    if (!confirmAll(project, c, sqls, true)) return false;
+    runNext(project, c, List.copyOf(sqls), 0, onDone);
+    return true;
+  }
+
+  /** 여러 문장을 실행하기 전 확인. lint 면 쿼리 점검(LintGate)도 묻는다. 실행해도 되면 true. */
+  private static boolean confirmAll(Project project, DbConfig c, List<String> sqls, boolean lint) {
     boolean write = false;
     String danger = null;
     String ddl = null;
@@ -181,11 +189,87 @@ public final class SqlRunner {
       return false;
     }
     if ((danger != null || (c.production && write)) && !GuardDialog.confirm(project, c, String.join(STATEMENT_SEPARATOR, sqls), danger, null)) return false;
-    for (String sql : sqls) {
-      if (!ei.db.bench.LintGate.confirm(project, sql)) return false;
+    if (lint) {
+      for (String sql : sqls) {
+        if (!ei.db.bench.LintGate.confirm(project, sql)) return false;
+      }
     }
-    if (ddl != null && !confirmImplicitCommit(project, c, ddl)) return false;
-    runNext(project, c, List.copyOf(sqls), 0, onDone);
+    return ddl == null || confirmImplicitCommit(project, c, ddl);
+  }
+
+  /** runScript 의 문장마다 불린다. before · after 는 백그라운드, done 은 화면 스레드(프로젝트가 닫혔으면 부르지 않음). */
+  public interface Script {
+    /** 첫 문장 앞. 실행하지 않으려면 false. */
+    boolean before(Connection conn) throws SQLException;
+    /** i 번째 문장 뒤. 성공이면 result, 실패면 error 만 있다. 다음에 실행할 문장 번호(문장 수 이상이면 끝). */
+    int after(Connection conn, int i, QueryResult result, SQLException error) throws SQLException;
+    /** 끝까지 갔거나 멈춘 뒤 한 번. error 는 취소 · 접속 실패의 까닭(없으면 null), undone 은 커밋하지 않은 변경을 되돌렸는지. */
+    void done(String error, boolean undone);
+  }
+
+  /**
+   * 문장 여럿을 runAll 과 같은 확인(쿼리 점검은 뺀다) 한 번 뒤 작업 하나로 차례로 실행하고 문장마다 script 에 알린다(PL/SQL 작업대). 화면 스레드에서 부른다.
+   * 이 실행이 커밋하지 않고 남긴 변경은 끝나고 되돌린다. 그 접속에 다른 콘솔의 커밋하지 않은 변경이 섞여 있으면 되돌리지 않는다.
+   * 결과 창에는 보이지 않고 실행 기록에 남긴다. 확인에서 그만두면 아무것도 하지 않고 false(done 은 불리지 않는다).
+   */
+  public static boolean runScript(Project project, DbConfig given, List<String> sqls, Script script) {
+    if (sqls.isEmpty()) return false;
+    DbConfig c = DbSettings.getInstance().latest(given);
+    if (!confirmAll(project, c, sqls, false)) return false;
+    new Task.Backgroundable(project, EiDbBundle.message("runner.progress", c.name), true) {
+      @Override
+      public void run(@NotNull ProgressIndicator indicator) {
+        AtomicBoolean failed = new AtomicBoolean();
+        AtomicReference<Statement> mine = new AtomicReference<>();
+        ScheduledFuture<?> watch = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(
+            () -> cancelIfAsked(project, c, mine, indicator, failed), CANCEL_POLL_MS, CANCEL_POLL_MS, TimeUnit.MILLISECONDS);
+        String error = null;
+        DbSessions sessions = DbSessions.get(project);
+        // 커밋하지 않은 변경 수와, 그것이 모두 이 실행의 것인지
+        int pending = 0;
+        boolean own = false;
+        try {
+          Connection conn = sessions.connection(c);
+          int i = script.before(conn) ? 0 : sqls.size();
+          pending = sessions.pending(c.id);
+          own = pending == 0;
+          while (i < sqls.size()) {
+            String sql = sqls.get(i);
+            own &= sessions.pending(c.id) == pending;
+            long start = System.currentTimeMillis();
+            QueryResult result = null;
+            SQLException problem = null;
+            try {
+              result = sessions.run(c, sql, List.of(), indicator::isCanceled, mine);
+              record(project, c, sql, List.of(), result.millis(), result.isQuery() ? result.rows().size() : result.updateCount(), true);
+            } catch (SQLException e) {
+              record(project, c, sql, List.of(), System.currentTimeMillis() - start, RunHistory.NO_COUNT, false);
+              if (e instanceof DbSessions.CancelledException) throw e;
+              problem = e;
+            }
+            pending = sessions.pending(c.id);
+            if (pending == 0) own = true;
+            i = script.after(conn, i, result, problem);
+          }
+        } catch (SQLException | RuntimeException e) {
+          error = ResultView.message(e);
+        } finally {
+          watch.cancel(false);
+        }
+        boolean undone = false;
+        if (own && pending > 0 && sessions.pending(c.id) == pending) {
+          try {
+            sessions.rollback(c.id);
+            undone = true;
+          } catch (SQLException e) {
+            if (error == null) error = ResultView.message(e);
+          }
+        }
+        String why = error;
+        boolean back = undone;
+        ApplicationManager.getApplication().invokeLater(() -> script.done(why, back), project.getDisposed());
+      }
+    }.queue();
     return true;
   }
 

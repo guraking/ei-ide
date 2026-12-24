@@ -1,0 +1,1886 @@
+## 웹 접속 로그
+--- 파일 access.log
+10.0.0.11 - kim01 [24/Dec/2026:08:59:58 +0900] "GET /orders HTTP/1.1" 200 8120 45
+10.0.0.11 - kim01 [24/Dec/2026:08:59:58 +0900] "GET /static/app.js HTTP/1.1" 304 - 2
+10.0.0.11 - kim01 [24/Dec/2026:09:00:03 +0900] "GET /api/orders?page=1&size=20 HTTP/1.1" 200 1532 120
+10.0.0.12 - lee02 [24/Dec/2026:09:00:05 +0900] "GET /api/orders/1001 HTTP/1.1" 200 640 35
+192.0.2.77 - - [24/Dec/2026:09:00:07 +0900] "GET /admin/login HTTP/1.1" 404 196 3
+10.0.0.11 - kim01 [24/Dec/2026:09:00:09 +0900] "POST /api/orders HTTP/1.1" 500 310 2310
+10.0.0.12 - lee02 [24/Dec/2026:09:01:20 +0900] "GET /api/orders/1002?detail=Y HTTP/1.1" 200 655 38
+192.0.2.77 - - [24/Dec/2026:09:01:22 +0900] "GET /.env HTTP/1.1" 404 196 2
+10.0.0.13 - park03 [24/Dec/2026:10:15:01 +0900] "DELETE /api/orders/1002 HTTP/1.1" 204 - 60
+10.0.0.13 - park03 [24/Dec/2026:10:15:02 +0900] "GET /api/orders?page=2&size=20 HTTP/1.1" 200 1498 1180
+10.0.0.12 - lee02 [24/Dec/2026:12:30:41 +0900] "GET /api/parts/FLT-20 HTTP/1.1" 503 88 5002
+192.0.2.80 - - [24/Dec/2026:12:31:00 +0900] "-" 400 - 0
+### 접속 로그에서 메서드와 URL 만 뽑기 (큰따옴표 안)
+> 접속 로그의 요청 줄은 첫 번째 큰따옴표 사이에 있습니다. "-" 처럼 요청 줄이 없는 깨진 접속은 건너뜁니다.
+--- 코드
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf('"');
+        int end = line.indexOf('"', start + 1);
+        if (start < 0 || end < 0) {
+            continue;
+        }
+        String[] request = line.substring(start + 1, end).split(" ");
+        if (request.length >= 2) {
+            System.out.println(request[0] + " " + request[1]);
+        }
+    }
+}
+--- 결과
+GET /orders
+GET /static/app.js
+GET /api/orders?page=1&size=20
+GET /api/orders/1001
+GET /admin/login
+POST /api/orders
+GET /api/orders/1002?detail=Y
+GET /.env
+DELETE /api/orders/1002
+GET /api/orders?page=2&size=20
+GET /api/parts/FLT-20
+### Tomcat 접속 로그 한 줄을 DTO 로 만들기 (%h %l %u %t "%r" %s %b %D)
+> server.xml 의 AccessLogValve pattern 끝에 %D(걸린 시간 ms)를 붙인 모양입니다. 응답 본문이 없으면 크기가 - 로 찍히므로 0 으로 바꿉니다. 모양이 다르면 null 을 돌려줍니다. Tomcat 10 부터 %D 는 마이크로초이므로 1000 으로 나눕니다.
+--- 코드
+static class Access {
+    String ip;
+    String user;
+    OffsetDateTime time;
+    String method;
+    String url;
+    int status;
+    long bytes;
+    long millis;
+}
+
+static final DateTimeFormatter ACCESS_TIME = DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+
+/** 한 줄을 읽는다. 요청 줄이 깨졌거나 모양이 다르면 null. */
+static Access parse(String line) {
+    String[] parts = line.split("\"");
+    if (parts.length < 3) {
+        return null;
+    }
+    String[] head = parts[0].trim().split(" ");
+    String[] request = parts[1].split(" ");
+    String[] tail = parts[2].trim().split(" ");
+    if (head.length < 5 || request.length < 2 || tail.length < 3) {
+        return null;
+    }
+    Access access = new Access();
+    access.ip = head[0];
+    access.user = head[2];
+    access.time = OffsetDateTime.parse((head[3] + " " + head[4]).replace("[", "").replace("]", ""), ACCESS_TIME);
+    access.method = request[0];
+    access.url = request[1];
+    access.status = Integer.parseInt(tail[0]);
+    access.bytes = tail[1].equals("-") ? 0 : Long.parseLong(tail[1]);
+    access.millis = Long.parseLong(tail[2]);
+    return access;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Access a = parse(line);
+        if (a == null) {
+            System.out.println("건너뜀: " + line);
+        } else {
+            System.out.println(a.time.toLocalDateTime() + " " + a.ip + " " + a.user + " " + a.method + " " + a.url
+                    + " " + a.status + " " + a.bytes + "바이트 " + a.millis + "ms");
+        }
+    }
+}
+--- 결과
+2026-12-24T08:59:58 10.0.0.11 kim01 GET /orders 200 8120바이트 45ms
+2026-12-24T08:59:58 10.0.0.11 kim01 GET /static/app.js 304 0바이트 2ms
+2026-12-24T09:00:03 10.0.0.11 kim01 GET /api/orders?page=1&size=20 200 1532바이트 120ms
+2026-12-24T09:00:05 10.0.0.12 lee02 GET /api/orders/1001 200 640바이트 35ms
+2026-12-24T09:00:07 192.0.2.77 - GET /admin/login 404 196바이트 3ms
+2026-12-24T09:00:09 10.0.0.11 kim01 POST /api/orders 500 310바이트 2310ms
+2026-12-24T09:01:20 10.0.0.12 lee02 GET /api/orders/1002?detail=Y 200 655바이트 38ms
+2026-12-24T09:01:22 192.0.2.77 - GET /.env 404 196바이트 2ms
+2026-12-24T10:15:01 10.0.0.13 park03 DELETE /api/orders/1002 204 0바이트 60ms
+2026-12-24T10:15:02 10.0.0.13 park03 GET /api/orders?page=2&size=20 200 1498바이트 1180ms
+2026-12-24T12:30:41 10.0.0.12 lee02 GET /api/parts/FLT-20 503 88바이트 5002ms
+건너뜀: 192.0.2.80 - - [24/Dec/2026:12:31:00 +0900] "-" 400 - 0
+### Nginx combined 로그 한 줄을 DTO 로 만들기 (Referer · User-Agent · request_time)
+> combined 형식 끝에 $request_time(초)을 붙인 모양입니다. 큰따옴표로 나누면 Referer 는 3번째, User-Agent 는 5번째 조각입니다. 초를 밀리초로 바꿔 담습니다.
+--- 코드
+static class Access {
+    String ip;
+    String method;
+    String url;
+    int status;
+    String referer;
+    String userAgent;
+    long millis;
+}
+
+/** 한 줄을 읽는다. 모양이 다르면 null. */
+static Access parse(String line) {
+    String[] parts = line.split("\"");
+    if (parts.length < 7) {
+        return null;
+    }
+    String[] request = parts[1].split(" ");
+    String[] result = parts[2].trim().split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    Access access = new Access();
+    access.ip = line.substring(0, line.indexOf(' '));
+    access.method = request[0];
+    access.url = request[1];
+    access.status = Integer.parseInt(result[0]);
+    access.referer = parts[3].equals("-") ? "" : parts[3];
+    access.userAgent = parts[5];
+    access.millis = new BigDecimal(parts[6].trim()).movePointRight(3).longValue();
+    return access;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        Access a = parse(line);
+        if (a != null) {
+            System.out.println(a.method + " " + a.url + " " + a.status + " " + a.millis + "ms");
+            System.out.println("  Referer [" + a.referer + "]");
+            System.out.println("  User-Agent [" + a.userAgent + "]");
+        }
+    }
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:03 +0900] "GET /api/orders?page=1 HTTP/1.1" 200 1532 "https://www.example.com/orders" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0" 0.120
+10.0.0.12 - - [24/Dec/2026:09:00:05 +0900] "POST /api/orders HTTP/1.1" 201 88 "-" "okhttp/4.12.0" 1.045
+192.0.2.80 - - [24/Dec/2026:09:00:07 +0900] "" 400 0 "-" "-" 0.000
+--- 결과
+GET /api/orders?page=1 200 120ms
+  Referer [https://www.example.com/orders]
+  User-Agent [Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0]
+POST /api/orders 201 1045ms
+  Referer []
+  User-Agent [okhttp/4.12.0]
+### 접속 로그의 시각을 LocalDateTime 으로 바꾸기 (24/Dec/2026:09:00:03 +0900)
+> 월 이름이 영어라 Locale.ENGLISH 를 주지 않으면 한국어 윈도우에서 예외가 납니다. 서버가 UTC 로 찍는 로그(+0000)도 한국 시각으로 바꿉니다.
+--- 코드
+static final DateTimeFormatter ACCESS_TIME = DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+
+/** 대괄호 안의 시각을 한국 시각으로. 없거나 모양이 다르면 null. */
+static LocalDateTime koreaTime(String line) {
+    int start = line.indexOf('[');
+    int end = line.indexOf(']', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    try {
+        return OffsetDateTime.parse(line.substring(start + 1, end), ACCESS_TIME)
+                .atZoneSameInstant(ZoneId.of("Asia/Seoul")).toLocalDateTime();
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(koreaTime(line));
+    }
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:03 +0900] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.11 - - [23/Dec/2026:23:30:10 +0000] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.11 - - [시각 없음] "GET /api/orders HTTP/1.1" 200 1532
+--- 결과
+2026-12-24T09:00:03
+2026-12-24T08:30:10
+null
+### URL 별 호출 건수 많은 순 (쿼리스트링은 떼고)
+> ?page=1 과 ?page=2 를 같은 URL 로 셉니다. 물음표가 없으면 URL 전체를 씁니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        if (path != null) {
+            counts.merge(path, 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> list = new ArrayList<>(counts.entrySet());
+list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+for (Map.Entry<String, Integer> e : list) {
+    System.out.println(e.getValue() + " " + e.getKey());
+}
+--- 결과
+3 /api/orders
+2 /api/orders/1002
+1 /.env
+1 /admin/login
+1 /api/orders/1001
+1 /api/parts/FLT-20
+1 /orders
+1 /static/app.js
+### 경로 속 번호를 {id} 로 묶어 API 별 건수 세기
+> /api/orders/1001 과 /api/orders/1002 를 한 API 로 셉니다. 숫자가 하나라도 든 경로 조각을 {id} 로 바꾸므로 FLT-20 같은 품번도 묶입니다. v1 같은 버전 조각은 그대로 둡니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+static String template(String path) {
+    StringBuilder result = new StringBuilder();
+    for (String part : path.substring(1).split("/")) {
+        boolean version = part.length() == 2 && part.charAt(0) == 'v';
+        boolean hasDigit = false;
+        for (char c : part.toCharArray()) {
+            hasDigit = hasDigit || c >= '0' && c <= '9';
+        }
+        result.append('/').append(hasDigit && !version ? "{id}" : part);
+    }
+    return result.toString();
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        if (path != null && path.startsWith("/")) {
+            counts.merge(template(path), 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getValue() + " " + e.getKey());
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:03 +0900] "GET /api/v1/orders/1001 HTTP/1.1" 200 640
+10.0.0.11 - - [24/Dec/2026:09:00:04 +0900] "GET /api/v1/orders/1002?detail=Y HTTP/1.1" 200 655
+10.0.0.11 - - [24/Dec/2026:09:00:05 +0900] "GET /api/v1/orders/1002/items/3 HTTP/1.1" 200 120
+10.0.0.11 - - [24/Dec/2026:09:00:06 +0900] "GET /api/v1/parts/FLT-20 HTTP/1.1" 200 88
+10.0.0.11 - - [24/Dec/2026:09:00:07 +0900] "GET / HTTP/1.1" 200 88
+--- 결과
+1 /
+2 /api/v1/orders/{id}
+1 /api/v1/orders/{id}/items/{id}
+1 /api/v1/parts/{id}
+### 정적 파일(js · css · 이미지)을 빼고 보기
+> 화면 하나에 정적 파일 요청이 수십 개씩 붙어 실제 호출이 안 보일 때 씁니다. 쿼리스트링을 뗀 뒤 확장자를 봐야 app.js?v=3 도 걸러집니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+static final String[] STATIC_ENDS = {".js", ".css", ".png", ".jpg", ".gif", ".svg", ".ico", ".woff2", ".map"};
+
+static boolean isStatic(String path) {
+    String lower = path.toLowerCase(Locale.ENGLISH);
+    for (String end : STATIC_ENDS) {
+        if (lower.endsWith(end)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 사용
+int skipped = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        if (path != null && isStatic(path)) {
+            skipped++;
+        } else {
+            System.out.println(line);
+        }
+    }
+}
+System.out.println("뺀 줄 " + skipped);
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /orders HTTP/1.1" 200 8120
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /static/app.js?v=3 HTTP/1.1" 200 90211
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /img/LOGO.PNG HTTP/1.1" 304 -
+10.0.0.11 - - [24/Dec/2026:09:00:02 +0900] "GET /api/orders?sort=a.css HTTP/1.1" 200 1532
+--- 결과
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /orders HTTP/1.1" 200 8120
+10.0.0.11 - - [24/Dec/2026:09:00:02 +0900] "GET /api/orders?sort=a.css HTTP/1.1" 200 1532
+뺀 줄 2
+### 상태 코드별 건수 (200 · 404 · 500)
+> 닫는 큰따옴표 바로 뒤 세 자리가 상태 코드입니다. 요청 줄이 깨진 400 도 함께 셉니다.
+--- 코드
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!statusOf(line).isEmpty()) {
+            counts.merge(statusOf(line), 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue());
+}
+--- 결과
+200 5
+204 1
+304 1
+400 1
+404 2
+500 1
+503 1
+### URL 별로 2xx · 3xx · 4xx · 5xx 건수 표 만들기
+> 상태 코드의 첫 자리로 나눠 URL 마다 한 줄로 봅니다. 어느 API 에 에러가 몰리는지 바로 보입니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+Map<String, int[]> table = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        String status = statusOf(line);
+        if (path != null && !status.isEmpty()) {
+            int group = status.charAt(0) - '0';
+            if (group >= 1 && group <= 5) {
+                table.computeIfAbsent(path, key -> new int[6])[group]++;
+            }
+        }
+    }
+}
+System.out.println("  2xx  3xx  4xx  5xx  URL");
+for (Map.Entry<String, int[]> e : table.entrySet()) {
+    int[] c = e.getValue();
+    System.out.println(String.format("%5d%5d%5d%5d  %s", c[2], c[3], c[4], c[5], e.getKey()));
+}
+--- 결과
+  2xx  3xx  4xx  5xx  URL
+    0    0    1    0  /.env
+    0    0    1    0  /admin/login
+    2    0    0    1  /api/orders
+    1    0    0    0  /api/orders/1001
+    2    0    0    0  /api/orders/1002
+    0    0    0    1  /api/parts/FLT-20
+    1    0    0    0  /orders
+    0    1    0    0  /static/app.js
+### 5xx 만 보기 (서버 에러 요청)
+> 상태 코드가 5 로 시작하는 줄만 봅니다. 응답 크기 500 이나 URL 속 500 과 섞이지 않게 위치로 확인합니다.
+--- 코드
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (statusOf(line).startsWith("5")) {
+            System.out.println(line);
+        }
+    }
+}
+--- 결과
+10.0.0.11 - kim01 [24/Dec/2026:09:00:09 +0900] "POST /api/orders HTTP/1.1" 500 310 2310
+10.0.0.12 - lee02 [24/Dec/2026:12:30:41 +0900] "GET /api/parts/FLT-20 HTTP/1.1" 503 88 5002
+### 4xx 가 많은 URL 상위 n개
+> 권한(401 · 403)과 잘못된 파라미터(400)를 함께 봅니다. 상태 코드와 URL 을 묶어 세고 앞에서 n개만 보여 줍니다. n개보다 적으면 있는 만큼만 나옵니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+/** 건수가 많은 순. 건수가 같으면 이름 순. */
+static List<Map.Entry<String, Integer>> sorted(Map<String, Integer> counts) {
+    List<Map.Entry<String, Integer>> list = new ArrayList<>(new TreeMap<>(counts).entrySet());
+    list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+    return list;
+}
+
+// 사용
+int top = 3;
+Map<String, Integer> counts = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String status = statusOf(line);
+        String path = pathOf(line);
+        if (status.startsWith("4") && path != null) {
+            counts.merge(status + " " + path, 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> list = sorted(counts);
+for (Map.Entry<String, Integer> e : list.subList(0, Math.min(top, list.size()))) {
+    System.out.println(e.getValue() + "건 " + e.getKey());
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /api/orders HTTP/1.1" 401 88
+10.0.0.11 - - [24/Dec/2026:09:00:02 +0900] "GET /api/orders HTTP/1.1" 401 88
+10.0.0.12 - - [24/Dec/2026:09:00:03 +0900] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.12 - - [24/Dec/2026:09:00:04 +0900] "POST /api/parts HTTP/1.1" 400 120
+10.0.0.12 - - [24/Dec/2026:09:00:05 +0900] "POST /api/parts HTTP/1.1" 400 120
+10.0.0.12 - - [24/Dec/2026:09:00:06 +0900] "POST /api/parts HTTP/1.1" 400 120
+10.0.0.13 - - [24/Dec/2026:09:00:07 +0900] "GET /admin/users HTTP/1.1" 403 60
+10.0.0.13 - - [24/Dec/2026:09:00:08 +0900] "GET /old.html HTTP/1.1" 404 196
+--- 결과
+3건 400 /api/parts
+2건 401 /api/orders
+1건 403 /admin/users
+### 404 URL 목록과 마지막으로 불린 시각
+> 지운 화면이나 오타 링크를 정리할 때 씁니다. URL 마다 한 번만 보여 주고 시각은 마지막 것으로 남깁니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+Map<String, String> last = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        int start = line.indexOf('[');
+        int end = line.indexOf(' ', start);
+        if (path != null && start >= 0 && end > start && statusOf(line).equals("404")) {
+            last.put(path, line.substring(start + 1, end));
+        }
+    }
+}
+for (Map.Entry<String, String> e : last.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue());
+}
+--- 결과
+/.env 24/Dec/2026:09:01:22
+/admin/login 24/Dec/2026:09:00:07
+### 404 링크가 걸려 있는 페이지 찾기 (Referer)
+> 깨진 링크는 URL 보다 「어느 페이지에서 눌렀나」 를 알아야 고칩니다. Referer 가 - 면 주소를 직접 친 것이라 뺍니다.
+--- 코드
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+Set<String> links = new TreeSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] parts = line.split("\"");
+        if (parts.length > 3 && statusOf(line).equals("404") && !parts[3].equals("-")) {
+            links.add(parts[3] + " → " + parts[1]);
+        }
+    }
+}
+for (String link : links) {
+    System.out.println(link);
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /help/old.html HTTP/1.1" 404 196 "https://www.example.com/notice/15" "Mozilla/5.0"
+10.0.0.12 - - [24/Dec/2026:09:00:05 +0900] "GET /help/old.html HTTP/1.1" 404 196 "https://www.example.com/notice/15" "Mozilla/5.0"
+10.0.0.12 - - [24/Dec/2026:09:00:09 +0900] "GET /wp-login.php HTTP/1.1" 404 196 "-" "curl/8.5.0"
+10.0.0.13 - - [24/Dec/2026:09:01:00 +0900] "GET /img/banner.png HTTP/1.1" 404 196 "https://www.example.com/main" "Mozilla/5.0"
+10.0.0.13 - - [24/Dec/2026:09:01:00 +0900] "GET /main HTTP/1.1" 200 8120 "https://www.example.com/" "Mozilla/5.0"
+--- 결과
+https://www.example.com/main → GET /img/banner.png HTTP/1.1
+https://www.example.com/notice/15 → GET /help/old.html HTTP/1.1
+### IP 별 접속 건수 상위 n개
+> 줄의 첫 단어가 IP 입니다. 프록시 뒤에 있으면 모두 프록시 IP 로 나오므로 그때는 X-Forwarded-For 로 셉니다.
+--- 코드
+/** 건수가 많은 순. 건수가 같으면 이름 순. */
+static List<Map.Entry<String, Integer>> sorted(Map<String, Integer> counts) {
+    List<Map.Entry<String, Integer>> list = new ArrayList<>(new TreeMap<>(counts).entrySet());
+    list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+    return list;
+}
+
+// 사용
+int top = 2;
+Map<String, Integer> counts = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int space = line.indexOf(' ');
+        if (space > 0) {
+            counts.merge(line.substring(0, space), 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> list = sorted(counts);
+for (Map.Entry<String, Integer> e : list.subList(0, Math.min(top, list.size()))) {
+    System.out.println(e.getKey() + " " + e.getValue() + "건");
+}
+--- 결과
+10.0.0.11 4건
+10.0.0.12 3건
+### X-Forwarded-For 로 실제 사용자 IP 세기
+> 로드밸런서 뒤의 WAS 는 접속 IP 가 모두 같습니다. pattern 끝에 "%{X-Forwarded-For}i" 를 붙여 남긴 값에서 맨 앞이 사용자 IP 입니다. 값이 없으면 접속 IP 를 씁니다. 사용자가 헤더를 꾸밀 수 있으므로 차단 근거로만 쓰지는 않습니다.
+--- 코드
+static String clientIp(String line) {
+    String[] parts = line.split("\"");
+    String forwarded = parts.length > 3 ? parts[3].split(",")[0].trim() : "-";
+    return forwarded.isEmpty() || forwarded.equals("-") ? line.split(" ")[0] : forwarded;
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.isEmpty()) {
+            counts.merge(clientIp(line), 1, Integer::sum);
+        }
+    }
+}
+System.out.println(counts);
+--- 파일 access.log
+10.0.0.1 - - [24/Dec/2026:09:00:01 +0900] "GET /orders HTTP/1.1" 200 8120 "192.0.2.10, 10.0.0.1"
+10.0.0.1 - - [24/Dec/2026:09:00:02 +0900] "GET /orders HTTP/1.1" 200 8120 "192.0.2.11"
+10.0.0.1 - - [24/Dec/2026:09:00:03 +0900] "GET /api/orders HTTP/1.1" 200 1532 "192.0.2.10, 10.0.0.1"
+10.0.0.1 - - [24/Dec/2026:09:00:04 +0900] "GET /health HTTP/1.1" 200 2 "-"
+--- 결과
+{10.0.0.1=1, 192.0.2.10=2, 192.0.2.11=1}
+### 한 IP 가 한 일을 순서대로 보기
+> 신고가 들어온 IP 나 이상한 접속을 따라갈 때 씁니다. IP 뒤에 공백을 붙여 10.0.0.1 로 찾을 때 10.0.0.11 이 섞이지 않게 합니다.
+--- 코드
+/** 요청 줄("GET /url HTTP/1.1")을 공백으로 나눈 것: 메서드 · URL · 버전. 깨진 줄이면 null. */
+static String[] requestOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    return request.length < 2 ? null : request;
+}
+
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+String ip = "192.0.2.77";
+int no = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] request = requestOf(line);
+        if (line.startsWith(ip + " ") && request != null) {
+            no++;
+            int colon = line.indexOf(':');
+            String time = line.substring(colon + 1, line.indexOf(' ', colon));
+            System.out.println(no + ". " + time + " " + request[0] + " " + request[1] + " → " + statusOf(line));
+        }
+    }
+}
+--- 결과
+1. 09:00:07 GET /admin/login → 404
+2. 09:01:22 GET /.env → 404
+### 시간대별 접속 건수 (접속이 없던 시간도 0 으로)
+> [24/Dec/2026:09:00:03 에서 첫 콜론 뒤 두 자리가 시입니다. 배열로 세면 접속이 없던 시간도 0 으로 나옵니다. 하루치 파일 하나를 읽을 때 쓰고, 보여 줄 시간은 from · to 로 고릅니다.
+--- 코드
+// 사용
+int[] counts = new int[24];
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int colon = line.indexOf(':', line.indexOf('[') + 1);
+        if (line.contains("[") && colon > 0 && line.length() > colon + 2) {
+            counts[Integer.parseInt(line.substring(colon + 1, colon + 3))]++;
+        }
+    }
+}
+int from = 7;
+int to = 13;
+for (int hour = from; hour <= to; hour++) {
+    System.out.println(String.format("%02d시 %d건", hour, counts[hour]));
+}
+--- 결과
+07시 0건
+08시 2건
+09시 6건
+10시 2건
+11시 0건
+12시 2건
+13시 0건
+### 특정 URL 의 시간대별 건수를 막대로 보기
+> 한 API 가 언제 몰리는지 글자 막대로 봅니다. 건수가 많으면 막대 하나가 뜻하는 건수(unit)를 키웁니다. URL 뒤에 공백이나 ? 가 올 때만 세므로 하위 경로는 빠집니다.
+--- 코드
+// 사용
+String url = "/api/orders";
+int unit = 1;
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int colon = line.indexOf(':', line.indexOf('[') + 1);
+        if (colon > 0 && (line.contains(" " + url + " ") || line.contains(" " + url + "?"))) {
+            counts.merge(line.substring(colon + 1, colon + 3), 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    StringBuilder bar = new StringBuilder();
+    for (int i = 0; i < e.getValue(); i += unit) {
+        bar.append('■');
+    }
+    System.out.println(e.getKey() + "시 " + bar + " " + e.getValue());
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:08:58:01 +0900] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /api/orders?page=1 HTTP/1.1" 200 1532
+10.0.0.12 - - [24/Dec/2026:09:00:02 +0900] "GET /api/orders/1001 HTTP/1.1" 200 640
+10.0.0.12 - - [24/Dec/2026:09:10:03 +0900] "POST /api/orders HTTP/1.1" 201 88
+10.0.0.13 - - [24/Dec/2026:09:40:04 +0900] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.13 - - [24/Dec/2026:11:00:05 +0900] "GET /api/orders?page=2 HTTP/1.1" 200 1532
+--- 결과
+08시 ■ 1
+09시 ■■■ 3
+11시 ■ 1
+### 분당 최대 요청 수와 그 시각 (피크)
+> 부하 테스트 목표를 정할 때 실제 피크를 봅니다. [ 뒤의 날짜부터 분까지(17글자)를 키로 셉니다. 초당으로 보려면 길이를 20 으로 바꿉니다.
+--- 코드
+static final int MINUTE_LENGTH = "24/Dec/2026:09:00".length();
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int start = line.indexOf('[') + 1;
+        if (start > 0 && line.length() > start + MINUTE_LENGTH) {
+            counts.merge(line.substring(start, start + MINUTE_LENGTH), 1, Integer::sum);
+        }
+    }
+}
+int max = 0;
+String peak = "없음";
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    if (e.getValue() > max) {
+        max = e.getValue();
+        peak = e.getKey();
+    }
+}
+System.out.println("분당 최대 " + max + "건 (" + peak + ")");
+--- 결과
+분당 최대 4건 (24/Dec/2026:09:00)
+### 느린 요청 상위 n개 (응답 시간 큰 순)
+> 걸린 시간이 기준보다 큰 요청만 모아 정렬합니다. 시간은 줄의 마지막 숫자(%D)입니다. 줄 끝이 숫자가 아니면 건너뜁니다.
+--- 코드
+static class Slow {
+    final long millis;
+    final String line;
+
+    Slow(long millis, String line) {
+        this.millis = millis;
+        this.line = line;
+    }
+}
+
+/** 줄 끝의 숫자. 숫자가 아니면 -1. */
+static long millisOf(String line) {
+    String last = line.substring(line.lastIndexOf(' ') + 1);
+    for (char c : last.toCharArray()) {
+        if (c < '0' || c > '9') {
+            return -1;
+        }
+    }
+    return last.isEmpty() ? -1 : Long.parseLong(last);
+}
+
+// 사용
+long limitMs = 1000;
+int top = 3;
+List<Slow> list = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        long millis = millisOf(line);
+        if (millis >= limitMs) {
+            list.add(new Slow(millis, line));
+        }
+    }
+}
+list.sort(Comparator.comparing(slow -> -slow.millis));
+for (Slow slow : list.subList(0, Math.min(top, list.size()))) {
+    System.out.println(slow.millis + "ms " + slow.line);
+}
+--- 결과
+5002ms 10.0.0.12 - lee02 [24/Dec/2026:12:30:41 +0900] "GET /api/parts/FLT-20 HTTP/1.1" 503 88 5002
+2310ms 10.0.0.11 - kim01 [24/Dec/2026:09:00:09 +0900] "POST /api/orders HTTP/1.1" 500 310 2310
+1180ms 10.0.0.13 - park03 [24/Dec/2026:10:15:02 +0900] "GET /api/orders?page=2&size=20 HTTP/1.1" 200 1498 1180
+### URL 별 건수 · 평균 · 최대 응답 시간
+> 어쩌다 한 번 느린 API 와 늘 느린 API 를 구분합니다. LongSummaryStatistics 하나가 건수 · 평균 · 최대를 모두 셉니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+/** 요청 줄 뒤의 값들: [0] 상태 코드 · [1] 응답 크기 · [2] 걸린 시간(ms). 깨진 줄이면 null. */
+static String[] tailOf(String line) {
+    int end = line.lastIndexOf("\" ");
+    String[] tail = end < 0 ? new String[0] : line.substring(end + 2).trim().split(" ");
+    return tail.length < 3 ? null : tail;
+}
+
+// 사용
+Map<String, java.util.LongSummaryStatistics> stats = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        String[] tail = tailOf(line);
+        if (path != null && tail != null) {
+            stats.computeIfAbsent(path, key -> new java.util.LongSummaryStatistics()).accept(Long.parseLong(tail[2]));
+        }
+    }
+}
+for (Map.Entry<String, java.util.LongSummaryStatistics> e : stats.entrySet()) {
+    java.util.LongSummaryStatistics s = e.getValue();
+    System.out.println(e.getKey() + " " + s.getCount() + "건 평균 " + Math.round(s.getAverage()) + "ms 최대 " + s.getMax() + "ms");
+}
+--- 결과
+/.env 1건 평균 2ms 최대 2ms
+/admin/login 1건 평균 3ms 최대 3ms
+/api/orders 3건 평균 1203ms 최대 2310ms
+/api/orders/1001 1건 평균 35ms 최대 35ms
+/api/orders/1002 2건 평균 49ms 최대 60ms
+/api/parts/FLT-20 1건 평균 5002ms 최대 5002ms
+/orders 1건 평균 45ms 최대 45ms
+/static/app.js 1건 평균 2ms 최대 2ms
+### URL 별 95% 응답 시간 (p95)
+> 평균은 몇 건의 아주 느린 요청에 끌려갑니다. 시간을 정렬해 95% 자리의 값을 봅니다. 건수가 20건보다 적으면 최댓값과 같아집니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+/** 요청 줄 뒤의 값들: [0] 상태 코드 · [1] 응답 크기 · [2] 걸린 시간(ms). 깨진 줄이면 null. */
+static String[] tailOf(String line) {
+    int end = line.lastIndexOf("\" ");
+    String[] tail = end < 0 ? new String[0] : line.substring(end + 2).trim().split(" ");
+    return tail.length < 3 ? null : tail;
+}
+
+static long percentile(List<Long> millis, int percent) {
+    Collections.sort(millis);
+    int index = (int) Math.ceil(millis.size() * percent / 100.0) - 1;
+    return millis.get(Math.max(index, 0));
+}
+
+// 사용
+Map<String, List<Long>> times = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        String[] tail = tailOf(line);
+        if (path != null && tail != null) {
+            times.computeIfAbsent(path, key -> new ArrayList<>()).add(Long.parseLong(tail[2]));
+        }
+    }
+}
+for (Map.Entry<String, List<Long>> e : times.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue().size() + "건 p50 " + percentile(e.getValue(), 50) + "ms p95 " + percentile(e.getValue(), 95) + "ms");
+}
+--- 결과
+/.env 1건 p50 2ms p95 2ms
+/admin/login 1건 p50 3ms p95 3ms
+/api/orders 3건 p50 1180ms p95 2310ms
+/api/orders/1001 1건 p50 35ms p95 35ms
+/api/orders/1002 2건 p50 38ms p95 60ms
+/api/parts/FLT-20 1건 p50 5002ms p95 5002ms
+/orders 1건 p50 45ms p95 45ms
+/static/app.js 1건 p50 2ms p95 2ms
+### 응답 시간 구간별 건수 (100ms 미만 · 1초 미만 · 3초 이상)
+> 전체 요청 가운데 사용자가 느리다고 느끼는 비율을 봅니다. 구간 경계는 LIMITS 배열만 바꿉니다.
+--- 코드
+/** 요청 줄 뒤의 값들: [0] 상태 코드 · [1] 응답 크기 · [2] 걸린 시간(ms). 깨진 줄이면 null. */
+static String[] tailOf(String line) {
+    int end = line.lastIndexOf("\" ");
+    String[] tail = end < 0 ? new String[0] : line.substring(end + 2).trim().split(" ");
+    return tail.length < 3 ? null : tail;
+}
+
+static final long[] LIMITS = {100, 1000, 3000};
+
+// 사용
+int[] counts = new int[LIMITS.length + 1];
+int total = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] tail = tailOf(line);
+        if (tail == null) {
+            continue;
+        }
+        int slot = 0;
+        while (slot < LIMITS.length && Long.parseLong(tail[2]) >= LIMITS[slot]) {
+            slot++;
+        }
+        counts[slot]++;
+        total++;
+    }
+}
+for (int i = 0; i < counts.length; i++) {
+    String name = i < LIMITS.length ? LIMITS[i] + "ms 미만" : LIMITS[i - 1] + "ms 이상";
+    System.out.println(name + " " + counts[i] + "건 (" + (total == 0 ? 0 : counts[i] * 100 / total) + "%)");
+}
+--- 결과
+100ms 미만 8건 (66%)
+1000ms 미만 1건 (8%)
+3000ms 미만 2건 (16%)
+3000ms 이상 1건 (8%)
+### 느린 곳이 Nginx 인지 WAS 인지 가려내기 (request_time · upstream_response_time)
+> log_format 끝에 rt=$request_time urt=$upstream_response_time 을 붙인 로그입니다. 전체 시간만 길면 응답을 받는 쪽 네트워크가 느린 것이고, 둘 다 길면 WAS 가 느린 것입니다. WAS 까지 안 간 요청은 urt 가 - 입니다.
+--- 코드
+/** key 바로 뒤의 값(공백 전까지). 없으면 null. */
+static String valueOf(String line, String key) {
+    int from = line.indexOf(key);
+    if (from < 0) {
+        return null;
+    }
+    from += key.length();
+    int to = line.indexOf(' ', from);
+    return line.substring(from, to < 0 ? line.length() : to);
+}
+
+// 사용
+double limit = 1.0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String total = valueOf(line, " rt=");
+        String was = valueOf(line, " urt=");
+        if (total == null || was == null || Double.parseDouble(total) < limit) {
+            continue;
+        }
+        double wasTime = was.equals("-") ? 0 : Double.parseDouble(was);
+        String where = wasTime >= limit ? "WAS 느림" : "전송 느림";
+        System.out.println(where + " 전체 " + total + "초 WAS " + was + "초 " + line.substring(line.indexOf('"')));
+    }
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /api/orders HTTP/1.1" 200 1532 rt=0.120 urt=0.118
+10.0.0.11 - - [24/Dec/2026:09:00:02 +0900] "GET /api/report HTTP/1.1" 200 90211 rt=4.310 urt=4.302
+10.0.0.12 - - [24/Dec/2026:09:00:03 +0900] "GET /api/export HTTP/1.1" 200 73400320 rt=12.500 urt=0.420
+10.0.0.12 - - [24/Dec/2026:09:00:09 +0900] "GET /files/manual.pdf HTTP/1.1" 200 5242880 rt=2.700 urt=-
+--- 결과
+WAS 느림 전체 4.310초 WAS 4.302초 "GET /api/report HTTP/1.1" 200 90211 rt=4.310 urt=4.302
+전송 느림 전체 12.500초 WAS 0.420초 "GET /api/export HTTP/1.1" 200 73400320 rt=12.500 urt=0.420
+전송 느림 전체 2.700초 WAS -초 "GET /files/manual.pdf HTTP/1.1" 200 5242880 rt=2.700 urt=-
+### 메서드별 건수 (GET · POST · PUT · DELETE)
+> 조회와 변경의 비율을 봅니다. 요청 줄이 없는 깨진 접속은 「?」 로 따로 셉니다.
+--- 코드
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] parts = line.split("\"");
+        String method = parts.length > 1 && parts[1].contains(" ") ? parts[1].substring(0, parts[1].indexOf(' ')) : "?";
+        counts.merge(method, 1, Integer::sum);
+    }
+}
+System.out.println(counts);
+--- 결과
+{?=1, DELETE=1, GET=9, POST=1}
+### 응답 크기 합계 구하기 (- 는 0 으로)
+> 하루 전송량을 MB 로 봅니다. 304 · 204 처럼 본문이 없는 응답은 크기가 - 이므로 숫자로 바꾸기 전에 걸러야 예외가 나지 않습니다.
+--- 코드
+/** 요청 줄 뒤의 값들: [0] 상태 코드 · [1] 응답 크기 · [2] 걸린 시간(ms). 깨진 줄이면 null. */
+static String[] tailOf(String line) {
+    int end = line.lastIndexOf("\" ");
+    String[] tail = end < 0 ? new String[0] : line.substring(end + 2).trim().split(" ");
+    return tail.length < 3 ? null : tail;
+}
+
+// 사용
+long total = 0;
+int noBody = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] tail = tailOf(line);
+        if (tail == null) {
+            continue;
+        }
+        if (tail[1].equals("-")) {
+            noBody++;
+        } else {
+            total += Long.parseLong(tail[1]);
+        }
+    }
+}
+System.out.println(total + "바이트 (" + String.format("%.2f", total / 1024.0 / 1024.0) + "MB), 본문 없음 " + noBody + "건");
+--- 결과
+13235바이트 (0.01MB), 본문 없음 3건
+### 전송량을 많이 쓰는 URL 상위 n개 (MB)
+> 회선이 꽉 찼을 때 무엇이 차지했는지 봅니다. 건수가 적어도 파일 하나가 크면 위로 올라옵니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+// 사용
+int top = 2;
+Map<String, Long> bytes = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        String size = line.substring(line.lastIndexOf(' ') + 1);
+        if (path != null && !size.equals("-")) {
+            bytes.merge(path, Long.parseLong(size), Long::sum);
+        }
+    }
+}
+List<Map.Entry<String, Long>> list = new ArrayList<>(bytes.entrySet());
+list.sort(Map.Entry.<String, Long>comparingByValue().reversed());
+for (Map.Entry<String, Long> e : list.subList(0, Math.min(top, list.size()))) {
+    System.out.println(String.format("%.1fMB %s", e.getValue() / 1024.0 / 1024.0, e.getKey()));
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /files/manual.pdf HTTP/1.1" 200 5242880
+10.0.0.12 - - [24/Dec/2026:09:00:02 +0900] "GET /files/manual.pdf?v=2 HTTP/1.1" 200 5242880
+10.0.0.12 - - [24/Dec/2026:09:00:03 +0900] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.13 - - [24/Dec/2026:09:00:04 +0900] "GET /api/export HTTP/1.1" 200 73400320
+10.0.0.13 - - [24/Dec/2026:09:00:05 +0900] "GET /static/app.js HTTP/1.1" 304 -
+--- 결과
+70.0MB /api/export
+10.0MB /files/manual.pdf
+### 로그인 사용자별 접속 건수와 마지막 URL (%u)
+> 접속 로그의 셋째 값이 로그인 ID 입니다. 로그인하지 않았으면 - 로 찍히므로 뺍니다. WAS 의 인증을 쓰지 않는 시스템은 늘 - 로 나옵니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+Map<String, String> lastUrl = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] words = line.split(" ", 4);
+        String path = pathOf(line);
+        if (words.length == 4 && !words[2].equals("-") && path != null) {
+            counts.merge(words[2], 1, Integer::sum);
+            lastUrl.put(words[2], path);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue() + "건, 마지막 " + lastUrl.get(e.getKey()));
+}
+--- 결과
+kim01 4건, 마지막 /api/orders
+lee02 3건, 마지막 /api/parts/FLT-20
+park03 2건, 마지막 /api/orders
+### 첫 경로별 건수 (메뉴 · 모듈별 사용량)
+> /api/orders/1001 은 /api/orders 로, 앞 두 조각만 남겨 셉니다. 조각이 하나뿐인 URL 은 그대로 둡니다. depth 를 1 로 바꾸면 /api 단위로 묶입니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+/** 경로의 앞 depth 조각. */
+static String prefix(String path, int depth) {
+    int at = 0;
+    for (int i = 0; i < depth; i++) {
+        at = path.indexOf('/', at + 1);
+        if (at < 0) {
+            return path;
+        }
+    }
+    return path.substring(0, at);
+}
+
+// 사용
+int depth = 2;
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        if (path != null) {
+            counts.merge(prefix(path, depth), 1, Integer::sum);
+        }
+    }
+}
+System.out.println(counts);
+--- 결과
+{/.env=1, /admin/login=1, /api/orders=6, /api/parts=1, /orders=1, /static/app.js=1}
+### URL 파라미터 값 꺼내기 (한글 디코딩)
+> 쿼리스트링에서 이름으로 값을 찾습니다. 이름이 겹치지 않게 & 로 나눈 뒤 = 앞이 똑같은지 봅니다. 한글은 %EB%B3%BC 처럼 찍히므로 UTF-8 로 풉니다. 파라미터가 없으면 null 입니다.
+--- 코드
+/** URL 의 파라미터 값. 없으면 null, 값이 깨졌으면 원문. */
+static String param(String url, String name) throws IOException {
+    int query = url.indexOf('?');
+    if (query < 0) {
+        return null;
+    }
+    for (String pair : url.substring(query + 1).split("&")) {
+        int equal = pair.indexOf('=');
+        if (equal > 0 && pair.substring(0, equal).equals(name)) {
+            String value = pair.substring(equal + 1);
+            try {
+                return java.net.URLDecoder.decode(value, "UTF-8");
+            } catch (IllegalArgumentException e) {
+                return value;
+            }
+        }
+    }
+    return null;
+}
+
+/** 요청 줄("GET /url HTTP/1.1")을 공백으로 나눈 것: 메서드 · URL · 버전. 깨진 줄이면 null. */
+static String[] requestOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    return request.length < 2 ? null : request;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] request = requestOf(line);
+        if (request != null) {
+            System.out.println("keyword=" + param(request[1], "keyword") + " page=" + param(request[1], "page"));
+        }
+    }
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /api/parts?keyword=%EB%B3%BC%ED%8A%B8+M8&page=1 HTTP/1.1" 200 1532
+10.0.0.11 - - [24/Dec/2026:09:00:02 +0900] "GET /api/parts?subkeyword=x&keyword=&page=2 HTTP/1.1" 200 1532
+10.0.0.12 - - [24/Dec/2026:09:00:03 +0900] "GET /api/parts?keyword=100% HTTP/1.1" 400 88
+10.0.0.12 - - [24/Dec/2026:09:00:04 +0900] "GET /api/parts HTTP/1.1" 200 1532
+--- 결과
+keyword=볼트 M8 page=1
+keyword= page=2
+keyword=100% page=null
+keyword=null page=null
+### 검색어 순위 만들기 (keyword= 파라미터)
+> 사용자가 무엇을 많이 찾는지 봅니다. 앞뒤 공백을 떼고 대문자로 맞춰 flt-20 과 FLT-20 을 하나로 셉니다. 빈 검색은 세지 않습니다. 값이 깨져 못 푸는 검색어도 건너뜁니다.
+--- 코드
+/** start 와 end 사이의 값. 둘 중 하나라도 없으면 null. */
+static String between(String line, String start, String end) {
+    int from = line.indexOf(start);
+    if (from < 0) {
+        return null;
+    }
+    from += start.length();
+    int to = line.indexOf(end, from);
+    return to < 0 ? null : line.substring(from, to);
+}
+
+/** 건수가 많은 순. 건수가 같으면 이름 순. */
+static List<Map.Entry<String, Integer>> sorted(Map<String, Integer> counts) {
+    List<Map.Entry<String, Integer>> list = new ArrayList<>(new TreeMap<>(counts).entrySet());
+    list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+    return list;
+}
+
+// 사용
+Map<String, Integer> counts = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String text = line.replace("?", "&").replace(" HTTP/", "&");
+        String value = between(text, "&keyword=", "&");
+        if (value == null || value.isEmpty()) {
+            continue;
+        }
+        try {
+            String keyword = java.net.URLDecoder.decode(value, "UTF-8").trim().toUpperCase(Locale.ENGLISH);
+            counts.merge(keyword, 1, Integer::sum);
+        } catch (IllegalArgumentException e) {
+            continue;
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : sorted(counts)) {
+    System.out.println(e.getValue() + "회 " + e.getKey());
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /api/parts?keyword=FLT-20&page=1 HTTP/1.1" 200 1532
+10.0.0.11 - - [24/Dec/2026:09:00:02 +0900] "GET /api/parts?page=1&keyword=flt-20 HTTP/1.1" 200 1532
+10.0.0.12 - - [24/Dec/2026:09:00:03 +0900] "GET /api/parts?keyword=%EB%B3%BC%ED%8A%B8 HTTP/1.1" 200 1532
+10.0.0.12 - - [24/Dec/2026:09:00:04 +0900] "GET /api/parts?keyword=&page=1 HTTP/1.1" 200 1532
+--- 결과
+2회 FLT-20
+1회 볼트
+### 날짜 범위와 상태 코드로 함께 거르기
+> 「24일 오전 9시부터 10시까지 5xx」 처럼 조건을 같이 겁니다. 시작은 포함하고 끝은 포함하지 않습니다. 시각을 못 읽는 줄은 뺍니다.
+--- 코드
+static final DateTimeFormatter ACCESS_TIME = DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+
+/** 대괄호 안의 시각. 없거나 모양이 다르면 null. */
+static OffsetDateTime timeOf(String line) {
+    int start = line.indexOf('[');
+    int end = line.indexOf(']', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    try {
+        return OffsetDateTime.parse(line.substring(start + 1, end), ACCESS_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+LocalDateTime from = LocalDateTime.of(2026, 12, 24, 9, 0);
+LocalDateTime to = LocalDateTime.of(2026, 12, 24, 10, 0);
+String statusStart = "5";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        OffsetDateTime time = timeOf(line);
+        if (time == null || !statusOf(line).startsWith(statusStart)) {
+            continue;
+        }
+        LocalDateTime local = time.toLocalDateTime();
+        if (!local.isBefore(from) && local.isBefore(to)) {
+            System.out.println(line);
+        }
+    }
+}
+--- 결과
+10.0.0.11 - kim01 [24/Dec/2026:09:00:09 +0900] "POST /api/orders HTTP/1.1" 500 310 2310
+### 시간대별 에러율 보기 (5xx / 전체)
+> 건수만 보면 접속이 많은 시간이 늘 에러도 많아 보입니다. 비율로 봐야 실제로 문제가 있던 시간이 드러납니다. 5xx 만 에러로 셉니다.
+--- 코드
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+// 사용
+Map<String, int[]> hours = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int colon = line.indexOf(':', line.indexOf('[') + 1);
+        if (colon < 0 || statusOf(line).isEmpty()) {
+            continue;
+        }
+        int[] count = hours.computeIfAbsent(line.substring(colon + 1, colon + 3), key -> new int[2]);
+        count[0]++;
+        if (statusOf(line).startsWith("5")) {
+            count[1]++;
+        }
+    }
+}
+for (Map.Entry<String, int[]> e : hours.entrySet()) {
+    int[] count = e.getValue();
+    System.out.println(e.getKey() + "시 " + count[1] + "/" + count[0] + " " + String.format("%.1f%%", count[1] * 100.0 / count[0]));
+}
+--- 결과
+08시 0/2 0.0%
+09시 1/6 16.7%
+10시 0/2 0.0%
+12시 1/2 50.0%
+### 배포 전후 에러율 비교하기
+> 배포 시각을 기준으로 앞뒤 에러율과 평균 응답 시간을 나란히 봅니다. 한쪽에 요청이 없으면 0 으로 나눠 예외가 나지 않게 건너뜁니다.
+--- 코드
+static final DateTimeFormatter ACCESS_TIME = DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+
+/** 대괄호 안의 시각. 없거나 모양이 다르면 null. */
+static OffsetDateTime timeOf(String line) {
+    int start = line.indexOf('[');
+    int end = line.indexOf(']', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    try {
+        return OffsetDateTime.parse(line.substring(start + 1, end), ACCESS_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+/** 요청 줄 뒤의 값들: [0] 상태 코드 · [1] 응답 크기 · [2] 걸린 시간(ms). 깨진 줄이면 null. */
+static String[] tailOf(String line) {
+    int end = line.lastIndexOf("\" ");
+    String[] tail = end < 0 ? new String[0] : line.substring(end + 2).trim().split(" ");
+    return tail.length < 3 ? null : tail;
+}
+
+// 사용
+LocalDateTime deployed = LocalDateTime.of(2026, 12, 24, 10, 0);
+String[] names = {"배포 전", "배포 후"};
+long[] requests = new long[2];
+long[] errors = new long[2];
+long[] millis = new long[2];
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        OffsetDateTime time = timeOf(line);
+        String[] tail = tailOf(line);
+        if (time == null || tail == null) {
+            continue;
+        }
+        int side = time.toLocalDateTime().isBefore(deployed) ? 0 : 1;
+        requests[side]++;
+        errors[side] += tail[0].startsWith("5") ? 1 : 0;
+        millis[side] += Long.parseLong(tail[2]);
+    }
+}
+for (int side = 0; side < 2; side++) {
+    if (requests[side] > 0) {
+        System.out.println(names[side] + " " + requests[side] + "건 에러율 " + String.format("%.1f%%", errors[side] * 100.0 / requests[side])
+                + " 평균 " + millis[side] / requests[side] + "ms");
+    }
+}
+--- 결과
+배포 전 8건 에러율 12.5% 평균 319ms
+배포 후 4건 에러율 25.0% 평균 1560ms
+### 같은 IP 가 1분 안에 n번 넘게 부른 것 찾기
+> 분 단위로 끊어 세면 9:00:55 ~ 9:01:05 에 몰린 요청을 놓칩니다. IP 마다 최근 1분의 시각만 큐에 남기고 개수를 봅니다. 한 IP 는 처음 넘은 때 한 번만 알려 줍니다.
+--- 코드
+static final DateTimeFormatter ACCESS_TIME = DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+
+/** 대괄호 안의 시각. 없거나 모양이 다르면 null. */
+static OffsetDateTime timeOf(String line) {
+    int start = line.indexOf('[');
+    int end = line.indexOf(']', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    try {
+        return OffsetDateTime.parse(line.substring(start + 1, end), ACCESS_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+int limit = 3;
+Duration window = Duration.ofMinutes(1);
+Map<String, Deque<OffsetDateTime>> recent = new HashMap<>();
+Set<String> reported = new HashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        OffsetDateTime time = timeOf(line);
+        if (time == null) {
+            continue;
+        }
+        String ip = line.substring(0, line.indexOf(' '));
+        Deque<OffsetDateTime> times = recent.computeIfAbsent(ip, key -> new ArrayDeque<>());
+        times.addLast(time);
+        while (Duration.between(times.peekFirst(), time).compareTo(window) >= 0) {
+            times.removeFirst();
+        }
+        if (times.size() > limit && reported.add(ip)) {
+            System.out.println(ip + " 1분에 " + times.size() + "번: " + times.peekFirst().toLocalTime() + " ~ " + time.toLocalTime());
+        }
+    }
+}
+--- 파일 access.log
+192.0.2.77 - - [24/Dec/2026:09:00:50 +0900] "GET /login HTTP/1.1" 200 88
+10.0.0.11 - - [24/Dec/2026:09:00:52 +0900] "GET /orders HTTP/1.1" 200 8120
+192.0.2.77 - - [24/Dec/2026:09:00:55 +0900] "POST /login HTTP/1.1" 401 88
+192.0.2.77 - - [24/Dec/2026:09:01:01 +0900] "POST /login HTTP/1.1" 401 88
+192.0.2.77 - - [24/Dec/2026:09:01:07 +0900] "POST /login HTTP/1.1" 401 88
+10.0.0.11 - - [24/Dec/2026:09:02:10 +0900] "GET /orders HTTP/1.1" 200 8120
+10.0.0.11 - - [24/Dec/2026:09:02:20 +0900] "GET /orders HTTP/1.1" 200 8120
+10.0.0.11 - - [24/Dec/2026:09:02:30 +0900] "GET /orders HTTP/1.1" 200 8120
+--- 결과
+192.0.2.77 1분에 4번: 09:00:50 ~ 09:01:07
+### 봇 접속 골라내기 (User-Agent 의 bot · crawler · spider)
+> 접속 건수가 갑자기 늘었을 때 사람인지 봇인지 나눠 봅니다. User-Agent 는 큰따옴표로 나눈 6번째 조각입니다. curl · python 같은 프로그램 호출도 단어를 더해 찾습니다.
+--- 코드
+static final String[] BOT_WORDS = {"bot", "crawler", "spider", "curl/", "python-requests"};
+
+static boolean isBot(String userAgent) {
+    String lower = userAgent.toLowerCase(Locale.ENGLISH);
+    for (String word : BOT_WORDS) {
+        if (lower.contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 사용
+Map<String, Integer> bots = new TreeMap<>();
+int people = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] parts = line.split("\"");
+        if (parts.length < 6) {
+            continue;
+        }
+        if (isBot(parts[5])) {
+            bots.merge(parts[5], 1, Integer::sum);
+        } else {
+            people++;
+        }
+    }
+}
+System.out.println("사람 " + people + "건");
+for (Map.Entry<String, Integer> e : bots.entrySet()) {
+    System.out.println(e.getValue() + "건 " + e.getKey());
+}
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0"
+192.0.2.50 - - [24/Dec/2026:09:00:02 +0900] "GET /robots.txt HTTP/1.1" 200 60 "-" "Mozilla/5.0 (compatible; ExampleBot/2.1)"
+192.0.2.50 - - [24/Dec/2026:09:00:03 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0 (compatible; ExampleBot/2.1)"
+192.0.2.51 - - [24/Dec/2026:09:00:04 +0900] "GET /main HTTP/1.1" 200 8120 "-" "curl/8.5.0"
+10.0.0.12 - - [24/Dec/2026:09:00:05 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1"
+--- 결과
+사람 2건
+2건 Mozilla/5.0 (compatible; ExampleBot/2.1)
+1건 curl/8.5.0
+### 브라우저별 접속 건수 (Edge · Chrome · Safari 구분 순서)
+> Edge 의 User-Agent 에는 Chrome 과 Safari 가, Chrome 에는 Safari 가 함께 들어 있습니다. 그래서 좁은 이름부터 차례로 봐야 합니다. 맞는 것이 없으면 「그 밖」 입니다.
+--- 코드
+static final String[][] BROWSERS = {{"Edg/", "Edge"}, {"SamsungBrowser/", "삼성 인터넷"}, {"Whale/", "웨일"}, {"Firefox/", "Firefox"},
+        {"Trident/", "IE"}, {"Chrome/", "Chrome"}, {"Safari/", "Safari"}};
+
+static String browserOf(String userAgent) {
+    for (String[] browser : BROWSERS) {
+        if (userAgent.contains(browser[0])) {
+            return browser[1];
+        }
+    }
+    return "그 밖";
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] parts = line.split("\"");
+        if (parts.length >= 6) {
+            counts.merge(browserOf(parts[5]), 1, Integer::sum);
+        }
+    }
+}
+System.out.println(counts);
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0"
+10.0.0.12 - - [24/Dec/2026:09:00:02 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+10.0.0.13 - - [24/Dec/2026:09:00:03 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+10.0.0.14 - - [24/Dec/2026:09:00:04 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko"
+10.0.0.15 - - [24/Dec/2026:09:00:05 +0900] "GET /api/orders HTTP/1.1" 200 1532 "-" "okhttp/4.12.0"
+--- 결과
+{Chrome=1, Edge=1, IE=1, Safari=1, 그 밖=1}
+### 어느 사이트에서 들어왔는지 세기 (외부 Referer 도메인)
+> Referer 에서 도메인만 떼어 셉니다. 우리 사이트 안에서 옮겨 다닌 것은 빼고, 직접 들어온 접속(-)은 「직접」 으로 묶습니다.
+--- 코드
+static String hostOf(String url) {
+    int start = url.indexOf("://");
+    if (start < 0) {
+        return "직접";
+    }
+    int end = url.indexOf('/', start + 3);
+    return url.substring(start + 3, end < 0 ? url.length() : end);
+}
+
+// 사용
+String ourHost = "www.example.com";
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] parts = line.split("\"");
+        if (parts.length > 3 && !hostOf(parts[3]).equals(ourHost)) {
+            counts.merge(hostOf(parts[3]), 1, Integer::sum);
+        }
+    }
+}
+System.out.println(counts);
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /main HTTP/1.1" 200 8120 "https://portal.example.com/links?id=3" "Mozilla/5.0"
+10.0.0.11 - - [24/Dec/2026:09:00:09 +0900] "GET /orders HTTP/1.1" 200 8120 "https://www.example.com/main" "Mozilla/5.0"
+10.0.0.12 - - [24/Dec/2026:09:01:00 +0900] "GET /main HTTP/1.1" 200 8120 "https://mail.example.com" "Mozilla/5.0"
+10.0.0.13 - - [24/Dec/2026:09:02:00 +0900] "GET /main HTTP/1.1" 200 8120 "-" "Mozilla/5.0"
+10.0.0.14 - - [24/Dec/2026:09:03:00 +0900] "GET /main HTTP/1.1" 200 8120 "https://portal.example.com/" "Mozilla/5.0"
+--- 결과
+{mail.example.com=1, portal.example.com=2, 직접=1}
+### 취약점을 찾아다니는 요청 골라내기 (.env · ../ · wp-login)
+> 서비스에 없는 관리 파일을 찌르는 요청입니다. 200 이 나온 것이 있으면 실제로 열린 것이므로 먼저 확인합니다. 찾을 단어는 배열에 더합니다.
+--- 코드
+/** 요청 줄("GET /url HTTP/1.1")을 공백으로 나눈 것: 메서드 · URL · 버전. 깨진 줄이면 null. */
+static String[] requestOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    return request.length < 2 ? null : request;
+}
+
+/** 상태 코드. 요청 줄의 닫는 따옴표 바로 뒤 세 자리. 없으면 빈 문자열. */
+static String statusOf(String line) {
+    int end = line.indexOf('"', line.indexOf('"') + 1);
+    return end < 0 || line.length() < end + 5 ? "" : line.substring(end + 2, end + 5);
+}
+
+static final String[] ATTACK_WORDS = {"/.env", "/.git/", "../", "%2e%2e", "wp-login", "/phpmyadmin", "union+select", "<script"};
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String[] request = requestOf(line);
+        if (request == null) {
+            continue;
+        }
+        String url = request[1].toLowerCase(Locale.ENGLISH);
+        for (String word : ATTACK_WORDS) {
+            if (url.contains(word)) {
+                String mark = statusOf(line).startsWith("2") ? "[확인 필요] " : "";
+                System.out.println(mark + statusOf(line) + " " + line.substring(0, line.indexOf(' ')) + " " + request[1]);
+                break;
+            }
+        }
+    }
+}
+--- 파일 access.log
+192.0.2.77 - - [24/Dec/2026:03:00:01 +0900] "GET /.env HTTP/1.1" 404 196
+192.0.2.77 - - [24/Dec/2026:03:00:02 +0900] "GET /.git/config HTTP/1.1" 200 312
+192.0.2.77 - - [24/Dec/2026:03:00:03 +0900] "GET /files?name=../../etc/passwd HTTP/1.1" 400 88
+192.0.2.78 - - [24/Dec/2026:03:00:04 +0900] "GET /api/parts?id=1+UNION+SELECT+1 HTTP/1.1" 500 88
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /api/orders HTTP/1.1" 200 1532
+--- 결과
+404 192.0.2.77 /.env
+[확인 필요] 200 192.0.2.77 /.git/config
+400 192.0.2.77 /files?name=../../etc/passwd
+500 192.0.2.78 /api/parts?id=1+UNION+SELECT+1
+### 접속이 n분 넘게 끊긴 구간 찾기
+> 서버가 멈췄거나 앞단에서 막힌 시간을 찾습니다. 앞줄과 시각 차이가 기준보다 크면 구간을 보여 줍니다. 새벽처럼 원래 접속이 없는 시간은 따로 봅니다.
+--- 코드
+static final DateTimeFormatter ACCESS_TIME = DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+
+/** 대괄호 안의 시각. 없거나 모양이 다르면 null. */
+static OffsetDateTime timeOf(String line) {
+    int start = line.indexOf('[');
+    int end = line.indexOf(']', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    try {
+        return OffsetDateTime.parse(line.substring(start + 1, end), ACCESS_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+Duration limit = Duration.ofMinutes(30);
+OffsetDateTime before = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        OffsetDateTime time = timeOf(line);
+        if (time == null) {
+            continue;
+        }
+        if (before != null && Duration.between(before, time).compareTo(limit) > 0) {
+            System.out.println(before.toLocalTime() + " ~ " + time.toLocalTime() + " " + Duration.between(before, time).toMinutes() + "분");
+        }
+        before = time;
+    }
+}
+--- 결과
+09:01:22 ~ 10:15:01 73분
+10:15:02 ~ 12:30:41 135분
+### 업무 시간 밖 접속만 보기 (평일 9 ~ 18시 제외)
+> 야간 · 주말에 도는 호출이나 이상한 접속을 찾습니다. 토 · 일요일은 하루 종일 업무 시간 밖으로 봅니다. 공휴일은 따로 날짜 목록이 필요합니다.
+--- 코드
+static final DateTimeFormatter ACCESS_TIME = DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+
+/** 대괄호 안의 시각. 없거나 모양이 다르면 null. */
+static OffsetDateTime timeOf(String line) {
+    int start = line.indexOf('[');
+    int end = line.indexOf(']', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    try {
+        return OffsetDateTime.parse(line.substring(start + 1, end), ACCESS_TIME);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+static boolean isWorkTime(LocalDateTime time) {
+    boolean weekend = time.getDayOfWeek() == DayOfWeek.SATURDAY || time.getDayOfWeek() == DayOfWeek.SUNDAY;
+    return !weekend && time.getHour() >= 9 && time.getHour() < 18;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        OffsetDateTime time = timeOf(line);
+        if (time != null && !isWorkTime(time.toLocalDateTime())) {
+            System.out.println(time.getDayOfWeek() + " " + line);
+        }
+    }
+}
+--- 파일 access.log
+10.0.0.11 - kim01 [24/Dec/2026:08:59:58 +0900] "GET /orders HTTP/1.1" 200 8120
+10.0.0.11 - kim01 [24/Dec/2026:09:00:00 +0900] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.12 - lee02 [24/Dec/2026:18:00:00 +0900] "GET /api/export HTTP/1.1" 200 90211
+10.0.0.12 - lee02 [26/Dec/2026:14:00:10 +0900] "GET /api/export HTTP/1.1" 200 90211
+--- 결과
+THURSDAY 10.0.0.11 - kim01 [24/Dec/2026:08:59:58 +0900] "GET /orders HTTP/1.1" 200 8120
+THURSDAY 10.0.0.12 - lee02 [24/Dec/2026:18:00:00 +0900] "GET /api/export HTTP/1.1" 200 90211
+SATURDAY 10.0.0.12 - lee02 [26/Dec/2026:14:00:10 +0900] "GET /api/export HTTP/1.1" 200 90211
+### 날짜별 접속 로그 여러 개를 읽어 날짜별 건수 내기 (.gz 포함)
+> 지난 로그는 압축돼 있어도 그대로 읽습니다. 폴더에서 access_log 로 시작하는 파일을 이름 순으로 읽고, 파일 이름이 아니라 줄 안의 날짜로 셉니다. 자정에 걸친 줄도 맞게 들어갑니다.
+--- 코드
+static BufferedReader open(Path path) throws IOException {
+    InputStream in = Files.newInputStream(path);
+    if (path.toString().endsWith(".gz")) {
+        in = new GZIPInputStream(in);
+    }
+    return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+}
+
+// 사용
+List<Path> paths = new ArrayList<>();
+try (DirectoryStream<Path> stream = Files.newDirectoryStream(Paths.get("logs"), "access_log*")) {
+    for (Path path : stream) {
+        paths.add(path);
+    }
+}
+Collections.sort(paths);
+DateTimeFormatter format = DateTimeFormatter.ofPattern("dd/MMM/yyyy", Locale.ENGLISH);
+Map<LocalDate, Integer> counts = new TreeMap<>();
+for (Path path : paths) {
+    try (BufferedReader reader = open(path)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int start = line.indexOf('[') + 1;
+            int end = line.indexOf(':', start);
+            if (start > 0 && end > start) {
+                counts.merge(LocalDate.parse(line.substring(start, end), format), 1, Integer::sum);
+            }
+        }
+    }
+}
+System.out.println("파일 " + paths.size() + "개");
+for (Map.Entry<LocalDate, Integer> e : counts.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue() + "건");
+}
+--- 파일 logs/access_log.2026-12-22.txt.gz
+10.0.0.11 - - [22/Dec/2026:09:00:01 +0900] "GET /orders HTTP/1.1" 200 8120
+10.0.0.12 - - [22/Dec/2026:23:59:59 +0900] "GET /orders HTTP/1.1" 200 8120
+--- 파일 logs/access_log.2026-12-23.txt
+10.0.0.12 - - [22/Dec/2026:23:59:59 +0900] "GET /api/orders HTTP/1.1" 200 1532
+10.0.0.11 - - [23/Dec/2026:09:00:01 +0900] "GET /orders HTTP/1.1" 200 8120
+--- 파일 logs/access_log.txt
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /orders HTTP/1.1" 200 8120
+--- 파일 logs/catalina.out
+기동 완료
+--- 결과
+파일 3개
+2026-12-22 3건
+2026-12-23 1건
+2026-12-24 1건
+### 한 달 동안 한 번도 안 불린 API 찾기 (API 목록과 비교)
+> 컨트롤러에서 뽑은 URL 목록과 접속 로그를 비교해 지워도 되는 API 를 찾습니다. {id} 같은 자리는 아무 값이나 맞는 것으로 봅니다. 한 해에 한 번 쓰는 기능도 있으므로 목록은 확인하고 지웁니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+/** 조각 수가 같고 {…} 가 아닌 조각이 모두 같으면 true. */
+static boolean matches(String api, String path) {
+    String[] a = api.split("/");
+    String[] p = path.split("/");
+    if (a.length != p.length) {
+        return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+        if (!a[i].startsWith("{") && !a[i].equals(p[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 사용
+Set<String> unused = new LinkedHashSet<>();
+for (String line : Files.readAllLines(Paths.get("api.txt"), StandardCharsets.UTF_8)) {
+    if (!line.trim().isEmpty()) {
+        unused.add(line.trim());
+    }
+}
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        if (path != null) {
+            unused.removeIf(api -> matches(api, path));
+        }
+    }
+}
+System.out.println("안 불린 API " + unused);
+--- 파일 api.txt
+/api/orders
+/api/orders/{orderNo}
+/api/orders/{orderNo}/cancel
+/api/parts/{partNo}
+/api/old/report
+--- 파일 access.log
+10.0.0.11 - - [24/Dec/2026:09:00:01 +0900] "GET /api/orders?page=1 HTTP/1.1" 200 1532
+10.0.0.11 - - [24/Dec/2026:09:00:02 +0900] "GET /api/orders/1001 HTTP/1.1" 200 640
+10.0.0.12 - - [24/Dec/2026:09:00:03 +0900] "GET /api/parts/FLT-20 HTTP/1.1" 200 88
+--- 결과
+안 불린 API [/api/orders/{orderNo}/cancel, /api/old/report]
+### URL × 시간 표를 엑셀에 붙일 수 있게 저장하기 (탭으로 나눔)
+> 행은 URL, 열은 시간인 표를 탭으로 나눈 파일로 만듭니다. 메모장에서 전부 복사해 엑셀에 붙이면 셀이 나뉩니다. 접속이 없던 시간은 0 으로 채웁니다.
+--- 코드
+/** 요청 줄의 URL 에서 쿼리스트링을 뗀 경로. 깨진 줄이면 null. */
+static String pathOf(String line) {
+    int start = line.indexOf('"');
+    int end = line.indexOf('"', start + 1);
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    String[] request = line.substring(start + 1, end).split(" ");
+    if (request.length < 2) {
+        return null;
+    }
+    int query = request[1].indexOf('?');
+    return query < 0 ? request[1] : request[1].substring(0, query);
+}
+
+// 사용
+Map<String, Map<String, Integer>> table = new TreeMap<>();
+Set<String> hours = new TreeSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String path = pathOf(line);
+        int colon = line.indexOf(':', line.indexOf('[') + 1);
+        if (path != null && colon > 0) {
+            String hour = line.substring(colon + 1, colon + 3);
+            hours.add(hour);
+            table.computeIfAbsent(path, key -> new HashMap<>()).merge(hour, 1, Integer::sum);
+        }
+    }
+}
+try (BufferedWriter writer = Files.newBufferedWriter(Paths.get("url_hour.txt"), StandardCharsets.UTF_8)) {
+    writer.write("URL\t" + String.join("\t", hours) + "\n");
+    for (Map.Entry<String, Map<String, Integer>> e : table.entrySet()) {
+        StringBuilder row = new StringBuilder(e.getKey());
+        for (String hour : hours) {
+            row.append('\t').append(e.getValue().getOrDefault(hour, 0));
+        }
+        writer.write(row + "\n");
+    }
+}
+System.out.println("URL " + table.size() + "개 · 시간 " + hours.size() + "개 저장");
+--- 결과
+URL 8개 · 시간 4개 저장
+── 만든 파일: url_hour.txt
+URL	08	09	10	12
+/.env	0	1	0	0
+/admin/login	0	1	0	0
+/api/orders	0	2	1	0
+/api/orders/1001	0	1	0	0
+/api/orders/1002	0	1	1	0
+/api/parts/FLT-20	0	0	0	1
+/orders	1	0	0	0
+/static/app.js	1	0	0	0

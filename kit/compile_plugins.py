@@ -335,7 +335,9 @@ def build(name, javac, jars, work=None):
     check_classes.mkdir()
     classpath = [str(classes), str(RESOURCES[name])] + jars
     if checks:
-        ok, text = run_args(javac, work / f"{name}-check.args", javac_lines(check_classes, classpath, checks))
+        # 점검이 같이 쓰는 도우미(*Check.java 가 아닌 것)는 sourcepath 에서 찾아 함께 컴파일한다.
+        ok, text = run_args(javac, work / f"{name}-check.args",
+                            ["-sourcepath", argfile_line(str(CHECK_SOURCES[name]))] + javac_lines(check_classes, classpath, checks))
         if not ok:
             return name, False, log + ["점검 컴파일 실패"] + text.strip().splitlines()[-30:]
     java = javac.with_name("java.exe" if os.name == "nt" else "java")

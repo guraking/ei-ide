@@ -7,9 +7,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * Spring 어노테이션 작업대 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
+ * Spring 어노테이션 작업대(EXAMPLES) · 로그인 · 권한 작업대(SECURITY) 예제 모음(jar 안, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
  * 파일 모양(UTF-8):
  * <pre>
  * ## 그룹 이름
@@ -18,6 +19,9 @@ import java.util.Set;
  * --- 코드          ← 꼭 있어야 한다. import 부터 클래스 전체
  * --- 설정          ← application.properties 줄(없어도 된다)
  * --- 동작          ← 「요청 · 상황 | 결과 | 설명」 한 줄에 하나, 한 줄 이상
+ * --- 코드 2.7      ← Spring Boot 2.7 코드가 boot27() 로 바꾼 것과 다를 때만
+ * --- 동작 2.7      ← Spring Boot 2.7 동작이 다를 때만
+ * --- 고치기 전     ← 에러가 나는 코드(로그인 · 권한 작업대의 「401 · 403 원인」)
  * --- 확인          ← springbench-verify 가 돌리는 확인 코드. 작업대에는 보이지 않는다(없어도 된다)
  * </pre>
  * 같은 그룹 안에서 제목이 겹치면 안 된다. 영역 앞뒤 빈 줄은 뗀다.
@@ -25,6 +29,7 @@ import java.util.Set;
 public final class SpringExamples {
 
     static final String EXAMPLES = "/springbench/examples.txt";
+    static final String SECURITY = "/securitybench/examples.txt";
     static final String GROUP = "## ";
     static final String TITLE = "### ";
     static final String DESCRIPTION = "> ";
@@ -32,14 +37,31 @@ public final class SpringExamples {
     static final String SETTINGS = "--- 설정";
     static final String BEHAVIOR = "--- 동작";
     static final String CHECK = "--- 확인";
+    static final String CODE_27 = "--- 코드 2.7";
+    static final String BEHAVIOR_27 = "--- 동작 2.7";
+    static final String BEFORE = "--- 고치기 전";
+    private static final Set<String> PARTS = Set.of(CODE, SETTINGS, BEHAVIOR, CHECK, CODE_27, BEHAVIOR_27, BEFORE);
     private static final String CELL = "|";
     private static final String JAKARTA_IMPORT = "import jakarta.";
     private static final String JAVAX_IMPORT = "import javax.";
+    /** 주소 문자열 · HttpMethod · 주소 상수(대문자)를 받는 requestMatchers. RequestMatcher 를 받는 것은 2.7 에도 이름이 같다. */
+    private static final Pattern REQUEST_MATCHERS = Pattern.compile("\\.requestMatchers\\((?=\\s*(?:\"|HttpMethod\\.|[A-Z][A-Z_]+[,)]))");
+    private static final Pattern SECURITY_MATCHER = Pattern.compile("\\.securityMatcher\\((?=\\s*\")");
 
     public record Row(String when, String result, String note) {
     }
 
-    public record Example(String group, String title, String description, String code, String settings, List<Row> rows, String check) {
+    public record Example(String group, String title, String description, String code, String settings, List<Row> rows, String check,
+                          String ownCode27, List<Row> ownRows27, String before) {
+        /** Spring Boot 2.7 프로젝트에 붙일 코드. */
+        public String code27() {
+            return ownCode27.isEmpty() ? boot27(code) : ownCode27;
+        }
+
+        public List<Row> rows27() {
+            return ownRows27.isEmpty() ? rows : ownRows27;
+        }
+
         @Override
         public String toString() {
             return title;
@@ -49,11 +71,15 @@ public final class SpringExamples {
     private SpringExamples() {
     }
 
-    /** jar 안 예제를 읽는다. 파일이 없거나 모양이 틀리면 IOException · IllegalArgumentException. */
     public static List<Example> load() throws IOException {
-        try (InputStream in = SpringExamples.class.getResourceAsStream(EXAMPLES)) {
+        return load(EXAMPLES);
+    }
+
+    /** jar 안 예제를 읽는다. 파일이 없거나 모양이 틀리면 IOException · IllegalArgumentException. */
+    static List<Example> load(String resource) throws IOException {
+        try (InputStream in = SpringExamples.class.getResourceAsStream(resource)) {
             if (in == null) {
-                throw new IOException("jar 안에 " + EXAMPLES + " 가 없습니다.");
+                throw new IOException("jar 안에 " + resource + " 가 없습니다.");
             }
             return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
@@ -69,6 +95,12 @@ public final class SpringExamples {
             out.append(line.startsWith(JAKARTA_IMPORT) ? JAVAX_IMPORT + line.substring(JAKARTA_IMPORT.length()) : line);
         }
         return out.toString();
+    }
+
+    /** Spring Boot 2.7(Spring Security 5.7) 프로젝트에 붙일 코드: javax import, antMatchers · antMatcher. */
+    public static String boot27(String code) {
+        String c = REQUEST_MATCHERS.matcher(javax(code)).replaceAll(".antMatchers(");
+        return SECURITY_MATCHER.matcher(c).replaceAll(".antMatcher(");
     }
 
     /** 예제 글을 읽는다. 모양이 틀리면 줄 번호와 함께 IllegalArgumentException. */
@@ -127,6 +159,9 @@ public final class SpringExamples {
         private final StringBuilder code = new StringBuilder();
         private final StringBuilder settings = new StringBuilder();
         private final StringBuilder check = new StringBuilder();
+        private final StringBuilder code27 = new StringBuilder();
+        private final StringBuilder before = new StringBuilder();
+        private final List<Row> rows27 = new ArrayList<>();
         private final List<Row> rows = new ArrayList<>();
         private final Set<String> seen = new HashSet<>();
         private String part = "";
@@ -140,7 +175,7 @@ public final class SpringExamples {
         void add(String line, int no) {
             if (line.startsWith("--- ")) {
                 String name = line.strip();
-                if (!name.equals(CODE) && !name.equals(SETTINGS) && !name.equals(BEHAVIOR) && !name.equals(CHECK)) {
+                if (!PARTS.contains(name)) {
                     throw new IllegalArgumentException(no + "줄: 모르는 영역입니다: " + name);
                 }
                 if (!seen.add(name)) {
@@ -163,6 +198,8 @@ public final class SpringExamples {
                 case CODE -> code.append(line).append('\n');
                 case SETTINGS -> settings.append(line).append('\n');
                 case CHECK -> check.append(line).append('\n');
+                case CODE_27 -> code27.append(line).append('\n');
+                case BEFORE -> before.append(line).append('\n');
                 default -> {
                     if (line.isBlank()) {
                         return;
@@ -171,7 +208,7 @@ public final class SpringExamples {
                     if (cells.length != 3 || cells[0].isBlank() || cells[1].isBlank()) {
                         throw new IllegalArgumentException(no + "줄: 동작 줄은 「요청 · 상황 | 결과 | 설명」 세 칸이어야 합니다.");
                     }
-                    rows.add(new Row(cells[0].strip(), cells[1].strip(), cells[2].strip()));
+                    (part.equals(BEHAVIOR_27) ? rows27 : rows).add(new Row(cells[0].strip(), cells[1].strip(), cells[2].strip()));
                 }
             }
         }
@@ -185,7 +222,7 @@ public final class SpringExamples {
                 throw new IllegalArgumentException(lineNo + "줄 예제 「" + title + "」: 동작 줄이 없습니다.");
             }
             return new Example(group, title, description.toString(), body, trimBlankLines(settings.toString()), List.copyOf(rows),
-                    trimBlankLines(check.toString()));
+                    trimBlankLines(check.toString()), trimBlankLines(code27.toString()), List.copyOf(rows27), trimBlankLines(before.toString()));
         }
     }
 

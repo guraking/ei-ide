@@ -1,0 +1,1426 @@
+## 압축
+
+### 파일 여러 개를 골라 zip 으로 묶기 (같은 이름 겹침)
+> 서로 다른 폴더의 파일을 zip 하나로 묶습니다. 이름이 같은 파일이 두 번 들어가면 ZipException(duplicate entry)이 나므로 뒤에 온 것에 _2, _3 을 붙입니다. 파일이 하나라도 없으면 zip 을 만들지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+static void zip(List<Path> files, Path zipFile) throws IOException {
+    Files.createDirectories(zipFile.getParent());
+    Path tmp = Paths.get(zipFile + ".tmp");
+    Set<String> used = new HashSet<>();
+    try {
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(tmp))) {
+            for (Path file : files) {
+                ZipEntry entry = new ZipEntry(uniqueName(file.getFileName().toString(), used));
+                entry.setTime(Files.getLastModifiedTime(file).toMillis());
+                out.putNextEntry(entry);
+                Files.copy(file, out);
+                out.closeEntry();
+            }
+        }
+        Files.move(tmp, zipFile, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+
+static String uniqueName(String name, Set<String> used) {
+    int dot = name.lastIndexOf('.');
+    String base = dot < 0 ? name : name.substring(0, dot);
+    String ext = dot < 0 ? "" : name.substring(dot);
+    String out = name;
+    // 윈도우에서 풀 때 겹치지 않게 대소문자를 구분하지 않는다
+    for (int i = 2; !used.add(out.toLowerCase()); i++) {
+        out = base + "_" + i + ext;
+    }
+    return out;
+}
+--- 사용
+zip(Arrays.asList(Paths.get("in/seoul/parts.csv"), Paths.get("in/busan/parts.csv"), Paths.get("in/안내.txt")), Paths.get("out/parts.zip"));
+System.out.println("묶음 만듦 " + Files.exists(Paths.get("out/parts.zip")));
+try {
+    zip(Arrays.asList(Paths.get("in/안내.txt"), Paths.get("in/none.csv")), Paths.get("out/fail.zip"));
+} catch (NoSuchFileException e) {
+    System.out.println("없는 파일 " + Paths.get(e.getFile()).getFileName() + " · zip 있음 " + Files.exists(Paths.get("out/fail.zip")));
+}
+--- 파일 in/seoul/parts.csv
+BRK-1001,120
+--- 파일 in/busan/parts.csv
+FLT-20,35
+WPR-7,10
+--- 파일 in/안내.txt
+3월 재고 파일입니다.
+
+### 조건에 맞는 파일만 폴더 구조 그대로 묶기
+> 하위 폴더까지 돌며 CSV 만 골라 상대 경로로 넣습니다. 쓰는 중인 .tmp 나 백업 파일이 섞이지 않습니다. 구분자는 윈도우에서도 / 로 넣어야 리눅스에서 풀 때 폴더가 됩니다. 맞는 파일이 없으면 빈 zip 을 보내지 않게 예외를 냅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+static int zipByExt(Path dir, String ext, Path zipFile) throws IOException {
+    List<Path> files;
+    try (Stream<Path> walk = Files.walk(dir)) {
+        files = walk.filter(p -> Files.isRegularFile(p) && p.toString().toLowerCase().endsWith("." + ext)).sorted().collect(Collectors.toList());
+    }
+    if (files.isEmpty()) {
+        throw new IOException(dir + " 에 ." + ext + " 파일이 없습니다.");
+    }
+    Files.createDirectories(zipFile.getParent());
+    Path tmp = Paths.get(zipFile + ".tmp");
+    try {
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(tmp))) {
+            for (Path file : files) {
+                String name = dir.relativize(file).toString().replace('\\', '/');
+                ZipEntry entry = new ZipEntry(name);
+                entry.setTime(Files.getLastModifiedTime(file).toMillis());
+                out.putNextEntry(entry);
+                Files.copy(file, out);
+                System.out.println("넣음 " + name);
+            }
+        }
+        Files.move(tmp, zipFile, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return files.size();
+}
+--- 사용
+System.out.println("CSV " + zipByExt(Paths.get("in"), "csv", Paths.get("out/csv.zip")) + "개");
+try {
+    zipByExt(Paths.get("in"), "xml", Paths.get("out/xml.zip"));
+} catch (IOException e) {
+    System.out.println(e.getMessage());
+}
+--- 파일 in/orders.csv
+ORD-1,2
+--- 파일 in/seoul/parts.CSV
+BRK-1001,120
+--- 파일 in/seoul/parts.csv.tmp
+BRK-10
+
+### zip 안 파일 목록만 보기
+> 풀지 않고 이름과 풀린 크기를 봅니다. ZipFile 은 zip 맨 뒤의 목록만 읽으므로 큰 zip 도 바로 나옵니다. 폴더 항목은 이름이 / 로 끝납니다. zip 이 아니거나 깨졌으면 ZipException 이 납니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+static void list(Path zipFile) throws IOException {
+    int count = 0;
+    long total = 0;
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        for (ZipEntry entry : Collections.list(zip.entries())) {
+            if (entry.isDirectory()) {
+                System.out.println("폴더 " + entry.getName());
+                continue;
+            }
+            System.out.println(String.format("파일 %s %,d byte", entry.getName(), entry.getSize()));
+            count++;
+            total += entry.getSize();
+        }
+    }
+    System.out.println(String.format("파일 %d개 · 풀면 %,d byte", count, total));
+}
+--- 사용
+list(Paths.get("in/parts.zip"));
+--- 준비
+Files.createDirectories(Paths.get("in"));
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/parts.zip")))) {
+    for (String[] file : new String[][]{{"20260302/", ""}, {"20260302/parts.csv", "BRK-1001,브레이크 패드,120\n"}, {"안내.txt", "3월 재고\n"}}) {
+        java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry(file[0]);
+        entry.setTime(0);
+        out.putNextEntry(entry);
+        out.write(file[1].getBytes(StandardCharsets.UTF_8));
+        out.closeEntry();
+    }
+}
+
+### 풀지 않고 zip 안 CSV 바로 읽기
+> 디스크에 풀 필요 없이 필요한 파일 하나만 한 줄씩 읽습니다. getEntry 는 없으면 예외가 아니라 null 을 주므로 꼭 확인합니다. 이름은 폴더까지 적습니다(구분자는 늘 /).
+--- 메서드
+import java.io.BufferedReader;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.Charset;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+static int readCsv(Path zipFile, String entryName, Charset charset) throws IOException {
+    int count = 0;
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        ZipEntry entry = zip.getEntry(entryName);
+        if (entry == null) {
+            throw new FileNotFoundException(zipFile.getFileName() + " 안에 " + entryName + " 이 없습니다.");
+        }
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(zip.getInputStream(entry), charset.newDecoder()))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] f = line.split(",", -1);
+                System.out.println(f[0] + " / " + f[1]);
+                count++;
+            }
+        }
+    }
+    return count;
+}
+--- 사용
+Charset ms949 = Charset.forName("MS949");
+System.out.println(readCsv(Paths.get("in/parts.zip"), "20260302/parts.csv", ms949) + "줄");
+try {
+    readCsv(Paths.get("in/parts.zip"), "parts.csv", ms949);
+} catch (FileNotFoundException e) {
+    System.out.println(e.getMessage());
+}
+--- 준비
+Files.createDirectories(Paths.get("in"));
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/parts.zip")))) {
+    java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("20260302/parts.csv");
+    entry.setTime(0);
+    out.putNextEntry(entry);
+    out.write("BRK-1001,브레이크 패드\r\nFLT-20,오일 필터\r\n".getBytes("MS949"));
+}
+
+### zip 에서 필요한 파일 하나만 풀기
+> 큰 zip 에서 한 파일만 꺼냅니다. 저장할 경로를 직접 정하므로 zip 안 이름이 무엇이든 다른 곳에 써지지 않습니다. 임시 이름으로 풀고 끝나면 이름을 바꿉니다.
+--- 메서드
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+static void extractOne(Path zipFile, String entryName, Path dst) throws IOException {
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        ZipEntry entry = zip.getEntry(entryName);
+        if (entry == null) {
+            throw new FileNotFoundException(zipFile.getFileName() + " 안에 " + entryName + " 이 없습니다.");
+        }
+        try (InputStream in = zip.getInputStream(entry)) {
+            Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+--- 사용
+extractOne(Paths.get("in/daily.zip"), "data/orders.csv", Paths.get("out/orders.csv"));
+System.out.print(new String(Files.readAllBytes(Paths.get("out/orders.csv")), StandardCharsets.UTF_8));
+--- 준비
+Files.createDirectories(Paths.get("in"));
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/daily.zip")))) {
+    for (String[] file : new String[][]{{"data/orders.csv", "ORD-1,BRK-1001,2\nORD-2,FLT-20,1\n"}, {"data/parts.csv", "BRK-1001,120\n"}}) {
+        java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry(file[0]);
+        entry.setTime(0);
+        out.putNextEntry(entry);
+        out.write(file[1].getBytes(StandardCharsets.UTF_8));
+    }
+}
+
+### 확장자로 골라 한 폴더에 풀기
+> zip 안의 폴더 구조는 버리고 CSV 만 한 폴더에 모읍니다. 폴더가 달라도 이름이 같으면 겹치므로 덮어쓰지 않고 멈춥니다. 맥에서 만든 zip 의 __MACOSX/._ 파일은 진짜 CSV 가 아니라 건너뜁니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+static List<String> extractByExt(Path zipFile, String ext, Path dir) throws IOException {
+    Files.createDirectories(dir);
+    List<String> names = new ArrayList<>();
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        for (ZipEntry entry : Collections.list(zip.entries())) {
+            // 윈도우 프로그램이 만든 zip 은 구분자가 \ 일 수 있다
+            String path = entry.getName().replace('\\', '/');
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            if (entry.isDirectory() || path.startsWith("__MACOSX/") || !name.toLowerCase().endsWith("." + ext)) {
+                continue;
+            }
+            // 이름에 : 등이 있으면 윈도우에서 다른 곳을 가리킬 수 있다
+            if (name.matches(".*[:*?\"<>|].*")) {
+                throw new IOException("파일 이름에 못 쓰는 문자가 있습니다: " + entry.getName());
+            }
+            try (InputStream in = zip.getInputStream(entry)) {
+                Files.copy(in, dir.resolve(name)); // 이미 있으면 FileAlreadyExistsException
+            }
+            names.add(name);
+        }
+    }
+    return names;
+}
+--- 사용
+System.out.println("푼 파일 " + extractByExt(Paths.get("in/daily.zip"), "csv", Paths.get("out")));
+--- 준비
+Files.createDirectories(Paths.get("in"));
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/daily.zip")))) {
+    for (String[] file : new String[][]{{"seoul/ORDERS.CSV", "ORD-1,2\n"}, {"busan/parts.csv", "BRK-1001,120\n"},
+            {"readme.txt", "설명\n"}, {"__MACOSX/busan/._parts.csv", "x"}}) {
+        java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry(file[0]);
+        entry.setTime(0);
+        out.putNextEntry(entry);
+        out.write(file[1].getBytes(StandardCharsets.UTF_8));
+    }
+}
+
+### 받은 zip 안전하게 풀기 (zip slip 막기)
+> zip 안 이름이 ../../batch.sh 처럼 되어 있으면 풀 폴더 밖의 파일을 덮어쓸 수 있습니다. 밖에서 받은 zip 은 경로를 정규화한 뒤 풀 폴더 안인지 확인하고, 하나라도 벗어나면 아무것도 풀지 않습니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+static Path safeTarget(Path dir, String entryName) throws IOException {
+    Path root = dir.toAbsolutePath().normalize();
+    Path target = root.resolve(entryName.replace('\\', '/')).normalize();
+    if (!target.startsWith(root)) {
+        throw new IOException("풀 폴더를 벗어나는 이름입니다: " + entryName);
+    }
+    return target;
+}
+
+static int unzip(Path zipFile, Path dir) throws IOException {
+    int count = 0;
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        List<? extends ZipEntry> entries = new ArrayList<>(Collections.list(zip.entries()));
+        for (ZipEntry entry : entries) {
+            safeTarget(dir, entry.getName());
+        }
+        for (ZipEntry entry : entries) {
+            Path target = safeTarget(dir, entry.getName());
+            if (entry.isDirectory()) {
+                Files.createDirectories(target);
+                continue;
+            }
+            Files.createDirectories(target.getParent());
+            try (InputStream in = zip.getInputStream(entry)) {
+                Files.copy(in, target); // 이미 있으면 FileAlreadyExistsException
+            }
+            count++;
+        }
+    }
+    return count;
+}
+--- 사용
+System.out.println("푼 파일 " + unzip(Paths.get("in/good.zip"), Paths.get("out")) + "개");
+try {
+    unzip(Paths.get("in/bad.zip"), Paths.get("out2"));
+} catch (IOException e) {
+    System.out.println(e.getMessage() + " · 푼 폴더 있음 " + Files.exists(Paths.get("out2")));
+}
+--- 준비
+Files.createDirectories(Paths.get("in"));
+String[][] zips = {{"in/good.zip", "parts.csv", "20260302/orders.csv"}, {"in/bad.zip", "parts.csv", "../../batch.sh"}};
+for (String[] zip : zips) {
+    try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get(zip[0])))) {
+        for (int i = 1; i < zip.length; i++) {
+            java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry(zip[i]);
+            entry.setTime(0);
+            out.putNextEntry(entry);
+            out.write("BRK-1001,120\n".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+}
+
+### 받은 zip 의 개수 · 풀린 크기 제한 (zip 폭탄 막기)
+> 몇 KB 짜리 zip 이 풀면 수백 GB 가 되어 디스크를 채울 수 있습니다. zip 에 적힌 크기는 속일 수 있으므로 실제로 푼 바이트를 세면서 한도를 넘는 순간 멈추고 이번에 푼 파일을 지웁니다. 이미 있는 파일은 덮어쓰지 않고 예외를 냅니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+static List<Path> unzip(InputStream zip, Path dir, int maxFiles, long maxBytes) throws IOException {
+    Path root = dir.toAbsolutePath().normalize();
+    List<Path> files = new ArrayList<>();
+    long total = 0;
+    byte[] buffer = new byte[8192];
+    try (ZipInputStream in = new ZipInputStream(zip)) {
+        ZipEntry entry;
+        while ((entry = in.getNextEntry()) != null) {
+            if (entry.isDirectory()) {
+                continue;
+            }
+            Path target = root.resolve(entry.getName().replace('\\', '/')).normalize();
+            if (!target.startsWith(root)) {
+                throw new IOException("풀 폴더를 벗어나는 이름입니다: " + entry.getName());
+            }
+            if (files.size() == maxFiles) {
+                throw new IOException(String.format("파일이 %,d개를 넘습니다.", maxFiles));
+            }
+            Files.createDirectories(target.getParent());
+            try (OutputStream out = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW)) {
+                files.add(target);
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    total += n;
+                    if (total > maxBytes) {
+                        throw new IOException(String.format("풀린 크기가 %,d byte 를 넘습니다: %s", maxBytes, entry.getName()));
+                    }
+                    out.write(buffer, 0, n);
+                }
+            }
+        }
+        return files;
+    } catch (IOException | RuntimeException e) {
+        for (Path file : files) {
+            Files.deleteIfExists(file);
+        }
+        throw e;
+    }
+}
+--- 사용
+System.out.println("정상 " + unzip(Files.newInputStream(Paths.get("in/parts.zip")), Paths.get("out"), 100, 1_000_000).size() + "개 풀림");
+Path bomb = Paths.get("in/bomb.zip");
+System.out.println("bomb.zip 5만 byte 보다 작음 " + (Files.size(bomb) < 50_000));
+try {
+    unzip(Files.newInputStream(bomb), Paths.get("out"), 100, 1_000_000);
+} catch (IOException e) {
+    System.out.println("멈춤: " + e.getMessage());
+}
+--- 준비
+Files.createDirectories(Paths.get("in"));
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/parts.zip")))) {
+    java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("parts.csv");
+    entry.setTime(0);
+    out.putNextEntry(entry);
+    out.write("BRK-1001,120\n".getBytes(StandardCharsets.UTF_8));
+}
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/bomb.zip")))) {
+    java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("zero.csv");
+    entry.setTime(0);
+    out.putNextEntry(entry);
+    byte[] zeros = new byte[1_000_000];
+    for (int i = 0; i < 20; i++) {
+        out.write(zeros);
+    }
+}
+
+### 한글 파일 이름이 깨지는 zip 풀기 (MS949)
+> 한글 윈도우의 옛 압축 프로그램은 파일 이름을 MS949 로 넣습니다. 자바 기본값 UTF-8 로 열면 이름이 깨지거나 예외가 나므로, UTF-8 로 읽어 보고 안 되면 MS949 로 엽니다. 파일 내용의 문자셋과는 상관없습니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
+
+static ZipFile open(Path zipFile) throws IOException {
+    ZipFile zip = null;
+    try {
+        zip = new ZipFile(zipFile.toFile(), StandardCharsets.UTF_8);
+        for (ZipEntry entry : Collections.list(zip.entries())) {
+            if (entry.getName().indexOf('\uFFFD') >= 0) {
+                throw new ZipException("UTF-8 이름이 아님");
+            }
+        }
+        return zip;
+    } catch (ZipException | IllegalArgumentException e) {
+        // Java 버전에 따라 이름이 UTF-8 이 아니면 IllegalArgumentException 또는 ZipException
+        if (zip != null) {
+            zip.close();
+        }
+        return new ZipFile(zipFile.toFile(), Charset.forName("MS949"));
+    }
+}
+
+static void unzip(Path zipFile, Path dir) throws IOException {
+    Path root = dir.toAbsolutePath().normalize();
+    try (ZipFile zip = open(zipFile)) {
+        for (ZipEntry entry : Collections.list(zip.entries())) {
+            Path target = root.resolve(entry.getName()).normalize();
+            if (!target.startsWith(root)) {
+                throw new IOException("풀 폴더를 벗어나는 이름입니다: " + entry.getName());
+            }
+            if (entry.isDirectory()) {
+                continue;
+            }
+            Files.createDirectories(target.getParent());
+            try (InputStream in = zip.getInputStream(entry)) {
+                Files.copy(in, target);
+            }
+            System.out.println(zipFile.getFileName() + " -> " + entry.getName());
+        }
+    }
+}
+--- 사용
+unzip(Paths.get("in/old.zip"), Paths.get("out/old"));
+unzip(Paths.get("in/new.zip"), Paths.get("out/new"));
+--- 준비
+Files.createDirectories(Paths.get("in"));
+String[][] zips = {{"in/old.zip", "MS949"}, {"in/new.zip", "UTF-8"}};
+for (String[] zip : zips) {
+    try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get(zip[0])), Charset.forName(zip[1]))) {
+        java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("재고/부품_20260302.csv");
+        entry.setTime(0);
+        out.putNextEntry(entry);
+        out.write("BRK-1001,120\n".getBytes(StandardCharsets.UTF_8));
+    }
+}
+
+### 한글 이름을 MS949 로 넣은 zip 만들기
+> 받는 쪽 프로그램이 오래돼 UTF-8 이름을 깨뜨릴 때만 씁니다. 요즘 윈도우 탐색기 · 7-Zip · 반디집은 기본값 UTF-8 로 만든 zip 을 바로 읽습니다. MS949 에 없는 문자가 이름에 있으면 예외가 나므로 만들기 전에 확인합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
+
+static final Charset MS949 = Charset.forName("MS949");
+
+static void zipMs949(List<Path> files, Path zipFile) throws IOException {
+    for (Path file : files) {
+        if (!MS949.newEncoder().canEncode(file.getFileName().toString())) {
+            throw new IOException("MS949 로 못 쓰는 파일 이름입니다: " + file.getFileName());
+        }
+    }
+    Files.createDirectories(zipFile.getParent());
+    Path tmp = Paths.get(zipFile + ".tmp");
+    try {
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(tmp), MS949)) {
+            for (Path file : files) {
+                ZipEntry entry = new ZipEntry(file.getFileName().toString());
+                entry.setTime(Files.getLastModifiedTime(file).toMillis());
+                out.putNextEntry(entry);
+                Files.copy(file, out);
+            }
+        }
+        Files.move(tmp, zipFile, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+--- 사용
+zipMs949(Arrays.asList(Paths.get("in/부품_20260302.csv")), Paths.get("out/parts.zip"));
+try (ZipFile zip = new ZipFile("out/parts.zip", MS949)) {
+    System.out.println(zip.entries().nextElement().getName());
+}
+try {
+    zipMs949(Arrays.asList(Paths.get("in/규격 10–20.csv")), Paths.get("out/spec.zip"));
+} catch (IOException e) {
+    System.out.println(e.getMessage());
+}
+--- 파일 in/부품_20260302.csv
+BRK-1001,120
+--- 파일 in/규격 10–20.csv
+BRK-1001,10
+
+### 폴더의 zip 을 차례로 처리하고 done · error 로 옮기기
+> 이름순으로 하나씩 열어 CSV 를 읽고, 성공하면 done, 실패하면 error 로 옮깁니다. zip 하나가 깨져도 다음 zip 을 계속 처리합니다. ZipFile 을 닫은 뒤에 옮겨야 윈도우에서 잠기지 않습니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+static void processAll(Path dir, Path done, Path error) throws IOException {
+    Files.createDirectories(done);
+    Files.createDirectories(error);
+    List<Path> zips = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.zip")) {
+        for (Path zip : stream) {
+            zips.add(zip);
+        }
+    }
+    Collections.sort(zips);
+    for (Path zip : zips) {
+        Path target = done;
+        try {
+            System.out.println(zip.getFileName() + " " + countRows(zip) + "건");
+        } catch (IOException e) {
+            System.out.println(zip.getFileName() + " 실패 " + e.getClass().getSimpleName());
+            target = error;
+        }
+        Files.move(zip, target.resolve(zip.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+    }
+}
+
+static int countRows(Path zipFile) throws IOException {
+    int rows = 0;
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        for (ZipEntry entry : Collections.list(zip.entries())) {
+            if (!entry.getName().endsWith(".csv")) {
+                continue;
+            }
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8.newDecoder()))) {
+                while (reader.readLine() != null) {
+                    rows++;
+                }
+            }
+        }
+    }
+    return rows;
+}
+--- 사용
+processAll(Paths.get("in"), Paths.get("done"), Paths.get("error"));
+--- 파일 in/orders_02.zip
+압축이 아닌 파일
+--- 준비
+String[][] zips = {{"in/orders_01.zip", "ORD-1,2\nORD-2,1\n"}, {"in/orders_03.zip", "ORD-3,4\n"}};
+for (String[] zip : zips) {
+    try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get(zip[0])))) {
+        java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("orders.csv");
+        entry.setTime(0);
+        out.putNextEntry(entry);
+        out.write(zip[1].getBytes(StandardCharsets.UTF_8));
+    }
+}
+
+### 중간 파일 없이 바로 zip 으로 쓰기
+> 조회 결과를 CSV 파일로 쓴 뒤 다시 묶지 않고 곧바로 zip 안에 씁니다. 스트림을 받으므로 파일 대신 웹 응답(response.getOutputStream())에도 그대로 씁니다. writer 를 닫으면 zip 까지 닫히므로 항목마다 flush 와 closeEntry 만 합니다.
+--- 메서드
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** out 을 닫는 것은 부르는 쪽이다. */
+static void writeZip(OutputStream out, Map<String, List<String[]>> files, LocalDateTime time) throws IOException {
+    ZipOutputStream zip = new ZipOutputStream(out);
+    BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(zip, StandardCharsets.UTF_8));
+    for (Map.Entry<String, List<String[]>> file : files.entrySet()) {
+        ZipEntry entry = new ZipEntry(file.getKey());
+        entry.setTime(time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        zip.putNextEntry(entry);
+        for (String[] row : file.getValue()) {
+            writer.write(String.join(",", row) + "\r\n");
+        }
+        writer.flush();
+        zip.closeEntry();
+    }
+    zip.finish();
+}
+--- 사용
+Map<String, List<String[]>> files = new LinkedHashMap<>();
+files.put("부품.csv", Arrays.asList(new String[]{"부품번호", "수량"}, new String[]{"BRK-1001", "120"}));
+files.put("주문.csv", Arrays.asList(new String[]{"주문번호", "수량"}, new String[]{"ORD-1", "2"}, new String[]{"ORD-2", "1"}));
+Files.createDirectories(Paths.get("out"));
+try (OutputStream out = Files.newOutputStream(Paths.get("out/daily.zip"))) {
+    writeZip(out, files, LocalDateTime.of(2026, 3, 2, 1, 0));
+}
+System.out.println("daily.zip 에 " + files.keySet());
+
+### 묶은 뒤 원본 지우기 (묶음 확인 후)
+> 묶기가 끝났다고 바로 지우면 디스크가 꽉 찬 경우 등에 원본까지 잃습니다. 만든 zip 을 다시 열어 파일마다 크기와 CRC 가 원본과 같은지 본 뒤에만 지웁니다. 하나라도 다르면 원본을 모두 남깁니다. 같은 이름의 zip 이 이미 있으면 앞서 묶은 것을 잃지 않게 멈춥니다.
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
+
+static void zipAndDelete(List<Path> files, Path zipFile) throws IOException {
+    if (Files.exists(zipFile)) {
+        throw new IOException("zip 이 이미 있습니다: " + zipFile);
+    }
+    Files.createDirectories(zipFile.getParent());
+    Path tmp = Paths.get(zipFile + ".tmp");
+    try {
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(tmp))) {
+            for (Path file : files) {
+                ZipEntry entry = new ZipEntry(file.getFileName().toString());
+                entry.setTime(Files.getLastModifiedTime(file).toMillis());
+                out.putNextEntry(entry);
+                Files.copy(file, out);
+            }
+        }
+        try (ZipFile zip = new ZipFile(tmp.toFile())) {
+            for (Path file : files) {
+                ZipEntry entry = zip.getEntry(file.getFileName().toString());
+                if (entry == null || crc(zip.getInputStream(entry)) != crc(Files.newInputStream(file))) {
+                    throw new IOException("zip 내용이 원본과 다릅니다. 원본을 지우지 않습니다: " + file);
+                }
+            }
+        }
+        Files.move(tmp, zipFile);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    for (Path file : files) {
+        Files.delete(file);
+    }
+}
+
+static long crc(InputStream source) throws IOException {
+    try (CheckedInputStream in = new CheckedInputStream(source, new CRC32())) {
+        byte[] buffer = new byte[8192];
+        while (in.read(buffer) != -1) {
+            // 끝까지 읽으면 CRC 가 계산된다
+        }
+        return in.getChecksum().getValue();
+    }
+}
+--- 사용
+List<Path> files = Arrays.asList(Paths.get("in/orders_01.csv"), Paths.get("in/orders_02.csv"));
+zipAndDelete(files, Paths.get("done/orders.zip"));
+for (Path file : files) {
+    System.out.println(file.getFileName() + " 원본 있음 " + Files.exists(file));
+}
+--- 파일 in/orders_01.csv
+ORD-1,2
+ORD-2,1
+--- 파일 in/orders_02.csv
+ORD-3,4
+
+### 깨진 zip 인지 확인하기
+> 전송이 끊긴 zip 은 열 때, 내용이 깨진 zip 은 끝까지 읽을 때 에러가 납니다. ZipFile 은 CRC 를 확인하지 않으므로 읽은 내용의 CRC 를 zip 에 적힌 값과 직접 비교합니다. 처리하기 전에 먼저 부릅니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** 정상이면 null, 아니면 이유. */
+static String checkZip(Path zipFile) {
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        byte[] buffer = new byte[8192];
+        for (ZipEntry entry : Collections.list(zip.entries())) {
+            try (CheckedInputStream in = new CheckedInputStream(zip.getInputStream(entry), new CRC32())) {
+                while (in.read(buffer) != -1) {
+                    // 끝까지 읽으면 CRC 가 계산된다
+                }
+                if (in.getChecksum().getValue() != entry.getCrc()) {
+                    return entry.getName() + " 내용이 깨졌습니다(CRC 다름)";
+                }
+            } catch (IOException e) {
+                return entry.getName() + " 내용이 깨졌습니다(압축을 풀 수 없음)";
+            }
+        }
+        return null;
+    } catch (IOException e) {
+        return "zip 을 열 수 없습니다(전송이 끊겼거나 zip 이 아님)";
+    }
+}
+--- 사용
+for (String name : new String[]{"ok.zip", "cut.zip", "changed.zip", "empty.zip"}) {
+    String reason = checkZip(Paths.get("in", name));
+    System.out.println(name + " " + (reason == null ? "정상" : reason));
+}
+--- 파일 in/empty.zip
+--- 준비
+java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+byte[] content = "BRK-1001,120\nFLT-20,35\n".getBytes(StandardCharsets.UTF_8);
+crc.update(content);
+ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(bytes)) {
+    java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("parts.csv");
+    entry.setTime(0);
+    entry.setMethod(java.util.zip.ZipEntry.STORED);
+    entry.setSize(content.length);
+    entry.setCrc(crc.getValue());
+    out.putNextEntry(entry);
+    out.write(content);
+}
+byte[] ok = bytes.toByteArray();
+Files.write(Paths.get("in/ok.zip"), ok);
+Files.write(Paths.get("in/cut.zip"), Arrays.copyOf(ok, ok.length - 40));
+byte[] changed = ok.clone();
+// 내용 첫 글자 B 를 X 로
+changed[new String(ok, StandardCharsets.ISO_8859_1).indexOf("BRK")] = 'X';
+Files.write(Paths.get("in/changed.zip"), changed);
+
+### zip 에 파일 추가하고 바꾸기
+> zip 을 폴더처럼 열어 파일을 넣고 바꾸고 지웁니다. ZipOutputStream 으로는 이미 있는 zip 에 덧붙일 수 없습니다. 닫을 때 새 zip 을 만들어 바꾸므로 zip 크기만큼 빈 공간이 있어야 합니다.
+--- 메서드
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Collections;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** 파일이 없으면 FileSystemNotFoundException. 새로 만들려면 env 에 create=true 를 준다. */
+static FileSystem openZip(Path zipFile) throws IOException {
+    return FileSystems.newFileSystem(URI.create("jar:" + zipFile.toUri()), Collections.<String, Object>emptyMap());
+}
+--- 사용
+Path zipFile = Paths.get("out/daily.zip");
+try (FileSystem zip = openZip(zipFile)) {
+    Files.createDirectories(zip.getPath("20260302"));
+    Files.copy(Paths.get("in/orders.csv"), zip.getPath("20260302/orders.csv"), StandardCopyOption.REPLACE_EXISTING);
+    Files.write(zip.getPath("안내.txt"), "3월 2일 다시 보냄\n".getBytes(StandardCharsets.UTF_8));
+    Files.deleteIfExists(zip.getPath("old.csv"));
+}
+try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+    for (ZipEntry entry : Collections.list(zip.entries())) {
+        System.out.println(entry.getName() + (entry.isDirectory() ? "" : " " + entry.getSize() + " byte"));
+    }
+}
+--- 파일 in/orders.csv
+ORD-1,2
+ORD-2,1
+--- 준비
+Files.createDirectories(Paths.get("out"));
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("out/daily.zip")))) {
+    for (String[] file : new String[][]{{"안내.txt", "3월 2일\n"}, {"old.csv", "ORD-0,1\n"}, {"parts.csv", "BRK-1001,120\n"}}) {
+        java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry(file[0]);
+        entry.setTime(0);
+        out.putNextEntry(entry);
+        out.write(file[1].getBytes(StandardCharsets.UTF_8));
+    }
+}
+
+### zip 안에 든 zip 까지 읽기
+> 거래처별 zip 을 다시 하나로 묶어 보내는 경우입니다. 안쪽 zip 을 디스크에 풀지 않고 스트림으로 이어서 엽니다. 안쪽 ZipInputStream 을 닫으면 바깥까지 닫히므로 닫지 않습니다. 끝없이 겹친 zip 은 깊이 한도에서 멈춥니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+static final int MAX_DEPTH = 3;
+
+static void read(ZipInputStream zip, String path, int depth) throws IOException {
+    if (depth > MAX_DEPTH) {
+        throw new IOException("zip 이 " + MAX_DEPTH + "단계 넘게 겹쳐 있습니다: " + path);
+    }
+    ZipEntry entry;
+    while ((entry = zip.getNextEntry()) != null) {
+        String name = path + entry.getName();
+        if (name.toLowerCase().endsWith(".zip")) {
+            read(new ZipInputStream(zip), name + " > ", depth + 1);
+        } else if (name.toLowerCase().endsWith(".csv")) {
+            // 항목 끝에서 읽기가 끝나므로 다음 파일로 넘어가지 않는다
+            BufferedReader reader = new BufferedReader(new InputStreamReader(zip, StandardCharsets.UTF_8.newDecoder()));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                System.out.println(name + ": " + line);
+            }
+        }
+    }
+}
+--- 사용
+try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(Paths.get("in/all.zip")))) {
+    read(zip, "", 1);
+}
+--- 준비
+ByteArrayOutputStream inner = new ByteArrayOutputStream();
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(inner)) {
+    java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("orders.csv");
+    entry.setTime(0);
+    out.putNextEntry(entry);
+    out.write("ORD-1,2\nORD-2,1\n".getBytes(StandardCharsets.UTF_8));
+}
+Files.createDirectories(Paths.get("in"));
+try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(Paths.get("in/all.zip")))) {
+    java.util.zip.ZipEntry entry = new java.util.zip.ZipEntry("V001.zip");
+    entry.setTime(0);
+    out.putNextEntry(entry);
+    out.write(inner.toByteArray());
+    entry = new java.util.zip.ZipEntry("summary.csv");
+    entry.setTime(0);
+    out.putNextEntry(entry);
+    out.write("V001,2\n".getBytes(StandardCharsets.UTF_8));
+}
+
+### gzip 으로 압축하기 (.gz)
+> 파일 하나를 압축할 때 씁니다. 리눅스 gzip 명령과 서로 풀 수 있습니다. 다 쓴 뒤 이름을 바꾸므로 .gz 이름이 보이면 완성된 파일입니다.
+--- 메서드
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.zip.GZIPOutputStream;
+
+static Path gzip(Path src) throws IOException {
+    Path dst = Paths.get(src + ".gz");
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(tmp))) {
+            Files.copy(src, out);
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return dst;
+}
+--- 사용
+Path gz = gzip(Paths.get("in/orders.csv"));
+System.out.println(gz.getFileName() + " 원본보다 작음 " + (Files.size(gz) < Files.size(Paths.get("in/orders.csv"))));
+--- 준비
+StringBuilder text = new StringBuilder();
+for (int i = 1; i <= 300; i++) {
+    text.append("ORD-").append(i).append(",BRK-1001,1\n");
+}
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/orders.csv"), text.toString().getBytes(StandardCharsets.UTF_8));
+
+### gz 파일을 풀지 않고 한 줄씩 읽기
+> 압축된 로그 · 대용량 연계 파일을 디스크에 풀지 않고 읽습니다. 전송이 끊긴 gz 는 앞부분까지 읽히다가 EOFException 이 나므로, 앞에서 읽은 줄을 저장했다면 되돌려야 합니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.zip.GZIPInputStream;
+
+static int countErrors(Path gzFile) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+            new GZIPInputStream(Files.newInputStream(gzFile), 65536), StandardCharsets.UTF_8.newDecoder()))) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(" ERROR ")) {
+                System.out.println(line);
+                count++;
+            }
+        }
+    }
+    return count;
+}
+--- 사용
+System.out.println("에러 " + countErrors(Paths.get("in/app.log.gz")) + "건");
+try {
+    countErrors(Paths.get("in/cut.log.gz"));
+} catch (EOFException e) {
+    System.out.println("cut.log.gz 는 끝이 잘린 파일입니다.");
+}
+--- 준비
+ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+try (OutputStream out = new java.util.zip.GZIPOutputStream(bytes)) {
+    out.write("01:00 INFO 시작\n01:03 ERROR 부품번호 없음: FLT-99\n01:10 INFO 끝\n".getBytes(StandardCharsets.UTF_8));
+}
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/app.log.gz"), bytes.toByteArray());
+Files.write(Paths.get("in/cut.log.gz"), Arrays.copyOf(bytes.toByteArray(), 20));
+
+### gz 파일 뒤에 이어 붙이고 한 번에 읽기
+> gz 는 여러 개를 그대로 이어 붙여도 올바른 gz 입니다(cat a.gz b.gz > c.gz 와 같음). 하루 종일 나눠 쓰는 파일도 APPEND 로 새 묶음을 덧붙이면 되고, GZIPInputStream 이 끝까지 이어서 읽습니다. 묶음을 너무 잘게 나누면 압축률이 떨어집니다.
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+
+static void append(Path gzFile, List<String> lines) throws IOException {
+    try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(gzFile, StandardOpenOption.CREATE, StandardOpenOption.APPEND))) {
+        for (String line : lines) {
+            out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+    }
+}
+
+static List<String> readAll(Path gzFile) throws IOException {
+    List<String> out = new ArrayList<>();
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(new GZIPInputStream(Files.newInputStream(gzFile)), StandardCharsets.UTF_8))) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            out.add(line);
+        }
+    }
+    return out;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Path file = Paths.get("out/orders_20260302.gz");
+append(file, Arrays.asList("ORD-1,2", "ORD-2,1"));
+append(file, Arrays.asList("ORD-3,4"));
+System.out.println(readAll(file).size() + "줄 " + readAll(file));
+
+### 지난 로그를 gz 로 압축하고 오래된 것 지우기
+> 이름에 날짜가 든 로그(app.log.2026-02-20)를 기준일로 나눕니다. 7일 지난 것은 압축하고 90일 지난 압축본은 지웁니다. 수정 시각은 복사하면 바뀌므로 이름의 날짜로 판단합니다. 압축이 끝난 뒤에만 원본을 지웁니다.
+--- 메서드
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPOutputStream;
+
+static final int GZIP_DAYS = 7;
+static final int DELETE_DAYS = 90;
+static final Pattern LOG = Pattern.compile("app\\.log\\.(\\d{4}-\\d{2}-\\d{2})(\\.gz)?");
+
+static void archive(Path dir, LocalDate today) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+        for (Path file : stream) {
+            files.add(file);
+        }
+    }
+    Collections.sort(files);
+    for (Path file : files) {
+        Matcher m = LOG.matcher(file.getFileName().toString());
+        if (!m.matches()) {
+            continue;
+        }
+        LocalDate date = LocalDate.parse(m.group(1));
+        boolean gz = m.group(2) != null;
+        if (gz && date.isBefore(today.minusDays(DELETE_DAYS))) {
+            Files.delete(file);
+            System.out.println("삭제 " + file.getFileName());
+        } else if (!gz && date.isBefore(today.minusDays(GZIP_DAYS))) {
+            gzip(file);
+            System.out.println("압축 " + file.getFileName());
+        }
+    }
+}
+
+static void gzip(Path file) throws IOException {
+    Path tmp = Paths.get(file + ".tmp");
+    try {
+        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(tmp))) {
+            Files.copy(file, out);
+        }
+        Files.move(tmp, Paths.get(file + ".gz"), StandardCopyOption.REPLACE_EXISTING);
+        Files.delete(file);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+}
+--- 사용
+archive(Paths.get("log"), LocalDate.of(2026, 3, 2));
+--- 파일 log/app.log
+오늘 로그
+--- 파일 log/app.log.2026-02-20
+02:00 INFO 시작
+--- 파일 log/app.log.2026-03-01
+02:00 INFO 시작
+--- 준비
+try (OutputStream out = new java.util.zip.GZIPOutputStream(Files.newOutputStream(Paths.get("log/app.log.2025-11-01.gz")))) {
+    out.write("02:00 INFO 시작\n".getBytes(StandardCharsets.UTF_8));
+}
+
+### 압축 수준 고르기 (빠르게 · 작게)
+> 네트워크가 느리면 BEST_COMPRESSION, 시간이 없으면 BEST_SPEED 를 씁니다. 이미 압축된 jpg · zip · pdf 는 다시 줄지 않으므로 압축하지 않는 편이 빠릅니다. 같은 내용으로 크기를 비교해 정합니다.
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+static void zip(Path file, Path zipFile, int level) throws IOException {
+    Files.createDirectories(zipFile.getParent());
+    try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+        out.setLevel(level);
+        ZipEntry entry = new ZipEntry(file.getFileName().toString());
+        entry.setTime(Files.getLastModifiedTime(file).toMillis());
+        out.putNextEntry(entry);
+        Files.copy(file, out);
+    }
+}
+--- 사용
+Path csv = Paths.get("in/orders.csv");
+Path jpg = Paths.get("in/photo.jpg");
+zip(csv, Paths.get("out/fast.zip"), Deflater.BEST_SPEED);
+zip(csv, Paths.get("out/small.zip"), Deflater.BEST_COMPRESSION);
+zip(jpg, Paths.get("out/photo.zip"), Deflater.BEST_COMPRESSION);
+long original = Files.size(csv);
+System.out.println("CSV 를 1/3 아래로 줄임: BEST_SPEED " + (Files.size(Paths.get("out/fast.zip")) < original / 3)
+        + " · BEST_COMPRESSION " + (Files.size(Paths.get("out/small.zip")) < original / 3));
+System.out.println("BEST_COMPRESSION 이 더 작음 " + (Files.size(Paths.get("out/small.zip")) < Files.size(Paths.get("out/fast.zip"))));
+System.out.println("jpg 는 안 줄어듦 " + (Files.size(Paths.get("out/photo.zip")) >= Files.size(jpg)));
+--- 준비
+StringBuilder text = new StringBuilder();
+for (int i = 1; i <= 2000; i++) {
+    text.append(String.format("ORD-%05d,BRK-%04d,%d,서울 창고%n", i, i * 7 % 1000, i % 30).replace("\r", ""));
+}
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/orders.csv"), text.toString().getBytes(StandardCharsets.UTF_8));
+byte[] photo = new byte[20000];
+new Random(1).nextBytes(photo);
+Files.write(Paths.get("in/photo.jpg"), photo);
+
+### 암호 zip 만들기 (AES-256)
+> 자바 기본 기능에는 암호 zip 이 없어 zip4j 를 씁니다. AES 를 쓰면 윈도우 탐색기로는 못 풀고 7-Zip · 반디집이 필요합니다. 암호로도 파일 이름은 가려지지 않으므로 이름에 개인정보를 넣지 않습니다. 암호는 소스에 적지 말고 설정이나 환경값에서 받습니다.
+@의존성 net.lingala.zip4j:zip4j:2.11.5
+--- 메서드
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+import net.lingala.zip4j.ZipFile;
+import net.lingala.zip4j.model.FileHeader;
+import net.lingala.zip4j.model.ZipParameters;
+import net.lingala.zip4j.model.enums.AesKeyStrength;
+import net.lingala.zip4j.model.enums.EncryptionMethod;
+
+static void zipWithPassword(List<File> files, Path zipFile, char[] password) throws IOException {
+    if (password == null || password.length == 0) {
+        throw new IllegalArgumentException("zip 암호가 없습니다.");
+    }
+    Files.createDirectories(zipFile.getParent());
+    Files.deleteIfExists(zipFile); // zip4j 는 있는 zip 에 덧붙인다
+    ZipParameters params = new ZipParameters();
+    params.setEncryptFiles(true);
+    params.setEncryptionMethod(EncryptionMethod.AES);
+    params.setAesKeyStrength(AesKeyStrength.KEY_STRENGTH_256);
+    try (ZipFile zip = new ZipFile(zipFile.toFile(), password)) {
+        zip.addFiles(files, params);
+    }
+}
+--- 사용
+char[] password = "part-2026".toCharArray(); // 실제로는 System.getenv("ZIP_PASSWORD") 등에서
+Path zipFile = Paths.get("out/salary.zip");
+zipWithPassword(Arrays.asList(new File("in/parts.csv"), new File("in/단가.csv")), zipFile, password);
+try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+    for (FileHeader header : zip.getFileHeaders()) {
+        System.out.println(header.getFileName() + " 암호 " + header.isEncrypted() + " · " + header.getEncryptionMethod());
+    }
+}
+--- 파일 in/parts.csv
+BRK-1001,120
+--- 파일 in/단가.csv
+BRK-1001,45000
+
+### 암호 zip 풀기 (틀린 암호 구분)
+> 암호가 틀린 것과 파일이 깨진 것을 나눠 알려 줍니다. ZipException 의 getType 이 WRONG_PASSWORD 면 암호 문제입니다. 틀린 암호로 풀다 만 파일이 남지 않게 임시 폴더에 푼 뒤 옮깁니다. 파일만 든 zip 용이라 폴더가 든 zip 은 멈춥니다.
+@의존성 net.lingala.zip4j:zip4j:2.11.5
+--- 메서드
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import net.lingala.zip4j.ZipFile;
+import net.lingala.zip4j.exception.ZipException;
+import net.lingala.zip4j.model.FileHeader;
+
+/** 폴더 없이 파일만 든 zip 을 dir 에 푼다. */
+static int unzip(Path zipFile, Path dir, char[] password) throws IOException {
+    Files.createDirectories(dir);
+    Path tmp = Files.createTempDirectory(dir, "unzip");
+    try (ZipFile zip = new ZipFile(zipFile.toFile(), password)) {
+        if (!zip.isValidZipFile()) {
+            throw new IOException("zip 이 아니거나 깨졌습니다: " + zipFile.getFileName());
+        }
+        int count = 0;
+        for (FileHeader header : zip.getFileHeaders()) {
+            if (header.isDirectory() || header.getFileName().matches(".*[/\\\\].*")) {
+                throw new IOException("폴더가 든 zip 입니다: " + header.getFileName());
+            }
+            zip.extractFile(header, tmp.toString());
+            count++;
+        }
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(tmp)) {
+            for (Path file : files) {
+                Files.move(file, dir.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        return count;
+    } catch (ZipException e) {
+        if (e.getType() == ZipException.Type.WRONG_PASSWORD) {
+            throw new IOException("zip 암호가 틀렸습니다: " + zipFile.getFileName(), e);
+        }
+        throw e;
+    } finally {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(tmp)) {
+            for (Path file : files) {
+                Files.delete(file);
+            }
+        }
+        Files.delete(tmp);
+    }
+}
+--- 사용
+try {
+    unzip(Paths.get("in/parts.zip"), Paths.get("out"), "wrong".toCharArray());
+} catch (IOException e) {
+    System.out.println(e.getMessage());
+}
+System.out.println("푼 파일 " + unzip(Paths.get("in/parts.zip"), Paths.get("out"), "part-2026".toCharArray()) + "개");
+try {
+    unzip(Paths.get("in/broken.zip"), Paths.get("out"), "part-2026".toCharArray());
+} catch (IOException e) {
+    System.out.println(e.getMessage());
+}
+--- 파일 in/broken.zip
+zip 이 아닌 파일
+--- 준비
+net.lingala.zip4j.model.ZipParameters params = new net.lingala.zip4j.model.ZipParameters();
+params.setEncryptFiles(true);
+params.setEncryptionMethod(net.lingala.zip4j.model.enums.EncryptionMethod.AES);
+params.setFileNameInZip("parts.csv");
+try (net.lingala.zip4j.ZipFile zip = new net.lingala.zip4j.ZipFile("in/parts.zip", "part-2026".toCharArray())) {
+    zip.addStream(new ByteArrayInputStream("BRK-1001,120\nFLT-20,35\n".getBytes(StandardCharsets.UTF_8)), params);
+}
+
+### 큰 zip 을 나눠 압축하고 합쳐 풀기
+> 메일 첨부 한도 때문에 zip 을 .z01 · .z02 · .zip 으로 나눕니다. 조각이 모두 한 폴더에 있어야 풀리고, 풀 때는 마지막 .zip 을 엽니다. zip4j 의 조각 크기는 65,536 byte 보다 작게 할 수 없습니다.
+@의존성 net.lingala.zip4j:zip4j:2.11.5
+--- 메서드
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+import net.lingala.zip4j.ZipFile;
+import net.lingala.zip4j.model.ZipParameters;
+
+static List<File> splitZip(File file, Path zipFile, long partBytes) throws IOException {
+    Files.createDirectories(zipFile.getParent());
+    try (ZipFile zip = new ZipFile(zipFile.toFile())) {
+        zip.createSplitZipFile(Arrays.asList(file), new ZipParameters(), true, partBytes);
+        return zip.getSplitZipFiles();
+    }
+}
+--- 사용
+List<File> parts = splitZip(new File("in/photo.jpg"), Paths.get("out/photo.zip"), 65536);
+for (File part : parts) {
+    System.out.println(part.getName() + " 한도 안 " + (part.length() <= 65536));
+}
+try (ZipFile zip = new ZipFile("out/photo.zip")) {
+    zip.extractAll("done");
+}
+System.out.println("원본과 같음 " + Arrays.equals(Files.readAllBytes(Paths.get("in/photo.jpg")), Files.readAllBytes(Paths.get("done/photo.jpg"))));
+--- 준비
+byte[] photo = new byte[150000];
+new Random(1).nextBytes(photo);
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/photo.jpg"), photo);
+Files.setLastModifiedTime(Paths.get("in/photo.jpg"), java.nio.file.attribute.FileTime.fromMillis(LocalDateTime.of(2026, 3, 2, 1, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()));
+
+### tar.gz 만들기
+> 리눅스 서버로 보낼 때 씁니다. 실행 권한은 자바가 저절로 넣지 않으므로 .sh 에 직접 0755 를 줍니다. LONGFILE_POSIX 가 없으면 이름이 100 byte 를 넘을 때 예외가 나고, 한글 이름은 UTF-8 로 넣습니다.
+@의존성 org.apache.commons:commons-compress:1.27.1
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import java.util.zip.GZIPOutputStream;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+
+/** dir 아래 파일을 dir 기준 상대 경로로 넣는다. 넣은 파일 수를 돌려준다. */
+static int tarGz(Path dir, Path dst) throws IOException {
+    List<Path> files;
+    try (Stream<Path> walk = Files.walk(dir)) {
+        files = walk.filter(Files::isRegularFile).sorted().collect(Collectors.toList());
+    }
+    Files.createDirectories(dst.getParent());
+    Path tmp = Paths.get(dst + ".tmp");
+    try {
+        try (TarArchiveOutputStream tar = new TarArchiveOutputStream(new GZIPOutputStream(Files.newOutputStream(tmp)), "UTF-8")) {
+            tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX);
+            tar.setAddPaxHeadersForNonAsciiNames(true);
+            for (Path file : files) {
+                TarArchiveEntry entry = new TarArchiveEntry(dir.relativize(file).toString().replace('\\', '/'));
+                entry.setSize(Files.size(file));
+                entry.setModTime(Files.getLastModifiedTime(file));
+                entry.setMode(file.toString().endsWith(".sh") ? 0100755 : 0100644);
+                tar.putArchiveEntry(entry);
+                Files.copy(file, tar);
+                tar.closeArchiveEntry();
+            }
+        }
+        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+        Files.deleteIfExists(tmp);
+    }
+    return files.size();
+}
+--- 사용
+System.out.println("묶은 파일 " + tarGz(Paths.get("in"), Paths.get("out/deploy.tar.gz")) + "개");
+--- 파일 in/bin/load.sh
+#!/bin/bash
+echo "적재 시작"
+--- 파일 in/data/부품.csv
+BRK-1001,120
+--- 준비
+for (String name : new String[]{"in/bin/load.sh", "in/data/부품.csv"}) {
+    Files.setLastModifiedTime(Paths.get(name), java.nio.file.attribute.FileTime.fromMillis(0));
+}
+
+### tar.gz 풀기
+> 리눅스에서 받은 tar.gz 를 풉니다. 풀 폴더를 벗어나는 이름은 막고, 심볼릭 링크는 다른 곳을 가리킬 수 있어 만들지 않고 알려 줍니다. 전송이 끊긴 파일은 예외로 드러납니다.
+@의존성 org.apache.commons:commons-compress:1.27.1
+--- 메서드
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.zip.GZIPInputStream;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+
+static int untarGz(Path src, Path dir) throws IOException {
+    Path root = dir.toAbsolutePath().normalize();
+    int count = 0;
+    try (TarArchiveInputStream tar = new TarArchiveInputStream(new GZIPInputStream(Files.newInputStream(src)), "UTF-8")) {
+        TarArchiveEntry entry;
+        while ((entry = tar.getNextEntry()) != null) {
+            Path target = root.resolve(entry.getName()).normalize();
+            if (!target.startsWith(root)) {
+                throw new IOException("풀 폴더를 벗어나는 이름입니다: " + entry.getName());
+            }
+            if (entry.isDirectory()) {
+                Files.createDirectories(target);
+            } else if (entry.isSymbolicLink() || entry.isLink() || !entry.isFile()) {
+                System.out.println("건너뜀(링크 등) " + entry.getName());
+            } else {
+                Files.createDirectories(target.getParent());
+                Files.copy(tar, target); // 이미 있으면 FileAlreadyExistsException
+                System.out.println("풀림 " + entry.getName());
+                count++;
+            }
+        }
+    }
+    return count;
+}
+--- 사용
+System.out.println("파일 " + untarGz(Paths.get("in/daily.tar.gz"), Paths.get("out")) + "개");
+--- 준비
+Files.createDirectories(Paths.get("in"));
+try (org.apache.commons.compress.archivers.tar.TarArchiveOutputStream tar = new org.apache.commons.compress.archivers.tar.TarArchiveOutputStream(
+        new java.util.zip.GZIPOutputStream(Files.newOutputStream(Paths.get("in/daily.tar.gz"))), "UTF-8")) {
+    for (String[] file : new String[][]{{"data/orders.csv", "ORD-1,2\n"}, {"data/부품.csv", "BRK-1001,120\n"}}) {
+        byte[] bytes = file[1].getBytes(StandardCharsets.UTF_8);
+        org.apache.commons.compress.archivers.tar.TarArchiveEntry entry = new org.apache.commons.compress.archivers.tar.TarArchiveEntry(file[0]);
+        entry.setSize(bytes.length);
+        entry.setModTime(0);
+        tar.putArchiveEntry(entry);
+        tar.write(bytes);
+        tar.closeArchiveEntry();
+    }
+    org.apache.commons.compress.archivers.tar.TarArchiveEntry link = new org.apache.commons.compress.archivers.tar.TarArchiveEntry("latest.csv", org.apache.commons.compress.archivers.tar.TarArchiveEntry.LF_SYMLINK);
+    link.setLinkName("/etc/passwd");
+    link.setModTime(0);
+    tar.putArchiveEntry(link);
+    tar.closeArchiveEntry();
+}

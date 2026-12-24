@@ -22,14 +22,15 @@ public final class SqlTools {
   public static final int ORACLE_IN_LIMIT = 1000;
   /** IN 목록 한 줄에 놓는 값 수. */
   private static final int PER_LINE = 10;
-  private static final Pattern NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?");
+  /** 0 으로 시작하는 값(00123)은 품번 같은 문자열이라 숫자로 보지 않는다. */
+  private static final Pattern NUMBER = Pattern.compile("-?(0|[1-9]\\d*)(\\.\\d+)?");
 
   /** IN 목록 결과: 글, 값 개수, 뺀 중복 수, 붙여 넣은 값의 칸 수. */
   public record InResult(String sql, int count, int duplicates, int width) {}
 
   /**
    * 붙여 넣은 값(엑셀에서 복사한 한 칸 또는 여러 칸)으로 IN 조건. 칸은 탭으로 나누고, 탭이 없고 한 줄이면 쉼표로 나눈다.
-   * 칸이 둘 이상이면 튜플 IN. 모든 값이 숫자인 칸은 따옴표 없이 쓴다. 같은 값(짝)은 한 번만 넣는다.
+   * 칸이 둘 이상이면 튜플 IN. 모든 값이 숫자인 칸은 따옴표 없이 쓴다(0 으로 시작하는 값이 있으면 따옴표). 같은 값(짝)은 한 번만 넣는다.
    * columns 가 비면 COL(여러 칸이면 COL1, COL2 …). Oracle 의 한 칼럼 목록이 한도를 넘으면 OR 로 나눈다.
    */
   public static InResult inList(String pasted, List<String> columns, DbKind kind) {
@@ -48,11 +49,19 @@ public final class SqlTools {
         rows.add(cells);
       }
     }
+    InResult r = condition(rows, columns, kind, false, false);
+    String note = "-- 값 " + r.count() + "개" + (r.duplicates() > 0 ? " (같은 값 " + r.duplicates() + "개 뺌)" : "")
+        + (r.width() == 1 && kind == DbKind.ORACLE && r.count() > ORACLE_IN_LIMIT ? ", Oracle 한도 " + ORACLE_IN_LIMIT + "개씩 나눔" : "") + "\n";
+    return new InResult(note + r.sql(), r.count(), r.duplicates(), r.width());
+  }
+
+  /** 행 · 칸으로 나눈 값의 IN(not 이면 NOT IN) 조건. quoteAll 이면 숫자만 있는 칸도 따옴표를 붙인다. */
+  static InResult condition(List<List<String>> rows, List<String> columns, DbKind kind, boolean quoteAll, boolean not) {
     int width = 0;
     for (List<String> r : rows) width = Math.max(width, r.size());
     boolean[] numeric = new boolean[width];
     for (int c = 0; c < width; c++) {
-      numeric[c] = true;
+      numeric[c] = !quoteAll;
       for (List<String> r : rows) numeric[c] &= c < r.size() && NUMBER.matcher(r.get(c)).matches();
     }
     Set<String> seen = new LinkedHashSet<>();
@@ -73,19 +82,18 @@ public final class SqlTools {
     }
     List<String> items = new ArrayList<>(seen);
     String head = width == 1 ? names.get(0) : "(" + String.join(", ", names) + ")";
+    String in = not ? " NOT IN (" : " IN (";
     String sql;
     if (width == 1 && kind == DbKind.ORACLE && items.size() > ORACLE_IN_LIMIT) {
       List<String> parts = new ArrayList<>();
       for (int i = 0; i < items.size(); i += ORACLE_IN_LIMIT) {
-        parts.add(head + " IN (" + wrap(items.subList(i, Math.min(items.size(), i + ORACLE_IN_LIMIT))) + ")");
+        parts.add(head + in + wrap(items.subList(i, Math.min(items.size(), i + ORACLE_IN_LIMIT))) + ")");
       }
-      sql = "(" + String.join("\n    OR ", parts) + ")";
+      sql = "(" + String.join(not ? "\n    AND " : "\n    OR ", parts) + ")";
     } else {
-      sql = head + " IN (" + wrap(items) + ")";
+      sql = head + in + wrap(items) + ")";
     }
-    String note = "-- 값 " + items.size() + "개" + (dup > 0 ? " (같은 값 " + dup + "개 뺌)" : "")
-        + (width == 1 && kind == DbKind.ORACLE && items.size() > ORACLE_IN_LIMIT ? ", Oracle 한도 " + ORACLE_IN_LIMIT + "개씩 나눔" : "") + "\n";
-    return new InResult(note + sql, items.size(), dup, width);
+    return new InResult(sql, items.size(), dup, width);
   }
 
   private static String wrap(List<String> items) {

@@ -1,0 +1,2452 @@
+## 에러와 스택트레이스
+--- 파일 app.log
+2026-12-24 09:00:01.120 INFO  [exec-1] c.e.order.OrderController - POST /api/orders orderNo=SO-1001 user=user01
+2026-12-24 09:00:01.310 ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+org.springframework.dao.DuplicateKeyException: 이미 있는 주문입니다
+    at org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator.doTranslate(SQLErrorCodeSQLExceptionTranslator.java:247)
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+    at com.example.order.OrderService.save(OrderService.java:87)
+    at com.example.order.OrderController.create(OrderController.java:31)
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+    at oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:494)
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+    ... 2 more
+2026-12-24 09:12:40.005 INFO  [exec-2] c.e.part.PartController - GET /api/parts/FLT-20 user=user02
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+    at com.example.part.PartController.get(PartController.java:24)
+    at org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:897)
+2026-12-24 10:03:11.440 INFO  [sched-1] c.e.batch.ErpBatch - ERP 전송 시작 ifId=IF_ORD_01
+2026-12-24 10:03:14.441 ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+java.lang.IllegalStateException: 전송 중 에러
+    at com.example.batch.ErpBatch.run(ErpBatch.java:66)
+Caused by: java.net.SocketTimeoutException: Read timed out
+    at java.net.SocketInputStream.socketRead0(Native Method)
+    at com.example.batch.ErpClient.send(ErpClient.java:120)
+    ... 1 more
+2026-12-24 10:20:05.880 INFO  [exec-3] c.e.part.PartController - GET /api/parts/CMP-7 user=user01
+2026-12-24 10:20:05.900 ERROR [exec-3] c.e.part.PartController - 부품 조회 실패 partNo=CMP-7
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+    at com.example.part.PartController.get(PartController.java:24)
+2026-12-24 12:30:59.980 INFO  [exec-1] c.e.order.OrderController - POST /api/orders orderNo=SO-1007 user=user03
+2026-12-24 12:31:00.000 ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+2026-12-24 12:31:00.020 INFO  [exec-1] c.e.order.OrderController - 응답 코드 400
+### Caused by 줄만 뽑기
+> 원인 예외 줄만 빠르게 훑습니다. 로그에 따라 앞에 공백이나 탭이 있을 수 있어 trim 한 뒤 비교합니다.
+--- 코드
+static final String CAUSED_BY = "Caused by: ";
+
+static List<String> readCauses(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.trim().startsWith(CAUSED_BY)) {
+                result.add(line.trim().substring(CAUSED_BY.length()));
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readCauses(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+java.net.SocketTimeoutException: Read timed out
+### 예외가 시작되는 줄만 뽑기 (바로 다음 줄이 at 인 줄)
+> 예외 클래스 이름을 몰라도 됩니다. at 줄을 처음 만났을 때 그 앞 줄이 예외 줄입니다. Caused by 줄도 같이 나옵니다. 예외 메시지가 여러 줄이면 마지막 줄만 잡힙니다.
+--- 코드
+static List<String> readExceptionLines(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    String before = "";
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.trim().startsWith("at ") && !before.trim().startsWith("at ")) {
+                result.add(before);
+            }
+            before = line;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readExceptionLines(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+org.springframework.dao.DuplicateKeyException: 이미 있는 주문입니다
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+java.lang.NullPointerException
+java.lang.IllegalStateException: 전송 중 에러
+Caused by: java.net.SocketTimeoutException: Read timed out
+java.lang.NullPointerException
+### 첫 에러 한 덩어리만 읽기 (다음 로그가 나오면 멈춤)
+> ERROR 줄에서 시작해 날짜로 시작하는 다음 줄 앞까지 읽고 바로 끝냅니다. 큰 파일도 첫 에러까지만 읽습니다. 에러가 없으면 빈 목록입니다.
+--- 코드
+static final String ERROR_WORD = " ERROR ";
+/** 새 로그 줄이 시작하는 글자. 해가 바뀌어도 되게 앞 두 자리만 본다. */
+static final String LOG_START = "20";
+
+static List<String> firstError(Path path) throws IOException {
+    List<String> error = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean isLog = line.startsWith(LOG_START);
+            if (isLog && !error.isEmpty()) {
+                break;
+            }
+            if (!error.isEmpty() || isLog && line.contains(ERROR_WORD)) {
+                error.add(line);
+            }
+        }
+    }
+    return error;
+}
+
+// 사용
+for (String line : firstError(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:01.310 ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+org.springframework.dao.DuplicateKeyException: 이미 있는 주문입니다
+    at org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator.doTranslate(SQLErrorCodeSQLExceptionTranslator.java:247)
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+    at com.example.order.OrderService.save(OrderService.java:87)
+    at com.example.order.OrderController.create(OrderController.java:31)
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+    at oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:494)
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+    ... 2 more
+### 에러를 덩어리 목록으로 묶기 (List<List<String>>)
+> 이 그룹 예제의 기본 모양입니다. 「날짜로 시작하는 줄 = 새 로그」, 「그 밖의 줄 = 바로 위 로그에 딸린 줄」 로 봅니다. 첫 줄은 ERROR 로그, 둘째 줄부터 스택트레이스이고, 스택트레이스가 없으면 한 줄짜리 덩어리입니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+// 사용
+List<List<String>> errors = readErrors(Paths.get("app.log"));
+System.out.println("에러 " + errors.size() + "건");
+for (List<String> error : errors) {
+    System.out.println(error.size() + "줄 | " + error.get(0));
+}
+--- 결과
+에러 5건
+10줄 | 2026-12-24 09:00:01.310 ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+5줄 | 2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+7줄 | 2026-12-24 10:03:14.441 ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+4줄 | 2026-12-24 10:20:05.900 ERROR [exec-3] c.e.part.PartController - 부품 조회 실패 partNo=CMP-7
+1줄 | 2026-12-24 12:31:00.000 ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+### 마지막 에러 한 덩어리만 읽기
+> 방금 난 에러를 볼 때 씁니다. 파일 끝까지 읽되 새 ERROR 를 만날 때마다 앞에 모은 것을 비워 메모리에는 한 덩어리만 남습니다.
+--- 코드
+static final int LEVEL_START = 24;
+
+static List<String> lastError(Path path) throws IOException {
+    List<String> error = new ArrayList<>();
+    boolean inError = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                inError = line.startsWith("ERROR", LEVEL_START);
+                if (inError) {
+                    error.clear();
+                }
+            }
+            if (inError) {
+                error.add(line);
+            }
+        }
+    }
+    return error;
+}
+
+// 사용
+for (String line : lastError(Paths.get("erp.log"))) {
+    System.out.println(line);
+}
+--- 파일 erp.log
+2026-12-24 09:00:01.310 ERROR [sched-1] ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+java.net.ConnectException: Connection refused
+    at com.example.batch.ErpClient.connect(ErpClient.java:88)
+2026-12-24 10:00:01.120 ERROR [sched-1] ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+java.net.SocketTimeoutException: Read timed out
+    at com.example.batch.ErpClient.send(ErpClient.java:120)
+2026-12-24 11:00:00.000 INFO  [sched-1] ErpBatch - ERP 전송 성공 ifId=IF_ORD_01
+--- 결과
+2026-12-24 10:00:01.120 ERROR [sched-1] ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+java.net.SocketTimeoutException: Read timed out
+    at com.example.batch.ErpClient.send(ErpClient.java:120)
+### 덩어리마다 마지막 Caused by 만 뽑기 (근본 원인 줄)
+> Caused by 가 여러 번이면 맨 아래가 처음 던져진 예외입니다. Caused by 가 없으면 첫 예외 줄, 스택트레이스도 없으면 로그 줄을 씁니다.
+--- 코드
+static final String CAUSED_BY = "Caused by: ";
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+static String rootCause(List<String> error) {
+    String cause = error.size() > 1 ? error.get(1) : error.get(0);
+    for (String line : error) {
+        if (line.trim().startsWith(CAUSED_BY)) {
+            cause = line.trim().substring(CAUSED_BY.length());
+        }
+    }
+    return cause;
+}
+
+// 사용
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    System.out.println(rootCause(error));
+}
+--- 결과
+java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+java.lang.NullPointerException
+java.net.SocketTimeoutException: Read timed out
+java.lang.NullPointerException
+2026-12-24 12:31:00.000 ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+### 예외가 감싸진 순서를 한 줄로 (A <- B <- C)
+> 덩어리마다 예외 클래스의 짧은 이름만 이어 붙입니다. 어떤 예외가 어떤 예외로 바뀌어 올라왔는지 한눈에 봅니다.
+--- 코드
+static final String CAUSED_BY = "Caused by: ";
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 「com.example.AException: 메시지」 → AException */
+static String shortName(String line) {
+    int colon = line.indexOf(':');
+    String name = (colon < 0 ? line : line.substring(0, colon)).trim();
+    return name.substring(name.lastIndexOf('.') + 1);
+}
+
+static String causeChain(List<String> error) {
+    if (error.size() < 2) {
+        return "(스택트레이스 없음)";
+    }
+    StringBuilder chain = new StringBuilder(shortName(error.get(1)));
+    for (String line : error) {
+        if (line.trim().startsWith(CAUSED_BY)) {
+            chain.append(" <- ").append(shortName(line.trim().substring(CAUSED_BY.length())));
+        }
+    }
+    return chain.toString();
+}
+
+// 사용
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    System.out.println(causeChain(error));
+}
+--- 결과
+DuplicateKeyException <- SQLException
+NullPointerException
+IllegalStateException <- SocketTimeoutException
+NullPointerException
+(스택트레이스 없음)
+### 우리 패키지 at 줄만 남기기
+> 프레임워크 · 드라이버 줄을 빼고 우리 소스 줄만 봅니다. 로그 줄과 예외 줄, Caused by 줄은 그대로 둡니다.
+--- 코드
+static final String OUR_PACKAGE = "at com.example.";
+
+static List<String> readOurStack(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String text = line.trim();
+            if (!text.startsWith("at ") || text.startsWith(OUR_PACKAGE)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readOurStack(Paths.get("stack.log"))) {
+    System.out.println(line);
+}
+--- 파일 stack.log
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+	at com.example.part.PartService.toDto(PartService.java:58)
+	at java.lang.reflect.Method.invoke(Method.java:498)
+	at org.springframework.aop.framework.CglibAopProxy.intercept(CglibAopProxy.java:688)
+	at com.example.part.PartController.get(PartController.java:24)
+	at org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:897)
+--- 결과
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+	at com.example.part.PartService.toDto(PartService.java:58)
+	at com.example.part.PartController.get(PartController.java:24)
+### 프레임워크 at 줄을 「... n줄 생략」 으로 접기
+> 우리 줄만 남기면 중간에 무엇이 빠졌는지 모릅니다. 이어진 외부 줄 수를 세어 한 줄로 접으면 순서를 잃지 않고 짧아집니다. 우리 줄 · 예외 줄 · 로그 줄은 그대로입니다.
+--- 코드
+static final String OUR_PACKAGE = "at com.example.";
+
+static List<String> foldStack(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    int skipped = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String text = line.trim();
+            if (text.startsWith("at ") && !text.startsWith(OUR_PACKAGE)) {
+                skipped++;
+                continue;
+            }
+            if (skipped > 0) {
+                result.add("    ... " + skipped + "줄 생략");
+                skipped = 0;
+            }
+            result.add(line);
+        }
+    }
+    if (skipped > 0) {
+        result.add("    ... " + skipped + "줄 생략");
+    }
+    return result;
+}
+
+// 사용
+for (String line : foldStack(Paths.get("stack.log"))) {
+    System.out.println(line);
+}
+--- 파일 stack.log
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+    at java.lang.reflect.Method.invoke(Method.java:498)
+    at org.springframework.aop.framework.CglibAopProxy.intercept(CglibAopProxy.java:688)
+    at com.example.part.PartController.get(PartController.java:24)
+    at org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:897)
+    at javax.servlet.http.HttpServlet.service(HttpServlet.java:750)
+    at java.lang.Thread.run(Thread.java:748)
+--- 결과
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+    ... 2줄 생략
+    at com.example.part.PartController.get(PartController.java:24)
+    ... 3줄 생략
+### 스택트레이스를 예외마다 n줄로 줄이기
+> 예외 줄마다 바로 아래 at 줄을 몇 개만 남깁니다. Caused by 를 만나면 다시 0부터 세므로 원인 예외의 위치도 남습니다.
+--- 코드
+static final int MAX_STACK = 1;
+
+static List<String> cutStack(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean isStack = line.trim().startsWith("at ") || line.trim().startsWith("... ");
+            count = isStack ? count + 1 : 0;
+            if (count <= MAX_STACK) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : cutStack(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:01.120 INFO  [exec-1] c.e.order.OrderController - POST /api/orders orderNo=SO-1001 user=user01
+2026-12-24 09:00:01.310 ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+org.springframework.dao.DuplicateKeyException: 이미 있는 주문입니다
+    at org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator.doTranslate(SQLErrorCodeSQLExceptionTranslator.java:247)
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+    at oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:494)
+2026-12-24 09:12:40.005 INFO  [exec-2] c.e.part.PartController - GET /api/parts/FLT-20 user=user02
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+2026-12-24 10:03:11.440 INFO  [sched-1] c.e.batch.ErpBatch - ERP 전송 시작 ifId=IF_ORD_01
+2026-12-24 10:03:14.441 ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+java.lang.IllegalStateException: 전송 중 에러
+    at com.example.batch.ErpBatch.run(ErpBatch.java:66)
+Caused by: java.net.SocketTimeoutException: Read timed out
+    at java.net.SocketInputStream.socketRead0(Native Method)
+2026-12-24 10:20:05.880 INFO  [exec-3] c.e.part.PartController - GET /api/parts/CMP-7 user=user01
+2026-12-24 10:20:05.900 ERROR [exec-3] c.e.part.PartController - 부품 조회 실패 partNo=CMP-7
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+2026-12-24 12:30:59.980 INFO  [exec-1] c.e.order.OrderController - POST /api/orders orderNo=SO-1007 user=user03
+2026-12-24 12:31:00.000 ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+2026-12-24 12:31:00.020 INFO  [exec-1] c.e.order.OrderController - 응답 코드 400
+### 에러마다 첫 at 줄의 클래스 · 메서드 · 파일 · 줄 번호 나누기
+> 「at 패키지.클래스.메서드(파일.java:줄)」 를 DTO 로 바꿉니다. 「Native Method」 나 「Unknown Source」 처럼 줄 번호가 없으면 -1 입니다. Java 9 이상의 「java.base/」 모듈 이름은 떼어 냅니다.
+--- 코드
+static class StackLine {
+    String className;
+    String method;
+    String file;
+    int lineNo = -1;
+
+    @Override
+    public String toString() {
+        return className + " | " + method + " | " + file + " | " + lineNo;
+    }
+}
+
+/** at 줄이 아니면 null. */
+static StackLine parse(String line) {
+    String text = line.trim();
+    int open = text.indexOf('(');
+    int close = text.indexOf(')', open + 1);
+    if (!text.startsWith("at ") || open < 0 || close < 0) {
+        return null;
+    }
+    String name = text.substring(3, open);
+    name = name.substring(name.lastIndexOf('/') + 1);
+    int dot = name.lastIndexOf('.');
+    StackLine stack = new StackLine();
+    stack.className = dot < 0 ? "" : name.substring(0, dot);
+    stack.method = name.substring(dot + 1);
+    String place = text.substring(open + 1, close);
+    int colon = place.lastIndexOf(':');
+    stack.file = colon < 0 ? place : place.substring(0, colon);
+    if (colon >= 0) {
+        stack.lineNo = Integer.parseInt(place.substring(colon + 1));
+    }
+    return stack;
+}
+
+// 사용
+boolean first = true;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stack.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        StackLine stack = parse(line);
+        if (stack != null && first) {
+            System.out.println(stack);
+        }
+        first = stack == null;
+    }
+}
+--- 파일 stack.log
+2026-12-24 09:12:40.020 ERROR [exec-2] 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException: null
+    at com.example.part.PartService.toDto(PartService.java:58)
+    at com.example.part.PartController.get(PartController.java:24)
+2026-12-24 10:03:14.441 ERROR [sched-1] ERP 전송 실패
+java.net.SocketTimeoutException: Read timed out
+    at java.net.SocketInputStream.socketRead0(Native Method)
+    at com.example.batch.ErpClient.send(ErpClient.java:120)
+2026-12-24 10:05:00.000 ERROR [sched-1] 파일 읽기 실패
+java.lang.IndexOutOfBoundsException: Index 5 out of bounds for length 3
+    at java.base/java.util.ArrayList.get(ArrayList.java:427)
+    at com.example.batch.FileBatch.run(FileBatch.java:51)
+--- 결과
+com.example.part.PartService | toDto | PartService.java | 58
+java.net.SocketInputStream | socketRead0 | Native Method | -1
+java.util.ArrayList | get | ArrayList.java | 427
+### 에러마다 우리 소스에서 처음 걸린 위치 한 줄
+> 스택트레이스 맨 위가 드라이버나 JDK 이면 우리 코드의 위치가 안 보입니다. 덩어리 안에서 우리 패키지로 시작하는 첫 at 줄의 「파일:줄」 을 보여 줍니다. 없으면 「(위치 없음)」 입니다.
+--- 코드
+static final String OUR_PACKAGE = "at com.example.";
+
+/** 우리 패키지의 첫 at 줄에서 「파일:줄」. 없으면 「(위치 없음)」. */
+static String placeOf(List<String> error) {
+    for (String line : error) {
+        int open = line.indexOf('(');
+        int close = line.indexOf(')', open + 1);
+        if (line.trim().startsWith(OUR_PACKAGE) && open >= 0 && close >= 0) {
+            return line.substring(open + 1, close);
+        }
+    }
+    return "(위치 없음)";
+}
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+// 사용
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    System.out.println(placeOf(error) + " <- " + error.get(0).substring(LEVEL_START));
+}
+--- 결과
+OrderDao.java:42 <- ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+PartService.java:58 <- ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+ErpBatch.java:66 <- ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+PartService.java:58 <- ERROR [exec-3] c.e.part.PartController - 부품 조회 실패 partNo=CMP-7
+(위치 없음) <- ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+### 예외 클래스별 건수 (많은 순)
+> 덩어리마다 첫 예외 줄의 클래스 이름을 셉니다. 스택트레이스가 없는 에러는 「(예외 없음)」 으로 따로 셉니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    counts.merge(exceptionOf(error), 1, Integer::sum);
+}
+List<Map.Entry<String, Integer>> entries = new ArrayList<>(counts.entrySet());
+entries.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+for (Map.Entry<String, Integer> entry : entries) {
+    System.out.println(entry.getValue() + "건 " + entry.getKey());
+}
+--- 결과
+2건 java.lang.NullPointerException
+1건 org.springframework.dao.DuplicateKeyException
+1건 java.lang.IllegalStateException
+1건 (예외 없음)
+### 마지막 Caused by 예외별 건수
+> 겉은 같은 예외라도 안쪽 원인이 다르면 나눠 셉니다. 덩어리마다 마지막 Caused by 의 클래스 이름을 쓰고, 없으면 첫 예외 클래스를 씁니다.
+--- 코드
+static final String CAUSED_BY = "Caused by: ";
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+static String rootException(List<String> error) {
+    String cause = error.size() > 1 ? error.get(1) : "(예외 없음)";
+    for (String line : error) {
+        if (line.trim().startsWith(CAUSED_BY)) {
+            cause = line.trim().substring(CAUSED_BY.length());
+        }
+    }
+    int colon = cause.indexOf(':');
+    return (colon < 0 ? cause : cause.substring(0, colon)).trim();
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+for (List<String> error : readErrors(Paths.get("dao.log"))) {
+    counts.merge(rootException(error), 1, Integer::sum);
+}
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue() + "건");
+}
+--- 파일 dao.log
+2026-12-24 09:00:01.310 ERROR [exec-1] OrderService - 주문 저장 실패
+com.example.common.ServiceException: 저장할 수 없습니다
+    at com.example.order.OrderService.save(OrderService.java:87)
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건에 위배됩니다
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+2026-12-24 09:10:01.310 ERROR [exec-1] OrderService - 주문 저장 실패
+com.example.common.ServiceException: 저장할 수 없습니다
+    at com.example.order.OrderService.save(OrderService.java:87)
+Caused by: org.springframework.dao.DataAccessResourceFailureException: 접속 실패
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+Caused by: java.net.ConnectException: Connection refused
+    at com.example.db.Pool.open(Pool.java:20)
+2026-12-24 09:20:01.310 ERROR [exec-2] PartService - 부품 저장 실패
+java.sql.SQLException: ORA-12899: 열에 대한 값이 너무 큼
+    at com.example.part.PartDao.insert(PartDao.java:42)
+--- 결과
+java.net.ConnectException 1건
+java.sql.SQLException 2건
+### 특정 예외가 든 에러만 뽑기 (Caused by 까지 확인)
+> 예외가 다른 예외에 감싸져 있어도 찾습니다. 예외 줄과 Caused by 줄만 비교하므로 메시지나 at 줄에 같은 글자가 있어도 걸리지 않습니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+static boolean hasException(List<String> error, String exception) {
+    for (String line : error) {
+        String text = line.trim();
+        if (text.startsWith("Caused by: ")) {
+            text = text.substring("Caused by: ".length());
+        }
+        int colon = text.indexOf(':');
+        String name = colon < 0 ? text : text.substring(0, colon);
+        if (name.equals(exception) || name.endsWith("." + exception)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 사용
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    if (hasException(error, "SocketTimeoutException")) {
+        System.out.println(String.join("\n", error));
+    }
+}
+--- 결과
+2026-12-24 10:03:14.441 ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+java.lang.IllegalStateException: 전송 중 에러
+    at com.example.batch.ErpBatch.run(ErpBatch.java:66)
+Caused by: java.net.SocketTimeoutException: Read timed out
+    at java.net.SocketInputStream.socketRead0(Native Method)
+    at com.example.batch.ErpClient.send(ErpClient.java:120)
+    ... 1 more
+### 이미 아는 에러 빼고 보기 (제외 단어 목록)
+> 브라우저를 닫아 생기는 ClientAbortException 이나 중복 주문 안내처럼 볼 필요가 없는 에러를 뺍니다. 제외 단어가 덩어리의 어느 줄에 있어도 빠집니다. 뺀 건수를 같이 보여 줘 너무 많이 빠지지 않았는지 확인합니다.
+--- 코드
+static final List<String> KNOWN = Arrays.asList("ClientAbortException", "이미 있는 주문입니다", "필수 값 누락");
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+static boolean isKnown(List<String> error) {
+    for (String line : error) {
+        for (String word : KNOWN) {
+            if (line.contains(word)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 사용
+int known = 0;
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    if (isKnown(error)) {
+        known++;
+    } else {
+        System.out.println(error.get(0));
+    }
+}
+System.out.println("뺀 에러 " + known + "건");
+--- 결과
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+2026-12-24 10:03:14.441 ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+2026-12-24 10:20:05.900 ERROR [exec-3] c.e.part.PartController - 부품 조회 실패 partNo=CMP-7
+뺀 에러 2건
+### 덩어리 안에 단어가 들었을 때만 통째로 뽑기
+> 단어가 스택트레이스 가운데에 있어도 ERROR 줄부터 끝까지 모두 나옵니다. 특정 DAO 를 지나간 에러만 볼 때 씁니다. 단어가 없으면 아무것도 나오지 않습니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+static List<String> readContaining(Path path, String word) throws IOException {
+    List<String> result = new ArrayList<>();
+    for (List<String> error : readErrors(path)) {
+        for (String line : error) {
+            if (line.contains(word)) {
+                result.addAll(error);
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readContaining(Paths.get("app.log"), "OrderDao")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:00:01.310 ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+org.springframework.dao.DuplicateKeyException: 이미 있는 주문입니다
+    at org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator.doTranslate(SQLErrorCodeSQLExceptionTranslator.java:247)
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+    at com.example.order.OrderService.save(OrderService.java:87)
+    at com.example.order.OrderController.create(OrderController.java:31)
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+    at oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:494)
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+    ... 2 more
+### 같은 에러 묶어 건수 (예외 + 우리 소스 위치)
+> 예외 클래스와 우리 코드의 첫 위치가 같으면 같은 에러로 봅니다. 메시지에 주문번호가 들어 있어도 한 줄로 모입니다. 에러가 많은 순서로 정리할 때 가장 먼저 쓰는 모양입니다.
+--- 코드
+static final String OUR_PACKAGE = "at com.example.";
+
+/** 우리 패키지의 첫 at 줄에서 「파일:줄」. 없으면 「(위치 없음)」. */
+static String placeOf(List<String> error) {
+    for (String line : error) {
+        int open = line.indexOf('(');
+        int close = line.indexOf(')', open + 1);
+        if (line.trim().startsWith(OUR_PACKAGE) && open >= 0 && close >= 0) {
+            return line.substring(open + 1, close);
+        }
+    }
+    return "(위치 없음)";
+}
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    counts.merge(exceptionOf(error) + " @ " + placeOf(error), 1, Integer::sum);
+}
+List<Map.Entry<String, Integer>> entries = new ArrayList<>(counts.entrySet());
+entries.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+for (Map.Entry<String, Integer> entry : entries) {
+    System.out.println(entry.getValue() + "건 " + entry.getKey());
+}
+--- 결과
+2건 java.lang.NullPointerException @ PartService.java:58
+1건 org.springframework.dao.DuplicateKeyException @ OrderDao.java:42
+1건 java.lang.IllegalStateException @ ErpBatch.java:66
+1건 (예외 없음) @ (위치 없음)
+### 메시지의 숫자 · ID 를 지워 같은 에러로 보기
+> 스택트레이스가 없는 에러는 메시지로 묶어야 합니다. 「=」 뒤의 값과 숫자를 # 으로 바꾸면 orderNo 나 시간만 다른 메시지가 하나로 모입니다. 지우는 규칙은 정규식 두 줄이 가장 짧습니다.
+--- 코드
+static final int LEVEL_START = 24;
+
+/** 「키=값」 의 값과 숫자를 # 으로 바꾼다. */
+static String normalize(String message) {
+    return message.replaceAll("=[^\\s,)]+", "=#").replaceAll("[0-9]+", "#");
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("message.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.startsWith("ERROR ", LEVEL_START)) {
+            counts.merge(normalize(line.substring(LEVEL_START + 6)), 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> entries = new ArrayList<>(counts.entrySet());
+entries.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+for (Map.Entry<String, Integer> entry : entries) {
+    System.out.println(entry.getValue() + "건 " + entry.getKey());
+}
+--- 파일 message.log
+2026-12-24 09:00:01.310 ERROR 주문 저장 실패 orderNo=SO-1001, 창고=A01
+2026-12-24 09:00:05.120 ERROR ERP 응답 없음 3012ms 10.0.0.21
+2026-12-24 09:01:01.310 ERROR 주문 저장 실패 orderNo=SO-1002, 창고=B03
+2026-12-24 09:01:05.120 ERROR ERP 응답 없음 5000ms 10.0.0.22
+2026-12-24 09:02:00.000 INFO  주문 저장 orderNo=SO-1003
+2026-12-24 09:02:01.310 ERROR 주문 저장 실패 orderNo=SO-1004, 창고=A01
+--- 결과
+3건 주문 저장 실패 orderNo=#, 창고=#
+2건 ERP 응답 없음 #ms #.#.#.#
+### 에러마다 처음 난 시각 · 마지막 난 시각 · 건수
+> 언제부터 나기 시작했고 아직도 나는지 봅니다. 예외 클래스를 키로 묶고, 처음 만난 시각은 그대로 두고 마지막 시각만 계속 바꿉니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+static class ErrorSummary {
+    String first;
+    String last;
+    int count;
+}
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+// 사용
+Map<String, ErrorSummary> summaries = new LinkedHashMap<>();
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    ErrorSummary summary = summaries.computeIfAbsent(exceptionOf(error), key -> new ErrorSummary());
+    summary.last = error.get(0).substring(0, TIME_LENGTH);
+    if (summary.first == null) {
+        summary.first = summary.last;
+    }
+    summary.count++;
+}
+for (Map.Entry<String, ErrorSummary> entry : summaries.entrySet()) {
+    ErrorSummary summary = entry.getValue();
+    System.out.println(entry.getKey());
+    System.out.println("  처음 " + summary.first + " / 마지막 " + summary.last + " / " + summary.count + "건");
+}
+--- 결과
+org.springframework.dao.DuplicateKeyException
+  처음 2026-12-24 09:00:01 / 마지막 2026-12-24 09:00:01 / 1건
+java.lang.NullPointerException
+  처음 2026-12-24 09:12:40 / 마지막 2026-12-24 10:20:05 / 2건
+java.lang.IllegalStateException
+  처음 2026-12-24 10:03:14 / 마지막 2026-12-24 10:03:14 / 1건
+(예외 없음)
+  처음 2026-12-24 12:31:00 / 마지막 2026-12-24 12:31:00 / 1건
+### ORA- 코드별 건수
+> 「ORA-」 뒤 다섯 자리를 잘라 셉니다. 한 줄에 여러 번 나와도 모두 셉니다. 숫자 다섯 자리가 아니면 코드로 보지 않습니다. PL/SQL 호출 위치를 뜻하는 ORA-06512 는 뺍니다.
+--- 코드
+static final String PREFIX = "ORA-";
+static final int CODE_LENGTH = 9;
+static final String CALL_POSITION = "ORA-06512";
+
+/** 한 줄에 나온 ORA 코드 모두. */
+static List<String> oraCodes(String line) {
+    List<String> codes = new ArrayList<>();
+    int start = line.indexOf(PREFIX);
+    while (start >= 0) {
+        int end = start + PREFIX.length();
+        while (end < line.length() && Character.isDigit(line.charAt(end))) {
+            end++;
+        }
+        if (end - start == CODE_LENGTH) {
+            codes.add(line.substring(start, end));
+        }
+        start = line.indexOf(PREFIX, end);
+    }
+    return codes;
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("db.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (String code : oraCodes(line)) {
+            if (!code.equals(CALL_POSITION)) {
+                counts.merge(code, 1, Integer::sum);
+            }
+        }
+    }
+}
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue() + "건");
+}
+--- 파일 db.log
+2026-12-24 09:00:01.310 ERROR 주문 저장 실패 ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+2026-12-24 09:10:01.310 ERROR 재고 집계 실패 ORA-20001: 마감된 월입니다
+ORA-06512: "SHOP.PKG_STOCK",  42행
+2026-12-24 09:20:01.310 ERROR 주문 저장 실패 ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+2026-12-24 09:30:01.310 ERROR ORA-00604: 순환 SQL 레벨 1에 오류 발생, ORA-01653: 테이블을 확장할 수 없습니다
+2026-12-24 09:40:01.310 INFO  ORA- 코드 안내 문서 갱신
+--- 결과
+ORA-00001 2건
+ORA-00604 1건
+ORA-01653 1건
+ORA-20001 1건
+### 중복 에러(ORA-00001)에서 제약 조건 이름 뽑기
+> 어느 PK · UNIQUE 인덱스에서 중복이 났는지 모읍니다. 괄호 안의 이름을 읽으므로 DB 메시지가 한글이든 영어(unique constraint (…) violated)이든 됩니다.
+--- 코드
+static final String CODE = "ORA-00001";
+
+/** ORA-00001 뒤 첫 괄호 안. 없으면 빈 문자열. */
+static String constraintOf(String line) {
+    int code = line.indexOf(CODE);
+    if (code < 0) {
+        return "";
+    }
+    int open = line.indexOf('(', code);
+    int close = line.indexOf(')', open + 1);
+    return open < 0 || close < 0 ? "" : line.substring(open + 1, close);
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("db.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String constraint = constraintOf(line);
+        if (!constraint.isEmpty()) {
+            counts.merge(constraint, 1, Integer::sum);
+        }
+    }
+}
+System.out.println(counts);
+--- 파일 db.log
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+Caused by: java.sql.SQLException: ORA-00001: unique constraint (SHOP.UX_PART_01) violated
+Caused by: java.sql.SQLException: ORA-01400: NULL을 ("SHOP"."TB_PART"."PART_NM") 안에 삽입할 수 없습니다
+Caused by: java.sql.SQLException: ORA-00001: 무결성 제약 조건(SHOP.PK_ORDERS)에 위배됩니다
+--- 결과
+{SHOP.PK_ORDERS=2, SHOP.UX_PART_01=1}
+### 프로시저 에러의 호출 위치 읽기 (ORA-06512 패키지 · 줄 번호)
+> PL/SQL 에러는 ORA-06512 줄이 스택트레이스 역할을 합니다. 큰따옴표 안이 프로시저 이름, 쉼표 뒤 숫자가 줄 번호입니다. 이름이 없는 익명 블록은 「(익명 블록)」 으로 보여 줍니다.
+--- 코드
+static final String POSITION = "ORA-06512:";
+
+/** 「이름:줄」. ORA-06512 줄이 아니면 null. */
+static String positionOf(String line) {
+    int start = line.indexOf(POSITION);
+    if (start < 0) {
+        return null;
+    }
+    String text = line.substring(start + POSITION.length());
+    int open = text.indexOf('"');
+    int close = text.indexOf('"', open + 1);
+    String name = open < 0 || close < 0 ? "(익명 블록)" : text.substring(open + 1, close);
+    StringBuilder number = new StringBuilder();
+    for (char c : text.substring(close + 1).toCharArray()) {
+        if (Character.isDigit(c)) {
+            number.append(c);
+        }
+    }
+    return name + ":" + number;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("proc.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String position = positionOf(line);
+        if (position != null) {
+            System.out.println("  " + position);
+        } else if (line.contains("ORA-")) {
+            System.out.println(line);
+        }
+    }
+}
+--- 파일 proc.log
+2026-12-24 09:10:01.310 ERROR 재고 집계 실패
+java.sql.SQLException: ORA-20001: 마감된 월입니다
+ORA-06512: "SHOP.PKG_STOCK",  142행
+ORA-06512: "SHOP.PKG_BATCH", line 20
+ORA-06512:  1행
+    at com.example.batch.StockDao.call(StockDao.java:42)
+--- 결과
+java.sql.SQLException: ORA-20001: 마감된 월입니다
+  SHOP.PKG_STOCK:142
+  SHOP.PKG_BATCH:20
+  (익명 블록):1
+### Suppressed 예외 모으기 (try-with-resources 닫기 에러)
+> 자원을 닫다가 난 예외는 「Suppressed:」 로 들여쓰기되어 붙습니다. 본래 예외에 가려 놓치기 쉬우므로 따로 뽑습니다. 어느 예외에 딸린 것인지 앞의 예외 줄을 같이 보여 줍니다.
+--- 코드
+static final String SUPPRESSED = "Suppressed: ";
+
+static List<String> readSuppressed(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    String owner = "";
+    String before = "";
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String text = line.trim();
+            if (text.startsWith("at ") && !before.startsWith("at ") && !before.startsWith(SUPPRESSED)) {
+                owner = before;
+            }
+            if (text.startsWith(SUPPRESSED)) {
+                result.add(owner + " + " + text.substring(SUPPRESSED.length()));
+            }
+            before = text;
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readSuppressed(Paths.get("close.log"))) {
+    System.out.println(line);
+}
+--- 파일 close.log
+2026-12-24 09:00:01.310 ERROR [exec-1] FileBatch - 파일 저장 실패
+java.io.IOException: 디스크 공간이 부족합니다
+	at com.example.batch.FileBatch.write(FileBatch.java:51)
+	Suppressed: java.io.IOException: 스트림을 닫을 수 없습니다
+		at com.example.batch.FileBatch.close(FileBatch.java:70)
+		at com.example.batch.FileBatch.write(FileBatch.java:49)
+2026-12-24 09:05:01.310 ERROR [exec-1] FileBatch - 파일 없음
+java.io.FileNotFoundException: stock.txt
+	at com.example.batch.FileBatch.read(FileBatch.java:30)
+--- 결과
+java.io.IOException: 디스크 공간이 부족합니다 + java.io.IOException: 스트림을 닫을 수 없습니다
+### 「... 2 more」 로 줄어든 at 줄 되살리기
+> Caused by 아래의 「... n more」 는 바로 위 예외의 마지막 n줄과 같다는 뜻입니다. Logback 은 「... n common frames omitted」 로 씁니다. 위 예외의 at 줄 끝에서 n줄을 가져와 채우면 원인 예외의 전체 호출 순서를 봅니다. 위 스택이 잘려 줄 수가 모자라면 원래 줄을 그대로 둡니다. Suppressed 가 섞인 스택에는 쓰지 마십시오.
+--- 코드
+/** 「... 2 more」 · 「... 2 common frames omitted」 의 2. 그 모양이 아니면 0. */
+static int moreCount(String line) {
+    String[] words = line.trim().split(" ");
+    if (words.length < 3 || !words[0].equals("...") || !words[1].matches("[0-9]+")) {
+        return 0;
+    }
+    return Integer.parseInt(words[1]);
+}
+
+static List<String> restoreMore(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    List<String> upper = new ArrayList<>();
+    List<String> current = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int more = moreCount(line);
+            if (line.trim().startsWith("at ")) {
+                current.add(line);
+            } else if (more > 0 && more <= upper.size()) {
+                List<String> same = new ArrayList<>(upper.subList(upper.size() - more, upper.size()));
+                current.addAll(same);
+                result.addAll(same);
+                continue;
+            } else if (more == 0) {
+                upper = line.trim().startsWith("Caused by: ") ? current : new ArrayList<>();
+                current = new ArrayList<>();
+            }
+            result.add(line);
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : restoreMore(Paths.get("order.log"))) {
+    System.out.println(line);
+}
+--- 파일 order.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+com.example.common.ServiceException: 저장할 수 없습니다
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+    at com.example.order.OrderService.save(OrderService.java:87)
+    at com.example.order.OrderController.create(OrderController.java:31)
+Caused by: java.sql.SQLException: ORA-00001
+    at oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:494)
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+    ... 2 more
+--- 결과
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+com.example.common.ServiceException: 저장할 수 없습니다
+    at com.example.order.OrderDao.insert(OrderDao.java:42)
+    at com.example.order.OrderService.save(OrderService.java:87)
+    at com.example.order.OrderController.create(OrderController.java:31)
+Caused by: java.sql.SQLException: ORA-00001
+    at oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:494)
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+    at com.example.order.OrderService.save(OrderService.java:87)
+    at com.example.order.OrderController.create(OrderController.java:31)
+### 로그 줄과 예외 줄을 한 줄로 붙이기
+> 「무엇을 하다가(로그) 무슨 예외가 났는지(예외 줄)」 를 한 줄로 만들어 메신저나 엑셀에 붙일 때 씁니다. at 줄은 빼고, 스택트레이스가 없으면 로그 줄만 나옵니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+// 사용
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    System.out.println(error.get(0) + (error.size() > 1 ? " | " + error.get(1) : ""));
+}
+--- 결과
+2026-12-24 09:00:01.310 ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001 | org.springframework.dao.DuplicateKeyException: 이미 있는 주문입니다
+2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20 | java.lang.NullPointerException
+2026-12-24 10:03:14.441 ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01 | java.lang.IllegalStateException: 전송 중 에러
+2026-12-24 10:20:05.900 ERROR [exec-3] c.e.part.PartController - 부품 조회 실패 partNo=CMP-7 | java.lang.NullPointerException
+2026-12-24 12:31:00.000 ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+### 예외 메시지가 여러 줄일 때 전부 읽기
+> 첫 at 줄이 나오기 전까지를 모두 예외 메시지로 봅니다. 밸리데이션 에러처럼 메시지에 줄바꿈이 있어도 잘리지 않습니다. 줄 사이는 공백 하나로 붙입니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 둘째 줄부터 첫 at 줄 앞까지를 한 줄로. 스택트레이스가 없으면 빈 문자열. */
+static String fullMessage(List<String> error) {
+    StringBuilder message = new StringBuilder();
+    for (String line : error.subList(1, error.size())) {
+        if (line.trim().startsWith("at ")) {
+            break;
+        }
+        if (message.length() > 0) {
+            message.append(' ');
+        }
+        message.append(line.trim());
+    }
+    return message.toString();
+}
+
+// 사용
+for (List<String> error : readErrors(Paths.get("valid.log"))) {
+    System.out.println(fullMessage(error));
+}
+--- 파일 valid.log
+2026-12-24 09:00:01.310 ERROR [exec-1] OrderController - 주문 등록 실패
+javax.validation.ConstraintViolationException: 2건이 잘못되었습니다
+- orderDate: 필수 값입니다
+- qty: 1 이상이어야 합니다
+    at com.example.order.OrderValidator.check(OrderValidator.java:33)
+    at com.example.order.OrderController.create(OrderController.java:28)
+2026-12-24 09:10:01.310 ERROR [exec-1] PartController - 부품 등록 실패
+java.lang.IllegalArgumentException: partNo 가 비었습니다
+    at com.example.part.PartController.create(PartController.java:40)
+--- 결과
+javax.validation.ConstraintViolationException: 2건이 잘못되었습니다 - orderDate: 필수 값입니다 - qty: 1 이상이어야 합니다
+java.lang.IllegalArgumentException: partNo 가 비었습니다
+### 스택트레이스 없는 에러만 찾기
+> log.error("...", e) 대신 log.error("..." + e.getMessage()) 로 남겨 위치를 알 수 없는 에러를 찾습니다. ERROR 줄 바로 다음 줄이 새 로그이거나 파일 끝이면 스택트레이스가 없는 것입니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+// 사용
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    if (error.size() == 1) {
+        System.out.println(error.get(0));
+    }
+}
+--- 결과
+2026-12-24 12:31:00.000 ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+### 시간당 에러 건수 (에러가 없던 시간도 0으로)
+> 첫 에러부터 마지막 에러까지 한 시간씩 0으로 채운 뒤 세면 빈 시간대가 드러납니다. ERROR 줄만 세므로 스택트레이스 길이는 영향이 없습니다.
+--- 코드
+static final int LEVEL_START = 24;
+static final int HOUR_LENGTH = 13;
+static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("yyyy-MM-dd HH");
+
+static Map<String, Integer> countByHour(Path path) throws IOException {
+    TreeMap<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("ERROR", LEVEL_START)) {
+                counts.merge(line.substring(0, HOUR_LENGTH), 1, Integer::sum);
+            }
+        }
+    }
+    if (!counts.isEmpty()) {
+        LocalDateTime hour = LocalDateTime.parse(counts.firstKey() + ":00", DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+        String last = counts.lastKey();
+        while (hour.format(HOUR).compareTo(last) < 0) {
+            counts.putIfAbsent(hour.format(HOUR), 0);
+            hour = hour.plusHours(1);
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> entry : countByHour(Paths.get("app.log")).entrySet()) {
+    System.out.println(entry.getKey() + "시 " + entry.getValue() + "건");
+}
+--- 결과
+2026-12-24 09시 2건
+2026-12-24 10시 2건
+2026-12-24 11시 0건
+2026-12-24 12시 1건
+### 5분 안에 같은 에러가 n번 이상 난 곳 찾기
+> 예외 클래스마다 최근 시각을 줄 세워 두고, 기준 시간보다 오래된 것은 앞에서 버립니다. 남은 개수가 기준에 닿는 순간을 한 번 찍고 다시 0부터 셉니다. 드문드문 난 에러는 걸리지 않습니다.
+--- 코드
+static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+static final int TIME_LENGTH = 19;
+static final int LIMIT_MINUTES = 5;
+static final int LIMIT_COUNT = 3;
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+// 사용
+Map<String, Deque<LocalDateTime>> recent = new HashMap<>();
+for (List<String> error : readErrors(Paths.get("erp.log"))) {
+    String name = exceptionOf(error);
+    LocalDateTime time = LocalDateTime.parse(error.get(0).substring(0, TIME_LENGTH), LOG_TIME);
+    Deque<LocalDateTime> times = recent.computeIfAbsent(name, key -> new ArrayDeque<>());
+    times.addLast(time);
+    while (times.peekFirst().isBefore(time.minusMinutes(LIMIT_MINUTES))) {
+        times.removeFirst();
+    }
+    if (times.size() == LIMIT_COUNT) {
+        System.out.println(name + " " + times.peekFirst().toLocalTime() + " ~ " + time.toLocalTime() + " " + LIMIT_COUNT + "건");
+        times.clear();
+    }
+}
+--- 파일 erp.log
+2026-12-24 09:00:01.310 ERROR [sched-1] ERP 전송 실패
+java.net.ConnectException: Connection refused
+2026-12-24 09:20:01.310 ERROR [sched-1] ERP 전송 실패
+java.net.ConnectException: Connection refused
+2026-12-24 09:21:05.310 ERROR [exec-1] 부품 조회 실패
+java.lang.NullPointerException
+2026-12-24 09:22:01.310 ERROR [sched-1] ERP 전송 실패
+java.net.ConnectException: Connection refused
+2026-12-24 09:24:40.310 ERROR [sched-1] ERP 전송 실패
+java.net.ConnectException: Connection refused
+--- 결과
+java.net.ConnectException 09:20:01 ~ 09:24:40 3건
+### 새로 생긴 에러만 찾기 (어제 파일에 없던 것)
+> 배포한 뒤 처음 나온 에러를 골라냅니다. 예외 클래스와 우리 소스 파일 이름을 비교하고, 줄 번호는 소스를 고치면 바뀌므로 비교에서 뺍니다. 어제 파일이 없으면 모두 새 에러로 봅니다.
+--- 코드
+static final String OUR_PACKAGE = "at com.example.";
+
+/** 우리 패키지의 첫 at 줄에서 「파일:줄」. 없으면 「(위치 없음)」. */
+static String placeOf(List<String> error) {
+    for (String line : error) {
+        int open = line.indexOf('(');
+        int close = line.indexOf(')', open + 1);
+        if (line.trim().startsWith(OUR_PACKAGE) && open >= 0 && close >= 0) {
+            return line.substring(open + 1, close);
+        }
+    }
+    return "(위치 없음)";
+}
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+/** 예외 클래스와 소스 파일 이름(줄 번호 제외)으로 만든 키 목록. */
+static Set<String> errorKeys(Path path) throws IOException {
+    Set<String> keys = new LinkedHashSet<>();
+    if (!Files.exists(path)) {
+        return keys;
+    }
+    for (List<String> error : readErrors(path)) {
+        keys.add(exceptionOf(error) + " @ " + placeOf(error).split(":")[0]);
+    }
+    return keys;
+}
+
+// 사용
+Set<String> added = errorKeys(Paths.get("app-20261224.log"));
+added.removeAll(errorKeys(Paths.get("app-20261223.log")));
+for (String line : added) {
+    System.out.println(line);
+}
+--- 파일 app-20261223.log
+2026-12-23 09:00:01.310 ERROR [exec-1] 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:55)
+--- 파일 app-20261224.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 부품 조회 실패 partNo=CMP-7
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+2026-12-24 09:10:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)
+--- 결과
+java.lang.IllegalStateException @ StockService.java
+### 어제와 오늘 에러 건수 비교 표 (늘었는지 줄었는지)
+> 두 파일의 예외를 한 표에 모읍니다. 한쪽에만 있는 예외는 다른 쪽을 0으로 봅니다. 증감에 + 부호를 붙여 늘어난 것이 바로 보입니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+static Map<String, Integer> countErrors(Path path) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    for (List<String> error : readErrors(path)) {
+        counts.merge(exceptionOf(error), 1, Integer::sum);
+    }
+    return counts;
+}
+
+// 사용
+Map<String, Integer> before = countErrors(Paths.get("app-20261223.log"));
+Map<String, Integer> after = countErrors(Paths.get("app-20261224.log"));
+Set<String> names = new TreeSet<>(before.keySet());
+names.addAll(after.keySet());
+for (String name : names) {
+    int beforeCount = before.getOrDefault(name, 0);
+    int afterCount = after.getOrDefault(name, 0);
+    System.out.println(String.format("%-40s %d -> %d (%+d)", name, beforeCount, afterCount, afterCount - beforeCount));
+}
+--- 파일 app-20261223.log
+2026-12-23 09:00:01.310 ERROR [exec-1] 부품 조회 실패
+java.lang.NullPointerException
+2026-12-23 09:10:01.310 ERROR [sched-1] ERP 전송 실패
+java.net.SocketTimeoutException: Read timed out
+2026-12-23 09:20:01.310 ERROR [sched-1] ERP 전송 실패
+java.net.SocketTimeoutException: Read timed out
+--- 파일 app-20261224.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 부품 조회 실패
+java.lang.NullPointerException
+2026-12-24 09:00:05.310 ERROR [exec-1] 부품 조회 실패
+java.lang.NullPointerException
+2026-12-24 09:10:01.310 ERROR [exec-2] 주문 저장 실패
+java.lang.IllegalStateException: 재고가 부족합니다
+--- 결과
+java.lang.IllegalStateException          0 -> 1 (+1)
+java.lang.NullPointerException           1 -> 2 (+1)
+java.net.SocketTimeoutException          2 -> 0 (-2)
+### 에러마다 앞의 요청 정보 한 줄 같이 보기 (같은 스레드)
+> 어떤 URL 을 누가 호출했을 때 난 에러인지 봅니다. 스레드마다 마지막 요청 줄(GET · POST)을 기억해 두었다가 ERROR 가 나오면 위에 붙입니다. 배치처럼 요청이 없으면 「(요청 없음)」 입니다.
+--- 코드
+static final int LEVEL_START = 24;
+
+/** 첫 대괄호 안의 스레드 이름. 없으면 빈 문자열. */
+static String threadOf(String line) {
+    int open = line.indexOf('[');
+    int close = line.indexOf(']', open + 1);
+    return open < 0 || close < 0 ? "" : line.substring(open + 1, close);
+}
+
+static List<String> readWithRequest(Path path) throws IOException {
+    Map<String, String> requests = new HashMap<>();
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(" - GET /") || line.contains(" - POST /")) {
+                requests.put(threadOf(line), line.substring(line.indexOf(" - ") + 3));
+            } else if (line.startsWith("ERROR", LEVEL_START)) {
+                result.add("요청: " + requests.getOrDefault(threadOf(line), "(요청 없음)"));
+                result.add("  " + line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readWithRequest(Paths.get("app.log"))) {
+    System.out.println(line);
+}
+--- 결과
+요청: POST /api/orders orderNo=SO-1001 user=user01
+  2026-12-24 09:00:01.310 ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+요청: GET /api/parts/FLT-20 user=user02
+  2026-12-24 09:12:40.020 ERROR [exec-2] c.e.part.PartController - 부품 조회 실패 partNo=FLT-20
+요청: (요청 없음)
+  2026-12-24 10:03:14.441 ERROR [sched-1] c.e.batch.ErpBatch - ERP 전송 실패 ifId=IF_ORD_01
+요청: GET /api/parts/CMP-7 user=user01
+  2026-12-24 10:20:05.900 ERROR [exec-3] c.e.part.PartController - 부품 조회 실패 partNo=CMP-7
+요청: POST /api/orders orderNo=SO-1007 user=user03
+  2026-12-24 12:31:00.000 ERROR [exec-1] c.e.order.OrderService - 필수 값 누락 orderNo=SO-1007
+### 에러 바로 앞 n줄 같이 보기
+> 에러가 나기 직전에 무엇을 했는지 봅니다. 최근 n줄만 Deque 에 담아 두고 넘치면 앞에서 버리므로 큰 파일도 됩니다. 파일 앞쪽에서 난 에러는 있는 줄만큼만 나옵니다.
+--- 코드
+static final int BEFORE = 2;
+static final int LEVEL_START = 24;
+
+static List<String> readWithBefore(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    Deque<String> recent = new ArrayDeque<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("ERROR", LEVEL_START)) {
+                result.add("----");
+                result.addAll(recent);
+                result.add(line);
+            }
+            recent.addLast(line);
+            if (recent.size() > BEFORE) {
+                recent.removeFirst();
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : readWithBefore(Paths.get("batch.log"))) {
+    System.out.println(line);
+}
+--- 파일 batch.log
+2026-12-24 02:00:00.000 INFO  [sched-1] StockBatch - 시작
+2026-12-24 02:00:01.200 INFO  [sched-1] StockBatch - 파일 읽기 stock.txt
+2026-12-24 02:00:01.900 INFO  [sched-1] StockBatch - 1200줄 처리 partNo=FLT-20
+2026-12-24 02:00:02.000 ERROR [sched-1] StockBatch - 숫자가 아닙니다 qty=ABC
+2026-12-24 02:00:03.000 INFO  [sched-1] StockBatch - 종료
+--- 결과
+----
+2026-12-24 02:00:01.200 INFO  [sched-1] StockBatch - 파일 읽기 stock.txt
+2026-12-24 02:00:01.900 INFO  [sched-1] StockBatch - 1200줄 처리 partNo=FLT-20
+2026-12-24 02:00:02.000 ERROR [sched-1] StockBatch - 숫자가 아닙니다 qty=ABC
+### 에러 목록을 표로 (시각 · 예외 · 위치 · 메시지)
+> 탭으로 나눠 찍으므로 그대로 복사해 엑셀에 붙일 수 있습니다. 예외 이름은 패키지를 떼고, 위치는 우리 소스의 첫 at 줄입니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+static final String OUR_PACKAGE = "at com.example.";
+
+/** 우리 패키지의 첫 at 줄에서 「파일:줄」. 없으면 「(위치 없음)」. */
+static String placeOf(List<String> error) {
+    for (String line : error) {
+        int open = line.indexOf('(');
+        int close = line.indexOf(')', open + 1);
+        if (line.trim().startsWith(OUR_PACKAGE) && open >= 0 && close >= 0) {
+            return line.substring(open + 1, close);
+        }
+    }
+    return "(위치 없음)";
+}
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+// 사용
+System.out.println("시각\t예외\t위치\t메시지");
+for (List<String> error : readErrors(Paths.get("app.log"))) {
+    String log = error.get(0);
+    String exception = exceptionOf(error);
+    System.out.println(log.substring(0, TIME_LENGTH)
+            + "\t" + exception.substring(exception.lastIndexOf('.') + 1)
+            + "\t" + placeOf(error)
+            + "\t" + log.substring(log.indexOf(" - ") + 3));
+}
+--- 결과
+시각	예외	위치	메시지
+2026-12-24 09:00:01	DuplicateKeyException	OrderDao.java:42	주문 저장 실패 orderNo=SO-1001
+2026-12-24 09:12:40	NullPointerException	PartService.java:58	부품 조회 실패 partNo=FLT-20
+2026-12-24 10:03:14	IllegalStateException	ErpBatch.java:66	ERP 전송 실패 ifId=IF_ORD_01
+2026-12-24 10:20:05	NullPointerException	PartService.java:58	부품 조회 실패 partNo=CMP-7
+2026-12-24 12:31:00	(예외 없음)	(위치 없음)	필수 값 누락 orderNo=SO-1007
+### NullPointerException 위치별 건수
+> NPE 는 메시지가 없는 경우가 많아 위치로 나눠 봐야 합니다. NPE 줄 바로 다음 at 줄의 「파일:줄」 을 셉니다. JVM 이 스택트레이스를 생략해(OmitStackTraceInFastThrow) at 줄이 없으면 「(스택 생략)」 으로 셉니다.
+--- 코드
+static final String NPE = "java.lang.NullPointerException";
+static final String NO_STACK = "(스택 생략)";
+
+static Map<String, Integer> countNpe(Path path) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    boolean afterNpe = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (afterNpe) {
+                int open = line.indexOf('(');
+                int close = line.indexOf(')', open + 1);
+                boolean isStack = line.trim().startsWith("at ") && open >= 0 && close > open;
+                counts.merge(isStack ? line.substring(open + 1, close) : NO_STACK, 1, Integer::sum);
+            }
+            afterNpe = line.startsWith(NPE) || line.startsWith("Caused by: " + NPE);
+        }
+    }
+    if (afterNpe) {
+        counts.merge(NO_STACK, 1, Integer::sum);
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> entry : countNpe(Paths.get("npe.log")).entrySet()) {
+    System.out.println(entry.getKey() + " " + entry.getValue() + "건");
+}
+--- 파일 npe.log
+2026-12-24 09:12:40.020 ERROR 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+    at com.example.part.PartController.get(PartController.java:24)
+2026-12-24 09:13:40.020 ERROR 부품 조회 실패 partNo=CMP-7
+java.lang.NullPointerException: null
+    at com.example.part.PartService.toDto(PartService.java:58)
+2026-12-24 09:14:40.020 ERROR 주문 저장 실패
+com.example.common.ServiceException: 저장할 수 없습니다
+    at com.example.order.OrderService.save(OrderService.java:87)
+Caused by: java.lang.NullPointerException: Cannot invoke "String.trim()" because "orderNo" is null
+    at com.example.order.OrderDao.insert(OrderDao.java:39)
+2026-12-24 09:15:40.020 ERROR 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+--- 결과
+(스택 생략) 1건
+OrderDao.java:39 1건
+PartService.java:58 2건
+### 날짜가 없는 printStackTrace 출력 묶기 (catalina.out)
+> e.printStackTrace() 는 날짜 없이 예외 줄부터 찍힙니다. at · Caused by · Suppressed · 「... n more」 는 앞 덩어리에 딸린 줄이고, 그 밖의 줄 다음에 at 이 나오면 그 줄이 새 예외의 시작입니다. 예외 메시지가 여러 줄이면 마지막 줄부터 묶입니다.
+--- 코드
+static boolean isDetail(String line) {
+    String text = line.trim();
+    return text.startsWith("at ") || text.startsWith("Caused by: ") || text.startsWith("Suppressed: ") || text.startsWith("... ");
+}
+
+static List<List<String>> readTraces(Path path) throws IOException {
+    List<List<String>> traces = new ArrayList<>();
+    List<String> current = null;
+    String before = "";
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (isDetail(line)) {
+                if (current == null) {
+                    current = new ArrayList<>();
+                    current.add(before);
+                    traces.add(current);
+                }
+                current.add(line);
+            } else {
+                current = null;
+            }
+            before = line;
+        }
+    }
+    return traces;
+}
+
+// 사용
+for (List<String> trace : readTraces(Paths.get("catalina.out"))) {
+    System.out.println(trace.size() + "줄 | " + trace.get(0));
+}
+--- 파일 catalina.out
+orderNo : SO-1001
+java.lang.NullPointerException
+	at com.example.order.OrderAction.list(OrderAction.java:58)
+	at org.apache.catalina.core.StandardWrapperValve.invoke(StandardWrapperValve.java:199)
+조회 건수 : 0
+java.lang.RuntimeException: java.sql.SQLException: ORA-00942
+	at com.example.part.PartDao.list(PartDao.java:30)
+Caused by: java.sql.SQLException: ORA-00942
+	at com.example.part.PartDao.query(PartDao.java:77)
+	... 1 more
+--- 결과
+3줄 | java.lang.NullPointerException
+5줄 | java.lang.RuntimeException: java.sql.SQLException: ORA-00942
+### 예외 두 개가 바로 이어 찍혔을 때 나누기
+> 로그 한 건 아래에 printStackTrace 와 log.error 가 겹치면 예외 줄이 이어서 두 번 나옵니다. at 줄이 끝난 뒤 at · Caused by · Suppressed · 「... n more」 가 아닌 줄이 나오면 새 예외로 나눕니다.
+--- 코드
+static final String LOG_START = "20";
+
+static boolean isDetail(String line) {
+    String text = line.trim();
+    return text.startsWith("at ") || text.startsWith("Caused by: ") || text.startsWith("Suppressed: ") || text.startsWith("... ");
+}
+
+static List<List<String>> splitTraces(Path path) throws IOException {
+    List<List<String>> traces = new ArrayList<>();
+    List<String> current = null;
+    boolean stackSeen = false;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(LOG_START)) {
+                current = null;
+                continue;
+            }
+            if (current == null || stackSeen && !isDetail(line)) {
+                current = new ArrayList<>();
+                traces.add(current);
+                stackSeen = false;
+            }
+            stackSeen |= isDetail(line);
+            current.add(line);
+        }
+    }
+    return traces;
+}
+
+// 사용
+for (List<String> trace : splitTraces(Paths.get("double.log"))) {
+    System.out.println("■ " + String.join("\n  ", trace));
+}
+--- 파일 double.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)
+com.example.common.ServiceException: 저장할 수 없습니다
+partNo=FLT-20
+    at com.example.order.OrderService.save(OrderService.java:90)
+Caused by: java.lang.IllegalStateException: 재고가 부족합니다
+    ... 1 more
+2026-12-24 09:00:01.500 INFO  [exec-1] 주문 화면으로 이동
+--- 결과
+■ java.lang.IllegalStateException: 재고가 부족합니다
+      at com.example.stock.StockService.reserve(StockService.java:87)
+■ com.example.common.ServiceException: 저장할 수 없습니다
+  partNo=FLT-20
+      at com.example.order.OrderService.save(OrderService.java:90)
+  Caused by: java.lang.IllegalStateException: 재고가 부족합니다
+      ... 1 more
+### 스택트레이스 사이에 끼어든 다른 로그 빼고 묶기
+> System.out 과 로거가 같은 파일에 쓰면 스택트레이스 중간에 다른 줄이 끼어듭니다. 에러가 시작된 뒤 잠깐(MAX_GAP 줄) 끊겨도 at 줄이 다시 나오면 같은 덩어리로 봅니다. 끼어든 줄에 새 예외가 있으면 구분할 수 없으니 확인용으로만 쓰십시오.
+--- 코드
+static final int LEVEL_START = 24;
+static final int MAX_GAP = 2;
+
+static boolean isStack(String line) {
+    String text = line.trim();
+    return text.startsWith("at ") || text.startsWith("Caused by: ") || text.startsWith("... ");
+}
+
+static List<List<String>> readMixed(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    int gap = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("ERROR", LEVEL_START)) {
+                current = new ArrayList<>();
+                errors.add(current);
+                current.add(line);
+                gap = 0;
+            } else if (current != null && (isStack(line) || current.size() == 1 && !line.startsWith("20"))) {
+                current.add(line);
+                gap = 0;
+            } else if (++gap > MAX_GAP) {
+                current = null;
+            }
+        }
+    }
+    return errors;
+}
+
+// 사용
+for (List<String> error : readMixed(Paths.get("console.log"))) {
+    System.out.println(String.join("\n", error));
+}
+--- 파일 console.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)
+2026-12-24 09:00:01.311 INFO  [exec-2] 부품 조회 partNo=FLT-20
+조회 건수 : 1
+    at com.example.order.OrderService.save(OrderService.java:90)
+    at com.example.order.OrderController.create(OrderController.java:31)
+2026-12-24 09:00:01.500 INFO  [exec-1] 주문 화면으로 이동
+--- 결과
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)
+    at com.example.order.OrderService.save(OrderService.java:90)
+    at com.example.order.OrderController.create(OrderController.java:31)
+### 처리하지 못한 예외로 죽은 스레드 찾기 (Exception in thread)
+> 잡지 않은 예외는 「Exception in thread "이름" 예외」 로 찍히고 그 스레드는 끝납니다. 배치나 워커가 말없이 멈췄을 때 스레드 이름과 예외를 봅니다. 스레드 이름이 닫히지 않은 줄은 건너뜁니다.
+--- 코드
+static final String START = "Exception in thread \"";
+
+static Map<String, String> deadThreads(Path path) throws IOException {
+    Map<String, String> result = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(START)) {
+                int end = line.indexOf('"', START.length());
+                if (end > 0) {
+                    result.put(line.substring(START.length(), end), line.substring(end + 1).trim());
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Map.Entry<String, String> entry : deadThreads(Paths.get("worker.log")).entrySet()) {
+    System.out.println(entry.getKey() + " -> " + entry.getValue());
+}
+--- 파일 worker.log
+작업 시작 IF_ORD_01
+Exception in thread "erp-worker-2" java.lang.IllegalStateException: 전송 큐가 닫혔습니다
+	at com.example.erp.ErpWorker.run(ErpWorker.java:44)
+작업 시작 IF_ORD_02
+Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
+	at com.example.batch.StockBatch.load(StockBatch.java:71)
+--- 결과
+erp-worker-2 -> java.lang.IllegalStateException: 전송 큐가 닫혔습니다
+main -> java.lang.OutOfMemoryError: Java heap space
+### 메모리 · 스택 같은 Error 만 찾기 (OutOfMemoryError · StackOverflowError)
+> 서버를 다시 띄워야 할 수 있는 심각한 에러만 고릅니다. 예외 클래스 이름이 Error 로 끝나는지 보므로 NoClassDefFoundError 같은 것도 같이 나옵니다. 예외를 감싼 Caused by 줄과 「Exception in thread」 줄도 확인하고, 줄 번호를 붙입니다.
+--- 코드
+/** 줄에 나온 단어 중 「패키지.이름Error」. 없으면 빈 문자열. */
+static String errorClassOf(String line) {
+    for (String word : line.split("[ ,;]")) {
+        String name = word.endsWith(":") ? word.substring(0, word.length() - 1) : word;
+        if (name.endsWith("Error") && name.indexOf('.') > 0) {
+            return name;
+        }
+    }
+    return "";
+}
+
+// 사용
+int lineNo = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("server.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        if (!errorClassOf(line).isEmpty()) {
+            System.out.println(lineNo + "번째 줄: " + errorClassOf(line));
+        }
+    }
+}
+--- 파일 server.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 엑셀 내려받기 실패
+org.springframework.web.util.NestedServletException: Handler dispatch failed; nested exception is java.lang.OutOfMemoryError: Java heap space
+	at com.example.part.PartExcel.write(PartExcel.java:120)
+Caused by: java.lang.OutOfMemoryError: Java heap space
+2026-12-24 09:10:01.310 ERROR [exec-2] ValidationError 코드 E01
+Exception in thread "batch-1" java.lang.NoClassDefFoundError: com/example/util/DateUtil
+--- 결과
+2번째 줄: java.lang.OutOfMemoryError
+4번째 줄: java.lang.OutOfMemoryError
+6번째 줄: java.lang.NoClassDefFoundError
+### 되풀이되는 at 줄 묶음 줄이기 (StackOverflowError)
+> 재귀가 끝나지 않으면 같은 at 줄 몇 개가 수백 번 되풀이됩니다. 이미 나온 at 줄은 버리고 몇 줄을 줄였는지만 남깁니다. 새 예외 줄이나 로그 줄을 만나면 기억을 비웁니다.
+--- 코드
+static List<String> removeRepeated(Path path) throws IOException {
+    List<String> result = new ArrayList<>();
+    Set<String> seen = new HashSet<>();
+    int skipped = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            boolean isStack = line.trim().startsWith("at ");
+            if (isStack && !seen.add(line)) {
+                skipped++;
+                continue;
+            }
+            if (skipped > 0) {
+                result.add("    ... 되풀이 " + skipped + "줄");
+                skipped = 0;
+            }
+            if (!isStack) {
+                seen.clear();
+            }
+            result.add(line);
+        }
+    }
+    if (skipped > 0) {
+        result.add("    ... 되풀이 " + skipped + "줄");
+    }
+    return result;
+}
+
+// 사용
+for (String line : removeRepeated(Paths.get("bom.log"))) {
+    System.out.println(line);
+}
+--- 파일 bom.log
+2026-12-24 09:00:01.310 ERROR [exec-1] BOM 전개 실패 partNo=ASM-01
+java.lang.StackOverflowError
+    at com.example.bom.BomService.children(BomService.java:40)
+    at com.example.bom.BomService.expand(BomService.java:52)
+    at com.example.bom.BomService.children(BomService.java:40)
+    at com.example.bom.BomService.expand(BomService.java:52)
+    at com.example.bom.BomService.children(BomService.java:40)
+    at com.example.bom.BomService.expand(BomService.java:52)
+    at com.example.bom.BomController.list(BomController.java:20)
+2026-12-24 09:00:02.000 INFO  [exec-1] 다음 요청
+--- 결과
+2026-12-24 09:00:01.310 ERROR [exec-1] BOM 전개 실패 partNo=ASM-01
+java.lang.StackOverflowError
+    at com.example.bom.BomService.children(BomService.java:40)
+    at com.example.bom.BomService.expand(BomService.java:52)
+    ... 되풀이 4줄
+    at com.example.bom.BomController.list(BomController.java:20)
+2026-12-24 09:00:02.000 INFO  [exec-1] 다음 요청
+### MyBatis 에러에서 SQL 과 매퍼 파일 뽑기
+> MyBatis 는 예외 메시지 안에 「The error may exist in 파일」 과 「SQL: 문장」 을 여러 줄로 남깁니다. 표시 단어 뒤만 잘라 어떤 매퍼의 어떤 SQL 인지 봅니다. SQL 이 여러 줄이면 첫 줄만 나옵니다. 로그 수집기가 줄 앞에 시각을 붙여도 indexOf 로 찾으므로 그대로 됩니다.
+--- 코드
+static final List<String> MARKS = Arrays.asList("The error may exist in ", "SQL: ", "Cause: ");
+
+/** 「## 표시 단어 값」 줄에서 「표시 단어 값」. MyBatis 줄이 아니면 null. */
+static String detailOf(String line) {
+    for (String mark : MARKS) {
+        int start = line.indexOf("## " + mark);
+        if (start >= 0) {
+            return line.substring(start + "## ".length()).trim();
+        }
+    }
+    return null;
+}
+
+// 사용
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("container.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String detail = detailOf(line);
+        if (detail != null) {
+            System.out.println(detail);
+        }
+    }
+}
+--- 파일 container.log
+2026-12-24T00:00:01.310Z ERROR [exec-1] c.e.order.OrderService - 주문 저장 실패 orderNo=SO-1001
+2026-12-24T00:00:01.310Z org.springframework.dao.DuplicateKeyException: 
+2026-12-24T00:00:01.310Z ### Error updating database.  Cause: java.sql.SQLException: ORA-00001
+2026-12-24T00:00:01.310Z ### The error may exist in file [/app/mapper/OrderMapper.xml]
+2026-12-24T00:00:01.310Z ### The error may involve com.example.order.OrderMapper.insert-Inline
+2026-12-24T00:00:01.310Z ### SQL: INSERT INTO TB_ORDER ( ORDER_NO , ORDER_DATE ) VALUES ( ? , ? )
+2026-12-24T00:00:01.310Z ### Cause: java.sql.SQLException: ORA-00001
+2026-12-24T00:00:01.310Z 	at com.example.order.OrderService.save(OrderService.java:87)
+--- 결과
+The error may exist in file [/app/mapper/OrderMapper.xml]
+SQL: INSERT INTO TB_ORDER ( ORDER_NO , ORDER_DATE ) VALUES ( ? , ? )
+Cause: java.sql.SQLException: ORA-00001
+### 에러가 난 주문번호 목록 (중복 없이)
+> 다시 처리할 대상을 뽑을 때 씁니다. ERROR 줄에서 orderNo= 뒤의 값을 모으고 중복은 한 번만 남깁니다. orderNo 가 없는 에러는 건너뜁니다.
+--- 코드
+static final int LEVEL_START = 24;
+static final String KEY = "orderNo=";
+
+static Set<String> failedOrders(Path path) throws IOException {
+    Set<String> orders = new LinkedHashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int start = line.indexOf(KEY);
+            if (!line.startsWith("ERROR", LEVEL_START) || start < 0) {
+                continue;
+            }
+            String value = line.substring(start + KEY.length()).split("[ ,)]", 2)[0];
+            if (!value.isEmpty()) {
+                orders.add(value);
+            }
+        }
+    }
+    return orders;
+}
+
+// 사용
+Set<String> orders = failedOrders(Paths.get("order.log"));
+System.out.println(orders.size() + "건 " + orders);
+--- 파일 order.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+2026-12-24 09:00:03.310 ERROR [exec-1] 주문 저장 실패(orderNo=SO-1002) 다시 시도
+2026-12-24 09:00:05.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+2026-12-24 09:00:06.000 INFO  [exec-1] 주문 저장 orderNo=SO-1003
+2026-12-24 09:00:07.000 ERROR [sched-1] ERP 전송 실패 orderNo=
+2026-12-24 09:00:08.000 ERROR [sched-1] DB 접속 실패
+--- 결과
+2건 [SO-1001, SO-1002]
+### 에러 덩어리를 한 건씩 파일로 저장 (error-01.txt)
+> 담당자마다 나눠 보내거나 이슈에 붙일 때 씁니다. 순서 번호로 이름을 짓습니다. 폴더가 없으면 만들고, 같은 이름의 파일은 덮어씁니다.
+--- 코드
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+static int saveErrors(Path source, Path folder) throws IOException {
+    Files.createDirectories(folder);
+    int no = 0;
+    for (List<String> error : readErrors(source)) {
+        no++;
+        Files.write(folder.resolve(String.format("error-%02d.txt", no)), error, StandardCharsets.UTF_8);
+    }
+    return no;
+}
+
+// 사용
+int count = saveErrors(Paths.get("order.log"), Paths.get("errors"));
+System.out.println(count + "건 저장");
+--- 파일 order.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)
+2026-12-24 09:00:06.000 INFO  [exec-1] 주문 저장 orderNo=SO-1003
+2026-12-24 09:00:08.000 ERROR [sched-1] DB 접속 실패
+--- 결과
+2건 저장
+── 만든 파일: errors/error-01.txt
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)
+── 만든 파일: errors/error-02.txt
+2026-12-24 09:00:08.000 ERROR [sched-1] DB 접속 실패
+### 서버 두 대의 에러를 시각 순서로 합치기
+> 이중화된 서버의 에러를 한 흐름으로 봅니다. 서버 이름을 앞에 붙이지 않고 따로 들고 있다가 시각 글자(앞 23글자)로 정렬합니다. 같은 시각이면 파일을 읽은 순서대로 둡니다.
+--- 코드
+static final int TIME_LENGTH = 23;
+
+static class ServerError {
+    String server;
+    List<String> lines;
+}
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+// 사용
+List<ServerError> all = new ArrayList<>();
+for (String server : Arrays.asList("was1", "was2")) {
+    for (List<String> lines : readErrors(Paths.get("logs", server + ".log"))) {
+        ServerError error = new ServerError();
+        error.server = server;
+        error.lines = lines;
+        all.add(error);
+    }
+}
+all.sort(Comparator.comparing(error -> error.lines.get(0).substring(0, TIME_LENGTH)));
+for (ServerError error : all) {
+    System.out.println("[" + error.server + "] " + String.join("\n       ", error.lines));
+}
+--- 파일 logs/was1.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+2026-12-24 09:00:09.120 ERROR [exec-3] 주문 저장 실패 orderNo=SO-1005
+--- 파일 logs/was2.log
+2026-12-24 09:00:00.100 INFO  [exec-1] 부품 조회 partNo=FLT-20
+2026-12-24 09:00:04.700 ERROR [exec-1] ERP 전송 실패 ifId=IF_ORD_01
+java.net.SocketTimeoutException: Read timed out
+--- 결과
+[was1] 2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+       java.lang.IllegalStateException: 재고가 부족합니다
+[was2] 2026-12-24 09:00:04.700 ERROR [exec-1] ERP 전송 실패 ifId=IF_ORD_01
+       java.net.SocketTimeoutException: Read timed out
+[was1] 2026-12-24 09:00:09.120 ERROR [exec-3] 주문 저장 실패 orderNo=SO-1005
+### 에러 요약 한 장 만들기 (건수 · 예시 한 건)
+> 아침에 어제 에러를 정리해 파일로 남길 때 씁니다. 같은 에러(예외 + 위치)는 처음 나온 덩어리를 예시로 하나만 싣고 많은 순서로 적습니다. 에러가 없으면 「에러 없음」 만 씁니다.
+--- 코드
+static final String OUR_PACKAGE = "at com.example.";
+
+/** 우리 패키지의 첫 at 줄에서 「파일:줄」. 없으면 「(위치 없음)」. */
+static String placeOf(List<String> error) {
+    for (String line : error) {
+        int open = line.indexOf('(');
+        int close = line.indexOf(')', open + 1);
+        if (line.trim().startsWith(OUR_PACKAGE) && open >= 0 && close >= 0) {
+            return line.substring(open + 1, close);
+        }
+    }
+    return "(위치 없음)";
+}
+
+/** 「2026-12-24 09:00:01.120 」 다음, 레벨이 오는 위치. */
+static final int LEVEL_START = 24;
+
+/** ERROR 로그와 그 아래 스택트레이스를 한 덩어리씩 모은다. */
+static List<List<String>> readErrors(Path path) throws IOException {
+    List<List<String>> errors = new ArrayList<>();
+    List<String> current = null;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("20") && line.startsWith("-", 4)) {
+                current = null;
+                if (line.startsWith("ERROR", LEVEL_START)) {
+                    current = new ArrayList<>();
+                    errors.add(current);
+                }
+            }
+            if (current != null) {
+                current.add(line);
+            }
+        }
+    }
+    return errors;
+}
+
+/** 덩어리의 첫 예외 줄에서 예외 클래스 이름. 스택트레이스가 없으면 「(예외 없음)」. */
+static String exceptionOf(List<String> error) {
+    if (error.size() < 2) {
+        return "(예외 없음)";
+    }
+    String line = error.get(1);
+    int colon = line.indexOf(':');
+    return (colon < 0 ? line : line.substring(0, colon)).trim();
+}
+
+static void writeSummary(Path source, Path target) throws IOException {
+    Map<String, List<List<String>>> groups = new LinkedHashMap<>();
+    for (List<String> error : readErrors(source)) {
+        groups.computeIfAbsent(exceptionOf(error) + " @ " + placeOf(error), key -> new ArrayList<>()).add(error);
+    }
+    List<List<List<String>>> sorted = new ArrayList<>(groups.values());
+    sorted.sort((a, b) -> Integer.compare(b.size(), a.size()));
+    try (BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
+        writer.write(sorted.isEmpty() ? "에러 없음" : "에러 종류 " + sorted.size() + "개");
+        writer.newLine();
+        for (List<List<String>> group : sorted) {
+            writer.newLine();
+            writer.write("[" + group.size() + "건]");
+            writer.newLine();
+            for (String line : group.get(0)) {
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    }
+}
+
+// 사용
+writeSummary(Paths.get("day.log"), Paths.get("error-summary.txt"));
+--- 파일 day.log
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)
+2026-12-24 09:12:40.020 ERROR [exec-2] 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+2026-12-24 10:20:05.900 ERROR [exec-3] 부품 조회 실패 partNo=CMP-7
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+--- 결과
+── 만든 파일: error-summary.txt
+에러 종류 2개
+
+[2건]
+2026-12-24 09:12:40.020 ERROR [exec-2] 부품 조회 실패 partNo=FLT-20
+java.lang.NullPointerException
+    at com.example.part.PartService.toDto(PartService.java:58)
+
+[1건]
+2026-12-24 09:00:01.310 ERROR [exec-1] 주문 저장 실패 orderNo=SO-1001
+java.lang.IllegalStateException: 재고가 부족합니다
+    at com.example.stock.StockService.reserve(StockService.java:87)

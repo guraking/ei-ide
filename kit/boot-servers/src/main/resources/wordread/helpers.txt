@@ -1,0 +1,62 @@
+
+    private static final Map<String, String> MOA_FILES = new TreeMap<>();
+
+    /** 샘플 파일을 임시 폴더에 만든다. 이름이 .gz 로 끝나면 압축해서 쓴다. */
+    static void moaFile(String name, String charset, String... parts) throws IOException {
+        Path path = Paths.get(name);
+        if (path.getParent() != null) {
+            Files.createDirectories(path.getParent());
+        }
+        try (OutputStream file = Files.newOutputStream(path);
+             OutputStream out = name.endsWith(".gz") ? new java.util.zip.GZIPOutputStream(file) : file) {
+            for (String part : parts) {
+                out.write(part.getBytes(charset));
+            }
+        }
+        MOA_FILES.put(moaName(path), moaSum(path));
+    }
+
+    /** 코드가 새로 만들거나 바꾼 파일의 이름과 내용을 출력한다. */
+    static void moaCreated() throws IOException {
+        List<Path> files = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(Paths.get(""))) {
+            Iterator<Path> it = walk.iterator();
+            while (it.hasNext()) {
+                Path path = it.next();
+                if (Files.isRegularFile(path) && !moaName(path).startsWith("Moa")) {
+                    files.add(path);
+                }
+            }
+        }
+        files.sort(Comparator.comparing(path -> moaName(path)));
+        for (Path path : files) {
+            String before = MOA_FILES.get(moaName(path));
+            if (moaSum(path).equals(before)) {
+                continue;
+            }
+            System.out.println((before == null ? "── 만든 파일: " : "── 바뀐 파일: ") + moaName(path));
+            moaPrintFile(path);
+        }
+    }
+
+    private static void moaPrintFile(Path path) throws IOException {
+        byte[] bytes = Files.readAllBytes(path);
+        if (path.toString().endsWith(".gz")) {
+            try (InputStream in = new java.util.zip.GZIPInputStream(new ByteArrayInputStream(bytes))) {
+                bytes = in.readAllBytes();
+            }
+        }
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        if (text.indexOf('\uFFFD') >= 0) {
+            text = new String(bytes, "MS949");
+        }
+        System.out.print(text.isEmpty() || text.endsWith("\n") ? text : text + "\n");
+    }
+
+    private static String moaName(Path path) {
+        return path.toString().replace('\\', '/');
+    }
+
+    private static String moaSum(Path path) throws IOException {
+        return Arrays.toString(Files.readAllBytes(path));
+    }

@@ -1,0 +1,2056 @@
+## 여러 파일에서 찾기
+--- 파일 logs/app.log
+2026-12-24 09:00:01 INFO  주문 접수 orderNo=S1001
+2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+2026-12-24 09:05:10 ERROR 저장 실패 orderNo=S1003 code=ORA-12899
+--- 파일 logs/batch.log
+2026-12-24 01:00:00 INFO  배치 시작 job=JOB_STOCK
+2026-12-24 01:20:00 INFO  배치 종료 job=JOB_STOCK
+--- 파일 logs/memo.txt
+ERROR 확인 요청: 저장 실패 건 재처리
+--- 파일 logs/order/if_order.log
+2026-12-24 02:00:00 INFO  송신 시작 ifId=IF_ORDER
+2026-12-24 02:00:03 ERROR 송신 실패 ifId=IF_ORDER host=10.0.0.15
+### 폴더 안 파일 전체에서 찾기 (Files.list)
+> 폴더 바로 아래 파일만 봅니다. Files.list 는 순서가 정해져 있지 않으므로 정렬하고, 다 쓰면 닫히도록 try 안에서 엽니다.
+--- 코드
+static List<String> find(Path dir, String word) throws IOException {
+    List<Path> files;
+    try (Stream<Path> list = Files.list(dir)) {
+        files = list.sorted().collect(Collectors.toList());
+    }
+    List<String> result = new ArrayList<>();
+    for (Path file : files) {
+        if (!Files.isRegularFile(file)) {
+            continue;
+        }
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains(word)) {
+                    result.add(line);
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (String line : find(Paths.get("logs"), "ERROR")) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+2026-12-24 09:05:10 ERROR 저장 실패 orderNo=S1003 code=ORA-12899
+ERROR 확인 요청: 저장 실패 건 재처리
+### 하위 폴더까지 모두 찾기 (Files.walk)
+> 업무별 하위 폴더에 로그가 나뉘어 있을 때 씁니다. 시작 폴더를 뺀 경로를 / 로 바꿔 보여 주므로 윈도우와 리눅스에서 같은 글이 나옵니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path dir = Paths.get("logs");
+String word = "ERROR";
+for (Path file : filesIn(dir)) {
+    String name = dir.relativize(file).toString().replace('\\', '/');
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                System.out.println(name + " : " + line);
+            }
+        }
+    }
+}
+--- 결과
+app.log : 2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+app.log : 2026-12-24 09:05:10 ERROR 저장 실패 orderNo=S1003 code=ORA-12899
+memo.txt : ERROR 확인 요청: 저장 실패 건 재처리
+order/if_order.log : 2026-12-24 02:00:03 ERROR 송신 실패 ifId=IF_ORDER host=10.0.0.15
+### 하위 폴더 한 단계까지만 찾기 (깊이 제한)
+> walk 의 두 번째 값이 깊이입니다. 1은 폴더 바로 아래, 2는 하위 폴더 한 단계까지입니다. 백업 폴더가 깊게 쌓인 곳에서 시간을 줄입니다.
+--- 코드
+static final int MAX_DEPTH = 2;
+
+// 사용
+Path dir = Paths.get("logs");
+List<Path> files;
+try (Stream<Path> walk = Files.walk(dir, MAX_DEPTH)) {
+    files = walk.sorted().collect(Collectors.toList());
+}
+for (Path file : files) {
+    if (Files.isRegularFile(file)) {
+        System.out.println(dir.relativize(file).toString().replace('\\', '/'));
+    }
+}
+--- 파일 logs/app.log
+오늘 로그
+--- 파일 logs/order/if_order.log
+주문 로그
+--- 파일 logs/order/backup/2025/if_order.log
+작년 로그
+--- 결과
+app.log
+order/if_order.log
+### 확장자로 고르기 (*.log)
+> newDirectoryStream 에 이름 규칙(glob)을 주면 폴더 바로 아래에서 맞는 파일만 나옵니다. 맞는 파일이 없으면 빈 목록입니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+// 사용
+String word = "ERROR";
+for (Path file : filesIn(Paths.get("logs"), "*.log")) {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                System.out.println(file.getFileName() + " : " + line);
+            }
+        }
+    }
+}
+--- 결과
+app.log : 2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+app.log : 2026-12-24 09:05:10 ERROR 저장 실패 orderNo=S1003 code=ORA-12899
+### 확장자 여러 개로 고르기 (*.{log,txt,out})
+> 중괄호 안에 쉼표로 나열하면 그중 하나에 맞는 파일을 고릅니다. 쉼표 뒤에 공백을 넣으면 공백까지 확장자로 보니 붙여 씁니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("logs"), "*.{log,txt,out}")) {
+    System.out.println(file.getFileName());
+}
+--- 파일 logs/app.log
+a
+--- 파일 logs/catalina.out
+b
+--- 파일 logs/memo.txt
+c
+--- 파일 logs/dump.hprof
+d
+--- 결과
+app.log
+catalina.out
+memo.txt
+### 이름 규칙으로 하위 폴더까지 고르기 (PathMatcher)
+> 하위 폴더까지 볼 때는 walk 로 돌면서 파일 이름만 규칙과 비교합니다. ? 는 한 글자, * 는 여러 글자입니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path dir = Paths.get("logs");
+java.nio.file.PathMatcher matcher = dir.getFileSystem().getPathMatcher("glob:if_*_??.log");
+for (Path file : filesIn(dir)) {
+    if (matcher.matches(file.getFileName())) {
+        System.out.println(dir.relativize(file).toString().replace('\\', '/'));
+    }
+}
+--- 파일 logs/app.log
+a
+--- 파일 logs/order/if_order_01.log
+b
+--- 파일 logs/order/if_order_02.log
+c
+--- 파일 logs/order/if_order_total.log
+d
+--- 파일 logs/stock/if_stock_01.log
+e
+--- 결과
+order/if_order_01.log
+order/if_order_02.log
+stock/if_stock_01.log
+### 직접 지정한 파일들에서 찾기 (없는 파일은 알리고 건너뜀)
+> 서버마다 있는 파일이 조금씩 다를 때 씁니다. 없는 파일에서 멈추지 않고 이름을 알려 준 뒤 다음 파일로 갑니다.
+--- 코드
+// 사용
+String word = "실패";
+for (String name : Arrays.asList("logs/app.log", "logs/gateway.log", "logs/order/if_order.log")) {
+    Path file = Paths.get(name);
+    if (!Files.isRegularFile(file)) {
+        System.out.println(name + " 파일 없음");
+        continue;
+    }
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                System.out.println(name + " : " + line);
+            }
+        }
+    }
+}
+--- 결과
+logs/app.log : 2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+logs/app.log : 2026-12-24 09:05:10 ERROR 저장 실패 orderNo=S1003 code=ORA-12899
+logs/gateway.log 파일 없음
+logs/order/if_order.log : 2026-12-24 02:00:03 ERROR 송신 실패 ifId=IF_ORDER host=10.0.0.15
+### 오늘 날짜가 든 파일만 읽기
+> 파일 이름의 날짜로 고르므로 복사하면서 수정 시각이 바뀐 파일도 맞게 고릅니다. 날짜 모양이 다르면 ofPattern 만 바꿉니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+String date = today.format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+List<Path> files = filesIn(Paths.get("logs"), "*" + date + "*.log");
+if (files.isEmpty()) {
+    System.out.println(date + " 파일 없음");
+}
+for (Path file : files) {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            System.out.println(file.getFileName() + " : " + line);
+        }
+    }
+}
+--- 파일 logs/order_20261223.log
+어제 주문 실패 2건
+--- 파일 logs/order_20261224.log
+오늘 주문 실패 0건
+--- 파일 logs/stock_20261224_01.log
+오늘 재고 부족 1건
+--- 결과
+order_20261224.log : 오늘 주문 실패 0건
+stock_20261224_01.log : 오늘 재고 부족 1건
+### 파일 이름의 날짜로 기간만 고르기 (from ~ to)
+> 파일 이름에서 숫자 8자리를 꺼내 날짜로 바꾸고 기간과 비교합니다. 날짜가 없거나 20261399 처럼 틀린 이름은 건너뜁니다. 달과 해가 바뀌어도 맞습니다.
+--- 코드
+static final DateTimeFormatter FILE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+static final Pattern EIGHT_DIGITS = Pattern.compile("\\d{8}");
+
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+/** 파일 이름에 든 날짜. 없으면 null. */
+static LocalDate dateOf(Path file) {
+    Matcher matcher = EIGHT_DIGITS.matcher(file.getFileName().toString());
+    if (!matcher.find()) {
+        return null;
+    }
+    try {
+        return LocalDate.parse(matcher.group(), FILE_DATE);
+    } catch (DateTimeParseException e) {
+        return null;
+    }
+}
+
+// 사용
+LocalDate from = LocalDate.of(2026, 11, 30);
+LocalDate to = LocalDate.of(2026, 12, 1);
+for (Path file : filesIn(Paths.get("logs"), "*.log")) {
+    LocalDate date = dateOf(file);
+    if (date != null && !date.isBefore(from) && !date.isAfter(to)) {
+        System.out.println(file.getFileName());
+    }
+}
+--- 파일 logs/app_20261129.log
+a
+--- 파일 logs/app_20261130.log
+b
+--- 파일 logs/app_20261201.log
+c
+--- 파일 logs/app_20261202.log
+d
+--- 파일 logs/app_20261399.log
+e
+--- 파일 logs/app.log
+f
+--- 결과
+app_20261130.log
+app_20261201.log
+### 날짜 폴더에서 최근 n일치만 읽기 (logs/2026-12-24/app.log)
+> 폴더 이름이 날짜일 때 날짜를 하루씩 옮기며 경로를 만듭니다. 폴더 목록을 읽지 않으므로 오래된 폴더가 많아도 빠릅니다. 쉬는 날처럼 파일이 없는 날은 건너뜁니다.
+--- 코드
+static final int DAYS = 3;
+
+// 사용
+LocalDate today = LocalDate.of(2026, 12, 24); // 실제로는 LocalDate.now()
+for (int i = DAYS - 1; i >= 0; i--) {
+    LocalDate date = today.minusDays(i);
+    Path file = Paths.get("logs", date.toString(), "app.log");
+    if (!Files.exists(file)) {
+        System.out.println(date + " 파일 없음");
+        continue;
+    }
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            System.out.println(date + " " + line);
+        }
+    }
+}
+--- 파일 logs/2026-12-21/app.log
+ERROR 저장 실패
+--- 파일 logs/2026-12-22/app.log
+ERROR 전송 실패
+--- 파일 logs/2026-12-24/app.log
+WARN 재고 부족
+--- 결과
+2026-12-22 ERROR 전송 실패
+2026-12-23 파일 없음
+2026-12-24 WARN 재고 부족
+### app.log.2 → app.log.1 → app.log 순서로 읽기 (오래된 것부터)
+> Log4j 의 순번 로그는 번호가 클수록 오래된 파일이고 번호 없는 파일이 지금 파일입니다. 번호를 숫자로 비교해 10 이 2 보다 먼저 오게 합니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+/** 이름 끝 번호. app.log 는 0, 번호가 아닌 것(app.log.bak)은 -1. */
+static int rollNumber(Path file, String baseName) {
+    String name = file.getFileName().toString();
+    if (name.equals(baseName)) {
+        return 0;
+    }
+    try {
+        return Integer.parseInt(name.substring(baseName.length() + 1));
+    } catch (NumberFormatException e) {
+        return -1;
+    }
+}
+
+// 사용
+String baseName = "app.log";
+List<Path> files = new ArrayList<>();
+for (Path file : filesIn(Paths.get("logs"), baseName + "{,.*}")) {
+    if (rollNumber(file, baseName) >= 0) {
+        files.add(file);
+    }
+}
+files.sort((a, b) -> rollNumber(b, baseName) - rollNumber(a, baseName));
+for (Path file : files) {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            System.out.println(file.getFileName() + " : " + line);
+        }
+    }
+}
+--- 파일 logs/app.log
+09:30 지금 로그
+--- 파일 logs/app.log.1
+09:20 바로 앞 로그
+--- 파일 logs/app.log.2
+09:10 그 앞 로그
+--- 파일 logs/app.log.10
+08:00 가장 오래된 로그
+--- 파일 logs/app.log.bak
+복사해 둔 파일
+--- 결과
+app.log.10 : 08:00 가장 오래된 로그
+app.log.2 : 09:10 그 앞 로그
+app.log.1 : 09:20 바로 앞 로그
+app.log : 09:30 지금 로그
+### app.2026-12-24.0.log 를 날짜 · 순번 순서로 읽기 (10 이 2 뒤)
+> Logback 의 날짜 + 순번 파일입니다. 이름순으로 정렬하면 10 이 2 앞에 오므로 날짜를 먼저, 순번은 숫자로 비교합니다.
+--- 코드
+static final String PREFIX = "app.";
+static final int DATE_LENGTH = 10;
+
+static String dateOf(Path file) {
+    return file.getFileName().toString().substring(PREFIX.length(), PREFIX.length() + DATE_LENGTH);
+}
+
+static int indexOf(Path file) {
+    String name = file.getFileName().toString();
+    int start = PREFIX.length() + DATE_LENGTH + 1;
+    return Integer.parseInt(name.substring(start, name.indexOf('.', start)));
+}
+
+// 사용
+List<Path> files = new ArrayList<>();
+// 순번이 두 자리까지인 이름만 고른다
+String glob = "app.????-??-??.{[0-9],[0-9][0-9]}.log";
+try (DirectoryStream<Path> stream = Files.newDirectoryStream(Paths.get("logs"), glob)) {
+    for (Path file : stream) {
+        files.add(file);
+    }
+}
+files.sort(Comparator.comparing((Path file) -> dateOf(file)).thenComparingInt(file -> indexOf(file)));
+for (Path file : files) {
+    System.out.println(file.getFileName());
+}
+--- 파일 logs/app.2026-12-23.0.log
+a
+--- 파일 logs/app.2026-12-24.0.log
+b
+--- 파일 logs/app.2026-12-24.10.log
+c
+--- 파일 logs/app.2026-12-24.2.log
+d
+--- 파일 logs/app.2026-12-24.total.log
+e
+--- 파일 logs/app.log
+f
+--- 결과
+app.2026-12-23.0.log
+app.2026-12-24.0.log
+app.2026-12-24.2.log
+app.2026-12-24.10.log
+### 가장 최근 날짜의 파일 하나만 읽기
+> 언제 만들어졌는지 모르는 결과 파일에서 마지막 것만 봅니다. 날짜가 yyyyMMdd 모양이면 이름순 마지막이 최신입니다. 파일이 없으면 null 입니다.
+--- 코드
+/** 이름순으로 마지막 파일. 없으면 null. */
+static Path latest(Path dir, String glob) throws IOException {
+    Path latest = null;
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path file : stream) {
+            if (latest == null || file.compareTo(latest) > 0) {
+                latest = file;
+            }
+        }
+    }
+    return latest;
+}
+
+// 사용
+Path file = latest(Paths.get("result"), "close_*.txt");
+if (file == null) {
+    System.out.println("파일 없음");
+} else {
+    System.out.println(file.getFileName());
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            System.out.println(line);
+        }
+    }
+}
+--- 파일 result/close_20261130.txt
+마감 결과=S
+--- 파일 result/close_20261223.txt
+마감 결과=E 미마감 사업장 P300
+--- 파일 result/readme.txt
+설명
+--- 결과
+close_20261223.txt
+마감 결과=E 미마감 사업장 P300
+### 압축된 .gz 로그도 풀지 않고 같이 찾기
+> 이름이 .gz 로 끝나면 GZIPInputStream 으로 감싸고, 아니면 그대로 읽습니다. 디스크에 풀지 않으므로 큰 로그도 공간이 필요 없습니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static BufferedReader open(Path file) throws IOException {
+    InputStream in = Files.newInputStream(file);
+    try {
+        if (file.getFileName().toString().endsWith(".gz")) {
+            in = new GZIPInputStream(in);
+        }
+        return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+    } catch (IOException e) {
+        // 깨진 압축 파일이면 여기서 닫아야 파일이 열린 채로 남지 않는다
+        in.close();
+        throw e;
+    }
+}
+
+// 사용
+String word = "ERROR";
+for (Path file : filesIn(Paths.get("logs"), "app*.{log,gz}")) {
+    try (BufferedReader reader = open(file)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                System.out.println(file.getFileName() + " : " + line);
+            }
+        }
+    }
+}
+--- 파일 logs/app-20261222.log.gz
+2026-12-22 09:00:00 INFO 정상
+2026-12-22 11:00:00 ERROR 전송 실패
+--- 파일 logs/app-20261223.log.gz
+2026-12-23 09:00:00 INFO 정상
+--- 파일 logs/app.log
+2026-12-24 09:02:30 ERROR 저장 실패
+--- 결과
+app-20261222.log.gz : 2026-12-22 11:00:00 ERROR 전송 실패
+app.log : 2026-12-24 09:02:30 ERROR 저장 실패
+### 파일 이름 · 줄 번호 · 내용으로 보기 (grep -n 처럼)
+> 찾은 자리를 에디터에서 바로 열 수 있게 파일 이름과 줄 번호를 붙입니다. 줄 번호는 파일마다 1부터 다시 셉니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path dir = Paths.get("logs");
+String word = "실패";
+for (Path file : filesIn(dir)) {
+    String name = dir.relativize(file).toString().replace('\\', '/');
+    int lineNo = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.contains(word)) {
+                System.out.println(name + ":" + lineNo + ": " + line.trim());
+            }
+        }
+    }
+}
+--- 결과
+app.log:2: 2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+app.log:3: 2026-12-24 09:05:10 ERROR 저장 실패 orderNo=S1003 code=ORA-12899
+memo.txt:1: ERROR 확인 요청: 저장 실패 건 재처리
+order/if_order.log:2: 2026-12-24 02:00:03 ERROR 송신 실패 ifId=IF_ORDER host=10.0.0.15
+### 파일별 건수와 전체 합계 (0건 파일도 표시)
+> 어느 파일에 몰려 있는지 먼저 봅니다. 0건도 보여 줘야 읽었는데 없는 것인지, 파일이 빠진 것인지 구분됩니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+static int countLines(Path file, String word) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+Path dir = Paths.get("logs");
+int total = 0;
+for (Path file : filesIn(dir)) {
+    int count = countLines(file, "ERROR");
+    total += count;
+    System.out.println(dir.relativize(file).toString().replace('\\', '/') + " " + count + "건");
+}
+System.out.println("합계 " + total + "건");
+--- 결과
+app.log 2건
+batch.log 0건
+memo.txt 1건
+order/if_order.log 1건
+합계 4건
+### 단어가 있는 파일 목록 (찾으면 다음 파일로)
+> 파일 이름만 필요하면 한 번 찾은 순간 그 파일은 그만 읽습니다. 큰 로그가 많을 때 빠릅니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+static boolean contains(Path file, String word) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("logs"))) {
+    if (contains(file, "ERROR")) {
+        System.out.println(file.getFileName());
+    }
+}
+--- 결과
+app.log
+memo.txt
+if_order.log
+### 단어가 없는 파일 목록 (종료 로그가 없는 배치)
+> 있어야 할 단어가 빠진 파일을 찾습니다. 「배치 종료」가 없으면 중간에 죽었거나 아직 도는 중입니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static boolean contains(Path file, String word) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("batch"), "*.log")) {
+    if (!contains(file, "배치 종료")) {
+        System.out.println(file.getFileName() + " 종료 로그 없음");
+    }
+}
+--- 파일 batch/job_close.log
+01:00:00 배치 시작
+01:10:00 배치 종료
+--- 파일 batch/job_price.log
+02:00:00 배치 시작
+02:03:11 ERROR 단가 없음 partNo=BLT-77
+--- 파일 batch/job_stock.log
+03:00:00 배치 시작
+03:30:00 배치 종료
+--- 결과
+job_price.log 종료 로그 없음
+### 단어 여러 개가 모두 든 파일 찾기 (줄은 달라도 됨)
+> 주문 번호와 에러 코드가 같은 파일에 있는지 볼 때 씁니다. 찾은 단어를 하나씩 지워 남은 것이 없으면 그 파일이 맞습니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+static boolean containsAll(Path file, List<String> words) throws IOException {
+    Set<String> left = new HashSet<>(words);
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            for (String word : words) {
+                if (line.contains(word)) {
+                    left.remove(word);
+                }
+            }
+            if (left.isEmpty()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 사용
+List<String> words = Arrays.asList("S1001", "ORA-12899");
+for (Path file : filesIn(Paths.get("logs"))) {
+    if (containsAll(file, words)) {
+        System.out.println(file.getFileName());
+    }
+}
+--- 결과
+app.log
+### 처음 찾은 파일과 줄에서 바로 멈추기
+> 메서드에서 return 하면 남은 파일을 읽지 않습니다. 어디에도 없으면 null 을 돌려주므로 부르는 쪽에서 확인합니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+/** 처음 찾은 자리를 「파일 이름:줄 번호」 로. 없으면 null. */
+static String findFirst(Path dir, String word) throws IOException {
+    for (Path file : filesIn(dir)) {
+        int lineNo = 0;
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lineNo++;
+                if (line.contains(word)) {
+                    return file.getFileName() + ":" + lineNo;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+// 사용
+System.out.println(findFirst(Paths.get("logs"), "10.0.0.15"));
+System.out.println(findFirst(Paths.get("logs"), "OutOfMemoryError"));
+--- 결과
+if_order.log:2
+null
+### 여러 파일을 합쳐 n건까지만 찾기
+> 흔한 단어를 찾을 때 결과가 수십만 줄이 되지 않게 막습니다. 파일마다가 아니라 전체에서 n건입니다. n건에서 멈췄는지도 알려 줍니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+static List<String> find(Path dir, String word, int limit) throws IOException {
+    List<String> result = new ArrayList<>();
+    for (Path file : filesIn(dir)) {
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains(word)) {
+                    result.add(file.getFileName() + " : " + line);
+                }
+                if (result.size() == limit) {
+                    return result;
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+int limit = 3;
+List<String> found = find(Paths.get("logs"), "2026-12-24", limit);
+for (String line : found) {
+    System.out.println(line);
+}
+if (found.size() == limit) {
+    System.out.println("(" + limit + "건에서 멈춤, 더 있을 수 있음)");
+}
+--- 결과
+app.log : 2026-12-24 09:00:01 INFO  주문 접수 orderNo=S1001
+app.log : 2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+app.log : 2026-12-24 09:05:10 ERROR 저장 실패 orderNo=S1003 code=ORA-12899
+(3건에서 멈춤, 더 있을 수 있음)
+### 파일 하나를 못 읽어도 나머지는 계속 찾기
+> 권한이 없거나 인코딩이 다른 파일에서 예외가 나도 전체가 멈추지 않게 파일마다 잡습니다. 못 읽은 파일은 반드시 따로 알려야 「없음」으로 오해하지 않습니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+static int countLines(Path file, String word) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+List<String> failed = new ArrayList<>();
+for (Path file : filesIn(Paths.get("logs"))) {
+    try {
+        System.out.println(file.getFileName() + " " + countLines(file, "실패") + "건");
+    } catch (IOException e) {
+        failed.add(file.getFileName() + " (" + e.getClass().getSimpleName() + ")");
+    }
+}
+System.out.println("못 읽은 파일 " + failed);
+--- 파일 logs/app.log
+09:00:00 저장 실패
+--- 파일 logs/legacy.log MS949
+09:00:00 전송 실패
+--- 파일 logs/order.log
+09:10:00 주문 실패
+09:11:00 주문 실패
+--- 결과
+app.log 1건
+order.log 2건
+못 읽은 파일 [legacy.log (MalformedInputException)]
+### 이진 파일은 건너뛰고 텍스트만 찾기
+> 폴더에 이미지 · 덤프 · 실행 파일이 섞여 있을 때 씁니다. 앞부분에 탭 · 줄바꿈이 아닌 제어 문자가 있으면 이진 파일로 봅니다. 색 코드(ESC)가 든 콘솔 로그는 텍스트로 봅니다.
+--- 코드
+static final int CHECK_BYTES = 1024;
+static final int ESCAPE = 0x1B;
+
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+static boolean isBinary(Path file) throws IOException {
+    byte[] head = new byte[CHECK_BYTES];
+    int length;
+    try (InputStream in = Files.newInputStream(file)) {
+        length = in.read(head);
+    }
+    for (int i = 0; i < length; i++) {
+        int b = head[i] & 0xFF;
+        if (b < ' ' && !Character.isWhitespace(b) && b != ESCAPE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 사용
+String word = "ERROR";
+for (Path file : filesIn(Paths.get("data"))) {
+    if (isBinary(file)) {
+        System.out.println(file.getFileName() + " 이진 파일이라 건너뜀");
+        continue;
+    }
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                System.out.println(file.getFileName() + " : " + line);
+            }
+        }
+    }
+}
+--- 파일 data/app.log
+09:00:00	ERROR 저장 실패
+--- 파일 data/part.dat
+PARTERROR
+--- 결과
+app.log : 09:00:00	ERROR 저장 실패
+part.dat 이진 파일이라 건너뜀
+### 너무 큰 파일은 건너뛰기 (크기 제한)
+> 덤프나 몇 GB 짜리 파일이 섞여 오래 걸리는 것을 막습니다. 건너뛴 파일은 크기와 함께 알려 주고 필요하면 따로 봅니다.
+--- 코드
+static final long MAX_BYTES = 60; // 실제로는 200L * 1024 * 1024 (200MB)
+
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+String word = "실패";
+for (Path file : filesIn(Paths.get("logs"))) {
+    long size = Files.size(file);
+    if (size > MAX_BYTES) {
+        System.out.println(file.getFileName() + " 건너뜀 (" + size + "바이트)");
+        continue;
+    }
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                System.out.println(file.getFileName() + " : " + line);
+            }
+        }
+    }
+}
+--- 파일 logs/app.log
+09:00:00 저장 실패
+--- 파일 logs/trace.log
+09:00:00 TRACE 요청 시작 /order/list
+09:00:01 TRACE 요청 종료 /order/list
+09:00:02 TRACE 요청 시작 /order/save
+--- 결과
+app.log : 09:00:00 저장 실패
+trace.log 건너뜀 (123바이트)
+### 숨김 파일 · 임시 파일은 빼고 찾기
+> 점(.)으로 시작하는 파일, 편집 중에 생긴 .swp · .tmp · 끝이 ~ 인 파일을 뺍니다. Files.isHidden 은 윈도우와 리눅스에서 기준이 다르므로 이름으로 판단합니다.
+--- 코드
+static final List<String> SKIP_ENDS = Arrays.asList(".swp", ".tmp", ".bak", "~");
+
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+static boolean isTemporary(Path file) {
+    String name = file.getFileName().toString();
+    if (name.startsWith(".") || name.startsWith("~$")) {
+        return true;
+    }
+    for (String end : SKIP_ENDS) {
+        if (name.endsWith(end)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("conf"))) {
+    if (!isTemporary(file)) {
+        System.out.println(file.getFileName());
+    }
+}
+--- 파일 conf/.app.properties.swp
+a
+--- 파일 conf/app.properties
+b
+--- 파일 conf/app.properties.bak
+c
+--- 파일 conf/app.properties~
+d
+--- 파일 conf/db.properties
+e
+--- 결과
+app.properties
+db.properties
+### 폴더가 없거나 비었을 때 구분해서 알리기
+> 없는 폴더를 Files.list 로 열면 예외가 납니다. 먼저 확인해 「폴더 없음」 · 「파일 없음」 · 「찾은 줄 없음」 을 다르게 알리면 원인을 바로 압니다.
+--- 코드
+static String check(Path dir, String word) throws IOException {
+    if (!Files.isDirectory(dir)) {
+        return "폴더 없음";
+    }
+    int fileCount = 0;
+    int found = 0;
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.log")) {
+        for (Path file : stream) {
+            fileCount++;
+            try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (line.contains(word)) {
+                        found++;
+                    }
+                }
+            }
+        }
+    }
+    if (fileCount == 0) {
+        return "로그 파일 없음";
+    }
+    return found == 0 ? "파일 " + fileCount + "개, 찾은 줄 없음" : "파일 " + fileCount + "개, " + found + "건";
+}
+
+// 사용
+for (String name : Arrays.asList("logs", "report", "stock", "gateway")) {
+    System.out.println(name + " : " + check(Paths.get(name), "ERROR"));
+}
+--- 파일 logs/app.log
+ERROR 저장 실패
+--- 파일 report/readme.txt
+로그 아님
+--- 파일 stock/stock.log
+INFO 재고 정상
+--- 결과
+logs : 파일 1개, 1건
+report : 로그 파일 없음
+stock : 파일 1개, 찾은 줄 없음
+gateway : 폴더 없음
+### 서버별 폴더(was1 · was2) 로그를 시각 순으로 합치기
+> 이중화된 서버의 로그를 모아 한 흐름으로 봅니다. 시각이 같으면 서버 이름 순, 시각이 없는 스택트레이스 줄은 바로 위 로그에 붙여 같이 옮깁니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+static class Entry {
+    String time;
+    String server;
+    StringBuilder text = new StringBuilder();
+}
+
+static boolean startsWithTime(String line) {
+    return line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0))
+            && line.charAt(4) == '-' && line.charAt(13) == ':';
+}
+
+static List<Entry> readEntries(Path file, String server) throws IOException {
+    List<Entry> entries = new ArrayList<>();
+    Entry entry = null;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (startsWithTime(line)) {
+                entry = new Entry();
+                entry.time = line.substring(0, TIME_LENGTH);
+                entry.server = server;
+                entries.add(entry);
+            }
+            if (entry != null) {
+                entry.text.append(line).append('\n');
+            }
+        }
+    }
+    return entries;
+}
+
+// 사용
+List<Entry> entries = new ArrayList<>();
+for (String server : Arrays.asList("was1", "was2")) {
+    entries.addAll(readEntries(Paths.get(server, "app.log"), server));
+}
+// yyyy-MM-dd HH:mm:ss 는 문자열 순서가 시각 순서와 같다
+entries.sort(Comparator.comparing((Entry e) -> e.time).thenComparing(e -> e.server));
+for (Entry e : entries) {
+    System.out.print("[" + e.server + "] " + e.text);
+}
+--- 파일 was1/app.log
+2026-12-24 09:00:01 INFO  주문 접수 orderNo=S1001
+2026-12-24 09:00:04 ERROR 저장 실패 orderNo=S1001
+java.sql.SQLException: ORA-00001
+	at com.example.OrderDao.insert(OrderDao.java:42)
+2026-12-24 09:00:09 INFO  재시도 orderNo=S1001
+--- 파일 was2/app.log
+2026-12-24 09:00:02 INFO  주문 접수 orderNo=S1002
+2026-12-24 09:00:04 INFO  저장 완료 orderNo=S1002
+2026-12-24 09:00:06 INFO  주문 접수 orderNo=S1003
+--- 결과
+[was1] 2026-12-24 09:00:01 INFO  주문 접수 orderNo=S1001
+[was2] 2026-12-24 09:00:02 INFO  주문 접수 orderNo=S1002
+[was1] 2026-12-24 09:00:04 ERROR 저장 실패 orderNo=S1001
+java.sql.SQLException: ORA-00001
+	at com.example.OrderDao.insert(OrderDao.java:42)
+[was2] 2026-12-24 09:00:04 INFO  저장 완료 orderNo=S1002
+[was2] 2026-12-24 09:00:06 INFO  주문 접수 orderNo=S1003
+[was1] 2026-12-24 09:00:09 INFO  재시도 orderNo=S1001
+### 거래 번호가 어느 서버에 찍혔는지 찾기
+> 로드밸런서 뒤에서 요청이 어느 WAS 로 갔는지 확인합니다. 폴더 이름을 서버 이름으로 보고, 서버마다 처음 나온 줄 하나와 건수를 보여 줍니다.
+--- 코드
+// 사용
+String traceId = "T-7002";
+for (String server : Arrays.asList("was1", "was2", "was3")) {
+    Path file = Paths.get(server, "app.log");
+    if (!Files.exists(file)) {
+        System.out.println(server + " 로그 없음");
+        continue;
+    }
+    int count = 0;
+    String first = "";
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains("[" + traceId + "]")) {
+                if (count == 0) {
+                    first = line;
+                }
+                count++;
+            }
+        }
+    }
+    System.out.println(server + " " + count + "건 " + first);
+}
+--- 파일 was1/app.log
+09:00:01 [T-7001] 주문 접수
+09:00:02 [T-7003] 주문 접수
+--- 파일 was2/app.log
+09:00:01 [T-7002] 주문 접수
+09:00:03 [T-7002] 저장 실패
+09:00:04 [T-70021] 주문 접수
+--- 결과
+was1 0건 
+was2 2건 09:00:01 [T-7002] 주문 접수
+was3 로그 없음
+### 파일마다 인코딩이 다를 때 (UTF-8 이 아니면 MS949)
+> 한글이 든 MS949 파일을 UTF-8 로 읽으면 예외가 납니다. 이때 그 파일만 MS949 로 처음부터 다시 읽습니다. 영문만 있으면 어느 쪽으로 읽어도 같습니다.
+--- 코드
+static final Charset MS949 = Charset.forName("MS949");
+
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static List<String> find(Path file, String word, Charset charset) throws IOException {
+    List<String> result = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(file, charset)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                result.add(line);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+String word = "실패";
+for (Path file : filesIn(Paths.get("logs"), "*.log")) {
+    List<String> lines;
+    String charset = "UTF-8";
+    try {
+        lines = find(file, word, StandardCharsets.UTF_8);
+    } catch (java.nio.charset.CharacterCodingException e) {
+        charset = "MS949";
+        lines = find(file, word, MS949);
+    }
+    System.out.println(file.getFileName() + " (" + charset + ") " + lines);
+}
+--- 파일 logs/new.log
+09:00:00 저장 실패 partNo=FLT-20
+09:00:01 저장 완료 partNo=BRK-11
+--- 파일 logs/old.log MS949
+09:10:00 전송 실패 ifId=IF_ORDER
+09:11:00 전송 완료 ifId=IF_STOCK
+--- 결과
+new.log (UTF-8) [09:00:00 저장 실패 partNo=FLT-20]
+old.log (MS949) [09:10:00 전송 실패 ifId=IF_ORDER]
+### 파일마다 마지막 줄만 보기 (빈 줄 제외)
+> 배치마다 마지막 줄을 모아 정상으로 끝났는지 한눈에 봅니다. 파일 끝의 빈 줄은 빼고, 내용이 없는 파일은 「빈 파일」로 표시합니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static String lastLine(Path file) throws IOException {
+    String last = "(빈 파일)";
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.trim().isEmpty()) {
+                last = line;
+            }
+        }
+    }
+    return last;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("batch"), "*.log")) {
+    System.out.println(file.getFileName() + " | " + lastLine(file));
+}
+--- 파일 batch/job_close.log
+01:00:00 시작
+01:10:00 정상 종료 1200건
+--- 파일 batch/job_empty.log
+--- 파일 batch/job_price.log
+02:00:00 시작
+02:03:11 ERROR 단가 없음 partNo=BLT-77
+--- 결과
+job_close.log | 01:10:00 정상 종료 1200건
+job_empty.log | (빈 파일)
+job_price.log | 02:03:11 ERROR 단가 없음 partNo=BLT-77
+### 파일마다 처음 나온 에러 한 줄씩
+> 뒤에 이어지는 에러는 첫 에러 때문에 생긴 것이 많습니다. 파일마다 첫 에러를 찾으면 break 로 그만 읽습니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+String word = "ERROR";
+for (Path file : filesIn(Paths.get("logs"))) {
+    String first = "에러 없음";
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                first = line;
+                break;
+            }
+        }
+    }
+    System.out.println(file.getFileName() + " | " + first);
+}
+--- 결과
+app.log | 2026-12-24 09:02:30 ERROR 저장 실패 orderNo=S1002 code=ORA-00001
+batch.log | 에러 없음
+memo.txt | ERROR 확인 요청: 저장 실패 건 재처리
+if_order.log | 2026-12-24 02:00:03 ERROR 송신 실패 ifId=IF_ORDER host=10.0.0.15
+### 두 폴더 비교 (한쪽에만 있는 파일 · 크기가 다른 파일)
+> 운영과 개발 폴더, 배포 전과 후를 비교합니다. 하위 폴더까지 상대 경로로 맞춰 봅니다. 크기가 같아도 내용은 다를 수 있습니다.
+--- 코드
+/** 상대 경로와 파일 크기. */
+static Map<String, Long> sizesIn(Path dir) throws IOException {
+    Map<String, Long> sizes = new TreeMap<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path file : walk.collect(Collectors.toList())) {
+            if (Files.isRegularFile(file)) {
+                sizes.put(dir.relativize(file).toString().replace('\\', '/'), Files.size(file));
+            }
+        }
+    }
+    return sizes;
+}
+
+// 사용
+Map<String, Long> before = sizesIn(Paths.get("before"));
+Map<String, Long> after = sizesIn(Paths.get("after"));
+Set<String> names = new TreeSet<>(before.keySet());
+names.addAll(after.keySet());
+for (String name : names) {
+    Long oldSize = before.get(name);
+    Long newSize = after.get(name);
+    if (oldSize == null) {
+        System.out.println("추가 " + name);
+    } else if (newSize == null) {
+        System.out.println("삭제 " + name);
+    } else if (!oldSize.equals(newSize)) {
+        System.out.println("변경 " + name + " " + oldSize + " -> " + newSize + "바이트");
+    }
+}
+--- 파일 before/app.properties
+timeout=30
+--- 파일 before/sql/order.sql
+SELECT 1 FROM DUAL
+--- 파일 before/old.txt
+a
+--- 파일 after/app.properties
+timeout=300
+--- 파일 after/sql/order.sql
+SELECT 1 FROM DUAL
+--- 파일 after/sql/stock.sql
+SELECT 2 FROM DUAL
+--- 결과
+변경 app.properties 11 -> 12바이트
+삭제 old.txt
+추가 sql/stock.sql
+### 두 폴더의 같은 이름 파일에서 처음 다른 줄 찾기
+> 크기가 아니라 내용으로 비교합니다. 두 파일을 한 줄씩 같이 읽다가 처음 다른 줄에서 멈춥니다. 한쪽이 먼저 끝나면 그 줄은 null 로 보입니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static void printFirstDiff(Path left, Path right) throws IOException {
+    try (BufferedReader leftReader = Files.newBufferedReader(left, StandardCharsets.UTF_8);
+         BufferedReader rightReader = Files.newBufferedReader(right, StandardCharsets.UTF_8)) {
+        int lineNo = 0;
+        String a;
+        String b;
+        do {
+            lineNo++;
+            a = leftReader.readLine();
+            b = rightReader.readLine();
+            if (!Objects.equals(a, b)) {
+                System.out.println(left.getFileName() + ":" + lineNo);
+                System.out.println("  was1 " + a);
+                System.out.println("  was2 " + b);
+                return;
+            }
+        } while (a != null);
+        System.out.println(left.getFileName() + " 같음");
+    }
+}
+
+// 사용
+for (Path left : filesIn(Paths.get("was1"), "*.properties")) {
+    Path right = Paths.get("was2").resolve(left.getFileName());
+    if (Files.exists(right)) {
+        printFirstDiff(left, right);
+    } else {
+        System.out.println(left.getFileName() + " was2 에 없음");
+    }
+}
+--- 파일 was1/app.properties
+server.port=8080
+order.timeout=30
+--- 파일 was1/cache.properties
+cache.size=100
+--- 파일 was1/db.properties
+db.pool=20
+db.wait=5
+--- 파일 was2/app.properties
+server.port=8080
+order.timeout=60
+--- 파일 was2/db.properties
+db.pool=20
+db.wait=5
+--- 결과
+app.properties:2
+  was1 order.timeout=30
+  was2 order.timeout=60
+cache.properties was2 에 없음
+db.properties 같음
+### 소스 폴더에서 단어 찾기 (target · node_modules 빼기)
+> 폴더에 들어가기 전에 이름을 보고 빼므로 node_modules 안을 훑지 않습니다. walk 로 모두 돌고 나서 거르는 것보다 훨씬 빠릅니다.
+--- 코드
+static final Set<String> SKIP_DIRS = new HashSet<>(Arrays.asList("target", "build", "node_modules", ".git", ".svn"));
+static final List<String> SOURCE_ENDS = Arrays.asList(".java", ".xml", ".js", ".vue");
+
+static void collect(Path dir, List<Path> result) throws IOException {
+    List<Path> children = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+        for (Path child : stream) {
+            children.add(child);
+        }
+    }
+    Collections.sort(children);
+    for (Path child : children) {
+        String name = child.getFileName().toString();
+        if (Files.isDirectory(child)) {
+            if (!SKIP_DIRS.contains(name)) {
+                collect(child, result);
+            }
+            continue;
+        }
+        for (String end : SOURCE_ENDS) {
+            if (name.endsWith(end)) {
+                result.add(child);
+            }
+        }
+    }
+}
+
+// 사용
+Path root = Paths.get("order-web");
+String word = "TB_ORDER";
+List<Path> files = new ArrayList<>();
+collect(root, files);
+for (Path file : files) {
+    int lineNo = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            if (line.contains(word)) {
+                System.out.println(root.relativize(file).toString().replace('\\', '/') + ":" + lineNo + ": " + line.trim());
+            }
+        }
+    }
+}
+--- 파일 order-web/node_modules/lib/index.js
+var t = "TB_ORDER";
+--- 파일 order-web/src/mapper/order.xml
+<select id="findOrder">
+    SELECT ORDER_NO
+      FROM TB_ORDER
+</select>
+--- 파일 order-web/src/order/order_dao.java
+public class OrderDao {
+    // TB_ORDER 저장
+}
+--- 파일 order-web/target/classes/order.xml
+FROM TB_ORDER
+--- 결과
+src/mapper/order.xml:3: FROM TB_ORDER
+src/order/order_dao.java:2: // TB_ORDER 저장
+### 설정 파일들에서 같은 key 의 값 비교 (개발 · 운영)
+> 환경별 properties 에서 key 하나의 값을 나란히 봅니다. 주석 줄(#)은 빼고, key 가 없는 파일은 「없음」으로 표시합니다. 같은 key 가 두 번이면 실제로 적용되는 마지막 값을 봅니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static String valueOf(Path file, String key) throws IOException {
+    String value = "없음";
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int equal = line.indexOf('=');
+            if (line.trim().startsWith("#") || equal < 0) {
+                continue;
+            }
+            if (line.substring(0, equal).trim().equals(key)) {
+                value = line.substring(equal + 1).trim();
+            }
+        }
+    }
+    return value;
+}
+
+// 사용
+List<Path> files = filesIn(Paths.get("conf"), "app-*.properties");
+for (String key : Arrays.asList("db.pool.max", "order.timeout")) {
+    System.out.println(key);
+    for (Path file : files) {
+        System.out.println("  " + file.getFileName() + " = " + valueOf(file, key));
+    }
+}
+--- 파일 conf/app-dev.properties
+db.pool.max=10
+order.timeout = 30
+--- 파일 conf/app-prod.properties
+# db.pool.max=100
+db.pool.max=50
+order.timeout=30
+order.timeout=5
+--- 파일 conf/app-qa.properties
+db.pool.max=10
+--- 결과
+db.pool.max
+  app-dev.properties = 10
+  app-prod.properties = 50
+  app-qa.properties = 10
+order.timeout
+  app-dev.properties = 30
+  app-prod.properties = 5
+  app-qa.properties = 없음
+### 파일 이름에서 값을 꺼내 결과에 붙이기 (IF_ORDER_20261224_001.txt)
+> 인터페이스 이름 · 날짜 · 순번이 파일 이름에만 있을 때 씁니다. 인터페이스 이름에도 _ 가 있으므로 뒤에서부터 자릅니다. 모양이 다른 파일은 알려 주고 건너뜁니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("recv"), "IF_*.txt")) {
+    String name = file.getFileName().toString();
+    String base = name.substring(0, name.lastIndexOf('.'));
+    int seqAt = base.lastIndexOf('_');
+    int dateAt = base.lastIndexOf('_', seqAt - 1);
+    String date = dateAt < 0 ? "" : base.substring(dateAt + 1, seqAt);
+    if (date.length() != 8) {
+        System.out.println("이름 모양이 다름: " + name);
+        continue;
+    }
+    String ifId = base.substring(0, dateAt);
+    String seq = base.substring(seqAt + 1);
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains("결과=E")) {
+                System.out.println(ifId + " | " + date + " | " + seq + " | " + line);
+            }
+        }
+    }
+}
+--- 파일 recv/IF_ORDER_20261224_001.txt
+orderNo=S1001 결과=S
+orderNo=S1002 결과=E 단가 없음
+--- 파일 recv/IF_PART_STOCK_20261224_012.txt
+partNo=FLT-20 결과=E 사업장 없음
+--- 파일 recv/IF_TEST.txt
+결과=E
+--- 결과
+IF_ORDER | 20261224 | 001 | orderNo=S1002 결과=E 단가 없음
+IF_PART_STOCK | 20261224 | 012 | partNo=FLT-20 결과=E 사업장 없음
+이름 모양이 다름: IF_TEST.txt
+### 여러 파일을 이어 읽기 (파일 끝에서 끊긴 스택트레이스 잇기)
+> 용량으로 나뉜 로그는 스택트레이스 중간에서 다음 파일로 넘어갑니다. 묶음을 담는 변수를 파일 반복 밖에 두면 다음 파일의 줄이 그대로 이어집니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+static boolean startsWithTime(String line) {
+    return line.length() >= TIME_LENGTH && Character.isDigit(line.charAt(0)) && line.charAt(4) == '-';
+}
+
+static List<String> readErrors(List<Path> files) throws IOException {
+    List<String> result = new ArrayList<>();
+    StringBuilder block = null;
+    for (Path file : files) {
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (startsWithTime(line)) {
+                    if (block != null) {
+                        result.add(block.toString());
+                    }
+                    block = line.contains(" ERROR ") ? new StringBuilder() : null;
+                }
+                if (block != null) {
+                    block.append(line).append('\n');
+                }
+            }
+        }
+    }
+    if (block != null) {
+        result.add(block.toString());
+    }
+    return result;
+}
+
+// 사용
+List<Path> files = Arrays.asList(Paths.get("logs/app.log.2"), Paths.get("logs/app.log.1"), Paths.get("logs/app.log"));
+for (String block : readErrors(files)) {
+    System.out.println("--");
+    System.out.print(block);
+}
+--- 파일 logs/app.log.2
+2026-12-24 08:59:58 INFO  정상
+2026-12-24 08:59:59 ERROR 저장 실패 orderNo=S1002
+java.sql.SQLException: ORA-00001
+--- 파일 logs/app.log.1
+	at com.example.OrderDao.insert(OrderDao.java:42)
+	at com.example.OrderService.save(OrderService.java:18)
+2026-12-24 09:00:00 INFO  정상
+--- 파일 logs/app.log
+2026-12-24 09:10:00 ERROR 전송 실패 host=10.0.0.15
+--- 결과
+--
+2026-12-24 08:59:59 ERROR 저장 실패 orderNo=S1002
+java.sql.SQLException: ORA-00001
+	at com.example.OrderDao.insert(OrderDao.java:42)
+	at com.example.OrderService.save(OrderService.java:18)
+--
+2026-12-24 09:10:00 ERROR 전송 실패 host=10.0.0.15
+### 파일별 시작 · 끝 시각 보기 (어느 파일을 열어야 할지)
+> 장애 시각이 어느 파일에 들어 있는지 먼저 확인합니다. 날짜로 시작하는 첫 줄과 마지막 줄의 시각을 보여 줍니다.
+--- 코드
+static final int TIME_LENGTH = 19;
+
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("logs"))) {
+    String first = "";
+    String last = "";
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.length() < TIME_LENGTH || !Character.isDigit(line.charAt(0))) {
+                continue;
+            }
+            last = line.substring(0, TIME_LENGTH);
+            if (first.isEmpty()) {
+                first = last;
+            }
+        }
+    }
+    System.out.println(file.getFileName() + " " + (first.isEmpty() ? "시각 없음" : first + " ~ " + last));
+}
+--- 결과
+app.log 2026-12-24 09:00:01 ~ 2026-12-24 09:05:10
+batch.log 2026-12-24 01:00:00 ~ 2026-12-24 01:20:00
+memo.txt 시각 없음
+if_order.log 2026-12-24 02:00:00 ~ 2026-12-24 02:00:03
+### 가장 마지막에 나온 줄 찾기 (최근 파일부터)
+> 로그인이나 전송이 마지막으로 성공한 때를 찾습니다. 최근 파일부터 열고 그 파일에서 마지막 줄을 찾으면 오래된 파일은 읽지 않습니다.
+--- 코드
+static String lastFound(Path dir, String glob, String word) throws IOException {
+    List<Path> files = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path file : stream) {
+            files.add(file);
+        }
+    }
+    files.sort(Comparator.reverseOrder());
+    for (Path file : files) {
+        String last = null;
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains(word)) {
+                    last = line;
+                }
+            }
+        }
+        if (last != null) {
+            return file.getFileName() + " : " + last;
+        }
+    }
+    return "없음";
+}
+
+// 사용
+System.out.println(lastFound(Paths.get("logs"), "if_*.log", "전송 성공"));
+System.out.println(lastFound(Paths.get("logs"), "if_*.log", "수동 전송"));
+--- 파일 logs/if_20261222.log
+01:00:00 전송 성공 120건
+--- 파일 logs/if_20261223.log
+01:00:00 전송 성공 98건
+02:00:00 전송 성공 3건
+--- 파일 logs/if_20261224.log
+01:00:00 전송 실패
+02:00:00 전송 실패
+--- 결과
+if_20261223.log : 02:00:00 전송 성공 3건
+없음
+### 날짜별 파일로 건수 추이 보기 (에러가 늘고 있는지)
+> 파일 하나가 하루일 때 날짜마다 건수를 세어 어제보다 얼마나 늘었는지 보여 줍니다. 첫날은 비교할 날이 없어 건수만 나옵니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static int countLines(Path file, String word) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+String prefix = "app-";
+int before = -1;
+for (Path file : filesIn(Paths.get("logs"), prefix + "*.log")) {
+    String name = file.getFileName().toString();
+    String date = name.substring(prefix.length(), name.length() - ".log".length());
+    int count = countLines(file, "ERROR");
+    System.out.println(date + " " + count + "건" + (before < 0 ? "" : String.format(" (%+d)", count - before)));
+    before = count;
+}
+--- 파일 logs/app-2026-12-22.log
+ERROR 저장 실패
+--- 파일 logs/app-2026-12-23.log
+INFO 정상
+--- 파일 logs/app-2026-12-24.log
+ERROR 저장 실패
+ERROR 저장 실패
+ERROR 전송 실패
+--- 결과
+2026-12-22 1건
+2026-12-23 0건 (-1)
+2026-12-24 3건 (+3)
+### 업무 폴더별 건수 합계 (order · stock · price)
+> 파일이 아니라 첫 번째 하위 폴더로 묶어 셉니다. 폴더 없이 바로 있는 파일은 「(최상위)」로 모읍니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Path dir = Paths.get("logs");
+String word = "ERROR";
+Map<String, Integer> counts = new TreeMap<>();
+for (Path file : filesIn(dir)) {
+    Path relative = dir.relativize(file);
+    String folder = relative.getNameCount() == 1 ? "(최상위)" : relative.getName(0).toString();
+    counts.merge(folder, 0, Integer::sum);
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                counts.merge(folder, 1, Integer::sum);
+            }
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue() + "건");
+}
+--- 파일 logs/app.log
+ERROR 기동 실패
+--- 파일 logs/order/2026/order-1223.log
+ERROR 저장 실패
+--- 파일 logs/order/order-1224.log
+ERROR 저장 실패
+ERROR 전송 실패
+--- 파일 logs/stock/stock-1224.log
+INFO 정상
+--- 결과
+(최상위) 1건
+order 3건
+stock 0건
+### 내용이 없는 파일 찾기 (0바이트 · 빈 줄만)
+> 수신 파일이 만들어졌지만 내용이 없는 경우를 찾습니다. 0바이트와 빈 줄 · 공백만 있는 파일을 나눠 알려 줍니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+static boolean hasText(Path file) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.trim().isEmpty()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 사용
+for (Path file : filesIn(Paths.get("recv"), "*.txt")) {
+    if (Files.size(file) == 0) {
+        System.out.println(file.getFileName() + " 0바이트");
+    } else if (!hasText(file)) {
+        System.out.println(file.getFileName() + " 빈 줄만 있음");
+    }
+}
+--- 파일 recv/order_01.txt
+S1001|FLT-20|30
+--- 파일 recv/order_02.txt
+--- 파일 recv/order_03.txt
+
+ 
+	
+--- 파일 recv/order_04.txt
+--- 결과
+order_02.txt 0바이트
+order_03.txt 빈 줄만 있음
+order_04.txt 0바이트
+### 파일마다 다른 단어로 찾기 (파일 이름 → 단어)
+> 로그 종류마다 실패를 뜻하는 단어가 다를 때 표로 정해 둡니다. 확인할 파일이 늘면 put 한 줄만 추가합니다.
+--- 코드
+// 사용
+Map<String, String> wordByFile = new LinkedHashMap<>();
+wordByFile.put("app.log", " ERROR ");
+wordByFile.put("batch.out", "ABEND");
+wordByFile.put("interface.log", "결과=E");
+for (Map.Entry<String, String> e : wordByFile.entrySet()) {
+    Path file = Paths.get("logs", e.getKey());
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(e.getValue())) {
+                count++;
+            }
+        }
+    }
+    System.out.println(e.getKey() + " 「" + e.getValue().trim() + "」 " + count + "건");
+}
+--- 파일 logs/app.log
+09:00:00 ERROR 저장 실패
+09:00:01 INFO  응답 코드 ERROR_NONE
+--- 파일 logs/batch.out
+JOB_STOCK END
+JOB_PRICE ABEND 0C7
+--- 파일 logs/interface.log
+IF_ORDER 결과=S
+IF_STOCK 결과=E
+IF_PRICE 결과=E
+--- 결과
+app.log 「ERROR」 1건
+batch.out 「ABEND」 1건
+interface.log 「결과=E」 2건
+### 소스에서 쓰지 않는 메시지 key 찾기
+> properties 의 key 를 모두 모은 뒤 소스에서 나온 것을 지워 갑니다. 끝까지 남은 것이 안 쓰는 key 입니다. 코드에서 문자열을 이어 붙여 만드는 key 는 찾지 못하므로 지우기 전에 확인합니다.
+--- 코드
+/** 하위 폴더까지 모든 파일. 이름순. */
+static List<Path> filesIn(Path dir) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(dir)) {
+        for (Path path : walk.sorted().collect(Collectors.toList())) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    return result;
+}
+
+// 사용
+Set<String> keys = new TreeSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("messages.properties"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int equal = line.indexOf('=');
+        if (equal > 0 && !line.startsWith("#")) {
+            keys.add(line.substring(0, equal).trim());
+        }
+    }
+}
+Set<String> used = new HashSet<>();
+for (Path file : filesIn(Paths.get("src"))) {
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            for (String key : keys) {
+                // 앞이 같은 다른 key 와 섞이지 않게 따옴표까지 비교한다
+                if (line.contains("\"" + key + "\"") || line.contains("'" + key + "'")) {
+                    used.add(key);
+                }
+            }
+        }
+    }
+}
+keys.removeAll(used);
+System.out.println("쓰지 않는 key " + keys);
+--- 파일 messages.properties
+# 주문
+order.save=저장했습니다.
+order.save.fail=저장하지 못했습니다.
+order.delete=삭제했습니다.
+stock.empty=재고가 없습니다.
+--- 파일 src/order/order_service.java
+return message("order.save.fail");
+--- 파일 src/stock/stock.js
+alert(msg('stock.empty'));
+--- 결과
+쓰지 않는 key [order.delete, order.save]
+### 여러 파일에서 같은 값이 겹치는지 찾기 (파일 사이 중복)
+> 나눠 받은 파일들에 같은 주문이 두 번 들어왔는지 봅니다. 값마다 처음 나온 자리를 기억해 두고, 다시 나오면 두 자리를 함께 보여 줍니다.
+--- 코드
+/** 폴더 바로 아래에서 이름 규칙에 맞는 파일. 이름순. */
+static List<Path> filesIn(Path dir, String glob) throws IOException {
+    List<Path> result = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, glob)) {
+        for (Path path : stream) {
+            if (Files.isRegularFile(path)) {
+                result.add(path);
+            }
+        }
+    }
+    Collections.sort(result);
+    return result;
+}
+
+// 사용
+Map<String, String> firstPlace = new HashMap<>();
+for (Path file : filesIn(Paths.get("recv"), "order_*.txt")) {
+    int lineNo = 0;
+    try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lineNo++;
+            int bar = line.indexOf('|');
+            if (bar < 0) {
+                continue;
+            }
+            String orderNo = line.substring(0, bar);
+            String place = file.getFileName() + ":" + lineNo;
+            String before = firstPlace.putIfAbsent(orderNo, place);
+            if (before != null) {
+                System.out.println(orderNo + " 중복 " + before + " , " + place);
+            }
+        }
+    }
+}
+--- 파일 recv/order_01.txt
+S1001|FLT-20|30
+S1002|BRK-11|5
+--- 파일 recv/order_02.txt
+S1003|OIL-05|7
+S1001|FLT-20|30
+S1003|OIL-05|7
+--- 결과
+S1001 중복 order_01.txt:1 , order_02.txt:2
+S1003 중복 order_02.txt:1 , order_02.txt:3

@@ -43,6 +43,7 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -68,26 +69,47 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Spring 어노테이션 작업대. 모달이 아니라 에디터를 오가며 쓴다. 처음에는 화면의 FIRST_SIZE 비율로 열고, 바꾼 크기는 IntelliJ 가 기억한다.
- * 왼쪽: 찾기 · 그룹별 예제 트리 · 고른 예제 설명. 오른쪽 위: 바로 붙여 쓰는 코드(고쳐 쓸 수 있음). 오른쪽 아래: application.properties(있을 때) · 동작 테이블.
- * 동작 테이블은 예제마다 실제 Spring Boot 3 로 돌려 맞춘 결과다(kit/boot-servers/springbench-verify).
+ * Spring 어노테이션 작업대 · 로그인 · 권한 작업대(Kind). 모달이 아니라 에디터를 오가며 쓴다. 처음에는 화면의 FIRST_SIZE 비율로 열고, 바꾼 크기는 IntelliJ 가 기억한다.
+ * 왼쪽: 찾기 · 그룹별 예제 트리 · 고른 예제 설명. 오른쪽 위: 바로 붙여 쓰는 코드(고쳐 쓸 수 있음). 오른쪽 아래: application.properties · 고치기 전 코드(있을 때) · 동작 테이블.
+ * 동작 테이블은 예제마다 실제 Spring Boot 로 돌려 맞춘 결과다(kit/boot-servers/springbench-verify · securitybench-verify).
  */
 public final class SpringBenchDialog extends DialogWrapper {
 
     private static final Logger LOG = Logger.getInstance(SpringBenchDialog.class);
     private static final double FIRST_SIZE = 0.75;
-    private static final String KEY = "KingGura.SpringBench.";
-    private static final String JAVAX_KEY = KEY + "javax";
+    /** 같은 창을 쓰는 작업대. 글 키는 prefix + 이름이고, 화면 크기 · 체크는 key 로 따로 기억한다. */
+    enum Kind {
+        SPRING("KingGura.SpringBench.", "spring.", SpringExamples.EXAMPLES),
+        SECURITY("KingGura.SecurityBench.", "security.", SpringExamples.SECURITY);
+
+        private final String key;
+        private final String prefix;
+        private final String resource;
+
+        Kind(String key, String prefix, String resource) {
+            this.key = key;
+            this.prefix = prefix;
+            this.resource = resource;
+        }
+
+        private String text(String name) {
+            return BootServersBundle.message(prefix + name);
+        }
+    }
+
     private static final float LEFT_SPLIT = 0.26f;
     private static final float CODE_SPLIT = 0.6f;
     private static final int PADDING = 6;
     private static final int SETTINGS_ROWS = 3;
+    private static final int SETTINGS_MAX_ROWS = 8;
+    private static final double EXTRAS_SHARE = 0.5;
     private static final String JAVA_EXTENSION = "java";
     private static final double[] ROW_SHARES = {0.4, 0.3, 0.3};
     /** 찾기 글이 이보다 길거나 여러 줄이면 에디터에서 고른 글을 찾기 칸에 넣지 않는다. */
     private static final int SEARCH_LIMIT = 40;
     private static final Color ERROR = JBColor.namedColor("Label.errorForeground", new JBColor(0xC7222D, 0xFF5261));
 
+    private final Kind kind;
     private final Project project;
     private final @Nullable Editor source;
     private final @Nullable RangeMarker target;
@@ -97,10 +119,11 @@ public final class SpringBenchDialog extends DialogWrapper {
     private final Tree tree = new Tree(new DefaultMutableTreeNode());
     private final JBTextArea description = new JBTextArea();
     private final EditorTextField code;
-    private final JBCheckBox javaxBox = new JBCheckBox(BootServersBundle.message("spring.javax"),
-            PropertiesComponent.getInstance().getBoolean(JAVAX_KEY));
+    private final JBCheckBox javaxBox;
     private final JBTextArea settings = new JBTextArea(SETTINGS_ROWS, 0);
     private final JPanel settingsPanel = new JPanel(new BorderLayout());
+    private final JBTextArea before = new JBTextArea(SETTINGS_ROWS, 0);
+    private final JPanel beforePanel = new JPanel(new BorderLayout());
     private final DefaultTableModel rows = new DefaultTableModel(new Object[]{
             BootServersBundle.message("spring.col.when"), BootServersBundle.message("spring.col.result"),
             BootServersBundle.message("spring.col.note")}, 0) {
@@ -115,19 +138,22 @@ public final class SpringBenchDialog extends DialogWrapper {
     private @Nullable SpringExamples.Example shown;
 
     /** 작업대를 연다. editor 는 열 때의 에디터(없으면 null), find 는 처음 찾기 글(커서 아래 어노테이션 · 고른 글, 없으면 null). */
-    public static void open(Project project, @Nullable Editor editor, @Nullable String find) {
+    static void open(Project project, @Nullable Editor editor, @Nullable String find, Kind kind) {
         List<SpringExamples.Example> examples;
         try {
-            examples = SpringExamples.load();
+            examples = SpringExamples.load(kind.resource);
         } catch (IOException | IllegalArgumentException e) {
             LOG.warn(e);
             examples = List.of();
         }
-        new SpringBenchDialog(project, editor, find, examples).show();
+        new SpringBenchDialog(project, editor, find, examples, kind).show();
     }
 
-    private SpringBenchDialog(Project project, @Nullable Editor editor, @Nullable String find, List<SpringExamples.Example> examples) {
+    private SpringBenchDialog(Project project, @Nullable Editor editor, @Nullable String find, List<SpringExamples.Example> examples,
+                              Kind kind) {
         super(project, null, true, IdeModalityType.MODELESS);
+        this.kind = kind;
+        this.javaxBox = new JBCheckBox(kind.text("javax"), PropertiesComponent.getInstance().getBoolean(kind.key + "javax"));
         this.project = project;
         this.examples = examples;
         this.source = editor;
@@ -136,7 +162,7 @@ public final class SpringBenchDialog extends DialogWrapper {
             haystacks.add((e.group() + " " + e.title() + " " + e.description() + " " + e.code()).toLowerCase(Locale.ROOT));
         }
         code = codeField();
-        setTitle(BootServersBundle.message("spring.title"));
+        setTitle(kind.text("title"));
         setModal(false);
         getCancelAction().putValue(Action.NAME, BootServersBundle.message("spring.close"));
         insertAction.setEnabled(target != null);
@@ -166,7 +192,7 @@ public final class SpringBenchDialog extends DialogWrapper {
 
     @Override
     protected @Nullable String getDimensionServiceKey() {
-        return KEY + "size";
+        return kind.key + "size";
     }
 
     @Override
@@ -197,26 +223,34 @@ public final class SpringBenchDialog extends DialogWrapper {
     @Override
     protected @NotNull JComponent createCenterPanel() {
         javaxBox.addActionListener(e -> {
-            PropertiesComponent.getInstance().setValue(JAVAX_KEY, javaxBox.isSelected());
+            PropertiesComponent.getInstance().setValue(kind.key + "javax", javaxBox.isSelected());
             if (shown != null) {
-                code.setText(codeOf(shown));
+                fill(shown);
             }
         });
-        JComponent codeColumn = column(label(BootServersBundle.message("spring.code")), javaxBox, code);
+        JComponent codeColumn = column(label(kind.text("code")), javaxBox, code);
 
-        settings.setEditable(false);
-        settings.setFont(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN));
-        settings.setBorder(JBUI.Borders.empty(PADDING));
-        settingsPanel.add(column(label(BootServersBundle.message("spring.settings")), null, settings), BorderLayout.CENTER);
-        settingsPanel.setVisible(false);
+        readOnlyArea(settings, settingsPanel, kind.text("settings"));
+        readOnlyArea(before, beforePanel, BootServersBundle.message("security.before"));
 
         JBTable table = new JBTable(rows);
         table.setShowGrid(false);
         table.getEmptyText().setText(BootServersBundle.message("spring.rows.none"));
-        ColumnShares.remember(table, KEY + "rowWidths", ROW_SHARES);
+        ColumnShares.remember(table, kind.key + "rowWidths", ROW_SHARES);
         JPanel behavior = new JPanel(new BorderLayout());
-        behavior.add(settingsPanel, BorderLayout.NORTH);
-        behavior.add(column(label(BootServersBundle.message("spring.rows")), null, ScrollPaneFactory.createScrollPane(table, true)), BorderLayout.CENTER);
+        // 창이 낮아도 동작 테이블이 밀려나지 않게 설정 · 고치기 전은 높이의 EXTRAS_SHARE 까지만 쓴다
+        JPanel extras = new JPanel() {
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension size = super.getPreferredSize();
+                return new Dimension(size.width, Math.min(size.height, (int) (behavior.getHeight() * EXTRAS_SHARE)));
+            }
+        };
+        extras.setLayout(new BoxLayout(extras, BoxLayout.Y_AXIS));
+        extras.add(settingsPanel);
+        extras.add(beforePanel);
+        behavior.add(extras, BorderLayout.NORTH);
+        behavior.add(column(label(kind.text("rows")), null, ScrollPaneFactory.createScrollPane(table, true)), BorderLayout.CENTER);
 
         OnePixelSplitter right = splitter(true, CODE_SPLIT, "codeSplit", codeColumn, behavior);
         OnePixelSplitter main = splitter(false, LEFT_SPLIT, "leftSplit",
@@ -265,7 +299,7 @@ public final class SpringBenchDialog extends DialogWrapper {
                 show(example);
             }
         });
-        search.getTextEditor().getEmptyText().setText(BootServersBundle.message("spring.search"));
+        search.getTextEditor().getEmptyText().setText(kind.text("search"));
         search.addDocumentListener(new DocumentAdapter() {
             @Override
             protected void textChanged(@NotNull DocumentEvent e) {
@@ -354,18 +388,51 @@ public final class SpringBenchDialog extends DialogWrapper {
         shown = e;
         description.setText(e.title() + "\n" + e.description());
         description.setCaretPosition(0);
-        code.setText(codeOf(e));
-        settings.setText(e.settings());
-        settingsPanel.setVisible(!e.settings().isEmpty());
-        rows.setRowCount(0);
-        for (SpringExamples.Row r : e.rows()) {
-            rows.addRow(new Object[]{r.when(), r.result(), r.note()});
-        }
+        fill(e);
         setStatus("", false);
     }
 
-    private String codeOf(SpringExamples.Example e) {
-        return javaxBox.isSelected() ? SpringExamples.javax(e.code()) : e.code();
+    /** 고른 Spring Boot 버전의 코드 · 설정 · 동작을 채운다. */
+    private void fill(SpringExamples.Example e) {
+        boolean old = javaxBox.isSelected();
+        code.setText(old ? e.code27() : e.code());
+        code.setCaretPosition(0);
+        if (code.getEditor() != null) {
+            code.getEditor().getScrollingModel().scrollVertically(0);
+        }
+        fillArea(settings, settingsPanel, e.settings());
+        fillArea(before, beforePanel, withoutImports(old ? SpringExamples.boot27(e.before()) : e.before()));
+        rows.setRowCount(0);
+        for (SpringExamples.Row r : old ? e.rows27() : e.rows()) {
+            rows.addRow(new Object[]{r.when(), r.result(), r.note()});
+        }
+    }
+
+    /** 고치기 전 코드는 견줘 보기만 하므로 import 줄을 빼고 보인다. */
+    private static String withoutImports(String code) {
+        StringBuilder out = new StringBuilder();
+        for (String line : code.split("\n", -1)) {
+            if (!line.startsWith("import ")) {
+                out.append(line).append('\n');
+            }
+        }
+        return out.toString().strip();
+    }
+
+    private static void readOnlyArea(JBTextArea area, JPanel panel, String title) {
+        area.setEditable(false);
+        area.setFont(UIUtil.getFontWithFallback(EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN)));
+        area.setBorder(JBUI.Borders.empty(PADDING));
+        panel.add(column(label(title), null, ScrollPaneFactory.createScrollPane(area, true)), BorderLayout.CENTER);
+        panel.setVisible(false);
+    }
+
+    /** 글이 없으면 영역을 감춘다. 길면 SETTINGS_MAX_ROWS 줄까지만 보이고 스크롤한다. */
+    private static void fillArea(JBTextArea area, JPanel panel, String text) {
+        area.setText(text);
+        area.setRows(Math.clamp(area.getLineCount(), SETTINGS_ROWS, SETTINGS_MAX_ROWS));
+        area.setCaretPosition(0);
+        panel.setVisible(!text.isEmpty());
     }
 
     /** 자바 색을 입힌 코드 영역. 문서에 PSI 가 없어 빨간 줄(오류 검사)은 없고 글자 색만 입힌다. */
@@ -436,9 +503,9 @@ public final class SpringBenchDialog extends DialogWrapper {
         return label;
     }
 
-    private static OnePixelSplitter splitter(boolean vertical, float proportion, String key, JComponent first, JComponent second) {
+    private OnePixelSplitter splitter(boolean vertical, float proportion, String key, JComponent first, JComponent second) {
         OnePixelSplitter s = new OnePixelSplitter(vertical, proportion);
-        s.setSplitterProportionKey(KEY + key);
+        s.setSplitterProportionKey(kind.key + key);
         s.setHonorComponentsMinimumSize(false);
         s.setFirstComponent(first);
         s.setSecondComponent(second);

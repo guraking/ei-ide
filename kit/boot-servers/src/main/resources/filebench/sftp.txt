@@ -1,0 +1,3485 @@
+## SFTP · FTP
+
+### SFTP 파일 하나 받기
+> 접속해서 파일 하나를 받고 끝나면 세션을 닫습니다. 비밀번호는 환경 변수에서 읽고, 서버 키는 conf/known_hosts 로 확인합니다(파일 만드는 법은 「SFTP 서버 키 등록하기」). 받다가 끊기면 덜 받은 파일이 남으므로 배치에서는 「SFTP 임시 이름으로 받고 rename」 을 씁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    sftp.get("/home/batch/recv/parts_20260302.csv", "out/parts_20260302.csv");
+    System.out.println("받음 out/parts_20260302.csv " + Files.size(Paths.get("out/parts_20260302.csv")) + " byte");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 파일 하나 올리기
+> 로컬 파일을 서버 폴더에 올리고 서버 목록을 다시 읽어 확인합니다. 서버에 같은 이름이 있으면 묻지 않고 덮어씁니다. 서버 폴더가 없으면 에러가 납니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void printList(ChannelSftp sftp, String path) throws SftpException {
+    List<ChannelSftp.LsEntry> entries = sftp.ls(path);
+    Collections.sort(entries);
+    for (ChannelSftp.LsEntry entry : entries) {
+        if (entry.getAttrs().isReg()) {
+            System.out.println("  서버 " + entry.getFilename() + " " + entry.getAttrs().getSize() + " byte");
+        }
+    }
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    sftp.put("in/result_20260302.csv", "/home/batch/send/result_20260302.csv");
+    System.out.println("올림 result_20260302.csv");
+    printList(sftp, "/home/batch/send");
+} finally {
+    session.disconnect();
+}
+--- 파일 in/result_20260302.csv
+부품번호,처리결과
+BRK-1001,정상
+FLT-20,재고 부족
+
+### SFTP 목록 보기
+> 폴더 안 파일의 이름 · 크기 · 수정 시각을 이름순으로 보입니다. 서버가 주는 순서는 정해져 있지 않으므로 정렬하고, 목록에 섞여 오는 . 과 .. 은 뺍니다. 폴더가 없으면 SftpException 이 납니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpATTRS;
+import com.jcraft.jsch.SftpException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static List<ChannelSftp.LsEntry> list(ChannelSftp sftp, String dir) throws SftpException {
+    List<ChannelSftp.LsEntry> out = new ArrayList<>();
+    for (ChannelSftp.LsEntry entry : sftp.ls(dir)) {
+        if (!entry.getFilename().equals(".") && !entry.getFilename().equals("..")) {
+            out.add(entry);
+        }
+    }
+    Collections.sort(out);
+    return out;
+}
+
+static LocalDateTime modified(SftpATTRS attrs) {
+    return LocalDateTime.ofInstant(Instant.ofEpochSecond(attrs.getMTime()), ZoneId.systemDefault());
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    for (ChannelSftp.LsEntry entry : list(sftp, "/home/batch/recv")) {
+        SftpATTRS attrs = entry.getAttrs();
+        System.out.println(TIME.format(modified(attrs)) + " " + (attrs.isDir() ? "폴더" : attrs.getSize() + " byte") + " " + entry.getFilename());
+    }
+    System.out.println("send 폴더 " + list(sftp, "/home/batch/send").size() + "건");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 이름 · 날짜로 골라 받기
+> 파일 이름에 * 와 ? 를 써서 맞는 파일만 받습니다. 날짜는 파라미터로 받아 이름에 넣으므로 지난 날짜도 다시 돌릴 수 있습니다. 맞는 파일이 없으면 에러가 아니라 0건이니 건수를 꼭 확인합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+static final DateTimeFormatter YMD = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static List<Path> downloadMatching(ChannelSftp sftp, String dir, String pattern, Path outDir) throws SftpException, IOException {
+    Files.createDirectories(outDir);
+    List<ChannelSftp.LsEntry> entries = sftp.ls(dir + "/" + pattern);
+    Collections.sort(entries);
+    List<Path> out = new ArrayList<>();
+    for (ChannelSftp.LsEntry entry : entries) {
+        if (entry.getAttrs().isReg()) {
+            Path local = outDir.resolve(entry.getFilename());
+            download(sftp, dir + "/" + entry.getFilename(), local);
+            out.add(local);
+        }
+    }
+    return out;
+}
+--- 사용
+LocalDate workDate = LocalDate.of(2026, 3, 2);
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    for (String pattern : Arrays.asList("parts_*.csv", "*_" + YMD.format(workDate) + ".csv", "stock_*.csv")) {
+        List<Path> files = downloadMatching(sftp, "/home/batch/recv", pattern, Paths.get("out"));
+        System.out.println(pattern + " " + files.size() + "건");
+        for (Path file : files) {
+            System.out.println("  " + file.getFileName() + " " + Files.size(file) + " byte");
+        }
+    }
+} finally {
+    session.disconnect();
+}
+
+### SFTP 최근 수정된 파일만 받기
+> 파일 이름에 날짜가 없을 때 서버의 수정 시각으로 고릅니다. 서버 시계가 PC 와 다르면 경계에 걸린 파일이 빠질 수 있으므로 기준 시각을 조금 앞으로 잡습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpATTRS;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Collections;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static int downloadSince(ChannelSftp sftp, String dir, LocalDateTime since, Path outDir) throws SftpException, IOException {
+    Files.createDirectories(outDir);
+    long sinceSecond = since.atZone(ZoneId.systemDefault()).toEpochSecond();
+    List<ChannelSftp.LsEntry> entries = sftp.ls(dir);
+    Collections.sort(entries);
+    int count = 0;
+    for (ChannelSftp.LsEntry entry : entries) {
+        SftpATTRS attrs = entry.getAttrs();
+        if (!attrs.isReg()) {
+            continue;
+        }
+        if (attrs.getMTime() < sinceSecond) {
+            System.out.println("건너뜀 " + entry.getFilename());
+            continue;
+        }
+        download(sftp, dir + "/" + entry.getFilename(), outDir.resolve(entry.getFilename()));
+        System.out.println("받음 " + entry.getFilename());
+        count++;
+    }
+    return count;
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    int count = downloadSince(sftp, "/home/batch/recv", LocalDateTime.of(2026, 3, 2, 0, 0), Paths.get("out"));
+    System.out.println("받은 파일 " + count + "건");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 임시 이름으로 받고 rename
+> 받는 동안은 이름 끝에 .part 를 붙이고, 다 받으면 원래 이름으로 바꿉니다. 중간에 끊겨도 덜 받은 파일이 정상 파일처럼 보이지 않아 다음 배치가 잘못 읽지 않습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    for (String name : Arrays.asList("parts_20260302.csv", "parts_20260399.csv")) {
+        try {
+            download(sftp, "/home/batch/recv/" + name, Paths.get("out", name));
+            System.out.println("받음 " + name);
+        } catch (SftpException e) {
+            System.out.println("실패 " + name + " " + e.getMessage());
+        }
+    }
+} finally {
+    session.disconnect();
+}
+
+### SFTP 임시 이름(.part)으로 올리고 rename
+> 받는 쪽이 폴더를 계속 보고 있으면 올리는 중인 파일을 읽어 갈 수 있습니다. .part 로 올린 뒤 이름을 바꾸면 다 올라간 파일만 보입니다. 원래 이름이 이미 있을 때 OpenSSH 서버는 덮어쓰지만, 그 밖의 서버는 rename 에서 에러를 내기도 합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void printList(ChannelSftp sftp, String path) throws SftpException {
+    List<ChannelSftp.LsEntry> entries = sftp.ls(path);
+    Collections.sort(entries);
+    for (ChannelSftp.LsEntry entry : entries) {
+        if (entry.getAttrs().isReg()) {
+            System.out.println("  서버 " + entry.getFilename() + " " + entry.getAttrs().getSize() + " byte");
+        }
+    }
+}
+
+static void upload(ChannelSftp sftp, Path local, String remote) throws SftpException {
+    String part = remote + ".part";
+    sftp.put(local.toString(), part);
+    sftp.rename(part, remote);
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    upload(sftp, Paths.get("in/orders_20260302.csv"), "/home/batch/send/orders_20260302.csv");
+    System.out.println("올림 orders_20260302.csv");
+    printList(sftp, "/home/batch/send");
+} finally {
+    session.disconnect();
+}
+--- 파일 in/orders_20260302.csv
+주문번호,부품번호,수량
+ORD-1,BRK-1001,2
+ORD-2,FLT-20,1
+
+### SFTP 받은 뒤 크기 대조
+> 받은 파일과 서버 파일의 크기가 같은지 확인합니다. 받는 동안 서버에서 파일이 더 커지면 크기가 달라지므로, 다르면 받은 파일을 지우고 에러로 알립니다. 0 byte 파일은 따로 판단합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static long downloadChecked(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    long remoteSize = sftp.stat(remote).getSize();
+    long localSize = Files.size(part);
+    if (remoteSize != localSize) {
+        Files.delete(part);
+        throw new IOException("크기 다름 " + remote + " 서버 " + remoteSize + " · 받은 것 " + localSize);
+    }
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+    return localSize;
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    for (String name : Arrays.asList("parts_20260301.csv", "empty_20260302.csv")) {
+        long size = downloadChecked(sftp, "/home/batch/recv/" + name, Paths.get("out", name));
+        System.out.println(name + " " + size + " byte" + (size == 0 ? " (빈 파일)" : " 크기 같음"));
+    }
+} finally {
+    session.disconnect();
+}
+
+### SFTP 받은 파일을 backup 으로 옮기기
+> 받은 파일을 서버의 backup 폴더로 옮겨 다음에 다시 받지 않게 합니다. 매일 같은 이름으로 오는 파일이 앞 날짜를 덮어쓰지 않도록 이름 앞에 날짜를 붙이고, 이미 있으면 멈춥니다. 반드시 다 받은 뒤에 옮깁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+
+static final DateTimeFormatter YMD = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static boolean exists(ChannelSftp sftp, String path) throws SftpException {
+    try {
+        sftp.stat(path);
+        return true;
+    } catch (SftpException e) {
+        if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+            return false;
+        }
+        throw e;
+    }
+}
+
+static String moveToBackup(ChannelSftp sftp, String dir, String name, LocalDate date) throws SftpException, IOException {
+    String target = dir + "/backup/" + YMD.format(date) + "_" + name;
+    if (exists(sftp, target)) {
+        throw new IOException("backup 에 이미 있음: " + target);
+    }
+    sftp.rename(dir + "/" + name, target);
+    return target;
+}
+--- 사용
+String dir = "/home/batch/recv";
+String name = "orders_20260303.txt";
+Files.createDirectories(Paths.get("out"));
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    download(sftp, dir + "/" + name, Paths.get("out", name));
+    System.out.println("옮김 " + moveToBackup(sftp, dir, name, LocalDate.of(2026, 3, 3)));
+    System.out.println("recv 에 남음 " + exists(sftp, dir + "/" + name));
+    System.out.println("backup 에 있음 " + exists(sftp, dir + "/backup/20260303_" + name));
+} finally {
+    session.disconnect();
+}
+
+### SFTP 원격 파일 지우기
+> 파일을 지우고, 원래 없었으면 false 를 돌려줍니다. rm 은 이름의 * 와 ? 를 패턴으로 읽어 맞는 파일을 모두 지우므로 이 메서드는 패턴을 거절합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static boolean deleteIfExists(ChannelSftp sftp, String path) throws SftpException {
+    if (path.contains("*") || path.contains("?")) {
+        throw new IllegalArgumentException("파일 이름에 패턴을 쓸 수 없습니다: " + path);
+    }
+    try {
+        sftp.rm(path);
+        return true;
+    } catch (SftpException e) {
+        if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+            return false;
+        }
+        throw e;
+    }
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    String path = "/home/batch/recv/empty_20260302.csv";
+    System.out.println("첫 번째 " + deleteIfExists(sftp, path));
+    System.out.println("두 번째 " + deleteIfExists(sftp, path));
+    try {
+        deleteIfExists(sftp, "/home/batch/recv/*.csv");
+    } catch (IllegalArgumentException e) {
+        System.out.println(e.getMessage());
+    }
+    System.out.println("남은 csv " + sftp.ls("/home/batch/recv/*.csv").size() + "건");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 파일이 있는지 확인
+> stat 을 불러 「없음」 에러만 false 로 바꿉니다. 권한 없음 · 접속 끊김 같은 다른 에러까지 false 로 바꾸면 없는 파일로 잘못 판단하므로 그대로 던집니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static boolean exists(ChannelSftp sftp, String path) throws SftpException {
+    try {
+        sftp.stat(path);
+        return true;
+    } catch (SftpException e) {
+        if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+            return false;
+        }
+        throw e;
+    }
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    for (String path : Arrays.asList("/home/batch/recv/parts_20260302.csv", "/home/batch/recv/parts_20260399.csv", "/home/batch/recv/backup")) {
+        System.out.println(path + " " + (exists(sftp, path) ? "있음" : "없음"));
+    }
+    try {
+        exists(sftp, "/root/parts.csv");
+    } catch (SftpException e) {
+        System.out.println("/root/parts.csv 확인 못 함: " + e.getMessage());
+    }
+} finally {
+    session.disconnect();
+}
+
+### SFTP 같은 이름이 있을 때
+> put 은 서버에 같은 이름이 있으면 말없이 덮어씁니다. 덮어쓰기 · 건너뛰기 · 번호 붙이기 가운데 하나를 골라 올립니다. 확인과 올리기 사이에 다른 프로그램이 같은 이름을 만드는 경우는 막지 못합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+enum SameName { OVERWRITE, SKIP, NUMBER }
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static boolean exists(ChannelSftp sftp, String path) throws SftpException {
+    try {
+        sftp.stat(path);
+        return true;
+    } catch (SftpException e) {
+        if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+            return false;
+        }
+        throw e;
+    }
+}
+
+static String numbered(ChannelSftp sftp, String remote) throws SftpException {
+    int dot = remote.lastIndexOf('.');
+    int end = dot > remote.lastIndexOf('/') ? dot : remote.length();
+    String path = remote;
+    for (int i = 1; exists(sftp, path); i++) {
+        path = remote.substring(0, end) + "_" + i + remote.substring(end);
+    }
+    return path;
+}
+
+static String upload(ChannelSftp sftp, Path local, String remote, SameName same) throws SftpException {
+    if (same == SameName.SKIP && exists(sftp, remote)) {
+        return "건너뜀 " + remote;
+    }
+    String target = same == SameName.NUMBER ? numbered(sftp, remote) : remote;
+    sftp.put(local.toString(), target);
+    return "올림 " + target;
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    Path local = Paths.get("in/parts.csv");
+    String remote = "/home/batch/send/parts.csv";
+    System.out.println(upload(sftp, local, remote, SameName.SKIP));
+    System.out.println(upload(sftp, local, remote, SameName.SKIP));
+    System.out.println(upload(sftp, local, remote, SameName.NUMBER));
+    System.out.println(upload(sftp, local, remote, SameName.NUMBER));
+    System.out.println(upload(sftp, local, remote, SameName.OVERWRITE));
+    System.out.println("send 폴더 csv " + sftp.ls("/home/batch/send/*.csv").size() + "건");
+} finally {
+    session.disconnect();
+}
+--- 파일 in/parts.csv
+부품번호,수량
+BRK-1001,120
+
+### SFTP 원격 폴더 만들기(하위까지)
+> mkdir 은 한 단계만 만들고 이미 있으면 에러를 냅니다. 위에서부터 한 단계씩 확인하며 없는 폴더만 만듭니다. 중간 이름이 폴더가 아니라 파일이면 에러로 알립니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void mkdirs(ChannelSftp sftp, String dir) throws SftpException, IOException {
+    String path = dir.startsWith("/") ? "/" : "";
+    for (String name : dir.split("/")) {
+        if (name.isEmpty()) {
+            continue;
+        }
+        path += name;
+        try {
+            if (!sftp.stat(path).isDir()) {
+                throw new IOException("폴더가 아니라 파일입니다: " + path);
+            }
+        } catch (SftpException e) {
+            if (e.id != ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+                throw e;
+            }
+            sftp.mkdir(path);
+            System.out.println("만듦 " + path);
+        }
+        path += "/";
+    }
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    mkdirs(sftp, "/home/batch/send/2026/03/02");
+    mkdirs(sftp, "/home/batch/send/2026/03/03");
+    mkdirs(sftp, "/home/batch/send/2026/03/03");
+    try {
+        mkdirs(sftp, "/home/batch/recv/parts_20260302.csv/02");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+} finally {
+    session.disconnect();
+}
+
+### SFTP 폴더째 받기
+> 하위 폴더까지 같은 모양으로 받습니다. 심볼릭 링크는 끝없이 돌 수 있어 따라가지 않고 건너뛴 이름을 남깁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Collections;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static int downloadDir(ChannelSftp sftp, String remoteDir, Path localDir) throws SftpException, IOException {
+    Files.createDirectories(localDir);
+    List<ChannelSftp.LsEntry> entries = sftp.ls(remoteDir);
+    Collections.sort(entries);
+    int count = 0;
+    for (ChannelSftp.LsEntry entry : entries) {
+        String name = entry.getFilename();
+        if (name.equals(".") || name.equals("..")) {
+            continue;
+        }
+        String remote = remoteDir + "/" + name;
+        if (entry.getAttrs().isDir()) {
+            count += downloadDir(sftp, remote, localDir.resolve(name));
+        } else if (entry.getAttrs().isReg()) {
+            download(sftp, remote, localDir.resolve(name));
+            System.out.println("받음 " + remote);
+            count++;
+        } else {
+            System.out.println("건너뜀 " + remote);
+        }
+    }
+    return count;
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    sftp.put("in/old.csv", "/home/batch/recv/backup/parts_20260228.csv");
+    sftp.symlink("/home/batch/recv", "/home/batch/recv/backup/latest");
+    System.out.println("모두 " + downloadDir(sftp, "/home/batch/recv", Paths.get("out/recv")) + "건");
+} finally {
+    session.disconnect();
+}
+--- 파일 in/old.csv
+부품번호,수량
+WPR-7,4
+
+### SFTP 폴더째 올리기
+> 로컬 폴더를 하위 폴더까지 서버에 그대로 올립니다. 서버에 없는 폴더는 만들고, 같은 이름의 파일은 덮어씁니다. 올릴 위치의 바로 위 폴더는 서버에 있어야 합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static boolean exists(ChannelSftp sftp, String path) throws SftpException {
+    try {
+        sftp.stat(path);
+        return true;
+    } catch (SftpException e) {
+        if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+            return false;
+        }
+        throw e;
+    }
+}
+
+static int uploadDir(ChannelSftp sftp, Path localDir, String remoteDir) throws SftpException, IOException {
+    if (!exists(sftp, remoteDir)) {
+        sftp.mkdir(remoteDir);
+    }
+    List<Path> children = new ArrayList<>();
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(localDir)) {
+        for (Path child : stream) {
+            children.add(child);
+        }
+    }
+    Collections.sort(children);
+    int count = 0;
+    for (Path child : children) {
+        String remote = remoteDir + "/" + child.getFileName();
+        if (Files.isDirectory(child)) {
+            count += uploadDir(sftp, child, remote);
+        } else {
+            sftp.put(child.toString(), remote);
+            System.out.println("올림 " + remote + " " + sftp.stat(remote).getSize() + " byte");
+            count++;
+        }
+    }
+    return count;
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    System.out.println("모두 " + uploadDir(sftp, Paths.get("in/send"), "/home/batch/send/20260302") + "건");
+} finally {
+    session.disconnect();
+}
+--- 파일 in/send/parts.csv
+부품번호,수량
+BRK-1001,120
+--- 파일 in/send/orders/orders_1.csv
+주문번호,부품번호,수량
+ORD-1,BRK-1001,2
+--- 파일 in/send/orders/orders_2.csv
+주문번호,부품번호,수량
+ORD-2,FLT-20,1
+
+### SFTP 키 파일로 로그인
+> 비밀번호 대신 개인 키 파일로 로그인합니다. 짝이 되는 공개 키(.pub)를 서버 계정의 ~/.ssh/authorized_keys 에 넣어 두어야 합니다. Java 14 이하에서 ed25519 키를 쓰려면 의존성에 org.bouncycastle:bcprov-jdk18on 을 더합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connectWithKey(String host, int port, String user, String keyFile) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    jsch.addIdentity(keyFile);
+    Session session = jsch.getSession(user, host, port);
+    session.setConfig("PreferredAuthentications", "publickey");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+--- 사용
+Session session = connectWithKey("sftp.example.com", 22, "batch", "conf/batch_key");
+try {
+    ChannelSftp sftp = openSftp(session);
+    System.out.println("로그인 폴더 " + sftp.pwd());
+    System.out.println("받을 csv " + sftp.ls("/home/batch/recv/*.csv").size() + "건");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 암호 있는 키로 로그인
+> 개인 키에 암호가 걸려 있으면 addIdentity 에 키 암호를 함께 넘깁니다. 암호가 틀리면 서버에 접속하기 전에 Incorrect passphrase 에러가 나므로 계정 문제와 구분됩니다. 예제의 키 암호 파일은 배치 계정만 읽을 수 있게 둡니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connectWithKey(String host, int port, String user, String keyFile, byte[] passphrase) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    jsch.addIdentity(keyFile, passphrase);
+    Session session = jsch.getSession(user, host, port);
+    session.setConfig("PreferredAuthentications", "publickey");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+--- 사용
+byte[] passphrase = Files.readAllLines(Paths.get("conf/batch_key.pass"), StandardCharsets.UTF_8).get(0).getBytes(StandardCharsets.UTF_8);
+Session session = connectWithKey("sftp.example.com", 22, "batch", "conf/batch_key_enc", passphrase);
+try {
+    System.out.println("로그인 폴더 " + openSftp(session).pwd());
+} finally {
+    session.disconnect();
+}
+try {
+    connectWithKey("sftp.example.com", 22, "batch", "conf/batch_key_enc", "wrong".getBytes(StandardCharsets.UTF_8)).disconnect();
+} catch (JSchException e) {
+    System.out.println("키 암호 틀림: " + e.getMessage());
+}
+--- 준비
+byte[] keyPass = "parts-key-pass".getBytes(StandardCharsets.UTF_8);
+Files.write(Paths.get("conf/batch_key.pass"), keyPass);
+com.jcraft.jsch.KeyPair.load(new com.jcraft.jsch.JSch(), "conf/batch_key").writeOpenSSHv1PrivateKey("conf/batch_key_enc", keyPass);
+
+### SFTP 서버 키 등록하기(known_hosts)
+> 처음 접속하는 서버의 키를 받아, 서버 담당자에게 따로 받은 지문(SHA256:...)과 같을 때만 known_hosts 에 더합니다. 지문은 키 종류마다 다르므로 다르다고 나오면 에러에 나온 종류의 지문을 받습니다. 서버마다 한 번만 돌립니다. 키가 바뀐 서버는 담당자에게 확인한 뒤 옛 줄을 지우고 다시 등록합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.HostKey;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.JSchUnknownHostKeyException;
+import com.jcraft.jsch.Session;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+
+static final int CONNECT_TIMEOUT = 10_000;
+
+static void registerHostKey(String host, int port, String fingerprint, Path knownHosts) throws JSchException, IOException {
+    JSch jsch = new JSch();
+    Session session = jsch.getSession("batch", host, port);
+    try {
+        session.connect(CONNECT_TIMEOUT);
+    } catch (JSchUnknownHostKeyException e) {
+        // 등록 전이라 늘 여기로 온다. 비밀번호는 보내지 않았고 서버 키만 받은 상태
+        HostKey key = session.getHostKey();
+        if (!key.getFingerPrint(jsch).equals(fingerprint)) {
+            throw new IOException(host + " " + key.getType() + " 지문이 다릅니다. 서버 담당자에게 확인하세요.", e);
+        }
+        String line = key.getHost() + " " + key.getType() + " " + key.getKey() + "\n";
+        Files.write(knownHosts, line.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    } finally {
+        session.disconnect();
+    }
+}
+--- 사용
+Path knownHosts = Paths.get("conf/known_hosts_new");
+String fingerprint = new String(Files.readAllBytes(Paths.get("conf/sftp_fingerprint.txt")), StandardCharsets.UTF_8).trim();
+registerHostKey("sftp.example.com", 22, fingerprint, knownHosts);
+registerHostKey("was01.example.com", 2222, fingerprint, knownHosts);
+for (String line : Files.readAllLines(knownHosts, StandardCharsets.UTF_8)) {
+    System.out.println("등록 " + line.substring(0, line.indexOf(' ')));
+}
+try {
+    registerHostKey("sftp.example.com", 22, "SHA256:잘못받은지문", knownHosts);
+} catch (IOException e) {
+    System.out.println(e.getMessage());
+}
+--- 준비
+String hostKey = Files.readAllLines(Paths.get("conf/known_hosts"), StandardCharsets.UTF_8).get(0).split(" ")[2];
+byte[] keyHash = java.security.MessageDigest.getInstance("SHA-256").digest(Base64.getDecoder().decode(hostKey));
+Files.write(Paths.get("conf/sftp_fingerprint.txt"), ("SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(keyHash)).getBytes(StandardCharsets.UTF_8));
+
+### SFTP 접속 실패 원인 나누기
+> 접속이 안 될 때 호스트 이름 · 포트 · 로그인 · 서버 키 가운데 무엇이 문제인지 나눠 로그에 남깁니다. 서버 키가 바뀌었다는 에러는 서버를 새로 깔았거나 다른 서버로 연결된 것이니, 담당자에게 확인하기 전에 known_hosts 를 고치지 않습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchAlgoNegoFailException;
+import com.jcraft.jsch.JSchChangedHostKeyException;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.JSchUnknownHostKeyException;
+import com.jcraft.jsch.Session;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 3_000;
+
+static Session connect(String host, int port, String user, String password, String knownHosts) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts(knownHosts);
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "password");
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static String reason(JSchException e) {
+    Throwable cause = e.getCause();
+    if (cause instanceof UnknownHostException) {
+        return "호스트 이름을 찾을 수 없음";
+    }
+    if (cause instanceof SocketTimeoutException) {
+        return "응답 없음(방화벽 · IP 확인)";
+    }
+    if (cause instanceof ConnectException || cause instanceof NoRouteToHostException) {
+        return "연결 거부(포트 · 방화벽 확인)";
+    }
+    if (e instanceof JSchChangedHostKeyException) {
+        return "서버 키가 바뀜(서버 담당자에게 확인)";
+    }
+    if (e instanceof JSchUnknownHostKeyException) {
+        return "known_hosts 에 없는 서버";
+    }
+    if (e instanceof JSchAlgoNegoFailException) {
+        return "서버와 맞는 알고리즘이 없음";
+    }
+    if (e.getMessage().startsWith("Auth fail")) {
+        return "계정 또는 비밀번호가 틀림";
+    }
+    return e.getMessage();
+}
+
+static void check(String host, int port, String password, String knownHosts) {
+    try {
+        connect(host, port, "batch", password, knownHosts).disconnect();
+        System.out.println(host + ":" + port + " 접속됨");
+    } catch (JSchException e) {
+        System.out.println(host + ":" + port + " " + reason(e));
+    }
+}
+--- 사용
+String password = System.getenv("SFTP_PASSWORD");
+check("sftp.example.com", 22, password, "conf/known_hosts");
+check("sftp.invalid", 22, password, "conf/known_hosts");
+check("sftp.example.com", 2299, password, "conf/known_hosts");
+check("sftp.example.com", 22, "wrong-password", "conf/known_hosts");
+check("sftp.example.com", 22, password, "conf/known_hosts_empty");
+check("sftp.example.com", 22, password, "conf/known_hosts_old");
+--- 파일 conf/known_hosts_empty
+--- 파일 conf/known_hosts_old
+sftp.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f
+
+### SFTP 타임아웃(접속 · 읽기)
+> 타임아웃을 안 주면 응답 없는 서버를 끝없이 기다려 배치가 멈춥니다. connect 의 값은 접속과 로그인까지, setTimeout 은 그 뒤 응답이 없는 시간입니다. setTimeout 시간이 지나면 살아 있는지 한 번 묻고, 다시 그 시간 동안 답이 없으면 끊습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+
+static Session connect(String host, int port, String user, String password, int connectTimeout, int readTimeout) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(readTimeout);
+    session.connect(connectTimeout);
+    return session;
+}
+--- 사용
+String password = System.getenv("SFTP_PASSWORD");
+Session session = connect("sftp.example.com", 22, "batch", password, 10_000, 30_000);
+try {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(10_000);
+    System.out.println("받을 csv " + sftp.ls("/home/batch/recv/*.csv").size() + "건");
+} finally {
+    session.disconnect();
+}
+// 연결은 받지만 아무 응답도 하지 않는 서버
+try (ServerSocket silent = new ServerSocket(0)) {
+    connect("localhost", silent.getLocalPort(), "batch", password, 500, 30_000).disconnect();
+} catch (JSchException e) {
+    System.out.println("타임아웃 " + (e.getCause() instanceof SocketTimeoutException) + " " + e.getMessage());
+}
+
+### SFTP 끊기지 않게 keep-alive
+> 큰 파일을 처리하느라 한동안 통신이 없으면 방화벽이 연결을 끊습니다. 정한 간격마다 신호를 보내 연결을 지킵니다. setServerAliveInterval 은 setTimeout 과 같은 값을 바꾸므로 둘 가운데 하나만 부릅니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 10_000;
+
+static Session connect(String host, int port, String user, String password, int aliveInterval) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setServerAliveInterval(aliveInterval);
+    // 답이 없는 신호가 이 횟수를 넘으면 끊는다
+    session.setServerAliveCountMax(3);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+--- 사용
+// 실무에서는 30_000(30초)쯤으로 둔다
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"), 200);
+try {
+    ChannelSftp sftp = openSftp(session);
+    System.out.println("처리 전 csv " + sftp.ls("/home/batch/recv/*.csv").size() + "건");
+    Thread.sleep(1_000);
+    System.out.println("쉰 뒤 연결 " + session.isConnected() + " · csv " + sftp.ls("/home/batch/recv/*.csv").size() + "건");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 접속 재시도(간격 늘리기)
+> 연결 거부 · 타임아웃처럼 잠시 뒤 될 수 있는 실패만 간격을 두 배씩 늘리며 다시 합니다. 비밀번호 틀림은 다시 해도 안 되고 계정이 잠길 수 있으므로 바로 멈춥니다. 호스트 이름 · 서버 키 문제도 재시도하지 않습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.io.IOException;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static boolean retryable(JSchException e) {
+    return e.getCause() instanceof IOException && !(e.getCause() instanceof UnknownHostException);
+}
+
+static Session connectWithRetry(String host, int port, String user, String password, int maxTry, long firstWait)
+        throws JSchException, InterruptedException {
+    long wait = firstWait;
+    for (int i = 1; ; i++) {
+        try {
+            return connect(host, port, user, password);
+        } catch (JSchException e) {
+            System.out.println(i + "번째 실패 " + e.getMessage());
+            if (i >= maxTry || !retryable(e)) {
+                throw e;
+            }
+        }
+        System.out.println(wait + "ms 뒤 재시도");
+        Thread.sleep(wait);
+        wait *= 2;
+    }
+}
+--- 사용
+String password = System.getenv("SFTP_PASSWORD");
+Session session = connectWithRetry("sftp.example.com", 22, "batch", password, 3, 200);
+try {
+    System.out.println("접속됨 " + openSftp(session).pwd());
+} finally {
+    session.disconnect();
+}
+try {
+    connectWithRetry("sftp.example.com", 2299, "batch", password, 3, 200).disconnect();
+} catch (JSchException e) {
+    System.out.println("연결 거부는 3번 하고 멈춤");
+}
+try {
+    connectWithRetry("sftp.example.com", 22, "batch", "wrong-password", 3, 200).disconnect();
+} catch (JSchException e) {
+    System.out.println("비밀번호 틀림은 바로 멈춤");
+}
+
+### SFTP 이어받기(RESUME)
+> 큰 파일을 받다가 끊겼을 때 .part 에 받은 데까지는 두고 나머지만 받습니다. 크기만 보고 이어 붙이므로 그 사이 서버 파일이 새로 만들어졌으면 내용이 섞입니다. 이름에 날짜 · 순번이 있어 다시 바뀌지 않는 파일에만 씁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void downloadResume(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    long received = Files.exists(part) ? Files.size(part) : 0;
+    if (received > sftp.stat(remote).getSize()) {
+        throw new IOException(part + " 가 서버 파일보다 큽니다. 지우고 처음부터 받으세요.");
+    }
+    System.out.println(received + " byte 부터 받기");
+    sftp.get(remote, part.toString(), null, ChannelSftp.RESUME);
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    downloadResume(sftp, "/home/batch/log/app.log", Paths.get("out/app.log"));
+    System.out.println("받은 크기 " + Files.size(Paths.get("out/app.log")) + " · 서버 크기 " + sftp.stat("/home/batch/log/app.log").getSize());
+} finally {
+    session.disconnect();
+}
+--- 파일 out/app.log.part
+2026-03-02 01:00:00 INFO  시작
+
+### SFTP 이어 올리기(RESUME)
+> 올리다가 끊긴 .part 파일의 크기를 보고 나머지만 올린 뒤 원래 이름으로 바꿉니다. 로컬 파일이 그 사이 바뀌었으면 앞부분과 맞지 않으므로 같은 파일일 때만 씁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static boolean exists(ChannelSftp sftp, String path) throws SftpException {
+    try {
+        sftp.stat(path);
+        return true;
+    } catch (SftpException e) {
+        if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+            return false;
+        }
+        throw e;
+    }
+}
+
+static void uploadResume(ChannelSftp sftp, Path local, String remote) throws SftpException, IOException {
+    String part = remote + ".part";
+    long sent = exists(sftp, part) ? sftp.stat(part).getSize() : 0;
+    if (sent > Files.size(local)) {
+        throw new IOException(part + " 가 로컬 파일보다 큽니다. 지우고 처음부터 올리세요.");
+    }
+    System.out.println(sent + " byte 부터 올리기");
+    sftp.put(local.toString(), part, ChannelSftp.RESUME);
+    sftp.rename(part, remote);
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    String remote = "/home/batch/send/orders.csv";
+    // 앞부분만 올라간 상태
+    sftp.put(new ByteArrayInputStream("ORD-1,BRK-1001,2\nORD-2,".getBytes(StandardCharsets.UTF_8)), remote + ".part");
+    uploadResume(sftp, Paths.get("in/orders.csv"), remote);
+    Files.createDirectories(Paths.get("out"));
+    sftp.get(remote, "out/orders.csv");
+    System.out.println("서버 파일이 로컬과 같음 " + Arrays.equals(Files.readAllBytes(Paths.get("in/orders.csv")), Files.readAllBytes(Paths.get("out/orders.csv"))));
+    System.out.println(".part 남음 " + exists(sftp, remote + ".part"));
+} finally {
+    session.disconnect();
+}
+--- 파일 in/orders.csv
+ORD-1,BRK-1001,2
+ORD-2,FLT-20,1
+ORD-3,WPR-7,4
+
+### SFTP 수정 시각 유지하기
+> 받거나 올린 파일은 수정 시각이 지금으로 바뀝니다. 원래 시각을 옮겨 주면 다음에 시각을 비교해 새 파일만 고를 수 있습니다. SFTP 의 시각은 초 단위입니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.concurrent.TimeUnit;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static void downloadKeepTime(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    download(sftp, remote, local);
+    Files.setLastModifiedTime(local, FileTime.from(sftp.stat(remote).getMTime(), TimeUnit.SECONDS));
+}
+
+static void uploadKeepTime(ChannelSftp sftp, Path local, String remote) throws SftpException, IOException {
+    sftp.put(local.toString(), remote);
+    sftp.setMtime(remote, (int) Files.getLastModifiedTime(local).to(TimeUnit.SECONDS));
+}
+
+static LocalDateTime time(long epochSecond) {
+    return LocalDateTime.ofInstant(Instant.ofEpochSecond(epochSecond), ZoneId.systemDefault());
+}
+--- 사용
+Path local = Paths.get("out/parts.csv");
+Files.createDirectories(local.getParent());
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    downloadKeepTime(sftp, "/home/batch/recv/parts_20260301.csv", local);
+    System.out.println("받은 파일 " + time(Files.getLastModifiedTime(local).to(TimeUnit.SECONDS)));
+    uploadKeepTime(sftp, local, "/home/batch/send/parts.csv");
+    System.out.println("올린 파일 " + time(sftp.stat("/home/batch/send/parts.csv").getMTime()));
+} finally {
+    session.disconnect();
+}
+
+### SFTP 진행률 보이기
+> 큰 파일을 올리거나 받을 때 25% 마다 로그를 남깁니다. count 는 32KB 쯤마다 불리므로 부를 때마다 출력하면 로그가 넘칩니다. count 에서 false 를 돌려주면 전송을 멈춥니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpProgressMonitor;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static class Progress implements SftpProgressMonitor {
+    private static final int STEP = 25;
+    private long total;
+    private long done;
+    private int next = STEP;
+
+    @Override
+    public void init(int op, String src, String dest, long max) {
+        total = max;
+    }
+
+    @Override
+    public boolean count(long bytes) {
+        done += bytes;
+        while (total > 0 && next <= 100 && done * 100 / total >= next) {
+            System.out.println(next + "%");
+            next += STEP;
+        }
+        return true;
+    }
+
+    @Override
+    public void end() {
+        System.out.println("끝 " + done + " / " + total + " byte");
+    }
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    sftp.put("in/orders.dat", "/home/batch/send/orders.dat", new Progress());
+    System.out.println("서버 크기 " + sftp.stat("/home/batch/send/orders.dat").getSize());
+    Files.delete(Paths.get("in/orders.dat"));
+    sftp.get("/home/batch/recv/empty_20260302.csv", "in/empty.csv", new Progress());
+} finally {
+    session.disconnect();
+}
+--- 준비
+Files.createDirectories(Paths.get("in"));
+Files.write(Paths.get("in/orders.dat"), new byte[2_000_000]);
+
+### SFTP 한글 파일명(문자셋)
+> 서버가 파일 이름을 MS949 로 저장하면 목록의 한글이 깨지고 그 이름으로는 받을 수도 없습니다. 접속한 뒤 다른 일을 하기 전에 setFilenameEncoding 을 부릅니다. 바뀌는 것은 이름뿐이고 파일 내용의 인코딩과는 상관없습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void printNames(ChannelSftp sftp, String dir, String charset) throws SftpException {
+    sftp.setFilenameEncoding(charset);
+    for (ChannelSftp.LsEntry entry : sftp.ls(dir)) {
+        if (entry.getAttrs().isReg()) {
+            System.out.println(charset + " 로 읽음 " + entry.getFilename());
+        }
+    }
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    // 이름을 MS949 로 저장하는 서버
+    sftp.setFilenameEncoding("MS949");
+    sftp.put("in/parts.csv", "/home/batch/send/부품목록.csv");
+    printNames(sftp, "/home/batch/send", "UTF-8");
+    printNames(sftp, "/home/batch/send", "MS949");
+    sftp.get("/home/batch/send/부품목록.csv", "in/받은_부품목록.csv");
+    System.out.println("받음 " + Files.size(Paths.get("in/받은_부품목록.csv")) + " byte");
+} finally {
+    session.disconnect();
+}
+--- 파일 in/parts.csv
+부품번호,부품명
+BRK-1001,브레이크 패드
+
+### SFTP 파일로 안 받고 CSV 바로 읽기
+> 서버 파일을 디스크에 저장하지 않고 한 줄씩 읽습니다. 필드 수나 수량이 틀린 줄은 줄 번호와 함께 남깁니다. 스트림을 닫기 전에는 같은 ChannelSftp 로 다른 일을 하지 않습니다. 필요하면 openSftp 로 채널을 하나 더 엽니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static class Part {
+    final String partNo;
+    final String partNm;
+    final int qty;
+
+    Part(String partNo, String partNm, int qty) {
+        this.partNo = partNo;
+        this.partNm = partNm;
+        this.qty = qty;
+    }
+}
+
+static List<Part> readParts(ChannelSftp sftp, String remote, String charset, List<String> errors) throws SftpException, IOException {
+    List<Part> out = new ArrayList<>();
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(sftp.get(remote), charset))) {
+        String line = reader.readLine();
+        for (int lineNo = 2; (line = reader.readLine()) != null; lineNo++) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            String[] f = line.split(",", -1);
+            if (f.length != 3) {
+                errors.add(lineNo + "행 필드 수 " + f.length + ": " + line);
+                continue;
+            }
+            try {
+                out.add(new Part(f[0].trim(), f[1].trim(), Integer.parseInt(f[2].trim())));
+            } catch (NumberFormatException e) {
+                errors.add(lineNo + "행 수량 에러: " + f[2]);
+            }
+        }
+    }
+    return out;
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    String[][] files = {{"parts_20260301.csv", "UTF-8"}, {"부품_20260302.csv", "MS949"}, {"empty_20260302.csv", "UTF-8"}};
+    for (String[] file : files) {
+        List<String> errors = new ArrayList<>();
+        List<Part> parts = readParts(sftp, "/home/batch/recv/" + file[0], file[1], errors);
+        System.out.println(file[0] + " 정상 " + parts.size() + "건 · 에러 " + errors.size() + "건");
+        for (Part part : parts) {
+            System.out.println("  " + part.partNo + " " + part.partNm + " " + part.qty);
+        }
+        for (String error : errors) {
+            System.out.println("  " + error);
+        }
+    }
+} finally {
+    session.disconnect();
+}
+
+### SFTP 글을 바로 파일로 올리기
+> DB 에서 조회한 목록을 로컬 파일 없이 바로 서버 파일로 만듭니다. 받는 쪽이 쓰는 인코딩을 정해서 바이트로 바꿉니다. 내용을 모두 메모리에 올리므로 큰 자료는 파일로 만든 뒤 올립니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void printList(ChannelSftp sftp, String path) throws SftpException {
+    List<ChannelSftp.LsEntry> entries = sftp.ls(path);
+    Collections.sort(entries);
+    for (ChannelSftp.LsEntry entry : entries) {
+        if (entry.getAttrs().isReg()) {
+            System.out.println("  서버 " + entry.getFilename() + " " + entry.getAttrs().getSize() + " byte");
+        }
+    }
+}
+
+static void uploadText(ChannelSftp sftp, String text, String charset, String remote) throws SftpException, IOException {
+    byte[] bytes = text.getBytes(charset);
+    sftp.put(new ByteArrayInputStream(bytes), remote + ".part");
+    sftp.rename(remote + ".part", remote);
+}
+--- 사용
+StringBuilder csv = new StringBuilder("부품번호,부품명,수량\r\n");
+for (String[] part : new String[][] {{"BRK-1001", "브레이크 패드", "120"}, {"FLT-20", "오일 필터", "35"}}) {
+    csv.append(String.join(",", part)).append("\r\n");
+}
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    uploadText(sftp, csv.toString(), "MS949", "/home/batch/send/parts_ms949.csv");
+    uploadText(sftp, csv.toString(), "UTF-8", "/home/batch/send/parts_utf8.csv");
+    printList(sftp, "/home/batch/send");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 여러 서버에서 받기
+> 서버마다 폴더를 나눠 같은 파일을 받습니다. 이름이 같은 파일이 서로 덮어쓰지 않습니다. 서버 하나가 안 되어도 나머지는 계속 받고, 끝에 실패한 서버를 모아 알립니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static long downloadFrom(String host, String user, String password, String remote, Path local) throws JSchException, SftpException, IOException {
+    Session session = connect(host, 22, user, password);
+    try {
+        Files.createDirectories(local.getParent());
+        download(openSftp(session), remote, local);
+        return Files.size(local);
+    } finally {
+        session.disconnect();
+    }
+}
+--- 사용
+List<String> hosts = Arrays.asList("was01.example.com", "was99.invalid", "was02.example.com");
+List<String> failed = new ArrayList<>();
+for (String host : hosts) {
+    try {
+        long size = downloadFrom(host, "batch", System.getenv("SFTP_PASSWORD"), "/home/batch/log/app.log", Paths.get("out", host, "app.log"));
+        System.out.println(host + " 받음 " + size + " byte");
+    } catch (JSchException | SftpException | IOException e) {
+        System.out.println(host + " 실패 " + e.getMessage());
+        failed.add(host);
+    }
+}
+System.out.println("성공 " + (hosts.size() - failed.size()) + "대 · 실패 " + failed.size() + "대 " + failed);
+
+### SFTP .done 이 있는 파일만 받기
+> 보내는 쪽이 파일을 다 올린 뒤 이름.done 을 만들어 주는 약속일 때 씁니다. .done 이 없는 파일은 아직 올리는 중으로 보고 다음 차례로 미룹니다. .done 만 있고 파일이 없으면 보낸 쪽에 알릴 수 있게 남깁니다. 다음에 다시 받지 않으려면 backup 으로 옮기거나 받은 이력을 함께 씁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Set;
+import java.util.TreeSet;
+
+static final String DONE = ".done";
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static int downloadDone(ChannelSftp sftp, String dir, String pattern, Path outDir) throws SftpException, IOException {
+    Files.createDirectories(outDir);
+    Set<String> names = new TreeSet<>();
+    for (ChannelSftp.LsEntry entry : sftp.ls(dir + "/" + pattern)) {
+        if (entry.getAttrs().isReg()) {
+            names.add(entry.getFilename());
+        }
+    }
+    int count = 0;
+    for (String name : names) {
+        if (name.endsWith(DONE)) {
+            if (!names.contains(name.substring(0, name.length() - DONE.length()))) {
+                System.out.println("파일 없이 .done 만 있음 " + name);
+            }
+        } else if (names.contains(name + DONE)) {
+            download(sftp, dir + "/" + name, outDir.resolve(name));
+            System.out.println("받음 " + name);
+            count++;
+        } else {
+            System.out.println("아직 올리는 중 " + name);
+        }
+    }
+    return count;
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    sftp.put(new ByteArrayInputStream(new byte[0]), "/home/batch/recv/orders_20260304.txt.done");
+    System.out.println("받은 파일 " + downloadDone(sftp, "/home/batch/recv", "orders_*", Paths.get("out")) + "건");
+} finally {
+    session.disconnect();
+}
+
+### SFTP 받은 이력으로 새 파일만 받기
+> 서버 파일을 옮기거나 지울 권한이 없을 때, 받은 파일의 이름 · 크기 · 수정 시각을 이력 파일에 남겨 다시 받지 않습니다. 같은 이름이라도 내용이 바뀌어 다시 올라오면 받습니다. 이력은 파일을 다 받은 뒤에 한 건씩 남깁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpATTRS;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+
+static void download(ChannelSftp sftp, String remote, Path local) throws SftpException, IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    sftp.get(remote, part.toString());
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static int downloadNew(ChannelSftp sftp, String dir, String pattern, Path outDir, Path history) throws SftpException, IOException {
+    Files.createDirectories(outDir);
+    Set<String> received = new HashSet<>();
+    if (Files.exists(history)) {
+        received.addAll(Files.readAllLines(history, StandardCharsets.UTF_8));
+    }
+    List<ChannelSftp.LsEntry> entries = sftp.ls(dir + "/" + pattern);
+    Collections.sort(entries);
+    int count = 0;
+    for (ChannelSftp.LsEntry entry : entries) {
+        SftpATTRS attrs = entry.getAttrs();
+        String key = entry.getFilename() + "|" + attrs.getSize() + "|" + attrs.getMTime();
+        if (!attrs.isReg() || received.contains(key)) {
+            continue;
+        }
+        download(sftp, dir + "/" + entry.getFilename(), outDir.resolve(entry.getFilename()));
+        Files.write(history, (key + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        System.out.println("받음 " + entry.getFilename() + " " + attrs.getSize() + " byte");
+        count++;
+    }
+    return count;
+}
+--- 사용
+String dir = "/home/batch/recv";
+Path history = Paths.get("received.txt");
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    ChannelSftp sftp = openSftp(session);
+    System.out.println("첫 번째 " + downloadNew(sftp, dir, "parts_*.csv", Paths.get("out"), history) + "건");
+    System.out.println("두 번째 " + downloadNew(sftp, dir, "parts_*.csv", Paths.get("out"), history) + "건");
+    sftp.put("in/parts.csv", dir + "/parts_20260302.csv");
+    sftp.setMtime(dir + "/parts_20260302.csv", 1772430000);
+    System.out.println("다시 올라온 뒤 " + downloadNew(sftp, dir, "parts_*.csv", Paths.get("out"), history) + "건");
+} finally {
+    session.disconnect();
+}
+--- 파일 in/parts.csv
+부품번호,부품명,수량
+BRK-1001,브레이크 패드,95
+
+### SFTP 접속 하나로 여러 일(SftpClient 클래스)
+> 접속 · 받기 · 올리기 · 옮기기를 한 클래스로 묶었습니다. try-with-resources 로 쓰면 에러가 나도 접속이 닫힙니다. 그대로 복사해 쓰고, 여러 스레드가 한 객체를 같이 쓰지는 않습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+static class SftpClient implements AutoCloseable {
+    private static final int CONNECT_TIMEOUT = 10_000;
+    private static final int READ_TIMEOUT = 30_000;
+    private final Session session;
+    private final ChannelSftp sftp;
+
+    SftpClient(String host, int port, String user, String password, String knownHosts) throws JSchException {
+        JSch jsch = new JSch();
+        jsch.setKnownHosts(knownHosts);
+        session = jsch.getSession(user, host, port);
+        session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+        session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+        session.setTimeout(READ_TIMEOUT);
+        session.connect(CONNECT_TIMEOUT);
+        try {
+            sftp = (ChannelSftp) session.openChannel("sftp");
+            sftp.connect(CONNECT_TIMEOUT);
+        } catch (JSchException e) {
+            session.disconnect();
+            throw e;
+        }
+    }
+
+    List<String> list(String dir, String pattern) throws SftpException {
+        List<String> names = new ArrayList<>();
+        for (ChannelSftp.LsEntry entry : sftp.ls(dir + "/" + pattern)) {
+            if (entry.getAttrs().isReg()) {
+                names.add(entry.getFilename());
+            }
+        }
+        Collections.sort(names);
+        return names;
+    }
+
+    boolean exists(String path) throws SftpException {
+        try {
+            sftp.stat(path);
+            return true;
+        } catch (SftpException e) {
+            if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    void download(String remote, Path local) throws SftpException, IOException {
+        Path part = local.resolveSibling(local.getFileName() + ".part");
+        sftp.get(remote, part.toString());
+        Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    void upload(Path local, String remote) throws SftpException {
+        sftp.put(local.toString(), remote + ".part");
+        sftp.rename(remote + ".part", remote);
+    }
+
+    void move(String from, String to) throws SftpException {
+        sftp.rename(from, to);
+    }
+
+    @Override
+    public void close() {
+        session.disconnect();
+    }
+}
+--- 사용
+String recv = "/home/batch/recv/";
+Files.createDirectories(Paths.get("out"));
+try (SftpClient client = new SftpClient("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"), "conf/known_hosts")) {
+    for (String name : client.list("/home/batch/recv", "parts_*.csv")) {
+        client.download(recv + name, Paths.get("out", name));
+        client.move(recv + name, recv + "backup/" + name);
+        System.out.println("받고 옮김 " + name);
+    }
+    client.upload(Paths.get("in/result.csv"), "/home/batch/send/result.csv");
+    System.out.println("올린 파일 있음 " + client.exists("/home/batch/send/result.csv"));
+    System.out.println("recv 에 남은 parts " + client.list("/home/batch/recv", "parts_*.csv").size() + "건");
+}
+--- 파일 in/result.csv
+부품번호,처리결과
+BRK-1001,정상
+
+### SFTP 포트 바꾸기(2222)
+> 서버가 22 가 아닌 포트를 쓰면 getSession 의 포트만 바꿉니다. known_hosts 에서는 [호스트]:2222 줄을 먼저 찾고, 없으면 호스트 이름만 적힌 줄의 키와 비교합니다. 포트마다 서버 키가 다르면 [호스트]:2222 줄을 따로 등록합니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+
+static ChannelSftp openSftp(Session session) throws JSchException {
+    ChannelSftp sftp = (ChannelSftp) session.openChannel("sftp");
+    sftp.connect(CONNECT_TIMEOUT);
+    return sftp;
+}
+--- 사용
+Session session = connect("was01.example.com", 2222, "batch", System.getenv("SFTP_PASSWORD"));
+try {
+    System.out.println(session.getHost() + ":" + session.getPort() + " 접속됨 " + openSftp(session).pwd());
+} finally {
+    session.disconnect();
+}
+
+### SFTP 옛 서버 알고리즘 켜기(ssh-rsa · SHA-1)
+> Algorithm negotiation fail 은 옛 서버가 안전하지 않아 기본에서 빠진 알고리즘(ssh-rsa 서버 키, SHA-1 키 교환)만 지원할 때 납니다. 에러가 알려 주는 항목만 그 서버 세션에 더해 줍니다. 모든 서버에 켜지 말고 서버를 올릴 때까지만 씁니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchAlgoNegoFailException;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static Session newSession(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(READ_TIMEOUT);
+    return session;
+}
+
+static void allowOld(Session session) {
+    addConfig(session, "server_host_key", "ssh-rsa");
+    addConfig(session, "PubkeyAcceptedAlgorithms", "ssh-rsa");
+    addConfig(session, "kex", "diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1");
+    addConfig(session, "cipher.c2s", "aes128-cbc,aes256-cbc,3des-cbc");
+    addConfig(session, "cipher.s2c", "aes128-cbc,aes256-cbc,3des-cbc");
+}
+
+static void addConfig(Session session, String key, String algorithms) {
+    session.setConfig(key, session.getConfig(key) + "," + algorithms);
+}
+--- 사용
+String password = System.getenv("SFTP_PASSWORD");
+Session old = newSession("sftp.example.com", 22, "batch", password);
+allowOld(old);
+old.connect(CONNECT_TIMEOUT);
+System.out.println("옛 알고리즘을 더한 접속 " + old.isConnected());
+old.disconnect();
+
+// 서버와 맞는 키 교환 방식이 하나도 없을 때
+Session mismatch = newSession("sftp.example.com", 22, "batch", password);
+mismatch.setConfig("kex", "diffie-hellman-group1-sha1");
+try {
+    mismatch.connect(CONNECT_TIMEOUT);
+} catch (JSchAlgoNegoFailException e) {
+    System.out.println("맞지 않는 항목 " + e.getAlgorithmName() + " · 이쪽 " + e.getJSchProposal());
+} finally {
+    mismatch.disconnect();
+}
+
+### SFTP 접속 로그 켜기
+> 로그인이 왜 안 되는지 볼 때 JSch 로그를 남깁니다. INFO 에 서버와 맞춘 알고리즘 · 로그인 방법 · 결과가 나오고 비밀번호는 나오지 않습니다. 실무에서는 println 자리에 쓰는 로거를 넣습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Logger;
+import com.jcraft.jsch.Session;
+import java.nio.charset.StandardCharsets;
+
+static final int CONNECT_TIMEOUT = 10_000;
+
+static class ConsoleLogger implements Logger {
+    @Override
+    public boolean isEnabled(int level) {
+        return level >= Logger.INFO;
+    }
+
+    @Override
+    public void log(int level, String message) {
+        // 로그인 줄만 보인다. 알고리즘까지 보려면 if 를 뺀다
+        if (message.contains("uthentication")) {
+            System.out.println((level >= Logger.WARN ? "[WARN] " : "[INFO] ") + message);
+        }
+    }
+}
+
+static Session connect(String host, int port, String user, String password) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setInstanceLogger(new ConsoleLogger());
+    jsch.setKnownHosts("conf/known_hosts");
+    Session session = jsch.getSession(user, host, port);
+    session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+--- 사용
+Session session = connect("sftp.example.com", 22, "batch", System.getenv("SFTP_PASSWORD"));
+System.out.println("접속됨 " + session.isConnected());
+session.disconnect();
+
+### SFTP 설정값 클래스(properties)
+> 호스트 · 포트 · 계정을 properties 파일로 빼서 개발 · 운영 서버를 코드 수정 없이 바꿉니다. 빠진 값은 접속하기 전에 이름을 알려 멈춥니다. 비밀번호는 파일에 쓰지 않고 환경 변수 이름만 적습니다.
+@의존성 com.github.mwiede:jsch:2.28.10
+@필요 SFTP 서버
+--- 메서드
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.Properties;
+
+static final int CONNECT_TIMEOUT = 10_000;
+
+static class SftpConfig {
+    final String host;
+    final int port;
+    final String user;
+    final String password;
+    final String knownHosts;
+    final int timeout;
+
+    SftpConfig(Path file) throws IOException {
+        Properties p = new Properties();
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            p.load(reader);
+        }
+        host = required(p, "sftp.host");
+        port = number(p, "sftp.port", "22");
+        user = required(p, "sftp.user");
+        knownHosts = required(p, "sftp.known-hosts");
+        timeout = number(p, "sftp.timeout", "30000");
+        String env = required(p, "sftp.password-env");
+        password = System.getenv(env);
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("환경 변수가 없습니다: " + env);
+        }
+    }
+
+    private static String required(Properties p, String key) {
+        String value = p.getProperty(key, "").trim();
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException("설정값이 없습니다: " + key);
+        }
+        return value;
+    }
+
+    private static int number(Properties p, String key, String defaultValue) {
+        String value = p.getProperty(key, defaultValue).trim();
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("숫자가 아닙니다: " + key + "=" + value, e);
+        }
+    }
+}
+
+static Session connect(SftpConfig config) throws JSchException {
+    JSch jsch = new JSch();
+    jsch.setKnownHosts(config.knownHosts);
+    Session session = jsch.getSession(config.user, config.host, config.port);
+    session.setPassword(config.password.getBytes(StandardCharsets.UTF_8));
+    session.setConfig("PreferredAuthentications", "publickey,password,keyboard-interactive");
+    session.setTimeout(config.timeout);
+    session.connect(CONNECT_TIMEOUT);
+    return session;
+}
+--- 사용
+SftpConfig config = new SftpConfig(Paths.get("in/sftp.properties"));
+Session session = connect(config);
+System.out.println(config.user + "@" + config.host + ":" + config.port + " 접속됨 " + session.isConnected());
+session.disconnect();
+for (String file : Arrays.asList("in/no_user.properties", "in/bad_port.properties", "in/no_env.properties")) {
+    try {
+        new SftpConfig(Paths.get(file));
+    } catch (IllegalArgumentException e) {
+        System.out.println(file + " " + e.getMessage());
+    }
+}
+--- 파일 in/sftp.properties
+sftp.host=sftp.example.com
+sftp.user=batch
+sftp.password-env=SFTP_PASSWORD
+sftp.known-hosts=conf/known_hosts
+sftp.timeout=30000
+--- 파일 in/no_user.properties
+sftp.host=sftp.example.com
+sftp.user=
+sftp.password-env=SFTP_PASSWORD
+sftp.known-hosts=conf/known_hosts
+--- 파일 in/bad_port.properties
+sftp.host=sftp.example.com
+sftp.port=22a
+sftp.user=batch
+sftp.password-env=SFTP_PASSWORD
+sftp.known-hosts=conf/known_hosts
+--- 파일 in/no_env.properties
+sftp.host=sftp.example.com
+sftp.user=batch
+sftp.password-env=SFTP_PASSWORD_DEV
+sftp.known-hosts=conf/known_hosts
+
+### FTP 파일 하나 받기
+> 접속 · 로그인 · 패시브 모드 · 바이너리 모드까지 connect 에 묶었습니다. 바이너리 모드가 아니면 zip · 엑셀이 깨집니다. FTP 는 실패해도 예외 대신 false 를 돌려주므로 결과를 꼭 확인합니다. 비밀번호와 파일이 암호화되지 않으니 가능하면 SFTP 나 FTPS 를 씁니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.Arrays;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static void download(FTPClient ftp, String remote, Path local) throws IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    boolean done;
+    try (OutputStream out = Files.newOutputStream(part)) {
+        done = ftp.retrieveFile(remote, out);
+    }
+    if (!done) {
+        Files.delete(part);
+        throw new IOException("받기 실패 " + remote + ": " + ftp.getReplyString().trim());
+    }
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+--- 사용
+Files.createDirectories(Paths.get("out"));
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    for (String name : Arrays.asList("parts_20260302.csv", "parts_20260399.csv")) {
+        try {
+            download(ftp, "/home/batch/recv/" + name, Paths.get("out", name));
+            System.out.println("받음 " + name + " " + Files.size(Paths.get("out", name)) + " byte");
+        } catch (IOException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+
+### FTP 임시 이름으로 올리고 rename
+> .part 로 올린 뒤 이름을 바꿔 받는 쪽이 올리는 중인 파일을 읽지 않게 합니다. storeFile 과 rename 둘 다 결과를 확인합니다. 같은 이름이 있을 때 덮어쓰는지는 서버마다 다릅니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Comparator;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPFile;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static void printList(FTPClient ftp, String dir) throws IOException {
+    if (!ftp.changeWorkingDirectory(dir)) {
+        throw new IOException("폴더 열기 실패 " + dir + ": " + ftp.getReplyString().trim());
+    }
+    FTPFile[] files = ftp.listFiles();
+    Arrays.sort(files, Comparator.comparing(FTPFile::getName));
+    for (FTPFile file : files) {
+        if (file.isFile()) {
+            System.out.println("  서버 " + file.getName() + " " + file.getSize() + " byte");
+        }
+    }
+}
+
+static void upload(FTPClient ftp, Path local, String remote) throws IOException {
+    String part = remote + ".part";
+    try (InputStream in = Files.newInputStream(local)) {
+        if (!ftp.storeFile(part, in)) {
+            throw new IOException("올리기 실패 " + part + ": " + ftp.getReplyString().trim());
+        }
+    }
+    if (!ftp.rename(part, remote)) {
+        throw new IOException("이름 바꾸기 실패 " + remote + ": " + ftp.getReplyString().trim());
+    }
+}
+--- 사용
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    upload(ftp, Paths.get("in/result.csv"), "/home/batch/send/result.csv");
+    System.out.println("올림 result.csv");
+    printList(ftp, "/home/batch/send");
+    try {
+        upload(ftp, Paths.get("in/result.csv"), "/home/batch/no_dir/result.csv");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+--- 파일 in/result.csv
+부품번호,처리결과
+BRK-1001,정상
+
+### FTP 목록 보기
+> 없는 폴더를 listFiles 에 바로 넘기면 에러 없이 0건이 올 수 있으므로 먼저 폴더로 들어가 확인합니다. MLSD 를 지원하는 서버면 mlistDir 을 쓰고 아니면 LIST 를 씁니다. LIST 의 시각은 분이나 날짜까지만 있어 정확한 시각은 MDTM 으로 다시 묻습니다(대개 UTC).
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPFile;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static List<FTPFile> list(FTPClient ftp, String dir) throws IOException {
+    if (!ftp.changeWorkingDirectory(dir)) {
+        throw new IOException("폴더 열기 실패 " + dir + ": " + ftp.getReplyString().trim());
+    }
+    // MLSD 지원 여부는 FEAT 응답에 MLST 로 나온다
+    FTPFile[] files = ftp.hasFeature("MLST") ? ftp.mlistDir() : ftp.listFiles();
+    if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+        throw new IOException("목록 실패 " + dir + ": " + ftp.getReplyString().trim());
+    }
+    List<FTPFile> out = new ArrayList<>();
+    for (FTPFile file : files) {
+        if (file.isFile()) {
+            out.add(file);
+        }
+    }
+    out.sort(Comparator.comparing(FTPFile::getName));
+    return out;
+}
+--- 사용
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    for (FTPFile file : list(ftp, "/home/batch/recv")) {
+        System.out.println(ftp.getModificationTime(file.getName()) + " " + file.getSize() + " byte " + file.getName());
+    }
+    System.out.println("send 폴더 " + list(ftp, "/home/batch/send").size() + "건");
+    try {
+        list(ftp, "/home/batch/no_dir");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+
+### FTP 이름 · 날짜로 골라 받고 backup 으로 옮기기
+> 이름이 맞는 파일만 받고, 다 받은 파일은 서버의 backup 폴더로 옮겨 다시 받지 않게 합니다. 파일 하나가 실패하면 거기서 멈추므로 다시 돌리면 남은 파일부터 이어집니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.Comparator;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPFile;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final DateTimeFormatter YMD = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static void download(FTPClient ftp, String remote, Path local) throws IOException {
+    Path part = local.resolveSibling(local.getFileName() + ".part");
+    boolean done;
+    try (OutputStream out = Files.newOutputStream(part)) {
+        done = ftp.retrieveFile(remote, out);
+    }
+    if (!done) {
+        Files.delete(part);
+        throw new IOException("받기 실패 " + remote + ": " + ftp.getReplyString().trim());
+    }
+    Files.move(part, local, StandardCopyOption.REPLACE_EXISTING);
+}
+
+static int downloadAndBackup(FTPClient ftp, String dir, String suffix, Path outDir) throws IOException {
+    if (!ftp.changeWorkingDirectory(dir)) {
+        throw new IOException("폴더 열기 실패 " + dir + ": " + ftp.getReplyString().trim());
+    }
+    Files.createDirectories(outDir);
+    FTPFile[] files = ftp.listFiles();
+    Arrays.sort(files, Comparator.comparing(FTPFile::getName));
+    int count = 0;
+    for (FTPFile file : files) {
+        String name = file.getName();
+        if (!file.isFile() || !name.endsWith(suffix)) {
+            continue;
+        }
+        download(ftp, name, outDir.resolve(name));
+        if (!ftp.rename(name, "backup/" + name)) {
+            throw new IOException("backup 으로 옮기기 실패 " + name + ": " + ftp.getReplyString().trim());
+        }
+        System.out.println("받고 옮김 " + name);
+        count++;
+    }
+    return count;
+}
+--- 사용
+String suffix = "_" + YMD.format(LocalDate.of(2026, 3, 2)) + ".csv";
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    System.out.println("첫 번째 " + downloadAndBackup(ftp, "/home/batch/recv", suffix, Paths.get("out")) + "건");
+    System.out.println("두 번째 " + downloadAndBackup(ftp, "/home/batch/recv", suffix, Paths.get("out")) + "건");
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+
+### FTP 크기 대조
+> SIZE 명령으로 서버 파일 크기를 물어 올린 파일과 비교합니다. 크기가 다르면 대부분 ASCII 모드로 줄바꿈이 바뀌었거나 중간에 끊긴 것입니다. SIZE 를 지원하지 않는 서버면 확인하지 못했다고 에러로 알립니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Duration;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static long remoteSize(FTPClient ftp, String remote) throws IOException {
+    String size = ftp.getSize(remote);
+    if (size == null) {
+        throw new IOException("크기 확인 실패 " + remote + ": " + ftp.getReplyString().trim());
+    }
+    return Long.parseLong(size.trim());
+}
+
+static void uploadChecked(FTPClient ftp, Path local, String remote) throws IOException {
+    try (InputStream in = Files.newInputStream(local)) {
+        if (!ftp.storeFile(remote, in)) {
+            throw new IOException("올리기 실패 " + remote + ": " + ftp.getReplyString().trim());
+        }
+    }
+    long size = remoteSize(ftp, remote);
+    if (size != Files.size(local)) {
+        throw new IOException("크기 다름 " + remote + " 로컬 " + Files.size(local) + " · 서버 " + size);
+    }
+}
+--- 사용
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    uploadChecked(ftp, Paths.get("in/orders.csv"), "/home/batch/send/orders.csv");
+    System.out.println("크기 같음 " + remoteSize(ftp, "/home/batch/send/orders.csv") + " byte");
+    try {
+        remoteSize(ftp, "/home/batch/send/no_file.csv");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+--- 파일 in/orders.csv UTF-8 CRLF
+ORD-1,BRK-1001,2
+ORD-2,FLT-20,1
+
+### FTP 한글 파일명
+> setControlEncoding 은 반드시 connect 앞에 부릅니다. 뒤에 부르면 적용되지 않습니다. 서버가 MS949 로 보내는 옛 서버면 MS949 를, 리눅스 서버면 보통 UTF-8 을 줍니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Arrays;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int TIMEOUT = 10_000;
+
+static FTPClient connect(String host, String user, String password, String encoding) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding(encoding);
+    ftp.setConnectTimeout(TIMEOUT);
+    ftp.setDefaultTimeout(TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(TIMEOUT));
+    try {
+        ftp.connect(host);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode()) || !ftp.login(user, password)) {
+            throw new IOException("접속 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+--- 사용
+for (String encoding : Arrays.asList("UTF-8", "MS949")) {
+    FTPClient ftp = connect("ftp.example.com", "batch", System.getenv("FTP_PASSWORD"), encoding);
+    try {
+        String size = ftp.getSize("/home/batch/recv/부품_20260302.csv");
+        System.out.println(encoding + " 로 접속 " + (size != null ? "찾음 " + size.trim() + " byte" : "못 찾음 " + ftp.getReplyString().trim()));
+        ftp.logout();
+    } finally {
+        ftp.disconnect();
+    }
+}
+
+### FTP 원격 폴더 만들기(하위까지)
+> makeDirectory 는 한 단계만 만들고, 이미 있어도 권한이 없어도 똑같이 false 입니다. 폴더로 들어가 보고 안 되면 만드는 순서로 한 단계씩 내려갑니다. 끝나면 원래 있던 폴더로 돌아옵니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.time.Duration;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static void mkdirs(FTPClient ftp, String dir) throws IOException {
+    String before = ftp.printWorkingDirectory();
+    String path = dir.startsWith("/") ? "/" : before + "/";
+    for (String name : dir.split("/")) {
+        if (name.isEmpty()) {
+            continue;
+        }
+        path += name;
+        if (!ftp.changeWorkingDirectory(path)) {
+            if (!ftp.makeDirectory(path)) {
+                throw new IOException("폴더 만들기 실패 " + path + ": " + ftp.getReplyString().trim());
+            }
+            System.out.println("만듦 " + path);
+        }
+        path += "/";
+    }
+    if (!ftp.changeWorkingDirectory(before)) {
+        throw new IOException("원래 폴더로 돌아가기 실패 " + before + ": " + ftp.getReplyString().trim());
+    }
+}
+--- 사용
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    mkdirs(ftp, "/home/batch/send/2026/03");
+    mkdirs(ftp, "/home/batch/send/2026/04");
+    mkdirs(ftp, "/home/batch/send/2026/04");
+    try {
+        mkdirs(ftp, "/root/parts");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+    System.out.println("지금 폴더 " + ftp.printWorkingDirectory());
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+
+### FTP 원격 파일 지우기
+> deleteFile 은 없는 파일이든 권한이 없든 똑같이 false 입니다. 폴더 목록에 이름이 있는지 먼저 보고, 있는데 못 지우면 에러로 알립니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.time.Duration;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPFile;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static boolean deleteIfExists(FTPClient ftp, String dir, String name) throws IOException {
+    if (!ftp.changeWorkingDirectory(dir)) {
+        throw new IOException("폴더 열기 실패 " + dir + ": " + ftp.getReplyString().trim());
+    }
+    boolean found = false;
+    for (FTPFile file : ftp.listFiles()) {
+        found |= file.isFile() && file.getName().equals(name);
+    }
+    if (found && !ftp.deleteFile(name)) {
+        throw new IOException("지우기 실패 " + name + ": " + ftp.getReplyString().trim());
+    }
+    return found;
+}
+--- 사용
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    System.out.println("첫 번째 " + deleteIfExists(ftp, "/home/batch/recv", "empty_20260302.csv"));
+    System.out.println("두 번째 " + deleteIfExists(ftp, "/home/batch/recv", "empty_20260302.csv"));
+    try {
+        deleteIfExists(ftp, "/etc", "passwd");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+
+### FTP 파일로 안 받고 바로 읽기
+> retrieveFileStream 으로 서버 파일을 한 줄씩 읽습니다. 스트림을 닫은 뒤 completePendingCommand 를 꼭 불러야 합니다. 빠뜨리면 다음 명령의 응답이 하나씩 밀리고, 중간에 끊긴 파일을 다 읽은 것으로 잘못 압니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static List<String> readLines(FTPClient ftp, String remote, String charset) throws IOException {
+    List<String> lines = new ArrayList<>();
+    try (InputStream in = ftp.retrieveFileStream(remote)) {
+        if (in == null) {
+            throw new IOException("읽기 실패 " + remote + ": " + ftp.getReplyString().trim());
+        }
+        BufferedReader reader = new BufferedReader(new InputStreamReader(in, charset));
+        String line;
+        while ((line = reader.readLine()) != null) {
+            lines.add(line);
+        }
+    }
+    if (!ftp.completePendingCommand()) {
+        throw new IOException("끝까지 읽지 못함 " + remote + ": " + ftp.getReplyString().trim());
+    }
+    return lines;
+}
+--- 사용
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    for (String name : Arrays.asList("orders_20260302.txt", "orders_20260303.txt", "orders_20260399.txt")) {
+        try {
+            List<String> lines = readLines(ftp, "/home/batch/recv/" + name, "UTF-8");
+            System.out.println(name + " " + lines.size() + "줄 " + lines);
+        } catch (IOException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+
+### FTP 타임아웃 · 긴 전송
+> 타임아웃은 연결 · 명령 응답 · 파일 전송 세 군데를 따로 줍니다. 기본값은 끝없이 기다리는 것이라 하나라도 빠지면 배치가 멈출 수 있습니다. 큰 파일은 전송하는 동안 명령 연결이 조용해 방화벽이 끊으므로 setControlKeepAliveTimeout 을 함께 줍니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
+import java.time.Duration;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static FTPClient newClient(int connectTimeout, int replyTimeout, int dataTimeout) {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(connectTimeout);
+    ftp.setDefaultTimeout(replyTimeout);
+    ftp.setDataTimeout(Duration.ofMillis(dataTimeout));
+    ftp.setControlKeepAliveTimeout(Duration.ofSeconds(60));
+    return ftp;
+}
+
+static String check(FTPClient ftp, String host, int port) throws IOException {
+    try {
+        ftp.connect(host, port);
+        return FTPReply.isPositiveCompletion(ftp.getReplyCode()) ? "접속됨" : "접속 거부 " + ftp.getReplyString().trim();
+    } catch (IOException e) {
+        // 첫 응답을 기다리다 난 타임아웃은 IOException 의 원인으로 들어 있다
+        if (e instanceof SocketTimeoutException || e.getCause() instanceof SocketTimeoutException) {
+            return "타임아웃";
+        }
+        throw e;
+    } finally {
+        ftp.disconnect();
+    }
+}
+--- 사용
+System.out.println("정상 서버 " + check(newClient(10_000, 30_000, 30_000), "ftp.example.com", 21));
+// 연결은 받지만 아무 응답도 하지 않는 서버
+try (ServerSocket silent = new ServerSocket(0)) {
+    System.out.println("응답 없는 서버 " + check(newClient(500, 500, 500), "localhost", silent.getLocalPort()));
+}
+
+### FTP 실패 원인 남기기
+> commons-net 은 실패를 false 로만 알려 줍니다. 서버가 보낸 응답 코드와 글(getReplyString)을 에러에 넣어야 원인을 알 수 있습니다. 530 은 로그인, 550 은 파일 없음이나 권한, 552 는 용량 초과, 421 은 접속 수 초과나 시간 초과입니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.time.Duration;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            throw new IOException("로그인 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static void check(FTPClient ftp, boolean success, String work) throws IOException {
+    if (!success) {
+        throw new IOException(work + " 실패: " + ftp.getReplyString().trim());
+    }
+}
+--- 사용
+FTPClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"));
+try {
+    try {
+        check(ftp, ftp.deleteFile("/home/batch/recv/no_file.csv"), "지우기");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+    try {
+        check(ftp, ftp.makeDirectory("/home/batch/recv"), "폴더 만들기");
+    } catch (IOException e) {
+        System.out.println(e.getMessage());
+    }
+    check(ftp, ftp.rename("/home/batch/recv/orders_20260303.txt", "/home/batch/recv/backup/orders_20260303.txt"), "옮기기");
+    System.out.println("옮기기 성공: " + ftp.getReplyString().trim());
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+try {
+    connect("ftp.example.com", 21, "batch", "wrong-password").disconnect();
+} catch (IOException e) {
+    System.out.println(e.getMessage());
+}
+
+### FTP 접속 재시도
+> 연결 거부 · 타임아웃 · 서버 바쁨(421)은 간격을 두 배씩 늘리며 다시 합니다. 로그인 실패(530)는 계정이 잠길 수 있으므로 다른 예외로 나눠 바로 멈춥니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.time.Duration;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+static final int TIMEOUT = 10_000;
+
+static class LoginFailedException extends IOException {
+    LoginFailedException(String message) {
+        super(message);
+    }
+}
+
+static FTPClient connect(String host, int port, String user, String password) throws IOException {
+    FTPClient ftp = new FTPClient();
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(TIMEOUT);
+    ftp.setDefaultTimeout(TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
+            throw new IOException("접속 거부: " + ftp.getReplyString().trim());
+        }
+        if (!ftp.login(user, password)) {
+            String reply = ftp.getReplyString().trim();
+            throw ftp.getReplyCode() == FTPReply.NOT_LOGGED_IN ? new LoginFailedException(reply) : new IOException(reply);
+        }
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+
+static FTPClient connectWithRetry(String host, int port, String user, String password, int maxTry, long firstWait)
+        throws IOException, InterruptedException {
+    long wait = firstWait;
+    for (int i = 1; ; i++) {
+        try {
+            return connect(host, port, user, password);
+        } catch (LoginFailedException e) {
+            throw e;
+        } catch (IOException e) {
+            System.out.println(i + "번째 실패 " + e.getMessage());
+            if (i >= maxTry) {
+                throw e;
+            }
+        }
+        System.out.println(wait + "ms 뒤 재시도");
+        Thread.sleep(wait);
+        wait *= 2;
+    }
+}
+--- 사용
+String password = System.getenv("FTP_PASSWORD");
+FTPClient ftp = connectWithRetry("ftp.example.com", 21, "batch", password, 3, 200);
+System.out.println("접속됨 " + ftp.printWorkingDirectory());
+ftp.logout();
+ftp.disconnect();
+try {
+    connectWithRetry("ftp.example.com", 2199, "batch", password, 3, 200).disconnect();
+} catch (IOException e) {
+    System.out.println("연결 거부는 3번 하고 멈춤");
+}
+try {
+    connectWithRetry("ftp.example.com", 21, "batch", "wrong-password", 3, 200).disconnect();
+} catch (LoginFailedException e) {
+    System.out.println("로그인 실패는 바로 멈춤 " + e.getMessage());
+}
+
+### FTPS 암호화 접속(explicit)
+> 21 포트로 접속한 뒤 TLS 로 바꿔 비밀번호와 파일을 암호화합니다. 서버 인증서(conf/ftp.crt)와 호스트 이름을 확인하고, execPBSZ · execPROT 를 불러야 파일 전송까지 암호화됩니다. 990 포트를 쓰는 implicit 서버는 new FTPSClient(true) 로 만듭니다. 522 session reuse 에러가 나면 서버 쪽 TLS 세션 재사용 설정을 확인합니다.
+@의존성 commons-net:commons-net:3.11.1
+@필요 FTP 서버
+--- 메서드
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import java.time.Duration;
+import javax.net.ssl.SSLException;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPReply;
+import org.apache.commons.net.ftp.FTPSClient;
+import org.apache.commons.net.util.TrustManagerUtils;
+
+static final int CONNECT_TIMEOUT = 10_000;
+static final int READ_TIMEOUT = 30_000;
+
+static KeyStore trustStore(Path certFile) throws GeneralSecurityException, IOException {
+    KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
+    store.load(null, null);
+    try (InputStream in = Files.newInputStream(certFile)) {
+        store.setCertificateEntry("ftp", CertificateFactory.getInstance("X.509").generateCertificate(in));
+    }
+    return store;
+}
+
+static FTPSClient connect(String host, int port, String user, String password, Path certFile) throws GeneralSecurityException, IOException {
+    FTPSClient ftp = new FTPSClient(false);
+    ftp.setTrustManager(TrustManagerUtils.getDefaultTrustManager(trustStore(certFile)));
+    ftp.setEndpointCheckingEnabled(true);
+    ftp.setControlEncoding("UTF-8");
+    ftp.setConnectTimeout(CONNECT_TIMEOUT);
+    ftp.setDefaultTimeout(READ_TIMEOUT);
+    ftp.setDataTimeout(Duration.ofMillis(READ_TIMEOUT));
+    try {
+        ftp.connect(host, port);
+        if (!FTPReply.isPositiveCompletion(ftp.getReplyCode()) || !ftp.login(user, password)) {
+            throw new IOException("접속 실패: " + ftp.getReplyString().trim());
+        }
+        ftp.execPBSZ(0);
+        ftp.execPROT("P");
+        ftp.enterLocalPassiveMode();
+        if (!ftp.setFileType(FTP.BINARY_FILE_TYPE)) {
+            throw new IOException("바이너리 모드 실패: " + ftp.getReplyString().trim());
+        }
+        return ftp;
+    } catch (IOException e) {
+        ftp.disconnect();
+        throw e;
+    }
+}
+--- 사용
+FTPSClient ftp = connect("ftp.example.com", 21, "batch", System.getenv("FTP_PASSWORD"), Paths.get("conf/ftp.crt"));
+try {
+    Files.createDirectories(Paths.get("out"));
+    Path local = Paths.get("out/parts.csv");
+    boolean done;
+    try (OutputStream out = Files.newOutputStream(local)) {
+        done = ftp.retrieveFile("/home/batch/recv/parts_20260302.csv", out);
+    }
+    if (!done) {
+        Files.delete(local);
+        throw new IOException("받기 실패: " + ftp.getReplyString().trim());
+    }
+    System.out.println("암호화로 받음 " + Files.size(local) + " byte");
+    ftp.logout();
+} finally {
+    ftp.disconnect();
+}
+// 인증서의 이름과 다른 호스트로 접속하면 거절한다
+try {
+    connect("legacy.example.com", 21, "batch", System.getenv("FTP_PASSWORD"), Paths.get("conf/ftp.crt")).disconnect();
+} catch (SSLException e) {
+    System.out.println("인증서 확인 실패로 멈춤");
+}

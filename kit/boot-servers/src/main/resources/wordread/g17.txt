@@ -1,0 +1,2155 @@
+## 개수 · 모으기
+--- 파일 app.log
+2026-12-24 09:00:01 INFO  [http-1] 주문 접수 orderNo=S1001 partNo=FLT-20 site=P100 qty=30 elapsed=85ms
+2026-12-24 09:00:07 INFO  [http-2] 주문 접수 orderNo=S1002 partNo=BRK-11 site=P200 qty=5 elapsed=140ms
+2026-12-24 09:01:12 WARN  [http-1] 재고 부족 partNo=FLT-20 site=P100 qty=12
+2026-12-24 09:02:30 ERROR [batch-1] 저장 실패 partNo=FLT-20 site=P100 code=ORA-00001
+2026-12-24 09:02:31 ERROR [batch-1] 저장 실패 partNo=OIL-05 site=P300 code=ORA-00001
+2026-12-24 09:02:32 ERROR [batch-1] 저장 실패 partNo=FLT-20 site=P100 code=ORA-12899
+2026-12-24 09:03:00 INFO  [http-3] 주문 접수 orderNo=S1003 partNo=FLT-20 site=P300 qty=100 elapsed=520ms
+2026-12-24 10:10:44 ERROR [if-1] 전송 실패 host=10.0.0.15 응답=ERROR retry=2
+2026-12-24 12:11:02 INFO  [http-2] 주문 접수 orderNo=S1004 partNo=OIL-05 site=P200 qty= elapsed=1250ms
+2026-12-24 12:12:00 INFO  배치 종료
+### 단어가 든 줄 수 세기 (contains)
+> 한 줄에 단어가 두 번 나와도 1건으로 셉니다. 단어가 없으면 0입니다.
+--- 코드
+static int countLines(Path path, String word) throws IOException {
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.contains(word)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+System.out.println("ERROR " + countLines(Paths.get("app.log"), "ERROR") + "줄");
+System.out.println("FATAL " + countLines(Paths.get("app.log"), "FATAL") + "줄");
+--- 결과
+ERROR 4줄
+FATAL 0줄
+### 단어가 나온 횟수 세기 (한 줄에 두 번이면 2)
+> 줄 수가 아니라 단어가 나온 횟수입니다. 찾은 자리 뒤에서 다시 찾기를 반복합니다. 빈 단어를 넣으면 끝나지 않으므로 먼저 막습니다.
+--- 코드
+static int countWord(Path path, String word) throws IOException {
+    if (word.isEmpty()) {
+        throw new IllegalArgumentException("찾을 단어가 비었습니다.");
+    }
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int at = line.indexOf(word);
+            while (at >= 0) {
+                count++;
+                at = line.indexOf(word, at + word.length());
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+System.out.println("ERROR " + countWord(Paths.get("app.log"), "ERROR") + "회");
+--- 결과
+ERROR 5회
+### 겹쳐 나온 것도 세기 (한 글자씩 옮겨 찾기)
+> "0000" 에서 "00" 은 겹치지 않게 세면 2회, 겹쳐 세면 3회입니다. 다음 찾기를 1만 옮기면 겹친 것도 셉니다.
+--- 코드
+/** step 이 1이면 겹쳐서, 단어 길이면 겹치지 않게 센다. */
+static int countWord(String text, String word, int step) {
+    int count = 0;
+    int at = text.indexOf(word);
+    while (at >= 0) {
+        count++;
+        at = text.indexOf(word, at + step);
+    }
+    return count;
+}
+
+// 사용
+String word = "00";
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("signal.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        System.out.println(line + "  겹치지 않게 " + countWord(line, word, word.length()) + "회, 겹쳐서 " + countWord(line, word, 1) + "회");
+    }
+}
+--- 파일 signal.txt
+LINE1 0000
+LINE2 1001000
+LINE3 1111
+--- 결과
+LINE1 0000  겹치지 않게 2회, 겹쳐서 3회
+LINE2 1001000  겹치지 않게 2회, 겹쳐서 3회
+LINE3 1111  겹치지 않게 0회, 겹쳐서 0회
+### 대소문자 구분 없이 세기
+> Error · ERROR · error 를 모두 셉니다. 대문자로 바꿀 때 Locale.ENGLISH 를 줘야 PC 언어 설정에 따라 결과가 바뀌지 않습니다.
+--- 코드
+static int countIgnoreCase(Path path, String word) throws IOException {
+    String upperWord = word.toUpperCase(Locale.ENGLISH);
+    int count = 0;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.toUpperCase(Locale.ENGLISH).contains(upperWord)) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// 사용
+System.out.println(countIgnoreCase(Paths.get("catalina.out"), "error") + "줄");
+--- 파일 catalina.out
+24-Dec-2026 09:00:01.120 INFO [main] Server startup in 5120 ms
+24-Dec-2026 09:10:22.004 SEVERE [http-nio-8080-exec-3] Internal Error /order/save
+ERROR: connection reset
+order.save error code=500
+--- 결과
+3줄
+### 앞뒤가 이어진 단어는 빼고 세기 (FLT-2 와 FLT-20 구분)
+> contains 로 세면 FLT-2 를 찾을 때 FLT-20 도 세어집니다. 찾은 자리 앞뒤가 글자 · 숫자가 아닐 때만 셉니다. 한글 조사가 붙은 단어도 빠지니 코드 값에 쓰는 것이 맞습니다.
+--- 코드
+static int countExact(String line, String word) {
+    int count = 0;
+    int at = line.indexOf(word);
+    while (at >= 0) {
+        int end = at + word.length();
+        boolean startOk = at == 0 || !Character.isLetterOrDigit(line.charAt(at - 1));
+        boolean endOk = end == line.length() || !Character.isLetterOrDigit(line.charAt(end));
+        if (startOk && endOk) {
+            count++;
+        }
+        at = line.indexOf(word, end);
+    }
+    return count;
+}
+
+// 사용
+String word = "FLT-2";
+int contains = 0;
+int exact = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stock.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        contains += line.contains(word) ? 1 : 0;
+        exact += countExact(line, word);
+    }
+}
+System.out.println("contains " + contains + "줄, 정확히 " + word + " 만 " + exact + "회");
+--- 파일 stock.log
+2026-12-24 09:00:01 INFO 입고 partNo=FLT-2 qty=10
+2026-12-24 09:00:02 INFO 입고 partNo=FLT-20 qty=7
+2026-12-24 09:00:03 INFO 대체 FLT-2,FLT-21 확인
+2026-12-24 09:00:04 INFO 입고 partNo=FLT-200 qty=1
+--- 결과
+contains 4줄, 정확히 FLT-2 만 2회
+### 단어 여러 개를 한 번에 세기 (0건도 표시)
+> 파일은 한 번만 읽습니다. 단어를 먼저 0으로 넣어 두면 한 번도 안 나온 단어도 0건으로 보이고 순서도 넣은 대로입니다.
+--- 코드
+static Map<String, Integer> countWords(Path path, List<String> words) throws IOException {
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    for (String word : words) {
+        counts.put(word, 0);
+    }
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            for (String word : words) {
+                if (line.contains(word)) {
+                    counts.put(word, counts.get(word) + 1);
+                }
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+List<String> words = Arrays.asList("주문 접수", "저장 실패", "전송 실패", "로그인 실패");
+for (Map.Entry<String, Integer> e : countWords(Paths.get("app.log"),words).entrySet()) {
+    System.out.println(e.getKey() + " : " + e.getValue() + "건");
+}
+--- 결과
+주문 접수 : 4건
+저장 실패 : 3건
+전송 실패 : 1건
+로그인 실패 : 0건
+### 특정 단어가 든 줄은 빼고 세기
+> 이미 아는 에러나 헬스체크처럼 셀 필요가 없는 줄을 뺍니다. 뺀 건수도 같이 돌려주면 너무 많이 빠졌는지 확인할 수 있습니다.
+--- 코드
+static final List<String> IGNORE_WORDS = Arrays.asList("ORA-00001", "health");
+
+static boolean containsAny(String line, List<String> words) {
+    for (String word : words) {
+        if (line.contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 사용
+int count = 0;
+int ignored = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.contains("ERROR")) {
+            continue;
+        }
+        if (containsAny(line, IGNORE_WORDS)) {
+            ignored++;
+        } else {
+            count++;
+        }
+    }
+}
+System.out.println("ERROR " + count + "건 (제외 " + ignored + "건)");
+--- 결과
+ERROR 2건 (제외 2건)
+### 두 단어의 겹침 세기 (A만 · B만 · 둘 다)
+> 두 조건이 얼마나 겹치는지 볼 때 씁니다. 예를 들어 ERROR 중에 특정 부품이 차지하는 건수를 확인합니다.
+--- 코드
+// 사용
+String wordA = "ERROR";
+String wordB = "partNo=FLT-20";
+int onlyA = 0;
+int onlyB = 0;
+int both = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        boolean hasA = line.contains(wordA);
+        boolean hasB = line.contains(wordB);
+        if (hasA && hasB) {
+            both++;
+        } else if (hasA) {
+            onlyA++;
+        } else if (hasB) {
+            onlyB++;
+        }
+    }
+}
+System.out.println(wordA + " 만 " + onlyA + "건");
+System.out.println(wordB + " 만 " + onlyB + "건");
+System.out.println("둘 다 " + both + "건");
+--- 결과
+ERROR 만 2건
+partNo=FLT-20 만 3건
+둘 다 2건
+### 레벨별 건수 (정해진 위치의 단어)
+> 메시지 안의 ERROR 는 세지 않도록 레벨이 적히는 위치만 봅니다. 날짜 형식이 다르면 LEVEL_START 를 바꿉니다. 줄이 짧거나 레벨이 아니면 「기타」로 셉니다.
+--- 코드
+static final int LEVEL_START = 20;
+static final List<String> LEVELS = Arrays.asList("ERROR", "WARN", "INFO", "DEBUG");
+
+static String levelOf(String line) {
+    for (String level : LEVELS) {
+        if (line.startsWith(level + " ", LEVEL_START)) {
+            return level;
+        }
+    }
+    return "기타";
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+for (String level : LEVELS) {
+    counts.put(level, 0);
+}
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        counts.merge(levelOf(line), 1, Integer::sum);
+    }
+}
+System.out.println(counts);
+--- 결과
+{ERROR=4, WARN=1, INFO=5, DEBUG=0}
+### 값별 건수 (partNo= 뒤의 값)
+> key 뒤의 값을 꺼내 값마다 셉니다. TreeMap 이라 값 이름순으로 나옵니다. key 가 없는 줄은 세지 않습니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static Map<String, Integer> countByValue(Path path, String key) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String value = valueAfter(line, key);
+            if (!value.isEmpty()) {
+                counts.merge(value, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+for (Map.Entry<String, Integer> e : countByValue(Paths.get("app.log"),"partNo=").entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue() + "건");
+}
+--- 결과
+BRK-11 1건
+FLT-20 5건
+OIL-05 2건
+### 건수가 많은 순으로 상위 n개
+> 건수가 같으면 이름순으로 정해 매번 같은 순서로 나옵니다. 종류가 n개보다 적으면 있는 만큼만 나옵니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static List<Map.Entry<String, Integer>> top(Map<String, Integer> counts, int limit) {
+    List<Map.Entry<String, Integer>> list = new ArrayList<>(counts.entrySet());
+    list.sort((a, b) -> {
+        int byCount = b.getValue().compareTo(a.getValue());
+        return byCount != 0 ? byCount : a.getKey().compareTo(b.getKey());
+    });
+    return list.subList(0, Math.min(limit, list.size()));
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String site = valueAfter(line, "site=");
+        if (!site.isEmpty()) {
+            counts.merge(site, 1, Integer::sum);
+        }
+    }
+}
+int rank = 1;
+for (Map.Entry<String, Integer> e : top(counts, 2)) {
+    System.out.println(rank++ + "위 " + e.getKey() + " " + e.getValue() + "건");
+}
+--- 결과
+1위 P100 4건
+2위 P200 2건
+### 상위 n등까지 (건수가 같으면 모두 포함)
+> 2등이 두 개면 둘 다 보여 줍니다. n번째 건수를 기준으로 그보다 적어질 때 멈춥니다.
+--- 코드
+static final int TOP = 2;
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("error-code.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.trim().isEmpty()) {
+            counts.merge(line.trim(), 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> list = new ArrayList<>(counts.entrySet());
+list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+int rank = 0;
+for (int i = 0; i < list.size(); i++) {
+    // 건수가 앞과 같으면 같은 등수
+    if (i == 0 || !list.get(i).getValue().equals(list.get(i - 1).getValue())) {
+        rank = i + 1;
+    }
+    if (rank > TOP) {
+        break;
+    }
+    System.out.println(rank + "등 " + list.get(i).getKey() + " " + list.get(i).getValue() + "건");
+}
+--- 파일 error-code.txt
+ORA-00001
+ORA-12899
+ORA-00001
+ORA-01400
+ORA-12899
+ORA-00001
+ORA-01400
+ORA-01722
+--- 결과
+1등 ORA-00001 3건
+2등 ORA-01400 2건
+2등 ORA-12899 2건
+### 값별 비율(%) 구하기
+> 전체 건수로 나누어 소수 첫째 자리까지 보여 줍니다. 전체가 0건이면 반복이 돌지 않아 0으로 나누는 일이 없습니다.
+--- 코드
+static final int LEVEL_START = 20;
+static final int LEVEL_END = 25;
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+int total = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.length() >= LEVEL_END) {
+            counts.merge(line.substring(LEVEL_START, LEVEL_END).trim(), 1, Integer::sum);
+            total++;
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(String.format("%-5s %2d건 %5.1f%%", e.getKey(), e.getValue(), e.getValue() * 100.0 / total));
+}
+--- 결과
+ERROR  4건  40.0%
+INFO   5건  50.0%
+WARN   1건  10.0%
+### 성공 · 실패 건수로 성공률 구하기 (0건이면 「-」)
+> 성공 단어와 실패 단어를 세어 성공률을 냅니다. 둘 다 0건이면 나눌 수 없으므로 "-" 로 보여 줍니다.
+--- 코드
+static String successRate(int success, int fail) {
+    int total = success + fail;
+    return total == 0 ? "-" : String.format("%.1f%%", success * 100.0 / total);
+}
+
+// 사용
+for (String ifId : Arrays.asList("IF_ORDER", "IF_STOCK", "IF_PRICE")) {
+    int success = 0;
+    int fail = 0;
+    try (BufferedReader reader = Files.newBufferedReader(Paths.get("interface.log"), StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!line.contains(ifId)) {
+                continue;
+            }
+            if (line.contains("결과=S")) {
+                success++;
+            } else if (line.contains("결과=E")) {
+                fail++;
+            }
+        }
+    }
+    System.out.println(ifId + " 성공 " + success + " 실패 " + fail + " 성공률 " + successRate(success, fail));
+}
+--- 파일 interface.log
+2026-12-24 01:00:00 INFO IF_ORDER 전송 결과=S
+2026-12-24 01:00:10 INFO IF_ORDER 전송 결과=S
+2026-12-24 01:00:20 INFO IF_ORDER 전송 결과=E
+2026-12-24 01:01:00 INFO IF_STOCK 전송 결과=S
+2026-12-24 01:02:00 INFO IF_PRICE 전송 시작
+--- 결과
+IF_ORDER 성공 2 실패 1 성공률 66.7%
+IF_STOCK 성공 1 실패 0 성공률 100.0%
+IF_PRICE 성공 0 실패 0 성공률 -
+### 값의 합계 · 평균 · 최대 · 최소 (elapsed=85ms)
+> key 뒤의 숫자를 한 번 읽으면서 모두 계산합니다. 값이 빈 줄은 건수에서도 빼므로 평균이 낮아지지 않습니다. 한 건도 없으면 평균을 낼 수 없으므로 건수를 먼저 확인합니다.
+--- 코드
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+// 사용
+int count = 0;
+long sum = 0;
+long max = Long.MIN_VALUE;
+long min = Long.MAX_VALUE;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        long elapsed = numberAfter(line, "elapsed=");
+        if (elapsed < 0) {
+            continue;
+        }
+        count++;
+        sum += elapsed;
+        max = Math.max(max, elapsed);
+        min = Math.min(min, elapsed);
+    }
+}
+if (count == 0) {
+    System.out.println("값이 없습니다.");
+} else {
+    System.out.println("건수 " + count + ", 합계 " + sum + "ms");
+    System.out.println(String.format("평균 %.1fms, 최대 %dms, 최소 %dms", (double) sum / count, max, min));
+}
+--- 결과
+건수 4, 합계 1995ms
+평균 498.8ms, 최대 1250ms, 최소 85ms
+### 금액 합계 (소수 · 쉼표 · 음수, BigDecimal)
+> 금액은 double 로 더하면 오차가 생기므로 BigDecimal 로 더합니다. 쉼표를 떼고, 숫자가 아닌 값은 더하지 않고 줄 번호를 알려 줍니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+BigDecimal total = BigDecimal.ZERO;
+int lineNo = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("payment.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        String amount = valueAfter(line, "amount=").replace(",", "");
+        if (amount.isEmpty()) {
+            continue;
+        }
+        try {
+            total = total.add(new BigDecimal(amount));
+        } catch (NumberFormatException e) {
+            System.out.println(lineNo + "줄 제외: amount=" + amount);
+        }
+    }
+}
+System.out.println("합계 " + total.toPlainString());
+--- 파일 payment.log
+2026-12-24 09:00:01 INFO 결제 payNo=T01 amount=1,250.10 curr=USD
+2026-12-24 09:00:02 INFO 결제 payNo=T02 amount=0.20 curr=USD
+2026-12-24 09:00:03 INFO 취소 payNo=T01 amount=-250.10 curr=USD
+2026-12-24 09:00:04 WARN 결제 payNo=T03 amount=N/A curr=USD
+2026-12-24 09:00:05 INFO 결제 payNo=T04 amount= curr=USD
+--- 결과
+4줄 제외: amount=N/A
+합계 1000.20
+### 가장 큰 값이 나온 줄 찾기
+> 가장 오래 걸린 요청이 무엇인지 줄 전체를 봅니다. 최댓값이 같으면 먼저 나온 줄을 남깁니다. 값이 하나도 없으면 null 입니다.
+--- 코드
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+static String maxLine(Path path, String key) throws IOException {
+    String maxLine = null;
+    long max = -1;
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            long value = numberAfter(line, key);
+            if (value > max) {
+                max = value;
+                maxLine = line;
+            }
+        }
+    }
+    return maxLine;
+}
+
+// 사용
+System.out.println(maxLine(Paths.get("app.log"), "elapsed="));
+System.out.println(maxLine(Paths.get("app.log"), "rows="));
+--- 결과
+2026-12-24 12:11:02 INFO  [http-2] 주문 접수 orderNo=S1004 partNo=OIL-05 site=P200 qty= elapsed=1250ms
+null
+### 오래 걸린 순으로 상위 n줄
+> 파일이 커도 n줄만 들고 있도록, 하나 넣을 때마다 정렬하고 넘치는 마지막 줄을 버립니다.
+--- 코드
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+static List<String> slowest(Path path, String key, int limit) throws IOException {
+    List<String> top = new ArrayList<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (numberAfter(line, key) < 0) {
+                continue;
+            }
+            top.add(line);
+            top.sort((a, b) -> Long.compare(numberAfter(b, key), numberAfter(a, key)));
+            if (top.size() > limit) {
+                top.remove(limit);
+            }
+        }
+    }
+    return top;
+}
+
+// 사용
+for (String line : slowest(Paths.get("app.log"), "elapsed=", 2)) {
+    System.out.println(line);
+}
+--- 결과
+2026-12-24 12:11:02 INFO  [http-2] 주문 접수 orderNo=S1004 partNo=OIL-05 site=P200 qty= elapsed=1250ms
+2026-12-24 09:03:00 INFO  [http-3] 주문 접수 orderNo=S1003 partNo=FLT-20 site=P300 qty=100 elapsed=520ms
+### 응답 시간 백분위수 (50% · 95%)
+> 평균은 튀는 값 하나에 흔들리므로 전체의 95% 가 몇 ms 안에 끝났는지 봅니다. 정렬한 뒤 해당 순번의 값을 꺼냅니다.
+--- 코드
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+/** 정렬된 목록에서 percent% 가 이 값 이하인 값. */
+static long percentile(List<Long> sorted, int percent) {
+    int index = (int) Math.ceil(sorted.size() * percent / 100.0) - 1;
+    return sorted.get(Math.max(index, 0));
+}
+
+// 사용
+List<Long> values = new ArrayList<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        long elapsed = numberAfter(line, "elapsed=");
+        if (elapsed >= 0) {
+            values.add(elapsed);
+        }
+    }
+}
+Collections.sort(values);
+if (!values.isEmpty()) {
+    System.out.println(values.size() + "건, 50% " + percentile(values, 50) + "ms, 95% " + percentile(values, 95) + "ms");
+}
+--- 파일 access.log
+GET /order/list status=200 elapsed=35
+GET /order/list status=200 elapsed=41
+GET /stock/list status=200 elapsed=38
+POST /order/save status=200 elapsed=120
+GET /order/list status=200 elapsed=44
+GET /health status=200
+GET /order/excel status=200 elapsed=8200
+GET /stock/list status=200 elapsed=52
+GET /order/list status=304 elapsed=12
+POST /order/save status=200 elapsed=98
+GET /order/list status=200 elapsed=39
+--- 결과
+10건, 50% 41ms, 95% 8200ms
+### 구간별 건수 (0~100 · 100~500 · 3000 이상)
+> 경곗값 배열만 바꾸면 구간이 바뀝니다. 100 은 「100~500」 구간에 들어갑니다. 0건 구간도 보여 줍니다.
+--- 코드
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+static final long[] LIMITS = {100, 500, 1000, 3000};
+
+/** 값이 들어가는 구간 번호. 마지막 경곗값 이상이면 LIMITS.length. */
+static int rangeOf(long value) {
+    int i = 0;
+    while (i < LIMITS.length && value >= LIMITS[i]) {
+        i++;
+    }
+    return i;
+}
+
+// 사용
+int[] counts = new int[LIMITS.length + 1];
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        long elapsed = numberAfter(line, "elapsed=");
+        if (elapsed >= 0) {
+            counts[rangeOf(elapsed)]++;
+        }
+    }
+}
+for (int i = 0; i < counts.length; i++) {
+    String from = i == 0 ? "0" : String.valueOf(LIMITS[i - 1]);
+    String to = i == LIMITS.length ? "ms 이상" : "~" + LIMITS[i] + "ms";
+    System.out.println(from + to + " : " + counts[i] + "건");
+}
+--- 결과
+0~100ms : 1건
+100~500ms : 1건
+500~1000ms : 1건
+1000~3000ms : 1건
+3000ms 이상 : 0건
+### 시간대별 건수 (없는 시간도 0건)
+> 줄 앞의 시(時) 두 자리로 셉니다. 처음 나온 시간부터 마지막 시간까지 빈 시간도 0건으로 채워 끊긴 시간대가 보입니다. 하루치 로그 기준입니다.
+--- 코드
+static final int HOUR_START = 11;
+static final int HOUR_END = 13;
+
+// 사용
+TreeMap<Integer, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.length() < HOUR_END || !Character.isDigit(line.charAt(HOUR_START))) {
+            continue;
+        }
+        counts.merge(Integer.parseInt(line.substring(HOUR_START, HOUR_END)), 1, Integer::sum);
+    }
+}
+if (!counts.isEmpty()) {
+    for (int hour = counts.firstKey(); hour <= counts.lastKey(); hour++) {
+        System.out.println(String.format("%02d시 %d건", hour, counts.getOrDefault(hour, 0)));
+    }
+}
+--- 결과
+09시 7건
+10시 1건
+11시 0건
+12시 2건
+### 가장 몰린 1분 찾기 (분당 최대 건수)
+> 「2026-12-24 09:02」 까지 잘라 분 단위로 세고 가장 많은 분을 찾습니다. 순간 트래픽이나 에러 폭주 시각을 볼 때 씁니다.
+--- 코드
+static final int MINUTE_LENGTH = 16;
+
+// 사용
+String word = "저장 실패";
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(word) && line.length() >= MINUTE_LENGTH) {
+            counts.merge(line.substring(0, MINUTE_LENGTH), 1, Integer::sum);
+        }
+    }
+}
+String peak = "";
+int max = 0;
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    if (e.getValue() > max) {
+        max = e.getValue();
+        peak = e.getKey();
+    }
+}
+System.out.println(max == 0 ? word + " 없음" : peak + " 에 " + max + "건");
+--- 결과
+2026-12-24 09:02 에 3건
+### 중복 없이 나온 순서대로 모으기 (LinkedHashSet)
+> 같은 값은 처음 한 번만 남기고 로그에 나온 순서를 지킵니다. 순서가 필요 없다고 HashSet 을 쓰면 실행 환경에 따라 순서가 달라집니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static Set<String> distinctValues(Path path, String key) throws IOException {
+    Set<String> values = new LinkedHashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String value = valueAfter(line, key);
+            if (!value.isEmpty()) {
+                values.add(value);
+            }
+        }
+    }
+    return values;
+}
+
+// 사용
+Set<String> parts = distinctValues(Paths.get("app.log"), "partNo=");
+System.out.println(parts.size() + "종 " + parts);
+--- 결과
+3종 [FLT-20, BRK-11, OIL-05]
+### 중복 없이 번호 순으로 모으기 (S2 가 S10 앞)
+> 그냥 정렬하면 S10 이 S2 보다 앞에 옵니다. 길이를 먼저 비교하고 같으면 이름을 비교하면 번호 순이 됩니다. 앞 글자가 같은 값일 때만 맞습니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+Set<String> steps = new TreeSet<>(Comparator.comparing(String::length).thenComparing(Comparator.naturalOrder()));
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String step = valueAfter(line, "step=");
+        if (!step.isEmpty()) {
+            steps.add(step);
+        }
+    }
+}
+System.out.println(steps);
+--- 파일 batch.log
+09:00:01 INFO step=S10 완료
+09:00:01 INFO step=S2 완료
+09:00:02 INFO step=S1 완료
+09:00:03 INFO step=S11 완료
+09:00:04 INFO step=S2 재실행
+--- 결과
+[S1, S2, S10, S11]
+### 두 번 이상 나온 값만 찾기 (중복 처리 확인)
+> 같은 주문 번호가 두 번 저장됐는지처럼 중복을 찾습니다. MIN_COUNT 를 3으로 바꾸면 세 번 이상 나온 것만 봅니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static final int MIN_COUNT = 2;
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("order.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains("저장 완료")) {
+            counts.merge(valueAfter(line, "orderNo="), 1, Integer::sum);
+        }
+    }
+}
+counts.remove("");
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    if (e.getValue() >= MIN_COUNT) {
+        System.out.println(e.getKey() + " " + e.getValue() + "번 저장");
+    }
+}
+--- 파일 order.log
+2026-12-24 09:00:01 INFO 저장 완료 orderNo=S1001
+2026-12-24 09:00:02 INFO 저장 완료 orderNo=S1002
+2026-12-24 09:00:05 INFO 저장 완료 orderNo=S1001
+2026-12-24 09:00:09 INFO 조회 orderNo=S1002
+2026-12-24 09:00:10 INFO 저장 완료 orderNo=S1003
+2026-12-24 09:00:11 INFO 저장 완료 orderNo=S1001
+--- 결과
+S1001 3번 저장
+### 한 번만 나온 값 찾기
+> 두 번 나와야 정상인 값(요청 · 응답, 입고 · 출고)에서 짝이 없는 것을 찾을 때 씁니다. 두 번째 나오면 후보에서 뺍니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static Set<String> onceOnly(Path path, String key) throws IOException {
+    Set<String> seen = new HashSet<>();
+    Set<String> once = new LinkedHashSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String value = valueAfter(line, key);
+            if (value.isEmpty()) {
+                continue;
+            }
+            if (seen.add(value)) {
+                once.add(value);
+            } else {
+                once.remove(value);
+            }
+        }
+    }
+    return once;
+}
+
+// 사용
+System.out.println(onceOnly(Paths.get("lot.log"), "lotNo="));
+--- 파일 lot.log
+09:00:01 INFO 입고 lotNo=L001 qty=10
+09:10:00 INFO 입고 lotNo=L002 qty=20
+09:20:00 INFO 출고 lotNo=L001 qty=10
+09:30:00 INFO 입고 lotNo=L003 qty=5
+09:40:00 INFO 출고 lotNo=L002 qty=20
+--- 결과
+[L003]
+### 중복된 값이 몇째 줄에 있는지 (업로드 파일 점검)
+> 값마다 줄 번호 목록을 모아 두 줄 이상인 것만 보여 줍니다. 첫 줄 제목과 빈 줄은 뺍니다.
+--- 코드
+static final String SEPARATOR = "\t";
+static final int KEY_COLUMN = 0;
+
+// 사용
+Map<String, List<Integer>> lineNos = new LinkedHashMap<>();
+int lineNo = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("upload.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        if (lineNo == 1 || line.trim().isEmpty()) {
+            continue;
+        }
+        String key = line.split(SEPARATOR, -1)[KEY_COLUMN].trim();
+        lineNos.computeIfAbsent(key, k -> new ArrayList<>()).add(lineNo);
+    }
+}
+for (Map.Entry<String, List<Integer>> e : lineNos.entrySet()) {
+    if (e.getValue().size() > 1) {
+        System.out.println(e.getKey() + " 중복: " + e.getValue() + "줄");
+    }
+}
+--- 파일 upload.txt
+PART_NO	SITE	QTY
+FLT-20	P100	30
+BRK-11	P200	5
+FLT-20	P300	12
+
+OIL-05	P100	7
+FLT-20	P100	1
+--- 결과
+FLT-20 중복: [2, 4, 7]줄
+### 그룹별 목록 모으기 (에러 코드별 부품)
+> 에러 코드마다 관련 부품을 중복 없이 모읍니다. 중복도 남기려면 LinkedHashSet 대신 ArrayList 를 씁니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+Map<String, Set<String>> partsByCode = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String code = valueAfter(line, "code=");
+        if (!code.isEmpty()) {
+            partsByCode.computeIfAbsent(code, k -> new LinkedHashSet<>()).add(valueAfter(line, "partNo="));
+        }
+    }
+}
+for (Map.Entry<String, Set<String>> e : partsByCode.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue().size() + "종 : " + String.join(", ", e.getValue()));
+}
+--- 결과
+ORA-00001 2종 : FLT-20, OIL-05
+ORA-12899 1종 : FLT-20
+### 그룹별 합계 (부품별 수량)
+> 부품마다 수량을 더합니다. 수량이 빈 줄은 합계에서 빼고 건수도 따로 세어 빠진 줄이 있는지 보이게 합니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+// 사용
+Map<String, Long> sums = new TreeMap<>();
+int noQty = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.contains("주문 접수")) {
+            continue;
+        }
+        long qty = numberAfter(line, "qty=");
+        if (qty < 0) {
+            noQty++;
+            continue;
+        }
+        sums.merge(valueAfter(line, "partNo="), qty, Long::sum);
+    }
+}
+for (Map.Entry<String, Long> e : sums.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue() + "개");
+}
+System.out.println("수량 없는 줄 " + noQty + "건");
+--- 결과
+BRK-11 5개
+FLT-20 130개
+수량 없는 줄 1건
+### 두 단계로 묶기 (사업장 → 부품별 건수)
+> 바깥 Map 은 사업장, 안쪽 Map 은 부품별 건수입니다. 사업장이 처음 나올 때만 안쪽 Map 을 만듭니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+Map<String, Map<String, Integer>> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String site = valueAfter(line, "site=");
+        String partNo = valueAfter(line, "partNo=");
+        if (!site.isEmpty() && !partNo.isEmpty()) {
+            counts.computeIfAbsent(site, k -> new TreeMap<>()).merge(partNo, 1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Map<String, Integer>> site : counts.entrySet()) {
+    System.out.println(site.getKey());
+    for (Map.Entry<String, Integer> e : site.getValue().entrySet()) {
+        System.out.println("  " + e.getKey() + " " + e.getValue() + "건");
+    }
+}
+--- 결과
+P100
+  FLT-20 4건
+P200
+  BRK-11 1건
+  OIL-05 1건
+P300
+  FLT-20 1건
+  OIL-05 1건
+### 가로 레벨 · 세로 사업장 건수 표
+> 두 값을 붙인 key 로 세고, 출력할 때 가로 · 세로 이름으로 꺼냅니다. 안 나온 조합은 0으로 채웁니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static final List<String> LEVELS = Arrays.asList("ERROR", "WARN", "INFO");
+
+// 사용
+Set<String> sites = new TreeSet<>();
+Map<String, Integer> counts = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String site = valueAfter(line, "site=");
+        if (site.isEmpty()) {
+            continue;
+        }
+        sites.add(site);
+        for (String level : LEVELS) {
+            if (line.contains(" " + level + " ")) {
+                counts.merge(site + "|" + level, 1, Integer::sum);
+            }
+        }
+    }
+}
+StringBuilder header = new StringBuilder("SITE ");
+for (String level : LEVELS) {
+    header.append(String.format("%6s", level));
+}
+System.out.println(header);
+for (String site : sites) {
+    StringBuilder row = new StringBuilder(String.format("%-5s", site));
+    for (String level : LEVELS) {
+        row.append(String.format("%6d", counts.getOrDefault(site + "|" + level, 0)));
+    }
+    System.out.println(row);
+}
+--- 결과
+SITE  ERROR  WARN  INFO
+P100      2     1     1
+P200      0     0     2
+P300      1     0     1
+### 단어가 든 처음 줄과 마지막 줄
+> 장애가 언제 시작해 언제까지 이어졌는지 볼 때 씁니다. 한 번만 나왔으면 두 줄이 같고, 없으면 둘 다 null 입니다.
+--- 코드
+// 사용
+String word = "ERROR";
+String first = null;
+String last = null;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.contains(word)) {
+            if (first == null) {
+                first = line;
+            }
+            last = line;
+        }
+    }
+}
+System.out.println("처음   " + first);
+System.out.println("마지막 " + last);
+--- 결과
+처음   2026-12-24 09:02:30 ERROR [batch-1] 저장 실패 partNo=FLT-20 site=P100 code=ORA-00001
+마지막 2026-12-24 10:10:44 ERROR [if-1] 전송 실패 host=10.0.0.15 응답=ERROR retry=2
+### 값별 건수와 처음 · 마지막 시각 (DTO)
+> 부품마다 몇 건이고 언제부터 언제까지 나왔는지 한 줄로 요약합니다. 처음 나온 줄에서 객체를 만들고, 그 뒤로는 마지막 시각과 건수만 바꿉니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static final int TIME_START = 11;
+static final int TIME_END = 19;
+
+static class Summary {
+    int count;
+    String firstTime;
+    String lastTime;
+}
+
+// 사용
+Map<String, Summary> summaries = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = valueAfter(line, "partNo=");
+        if (partNo.isEmpty() || line.length() < TIME_END) {
+            continue;
+        }
+        Summary summary = summaries.computeIfAbsent(partNo, k -> new Summary());
+        String time = line.substring(TIME_START, TIME_END);
+        if (summary.count == 0) {
+            summary.firstTime = time;
+        }
+        summary.lastTime = time;
+        summary.count++;
+    }
+}
+for (Map.Entry<String, Summary> e : summaries.entrySet()) {
+    Summary s = e.getValue();
+    System.out.println(e.getKey() + " " + s.count + "건 " + s.firstTime + " ~ " + s.lastTime);
+}
+--- 결과
+BRK-11 1건 09:00:07 ~ 09:00:07
+FLT-20 5건 09:00:01 ~ 09:03:00
+OIL-05 2건 09:02:31 ~ 12:11:02
+### 값별 마지막 상태만 남기기
+> 주문 하나에 상태 줄이 여러 번 나올 때 마지막 상태가 지금 상태입니다. 같은 key 로 put 하면 앞 값이 덮입니다. 상태가 특정 값인 것만 고르면 미완료 목록이 됩니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+Map<String, String> lastStatus = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("order.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String orderNo = valueAfter(line, "orderNo=");
+        if (!orderNo.isEmpty()) {
+            lastStatus.put(orderNo, valueAfter(line, "status="));
+        }
+    }
+}
+for (Map.Entry<String, String> e : lastStatus.entrySet()) {
+    System.out.println(e.getKey() + " " + e.getValue() + (e.getValue().equals("완료") ? "" : "  <- 확인 필요"));
+}
+--- 파일 order.log
+09:00:01 INFO orderNo=S1001 status=접수
+09:00:02 INFO orderNo=S1002 status=접수
+09:01:00 INFO orderNo=S1001 status=출고
+09:02:00 INFO orderNo=S1003 status=접수
+09:03:00 INFO orderNo=S1001 status=완료
+09:04:00 INFO orderNo=S1002 status=보류
+--- 결과
+S1001 완료
+S1002 보류  <- 확인 필요
+S1003 접수  <- 확인 필요
+### 연속으로 나온 최대 횟수 (연속 실패)
+> 총 건수가 적어도 연속으로 실패하면 장애일 수 있습니다. 성공이 나오면 0으로 되돌리고, 가장 길었던 구간의 시작 줄 번호를 남깁니다.
+--- 코드
+// 사용
+String word = "결과=E";
+int run = 0;
+int maxRun = 0;
+int maxStart = 0;
+int lineNo = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("interface.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        lineNo++;
+        run = line.contains(word) ? run + 1 : 0;
+        if (run > maxRun) {
+            maxRun = run;
+            maxStart = lineNo - run + 1;
+        }
+    }
+}
+System.out.println(maxRun == 0 ? "실패 없음" : "최대 " + maxRun + "회 연속 (" + maxStart + "줄부터)");
+--- 파일 interface.log
+09:00 IF_STOCK 결과=S
+09:10 IF_STOCK 결과=E
+09:20 IF_STOCK 결과=S
+09:30 IF_STOCK 결과=E
+09:40 IF_STOCK 결과=E
+09:50 IF_STOCK 결과=E
+10:00 IF_STOCK 결과=S
+--- 결과
+최대 3회 연속 (4줄부터)
+### 같은 메시지가 이어진 줄을 하나로 접기 (횟수 표시)
+> 같은 메시지로 가득한 로그를 짧게 봅니다. 앞의 시각은 빼고 메시지만 비교합니다. 마지막 묶음은 반복이 끝난 뒤에 출력해야 빠지지 않습니다.
+--- 코드
+static final int MESSAGE_START = 9;
+
+static void printFolded(String first, int count) {
+    if (first != null) {
+        System.out.println(first + (count > 1 ? "  (x" + count + ")" : ""));
+    }
+}
+
+// 사용
+String first = null;
+String lastMessage = null;
+int count = 0;
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("poll.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String message = line.length() > MESSAGE_START ? line.substring(MESSAGE_START) : line;
+        if (message.equals(lastMessage)) {
+            count++;
+            continue;
+        }
+        printFolded(first, count);
+        first = line;
+        lastMessage = message;
+        count = 1;
+    }
+}
+printFolded(first, count);
+--- 파일 poll.log
+09:00:01 WARN 큐 연결 재시도
+09:00:02 WARN 큐 연결 재시도
+09:00:03 WARN 큐 연결 재시도
+09:00:04 INFO 큐 연결 성공
+09:05:00 WARN 큐 연결 재시도
+09:05:01 WARN 큐 연결 재시도
+--- 결과
+09:00:01 WARN 큐 연결 재시도  (x3)
+09:00:04 INFO 큐 연결 성공
+09:05:00 WARN 큐 연결 재시도  (x2)
+### 두 로그 비교 (한쪽에만 있는 값 · 양쪽에 있는 값)
+> 보낸 쪽과 받은 쪽 로그에서 번호를 모아 비교합니다. removeAll · retainAll 은 원본을 바꾸므로 복사본에 씁니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static Set<String> valuesOf(Path path, String key) throws IOException {
+    Set<String> values = new TreeSet<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String value = valueAfter(line, key);
+            if (!value.isEmpty()) {
+                values.add(value);
+            }
+        }
+    }
+    return values;
+}
+
+// 사용
+Set<String> sent = valuesOf(Paths.get("send.log"), "msgId=");
+Set<String> received = valuesOf(Paths.get("receive.log"), "msgId=");
+Set<String> onlySent = new TreeSet<>(sent);
+onlySent.removeAll(received);
+Set<String> onlyReceived = new TreeSet<>(received);
+onlyReceived.removeAll(sent);
+Set<String> both = new TreeSet<>(sent);
+both.retainAll(received);
+System.out.println("보내기만 " + onlySent);
+System.out.println("받기만   " + onlyReceived);
+System.out.println("양쪽     " + both);
+--- 파일 send.log
+01:00:00 INFO 송신 msgId=M001
+01:00:01 INFO 송신 msgId=M002
+01:00:02 INFO 송신 msgId=M003
+--- 파일 receive.log
+01:00:01 INFO 수신 msgId=M001
+01:00:03 INFO 수신 msgId=M003
+01:00:09 INFO 수신 msgId=M000
+--- 결과
+보내기만 [M002]
+받기만   [M000]
+양쪽     [M001, M003]
+### 두 로그에서 같은 번호인데 값이 다른 것 찾기
+> 두 시스템의 수량이 맞는지 부품 번호로 대조합니다. 한쪽에 없는 번호는 「없음」으로 보여 줍니다. 한 번호가 여러 줄이면 마지막 값으로 비교합니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static Map<String, String> valuesByKey(Path path, String key, String valueKey) throws IOException {
+    Map<String, String> values = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String id = valueAfter(line, key);
+            if (!id.isEmpty()) {
+                values.put(id, valueAfter(line, valueKey));
+            }
+        }
+    }
+    return values;
+}
+
+// 사용
+Map<String, String> erp = valuesByKey(Paths.get("erp.log"), "partNo=", "qty=");
+Map<String, String> wms = valuesByKey(Paths.get("wms.log"), "partNo=", "qty=");
+Set<String> all = new TreeSet<>(erp.keySet());
+all.addAll(wms.keySet());
+for (String partNo : all) {
+    String erpQty = erp.getOrDefault(partNo, "없음");
+    String wmsQty = wms.getOrDefault(partNo, "없음");
+    if (!erpQty.equals(wmsQty)) {
+        System.out.println(partNo + " erp=" + erpQty + " wms=" + wmsQty);
+    }
+}
+--- 파일 erp.log
+재고 partNo=FLT-20 qty=130
+재고 partNo=BRK-11 qty=5
+재고 partNo=OIL-05 qty=40
+--- 파일 wms.log
+재고 partNo=FLT-20 qty=128
+재고 partNo=BRK-11 qty=5
+재고 partNo=BLT-77 qty=9
+--- 결과
+BLT-77 erp=없음 wms=9
+FLT-20 erp=130 wms=128
+OIL-05 erp=40 wms=없음
+### 요청 목록과 처리 로그 대조 (미처리 · 중복 처리)
+> 요청 목록 파일의 번호가 로그에서 몇 번 처리됐는지 봅니다. 0번이면 미처리, 2번 이상이면 중복, 목록에 없으면 요청 외입니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+Map<String, Integer> done = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("request.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.trim().isEmpty()) {
+            done.put(line.trim(), 0);
+        }
+    }
+}
+Set<String> unknown = new LinkedHashSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("process.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (!line.contains("처리 완료")) {
+            continue;
+        }
+        String orderNo = valueAfter(line, "orderNo=");
+        if (done.containsKey(orderNo)) {
+            done.put(orderNo, done.get(orderNo) + 1);
+        } else {
+            unknown.add(orderNo);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : done.entrySet()) {
+    int count = e.getValue();
+    System.out.println(e.getKey() + " " + (count == 0 ? "미처리" : count == 1 ? "정상" : "중복 " + count + "번"));
+}
+System.out.println("요청 외 " + unknown);
+--- 파일 request.txt
+S1001
+S1002
+S1003
+
+S1004
+--- 파일 process.log
+02:00:00 INFO 처리 완료 orderNo=S1001
+02:00:01 ERROR 처리 실패 orderNo=S1002
+02:00:02 INFO 처리 완료 orderNo=S1003
+02:00:09 INFO 처리 완료 orderNo=S1003
+02:00:10 INFO 처리 완료 orderNo=S0999
+02:00:11 INFO 처리 완료 orderNo=S1004
+--- 결과
+S1001 정상
+S1002 미처리
+S1003 중복 2번
+S1004 정상
+요청 외 [S0999]
+### 시작과 종료 횟수가 안 맞는 작업 찾기
+> 작업마다 시작이면 +1, 종료면 -1 을 합니다. 0이 아니면 끝나지 않았거나 시작 줄이 잘린 것입니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+Map<String, Integer> balance = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("batch.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String job = valueAfter(line, "job=");
+        if (line.contains("시작")) {
+            balance.merge(job, 1, Integer::sum);
+        } else if (line.contains("종료")) {
+            balance.merge(job, -1, Integer::sum);
+        }
+    }
+}
+for (Map.Entry<String, Integer> e : balance.entrySet()) {
+    if (e.getValue() > 0) {
+        System.out.println(e.getKey() + " 종료 없음 " + e.getValue() + "건");
+    } else if (e.getValue() < 0) {
+        System.out.println(e.getKey() + " 시작 없음 " + -e.getValue() + "건");
+    }
+}
+--- 파일 batch.log
+00:00:05 INFO 종료 job=JOB_CLOSE
+01:00:00 INFO 시작 job=JOB_STOCK
+01:00:01 INFO 시작 job=JOB_PRICE
+01:05:00 INFO 종료 job=JOB_STOCK
+02:00:00 INFO 시작 job=JOB_PRICE
+02:01:00 INFO 종료 job=JOB_PRICE
+--- 결과
+JOB_CLOSE 시작 없음 1건
+JOB_PRICE 종료 없음 1건
+### 텍스트 전체 단어 빈도 (한글 · 영문 · 숫자)
+> 글자 · 숫자가 아닌 곳에서 끊어 단어별로 셉니다. 한 글자 단어는 뺍니다. 한글은 조사까지 한 단어이므로 「재고」와 「재고가」는 따로 셉니다.
+--- 코드
+static final int MIN_LENGTH = 2;
+static final int TOP = 4;
+
+static List<String> wordsOf(String line) {
+    List<String> words = new ArrayList<>();
+    StringBuilder word = new StringBuilder();
+    // 끝에 공백을 붙여 마지막 단어도 같은 방법으로 넣는다
+    for (char c : (line + " ").toCharArray()) {
+        if (Character.isLetterOrDigit(c)) {
+            word.append(c);
+        } else {
+            if (word.length() >= MIN_LENGTH) {
+                words.add(word.toString());
+            }
+            word.setLength(0);
+        }
+    }
+    return words;
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("claim.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (String word : wordsOf(line)) {
+            counts.merge(word, 1, Integer::sum);
+        }
+    }
+}
+List<Map.Entry<String, Integer>> list = new ArrayList<>(counts.entrySet());
+list.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
+for (Map.Entry<String, Integer> e : list.subList(0, Math.min(TOP, list.size()))) {
+    System.out.println(e.getKey() + " " + e.getValue());
+}
+--- 파일 claim.txt
+필터 소음, 필터 교체 요청
+브레이크 소음 발생(저속). 부품 교체 완료
+오일 누유 / 필터 교체 후 재발
+--- 결과
+교체 3
+필터 3
+소음 2
+누유 1
+### 건수를 막대(***)로 보기
+> 숫자만 볼 때보다 몰린 곳이 빨리 보입니다. 가장 큰 값을 MAX_BAR 길이로 맞추고, 1건이라도 있으면 막대를 하나는 그립니다.
+--- 코드
+static final int MAX_BAR = 20;
+
+static String bar(int count, int max) {
+    if (count == 0) {
+        return "";
+    }
+    int length = Math.max(1, count * MAX_BAR / max);
+    char[] bar = new char[length];
+    Arrays.fill(bar, '*');
+    return new String(bar);
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("hourly.txt"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int space = line.indexOf(' ');
+        if (space > 0) {
+            counts.put(line.substring(0, space), Integer.parseInt(line.substring(space + 1).trim()));
+        }
+    }
+}
+int max = 0;
+for (int count : counts.values()) {
+    max = Math.max(max, count);
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(String.format("%s %5d %s", e.getKey(), e.getValue(), bar(e.getValue(), max)));
+}
+--- 파일 hourly.txt
+08시 120
+09시 940
+10시 1510
+11시 3
+12시 0
+13시 700
+--- 결과
+08시   120 *
+09시   940 ************
+10시  1510 ********************
+11시     3 *
+12시     0 
+13시   700 *********
+### 건수가 기준을 넘은 단어만 알림 문구로
+> 단어마다 기준이 다를 때 씁니다. 기준 이상인 것만 문구로 만들어 돌려주므로, 빈 문자열이면 알림을 보내지 않으면 됩니다.
+--- 코드
+static String alertText(Path path, Map<String, Integer> limits) throws IOException {
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            for (String word : limits.keySet()) {
+                if (line.contains(word)) {
+                    counts.merge(word, 1, Integer::sum);
+                }
+            }
+        }
+    }
+    StringBuilder text = new StringBuilder();
+    for (Map.Entry<String, Integer> e : limits.entrySet()) {
+        int count = counts.getOrDefault(e.getKey(), 0);
+        if (count >= e.getValue()) {
+            text.append("[알림] ").append(e.getKey()).append(' ').append(count)
+                    .append("건 (기준 ").append(e.getValue()).append("건)\n");
+        }
+    }
+    return text.toString();
+}
+
+// 사용
+Map<String, Integer> limits = new LinkedHashMap<>();
+limits.put("저장 실패", 3);
+limits.put("전송 실패", 5);
+limits.put("재고 부족", 1);
+String alert = alertText(Paths.get("app.log"), limits);
+if (!alert.isEmpty()) {
+    System.out.print(alert);
+}
+--- 결과
+[알림] 저장 실패 3건 (기준 3건)
+[알림] 재고 부족 1건 (기준 1건)
+### 빠진 순번 찾기 (1, 2, 5 면 3 · 4)
+> 전송 순번이 이어지는지 확인합니다. 순서가 섞여 들어와도 되도록 모두 모은 뒤 가장 작은 번호부터 큰 번호까지 봅니다. 맨 앞 · 맨 뒤가 빠진 것은 알 수 없으므로 시작과 끝 번호를 같이 출력합니다.
+--- 코드
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+static List<Long> missing(TreeSet<Long> numbers) {
+    List<Long> result = new ArrayList<>();
+    if (numbers.isEmpty()) {
+        return result;
+    }
+    for (long n = numbers.first(); n <= numbers.last(); n++) {
+        if (!numbers.contains(n)) {
+            result.add(n);
+        }
+    }
+    return result;
+}
+
+// 사용
+TreeSet<Long> numbers = new TreeSet<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("send.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        long seq = numberAfter(line, "seq=");
+        if (seq >= 0) {
+            numbers.add(seq);
+        }
+    }
+}
+if (!numbers.isEmpty()) {
+    System.out.println(numbers.first() + " ~ " + numbers.last() + " 중 빠진 순번 " + missing(numbers));
+}
+--- 파일 send.log
+03:00:00 INFO 송신 seq=000101 결과=S
+03:00:01 INFO 송신 seq=000102 결과=S
+03:00:03 INFO 송신 seq=000105 결과=S
+03:00:04 INFO 송신 seq=000104 결과=S
+03:00:05 INFO 송신 seq=000108 결과=S
+--- 결과
+101 ~ 108 중 빠진 순번 [103, 106, 107]
+### 가장 많이 나온 값 (최빈값, 같으면 모두)
+> 최대 건수를 먼저 구하고 그 건수와 같은 값을 모두 모읍니다. 값이 하나도 없으면 빈 목록입니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static List<String> mostFrequent(Map<String, Integer> counts) {
+    int max = 0;
+    for (int count : counts.values()) {
+        max = Math.max(max, count);
+    }
+    List<String> result = new ArrayList<>();
+    for (Map.Entry<String, Integer> e : counts.entrySet()) {
+        if (e.getValue() == max) {
+            result.add(e.getKey());
+        }
+    }
+    return result;
+}
+
+// 사용
+Map<String, Integer> counts = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("login.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String ip = valueAfter(line, "ip=");
+        if (!ip.isEmpty()) {
+            counts.merge(ip, 1, Integer::sum);
+        }
+    }
+}
+System.out.println(mostFrequent(counts));
+--- 파일 login.log
+09:00:00 WARN 로그인 실패 ip=192.0.2.10 user=user01
+09:00:01 WARN 로그인 실패 ip=192.0.2.44 user=user02
+09:00:02 WARN 로그인 실패 ip=192.0.2.10 user=user01
+09:00:03 WARN 로그인 실패 ip=192.0.2.44 user=user02
+09:00:04 WARN 로그인 실패 ip=192.0.2.7 user=user03
+--- 결과
+[192.0.2.10, 192.0.2.44]
+### 건수 표를 줄 맞춰 출력 (한글은 폭 2)
+> String.format 의 %-10s 는 글자 수로 맞추기 때문에 한글이 섞이면 어긋납니다. 한글을 폭 2로 계산해 공백을 채웁니다. 고정폭 글꼴에서 맞게 보입니다.
+--- 코드
+static final int NAME_WIDTH = 16;
+/** 한글 자모 시작. 이 뒤의 글자는 고정폭 글꼴에서 두 배 폭으로 본다. */
+static final char WIDE_START = '\u1100';
+
+static String padRight(String text, int width) {
+    StringBuilder result = new StringBuilder(text);
+    int used = 0;
+    for (char c : text.toCharArray()) {
+        used += c >= WIDE_START ? 2 : 1;
+    }
+    for (int i = used; i < width; i++) {
+        result.append(' ');
+    }
+    return result.toString();
+}
+
+// 사용
+List<String> words = Arrays.asList("주문 접수", "저장 실패", "ERROR", "ORA-00001", "재고");
+Map<String, Integer> counts = new LinkedHashMap<>();
+for (String word : words) {
+    counts.put(word, 0);
+}
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        for (String word : words) {
+            if (line.contains(word)) {
+                counts.merge(word, 1, Integer::sum);
+            }
+        }
+    }
+}
+System.out.println(padRight("단어", NAME_WIDTH) + " 건수");
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(padRight(e.getKey(), NAME_WIDTH) + String.format("%5d", e.getValue()));
+}
+--- 결과
+단어             건수
+주문 접수           4
+저장 실패           3
+ERROR               4
+ORA-00001           2
+재고                1
+### 번호만 다른 메시지를 한 종류로 세기 (숫자를 # 으로)
+> 주문 번호나 시간만 다른 같은 에러를 묶습니다. 이어진 숫자를 # 하나로 바꾼 글을 key 로 씁니다. 처음 나온 원래 줄도 남겨 두면 예시로 볼 수 있습니다.
+--- 코드
+static final int MESSAGE_START = 20;
+
+static String maskDigits(String text) {
+    StringBuilder result = new StringBuilder();
+    boolean inNumber = false;
+    for (char c : text.toCharArray()) {
+        boolean digit = Character.isDigit(c);
+        if (!digit) {
+            result.append(c);
+        } else if (!inNumber) {
+            result.append('#');
+        }
+        inNumber = digit;
+    }
+    return result.toString();
+}
+
+// 사용
+Map<String, Integer> counts = new LinkedHashMap<>();
+Map<String, String> samples = new HashMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("error.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        if (line.length() <= MESSAGE_START) {
+            continue;
+        }
+        String type = maskDigits(line.substring(MESSAGE_START));
+        counts.merge(type, 1, Integer::sum);
+        samples.putIfAbsent(type, line);
+    }
+}
+for (Map.Entry<String, Integer> e : counts.entrySet()) {
+    System.out.println(e.getValue() + "건 " + e.getKey());
+    System.out.println("    예) " + samples.get(e.getKey()));
+}
+--- 파일 error.log
+2026-12-24 09:00:01 ERROR 주문 1001 저장 실패 (320ms)
+2026-12-24 09:00:05 ERROR 주문 1007 저장 실패 (18ms)
+2026-12-24 09:01:00 ERROR 10.0.0.15 연결 시간 초과
+2026-12-24 09:02:00 ERROR 주문 998 저장 실패 (7ms)
+2026-12-24 09:03:00 ERROR 10.0.0.22 연결 시간 초과
+--- 결과
+3건 ERROR 주문 # 저장 실패 (#ms)
+    예) 2026-12-24 09:00:01 ERROR 주문 1001 저장 실패 (320ms)
+2건 ERROR #.#.#.# 연결 시간 초과
+    예) 2026-12-24 09:01:00 ERROR 10.0.0.15 연결 시간 초과
+### 예외 클래스별 건수 (Caused by 는 따로)
+> 스택트레이스에서 예외 이름만 모아 셉니다. 「Caused by:」 줄은 원인으로 따로 세어 겉 예외와 섞이지 않게 합니다. 메서드 호출 줄(at)은 뺍니다.
+--- 코드
+static final String CAUSED_BY = "Caused by: ";
+
+/** 줄 맨 앞의 예외 클래스 이름. 예외 줄이 아니면 빈 문자열. */
+static String exceptionOf(String line) {
+    int colon = line.indexOf(':');
+    String name = colon < 0 ? line : line.substring(0, colon);
+    boolean exception = name.endsWith("Exception") || name.endsWith("Error");
+    if (!exception || name.indexOf(' ') >= 0) {
+        return "";
+    }
+    return name.substring(name.lastIndexOf('.') + 1);
+}
+
+// 사용
+Map<String, Integer> thrown = new TreeMap<>();
+Map<String, Integer> causes = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stack.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        boolean cause = line.startsWith(CAUSED_BY);
+        String name = exceptionOf(cause ? line.substring(CAUSED_BY.length()) : line);
+        if (!name.isEmpty()) {
+            (cause ? causes : thrown).merge(name, 1, Integer::sum);
+        }
+    }
+}
+System.out.println("예외 " + thrown);
+System.out.println("원인 " + causes);
+--- 파일 stack.log
+2026-12-24 09:00:01 ERROR 주문 저장 실패
+org.springframework.dao.DuplicateKeyException: PreparedStatementCallback
+	at com.example.OrderDao.insert(OrderDao.java:42)
+Caused by: java.sql.SQLException: ORA-00001: unique constraint
+	at oracle.jdbc.driver.T4CTTIoer.processError(T4CTTIoer.java:445)
+2026-12-24 09:05:00 ERROR 화면 조회 실패
+java.lang.NullPointerException
+	at com.example.OrderService.find(OrderService.java:88)
+2026-12-24 09:06:00 ERROR 주문 저장 실패
+org.springframework.dao.DuplicateKeyException: PreparedStatementCallback
+Caused by: java.sql.SQLException: ORA-00001: unique constraint
+--- 결과
+예외 {DuplicateKeyException=2, NullPointerException=1}
+원인 {SQLException=2}
+### 어제와 오늘 건수 비교 (증감)
+> 두 파일의 에러 코드별 건수를 나란히 놓고 차이를 봅니다. 어제 없던 코드는 「신규」로 표시합니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static Map<String, Integer> countByValue(Path path, String key) throws IOException {
+    Map<String, Integer> counts = new TreeMap<>();
+    try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            String value = valueAfter(line, key);
+            if (!value.isEmpty()) {
+                counts.merge(value, 1, Integer::sum);
+            }
+        }
+    }
+    return counts;
+}
+
+// 사용
+Map<String, Integer> before = countByValue(Paths.get("app-1223.log"), "code=");
+Map<String, Integer> today = countByValue(Paths.get("app-1224.log"), "code=");
+Set<String> codes = new TreeSet<>(before.keySet());
+codes.addAll(today.keySet());
+for (String code : codes) {
+    int old = before.getOrDefault(code, 0);
+    int now = today.getOrDefault(code, 0);
+    System.out.println(String.format("%s %d -> %d (%+d)%s", code, old, now, now - old, old == 0 ? " 신규" : ""));
+}
+--- 파일 app-1223.log
+ERROR 저장 실패 code=ORA-00001
+ERROR 저장 실패 code=ORA-00001
+ERROR 저장 실패 code=ORA-01400
+ERROR 조회 실패 code=ORA-00942
+--- 파일 app-1224.log
+ERROR 저장 실패 code=ORA-00001
+ERROR 저장 실패 code=ORA-12899
+ERROR 저장 실패 code=ORA-12899
+ERROR 저장 실패 code=ORA-01400
+--- 결과
+ORA-00001 2 -> 1 (-1)
+ORA-00942 1 -> 0 (-1)
+ORA-01400 1 -> 1 (+0)
+ORA-12899 0 -> 2 (+2) 신규
+### 입고 · 출고 로그로 남은 수량 계산 (마이너스 확인)
+> 입고는 더하고 출고는 뺍니다. 중간에 0보다 작아지면 순서가 틀렸거나 입고 로그가 빠진 것이므로 그 줄을 보여 줍니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+/** key 바로 뒤의 숫자. key 나 숫자가 없으면 -1. */
+static long numberAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return -1;
+    }
+    int start = at + key.length();
+    int end = start;
+    while (end < line.length() && Character.isDigit(line.charAt(end))) {
+        end++;
+    }
+    return end == start ? -1 : Long.parseLong(line.substring(start, end));
+}
+
+// 사용
+Map<String, Long> stock = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("stock.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = valueAfter(line, "partNo=");
+        long qty = numberAfter(line, "qty=");
+        if (partNo.isEmpty() || qty < 0) {
+            continue;
+        }
+        long left = stock.merge(partNo, line.contains("출고") ? -qty : qty, Long::sum);
+        if (left < 0) {
+            System.out.println("수량 부족: " + line + " -> " + left);
+        }
+    }
+}
+System.out.println("남은 수량 " + stock);
+--- 파일 stock.log
+09:00:00 INFO 입고 partNo=FLT-20 qty=100
+09:10:00 INFO 출고 partNo=FLT-20 qty=30
+09:20:00 INFO 출고 partNo=BRK-11 qty=5
+09:30:00 INFO 입고 partNo=BRK-11 qty=20
+09:40:00 INFO 출고 partNo=FLT-20 qty=60
+--- 결과
+수량 부족: 09:20:00 INFO 출고 partNo=BRK-11 qty=5 -> -5
+남은 수량 {BRK-11=15, FLT-20=10}
+### 그룹마다 최신 n건만 모으기
+> 부품마다 마지막 2건만 봅니다. 뒤에 넣고 넘치면 앞을 버리므로 큰 파일도 그룹 수만큼만 메모리를 씁니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+static final int KEEP = 2;
+
+// 사용
+Map<String, Deque<String>> recent = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        String partNo = valueAfter(line, "partNo=");
+        if (partNo.isEmpty()) {
+            continue;
+        }
+        Deque<String> lines = recent.computeIfAbsent(partNo, k -> new ArrayDeque<>());
+        lines.addLast(line);
+        if (lines.size() > KEEP) {
+            lines.removeFirst();
+        }
+    }
+}
+for (Map.Entry<String, Deque<String>> e : recent.entrySet()) {
+    System.out.println("[" + e.getKey() + "]");
+    for (String line : e.getValue()) {
+        System.out.println(line);
+    }
+}
+--- 결과
+[BRK-11]
+2026-12-24 09:00:07 INFO  [http-2] 주문 접수 orderNo=S1002 partNo=BRK-11 site=P200 qty=5 elapsed=140ms
+[FLT-20]
+2026-12-24 09:02:32 ERROR [batch-1] 저장 실패 partNo=FLT-20 site=P100 code=ORA-12899
+2026-12-24 09:03:00 INFO  [http-3] 주문 접수 orderNo=S1003 partNo=FLT-20 site=P300 qty=100 elapsed=520ms
+[OIL-05]
+2026-12-24 09:02:31 ERROR [batch-1] 저장 실패 partNo=OIL-05 site=P300 code=ORA-00001
+2026-12-24 12:11:02 INFO  [http-2] 주문 접수 orderNo=S1004 partNo=OIL-05 site=P200 qty= elapsed=1250ms
+### 접속 로그에서 URL 별 건수 · 평균 시간 · 오류 수
+> URL 의 ? 뒤 파라미터를 떼야 같은 화면으로 묶입니다. 상태 코드가 400 이상이면 오류로 셉니다. 마지막 값이 응답 시간(ms)인 형식 기준입니다.
+--- 코드
+static final int MIN_ERROR_STATUS = 400;
+
+static class UrlStat {
+    int count;
+    int errors;
+    long totalMs;
+}
+
+// 사용
+Map<String, UrlStat> stats = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("access.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        int open = line.indexOf('"');
+        int close = line.indexOf('"', open + 1);
+        if (open < 0 || close < 0) {
+            continue;
+        }
+        String[] request = line.substring(open + 1, close).split(" ");
+        String[] tail = line.substring(close + 1).trim().split(" ");
+        if (request.length < 2 || tail.length < 3) {
+            continue;
+        }
+        String url = request[1];
+        int question = url.indexOf('?');
+        UrlStat stat = stats.computeIfAbsent(question < 0 ? url : url.substring(0, question), k -> new UrlStat());
+        stat.count++;
+        stat.errors += Integer.parseInt(tail[0]) >= MIN_ERROR_STATUS ? 1 : 0;
+        stat.totalMs += Long.parseLong(tail[2]);
+    }
+}
+for (Map.Entry<String, UrlStat> e : stats.entrySet()) {
+    UrlStat s = e.getValue();
+    System.out.println(String.format("%-12s %d건 평균 %dms 오류 %d", e.getKey(), s.count, s.totalMs / s.count, s.errors));
+}
+--- 파일 access.log
+192.0.2.10 - - [24/Dec/2026:09:00:01 +0900] "GET /order/list?page=1 HTTP/1.1" 200 5120 35
+192.0.2.11 - - [24/Dec/2026:09:00:02 +0900] "GET /order/list?page=2 HTTP/1.1" 200 5090 45
+192.0.2.10 - - [24/Dec/2026:09:00:03 +0900] "POST /order/save HTTP/1.1" 500 310 1200
+192.0.2.12 - - [24/Dec/2026:09:00:04 +0900] "GET /stock HTTP/1.1" 404 0 3
+192.0.2.12 - - [24/Dec/2026:09:00:05 +0900] "POST /order/save HTTP/1.1" 200 120 300
+--- 결과
+/order/list  2건 평균 40ms 오류 0
+/order/save  2건 평균 750ms 오류 1
+/stock       1건 평균 3ms 오류 1
+### 하루 요약 만들기 (전체 · 레벨 · 에러 코드)
+> 매일 아침 확인할 내용을 파일 한 번 읽기로 모두 셉니다. 에러가 없는 날도 「에러 없음」이 나와 확인했다는 표시가 됩니다.
+--- 코드
+/** key 뒤부터 공백 전까지의 값. key 가 없으면 빈 문자열. */
+static String valueAfter(String line, String key) {
+    int at = line.indexOf(key);
+    if (at < 0) {
+        return "";
+    }
+    int start = at + key.length();
+    int end = line.indexOf(' ', start);
+    return line.substring(start, end < 0 ? line.length() : end);
+}
+
+// 사용
+int total = 0;
+int errors = 0;
+int warns = 0;
+String lastError = "";
+Map<String, Integer> codes = new TreeMap<>();
+try (BufferedReader reader = Files.newBufferedReader(Paths.get("app.log"), StandardCharsets.UTF_8)) {
+    String line;
+    while ((line = reader.readLine()) != null) {
+        total++;
+        if (line.contains(" WARN ")) {
+            warns++;
+        } else if (line.contains(" ERROR ")) {
+            errors++;
+            lastError = line;
+            String code = valueAfter(line, "code=");
+            codes.merge(code.isEmpty() ? "코드 없음" : code, 1, Integer::sum);
+        }
+    }
+}
+System.out.println("전체 " + total + "줄, ERROR " + errors + "건, WARN " + warns + "건");
+if (errors == 0) {
+    System.out.println("에러 없음");
+} else {
+    System.out.println("에러 코드 " + codes);
+    System.out.println("마지막 에러 " + lastError);
+}
+--- 결과
+전체 10줄, ERROR 4건, WARN 1건
+에러 코드 {ORA-00001=2, ORA-12899=1, 코드 없음=1}
+마지막 에러 2026-12-24 10:10:44 ERROR [if-1] 전송 실패 host=10.0.0.15 응답=ERROR retry=2

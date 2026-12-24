@@ -1,0 +1,1655 @@
+## 테스트
+### 정상 응답 테스트
+> 상대 서버 없이 응답을 정해 두고 DTO 로 잘 들어오는지 본다. RestTemplate · RestClient 는 spring-boot-starter-test 의 @RestClientTest 로 되고, WebClient 는 가짜 서버를 띄운다. 테스트 클래스는 src/test/java 의 같은 패키지에 둔다. WebClient 디펜던시: com.squareup.okhttp3:mockwebserver
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+
+@RestClientTest(value = StockApiClient.class, properties = "stock.api.url=https://stock.example.com")
+public class StockApiClientTest {
+
+    @Autowired
+    private StockApiClient stockApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 재고를_받는다() {
+        // rootUri 로 만든 RestTemplate 은 주소에서 rootUri 뒤만 적는다
+        server.expect(requestTo("/api/stocks/A-100"))
+                .andRespond(withSuccess("{\"partNo\":\"A-100\",\"qty\":120}", MediaType.APPLICATION_JSON));
+
+        StockResponse stock = stockApiClient.getStock("A-100");
+
+        assertThat(stock.getPartNo()).isEqualTo("A-100");
+        assertThat(stock.getQty()).isEqualTo(120);
+    }
+
+    @Test
+    void 바디가_비면_null() {
+        server.expect(requestTo("/api/stocks/A-100")).andRespond(withSuccess());
+
+        assertThat(stockApiClient.getStock("A-100")).isNull();
+    }
+}
+--- WebClient
+import java.io.IOException;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+
+public class StockApiClientTest {
+
+    private MockWebServer server;
+    private StockApiClient stockApiClient;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        server = new MockWebServer();
+        server.start();
+        stockApiClient = new StockApiClient(WebClient.builder(), "http://localhost:" + server.getPort());
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        server.shutdown();
+    }
+
+    @Test
+    void 재고를_받는다() throws InterruptedException {
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"partNo\":\"A-100\",\"qty\":120}"));
+
+        StockResponse stock = stockApiClient.getStock("A-100");
+
+        assertThat(stock.getPartNo()).isEqualTo("A-100");
+        assertThat(stock.getQty()).isEqualTo(120);
+        assertThat(server.takeRequest().getPath()).isEqualTo("/api/stocks/A-100");
+    }
+
+    @Test
+    void 바디가_비면_null() {
+        server.enqueue(new MockResponse());
+
+        assertThat(stockApiClient.getStock("A-100")).isNull();
+    }
+}
+--- RestClient
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+
+@RestClientTest(value = StockApiClient.class, properties = "stock.api.url=https://stock.example.com")
+public class StockApiClientTest {
+
+    @Autowired
+    private StockApiClient stockApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 재고를_받는다() {
+        server.expect(requestTo("https://stock.example.com/api/stocks/A-100"))
+                .andRespond(withSuccess("{\"partNo\":\"A-100\",\"qty\":120}", MediaType.APPLICATION_JSON));
+
+        StockResponse stock = stockApiClient.getStock("A-100");
+
+        assertThat(stock.getPartNo()).isEqualTo("A-100");
+        assertThat(stock.getQty()).isEqualTo(120);
+    }
+
+    @Test
+    void 바디가_비면_null() {
+        server.expect(requestTo("https://stock.example.com/api/stocks/A-100")).andRespond(withSuccess());
+
+        assertThat(stockApiClient.getStock("A-100")).isNull();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+StockApiClientTest 를 돌리면 | 2개 통과 | 상대 서버를 부르지 않음
+코드가 테스트에 적은 것과 다른 주소를 부르면 | AssertionError | 기대한 주소와 부른 주소가 같이 나옴
+--- 동작 WebClient
+StockApiClientTest 를 돌리면 | 2개 통과 | 상대 서버를 부르지 않음
+코드가 다른 주소를 불러도 | 정상 | MockWebServer 는 주소를 안 보고 차례대로 응답하므로 주소는 takeRequest() 로 확인
+--- 확인
+c.row(1, c.junit(StockApiClientTest.class));
+org.springframework.boot.test.web.client.MockServerRestTemplateCustomizer mock = new org.springframework.boot.test.web.client.MockServerRestTemplateCustomizer();
+StockApiClient api = new StockApiClient(new RestTemplateBuilder(mock), "https://stock.example.com");
+mock.getServer().expect(requestTo("/api/stocks/A-100")).andRespond(withSuccess());
+c.row(2, c.error(() -> api.getStock("B-200")));
+c.check(c.server().requests().isEmpty(), "상대를 부르지 않음");
+--- 확인 WebClient
+c.row(1, c.junit(StockApiClientTest.class));
+MockWebServer mock = new MockWebServer();
+mock.enqueue(new MockResponse().setHeader("Content-Type", "application/json").setBody("{\"qty\":1}"));
+StockApiClient api = new StockApiClient(WebClient.builder(), "http://localhost:" + mock.getPort());
+c.row(2, c.error(() -> api.getStock("B-200")));
+mock.shutdown();
+c.check(c.server().requests().isEmpty(), "상대를 부르지 않음");
+--- 확인 RestClient
+c.row(1, c.junit(StockApiClientTest.class));
+RestClient.Builder builder = RestClient.builder();
+MockRestServiceServer mock = MockRestServiceServer.bindTo(builder).build();
+mock.expect(requestTo("https://stock.example.com/api/stocks/A-100")).andRespond(withSuccess());
+StockApiClient api = new StockApiClient(builder, "https://stock.example.com");
+c.row(2, c.error(() -> api.getStock("B-200")));
+c.check(c.server().requests().isEmpty(), "상대를 부르지 않음");
+
+### 요청 헤더 · 바디가 맞게 나가는지 테스트
+> 상대 문서에 적힌 메서드 · 헤더 · 필드 이름대로 보내는지 본다. JSON 은 글자가 아니라 필드로 비교하므로 순서 · 공백이 달라도 통과한다. WebClient 디펜던시: com.squareup.okhttp3:mockwebserver
+--- 설정
+po.api.url=https://po.example.com
+po.api.key=real-key
+--- RestTemplate
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+    private final String apiKey;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url,
+                       @Value("${po.api.key}") String apiKey) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.apiKey = apiKey;
+    }
+
+    public void send(PoRequest request) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-API-KEY", apiKey);
+        restTemplate.postForEntity("/api/pos", new HttpEntity<>(request, headers), Void.class);
+    }
+}
+
+@RestClientTest(value = PoApiClient.class,
+        properties = {"po.api.url=https://po.example.com", "po.api.key=test-key"})
+public class PoApiClientTest {
+
+    @Autowired
+    private PoApiClient poApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 헤더와_바디를_보낸다() {
+        server.expect(requestTo("/api/pos"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-API-KEY", "test-key"))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("{\"po_no\":\"PO-1\",\"qty\":5}"))
+                .andRespond(withSuccess());
+
+        poApiClient.send(new PoRequest("PO-1", 5));
+
+        server.verify();
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+    private final String apiKey;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url,
+                       @Value("${po.api.key}") String apiKey) {
+        this.webClient = builder.baseUrl(url).build();
+        this.apiKey = apiKey;
+    }
+
+    public void send(PoRequest request) {
+        webClient.post()
+                .uri("/api/pos")
+                .header("X-API-KEY", apiKey)
+                .bodyValue(request)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+
+public class PoApiClientTest {
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private MockWebServer server;
+    private PoApiClient poApiClient;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        server = new MockWebServer();
+        server.start();
+        poApiClient = new PoApiClient(WebClient.builder(), "http://localhost:" + server.getPort(), "test-key");
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        server.shutdown();
+    }
+
+    @Test
+    void 헤더와_바디를_보낸다() throws Exception {
+        server.enqueue(new MockResponse());
+
+        poApiClient.send(new PoRequest("PO-1", 5));
+
+        RecordedRequest sent = server.takeRequest();
+        assertThat(sent.getMethod()).isEqualTo("POST");
+        assertThat(sent.getPath()).isEqualTo("/api/pos");
+        assertThat(sent.getHeader("X-API-KEY")).isEqualTo("test-key");
+        assertThat(sent.getHeader("Content-Type")).isEqualTo("application/json");
+        assertThat(objectMapper.readTree(sent.getBody().readUtf8()))
+                .isEqualTo(objectMapper.readTree("{\"po_no\":\"PO-1\",\"qty\":5}"));
+    }
+}
+--- RestClient
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+    private final String apiKey;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url,
+                       @Value("${po.api.key}") String apiKey) {
+        this.restClient = builder.baseUrl(url).build();
+        this.apiKey = apiKey;
+    }
+
+    public void send(PoRequest request) {
+        restClient.post()
+                .uri("/api/pos")
+                .header("X-API-KEY", apiKey)
+                .body(request)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+
+@RestClientTest(value = PoApiClient.class,
+        properties = {"po.api.url=https://po.example.com", "po.api.key=test-key"})
+public class PoApiClientTest {
+
+    @Autowired
+    private PoApiClient poApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 헤더와_바디를_보낸다() {
+        server.expect(requestTo("https://po.example.com/api/pos"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-API-KEY", "test-key"))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("{\"po_no\":\"PO-1\",\"qty\":5}"))
+                .andRespond(withSuccess());
+
+        poApiClient.send(new PoRequest("PO-1", 5));
+
+        server.verify();
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+@Getter
+@AllArgsConstructor
+public class PoRequest {
+    @JsonProperty("po_no")
+    private String poNo;
+    private int qty;
+}
+--- 동작
+PoApiClientTest 를 돌리면 | 1개 통과 | 메서드 · 주소 · 헤더 · 바디를 한 번에 확인
+실제로 나가는 바디의 po_no | PO-1 | DTO 필드는 poNo 지만 @JsonProperty 에 적은 이름으로 나감
+실제로 나가는 X-API-KEY | real-key | 테스트는 test-key 로 바꿔 쓰므로 진짜 키를 테스트 코드에 적지 않음
+--- 서버
+POST /api/pos | 200 | {}
+--- 확인
+c.row(1, c.junit(PoApiClientTest.class));
+c.check(c.server().requests().isEmpty(), "상대를 부르지 않음");
+c.bean(PoApiClient.class).send(new PoRequest("PO-1", 5));
+c.row(2, new com.fasterxml.jackson.databind.ObjectMapper().readTree(c.server().last().body()).get("po_no").asText());
+c.row(3, c.server().last().header("X-API-KEY"));
+
+### 404 · 500 응답 테스트
+> 상대가 에러를 줄 때 우리 코드가 정한 대로 움직이는지 본다. 여기서는 없는 부품(404)은 null 로 돌려주고 나머지 에러는 그대로 던진다. WebClient 디펜던시: com.squareup.okhttp3:mockwebserver
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.RestTemplate;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+        } catch (HttpClientErrorException.NotFound e) {
+            return null;
+        }
+    }
+}
+
+@RestClientTest(value = StockApiClient.class, properties = "stock.api.url=https://stock.example.com")
+public class StockApiClientTest {
+
+    @Autowired
+    private StockApiClient stockApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 없는_부품이면_null() {
+        server.expect(requestTo("/api/stocks/NONE")).andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThat(stockApiClient.getStock("NONE")).isNull();
+    }
+
+    @Test
+    void 상대가_500이면_예외() {
+        server.expect(requestTo("/api/stocks/A-100"))
+                .andRespond(withServerError().body("{\"message\":\"DB error\"}").contentType(MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> stockApiClient.getStock("A-100"))
+                .isInstanceOf(HttpServerErrorException.class)
+                .hasMessageContaining("DB error");
+    }
+}
+--- WebClient
+import java.io.IOException;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return webClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .bodyToMono(StockResponse.class)
+                    .block();
+        } catch (WebClientResponseException.NotFound e) {
+            return null;
+        }
+    }
+}
+
+public class StockApiClientTest {
+
+    private MockWebServer server;
+    private StockApiClient stockApiClient;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        server = new MockWebServer();
+        server.start();
+        stockApiClient = new StockApiClient(WebClient.builder(), "http://localhost:" + server.getPort());
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        server.shutdown();
+    }
+
+    @Test
+    void 없는_부품이면_null() {
+        server.enqueue(new MockResponse().setResponseCode(404));
+
+        assertThat(stockApiClient.getStock("NONE")).isNull();
+    }
+
+    @Test
+    void 상대가_500이면_예외() {
+        server.enqueue(new MockResponse().setResponseCode(500).setBody("{\"message\":\"DB error\"}"));
+
+        // WebClient 예외 메시지에는 바디가 없으므로 바디를 꺼내 확인한다
+        assertThatThrownBy(() -> stockApiClient.getStock("A-100"))
+                .isInstanceOfSatisfying(WebClientResponseException.class,
+                        e -> assertThat(e.getResponseBodyAsString()).contains("DB error"));
+    }
+}
+--- RestClient
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.RestClient;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .body(StockResponse.class);
+        } catch (HttpClientErrorException.NotFound e) {
+            return null;
+        }
+    }
+}
+
+@RestClientTest(value = StockApiClient.class, properties = "stock.api.url=https://stock.example.com")
+public class StockApiClientTest {
+
+    @Autowired
+    private StockApiClient stockApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 없는_부품이면_null() {
+        server.expect(requestTo("https://stock.example.com/api/stocks/NONE"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThat(stockApiClient.getStock("NONE")).isNull();
+    }
+
+    @Test
+    void 상대가_500이면_예외() {
+        server.expect(requestTo("https://stock.example.com/api/stocks/A-100"))
+                .andRespond(withServerError().body("{\"message\":\"DB error\"}").contentType(MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> stockApiClient.getStock("A-100"))
+                .isInstanceOf(HttpServerErrorException.class)
+                .hasMessageContaining("DB error");
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+StockApiClientTest 를 돌리면 | 2개 통과 | 404 와 500 을 따로 확인
+실제 상대가 404 를 줄 때 getStock("NONE") | null | 테스트와 같은 결과
+실제 상대가 500 을 줄 때 getStock("A-100") | InternalServerError | 예외가 그대로 올라감
+--- 서버
+GET /api/stocks/NONE | 404 | {"message":"not found"}
+GET /api/stocks/A-100 | 500 | {"message":"DB error"}
+--- 확인
+c.row(1, c.junit(StockApiClientTest.class));
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(2, api.getStock("NONE"));
+c.row(3, c.error(() -> api.getStock("A-100")));
+
+### 타임아웃 테스트
+> 상대가 응답하지 않을 때 우리 예외로 바꿔 던지는지 본다. RestTemplate · RestClient 는 타임아웃 예외를 흉내 내므로 설정한 초가 맞는지까지는 보지 않고, WebClient 는 응답 없는 가짜 서버로 실제 시간을 잰다. WebClient 디펜던시: com.squareup.okhttp3:mockwebserver
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.timeout=3s
+--- RestTemplate
+import java.net.SocketTimeoutException;
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestTemplate;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.timeout}") Duration timeout) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout((int) timeout.toMillis());
+        factory.setReadTimeout((int) timeout.toMillis());
+        this.restTemplate = builder.rootUri(url).requestFactory(() -> factory).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+        } catch (ResourceAccessException e) {
+            throw new StockUnavailableException(e);
+        }
+    }
+}
+
+@RestClientTest(value = StockApiClient.class,
+        properties = {"stock.api.url=https://stock.example.com", "stock.api.timeout=3s"})
+public class StockApiClientTest {
+
+    @Autowired
+    private StockApiClient stockApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 타임아웃이면_우리_예외로_바꾼다() {
+        server.expect(requestTo("/api/stocks/A-100"))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> stockApiClient.getStock("A-100"))
+                .isInstanceOf(StockUnavailableException.class)
+                .hasRootCauseInstanceOf(SocketTimeoutException.class);
+    }
+}
+--- WebClient
+import java.io.IOException;
+import java.time.Duration;
+import java.util.concurrent.TimeoutException;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.SocketPolicy;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final Duration timeout;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+                          @Value("${stock.api.timeout}") Duration timeout) {
+        this.webClient = builder.baseUrl(url).build();
+        this.timeout = timeout;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .timeout(timeout)
+                .onErrorMap(e -> e instanceof TimeoutException || e instanceof WebClientRequestException,
+                        e -> new StockUnavailableException(e))
+                .block();
+    }
+}
+
+public class StockApiClientTest {
+
+    private static final Duration SHORT_TIMEOUT = Duration.ofMillis(300);
+
+    private MockWebServer server;
+    private StockApiClient stockApiClient;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        server = new MockWebServer();
+        server.start();
+        stockApiClient = new StockApiClient(WebClient.builder(), "http://localhost:" + server.getPort(), SHORT_TIMEOUT);
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        server.shutdown();
+    }
+
+    @Test
+    void 타임아웃이면_우리_예외로_바꾼다() {
+        server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
+
+        assertThatThrownBy(() -> stockApiClient.getStock("A-100"))
+                .isInstanceOf(StockUnavailableException.class)
+                .hasRootCauseInstanceOf(TimeoutException.class);
+    }
+}
+--- RestClient
+import java.net.SocketTimeoutException;
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.boot.web.client.RestClientCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+
+@Configuration
+public class StockApiConfig {
+
+    // 모든 RestClient.Builder 에 적용된다. 클라이언트 생성자에서 넣으면 테스트의 가짜 응답까지 덮어쓴다
+    @Bean
+    public RestClientCustomizer timeoutCustomizer(@Value("${stock.api.timeout}") Duration timeout) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(timeout);
+        factory.setReadTimeout(timeout);
+        return builder -> builder.requestFactory(factory);
+    }
+}
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        try {
+            return restClient.get()
+                    .uri("/api/stocks/{partNo}", partNo)
+                    .retrieve()
+                    .body(StockResponse.class);
+        } catch (ResourceAccessException e) {
+            throw new StockUnavailableException(e);
+        }
+    }
+}
+
+@RestClientTest(value = StockApiClient.class, properties = "stock.api.url=https://stock.example.com")
+public class StockApiClientTest {
+
+    @Autowired
+    private StockApiClient stockApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 타임아웃이면_우리_예외로_바꾼다() {
+        server.expect(requestTo("https://stock.example.com/api/stocks/A-100"))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> stockApiClient.getStock("A-100"))
+                .isInstanceOf(StockUnavailableException.class)
+                .hasRootCauseInstanceOf(SocketTimeoutException.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+public class StockUnavailableException extends RuntimeException {
+
+    public StockUnavailableException(Throwable cause) {
+        super("재고 시스템이 응답하지 않습니다. 잠시 뒤 다시 조회해 주세요.", cause);
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+StockApiClientTest 를 돌리면 | 1개 통과 | 3초를 기다리지 않고 바로 끝남
+실제 상대가 응답 없이 연결을 끊으면 | StockUnavailableException | 타임아웃과 같은 예외로 올라감
+실제 상대가 5초 걸리면 | 3초 뒤 StockUnavailableException | stock.api.timeout=3s
+--- 서버
+GET /api/stocks/B-200 | 끊김 |
+GET /api/stocks/C-300 | 200 | {"partNo":"C-300","qty":1} || 지연=5000
+--- 확인
+c.row(1, c.junit(StockApiClientTest.class));
+StockApiClient api = c.bean(StockApiClient.class);
+c.row(2, c.error(() -> api.getStock("B-200")));
+long start = System.nanoTime();
+String error = c.error(() -> api.getStock("C-300"));
+c.row(3, (System.nanoTime() - start) / 1_000_000_000L + "초 뒤 " + error);
+
+### 재시도 테스트(응답을 차례로 다르게)
+> 처음엔 503, 다음엔 200 처럼 부를 때마다 다른 응답을 준다. 몇 번 불렀는지까지 확인해야 재시도가 빠지거나 너무 많이 부르는 것을 잡는다. WebClient 디펜던시: com.squareup.okhttp3:mockwebserver
+--- 설정
+rate.api.url=https://rate.example.com
+--- RestTemplate
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.ExpectedCount;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.RestTemplate;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class RateApiClient {
+
+    private static final int MAX_TRY = 3;
+
+    private final RestTemplate restTemplate;
+
+    public RateApiClient(RestTemplateBuilder builder, @Value("${rate.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public RateResponse getRate(String currency) {
+        for (int count = 1; ; count++) {
+            try {
+                return restTemplate.getForObject("/api/rates/{currency}", RateResponse.class, currency);
+            } catch (HttpServerErrorException e) {
+                if (count == MAX_TRY) {
+                    throw e;
+                }
+            }
+        }
+    }
+}
+
+@RestClientTest(value = RateApiClient.class, properties = "rate.api.url=https://rate.example.com")
+public class RateApiClientTest {
+
+    @Autowired
+    private RateApiClient rateApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 두번째에_성공한다() {
+        server.expect(requestTo("/api/rates/USD")).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(requestTo("/api/rates/USD"))
+                .andRespond(withSuccess("{\"currency\":\"USD\",\"rate\":1350.5}", MediaType.APPLICATION_JSON));
+
+        assertThat(rateApiClient.getRate("USD").getRate()).isEqualByComparingTo("1350.5");
+        server.verify();
+    }
+
+    @Test
+    void 세번_다_실패하면_예외() {
+        server.expect(ExpectedCount.times(3), requestTo("/api/rates/USD"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> rateApiClient.getRate("USD")).isInstanceOf(HttpServerErrorException.class);
+        server.verify();
+    }
+}
+--- WebClient
+import java.io.IOException;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@Service
+public class RateApiClient {
+
+    private static final int MAX_TRY = 3;
+
+    private final WebClient webClient;
+
+    public RateApiClient(WebClient.Builder builder, @Value("${rate.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public RateResponse getRate(String currency) {
+        for (int count = 1; ; count++) {
+            try {
+                return webClient.get()
+                        .uri("/api/rates/{currency}", currency)
+                        .retrieve()
+                        .bodyToMono(RateResponse.class)
+                        .block();
+            } catch (WebClientResponseException e) {
+                if (!e.getStatusCode().is5xxServerError() || count == MAX_TRY) {
+                    throw e;
+                }
+            }
+        }
+    }
+}
+
+public class RateApiClientTest {
+
+    private MockWebServer server;
+    private RateApiClient rateApiClient;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        server = new MockWebServer();
+        server.start();
+        rateApiClient = new RateApiClient(WebClient.builder(), "http://localhost:" + server.getPort());
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        server.shutdown();
+    }
+
+    @Test
+    void 두번째에_성공한다() {
+        server.enqueue(new MockResponse().setResponseCode(503));
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"currency\":\"USD\",\"rate\":1350.5}"));
+
+        assertThat(rateApiClient.getRate("USD").getRate()).isEqualByComparingTo("1350.5");
+        assertThat(server.getRequestCount()).isEqualTo(2);
+    }
+
+    @Test
+    void 세번_다_실패하면_예외() {
+        for (int i = 0; i < 3; i++) {
+            server.enqueue(new MockResponse().setResponseCode(503));
+        }
+
+        assertThatThrownBy(() -> rateApiClient.getRate("USD")).isInstanceOf(WebClientResponseException.class);
+        assertThat(server.getRequestCount()).isEqualTo(3);
+    }
+}
+--- RestClient
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.ExpectedCount;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.RestClient;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class RateApiClient {
+
+    private static final int MAX_TRY = 3;
+
+    private final RestClient restClient;
+
+    public RateApiClient(RestClient.Builder builder, @Value("${rate.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public RateResponse getRate(String currency) {
+        for (int count = 1; ; count++) {
+            try {
+                return restClient.get()
+                        .uri("/api/rates/{currency}", currency)
+                        .retrieve()
+                        .body(RateResponse.class);
+            } catch (HttpServerErrorException e) {
+                if (count == MAX_TRY) {
+                    throw e;
+                }
+            }
+        }
+    }
+}
+
+@RestClientTest(value = RateApiClient.class, properties = "rate.api.url=https://rate.example.com")
+public class RateApiClientTest {
+
+    @Autowired
+    private RateApiClient rateApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Test
+    void 두번째에_성공한다() {
+        server.expect(requestTo("https://rate.example.com/api/rates/USD"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(requestTo("https://rate.example.com/api/rates/USD"))
+                .andRespond(withSuccess("{\"currency\":\"USD\",\"rate\":1350.5}", MediaType.APPLICATION_JSON));
+
+        assertThat(rateApiClient.getRate("USD").getRate()).isEqualByComparingTo("1350.5");
+        server.verify();
+    }
+
+    @Test
+    void 세번_다_실패하면_예외() {
+        server.expect(ExpectedCount.times(3), requestTo("https://rate.example.com/api/rates/USD"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> rateApiClient.getRate("USD")).isInstanceOf(HttpServerErrorException.class);
+        server.verify();
+    }
+}
+--- 공통
+import java.math.BigDecimal;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class RateResponse {
+    private String currency;
+    private BigDecimal rate;
+}
+--- 동작
+RateApiClientTest 를 돌리면 | 2개 통과 | 부른 횟수까지 확인
+실제 상대가 503 다음에 200 을 주면 | 1350.5 / 호출 2번 | 두 번째에 받은 값
+실제 상대가 계속 503 이면 | ServiceUnavailable / 호출 3번 | 3번까지만 부르고 마지막 예외를 던짐
+실제 상대가 400 을 주면 | BadRequest / 호출 1번 | 우리가 잘못 보낸 것이라 다시 부르지 않음
+--- 서버
+GET /api/rates/USD | 503 | {"message":"busy"}
+GET /api/rates/USD | 200 | {"currency":"USD","rate":1350.5}
+GET /api/rates/JPY | 503 | {"message":"busy"}
+GET /api/rates/XXX | 400 | {"message":"bad currency"}
+--- 확인
+c.row(1, c.junit(RateApiClientTest.class));
+RateApiClient api = c.bean(RateApiClient.class);
+c.row(2, api.getRate("USD").getRate() + " / 호출 " + c.server().count("GET /api/rates/USD") + "번");
+c.row(3, c.error(() -> api.getRate("JPY")) + " / 호출 " + c.server().count("GET /api/rates/JPY") + "번");
+c.row(4, c.error(() -> api.getRate("XXX")) + " / 호출 " + c.server().count("GET /api/rates/XXX") + "번");
+
+### JSON 파일 없이 DTO 로 응답 만들기
+> 필드가 많거나 목록이면 JSON 을 손으로 적지 않고 DTO 를 ObjectMapper 로 바꿔 응답으로 쓴다. 같은 DTO 로 만들고 읽으므로 필드 이름 오타는 못 잡는다. 상대가 준 실제 JSON 으로 하는 테스트도 하나는 둔다. WebClient 디펜던시: com.squareup.okhttp3:mockwebserver
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public List<VendorResponse> getVendors() {
+        return restTemplate.exchange("/api/vendors", HttpMethod.GET, null,
+                new ParameterizedTypeReference<List<VendorResponse>>() {}).getBody();
+    }
+}
+
+@RestClientTest(value = VendorApiClient.class, properties = "vendor.api.url=https://vendor.example.com")
+public class VendorApiClientTest {
+
+    @Autowired
+    private VendorApiClient vendorApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Test
+    void 거래처_목록을_받는다() throws JsonProcessingException {
+        List<VendorResponse> vendors = Arrays.asList(
+                new VendorResponse("V01", "가나상사"), new VendorResponse("V02", null));
+        server.expect(requestTo("/api/vendors"))
+                .andRespond(withSuccess(objectMapper.writeValueAsString(vendors), MediaType.APPLICATION_JSON));
+
+        assertThat(vendorApiClient.getVendors()).usingRecursiveComparison().isEqualTo(vendors);
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<VendorResponse> getVendors() {
+        return webClient.get()
+                .uri("/api/vendors")
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<List<VendorResponse>>() {})
+                .block();
+    }
+}
+
+public class VendorApiClientTest {
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private MockWebServer server;
+    private VendorApiClient vendorApiClient;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        server = new MockWebServer();
+        server.start();
+        vendorApiClient = new VendorApiClient(WebClient.builder(), "http://localhost:" + server.getPort());
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        server.shutdown();
+    }
+
+    @Test
+    void 거래처_목록을_받는다() throws JsonProcessingException {
+        List<VendorResponse> vendors = Arrays.asList(
+                new VendorResponse("V01", "가나상사"), new VendorResponse("V02", null));
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody(objectMapper.writeValueAsString(vendors)));
+
+        assertThat(vendorApiClient.getVendors()).usingRecursiveComparison().isEqualTo(vendors);
+    }
+}
+--- RestClient
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.client.RestClientTest;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<VendorResponse> getVendors() {
+        return restClient.get()
+                .uri("/api/vendors")
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<VendorResponse>>() {});
+    }
+}
+
+@RestClientTest(value = VendorApiClient.class, properties = "vendor.api.url=https://vendor.example.com")
+public class VendorApiClientTest {
+
+    @Autowired
+    private VendorApiClient vendorApiClient;
+
+    @Autowired
+    private MockRestServiceServer server;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Test
+    void 거래처_목록을_받는다() throws JsonProcessingException {
+        List<VendorResponse> vendors = Arrays.asList(
+                new VendorResponse("V01", "가나상사"), new VendorResponse("V02", null));
+        server.expect(requestTo("https://vendor.example.com/api/vendors"))
+                .andRespond(withSuccess(objectMapper.writeValueAsString(vendors), MediaType.APPLICATION_JSON));
+
+        assertThat(vendorApiClient.getVendors()).usingRecursiveComparison().isEqualTo(vendors);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Getter
+@NoArgsConstructor
+@AllArgsConstructor
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+VendorApiClientTest 를 돌리면 | 1개 통과 | 필드를 하나씩 적지 않고 목록 전체를 비교
+new VendorResponse("V02", null) 로 만든 JSON | {"vendorCd":"V02","vendorNm":null} | 값이 없는 때도 그대로 만들 수 있음
+실제 상대가 {"vendor_cd":"V01"} 로 주면 | vendorCd = null | 테스트는 통과해도 필드 이름이 다르면 실제로는 못 받음
+--- 서버
+GET /api/vendors | 200 | [{"vendor_cd":"V01"}]
+--- 확인
+c.row(1, c.junit(VendorApiClientTest.class));
+c.row(2, c.bean(com.fasterxml.jackson.databind.ObjectMapper.class).writeValueAsString(new VendorResponse("V02", null)));
+c.row(3, "vendorCd = " + c.bean(VendorApiClient.class).getVendors().get(0).getVendorCd());
+
+### 서비스 테스트에서 클라이언트를 Mockito 로 바꾸기
+> 업무 로직만 볼 때는 스프링도 가짜 서버도 띄우지 않고 클라이언트를 Mock 으로 바꾼다. 재고가 모자랄 때 · 없을 때 · 상대가 죽었을 때를 바로 만들 수 있다. 주소 · JSON 은 클라이언트 테스트에서 따로 본다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.Test;
+import org.springframework.stereotype.Service;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@Service
+@RequiredArgsConstructor
+public class ShortageService {
+
+    private final StockApiClient stockApiClient;
+
+    // 모자란 수량. 재고가 넉넉하면 0
+    public int getShortage(String partNo, int needQty) {
+        if (needQty <= 0) {
+            return 0;
+        }
+        StockResponse stock = stockApiClient.getStock(partNo);
+        int qty = stock == null ? 0 : stock.getQty();
+        return Math.max(needQty - qty, 0);
+    }
+}
+
+@ExtendWith(MockitoExtension.class)
+public class ShortageServiceTest {
+
+    @Mock
+    private StockApiClient stockApiClient;
+
+    @InjectMocks
+    private ShortageService shortageService;
+
+    @Test
+    void 재고가_모자라면_모자란_수량() {
+        when(stockApiClient.getStock("A-100")).thenReturn(new StockResponse("A-100", 30));
+
+        assertThat(shortageService.getShortage("A-100", 50)).isEqualTo(20);
+    }
+
+    @Test
+    void 재고_정보가_없으면_전부_모자람() {
+        when(stockApiClient.getStock("A-100")).thenReturn(null);
+
+        assertThat(shortageService.getShortage("A-100", 50)).isEqualTo(50);
+    }
+
+    @Test
+    void 상대가_죽으면_예외를_그대로_올린다() {
+        when(stockApiClient.getStock("A-100")).thenThrow(new IllegalStateException("connection refused"));
+
+        assertThatThrownBy(() -> shortageService.getShortage("A-100", 50)).hasMessage("connection refused");
+    }
+
+    @Test
+    void 필요_수량이_0이면_부르지_않는다() {
+        assertThat(shortageService.getShortage("A-100", 0)).isZero();
+
+        verify(stockApiClient, never()).getStock(anyString());
+    }
+}
+
+@Getter
+@NoArgsConstructor
+@AllArgsConstructor
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+ShortageServiceTest 를 돌리면 | 4개 통과 | 스프링을 안 띄우므로 금방 끝남
+테스트가 실제 상대를 부른 횟수 | 0번 | 주소 설정이 없어도 돌아감
+실제 재고 30 일 때 getShortage("A-100", 50) | 20 | 테스트와 같은 결과
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":30}
+--- 확인
+c.row(1, c.junit(ShortageServiceTest.class));
+c.row(2, c.server().requests().size() + "번");
+c.row(3, c.bean(ShortageService.class).getShortage("A-100", 50));
+
+### 테스트에서 주소만 바꾸기
+> @SpringBootTest 로 서비스 · 클라이언트를 실제 빈 그대로 띄우고 주소 프로퍼티만 가짜 서버로 바꾼다. @DynamicPropertySource 가 application.properties 보다 먼저라 테스트가 개발 · 운영 서버를 부르지 않는다. 세 클라이언트 모두 테스트 코드가 같다. 디펜던시: com.squareup.okhttp3:mockwebserver
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import java.io.IOException;
+import lombok.Getter;
+import lombok.Setter;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.AfterAll;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+@SpringBootTest
+public class StockApiIntegrationTest {
+
+    private static final MockWebServer SERVER = new MockWebServer();
+
+    @Autowired
+    private StockApiClient stockApiClient;
+
+    @DynamicPropertySource
+    static void useMockServer(DynamicPropertyRegistry registry) {
+        registry.add("stock.api.url", () -> "http://localhost:" + SERVER.getPort());
+    }
+
+    @AfterAll
+    static void tearDown() throws IOException {
+        SERVER.shutdown();
+    }
+
+    @Test
+    void 재고를_받는다() throws InterruptedException {
+        SERVER.enqueue(new MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"partNo\":\"A-100\",\"qty\":7}"));
+
+        assertThat(stockApiClient.getStock("A-100").getQty()).isEqualTo(7);
+        assertThat(SERVER.takeRequest().getPath()).isEqualTo("/api/stocks/A-100");
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+StockApiIntegrationTest 를 돌리면 | 1개 통과 | 가짜 서버가 준 qty 7 을 받음
+테스트가 stock.api.url 의 상대를 부른 횟수 | 0번 | 주소가 가짜 서버로 바뀜
+그냥 실행한 앱의 getStock("A-100") | 120 | 테스트가 아니면 설정에 적은 상대를 부름
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+--- 확인
+c.row(1, c.junit(StockApiIntegrationTest.class));
+c.row(2, c.server().requests().size() + "번");
+c.row(3, c.bean(StockApiClient.class).getStock("A-100").getQty());

@@ -1,0 +1,1899 @@
+## DB 저장과 함께
+### API 는 트랜잭션 밖에서 부르고 저장만 트랜잭션으로 묶기
+> 응답을 받은 뒤 TransactionTemplate 으로 저장만 묶는다. @Transactional 메서드 안에서 부르면 응답이 올 때까지 DB 커넥션을 쥐고 있어, 상대가 느려지면 커넥션 풀이 바닥나 다른 화면까지 멈춘다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Update;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+@RequiredArgsConstructor
+public class StockSyncService {
+
+    private final StockApiClient stockApiClient;
+    private final StockMapper stockMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public void sync(String partNo) {
+        StockResponse stock = stockApiClient.getStock(partNo);
+        if (stock == null) {
+            throw new IllegalStateException("재고 응답이 비어 있습니다. partNo=" + partNo);
+        }
+        transactionTemplate.executeWithoutResult(status -> {
+            stockMapper.updateQty(stock);
+            stockMapper.insertHist(stock);
+        });
+    }
+
+    // 나쁜 예: 응답을 기다리는 동안에도 DB 커넥션을 쥐고 있다
+    @Transactional
+    public void syncInTransaction(String partNo) {
+        StockResponse stock = stockApiClient.getStock(partNo);
+        stockMapper.updateQty(stock);
+        stockMapper.insertHist(stock);
+    }
+}
+
+@Mapper
+public interface StockMapper {
+
+    @Update({
+            "UPDATE TB_STOCK",
+            "   SET QTY = #{qty}",
+            " WHERE PART_NO = #{partNo}"
+    })
+    int updateQty(StockResponse stock);
+
+    @Insert({
+            "INSERT INTO TB_STOCK_HIST (",
+            "       PART_NO",
+            "     , QTY",
+            "     , REG_DT",
+            ") VALUES (",
+            "       #{partNo}",
+            "     , #{qty}",
+            "     , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            ")"
+    })
+    int insertHist(StockResponse stock);
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+sync("A-100") 이 응답을 기다리는 동안 | 커넥션 0개 | 상대가 느려도 DB 커넥션 풀은 그대로
+syncInTransaction("A-100") 이 응답을 기다리는 동안 | 커넥션 1개 점유 | 동시에 10건이 기다리면 기본 풀(10개)이 바닥남
+이력 저장에서 에러가 나면 | QTY = 120 | 200 으로 바꾼 재고도 같이 롤백되어 앞의 값 그대로
+상대가 500 을 주면 | QTY = 120 | 저장까지 가지 않음
+--- 서버
+GET /api/stocks/B-200 | 500 | {"message":"error"}
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_STOCK (PART_NO VARCHAR2(20) PRIMARY KEY, QTY NUMBER(10))");
+c.jdbc().execute("CREATE TABLE TB_STOCK_HIST (PART_NO VARCHAR2(20), QTY NUMBER(10), REG_DT DATE)");
+c.jdbc().execute("INSERT INTO TB_STOCK VALUES ('A-100', 10)");
+c.jdbc().execute("INSERT INTO TB_STOCK VALUES ('B-200', 120)");
+com.zaxxer.hikari.HikariDataSource pool = (com.zaxxer.hikari.HikariDataSource) c.bean(javax.sql.DataSource.class);
+List<Integer> active = Collections.synchronizedList(new ArrayList<>());
+int[] qty = {120};
+c.server().on("GET /api/stocks/A-100", req -> {
+    active.add(pool.getHikariPoolMXBean().getActiveConnections());
+    return Res.of(200, "{\"partNo\":\"A-100\",\"qty\":" + qty[0] + "}");
+});
+StockSyncService service = c.bean(StockSyncService.class);
+service.sync("A-100");
+c.row(1, "커넥션 " + active.get(0) + "개");
+service.syncInTransaction("A-100");
+c.row(2, "커넥션 " + active.get(1) + "개");
+c.check(c.count("TB_STOCK_HIST") == 2, "이력 2건");
+c.jdbc().execute("DROP TABLE TB_STOCK_HIST");
+qty[0] = 200;
+c.check(!c.error(() -> service.sync("A-100")).equals("정상"), "이력 에러");
+c.row(3, "QTY = " + c.jdbc().queryForObject("SELECT QTY FROM TB_STOCK WHERE PART_NO = 'A-100'", Integer.class));
+c.check(!c.error(() -> service.sync("B-200")).equals("정상"), "500 에러");
+c.row(4, "QTY = " + c.jdbc().queryForObject("SELECT QTY FROM TB_STOCK WHERE PART_NO = 'B-200'", Integer.class));
+
+### 연동 이력 남기기(업무가 롤백돼도 이력은 남게)
+> 요청 · 응답 · 상태 코드를 테이블에 남긴다. 이력 저장만 REQUIRES_NEW 로 따로 커밋해, 발주 저장이 롤백돼도 무엇을 보냈는지 찾을 수 있다. 업무 트랜잭션과 별도로 커넥션을 하나 더 쓰고, 비밀번호 · 토큰이 든 값은 이력에 넣기 전에 가린다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+    private final ApiHistService apiHistService;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url, ApiHistService apiHistService) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.apiHistService = apiHistService;
+    }
+
+    public void send(PoRequest request) {
+        ApiHist hist = new ApiHist("PO_SEND");
+        try {
+            ResponseEntity<String> response = restTemplate.postForEntity("/api/pos", request, String.class);
+            hist.setHttpStatus(response.getStatusCode().value());
+            hist.setResBody(response.getBody());
+        } catch (HttpStatusCodeException e) {
+            hist.setHttpStatus(e.getStatusCode().value());
+            hist.setResBody(e.getResponseBodyAsString());
+            throw e;
+        } catch (ResourceAccessException e) {
+            // 연결 실패 · 타임아웃은 상태 코드가 없다
+            hist.setErrMsg(e.getMessage());
+            throw e;
+        } finally {
+            apiHistService.save(hist, request);
+        }
+    }
+}
+--- WebClient
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+    private final ApiHistService apiHistService;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url, ApiHistService apiHistService) {
+        this.webClient = builder.baseUrl(url).build();
+        this.apiHistService = apiHistService;
+    }
+
+    public void send(PoRequest request) {
+        ApiHist hist = new ApiHist("PO_SEND");
+        try {
+            ResponseEntity<String> response = webClient.post()
+                    .uri("/api/pos")
+                    .bodyValue(request)
+                    .retrieve()
+                    .toEntity(String.class)
+                    .block();
+            hist.setHttpStatus(response.getStatusCode().value());
+            hist.setResBody(response.getBody());
+        } catch (WebClientResponseException e) {
+            hist.setHttpStatus(e.getStatusCode().value());
+            hist.setResBody(e.getResponseBodyAsString(StandardCharsets.UTF_8));
+            throw e;
+        } catch (WebClientRequestException e) {
+            // 연결 실패 · 타임아웃은 상태 코드가 없다
+            hist.setErrMsg(e.getMessage());
+            throw e;
+        } finally {
+            apiHistService.save(hist, request);
+        }
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+    private final ApiHistService apiHistService;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url, ApiHistService apiHistService) {
+        this.restClient = builder.baseUrl(url).build();
+        this.apiHistService = apiHistService;
+    }
+
+    public void send(PoRequest request) {
+        ApiHist hist = new ApiHist("PO_SEND");
+        try {
+            ResponseEntity<String> response = restClient.post()
+                    .uri("/api/pos")
+                    .body(request)
+                    .retrieve()
+                    .toEntity(String.class);
+            hist.setHttpStatus(response.getStatusCode().value());
+            hist.setResBody(response.getBody());
+        } catch (RestClientResponseException e) {
+            hist.setHttpStatus(e.getStatusCode().value());
+            hist.setResBody(e.getResponseBodyAsString());
+            throw e;
+        } catch (ResourceAccessException e) {
+            // 연결 실패 · 타임아웃은 상태 코드가 없다
+            hist.setErrMsg(e.getMessage());
+            throw e;
+        } finally {
+            apiHistService.save(hist, request);
+        }
+    }
+}
+--- 공통
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DataAccessException;
+
+@Service
+@RequiredArgsConstructor
+public class PoService {
+
+    private final PoApiClient poApiClient;
+    private final PoMapper poMapper;
+
+    @Transactional
+    public void order(PoRequest request) {
+        poMapper.insert(request);
+        poApiClient.send(request);
+    }
+}
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ApiHistService {
+
+    private final ApiHistMapper apiHistMapper;
+    private final ObjectMapper objectMapper;
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void save(ApiHist hist, Object request) {
+        try {
+            hist.setReqBody(objectMapper.writeValueAsString(request));
+            apiHistMapper.insert(hist);
+        } catch (JsonProcessingException | DataAccessException e) {
+            // 이력을 못 남겨도 업무는 계속한다
+            log.error("연동 이력 저장 실패. apiId={}", hist.getApiId(), e);
+        }
+    }
+}
+
+@Mapper
+public interface PoMapper {
+
+    @Insert({
+            "INSERT INTO TB_PO (",
+            "       PO_NO",
+            "     , VENDOR_CD",
+            "     , QTY",
+            ") VALUES (",
+            "       #{poNo}",
+            "     , #{vendorCd}",
+            "     , #{qty}",
+            ")"
+    })
+    int insert(PoRequest request);
+}
+
+@Mapper
+public interface ApiHistMapper {
+
+    @Insert({
+            "INSERT INTO TB_API_HIST (",
+            "       API_ID",
+            "     , REQ_BODY",
+            "     , RES_BODY",
+            "     , HTTP_STATUS",
+            "     , ERR_MSG",
+            "     , REG_DT",
+            ") VALUES (",
+            "       #{apiId}",
+            "     , #{reqBody, jdbcType=CLOB}",
+            "     , #{resBody, jdbcType=CLOB}",
+            "     , #{httpStatus, jdbcType=NUMERIC}",
+            "     , #{errMsg, jdbcType=CLOB}",
+            "     , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            ")"
+    })
+    int insert(ApiHist hist);
+}
+
+@Getter
+@Setter
+@RequiredArgsConstructor
+public class ApiHist {
+    private final String apiId;
+    private String reqBody;
+    private String resBody;
+    private Integer httpStatus;
+    private String errMsg;
+}
+
+@Getter
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private String vendorCd;
+    private int qty;
+}
+--- 동작
+상대가 200 을 주면 이력은 | 200 / {"partnerNo":"P-1"} | HTTP_STATUS / RES_BODY
+상대가 500 을 주면 TB_PO 는 | 1건 | 앞의 정상 1건뿐. 이번 발주는 롤백
+그때 이력은 | 500 / {"message":"점검 중"} | 따로 커밋해 롤백되지 않음
+응답 없이 연결이 끊기면 이력은 | HTTP_STATUS = null | ERR_MSG 에 원인이 남음
+이력에 남은 요청 | {"poNo":"PO-3","vendorCd":"V01","qty":5} | REQ_BODY
+이력 테이블에서 에러가 나면 | 정상 | 에러 로그만 남기고 발주는 저장됨
+--- 서버
+POST /api/pos | 200 | {"partnerNo":"P-1"}
+POST /api/pos | 500 | {"message":"점검 중"}
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_PO (PO_NO VARCHAR2(20) PRIMARY KEY, VENDOR_CD VARCHAR2(10), QTY NUMBER(10))");
+c.jdbc().execute("CREATE TABLE TB_API_HIST (API_ID VARCHAR2(30), REQ_BODY CLOB, RES_BODY CLOB, HTTP_STATUS NUMBER(3), ERR_MSG CLOB, REG_DT DATE)");
+PoService service = c.bean(PoService.class);
+service.order(new PoRequest("PO-1", "V01", 5));
+Map<String, Object> ok = c.jdbc().queryForMap("SELECT HTTP_STATUS, CAST(RES_BODY AS VARCHAR2(4000)) RES_BODY FROM TB_API_HIST WHERE REQ_BODY LIKE '%PO-1%'");
+c.row(1, ok.get("HTTP_STATUS") + " / " + ok.get("RES_BODY"));
+c.check(!c.error(() -> service.order(new PoRequest("PO-2", "V01", 5))).equals("정상"), "500 이면 예외");
+c.row(2, c.count("TB_PO") + "건");
+Map<String, Object> fail = c.jdbc().queryForMap("SELECT HTTP_STATUS, CAST(RES_BODY AS VARCHAR2(4000)) RES_BODY FROM TB_API_HIST WHERE REQ_BODY LIKE '%PO-2%'");
+c.row(3, fail.get("HTTP_STATUS") + " / " + fail.get("RES_BODY"));
+c.server().on("POST /api/pos", req -> new Res(0, new byte[0], Map.of(), 0));
+c.server().on("POST /api/pos", req -> new Res(0, new byte[0], Map.of(), 0));
+c.error(() -> service.order(new PoRequest("PO-X", "V01", 5)));
+c.check(!c.error(() -> service.order(new PoRequest("PO-3", "V01", 5))).equals("정상"), "끊기면 예외");
+Map<String, Object> drop = c.jdbc().queryForMap("SELECT HTTP_STATUS, CAST(REQ_BODY AS VARCHAR2(4000)) REQ_BODY, CAST(ERR_MSG AS VARCHAR2(4000)) ERR_MSG FROM TB_API_HIST WHERE REQ_BODY LIKE '%PO-3%'");
+c.row(4, "HTTP_STATUS = " + drop.get("HTTP_STATUS"));
+c.check(drop.get("ERR_MSG") != null, "ERR_MSG");
+c.row(5, drop.get("REQ_BODY"));
+c.jdbc().execute("DROP TABLE TB_API_HIST");
+for (int i = 0; i < 2; i++) {
+    c.server().on("POST /api/pos", req -> Res.of(200, "{}"));
+}
+c.error(() -> service.order(new PoRequest("PO-Y", "V01", 5)));
+c.row(6, c.error(() -> service.order(new PoRequest("PO-4", "V01", 5))));
+c.check(c.jdbc().queryForObject("SELECT COUNT(*) FROM TB_PO WHERE PO_NO = 'PO-4'", Integer.class) == 1, "발주 저장");
+c.check(c.log().contains("연동 이력 저장 실패"), "이력 에러 로그");
+
+### 커밋된 뒤에 알림 보내기
+> 주문이 롤백됐는데 알림이 나가는 일을 막는다. 이벤트를 던져 두면 커밋된 뒤에만 리스너가 돌고, 전송이 실패해도 주문은 그대로다. 리스너 안에서 DB 에 저장할 때는 REQUIRES_NEW 트랜잭션을 따로 연다.
+--- 설정
+notify.api.url=https://notify.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class NotifyApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public NotifyApiClient(RestTemplateBuilder builder, @Value("${notify.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void sendOrdered(String orderNo) {
+        restTemplate.postForEntity("/api/notify/orders/{orderNo}", null, Void.class, orderNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class NotifyApiClient {
+
+    private final WebClient webClient;
+
+    public NotifyApiClient(WebClient.Builder builder, @Value("${notify.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void sendOrdered(String orderNo) {
+        webClient.post()
+                .uri("/api/notify/orders/{orderNo}", orderNo)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class NotifyApiClient {
+
+    private final RestClient restClient;
+
+    public NotifyApiClient(RestClient.Builder builder, @Value("${notify.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void sendOrdered(String orderNo) {
+        restClient.post()
+                .uri("/api/notify/orders/{orderNo}", orderNo)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+@Service
+@RequiredArgsConstructor
+public class OrderService {
+
+    private final OrderMapper orderMapper;
+    private final ApplicationEventPublisher publisher;
+
+    @Transactional
+    public void order(String orderNo, int qty) {
+        orderMapper.insert(orderNo);
+        publisher.publishEvent(new OrderedEvent(orderNo));
+        orderMapper.insertItem(orderNo, qty);
+    }
+}
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class OrderedEventListener {
+
+    private final NotifyApiClient notifyApiClient;
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrdered(OrderedEvent event) {
+        try {
+            notifyApiClient.sendOrdered(event.getOrderNo());
+        } catch (RuntimeException e) {
+            // 주문은 이미 커밋됐으므로 알림 실패로 화면에 에러를 내지 않는다
+            log.error("주문 알림 전송 실패. orderNo={}", event.getOrderNo(), e);
+        }
+    }
+}
+
+@Getter
+@RequiredArgsConstructor
+public class OrderedEvent {
+    private final String orderNo;
+}
+
+@Mapper
+public interface OrderMapper {
+
+    @Insert({
+            "INSERT INTO TB_ORDER (",
+            "       ORDER_NO",
+            "     , ORDER_DT",
+            ") VALUES (",
+            "       #{orderNo}",
+            "     , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            ")"
+    })
+    int insert(@Param("orderNo") String orderNo);
+
+    @Insert({
+            "INSERT INTO TB_ORDER_ITEM (",
+            "       ORDER_NO",
+            "     , QTY",
+            ") VALUES (",
+            "       #{orderNo}",
+            "     , #{qty}",
+            ")"
+    })
+    int insertItem(@Param("orderNo") String orderNo, @Param("qty") int qty);
+}
+--- 동작
+order("O-1", 5) 가 저장되면 | POST /api/notify/orders/O-1 | 커밋된 뒤에 나감
+상대가 알림을 받은 때 TB_ORDER 의 O-1 | 1건 | 이미 커밋돼 상대가 바로 우리 쪽을 조회해도 주문이 보임
+품목 저장에서 에러가 나 롤백되면 | 0번 전송 | 이벤트를 먼저 던졌어도 안 나감
+상대가 500 을 주면 order() 는 | 정상 | 에러 로그만 남고 주문은 저장됨
+@Transactional 이 없는 메서드에서 이벤트를 던지면 | 0번 전송 | 리스너가 돌지 않음. 돌게 하려면 fallbackExecution = true
+--- 서버
+POST /api/notify/orders/O-3 | 500 | {"message":"error"}
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_ORDER (ORDER_NO VARCHAR2(20) PRIMARY KEY, ORDER_DT DATE)");
+c.jdbc().execute("CREATE TABLE TB_ORDER_ITEM (ORDER_NO VARCHAR2(20), QTY NUMBER(5) CHECK (QTY > 0))");
+int[] seen = {0};
+c.server().on("POST /api/notify/orders/O-1", req -> {
+    try (java.sql.Connection con = c.bean(javax.sql.DataSource.class).getConnection();
+         java.sql.ResultSet rs = con.createStatement().executeQuery("SELECT COUNT(*) FROM TB_ORDER WHERE ORDER_NO = 'O-1'")) {
+        rs.next();
+        seen[0] = rs.getInt(1);
+    }
+    return Res.of(200, "");
+});
+OrderService service = c.bean(OrderService.class);
+service.order("O-1", 5);
+c.row(1, c.server().last());
+c.row(2, seen[0] + "건");
+c.check(!c.error(() -> service.order("O-2", 0)).equals("정상"), "QTY 0 은 저장 에러");
+c.row(3, c.server().count("POST /api/notify/orders/O-2") + "번");
+c.row(4, c.error(() -> service.order("O-3", 1)));
+c.check(c.count("TB_ORDER") == 2 && c.log().contains("orderNo=O-3"), "주문 2건 · 로그");
+OrderService noTransaction = org.springframework.test.util.AopTestUtils.getTargetObject(service);
+noTransaction.order("O-4", 1);
+c.row(5, c.server().count("POST /api/notify/orders/O-4") + "번");
+
+### 보낼 것을 테이블에 쌓고 스케줄러로 보내기
+> 업무 저장과 전송 대기 저장을 한 트랜잭션으로 묶고, 전송은 스케줄러가 한다. 상대가 죽어 있어도 우리 화면은 저장되고 보낼 것이 빠지지 않는다. @EnableScheduling 을 메인 클래스에 붙이고, 서버가 2대 이상이면 「같은 건을 두 번 보내지 않기」 와 같이 쓴다.
+--- 설정
+erp.api.url=https://erp.example.com
+erp.send.delay=10000
+mybatis.configuration.map-underscore-to-camel-case=true
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class ErpApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public ErpApiClient(RestTemplateBuilder builder, @Value("${erp.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void send(String json) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        restTemplate.postForEntity("/api/receipts", new HttpEntity<>(json, headers), Void.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class ErpApiClient {
+
+    private final WebClient webClient;
+
+    public ErpApiClient(WebClient.Builder builder, @Value("${erp.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void send(String json) {
+        webClient.post()
+                .uri("/api/receipts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(json)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class ErpApiClient {
+
+    private final RestClient restClient;
+
+    public ErpApiClient(RestClient.Builder builder, @Value("${erp.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void send(String json) {
+        restClient.post()
+                .uri("/api/receipts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(json)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class ReceiptService {
+
+    private final ReceiptMapper receiptMapper;
+    private final ObjectMapper objectMapper;
+
+    @Transactional(rollbackFor = Exception.class)
+    public void receive(Receipt receipt) throws JsonProcessingException {
+        receiptMapper.insert(receipt);
+        receiptMapper.insertQueue(objectMapper.writeValueAsString(receipt));
+    }
+}
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class ReceiptSender {
+
+    private static final int MAX_ROWS = 100;
+
+    private final ReceiptMapper receiptMapper;
+    private final ErpApiClient erpApiClient;
+
+    @Scheduled(fixedDelayString = "${erp.send.delay}")
+    public void sendReady() {
+        for (SendQueue row : receiptMapper.selectReady(MAX_ROWS)) {
+            String status = "DONE";
+            try {
+                erpApiClient.send(row.getPayload());
+            } catch (RuntimeException e) {
+                // 한 건이 실패해도 다음 건은 보낸다
+                log.error("입고 전송 실패. seq={}", row.getSeq(), e);
+                status = "FAIL";
+            }
+            receiptMapper.updateStatus(row.getSeq(), status);
+        }
+    }
+}
+
+@Mapper
+public interface ReceiptMapper {
+
+    @Insert({
+            "INSERT INTO TB_RECEIPT (",
+            "       RECEIPT_NO",
+            "     , QTY",
+            ") VALUES (",
+            "       #{receiptNo}",
+            "     , #{qty}",
+            ")"
+    })
+    int insert(Receipt receipt);
+
+    @Insert({
+            "INSERT INTO TB_SEND_QUEUE (",
+            "       SEQ",
+            "     , PAYLOAD",
+            "     , STATUS",
+            "     , REG_DT",
+            ") VALUES (",
+            "       SQ_SEND_QUEUE.NEXTVAL",
+            "     , #{payload}",
+            "     , 'READY'",
+            "     , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            ")"
+    })
+    int insertQueue(@Param("payload") String payload);
+
+    @Select({
+            "SELECT",
+            "       b.SEQ",
+            "     , b.PAYLOAD",
+            "  FROM (",
+            "        SELECT",
+            "               a.SEQ",
+            "             , a.PAYLOAD",
+            "          FROM TB_SEND_QUEUE a",
+            "         WHERE a.STATUS = 'READY'",
+            "         ORDER BY a.SEQ",
+            "       ) b",
+            " WHERE ROWNUM <= #{maxRows}"
+    })
+    List<SendQueue> selectReady(@Param("maxRows") int maxRows);
+
+    @Update({
+            "UPDATE TB_SEND_QUEUE",
+            "   SET STATUS = #{status}",
+            "     , SEND_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            " WHERE SEQ = #{seq}"
+    })
+    int updateStatus(@Param("seq") long seq, @Param("status") String status);
+}
+
+@Getter
+@Setter
+public class SendQueue {
+    private long seq;
+    private String payload;
+}
+
+@Getter
+@AllArgsConstructor
+public class Receipt {
+    private String receiptNo;
+    private int qty;
+}
+--- 동작
+receive() 로 3건을 저장하면 | READY 3건 / 전송 0번 | 저장할 때는 상대를 부르지 않음
+저장 중 에러가 나 롤백되면 | READY 3건 | 대기 테이블에도 안 쌓임
+스케줄러가 돌 때 2번째 건만 500 이면 | DONE, FAIL, DONE | 3번째 건도 보냄
+나간 바디 | {"receiptNo":"R-1","qty":10} | 저장할 때 만든 JSON 그대로
+스케줄러가 한 번 더 돌면 | 전송 0번 | READY 만 고르므로 보낸 건은 다시 안 나감
+--- 서버
+POST /api/receipts | 200 | {}
+POST /api/receipts | 500 | {"message":"error"}
+POST /api/receipts | 200 | {}
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_RECEIPT (RECEIPT_NO VARCHAR2(20) PRIMARY KEY, QTY NUMBER(10))");
+c.jdbc().execute("CREATE TABLE TB_SEND_QUEUE (SEQ NUMBER(19) PRIMARY KEY, PAYLOAD VARCHAR2(4000), STATUS VARCHAR2(10), REG_DT DATE, SEND_DT DATE)");
+c.jdbc().execute("CREATE SEQUENCE SQ_SEND_QUEUE");
+ReceiptService service = c.bean(ReceiptService.class);
+for (int i = 1; i <= 3; i++) {
+    service.receive(new Receipt("R-" + i, i * 10));
+}
+String ready = "SELECT COUNT(*) FROM TB_SEND_QUEUE WHERE STATUS = 'READY'";
+c.row(1, "READY " + c.jdbc().queryForObject(ready, Integer.class) + "건 / 전송 " + c.server().requests().size() + "번");
+c.check(c.error(() -> service.receive(new Receipt("R-1", 1))).equals("DuplicateKeyException"), "중복 저장");
+c.row(2, "READY " + c.jdbc().queryForObject(ready, Integer.class) + "건");
+ReceiptSender sender = c.bean(ReceiptSender.class);
+sender.sendReady();
+c.row(3, String.join(", ", c.jdbc().queryForList("SELECT STATUS FROM TB_SEND_QUEUE ORDER BY SEQ", String.class)));
+c.row(4, c.server().requests().get(0).body());
+int before = c.server().requests().size();
+sender.sendReady();
+c.row(5, "전송 " + (c.server().requests().size() - before) + "번");
+
+### 같은 건을 두 번 보내지 않기
+> 단추를 두 번 누르거나 서버 2대의 스케줄러가 같이 돌아도, 상태를 READY 에서 SENDING 으로 바꾼 쪽 하나만 보낸다. 상태 변경이 바로 커밋돼야 하므로 send() 에 @Transactional 을 붙이지 않는다. 보내는 중에 서버가 꺼지면 SENDING 으로 남으니 오래된 SENDING 은 상대에 확인한 뒤 처리한다.
+--- 설정
+settle.api.url=https://settle.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class SettleApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public SettleApiClient(RestTemplateBuilder builder, @Value("${settle.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void send(String settleNo) {
+        restTemplate.postForEntity("/api/settles/{settleNo}", null, Void.class, settleNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class SettleApiClient {
+
+    private final WebClient webClient;
+
+    public SettleApiClient(WebClient.Builder builder, @Value("${settle.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void send(String settleNo) {
+        webClient.post()
+                .uri("/api/settles/{settleNo}", settleNo)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class SettleApiClient {
+
+    private final RestClient restClient;
+
+    public SettleApiClient(RestClient.Builder builder, @Value("${settle.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void send(String settleNo) {
+        restClient.post()
+                .uri("/api/settles/{settleNo}", settleNo)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import lombok.RequiredArgsConstructor;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+import org.springframework.stereotype.Service;
+
+@Service
+@RequiredArgsConstructor
+public class SettleService {
+
+    private final SettleMapper settleMapper;
+    private final SettleApiClient settleApiClient;
+
+    public boolean send(String settleNo) {
+        // READY 를 SENDING 으로 바꾼 쪽만 보낸다
+        if (settleMapper.changeStatus(settleNo, "READY", "SENDING") == 0) {
+            return false;
+        }
+        try {
+            settleApiClient.send(settleNo);
+        } catch (RuntimeException e) {
+            // 상대가 받았을 수도 있으므로 READY 로 되돌리지 않는다
+            settleMapper.changeStatus(settleNo, "SENDING", "FAIL");
+            throw e;
+        }
+        settleMapper.changeStatus(settleNo, "SENDING", "DONE");
+        return true;
+    }
+}
+
+@Mapper
+public interface SettleMapper {
+
+    @Update({
+            "UPDATE TB_SETTLE",
+            "   SET STATUS = #{toStatus}",
+            "     , UPD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            " WHERE SETTLE_NO = #{settleNo}",
+            "   AND STATUS = #{fromStatus}"
+    })
+    int changeStatus(@Param("settleNo") String settleNo, @Param("fromStatus") String fromStatus,
+                     @Param("toStatus") String toStatus);
+}
+--- 동작
+스레드 5개가 동시에 send("S-1") 을 부르면 | 전송 1번 | 1개만 true, 나머지 4개는 false
+이미 보낸 S-1 을 다시 부르면 | false | DONE 이라 고칠 행이 없음
+없는 번호를 부르면 | false | 상대를 부르지 않음
+상대가 500 을 주면 STATUS 는 | FAIL | 예외는 부른 쪽으로 올라감
+FAIL 인 건을 다시 부르면 | false | 상대에 확인한 뒤 READY 로 바꿔야 다시 나감
+--- 서버
+POST /api/settles/S-1 | 200 | {} || 지연=200
+POST /api/settles/S-2 | 500 | {"message":"error"}
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_SETTLE (SETTLE_NO VARCHAR2(20) PRIMARY KEY, STATUS VARCHAR2(10), UPD_DT DATE)");
+c.jdbc().execute("INSERT INTO TB_SETTLE VALUES ('S-1', 'READY', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))");
+c.jdbc().execute("INSERT INTO TB_SETTLE VALUES ('S-2', 'READY', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))");
+SettleService service = c.bean(SettleService.class);
+java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+List<java.util.concurrent.Future<Boolean>> results = new ArrayList<>();
+java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(5);
+for (int i = 0; i < 5; i++) {
+    results.add(pool.submit(() -> {
+        start.await();
+        return service.send("S-1");
+    }));
+}
+start.countDown();
+int sent = 0;
+for (java.util.concurrent.Future<Boolean> f : results) {
+    sent += f.get() ? 1 : 0;
+}
+pool.shutdown();
+c.check(sent == 1, "true 는 하나: " + sent);
+c.row(1, "전송 " + c.server().count("POST /api/settles/S-1") + "번");
+c.row(2, service.send("S-1"));
+c.row(3, service.send("S-9"));
+c.check(!c.error(() -> service.send("S-2")).equals("정상"), "500 이면 예외");
+c.row(4, c.jdbc().queryForObject("SELECT STATUS FROM TB_SETTLE WHERE SETTLE_NO = 'S-2'", String.class));
+c.row(5, service.send("S-2"));
+c.check(c.server().requests().size() == 2, "전송은 모두 2번");
+
+### 전송 실패 건만 다시 보내기(횟수 제한)
+> FAIL 인 건 가운데 TRY_CNT 가 3번 미만인 것만 골라 다시 보낸다. 횟수를 다 쓴 건은 저절로 나가지 않으므로 목록 화면에서 보고 처리한다. 응답만 늦고 상대는 받았을 수 있으니, 상대가 같은 msgNo 를 한 번만 처리하는지 확인한다.
+--- 설정
+sms.api.url=https://sms.example.com
+mybatis.configuration.map-underscore-to-camel-case=true
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class SmsApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public SmsApiClient(RestTemplateBuilder builder, @Value("${sms.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public void send(SmsRequest request) {
+        restTemplate.postForEntity("/api/sms", request, Void.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class SmsApiClient {
+
+    private final WebClient webClient;
+
+    public SmsApiClient(WebClient.Builder builder, @Value("${sms.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public void send(SmsRequest request) {
+        webClient.post()
+                .uri("/api/sms")
+                .bodyValue(request)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class SmsApiClient {
+
+    private final RestClient restClient;
+
+    public SmsApiClient(RestClient.Builder builder, @Value("${sms.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public void send(SmsRequest request) {
+        restClient.post()
+                .uri("/api/sms")
+                .body(request)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import java.util.List;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+import org.springframework.stereotype.Service;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class SmsResendService {
+
+    // 첫 전송까지 합친 횟수
+    private static final int MAX_TRY = 3;
+
+    private final SmsMapper smsMapper;
+    private final SmsApiClient smsApiClient;
+
+    public int resendFailed() {
+        int done = 0;
+        for (SmsRequest sms : smsMapper.selectFailed(MAX_TRY)) {
+            try {
+                smsApiClient.send(sms);
+            } catch (RuntimeException e) {
+                log.warn("문자 재전송 실패. msgNo={}", sms.getMsgNo(), e);
+                smsMapper.updateFail(sms.getMsgNo());
+                continue;
+            }
+            smsMapper.updateDone(sms.getMsgNo());
+            done++;
+        }
+        return done;
+    }
+}
+
+@Mapper
+public interface SmsMapper {
+
+    @Select({
+            "SELECT",
+            "       a.MSG_NO",
+            "     , a.PHONE",
+            "     , a.CONTENT",
+            "  FROM TB_SMS a",
+            " WHERE a.STATUS = 'FAIL'",
+            "   AND a.TRY_CNT < #{maxTry}",
+            " ORDER BY a.MSG_NO"
+    })
+    List<SmsRequest> selectFailed(@Param("maxTry") int maxTry);
+
+    @Update({
+            "UPDATE TB_SMS",
+            "   SET STATUS = 'DONE'",
+            "     , TRY_CNT = TRY_CNT + 1",
+            "     , SEND_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            " WHERE MSG_NO = #{msgNo}"
+    })
+    int updateDone(@Param("msgNo") String msgNo);
+
+    @Update({
+            "UPDATE TB_SMS",
+            "   SET TRY_CNT = TRY_CNT + 1",
+            " WHERE MSG_NO = #{msgNo}"
+    })
+    int updateFail(@Param("msgNo") String msgNo);
+}
+
+@Getter
+@Setter
+public class SmsRequest {
+    private String msgNo;
+    private String phone;
+    private String content;
+}
+--- 동작
+첫 전송에 실패한 M-1 · M-2 가 있을 때 1차 재전송 | 1건 성공 | M-1 은 또 실패, M-2 는 성공
+2차 재전송에서 나간 요청 | M-1 | 성공한 M-2 는 다시 안 나감
+2차까지 실패한 M-1 | FAIL / 3 | STATUS / TRY_CNT
+3차 재전송 | 전송 0번 | 3번을 다 써서 고르지 않음
+대기 중(READY)인 M-3 | READY / 0 | 실패 건이 아니므로 건드리지 않음
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_SMS (MSG_NO VARCHAR2(20) PRIMARY KEY, PHONE VARCHAR2(20), CONTENT VARCHAR2(200), STATUS VARCHAR2(10), TRY_CNT NUMBER(3), SEND_DT DATE)");
+c.jdbc().execute("INSERT INTO TB_SMS VALUES ('M-1', '010-0000-0001', '입고 완료', 'FAIL', 1, NULL)");
+c.jdbc().execute("INSERT INTO TB_SMS VALUES ('M-2', '010-0000-0002', '입고 완료', 'FAIL', 1, NULL)");
+c.jdbc().execute("INSERT INTO TB_SMS VALUES ('M-3', '010-0000-0003', '입고 완료', 'READY', 0, NULL)");
+c.server().on("POST /api/sms", req -> Res.of(req.body().contains("M-1") ? 500 : 200, "{}"));
+java.util.function.Function<String, String> state = no -> {
+    Map<String, Object> m = c.jdbc().queryForMap("SELECT STATUS, TRY_CNT FROM TB_SMS WHERE MSG_NO = ?", no);
+    return m.get("STATUS") + " / " + m.get("TRY_CNT");
+};
+SmsResendService service = c.bean(SmsResendService.class);
+c.row(1, service.resendFailed() + "건");
+c.check(c.server().requests().size() == 2 && state.apply("M-2").equals("DONE / 2"), "1차 2번 전송");
+service.resendFailed();
+List<Req> all = c.server().requests();
+StringBuilder second = new StringBuilder();
+for (Req r : all.subList(2, all.size())) {
+    second.append(new com.fasterxml.jackson.databind.ObjectMapper().readTree(r.body()).get("msgNo").asText());
+}
+c.row(2, second);
+c.row(3, state.apply("M-1"));
+service.resendFailed();
+c.row(4, "전송 " + (c.server().requests().size() - all.size()) + "번");
+c.row(5, state.apply("M-3"));
+
+### 받은 목록을 있으면 수정, 없으면 등록
+> 거래처처럼 상대가 주는 목록을 우리 테이블에 맞춘다. 거래처 코드로 MERGE 하므로 같은 목록을 여러 번 받아도 행이 늘지 않는다. 응답을 다 받은 뒤 트랜잭션을 열고, 중간에 에러가 나면 전부 롤백한다.
+--- 설정
+vendor.api.url=https://vendor.example.com
+--- RestTemplate
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class VendorApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${vendor.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public List<Vendor> getVendors() {
+        return restTemplate.exchange("/api/vendors", HttpMethod.GET, null,
+                new ParameterizedTypeReference<List<Vendor>>() {}).getBody();
+    }
+}
+--- WebClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class VendorApiClient {
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<Vendor> getVendors() {
+        return webClient.get()
+                .uri("/api/vendors")
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<List<Vendor>>() {})
+                .block();
+    }
+}
+--- RestClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class VendorApiClient {
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${vendor.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<Vendor> getVendors() {
+        return restClient.get()
+                .uri("/api/vendors")
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<Vendor>>() {});
+    }
+}
+--- 공통
+import java.util.List;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Update;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+@RequiredArgsConstructor
+public class VendorSyncService {
+
+    private final VendorApiClient vendorApiClient;
+    private final VendorMapper vendorMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public int sync() {
+        List<Vendor> vendors = vendorApiClient.getVendors();
+        if (vendors == null) {
+            throw new IllegalStateException("거래처 응답이 비어 있습니다.");
+        }
+        transactionTemplate.executeWithoutResult(status -> {
+            for (Vendor vendor : vendors) {
+                vendorMapper.merge(vendor);
+            }
+        });
+        return vendors.size();
+    }
+}
+
+@Mapper
+public interface VendorMapper {
+
+    @Update({
+            "MERGE INTO TB_VENDOR a",
+            "USING DUAL",
+            "   ON (a.VENDOR_CD = #{vendorCd})",
+            " WHEN MATCHED THEN",
+            "      UPDATE",
+            "         SET a.VENDOR_NM = #{vendorNm, jdbcType=VARCHAR}",
+            "           , a.UPD_DT = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            " WHEN NOT MATCHED THEN",
+            "      INSERT (",
+            "              VENDOR_CD",
+            "            , VENDOR_NM",
+            "            , REG_DT",
+            "      ) VALUES (",
+            "              #{vendorCd}",
+            "            , #{vendorNm, jdbcType=VARCHAR}",
+            "            , (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')",
+            "      )"
+    })
+    int merge(Vendor vendor);
+}
+
+@Getter
+@Setter
+public class Vendor {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+처음에 V01 · V02 를 받으면 | V01=가나상사, V02=다라산업 | 2건 등록
+다음에 이름이 바뀐 V02 와 새 V03 을 받으면 | V01=가나상사, V02=다라테크, V03=null | V02 는 수정, V03 은 등록. 이름이 null 이어도 저장됨
+이번 목록에 없는 V01 은 | V01=가나상사 | 지우지 않음. 삭제까지 맞추려면 상대가 삭제 여부를 줘야 함
+받은 목록에 거래처 코드가 없는 건이 섞이면 | 3건 | 전부 롤백되어 앞의 상태 그대로
+상대가 [] 를 주면 | 0 | 바뀌는 것 없음
+--- 서버
+GET /api/vendors | 200 | [{"vendorCd":"V01","vendorNm":"가나상사"},{"vendorCd":"V02","vendorNm":"다라산업"}]
+GET /api/vendors | 200 | [{"vendorCd":"V02","vendorNm":"다라테크"},{"vendorCd":"V03","vendorNm":null}]
+GET /api/vendors | 200 | [{"vendorCd":"V04","vendorNm":"마바물산"},{"vendorCd":null,"vendorNm":"코드 없음"}]
+GET /api/vendors | 200 | []
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_VENDOR (VENDOR_CD VARCHAR2(10) PRIMARY KEY, VENDOR_NM VARCHAR2(100), REG_DT DATE, UPD_DT DATE)");
+java.util.function.Supplier<List<String>> rows = () -> c.jdbc().query("SELECT VENDOR_CD, VENDOR_NM FROM TB_VENDOR ORDER BY VENDOR_CD", (rs, n) -> rs.getString(1) + "=" + rs.getString(2));
+VendorSyncService service = c.bean(VendorSyncService.class);
+service.sync();
+c.row(1, String.join(", ", rows.get()));
+service.sync();
+c.row(2, String.join(", ", rows.get()));
+c.row(3, rows.get().get(0));
+c.check(!c.error(service::sync).equals("정상"), "코드가 없으면 에러");
+c.row(4, rows.get().size() + "건");
+c.row(5, service.sync());
+
+### 상대에는 보냈는데 우리 저장이 실패하면 취소 호출
+> 상대 시스템은 우리 트랜잭션으로 롤백되지 않으므로, 저장이 실패하면 상대의 취소 API 를 부른다. 취소까지 실패하면 상대 쪽에만 발주가 남으므로 상대 번호를 에러 로그에 남겨 손으로 맞춘다.
+--- 설정
+po.api.url=https://po.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public PoResponse create(PoRequest request) {
+        return restTemplate.postForObject("/api/pos", request, PoResponse.class);
+    }
+
+    public void cancel(String partnerPoNo) {
+        restTemplate.delete("/api/pos/{partnerPoNo}", partnerPoNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PoApiClient {
+
+    private final WebClient webClient;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse create(PoRequest request) {
+        return webClient.post()
+                .uri("/api/pos")
+                .bodyValue(request)
+                .retrieve()
+                .bodyToMono(PoResponse.class)
+                .block();
+    }
+
+    public void cancel(String partnerPoNo) {
+        webClient.delete()
+                .uri("/api/pos/{partnerPoNo}", partnerPoNo)
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private final RestClient restClient;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public PoResponse create(PoRequest request) {
+        return restClient.post()
+                .uri("/api/pos")
+                .body(request)
+                .retrieve()
+                .body(PoResponse.class);
+    }
+
+    public void cancel(String partnerPoNo) {
+        restClient.delete()
+                .uri("/api/pos/{partnerPoNo}", partnerPoNo)
+                .retrieve()
+                .toBodilessEntity();
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.springframework.stereotype.Service;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PoService {
+
+    private final PoApiClient poApiClient;
+    private final PoMapper poMapper;
+
+    public void order(PoRequest request) {
+        PoResponse response = poApiClient.create(request);
+        if (response == null || response.getPartnerPoNo() == null) {
+            throw new IllegalStateException("상대 발주 번호가 없습니다. poNo=" + request.getPoNo());
+        }
+        try {
+            poMapper.insert(request.getPoNo(), request.getQty(), response.getPartnerPoNo());
+        } catch (RuntimeException e) {
+            cancelQuietly(request.getPoNo(), response.getPartnerPoNo());
+            throw e;
+        }
+    }
+
+    // 취소가 실패해도 부른 쪽에는 원래 저장 에러를 알린다
+    private void cancelQuietly(String poNo, String partnerPoNo) {
+        try {
+            poApiClient.cancel(partnerPoNo);
+        } catch (RuntimeException e) {
+            log.error("상대 발주 취소 실패, 확인 필요. poNo={}, partnerPoNo={}", poNo, partnerPoNo, e);
+        }
+    }
+}
+
+@Mapper
+public interface PoMapper {
+
+    @Insert({
+            "INSERT INTO TB_PO (",
+            "       PO_NO",
+            "     , QTY",
+            "     , PARTNER_PO_NO",
+            ") VALUES (",
+            "       #{poNo}",
+            "     , #{qty}",
+            "     , #{partnerPoNo}",
+            ")"
+    })
+    int insert(@Param("poNo") String poNo, @Param("qty") int qty, @Param("partnerPoNo") String partnerPoNo);
+}
+
+@Getter
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String partnerPoNo;
+}
+--- 동작
+발주와 저장이 다 되면 | 취소 0번 | TB_PO 에 상대 번호 P-1 저장
+이미 있는 PO_NO 라 저장이 실패하면 | DELETE /api/pos/P-2 | 방금 만든 상대 발주를 취소
+그때 부른 쪽이 받는 예외 | DuplicateKeyException | 취소 결과가 아니라 저장 에러
+취소도 500 이면 부른 쪽이 받는 예외 | DuplicateKeyException | 로그에 partnerPoNo=P-3 이 남음
+상대가 발주부터 거절하면(400) | 취소 0번 | 만든 것이 없으므로 취소하지 않음
+--- 서버
+POST /api/pos | 200 | {"partnerPoNo":"P-1"}
+POST /api/pos | 200 | {"partnerPoNo":"P-2"}
+POST /api/pos | 200 | {"partnerPoNo":"P-3"}
+POST /api/pos | 400 | {"message":"수량 오류"}
+DELETE /api/pos/P-2 | 204 |
+DELETE /api/pos/P-3 | 500 | {"message":"error"}
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_PO (PO_NO VARCHAR2(20) PRIMARY KEY, QTY NUMBER(10), PARTNER_PO_NO VARCHAR2(20))");
+PoService service = c.bean(PoService.class);
+service.order(new PoRequest("PO-1", 5));
+c.row(1, "취소 " + c.server().count("DELETE") + "번");
+c.check("P-1".equals(c.jdbc().queryForObject("SELECT PARTNER_PO_NO FROM TB_PO", String.class)), "P-1 저장");
+String second = c.error(() -> service.order(new PoRequest("PO-1", 5)));
+c.row(2, c.server().last());
+c.row(3, second);
+c.row(4, c.error(() -> service.order(new PoRequest("PO-1", 5))));
+c.check(c.log().contains("partnerPoNo=P-3"), "로그");
+int before = c.server().count("DELETE");
+c.check(!c.error(() -> service.order(new PoRequest("PO-2", 0))).equals("정상"), "400 이면 예외");
+c.row(5, "취소 " + (c.server().count("DELETE") - before) + "번");
+
+### 상대가 준 번호를 우리 테이블에 저장
+> 배송을 접수하고 받은 송장 번호를 출하 행에 넣는다. 이미 번호가 있으면 다시 접수하지 않아 송장이 두 장 나오지 않는다. 동시에 두 번 눌리는 것까지 막으려면 「같은 건을 두 번 보내지 않기」 처럼 상태를 먼저 바꾼다.
+--- 설정
+delivery.api.url=https://delivery.example.com
+mybatis.configuration.map-underscore-to-camel-case=true
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class DeliveryApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public DeliveryApiClient(RestTemplateBuilder builder, @Value("${delivery.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public DeliveryResponse request(Shipment shipment) {
+        return restTemplate.postForObject("/api/deliveries", shipment, DeliveryResponse.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private final WebClient webClient;
+
+    public DeliveryApiClient(WebClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public DeliveryResponse request(Shipment shipment) {
+        return webClient.post()
+                .uri("/api/deliveries")
+                .bodyValue(shipment)
+                .retrieve()
+                .bodyToMono(DeliveryResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class DeliveryApiClient {
+
+    private final RestClient restClient;
+
+    public DeliveryApiClient(RestClient.Builder builder, @Value("${delivery.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public DeliveryResponse request(Shipment shipment) {
+        return restClient.post()
+                .uri("/api/deliveries")
+                .body(shipment)
+                .retrieve()
+                .body(DeliveryResponse.class);
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+@Service
+@RequiredArgsConstructor
+public class ShipmentService {
+
+    private final ShipmentMapper shipmentMapper;
+    private final DeliveryApiClient deliveryApiClient;
+
+    public String requestDelivery(String shipNo) {
+        Shipment shipment = shipmentMapper.select(shipNo);
+        if (shipment == null) {
+            throw new IllegalArgumentException("출하 번호가 없습니다. shipNo=" + shipNo);
+        }
+        // 이미 접수한 출하는 받은 송장 번호를 그대로 준다
+        if (shipment.getInvoiceNo() != null) {
+            return shipment.getInvoiceNo();
+        }
+        DeliveryResponse response = deliveryApiClient.request(shipment);
+        if (response == null || !StringUtils.hasText(response.getInvoiceNo())) {
+            throw new IllegalStateException("송장 번호가 비어 있습니다. shipNo=" + shipNo);
+        }
+        shipmentMapper.updateInvoiceNo(shipNo, response.getInvoiceNo());
+        return response.getInvoiceNo();
+    }
+}
+
+@Mapper
+public interface ShipmentMapper {
+
+    @Select({
+            "SELECT",
+            "       a.SHIP_NO",
+            "     , a.ADDRESS",
+            "     , a.INVOICE_NO",
+            "  FROM TB_SHIPMENT a",
+            " WHERE a.SHIP_NO = #{shipNo}"
+    })
+    Shipment select(@Param("shipNo") String shipNo);
+
+    @Update({
+            "UPDATE TB_SHIPMENT",
+            "   SET INVOICE_NO = #{invoiceNo}",
+            " WHERE SHIP_NO = #{shipNo}"
+    })
+    int updateInvoiceNo(@Param("shipNo") String shipNo, @Param("invoiceNo") String invoiceNo);
+}
+
+@Getter
+@Setter
+public class Shipment {
+    private String shipNo;
+    private String address;
+    @JsonIgnore
+    private String invoiceNo;
+}
+
+@Getter
+@Setter
+public class DeliveryResponse {
+    private String invoiceNo;
+}
+--- 동작
+requestDelivery("SH-1") | 6000-0001 | TB_SHIPMENT.INVOICE_NO 에도 저장
+나간 바디 | {"shipNo":"SH-1","address":"울산 1공장"} | @JsonIgnore 를 붙인 invoiceNo 는 안 나감
+같은 출하를 다시 접수하면 | 6000-0001 | 상대를 다시 부르지 않음
+상대가 {"invoiceNo":""} 를 주면 | IllegalStateException | INVOICE_NO 는 빈 채로 남아 다시 접수할 수 있음
+없는 출하 번호 | IllegalArgumentException | 상대를 부르지 않음
+--- 서버
+POST /api/deliveries | 200 | {"invoiceNo":"6000-0001"}
+POST /api/deliveries | 200 | {"invoiceNo":""}
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_SHIPMENT (SHIP_NO VARCHAR2(20) PRIMARY KEY, ADDRESS VARCHAR2(200), INVOICE_NO VARCHAR2(30))");
+c.jdbc().execute("INSERT INTO TB_SHIPMENT VALUES ('SH-1', '울산 1공장', NULL)");
+c.jdbc().execute("INSERT INTO TB_SHIPMENT VALUES ('SH-2', '아산 2공장', NULL)");
+ShipmentService service = c.bean(ShipmentService.class);
+String sql = "SELECT INVOICE_NO FROM TB_SHIPMENT WHERE SHIP_NO = ?";
+String first = service.requestDelivery("SH-1");
+c.row(1, first);
+c.check(first.equals(c.jdbc().queryForObject(sql, String.class, "SH-1")), "저장");
+c.row(2, c.server().last().body());
+c.row(3, service.requestDelivery("SH-1"));
+c.check(c.server().requests().size() == 1, "한 번만 호출");
+c.row(4, c.error(() -> service.requestDelivery("SH-2")));
+c.check(c.jdbc().queryForObject(sql, String.class, "SH-2") == null, "빈 채로");
+c.row(5, c.error(() -> service.requestDelivery("SH-9")));
+c.check(c.server().requests().size() == 2, "부르지 않음");
+
+### 마지막으로 받은 시각 이후 바뀐 것만 받기
+> 전체 목록 대신 지난번에 받은 것 뒤로 바뀐 부품만 받는다. 기준 시각은 우리 서버 시계가 아니라 받은 데이터의 updatedAt 가운데 가장 늦은 값을 쓴다. 같은 시각에 바뀐 건을 놓치지 않게 그 시각부터 다시 받고, 두 번 받은 건은 MERGE 로 덮어쓴다.
+--- 설정
+part.api.url=https://part.example.com
+mybatis.configuration.map-underscore-to-camel-case=true
+--- RestTemplate
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PartApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PartApiClient(RestTemplateBuilder builder, @Value("${part.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public List<Part> getChanged(String updatedFrom) {
+        return restTemplate.exchange("/api/parts?updatedFrom={updatedFrom}", HttpMethod.GET, null,
+                new ParameterizedTypeReference<List<Part>>() {}, updatedFrom).getBody();
+    }
+}
+--- WebClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PartApiClient {
+
+    private final WebClient webClient;
+
+    public PartApiClient(WebClient.Builder builder, @Value("${part.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public List<Part> getChanged(String updatedFrom) {
+        return webClient.get()
+                .uri("/api/parts?updatedFrom={updatedFrom}", updatedFrom)
+                .retrieve()
+                .bodyToMono(new ParameterizedTypeReference<List<Part>>() {})
+                .block();
+    }
+}
+--- RestClient
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PartApiClient {
+
+    private final RestClient restClient;
+
+    public PartApiClient(RestClient.Builder builder, @Value("${part.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public List<Part> getChanged(String updatedFrom) {
+        return restClient.get()
+                .uri("/api/parts?updatedFrom={updatedFrom}", updatedFrom)
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<Part>>() {});
+    }
+}
+--- 공통
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+@RequiredArgsConstructor
+public class PartSyncService {
+
+    private static final String SYNC_ID = "PART";
+    // 받은 적이 없으면 이 시각부터 모두 받는다
+    private static final LocalDateTime FIRST_TIME = LocalDateTime.of(2000, 1, 1, 0, 0);
+    private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+
+    private final PartApiClient partApiClient;
+    private final PartMapper partMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public int sync() {
+        LocalDateTime saved = partMapper.selectLastTime(SYNC_ID);
+        LocalDateTime from = saved == null ? FIRST_TIME : saved;
+        List<Part> parts = partApiClient.getChanged(from.format(FORMAT));
+        if (parts == null || parts.isEmpty()) {
+            return 0;
+        }
+        // 부품과 기준 시각을 같이 커밋해야 저장이 실패했을 때 같은 구간을 다시 받는다
+        transactionTemplate.executeWithoutResult(status -> {
+            LocalDateTime last = from;
+            for (Part part : parts) {
+                partMapper.mergePart(part);
+                if (part.getUpdatedAt().isAfter(last)) {
+                    last = part.getUpdatedAt();
+                }
+            }
+            partMapper.mergeLastTime(SYNC_ID, last);
+        });
+        return parts.size();
+    }
+}
+
+@Mapper
+public interface PartMapper {
+
+    @Select({
+            "SELECT",
+            "       a.LAST_DT",
+            "  FROM TB_SYNC_TIME a",
+            " WHERE a.SYNC_ID = #{syncId}"
+    })
+    LocalDateTime selectLastTime(@Param("syncId") String syncId);
+
+    @Update({
+            "MERGE INTO TB_SYNC_TIME a",
+            "USING DUAL",
+            "   ON (a.SYNC_ID = #{syncId})",
+            " WHEN MATCHED THEN",
+            "      UPDATE",
+            "         SET a.LAST_DT = #{lastDt}",
+            " WHEN NOT MATCHED THEN",
+            "      INSERT (",
+            "              SYNC_ID",
+            "            , LAST_DT",
+            "      ) VALUES (",
+            "              #{syncId}",
+            "            , #{lastDt}",
+            "      )"
+    })
+    int mergeLastTime(@Param("syncId") String syncId, @Param("lastDt") LocalDateTime lastDt);
+
+    @Update({
+            "MERGE INTO TB_PART a",
+            "USING DUAL",
+            "   ON (a.PART_NO = #{partNo})",
+            " WHEN MATCHED THEN",
+            "      UPDATE",
+            "         SET a.PART_NM = #{partNm, jdbcType=VARCHAR}",
+            " WHEN NOT MATCHED THEN",
+            "      INSERT (",
+            "              PART_NO",
+            "            , PART_NM",
+            "      ) VALUES (",
+            "              #{partNo}",
+            "            , #{partNm, jdbcType=VARCHAR}",
+            "      )"
+    })
+    int mergePart(Part part);
+}
+
+@Getter
+@Setter
+public class Part {
+    private String partNo;
+    private String partNm;
+    private LocalDateTime updatedAt;
+}
+--- 동작
+처음 받을 때 | updatedFrom=2000-01-01T00:00:00 | 저장된 시각이 없어 전부 받음
+2건(09:10, 09:25)을 받은 뒤 다시 받을 때 | updatedFrom=2026-03-02T09:25:00 | 받은 값 중 가장 늦은 시각부터
+09:25 에 받은 A-2 가 또 오면 TB_PART 는 | 2건 | MERGE 라 행이 늘지 않음
+저장하다 에러가 난 뒤 다시 받을 때 | updatedFrom=2026-03-02T09:25:00 | 기준 시각도 롤백되어 같은 구간을 다시 받음
+바뀐 것이 없어 [] 가 오면 | 0 | 기준 시각은 그대로
+--- 서버
+GET /api/parts | 200 | [{"partNo":"A-1","partNm":"브래킷","updatedAt":"2026-03-02T09:10:00"},{"partNo":"A-2","partNm":"볼트","updatedAt":"2026-03-02T09:25:00"}]
+GET /api/parts | 200 | [{"partNo":"A-2","partNm":"볼트 M8","updatedAt":"2026-03-02T09:25:00"}]
+GET /api/parts | 200 | [{"partNo":"A-3","partNm":"너트","updatedAt":"2026-03-02T10:00:00"},{"partNo":null,"partNm":"번호 없음","updatedAt":"2026-03-02T10:05:00"}]
+GET /api/parts | 200 | []
+--- 확인
+c.jdbc().execute("CREATE TABLE TB_SYNC_TIME (SYNC_ID VARCHAR2(20) PRIMARY KEY, LAST_DT TIMESTAMP)");
+c.jdbc().execute("CREATE TABLE TB_PART (PART_NO VARCHAR2(20) PRIMARY KEY, PART_NM VARCHAR2(100))");
+java.util.function.Supplier<String> query = () -> java.net.URLDecoder.decode(c.server().last().uri().split("\\?")[1], java.nio.charset.StandardCharsets.UTF_8);
+PartSyncService service = c.bean(PartSyncService.class);
+service.sync();
+c.row(1, query.get());
+service.sync();
+c.row(2, query.get());
+c.row(3, c.count("TB_PART") + "건");
+c.check(!c.error(service::sync).equals("정상"), "번호가 없으면 에러");
+c.check(c.count("TB_PART") == 2, "A-3 도 롤백");
+int none = service.sync();
+c.row(4, query.get());
+c.row(5, none);

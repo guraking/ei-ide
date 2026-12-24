@@ -225,7 +225,7 @@ public final class ConsoleOpener {
     PsiNavigationSupport.getInstance().createNavigatable(project, file, caret).navigate(true);
   }
 
-  static boolean isConsole(VirtualFile file) {
+  public static boolean isConsole(VirtualFile file) {
     return file != null && file.getUserData(CONFIG_ID) != null;
   }
 

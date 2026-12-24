@@ -6,6 +6,7 @@ import com.intellij.ide.DataManager;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.ActionGroup;
+import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonShortcuts;
@@ -73,8 +74,10 @@ import ei.db.DbConfig;
 import ei.db.DbSessions;
 import ei.db.DbSettings;
 import ei.db.EiDbBundle;
+import ei.db.Notify;
 import ei.db.ai.AiChat;
 import ei.db.ai.AiEngine;
+import ei.db.ai.AiGpus;
 import ei.db.ai.AiImages;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiParts;
@@ -165,6 +168,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final double INPUT_SHARE = 0.4;
   /** 엔진을 켜는 동안 쥐는 자물쇠. */
   private static final Object STARTING = new Object();
+  private static final double GB = 1024.0 * 1024 * 1024;
   /** 다시 보내는 앞 대화 수(질문 + 답). */
   private static final int HISTORY = 6;
   /** 엔진을 이 IDE 가 켰는지. IDE 를 끌 때 그때만 끈다. */
@@ -201,6 +205,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private String runningModel;
   /** 엔진을 켜거나 끄는 중. */
   private boolean switching;
+  /** 모델 메뉴를 열려고 그래픽 카드를 읽는 중(그동안 또 누르면 메뉴를 두 번 열지 않는다). */
+  private boolean readingCards;
   /** 답을 받는 중. */
   private boolean busy;
   private final List<AiChat.Message> history = new ArrayList<>();
@@ -408,14 +414,26 @@ public final class AiChatWindow extends JPanel implements Disposable {
     revalidate();
   }
 
-  /** 모델 목록을 열고, 고르면 바로 바꾼다. 엔진이 켜져 있으면 고른 모델로 다시 켠다. 폴더를 정하지 않았으면 폴더부터 고른다. */
+  /** 모델 · 그래픽 카드 목록을 열고, 고르면 바로 바꾼다. 엔진이 켜져 있으면 고른 모델로 다시 켠다. 폴더를 정하지 않았으면 폴더부터 고른다. */
   private void pickModel() {
     if (home() == null) {
       chooseHome();
       return;
     }
     List<Path> models = loadModels();
-    if (models.isEmpty()) return;
+    if (models.isEmpty() || readingCards) return;
+    readingCards = true;
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      List<AiGpus.Gpu> cards = AiGpus.cards();
+      AiGpus.Choice choice = AiGpus.choice();
+      ApplicationManager.getApplication().invokeLater(() -> {
+        readingCards = false;
+        if (modelButton.isShowing() && modelButton.isEnabled()) showModels(models, cards, choice);
+      });
+    });
+  }
+
+  private void showModels(List<Path> models, List<AiGpus.Gpu> cards, AiGpus.Choice choice) {
     DefaultActionGroup menu = new DefaultActionGroup();
     for (Path m : models) {
       AnAction item = DumbAwareAction.create(e -> useModel(m));
@@ -423,7 +441,71 @@ public final class AiChatWindow extends JPanel implements Disposable {
       item.getTemplatePresentation().setIcon(m.equals(model) ? AllIcons.Actions.Checked : EmptyIcon.ICON_16);
       menu.add(item);
     }
+    addCards(menu, cards, choice);
     popup(menu, modelButton);
+  }
+
+  /** 그래픽 카드마다 쓰는 메모리. 카드가 둘 이상이거나 고른 카드가 있으면 어느 카드를 쓸지 고른다. */
+  private void addCards(DefaultActionGroup menu, List<AiGpus.Gpu> cards, AiGpus.Choice choice) {
+    if (cards.isEmpty()) return;
+    menu.addSeparator(EiDbBundle.message("ai.gpu"));
+    if (cards.size() == 1 && choice.id().equals(AiGpus.AUTO)) {
+      menu.add(cardItem(cardText("ai.gpu.info", cards.get(0)), false, null));
+      return;
+    }
+    menu.add(cardItem(EiDbBundle.message("ai.gpu.auto"), choice.id().equals(AiGpus.AUTO), new AiGpus.Choice(AiGpus.AUTO, "")));
+    boolean found = choice.id().equals(AiGpus.AUTO) || choice.id().equals(AiGpus.ALL);
+    for (AiGpus.Gpu g : cards) {
+      boolean on = g.uuid().equals(choice.id());
+      found |= on;
+      menu.add(cardItem(cardText("ai.gpu.only", g), on, new AiGpus.Choice(g.uuid(), g.name())));
+    }
+    if (!found) menu.add(cardItem(EiDbBundle.message("ai.gpu.gone", choice.name()), true, null));
+    menu.add(cardItem(EiDbBundle.message("ai.gpu.all", cards.size()), choice.id().equals(AiGpus.ALL), new AiGpus.Choice(AiGpus.ALL, "")));
+  }
+
+  private static String cardText(String key, AiGpus.Gpu g) {
+    return EiDbBundle.message(key, g.name(), g.used() / GB, g.total() / GB);
+  }
+
+  /** choice 가 null 이면 보이기만 하는 줄. */
+  private AnAction cardItem(String text, boolean on, AiGpus.Choice choice) {
+    AnAction item = new DumbAwareAction() {
+      @Override public void actionPerformed(@NotNull AnActionEvent e) { useCards(choice); }
+      @Override public void update(@NotNull AnActionEvent e) { e.getPresentation().setEnabled(choice != null); }
+      @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
+    };
+    item.getTemplatePresentation().setText(text, false);
+    item.getTemplatePresentation().setIcon(on ? AllIcons.Actions.Checked : EmptyIcon.ICON_16);
+    return item;
+  }
+
+  /** 고른 카드를 기억하고, 켜져 있는 엔진이 다른 카드를 쓰고 있으면 다시 켠다. */
+  private void useCards(AiGpus.Choice choice) {
+    if (busy || switching) return;
+    input.requestFocusInWindow();
+    switching = true;
+    updateButtons();
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      boolean restart = false;
+      String failed = null;
+      AiEngine.Running running = AiEngine.running().orElse(null);
+      try {
+        AiGpus.choose(choice);
+        Path home = home();
+        restart = running != null && home != null && AiGpus.needsRestart(home.resolve(AiEngine.MODELS).resolve(running.model()), running);
+      }
+      catch (IOException e) {
+        failed = e.getMessage();
+      }
+      boolean again = restart;
+      String text = failed;
+      ApplicationManager.getApplication().invokeLater(() -> {
+        switching = false;
+        showEngine(running, text);
+        if (again) startEngine(true, null);
+      });
+    });
   }
 
   private void useModel(Path m) {
@@ -584,7 +666,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private static void popup(DefaultActionGroup menu, JComponent at) {
     JBPopupFactory.getInstance()
-      .createActionGroupPopup(null, menu, DataManager.getInstance().getDataContext(at), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false)
+      .createActionGroupPopup(null, menu, DataManager.getInstance().getDataContext(at), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true)
       .show(new RelativePoint(at, new Point(0, 0)));
   }
 
@@ -637,7 +719,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       AiEngine.Running r = AiEngine.running().orElse(null);
       ApplicationManager.getApplication().invokeLater(() -> {
         if (busy || switching || (r == null ? runningModel == null : r.model().equals(runningModel))) return;
-        showEngine(r, r == null ? EiDbBundle.message("ai.engine.off.status") : EiDbBundle.message("ai.engine.on.status", AiEngine.label(r.variant())));
+        showEngine(r, r == null ? EiDbBundle.message("ai.engine.off.status") : EiDbBundle.message("ai.engine.on.status", AiGpus.label(r)));
       });
     });
   }
@@ -719,6 +801,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 엔진을 켜고(켜져 있으면 그대로) then 을 백그라운드에서 잇는다. 화면 스레드에서 부른다. */
   private void startEngine(Runnable then) {
+    startEngine(false, then);
+  }
+
+  /** restart 면 같은 모델이 켜져 있어도 끄고 다시 켠다. */
+  private void startEngine(boolean restart, Runnable then) {
     Path home = home();
     Path chosen = model;
     if (home == null || chosen == null) {
@@ -729,14 +816,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
       return;
     }
     String name = chosen.getFileName().toString();
-    switching = !name.equals(runningModel);
+    switching = restart || !name.equals(runningModel);
     updateButtons();
     new Task.Backgroundable(project, EiDbBundle.message("ai.engine.starting"), true) {
       @Override public void run(@NotNull ProgressIndicator indicator) {
         try {
           // ▶ 를 누르고 바로 질문을 보내도 엔진을 두 번 켜지 않는다.
           synchronized (STARTING) {
-            boolean already = AiEngine.running().filter(r -> r.model().equals(name)).isPresent();
+            boolean already = !restart && AiEngine.running().filter(r -> r.model().equals(name)).isPresent();
             if (!already) {
               String warn = AiEngine.memoryWarning(chosen);
               if (warn != null && !confirm(warn)) {
@@ -746,12 +833,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
                 return;
               }
             }
-            AiEngine.Running r = AiEngine.start(home, chosen, text -> {
+            AiEngine.Running r = AiEngine.start(home, chosen, restart, text -> {
               indicator.setText(text);
               setStatus(text);
             });
-            if (!already) STARTED_HERE.set(true);
-            engineIs(r, EiDbBundle.message("ai.engine.on.status", AiEngine.label(r.variant())));
+            if (!already) {
+              STARTED_HERE.set(true);
+              String missing = AiGpus.missing(r);
+              if (missing != null) Notify.warning(project, missing);
+            }
+            engineIs(r, EiDbBundle.message("ai.engine.on.status", AiGpus.label(r)));
           }
           if (then != null) then.run();
         }

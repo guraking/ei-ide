@@ -1,0 +1,3477 @@
+## 인증 · 토큰 갱신
+### API Key 를 헤더로 보내기
+> 발급받은 키를 모든 요청의 헤더에 넣는다. 클라이언트를 만들 때 한 번만 정하면 메서드마다 쓰지 않아도 된다.
+> 헤더 이름(X-API-KEY)은 상대 API 문서에 적힌 대로 바꾼다. 키는 코드에 쓰지 않고 프로퍼티로 뺀다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.key=change-me
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private static final String API_KEY_HEADER = "X-API-KEY";
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.key}") String apiKey) {
+        this.restTemplate = builder.rootUri(url)
+                .defaultHeader(API_KEY_HEADER, apiKey)
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    public PoResponse register(PoRequest po) {
+        return restTemplate.postForObject("/api/pos", po, PoResponse.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private static final String API_KEY_HEADER = "X-API-KEY";
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.key}") String apiKey) {
+        this.webClient = builder.baseUrl(url)
+                .defaultHeader(API_KEY_HEADER, apiKey)
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    public PoResponse register(PoRequest po) {
+        return webClient.post()
+                .uri("/api/pos")
+                .bodyValue(po)
+                .retrieve()
+                .bodyToMono(PoResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private static final String API_KEY_HEADER = "X-API-KEY";
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.key}") String apiKey) {
+        this.restClient = builder.baseUrl(url)
+                .defaultHeader(API_KEY_HEADER, apiKey)
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    public PoResponse register(PoRequest po) {
+        return restClient.post()
+                .uri("/api/pos")
+                .body(po)
+                .retrieve()
+                .body(PoResponse.class);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private String vendorCd;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String poNo;
+    private String status;
+}
+--- 동작
+getStock("A-100") 의 X-API-KEY 헤더 | change-me | 프로퍼티에 적은 키
+register(po) 의 X-API-KEY 헤더 | change-me | POST 에도 저절로 들어감
+키가 틀려 상대가 401 을 주면 | Unauthorized | 상대에 따라 403(Forbidden)이 오기도 함
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+POST /api/pos | 201 | {"poNo":"PO-1","status":"OPEN"}
+GET /api/stocks/B-200 | 401 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+api.getStock("A-100");
+c.row(1, c.server().last().header("X-API-KEY"));
+api.register(new PoRequest("PO-1", "V001", 10));
+c.row(2, c.server().last().header("X-API-KEY"));
+c.row(3, c.error(() -> api.getStock("B-200")));
+
+### API Key 를 쿼리 파라미터로 보내기
+> 공공 데이터 API 처럼 키를 주소 뒤에 붙이라는 곳에 쓴다. 키도 {serviceKey} 자리에 넣어야 + / = 글자가 저절로 인코딩된다. RestTemplate 은 rootUri 로 만들면 + 를 그대로 보내므로 DefaultUriBuilderFactory 를 쓴다.
+> 키를 인코딩된 것과 디코딩된 것 두 가지로 주면 디코딩된 키를 쓴다. 인코딩된 키(%2B 가 든 것)를 넣으면 두 번 인코딩되어 인증에 실패한다.
+> 주소는 접속 로그에 남으므로 헤더로도 받는 상대라면 헤더로 보낸다.
+--- 설정
+holiday.api.url=https://holiday.example.com
+holiday.api.service-key=abc+12/x==
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.DefaultUriBuilderFactory;
+
+@Service
+public class HolidayApiClient {
+
+    private final RestTemplate restTemplate;
+    private final String serviceKey;
+
+    public HolidayApiClient(RestTemplateBuilder builder, @Value("${holiday.api.url}") String url,
+            @Value("${holiday.api.service-key}") String serviceKey) {
+        // rootUri 로 만들면 값에 든 + 가 인코딩되지 않아 상대가 공백으로 읽는다
+        this.restTemplate = builder.uriTemplateHandler(new DefaultUriBuilderFactory(url)).build();
+        this.serviceKey = serviceKey;
+    }
+
+    public HolidayResponse getHolidays(int year) {
+        return restTemplate.getForObject("/api/holidays?year={year}&serviceKey={serviceKey}",
+                HolidayResponse.class, year, serviceKey);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class HolidayApiClient {
+
+    private final WebClient webClient;
+    private final String serviceKey;
+
+    public HolidayApiClient(WebClient.Builder builder, @Value("${holiday.api.url}") String url,
+            @Value("${holiday.api.service-key}") String serviceKey) {
+        this.webClient = builder.baseUrl(url).build();
+        this.serviceKey = serviceKey;
+    }
+
+    public HolidayResponse getHolidays(int year) {
+        return webClient.get()
+                .uri("/api/holidays?year={year}&serviceKey={serviceKey}", year, serviceKey)
+                .retrieve()
+                .bodyToMono(HolidayResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class HolidayApiClient {
+
+    private final RestClient restClient;
+    private final String serviceKey;
+
+    public HolidayApiClient(RestClient.Builder builder, @Value("${holiday.api.url}") String url,
+            @Value("${holiday.api.service-key}") String serviceKey) {
+        this.restClient = builder.baseUrl(url).build();
+        this.serviceKey = serviceKey;
+    }
+
+    public HolidayResponse getHolidays(int year) {
+        return restClient.get()
+                .uri("/api/holidays?year={year}&serviceKey={serviceKey}", year, serviceKey)
+                .retrieve()
+                .body(HolidayResponse.class);
+    }
+}
+--- 공통
+import java.util.List;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class HolidayResponse {
+    private int totalCount;
+    private List<String> dates;
+}
+--- 동작
+getHolidays(2026) | GET /api/holidays?year=2026&serviceKey=abc%2B12%2Fx%3D%3D | + / = 가 한 번만 인코딩됨
+상대가 읽는 키 | abc+12/x== | 디코딩하면 발급받은 키와 같음
+응답 | 2건 | dates 의 개수
+키가 틀려 상대가 401 을 주면 | Unauthorized | 200 으로 답하고 바디에 에러를 적는 상대도 있으니 바디도 확인
+--- 서버
+GET /api/holidays | 200 | {"totalCount":2,"dates":["2026-01-01","2026-03-01"]}
+GET /api/holidays | 401 |
+--- 확인
+HolidayApiClient api = c.bean(HolidayApiClient.class);
+HolidayResponse r = api.getHolidays(2026);
+String uri = c.server().last().uri();
+c.row(1, c.server().last());
+c.row(2, java.net.URLDecoder.decode(uri.substring(uri.indexOf("serviceKey=") + "serviceKey=".length()), "UTF-8"));
+c.row(3, r.getDates().size() + "건");
+c.row(4, c.error(() -> api.getHolidays(2025)));
+
+### Basic 인증으로 호출
+> 아이디:비밀번호를 Base64 로 바꿔 Authorization 헤더에 넣는 방식이다. 오래된 사내 시스템 · 배치 연동에 많다.
+> Base64 는 암호화가 아니라 누구나 되돌릴 수 있으므로 https 주소에만 쓴다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.username=moa
+stock.api.password=change-me
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.username}") String username, @Value("${stock.api.password}") String password) {
+        this.restTemplate = builder.rootUri(url)
+                .basicAuthentication(username, password)
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.username}") String username, @Value("${stock.api.password}") String password) {
+        this.webClient = builder.baseUrl(url)
+                .defaultHeaders(headers -> headers.setBasicAuth(username, password))
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.username}") String username, @Value("${stock.api.password}") String password) {
+        this.restClient = builder.baseUrl(url)
+                .defaultHeaders(headers -> headers.setBasicAuth(username, password))
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+나가는 Authorization 헤더 | Basic bW9hOmNoYW5nZS1tZQ== | 모든 요청에 저절로 들어감
+상대가 디코딩하면 | moa:change-me | 아이디와 비밀번호가 그대로 보이므로 https 필수
+비밀번호가 틀려 401 이면 | Unauthorized | 다시 불러도 같으므로 재시도하지 않음
+비밀번호에 한글이 있으면 | IllegalArgumentException | 상대가 UTF-8 로 읽으면 마지막 파라미터로 StandardCharsets.UTF_8 을 넘김
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+GET /api/stocks/B-200 | 401 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+api.getStock("A-100");
+String header = c.server().last().header("Authorization");
+c.row(1, header);
+c.row(2, new String(Base64.getDecoder().decode(header.substring("Basic ".length())), "UTF-8"));
+c.row(3, c.error(() -> api.getStock("B-200")));
+String korean = c.error(() -> new org.springframework.http.HttpHeaders().setBasicAuth("moa", "비밀번호"));
+c.row(4, korean);
+c.check(c.error(() -> new org.springframework.boot.web.client.RestTemplateBuilder().basicAuthentication("moa", "비밀번호", java.nio.charset.StandardCharsets.UTF_8).build()).equals("정상")
+        && c.error(() -> new org.springframework.http.HttpHeaders().setBasicAuth("moa", "비밀번호", java.nio.charset.StandardCharsets.UTF_8)).equals("정상"), "UTF-8 로도 안 됩니다.");
+
+### 고정 Bearer 토큰으로 호출
+> 상대가 만료 없는(또는 몇 달짜리) 토큰을 미리 발급해 준 경우다. 받은 토큰을 프로퍼티에 두고 모든 요청에 넣는다.
+> 토큰이 바뀌면 프로퍼티를 고치고 다시 띄워야 한다. 한두 시간마다 만료되는 토큰이면 「받은 토큰을 만료 전까지 재사용」 을 쓴다.
+--- 설정
+push.api.url=https://push.example.com
+push.api.token=change-me
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PushApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public PushApiClient(RestTemplateBuilder builder, @Value("${push.api.url}") String url,
+            @Value("${push.api.token}") String token) {
+        this.restTemplate = builder.rootUri(url)
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .build();
+    }
+
+    public PushResponse send(PushRequest push) {
+        return restTemplate.postForObject("/api/messages", push, PushResponse.class);
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PushApiClient {
+
+    private final WebClient webClient;
+
+    public PushApiClient(WebClient.Builder builder, @Value("${push.api.url}") String url,
+            @Value("${push.api.token}") String token) {
+        this.webClient = builder.baseUrl(url)
+                .defaultHeaders(headers -> headers.setBearerAuth(token))
+                .build();
+    }
+
+    public PushResponse send(PushRequest push) {
+        return webClient.post()
+                .uri("/api/messages")
+                .bodyValue(push)
+                .retrieve()
+                .bodyToMono(PushResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PushApiClient {
+
+    private final RestClient restClient;
+
+    public PushApiClient(RestClient.Builder builder, @Value("${push.api.url}") String url,
+            @Value("${push.api.token}") String token) {
+        this.restClient = builder.baseUrl(url)
+                .defaultHeaders(headers -> headers.setBearerAuth(token))
+                .build();
+    }
+
+    public PushResponse send(PushRequest push) {
+        return restClient.post()
+                .uri("/api/messages")
+                .body(push)
+                .retrieve()
+                .body(PushResponse.class);
+    }
+}
+--- 공통
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+public class PushRequest {
+    private String userId;
+    private String message;
+}
+
+@Getter
+@Setter
+public class PushResponse {
+    private String messageId;
+}
+--- 동작
+나가는 Authorization 헤더 | Bearer change-me | 「Bearer」 뒤에 한 칸 띄우고 토큰
+응답 | M-1 | 보낸 알림 번호
+토큰이 폐기돼 401 이면 | Unauthorized | 새 토큰을 받아 프로퍼티를 바꿔야 함
+--- 서버
+POST /api/messages | 200 | {"messageId":"M-1"}
+POST /api/messages | 401 |
+--- 확인
+PushApiClient api = c.bean(PushApiClient.class);
+PushResponse r = api.send(new PushRequest("user01", "발주가 승인되었습니다."));
+c.row(1, c.server().last().header("Authorization"));
+c.row(2, r.getMessageId());
+c.row(3, c.error(() -> api.send(new PushRequest("user01", "다시"))));
+
+### 토큰 발급 받기(client_credentials 폼)
+> OAuth2 서버 간 연동에서 토큰을 받는 요청이다. JSON 이 아니라 폼(application/x-www-form-urlencoded)으로 보내야 하며, JSON 으로 보내면 대개 400 이 온다.
+> 토큰은 로그에 찍지 않는다. 부를 때마다 발급받지 말고 다음 예제처럼 재사용한다.
+--- 설정
+auth.api.url=https://auth.example.com
+auth.api.client-id=moa-client
+auth.api.client-secret=change-me
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class TokenClient {
+
+    private final RestTemplate restTemplate;
+    private final String clientId;
+    private final String clientSecret;
+
+    public TokenClient(RestTemplateBuilder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restTemplate.postForObject("/oauth/token", form, TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class TokenClient {
+
+    private final WebClient webClient;
+    private final String clientId;
+    private final String clientSecret;
+
+    public TokenClient(WebClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.webClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = webClient.post()
+                .uri("/oauth/token")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .block();
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class TokenClient {
+
+    private final RestClient restClient;
+    private final String clientId;
+    private final String clientSecret;
+
+    public TokenClient(RestClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restClient.post()
+                .uri("/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class TokenResponse {
+    @JsonProperty("access_token")
+    private String accessToken;
+    @JsonProperty("expires_in")
+    private long expiresIn;
+}
+--- 동작
+나가는 바디 | grant_type=client_credentials&client_id=moa-client&client_secret=change-me | 특수문자는 저절로 인코딩됨
+나가는 Content-Type | application/x-www-form-urlencoded | 뒤에 charset 이 붙기도 하지만 뜻은 같음
+응답의 expires_in | 3600 | 초 단위. 1시간 동안 쓸 수 있음
+client_secret 이 틀려 401 이면 | Unauthorized | 상대에 따라 400(BadRequest)이 오기도 함
+200 인데 access_token 이 없으면 | IllegalStateException | 빈 토큰으로 업무 API 를 부르기 전에 멈춤
+--- 서버
+POST /oauth/token | 200 | {"access_token":"T1","token_type":"Bearer","expires_in":3600}
+POST /oauth/token | 401 | {"error":"invalid_client"}
+POST /oauth/token | 200 | {"error":"temporarily_unavailable"}
+--- 확인
+TokenClient api = c.bean(TokenClient.class);
+TokenResponse token = api.issue();
+c.check("T1".equals(token.getAccessToken()), "토큰을 못 읽었습니다.");
+c.row(1, c.server().last().body());
+c.row(2, c.server().last().header("Content-Type").split(";")[0]);
+c.row(3, token.getExpiresIn());
+c.row(4, c.error(api::issue));
+c.row(5, c.error(api::issue));
+
+### 받은 토큰을 만료 전까지 재사용
+> 부를 때마다 토큰을 받으면 느리고 발급 한도에 걸린다. 받은 토큰을 메모리에 두고 expires_in 이 지나면 다시 받는다.
+> 토큰은 인터셉터(WebClient 는 filter)가 넣으므로 업무 메서드에는 토큰 코드가 없다. 서버가 여러 대면 서버마다 하나씩 받는다.
+--- 설정
+stock.api.url=https://stock.example.com
+auth.api.url=https://auth.example.com
+auth.api.client-id=moa-client
+auth.api.client-secret=change-me
+--- RestTemplate
+import java.io.IOException;
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        request.getHeaders().setBearerAuth(tokenProvider.getToken());
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestTemplate restTemplate;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(RestTemplateBuilder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(expiresAt)) {
+            return accessToken;
+        }
+        TokenResponse token = issue();
+        accessToken = token.getAccessToken();
+        expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restTemplate.postForObject("/oauth/token", form, TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- WebClient
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.webClient = builder.baseUrl(url)
+                .filter(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    private Mono<ClientResponse> addToken(ClientRequest request, ExchangeFunction next) {
+        // 토큰 발급은 block() 을 쓰므로 응답 스레드가 아닌 boundedElastic 에서 부른다
+        return Mono.fromCallable(tokenProvider::getToken)
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(token -> next.exchange(withToken(request, token)));
+    }
+
+    private ClientRequest withToken(ClientRequest request, String token) {
+        return ClientRequest.from(request).headers(headers -> headers.setBearerAuth(token)).build();
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final WebClient webClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(WebClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.webClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(expiresAt)) {
+            return accessToken;
+        }
+        TokenResponse token = issue();
+        accessToken = token.getAccessToken();
+        expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = webClient.post()
+                .uri("/oauth/token")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .block();
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        request.getHeaders().setBearerAuth(tokenProvider.getToken());
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestClient restClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(RestClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(expiresAt)) {
+            return accessToken;
+        }
+        TokenResponse token = issue();
+        accessToken = token.getAccessToken();
+        expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restClient.post()
+                .uri("/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class TokenResponse {
+    @JsonProperty("access_token")
+    private String accessToken;
+    @JsonProperty("expires_in")
+    private long expiresIn;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+getStock 을 두 번 부르면 | 토큰 발급 1번 | 두 번째는 받아 둔 토큰을 씀
+두 번째 호출의 Authorization 헤더 | Bearer T1 | 인터셉터가 넣음
+만료 시간이 지난 뒤 부르면 | 토큰 발급 2번 | 새로 받음
+그때의 Authorization 헤더 | Bearer T2 | 새 토큰
+발급이 401 로 실패하면 | Unauthorized | 업무 API 는 부르지 않고 예외가 그대로 올라옴
+--- 서버
+POST /oauth/token | 200 | {"access_token":"T1","token_type":"Bearer","expires_in":1}
+POST /oauth/token | 200 | {"access_token":"T2","token_type":"Bearer","expires_in":1}
+POST /oauth/token | 401 |
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.function.Supplier<String> issued = () -> "토큰 발급 " + c.server().count("POST /oauth/token") + "번";
+java.util.function.Supplier<String> auth = () -> c.server().last().header("Authorization");
+api.getStock("A-100");
+api.getStock("A-100");
+c.row(1, issued.get());
+c.row(2, auth.get());
+Thread.sleep(1100);
+api.getStock("A-100");
+c.row(3, issued.get());
+c.row(4, auth.get());
+Thread.sleep(1100);
+c.row(5, c.error(() -> api.getStock("A-100")));
+c.check(c.server().count("GET ") == 3, "토큰 없이 불렀습니다.");
+
+### 만료 직전에 미리 갱신
+> 만료 시각에 딱 맞춰 쓰면 요청이 가는 사이 만료되어 401 이 난다. 만료 60초 전부터 새로 받는다.
+> 미리 받다가 실패해도 쓰던 토큰이 아직 살아 있으면 그것으로 계속 부르므로, 인증 서버가 잠깐 죽어도 업무 호출이 끊기지 않는다.
+--- 설정
+stock.api.url=https://stock.example.com
+auth.api.url=https://auth.example.com
+auth.api.client-id=moa-client
+auth.api.client-secret=change-me
+--- RestTemplate
+import java.io.IOException;
+import java.time.Instant;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        request.getHeaders().setBearerAuth(tokenProvider.getToken());
+        return execution.execute(request, body);
+    }
+}
+
+@Slf4j
+@Component
+public class TokenProvider {
+
+    private static final long RENEW_BEFORE_SEC = 60;
+
+    private final RestTemplate restTemplate;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+    private Instant renewAt = Instant.EPOCH;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(RestTemplateBuilder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(renewAt)) {
+            return accessToken;
+        }
+        try {
+            TokenResponse token = issue();
+            // 유효 시간이 아주 짧은 토큰은 절반이 지났을 때 갱신한다
+            long renewBefore = Math.min(RENEW_BEFORE_SEC, token.getExpiresIn() / 2);
+            accessToken = token.getAccessToken();
+            expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+            renewAt = expiresAt.minusSeconds(renewBefore);
+        } catch (RuntimeException e) {
+            if (!Instant.now().isBefore(expiresAt)) {
+                throw e;
+            }
+            log.warn("토큰 미리 갱신 실패. 쓰던 토큰을 만료까지 계속 쓴다.", e);
+        }
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restTemplate.postForObject("/oauth/token", form, TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- WebClient
+import java.time.Instant;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.webClient = builder.baseUrl(url)
+                .filter(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    private Mono<ClientResponse> addToken(ClientRequest request, ExchangeFunction next) {
+        // 토큰 발급은 block() 을 쓰므로 응답 스레드가 아닌 boundedElastic 에서 부른다
+        return Mono.fromCallable(tokenProvider::getToken)
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(token -> next.exchange(withToken(request, token)));
+    }
+
+    private ClientRequest withToken(ClientRequest request, String token) {
+        return ClientRequest.from(request).headers(headers -> headers.setBearerAuth(token)).build();
+    }
+}
+
+@Slf4j
+@Component
+public class TokenProvider {
+
+    private static final long RENEW_BEFORE_SEC = 60;
+
+    private final WebClient webClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+    private Instant renewAt = Instant.EPOCH;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(WebClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.webClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(renewAt)) {
+            return accessToken;
+        }
+        try {
+            TokenResponse token = issue();
+            // 유효 시간이 아주 짧은 토큰은 절반이 지났을 때 갱신한다
+            long renewBefore = Math.min(RENEW_BEFORE_SEC, token.getExpiresIn() / 2);
+            accessToken = token.getAccessToken();
+            expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+            renewAt = expiresAt.minusSeconds(renewBefore);
+        } catch (RuntimeException e) {
+            if (!Instant.now().isBefore(expiresAt)) {
+                throw e;
+            }
+            log.warn("토큰 미리 갱신 실패. 쓰던 토큰을 만료까지 계속 쓴다.", e);
+        }
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = webClient.post()
+                .uri("/oauth/token")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .block();
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.time.Instant;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        request.getHeaders().setBearerAuth(tokenProvider.getToken());
+        return execution.execute(request, body);
+    }
+}
+
+@Slf4j
+@Component
+public class TokenProvider {
+
+    private static final long RENEW_BEFORE_SEC = 60;
+
+    private final RestClient restClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+    private Instant renewAt = Instant.EPOCH;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(RestClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(renewAt)) {
+            return accessToken;
+        }
+        try {
+            TokenResponse token = issue();
+            // 유효 시간이 아주 짧은 토큰은 절반이 지났을 때 갱신한다
+            long renewBefore = Math.min(RENEW_BEFORE_SEC, token.getExpiresIn() / 2);
+            accessToken = token.getAccessToken();
+            expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+            renewAt = expiresAt.minusSeconds(renewBefore);
+        } catch (RuntimeException e) {
+            if (!Instant.now().isBefore(expiresAt)) {
+                throw e;
+            }
+            log.warn("토큰 미리 갱신 실패. 쓰던 토큰을 만료까지 계속 쓴다.", e);
+        }
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restClient.post()
+                .uri("/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class TokenResponse {
+    @JsonProperty("access_token")
+    private String accessToken;
+    @JsonProperty("expires_in")
+    private long expiresIn;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+expires_in 4초 토큰을 받고 바로 두 번 부르면 | 토큰 발급 1번 | 갱신할 때(2초 뒤)가 아직 안 됨
+2초 뒤 갱신하려는데 인증 서버가 503 이면 | Bearer T1 | 만료 전이라 쓰던 토큰으로 부름
+바로 다음 호출에서 갱신에 성공하면 | Bearer T2 | 만료되기 전에 새 토큰으로 바뀜
+expires_in 3600초 토큰을 다시 갱신하는 때 | 3540초 뒤 | 만료 60초 전
+--- 서버
+POST /oauth/token | 200 | {"access_token":"T1","token_type":"Bearer","expires_in":4}
+POST /oauth/token | 503 |
+POST /oauth/token | 200 | {"access_token":"T2","token_type":"Bearer","expires_in":3600}
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.function.Supplier<String> issued = () -> "토큰 발급 " + c.server().count("POST /oauth/token") + "번";
+java.util.function.Supplier<String> auth = () -> c.server().last().header("Authorization");
+api.getStock("A-100");
+api.getStock("A-100");
+c.row(1, issued.get());
+Thread.sleep(2100);
+api.getStock("A-100");
+c.row(2, auth.get());
+c.check(c.log().contains("토큰 미리 갱신 실패"), "warn 로그가 없습니다.");
+api.getStock("A-100");
+c.row(3, auth.get());
+Instant renewAt = (Instant) org.springframework.test.util.ReflectionTestUtils.getField(c.bean(TokenProvider.class), "renewAt");
+c.row(4, Math.round(Duration.between(Instant.now(), renewAt).toMillis() / 1000.0) + "초 뒤");
+
+### 401 이면 토큰을 다시 받아 한 번만 재호출
+> 상대가 만료 시간을 안 알려 주거나, 만료 전인데도 토큰을 폐기하는 경우에 쓴다. 401 을 받으면 새 토큰으로 바꿔 같은 요청을 한 번만 다시 보낸다.
+> 새 토큰으로도 401 이면 권한 문제이므로 그대로 실패시킨다. 되풀이하면 끝없이 발급하게 된다. 401 은 상대가 처리하지 않은 요청이라 POST 도 다시 보내도 된다.
+--- 설정
+stock.api.url=https://stock.example.com
+auth.api.url=https://auth.example.com
+auth.api.client-id=moa-client
+auth.api.client-secret=change-me
+--- RestTemplate
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    public PoResponse register(PoRequest po) {
+        return restTemplate.postForObject("/api/pos", po, PoResponse.class);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        String token = tokenProvider.getToken();
+        request.getHeaders().setBearerAuth(token);
+        ClientHttpResponse response = execution.execute(request, body);
+        if (response.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
+            return response;
+        }
+        // 401 이면 토큰을 새로 받아 한 번만 다시 부른다
+        response.close();
+        request.getHeaders().setBearerAuth(tokenProvider.renew());
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestTemplate restTemplate;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+
+    public TokenProvider(RestTemplateBuilder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        return accessToken == null ? renew() : accessToken;
+    }
+
+    public synchronized String renew() {
+        accessToken = issue().getAccessToken();
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restTemplate.postForObject("/oauth/token", form, TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.webClient = builder.baseUrl(url)
+                .filter(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    public PoResponse register(PoRequest po) {
+        return webClient.post()
+                .uri("/api/pos")
+                .bodyValue(po)
+                .retrieve()
+                .bodyToMono(PoResponse.class)
+                .block();
+    }
+
+    private Mono<ClientResponse> addToken(ClientRequest request, ExchangeFunction next) {
+        // 토큰 발급은 block() 을 쓰므로 응답 스레드가 아닌 boundedElastic 에서 부른다
+        return Mono.fromCallable(tokenProvider::getToken)
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(token -> next.exchange(withToken(request, token))
+                        .flatMap(response -> retryIfUnauthorized(response, request, next)));
+    }
+
+    // 401 이면 토큰을 새로 받아 한 번만 다시 부른다
+    private Mono<ClientResponse> retryIfUnauthorized(ClientResponse response, ClientRequest request, ExchangeFunction next) {
+        if (response.statusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
+            return Mono.just(response);
+        }
+        return response.releaseBody()
+                .then(Mono.fromCallable(tokenProvider::renew).subscribeOn(Schedulers.boundedElastic()))
+                .flatMap(token -> next.exchange(withToken(request, token)));
+    }
+
+    private ClientRequest withToken(ClientRequest request, String token) {
+        return ClientRequest.from(request).headers(headers -> headers.setBearerAuth(token)).build();
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final WebClient webClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+
+    public TokenProvider(WebClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.webClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        return accessToken == null ? renew() : accessToken;
+    }
+
+    public synchronized String renew() {
+        accessToken = issue().getAccessToken();
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = webClient.post()
+                .uri("/oauth/token")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .block();
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- RestClient
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    public PoResponse register(PoRequest po) {
+        return restClient.post()
+                .uri("/api/pos")
+                .body(po)
+                .retrieve()
+                .body(PoResponse.class);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        String token = tokenProvider.getToken();
+        request.getHeaders().setBearerAuth(token);
+        ClientHttpResponse response = execution.execute(request, body);
+        if (response.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
+            return response;
+        }
+        // 401 이면 토큰을 새로 받아 한 번만 다시 부른다
+        response.close();
+        request.getHeaders().setBearerAuth(tokenProvider.renew());
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestClient restClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+
+    public TokenProvider(RestClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        return accessToken == null ? renew() : accessToken;
+    }
+
+    public synchronized String renew() {
+        accessToken = issue().getAccessToken();
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restClient.post()
+                .uri("/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class TokenResponse {
+    @JsonProperty("access_token")
+    private String accessToken;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private String vendorCd;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String poNo;
+    private String status;
+}
+--- 동작
+쓰던 토큰 T1 이 폐기돼 401 이 오면 | 재고 조회 2번 | 새 토큰으로 바로 다시 부름
+다시 부를 때 Authorization 헤더 | Bearer T2 | 부르는 쪽은 401 이 있었는지 모름
+다음 호출 | 토큰 발급 2번 | 새 토큰을 계속 씀. 더 발급하지 않음
+등록(POST)이 401 이면 | 바디 1가지 | 같은 바디로 다시 보냄
+새 토큰으로도 401 이면 | Unauthorized | 권한이 없는 것이므로 그대로 실패
+이때 나간 요청 | 재고 조회 2번 | 두 번에서 멈춤
+--- 서버
+POST /oauth/token | 200 | {"access_token":"T1","token_type":"Bearer"}
+POST /oauth/token | 200 | {"access_token":"T2","token_type":"Bearer"}
+POST /oauth/token | 200 | {"access_token":"T3","token_type":"Bearer"}
+POST /oauth/token | 200 | {"access_token":"T4","token_type":"Bearer"}
+GET /api/stocks/A-100 | 401 |
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+POST /api/pos | 401 |
+POST /api/pos | 201 | {"poNo":"PO-1","status":"OPEN"}
+GET /api/stocks/B-200 | 401 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.function.Supplier<String> issued = () -> "토큰 발급 " + c.server().count("POST /oauth/token") + "번";
+java.util.function.Supplier<String> auth = () -> c.server().last().header("Authorization");
+api.getStock("A-100");
+c.row(1, "재고 조회 " + c.server().count("GET /api/stocks/A-100") + "번");
+c.row(2, auth.get());
+api.getStock("A-100");
+c.row(3, issued.get());
+api.register(new PoRequest("PO-1", "V001", 10));
+Set<String> bodies = new HashSet<>();
+for (Req r : c.server().requests()) {
+    if (r.toString().equals("POST /api/pos")) {
+        bodies.add(r.body());
+    }
+}
+c.check(c.server().count("POST /api/pos") == 2 && !bodies.contains(""), "등록을 다시 보내지 않았습니다.");
+c.row(4, "바디 " + bodies.size() + "가지");
+c.row(5, c.error(() -> api.getStock("B-200")));
+c.row(6, "재고 조회 " + c.server().count("GET /api/stocks/B-200") + "번");
+
+### 동시에 여러 요청이 와도 토큰은 한 번만 발급
+> 토큰이 폐기되면 동시에 부르던 요청이 모두 401 을 받는다. 저마다 새로 발급받으면 발급 한도에 걸리고, 새로 받으면 앞 토큰을 폐기하는 상대라면 서로의 토큰을 계속 무효로 만든다.
+> 실패한 토큰을 renew 에 넘겨, 그 사이 다른 요청이 이미 바꿔 놓았으면 바꿔 둔 토큰을 쓴다. 서버가 여러 대면 서버마다 한 번씩 발급한다.
+--- 설정
+stock.api.url=https://stock.example.com
+auth.api.url=https://auth.example.com
+auth.api.client-id=moa-client
+auth.api.client-secret=change-me
+--- RestTemplate
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        String token = tokenProvider.getToken();
+        request.getHeaders().setBearerAuth(token);
+        ClientHttpResponse response = execution.execute(request, body);
+        if (response.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
+            return response;
+        }
+        // 401 이면 토큰을 새로 받아 한 번만 다시 부른다
+        response.close();
+        request.getHeaders().setBearerAuth(tokenProvider.renew(token));
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestTemplate restTemplate;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+
+    public TokenProvider(RestTemplateBuilder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (accessToken == null) {
+            accessToken = issue().getAccessToken();
+        }
+        return accessToken;
+    }
+
+    public synchronized String renew(String usedToken) {
+        // 기다리는 동안 다른 요청이 이미 새로 받았으면 그 토큰을 쓴다
+        if (usedToken.equals(accessToken)) {
+            accessToken = issue().getAccessToken();
+        }
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restTemplate.postForObject("/oauth/token", form, TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.webClient = builder.baseUrl(url)
+                .filter(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    private Mono<ClientResponse> addToken(ClientRequest request, ExchangeFunction next) {
+        // 토큰 발급은 block() 을 쓰므로 응답 스레드가 아닌 boundedElastic 에서 부른다
+        return Mono.fromCallable(tokenProvider::getToken)
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(token -> next.exchange(withToken(request, token))
+                        .flatMap(response -> retryIfUnauthorized(response, request, next, token)));
+    }
+
+    // 401 이면 토큰을 새로 받아 한 번만 다시 부른다
+    private Mono<ClientResponse> retryIfUnauthorized(ClientResponse response, ClientRequest request, ExchangeFunction next,
+                                                     String usedToken) {
+        if (response.statusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
+            return Mono.just(response);
+        }
+        return response.releaseBody()
+                .then(Mono.fromCallable(() -> tokenProvider.renew(usedToken)).subscribeOn(Schedulers.boundedElastic()))
+                .flatMap(token -> next.exchange(withToken(request, token)));
+    }
+
+    private ClientRequest withToken(ClientRequest request, String token) {
+        return ClientRequest.from(request).headers(headers -> headers.setBearerAuth(token)).build();
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final WebClient webClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+
+    public TokenProvider(WebClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.webClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (accessToken == null) {
+            accessToken = issue().getAccessToken();
+        }
+        return accessToken;
+    }
+
+    public synchronized String renew(String usedToken) {
+        // 기다리는 동안 다른 요청이 이미 새로 받았으면 그 토큰을 쓴다
+        if (usedToken.equals(accessToken)) {
+            accessToken = issue().getAccessToken();
+        }
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = webClient.post()
+                .uri("/oauth/token")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .block();
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- RestClient
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        String token = tokenProvider.getToken();
+        request.getHeaders().setBearerAuth(token);
+        ClientHttpResponse response = execution.execute(request, body);
+        if (response.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
+            return response;
+        }
+        // 401 이면 토큰을 새로 받아 한 번만 다시 부른다
+        response.close();
+        request.getHeaders().setBearerAuth(tokenProvider.renew(token));
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestClient restClient;
+    private final String clientId;
+    private final String clientSecret;
+    private String accessToken;
+
+    public TokenProvider(RestClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.client-id}") String clientId,
+            @Value("${auth.api.client-secret}") String clientSecret) {
+        this.restClient = builder.baseUrl(url).build();
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public synchronized String getToken() {
+        if (accessToken == null) {
+            accessToken = issue().getAccessToken();
+        }
+        return accessToken;
+    }
+
+    public synchronized String renew(String usedToken) {
+        // 기다리는 동안 다른 요청이 이미 새로 받았으면 그 토큰을 쓴다
+        if (usedToken.equals(accessToken)) {
+            accessToken = issue().getAccessToken();
+        }
+        return accessToken;
+    }
+
+    private TokenResponse issue() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token = restClient.post()
+                .uri("/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        return token;
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class TokenResponse {
+    @JsonProperty("access_token")
+    private String accessToken;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+서버를 띄운 직후 20개가 동시에 부르면 | 토큰 발급 1번 | 한 요청이 받는 동안 나머지는 기다림
+이때 성공한 요청 | 20건 성공 | 모두 같은 토큰을 씀
+토큰이 폐기돼 20개가 동시에 401 을 받으면 | 토큰 발급 1번 | 가장 먼저 온 요청만 새로 받음
+이때 성공한 요청 | 20건 성공 | 새 토큰으로 한 번씩 다시 부름
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger();
+java.util.concurrent.atomic.AtomicInteger rejected = new java.util.concurrent.atomic.AtomicInteger();
+java.util.concurrent.atomic.AtomicReference<String> valid = new java.util.concurrent.atomic.AtomicReference<>();
+c.server().on("POST /oauth/token", req -> {
+    valid.set("T" + seq.incrementAndGet());
+    return new Res(200, ("{\"access_token\":\"" + valid.get() + "\"}").getBytes(), Map.of("Content-Type", "application/json"), 200);
+});
+c.server().on("GET /api/stocks/A-100", req -> {
+    boolean ok = ("Bearer " + valid.get()).equals(req.header("Authorization"));
+    if (!ok) {
+        rejected.incrementAndGet();
+    }
+    return new Res(ok ? 200 : 401, (ok ? "{\"partNo\":\"A-100\",\"qty\":120}" : "").getBytes(), ok ? Map.of("Content-Type", "application/json") : Map.of(), 300);
+});
+int threads = 20;
+java.util.concurrent.Callable<Integer> together = () -> {
+    java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+    java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+    List<java.util.concurrent.Future<Integer>> futures = new ArrayList<>();
+    for (int i = 0; i < threads; i++) {
+        futures.add(pool.submit(() -> {
+            start.await();
+            return api.getStock("A-100").getQty();
+        }));
+    }
+    start.countDown();
+    int ok = 0;
+    for (java.util.concurrent.Future<Integer> f : futures) {
+        ok += f.get() == 120 ? 1 : 0;
+    }
+    pool.shutdown();
+    return ok;
+};
+int first = together.call();
+c.row(1, "토큰 발급 " + seq.get() + "번");
+c.row(2, first + "건 성공");
+c.check(rejected.get() == 0, "처음부터 401 이 있었습니다.");
+valid.set("폐기");
+int before = seq.get();
+int second = together.call();
+c.row(3, "토큰 발급 " + (seq.get() - before) + "번");
+c.row(4, second + "건 성공");
+c.check(rejected.get() == threads, "동시에 401 을 받은 요청 " + rejected.get());
+
+### refresh_token 으로 갱신, 그것도 만료면 처음부터
+> 아이디 · 비밀번호로 받은 토큰을 refresh_token 으로 이어 쓰는 상대에 쓴다. refresh_token 까지 만료되면(400 · 401) 아이디 · 비밀번호로 처음부터 다시 받는다.
+> 갱신할 때 refresh_token 도 새로 주는 상대가 있으므로 응답에 있으면 바꿔 두고, 없으면 쓰던 것을 계속 쓴다.
+--- 설정
+stock.api.url=https://stock.example.com
+auth.api.url=https://auth.example.com
+auth.api.username=moa
+auth.api.password=change-me
+--- RestTemplate
+import java.io.IOException;
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        request.getHeaders().setBearerAuth(tokenProvider.getToken());
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestTemplate restTemplate;
+    private final String username;
+    private final String password;
+    private String accessToken;
+    private String refreshToken;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(RestTemplateBuilder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.username}") String username, @Value("${auth.api.password}") String password) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.username = username;
+        this.password = password;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(expiresAt)) {
+            return accessToken;
+        }
+        if (refreshToken == null || !refresh()) {
+            login();
+        }
+        return accessToken;
+    }
+
+    private void login() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("username", username);
+        form.add("password", password);
+        requestToken(form);
+    }
+
+    private boolean refresh() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "refresh_token");
+        form.add("refresh_token", refreshToken);
+        try {
+            requestToken(form);
+            return true;
+        } catch (HttpClientErrorException.BadRequest | HttpClientErrorException.Unauthorized e) {
+            // refresh_token 도 만료됐으므로 처음부터 다시 받는다
+            refreshToken = null;
+            return false;
+        }
+    }
+
+    private void requestToken(MultiValueMap<String, String> form) {
+        TokenResponse token = restTemplate.postForObject("/oauth/token", form, TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        accessToken = token.getAccessToken();
+        expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+        if (StringUtils.hasText(token.getRefreshToken())) {
+            refreshToken = token.getRefreshToken();
+        }
+    }
+}
+--- WebClient
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.webClient = builder.baseUrl(url)
+                .filter(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    private Mono<ClientResponse> addToken(ClientRequest request, ExchangeFunction next) {
+        // 토큰 발급은 block() 을 쓰므로 응답 스레드가 아닌 boundedElastic 에서 부른다
+        return Mono.fromCallable(tokenProvider::getToken)
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(token -> next.exchange(withToken(request, token)));
+    }
+
+    private ClientRequest withToken(ClientRequest request, String token) {
+        return ClientRequest.from(request).headers(headers -> headers.setBearerAuth(token)).build();
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final WebClient webClient;
+    private final String username;
+    private final String password;
+    private String accessToken;
+    private String refreshToken;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(WebClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.username}") String username, @Value("${auth.api.password}") String password) {
+        this.webClient = builder.baseUrl(url).build();
+        this.username = username;
+        this.password = password;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(expiresAt)) {
+            return accessToken;
+        }
+        if (refreshToken == null || !refresh()) {
+            login();
+        }
+        return accessToken;
+    }
+
+    private void login() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("username", username);
+        form.add("password", password);
+        requestToken(form);
+    }
+
+    private boolean refresh() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "refresh_token");
+        form.add("refresh_token", refreshToken);
+        try {
+            requestToken(form);
+            return true;
+        } catch (WebClientResponseException.BadRequest | WebClientResponseException.Unauthorized e) {
+            // refresh_token 도 만료됐으므로 처음부터 다시 받는다
+            refreshToken = null;
+            return false;
+        }
+    }
+
+    private void requestToken(MultiValueMap<String, String> form) {
+        TokenResponse token = webClient.post()
+                .uri("/oauth/token")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .block();
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        accessToken = token.getAccessToken();
+        expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+        if (StringUtils.hasText(token.getRefreshToken())) {
+            refreshToken = token.getRefreshToken();
+        }
+    }
+}
+--- RestClient
+import java.io.IOException;
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+    private final TokenProvider tokenProvider;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            TokenProvider tokenProvider) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(this::addToken)
+                .build();
+        this.tokenProvider = tokenProvider;
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    private ClientHttpResponse addToken(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        request.getHeaders().setBearerAuth(tokenProvider.getToken());
+        return execution.execute(request, body);
+    }
+}
+
+@Component
+public class TokenProvider {
+
+    private final RestClient restClient;
+    private final String username;
+    private final String password;
+    private String accessToken;
+    private String refreshToken;
+    private Instant expiresAt = Instant.EPOCH;
+
+    public TokenProvider(RestClient.Builder builder, @Value("${auth.api.url}") String url,
+            @Value("${auth.api.username}") String username, @Value("${auth.api.password}") String password) {
+        this.restClient = builder.baseUrl(url).build();
+        this.username = username;
+        this.password = password;
+    }
+
+    public synchronized String getToken() {
+        if (Instant.now().isBefore(expiresAt)) {
+            return accessToken;
+        }
+        if (refreshToken == null || !refresh()) {
+            login();
+        }
+        return accessToken;
+    }
+
+    private void login() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("username", username);
+        form.add("password", password);
+        requestToken(form);
+    }
+
+    private boolean refresh() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "refresh_token");
+        form.add("refresh_token", refreshToken);
+        try {
+            requestToken(form);
+            return true;
+        } catch (HttpClientErrorException.BadRequest | HttpClientErrorException.Unauthorized e) {
+            // refresh_token 도 만료됐으므로 처음부터 다시 받는다
+            refreshToken = null;
+            return false;
+        }
+    }
+
+    private void requestToken(MultiValueMap<String, String> form) {
+        TokenResponse token = restClient.post()
+                .uri("/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다.");
+        }
+        accessToken = token.getAccessToken();
+        expiresAt = Instant.now().plusSeconds(token.getExpiresIn());
+        if (StringUtils.hasText(token.getRefreshToken())) {
+            refreshToken = token.getRefreshToken();
+        }
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class TokenResponse {
+    @JsonProperty("access_token")
+    private String accessToken;
+    @JsonProperty("refresh_token")
+    private String refreshToken;
+    @JsonProperty("expires_in")
+    private long expiresIn;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+처음 부르면 | grant_type=password | 아이디 · 비밀번호로 받음
+access_token 이 만료되면 | grant_type=refresh_token&refresh_token=R1 | 비밀번호를 다시 보내지 않음
+응답에 refresh_token 이 없었다면 다음 갱신은 | grant_type=refresh_token&refresh_token=R1 | 쓰던 것을 계속 씀
+그 갱신이 400(invalid_grant)이면 | grant_type=password | 처음부터 다시 받음
+이때 업무 호출 | Bearer T3 | 부르는 쪽은 실패를 모름
+갱신이 503 이면 | ServiceUnavailable | 인증 서버 장애이므로 refresh_token 을 버리지 않고 실패
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+String[] answers = {
+        "{\"access_token\":\"T1\",\"refresh_token\":\"R1\",\"expires_in\":1}",
+        "{\"access_token\":\"T2\",\"expires_in\":1}",
+        null,
+        "{\"access_token\":\"T3\",\"refresh_token\":\"R3\",\"expires_in\":1}"};
+int[] status = {200, 200, 400, 200, 503};
+List<String> forms = new ArrayList<>();
+c.server().on("POST /oauth/token", req -> {
+    forms.add(req.body());
+    int n = forms.size() - 1;
+    return Res.of(status[n], n < answers.length && answers[n] != null ? answers[n] : "");
+});
+c.server().on("GET /api/stocks/A-100", req -> Res.of(200, "{\"partNo\":\"A-100\",\"qty\":120}"));
+api.getStock("A-100");
+c.check(forms.get(0).equals("grant_type=password&username=moa&password=change-me"), "로그인 폼 " + forms.get(0));
+c.row(1, forms.get(0).split("&")[0]);
+Thread.sleep(1100);
+api.getStock("A-100");
+c.row(2, forms.get(1));
+Thread.sleep(1100);
+api.getStock("A-100");
+c.row(3, forms.get(2));
+c.row(4, forms.get(3).split("&")[0]);
+c.row(5, c.server().last().header("Authorization"));
+Thread.sleep(1100);
+c.row(6, c.error(() -> api.getStock("A-100")));
+c.check(forms.size() == 5 && forms.get(4).endsWith("refresh_token=R3"), "발급 요청 " + forms);
+
+### 상대 시스템마다 다른 토큰 관리
+> 연동하는 곳이 여럿이고 인증 서버 · 아이디가 저마다 다를 때 쓴다. 시스템 이름을 키로 토큰을 따로 두며, 상대가 늘면 프로퍼티와 클라이언트 클래스만 더하면 된다.
+> ConcurrentHashMap.compute 가 같은 시스템의 발급을 한 줄로 세우므로, 한 시스템에 동시에 요청이 몰려도 발급은 한 번이다.
+--- 설정
+partner.systems.stock.url=https://stock.example.com
+partner.systems.stock.client-id=moa-stock
+partner.systems.stock.client-secret=change-me
+partner.systems.vendor.url=https://vendor.example.com
+partner.systems.vendor.client-id=moa-vendor
+partner.systems.vendor.client-secret=change-me
+--- RestTemplate
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private static final String SYSTEM = "stock";
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${partner.systems.stock.url}") String url,
+            PartnerTokenProvider tokenProvider) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors((request, body, execution) -> {
+                    request.getHeaders().setBearerAuth(tokenProvider.getToken(SYSTEM));
+                    return execution.execute(request, body);
+                })
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restTemplate.getForObject("/api/stocks/{partNo}", StockResponse.class, partNo);
+    }
+}
+
+@Service
+public class VendorApiClient {
+
+    private static final String SYSTEM = "vendor";
+
+    private final RestTemplate restTemplate;
+
+    public VendorApiClient(RestTemplateBuilder builder, @Value("${partner.systems.vendor.url}") String url,
+            PartnerTokenProvider tokenProvider) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors((request, body, execution) -> {
+                    request.getHeaders().setBearerAuth(tokenProvider.getToken(SYSTEM));
+                    return execution.execute(request, body);
+                })
+                .build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restTemplate.getForObject("/api/vendors/{vendorCd}", VendorResponse.class, vendorCd);
+    }
+}
+
+@Component
+public class PartnerTokenProvider {
+
+    private final RestTemplate restTemplate;
+    private final PartnerProperties properties;
+    private final Map<String, CachedToken> tokens = new ConcurrentHashMap<>();
+
+    public PartnerTokenProvider(RestTemplateBuilder builder, PartnerProperties properties) {
+        this.restTemplate = builder.build();
+        this.properties = properties;
+    }
+
+    public String getToken(String system) {
+        return tokens.compute(system, (name, cached) ->
+                cached != null && Instant.now().isBefore(cached.getExpiresAt()) ? cached : issue(name)).getAccessToken();
+    }
+
+    private CachedToken issue(String system) {
+        PartnerProperties.PartnerSystem partner = properties.getSystems().get(system);
+        if (partner == null) {
+            throw new IllegalArgumentException("partner.systems 에 없는 시스템입니다: " + system);
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", partner.getClientId());
+        form.add("client_secret", partner.getClientSecret());
+        TokenResponse token = restTemplate.postForObject(partner.getUrl() + "/oauth/token", form, TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다. system=" + system);
+        }
+        return new CachedToken(token.getAccessToken(), Instant.now().plusSeconds(token.getExpiresIn()));
+    }
+}
+--- WebClient
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+@Service
+public class StockApiClient {
+
+    private static final String SYSTEM = "stock";
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${partner.systems.stock.url}") String url,
+            PartnerTokenProvider tokenProvider) {
+        this.webClient = builder.baseUrl(url)
+                .filter((request, next) -> Mono.fromCallable(() -> tokenProvider.getToken(SYSTEM))
+                        .subscribeOn(Schedulers.boundedElastic())
+                        .flatMap(token -> next.exchange(ClientRequest.from(request)
+                                .headers(headers -> headers.setBearerAuth(token))
+                                .build())))
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+
+@Service
+public class VendorApiClient {
+
+    private static final String SYSTEM = "vendor";
+
+    private final WebClient webClient;
+
+    public VendorApiClient(WebClient.Builder builder, @Value("${partner.systems.vendor.url}") String url,
+            PartnerTokenProvider tokenProvider) {
+        this.webClient = builder.baseUrl(url)
+                .filter((request, next) -> Mono.fromCallable(() -> tokenProvider.getToken(SYSTEM))
+                        .subscribeOn(Schedulers.boundedElastic())
+                        .flatMap(token -> next.exchange(ClientRequest.from(request)
+                                .headers(headers -> headers.setBearerAuth(token))
+                                .build())))
+                .build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return webClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .bodyToMono(VendorResponse.class)
+                .block();
+    }
+}
+
+@Component
+public class PartnerTokenProvider {
+
+    private final WebClient webClient;
+    private final PartnerProperties properties;
+    private final Map<String, CachedToken> tokens = new ConcurrentHashMap<>();
+
+    public PartnerTokenProvider(WebClient.Builder builder, PartnerProperties properties) {
+        this.webClient = builder.build();
+        this.properties = properties;
+    }
+
+    public String getToken(String system) {
+        return tokens.compute(system, (name, cached) ->
+                cached != null && Instant.now().isBefore(cached.getExpiresAt()) ? cached : issue(name)).getAccessToken();
+    }
+
+    private CachedToken issue(String system) {
+        PartnerProperties.PartnerSystem partner = properties.getSystems().get(system);
+        if (partner == null) {
+            throw new IllegalArgumentException("partner.systems 에 없는 시스템입니다: " + system);
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", partner.getClientId());
+        form.add("client_secret", partner.getClientSecret());
+        TokenResponse token = webClient.post()
+                .uri(partner.getUrl() + "/oauth/token")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .block();
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다. system=" + system);
+        }
+        return new CachedToken(token.getAccessToken(), Instant.now().plusSeconds(token.getExpiresIn()));
+    }
+}
+--- RestClient
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private static final String SYSTEM = "stock";
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${partner.systems.stock.url}") String url,
+            PartnerTokenProvider tokenProvider) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor((request, body, execution) -> {
+                    request.getHeaders().setBearerAuth(tokenProvider.getToken(SYSTEM));
+                    return execution.execute(request, body);
+                })
+                .build();
+    }
+
+    public StockResponse getStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+
+@Service
+public class VendorApiClient {
+
+    private static final String SYSTEM = "vendor";
+
+    private final RestClient restClient;
+
+    public VendorApiClient(RestClient.Builder builder, @Value("${partner.systems.vendor.url}") String url,
+            PartnerTokenProvider tokenProvider) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor((request, body, execution) -> {
+                    request.getHeaders().setBearerAuth(tokenProvider.getToken(SYSTEM));
+                    return execution.execute(request, body);
+                })
+                .build();
+    }
+
+    public VendorResponse getVendor(String vendorCd) {
+        return restClient.get()
+                .uri("/api/vendors/{vendorCd}", vendorCd)
+                .retrieve()
+                .body(VendorResponse.class);
+    }
+}
+
+@Component
+public class PartnerTokenProvider {
+
+    private final RestClient restClient;
+    private final PartnerProperties properties;
+    private final Map<String, CachedToken> tokens = new ConcurrentHashMap<>();
+
+    public PartnerTokenProvider(RestClient.Builder builder, PartnerProperties properties) {
+        this.restClient = builder.build();
+        this.properties = properties;
+    }
+
+    public String getToken(String system) {
+        return tokens.compute(system, (name, cached) ->
+                cached != null && Instant.now().isBefore(cached.getExpiresAt()) ? cached : issue(name)).getAccessToken();
+    }
+
+    private CachedToken issue(String system) {
+        PartnerProperties.PartnerSystem partner = properties.getSystems().get(system);
+        if (partner == null) {
+            throw new IllegalArgumentException("partner.systems 에 없는 시스템입니다: " + system);
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", partner.getClientId());
+        form.add("client_secret", partner.getClientSecret());
+        TokenResponse token = restClient.post()
+                .uri(partner.getUrl() + "/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(TokenResponse.class);
+        if (token == null || !StringUtils.hasText(token.getAccessToken())) {
+            throw new IllegalStateException("토큰 응답에 access_token 이 없습니다. system=" + system);
+        }
+        return new CachedToken(token.getAccessToken(), Instant.now().plusSeconds(token.getExpiresIn()));
+    }
+}
+--- 공통
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.stereotype.Component;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@Getter
+@Setter
+@Component
+@ConfigurationProperties(prefix = "partner")
+public class PartnerProperties {
+    private Map<String, PartnerSystem> systems = new HashMap<>();
+
+    @Getter
+    @Setter
+    public static class PartnerSystem {
+        private String url;
+        private String clientId;
+        private String clientSecret;
+    }
+}
+
+@Getter
+@AllArgsConstructor
+public class CachedToken {
+    private final String accessToken;
+    private final Instant expiresAt;
+}
+
+@Getter
+@Setter
+public class TokenResponse {
+    @JsonProperty("access_token")
+    private String accessToken;
+    @JsonProperty("expires_in")
+    private long expiresIn;
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+
+@Getter
+@Setter
+public class VendorResponse {
+    private String vendorCd;
+    private String vendorNm;
+}
+--- 동작
+재고 조회의 Authorization 헤더 | Bearer T-moa-stock | client-id 가 moa-stock 인 토큰
+거래처 조회의 Authorization 헤더 | Bearer T-moa-vendor | 다른 시스템은 다른 토큰
+두 시스템을 두 번씩 부르면 | 토큰 발급 2번 | 시스템마다 한 번
+프로퍼티에 없는 이름이면 | IllegalArgumentException | partner.systems 에 먼저 등록
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+GET /api/vendors/V001 | 200 | {"vendorCd":"V001","vendorNm":"거래처"}
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+VendorApiClient vendors = c.bean(VendorApiClient.class);
+c.server().on("POST /oauth/token", req -> Res.of(200, "{\"access_token\":\"T-" + req.body().replaceAll(".*client_id=([^&]+).*", "$1") + "\",\"expires_in\":3600}"));
+java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(10);
+List<java.util.concurrent.Callable<Integer>> calls = Collections.nCopies(10, () -> api.getStock("A-100").getQty());
+for (java.util.concurrent.Future<Integer> f : pool.invokeAll(calls)) {
+    c.check(f.get() == 120, "동시 호출이 실패했습니다.");
+}
+pool.shutdown();
+c.check(c.server().count("POST /oauth/token") == 1, "동시에 부를 때 발급 " + c.server().count("POST /oauth/token"));
+c.row(1, c.server().last().header("Authorization"));
+vendors.getVendor("V001");
+c.row(2, c.server().last().header("Authorization"));
+api.getStock("A-100");
+vendors.getVendor("V001");
+c.row(3, "토큰 발급 " + c.server().count("POST /oauth/token") + "번");
+c.row(4, c.error(() -> c.bean(PartnerTokenProvider.class).getToken("delivery")));
+
+### 요청 서명(HMAC-SHA256, 시각 + 바디)
+> 비밀 키로 「시각 + 바디」 의 서명을 만들어 헤더로 보낸다. 상대는 같은 계산을 해서 바디가 바뀌지 않았는지, 오래된 요청을 다시 보낸 것이 아닌지 확인한다.
+> 서명한 바이트와 실제로 나가는 바이트가 같아야 한다. RestTemplate · RestClient 는 인터셉터가 나갈 바디를 그대로 받지만, WebClient 의 filter 는 바디를 볼 수 없어 JSON 을 먼저 만들어 서명하고 그 바이트를 보낸다.
+> 이어 붙이는 순서 · 시각 단위(초 · 밀리초) · Base64 와 16진수 중 무엇인지는 상대 문서에 맞춘다.
+--- 설정
+po.api.url=https://po.example.com
+po.api.secret=change-me
+--- RestTemplate
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class PoApiClient {
+
+    private static final String TIMESTAMP_HEADER = "X-Timestamp";
+    private static final String SIGNATURE_HEADER = "X-Signature";
+
+    private final RestTemplate restTemplate;
+    private final RequestSigner signer;
+
+    public PoApiClient(RestTemplateBuilder builder, @Value("${po.api.url}") String url, RequestSigner signer) {
+        this.restTemplate = builder.rootUri(url)
+                .additionalInterceptors(this::addSignature)
+                .build();
+        this.signer = signer;
+    }
+
+    public PoResponse register(PoRequest po) {
+        return restTemplate.postForObject("/api/pos", po, PoResponse.class);
+    }
+
+    private ClientHttpResponse addSignature(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        String timestamp = String.valueOf(System.currentTimeMillis());
+        request.getHeaders().set(TIMESTAMP_HEADER, timestamp);
+        request.getHeaders().set(SIGNATURE_HEADER, signer.sign(timestamp, body));
+        return execution.execute(request, body);
+    }
+}
+--- WebClient
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class PoApiClient {
+
+    private static final String TIMESTAMP_HEADER = "X-Timestamp";
+    private static final String SIGNATURE_HEADER = "X-Signature";
+
+    private final WebClient webClient;
+    private final RequestSigner signer;
+    private final ObjectMapper objectMapper;
+
+    public PoApiClient(WebClient.Builder builder, @Value("${po.api.url}") String url, RequestSigner signer,
+            ObjectMapper objectMapper) {
+        this.webClient = builder.baseUrl(url).build();
+        this.signer = signer;
+        this.objectMapper = objectMapper;
+    }
+
+    public PoResponse register(PoRequest po) {
+        byte[] body = toJson(po);
+        String timestamp = String.valueOf(System.currentTimeMillis());
+        return webClient.post()
+                .uri("/api/pos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(TIMESTAMP_HEADER, timestamp)
+                .header(SIGNATURE_HEADER, signer.sign(timestamp, body))
+                .bodyValue(body)
+                .retrieve()
+                .bodyToMono(PoResponse.class)
+                .block();
+    }
+
+    private byte[] toJson(PoRequest po) {
+        try {
+            return objectMapper.writeValueAsBytes(po);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("발주 JSON 을 만들지 못했습니다. poNo=" + po.getPoNo(), e);
+        }
+    }
+}
+--- RestClient
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class PoApiClient {
+
+    private static final String TIMESTAMP_HEADER = "X-Timestamp";
+    private static final String SIGNATURE_HEADER = "X-Signature";
+
+    private final RestClient restClient;
+    private final RequestSigner signer;
+
+    public PoApiClient(RestClient.Builder builder, @Value("${po.api.url}") String url, RequestSigner signer) {
+        this.restClient = builder.baseUrl(url)
+                .requestInterceptor(this::addSignature)
+                .build();
+        this.signer = signer;
+    }
+
+    public PoResponse register(PoRequest po) {
+        return restClient.post()
+                .uri("/api/pos")
+                .body(po)
+                .retrieve()
+                .body(PoResponse.class);
+    }
+
+    private ClientHttpResponse addSignature(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+            throws IOException {
+        String timestamp = String.valueOf(System.currentTimeMillis());
+        request.getHeaders().set(TIMESTAMP_HEADER, timestamp);
+        request.getHeaders().set(SIGNATURE_HEADER, signer.sign(timestamp, body));
+        return execution.execute(request, body);
+    }
+}
+--- 공통
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+@Component
+public class RequestSigner {
+
+    private static final String ALGORITHM = "HmacSHA256";
+
+    private final byte[] secret;
+
+    public RequestSigner(@Value("${po.api.secret}") String secret) {
+        this.secret = secret.getBytes(StandardCharsets.UTF_8);
+    }
+
+    public String sign(String timestamp, byte[] body) {
+        try {
+            Mac mac = Mac.getInstance(ALGORITHM);
+            mac.init(new SecretKeySpec(secret, ALGORITHM));
+            mac.update(timestamp.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(mac.doFinal(body));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("요청 서명을 만들지 못했습니다.", e);
+        }
+    }
+}
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+public class PoRequest {
+    private String poNo;
+    private String vendorCd;
+    private int qty;
+    private String remark;
+}
+
+@Getter
+@Setter
+public class PoResponse {
+    private String poNo;
+    private String status;
+}
+--- 동작
+상대가 받은 시각 + 바디로 다시 계산하면 | 서명 일치 | 한글이 든 바디도 바이트 그대로라 같음
+같은 발주를 다시 보내면 | 서명 2가지 | 시각이 달라 서명도 달라짐
+받은 바디에서 수량만 바꿔 계산하면 | 서명 불일치 | 중간에 바뀐 요청을 상대가 걸러 냄
+비밀 키가 틀려 상대가 401 을 주면 | Unauthorized | 서명 문자열과 비밀 키는 로그에 찍지 않음
+--- 서버
+POST /api/pos | 201 | {"poNo":"PO-1","status":"OPEN"}
+POST /api/pos | 201 | {"poNo":"PO-1","status":"OPEN"}
+POST /api/pos | 401 |
+--- 확인
+PoApiClient api = c.bean(PoApiClient.class);
+java.util.function.BiFunction<Req, String, String> verify = (r, body) -> {
+    try {
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec("change-me".getBytes("UTF-8"), "HmacSHA256"));
+        String expected = Base64.getEncoder().encodeToString(mac.doFinal((r.header("X-Timestamp") + body).getBytes("UTF-8")));
+        return expected.equals(r.header("X-Signature")) ? "서명 일치" : "서명 불일치";
+    } catch (Exception e) {
+        throw new IllegalStateException(e);
+    }
+};
+PoRequest po = new PoRequest("PO-1", "V001", 10, "오전 입고");
+api.register(po);
+Req first = c.server().last();
+c.check(first.body().contains("오전 입고") && first.header("Content-Type").startsWith("application/json"), "바디 " + first.body());
+c.row(1, verify.apply(first, first.body()));
+Thread.sleep(5);
+api.register(po);
+c.row(2, "서명 " + new HashSet<>(List.of(first.header("X-Signature"), c.server().last().header("X-Signature"))).size() + "가지");
+c.row(3, verify.apply(first, first.body().replace("\"qty\":10", "\"qty\":99")));
+c.row(4, c.error(() -> api.register(po)));
+
+### 로그인해서 받은 세션 쿠키로 호출
+> 토큰 없이 로그인 화면만 있는 오래된 시스템에 붙을 때 쓴다. 로그인 응답의 Set-Cookie 에서 세션 쿠키를 꺼내 두고 다음 요청의 Cookie 헤더로 보낸다.
+> 세션이 끊겨 401 이 오면 한 번만 다시 로그인한다. 세션이 끊겼을 때 401 대신 로그인 화면(200 · 302)을 주는 상대라면 그 응답을 가려내는 조건으로 바꾼다.
+> 쿠키 이름(JSESSIONID)과 로그인 폼의 필드 이름은 상대에 맞춘다.
+--- 설정
+stock.api.url=https://stock.example.com
+stock.api.username=moa
+stock.api.password=change-me
+--- RestTemplate
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private static final String SESSION_COOKIE = "JSESSIONID";
+
+    private final RestTemplate restTemplate;
+    private final String username;
+    private final String password;
+    private volatile String sessionCookie;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.username}") String username, @Value("${stock.api.password}") String password) {
+        this.restTemplate = builder.rootUri(url).build();
+        this.username = username;
+        this.password = password;
+    }
+
+    public StockResponse getStock(String partNo) {
+        if (sessionCookie == null) {
+            login();
+        }
+        try {
+            return requestStock(partNo);
+        } catch (HttpClientErrorException.Unauthorized e) {
+            // 세션이 끊겼으면 다시 로그인해 한 번만 다시 부른다
+            login();
+            return requestStock(partNo);
+        }
+    }
+
+    private StockResponse requestStock(String partNo) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.COOKIE, sessionCookie);
+        return restTemplate.exchange("/api/stocks/{partNo}", HttpMethod.GET, new HttpEntity<>(headers),
+                StockResponse.class, partNo).getBody();
+    }
+
+    private synchronized void login() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("userId", username);
+        form.add("password", password);
+        ResponseEntity<Void> response = restTemplate.postForEntity("/login", form, Void.class);
+        List<String> cookies = response.getHeaders().getOrDefault(HttpHeaders.SET_COOKIE, Collections.emptyList());
+        for (String cookie : cookies) {
+            if (cookie.startsWith(SESSION_COOKIE + "=")) {
+                // 이름=값만 돌려보내고 Path · HttpOnly 같은 속성은 뗀다
+                sessionCookie = cookie.split(";", 2)[0];
+                return;
+            }
+        }
+        throw new IllegalStateException("로그인에 실패했습니다. 응답에 " + SESSION_COOKIE + " 쿠키가 없습니다.");
+    }
+}
+--- WebClient
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
+@Service
+public class StockApiClient {
+
+    private static final String SESSION_COOKIE = "JSESSIONID";
+
+    private final WebClient webClient;
+    private final String username;
+    private final String password;
+    private volatile String sessionCookie;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.username}") String username, @Value("${stock.api.password}") String password) {
+        this.webClient = builder.baseUrl(url).build();
+        this.username = username;
+        this.password = password;
+    }
+
+    public StockResponse getStock(String partNo) {
+        if (sessionCookie == null) {
+            login();
+        }
+        try {
+            return requestStock(partNo);
+        } catch (WebClientResponseException.Unauthorized e) {
+            // 세션이 끊겼으면 다시 로그인해 한 번만 다시 부른다
+            login();
+            return requestStock(partNo);
+        }
+    }
+
+    private StockResponse requestStock(String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .header(HttpHeaders.COOKIE, sessionCookie)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+
+    private synchronized void login() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("userId", username);
+        form.add("password", password);
+        ResponseEntity<Void> response = webClient.post()
+                .uri("/login")
+                .body(BodyInserters.fromFormData(form))
+                .retrieve()
+                .toBodilessEntity()
+                .block();
+        List<String> cookies = response.getHeaders().getOrDefault(HttpHeaders.SET_COOKIE, Collections.emptyList());
+        for (String cookie : cookies) {
+            if (cookie.startsWith(SESSION_COOKIE + "=")) {
+                // 이름=값만 돌려보내고 Path · HttpOnly 같은 속성은 뗀다
+                sessionCookie = cookie.split(";", 2)[0];
+                return;
+            }
+        }
+        throw new IllegalStateException("로그인에 실패했습니다. 응답에 " + SESSION_COOKIE + " 쿠키가 없습니다.");
+    }
+}
+--- RestClient
+import java.util.Collections;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private static final String SESSION_COOKIE = "JSESSIONID";
+
+    private final RestClient restClient;
+    private final String username;
+    private final String password;
+    private volatile String sessionCookie;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url,
+            @Value("${stock.api.username}") String username, @Value("${stock.api.password}") String password) {
+        this.restClient = builder.baseUrl(url).build();
+        this.username = username;
+        this.password = password;
+    }
+
+    public StockResponse getStock(String partNo) {
+        if (sessionCookie == null) {
+            login();
+        }
+        try {
+            return requestStock(partNo);
+        } catch (HttpClientErrorException.Unauthorized e) {
+            // 세션이 끊겼으면 다시 로그인해 한 번만 다시 부른다
+            login();
+            return requestStock(partNo);
+        }
+    }
+
+    private StockResponse requestStock(String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .header(HttpHeaders.COOKIE, sessionCookie)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+
+    private synchronized void login() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("userId", username);
+        form.add("password", password);
+        ResponseEntity<Void> response = restClient.post()
+                .uri("/login")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .toBodilessEntity();
+        List<String> cookies = response.getHeaders().getOrDefault(HttpHeaders.SET_COOKIE, Collections.emptyList());
+        for (String cookie : cookies) {
+            if (cookie.startsWith(SESSION_COOKIE + "=")) {
+                // 이름=값만 돌려보내고 Path · HttpOnly 같은 속성은 뗀다
+                sessionCookie = cookie.split(";", 2)[0];
+                return;
+            }
+        }
+        throw new IllegalStateException("로그인에 실패했습니다. 응답에 " + SESSION_COOKIE + " 쿠키가 없습니다.");
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+처음 부르면 나가는 Cookie 헤더 | JSESSIONID=S1 | 로그인한 뒤 받은 쿠키. 「; Path=/; HttpOnly」 는 보내지 않음
+두 번 불러도 | 로그인 1번 | 받아 둔 쿠키를 다시 씀
+세션이 끊겨 401 이 오면 | 로그인 2번 | 다시 로그인하고 같은 조회를 한 번 더 보냄
+이때 Cookie 헤더 | JSESSIONID=S2 | 새 세션
+비밀번호가 틀려 200 인데 쿠키가 없으면 | IllegalStateException | 로그인 실패도 200 으로 답하는 상대가 많음
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+java.util.concurrent.atomic.AtomicInteger logins = new java.util.concurrent.atomic.AtomicInteger();
+java.util.concurrent.atomic.AtomicReference<String> valid = new java.util.concurrent.atomic.AtomicReference<>("");
+c.server().on("POST /login", req -> {
+    int n = logins.incrementAndGet();
+    c.check(req.body().equals("userId=moa&password=change-me"), "로그인 폼 " + req.body());
+    if (n > 2) {
+        return Res.of(200, "");
+    }
+    valid.set("JSESSIONID=S" + n);
+    return new Res(200, new byte[0], Map.of("Set-Cookie", valid.get() + "; Path=/; HttpOnly"), 0);
+});
+c.server().on("GET /api/stocks/A-100", req -> valid.get().equals(req.header("Cookie"))
+        ? Res.of(200, "{\"partNo\":\"A-100\",\"qty\":120}") : Res.of(401, ""));
+api.getStock("A-100");
+c.row(1, c.server().last().header("Cookie"));
+api.getStock("A-100");
+c.row(2, "로그인 " + logins.get() + "번");
+valid.set("끊김");
+c.check(api.getStock("A-100").getQty() == 120, "다시 부르지 않았습니다.");
+c.row(3, "로그인 " + logins.get() + "번");
+c.row(4, c.server().last().header("Cookie"));
+valid.set("끊김");
+c.row(5, c.error(() -> api.getStock("A-100")));
+
+### 지금 요청의 Authorization 헤더를 그대로 넘기기
+> 화면이 보낸 사용자 토큰으로 다른 사내 API 를 부를 때 쓴다. 컨트롤러가 받은 헤더 값을 파라미터로 넘기므로 @Async · 배치 스레드에서도 그대로 동작한다.
+> 사용자마다 값이 다르므로 클라이언트의 기본 헤더나 필드에 넣지 않는다. 사용자 토큰은 같은 인증을 쓰는 사내 시스템에만 넘기고 외부 업체에는 보내지 않는다.
+--- 설정
+stock.api.url=https://stock.example.com
+--- RestTemplate
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class StockApiClient {
+
+    private final RestTemplate restTemplate;
+
+    public StockApiClient(RestTemplateBuilder builder, @Value("${stock.api.url}") String url) {
+        this.restTemplate = builder.rootUri(url).build();
+    }
+
+    public StockResponse getStock(String authorization, String partNo) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.AUTHORIZATION, authorization);
+        return restTemplate.exchange("/api/stocks/{partNo}", HttpMethod.GET, new HttpEntity<>(headers),
+                StockResponse.class, partNo).getBody();
+    }
+}
+--- WebClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+
+@Service
+public class StockApiClient {
+
+    private final WebClient webClient;
+
+    public StockApiClient(WebClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.webClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String authorization, String partNo) {
+        return webClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .header(HttpHeaders.AUTHORIZATION, authorization)
+                .retrieve()
+                .bodyToMono(StockResponse.class)
+                .block();
+    }
+}
+--- RestClient
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class StockApiClient {
+
+    private final RestClient restClient;
+
+    public StockApiClient(RestClient.Builder builder, @Value("${stock.api.url}") String url) {
+        this.restClient = builder.baseUrl(url).build();
+    }
+
+    public StockResponse getStock(String authorization, String partNo) {
+        return restClient.get()
+                .uri("/api/stocks/{partNo}", partNo)
+                .header(HttpHeaders.AUTHORIZATION, authorization)
+                .retrieve()
+                .body(StockResponse.class);
+    }
+}
+--- 공통
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequiredArgsConstructor
+public class StockController {
+
+    private final StockApiClient stockApiClient;
+
+    @GetMapping("/stocks/{partNo}")
+    public StockResponse getStock(@RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+                                  @PathVariable("partNo") String partNo) {
+        return stockApiClient.getStock(authorization, partNo);
+    }
+}
+
+@Getter
+@Setter
+public class StockResponse {
+    private String partNo;
+    private int qty;
+}
+--- 동작
+화면이 Bearer user-a 로 부르면 | Bearer user-a | 재고 API 에도 같은 헤더가 감
+다른 사용자가 Bearer user-b 로 부르면 | Bearer user-b | 앞 사용자의 토큰이 남지 않음
+화면이 헤더 없이 부르면 | 400 | 스프링이 컨트롤러에 들어오기 전에 막음
+이때 재고 API 요청 | 요청 0번 | 토큰 없이 부르지 않음
+토큰이 만료돼 재고 API 가 401 이면 | Unauthorized | 우리가 갱신할 수 없으므로 화면에 다시 로그인하라고 알려야 함
+--- 서버
+GET /api/stocks/A-100 | 200 | {"partNo":"A-100","qty":120}
+GET /api/stocks/C-300 | 401 |
+--- 확인
+StockApiClient api = c.bean(StockApiClient.class);
+org.springframework.test.web.servlet.MockMvc mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(c.bean(StockController.class)).build();
+java.util.function.BiFunction<String, String, Integer> call = (token, partNo) -> {
+    try {
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/stocks/" + partNo);
+        return mvc.perform(token == null ? request : request.header("Authorization", token)).andReturn().getResponse().getStatus();
+    } catch (Exception e) {
+        throw new IllegalStateException(e);
+    }
+};
+c.check(call.apply("Bearer user-a", "A-100") == 200, "컨트롤러가 실패했습니다.");
+c.row(1, c.server().last().header("Authorization"));
+call.apply("Bearer user-b", "A-100");
+c.row(2, c.server().last().header("Authorization"));
+c.row(3, call.apply(null, "B-200"));
+c.row(4, "요청 " + c.server().count("GET /api/stocks/B-200") + "번");
+c.row(5, c.error(() -> api.getStock("Bearer user-a", "C-300")));
