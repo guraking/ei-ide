@@ -172,8 +172,8 @@ final class FixTab extends JPanel implements Disposable {
       if (!e.getValueIsAdjusting()) places.view(taskList.getSelectedIndex() - 1);
     });
     linkTable.setTableHeader(null);
-    linkTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.apis.empty"));
-    placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.empty"));
+    CodeFlowView.say(linkTable, EiDbBundle.message("codeflow.fix.apis.empty"));
+    CodeFlowView.say(placeTable, EiDbBundle.message("codeflow.fix.empty"));
     setUp(linkTable, row -> navigate(links.rows.get(row)), links::toggle);
     setUp(placeTable, row -> places.place(row).nav().navigate(true), places::toggle);
     linkTable.getColumnModel().getColumn(1).setCellRenderer(new LinkRenderer());
@@ -260,8 +260,8 @@ final class FixTab extends JPanel implements Disposable {
     findSeconds = 0;
     aiSeconds = 0;
     showTime(false);
-    linkTable.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
-    placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
+    CodeFlowView.say(linkTable, EiDbBundle.message("codeflow.searching"));
+    CodeFlowView.say(placeTable, EiDbBundle.message("codeflow.searching"));
     long began = System.currentTimeMillis();
     finder.start(EiDbBundle.message("codeflow.progress"), "화면에서 부르는 API", indicator -> find.trace(indicator, file, offset, FixTasks.split(text).size() > 1), t -> {
       double seconds = (System.currentTimeMillis() - began) / MILLIS;
@@ -273,7 +273,7 @@ final class FixTab extends JPanel implements Disposable {
       traced = t;
       start.setText(t.start());
       start.setToolTipText(t.start());
-      linkTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.apis.none"));
+      CodeFlowView.say(linkTable, EiDbBundle.message("codeflow.fix.apis.none"));
       links.set(t.links());
       if (keep == null) links.firstChecks(t, request.text());
       else links.check(keep);
@@ -282,8 +282,8 @@ final class FixTab extends JPanel implements Disposable {
   }
 
   private void stopped(String key) {
-    linkTable.getEmptyText().setText(EiDbBundle.message(key));
-    placeTable.getEmptyText().setText(EiDbBundle.message(key));
+    CodeFlowView.say(linkTable, EiDbBundle.message(key));
+    CodeFlowView.say(placeTable, EiDbBundle.message(key));
   }
 
   /** 체크한 API 들의 서버 쪽을 모으고(앞에 모은 것은 다시 쓴다) 줄 세워 오른쪽에 보인다. before 는 화면을 읽는 데 이미 걸린 시간(초). */
@@ -292,15 +292,15 @@ final class FixTab extends JPanel implements Disposable {
     String text = request.text();
     show(null);
     aiSeconds = 0;
-    placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
+    CodeFlowView.say(placeTable, EiDbBundle.message("codeflow.searching"));
     long began = System.currentTimeMillis();
     finder.start(EiDbBundle.message("codeflow.progress"), "고칠 곳", indicator -> rank(indicator, t, checked, text), r -> {
       findSeconds = before + (System.currentTimeMillis() - began) / MILLIS;
-      placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.fix.places.none"));
+      CodeFlowView.say(placeTable, EiDbBundle.message("codeflow.fix.places.none"));
       show(r);
       showTime(r.cut());
       if (then != null) then.run();
-    }, () -> placeTable.getEmptyText().setText(EiDbBundle.message("codeflow.stopped")));
+    }, () -> CodeFlowView.say(placeTable, EiDbBundle.message("codeflow.stopped")));
   }
 
   private Ranked rank(ProgressIndicator indicator, Traced t, List<Link> checked, String text) {

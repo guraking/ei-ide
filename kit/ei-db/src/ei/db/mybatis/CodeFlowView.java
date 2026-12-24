@@ -39,6 +39,7 @@ import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
 import com.intellij.ui.content.ContentManager;
+import com.intellij.ui.table.JBTable;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
@@ -320,6 +321,12 @@ public final class CodeFlowView {
   static <T extends JComponent> T topRow(T row) {
     row.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(4, 6)));
     return row;
+  }
+
+  /** 빈 표의 안내문. 줄을 넘기지 않아 양 끝이 잘리므로 여러 줄로 나눠 적은 글을 줄마다 넣는다. */
+  static void say(JBTable table, String text) {
+    table.getEmptyText().clear();
+    for (String line : text.split("\n")) table.getEmptyText().appendLine(line);
   }
 
   /** 버튼 줄. 창이 좁으면 다음 줄로 넘긴다. FlowLayout 이 둘레에 두는 틈은 음수 여백으로 없앤다. */

@@ -163,7 +163,7 @@ final class NewTab extends JPanel implements Disposable {
         .addComponent(buttons)
         .getPanel()), BorderLayout.NORTH);
 
-    table.getEmptyText().setText(EiDbBundle.message("codeflow.new.empty"));
+    CodeFlowView.say(table, EiDbBundle.message("codeflow.new.empty"));
     table.setShowGrid(false);
     table.setStriped(false);
     table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -250,19 +250,19 @@ final class NewTab extends JPanel implements Disposable {
     }
     PsiDocumentManager.getInstance(project).commitAllDocuments();
     String name = from.getText().trim();
-    table.getEmptyText().setText(EiDbBundle.message("codeflow.searching"));
+    CodeFlowView.say(table, EiDbBundle.message("codeflow.searching"));
     long began = System.currentTimeMillis();
     runner.start(EiDbBundle.message("codeflow.progress"), "새로 만들기 본보기", indicator -> new NewTrace(project, find).of(indicator, file, name), s -> {
       if (s == null) {
-        table.getEmptyText().setText(EiDbBundle.message("codeflow.gone"));
+        CodeFlowView.say(table, EiDbBundle.message("codeflow.gone"));
         return;
       }
       sample = s;
       if (from.getText().isBlank()) from.setText(s.name());
       time.setText(EiDbBundle.message("codeflow.fix.time.find", seconds(began)) + (s.cut() ? " · " + EiDbBundle.message("codeflow.fix.cut") : ""));
-      table.getEmptyText().setText(EiDbBundle.message(s.sources().isEmpty() ? "codeflow.new.none" : "codeflow.new.need.name", StringUtil.notNullize(from.getText())));
+      CodeFlowView.say(table, EiDbBundle.message(s.sources().isEmpty() ? "codeflow.new.none" : "codeflow.new.need.name", StringUtil.notNullize(from.getText())));
       if (!to.getText().isBlank()) fill(s);
-    }, () -> table.getEmptyText().setText(EiDbBundle.message("codeflow.stopped")));
+    }, () -> CodeFlowView.say(table, EiDbBundle.message("codeflow.stopped")));
   }
 
   /** 「파일 목록 만들기」 · Enter. 소스를 다시 읽는다. */

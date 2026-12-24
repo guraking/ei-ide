@@ -30,7 +30,7 @@ final class FixFind {
   /** 왼쪽 한 줄: 화면의 호출 하나와 그 컨트롤러 후보 하나. api 가 null 이면 맞는 컨트롤러가 없다. many 는 후보 수. */
   record Link(FrontFlow.Call call, @Nullable CodeFlow.Api api, int many) {}
 
-  /** 화면에서 찾은 것 한 벌. own 은 우클릭한 버튼 · 함수가 부르는 API 들(할 일이 여럿이라 화면 전체로 넓혔을 때만). places 는 API 마다 모은 서버 쪽 곳들(체크할 때 채운다). */
+  /** 화면에서 찾은 것 한 벌. own 은 우클릭한 버튼 · 함수가 부르는 API 들(화면 전체로 넓혔을 때만). places 는 API 마다 모은 서버 쪽 곳들(체크할 때 채운다). */
   record Traced(String start, boolean whole, Set<String> own, List<Link> links, List<FixTrace.Place> screens,
                         Map<Link, List<FixTrace.Place>> screensOf, Map<String, Set<String>> labels, Map<String, FixTrace.Result> places, boolean cut) {}
 
@@ -44,7 +44,7 @@ final class FixFind {
   /**
    * file 의 offset 자리(버튼 · 함수)에서 부르는 API 와 거쳐 간 화면 쪽 곳들. offset 이 WHOLE 이면 파일 전체. 화면 파일이 아니면 null.
    *
-   * @param scenario 할 일이 여럿이면 true. 버튼에서 시작했어도 화면 전체를 본다
+   * @param scenario 할 일이 여럿이면 true. 버튼에서 시작했어도 화면 전체를 본다(부르는 API 가 없는 자리면 늘 그렇다)
    */
   @Nullable Traced trace(ProgressIndicator indicator, VirtualFile file, int offset, boolean scenario) {
     indicator.setText(EiDbBundle.message("codeflow.fix.step.screen"));
@@ -60,7 +60,9 @@ final class FixFind {
     if (found == null) return null;
     List<FrontFlow.Call> all = new ArrayList<>(found.calls());
     // 할 일이 여럿이면 저장 버튼에서 시작했어도 조회 · 목록의 일이 섞여 있다. 화면 전체에서 찾되 그 버튼의 것을 앞에 둔다.
-    boolean widen = scenario && !found.whole();
+    // 그리드 컬럼 목록처럼 부르는 API 가 없는 자리에서 시작했어도 화면 전체에서 찾는다.
+    boolean nothing = found.calls().isEmpty();
+    boolean widen = (scenario || nothing) && !found.whole();
     FrontFlow.Found whole = widen ? flow.whole(path) : null;
     if (whole != null) all.addAll(whole.calls());
     List<Link> out = new ArrayList<>();
@@ -103,7 +105,7 @@ final class FixFind {
     List<FixTrace.Place> files = new ArrayList<>();
     for (FixTrace.Place p : screens.values()) if (p.spot().kind() == FixSpot.Kind.SCREEN) files.add(p);
     String name = found.whole() ? EiDbBundle.message("codeflow.fix.whole", found.name()) : file.getName() + " · " + found.name();
-    if (widen) name = EiDbBundle.message("codeflow.fix.wide", name);
+    if (widen) name = EiDbBundle.message(nothing ? "codeflow.fix.wide.none" : "codeflow.fix.wide", name);
     return new Traced(name, found.whole() || widen, own, out, files, of, labels, new ConcurrentHashMap<>(), found.cut() || whole != null && whole.cut());
   }
 
