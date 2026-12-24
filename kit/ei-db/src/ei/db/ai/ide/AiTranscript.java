@@ -100,6 +100,14 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return t;
   }
 
+  /** Moa 가 이어서 다시 묻는 답. 질문은 보이지 않는다. */
+  Turn again() {
+    Turn t = new Turn(null);
+    t.waiting(EiDbBundle.message("ai.again.waiting"));
+    following(() -> place(t));
+    return t;
+  }
+
   /** 질문 없이 알리는 오류(엔진 켜기 실패). */
   void error(String text) {
     Turn t = new Turn(null);

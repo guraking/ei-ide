@@ -55,8 +55,8 @@ public final class ChatTables {
     return new Found(t.schema(), t.names(), t.error());
   }
 
-  /** wrong: DB 에 없는 「테이블」 · 「테이블.칼럼」, used: 답이 쓴, DB 에 있는 테이블. */
-  public record Checked(List<String> wrong, List<String> used) {}
+  /** wrong: DB 에 없는 「테이블」 · 「테이블.칼럼」, used: 답이 쓴, DB 에 있는 테이블, columns: 칼럼을 잘못 쓴 테이블마다 「테이블: 실제 칼럼들」. */
+  public record Checked(List<String> wrong, List<String> used, List<String> columns) {}
 
   /** 답의 코드들(SQL · 매퍼 XML)이 쓰는 테이블 · 칼럼이 DB 에 있는지 본다. 다른 쿼리가 실행 중이면 보지 않는다. 확실하지 않은 것은 내지 않는다. */
   public static Checked check(Project project, DbConfig c, List<String> codes) throws SQLException {
@@ -74,7 +74,7 @@ public final class ChatTables {
       else for (SqlSplitter.Stmt s : SqlSplitter.split(code)) MapperSqlScan.scanSql(s.text(), 0, false, scan);
     }
     DbSessions sessions = DbSessions.get(project);
-    if (scan.tables().isEmpty() || sessions.isRunning(c.id)) return new Checked(List.of(), List.of());
+    if (scan.tables().isEmpty() || sessions.isRunning(c.id)) return new Checked(List.of(), List.of(), List.of());
     try {
       Connection conn = sessions.connection(c);
       String base = Meta.schemaOf(c);
@@ -92,6 +92,7 @@ public final class ChatTables {
         else used.add(name);
       }
       Set<String> fresh = new HashSet<>();
+      Set<String> misused = new LinkedHashSet<>();
       for (MapperSqlScan.Column col : scan.columns()) {
         String table = upper(col.table().name());
         Set<String> have = columns.get(table);
@@ -103,8 +104,11 @@ public final class ChatTables {
           if (have.isEmpty() || have.contains(upper(col.name()))) continue;
         }
         wrong.add(table + "." + upper(col.name()));
+        misused.add(table);
       }
-      return new Checked(List.copyOf(wrong), List.copyOf(used));
+      List<String> real = new ArrayList<>();
+      for (String t : misused) real.add(t + ": " + String.join(", ", columns.get(t)));
+      return new Checked(List.copyOf(wrong), List.copyOf(used), real);
     }
     finally {
       sessions.endReadTransaction(c);
@@ -116,7 +120,7 @@ public final class ChatTables {
     if (!PLAIN.matcher(written).matches()) return Set.of();
     try {
       QueryResult r = sessions.run(c, "SELECT * FROM " + written + " WHERE 1 = 0", List.of(), 1);
-      Set<String> out = new HashSet<>();
+      Set<String> out = new LinkedHashSet<>();
       for (String column : r.columns()) out.add(upper(column));
       return out;
     }
@@ -128,7 +132,7 @@ public final class ChatTables {
   private static boolean own(MapperSqlScan.Table t, String base) { return t.schema() == null || MapperSqlScan.bare(t.schema()).equalsIgnoreCase(base); }
 
   private static Set<String> names(List<Meta.Column> columns) {
-    Set<String> out = new HashSet<>();
+    Set<String> out = new LinkedHashSet<>();
     for (Meta.Column c : columns) out.add(upper(c.name()));
     return out;
   }

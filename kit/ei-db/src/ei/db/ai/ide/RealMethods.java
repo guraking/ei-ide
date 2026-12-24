@@ -7,6 +7,7 @@ import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiClass;
@@ -443,6 +444,11 @@ public final class RealMethods {
         continue;
       }
       PsiClass c = target instanceof PsiClass t ? t : PsiUtil.resolveClassInClassTypeOnly(on.getType());
+      if (target == null && c == null && on instanceof PsiReferenceExpression r && !r.isQualified()) {
+        // 필드 선언 없이 메서드만 준 조각: userMapper 는 프로젝트에 하나뿐인 UserMapper 로 본다.
+        PsiClass[] named = PsiShortNamesCache.getInstance(project).getClassesByName(StringUtil.capitalize(r.getText()), GlobalSearchScope.projectScope(project));
+        if (named.length == 1) c = named[0];
+      }
       if (c == null || c instanceof PsiTypeParameter || c.getContainingFile() == file || c.findMethodsByName(name, true).length > 0 || generated(c, name) || !complete(c, new HashSet<>())) continue;
       List<String> real = new ArrayList<>(signatures(c, true));
       real.removeIf(x -> x.startsWith("new "));

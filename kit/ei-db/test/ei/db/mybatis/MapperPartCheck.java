@@ -19,6 +19,12 @@ public final class MapperPartCheck {
     eq(MapperPart.whole(OPEN, OPEN), OPEN);
     eq(ids(MapperDoc.parse(MapperPart.whole("<select id=\"a\">SELECT 1</select>\n<select id=\"b\">WITH X AS (SELECT 1) SELECT * FROM X</select>", null))), List.of("a", "b"));
 
+    // 바꾼 문장만 넣은 매퍼 전체: 같은 매퍼면 빠진 조각을 채우고, 다른 매퍼면 그대로
+    String only = "<mapper namespace=\"a.OrderMapper\">\n<select id=\"old\">SELECT <include refid=\"cols\"/> FROM T</select>\n</mapper>";
+    MapperDoc filled = MapperDoc.parse(MapperPart.whole(only, OPEN));
+    eq(filled.plainText(filled.statement("old")).contains("A, B"), true);
+    eq(MapperPart.whole(only.replace("a.Order", "b.Order"), OPEN), only.replace("a.Order", "b.Order"));
+
     // 조회만
     eq(ids(MapperDoc.parse(MapperPart.whole("<update id=\"u\">UPDATE T SET A = 1</update><select id=\"s\">SELECT 1</select><select id=\"l\">SELECT A FROM T FOR UPDATE</select>"
                                             + "<select id=\"p\">{call P()}</select><select id=\"d\">DELETE FROM T</select>", null))), List.of("s"));

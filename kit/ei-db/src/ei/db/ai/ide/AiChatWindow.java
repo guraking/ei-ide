@@ -11,6 +11,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonShortcuts;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
@@ -59,6 +60,7 @@ import com.intellij.ui.components.panels.NonOpaquePanel;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
 import com.intellij.util.ThrowableRunnable;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.EmptyIcon;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
@@ -77,6 +79,7 @@ import ei.db.ai.AiImages;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiParts;
 import ei.db.ai.AiPrompt;
+import ei.db.ai.AiRetry;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
 import ei.db.ai.AiSql;
@@ -507,13 +510,22 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     PropertiesComponent.getInstance(project).setValue(MyBatisRunDialog.CONNECTION_KEY, c.id);
     Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
-    String mapper = MapperPart.whole(code, editor != null && MapperDoc.isMapperText(editor.getDocument().getText()) ? editor.getDocument().getText() : null);
+    CharSequence open = editor == null ? null : editor.getDocument().getImmutableCharSequence();
+    ReadAction.nonBlocking(() -> MapperFiles.current(project, code, open))
+      .expireWith(this)
+      .finishOnUiThread(ModalityState.defaultModalityState(), current -> runMapper(code, current.orElse(null), button))
+      .submit(AppExecutorUtil.getAppExecutorService());
+  }
+
+  /** current: 답이 고친 매퍼의 지금 글. 있으면 창에서 답의 쿼리와 견줄 수 있다. */
+  private void runMapper(String code, String current, JComponent button) {
+    String mapper = MapperPart.whole(code, current);
     List<MapperDoc.Node> selects = MapperPart.selects(MapperDoc.parse(mapper));
-    if (selects.size() == 1) MyBatisRunDialog.openAt(project, null, mapper, selects.get(0).start);
+    if (selects.size() == 1) MyBatisRunDialog.openAnswer(project, mapper, current, selects.get(0).start);
     if (selects.size() < 2) return;
     DefaultActionGroup menu = new DefaultActionGroup();
     for (MapperDoc.Node s : selects) {
-      AnAction item = DumbAwareAction.create(e -> MyBatisRunDialog.openAt(project, null, mapper, s.start));
+      AnAction item = DumbAwareAction.create(e -> MyBatisRunDialog.openAnswer(project, mapper, current, s.start));
       item.getTemplatePresentation().setText(s.attr("id"), false);
       menu.add(item);
     }
@@ -860,34 +872,31 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind), rules.text())));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user(ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question, pics));
-      boolean[] thinkingShown = {false};
-      String answer = AiChat.send(port, msgs, effort, stop, piece -> {
-        if (piece.thinking()) {
-          if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
-          thinkingShown[0] = true;
-          return;
-        }
-        onTurn(t -> t.append(piece.text()));
-      });
-      boolean stopped = stop.get();
-      String invented = stopped ? "" : invented(attached.current(), answer, before);
-      ChatTables.Checked real = db == null || stopped ? null : checked(db, answer);
+      Reply first = reply(port, msgs, effort, db, attached.current(), before);
+      StringBuilder asked = new StringBuilder(question);
+      for (AiChat.Message m : before) if (m.role().equals("user")) asked.append('\n').append(m.content());
+      String fix = first.stopped() ? "" : AiRetry.ask(asked.toString(), first.inventedNames(), first.invented(), first.wrong(), first.columns());
       ApplicationManager.getApplication().invokeLater(() -> {
         // 「새 대화」 로 지웠으면 남기지 않는다.
         if (turn != mine) return;
-        mine.finish();
-        if (stopped) mine.note(EiDbBundle.message("ai.stopped"));
-        if (!invented.isEmpty()) mine.error(EiDbBundle.message("ai.invented", invented));
-        String wrong = real == null ? "" : String.join(", ", real.wrong());
-        if (!wrong.isEmpty()) mine.error(EiDbBundle.message("ai.db.wrong", db.name, wrong));
-        // 이야기가 다른 테이블로 넘어가면 앞의 것은 놓는다.
-        if (real != null && !real.used().isEmpty()) lastTables = real.used();
-        else if (schema != null && !schema.names().isEmpty()) lastTables = schema.names();
-        if (!answer.isBlank()) mine.copyable();
+        show(mine, first, db, !fix.isEmpty());
+        if (first.used().isEmpty() && schema != null && !schema.names().isEmpty()) lastTables = schema.names();
         history.add(AiChat.Message.user(shown));
-        history.add(AiChat.Message.assistant(answer
-          + (invented.isEmpty() ? "" : "\n\n[Moa 확인] 위 답의 이 메서드는 소스에 없다. 실제 메서드로 고쳐야 한다.\n" + invented)
-          + (wrong.isEmpty() ? "" : "\n\n[Moa 확인] 위 쿼리의 이 테이블 · 칼럼은 DB 에 없다. 실제 이름으로 고쳐야 한다.\n" + wrong)));
+        history.add(AiChat.Message.assistant(first.noted()));
+        if (!fix.isEmpty()) turn = transcript.again();
+      });
+      if (fix.isEmpty()) return;
+
+      // 앞에 보낸 것을 그대로 두고 이어 물어, 엔진이 소스 · 테이블을 다시 읽지 않는다.
+      msgs.add(AiChat.Message.assistant(first.text()));
+      msgs.add(AiChat.Message.user(fix));
+      List<AiChat.Message> earlier = new ArrayList<>(before);
+      earlier.add(AiChat.Message.assistant(first.text()));
+      Reply second = reply(port, msgs, effort, db, attached.current(), earlier);
+      ApplicationManager.getApplication().invokeLater(() -> {
+        if (turn == null) return;
+        show(turn, second, db, false);
+        if (!second.text().isBlank()) history.set(history.size() - 1, AiChat.Message.assistant(first.noted() + "\n\n" + second.noted()));
       });
     }
     catch (IOException | RuntimeException e) {
@@ -901,6 +910,49 @@ public final class AiChatWindow extends JPanel implements Disposable {
     finally {
       finishAsk();
     }
+  }
+
+  /** 답 하나와, 견줘 본 것. invented: 소스에 없는 메서드(실제 메서드도 같이 적은 줄들), wrong · used · columns: ChatTables.Checked. */
+  private record Reply(String text, boolean stopped, List<String> inventedNames, List<String> invented, List<String> wrong, List<String> used, List<String> columns) {
+    /** 대화 기록에 남길 글. */
+    String noted() {
+      return text + (invented.isEmpty() ? "" : "\n\n[Moa 확인] 위 답의 이 메서드는 소스에 없다. 실제 메서드로 고쳐야 한다.\n" + String.join("\n", invented))
+             + (wrong.isEmpty() ? "" : "\n\n[Moa 확인] 위 쿼리의 이 테이블 · 칼럼은 DB 에 없다. 실제 이름으로 고쳐야 한다.\n" + String.join(", ", wrong));
+    }
+  }
+
+  /** 엔진에 묻고 답을 조각마다 붙인 뒤, 소스 · DB 와 견준다. */
+  private Reply reply(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before) throws IOException, InterruptedException {
+    boolean[] thinkingShown = {false};
+    String answer = AiChat.send(port, msgs, effort, stop, piece -> {
+      if (piece.thinking()) {
+        if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
+        thinkingShown[0] = true;
+        return;
+      }
+      onTurn(t -> t.append(piece.text()));
+    });
+    if (stop.get()) return new Reply(answer, true, List.of(), List.of(), List.of(), List.of(), List.of());
+    List<String> names = new ArrayList<>();
+    List<String> lines = new ArrayList<>();
+    for (RealMethods.Invented i : invented(current, answer, before)) {
+      names.add(i.name());
+      lines.add(i.toString());
+    }
+    ChatTables.Checked real = db == null ? null : checked(db, answer);
+    return new Reply(answer, stop.get(), names, lines, real == null ? List.of() : real.wrong(), real == null ? List.of() : real.used(), real == null ? List.of() : real.columns());
+  }
+
+  /** 다 받은 답을 마무리하고 견준 결과를 적는다. again 이면 Moa 가 이어서 다시 묻는다. */
+  private void show(AiTranscript.Turn t, Reply r, DbConfig db, boolean again) {
+    t.finish();
+    if (r.stopped()) t.note(EiDbBundle.message("ai.stopped"));
+    String next = EiDbBundle.message(again ? "ai.wrong.again" : "ai.wrong.ask");
+    if (!r.invented().isEmpty()) t.error(EiDbBundle.message("ai.invented", next, String.join("\n", r.invented())));
+    if (!r.wrong().isEmpty()) t.error(EiDbBundle.message("ai.db.wrong", db.name, next, String.join(", ", r.wrong())));
+    // 이야기가 다른 테이블로 넘어가면 앞의 것은 놓는다.
+    if (!r.used().isEmpty()) lastTables = r.used();
+    if (!r.text().isBlank()) t.copyable();
   }
 
   /**
@@ -1015,17 +1067,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return editor == null ? null : FileDocumentManager.getInstance().getFile(editor.getDocument());
   }
 
-  /** 답의 코드가 부르는, 소스에 없는 메서드들. 없으면 빈 글. 견주다 실패해도 답은 남긴다. */
-  private String invented(VirtualFile current, String answer, List<AiChat.Message> before) {
+  /** 답의 코드가 부르는, 소스에 없는 메서드들. 견주다 실패해도 답은 남긴다. */
+  private List<RealMethods.Invented> invented(VirtualFile current, String answer, List<AiChat.Message> before) {
     List<AiMarkdown.Block> earlier = new ArrayList<>();
     for (AiChat.Message m : before) if (m.role().equals("assistant")) earlier.addAll(AiMarkdown.parse(m.content()));
     try {
-      StringBuilder out = new StringBuilder();
-      for (RealMethods.Invented i : RealMethods.inAnswer(project, current, AiMarkdown.parse(answer), earlier)) out.append(i).append('\n');
-      return out.toString().stripTrailing();
+      return RealMethods.inAnswer(project, current, AiMarkdown.parse(answer), earlier);
     }
     catch (ProcessCanceledException e) {
-      return "";
+      return List.of();
     }
   }
 
