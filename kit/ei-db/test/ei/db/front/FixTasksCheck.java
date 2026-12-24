@@ -50,10 +50,10 @@ public class FixTasksCheck {
   }
 
   static void merged() {
-    FixRank.Row a = new FixRank.Row(0, 9, List.of(), List.of("x"));
-    FixRank.Row b = new FixRank.Row(1, 5, List.of("x"), List.of());
-    FixRank.Row c = new FixRank.Row(2, 0, List.of(), List.of());
-    List<FixRank.Row> m = FixRank.merge(List.of(List.of(a, b, c), List.of(new FixRank.Row(2, 7, List.of("y"), List.of()), new FixRank.Row(0, 1, List.of(), List.of()), new FixRank.Row(1, 0, List.of("y"), List.of()))));
+    FixRank.Row a = new FixRank.Row(0, 9, List.of(), List.of(), List.of("x"));
+    FixRank.Row b = new FixRank.Row(1, 5, List.of("x"), List.of(), List.of());
+    FixRank.Row c = new FixRank.Row(2, 0, List.of(), List.of(), List.of());
+    List<FixRank.Row> m = FixRank.merge(List.of(List.of(a, b, c), List.of(new FixRank.Row(2, 7, List.of("y"), List.of(), List.of()), new FixRank.Row(0, 1, List.of(), List.of(), List.of()), new FixRank.Row(1, 0, List.of("y"), List.of(), List.of()))));
     eq(m.stream().map(FixRank.Row::spot).toList(), List.of(2, 1, 0));
     eq(m.get(1).missing(), List.of("x", "y"));
     eq(m.get(2).present(), List.of("x"));

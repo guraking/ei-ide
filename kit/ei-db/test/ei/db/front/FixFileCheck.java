@@ -37,7 +37,7 @@ public final class FixFileCheck {
     eq(big.apply("<<<<<<< SEARCH\n    UPDATE A\n=======\n    UPDATE B\n>>>>>>> REPLACE").text(), text.replace("UPDATE A", "UPDATE B"));
     // 쿼리는 그 문장 안에서만 본다. SET · GET 은 필드로 친다.
     FixSpot select = new FixSpot(FixSpot.Kind.SELECT, "M.xml · list", "", FixSpot.Side.NONE, Set.of(), "", 0);
-    FixFile query = new FixFile("M.xml", "", List.of(new FixFile.Point(select, "", List.of("managerEmail"))));
+    FixFile query = new FixFile("M.xml", "", List.of(new FixFile.Point(select, "", List.of("managerEmail"), List.of())));
     String other = "<insert id=\"add\">#{managerEmail}</insert>";
     eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL</select>" + other), List.of("managerEmail"));
     eq(query.stillMissing("<select id=\"list\">SELECT A.MGR_EMAIL AS MANAGER_EMAIL</select>" + other), List.of());
@@ -49,8 +49,16 @@ public final class FixFileCheck {
     eq(query.stillMissing("<mapper namespace=\"a.M\"><resultMap id=\"m\" extends=\"b.M.m\"><collection property=\"items\"/></resultMap>" + mapped), List.of());
     eq(query.stillMissing("<resultMap id=\"b\"><result property=\"managerEmail\"/></resultMap><resultMap id=\"m\" type=\"O\" extends=\"b\"/>" + mapped), List.of());
     eq(query.stillMissing("<sql id=\"c\"><if test=\"managerEmail != null\">AND A.MGR_EMAIL = #{managerEmail}</if></sql><select id=\"list\">SELECT A.MGR_EMAIL <include refid=\"c\"/></select>"), List.of("managerEmail"));
-    eq(FixFile.prompt("이메일", "저장", "", List.of(query), List.of(), query).user().contains("없는 필드: managerEmail (칼럼 이름이 다르면 AS MANAGER_EMAIL 로"), true);
+    eq(FixFile.prompt("이메일", "저장", "", List.of(query), List.of(), query).user().contains("없는 필드: managerEmail (조회 결과에 이 이름이 없다. 칼럼이 이미 있어도 이름이 다르면 AS MANAGER_EMAIL 로"), true);
     eq(query.stillMissing(mapped + other), List.of());
+    // 검색 조건은 #{} 로 받으면 된다. 돌려주는 이름은 보지 않는다
+    FixFile where = new FixFile("M.xml", "", List.of(new FixFile.Point(select, "", List.of(), List.of("managerEmail"))));
+    eq(where.stillMissing("<select id=\"list\">SELECT A.NO WHERE A.MGR_EMAIL = #{managerEmail}</select>"), List.of());
+    eq(where.stillMissing("<select id=\"list\">SELECT A.MANAGER_EMAIL</select>" + other), List.of("managerEmail"));
+    eq(asked(where).contains("없는 검색 조건: managerEmail") && !asked(where).contains("별칭을 붙인다)"), true);
+    // resultMap 을 쓰면 resultMap 에, 별칭이 자바 이름이면 그 모양으로
+    eq(asked(file("M.xml", "<resultMap id=\"m\"><result property=\"no\"/></resultMap>" + mapped, FixSpot.Kind.SELECT, mapped)).contains("resultMap 에도 property=\"managerEmail\""), true);
+    eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS orderNo")).contains("AS managerEmail 로 별칭"), true);
     FixFile far = file("Far.xml", head + gap + "  <resultMap id=\"m\">\n    <result property=\"no\"/>\n  </resultMap>\n" + gap + "  " + mapped + "\n" + gap + "</mapper>", FixSpot.Kind.SELECT, mapped);
     eq(far.shown().contains("<result property=\"no\"/>") && far.shown().length() < FixFile.HEAD + 1_000, true);
     eq(query.stillMissing("<sql id=\"cols\">A.MANAGER_EMAIL</sql><select id=\"list\">SELECT <include refid=\"x.M.cols\"/></select>"), List.of());
@@ -64,9 +72,11 @@ public final class FixFileCheck {
     System.out.println("FixFileCheck 통과");
   }
 
+  private static String asked(FixFile f) { return FixFile.prompt("이메일", "", "", List.of(f), List.of(), f).user(); }
+
   private static FixFile file(String path, String text, FixSpot.Kind kind, String source) {
     FixSpot spot = new FixSpot(kind, path, "", FixSpot.Side.NONE, Set.of(), source, 0);
-    return new FixFile(path, text, List.of(new FixFile.Point(spot, "필드 추가", List.of("managerEmail"))));
+    return new FixFile(path, text, List.of(new FixFile.Point(spot, "필드 추가", List.of("managerEmail"), List.of())));
   }
 
   private static void eq(Object now, Object want) {

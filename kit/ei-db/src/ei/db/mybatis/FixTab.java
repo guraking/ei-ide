@@ -664,7 +664,7 @@ final class FixTab extends JPanel implements Disposable {
       ranked = r;
       on.clear();
       whys.clear();
-      for (int i = 0; r != null && i < r.rows().size(); i++) if (!r.rows().get(i).missing().isEmpty()) on.add(i);
+      for (int i = 0; r != null && i < r.rows().size(); i++) if (r.rows().get(i).lacks()) on.add(i);
       view(-1);
     }
 
@@ -714,7 +714,7 @@ final class FixTab extends JPanel implements Disposable {
       for (int i = 0; i < ranked.rows().size(); i++) {
         if (!on.contains(i)) continue;
         FixTrace.Place p = ranked.places().get(ranked.rows().get(i).spot());
-        out.put(p, new FixFile.Point(p.spot(), whys.getOrDefault(i, ""), ranked.rows().get(i).missing()));
+        out.put(p, new FixFile.Point(p.spot(), whys.getOrDefault(i, ""), ranked.rows().get(i).missing(), ranked.rows().get(i).conditions()));
       }
       return out;
     }
@@ -759,7 +759,7 @@ final class FixTab extends JPanel implements Disposable {
       };
     }
 
-    boolean missing(int row) { return !shown(order.get(row)).missing().isEmpty(); }
+    boolean missing(int row) { return shown(order.get(row)).lacks(); }
 
     /** 고른 할 일에서 본 줄(전체면 합친 줄). */
     private FixRank.Row shown(int i) {
@@ -772,10 +772,11 @@ final class FixTab extends JPanel implements Disposable {
       FixRank.Row r = shown(i);
       List<String> out = new ArrayList<>();
       if (!r.missing().isEmpty()) out.add(EiDbBundle.message("codeflow.fix.missing", String.join(", ", r.missing())));
+      if (!r.conditions().isEmpty()) out.add(EiDbBundle.message("codeflow.fix.condition", String.join(", ", r.conditions())));
       if (!r.present().isEmpty()) out.add(EiDbBundle.message("codeflow.fix.present", String.join(", ", r.present())));
       List<String> of = new ArrayList<>();
       for (int t = 0; task < 0 && ranked.byTask().size() > 1 && t < ranked.byTask().size(); t++) {
-        for (FixRank.Row one : ranked.byTask().get(t)) if (one.spot() == r.spot() && !one.missing().isEmpty()) of.add(String.valueOf(t + 1));
+        for (FixRank.Row one : ranked.byTask().get(t)) if (one.spot() == r.spot() && one.lacks()) of.add(String.valueOf(t + 1));
       }
       if (!of.isEmpty()) out.add(EiDbBundle.message("codeflow.fix.of.tasks", String.join(", ", of)));
       return String.join(" · ", out);

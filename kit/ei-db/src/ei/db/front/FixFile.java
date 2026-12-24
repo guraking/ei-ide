@@ -20,8 +20,8 @@ import java.util.regex.Pattern;
  * @param points 이 파일 안에서 체크한 곳들
  */
 public record FixFile(String path, String text, List<Point> points) {
-  /** 체크한 곳 하나. why 는 AI 가 고를 때 적은 것(없으면 빈 글), missing 은 Moa 가 견줘 없다고 본 필드들. */
-  public record Point(FixSpot spot, String why, List<String> missing) {}
+  /** 체크한 곳 하나. why 는 AI 가 고를 때 적은 것(없으면 빈 글), missing 은 Moa 가 견줘 없다고 본 필드들, conditions 는 조회 쿼리에 없는 검색 조건들. */
+  public record Point(FixSpot spot, String why, List<String> missing, List<String> conditions) {}
 
   /** 고치는 차례. 앞에서 정한 필드 이름을 뒤가 따른다. */
   private static final List<Kind> ORDER = List.of(Kind.DTO, Kind.SELECT, Kind.INSERT, Kind.UPDATE, Kind.DELETE, Kind.MAPPER, Kind.REPOSITORY,
@@ -63,6 +63,8 @@ public record FixFile(String path, String text, List<Point> points) {
     for (Point p : points) {
       Set<String> names = FixRank.javaNames(statement(p.spot(), now));
       for (String f : p.missing()) if (!names.contains(FixRank.key(f)) && !out.contains(f)) out.add(f);
+      Set<String> binds = p.conditions().isEmpty() ? Set.of() : FixRank.binds(whole(p.spot(), now));
+      for (String f : p.conditions()) if (!binds.contains(FixRank.key(f)) && !out.contains(f)) out.add(f);
     }
     return out;
   }
@@ -112,6 +114,13 @@ public record FixFile(String path, String text, List<Point> points) {
       String map = String.join("\n", maps);
       return NO_AUTO.matcher(map).find() && !AUTO.matcher(map).find() ? map : map + '\n' + GIVEN.matcher(all).replaceAll(" ");
     }
+    return now;
+  }
+
+  /** 쿼리 문장과 끌어 쓰는 sql 조각. 못 찾으면 파일 전체. */
+  private static String whole(FixSpot spot, String now) {
+    Matcher m = STATEMENT.matcher(now);
+    while (m.find()) if (spot.name().endsWith(" " + m.group(2))) return withFragments(m.group(), now);
     return now;
   }
 
@@ -184,12 +193,17 @@ public record FixFile(String path, String text, List<Point> points) {
     return any;
   }
 
-  /** managerEmail → AS MANAGER_EMAIL. */
-  private static String aliases(List<String> fields) {
-    List<String> out = new ArrayList<>();
-    for (String f : fields) out.add("AS " + f.replaceAll("(?<=[a-z0-9])(?=[A-Z])", "_").toUpperCase(Locale.ROOT));
-    return String.join(", ", out);
+  /** SELECT 가 그 필드들을 돌려주게 하는 법: 이 파일의 resultMap 을 쓰면 거기에, 아니면 옆 칼럼과 같은 모양의 별칭으로. */
+  private static String returning(FixSpot spot, String text, List<String> fields) {
+    List<String> maps = resultMaps(spot.source(), text);
+    if (maps != null && !maps.isEmpty()) return " (SELECT 에 칼럼을 넣고 resultMap 에도 property=\"" + String.join("\", \"", fields) + "\" 을 넣는다)";
+    boolean camel = CAMEL_ALIAS.matcher(spot.source()).find();
+    List<String> as = new ArrayList<>();
+    for (String f : fields) as.add("AS " + (camel ? f : f.replaceAll("(?<=[a-z0-9])(?=[A-Z])", "_").toUpperCase(Locale.ROOT)));
+    return " (조회 결과에 이 이름이 없다. 칼럼이 이미 있어도 이름이 다르면 " + String.join(", ", as) + " 로 별칭을 붙인다)";
   }
+
+  private static final Pattern CAMEL_ALIAS = Pattern.compile("\\b[Aa][Ss]\\s+\"?[a-z]+[A-Z]");
 
   /**
    * 파일 하나를 묻는 글. 앞부분(요청 · 파일 목록 · 앞에서 고친 것)은 파일마다 뒤로만 늘어나, 엔진이 앞에서 읽은 것을 다시 읽지 않는다.
@@ -207,7 +221,8 @@ public record FixFile(String path, String text, List<Point> points) {
     b.append("[이번 파일]\n").append(now.path()).append("\n\n[고칠 곳]\n");
     for (Point p : now.points()) {
       b.append("- ").append(FixRank.kind(p.spot().kind())).append(' ').append(p.spot().name());
-      if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing())).append(p.spot().kind() == Kind.SELECT ? " (칼럼 이름이 다르면 " + aliases(p.missing()) + " 로 별칭을 붙인다)" : "");
+      if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing())).append(p.spot().kind() == Kind.SELECT ? returning(p.spot(), now.text(), p.missing()) : "");
+      if (!p.conditions().isEmpty()) b.append(" / 없는 검색 조건: ").append(String.join(", ", p.conditions())).append(" (#{} 로 받는 조건을 옆 조건과 같은 모양으로 넣는다)");
       if (!p.why().isEmpty()) b.append(" / ").append(p.why());
       b.append('\n');
     }

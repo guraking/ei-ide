@@ -61,6 +61,9 @@ public class FixRankCheck {
     eq(FixRank.fields("담당자 이메일이랑 이메일 저장", l, Set.of()), List.of("managerEmail", "email"));
     eq(FixRank.fields("orderNo 랑 DLV_MEMO 를 조회에 추가", l, Set.of()), List.of("orderNo", "DLV_MEMO"));
     // 소스에 있는 소문자 이름만 필드로 본다
+    // 쿼리 주석의 칼럼 이름은 화면 · DTO 의 필드를 모를 때만 쓴다
+    eq(FixRank.fields("비고 추가", java.util.Map.of("비고", new java.util.LinkedHashSet<>(List.of("RMK_TXT", "remark"))), Set.of()), List.of("remark"));
+    eq(FixRank.fields("비고 추가", java.util.Map.of("비고", Set.of("RMK_TXT")), Set.of()), List.of("RMK_TXT"));
     eq(FixRank.fields("remark 를 vue 에 보이게", l, Set.of("remark")), List.of("remark"));
     eq(FixRank.fields("", l, Set.of()), List.of());
     eq(FixRank.words("담당자를 저장할 때 이메일도 추가해줘"), List.of("담당자", "저장", "이메일", "추가해줘"));
@@ -83,7 +86,7 @@ public class FixRankCheck {
 
   static List<String> missing(String request, FixSpot... spots) {
     List<String> out = new ArrayList<>();
-    for (FixRank.Row r : FixRank.rank(request, List.of(spots), List.of("managerEmail"))) if (!r.missing().isEmpty()) out.add(spots[r.spot()].name());
+    for (FixRank.Row r : FixRank.rank(request, List.of(spots), List.of("managerEmail"))) if (r.lacks()) out.add(spots[r.spot()].name());
     return out;
   }
 
@@ -104,6 +107,13 @@ public class FixRankCheck {
     eq(missing("담당자 이메일도 보이게", condition, result), List.of("OrderResponse"));
     eq(missing("검색 조건에 담당자 이메일 추가", condition, result), List.of("OrderSearch"));
     eq(missing("검색 조건에 담당자 이메일 추가", SPOTS.get(2)), List.of());
+    // 검색 조건이면 조회 쿼리는 받는 이름을 본다: 같이 검색하는 조건이 있는 목록 쿼리만
+    FixSpot list = new FixSpot(Kind.SELECT, "selectOrders", "", Side.RESPONSE, Set.of("buyername", "manageremail"), "SELECT A.MANAGER_EMAIL WHERE BUYER_NAME = #{buyerName}", 1);
+    FixSpot one = new FixSpot(Kind.SELECT, "selectOrder", "", Side.RESPONSE, Set.of("buyername"), "SELECT A.BUYER_NAME WHERE NO = #{no}", 1);
+    for (String said : List.of("검색 조건에 담당자 이메일 추가", "담당자 이메일로 검색되게 해줘", "담당자 이메일 검색 추가")) {
+      eq(Set.copyOf(missing(said, SPOTS.get(0), condition, result, list, one)), Set.of("OrderSearch", "selectOrders"));
+    }
+    eq(Set.copyOf(missing("담당자 이메일로 검색한 결과에 표시", SPOTS.get(0), condition, result, list, one)), Set.of("OrderSearch", "OrderResponse", "selectOrder"));
     eq(missing("결제조건 이메일 추가", result, SPOTS.get(2)), List.of("OrderResponse", "OrderSaveRequest"));
     // 지우라는 말이면 없는 것이 맞고, 지울 때 보내라는 말이면 빠진 것이다
     eq(missing("담당자 이메일 삭제", result, SPOTS.get(2)), List.of());

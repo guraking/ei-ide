@@ -22,8 +22,11 @@ import java.util.regex.Pattern;
 public final class FixRank {
   private FixRank() {}
 
-  /** 줄 세운 한 줄. spot 은 받은 목록의 자리, missing 은 있어야 하는데 없는 필드들, present 는 있는 필드들. */
-  public record Row(int spot, int score, List<String> missing, List<String> present) {}
+  /** 줄 세운 한 줄. spot 은 받은 목록의 자리, missing 은 있어야 하는데 없는 필드들, conditions 는 조회 쿼리에 없는 검색 조건들, present 는 있는 필드들. */
+  public record Row(int spot, int score, List<String> missing, List<String> conditions, List<String> present) {
+    /** 고칠 것이 있는 곳인가. */
+    public boolean lacks() { return !missing.isEmpty() || !conditions.isEmpty(); }
+  }
 
   /** AI 가 고른 것. number 는 1부터. */
   public record Pick(int number, String why) {}
@@ -71,6 +74,14 @@ public final class FixRank {
   private static final Pattern CONDITION = Pattern.compile("조건|검색|필터|search|filter|condition", Pattern.CASE_INSENSITIVE);
   /** 「결제조건 · 무조건」 은 조회 조건이 아니다. */
   private static final Pattern ONLY_CONDITION = Pattern.compile("(?:검색|조회|필터)\\s*조건|(?<![가-힣])조건(?:에|으로)|^\\s*조건");
+  /** 「이메일로 검색되게 · 검색 추가」. 화면에 보이라는 말이 같이 있으면 아니다. */
+  private static final Pattern SEARCH_BY = Pattern.compile("(?<=[가-힣A-Za-z0-9])로도?\\s*(?:검색|조회|필터)|(?:검색|필터)(?:도|을|를)?\\s*(?:추가|가능|되게|되도록|할\\s*수|하게|기능|항목)");
+  private static final Pattern TO_SHOW = Pattern.compile("표시|보이|보여|목록에|결과|컬럼|칼럼");
+
+  /** 조회 조건만 고치라는 말인가. 조회 결과 · 저장하는 값은 그대로다. */
+  private static boolean onlyCondition(String request) {
+    return ONLY_CONDITION.matcher(request).find() || SEARCH_BY.matcher(request).find() && !TO_SHOW.matcher(request).find();
+  }
 
   /** 필드 이름을 견줄 때의 모양: ORDER_NO · orderNo · order-no → orderno. */
   public static String key(String name) { return name.replaceAll("[_\\-$]", "").toLowerCase(Locale.ROOT); }
@@ -271,10 +282,15 @@ public final class FixRank {
       // 「담당자 이메일」 이 맞았으면 그 자리의 「이메일」 · 「담당자」 는 다른 필드다.
       if (!said.contains(flat)) continue;
       said = said.replace(flat, "\n");
-      for (String f : labels.get(l)) if (seen.add(key(f))) out.add(f);
+      // 화면 · DTO 의 필드를 알면 쿼리 주석의 칼럼 이름(MGR_EMAIL)은 같은 것을 달리 적은 이름이다.
+      boolean field = false;
+      for (String f : labels.get(l)) field |= !column(f);
+      for (String f : labels.get(l)) if (!(field && column(f)) && seen.add(key(f))) out.add(f);
     }
     return out.size() > MAX_FIELDS ? new ArrayList<>(out.subList(0, MAX_FIELDS)) : out;
   }
+
+  private static boolean column(String name) { return name.equals(name.toUpperCase(Locale.ROOT)); }
 
   /** 필드들이 바탕(컨트롤러가 받는 · 돌려주는 필드들)과 같은 값을 다루는 것이면 true. 이력 · 로그처럼 다른 값을 다루는 클래스를 「빠짐」 으로 보지 않게 한다. */
   public static boolean related(Set<String> fields, Set<String> base) {
@@ -312,11 +328,11 @@ public final class FixRank {
         Row r = one.get(i);
         // 앞 할 일에 맞는 곳이 없으면 그 할 일의 차례는 뜻이 없다.
         first.merge(r.spot(), r.score() > 0 ? i : one.size() + i, Math::min);
-        rows.merge(r.spot(), r, (a, b) -> new Row(a.spot(), Math.max(a.score(), b.score()), both(a.missing(), b.missing()), both(a.present(), b.present())));
+        rows.merge(r.spot(), r, (a, b) -> new Row(a.spot(), Math.max(a.score(), b.score()), both(a.missing(), b.missing()), both(a.conditions(), b.conditions()), both(a.present(), b.present())));
       }
     }
     List<Row> out = new ArrayList<>(rows.values());
-    out.sort(Comparator.comparingInt((Row r) -> r.missing().isEmpty() ? 1 : 0).thenComparingInt(r -> first.get(r.spot())).thenComparingInt(r -> -r.score()));
+    out.sort(Comparator.comparingInt((Row r) -> r.lacks() ? 0 : 1).thenComparingInt(r -> first.get(r.spot())).thenComparingInt(r -> -r.score()));
     return out;
   }
 
@@ -357,11 +373,13 @@ public final class FixRank {
     Verb verb = verbs.size() == 1 ? verbs.iterator().next() : null;
     Map<String, Set<Integer>> lacking = new LinkedHashMap<>();
     for (String f : fields) lacking.put(f, lacking(f, spots, verb, request));
+    boolean condition = onlyCondition(request);
     for (int i = 0; i < spots.size(); i++) {
       FixSpot s = spots.get(i);
       List<String> missing = new ArrayList<>();
       List<String> present = new ArrayList<>();
-      Set<String> names = fields.isEmpty() ? Set.of() : s.fields() != null ? s.fields() : keys(s.source());
+      Set<String> compared = compared(s, condition);
+      Set<String> names = fields.isEmpty() ? Set.of() : compared != null ? compared : keys(s.source());
       for (String f : fields) {
         if (names.contains(key(f))) present.add(f);
         else if (lacking.get(f).contains(i)) missing.add(f);
@@ -376,11 +394,15 @@ public final class FixRank {
         if (verb != null) score += verbFits(s, verb);
         score -= s.depth();
       }
-      out.add(new Row(i, score, missing, present));
+      boolean where = condition && s.kind() == Kind.SELECT;
+      out.add(new Row(i, score, where ? List.of() : missing, where ? missing : List.of(), present));
     }
     out.sort(Comparator.comparingInt((Row r) -> -r.score()));
     return out;
   }
+
+  /** 필드가 있는지 견줄 이름들. 검색 조건을 고치는 말이면 조회 쿼리는 받는 이름(#{})을 본다. 알 수 없으면 null. */
+  private static Set<String> compared(FixSpot s, boolean condition) { return condition && s.kind() == Kind.SELECT ? binds(s.source()) : s.fields(); }
 
   /**
    * 필드가 있어야 하는데 없는 곳들. 한 번에 여러 테이블을 저장하는 API 에서 다른 테이블의 DTO · 쿼리까지 「없음」 으로 보지 않게,
@@ -390,13 +412,21 @@ public final class FixRank {
   private static Set<Integer> lacking(String field, List<FixSpot> spots, Verb verb, String request) {
     Map<Integer, Double> shared = new LinkedHashMap<>();
     Map<String, Integer> spread = new LinkedHashMap<>();
-    for (String f : siblings(field, spots)) for (FixSpot s : spots) if (s.fields() != null && s.fields().contains(f)) spread.merge(f, 1, Integer::sum);
+    boolean condition = onlyCondition(request);
+    for (String f : siblings(field, spots)) for (FixSpot s : spots) {
+      Set<String> names = compared(s, condition);
+      if (names != null && names.contains(f)) spread.merge(f, 1, Integer::sum);
+    }
     double best = 0;
     for (int i = 0; i < spots.size(); i++) {
       FixSpot s = spots.get(i);
-      if (s.fields() == null || s.fields().contains(key(field)) || !sideFits(s.side(), verb, request)) continue;
+      Set<String> names = compared(s, condition);
+      boolean where = condition && s.kind() == Kind.SELECT;
+      if (names == null || names.contains(key(field)) || !sideFits(where ? Side.CONDITION : s.side(), verb, request)) continue;
       double n = 0;
-      for (Map.Entry<String, Integer> f : spread.entrySet()) if (s.fields().contains(f.getKey())) n += 1.0 / f.getValue();
+      for (Map.Entry<String, Integer> f : spread.entrySet()) if (names.contains(f.getKey())) n += 1.0 / f.getValue();
+      // 같이 검색하는 조건이 하나도 없는 쿼리는 목록 조회인지 알 수 없다.
+      if (where && n == 0) continue;
       shared.put(i, n);
       best = Math.max(best, n);
     }
@@ -447,8 +477,8 @@ public final class FixRank {
       case BOTH -> true;
       case CONDITION -> verb != Verb.WRITE && CONDITION.matcher(request).find();
       // 「검색 조건에 추가」 는 저장하는 값의 일이 아니다.
-      case REQUEST -> verb == Verb.WRITE || verb != Verb.READ && !ONLY_CONDITION.matcher(request).find();
-      case RESPONSE -> verb != Verb.WRITE && !ONLY_CONDITION.matcher(request).find();
+      case REQUEST -> verb == Verb.WRITE || verb != Verb.READ && !onlyCondition(request);
+      case RESPONSE -> verb != Verb.WRITE && !onlyCondition(request);
     };
   }
 
@@ -531,7 +561,10 @@ public final class FixRank {
 
   private static String numbers(List<Row> rows, int n, String field, boolean present) {
     List<String> out = new ArrayList<>();
-    for (int i = 0; i < n; i++) if ((present ? rows.get(i).present() : rows.get(i).missing()).contains(field)) out.add(String.valueOf(i + 1));
+    for (int i = 0; i < n; i++) {
+      Row r = rows.get(i);
+      if (present ? r.present().contains(field) : r.missing().contains(field) || r.conditions().contains(field)) out.add(String.valueOf(i + 1));
+    }
     return out.isEmpty() ? "-" : String.join(", ", out) + "번";
   }
 
