@@ -317,7 +317,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
   // .git 안 기호 참조 파일(HEAD)의 머리와 묶은 참조 파일. refHash 가 git 을 띄우지 않고 커밋을 읽는다.
   private static final String SYMREF_PREFIX = "ref:";
   private static final String PACKED_REFS = "packed-refs";
-  private static final String REMOTES_PREFIX = "refs/remotes/";
+  static final String REMOTES_PREFIX = "refs/remotes/";
   // 기호 참조를 따라가는 최대 횟수(git 의 한도와 같은 크기). 고리로 이어진 잘못된 참조에서 멈춘다.
   private static final int MAX_SYMREF_HOPS = 5;
   private static final Pattern OBJECT_ID = Pattern.compile("\\p{XDigit}{40}|\\p{XDigit}{64}");
@@ -1659,10 +1659,10 @@ final class SyncPanel extends SimpleToolWindowPanel {
     return result;
   }
 
-  /** 저장소 하나를 처음 읽은 결과. remote 는 같이 출발시킨 원격 확인(fetch · svn status -u 뒤 비교)이다. */
   /** 한 저장소의 작업본 상태: git status --porcelain -b 출력과 ls-files -v 출력(읽지 않았으면 null). */
   private record LocalOut(String status, String lsFiles) {}
 
+  /** 저장소 하나를 처음 읽은 결과. remote 는 같이 출발시킨 원격 확인(fetch · svn status -u 뒤 비교)이고, 저장소 정보를 읽지 못했으면 null. */
   private record Scanned(Repo repo, List<Change> changes, Future<List<Change>> remote) {}
 
   /** 저장소 하나에 할 일. 결과는 입력 순서대로 모인다. */
@@ -2572,15 +2572,15 @@ final class SyncPanel extends SimpleToolWindowPanel {
    * 세지 못한 저장소는 Push 창이 다루도록 앞선 것으로 본다.
    */
   private void pushIfAhead(JButton button, String text, List<Repo> targets) {
-    List<File> roots = new ArrayList<>();
+    List<Repo> unsure = new ArrayList<>();
     boolean known = false;
     for (Repo repo : targets) {
       if (repo.vcs() != Vcs.GIT) continue;
       Tracking counts = tracking.get(repo.root());
       if (repo.upstream() == null || (counts != null && counts.ahead() > 0)) known = true;
-      else roots.add(repo.root());
+      else unsure.add(repo);
     }
-    if (known || roots.isEmpty()) {
+    if (known || unsure.isEmpty()) {
       runPush(text);
       return;
     }
@@ -2588,9 +2588,9 @@ final class SyncPanel extends SimpleToolWindowPanel {
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
       boolean ahead = false;
       try {
-        for (Boolean one : inParallel(roots, root -> {
+        for (Boolean one : inParallel(unsure, repo -> {
           try {
-            return Integer.parseInt(git(root, "rev-list", "--count", "@{u}..HEAD").trim()) > 0;
+            return Integer.parseInt(git(repo.root(), "rev-list", "--count", upstreamRef(repo) + "..HEAD").trim()) > 0;
           }
           catch (IOException | NumberFormatException e) {
             return true;
@@ -3026,6 +3026,8 @@ final class SyncPanel extends SimpleToolWindowPanel {
     int seq = ++compareSeq;
     Map<File, Vcs> vcsOf = new HashMap<>();
     for (Map.Entry<File, Vcs> entry : roots) vcsOf.put(entry.getKey(), entry.getValue());
+    List<Repo> reposBefore = repos;
+    List<Change> changesBefore = changes;
     long refreshStarted = System.currentTimeMillis();
     inBackground(progress, true, () -> {
       // 저장소별 실패(저장소 정보 읽기 · 원격 확인). 끝나면 저장소마다 알림 풍선 하나, 실패한 저장소 줄은 빨간 표시.
@@ -3040,24 +3042,28 @@ final class SyncPanel extends SimpleToolWindowPanel {
           REPO_SLOTS.acquire();
           // 처음 비교의 작업본 상태(status · ls-files)를 받아 온 뒤 비교가 다시 쓴다. 비교가 실패하면 null 로 채워 받아 온 뒤 비교가 기다리지 않게 한다.
           CompletableFuture<LocalOut> local = new CompletableFuture<>();
+          Repo repo = null;
+          Future<List<Change>> remote = null;
           try {
-            Repo repo = entry.getValue() == Vcs.GIT ? gitRepoQuick(entry.getKey()) : svnRepo(entry.getKey());
+            repo = entry.getValue() == Vcs.GIT ? gitRepoQuick(entry.getKey()) : svnRepo(entry.getKey());
+            Repo read = repo;
             // 원격 비교가 실패하면 그 예외가 await 로 와야 한다(inParallel 과 같은 까닭으로 AppExecutorUtil).
-            Future<List<Change>> remote = AppExecutorUtil.getAppExecutorService().submit(() -> remoteCompare(repo, failures, local));
+            remote = AppExecutorUtil.getAppExecutorService().submit(() -> remoteCompare(read, failures, local));
             remotes.add(remote);
             return new Scanned(repo, repo.vcs() == Vcs.GIT ? compare(repo, true, local) : compareSvn(repo, false), remote);
           }
           catch (IOException e) {
-            LOG.warn("리포지토리 정보 읽기 실패 [" + entry.getKey().getName() + "] " + e.getMessage());
-            failures.put(entry.getKey(), messageOf(e));
-            return null;
+            LOG.warn("리포지토리 읽기 실패 [" + entry.getKey().getName() + "] " + e.getMessage());
+            // 실패해도 목록에서 빼지 않고 지난 결과를 둔다. 원격 확인이 이미 출발했으면 처음부터 다시 비교하므로(localOf 가 null) 성공 · 실패는 그 결과를 따른다.
+            if (remote == null) failures.put(entry.getKey(), messageOf(e));
+            Repo kept = repo != null ? repo : lastKnown(reposBefore, entry.getKey(), entry.getValue());
+            return new Scanned(kept, changesBefore.stream().filter(c -> c.repo().root().equals(kept.root())).toList(), remote);
           }
           finally {
             local.complete(null);
             REPO_SLOTS.release();
           }
         })) {
-          if (scanned == null) continue;
           // 매핑이 저장소 안쪽 폴더를 가리키거나(지우고 다시 받은 뒤 남은 매핑 등) 정션 · 링크로 연 경로면 맨 위 저장소가 한 번 더 온다. 한 줄만 둔다.
           if (found.stream().anyMatch(r -> sameDir(r.root(), scanned.repo().root()))) {
             LOG.info("같은 리포지토리를 가리키는 VCS 매핑이 둘 이상입니다: " + scanned.repo().root());
@@ -3083,7 +3089,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
         int done = 0;
         for (Scanned scanned : scannedAll) {
           try {
-            fetched.addAll(await(scanned.remote()));
+            fetched.addAll(scanned.remote() == null ? scanned.changes() : await(scanned.remote()));
           }
           catch (IOException e) {
             // 한 저장소의 원격 비교 실패는 그 저장소 실패로 적고 처음 비교 결과를 둔다. 다른 저장소의 결과는 그대로 쓴다.
@@ -3146,6 +3152,14 @@ final class SyncPanel extends SimpleToolWindowPanel {
         rebuildTree();
       });
     });
+  }
+
+  /** 정보를 읽지 못한 저장소의 줄: 지난 목록(before)의 것, 처음이면 브랜치 · 리비전을 비운 것. */
+  static Repo lastKnown(List<Repo> before, File root, Vcs vcs) {
+    for (Repo repo : before) {
+      if (repo.root().equals(root)) return repo;
+    }
+    return vcs == Vcs.GIT ? new Repo(root, vcs, "", null) : new Repo(root, vcs, null, "");
   }
 
   /**
@@ -3252,6 +3266,14 @@ final class SyncPanel extends SimpleToolWindowPanel {
         }
         if (finalError != null) {
           repoErrors.put(root, finalError);
+          Repo row = lastKnown(repos, root, vcs);
+          if (!repos.contains(row)) {
+            List<Repo> withFailed = new ArrayList<>(repos);
+            withFailed.add(row);
+            repos = List.copyOf(withFailed);
+            showTitle(repos);
+            rebuildTree();
+          }
           showStatus(name + ": " + finalError);
           tree.repaint();
           notifyRepoError(root, vcs, finalError);
@@ -3442,6 +3464,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
         // 남은 잠금 파일(.lock)이 막은 것이면 추적 브랜치만 받아 넘기지 않는다(다른 원격 브랜치가 말없이 옛것으로 남는다).
         if (!blockCaseClashes(repo) && (messageOf(e).contains(STALE_LOCK_ERROR) || !fetchTracked(repo))) throw e;
       }
+      if (!fetchesAll(root, repo.upstream())) fetchNarrow(repo);
       // 받은 뒤 추적 브랜치 사본이 없으면 --prune 이 대소문자만 다른 철자로 보고 지운 것이다(윈도우).
       if (!upstreamMissing(root, repo.upstream())) return repo;
       refetchUpstream(repo);
@@ -3449,6 +3472,40 @@ final class SyncPanel extends SimpleToolWindowPanel {
     }
     finally {
       unlockFetch(root);
+    }
+  }
+
+  /**
+   * 추적 브랜치의 원격이 모든 브랜치를 받는 설정(git clone 기본)이면 true. .git/config 글을 바로 읽어 git 을 띄우지 않는다.
+   * 읽지 못하거나 다른 모양이면 false 이고 부르는 쪽이 설정을 git 으로 읽어 가린다.
+   */
+  static boolean fetchesAll(File root, String upstream) {
+    String remote = upstream.substring(0, Math.max(0, upstream.indexOf('/')));
+    try {
+      return Files.readString(new File(new File(root, GIT_DIR), "config").toPath(), StandardCharsets.UTF_8)
+        .contains(ReverseMerge.HEADS + "*:" + REMOTES_PREFIX + remote + "/*");
+    }
+    catch (IOException e) {
+      return false;
+    }
+  }
+
+  /**
+   * 일부 브랜치만 받는 저장소는 인자 없는 fetch 가 추적 브랜치를 받지 않아 옛 사본과 비교하게 된다. 그 브랜치만 따로 받는다.
+   * 서버에서 지운 브랜치면(머지 뒤 지움) 기록만 남기고 받아 둔 사본을 둔다.
+   */
+  static void fetchNarrow(Repo repo) throws IOException, InterruptedException {
+    File root = repo.root();
+    Map<String, String> cfg = ReverseMerge.configs(root);
+    String branch = trackedBranch(cfg, repo.branch());
+    String remote = ReverseMerge.remoteOf(cfg, repo.branch());
+    if (branch == null || remote.equals(".") || ReverseMerge.fetches(cfg, remote, branch)) return;
+    try {
+      ReverseMerge.fetchQuietly(root, remote, branch);
+    }
+    catch (IOException e) {
+      if (!messageOf(e).contains(REMOTE_REF_GONE)) throw e;
+      LOG.info("추적 브랜치가 서버에 없음 [" + root.getName() + "] " + remote + "/" + branch);
     }
   }
 
@@ -3497,7 +3554,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
   /**
    * git pull --ff-only --quiet 과 같은 받기. 서버에서 받는 것은 추적 브랜치 하나를 fetch(JGitRead 가 맡을 수 있어 git 의 libcurl 을 읽지 않는다)로,
    * 합치기는 git merge --ff-only 로 한다. merge 에 원격/브랜치 이름을 넘겨 reflog 가 「merge 원격/브랜치: Fast-forward」가 되게 한다(GitUndo.fromUpstream).
-   * 떨어진 HEAD · 추적 브랜치 없음 · 로컬 원격 · 설정의 fetch refspec 이 그 브랜치를 refs/remotes/원격/브랜치 로 받지 않는 저장소(single-branch 등) ·
+   * 떨어진 HEAD · 추적 브랜치 없음 · 로컬 원격 · 설정의 fetch refspec 이 그 브랜치를 refs/remotes/원격/브랜치 로 받지 않고 받아 둔 사본도 없는 저장소 ·
    * 하위 모듈이 있는 저장소는 git pull 그대로 한다.
    */
   static void pullFastForward(File root) throws IOException, InterruptedException {
@@ -3514,7 +3571,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
     String upstream = remote + "/" + tracked;
     // 같은 이름의 태그 · 로컬 브랜치가 있으면 merge 가 그쪽을 먼저 읽는다(git 이름 풀기 차례).
     boolean shadowed = refHash(root, "refs/" + upstream) != null || refHash(root, "refs/tags/" + upstream) != null || refHash(root, ReverseMerge.HEADS + upstream) != null;
-    if (remote == null || tracked == null || remote.equals(".") || shadowed || !ReverseMerge.fetches(cfg, remote, tracked) || new File(root, ".gitmodules").exists()) {
+    if (remote == null || tracked == null || remote.equals(".") || shadowed || !ReverseMerge.fetches(cfg, remote, tracked) && refHash(root, REMOTES_PREFIX + upstream) == null || new File(root, ".gitmodules").exists()) {
       GitRemoteAuth.run(root, GIT_LONG_TIMEOUT_SEC, true, "pull", "--ff-only", "--quiet");
       return;
     }
@@ -3866,8 +3923,17 @@ final class SyncPanel extends SimpleToolWindowPanel {
     }
     catch (IOException noUpstream) {
       // 아직 Push 하지 않은 새 브랜치 · detached HEAD 도 목록에 두고 작업본 변경을 보인다.
-      return new Repo(root, Vcs.GIT, branch, null);
+      return new Repo(root, Vcs.GIT, branch, configuredUpstream(root, branch));
     }
+  }
+
+  /** 브랜치 설정(branch.<이름>.remote · merge)의 추적 브랜치(원격/브랜치) 가운데 받아 둔 참조가 있는 것. 없으면 null. git 이 @{u} 를 풀지 못할 때 쓴다(upstreamRef). */
+  static String configuredUpstream(File root, String branch) throws InterruptedException {
+    Map<String, String> cfg = ReverseMerge.configs(root);
+    String tracked = trackedBranch(cfg, branch);
+    if (tracked == null) return null;
+    String upstream = ReverseMerge.remoteOf(cfg, branch) + "/" + tracked;
+    return refHash(root, REMOTES_PREFIX + upstream) != null ? upstream : null;
   }
 
   /**
@@ -3931,8 +3997,8 @@ final class SyncPanel extends SimpleToolWindowPanel {
     List<String[]> commands = new ArrayList<>();
     commands.add(new String[]{"--no-optional-locks", "-c", "core.untrackedCache=true", "status", "--porcelain=v1", "-b", "-unormal"});
     if (lists) {
-      commands.add(INCOMING_LIST);
-      commands.add(OUTGOING_LIST);
+      commands.add(incomingList(upstreamRef(repo)));
+      commands.add(outgoingList(upstreamRef(repo)));
     }
     if (assumed) commands.add(new String[]{"ls-files", "-v"});
     List<String> out = inParallel(commands, args -> git(root, args));
@@ -3949,13 +4015,35 @@ final class SyncPanel extends SimpleToolWindowPanel {
       outgoing = out.get(2);
       remember(repo, key, incoming, outgoing);
     }
-    return changesOf(repo, local, incoming, outgoing, parseTracking(out.get(0)));
+    // git 이 추적 브랜치를 풀지 못하는 저장소(upstreamRef)는 status 의 브랜치 줄에 앞선 · 뒤진 수가 없어 따로 센다.
+    Tracking counts = tracked && !namesUpstream(out.get(0)) ? parseLeftRight(git(root, leftRight(upstreamRef(repo)))) : parseTracking(out.get(0));
+    return changesOf(repo, local, incoming, outgoing, counts);
   }
 
-  /** 들어올 커밋이 바꾼 파일: 갈라진 곳에서 @{u} 까지. */
-  private static final String[] INCOMING_LIST = {"diff", "--name-status", "HEAD...@{u}"};
+  /** git status -b 의 브랜치 줄에 추적 브랜치가 있으면(「## 브랜치...원격/브랜치」) true. */
+  static boolean namesUpstream(String status) {
+    return status.startsWith(STATUS_BRANCH_LINE) && status.lines().findFirst().orElse("").contains("...");
+  }
+
+  /** 들어올 커밋이 바꾼 파일: 갈라진 곳에서 추적 브랜치(upstreamRef)까지. */
+  private static String[] incomingList(String upstream) { return new String[]{"diff", "--name-status", "HEAD..." + upstream}; }
   // 나갈 변경은 내 브랜치 줄기(첫 부모)에서 직접 만든 커밋만 본다. Merge Branches 로 합쳐 들어온 남의 develop 커밋은 Push 전까지도 내 변경이 아니다.
-  private static final String[] OUTGOING_LIST = {"log", "--first-parent", "--no-merges", "--format=", "--name-status", "@{u}..HEAD"};
+  private static String[] outgoingList(String upstream) {
+    return new String[]{"log", "--first-parent", "--no-merges", "--format=", "--name-status", upstream + "..HEAD"};
+  }
+
+  private static String[] leftRight(String upstream) { return new String[]{"rev-list", "--left-right", "--count", "HEAD..." + upstream}; }
+
+  /**
+   * 추적 브랜치를 가리키는 이름. 받아 둔 참조(refs/remotes/원격/브랜치, 로컬 브랜치를 추적하면 refs/heads/브랜치)의 전체 이름이고, 참조를 파일로 읽지 못하면
+   * (worktree · 하위 모듈) @{u}. 일부 브랜치만 받는 저장소(fetch 설정에 지금 브랜치가 없음)는 참조가 있어도 git 이 @{u} 를 풀지 못한다.
+   */
+  static String upstreamRef(Repo repo) {
+    for (String prefix : List.of(REMOTES_PREFIX, ReverseMerge.HEADS)) {
+      if (refHash(repo.root(), prefix + repo.upstream()) != null) return prefix + repo.upstream();
+    }
+    return "@{u}";
+  }
 
   /**
    * 방금 읽은 들어올 · 나갈 목록을 기억한다. 읽기 전 열쇠(key)와 지금 열쇠가 같을 때만 남긴다(읽는 사이 커밋 · fetch 가 끼면 어느 커밋의 목록인지 몰라 버린다).
@@ -4029,9 +4117,9 @@ final class SyncPanel extends SimpleToolWindowPanel {
     String key = remoteKey(repo);
     CachedLists cached = key == null ? null : listCache.get(root);
     if (cached != null && cached.key().equals(key)) {
-      return changesOf(repo, local, cached.incoming(), cached.outgoing(), parseLeftRight(git(root, "rev-list", "--left-right", "--count", "HEAD...@{u}")));
+      return changesOf(repo, local, cached.incoming(), cached.outgoing(), parseLeftRight(git(root, leftRight(upstreamRef(repo)))));
     }
-    List<String> out = inParallel(List.of(INCOMING_LIST, OUTGOING_LIST, new String[]{"rev-list", "--left-right", "--count", "HEAD...@{u}"}),
+    List<String> out = inParallel(List.of(incomingList(upstreamRef(repo)), outgoingList(upstreamRef(repo)), leftRight(upstreamRef(repo))),
                                   args -> git(root, args));
     remember(repo, key, out.get(0), out.get(1));
     return changesOf(repo, local, out.get(0), out.get(1), parseLeftRight(out.get(2)));
@@ -4370,11 +4458,12 @@ final class SyncPanel extends SimpleToolWindowPanel {
     }
     DefaultMutableTreeNode root = new DefaultMutableTreeNode();
     // 저장소가 하나여도 저장소 줄을 두어 파일이 어느 저장소 것인지 보이게 한다.
-    // 하나뿐인 저장소에 변경이 없으면 빈 트리로 두어 「변경 없음」 안내가 보이게 한다.
+    // 하나뿐인 저장소에 변경이 없으면 빈 트리로 두어 「변경 없음」 안내가 보이게 한다. 원격 확인에 실패했으면 빨간 줄을 보인다.
+    // 원격 비교가 추적 브랜치를 비운 Repo 로 결과를 낼 수 있어(remoteCompare) 변경은 저장소 폴더로 맞춘다.
     for (Repo repo : repos) {
       DefaultMutableTreeNode repoNode = new DefaultMutableTreeNode(repo);
-      addKindGroups(repoNode, changes.stream().filter(c -> c.repo().equals(repo)).toList());
-      if (repos.size() == 1 && repoNode.getChildCount() == 0) continue;
+      addKindGroups(repoNode, changes.stream().filter(c -> c.repo().root().equals(repo.root())).toList());
+      if (repos.size() == 1 && repoNode.getChildCount() == 0 && !repoErrors.containsKey(repo.root())) continue;
       root.add(repoNode);
     }
     tree.setModel(new DefaultTreeModel(root));

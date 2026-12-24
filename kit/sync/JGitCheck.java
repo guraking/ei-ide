@@ -125,12 +125,16 @@ public class JGitCheck {
       eq(e.getMessage().contains("Not possible to fast-forward"), true);
     }
     eq(git(puller, "rev-parse", "refs/remotes/origin/develop"), git(seed, "rev-parse", "HEAD"));
-    // 설정의 fetch refspec 이 추적 브랜치를 받지 않는 저장소(single-branch)는 git pull 로 받는다.
+    // 설정의 fetch refspec 이 추적 브랜치를 받지 않는 저장소(single-branch): 받아 둔 사본이 있으면 그 사본까지 받아 앞으로 감고, 없으면 git pull 로 받는다.
     sh(tmp, "git clone -q --single-branch -b feature/kim origin.git single && cd single && git reset -q --hard HEAD~1");
     File single = new File(tmp, "single");
     SyncPanel.pullFastForward(single);
     eq(git(single, "rev-parse", "HEAD"), git(seed, "rev-parse", "feature/kim"));
     sh(single, "git config --replace-all remote.origin.fetch '+refs/heads/develop:refs/remotes/origin/develop' && git reset -q --hard HEAD~1");
+    SyncPanel.pullFastForward(single);
+    eq(git(single, "rev-parse", "HEAD"), git(seed, "rev-parse", "feature/kim"));
+    eq(git(single, "log", "-g", "-1", "--format=%gs").trim(), "merge origin/feature/kim: Fast-forward");
+    sh(single, "git update-ref -d refs/remotes/origin/feature/kim && git reset -q --hard HEAD~1");
     SyncPanel.pullFastForward(single);
     eq(git(single, "rev-parse", "HEAD"), git(seed, "rev-parse", "feature/kim"));
     eq(git(single, "log", "-g", "-1", "--format=%gs").startsWith("pull"), true);

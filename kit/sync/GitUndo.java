@@ -114,9 +114,24 @@ final class GitUndo {
     // 없어질 커밋(target..HEAD) 가운데 이미 서버(@{u})에 있는 것이 있으면 알린다. 서버에서 받아 온 동작(pull 등)을 되돌리는 것은 내 PC 에서만 빠진다.
     boolean onServer = false;
     String[] upstream = out.get(3) == null ? new String[0] : out.get(3).trim().split("\n");
-    if (upstream.length == 2 && out.get(4) != null) {
+    String base = out.get(4);
+    if (upstream.length != 2) {
+      // 일부 브랜치만 받는 저장소는 git 이 @{u} 를 풀지 못한다. 설정의 추적 브랜치 가운데 받아 둔 것으로 본다.
+      String name = SyncPanel.configuredUpstream(root, branch);
+      if (name != null) {
+        String ref = SyncPanel.REMOTES_PREFIX + name;
+        upstream = new String[]{SyncPanel.refHash(root, ref), name};
+        try {
+          base = SyncPanel.git(root, "merge-base", "HEAD", ref);
+        }
+        catch (IOException unrelated) {
+          base = null;
+        }
+      }
+    }
+    if (upstream.length == 2 && base != null) {
       try {
-        String shared = out.get(4).trim();
+        String shared = base.trim();
         int lost = Integer.parseInt(SyncPanel.git(root, "rev-list", "--count", plan.target() + ".." + shared).trim());
         onServer = lost > 0 && !fromUpstream(plan.subject(), upstream[1].trim(), upstream[0].trim());
       }

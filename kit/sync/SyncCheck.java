@@ -317,6 +317,7 @@ public class SyncCheck {
     checkStability1113();
     checkStabilityC1113();
     checkAmbiguousBranch();
+    checkNarrowFetch();
     System.out.println("SyncCheck 통과");
   }
 
@@ -927,6 +928,57 @@ public class SyncCheck {
     eq(SyncPanel.unambiguous(r, "heads/x", SyncPanel.AMBIGUOUS_HEADS), "x");
     sh(r, "git update-ref refs/heads/heads/y HEAD");
     eq(SyncPanel.unambiguous(r, "heads/y", SyncPanel.AMBIGUOUS_HEADS), "heads/y");
+  }
+
+  /** 일부 브랜치만 받는 저장소(fetch 설정에 지금 브랜치가 없음): git 이 @{u} 를 풀지 못해도 받아 둔 참조로 비교하고, 새 커밋을 받고, 받기가 된다. */
+  private static void checkNarrowFetch() throws Exception {
+    File tmp = java.nio.file.Files.createTempDirectory("narrow").toFile();
+    String who = "-c user.name=t -c user.email=t@x ";
+    sh(tmp, "git init -q -b develop srv && git -C srv " + who + "commit -q --allow-empty -m init && git -C srv branch feature/x"
+            + " && git clone -q srv r && git -C r config remote.origin.fetch '+refs/heads/develop:refs/remotes/origin/develop'"
+            + " && git -C r checkout -q -b feature/x && git -C r config branch.feature/x.remote origin"
+            + " && git -C r config branch.feature/x.merge refs/heads/feature/x");
+    File r = new File(tmp, "r");
+    try {
+      SyncPanel.git(r, "diff", "--name-status", "HEAD...@{u}");
+      throw new AssertionError("이 저장소에서는 git 이 @{u} 를 풀지 못해야 한다");
+    }
+    catch (IOException expected) {
+      // not stored as a remote-tracking branch
+    }
+    SyncPanel.Repo repo = SyncPanel.gitRepo(r);
+    eq(repo.branch(), "feature/x");
+    eq(repo.upstream(), "origin/feature/x");
+    eq(SyncPanel.upstreamRef(repo), "refs/remotes/origin/feature/x");
+    eq(SyncPanel.fetchesAll(r, "origin/feature/x"), false);
+    eq(SyncPanel.namesUpstream(SyncPanel.git(r, "status", "--porcelain=v1", "-b")), false);
+    // 인자 없는 fetch 는 이 브랜치를 받지 않는다. 따로 받아야 서버의 새 커밋이 보인다.
+    sh(tmp, "git -C srv checkout -q feature/x && echo 1 > srv/a.txt && git -C srv add a.txt && git -C srv " + who + "commit -q -m new && git -C r fetch -q");
+    eq(SyncPanel.git(r, "rev-list", "--count", "HEAD.." + SyncPanel.upstreamRef(repo)).trim(), "0");
+    SyncPanel.fetchNarrow(repo);
+    eq(SyncPanel.git(r, "rev-list", "--count", "HEAD.." + SyncPanel.upstreamRef(repo)).trim(), "1");
+    // 받는 사이 서버에 또 올라온 커밋까지 받고 추적 사본도 따라간다(받은 커밋이 나갈 커밋으로 보이지 않게).
+    sh(tmp, "git -C srv " + who + "commit -q --allow-empty -m newer");
+    SyncPanel.pullFastForward(r);
+    eq(SyncPanel.git(r, "rev-list", "--left-right", "--count", "HEAD..." + SyncPanel.upstreamRef(repo)).trim(), "0\t0");
+    eq(SyncPanel.git(r, "log", "-1", "--format=%s").trim(), "newer");
+    // 이미 서버에 있는 커밋을 되돌리면 알린다.
+    sh(r, "echo 2 > a.txt && git " + who + "commit -q -am mine && git push -q origin feature/x:refs/heads/feature/pushed && git update-ref refs/remotes/origin/feature/x HEAD");
+    eq(GitUndo.read(r).onServer(), true);
+    // 서버에서 지운 브랜치(머지 뒤 지움)는 실패로 보지 않고 받아 둔 사본을 둔다.
+    sh(tmp, "git -C srv checkout -q develop && git -C srv branch -q -D feature/x");
+    SyncPanel.fetchNarrow(repo);
+    eq(SyncPanel.configuredUpstream(r, "feature/x"), "origin/feature/x");
+    // 기본 설정(모든 브랜치)은 따로 받지 않고, 받아 둔 사본이 없는 추적 브랜치는 없는 것으로 본다.
+    sh(tmp, "git clone -q srv all && git -C all config branch.develop.merge refs/heads/none");
+    File all = new File(tmp, "all");
+    eq(SyncPanel.fetchesAll(all, "origin/develop"), true);
+    eq(SyncPanel.namesUpstream("## develop...origin/develop [ahead 1]\n M a...b.txt\n"), true);
+    eq(SyncPanel.namesUpstream("## develop\n M a...b.txt\n"), false);
+    eq(SyncPanel.gitRepo(all).upstream(), null);
+    // 정보를 읽지 못한 저장소도 줄은 남는다: 지난 목록의 것, 처음이면 브랜치를 비운 것.
+    eq(SyncPanel.lastKnown(List.of(repo), r, SyncPanel.Vcs.GIT), repo);
+    eq(SyncPanel.lastKnown(List.of(repo), all, SyncPanel.Vcs.GIT), new SyncPanel.Repo(all, SyncPanel.Vcs.GIT, "", null));
   }
 
   /** 받기 실패 글 가르기: 갈라짐 · 덮어쓰기 · 충돌만 받기 창으로, 서버 연결 · 인증 실패는 이유를 보인다. 메시지 없는 예외는 예외 이름. */
