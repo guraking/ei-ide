@@ -223,7 +223,7 @@ public record FixFile(String path, String text, List<Point> points) {
     for (Point p : now.points()) {
       b.append("- ").append(FixRank.kind(p.spot().kind())).append(' ').append(p.spot().name());
       if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing())).append(p.spot().kind() == Kind.SELECT ? returning(p.spot(), now.text(), p.missing()) : "");
-      if (!p.conditions().isEmpty()) b.append(" / 없는 검색 조건: ").append(String.join(", ", p.conditions())).append(" (#{} 로 받는 조건을 옆 조건과 같은 모양으로 넣는다. 돌려주는 칼럼은 그대로 둔다)");
+      if (!p.conditions().isEmpty()) b.append(" / 없는 검색 조건: ").append(String.join(", ", p.conditions())).append(" (#{} 로 받는 조건을 옆 조건과 같은 모양으로 넣는다").append(p.missing().isEmpty() ? ". 돌려주는 칼럼은 그대로 둔다)" : ")");
       if (!p.why().isEmpty()) b.append(" / ").append(p.why());
       b.append('\n');
     }

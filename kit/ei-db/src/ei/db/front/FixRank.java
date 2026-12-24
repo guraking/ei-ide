@@ -75,10 +75,13 @@ public final class FixRank {
   private static final Pattern CONDITION = Pattern.compile("조건|검색|필터|search|filter|condition", Pattern.CASE_INSENSITIVE);
   /** 「결제조건 · 무조건」 은 조회 조건이 아니다. */
   private static final Pattern ONLY_CONDITION = Pattern.compile("(?:검색|조회|필터)\\s*조건|(?<![가-힣])조건(?:에|으로)|^\\s*조건");
-  /** 「이메일로 검색되게 · 검색 추가」. 「조회하면 · 조회할 때 · 새로 조회」 는 때를 말하는 것이라 아니다. */
-  private static final Pattern SEARCH_BY = Pattern.compile("(?:(?<![새바따서])로도?\\s*(?:검색|조회|필터|찾)|(?:검색|필터))(?:도|을|를)?\\s*(?:추가|넣|을\\s*수|게|가능|되게|되도록|할\\s*수|하게|하도록|해\\s*줘|기능|항목|$)");
-  private static final Pattern STORE = Pattern.compile("저장|등록|insert|save|update", Pattern.CASE_INSENSITIVE);
-  private static final Pattern TO_SHOW = Pattern.compile("표시|보이|보여|나오|나타|출력|노출|내려|결과");
+  /** 「이메일로 검색되게 · 검색 추가」. 「조회하면 · 조회할 때 · 새로 조회 · 검색 가능한 목록」 은 때나 모양을 말하는 것이라 아니다. */
+  private static final Pattern SEARCH_BY = Pattern.compile("(?<!(?<![가-힣])[새바따서별])로도?\\s*(?:검색|조회|필터|찾)(?!하면|할\\s*때|한|해서|했|하는|되는|된|하고\\s*(?!싶)|\\s*시(?![가-힣]))"
+      + "|(?:검색|필터)(?:도|이|을|를)?\\s*(?:추가|넣|가능(?!한)|되게|되도록|되면|할\\s*수|하게|하도록|하고\\s*싶|해\\s*[줘주]|기능|항목|[.!]*$)");
+  /** 저장하라는 말. 등록자 · 등록일 같은 필드 이름은 아니다. */
+  private static final Pattern STORE = Pattern.compile("저장(?!소|일|위치)|등록(?!자|일|번호|증|여부|상태|시간|시각|처)|insert|save|update(?!d)", Pattern.CASE_INSENSITIVE);
+  /** 화면에 보이라는 말. 노출여부 같은 필드 이름은 아니다. */
+  private static final Pattern TO_SHOW = Pattern.compile("(?:표시|출력|노출)(?!\\s*여부)|보이|보여|나오|나타|내려|결과|목록에(?!서)(?:(?!검색|필터|조건).)*(?:추가|넣)|(?:컬럼|칼럼)[을도]?\\s*(?:추가|넣)");
 
   /** 조회 조건만 고치라는 말인가. 조회 결과 · 저장하는 값은 그대로다. */
   private static boolean onlyCondition(String request) {
@@ -434,7 +437,9 @@ public final class FixRank {
       Set<String> names = compared(s, condition);
       if (names != null && names.contains(f)) spread.merge(f, 1, Integer::sum);
     }
+    // 필드가 많은 DTO 때문에 조건이 두세 개뿐인 목록 쿼리가 밀리지 않게 쿼리의 조건은 쿼리끼리 견준다.
     double best = 0;
+    double bestWhere = 0;
     for (int i = 0; i < spots.size(); i++) {
       FixSpot s = spots.get(i);
       Set<String> names = compared(s, condition);
@@ -444,12 +449,13 @@ public final class FixRank {
       for (Map.Entry<String, Integer> f : spread.entrySet()) if (names.contains(f.getKey())) n += 1.0 / f.getValue();
       // 같이 검색하는 조건이 하나도 없는 쿼리는 목록 조회인지 알 수 없다.
       if (where && n == 0) continue;
-      best = Math.max(best, n);
+      if (where) bestWhere = Math.max(bestWhere, n);
+      else best = Math.max(best, n);
       // 조건을 이미 받는 곳도 가장 가까운 곳을 정할 때는 센다. 안 그러면 다 고친 뒤에 상관없는 상세 쿼리가 남는다.
       if (!names.contains(key(field))) shared.put(i, n);
     }
     Set<Integer> out = new LinkedHashSet<>();
-    for (Map.Entry<Integer, Double> e : shared.entrySet()) if (e.getValue() >= best / 2) out.add(e.getKey());
+    for (Map.Entry<Integer, Double> e : shared.entrySet()) if (e.getValue() >= (condition && spots.get(e.getKey()).kind() == Kind.SELECT ? bestWhere : best) / 2) out.add(e.getKey());
     return out;
   }
 
