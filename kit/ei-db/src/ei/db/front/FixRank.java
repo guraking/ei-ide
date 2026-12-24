@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -74,13 +75,15 @@ public final class FixRank {
   private static final Pattern CONDITION = Pattern.compile("조건|검색|필터|search|filter|condition", Pattern.CASE_INSENSITIVE);
   /** 「결제조건 · 무조건」 은 조회 조건이 아니다. */
   private static final Pattern ONLY_CONDITION = Pattern.compile("(?:검색|조회|필터)\\s*조건|(?<![가-힣])조건(?:에|으로)|^\\s*조건");
-  /** 「이메일로 검색되게 · 검색 추가」. 화면에 보이라는 말이 같이 있으면 아니다. */
-  private static final Pattern SEARCH_BY = Pattern.compile("(?<=[가-힣A-Za-z0-9])로도?\\s*(?:검색|조회|필터)|(?:검색|필터)(?:도|을|를)?\\s*(?:추가|가능|되게|되도록|할\\s*수|하게|기능|항목)");
-  private static final Pattern TO_SHOW = Pattern.compile("표시|보이|보여|목록에|결과|컬럼|칼럼");
+  /** 「이메일로 검색되게 · 검색 추가」. 「조회하면 · 조회할 때 · 새로 조회」 는 때를 말하는 것이라 아니다. */
+  private static final Pattern SEARCH_BY = Pattern.compile("(?:(?<![새바따서])로도?\\s*(?:검색|조회|필터|찾)|(?:검색|필터))(?:도|을|를)?\\s*(?:추가|넣|을\\s*수|게|가능|되게|되도록|할\\s*수|하게|하도록|해\\s*줘|기능|항목|$)");
+  private static final Pattern STORE = Pattern.compile("저장|등록|insert|save|update", Pattern.CASE_INSENSITIVE);
+  private static final Pattern TO_SHOW = Pattern.compile("표시|보이|보여|나오|나타|출력|노출|내려|결과");
 
   /** 조회 조건만 고치라는 말인가. 조회 결과 · 저장하는 값은 그대로다. */
   private static boolean onlyCondition(String request) {
-    return ONLY_CONDITION.matcher(request).find() || SEARCH_BY.matcher(request).find() && !TO_SHOW.matcher(request).find();
+    return ONLY_CONDITION.matcher(request).find()
+        || SEARCH_BY.matcher(request.strip()).find() && !TO_SHOW.matcher(request).find() && !STORE.matcher(request).find();
   }
 
   /** 필드 이름을 견줄 때의 모양: ORDER_NO · orderNo · order-no → orderno. */
@@ -104,6 +107,18 @@ public final class FixRank {
 
   /** 매퍼 SQL 이 값을 받는 이름들. */
   public static Set<String> binds(CharSequence sql) { return found(BIND, sql); }
+
+  private static final Pattern COLLECTION = Pattern.compile("\\bcollection\\s*=\\s*[\"'](?:\\w+\\.)*(\\w+)");
+  private static final Pattern BIND_VALUE = Pattern.compile("<bind\\b[^>]*?\\bvalue\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')");
+
+  /** 조회 쿼리가 검색 조건으로 받는 이름들: #{} 와 foreach 의 collection, bind 의 value 에 나온 이름. */
+  static Set<String> conditions(CharSequence sql) {
+    Set<String> out = binds(sql);
+    out.addAll(found(COLLECTION, sql));
+    Matcher m = BIND_VALUE.matcher(sql);
+    while (m.find()) out.addAll(keys(m.group(1) != null ? m.group(1) : m.group(2)));
+    return out;
+  }
 
   /** 자바 코드가 다른 객체에 옮겨 담는 필드 이름들: setXxx( · 빌더의 .xxx(. */
   public static Set<String> copied(CharSequence java) {
@@ -370,6 +385,8 @@ public final class FixRank {
     List<Row> out = new ArrayList<>();
     List<String> words = words(request);
     Set<Verb> verbs = verbs(request);
+    // 「검색 필터 넣어줘」 의 「넣」 은 저장하라는 말이 아니다.
+    if (onlyCondition(request) && !STORE.matcher(request).find()) verbs.remove(Verb.WRITE);
     Verb verb = verbs.size() == 1 ? verbs.iterator().next() : null;
     Map<String, Set<Integer>> lacking = new LinkedHashMap<>();
     for (String f : fields) lacking.put(f, lacking(f, spots, verb, request));
@@ -401,8 +418,8 @@ public final class FixRank {
     return out;
   }
 
-  /** 필드가 있는지 견줄 이름들. 검색 조건을 고치는 말이면 조회 쿼리는 받는 이름(#{})을 본다. 알 수 없으면 null. */
-  private static Set<String> compared(FixSpot s, boolean condition) { return condition && s.kind() == Kind.SELECT ? binds(s.source()) : s.fields(); }
+  /** 필드가 있는지 견줄 이름들. 검색 조건을 고치는 말이면 조회 쿼리는 받는 이름({@link #conditions})을 본다. 알 수 없으면 null. */
+  private static Set<String> compared(FixSpot s, boolean condition) { return condition && s.kind() == Kind.SELECT ? conditions(s.source()) : s.fields(); }
 
   /**
    * 필드가 있어야 하는데 없는 곳들. 한 번에 여러 테이블을 저장하는 API 에서 다른 테이블의 DTO · 쿼리까지 「없음」 으로 보지 않게,
@@ -422,13 +439,14 @@ public final class FixRank {
       FixSpot s = spots.get(i);
       Set<String> names = compared(s, condition);
       boolean where = condition && s.kind() == Kind.SELECT;
-      if (names == null || names.contains(key(field)) || !sideFits(where ? Side.CONDITION : s.side(), verb, request)) continue;
+      if (names == null || !condition && names.contains(key(field)) || !sideFits(where ? Side.CONDITION : s.side(), verb, request)) continue;
       double n = 0;
       for (Map.Entry<String, Integer> f : spread.entrySet()) if (names.contains(f.getKey())) n += 1.0 / f.getValue();
       // 같이 검색하는 조건이 하나도 없는 쿼리는 목록 조회인지 알 수 없다.
       if (where && n == 0) continue;
-      shared.put(i, n);
       best = Math.max(best, n);
+      // 조건을 이미 받는 곳도 가장 가까운 곳을 정할 때는 센다. 안 그러면 다 고친 뒤에 상관없는 상세 쿼리가 남는다.
+      if (!names.contains(key(field))) shared.put(i, n);
     }
     Set<Integer> out = new LinkedHashSet<>();
     for (Map.Entry<Integer, Double> e : shared.entrySet()) if (e.getValue() >= best / 2) out.add(e.getKey());
@@ -475,7 +493,8 @@ public final class FixRank {
     return switch (side) {
       case NONE -> false;
       case BOTH -> true;
-      case CONDITION -> verb != Verb.WRITE && CONDITION.matcher(request).find();
+      case CONDITION -> verb != Verb.WRITE && (onlyCondition(request) || CONDITION.matcher(request).find());
+      case READ -> sideFits(Side.CONDITION, verb, request) || sideFits(Side.RESPONSE, verb, request);
       // 「검색 조건에 추가」 는 저장하는 값의 일이 아니다.
       case REQUEST -> verb == Verb.WRITE || verb != Verb.READ && !onlyCondition(request);
       case RESPONSE -> verb != Verb.WRITE && !onlyCondition(request);
@@ -536,7 +555,9 @@ public final class FixRank {
     if (!fields.isEmpty()) {
       b.append("\n[Moa 가 확인한 것]\n");
       for (String f : fields) {
-        b.append("필드 ").append(f).append(": 있음 ").append(numbers(rows, n, f, true)).append(" / 없음 ").append(numbers(rows, n, f, false)).append('\n');
+        b.append("필드 ").append(f).append(": 있음 ").append(numbers(rows, n, r -> r.present().contains(f))).append(" / 없음 ").append(numbers(rows, n, r -> r.missing().contains(f)));
+        String where = numbers(rows, n, r -> r.conditions().contains(f));
+        b.append(where.equals("-") ? "" : " / 검색 조건으로 받지 않음 " + where).append('\n');
       }
     }
     b.append("\n[고칠 수 있는 곳]\n");
@@ -559,12 +580,9 @@ public final class FixRank {
     return new Prompt(SYSTEM, b.toString());
   }
 
-  private static String numbers(List<Row> rows, int n, String field, boolean present) {
+  private static String numbers(List<Row> rows, int n, Predicate<Row> on) {
     List<String> out = new ArrayList<>();
-    for (int i = 0; i < n; i++) {
-      Row r = rows.get(i);
-      if (present ? r.present().contains(field) : r.missing().contains(field) || r.conditions().contains(field)) out.add(String.valueOf(i + 1));
-    }
+    for (int i = 0; i < n; i++) if (on.test(rows.get(i))) out.add(String.valueOf(i + 1));
     return out.isEmpty() ? "-" : String.join(", ", out) + "번";
   }
 

@@ -59,6 +59,10 @@ public final class FixFileCheck {
     // resultMap 을 쓰면 resultMap 에, 별칭이 자바 이름이면 그 모양으로
     eq(asked(file("M.xml", "<resultMap id=\"m\"><result property=\"no\"/></resultMap>" + mapped, FixSpot.Kind.SELECT, mapped)).contains("resultMap 에도 property=\"managerEmail\""), true);
     eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS orderNo")).contains("AS managerEmail 로 별칭"), true);
+    eq(asked(file("M.xml", "", FixSpot.Kind.SELECT, "SELECT A.NO AS \"orderNo\"")).contains("AS \"managerEmail\" 로 별칭"), true);
+    // foreach · bind 로 받아도 조건이다
+    eq(where.stillMissing("<select id=\"list\"><foreach collection=\"q.managerEmail\" item=\"s\">#{s}</foreach></select>"), List.of());
+    eq(where.stillMissing("<select id=\"list\"><bind name=\"k\" value=\"'%' + managerEmail + '%'\"/>LIKE #{k}</select>"), List.of());
     FixFile far = file("Far.xml", head + gap + "  <resultMap id=\"m\">\n    <result property=\"no\"/>\n  </resultMap>\n" + gap + "  " + mapped + "\n" + gap + "</mapper>", FixSpot.Kind.SELECT, mapped);
     eq(far.shown().contains("<result property=\"no\"/>") && far.shown().length() < FixFile.HEAD + 1_000, true);
     eq(query.stillMissing("<sql id=\"cols\">A.MANAGER_EMAIL</sql><select id=\"list\">SELECT <include refid=\"x.M.cols\"/></select>"), List.of());

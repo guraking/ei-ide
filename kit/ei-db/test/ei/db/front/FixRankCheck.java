@@ -110,10 +110,23 @@ public class FixRankCheck {
     // 검색 조건이면 조회 쿼리는 받는 이름을 본다: 같이 검색하는 조건이 있는 목록 쿼리만
     FixSpot list = new FixSpot(Kind.SELECT, "selectOrders", "", Side.RESPONSE, Set.of("buyername", "manageremail"), "SELECT A.MANAGER_EMAIL WHERE BUYER_NAME = #{buyerName}", 1);
     FixSpot one = new FixSpot(Kind.SELECT, "selectOrder", "", Side.RESPONSE, Set.of("buyername"), "SELECT A.BUYER_NAME WHERE NO = #{no}", 1);
-    for (String said : List.of("검색 조건에 담당자 이메일 추가", "담당자 이메일로 검색되게 해줘", "담당자 이메일 검색 추가")) {
+    for (String said : List.of("검색 조건에 담당자 이메일 추가", "담당자 이메일로 검색되게 해줘", "담당자 이메일 검색 추가", "담당자 이메일로 조회되게 해줘", "주문 목록에서 담당자 이메일로 검색되게", "담당자 이메일 컬럼으로 검색할 수 있게", "담당자 이메일로 검색", "담당자 이메일 필터 넣어줘", "담당자 이메일로 찾을 수 있게")) {
       eq(Set.copyOf(missing(said, SPOTS.get(0), condition, result, list, one)), Set.of("OrderSearch", "selectOrders"));
     }
     eq(Set.copyOf(missing("담당자 이메일로 검색한 결과에 표시", SPOTS.get(0), condition, result, list, one)), Set.of("OrderSearch", "OrderResponse", "selectOrder"));
+    // 때를 말하는 「조회하면 · 새로 조회」 는 검색 조건이 아니다
+    for (String said : List.of("주문번호로 조회하면 담당자 이메일도 나오게", "주문번호로 조회할 때 담당자 이메일 추가")) {
+      eq(missing(said, SPOTS.get(0), result, one).containsAll(List.of("OrderResponse", "selectOrder")), true);
+    }
+    eq(missing("담당자 이메일도 저장한 뒤 새로 조회", SPOTS.get(2)), List.of("OrderSaveRequest"));
+    // 파라미터와 결과가 같은 VO 는 검색 조건도 본다. 저장하는 말이면 아니다
+    FixSpot vo = new FixSpot(Kind.DTO, "OrderVO", "", Side.READ, Set.of("buyername"), "", 0);
+    eq(missing("담당자 이메일로 검색되게", vo), List.of("OrderVO"));
+    eq(missing("담당자 이메일도 저장", vo), List.of());
+    // 목록 쿼리가 이미 조건을 받으면 상세 쿼리를 대신 짚지 않는다
+    FixSpot done = new FixSpot(Kind.SELECT, "selectOrders", "", Side.RESPONSE, Set.of("buyername"), "WHERE BUYER_NAME = #{buyerName} AND ORDER_NO = #{orderNo} AND A = #{totalAmount} AND MGR_EMAIL = #{managerEmail}", 1);
+    FixSpot detail = new FixSpot(Kind.SELECT, "selectOrder", "", Side.RESPONSE, Set.of("buyername"), "WHERE ORDER_NO = #{orderNo}", 1);
+    eq(missing("검색 조건에 담당자 이메일 추가", SPOTS.get(0), done, detail), List.of());
     eq(missing("결제조건 이메일 추가", result, SPOTS.get(2)), List.of("OrderResponse", "OrderSaveRequest"));
     // 지우라는 말이면 없는 것이 맞고, 지울 때 보내라는 말이면 빠진 것이다
     eq(missing("담당자 이메일 삭제", result, SPOTS.get(2)), List.of());
@@ -135,6 +148,8 @@ public class FixRankCheck {
     eq(Side.RESPONSE.with(Side.BOTH), Side.BOTH);
     eq(Side.NONE.with(Side.CONDITION), Side.CONDITION);
     eq(Side.RESPONSE.with(Side.NONE), Side.RESPONSE);
+    eq(Side.CONDITION.with(Side.RESPONSE), Side.READ);
+    eq(Side.READ.with(Side.REQUEST), Side.BOTH);
     // 옮겨 담는 코드
     eq(FixRank.copied("o.setBuyerName(r.getBuyerName()); o .setMemo(x)"), Set.of("buyername", "memo"));
     eq(FixRank.copied("Order.builder().buyerName(r.name()).memo(x).build()"), Set.of("buyername", "memo", "name", "build", "builder"));
