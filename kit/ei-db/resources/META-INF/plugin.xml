@@ -164,6 +164,7 @@
     <action id="EiDb.MyBatis.Paging" class="ei.db.mybatis.PagingAction" icon="/icons/ei/paging.svg"/>
     <action id="EiDb.MyBatis.ResultMap" class="ei.db.mybatis.ResultMapAction" icon="AllIcons.Nodes.Field"/>
     <action id="EiDb.MyBatis.SelectDto" class="ei.db.mybatis.SelectDtoAction" icon="AllIcons.Nodes.Field"/>
+    <action id="EiDb.InPaste" class="ei.db.mybatis.InPasteAction" icon="AllIcons.Actions.MenuPaste"/>
     <group id="EiDb.MyBatis.Tags" class="ei.db.mybatis.TagGroup" popup="true" icon="AllIcons.FileTypes.Xml"/>
     <action id="EiDb.MyBatis.StringSql" class="ei.db.mybatis.StringSqlAction" icon="AllIcons.Actions.ReformatCode"/>
     <group id="EiDb.MyBatis.LogGroup">
@@ -234,6 +235,7 @@
       <reference ref="ei.db.CodeFlow.Flow"/>
       <reference ref="ei.db.CodeFlow.Impact"/>
       <separator/>
+      <reference ref="EiDb.InPaste"/>
       <reference ref="EiDb.MyBatis.LayerCode"/>
       <reference ref="EiDb.MyBatis.ServiceCall"/>
       <reference ref="EiDb.MyBatis.ColumnRename"/>
@@ -288,6 +290,7 @@
       <action id="EiDb.MoaAiChatWindow" class="ei.db.ai.ide.AiChatWindow$Open" icon="AllIcons.Actions.Lightning"/>
       <separator/>
       <reference ref="ei.db.QueryBench"/>
+      <reference ref="EiDb.InPaste"/>
       <reference ref="ei.db.BackupView"/>
       <reference ref="EiDb.MyBatis.FindSlow"/>
       <reference ref="ei.db.CodeFlow.Fix"/>
