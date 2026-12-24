@@ -40,6 +40,7 @@ import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiIde;
+import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
 import ei.db.front.FixRank;
 import ei.db.front.NameSwap;
@@ -64,6 +65,7 @@ import java.awt.GridLayout;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -418,7 +420,9 @@ final class NewTab extends JPanel implements Disposable {
     runner.start(EiDbBundle.message("codeflow.new.ai.title"), "새로 만들기 AI", indicator -> {
       NewTables tables = NewTables.read(project, indicator, db, text, mappers);
       onScreen(() -> spec.tell(tables));
+      String known = tables.schema() + RealMethods.read(project, text, FixTab.REAL_LIMIT);
       List<NewFile> before = new ArrayList<>();
+      List<Answer> answers = Collections.synchronizedList(new ArrayList<>());
       for (int i = 0; i < rows.size(); i++) {
         ProgressManager.checkCanceled();
         Row r = rows.get(i);
@@ -429,7 +433,7 @@ final class NewTab extends JPanel implements Disposable {
         }
         String step = EiDbBundle.message("codeflow.new.ai.step", i + 1, rows.size(), f.path().substring(f.path().lastIndexOf('/') + 1));
         onScreen(() -> state(r, "codeflow.new.state.working"));
-        FixRank.Prompt p = NewFile.prompt(text, names, tables.schema(), all, before, f);
+        FixRank.Prompt p = NewFile.prompt(text, names, known, all, before, f);
         indicator.setText2(step);
         String answer = AiIde.answer(project, indicator, p.system(), p.user());
         ProgressManager.checkCanceled();
@@ -438,8 +442,14 @@ final class NewTab extends JPanel implements Disposable {
         AiEdits.Result e = AiEdits.apply(f.text(), answer);
         int line = EditState.errorLine(project, r.source.file(), e.text());
         before.add(new NewFile(f.path(), e.text()));
+        answers.add(new Answer(r, f.text(), e.text(), EditState.of(r.source.file().getName(), f.text(), e, line, tables.unknown(), List.of())));
+        List<String> texts = new ArrayList<>();
+        for (Answer a : answers) texts.add(a.after());
+        List<EditState> states = new ArrayList<>();
+        for (Answer a : answers) states.add(a.state().calls(project, a.row().source.file().getName(), a.before(), a.after(), texts));
         onScreen(() -> {
-          answered(r, f.text(), e, line, tables.unknown());
+          answered(r, f.text(), e);
+          for (int k = 0; k < states.size(); k++) state(answers.get(k), states.get(k));
           time.setText(EiDbBundle.message("codeflow.fix.time.ai", seconds(began)) + " · " + step + (tables.names().isEmpty() ? "" : " · DB: " + String.join(", ", tables.names())));
         });
       }
@@ -451,7 +461,7 @@ final class NewTab extends JPanel implements Disposable {
     ApplicationManager.getApplication().invokeLater(run, x -> project.isDisposed());
   }
 
-  private void answered(Row r, String asked, AiEdits.Result now, int line, List<String> unknown) {
+  private void answered(Row r, String asked, AiEdits.Result now) {
     // 기다리는 동안 사용자가 고쳤으면 사용자의 글을 둔다.
     if (!r.text.getText().equals(asked)) {
       state(r, "codeflow.new.state.edited");
@@ -461,10 +471,17 @@ final class NewTab extends JPanel implements Disposable {
       set(r, now.text());
       r.changed = true;
     }
-    EditState state = EditState.of(r.source.file().getName(), asked, now, line, unknown, List.of());
-    r.state = state.text();
-    r.bad = state.bad();
-    model.changed(r);
+  }
+
+  /** AI 가 답한 파일 하나: 묻기 전의 글 · 답을 넣은 글 · 살펴본 결과. */
+  private record Answer(Row row, String before, String after, EditState state) {}
+
+  private void state(Answer a, EditState state) {
+    // 그 사이 사용자가 고친 파일은 살펴본 글이 아니다.
+    if (!a.row().text.getText().equals(a.after())) return;
+    a.row().state = state.text();
+    a.row().bad = state.bad();
+    model.changed(a.row());
   }
 
   private void stopped(List<Row> rows) {

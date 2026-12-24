@@ -289,6 +289,7 @@ public final class FixRank {
     Matcher m = NAME.matcher(request);
     while (m.find()) {
       String n = m.group();
+      if (code(request, m)) continue;
       if (n.length() > 2 && !STOP.contains(n.toLowerCase(Locale.ROOT)) && (known.contains(key(n)) || !n.equals(n.toLowerCase(Locale.ROOT)) && !n.equals(n.toUpperCase(Locale.ROOT)) || n.indexOf('_') > 0) && seen.add(key(n))) out.add(n);
     }
     String said = request.replaceAll("\\s+", "");
@@ -307,6 +308,16 @@ public final class FixRank {
     }
     return out.size() > MAX_FIELDS ? new ArrayList<>(out.subList(0, MAX_FIELDS)) : out;
   }
+
+  /** 필드가 아니라 코드를 적은 말인가: 클래스 이름(EventUtil), 점으로 이은 이름의 앞쪽(order.saved 의 order), 부르는 메서드(util.send(), send()). */
+  private static boolean code(String request, Matcher m) {
+    if (CLASS_NAME.matcher(m.group()).matches()) return true;
+    String rest = request.substring(m.end());
+    return DOT_NAME.matcher(rest).lookingAt() || rest.startsWith("()") || rest.startsWith("(") && m.start() > 0 && request.charAt(m.start() - 1) == '.';
+  }
+
+  private static final Pattern CLASS_NAME = Pattern.compile("[A-Z][A-Za-z0-9$]*[a-z][A-Za-z0-9$]*");
+  private static final Pattern DOT_NAME = Pattern.compile("\\.[A-Za-z_]");
 
   private static boolean column(String name) { return name.equals(name.toUpperCase(Locale.ROOT)); }
 

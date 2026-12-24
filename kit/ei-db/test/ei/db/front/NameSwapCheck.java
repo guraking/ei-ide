@@ -65,6 +65,8 @@ public class NameSwapCheck {
     // 못 찾은 것 · 두 곳에 있는 것은 넣지 않는다
     eq(AiEdits.apply(text, block("zz\n", "B\n")).failed().size(), 1);
     eq(AiEdits.apply("x\nx\n", block("x\n", "y\n")), new AiEdits.Result("x\nx\n", 0, List.of("x\n")));
+    // 같은 묶음을 되풀이한 답은 한 번만 넣는다.
+    eq(AiEdits.apply(text, block("  b\n", "  b\n  n\n") + block("  b\n", "  b\n  n\n")), new AiEdits.Result("a\n  b\n  n\nc\nd\n", 1, List.of()));
     eq(AiEdits.apply(text, "그대로"), new AiEdits.Result(text, 0, List.of()));
     // 쓰다 끊긴 답
     eq(AiEdits.apply(text, "<<<<<<< SEARCH\n  b\n=======\n  B").text(), text);

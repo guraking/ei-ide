@@ -42,6 +42,7 @@ public record FixFile(String path, String text, List<Point> points) {
       - [테이블] 은 DB 에서 읽은 실제 테이블이다. 있으면 SQL 의 테이블 · 칼럼은 거기 있는 이름을 쓴다. 요청에서 새로 만든다고 한 칼럼만 예외다.
       - SELECT 에 넣는 칼럼 이름이 자바 필드와 다르면 필드에 맞는 별칭을 붙인다(필드가 managerEmail 이면 A.MGR_EMAIL AS MANAGER_EMAIL). resultMap 을 쓰면 resultMap 에 넣는다.
       - 새로 쓰는 클래스의 import 도 빠뜨리지 않는다.
+      - [실제 메서드] 에 적힌 클래스에서는 거기 있는 메서드만 부른다. [사용 예] 가 있으면 목록을 넘기는 방식까지 그대로 따른다.
       """ + AiEdits.FORMAT;
 
   int order() {
@@ -206,11 +207,21 @@ public record FixFile(String path, String text, List<Point> points) {
 
   private static final Pattern CAMEL_ALIAS = Pattern.compile("\\b[Aa][Ss]\\s+(\"?)[a-z]+[A-Z]");
 
+  private static String lacking(Point p, String text) {
+    StringBuilder b = new StringBuilder();
+    if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing())).append(p.spot().kind() == Kind.SELECT ? returning(p.spot(), text, p.missing()) : "");
+    if (!p.conditions().isEmpty()) {
+      b.append(" / 없는 검색 조건: ").append(String.join(", ", p.conditions())).append(" (#{} 로 받는 조건을 옆 조건과 같은 모양으로 넣는다");
+      b.append(p.missing().isEmpty() ? ". 돌려주는 칼럼은 그대로 둔다)" : ")");
+    }
+    return b.toString();
+  }
+
   /**
    * 파일 하나를 묻는 글. 앞부분(요청 · 파일 목록 · 앞에서 고친 것)은 파일마다 뒤로만 늘어나, 엔진이 앞에서 읽은 것을 다시 읽지 않는다.
    *
    * @param start  시작한 화면 · 함수
-   * @param tables DB 에서 읽은 테이블 설명. 없으면 빈 글
+   * @param tables DB 에서 읽은 테이블 설명과 요청에 적은 클래스의 실제 메서드. 없으면 빈 글
    * @param all    고칠 파일들(고치는 차례)
    * @param before 앞에서 고친 파일들. text 는 AI 가 답한 고친 묶음들
    */
@@ -222,11 +233,15 @@ public record FixFile(String path, String text, List<Point> points) {
     b.append("[이번 파일]\n").append(now.path()).append("\n\n[고칠 곳]\n");
     for (Point p : now.points()) {
       b.append("- ").append(FixRank.kind(p.spot().kind())).append(' ').append(p.spot().name());
-      if (!p.missing().isEmpty()) b.append(" / 없는 필드: ").append(String.join(", ", p.missing())).append(p.spot().kind() == Kind.SELECT ? returning(p.spot(), now.text(), p.missing()) : "");
-      if (!p.conditions().isEmpty()) b.append(" / 없는 검색 조건: ").append(String.join(", ", p.conditions())).append(" (#{} 로 받는 조건을 옆 조건과 같은 모양으로 넣는다").append(p.missing().isEmpty() ? ". 돌려주는 칼럼은 그대로 둔다)" : ")");
+      b.append(lacking(p, now.text()));
       if (!p.why().isEmpty()) b.append(" / ").append(p.why());
       b.append('\n');
     }
-    return new FixRank.Prompt(SYSTEM, b.append("\n[지금 글]\n").append(now.shown()).toString());
+    b.append("\n[지금 글]\n").append(now.shown());
+    // 할 일이 여럿이면 작은 모델이 이 파일은 고칠 것이 없다고 답하곤 한다. 넣을 것을 끝에 다시 적는다.
+    StringBuilder lacks = new StringBuilder();
+    for (Point p : now.points()) if (!p.missing().isEmpty() || !p.conditions().isEmpty()) lacks.append("- ").append(p.spot().name()).append(lacking(p, now.text())).append('\n');
+    if (!lacks.isEmpty()) b.append("\n\n[꼭 고칠 것] 소스를 읽어 아직 없는 것을 확인했다. 「그대로」 라고 답하지 않는다.\n").append(lacks);
+    return new FixRank.Prompt(SYSTEM, b.toString());
   }
 }

@@ -110,7 +110,7 @@ public final class AiChat {
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(messages, effort, temperature), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature), StandardCharsets.UTF_8))
         .build();
       HttpResponse<Stream<String>> res = client.send(req, HttpResponse.BodyHandlers.ofLines());
       try (Stream<String> lines = res.body()) {

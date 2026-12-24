@@ -225,10 +225,16 @@ public final class AiEngine {
     return Optional.empty();
   }
 
-  /** 켜진 모델이 받는 생각 단계(low · high · xhigh …, 얕은 것부터). 단계가 없는 모델이거나 못 읽으면 빈 목록. */
-  public static List<String> efforts(Running r) {
+  /** 생각을 끌 때 보낼 단계: AiChat.OFF. 끌 수 없는 모델이면 가장 얕은 단계. */
+  static String least(int port) {
+    List<String> all = efforts(port);
+    return all.isEmpty() ? AiChat.OFF : all.get(0);
+  }
+
+  /** 켜진 모델이 받는 생각 단계(off · low · high · xhigh …, 얕은 것부터). 끌 수 없는 모델이면 off 가 없다. 단계가 없는 모델이거나 못 읽으면 빈 목록. */
+  public static List<String> efforts(int port) {
     try {
-      HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + r.port() + "/props")).timeout(PING).build();
+      HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/props")).timeout(PING).build();
       HttpResponse<String> res = PINGER.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
       return res.statusCode() == 200 ? parseEfforts(res.body()) : List.of();
     }
@@ -252,6 +258,8 @@ public final class AiEngine {
                     : template != null && template.contains("reasoning_effort") && template.contains("'" + level + "'");
       if (has) out.add(level);
     }
+    boolean always = template != null && template.contains("reasoning_effort") && !template.contains("enable_thinking");
+    if (!out.isEmpty() && !always) out.add(0, AiChat.OFF);
     return out;
   }
 

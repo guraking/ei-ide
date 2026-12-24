@@ -48,6 +48,7 @@ public final class AiEdits {
     String now = text;
     int applied = 0;
     List<String> failed = new ArrayList<>();
+    Set<String> seen = new HashSet<>();
     Matcher m = BLOCK.matcher(a);
     int end = 0;
     while (m.find()) {
@@ -56,6 +57,8 @@ public final class AiEdits {
         failed.add(m.group().strip());
         continue;
       }
+      // 작은 모델은 같은 묶음을 되풀이하곤 한다. 한 번만 넣는다.
+      if (!seen.add(m.group(1) + "\0" + m.group(2))) continue;
       String next = replace(now, m.group(1), m.group(2));
       if (next == null) failed.add(m.group(1));
       else if (!next.equals(now)) {

@@ -65,6 +65,9 @@ public class FixRankCheck {
     eq(FixRank.fields("비고 추가", java.util.Map.of("비고", new java.util.LinkedHashSet<>(List.of("RMK_TXT", "remark"))), Set.of()), List.of("remark"));
     eq(FixRank.fields("비고 추가", java.util.Map.of("비고", Set.of("RMK_TXT")), Set.of()), List.of("RMK_TXT"));
     eq(FixRank.fields("remark 를 vue 에 보이게", l, Set.of("remark")), List.of("remark"));
+    // 클래스 · 토픽 · 부르는 메서드는 필드가 아니다.
+    eq(FixRank.fields("EventUtil.publishAll() 로 order.saved 토픽에 발행. 키는 IdMaker 로 만들어", l, Set.of("order", "idmaker")), List.of());
+    eq(FixRank.fields("OrderVO.managerEmail 과 form.dlvMemo, orderNo(주문번호) 추가", l, Set.of()), List.of("managerEmail", "dlvMemo", "orderNo"));
     eq(FixRank.fields("", l, Set.of()), List.of());
     eq(FixRank.words("담당자를 저장할 때 이메일도 추가해줘"), List.of("담당자", "저장", "이메일", "추가해줘"));
   }

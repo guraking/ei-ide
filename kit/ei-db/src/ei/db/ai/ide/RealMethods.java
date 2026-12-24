@@ -1,0 +1,427 @@
+package ei.db.ai.ide;
+
+import com.intellij.ide.highlighter.JavaFileType;
+import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.project.DumbService;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.JavaPsiFacade;
+import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassType;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiEnumConstant;
+import com.intellij.psi.PsiErrorElement;
+import com.intellij.psi.PsiExpression;
+import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiFileFactory;
+import com.intellij.psi.PsiImportList;
+import com.intellij.psi.PsiJavaCodeReferenceElement;
+import com.intellij.psi.PsiJavaFile;
+import com.intellij.psi.PsiManager;
+import com.intellij.psi.PsiMember;
+import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiModifier;
+import com.intellij.psi.PsiParameter;
+import com.intellij.psi.PsiRecordComponent;
+import com.intellij.psi.PsiReferenceExpression;
+import com.intellij.psi.PsiTypeParameter;
+import com.intellij.psi.search.GlobalSearchScope;
+import com.intellij.psi.search.PsiSearchHelper;
+import com.intellij.psi.search.PsiShortNamesCache;
+import com.intellij.psi.search.searches.ReferencesSearch;
+import com.intellij.psi.util.InheritanceUtil;
+import com.intellij.psi.util.PropertyUtilBase;
+import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.PsiUtil;
+import com.intellij.util.text.EditDistance;
+import ei.db.ai.AiMarkdown;
+import org.jetbrains.annotations.Nullable;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * AI 가 유틸 · 빌더의 메서드를 지어내지 않게 한다: 프로젝트와 라이브러리(jar)에 있는 실제 메서드 목록과 사용 예를 모아 같이 보내고,
+ * 답에 나온 메서드가 정말 있는지 견준다. 화면 스레드에서 부르지 않는다. 인덱싱 중이면 빈 값.
+ */
+public final class RealMethods {
+  private RealMethods() {}
+
+  /** 답이 부른, 소스에 없는 메서드 하나. real: 그 클래스에 실제로 있는 비슷한 메서드들(클래스가 없으면 빈 목록), owners: 그 클래스와 상위 클래스들 이름, in: 부르는 자리의 메서드. */
+  public record Invented(String call, List<String> real, String name, Set<String> owners, @Nullable String in) {
+    @Override
+    public String toString() { return real.isEmpty() ? call : call + " → 실제: " + String.join(", ", real); }
+  }
+
+  /** 모델이 이미 아는 라이브러리. 메서드 목록을 보내지 않는다. */
+  private static final Pattern KNOWN = Pattern.compile("(?:javax?|jakarta|kotlin|lombok|org\\.(?:springframework|apache|slf4j|mybatis|hibernate|junit|assertj|mockito|json|w3c|xml)|com\\.(?:fasterxml|google|sun|querydsl)|io\\.(?:swagger|micrometer))\\..*");
+  private static final Pattern TYPE_NAME = Pattern.compile("(?<![\\w$.])[A-Z][A-Za-z0-9_$]*[a-z][A-Za-z0-9_$]*");
+  private static final Pattern NAME = Pattern.compile("(?<![\\w$])[A-Za-z_$][\\w$]{2,}");
+  private static final Pattern HELPER = Pattern.compile(".*(?:Utils?|Helper|Builder|Provider|Sender|Producer|Publisher)");
+  private static final Pattern DECLARES_TYPE = Pattern.compile("(?m)^\\s*(?:(?:public|abstract|final|static)\\s+)*(?:class|interface|enum|record)\\s+\\w+");
+  private static final Pattern XML_ID = Pattern.compile("<(?:select|insert|update|delete)\\b[^>]*?\\bid\\s*=\\s*[\"'](\\w+)");
+  /** 대화에 보내는 글 길이(글자): 클래스 하나 · 모두 · 사용 예 하나. 노트북에서 읽는 시간이 이 길이에 비례한다. */
+  private static final int CLASS_LIMIT = 2_000;
+  public static final int LIMIT = 8_000;
+  private static final int USAGE_LIMIT = 2_500;
+  private static final int USAGES = 2;
+  private static final int REFERENCES = 50;
+  private static final int SAME_NAME = 3;
+  private static final int CONSTANTS = 30;
+  private static final int SIMILAR = 5;
+  /** 이름이 흔한지 볼 만큼의 메서드 수. */
+  private static final int USAGE_METHODS = 10;
+  private static final String ACCESSOR = "^(?:get|set|is|with)(?=[A-Z])";
+  /** 클래스 없이 적은 코드 조각을 감싸는 이름. */
+  private static final String SNIPPET = "Answer__";
+
+  /**
+   * AI 에게 줄 [실제 메서드] · [사용 예]. 없으면 빈 글.
+   *
+   * @param current  보고 있는 파일. 여기서 쓰는 클래스들도 넣는다. 없으면 null
+   * @param question 질문이나 고칠 내용. 여기 적힌 클래스를 먼저 넣고, 사용 예를 찾는다
+   * @param whole    통째로 보내서 메서드 목록이 필요 없는 파일들
+   */
+  public static String describe(Project project, @Nullable VirtualFile current, String question, Set<Path> whole, int limit) {
+    if (DumbService.isDumb(project)) return "";
+    Set<PsiClass> named = new LinkedHashSet<>();
+    Matcher m = TYPE_NAME.matcher(question);
+    while (m.find()) named.addAll(classes(project, m.group()));
+    Set<PsiClass> used = new LinkedHashSet<>(named);
+    PsiJavaFile file = java(project, current);
+    if (file != null) {
+      for (PsiJavaCodeReferenceElement r : PsiTreeUtil.findChildrenOfType(file, PsiJavaCodeReferenceElement.class)) {
+        if (r instanceof PsiReferenceExpression e && e.isQualified()) continue;
+        if (r.resolve() instanceof PsiClass c && !(c instanceof PsiTypeParameter) && c.getContainingFile() != file) used.add(c);
+      }
+    }
+    StringBuilder list = new StringBuilder();
+    // 소스가 안 간 유틸 · 빌더를 먼저.
+    List<PsiClass> order = new ArrayList<>(used);
+    order.sort(Comparator.comparing(c -> named.contains(c) ? 0 : HELPER.matcher(String.valueOf(c.getName())).matches() ? 1 : 2));
+    for (PsiClass c : order) {
+      if (c.getQualifiedName() == null || KNOWN.matcher(c.getQualifiedName()).matches() || c.isAnnotationType() || whole.contains(path(c))) continue;
+      String one = members(c);
+      if (one.isEmpty() || list.length() + one.length() > limit) continue;
+      list.append(one);
+    }
+    Set<PsiClass> targets = new LinkedHashSet<>(named);
+    Set<String> words = new HashSet<>();
+    m = NAME.matcher(question);
+    while (m.find()) words.add(m.group());
+    if (file != null) for (PsiClass c : file.getClasses()) if (HELPER.matcher(String.valueOf(c.getName())).matches() || calledBy(c, words) != null) targets.add(c);
+    StringBuilder usages = new StringBuilder();
+    int n = 0;
+    for (PsiClass c : targets) {
+      if (n == USAGES) break;
+      String u = usage(project, c, words);
+      if (u.isEmpty() || usages.indexOf(u) >= 0) continue;
+      usages.append(u);
+      n++;
+    }
+    return (list.isEmpty() ? "" : "[실제 메서드] 소스 · 라이브러리에서 읽은 것이다. 이 클래스들에서는 여기 있는 메서드만 부른다. 필요한 것이 없으면 지어내지 말고 없다고 적는다.\n" + list + "\n")
+         + (usages.isEmpty() ? "" : "[사용 예] 프로젝트에서 이미 이렇게 부르고 있다. 부르는 차례 · 목록을 넘기는 방식까지 그대로 따른다.\n" + usages + "\n");
+  }
+
+  /** {@link #describe} 를 백그라운드에서. */
+  public static String read(Project project, String question, int limit) {
+    return ReadAction.nonBlocking(() -> describe(project, null, question, Set.of(), limit)).expireWhen(project::isDisposed).executeSynchronously();
+  }
+
+  private static List<PsiClass> classes(Project project, String name) {
+    PsiClass[] all = PsiShortNamesCache.getInstance(project).getClassesByName(name, GlobalSearchScope.allScope(project));
+    // 여러 모듈이 같은 jar 를 물면 같은 클래스가 여러 번 나온다.
+    Map<String, PsiClass> out = new LinkedHashMap<>();
+    for (PsiClass c : all) if (c.getQualifiedName() != null && !KNOWN.matcher(c.getQualifiedName()).matches()) out.putIfAbsent(c.getQualifiedName(), c);
+    return out.size() > SAME_NAME ? List.of() : List.copyOf(out.values());
+  }
+
+  private static @Nullable PsiJavaFile java(Project project, @Nullable VirtualFile f) {
+    return f != null && f.isValid() && PsiManager.getInstance(project).findFile(f) instanceof PsiJavaFile j ? j : null;
+  }
+
+  private static @Nullable Path path(PsiClass c) {
+    VirtualFile f = c.getContainingFile() == null ? null : c.getContainingFile().getVirtualFile();
+    return f == null || !f.isInLocalFileSystem() ? null : f.toNioPath();
+  }
+
+  /** 클래스 하나: 이름, 밖에서 부를 수 있는 메서드, 상수. 값만 담는 클래스는 필드 이름. */
+  private static String members(PsiClass c) {
+    StringBuilder b = new StringBuilder(c.isInterface() ? "interface " : c.isEnum() ? "enum " : "class ").append(c.getQualifiedName()).append('\n');
+    int head = b.length();
+    List<String> constants = new ArrayList<>();
+    List<String> fields = new ArrayList<>();
+    for (PsiField f : c.getAllFields()) {
+      PsiClass owner = f.getContainingClass();
+      if (owner == null || owner.getQualifiedName() != null && KNOWN.matcher(owner.getQualifiedName()).matches()) continue;
+      if (f instanceof PsiEnumConstant || f.hasModifierProperty(PsiModifier.STATIC) && f.hasModifierProperty(PsiModifier.PUBLIC)) constants.add(f.getName());
+      else if (!f.hasModifierProperty(PsiModifier.STATIC) && (PropertyUtilBase.findGetterForField(f) != null || PropertyUtilBase.findSetterForField(f) != null)) fields.add(f.getType().getPresentableText() + " " + f.getName());
+    }
+    if (!constants.isEmpty()) b.append("  상수: ").append(String.join(", ", constants.subList(0, Math.min(CONSTANTS, constants.size())))).append(constants.size() > CONSTANTS ? " …" : "").append('\n');
+    if (!fields.isEmpty()) b.append("  필드(getter · setter): ").append(String.join(", ", fields)).append('\n');
+    for (String s : signatures(c, false)) {
+      if (b.length() + s.length() > CLASS_LIMIT) {
+        b.append("  …(더 있음)\n");
+        break;
+      }
+      b.append("  ").append(s).append('\n');
+    }
+    return b.length() == head ? "" : b.toString();
+  }
+
+  /** 밖에서 부를 수 있는 메서드들(상속한 것도). Object 의 것은 뺀다. accessors 가 false 면 필드로 적은 getter · setter 도 뺀다. */
+  private static Collection<String> signatures(PsiClass c, boolean accessors) {
+    Set<String> out = new LinkedHashSet<>();
+    for (PsiMethod m : c.getAllMethods()) {
+      PsiClass owner = m.getContainingClass();
+      if (owner == null || owner.getQualifiedName() != null && KNOWN.matcher(owner.getQualifiedName()).matches()) continue;
+      if (!m.hasModifierProperty(PsiModifier.PUBLIC) || m.isConstructor() && owner != c || !accessors && listed(c, m)) continue;
+      out.add(signature(m));
+    }
+    return out;
+  }
+
+  private static boolean listed(PsiClass c, PsiMethod m) {
+    if (m.hasModifierProperty(PsiModifier.STATIC) || !PropertyUtilBase.isSimplePropertyAccessor(m)) return false;
+    PsiField f = c.findFieldByName(PropertyUtilBase.getPropertyName(m), true);
+    return f != null && !f.hasModifierProperty(PsiModifier.STATIC);
+  }
+
+  private static String signature(PsiMethod m) {
+    List<String> params = new ArrayList<>();
+    for (PsiParameter p : m.getParameterList().getParameters()) params.add(p.getType().getPresentableText() + " " + p.getName());
+    return (m.hasModifierProperty(PsiModifier.STATIC) ? "static " : "") + (m.getReturnType() == null ? "new " : m.getReturnType().getPresentableText() + " ") + m.getName() + "(" + String.join(", ", params) + ")";
+  }
+
+  private static @Nullable PsiMethod calledBy(PsiClass c, Set<String> words) {
+    for (PsiMethod m : c.getMethods()) if (!m.isConstructor() && words.contains(m.getName())) return m;
+    return null;
+  }
+
+  /** 프로젝트에서 이 클래스(질문에 메서드 이름이 있으면 그 메서드)를 부르는 메서드 하나. 없으면 빈 글. */
+  private static String usage(Project project, PsiClass c, Set<String> words) {
+    PsiMethod method = calledBy(c, words);
+    if (method == null && signatures(c, false).isEmpty()) return "";
+    if (method != null) return usage(project, c, method);
+    String found = usage(project, c, c);
+    // 주입받은 빈은 부르는 자리에 클래스 이름이 없다. 메서드로 찾는다.
+    int n = 0;
+    for (PsiMethod m : c.getMethods()) {
+      if (!found.isEmpty() || n == USAGE_METHODS) break;
+      if (!m.hasModifierProperty(PsiModifier.PUBLIC) || m.isConstructor() || listed(c, m)) continue;
+      found = usage(project, c, m);
+      n++;
+    }
+    return found;
+  }
+
+  private static String usage(Project project, PsiClass c, PsiMember target) {
+    GlobalSearchScope scope = GlobalSearchScope.projectScope(project);
+    // list · get 처럼 흔한 이름은 온 프로젝트를 풀어 봐야 한다.
+    if (target.getName() == null || PsiSearchHelper.getInstance(project).isCheapEnoughToSearch(target.getName(), scope, null) != PsiSearchHelper.SearchCostResult.FEW_OCCURRENCES) return "";
+    PsiMethod[] found = {null};
+    int[] seen = {0};
+    ReferencesSearch.search(target, scope).forEach(r -> {
+      PsiElement e = r.getElement();
+      PsiMethod in = PsiTreeUtil.getParentOfType(e, PsiMethod.class);
+      if (in != null && in.getBody() != null && PsiTreeUtil.isAncestor(in.getBody(), e, true) && in.getTextLength() <= USAGE_LIMIT && !same(in, c)) found[0] = in;
+      return found[0] == null && ++seen[0] < REFERENCES;
+    });
+    return found[0] == null ? "" : "── " + found[0].getContainingFile().getName() + " · " + found[0].getName() + " ──\n" + found[0].getText() + "\n";
+  }
+
+  private static boolean same(PsiElement e, PsiClass c) { return e.getContainingFile().getOriginalFile().equals(c.getContainingFile()); }
+
+  // ---------------------------------------------------------------- 답 견주기
+
+  /** 답이나 같이 고친 파일들이 새로 만든 것: 클래스마다 메서드 · 필드 이름(소문자), 클래스 없이 적은 메서드, 매퍼 문장 id. */
+  private static final class Declared {
+    final Map<String, Set<String>> byClass = new HashMap<>();
+    final Set<String> loose = new HashSet<>();
+    final Set<String> statements = new HashSet<>();
+
+    void java(PsiJavaFile f) {
+      for (PsiClass c : PsiTreeUtil.findChildrenOfType(f, PsiClass.class)) {
+        if (c.getName() == null || c instanceof PsiTypeParameter) continue;
+        Set<String> names = SNIPPET.equals(c.getName()) ? loose : byClass.computeIfAbsent(c.getName(), k -> new HashSet<>());
+        for (PsiMethod m : c.getMethods()) names.add(m.getName().toLowerCase(Locale.ROOT));
+        for (PsiField m : c.getFields()) names.add(m.getName().toLowerCase(Locale.ROOT));
+        for (PsiRecordComponent m : c.getRecordComponents()) if (m.getName() != null) names.add(m.getName().toLowerCase(Locale.ROOT));
+      }
+    }
+
+    void xml(String text) {
+      Matcher id = XML_ID.matcher(text);
+      while (id.find()) statements.add(id.group(1));
+    }
+
+    boolean has(Invented i) {
+      if (statements.contains(i.name())) return true;
+      String name = i.name().toLowerCase(Locale.ROOT);
+      String field = i.name().replaceFirst(ACCESSOR, "").toLowerCase(Locale.ROOT);
+      for (String o : i.owners()) {
+        Set<String> names = byClass.get(o);
+        if (names != null && (i.real().isEmpty() || names.contains(name) || names.contains(field))) return true;
+      }
+      // 이름이 같은 메서드 안에서 부르는 것은 감싼 것이지 만든 것이 아니다.
+      return !i.name().equals(i.in()) && (loose.contains(name) || loose.contains(field));
+    }
+  }
+
+  /**
+   * 대화의 답에 든 자바 코드가 부르는, 소스에 없는 메서드들. 답이 새로 만드는 메서드 · 필드 · 매퍼 문장은 뺀다.
+   *
+   * @param current 보고 있던 파일. import · 필드를 빌려 쓴다. 없으면 null
+   * @param now     이번 답의 코드들
+   * @param before  앞 답들의 코드. 거기서 만든 것은 아직 저장하지 않았어도 있는 것으로 본다
+   */
+  static List<Invented> inAnswer(Project project, @Nullable VirtualFile current, List<AiMarkdown.Block> now, List<AiMarkdown.Block> before) {
+    return ReadAction.nonBlocking(() -> {
+      if (DumbService.isDumb(project)) return List.<Invented>of();
+      PsiJavaFile context = java(project, current);
+      Declared made = new Declared();
+      List<PsiJavaFile> files = new ArrayList<>();
+      for (List<AiMarkdown.Block> blocks : List.of(before, now)) {
+        for (AiMarkdown.Block b : blocks) {
+          if (b.lang().equalsIgnoreCase("xml")) made.xml(b.text());
+          PsiJavaFile f = b.lang().equalsIgnoreCase("java") ? parse(project, context, b.text()) : null;
+          if (f == null) continue;
+          made.java(f);
+          if (blocks == now) files.add(f);
+        }
+      }
+      Map<String, Invented> out = new LinkedHashMap<>();
+      for (PsiJavaFile f : files) for (Invented i : invented(project, f)) if (!made.has(i)) out.putIfAbsent(i.call(), i);
+      return List.copyOf(out.values());
+    }).expireWhen(project::isDisposed).executeSynchronously();
+  }
+
+  /** 고친 자바 파일이 새로 부르는, 소스에 없는 메서드들. all 은 같이 고친 파일들(자바 · 매퍼 XML)의 고친 뒤 글. */
+  public static List<Invented> inFile(Project project, String before, String after, List<String> all) {
+    return ReadAction.nonBlocking(() -> {
+      if (DumbService.isDumb(project)) return List.<Invented>of();
+      Set<String> had = new HashSet<>();
+      for (Invented i : invented(project, file(project, before))) had.add(i.call());
+      Declared made = new Declared();
+      for (String text : all) {
+        if (text.stripLeading().startsWith("<")) made.xml(text);
+        else if (DECLARES_TYPE.matcher(text).find()) made.java(file(project, text));
+      }
+      List<Invented> out = new ArrayList<>();
+      for (Invented i : invented(project, file(project, after))) if (had.add(i.call()) && !made.has(i)) out.add(i);
+      return out;
+    }).expireWhen(project::isDisposed).executeSynchronously();
+  }
+
+  private static PsiJavaFile file(Project project, String text) {
+    return (PsiJavaFile)PsiFileFactory.getInstance(project).createFileFromText("Answer.java", JavaFileType.INSTANCE, text);
+  }
+
+  /** 코드 조각을 파일로: 통째인 파일 · 클래스 안의 메서드들 · 메서드 안의 문장들 가운데 문법 에러가 가장 적은 꼴. 자바가 아니면 null. */
+  private static @Nullable PsiJavaFile parse(Project project, @Nullable PsiJavaFile context, String code) {
+    StringBuilder head = new StringBuilder();
+    if (context != null && !context.getPackageName().isEmpty()) head.append("package ").append(context.getPackageName()).append(";\n");
+    head.append("import java.util.*;\n");
+    PsiImportList imports = context == null ? null : context.getImportList();
+    if (imports != null) head.append(imports.getText()).append('\n');
+    // 답은 import 를 빼먹곤 한다. 이름이 하나뿐인 클래스는 찾아 넣는다.
+    Set<String> names = new LinkedHashSet<>();
+    Matcher m = TYPE_NAME.matcher(code);
+    while (m.find()) names.add(m.group());
+    for (String n : names) {
+      List<PsiClass> found = classes(project, n);
+      if (found.size() == 1 && found.get(0).getContainingClass() == null && head.indexOf("." + n + ";") < 0 && !code.contains("." + n + ";")) head.append("import ").append(found.get(0).getQualifiedName()).append(";\n");
+    }
+    StringBuilder fields = new StringBuilder();
+    if (context != null && context.getClasses().length > 0) for (PsiField f : context.getClasses()[0].getFields()) if (f.getContainingFile() == context && f.isPhysical()) fields.append(f.getText()).append('\n');
+    boolean type = DECLARES_TYPE.matcher(code).find();
+    List<String> shapes = type
+        ? List.of(code.contains("import ") || code.stripLeading().startsWith("package ") ? withImports(code, head.toString()) : head + code)
+        : List.of(head + "class " + SNIPPET + " {\n" + fields + code + "\n}", head + "class " + SNIPPET + " {\n" + fields + "void answer__() {\n" + code + "\n}\n}");
+    PsiJavaFile best = null;
+    int errors = Integer.MAX_VALUE;
+    for (String s : shapes) {
+      PsiJavaFile f = file(project, s);
+      int n = PsiTreeUtil.findChildrenOfType(f, PsiErrorElement.class).size();
+      if (n >= errors) continue;
+      best = f;
+      errors = n;
+    }
+    // 자바가 아닌 글(XML · SQL)은 에러투성이다.
+    return errors > MAX_ERRORS ? null : best;
+  }
+
+  private static final int MAX_ERRORS = 5;
+
+  /** 답이 적은 package · import 뒤에 빠진 import 를 더한다. */
+  private static String withImports(String code, String head) {
+    Matcher p = Pattern.compile("(?m)^\\s*package\\s+[\\w.]+\\s*;").matcher(code);
+    String imports = head.replaceFirst("(?m)^package .*;\\n", "");
+    return p.find() ? code.substring(0, p.end()) + "\n" + imports + code.substring(p.end()) : imports + code;
+  }
+
+  private static List<Invented> invented(Project project, PsiFile file) {
+    List<Invented> out = new ArrayList<>();
+    // JDK 가 안 잡힌 프로젝트에서는 아무것도 풀리지 않는다.
+    if (JavaPsiFacade.getInstance(project).findClass("java.lang.String", GlobalSearchScope.allScope(project)) == null) return out;
+    for (PsiMethodCallExpression call : PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression.class)) {
+      PsiReferenceExpression ref = call.getMethodExpression();
+      PsiExpression on = ref.getQualifierExpression();
+      String name = ref.getReferenceName();
+      if (on == null || name == null || ref.multiResolve(true).length > 0) continue;
+      PsiElement target = on instanceof PsiReferenceExpression r ? r.resolve() : null;
+      if (target == null && on instanceof PsiReferenceExpression r && !r.isQualified() && TYPE_NAME.matcher(r.getText()).matches()) {
+        if (PsiShortNamesCache.getInstance(project).getClassesByName(r.getText(), GlobalSearchScope.allScope(project)).length == 0) out.add(new Invented(r.getText() + "." + name, List.of(), name, Set.of(r.getText()), in(call)));
+        continue;
+      }
+      PsiClass c = target instanceof PsiClass t ? t : PsiUtil.resolveClassInClassTypeOnly(on.getType());
+      if (c == null || c instanceof PsiTypeParameter || c.getContainingFile() == file || c.findMethodsByName(name, true).length > 0 || generated(c, name) || !complete(c, new HashSet<>())) continue;
+      List<String> real = new ArrayList<>(signatures(c, true));
+      real.removeIf(x -> x.startsWith("new "));
+      real.sort(Comparator.comparingInt(s -> EditDistance.optimalAlignment(name, s.substring(0, s.indexOf('(')).replaceFirst(".* ", ""), false)));
+      Set<String> owners = new HashSet<>();
+      for (PsiClass o : InheritanceUtil.getSuperClasses(c)) owners.add(o.getName());
+      owners.add(c.getName());
+      out.add(new Invented(c.getName() + "." + name, List.copyOf(real.subList(0, Math.min(SIMILAR, real.size()))), name, owners, in(call)));
+    }
+    return out;
+  }
+
+  private static @Nullable String in(PsiElement call) {
+    PsiMethod m = PsiTreeUtil.getParentOfType(call, PsiMethod.class);
+    return m == null ? null : m.getName();
+  }
+
+  /** 컴파일할 때 만들어지는 것인가(lombok 플러그인이 꺼져 있어도 없는 메서드라고 하지 않게). */
+  private static boolean generated(PsiClass c, String name) {
+    if (name.matches("(?:toB|b)uilder")) return true;
+    String field = name.replaceFirst(ACCESSOR, "");
+    if (field.equals(name)) return false;
+    for (PsiField f : c.getAllFields()) if (f.getName().equalsIgnoreCase(field) || f.getName().equalsIgnoreCase("is" + field)) return true;
+    return false;
+  }
+
+  /** 상위 클래스까지 다 읽을 수 있는가. 못 읽는 것이 있으면 메서드가 없다고 할 수 없다. */
+  private static boolean complete(PsiClass c, Set<PsiClass> seen) {
+    if (!seen.add(c)) return true;
+    for (PsiClassType t : c.getSuperTypes()) {
+      PsiClass s = t.resolve();
+      if (s == null || !complete(s, seen)) return false;
+    }
+    return true;
+  }
+}

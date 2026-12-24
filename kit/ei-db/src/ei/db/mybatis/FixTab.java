@@ -35,6 +35,7 @@ import ei.db.Notify;
 import ei.db.ai.ide.AiAvailability;
 import ei.db.ai.ide.AiChatWindow;
 import ei.db.ai.ide.AiIde;
+import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
 import ei.db.front.FixFile;
 import ei.db.front.FixRank;
@@ -83,6 +84,8 @@ final class FixTab extends JPanel implements Disposable {
   private static final String TASK_SPLIT_KEY = "ei.db.codeflow.fix.tasks.split";
   private static final float TASK_SPLIT_PROPORTION = 0.4f;
   private static final String COLUMNS_KEY = "codeflow.fix";
+  /** 요청에 적은 클래스의 실제 메서드로 보내는 글 길이(글자). */
+  static final int REAL_LIMIT = 3_000;
   /** 버튼이 아니라 화면 파일 전체에서 시작했을 때 처음에 체크하는 API 수. */
   private static final int FIRST_CHECKED = 3;
   private static final int BUTTON_GAP = 8;
@@ -451,13 +454,15 @@ final class FixTab extends JPanel implements Disposable {
     String text = request.text();
     String from = traced == null ? "" : traced.start();
     DbConfig db = spec.db();
-    List<FixReview.Edited> done = Collections.synchronizedList(new ArrayList<>());
+    List<FixReview.Answer> done = Collections.synchronizedList(new ArrayList<>());
     long began = System.currentTimeMillis();
     editing(true);
     editor.start(EiDbBundle.message("codeflow.fix.edit.title"), "AI 로 고치기", indicator -> {
       NewTables tables = NewTables.read(project, indicator, db, text, mappers);
       onScreen(() -> spec.tell(tables));
+      String known = tables.schema() + RealMethods.read(project, text, REAL_LIMIT);
       List<NewFile> before = new ArrayList<>();
+      List<EditState> states = new ArrayList<>();
       for (int i = 0; i < sorted.size(); i++) {
         ProgressManager.checkCanceled();
         FixFile f = sorted.get(i);
@@ -467,10 +472,11 @@ final class FixTab extends JPanel implements Disposable {
         onScreen(() -> time.setText(EiDbBundle.message("codeflow.fix.time.ai", seconds((System.currentTimeMillis() - began) / MILLIS)) + " · " + step
             + (tables.names().isEmpty() ? "" : " · DB: " + String.join(", ", tables.names()))));
         if (f.shown().length() > NewFile.MAX_FILE) {
-          done.add(new FixReview.Edited(at, f.path(), f.text(), f.text(), new EditState(EiDbBundle.message("codeflow.new.state.long"), true)));
+          states.add(new EditState(EiDbBundle.message("codeflow.new.state.long"), true));
+          done.add(new FixReview.Answer(at, f.path(), f.text(), f.text(), states.get(i)));
           continue;
         }
-        FixRank.Prompt p = FixFile.prompt(text, from, tables.schema(), sorted, before, f);
+        FixRank.Prompt p = FixFile.prompt(text, from, known, sorted, before, f);
         String answer = AiIde.answer(project, indicator, p.system(), p.user());
         ProgressManager.checkCanceled();
         // 엔진이 꺼졌거나 실패했다(까닭은 알림에 있다). 나머지도 물을 수 없다.
@@ -478,7 +484,11 @@ final class FixTab extends JPanel implements Disposable {
         AiEdits.Result e = f.apply(answer);
         EditState state = EditState.of(at.getName(), f.text(), e, EditState.errorLine(project, at, e.text()), tables.unknown(), f.stillMissing(e.text()));
         if (e.applied() > 0) before.add(new NewFile(f.path(), answer));
-        done.add(new FixReview.Edited(at, f.path(), f.text(), e.text(), state));
+        done.add(new FixReview.Answer(at, f.path(), f.text(), e.text(), state));
+        states.add(state);
+        List<String> texts = new ArrayList<>();
+        for (FixReview.Answer d : done) texts.add(d.after());
+        for (int k = 0; k < states.size(); k++) done.set(k, done.get(k).checked(project, states.get(k), texts));
       }
       return true;
     }, ok -> review(done, began), () -> review(done, began));
@@ -493,11 +503,13 @@ final class FixTab extends JPanel implements Disposable {
     return out.isEmpty() ? null : out;
   }
 
-  private void review(List<FixReview.Edited> done, long began) {
+  private void review(List<FixReview.Answer> done, long began) {
     editing(false);
     aiSeconds = (System.currentTimeMillis() - began) / MILLIS;
     showTime(places.ranked != null && places.ranked.cut());
-    if (!done.isEmpty()) new FixReview(project, List.copyOf(done), () -> find(null)).show();
+    List<FixReview.Edited> rows = new ArrayList<>();
+    for (FixReview.Answer a : done) rows.add(new FixReview.Edited(a));
+    if (!rows.isEmpty()) new FixReview(project, rows, () -> find(null)).show();
   }
 
   private void editing(boolean now) {

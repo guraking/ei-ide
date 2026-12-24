@@ -24,6 +24,8 @@ import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
 import com.intellij.openapi.ide.CopyPasteManager;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.DumbAware;
@@ -69,6 +71,7 @@ import ei.db.EiDbBundle;
 import ei.db.ai.AiChat;
 import ei.db.ai.AiEngine;
 import ei.db.ai.AiImages;
+import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiParts;
 import ei.db.ai.AiPrompt;
 import ei.db.ai.AiRules;
@@ -76,6 +79,7 @@ import ei.db.ai.AiSource;
 import ei.db.ai.app.WrapFlow;
 import ei.db.mybatis.MapperFiles;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.concurrency.CancellablePromise;
 
 import javax.swing.*;
 import javax.swing.text.DefaultEditorKit;
@@ -111,6 +115,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   static final String HOME_KEY = "ei.db.ai.home";
   private static final String[] RULES_EXTENSIONS = {"md", "txt"};
   static final String MODEL_KEY = "ei.db.ai.model";
+  private static final Logger LOG = Logger.getInstance(AiChatWindow.class);
   private static final String SOURCE_KEY = "ei.db.ai.source";
   /** 찾아 보내는 소스 글 길이(글자): 현재 파일 · 고른 글을 같이 보낼 때와 아닐 때. 엔진 글 칸(64k 토큰) 안에 들게. */
   private static final int SOURCE_LIMIT = 40_000;
@@ -178,6 +183,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private final List<String> images = new ArrayList<>();
   private final AiChip imageInfo = AiChip.button("", AllIcons.Actions.Close, EiDbBundle.message("ai.image.clear"), this::clearImages);
   private final AtomicBoolean stop = new AtomicBoolean();
+  /** 질문에 붙일 것을 찾는 일. */
+  private CancellablePromise<?> reading;
   /** 이 대화에 마지막으로 적은 규칙 파일 알림. 같은 알림을 질문마다 되풀이하지 않는다. */
   private volatile List<String> rulesNotices = List.of();
   /** 답을 받는 중인 차례. 화면 스레드에서만 읽고 쓴다. 없으면 null. */
@@ -309,7 +316,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "ai.send", this::ask);
     input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.SHIFT_DOWN_MASK), DefaultEditorKit.insertBreakAction);
     send.addActionListener(e -> {
-      if (busy) stop.set(true);
+      if (busy) halt();
       else ask();
     });
     return p;
@@ -335,7 +342,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 새 대화: 받는 중인 답은 멈추고, 새 대화의 기록에 넣지 않는다. */
   private void clear() {
-    stop.set(true);
+    halt();
     turn = null;
     history.clear();
     images.clear();
@@ -399,16 +406,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 고른 모델이 받는 생각 단계들. 엔진을 켠 적이 없는 모델이면 켜고 끄기만. */
   private List<String> efforts() {
     String levels = model == null ? "" : PropertiesComponent.getInstance().getValue(EFFORTS_KEY + model.getFileName(), "");
-    List<String> out = new ArrayList<>(List.of(AiChat.OFF));
-    out.addAll(levels.isEmpty() ? List.of(AiChat.ON) : List.of(levels.split(",")));
-    return out;
+    return levels.isEmpty() ? List.of(AiChat.OFF, AiChat.ON) : List.of(levels.split(","));
   }
 
-  /** 저장해 둔 단계. 이 모델이 받지 않는 단계면 켜짐에 가장 가까운 것(단계가 있으면 high, 없으면 ON). */
+  /** 저장해 둔 단계. 이 모델이 받지 않는 단계면 가장 가까운 것(끔이면 가장 얕은 단계, 켬이면 high, 단계가 없으면 ON). */
   private String effort() {
     String saved = PropertiesComponent.getInstance().getValue(EFFORT_KEY, AiChat.OFF);
     List<String> all = efforts();
     if (all.contains(saved)) return saved;
+    if (saved.equals(AiChat.OFF)) return all.get(0);
     return all.contains(DEFAULT_EFFORT) ? DEFAULT_EFFORT : all.get(all.size() - 1);
   }
 
@@ -435,7 +441,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 켜진 모델이 받는 생각 단계를 읽어 둔다. */
   private void readEfforts(AiEngine.Running r) {
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
-      String levels = String.join(",", AiEngine.efforts(r));
+      String levels = String.join(",", AiEngine.efforts(r.port()));
       if (levels.isEmpty()) return;
       ApplicationManager.getApplication().invokeLater(() -> {
         PropertiesComponent.getInstance().setValue(EFFORTS_KEY + r.model(), levels);
@@ -456,7 +462,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       startEngine(null);
       return;
     }
-    if (busy) stop.set(true);
+    if (busy) halt();
     switching = true;
     updateButtons();
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
@@ -678,11 +684,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     Set<String> names = AiSource.names(naming);
     AiTranscript.Turn mine = transcript.ask(shown + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())));
     turn = mine;
-    ReadAction.nonBlocking(() -> {
-        Attached a = new Attached(new ArrayList<>(), new HashSet<>(), new HashSet<>());
-        if (!attach) return a;
+    CancellablePromise<Attached> read = ReadAction.nonBlocking(() -> {
+        Attached a = new Attached(new ArrayList<>(), new HashSet<>(), new HashSet<>(), new StringBuilder(), currentFile());
         try {
-          context(names, a);
+          if (attach) context(names, a);
+          // 유틸 · 빌더의 메서드를 지어내지 않게, 소스가 라이브러리(jar)에 있어도 실제 메서드를 보낸다.
+          if (given == null) a.real().append(RealMethods.describe(project, attach ? a.current() : null, naming.equals(question) ? question : naming + "\n" + question, a.surelyWhole(), RealMethods.LIMIT));
         }
         catch (IndexNotReadyException e) {
           // 인덱싱이 막 시작됐으면 그때까지 붙인 것만 보낸다.
@@ -694,9 +701,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
         List<AiChat.Message> before = AiParts.recent(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
         startEngine(() -> chat(mine, shown, question, given, attached, pics, before, effort, source ? search : null, naming));
       })
-      .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
-      .onError(e -> {
-        onTurn(t -> t.error(EiDbBundle.message("ai.failed") + " " + e.getMessage()));
+      .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService());
+    reading = read;
+    read.onError(e -> {
+        onTurn(t -> {
+          if (stop.get()) t.note(EiDbBundle.message("ai.stopped"));
+          else t.error(EiDbBundle.message("ai.failed") + " " + e.getMessage());
+        });
         finishAsk();
       });
   }
@@ -715,10 +726,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       int room = AiParts.TOTAL_LIMIT - question.length() - (given == null ? 0 : given.length());
       for (AiChat.Message m : before) room -= m.content().length();
+      room -= attached.real().length();
       String found = search == null ? "" : sources(search, naming, given != null, attached, room);
       AiParts.Fitted files = AiParts.fit(attached.parts(), AiSource.names(naming), room - found.length());
       if (!files.cut().isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.files.cut", String.join(", ", files.cut()))));
-      String ctx = found + files.text() + (given == null ? "" : given);
+      String ctx = found + files.text() + attached.real() + (given == null ? "" : given);
       List<AiChat.Message> msgs = new ArrayList<>();
       AiRules.Loaded rules = AiRules.load(AiSourceService.baseDir(project));
       if (!rules.notices().isEmpty() && !rules.notices().equals(rulesNotices)) onTurn(t -> t.notice(String.join("\n", rules.notices())));
@@ -736,14 +748,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
         onTurn(t -> t.append(piece.text()));
       });
       boolean stopped = stop.get();
+      String invented = stopped ? "" : invented(attached.current(), answer, before);
       ApplicationManager.getApplication().invokeLater(() -> {
         // 「새 대화」 로 지웠으면 남기지 않는다.
         if (turn != mine) return;
         mine.finish();
         if (stopped) mine.note(EiDbBundle.message("ai.stopped"));
+        if (!invented.isEmpty()) mine.error(EiDbBundle.message("ai.invented", invented));
         if (!answer.isBlank()) mine.copyable();
         history.add(AiChat.Message.user(shown));
-        history.add(AiChat.Message.assistant(answer));
+        history.add(AiChat.Message.assistant(invented.isEmpty() ? answer : answer + "\n\n[Moa 확인] 위 답의 이 메서드는 소스에 없다. 실제 메서드로 고쳐야 한다.\n" + invented));
       });
     }
     catch (IOException | RuntimeException e) {
@@ -794,6 +808,35 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     catch (IOException e) {
       setStatus(EiDbBundle.message("ai.source.failed", e.getMessage()));
+      return "";
+    }
+  }
+
+  /** 답을 멈춘다. 질문에 붙일 것을 찾는 중이면 그것도. */
+  private void halt() {
+    stop.set(true);
+    if (reading != null) reading.cancel();
+  }
+
+  private VirtualFile currentFile() {
+    Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
+    return editor == null ? null : FileDocumentManager.getInstance().getFile(editor.getDocument());
+  }
+
+  /** 답의 코드가 부르는, 소스에 없는 메서드들. 없으면 빈 글. 견주다 실패해도 답은 남긴다. */
+  private String invented(VirtualFile current, String answer, List<AiChat.Message> before) {
+    List<AiMarkdown.Block> earlier = new ArrayList<>();
+    for (AiChat.Message m : before) if (m.role().equals("assistant")) earlier.addAll(AiMarkdown.parse(m.content()));
+    try {
+      StringBuilder out = new StringBuilder();
+      for (RealMethods.Invented i : RealMethods.inAnswer(project, current, AiMarkdown.parse(answer), earlier)) out.append(i).append('\n');
+      return out.toString().stripTrailing();
+    }
+    catch (ProcessCanceledException e) {
+      return "";
+    }
+    catch (RuntimeException e) {
+      LOG.warn("답의 메서드를 소스와 견주지 못했습니다", e);
       return "";
     }
   }
@@ -881,8 +924,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     });
   }
 
-  /** 질문에 붙일 파일들. whole: 소스 찾기에서 또 찾지 않을 파일(한도를 넘어 잘리는 파일은 넣지 않는다), named: 이름을 불러 붙인 파일. */
-  private record Attached(List<AiParts.Part> parts, Set<Path> whole, Set<Path> named) {
+  /** 질문에 붙일 파일들. whole: 소스 찾기에서 또 찾지 않을 파일(한도를 넘어 잘리는 파일은 넣지 않는다), named: 이름을 불러 붙인 파일, real: 실제 메서드 목록과 사용 예, current: 보고 있던 파일(없으면 null). */
+  private record Attached(List<AiParts.Part> parts, Set<Path> whole, Set<Path> named, StringBuilder real, VirtualFile current) {
     void add(String kind, VirtualFile f, String text, int limit, AiParts.Rank rank, Set<String> names) {
       Path path = f.isInLocalFileSystem() ? f.toNioPath() : null;
       boolean asked = path != null && AiSource.named(path, names);
@@ -893,7 +936,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
       parts.add(new AiParts.Part(head, name, text, limit, rank));
       if (path == null) return;
       if (rank == AiParts.Rank.ASKED) named.add(path);
-      if (text.length() <= limit) whole.add(path);
+      if (AiParts.whole(text, limit)) whole.add(path);
+    }
+
+    /** 대화 · 찾은 소스가 자리를 다 써도 잘리지 않을 때의 whole. 잘릴 수 있으면 메서드 목록이라도 가야 한다. */
+    Set<Path> surelyWhole() {
+      int n = 0;
+      for (AiParts.Part p : parts) n += p.text().length();
+      return n <= AiParts.TOTAL_LIMIT - AiParts.HISTORY_LIMIT - SOURCE_LIMIT - 2 * RealMethods.LIMIT ? whole : Set.of();
     }
 
     /** 이름을 부른 파일들이 쓸 글 길이. */
@@ -1088,7 +1138,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   @Override
   public void dispose() {
-    stop.set(true);
+    halt();
   }
 
   public static final class Factory implements ToolWindowFactory, DumbAware {

@@ -56,6 +56,12 @@ final class FixReview extends DialogWrapper {
   private static final int FILE_WEIGHT = 400;
   private static final int STATE_WEIGHT = 600;
 
+  /** AI 가 답한 파일 하나: 묻기 전의 글 · 답을 넣은 글 · 살펴본 결과. */
+  record Answer(VirtualFile file, String path, String before, String after, EditState state) {
+    /** 같이 고친 파일들(all)까지 보고 다시 살펴본 것. */
+    Answer checked(Project project, EditState first, List<String> all) { return new Answer(file, path, before, after, first.calls(project, file.getName(), before, after, all)); }
+  }
+
   /** 고친 파일 하나. before 는 AI 에게 보낸 글이다. */
   static final class Edited {
     final VirtualFile file;
@@ -68,14 +74,14 @@ final class FixReview extends DialogWrapper {
     boolean applied;
 
     /** 살펴볼 것이 있는 파일은 사용자가 보고 체크하게 둔다. */
-    Edited(VirtualFile file, String path, String before, String after, EditState state) {
-      this.file = file;
-      this.path = path;
-      this.before = before;
-      this.after = EditorFactory.getInstance().createDocument(after);
-      this.state = state.text();
-      this.bad = state.bad();
-      this.on = !bad && changed();
+    Edited(Answer a) {
+      file = a.file();
+      path = a.path();
+      before = a.before();
+      after = EditorFactory.getInstance().createDocument(a.after());
+      state = a.state().text();
+      bad = a.state().bad();
+      on = !bad && changed();
     }
 
     boolean changed() { return !before.contentEquals(after.getImmutableCharSequence()); }

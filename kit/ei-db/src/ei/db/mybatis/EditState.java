@@ -9,6 +9,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.util.PsiTreeUtil;
 import ei.db.EiDbBundle;
+import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
 import ei.db.front.NewFile;
 
@@ -39,6 +40,14 @@ record EditState(String text, boolean bad) {
     if (!strange.isEmpty()) out.add(EiDbBundle.message("codeflow.new.state.strange", String.join(", ", strange)));
     if (!missing.isEmpty()) out.add(EiDbBundle.message("codeflow.fix.missing", String.join(", ", missing)));
     return new EditState(String.join(" · ", out), bad || !lost.isEmpty() || !strange.isEmpty() || !missing.isEmpty());
+  }
+
+  /** 고친 자바 파일이 새로 부르는, 소스에 없는 메서드를 더한 결과. all 은 같이 고친 파일들의 고친 뒤 글. 뒤 파일이 만드는 메서드도 있어 고칠 때마다 앞 파일도 다시 본다. */
+  EditState calls(Project project, String name, String before, String after, List<String> all) {
+    if (!name.endsWith(".java") || before.equals(after)) return this;
+    List<String> calls = new ArrayList<>();
+    for (RealMethods.Invented i : RealMethods.inFile(project, before, after, all)) calls.add(i.call());
+    return calls.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("codeflow.state.invented", String.join(", ", calls)), true);
   }
 
   private static boolean has(String text, String name) {
