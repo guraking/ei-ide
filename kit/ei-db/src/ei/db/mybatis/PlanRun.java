@@ -362,7 +362,7 @@ public final class PlanRun {
     catch (IOException | RuntimeException e) {
       LOG.info("계획을 코드로 만들지 못했습니다", e);
       out[0] = stop.getAsBoolean() ? new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true)
-                                   : new Outcome(EiDbBundle.message("ai.failed") + " " + e.getMessage(), true, false, true);
+                                   : new Outcome(EiDbBundle.message("ai.failed") + " " + AiChat.why(e), true, false, true);
     }
     onScreen(() -> {
       works = now;
@@ -528,6 +528,7 @@ public final class PlanRun {
 
   /** AI 에게 묻고, 소스를 달라고 하면 찾아 주고 다시 묻는다. */
   private String talk(Job job, @Nullable Step step, Set<String> removed, List<AiChat.Message> messages, Map<VirtualFile, String> working, Set<String> already, List<SourceShare.Sent> sent, Chat chat, BooleanSupplier stop) throws IOException, InterruptedException {
+    boolean enough = false;
     for (int round = 0; ; round++) {
       int[] shown = {0};
       String answer = chat.ask(messages, n -> {
@@ -536,17 +537,14 @@ public final class PlanRun {
         say(step, EiDbBundle.message("ai.act.writing", n));
       });
       if (answer == null || stop.getAsBoolean()) throw new ProcessCanceledException();
-      if (!Plan.onlyNeeds(answer) || round > SourceShare.ROUNDS) return answer;
+      if (!Plan.onlyNeeds(answer) || enough) return answer;
       messages.add(AiChat.Message.assistant(answer));
-      if (round == SourceShare.ROUNDS) {
-        messages.add(AiChat.Message.user(SourceShare.ENOUGH));
-        continue;
-      }
       List<String> names = Plan.needs(answer);
       List<String> searches = Plan.searches(answer);
       say(step, EiDbBundle.message("ai.need.finding", Plan.wanted(names, searches)));
       int room = job.room.left(messages);
-      if (room < SourceShare.LEAST) {
+      if (round == SourceShare.ROUNDS || room < SourceShare.LEAST) {
+        enough = true;
         messages.add(AiChat.Message.user(SourceShare.ENOUGH));
         continue;
       }

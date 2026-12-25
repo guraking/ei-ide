@@ -266,6 +266,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private final ChatFlow chatFlow;
   /** 그 계획이 history 에 있는 자리. */
   private int cardAt;
+  /** 그 계획대로 고쳐 적용한 파일을 AI 에게 알리는 글. 적용한 것이 없으면 빈 글. */
+  private String cardApplied = "";
   /** 계획을 실행하기 전에 끝났을 때(엔진을 못 켬) 카드를 돌려놓는 일. */
   private Runnable afterPlan;
   /** 답이 끝나면 이어서 바뀔 코드를 만들 카드. */
@@ -804,6 +806,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     updateButtons();
   }
 
+  private static String on(AiEngine.Running r) {
+    String draft = AiEngine.drafting(r);
+    return EiDbBundle.message("ai.engine.on.status", AiGpus.label(r)) + (draft == null ? "" : " · " + EiDbBundle.message("ai.engine.draft") + (draft.isEmpty() ? "" : " (" + draft + ")"));
+  }
+
   /** 도우미 프로그램이나 다른 프로젝트 창이 켜고 끈 엔진을 버튼에 맞춘다. */
   private void refreshEngine() {
     if (busy || switching) return;
@@ -811,7 +818,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       AiEngine.Running r = AiEngine.running().orElse(null);
       ApplicationManager.getApplication().invokeLater(() -> {
         if (busy || switching || (r == null ? runningModel == null : r.model().equals(runningModel))) return;
-        showEngine(r, r == null ? EiDbBundle.message("ai.engine.off.status") : EiDbBundle.message("ai.engine.on.status", AiGpus.label(r)));
+        showEngine(r, r == null ? EiDbBundle.message("ai.engine.off.status") : on(r));
       });
     });
   }
@@ -934,16 +941,17 @@ public final class AiChatWindow extends JPanel implements Disposable {
               String missing = AiGpus.missing(r);
               if (missing != null) Notify.warning(project, missing);
             }
-            engineIs(r, EiDbBundle.message("ai.engine.on.status", AiGpus.label(r)));
+            engineIs(r, on(r));
           }
           // 답을 받는 동안까지 「엔진 켜는 중」 이 남지 않게 따로 돌린다.
           if (then != null) ApplicationManager.getApplication().executeOnPooledThread(then);
         }
-        catch (IOException e) {
+        catch (IOException | RuntimeException e) {
+          if (e instanceof RuntimeException) LOG.warn("엔진을 켜지 못했습니다", e);
           engineIs(AiEngine.running().orElse(null), EiDbBundle.message("ai.engine.failed"));
           ApplicationManager.getApplication().invokeLater(() -> {
-            if (turn != null) turn.error(e.getMessage());
-            else transcript.error(e.getMessage());
+            if (turn != null) turn.error(AiChat.why(e));
+            else transcript.error(AiChat.why(e));
           });
           finishAsk();
           AiAvailability.afterStartFailed(project);
@@ -987,7 +995,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** given 이 null 이면 「현재 파일」 버튼에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. planning 이면 고쳐 달라는 말에 코드를 쓰지 않고 계획을 세운다. */
   private void start(String shown, String question, String given, boolean source, boolean planning) {
     // 사용자가 카드에서 고친 계획을 두고 이야기한다.
-    if (card != null && cardAt < history.size()) history.set(cardAt, AiChat.Message.assistant(card.plan.text()));
+    if (card != null && cardAt < history.size()) history.set(cardAt, AiChat.Message.assistant(card.plan.text() + cardApplied));
     // 고쳐 달라는 말이 없으면 Plan 이어도 글로만 답한다.
     boolean explain = given == null && Plan.explains(question, !planning || !planTalk.isEmpty());
     boolean plan = planning && !explain;
@@ -1040,7 +1048,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     read.onError(e -> {
         onTurn(t -> {
           if (stop.get()) t.note(EiDbBundle.message("ai.stopped"));
-          else t.error(EiDbBundle.message("ai.failed") + " " + e.getMessage());
+          else t.error(EiDbBundle.message("ai.failed") + " " + AiChat.why(e));
         });
         finishAsk();
       });
@@ -1179,10 +1187,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (!second.text().isBlank()) history.set(history.size() - 1, AiChat.Message.assistant(answer.noted() + "\n\n" + second.noted()));
       });
     }
-    catch (IOException | RuntimeException e) {
+    catch (IOException | RuntimeException | StackOverflowError e) {
+      if (!(e instanceof IOException || e instanceof ProcessCanceledException)) LOG.warn("AI 에게 묻지 못했습니다", e);
       // ■ 로 엔진을 끄면 받던 답이 끊긴다.
       if (stop.get()) onTurn(t -> t.note(EiDbBundle.message("ai.stopped")));
-      else onTurn(t -> t.error(EiDbBundle.message("ai.failed") + " " + e.getMessage()));
+      else onTurn(t -> t.error(EiDbBundle.message("ai.failed") + " " + AiChat.why(e)));
     }
     catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -1208,9 +1217,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private Reply shared(Talk k) throws IOException, InterruptedException {
     List<VirtualFile> near = k.current() == null ? List.of() : List.of(k.current());
     boolean checked = false;
+    boolean enough = false;
     for (int round = 0; ; round++) {
       Reply r = reply(k.port(), k.msgs(), k.effort(), k.db(), k.current(), k.before());
-      if (r.stopped() || round > SourceShare.ROUNDS) return r;
+      if (r.stopped() || enough) return r;
       int left = k.room().left(k.msgs()) - r.text().length();
       if (!Plan.onlyNeeds(r.text())) {
         if (checked || left < SourceShare.LEAST) return r;
@@ -1233,6 +1243,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       k.msgs().add(AiChat.Message.assistant(r.text()));
       int now = left < SourceShare.LOW ? left + k.keep().free(k.msgs(), k.already(), SourceShare.LOW) : left;
       if (round == SourceShare.ROUNDS || now < SourceShare.LEAST) {
+        enough = true;
         k.msgs().add(AiChat.Message.user(SourceShare.ENOUGH));
         continue;
       }
@@ -1453,6 +1464,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (all.isEmpty()) return;
       if (card != null) card.retire();
       cardAt = history.size() - 1;
+      cardApplied = "";
       card = new PlanCard(project, all, made.questions(), request, new Runner());
       Disposer.register(this, card::release);
       mine.card(card);
@@ -1522,7 +1534,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
           }, stop::get);
         }
         catch (IOException | RuntimeException e) {
-          out[0] = new PlanRun.Outcome(EiDbBundle.message("ai.failed") + " " + e.getMessage(), true, false, true);
+          out[0] = new PlanRun.Outcome(EiDbBundle.message("ai.failed") + " " + AiChat.why(e), true, false, true);
         }
         finally {
           finishAsk();
@@ -1535,7 +1547,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     @Override
     public void applied(PlanCard c, List<String> files) {
       if (c != card || cardAt >= history.size()) return;
-      history.set(cardAt, AiChat.Message.assistant(c.plan.text() + (files.isEmpty() ? "" : "\n\n[Moa 확인] 이 계획대로 고쳐 적용한 파일: " + String.join(", ", files))));
+      cardApplied = files.isEmpty() ? "" : "\n\n[Moa 확인] 이 계획대로 고쳐 적용한 파일: " + String.join(", ", files);
+      history.set(cardAt, AiChat.Message.assistant(c.plan.text() + cardApplied));
       planTalk.clear();
     }
   }
@@ -1553,14 +1566,20 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 엔진에 묻고 답을 조각마다 붙인 뒤, 소스 · DB 와 견준다. */
   private Reply reply(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before) throws IOException, InterruptedException {
     boolean[] thinkingShown = {false};
-    String answer = AiChat.send(port, msgs, effort, stop, piece -> {
-      if (piece.thinking()) {
-        if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
-        thinkingShown[0] = true;
-        return;
-      }
-      onTurn(t -> t.append(piece.text()));
-    }, percent -> onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))));
+    String answer;
+    try {
+      answer = AiChat.send(port, msgs, effort, stop, piece -> {
+        if (piece.thinking()) {
+          if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
+          thinkingShown[0] = true;
+          return;
+        }
+        onTurn(t -> t.append(piece.text()));
+      }, percent -> onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))));
+    }
+    catch (AiChat.Cut e) {
+      return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
+    }
     if (stop.get()) return new Reply(answer, true, List.of(), List.of(), List.of(), List.of(), List.of());
     List<String> names = new ArrayList<>();
     List<String> lines = new ArrayList<>();
@@ -1869,6 +1888,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       PlanCard made = autoRun;
       autoRun = null;
       if (made != null && made == card && !stop.get()) made.auto();
+      // 답하다 꺼진 엔진을 버튼에 맞춘다.
+      refreshEngine();
     });
   }
 

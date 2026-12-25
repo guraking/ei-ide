@@ -114,7 +114,7 @@ public final class AiIde {
       return stop.get() ? null : text.strip();
     }
     catch (IOException | RuntimeException e) {
-      Notify.error(project, EiDbBundle.message("ai.failed") + " " + e.getMessage());
+      Notify.error(project, EiDbBundle.message("ai.failed") + " " + AiChat.why(e));
       return null;
     }
     catch (InterruptedException e) {

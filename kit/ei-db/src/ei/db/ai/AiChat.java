@@ -32,6 +32,19 @@ public final class AiChat {
   /** 받은 조각. thinking 이면 답하기 전의 생각 글이다. */
   public record Piece(boolean thinking, String text) {}
 
+  /** 엔진의 글 길이를 다 써서 답이 도중에 끊겼다. text 는 그때까지 받은 답. */
+  public static final class Cut extends IOException {
+    public final String text;
+
+    Cut(String text) {
+      super("답변이 도중에 끊겼습니다. 엔진이 한 번에 다룰 수 있는 길이를 다 썼습니다. 질문이나 붙인 소스를 나눠 다시 보내세요.");
+      this.text = text;
+    }
+  }
+
+  /** 사용자에게 보일 실패 이유. 글이 없는 에러면 에러 이름. */
+  public static String why(Throwable e) { return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }
+
   /** 생각하지 않는다 · 모델이 정한 만큼 생각한다. */
   public static final String OFF = "off";
   public static final String ON = "on";
@@ -123,12 +136,19 @@ public final class AiChat {
       }
     });
     StringBuilder answer = new StringBuilder();
+    boolean full = false;
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
         .POST(HttpRequest.BodyPublishers.ofString(body(messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port)), StandardCharsets.UTF_8))
         .build();
-      HttpResponse<Stream<String>> res = client.send(req, HttpResponse.BodyHandlers.ofLines());
+      HttpResponse<Stream<String>> res;
+      try {
+        res = client.send(req, HttpResponse.BodyHandlers.ofLines());
+      }
+      catch (IOException e) {
+        throw lost(e);
+      }
       try (Stream<String> lines = res.body()) {
         if (res.statusCode() != 200) {
           throw new IOException("엔진이 오류로 답했습니다(" + res.statusCode() + "): " + errorText(String.join("\n", lines.toList())));
@@ -141,6 +161,7 @@ public final class AiChat {
             if (timings != null) onTimings.accept(timings);
             int read = read(line);
             if (read >= 0) onRead.accept(read);
+            full |= full(line);
             p = piece(line);
           }
           catch (IllegalArgumentException | IllegalStateException e) {
@@ -156,13 +177,23 @@ public final class AiChat {
       }
     }
     catch (IOException | UncheckedIOException e) {
-      if (!stop.get()) throw e instanceof UncheckedIOException u ? u.getCause() : (IOException)e;
+      if (!stop.get()) throw e instanceof UncheckedIOException u ? lost(u.getCause()) : (IOException)e;
     }
     finally {
       watcher.interrupt();
       client.shutdownNow();
     }
+    if (full && !stop.get()) throw new Cut(answer.toString());
     return answer.toString();
+  }
+
+  private static IOException lost(IOException e) {
+    return new IOException("엔진과 연결이 끊겼습니다. 엔진이 꺼졌으면 다시 보낼 때 새로 켭니다. (" + why(e) + ")", e);
+  }
+
+  /** 스트림 한 줄이, 글 길이를 다 써서 답을 끝냈다고 알리는가. */
+  static boolean full(String line) {
+    return line.startsWith(DATA) && line.contains("\"length\"") && "length".equals(Json.string(Json.parse(line.substring(DATA.length()).trim()), "choices", 0, "finish_reason"));
   }
 
   /** 스트림 한 줄(data: {...})에서 조각. 조각이 없는 줄이면 null. */
@@ -197,8 +228,9 @@ public final class AiChat {
     return all <= 0 ? -1 : (int)Math.clamp((done.longValue() - cache) * 100 / all, 0, 100);
   }
 
-  private static String errorText(String body) {
+  static String errorText(String body) {
     try {
+      if ("exceed_context_size_error".equals(Json.string(Json.parse(body), "error", "type"))) return "보낸 글이 엔진이 한 번에 읽을 수 있는 길이를 넘었습니다. 붙여 넣은 글을 줄이거나 「새 대화」 를 눌러 나눠 물어보세요.";
       String m = Json.string(Json.parse(body), "error", "message");
       return m != null ? m : body;
     }

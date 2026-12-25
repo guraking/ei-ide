@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -79,6 +80,8 @@ public final class AiEngine {
   private static final int DRAFT_MAX = 15;
   /** 같이 켜지 못한 보조 모델. IDE 를 다시 켤 때까지 다시 해 보지 않는다. */
   private static Path draftFailed;
+  /** 이 IDE 가 보조 모델과 같이 켠 엔진의 프로세스 번호와, 보조 모델을 따로 올린 카드의 이름(큰 모델과 같은 카드면 빈 글). */
+  private static volatile Map.Entry<Long, String> drafting;
   /** 모델 파일에 값이 없을 때 엔진이 쓰는 기본값. */
   private static final double ENGINE_TEMPERATURE = 0.8;
   private static final int ENGINE_TOP_K = 40;
@@ -498,8 +501,9 @@ public final class AiEngine {
       if (!use.isEmpty() && (draftCard != null || drafts(modelBytes(model), draft, use))) {
         int both = draftCard != null ? context : gpuShare(use) >= modelBytes(model) + Files.size(draft) + DRAFT_BIG_ROOM ? BIG_CONTEXT : CONTEXT;
         if (tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), both, false, progress) == null) {
-          progress.accept("답을 빠르게 하는 보조 모델도 " + (draftCard == null ? "" : draftCard.name() + " 에 ") + "같이 켰습니다.");
-          return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+          Running r = running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+          drafting = Map.entry(r.pid(), draftCard == null ? "" : draftCard.name());
+          return r;
         }
         dropped = draft;
         progress.accept("보조 모델(" + draft.getFileName() + ")을 같이 올리지 못해 빼고 켭니다.");
@@ -648,6 +652,12 @@ public final class AiEngine {
     catch (IOException | RuntimeException e) {
       return "";
     }
+  }
+
+  /** r 이 보조 모델과 같이 켜졌으면 보조 모델을 따로 올린 카드의 이름(같은 카드면 빈 글), 아니면 null. */
+  public static String drafting(Running r) {
+    Map.Entry<Long, String> d = drafting;
+    return d != null && d.getKey() == r.pid() ? d.getValue() : null;
   }
 
   /** 적어 둔 엔진과 작은 AI 를 끄고 기록을 지운다. 기록에 적힌 프로세스(우리가 켠 엔진)만 끈다. */

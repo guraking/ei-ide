@@ -435,6 +435,10 @@ public class AiCheck {
     eq(AiEngine.draftFile(model), speedup);
     eq(AiEngine.visionFile(model), vision);
     eq(AiEngine.models(dir), List.of(model));
+    eq(AiChat.full("data: {\"choices\":[{\"finish_reason\":\"length\",\"index\":0,\"delta\":{}}]}"), true);
+    eq(AiChat.full("data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\"length\\\"\"}}]}"), false);
+    eq(AiChat.full("data: [DONE]"), false);
+    eq(AiChat.errorText("{\"error\":{\"code\":400,\"message\":\"request (9 tokens) exceeds\",\"type\":\"exceed_context_size_error\"}}").contains("새 대화"), true);
     java.nio.file.Files.delete(speedup);
     java.nio.file.Files.writeString(models.resolve("dflash-Qwen3.5-2B-INT4-Q4_K.gguf"), "x");
     eq(AiEngine.draftFile(model), null);
