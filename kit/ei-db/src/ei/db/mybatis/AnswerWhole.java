@@ -103,6 +103,7 @@ public final class AnswerWhole {
     List<String> after = new ArrayList<>();
     Set<String> lost = new LinkedHashSet<>();
     StringBuilder made = new StringBuilder();
+    int first = 0;
     for (int k = 0; k < sources.size(); k++) {
       Source s = sources.get(k);
       boolean same = now.get(k).equals(s.text());
@@ -112,6 +113,7 @@ public final class AnswerWhole {
       List<Piece> own = pieces(base, now.get(k), k, units.getOrDefault(k, Set.of()));
       own.addAll(outside.getOrDefault(k, List.of()));
       for (Piece p : own) made.append(label(s, p)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+      if (pieces.isEmpty()) first = k;
       pieces.addAll(own);
       if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), sources, null));
       else if (s.path() == null) lost.addAll(raw(s.text(), now.get(k)));
@@ -130,12 +132,43 @@ public final class AnswerWhole {
         head += tail.substring(0, cut);
         tail = tail.substring(cut);
       }
-      text = clean(head) + "\n\n" + made.toString().strip() + "\n" + (tail.isBlank() ? "" : "\n" + clean(tail));
+      head = clean(head).stripTrailing();
+      // 코드 위에 파일 이름을 다시 적으므로 AI 가 묶음 바로 위에 적은 이름은 뺀다.
+      String named = head.substring(head.lastIndexOf('\n') + 1).replaceAll("[`*#:\\s]", "");
+      if (!pieces.isEmpty() && !named.isEmpty() && named.substring(named.lastIndexOf('/') + 1).equals(sources.get(first).name())) head = head.substring(0, Math.max(0, head.lastIndexOf('\n'))).stripTrailing();
+      text = head + "\n\n" + made.toString().strip() + "\n" + (tail.isBlank() ? "" : "\n" + clean(tail));
       text = text.strip();
     }
     for (AiMarkdown.Block b : AiMarkdown.parse(said)) if (b.code() && !AiEdits.marked(b.text()) && !fresh.contains(b.text())) lost.addAll(query(b.text(), sources, pieces));
     if (pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty()) failed.addAll(AnswerFront.loose(said, sources));
     return new Result(text, pieces, after, List.copyOf(lost), failed);
+  }
+
+  /** 앞 답(was)에서 더 고친 글(now)을 완성된 코드로 보인다. 바뀐 줄은 원본(originals)과 견준다. 셋은 같은 차례다. */
+  public static Result more(List<Source> originals, List<String> was, List<String> now) {
+    List<Piece> pieces = new ArrayList<>();
+    StringBuilder made = new StringBuilder();
+    for (int k = 0; k < originals.size(); k++) {
+      Source s = originals.get(k);
+      Map<Integer, Set<String>> units = new HashMap<>();
+      Map<Integer, List<Piece>> outside = new HashMap<>();
+      // 떨어져 있는 곳을 하나로 묶지 않게 뒤에서부터 한 곳씩 넣어 본다.
+      List<String> lines = new ArrayList<>(List.of(was.get(k).split("\n", -1)));
+      String[] to = now.get(k).split("\n", -1);
+      List<Hunks.Change> changes = PlanRun.changes(was.get(k), now.get(k));
+      for (int i = changes.size() - 1; i >= 0; i--) {
+        Hunks.Change c = changes.get(i);
+        String before = String.join("\n", lines);
+        lines.subList(c.fromA(), c.toA()).clear();
+        lines.addAll(c.fromA(), List.of(to).subList(c.fromB(), c.toB()));
+        touched(before, String.join("\n", lines), k, s, units, outside);
+      }
+      List<Piece> own = pieces(s, now.get(k), k, units.getOrDefault(k, Set.of()));
+      own.addAll(outside.getOrDefault(k, List.of()));
+      for (Piece p : own) made.append(label(s, p)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+      pieces.addAll(own);
+    }
+    return new Result(made.toString().strip(), pieces, now, List.of(), List.of());
   }
 
   private static final Pattern PARTS = Pattern.compile("(?s)^[ \\t]*<{5,}[^\\n]*\\n(.*?)(?:^|\\n)[ \\t]*={5,}[ \\t]*\\n(.*?)(?:^|\\n)?[ \\t]*>{5,}[^\\n]*$");

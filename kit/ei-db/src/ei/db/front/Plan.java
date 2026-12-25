@@ -506,10 +506,10 @@ public record Plan(List<String> questions, List<Step> steps) {
     return b.append("\n\n[수정 내용]\n").append(step.task().isBlank() ? "[요청] 과 [계획] 에서 이 파일에 필요한 것을 한다." : step.task().strip()).append('\n').toString();
   }
 
-  /** 컴파일 에러를 고치게 이어 묻는 글. */
+  /** 빌드 에러 · 실패한 테스트를 고치게 이어 묻는 글. */
   public static String errors(String path, String errors, String now) {
-    return "[컴파일 에러] 지금까지 고친 소스를 컴파일했더니 에러가 났다.\n" + errors.strip() + "\n\n[이번 파일]\n" + path + "\n\n[지금 글]\n" + now
-           + "\n\n[수정 내용]\n위 에러 가운데 이 파일에서 고쳐야 할 것을 고친다. 에러를 없애려고 수정 내용을 지우거나 코드를 주석으로 막지 않는다."
+    return "[빌드 에러] 지금까지 고친 소스를 빌드하고 테스트했더니 에러가 났다.\n" + errors.strip() + "\n\n[이번 파일]\n" + path + "\n\n[지금 글]\n" + now
+           + "\n\n[수정 내용]\n위 에러 가운데 이 파일에서 고쳐야 할 것을 고친다. 에러를 없애려고 수정 내용을 지우거나 코드를 주석으로 막지 않는다. 테스트의 예상 값을 바꾸거나 테스트를 빼지 않는다."
            + " 원인이 다른 파일에 있으면 고칠 묶음을 쓰지 말고 「고칠 파일: 파일이름」 한 줄만 쓴다.\n";
   }
 

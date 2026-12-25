@@ -471,6 +471,19 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       following(() -> add(label));
     }
 
+    /** 답 아래에 적는 여러 줄 결과. */
+    void said(String text) {
+      JBTextArea area = plain(text);
+      following(() -> add(area));
+    }
+
+    /** 답 아래의 단추. */
+    void action(AiChip button) {
+      JPanel row = new NonOpaquePanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+      row.add(button);
+      following(() -> add(row));
+    }
+
     /** 답이 끝났다(실패 · 멈춤도). 남은 조각을 그리고 기다림 표시를 지운다. 두 번 불러도 된다. */
     void finish() {
       if (!wait.isVisible() && !render.isRunning() && !hasOpenView()) return;

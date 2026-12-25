@@ -224,6 +224,21 @@ public final class AiParts {
     return out;
   }
 
+  /** 붙일 글을 파일마다 나눈 것(머리글부터). numbered 는 줄 번호를 붙인 파일들. */
+  public static List<String> blocks(Fitted f, List<Part> numbered) {
+    List<String> out = new ArrayList<>();
+    int at = 0;
+    for (int k = 0; k < f.sent().size(); k++) {
+      Part p = f.sent().get(k);
+      boolean whole = p.path() != null && f.whole().contains(p.path());
+      String next = whole || k + 1 == f.sent().size() ? null : "\n\n" + f.sent().get(k + 1).head() + "\n";
+      int end = whole ? at + block(p, false).length() : next == null ? f.text().length() : f.text().indexOf(next, at) + 2;
+      out.add(whole && numbered.contains(p) ? block(p, true) : f.text().substring(at, end));
+      at = end;
+    }
+    return out;
+  }
+
   /** 자리가 모자라 빠지거나 줄인 파일을 AI 에게 알리는 글. 없으면 빈 글. */
   public static String left(Fitted f) {
     if (f.dropped().isEmpty() && f.cut().isEmpty()) return "";

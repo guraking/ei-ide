@@ -94,6 +94,9 @@ public class FrontFlowCheck {
     reach(p.file("w/src/views/C.vue", "<template><div/></template>\n<script setup>\nconst go = () => saveReceipt({})\n</script>\n"), "w/src/views/C.vue", List.of("POST /api/receipt/save"));
     // 소스가 없는 API 는 못 따라갔다고 알린다.
     reach(p.file("w/src/views/D.vue", "<template><div/></template>\n<script setup>\nimport { getStockApi } from '@/api/stock'\nconst go = () => getStockApi({})\n</script>\n"), "w/src/views/D.vue", List.of(), "getStockApi");
+    // API 파일의 타입과 계산만 하는 함수는 못 따라간 API 가 아니다.
+    p.file("w/src/api/qty.ts", "export interface Qty { n: number }\nexport function total(rows: Qty[]) { return rows.reduce((s, r) => s + r.n, 0) }\nexport const sendQty = (r: Qty) => bridge.go(r)\nexport function pushQty(r: Qty) { return request.go(r) }\n");
+    reach(p.file("w/src/views/E.vue", "<template><b/></template>\n<script setup lang=\"ts\">\nimport { total, pushQty, type Qty } from '@/api/qty'\nconst n = ref<Qty[]>([])\nconst a = () => total(n.value)\nconst b = () => pushQty(n.value[0])\n</script>\n"), "w/src/views/E.vue", List.of(), "pushQty");
     eq(new FrontFlow(p, List.of()).reach("w/none.vue"), null);
   }
 

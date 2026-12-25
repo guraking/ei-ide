@@ -210,7 +210,7 @@ final class PlanCard extends NonOpaquePanel {
     boolean stay = quiet;
     quiet = false;
     if (o != null) {
-      show(o.message(), o.bad());
+      show((plan.repaired + "\n" + o.message()).strip(), o.bad());
       time.setText(EiDbBundle.message("ai.plan.time", AiTranscript.finished(started)));
       time.setVisible(true);
     }

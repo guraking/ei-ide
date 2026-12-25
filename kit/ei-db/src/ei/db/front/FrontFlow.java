@@ -85,6 +85,8 @@ public final class FrontFlow {
   /** 통째로 넘긴 API 객체에서 보는 함수 · 주소 수. */
   private static final int MAX_MEMBERS = 12;
   private static final Pattern API_NAME = Pattern.compile("^api[A-Z]|[a-z\\d]Apis?$|[a-z\\d]Service$");
+  /** 서버를 부를 수 있는 글: 문자열(주소)이나 호출 도구의 이름. */
+  private static final Pattern CALLISH = Pattern.compile("(?i)['\"`]|await|request|http|axios|fetch|ajax|api|service|client|post|send|submit|url");
   private static final Pattern API_PATH = Pattern.compile("(?i)(?:^|/)(?:apis?|services?)(?:/|$)|api\\.\\w+$");
   /** 저절로 import 되는 Vue · 브라우저 이름. 프로젝트의 API 가 아니다. */
   private static final Pattern BUILT_IN = Pattern.compile("(?:define|with|is|on|set|clear|to|watch|trigger|shallow|mark|parse|encode|decode)[A-Z]\\w*|next[A-Z]\\w*|(?:local|session)Storage|useRoute|useRouter|useSlots|useAttrs|useI18n|getCurrentInstance");
@@ -495,7 +497,15 @@ public final class FrontFlow {
     // import request from "@/api/request" 같은 공통 모듈은 못 따라간 API 가 아니다.
     boolean module = in != null && chain.size() == 1 && in.name().equals(FrontDoc.DEFAULT_NAME);
     boolean api = API_NAME.matcher(name).find() || !module && in != null && (API_PATH.matcher(in.spec()).find() || file != null && API_PATH.matcher(file.replaceFirst("\\.\\w+$", "")).find());
-    if (api && !name.startsWith("use")) lost.putIfAbsent(name, new Lost(name, file == null ? s.doc.path : file));
+    if (api && !name.startsWith("use") && !plain(target, name, file)) lost.putIfAbsent(name, new Lost(name, file == null ? s.doc.path : file));
+  }
+
+  /** API 파일에 있어도 서버를 부르지 않는 것: 타입과, 받은 값만으로 계산하는 함수. */
+  private boolean plain(Target t, String name, String file) {
+    FrontDoc d = file == null ? null : doc(file);
+    if (d != null && Pattern.compile("\\b(?:interface|type|enum)\\s+" + Pattern.quote(name) + "\\b").matcher(d.text).find()) return true;
+    return t != null && t.def != null && t.def.function && t.def.to > t.def.nameTok
+           && !CALLISH.matcher(t.doc.text.substring(t.doc.tok(t.def.nameTok).to(), t.doc.tok(t.def.to - 1).to())).find();
   }
 
   /** 이름이 가리키는 것 안의 서버 호출: 함수면 그 안, 값이면 주소 글 · { url, method } · 그런 것을 담은 객체. */

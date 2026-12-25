@@ -93,6 +93,10 @@ public final class AnswerWholeCheck {
     has(r.text(), "범위 비교로 바꿉니다.", "`StockMapper.xml · selectStockList`\n```xml\n<select id=\"selectStockList\"", "ELSE '' END AS HOLD_NM   /* 보류 여부 */", "<!-- 공장을 고른 때만 -->", "TO_DATE(#{toDt}, 'YYYYMMDD') + 1\n</select>\n```");
     hasNot(r.text(), "SEARCH", "REPLACE", "=======");
     eq(r.after().get(0).equals(MAPPER.replaceFirst("SUBSTR\\(s.IN_DTM, 1, 8\\) <!\\[CDATA\\[<=]]> #\\{toDt}", "s.IN_DTM <![CDATA[<]]> TO_DATE(#{toDt}, 'YYYYMMDD') + 1")), true);
+    // AI 가 묶음 위에 적은 파일 이름은 두 번 보이지 않는다.
+    AnswerWhole.Result once = AnswerWhole.of("바꿉니다.\n\n`view/Stock.vue`\n\n```js\n<<<<<<< SEARCH\nconst busy = ref(false)\n=======\nconst busy = ref(true)\n>>>>>>> REPLACE\n```", List.of(new AnswerWhole.Source("Stock.vue", "/p/view/Stock.vue", VUE, false)), "고쳐줘");
+    eq(once.text().split("Stock\\.vue", -1).length, 2);
+    has(once.text(), "바꿉니다.\n\n`Stock.vue");
     // 어느 쿼리인지 모르면 넣지 않고 알린다.
     r = AnswerWhole.of(FIX, List.of(file), "속도 개선해줘");
     eq(r.failed().size(), 1);
