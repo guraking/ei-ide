@@ -144,7 +144,7 @@ public final class SourceFinder {
       pick(name, files, out, notes, Set.of());
       return;
     }
-    String[] parts = name.split("\\.");
+    String[] parts = name.split("\\.+");
     String last = parts[parts.length - 1];
     List<PsiClass> classes = classes(last, name);
     if (!classes.isEmpty()) {
@@ -154,7 +154,7 @@ public final class SourceFinder {
     if (parts.length > 1) {
       String owner = parts[parts.length - 2];
       List<PsiClass> owners = classes(owner, name.substring(0, name.lastIndexOf('.')));
-      if (owners.isEmpty() && Character.isLowerCase(owner.charAt(0))) owners = classes(Character.toUpperCase(owner.charAt(0)) + owner.substring(1), "");
+      if (owners.isEmpty() && !owner.isEmpty() && Character.isLowerCase(owner.charAt(0))) owners = classes(Character.toUpperCase(owner.charAt(0)) + owner.substring(1), "");
       if (!owners.isEmpty()) {
         classes(name, owners, last, out, notes);
         return;
@@ -391,7 +391,7 @@ public final class SourceFinder {
     String want = name.substring(name.lastIndexOf('/') + 1);
     boolean file = FILE_NAME.matcher(want).matches();
     if (!file) {
-      String[] parts = want.split("\\.");
+      String[] parts = want.split("\\.+");
       want = parts.length > 1 && Character.isLowerCase(parts[parts.length - 1].charAt(0)) ? parts[parts.length - 2] : parts[parts.length - 1];
     }
     if (DumbService.isDumb(project) || want.isEmpty()) return List.of();
