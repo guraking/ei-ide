@@ -8,6 +8,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -21,8 +22,15 @@ import java.util.stream.Stream;
 public final class AiChat {
   private AiChat() {}
 
-  /** images: 붙인 그림(data:image/png;base64,…). 그림 읽기 보조 파일(mmproj)로 켠 엔진만 받는다. */
-  public record Message(String role, String content, List<String> images) {
+  /**
+   * images: 붙인 그림(data:image/png;base64,…). 그림 읽기 보조 파일(mmproj)로 켠 엔진만 받는다.
+   * thought: 그 답을 쓰기 전에 생각한 글(없으면 빈 글), more: AI 가 달라고 해서 보낸 글.
+   */
+  public record Message(String role, String content, List<String> images, String thought, boolean more) {
+    public Message(String role, String content, List<String> images) { this(role, content, images, "", false); }
+    public static Message more(String text) { return new Message("user", text, List.of(), "", true); }
+    Message thought(String text) { return new Message(role, content, images, text, more); }
+    Message content(String text) { return new Message(role, text, images, thought, more); }
     public static Message system(String text) { return new Message("system", text, List.of()); }
     public static Message user(String text) { return new Message("user", text, List.of()); }
     public static Message user(String text, List<String> images) { return new Message("user", text, List.copyOf(images)); }
@@ -52,6 +60,8 @@ public final class AiChat {
   /** 연결이 안 되면 바로 실패로 본다. 답은 길게 생각할 수 있어 읽기 시간은 두지 않는다. */
   private static final Duration CONNECT = Duration.ofSeconds(5);
   private static final long STOP_POLL_MILLIS = 200;
+  static final String TOOL_OPEN = "<tool_response>";
+  private static final String TOOL_CLOSE = "</tool_response>";
   private static final String DATA = "data:";
   private static final String DONE = "[DONE]";
 
@@ -81,6 +91,7 @@ public final class AiChat {
         for (String img : m.images()) b.append(",{\"type\":\"image_url\",\"image_url\":{\"url\":").append(Json.quote(img)).append("}}");
         b.append(']');
       }
+      if (!m.thought().isEmpty()) b.append(",\"reasoning_content\":").append(Json.quote(m.thought()));
       b.append('}');
     }
     b.append(']');
@@ -140,7 +151,7 @@ public final class AiChat {
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port)), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(thought(messages) && AiEngine.dropsThoughts(port) ? marked(messages) : messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port)), StandardCharsets.UTF_8))
         .build();
       HttpResponse<Stream<String>> res;
       try {
@@ -189,6 +200,20 @@ public final class AiChat {
 
   private static IOException lost(IOException e) {
     return new IOException("엔진과 연결이 끊겼습니다. 엔진이 꺼졌으면 다시 보낼 때 새로 켭니다. (" + why(e) + ")", e);
+  }
+
+  /**
+   * 사용자 말이 새로 오면 앞의 생각 글을 버리는 모델(Qwen)에서, 달라고 해서 보낸 글은 도구가 준 결과로 표시한다. 그러면 생각 글이 남는다.
+   */
+  static List<Message> marked(List<Message> messages) {
+    List<Message> out = new ArrayList<>();
+    for (Message m : messages) out.add(m.more() ? m.content(TOOL_OPEN + "\n" + m.content().strip() + "\n" + TOOL_CLOSE) : m);
+    return out;
+  }
+
+  private static boolean thought(List<Message> messages) {
+    for (Message m : messages) if (!m.thought().isEmpty()) return true;
+    return false;
   }
 
   /** 스트림 한 줄이, 글 길이를 다 써서 답을 끝냈다고 알리는가. */

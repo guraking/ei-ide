@@ -36,7 +36,7 @@ public final class AiKeep {
       if (from < 0) continue;
       String left = "[" + b.name() + "] 읽은 뒤 자리를 비우려고 뺐다. 적어 둔 「메모:」 를 쓰고, 다시 봐야 하면 「필요:」 로 달라고 한다.\n\n";
       if (left.length() >= b.text().length()) continue;
-      msgs.set(b.at(), new AiChat.Message(m.role(), m.content().substring(0, from) + left + m.content().substring(from + b.text().length()), m.images()));
+      msgs.set(b.at(), m.content(m.content().substring(0, from) + left + m.content().substring(from + b.text().length())));
       already.removeAll(b.keys());
       freed += b.text().length() - left.length();
     }

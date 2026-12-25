@@ -145,6 +145,21 @@ public final class PlanCheck {
     eq(Plan.searches("검색: 납기 지연, `partner bid`\n검색: 없음").contains("납기 지연"), true);
     eq(Plan.onlyNeeds("필요: OrderMapper.xml\n검색: 주문 저장"), true);
     eq(brief(Plan.parse("### 계획\n1. 파일: a/B.java\n   제목: 빈 값 막기\n   수정 내용:\n   - save(): null 이면 돌아간다\n   수정 이유: 에러가 난다\n")), "a/B.java|- save(): null 이면 돌아간다|에러가 난다\n");
+    // 줄 범위: 괄호 · 여러 범위 · L 표시도 알아듣고, 범위만 적으면 앞 파일의 것이다.
+    eq(Plan.needs("필요: OrderService.java 120-260, 300~310, src/a/B.vue(L5~L9), OrderMapper"), List.of("OrderService.java:120~260", "OrderService.java:300~310", "src/a/B.vue:5~9", "OrderMapper"));
+    eq(Plan.needs("필요: A.java:7, B.java 260줄~120줄 (저장 부분)"), List.of("A.java:7~7", "B.java:120~260"));
+    eq(Plan.needs("필요: 100~150"), List.of());
+    // 자리를 못 찾은 묶음은 비슷한 줄을 줄 번호와 함께 알린다.
+    String near = Plan.again("class A {\n  int total = sumQty(items);\n}", List.of("int total = sumQty(item);"), List.of(), List.of(), List.of(), List.of(), 0);
+    eq(near.contains("2:   int total = sumQty(items);"), true);
+    eq(Plan.again("a\nb", List.of("zzzz yyyy"), List.of(), List.of(), List.of(), List.of(), 0).contains("비슷한 줄"), false);
+    // 따옴표 · 하이픈을 다르게 적은 답: 소스의 문자로 넣는다.
+    eq(put("f(\"a-b\");\ng();\n", "f(“a–b”);\ng();", "f(“a–b”);\nh(“x”);"), "f(\"a-b\");\nh(\"x\");\n");
+    eq(put("t = \"“안내”\";\n", "t = \"\"안내\"\";", "t = \"\"안내\"\";\nu();"), "t = \"“안내”\";\nu();\n");
+    eq(put("a(\"x\");\na(“x”);\nb();\n", "a(\"x\");", "c();"), "c();\na(“x”);\nb();\n");
+    eq(put("a('x');\na('x');\n", "a(‘x’);", "c();"), "a('x');\na('x');\n");
     System.out.println("PlanCheck " + count + " ok");
   }
+
+  private static String put(String text, String search, String to) { return Plan.apply(text, true, "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE").text(); }
 }

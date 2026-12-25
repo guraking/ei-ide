@@ -98,6 +98,7 @@ import ei.db.ai.AiNames;
 import ei.db.ai.AiSource;
 import ei.db.ai.AiSpots;
 import ei.db.ai.AiSql;
+import ei.db.ai.AiThoughts;
 import ei.db.ai.app.WrapFlow;
 import ei.db.console.ConsoleRun;
 import ei.db.front.Plan;
@@ -205,7 +206,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final Object STARTING = new Object();
   private static final double GB = 1024.0 * 1024 * 1024;
   /** 다시 보내는 앞 대화 수(질문 + 답). */
-  private static final int HISTORY = 6;
+  /** 앞 대화 요약의 길이(글자). */
+  private static final int MEMO_LIMIT = 4_000;
   /** 엔진을 이 IDE 가 켰는지. IDE 를 끌 때 그때만 끈다. */
   static final AtomicBoolean STARTED_HERE = new AtomicBoolean();
   /** 남는 카드의 작은 AI 를 이 IDE 가 썼는지. */
@@ -249,6 +251,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 답을 받는 중. */
   private boolean busy;
   private final List<AiChat.Message> history = new ArrayList<>();
+  /** history 의 앞 memoTo 개를 요약한 글. */
+  private String memo = "";
+  private int memoTo;
   /** 앞 답의 쿼리가 쓴 테이블(쿼리가 없었으면 앞 질문에 보낸 것). 「거기에 납기일도」 처럼 테이블을 말하지 않은 다음 질문에 쓴다. 화면 스레드에서만 읽고 쓴다. */
   private List<String> lastTables = List.of();
   /** 다음 질문에 붙일 그림. 보낸 뒤 비운다(대화 기록에는 글만 남긴다). */
@@ -447,6 +452,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     halt();
     turn = null;
     history.clear();
+    memo = "";
+    memoTo = 0;
     if (card != null) card.retire();
     card = null;
     planTalk.clear();
@@ -1039,9 +1046,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       .expireWith(this)
       .finishOnUiThread(com.intellij.openapi.application.ModalityState.any(), attached -> {
         String search = given == null ? question : question + "\n" + cut(given, SEARCH_HEAD);
-        List<AiChat.Message> before = AiParts.recent(history.subList(Math.max(0, history.size() - HISTORY), history.size()));
+        List<AiChat.Message> past = List.copyOf(history.subList(memoTo, history.size()));
+        String old = memo;
         boolean trace = given == null && withSource.isSelected();
-        startEngine(() -> chat(mine, shown, question, given, attached, pics, before, effort, source ? search : null, naming, db, aboutDb, tables, plan ? request : null, plan || trace, trace, explain, explain && planning));
+        startEngine(() -> chat(mine, shown, question, given, attached, pics, past, old, effort, source ? search : null, naming, db, aboutDb, tables, plan ? request : null, plan || trace, trace, explain, explain && planning));
       })
       .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService());
     reading = read;
@@ -1055,19 +1063,20 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /**
-   * 백그라운드에서: 엔진에 묻고 (before: 화면 스레드에서 떠 둔 앞 대화) 답을 조각마다 붙인다.
+   * 백그라운드에서: 엔진에 묻고 (past: 화면 스레드에서 떠 둔 앞 대화, old: 그보다 앞 대화의 요약) 답을 조각마다 붙인다.
    * request 가 있으면 계획을 세우는 질문이다(지금까지의 요청). share 면 AI 가 달라고 한 소스를 찾아 이어 보내고, trace 면 이어지는 파일을 따라간다.
    * explain 이면 분석 · 설명만 하는 질문이고, hint 면 답 뒤에 고치는 법을 알린다.
    * 질문 앞에 붙이는 것: 소스 색인에서 찾은 조각(search 가 있을 때) · 이름을 부른 파일과 현재 파일(attached) · 다른 화면에서 준 글(given) · 실제 테이블(aboutDb 일 때 db 에서).
    */
   private void chat(AiTranscript.Turn mine, String shown, String question, String given, Attached attached, List<String> pics,
-                    List<AiChat.Message> before, String effort, String search, String naming, DbConfig db, boolean aboutDb, List<String> tables, String request, boolean share, boolean trace, boolean explain, boolean hint) {
+                    List<AiChat.Message> past, String old, String effort, String search, String naming, DbConfig db, boolean aboutDb, List<String> tables, String request, boolean share, boolean trace, boolean explain, boolean hint) {
     try {
       AiEngine.Running engine = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status")));
       int port = engine.port();
       if (!pics.isEmpty() && !readsImages(engine)) {
         throw new IOException(EiDbBundle.message("ai.image.none"));
       }
+      List<AiChat.Message> before = remembered(mine, port, past, old);
       List<String> folded = new ArrayList<>();
       String broken = "";
       if ((search != null || trace) && indexed()) {
@@ -1141,7 +1150,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind), rules.text())));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user((ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question) + (request != null ? Plan.ASK : explain ? AiPrompt.EXPLAIN : "") + (share ? "\n" + Plan.NEED_RULE : ""), pics));
-      Talk talk = new Talk(port, msgs, effort, db, attached.current(), before, whole, sentPaths(files), request != null, new ArrayList<>(), new AiKeep(msgs.size() - 1));
+      Talk talk = new Talk(port, msgs, effort, db, attached.current(), before, whole, sentPaths(files), request != null, new ArrayList<>(), new AiKeep(msgs.size() - 1), new AiThoughts(whole));
       // 자리가 모자라면 import 한 것부터, 흐름은 뒤의 것부터 뺀다. 물어본 파일은 남긴다.
       List<AiParts.Part> last = new ArrayList<>(files.sent());
       Collections.reverse(last);
@@ -1150,7 +1159,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (p.rank().compareTo(AiParts.Rank.CURRENT) <= 0 || p.path() == null || !files.whole().contains(p.path())) continue;
         talk.keep().add(msgs.size() - 1, p.name(), AiParts.block(p, numbered.contains(p)), Set.of(SourceFinder.path(project, p.path().toString().replace('\\', '/'))));
       }
-      Reply first = share ? shared(talk) : reply(port, msgs, effort, db, attached.current(), before);
+      Reply first = share ? shared(talk) : reply(talk);
       if (request != null && !first.stopped()) {
         plan(mine, talk, first, question, request, absent, other);
         return;
@@ -1177,9 +1186,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       // 앞에 보낸 것을 그대로 두고 이어 물어, 엔진이 소스 · 테이블을 다시 읽지 않는다.
       msgs.add(AiChat.Message.assistant(answer.text()));
       msgs.add(AiChat.Message.user(fix));
-      List<AiChat.Message> earlier = new ArrayList<>(before);
-      earlier.add(AiChat.Message.assistant(answer.text()));
-      Reply second = reply(port, msgs, effort, db, attached.current(), earlier);
+      before.add(AiChat.Message.assistant(answer.text()));
+      Reply second = reply(talk);
       Links again = links(second.text(), files.sent(), talk.read(), main);
       ApplicationManager.getApplication().invokeLater(() -> {
         if (turn == null) return;
@@ -1201,8 +1209,47 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  /** 질문 하나로 엔진과 주고받는 것. already: 이미 보낸 파일(SourceShare.share), read: 답하는 동안 더 보낸 파일의 경로, keep: 자리가 모자라면 뺄 소스. */
-  private record Talk(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before, AiParts.Room room, Set<String> already, boolean planning, List<String> read, AiKeep keep) {}
+  /** 앞 대화. 길어졌으면 앞부분을 AI 에게 요약하게 해, 요약과 뒷부분만 보낸다. 요약하지 못하면 뒷부분만. */
+  private List<AiChat.Message> remembered(AiTranscript.Turn mine, int port, List<AiChat.Message> past, String old) throws InterruptedException {
+    int n = AiParts.old(past);
+    String text = old;
+    List<AiChat.Message> rest = past;
+    if (n > 0) {
+      onTurn(t -> t.waiting(EiDbBundle.message("ai.memo")));
+      String made = "";
+      try {
+        made = AiChat.send(port, AiPrompt.memo(old, past.subList(0, n)), AiChat.OFF, stop, piece -> {});
+      }
+      catch (AiChat.Cut e) {
+        made = e.text;
+      }
+      catch (IOException e) {
+        LOG.info("앞 대화를 요약하지 못했습니다: " + AiChat.why(e));
+      }
+      if (stop.get() || made.isBlank()) rest = AiParts.recent(past);
+      else {
+        text = cut(made.strip(), MEMO_LIMIT);
+        rest = past.subList(n, past.size());
+        String now = text;
+        ApplicationManager.getApplication().invokeLater(() -> {
+          if (turn != mine) return;
+          memo = now;
+          memoTo += n;
+        });
+      }
+      onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
+    }
+    List<AiChat.Message> out = new ArrayList<>();
+    if (!text.isEmpty()) {
+      out.add(AiChat.Message.user(AiPrompt.MEMO_HEAD + text));
+      out.add(AiChat.Message.assistant(AiPrompt.MEMO_KNOWN));
+    }
+    out.addAll(rest);
+    return out;
+  }
+
+  /** 질문 하나로 엔진과 주고받는 것. already: 이미 보낸 파일(SourceShare.share), read: 답하는 동안 더 보낸 파일의 경로, keep: 자리가 모자라면 뺄 소스, thoughts: 답마다 생각한 글. */
+  private record Talk(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before, AiParts.Room room, Set<String> already, boolean planning, List<String> read, AiKeep keep, AiThoughts thoughts) {}
 
   private Set<String> sentPaths(AiParts.Fitted files) {
     Set<String> out = new HashSet<>();
@@ -1219,7 +1266,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     boolean checked = false;
     boolean enough = false;
     for (int round = 0; ; round++) {
-      Reply r = reply(k.port(), k.msgs(), k.effort(), k.db(), k.current(), k.before());
+      Reply r = reply(k);
       if (r.stopped() || enough) return r;
       int left = k.room().left(k.msgs()) - r.text().length();
       if (!Plan.onlyNeeds(r.text())) {
@@ -1233,7 +1280,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         onTurn(t -> t.restart(EiDbBundle.message("ai.gap.reading")));
         read(k, gap);
         k.msgs().add(AiChat.Message.assistant(r.text()));
-        k.msgs().add(AiChat.Message.user(gap.text() + "\n" + AiGaps.AGAIN));
+        k.msgs().add(AiChat.Message.more(gap.text() + "\n" + AiGaps.AGAIN));
         keep(k, gap, had);
         continue;
       }
@@ -1244,13 +1291,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
       int now = left < SourceShare.LOW ? left + k.keep().free(k.msgs(), k.already(), SourceShare.LOW) : left;
       if (round == SourceShare.ROUNDS || now < SourceShare.LEAST) {
         enough = true;
-        k.msgs().add(AiChat.Message.user(SourceShare.ENOUGH));
+        k.msgs().add(AiChat.Message.more(SourceShare.ENOUGH));
         continue;
       }
       Set<String> had = Set.copyOf(k.already());
       SourceShare.Shared more = whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), near, Set.of(), k.already(), k.db(), now));
       read(k, more);
-      k.msgs().add(AiChat.Message.user(more.text() + (now - more.text().length() < SourceShare.LOW ? SourceShare.NOTE : "")));
+      k.msgs().add(AiChat.Message.more(more.text() + (now - more.text().length() < SourceShare.LOW ? SourceShare.NOTE : "")));
       keep(k, more, had);
       onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
     }
@@ -1322,7 +1369,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     k.msgs().add(AiChat.Message.user(AiSpots.again(missed, first.text(), main)));
     String open = AiSpots.open(first.text()) + "\n\n";
     onTurn(t -> t.restart(open, EiDbBundle.message("ai.rest", missed.size())));
-    Reply more = reply(k.port(), k.msgs(), k.effort(), k.db(), k.current(), k.before());
+    Reply more = reply(k);
     if (more.text().isBlank()) return new Reply(first.text() + AiSpots.left(missed, EiDbBundle.message("ai.rest.left"), main), more.stopped(), first.inventedNames(), first.invented(), first.wrong(), first.used(), first.columns());
     String text = AiSpots.joined(first.text(), more.text(), missed);
     if (!more.stopped()) text += AiSpots.left(AiSpots.missed(spots, text), EiDbBundle.message("ai.rest.left"), main);
@@ -1525,11 +1572,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
         PlanRun.Outcome[] out = {null};
         try {
           int port = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status"))).port();
-          out[0] = c.plan.work(job, AiRules.load(AiSourceService.baseDir(project)).text(), AiEngine.room(port, ""), (messages, length) -> {
+          AiParts.Room room = AiEngine.room(port, "");
+          AiThoughts thoughts = new AiThoughts(room);
+          out[0] = c.plan.work(job, AiRules.load(AiSourceService.baseDir(project)).text(), room, (messages, length) -> {
             int[] n = {0};
-            String a = AiChat.send(port, messages, effort, stop, piece -> {
-              if (!piece.thinking()) length.accept(n[0] += piece.text().length());
+            StringBuilder thought = new StringBuilder();
+            String a = AiChat.send(port, thoughts.with(messages), effort, stop, piece -> {
+              if (piece.thinking()) thought.append(piece.text());
+              else length.accept(n[0] += piece.text().length());
             });
+            thoughts.put(a, thought);
             return stop.get() ? null : a;
           }, stop::get);
         }
@@ -1549,6 +1601,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (c != card || cardAt >= history.size()) return;
       cardApplied = files.isEmpty() ? "" : "\n\n[Moa 확인] 이 계획대로 고쳐 적용한 파일: " + String.join(", ", files);
       history.set(cardAt, AiChat.Message.assistant(c.plan.text() + cardApplied));
+      if (cardAt < memoTo) memo += cardApplied;
       planTalk.clear();
     }
   }
@@ -1564,12 +1617,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 엔진에 묻고 답을 조각마다 붙인 뒤, 소스 · DB 와 견준다. */
-  private Reply reply(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before) throws IOException, InterruptedException {
+  private Reply reply(Talk k) throws IOException, InterruptedException {
     boolean[] thinkingShown = {false};
+    StringBuilder thought = new StringBuilder();
     String answer;
     try {
-      answer = AiChat.send(port, msgs, effort, stop, piece -> {
+      answer = AiChat.send(k.port(), k.thoughts().with(k.msgs()), k.effort(), stop, piece -> {
         if (piece.thinking()) {
+          thought.append(piece.text());
           if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
           thinkingShown[0] = true;
           return;
@@ -1580,14 +1635,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
     catch (AiChat.Cut e) {
       return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
     }
+    k.thoughts().put(answer, thought);
     if (stop.get()) return new Reply(answer, true, List.of(), List.of(), List.of(), List.of(), List.of());
     List<String> names = new ArrayList<>();
     List<String> lines = new ArrayList<>();
-    for (RealMethods.Invented i : invented(current, answer, before)) {
+    for (RealMethods.Invented i : invented(k.current(), answer, k.before())) {
       names.add(i.name());
       lines.add(i.toString());
     }
-    ChatTables.Checked real = db == null ? null : checked(db, answer);
+    ChatTables.Checked real = k.db() == null ? null : checked(k.db(), answer);
     return new Reply(answer, stop.get(), names, lines, real == null ? List.of() : real.wrong(), real == null ? List.of() : real.used(), real == null ? List.of() : real.columns());
   }
 

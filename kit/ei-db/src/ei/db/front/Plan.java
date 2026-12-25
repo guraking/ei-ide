@@ -1,6 +1,7 @@
 package ei.db.front;
 
 import ei.db.DbKind;
+import ei.db.ai.AiLines;
 import ei.db.ai.AiPrompt;
 
 import java.util.ArrayList;
@@ -68,6 +69,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       받지 않은 소스를 봐야 정확히 할 수 있으면 답 대신 아래 줄만 쓴다. 프로젝트에서 찾아 보내 준다. 한 번에 8개까지, 여러 번 달라고 해도 된다. 이미 받은 것은 다시 달라고 하지 않는다.
       받지 않아서 모른다고 답하거나 짐작하지 말고 먼저 달라고 한다.
       필요: 클래스이름.메서드이름 (또는 클래스 · 쿼리 id · 파일 · 테이블 이름, 여러 개면 쉼표로)
+      필요: 파일이름.확장자 120~260 (파일이 길어 일부만 받았을 때, 더 볼 줄 범위)
       검색: 찾을 낱말 (이름을 모를 때. 이름의 일부 · 에러 글 · 업무 낱말)
       """;
 
@@ -383,13 +385,20 @@ public record Plan(List<String> questions, List<Step> steps) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = NEED.matcher(FENCED.matcher(THINK.matcher(answer.replace("\r", "")).replaceAll("")).replaceAll(""));
     while (m.find()) {
+      String before = null;
       // 「없음」 · 설명 괄호는 이름이 아니다.
-      String line = m.group(1).replaceAll("[`*「」\"']", "").replaceAll("\\((?!\\s*\\))[^)]*\\)", " ");
+      String line = AiLines.opened(m.group(1).replaceAll("[`*「」\"']", "")).replaceAll("\\((?!\\s*\\))[^)]*\\)", " ");
       for (String part : line.split("[,、·]|\\s+및\\s+|\\s+와\\s+|\\s+과\\s+")) {
         Matcher n = NAME.matcher(part);
-        if (!n.find()) continue;
+        // 「A.java 10~20, 50~60」 의 뒤 범위는 앞 파일의 것이다.
+        AiLines.Range more = before == null ? null : AiLines.after(part);
+        if (more != null && out.size() < NEEDS) out.add(new AiLines.Want(before, more).toString());
+        if (more != null || !n.find()) continue;
         String name = n.group().replaceAll("\\(\\s*\\)$", "").replace('#', '.').replaceAll("[./-]+$", "");
-        if (name.length() > 1 && name.matches(".*[A-Za-z].*") && out.size() < NEEDS) out.add(name);
+        if (name.length() > 1 && name.matches(".*[A-Za-z].*") && out.size() < NEEDS) {
+          out.add(new AiLines.Want(name, AiLines.after(part.substring(n.end()))).toString());
+          before = name;
+        }
       }
     }
     return List.copyOf(out);
@@ -499,11 +508,17 @@ public record Plan(List<String> questions, List<Step> steps) {
   }
 
   /** 답에서 넣지 못한 묶음 · 지어낸 이름을 짚어 한 번 더 묻는 글. */
-  public static String again(List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int errorLine) {
+  public static String again(String text, List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int errorLine) {
     StringBuilder b = new StringBuilder();
     if (!failed.isEmpty()) {
       b.append("아래 묶음은 [지금 글] 에서 자리를 찾지 못했거나 여러 곳이다. SEARCH 에는 [지금 글] 에 있는 줄을 빈칸까지 그대로, 한 곳만 맞게 앞뒤 줄까지 적는다.\n");
       for (String f : failed) b.append(f.length() > SHOWN ? f.substring(0, SHOWN) + "…" : f.strip()).append("\n---\n");
+      StringBuilder near = new StringBuilder();
+      for (String f : failed) {
+        String lines = AiEdits.nearest(text, f);
+        if (!lines.isEmpty() && near.indexOf(lines) < 0) near.append(lines).append("---\n");
+      }
+      if (!near.isEmpty()) b.append("[지금 글] 에서 비슷한 줄이다. 앞의 「숫자: 」 는 줄 번호라 SEARCH 에 적지 않는다.\n").append(near);
     }
     if (!invented.isEmpty()) b.append("이 답이 부른 메서드가 소스에 없다: ").append(String.join(" / ", invented)).append("\n실제로 있는 것으로 바꾼다.\n");
     if (!strange.isEmpty()) b.append("이 답이 쓴 칼럼 · 테이블 · 함수가 DB 에 없다: ").append(String.join(", ", strange)).append(". [테이블] 에 있는 이름과 그 DB 에 있는 함수로 바꾼다.\n");

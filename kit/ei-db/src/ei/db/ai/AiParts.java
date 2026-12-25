@@ -53,6 +53,8 @@ public final class AiParts {
 
   /** 줄였다는 표시가 쓰는 길이(글자). */
   private static final int CUT_MARK = 200;
+  /** 일부만 보낸 파일의 메서드가 있는 줄들을 적는 길이(글자). */
+  public static final int MAP = 1_500;
 
   /** 채우는 차례: 이름을 부른 파일 · 보고 있는 파일 · 화면부터 쿼리까지 이어지는 파일 · 보고 있는 파일이 import 한 파일. */
   public enum Rank { ASKED, CURRENT, FLOW, IMPORT }
@@ -73,7 +75,7 @@ public final class AiParts {
    * asked: 질문에 나온 이름(소문자). 남은 자리보다 큰 파일은 그 이름이나 흐름이 지나가는 메서드만 보낸다. 그런 것이 없으면
    * 이름을 부른 파일 · 보고 있는 파일은 앞부분을, 나머지는 보내지 않는다.
    */
-  public static Fitted fit(List<Part> parts, Set<String> asked, int room) {
+  public static Fitted fit(List<Part> parts, Set<String> asked, int total) {
     List<Integer> order = new ArrayList<>();
     int[] tier = tiers(parts);
     for (int k = 0; k < parts.size(); k++) order.add(k);
@@ -92,7 +94,7 @@ public final class AiParts {
       later[tier[k]] += least[k];
     }
     String[] out = new String[parts.size()];
-    int left = room;
+    int left = total;
     for (int k : order) {
       Part p = parts.get(k);
       later[tier[k]] -= least[k];
@@ -100,7 +102,13 @@ public final class AiParts {
       int size = p.text().length();
       if (size <= left && (p.rank() != Rank.FLOW || size == least[k] || size <= left - kept)) out[k] = p.text();
       // 다 못 보내는 파일도 이어지는 파일들의 자리를 다 쓰지는 않는다.
-      else if (left >= MIN) out[k] = some(p, asked, Math.max(left - kept - CUT_MARK, left / 2));
+      else if (left >= MIN) {
+        int room = Math.max(left - kept - CUT_MARK, left / 2);
+        // 자리가 아주 적으면 줄 목록보다 소스를 넣는다.
+        boolean map = p.path() != null && room > 2 * MAP;
+        out[k] = some(p, asked, map ? room - MAP : room);
+        if (map && out[k] != null) out[k] += "\n" + AiLines.map(p.text(), p.name(), MAP);
+      }
       if (out[k] != null) left -= out[k].length();
     }
     StringBuilder b = new StringBuilder();
@@ -217,13 +225,20 @@ public final class AiParts {
   /** asked(소문자 이름)의 메서드 · 쿼리와 그것이 부르는 것만. 그런 것이 없으면 null. */
   public static String pick(String text, Set<String> asked, int limit) { return AiMethods.pick(text, asked, limit); }
 
+  /** 앞 대화가 HISTORY_LIMIT 를 넘으면 요약할 앞쪽 메시지 수. 질문마다 요약하지 않게 반은 비운다. */
+  public static int old(List<AiChat.Message> history) {
+    return recent(history).size() == history.size() ? 0 : history.size() - recent(history, HISTORY_LIMIT / 2).size();
+  }
+
   /** 앞 대화에서 HISTORY_LIMIT 에 드는 뒤쪽 것(질문 · 답 짝으로). */
-  public static List<AiChat.Message> recent(List<AiChat.Message> history) {
+  public static List<AiChat.Message> recent(List<AiChat.Message> history) { return recent(history, HISTORY_LIMIT); }
+
+  private static List<AiChat.Message> recent(List<AiChat.Message> history, int limit) {
     int used = 0;
     int from = history.size();
     while (from >= 2) {
       used += history.get(from - 1).content().length() + history.get(from - 2).content().length();
-      if (used > HISTORY_LIMIT) break;
+      if (used > limit) break;
       from -= 2;
     }
     return List.copyOf(history.subList(from, history.size()));

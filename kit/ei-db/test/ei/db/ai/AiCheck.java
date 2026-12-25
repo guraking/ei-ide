@@ -153,6 +153,46 @@ public class AiCheck {
       AiChat.Message.user("왜 그래?"), AiChat.Message.assistant("y".repeat(20_000)));
     eq(AiParts.recent(h), h.subList(2, 4));
     eq(AiParts.recent(List.of()), List.of());
+    // 넘치면 앞부분을 요약하고 반은 비운다. 다 들어가면 요약하지 않는다.
+    List<AiChat.Message> shorter = List.of(h.get(0), h.get(1), h.get(2), AiChat.Message.assistant("y".repeat(15_000)));
+    eq(AiParts.old(shorter), 2);
+    eq(AiParts.old(h), 4);
+    eq(AiParts.old(h.subList(2, 4)), 0);
+    eq(AiParts.old(List.of(AiChat.Message.user("q"), AiChat.Message.assistant("z".repeat(50_000)))), 2);
+    List<AiChat.Message> memo = AiPrompt.memo("앞 요약", h);
+    eq(memo.get(1).content().contains("앞 요약") && memo.get(1).content().contains("OrderService 설명해줘") && memo.get(1).content().length() < 20_000, true);
+
+    // 줄 범위로 읽기: 줄 번호를 붙이고, 자리가 모자라면 어디부터 이어 읽을지 알린다.
+    String ten = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10";
+    eq(AiLines.slice(ten, new AiLines.Range(3, 4), "A.java", 1_000), "(전체 10줄 가운데 3~4줄. 왼쪽 숫자는 줄 번호다)\n3\tl3\n4\tl4\n");
+    eq(AiLines.slice(ten, new AiLines.Range(9, 99), "A.java", 1_000).contains("9~10줄"), true);
+    eq(AiLines.slice(ten, new AiLines.Range(1, 99), "A.java", 12).endsWith("「필요: A.java 3~10」)\n"), true);
+    eq(AiLines.slice(ten, new AiLines.Range(50, 60), "A.java", 100), "(전체 10줄이라 50~60줄은 없다)\n");
+    eq(AiLines.slice("x".repeat(100), new AiLines.Range(1, 1), "A.js", 10).contains("xxxxxxxxxx…"), true);
+    eq(AiLines.want("a/B.java:3~9"), new AiLines.Want("a/B.java", new AiLines.Range(3, 9)));
+    eq(AiLines.want("B.save"), new AiLines.Want("B.save", null));
+    String two = "class A {\n  void one() {\n    x();\n  }\n\n  void two() {\n  }\n}";
+    eq(AiLines.map(two, "A.java", 500).contains("전체 8줄") && AiLines.map(two, "A.java", 500).contains("one 2~4, two 6~7"), true);
+    AiParts.Fitted longFile = AiParts.fit(List.of(new AiParts.Part("[현재 파일]", "Big.java", Path.of("/p/Big.java"), "class Big {\n" + "  int a;\n".repeat(5_000) + "  void save() {\n  }\n}", Set.of(), AiParts.Rank.CURRENT)), Set.of(), 10_000);
+    eq(longFile.text().contains("필요: Big.java 120~260") && longFile.text().contains("save 5002~5003") && longFile.text().length() <= 10_000, true);
+
+    // 생각한 글: 그 답에만 붙고, 자리가 모자라면 오래된 것부터 빠진다.
+    AiThoughts th = new AiThoughts(new AiParts.Room(1_000, 1_000));
+    th.put("필요: A.java", "첫 생각");
+    th.put("필요: B.java", "b".repeat(500));
+    th.put("필요: C.java", " ");
+    List<AiChat.Message> tl = List.of(AiChat.Message.user("질문"), AiChat.Message.assistant("필요: A.java"), AiChat.Message.more("A 소스"),
+      AiChat.Message.assistant("필요: B.java"), AiChat.Message.more("B 소스"), AiChat.Message.assistant("필요: C.java"));
+    List<AiChat.Message> tw = th.with(tl);
+    eq(List.of(tw.get(0).thought(), tw.get(1).thought(), tw.get(3).thought().length(), tw.get(5).thought()), List.of("", "첫 생각", 500, ""));
+    th.put("필요: B.java", "b".repeat(575));
+    eq(th.with(tl).get(1).thought(), "");
+    eq(AiChat.body(tw, "high", null, true).contains("\"content\":\"필요: A.java\",\"reasoning_content\":\"첫 생각\""), true);
+    eq(AiChat.body(tl, "high", null, true).contains("reasoning_content"), false);
+    eq(AiChat.marked(tl).get(2).content(), "<tool_response>\nA 소스\n</tool_response>");
+    eq(AiChat.marked(tl).get(0).content(), "질문");
+    eq(AiEngine.parseDropsThoughts("{\"chat_template\":\"content.startswith('<tool_response>')\"}"), true);
+    eq(AiEngine.parseDropsThoughts("{\"chat_template\":\"x\"}") || AiEngine.parseDropsThoughts("{}"), false);
     eq(AiParts.naming("전체 소스 보여줘", h), "OrderService 설명해줘");
     eq(AiParts.naming("UserService 는?", h), "UserService 는?");
     eq(AiParts.naming("전체 소스 보여줘", List.of()), "전체 소스 보여줘");

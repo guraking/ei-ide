@@ -4,6 +4,7 @@ import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
+import ei.db.ai.AiLines;
 import ei.db.ai.AiParts;
 import ei.db.ai.AiSource;
 import ei.db.ai.ide.AiSourceService;
@@ -25,6 +26,8 @@ public final class SourceShare {
   private static final int LIMIT = 100_000;
   /** 보낼 자리가 이보다 적으면(글자) 더 보내지 않고 있는 것으로 답하게 한다. */
   public static final int LEAST = 2_000;
+  /** 머리글 · 잘린 자리 알림이 쓰는 길이(글자). */
+  private static final int HEAD = 200;
   /** 「검색:」 낱말 하나로 찾아 보내는 글 길이(글자). */
   private static final int SEARCH = 14_000;
   public static final String ENOUGH = "소스는 여기까지만 보낼 수 있다. 「필요:」 · 「검색:」 을 쓰지 말고 지금까지 받은 것으로 답한다. 확실하지 않은 이름은 지어내지 말고 모른다고 적는다.";
@@ -100,12 +103,22 @@ public final class SourceShare {
   static void sources(StringBuilder b, List<SourceFinder.Source> sources, List<Sent> sent, List<String> notes, Set<String> already, int limit) {
     int left = limit;
     for (SourceFinder.Source s : sources) {
-      if (already.contains(s.label()) || already.contains(s.label() + "\0" + s.text())) {
+      String label = s.lines() == null ? s.label() : s.label() + " (" + s.lines() + "줄)";
+      if (already.contains(s.label()) || already.contains(s.label() + "\0" + s.text()) || already.contains(label)) {
         notes.add(s.name() + ": 이미 보냈다. 위에서 찾아 쓴다.");
         continue;
       }
       // 통째로 못 보내면 물어본 메서드 · 쿼리만.
-      String text = s.text().length() <= left ? s.text() : left < LEAST ? null : AiParts.pick(s.text(), s.asked(), left);
+      String text;
+      if (left < LEAST) text = s.lines() == null && s.text().length() <= left ? s.text() : null;
+      else if (s.lines() != null) text = AiLines.slice(s.text(), s.lines(), s.label(), left - HEAD);
+      else if (s.text().length() <= left) text = s.text();
+      else {
+        text = AiParts.pick(s.text(), s.asked(), left - AiParts.MAP - HEAD);
+        // 물어본 메서드가 없으면 앞부분을 보내고, 나머지는 AI 가 줄을 골라 달라고 한다. 다른 파일의 자리는 남긴다.
+        if (text == null) text = AiLines.slice(s.text(), new AiLines.Range(1, Integer.MAX_VALUE), s.label(), (left - AiParts.MAP - HEAD) / 2);
+        text = text.stripTrailing() + "\n" + AiLines.map(s.text(), s.label(), AiParts.MAP);
+      }
       if (text == null) {
         notes.add(s.name() + ": 한 번에 보낼 수 있는 길이를 넘어 빠졌다. 필요하면 메서드 이름까지 적어 다시 달라고 한다.");
         continue;
@@ -114,9 +127,10 @@ public final class SourceShare {
         notes.add(s.name() + ": 이미 보냈다. 위에서 찾아 쓴다.");
         continue;
       }
+      if (s.lines() != null) already.add(label);
       left -= text.length();
       b.append("── ").append(s.label()).append(" ──\n").append(text.stripTrailing()).append("\n\n");
-      Sent one = new Sent(s.label(), s.file() == null ? null : s.label());
+      Sent one = new Sent(label, s.file() == null ? null : s.label());
       if (!sent.contains(one)) sent.add(one);
     }
   }

@@ -13,6 +13,7 @@ import com.intellij.psi.search.FilenameIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.util.text.EditDistance;
+import ei.db.ai.AiLines;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
 import ei.db.ai.ide.AiSourceService;
@@ -52,8 +53,10 @@ public final class SourceFinder {
   private static final List<String> FRONT = List.of("vue", "ts", "js", "tsx", "jsx", "mjs", "cjs");
   private static final Pattern FILE_NAME = Pattern.compile(".*\\.(?:java|kt|xml|vue|[mc]?js|jsx|tsx?|sql|jspf?|html?|css|scss|properties|ya?ml|json|gradle|kts|md|txt|pks|pkb|prc|fnc)", Pattern.CASE_INSENSITIVE);
 
-  /** 찾은 소스 하나. file 은 프로젝트 파일이 아니면(라이브러리) null, name 은 AI 가 달라고 한 이름, text 는 파일 전체, asked 는 물어본 메서드 · 쿼리(소문자, 파일을 물었으면 빈 것). */
-  public record Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked) {}
+  /** 찾은 소스 하나. file 은 프로젝트 파일이 아니면(라이브러리) null, name 은 AI 가 달라고 한 이름, text 는 파일 전체, asked 는 물어본 메서드 · 쿼리(소문자, 파일을 물었으면 빈 것), lines 는 물어본 줄(전체면 null). */
+  public record Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked, @Nullable AiLines.Range lines) {
+    public Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked) { this(name, label, file, text, asked, null); }
+  }
 
   /** 찾은 것들과, 못 찾았거나 여럿인 이름을 AI 에게 알리는 글. */
   public record Found(List<Source> sources, List<String> notes, List<String> missing) {}
@@ -85,9 +88,18 @@ public final class SourceFinder {
       notes.add("프로젝트를 인덱싱하는 중이라 소스를 찾지 못했다. 지금 있는 것으로 답한다.");
       return new Found(sources, notes, List.of());
     }
-    for (String name : names) {
+    for (String given : names) {
+      AiLines.Want want = AiLines.want(given);
+      String name = want.name();
       int before = sources.size() + notes.size();
-      one(name, sources, notes);
+      List<Source> found = new ArrayList<>();
+      one(name, found, notes);
+      // 줄 범위는 이름을 부른 파일의 것이다. 짝 매퍼에는 맞지 않는다.
+      if (want.lines() != null && !found.isEmpty()) {
+        Source s = found.get(0);
+        found = List.of(new Source(name, s.label(), s.file(), s.text(), s.asked(), want.lines()));
+      }
+      sources.addAll(found);
       if (sources.size() + notes.size() == before) missing.add(name);
     }
     sources.removeIf(s -> {

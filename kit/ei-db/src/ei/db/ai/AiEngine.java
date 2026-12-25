@@ -310,6 +310,25 @@ public final class AiEngine {
     }
   }
 
+  /** 켜진 모델이 사용자 말 앞의 생각 글을 버리는가(도구가 준 결과 앞의 것은 남긴다). 못 읽으면 false. */
+  static boolean dropsThoughts(int port) {
+    try {
+      return parseDropsThoughts(props(port));
+    }
+    catch (IOException | IllegalArgumentException | IllegalStateException e) {
+      return false;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  static boolean parseDropsThoughts(String props) {
+    String template = Json.string(Json.parse(props), "chat_template");
+    return template != null && template.contains("startswith('" + AiChat.TOOL_OPEN + "')");
+  }
+
   static boolean parseOwnSampling(String props) {
     Object params = Json.at(Json.parse(props), "default_generation_settings", "params");
     return Json.at(params, "temperature") instanceof Number t && Json.at(params, "top_k") instanceof Number k &&

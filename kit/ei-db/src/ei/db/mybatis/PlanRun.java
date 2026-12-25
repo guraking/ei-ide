@@ -415,7 +415,7 @@ public final class PlanRun {
     if (p.count() > 0 && !(p.nothing && !fresh && Plan.noNeed(answer))) {
       say(in.step, EiDbBundle.message("ai.act.again"));
       messages.add(AiChat.Message.assistant(answer));
-      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(e.failed(), p.invented, p.strange, p.absent, p.doubts, p.line)));
+      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(shown, e.failed(), p.invented, p.strange, p.absent, p.doubts, p.line)));
       String second = talk(job, in.step, in.removed, messages, working, already, sent, chat, stop);
       AiEdits.Result better = fresh ? result(text, true, true, second, w) : Plan.apply(text, whole, e, second);
       Problems q = problems(job, in, w, better, tables, now);
@@ -545,13 +545,13 @@ public final class PlanRun {
       int room = job.room.left(messages);
       if (round == SourceShare.ROUNDS || room < SourceShare.LEAST) {
         enough = true;
-        messages.add(AiChat.Message.user(SourceShare.ENOUGH));
+        messages.add(AiChat.Message.more(SourceShare.ENOUGH));
         continue;
       }
       SourceShare.Shared more = SourceShare.share(project, names, searches, working, job.near, removed, already, job.db, room);
       for (SourceShare.Sent s : more.sent()) if (!sent.contains(s)) sent.add(s);
       if (step != null) show(step, sent);
-      messages.add(AiChat.Message.user(more.text()));
+      messages.add(AiChat.Message.more(more.text()));
       say(step, EiDbBundle.message("ai.waiting"));
     }
   }
