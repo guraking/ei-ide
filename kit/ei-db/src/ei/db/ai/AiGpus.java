@@ -144,6 +144,19 @@ public final class AiGpus {
   /** 크기가 bytes 인 파일이 card 에 통째로 들어가는가. */
   static boolean fits(long bytes, Gpu card) { return bytes + CONTEXT_ROOM + MARGIN <= card.free(); }
 
+  /** 답을 빠르게 하는 보조 모델을 올릴 남는 카드. 파일이 없거나 통째로 안 들어가면 null. */
+  static Gpu forDraft(List<Gpu> all, List<Gpu> used, Path draft) throws IOException {
+    Gpu card = spare(all, used);
+    return card != null && draft != null && fits(Files.size(draft), card) ? card : null;
+  }
+
+  /** all 에서 card 의 메모리를 bytes 만큼 더 쓴 것으로 본 목록. */
+  static List<Gpu> taken(List<Gpu> all, Gpu card, long bytes) {
+    List<Gpu> out = new ArrayList<>();
+    for (Gpu g : all) out.add(g.uuid().equals(card.uuid()) ? new Gpu(g.uuid(), g.name(), g.used() + bytes, g.total()) : g);
+    return out;
+  }
+
   /** 그림 읽기 보조 파일을 올릴 남는 카드. 작은 AI 로 쓸 모델 helper 가 있으면 그 자리를 남긴다. 파일이 없거나 자리가 모자라면 null. */
   static Gpu forVision(List<Gpu> all, List<Gpu> used, Path vision, Path helper) throws IOException {
     Gpu card = spare(all, used);

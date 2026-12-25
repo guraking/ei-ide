@@ -87,6 +87,7 @@ import ei.db.ai.AiEngine;
 import ei.db.ai.AiGpus;
 import ei.db.ai.AiGaps;
 import ei.db.ai.AiImages;
+import ei.db.ai.AiKeep;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiParts;
@@ -124,6 +125,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1064,9 +1066,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
         named(naming, attached);
         if (given == null) broken = flow(AiSource.names(naming), attached);
       }
+      AiRules.Loaded rules = AiRules.load(AiSourceService.baseDir(project));
       StringBuilder texts = new StringBuilder();
       for (AiParts.Part p : attached.parts()) texts.append(p.text());
-      AiParts.Room whole = AiEngine.room(port, texts.toString());
+      AiParts.Room whole = AiEngine.room(port, rules.text() + texts);
       AiParts.Part main = explain ? main(attached) : null;
       // 자리가 넉넉하면 모든 파일에, 아니면 물어본 파일에만 줄 번호를 붙인다.
       List<AiParts.Part> numbered = new ArrayList<>();
@@ -1077,12 +1080,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
         numbered = main == null ? List.of() : List.of(main);
         numbers = main == null ? 0 : AiParts.numbers(main.text());
       }
-      int room = whole.total() - question.length() - numbers - (given == null ? 0 : given.length());
+      int room = whole.total() - rules.text().length() - question.length() - numbers - (given == null ? 0 : given.length());
       for (AiChat.Message m : before) room -= m.content().length();
       room -= attached.real().length() + attached.state().length();
       ChatTables.Found schema = db == null || !aboutDb ? null : tables(db, question, tables, given, attached);
       if (schema != null) room -= schema.schema().length();
-      AiRules.Loaded rules = AiRules.load(AiSourceService.baseDir(project));
       List<String> sent = new ArrayList<>();
       PullChanges.Shared pulled = given == null ? pulled(question, attached) : new PullChanges.Shared("", List.of());
       room -= pulled.text().length();
@@ -1131,7 +1133,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind), rules.text())));
       msgs.addAll(before);
       msgs.add(AiChat.Message.user((ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question) + (request != null ? Plan.ASK : explain ? AiPrompt.EXPLAIN : "") + (share ? "\n" + Plan.NEED_RULE : ""), pics));
-      Talk talk = new Talk(port, msgs, effort, db, attached.current(), before, whole, sentPaths(files), request != null, new ArrayList<>());
+      Talk talk = new Talk(port, msgs, effort, db, attached.current(), before, whole, sentPaths(files), request != null, new ArrayList<>(), new AiKeep(msgs.size() - 1));
+      // 자리가 모자라면 import 한 것부터, 흐름은 뒤의 것부터 뺀다. 물어본 파일은 남긴다.
+      List<AiParts.Part> last = new ArrayList<>(files.sent());
+      Collections.reverse(last);
+      last.sort(Comparator.comparing(AiParts.Part::rank).reversed());
+      for (AiParts.Part p : last) {
+        if (p.rank().compareTo(AiParts.Rank.CURRENT) <= 0 || p.path() == null || !files.whole().contains(p.path())) continue;
+        talk.keep().add(msgs.size() - 1, p.name(), AiParts.block(p, numbered.contains(p)), Set.of(SourceFinder.path(project, p.path().toString().replace('\\', '/'))));
+      }
       Reply first = share ? shared(talk) : reply(port, msgs, effort, db, attached.current(), before);
       if (request != null && !first.stopped()) {
         plan(mine, talk, first, question, request, absent, other);
@@ -1182,8 +1192,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  /** 질문 하나로 엔진과 주고받는 것. already: 이미 보낸 파일(SourceShare.share), read: 답하는 동안 더 보낸 파일의 경로. */
-  private record Talk(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before, AiParts.Room room, Set<String> already, boolean planning, List<String> read) {}
+  /** 질문 하나로 엔진과 주고받는 것. already: 이미 보낸 파일(SourceShare.share), read: 답하는 동안 더 보낸 파일의 경로, keep: 자리가 모자라면 뺄 소스. */
+  private record Talk(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before, AiParts.Room room, Set<String> already, boolean planning, List<String> read, AiKeep keep) {}
 
   private Set<String> sentPaths(AiParts.Fitted files) {
     Set<String> out = new HashSet<>();
@@ -1207,27 +1217,41 @@ public final class AiChatWindow extends JPanel implements Disposable {
         checked = true;
         List<String> names = new ArrayList<>(AiGaps.doubted(r.text()));
         if (k.planning()) for (Plan.Step s : Plan.parse(r.text()).steps()) if (!s.fresh()) names.add(s.path());
+        Set<String> had = Set.copyOf(k.already());
         SourceShare.Shared gap = names.isEmpty() ? null : whileNotStopped(() -> SourceShare.unsent(project, names, near, k.already(), left));
         if (gap == null || gap.sent().isEmpty()) return r;
         onTurn(t -> t.restart(EiDbBundle.message("ai.gap.reading")));
         read(k, gap);
         k.msgs().add(AiChat.Message.assistant(r.text()));
         k.msgs().add(AiChat.Message.user(gap.text() + "\n" + AiGaps.AGAIN));
+        keep(k, gap, had);
         continue;
       }
       List<String> names = Plan.needs(r.text());
       List<String> searches = Plan.searches(r.text());
       onTurn(t -> t.restart(EiDbBundle.message("ai.need.finding", Plan.wanted(names, searches))));
       k.msgs().add(AiChat.Message.assistant(r.text()));
-      if (round == SourceShare.ROUNDS || left < SourceShare.LEAST) {
+      int now = left < SourceShare.LOW ? left + k.keep().free(k.msgs(), k.already(), SourceShare.LOW) : left;
+      if (round == SourceShare.ROUNDS || now < SourceShare.LEAST) {
         k.msgs().add(AiChat.Message.user(SourceShare.ENOUGH));
         continue;
       }
-      SourceShare.Shared more = whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), near, Set.of(), k.already(), k.db(), left));
+      Set<String> had = Set.copyOf(k.already());
+      SourceShare.Shared more = whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), near, Set.of(), k.already(), k.db(), now));
       read(k, more);
-      k.msgs().add(AiChat.Message.user(more.text()));
+      k.msgs().add(AiChat.Message.user(more.text() + (now - more.text().length() < SourceShare.LOW ? SourceShare.NOTE : "")));
+      keep(k, more, had);
       onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
     }
+  }
+
+  /** 방금 이어 보낸 글을, 나중에 자리가 모자라면 뺄 것으로 적어 둔다. had 는 보내기 전에 이미 보낸 것들. */
+  private static void keep(Talk k, SourceShare.Shared sent, Set<String> had) {
+    Set<String> keys = new HashSet<>(k.already());
+    keys.removeAll(had);
+    List<String> names = new ArrayList<>();
+    for (SourceShare.Sent s : sent.sent()) names.add(s.label());
+    if (!names.isEmpty()) k.keep().add(k.msgs().size() - 1, String.join(", ", names), sent.text(), keys);
   }
 
   /** 더 보낸 것을 답 위에 한 줄로 쌓는다. */

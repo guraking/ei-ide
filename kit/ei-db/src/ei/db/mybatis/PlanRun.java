@@ -324,7 +324,7 @@ public final class PlanRun {
   /** 단계들을 코드로 만든다. 작업 스레드에서 부른다. 멈추거나 실패해도 그때까지 만든 것은 남긴다. rules 는 프로젝트 규칙 파일의 글, room 은 엔진에 한 번에 보낼 수 있는 길이. */
   public Outcome work(Job job, String rules, AiParts.Room room, Chat chat, BooleanSupplier stop) {
     job.rules = rules;
-    job.room = room;
+    job.room = new AiParts.Room(room.total() - rules.length(), room.more());
     Map<String, Work> now = refreshed(job.base);
     Map<String, EditState> found = new HashMap<>(states);
     Outcome[] out = {null};

@@ -20,7 +20,7 @@ import java.util.Set;
 /** AI 가 「필요: 이름」 으로 달라고 한 소스 · 테이블을 찾아 이어 보낼 글을 만든다. 작업 스레드에서 부른다. */
 public final class SourceShare {
   /** 한 답에 소스를 더 보내는 횟수. 넘으면 있는 것으로 답하게 한다. */
-  public static final int ROUNDS = 7;
+  public static final int ROUNDS = 15;
   /** 한 번에 보내는 글 길이(글자). */
   private static final int LIMIT = 100_000;
   /** 보낼 자리가 이보다 적으면(글자) 더 보내지 않고 있는 것으로 답하게 한다. */
@@ -28,6 +28,11 @@ public final class SourceShare {
   /** 「검색:」 낱말 하나로 찾아 보내는 글 길이(글자). */
   private static final int SEARCH = 14_000;
   public static final String ENOUGH = "소스는 여기까지만 보낼 수 있다. 「필요:」 · 「검색:」 을 쓰지 말고 지금까지 받은 것으로 답한다. 확실하지 않은 이름은 지어내지 말고 모른다고 적는다.";
+
+  /** 이어 보낼 자리가 이보다 적으면(글자) 앞에 보낸 소스를 빼고 이만큼 비운다. */
+  public static final int LOW = 40_000;
+  /** 자리가 LOW 보다 적을 때 붙이는 글. */
+  public static final String NOTE = "\n자리가 얼마 남지 않았다. 소스를 더 달라고 하면 앞에 보낸 소스부터 빠진다. 더 달라고 할 때는 지금까지 읽은 것 가운데 답에 쓸 사실을 「메모: 파일이름 줄 번호 사실」 로 한 줄씩 먼저 적는다.\n";
 
   /** 화면에 남길, 보낸 것 하나. path 는 파일이 아니면(라이브러리 · 테이블) null. */
   public record Sent(String label, @Nullable String path) {}

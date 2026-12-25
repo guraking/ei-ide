@@ -59,6 +59,9 @@ public final class AiSpotsCheck {
     eq(xml("<select id=\"a\">SELECT 1 FROM T a, U b WHERE a.ID = b.ID(+)\nAND b.CD = #{cd}\nAND b.X(+) = 'Y'</select>"), "3 a 바깥|");
     eq(xml("<update id=\"u\">UPDATE T SET A = 1 WHERE 1 = 1\n<if test=\"id != null\">AND ID = #{id}</if></update>"), "2 u 값이|");
     eq(xml("<update id=\"u\">UPDATE T SET A = 1 WHERE ID = #{id}</update>"), "");
+    eq(xml("<delete id=\"d\">DELETE FROM T <where><if test=\"id != null\">AND ID = #{id}</if></where></delete>"), "2 d 값이|");
+    eq(xml("<delete id=\"d\">DELETE FROM T <where>ID = #{id}<if test=\"no != null\">AND NO = #{no}</if></where></delete>"), "");
+    eq(xml("<delete id=\"d\">DELETE FROM T WHERE <choose><when test=\"id != null\">ID = #{id}</when><otherwise>ID IS NULL</otherwise></choose></delete>"), "");
     AiLinks.Source dto = new AiLinks.Source("w/a/In.java", "package a;\npublic class In {\n  private String id;\n}\n");
     eq(xml("<insert id=\"i\" parameterType=\"a.In\">INSERT INTO T VALUES (#{id}, #{nope})</insert>", dto), "2 i In|");
     eq(xml("<insert id=\"i\" parameterType=\"a.In\">INSERT INTO T VALUES (#{nope})</insert>", new AiLinks.Source("w/a/In.java", "package a;\npublic class In extends Base {\n}\n")), "");

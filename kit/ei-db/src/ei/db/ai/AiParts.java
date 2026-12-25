@@ -188,13 +188,16 @@ public final class AiParts {
     return b.toString();
   }
 
+  /** 통째로 보내는 p 를 붙일 글에 적은 모양. */
+  public static String block(Part p, boolean numbered) { return p.head() + (numbered ? " (왼쪽 숫자는 줄 번호다)\n" + numbered(p.text()) : "\n" + p.text()) + "\n\n"; }
+
   /** 줄 번호를 붙이면 늘어나는 글 길이(글자). */
   public static int numbers(String text) { return numbered(text).length() - text.length(); }
 
   /** 통째로 보내는 parts 에 줄 번호를 붙인 붙일 글. 통째로 가지 않은 것은 그대로. */
   public static String numbered(Fitted f, List<Part> parts) {
     String out = f.text();
-    for (Part p : parts) if (p.path() != null && f.whole().contains(p.path())) out = out.replace(p.head() + "\n" + p.text(), p.head() + " (왼쪽 숫자는 줄 번호다)\n" + numbered(p.text()));
+    for (Part p : parts) if (p.path() != null && f.whole().contains(p.path())) out = out.replace(block(p, false), block(p, true));
     return out;
   }
 

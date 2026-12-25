@@ -26,8 +26,8 @@ public final class AiRules {
   /** 고른 규칙 파일 자리(~/.moa-ai 안). 키는 common 또는 프로젝트 폴더, 값은 파일 경로. */
   private static final String CHOICES = "rules-files.properties";
   private static final String COMMON_KEY = "common";
-  /** 규칙 파일 하나에서 보내는 글 길이(글자). 길면 엔진 글 칸을 먹으므로 자른다. */
-  public static final int LIMIT = 6_000;
+  /** 공통과 프로젝트 규칙을 더해 보내는 글 길이(글자). 소스를 보낼 자리를 남긴다. */
+  public static final int LIMIT = 50_000;
 
   public static final String TEMPLATE = """
     # AI 에게 매번 같이 보내는 규칙
@@ -143,12 +143,12 @@ public final class AiRules {
     List<String> notices = new ArrayList<>();
     Path common = common();
     StringBuilder b = new StringBuilder();
-    String shared = section(common, notices);
+    String shared = section(common, LIMIT, notices);
     if (!shared.isEmpty()) b.append("[회사 공통 규칙]\n").append(shared);
     Path project = projectRoot == null ? null : project(projectRoot);
     // 공통과 같은 파일을 골랐으면 한 번만 보낸다.
     if (project != null && !project.equals(common)) {
-      String own = section(project, notices);
+      String own = section(project, LIMIT - shared.length(), notices);
       if (!own.isEmpty()) b.append(b.isEmpty() ? "" : "\n").append("[이 프로젝트 규칙]\n").append(own);
     }
     return new Loaded(b.toString(), notices);
@@ -177,7 +177,7 @@ public final class AiRules {
   }
 
   /** 규칙 파일 하나에서 보낼 줄. 고른 적 없는 기본 자리에 파일이 없는 것은 알리지 않는다. */
-  private static String section(Path file, List<String> notices) {
+  private static String section(Path file, int limit, List<String> notices) {
     if (!Files.exists(file) && !isChosen(file)) return "";
     String text;
     try {
@@ -188,7 +188,7 @@ public final class AiRules {
       return "";
     }
     String all = useful(text, Integer.MAX_VALUE);
-    String sent = useful(text, LIMIT);
+    String sent = useful(text, limit);
     if (sent.length() < all.length()) {
       notices.add(String.format("규칙 파일이 길어 앞 %,d자만 보냅니다(전체 %,d자): %s", sent.length(), all.length(), file));
     }

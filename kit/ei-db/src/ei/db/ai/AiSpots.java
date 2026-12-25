@@ -229,7 +229,8 @@ public final class AiSpots {
       String sql = m.group(3);
       int from = m.start(3);
       if (kind.equals("update") || kind.equals("delete")) {
-        String fixed = blank(sql, Pattern.compile("<(if|when|foreach)\\b.*?</\\1>", Pattern.DOTALL));
+        // <where> 는 안의 조건이 모두 빠지면 WHERE 도 없앤다.
+        String fixed = blank(sql, Pattern.compile("<(if|when|foreach)\\b.*?</\\1>", Pattern.DOTALL)).replaceAll("</?(?:choose|otherwise)>|</where>", " ").replace("<where>", " WHERE ");
         Matcher where = Pattern.compile("(?i)\\bwhere\\b(?:\\s+1\\s*=\\s*1)?\\s*(\\S*)").matcher(fixed);
         boolean merge = Pattern.compile("(?i)\\bmerge\\s+into\\b|\\bbegin\\b").matcher(sql).find();
         if (!merge && (!where.find() || where.group(1).isEmpty())) add(s, m.start(), "값이 비면 WHERE 조건이 모두 빠진다: 테이블 전체가 바뀐다", "where|전체|조건", out);

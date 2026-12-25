@@ -52,7 +52,10 @@ public final class AiChat {
     return body(messages, thinking ? ON : OFF, temperature);
   }
 
-  static String body(List<Message> messages, String effort, Double temperature) {
+  static String body(List<Message> messages, String effort, Double temperature) { return body(messages, effort, temperature, false); }
+
+  /** own 이면 모델 파일에 권하는 값이 들어 있어 Qwen 의 값을 보내지 않는다(엔진이 모델의 값을 쓴다). */
+  static String body(List<Message> messages, String effort, Double temperature, boolean own) {
     boolean thinking = !OFF.equals(effort);
     StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"return_progress\":true,\"messages\":[");
     for (int k = 0; k < messages.size(); k++) {
@@ -67,9 +70,10 @@ public final class AiChat {
       }
       b.append('}');
     }
-    b.append("],\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7")
-      .append(",\"top_p\":").append(thinking ? "0.95" : "0.8")
-      .append(",\"top_k\":20,\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append(!thinking || ON.equals(effort) ? "" : ",\"reasoning_effort\":" + Json.quote(effort)).append("}}");
+    b.append(']');
+    if (temperature != null || !own) b.append(",\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7");
+    if (!own) b.append(",\"top_p\":").append(thinking ? "0.95" : "0.8").append(",\"top_k\":20");
+    b.append(",\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append(!thinking || ON.equals(effort) ? "" : ",\"reasoning_effort\":" + Json.quote(effort)).append("}}");
     return b.toString();
   }
 
@@ -122,7 +126,7 @@ public final class AiChat {
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port)), StandardCharsets.UTF_8))
         .build();
       HttpResponse<Stream<String>> res = client.send(req, HttpResponse.BodyHandlers.ofLines());
       try (Stream<String> lines = res.body()) {

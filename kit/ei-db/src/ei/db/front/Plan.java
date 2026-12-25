@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
  * @param steps     고칠 차례대로
  */
 public record Plan(List<String> questions, List<Step> steps) {
-  /** 파일 하나에서 수정 내용. title 은 카드에 보일 한 줄(없으면 빈 글), path 는 AI 나 사용자가 적은 경로, fresh 면 새로 만들 파일, task 는 한 줄에 하나씩. */
+  /** 파일 하나에서 고칠 것. title 은 카드에 보일 한 줄(없으면 빈 글), path 는 AI 나 사용자가 적은 경로, fresh 면 새로 만들 파일, task 는 한 줄에 하나씩. */
   public record Step(String title, String path, boolean fresh, String task, String why) {}
 
   /** 계획을 묻는 질문 뒤에 붙인다. */

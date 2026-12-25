@@ -87,6 +87,8 @@ final class PlanCard extends NonOpaquePanel {
   /** 사용자가 누르지 않고 이어서 도는 실행이다. 끝나도 비교 창을 열지 않는다. */
   private boolean quiet;
   private long started;
+  /** 지운 카드. 늦게 끝난 실행이 코드 칸을 다시 만들지 않는다. */
+  private boolean released;
   private final JBLabel time = new JBLabel();
 
   PlanCard(Project project, List<PlanRun.Step> steps, List<String> questions, String request, Host host) {
@@ -161,6 +163,7 @@ final class PlanCard extends NonOpaquePanel {
 
   /** 카드를 더 쓰지 않는다. */
   void release() {
+    released = true;
     plan.close();
     for (Row r : rows) r.release();
   }
@@ -454,6 +457,7 @@ final class PlanCard extends NonOpaquePanel {
 
     /** 만든 단계에서 바뀐 곳마다 메서드 · 줄, 현재 코드와 바뀔 코드. 처음 만들면 펼친다. */
     private void codes() {
+      if (released) return;
       boolean made = step.state == PlanRun.State.MADE || step.state == PlanRun.State.WARN || step.state == PlanRun.State.APPLIED;
       List<Hunks.Hunk> now = made ? plan.hunks(step) : List.of();
       if (!now.equals(shownCodes)) {

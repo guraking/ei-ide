@@ -38,6 +38,17 @@ public class AiCheck {
     eq(AiGpus.forVision(two, List.of(bigCard), eyes, four), null);
     eq(AiGpus.forVision(two, two, eyes, null), null);
     eq(AiGpus.forVision(two, List.of(bigCard), null, null), null);
+    // 답을 빠르게 하는 보조 모델: 남는 카드에 먼저, 카드가 하나면 큰 모델을 올리고 자리가 남을 때만. 남는 카드에 올리면 작은 AI 는 남은 자리에 맞는 것으로.
+    Path draft = sized(dir.resolve("dflash-Muse-Q4_K_M.gguf"), 1_800 * mb);
+    eq(AiGpus.forDraft(two, List.of(bigCard), draft), smallCard);
+    eq(AiGpus.forDraft(two, two, draft), null);
+    eq(AiGpus.forDraft(two, List.of(bigCard), null), null);
+    eq(AiEngine.helperModel(helpers, main, AiGpus.spare(AiGpus.taken(two, smallCard, 3_300 * mb), List.of(bigCard))), null);
+    AiGpus.Gpu sixteen = new AiGpus.Gpu("GPU-h", "RTX 4080", 0, 16_376 * mb);
+    eq(AiEngine.drafts(10_800 * mb, draft, List.of(sixteen)), true);
+    eq(AiEngine.drafts(12_600 * mb, draft, List.of(sixteen)), false);
+    eq(AiEngine.drafts(10_800 * mb, null, List.of(sixteen)), false);
+    eq(AiEngine.drafts(10_800 * mb, draft, List.of()), false);
     try (java.util.stream.Stream<Path> made = Files.walk(helpers)) {
       for (Path p : made.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
     }
@@ -402,6 +413,15 @@ public class AiCheck {
     eq(AiEngine.parseEfforts("{\"chat_template\":\"enable_thinking reasoning_effort 'low' 'high'\"}"), List.of(AiChat.OFF, "low", "high"));
     eq(AiEngine.parseEfforts("{\"chat_template\":\"enable_thinking 'high'\"}"), List.of());
 
+    // 모델 파일에 권하는 값이 있으면 Qwen 의 값을 보내지 않는다.
+    eq(AiEngine.parseOwnSampling("{\"default_generation_settings\":{\"params\":{\"temperature\":0.800000011920929,\"top_k\":40}}}"), false);
+    eq(AiEngine.parseOwnSampling("{\"default_generation_settings\":{\"params\":{\"temperature\":1.0,\"top_k\":64}}}"), true);
+    eq(AiEngine.parseOwnSampling("{}"), false);
+    eq(AiChat.body(List.of(), "high", null, true).contains("temperature"), false);
+    eq(AiChat.body(List.of(), "high", 0.2, true).contains("\"temperature\":0.2"), true);
+    eq(AiChat.body(List.of(), "high", null, false).contains("\"temperature\":0.6,\"top_p\":0.95,\"top_k\":20"), true);
+    ei.db.ai.Json.parse(AiChat.body(List.of(AiChat.Message.user("글")), "high", null, true));
+
     // 그림 읽기 보조 파일 짝 · 모델 목록(보조 파일 제외) · 조각 합치기.
     java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("aicheck");
     java.nio.file.Path models = java.nio.file.Files.createDirectories(dir.resolve(AiEngine.MODELS));
@@ -410,7 +430,16 @@ public class AiCheck {
     eq(AiEngine.visionFile(model), null);
     java.nio.file.Path vision = java.nio.file.Files.writeString(models.resolve("mmproj-Qwen3.5-9B-F16.gguf"), "v");
     eq(AiEngine.visionFile(model), vision);
+    eq(AiEngine.draftFile(model), null);
+    java.nio.file.Path speedup = java.nio.file.Files.writeString(models.resolve("dflash-Qwen3.5-9B-Q4_K_M.gguf"), "d");
+    eq(AiEngine.draftFile(model), speedup);
+    eq(AiEngine.visionFile(model), vision);
     eq(AiEngine.models(dir), List.of(model));
+    java.nio.file.Files.delete(speedup);
+    java.nio.file.Files.writeString(models.resolve("dflash-Qwen3.5-2B-INT4-Q4_K.gguf"), "x");
+    eq(AiEngine.draftFile(model), null);
+    speedup = java.nio.file.Files.writeString(models.resolve("dflash-Qwen3.5-9B-INT4-Q4_K.gguf"), "x");
+    eq(AiEngine.draftFile(model), speedup);
     java.nio.file.Files.writeString(models.resolve("B.gguf.001"), "abc");
     java.nio.file.Files.writeString(models.resolve("B.gguf.002"), "def");
     // "abcdef" 의 SHA-256
@@ -584,7 +613,7 @@ public class AiCheck {
       AiRules.chooseProject(src, mine);
       eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 고른 규칙 줄\n");
       eq(AiRules.project(fakeHome), fakeHome.resolve(".moa-ai").resolve("규칙.md"));
-      java.nio.file.Files.writeString(mine, "- 열 글자 줄이다\n".repeat(1_000));
+      java.nio.file.Files.writeString(mine, "- 열 글자 줄이다\n".repeat(10_000));
       eq(AiRules.load(null).notices().size(), 1);
       eq(AiRules.load(null).text().length() <= AiRules.LIMIT + "[회사 공통 규칙]\n".length(), true);
       java.nio.file.Files.delete(mine);

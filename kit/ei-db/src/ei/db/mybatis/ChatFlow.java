@@ -5,6 +5,7 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.pom.Navigatable;
 import com.intellij.psi.PsiClass;
@@ -89,7 +90,7 @@ public final class ChatFlow {
           java(f, names, out);
         }
       }
-      fill(starts, names, out);
+      fill(starts, out);
     }, indicator);
     List<Stop> stops = new ArrayList<>();
     out.forEach((f, uses) -> {
@@ -125,7 +126,7 @@ public final class ChatFlow {
       if (!guess(known, out) && l.call().sure()) broken.add((known.isEmpty() ? "" : known.get(0) + " ") + "(" + UrlMatch.display(String.join(" | ", l.call().urls())) + ")");
     }
     for (FrontFlow.Lost l : t.lost()) {
-      VirtualFile f = com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByPath(l.path());
+      VirtualFile f = LocalFileSystem.getInstance().findFileByPath(l.path());
       if (f != null && SourceFinder.source(f)) out.computeIfAbsent(f, k -> new LinkedHashSet<>()).add(l.name().toLowerCase(Locale.ROOT));
       if (!guess(List.of(l.name(), base(l.path())), out)) broken.add(l.name());
     }
@@ -163,7 +164,7 @@ public final class ChatFlow {
    * 지나가는 메서드가 쓰는 서비스 · 매퍼 · XML · DTO 가운데 빠진 파일을 이름으로 채운다.
    * 라이브러리를 못 읽은 모듈은 호출이 풀리지 않아 흐름이 중간에서 끊기는데, 필드의 타입 이름은 그래도 읽힌다.
    */
-  private void fill(List<VirtualFile> starts, Set<String> names, Map<VirtualFile, Set<String>> out) {
+  private void fill(List<VirtualFile> starts, Map<VirtualFile, Set<String>> out) {
     Map<VirtualFile, Set<String>> before = new LinkedHashMap<>();
     out.forEach((f, uses) -> before.put(f, new LinkedHashSet<>(uses)));
     Map<VirtualFile, Set<String>> all = CodeFlow.read(project, () -> {
