@@ -45,6 +45,7 @@ import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.wm.ToolWindow;
@@ -69,6 +70,7 @@ import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
 import com.intellij.util.ThrowableRunnable;
 import com.intellij.util.concurrency.AppExecutorUtil;
+import com.intellij.util.ui.ColorIcon;
 import com.intellij.util.ui.EmptyIcon;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
@@ -77,6 +79,7 @@ import com.intellij.util.ui.UIUtil;
 import com.intellij.util.ui.update.Activatable;
 import com.intellij.util.ui.update.UiNotifyConnector;
 import com.intellij.ui.JBColor;
+import com.intellij.ui.scale.JBUIScale;
 import ei.db.DbConfig;
 import ei.db.DbSessions;
 import ei.db.DbSettings;
@@ -141,6 +144,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -163,6 +167,9 @@ import java.util.regex.Pattern;
 public final class AiChatWindow extends JPanel implements Disposable {
   public static final String ID = "ei.db.AiChat";
   static final String HOME_KEY = "ei.db.ai.home";
+  private static final int DOT = 8;
+  private static final Icon DRAFT_ON = dot(JBUI.CurrentTheme.IconBadge.SUCCESS);
+  private static final Icon DRAFT_OFF = dot(NamedColorUtil.getInactiveTextColor());
   private static final Logger LOG = Logger.getInstance(AiChatWindow.class);
   private static final String[] RULES_EXTENSIONS = {"md", "txt"};
   static final String MODEL_KEY = "ei.db.ai.model";
@@ -243,6 +250,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
                                                   PropertiesComponent.getInstance().getBoolean(SOURCE_KEY, true));
   private final AiChip modelButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.model"), this::pickModel);
   private final AiChip dbButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.db.tip"), this::pickDb);
+  /** 켜진 엔진의 보조 모델: 같이 켜졌으면 녹색 점, 빠졌으면 회색 점. */
+  private final JBLabel draftInfo = new JBLabel(EiDbBundle.message("ai.draft"));
   private final AiChip engineButton = AiChip.button("", AllIcons.Actions.Execute, EiDbBundle.message("ai.engine.on"), this::switchEngine);
   private final AiChip.Send send = new AiChip.Send();
   private final AiChip planMode = AiChip.toggle(EiDbBundle.message("ai.with.plan"), EiDbBundle.message("ai.with.plan.tip"), PropertiesComponent.getInstance().getBoolean(PLAN_KEY));
@@ -255,6 +264,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private Path model;
   /** 켜져 있는 엔진의 모델 파일 이름. 꺼져 있으면 null. */
   private String runningModel;
+  /** 켜져 있는 엔진의 보조 모델. 없거나 모르면 null. */
+  private AiEngine.Drafted drafted;
   /** 엔진을 켜거나 끄는 중. */
   private boolean switching;
   /** 모델 메뉴를 열려고 그래픽 카드를 읽는 중(그동안 또 누르면 메뉴를 두 번 열지 않는다). */
@@ -399,6 +410,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     runs.add(planMode);
     runs.add(actMode);
     runs.add(modelButton);
+    draftInfo.setBorder(JBUI.Borders.emptyRight(4));
+    runs.add(draftInfo);
     runs.add(engineButton);
     runs.add(effortButton);
     runs.last(send);
@@ -506,6 +519,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
     modelButton.setEnabled(!busy && !switching);
     effortButton.setText(EiDbBundle.message("ai.effort", effortLabel(effort())));
     boolean on = runningModel != null;
+    draftInfo.setVisible(on && !switching && drafted != null);
+    if (drafted != null) {
+      boolean used = drafted.why() == null;
+      draftInfo.setIcon(used ? DRAFT_ON : DRAFT_OFF);
+      draftInfo.setForeground(used ? UIUtil.getLabelForeground() : NamedColorUtil.getInactiveTextColor());
+      String tip = used ? EiDbBundle.message(drafted.card().isEmpty() ? "ai.draft.on" : "ai.draft.on.card", drafted.file(), drafted.card()) : EiDbBundle.message("ai.draft.off", drafted.file(), drafted.why());
+      draftInfo.setToolTipText("<html>" + StringUtil.escapeXmlEntities(tip).replace("\n", "<br>") + "</html>");
+      draftInfo.getAccessibleContext().setAccessibleName(tip);
+    }
     Icon icon = switching ? AnimatedIcon.Default.INSTANCE : on ? AllIcons.Actions.Suspend : AllIcons.Actions.Execute;
     engineButton.setIcon(icon);
     engineButton.setDisabledIcon(switching ? icon : null);
@@ -829,6 +851,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private void showEngine(AiEngine.Running running, String text) {
     runningModel = running == null ? null : running.model();
+    drafted = running == null ? null : AiEngine.drafted(running);
     Path home = home();
     if (running != null && home != null) {
       Path file = home.resolve(AiEngine.MODELS).resolve(running.model());
@@ -839,9 +862,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     updateButtons();
   }
 
+  private static Icon dot(Color color) { return JBUIScale.scaleIcon(new ColorIcon(DOT, DOT, DOT, DOT, color, false, DOT)); }
+
   private static String on(AiEngine.Running r) {
-    String draft = AiEngine.drafting(r);
-    return EiDbBundle.message("ai.engine.on.status", AiGpus.label(r)) + (draft == null ? "" : " · " + EiDbBundle.message("ai.engine.draft") + (draft.isEmpty() ? "" : " (" + draft + ")"));
+    AiEngine.Drafted d = AiEngine.drafted(r);
+    return EiDbBundle.message("ai.engine.on.status", AiGpus.label(r)) + (d == null || d.why() != null ? "" : " · " + EiDbBundle.message("ai.engine.draft") + (d.card().isEmpty() ? "" : " (" + d.card() + ")"));
   }
 
   /** 도우미 프로그램이나 다른 프로젝트 창이 켜고 끈 엔진을 버튼에 맞춘다. */
@@ -850,7 +875,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
       AiEngine.Running r = AiEngine.running().orElse(null);
       ApplicationManager.getApplication().invokeLater(() -> {
-        if (busy || switching || (r == null ? runningModel == null : r.model().equals(runningModel))) return;
+        if (busy || switching || (r == null ? runningModel == null : r.model().equals(runningModel) && Objects.equals(AiEngine.drafted(r), drafted))) return;
         showEngine(r, r == null ? EiDbBundle.message("ai.engine.off.status") : on(r));
       });
     });
@@ -1609,14 +1634,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 코드를 만드는 동안 엔진에 묻는 일. */
-  private PlanRun.Chat chat(int port, String effort, AiThoughts thoughts) {
+  private PlanRun.Chat chat(int port, String effort, AiThoughts thoughts, Consumer<Object> onTimings) {
     return (messages, length) -> {
       int[] n = {0};
       StringBuilder thought = new StringBuilder();
       String a = AiChat.send(port, thoughts.with(messages), effort, stop, piece -> {
         if (piece.thinking()) thought.append(piece.text());
         else length.accept(n[0] += piece.text().length());
-      });
+      }, onTimings, percent -> {});
       thoughts.put(a, thought);
       return stop.get() ? null : a;
     };
@@ -1645,7 +1670,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         try {
           int port = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status"))).port();
           AiParts.Room room = AiEngine.room(port, "");
-          out[0] = c.plan.work(job, AiRules.load(AiSourceService.baseDir(project)).text(), room, chat(port, effort, new AiThoughts(room)), stop::get);
+          out[0] = c.plan.work(job, AiRules.load(AiSourceService.baseDir(project)).text(), room, chat(port, effort, new AiThoughts(room), c.speed::add), stop::get);
         }
         catch (IOException | RuntimeException e) {
           out[0] = new PlanRun.Outcome(EiDbBundle.message("ai.failed") + " " + AiChat.why(e), true, false, true);
@@ -1692,7 +1717,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
           return;
         }
         onTurn(t -> t.append(piece.text()));
-      }, percent -> onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))));
+      }, timings -> onTurn(t -> t.speed.add(timings)), percent -> onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))));
     }
     catch (AiChat.Cut e) {
       return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
@@ -1778,7 +1803,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         PlanRun[] run = {null};
         run[0] = new PlanRun(project, () -> onTurn(t -> t.waiting(run[0].doing)));
         List<PlanRun.Edit> fixed = new ArrayList<>();
-        PlanRun.Outcome o = run[0].check(question, edits, db, AiRules.load(AiSourceService.baseDir(project)).text(), room, chat(port, effort, new AiThoughts(room)), fixed, stop::get);
+        PlanRun.Outcome o = run[0].check(question, edits, db, AiRules.load(AiSourceService.baseDir(project)).text(), room, chat(port, effort, new AiThoughts(room), t -> onTurn(x -> x.speed.add(t))), fixed, stop::get);
         built(mine, question, run[0].repaired, o, edits, fixed, at);
       }
       catch (IOException | RuntimeException e) {

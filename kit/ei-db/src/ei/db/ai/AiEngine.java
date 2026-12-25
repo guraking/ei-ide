@@ -36,6 +36,9 @@ public final class AiEngine {
   /** 켜져 있는 엔진. */
   public record Running(int port, long pid, String model, String variant) {}
 
+  /** 이 IDE 가 켠 엔진(pid)의 보조 모델. card 는 따로 올린 카드의 이름(큰 모델과 같은 카드면 빈 글), why 는 같이 켜지 못한 까닭(켜졌으면 null). */
+  public record Drafted(long pid, String file, String card, String why) {}
+
   /** engine 아래 시도 순서: 그래픽 카드(CUDA) → CPU. */
   public static final List<String> VARIANTS = List.of("cuda", "cpu");
   static final String CPU = "cpu";
@@ -78,10 +81,9 @@ public final class AiEngine {
   private static final String DRAFT_TYPE = "draft-dflash";
   /** 한 번에 미리 짐작하는 토큰 수. 보조 모델이 배운 수보다 크면 엔진이 줄인다. */
   private static final int DRAFT_MAX = 15;
-  /** 같이 켜지 못한 보조 모델. IDE 를 다시 켤 때까지 다시 해 보지 않는다. */
-  private static Path draftFailed;
-  /** 이 IDE 가 보조 모델과 같이 켠 엔진의 프로세스 번호와, 보조 모델을 따로 올린 카드의 이름(큰 모델과 같은 카드면 빈 글). */
-  private static volatile Map.Entry<Long, String> drafting;
+  /** 같이 켜지 못한 보조 모델과 까닭. IDE 를 다시 켤 때까지 다시 해 보지 않는다. */
+  private static Map.Entry<Path, String> draftFailed;
+  private static volatile Drafted drafted;
   /** 모델 파일에 값이 없을 때 엔진이 쓰는 기본값. */
   private static final double ENGINE_TEMPERATURE = 0.8;
   private static final int ENGINE_TOP_K = 40;
@@ -495,8 +497,9 @@ public final class AiEngine {
     }
     List<AiGpus.Gpu> all = AiGpus.cards();
     List<AiGpus.Gpu> cards = AiGpus.plan(all, model, null);
-    Path draft = draftFile(model);
-    if (draft != null && draft.equals(draftFailed)) draft = null;
+    Path given = draftFile(model);
+    String why = given != null && draftFailed != null && given.equals(draftFailed.getKey()) ? draftFailed.getValue() : null;
+    Path draft = why == null ? given : null;
     AiGpus.Gpu spare = AiGpus.spare(all, cards);
     AiGpus.Gpu draftCard = AiGpus.forDraft(all, cards, draft);
     // 남는 카드에 작은 AI 와 보조 모델이 같이 못 들어가면 보조 모델은 큰 모델 카드에 둔다. 거기도 자리가 없으면 보조 모델이 먼저다.
@@ -519,12 +522,14 @@ public final class AiEngine {
       int context = context(modelBytes(model), use);
       if (!use.isEmpty() && (draftCard != null || drafts(modelBytes(model), draft, use))) {
         int both = draftCard != null ? context : gpuShare(use) >= modelBytes(model) + Files.size(draft) + DRAFT_BIG_ROOM ? BIG_CONTEXT : CONTEXT;
-        if (tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), both, false, progress) == null) {
+        String off = tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), both, false, progress);
+        if (off == null) {
           Running r = running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
-          drafting = Map.entry(r.pid(), draftCard == null ? "" : draftCard.name());
+          drafted = new Drafted(r.pid(), draft.getFileName().toString(), draftCard == null ? "" : draftCard.name(), null);
           return r;
         }
         dropped = draft;
+        why = "같이 올리지 못했습니다: " + off.lines().findFirst().orElse("") + " IDE 를 다시 켜면 다시 해 봅니다.";
         progress.accept("보조 모델(" + draft.getFileName() + ")을 같이 올리지 못해 빼고 켭니다.");
       }
       String failure = tryStart(exe, variant, model, ngram, use, eyes, null, context, false, progress);
@@ -533,8 +538,10 @@ public final class AiEngine {
       if (failure != null && eyes != null) failure = tryStart(exe, variant, model, ngram, use, null, null, CONTEXT, false, progress);
       if (failure == null) {
         // 빼고 나니 켜졌으면 보조 모델 탓이다. 다음부터 같이 올려 보지 않는다.
-        if (dropped != null) draftFailed = dropped;
-        return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+        if (dropped != null) draftFailed = Map.entry(dropped, why);
+        Running r = running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+        if (given != null) drafted = new Drafted(r.pid(), given.getFileName().toString(), "", why != null ? why : noDraft(modelBytes(model), Files.size(given), use));
+        return r;
       }
       failures.add(label(variant) + ": " + failure);
       progress.accept(label(variant) + " 실패: " + failure);
@@ -673,10 +680,18 @@ public final class AiEngine {
     }
   }
 
-  /** r 이 보조 모델과 같이 켜졌으면 보조 모델을 따로 올린 카드의 이름(같은 카드면 빈 글), 아니면 null. */
-  public static String drafting(Running r) {
-    Map.Entry<Long, String> d = drafting;
-    return d != null && d.getKey() == r.pid() ? d.getValue() : null;
+  /** r 의 보조 모델. 보조 모델 파일이 없거나 이 IDE 가 켠 엔진이 아니면 null. */
+  public static Drafted drafted(Running r) {
+    Drafted d = drafted;
+    return d != null && d.pid() == r.pid() ? d : null;
+  }
+
+  /** 보조 모델을 올려 보지 않은 까닭. */
+  static String noDraft(long size, long draft, List<AiGpus.Gpu> cards) {
+    if (cards.isEmpty()) return "보조 모델은 그래픽 카드로 켰을 때만 씁니다.";
+    long free = 0;
+    for (AiGpus.Gpu g : cards) free += g.free();
+    return String.format(Locale.ROOT, "그래픽 메모리가 모자랍니다. %.1f GB 가 비어 있어야 하는데 %.1f GB 비어 있었습니다.", gb(size + draft + DRAFT_ROOM + cards.size() * AiGpus.MARGIN), gb(free));
   }
 
   /** 적어 둔 엔진과 작은 AI 를 끄고 기록을 지운다. 기록에 적힌 프로세스(우리가 켠 엔진)만 끈다. */

@@ -49,6 +49,9 @@ public class AiCheck {
     eq(AiEngine.drafts(12_600 * mb, draft, List.of(sixteen)), false);
     eq(AiEngine.drafts(10_800 * mb, null, List.of(sixteen)), false);
     eq(AiEngine.drafts(10_800 * mb, draft, List.of()), false);
+    // 빠진 까닭: 카드에서 비운 자리(여유 1 GB 포함)와 비어 있는 자리.
+    eq(AiEngine.noDraft(12_288 * mb, 2_048 * mb, List.of(sixteen)), "그래픽 메모리가 모자랍니다. 16.0 GB 가 비어 있어야 하는데 16.0 GB 비어 있었습니다.");
+    eq(AiEngine.noDraft(12_288 * mb, 2_048 * mb, List.of()), "보조 모델은 그래픽 카드로 켰을 때만 씁니다.");
     try (java.util.stream.Stream<Path> made = Files.walk(helpers)) {
       for (Path p : made.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
     }
@@ -243,6 +246,17 @@ public class AiCheck {
     eq(AiChat.timings("data: {\"choices\":[],\"timings\":{\"predicted_n\":12.0,\"predicted_per_second\":30.5}}"),
        Map.of("predicted_n", 12.0, "predicted_per_second", 30.5));
     eq(AiChat.timings("data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}"), null);
+    // 답 여러 번의 속도와 보조 모델 적중률. 수치가 없는 엔진 · 보조 모델 없이 쓴 답도 있다.
+    AiSpeed speed = new AiSpeed();
+    speed.add(Map.of("predicted_n", 0.0, "predicted_ms", 0.0));
+    speed.add(null);
+    eq(speed.perSecond(), 0L);
+    speed.add(Map.of("predicted_n", 100.0, "predicted_ms", 2000.0));
+    eq(speed.perSecond(), 50L);
+    eq(speed.hit(), -1);
+    speed.add(Map.of("predicted_n", 300.0, "predicted_ms", 2000.0, "draft_n", 200.0, "draft_n_accepted", 142.0));
+    eq(speed.perSecond(), 100L);
+    eq(speed.hit(), 71);
     try {
       AiChat.piece("data: {\"error\":{\"message\":\"글 칸을 넘었습니다\"}}");
       throw new AssertionError("오류 조각을 넘겼습니다");

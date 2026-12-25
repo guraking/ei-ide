@@ -41,6 +41,7 @@ import com.intellij.util.ui.UIUtil;
 import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiMarkdown;
+import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
 import ei.db.front.Hunks;
 import ei.db.mybatis.AnswerMerge;
@@ -280,8 +281,14 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return s < MINUTE ? EiDbBundle.message("ai.took.seconds", s) : EiDbBundle.message("ai.took.minutes", s / MINUTE, s % MINUTE);
   }
 
-  /** 끝난 시각과 걸린 시간: 15:04 · 1분 32초. */
-  static String finished(long started) { return LocalTime.now().format(CLOCK) + " · " + took(System.currentTimeMillis() - started); }
+  /** 끝난 시각 · 걸린 시간 · 답 쓰는 속도: 15:04 · 1분 32초 · 초당 62토큰 · 보조 모델 적중 71%. 엔진이 알려 주지 않은 것은 뺀다. */
+  static String finished(long started, AiSpeed speed) {
+    String s = LocalTime.now().format(CLOCK) + " · " + took(System.currentTimeMillis() - started);
+    if (speed.perSecond() > 0) s += " · " + EiDbBundle.message("ai.speed", speed.perSecond());
+    return speed.hit() < 0 ? s : s + " · " + EiDbBundle.message("ai.draft.hit", speed.hit());
+  }
+
+  static String speedTip(AiSpeed speed) { return speed.hit() < 0 ? null : EiDbBundle.message("ai.draft.hit.tip"); }
 
   /** 고를 수 있고 폭에 맞춰 줄이 바뀌는 글. */
   static JBTextArea plain(String text) {
@@ -351,6 +358,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private final JBLabel wait = new JBLabel("", AnimatedIcon.Default.INSTANCE, SwingConstants.LEFT);
     private final Timer render = new Timer(RENDER_MILLIS, e -> render());
     private final long started = System.currentTimeMillis();
+    final AiSpeed speed = new AiSpeed();
     private String waitText = "";
     private final Timer clock = new Timer(1000, e -> tick());
     /** 답의 이름에 링크를 다는 일. 답이 끝나고 정해진다. */
@@ -497,7 +505,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     void copyable() {
       JPanel row = new NonOpaquePanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(2), 0));
       row.add(copyButton(EiDbBundle.message("ai.copy.answer"), answer::toString));
-      row.add(gray(finished(started)));
+      JBLabel time = gray(finished(started, speed));
+      time.setToolTipText(speedTip(speed));
+      row.add(time);
       following(() -> add(row));
     }
 
