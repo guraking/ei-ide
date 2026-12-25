@@ -479,6 +479,11 @@ public final class RealMethods {
     return false;
   }
 
+  /** 클래스에 그 이름의 메서드 · 필드 · 안쪽 클래스가 있는가. 상위 클래스를 못 읽으면 없다고 할 수 없어 true. */
+  public static boolean has(PsiClass c, String name) {
+    return c.findMethodsByName(name, true).length > 0 || c.findFieldByName(name, true) != null || c.findInnerClassByName(name, true) != null || generated(c, name) || !complete(c, new HashSet<>());
+  }
+
   /** 상위 클래스까지 다 읽을 수 있는가. 못 읽는 것이 있으면 메서드가 없다고 할 수 없다. */
   private static boolean complete(PsiClass c, Set<PsiClass> seen) {
     if (!seen.add(c)) return true;

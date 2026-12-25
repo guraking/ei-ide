@@ -19,6 +19,11 @@ public final class AiSqlCheck {
     // 문장 하나로 보는 판정은 빈 줄이 있어도 하나다
     eq(AiSql.isRead("SELECT A\n\n FROM T"), true);
     eq(AiSql.isRead("SELECT A FROM T\n\n FOR UPDATE"), false);
+    // 고친 매퍼가 새로 부르는, 그 DB 에 없는 함수
+    eq(AiSql.foreign("SELECT NOW() FROM T", "SELECT NOW(), DATEDIFF(SYSDATE, a.D), MY_F(a.X) FROM T a", ei.db.DbKind.ORACLE), List.of("DATEDIFF"));
+    eq(AiSql.foreign("", "SELECT datediff(SYSDATE, a.D) FROM T a", null), List.of("DATEDIFF"));
+    eq(AiSql.foreign("", "SELECT DATEDIFF(SYSDATE(), a.D) FROM T a", null), List.of());
+    eq(AiSql.foreign("", "SELECT NVL(a.D, 1) FROM T a", ei.db.DbKind.ORACLE), List.of());
     System.out.println("AiSqlCheck 통과");
   }
 

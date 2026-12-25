@@ -1,6 +1,7 @@
 package ei.db.mybatis;
 
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -51,6 +52,25 @@ record EditState(String text, boolean bad) {
     return calls.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("codeflow.state.invented", String.join(", ", calls)), true);
   }
 
+  /** 매퍼가 새로 부르는, 그 DB 에 없는 함수를 더한 결과. */
+  EditState foreign(List<String> calls) {
+    return calls.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("codeflow.new.state.strange", String.join(", ", calls)), true);
+  }
+
+  /** 새로 쓴, 프로젝트 소스 어디에도 없는 이름을 더한 결과. */
+  EditState absent(List<String> names) {
+    return names.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("ai.act.state.absent", String.join(", ", names)), true);
+  }
+
+  EditState doubts(List<String> lines) {
+    return lines.isEmpty() ? this : new EditState(text + " · " + String.join(" · ", lines), true);
+  }
+
+  /** 컴파일해 보니 남은 에러를 더한 결과. */
+  EditState compile(List<String> errors) {
+    return errors.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("ai.act.state.compile", errors.size(), errors.get(0)), true);
+  }
+
   /** 요청에 적은 유틸을 고친 파일 어디에서도 안 쓴 것을 더한 결과. */
   EditState unused(List<String> utils) {
     return utils.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("codeflow.fix.unused", String.join(", ", utils)), true);
@@ -61,10 +81,12 @@ record EditState(String text, boolean bad) {
   }
 
   /** 자바 · XML 의 첫 문법 에러 줄(1부터). 없거나 볼 수 없는 파일이면 0. */
-  static int errorLine(Project project, VirtualFile file, String text) {
-    if (!file.getName().endsWith(".java") && !file.getName().endsWith(".xml")) return 0;
+  static int errorLine(Project project, VirtualFile file, String text) { return errorLine(project, file.getName(), file.getFileType(), text); }
+
+  static int errorLine(Project project, String name, FileType type, String text) {
+    if (!name.endsWith(".java") && !name.endsWith(".xml")) return 0;
     return ReadAction.compute(() -> {
-      PsiFile f = PsiFileFactory.getInstance(project).createFileFromText(file.getName(), file.getFileType(), text);
+      PsiFile f = PsiFileFactory.getInstance(project).createFileFromText(name, type, text);
       PsiErrorElement e = f == null ? null : PsiTreeUtil.findChildOfType(f, PsiErrorElement.class);
       return e == null ? 0 : StringUtil.offsetToLineNumber(text, Math.min(e.getTextOffset(), text.length())) + 1;
     });

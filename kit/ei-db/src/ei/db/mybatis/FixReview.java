@@ -12,11 +12,17 @@ import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.fileEditor.impl.LoadTextUtil;
+import com.intellij.openapi.fileTypes.FileType;
+import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
+import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.ReadonlyStatusHandler;
+import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.ui.ColoredTableCellRenderer;
@@ -66,15 +72,21 @@ final class FixReview extends DialogWrapper {
   private static final int FILE_WEIGHT = 400;
   private static final int STATE_WEIGHT = 600;
 
-  /** AI 가 답한 파일 하나: 묻기 전의 글 · 답을 넣은 글 · 살펴본 결과. */
-  record Answer(VirtualFile file, String path, String before, String after, EditState state) {
+  /** AI 가 답한 파일 하나: 묻기 전의 글 · 답을 넣은 글 · 살펴본 결과. create 가 있으면 그 절대 경로에 새로 만들 파일이고, file 은 인코딩 · 줄바꿈을 따를 파일이다. */
+  record Answer(VirtualFile file, String path, String before, String after, EditState state, @Nullable String create) {
+    Answer(VirtualFile file, String path, String before, String after, EditState state) { this(file, path, before, after, state, null); }
+
     /** 같이 고친 파일들(all)까지 보고 다시 살펴본 것. */
-    Answer checked(Project project, EditState first, List<String> all) { return new Answer(file, path, before, after, first.calls(project, file.getName(), before, after, all)); }
+    Answer checked(Project project, EditState first, List<String> all) { return new Answer(file, path, before, after, first.calls(project, file.getName(), before, after, all), create); }
   }
 
   /** 고친 파일 하나. before 는 AI 에게 보낸 글이다. */
   static final class Edited {
     final VirtualFile file;
+    /** 새로 만들 파일의 절대 경로. 있는 파일이면 null. */
+    final @Nullable String create;
+    /** create 자리에 만든 파일. */
+    @Nullable VirtualFile made;
     final String path;
     final String before;
     final Document after;
@@ -88,6 +100,7 @@ final class FixReview extends DialogWrapper {
     /** 살펴볼 것이 있는 파일은 사용자가 보고 체크하게 둔다. */
     Edited(Answer a) {
       file = a.file();
+      create = a.create();
       path = a.path();
       before = a.before();
       after = EditorFactory.getInstance().createDocument(a.after());
@@ -95,13 +108,17 @@ final class FixReview extends DialogWrapper {
       List<String> lines = FileFormat.lines(new String(raw, file.getCharset()));
       format = String.join(" + ", lines) + (lines.isEmpty() ? "" : " · ") + file.getCharset().displayName() + (file.getBOM() == null ? "" : " BOM");
       List<String> notes = new ArrayList<>(List.of(a.state().text()));
-      if (lines.size() > 1) notes.add(EiDbBundle.message("codeflow.fix.review.mixed", String.join(" · ", lines)));
-      if (FileFormat.misread(raw, file.getCharset())) notes.add(EiDbBundle.message("codeflow.fix.review.misread", file.getCharset().displayName()));
+      if (create == null && lines.size() > 1) notes.add(EiDbBundle.message("codeflow.fix.review.mixed", String.join(" · ", lines)));
+      if (create == null && FileFormat.misread(raw, file.getCharset())) notes.add(EiDbBundle.message("codeflow.fix.review.misread", file.getCharset().displayName()));
       if (!unsupported().isEmpty()) notes.add(EiDbBundle.message("codeflow.fix.review.charset", file.getCharset().displayName(), String.join(" ", unsupported())));
       state = String.join(" · ", notes);
       bad = a.state().bad() || notes.size() > 1;
       on = !bad && changed();
     }
+
+    String name() { return path.substring(path.lastIndexOf('/') + 1); }
+
+    FileType type() { return create == null ? file.getFileType() : FileTypeManager.getInstance().getFileTypeByFileName(name()); }
 
     private byte[] raw() {
       try {
@@ -122,6 +139,8 @@ final class FixReview extends DialogWrapper {
   private final Project project;
   private final List<Edited> rows;
   private final Runnable applied;
+  /** 닫아도 rows 가 남아 다시 열 수 있다. 되돌린 뒤에도 applied 를 부른다. */
+  private final boolean kept;
   private final Model model = new Model();
   private final JBTable table = new JBTable(model);
   private final DiffRequestPanel diff;
@@ -130,11 +149,14 @@ final class FixReview extends DialogWrapper {
   };
 
   /** applied 는 소스에 넣은 뒤에 할 일. */
-  FixReview(Project project, List<Edited> rows, Runnable applied) {
+  FixReview(Project project, List<Edited> rows, Runnable applied) { this(project, rows, applied, false); }
+
+  FixReview(Project project, List<Edited> rows, Runnable applied, boolean kept) {
     super(project, true, IdeModalityType.MODELESS);
     this.project = project;
     this.rows = rows;
     this.applied = applied;
+    this.kept = kept;
     diff = DiffManager.getInstance().createRequestPanel(project, getDisposable(), null);
     setTitle(EiDbBundle.message("codeflow.fix.review.title"));
     setOKButtonText(EiDbBundle.message("codeflow.fix.review.apply"));
@@ -194,8 +216,10 @@ final class FixReview extends DialogWrapper {
     Edited r = rows.get(row);
     compare.setEnabled(!DbSettings.getInstance().connections().isEmpty() && MapperDoc.isMapperText(r.before));
     DiffContentFactory contents = DiffContentFactory.getInstance();
-    DiffContent before = contents.create(project, r.before, r.file);
-    diff.setRequest(new SimpleDiffRequest(r.path, before, contents.create(project, r.after, r.file), EiDbBundle.message("codeflow.fix.review.before"), EiDbBundle.message("codeflow.fix.review.after")), r);
+    boolean made = r.create != null;
+    DiffContent before = made ? contents.create(project, r.before, r.type()) : contents.create(project, r.before, r.file);
+    DiffContent after = made ? contents.create(project, r.after, r.type()) : contents.create(project, r.after, r.file);
+    diff.setRequest(new SimpleDiffRequest(r.path, before, after, EiDbBundle.message("codeflow.fix.review.before"), EiDbBundle.message("codeflow.fix.review.after")), r);
   }
 
   /** 체크한 파일들을 한 번에 넣는다. AI 가 고치는 동안 바뀐 파일은 넣지 않는다. */
@@ -210,20 +234,26 @@ final class FixReview extends DialogWrapper {
     List<String> errors = new ArrayList<>();
     List<String> strange = new ArrayList<>();
     for (Edited r : picked) {
-      if (!r.unsupported().isEmpty()) strange.add(r.file.getName() + " (" + r.file.getCharset().displayName() + ": " + String.join(" ", r.unsupported()) + ")");
-      int line = EditState.errorLine(project, r.file, r.after.getText());
+      if (!r.unsupported().isEmpty()) strange.add(r.name() + " (" + r.file.getCharset().displayName() + ": " + String.join(" ", r.unsupported()) + ")");
+      int line = EditState.errorLine(project, r.name(), r.type(), r.after.getText());
       if (line == 0) continue;
       state(r, EiDbBundle.message("codeflow.new.state.error", line), true);
-      errors.add(r.file.getName());
+      errors.add(r.name());
     }
     if (!errors.isEmpty() && Messages.showYesNoDialog(getContentPane(), EiDbBundle.message("codeflow.fix.review.errors", String.join(", ", errors)), getTitle(), Messages.getWarningIcon()) != Messages.YES) return;
     if (!strange.isEmpty() && Messages.showYesNoDialog(getContentPane(), EiDbBundle.message("codeflow.fix.review.charset.ask", String.join(", ", strange)), getTitle(), Messages.getWarningIcon()) != Messages.YES) return;
     List<VirtualFile> files = new ArrayList<>();
-    for (Edited r : picked) if (r.file.isValid()) files.add(r.file);
-    if (ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(files).hasReadonlyFiles()) return;
+    for (Edited r : picked) if (r.create == null && r.file.isValid()) files.add(r.file);
+    if (!files.isEmpty() && ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(files).hasReadonlyFiles()) return;
     Map<VirtualFile, String> from = new LinkedHashMap<>();
     Map<VirtualFile, String> to = new LinkedHashMap<>();
+    List<Edited> made = new ArrayList<>();
     for (Edited r : picked) {
+      if (r.create != null) {
+        if (LocalFileSystem.getInstance().refreshAndFindFileByPath(r.create) != null) state(r, EiDbBundle.message("codeflow.new.state.exists"), true);
+        else made.add(r);
+        continue;
+      }
       Document now = document(r.file);
       if (now == null || !now.getText().equals(r.before)) {
         state(r, EiDbBundle.message("codeflow.fix.review.changed"), true);
@@ -235,14 +265,41 @@ final class FixReview extends DialogWrapper {
       r.on = false;
       state(r, EiDbBundle.message("codeflow.fix.review.applied"), false);
     }
-    if (to.isEmpty()) return;
+    if (!make(made)) made.removeIf(r -> r.made == null);
+    if (to.isEmpty() && made.isEmpty()) return;
     write(project, to);
-    Notify.info(project, EiDbBundle.message("codeflow.fix.review.done", to.size()), EiDbBundle.message("codeflow.fix.review.undo"), () -> {
-      if (undo(project, from, to)) undone(from.keySet());
+    Notify.info(project, made.isEmpty() ? EiDbBundle.message("codeflow.fix.review.done", to.size()) : EiDbBundle.message("codeflow.fix.review.done.made", to.size(), made.size()), EiDbBundle.message("codeflow.fix.review.undo"), () -> {
+      if (undo(project, from, to, made)) undone(from.keySet(), made);
     });
     applied.run();
     // 아직 넣지 않은 것이 있으면 이어서 보게 창을 둔다.
     if (left() == 0) super.doOKAction();
+  }
+
+  /** 새 파일들을 만든다. 하나라도 못 만들면 알리고 false(만든 것은 made 가 있다). */
+  private boolean make(List<Edited> files) {
+    if (files.isEmpty()) return true;
+    try {
+      WriteCommandAction.writeCommandAction(project).withName(EiDbBundle.message("codeflow.fix.edit")).withGlobalUndo().run(() -> {
+        for (Edited r : files) {
+          int slash = r.create.lastIndexOf('/');
+          VirtualFile dir = VfsUtil.createDirectories(r.create.substring(0, slash));
+          VirtualFile f = dir.createChildData(this, r.create.substring(slash + 1));
+          f.setCharset(r.file.getCharset());
+          String separator = LoadTextUtil.detectLineSeparator(r.file, true);
+          VfsUtil.saveText(f, StringUtil.convertLineSeparators(r.after.getText(), separator == null ? "\n" : separator));
+          r.made = f;
+          r.applied = true;
+          r.on = false;
+          state(r, EiDbBundle.message("codeflow.new.state.made"), false);
+        }
+      });
+      return true;
+    }
+    catch (IOException e) {
+      Notify.error(project, EiDbBundle.message("codeflow.new.make.failed", String.valueOf(e.getMessage())));
+      return false;
+    }
   }
 
   private static @Nullable Document document(VirtualFile file) { return ReadAction.compute(() -> file.isValid() ? FileDocumentManager.getInstance().getDocument(file) : null); }
@@ -266,7 +323,7 @@ final class FixReview extends DialogWrapper {
   }
 
   /** 넣은 파일들을 모두 고치기 전으로 돌리고 저장한다. 사용자가 그만두면 false. 넣은 뒤 더 고친 파일이 있으면(빈칸 · import 는 저장할 때 바뀌어 세지 않는다) 묻는다. */
-  private static boolean undo(Project project, Map<VirtualFile, String> from, Map<VirtualFile, String> to) {
+  private static boolean undo(Project project, Map<VirtualFile, String> from, Map<VirtualFile, String> to, List<Edited> made) {
     Map<VirtualFile, String> back = new LinkedHashMap<>();
     List<String> more = new ArrayList<>();
     from.forEach((file, before) -> {
@@ -275,20 +332,38 @@ final class FixReview extends DialogWrapper {
       back.put(file, before);
       if (!bare(d.getText()).equals(bare(to.get(file)))) more.add(file.getName());
     });
-    if (back.isEmpty()) return true;
+    List<VirtualFile> delete = new ArrayList<>();
+    for (Edited r : made) {
+      if (r.made == null || !r.made.isValid()) continue;
+      delete.add(r.made);
+      Document d = document(r.made);
+      if (d != null && !bare(d.getText()).equals(bare(r.after.getText()))) more.add(r.name());
+    }
+    if (back.isEmpty() && delete.isEmpty()) return true;
     if (!more.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("codeflow.fix.review.undo.more", String.join(", ", more)), EiDbBundle.message("codeflow.fix.review.undo"), Messages.getWarningIcon()) != Messages.YES) return false;
-    if (ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(back.keySet()).hasReadonlyFiles()) return false;
+    if (!back.isEmpty() && ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(back.keySet()).hasReadonlyFiles()) return false;
     write(project, back);
+    try {
+      WriteCommandAction.writeCommandAction(project).withName(EiDbBundle.message("codeflow.fix.review.undo")).withGlobalUndo().run(() -> {
+        for (VirtualFile f : delete) f.delete(FixReview.class);
+      });
+    }
+    catch (IOException e) {
+      Notify.error(project, String.valueOf(e.getMessage()));
+      return false;
+    }
     return true;
   }
 
   /** 창이 아직 열려 있으면 되돌린 파일을 다시 넣을 수 있게 한다. */
-  private void undone(Set<VirtualFile> files) {
+  private void undone(Set<VirtualFile> files, List<Edited> made) {
     for (Edited r : rows) {
-      if (!files.contains(r.file)) continue;
+      if (r.create == null ? !files.contains(r.file) : !made.contains(r)) continue;
       r.applied = false;
+      r.made = null;
       state(r, EiDbBundle.message("codeflow.fix.review.undone"), false);
     }
+    if (kept) applied.run();
   }
 
   private static String bare(String text) { return text.replaceAll("(?m)^import .*$|\\s|\\*", ""); }
@@ -303,7 +378,7 @@ final class FixReview extends DialogWrapper {
   /** 몇 분 걸린 AI 답을 실수로 버리지 않게 묻는다. */
   @Override
   public void doCancelAction() {
-    if (left() == 0 || Messages.showYesNoDialog(getContentPane(), EiDbBundle.message("codeflow.fix.review.lose", left()), getTitle(), Messages.getQuestionIcon()) == Messages.YES) super.doCancelAction();
+    if (kept || left() == 0 || Messages.showYesNoDialog(getContentPane(), EiDbBundle.message("codeflow.fix.review.lose", left()), getTitle(), Messages.getQuestionIcon()) == Messages.YES) super.doCancelAction();
   }
 
   private void state(Edited r, String text, boolean bad) {
@@ -339,8 +414,8 @@ final class FixReview extends DialogWrapper {
       setBorder(null);
       Edited r = rows.get(row);
       if (column == FILE) {
-        setIcon(r.file.getFileType().getIcon());
-        append(r.file.getName());
+        setIcon(r.type().getIcon());
+        append(r.name());
         int slash = r.path.lastIndexOf('/');
         append("  " + r.format + (slash > 0 ? "  " + r.path.substring(0, slash) : ""), SimpleTextAttributes.GRAYED_ATTRIBUTES);
       }

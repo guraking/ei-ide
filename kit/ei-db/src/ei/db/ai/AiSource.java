@@ -11,9 +11,11 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +43,8 @@ public final class AiSource {
   public static final long MAX_FILE_BYTES = 512L * 1024;
   /** 색인할 파일 수 한도(메모리). 넘으면 그 뒤 파일은 건너뛰고 알린다. */
   static final int MAX_FILES = 80_000;
+  private static final long LARGE_BYTES = 8L * 1024 * 1024;
+  private static final Set<String> NAMED = Set.of("java", "xml", "sql");
   /** 보낼 파일 수, 한 파일에서 보내는 줄 묶음 크기와 이동 폭(줄). */
   static final int TOP_FILES = 6;
   static final int WINDOW = 60;
@@ -52,6 +56,8 @@ public final class AiSource {
   private static final int NAMED_FILES = 5;
   /** 파일 이름이 질문에 있을 때 더하는 점수(BM25 한 낱말 몫의 몇 배). */
   static final double NAME_BOOST = 8;
+  /** 규칙 파일의 「먼저 볼 곳」 에 든 파일의 점수를 올리는 배수. */
+  private static final double FIRST_BOOST = 1.5;
   /** 맨 앞 파일 점수의 이 비율이 안 되는 파일은 보내지 않는다. */
   private static final double SCORE_CUT = 0.4;
   /** 한글로만 물었을 때 파일에 들어 있어야 하는 질문 낱말의 비율(드문 낱말일수록 무겁게). */
@@ -61,6 +67,8 @@ public final class AiSource {
   private static final double K1 = 1.2;
   private static final double B = 0.75;
   private static final int MIN_WORD = 2;
+  /** 색인에 한글 낱말이 이만큼은 있어야 없는 낱말을 가린다. */
+  private static final int KOREAN_ENOUGH = 10;
   private static final int MAX_WORD = 48;
   private static final Pattern IDENT = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
   private static final Pattern HANGUL = Pattern.compile("[가-힣]+");
@@ -83,7 +91,14 @@ public final class AiSource {
     + "(이|가|을|를|은|는|도|의|에|에서|에는|로|으로|만|랑|이랑|하고|좀|야|인데|[해하할한돼되됐된].*)?"
     + "|.|에서|으로|까지|부터|이랑|에는|인데|는데|할까|인가|나요");
 
-  /** 찾은 조각: 루트 기준 경로 · 줄 범위(1부터) · 글. */
+  /** 이름씨 뒤에 붙는 조사와, 풀이말의 끝. */
+  private static final Pattern JOSA = Pattern.compile("(?<=[가-힣]{2})(?:에서는|에서|으로|에는|까지|부터|이랑|하고|[이가을를은는의에도로만랑과와])$");
+  private static final Pattern VERB = Pattern.compile(".*(?:는지|은지|줘|주세요|하게|되게|하고|하면|되면|해서|해야|한다|하는|되는|된|할|될|지난|남은|같이|함께|계산|표시|추가|변경|보이|보여).*");
+
+  /** 계산해서 보이거나 화면에 새로 만드는 것을 부르는 말. 소스에 없어도 이상하지 않다. */
+  private static final Pattern MADE = Pattern.compile(".*(?:일수|건수|개수|횟수|여부|합계|소계|총계|누계|평균|비율|순위|순번|경과|초과|미만|이상|이하|버튼|화면|목록|팝업|탭|칼럼|컬럼|필드|배지|아이콘|색|색상|글자|굵게|필터|정렬|검색|조회|조건|페이징|엑셀|다운로드|업로드|체크박스|콤보|메시지|알림|경고|오늘|어제|내일|기준|기능|옆|맨|왼쪽|오른쪽|위쪽|아래쪽|새로|모두|모든|각각|함수|메서드|유틸|클래스|테이블)");
+
+  /** 찾은 조각: 루트 기준 경로(루트가 여럿이면 루트 폴더 이름부터) · 줄 범위(1부터) · 글. */
   public record Hit(String path, int fromLine, int toLine, String text) {}
 
   /** 다시 읽은 결과: 지금 색인한 파일 수 · 이번에 다시 읽은 수 · 한도를 넘어 건너뛴 수. */
@@ -110,6 +125,10 @@ public final class AiSource {
   private long totalLength;
   private long refreshedAt;
   private boolean built;
+  /** 한도를 넘어 색인하지 못한 파일이 있다. */
+  private boolean partial;
+  /** 너무 커서 색인하지 않은 자바 · XML · SQL. 이름이 있는지 볼 때만 읽는다. */
+  private final Set<Path> large = new LinkedHashSet<>();
 
   public AiSource(List<Path> roots) {
     this.roots = List.copyOf(roots);
@@ -131,6 +150,7 @@ public final class AiSource {
     Set<Path> seen = new HashSet<>();
     int[] read = {0};
     int[] skipped = {0};
+    large.clear();
     for (Path root : roots) {
       if (!Files.isDirectory(root)) continue;
       Files.walkFileTree(root, new SimpleFileVisitor<>() {
@@ -142,6 +162,7 @@ public final class AiSource {
 
         @Override
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+          if (attrs.isRegularFile() && attrs.size() > MAX_FILE_BYTES && attrs.size() <= LARGE_BYTES && NAMED.contains(extension(file))) large.add(file);
           if (!attrs.isRegularFile() || attrs.size() > MAX_FILE_BYTES || !EXTS.contains(extension(file))) return FileVisitResult.CONTINUE;
           seen.add(file);
           Integer id = byPath.get(file);
@@ -156,7 +177,7 @@ public final class AiSource {
             return FileVisitResult.CONTINUE;
           }
           try {
-            add(file, root.relativize(file).toString().replace('\\', '/'), attrs.size(), modified, read(file));
+            add(file, (roots.size() > 1 ? root.getFileName() + "/" : "") + root.relativize(file).toString().replace('\\', '/'), attrs.size(), modified, read(file));
             read[0]++;
             if (read[0] % 500 == 0) progress.accept("소스 인덱싱 중… " + read[0] + "개");
           }
@@ -175,6 +196,7 @@ public final class AiSource {
     }
     for (Path p : new ArrayList<>(byPath.keySet())) if (!seen.contains(p)) remove(byPath.get(p));
     built = true;
+    partial = skipped[0] > 0;
     refreshedAt = System.currentTimeMillis();
     return new Stats(byPath.size(), read[0], skipped[0]);
   }
@@ -222,7 +244,7 @@ public final class AiSource {
       String name = low.substring(low.lastIndexOf('/') + 1);
       (name.startsWith(parts[0]) ? starts : rest).add(rel);
     }
-    java.util.Comparator<String> order = java.util.Comparator.comparingInt(String::length).thenComparing(java.util.Comparator.naturalOrder());
+    Comparator<String> order = Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder());
     starts.sort(order);
     rest.sort(order);
     starts.addAll(rest);
@@ -248,6 +270,52 @@ public final class AiSource {
     catch (java.nio.charset.CharacterCodingException e) {
       return new String(bytes, LEGACY);
     }
+  }
+
+  /** 이름이 색인한 소스 어디엔가 있는가(대소문자 무시). 색인이 온전하지 않거나 색인하지 않는 낱말이면 없다고 할 수 없어 true. */
+  public synchronized boolean has(String name) {
+    String w = name.toLowerCase(Locale.ROOT);
+    if (!built || partial || w.length() < MIN_WORD || w.length() > MAX_WORD || STOP.contains(w) || !IDENT.matcher(w).matches()) return true;
+    if (postings.containsKey(w) && !documents(w).isEmpty()) return true;
+    Pattern p = Pattern.compile("(?i)(?<![\\w$])" + Pattern.quote(w) + "(?![\\w$])");
+    for (Path f : large) {
+      try {
+        if (p.matcher(read(f)).find()) return true;
+      }
+      catch (IOException e) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 질문의 한글 낱말 가운데 소스 어디에도 안 나오는 것. all 은 하나도 안 나왔는가: 다른 것을 묻는 질문일 수 있다. */
+  public record Absent(List<String> words, boolean all) {
+    static final Absent NONE = new Absent(List.of(), false);
+  }
+
+  /** 소스에 한글이 거의 없어 견줄 수 없으면 빈 목록. */
+  public synchronized Absent absent(String question) {
+    int korean = 0;
+    for (String w : postings.keySet()) if (HANGUL.matcher(w).lookingAt() && ++korean == KOREAN_ENOUGH) break;
+    if (!built || partial || korean < KOREAN_ENOUGH) return Absent.NONE;
+    Set<String> out = new LinkedHashSet<>();
+    boolean any = false;
+    Matcher m = HANGUL.matcher(question);
+    while (m.find()) {
+      String word = JOSA.matcher(m.group()).replaceFirst("");
+      if (word.length() < MIN_WORD || ASK_KOREAN.matcher(m.group()).matches() || VERB.matcher(m.group()).matches() || MADE.matcher(word).matches()) continue;
+      Set<Integer> in = null;
+      for (int k = 0; k + 2 <= word.length(); k++) {
+        String part = word.substring(k, k + 2);
+        Set<Integer> has = postings.containsKey(part) ? new HashSet<>(documents(part)) : Set.of();
+        if (in == null) in = new HashSet<>(has);
+        else in.retainAll(has);
+      }
+      if (in.isEmpty()) out.add(word);
+      else any = true;
+    }
+    return new Absent(List.copyOf(out), !out.isEmpty() && !any);
   }
 
   /** 질문과 가장 관련 있는 조각들. 글 길이 합이 limit(글자)를 넘지 않게 자른다. 색인이 없거나 관련이 뚜렷한 파일이 없으면 빈 목록. */
@@ -295,13 +363,43 @@ public final class AiSource {
     return out.size() > NAMED_FILES ? List.of() : out;
   }
 
+  /**
+   * 이름이 file 과 이어진 파일들의 경로: OrderService → Order 로 시작하는 파일(OrderDto · OrderMapper.xml · OrderList.vue).
+   * 이름이 한 낱말이면(index.vue) 폴더 이름으로 본다. 같은 루트의 것 · 짧은 경로부터 limit 개.
+   */
+  public synchronized List<String> family(Path file, int limit) {
+    String stem = stem(baseName(file));
+    if (stem.isEmpty() && file.getParent() != null) stem = String.valueOf(file.getParent().getFileName());
+    String low = stem.toLowerCase(Locale.ROOT);
+    if (low.length() <= MIN_WORD) return List.of();
+    Path home = null;
+    for (Path r : roots) if (file.startsWith(r)) home = r;
+    List<Path> found = new ArrayList<>();
+    for (Path p : byPath.keySet()) if (!p.equals(file) && baseName(p).toLowerCase(Locale.ROOT).startsWith(low)) found.add(p);
+    Path own = home;
+    found.sort(Comparator.comparing((Path p) -> own == null || !p.startsWith(own)).thenComparing(p -> relative(p).length()).thenComparing(Comparator.naturalOrder()));
+    List<String> out = new ArrayList<>();
+    for (Path p : found) if (out.size() < limit) out.add(relative(p));
+    return out;
+  }
+
+  /** 맨 뒤 낱말을 뺀 이름. 한 낱말이면 빈 글. */
+  private static String stem(String name) {
+    String[] words = name.split("(?<=[a-z0-9])(?=[A-Z])|[_-]");
+    return words.length < 2 ? "" : name.substring(0, name.length() - words[words.length - 1].length()).replaceAll("[_-]+$", "");
+  }
+
   /** 색인한 파일의 루트 기준 경로. */
   public synchronized String relative(Path file) {
-    return docs.get(byPath.get(file)).relative();
+    Integer doc = byPath.get(file);
+    return doc == null ? file.toString() : docs.get(doc).relative();
   }
 
   /** exclude: 이미 같이 보내서 또 보내지 않을 파일. */
-  public synchronized List<Hit> search(String query, int limit, Set<Path> exclude) {
+  public List<Hit> search(String query, int limit, Set<Path> exclude) { return search(query, limit, exclude, List.of()); }
+
+  /** first: 비슷하게 맞으면 먼저 볼 폴더들. */
+  public synchronized List<Hit> search(String query, int limit, Set<Path> exclude, List<String> first) {
     StringBuilder kept = new StringBuilder();
     Set<String> names = names(query);
     Matcher m = IDENT.matcher(query);
@@ -347,6 +445,7 @@ public final class AiSource {
         score.merge(e.getValue(), NAME_BOOST * Math.max(1, maxIdf), Double::sum);
       }
     }
+    if (!first.isEmpty()) score.replaceAll((doc, v) -> AiRules.under(docs.get(doc).path().toString(), first) ? v * FIRST_BOOST : v);
     Map<Integer, Double> covered = containing.isEmpty() && named.isEmpty() ? covered(korean, idf, live) : null;
     List<Map.Entry<Integer, Double>> ranked = new ArrayList<>(score.entrySet());
     ranked.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));

@@ -64,11 +64,15 @@ public final class AiParts {
   /** 자리가 있으면 통째로 보내는 파일인가. */
   public static boolean whole(String text, int limit) { return text.length() <= limit * SLACK; }
 
-  static String shorten(String text, Set<String> asked, int limit) {
+  /** limit 글자가 넘으면 asked(소문자 이름)의 메서드 · 쿼리를 골라 보인다. 그런 것이 없으면 앞부분만. */
+  public static String shorten(String text, Set<String> asked, int limit) {
     if (text.length() <= limit) return text;
     String picked = AiMethods.pick(text, asked, limit);
     return picked != null ? picked : text.substring(0, limit) + "\n…(길어서 " + (text.length() - limit) + "자 줄임)";
   }
+
+  /** asked(소문자 이름)의 메서드 · 쿼리와 그것이 부르는 것만. 그런 것이 없으면 null. */
+  public static String pick(String text, Set<String> asked, int limit) { return AiMethods.pick(text, asked, limit); }
 
   /** 앞 대화에서 HISTORY_LIMIT 에 드는 뒤쪽 것(질문 · 답 짝으로). */
   public static List<AiChat.Message> recent(List<AiChat.Message> history) {

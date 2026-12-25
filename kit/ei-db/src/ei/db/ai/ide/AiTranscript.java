@@ -142,6 +142,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     revalidate();
   }
 
+  /** 안에 든 것의 높이가 바뀌었다. */
+  void grown() { following(() -> {}); }
+
   /** change 전에 맨 아래를 보고 있었으면 change 뒤에도 맨 아래를 보인다. */
   private void following(Runnable change) {
     JScrollBar bar = scroll.getVerticalScrollBar();
@@ -202,7 +205,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 고를 수 있고 폭에 맞춰 줄이 바뀌는 글. */
-  private static JBTextArea plain(String text) {
+  static JBTextArea plain(String text) {
     JBTextArea area = new JBTextArea(text);
     area.setEditable(false);
     area.setLineWrap(true);
@@ -273,13 +276,14 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (!render.isRunning()) render.start();
     }
 
-    /** 같이 보낸 소스: 한 줄로 접어 두고 누르면 파일이 한 줄에 하나씩 펼쳐진다. */
-    void sources(List<String> names) {
+    /** AI 에게 보낸 것: 한 줄로 접어 두고 누르면 한 줄에 하나씩 펼쳐진다. title 은 {0} 에 개수가 들어가는 글의 키. */
+    void sources(String title, List<String> names) {
+      if (names.isEmpty()) return;
       JBTextArea list = plain(String.join("\n", names));
       list.setForeground(NamedColorUtil.getInactiveTextColor());
       list.setBorder(JBUI.Borders.emptyLeft(20));
       list.setVisible(false);
-      ActionLink link = new ActionLink(EiDbBundle.message("ai.source.found", names.size()));
+      ActionLink link = new ActionLink(EiDbBundle.message(title, names.size()));
       link.setIcon(AllIcons.General.ArrowRight);
       link.addActionListener(e -> {
         list.setVisible(!list.isVisible());
@@ -290,6 +294,22 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       p.add(left(link));
       p.add(list);
       following(() -> add(p, getComponentZOrder(body)));
+    }
+
+    /** 지금까지 받은 답을 지우고 다시 기다린다(소스를 더 달라고 한 답 · 계획을 다시 쓰게 할 때). */
+    void restart(String text) {
+      render.stop();
+      answer.setLength(0);
+      following(() -> cut(0));
+      waiting(text);
+    }
+
+    /** 답의 글 대신 계획 카드를 보인다. 답을 마친 뒤에 부른다. */
+    void card(JComponent card) {
+      following(() -> {
+        body.setVisible(false);
+        add(card, getComponentZOrder(body));
+      });
     }
 
     /** 답 위에 적는 알림(규칙 파일을 못 읽음 · 잘림). */
@@ -368,7 +388,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
   }
 
-  private static JComponent left(JComponent c) {
+  static JComponent left(JComponent c) {
     JPanel p = new NonOpaquePanel(new BorderLayout());
     p.add(c, BorderLayout.WEST);
     return p;
@@ -616,7 +636,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 위에서 아래로, 폭은 모두 채우고 높이는 그 폭에서 필요한 만큼. 안 보이는 것은 건너뛴다. */
-  private record Stack(int gap) implements LayoutManager {
+  record Stack(int gap) implements LayoutManager {
     @Override public void addLayoutComponent(String name, Component c) {}
     @Override public void removeLayoutComponent(Component c) {}
     @Override public Dimension minimumLayoutSize(Container p) { return new Dimension(); }

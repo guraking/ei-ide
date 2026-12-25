@@ -255,6 +255,14 @@ public class MapperSqlScanCheck {
     eq(MapperSqlScan.systemName("V$SESSION"), true);
     eq(MapperSqlScan.systemName("TB_USER"), false);
 
+    // 고치며 새로 쓴 테이블 · 칼럼과, 바뀐 문장만.
+    String was = "<mapper namespace=\"a\"><select id=\"a\">SELECT o.A FROM TB_A o</select><select id=\"b\">SELECT B FROM TB_B</select></mapper>";
+    String now = was.replace("o.A FROM TB_A o", "o.A, s.QTY FROM TB_A o, TB_S s");
+    eq(MapperSqlScan.fresh(was, now), List.of("TB_S", "TB_S.QTY"));
+    eq(MapperSqlScan.fresh(was, was), List.of());
+    eq(MapperSqlScan.changed(was, now).contains("TB_S") && !MapperSqlScan.changed(was, now).contains("TB_B"), true);
+    eq(MapperSqlScan.changed(was, was), "");
+
     // 큰 문장도 한 번 훑기로 끝난다(문장 길이에 비례).
     StringBuilder big = new StringBuilder("SELECT a.C0");
     for (int i = 1; i < 20000; i++) big.append(", a.C").append(i);

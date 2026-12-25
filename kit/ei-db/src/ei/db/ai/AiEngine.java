@@ -332,8 +332,8 @@ public final class AiEngine {
     return start(home, model, false, progress);
   }
 
-  /** restart 면 같은 모델이 켜져 있어도 끄고 다시 켠다(그래픽 카드를 바꿨을 때). */
-  public static Running start(Path home, Path model, boolean restart, Consumer<String> progress) throws IOException, InterruptedException {
+  /** restart 면 같은 모델이 켜져 있어도 끄고 다시 켠다(그래픽 카드를 바꿨을 때). 여러 곳에서 같이 불러도 엔진은 하나만 켠다. */
+  public static synchronized Running start(Path home, Path model, boolean restart, Consumer<String> progress) throws IOException, InterruptedException {
     Optional<Running> now = running();
     if (!restart && now.isPresent() && now.get().model().equals(model.getFileName().toString())) return now.get();
     Path ngram = separateNgram(model);
@@ -405,7 +405,13 @@ public final class AiEngine {
         progress.accept(label(variant) + "로 켰습니다.");
         return null;
       }
-      Thread.sleep(POLL_MILLIS);
+      try {
+        Thread.sleep(POLL_MILLIS);
+      }
+      catch (InterruptedException e) {
+        p.destroy();
+        throw e;
+      }
     }
     p.destroy();
     return "시간 안에 켜지지 않았습니다." + tail(log);

@@ -1,6 +1,7 @@
 package ei.db.ai.ide;
 
 import com.intellij.ui.JBColor;
+import com.intellij.ui.components.panels.NonOpaquePanel;
 import com.intellij.util.ui.GraphicsUtil;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
@@ -12,6 +13,8 @@ import javax.swing.plaf.basic.BasicGraphicsUtils;
 import javax.swing.plaf.basic.BasicToggleButtonUI;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 
 /** 「AI 대화」 창의 작은 둥근 버튼. 켜고 끄는 것은 켜지면 바탕이 차고, 누르기만 하는 것은 마우스를 올리면 바탕이 찬다. */
 final class AiChip extends JToggleButton {
@@ -75,14 +78,14 @@ final class AiChip extends JToggleButton {
     setBorder(JBUI.Borders.empty(3, 6));
   }
 
-  /** 글이 길어도 놓인 줄의 폭을 넘지 않는다(넘는 글은 … 로 줄어든다). */
+  /** 글이 길어도 놓인 줄의 폭을 넘지 않는다(넘는 글은 … 로 줄어든다). Row 는 스스로 줄인다. */
   @Override
   public Dimension getPreferredSize() {
     Dimension d = super.getPreferredSize();
     // 아이콘이 있는 것과 없는 것의 높이가 같게.
     d.height = Math.max(d.height, JBUI.scale(ICON) + getInsets().top + getInsets().bottom);
     Container p = getParent();
-    if (p != null && p.getWidth() > 0) d.width = Math.min(d.width, p.getWidth() - JBUI.scale(2 * ARC));
+    if (p != null && !(p instanceof Row) && p.getWidth() > 0) d.width = Math.min(d.width, p.getWidth() - JBUI.scale(2 * ARC));
     return d;
   }
 
@@ -112,6 +115,94 @@ final class AiChip extends JToggleButton {
   private static Shape shape(JComponent c, double inset) {
     double arc = JBUI.scale(ARC);
     return new RoundRectangle2D.Double(inset, inset, c.getWidth() - 2 * inset, c.getHeight() - 2 * inset, arc, arc);
+  }
+
+  /** 줄이 바뀌지 않는 한 줄. 좁으면 글이 있는 것 가운데 가장 긴 것부터 … 로 줄인다. last 는 오른쪽 끝에 붙는다. */
+  static final class Row extends NonOpaquePanel implements LayoutManager {
+    private static final int LEAST = 28;
+    private final int gap;
+    private Component last;
+    private Component first;
+
+    Row(int gap) {
+      super((LayoutManager)null);
+      this.gap = gap;
+      setLayout(this);
+    }
+
+    Row last(Component c) {
+      last = c;
+      add(c);
+      return this;
+    }
+
+    /** 자리가 모자라면 c 를 먼저 줄인다. */
+    void yields(Component c) { first = c; }
+
+    private static boolean shrinks(Component c) {
+      String text = c instanceof AbstractButton b ? b.getText() : c instanceof JLabel l ? l.getText() : null;
+      return text != null && !text.isEmpty();
+    }
+
+    @Override
+    public void layoutContainer(Container p) {
+      Insets in = p.getInsets();
+      int g = JBUI.scale(gap);
+      List<Component> shown = new ArrayList<>();
+      for (Component c : p.getComponents()) if (c.isVisible()) shown.add(c);
+      int[] widths = new int[shown.size()];
+      int over = in.left + in.right + Math.max(0, shown.size() - 1) * g - p.getWidth();
+      for (int i = 0; i < widths.length; i++) over += widths[i] = shown.get(i).getPreferredSize().width;
+      int early = shown.indexOf(first);
+      if (early >= 0 && over > 0) {
+        int cut = Math.max(0, Math.min(over, widths[early] - JBUI.scale(LEAST)));
+        widths[early] -= cut;
+        over -= cut;
+      }
+      while (over > 0) {
+        int longest = -1;
+        int second = JBUI.scale(LEAST);
+        for (int i = 0; i < widths.length; i++) {
+          if (!shrinks(shown.get(i)) || widths[i] <= second) continue;
+          if (longest < 0 || widths[i] > widths[longest]) {
+            if (longest >= 0) second = widths[longest];
+            longest = i;
+          }
+          else second = widths[i];
+        }
+        if (longest < 0) break;
+        int cut = Math.min(over, Math.max(1, widths[longest] - second));
+        widths[longest] -= cut;
+        over -= cut;
+      }
+      int x = in.left;
+      int height = p.getHeight() - in.top - in.bottom;
+      for (int i = 0; i < widths.length; i++) {
+        Component c = shown.get(i);
+        int h = Math.min(height, c.getPreferredSize().height);
+        int at = c == last ? Math.max(x, p.getWidth() - in.right - widths[i]) : x;
+        c.setBounds(at, in.top + (height - h) / 2, widths[i], h);
+        x += widths[i] + g;
+      }
+    }
+
+    @Override
+    public Dimension preferredLayoutSize(Container p) {
+      Insets in = p.getInsets();
+      int w = 0;
+      int h = 0;
+      for (Component c : p.getComponents()) {
+        if (!c.isVisible()) continue;
+        Dimension d = c.getPreferredSize();
+        w += (w > 0 ? JBUI.scale(gap) : 0) + d.width;
+        h = Math.max(h, d.height);
+      }
+      return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
+    }
+
+    @Override public Dimension minimumLayoutSize(Container p) { return new Dimension(0, preferredLayoutSize(p).height); }
+    @Override public void addLayoutComponent(String name, Component c) {}
+    @Override public void removeLayoutComponent(Component c) {}
   }
 
   /** 모서리가 둥근 상자. line 이 null 이면 테두리가 없다. 안에 든 것도 모서리에서 잘린다. */
