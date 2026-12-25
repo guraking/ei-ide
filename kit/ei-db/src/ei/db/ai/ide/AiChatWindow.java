@@ -205,7 +205,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 엔진을 켜는 동안 쥐는 자물쇠. */
   private static final Object STARTING = new Object();
   private static final double GB = 1024.0 * 1024 * 1024;
-  /** 다시 보내는 앞 대화 수(질문 + 답). */
   /** 앞 대화 요약의 길이(글자). */
   private static final int MEMO_LIMIT = 4_000;
   /** 엔진을 이 IDE 가 켰는지. IDE 를 끌 때 그때만 끈다. */
@@ -1265,9 +1264,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
     List<VirtualFile> near = k.current() == null ? List.of() : List.of(k.current());
     boolean checked = false;
     boolean enough = false;
+    Reply planned = null;
     for (int round = 0; ; round++) {
       Reply r = reply(k);
-      if (r.stopped() || enough) return r;
+      if (r.stopped()) return r;
+      // 소스를 더 받고 「그대로 하면 된다」 고만 답하면 앞의 계획이 맞다.
+      if (planned != null && (enough || !Plan.onlyNeeds(r.text())) && Plan.parse(r.text()).steps().isEmpty() && Plan.parse(r.text()).questions().isEmpty()) return planned;
+      if (enough) return r;
       int left = k.room().left(k.msgs()) - r.text().length();
       if (!Plan.onlyNeeds(r.text())) {
         if (checked || left < SourceShare.LEAST) return r;
@@ -1277,6 +1280,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         Set<String> had = Set.copyOf(k.already());
         SourceShare.Shared gap = names.isEmpty() ? null : whileNotStopped(() -> SourceShare.unsent(project, names, near, k.already(), left));
         if (gap == null || gap.sent().isEmpty()) return r;
+        if (k.planning() && !Plan.parse(r.text()).steps().isEmpty()) planned = r;
         onTurn(t -> t.restart(EiDbBundle.message("ai.gap.reading")));
         read(k, gap);
         k.msgs().add(AiChat.Message.assistant(r.text()));
@@ -1657,7 +1661,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (at.file().isValid()) new OpenFileDescriptor(project, at.file(), at.offset()).navigate(true);
       });
     }
-    if (r.stopped()) t.note(EiDbBundle.message("ai.stopped"));
+    // 답이 길어 끊긴 것은 답 끝에 적혀 있다.
+    if (r.stopped() && stop.get()) t.note(EiDbBundle.message("ai.stopped"));
     String next = EiDbBundle.message(again ? "ai.wrong.again" : "ai.wrong.ask");
     if (!r.invented().isEmpty()) t.error(EiDbBundle.message("ai.invented", next, String.join("\n", r.invented())));
     if (!r.wrong().isEmpty()) t.error(EiDbBundle.message("ai.db.wrong", db.name, next, String.join(", ", r.wrong())));

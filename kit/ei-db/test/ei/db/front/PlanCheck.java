@@ -131,9 +131,9 @@ public final class PlanCheck {
     eq(Plan.markdown(titled.steps().get(0).task()), "- `onDtChange`: `cond.bgnDt` 에 넣는다\n- `required`: 뺀다\n");
     eq(Plan.markdown("save() 가 TB_ORDER 를 읽는다. API 는 그대로\n\n2. OrderDto.java 의 null 확인"), "- `save()` 가 `TB_ORDER` 를 읽는다. API 는 그대로\n- `OrderDto.java` 의 null 확인\n");
     // 고쳐 달라는 말이 없으면 분석이다.
-    for (String q : List.of("이 화면 분석해줘", "저장 흐름 설명해줘", "위험한 코드 있는지 찾아줘", "수정할 곳 알려줘", "왜 null 이 들어가?", "고치지 말고 문제만 봐줘", "분석만 해줘", "이거 수정하면 어떻게 돼?"))
+    for (String q : List.of("이 화면 분석해줘", "저장 흐름 설명해줘", "위험한 코드 있는지 찾아줘", "수정할 곳 알려줘", "왜 null 이 들어가?", "고치지 말고 문제만 봐줘", "분석만 해줘", "이거 수정하면 어떻게 돼?", "저장 처리 흐름", "에러 처리 어떻게 하고 있어?", "정렬 설정 설명해줘", "이거 연결해주는 데가 어디야?", "비교해줘"))
       eq(q + Plan.explains(q, false), q + true);
-    for (String q : List.of("null 체크 추가해줘", "목록에 납기일 보여줘", "버그 찾아서 고쳐줘", "정렬을 최신순으로 바꿔 줄 수 있어?", "조회 조건에 상태를 넣어줘", "쿼리 짜줘"))
+    for (String q : List.of("null 체크 추가해줘", "목록에 납기일 보여줘", "버그 찾아서 고쳐줘", "정렬을 최신순으로 바꿔 줄 수 있어?", "조회 조건에 상태를 넣어줘", "쿼리 짜줘", "수량이 비었을 때 막아줘", "null 처리 해줘", "날짜 형식 맞춰 주세요", "버튼 숨겨줄 수 있어?"))
       eq(q + Plan.explains(q, false), q + false);
     // 계획을 두고 주고받는 중에는 묻는 말만 분석이다.
     eq(Plan.explains("응 그대로", true), false);

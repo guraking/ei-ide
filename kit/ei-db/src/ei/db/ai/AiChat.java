@@ -63,6 +63,8 @@ public final class AiChat {
   static final String TOOL_OPEN = "<tool_response>";
   private static final String TOOL_CLOSE = "</tool_response>";
   private static final String DATA = "data:";
+  /** 꺼지는 엔진이 보내는 에러. */
+  private static final String CLOSING = "shutting down";
   private static final String DONE = "[DONE]";
 
   /** Qwen 이 권하는 값: 생각 켬 0.6 / 0.95, 끔 0.7 / 0.8, top_k 20. */
@@ -148,6 +150,7 @@ public final class AiChat {
     });
     StringBuilder answer = new StringBuilder();
     boolean full = false;
+    boolean ended = false;
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
@@ -173,18 +176,25 @@ public final class AiChat {
             int read = read(line);
             if (read >= 0) onRead.accept(read);
             full |= full(line);
+            ended |= line.contains("\"finish_reason\":\"");
             p = piece(line);
           }
           catch (IllegalArgumentException | IllegalStateException e) {
+            if (String.valueOf(e.getMessage()).contains(CLOSING)) throw lost(new IOException(e.getMessage()));
             throw new IOException("엔진 답을 읽지 못했습니다: " + e.getMessage(), e);
           }
           if (p == null) {
-            if (line.startsWith(DATA) && line.substring(DATA.length()).trim().equals(DONE)) break;
+            if (line.startsWith(DATA) && line.substring(DATA.length()).trim().equals(DONE)) {
+              ended = true;
+              break;
+            }
             continue;
           }
           if (!p.thinking()) answer.append(p.text());
           onPiece.accept(p);
         }
+        // 끝났다는 표시 없이 끊기면 답이 덜 온 것이다.
+        if (!ended && !stop.get()) throw lost(new IOException("답이 끝나기 전에 끊김"));
       }
     }
     catch (IOException | UncheckedIOException e) {

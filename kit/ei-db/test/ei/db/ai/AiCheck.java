@@ -171,6 +171,8 @@ public class AiCheck {
     eq(AiLines.slice("x".repeat(100), new AiLines.Range(1, 1), "A.js", 10).contains("xxxxxxxxxx…"), true);
     eq(AiLines.want("a/B.java:3~9"), new AiLines.Want("a/B.java", new AiLines.Range(3, 9)));
     eq(AiLines.want("B.save"), new AiLines.Want("B.save", null));
+    eq(AiLines.want("B.java:0~0"), new AiLines.Want("B.java:0~0", null));
+    eq(AiLines.want("B.java:99999999999~1").lines(), null);
     String two = "class A {\n  void one() {\n    x();\n  }\n\n  void two() {\n  }\n}";
     eq(AiLines.map(two, "A.java", 500).contains("전체 8줄") && AiLines.map(two, "A.java", 500).contains("one 2~4, two 6~7"), true);
     AiParts.Fitted longFile = AiParts.fit(List.of(new AiParts.Part("[현재 파일]", "Big.java", Path.of("/p/Big.java"), "class Big {\n" + "  int a;\n".repeat(5_000) + "  void save() {\n  }\n}", Set.of(), AiParts.Rank.CURRENT)), Set.of(), 10_000);

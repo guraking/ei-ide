@@ -211,7 +211,7 @@ final class PlanCard extends NonOpaquePanel {
     quiet = false;
     if (o != null) {
       show(o.message(), o.bad());
-      time.setText(AiTranscript.finished(started));
+      time.setText(EiDbBundle.message("ai.plan.time", AiTranscript.finished(started)));
       time.setVisible(true);
     }
     refresh();

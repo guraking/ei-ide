@@ -241,6 +241,8 @@ public record Plan(List<String> questions, List<Step> steps) {
 
   private static final Pattern ONLY_LOOK = Pattern.compile("(?:분석|설명|리뷰|검토|확인|조사|파악|점검)만|(?:고치|수정하|바꾸|건드리)지\\s*(?:말|마)");
   private static final Pattern CHANGE = Pattern.compile("고쳐|짜\\s*(?:줘|주)|써\\s*(?:줘|주)|고치|수정|추가|바꿔|바꾸|변경|만들|삭제|제거|지워|지우|빼|넣|개선|구현|적용|리팩터|리팩토|옮겨|분리|없애|작성|표시|해결|필요(?:해|하다|합니다)|[되하보나]게|않게|(?:화면|목록|그리드|테이블|표|칼럼|컬럼|팝업|조건)에.*(?:보여|보이|나오)");
+  /** 해 달라고 할 때만 고치는 말인 것. 「처리 흐름」 처럼 이름으로도 쓰여, 뒤에 「줘」 가 붙어야 한다. */
+  private static final Pattern DO = Pattern.compile("(?:막아|맞춰|늘려|줄여|나눠|나누어|합쳐|묶어|채워|걸어|붙여|띄워|숨겨|감춰|닫아|열어|올려|내려|돌려|되돌려|살려|풀어|잡아|잠가|잠궈|켜|꺼|바로잡아|(?:처리|교체|대체|방지|설정|세팅|연결|반영|보완|보강|변환|통일|정렬|초기화|차단|비활성화|활성화|주석)\\s*(?:을|를)?\\s*해)\\s*(?:줘|주|줄|달라)");
   private static final Pattern ON_SCREEN = Pattern.compile("(?:화면|목록|그리드|표|칼럼|컬럼|팝업)에.*보여\\s*(?:줘|주)");
   private static final Pattern TELL = Pattern.compile("(?:알려|설명|보여|봐|찾아|분석|말해|정리|요약|확인|검토|점검|리뷰)\\S*\\s*(?:줘|주세요|줄래|주라|봐|볼래|달라)?\\S{0,2}$");
   private static final Pattern REQUEST = Pattern.compile("(?:줘|줘요|주세요|주라|줄래|줄\\s*수\\s*있\\S*|부탁\\S*|하자|해라|하세요|해)$");
@@ -263,6 +265,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       boolean tells = TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find();
       // 「왜 필요해?」 는 해 달라는 말이 아니다.
       boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
+      if (DO.matcher(s).find() && end && !tells) return false;
       if (CHANGE.matcher(s).find() && !tells && (end || !mark && !ASKS.matcher(s).find())) return false;
       asks |= tells || mark || ASKS.matcher(s).find();
     }

@@ -76,6 +76,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   private static final int GAP = 8;
   /** 말풍선이 넓어질 수 있는 대화 폭의 비율. */
   private static final double BUBBLE = 0.85;
+  /** 긴 질문은 이만큼만 보이고 접는다: 줄 수 · 글자 수. */
+  private static final int QUESTION_LINES = 12;
+  private static final int QUESTION_CHARS = 1_000;
+  /** 접힌 글의 칸이 복사할 전체 글. */
+  private static final Object FULL = new Object();
   private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
   private static final int MINUTE = 60;
   private static final String LINE_HEIGHT = "1.35";
@@ -187,7 +192,10 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   /** 오른쪽 둥근 말풍선. 짧으면 글 폭만큼, 길면 대화 폭의 BUBBLE 까지 넓어진다. */
   private static JComponent question(String text, LocalTime at) {
-    JBTextArea area = plain(text);
+    String head = head(text);
+    boolean folds = head.length() < text.stripTrailing().length();
+    JBTextArea area = plain(folds ? head + "…" : text);
+    area.putClientProperty(FULL, text);
     area.getAccessibleContext().setAccessibleName(EiDbBundle.message("ai.me"));
     JPanel bubble = new AiChip.Box(new BorderLayout(), mix(QUESTION));
     bubble.setBorder(JBUI.Borders.empty(GAP, 12));
@@ -218,12 +226,36 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     };
     row.add(bubble);
     JPanel under = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(2), 0));
+    if (folds) {
+      String all = EiDbBundle.message("ai.question.all", text.lines().count());
+      ActionLink[] link = new ActionLink[1];
+      link[0] = new ActionLink(all, e -> {
+        boolean open = link[0].getText().equals(all);
+        area.setText(open ? text : head + "…");
+        link[0].setText(open ? EiDbBundle.message("ai.question.fold") : all);
+      });
+      link[0].setFont(JBFont.small());
+      under.add(link[0]);
+    }
     under.add(gray(at.format(CLOCK)));
     under.add(copyButton(EiDbBundle.message("ai.copy.question"), () -> text));
     JPanel all = new NonOpaquePanel(new Stack(2));
     all.add(row);
     all.add(under);
     return all;
+  }
+
+  /** 접었을 때 보일 앞부분. 짧으면 그대로. */
+  private static String head(String text) {
+    int at = 0;
+    for (int n = 0; n < QUESTION_LINES; n++) {
+      at = text.indexOf('\n', at) + 1;
+      if (at == 0) {
+        at = text.length();
+        break;
+      }
+    }
+    return text.substring(0, Math.min(at, QUESTION_CHARS)).stripTrailing();
   }
 
   private static JBLabel gray(String text) {
@@ -262,6 +294,10 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       @Override
       public void actionPerformed(@NotNull AnActionEvent e) {
         String some = c.getSelectedText();
+        if ((some == null || some.isEmpty()) && c.getClientProperty(FULL) instanceof String full) {
+          AiTranscript.copy(full);
+          return;
+        }
         if (some == null || some.isEmpty()) c.selectAll();
         c.copy();
       }

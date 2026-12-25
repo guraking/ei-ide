@@ -22,7 +22,7 @@ public final class AiLines {
   private static final String RANGE = "(?:L|줄\\s*)?(\\d{1,6})\\s*줄?(?:\\s*[~∼～–-]\\s*L?(\\d{1,6})\\s*줄?)?";
   private static final Pattern AFTER_NAME = Pattern.compile("^\\s*:?\\s*" + RANGE + "\\s*$");
   private static final Pattern IN_PARENS = Pattern.compile("\\(\\s*(" + RANGE + ")\\s*\\)");
-  private static final Pattern WANT = Pattern.compile("(.+):(\\d+)~(\\d+)");
+  private static final Pattern WANT = Pattern.compile("(.+):(\\d{1,6}~\\d{1,6})");
 
   /** 괄호 안에 적은 줄 범위를 괄호 밖으로. */
   public static String opened(String line) { return IN_PARENS.matcher(line).replaceAll(" $1"); }
@@ -39,7 +39,8 @@ public final class AiLines {
   /** Want.toString 의 반대. */
   public static Want want(String text) {
     Matcher m = WANT.matcher(text);
-    return m.matches() ? new Want(m.group(1), new Range(Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)))) : new Want(text, null);
+    Range lines = m.matches() ? after(m.group(2)) : null;
+    return lines == null ? new Want(text, null) : new Want(m.group(1), lines);
   }
 
   /** 그 줄들에 줄 번호를 붙인 글. limit 글자까지만 넣고 어디까지인지 적는다. name 은 이어서 달라고 할 때 쓸 이름. */
