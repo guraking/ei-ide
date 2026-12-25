@@ -83,7 +83,7 @@ final class AiMethods {
     return n;
   }
 
-  private static List<Method> statements(String text) {
+  static List<Method> statements(String text) {
     List<Method> out = new ArrayList<>();
     Matcher m = STATEMENT.matcher(text);
     while (m.find()) out.add(new Method(m.group(2), m.start(), m.end()));
@@ -165,7 +165,7 @@ final class AiMethods {
   }
 
   /** 주석 · 문자열 안의 글자를 빈칸으로 바꾼다(길이는 그대로). */
-  private static String mask(String text) {
+  static String mask(String text) {
     char[] c = text.toCharArray();
     int k = 0;
     while (k < c.length) {

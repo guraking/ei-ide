@@ -1,5 +1,6 @@
 package ei.db.ai.ide;
 
+import com.intellij.ui.ColorUtil;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.components.panels.NonOpaquePanel;
 import com.intellij.util.ui.GraphicsUtil;
@@ -16,17 +17,22 @@ import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 「AI 대화」 창의 작은 둥근 버튼. 켜고 끄는 것은 켜지면 바탕이 차고, 누르기만 하는 것은 마우스를 올리면 바탕이 찬다. */
+/** 「AI 대화」 창의 작은 둥근 버튼. 켜고 끄는 것은 켜지면 강조색으로 차고, 붙이는 파일은 테두리만, 누르기만 하는 것은 마우스를 올리면 바탕이 찬다. */
 final class AiChip extends JToggleButton {
   static final int ARC = 8;
   private static final int ICON = 16;
-  /** 바탕색에 글자색을 섞는 정도: 켜짐 · 마우스를 올림 · 테두리. */
-  private static final double ON = 0.14;
+  /** 켜졌을 때 바탕색에 강조색을 섞는 정도. */
+  private static final double ON = 0.30;
+  /** 바탕색에 글자색을 섞는 정도: 마우스를 올림 · 테두리. */
   private static final double HOVER = 0.08;
+  /** 붙이지 않는 파일의 진하기. */
+  private static final float DIM = 0.6f;
   private static final double LINE = 0.18;
 
   private final boolean toggles;
   private boolean outlined;
+  /** 질문에 붙이는 파일. 켜면 붙고 끄면 흐려진다. */
+  private boolean attachment;
 
   private AiChip(String text, Icon icon, String tip, boolean toggles) {
     super(text, icon);
@@ -46,6 +52,13 @@ final class AiChip extends JToggleButton {
   static AiChip toggle(String text, String tip, boolean on) {
     AiChip c = new AiChip(text, null, tip, true);
     c.setSelected(on);
+    return c;
+  }
+
+  /** 질문에 붙이는 파일의 버튼. */
+  static AiChip attachment(String tip, boolean on) {
+    AiChip c = toggle("", tip, on);
+    c.attachment = true;
     return c;
   }
 
@@ -100,17 +113,21 @@ final class AiChip extends JToggleButton {
     GraphicsUtil.setupAAPainting(g2);
     boolean on = toggles && isSelected();
     boolean hover = isEnabled() && (getModel().isRollover() || getModel().isPressed());
-    if (on || hover) {
-      g2.setColor(AiTranscript.mix(on ? ON : HOVER));
+    boolean filled = on && !attachment;
+    if (filled || hover) {
+      g2.setColor(filled ? ColorUtil.mix(JBUI.CurrentTheme.ToolWindow.background(), accent(), ON) : AiTranscript.mix(HOVER));
       g2.fill(shape(this, 0));
     }
-    if (toggles || outlined || isFocusOwner()) {
-      g2.setColor(isFocusOwner() ? JBUI.CurrentTheme.Focus.focusColor() : AiTranscript.mix(LINE));
+    if (toggles && (on || !attachment) || outlined || isFocusOwner()) {
+      g2.setColor(isFocusOwner() ? JBUI.CurrentTheme.Focus.focusColor() : filled ? accent() : AiTranscript.mix(LINE));
       g2.draw(shape(this, 0.5));
     }
+    if (attachment && !on) g2.setComposite(AlphaComposite.SrcOver.derive(DIM));
     super.paintComponent(g2);
     g2.dispose();
   }
+
+  private static Color accent() { return JBUI.CurrentTheme.Button.defaultButtonColorStart(); }
 
   private static Shape shape(JComponent c, double inset) {
     double arc = JBUI.scale(ARC);

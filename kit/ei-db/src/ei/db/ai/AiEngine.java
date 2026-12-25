@@ -61,7 +61,13 @@ public final class AiEngine {
   private static final Duration EXIT_WAIT = Duration.ofSeconds(10);
   private static final HttpClient PINGER = HttpClient.newBuilder().connectTimeout(PING).build();
   /** 대화 한 번에 넣을 글 길이(토큰). 붙여 넣은 오류 로그(영어 약 20만 자)까지 읽게. 대화 칸은 8비트로 줄여 담아 약 1 GB. */
-  private static final int CONTEXT = 65536;
+  static final int CONTEXT = 65536;
+  /** 카드 메모리가 넉넉할 때의 글 길이(토큰). 이어지는 소스를 자르지 않고 보낸다. */
+  private static final int BIG_CONTEXT = 131072;
+  /** BIG_CONTEXT 로 켤 때 모델 말고 카드에 더 있어야 하는 메모리(바이트). 글 칸이 약 2 GB 다. */
+  private static final long BIG_ROOM = 3_000L * 1024 * 1024;
+  /** 글 길이를 토큰으로 재는 데 쓰는 글 길이(글자). */
+  private static final int SAMPLE = 60_000;
   private static final String KV_TYPE = "q8_0";
   /** 앞 대화 재사용 저장 칸(MB). 기본 8 GB 는 회사 PC 메모리에 크다. */
   private static final int CACHE_RAM_MB = 1024;
@@ -268,6 +274,51 @@ public final class AiEngine {
     }
   }
 
+  /** 크기가 size 인 모델을 cards 에 올릴 때의 글 길이(토큰). */
+  static int context(long size, List<AiGpus.Gpu> cards) { return !cards.isEmpty() && gpuShare(cards) >= size + BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
+
+  /** 켜진 엔진에 한 번에 보낼 수 있는 글 길이. 소스는 한글이 많을수록 토큰이 많아, text 를 엔진에 재어 보고 정한다. */
+  public static AiParts.Room room(int port, String text) {
+    try {
+      HttpRequest props = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/props")).timeout(PING).build();
+      HttpResponse<String> res = PINGER.send(props, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+      int context = res.statusCode() == 200 ? parseContext(res.body()) : 0;
+      if (context <= 0) return AiParts.Room.BASE;
+      String some = sample(text);
+      if (some.isBlank()) return AiParts.Room.of(context, 0);
+      HttpRequest count = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/tokenize")).timeout(PING).header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString("{\"content\":" + Json.quote(some) + "}", StandardCharsets.UTF_8)).build();
+      HttpResponse<String> tokens = PINGER.send(count, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+      int n = tokens.statusCode() == 200 && Json.at(Json.parse(tokens.body()), "tokens") instanceof List<?> l ? l.size() : 0;
+      return AiParts.Room.of(context, n == 0 ? 0 : (double)some.length() / n);
+    }
+    catch (IOException | IllegalArgumentException | IllegalStateException e) {
+      return AiParts.Room.BASE;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return AiParts.Room.BASE;
+    }
+  }
+
+  /** 긴 글에서 고르게 뽑은 SAMPLE 글자. */
+  static String sample(String text) {
+    if (text.length() <= SAMPLE) return text;
+    StringBuilder b = new StringBuilder();
+    int pieces = 12;
+    int size = SAMPLE / pieces;
+    for (int k = 0; k < pieces; k++) {
+      int from = (int)((long)(text.length() - size) * k / (pieces - 1));
+      b.append(text, from, from + size);
+    }
+    return b.toString();
+  }
+
+  /** 엔진의 글 길이(토큰). 모델이 받는 길이보다 크게 켜면 엔진이 줄인다. 못 읽으면 0. */
+  static int parseContext(String props) {
+    return Json.at(Json.parse(props), "default_generation_settings", "n_ctx") instanceof Number n ? n.intValue() : 0;
+  }
+
   static List<String> parseEfforts(String props) {
     Object root = Json.parse(props);
     Object caps = Json.at(root, "chat_template_caps", "reasoning_effort_levels");
@@ -382,9 +433,13 @@ public final class AiEngine {
         continue;
       }
       progress.accept(label(variant) + "로 모델을 올리는 중입니다(처음에는 1~3분 걸립니다).");
-      String failure = tryStart(exe, variant, model, ngram, variant.equals(CPU) ? List.of() : cards, variant.equals(CPU) ? null : vision, false, progress);
+      List<AiGpus.Gpu> use = variant.equals(CPU) ? List.of() : cards;
+      AiGpus.Gpu eyes = variant.equals(CPU) ? null : vision;
+      int context = context(modelBytes(model), use);
+      String failure = tryStart(exe, variant, model, ngram, use, eyes, context, false, progress);
+      if (failure != null && context > CONTEXT) failure = tryStart(exe, variant, model, ngram, use, eyes, CONTEXT, false, progress);
       // 그림 읽기를 남는 카드에 못 올리면 PC 메모리에 두고 다시 켠다.
-      if (failure != null && vision != null && !variant.equals(CPU)) failure = tryStart(exe, variant, model, ngram, cards, null, false, progress);
+      if (failure != null && eyes != null) failure = tryStart(exe, variant, model, ngram, use, null, CONTEXT, false, progress);
       if (failure == null) return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
       failures.add(label(variant) + ": " + failure);
       progress.accept(label(variant) + " 실패: " + failure);
@@ -415,7 +470,7 @@ public final class AiEngine {
     if (small == null || !Files.isRegularFile(exe) || free >= 0 && free < HELPER_MEMORY || (card.uuid() + small).equals(helperFailed)) return Optional.empty();
     progress.accept("남는 그래픽 카드 " + card.name() + " 에 작은 AI(" + shortName(small.getFileName().toString()) + ")를 올리는 중입니다.");
     Files.createDirectories(stateDir());
-    if (tryStart(exe, VARIANTS.get(0), small, null, List.of(card), null, true, progress) == null) return runningHelper();
+    if (tryStart(exe, VARIANTS.get(0), small, null, List.of(card), null, HELPER_CONTEXT, true, progress) == null) return runningHelper();
     helperFailed = card.uuid() + small;
     return Optional.empty();
   }
@@ -439,12 +494,12 @@ public final class AiEngine {
   }
 
   /** 성공하면 null, 실패하면 까닭. vision 은 그림 읽기 보조 파일을 올릴 다른 카드(없으면 PC 메모리), helper 면 남는 카드의 작은 AI. */
-  private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, boolean helper, Consumer<String> progress)
+  private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, int context, boolean helper, Consumer<String> progress)
     throws IOException, InterruptedException {
     int port = freePort();
     Path log = stateDir().resolve("engine-" + (helper ? "helper" : variant) + ".log");
     List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-m", model.toString(), "--host", "127.0.0.1", "--port", String.valueOf(port),
-                               "-c", String.valueOf(helper ? HELPER_CONTEXT : CONTEXT), "-ctk", KV_TYPE, "-ctv", KV_TYPE, "-np", "1", "--cache-ram", String.valueOf(helper ? HELPER_CACHE_MB : CACHE_RAM_MB),
+                               "-c", String.valueOf(context), "-ctk", KV_TYPE, "-ctv", KV_TYPE, "-np", "1", "--cache-ram", String.valueOf(helper ? HELPER_CACHE_MB : CACHE_RAM_MB),
                                "--jinja", "--no-webui", "-a", "moa"));
     if (variant.equals(CPU)) cmd.addAll(List.of("-ngl", "0"));
     Path eyes = helper ? null : visionFile(model);

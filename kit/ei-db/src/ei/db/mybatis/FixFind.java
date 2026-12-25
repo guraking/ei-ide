@@ -26,13 +26,15 @@ import java.util.concurrent.ConcurrentHashMap;
 /** 화면에서 부르는 API 와 그 서버 쪽을 모은다(「고칠 곳 찾기」 · 「새로 만들기」 탭이 같이 쓴다). 화면 스레드에서 부르지 않는다. */
 final class FixFind {
   static final int WHOLE = -1;
+  /** 화면 전체에 더해, 넘기기만 한 API · 자식 컴포넌트가 부르는 것까지. */
+  static final int REACH = -2;
 
   /** 왼쪽 한 줄: 화면의 호출 하나와 그 컨트롤러 후보 하나. api 가 null 이면 맞는 컨트롤러가 없다. many 는 후보 수. */
   record Link(FrontFlow.Call call, @Nullable CodeFlow.Api api, int many) {}
 
-  /** 화면에서 찾은 것 한 벌. own 은 우클릭한 버튼 · 함수가 부르는 API 들(화면 전체로 넓혔을 때만). places 는 API 마다 모은 서버 쪽 곳들(체크할 때 채운다). */
+  /** 화면에서 찾은 것 한 벌. lost 는 REACH 에서 못 따라간 API 이름들. own 은 우클릭한 버튼 · 함수가 부르는 API 들(화면 전체로 넓혔을 때만). places 는 API 마다 모은 서버 쪽 곳들(체크할 때 채운다). */
   record Traced(String start, boolean whole, Set<String> own, List<Link> links, List<FixTrace.Place> screens,
-                        Map<Link, List<FixTrace.Place>> screensOf, Map<String, Set<String>> labels, Map<String, FixTrace.Result> places, boolean cut) {}
+                        Map<Link, List<FixTrace.Place>> screensOf, Map<String, Set<String>> labels, Map<String, FixTrace.Result> places, boolean cut, List<FrontFlow.Lost> lost) {}
 
   private final Project project;
   /** 컨트롤러 URL 들과 그것을 읽을 때의 자바 수정 표시. */
@@ -42,7 +44,7 @@ final class FixFind {
   FixFind(Project project) { this.project = project; }
 
   /**
-   * file 의 offset 자리(버튼 · 함수)에서 부르는 API 와 거쳐 간 화면 쪽 곳들. offset 이 WHOLE 이면 파일 전체. 화면 파일이 아니면 null.
+   * file 의 offset 자리(버튼 · 함수)에서 부르는 API 와 거쳐 간 화면 쪽 곳들. offset 이 WHOLE · REACH 면 파일 전체. 화면 파일이 아니면 null.
    *
    * @param scenario 할 일이 여럿이면 true. 버튼에서 시작했어도 화면 전체를 본다(부르는 API 가 없는 자리면 늘 그렇다)
    */
@@ -56,7 +58,8 @@ final class FixFind {
     for (CodeFlow.Api a : known) endpoints.add(new UrlMatch.Endpoint(a.http(), a.url()));
 
     FrontFlow flow = source.flow();
-    FrontFlow.Found found = offset == WHOLE ? flow.whole(path) : flow.from(path, offset);
+    FrontFlow.Reach reach = offset == REACH ? flow.reach(path) : null;
+    FrontFlow.Found found = reach != null ? reach.found() : offset < 0 ? flow.whole(path) : flow.from(path, offset);
     if (found == null) return null;
     List<FrontFlow.Call> all = new ArrayList<>(found.calls());
     // 할 일이 여럿이면 저장 버튼에서 시작했어도 조회 · 목록의 일이 섞여 있다. 화면 전체에서 찾되 그 버튼의 것을 앞에 둔다.
@@ -106,7 +109,7 @@ final class FixFind {
     for (FixTrace.Place p : screens.values()) if (p.spot().kind() == FixSpot.Kind.SCREEN) files.add(p);
     String name = found.whole() ? EiDbBundle.message("codeflow.fix.whole", found.name()) : file.getName() + " · " + found.name();
     if (widen) name = EiDbBundle.message(nothing ? "codeflow.fix.wide.none" : "codeflow.fix.wide", name);
-    return new Traced(name, found.whole() || widen, own, out, files, of, labels, new ConcurrentHashMap<>(), found.cut() || whole != null && whole.cut());
+    return new Traced(name, found.whole() || widen, own, out, files, of, labels, new ConcurrentHashMap<>(), found.cut() || whole != null && whole.cut(), reach == null ? List.of() : reach.lost());
   }
 
   /** 컨트롤러 URL 들. 자바 소스가 그대로면 앞에 읽은 것을 쓴다. */

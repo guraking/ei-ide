@@ -5,6 +5,8 @@ import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
 import ei.db.ai.AiParts;
+import ei.db.ai.AiSource;
+import ei.db.ai.ide.AiSourceService;
 import ei.db.DbConfig;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,12 +20,14 @@ import java.util.Set;
 /** AI 가 「필요: 이름」 으로 달라고 한 소스 · 테이블을 찾아 이어 보낼 글을 만든다. 작업 스레드에서 부른다. */
 public final class SourceShare {
   /** 한 답에 소스를 더 보내는 횟수. 넘으면 있는 것으로 답하게 한다. */
-  public static final int ROUNDS = 3;
+  public static final int ROUNDS = 7;
   /** 한 번에 보내는 글 길이(글자). */
-  private static final int LIMIT = 60_000;
+  private static final int LIMIT = 100_000;
   /** 보낼 자리가 이보다 적으면(글자) 더 보내지 않고 있는 것으로 답하게 한다. */
   public static final int LEAST = 2_000;
-  public static final String ENOUGH = "소스는 여기까지만 보낼 수 있다. 「필요:」 를 쓰지 말고 지금까지 받은 것으로 답한다. 확실하지 않은 이름은 지어내지 말고 모른다고 적는다.";
+  /** 「검색:」 낱말 하나로 찾아 보내는 글 길이(글자). */
+  private static final int SEARCH = 14_000;
+  public static final String ENOUGH = "소스는 여기까지만 보낼 수 있다. 「필요:」 · 「검색:」 을 쓰지 말고 지금까지 받은 것으로 답한다. 확실하지 않은 이름은 지어내지 말고 모른다고 적는다.";
 
   /** 화면에 남길, 보낸 것 하나. path 는 파일이 아니면(라이브러리 · 테이블) null. */
   public record Sent(String label, @Nullable String path) {}
@@ -34,17 +38,18 @@ public final class SourceShare {
   private SourceShare() {}
 
   /**
+   * @param searches 「검색:」 으로 찾아 달라고 한 낱말들
    * @param working 이번에 고친(아직 저장하지 않은) 글들
    * @param near    지금 고치거나 보고 있는 파일들
    * @param removed 사용자가 보내지 않기로 한 경로들
-   * @param already 이미 보낸 글들. 같은 글을 또 보내지 않고, 보낸 것을 더한다
+   * @param already 이미 보낸 글들(경로 · 글)과 통째로 보낸 파일들(경로만). 같은 글을 또 보내지 않고, 보낸 것을 더한다
    * @param db      테이블을 읽을 접속. 없으면 null
    * @param room    이어 보낼 수 있는 글 길이(글자)
    */
-  public static Shared share(Project project, List<String> names, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room) {
+  public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room) {
     SourceFinder finder = new SourceFinder(project, working, near);
     SourceFinder.Found found = ReadAction.nonBlocking(() -> finder.find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
-    StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. 이제 답한다.\n");
+    StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. 충분하면 이제 답하고, 이 소스가 부르는 것까지 봐야 알 수 있으면 다시 달라고 한다.\n");
     List<Sent> sent = new ArrayList<>();
     List<String> notes = new ArrayList<>(found.notes());
     sources(b, found.sources(), sent, notes, already, Math.min(LIMIT, room));
@@ -58,7 +63,31 @@ public final class SourceShare {
         for (String n : t.names()) sent.add(new Sent(n, null));
       }
     }
+    AiSource source = AiSourceService.get(project).source();
+    for (String word : searches) {
+      int left = Math.min(SEARCH, room - b.length());
+      List<AiSource.Hit> hits = new ArrayList<>(left < LEAST ? List.of() : source.search(word, left));
+      hits.removeIf(h -> already.contains(h.path()) || removed.contains(h.path()));
+      if (hits.isEmpty()) {
+        notes.add("검색 「" + word + "」: 아직 보내지 않은 파일에는 없다.");
+        continue;
+      }
+      b.append("[검색: ").append(word).append("]\n").append(AiSource.format(hits));
+      for (AiSource.Hit h : hits) sent.add(new Sent(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")", h.path()));
+    }
     if (!notes.isEmpty()) b.append("[알림]\n- ").append(String.join("\n- ", notes)).append('\n');
+    return new Shared(b.toString(), sent);
+  }
+
+  /** names 가운데 프로젝트에 있는데 아직 보내지 않은 파일들. 없으면 sent 가 비었다. */
+  public static Shared unsent(Project project, List<String> names, Collection<VirtualFile> near, Set<String> already, int room) {
+    List<SourceFinder.Source> found = new ArrayList<>();
+    for (SourceFinder.Source s : mentioned(project, names, Map.of(), near, Set.of(), null)) {
+      if (already.stream().noneMatch(a -> a.equals(s.label()) || a.startsWith(s.label() + "\0"))) found.add(s);
+    }
+    StringBuilder b = new StringBuilder("[보낸 소스] 프로젝트에서 더 찾은 소스다.\n");
+    List<Sent> sent = new ArrayList<>();
+    sources(b, found, sent, new ArrayList<>(), already, Math.min(LIMIT, room));
     return new Shared(b.toString(), sent);
   }
 
@@ -66,7 +95,7 @@ public final class SourceShare {
   static void sources(StringBuilder b, List<SourceFinder.Source> sources, List<Sent> sent, List<String> notes, Set<String> already, int limit) {
     int left = limit;
     for (SourceFinder.Source s : sources) {
-      if (already.contains(s.label() + "\0" + s.text())) {
+      if (already.contains(s.label()) || already.contains(s.label() + "\0" + s.text())) {
         notes.add(s.name() + ": 이미 보냈다. 위에서 찾아 쓴다.");
         continue;
       }
@@ -87,7 +116,7 @@ public final class SourceShare {
     }
   }
 
-  /** 이름이 확실한 것만: 할 일에 적힌 다른 파일 · 클래스.메서드. 못 찾은 것은 조용히 넘긴다. */
+  /** 이름이 확실한 것만: 수정 내용에 적힌 다른 파일 · 클래스.메서드. 못 찾은 것은 조용히 넘긴다. */
   static List<SourceFinder.Source> mentioned(Project project, List<String> names, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, @Nullable VirtualFile except) {
     SourceFinder.Found found = ReadAction.nonBlocking(() -> new SourceFinder(project, new HashMap<>(working), near).find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
     List<SourceFinder.Source> out = new ArrayList<>();

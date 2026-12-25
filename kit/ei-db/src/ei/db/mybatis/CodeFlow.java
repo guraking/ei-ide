@@ -30,6 +30,7 @@ import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiManager;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.PsiType;
@@ -663,6 +664,13 @@ final class CodeFlow {
       if (!known) {
         for (PsiClass c : AllClassesSearch.search(scope, project).findAll()) {
           if (isController(c)) out.add(c);
+        }
+        return out;
+      }
+      // 스프링이 연결되지 않은 모듈의 컨트롤러는 어노테이션이 풀리지 않아 위에서 빠진다.
+      for (String fqn : CONTROLLER_FQNS) {
+        for (PsiAnnotation a : com.intellij.psi.impl.java.stubs.index.JavaAnnotationIndex.getInstance().getAnnotations(fqn.substring(fqn.lastIndexOf('.') + 1), project, scope)) {
+          if (a.getOwner() instanceof PsiModifierList l && l.getParent() instanceof PsiClass c && isController(c)) out.add(c);
         }
       }
       return out;

@@ -4,7 +4,12 @@ import com.intellij.icons.AllIcons;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.ide.util.TreeFileChooser;
 import com.intellij.ide.util.TreeFileChooserFactory;
-import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.diff.DiffColors;
+import com.intellij.openapi.editor.EditorFactory;
+import com.intellij.openapi.editor.colors.TextAttributesKey;
+import com.intellij.openapi.editor.ex.EditorEx;
+import com.intellij.openapi.editor.markup.HighlighterLayer;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -21,7 +26,10 @@ import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import ei.db.EiDbBundle;
+import ei.db.ai.AiLinks;
+import ei.db.front.Hunks;
 import ei.db.front.Plan;
+import ei.db.mybatis.MapperFiles;
 import ei.db.mybatis.PlanRun;
 import ei.db.mybatis.SourceFinder;
 import ei.db.mybatis.SourceShare;
@@ -32,9 +40,11 @@ import javax.swing.*;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 대화에 놓이는 계획: 단계마다 파일 · 할 일을 고치거나 빼고, 실행해 바뀐 파일을 본다. 단계마다 AI 에게 보낸 소스를 보이고 빼거나 더할 수 있다.
+ * 대화에 놓이는 계획: 단계마다 파일 · 수정 내용을 고치거나 빼고, 실행해 바뀐 파일을 본다. 단계마다 AI 에게 보낸 소스를 보이고 빼거나 더할 수 있다.
  * 모두 화면 스레드에서 부른다.
  */
 final class PlanCard extends NonOpaquePanel {
@@ -52,6 +62,10 @@ final class PlanCard extends NonOpaquePanel {
   private static final int GAP = 8;
   private static final int SMALL = 4;
   private static final int INDENT = 26;
+  /** 한 단계에 보이는 바뀐 곳 수와, 한 코드 칸의 줄 수. 나머지는 「Diff 보기」 로 본다. */
+  private static final int HUNKS = 10;
+  private static final int LINES = 40;
+  private static final Pattern NAME = Pattern.compile("[A-Za-z_$][\\w$]*");
 
   private final Project project;
   private final Host host;
@@ -70,6 +84,10 @@ final class PlanCard extends NonOpaquePanel {
   private boolean running;
   /** 실행이 끝나면 바뀔 소스를 보일 단계. */
   private @Nullable PlanRun.Step look;
+  /** 사용자가 누르지 않고 이어서 도는 실행이다. 끝나도 비교 창을 열지 않는다. */
+  private boolean quiet;
+  private long started;
+  private final JBLabel time = new JBLabel();
 
   PlanCard(Project project, List<PlanRun.Step> steps, List<String> questions, String request, Host host) {
     super(new AiTranscript.Stack(GAP));
@@ -95,6 +113,10 @@ final class PlanCard extends NonOpaquePanel {
     add(more);
     result.setVisible(false);
     add(result);
+    time.setFont(JBFont.small());
+    time.setForeground(NamedColorUtil.getInactiveTextColor());
+    time.setVisible(false);
+    add(time);
     for (PlanRun.Step s : plan.steps) addRow(s);
     refresh();
   }
@@ -128,6 +150,21 @@ final class PlanCard extends NonOpaquePanel {
     refresh();
   }
 
+  /** 계획이 나오자마자 바뀔 코드를 만들어 카드에 보인다. 파일은 「적용」 을 눌러야 바뀐다. */
+  void auto() {
+    for (PlanRun.Step s : plan.steps) if (s.on && !s.ready()) return;
+    if (!waiting()) return;
+    quiet = true;
+    run();
+    if (!running) quiet = false;
+  }
+
+  /** 카드를 더 쓰지 않는다. */
+  void release() {
+    plan.close();
+    for (Row r : rows) r.release();
+  }
+
   /** 남은 단계를 실행한다. 못 하는 단계가 있으면 알린다. */
   void run() { run(stepwise.isSelected() ? plan.next(0) : plan.steps.size() - 1); }
 
@@ -145,6 +182,8 @@ final class PlanCard extends NonOpaquePanel {
       return;
     }
     running = true;
+    started = System.currentTimeMillis();
+    time.setVisible(false);
     show("", false);
     host.run(this, to);
   }
@@ -165,9 +204,15 @@ final class PlanCard extends NonOpaquePanel {
     running = false;
     PlanRun.Step at = look;
     look = null;
-    if (o != null) show(o.message(), o.bad());
+    boolean stay = quiet;
+    quiet = false;
+    if (o != null) {
+      show(o.message(), o.bad());
+      time.setText(AiTranscript.finished(started));
+      time.setVisible(true);
+    }
     refresh();
-    if (o == null || o.stopped()) return;
+    if (o == null || o.stopped() || stay && plan.made()) return;
     if (at != null) {
       if (!review(at)) show(EiDbBundle.message("ai.plan.nothing.made"), true);
     }
@@ -242,7 +287,7 @@ final class PlanCard extends NonOpaquePanel {
     rows.get(rows.size() - 1).edit();
   }
 
-  /** 단계 하나. 접으면 체크 · 제목 · 파일 · 까닭 · 상태만, 펼치면 할 일과 보낸 소스까지. */
+  /** 단계 하나. 접으면 체크 · 제목 · 파일 · 수정 이유 · 상태만, 펼치면 수정 내용과 보낸 소스까지. */
   private final class Row extends NonOpaquePanel {
     private final PlanRun.Step step;
     private final JBCheckBox on = new JBCheckBox();
@@ -263,6 +308,9 @@ final class PlanCard extends NonOpaquePanel {
     private final JBTextArea note = AiTranscript.plain("");
     private final ActionLink sent = link("", () -> sent());
     private final JPanel sources = new NonOpaquePanel(new AiTranscript.Stack(2));
+    private final JPanel codes = new NonOpaquePanel(new AiTranscript.Stack(SMALL));
+    private List<Hunks.Hunk> shownCodes = List.of();
+    private final List<EditorEx> editors = new ArrayList<>();
     private String shownSources = "";
     private String shownTask = "";
 
@@ -327,6 +375,8 @@ final class PlanCard extends NonOpaquePanel {
       });
       box.add(task, BorderLayout.CENTER);
       add(indent(box));
+      codes.setVisible(false);
+      add(indent(codes));
       add(indent(note));
       sources.setVisible(false);
       add(indent(AiTranscript.left(sent)));
@@ -349,7 +399,7 @@ final class PlanCard extends NonOpaquePanel {
       PlanCard.this.refresh();
     }
 
-    /** 할 일을 글로 고친다. 다시 누르면 고친 것을 줄로 보인다. */
+    /** 수정 내용을 글로 고친다. 다시 누르면 고친 것을 줄로 보인다. */
     private void edit() {
       editing = !editing;
       unfolded = true;
@@ -378,7 +428,7 @@ final class PlanCard extends NonOpaquePanel {
         case APPLIED -> AllIcons.Actions.Checked;
       });
       state.setVisible(state.getIcon() != null);
-      // 제목이 없는 계획(옛 답 · 사용자가 더한 단계)은 할 일의 첫 줄을 보인다.
+      // 제목이 없는 계획(옛 답 · 사용자가 더한 단계)은 수정 내용의 첫 줄을 보인다.
       String title = step.title.isBlank() ? step.task.strip().split("\n")[0].replaceFirst("^[-•]\\s+", "") : step.title;
       name.setText(title.isBlank() ? file.getText() : title);
       name.setToolTipText(name.getText());
@@ -394,6 +444,7 @@ final class PlanCard extends NonOpaquePanel {
       pick.setVisible(mine);
       redo.setVisible(free && plan.canRedo(step));
       task.setEditable(mine);
+      codes();
       if (!note.getText().equals(step.note)) note.setText(step.note);
       boolean bad = step.state == PlanRun.State.WARN || step.state == PlanRun.State.FAILED;
       note.setForeground(bad ? NamedColorUtil.getErrorForeground() : NamedColorUtil.getInactiveTextColor());
@@ -401,8 +452,67 @@ final class PlanCard extends NonOpaquePanel {
       sources(mine);
     }
 
+    /** 만든 단계에서 바뀐 곳마다 메서드 · 줄, 현재 코드와 바뀔 코드. 처음 만들면 펼친다. */
+    private void codes() {
+      boolean made = step.state == PlanRun.State.MADE || step.state == PlanRun.State.WARN || step.state == PlanRun.State.APPLIED;
+      List<Hunks.Hunk> now = made ? plan.hunks(step) : List.of();
+      if (!now.equals(shownCodes)) {
+        if (shownCodes.isEmpty()) {
+          unfolded = true;
+          arrow.setIcon(AllIcons.General.ArrowDown);
+          shown.setVisible(!step.task.isBlank());
+        }
+        release();
+        shownCodes = now;
+        codes.removeAll();
+        for (Hunks.Hunk h : now.subList(0, Math.min(now.size(), HUNKS))) hunk(h);
+        if (now.size() > HUNKS) codes.add(gray(EiDbBundle.message("ai.plan.hunks.more", now.size() - HUNKS)));
+      }
+      codes.setVisible(unfolded && !now.isEmpty());
+    }
+
+    private void hunk(Hunks.Hunk h) {
+      String name = file.getText();
+      ActionLink at = link(EiDbBundle.message("ai.plan.hunk", h.method().isEmpty() ? name : name.replaceFirst("\\.\\w+$", "") + "." + h.method(), h.line()), () -> open(h.line()));
+      at.setEnabled(step.file != null);
+      codes.add(AiTranscript.left(at));
+      if (h.before().to() > h.before().from()) codes.add(code("ai.plan.code.now", h.before(), DiffColors.DIFF_DELETED));
+      if (h.after().to() > h.after().from()) codes.add(code("ai.plan.code.after", h.after(), DiffColors.DIFF_INSERTED));
+    }
+
+    private JComponent code(String title, Hunks.Side side, TextAttributesKey color) {
+      String[] lines = side.text().split("\n", -1);
+      boolean cut = lines.length > LINES;
+      String ext = step.path.substring(step.path.lastIndexOf('.') + 1);
+      EditorEx editor = AiTranscript.viewer(project, ext, cut ? String.join("\n", List.of(lines).subList(0, LINES)) + "\n…" : side.text());
+      editors.add(editor);
+      for (int k = side.from(); k < Math.min(side.to(), Math.min(lines.length, LINES)); k++) editor.getMarkupModel().addLineHighlighter(color, k, HighlighterLayer.CARET_ROW - 1);
+      JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+      links.add(AiTranscript.copyButton(EiDbBundle.message("ai.copy"), side::text));
+      return AiTranscript.codePanel(EiDbBundle.message(title), links, AiTranscript.codeArea(editor));
+    }
+
+    private void release() {
+      for (EditorEx e : editors) if (!e.isDisposed()) EditorFactory.getInstance().releaseEditor(e);
+      editors.clear();
+    }
+
+    /** 바뀐 첫 줄로. 아직 만들지 않았으면 수정 내용에 처음 나온 메서드 · 쿼리로. */
     private void open() {
-      if (step.file != null && step.file.isValid()) FileEditorManager.getInstance(project).openFile(step.file, true);
+      if (step.file == null || !step.file.isValid()) return;
+      if (!shownCodes.isEmpty()) {
+        open(shownCodes.get(0).line());
+        return;
+      }
+      String text = MapperFiles.text(step.file);
+      Matcher m = NAME.matcher(step.task);
+      AiLinks.Spot at = null;
+      while (at == null && m.find()) if (!step.file.getNameWithoutExtension().equals(m.group())) at = AiLinks.find(m.group(), List.of(new AiLinks.Source(step.path, text)));
+      new OpenFileDescriptor(project, step.file, at == null ? 0 : at.offset()).navigate(true);
+    }
+
+    private void open(int line) {
+      if (step.file != null && step.file.isValid()) new OpenFileDescriptor(project, step.file, line - 1, 0).navigate(true);
     }
 
     private void change() {

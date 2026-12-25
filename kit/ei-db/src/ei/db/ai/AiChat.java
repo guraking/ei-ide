@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.stream.Stream;
 
 /**
@@ -53,7 +54,7 @@ public final class AiChat {
 
   static String body(List<Message> messages, String effort, Double temperature) {
     boolean thinking = !OFF.equals(effort);
-    StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"messages\":[");
+    StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"return_progress\":true,\"messages\":[");
     for (int k = 0; k < messages.size(); k++) {
       Message m = messages.get(k);
       if (k > 0) b.append(',');
@@ -87,14 +88,25 @@ public final class AiChat {
     return send(port, messages, effort, null, stop, onPiece, t -> {});
   }
 
+  /** onRead 는 엔진이 보낸 글을 읽은 정도(%). 옛 엔진은 알려 주지 않는다. */
+  public static String send(int port, List<Message> messages, String effort, AtomicBoolean stop, Consumer<Piece> onPiece, IntConsumer onRead)
+    throws IOException, InterruptedException {
+    return send(port, messages, effort, null, stop, onPiece, t -> {}, onRead);
+  }
+
   public static String send(int port, List<Message> messages, boolean thinking, Double temperature, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
     return send(port, messages, thinking ? ON : OFF, temperature, stop, onPiece, onTimings);
   }
 
-  /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
   private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
+    return send(port, messages, effort, temperature, stop, onPiece, onTimings, n -> {});
+  }
+
+  /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
+  private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
+                            Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead) throws IOException, InterruptedException {
     HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT).build();
     // 멈춤은 첫 조각을 기다리는 중(긴 글을 읽는 중)에도 바로 듣게 연결을 끊는다. 끊기면 엔진도 그 답을 그만 만든다.
     Thread watcher = Thread.ofVirtual().start(() -> {
@@ -123,6 +135,8 @@ public final class AiChat {
           try {
             Object timings = timings(line);
             if (timings != null) onTimings.accept(timings);
+            int read = read(line);
+            if (read >= 0) onRead.accept(read);
             p = piece(line);
           }
           catch (IllegalArgumentException | IllegalStateException e) {
@@ -166,6 +180,17 @@ public final class AiChat {
   static Object timings(String line) {
     if (!line.startsWith(DATA) || !line.contains("\"timings\"")) return null;
     return Json.at(Json.parse(line.substring(DATA.length()).trim()), "timings");
+  }
+
+  /** 스트림 한 줄이 알리는, 새로 읽을 글 가운데 읽은 정도(%). 없으면 -1. */
+  static int read(String line) {
+    if (!line.startsWith(DATA) || !line.contains("\"prompt_progress\"")) return -1;
+    Object p = Json.at(Json.parse(line.substring(DATA.length()).trim()), "prompt_progress");
+    if (!(Json.at(p, "total") instanceof Number total) || !(Json.at(p, "processed") instanceof Number done)) return -1;
+    // 앞 질문에서 읽어 둔 것은 다시 읽지 않는다.
+    long cache = Json.at(p, "cache") instanceof Number c ? c.longValue() : 0;
+    long all = total.longValue() - cache;
+    return all <= 0 ? -1 : (int)Math.clamp((done.longValue() - cache) * 100 / all, 0, 100);
   }
 
   private static String errorText(String body) {

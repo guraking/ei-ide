@@ -2,6 +2,9 @@ package ei.db.ai.ide;
 
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
+import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.CommonShortcuts;
+import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.CommandProcessor;
 import com.intellij.openapi.editor.Document;
@@ -10,6 +13,7 @@ import com.intellij.openapi.editor.EditorSettings;
 import com.intellij.openapi.editor.ex.EditorEx;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.ide.CopyPasteManager;
+import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.LightVirtualFile;
@@ -17,6 +21,7 @@ import com.intellij.ui.AnimatedIcon;
 import com.intellij.ui.BrowserHyperlinkListener;
 import com.intellij.ui.ColorUtil;
 import com.intellij.ui.JBColor;
+import com.intellij.ui.PopupHandler;
 import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
@@ -35,17 +40,25 @@ import ei.db.mybatis.AnswerMerge;
 import ei.db.mybatis.MapperDoc;
 import ei.db.mybatis.MapperPart;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
 import javax.swing.*;
+import javax.swing.event.HyperlinkEvent;
 import javax.swing.text.DefaultCaret;
+import javax.swing.text.JTextComponent;
 import javax.swing.text.html.HTMLEditorKit;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseWheelEvent;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * 「AI 대화」 창의 대화 칸: 질문과 답을 한 차례씩 쌓는다. 답은 마크다운을 글과 코드로 나눠, 코드는 에디터로 보인다.
@@ -63,6 +76,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   private static final int GAP = 8;
   /** 말풍선이 넓어질 수 있는 대화 폭의 비율. */
   private static final double BUBBLE = 0.85;
+  private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
+  private static final int MINUTE = 60;
+  private static final String LINE_HEIGHT = "1.35";
 
   private final Project project;
   private final Consumer<String> insert;
@@ -97,7 +113,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   /** 새 질문. shown 은 화면에 보일 질문. 보낸 사람은 늘 자기 질문을 보게 맨 아래로 간다. */
   Turn ask(String shown) {
-    Turn t = new Turn(question(shown));
+    Turn t = new Turn(question(shown, LocalTime.now()));
     t.waiting(EiDbBundle.message("ai.preparing"));
     place(t);
     toBottom();
@@ -170,7 +186,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 오른쪽 둥근 말풍선. 짧으면 글 폭만큼, 길면 대화 폭의 BUBBLE 까지 넓어진다. */
-  private static JComponent question(String text) {
+  private static JComponent question(String text, LocalTime at) {
     JBTextArea area = plain(text);
     area.getAccessibleContext().setAccessibleName(EiDbBundle.message("ai.me"));
     JPanel bubble = new AiChip.Box(new BorderLayout(), mix(QUESTION));
@@ -201,8 +217,30 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       }
     };
     row.add(bubble);
-    return row;
+    JPanel under = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(2), 0));
+    under.add(gray(at.format(CLOCK)));
+    under.add(copyButton(EiDbBundle.message("ai.copy.question"), () -> text));
+    JPanel all = new NonOpaquePanel(new Stack(2));
+    all.add(row);
+    all.add(under);
+    return all;
   }
+
+  private static JBLabel gray(String text) {
+    JBLabel l = new JBLabel(text);
+    l.setFont(JBFont.small());
+    l.setForeground(NamedColorUtil.getInactiveTextColor());
+    return l;
+  }
+
+  /** 걸린 시간: 1분 32초. */
+  static String took(long millis) {
+    long s = Math.max(1, Math.round(millis / 1000.0));
+    return s < MINUTE ? EiDbBundle.message("ai.took.seconds", s) : EiDbBundle.message("ai.took.minutes", s / MINUTE, s % MINUTE);
+  }
+
+  /** 끝난 시각과 걸린 시간: 15:04 · 1분 32초. */
+  static String finished(long started) { return LocalTime.now().format(CLOCK) + " · " + took(System.currentTimeMillis() - started); }
 
   /** 고를 수 있고 폭에 맞춰 줄이 바뀌는 글. */
   static JBTextArea plain(String text) {
@@ -214,7 +252,22 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     area.setFont(JBFont.label());
     area.setBorder(JBUI.Borders.empty());
     keepScroll(area.getCaret());
+    copies(area);
     return area;
+  }
+
+  /** 끌어서 고른 글을 Ctrl+C 와 오른쪽 클릭으로 복사한다. 고른 것이 없으면 모두. */
+  private static void copies(JTextComponent c) {
+    DumbAwareAction action = new DumbAwareAction(EiDbBundle.message("ai.copy"), null, AllIcons.Actions.Copy) {
+      @Override
+      public void actionPerformed(@NotNull AnActionEvent e) {
+        String some = c.getSelectedText();
+        if (some == null || some.isEmpty()) c.selectAll();
+        c.copy();
+      }
+    };
+    action.registerCustomShortcutSet(CommonShortcuts.getCopy(), c);
+    PopupHandler.installPopupMenu(c, new DefaultActionGroup(action), "ei.db.AiChat");
   }
 
   /** 글을 바꿀 때 커서를 따라 대화 칸이 움직이지 않게. */
@@ -227,7 +280,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 누르면 text 를 복사하고 잠깐 체크 표시로 바뀌는 아이콘. */
-  private static AiChip copyButton(String tip, Supplier<String> text) {
+  static AiChip copyButton(String tip, Supplier<String> text) {
     AiChip[] button = new AiChip[1];
     Timer back = new Timer(COPIED_MILLIS, e -> {
       button[0].setIcon(AllIcons.Actions.Copy);
@@ -246,10 +299,19 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   /** 질문 하나와 그 답. */
   final class Turn extends NonOpaquePanel {
     private final StringBuilder answer = new StringBuilder();
+    /** 이어 쓰기 전부터 있던 글의 길이. 여기까지면 아직 기다리는 중이다. */
+    private int kept;
     private final JPanel body = new NonOpaquePanel(new Stack(GAP));
     private final List<View> views = new ArrayList<>();
     private final JBLabel wait = new JBLabel("", AnimatedIcon.Default.INSTANCE, SwingConstants.LEFT);
     private final Timer render = new Timer(RENDER_MILLIS, e -> render());
+    private final long started = System.currentTimeMillis();
+    private String waitText = "";
+    private final Timer clock = new Timer(1000, e -> tick());
+    /** 답의 이름에 링크를 다는 일. 답이 끝나고 정해진다. */
+    private @Nullable UnaryOperator<String> linker;
+    private Consumer<String> go = to -> {};
+    private @Nullable PlanCard card;
 
     /** 위에서부터 질문 · 참고한 소스 · 답 · 기다림 표시 · 오류나 복사 아이콘. */
     private Turn(JComponent question) {
@@ -264,11 +326,20 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     /** 답이 나오기 전까지 보이는 한 줄. */
     void waiting(String text) {
-      if (!answer.isEmpty()) return;
+      if (answer.length() > kept) return;
+      waitText = text;
       following(() -> {
-        wait.setText(text);
+        tick();
         wait.setVisible(true);
       });
+      if (!clock.isRunning()) clock.start();
+    }
+
+    private void tick() { wait.setText(waitText + " · " + took(System.currentTimeMillis() - started)); }
+
+    private void waited() {
+      clock.stop();
+      wait.setVisible(false);
     }
 
     void append(String piece) {
@@ -276,14 +347,15 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (!render.isRunning()) render.start();
     }
 
-    /** AI 에게 보낸 것: 한 줄로 접어 두고 누르면 한 줄에 하나씩 펼쳐진다. title 은 {0} 에 개수가 들어가는 글의 키. */
-    void sources(String title, List<String> names) {
-      if (names.isEmpty()) return;
-      JBTextArea list = plain(String.join("\n", names));
+    /** 한 줄로 접어 두고 누르면 lines 가 한 줄에 하나씩 펼쳐진다. 답 위에 차례로 쌓인다. */
+    void fold(String title, List<String> lines) {
+      if (lines.isEmpty()) return;
+      JBTextArea list = plain(String.join("\n", lines));
       list.setForeground(NamedColorUtil.getInactiveTextColor());
       list.setBorder(JBUI.Borders.emptyLeft(20));
       list.setVisible(false);
-      ActionLink link = new ActionLink(EiDbBundle.message(title, names.size()));
+      ActionLink link = new ActionLink(title);
+      link.setToolTipText(title);
       link.setIcon(AllIcons.General.ArrowRight);
       link.addActionListener(e -> {
         list.setVisible(!list.isVisible());
@@ -291,21 +363,39 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
         AiTranscript.this.revalidate();
       });
       JPanel p = new NonOpaquePanel(new Stack(4));
-      p.add(left(link));
+      JPanel head = new AiChip.Row(0);
+      head.add(link);
+      p.add(head);
       p.add(list);
       following(() -> add(p, getComponentZOrder(body)));
     }
 
     /** 지금까지 받은 답을 지우고 다시 기다린다(소스를 더 달라고 한 답 · 계획을 다시 쓰게 할 때). */
-    void restart(String text) {
+    void restart(String text) { restart("", text); }
+
+    /** 받은 답을 keep 으로 바꿔 두고, 이어 쓸 답을 기다린다. */
+    void restart(String keep, String text) {
       render.stop();
       answer.setLength(0);
-      following(() -> cut(0));
+      answer.append(keep);
+      kept = keep.length();
+      if (keep.isEmpty()) following(() -> cut(0));
+      else render();
       waiting(text);
     }
 
+    /** 받은 답을 다듬은 글로 바꾼다. */
+    void settle(String text) {
+      if (text.contentEquals(answer)) return;
+      render.stop();
+      answer.setLength(0);
+      answer.append(text);
+      render();
+    }
+
     /** 답의 글 대신 계획 카드를 보인다. 답을 마친 뒤에 부른다. */
-    void card(JComponent card) {
+    void card(PlanCard card) {
+      this.card = card;
       following(() -> {
         body.setVisible(false);
         add(card, getComponentZOrder(body));
@@ -335,14 +425,26 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     void finish() {
       if (!wait.isVisible() && !render.isRunning() && !hasOpenView()) return;
       render.stop();
-      wait.setVisible(false);
+      waited();
       render();
       for (View v : views) v.done();
     }
 
     /** 답을 다 받았다: 글과 코드가 섞인 답 전체를 복사하는 아이콘을 단다. */
     void copyable() {
-      following(() -> add(left(copyButton(EiDbBundle.message("ai.copy.answer"), answer::toString))));
+      JPanel row = new NonOpaquePanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(2), 0));
+      row.add(copyButton(EiDbBundle.message("ai.copy.answer"), answer::toString));
+      row.add(gray(finished(started)));
+      following(() -> add(row));
+    }
+
+    /** 답의 이름을 누르면 소스로 간다. linker 는 HTML 에 링크를 달고, go 는 누른 링크의 주소를 받는다. 답이 끝난 뒤에 부른다. */
+    void links(UnaryOperator<String> linker, Consumer<String> go) {
+      this.linker = linker;
+      this.go = go;
+      following(() -> {
+        for (View v : views) if (v instanceof TextView t) t.link();
+      });
     }
 
     private boolean hasOpenView() {
@@ -357,7 +459,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (disposed || getParent() == null) return;
       List<AiMarkdown.Block> blocks = AiMarkdown.parse(answer.toString());
       following(() -> {
-        if (!blocks.isEmpty()) wait.setVisible(false);
+        if (!blocks.isEmpty() && answer.length() > kept) waited();
         for (int i = 0; i < blocks.size(); i++) {
           AiMarkdown.Block b = blocks.get(i);
           if (i < views.size() && views.get(i).accepts(b)) {
@@ -365,7 +467,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
             continue;
           }
           cut(i);
-          View v = b.code() ? new CodeView(b) : new TextView(b);
+          View v = b.code() ? new CodeView(b) : new TextView(this, b);
           views.add(v);
           body.add(v.component());
         }
@@ -383,6 +485,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     private void release() {
       render.stop();
+      clock.stop();
+      if (card != null) card.release();
       for (View v : views) v.release();
       views.clear();
     }
@@ -404,12 +508,17 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   private static final class TextView implements View {
-    private final HtmlPane pane = new HtmlPane();
+    private final HtmlPane pane;
+    private final Turn turn;
     private String html = "";
 
-    TextView(AiMarkdown.Block b) {
+    TextView(Turn turn, AiMarkdown.Block b) {
+      this.turn = turn;
+      pane = new HtmlPane(to -> turn.go.accept(to));
       show(b);
     }
+
+    private void link() { pane.show(turn.linker == null ? html : turn.linker.apply(html)); }
 
     @Override public JComponent component() { return pane; }
     @Override public boolean accepts(AiMarkdown.Block b) { return !b.code(); }
@@ -418,20 +527,30 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     public void show(AiMarkdown.Block b) {
       if (b.text().equals(html)) return;
       html = b.text();
-      pane.show(html);
+      link();
     }
   }
 
   /** 테마 · 글꼴 크기를 바꾸면 그 색과 크기로 다시 그린다. */
   static final class HtmlPane extends JEditorPane {
+    /** 이 앞글자의 링크는 소스의 자리다. */
+    static final String SOURCE = "moa:";
     private String body;
 
-    HtmlPane() {
+    HtmlPane() { this(to -> {}); }
+
+    /** go 는 SOURCE 링크를 누르면 그 뒤의 글을 받는다. */
+    HtmlPane(Consumer<String> go) {
       setEditable(false);
       setOpaque(false);
       setBorder(JBUI.Borders.empty());
-      addHyperlinkListener(BrowserHyperlinkListener.INSTANCE);
+      addHyperlinkListener(e -> {
+        String to = e.getDescription();
+        if (to == null || !to.startsWith(SOURCE)) BrowserHyperlinkListener.INSTANCE.hyperlinkUpdate(e);
+        else if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED) go.accept(to.substring(SOURCE.length()));
+      });
       keepScroll(getCaret());
+      copies(this);
       show("");
     }
 
@@ -444,17 +563,17 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       String code = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance().getGlobalScheme().getEditorFontName();
       for (String rule : List.of(
         "body { margin: 0; font-family: '" + font.getFamily() + "'; font-size: " + size + "pt; color: " + ColorUtil.toHtmlColor(UIUtil.getLabelForeground()) + " }",
-        "p { margin: 0 0 " + size / 2 + "px 0 }",
-        "h1, h2 { font-size: " + size * 5 / 4 + "pt; margin: " + size / 2 + "px 0 " + size / 2 + "px 0 }",
-        "h3, h4, h5, h6 { font-size: " + size + "pt; margin: " + size / 2 + "px 0 " + size / 3 + "px 0 }",
-        "ul, ol { margin: 0 0 " + size / 2 + "px " + size * 3 / 2 + "px }",
-        "li ul, li ol { margin-bottom: 0 }",
-        "li { margin: 0 0 " + size / 4 + "px 0 }",
-        "code { font-family: '" + code + "'; font-size: " + size + "pt; background-color: " + ColorUtil.toHtmlColor(mix(SHADE)) + " }",
+        "p { margin: 0 0 " + size * 3 / 4 + "px 0; line-height: " + LINE_HEIGHT + " }",
+        "h1, h2 { font-size: " + size * 3 / 2 + "pt; margin: " + size * 5 / 4 + "px 0 " + size * 3 / 4 + "px 0 }",
+        "h3, h4, h5, h6 { font-size: " + size * 5 / 4 + "pt; margin: " + size * 5 / 4 + "px 0 " + size * 2 / 3 + "px 0 }",
+        "ul, ol { margin: 0 0 " + size * 3 / 4 + "px " + size * 3 / 2 + "px }",
+        "li ul, li ol { margin-top: " + size / 3 + "px; margin-bottom: 0 }",
+        "li { margin: 0 0 " + size / 2 + "px 0; line-height: " + LINE_HEIGHT + " }",
+        "code { font-family: '" + code + "'; font-size: " + size + "pt }",
         "blockquote { margin: 0 0 " + size / 2 + "px " + size + "px; color: " + ColorUtil.toHtmlColor(NamedColorUtil.getInactiveTextColor()) + " }",
         "table { border-spacing: 0; margin: 0 0 " + size / 2 + "px 0 }",
         "th, td { text-align: left; padding: 3px " + size + "px 3px 0; border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: " + line + " }",
-        "a { color: " + ColorUtil.toHtmlColor(JBUI.CurrentTheme.Link.Foreground.ENABLED) + " }")) {
+        "a { text-decoration: none; color: " + ColorUtil.toHtmlColor(JBUI.CurrentTheme.Link.Foreground.ENABLED) + " }")) {
         kit.getStyleSheet().addRule(rule);
       }
       setEditorKit(kit);
@@ -492,6 +611,44 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     s.setAdditionalPageAtBottom(false);
     editor.setBorder(JBUI.Borders.empty());
     return editor;
+  }
+
+  /** 대화에 놓는 코드 칸: 줄 수만큼 커지고, 굴리면 대화가 움직인다. */
+  static JPanel codeArea(EditorEx editor) {
+    EditorSettings s = editor.getSettings();
+    s.setLineNumbersShown(false);
+    s.setCaretRowShown(false);
+    editor.getGutterComponentEx().setPaintBackground(false);
+    editor.setVerticalScrollbarVisible(false);
+    editor.setHorizontalScrollbarVisible(true);
+    // 코드 위에서 굴려도 대화가 움직이게. Shift 와 함께 굴리면 코드가 옆으로 움직인다.
+    JScrollPane inner = editor.getScrollPane();
+    inner.setWheelScrollingEnabled(false);
+    JPanel code = new JPanel(new BorderLayout()) {
+      @Override
+      public Dimension getPreferredSize() {
+        JScrollBar bar = inner.getHorizontalScrollBar();
+        Dimension content = editor.getContentComponent().getPreferredSize();
+        Insets in = getInsets();
+        boolean wide = getWidth() > 0 && content.width > getWidth() - in.left - in.right;
+        return new Dimension(content.width, editor.getLineHeight() * Math.max(1, editor.getDocument().getLineCount()) + in.top + in.bottom
+                                            + (wide ? bar.getPreferredSize().height : 0));
+      }
+    };
+    for (var l : inner.getMouseWheelListeners()) inner.removeMouseWheelListener(l);
+    inner.addMouseWheelListener(e -> {
+      if (e.isShiftDown()) {
+        JScrollBar bar = inner.getHorizontalScrollBar();
+        bar.setValue(bar.getValue() + (int)Math.round(e.getPreciseWheelRotation() * e.getScrollAmount() * bar.getUnitIncrement(1)));
+      }
+      else if (SwingUtilities.getAncestorOfClass(JScrollPane.class, code) instanceof JScrollPane talk) {
+        talk.dispatchEvent(SwingUtilities.convertMouseEvent(inner, e, talk) instanceof MouseWheelEvent w ? w : e);
+      }
+    });
+    code.setBackground(JBColor.lazy(editor::getBackgroundColor));
+    code.setBorder(JBUI.Borders.empty(6, 10));
+    code.add(editor.getComponent(), BorderLayout.CENTER);
+    return code;
   }
 
   /** 「에디터에 넣기」 · 「복사」 아이콘. */
@@ -535,25 +692,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       lang = b.lang();
       editor = viewer(project, lang, "");
       doc = editor.getDocument();
-      EditorSettings s = editor.getSettings();
-      s.setLineNumbersShown(false);
-      s.setCaretRowShown(false);
-      editor.getGutterComponentEx().setPaintBackground(false);
-      editor.setVerticalScrollbarVisible(false);
-      editor.setHorizontalScrollbarVisible(true);
-      // 코드 위에서 굴려도 대화가 움직이게. Shift 와 함께 굴리면 코드가 옆으로 움직인다.
-      JScrollPane inner = editor.getScrollPane();
-      inner.setWheelScrollingEnabled(false);
-      for (var l : inner.getMouseWheelListeners()) inner.removeMouseWheelListener(l);
-      inner.addMouseWheelListener(e -> {
-        if (e.isShiftDown()) {
-          JScrollBar bar = inner.getHorizontalScrollBar();
-          bar.setValue(bar.getValue() + (int)Math.round(e.getPreciseWheelRotation() * e.getScrollAmount() * bar.getUnitIncrement(1)));
-        }
-        else {
-          scroll.dispatchEvent(SwingUtilities.convertMouseEvent(inner, e, scroll) instanceof MouseWheelEvent w ? w : e);
-        }
-      });
+      JPanel code = codeArea(editor);
 
       AiChip big = AiChip.button("", AllIcons.General.ExpandComponent, EiDbBundle.message("ai.code.big"), () -> {
         AiCodeDialog dialog = new AiCodeDialog(project, lang, doc.getText(), insert);
@@ -569,20 +708,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       applyButton.setVisible(false);
       links.add(applyButton, 1);
       links.setVisible(false);
-      JPanel code = new JPanel(new BorderLayout()) {
-        @Override
-        public Dimension getPreferredSize() {
-          JScrollBar bar = inner.getHorizontalScrollBar();
-          Dimension content = editor.getContentComponent().getPreferredSize();
-          Insets in = getInsets();
-          boolean wide = getWidth() > 0 && content.width > getWidth() - in.left - in.right;
-          return new Dimension(content.width, editor.getLineHeight() * Math.max(1, doc.getLineCount()) + in.top + in.bottom
-                                              + (wide ? bar.getPreferredSize().height : 0));
-        }
-      };
-      code.setBackground(JBColor.lazy(editor::getBackgroundColor));
-      code.setBorder(JBUI.Borders.empty(6, 10));
-      code.add(editor.getComponent(), BorderLayout.CENTER);
       panel = codePanel(lang, links, code);
       show(b);
     }

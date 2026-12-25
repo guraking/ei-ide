@@ -93,7 +93,7 @@ public final class AiSource {
 
   /** 이름씨 뒤에 붙는 조사와, 풀이말의 끝. */
   private static final Pattern JOSA = Pattern.compile("(?<=[가-힣]{2})(?:에서는|에서|으로|에는|까지|부터|이랑|하고|[이가을를은는의에도로만랑과와])$");
-  private static final Pattern VERB = Pattern.compile(".*(?:는지|은지|줘|주세요|하게|되게|하고|하면|되면|해서|해야|한다|하는|되는|된|할|될|지난|남은|같이|함께|계산|표시|추가|변경|보이|보여).*");
+  private static final Pattern VERB = Pattern.compile(".*(?:는지|은지|줘|주세요|하게|되게|하고|하면|되면|해서|해야|한다|하는|되는|된|할|될|지난|남은|같이|함께|계산|표시|추가|변경|보이|보여|열려|열리|열면|닫히|닫혀|나오|나와|생기|생겨|들어|누르|눌러|클릭|안\\s*되|느려|빨리|갑자기|자꾸|계속|항상|가끔|나는|나지|뜨는|뜨지|떠서).*");
 
   /** 계산해서 보이거나 화면에 새로 만드는 것을 부르는 말. 소스에 없어도 이상하지 않다. */
   private static final Pattern MADE = Pattern.compile(".*(?:일수|건수|개수|횟수|여부|합계|소계|총계|누계|평균|비율|순위|순번|경과|초과|미만|이상|이하|버튼|화면|목록|팝업|탭|칼럼|컬럼|필드|배지|아이콘|색|색상|글자|굵게|필터|정렬|검색|조회|조건|페이징|엑셀|다운로드|업로드|체크박스|콤보|메시지|알림|경고|오늘|어제|내일|기준|기능|옆|맨|왼쪽|오른쪽|위쪽|아래쪽|새로|모두|모든|각각|함수|메서드|유틸|클래스|테이블)");
@@ -287,6 +287,14 @@ public final class AiSource {
       }
     }
     return false;
+  }
+
+  /** 영문 이름 name 이 든, 확장자가 exts 인 파일들. limit 개가 넘으면 어느 것인지 알 수 없어 빈 목록. */
+  public synchronized List<Path> with(String name, List<String> exts, int limit) {
+    String w = name.toLowerCase(Locale.ROOT);
+    List<Path> out = new ArrayList<>();
+    if (postings.containsKey(w)) for (int doc : documents(w)) if (exts.contains(extension(docs.get(doc).path()))) out.add(docs.get(doc).path());
+    return out.size() > limit ? List.of() : out;
   }
 
   /** 질문의 한글 낱말 가운데 소스 어디에도 안 나오는 것. all 은 하나도 안 나왔는가: 다른 것을 묻는 질문일 수 있다. */

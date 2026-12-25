@@ -57,6 +57,12 @@ public final class FrontFlow {
   /** 찾은 것. name 은 시작한 곳의 이름, whole 은 파일 전체를 본 것, cut 은 너무 많아 일부만 본 것. */
   public record Found(String name, boolean whole, List<Call> calls, boolean cut) {}
 
+  /** 서버를 부르는 이름인데 주소까지 못 따라간 것. path 는 그 이름이 있는 화면 쪽 파일(import 한 파일, 못 찾았으면 쓴 파일). */
+  public record Lost(String name, String path) {}
+
+  /** 화면 하나가 쓰는 API 모두와, 못 따라간 것들. */
+  public record Reach(Found found, List<Lost> lost) {}
+
   /** 주소 식이 있는 자리(거꾸로 찾기용). */
   public record UrlSite(int offset, List<String> urls) {}
 
@@ -70,6 +76,17 @@ public final class FrontFlow {
   private static final int MAX_VOTES = 60;
   /** 글자에서 함수 이름을 찾는 다른 파일 수(스토어 액션 · 전역 함수). */
   private static final int MAX_WORD_FILES = 200;
+  /** 화면 하나에서 따라 들어가는 자식 컴포넌트의 깊이와 수. */
+  private static final int MAX_CHILD_DEPTH = 3;
+  private static final int MAX_CHILDREN = 25;
+  /** import 없이 쓴 이름을 다른 파일에서 찾아보는 수. */
+  private static final int MAX_FREE_NAMES = 40;
+  /** 통째로 넘긴 API 객체에서 보는 함수 · 주소 수. */
+  private static final int MAX_MEMBERS = 12;
+  private static final Pattern API_NAME = Pattern.compile("^api[A-Z]|[a-z\\d]Apis?$|[a-z\\d]Service$");
+  private static final Pattern API_PATH = Pattern.compile("(?i)(?:^|/)(?:apis?|services?)(?:/|$)|api\\.\\w+$");
+  /** 저절로 import 되는 Vue · 브라우저 이름. 프로젝트의 API 가 아니다. */
+  private static final Pattern BUILT_IN = Pattern.compile("(?:define|with|is|on|set|clear|to|watch|trigger|shallow|mark|parse|encode|decode)[A-Z]\\w*|next[A-Z]\\w*|(?:local|session)Storage|useRoute|useRouter|useSlots|useAttrs|useI18n|getCurrentInstance");
 
   private static final List<String> RESOLVE_EXTS = List.of("", ".ts", ".js", ".vue", ".tsx", ".jsx", ".mjs", "/index.ts", "/index.js", "/index.vue", "/index.tsx", "/index.jsx");
   private static final Set<String> GLOBAL_EXTS = Set.of("js", "jsp", "jspf", "html", "htm");
@@ -189,6 +206,218 @@ public final class FrontFlow {
     cut = false;
     return found(d.path.substring(d.path.lastIndexOf('/') + 1), true, whole(d, new ArrayList<>()));
   }
+
+  /**
+   * 화면 하나가 서버에서 쓰는 것 모두: {@link #whole} 에 더해, 템플릿의 프로퍼티 · 설정 객체로 넘긴 API 함수, 주소만 담은 상수, import 없이 쓴 함수,
+   * 자식 컴포넌트가 부르는 것까지. 파일을 못 읽으면 null.
+   */
+  public Reach reach(String path) {
+    FrontDoc d = doc(path);
+    if (d == null) return null;
+    cut = false;
+    List<Call> out = new ArrayList<>();
+    Map<String, Lost> lost = new LinkedHashMap<>();
+    Set<String> pages = new LinkedHashSet<>();
+    reach(d, List.of(), out, lost, pages, 0);
+    // 자식이 알린 이벤트를 받는 다른 화면의 호출은 이 화면의 것이 아니다.
+    out.removeIf(c -> {
+      for (Site s : c.trail()) if (pages.size() > 1 && FrontDoc.extension(s.path()).equals("vue") && !pages.contains(s.path())) return true;
+      return false;
+    });
+    return new Reach(found(d.path.substring(d.path.lastIndexOf('/') + 1), true, out), List.copyOf(lost.values()));
+  }
+
+  private void reach(FrontDoc d, List<Site> trail, List<Call> out, Map<String, Lost> lost, Set<String> pages, int depth) {
+    if (pages.size() >= MAX_CHILDREN || !pages.add(d.path)) return;
+    steps = 0;
+    List<Call> mine = whole(d, new ArrayList<>());
+    int[] free = {0};
+    Set<String> seen = new HashSet<>();
+    Scope s = new Scope(d);
+    for (int i = 0; i < d.toks.size(); i++) {
+      if (d.tok(i).name("import") && !d.tok(i + 1).is("(")) {
+        while (i + 1 < d.toks.size() && d.tok(i).type() != Type.STRING && !d.tok(i).is(";")) i++;
+        continue;
+      }
+      used(s, i, seen, free, mine, lost);
+    }
+    if (d.page) {
+      for (Tag t : d.tags) {
+        for (Attr a : t.attrs()) {
+          if (a.from() <= 0 || !a.name().startsWith(":") && !a.name().startsWith("v-")) continue;
+          FrontDoc code = d.snippet(a);
+          Scope in = new Scope(d, code, Map.of());
+          for (int i = 0; i < code.toks.size(); i++) used(in, i, seen, free, mine, lost);
+        }
+      }
+    }
+    for (Call c : mine) {
+      List<Site> all = new ArrayList<>(trail);
+      all.addAll(c.trail());
+      out.add(new Call(c.urls(), c.http(), all, c.sure()));
+    }
+    if (depth >= MAX_CHILD_DEPTH) return;
+    Map<FrontDoc, Site> children = new LinkedHashMap<>();
+    for (Tag t : d.tags) {
+      if (!t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
+      FrontDoc child = component(d, t.name());
+      if (child != null) children.putIfAbsent(child, new Site(d.path, t.from(), "<" + t.name() + ">"));
+    }
+    for (Map.Entry<String, Import> e : d.imports.entrySet()) {
+      String p = path(d.path, e.getValue().spec());
+      if (p != null && p.endsWith(".vue") && doc(p) != null) children.putIfAbsent(doc(p), new Site(d.path, 0, e.getKey()));
+    }
+    for (Map.Entry<FrontDoc, Site> e : children.entrySet()) {
+      List<Site> next = new ArrayList<>(trail);
+      next.add(e.getValue());
+      reach(e.getKey(), next, out, lost, pages, depth + 1);
+    }
+  }
+
+  /** 토큰 i 에서 시작하는 이름이 다른 파일에서 온 것이면, 부르지 않고 넘기기만 했어도 그 안의 서버 호출 · 주소를 out 에 더한다. */
+  private void used(Scope s, int i, Set<String> seen, int[] free, List<Call> out, Map<String, Lost> lost) {
+    FrontDoc c = s.code;
+    Tok t = c.tok(i);
+    // 객체의 키(api: …)는 쓰는 이름이 아니다. 조건식의 : 앞은 값이다.
+    if (!t.name() || c.tok(i - 1).is(".") || c.tok(i - 1).is("?.") || FrontDoc.KEYWORDS.contains(t.text())
+        || c.tok(i + 1).is(":") && (c.tok(i - 1).is("{") || c.tok(i - 1).is(","))) return;
+    List<String> chain = new ArrayList<>(List.of(t.text()));
+    for (int k = i; (c.tok(k + 1).is(".") || c.tok(k + 1).is("?.")) && c.tok(k + 2).name(); k += 2) chain.add(c.tok(k + 2).text());
+    Import in = s.doc.imports.get(chain.get(0));
+    int pos = c == s.doc ? i : -1;
+    Def own = visible(s.doc, pos, chain.get(0));
+    if (c != s.doc && visible(c, i, chain.get(0)) != null || shadowed(s.doc, pos, chain.get(0), own)) return;
+    if (own != null && (own.key == null || own.key.isEmpty() || own.nameTok == i && c == s.doc)) return;
+    if (own == null && in == null && s.doc.page && own(s.doc, chain.get(0)) != null) return;
+    if (!seen.add(String.join(".", chain))) return;
+    // api.search.then(…) 처럼 뒤에 붙은 것은 API 의 이름이 아니다. 가장 길게 풀리는 데까지 본다.
+    Target target = null;
+    int used = chain.size();
+    for (; used > 0 && (target == null || target.def == null); used--) target = resolve(s, i, chain.subList(0, used), 0);
+    used++;
+    String name = chain.get(Math.min(used, chain.size()) - 1);
+    if (target != null && target.def != null && target.def.key != null && !target.def.key.isEmpty()) {
+      name = target.def.key;
+      target = null;
+    }
+    if (target == null || target.def == null) {
+      if (in == null && own == null && (UrlMatch.words(name).size() < 2 || BUILT_IN.matcher(name).matches() || ++free[0] > MAX_FREE_NAMES)) return;
+      if (in != null && chain.size() == 1 && in.name().equals(FrontDoc.ALL)) return;
+      if (in != null || own != null) name = own != null ? own.key : chain.size() > 1 ? chain.get(1) : name;
+      target = named(s.doc, name, chain);
+    }
+    int before = out.size();
+    if (target != null && target.def != null) {
+      if (target.doc == s.doc || target.doc.ext.equals("vue")) return;
+      within(target, name, out);
+    }
+    if (out.size() > before) return;
+    String file = target != null ? target.doc.path : in == null ? null : path(s.doc.path, in.spec());
+    if (file != null && file.endsWith(".vue")) return;
+    // import request from "@/api/request" 같은 공통 모듈은 못 따라간 API 가 아니다.
+    boolean module = in != null && chain.size() == 1 && in.name().equals(FrontDoc.DEFAULT_NAME);
+    boolean api = API_NAME.matcher(name).find() || !module && in != null && (API_PATH.matcher(in.spec()).find() || file != null && API_PATH.matcher(file.replaceFirst("\\.\\w+$", "")).find());
+    if (api && !name.startsWith("use")) lost.putIfAbsent(name, new Lost(name, file == null ? s.doc.path : file));
+  }
+
+  /** 이름이 가리키는 것 안의 서버 호출: 함수면 그 안, 값이면 주소 글 · { url, method } · 그런 것을 담은 객체. */
+  private void within(Target t, String name, List<Call> out) {
+    if (t.def.kind == Kind.CLASS) return;
+    List<Call> found = new ArrayList<>();
+    follow(t, name, List.of(), found, 1);
+    if (!t.def.function && !reached(found, 0)) {
+      List<Site> trail = List.of(new Site(t.doc.path, t.doc.tok(t.def.nameTok).from(), name));
+      int[] left = {MAX_MEMBERS};
+      addresses(t.scope(), t.def.from, t.def.to, name, trail, found, left);
+      // 여러 API 를 담은 객체를 통째로 넘긴 것.
+      for (Def x : t.doc.defs) {
+        if (x == t.def || !x.function || x.nameTok < t.def.from || x.nameTok >= t.def.to || --left[0] < 0) continue;
+        follow(new Target(t.doc, x, t.args), x.name, trail, found, 2);
+      }
+    }
+    out.addAll(found);
+  }
+
+  private void addresses(Scope s, int from, int to, String name, List<Site> trail, List<Call> out, int[] left) {
+    if (from >= to || left[0] <= 0) return;
+    FrontDoc c = s.code;
+    if (c.tok(from).is("{") && c.pair[from] == to - 1) {
+      int[] object = {from, to};
+      for (String key : URL_KEYS) {
+        int[] v = property(c, from, to, key);
+        List<String> urls = v == null ? List.of() : urlLike(eval(s, v[0], v[1], 0));
+        if (urls.isEmpty()) continue;
+        String m = method(s, object);
+        left[0]--;
+        out.add(new Call(urls, m == null ? "" : m, trail, m != null || API_NAME.matcher(name).find()));
+        return;
+      }
+      for (int[] r : c.split(from + 1, to - 1, ",")) {
+        if (!c.tok(r[0] + 1).is(":")) continue;
+        List<Site> next = new ArrayList<>(trail);
+        next.add(new Site(s.doc.path, c.tok(r[0]).from(), c.tok(r[0]).text()));
+        addresses(s, r[0] + 2, r[1], c.tok(r[0]).text(), next, out, left);
+      }
+      return;
+    }
+    List<String> urls = urlLike(eval(s, from, to, 0));
+    if (urls.isEmpty()) return;
+    left[0]--;
+    out.add(new Call(urls, "", trail, API_NAME.matcher(name).find()));
+  }
+
+  /** import 로 못 찾은 이름(저절로 import · 폴더째 모은 index)의 정의: 화면 쪽 스크립트에서 그 이름을 내보내는 파일. 여럿이면 앞 마디가 경로에 있거나 가장 가까운 하나. */
+  private Target named(FrontDoc from, String name, List<String> chain) {
+    if (name.length() < MIN_NAME) return null;
+    List<Target> found = new ArrayList<>();
+    int looked = 0;
+    for (String p : files.withWord(name)) {
+      String ext = FrontDoc.extension(p);
+      if (p.equals(from.path) || !SCRIPT_EXTS.contains(ext) || !defines(files.text(p), name)) continue;
+      if (++looked > MAX_PARENTS * 2) break;
+      FrontDoc d = doc(p);
+      if (d == null) continue;
+      Target t = exported(d, name, new HashSet<>());
+      if ((t == null || t.def == null) && API_PATH.matcher(p).find()) t = own(d, name);
+      if (t != null && t.def != null && (d.exportNames.containsKey(name) || EXPORTS.matcher(files.text(p)).find())) found.add(t);
+    }
+    if (found.size() > 1 && chain.size() > 1) {
+      List<Target> same = new ArrayList<>();
+      for (Target t : found) if (flat(t.doc.path).contains(flat(chain.get(chain.size() - 2)))) same.add(t);
+      if (!same.isEmpty()) found = same;
+    }
+    Target best = null;
+    int most = -1;
+    boolean tie = false;
+    for (Target t : found) {
+      int n = 0;
+      while (n < t.doc.path.length() && n < from.path.length() && t.doc.path.charAt(n) == from.path.charAt(n)) n++;
+      n = t.doc.path.substring(0, n).lastIndexOf('/');
+      tie = n == most || n < most && tie;
+      if (n <= most) continue;
+      most = n;
+      best = t;
+    }
+    return tie ? null : best;
+  }
+
+  private static final Pattern BEFORE_NAME = Pattern.compile("\\s*(?:async\\s+)?|.*(?:\\b(?:const|let|var|function\\s*\\*?)\\s+|\\bexports\\.)");
+
+  /** text 에 name 의 정의로 보이는 자리(const name = · function name( · exports.name = · 줄 맨 앞의 name: · name()가 있는가. */
+  public static boolean defines(String text, String name) {
+    for (int at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + name.length())) {
+      int end = at + name.length();
+      if (at > 0 && Character.isJavaIdentifierPart(text.charAt(at - 1)) || end < text.length() && Character.isJavaIdentifierPart(text.charAt(end))) continue;
+      while (end < text.length() && Character.isWhitespace(text.charAt(end))) end++;
+      if (end == text.length() || "=:(<".indexOf(text.charAt(end)) < 0) continue;
+      if (BEFORE_NAME.matcher(text.substring(text.lastIndexOf('\n', at) + 1, at)).matches()) return true;
+    }
+    return false;
+  }
+
+  private static final int MIN_NAME = 4;
+  private static final Set<String> SCRIPT_EXTS = Set.of("js", "ts", "mjs", "cjs", "jsx", "tsx");
+  private static final Pattern EXPORTS = Pattern.compile("\\bexports?\\b");
 
   private Found found(String name, boolean whole, List<Call> calls) { return new Found(name, whole, distinct(calls), cut); }
 
@@ -709,8 +938,12 @@ public final class FrontFlow {
       String p = t == null ? path(d.path, e.getValue().spec()) : t.doc.path;
       return p == null ? null : doc(p);
     }
-    String file = nearest(d.path, "/" + tag + ".vue");
-    return file == null ? null : doc(file);
+    String pascal = pascal(tag);
+    for (String suffix : List.of("/" + tag + ".vue", "/" + pascal + ".vue", "/" + pascal + "/index.vue")) {
+      String file = nearest(d.path, suffix);
+      if (file != null) return doc(file);
+    }
+    return null;
   }
 
   /** before 뒤에 틀림없는 호출이 하나라도 있으면 true. */
@@ -959,6 +1192,13 @@ public final class FrontFlow {
       if (flat(e.getKey()).equals(flat(tag))) return file.equals(path(d.path, e.getValue().spec()));
     }
     return false;
+  }
+
+  /** order-list → OrderList */
+  private static String pascal(String tag) {
+    StringBuilder b = new StringBuilder();
+    for (String w : tag.split("-")) if (!w.isEmpty()) b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+    return b.toString();
   }
 
   private static String flat(String name) { return name.replaceAll("[-_:]", "").toLowerCase(Locale.ROOT); }

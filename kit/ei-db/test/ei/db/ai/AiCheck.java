@@ -84,7 +84,21 @@ public class AiCheck {
     eq(f.whole().contains(Path.of("/w/M.xml")), true);
     f = AiParts.fit(List.of(ref, q), Set.of(), 15_000);
     eq(f.whole(), Set.of(Path.of("/w/M.xml")));
-    eq(AiParts.more(List.of(AiChat.Message.user("a".repeat(100_000)))), 70_000);
+    eq(AiParts.Room.BASE.left(List.of(AiChat.Message.user("a".repeat(100_000)))), 70_000);
+    // 엔진 글 길이가 크면 더 보내고, 못 읽으면 기본값.
+    eq(AiEngine.parseContext("{\"default_generation_settings\":{\"n_ctx\":32768}}"), 32768);
+    eq(AiEngine.parseContext("{}"), 0);
+    eq(AiEngine.context(1, List.of()), AiEngine.CONTEXT);
+    eq(AiParts.Room.of(131072, 3.0).total() > AiParts.Room.of(65536, 3.0).total(), true);
+    eq(AiParts.Room.of(65536, 2.0).total() < AiParts.Room.of(65536, 3.5).total(), true);
+    eq(AiEngine.sample("가".repeat(200_000)).length(), 60_000);
+    eq(AiEngine.sample("짧다"), "짧다");
+    // 줄 번호는 통째로 간 파일에만.
+    AiParts.Part src = part("N.java", "a\nb", AiParts.Rank.ASKED);
+    eq(AiParts.numbered("a\nb"), "1\ta\n2\tb\n");
+    eq(AiParts.numbered(AiParts.fit(List.of(src), Set.of(), 1_000), List.of(src)).contains("2\tb"), true);
+    eq(AiParts.numbered(AiParts.fit(List.of(src), Set.of(), -10), List.of(src)).contains("2\tb"), false);
+    eq(AiParts.left(AiParts.fit(List.of(src), Set.of(), 1_000)), "");
 
     // 한도를 넘는 파일: 물어본 메서드와 그 메서드가 부르는 메서드만 통째로.
     String filler = "  void other%d() {\n" + "    // 다른 일 }{\n".repeat(200) + "  }\n\n";
