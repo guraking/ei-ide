@@ -14,8 +14,10 @@ import ei.db.DbKind;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiChat;
 import ei.db.ai.AiParts;
+import ei.db.ai.AiNames;
 import ei.db.ai.AiSource;
 import ei.db.ai.AiSql;
+import ei.db.ai.ide.AiSourceService;
 import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
 import ei.db.front.JavacErrors;
@@ -25,6 +27,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -129,6 +132,9 @@ public final class PlanRun {
   private static final int MENTIONED = 8;
   /** 화면에 글자 수를 다시 적는 간격(글자). */
   private static final int TICK = 200;
+  private static final long SOURCE_AGE = 10_000;
+  /** 컴파일해 볼 수 없는 화면 파일. */
+  private static final Pattern FRONT = Pattern.compile(".*\\.(?:vue|[jt]sx?|mjs|jspf?|html?)");
   private static final Pattern MENTION = Pattern.compile("(?<![\\w$./])(?:[\\w-]+/)*[A-Za-z_][\\w-]*\\.(?:java|xml|vue|[jt]sx?|jsp|sql)(?![\\w])|(?<![\\w$.])[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*(?:\\.[a-z]\\w*)?");
   private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*package\\s+[\\w.]+\\s*;");
 
@@ -175,6 +181,20 @@ public final class PlanRun {
         }
       }
     }
+    List<String> paths = new ArrayList<>();
+    for (Step s : out) {
+      s.on = !Plan.idle(s.task);
+      paths.add(s.path);
+      if (s.file == null || !s.path.endsWith(".java")) continue;
+      VirtualFile instead = finder.instead(s.file);
+      if (instead != null) missing.add(s.path + ": 같이 고치는 파일들이 쓰는 것은 이 파일이 아니라 " + SourceFinder.path(project, instead) + " 이다. 그 파일로 바꾼다.");
+      String text = MapperFiles.text(s.file);
+      for (String n : Plan.added(s.task)) {
+        if (Pattern.compile("[\\w>\\]]\\s+" + Pattern.quote(n) + "\\s*[;=(]").matcher(text).find()) missing.add(s.path + ": " + n + " 은(는) 이미 있다. 새로 넣지 말고 있는 것을 쓴다. 더 할 일이 없으면 이 단계를 뺀다.");
+      }
+    }
+    List<String> twins = Plan.twins(paths);
+    if (!twins.isEmpty()) missing.add("이름이 같은 파일을 여러 개 고친다고 했다: " + String.join(", ", twins) + ". 요청한 기능이 실제로 쓰는(import 하는) 것만 남긴다.");
     return out;
   }
 
@@ -276,6 +296,9 @@ public final class PlanRun {
     Map<String, EditState> found = new HashMap<>(states);
     Outcome[] out = {null};
     try {
+      // 그 사이 사용자가 더한 이름을 없다고 하지 않게 색인을 새로 읽는다.
+      AiSource source = AiSourceService.get(project).source();
+      if (source.built()) source.refreshIfOlder(SOURCE_AGE, stop, s -> {});
       NewTables tables = tables(job, now);
       say(null, tables.error() == null ? "" : EiDbBundle.message("ai.db.failed", job.db.name, tables.error()));
       for (In in : job.steps) {
@@ -340,38 +363,46 @@ public final class PlanRun {
     show(in.step, sent);
     Plan.Step plan = new Plan.Step(shownPath, fresh, in.task, in.why);
     String user = Plan.user(job.request, job.all, tables.schema(), job.before, known, plan, shown);
-    if (user.length() > AiParts.TOTAL_LIMIT) user = Plan.user(job.request, job.all, tables.schema(), job.before, "", plan, shown);
+    if (user.length() > AiParts.TOTAL_LIMIT) {
+      user = Plan.user(job.request, job.all, tables.schema(), job.before, "", plan, shown);
+      // 보내지 않았으니 AI 가 달라고 하면 다시 보낸다.
+      already.clear();
+      sent.clear();
+      show(in.step, sent);
+    }
     List<AiChat.Message> messages = new ArrayList<>(List.of(AiChat.Message.system(Plan.system(fresh, job.rules, kind(job))), AiChat.Message.user(user)));
     say(in.step, EiDbBundle.message("ai.waiting"));
     String answer = talk(job, in.step, in.removed, messages, working, already, sent, chat, stop);
 
     boolean whole = shown.equals(text);
     AiEdits.Result e = result(text, whole, fresh, answer, w);
-    Problems p = problems(job, w, e, tables, now);
-    if (p.count() > 0) {
+    Problems p = problems(job, in, w, e, tables, now);
+    // 이미 되어 있는 일이면 억지로 고치게 하지 않는다.
+    if (p.count() > 0 && !(p.nothing && !fresh && Plan.noNeed(answer))) {
       say(in.step, EiDbBundle.message("ai.act.again"));
       messages.add(AiChat.Message.assistant(answer));
-      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(e.failed(), p.invented, p.strange, p.line)));
+      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(e.failed(), p.invented, p.strange, p.absent, p.doubts, p.line)));
       String second = talk(job, in.step, in.removed, messages, working, already, sent, chat, stop);
       AiEdits.Result better = fresh ? result(text, true, true, second, w) : Plan.apply(text, whole, e, second);
-      Problems q = problems(job, w, better, tables, now);
+      Problems q = problems(job, in, w, better, tables, now);
       // 더 나아졌을 때만 바꾼다. 아니면 첫 답을 두고 무엇이 문제인지 알린다.
       if (better.applied() > 0 && (e.applied() == 0 || q.count() < p.count())) {
         e = better;
         answer = second;
       }
     }
-    EditState state = look(job, w, e, tables);
+    EditState state = look(job, in, w, e, tables, now);
     now.put(w.path, w.with(e.text()));
     found.put(w.path, state);
     List<String> texts = texts(now);
     EditState checked = state.calls(project, name(w.path), w.before, e.text(), texts);
     boolean nothing = e.applied() == 0;
+    boolean done = nothing && !fresh && e.failed().isEmpty() && Plan.noNeed(answer);
     NewFile made = nothing ? null : new NewFile(shownPath, answer);
     if (made != null) job.before.add(made);
     onScreen(() -> {
       in.step.answer = made;
-      state(in.step, nothing ? State.FAILED : checked.bad() ? State.WARN : State.MADE, checked.text());
+      state(in.step, nothing && !done ? State.FAILED : checked.bad() ? State.WARN : State.MADE, checked.text());
     });
   }
 
@@ -437,7 +468,7 @@ public final class PlanRun {
     Set<Path> whole = new HashSet<>();
     for (SourceFinder.Source s : sources) if (s.file() != null && s.file().isInLocalFileSystem()) whole.add(s.file().toNioPath());
     String real = w.path.endsWith(".java")
-        ? ReadAction.nonBlocking(() -> RealMethods.describe(project, w.file, in.task + "\n" + in.why, whole, RealMethods.LIMIT)).expireWhen(project::isDisposed).executeSynchronously() : "";
+        ? ReadAction.nonBlocking(() -> RealMethods.describe(project, w.file, in.task + "\n" + in.why + "\n" + job.request, whole, RealMethods.LIMIT)).expireWhen(project::isDisposed).executeSynchronously() : "";
     String pack = fresh && w.path.endsWith(".java") ? packageOf(w.path) : null;
     return real + (b.isEmpty() ? "" : "[관련 소스] 프로젝트에 있는 소스다. 모양과 이름을 따른다.\n" + b) + (pack == null || pack.isEmpty() ? "" : "[패키지] " + pack + "\n");
   }
@@ -498,11 +529,11 @@ public final class PlanRun {
   }
 
   /** 답을 넣은 글에서 다시 물어야 할 것들. */
-  private record Problems(List<String> failed, List<String> invented, List<String> strange, int line, boolean nothing) {
-    int count() { return failed.size() + invented.size() + strange.size() + (line > 0 ? 1 : 0) + (nothing ? 1 : 0); }
+  private record Problems(List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int line, boolean nothing) {
+    int count() { return failed.size() + invented.size() + strange.size() + absent.size() + doubts.size() + (line > 0 ? 1 : 0) + (nothing ? 1 : 0); }
   }
 
-  private Problems problems(Job job, Work w, AiEdits.Result e, NewTables tables, Map<String, Work> now) {
+  private Problems problems(Job job, In in, Work w, AiEdits.Result e, NewTables tables, Map<String, Work> now) {
     List<String> invented = new ArrayList<>();
     List<String> strange = new ArrayList<>();
     if (e.applied() > 0 && w.path.endsWith(".java")) {
@@ -510,11 +541,64 @@ public final class PlanRun {
       all.add(e.text());
       for (RealMethods.Invented i : RealMethods.inFile(project, w.after, e.text(), all)) invented.add(i.toString());
     }
+    Unknown u = e.applied() > 0 ? unknown(job, in, w, w.after, e.text(), now) : Unknown.NONE;
     if (e.applied() > 0 && w.path.endsWith(".xml")) {
       strange.addAll(MapperSqlScan.missing(w.after, e.text(), tables.columns()));
+      for (String n : u.db) if (!strange.contains(n)) strange.add(n);
       strange.addAll(AiSql.foreign(w.after, e.text(), kind(job)));
     }
-    return new Problems(e.failed(), invented, strange, line(w, e.text()), e.applied() == 0 && e.failed().isEmpty());
+    return new Problems(e.failed(), invented, strange, u.source, e.applied() > 0 ? doubts(job, in, w, w.after, e.text()) : List.of(), line(w, e.text()), e.applied() == 0 && e.failed().isEmpty());
+  }
+
+  private static List<String> isFields(Work w, String after) {
+    List<String> out = new ArrayList<>();
+    if (w.path.endsWith(".java")) for (String n : AiNames.isFields(w.before, after)) out.add(EiDbBundle.message("ai.act.doubt.is", n, Character.toLowerCase(n.charAt(2)) + n.substring(3)));
+    return out;
+  }
+
+  /** 문법도 컴파일도 맞지만 값이 안 나오게 되는 것들. */
+  private static List<String> doubts(Job job, In in, Work w, String before, String after) {
+    List<String> out = new ArrayList<>();
+    out.addAll(isFields(w, after));
+    if (before.isEmpty() || Plan.removes(job.request + "\n" + in.task)) return out;
+    List<String> lost = w.path.endsWith(".xml") ? MapperDoc.isMapperText(before) ? AiNames.dropped(before, after) : List.of()
+        : FRONT.matcher(w.path).matches() ? List.copyOf(AiNames.bound(after, before)) : List.of();
+    if (!lost.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.lost", String.join(", ", lost)));
+    return out;
+  }
+
+  /** db: DB 에 없는 테이블 · 칼럼, source: 소스 어디에도 없는 이름. */
+  private record Unknown(List<String> db, List<String> source) {
+    static final Unknown NONE = new Unknown(List.of(), List.of());
+  }
+
+  /** before 에서 after 로 고치며 새로 쓴 이름 가운데 실제로 없는 것. 자바는 컴파일로 본다. */
+  private Unknown unknown(Job job, In in, Work w, String before, String after, Map<String, Work> now) {
+    AiSource source = AiSourceService.get(project).source();
+    List<String> said = texts(now);
+    said.add(job.request);
+    said.add(before);
+    // 뒤 단계에서 만들 이름일 수 있다.
+    for (In later : job.steps) if (later.index > in.index) said.add(later.task);
+    if (!w.path.endsWith(".xml")) return FRONT.matcher(w.path).matches() ? new Unknown(List.of(), AiNames.unknown(AiNames.bound(before, after), source::has, said)) : Unknown.NONE;
+    if (!MapperDoc.isMapperText(after)) return Unknown.NONE;
+    List<String> names = new ArrayList<>(MapperSqlScan.fresh(before, after));
+    List<String> db = List.of();
+    boolean read = false;
+    if (job.db != null && !names.isEmpty()) {
+      try {
+        ChatTables.Checked c = ChatTables.check(project, job.db, List.of(MapperSqlScan.changed(before, after)));
+        read = !c.used().isEmpty() || !c.wrong().isEmpty();
+        db = new ArrayList<>(c.wrong());
+        db.retainAll(names);
+      }
+      catch (SQLException e) {
+        LOG.info("고친 쿼리를 DB 와 견주지 못했습니다: " + e.getMessage());
+      }
+    }
+    List<String> absent = new ArrayList<>(read ? List.of() : AiNames.unknown(names, source::has, said));
+    absent.addAll(AiNames.unknown(AiNames.properties(before, after), source::has, said));
+    return new Unknown(db, absent);
   }
 
   private int line(Work w, String text) {
@@ -526,9 +610,15 @@ public final class PlanRun {
 
   private static com.intellij.openapi.fileTypes.FileType type(Work w) { return com.intellij.openapi.fileTypes.FileTypeManager.getInstance().getFileTypeByFileName(name(w.path)); }
 
-  private EditState look(Job job, Work w, AiEdits.Result e, NewTables tables) {
+  private EditState look(Job job, In in, Work w, AiEdits.Result e, NewTables tables, Map<String, Work> now) {
     EditState state = EditState.of(name(w.path), w.before, e, line(w, e.text()), tables, List.of());
-    return w.path.endsWith(".xml") ? state.foreign(AiSql.foreign(w.before, e.text(), kind(job))) : state;
+    if (e.applied() > 0) state = state.doubts(doubts(job, in, w, w.before, e.text()));
+    Unknown u = e.applied() > 0 ? unknown(job, in, w, w.before, e.text(), now) : Unknown.NONE;
+    if (!w.path.endsWith(".xml")) return state.absent(u.source);
+    List<String> strange = AiSql.foreign(w.before, e.text(), kind(job));
+    // 읽어 둔 테이블의 칼럼은 state 에 이미 적혔다.
+    for (String n : u.db) if (!state.text().contains(n)) strange.add(n);
+    return state.foreign(strange).absent(u.source);
   }
 
   private static @Nullable DbKind kind(Job job) { return job.db == null ? null : job.db.kind; }
@@ -695,7 +785,7 @@ public final class PlanRun {
     now.put(w.path, next);
     EditState s = EditState.of(name(w.path), w.before, e, 0, NewTables.NONE, List.of());
     // 계획에 없던 파일은 사용자가 보고 체크하게 둔다.
-    found.put(w.path, planned && !e.failed().isEmpty() || !planned ? new EditState((planned ? "" : EiDbBundle.message("ai.act.unplanned") + " · ") + s.text(), true) : new EditState(EiDbBundle.message("ai.act.fixed"), false));
+    found.put(w.path, planned && !e.failed().isEmpty() || !planned ? new EditState((planned ? "" : EiDbBundle.message("ai.act.unplanned") + " · ") + s.text(), true) : new EditState(EiDbBundle.message("ai.act.fixed"), false).doubts(isFields(w, e.text())));
     return true;
   }
 

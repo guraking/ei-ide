@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -57,6 +58,7 @@ public final class SourceFinder {
   private final Project project;
   private final GlobalSearchScope scope;
   private final Map<VirtualFile, String> working;
+  private static final Pattern MEMBER = Pattern.compile("(?<![\\w$.])([A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*)[.#]([a-z][A-Za-z0-9_]*)(?![\\w$])");
   private final List<VirtualFile> near;
   /** 규칙 파일의 「먼저 볼 곳」. */
   private final List<String> first;
@@ -97,6 +99,31 @@ public final class SourceFinder {
   public String missing(String name) {
     List<String> similar = similar(name);
     return name + ": 프로젝트에 없다." + (similar.isEmpty() ? "" : " 비슷한 실제 이름: " + String.join(", ", similar));
+  }
+
+  /** 할 일에 「클래스.이름」 으로 적었는데 그 클래스에 없는 것들. targets 는 이번에 고치는 파일이라 새로 생길 수 있는 클래스들. */
+  public List<String> strangers(String task, Set<String> targets) {
+    List<String> out = new ArrayList<>();
+    if (DumbService.isDumb(project)) return out;
+    Matcher m = MEMBER.matcher(task);
+    while (m.find()) {
+      String member = m.group(2);
+      if (targets.contains(m.group(1)) || out.contains(m.group()) || FILE_NAME.matcher(m.group()).matches()) continue;
+      List<PsiClass> owners = classes(m.group(1), "");
+      boolean has = owners.isEmpty();
+      for (PsiClass c : owners) {
+        has |= RealMethods.has(c, member);
+        if (c.getQualifiedName() != null) for (MapperIndex.Entry e : MapperIndex.find(project, c.getQualifiedName())) has |= e.ids().containsKey(member);
+      }
+      if (!has) out.add(m.group());
+    }
+    return out;
+  }
+
+  /** strangers 가 준 이름을 AI 에게 알리는 글: 그 클래스의 실제 메서드도 같이. */
+  public String lacks(String name) {
+    String owner = name.split("[.#]")[0];
+    return name + ": " + owner + " 에 없는 이름이다. 있는 것으로 바꾼다.\n" + RealMethods.describe(project, null, owner, Set.of(), ONE).strip();
   }
 
   private void one(String name, List<Source> out, List<String> notes) {
@@ -251,6 +278,18 @@ public final class SourceFinder {
   private boolean linked(VirtualFile f) {
     for (VirtualFile n : near) if (uses(n, f) || uses(f, n)) return true;
     return false;
+  }
+
+  /** 같이 고치는 파일들이 f 가 아니라 이름이 같은 다른 자바 파일을 쓰면 그 파일. 아니면 null. */
+  public @Nullable VirtualFile instead(VirtualFile f) {
+    if (!"java".equals(f.getExtension()) || DumbService.isDumb(project)) return null;
+    VirtualFile other = null;
+    for (VirtualFile n : near) {
+      if (n.getName().equals(f.getName())) continue;
+      if (uses(n, f)) return null;
+      for (VirtualFile g : FilenameIndex.getVirtualFilesByName(f.getName(), true, scope)) if (!g.equals(f) && uses(n, g)) other = g;
+    }
+    return other;
   }
 
   private boolean uses(VirtualFile from, VirtualFile to) {

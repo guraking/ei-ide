@@ -25,7 +25,8 @@ public record Plan(List<String> questions, List<Step> steps) {
 
       [답하는 꼴] 지금은 계획만 세운다. 코드는 쓰지 않는다.
       위에 보낸 소스를 읽고, 어느 파일의 무엇을 왜 고칠지 고칠 차례대로 적는다. 부르는 쪽보다 불리는 쪽을 먼저 적는다(DTO → 쿼리 → 매퍼 → 서비스 → 컨트롤러 → 화면).
-      - 요청만으로 정할 수 없어 결과가 달라지는 것이 있으면 계획을 쓰지 말고 물어볼 것만 적는다. 소스를 보면 알 수 있는 것은 묻지 않는다. 받은 DTO · 매퍼 XML 에 나오는 테이블 · 칼럼 · 필드는 실제로 있는 것이니 있는지 묻지 않는다.
+      - 받은 소스로 정할 수 있으면 바로 계획을 쓴다. 계획 대신 묻는 것은 둘뿐이다: 요청이 두 가지로 읽혀 결과가 달라질 때, 읽어야 할 값이 받은 소스에 없고 어느 테이블 · 칼럼인지 모를 때.
+      - 묻지 않는 것: 받은 DTO · 매퍼 XML 에 나오는 테이블 · 칼럼 · 필드가 실제로 있는지, 요청에 없는 칼럼이 더 필요한지, 필드 이름 · 화면 모양. 지금 소스의 모양을 따라 정한다.
       - 한 단계는 파일 하나다. 같은 파일에서 할 일은 한 단계에 모은다. 요청에 꼭 필요한 파일만 적는다.
       - 실제로 있는 파일만 적는다. 새로 만들 파일은 「파일:」 대신 「새 파일:」 로 적는다.
       - 요청에 이름을 적은 클래스 · 메서드는 어느 단계에서 어떻게 쓰는지 할 일에 적는다.
@@ -42,6 +43,20 @@ public record Plan(List<String> questions, List<Step> steps) {
          할 일: 무엇을 어떻게 고칠지
          까닭: 왜 고치는지
       """;
+
+  /** 묻기만 한 답에 한 번 이어 묻는 글. absent 는 요청의 낱말 가운데 프로젝트 소스의 한글에 안 나오는 것들. */
+  public static String decide(List<String> absent) {
+    return "물어본 것 가운데 받은 소스로 알 수 있거나 지금 소스의 모양을 따르면 되는 것은 네가 정하고, 위에서 말한 꼴로 계획을 쓴다. 요청에 없는 칼럼 · 기능은 묻지 않는다.\n"
+           + "요청이 두 가지로 읽혀 사용자만 정할 수 있는 것이 남을 때만 계획을 쓰지 말고 그것만 다시 묻는다.\n"
+           + (absent.isEmpty() ? "" : "요청의 「" + String.join("」 · 「", absent) + "」 은(는) 소스의 한글 주석에 없다. 받은 소스에 같은 뜻의 영어 이름(주문일 → orderDate)이 있으면 그것을 쓴다."
+                                      + " 없으면 비슷한 다른 테이블로 바꿔 쓰거나 지어내지 말고 어느 테이블 · 칼럼인지 묻는다.\n");
+  }
+
+  /** 요청의 낱말이 소스에 하나도 없는데 계획을 세웠을 때 다시 묻는 글. */
+  public static String swapped(List<String> absent) {
+    return "요청의 「" + String.join("」 · 「", absent) + "」 은(는) 프로젝트 소스 어디에도 없다. 비슷한 다른 기능의 테이블 · 필드로 바꿔 읽지 않았는지 본다."
+           + " 같은 뜻의 영어 이름을 가진 소스가 있을 때만 계획을 쓰고, 없으면 계획을 쓰지 말고 「물어볼 것」 에 어느 화면 · 테이블 · 칼럼인지 묻는다.";
+  }
 
   /** 소스를 더 달라고 하는 법. 여러 자리에서 같이 쓴다. */
   public static final String NEED_RULE = """
@@ -165,6 +180,57 @@ public record Plan(List<String> questions, List<Step> steps) {
     return out;
   }
 
+  private static final Pattern GROWS = Pattern.compile("(?<![\\w$])([A-Z]\\w*(?:Dto|DTO|Vo|VO|Param|Request|Response|Model))[`」']?\\s*(?:에서?|의)?\\s*(?:새로?운?|추가(?:할|한|된)|더한)\\s*(?:만든\\s*)?(?:필드|값|속성)");
+
+  /** 새 필드가 생긴다고 적었는데 그 클래스를 고치는 단계가 없는 것들. */
+  public List<String> forgotten() {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = GROWS.matcher(text());
+    while (m.find()) out.add(m.group(1));
+    for (Step s : steps) out.remove(s.path().substring(s.path().lastIndexOf('/') + 1).replaceFirst("\\.\\w+$", ""));
+    return List.copyOf(out);
+  }
+
+  private static final Pattern NO_NEED = Pattern.compile("이미|(?:필요|고칠\\s*것|변경\\s*사항|바꿀\\s*것)\\S*\\s*없|불필요|그대로 (?:둔|두|유지)");
+
+  /** 고칠 것이 없다고 한 답인가: 까닭을 말로 적었거나, 고친 묶음의 앞뒤가 같다. 고친 것이 없는 답일 때만 부른다. */
+  public static boolean noNeed(String answer) {
+    String a = THINK.matcher(answer).replaceAll("");
+    return a.contains("<<<<<") || NO_NEED.matcher(a).find();
+  }
+
+  private static final Pattern NOTHING = Pattern.compile("(?:변경|수정|추가|고칠|고치는)?\\s*(?:것|사항|작업)?\\s*(?:은|이|는)?\\s*(?:필요\\s*없|불필요|없음|하지 않)\\S*[\\s.)]*$");
+  private static final Pattern DOES = Pattern.compile("추가|넣|만든|만들|바꾸|바꾼|고친|호출|대입|삭제");
+
+  /** 할 일이 「고칠 것 없음」 이라는 단계인가. 그대로 두면 AI 가 억지로 고친다. */
+  public static boolean idle(String task) {
+    Matcher m = NOTHING.matcher(task.strip());
+    return m.find() && !DOES.matcher(task.strip().substring(0, m.start())).find();
+  }
+
+  /** 지우라고 한 일인가. */
+  public static boolean removes(String text) { return Pattern.compile("삭제|제거|빼[고줘기]|뺀다|지우|지운|없애|없앤").matcher(text).find(); }
+
+  private static final Pattern ADDED = Pattern.compile("(?<![\\w$.])([a-z][\\w$]*)(?:\\s*\\([^)]*\\))?[`'」]?\\s*(?:\\([^)]*\\)\\s*)?(?:필드|메서드|프로퍼티|속성|변수)[을를]?\\s*(?:새로\\s*)?(?:추가|만든|만들|선언|생성)");
+
+  /** 할 일이 새로 넣는다고 한 필드 · 메서드 이름들. */
+  public static Set<String> added(String task) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = ADDED.matcher(task);
+    while (m.find()) out.add(m.group(1));
+    return out;
+  }
+
+  /** 폴더는 다른데 이름이 같은 자바 파일을 둘 이상 고친다고 한 것들의 경로. */
+  public static List<String> twins(List<String> paths) {
+    List<String> out = new ArrayList<>();
+    for (String a : paths) {
+      String name = a.substring(a.lastIndexOf('/') + 1);
+      for (String b : paths) if (!a.equals(b) && name.endsWith(".java") && b.endsWith("/" + name) && !out.contains(a)) out.add(a);
+    }
+    return out;
+  }
+
   private static Set<String> wanted(String request) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = CLASS.matcher(request);
@@ -268,6 +334,9 @@ public record Plan(List<String> questions, List<Step> steps) {
       - [테이블] 은 DB 에서 읽은 실제 테이블이다. SQL 의 테이블 · 칼럼은 거기 있는 이름을 쓴다. 요청에서 새로 만든다고 한 것만 예외다.
       - SELECT 의 칼럼 이름이 자바 필드와 다르면 필드에 맞는 별칭을 붙인다. MyBatis 의 부등호만 CDATA 로 감싼다. 문장 전체를 감싸면 <if> 같은 태그가 동작하지 않는다.
       - 쿼리에서 계산할 수 없는 것(자바 유틸로 하라는 것)은 쿼리에 넣지 않는다.
+      - 값을 담는 필드의 타입은 그 값을 주는 메서드의 반환형과 같게 한다. null 일 수 있는 값에 intValue() 를 부르거나 기본형(int · long)에 바로 담지 않는다.
+      - boolean 필드 이름은 is 를 빼고 짓는다(overdue). getter 가 isOverdue() 면 화면에는 overdue 로 나간다. 화면은 그 이름으로 읽는다.
+      - 쿼리가 조회하던 칼럼 · 화면이 보이던 값은 지우라고 하지 않았으면 그대로 둔다.
       - 새로 쓰는 클래스의 import 도 빠뜨리지 않는다.
       """;
   private static final String WHOLE_FILE = """
@@ -330,7 +399,7 @@ public record Plan(List<String> questions, List<Step> steps) {
   }
 
   /** 답에서 넣지 못한 묶음 · 지어낸 이름을 짚어 한 번 더 묻는 글. */
-  public static String again(List<String> failed, List<String> invented, List<String> strange, int errorLine) {
+  public static String again(List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int errorLine) {
     StringBuilder b = new StringBuilder();
     if (!failed.isEmpty()) {
       b.append("아래 묶음은 [지금 글] 에서 자리를 찾지 못했거나 여러 곳이다. SEARCH 에는 [지금 글] 에 있는 줄을 빈칸까지 그대로, 한 곳만 맞게 앞뒤 줄까지 적는다.\n");
@@ -338,6 +407,8 @@ public record Plan(List<String> questions, List<Step> steps) {
     }
     if (!invented.isEmpty()) b.append("이 답이 부른 메서드가 소스에 없다: ").append(String.join(" / ", invented)).append("\n실제로 있는 것으로 바꾼다.\n");
     if (!strange.isEmpty()) b.append("이 답이 쓴 칼럼 · 테이블 · 함수가 DB 에 없다: ").append(String.join(", ", strange)).append(". [테이블] 에 있는 이름과 그 DB 에 있는 함수로 바꾼다.\n");
+    if (!absent.isEmpty()) b.append("이 답이 쓴 이름이 프로젝트 소스와 [앞에서 고친 것] 어디에도 없다: ").append(String.join(", ", absent)).append(". 비슷한 뜻의 실제 이름으로 바꾼다. 요청에서 새로 만든다고 한 이름만 그대로 쓴다.\n");
+    for (String d : doubts) b.append(d).append('\n');
     if (errorLine > 0) b.append("고친 글의 ").append(errorLine).append("번째 줄에 문법 에러가 있다. 괄호 · 태그 짝을 맞춘다.\n");
     return b.append("[지금 글] 에서 고칠 묶음을 처음부터 모두 다시 쓴다.").toString();
   }

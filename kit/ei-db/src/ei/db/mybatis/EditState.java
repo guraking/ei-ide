@@ -57,6 +57,15 @@ record EditState(String text, boolean bad) {
     return calls.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("codeflow.new.state.strange", String.join(", ", calls)), true);
   }
 
+  /** 새로 쓴, 프로젝트 소스 어디에도 없는 이름을 더한 결과. */
+  EditState absent(List<String> names) {
+    return names.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("ai.act.state.absent", String.join(", ", names)), true);
+  }
+
+  EditState doubts(List<String> lines) {
+    return lines.isEmpty() ? this : new EditState(text + " · " + String.join(" · ", lines), true);
+  }
+
   /** 컴파일해 보니 남은 에러를 더한 결과. */
   EditState compile(List<String> errors) {
     return errors.isEmpty() ? this : new EditState(text + " · " + EiDbBundle.message("ai.act.state.compile", errors.size(), errors.get(0)), true);

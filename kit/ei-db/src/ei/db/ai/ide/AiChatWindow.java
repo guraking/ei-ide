@@ -88,6 +88,7 @@ import ei.db.ai.AiParts;
 import ei.db.ai.AiPrompt;
 import ei.db.ai.AiRetry;
 import ei.db.ai.AiRules;
+import ei.db.ai.AiNames;
 import ei.db.ai.AiSource;
 import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
@@ -130,6 +131,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * 「AI 대화」 도구 창: AI 도우미 폴더의 엔진(llama-server)과 대화한다. 엔진은 도우미 프로그램과 같이 쓴다.
@@ -158,6 +160,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 소스 찾기 낱말로 쓰는 붙인 글(오류 · 충돌)의 앞부분 길이(글자). */
   private static final int SEARCH_HEAD = 6_000;
   /** 소스 색인을 다시 훑는 간격(바뀐 파일만 다시 읽는다). */
+  private static final Pattern NEW_FEATURE = Pattern.compile("새로|신규|새 (?:화면|기능|테이블|메뉴|API)");
+  private static final String PLAN_AGAIN = "계획에 맞지 않는 곳이 있다.";
   private static final long SOURCE_REFRESH_MILLIS = 60_000;
   /** 이름을 부르지 않은 파일의 글 길이(글자): 참조 클래스 · 참조 프런트 파일 하나, 매퍼 XML 하나. 이름을 부른 파일은 AiParts.WHOLE_LIMIT 까지. */
   private static final int CLASS_LIMIT = 6_000;
@@ -1029,6 +1033,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       onTurn(t -> t.sources("ai.source.found", sent));
       String family = request == null ? "" : family(attached.current());
       String ctx = family + found + files.text() + attached.state() + pulled.text() + attached.real() + (given == null ? "" : given) + (schema == null || schema.schema().isEmpty() ? "" : "\n" + schema.schema());
+      AiSource.Absent none = request == null ? new AiSource.Absent(List.of(), false) : AiSourceService.get(project).source().absent(question);
+      List<String> absent = new ArrayList<>(none.words());
+      absent.removeIf(ctx::contains);
+      boolean other = none.all() && absent.size() == none.words().size();
       List<AiChat.Message> msgs = new ArrayList<>();
       if (!rules.notices().isEmpty() && !rules.notices().equals(rulesNotices)) onTurn(t -> t.notice(String.join("\n", rules.notices())));
       rulesNotices = rules.notices();
@@ -1037,7 +1045,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.add(AiChat.Message.user((ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question) + (request != null ? Plan.ASK : "") + (share ? "\n" + Plan.NEED_RULE : ""), pics));
       Reply first = share ? shared(port, msgs, effort, db, attached.current(), before) : reply(port, msgs, effort, db, attached.current(), before);
       if (request != null && !first.stopped()) {
-        plan(mine, port, msgs, effort, db, attached.current(), before, first, question, request);
+        plan(mine, port, msgs, effort, db, attached.current(), before, first, question, request, absent, other);
         return;
       }
       StringBuilder asked = new StringBuilder(question);
@@ -1104,21 +1112,36 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 계획으로 답한 글을 카드로 보인다. 없는 파일을 적었거나 요청에 적은 클래스를 빠뜨렸으면 한 번만 다시 묻는다. */
-  private void plan(AiTranscript.Turn mine, int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before, Reply first, String question, String request) throws IOException, InterruptedException {
+  private void plan(AiTranscript.Turn mine, int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before, Reply first, String question, String request, List<String> absent, boolean other) throws IOException, InterruptedException {
     Reply r = first;
     Plan plan = Plan.parse(r.text());
-    List<String> missing = new ArrayList<>();
-    List<PlanRun.Step> steps = steps(plan, request, current, missing);
-    if (!missing.isEmpty()) {
-      onTurn(t -> t.restart(EiDbBundle.message("ai.plan.again")));
+    if (plan.steps().isEmpty() && !plan.questions().isEmpty() && request.equals(question)) {
+      onTurn(t -> t.restart(EiDbBundle.message("ai.plan.decide")));
       msgs.add(AiChat.Message.assistant(r.text()));
-      msgs.add(AiChat.Message.user("계획에 맞지 않는 곳이 있다. 바로잡아 계획을 처음부터 다시 쓴다. 파일은 실제로 있는 것만, 새로 만들 파일이면 「새 파일:」 로 적는다.\n- " + String.join("\n- ", missing)));
+      msgs.add(AiChat.Message.user(Plan.decide(absent)));
       Reply second = shared(port, msgs, effort, db, current, before);
       Plan again = Plan.parse(second.text());
-      if (!again.steps().isEmpty()) {
+      if (!again.steps().isEmpty() || !again.questions().isEmpty()) {
         r = second;
         plan = again;
-        steps = steps(plan, request, current, new ArrayList<>());
+      }
+      if (second.stopped()) r = second;
+    }
+    List<String> missing = new ArrayList<>();
+    List<PlanRun.Step> steps = steps(plan, request, current, missing, msgs, db);
+    // 새로 만드는 기능이면 소스에 없는 것이 맞다.
+    if (other && !steps.isEmpty() && request.equals(question) && !NEW_FEATURE.matcher(question).find()) missing.add(Plan.swapped(absent));
+    if (!missing.isEmpty() && !r.stopped()) {
+      onTurn(t -> t.restart(EiDbBundle.message("ai.plan.again")));
+      msgs.add(AiChat.Message.assistant(r.text()));
+      msgs.add(AiChat.Message.user(PLAN_AGAIN + " 바로잡아 계획을 처음부터 다시 쓴다. 파일은 실제로 있는 것만, 새로 만들 파일이면 「새 파일:」 로 적는다.\n- " + String.join("\n- ", missing)));
+      Reply second = shared(port, msgs, effort, db, current, before);
+      Plan again = Plan.parse(second.text());
+      if (!again.steps().isEmpty() || !again.questions().isEmpty()) {
+        r = second;
+        plan = again;
+        missing.clear();
+        steps = steps(plan, request, current, missing, msgs, db);
       }
     }
     Reply answer = r;
@@ -1129,6 +1152,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       show(mine, answer, db, false);
       history.add(AiChat.Message.user(question));
       history.add(AiChat.Message.assistant(answer.noted()));
+      if (!absent.isEmpty() && !made.steps().isEmpty()) mine.notice(EiDbBundle.message("ai.plan.absent", String.join(", ", absent)));
+      if (!missing.isEmpty()) mine.notice(EiDbBundle.message("ai.plan.left", String.join("\n", missing)));
       planTalk.add(question);
       for (String q : made.questions()) planTalk.add("(되물은 것) " + q);
       if (all.isEmpty()) return;
@@ -1140,18 +1165,33 @@ public final class AiChatWindow extends JPanel implements Disposable {
     });
   }
 
-  private List<PlanRun.Step> steps(Plan plan, String request, VirtualFile current, List<String> missing) {
+  private List<PlanRun.Step> steps(Plan plan, String request, VirtualFile current, List<String> missing, List<AiChat.Message> msgs, DbConfig db) {
     if (plan.steps().isEmpty()) return List.of();
+    // AI 가 받은 소스 · 테이블과 사용자가 한 말. AI 가 앞에서 지어낸 이름은 근거가 아니다.
+    List<String> said = new ArrayList<>();
+    for (AiChat.Message m : msgs) if (m.role().equals("user") && !m.content().startsWith(PLAN_AGAIN)) said.add(m.content());
+    Set<String> stored = new LinkedHashSet<>();
+    Set<String> targets = new HashSet<>();
+    for (Plan.Step s : plan.steps()) {
+      targets.add(s.path().substring(s.path().lastIndexOf('/') + 1).replaceFirst("\\.\\w+$", ""));
+      if (!s.path().endsWith(".sql")) stored.addAll(AiNames.stored(s.task()));
+    }
+    List<String> unknown = AiNames.unknown(stored, AiSourceService.get(project).source()::has, said);
     return ReadAction.nonBlocking(() -> {
       missing.clear();
       SourceFinder finder = new SourceFinder(project, Map.of(), current == null ? List.of() : List.of(current));
       for (String name : plan.leftOut(request)) if (!finder.files(name).isEmpty()) missing.add("요청에 적은 " + name + " 을(를) 쓰는 단계가 없다. 어느 단계에서 어느 메서드를 쓰는지 할 일에 적는다.");
+      for (String name : plan.forgotten()) missing.add(name + " 에 새 필드가 생긴다고 했는데 그 파일을 고치는 단계가 없다. 필드를 더하는 단계를 맨 앞에 넣고 필드 이름과 타입을 적는다.");
       for (String name : plan.misplaced(request)) {
         boolean java = false;
         boolean front = false;
         for (VirtualFile f : finder.files(name)) if ("java".equals(f.getExtension())) java = true; else front = true;
         if (java && !front) missing.add(name + " 은(는) 자바 클래스라 SQL · 화면에서 부를 수 없다. 자바 파일(서비스 등) 단계에서 부르고, 그 결과를 담아 넘긴다.");
       }
+      for (String name : unknown) missing.add(name + ": 소스" + (db == null ? "" : " · 받은 테이블") + " 에 없는 이름이다. 있는 테이블 · 칼럼 이름으로 바꾼다. SQL 의 별칭이면 「별칭」 이라고 적는다. 필요한 칼럼이 없으면 지어내지 말고 「물어볼 것」 에 적는다.");
+      Set<String> strangers = new LinkedHashSet<>();
+      for (Plan.Step s : plan.steps()) strangers.addAll(finder.strangers(s.task(), targets));
+      for (String name : strangers) missing.add(finder.lacks(name));
       return PlanRun.resolve(project, plan, current, missing);
     }).expireWith(this).executeSynchronously();
   }

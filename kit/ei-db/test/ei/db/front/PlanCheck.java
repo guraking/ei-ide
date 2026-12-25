@@ -101,6 +101,21 @@ public final class PlanCheck {
     eq(PullLog.about("공통에서 뭐가 바꼈는지 알려줘"), true);
     eq(PullLog.about("조건을 변경해줘"), false);
 
+    eq(Plan.added("`dueDate` 필드 추가 및 Getter/Setter 생성\nisOverdue() 메서드를 새로 만든다. orderNo 필드를 조회한다").toString(), "[dueDate, isOverdue]");
+    eq(Plan.added("- remainDays (Long) 필드를 추가한다").toString(), "[remainDays]");
+    eq(Plan.twins(List.of("a/x/OrderDto.java", "b/y/OrderDto.java", "a/x/OrderService.java", "a/index.vue", "b/index.vue")).toString(), "[a/x/OrderDto.java, b/y/OrderDto.java]");
+    eq(Plan.idle("SELECT 쿼리에서 DUE_DATE 칼럼만 조회 (필요 없음)"), true);
+    eq(Plan.idle("수정 없음"), true);
+    eq(Plan.idle("변경할 필요 없음."), true);
+    eq(Plan.idle("remainDays 필드 추가. null 체크는 필요 없음"), false);
+    eq(Plan.idle("값이 없으면 빈칸으로 보인다"), false);
+    eq(Plan.removes("비고 칼럼을 빼줘") && !Plan.removes("남은 일수를 표시해줘"), true);
+    String grows = "### 계획\n1. 파일: a/OrderService.java\n   할 일: 값을 넣는다\n2. 파일: b/OrderList.vue\n   할 일: OrderDto 의 새 필드 (남은 일수) 를 표에 추가\n";
+    eq(Plan.parse(grows).forgotten().toString(), "[OrderDto]");
+    eq(Plan.parse(grows + "3. 파일: a/OrderDto.java\n   할 일: remainDays 필드 추가\n").forgotten().toString(), "[]");
+    eq(Plan.noNeed("selectOrderList 는 이미 DUE_DATE 를 조회하고 있다."), true);
+    eq(Plan.noNeed("변경 사항이 없습니다."), true);
+    eq(Plan.noNeed("<think>이미 있다</think>DUE_DATE 를 넣었습니다."), false);
     System.out.println("PlanCheck " + count + " ok");
   }
 }

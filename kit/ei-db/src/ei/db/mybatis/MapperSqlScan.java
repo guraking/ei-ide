@@ -64,6 +64,32 @@ final class MapperSqlScan {
     return List.copyOf(out);
   }
 
+  /** 매퍼 글을 before 에서 after 로 고치며 새로 쓴 테이블 · 칼럼들(「테이블」 · 「테이블.칼럼」, 대문자). */
+  static List<String> fresh(String before, String after) {
+    Set<String> out = names(after);
+    Set<String> had = names(before);
+    out.removeAll(had);
+    return List.copyOf(out);
+  }
+
+  private static Set<String> names(String xml) {
+    Set<String> out = new LinkedHashSet<>();
+    Result r = scan(xml, MapperDoc.parse(xml));
+    for (Table t : r.tables()) if (!systemName(bare(t.name()))) out.add(bare(t.name()).toUpperCase(Locale.ROOT));
+    for (Column c : r.columns()) out.add((bare(c.table().name()) + "." + bare(c.name())).toUpperCase(Locale.ROOT));
+    return out;
+  }
+
+  /** 고친 글에서 before 에 그대로 있지 않은 문장들. 없으면 빈 글. */
+  static String changed(String before, String after) {
+    StringBuilder b = new StringBuilder();
+    for (Node n : MapperDoc.parse(after).statements) {
+      String s = after.substring(n.start, n.end);
+      if (!before.contains(s)) b.append(s).append('\n');
+    }
+    return b.isEmpty() ? "" : MapperPart.whole(b.toString(), after);
+  }
+
   private static Set<String> missing(String xml, Map<String, Set<String>> columns) {
     Set<String> out = new LinkedHashSet<>();
     for (Column c : scan(xml, MapperDoc.parse(xml)).columns()) {
