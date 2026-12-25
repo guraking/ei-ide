@@ -27,6 +27,7 @@ import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiLinks;
+import ei.db.ai.AiSpeed;
 import ei.db.front.Hunks;
 import ei.db.front.Plan;
 import ei.db.mybatis.MapperFiles;
@@ -87,6 +88,8 @@ final class PlanCard extends NonOpaquePanel {
   /** 사용자가 누르지 않고 이어서 도는 실행이다. 끝나도 비교 창을 열지 않는다. */
   private boolean quiet;
   private long started;
+  /** 이번 실행에서 AI 가 답을 쓴 속도. */
+  volatile AiSpeed speed = new AiSpeed();
   /** 지운 카드. 늦게 끝난 실행이 코드 칸을 다시 만들지 않는다. */
   private boolean released;
   private final JBLabel time = new JBLabel();
@@ -186,6 +189,7 @@ final class PlanCard extends NonOpaquePanel {
     }
     running = true;
     started = System.currentTimeMillis();
+    speed = new AiSpeed();
     time.setVisible(false);
     show("", false);
     host.run(this, to);
@@ -210,8 +214,9 @@ final class PlanCard extends NonOpaquePanel {
     boolean stay = quiet;
     quiet = false;
     if (o != null) {
-      show(o.message(), o.bad());
-      time.setText(EiDbBundle.message("ai.plan.time", AiTranscript.finished(started)));
+      show((plan.repaired + "\n" + o.message()).strip(), o.bad());
+      time.setText(EiDbBundle.message("ai.plan.time", AiTranscript.finished(started, speed)));
+      time.setToolTipText(AiTranscript.speedTip(speed));
       time.setVisible(true);
     }
     refresh();
@@ -480,6 +485,12 @@ final class PlanCard extends NonOpaquePanel {
       ActionLink at = link(EiDbBundle.message("ai.plan.hunk", h.method().isEmpty() ? name : name.replaceFirst("\\.\\w+$", "") + "." + h.method(), h.line()), () -> open(h.line()));
       at.setEnabled(step.file != null);
       codes.add(AiTranscript.left(at));
+      if (h.whole()) {
+        AiTranscript.Changed shown = new AiTranscript.Changed(project, "xml", h.after().text(), h.before().text());
+        editors.add(shown.editor);
+        codes.add(shown.panel);
+        return;
+      }
       if (h.before().to() > h.before().from()) codes.add(code("ai.plan.code.now", h.before(), DiffColors.DIFF_DELETED));
       if (h.after().to() > h.after().from()) codes.add(code("ai.plan.code.after", h.after(), DiffColors.DIFF_INSERTED));
     }

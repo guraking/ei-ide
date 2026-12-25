@@ -108,6 +108,8 @@ public final class AiParts {
         boolean map = p.path() != null && room > 2 * MAP;
         out[k] = some(p, asked, map ? room - MAP : room);
         if (map && out[k] != null) out[k] += "\n" + AiLines.map(p.text(), p.name(), MAP);
+        // 줄인 것이 통째로 보내는 것보다 길면 줄일 까닭이 없다.
+        if (out[k] != null && out[k].length() >= size && size <= left) out[k] = p.text();
       }
       if (out[k] != null) left -= out[k].length();
     }
@@ -168,17 +170,30 @@ public final class AiParts {
 
   private static String base(Part p) { return p.name().replaceFirst("\\..*", ""); }
 
-  /** p 의 업무 폴더(…/partner/bd/service → /partner/bd/)와, 이름이 세 낱말이 넘으면 앞 두 낱말. */
+  /** 업무가 아니라 계층을 나누는 폴더 이름. */
+  private static final Set<String> LAYERS = Set.of("service", "impl", "controller", "web", "api", "rest", "mapper", "dao", "repository", "persistence", "dto", "vo", "model", "domain", "entity", "request", "response", "param");
+
+  /** p 의 업무 폴더(…/sales/od/service → /sales/od/)와, 이름이 세 낱말이 넘으면 앞 두 낱말. */
   private static void home(Part p, Set<String> folders, Set<String> stems) {
     if (p.path() == null || !p.name().endsWith(".java")) return;
-    Path layer = p.path().getParent();
-    Path own = layer == null ? null : layer.getParent();
+    Path own = p.path().getParent();
+    while (own != null && own.getFileName() != null && LAYERS.contains(own.getFileName().toString().toLowerCase(Locale.ROOT))) own = own.getParent();
     Path up = own == null ? null : own.getParent();
     if (up == null || up.getFileName() == null) return;
     folders.add("/" + up.getFileName() + "/" + own.getFileName() + "/");
     String[] words = base(p).split("(?<=[a-z0-9])(?=[A-Z])");
     if (words.length > 2) stems.add(words[0] + words[1]);
   }
+
+  /** file 이 starts 가운데 하나와 같은 업무(폴더나 이름 머리)인가. */
+  public static boolean sameWork(Path file, List<Path> starts) {
+    Set<String> folders = new HashSet<>();
+    Set<String> stems = new HashSet<>();
+    for (Path s : starts) home(bare(s), folders, stems);
+    return near(bare(file), folders, stems);
+  }
+
+  private static Part bare(Path p) { return new Part("", p.getFileName().toString(), p, "", Set.of(), Rank.FLOW); }
 
   private static boolean near(Part p, Set<String> folders, Set<String> stems) {
     if (p.path() == null) return true;
@@ -206,6 +221,21 @@ public final class AiParts {
   public static String numbered(Fitted f, List<Part> parts) {
     String out = f.text();
     for (Part p : parts) if (p.path() != null && f.whole().contains(p.path())) out = out.replace(block(p, false), block(p, true));
+    return out;
+  }
+
+  /** 붙일 글을 파일마다 나눈 것(머리글부터). numbered 는 줄 번호를 붙인 파일들. */
+  public static List<String> blocks(Fitted f, List<Part> numbered) {
+    List<String> out = new ArrayList<>();
+    int at = 0;
+    for (int k = 0; k < f.sent().size(); k++) {
+      Part p = f.sent().get(k);
+      boolean whole = p.path() != null && f.whole().contains(p.path());
+      String next = whole || k + 1 == f.sent().size() ? null : "\n\n" + f.sent().get(k + 1).head() + "\n";
+      int end = whole ? at + block(p, false).length() : next == null ? f.text().length() : f.text().indexOf(next, at) + 2;
+      out.add(whole && numbered.contains(p) ? block(p, true) : f.text().substring(at, end));
+      at = end;
+    }
     return out;
   }
 

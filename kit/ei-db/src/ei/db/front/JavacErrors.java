@@ -9,11 +9,11 @@ import java.util.regex.Pattern;
 public final class JavacErrors {
   private JavacErrors() {}
 
-  /** 에러 하나. file 은 javac 가 적은 경로(파일이 없는 에러면 빈 글), line 은 1부터, code 는 그 줄의 소스, detail 은 symbol · location 줄들. */
+  /** 에러 하나. file 은 javac 가 적은 경로(파일이 없는 에러면 빈 글), line 은 1부터(모르면 0), code 는 그 줄의 소스, detail 은 symbol · location 줄들. */
   public record Error(String file, int line, String message, String code, String detail) {
     /** AI 와 사용자에게 보일 한 덩어리. */
     public String text() {
-      return (file.isEmpty() ? "" : file.substring(file.lastIndexOf('/') + 1) + ":" + line + ": ") + message + (code.isEmpty() ? "" : "\n    " + code) + (detail.isEmpty() ? "" : "\n    " + detail.replace("\n", "\n    "));
+      return (file.isEmpty() ? "" : file.substring(file.lastIndexOf('/') + 1) + (line > 0 ? ":" + line : "") + ": ") + message + (code.isEmpty() ? "" : "\n    " + code) + (detail.isEmpty() ? "" : "\n    " + detail.replace("\n", "\n    "));
     }
 
     /** 줄 번호가 밀려도 같은 에러로 보게. */

@@ -118,10 +118,10 @@ public final class AiChat {
     return send(port, messages, effort, null, stop, onPiece, t -> {});
   }
 
-  /** onRead 는 엔진이 보낸 글을 읽은 정도(%). 옛 엔진은 알려 주지 않는다. */
-  public static String send(int port, List<Message> messages, String effort, AtomicBoolean stop, Consumer<Piece> onPiece, IntConsumer onRead)
+  /** onTimings 는 엔진이 끝에 주는 수치({@link AiSpeed}), onRead 는 엔진이 보낸 글을 읽은 정도(%). 옛 엔진은 알려 주지 않는다. */
+  public static String send(int port, List<Message> messages, String effort, AtomicBoolean stop, Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead)
     throws IOException, InterruptedException {
-    return send(port, messages, effort, null, stop, onPiece, t -> {}, onRead);
+    return send(port, messages, effort, null, stop, onPiece, onTimings, onRead);
   }
 
   public static String send(int port, List<Message> messages, boolean thinking, Double temperature, AtomicBoolean stop,

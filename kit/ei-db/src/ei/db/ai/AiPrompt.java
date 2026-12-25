@@ -427,7 +427,7 @@ public final class AiPrompt {
     "문제마다 메서드 이름 · 왜 문제인지 · 수정한 코드를 적어 줘. 문제가 없으면 없다고 해.";
   public static final String FILE_QUERY_QUESTION =
     "현재 파일에 있는 쿼리를 개선해 줘: 인덱스를 못 타는 조건, 불필요한 조회 · 반복 조회, 잘못된 조인. " +
-    "결과가 달라지지 않게 하고, 고친 쿼리 전체와 왜 나아지는지를 적어 줘. 쿼리가 없으면 없다고 해.";
+    "결과가 달라지지 않게 하고, 바꿀 곳과 왜 나아지는지를 적어 줘. 쿼리가 없으면 없다고 해.";
   public static final String PULL_QUESTION = "지난번 Pull 로 들어온 변경을 저장소마다 정리한다. 파일마다 무엇이 바뀌었는지 한두 줄로 적고, 보고 있는 파일이 있으면 그 파일에서 고쳐야 할 것이 있는지 적는다.";
   public static final String FILE_COMMENT_QUESTION =
     "현재 파일의 클래스와 메서드에 한국어 주석을 달아 줘. 코드는 바꾸지 말고, 무슨 업무를 하는지만 짧게 적어 줘.";

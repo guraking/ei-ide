@@ -2,10 +2,12 @@ package ei.db.mybatis;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
+import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
@@ -65,6 +67,34 @@ public final class AnswerApply {
 
   private AnswerApply() {}
 
+  /** 파일 전체로 고친 글을 넣는 창을 연다. before 는 고치기 전에 읽은 글. */
+  public static void open(Project project, VirtualFile file, String before, String after) {
+    String now = file.isValid() ? MapperFiles.text(file) : "";
+    if (!now.equals(before)) {
+      Notify.warning(project, now.equals(after) ? EiDbBundle.message("answerapply.same") : EiDbBundle.message("answerapply.moved", file.getName()));
+      return;
+    }
+    new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
+      private FixReview.Answer row;
+
+      @Override
+      public void run(@NotNull ProgressIndicator indicator) {
+        Merged m = new Merged(file, before, new AnswerMerge.Result(after, List.of(), List.of(), List.of()));
+        row = new FixReview.Answer(file, path(project, file), before, after, state(project, m).calls(project, file.getName(), before, after, List.of(after)));
+      }
+
+      @Override
+      public void onSuccess() { new FixReview(project, List.of(new FixReview.Edited(row)), () -> {}).show(); }
+    }.queue();
+  }
+
+  /** 답의 자바 코드를 넣으면 원본에서 빠지는 것들. */
+  public static List<String> lost(Project project, String code, @Nullable VirtualFile open) {
+    List<String> out = new ArrayList<>();
+    for (Merged m : merge(project, code, open)) out.addAll(AnswerLoss.of(m.file.getName(), m.before, m.now.text()));
+    return out;
+  }
+
   /** open 은 보고 있는 파일. */
   public static void open(Project project, String code, @Nullable VirtualFile open) {
     new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
@@ -96,6 +126,45 @@ public final class AnswerApply {
     }.queue();
   }
 
+  /** 답이 새로 만드는 파일 하나. path 는 절대 경로, sample 은 인코딩 · 줄바꿈을 따를 파일. */
+  public record Made(String path, VirtualFile sample, String code) {}
+
+  /** 답에서 새로 만들 파일들(코드 → 파일). 이미 있는 파일과 자리를 못 정한 파일은 뺀다. near 는 보고 있는 파일 · 보낸 파일. 읽기 동작 안에서 부른다. */
+  public static Map<String, Made> made(Project project, String answer, List<VirtualFile> near) {
+    Map<String, Made> out = new LinkedHashMap<>();
+    SourceFinder finder = new SourceFinder(project, Map.of(), near);
+    AnswerNew.of(answer).forEach((code, said) -> {
+      if (!finder.files(said).isEmpty() && (!said.contains("/") || SourceFinder.path(project, finder.files(said).get(0)).endsWith(said))) return;
+      String path = finder.place(said);
+      if (path == null || LocalFileSystem.getInstance().findFileByPath(path) != null) return;
+      VirtualFile sample = finder.sample(LocalFileSystem.getInstance().findFileByPath(path.substring(0, path.lastIndexOf('/'))), path);
+      if (sample == null && !near.isEmpty()) sample = near.get(0);
+      if (sample != null) out.put(code, new Made(path, sample, code));
+    });
+    return out;
+  }
+
+  /** 답의 새 파일들을 만드는 창을 연다. at 은 처음에 고를 파일. 화면 스레드에서 부른다. */
+  public static void create(Project project, List<Made> files, Made at) {
+    List<FixReview.Edited> rows = new ArrayList<>();
+    for (Made f : files) {
+      if (LocalFileSystem.getInstance().refreshAndFindFileByPath(f.path) != null) continue;
+      String name = f.path.substring(f.path.lastIndexOf('/') + 1);
+      String text = f.code.stripTrailing() + "\n";
+      List<String> notes = new ArrayList<>(AnswerLoss.of(name, "", text));
+      int line = EditState.errorLine(project, name, FileTypeManager.getInstance().getFileTypeByFileName(name), text);
+      if (line > 0) notes.add(EiDbBundle.message("codeflow.new.state.error", line));
+      rows.add(new FixReview.Edited(new FixReview.Answer(f.sample, SourceFinder.path(project, f.path), "", text, new EditState(String.join(" · ", notes), !notes.isEmpty()), f.path)));
+    }
+    if (rows.isEmpty()) {
+      Notify.warning(project, EiDbBundle.message("answerapply.exists"));
+      return;
+    }
+    FixReview review = new FixReview(project, rows, () -> {});
+    review.select(SourceFinder.path(project, at.path));
+    review.show();
+  }
+
   private static EditState state(Project project, Merged m) {
     List<String> out = new ArrayList<>();
     AnswerMerge.Result r = m.now;
@@ -106,6 +175,8 @@ public final class AnswerApply {
     int line = EditState.errorLine(project, m.file, r.text());
     if (line > 0) out.add(EiDbBundle.message("codeflow.new.state.error", line));
     if (AiEdits.elided(m.before, r.text())) out.add(EiDbBundle.message("answerapply.elided"));
+    List<String> gone = AnswerLoss.of(m.file.getName(), m.before, r.text());
+    if (!gone.isEmpty()) out.add(EiDbBundle.message("ai.lost", String.join(" / ", gone)));
     List<String> lost = m.file.getName().endsWith(".java") ? NewFile.lost(m.before, r.text()) : List.of();
     if (!lost.isEmpty()) out.add(EiDbBundle.message("codeflow.new.state.lost", String.join(", ", lost)));
     return new EditState(String.join(" · ", out), out.size() > good);

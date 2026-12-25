@@ -12,6 +12,7 @@ import ei.db.front.FrontDoc.Type;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -84,6 +85,8 @@ public final class FrontFlow {
   /** 통째로 넘긴 API 객체에서 보는 함수 · 주소 수. */
   private static final int MAX_MEMBERS = 12;
   private static final Pattern API_NAME = Pattern.compile("^api[A-Z]|[a-z\\d]Apis?$|[a-z\\d]Service$");
+  /** 서버를 부를 수 있는 글: 문자열(주소)이나 호출 도구의 이름. */
+  private static final Pattern CALLISH = Pattern.compile("(?i)['\"`]|await|request|http|axios|fetch|ajax|api|service|client|post|send|submit|url");
   private static final Pattern API_PATH = Pattern.compile("(?i)(?:^|/)(?:apis?|services?)(?:/|$)|api\\.\\w+$");
   /** 저절로 import 되는 Vue · 브라우저 이름. 프로젝트의 API 가 아니다. */
   private static final Pattern BUILT_IN = Pattern.compile("(?:define|with|is|on|set|clear|to|watch|trigger|shallow|mark|parse|encode|decode)[A-Z]\\w*|next[A-Z]\\w*|(?:local|session)Storage|useRoute|useRouter|useSlots|useAttrs|useI18n|getCurrentInstance");
@@ -227,6 +230,183 @@ public final class FrontFlow {
     return new Reach(found(d.path.substring(d.path.lastIndexOf('/') + 1), true, out), List.copyOf(lost.values()));
   }
 
+  /** 이름을 찾아보는 수. */
+  private static final int MAX_USED_NAMES = 12;
+  private static final int MAX_PARTS = 8;
+
+  /**
+   * path 를 쓰는 화면 쪽 파일들: import 하거나(index 파일로 다시 내보낸 것도), 태그로 쓰거나, import 없이 그 함수를 부르는 파일.
+   * path 와 같은 폴더 이름을 가진 것부터. 다시 내보내기만 하는 파일과 화면을 import() 로 여는 라우터는 뺀다. limit 보다 많으면 공통 파일이라 빈 목록.
+   */
+  public List<String> users(String path, int limit) {
+    FrontDoc d = doc(path);
+    if (d == null) return List.of();
+    String base = path.substring(path.lastIndexOf('/') + 1).replaceFirst("\\.[^.]*$", "");
+    String folder = path.substring(0, Math.max(0, path.lastIndexOf('/')));
+    if (base.equalsIgnoreCase("index")) base = folder.substring(folder.lastIndexOf('/') + 1);
+    Set<String> names = new LinkedHashSet<>();
+    if (!d.page) for (Def x : d.defs) if (x.key == null && x.name.length() >= MIN_NAME && names.size() < MAX_USED_NAMES && visible(d, -1, x.name) == x && (d.exportNames.containsValue(x.name) || EXPORTS.matcher(line(d.text, d.tok(x.nameTok).from())).find())) names.add(x.name);
+    Map<String, Set<String>> indexes = new LinkedHashMap<>();
+    Set<String> words = new LinkedHashSet<>(names);
+    words.add(base);
+    if (d.page) words.add(kebab(base));
+    Set<String> near = new LinkedHashSet<>();
+    for (String w : words) near.addAll(files.withWord(w));
+    near.remove(path);
+    for (String p : near) {
+      FrontDoc x = doc(p);
+      if (x == null) continue;
+      for (Map.Entry<String, Import> e : x.reexports.entrySet()) if (path.equals(path(p, e.getValue().spec()))) indexes.computeIfAbsent(p, k -> new LinkedHashSet<>()).add(e.getKey());
+      for (String spec : x.exportAll) if (path.equals(path(p, spec))) indexes.computeIfAbsent(p, k -> new LinkedHashSet<>()).addAll(names);
+      // import order from './order'; export default { order }
+      for (Map.Entry<String, Import> e : x.imports.entrySet()) {
+        if (p.matches(".*/index\\.[mc]?[jt]s") && path.equals(path(p, e.getValue().spec()))) indexes.computeIfAbsent(p, k -> new LinkedHashSet<>()).add(e.getKey());
+      }
+    }
+    for (Set<String> again : List.copyOf(indexes.values())) for (String n : again) near.addAll(files.withWord(n));
+    near.remove(path);
+    List<String> out = new ArrayList<>();
+    for (String p : near) {
+      files.check();
+      if (!indexes.containsKey(p) && uses(p, path, names, indexes) && !out.contains(p)) out.add(p);
+      if (out.size() > limit) return List.of();
+    }
+    out.sort(Comparator.comparingInt((String p) -> -common(p, path)));
+    return out;
+  }
+
+  private boolean uses(String user, String path, Set<String> names, Map<String, Set<String>> indexes) {
+    FrontDoc d = doc(user);
+    if (d == null) return false;
+    for (Import in : d.imports.values()) if (path.equals(path(user, in.spec()))) return true;
+    for (Map.Entry<String, Import> e : d.imports.entrySet()) {
+      Set<String> given = indexes.get(String.valueOf(path(user, e.getValue().spec())));
+      if (given == null) continue;
+      if (given.contains(e.getValue().name())) return true;
+      // import api from '@/api' 로 받아 api.order.list( 로 쓴다.
+      for (String n : given) if (Pattern.compile("(?<![\\w$])" + Pattern.quote(e.getKey()) + "\\s*\\??\\.\\s*" + Pattern.quote(n) + "(?![\\w$])").matcher(d.text).find()) return true;
+    }
+    if (path.endsWith(".vue")) {
+      for (Tag t : d.tags) {
+        if (!t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
+        FrontDoc c = component(d, t.name());
+        if (c != null && c.path.equals(path)) return true;
+      }
+      return false;
+    }
+    // import 없이 쓴 함수(저절로 import).
+    for (int i = 0; i < d.toks.size(); i++) {
+      Tok t = d.tok(i);
+      if (!t.name() || !names.contains(t.text()) || d.imports.containsKey(t.text()) || d.tok(i - 1).is(".") || !d.tok(i + 1).is("(") || visible(d, i, t.text()) != null) continue;
+      Target to = named(d, t.text(), List.of(t.text()));
+      if (to != null && to.doc.path.equals(path)) return true;
+    }
+    return false;
+  }
+
+  /** 화면이 태그 · import 로 쓰는, 같은 업무 폴더의 파일들(손자까지). 서버를 부르지 않는 표 · 검색 조건 · composable 도. */
+  public List<String> parts(String path) {
+    Set<String> out = new LinkedHashSet<>();
+    String home = path.substring(0, Math.max(0, path.lastIndexOf('/') + 1));
+    List<String> todo = List.of(path);
+    for (int depth = 0; depth < 2; depth++) {
+      List<String> next = new ArrayList<>();
+      for (String p : todo) {
+        FrontDoc d = doc(p);
+        if (d == null) continue;
+        Set<String> found = new LinkedHashSet<>();
+        for (Tag t : d.tags) {
+          if (!t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
+          FrontDoc c = component(d, t.name());
+          if (c != null) found.add(c.path);
+        }
+        for (Import in : d.imports.values()) {
+          String to = path(p, in.spec());
+          if (to != null) found.add(to);
+        }
+        for (String f : found) if (f.startsWith(home) && !f.equals(path) && out.size() < MAX_PARTS && out.add(f)) next.add(f);
+      }
+      todo = next;
+    }
+    return List.copyOf(out);
+  }
+
+  /** 거슬러 올라가는 단계 수(API ← 스토어 ← composable ← 자식 화면 ← 화면)와 화면 수. */
+  private static final int MAX_UP = 5;
+  private static final int MAX_SCREENS = 3;
+  private static final Pattern TYPES = Pattern.compile("(?m)^\\s*export\\s+(?:declare\\s+)?(?:interface|type)\\s+\\w");
+
+  /** path 에서 거슬러 올라가 만나는, 스토어 · composable 과 화면들. 그 화면의 표 · 검색 조건 파일들도 뒤에 더한다. limit 보다 많은 곳에서 쓰는 공통 파일에서는 멈춘다. */
+  public List<String> screens(String path, int limit) {
+    Set<String> out = new LinkedHashSet<>();
+    List<String> pages = new ArrayList<>();
+    Set<String> parts = new LinkedHashSet<>();
+    List<String> now = List.of(path);
+    for (int step = 0; step < MAX_UP && !now.isEmpty(); step++) {
+      List<String> next = new ArrayList<>();
+      for (String p : now) {
+        for (String u : users(p, limit)) {
+          if (u.equals(path) || out.contains(u) || pages.size() >= MAX_SCREENS) continue;
+          out.add(u);
+          next.add(u);
+          if (!doc(u).page) continue;
+          pages.add(u);
+          parts.addAll(parts(u));
+        }
+      }
+      now = next;
+    }
+    out.addAll(parts);
+    out.remove(path);
+    return List.copyOf(out);
+  }
+
+  /** path 가 import 하는, 이 업무의 타입(interface · type) 파일들. 여러 업무가 쓰는 공통 타입은 뺀다. */
+  public List<String> types(String path, int limit) {
+    FrontDoc d = doc(path);
+    if (d == null) return List.of();
+    Set<String> out = new LinkedHashSet<>();
+    for (Import in : d.imports.values()) {
+      String to = path(path, in.spec());
+      FrontDoc t = to == null ? null : doc(to);
+      if (t != null && TYPES.matcher(t.text).find() && !users(to, limit).isEmpty()) out.add(to);
+    }
+    return List.copyOf(out);
+  }
+
+  private static final Pattern LAZY = Pattern.compile("(?s)\\b(?:import|require)\\s*\\(\\s*(?:/\\*.*?\\*/\\s*)?\\[?\\s*['\"]([^'\"]+)['\"]");
+
+  /** 화면 파일을 주소에 등록한 라우터 파일들. */
+  public List<String> routes(String path) {
+    FrontDoc d = doc(path);
+    if (d == null || !d.page) return List.of();
+    String base = path.substring(path.lastIndexOf('/') + 1).replaceFirst("\\.[^.]*$", "");
+    if (base.equalsIgnoreCase("index")) base = path.replaceFirst("/[^/]*$", "").replaceFirst("^.*/", "");
+    List<String> out = new ArrayList<>();
+    for (String p : files.withWord(base)) {
+      files.check();
+      FrontDoc x = doc(p);
+      if (x == null || x.page) continue;
+      boolean here = false;
+      for (Matcher m = LAZY.matcher(x.text); !here && m.find(); ) here = path.equals(path(p, m.group(1)));
+      if (!here && x.text.contains("path:")) for (Import in : x.imports.values()) here |= path.equals(path(p, in.spec()));
+      if (here) out.add(p);
+    }
+    return out;
+  }
+
+  /** 앞에서부터 같은 폴더 수. */
+  private static int common(String a, String b) {
+    String[] x = a.split("/");
+    String[] y = b.split("/");
+    int n = 0;
+    while (n < Math.min(x.length, y.length) && x[n].equals(y[n])) n++;
+    return n;
+  }
+
+  /** OrderList → order-list */
+  private static String kebab(String name) { return name.replaceAll("(?<=[a-z0-9])(?=[A-Z])", "-").toLowerCase(Locale.ROOT); }
+
   private void reach(FrontDoc d, List<Site> trail, List<Call> out, Map<String, Lost> lost, Set<String> pages, int depth) {
     if (pages.size() >= MAX_CHILDREN || !pages.add(d.path)) return;
     steps = 0;
@@ -317,7 +497,15 @@ public final class FrontFlow {
     // import request from "@/api/request" 같은 공통 모듈은 못 따라간 API 가 아니다.
     boolean module = in != null && chain.size() == 1 && in.name().equals(FrontDoc.DEFAULT_NAME);
     boolean api = API_NAME.matcher(name).find() || !module && in != null && (API_PATH.matcher(in.spec()).find() || file != null && API_PATH.matcher(file.replaceFirst("\\.\\w+$", "")).find());
-    if (api && !name.startsWith("use")) lost.putIfAbsent(name, new Lost(name, file == null ? s.doc.path : file));
+    if (api && !name.startsWith("use") && !plain(target, name, file)) lost.putIfAbsent(name, new Lost(name, file == null ? s.doc.path : file));
+  }
+
+  /** API 파일에 있어도 서버를 부르지 않는 것: 타입과, 받은 값만으로 계산하는 함수. */
+  private boolean plain(Target t, String name, String file) {
+    FrontDoc d = file == null ? null : doc(file);
+    if (d != null && Pattern.compile("\\b(?:interface|type|enum)\\s+" + Pattern.quote(name) + "\\b").matcher(d.text).find()) return true;
+    return t != null && t.def != null && t.def.function && t.def.to > t.def.nameTok
+           && !CALLISH.matcher(t.doc.text.substring(t.doc.tok(t.def.nameTok).to(), t.doc.tok(t.def.to - 1).to())).find();
   }
 
   /** 이름이 가리키는 것 안의 서버 호출: 함수면 그 안, 값이면 주소 글 · { url, method } · 그런 것을 담은 객체. */

@@ -1,5 +1,6 @@
 package ei.db.ai;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +31,16 @@ public final class AiLinks {
   private static final Pattern LINES = Pattern.compile("(?<![\\w&])L\\d{1,6}(?:\\s*[-~–,·]\\s*L?\\d{1,6})*(?![\\w.])");
   private static final Pattern NUMBER = Pattern.compile("L?(\\d{1,6})");
   private static final Pattern FILE = Pattern.compile("((?:[\\w$가-힣.@-]+/)*[\\w$가-힣@-]+(?:\\.[\\w-]+)*\\.(?:java|kt|xml|vue|jsx?|tsx?|mjs|cjs|sql|jspf?|html?|css|scss|properties|ya?ml|json|pks|pkb|prc|fnc))(?:[:#]L?(\\d+)(?:[-~]L?\\d+)?)?");
+  private static final int MAX_FILES = 40;
+
+  /** 글에 적힌 파일들(경로나 이름). */
+  public static List<String> files(String text) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = FILE.matcher(text);
+    while (m.find() && out.size() < MAX_FILES) out.add(m.group(1));
+    return List.copyOf(out);
+  }
+
   private static final Pattern MEMBER = Pattern.compile("(?:[a-z][\\w$]*\\.)*([A-Za-z_$][\\w$]*)[.#]([A-Za-z_$][\\w$]*)");
   private static final Pattern NAME = Pattern.compile("[A-Za-z_$][\\w$]*");
   /** 글 그대로 찾아볼 코드 조각의 길이(글자). */
@@ -186,5 +197,39 @@ public final class AiLinks {
     boolean mapper = text.stripLeading().startsWith("<") && text.contains("<mapper");
     for (AiMethods.Method m : mapper ? AiMethods.statements(text) : AiMethods.methods(text)) if (m.from() <= offset && offset < m.to()) return m.name();
     return "";
+  }
+
+  /** 메서드 · 쿼리의 이름들. 파일 차례로. */
+  public static List<String> methods(String text) {
+    List<String> out = new ArrayList<>();
+    for (AiMethods.Method m : AiMethods.all(text)) out.add(m.name());
+    return out;
+  }
+
+  private static final Pattern NOTE = Pattern.compile("^\\s*(?://|/\\*|\\*|@).*");
+
+  /** 메서드 · 쿼리마다 [시작, 끝). script 면 세미콜론 없이 이어진 앞 문장을 떼고 바로 위 주석부터다. */
+  public static List<int[]> units(String text, boolean script) {
+    List<int[]> out = new ArrayList<>();
+    for (AiMethods.Method m : AiMethods.all(text)) {
+      int from = m.from();
+      Matcher name = script ? word(m.name()).matcher(text).region(m.from(), m.to()) : null;
+      if (name != null) {
+        // 이름은 앞 문장에도 나올 수 있다. 괄호나 = 가 뒤따르는 첫 자리가 정의다.
+        while (name.find()) {
+          if (!Pattern.compile("^\\s*(?:[(<=:])").matcher(text.substring(name.end(), Math.min(text.length(), name.end() + 20))).find()) continue;
+          from = text.lastIndexOf('\n', name.start()) + 1;
+          while (from > m.from()) {
+            int up = text.lastIndexOf('\n', from - 2) + 1;
+            if (up < m.from() || !NOTE.matcher(text.substring(up, from - 1)).matches()) break;
+            from = up;
+          }
+          from = Math.max(from, m.from());
+          break;
+        }
+      }
+      out.add(new int[]{from, m.to()});
+    }
+    return out;
   }
 }

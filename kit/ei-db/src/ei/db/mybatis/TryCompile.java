@@ -1,7 +1,6 @@
 package ei.db.mybatis;
 
 import com.intellij.execution.configurations.GeneralCommandLine;
-import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.execution.process.ProcessOutput;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.compiler.CompilerPaths;
@@ -26,6 +25,7 @@ import com.intellij.psi.search.UsageSearchContext;
 import com.intellij.util.PathsList;
 import ei.db.EiDbBundle;
 import ei.db.front.JavacErrors;
+import ei.db.front.TestErrors;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
@@ -43,10 +43,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * 고친 자바 글을 소스에 쓰지 않고 컴파일해 본다: 고친 파일 · 그 클래스를 쓰는 파일 · 아직 빌드하지 않은 파일을 임시 폴더에 두고
- * 모듈의 JDK 와 classpath 로 javac 를 돌린다. 고치기 전 글도 같이 컴파일해 원래 있던 에러는 뺀다. 작업 스레드에서 부른다.
+ * 모듈의 JDK 와 classpath 로 javac 를 돌린다. 에러가 없으면 고친 클래스를 쓰는 JUnit 테스트도 돌린다. 고치기 전 글도 같이 컴파일해 원래 있던 에러 · 실패는 뺀다. 작업 스레드에서 부른다.
  */
 final class TryCompile {
   private static final Logger LOG = Logger.getInstance(TryCompile.class);
@@ -55,32 +56,35 @@ final class TryCompile {
   /** 빌드한 적이 없는 모듈의 파일도 이만큼까지는 같이 컴파일한다. */
   private static final int STALE = 3_000;
   private static final int TIMEOUT_MILLIS = 300_000;
-  private static final int POLL_MILLIS = 200;
   private static final String MODULE_INFO = "module-info.java";
 
   /** 고친 파일 하나. path 는 절대 경로, file 은 새 파일이면 null, dir 은 있는 폴더 가운데 가장 가까운 것, before 는 새 파일이면 빈 글. */
   record Source(String path, @Nullable VirtualFile file, VirtualFile dir, String before, String after) {}
 
-  /** errors 는 새로 생긴 에러(file 은 절대 경로), old 는 원래 있던 에러 수, files 는 컴파일한 파일 수, failed 는 컴파일해 보지 못한 까닭(해 봤으면 null). */
-  record Result(List<JavacErrors.Error> errors, int old, int files, @Nullable String failed) {
-    static Result failed(String why) { return new Result(List.of(), 0, 0, why); }
+  /** errors 는 새로 생긴 에러(file 은 절대 경로), old 는 원래 있던 에러 수, files 는 컴파일한 파일 수, tests 는 통과한 테스트 수, notes 는 돌리지 못한 테스트를 알리는 글, failed 는 컴파일해 보지 못한 까닭(해 봤으면 null). */
+  record Result(List<JavacErrors.Error> errors, int old, int files, int tests, List<String> notes, @Nullable String failed) {
+    static Result failed(String why) { return new Result(List.of(), 0, 0, 0, List.of(), why); }
   }
 
   /** 모듈 하나의 main 이나 test. */
-  private record Part(Module module, boolean tests) {}
+  record Part(Module module, boolean tests) {}
 
-  /** 컴파일할 것 하나: 파일(절대 경로) → 임시 폴더 안의 자리. */
-  private record Unit(Part part, Path javac, String level, List<String> classpath, List<String> processors, Map<String, String> files) {}
+  /** 컴파일할 것 하나: 파일(절대 경로) → 임시 폴더 안의 자리. runtime 은 돌릴 때의 classpath(테스트일 때만). */
+  record Unit(Part part, Path javac, String level, List<String> classpath, List<String> runtime, List<String> processors, Map<String, String> files) {}
 
   private TryCompile() {}
 
-  static Result run(Project project, List<Source> sources, BooleanSupplier stop) {
+  /** say 에는 테스트를 돌릴 때 하는 일을 적는다. */
+  static Result run(Project project, List<Source> sources, Consumer<String> say, BooleanSupplier stop) {
     Path temp = null;
     try {
       List<Unit> units = new ArrayList<>();
+      // 고친 클래스를 쓰는 테스트 파일들.
+      Set<String> tests = new LinkedHashSet<>();
       String why = ReadAction.nonBlocking(() -> {
         units.clear();
-        return plan(project, sources, units);
+        tests.clear();
+        return plan(project, sources, units, tests);
       }).inSmartMode(project).expireWhen(() -> project.isDisposed() || stop.getAsBoolean()).executeSynchronously();
       if (why != null) return Result.failed(why);
       temp = Files.createTempDirectory("moa-ai-compile");
@@ -116,9 +120,24 @@ final class TryCompile {
         outsBefore.add(0, was.resolve("out"));
         old += had.size();
         List<JavacErrors.Error> fresh = JavacErrors.fresh(had, now);
-        if (!fresh.isEmpty()) return new Result(fresh, old, files, null);
+        if (!fresh.isEmpty()) return new Result(fresh, old, files, 0, List.of(), null);
       }
-      return new Result(List.of(), old, files, null);
+      if (tests.isEmpty() || stop.getAsBoolean()) return new Result(List.of(), old, files, 0, List.of(), null);
+      say.accept(EiDbBundle.message("ai.act.front.running", EiDbBundle.message("ai.act.front.tests")));
+      List<String> notes = new ArrayList<>();
+      TestErrors.Ran ran = TryTests.run(units, tests, outs, temp.resolve("t"), notes, stop);
+      List<JavacErrors.Error> failed = ran.errors();
+      if (!failed.isEmpty()) {
+        for (int i = outsBefore.size(); i < units.size(); i++) {
+          Path was = temp.resolve("b" + i);
+          compile(project, units.get(i), before, was, outsBefore, stop);
+          outsBefore.add(0, was.resolve("out"));
+        }
+        failed = JavacErrors.fresh(TryTests.run(units, tests, outsBefore, temp.resolve("u"), new ArrayList<>(), stop).errors(), failed);
+      }
+      if (stop.getAsBoolean()) return Result.failed(EiDbBundle.message("ai.stopped"));
+      int broken = ran.errors().size() - failed.size();
+      return new Result(TryTests.real(failed, sources), old + broken, files, ran.count() - ran.errors().size(), notes, null);
     }
     catch (com.intellij.openapi.progress.ProcessCanceledException e) {
       return Result.failed(EiDbBundle.message("ai.stopped"));
@@ -135,7 +154,7 @@ final class TryCompile {
   // ---------------------------------------------------------------- 무엇을 컴파일할지
 
   /** units 를 채운다. 컴파일해 볼 수 없으면 까닭. 읽기 동작 안에서 부른다. */
-  private static @Nullable String plan(Project project, List<Source> sources, List<Unit> units) {
+  private static @Nullable String plan(Project project, List<Source> sources, List<Unit> units, Set<String> tests) {
     ProjectFileIndex index = ProjectFileIndex.getInstance(project);
     Map<Part, Map<String, String>> files = new LinkedHashMap<>();
     Set<String> names = new LinkedHashSet<>();
@@ -146,6 +165,7 @@ final class TryCompile {
       if (m == null || root == null) return EiDbBundle.message("ai.act.compile.nomodule", s.path().substring(s.path().lastIndexOf('/') + 1));
       files.computeIfAbsent(new Part(m, index.isInTestSourceContent(near)), k -> new TreeMap<>()).put(s.path(), s.path().substring(root.getPath().length() + 1));
       if (s.file() != null) names.add(s.file().getNameWithoutExtension());
+      if (index.isInTestSourceContent(near)) tests.add(s.path());
     }
     Set<Part> changed = new LinkedHashSet<>(files.keySet());
     // 고친 클래스를 쓰는 파일. 메서드를 없애거나 파라미터를 바꾸면 거기서 에러가 난다.
@@ -155,6 +175,7 @@ final class TryCompile {
         if (left[0] == 0) return false;
         VirtualFile root = "java".equals(f.getExtension()) ? index.getSourceRootForFile(f) : null;
         Module m = root == null ? null : index.getModuleForFile(f);
+        if (m != null && index.isInTestSourceContent(f)) tests.add(f.getPath());
         if (m != null && files.computeIfAbsent(new Part(m, index.isInTestSourceContent(f)), k -> new TreeMap<>()).putIfAbsent(f.getPath(), VfsUtilCore.getRelativePath(f, root)) == null) left[0]--;
         return true;
       });
@@ -216,7 +237,8 @@ final class TryCompile {
     List<String> processors = new ArrayList<>();
     for (String jar : paths.getPathList()) if (new File(jar).getName().toLowerCase(Locale.ROOT).matches("lombok-?\\d.*\\.jar|lombok\\.jar")) processors.add(jar);
     LanguageLevel level = LanguageLevelUtil.getEffectiveLanguageLevel(p.module());
-    units.add(new Unit(p, javac, level.isPreview() ? "" : String.valueOf(level.feature()), paths.getPathList(), processors, files));
+    List<String> runtime = p.tests() ? OrderEnumerator.orderEntries(p.module()).recursively().withoutSdk().classes().usingCache().getPathsList().getPathList() : List.of();
+    units.add(new Unit(p, javac, level.isPreview() ? "" : String.valueOf(level.feature()), paths.getPathList(), runtime, processors, files));
     return null;
   }
 
@@ -229,7 +251,7 @@ final class TryCompile {
     Files.createDirectories(out);
     Files.createDirectories(src);
     Map<String, String> real = new LinkedHashMap<>();
-    List<String> args = new ArrayList<>(List.of("-d", slash(out.toString()), "-encoding", "UTF-8", "-nowarn", "-g:none", "-Xmaxerrs", "200",
+    List<String> args = new ArrayList<>(List.of("-d", slash(out.toString()), "-encoding", "UTF-8", "-nowarn", "-g:source,lines", "-Xmaxerrs", "200",
                                                 "-XDshould-stop.ifError=FLOW", "-XDshouldStopPolicyIfError=FLOW"));
     if (!u.level().isEmpty()) args.addAll(List.of("-source", u.level(), "-target", u.level()));
     if (u.processors().isEmpty()) args.add("-proc:none");
@@ -259,23 +281,7 @@ final class TryCompile {
         .withCharset(StandardCharsets.UTF_8).withRedirectErrorStream(true).withWorkDirectory(at.toFile());
     // 회사 PC 의 JAVA_TOOL_OPTIONS 가 언어를 바꾸거나 글을 더하지 않게.
     line.withEnvironment("JAVA_TOOL_OPTIONS", "").withEnvironment("JDK_JAVAC_OPTIONS", "");
-    CapturingProcessHandler process = new CapturingProcessHandler(line);
-    Thread watcher = Thread.ofVirtual().start(() -> {
-      try {
-        while (!stop.getAsBoolean()) Thread.sleep(POLL_MILLIS);
-        process.destroyProcess();
-      }
-      catch (InterruptedException e) {
-        // 컴파일이 먼저 끝났다.
-      }
-    });
-    ProcessOutput output;
-    try {
-      output = process.runProcess(TIMEOUT_MILLIS, true);
-    }
-    finally {
-      watcher.interrupt();
-    }
+    ProcessOutput output = TryRun.run(line, TIMEOUT_MILLIS, stop);
     if (output.isTimeout()) throw new IOException(EiDbBundle.message("ai.act.compile.timeout"));
     List<JavacErrors.Error> errors = new ArrayList<>();
     for (JavacErrors.Error e : JavacErrors.parse(output.getStdout())) errors.add(new JavacErrors.Error(real.getOrDefault(e.file(), e.file()), e.line(), e.message(), e.code(), e.detail()));

@@ -30,6 +30,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       - 묻지 않는 것: 받은 DTO · 매퍼 XML 에 나오는 테이블 · 칼럼 · 필드가 실제로 있는지, 요청에 없는 칼럼이 더 필요한지, 필드 이름 · 화면 모양. 지금 소스의 모양을 따라 정한다.
       - 한 단계는 파일 하나다. 같은 파일에서 할 일은 한 단계에 모은다. 요청에 꼭 필요한 파일만 적는다. 코드가 바뀌는 단계만 적는다. 확인 · 점검 · 검토만 하는 단계는 적지 않는다.
       - 실제로 있는 파일만 적는다. 새로 만들 파일은 「파일:」 대신 「새 파일:」 로 적는다.
+      - 새 화면 · 새 기능이면 돌아가는 데 필요한 파일을 단계로 빠짐없이 적는다: DTO → 매퍼 인터페이스 → 매퍼 XML → 서비스 → 컨트롤러 → API → 화면 → 라우터 · 메뉴. 프로젝트에 없는 층(서비스 인터페이스 따위)은 적지 않는다. 폴더와 이름은 비슷한 기능의 파일을 따르고, 앞 단계에서 정한 URL · 메서드 · 필드 이름을 뒤 단계에서 그대로 쓴다.
       - 요청에 이름을 적은 클래스 · 메서드는 어느 단계에서 어떻게 쓰는지 수정 내용에 적는다.
       - MyBatis 의 SQL 은 매퍼 인터페이스가 아니라 매퍼 XML 파일에서 고친다. 자바 클래스의 메서드는 자바 파일에서만 부른다. SQL 이나 화면에서 부르게 적지 않는다. 화면에 보여 달라는 요청이면 받은 화면 파일(vue · jsp 따위)까지 적는다.
       - 요청이 자바 유틸(Util · Helper)로 계산하라고 했으면 SQL 로 다시 계산하지 않는다. 계산에 쓸 칼럼을 쿼리에서 읽고, 서비스가 조회한 결과 목록을 돌며 유틸을 불러 DTO 필드에 넣는다. 조회 조건(파라미터) 객체에 넣지 않는다.
@@ -243,7 +244,15 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern CHANGE = Pattern.compile("고쳐|짜\\s*(?:줘|주)|써\\s*(?:줘|주)|고치|수정|추가|바꿔|바꾸|변경|만들|삭제|제거|지워|지우|빼|넣|개선|구현|적용|리팩터|리팩토|옮겨|분리|없애|작성|표시|해결|필요(?:해|하다|합니다)|[되하보나]게|않게|(?:화면|목록|그리드|테이블|표|칼럼|컬럼|팝업|조건)에.*(?:보여|보이|나오)");
   /** 해 달라고 할 때만 고치는 말인 것. 「처리 흐름」 처럼 이름으로도 쓰여, 뒤에 「줘」 가 붙어야 한다. */
   private static final Pattern DO = Pattern.compile("(?:막아|맞춰|늘려|줄여|나눠|나누어|합쳐|묶어|채워|걸어|붙여|띄워|숨겨|감춰|닫아|열어|올려|내려|돌려|되돌려|살려|풀어|잡아|잠가|잠궈|켜|꺼|바로잡아|(?:처리|교체|대체|방지|설정|세팅|연결|반영|보완|보강|변환|통일|정렬|초기화|차단|비활성화|활성화|주석)\\s*(?:을|를)?\\s*해)\\s*(?:줘|주|줄|달라)");
-  private static final Pattern ON_SCREEN = Pattern.compile("(?:화면|목록|그리드|표|칼럼|컬럼|팝업)에.*보여\\s*(?:줘|주)");
+  private static final Pattern ON_SCREEN = Pattern.compile("(?:화면|목록|그리드|표|칼럼|컬럼|팝업)에.*보여\\s*(?:줘|주)"
+    + "|(?:건수|개수|합계|총계|소계|로딩\\S{0,2}|스피너|메시지|안내|안내문|툴팁|배지|뱃지|아이콘|버튼|단추|팝업|모달|토스트|알림)(?:을|를|도|이|가)?\\s*(?:같이|함께|먼저|바로)?\\s*보여\\s*(?:줘|주)");
+  /** 고치는 말이 없어도 화면이 어떻게 되어야 하는지 적은 문장: 「권한 없으면 버튼 안 보이게」 「글자색 빨간색으로」 「재고 화면 개발」. */
+  private static final Pattern WANTED = Pattern.compile("(?:이게|오게|가게|르게|리게|지게|으로|로|처럼|개발|신규|생성|연동)$");
+  /** 잘못된 것을 말한 문장: 「값이 안 나와」 「에러나」. */
+  private static final Pattern BROKEN = Pattern.compile("(?:안\\s*(?:돼|됨|되네|되는데|나와|나옴|나오네|눌려|눌림|먹어|먹혀|먹힘|떠|뜸|보여|보임|열려|열림|닫혀|닫힘|바뀌어|바뀜|맞아|맞음|들어가|지워져|저장돼|저장됨)"
+    + "|(?:에러|오류|예외|undefined|null|NaN|하얗게|빈\\s*화면\\S?|깨져|두\\s*번|중복\\S?)\\s*(?:나|남|나와|나옴|떠|뜸|발생|발생해|보여|호출돼|저장돼)|이상해|이상함|틀려|깨져|느려|느림)(?:요|서|네|네요)?$");
+  /** 「해 줘」 로 끝나도 코드를 바꾸는 일이 아닌 것. */
+  private static final Pattern ANSWER = Pattern.compile("(?:비교|추천|답|답변|번역|계산|예상|추정|추적|조언|제안|읽어|가르쳐|골라|세어|풀어서|풀이|짚어|따라가|이해시켜|도와)\\S*\\s*(?:줘|줘요|주세요|주라|줄래|부탁\\S*)$");
   private static final Pattern TELL = Pattern.compile("(?:알려|설명|보여|봐|찾아|분석|말해|정리|요약|확인|검토|점검|리뷰)\\S*\\s*(?:줘|주세요|줄래|주라|봐|볼래|달라)?\\S{0,2}$");
   private static final Pattern REQUEST = Pattern.compile("(?:줘|줘요|주세요|주라|줄래|줄\\s*수\\s*있\\S*|부탁\\S*|하자|해라|하세요|해)$");
   private static final Pattern ASKS = Pattern.compile("(?:까|나|나요|가요|니|냐|지|죠|는지|은지|인지|건지|야|는데|어때|있어|없어|맞아|돼|되어)$|왜|어떻게|무엇|뭐|어디");
@@ -251,25 +260,41 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern WHY = Pattern.compile("왜|무엇|뭐|어디");
 
   /** 고치지 말고 보기만 하라고 한 말인가. */
-  public static boolean onlyLook(String question) { return ONLY_LOOK.matcher(question).find(); }
+  public static boolean onlyLook(String question) {
+    if (!ONLY_LOOK.matcher(question).find()) return false;
+    // 「네 곳만 고쳐줘. 주석은 바꾸지 마」 는 고쳐 달라는 말이다.
+    for (String s : question.split(SENTENCE + "|(?<=지)\\s*(?:말고|마시고)")) if (!ONLY_LOOK.matcher(s).find() && demands(s)) return false;
+    return true;
+  }
 
   /** 고쳐 달라는 말이 없는 질문인가: 분석 · 설명 · 확인. talking 이면 계획을 두고 주고받는 중이라, 묻는 말일 때만 그렇다. */
   public static boolean explains(String question, boolean talking) {
-    if (ONLY_LOOK.matcher(question).find()) return true;
+    if (onlyLook(question)) return true;
     boolean asks = false;
-    for (String raw : question.split("[\\n!]|\\.(?=\\s|$)|(?<=\\?)")) {
+    for (String raw : question.split(SENTENCE)) {
+      if (demands(raw)) return false;
       String s = raw.strip().replaceAll("추가로", "");
       boolean mark = s.endsWith("?");
       s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
       if (s.isEmpty()) continue;
-      boolean tells = TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find();
-      // 「왜 필요해?」 는 해 달라는 말이 아니다.
-      boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
-      if (DO.matcher(s).find() && end && !tells) return false;
-      if (CHANGE.matcher(s).find() && !tells && (end || !mark && !ASKS.matcher(s).find())) return false;
-      asks |= tells || mark || ASKS.matcher(s).find();
+      asks |= TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find() || mark || ASKS.matcher(s).find();
     }
     return asks || !talking;
+  }
+
+  private static final String SENTENCE = "[\\n!]|\\.(?=\\s|$)|(?<=\\?)";
+
+  /** 고쳐 달라는 문장인가. */
+  private static boolean demands(String raw) {
+    String s = raw.strip().replaceAll("추가로", "");
+    boolean mark = s.endsWith("?");
+    s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
+    if (s.isEmpty() || TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find()) return false;
+    // 「왜 필요해?」 는 해 달라는 말이 아니다.
+    boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
+    if (WANTED.matcher(s).find() && !mark && !ASKS.matcher(s).find() || BROKEN.matcher(s).find() && !mark && !WHY.matcher(s).find() && !s.contains("이해")) return true;
+    if (s.matches(".*(?:줘|주세요|줘요)$") && !ANSWER.matcher(s).find()) return true;
+    return DO.matcher(s).find() && end || CHANGE.matcher(s).find() && (end || !mark && !ASKS.matcher(s).find());
   }
 
   /** 지우라고 한 일인가. */
@@ -481,10 +506,10 @@ public record Plan(List<String> questions, List<Step> steps) {
     return b.append("\n\n[수정 내용]\n").append(step.task().isBlank() ? "[요청] 과 [계획] 에서 이 파일에 필요한 것을 한다." : step.task().strip()).append('\n').toString();
   }
 
-  /** 컴파일 에러를 고치게 이어 묻는 글. */
+  /** 빌드 에러 · 실패한 테스트를 고치게 이어 묻는 글. */
   public static String errors(String path, String errors, String now) {
-    return "[컴파일 에러] 지금까지 고친 소스를 컴파일했더니 에러가 났다.\n" + errors.strip() + "\n\n[이번 파일]\n" + path + "\n\n[지금 글]\n" + now
-           + "\n\n[수정 내용]\n위 에러 가운데 이 파일에서 고쳐야 할 것을 고친다. 에러를 없애려고 수정 내용을 지우거나 코드를 주석으로 막지 않는다."
+    return "[빌드 에러] 지금까지 고친 소스를 빌드하고 테스트했더니 에러가 났다.\n" + errors.strip() + "\n\n[이번 파일]\n" + path + "\n\n[지금 글]\n" + now
+           + "\n\n[수정 내용]\n위 에러 가운데 이 파일에서 고쳐야 할 것을 고친다. 에러를 없애려고 수정 내용을 지우거나 코드를 주석으로 막지 않는다. 테스트의 예상 값을 바꾸거나 테스트를 빼지 않는다."
            + " 원인이 다른 파일에 있으면 고칠 묶음을 쓰지 말고 「고칠 파일: 파일이름」 한 줄만 쓴다.\n";
   }
 

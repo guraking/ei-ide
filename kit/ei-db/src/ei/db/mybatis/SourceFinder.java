@@ -178,7 +178,7 @@ public final class SourceFinder {
       }
       if (xml.isEmpty()) for (String ext : FRONT) xml.addAll(FilenameIndex.getVirtualFilesByName(owner + "." + ext, scope));
       if (!xml.isEmpty()) {
-        pick(name, xml, out, notes, Set.of(last.toLowerCase(Locale.ROOT)));
+        pick(name, MapperFiles.originals(project, xml), out, notes, Set.of(last.toLowerCase(Locale.ROOT)));
         return;
       }
     }
@@ -187,12 +187,13 @@ public final class SourceFinder {
       for (String ext : FRONT) front.addAll(FilenameIndex.getVirtualFilesByName(last + "." + ext, scope));
       front.addAll(FilenameIndex.getVirtualFilesByName(last + ".xml", scope));
       if (!front.isEmpty()) {
-        pick(name, front, out, notes, Set.of());
+        pick(name, MapperFiles.originals(project, front), out, notes, Set.of());
         return;
       }
       Set<VirtualFile> in = new LinkedHashSet<>();
       for (PsiMethod m : PsiShortNamesCache.getInstance(project).getMethodsByNameIfNotMoreThan(last, scope, MANY)) if (file(m) != null) in.add(file(m));
       for (MapperIndex.Entry e : MapperIndex.all(project)) if (e.ids().containsKey(last)) in.add(e.file());
+      in = new LinkedHashSet<>(MapperFiles.originals(project, in));
       in.addAll(scripts(last));
       if (in.size() <= FEW) {
         for (VirtualFile f : in) add(out, name, f, Set.of(last.toLowerCase(Locale.ROOT)));
@@ -245,7 +246,9 @@ public final class SourceFinder {
     PsiClass c = byFile.get(f);
     boolean query = false;
     if (c.isInterface() && c.getQualifiedName() != null) {
+      List<VirtualFile> xml = MapperFiles.xmlFor(project, c.getQualifiedName());
       for (MapperIndex.Entry e : MapperIndex.find(project, c.getQualifiedName())) {
+        if (!xml.contains(e.file())) continue;
         add(out, name, e.file(), asked);
         query |= e.ids().containsKey(member);
       }
@@ -436,6 +439,13 @@ public final class SourceFinder {
 
   // ---------------------------------------------------------------- 새 파일
 
+  /** 새 파일의 절대 경로. 프로젝트 폴더 바로 아래의 폴더부터 적었으면 거기에, 아니면 {@link #newPath}. */
+  public @Nullable String place(String path) {
+    String base = project.getBasePath();
+    boolean full = path.startsWith("/") || path.matches("[A-Za-z]:.*") || base == null || !path.contains("/");
+    return full || LocalFileSystem.getInstance().findFileByPath(base + "/" + path.substring(0, path.indexOf('/'))) == null ? newPath(path) : newPath(base + "/" + path);
+  }
+
   /** 새 파일의 절대 경로. 적은 폴더가 실제 폴더와 가장 깊게 맞는 자리에, 폴더를 안 적었으면 이름 끝이 같은 파일(…Dto.java)이 있는 폴더에 둔다. 자리를 못 정하면 null. */
   public @Nullable String newPath(String path) {
     String p = path.replace('\\', '/');
@@ -497,7 +507,8 @@ public final class SourceFinder {
       for (String n : names) {
         for (VirtualFile f : FilenameIndex.getVirtualFilesByName(n, scope)) {
           int same = 0;
-          for (VirtualFile a : near) same = Math.max(same, common(a.getPath(), f.getPath()));
+          // OrderList.vue 를 보고 있으면 ReceiptDto 보다 OrderDto 다.
+          for (VirtualFile a : near) same = Math.max(same, common(a.getPath(), f.getPath()) + (word(a).equals(word(f)) ? f.getPath().length() : 0));
           if (same <= most) continue;
           most = same;
           best = f;
@@ -509,6 +520,9 @@ public final class SourceFinder {
     for (VirtualFile f : near) if (f.getName().endsWith(ext)) return f;
     return null;
   }
+
+  /** 파일 이름의 첫 낱말(OrderList → order). */
+  private static String word(VirtualFile f) { return f.getNameWithoutExtension().split("(?<=[a-z0-9])(?=[A-Z])")[0].toLowerCase(Locale.ROOT); }
 
   private static int common(@NotNull String a, @NotNull String b) {
     int n = 0;

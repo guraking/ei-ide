@@ -108,7 +108,7 @@ public final class PlanRun {
     Plan.Step plan() { return new Plan.Step(title, path, fresh, task, why); }
   }
 
-  /** 실행할 것들. last 면 이 뒤에 남은 단계가 없어 컴파일해 본다. */
+  /** 실행할 것들. last 면 이 뒤에 남은 단계가 없어 빌드해 본다. */
   public static final class Job {
     private final String request;
     private final List<In> steps = new ArrayList<>();
@@ -130,7 +130,7 @@ public final class PlanRun {
   /** message 는 카드에 보일 결과 한 줄, bad 면 사용자가 볼 것이 있다. made 는 볼 변경이 있는가. */
   public record Outcome(String message, boolean bad, boolean made, boolean stopped) {}
 
-  /** 컴파일 에러를 AI 에게 돌려주는 횟수와, 한 번에 고치게 하는 파일 수. */
+  /** 빌드 에러를 AI 에게 돌려주는 횟수와, 한 번에 고치게 하는 파일 수. */
   private static final int FIX_ROUNDS = 3;
   private static final int FIX_FILES = 4;
   private static final int ERRORS_SHOWN = 8;
@@ -218,20 +218,26 @@ public final class PlanRun {
     return new Plan(List.of(), out).text();
   }
 
+  /** 바뀐 줄 묶음들. 너무 커서 견주지 못하면 빈 목록. */
+  public static List<Hunks.Change> changes(String before, String after) {
+    List<Hunks.Change> out = new ArrayList<>();
+    try {
+      for (Diff.Change c = Diff.buildChanges(before, after); c != null; c = c.link) out.add(new Hunks.Change(c.line0, c.line0 + c.deleted, c.line1, c.line1 + c.inserted));
+    }
+    catch (FilesTooBigForDiffException e) {
+      return List.of();
+    }
+    return out;
+  }
+
   /** 이 단계의 파일에서 바뀐 곳들. 아직 만들지 않았거나 바뀐 것이 없으면 빈 목록. 화면 스레드에서 부른다. */
   public List<Hunks.Hunk> hunks(Step s) {
     for (Work w : works.values()) {
       if (!w.changed() || !SourceFinder.path(project, w.path).equals(s.path)) continue;
       if (w == s.shown) return s.hunks;
-      List<Hunks.Change> changes = new ArrayList<>();
-      try {
-        for (Diff.Change c = Diff.buildChanges(w.before, w.after); c != null; c = c.link) changes.add(new Hunks.Change(c.line0, c.line0 + c.deleted, c.line1, c.line1 + c.inserted));
-      }
-      catch (FilesTooBigForDiffException e) {
-        return List.of();
-      }
+      List<Hunks.Hunk> queries = AnswerWhole.statements(w.before, w.after);
       s.shown = w;
-      s.hunks = Hunks.of(w.before, w.after, changes);
+      s.hunks = queries == null || queries.isEmpty() ? Hunks.of(w.before, w.after, changes(w.before, w.after)) : queries;
       return s.hunks;
     }
     return List.of();
@@ -327,8 +333,7 @@ public final class PlanRun {
     job.room = new AiParts.Room(room.total() - rules.length(), room.more());
     Map<String, Work> now = refreshed(job.base);
     Map<String, EditState> found = new HashMap<>(states);
-    Outcome[] out = {null};
-    try {
+    Outcome out = ran(() -> {
       // 그 사이 사용자가 더한 이름을 없다고 하지 않게 색인을 새로 읽는다.
       AiSource source = AiSourceService.get(project).source();
       if (source.built()) source.refreshIfOlder(SOURCE_AGE, stop, s -> {});
@@ -350,26 +355,47 @@ public final class PlanRun {
           throw e;
         }
       }
-      out[0] = job.last ? compiled(job, now, found, chat, stop) : new Outcome("", false, true, false);
-    }
-    catch (ProcessCanceledException e) {
-      out[0] = new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true);
-    }
-    catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      out[0] = new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true);
-    }
-    catch (IOException | RuntimeException e) {
-      LOG.info("계획을 코드로 만들지 못했습니다", e);
-      out[0] = stop.getAsBoolean() ? new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true)
-                                   : new Outcome(EiDbBundle.message("ai.failed") + " " + AiChat.why(e), true, false, true);
-    }
+      if (!job.last) return new Outcome("", false, true, false);
+      Map<String, EditState> was = Map.copyOf(found);
+      Outcome o = built(job, now, found, chat, stop);
+      // 빌드해 보고 달라진 파일은 단계에 적힌 것도 바꾼다.
+      Map<String, EditState> news = new HashMap<>();
+      for (Map.Entry<String, EditState> e : found.entrySet()) if (!e.getValue().equals(was.get(e.getKey()))) news.put(SourceFinder.path(project, e.getKey()), e.getValue());
+      onScreen(() -> {
+        for (Step s : steps) {
+          EditState n = news.get(s.path);
+          if (n != null && (s.state == State.MADE || s.state == State.WARN)) state(s, n.bad() ? State.WARN : State.MADE, n.text());
+        }
+      });
+      return o;
+    }, stop);
     onScreen(() -> {
       works = now;
       states = found;
       rows = List.of();
     });
-    return out[0];
+    return out;
+  }
+
+  private interface Doing { Outcome run() throws IOException, InterruptedException; }
+
+  /** 멈추거나 실패해도 결과로 돌려준다. */
+  private static Outcome ran(Doing doing, BooleanSupplier stop) {
+    try {
+      return doing.run();
+    }
+    catch (ProcessCanceledException e) {
+      return new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true);
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true);
+    }
+    catch (IOException | RuntimeException e) {
+      LOG.info("계획을 코드로 만들지 못했습니다", e);
+      return stop.getAsBoolean() ? new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true)
+                                   : new Outcome(EiDbBundle.message("ai.failed") + " " + AiChat.why(e), true, false, true);
+    }
   }
 
   // ---------------------------------------------------------------- 단계 하나
@@ -453,9 +479,7 @@ public final class PlanRun {
     if (!in.fresh) return null;
     return ReadAction.nonBlocking(() -> {
       SourceFinder finder = new SourceFinder(project, working, job.near);
-      String base = project.getBasePath();
-      String path = in.path.startsWith("/") || in.path.matches("[A-Za-z]:.*") || base == null ? finder.newPath(in.path)
-                  : in.path.contains("/") && LocalFileSystem.getInstance().findFileByPath(base + "/" + in.path.substring(0, in.path.indexOf('/'))) != null ? finder.newPath(base + "/" + in.path) : finder.newPath(in.path);
+      String path = finder.place(in.path);
       if (path == null) return null;
       Work w = now.get(path);
       if (w != null) return w;
@@ -497,7 +521,19 @@ public final class PlanRun {
     List<SourceFinder.Source> sources = SourceShare.mentioned(project, List.copyOf(names), working, job.near, in.removed, w.file);
     if (fresh && !in.removed.contains(SourceFinder.path(project, w.sample))) {
       String text = working.containsKey(w.sample) ? working.get(w.sample) : ReadAction.compute(() -> MapperFiles.text(w.sample));
-      if (name(w.path).endsWith("." + w.sample.getExtension())) sources.add(0, new SourceFinder.Source("본보기", SourceFinder.path(project, w.sample), w.sample, text, Set.of()));
+      if (name(w.path).endsWith("." + w.sample.getExtension())) {
+        sources.add(0, new SourceFinder.Source("본보기", SourceFinder.path(project, w.sample), w.sample, text, Set.of()));
+        // 화면은 그 화면이 쓰는 표 · 검색 조건 파일까지 있어야 같은 모양으로 만든다.
+        if (CodeFlow.isFront(w.sample)) {
+          FrontSource front = FrontSource.read(project);
+          int at = 1;
+          for (String p : front.flow().parts(w.sample.getPath())) {
+            VirtualFile f = front.front(p).file();
+            String path = SourceFinder.path(project, f);
+            if (!in.removed.contains(path)) sources.add(at++, new SourceFinder.Source("본보기", path, f, front.front(p).text().toString(), Set.of()));
+          }
+        }
+      }
     }
     StringBuilder b = new StringBuilder();
     SourceShare.sources(b, sources, sent, notes, already, Math.min(RELATED, room));
@@ -600,10 +636,15 @@ public final class PlanRun {
   private static List<String> doubts(Job job, In in, Work w, String before, String after) {
     List<String> out = new ArrayList<>();
     out.addAll(isFields(w, after));
-    if (before.isEmpty() || Plan.removes(job.request + "\n" + in.task)) return out;
-    List<String> lost = w.path.endsWith(".xml") ? MapperDoc.isMapperText(before) ? AiNames.dropped(before, after) : List.of()
-        : FRONT.matcher(w.path).matches() ? List.copyOf(AiNames.bound(after, before)) : List.of();
-    if (!lost.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.lost", String.join(", ", lost)));
+    if (before.isEmpty()) {
+      out.addAll(AnswerLoss.of(name(w.path), "", after));
+      return out;
+    }
+    List<String> lost = new ArrayList<>(AnswerLoss.of(name(w.path), before, after));
+    if (FRONT.matcher(w.path).matches()) lost.addAll(AiNames.bound(after, before));
+    // 지우라고 한 것은 빠진 것이 아니다. 쿼리는 「칼럼에 씌운 함수를 뺀다」 는 단계가 흔해, 사용자가 쓴 말만 본다.
+    if (Plan.removes(w.path.endsWith(".xml") ? job.request : job.request + "\n" + in.task)) lost.removeIf(l -> !AnswerLoss.broken(l));
+    if (!lost.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.lost", String.join(" / ", lost)));
     return out;
   }
 
@@ -701,70 +742,100 @@ public final class PlanRun {
     return NewTables.read(project, new EmptyProgressIndicator(), job.db, about.toString(), mappers);
   }
 
-  // ---------------------------------------------------------------- 컴파일
+  // ---------------------------------------------------------------- 빌드해 보기
 
-  /** 고친 자바를 컴파일해 보고, 새로 생긴 에러를 AI 에게 돌려준다. 에러가 가장 적은 글을 남긴다. */
-  private Outcome compiled(Job job, Map<String, Work> now, Map<String, EditState> found, Chat chat, BooleanSupplier stop) throws IOException, InterruptedException {
+  /** 고친 소스를 컴파일 · 빌드 · 테스트해 보고, 새로 생긴 에러를 AI 에게 돌려준다. 에러가 가장 적은 글을 남긴다. */
+  private Outcome built(Job job, Map<String, Work> now, Map<String, EditState> found, Chat chat, BooleanSupplier stop) throws IOException, InterruptedException {
+    repaired = "";
     String others = others(now);
     if (sources(now).isEmpty()) return new Outcome(others, false, true, false);
-    say(null, EiDbBundle.message("ai.act.compiling"));
-    TryCompile.Result r = TryCompile.run(project, sources(now), stop);
-    // 고친 글에 남은 에러로 이어 묻고, now 에는 에러가 가장 적은 글을 둔다.
-    Map<String, Work> tried = new LinkedHashMap<>(now);
-    Map<String, EditState> triedStates = new HashMap<>(found);
-    TryCompile.Result last = r;
-    for (int round = 1; round <= FIX_ROUNDS && last.failed() == null && !last.errors().isEmpty(); round++) {
-      if (stop.getAsBoolean()) throw new ProcessCanceledException();
-      say(null, EiDbBundle.message("ai.act.fixing", last.errors().size(), round, FIX_ROUNDS));
-      if (!fix(job, last.errors(), tried, triedStates, chat, stop)) break;
-      say(null, EiDbBundle.message("ai.act.compiling"));
-      TryCompile.Result again = TryCompile.run(project, sources(tried), stop);
-      if (again.failed() != null) break;
-      // 앞 모듈에서 멈추던 것이 풀리면 뒤 모듈의 에러가 새로 보인다. 같은 자리의 에러가 늘지 않았으면 나아진 것이다.
-      boolean better = again.errors().size() < r.errors().size() || !same(again.errors(), r.errors());
-      last = again;
-      if (!better) continue;
-      now.clear();
-      now.putAll(tried);
-      found.clear();
-      found.putAll(triedStates);
-      r = again;
+    java.util.function.Consumer<String> say = text -> say(null, text);
+    TryBuild.Result r;
+    List<JavacErrors.Error> first = List.of();
+    try (TryBuild build = new TryBuild(project)) {
+      r = build.run(sources(now), say, stop);
+      // 고친 글에 남은 에러로 이어 묻고, now 에는 에러가 가장 적은 글을 둔다.
+      Map<String, Work> tried = new LinkedHashMap<>(now);
+      Map<String, EditState> triedStates = new HashMap<>(found);
+      TryBuild.Result last = r;
+      for (int round = 1; round <= FIX_ROUNDS && !last.errors().isEmpty(); round++) {
+        if (stop.getAsBoolean()) throw new ProcessCanceledException();
+        say(null, EiDbBundle.message("ai.act.fixing", last.errors().size(), round, FIX_ROUNDS));
+        if (!fix(job, last.errors(), tried, triedStates, chat, stop)) break;
+        last = build.run(sources(tried), say, stop);
+        if (!last.better(r)) continue;
+        now.clear();
+        now.putAll(tried);
+        found.clear();
+        found.putAll(triedStates);
+        if (first.isEmpty()) first = r.errors();
+        r = last;
+      }
     }
     if (stop.getAsBoolean()) throw new ProcessCanceledException();
-    if (r.failed() != null) return new Outcome(join(EiDbBundle.message("ai.act.compile.failed", r.failed()), others), true, true, false);
-    String old = r.old() > 0 ? " " + EiDbBundle.message("ai.act.compile.old", r.old()) : "";
-    if (r.errors().isEmpty()) return new Outcome(join(EiDbBundle.message("ai.act.compile.ok", r.files()) + old, others), false, true, false);
+    List<String> lines = new ArrayList<>(r.passed());
+    lines.addAll(r.notes());
+    if (r.old() > 0) lines.add(EiDbBundle.message("ai.act.compile.old", r.old()));
+    if (!others.isEmpty()) lines.add(others);
+    if (!first.isEmpty()) repaired = EiDbBundle.message("ai.act.build.fixed", String.join("\n", texts(first)));
+    if (r.errors().isEmpty()) return new Outcome(String.join("\n", lines), !r.notes().isEmpty() && r.passed().isEmpty(), true, false);
     Map<String, List<String>> left = new LinkedHashMap<>();
-    List<String> lines = new ArrayList<>();
-    for (JavacErrors.Error e : r.errors()) {
-      left.computeIfAbsent(e.file(), k -> new ArrayList<>()).add(e.line() + ": " + e.message());
-      if (lines.size() < ERRORS_SHOWN) lines.add(e.text());
-    }
+    List<String> shown = new ArrayList<>(List.of(EiDbBundle.message("ai.act.compile.left", r.errors().size())));
+    for (JavacErrors.Error e : r.errors()) left.computeIfAbsent(e.file(), k -> new ArrayList<>()).add((e.line() > 0 ? e.line() + ": " : "") + e.message());
+    shown.addAll(texts(r.errors()));
     left.forEach((path, errors) -> found.computeIfPresent(path, (k, s) -> s.compile(errors)));
-    return new Outcome(join(EiDbBundle.message("ai.act.compile.left", r.errors().size()) + old + "\n" + String.join("\n", lines), others), true, true, false);
+    shown.addAll(lines);
+    return new Outcome(String.join("\n", shown), true, true, false);
   }
 
-  private static String join(String a, String b) { return b.isEmpty() ? a : a + "\n" + b; }
-
-  private static boolean same(List<JavacErrors.Error> a, List<JavacErrors.Error> b) {
-    Set<String> files = new HashSet<>();
-    for (JavacErrors.Error e : b) files.add(e.file());
-    for (JavacErrors.Error e : a) if (files.contains(e.file())) return true;
-    return false;
+  private static List<String> texts(List<JavacErrors.Error> errors) {
+    List<String> out = new ArrayList<>();
+    for (JavacErrors.Error e : errors.subList(0, Math.min(errors.size(), ERRORS_SHOWN))) out.add(e.text());
+    return out;
   }
 
-  /** 자바가 아니라 컴파일해 보지 않은 파일을 알리는 글. */
+  /** 빌드해 보고 AI 가 다시 고쳤으면 어떤 에러였는지. 고칠 것이 없었으면 빈 글. */
+  public volatile String repaired = "";
+
+  /** 「AI 대화」 답으로 고친 파일 하나. file 은 아직 없는 파일이면 null, sample 은 새 파일이 인코딩을 따를 파일. origin 은 고치기 전 글(새 파일이면 null), now 는 지금 소스의 글, after 는 고친 글. */
+  public record Edit(String path, @Nullable VirtualFile file, VirtualFile sample, @Nullable String origin, String now, String after) {}
+
+  /** 계획 없이 고친 파일들을 돌려 보고, 새로 생긴 에러를 AI 에게 고치게 한다. 작업 스레드에서 부른다. out 에는 다시 고친 파일들이 담긴다. */
+  public Outcome check(String request, List<Edit> edits, @Nullable DbConfig db, String rules, AiParts.Room room, Chat chat, List<Edit> out, BooleanSupplier stop) {
+    Job job = new Job(request, db);
+    job.rules = rules;
+    job.room = new AiParts.Room(room.total() - rules.length(), room.more());
+    Map<String, Work> now = new LinkedHashMap<>();
+    Map<String, EditState> found = new HashMap<>();
+    for (Edit e : edits) {
+      now.put(e.path, new Work(e.path, e.file, e.sample, e.origin, e.now, e.after));
+      found.put(e.path, new EditState("", false));
+      if (e.file != null) job.near.add(e.file);
+    }
+    Map<String, Work> first = Map.copyOf(now);
+    Outcome o = ran(() -> built(job, now, found, chat, stop), stop);
+    for (Work w : now.values()) {
+      Work was = first.get(w.path);
+      if (was == null || !was.after.equals(w.after)) out.add(new Edit(w.path, w.file, w.sample, w.origin, w.before, w.after));
+    }
+    return o;
+  }
+
+  /** 돌려 볼 수 있는 파일인가(자바, package.json 이 있는 화면 프로젝트의 파일). */
+  public static boolean buildable(String path) { return TryBuild.covers(path); }
+
+  /** 돌려 보지 않은 파일을 알리는 글. */
   private String others(Map<String, Work> now) {
     List<String> out = new ArrayList<>();
-    for (Work w : now.values()) if (w.changed() && !w.path.endsWith(".java")) out.add(name(w.path));
+    for (Work w : now.values()) if (w.changed() && !TryBuild.covers(w.path)) out.add(name(w.path));
     return out.isEmpty() ? "" : EiDbBundle.message("ai.act.compile.others", String.join(", ", out));
   }
 
-  /** 이번 계획에서 고친 자바 파일들. 단계마다 적용했으면 이미 넣은 것도 처음 글과 견준다. */
+  /** 고친 파일 가운데 돌려 볼 수 있는 것들. 단계마다 적용했으면 이미 넣은 것도 처음 글과 견준다. */
   private List<TryCompile.Source> sources(Map<String, Work> now) {
     List<TryCompile.Source> out = new ArrayList<>();
     for (Work w : now.values()) {
-      if (!w.path.endsWith(".java") || w.after.equals(w.origin) || w.after.isEmpty()) continue;
+      if (!TryBuild.covers(w.path) || w.after.equals(w.origin) || w.after.isEmpty()) continue;
       VirtualFile dir = w.sample.getParent();
       for (String at = w.path.substring(0, w.path.lastIndexOf('/')); at.contains("/"); at = at.substring(0, at.lastIndexOf('/'))) {
         VirtualFile d = LocalFileSystem.getInstance().findFileByPath(at);
@@ -804,9 +875,9 @@ public final class PlanRun {
     String shown = shown(w.after, shownPath, errors + "\n" + around(w.after, where));
     if (shown == null) return false;
     Map<VirtualFile, String> working = working(now);
-    String known = ReadAction.nonBlocking(() -> RealMethods.describe(project, w.file, errors, Set.of(), RealMethods.LIMIT)).expireWhen(project::isDisposed).executeSynchronously();
+    String known = w.path.endsWith(".java") ? ReadAction.nonBlocking(() -> RealMethods.describe(project, w.file, errors, Set.of(), RealMethods.LIMIT)).expireWhen(project::isDisposed).executeSynchronously() : "";
     List<Plan.Step> all = job.all;
-    String head = Plan.user(job.request, all, "", job.before, known, new Plan.Step("", shownPath, false, "아래 [컴파일 에러] 를 고친다.", ""), "");
+    String head = Plan.user(job.request, all, "", job.before, known, new Plan.Step("", shownPath, false, "아래 [빌드 에러] 를 고친다.", ""), "");
     List<AiChat.Message> messages = new ArrayList<>(List.of(AiChat.Message.system(Plan.system(false, job.rules, kind(job))), AiChat.Message.user(head + "\n" + Plan.errors(shownPath, errors, shown))));
     List<SourceShare.Sent> sent = new ArrayList<>();
     String answer = talk(job, null, Set.of(), messages, working, new HashSet<>(), sent, chat, stop);

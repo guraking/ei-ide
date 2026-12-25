@@ -151,7 +151,7 @@ public final class SqlParts {
   }
 
   /** 글자마다 괄호 깊이(여는 괄호 자신은 바깥 깊이). masked 를 받는다. */
-  static int[] depth(String masked) {
+  public static int[] depth(String masked) {
     int[] d = new int[masked.length()];
     int depth = 0;
     for (int i = 0; i < masked.length(); i++) {

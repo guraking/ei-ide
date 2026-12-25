@@ -94,7 +94,58 @@ public class FrontFlowCheck {
     reach(p.file("w/src/views/C.vue", "<template><div/></template>\n<script setup>\nconst go = () => saveReceipt({})\n</script>\n"), "w/src/views/C.vue", List.of("POST /api/receipt/save"));
     // 소스가 없는 API 는 못 따라갔다고 알린다.
     reach(p.file("w/src/views/D.vue", "<template><div/></template>\n<script setup>\nimport { getStockApi } from '@/api/stock'\nconst go = () => getStockApi({})\n</script>\n"), "w/src/views/D.vue", List.of(), "getStockApi");
+    // API 파일의 타입과 계산만 하는 함수는 못 따라간 API 가 아니다.
+    p.file("w/src/api/qty.ts", "export interface Qty { n: number }\nexport function total(rows: Qty[]) { return rows.reduce((s, r) => s + r.n, 0) }\nexport const sendQty = (r: Qty) => bridge.go(r)\nexport function pushQty(r: Qty) { return request.go(r) }\n");
+    reach(p.file("w/src/views/E.vue", "<template><b/></template>\n<script setup lang=\"ts\">\nimport { total, pushQty, type Qty } from '@/api/qty'\nconst n = ref<Qty[]>([])\nconst a = () => total(n.value)\nconst b = () => pushQty(n.value[0])\n</script>\n"), "w/src/views/E.vue", List.of(), "pushQty");
     eq(new FrontFlow(p, List.of()).reach("w/none.vue"), null);
+  }
+
+  /** 거꾸로: 이 파일을 쓰는 화면들과, 화면이 쓰는 같은 업무의 조각들. */
+  static void users() {
+    Project p = new Project()
+      .file("w/src/api/order.js", "import http from '@/utils/http'\nexport const getOrders = (c) => http.post('/api/order/list', c)\nexport function saveOrder(c) { return http.post('/api/order/save', c) }\n")
+      .file("w/src/api/index.js", "import order from './order'\nexport * as orderApi from './order'\nexport * from './order'\nexport default { order }\n")
+      .file("w/src/api/stock.js", "export const getStocks = () => http.get('/api/stock')\n")
+      .file("w/src/composables/useOrder.js", "export function useOrder() { return {} }\n")
+      .file("w/src/views/order/A.vue", "<template><order-grid :rows=\"rows\"/></template>\n<script setup>\nimport { orderApi } from '@/api'\nimport OrderGrid from './parts/OrderGrid.vue'\norderApi.getOrders()\n</script>\n")
+      .file("w/src/views/order/B.vue", "<template><OrderGrid/><BaseGrid/></template>\n<script setup>\nimport api from '@/api'\nconst { a } = useOrder()\napi.order.saveOrder()\n</script>\n")
+      .file("w/src/views/order/C.vue", "<template><div/></template>\n<script>\nimport { saveOrder } from '@/api'\nexport default { methods: { save() { saveOrder() } } }\n</script>\n")
+      .file("w/src/views/order/parts/OrderGrid.vue", "<template><OrderCell/></template>\n<script setup>\nimport { cols } from '../cols'\nimport { cut } from '@/utils/cut'\n</script>\n")
+      .file("w/src/views/order/parts/OrderCell.vue", "<template><b/></template>\n")
+      .file("w/src/views/order/cols.js", "export const cols = []\n")
+      .file("w/src/components/BaseGrid.vue", "<template><b/></template>\n")
+      .file("w/src/utils/cut.js", "export const cut = (s) => s\n")
+      .file("w/src/views/stock/S.vue", "<template><BaseGrid/></template>\n<script setup>\nimport { getStocks } from '@/api/stock'\nimport { orderNote } from '@/api'\n</script>\n")
+      .file("w/src/router/index.js", "export default [{ path: '/a', component: () => import('@/views/order/A.vue') }]\n");
+    p.aliases.put("@/", "w/src/");
+    FrontFlow f = new FrontFlow(p, List.of());
+    eq(f.users("w/src/api/order.js", 5), List.of("w/src/views/order/A.vue", "w/src/views/order/B.vue", "w/src/views/order/C.vue"));
+    eq(f.users("w/src/views/order/parts/OrderGrid.vue", 5), List.of("w/src/views/order/A.vue", "w/src/views/order/B.vue"));
+    eq(f.users("w/src/composables/useOrder.js", 5), List.of("w/src/views/order/B.vue"));
+    eq(f.users("w/src/views/order/cols.js", 5), List.of("w/src/views/order/parts/OrderGrid.vue"));
+    eq(f.users("w/src/views/order/A.vue", 5), List.of());
+    // 여러 곳이 쓰는 공통 파일이면 어느 것인지 모른다.
+    eq(f.users("w/src/api/order.js", 2), List.of());
+    eq(f.parts("w/src/views/order/A.vue"), List.of("w/src/views/order/parts/OrderGrid.vue", "w/src/views/order/parts/OrderCell.vue", "w/src/views/order/cols.js"));
+    eq(f.parts("w/src/views/stock/S.vue"), List.of());
+    eq(f.routes("w/src/views/order/A.vue"), List.of("w/src/router/index.js"));
+    eq(f.routes("w/src/views/order/B.vue"), List.of());
+
+    // API ← 스토어 ← composable ← 화면, 그 화면의 표, API 의 타입
+    Project q = new Project()
+      .file("w/src/types/plant.ts", "export interface Plant { cd: string }\n")
+      .file("w/src/api/plant.ts", "import type { Plant } from '@/types/plant'\nexport function fetchPlants() { return http.post<Plant[]>('/api/plant/list') }\n")
+      .file("w/src/stores/plant.ts", "import { fetchPlants } from '@/api/plant'\nexport const usePlantStore = defineStore('plant', { actions: { load() { return fetchPlants() } } })\n")
+      .file("w/src/composables/usePlantSearch.js", "import { usePlantStore } from '@/stores/plant'\nexport function usePlantSearch() { return usePlantStore() }\n")
+      .file("w/src/views/plant/PlantList.vue", "<template><plant-grid/></template>\n<script setup>\nimport PlantGrid from './PlantGrid.vue'\nimport { usePlantSearch } from '@/composables/usePlantSearch'\nusePlantSearch().load()\n</script>\n")
+      .file("w/src/views/plant/PlantGrid.vue", "<template><b/></template>\n");
+    q.aliases.put("@/", "w/src/");
+    f = new FrontFlow(q, List.of());
+    eq(f.screens("w/src/api/plant.ts", 5), List.of("w/src/stores/plant.ts", "w/src/composables/usePlantSearch.js", "w/src/views/plant/PlantList.vue", "w/src/views/plant/PlantGrid.vue"));
+    eq(f.screens("w/src/views/plant/PlantGrid.vue", 5), List.of("w/src/views/plant/PlantList.vue"));
+    eq(f.screens("w/src/views/plant/PlantList.vue", 5), List.of());
+    eq(f.types("w/src/api/plant.ts", 5), List.of("w/src/types/plant.ts"));
+    eq(f.types("w/src/stores/plant.ts", 5), List.of());
   }
 
   // ---------------------------------------------------------------- 낱개
@@ -516,6 +567,7 @@ public class FrontFlowCheck {
   public static void main(String[] args) {
     urlForms();
     reaches();
+    users();
     vueProject();
     reactProject();
     jspProject();
