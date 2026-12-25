@@ -225,7 +225,7 @@ public final class FrontBuildCheck {
         {"ancestorTitles":[],"fullName":"나중에","status":"pending","title":"나중에","failureMessages":[]}],
         "status":"failed","message":"","name":"APP/tests/unit/stock.spec.js"},
        {"assertionResults":[],"status":"failed","message":"Error: Failed to resolve import \\"@/api/none\\"","name":"APP/src/none.spec.js"}]}
-      """.replace("APP", app.toString()), app);
+      """.replace("APP", app.toString().replace("\\", "\\\\")), app);
     eq(r.count(), 2);
     eq(r.errors().size(), 2);
     eq(r.errors().get(0), new JavacErrors.Error("tests/unit/stock.spec.js", 4, "재고 합계 수량을 더한다", "", "AssertionError: expected 4 to be 3 // Object.is equality"));

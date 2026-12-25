@@ -156,7 +156,7 @@ public final class BuildErrors {
   /** 임시 폴더의 긴 경로를 뺀다. */
   private static String brief(String text, Path app) {
     String at = app.toString();
-    return text.replace(at.replace('\\', '/') + "/", "").replace(at + "\\", "").replaceAll("\\?vue&type=[^\\s:'\"`]*", "").replaceAll("(\\.\\w+):\\d+:\\d+", "$1");
+    return text.replace(at.replace('\\', '/') + "/", "").replace(at + "/", "").replace(at + "\\", "").replaceAll("\\?vue&type=[^\\s:'\"`]*", "").replaceAll("(\\.\\w+):\\d+:\\d+", "$1");
   }
 
   /** app 안에 있는 파일이면 그 경로. node_modules 의 것과 없는 것은 null. */
