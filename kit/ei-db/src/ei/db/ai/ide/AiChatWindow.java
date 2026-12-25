@@ -314,7 +314,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     super(new BorderLayout());
     this.project = project;
     chatFlow = new ChatFlow(project);
-    transcript = new AiTranscript(project, this::insertCode, this::runSelects, code -> AnswerApply.open(project, code, currentFile()), suggestions());
+    transcript = new AiTranscript(project, this::put, this::runSelects, suggestions());
     Disposer.register(this, transcript);
     add(transcript.component(), BorderLayout.CENTER);
     add(inputBox(), BorderLayout.SOUTH);
@@ -1844,12 +1844,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (AnswerApply.Made m : all) {
       String path = SourceFinder.path(project, m.path());
       text.append("\n`").append(path).append("`\n```").append(path.substring(path.lastIndexOf('.') + 1)).append('\n').append(m.code().stripTrailing()).append("\n```\n");
-      shown.put(m.code().stripTrailing(), new AiTranscript.Shown("", () -> AnswerApply.create(project, merged(all, created), m), path));
+      shown.put(m.code().stripTrailing(), new AiTranscript.Shown("", null, keep -> AnswerApply.create(project, merged(all, created), m), path));
     }
     AnswerWhole.Result r = AnswerWhole.more(originals, was, now);
     for (AnswerWhole.Piece p : r.pieces()) {
       PlanRun.Edit e = changed.get(p.source());
-      shown.put(p.code(), new AiTranscript.Shown(p.was(), () -> AnswerApply.open(project, e.file(), e.now(), e.after())));
+      shown.put(p.code(), new AiTranscript.Shown(p.was(), e.file(), keep -> AnswerApply.open(project, e.file(), e.now(), e.after(), p.was(), p.code(), keep), null));
     }
     String code = (r.text() + "\n" + text).strip();
     ApplicationManager.getApplication().invokeLater(() -> {
@@ -1926,21 +1926,21 @@ public final class AiChatWindow extends JPanel implements Disposable {
       for (AnswerApply.Made m : created) if (m.path().equals(s.path())) news.put(m.path(), new AnswerApply.Made(m.path(), m.sample(), r.after().get(n)));
     }
     List<AnswerApply.Made> all = List.copyOf(news.values());
-    for (AnswerApply.Made m : all) shown.put(m.code(), new AiTranscript.Shown("", () -> AnswerApply.create(project, merged(all, created), m), SourceFinder.path(project, m.path())));
+    for (AnswerApply.Made m : all) shown.put(m.code(), new AiTranscript.Shown("", null, keep -> AnswerApply.create(project, merged(all, created), m), SourceFinder.path(project, m.path())));
     for (AnswerWhole.Piece p : r.pieces()) {
       AnswerApply.Made changed = p.source() < 0 ? null : news.get(from.sources().get(p.source()).path());
       if (changed != null) {
-        shown.put(p.code(), new AiTranscript.Shown(p.was(), () -> AnswerApply.create(project, merged(all, created), changed), SourceFinder.path(project, changed.path())));
+        shown.put(p.code(), new AiTranscript.Shown(p.was(), null, keep -> AnswerApply.create(project, merged(all, created), changed), SourceFinder.path(project, changed.path())));
         continue;
       }
       VirtualFile file = p.source() < 0 ? null : from.files().get(p.source());
       if (file == null) {
-        shown.put(p.code(), new AiTranscript.Shown(p.was(), null));
+        shown.put(p.code(), new AiTranscript.Shown(p.was(), null, null, null));
         continue;
       }
       String before = from.now().get(file);
       String after = r.after().get(p.source()) == null ? p.code() + "\n" : r.after().get(p.source());
-      shown.put(p.code(), new AiTranscript.Shown(p.was(), () -> AnswerApply.open(project, file, before, after)));
+      shown.put(p.code(), new AiTranscript.Shown(p.was(), file, keep -> AnswerApply.open(project, file, before, after, p.was(), p.code(), keep), null));
       Draft d = new Draft(file, before, after);
       if (!made.contains(d)) made.add(d);
     }
@@ -2596,8 +2596,25 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return text.length() <= limit ? text : text.substring(0, limit) + "\n…(길어서 " + (text.length() - limit) + "자 줄임)";
   }
 
-  /** 코드를 편집기 커서 자리(고른 글이 있으면 그 자리)에 넣는다. */
-  private void insertCode(String code) {
+  /** 답의 코드를 넣는다. shown 은 원본과 견준 것(없으면 null). */
+  private void put(AiTranscript.Put how, String code, AiTranscript.Shown shown) {
+    switch (how) {
+      case CARET -> atCaret(code);
+      // 새 파일이나 새로 더하는 코드는 넣을 곳을 창에서 보인다.
+      case ADD, CREATE -> shown.apply().accept(false);
+      case REPLACE, KEEP -> {
+        boolean keep = how == AiTranscript.Put.KEEP;
+        VirtualFile file = shown == null || shown.file() == null ? currentFile() : shown.file();
+        AnswerApply.replace(project, code, shown == null ? "" : shown.was(), file, shown == null || shown.apply() == null ? null : () -> shown.apply().accept(keep), keep,
+                            f -> setStatus(EiDbBundle.message(keep ? "ai.put.kept" : "ai.put.replaced", f.getName())), () -> {
+          if (Messages.showYesNoDialog(project, EiDbBundle.message("ai.put.nowhere"), EiDbBundle.message("ai.put.caret"), Messages.getQuestionIcon()) == Messages.YES) atCaret(code);
+        });
+      }
+    }
+  }
+
+  /** 코드를 에디터 커서 자리(고른 글이 있으면 그 자리)에 넣는다. */
+  private void atCaret(String code) {
     Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
     if (editor == null) {
       setStatus(EiDbBundle.message("ai.no.editor"));
@@ -2608,7 +2625,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       setStatus(EiDbBundle.message("ai.no.editor"));
       return;
     }
-    WriteCommandAction.runWriteCommandAction(project, EiDbBundle.message("ai.insert"), null, () -> {
+    WriteCommandAction.runWriteCommandAction(project, EiDbBundle.message("ai.put.caret"), null, () -> {
       SelectionModel sel = editor.getSelectionModel();
       int start = sel.hasSelection() ? sel.getSelectionStart() : editor.getCaretModel().getOffset();
       int end = sel.hasSelection() ? sel.getSelectionEnd() : start;

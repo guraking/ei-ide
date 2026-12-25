@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -17,6 +18,8 @@ public final class AnswerMerge {
   /** text 는 넣은 뒤의 글, changed 는 바꾼 것 · added 는 새로 넣은 것 · failed 는 끝까지 받지 못해 넣지 않은 것의 이름. */
   record Result(String text, List<String> changed, List<String> added, List<String> failed) {}
 
+  /** 매퍼 XML 의 문장을 sql 코드로 적는 답도 있다. 화면 코드의 select 태그는 문장이 아니다. */
+  private static final List<String> MAPPER_LANGS = List.of("", "xml", "sql", "mybatis");
   private static final List<String> PARTS = List.of("sql", "resultMap");
   private static final String INDENT = "  ";
   private static final String COMMENT_OPEN = "<!--";
@@ -24,10 +27,10 @@ public final class AnswerMerge {
   private static final Pattern JAVA_TYPE = Pattern.compile("(?m)^\\s*(?:[\\w-]+\\s+)*(?:class|interface|enum|record)\\s+\\w+");
   private static final Pattern JAVA_METHOD = Pattern.compile("(?m)^[ \\t]*(?!(?:return|new|else|throw|await)\\b)(?:[\\w.]+(?:<[^;{}()=]*>)?(?:\\[])*\\s+)+\\w+\\s*\\([^;{}=]*\\)\\s*(?:throws\\s+[\\w.,\\s]+)?[{;]");
 
-  /** 「파일에 적용」 할 것이 있는 답인가: 자바 클래스 · 메서드나 매퍼 XML 의 문장 · sql · resultMap. */
+  /** 「교체」 할 것이 있는 답인가: 자바 클래스 · 메서드나 매퍼 XML 의 문장 · sql · resultMap. */
   public static boolean applicable(String lang, String code) {
     if (lang.equalsIgnoreCase("java")) return JAVA_TYPE.matcher(code).find() || JAVA_METHOD.matcher(code).find();
-    return (lang.isEmpty() || lang.equalsIgnoreCase("xml")) && code.contains("<") && !parts(MapperDoc.parse(MapperPart.whole(code, null))).isEmpty();
+    return MAPPER_LANGS.contains(lang.toLowerCase(Locale.ROOT)) && code.contains("<") && !parts(MapperDoc.parse(MapperPart.whole(code, null))).isEmpty();
   }
 
   /** code 의 문장 · sql · resultMap 을 mapper 의 같은 id 것과 바꾸고, 없던 것은 맨 뒤에 넣는다. 나머지는 건드리지 않는다. */

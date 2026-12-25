@@ -39,6 +39,11 @@ public final class WrapFlow extends FlowLayout {
     return d;
   }
 
+  /** 이 폭으로 놓을 때의 크기. */
+  public Dimension sizeAt(Container target, int width) {
+    return size(target, true, width);
+  }
+
   private Dimension size(Container target, boolean preferred) {
     synchronized (target.getTreeLock()) {
       int width = target.getSize().width;
@@ -47,7 +52,12 @@ public final class WrapFlow extends FlowLayout {
         c = c.getParent();
         width = c.getSize().width;
       }
-      if (width == 0) width = Integer.MAX_VALUE;
+      return size(target, preferred, width == 0 ? Integer.MAX_VALUE : width);
+    }
+  }
+
+  private Dimension size(Container target, boolean preferred, int width) {
+    synchronized (target.getTreeLock()) {
       Insets in = target.getInsets();
       int max = width - in.left - in.right - getHgap() * 2;
       int rowWidth = 0;

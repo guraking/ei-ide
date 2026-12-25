@@ -1,0 +1,164 @@
+package ei.db.mybatis;
+
+import ei.db.ai.AiLinks;
+import ei.db.front.AiEdits;
+
+import java.util.List;
+
+/** 기존 코드를 주석으로 남긴 글이 깨지지 않는지. */
+public final class AnswerKeepCheck {
+  private static final String MAPPER = """
+      <mapper namespace="a.B">
+        <!-- 목록 -->
+        <select id="list" resultType="map">
+          SELECT A -- 번호
+            FROM T <!-- 재고 -->
+           WHERE A <![CDATA[<]]> #{a}
+        </select>
+
+        <select id="count" resultType="int">
+          SELECT COUNT(1) FROM T
+        </select>
+      </mapper>
+      """;
+
+  public static void main(String[] args) {
+    // 매퍼: 태그까지 통째로 감싸고, 안의 -- 와 주석 표시를 띄운다.
+    String now = MAPPER.replace("SELECT A --", "SELECT A, B --");
+    String kept = AnswerKeep.of("B.xml", MAPPER, now);
+    eq(kept, """
+        <mapper namespace="a.B">
+          <!-- 목록 -->
+          <!-- <select id="list" resultType="map">
+            SELECT A - - 번호
+              FROM T <!- - 재고 - ->
+             WHERE A <![CDATA[<]]> #{a}
+          </select> -->
+          <select id="list" resultType="map">
+            SELECT A, B -- 번호
+              FROM T <!-- 재고 -->
+             WHERE A <![CDATA[<]]> #{a}
+          </select>
+
+          <select id="count" resultType="int">
+            SELECT COUNT(1) FROM T
+          </select>
+        </mapper>
+        """);
+    MapperDoc doc = MapperDoc.parse(kept);
+    eq(AnswerMerge.parts(doc).size(), 2);
+    eq(doc.plainText(AnswerMerge.parts(doc).get("#list#null")).contains("A, B"), true);
+    eq(AiLinks.methods(kept), List.of("list", "count"));
+    // 남긴 주석을 원본으로 잡지 않는다.
+    String was = MAPPER.substring(MAPPER.indexOf("  <select id=\"count\""), MAPPER.indexOf("</mapper>")).strip();
+    String count = AnswerKeep.of("B.xml", MAPPER, MAPPER.replace("COUNT(1)", "COUNT(*)"));
+    eq(count.contains("<!-- <select id=\"count\""), true);
+    eq(AiEdits.put(count, was, "x") == null, true);
+    // 주석으로 남긴 쿼리와 줄이 같아도 다음 답은 살아 있는 쿼리를 고친다.
+    for (String line : List.of("     WHERE A <![CDATA[<]]> #{a}\n", "WHERE A <![CDATA[<]]> #{a}\n")) {
+      String next = "<<<<<<< SEARCH\n" + line + "=======\n" + line.replace("<![CDATA[<]]> #{a}", "= 1") + ">>>>>>> REPLACE\n";
+      eq(AiEdits.apply(kept, next).text(), kept.substring(0, kept.lastIndexOf("WHERE A")) + "WHERE A = 1\n" + kept.substring(kept.indexOf("  </select>\n\n")));
+      AnswerWhole.Result r = AnswerWhole.of(next, List.of(new AnswerWhole.Source("B.xml", "/p/B.xml", kept, false)), "고쳐줘");
+      eq(r.failed(), List.of());
+      eq(r.text().contains("A, B") && r.text().contains("WHERE A = 1"), true);
+    }
+    // 두 번 고치면 앞 주석은 두고 지금 것만 더 남긴다.
+    String twice = AnswerKeep.of("B.xml", count, count.replace("COUNT(*)", "MAX(A)"));
+    eq(twice.split("<!-- <select id=\"count\"", -1).length, 3);
+    eq(AnswerMerge.parts(MapperDoc.parse(twice)).size(), 2);
+    // 새 쿼리만 넣으면 남길 것이 없다.
+    String added = MAPPER.replace("</mapper>", "\n  <select id=\"one\">\n    SELECT 1\n  </select>\n</mapper>");
+    eq(AnswerKeep.of("B.xml", MAPPER, added), added);
+
+    String java = """
+        class A {
+          private int a; // 번호
+
+          /** 값 */
+          @Override
+          public String get(int x) {
+            /* 옛 것 */
+            return "a" + x;
+          }
+
+          int b() { return 1; }
+        }
+        """;
+    eq(AnswerKeep.of("A.java", java, java.replace("\"a\" + x", "\"b\" + x")), """
+        class A {
+          private int a; // 번호
+
+          // /** 값 */
+          // @Override
+          // public String get(int x) {
+          //   /* 옛 것 */
+          //   return "a" + x;
+          // }
+          /** 값 */
+          @Override
+          public String get(int x) {
+            /* 옛 것 */
+            return "b" + x;
+          }
+
+          int b() { return 1; }
+        }
+        """);
+    // 메서드 밖은 바뀐 줄만. import 를 더한 것은 남기지 않는다.
+    String field = java.replace("class A", "import x.Y;\n\nclass A").replace("private int a;", "private long a;");
+    eq(AnswerKeep.of("A.java", java, field), field.replace("  private long", "  // private int a; // 번호\n  private long"));
+    // 텍스트 블록 안은 그 시작 줄 위에, 주석 안에서 바뀐 것은 남기지 않는다.
+    String block = "interface M {\n  /**\n   * 목록\n   */\n  @Select(\"\"\"\n    SELECT A\n      FROM T\n    \"\"\")\n  int a();\n}\n";
+    eq(AnswerKeep.of("M.java", block, block.replace("SELECT A", "SELECT B")), block.replace("  @Select", "    // SELECT A\n  @Select").replaceFirst("(?m)^    SELECT A", "    SELECT B"));
+    eq(AnswerKeep.of("M.java", block, block.replace("목록", "조회")), block.replace("목록", "조회"));
+
+    String vue = """
+        <template>
+          <div>
+            <input
+              v-model="a"
+              :style="{ width: 'var(--w)' }"
+            />
+            <b>{{ a }}</b>
+          </div>
+        </template>
+
+        <script setup>
+        import { ref } from 'vue'
+        const a = ref('')
+        const defs = [
+          { field: 'a' },
+          { field: 'b', width: 10 },
+        ]
+        async function search() {
+          await go(`<b>
+        ${a.value}</b>`)
+        }
+        </script>
+
+        <style scoped>
+        .a { color: red; } /* 빨강 */
+        </style>
+        """;
+    // 태그 안의 속성은 태그 위에, 구역마다 그 구역의 주석으로.
+    eq(AnswerKeep.of("A.vue", vue, vue.replace("var(--w)", "10px")), vue.replace("var(--w)", "10px").replace("    <input\n", "      <!-- :style=\"{ width: 'var(- -w)' }\" -->\n    <input\n"));
+    eq(AnswerKeep.of("A.vue", vue, vue.replace("<b>{{ a }}</b>", "<i>{{ a }}</i>")), vue.replace("    <b>{{ a }}</b>", "    <!-- <b>{{ a }}</b> -->\n    <i>{{ a }}</i>"));
+    eq(AnswerKeep.of("A.vue", vue, vue.replace("width: 10 ", "width: 20 ")), vue.replace("  { field: 'b', width: 10 },", "  // { field: 'b', width: 10 },\n  { field: 'b', width: 20 },"));
+    eq(AnswerKeep.of("A.vue", vue, vue.replace("await go", "await run")), vue.replace("async function", "// async function search() {\n//   await go(`<b>\n// ${a.value}</b>`)\n// }\nasync function").replaceFirst("(?m)^  await go", "  await run"));
+    eq(AnswerKeep.of("A.vue", vue, vue.replace("red", "blue")), vue.replace(".a { color: red; } /* 빨강 */", "/* .a { color: red; } /* 빨강 * / */\n.a { color: blue; } /* 빨강 */"));
+    eq(AnswerKeep.of("A.vue", vue, vue.replace("<template>", "<template lang=\"pug\">")) == null, true);
+
+    eq(AnswerKeep.of("a.ts", "export interface A {\n  a: string\n}\n", "export interface A {\n  a: number\n}\n"), "export interface A {\n  // a: string\n  a: number\n}\n");
+    eq(AnswerKeep.of("a.sql", "SELECT A\n  FROM T\n", "SELECT B\n  FROM T\n"), "-- SELECT A\nSELECT B\n  FROM T\n");
+    // JSX 의 태그 사이에서는 // 가 글자로 나온다.
+    eq(AnswerKeep.of("a.jsx", "const A = () => (\n  <b>\n    a\n  </b>\n)\n", "const A = () => (\n  <b>\n    b\n  </b>\n)\n") == null, true);
+    eq(AnswerKeep.can("a.json"), false);
+    // 들여쓰기만 다른 줄은 남기지 않는다.
+    eq(AnswerKeep.of("a.ts", "const a = 1\n", "  const a = 1\n"), "  const a = 1\n");
+    System.out.println("AnswerKeepCheck 통과");
+  }
+
+  private static void eq(Object now, Object want) {
+    if (!now.equals(want)) throw new AssertionError("\n" + now + "\n≠\n" + want);
+  }
+}

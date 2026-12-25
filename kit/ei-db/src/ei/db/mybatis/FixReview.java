@@ -280,6 +280,15 @@ final class FixReview extends DialogWrapper {
     if (left() == 0) super.doOKAction();
   }
 
+  /** 창을 열지 않고 소스에 넣는다. 살펴볼 것이 있거나, 그 사이 바뀌었거나, 읽기 전용이면 넣지 않고 false. */
+  static boolean put(Project project, Answer a) {
+    Document now = document(a.file());
+    if (now == null || !now.getText().equals(a.before()) || new Edited(a).bad) return false;
+    if (ReadonlyStatusHandler.getInstance(project).ensureFilesWritable(List.of(a.file())).hasReadonlyFiles()) return false;
+    write(project, Map.of(a.file(), a.after()));
+    return true;
+  }
+
   /** 새 파일들을 만든다. 하나라도 못 만들면 알리고 false(만든 것은 made 가 있다). */
   private boolean make(List<Edited> files) {
     if (files.isEmpty()) return true;

@@ -184,11 +184,19 @@ public final class AiEdits {
     return line.replaceAll("^(\\S+).*", "$1");
   }
 
-  /** search 가 한 곳에만 있으면 바꾼 글. 그대로 없으면 줄 앞뒤 빈칸을 무시하고 찾는다. 없거나 여러 곳이면 null. */
+  /** text 에서 was 가 있는 자리를 now 로 바꾼 글. 들여쓰기는 text 의 것을 따른다. 없거나 여러 곳이면 null. */
+  public static String put(String text, String was, String now) { return was.isBlank() ? null : replace(text, was.strip() + "\n", now.strip() + "\n"); }
+
+  /** search 가 한 곳에만 있으면 바꾼 글. 주석 안에도 있으면 주석이 아닌 곳을 고른다. 그대로 없으면 줄 앞뒤 빈칸을 무시하고 찾는다. 없거나 여러 곳이면 null. */
   private static String replace(String text, String search, String to) {
     if (search.isBlank()) return null;
     int at = line(text, search, 0);
-    if (at >= 0) return line(text, search, at + 1) >= 0 ? null : text.substring(0, at) + to + text.substring(at + search.length());
+    if (at >= 0 && line(text, search, at + 1) >= 0) {
+      String live = live(text);
+      at = line(live, search, 0);
+      if (at < 0 || line(live, search, at + 1) >= 0) return null;
+    }
+    if (at >= 0) return text.substring(0, at) + to + text.substring(at + search.length());
     String[] want = search.stripTrailing().replaceFirst("^\\s*\\n", "").split("\n");
     List<int[]> lines = new ArrayList<>();
     for (int from = 0; from < text.length(); ) {
@@ -217,11 +225,22 @@ public final class AiEdits {
     return text.substring(0, lines.get(found)[0]) + b + (end < text.length() ? text.substring(end + 1) : "");
   }
 
+  /** 여러 줄을 감싼 주석. 문자열에 든 /* 를 세지 않게 줄 앞에서 시작한 것만 본다. */
+  private static final Pattern COMMENT = Pattern.compile("(?s)<!--.*?-->|<%--.*?--%>|(?m:^)[ \\t]*/\\*.*?\\*/");
+
+  /** 주석을 가린 글. 길이와 줄은 그대로다. 주석으로 남긴 기존 코드에도 같은 줄이 있을 때 쓴다. */
+  private static String live(String text) { return COMMENT.matcher(text).replaceAll(m -> m.group().replaceAll("[^\n]", "\1")); }
+
   private static final int NONE = -1;
   private static final int MANY = -2;
 
   /** want 의 줄들이 이어서 있는 첫 줄의 차례. 없으면 NONE, 여러 곳이면 MANY. like 면 모양만 다른 따옴표 · 하이픈 · 빈칸을 같게 본다. */
   private static int only(String text, List<int[]> lines, String[] want, boolean like) {
+    int found = first(text, lines, want, like);
+    return found == MANY ? first(live(text), lines, want, like) : found;
+  }
+
+  private static int first(String text, List<int[]> lines, String[] want, boolean like) {
     int found = NONE;
     for (int i = 0; i + want.length <= lines.size(); i++) {
       boolean same = true;

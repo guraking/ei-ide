@@ -22,6 +22,7 @@ import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.ui.AnimatedIcon;
 import com.intellij.ui.BrowserHyperlinkListener;
@@ -43,7 +44,9 @@ import ei.db.EiDbBundle;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
+import ei.db.ai.app.WrapFlow;
 import ei.db.front.Hunks;
+import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerMerge;
 import ei.db.mybatis.MapperDoc;
 import ei.db.mybatis.MapperPart;
@@ -96,24 +99,21 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   private static final String LINE_HEIGHT = "1.35";
 
   private final Project project;
-  private final Consumer<String> insert;
+  private final Putter putter;
   /** 조회 쿼리가 든 코드를 실행한다. 둘째는 누른 버튼. */
   private final BiConsumer<String, JComponent> run;
-  /** 답의 코드를 프로젝트의 그 자리에 넣는 창을 연다. */
-  private final Consumer<String> apply;
   private final JScrollPane scroll;
   private final List<Turn> turns = new ArrayList<>();
   private boolean disposed;
   /** 대화가 비었을 때 보이는 것. */
   private final JComponent empty;
 
-  AiTranscript(Project project, Consumer<String> insert, BiConsumer<String, JComponent> run, Consumer<String> apply, JComponent empty) {
+  AiTranscript(Project project, Putter putter, BiConsumer<String, JComponent> run, JComponent empty) {
     super(new Stack(2 * GAP));
     this.empty = empty;
     this.project = project;
-    this.insert = insert;
+    this.putter = putter;
     this.run = run;
-    this.apply = apply;
     setBackground(background());
     setBorder(JBUI.Borders.empty(GAP, 10));
     scroll = ScrollPaneFactory.createScrollPane(this, true);
@@ -724,10 +724,35 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return code;
   }
 
-  /** 「에디터에 넣기」 · 「복사」 아이콘. */
-  static JPanel codeLinks(Supplier<String> code, Consumer<String> insert) {
+  /** 답의 코드를 넣는 방법. 이름과 설명은 ai.put.* 메시지. */
+  enum Put {
+    REPLACE("ai.put.replace", AllIcons.Actions.Checked), KEEP("ai.put.keep", null), ADD("ai.put.add", AllIcons.Actions.Checked), CREATE("ai.apply.new", AllIcons.Actions.Checked), CARET("ai.put.caret", null);
+
+    final String key;
+    final @Nullable Icon icon;
+
+    Put(String key, @Nullable Icon icon) {
+      this.key = key;
+      this.icon = icon;
+    }
+
+    /** 이 코드에 보일 버튼들. 원본이 없는 조각만 커서 자리에 넣는다. */
+    static List<Put> of(String lang, String code, @Nullable Shown s) {
+      // 자리를 찾지 못해 바꿀 줄만 보인 것은 넣을 수 있는 코드가 아니다.
+      if (lang.equals("diff")) return List.of();
+      if (s != null && s.created != null) return List.of(CREATE);
+      if (s != null && s.was.isBlank() && s.apply != null) return List.of(ADD);
+      if (s != null ? s.was.isBlank() : !AnswerMerge.applicable(lang, code)) return List.of(CARET);
+      return AnswerApply.keeps(s != null && s.file != null ? s.file.getName() : "a." + AiMarkdown.extension(lang)) ? List.of(REPLACE, KEEP) : List.of(REPLACE);
+    }
+  }
+
+  interface Putter { void put(Put how, String code, @Nullable Shown shown); }
+
+  /** 코드를 넣는 버튼들 · 「복사」. */
+  static JPanel codeLinks(String lang, Supplier<String> code, @Nullable Shown shown, Putter putter) {
     JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(2), 0));
-    links.add(AiChip.button("", AllIcons.ToolbarDecorator.Import, EiDbBundle.message("ai.insert"), () -> insert.accept(code.get())));
+    for (Put how : Put.of(lang, code.get(), shown)) links.add(AiChip.button(EiDbBundle.message(how.key), how.icon, EiDbBundle.message(how.key + ".tip"), () -> putter.put(how, code.get(), shown)));
     links.add(copyButton(EiDbBundle.message("ai.copy"), code));
     return links;
   }
@@ -737,11 +762,13 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   private static JPanel codePanel(JBLabel name, JPanel links, JComponent code) {
     name.setForeground(NamedColorUtil.getInactiveTextColor());
-    JPanel head = new JPanel(new BorderLayout());
+    WrapFlow flow = new WrapFlow(FlowLayout.RIGHT, JBUI.scale(2), 0);
+    links.setLayout(flow);
+    JPanel head = new JPanel(new Head(name, links, flow));
     head.setBackground(mix(SHADE));
     head.setBorder(JBUI.Borders.empty(3, 10, 3, 4));
-    head.add(name, BorderLayout.CENTER);
-    head.add(links, BorderLayout.EAST);
+    head.add(name);
+    head.add(links);
     JPanel panel = new AiChip.Box(new BorderLayout(), mix(SHADE)) {
       @Override Color line() { return mix(LINE); }
     };
@@ -793,22 +820,20 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
   }
 
-  /** 답의 완성된 코드가 고치기 전에 어땠는지와, 파일에 넣는 일(할 수 없으면 null). created 는 새로 만들 파일의 경로, 있는 파일이면 null. */
-  record Shown(String was, @Nullable Runnable apply, @Nullable String created) {
-    Shown(String was, @Nullable Runnable apply) { this(was, apply, null); }
-  }
+  /**
+   * 답의 완성된 코드가 고치기 전에 어땠는지와, 그 파일의 전 · 후 창을 여는 일(할 수 없으면 null, true 면 기존 코드를 주석으로 남긴다).
+   * file 은 원본이 든 파일(모르거나 새로 만들 파일이면 null), created 는 새로 만들 파일의 경로.
+   */
+  record Shown(String was, @Nullable VirtualFile file, @Nullable Consumer<Boolean> apply, @Nullable String created) {}
 
-  /** 코드 하나: 위에 언어 · 「에디터에 넣기」 · 「복사」 · 「크게 보기」, 아래에 에디터. */
+  /** 코드 하나: 위에 언어 · 넣는 버튼들 · 「복사」 · 「크게 보기」, 아래에 에디터. */
   private final class CodeView implements View {
     private final Turn turn;
     private final String lang;
     private final Document doc;
     private final EditorEx editor;
     private final JPanel panel;
-    private final JPanel links;
-    private final AiChip runButton;
-    private final AiChip applyButton;
-    private final AiChip diffButton;
+    private final JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
     private final JBLabel name = new JBLabel();
     private boolean closed;
 
@@ -819,26 +844,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       doc = editor.getDocument();
       JPanel code = codeArea(editor);
 
-      AiChip big = AiChip.button("", AllIcons.General.ExpandComponent, EiDbBundle.message("ai.code.big"), () -> {
-        AiCodeDialog dialog = new AiCodeDialog(project, lang, doc.getText(), insert);
-        Disposer.register(AiTranscript.this, dialog.getDisposable());
-        dialog.show();
-      });
-      links = codeLinks(doc::getText, insert);
-      links.add(big);
-      runButton = AiChip.button(EiDbBundle.message("common.run"), AllIcons.Actions.Execute, EiDbBundle.message("ai.run.tip"), this::run);
-      runButton.setVisible(false);
-      links.add(runButton, 0);
-      applyButton = AiChip.button(EiDbBundle.message("ai.apply"), AllIcons.Actions.Checked, EiDbBundle.message("ai.apply.tip"), () -> {
-        Shown s = turn.shown.get(doc.getText());
-        if (s != null && s.apply != null) s.apply.run();
-        else apply.accept(doc.getText());
-      });
-      applyButton.setVisible(false);
-      links.add(applyButton, 1);
-      diffButton = diffButton(() -> diff(project, lang, turn.shown.get(doc.getText()).was, doc.getText()));
-      diffButton.setVisible(false);
-      links.add(diffButton, 2);
       links.setVisible(false);
       name.setText(lang);
       panel = codePanel(name, links, code);
@@ -862,8 +867,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     @Override public boolean open() { return !closed; }
 
-    private void run() { run.accept(doc.getText(), runButton); }
-
     /** 「실행」 할 조회 쿼리(SQL 이나 매퍼 XML 의 select)가 있다. */
     private boolean runnable() {
       String code = doc.getText();
@@ -875,16 +878,23 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     @Override
     public void done() {
       closed = true;
-      runButton.setVisible(runnable());
       Shown s = turn.shown.get(doc.getText());
-      applyButton.setVisible(s != null && s.apply != null || AnswerMerge.applicable(lang, doc.getText()));
-      diffButton.setVisible(s != null && !s.was.isBlank());
+      JPanel all = codeLinks(lang, doc::getText, s, putter);
+      if (runnable()) {
+        AiChip[] runButton = {null};
+        runButton[0] = AiChip.button(EiDbBundle.message("common.run"), AllIcons.Actions.Execute, EiDbBundle.message("ai.run.tip"), () -> run.accept(doc.getText(), runButton[0]));
+        all.add(runButton[0], 0);
+      }
+      if (s != null && !s.was.isBlank()) all.add(diffButton(() -> diff(project, lang, s.was, doc.getText())), all.getComponentCount() - 1);
+      all.add(AiChip.button("", AllIcons.General.ExpandComponent, EiDbBundle.message("ai.code.big"), () -> {
+        AiCodeDialog dialog = new AiCodeDialog(project, lang, doc.getText(), s, putter);
+        Disposer.register(AiTranscript.this, dialog.getDisposable());
+        dialog.show();
+      }));
+      links.removeAll();
+      for (Component c : all.getComponents()) links.add(c);
       editor.getMarkupModel().removeAllHighlighters();
       boolean fresh = s != null && s.created != null;
-      if (fresh) {
-        applyButton.setText(EiDbBundle.message("ai.apply.new"));
-        applyButton.setToolTipText(EiDbBundle.message("ai.apply.new.tip"));
-      }
       name.setText(s == null ? lang : fresh && s.was.isBlank() ? s.created : mark(editor, fresh ? s.created : lang, s.was));
       links.setVisible(true);
     }
@@ -907,6 +917,36 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     boolean changed = w != getWidth();
     super.setBounds(x, y, w, h);
     if (changed) SwingUtilities.invokeLater(() -> following(() -> {}));
+  }
+
+  /** 코드 위의 한 줄: 오른쪽에 버튼들, 남는 폭에 이름. 버튼이 다 안 들어가면 다음 줄로 넘긴다. */
+  private record Head(JBLabel name, JPanel links, WrapFlow flow) implements LayoutManager {
+    @Override public void addLayoutComponent(String id, Component c) {}
+    @Override public void removeLayoutComponent(Component c) {}
+    @Override public Dimension minimumLayoutSize(Container p) { return new Dimension(); }
+
+    @Override
+    public Dimension preferredLayoutSize(Container p) {
+      Container box = p.getParent();
+      Insets in = p.getInsets();
+      Insets out = box == null ? new Insets(0, 0, 0, 0) : box.getInsets();
+      int width = box == null || box.getWidth() == 0 ? Integer.MAX_VALUE : box.getWidth() - out.left - out.right - in.left - in.right;
+      Dimension buttons = buttons(width);
+      Dimension label = name.getPreferredSize();
+      return new Dimension(label.width + buttons.width + in.left + in.right, Math.max(label.height, buttons.height) + in.top + in.bottom);
+    }
+
+    @Override
+    public void layoutContainer(Container p) {
+      Insets in = p.getInsets();
+      int width = p.getWidth() - in.left - in.right;
+      int height = p.getHeight() - in.top - in.bottom;
+      int taken = Math.min(width, buttons(width).width);
+      name.setBounds(in.left, in.top, width - taken, height);
+      links.setBounds(in.left + width - taken, in.top, taken, height);
+    }
+
+    private Dimension buttons(int width) { return links.isVisible() ? flow.sizeAt(links, width) : new Dimension(); }
   }
 
   /** 위에서 아래로, 폭은 모두 채우고 높이는 그 폭에서 필요한 만큼. 안 보이는 것은 건너뛴다. */
