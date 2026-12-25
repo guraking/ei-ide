@@ -444,6 +444,17 @@ public class AiCheck {
     }
     java.nio.file.Files.writeString(same.resolve("p0/Dup.xml"), "<mapper/>");
     for (int k = 0; k < 6; k++) java.nio.file.Files.writeString(same.resolve("Trace" + k + ".java"), "class T {}");
+    // 저장소가 여럿이면 어느 저장소의 것인지 경로에 보이고, 이름이 이어진 파일은 같은 저장소의 것부터.
+    java.nio.file.Path work = java.nio.file.Files.createTempDirectory("ai-repos");
+    for (String f : List.of("api/OrderService.java", "api/OrderMapper.xml", "api/StockService.java", "web/OrderList.vue", "web/order/index.vue", "web/order/orderApi.js")) {
+      java.nio.file.Files.createDirectories(work.resolve(f).getParent());
+      java.nio.file.Files.writeString(work.resolve(f), "a");
+    }
+    AiSource repos = new AiSource(List.of(work.resolve("api"), work.resolve("web")));
+    repos.refresh(() -> false, t -> {});
+    eq(repos.relative(work.resolve("web/OrderList.vue")), "web/OrderList.vue");
+    eq(repos.family(work.resolve("api/OrderService.java"), 9), List.of("api/OrderMapper.xml", "web/OrderList.vue", "web/order/orderApi.js"));
+    eq(repos.family(work.resolve("web/order/index.vue"), 2), List.of("web/OrderList.vue", "web/order/orderApi.js"));
     AiSource repeated = new AiSource(List.of(same));
     repeated.refresh(() -> false, t -> {});
     eq(repeated.named("index 봐줘"), List.of());

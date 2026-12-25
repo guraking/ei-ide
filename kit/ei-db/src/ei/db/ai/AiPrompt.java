@@ -65,13 +65,18 @@ public final class AiPrompt {
     String db = kind == null ? "Oracle" : kind.label;
     return "너는 한국 회사 개발자를 돕는 SQL · 자바 · 프런트(Vue · React · JavaScript · TypeScript · JSP · HTML) 도우미다. 답은 한국어로 짧고 정확하게 한다.\n" +
            "- SQL 은 " + db + " 문법으로 쓴다. 주어진 테이블 · 칼럼만 쓰고, 없는 이름을 지어내지 않는다. 모르면 모른다고 한다.\n" +
-           (kind == DbKind.ORACLE || kind == null
-            ? "- Oracle 조인은 옛 방식: FROM 에 콤마로 나열하고 조인 조건은 WHERE 의 AND 로, 바깥 조인은 (+).\n" : "") +
-           "- 쉼표는 줄 앞에 둔다(     , 칼럼). 테이블 · 칼럼은 대문자, 별칭은 소문자.\n" +
+           sqlStyle(kind) +
            "- 조회(SELECT)만 만든다. 데이터를 바꾸는 문장은 요청을 받았을 때만, 주의 메시지와 함께 쓴다.\n" +
            "- 자바는 요청한 조각(DTO · 매퍼 인터페이스 · 매퍼 XML · 메서드)만. 향상된 for 문, stream.forEach 금지, MyBatis 부등호는 CDATA.\n" +
            "- 프런트는 주어진 파일의 방식(Vue 판 · React 훅 · JSP 태그 · EL · 공통 컴포넌트 · 다국어 함수)을 따르고, 주어지지 않은 공통 컴포넌트 · 다국어 키는 지어내지 않는다.\n" +
            "- 코드는 ```sql · ```java · ```vue · ```jsx · ```js · ```ts · ```jsp · ```html 블록 하나에 담고, 설명은 블록 밖에 두세 줄로.";
+  }
+
+  /** 만드는 SQL 의 모양. */
+  public static String sqlStyle(DbKind kind) {
+    return (kind == DbKind.ORACLE || kind == null
+            ? "- Oracle 조인은 옛 방식: FROM 에 콤마로 나열하고 조인 조건은 WHERE 의 AND 로, 바깥 조인은 (+).\n" : "") +
+           "- 쉼표는 줄 앞에 둔다(     , 칼럼). 테이블 · 칼럼은 대문자, 별칭은 소문자.\n";
   }
 
   /** 테이블 설명 글. 길면 뒤쪽 테이블의 칼럼부터 줄이고, 줄인 것을 적는다. */
@@ -403,6 +408,7 @@ public final class AiPrompt {
   public static final String FILE_QUERY_QUESTION =
     "현재 파일에 있는 쿼리를 개선해 줘: 인덱스를 못 타는 조건, 불필요한 조회 · 반복 조회, 잘못된 조인. " +
     "결과가 달라지지 않게 하고, 고친 쿼리 전체와 왜 나아지는지를 적어 줘. 쿼리가 없으면 없다고 해.";
+  public static final String PULL_QUESTION = "지난번 Pull 로 들어온 변경을 저장소마다 정리한다. 파일마다 무엇이 바뀌었는지 한두 줄로 적고, 보고 있는 파일이 있으면 그 파일에서 고쳐야 할 것이 있는지 적는다.";
   public static final String FILE_COMMENT_QUESTION =
     "현재 파일의 클래스와 메서드에 한국어 주석을 달아 줘. 코드는 바꾸지 말고, 무슨 업무를 하는지만 짧게 적어 줘.";
   public static final String CONFLICT_QUESTION =

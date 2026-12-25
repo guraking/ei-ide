@@ -1,0 +1,6 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <!-- 저장소마다 지난번 Pull 로 들어온 변경을 AI 대화에 보낸다. Git 플러그인이 꺼져 있으면 이 파일은 읽히지 않는다. -->
+    <projectService serviceInterface="ei.db.ai.ide.PullChanges" serviceImplementation="ei.db.git.GitPulls"/>
+  </extensions>
+</idea-plugin>

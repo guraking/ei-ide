@@ -8,7 +8,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 규칙 파일: AI 에게 매번 질문 앞에 같이 보내는 회사 · 프로젝트 규칙.
@@ -29,6 +32,9 @@ public final class AiRules {
   public static final String TEMPLATE = """
     # AI 에게 매번 같이 보내는 규칙
     # 「- 」 뒤에 한 줄씩 적습니다. 비어 있는 줄 · # 로 시작하는 줄은 보내지 않습니다.
+
+    ## 여러 저장소를 열었을 때 Moa 가 소스를 먼저 찾을 폴더 (예: 먼저 볼 곳: order-api, order-web)
+    -
 
     ## 공통 컴포넌트 (예: 표는 CommonGrid, 날짜 칸은 CommonDatePicker)
     -
@@ -146,6 +152,28 @@ public final class AiRules {
       if (!own.isEmpty()) b.append(b.isEmpty() ? "" : "\n").append("[이 프로젝트 규칙]\n").append(own);
     }
     return new Loaded(b.toString(), notices);
+  }
+
+  private static final Pattern FIRST = Pattern.compile("(?m)^\\s*(?:-\\s*)?먼저 볼 곳\\s*[:：]\\s*(.+)$");
+
+  /** 규칙 글의 「먼저 볼 곳: 폴더, 폴더」 에 적힌 폴더들. 같은 이름이 여럿일 때 먼저 고를 곳이고, 다른 폴더도 찾는다. */
+  public static List<String> first(String rules) {
+    List<String> out = new ArrayList<>();
+    Matcher m = FIRST.matcher(rules);
+    while (m.find()) {
+      for (String part : m.group(1).split("[,、·]")) {
+        String dir = part.replaceAll("[`「」\"']", "").strip().replace('\\', '/').replaceAll("^/+|/+$", "");
+        if (!dir.isEmpty()) out.add(dir);
+      }
+    }
+    return out;
+  }
+
+  /** path 가 first 에 적힌 폴더 안인가. */
+  public static boolean under(String path, List<String> first) {
+    String p = path.replace('\\', '/').toLowerCase(Locale.ROOT);
+    for (String dir : first) if (("/" + p).contains("/" + dir.toLowerCase(Locale.ROOT) + "/")) return true;
+    return false;
   }
 
   /** 규칙 파일 하나에서 보낼 줄. 고른 적 없는 기본 자리에 파일이 없는 것은 알리지 않는다. */

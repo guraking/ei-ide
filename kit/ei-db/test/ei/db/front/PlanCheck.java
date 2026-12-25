@@ -1,0 +1,106 @@
+package ei.db.front;
+
+import ei.db.ai.AiRules;
+
+import java.util.List;
+
+/** 계획 읽기 · 소스 달라는 답 · 고친 묶음 넣기 · javac 에러 읽기 점검. main 으로 돌린다. */
+public final class PlanCheck {
+  private static int count;
+
+  private static void eq(Object actual, Object expected) {
+    count++;
+    if (!String.valueOf(expected).equals(String.valueOf(actual))) throw new AssertionError(count + "번째\n기대: " + expected + "\n실제: " + actual);
+  }
+
+  private static String brief(Plan p) {
+    StringBuilder b = new StringBuilder();
+    for (Plan.Step s : p.steps()) b.append(s.fresh() ? "+" : "").append(s.path()).append('|').append(s.task().replace("\n", "/")).append('|').append(s.why()).append('\n');
+    return b.toString();
+  }
+
+  public static void main(String[] args) {
+    Plan p = Plan.parse("""
+      <think>1. 파일: a.java</think>
+      요청을 보니 두 곳을 고칩니다.
+
+      ### 계획
+      1. **파일:** `order/src/main/java/com/a/OrderDto.java`
+         **할 일:** `dueDate` 필드를 더한다
+         - getter 는 롬복이 만든다
+         **까닭:** 화면에 보여야 한다
+      2. 새 파일: src\\main\\resources\\mapper\\OrderMapper.xml
+         할 일: selectList 에 DUE_DATE 를 더한다
+         까닭: DB 에서 읽어야 한다
+      """);
+    eq(brief(p), "order/src/main/java/com/a/OrderDto.java|dueDate 필드를 더한다/- getter 는 롬복이 만든다|화면에 보여야 한다\n+src/main/resources/mapper/OrderMapper.xml|selectList 에 DUE_DATE 를 더한다|DB 에서 읽어야 한다\n");
+    eq(String.join(",", p.leftOut("OrderDto 에 TaskUtil.remainDays 로 넣고 Vue 화면 · orderMapper · DB 는 두고 TaskUtil 만")), "TaskUtil,Vue");
+    eq(p.leftOut("TaskUtil 로 계산해 줘\nTaskUtil 은 쓰지 말고 바로 계산해").toString(), "[]");
+    eq(p.leftOut("OldUtil 대신 TaskUtil 을 써 줘").toString(), "[TaskUtil]");
+    // 자바 유틸을 SQL 에서 부르게 적은 계획.
+    Plan sql = Plan.parse("### 계획\n1. 파일: a/OrderMapper.xml\n   할 일: TaskUtil 로 계산한 값을 더한다\n2. 파일: a/OrderDto.java\n   할 일: remain 을 더한다\n");
+    eq(sql.misplaced("OrderDto 에 TaskUtil 로 계산해 줘").toString(), "[TaskUtil]");
+    eq(p.misplaced("TaskUtil 로 계산해 줘").toString(), "[]");
+    // 화면에서 다시 만든 글도 같은 계획이다.
+    eq(brief(Plan.parse(p.text())), brief(p));
+    eq(brief(Plan.parse("## 계획\n1. OrderMapper.xml: 조건 추가\n2. OrderService.java (신규) - 서비스\n")), "OrderMapper.xml|조건 추가|\n+OrderService.java|서비스|\n");
+    eq(brief(Plan.parse("### 계획\n### 1. 파일: a/B.java\n할 일: 하나\n### 2. 파일: a/B.java\n할 일: 둘\n")), "a/B.java|하나/둘|\n");
+    eq(Plan.parse("### 물어볼 것\n- 납기일이 없으면 어떻게 보일까요?\n- 정렬은 최신순인가요?\n").questions(), "[납기일이 없으면 어떻게 보일까요?, 정렬은 최신순인가요?]");
+    eq(Plan.parse("### 물어볼 것\n- 없음\n### 계획\n1. 파일: A.java\n   할 일: x\n").questions(), "[]");
+    eq(Plan.parse("그냥 설명입니다. OrderService.java 는 주문을 다룹니다.").steps(), "[]");
+    eq(Plan.parse("").steps(), "[]");
+
+    eq(Plan.needs("필요: OrderService.save(), `OrderMapper`\n- 필요: TB_ORDER 테이블"), "[OrderService.save, OrderMapper, TB_ORDER]");
+    eq(Plan.onlyNeeds("필요: OrderService.save"), true);
+    eq(Plan.onlyNeeds("### 계획\n1. 파일: A.java\n   할 일: x\n필요: B"), false);
+    eq(Plan.onlyNeeds("```java\n// 필요: B\n```"), false);
+    eq(Plan.needs("필요: 없음"), "[]");
+    eq(Plan.other("고칠 파일: `OrderDto.java`"), "OrderDto.java");
+    eq(Plan.other("설명만 있다"), "");
+
+    String text = "class A {\n  int a;\n}\n";
+    eq(Plan.apply(text, true, "<<<<<<< SEARCH\n  int a;\n=======\n  int a;\n  int b;\n>>>>>>> REPLACE\n").text(), "class A {\n  int a;\n  int b;\n}\n");
+    eq(Plan.apply(text, false, "```java\nclass A {}\n```").applied(), 0);
+    eq(Plan.fresh("```java\nclass N {}\n```"), "class N {}\n");
+    eq(Plan.fresh("만들 수 없습니다"), null);
+
+    String out = """
+      C:\\w\\A.java:3: error: cannot find symbol
+          foo.bar();
+             ^
+        symbol:   method bar()
+        location: variable foo of type Foo
+      C:\\w\\B.java:7: warning: [x] y
+      1 error
+      1 warning
+      """;
+    List<JavacErrors.Error> errors = JavacErrors.parse(out);
+    eq(errors.size(), 1);
+    eq(errors.get(0).text(), "A.java:3: cannot find symbol\n    foo.bar();\n    symbol: method bar()\n    location: variable foo of type Foo");
+    eq(JavacErrors.fresh(errors, JavacErrors.parse(out.replace(":3:", ":9:"))), "[]");
+    eq(JavacErrors.fresh(List.of(), errors).size(), 1);
+    eq(JavacErrors.parse("error: invalid flag: -x").get(0).message(), "invalid flag: -x");
+
+    List<String> first = AiRules.first("- 표는 CommonGrid\n- 먼저 볼 곳: `order-api`, order-web/\n");
+    eq(first, "[order-api, order-web]");
+    eq(AiRules.under("C:\\w\\Order-API\\src\\A.java", first), true);
+    eq(AiRules.under("/w/order-api2/A.java", first), false);
+    eq(AiRules.first(AiRules.TEMPLATE), "[]");
+    String log = """
+      e5\u001fHEAD@{2026-12-25 09:10}\u001fcommit: 내 것
+      d4\u001fHEAD@{2026-12-25 09:00}\u001fmerge feature/a: Merge made by the 'ort' strategy.
+      c3\u001fHEAD@{2026-12-24 18:00}\u001fpull --ff-only --quiet: Fast-forward
+      b2\u001fHEAD@{2026-12-23 18:00}\u001fmerge origin/main: Fast-forward
+      a1\u001fHEAD@{2026-12-22 18:00}\u001fclone: from x
+      """;
+    eq(PullLog.last(log, java.util.Set.of("origin")), "Range[from=b2, to=c3, when=2026-12-24 18:00]");
+    eq(PullLog.last(log.replace("pull --ff-only", "commit"), java.util.Set.of("origin")), "Range[from=a1, to=b2, when=2026-12-23 18:00]");
+    // rebase 로 받으면 시작 줄의 커밋이 서버 것이고, 옮겨 담은 내 커밋 줄은 받은 것이 아니다.
+    eq(PullLog.last("c\u001fh\u001fpull --rebase (finish): returning to refs/heads/m\nb\u001fh\u001fpull --rebase (pick): 내 것\na\u001fh\u001fpull --rebase (start): checkout 12ab\no\u001fh\u001fcommit: 내 것", java.util.Set.of("origin")), "Range[from=o, to=a, when=]");
+    eq(PullLog.last("", java.util.Set.of()), null);
+    eq(PullLog.about("공통에서 뭐가 바꼈는지 알려줘"), true);
+    eq(PullLog.about("조건을 변경해줘"), false);
+
+    System.out.println("PlanCheck " + count + " ok");
+  }
+}

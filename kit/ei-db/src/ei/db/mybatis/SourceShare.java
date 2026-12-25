@@ -1,0 +1,88 @@
+package ei.db.mybatis;
+
+import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.progress.EmptyProgressIndicator;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.VirtualFile;
+import ei.db.DbConfig;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** AI 가 「필요: 이름」 으로 달라고 한 소스 · 테이블을 찾아 이어 보낼 글을 만든다. 작업 스레드에서 부른다. */
+public final class SourceShare {
+  /** 한 답에 소스를 더 보내는 횟수. 넘으면 있는 것으로 답하게 한다. */
+  public static final int ROUNDS = 3;
+  /** 한 번에 보내는 글 길이(글자). */
+  private static final int LIMIT = 30_000;
+  public static final String ENOUGH = "소스는 여기까지만 보낼 수 있다. 「필요:」 를 쓰지 말고 지금까지 받은 것으로 답한다. 확실하지 않은 이름은 지어내지 말고 모른다고 적는다.";
+
+  /** 화면에 남길, 보낸 것 하나. path 는 파일이 아니면(라이브러리 · 테이블) null. */
+  public record Sent(String label, @Nullable String path) {}
+
+  /** text 는 AI 에게 이어 보낼 글, sent 는 보낸 것들. */
+  public record Shared(String text, List<Sent> sent) {}
+
+  private SourceShare() {}
+
+  /**
+   * @param working 이번에 고친(아직 저장하지 않은) 글들
+   * @param near    지금 고치거나 보고 있는 파일들
+   * @param removed 사용자가 보내지 않기로 한 경로들
+   * @param already 이미 보낸 글들. 같은 글을 또 보내지 않고, 보낸 것을 더한다
+   * @param db      테이블을 읽을 접속. 없으면 null
+   */
+  public static Shared share(Project project, List<String> names, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db) {
+    SourceFinder finder = new SourceFinder(project, working, near);
+    SourceFinder.Found found = ReadAction.nonBlocking(() -> finder.find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
+    StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. 이제 답한다.\n");
+    List<Sent> sent = new ArrayList<>();
+    List<String> notes = new ArrayList<>(found.notes());
+    sources(b, found.sources(), sent, notes, already, LIMIT);
+    for (String name : found.missing()) {
+      String table = name.substring(name.lastIndexOf('.') + 1);
+      NewTables t = db == null ? NewTables.NONE : NewTables.read(project, new EmptyProgressIndicator(), db, table, List.of());
+      if (t.names().isEmpty() && name.contains(".")) t = db == null ? NewTables.NONE : NewTables.read(project, new EmptyProgressIndicator(), db, name.substring(0, name.lastIndexOf('.')), List.of());
+      if (t.names().isEmpty()) notes.add(ReadAction.nonBlocking(() -> finder.missing(name)).expireWhen(project::isDisposed).executeSynchronously());
+      else {
+        b.append(t.schema()).append('\n');
+        for (String n : t.names()) sent.add(new Sent(n, null));
+      }
+    }
+    if (!notes.isEmpty()) b.append("[알림]\n- ").append(String.join("\n- ", notes)).append('\n');
+    return new Shared(b.toString(), sent);
+  }
+
+  /** 소스들을 limit 글자 안에서 적고 보낸 것을 sent · already 에 더한다. */
+  static void sources(StringBuilder b, List<SourceFinder.Source> sources, List<Sent> sent, List<String> notes, Set<String> already, int limit) {
+    int left = limit;
+    for (SourceFinder.Source s : sources) {
+      if (already.contains(s.label() + "\0" + s.text())) {
+        notes.add(s.name() + ": 이미 보냈다. 위에서 찾아 쓴다.");
+        continue;
+      }
+      if (s.text().length() > left) {
+        notes.add(s.name() + ": 한 번에 보낼 수 있는 길이를 넘어 빠졌다. 필요하면 메서드 이름까지 적어 다시 달라고 한다.");
+        continue;
+      }
+      already.add(s.label() + "\0" + s.text());
+      left -= s.text().length();
+      b.append("── ").append(s.label()).append(" ──\n").append(s.text().stripTrailing()).append("\n\n");
+      Sent one = new Sent(s.label(), s.file() == null ? null : s.label());
+      if (!sent.contains(one)) sent.add(one);
+    }
+  }
+
+  /** 이름이 확실한 것만: 할 일에 적힌 다른 파일 · 클래스.메서드. 못 찾은 것은 조용히 넘긴다. */
+  static List<SourceFinder.Source> mentioned(Project project, List<String> names, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, @Nullable VirtualFile except) {
+    SourceFinder.Found found = ReadAction.nonBlocking(() -> new SourceFinder(project, new HashMap<>(working), near).find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
+    List<SourceFinder.Source> out = new ArrayList<>();
+    for (SourceFinder.Source s : found.sources()) if (s.file() != null && !s.file().equals(except)) out.add(s);
+    return out;
+  }
+}

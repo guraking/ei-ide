@@ -11,6 +11,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -52,6 +53,8 @@ public final class AiSource {
   private static final int NAMED_FILES = 5;
   /** 파일 이름이 질문에 있을 때 더하는 점수(BM25 한 낱말 몫의 몇 배). */
   static final double NAME_BOOST = 8;
+  /** 규칙 파일의 「먼저 볼 곳」 에 든 파일의 점수를 올리는 배수. */
+  private static final double FIRST_BOOST = 1.5;
   /** 맨 앞 파일 점수의 이 비율이 안 되는 파일은 보내지 않는다. */
   private static final double SCORE_CUT = 0.4;
   /** 한글로만 물었을 때 파일에 들어 있어야 하는 질문 낱말의 비율(드문 낱말일수록 무겁게). */
@@ -83,7 +86,7 @@ public final class AiSource {
     + "(이|가|을|를|은|는|도|의|에|에서|에는|로|으로|만|랑|이랑|하고|좀|야|인데|[해하할한돼되됐된].*)?"
     + "|.|에서|으로|까지|부터|이랑|에는|인데|는데|할까|인가|나요");
 
-  /** 찾은 조각: 루트 기준 경로 · 줄 범위(1부터) · 글. */
+  /** 찾은 조각: 루트 기준 경로(루트가 여럿이면 루트 폴더 이름부터) · 줄 범위(1부터) · 글. */
   public record Hit(String path, int fromLine, int toLine, String text) {}
 
   /** 다시 읽은 결과: 지금 색인한 파일 수 · 이번에 다시 읽은 수 · 한도를 넘어 건너뛴 수. */
@@ -156,7 +159,7 @@ public final class AiSource {
             return FileVisitResult.CONTINUE;
           }
           try {
-            add(file, root.relativize(file).toString().replace('\\', '/'), attrs.size(), modified, read(file));
+            add(file, (roots.size() > 1 ? root.getFileName() + "/" : "") + root.relativize(file).toString().replace('\\', '/'), attrs.size(), modified, read(file));
             read[0]++;
             if (read[0] % 500 == 0) progress.accept("소스 인덱싱 중… " + read[0] + "개");
           }
@@ -222,7 +225,7 @@ public final class AiSource {
       String name = low.substring(low.lastIndexOf('/') + 1);
       (name.startsWith(parts[0]) ? starts : rest).add(rel);
     }
-    java.util.Comparator<String> order = java.util.Comparator.comparingInt(String::length).thenComparing(java.util.Comparator.naturalOrder());
+    Comparator<String> order = Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder());
     starts.sort(order);
     rest.sort(order);
     starts.addAll(rest);
@@ -295,13 +298,43 @@ public final class AiSource {
     return out.size() > NAMED_FILES ? List.of() : out;
   }
 
+  /**
+   * 이름이 file 과 이어진 파일들의 경로: OrderService → Order 로 시작하는 파일(OrderDto · OrderMapper.xml · OrderList.vue).
+   * 이름이 한 낱말이면(index.vue) 폴더 이름으로 본다. 같은 루트의 것 · 짧은 경로부터 limit 개.
+   */
+  public synchronized List<String> family(Path file, int limit) {
+    String stem = stem(baseName(file));
+    if (stem.isEmpty() && file.getParent() != null) stem = String.valueOf(file.getParent().getFileName());
+    String low = stem.toLowerCase(Locale.ROOT);
+    if (low.length() <= MIN_WORD) return List.of();
+    Path home = null;
+    for (Path r : roots) if (file.startsWith(r)) home = r;
+    List<Path> found = new ArrayList<>();
+    for (Path p : byPath.keySet()) if (!p.equals(file) && baseName(p).toLowerCase(Locale.ROOT).startsWith(low)) found.add(p);
+    Path own = home;
+    found.sort(Comparator.comparing((Path p) -> own == null || !p.startsWith(own)).thenComparing(p -> relative(p).length()).thenComparing(Comparator.naturalOrder()));
+    List<String> out = new ArrayList<>();
+    for (Path p : found) if (out.size() < limit) out.add(relative(p));
+    return out;
+  }
+
+  /** 맨 뒤 낱말을 뺀 이름. 한 낱말이면 빈 글. */
+  private static String stem(String name) {
+    String[] words = name.split("(?<=[a-z0-9])(?=[A-Z])|[_-]");
+    return words.length < 2 ? "" : name.substring(0, name.length() - words[words.length - 1].length()).replaceAll("[_-]+$", "");
+  }
+
   /** 색인한 파일의 루트 기준 경로. */
   public synchronized String relative(Path file) {
-    return docs.get(byPath.get(file)).relative();
+    Integer doc = byPath.get(file);
+    return doc == null ? file.toString() : docs.get(doc).relative();
   }
 
   /** exclude: 이미 같이 보내서 또 보내지 않을 파일. */
-  public synchronized List<Hit> search(String query, int limit, Set<Path> exclude) {
+  public List<Hit> search(String query, int limit, Set<Path> exclude) { return search(query, limit, exclude, List.of()); }
+
+  /** first: 비슷하게 맞으면 먼저 볼 폴더들. */
+  public synchronized List<Hit> search(String query, int limit, Set<Path> exclude, List<String> first) {
     StringBuilder kept = new StringBuilder();
     Set<String> names = names(query);
     Matcher m = IDENT.matcher(query);
@@ -347,6 +380,7 @@ public final class AiSource {
         score.merge(e.getValue(), NAME_BOOST * Math.max(1, maxIdf), Double::sum);
       }
     }
+    if (!first.isEmpty()) score.replaceAll((doc, v) -> AiRules.under(docs.get(doc).path().toString(), first) ? v * FIRST_BOOST : v);
     Map<Integer, Double> covered = containing.isEmpty() && named.isEmpty() ? covered(korean, idf, live) : null;
     List<Map.Entry<Integer, Double>> ranked = new ArrayList<>(score.entrySet());
     ranked.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));

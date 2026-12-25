@@ -175,7 +175,7 @@ public record FixFile(String path, String text, List<Point> points) {
   }
 
   /** 몇 줄 고치는 답에서 줄 수가 이보다 많이 줄면 뒤를 빠뜨린 것이다. */
-  private static final double MAY_LOSE = 0.2;
+  static final double MAY_LOSE = 0.2;
 
   /** source 가 있는 자리를 줄 단위로 표시한다. 쿼리의 source 는 떨어져 있는 문장과 sql 조각을 이은 것이라, 이어진 줄들씩 나눠 찾는다. */
   private boolean mark(String source, boolean[] on) {
