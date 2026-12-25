@@ -11,7 +11,6 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
-import java.util.function.Consumer;
 
 /** 「AI 대화」 답의 코드 하나를 큰 창으로 본다. 띄워 둔 채 에디터 · 대화를 계속 쓸 수 있고, 새 대화로 지워도 남는다. */
 final class AiCodeDialog extends DialogWrapper {
@@ -21,14 +20,16 @@ final class AiCodeDialog extends DialogWrapper {
 
   private final Project project;
   private final String lang;
-  private final Consumer<String> insert;
+  private final AiTranscript.@Nullable Shown shown;
+  private final AiTranscript.Putter putter;
   private final EditorEx editor;
 
-  AiCodeDialog(Project project, String lang, String code, Consumer<String> insert) {
+  AiCodeDialog(Project project, String lang, String code, AiTranscript.@Nullable Shown shown, AiTranscript.Putter putter) {
     super(project, false, IdeModalityType.MODELESS);
     this.project = project;
     this.lang = lang;
-    this.insert = insert;
+    this.shown = shown;
+    this.putter = putter;
     editor = AiTranscript.viewer(project, lang, code);
     setTitle(EiDbBundle.message("ai.code.title"));
     setCancelButtonText(EiDbBundle.message("ai.code.close"));
@@ -37,7 +38,7 @@ final class AiCodeDialog extends DialogWrapper {
 
   @Override
   protected JComponent createCenterPanel() {
-    return AiTranscript.codePanel(lang, AiTranscript.codeLinks(editor.getDocument()::getText, insert), editor.getComponent());
+    return AiTranscript.codePanel(lang, AiTranscript.codeLinks(lang, editor.getDocument()::getText, shown, putter), editor.getComponent());
   }
 
   @Override

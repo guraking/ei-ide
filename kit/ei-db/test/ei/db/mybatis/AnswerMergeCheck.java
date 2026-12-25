@@ -40,6 +40,7 @@ public final class AnswerMergeCheck {
     eq(AnswerMerge.applicable("xml", "<sql id=\"a\">A</sql>"), true);
     eq(AnswerMerge.applicable("xml", "<if test=\"a\">A</if>"), false);
     eq(AnswerMerge.applicable("vue", "<select id=\"a\"><option/></select>"), false);
+    eq(AnswerMerge.applicable("sql", "<select id=\"a\">SELECT 1</select>"), true);
     eq(AnswerMerge.applicable("sql", "SELECT 1 FROM T WHERE A < 1"), false);
     System.out.println("AnswerMergeCheck 통과");
   }

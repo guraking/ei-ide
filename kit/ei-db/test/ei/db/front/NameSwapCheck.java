@@ -64,6 +64,13 @@ public class NameSwapCheck {
     eq(AiEdits.apply(text, "<think>x</think>\r\n" + block("b\n", "B\n").replace("\n", "\r\n") + block("d\n", "")).text(), "a\n  B\nc\n");
     // 못 찾은 것 · 두 곳에 있는 것은 넣지 않는다
     eq(AiEdits.apply(text, block("zz\n", "B\n")).failed().size(), 1);
+    // 원본 자리에 넣기: 들여쓰기는 소스의 것, 한 줄이어도 같다. 첫 줄 앞이 잘린 채 붙인 쿼리도 찾는다. 줄의 일부 · 여러 곳 · 없는 글은 넣지 않는다.
+    eq(AiEdits.put("<m>\n    <s>\n      A\n    </s>\n</m>\n", "<s>\n  A\n</s>", "<s>\n  B\n  C\n</s>"), "<m>\n    <s>\n      B\n      C\n    </s>\n</m>\n");
+    eq(AiEdits.put("{\n  const a = 1\n}\n", "const a = 1", "const a = {\n  b: 1\n}"), "{\n  const a = {\n    b: 1\n  }\n}\n");
+    eq(AiEdits.put("<s>\n    SELECT A\n      FROM T\n</s>", "SELECT A\n      FROM T", "SELECT B\n      FROM T"), "<s>\n    SELECT B\n      FROM T\n</s>");
+    eq(AiEdits.put("const a = 10\n", "const a = 1", "x") == null, true);
+    eq(AiEdits.put("b\nb\n", "b", "c") == null, true);
+    eq(AiEdits.put("b\n", "", "c") == null, true);
     eq(AiEdits.apply("x\nx\n", block("x\n", "y\n")), new AiEdits.Result("x\nx\n", 0, List.of("x\n")));
     // 같은 묶음을 되풀이한 답은 한 번만 넣는다.
     eq(AiEdits.apply(text, block("  b\n", "  b\n  n\n") + block("  b\n", "  b\n  n\n")), new AiEdits.Result("a\n  b\n  n\nc\nd\n", 1, List.of()));

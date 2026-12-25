@@ -25,6 +25,7 @@ final class AiMethods {
   private static final Pattern ANNOTATION_OPEN = Pattern.compile("@[\\w.]+\\s*\\([^()]*$");
   private static final Pattern PARAM_TAIL = Pattern.compile("[^(){};]*\\)\\s*(?::[^(){};=]+)?(?:=>\\s*)?\\{");
   private static final Pattern STATEMENT = Pattern.compile("<(select|insert|update|delete|sql|resultMap)\\b[^>]*?\\bid\\s*=\\s*\"([^\"]+)\"[^>]*>.*?</\\1>", Pattern.DOTALL);
+  private static final Pattern XML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
   private static final Pattern XML_USES = Pattern.compile("\\b(?:refid|resultMap)\\s*=\\s*\"([^\"]+)\"");
   private static final Pattern CALL = Pattern.compile("([\\w$]+)\\s*\\(");
 
@@ -90,7 +91,8 @@ final class AiMethods {
 
   static List<Method> statements(String text) {
     List<Method> out = new ArrayList<>();
-    Matcher m = STATEMENT.matcher(text);
+    // 주석으로 남긴 옛 쿼리는 세지 않는다.
+    Matcher m = STATEMENT.matcher(XML_COMMENT.matcher(text).replaceAll(c -> c.group().replaceAll("[^\n]", " ")));
     while (m.find()) out.add(new Method(m.group(2), m.start(), m.end()));
     return out;
   }
