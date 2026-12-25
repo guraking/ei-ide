@@ -33,8 +33,8 @@ final class AiMethods {
 
   /** asked(소문자 이름) 에 든 메서드와 그것이 부르는 메서드를 파일 차례로 limit 글자까지. 물어본 메서드가 없으면 null. */
   static String pick(String text, Set<String> asked, int limit) {
-    boolean xml = text.stripLeading().startsWith("<") && text.contains("<mapper");
-    List<Method> all = xml ? statements(text) : methods(text);
+    boolean xml = xml(text);
+    List<Method> all = all(text);
     Set<Integer> chosen = new HashSet<>();
     Set<String> called = new HashSet<>();
     int head = all.isEmpty() ? 0 : Math.min(Math.min(HEAD_LIMIT, limit / 4), all.get(0).from());
@@ -72,6 +72,11 @@ final class AiMethods {
     return b.toString();
   }
 
+  private static boolean xml(String text) { return text.stripLeading().startsWith("<") && text.contains("<mapper"); }
+
+  /** 매퍼면 쿼리들, 아니면 메서드들. 파일 차례로. */
+  static List<Method> all(String text) { return xml(text) ? statements(text) : methods(text); }
+
   private static void gap(StringBuilder b, String text, int from, int to) {
     if (text.substring(from, to).isBlank()) return;
     b.append("\n…(줄 ").append(line(text, from)).append('~').append(line(text, to)).append(" 줄임)\n");
@@ -83,7 +88,7 @@ final class AiMethods {
     return n;
   }
 
-  private static List<Method> statements(String text) {
+  static List<Method> statements(String text) {
     List<Method> out = new ArrayList<>();
     Matcher m = STATEMENT.matcher(text);
     while (m.find()) out.add(new Method(m.group(2), m.start(), m.end()));
@@ -165,7 +170,7 @@ final class AiMethods {
   }
 
   /** 주석 · 문자열 안의 글자를 빈칸으로 바꾼다(길이는 그대로). */
-  private static String mask(String text) {
+  static String mask(String text) {
     char[] c = text.toCharArray();
     int k = 0;
     while (k < c.length) {

@@ -130,6 +130,36 @@ public final class PlanCheck {
     eq(Plan.parse(titled.text()), titled);
     eq(Plan.markdown(titled.steps().get(0).task()), "- `onDtChange`: `cond.bgnDt` 에 넣는다\n- `required`: 뺀다\n");
     eq(Plan.markdown("save() 가 TB_ORDER 를 읽는다. API 는 그대로\n\n2. OrderDto.java 의 null 확인"), "- `save()` 가 `TB_ORDER` 를 읽는다. API 는 그대로\n- `OrderDto.java` 의 null 확인\n");
+    // 고쳐 달라는 말이 없으면 분석이다.
+    for (String q : List.of("이 화면 분석해줘", "저장 흐름 설명해줘", "위험한 코드 있는지 찾아줘", "수정할 곳 알려줘", "왜 null 이 들어가?", "고치지 말고 문제만 봐줘", "분석만 해줘", "이거 수정하면 어떻게 돼?", "저장 처리 흐름", "에러 처리 어떻게 하고 있어?", "정렬 설정 설명해줘", "이거 연결해주는 데가 어디야?", "비교해줘"))
+      eq(q + Plan.explains(q, false), q + true);
+    for (String q : List.of("null 체크 추가해줘", "목록에 납기일 보여줘", "버그 찾아서 고쳐줘", "정렬을 최신순으로 바꿔 줄 수 있어?", "조회 조건에 상태를 넣어줘", "쿼리 짜줘", "수량이 비었을 때 막아줘", "null 처리 해줘", "날짜 형식 맞춰 주세요", "버튼 숨겨줄 수 있어?"))
+      eq(q + Plan.explains(q, false), q + false);
+    // 계획을 두고 주고받는 중에는 묻는 말만 분석이다.
+    eq(Plan.explains("응 그대로", true), false);
+    eq(Plan.explains("2번은 왜 필요해?", true), true);
+    eq(Plan.onlyLook("고치지 마") && !Plan.onlyLook("고쳐줘"), true);
+    eq(Plan.idle("save() 의 null 처리를 확인한다"), true);
+    eq(Plan.idle("save() 를 확인하고 null 체크를 추가한다"), false);
+    eq(Plan.idle(""), false);
+    eq(Plan.searches("검색: 납기 지연, `partner bid`\n검색: 없음").contains("납기 지연"), true);
+    eq(Plan.onlyNeeds("필요: OrderMapper.xml\n검색: 주문 저장"), true);
+    eq(brief(Plan.parse("### 계획\n1. 파일: a/B.java\n   제목: 빈 값 막기\n   수정 내용:\n   - save(): null 이면 돌아간다\n   수정 이유: 에러가 난다\n")), "a/B.java|- save(): null 이면 돌아간다|에러가 난다\n");
+    // 줄 범위: 괄호 · 여러 범위 · L 표시도 알아듣고, 범위만 적으면 앞 파일의 것이다.
+    eq(Plan.needs("필요: OrderService.java 120-260, 300~310, src/a/B.vue(L5~L9), OrderMapper"), List.of("OrderService.java:120~260", "OrderService.java:300~310", "src/a/B.vue:5~9", "OrderMapper"));
+    eq(Plan.needs("필요: A.java:7, B.java 260줄~120줄 (저장 부분)"), List.of("A.java:7~7", "B.java:120~260"));
+    eq(Plan.needs("필요: 100~150"), List.of());
+    // 자리를 못 찾은 묶음은 비슷한 줄을 줄 번호와 함께 알린다.
+    String near = Plan.again("class A {\n  int total = sumQty(items);\n}", List.of("int total = sumQty(item);"), List.of(), List.of(), List.of(), List.of(), 0);
+    eq(near.contains("2:   int total = sumQty(items);"), true);
+    eq(Plan.again("a\nb", List.of("zzzz yyyy"), List.of(), List.of(), List.of(), List.of(), 0).contains("비슷한 줄"), false);
+    // 따옴표 · 하이픈을 다르게 적은 답: 소스의 문자로 넣는다.
+    eq(put("f(\"a-b\");\ng();\n", "f(“a–b”);\ng();", "f(“a–b”);\nh(“x”);"), "f(\"a-b\");\nh(\"x\");\n");
+    eq(put("t = \"“안내”\";\n", "t = \"\"안내\"\";", "t = \"\"안내\"\";\nu();"), "t = \"“안내”\";\nu();\n");
+    eq(put("a(\"x\");\na(“x”);\nb();\n", "a(\"x\");", "c();"), "c();\na(“x”);\nb();\n");
+    eq(put("a('x');\na('x');\n", "a(‘x’);", "c();"), "a('x');\na('x');\n");
     System.out.println("PlanCheck " + count + " ok");
   }
+
+  private static String put(String text, String search, String to) { return Plan.apply(text, true, "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE").text(); }
 }

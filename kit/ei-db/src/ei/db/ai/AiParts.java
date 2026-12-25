@@ -12,10 +12,40 @@ import java.util.Set;
 public final class AiParts {
   private AiParts() {}
 
-  /** 앞 대화 · 질문 · 붙이는 파일을 더한 글 길이(글자). 엔진 글 칸(64k 토큰)의 절반쯤. 나머지는 이어 보내는 소스와 답을 쓸 자리. */
+  /** 앞 대화 · 질문 · 붙이는 파일을 더한 글 길이(글자). 엔진의 글 길이를 모를 때. */
   public static final int TOTAL_LIMIT = 120_000;
-  /** 답이 더 달라고 한 소스까지 더한 글 길이(글자). 나머지는 답을 쓸 자리. */
+  /** 답이 더 달라고 한 소스까지 더한 글 길이(글자). 엔진의 글 길이를 모를 때. */
   private static final int MORE_LIMIT = 170_000;
+
+  /** 한 번에 보낼 수 있는 글 길이(글자). total: 처음 질문까지, more: 답이 더 달라고 한 소스까지. */
+  public record Room(int total, int more) {
+    public static final Room BASE = new Room(TOTAL_LIMIT, MORE_LIMIT);
+    /** 생각과 답을 쓸 자리(토큰). */
+    private static final int ANSWER = 16_000;
+    /** 글 칸에서 AI 가 더 달라고 할 소스에 남기는 몫. */
+    private static final int KEPT = 8;
+    /** 토큰 하나의 글자 수: 재지 못했을 때, 그리고 잰 값으로 받아들이는 끝값. */
+    private static final double USUAL = 2.8;
+    private static final double LEAST = 1.2;
+    private static final double MOST = 3.8;
+    /** 잰 글과 보낼 글의 차이를 두고 덜 채우는 비율. */
+    private static final double SAFE = 0.93;
+
+    /** context: 엔진의 글 길이(토큰), perToken: 토큰 하나의 글자 수(재지 못했으면 0). */
+    static Room of(int context, double perToken) {
+      double chars = (perToken <= 0 ? USUAL : Math.clamp(perToken, LEAST, MOST)) * SAFE;
+      int answer = Math.min(ANSWER, context / 4);
+      return new Room((int)((context - answer - context / KEPT) * chars), (int)((context - answer) * chars));
+    }
+
+    /** 주고받은 글에 이어 더 보낼 수 있는 글 길이(글자). */
+    public int left(List<AiChat.Message> messages) {
+      int left = more;
+      for (AiChat.Message m : messages) left -= m.content().length();
+      return left;
+    }
+  }
+
   /** 앞 대화로 다시 보내는 글 길이(글자). */
   public static final int HISTORY_LIMIT = 40_000;
   /** 남은 자리가 이보다 적으면(글자) 그 파일은 보내지 않는다. */
@@ -23,6 +53,8 @@ public final class AiParts {
 
   /** 줄였다는 표시가 쓰는 길이(글자). */
   private static final int CUT_MARK = 200;
+  /** 일부만 보낸 파일의 메서드가 있는 줄들을 적는 길이(글자). */
+  public static final int MAP = 1_500;
 
   /** 채우는 차례: 이름을 부른 파일 · 보고 있는 파일 · 화면부터 쿼리까지 이어지는 파일 · 보고 있는 파일이 import 한 파일. */
   public enum Rank { ASKED, CURRENT, FLOW, IMPORT }
@@ -33,17 +65,24 @@ public final class AiParts {
   /** 붙일 글(없으면 빈 글)과 보낸 파일. cut: 일부만 보낸 파일(이름과 글자 수), dropped: 보내지 못한 파일(이름과 글자 수), whole: 통째로 보낸 파일. */
   public record Fitted(String text, List<Part> sent, List<String> cut, List<String> dropped, Set<Path> whole) {}
 
+  /** 채우는 층: 흐름 · import 는 같은 업무의 파일이 먼저, 공통 폴더의 파일은 맨 뒤. */
+  private static final int FLOW_TIER = 2;
+  private static final int IMPORT_TIER = 3;
+  private static final int FAR = 2;
+  private static final int TIERS = IMPORT_TIER + FAR + 1;
+
   /**
    * asked: 질문에 나온 이름(소문자). 남은 자리보다 큰 파일은 그 이름이나 흐름이 지나가는 메서드만 보낸다. 그런 것이 없으면
    * 이름을 부른 파일 · 보고 있는 파일은 앞부분을, 나머지는 보내지 않는다.
    */
-  public static Fitted fit(List<Part> parts, Set<String> asked, int room) {
+  public static Fitted fit(List<Part> parts, Set<String> asked, int total) {
     List<Integer> order = new ArrayList<>();
+    int[] tier = tiers(parts);
     for (int k = 0; k < parts.size(); k++) order.add(k);
     // import 한 파일은 작은 것부터: 큰 파일 하나 때문에 여럿이 빠지지 않는다. 흐름은 부르는 차례 그대로.
-    order.sort(Comparator.<Integer, Rank>comparing(k -> parts.get(k).rank()).thenComparing(k -> parts.get(k).rank() == Rank.IMPORT ? parts.get(k).text().length() : 0));
+    order.sort(Comparator.<Integer>comparingInt(k -> tier[k]).thenComparing(k -> parts.get(k).rank() == Rank.IMPORT ? parts.get(k).text().length() : 0));
     // 흐름의 앞 파일을 통째로 보내느라 뒤(매퍼 · 쿼리)가 끊기지 않게, 뒤 파일들이 적어도 쓸 자리를 남긴다.
-    int later = 0;
+    int[] later = new int[TIERS];
     int[] least = new int[parts.size()];
     for (int k : order) {
       Part p = parts.get(k);
@@ -52,17 +91,24 @@ public final class AiParts {
       if (p.uses().isEmpty()) continue;
       String some = AiMethods.pick(p.text(), p.uses(), p.text().length());
       least[k] = some == null ? p.text().length() : Math.min(some.length(), p.text().length());
-      later += least[k];
+      later[tier[k]] += least[k];
     }
     String[] out = new String[parts.size()];
-    int left = room;
+    int left = total;
     for (int k : order) {
       Part p = parts.get(k);
-      later -= least[k];
+      later[tier[k]] -= least[k];
+      int kept = later[Math.max(tier[k], FLOW_TIER)];
       int size = p.text().length();
-      if (size <= left && (p.rank() != Rank.FLOW || size == least[k] || size <= left - later)) out[k] = p.text();
+      if (size <= left && (p.rank() != Rank.FLOW || size == least[k] || size <= left - kept)) out[k] = p.text();
       // 다 못 보내는 파일도 이어지는 파일들의 자리를 다 쓰지는 않는다.
-      else if (left >= MIN) out[k] = some(p, asked, Math.max(left - later - CUT_MARK, left / 2));
+      else if (left >= MIN) {
+        int room = Math.max(left - kept - CUT_MARK, left / 2);
+        // 자리가 아주 적으면 줄 목록보다 소스를 넣는다.
+        boolean map = p.path() != null && room > 2 * MAP;
+        out[k] = some(p, asked, map ? room - MAP : room);
+        if (map && out[k] != null) out[k] += "\n" + AiLines.map(p.text(), p.name(), MAP);
+      }
       if (out[k] != null) left -= out[k].length();
     }
     StringBuilder b = new StringBuilder();
@@ -96,11 +142,77 @@ public final class AiParts {
     return p.rank() == Rank.ASKED || p.rank() == Rank.CURRENT ? shorten(p.text(), Set.of(), limit) : null;
   }
 
-  /** 주고받은 글에 이어 더 보낼 수 있는 글 길이(글자). */
-  public static int more(List<AiChat.Message> messages) {
-    int left = MORE_LIMIT;
-    for (AiChat.Message m : messages) left -= m.content().length();
-    return left;
+  private static int[] tiers(List<Part> parts) {
+    Set<String> folders = new HashSet<>();
+    Set<String> stems = new HashSet<>();
+    for (Part p : parts) if (p.rank().compareTo(Rank.CURRENT) <= 0) home(p, folders, stems);
+    for (Part p : parts) if (folders.isEmpty() && p.name().endsWith("Controller.java")) home(p, folders, stems);
+    int[] out = new int[parts.size()];
+    Set<String> far = new HashSet<>();
+    for (int k = 0; k < out.length; k++) {
+      Part p = parts.get(k);
+      out[k] = switch (p.rank()) {
+        case ASKED -> 0;
+        case CURRENT -> 1;
+        case FLOW -> FLOW_TIER;
+        case IMPORT -> IMPORT_TIER;
+      };
+      if (out[k] < FLOW_TIER || folders.isEmpty() || !p.name().endsWith(".java") || near(p, folders, stems)) continue;
+      out[k] += FAR;
+      far.add(base(p));
+    }
+    // 매퍼 XML 은 짝 인터페이스를 따른다.
+    for (int k = 0; k < out.length; k++) if (out[k] >= FLOW_TIER && parts.get(k).name().endsWith(".xml") && far.contains(base(parts.get(k)))) out[k] += FAR;
+    return out;
+  }
+
+  private static String base(Part p) { return p.name().replaceFirst("\\..*", ""); }
+
+  /** p 의 업무 폴더(…/partner/bd/service → /partner/bd/)와, 이름이 세 낱말이 넘으면 앞 두 낱말. */
+  private static void home(Part p, Set<String> folders, Set<String> stems) {
+    if (p.path() == null || !p.name().endsWith(".java")) return;
+    Path layer = p.path().getParent();
+    Path own = layer == null ? null : layer.getParent();
+    Path up = own == null ? null : own.getParent();
+    if (up == null || up.getFileName() == null) return;
+    folders.add("/" + up.getFileName() + "/" + own.getFileName() + "/");
+    String[] words = base(p).split("(?<=[a-z0-9])(?=[A-Z])");
+    if (words.length > 2) stems.add(words[0] + words[1]);
+  }
+
+  private static boolean near(Part p, Set<String> folders, Set<String> stems) {
+    if (p.path() == null) return true;
+    String path = p.path().toString().replace('\\', '/');
+    for (String f : folders) if (path.contains(f)) return true;
+    for (String s : stems) if (p.name().startsWith(s)) return true;
+    return false;
+  }
+
+  /** 줄마다 왼쪽에 줄 번호를 붙인 글. */
+  public static String numbered(String text) {
+    StringBuilder b = new StringBuilder();
+    int n = 1;
+    for (String line : text.split("\n", -1)) b.append(n++).append('\t').append(line).append('\n');
+    return b.toString();
+  }
+
+  /** 통째로 보내는 p 를 붙일 글에 적은 모양. */
+  public static String block(Part p, boolean numbered) { return p.head() + (numbered ? " (왼쪽 숫자는 줄 번호다)\n" + numbered(p.text()) : "\n" + p.text()) + "\n\n"; }
+
+  /** 줄 번호를 붙이면 늘어나는 글 길이(글자). */
+  public static int numbers(String text) { return numbered(text).length() - text.length(); }
+
+  /** 통째로 보내는 parts 에 줄 번호를 붙인 붙일 글. 통째로 가지 않은 것은 그대로. */
+  public static String numbered(Fitted f, List<Part> parts) {
+    String out = f.text();
+    for (Part p : parts) if (p.path() != null && f.whole().contains(p.path())) out = out.replace(block(p, false), block(p, true));
+    return out;
+  }
+
+  /** 자리가 모자라 빠지거나 줄인 파일을 AI 에게 알리는 글. 없으면 빈 글. */
+  public static String left(Fitted f) {
+    if (f.dropped().isEmpty() && f.cut().isEmpty()) return "";
+    return "\n[자리가 모자라 빠지거나 줄인 파일] 답에 필요하면 「필요: 이름」 으로 달라고 한다. " + String.join(", ", f.cut()) + (f.cut().isEmpty() || f.dropped().isEmpty() ? "" : ", ") + String.join(", ", f.dropped()) + "\n";
   }
 
   /** limit 글자가 넘으면 asked(소문자 이름)의 메서드 · 쿼리를 골라 보인다. 그런 것이 없으면 앞부분만. */
@@ -113,13 +225,20 @@ public final class AiParts {
   /** asked(소문자 이름)의 메서드 · 쿼리와 그것이 부르는 것만. 그런 것이 없으면 null. */
   public static String pick(String text, Set<String> asked, int limit) { return AiMethods.pick(text, asked, limit); }
 
+  /** 앞 대화가 HISTORY_LIMIT 를 넘으면 요약할 앞쪽 메시지 수. 질문마다 요약하지 않게 반은 비운다. */
+  public static int old(List<AiChat.Message> history) {
+    return recent(history).size() == history.size() ? 0 : history.size() - recent(history, HISTORY_LIMIT / 2).size();
+  }
+
   /** 앞 대화에서 HISTORY_LIMIT 에 드는 뒤쪽 것(질문 · 답 짝으로). */
-  public static List<AiChat.Message> recent(List<AiChat.Message> history) {
+  public static List<AiChat.Message> recent(List<AiChat.Message> history) { return recent(history, HISTORY_LIMIT); }
+
+  private static List<AiChat.Message> recent(List<AiChat.Message> history, int limit) {
     int used = 0;
     int from = history.size();
     while (from >= 2) {
       used += history.get(from - 1).content().length() + history.get(from - 2).content().length();
-      if (used > HISTORY_LIMIT) break;
+      if (used > limit) break;
       from -= 2;
     }
     return List.copyOf(history.subList(from, history.size()));

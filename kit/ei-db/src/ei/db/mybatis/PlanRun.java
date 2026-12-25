@@ -9,6 +9,8 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.util.diff.Diff;
+import com.intellij.util.diff.FilesTooBigForDiffException;
 import ei.db.DbConfig;
 import ei.db.DbKind;
 import ei.db.EiDbBundle;
@@ -22,6 +24,7 @@ import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
 import ei.db.front.JavacErrors;
 import ei.db.front.NewFile;
+import ei.db.front.Hunks;
 import ei.db.front.Plan;
 import org.jetbrains.annotations.Nullable;
 
@@ -72,6 +75,9 @@ public final class PlanRun {
     private @Nullable Map<String, Work> base;
     /** AI 가 답한 고친 묶음이나 새 파일 글. 뒤 단계에 보낸다. */
     private @Nullable NewFile answer;
+    /** hunks 를 만든 글과 그 결과. */
+    private @Nullable Work shown;
+    private List<Hunks.Hunk> hunks = List.of();
 
     public Step(@Nullable VirtualFile file, String title, String path, boolean fresh, String task, String why) {
       this.title = title;
@@ -111,6 +117,7 @@ public final class PlanRun {
     private final List<VirtualFile> near = new ArrayList<>();
     private final @Nullable DbConfig db;
     private String rules = "";
+    private AiParts.Room room = AiParts.Room.BASE;
     private Map<String, Work> base = Map.of();
     private boolean last;
 
@@ -127,9 +134,9 @@ public final class PlanRun {
   private static final int FIX_ROUNDS = 3;
   private static final int FIX_FILES = 4;
   private static final int ERRORS_SHOWN = 8;
-  /** 이보다 긴 자바 · 매퍼 XML 은 할 일에 나온 메서드 · 쿼리만 보낸다. */
+  /** 이보다 긴 자바 · 매퍼 XML 은 수정 내용에 나온 메서드 · 쿼리만 보낸다. */
   private static final int WHOLE = NewFile.MAX_FILE;
-  /** 할 일에 이름이 나온 관련 소스를 미리 보내는 길이(글자)와 이름 수. 한 번에 보낼 글 길이 안에서. */
+  /** 수정 내용에 이름이 나온 관련 소스를 미리 보내는 길이(글자)와 이름 수. 한 번에 보낼 글 길이 안에서. */
   private static final int RELATED = 60_000;
   private static final int MENTIONED = 8;
   /** 관련 소스의 머리글 · 패키지 줄이 쓰는 길이(글자). */
@@ -145,7 +152,7 @@ public final class PlanRun {
   private final Project project;
   private final Runnable changed;
   public final List<Step> steps = new ArrayList<>();
-  /** 지금까지 고친 글들과 살펴본 결과. 실행이 끝날 때 화면 스레드에서 바뀐다. */
+  /** 지금까지 고친 글들(단계마다 바뀐다)과 살펴본 결과(실행이 끝날 때 바뀐다). 화면 스레드에서 바뀐다. */
   private Map<String, Work> works = new LinkedHashMap<>();
   private Map<String, EditState> states = new HashMap<>();
   private List<FixReview.Edited> rows = List.of();
@@ -186,6 +193,8 @@ public final class PlanRun {
       }
     }
     List<String> paths = new ArrayList<>();
+    // 확인만 하는 단계는 고칠 것이 없다.
+    if (out.stream().anyMatch(s -> !Plan.idle(s.task))) out.removeIf(s -> Plan.idle(s.task));
     for (Step s : out) {
       s.on = !Plan.idle(s.task);
       paths.add(s.path);
@@ -207,6 +216,25 @@ public final class PlanRun {
     List<Plan.Step> out = new ArrayList<>();
     for (Step s : steps) if (s.on) out.add(new Plan.Step(s.title, s.path, s.fresh, s.task, s.why));
     return new Plan(List.of(), out).text();
+  }
+
+  /** 이 단계의 파일에서 바뀐 곳들. 아직 만들지 않았거나 바뀐 것이 없으면 빈 목록. 화면 스레드에서 부른다. */
+  public List<Hunks.Hunk> hunks(Step s) {
+    for (Work w : works.values()) {
+      if (!w.changed() || !SourceFinder.path(project, w.path).equals(s.path)) continue;
+      if (w == s.shown) return s.hunks;
+      List<Hunks.Change> changes = new ArrayList<>();
+      try {
+        for (Diff.Change c = Diff.buildChanges(w.before, w.after); c != null; c = c.link) changes.add(new Hunks.Change(c.line0, c.line0 + c.deleted, c.line1, c.line1 + c.inserted));
+      }
+      catch (FilesTooBigForDiffException e) {
+        return List.of();
+      }
+      s.shown = w;
+      s.hunks = Hunks.of(w.before, w.after, changes);
+      return s.hunks;
+    }
+    return List.of();
   }
 
   /** 고친 것이 하나라도 있다. */
@@ -267,7 +295,7 @@ public final class PlanRun {
   }
 
   /**
-   * 할 일을 떠 둔다. 화면 스레드에서 부른다.
+   * 수정 내용을 떠 둔다. 화면 스레드에서 부른다.
    *
    * @param to      이 자리의 단계까지. 앞의 남은 단계도 같이 한다
    * @param request 요청과, 계획을 세우며 주고받은 말
@@ -293,9 +321,10 @@ public final class PlanRun {
     return j;
   }
 
-  /** 단계들을 코드로 만든다. 작업 스레드에서 부른다. 멈추거나 실패해도 그때까지 만든 것은 남긴다. rules 는 프로젝트 규칙 파일의 글. */
-  public Outcome work(Job job, String rules, Chat chat, BooleanSupplier stop) {
+  /** 단계들을 코드로 만든다. 작업 스레드에서 부른다. 멈추거나 실패해도 그때까지 만든 것은 남긴다. rules 는 프로젝트 규칙 파일의 글, room 은 엔진에 한 번에 보낼 수 있는 길이. */
+  public Outcome work(Job job, String rules, AiParts.Room room, Chat chat, BooleanSupplier stop) {
     job.rules = rules;
+    job.room = new AiParts.Room(room.total() - rules.length(), room.more());
     Map<String, Work> now = refreshed(job.base);
     Map<String, EditState> found = new HashMap<>(states);
     Outcome[] out = {null};
@@ -333,7 +362,7 @@ public final class PlanRun {
     catch (IOException | RuntimeException e) {
       LOG.info("계획을 코드로 만들지 못했습니다", e);
       out[0] = stop.getAsBoolean() ? new Outcome(EiDbBundle.message("ai.act.stopped"), false, false, true)
-                                   : new Outcome(EiDbBundle.message("ai.failed") + " " + e.getMessage(), true, false, true);
+                                   : new Outcome(EiDbBundle.message("ai.failed") + " " + AiChat.why(e), true, false, true);
     }
     onScreen(() -> {
       works = now;
@@ -365,10 +394,10 @@ public final class PlanRun {
     List<SourceShare.Sent> sent = new ArrayList<>();
     Plan.Step plan = new Plan.Step(in.title, shownPath, fresh, in.task, in.why);
     int used = Plan.user(job.request, job.all, tables.schema(), job.before, "", plan, shown).length() + RealMethods.LIMIT;
-    String known = known(job, in, w, working, already, sent, fresh, AiParts.TOTAL_LIMIT - used - HEADS);
+    String known = known(job, in, w, working, already, sent, fresh, job.room.total() - used - HEADS);
     show(in.step, sent);
     String user = Plan.user(job.request, job.all, tables.schema(), job.before, known, plan, shown);
-    if (user.length() > AiParts.TOTAL_LIMIT) {
+    if (user.length() > job.room.total()) {
       user = Plan.user(job.request, job.all, tables.schema(), job.before, "", plan, shown);
       // 보내지 않았으니 AI 가 달라고 하면 다시 보낸다.
       already.clear();
@@ -386,7 +415,7 @@ public final class PlanRun {
     if (p.count() > 0 && !(p.nothing && !fresh && Plan.noNeed(answer))) {
       say(in.step, EiDbBundle.message("ai.act.again"));
       messages.add(AiChat.Message.assistant(answer));
-      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(e.failed(), p.invented, p.strange, p.absent, p.doubts, p.line)));
+      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(shown, e.failed(), p.invented, p.strange, p.absent, p.doubts, p.line)));
       String second = talk(job, in.step, in.removed, messages, working, already, sent, chat, stop);
       AiEdits.Result better = fresh ? result(text, true, true, second, w) : Plan.apply(text, whole, e, second);
       Problems q = problems(job, in, w, better, tables, now);
@@ -405,7 +434,9 @@ public final class PlanRun {
     boolean done = nothing && !fresh && e.failed().isEmpty() && Plan.noNeed(answer);
     NewFile made = nothing ? null : new NewFile(shownPath, answer);
     if (made != null) job.before.add(made);
+    Map<String, Work> sofar = new LinkedHashMap<>(now);
     onScreen(() -> {
+      works = sofar;
       in.step.answer = made;
       state(in.step, nothing && !done ? State.FAILED : checked.bad() ? State.WARN : State.MADE, checked.text());
     });
@@ -453,7 +484,7 @@ public final class PlanRun {
     return part != null ? part : text.length() <= NewFile.MAX_FILE ? text : null;
   }
 
-  /** 이 단계에 미리 보낼 것: 이 파일이 쓰는 클래스의 실제 메서드, 할 일에 이름이 나온 파일 · 짝 매퍼, 새 파일의 본보기, 사용자가 더한 소스. */
+  /** 이 단계에 미리 보낼 것: 이 파일이 쓰는 클래스의 실제 메서드, 수정 내용에 이름이 나온 파일 · 짝 매퍼, 새 파일의 본보기, 사용자가 더한 소스. */
   private String known(Job job, In in, Work w, Map<VirtualFile, String> working, Set<String> already, List<SourceShare.Sent> sent, boolean fresh, int room) {
     Set<String> names = new LinkedHashSet<>(in.added);
     Matcher m = MENTION.matcher(in.task + "\n" + in.why);
@@ -497,6 +528,7 @@ public final class PlanRun {
 
   /** AI 에게 묻고, 소스를 달라고 하면 찾아 주고 다시 묻는다. */
   private String talk(Job job, @Nullable Step step, Set<String> removed, List<AiChat.Message> messages, Map<VirtualFile, String> working, Set<String> already, List<SourceShare.Sent> sent, Chat chat, BooleanSupplier stop) throws IOException, InterruptedException {
+    boolean enough = false;
     for (int round = 0; ; round++) {
       int[] shown = {0};
       String answer = chat.ask(messages, n -> {
@@ -505,23 +537,21 @@ public final class PlanRun {
         say(step, EiDbBundle.message("ai.act.writing", n));
       });
       if (answer == null || stop.getAsBoolean()) throw new ProcessCanceledException();
-      if (!Plan.onlyNeeds(answer) || round > SourceShare.ROUNDS) return answer;
+      if (!Plan.onlyNeeds(answer) || enough) return answer;
       messages.add(AiChat.Message.assistant(answer));
-      if (round == SourceShare.ROUNDS) {
-        messages.add(AiChat.Message.user(SourceShare.ENOUGH));
-        continue;
-      }
       List<String> names = Plan.needs(answer);
-      say(step, EiDbBundle.message("ai.need.finding", String.join(", ", names)));
-      int room = AiParts.more(messages);
-      if (room < SourceShare.LEAST) {
-        messages.add(AiChat.Message.user(SourceShare.ENOUGH));
+      List<String> searches = Plan.searches(answer);
+      say(step, EiDbBundle.message("ai.need.finding", Plan.wanted(names, searches)));
+      int room = job.room.left(messages);
+      if (round == SourceShare.ROUNDS || room < SourceShare.LEAST) {
+        enough = true;
+        messages.add(AiChat.Message.more(SourceShare.ENOUGH));
         continue;
       }
-      SourceShare.Shared more = SourceShare.share(project, names, working, job.near, removed, already, job.db, room);
+      SourceShare.Shared more = SourceShare.share(project, names, searches, working, job.near, removed, already, job.db, room);
       for (SourceShare.Sent s : more.sent()) if (!sent.contains(s)) sent.add(s);
       if (step != null) show(step, sent);
-      messages.add(AiChat.Message.user(more.text()));
+      messages.add(AiChat.Message.more(more.text()));
       say(step, EiDbBundle.message("ai.waiting"));
     }
   }
@@ -660,7 +690,7 @@ public final class PlanRun {
       Work w = now.get(f.getPath());
       String text = w != null ? w.after : ReadAction.compute(() -> MapperFiles.text(f));
       if (!MapperDoc.isMapperText(text)) continue;
-      // 큰 매퍼의 모든 테이블이 아니라 할 일에 나온 쿼리의 테이블만. 못 고르면 전부.
+      // 큰 매퍼의 모든 테이블이 아니라 수정 내용에 나온 쿼리의 테이블만. 못 고르면 전부.
       StringBuilder some = new StringBuilder();
       MapperDoc doc = MapperDoc.parse(text);
       for (MapperDoc.Node n : doc.statements) if (names.contains(String.valueOf(n.attr("id")).toLowerCase(java.util.Locale.ROOT))) some.append(text, n.start, n.end).append('\n');
@@ -768,7 +798,7 @@ public final class PlanRun {
     return any;
   }
 
-  /** follow 면 AI 가 까닭이 다른 파일에 있다고 할 때 그 파일을 한 번 고치게 한다. */
+  /** follow 면 AI 가 원인이 다른 파일에 있다고 할 때 그 파일을 한 번 고치게 한다. */
   private boolean fix(Job job, Work w, String errors, List<JavacErrors.Error> where, Map<String, Work> now, Map<String, EditState> found, Chat chat, BooleanSupplier stop, boolean follow) throws IOException, InterruptedException {
     String shownPath = SourceFinder.path(project, w.path);
     String shown = shown(w.after, shownPath, errors + "\n" + around(w.after, where));

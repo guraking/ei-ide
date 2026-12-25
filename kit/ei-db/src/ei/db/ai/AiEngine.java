@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -61,7 +62,31 @@ public final class AiEngine {
   private static final Duration EXIT_WAIT = Duration.ofSeconds(10);
   private static final HttpClient PINGER = HttpClient.newBuilder().connectTimeout(PING).build();
   /** 대화 한 번에 넣을 글 길이(토큰). 붙여 넣은 오류 로그(영어 약 20만 자)까지 읽게. 대화 칸은 8비트로 줄여 담아 약 1 GB. */
-  private static final int CONTEXT = 65536;
+  static final int CONTEXT = 65536;
+  /** 카드 메모리가 넉넉할 때의 글 길이(토큰). 이어지는 소스를 자르지 않고 보낸다. */
+  private static final int BIG_CONTEXT = 131072;
+  /** BIG_CONTEXT 로 켤 때 모델 말고 카드에 더 있어야 하는 메모리(바이트). 글 칸이 약 2 GB 다. */
+  private static final long BIG_ROOM = 3_000L * 1024 * 1024;
+  /** 글 길이를 토큰으로 재는 데 쓰는 글 길이(글자). */
+  private static final int SAMPLE = 60_000;
+  /** 보조 모델을 같이 켤 때 두 모델 말고 카드에 더 있어야 하는 메모리(바이트): 두 모델의 글 칸과 계산 자리. 모자라면 모델 일부가 CPU 로 가 더 느려진다. */
+  private static final long DRAFT_ROOM = 1_000L * 1024 * 1024;
+  /** 보조 모델까지 같은 카드에 두고 BIG_CONTEXT 로 켤 때 두 모델 말고 더 있어야 하는 메모리(바이트). */
+  private static final long DRAFT_BIG_ROOM = 1_500L * 1024 * 1024;
+  private static final String DRAFT_PREFIX = "dflash-";
+  /** DFlash 계열(DFlash2 등) 보조 모델을 모두 켜는 이름. */
+  private static final String DRAFT_TYPE = "draft-dflash";
+  /** 한 번에 미리 짐작하는 토큰 수. 보조 모델이 배운 수보다 크면 엔진이 줄인다. */
+  private static final int DRAFT_MAX = 15;
+  /** 같이 켜지 못한 보조 모델. IDE 를 다시 켤 때까지 다시 해 보지 않는다. */
+  private static Path draftFailed;
+  /** 이 IDE 가 보조 모델과 같이 켠 엔진의 프로세스 번호와, 보조 모델을 따로 올린 카드의 이름(큰 모델과 같은 카드면 빈 글). */
+  private static volatile Map.Entry<Long, String> drafting;
+  /** 모델 파일에 값이 없을 때 엔진이 쓰는 기본값. */
+  private static final double ENGINE_TEMPERATURE = 0.8;
+  private static final int ENGINE_TOP_K = 40;
+  /** 파일 이름 끝의 정밀도: -Q4_K_M · -INT4-Q4_K · -BF16. */
+  private static final Pattern PRECISION = Pattern.compile("(?i)(?:-(?:INT\\d+|NVFP\\d+|UD|B?F\\d+|I?Q\\d\\w*))+$");
   private static final String KV_TYPE = "q8_0";
   /** 앞 대화 재사용 저장 칸(MB). 기본 8 GB 는 회사 PC 메모리에 크다. */
   private static final int CACHE_RAM_MB = 1024;
@@ -126,7 +151,7 @@ public final class AiEngine {
     return home != null && Files.isDirectory(home.resolve(ENGINE)) && Files.isDirectory(home.resolve(MODELS));
   }
 
-  /** models 아래의 고를 수 있는 .gguf 파일(이름 순). 그림 읽기 보조 파일(mmproj-) · 나눠진 모델의 둘째 파일부터 · ngram 파일은 뺀다. */
+  /** models 아래의 고를 수 있는 .gguf 파일(이름 순). 그림 읽기 보조 파일(mmproj-) · 답을 빠르게 하는 보조 모델(dflash-) · 나눠진 모델의 둘째 파일부터 · ngram 파일은 뺀다. */
   public static List<Path> models(Path home) throws IOException {
     List<Path> out = new ArrayList<>();
     Path dir = home.resolve(MODELS);
@@ -134,7 +159,7 @@ public final class AiEngine {
     try (Stream<Path> files = Files.list(dir)) {
       for (Path p : (Iterable<Path>)files::iterator) {
         String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(MODEL_EXT) && !name.startsWith(VISION_PREFIX) && !isModelPart(name) && Files.isRegularFile(p)) out.add(p);
+        if (name.endsWith(MODEL_EXT) && !name.startsWith(VISION_PREFIX) && !name.startsWith(DRAFT_PREFIX) && !isModelPart(name) && Files.isRegularFile(p)) out.add(p);
       }
     }
     out.sort(null);
@@ -197,19 +222,24 @@ public final class AiEngine {
 
   /**
    * 모델과 짝인 그림 읽기 보조 파일: 같은 폴더의 mmproj-<이름>-<정밀도>.gguf 중 모델 파일 이름이 <이름>- 으로 시작하는 것.
-   * 예: Qwen3.5-9B-Q4_K_M.gguf ↔ mmproj-Qwen3.5-9B-F16.gguf. 없으면 null(글만 받는다).
+   * 예: Qwen3.5-9B-Q4_K_M.gguf ↔ mmproj-Qwen3.5-9B-F16.gguf. 정밀도가 둘 붙은 이름(-INT4-Q4_K)도 된다. 없으면 null(글만 받는다).
    */
-  public static Path visionFile(Path model) throws IOException {
+  public static Path visionFile(Path model) throws IOException { return pair(model, VISION_PREFIX); }
+
+  /** 모델과 짝인, 다음 글자를 미리 짐작해 답을 빠르게 하는 보조 모델: 같은 폴더의 dflash-<이름>-<정밀도>.gguf. 없으면 null. 답의 내용은 큰 모델이 정한다. */
+  public static Path draftFile(Path model) throws IOException { return pair(model, DRAFT_PREFIX); }
+
+  private static Path pair(Path model, String prefix) throws IOException {
     String name = model.getFileName().toString();
     Path dir = model.toAbsolutePath().getParent();
     if (dir == null) return null;
     try (Stream<Path> files = Files.list(dir)) {
       for (Path p : (Iterable<Path>)files::iterator) {
         String n = p.getFileName().toString();
-        if (!n.toLowerCase(Locale.ROOT).startsWith(VISION_PREFIX) || !n.toLowerCase(Locale.ROOT).endsWith(MODEL_EXT)) continue;
-        String stem = n.substring(VISION_PREFIX.length(), n.length() - MODEL_EXT.length());
+        if (!n.toLowerCase(Locale.ROOT).startsWith(prefix) || !n.toLowerCase(Locale.ROOT).endsWith(MODEL_EXT)) continue;
+        String stem = n.substring(prefix.length(), n.length() - MODEL_EXT.length());
         int dash = stem.lastIndexOf('-');
-        if (dash > 0 && name.startsWith(stem.substring(0, dash + 1))) return p;
+        if (dash > 0 && name.startsWith(stem.substring(0, dash + 1)) || name.startsWith(PRECISION.matcher(stem).replaceFirst("") + "-")) return p;
       }
     }
     return null;
@@ -255,9 +285,7 @@ public final class AiEngine {
   /** 켜진 모델이 받는 생각 단계(off · low · high · xhigh …, 얕은 것부터). 끌 수 없는 모델이면 off 가 없다. 단계가 없는 모델이거나 못 읽으면 빈 목록. */
   public static List<String> efforts(int port) {
     try {
-      HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/props")).timeout(PING).build();
-      HttpResponse<String> res = PINGER.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-      return res.statusCode() == 200 ? parseEfforts(res.body()) : List.of();
+      return parseEfforts(props(port));
     }
     catch (IOException | IllegalArgumentException | IllegalStateException e) {
       return List.of();
@@ -266,6 +294,101 @@ public final class AiEngine {
       Thread.currentThread().interrupt();
       return List.of();
     }
+  }
+
+  /** 켜진 모델의 파일에 답 고르는 값(temperature · top_k)이 들어 있는가. 못 읽으면 false. */
+  static boolean ownSampling(int port) {
+    try {
+      return parseOwnSampling(props(port));
+    }
+    catch (IOException | IllegalArgumentException | IllegalStateException e) {
+      return false;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  /** 켜진 모델이 사용자 말 앞의 생각 글을 버리는가(도구가 준 결과 앞의 것은 남긴다). 못 읽으면 false. */
+  static boolean dropsThoughts(int port) {
+    try {
+      return parseDropsThoughts(props(port));
+    }
+    catch (IOException | IllegalArgumentException | IllegalStateException e) {
+      return false;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  static boolean parseDropsThoughts(String props) {
+    String template = Json.string(Json.parse(props), "chat_template");
+    return template != null && template.contains("startswith('" + AiChat.TOOL_OPEN + "')");
+  }
+
+  static boolean parseOwnSampling(String props) {
+    Object params = Json.at(Json.parse(props), "default_generation_settings", "params");
+    return Json.at(params, "temperature") instanceof Number t && Json.at(params, "top_k") instanceof Number k &&
+           (Math.abs(t.doubleValue() - ENGINE_TEMPERATURE) > 0.001 || k.intValue() != ENGINE_TOP_K);
+  }
+
+  /** 엔진의 설정(/props). 엔진이 오류로 답하면 IOException. */
+  private static String props(int port) throws IOException, InterruptedException {
+    HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/props")).timeout(PING).build();
+    HttpResponse<String> res = PINGER.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    if (res.statusCode() != 200) throw new IOException("/props " + res.statusCode());
+    return res.body();
+  }
+
+  /** 보조 모델 draft 를 큰 모델과 같은 카드에 같이 올릴 자리가 있는가. */
+  static boolean drafts(long size, Path draft, List<AiGpus.Gpu> cards) throws IOException {
+    return draft != null && !cards.isEmpty() && gpuShare(cards) >= size + Files.size(draft) + DRAFT_ROOM;
+  }
+
+  /** 크기가 size 인 모델을 cards 에 올릴 때의 글 길이(토큰). */
+  static int context(long size, List<AiGpus.Gpu> cards) { return !cards.isEmpty() && gpuShare(cards) >= size + BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
+
+  /** 켜진 엔진에 한 번에 보낼 수 있는 글 길이. 소스는 한글이 많을수록 토큰이 많아, text 를 엔진에 재어 보고 정한다. */
+  public static AiParts.Room room(int port, String text) {
+    try {
+      int context = parseContext(props(port));
+      if (context <= 0) return AiParts.Room.BASE;
+      String some = sample(text);
+      if (some.isBlank()) return AiParts.Room.of(context, 0);
+      HttpRequest count = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/tokenize")).timeout(PING).header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString("{\"content\":" + Json.quote(some) + "}", StandardCharsets.UTF_8)).build();
+      HttpResponse<String> tokens = PINGER.send(count, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+      int n = tokens.statusCode() == 200 && Json.at(Json.parse(tokens.body()), "tokens") instanceof List<?> l ? l.size() : 0;
+      return AiParts.Room.of(context, n == 0 ? 0 : (double)some.length() / n);
+    }
+    catch (IOException | IllegalArgumentException | IllegalStateException e) {
+      return AiParts.Room.BASE;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return AiParts.Room.BASE;
+    }
+  }
+
+  /** 긴 글에서 고르게 뽑은 SAMPLE 글자. */
+  static String sample(String text) {
+    if (text.length() <= SAMPLE) return text;
+    StringBuilder b = new StringBuilder();
+    int pieces = 12;
+    int size = SAMPLE / pieces;
+    for (int k = 0; k < pieces; k++) {
+      int from = (int)((long)(text.length() - size) * k / (pieces - 1));
+      b.append(text, from, from + size);
+    }
+    return b.toString();
+  }
+
+  /** 엔진의 글 길이(토큰). 모델이 받는 길이보다 크게 켜면 엔진이 줄인다. 못 읽으면 0. */
+  static int parseContext(String props) {
+    return Json.at(Json.parse(props), "default_generation_settings", "n_ctx") instanceof Number n ? n.intValue() : 0;
   }
 
   static List<String> parseEfforts(String props) {
@@ -372,7 +495,15 @@ public final class AiEngine {
     }
     List<AiGpus.Gpu> all = AiGpus.cards();
     List<AiGpus.Gpu> cards = AiGpus.plan(all, model, null);
-    AiGpus.Gpu vision = AiGpus.forVision(all, cards, visionFile(model), helperModel(home, model, AiGpus.spare(all, cards)));
+    Path draft = draftFile(model);
+    if (draft != null && draft.equals(draftFailed)) draft = null;
+    AiGpus.Gpu spare = AiGpus.spare(all, cards);
+    AiGpus.Gpu draftCard = AiGpus.forDraft(all, cards, draft);
+    // 남는 카드에 작은 AI 와 보조 모델이 같이 못 들어가면 보조 모델은 큰 모델 카드에 둔다. 거기도 자리가 없으면 보조 모델이 먼저다.
+    if (draftCard != null && helperModel(home, model, spare) != null && drafts(modelBytes(model), draft, cards) &&
+        helperModel(home, model, AiGpus.spare(AiGpus.taken(all, draftCard, Files.size(draft) + DRAFT_ROOM), cards)) == null) draftCard = null;
+    List<AiGpus.Gpu> left = draftCard == null ? all : AiGpus.taken(all, draftCard, Files.size(draft) + DRAFT_ROOM);
+    AiGpus.Gpu vision = AiGpus.forVision(left, cards, visionFile(model), helperModel(home, model, AiGpus.spare(left, cards)));
     Files.createDirectories(stateDir());
     List<String> failures = new ArrayList<>();
     for (String variant : VARIANTS) {
@@ -382,10 +513,29 @@ public final class AiEngine {
         continue;
       }
       progress.accept(label(variant) + "로 모델을 올리는 중입니다(처음에는 1~3분 걸립니다).");
-      String failure = tryStart(exe, variant, model, ngram, variant.equals(CPU) ? List.of() : cards, variant.equals(CPU) ? null : vision, false, progress);
+      List<AiGpus.Gpu> use = variant.equals(CPU) ? List.of() : cards;
+      AiGpus.Gpu eyes = variant.equals(CPU) ? null : vision;
+      Path dropped = null;
+      int context = context(modelBytes(model), use);
+      if (!use.isEmpty() && (draftCard != null || drafts(modelBytes(model), draft, use))) {
+        int both = draftCard != null ? context : gpuShare(use) >= modelBytes(model) + Files.size(draft) + DRAFT_BIG_ROOM ? BIG_CONTEXT : CONTEXT;
+        if (tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), both, false, progress) == null) {
+          Running r = running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+          drafting = Map.entry(r.pid(), draftCard == null ? "" : draftCard.name());
+          return r;
+        }
+        dropped = draft;
+        progress.accept("보조 모델(" + draft.getFileName() + ")을 같이 올리지 못해 빼고 켭니다.");
+      }
+      String failure = tryStart(exe, variant, model, ngram, use, eyes, null, context, false, progress);
+      if (failure != null && context > CONTEXT) failure = tryStart(exe, variant, model, ngram, use, eyes, null, CONTEXT, false, progress);
       // 그림 읽기를 남는 카드에 못 올리면 PC 메모리에 두고 다시 켠다.
-      if (failure != null && vision != null && !variant.equals(CPU)) failure = tryStart(exe, variant, model, ngram, cards, null, false, progress);
-      if (failure == null) return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+      if (failure != null && eyes != null) failure = tryStart(exe, variant, model, ngram, use, null, null, CONTEXT, false, progress);
+      if (failure == null) {
+        // 빼고 나니 켜졌으면 보조 모델 탓이다. 다음부터 같이 올려 보지 않는다.
+        if (dropped != null) draftFailed = dropped;
+        return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
+      }
       failures.add(label(variant) + ": " + failure);
       progress.accept(label(variant) + " 실패: " + failure);
     }
@@ -415,7 +565,7 @@ public final class AiEngine {
     if (small == null || !Files.isRegularFile(exe) || free >= 0 && free < HELPER_MEMORY || (card.uuid() + small).equals(helperFailed)) return Optional.empty();
     progress.accept("남는 그래픽 카드 " + card.name() + " 에 작은 AI(" + shortName(small.getFileName().toString()) + ")를 올리는 중입니다.");
     Files.createDirectories(stateDir());
-    if (tryStart(exe, VARIANTS.get(0), small, null, List.of(card), null, true, progress) == null) return runningHelper();
+    if (tryStart(exe, VARIANTS.get(0), small, null, List.of(card), null, null, HELPER_CONTEXT, true, progress) == null) return runningHelper();
     helperFailed = card.uuid() + small;
     return Optional.empty();
   }
@@ -438,34 +588,45 @@ public final class AiEngine {
     return best;
   }
 
-  /** 성공하면 null, 실패하면 까닭. vision 은 그림 읽기 보조 파일을 올릴 다른 카드(없으면 PC 메모리), helper 면 남는 카드의 작은 AI. */
-  private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, boolean helper, Consumer<String> progress)
+  /** 같이 켤 보조 모델. card 는 올릴 남는 카드, null 이면 큰 모델과 같은 카드. */
+  private record Draft(Path file, AiGpus.Gpu card) {}
+
+  /** 성공하면 null, 실패하면 까닭. vision 은 그림 읽기 보조 파일을 올릴 다른 카드(없으면 PC 메모리), draft 는 답을 빠르게 하는 보조 모델(없으면 null), helper 면 남는 카드의 작은 AI. */
+  private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, Draft draft, int context, boolean helper, Consumer<String> progress)
     throws IOException, InterruptedException {
     int port = freePort();
     Path log = stateDir().resolve("engine-" + (helper ? "helper" : variant) + ".log");
     List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-m", model.toString(), "--host", "127.0.0.1", "--port", String.valueOf(port),
-                               "-c", String.valueOf(helper ? HELPER_CONTEXT : CONTEXT), "-ctk", KV_TYPE, "-ctv", KV_TYPE, "-np", "1", "--cache-ram", String.valueOf(helper ? HELPER_CACHE_MB : CACHE_RAM_MB),
+                               "-c", String.valueOf(context), "-ctk", KV_TYPE, "-ctv", KV_TYPE, "-np", "1", "--cache-ram", String.valueOf(helper ? HELPER_CACHE_MB : CACHE_RAM_MB),
                                "--jinja", "--no-webui", "-a", "moa"));
     if (variant.equals(CPU)) cmd.addAll(List.of("-ngl", "0"));
+    // 큰 모델이 쓰지 않는 남는 카드. 엔진에는 큰 모델 카드 다음 번호로 보인다.
+    AiGpus.Gpu extra = vision != null ? vision : draft == null ? null : draft.card();
+    String extraDevice = CUDA_DEVICE + cards.size();
+    List<String> names = new ArrayList<>();
+    if (extra != null) {
+      for (int k = 0; k < cards.size(); k++) names.add(CUDA_DEVICE + k);
+      cmd.addAll(List.of("--device", String.join(",", names)));
+    }
     Path eyes = helper ? null : visionFile(model);
     if (eyes != null) {
       cmd.addAll(List.of("--mmproj", eyes.toString()));
       // 그림 읽기 보조 파일은 남는 카드에, 없으면 PC 메모리에 둔다(모델을 올린 카드는 모델 층에 쓴다).
       if (vision == null) cmd.add("--no-mmproj-offload");
-      else {
-        List<String> names = new ArrayList<>();
-        for (int k = 0; k < cards.size(); k++) names.add(CUDA_DEVICE + k);
-        cmd.addAll(List.of("--device", String.join(",", names), "--mmproj-device", CUDA_DEVICE + cards.size()));
-      }
+      else cmd.addAll(List.of("--mmproj-device", extraDevice));
     }
     // 4 GB 가 넘는 ngram 표는 엔진이 디스크에서 필요한 줄만 읽는다(메모리에 다 올리지 않음).
     if (ngram != null) cmd.addAll(List.of("--ple", ngram.toString()));
+    if (draft != null) {
+      cmd.addAll(List.of("-md", draft.file().toString(), "--spec-type", DRAFT_TYPE, "--spec-draft-n-max", String.valueOf(DRAFT_MAX)));
+      if (extra != null) cmd.addAll(List.of("--spec-draft-device", draft.card() == null ? String.join(",", names) : extraDevice));
+    }
     ProcessBuilder pb = new ProcessBuilder(cmd).directory(exe.getParent().toFile()).redirectErrorStream(true)
       .redirectOutput(log.toFile());
     if (!cards.isEmpty()) {
       List<String> ids = new ArrayList<>();
       for (AiGpus.Gpu g : cards) ids.add(g.uuid());
-      if (vision != null) ids.add(vision.uuid());
+      if (extra != null) ids.add(extra.uuid());
       pb.environment().put(VISIBLE_CARDS, String.join(",", ids));
       if (helper || noCopy(modelBytes(model), cards, freeMemory())) pb.environment().put(LOAD_MODE, NO_MAPPING);
     }
@@ -510,6 +671,12 @@ public final class AiEngine {
     catch (IOException | RuntimeException e) {
       return "";
     }
+  }
+
+  /** r 이 보조 모델과 같이 켜졌으면 보조 모델을 따로 올린 카드의 이름(같은 카드면 빈 글), 아니면 null. */
+  public static String drafting(Running r) {
+    Map.Entry<Long, String> d = drafting;
+    return d != null && d.getKey() == r.pid() ? d.getValue() : null;
   }
 
   /** 적어 둔 엔진과 작은 AI 를 끄고 기록을 지운다. 기록에 적힌 프로세스(우리가 켠 엔진)만 끈다. */

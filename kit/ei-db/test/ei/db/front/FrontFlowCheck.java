@@ -62,6 +62,41 @@ public class FrontFlowCheck {
 
   static void script(String code, String... expected) { eq(calls(new Project(), "a/src/x.js", code), List.of(expected)); }
 
+  /** 화면이 쓰는 API 모두(「방식 주소」)와 못 따라간 이름. */
+  static void reach(Project p, String page, List<String> urls, String... lost) {
+    FrontFlow.Reach r = new FrontFlow(p, List.of()).reach(page);
+    List<String> out = new ArrayList<>();
+    for (FrontFlow.Call c : r.found().calls()) {
+      String one = (c.http() + " " + String.join("|", shown(c.urls()))).trim();
+      if (!out.contains(one)) out.add(one);
+    }
+    out.sort(null);
+    eq(out, urls);
+    List<String> names = new ArrayList<>();
+    for (FrontFlow.Lost l : r.lost()) names.add(l.name());
+    eq(names, List.of(lost));
+  }
+
+  /** 부르지 않고 넘기기만 한 API, 폴더째 모은 index, 자식 컴포넌트, import 없이 쓴 이름. */
+  static void reaches() {
+    Project p = new Project()
+      .file("w/src/api/receipt.js", "import http from '@/utils/http'\nconst BASE = '/api/receipt'\nexport const fetchReceiptList = (c) => http.post(`${BASE}/list`, c)\nexport const saveReceipt = (c) => http.post(`${BASE}/save`, c)\n")
+      .file("w/src/api/index.js", "export * as receiptApi from './receipt'\n")
+      .file("w/src/api/url.js", "export const ORDER = { list: '/api/order/list' }\n");
+    p.aliases.put("@/", "w/src/");
+    reach(p.file("w/src/views/A.vue", "<template><button @click=\"save\"/></template>\n<script setup>\nimport { receiptApi } from '@/api'\nasync function search() { await receiptApi.fetchReceiptList(c) }\nfunction save() { receiptApi.saveReceipt(c) }\n</script>\n"),
+          "w/src/views/A.vue", List.of("POST /api/receipt/list", "POST /api/receipt/save"));
+    // 표에 함수를 넘기기만 한 화면과, 자식 컴포넌트가 부르는 것.
+    reach(p.file("w/src/views/B.vue", "<template><Grid :api=\"fetchReceiptList\"/><Pop/></template>\n<script setup>\nimport { fetchReceiptList } from '@/api/receipt'\nimport Pop from './Pop.vue'\n</script>\n")
+           .file("w/src/views/Pop.vue", "<template><div/></template>\n<script setup>\nimport { saveReceipt } from '@/api/receipt'\nconst ok = () => saveReceipt({})\n</script>\n"),
+          "w/src/views/B.vue", List.of("POST /api/receipt/list", "POST /api/receipt/save"));
+    // import 없이 쓴 함수.
+    reach(p.file("w/src/views/C.vue", "<template><div/></template>\n<script setup>\nconst go = () => saveReceipt({})\n</script>\n"), "w/src/views/C.vue", List.of("POST /api/receipt/save"));
+    // 소스가 없는 API 는 못 따라갔다고 알린다.
+    reach(p.file("w/src/views/D.vue", "<template><div/></template>\n<script setup>\nimport { getStockApi } from '@/api/stock'\nconst go = () => getStockApi({})\n</script>\n"), "w/src/views/D.vue", List.of(), "getStockApi");
+    eq(new FrontFlow(p, List.of()).reach("w/none.vue"), null);
+  }
+
   // ---------------------------------------------------------------- 낱개
 
   static void urlForms() {
@@ -480,6 +515,7 @@ public class FrontFlowCheck {
 
   public static void main(String[] args) {
     urlForms();
+    reaches();
     vueProject();
     reactProject();
     jspProject();

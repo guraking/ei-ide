@@ -8,9 +8,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.stream.Stream;
 
 /**
@@ -20,8 +22,15 @@ import java.util.stream.Stream;
 public final class AiChat {
   private AiChat() {}
 
-  /** images: 붙인 그림(data:image/png;base64,…). 그림 읽기 보조 파일(mmproj)로 켠 엔진만 받는다. */
-  public record Message(String role, String content, List<String> images) {
+  /**
+   * images: 붙인 그림(data:image/png;base64,…). 그림 읽기 보조 파일(mmproj)로 켠 엔진만 받는다.
+   * thought: 그 답을 쓰기 전에 생각한 글(없으면 빈 글), more: AI 가 달라고 해서 보낸 글.
+   */
+  public record Message(String role, String content, List<String> images, String thought, boolean more) {
+    public Message(String role, String content, List<String> images) { this(role, content, images, "", false); }
+    public static Message more(String text) { return new Message("user", text, List.of(), "", true); }
+    Message thought(String text) { return new Message(role, content, images, text, more); }
+    Message content(String text) { return new Message(role, text, images, thought, more); }
     public static Message system(String text) { return new Message("system", text, List.of()); }
     public static Message user(String text) { return new Message("user", text, List.of()); }
     public static Message user(String text, List<String> images) { return new Message("user", text, List.copyOf(images)); }
@@ -31,6 +40,19 @@ public final class AiChat {
   /** 받은 조각. thinking 이면 답하기 전의 생각 글이다. */
   public record Piece(boolean thinking, String text) {}
 
+  /** 엔진의 글 길이를 다 써서 답이 도중에 끊겼다. text 는 그때까지 받은 답. */
+  public static final class Cut extends IOException {
+    public final String text;
+
+    Cut(String text) {
+      super("답변이 도중에 끊겼습니다. 엔진이 한 번에 다룰 수 있는 길이를 다 썼습니다. 질문이나 붙인 소스를 나눠 다시 보내세요.");
+      this.text = text;
+    }
+  }
+
+  /** 사용자에게 보일 실패 이유. 글이 없는 에러면 에러 이름. */
+  public static String why(Throwable e) { return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }
+
   /** 생각하지 않는다 · 모델이 정한 만큼 생각한다. */
   public static final String OFF = "off";
   public static final String ON = "on";
@@ -38,7 +60,11 @@ public final class AiChat {
   /** 연결이 안 되면 바로 실패로 본다. 답은 길게 생각할 수 있어 읽기 시간은 두지 않는다. */
   private static final Duration CONNECT = Duration.ofSeconds(5);
   private static final long STOP_POLL_MILLIS = 200;
+  static final String TOOL_OPEN = "<tool_response>";
+  private static final String TOOL_CLOSE = "</tool_response>";
   private static final String DATA = "data:";
+  /** 꺼지는 엔진이 보내는 에러. */
+  private static final String CLOSING = "shutting down";
   private static final String DONE = "[DONE]";
 
   /** Qwen 이 권하는 값: 생각 켬 0.6 / 0.95, 끔 0.7 / 0.8, top_k 20. */
@@ -51,9 +77,12 @@ public final class AiChat {
     return body(messages, thinking ? ON : OFF, temperature);
   }
 
-  static String body(List<Message> messages, String effort, Double temperature) {
+  static String body(List<Message> messages, String effort, Double temperature) { return body(messages, effort, temperature, false); }
+
+  /** own 이면 모델 파일에 권하는 값이 들어 있어 Qwen 의 값을 보내지 않는다(엔진이 모델의 값을 쓴다). */
+  static String body(List<Message> messages, String effort, Double temperature, boolean own) {
     boolean thinking = !OFF.equals(effort);
-    StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"messages\":[");
+    StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"return_progress\":true,\"messages\":[");
     for (int k = 0; k < messages.size(); k++) {
       Message m = messages.get(k);
       if (k > 0) b.append(',');
@@ -64,11 +93,13 @@ public final class AiChat {
         for (String img : m.images()) b.append(",{\"type\":\"image_url\",\"image_url\":{\"url\":").append(Json.quote(img)).append("}}");
         b.append(']');
       }
+      if (!m.thought().isEmpty()) b.append(",\"reasoning_content\":").append(Json.quote(m.thought()));
       b.append('}');
     }
-    b.append("],\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7")
-      .append(",\"top_p\":").append(thinking ? "0.95" : "0.8")
-      .append(",\"top_k\":20,\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append(!thinking || ON.equals(effort) ? "" : ",\"reasoning_effort\":" + Json.quote(effort)).append("}}");
+    b.append(']');
+    if (temperature != null || !own) b.append(",\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7");
+    if (!own) b.append(",\"top_p\":").append(thinking ? "0.95" : "0.8").append(",\"top_k\":20");
+    b.append(",\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append(!thinking || ON.equals(effort) ? "" : ",\"reasoning_effort\":" + Json.quote(effort)).append("}}");
     return b.toString();
   }
 
@@ -87,14 +118,25 @@ public final class AiChat {
     return send(port, messages, effort, null, stop, onPiece, t -> {});
   }
 
+  /** onRead 는 엔진이 보낸 글을 읽은 정도(%). 옛 엔진은 알려 주지 않는다. */
+  public static String send(int port, List<Message> messages, String effort, AtomicBoolean stop, Consumer<Piece> onPiece, IntConsumer onRead)
+    throws IOException, InterruptedException {
+    return send(port, messages, effort, null, stop, onPiece, t -> {}, onRead);
+  }
+
   public static String send(int port, List<Message> messages, boolean thinking, Double temperature, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
     return send(port, messages, thinking ? ON : OFF, temperature, stop, onPiece, onTimings);
   }
 
-  /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
   private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
+    return send(port, messages, effort, temperature, stop, onPiece, onTimings, n -> {});
+  }
+
+  /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
+  private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
+                            Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead) throws IOException, InterruptedException {
     HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT).build();
     // 멈춤은 첫 조각을 기다리는 중(긴 글을 읽는 중)에도 바로 듣게 연결을 끊는다. 끊기면 엔진도 그 답을 그만 만든다.
     Thread watcher = Thread.ofVirtual().start(() -> {
@@ -107,12 +149,20 @@ public final class AiChat {
       }
     });
     StringBuilder answer = new StringBuilder();
+    boolean full = false;
+    boolean ended = false;
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(thought(messages) && AiEngine.dropsThoughts(port) ? marked(messages) : messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port)), StandardCharsets.UTF_8))
         .build();
-      HttpResponse<Stream<String>> res = client.send(req, HttpResponse.BodyHandlers.ofLines());
+      HttpResponse<Stream<String>> res;
+      try {
+        res = client.send(req, HttpResponse.BodyHandlers.ofLines());
+      }
+      catch (IOException e) {
+        throw lost(e);
+      }
       try (Stream<String> lines = res.body()) {
         if (res.statusCode() != 200) {
           throw new IOException("엔진이 오류로 답했습니다(" + res.statusCode() + "): " + errorText(String.join("\n", lines.toList())));
@@ -123,28 +173,62 @@ public final class AiChat {
           try {
             Object timings = timings(line);
             if (timings != null) onTimings.accept(timings);
+            int read = read(line);
+            if (read >= 0) onRead.accept(read);
+            full |= full(line);
+            ended |= line.contains("\"finish_reason\":\"");
             p = piece(line);
           }
           catch (IllegalArgumentException | IllegalStateException e) {
+            if (String.valueOf(e.getMessage()).contains(CLOSING)) throw lost(new IOException(e.getMessage()));
             throw new IOException("엔진 답을 읽지 못했습니다: " + e.getMessage(), e);
           }
           if (p == null) {
-            if (line.startsWith(DATA) && line.substring(DATA.length()).trim().equals(DONE)) break;
+            if (line.startsWith(DATA) && line.substring(DATA.length()).trim().equals(DONE)) {
+              ended = true;
+              break;
+            }
             continue;
           }
           if (!p.thinking()) answer.append(p.text());
           onPiece.accept(p);
         }
+        // 끝났다는 표시 없이 끊기면 답이 덜 온 것이다.
+        if (!ended && !stop.get()) throw lost(new IOException("답이 끝나기 전에 끊김"));
       }
     }
     catch (IOException | UncheckedIOException e) {
-      if (!stop.get()) throw e instanceof UncheckedIOException u ? u.getCause() : (IOException)e;
+      if (!stop.get()) throw e instanceof UncheckedIOException u ? lost(u.getCause()) : (IOException)e;
     }
     finally {
       watcher.interrupt();
       client.shutdownNow();
     }
+    if (full && !stop.get()) throw new Cut(answer.toString());
     return answer.toString();
+  }
+
+  private static IOException lost(IOException e) {
+    return new IOException("엔진과 연결이 끊겼습니다. 엔진이 꺼졌으면 다시 보낼 때 새로 켭니다. (" + why(e) + ")", e);
+  }
+
+  /**
+   * 사용자 말이 새로 오면 앞의 생각 글을 버리는 모델(Qwen)에서, 달라고 해서 보낸 글은 도구가 준 결과로 표시한다. 그러면 생각 글이 남는다.
+   */
+  static List<Message> marked(List<Message> messages) {
+    List<Message> out = new ArrayList<>();
+    for (Message m : messages) out.add(m.more() ? m.content(TOOL_OPEN + "\n" + m.content().strip() + "\n" + TOOL_CLOSE) : m);
+    return out;
+  }
+
+  private static boolean thought(List<Message> messages) {
+    for (Message m : messages) if (!m.thought().isEmpty()) return true;
+    return false;
+  }
+
+  /** 스트림 한 줄이, 글 길이를 다 써서 답을 끝냈다고 알리는가. */
+  static boolean full(String line) {
+    return line.startsWith(DATA) && line.contains("\"length\"") && "length".equals(Json.string(Json.parse(line.substring(DATA.length()).trim()), "choices", 0, "finish_reason"));
   }
 
   /** 스트림 한 줄(data: {...})에서 조각. 조각이 없는 줄이면 null. */
@@ -168,8 +252,20 @@ public final class AiChat {
     return Json.at(Json.parse(line.substring(DATA.length()).trim()), "timings");
   }
 
-  private static String errorText(String body) {
+  /** 스트림 한 줄이 알리는, 새로 읽을 글 가운데 읽은 정도(%). 없으면 -1. */
+  static int read(String line) {
+    if (!line.startsWith(DATA) || !line.contains("\"prompt_progress\"")) return -1;
+    Object p = Json.at(Json.parse(line.substring(DATA.length()).trim()), "prompt_progress");
+    if (!(Json.at(p, "total") instanceof Number total) || !(Json.at(p, "processed") instanceof Number done)) return -1;
+    // 앞 질문에서 읽어 둔 것은 다시 읽지 않는다.
+    long cache = Json.at(p, "cache") instanceof Number c ? c.longValue() : 0;
+    long all = total.longValue() - cache;
+    return all <= 0 ? -1 : (int)Math.clamp((done.longValue() - cache) * 100 / all, 0, 100);
+  }
+
+  static String errorText(String body) {
     try {
+      if ("exceed_context_size_error".equals(Json.string(Json.parse(body), "error", "type"))) return "보낸 글이 엔진이 한 번에 읽을 수 있는 길이를 넘었습니다. 붙여 넣은 글을 줄이거나 「새 대화」 를 눌러 나눠 물어보세요.";
       String m = Json.string(Json.parse(body), "error", "message");
       return m != null ? m : body;
     }

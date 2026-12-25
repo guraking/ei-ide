@@ -13,9 +13,12 @@ import com.intellij.psi.search.FilenameIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.util.text.EditDistance;
+import ei.db.ai.AiLines;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
+import ei.db.ai.ide.AiSourceService;
 import ei.db.ai.ide.RealMethods;
+import ei.db.front.FrontFlow;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -45,11 +48,15 @@ public final class SourceFinder {
   private static final int CANDIDATES = 8;
   /** 이름이 이보다 많은 곳에 있으면 후보로 볼 만한 이름이 아니다. */
   private static final int MANY = 50;
+  /** 같은 이름의 메서드 · 함수가 이만큼까지면 되묻지 않고 모두 보낸다. */
+  private static final int FEW = 3;
   private static final List<String> FRONT = List.of("vue", "ts", "js", "tsx", "jsx", "mjs", "cjs");
   private static final Pattern FILE_NAME = Pattern.compile(".*\\.(?:java|kt|xml|vue|[mc]?js|jsx|tsx?|sql|jspf?|html?|css|scss|properties|ya?ml|json|gradle|kts|md|txt|pks|pkb|prc|fnc)", Pattern.CASE_INSENSITIVE);
 
-  /** 찾은 소스 하나. file 은 프로젝트 파일이 아니면(라이브러리) null, name 은 AI 가 달라고 한 이름, text 는 파일 전체, asked 는 물어본 메서드 · 쿼리(소문자, 파일을 물었으면 빈 것). */
-  public record Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked) {}
+  /** 찾은 소스 하나. file 은 프로젝트 파일이 아니면(라이브러리) null, name 은 AI 가 달라고 한 이름, text 는 파일 전체, asked 는 물어본 메서드 · 쿼리(소문자, 파일을 물었으면 빈 것), lines 는 물어본 줄(전체면 null). */
+  public record Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked, @Nullable AiLines.Range lines) {
+    public Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked) { this(name, label, file, text, asked, null); }
+  }
 
   /** 찾은 것들과, 못 찾았거나 여럿인 이름을 AI 에게 알리는 글. */
   public record Found(List<Source> sources, List<String> notes, List<String> missing) {}
@@ -81,9 +88,18 @@ public final class SourceFinder {
       notes.add("프로젝트를 인덱싱하는 중이라 소스를 찾지 못했다. 지금 있는 것으로 답한다.");
       return new Found(sources, notes, List.of());
     }
-    for (String name : names) {
+    for (String given : names) {
+      AiLines.Want want = AiLines.want(given);
+      String name = want.name();
       int before = sources.size() + notes.size();
-      one(name, sources, notes);
+      List<Source> found = new ArrayList<>();
+      one(name, found, notes);
+      // 줄 범위는 이름을 부른 파일의 것이다. 짝 매퍼에는 맞지 않는다.
+      if (want.lines() != null && !found.isEmpty()) {
+        Source s = found.get(0);
+        found = List.of(new Source(name, s.label(), s.file(), s.text(), s.asked(), want.lines()));
+      }
+      sources.addAll(found);
       if (sources.size() + notes.size() == before) missing.add(name);
     }
     sources.removeIf(s -> {
@@ -100,7 +116,7 @@ public final class SourceFinder {
     return name + ": 프로젝트에 없다." + (similar.isEmpty() ? "" : " 비슷한 실제 이름: " + String.join(", ", similar));
   }
 
-  /** 할 일에 「클래스.이름」 으로 적었는데 그 클래스에 없는 것들. targets 는 이번에 고치는 파일이라 새로 생길 수 있는 클래스들. */
+  /** 수정 내용에 「클래스.이름」 으로 적었는데 그 클래스에 없는 것들. targets 는 이번에 고치는 파일이라 새로 생길 수 있는 클래스들. */
   public List<String> strangers(String task, Set<String> targets) {
     List<String> out = new ArrayList<>();
     if (DumbService.isDumb(project)) return out;
@@ -127,10 +143,20 @@ public final class SourceFinder {
 
   private void one(String name, List<Source> out, List<String> notes) {
     if (FILE_NAME.matcher(name).matches() || name.contains("/")) {
-      pick(name, files(name), out, notes, Set.of());
+      List<VirtualFile> files = files(name);
+      // 매퍼 인터페이스 파일을 달라고 했으면 짝 XML 도 보낸다.
+      if (name.endsWith(".java")) {
+        List<PsiClass> in = classes(name.substring(name.lastIndexOf('/') + 1, name.length() - ".java".length()), "");
+        in.removeIf(c -> !files.contains(file(c)));
+        if (!in.isEmpty()) {
+          classes(name, in, "", out, notes);
+          return;
+        }
+      }
+      pick(name, files, out, notes, Set.of());
       return;
     }
-    String[] parts = name.split("\\.");
+    String[] parts = name.split("\\.+");
     String last = parts[parts.length - 1];
     List<PsiClass> classes = classes(last, name);
     if (!classes.isEmpty()) {
@@ -140,7 +166,7 @@ public final class SourceFinder {
     if (parts.length > 1) {
       String owner = parts[parts.length - 2];
       List<PsiClass> owners = classes(owner, name.substring(0, name.lastIndexOf('.')));
-      if (owners.isEmpty() && Character.isLowerCase(owner.charAt(0))) owners = classes(Character.toUpperCase(owner.charAt(0)) + owner.substring(1), "");
+      if (owners.isEmpty() && !owner.isEmpty() && Character.isLowerCase(owner.charAt(0))) owners = classes(Character.toUpperCase(owner.charAt(0)) + owner.substring(1), "");
       if (!owners.isEmpty()) {
         classes(name, owners, last, out, notes);
         return;
@@ -167,6 +193,11 @@ public final class SourceFinder {
       Set<VirtualFile> in = new LinkedHashSet<>();
       for (PsiMethod m : PsiShortNamesCache.getInstance(project).getMethodsByNameIfNotMoreThan(last, scope, MANY)) if (file(m) != null) in.add(file(m));
       for (MapperIndex.Entry e : MapperIndex.all(project)) if (e.ids().containsKey(last)) in.add(e.file());
+      in.addAll(scripts(last));
+      if (in.size() <= FEW) {
+        for (VirtualFile f : in) add(out, name, f, Set.of(last.toLowerCase(Locale.ROOT)));
+        if (!in.isEmpty()) return;
+      }
       if (!in.isEmpty() && in.size() <= MANY) {
         pick(name, List.copyOf(in), out, notes, Set.of(last.toLowerCase(Locale.ROOT)));
         return;
@@ -176,6 +207,16 @@ public final class SourceFinder {
     String type = Character.isUpperCase(last.charAt(0)) || parts.length == 1 ? last : parts[parts.length - 2];
     String real = Character.isUpperCase(type.charAt(0)) ? RealMethods.describe(project, null, type, Set.of(), RealMethods.LIMIT) : "";
     if (!real.isEmpty()) out.add(new Source(name, type, null, real, Set.of()));
+  }
+
+  /** name 을 함수 · 값으로 정의한 화면 쪽 파일들. */
+  private List<VirtualFile> scripts(String name) {
+    List<VirtualFile> out = new ArrayList<>();
+    for (Path p : AiSourceService.get(project).source().with(name, FRONT, MANY)) {
+      VirtualFile f = LocalFileSystem.getInstance().findFileByNioFile(p);
+      if (f != null && inProject(f) && FrontFlow.defines(text(f), name)) out.add(f);
+    }
+    return out;
   }
 
   private static @Nullable VirtualFile file(com.intellij.psi.PsiElement e) { return e.getContainingFile() == null ? null : e.getContainingFile().getVirtualFile(); }
@@ -362,7 +403,7 @@ public final class SourceFinder {
     String want = name.substring(name.lastIndexOf('/') + 1);
     boolean file = FILE_NAME.matcher(want).matches();
     if (!file) {
-      String[] parts = want.split("\\.");
+      String[] parts = want.split("\\.+");
       want = parts.length > 1 && Character.isLowerCase(parts[parts.length - 1].charAt(0)) ? parts[parts.length - 2] : parts[parts.length - 1];
     }
     if (DumbService.isDumb(project) || want.isEmpty()) return List.of();
@@ -478,7 +519,7 @@ public final class SourceFinder {
   /** 화면과 AI 에게 보이는 경로: 프로젝트 폴더 기준. 밖이면 전체 경로. */
   public static String path(Project project, VirtualFile f) { return path(project, f.getPath()); }
 
-  static String path(Project project, String path) {
+  public static String path(Project project, String path) {
     String base = project.getBasePath();
     return base != null && path.startsWith(base + "/") ? path.substring(base.length() + 1) : path;
   }

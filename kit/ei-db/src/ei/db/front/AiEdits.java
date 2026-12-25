@@ -3,6 +3,7 @@ package ei.db.front;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -181,13 +182,10 @@ public final class AiEdits {
       lines.add(new int[]{from, end});
       from = end + 1;
     }
-    int found = -1;
-    for (int i = 0; i + want.length <= lines.size(); i++) {
-      boolean same = true;
-      for (int k = 0; same && k < want.length; k++) same = text.substring(lines.get(i + k)[0], lines.get(i + k)[1]).strip().equals(want[k].strip());
-      if (!same) continue;
-      if (found >= 0) return null;
-      found = i;
+    int found = only(text, lines, want, false);
+    if (found == NONE) {
+      found = only(text, lines, want, true);
+      if (found >= 0) to = typed(text.substring(lines.get(found)[0], lines.get(found + want.length - 1)[1]), to);
     }
     if (found < 0) return null;
     // AI 가 줄 앞 빈칸을 빼거나 더했으면 원래 들여쓰기에 맞춘다.
@@ -202,6 +200,71 @@ public final class AiEdits {
     }
     int end = lines.get(found + want.length - 1)[1];
     return text.substring(0, lines.get(found)[0]) + b + (end < text.length() ? text.substring(end + 1) : "");
+  }
+
+  private static final int NONE = -1;
+  private static final int MANY = -2;
+
+  /** want 의 줄들이 이어서 있는 첫 줄의 차례. 없으면 NONE, 여러 곳이면 MANY. like 면 모양만 다른 따옴표 · 하이픈 · 빈칸을 같게 본다. */
+  private static int only(String text, List<int[]> lines, String[] want, boolean like) {
+    int found = NONE;
+    for (int i = 0; i + want.length <= lines.size(); i++) {
+      boolean same = true;
+      for (int k = 0; same && k < want.length; k++) {
+        String line = text.substring(lines.get(i + k)[0], lines.get(i + k)[1]);
+        same = like ? plain(line).strip().equals(plain(want[k]).strip()) : line.strip().equals(want[k].strip());
+      }
+      if (!same) continue;
+      if (found >= 0) return MANY;
+      found = i;
+    }
+    return found;
+  }
+
+  private static String plain(String s) {
+    return s.replaceAll("[‘’‚‛]", "'").replaceAll("[“”„‟]", "\"").replaceAll("[‐‑‒–—―]", "-").replace('\u00a0', ' ');
+  }
+
+  /** AI 가 문자를 다르게 적은 답을 소스의 문자로 되돌린다: 안 바꾼 줄은 소스 그대로, 바꾼 줄은 소스에 그런 문자가 없을 때만 보통 문자로. */
+  private static String typed(String source, String to) {
+    boolean usual = plain(source).equals(source);
+    List<String> out = new ArrayList<>();
+    for (String line : to.split("\n", -1)) {
+      String kept = usual ? plain(line) : line;
+      for (String has : source.split("\n")) if (plain(has).strip().equals(plain(line).strip())) kept = indent(line) + has.strip();
+      out.add(kept);
+    }
+    return String.join("\n", out);
+  }
+
+  private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}_]{3,}");
+  /** 비슷한 줄로 보려면 첫 줄의 낱말이 이만큼은 들어 있어야 한다. */
+  private static final double ALIKE = 0.5;
+  /** 비슷한 줄의 앞뒤로 같이 보일 줄 수. */
+  private static final int AROUND = 2;
+
+  /** 자리를 찾지 못한 글의 첫 줄과 가장 비슷한 줄을, 줄 번호를 붙여 앞뒤 줄과 함께. 비슷한 줄이 없으면 빈 글. */
+  static String nearest(String text, String search) {
+    String first = search.strip().lines().findFirst().orElse("");
+    Set<String> words = new HashSet<>();
+    for (Matcher m = WORD.matcher(first.toLowerCase(Locale.ROOT)); m.find(); ) words.add(m.group());
+    if (words.isEmpty()) return "";
+    String[] lines = text.split("\n", -1);
+    int best = -1;
+    int most = 0;
+    for (int k = 0; k < lines.length; k++) {
+      String line = lines[k].toLowerCase(Locale.ROOT);
+      int n = 0;
+      for (String w : words) if (line.contains(w)) n++;
+      if (n > most) {
+        most = n;
+        best = k;
+      }
+    }
+    if (most < words.size() * ALIKE || most == 0) return "";
+    StringBuilder b = new StringBuilder();
+    for (int k = Math.max(0, best - AROUND); k <= Math.min(lines.length - 1, best + AROUND); k++) b.append(k + 1).append(": ").append(lines[k]).append('\n');
+    return b.toString();
   }
 
   /** search 가 줄의 처음부터 있는 자리. 긴 줄의 끝부분만 같은 것은 세지 않는다. */

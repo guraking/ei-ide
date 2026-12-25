@@ -1,6 +1,7 @@
 package ei.db.front;
 
 import ei.db.DbKind;
+import ei.db.ai.AiLines;
 import ei.db.ai.AiPrompt;
 
 import java.util.ArrayList;
@@ -17,7 +18,7 @@ import java.util.regex.Pattern;
  * @param steps     고칠 차례대로
  */
 public record Plan(List<String> questions, List<Step> steps) {
-  /** 파일 하나에서 할 일. title 은 카드에 보일 한 줄(없으면 빈 글), path 는 AI 나 사용자가 적은 경로, fresh 면 새로 만들 파일, task 는 한 줄에 하나씩. */
+  /** 파일 하나에서 고칠 것. title 은 카드에 보일 한 줄(없으면 빈 글), path 는 AI 나 사용자가 적은 경로, fresh 면 새로 만들 파일, task 는 한 줄에 하나씩. */
   public record Step(String title, String path, boolean fresh, String task, String why) {}
 
   /** 계획을 묻는 질문 뒤에 붙인다. */
@@ -27,15 +28,15 @@ public record Plan(List<String> questions, List<Step> steps) {
       위에 보낸 소스를 읽고, 어느 파일의 무엇을 왜 고칠지 고칠 차례대로 적는다. 부르는 쪽보다 불리는 쪽을 먼저 적는다(DTO → 쿼리 → 매퍼 → 서비스 → 컨트롤러 → 화면).
       - 받은 소스로 정할 수 있으면 바로 계획을 쓴다. 계획 대신 묻는 것은 둘뿐이다: 요청이 두 가지로 읽혀 결과가 달라질 때, 읽어야 할 값이 받은 소스에 없고 어느 테이블 · 칼럼인지 모를 때.
       - 묻지 않는 것: 받은 DTO · 매퍼 XML 에 나오는 테이블 · 칼럼 · 필드가 실제로 있는지, 요청에 없는 칼럼이 더 필요한지, 필드 이름 · 화면 모양. 지금 소스의 모양을 따라 정한다.
-      - 한 단계는 파일 하나다. 같은 파일에서 할 일은 한 단계에 모은다. 요청에 꼭 필요한 파일만 적는다.
+      - 한 단계는 파일 하나다. 같은 파일에서 할 일은 한 단계에 모은다. 요청에 꼭 필요한 파일만 적는다. 코드가 바뀌는 단계만 적는다. 확인 · 점검 · 검토만 하는 단계는 적지 않는다.
       - 실제로 있는 파일만 적는다. 새로 만들 파일은 「파일:」 대신 「새 파일:」 로 적는다.
-      - 요청에 이름을 적은 클래스 · 메서드는 어느 단계에서 어떻게 쓰는지 할 일에 적는다.
+      - 요청에 이름을 적은 클래스 · 메서드는 어느 단계에서 어떻게 쓰는지 수정 내용에 적는다.
       - MyBatis 의 SQL 은 매퍼 인터페이스가 아니라 매퍼 XML 파일에서 고친다. 자바 클래스의 메서드는 자바 파일에서만 부른다. SQL 이나 화면에서 부르게 적지 않는다. 화면에 보여 달라는 요청이면 받은 화면 파일(vue · jsp 따위)까지 적는다.
       - 요청이 자바 유틸(Util · Helper)로 계산하라고 했으면 SQL 로 다시 계산하지 않는다. 계산에 쓸 칼럼을 쿼리에서 읽고, 서비스가 조회한 결과 목록을 돌며 유틸을 불러 DTO 필드에 넣는다. 조회 조건(파라미터) 객체에 넣지 않는다.
-      - 정한 것만 적는다. 까닭은 한 문장이다. 고민 · 다른 방법 · 고쳐 쓴 말은 적지 않는다.
+      - 정한 것만 적는다. 수정 이유는 한 문장이다. 고민 · 다른 방법 · 고쳐 쓴 말은 적지 않는다.
       - 제목은 화면을 쓰는 사람이 알아들을 말로 무엇이 달라지는지 한 줄로 적는다. 변수 · 메서드 이름은 적지 않는다.
-      - 할 일은 고칠 것 하나에 한 줄씩 「- 」 로 나눠 적는다. 한 줄은 「메서드나 변수 이름: 무엇을 어떻게」 로 짧게 쓴다. 여러 가지를 한 문장에 잇지 않는다.
-      - 할 일에는 메서드 · 필드 · 쿼리 id · 칼럼 이름까지 적는다. 앞 단계에서 정한 이름을 뒤 단계에서 그대로 쓴다.
+      - 수정 내용은 고칠 것 하나에 한 줄씩 「- 」 로 나눠 적는다. 한 줄은 「메서드나 변수 이름: 무엇을 어떻게」 로 짧게 쓴다. 여러 가지를 한 문장에 잇지 않는다.
+      - 수정 내용에는 메서드 · 필드 · 쿼리 id · 칼럼 이름까지 적는다. 앞 단계에서 정한 이름을 뒤 단계에서 그대로 쓴다.
       물어볼 것이 있으면
       ### 물어볼 것
       - 물어볼 내용
@@ -43,10 +44,10 @@ public record Plan(List<String> questions, List<Step> steps) {
       ### 계획
       1. 파일: 경로
          제목: 무엇이 달라지는지 한 줄
-         할 일:
+         수정 내용:
          - 이름: 무엇을 어떻게 고칠지
          - 이름: 무엇을 어떻게 고칠지
-         까닭: 왜 고치는지
+         수정 이유: 왜 고치는지
       """;
 
   /** 묻기만 한 답에 한 번 이어 묻는 글. absent 는 요청의 낱말 가운데 프로젝트 소스의 한글에 안 나오는 것들. */
@@ -65,30 +66,34 @@ public record Plan(List<String> questions, List<Step> steps) {
 
   /** 소스를 더 달라고 하는 법. 여러 자리에서 같이 쓴다. */
   public static final String NEED_RULE = """
-      소스가 더 있어야 정확히 할 수 있으면 답 대신 아래 꼴로만 쓴다. 프로젝트에서 찾아 보내 준다. 한 번에 4개까지, 이미 받은 것은 다시 달라고 하지 않는다.
-      필요: 클래스이름.메서드이름 (또는 클래스 · 쿼리 id · 파일 · 테이블 이름)
+      받지 않은 소스를 봐야 정확히 할 수 있으면 답 대신 아래 줄만 쓴다. 프로젝트에서 찾아 보내 준다. 한 번에 8개까지, 여러 번 달라고 해도 된다. 이미 받은 것은 다시 달라고 하지 않는다.
+      받지 않아서 모른다고 답하거나 짐작하지 말고 먼저 달라고 한다.
+      필요: 클래스이름.메서드이름 (또는 클래스 · 쿼리 id · 파일 · 테이블 이름, 여러 개면 쉼표로)
+      필요: 파일이름.확장자 120~260 (파일이 길어 일부만 받았을 때, 더 볼 줄 범위)
+      검색: 찾을 낱말 (이름을 모를 때. 이름의 일부 · 에러 글 · 업무 낱말)
       """;
 
   /** 한 번에 찾아 주는 이름 수. */
-  static final int NEEDS = 4;
+  static final int NEEDS = 8;
 
   private static final Pattern THINK = Pattern.compile("(?s)<think>.*?(?:</think>|$)");
   private static final Pattern FENCED = Pattern.compile("(?ms)^[ \\t]*```[^\\n]*\\n.*?(?:^[ \\t]*```[ \\t]*$|\\z)");
   private static final Pattern HEADING = Pattern.compile("^\\s*(?:#{1,6}\\s*(.+?)|\\[([^\\]]+)])\\s*[:：]?\\s*$");
   private static final Pattern ASKING = Pattern.compile("물어볼|질문|확인할|확인이? 필요");
   private static final Pattern PLANNING = Pattern.compile("계획|단계|순서|고칠");
-  private static final Pattern FIELD = Pattern.compile("^\\s*(?:[-•]\\s+)?(?:(?:\\d{1,2}[.)]|단계\\s*\\d+[.:)]?|\\d+\\s*단계[.:)]?)\\s*)?(새(?:로운|로 만들)?\\s*파일|파일(?:\\s*경로)?|제목|할\\s*일|작업|까닭|이유)\\s*[:：]\\s*(.*)$");
+  private static final Pattern FIELD = Pattern.compile("^\\s*(?:[-•]\\s+)?(?:(?:\\d{1,2}[.)]|단계\\s*\\d+[.:)]?|\\d+\\s*단계[.:)]?)\\s*)?(새(?:로운|로 만들)?\\s*파일|파일(?:\\s*경로)?|제목|(?:수정|변경)\\s*(?:내용|이유)|할\\s*일|작업|까닭|이유)\\s*[:：]\\s*(.*)$");
   private static final Pattern ITEM = Pattern.compile("^\\s*(?:#{1,6}\\s*)?(?:\\d{1,2}[.)]|단계\\s*\\d+[.:)]?|\\d+\\s*단계[.:)]?)\\s*(.*)$");
   private static final Pattern BULLET = Pattern.compile("^\\s*(?:[-•]|\\d{1,2}[.)])\\s+(.*)$");
   private static final Pattern FILE = Pattern.compile("(?:[\\w$가-힣.@-]+[/\\\\])*[\\w$가-힣.@-]+\\.(?:java|kt|xml|vue|jsx?|tsx?|mjs|cjs|sql|jspf?|html?|css|scss|properties|ya?ml|json|gradle|kts|md|txt|pks|pkb|prc|fnc)(?![\\w])");
   private static final Pattern NEW = Pattern.compile("\\(\\s*(?:신규|새 파일|새로 (?:만듦|생성|추가)|new)\\s*\\)", Pattern.CASE_INSENSITIVE);
   private static final Pattern NEED = Pattern.compile("(?m)^\\s*(?:[-•]\\s+)?\\**필요(?:한 소스)?\\**\\s*[:：]\\s*(.+)$");
+  private static final Pattern SEARCH = Pattern.compile("(?m)^\\s*(?:[-•]\\s+)?\\**검색(?:어)?\\**\\s*[:：]\\s*(.+)$");
   private static final Pattern NAME = Pattern.compile("[\\w$가-힣][\\w$가-힣./\\\\#-]*(?:\\(\\s*\\))?");
 
   public static Plan parse(String answer) {
     List<String> questions = new ArrayList<>();
     List<Step> steps = new ArrayList<>();
-    // 계획에 섞어 쓴 코드는 할 일이 아니다.
+    // 계획에 섞어 쓴 코드는 수정 내용이 아니다.
     String text = FENCED.matcher(THINK.matcher(answer.replace("\r", "")).replaceAll("")).replaceAll("");
     boolean asking = false;
     boolean planning = false;
@@ -101,7 +106,7 @@ public record Plan(List<String> questions, List<Step> steps) {
     StringBuilder into = task;
     for (String raw : text.split("\n")) {
       String line = raw.replaceAll("\\*\\*|`|__(?=\\S)", "").stripTrailing();
-      if (line.isBlank() || NEED.matcher(line).matches()) continue;
+      if (line.isBlank() || NEED.matcher(line).matches() || SEARCH.matcher(line).matches()) continue;
       Matcher h = HEADING.matcher(line);
       Matcher f = FIELD.matcher(line);
       boolean field = f.matches();
@@ -139,14 +144,14 @@ public record Plan(List<String> questions, List<Step> steps) {
             add(steps, title, paths, fresh, task, why);
             paths = List.of();
           }
-          // 할 일에 적은 「- 제목: 칼럼 추가」 는 제목이 아니라 할 일이다.
+          // 수정 내용에 적은 「- 제목: 칼럼 추가」 는 제목이 아니라 수정 내용이다.
           if (title.isEmpty() && task.isEmpty()) title.append(value);
           else join(into, line.strip());
-          // 제목은 한 줄이다. 뒤에 이어 쓴 글은 할 일이다.
+          // 제목은 한 줄이다. 뒤에 이어 쓴 글은 수정 내용이다.
           into = task;
         }
         else {
-          into = key.equals("까닭") || key.equals("이유") ? why : task;
+          into = key.equals("까닭") || key.endsWith("이유") ? why : task;
           join(into, value);
         }
         continue;
@@ -213,7 +218,7 @@ public record Plan(List<String> questions, List<Step> steps) {
 
   private static final Pattern NO_NEED = Pattern.compile("이미|(?:필요|고칠\\s*것|변경\\s*사항|바꿀\\s*것)\\S*\\s*없|불필요|그대로 (?:둔|두|유지)");
 
-  /** 고칠 것이 없다고 한 답인가: 까닭을 말로 적었거나, 고친 묶음의 앞뒤가 같다. 고친 것이 없는 답일 때만 부른다. */
+  /** 고칠 것이 없다고 한 답인가: 이유를 말로 적었거나, 고친 묶음의 앞뒤가 같다. 고친 것이 없는 답일 때만 부른다. */
   public static boolean noNeed(String answer) {
     String a = THINK.matcher(answer).replaceAll("");
     return a.contains("<<<<<") || NO_NEED.matcher(a).find();
@@ -222,10 +227,49 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern NOTHING = Pattern.compile("(?:변경|수정|추가|고칠|고치는)?\\s*(?:것|사항|작업)?\\s*(?:은|이|는)?\\s*(?:필요\\s*없|불필요|없음|하지 않)\\S*[\\s.)]*$");
   private static final Pattern DOES = Pattern.compile("추가|넣|만든|만들|바꾸|바꾼|고친|호출|대입|삭제");
 
-  /** 할 일이 「고칠 것 없음」 이라는 단계인가. 그대로 두면 AI 가 억지로 고친다. */
+  private static final Pattern LOOKS = Pattern.compile("(?:확인|점검|검토|파악|분석|검증|살펴)\\s*(?:한다|하기|합니다|해야\\s*한다|필요|본다|보기|만\\s*한다)?[\\s.)]*$");
+  private static final Pattern CHANGES = Pattern.compile("추가|넣|만든|만들|바꾸|바꾼|고친|고치|수정|변경|삭제|제거|적용|대입");
+
+  /** 수정 내용이 「고칠 것 없음」 이거나 확인 · 점검만 하는 단계인가. 그대로 두면 AI 가 억지로 고친다. */
   public static boolean idle(String task) {
     Matcher m = NOTHING.matcher(task.strip());
-    return m.find() && !DOES.matcher(task.strip().substring(0, m.start())).find();
+    if (m.find() && !DOES.matcher(task.strip().substring(0, m.start())).find()) return true;
+    if (task.isBlank()) return false;
+    for (String line : task.strip().split("\n")) if (!line.isBlank() && (!LOOKS.matcher(line.strip()).find() || CHANGES.matcher(line).find())) return false;
+    return true;
+  }
+
+  private static final Pattern ONLY_LOOK = Pattern.compile("(?:분석|설명|리뷰|검토|확인|조사|파악|점검)만|(?:고치|수정하|바꾸|건드리)지\\s*(?:말|마)");
+  private static final Pattern CHANGE = Pattern.compile("고쳐|짜\\s*(?:줘|주)|써\\s*(?:줘|주)|고치|수정|추가|바꿔|바꾸|변경|만들|삭제|제거|지워|지우|빼|넣|개선|구현|적용|리팩터|리팩토|옮겨|분리|없애|작성|표시|해결|필요(?:해|하다|합니다)|[되하보나]게|않게|(?:화면|목록|그리드|테이블|표|칼럼|컬럼|팝업|조건)에.*(?:보여|보이|나오)");
+  /** 해 달라고 할 때만 고치는 말인 것. 「처리 흐름」 처럼 이름으로도 쓰여, 뒤에 「줘」 가 붙어야 한다. */
+  private static final Pattern DO = Pattern.compile("(?:막아|맞춰|늘려|줄여|나눠|나누어|합쳐|묶어|채워|걸어|붙여|띄워|숨겨|감춰|닫아|열어|올려|내려|돌려|되돌려|살려|풀어|잡아|잠가|잠궈|켜|꺼|바로잡아|(?:처리|교체|대체|방지|설정|세팅|연결|반영|보완|보강|변환|통일|정렬|초기화|차단|비활성화|활성화|주석)\\s*(?:을|를)?\\s*해)\\s*(?:줘|주|줄|달라)");
+  private static final Pattern ON_SCREEN = Pattern.compile("(?:화면|목록|그리드|표|칼럼|컬럼|팝업)에.*보여\\s*(?:줘|주)");
+  private static final Pattern TELL = Pattern.compile("(?:알려|설명|보여|봐|찾아|분석|말해|정리|요약|확인|검토|점검|리뷰)\\S*\\s*(?:줘|주세요|줄래|주라|봐|볼래|달라)?\\S{0,2}$");
+  private static final Pattern REQUEST = Pattern.compile("(?:줘|줘요|주세요|주라|줄래|줄\\s*수\\s*있\\S*|부탁\\S*|하자|해라|하세요|해)$");
+  private static final Pattern ASKS = Pattern.compile("(?:까|나|나요|가요|니|냐|지|죠|는지|은지|인지|건지|야|는데|어때|있어|없어|맞아|돼|되어)$|왜|어떻게|무엇|뭐|어디");
+
+  private static final Pattern WHY = Pattern.compile("왜|무엇|뭐|어디");
+
+  /** 고치지 말고 보기만 하라고 한 말인가. */
+  public static boolean onlyLook(String question) { return ONLY_LOOK.matcher(question).find(); }
+
+  /** 고쳐 달라는 말이 없는 질문인가: 분석 · 설명 · 확인. talking 이면 계획을 두고 주고받는 중이라, 묻는 말일 때만 그렇다. */
+  public static boolean explains(String question, boolean talking) {
+    if (ONLY_LOOK.matcher(question).find()) return true;
+    boolean asks = false;
+    for (String raw : question.split("[\\n!]|\\.(?=\\s|$)|(?<=\\?)")) {
+      String s = raw.strip().replaceAll("추가로", "");
+      boolean mark = s.endsWith("?");
+      s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
+      if (s.isEmpty()) continue;
+      boolean tells = TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find();
+      // 「왜 필요해?」 는 해 달라는 말이 아니다.
+      boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
+      if (DO.matcher(s).find() && end && !tells) return false;
+      if (CHANGE.matcher(s).find() && !tells && (end || !mark && !ASKS.matcher(s).find())) return false;
+      asks |= tells || mark || ASKS.matcher(s).find();
+    }
+    return asks || !talking;
   }
 
   /** 지우라고 한 일인가. */
@@ -233,7 +277,7 @@ public record Plan(List<String> questions, List<Step> steps) {
 
   private static final Pattern ADDED = Pattern.compile("(?<![\\w$.])([a-z][\\w$]*)(?:\\s*\\([^)]*\\))?[`'」]?\\s*(?:\\([^)]*\\)\\s*)?(?:필드|메서드|프로퍼티|속성|변수)[을를]?\\s*(?:새로\\s*)?(?:추가|만든|만들|선언|생성)");
 
-  /** 할 일이 새로 넣는다고 한 필드 · 메서드 이름들. */
+  /** 수정 내용이 새로 넣는다고 한 필드 · 메서드 이름들. */
   public static Set<String> added(String task) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = ADDED.matcher(task);
@@ -313,7 +357,7 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern CODED = Pattern.compile(".*(?:\\(\\)|[a-z\\d][A-Z]|_|\\w\\.\\w).*");
   private static final Pattern FIRST = Pattern.compile("^([A-Za-z_$][\\w$.]*)(?=\\s*[:：])");
 
-  /** 카드에 보일 할 일: 한 줄에 하나씩, 코드 이름은 `코드` 로 감싼 마크다운. */
+  /** 카드에 보일 수정 내용: 한 줄에 하나씩, 코드 이름은 `코드` 로 감싼 마크다운. */
   public static String markdown(String task) {
     StringBuilder b = new StringBuilder();
     for (String raw : task.split("\n")) {
@@ -333,8 +377,8 @@ public record Plan(List<String> questions, List<Step> steps) {
     for (Step s : steps) {
       b.append(++n).append(s.fresh() ? ". 새 파일: " : ". 파일: ").append(s.path()).append('\n');
       if (!s.title().isBlank()) b.append("   제목: ").append(s.title()).append('\n');
-      b.append("   할 일: ").append(s.task().replace("\n", "\n   ")).append('\n');
-      if (!s.why().isBlank()) b.append("   까닭: ").append(s.why().replace("\n", "\n   ")).append('\n');
+      b.append("   수정 내용: ").append(s.task().replace("\n", "\n   ")).append('\n');
+      if (!s.why().isBlank()) b.append("   수정 이유: ").append(s.why().replace("\n", "\n   ")).append('\n');
     }
     return b.toString();
   }
@@ -344,21 +388,48 @@ public record Plan(List<String> questions, List<Step> steps) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = NEED.matcher(FENCED.matcher(THINK.matcher(answer.replace("\r", "")).replaceAll("")).replaceAll(""));
     while (m.find()) {
+      String before = null;
       // 「없음」 · 설명 괄호는 이름이 아니다.
-      String line = m.group(1).replaceAll("[`*「」\"']", "").replaceAll("\\((?!\\s*\\))[^)]*\\)", " ");
+      String line = AiLines.opened(m.group(1).replaceAll("[`*「」\"']", "")).replaceAll("\\((?!\\s*\\))[^)]*\\)", " ");
       for (String part : line.split("[,、·]|\\s+및\\s+|\\s+와\\s+|\\s+과\\s+")) {
         Matcher n = NAME.matcher(part);
-        if (!n.find()) continue;
+        // 「A.java 10~20, 50~60」 의 뒤 범위는 앞 파일의 것이다.
+        AiLines.Range more = before == null ? null : AiLines.after(part);
+        if (more != null && out.size() < NEEDS) out.add(new AiLines.Want(before, more).toString());
+        if (more != null || !n.find()) continue;
         String name = n.group().replaceAll("\\(\\s*\\)$", "").replace('#', '.').replaceAll("[./-]+$", "");
-        if (name.length() > 1 && name.matches(".*[A-Za-z].*") && out.size() < NEEDS) out.add(name);
+        if (name.length() > 1 && name.matches(".*[A-Za-z].*") && out.size() < NEEDS) {
+          out.add(new AiLines.Want(name, AiLines.after(part.substring(n.end()))).toString());
+          before = name;
+        }
       }
     }
     return List.copyOf(out);
   }
 
-  /** 소스만 달라고 한 답인가. 할 일까지 답했으면 그 답을 쓴다. */
+  /** AI 가 찾아 달라고 한 낱말들. 코드 안의 글은 보지 않는다. */
+  public static List<String> searches(String answer) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = SEARCH.matcher(FENCED.matcher(THINK.matcher(answer.replace("\r", "")).replaceAll("")).replaceAll(""));
+    while (m.find()) {
+      for (String part : m.group(1).replaceAll("[`*「」\"']", "").replaceAll("\\([^)]*\\)", " ").split("[,、]")) {
+        String word = part.strip();
+        if (word.length() > 1 && !word.equals("없음") && out.size() < NEEDS) out.add(word);
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  /** 화면에 적을, 달라고 한 이름과 찾을 낱말들. */
+  public static String wanted(List<String> names, List<String> searches) {
+    List<String> out = new ArrayList<>(names);
+    for (String s : searches) out.add("「" + s + "」");
+    return String.join(", ", out);
+  }
+
+  /** 소스만 달라고 한 답인가. 수정 내용까지 답했으면 그 답을 쓴다. */
   public static boolean onlyNeeds(String answer) {
-    if (needs(answer).isEmpty()) return false;
+    if (needs(answer).isEmpty() && searches(answer).isEmpty()) return false;
     String rest = THINK.matcher(answer).replaceAll("");
     return !rest.contains("```") && !rest.contains("<<<<<") && parse(answer).steps().isEmpty() && parse(answer).questions().isEmpty();
   }
@@ -368,7 +439,7 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final String RULES = """
       너는 웹 프로젝트의 소스를 잘 아는 개발자다. [계획] 의 단계를 하나씩 코드로 만든다. 지금은 [이번 파일] 하나만 한다.
       규칙:
-      - [할 일] 에 적힌 것만 한다. 상관없는 코드 · 주석 · 정리는 손대지 않는다.
+      - [수정 내용] 에 적힌 것만 한다. 상관없는 코드 · 주석 · 정리는 손대지 않는다.
       - 프로젝트에 이미 있는 소스의 구조 · 어노테이션 · 들여쓰기 · 이름 짓는 방식을 그대로 따른다.
       - [앞에서 고친 것] 에 있는 필드 · 메서드 · 쿼리 id 이름을 그대로 쓴다.
       - [실제 메서드] 에 적힌 클래스에서는 거기 있는 메서드와 [앞에서 고친 것] 에서 더한 것만 부른다. 모르는 메서드 · 클래스를 지어내지 않는다.
@@ -407,19 +478,19 @@ public record Plan(List<String> questions, List<Step> steps) {
     if (!known.isBlank()) b.append(known.strip()).append("\n\n");
     b.append(step.fresh() ? "[이번 파일] 새로 만든다\n" : "[이번 파일]\n").append(step.path());
     if (!now.isEmpty()) b.append("\n\n[지금 글]\n").append(now);
-    return b.append("\n\n[할 일]\n").append(step.task().isBlank() ? "[요청] 과 [계획] 에서 이 파일에 필요한 것을 한다." : step.task().strip()).append('\n').toString();
+    return b.append("\n\n[수정 내용]\n").append(step.task().isBlank() ? "[요청] 과 [계획] 에서 이 파일에 필요한 것을 한다." : step.task().strip()).append('\n').toString();
   }
 
   /** 컴파일 에러를 고치게 이어 묻는 글. */
   public static String errors(String path, String errors, String now) {
     return "[컴파일 에러] 지금까지 고친 소스를 컴파일했더니 에러가 났다.\n" + errors.strip() + "\n\n[이번 파일]\n" + path + "\n\n[지금 글]\n" + now
-           + "\n\n[할 일]\n위 에러 가운데 이 파일에서 고쳐야 할 것을 고친다. 에러를 없애려고 할 일을 지우거나 코드를 주석으로 막지 않는다."
-           + " 까닭이 다른 파일에 있으면 고칠 묶음을 쓰지 말고 「고칠 파일: 파일이름」 한 줄만 쓴다.\n";
+           + "\n\n[수정 내용]\n위 에러 가운데 이 파일에서 고쳐야 할 것을 고친다. 에러를 없애려고 수정 내용을 지우거나 코드를 주석으로 막지 않는다."
+           + " 원인이 다른 파일에 있으면 고칠 묶음을 쓰지 말고 「고칠 파일: 파일이름」 한 줄만 쓴다.\n";
   }
 
   private static final Pattern OTHER = Pattern.compile("(?m)^\\s*\\**고칠 파일\\**\\s*[:：]\\s*(.+)$");
 
-  /** 까닭이 다른 파일에 있다고 답했으면 그 파일. 아니면 빈 글. */
+  /** 원인이 다른 파일에 있다고 답했으면 그 파일. 아니면 빈 글. */
   public static String other(String answer) {
     String a = THINK.matcher(answer).replaceAll("");
     Matcher m = OTHER.matcher(a);
@@ -440,11 +511,17 @@ public record Plan(List<String> questions, List<Step> steps) {
   }
 
   /** 답에서 넣지 못한 묶음 · 지어낸 이름을 짚어 한 번 더 묻는 글. */
-  public static String again(List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int errorLine) {
+  public static String again(String text, List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int errorLine) {
     StringBuilder b = new StringBuilder();
     if (!failed.isEmpty()) {
       b.append("아래 묶음은 [지금 글] 에서 자리를 찾지 못했거나 여러 곳이다. SEARCH 에는 [지금 글] 에 있는 줄을 빈칸까지 그대로, 한 곳만 맞게 앞뒤 줄까지 적는다.\n");
       for (String f : failed) b.append(f.length() > SHOWN ? f.substring(0, SHOWN) + "…" : f.strip()).append("\n---\n");
+      StringBuilder near = new StringBuilder();
+      for (String f : failed) {
+        String lines = AiEdits.nearest(text, f);
+        if (!lines.isEmpty() && near.indexOf(lines) < 0) near.append(lines).append("---\n");
+      }
+      if (!near.isEmpty()) b.append("[지금 글] 에서 비슷한 줄이다. 앞의 「숫자: 」 는 줄 번호라 SEARCH 에 적지 않는다.\n").append(near);
     }
     if (!invented.isEmpty()) b.append("이 답이 부른 메서드가 소스에 없다: ").append(String.join(" / ", invented)).append("\n실제로 있는 것으로 바꾼다.\n");
     if (!strange.isEmpty()) b.append("이 답이 쓴 칼럼 · 테이블 · 함수가 DB 에 없다: ").append(String.join(", ", strange)).append(". [테이블] 에 있는 이름과 그 DB 에 있는 함수로 바꾼다.\n");

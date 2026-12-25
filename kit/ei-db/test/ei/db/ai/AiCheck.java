@@ -38,6 +38,17 @@ public class AiCheck {
     eq(AiGpus.forVision(two, List.of(bigCard), eyes, four), null);
     eq(AiGpus.forVision(two, two, eyes, null), null);
     eq(AiGpus.forVision(two, List.of(bigCard), null, null), null);
+    // 답을 빠르게 하는 보조 모델: 남는 카드에 먼저, 카드가 하나면 큰 모델을 올리고 자리가 남을 때만. 남는 카드에 올리면 작은 AI 는 남은 자리에 맞는 것으로.
+    Path draft = sized(dir.resolve("dflash-Muse-Q4_K_M.gguf"), 1_800 * mb);
+    eq(AiGpus.forDraft(two, List.of(bigCard), draft), smallCard);
+    eq(AiGpus.forDraft(two, two, draft), null);
+    eq(AiGpus.forDraft(two, List.of(bigCard), null), null);
+    eq(AiEngine.helperModel(helpers, main, AiGpus.spare(AiGpus.taken(two, smallCard, 3_300 * mb), List.of(bigCard))), null);
+    AiGpus.Gpu sixteen = new AiGpus.Gpu("GPU-h", "RTX 4080", 0, 16_376 * mb);
+    eq(AiEngine.drafts(10_800 * mb, draft, List.of(sixteen)), true);
+    eq(AiEngine.drafts(12_600 * mb, draft, List.of(sixteen)), false);
+    eq(AiEngine.drafts(10_800 * mb, null, List.of(sixteen)), false);
+    eq(AiEngine.drafts(10_800 * mb, draft, List.of()), false);
     try (java.util.stream.Stream<Path> made = Files.walk(helpers)) {
       for (Path p : made.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
     }
@@ -84,7 +95,21 @@ public class AiCheck {
     eq(f.whole().contains(Path.of("/w/M.xml")), true);
     f = AiParts.fit(List.of(ref, q), Set.of(), 15_000);
     eq(f.whole(), Set.of(Path.of("/w/M.xml")));
-    eq(AiParts.more(List.of(AiChat.Message.user("a".repeat(100_000)))), 70_000);
+    eq(AiParts.Room.BASE.left(List.of(AiChat.Message.user("a".repeat(100_000)))), 70_000);
+    // 엔진 글 길이가 크면 더 보내고, 못 읽으면 기본값.
+    eq(AiEngine.parseContext("{\"default_generation_settings\":{\"n_ctx\":32768}}"), 32768);
+    eq(AiEngine.parseContext("{}"), 0);
+    eq(AiEngine.context(1, List.of()), AiEngine.CONTEXT);
+    eq(AiParts.Room.of(131072, 3.0).total() > AiParts.Room.of(65536, 3.0).total(), true);
+    eq(AiParts.Room.of(65536, 2.0).total() < AiParts.Room.of(65536, 3.5).total(), true);
+    eq(AiEngine.sample("가".repeat(200_000)).length(), 60_000);
+    eq(AiEngine.sample("짧다"), "짧다");
+    // 줄 번호는 통째로 간 파일에만.
+    AiParts.Part src = part("N.java", "a\nb", AiParts.Rank.ASKED);
+    eq(AiParts.numbered("a\nb"), "1\ta\n2\tb\n");
+    eq(AiParts.numbered(AiParts.fit(List.of(src), Set.of(), 1_000), List.of(src)).contains("2\tb"), true);
+    eq(AiParts.numbered(AiParts.fit(List.of(src), Set.of(), -10), List.of(src)).contains("2\tb"), false);
+    eq(AiParts.left(AiParts.fit(List.of(src), Set.of(), 1_000)), "");
 
     // 한도를 넘는 파일: 물어본 메서드와 그 메서드가 부르는 메서드만 통째로.
     String filler = "  void other%d() {\n" + "    // 다른 일 }{\n".repeat(200) + "  }\n\n";
@@ -128,6 +153,48 @@ public class AiCheck {
       AiChat.Message.user("왜 그래?"), AiChat.Message.assistant("y".repeat(20_000)));
     eq(AiParts.recent(h), h.subList(2, 4));
     eq(AiParts.recent(List.of()), List.of());
+    // 넘치면 앞부분을 요약하고 반은 비운다. 다 들어가면 요약하지 않는다.
+    List<AiChat.Message> shorter = List.of(h.get(0), h.get(1), h.get(2), AiChat.Message.assistant("y".repeat(15_000)));
+    eq(AiParts.old(shorter), 2);
+    eq(AiParts.old(h), 4);
+    eq(AiParts.old(h.subList(2, 4)), 0);
+    eq(AiParts.old(List.of(AiChat.Message.user("q"), AiChat.Message.assistant("z".repeat(50_000)))), 2);
+    List<AiChat.Message> memo = AiPrompt.memo("앞 요약", h);
+    eq(memo.get(1).content().contains("앞 요약") && memo.get(1).content().contains("OrderService 설명해줘") && memo.get(1).content().length() < 20_000, true);
+
+    // 줄 범위로 읽기: 줄 번호를 붙이고, 자리가 모자라면 어디부터 이어 읽을지 알린다.
+    String ten = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10";
+    eq(AiLines.slice(ten, new AiLines.Range(3, 4), "A.java", 1_000), "(전체 10줄 가운데 3~4줄. 왼쪽 숫자는 줄 번호다)\n3\tl3\n4\tl4\n");
+    eq(AiLines.slice(ten, new AiLines.Range(9, 99), "A.java", 1_000).contains("9~10줄"), true);
+    eq(AiLines.slice(ten, new AiLines.Range(1, 99), "A.java", 12).endsWith("「필요: A.java 3~10」)\n"), true);
+    eq(AiLines.slice(ten, new AiLines.Range(50, 60), "A.java", 100), "(전체 10줄이라 50~60줄은 없다)\n");
+    eq(AiLines.slice("x".repeat(100), new AiLines.Range(1, 1), "A.js", 10).contains("xxxxxxxxxx…"), true);
+    eq(AiLines.want("a/B.java:3~9"), new AiLines.Want("a/B.java", new AiLines.Range(3, 9)));
+    eq(AiLines.want("B.save"), new AiLines.Want("B.save", null));
+    eq(AiLines.want("B.java:0~0"), new AiLines.Want("B.java:0~0", null));
+    eq(AiLines.want("B.java:99999999999~1").lines(), null);
+    String two = "class A {\n  void one() {\n    x();\n  }\n\n  void two() {\n  }\n}";
+    eq(AiLines.map(two, "A.java", 500).contains("전체 8줄") && AiLines.map(two, "A.java", 500).contains("one 2~4, two 6~7"), true);
+    AiParts.Fitted longFile = AiParts.fit(List.of(new AiParts.Part("[현재 파일]", "Big.java", Path.of("/p/Big.java"), "class Big {\n" + "  int a;\n".repeat(5_000) + "  void save() {\n  }\n}", Set.of(), AiParts.Rank.CURRENT)), Set.of(), 10_000);
+    eq(longFile.text().contains("필요: Big.java 120~260") && longFile.text().contains("save 5002~5003") && longFile.text().length() <= 10_000, true);
+
+    // 생각한 글: 그 답에만 붙고, 자리가 모자라면 오래된 것부터 빠진다.
+    AiThoughts th = new AiThoughts(new AiParts.Room(1_000, 1_000));
+    th.put("필요: A.java", "첫 생각");
+    th.put("필요: B.java", "b".repeat(500));
+    th.put("필요: C.java", " ");
+    List<AiChat.Message> tl = List.of(AiChat.Message.user("질문"), AiChat.Message.assistant("필요: A.java"), AiChat.Message.more("A 소스"),
+      AiChat.Message.assistant("필요: B.java"), AiChat.Message.more("B 소스"), AiChat.Message.assistant("필요: C.java"));
+    List<AiChat.Message> tw = th.with(tl);
+    eq(List.of(tw.get(0).thought(), tw.get(1).thought(), tw.get(3).thought().length(), tw.get(5).thought()), List.of("", "첫 생각", 500, ""));
+    th.put("필요: B.java", "b".repeat(575));
+    eq(th.with(tl).get(1).thought(), "");
+    eq(AiChat.body(tw, "high", null, true).contains("\"content\":\"필요: A.java\",\"reasoning_content\":\"첫 생각\""), true);
+    eq(AiChat.body(tl, "high", null, true).contains("reasoning_content"), false);
+    eq(AiChat.marked(tl).get(2).content(), "<tool_response>\nA 소스\n</tool_response>");
+    eq(AiChat.marked(tl).get(0).content(), "질문");
+    eq(AiEngine.parseDropsThoughts("{\"chat_template\":\"content.startswith('<tool_response>')\"}"), true);
+    eq(AiEngine.parseDropsThoughts("{\"chat_template\":\"x\"}") || AiEngine.parseDropsThoughts("{}"), false);
     eq(AiParts.naming("전체 소스 보여줘", h), "OrderService 설명해줘");
     eq(AiParts.naming("UserService 는?", h), "UserService 는?");
     eq(AiParts.naming("전체 소스 보여줘", List.of()), "전체 소스 보여줘");
@@ -388,6 +455,15 @@ public class AiCheck {
     eq(AiEngine.parseEfforts("{\"chat_template\":\"enable_thinking reasoning_effort 'low' 'high'\"}"), List.of(AiChat.OFF, "low", "high"));
     eq(AiEngine.parseEfforts("{\"chat_template\":\"enable_thinking 'high'\"}"), List.of());
 
+    // 모델 파일에 권하는 값이 있으면 Qwen 의 값을 보내지 않는다.
+    eq(AiEngine.parseOwnSampling("{\"default_generation_settings\":{\"params\":{\"temperature\":0.800000011920929,\"top_k\":40}}}"), false);
+    eq(AiEngine.parseOwnSampling("{\"default_generation_settings\":{\"params\":{\"temperature\":1.0,\"top_k\":64}}}"), true);
+    eq(AiEngine.parseOwnSampling("{}"), false);
+    eq(AiChat.body(List.of(), "high", null, true).contains("temperature"), false);
+    eq(AiChat.body(List.of(), "high", 0.2, true).contains("\"temperature\":0.2"), true);
+    eq(AiChat.body(List.of(), "high", null, false).contains("\"temperature\":0.6,\"top_p\":0.95,\"top_k\":20"), true);
+    ei.db.ai.Json.parse(AiChat.body(List.of(AiChat.Message.user("글")), "high", null, true));
+
     // 그림 읽기 보조 파일 짝 · 모델 목록(보조 파일 제외) · 조각 합치기.
     java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("aicheck");
     java.nio.file.Path models = java.nio.file.Files.createDirectories(dir.resolve(AiEngine.MODELS));
@@ -396,7 +472,20 @@ public class AiCheck {
     eq(AiEngine.visionFile(model), null);
     java.nio.file.Path vision = java.nio.file.Files.writeString(models.resolve("mmproj-Qwen3.5-9B-F16.gguf"), "v");
     eq(AiEngine.visionFile(model), vision);
+    eq(AiEngine.draftFile(model), null);
+    java.nio.file.Path speedup = java.nio.file.Files.writeString(models.resolve("dflash-Qwen3.5-9B-Q4_K_M.gguf"), "d");
+    eq(AiEngine.draftFile(model), speedup);
+    eq(AiEngine.visionFile(model), vision);
     eq(AiEngine.models(dir), List.of(model));
+    eq(AiChat.full("data: {\"choices\":[{\"finish_reason\":\"length\",\"index\":0,\"delta\":{}}]}"), true);
+    eq(AiChat.full("data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\"length\\\"\"}}]}"), false);
+    eq(AiChat.full("data: [DONE]"), false);
+    eq(AiChat.errorText("{\"error\":{\"code\":400,\"message\":\"request (9 tokens) exceeds\",\"type\":\"exceed_context_size_error\"}}").contains("새 대화"), true);
+    java.nio.file.Files.delete(speedup);
+    java.nio.file.Files.writeString(models.resolve("dflash-Qwen3.5-2B-INT4-Q4_K.gguf"), "x");
+    eq(AiEngine.draftFile(model), null);
+    speedup = java.nio.file.Files.writeString(models.resolve("dflash-Qwen3.5-9B-INT4-Q4_K.gguf"), "x");
+    eq(AiEngine.draftFile(model), speedup);
     java.nio.file.Files.writeString(models.resolve("B.gguf.001"), "abc");
     java.nio.file.Files.writeString(models.resolve("B.gguf.002"), "def");
     // "abcdef" 의 SHA-256
@@ -570,7 +659,7 @@ public class AiCheck {
       AiRules.chooseProject(src, mine);
       eq(AiRules.load(src).text(), "[회사 공통 규칙]\n- 고른 규칙 줄\n");
       eq(AiRules.project(fakeHome), fakeHome.resolve(".moa-ai").resolve("규칙.md"));
-      java.nio.file.Files.writeString(mine, "- 열 글자 줄이다\n".repeat(1_000));
+      java.nio.file.Files.writeString(mine, "- 열 글자 줄이다\n".repeat(10_000));
       eq(AiRules.load(null).notices().size(), 1);
       eq(AiRules.load(null).text().length() <= AiRules.LIMIT + "[회사 공통 규칙]\n".length(), true);
       java.nio.file.Files.delete(mine);
