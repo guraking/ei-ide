@@ -213,7 +213,7 @@ public final class DocCommentAction extends AnAction {
     List<String> sqls = new ArrayList<>();
     if (t.method() != null) for (DocComment.Sql q : t.method().sqls()) sqls.add(q.label() + "\n" + q.text());
     String title = EiDbBundle.message("doccomment.ai.title");
-    AiIde.ask(project, EiDbBundle.message("doccomment.ai.progress"), AiPrompt.DOC_SYSTEM, AiPrompt.docQuestion(text, t.source(), sqls), answer -> {
+    AiIde.askSmall(project, EiDbBundle.message("doccomment.ai.progress"), AiPrompt.DOC_SYSTEM, AiPrompt.docQuestion(text, t.source(), sqls), answer -> {
       String comment = AiPrompt.docComment(text, answer);
       if (comment == null) {
         Notify.warning(project, EiDbBundle.message("doccomment.ai.bad"));

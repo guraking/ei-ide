@@ -16,7 +16,6 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.pom.Navigatable;
 import com.intellij.ui.CollectionListModel;
 import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.ColoredTableCellRenderer;
@@ -432,7 +431,7 @@ final class FixTab extends JPanel implements Disposable {
     if (spec.reading() || stale()) return;
     Map<VirtualFile, List<FixFile.Point>> byFile = new LinkedHashMap<>();
     for (Map.Entry<FixTrace.Place, FixFile.Point> e : places.points().entrySet()) {
-      VirtualFile f = file(e.getKey().nav());
+      VirtualFile f = ChatFlow.file(e.getKey().nav());
       if (f != null && f.isInLocalFileSystem()) byFile.computeIfAbsent(f, k -> new ArrayList<>()).add(e.getValue());
     }
     if (byFile.isEmpty()) {
@@ -569,10 +568,6 @@ final class FixTab extends JPanel implements Disposable {
   }
 
   private void onScreen(Runnable run) { ApplicationManager.getApplication().invokeLater(run, x -> project.isDisposed()); }
-
-  private static @Nullable VirtualFile file(Navigatable nav) {
-    return nav instanceof OpenFileDescriptor d ? d.getFile() : nav instanceof CodeFlow.PsiNav p ? p.file() : null;
-  }
 
   /** 프로젝트 폴더 아래면 그 아래 경로. */
   private String shownPath(VirtualFile f) {

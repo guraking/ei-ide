@@ -6,6 +6,8 @@ import ei.db.bench.Examples;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,25 +16,75 @@ import java.util.Set;
 public class AiCheck {
   static void eq(Object a, Object b) { if (!java.util.Objects.equals(a, b)) throw new AssertionError("\n" + a + "\n!=\n" + b); }
 
+  private static void spare(List<AiGpus.Gpu> two, AiGpus.Gpu bigCard, AiGpus.Gpu smallCard, long mb) throws java.io.IOException {
+    // 남는 카드: 큰 모델이 쓰지 않는 카드. 모르거나 없으면 null.
+    eq(AiGpus.spare(two, List.of(bigCard)), smallCard);
+    eq(AiGpus.spare(two, List.of(smallCard)), bigCard);
+    eq(AiGpus.spare(two, two), null);
+    eq(AiGpus.spare(two, List.of()), null);
+    eq(AiGpus.spare(List.of(bigCard), List.of(bigCard)), null);
+    // 작은 AI: 남는 카드에 통째로 들어가는, 켜 둔 모델이 아닌 가장 큰 것. 그림 읽기 파일은 작은 AI 자리를 남기고도 들어갈 때만.
+    Path helpers = Files.createTempDirectory("moa-helper");
+    Path dir = Files.createDirectories(helpers.resolve(AiEngine.MODELS));
+    Path main = sized(dir.resolve("Muse-Q3.gguf"), 12_200 * mb), four = sized(dir.resolve("Qwen3.5-4B-Q4_K_M.gguf"), 2_610 * mb);
+    sized(dir.resolve("Qwen3.5-2B-Q4_K_M.gguf"), 1_220 * mb);
+    sized(dir.resolve("Qwen3.5-9B-Q4_K_M.gguf"), 5_600 * mb);
+    Path eyes = sized(dir.resolve("mmproj-Muse-INT4.gguf"), 1_000 * mb);
+    eq(AiEngine.helperModel(helpers, main, smallCard), four);
+    eq(AiEngine.helperModel(helpers, four, smallCard).getFileName().toString(), "Qwen3.5-2B-Q4_K_M.gguf");
+    eq(AiEngine.helperModel(helpers, main, null), null);
+    eq(AiEngine.helperModel(helpers, main, new AiGpus.Gpu("GPU-a", "RTX 3060 Laptop", 5_000 * mb, 6144 * mb)), null);
+    eq(AiGpus.forVision(two, List.of(bigCard), eyes, null), smallCard);
+    eq(AiGpus.forVision(two, List.of(bigCard), eyes, four), null);
+    eq(AiGpus.forVision(two, two, eyes, null), null);
+    eq(AiGpus.forVision(two, List.of(bigCard), null, null), null);
+    try (java.util.stream.Stream<Path> made = Files.walk(helpers)) {
+      for (Path p : made.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
+    }
+  }
+
+  /** 자리를 차지하지 않는, 크기만 bytes 인 파일. */
+  private static Path sized(Path p, long bytes) throws java.io.IOException {
+    try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(p.toFile(), "rw")) { f.setLength(bytes); }
+    return p;
+  }
+
+  private static AiParts.Part part(String name, String text, AiParts.Rank rank) { return new AiParts.Part("[파일: " + name + "]", name, Path.of("/w/" + name), text, Set.of(), rank); }
+
   /** 붙일 파일을 글 길이 안에 맞추기 · 긴 파일에서 메서드 고르기 · 앞 대화. */
   private static void parts() {
-    AiParts.Part asked = new AiParts.Part("[물어본 파일: A.java]", "A.java", "a".repeat(50_000), AiParts.WHOLE_LIMIT, AiParts.Rank.ASKED);
-    AiParts.Part ref = new AiParts.Part("[참조 클래스: B.java]", "B.java", "b".repeat(14_532), 6_000, AiParts.Rank.OTHER);
+    AiParts.Part asked = part("A.java", "a".repeat(50_000), AiParts.Rank.ASKED);
+    AiParts.Part ref = part("B.java", "b".repeat(14_532), AiParts.Rank.IMPORT);
+    AiParts.Part small = part("C.java", "c".repeat(3_000), AiParts.Rank.IMPORT);
+    // 다 들어가면 모두 통째로, 붙인 차례대로.
     AiParts.Fitted f = AiParts.fit(List.of(ref, asked), Set.of("a"), AiParts.TOTAL_LIMIT);
-    eq(f.text().contains("a".repeat(50_000)), true);
+    eq(f.text().contains("a".repeat(50_000)) && f.text().contains("b".repeat(14_532)), true);
     eq(f.text().indexOf("B.java") < f.text().indexOf("A.java"), true);
-    eq(f.cut().size(), 1);
-    eq(f.cut().get(0).startsWith("B.java (6,") && f.cut().get(0).endsWith("/ 14,532자)"), true);
-    // 자리가 모자라면 물어본 파일을 먼저 채우고 나머지는 보내지 않는다.
-    f = AiParts.fit(List.of(ref, asked), Set.of("a"), 50_100);
-    eq(f.text().contains("a".repeat(50_000)) && !f.text().contains("bbb"), true);
-    eq(f.cut(), List.of("B.java (0 / 14,532자)"));
-    // 한도를 조금 넘는 파일은 통째로, 남은 자리가 모자라면 자르고 보낸 글자 수는 파일보다 크게 적지 않는다.
-    AiParts.Part near = new AiParts.Part("[참조 클래스: C.java]", "C.java", "c".repeat(6_013), 6_000, AiParts.Rank.OTHER);
-    eq(AiParts.fit(List.of(near), Set.of(), AiParts.TOTAL_LIMIT).cut(), List.of());
-    eq(AiParts.fit(List.of(near), Set.of(), 6_010).cut(), List.of("C.java (6,013 / 6,013자)"));
+    eq(f.whole(), Set.of(Path.of("/w/A.java"), Path.of("/w/B.java")));
+    eq(f.cut().size() + f.dropped().size(), 0);
+    // 자리가 모자라면 물어본 파일부터, import 한 것은 작은 것부터. 못 보낸 파일은 보냈다고 하지 않는다.
+    f = AiParts.fit(List.of(ref, small, asked), Set.of("a"), 53_100);
+    eq(f.sent(), List.of(small, asked));
+    eq(f.dropped(), List.of("B.java (14,532자)"));
+    eq(f.text().contains("bbb"), false);
     eq(AiParts.fit(List.of(ref), Set.of(), -10).text(), "");
-    eq(AiParts.fit(List.of(), Set.of(), 100), new AiParts.Fitted("", List.of()));
+    eq(AiParts.fit(List.of(), Set.of(), 100), new AiParts.Fitted("", List.of(), List.of(), List.of(), Set.of()));
+    // 흐름: 앞의 큰 서비스 때문에 뒤의 쿼리가 빠지지 않게, 큰 것은 지나가는 메서드만.
+    String service = "class S {\n  void save() { dao.save(); }\n" + "  void other() { }\n".repeat(3_000) + "}\n";
+    AiParts.Part s = new AiParts.Part("[이어지는 파일: S.java]", "S.java", Path.of("/w/S.java"), service, Set.of("save"), AiParts.Rank.FLOW);
+    AiParts.Part q = new AiParts.Part("[이어지는 파일: M.xml]", "M.xml", Path.of("/w/M.xml"), "<select id=\"save\">" + "x".repeat(9_000) + "</select>", Set.of("save"), AiParts.Rank.FLOW);
+    AiParts.Part dto = new AiParts.Part("[이어지는 파일: D.java]", "D.java", Path.of("/w/D.java"), "d".repeat(40_000), Set.of(), AiParts.Rank.FLOW);
+    f = AiParts.fit(List.of(s, q, dto), Set.of(), service.length() + 2_000);
+    eq(f.text().contains("dao.save()") && f.text().contains("x".repeat(9_000)), true);
+    eq(f.whole().contains(Path.of("/w/M.xml")) && !f.whole().contains(Path.of("/w/S.java")), true);
+    eq(f.cut().size(), 1);
+    eq(AiParts.fit(List.of(s, q, dto), Set.of(), AiParts.TOTAL_LIMIT).whole().size(), 3);
+    // 이름을 부른 파일이 다 못 들어가게 커도, import 한 파일이 많아도 흐름은 간다.
+    f = AiParts.fit(List.of(small, part("Huge.vue", "v".repeat(200_000), AiParts.Rank.ASKED), q), Set.of(), 60_000);
+    eq(f.whole().contains(Path.of("/w/M.xml")), true);
+    f = AiParts.fit(List.of(ref, q), Set.of(), 15_000);
+    eq(f.whole(), Set.of(Path.of("/w/M.xml")));
+    eq(AiParts.more(List.of(AiChat.Message.user("a".repeat(100_000)))), 70_000);
 
     // 한도를 넘는 파일: 물어본 메서드와 그 메서드가 부르는 메서드만 통째로.
     String filler = "  void other%d() {\n" + "    // 다른 일 }{\n".repeat(200) + "  }\n\n";
@@ -50,15 +102,15 @@ public class AiCheck {
       """);
     for (int k = 30; k < 60; k++) big.append(filler.formatted(k));
     big.append("  private void check(Object o) {\n    char c = '{';\n    for (;;) { break; }\n  }\n}\n");
-    AiParts.Part whole = new AiParts.Part("[물어본 파일: Big.java]", "Big.java", big.toString(), AiParts.WHOLE_LIMIT, AiParts.Rank.ASKED);
+    AiParts.Part whole = part("Big.java", big.toString(), AiParts.Rank.ASKED);
     f = AiParts.fit(List.of(whole), AiSource.names("Big 의 saveAll 메서드 봐줘"), AiParts.TOTAL_LIMIT);
-    eq(big.length() > AiParts.WHOLE_LIMIT, true);
+    eq(big.length() > AiParts.TOTAL_LIMIT, true);
     eq(f.text().contains("@Service") && f.text().contains("/** 저장한다. */") && f.text().contains("return dao.save(in);\n  }"), true);
     eq(f.text().contains("char c = '{';") && !f.text().contains("void other5()") && f.text().contains("줄임)"), true);
     eq(f.cut().size(), 1);
     // 클래스 이름만 부르면 생성자를 부른 것이 아니다: 앞부분을 보낸다.
     f = AiParts.fit(List.of(whole), AiSource.names("Big 전체 소스 보여줘"), AiParts.TOTAL_LIMIT);
-    eq(f.text().contains("void other5()") && f.text().length() > AiParts.WHOLE_LIMIT, true);
+    eq(f.text().contains("void other5()") && f.text().length() > AiParts.TOTAL_LIMIT - 1_000, true);
 
     eq(methods("const save = async (a) => {\n x()\n}\nfunction load({ a, b }) { y() }\nexport default { methods: { go(e) { if (e) { z() } }, run: function (k) { } } }\nconst one = e => { q() }\n"),
        List.of("save", "load", "go", "run", "one"));
@@ -294,7 +346,15 @@ public class AiCheck {
     // 다른 프로그램이 큰 카드를 쓰고 있어 모자라면 같이 쓴다.
     AiGpus.Gpu crowded = new AiGpus.Gpu("GPU-b", "RTX 5060 Ti", 8_000 * mb, 16311 * mb);
     eq(AiGpus.pick(auto, List.of(crowded, smallCard), q3), List.of(crowded, smallCard));
+    // 모델이 카드에 들거나, 못 올린 몫이 남은 메모리에 들 때만 사본 없이 올린다. 카드를 못 읽었으면 엔진에 맡긴다.
+    long gb = 1024 * mb;
+    eq(AiEngine.noCopy(q3, List.of(bigCard), 4 * gb), true);
+    eq(AiEngine.noCopy(q3, List.of(smallCard), 8 * gb), false);
+    eq(AiEngine.noCopy(q3, List.of(smallCard), 12 * gb), true);
+    eq(AiEngine.noCopy(q3, List.of(), 32 * gb), false);
+    eq(AiEngine.noCopy(q3, List.of(bigCard), -1), false);
     // 엔진이 쓰는 카드 기록: 다른 엔진 것이면 모름(null), CPU 로 켰으면 빈 목록.
+    spare(two, bigCard, smallCard, mb);
     String used = AiGpus.formatUsed(77, two);
     eq(AiGpus.parseUsed(used, 77, 0), List.of("GPU-b", "GPU-a"));
     eq(AiGpus.parseUsed(used, 77, 1), List.of("RTX 5060 Ti", "RTX 3060 Laptop"));

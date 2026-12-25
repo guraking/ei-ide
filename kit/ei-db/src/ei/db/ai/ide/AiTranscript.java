@@ -423,7 +423,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 테마 · 글꼴 크기를 바꾸면 그 색과 크기로 다시 그린다. */
-  private static final class HtmlPane extends JEditorPane {
+  static final class HtmlPane extends JEditorPane {
     private String body;
 
     HtmlPane() {
@@ -466,6 +466,13 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       super.updateUI();
       if (body != null) show(body);
     }
+  }
+
+  /** 코드 블록이 없는 짧은 마크다운의 HTML. */
+  static String html(String markdown) {
+    StringBuilder b = new StringBuilder();
+    for (AiMarkdown.Block k : AiMarkdown.parse(markdown)) if (!k.code()) b.append(k.text());
+    return b.toString();
   }
 
   /** 언어에 맞게 칠한 읽기 전용 에디터. 부른 쪽이 releaseEditor 로 놓는다. */

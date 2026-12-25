@@ -50,6 +50,7 @@ public final class AiEngine {
   private static final Pattern NGRAM = Pattern.compile("(.+-)ngram-[^-]+\\.gguf", Pattern.CASE_INSENSITIVE);
   private static final String NGRAM_DIR = "ngram";
   private static final String STATE_FILE = "engine.txt";
+  private static final String HELPER_FILE = "helper.txt";
   private static final String HOME_FILE = "home.txt";
   /** 9B 모델을 읽는 데 하드디스크에서는 몇 분 걸릴 수 있다. */
   private static final Duration LOAD_WAIT = Duration.ofMinutes(5);
@@ -64,8 +65,20 @@ public final class AiEngine {
   private static final String KV_TYPE = "q8_0";
   /** 앞 대화 재사용 저장 칸(MB). 기본 8 GB 는 회사 PC 메모리에 크다. */
   private static final int CACHE_RAM_MB = 1024;
+  /** 작은 AI 의 글 길이(토큰)와 앞 대화 저장 칸(MB). 한 번 묻고 끝나는 일만 맡는다. */
+  private static final int HELPER_CONTEXT = 32768;
+  private static final int HELPER_CACHE_MB = 0;
+  /** 작은 AI 에 맡기는 글 길이(글자). 한글로만 적혀도 HELPER_CONTEXT 안에서 답 쓸 자리가 남는다. */
+  public static final int HELPER_LIMIT = 50_000;
+  /** 작은 AI 를 켤 때 PC 에 남아 있어야 하는 메모리. */
+  private static final long HELPER_MEMORY = 2_000L * 1024 * 1024;
   /** 엔진이 볼 그래픽 카드를 정하는 환경값(CUDA). 카드 uuid 를 쉼표로 잇는다. */
   private static final String VISIBLE_CARDS = "CUDA_VISIBLE_DEVICES";
+  /** 엔진이 부르는 카드 이름. 뒤에 VISIBLE_CARDS 에 적은 차례(0부터)가 붙는다. */
+  private static final String CUDA_DEVICE = "CUDA";
+  /** 모델 파일을 읽는 법(--load-mode). 이 값을 모르는 옛 엔진도 켜지게 환경값으로 준다. */
+  private static final String LOAD_MODE = "LLAMA_ARG_LOAD_MODE";
+  private static final String NO_MAPPING = "none";
   /** 카드 메모리를 읽지 못할 때 카드에 올라가는 것으로 보는 몫(바이트, 6 GB 노트북 기준). 나머지는 PC 메모리에 남는다. */
   private static final long GPU_SHARE = 4_500L * 1024 * 1024;
   /** 모델 외에 엔진이 쓰는 메모리(대화 칸 약 1 GB · 그림 읽기 보조 파일 약 1 GB · 실행 파일). */
@@ -203,8 +216,13 @@ public final class AiEngine {
   }
 
   /** 켜져 있고 답하는 엔진. 적어 둔 엔진이 꺼졌으면 기록을 지우고 비어 있음. */
-  public static Optional<Running> running() {
-    Path f = stateDir().resolve(STATE_FILE);
+  public static Optional<Running> running() { return running(STATE_FILE); }
+
+  /** 켜져 있는 작은 AI. */
+  public static Optional<Running> runningHelper() { return running(HELPER_FILE); }
+
+  private static Optional<Running> running(String state) {
+    Path f = stateDir().resolve(state);
     try {
       if (!Files.isRegularFile(f)) return Optional.empty();
       Running r = parseState(Files.readString(f, StandardCharsets.UTF_8));
@@ -287,12 +305,21 @@ public final class AiEngine {
    */
   public static String memoryWarning(Path model) throws IOException {
     long size = Files.size(model);
-    long need = Math.max(0, size - gpuShare(AiGpus.plan(model, running().orElse(null)))) + OVERHEAD;
+    long need = need(size, AiGpus.plan(model, running().orElse(null)));
     long free = freeMemory();
     if (free < 0 || free >= need) return null;
     return String.format("남은 메모리가 %.1f GB 인데 이 모델은 약 %.1f GB 가 더 필요합니다(그래픽 카드를 못 쓰면 %.1f GB).\n" +
                          "다른 프로그램을 닫거나 작은 모델을 고르세요.", gb(free), gb(need), gb(size + OVERHEAD));
   }
+
+  /** 크기가 size 인 모델을 cards 에 올릴 때 PC 에 더 있어야 하는 메모리. */
+  private static long need(long size, List<AiGpus.Gpu> cards) { return Math.max(0, size - gpuShare(cards)) + OVERHEAD; }
+
+  /**
+   * 카드로 올린 모델의 사본을 PC 메모리에 남기지 않고 올릴 수 있는가. 엔진은 모델 파일을 메모리에 걸쳐 두고 카드로 옮기는데, Windows 에서는 옮긴 뒤에도 놓지 않는다.
+   * 걸쳐 두지 않으면 카드에 다 못 올린 몫이 PC 메모리를 꼭 차지하므로, 그 몫이 남은 메모리에 들 때만.
+   */
+  static boolean noCopy(long size, List<AiGpus.Gpu> cards, long free) { return !cards.isEmpty() && free >= need(size, cards); }
 
   /** 고른 카드들에 올릴 수 있는 크기. */
   static long gpuShare(List<AiGpus.Gpu> cards) {
@@ -337,11 +364,15 @@ public final class AiEngine {
     Optional<Running> now = running();
     if (!restart && now.isPresent() && now.get().model().equals(model.getFileName().toString())) return now.get();
     Path ngram = separateNgram(model);
-    List<AiGpus.Gpu> cards = AiGpus.plan(model, now.orElse(null));
+    // 켜져 있던 엔진과 작은 AI 가 쓰던 카드를 다 비우고 고른다. 작은 AI 는 다음에 쓸 때 남는 카드에서 켜진다.
+    stopHelper();
     if (now.isPresent()) {
       progress.accept(restart ? "그래픽 카드를 바꾸려고 켜져 있는 엔진을 끕니다." : "다른 모델로 바꾸려고 켜져 있는 엔진을 끕니다.");
       stop();
     }
+    List<AiGpus.Gpu> all = AiGpus.cards();
+    List<AiGpus.Gpu> cards = AiGpus.plan(all, model, null);
+    AiGpus.Gpu vision = AiGpus.forVision(all, cards, visionFile(model), helperModel(home, model, AiGpus.spare(all, cards)));
     Files.createDirectories(stateDir());
     List<String> failures = new ArrayList<>();
     for (String variant : VARIANTS) {
@@ -351,7 +382,9 @@ public final class AiEngine {
         continue;
       }
       progress.accept(label(variant) + "로 모델을 올리는 중입니다(처음에는 1~3분 걸립니다).");
-      String failure = tryStart(exe, variant, model, ngram, variant.equals(CPU) ? List.of() : cards, progress);
+      String failure = tryStart(exe, variant, model, ngram, variant.equals(CPU) ? List.of() : cards, variant.equals(CPU) ? null : vision, false, progress);
+      // 그림 읽기를 남는 카드에 못 올리면 PC 메모리에 두고 다시 켠다.
+      if (failure != null && vision != null && !variant.equals(CPU)) failure = tryStart(exe, variant, model, ngram, cards, null, false, progress);
       if (failure == null) return running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
       failures.add(label(variant) + ": " + failure);
       progress.accept(label(variant) + " 실패: " + failure);
@@ -363,18 +396,68 @@ public final class AiEngine {
     return variant.equals("cuda") ? "그래픽 카드(CUDA)" : "CPU";
   }
 
-  /** 성공하면 null, 실패하면 까닭. */
-  private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, Consumer<String> progress)
+  /**
+   * 큰 모델을 올리고 남는 그래픽 카드에서 도는 작은 AI. 꺼져 있으면 켠다.
+   * 카드가 하나뿐이거나, 남는 카드에 들어가는 다른 모델이 models 에 없거나, 켜지 못하면 비어 있음(그러면 큰 모델에 묻는다).
+   *
+   * @param model 큰 모델. 지금 켜진 엔진이 있으면 그 모델로 본다
+   */
+  public static synchronized Optional<Running> helper(Path home, Path model, Consumer<String> progress) throws IOException, InterruptedException {
+    Optional<Running> on = runningHelper();
+    if (on.isPresent()) return on;
+    Running main = running().orElse(null);
+    Path big = main == null ? model : home.resolve(MODELS).resolve(main.model());
+    List<AiGpus.Gpu> all = AiGpus.cards();
+    AiGpus.Gpu card = all.size() < 2 ? null : AiGpus.spare(all, main == null ? AiGpus.plan(all, big, null) : AiGpus.usedCards(all, main));
+    Path small = helperModel(home, big, card);
+    Path exe = serverExe(home, VARIANTS.get(0));
+    long free = freeMemory();
+    if (small == null || !Files.isRegularFile(exe) || free >= 0 && free < HELPER_MEMORY || (card.uuid() + small).equals(helperFailed)) return Optional.empty();
+    progress.accept("남는 그래픽 카드 " + card.name() + " 에 작은 AI(" + shortName(small.getFileName().toString()) + ")를 올리는 중입니다.");
+    Files.createDirectories(stateDir());
+    if (tryStart(exe, VARIANTS.get(0), small, null, List.of(card), null, true, progress) == null) return runningHelper();
+    helperFailed = card.uuid() + small;
+    return Optional.empty();
+  }
+
+  /** 켜지 못한 카드와 모델. IDE 를 다시 켤 때까지 또 켜 보지 않는다. */
+  private static String helperFailed;
+
+  /** card 에 통째로 들어가는, big 이 아닌 가장 큰 모델. 없거나 card 가 null 이면 null. */
+  public static Path helperModel(Path home, Path big, AiGpus.Gpu card) throws IOException {
+    if (card == null) return null;
+    Path best = null;
+    long size = 0;
+    for (Path m : models(home)) {
+      if (big != null && m.getFileName().equals(big.getFileName()) || !missingShards(m).isEmpty()) continue;
+      long bytes = modelBytes(m);
+      if (bytes <= size || !AiGpus.fits(bytes, card)) continue;
+      best = m;
+      size = bytes;
+    }
+    return best;
+  }
+
+  /** 성공하면 null, 실패하면 까닭. vision 은 그림 읽기 보조 파일을 올릴 다른 카드(없으면 PC 메모리), helper 면 남는 카드의 작은 AI. */
+  private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, boolean helper, Consumer<String> progress)
     throws IOException, InterruptedException {
     int port = freePort();
-    Path log = stateDir().resolve("engine-" + variant + ".log");
+    Path log = stateDir().resolve("engine-" + (helper ? "helper" : variant) + ".log");
     List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-m", model.toString(), "--host", "127.0.0.1", "--port", String.valueOf(port),
-                               "-c", String.valueOf(CONTEXT), "-ctk", KV_TYPE, "-ctv", KV_TYPE, "-np", "1", "--cache-ram", String.valueOf(CACHE_RAM_MB),
+                               "-c", String.valueOf(helper ? HELPER_CONTEXT : CONTEXT), "-ctk", KV_TYPE, "-ctv", KV_TYPE, "-np", "1", "--cache-ram", String.valueOf(helper ? HELPER_CACHE_MB : CACHE_RAM_MB),
                                "--jinja", "--no-webui", "-a", "moa"));
     if (variant.equals(CPU)) cmd.addAll(List.of("-ngl", "0"));
-    Path vision = visionFile(model);
-    // 그림 읽기 보조 파일은 PC 메모리에 둔다(그래픽 카드 6 GB 는 모델 층에 쓴다).
-    if (vision != null) cmd.addAll(List.of("--mmproj", vision.toString(), "--no-mmproj-offload"));
+    Path eyes = helper ? null : visionFile(model);
+    if (eyes != null) {
+      cmd.addAll(List.of("--mmproj", eyes.toString()));
+      // 그림 읽기 보조 파일은 남는 카드에, 없으면 PC 메모리에 둔다(모델을 올린 카드는 모델 층에 쓴다).
+      if (vision == null) cmd.add("--no-mmproj-offload");
+      else {
+        List<String> names = new ArrayList<>();
+        for (int k = 0; k < cards.size(); k++) names.add(CUDA_DEVICE + k);
+        cmd.addAll(List.of("--device", String.join(",", names), "--mmproj-device", CUDA_DEVICE + cards.size()));
+      }
+    }
     // 4 GB 가 넘는 ngram 표는 엔진이 디스크에서 필요한 줄만 읽는다(메모리에 다 올리지 않음).
     if (ngram != null) cmd.addAll(List.of("--ple", ngram.toString()));
     ProcessBuilder pb = new ProcessBuilder(cmd).directory(exe.getParent().toFile()).redirectErrorStream(true)
@@ -382,7 +465,9 @@ public final class AiEngine {
     if (!cards.isEmpty()) {
       List<String> ids = new ArrayList<>();
       for (AiGpus.Gpu g : cards) ids.add(g.uuid());
+      if (vision != null) ids.add(vision.uuid());
       pb.environment().put(VISIBLE_CARDS, String.join(",", ids));
+      if (helper || noCopy(modelBytes(model), cards, freeMemory())) pb.environment().put(LOAD_MODE, NO_MAPPING);
     }
     Process p;
     try {
@@ -399,9 +484,9 @@ public final class AiEngine {
         return why + tail(log);
       }
       if (healthy(port)) {
-        Files.writeString(stateDir().resolve(STATE_FILE), formatState(new Running(port, p.pid(), model.getFileName().toString(), variant)),
+        Files.writeString(stateDir().resolve(helper ? HELPER_FILE : STATE_FILE), formatState(new Running(port, p.pid(), model.getFileName().toString(), variant)),
                           StandardCharsets.UTF_8);
-        AiGpus.remember(p.pid(), cards);
+        if (!helper) AiGpus.remember(p.pid(), cards);
         progress.accept(label(variant) + "로 켰습니다.");
         return null;
       }
@@ -427,9 +512,16 @@ public final class AiEngine {
     }
   }
 
-  /** 적어 둔 엔진을 끄고 기록을 지운다. 기록에 적힌 프로세스(우리가 켠 엔진)만 끈다. */
+  /** 적어 둔 엔진과 작은 AI 를 끄고 기록을 지운다. 기록에 적힌 프로세스(우리가 켠 엔진)만 끈다. */
   public static void stop() throws IOException {
-    Path f = stateDir().resolve(STATE_FILE);
+    stopHelper();
+    stop(STATE_FILE);
+  }
+
+  public static void stopHelper() throws IOException { stop(HELPER_FILE); }
+
+  private static void stop(String state) throws IOException {
+    Path f = stateDir().resolve(state);
     if (!Files.isRegularFile(f)) return;
     Running r = parseState(Files.readString(f, StandardCharsets.UTF_8));
     if (r != null) {

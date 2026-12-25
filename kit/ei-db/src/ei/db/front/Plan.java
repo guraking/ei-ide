@@ -17,8 +17,8 @@ import java.util.regex.Pattern;
  * @param steps     고칠 차례대로
  */
 public record Plan(List<String> questions, List<Step> steps) {
-  /** 파일 하나에서 할 일. path 는 AI 나 사용자가 적은 경로, fresh 면 새로 만들 파일. */
-  public record Step(String path, boolean fresh, String task, String why) {}
+  /** 파일 하나에서 할 일. title 은 카드에 보일 한 줄(없으면 빈 글), path 는 AI 나 사용자가 적은 경로, fresh 면 새로 만들 파일, task 는 한 줄에 하나씩. */
+  public record Step(String title, String path, boolean fresh, String task, String why) {}
 
   /** 계획을 묻는 질문 뒤에 붙인다. */
   public static final String ASK = """
@@ -33,6 +33,8 @@ public record Plan(List<String> questions, List<Step> steps) {
       - MyBatis 의 SQL 은 매퍼 인터페이스가 아니라 매퍼 XML 파일에서 고친다. 자바 클래스의 메서드는 자바 파일에서만 부른다. SQL 이나 화면에서 부르게 적지 않는다. 화면에 보여 달라는 요청이면 받은 화면 파일(vue · jsp 따위)까지 적는다.
       - 요청이 자바 유틸(Util · Helper)로 계산하라고 했으면 SQL 로 다시 계산하지 않는다. 계산에 쓸 칼럼을 쿼리에서 읽고, 서비스가 조회한 결과 목록을 돌며 유틸을 불러 DTO 필드에 넣는다. 조회 조건(파라미터) 객체에 넣지 않는다.
       - 정한 것만 적는다. 까닭은 한 문장이다. 고민 · 다른 방법 · 고쳐 쓴 말은 적지 않는다.
+      - 제목은 화면을 쓰는 사람이 알아들을 말로 무엇이 달라지는지 한 줄로 적는다. 변수 · 메서드 이름은 적지 않는다.
+      - 할 일은 고칠 것 하나에 한 줄씩 「- 」 로 나눠 적는다. 한 줄은 「메서드나 변수 이름: 무엇을 어떻게」 로 짧게 쓴다. 여러 가지를 한 문장에 잇지 않는다.
       - 할 일에는 메서드 · 필드 · 쿼리 id · 칼럼 이름까지 적는다. 앞 단계에서 정한 이름을 뒤 단계에서 그대로 쓴다.
       물어볼 것이 있으면
       ### 물어볼 것
@@ -40,7 +42,10 @@ public record Plan(List<String> questions, List<Step> steps) {
       없으면
       ### 계획
       1. 파일: 경로
-         할 일: 무엇을 어떻게 고칠지
+         제목: 무엇이 달라지는지 한 줄
+         할 일:
+         - 이름: 무엇을 어떻게 고칠지
+         - 이름: 무엇을 어떻게 고칠지
          까닭: 왜 고치는지
       """;
 
@@ -72,7 +77,7 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern HEADING = Pattern.compile("^\\s*(?:#{1,6}\\s*(.+?)|\\[([^\\]]+)])\\s*[:：]?\\s*$");
   private static final Pattern ASKING = Pattern.compile("물어볼|질문|확인할|확인이? 필요");
   private static final Pattern PLANNING = Pattern.compile("계획|단계|순서|고칠");
-  private static final Pattern FIELD = Pattern.compile("^\\s*(?:[-•]\\s+)?(?:(?:\\d{1,2}[.)]|단계\\s*\\d+[.:)]?|\\d+\\s*단계[.:)]?)\\s*)?(새(?:로운|로 만들)?\\s*파일|파일(?:\\s*경로)?|할\\s*일|작업|까닭|이유)\\s*[:：]\\s*(.*)$");
+  private static final Pattern FIELD = Pattern.compile("^\\s*(?:[-•]\\s+)?(?:(?:\\d{1,2}[.)]|단계\\s*\\d+[.:)]?|\\d+\\s*단계[.:)]?)\\s*)?(새(?:로운|로 만들)?\\s*파일|파일(?:\\s*경로)?|제목|할\\s*일|작업|까닭|이유)\\s*[:：]\\s*(.*)$");
   private static final Pattern ITEM = Pattern.compile("^\\s*(?:#{1,6}\\s*)?(?:\\d{1,2}[.)]|단계\\s*\\d+[.:)]?|\\d+\\s*단계[.:)]?)\\s*(.*)$");
   private static final Pattern BULLET = Pattern.compile("^\\s*(?:[-•]|\\d{1,2}[.)])\\s+(.*)$");
   private static final Pattern FILE = Pattern.compile("(?:[\\w$가-힣.@-]+[/\\\\])*[\\w$가-힣.@-]+\\.(?:java|kt|xml|vue|jsx?|tsx?|mjs|cjs|sql|jspf?|html?|css|scss|properties|ya?ml|json|gradle|kts|md|txt|pks|pkb|prc|fnc)(?![\\w])");
@@ -90,6 +95,7 @@ public record Plan(List<String> questions, List<Step> steps) {
     // 지금 이어 쓰는 단계.
     List<String> paths = List.of();
     boolean fresh = false;
+    StringBuilder title = new StringBuilder();
     StringBuilder task = new StringBuilder();
     StringBuilder why = new StringBuilder();
     StringBuilder into = task;
@@ -102,13 +108,13 @@ public record Plan(List<String> questions, List<Step> steps) {
       Matcher item = ITEM.matcher(line);
       boolean numbered = item.matches();
       if (!field && h.matches() && !(numbered && FILE.matcher(line).find())) {
-        String title = h.group(1) != null ? h.group(1) : h.group(2);
-        if (ASKING.matcher(title).find()) {
+        String head = h.group(1) != null ? h.group(1) : h.group(2);
+        if (ASKING.matcher(head).find()) {
           asking = true;
           planning = false;
           continue;
         }
-        if (PLANNING.matcher(title).find()) {
+        if (PLANNING.matcher(head).find()) {
           asking = false;
           planning = true;
           continue;
@@ -118,15 +124,29 @@ public record Plan(List<String> questions, List<Step> steps) {
         String key = f.group(1).replaceAll("\\s", "");
         String value = f.group(2).strip();
         if (key.endsWith("파일") || key.startsWith("파일")) {
-          add(steps, paths, fresh, task, why);
+          String ahead = paths.isEmpty() ? title.toString() : "";
+          add(steps, title, paths, fresh, task, why);
+          title.append(ahead);
           asking = false;
           planning = true;
           fresh = key.startsWith("새") || NEW.matcher(value).find();
           paths = files(value);
           into = task;
         }
+        else if (key.equals("제목")) {
+          // 파일보다 먼저 적은 제목은 다음 파일의 것이다.
+          if (numbered) {
+            add(steps, title, paths, fresh, task, why);
+            paths = List.of();
+          }
+          // 할 일에 적은 「- 제목: 칼럼 추가」 는 제목이 아니라 할 일이다.
+          if (title.isEmpty() && task.isEmpty()) title.append(value);
+          else join(into, line.strip());
+          // 제목은 한 줄이다. 뒤에 이어 쓴 글은 할 일이다.
+          into = task;
+        }
         else {
-          into = key.equals("할일") || key.equals("작업") ? task : why;
+          into = key.equals("까닭") || key.equals("이유") ? why : task;
           join(into, value);
         }
         continue;
@@ -141,7 +161,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       // 「1. OrderMapper.xml: 조건 추가」 처럼 한 줄로 적은 단계.
       Matcher file = FILE.matcher(line);
       if (planning && numbered && file.find()) {
-        add(steps, paths, fresh, task, why);
+        add(steps, title, paths, fresh, task, why);
         fresh = NEW.matcher(line).find();
         paths = List.of(slash(file.group()));
         String rest = NEW.matcher(line.substring(file.end())).replaceAll("").replaceFirst("^[\\s:：)\\]—–-]+", "").strip();
@@ -150,7 +170,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       }
       else if (!paths.isEmpty()) join(into, line.strip());
     }
-    add(steps, paths, fresh, task, why);
+    add(steps, title, paths, fresh, task, why);
     questions.removeIf(q -> q.replaceAll("[\\s.()]", "").matches("없음|없습니다|없다|해당없음"));
     return new Plan(List.copyOf(questions), List.copyOf(steps));
   }
@@ -242,17 +262,18 @@ public record Plan(List<String> questions, List<Step> steps) {
     return out;
   }
 
-  private static void add(List<Step> steps, List<String> paths, boolean fresh, StringBuilder task, StringBuilder why) {
+  private static void add(List<Step> steps, StringBuilder title, List<String> paths, boolean fresh, StringBuilder task, StringBuilder why) {
     for (String p : paths) {
       int same = -1;
       for (int i = 0; i < steps.size(); i++) if (steps.get(i).path().equals(p)) same = i;
-      if (same < 0) steps.add(new Step(p, fresh, task.toString(), why.toString()));
+      if (same < 0) steps.add(new Step(title.toString(), p, fresh, task.toString(), why.toString()));
       // 같은 파일을 두 단계로 적었으면 한 단계로 모은다.
       else {
         Step s = steps.get(same);
-        steps.set(same, new Step(p, s.fresh(), lines(s.task(), task.toString()), lines(s.why(), why.toString())));
+        steps.set(same, new Step(s.title().isEmpty() ? title.toString() : s.title(), p, s.fresh(), lines(s.task(), task.toString()), lines(s.why(), why.toString())));
       }
     }
+    title.setLength(0);
     task.setLength(0);
     why.setLength(0);
   }
@@ -287,11 +308,31 @@ public record Plan(List<String> questions, List<Step> steps) {
     return b.toString().stripTrailing();
   }
 
+  /** 코드 이름으로 볼 것: 메서드() · camelCase · 밑줄 · 점으로 이은 이름 · 파일 이름. */
+  private static final Pattern NAMED = Pattern.compile("(?<![\\w$./])[A-Za-z_$][\\w$]*(?:[./-][\\w$]+)*(?:\\(\\))?(?![\\w$])");
+  private static final Pattern CODED = Pattern.compile(".*(?:\\(\\)|[a-z\\d][A-Z]|_|\\w\\.\\w).*");
+  private static final Pattern FIRST = Pattern.compile("^([A-Za-z_$][\\w$.]*)(?=\\s*[:：])");
+
+  /** 카드에 보일 할 일: 한 줄에 하나씩, 코드 이름은 `코드` 로 감싼 마크다운. */
+  public static String markdown(String task) {
+    StringBuilder b = new StringBuilder();
+    for (String raw : task.split("\n")) {
+      String line = raw.strip().replaceFirst("^(?:[-•]|\\d{1,2}[.)])\\s+", "");
+      if (line.isEmpty()) continue;
+      Matcher first = FIRST.matcher(line);
+      String head = first.find() ? "`" + first.group(1) + "`" : "";
+      String rest = NAMED.matcher(line.substring(head.isEmpty() ? 0 : first.end())).replaceAll(m -> Matcher.quoteReplacement(CODED.matcher(m.group()).matches() ? "`" + m.group() + "`" : m.group()));
+      b.append("- ").append(head).append(rest).append('\n');
+    }
+    return b.toString();
+  }
+
   private static String list(List<Step> steps) {
     StringBuilder b = new StringBuilder();
     int n = 0;
     for (Step s : steps) {
       b.append(++n).append(s.fresh() ? ". 새 파일: " : ". 파일: ").append(s.path()).append('\n');
+      if (!s.title().isBlank()) b.append("   제목: ").append(s.title()).append('\n');
       b.append("   할 일: ").append(s.task().replace("\n", "\n   ")).append('\n');
       if (!s.why().isBlank()) b.append("   까닭: ").append(s.why().replace("\n", "\n   ")).append('\n');
     }

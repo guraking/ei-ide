@@ -13,7 +13,6 @@ import com.intellij.psi.search.FilenameIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.util.text.EditDistance;
-import ei.db.ai.AiParts;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
 import ei.db.ai.ide.RealMethods;
@@ -40,7 +39,7 @@ import java.util.regex.Pattern;
  * 모두 읽기 동작 안에서, 화면 스레드가 아닌 곳에서 부른다.
  */
 public final class SourceFinder {
-  /** 소스 하나의 글 길이(글자). 넘으면 물어본 메서드 · 쿼리만 보낸다. */
+  /** 클래스 하나의 메서드 목록 글 길이(글자). */
   private static final int ONE = 12_000;
   private static final int SIMILAR = 5;
   private static final int CANDIDATES = 8;
@@ -49,8 +48,8 @@ public final class SourceFinder {
   private static final List<String> FRONT = List.of("vue", "ts", "js", "tsx", "jsx", "mjs", "cjs");
   private static final Pattern FILE_NAME = Pattern.compile(".*\\.(?:java|kt|xml|vue|[mc]?js|jsx|tsx?|sql|jspf?|html?|css|scss|properties|ya?ml|json|gradle|kts|md|txt|pks|pkb|prc|fnc)", Pattern.CASE_INSENSITIVE);
 
-  /** 찾은 소스 하나. file 은 프로젝트 파일이 아니면(라이브러리) null, name 은 AI 가 달라고 한 이름. */
-  public record Source(String name, String label, @Nullable VirtualFile file, String text) {}
+  /** 찾은 소스 하나. file 은 프로젝트 파일이 아니면(라이브러리) null, name 은 AI 가 달라고 한 이름, text 는 파일 전체, asked 는 물어본 메서드 · 쿼리(소문자, 파일을 물었으면 빈 것). */
+  public record Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked) {}
 
   /** 찾은 것들과, 못 찾았거나 여럿인 이름을 AI 에게 알리는 글. */
   public record Found(List<Source> sources, List<String> notes, List<String> missing) {}
@@ -176,7 +175,7 @@ public final class SourceFinder {
     // 라이브러리(jar)에만 있는 클래스는 메서드 목록을 보낸다.
     String type = Character.isUpperCase(last.charAt(0)) || parts.length == 1 ? last : parts[parts.length - 2];
     String real = Character.isUpperCase(type.charAt(0)) ? RealMethods.describe(project, null, type, Set.of(), RealMethods.LIMIT) : "";
-    if (!real.isEmpty()) out.add(new Source(name, type, null, real));
+    if (!real.isEmpty()) out.add(new Source(name, type, null, real, Set.of()));
   }
 
   private static @Nullable VirtualFile file(com.intellij.psi.PsiElement e) { return e.getContainingFile() == null ? null : e.getContainingFile().getVirtualFile(); }
@@ -222,7 +221,7 @@ public final class SourceFinder {
   private void add(List<Source> out, String name, VirtualFile f, Set<String> asked) {
     for (Source s : out) if (f.equals(s.file()) && s.name().equals(name)) return;
     String text = text(f);
-    if (!text.isEmpty()) out.add(new Source(name, path(project, f), f, AiParts.shorten(text, asked, ONE)));
+    if (!text.isEmpty()) out.add(new Source(name, path(project, f), f, text, asked));
   }
 
   private String text(VirtualFile f) { return working.containsKey(f) ? working.get(f) : MapperFiles.text(f); }

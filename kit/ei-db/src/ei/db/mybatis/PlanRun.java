@@ -55,6 +55,7 @@ public final class PlanRun {
   public static final class Step {
     /** 고칠 파일. 새 파일이거나 못 찾았으면 null. */
     public @Nullable VirtualFile file;
+    public final String title;
     public String path;
     public boolean fresh;
     public String task;
@@ -72,7 +73,8 @@ public final class PlanRun {
     /** AI 가 답한 고친 묶음이나 새 파일 글. 뒤 단계에 보낸다. */
     private @Nullable NewFile answer;
 
-    public Step(@Nullable VirtualFile file, String path, boolean fresh, String task, String why) {
+    public Step(@Nullable VirtualFile file, String title, String path, boolean fresh, String task, String why) {
+      this.title = title;
       this.file = file;
       this.path = path;
       this.fresh = fresh;
@@ -96,8 +98,8 @@ public final class PlanRun {
   }
 
   /** 한 번 실행할 때의 단계. 화면에서 뜬 것이라 실행하는 동안 바뀌지 않는다. */
-  private record In(int index, Step step, @Nullable VirtualFile file, String path, boolean fresh, String task, String why, Set<String> removed, Set<String> added) {
-    Plan.Step plan() { return new Plan.Step(path, fresh, task, why); }
+  private record In(int index, Step step, @Nullable VirtualFile file, String title, String path, boolean fresh, String task, String why, Set<String> removed, Set<String> added) {
+    Plan.Step plan() { return new Plan.Step(title, path, fresh, task, why); }
   }
 
   /** 실행할 것들. last 면 이 뒤에 남은 단계가 없어 컴파일해 본다. */
@@ -126,10 +128,12 @@ public final class PlanRun {
   private static final int FIX_FILES = 4;
   private static final int ERRORS_SHOWN = 8;
   /** 이보다 긴 자바 · 매퍼 XML 은 할 일에 나온 메서드 · 쿼리만 보낸다. */
-  private static final int WHOLE = 16_000;
-  /** 할 일에 이름이 나온 관련 소스를 미리 보내는 길이(글자)와 이름 수. */
-  private static final int RELATED = 20_000;
+  private static final int WHOLE = NewFile.MAX_FILE;
+  /** 할 일에 이름이 나온 관련 소스를 미리 보내는 길이(글자)와 이름 수. 한 번에 보낼 글 길이 안에서. */
+  private static final int RELATED = 60_000;
   private static final int MENTIONED = 8;
+  /** 관련 소스의 머리글 · 패키지 줄이 쓰는 길이(글자). */
+  private static final int HEADS = 2_000;
   /** 화면에 글자 수를 다시 적는 간격(글자). */
   private static final int TICK = 200;
   private static final long SOURCE_AGE = 10_000;
@@ -166,13 +170,13 @@ public final class PlanRun {
     for (Plan.Step s : plan.steps()) {
       List<VirtualFile> found = finder.files(s.path());
       boolean wrong = s.fresh() && !found.isEmpty() && s.path().contains("/") && !SourceFinder.path(project, found.get(0)).endsWith(s.path());
-      if (found.size() == 1 && !wrong) out.add(new Step(found.get(0), SourceFinder.path(project, found.get(0)), false, s.task(), s.why()));
+      if (found.size() == 1 && !wrong) out.add(new Step(found.get(0), s.title(), SourceFinder.path(project, found.get(0)), false, s.task(), s.why()));
       else if (s.fresh()) {
         String at = finder.newPath(s.path());
-        out.add(new Step(null, at == null ? s.path() : SourceFinder.path(project, at), true, s.task(), s.why()));
+        out.add(new Step(null, s.title(), at == null ? s.path() : SourceFinder.path(project, at), true, s.task(), s.why()));
       }
       else {
-        out.add(new Step(null, s.path(), false, s.task(), s.why()));
+        out.add(new Step(null, s.title(), s.path(), false, s.task(), s.why()));
         if (found.isEmpty()) missing.add(finder.missing(s.path()));
         else {
           List<String> paths = new ArrayList<>();
@@ -201,7 +205,7 @@ public final class PlanRun {
   /** 지금 화면에 적힌 계획을 AI 에게 보일 글. 뺀 단계는 적지 않는다. */
   public String text() {
     List<Plan.Step> out = new ArrayList<>();
-    for (Step s : steps) if (s.on) out.add(new Plan.Step(s.path, s.fresh, s.task, s.why));
+    for (Step s : steps) if (s.on) out.add(new Plan.Step(s.title, s.path, s.fresh, s.task, s.why));
     return new Plan(List.of(), out).text();
   }
 
@@ -265,11 +269,11 @@ public final class PlanRun {
   /**
    * 할 일을 떠 둔다. 화면 스레드에서 부른다.
    *
-   * @param one     한 단계만. 아니면 남은 단계 모두
+   * @param to      이 자리의 단계까지. 앞의 남은 단계도 같이 한다
    * @param request 요청과, 계획을 세우며 주고받은 말
    * @param current 보고 있는 파일. 없으면 null
    */
-  public Job prepare(boolean one, String request, @Nullable DbConfig db, @Nullable VirtualFile current) {
+  public Job prepare(int to, String request, @Nullable DbConfig db, @Nullable VirtualFile current) {
     keepEdits();
     close();
     doing = "";
@@ -278,14 +282,14 @@ public final class PlanRun {
     for (int i = 0; i < steps.size(); i++) {
       Step s = steps.get(i);
       if (!s.on) continue;
-      In in = new In(i, s, s.file, s.path, s.fresh, s.task, s.why, Set.copyOf(s.removed), Set.copyOf(s.added));
+      In in = new In(i, s, s.file, s.title, s.path, s.fresh, s.task, s.why, Set.copyOf(s.removed), Set.copyOf(s.added));
       j.all.add(in.plan());
       if (s.file != null) j.near.add(s.file);
       if (s.answer != null) j.before.add(s.answer);
-      if (s.state == State.READY && (!one || j.steps.isEmpty())) j.steps.add(in);
+      if (s.state == State.READY && i <= to) j.steps.add(in);
     }
     j.base = new LinkedHashMap<>(works);
-    j.last = !one || next(0) < 0 || j.steps.isEmpty() || next(j.steps.get(0).index() + 1) < 0;
+    j.last = next(to + 1) < 0;
     return j;
   }
 
@@ -359,9 +363,10 @@ public final class PlanRun {
     }
     Set<String> already = new HashSet<>();
     List<SourceShare.Sent> sent = new ArrayList<>();
-    String known = known(job, in, w, working, already, sent, fresh);
+    Plan.Step plan = new Plan.Step(in.title, shownPath, fresh, in.task, in.why);
+    int used = Plan.user(job.request, job.all, tables.schema(), job.before, "", plan, shown).length() + RealMethods.LIMIT;
+    String known = known(job, in, w, working, already, sent, fresh, AiParts.TOTAL_LIMIT - used - HEADS);
     show(in.step, sent);
-    Plan.Step plan = new Plan.Step(shownPath, fresh, in.task, in.why);
     String user = Plan.user(job.request, job.all, tables.schema(), job.before, known, plan, shown);
     if (user.length() > AiParts.TOTAL_LIMIT) {
       user = Plan.user(job.request, job.all, tables.schema(), job.before, "", plan, shown);
@@ -449,7 +454,7 @@ public final class PlanRun {
   }
 
   /** 이 단계에 미리 보낼 것: 이 파일이 쓰는 클래스의 실제 메서드, 할 일에 이름이 나온 파일 · 짝 매퍼, 새 파일의 본보기, 사용자가 더한 소스. */
-  private String known(Job job, In in, Work w, Map<VirtualFile, String> working, Set<String> already, List<SourceShare.Sent> sent, boolean fresh) {
+  private String known(Job job, In in, Work w, Map<VirtualFile, String> working, Set<String> already, List<SourceShare.Sent> sent, boolean fresh, int room) {
     Set<String> names = new LinkedHashSet<>(in.added);
     Matcher m = MENTION.matcher(in.task + "\n" + in.why);
     while (m.find() && names.size() < MENTIONED) names.add(m.group());
@@ -461,10 +466,10 @@ public final class PlanRun {
     List<SourceFinder.Source> sources = SourceShare.mentioned(project, List.copyOf(names), working, job.near, in.removed, w.file);
     if (fresh && !in.removed.contains(SourceFinder.path(project, w.sample))) {
       String text = working.containsKey(w.sample) ? working.get(w.sample) : ReadAction.compute(() -> MapperFiles.text(w.sample));
-      if (name(w.path).endsWith("." + w.sample.getExtension())) sources.add(0, new SourceFinder.Source("본보기", SourceFinder.path(project, w.sample), w.sample, AiParts.shorten(text, Set.of(), RELATED / 2)));
+      if (name(w.path).endsWith("." + w.sample.getExtension())) sources.add(0, new SourceFinder.Source("본보기", SourceFinder.path(project, w.sample), w.sample, text, Set.of()));
     }
     StringBuilder b = new StringBuilder();
-    SourceShare.sources(b, sources, sent, notes, already, RELATED);
+    SourceShare.sources(b, sources, sent, notes, already, Math.min(RELATED, room));
     Set<Path> whole = new HashSet<>();
     for (SourceFinder.Source s : sources) if (s.file() != null && s.file().isInLocalFileSystem()) whole.add(s.file().toNioPath());
     String real = w.path.endsWith(".java")
@@ -508,7 +513,12 @@ public final class PlanRun {
       }
       List<String> names = Plan.needs(answer);
       say(step, EiDbBundle.message("ai.need.finding", String.join(", ", names)));
-      SourceShare.Shared more = SourceShare.share(project, names, working, job.near, removed, already, job.db);
+      int room = AiParts.more(messages);
+      if (room < SourceShare.LEAST) {
+        messages.add(AiChat.Message.user(SourceShare.ENOUGH));
+        continue;
+      }
+      SourceShare.Shared more = SourceShare.share(project, names, working, job.near, removed, already, job.db, room);
       for (SourceShare.Sent s : more.sent()) if (!sent.contains(s)) sent.add(s);
       if (step != null) show(step, sent);
       messages.add(AiChat.Message.user(more.text()));
@@ -766,7 +776,7 @@ public final class PlanRun {
     Map<VirtualFile, String> working = working(now);
     String known = ReadAction.nonBlocking(() -> RealMethods.describe(project, w.file, errors, Set.of(), RealMethods.LIMIT)).expireWhen(project::isDisposed).executeSynchronously();
     List<Plan.Step> all = job.all;
-    String head = Plan.user(job.request, all, "", job.before, known, new Plan.Step(shownPath, false, "아래 [컴파일 에러] 를 고친다.", ""), "");
+    String head = Plan.user(job.request, all, "", job.before, known, new Plan.Step("", shownPath, false, "아래 [컴파일 에러] 를 고친다.", ""), "");
     List<AiChat.Message> messages = new ArrayList<>(List.of(AiChat.Message.system(Plan.system(false, job.rules, kind(job))), AiChat.Message.user(head + "\n" + Plan.errors(shownPath, errors, shown))));
     List<SourceShare.Sent> sent = new ArrayList<>();
     String answer = talk(job, null, Set.of(), messages, working, new HashSet<>(), sent, chat, stop);
@@ -827,11 +837,13 @@ public final class PlanRun {
     return out;
   }
 
-  /** 고친 파일들을 한 번에 보여 준다. 사용자가 적용해야 소스가 바뀐다. done 은 적용하거나 되돌린 뒤에(남은 변경이 없으면 true). 화면 스레드에서 부른다. */
-  public void review(java.util.function.Consumer<Boolean> done) {
+  /** 고친 파일들을 한 번에 보여 준다. at 이 있으면 그 단계의 파일을 고른 채로, 그 파일에 바뀐 것이 없으면 열지 않고 false. 사용자가 적용해야 소스가 바뀐다. done 은 적용하거나 되돌린 뒤에(남은 변경이 없으면 true). 화면 스레드에서 부른다. */
+  public boolean review(@Nullable Step at, java.util.function.Consumer<Boolean> done) {
     if (open != null && open.isVisible()) {
+      if (at != null && !has(rows, at.path)) return false;
+      if (at != null) open.select(at.path);
       open.toFront();
-      return;
+      return true;
     }
     if (rows.isEmpty()) {
       List<FixReview.Edited> out = new ArrayList<>();
@@ -843,7 +855,7 @@ public final class PlanRun {
       }
       rows = out;
     }
-    if (rows.isEmpty()) return;
+    if (rows.isEmpty() || at != null && !has(rows, at.path)) return false;
     List<FixReview.Edited> shown = rows;
     open = new FixReview(project, shown, () -> {
       Set<String> on = new HashSet<>();
@@ -865,7 +877,9 @@ public final class PlanRun {
       changed.run();
       done.accept(!left && !on.isEmpty());
     }, true);
+    if (at != null) open.select(at.path);
     open.show();
+    return true;
   }
 
   private static boolean has(List<FixReview.Edited> rows, String path) {
