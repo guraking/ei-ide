@@ -1,0 +1,344 @@
+package ei.db.mybatis;
+
+import ei.db.ai.AiLinks;
+import ei.db.ai.AiNames;
+import ei.db.bench.SqlParts;
+import ei.db.front.AiEdits;
+import org.jetbrains.annotations.Nullable;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.IOException;
+import java.io.StringReader;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * AI 가 고친 글을 원본과 견줘 빠지거나 달라진 것을 찾는다. 한 줄에 한 가지. IntelliJ 클래스를 쓰지 않는다.
+ * 쿼리: 동적 태그 · 조건 · 파라미터 · 조회 칼럼 · 주석 · XML 에러. 자바 · 화면: 주석 · 메서드 · 어노테이션 · import · 태그 속성 · style.
+ */
+public final class AnswerLoss {
+  private AnswerLoss() {}
+
+  private static final Pattern CODE_COMMENT = Pattern.compile("\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`[^`]*`|<!--([\\s\\S]*?)-->|/\\*([\\s\\S]*?)\\*/|(?<!:)//([^\\n]*)");
+  private static final Pattern MARKUP = Pattern.compile("<([A-Za-z][\\w.:-]*)((?:\\s+[^\\s=>/]+(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|\\{[^}]*}))?)*)\\s*/?>");
+  private static final Pattern ATTRIBUTE = Pattern.compile("([^\\s=>/\"']+)(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|\\{[^}]*}))?");
+  private static final Pattern SCRIPT = Pattern.compile("(?is)(<script\\b[^>]*>)(.*?)(</script>)");
+  private static final Pattern STYLE = Pattern.compile("(?is)(<style\\b[^>]*>)(.*?)(</style>)");
+  private static final Pattern RULE = Pattern.compile("([^{};]+)\\{");
+  private static final Pattern ANNOTATION = Pattern.compile("(?m)^\\s*(@[A-Z]\\w*)");
+  private static final Pattern IMPORT = Pattern.compile("(?m)^\\s*import\\s+[^;\\n]*(?:\\{[^}]*}[^;\\n]*)?");
+  private static final Pattern IMPORTED = Pattern.compile("[A-Za-z_$][\\w$]*");
+  private static final Pattern STRINGS = Pattern.compile("\"[^\"\\n]*\"|'[^'\\n]*'");
+  private static final Set<String> IMPORT_WORDS = Set.of("import", "from", "static", "as", "type");
+
+  /** 문자열은 건너뛰고 주석만 잡는다. */
+  private static final Pattern COMMENT = Pattern.compile("'[^'\\n]*'|<!--([\\s\\S]*?)-->|/\\*([\\s\\S]*?)\\*/|--([^\\n]*)");
+  private static final Pattern PARAM = Pattern.compile("[#$]\\{\\s*([\\w.]+)");
+  private static final Pattern TAG = Pattern.compile("</?[A-Za-z][^>]*>|<!\\[CDATA\\[|]]>");
+  private static final Pattern SELECT = Pattern.compile("(?i)(?<![\\w$#.])(SELECT|FROM|WHERE)(?![\\w$#])");
+  private static final Pattern VIEW = Pattern.compile("(?i)(?<![\\w$#])(?:FROM|JOIN|AS|LATERAL)\\s*$");
+  private static final Pattern ITEM_HEAD = Pattern.compile("(?i)^\\s*(?:/\\*\\+.*?\\*/\\s*)?(?:DISTINCT|ALL|UNIQUE)\\s+");
+  private static final Pattern NAME = Pattern.compile("(?<![\\w$#])\"?([A-Za-z_][\\w$#]*)\"?\\s*$");
+  private static final Pattern NESTED = Pattern.compile("(?i)\\(\\s*(?:SELECT|WITH)\\b");
+  private static final Pattern PIECE = Pattern.compile("'(?:[^'])*'|\\s+|[^'\\s]+");
+  private static final List<String> CONDITIONS = List.of("if", "when");
+  /** 한 가지에 적는 것의 수와 하나의 글자 수. */
+  private static final int SHOWN = 12;
+  private static final int LONG = 120;
+
+  /** name 은 파일 이름. */
+  public static List<String> of(String name, String before, String after) {
+    if (before.isBlank() || before.equals(after)) return List.of();
+    if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after) : List.of();
+    List<String> out = new ArrayList<>();
+    if (AiEdits.elided(before, after)) out.add(ELIDED);
+    add(out, "없어진 메서드: ", gone(AiLinks.methods(before), AiLinks.methods(after)));
+    if (name.endsWith(".java")) add(out, "빠진 어노테이션: ", gone(all(ANNOTATION, before), all(ANNOTATION, after)));
+    if (PAGE.matcher(name).find()) {
+      add(out, "빠진 태그 속성: ", gone(attributes(before), attributes(after)));
+      add(out, "빠진 style: ", gone(styles(name, before), styles(name, after)));
+    }
+    Set<String> used = new LinkedHashSet<>(imported(before));
+    used.removeAll(imported(after));
+    String rest = IMPORT.matcher(STRINGS.matcher(after).replaceAll(" ")).replaceAll(" ");
+    used.removeIf(n -> count(rest, n) == 0);
+    add(out, "쓰는데 빠진 import: ", List.copyOf(used));
+    add(out, "빠진 주석: ", gone(comments(CODE_COMMENT, before), comments(CODE_COMMENT, after)));
+    return out;
+  }
+
+  private static final String ELIDED = "「나머지는 그대로」 처럼 줄여 쓴 곳이 있다";
+  private static final Pattern PAGE = Pattern.compile("\\.(?:vue|html?|jspf?|tag|[jt]sx|css|scss)$");
+
+  /** 지우라고 한 일이어도 고쳐야 하는 것인가: 문법 에러 · 줄여 쓴 곳 · 끊긴 것. */
+  public static boolean broken(String line) { return line.contains("XML 에러: ") || line.contains(ELIDED) || line.endsWith("끝까지 쓰지 않았다"); }
+
+  private static List<String> all(Pattern p, String text) {
+    List<String> out = new ArrayList<>();
+    Matcher m = p.matcher(text);
+    while (m.find()) out.add(m.group(1));
+    return out;
+  }
+
+  private static Set<String> imported(String text) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = IMPORT.matcher(text);
+    while (m.find()) {
+      String line = STRINGS.matcher(m.group()).replaceAll(" ").replaceAll("[\\w$.]+\\.", "").replaceAll("[\\w$]+\\s+as\\s", " ");
+      Matcher n = IMPORTED.matcher(line);
+      while (n.find()) if (!IMPORT_WORDS.contains(n.group())) out.add(n.group());
+    }
+    return out;
+  }
+
+  /** 「&lt;태그 속성&gt;」 과 「&lt;태그&gt;」. script · style 안은 보지 않는다. */
+  private static List<String> attributes(String text) {
+    String page = STYLE.matcher(SCRIPT.matcher(text).replaceAll("$1$3")).replaceAll("$1$3");
+    List<String> out = new ArrayList<>();
+    Matcher m = MARKUP.matcher(page.replaceAll("(?s)<!--.*?-->", " "));
+    while (m.find()) {
+      out.add("<" + m.group(1) + ">");
+      Matcher a = ATTRIBUTE.matcher(m.group(2));
+      while (a.find()) out.add("<" + m.group(1) + " " + a.group(1) + ">");
+    }
+    return out;
+  }
+
+  private static List<String> styles(String name, String text) {
+    StringBuilder css = new StringBuilder(name.endsWith("css") ? text : "");
+    Matcher m = STYLE.matcher(text);
+    while (m.find()) css.append(m.group(2)).append('\n');
+    List<String> out = new ArrayList<>();
+    for (String s : all(RULE, css.toString().replaceAll("(?s)/\\*.*?\\*/", " "))) out.add(s.strip());
+    return out;
+  }
+
+  /** 두 매퍼에 다 있고 글이 달라진 문장 · sql 조각마다 빠지거나 달라진 것. 한 줄에 한 가지. */
+  private static List<String> queries(String before, String after) {
+    List<String> out = new ArrayList<>();
+    Map<String, MapperDoc.Node> now = AnswerMerge.parts(MapperDoc.parse(after));
+    for (Map.Entry<String, MapperDoc.Node> e : AnswerMerge.parts(MapperDoc.parse(before)).entrySet()) {
+      MapperDoc.Node b = e.getValue();
+      MapperDoc.Node a = now.get(e.getKey());
+      if (a == null) {
+        out.add(b.attr("id") + " 이(가) 없어졌다");
+        continue;
+      }
+      String was = before.substring(b.start, b.end);
+      String is = after.substring(a.start, a.end);
+      if (!was.equals(is)) out.addAll(of(b.attr("id"), was, is, before, after));
+    }
+    return out;
+  }
+
+  /** 문장 하나. beforeAll · afterAll 은 그 문장이 든 글 전체로, 다른 조각으로 옮긴 것은 빠진 것으로 보지 않는다. */
+  static List<String> of(@Nullable String id, String before, String after, String beforeAll, String afterAll) {
+    List<String> out = new ArrayList<>();
+    String head = id == null || id.isEmpty() ? "" : id + " ";
+    int error = errorLine(before) > 0 ? 0 : errorLine(after);
+    if (error > 0) out.add(head + "XML 에러: " + cut(after.split("\n", -1)[Math.min(error, after.split("\n", -1).length) - 1]));
+    if (AiEdits.elided(before, after)) out.add(head + ELIDED);
+    add(out, head + "빠지거나 바뀐 태그 · 조건: ", gone(tags(before), tags(after), tags(beforeAll), tags(afterAll)));
+    add(out, head + "빠진 파라미터: ", gone(params(before), params(after), params(beforeAll), params(afterAll)));
+    Set<String> lost = new LinkedHashSet<>();
+    List<String> changed = new ArrayList<>();
+    Map<String, List<String>> was = columns(before);
+    Map<String, List<String>> is = columns(after);
+    was.forEach((name, all) -> {
+      List<String> left = is.get(name);
+      if (left == null) {
+        lost.add(name);
+        return;
+      }
+      List<String> rest = new ArrayList<>(left);
+      for (String one : all) {
+        // 서브쿼리를 조인으로 바꾸면 식이 달라지는 것이 맞다.
+        if (removeSame(rest, one) || NESTED.matcher(one).find()) continue;
+        changed.add(name + " (" + cut(one) + " → " + cut(rest.isEmpty() ? left.get(0) : rest.get(0)) + ")");
+      }
+    });
+    if (id != null) for (String n : AiNames.dropped(wrap(id, before), wrap(id, after))) {
+      String name = n.substring(n.indexOf(':') + 1).strip();
+      // 함수는 칼럼이 아니다. 「칼럼(+)」 은 칼럼이다.
+      if (Pattern.compile("(?i)(?<![\\w$])" + Pattern.quote(name) + "\\s*\\((?!\\s*\\+)").matcher(before).find()) continue;
+      if (!afterAll.contains(name) || !beforeAll.contains(name) || count(afterAll, name) < count(beforeAll, name)) if (lost.stream().noneMatch(name::equalsIgnoreCase)) lost.add(name);
+    }
+    add(out, head + "빠진 칼럼 · 테이블: ", List.copyOf(lost));
+    add(out, head + "식이 달라진 칼럼: ", changed);
+    add(out, head + "빠진 주석: ", gone(comments(COMMENT, before), comments(COMMENT, after), comments(COMMENT, beforeAll), comments(COMMENT, afterAll)));
+    return out;
+  }
+
+  /** 조회 칼럼의 이름들이 반 넘게 같은, 같은 쿼리를 고친 것인가. */
+  static boolean alike(String before, String after) {
+    Set<String> was = columns(before).keySet();
+    Set<String> is = new LinkedHashSet<>(columns(after).keySet());
+    is.retainAll(was);
+    return !was.isEmpty() && is.size() * 2 >= was.size();
+  }
+
+  private static String wrap(String id, String text) { return "<sql id=\"" + id + "\">" + text.replaceAll("</?(?:select|insert|update|delete|sql)\\b[^>]*>", " ") + "</sql>"; }
+
+  private static int count(String text, String name) {
+    int n = 0;
+    Matcher m = Pattern.compile("(?i)(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text);
+    while (m.find()) n++;
+    return n;
+  }
+
+  private static void add(List<String> out, String head, List<String> items) {
+    if (items.isEmpty()) return;
+    List<String> some = new ArrayList<>();
+    for (String s : items.subList(0, Math.min(SHOWN, items.size()))) some.add(cut(s));
+    out.add(head + String.join(", ", some) + (items.size() > SHOWN ? " 외 " + (items.size() - SHOWN) + "개" : ""));
+  }
+
+  private static String cut(String s) {
+    String one = s.strip().replaceAll("\\s+", " ");
+    return one.length() > LONG ? one.substring(0, LONG) + "…" : one;
+  }
+
+  private static List<String> gone(List<String> was, List<String> is) { return gone(was, is, was, is); }
+
+  /** was 에 있고 is 에 없는 것. 글 전체에서 줄지 않았으면(옮겼으면) 뺀다. 빈칸이 다른 것은 같은 것이다. */
+  private static List<String> gone(List<String> was, List<String> is, List<String> wasAll, List<String> isAll) {
+    List<String> rest = new ArrayList<>(is);
+    List<String> out = new ArrayList<>();
+    for (String s : was) if (!removeSame(rest, s) && same(isAll, s) < same(wasAll, s)) out.add(s);
+    return out;
+  }
+
+  private static boolean removeSame(List<String> in, String one) {
+    for (int k = 0; k < in.size(); k++) {
+      if (!plain(in.get(k)).equals(plain(one))) continue;
+      in.remove(k);
+      return true;
+    }
+    return false;
+  }
+
+  private static int same(List<String> all, String one) {
+    int n = 0;
+    for (String s : all) if (plain(s).equals(plain(one))) n++;
+    return n;
+  }
+
+  /** 문자열 밖의 빈칸 · 대소문자를 없앤 글. */
+  private static String plain(String s) {
+    StringBuilder b = new StringBuilder();
+    Matcher m = PIECE.matcher(s);
+    while (m.find()) if (!m.group().isBlank() || m.group().startsWith("'")) b.append(m.group().startsWith("'") ? m.group() : m.group().toUpperCase(Locale.ROOT));
+    return b.toString();
+  }
+
+  private static List<String> tags(String text) {
+    List<String> out = new ArrayList<>();
+    Deque<MapperDoc.Node> todo = new ArrayDeque<>(MapperDoc.parse(text).root.children);
+    while (!todo.isEmpty()) {
+      MapperDoc.Node n = todo.poll();
+      if (n.name == null) continue;
+      List<MapperDoc.Node> inside = new ArrayList<>(n.children);
+      for (int k = inside.size() - 1; k >= 0; k--) todo.addFirst(inside.get(k));
+      if (n.name.equals("mapper")) continue;
+      if (MapperDoc.STATEMENT_TAGS.contains(n.name) || n.name.equals("sql") || n.name.equals("resultMap")) {
+        n.attrs.forEach((k, v) -> {
+          if (!k.equals("id")) out.add(k + "=\"" + v + "\"");
+        });
+        continue;
+      }
+      StringBuilder b = new StringBuilder("<" + n.name);
+      if (CONDITIONS.contains(n.name)) b.append(" test=\"").append(n.attr("test")).append('"');
+      else n.attrs.forEach((k, v) -> b.append(' ').append(k).append("=\"").append(v).append('"'));
+      out.add(b.append('>').toString());
+    }
+    return out;
+  }
+
+  private static List<String> params(String text) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = PARAM.matcher(text);
+    while (m.find()) out.add(m.group(1));
+    return List.copyOf(out);
+  }
+
+  /** 주석의 줄마다. 문서 주석에 한 줄만 더해도 나머지는 같은 것이다. */
+  private static List<String> comments(Pattern p, String text) {
+    List<String> out = new ArrayList<>();
+    Matcher m = p.matcher(text);
+    while (m.find()) {
+      String s = m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3);
+      if (s == null) continue;
+      for (String line : s.split("\n")) if (line.chars().anyMatch(Character::isLetterOrDigit)) out.add(line.strip().replaceFirst("^\\*+\\s*", ""));
+    }
+    return out;
+  }
+
+  /** 바깥 SELECT 와 FROM · WITH 안 SELECT 의 칼럼: 내보내는 이름(대문자) → 식들. */
+  private static Map<String, List<String>> columns(String text) {
+    StringBuilder b = new StringBuilder();
+    Matcher c = COMMENT.matcher(text);
+    while (c.find()) c.appendReplacement(b, Matcher.quoteReplacement(c.group().startsWith("'") ? c.group() : " "));
+    c.appendTail(b);
+    String sql = TAG.matcher(b).replaceAll(" ");
+    String masked = SqlParts.mask(sql);
+    int[] depth = SqlParts.depth(masked);
+    List<int[]> words = new ArrayList<>();
+    Matcher m = SELECT.matcher(masked);
+    while (m.find()) words.add(new int[]{m.start(), m.end(), depth[m.start()]});
+    Map<String, List<String>> out = new LinkedHashMap<>();
+    for (int k = 0; k < words.size(); k++) {
+      int[] w = words.get(k);
+      if (Character.toUpperCase(masked.charAt(w[0])) != 'S' || !shows(masked, depth, words, k)) continue;
+      int end = masked.length();
+      for (int j = k + 1; j < words.size(); j++) {
+        if (words.get(j)[2] != w[2]) continue;
+        end = words.get(j)[0];
+        break;
+      }
+      for (String item : SqlParts.splitCommas(ITEM_HEAD.matcher(sql.substring(w[1], end)).replaceFirst(""))) {
+        Matcher n = NAME.matcher(item);
+        if (n.find()) out.computeIfAbsent(n.group(1).toUpperCase(Locale.ROOT), x -> new ArrayList<>()).add(item);
+      }
+    }
+    return out;
+  }
+
+  /** 결과로 나가는 SELECT 인가. 칼럼 · 조건 자리의 서브쿼리는 아니다. */
+  private static boolean shows(String masked, int[] depth, List<int[]> words, int at) {
+    int[] w = words.get(at);
+    if (w[2] == 0) return true;
+    int open = w[0];
+    while (open > 0 && !(masked.charAt(open) == '(' && depth[open] == w[2] - 1)) open--;
+    if (VIEW.matcher(masked.substring(Math.max(0, open - LONG), open)).find()) return true;
+    for (int j = at - 1; j >= 0; j--) if (words.get(j)[2] == w[2] - 1 && words.get(j)[0] < open) return Character.toUpperCase(masked.charAt(words.get(j)[0])) == 'F';
+    return false;
+  }
+
+  /** 문장 하나의 글에서 XML 문법이 틀린 줄(1부터). 맞으면 0. */
+  static int errorLine(String part) {
+    try {
+      SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader("<part>" + part + "</part>")), new DefaultHandler());
+      return 0;
+    }
+    catch (SAXParseException e) {
+      return Math.max(1, e.getLineNumber());
+    }
+    catch (SAXException | IOException | ParserConfigurationException e) {
+      return 0;
+    }
+  }
+}

@@ -3,10 +3,13 @@ package ei.db.mybatis;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.roots.ProjectFileIndex;
+import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -19,7 +22,24 @@ public final class MapperFiles {
   public static List<VirtualFile> xmlFor(Project project, String namespace) {
     List<VirtualFile> out = new ArrayList<>();
     for (MapperIndex.Entry e : MapperIndex.find(project, namespace)) out.add(e.file());
+    return originals(project, out);
+  }
+
+  /** 같은 이름의 XML 이 다른 곳에도 있으면 빌드 출력(bin · build · target 등)의 복사본을 뺀다. */
+  public static List<VirtualFile> originals(Project project, Collection<VirtualFile> files) {
+    Set<String> source = new HashSet<>();
+    for (VirtualFile f : files) if (!copy(project, f)) source.add(f.getName());
+    List<VirtualFile> out = new ArrayList<>();
+    for (VirtualFile f : files) if (!"xml".equalsIgnoreCase(f.getExtension()) || !source.contains(f.getName()) || !copy(project, f)) out.add(f);
     return out;
+  }
+
+  private static boolean copy(Project project, VirtualFile f) {
+    ProjectFileIndex index = ProjectFileIndex.getInstance(project);
+    if (index.isInSourceContent(f)) return false;
+    VirtualFile root = index.getContentRootForFile(f, false);
+    String path = root == null ? null : VfsUtilCore.getRelativePath(f, root);
+    return FlowRules.skippedFront(path == null ? f.getPath() : path);
   }
 
   /**

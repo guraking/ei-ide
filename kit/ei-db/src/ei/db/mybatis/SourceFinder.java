@@ -178,7 +178,7 @@ public final class SourceFinder {
       }
       if (xml.isEmpty()) for (String ext : FRONT) xml.addAll(FilenameIndex.getVirtualFilesByName(owner + "." + ext, scope));
       if (!xml.isEmpty()) {
-        pick(name, xml, out, notes, Set.of(last.toLowerCase(Locale.ROOT)));
+        pick(name, MapperFiles.originals(project, xml), out, notes, Set.of(last.toLowerCase(Locale.ROOT)));
         return;
       }
     }
@@ -187,12 +187,13 @@ public final class SourceFinder {
       for (String ext : FRONT) front.addAll(FilenameIndex.getVirtualFilesByName(last + "." + ext, scope));
       front.addAll(FilenameIndex.getVirtualFilesByName(last + ".xml", scope));
       if (!front.isEmpty()) {
-        pick(name, front, out, notes, Set.of());
+        pick(name, MapperFiles.originals(project, front), out, notes, Set.of());
         return;
       }
       Set<VirtualFile> in = new LinkedHashSet<>();
       for (PsiMethod m : PsiShortNamesCache.getInstance(project).getMethodsByNameIfNotMoreThan(last, scope, MANY)) if (file(m) != null) in.add(file(m));
       for (MapperIndex.Entry e : MapperIndex.all(project)) if (e.ids().containsKey(last)) in.add(e.file());
+      in = new LinkedHashSet<>(MapperFiles.originals(project, in));
       in.addAll(scripts(last));
       if (in.size() <= FEW) {
         for (VirtualFile f : in) add(out, name, f, Set.of(last.toLowerCase(Locale.ROOT)));
@@ -245,7 +246,9 @@ public final class SourceFinder {
     PsiClass c = byFile.get(f);
     boolean query = false;
     if (c.isInterface() && c.getQualifiedName() != null) {
+      List<VirtualFile> xml = MapperFiles.xmlFor(project, c.getQualifiedName());
       for (MapperIndex.Entry e : MapperIndex.find(project, c.getQualifiedName())) {
+        if (!xml.contains(e.file())) continue;
         add(out, name, e.file(), asked);
         query |= e.ids().containsKey(member);
       }

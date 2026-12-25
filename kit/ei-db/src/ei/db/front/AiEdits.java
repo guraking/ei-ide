@@ -27,6 +27,7 @@ public final class AiEdits {
       >>>>>>> REPLACE
       새로 넣을 때도 넣을 자리의 앞 줄을 SEARCH 에 적고 REPLACE 에 그 줄과 새 줄을 함께 쓴다.
       묶음마다 <<<<<<< SEARCH 줄로 시작하고, 지금 글의 줄을 먼저 적은 다음 ======= 를 쓴다.
+      고칠 곳이 아닌 줄과 주석 · 태그 · 속성 · 조회 칼럼 · 별칭 · 값은 지금 글 그대로 둔다.
       고칠 것이 없으면 「그대로」 라고만 쓴다. 설명은 쓰지 않는다.
       """;
 
@@ -46,6 +47,20 @@ public final class AiEdits {
   private static final Pattern MARK = Pattern.compile("(?m)^[ \\t]*(?:<{5,}[ \\t]*SEARCH|>{5,}[ \\t]*REPLACE)");
 
   private static final Pattern OPEN = Pattern.compile("(?m)^[ \\t]*<{5,}");
+
+  /** 답에 든 고친 묶음마다 [시작, 끝). 첫 줄과 끝 줄의 표시까지. */
+  public static List<int[]> blocks(String answer) {
+    List<int[]> out = new ArrayList<>();
+    Matcher m = BLOCK.matcher(answer);
+    while (m.find()) out.add(new int[]{m.start(), m.end()});
+    return out;
+  }
+
+  /** 고친 묶음을 쓰려던 답인가. 모양이 깨진 것도 센다. */
+  public static boolean marked(String answer) { return MARK.matcher(answer).find(); }
+
+  /** 조각 하나를 넣는다. 파일 전체 답으로 보지 않는다. */
+  public static Result piece(String text, String block) { return apply(text, block, -1); }
 
   public static Result apply(String text, String answer) { return apply(text, answer, 1); }
 
@@ -244,7 +259,7 @@ public final class AiEdits {
   private static final int AROUND = 2;
 
   /** 자리를 찾지 못한 글의 첫 줄과 가장 비슷한 줄을, 줄 번호를 붙여 앞뒤 줄과 함께. 비슷한 줄이 없으면 빈 글. */
-  static String nearest(String text, String search) {
+  public static String nearest(String text, String search) {
     String first = search.strip().lines().findFirst().orElse("");
     Set<String> words = new HashSet<>();
     for (Matcher m = WORD.matcher(first.toLowerCase(Locale.ROOT)); m.find(); ) words.add(m.group());

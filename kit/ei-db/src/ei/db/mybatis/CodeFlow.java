@@ -1003,7 +1003,12 @@ final class CodeFlow {
       for (MapperIndex.Entry e : same) {
         if (index.isInSourceContent(e.file())) sources.add(e);
       }
-      return sources.isEmpty() ? same : sources;
+      if (!sources.isEmpty()) return sources;
+      List<VirtualFile> files = new ArrayList<>();
+      for (MapperIndex.Entry e : same) files.add(e.file());
+      List<VirtualFile> originals = MapperFiles.originals(project, files);
+      for (MapperIndex.Entry e : same) if (originals.contains(e.file())) sources.add(e);
+      return sources;
     }
 
     /** XML 을 읽고 SQL 의 표 · 칼럼을 뽑아 둔다. 읽지 못하면 null. */

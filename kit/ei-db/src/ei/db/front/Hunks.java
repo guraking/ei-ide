@@ -9,8 +9,10 @@ import java.util.List;
 public final class Hunks {
   private Hunks() {}
 
-  /** 바뀐 곳 하나. method 는 그 자리의 메서드 · 쿼리(없으면 빈 글), line 은 지금 파일의 줄(1부터). */
-  public record Hunk(String method, int line, Side before, Side after) {}
+  /** 바뀐 곳 하나. method 는 그 자리의 메서드 · 쿼리(없으면 빈 글), line 은 지금 파일의 줄(1부터). whole 이면 앞뒤 줄이 아니라 완성된 쿼리다. */
+  public record Hunk(String method, int line, Side before, Side after, boolean whole) {
+    Hunk(String method, int line, Side before, Side after) { this(method, line, before, after, false); }
+  }
 
   /** 앞뒤 줄을 붙인 코드. [from, to) 는 그 안에서 바뀐 줄(0부터, 바뀐 줄이 없는 쪽이면 from == to). */
   public record Side(String text, int from, int to) {}

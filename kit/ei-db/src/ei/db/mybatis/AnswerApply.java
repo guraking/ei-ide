@@ -65,6 +65,34 @@ public final class AnswerApply {
 
   private AnswerApply() {}
 
+  /** 파일 전체로 고친 글을 넣는 창을 연다. before 는 고치기 전에 읽은 글. */
+  public static void open(Project project, VirtualFile file, String before, String after) {
+    String now = file.isValid() ? MapperFiles.text(file) : "";
+    if (!now.equals(before)) {
+      Notify.warning(project, now.equals(after) ? EiDbBundle.message("answerapply.same") : EiDbBundle.message("answerapply.moved", file.getName()));
+      return;
+    }
+    new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
+      private FixReview.Answer row;
+
+      @Override
+      public void run(@NotNull ProgressIndicator indicator) {
+        Merged m = new Merged(file, before, new AnswerMerge.Result(after, List.of(), List.of(), List.of()));
+        row = new FixReview.Answer(file, path(project, file), before, after, state(project, m).calls(project, file.getName(), before, after, List.of(after)));
+      }
+
+      @Override
+      public void onSuccess() { new FixReview(project, List.of(new FixReview.Edited(row)), () -> {}).show(); }
+    }.queue();
+  }
+
+  /** 답의 자바 코드를 넣으면 원본에서 빠지는 것들. */
+  public static List<String> lost(Project project, String code, @Nullable VirtualFile open) {
+    List<String> out = new ArrayList<>();
+    for (Merged m : merge(project, code, open)) out.addAll(AnswerLoss.of(m.file.getName(), m.before, m.now.text()));
+    return out;
+  }
+
   /** open 은 보고 있는 파일. */
   public static void open(Project project, String code, @Nullable VirtualFile open) {
     new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
@@ -106,6 +134,8 @@ public final class AnswerApply {
     int line = EditState.errorLine(project, m.file, r.text());
     if (line > 0) out.add(EiDbBundle.message("codeflow.new.state.error", line));
     if (AiEdits.elided(m.before, r.text())) out.add(EiDbBundle.message("answerapply.elided"));
+    List<String> gone = AnswerLoss.of(m.file.getName(), m.before, r.text());
+    if (!gone.isEmpty()) out.add(EiDbBundle.message("ai.lost", String.join(" / ", gone)));
     List<String> lost = m.file.getName().endsWith(".java") ? NewFile.lost(m.before, r.text()) : List.of();
     if (!lost.isEmpty()) out.add(EiDbBundle.message("codeflow.new.state.lost", String.join(", ", lost)));
     return new EditState(String.join(" · ", out), out.size() > good);

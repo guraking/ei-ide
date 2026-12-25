@@ -1,5 +1,8 @@
 package ei.db.ai.ide;
 
+import com.intellij.diff.DiffContentFactory;
+import com.intellij.diff.DiffManager;
+import com.intellij.diff.requests.SimpleDiffRequest;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.AnActionEvent;
@@ -7,11 +10,14 @@ import com.intellij.openapi.actionSystem.CommonShortcuts;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.CommandProcessor;
+import com.intellij.openapi.diff.DiffColors;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.editor.EditorSettings;
 import com.intellij.openapi.editor.ex.EditorEx;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
+import com.intellij.openapi.editor.markup.HighlighterLayer;
+import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
@@ -36,9 +42,11 @@ import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiSql;
+import ei.db.front.Hunks;
 import ei.db.mybatis.AnswerMerge;
 import ei.db.mybatis.MapperDoc;
 import ei.db.mybatis.MapperPart;
+import ei.db.mybatis.PlanRun;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -55,6 +63,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -348,6 +357,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private @Nullable UnaryOperator<String> linker;
     private Consumer<String> go = to -> {};
     private @Nullable PlanCard card;
+    /** 답의 코드 → 고치기 전 글과 넣는 일. */
+    private Map<String, Shown> shown = Map.of();
 
     /** 위에서부터 질문 · 참고한 소스 · 답 · 기다림 표시 · 오류나 복사 아이콘. */
     private Turn(JComponent question) {
@@ -419,6 +430,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       else render();
       waiting(text);
     }
+
+    /** 답을 마무리하기 전에, 완성된 코드들이 고치기 전에 어땠는지 알린다. */
+    void changed(Map<String, Shown> shown) { this.shown = shown; }
 
     /** 받은 답을 다듬은 글로 바꾼다. */
     void settle(String text) {
@@ -503,7 +517,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
             continue;
           }
           cut(i);
-          View v = b.code() ? new CodeView(b) : new TextView(this, b);
+          View v = b.code() ? new CodeView(this, b) : new TextView(this, b);
           views.add(v);
           body.add(v.component());
         }
@@ -696,8 +710,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 코드 위 한 줄: 왼쪽에 언어, 오른쪽에 아이콘. 아래에 code. */
-  static JPanel codePanel(String lang, JPanel links, JComponent code) {
-    JBLabel name = new JBLabel(lang);
+  static JPanel codePanel(String lang, JPanel links, JComponent code) { return codePanel(new JBLabel(lang), links, code); }
+
+  private static JPanel codePanel(JBLabel name, JPanel links, JComponent code) {
     name.setForeground(NamedColorUtil.getInactiveTextColor());
     JPanel head = new JPanel(new BorderLayout());
     head.setBackground(mix(SHADE));
@@ -713,8 +728,54 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return panel;
   }
 
+  /** 바뀐 줄에 색을 넣고, 바뀐 줄 수를 적은 글을 돌려준다. 들여쓰기만 다른 줄은 세지 않는다. */
+  private static String mark(EditorEx editor, String lang, String was) {
+    String now = editor.getDocument().getText();
+    List<Hunks.Change> all = PlanRun.changes(stripped(was), stripped(now));
+    int plus = 0;
+    int minus = 0;
+    for (Hunks.Change c : all) {
+      plus += c.toB() - c.fromB();
+      minus += c.toA() - c.fromA();
+      for (int k = c.fromB(); k < Math.min(c.toB(), editor.getDocument().getLineCount()); k++) editor.getMarkupModel().addLineHighlighter(DiffColors.DIFF_INSERTED, k, HighlighterLayer.CARET_ROW - 1);
+    }
+    return was.isBlank() || all.isEmpty() ? lang : EiDbBundle.message("ai.code.changed", lang, plus, minus);
+  }
+
+  private static String stripped(String text) {
+    StringBuilder b = new StringBuilder();
+    for (String line : text.split("\n", -1)) b.append(line.strip()).append('\n');
+    return b.toString();
+  }
+
+  private static void diff(Project project, String lang, String was, String now) {
+    var type = FileTypeManager.getInstance().getFileTypeByExtension(AiMarkdown.extension(lang));
+    DiffContentFactory f = DiffContentFactory.getInstance();
+    DiffManager.getInstance().showDiff(project, new SimpleDiffRequest(EiDbBundle.message("ai.plan.look"), f.create(project, was, type), f.create(project, now, type), EiDbBundle.message("codeflow.fix.review.before"), EiDbBundle.message("ai.code.after")));
+  }
+
+  private static AiChip diffButton(Runnable run) { return AiChip.button("", AllIcons.Actions.Diff, EiDbBundle.message("ai.code.diff"), run); }
+
+  /** 완성된 코드와 바뀐 줄. editor 는 부른 쪽이 놓는다. */
+  static final class Changed {
+    final EditorEx editor;
+    final JPanel panel;
+
+    Changed(Project project, String lang, String code, String was) {
+      editor = viewer(project, lang, code);
+      JPanel links = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(2), 0));
+      links.add(diffButton(() -> diff(project, lang, was, code)));
+      links.add(copyButton(EiDbBundle.message("ai.copy"), () -> code));
+      panel = codePanel(mark(editor, lang, was), links, codeArea(editor));
+    }
+  }
+
+  /** 답의 완성된 코드가 고치기 전에 어땠는지와, 파일에 넣는 일(할 수 없으면 null). */
+  record Shown(String was, @Nullable Runnable apply) {}
+
   /** 코드 하나: 위에 언어 · 「에디터에 넣기」 · 「복사」 · 「크게 보기」, 아래에 에디터. */
   private final class CodeView implements View {
+    private final Turn turn;
     private final String lang;
     private final Document doc;
     private final EditorEx editor;
@@ -722,9 +783,12 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private final JPanel links;
     private final AiChip runButton;
     private final AiChip applyButton;
+    private final AiChip diffButton;
+    private final JBLabel name = new JBLabel();
     private boolean closed;
 
-    CodeView(AiMarkdown.Block b) {
+    CodeView(Turn turn, AiMarkdown.Block b) {
+      this.turn = turn;
       lang = b.lang();
       editor = viewer(project, lang, "");
       doc = editor.getDocument();
@@ -740,11 +804,19 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       runButton = AiChip.button(EiDbBundle.message("common.run"), AllIcons.Actions.Execute, EiDbBundle.message("ai.run.tip"), this::run);
       runButton.setVisible(false);
       links.add(runButton, 0);
-      applyButton = AiChip.button(EiDbBundle.message("ai.apply"), AllIcons.Actions.Checked, EiDbBundle.message("ai.apply.tip"), () -> apply.accept(doc.getText()));
+      applyButton = AiChip.button(EiDbBundle.message("ai.apply"), AllIcons.Actions.Checked, EiDbBundle.message("ai.apply.tip"), () -> {
+        Shown s = turn.shown.get(doc.getText());
+        if (s != null && s.apply != null) s.apply.run();
+        else apply.accept(doc.getText());
+      });
       applyButton.setVisible(false);
       links.add(applyButton, 1);
+      diffButton = diffButton(() -> diff(project, lang, turn.shown.get(doc.getText()).was, doc.getText()));
+      diffButton.setVisible(false);
+      links.add(diffButton, 2);
       links.setVisible(false);
-      panel = codePanel(lang, links, code);
+      name.setText(lang);
+      panel = codePanel(name, links, code);
       show(b);
     }
 
@@ -779,7 +851,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     public void done() {
       closed = true;
       runButton.setVisible(runnable());
-      applyButton.setVisible(AnswerMerge.applicable(lang, doc.getText()));
+      Shown s = turn.shown.get(doc.getText());
+      applyButton.setVisible(s != null && s.apply != null || AnswerMerge.applicable(lang, doc.getText()));
+      diffButton.setVisible(s != null && !s.was.isBlank());
+      editor.getMarkupModel().removeAllHighlighters();
+      name.setText(s == null ? lang : mark(editor, lang, s.was));
       links.setVisible(true);
     }
 

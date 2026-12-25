@@ -88,7 +88,7 @@ public final class AnswerMerge {
   }
 
   /** 문장 · sql · resultMap. 문장은 태그가 달라도(select → update) id 가 같으면 같은 것이다. */
-  private static Map<String, MapperDoc.Node> parts(MapperDoc doc) {
+  static Map<String, MapperDoc.Node> parts(MapperDoc doc) {
     Map<String, MapperDoc.Node> out = new LinkedHashMap<>();
     for (MapperDoc.Node m : doc.root.children) {
       if (!"mapper".equals(m.name)) continue;

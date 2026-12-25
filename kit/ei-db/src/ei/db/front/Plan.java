@@ -251,25 +251,39 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern WHY = Pattern.compile("왜|무엇|뭐|어디");
 
   /** 고치지 말고 보기만 하라고 한 말인가. */
-  public static boolean onlyLook(String question) { return ONLY_LOOK.matcher(question).find(); }
+  public static boolean onlyLook(String question) {
+    if (!ONLY_LOOK.matcher(question).find()) return false;
+    // 「네 곳만 고쳐줘. 주석은 바꾸지 마」 는 고쳐 달라는 말이다.
+    for (String s : question.split(SENTENCE + "|(?<=지)\\s*(?:말고|마시고)")) if (!ONLY_LOOK.matcher(s).find() && demands(s)) return false;
+    return true;
+  }
 
   /** 고쳐 달라는 말이 없는 질문인가: 분석 · 설명 · 확인. talking 이면 계획을 두고 주고받는 중이라, 묻는 말일 때만 그렇다. */
   public static boolean explains(String question, boolean talking) {
-    if (ONLY_LOOK.matcher(question).find()) return true;
+    if (onlyLook(question)) return true;
     boolean asks = false;
-    for (String raw : question.split("[\\n!]|\\.(?=\\s|$)|(?<=\\?)")) {
+    for (String raw : question.split(SENTENCE)) {
+      if (demands(raw)) return false;
       String s = raw.strip().replaceAll("추가로", "");
       boolean mark = s.endsWith("?");
       s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
       if (s.isEmpty()) continue;
-      boolean tells = TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find();
-      // 「왜 필요해?」 는 해 달라는 말이 아니다.
-      boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
-      if (DO.matcher(s).find() && end && !tells) return false;
-      if (CHANGE.matcher(s).find() && !tells && (end || !mark && !ASKS.matcher(s).find())) return false;
-      asks |= tells || mark || ASKS.matcher(s).find();
+      asks |= TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find() || mark || ASKS.matcher(s).find();
     }
     return asks || !talking;
+  }
+
+  private static final String SENTENCE = "[\\n!]|\\.(?=\\s|$)|(?<=\\?)";
+
+  /** 고쳐 달라는 문장인가. */
+  private static boolean demands(String raw) {
+    String s = raw.strip().replaceAll("추가로", "");
+    boolean mark = s.endsWith("?");
+    s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
+    if (s.isEmpty() || TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find()) return false;
+    // 「왜 필요해?」 는 해 달라는 말이 아니다.
+    boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
+    return DO.matcher(s).find() && end || CHANGE.matcher(s).find() && (end || !mark && !ASKS.matcher(s).find());
   }
 
   /** 지우라고 한 일인가. */

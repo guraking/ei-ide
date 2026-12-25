@@ -98,6 +98,9 @@ public final class AiSource {
   /** 계산해서 보이거나 화면에 새로 만드는 것을 부르는 말. 소스에 없어도 이상하지 않다. */
   private static final Pattern MADE = Pattern.compile(".*(?:일수|건수|개수|횟수|여부|합계|소계|총계|누계|평균|비율|순위|순번|경과|초과|미만|이상|이하|버튼|화면|목록|팝업|탭|칼럼|컬럼|필드|배지|아이콘|색|색상|글자|굵게|필터|정렬|검색|조회|조건|페이징|엑셀|다운로드|업로드|체크박스|콤보|메시지|알림|경고|오늘|어제|내일|기준|기능|옆|맨|왼쪽|오른쪽|위쪽|아래쪽|새로|모두|모든|각각|함수|메서드|유틸|클래스|테이블)");
 
+  /** 시키는 일을 부르는 말. 「속도 개선해줘」 의 속도 · 개선은 소스에 없어도 된다. */
+  private static final Pattern WORK = Pattern.compile("(?:속도|성능|개선|향상|튜닝|최적화|인덱스|실행계획|느린|빠르게|분석|설명|검토|리뷰|점검|확인|리팩토링|리팩터링|정리|간단|간결|주석|버그|결함|예외|널|필수|체크|검증|유효성|밸리데이션|로그|중복|누락|삭제|제거|적용|보완|대응|해결|방지|통일|분리|이름|내용|결과|값|관련|사용|하나|그대로|똑같이|비슷하게|이어서|마저|아까|위에|아래|앞에|다시|한번|제발|빨리|먼저|추천|제안|예시|샘플|흐름|구조|로직|소스코드|프로시저|트랜잭션|페이지|라인|단계|개발|기존|원본|신규|두고|놔두고|말고)(?:하게|하도록|되게|되도록)?");
+
   /** 찾은 조각: 루트 기준 경로(루트가 여럿이면 루트 폴더 이름부터) · 줄 범위(1부터) · 글. */
   public record Hit(String path, int fromLine, int toLine, String text) {}
 
@@ -312,7 +315,7 @@ public final class AiSource {
     Matcher m = HANGUL.matcher(question);
     while (m.find()) {
       String word = JOSA.matcher(m.group()).replaceFirst("");
-      if (word.length() < MIN_WORD || ASK_KOREAN.matcher(m.group()).matches() || VERB.matcher(m.group()).matches() || MADE.matcher(word).matches()) continue;
+      if (word.length() < MIN_WORD || ASK_KOREAN.matcher(m.group()).matches() || VERB.matcher(m.group()).matches() || MADE.matcher(word).matches() || WORK.matcher(word).matches() || WORK.matcher(m.group()).matches()) continue;
       Set<Integer> in = null;
       for (int k = 0; k + 2 <= word.length(); k++) {
         String part = word.substring(k, k + 2);

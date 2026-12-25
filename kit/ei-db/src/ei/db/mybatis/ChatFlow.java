@@ -8,6 +8,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.pom.Navigatable;
+import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiField;
@@ -22,12 +23,14 @@ import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.psi.search.searches.ClassInheritorsSearch;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
+import ei.db.ai.AiParts;
 import ei.db.front.FixSpot;
 import ei.db.front.FrontFlow;
 import ei.db.front.NameGuess;
 import ei.db.front.UrlMatch;
 import org.jetbrains.annotations.Nullable;
 
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -81,16 +84,29 @@ public final class ChatFlow {
   /** starts 에서 이어지는 파일들을 부르는 차례대로. starts 는 넣지 않는다. names(소문자)에 이름이 나온 API · 메서드를 먼저 따라간다. */
   public Flow follow(ProgressIndicator indicator, List<VirtualFile> starts, Set<String> names) {
     Map<VirtualFile, Set<String>> out = new LinkedHashMap<>();
+    Map<VirtualFile, Set<String>> up = new LinkedHashMap<>();
     Set<String> broken = new LinkedHashSet<>();
+    List<VirtualFile> begin = new ArrayList<>(starts);
     ProgressManager.getInstance().runProcess(() -> {
       for (VirtualFile f : starts) {
         if (CodeFlow.isFront(f)) screen(indicator, f, names, out, broken);
         else if ("java".equals(f.getExtension())) {
-          callers(f, out);
+          callers(f, up);
           java(f, names, out);
         }
+        else for (VirtualFile mapper : mappers(f)) {
+          if (begin.contains(mapper)) continue;
+          begin.add(mapper);
+          callers(mapper, up);
+          out.computeIfAbsent(mapper, k -> new LinkedHashSet<>());
+        }
       }
-      fill(starts, out);
+      Map<VirtualFile, Set<String>> down = new LinkedHashMap<>(out);
+      up.keySet().removeAll(down.keySet());
+      out.clear();
+      out.putAll(up);
+      out.putAll(down);
+      fill(begin, up.keySet(), out);
     }, indicator);
     List<Stop> stops = new ArrayList<>();
     out.forEach((f, uses) -> {
@@ -98,6 +114,21 @@ public final class ChatFlow {
       if (!text.isEmpty()) stops.add(new Stop(f, text, uses));
     });
     return new Flow(stops, List.copyOf(broken).subList(0, Math.min(broken.size(), MAX_BROKEN)));
+  }
+
+  /** 물어본 매퍼 XML 의 매퍼 인터페이스. 매퍼가 아니면 빈 목록. */
+  private List<VirtualFile> mappers(VirtualFile xml) {
+    return CodeFlow.read(project, () -> {
+      String text = !xml.isValid() || !"xml".equalsIgnoreCase(xml.getExtension()) ? "" : MapperFiles.text(xml);
+      String namespace = MapperDoc.isMapperText(text) ? MapperDoc.parse(text).namespace : null;
+      List<VirtualFile> out = new ArrayList<>();
+      if (namespace == null || namespace.isBlank()) return out;
+      for (PsiClass c : JavaPsiFacade.getInstance(project).findClasses(namespace.strip(), GlobalSearchScope.projectScope(project))) {
+        VirtualFile f = c.getContainingFile().getVirtualFile();
+        if (f != null && SourceFinder.source(f)) out.add(f);
+      }
+      return out;
+    });
   }
 
   private void screen(ProgressIndicator indicator, VirtualFile file, Set<String> names, Map<VirtualFile, Set<String>> out, Set<String> broken) {
@@ -163,10 +194,13 @@ public final class ChatFlow {
   /**
    * 지나가는 메서드가 쓰는 서비스 · 매퍼 · XML · DTO 가운데 빠진 파일을 이름으로 채운다.
    * 라이브러리를 못 읽은 모듈은 호출이 풀리지 않아 흐름이 중간에서 끊기는데, 필드의 타입 이름은 그래도 읽힌다.
+   * callers(물어본 파일을 부르기만 하는 파일)에서는 물어본 파일과 같은 업무의 것만 따라간다.
    */
-  private void fill(List<VirtualFile> starts, Map<VirtualFile, Set<String>> out) {
+  private void fill(List<VirtualFile> starts, Set<VirtualFile> callers, Map<VirtualFile, Set<String>> out) {
     Map<VirtualFile, Set<String>> before = new LinkedHashMap<>();
     out.forEach((f, uses) -> before.put(f, new LinkedHashSet<>(uses)));
+    List<Path> work = new ArrayList<>();
+    for (VirtualFile f : starts) work.add(f.toNioPath());
     Map<VirtualFile, Set<String>> all = CodeFlow.read(project, () -> {
       Map<VirtualFile, Set<String>> now = new LinkedHashMap<>();
       before.forEach((f, uses) -> now.put(f, new LinkedHashSet<>(uses)));
@@ -178,13 +212,18 @@ public final class ChatFlow {
         VirtualFile f = todo.poll();
         if (!f.isValid() || !(PsiManager.getInstance(project).findFile(f) instanceof PsiJavaFile java)) continue;
         Set<String> uses = starts.contains(f) ? Set.of() : now.getOrDefault(f, Set.of());
+        boolean caller = callers.contains(f);
         for (PsiClass c : java.getClasses()) {
           if (c.isInterface() && c.getQualifiedName() != null) for (VirtualFile xml : MapperFiles.xmlFor(project, c.getQualifiedName())) if (SourceFinder.source(xml)) now.computeIfAbsent(xml, k -> new LinkedHashSet<>()).addAll(uses);
           for (PsiMethod m : c.getMethods()) {
             // 물어본 파일은 모든 메서드를, 이어진 파일은 지나가는 메서드만 본다.
             if (!starts.contains(f) && !uses.contains(m.getName().toLowerCase(Locale.ROOT))) continue;
             ProgressManager.checkCanceled();
-            types(m, java, dtos);
+            Map<VirtualFile, Set<String>> own = caller ? new LinkedHashMap<>() : dtos;
+            types(m, java, own);
+            if (caller) own.forEach((to, none) -> {
+              if (AiParts.sameWork(to.toNioPath(), work)) dtos.putIfAbsent(to, none);
+            });
             if (m.getBody() == null) continue;
             String body = m.getBody().getText();
             // 유틸이 null 을 돌려주는지는 몸을 봐야 안다.
@@ -192,7 +231,7 @@ public final class ChatFlow {
             while (at.find()) {
               PsiClass util = byName(at.group(1), java);
               VirtualFile to = util == null ? null : util.getContainingFile().getVirtualFile();
-              if (to != null && !to.equals(f) && SourceFinder.source(to)) utils.computeIfAbsent(to, k -> new LinkedHashSet<>()).add(at.group(2).toLowerCase(Locale.ROOT));
+              if (to != null && !to.equals(f) && SourceFinder.source(to) && (!caller || AiParts.sameWork(to.toNioPath(), work))) utils.computeIfAbsent(to, k -> new LinkedHashSet<>()).add(at.group(2).toLowerCase(Locale.ROOT));
             }
             for (PsiField field : c.getFields()) {
               PsiTypeElement type = field.getTypeElement();
@@ -204,7 +243,7 @@ public final class ChatFlow {
               if (called.isEmpty()) continue;
               for (PsiClass target : withImpls(byName(ref.getReferenceName(), java))) {
                 VirtualFile to = target.getContainingFile().getVirtualFile();
-                if (to == null || !SourceFinder.source(to)) continue;
+                if (to == null || !SourceFinder.source(to) || caller && !AiParts.sameWork(to.toNioPath(), work)) continue;
                 Set<String> had = now.computeIfAbsent(to, k -> new LinkedHashSet<>());
                 if (had.addAll(called)) todo.add(to);
               }

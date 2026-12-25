@@ -480,6 +480,12 @@ final class PlanCard extends NonOpaquePanel {
       ActionLink at = link(EiDbBundle.message("ai.plan.hunk", h.method().isEmpty() ? name : name.replaceFirst("\\.\\w+$", "") + "." + h.method(), h.line()), () -> open(h.line()));
       at.setEnabled(step.file != null);
       codes.add(AiTranscript.left(at));
+      if (h.whole()) {
+        AiTranscript.Changed shown = new AiTranscript.Changed(project, "xml", h.after().text(), h.before().text());
+        editors.add(shown.editor);
+        codes.add(shown.panel);
+        return;
+      }
       if (h.before().to() > h.before().from()) codes.add(code("ai.plan.code.now", h.before(), DiffColors.DIFF_DELETED));
       if (h.after().to() > h.after().from()) codes.add(code("ai.plan.code.after", h.after(), DiffColors.DIFF_INSERTED));
     }

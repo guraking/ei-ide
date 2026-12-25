@@ -218,20 +218,26 @@ public final class PlanRun {
     return new Plan(List.of(), out).text();
   }
 
+  /** 바뀐 줄 묶음들. 너무 커서 견주지 못하면 빈 목록. */
+  public static List<Hunks.Change> changes(String before, String after) {
+    List<Hunks.Change> out = new ArrayList<>();
+    try {
+      for (Diff.Change c = Diff.buildChanges(before, after); c != null; c = c.link) out.add(new Hunks.Change(c.line0, c.line0 + c.deleted, c.line1, c.line1 + c.inserted));
+    }
+    catch (FilesTooBigForDiffException e) {
+      return List.of();
+    }
+    return out;
+  }
+
   /** 이 단계의 파일에서 바뀐 곳들. 아직 만들지 않았거나 바뀐 것이 없으면 빈 목록. 화면 스레드에서 부른다. */
   public List<Hunks.Hunk> hunks(Step s) {
     for (Work w : works.values()) {
       if (!w.changed() || !SourceFinder.path(project, w.path).equals(s.path)) continue;
       if (w == s.shown) return s.hunks;
-      List<Hunks.Change> changes = new ArrayList<>();
-      try {
-        for (Diff.Change c = Diff.buildChanges(w.before, w.after); c != null; c = c.link) changes.add(new Hunks.Change(c.line0, c.line0 + c.deleted, c.line1, c.line1 + c.inserted));
-      }
-      catch (FilesTooBigForDiffException e) {
-        return List.of();
-      }
+      List<Hunks.Hunk> queries = AnswerWhole.statements(w.before, w.after);
       s.shown = w;
-      s.hunks = Hunks.of(w.before, w.after, changes);
+      s.hunks = queries == null || queries.isEmpty() ? Hunks.of(w.before, w.after, changes(w.before, w.after)) : queries;
       return s.hunks;
     }
     return List.of();
@@ -600,10 +606,12 @@ public final class PlanRun {
   private static List<String> doubts(Job job, In in, Work w, String before, String after) {
     List<String> out = new ArrayList<>();
     out.addAll(isFields(w, after));
-    if (before.isEmpty() || Plan.removes(job.request + "\n" + in.task)) return out;
-    List<String> lost = w.path.endsWith(".xml") ? MapperDoc.isMapperText(before) ? AiNames.dropped(before, after) : List.of()
-        : FRONT.matcher(w.path).matches() ? List.copyOf(AiNames.bound(after, before)) : List.of();
-    if (!lost.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.lost", String.join(", ", lost)));
+    if (before.isEmpty()) return out;
+    List<String> lost = new ArrayList<>(AnswerLoss.of(name(w.path), before, after));
+    if (FRONT.matcher(w.path).matches()) lost.addAll(AiNames.bound(after, before));
+    // 지우라고 한 것은 빠진 것이 아니다. 쿼리는 「칼럼에 씌운 함수를 뺀다」 는 단계가 흔해, 사용자가 쓴 말만 본다.
+    if (Plan.removes(w.path.endsWith(".xml") ? job.request : job.request + "\n" + in.task)) lost.removeIf(l -> !AnswerLoss.broken(l));
+    if (!lost.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.lost", String.join(" / ", lost)));
     return out;
   }
 

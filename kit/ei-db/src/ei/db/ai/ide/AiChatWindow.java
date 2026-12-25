@@ -101,9 +101,13 @@ import ei.db.ai.AiSql;
 import ei.db.ai.AiThoughts;
 import ei.db.ai.app.WrapFlow;
 import ei.db.console.ConsoleRun;
+import ei.db.front.AiEdits;
 import ei.db.front.Plan;
 import ei.db.front.PullLog;
 import ei.db.mybatis.AnswerApply;
+import ei.db.mybatis.AnswerLoss;
+import ei.db.mybatis.AnswerMerge;
+import ei.db.mybatis.AnswerWhole;
 import ei.db.mybatis.ChatFlow;
 import ei.db.mybatis.ChatTables;
 import ei.db.mybatis.MapperDoc;
@@ -255,6 +259,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private int memoTo;
   /** 앞 답의 쿼리가 쓴 테이블(쿼리가 없었으면 앞 질문에 보낸 것). 「거기에 납기일도」 처럼 테이블을 말하지 않은 다음 질문에 쓴다. 화면 스레드에서만 읽고 쓴다. */
   private List<String> lastTables = List.of();
+  /** 앞 답으로 고쳤지만 아직 파일에 넣지 않은 글들. */
+  private volatile List<Draft> drafts = List.of();
   /** 다음 질문에 붙일 그림. 보낸 뒤 비운다(대화 기록에는 글만 남긴다). */
   private final List<String> images = new ArrayList<>();
   private final AiChip imageInfo = AiChip.button("", AllIcons.Actions.Close, EiDbBundle.message("ai.image.clear"), this::clearImages);
@@ -456,6 +462,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (card != null) card.retire();
     card = null;
     planTalk.clear();
+    drafts = List.of();
     lastTables = List.of();
     images.clear();
     updateImageInfo();
@@ -1148,7 +1155,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       rulesNotices = rules.notices();
       msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind), rules.text())));
       msgs.addAll(before);
-      msgs.add(AiChat.Message.user((ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question) + (request != null ? Plan.ASK : explain ? AiPrompt.EXPLAIN : "") + (share ? "\n" + Plan.NEED_RULE : ""), pics));
+      boolean change = request == null && !explain && given == null;
+      msgs.add(AiChat.Message.user((ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question) + (request != null ? Plan.ASK : explain ? AiPrompt.EXPLAIN : change ? AnswerWhole.CHANGE : "") + (share ? "\n" + Plan.NEED_RULE : ""), pics));
       Talk talk = new Talk(port, msgs, effort, db, attached.current(), before, whole, sentPaths(files), request != null, new ArrayList<>(), new AiKeep(msgs.size() - 1), new AiThoughts(whole));
       // 자리가 모자라면 import 한 것부터, 흐름은 뒤의 것부터 뺀다. 물어본 파일은 남긴다.
       List<AiParts.Part> last = new ArrayList<>(files.sent());
@@ -1165,7 +1173,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       if (explain && AiSpots.sweep(question) && !first.stopped()) first = rest(talk, first, spots, lines);
       if (lines != null) first = first.with(AiSpots.placed(first.text(), spots, lines));
-      Reply answer = first;
+      Fixed fixed = change ? whole(talk, first, question, files.sent()) : new Fixed(first, Map.of(), "", List.of());
+      Reply answer = fixed.reply();
       Links links = links(answer.text(), files.sent(), talk.read(), main);
       StringBuilder asked = new StringBuilder(question);
       for (AiChat.Message m : before) if (m.role().equals("user")) asked.append('\n').append(m.content());
@@ -1173,7 +1182,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       ApplicationManager.getApplication().invokeLater(() -> {
         // 「새 대화」 로 지웠으면 남기지 않는다.
         if (turn != mine) return;
+        mine.changed(fixed.shown());
         show(mine, answer, db, !fix.isEmpty(), links);
+        if (!fixed.left().isEmpty()) mine.error(fixed.left());
+        kept(fixed.drafts());
         if (hint && !answer.stopped()) mine.note(EiDbBundle.message("ai.explain.hint"));
         if (answer.used().isEmpty() && schema != null && !schema.names().isEmpty()) lastTables = schema.names();
         history.add(AiChat.Message.user(shown));
@@ -1186,11 +1198,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.add(AiChat.Message.assistant(answer.text()));
       msgs.add(AiChat.Message.user(fix));
       before.add(AiChat.Message.assistant(answer.text()));
-      Reply second = reply(talk);
+      Fixed redone = change ? whole(talk, reply(talk), question, files.sent()) : new Fixed(reply(talk), Map.of(), "", List.of());
+      Reply second = redone.reply();
       Links again = links(second.text(), files.sent(), talk.read(), main);
       ApplicationManager.getApplication().invokeLater(() -> {
         if (turn == null) return;
+        turn.changed(redone.shown());
         show(turn, second, db, false, again);
+        if (!redone.left().isEmpty()) turn.error(redone.left());
+        kept(redone.drafts());
         if (!second.text().isBlank()) history.set(history.size() - 1, AiChat.Message.assistant(answer.noted() + "\n\n" + second.noted()));
       });
     }
@@ -1640,7 +1656,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
       return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
     }
     k.thoughts().put(answer, thought);
-    if (stop.get()) return new Reply(answer, true, List.of(), List.of(), List.of(), List.of(), List.of());
+    // 고칠 곳만 적은 답은 원본에 끼운 뒤에 본다.
+    if (stop.get() || AiEdits.marked(answer)) return new Reply(answer, stop.get(), List.of(), List.of(), List.of(), List.of(), List.of());
+    return checked(k, answer);
+  }
+
+  /** 답의 메서드 · 테이블 · 칼럼이 실제로 있는지 본다. */
+  private Reply checked(Talk k, String answer) throws IOException, InterruptedException {
     List<String> names = new ArrayList<>();
     List<String> lines = new ArrayList<>();
     for (RealMethods.Invented i : invented(k.current(), answer, k.before())) {
@@ -1649,6 +1671,142 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     ChatTables.Checked real = k.db() == null ? null : checked(k.db(), answer);
     return new Reply(answer, stop.get(), names, lines, real == null ? List.of() : real.wrong(), real == null ? List.of() : real.used(), real == null ? List.of() : real.columns());
+  }
+
+  /** 앞 답으로 고친 파일. 아직 적용하지 않았으면 이어서 고칠 때 여기에 더한다. */
+  private record Draft(VirtualFile file, String before, String after) {}
+
+  /** 고친 파일을 적어 둔다. 앞에 고친 다른 파일은 남긴다. */
+  private void kept(List<Draft> made) {
+    List<Draft> all = new ArrayList<>(made);
+    for (Draft d : drafts) {
+      boolean again = false;
+      for (Draft m : made) again |= m.file.equals(d.file);
+      if (!again) all.add(d);
+    }
+    drafts = List.copyOf(all);
+  }
+
+  /** 원본에 끼워 완성한 답. shown: 완성된 코드 → 고치기 전 글, left: 다시 물어도 남은 차이(없으면 빈 글). */
+  private record Fixed(Reply reply, Map<String, AiTranscript.Shown> shown, String left, List<Draft> drafts) {}
+
+  /** 고칠 곳만 적은 답을 원본에 끼우고 빠진 것이 없는지 견준다. 있으면 한 번 다시 묻고, 덜 빠진 답을 쓴다. */
+  private Fixed whole(Talk k, Reply first, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
+    if (first.stopped()) return new Fixed(first, Map.of(), "", List.of());
+    Originals from = originals(k, first.text(), question, sent);
+    String talk = question;
+    for (AiChat.Message m : k.before()) if (m.role().equals("user")) talk += "\n" + m.content();
+    AnswerWhole.Result r = compared(k, first.text(), from, question, talk);
+    Reply reply = first;
+    String fix = r.problems() == 0 ? "" : AnswerWhole.again(r, from.sources());
+    if (!fix.isEmpty() && k.room().left(k.msgs()) - first.text().length() - fix.length() > SourceShare.LEAST) {
+      onTurn(t -> t.restart(EiDbBundle.message("ai.lost.again")));
+      k.msgs().add(AiChat.Message.assistant(first.text()));
+      k.msgs().add(AiChat.Message.user(fix));
+      Reply second = reply(k);
+      AnswerWhole.Result better = second.stopped() ? null : compared(k, second.text(), from, question, talk);
+      boolean code = better != null && !better.pieces().isEmpty();
+      if (better != null) for (AiMarkdown.Block b : AiMarkdown.parse(second.text())) code |= b.code();
+      if (code && better.problems() < r.problems()) {
+        r = better;
+        reply = second;
+      }
+      // 이어지는 질문은 고른 답만 보고 답한다.
+      k.msgs().subList(k.msgs().size() - 2, k.msgs().size()).clear();
+      if (stop.get()) reply = new Reply(reply.text(), true, reply.inventedNames(), reply.invented(), reply.wrong(), reply.used(), reply.columns());
+    }
+    if (!reply.stopped()) reply = AiEdits.marked(reply.text()) ? checked(k, r.text()) : reply.with(r.text());
+    Map<String, AiTranscript.Shown> shown = new HashMap<>();
+    List<Draft> made = new ArrayList<>();
+    for (AnswerWhole.Piece p : r.pieces()) {
+      VirtualFile file = p.source() < 0 ? null : from.files().get(p.source());
+      if (file == null) {
+        shown.put(p.code(), new AiTranscript.Shown(p.was(), null));
+        continue;
+      }
+      String before = from.now().get(file);
+      String after = r.after().get(p.source()) == null ? p.code() + "\n" : r.after().get(p.source());
+      shown.put(p.code(), new AiTranscript.Shown(p.was(), () -> AnswerApply.open(project, file, before, after)));
+      Draft d = new Draft(file, before, after);
+      if (!made.contains(d)) made.add(d);
+    }
+    List<String> left = new ArrayList<>();
+    if (!r.failed().isEmpty()) left.add(EiDbBundle.message("ai.lost.failed", r.failed().size()));
+    if (!r.lost().isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", r.lost())));
+    return new Fixed(reply, shown, String.join("\n", left), made);
+  }
+
+  private AnswerWhole.Result compared(Talk k, String answer, Originals from, String question, String talk) throws IOException, InterruptedException {
+    AnswerWhole.Result r = AnswerWhole.of(answer, from.sources(), talk);
+    List<String> lost = new ArrayList<>(r.lost());
+    if (!AiEdits.marked(answer)) {
+      for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
+        if (!b.code() || !b.lang().equalsIgnoreCase("java") || !AnswerMerge.applicable(b.lang(), b.text())) continue;
+        for (String one : whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.lost(project, b.text(), k.current())).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously())) if (!lost.contains(one)) lost.add(one);
+      }
+    }
+    // 지우라고 한 것은 빠진 것이 아니다.
+    if (Plan.removes(question)) lost.removeIf(l -> !AnswerLoss.broken(l));
+    return new AnswerWhole.Result(r.text(), r.pieces(), r.after(), lost, r.failed());
+  }
+
+  /** files 는 sources 와 같은 차례(파일이 아니면 null), now 는 그 파일들의 지금 글. */
+  private record Originals(List<AnswerWhole.Source> sources, List<VirtualFile> files, Map<VirtualFile, String> now) {}
+
+  /** 답이 고치는 원본이 될 수 있는 글들: 질문에 붙인 쿼리, 앞 답으로 고친 파일, 보낸 파일, 답의 쿼리가 든 매퍼, 앞 대화의 쿼리. */
+  private Originals originals(Talk k, String answer, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
+    List<Draft> before = drafts;
+    return whileNotStopped(() -> ReadAction.nonBlocking(() -> {
+      Set<VirtualFile> files = new LinkedHashSet<>();
+      if (k.current() != null && k.current().isValid()) files.add(k.current());
+      for (AiParts.Part p : sent) {
+        VirtualFile f = p.path() == null ? null : LocalFileSystem.getInstance().findFileByNioFile(p.path());
+        if (f != null) files.add(f);
+      }
+      SourceFinder finder = new SourceFinder(project, Map.of(), List.of());
+      boolean dumb = DumbService.isDumb(project);
+      if (!dumb) for (String path : k.read()) {
+        List<VirtualFile> found = finder.files(path);
+        if (found.size() == 1) files.add(found.get(0));
+      }
+      if (!dumb && !AiEdits.marked(answer)) for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
+        VirtualFile f = b.code() && b.text().stripLeading().startsWith("<") && AnswerMerge.applicable(b.lang(), b.text()) ? MapperFiles.of(project, b.text(), k.current()) : null;
+        if (f != null) files.add(f);
+      }
+      List<AnswerWhole.Source> sources = new ArrayList<>();
+      List<VirtualFile> at = new ArrayList<>();
+      Map<VirtualFile, String> now = new HashMap<>();
+      String paste = AnswerWhole.pasted(question);
+      if (!paste.isEmpty()) {
+        sources.add(new AnswerWhole.Source(EiDbBundle.message("ai.lost.paste"), null, paste, false));
+        at.add(null);
+      }
+      files = new LinkedHashSet<>(MapperFiles.originals(project, files));
+      for (VirtualFile f : files) now.put(f, MapperFiles.text(f));
+      for (Draft d : before) {
+        if (!d.file.isValid() || !MapperFiles.text(d.file).equals(d.before)) continue;
+        files.add(d.file);
+        now.put(d.file, d.before);
+        sources.add(new AnswerWhole.Source(d.file.getName(), d.file.getPath(), d.after, true));
+        at.add(d.file);
+      }
+      for (VirtualFile f : files) {
+        if (now.get(f).isEmpty()) continue;
+        sources.add(new AnswerWhole.Source(f.getName(), f.getPath(), now.get(f), false));
+        at.add(f);
+      }
+      for (int n = k.before().size() - 1; n >= 0; n--) {
+        AiChat.Message m = k.before().get(n);
+        boolean user = m.role().equals("user");
+        StringBuilder code = new StringBuilder(user ? m.content() : "");
+        if (!user) for (AiMarkdown.Block b : AiMarkdown.parse(m.content())) if (b.code()) code.append(b.text()).append('\n');
+        String query = AnswerWhole.pasted(code.toString());
+        if (query.isEmpty()) continue;
+        sources.add(new AnswerWhole.Source(EiDbBundle.message("ai.lost.paste"), null, query, !user));
+        at.add(null);
+      }
+      return new Originals(sources, at, now);
+    }).expireWith(this).executeSynchronously());
   }
 
   /** 다 받은 답을 마무리하고 견준 결과를 적는다. again 이면 Moa 가 이어서 다시 묻는다. */

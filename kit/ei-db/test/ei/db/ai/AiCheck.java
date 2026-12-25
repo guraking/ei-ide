@@ -90,6 +90,16 @@ public class AiCheck {
     eq(f.whole().contains(Path.of("/w/M.xml")) && !f.whole().contains(Path.of("/w/S.java")), true);
     eq(f.cut().size(), 1);
     eq(AiParts.fit(List.of(s, q, dto), Set.of(), AiParts.TOTAL_LIMIT).whole().size(), 3);
+    // 지나가는 메서드만 골라도 통째와 같은 길이면 통째로 보낸다. 뒤 파일의 자리를 남기느라 줄이지 않는다.
+    AiParts.Part v = new AiParts.Part("[이어지는 파일: V.java]", "V.java", Path.of("/w/V.java"), "class V {\n  void check() {" + " a();".repeat(1_600) + " }\n  void b() { }\n}\n", Set.of("check"), AiParts.Rank.FLOW);
+    AiParts.Part query = new AiParts.Part("[이어지는 파일: B.xml]", "B.xml", Path.of("/w/B.xml"), "<select id=\"save\">" + "x".repeat(30_000) + "</select>", Set.of("save"), AiParts.Rank.FLOW);
+    f = AiParts.fit(List.of(v, query), Set.of(), 36_000);
+    eq(f.whole().contains(Path.of("/w/V.java")), true);
+    // 같은 업무: 같은 업무 폴더이거나 이름 머리가 같은 것.
+    List<Path> bid = List.of(Path.of("/s/sales/od/service/SalesOrderItemService.java"));
+    eq(AiParts.sameWork(Path.of("/s/sales/od/validator/OrderCheck.java"), bid), true);
+    eq(AiParts.sameWork(Path.of("/s/sales/com/SalesOrderRow.java"), bid), true);
+    eq(AiParts.sameWork(Path.of("/s/sales/ct/service/SalesContractService.java"), bid), false);
     // 이름을 부른 파일이 다 못 들어가게 커도, import 한 파일이 많아도 흐름은 간다.
     f = AiParts.fit(List.of(small, part("Huge.vue", "v".repeat(200_000), AiParts.Rank.ASKED), q), Set.of(), 60_000);
     eq(f.whole().contains(Path.of("/w/M.xml")), true);
