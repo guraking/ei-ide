@@ -191,6 +191,10 @@ final class FixReview extends DialogWrapper {
     return split;
   }
 
+  void select(String path) {
+    for (int i = 0; i < rows.size(); i++) if (rows.get(i).path.equals(path)) table.setRowSelectionInterval(i, i);
+  }
+
   @Override protected Action @NotNull [] createLeftSideActions() { return new Action[]{compare}; }
 
   /** 고른 매퍼에서 달라진 조회 쿼리를 골라, 고치기 전 · 후를 같은 값으로 돌려 견주는 창을 연다. */

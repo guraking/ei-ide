@@ -108,19 +108,48 @@ public final class AiGpus {
     if (cards.size() < 2 || choice.id().equals(ALL)) return cards;
     for (Gpu g : cards) if (g.uuid().equals(choice.id())) return List.of(g);
     Gpu big = cards.get(0);
-    return modelBytes + CONTEXT_ROOM + MARGIN <= big.free() ? List.of(big) : cards;
+    return fits(modelBytes, big) ? List.of(big) : cards;
   }
 
   /**
    * 지금 설정으로 모델을 올릴 카드. 켜져 있는 우리 엔진은 새로 켤 때 꺼지므로 그 엔진이 쓰는 카드는 비어 있는 것으로 본다.
    * 카드를 읽지 못하면 빈 목록(엔진이 알아서 고른다).
    */
-  static List<Gpu> plan(Path model, AiEngine.Running running) throws IOException {
-    List<Gpu> all = cards();
+  static List<Gpu> plan(Path model, AiEngine.Running running) throws IOException { return plan(cards(), model, running); }
+
+  public static List<Gpu> plan(List<Gpu> all, Path model, AiEngine.Running running) throws IOException {
     List<String> ours = running == null ? List.of() : usedBy(running);
     List<Gpu> cards = new ArrayList<>();
     for (Gpu g : all) cards.add(ours == null || ours.contains(g.uuid()) ? new Gpu(g.uuid(), g.name(), 0, g.total()) : g);
     return pick(choice(), cards, AiEngine.modelBytes(model));
+  }
+
+  /** 큰 모델이 쓰는 used 말고 남는 카드 가운데 메모리가 가장 큰 것. 없거나 큰 모델이 어느 카드를 쓰는지 모르면 null. */
+  public static Gpu spare(List<Gpu> all, List<Gpu> used) {
+    if (used.isEmpty()) return null;
+    List<String> ids = new ArrayList<>();
+    for (Gpu g : used) ids.add(g.uuid());
+    for (Gpu g : all) if (!ids.contains(g.uuid())) return g;
+    return null;
+  }
+
+  /** 켜져 있는 엔진이 쓰는 카드. 모르거나 카드로 켠 것이 아니면 빈 목록. */
+  public static List<Gpu> usedCards(List<Gpu> all, AiEngine.Running running) {
+    List<String> ids = usedBy(running);
+    List<Gpu> out = new ArrayList<>();
+    if (ids != null) for (Gpu g : all) if (ids.contains(g.uuid())) out.add(g);
+    return out;
+  }
+
+  /** 크기가 bytes 인 파일이 card 에 통째로 들어가는가. */
+  static boolean fits(long bytes, Gpu card) { return bytes + CONTEXT_ROOM + MARGIN <= card.free(); }
+
+  /** 그림 읽기 보조 파일을 올릴 남는 카드. 작은 AI 로 쓸 모델 helper 가 있으면 그 자리를 남긴다. 파일이 없거나 자리가 모자라면 null. */
+  static Gpu forVision(List<Gpu> all, List<Gpu> used, Path vision, Path helper) throws IOException {
+    Gpu card = spare(all, used);
+    if (card == null || vision == null) return null;
+    long kept = helper == null ? 0 : AiEngine.modelBytes(helper) + CONTEXT_ROOM;
+    return fits(Files.size(vision) + kept, card) ? card : null;
   }
 
   /** 켜져 있는 엔진을 다시 켜야 지금 고른 카드를 쓰는가. */

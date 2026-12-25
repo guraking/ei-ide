@@ -21,6 +21,7 @@ import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import ei.db.EiDbBundle;
+import ei.db.front.Plan;
 import ei.db.mybatis.PlanRun;
 import ei.db.mybatis.SourceFinder;
 import ei.db.mybatis.SourceShare;
@@ -40,8 +41,8 @@ final class PlanCard extends NonOpaquePanel {
   /** 실행은 창이 한다(엔진 · 멈추기를 같이 쓴다). */
   interface Host {
     boolean busy();
-    /** 남은 단계를 코드로 만든다. one 이면 다음 한 단계만. */
-    void run(PlanCard card, boolean one);
+    /** to 자리의 단계까지 남은 단계를 코드로 만든다. */
+    void run(PlanCard card, int to);
     /** 파일에 적용했다. */
     void applied(PlanCard card, List<String> files);
     void grown();
@@ -60,13 +61,15 @@ final class PlanCard extends NonOpaquePanel {
   private final JBLabel title = new JBLabel();
   private final AiChip stepwise = AiChip.toggle(EiDbBundle.message("ai.plan.stepwise"), EiDbBundle.message("ai.plan.stepwise.tip"), PropertiesComponent.getInstance().getBoolean(STEPWISE_KEY));
   private final AiChip run = AiChip.button("", AllIcons.Actions.Execute, EiDbBundle.message("ai.plan.run.tip"), this::run);
-  private final AiChip review = AiChip.button(EiDbBundle.message("ai.plan.review"), AllIcons.Actions.Diff, EiDbBundle.message("ai.plan.review.tip"), this::review);
+  private final AiChip review = AiChip.button(EiDbBundle.message("ai.plan.review"), AllIcons.Actions.Diff, EiDbBundle.message("ai.plan.review.tip"), () -> review(null));
   private final JPanel list = new NonOpaquePanel(new AiTranscript.Stack(GAP));
   private final List<Row> rows = new ArrayList<>();
   private final JPanel more = new AiChip.Row(GAP);
   private final JBTextArea result = AiTranscript.plain("");
   private boolean live = true;
   private boolean running;
+  /** 실행이 끝나면 바뀔 소스를 보일 단계. */
+  private @Nullable PlanRun.Step look;
 
   PlanCard(Project project, List<PlanRun.Step> steps, List<String> questions, String request, Host host) {
     super(new AiTranscript.Stack(GAP));
@@ -126,9 +129,12 @@ final class PlanCard extends NonOpaquePanel {
   }
 
   /** 남은 단계를 실행한다. 못 하는 단계가 있으면 알린다. */
-  void run() {
+  void run() { run(stepwise.isSelected() ? plan.next(0) : plan.steps.size() - 1); }
+
+  /** to 자리의 단계까지 실행한다. */
+  private void run(int to) {
     if (!live || host.busy()) return;
-    for (PlanRun.Step s : plan.steps) {
+    for (PlanRun.Step s : plan.steps.subList(0, to + 1)) {
       if (s.on && s.state == PlanRun.State.READY && !s.ready()) {
         show(EiDbBundle.message("ai.plan.pick", s.path), true);
         return;
@@ -140,21 +146,37 @@ final class PlanCard extends NonOpaquePanel {
     }
     running = true;
     show("", false);
-    host.run(this, stepwise.isSelected());
+    host.run(this, to);
+  }
+
+  /** 단계 하나의 지금 소스와 바뀔 소스를 나란히 보인다. 아직 안 만들었으면 앞 단계부터 거기까지 만든다. */
+  private void look(PlanRun.Step s) {
+    if (s.state != PlanRun.State.READY) {
+      if (!review(s)) show(EiDbBundle.message("ai.plan.nothing.made"), true);
+      return;
+    }
+    look = s;
+    run(plan.steps.indexOf(s));
+    if (!running) look = null;
   }
 
   /** 실행이 끝났다. null 이면 시작하지 못했다. */
   void done(@Nullable PlanRun.Outcome o) {
     running = false;
+    PlanRun.Step at = look;
+    look = null;
     if (o != null) show(o.message(), o.bad());
     refresh();
     if (o == null || o.stopped()) return;
-    if (plan.made()) review();
+    if (at != null) {
+      if (!review(at)) show(EiDbBundle.message("ai.plan.nothing.made"), true);
+    }
+    else if (plan.made()) review(null);
     else if (stepwise.isSelected() && plan.next(0) < 0 && o.message().isEmpty()) show(EiDbBundle.message("ai.plan.nothing.made"), true);
   }
 
-  private void review() {
-    plan.review(all -> {
+  private boolean review(@Nullable PlanRun.Step at) {
+    return plan.review(at, all -> {
       List<String> files = plan.appliedFiles();
       host.applied(this, files);
       // 단계마다 확인하는 중이면 적용한 뒤 다음 단계로 잇는다.
@@ -207,37 +229,47 @@ final class PlanCard extends NonOpaquePanel {
     if (fresh) {
       String path = newPath("");
       if (path == null) return;
-      s = new PlanRun.Step(null, path, true, "", "");
+      s = new PlanRun.Step(null, "", path, true, "", "");
     }
     else {
       VirtualFile f = choose(EiDbBundle.message("ai.plan.add"), null);
       if (f == null) return;
-      s = new PlanRun.Step(f, SourceFinder.path(project, f), false, "", "");
+      s = new PlanRun.Step(f, "", SourceFinder.path(project, f), false, "", "");
     }
     plan.steps.add(s);
     addRow(s);
     refresh();
-    rows.get(rows.size() - 1).task.requestFocusInWindow();
+    rows.get(rows.size() - 1).edit();
   }
 
-  /** 단계 하나: 체크 · 파일 · 할 일 · 까닭 · 상태 · 보낸 소스. */
+  /** 단계 하나. 접으면 체크 · 제목 · 파일 · 까닭 · 상태만, 펼치면 할 일과 보낸 소스까지. */
   private final class Row extends NonOpaquePanel {
     private final PlanRun.Step step;
     private final JBCheckBox on = new JBCheckBox();
+    private final JBLabel name = new JBLabel();
+    private final AiChip arrow = AiChip.button("", AllIcons.General.ArrowRight, EiDbBundle.message("ai.plan.open.tip"), this::toggle);
+    private final AiChip look;
+    private final AiChip write = AiChip.button("", AllIcons.Actions.EditSource, EiDbBundle.message("ai.plan.task.tip"), this::edit);
     private final ActionLink file = link("", () -> open());
     private final JBLabel dir = new JBLabel();
     private final JBLabel state = new JBLabel();
     private final AiChip pick = AiChip.button("", AllIcons.Actions.Edit, EiDbBundle.message("ai.plan.file.tip"), this::change);
     private final AiChip redo = AiChip.button("", AllIcons.Actions.Restart, EiDbBundle.message("ai.plan.redo.tip"), this::redo);
     private final JBTextArea task;
+    private final AiTranscript.HtmlPane shown = new AiTranscript.HtmlPane();
+    private final JComponent box;
+    private boolean unfolded;
+    private boolean editing;
     private final JBTextArea note = AiTranscript.plain("");
     private final ActionLink sent = link("", () -> sent());
     private final JPanel sources = new NonOpaquePanel(new AiTranscript.Stack(2));
     private String shownSources = "";
+    private String shownTask = "";
 
     Row(PlanRun.Step step) {
       super(new AiTranscript.Stack(SMALL));
       this.step = step;
+      look = AiChip.button(EiDbBundle.message("ai.plan.look"), AllIcons.Actions.Diff, EiDbBundle.message("ai.plan.look.tip"), () -> look(step));
       on.setOpaque(false);
       on.setSelected(step.on);
       on.setToolTipText(EiDbBundle.message("ai.plan.on.tip"));
@@ -248,15 +280,28 @@ final class PlanCard extends NonOpaquePanel {
         PlanCard.this.refresh();
       });
       dir.setForeground(NamedColorUtil.getInactiveTextColor());
+      name.setFont(JBFont.label().asBold());
+      name.addMouseListener(new java.awt.event.MouseAdapter() {
+        @Override public void mouseClicked(java.awt.event.MouseEvent e) { toggle(); }
+      });
       AiChip.Row head = new AiChip.Row(SMALL);
-      head.yields(dir);
+      head.yields(name);
+      head.add(arrow);
       head.add(on);
       head.add(state);
-      head.add(file);
-      head.add(dir);
-      head.add(pick);
+      head.add(name);
+      head.add(write);
       head.add(redo);
       add(head);
+      AiChip.Row where = new AiChip.Row(SMALL);
+      where.yields(dir);
+      where.add(file);
+      where.add(dir);
+      where.add(pick);
+      where.last(look);
+      add(indent(where));
+      if (!step.why.isBlank()) add(indent(gray(EiDbBundle.message("ai.plan.why", step.why))));
+      add(indent(shown));
 
       task = new JBTextArea(step.task);
       task.setFont(JBFont.label());
@@ -273,7 +318,7 @@ final class PlanCard extends NonOpaquePanel {
           host.grown();
         }
       });
-      JPanel box = new AiChip.Box(new BorderLayout(), JBColor.lazy(UIUtil::getTextFieldBackground)) {
+      box = new AiChip.Box(new BorderLayout(), JBColor.lazy(UIUtil::getTextFieldBackground)) {
         @Override Color line() { return task.isFocusOwner() ? JBUI.CurrentTheme.Focus.focusColor() : JBColor.border(); }
       };
       task.addFocusListener(new java.awt.event.FocusAdapter() {
@@ -282,7 +327,6 @@ final class PlanCard extends NonOpaquePanel {
       });
       box.add(task, BorderLayout.CENTER);
       add(indent(box));
-      if (!step.why.isBlank()) add(indent(gray(EiDbBundle.message("ai.plan.why", step.why))));
       add(indent(note));
       sources.setVisible(false);
       add(indent(AiTranscript.left(sent)));
@@ -297,6 +341,20 @@ final class PlanCard extends NonOpaquePanel {
       p.setBorder(JBUI.Borders.emptyLeft(INDENT));
       p.add(c);
       return p;
+    }
+
+    private void toggle() {
+      unfolded = !unfolded;
+      editing = false;
+      PlanCard.this.refresh();
+    }
+
+    /** 할 일을 글로 고친다. 다시 누르면 고친 것을 줄로 보인다. */
+    private void edit() {
+      editing = !editing;
+      unfolded = true;
+      PlanCard.this.refresh();
+      if (editing) task.requestFocusInWindow();
     }
 
     void refresh(boolean free) {
@@ -320,6 +378,19 @@ final class PlanCard extends NonOpaquePanel {
         case APPLIED -> AllIcons.Actions.Checked;
       });
       state.setVisible(state.getIcon() != null);
+      // 제목이 없는 계획(옛 답 · 사용자가 더한 단계)은 할 일의 첫 줄을 보인다.
+      String title = step.title.isBlank() ? step.task.strip().split("\n")[0].replaceFirst("^[-•]\\s+", "") : step.title;
+      name.setText(title.isBlank() ? file.getText() : title);
+      name.setToolTipText(name.getText());
+      arrow.setIcon(unfolded ? AllIcons.General.ArrowDown : AllIcons.General.ArrowRight);
+      write.setVisible(mine);
+      if (!mine) editing = false;
+      box.setVisible(unfolded && editing);
+      shown.setVisible(unfolded && !editing && !step.task.isBlank());
+      String html = AiTranscript.html(Plan.markdown(step.task));
+      if (shown.isVisible() && !html.equals(shownTask)) shown.show(shownTask = html);
+      look.setText(EiDbBundle.message(step.state == PlanRun.State.READY ? "ai.plan.look" : "ai.plan.look.made"));
+      look.setVisible(step.on && (step.state == PlanRun.State.READY ? mine : !running && (step.state == PlanRun.State.MADE || step.state == PlanRun.State.WARN || step.state == PlanRun.State.APPLIED)));
       pick.setVisible(mine);
       redo.setVisible(free && plan.canRedo(step));
       task.setEditable(mine);
@@ -370,7 +441,7 @@ final class PlanCard extends NonOpaquePanel {
 
     /** 보낸 소스마다 빼는 버튼, 뺀 것은 다시 넣는 버튼, 아래에 「소스 더 보내기」. */
     private void sources(boolean mine) {
-      String now = mine + "|" + step.sent + step.removed + step.added;
+      String now = unfolded + "|" + mine + "|" + step.sent + step.removed + step.added;
       if (now.equals(shownSources)) return;
       shownSources = now;
       sources.removeAll();
@@ -387,7 +458,9 @@ final class PlanCard extends NonOpaquePanel {
       sent.setText(none ? EiDbBundle.message("ai.plan.source.add") : EiDbBundle.message("ai.plan.sources", n));
       sent.setIcon(none ? null : sources.isVisible() ? AllIcons.General.ArrowDown : AllIcons.General.ArrowRight);
       if (none) sources.setVisible(false);
-      sent.setVisible(mine || n > 0);
+      sent.setVisible(unfolded && (mine || n > 0));
+      if (!unfolded) sources.setVisible(false);
+      if (!none) sent.setIcon(sources.isVisible() ? AllIcons.General.ArrowDown : AllIcons.General.ArrowRight);
     }
 
     private JComponent source(String label, @Nullable String path, boolean removed, boolean mine) {

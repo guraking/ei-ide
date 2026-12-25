@@ -615,7 +615,7 @@ public final class TsBenchDialog extends DialogWrapper {
       setStatus("설명이 빈 필드가 없습니다.", false);
       return;
     }
-    String answer = AiIde.askModal(project, "AI 가 빈 설명을 채우는 중", TsAi.COMMENT_SYSTEM, TsAi.commentQuestion(current, keys));
+    String answer = AiIde.askModalSmall(project, "AI 가 빈 설명을 채우는 중", TsAi.COMMENT_SYSTEM, TsAi.commentQuestion(current, keys));
     if (answer == null) return;
     int filled = 0;
     for (Map.Entry<String, String> e : AiPrompt.parseMap(answer).entrySet()) {

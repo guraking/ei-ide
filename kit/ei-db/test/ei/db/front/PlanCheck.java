@@ -116,6 +116,20 @@ public final class PlanCheck {
     eq(Plan.noNeed("selectOrderList 는 이미 DUE_DATE 를 조회하고 있다."), true);
     eq(Plan.noNeed("변경 사항이 없습니다."), true);
     eq(Plan.noNeed("<think>이미 있다</think>DUE_DATE 를 넣었습니다."), false);
+    Plan titled = Plan.parse("### 계획\n1. 파일: a/F.vue\n   제목: 날짜를 바꾸면 검색에 반영되게\n   할 일:\n   - onDtChange: `cond.bgnDt` 에 넣는다\n   - required: 뺀다\n   까닭: 빈 값으로 조회된다\n2. 파일: b/G.java\n   할 일: x\n");
+    eq(titled.steps().get(0).title(), "날짜를 바꾸면 검색에 반영되게");
+    eq(titled.steps().get(0).task(), "- onDtChange: cond.bgnDt 에 넣는다\n- required: 뺀다");
+    eq(titled.steps().get(1).title(), "");
+    // 제목을 파일보다 먼저 적은 답 · 할 일에 적은 「제목」 칼럼.
+    Plan early = Plan.parse("### 계획\n1. 제목: 앞 제목\n   파일: a/F.vue\n   할 일:\n   - 제목: 칼럼 추가\n2. 제목: 뒤 제목\n   파일: b/G.java\n   할 일: x\n");
+    eq(early.steps().size(), 2);
+    eq(early.steps().get(0).title(), "앞 제목");
+    eq(early.steps().get(0).task(), "- 제목: 칼럼 추가");
+    eq(early.steps().get(1).title(), "뒤 제목");
+    eq(early.steps().get(1).task(), "x");
+    eq(Plan.parse(titled.text()), titled);
+    eq(Plan.markdown(titled.steps().get(0).task()), "- `onDtChange`: `cond.bgnDt` 에 넣는다\n- `required`: 뺀다\n");
+    eq(Plan.markdown("save() 가 TB_ORDER 를 읽는다. API 는 그대로\n\n2. OrderDto.java 의 null 확인"), "- `save()` 가 `TB_ORDER` 를 읽는다. API 는 그대로\n- `OrderDto.java` 의 null 확인\n");
     System.out.println("PlanCheck " + count + " ok");
   }
 }

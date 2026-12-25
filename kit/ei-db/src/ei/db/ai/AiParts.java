@@ -1,5 +1,6 @@
 package ei.db.ai;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -7,62 +8,100 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** 질문에 붙이는 파일들을 한 번에 보낼 글 길이 안에 맞춘다. 질문한 파일을 먼저 채우고 나머지를 줄인다. */
+/** 질문에 붙이는 파일들을 한 번에 보낼 글 길이 안에 맞춘다. 파일은 통째로 보내고, 다 들어가지 않을 때만 메서드를 고르거나 뺀다. */
 public final class AiParts {
   private AiParts() {}
 
-  /** 통째로 보내는 파일 하나의 글 길이(글자). 「전체 소스 보여줘」 는 받은 만큼 답으로 다시 써야 해 엔진 글 칸(64k 토큰)의 셋 중 하나쯤. */
-  public static final int WHOLE_LIMIT = 60_000;
-  /** 앞 대화 · 질문 · 붙이는 파일을 더한 글 길이(글자). 나머지는 답을 쓸 자리. */
+  /** 앞 대화 · 질문 · 붙이는 파일을 더한 글 길이(글자). 엔진 글 칸(64k 토큰)의 절반쯤. 나머지는 이어 보내는 소스와 답을 쓸 자리. */
   public static final int TOTAL_LIMIT = 120_000;
+  /** 답이 더 달라고 한 소스까지 더한 글 길이(글자). 나머지는 답을 쓸 자리. */
+  private static final int MORE_LIMIT = 170_000;
   /** 앞 대화로 다시 보내는 글 길이(글자). */
   public static final int HISTORY_LIMIT = 40_000;
   /** 남은 자리가 이보다 적으면(글자) 그 파일은 보내지 않는다. */
   private static final int MIN = 500;
 
-  /** 파일 한도를 이만큼까지 넘으면 통째로 보낸다. */
-  private static final double SLACK = 1.2;
+  /** 줄였다는 표시가 쓰는 길이(글자). */
+  private static final int CUT_MARK = 200;
 
-  /** 채우는 차례. */
-  public enum Rank { ASKED, CURRENT, OTHER }
+  /** 채우는 차례: 이름을 부른 파일 · 보고 있는 파일 · 화면부터 쿼리까지 이어지는 파일 · 보고 있는 파일이 import 한 파일. */
+  public enum Rank { ASKED, CURRENT, FLOW, IMPORT }
 
-  /** 붙일 파일 하나: 머리글 · 알림에 쓰는 이름 · 글 · 이 파일의 한도(글자). */
-  public record Part(String head, String name, String text, int limit, Rank rank) {}
+  /** 붙일 파일 하나: 머리글 · 알림에 쓰는 이름 · 경로(없으면 null) · 글 · 흐름이 지나가는 메서드 · 쿼리 이름(소문자). */
+  public record Part(String head, String name, Path path, String text, Set<String> uses, Rank rank) {}
 
-  /** 붙일 글(없으면 빈 글)과 일부만 · 못 보낸 파일(이름과 보낸 글자 수). */
-  public record Fitted(String text, List<String> cut) {}
+  /** 붙일 글(없으면 빈 글)과 보낸 파일. cut: 일부만 보낸 파일(이름과 글자 수), dropped: 보내지 못한 파일(이름과 글자 수), whole: 통째로 보낸 파일. */
+  public record Fitted(String text, List<Part> sent, List<String> cut, List<String> dropped, Set<Path> whole) {}
 
-  /** asked: 질문에 나온 이름(소문자). 한도를 넘는 파일은 그 이름의 메서드를 골라 보내고, 없으면 앞부분을 보낸다. */
+  /**
+   * asked: 질문에 나온 이름(소문자). 남은 자리보다 큰 파일은 그 이름이나 흐름이 지나가는 메서드만 보낸다. 그런 것이 없으면
+   * 이름을 부른 파일 · 보고 있는 파일은 앞부분을, 나머지는 보내지 않는다.
+   */
   public static Fitted fit(List<Part> parts, Set<String> asked, int room) {
     List<Integer> order = new ArrayList<>();
     for (int k = 0; k < parts.size(); k++) order.add(k);
-    order.sort(Comparator.comparing(k -> parts.get(k).rank()));
-    String[] sent = new String[parts.size()];
+    // import 한 파일은 작은 것부터: 큰 파일 하나 때문에 여럿이 빠지지 않는다. 흐름은 부르는 차례 그대로.
+    order.sort(Comparator.<Integer, Rank>comparing(k -> parts.get(k).rank()).thenComparing(k -> parts.get(k).rank() == Rank.IMPORT ? parts.get(k).text().length() : 0));
+    // 흐름의 앞 파일을 통째로 보내느라 뒤(매퍼 · 쿼리)가 끊기지 않게, 뒤 파일들이 적어도 쓸 자리를 남긴다.
+    int later = 0;
+    int[] least = new int[parts.size()];
+    for (int k : order) {
+      Part p = parts.get(k);
+      if (p.rank() != Rank.FLOW) continue;
+      // 지나가는 메서드가 없는 파일(DTO)은 남는 자리에 넣는다.
+      if (p.uses().isEmpty()) continue;
+      String some = AiMethods.pick(p.text(), p.uses(), p.text().length());
+      least[k] = some == null ? p.text().length() : Math.min(some.length(), p.text().length());
+      later += least[k];
+    }
+    String[] out = new String[parts.size()];
     int left = room;
     for (int k : order) {
       Part p = parts.get(k);
-      int limit = Math.min(p.limit(), left);
-      if (p.text().length() > limit && limit < MIN) continue;
-      // 조금 넘는 파일은 자르지 않는다. 줄임 표시를 붙이면 줄어들지도 않는다.
-      if (p.text().length() <= left && whole(p.text(), p.limit())) limit = p.text().length();
-      // 클래스 이름은 생성자 이름이기도 하다. 파일을 부른 말이지 메서드를 부른 말이 아니다.
-      Set<String> methods = new HashSet<>(asked);
-      methods.remove(p.name().replaceFirst("\\..*", "").toLowerCase(Locale.ROOT));
-      sent[k] = shorten(p.text(), methods, limit);
-      left -= sent[k].length();
+      later -= least[k];
+      int size = p.text().length();
+      if (size <= left && (p.rank() != Rank.FLOW || size == least[k] || size <= left - later)) out[k] = p.text();
+      // 다 못 보내는 파일도 이어지는 파일들의 자리를 다 쓰지는 않는다.
+      else if (left >= MIN) out[k] = some(p, asked, Math.max(left - later - CUT_MARK, left / 2));
+      if (out[k] != null) left -= out[k].length();
     }
     StringBuilder b = new StringBuilder();
+    List<Part> sent = new ArrayList<>();
     List<String> cut = new ArrayList<>();
-    for (int k = 0; k < sent.length; k++) {
+    List<String> dropped = new ArrayList<>();
+    Set<Path> whole = new HashSet<>();
+    for (int k = 0; k < out.length; k++) {
       Part p = parts.get(k);
-      if (sent[k] != null) b.append(p.head()).append('\n').append(sent[k]).append("\n\n");
-      if (!p.text().equals(sent[k])) cut.add(String.format("%s (%,d / %,d자)", p.name(), sent[k] == null ? 0 : Math.min(sent[k].length(), p.text().length()), p.text().length()));
+      int size = p.text().length();
+      if (out[k] == null) {
+        dropped.add(String.format("%s (%,d자)", p.name(), size));
+        continue;
+      }
+      b.append(p.head()).append('\n').append(out[k]).append("\n\n");
+      sent.add(p);
+      if (!p.text().equals(out[k])) cut.add(String.format("%s (%,d / %,d자)", p.name(), Math.min(out[k].length(), size), size));
+      else if (p.path() != null) whole.add(p.path());
     }
-    return new Fitted(b.toString(), cut);
+    return new Fitted(b.toString(), sent, cut, dropped, whole);
   }
 
-  /** 자리가 있으면 통째로 보내는 파일인가. */
-  public static boolean whole(String text, int limit) { return text.length() <= limit * SLACK; }
+  /** 다 보낼 수 없는 파일에서 limit 글자까지 보낼 것. 고를 것이 없으면 null. */
+  private static String some(Part p, Set<String> asked, int limit) {
+    Set<String> methods = new HashSet<>(asked);
+    // 클래스 이름은 생성자 이름이기도 하다. 파일을 부른 말이지 메서드를 부른 말이 아니다.
+    methods.remove(p.name().replaceFirst("\\..*", "").toLowerCase(Locale.ROOT));
+    methods.addAll(p.uses());
+    String picked = AiMethods.pick(p.text(), methods, limit);
+    if (picked != null) return picked;
+    return p.rank() == Rank.ASKED || p.rank() == Rank.CURRENT ? shorten(p.text(), Set.of(), limit) : null;
+  }
+
+  /** 주고받은 글에 이어 더 보낼 수 있는 글 길이(글자). */
+  public static int more(List<AiChat.Message> messages) {
+    int left = MORE_LIMIT;
+    for (AiChat.Message m : messages) left -= m.content().length();
+    return left;
+  }
 
   /** limit 글자가 넘으면 asked(소문자 이름)의 메서드 · 쿼리를 골라 보인다. 그런 것이 없으면 앞부분만. */
   public static String shorten(String text, Set<String> asked, int limit) {

@@ -90,7 +90,7 @@ public final class AiCommitAction extends DumbAwareAction {
       @Override
       public void onSuccess() {
         if (diff.isEmpty()) return;
-        AiIde.ask(project, EiDbBundle.message("ai.commit.progress"), AiPrompt.system(null), "[바뀐 내용]\n" + diff + "\n" + AiPrompt.COMMIT_QUESTION,
+        AiIde.askSmall(project, EiDbBundle.message("ai.commit.progress"), AiPrompt.system(null), "[바뀐 내용]\n" + diff + "\n" + AiPrompt.COMMIT_QUESTION,
                   answer -> {
                     String text = strip(answer);
                     String old = message.getText();

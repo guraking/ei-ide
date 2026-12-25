@@ -93,7 +93,7 @@ final class SwaggerDocDialog extends DialogWrapper {
     for (Row r : rows) labels.add(r.label());
     List<String> now = new ArrayList<>();
     for (JBTextField f : fields) now.add(f.getText().trim());
-    String answer = AiIde.askModal(project, EiDbBundle.message("swaggerdoc.ai.progress"), AiPrompt.SWAGGER_SYSTEM,
+    String answer = AiIde.askModalSmall(project, EiDbBundle.message("swaggerdoc.ai.progress"), AiPrompt.SWAGGER_SYSTEM,
                                    AiPrompt.swaggerQuestion(labels, now, source));
     if (answer == null) return;
     List<String> values = AiPrompt.stringArray(answer, rows.size());
