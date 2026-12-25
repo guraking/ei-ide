@@ -770,8 +770,10 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
   }
 
-  /** 답의 완성된 코드가 고치기 전에 어땠는지와, 파일에 넣는 일(할 수 없으면 null). */
-  record Shown(String was, @Nullable Runnable apply) {}
+  /** 답의 완성된 코드가 고치기 전에 어땠는지와, 파일에 넣는 일(할 수 없으면 null). created 는 새로 만들 파일의 경로, 있는 파일이면 null. */
+  record Shown(String was, @Nullable Runnable apply, @Nullable String created) {
+    Shown(String was, @Nullable Runnable apply) { this(was, apply, null); }
+  }
 
   /** 코드 하나: 위에 언어 · 「에디터에 넣기」 · 「복사」 · 「크게 보기」, 아래에 에디터. */
   private final class CodeView implements View {
@@ -855,7 +857,12 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       applyButton.setVisible(s != null && s.apply != null || AnswerMerge.applicable(lang, doc.getText()));
       diffButton.setVisible(s != null && !s.was.isBlank());
       editor.getMarkupModel().removeAllHighlighters();
-      name.setText(s == null ? lang : mark(editor, lang, s.was));
+      boolean fresh = s != null && s.created != null;
+      if (fresh) {
+        applyButton.setText(EiDbBundle.message("ai.apply.new"));
+        applyButton.setToolTipText(EiDbBundle.message("ai.apply.new.tip"));
+      }
+      name.setText(s == null ? lang : fresh && s.was.isBlank() ? s.created : mark(editor, fresh ? s.created : lang, s.was));
       links.setVisible(true);
     }
 

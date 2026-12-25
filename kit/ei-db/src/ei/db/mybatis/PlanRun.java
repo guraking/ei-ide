@@ -459,9 +459,7 @@ public final class PlanRun {
     if (!in.fresh) return null;
     return ReadAction.nonBlocking(() -> {
       SourceFinder finder = new SourceFinder(project, working, job.near);
-      String base = project.getBasePath();
-      String path = in.path.startsWith("/") || in.path.matches("[A-Za-z]:.*") || base == null ? finder.newPath(in.path)
-                  : in.path.contains("/") && LocalFileSystem.getInstance().findFileByPath(base + "/" + in.path.substring(0, in.path.indexOf('/'))) != null ? finder.newPath(base + "/" + in.path) : finder.newPath(in.path);
+      String path = finder.place(in.path);
       if (path == null) return null;
       Work w = now.get(path);
       if (w != null) return w;
@@ -503,7 +501,19 @@ public final class PlanRun {
     List<SourceFinder.Source> sources = SourceShare.mentioned(project, List.copyOf(names), working, job.near, in.removed, w.file);
     if (fresh && !in.removed.contains(SourceFinder.path(project, w.sample))) {
       String text = working.containsKey(w.sample) ? working.get(w.sample) : ReadAction.compute(() -> MapperFiles.text(w.sample));
-      if (name(w.path).endsWith("." + w.sample.getExtension())) sources.add(0, new SourceFinder.Source("본보기", SourceFinder.path(project, w.sample), w.sample, text, Set.of()));
+      if (name(w.path).endsWith("." + w.sample.getExtension())) {
+        sources.add(0, new SourceFinder.Source("본보기", SourceFinder.path(project, w.sample), w.sample, text, Set.of()));
+        // 화면은 그 화면이 쓰는 표 · 검색 조건 파일까지 있어야 같은 모양으로 만든다.
+        if (CodeFlow.isFront(w.sample)) {
+          FrontSource front = FrontSource.read(project);
+          int at = 1;
+          for (String p : front.flow().parts(w.sample.getPath())) {
+            VirtualFile f = front.front(p).file();
+            String path = SourceFinder.path(project, f);
+            if (!in.removed.contains(path)) sources.add(at++, new SourceFinder.Source("본보기", path, f, front.front(p).text().toString(), Set.of()));
+          }
+        }
+      }
     }
     StringBuilder b = new StringBuilder();
     SourceShare.sources(b, sources, sent, notes, already, Math.min(RELATED, room));
@@ -606,7 +616,10 @@ public final class PlanRun {
   private static List<String> doubts(Job job, In in, Work w, String before, String after) {
     List<String> out = new ArrayList<>();
     out.addAll(isFields(w, after));
-    if (before.isEmpty()) return out;
+    if (before.isEmpty()) {
+      out.addAll(AnswerLoss.of(name(w.path), "", after));
+      return out;
+    }
     List<String> lost = new ArrayList<>(AnswerLoss.of(name(w.path), before, after));
     if (FRONT.matcher(w.path).matches()) lost.addAll(AiNames.bound(after, before));
     // 지우라고 한 것은 빠진 것이 아니다. 쿼리는 「칼럼에 씌운 함수를 뺀다」 는 단계가 흔해, 사용자가 쓴 말만 본다.

@@ -4,6 +4,7 @@ import ei.db.ai.AiLinks;
 import ei.db.ai.AiNames;
 import ei.db.bench.SqlParts;
 import ei.db.front.AiEdits;
+import ei.db.front.FrontCheck;
 import org.jetbrains.annotations.Nullable;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
@@ -27,7 +28,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * AI 가 고친 글을 원본과 견줘 빠지거나 달라진 것을 찾는다. 한 줄에 한 가지. IntelliJ 클래스를 쓰지 않는다.
+ * AI 가 고친 글을 원본과 견줘 빠지거나 달라진 것을 찾는다. 한 줄에 한 가지. before 가 비었으면 새 파일이다. IntelliJ 클래스를 쓰지 않는다.
  * 쿼리: 동적 태그 · 조건 · 파라미터 · 조회 칼럼 · 주석 · XML 에러. 자바 · 화면: 주석 · 메서드 · 어노테이션 · import · 태그 속성 · style.
  */
 public final class AnswerLoss {
@@ -62,7 +63,8 @@ public final class AnswerLoss {
 
   /** name 은 파일 이름. */
   public static List<String> of(String name, String before, String after) {
-    if (before.isBlank() || before.equals(after)) return List.of();
+    if (before.equals(after)) return List.of();
+    if (before.isBlank()) return fresh(name, after);
     if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after) : List.of();
     List<String> out = new ArrayList<>();
     if (AiEdits.elided(before, after)) out.add(ELIDED);
@@ -72,20 +74,48 @@ public final class AnswerLoss {
       add(out, "빠진 태그 속성: ", gone(attributes(before), attributes(after)));
       add(out, "빠진 style: ", gone(styles(name, before), styles(name, after)));
     }
-    Set<String> used = new LinkedHashSet<>(imported(before));
-    used.removeAll(imported(after));
-    String rest = IMPORT.matcher(STRINGS.matcher(after).replaceAll(" ")).replaceAll(" ");
-    used.removeIf(n -> count(rest, n) == 0);
-    add(out, "쓰는데 빠진 import: ", List.copyOf(used));
+    if (FrontCheck.reads(name)) {
+      out.addAll(FrontCheck.problems(name, before, after));
+      add(out, "빠진 칼럼 · 항목: ", gone(all(ENTRY, before), all(ENTRY, after)));
+    }
+    else {
+      if (name.endsWith(".java") && paired(before) && !paired(after)) out.add(UNPAIRED);
+      Set<String> used = new LinkedHashSet<>(imported(before));
+      used.removeAll(imported(after));
+      String rest = IMPORT.matcher(STRINGS.matcher(after).replaceAll(" ")).replaceAll(" ");
+      used.removeIf(n -> count(rest, n) == 0);
+      add(out, "쓰는데 빠진 import: ", List.copyOf(used));
+    }
     add(out, "빠진 주석: ", gone(comments(CODE_COMMENT, before), comments(CODE_COMMENT, after)));
     return out;
   }
 
+  /** 새 파일의 글에서 틀린 것. */
+  private static List<String> fresh(String name, String text) {
+    List<String> out = new ArrayList<>();
+    if (AiEdits.elided("", text)) out.add(ELIDED);
+    if (name.endsWith(".java") && !paired(text)) out.add(UNPAIRED);
+    out.addAll(FrontCheck.problems(name, "", text));
+    return out;
+  }
+
   private static final String ELIDED = "「나머지는 그대로」 처럼 줄여 쓴 곳이 있다";
+  private static final String UNPAIRED = "괄호 짝이 맞지 않는다";
+  /** 그리드 칼럼 · 폼 항목 · 라우터 하나를 가리키는 값. */
+  private static final Pattern ENTRY = Pattern.compile("(?<![\\w$-])(?:field|colId|prop|dataIndex|dataField|accessorKey|path)\\s*[:=]\\s*[\"']([^\"'\\n]+)[\"']");
+  private static final Pattern TEXT_BLOCK = Pattern.compile("(?s)\"\"\".*?\"\"\"");
+
+  /** 자바 글의 여닫는 괄호 수가 맞는가. */
+  private static boolean paired(String text) {
+    String code = CODE_COMMENT.matcher(TEXT_BLOCK.matcher(text).replaceAll(" ")).replaceAll(" ");
+    for (String p : List.of("()", "{}", "[]")) if (code.chars().filter(c -> c == p.charAt(0)).count() != code.chars().filter(c -> c == p.charAt(1)).count()) return false;
+    return true;
+  }
+
   private static final Pattern PAGE = Pattern.compile("\\.(?:vue|html?|jspf?|tag|[jt]sx|css|scss)$");
 
   /** 지우라고 한 일이어도 고쳐야 하는 것인가: 문법 에러 · 줄여 쓴 곳 · 끊긴 것. */
-  public static boolean broken(String line) { return line.contains("XML 에러: ") || line.contains(ELIDED) || line.endsWith("끝까지 쓰지 않았다"); }
+  public static boolean broken(String line) { return line.contains("XML 에러: ") || line.contains(ELIDED) || line.endsWith("끝까지 쓰지 않았다") || line.endsWith(UNPAIRED) || FrontCheck.broken(line); }
 
   private static List<String> all(Pattern p, String text) {
     List<String> out = new ArrayList<>();

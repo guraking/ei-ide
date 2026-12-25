@@ -171,6 +171,42 @@ public final class AnswerWholeCheck {
     eq(r.pieces().get(0).source(), 0);
     eq(AnswerWhole.of("```vue\n" + VUE + "```", List.of(vue), "").lost(), List.of());
     eq(AnswerLoss.of("a.ts", "import { a } from './a'\nconst u = 'http://x.y'\na(u)\n", "import { a, b } from './a'\nconst u = 'http://x.y'\na(b(u))\n"), List.of());
+    // 그리드 칼럼처럼 메서드 밖의 선언은 그 선언을 통째로 보인다.
+    String grid = "const columnDefs = [\n" + "  { field: 'a', headerName: '가' },\n".repeat(6) + "  { field: 'qty', headerName: '수량' },\n]\nexport default columnDefs\n";
+    AnswerWhole.Source defs = new AnswerWhole.Source("stockGrid.js", "/p/stockGrid.js", grid, false);
+    r = AnswerWhole.of("<<<<<<< SEARCH\n  { field: 'qty', headerName: '수량' },\n=======\n  { field: 'qty', headerName: '수량' },\n  { field: 'plantNm', headerName: '공장' },\n>>>>>>> REPLACE", List.of(defs), "");
+    has(r.text(), "```js\nconst columnDefs = [\n  { field: 'a'", "headerName: '공장' },\n]\n```");
+    eq(r.lost(), List.of());
+    has(String.join("\n", AnswerLoss.of("stockGrid.js", grid, grid.replace("  { field: 'qty', headerName: '수량' },\n", ""))), "빠진 칼럼 · 항목: qty");
+    eq(AnswerLoss.of("A.java", "class A { String s = \"}\"; // {\n}", "class A { String s = \"}\"; // {\n int a() { return 1;\n}").contains("괄호 짝이 맞지 않는다"), true);
+    // 묶음 대신 함수 · 선언 · template 만 통째로 써도 원본에 끼워 견준다.
+    r = AnswerWhole.of("칼럼을 넣습니다.\n\n```js\nconst columnDefs = [\n  { field: 'a', headerName: '가' },\n  { field: 'plantNm', headerName: '공장' },\n]\n```\n끝입니다.", List.of(defs), "");
+    has(String.join("\n", r.lost()), "빠진 칼럼 · 항목: a, a, a, a, a, qty");
+    has(r.text(), "칼럼을 넣습니다.", "headerName: '공장' },\n]\n```", "끝입니다.");
+    has(r.after().get(0), "export default columnDefs");
+    r = AnswerWhole.of("```vue\n<script setup>\nasync function search() {\n  rows.value = []\n}\n</script>\n```", List.of(vue), "");
+    has(r.after().get(0), "const busy = ref(false)\n// 조회\nasync function search() {\n  rows.value = []\n}\n</script>");
+    r = AnswerWhole.of("```js\nimport { ref, computed } from 'vue'\nimport { useStore } from '@/s'\n\n// StockList.vue\nasync function search() {\n  busy.value = true\n  rows.value = (await fetchStock()) ?? []\n  busy.value = false\n}\n\nconst total = computed(() => rows.value.length)\n```", List.of(vue), "");
+    eq(r.lost(), List.of());
+    has(r.after().get(0), "import { ref, computed } from 'vue'\nimport { useStore } from '@/s'\nimport { fetchStock }", "// 조회\nasync function search() {", "}\n\nconst total = computed(", ".grid { height: 100%; }");
+    r = AnswerWhole.of("```vue\n<template>\n  <!-- 조회 조건 -->\n  <el-button :disabled=\"busy\" @click=\"search\">조회</el-button>\n</template>\n```", List.of(vue), "");
+    has(String.join("\n", r.lost()), "<el-table>", "빠진 칼럼 · 항목: stockNo");
+    has(r.after().get(0), "async function search()", ".grid");
+    // 객체 안의 메서드
+    AnswerWhole.Source opt = new AnswerWhole.Source("A.vue", "/p/A.vue", "<template>\n  <p>{{ a }}</p>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { a: 1 }\n  },\n  methods: {\n    /** 조회 */\n    async load() {\n      this.a = await get()\n    },\n  },\n}\n</script>\n", false);
+    r = AnswerWhole.of("```js\nmethods: {\n  async load() {\n    this.a = (await get()) || 0\n  },\n}\n```", List.of(opt), "");
+    has(r.after().get(0), "    /** 조회 */\n    async load() {\n      this.a = (await get()) || 0\n    },\n  },");
+    eq(r.lost(), List.of());
+    r = AnswerWhole.of("```js\nreset() {\n  this.a = 0\n},\nasync load() {\n  this.a = await get()\n},\nclear() {\n  this.a = 1\n},\n```", List.of(opt), "");
+    has(r.after().get(0), "  methods: {\n    reset() {\n      this.a = 0\n    },\n\n    /** 조회 */\n    async load() {\n      this.a = await get()\n    },\n\n    clear() {\n      this.a = 1\n    },\n  },");
+    // 어느 파일의 함수인지 모르면 끼우지 않고 다시 묻는다.
+    AnswerWhole.Source other = new AnswerWhole.Source("B.vue", "/p/B.vue", opt.text().replace("get()", "got()"), false);
+    String load = "```js\nasync load() {\n  this.a = 2\n}\n```";
+    eq(AnswerWhole.of(load, List.of(opt, other), "").failed().size(), 1);
+    has(AnswerWhole.of("`B.vue` 를 고칩니다.\n" + load, List.of(opt, other), "").after().get(1), "this.a = 2");
+    // 넣을 줄만 적은 답은 다시 묻고, 원본을 짚어 보인 것은 그냥 둔다.
+    eq(AnswerWhole.of("이 줄을 넣으세요.\n```vue\n<el-table-column prop=\"plantNm\" />\n```", List.of(vue), "").failed().size(), 1);
+    eq(AnswerWhole.of("여기입니다.\n```js\nrows.value = await fetchStock()\n```", List.of(vue), "").failed().size(), 0);
     // 여러 파일에 같은 줄이 있으면 설명에 이름이 나온 파일에만 넣는다.
     AnswerWhole.Source cond = new AnswerWhole.Source("StockCond.java", "/w/StockCond.java", "public class StockCond {\n  private String plantCd;\n}\n", false);
     AnswerWhole.Source dto = new AnswerWhole.Source("StockDto.java", "/w/StockDto.java", "public class StockDto {\n  private String plantCd;\n}\n", false);

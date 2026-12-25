@@ -3,6 +3,7 @@ package ei.db.mybatis;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
 import ei.db.front.AiEdits;
+import ei.db.front.FrontCheck;
 import ei.db.front.Hunks;
 import org.jetbrains.annotations.Nullable;
 
@@ -52,6 +53,9 @@ public final class AnswerWhole {
   private static final Pattern LABEL = Pattern.compile("(?m)^[ \\t]*(?:#+\\s*)?\\**(?:변경\\s*|수정\\s*)?(?:전|후|전\\s*/\\s*후)\\**\\s*[:：]?\\**[ \\t]*\\n");
   /** 메서드 밖을 고쳤을 때 앞뒤로 같이 보일 줄 수. */
   private static final int AROUND = 3;
+  /** 이보다 긴 선언은 바뀐 줄과 앞뒤 줄만 보인다. */
+  private static final int LONG_LINES = 150;
+  private static final String VARIABLE = "=";
   private static final String HOLE = "\u0000";
 
   /** 대화에 붙인 글에서 쿼리만. 쿼리가 없으면 빈 글. */
@@ -61,9 +65,11 @@ public final class AnswerWhole {
     return m.find() ? TALK.matcher(message.substring(m.start())).replaceFirst("").strip() : "";
   }
 
-  /** talk 는 질문과 앞 대화. 여러 쿼리에 같은 줄이 있으면 여기나 답에 id 가 나온 쿼리를 고친다. */
-  public static Result of(String answer, List<Source> sources, String talk) {
-    String said = answer.replace("\r", "");
+  public static Result of(String answer, List<Source> sources, String talk) { return of(answer, sources, talk, Set.of()); }
+
+  /** talk 는 질문과 앞 대화. 여러 쿼리에 같은 줄이 있으면 여기나 답에 id 가 나온 쿼리를 고친다. fresh 는 새 파일의 코드들로, 비슷한 원본과 견주지 않는다. */
+  public static Result of(String answer, List<Source> sources, String talk, Set<String> fresh) {
+    String said = AnswerFront.edits(answer.replace("\r", ""), sources, fresh);
     List<String> now = new ArrayList<>();
     for (Source s : sources) now.add(s.text());
     List<String> failed = new ArrayList<>();
@@ -107,7 +113,7 @@ public final class AnswerWhole {
       own.addAll(outside.getOrDefault(k, List.of()));
       for (Piece p : own) made.append(label(s, p)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       pieces.addAll(own);
-      if (base.answer()) for (Piece p : own) lost.addAll(query(p.code(), sources, null));
+      if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), sources, null));
       else if (s.path() == null) lost.addAll(raw(s.text(), now.get(k)));
       else lost.addAll(AnswerLoss.of(s.name(), base.text(), now.get(k)));
     }
@@ -127,7 +133,8 @@ public final class AnswerWhole {
       text = clean(head) + "\n\n" + made.toString().strip() + "\n" + (tail.isBlank() ? "" : "\n" + clean(tail));
       text = text.strip();
     }
-    for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (b.code() && !AiEdits.marked(b.text())) lost.addAll(query(b.text(), sources, pieces));
+    for (AiMarkdown.Block b : AiMarkdown.parse(said)) if (b.code() && !AiEdits.marked(b.text()) && !fresh.contains(b.text())) lost.addAll(query(b.text(), sources, pieces));
+    if (pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty()) failed.addAll(AnswerFront.loose(said, sources));
     return new Result(text, pieces, after, List.copyOf(lost), failed);
   }
 
@@ -177,7 +184,7 @@ public final class AnswerWhole {
     String was = now.get(k);
     if (to.get(k).equals(was)) return k;
     now.set(k, to.get(k));
-    if (!MapperDoc.isMapperText(was) && sources.get(k).path() != null) touched(was, to.get(k), k, script(sources.get(k)), units, outside);
+    if (!MapperDoc.isMapperText(was) && sources.get(k).path() != null) touched(was, to.get(k), k, sources.get(k), units, outside);
     return k;
   }
 
@@ -208,7 +215,7 @@ public final class AnswerWhole {
   }
 
   /** 줄에 파일 이름이나 확장자 뺀 이름이 있는가. */
-  private static boolean mentioned(String line, String file) {
+  static boolean mentioned(String line, String file) {
     int dot = file.lastIndexOf('.');
     String name = dot > 0 ? Pattern.quote(file.substring(0, dot)) + "(?:" + Pattern.quote(file.substring(dot)) + ")?" : Pattern.quote(file);
     return Pattern.compile("(?<![\\w$])" + name + "(?![\\w$]|\\.(?:java|xml|vue|jsx?|tsx?)(?!\\w))").matcher(line).find();
@@ -235,7 +242,7 @@ public final class AnswerWhole {
   }
 
   /** 자바 · 화면에서 방금 바뀐 자리의 메서드를 적어 둔다. 메서드 밖이면 그 줄들과 앞뒤 줄을 적는다. */
-  private static void touched(String was, String to, int k, boolean script, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
+  private static void touched(String was, String to, int k, Source s, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
     String[] a = was.split("\n", -1);
     String[] b = to.split("\n", -1);
     int head = 0;
@@ -246,7 +253,13 @@ public final class AnswerWhole {
     while (first < b.length - tail - 1 && b[first].isBlank()) first++;
     int offset = AiLinks.offset(to, Math.min(first, b.length - 1) + 1);
     int last = AiLinks.offset(to, Math.max(first, b.length - tail - 1) + 1);
-    List<int[]> all = AiLinks.units(to, script);
+    // 그리드 칼럼 · 상수처럼 메서드가 아닌 선언은 그 선언을 통째로 보인다.
+    String variable = FrontCheck.variable(s.name(), to, offset, last, LONG_LINES);
+    if (variable != null) {
+      units.computeIfAbsent(k, x -> new LinkedHashSet<>()).add(VARIABLE + variable);
+      return;
+    }
+    List<int[]> all = AiLinks.units(to, script(s));
     for (int u = 0; u < all.size(); u++) {
       if (all.get(u)[0] > offset || last >= all.get(u)[1]) continue;
       units.computeIfAbsent(k, x -> new LinkedHashSet<>()).add(keys(to).get(u));
@@ -286,6 +299,11 @@ public final class AnswerWhole {
     List<int[]> all = AiLinks.units(to, script(s));
     List<int[]> old = AiLinks.units(s.text(), script(s));
     for (String key : units) {
+      if (key.startsWith(VARIABLE)) {
+        String code = statement(s, to, key);
+        if (!code.isEmpty()) out.add(new Piece(code, statement(s, s.text(), key), k));
+        continue;
+      }
       int u = names.indexOf(key);
       if (u < 0) continue;
       String code = cut(to, all.get(u)[0], all.get(u)[1]);
@@ -295,6 +313,11 @@ public final class AnswerWhole {
       if (!code.equals(before)) out.add(new Piece(code, before, k));
     }
     return out;
+  }
+
+  private static String statement(Source s, String text, String key) {
+    int[] at = FrontCheck.statement(s.name(), text, key.substring(VARIABLE.length()));
+    return at == null ? "" : cut(text, at[0], at[1]);
   }
 
   /** 메서드 이름과 같은 이름 가운데 몇 번째인지. */
@@ -319,7 +342,9 @@ public final class AnswerWhole {
     Matcher id = Pattern.compile("^<\\w+[^>]*?\\bid\\s*=\\s*\"([^\"]+)\"").matcher(p.code());
     String name = id.find() ? id.group(1) : names.isEmpty() ? "" : names.get(0);
     if (s.path() == null) return name.isEmpty() ? "" : "\n`" + name + "`";
-    return "\n`" + s.name() + (name.isEmpty() ? "" : " · " + name) + "`";
+    // index.js 만으로는 어느 폴더의 것인지 모른다.
+    String file = s.name().startsWith("index.") ? s.path().replaceFirst("^.*/([^/]+/[^/]+)$", "$1") : s.name();
+    return "\n`" + file + (name.isEmpty() ? "" : " · " + name) + "`";
   }
 
   private static String lang(Source s, String code) {
@@ -399,7 +424,7 @@ public final class AnswerWhole {
       }
     }
     if (!r.lost().isEmpty()) b.append("원본에 있던 것이 빠지거나 달라졌다. 요청에 꼭 필요해서 바꾼 것이 아니면 원본대로 둔다.\n- ").append(String.join("\n- ", r.lost())).append('\n');
-    return b.append("원본에서 바꿀 곳만 묶음으로 처음부터 모두 다시 쓴다. 전체를 다시 쓰지 않는다. 설명은 앞 답과 같게 짧게 쓴다.\n").append(CHANGE).toString();
+    return b.append("원본에서 바꿀 곳만 묶음으로 처음부터 모두 다시 쓴다. 전체를 다시 쓰지 않는다. 설명은 앞 답과 같게 짧게 쓴다. 앞 답에 새 파일이 있었으면 「새 파일: 경로」 와 코드 블록으로 모두 다시 쓴다.\n").append(CHANGE).toString();
   }
 
   /** 있는 코드를 고쳐 달라는 질문 뒤에 붙이는, 답의 모양. */
@@ -416,6 +441,8 @@ public final class AnswerWhole {
       - 쿼리: 조회 칼럼과 그 식 · 테이블 별칭 · 상수 값 · <if> 같은 태그와 조건 · #{파라미터} · 주석은 원본 그대로 둔다. 매퍼 XML 에 쓰는 부등호는 <![CDATA[<=]]> 처럼 감싼다.
       - 자바 · 화면: 주석 · 어노테이션 · import · 태그의 속성과 이벤트 · style 은 요청에 없으면 그대로 둔다. 새로 쓰는 클래스의 import 도 묶음으로 넣는다.
       - 새로 넣을 때는 넣을 자리의 앞 줄을 SEARCH 에 적고, REPLACE 에 그 줄과 새 줄을 함께 쓴다.
-      - 원본에 없는 새 쿼리 · 새 파일은 묶음 없이 코드 블록 하나에 전부 쓴다.
+      - 원본에 없는 새 쿼리는 묶음 없이 코드 블록 하나에 전부 쓴다.
+      - 새 파일은 코드 블록 바로 앞 줄에 「새 파일: 경로/이름.확장자」 를 적고, 파일마다 코드 블록 하나에 처음부터 끝까지 줄이지 않고 쓴다. Moa 가 그 자리에 만든다.
+      - 새 화면 · 새 기능이면 돌아가는 데 필요한 파일을 빠짐없이 쓴다: DTO · 매퍼 인터페이스 · 매퍼 XML · 서비스 · 컨트롤러 · API · 화면 · 라우터. 폴더 · 이름 · 어노테이션 · 응답 모양 · 공통 컴포넌트는 받은 비슷한 기능의 소스를 그대로 따른다. 이미 있는 파일에 더할 것은 묶음으로 쓴다.
       """;
 }

@@ -31,6 +31,16 @@ public final class AiLinks {
   private static final Pattern LINES = Pattern.compile("(?<![\\w&])L\\d{1,6}(?:\\s*[-~–,·]\\s*L?\\d{1,6})*(?![\\w.])");
   private static final Pattern NUMBER = Pattern.compile("L?(\\d{1,6})");
   private static final Pattern FILE = Pattern.compile("((?:[\\w$가-힣.@-]+/)*[\\w$가-힣@-]+(?:\\.[\\w-]+)*\\.(?:java|kt|xml|vue|jsx?|tsx?|mjs|cjs|sql|jspf?|html?|css|scss|properties|ya?ml|json|pks|pkb|prc|fnc))(?:[:#]L?(\\d+)(?:[-~]L?\\d+)?)?");
+  private static final int MAX_FILES = 40;
+
+  /** 글에 적힌 파일들(경로나 이름). */
+  public static List<String> files(String text) {
+    Set<String> out = new LinkedHashSet<>();
+    Matcher m = FILE.matcher(text);
+    while (m.find() && out.size() < MAX_FILES) out.add(m.group(1));
+    return List.copyOf(out);
+  }
+
   private static final Pattern MEMBER = Pattern.compile("(?:[a-z][\\w$]*\\.)*([A-Za-z_$][\\w$]*)[.#]([A-Za-z_$][\\w$]*)");
   private static final Pattern NAME = Pattern.compile("[A-Za-z_$][\\w$]*");
   /** 글 그대로 찾아볼 코드 조각의 길이(글자). */

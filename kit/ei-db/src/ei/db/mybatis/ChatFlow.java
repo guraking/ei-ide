@@ -18,6 +18,7 @@ import com.intellij.psi.PsiManager;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiTypeElement;
+import com.intellij.psi.search.FilenameIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.psi.search.searches.ClassInheritorsSearch;
@@ -26,6 +27,7 @@ import com.intellij.psi.util.PsiTreeUtil;
 import ei.db.ai.AiParts;
 import ei.db.front.FixSpot;
 import ei.db.front.FrontFlow;
+import ei.db.front.Samples;
 import ei.db.front.NameGuess;
 import ei.db.front.UrlMatch;
 import org.jetbrains.annotations.Nullable;
@@ -65,6 +67,12 @@ public final class ChatFlow {
   /** 물어본 자바 파일을 부르는 파일 수와, 거슬러 올라가는 단계 수(매퍼 ← 서비스 ← 컨트롤러). */
   private static final int MAX_CALLERS = 5;
   private static final int CALLER_STEPS = 2;
+  /** 이보다 많은 화면이 쓰는 파일은 공통 파일로 본다. */
+  private static final int MAX_USERS = 5;
+  private static final int MAX_SCREENS = 3;
+  /** 서버를 부르지 않는 조각에서 거슬러 올라가 서버까지 따라가는 화면 수. */
+  private static final int FEW = 2;
+  private static final Set<String> SCRIPTS = Set.of("js", "ts", "mjs", "cjs");
   /** 안내에 적는, 못 찾은 API 수. */
   private static final int MAX_BROKEN = 8;
   /** 서버 쪽 다음 단계를 담는 필드의 타입 이름. */
@@ -81,15 +89,33 @@ public final class ChatFlow {
     find = new FixFind(project);
   }
 
-  /** starts 에서 이어지는 파일들을 부르는 차례대로. starts 는 넣지 않는다. names(소문자)에 이름이 나온 API · 메서드를 먼저 따라간다. */
-  public Flow follow(ProgressIndicator indicator, List<VirtualFile> starts, Set<String> names) {
+  /**
+   * starts 에서 이어지는 파일들을 부르는 차례대로. starts 는 넣지 않는다. names(소문자)에 이름이 나온 API · 메서드를 먼저 따라간다.
+   * screens 면 자바 · 매퍼에서 시작했을 때 그 API 를 부르는 화면까지 찾는다. fresh 면 새 화면을 등록할 라우터도 찾는다.
+   */
+  public Flow follow(ProgressIndicator indicator, List<VirtualFile> starts, Set<String> names, boolean screens, boolean fresh) {
     Map<VirtualFile, Set<String>> out = new LinkedHashMap<>();
     Map<VirtualFile, Set<String>> up = new LinkedHashMap<>();
     Set<String> broken = new LinkedHashSet<>();
     List<VirtualFile> begin = new ArrayList<>(starts);
+    // 화면 쪽 이웃. 자리가 남을 때만 보내게 맨 뒤에 둔다.
+    Set<VirtualFile> fronts = new LinkedHashSet<>();
     ProgressManager.getInstance().runProcess(() -> {
       for (VirtualFile f : starts) {
-        if (CodeFlow.isFront(f)) screen(indicator, f, names, out, broken);
+        if (CodeFlow.isFront(f)) {
+          FrontSource source = FrontSource.read(project);
+          FrontFlow flow = source.flow();
+          List<String> ups = flow.screens(f.getPath(), MAX_USERS);
+          for (String p : flow.parts(f.getPath())) fronts.add(source.front(p).file());
+          for (String p : ups) fronts.add(source.front(p).file());
+          // 표 · 검색 조건처럼 서버를 부르지 않는 조각은 부르는 화면에서 따라간다.
+          if (!screen(indicator, f, names, out, broken)) {
+            int traced = 0;
+            for (String p : ups.subList(0, Math.min(ups.size(), MAX_USERS))) {
+              if (traced < FEW && screen(indicator, source.front(p).file(), names, out, new HashSet<>())) traced++;
+            }
+          }
+        }
         else if ("java".equals(f.getExtension())) {
           callers(f, up);
           java(f, names, out);
@@ -107,6 +133,16 @@ public final class ChatFlow {
       out.putAll(up);
       out.putAll(down);
       fill(begin, up.keySet(), out);
+      if (screens && begin.stream().noneMatch(CodeFlow::isFront)) fronts.addAll(screens(begin, out, names));
+      if (!fronts.isEmpty() || begin.stream().anyMatch(CodeFlow::isFront)) {
+        FrontSource source = FrontSource.read(project);
+        Set<VirtualFile> all = new LinkedHashSet<>(begin);
+        all.addAll(out.keySet());
+        all.addAll(fronts);
+        for (VirtualFile f : all) if (CodeFlow.isFront(f)) for (String p : source.flow().types(f.getPath(), MAX_USERS)) fronts.add(source.front(p).file());
+        if (fresh) for (VirtualFile f : all) if (CodeFlow.isFront(f)) for (String p : source.flow().routes(f.getPath())) fronts.add(source.front(p).file());
+      }
+      for (VirtualFile f : fronts) out.putIfAbsent(f, Set.of());
     }, indicator);
     List<Stop> stops = new ArrayList<>();
     out.forEach((f, uses) -> {
@@ -114,6 +150,27 @@ public final class ChatFlow {
       if (!text.isEmpty()) stops.add(new Stop(f, text, uses));
     });
     return new Flow(stops, List.copyOf(broken).subList(0, Math.min(broken.size(), MAX_BROKEN)));
+  }
+
+  /** 새로 만드는 기능이 본뜰 만한 화면(화면이 없는 프로젝트면 컨트롤러) 파일들. 좋은 것부터. */
+  public List<VirtualFile> samples(ProgressIndicator indicator, String question, int limit) {
+    List<Samples.File> files = new ArrayList<>();
+    ProgressManager.getInstance().runProcess(() -> {
+      for (CodeFlow.Front f : FrontSource.read(project).fronts()) files.add(new Samples.File(f.file().getPath(), f.text().length()));
+      files.addAll(CodeFlow.read(project, () -> {
+        List<Samples.File> java = new ArrayList<>();
+        for (VirtualFile f : FilenameIndex.getAllFilesByExt(project, "java", GlobalSearchScope.projectScope(project))) {
+          if (f.getName().endsWith("Controller.java") && SourceFinder.source(f)) java.add(new Samples.File(f.getPath(), (int)f.getLength()));
+        }
+        return java;
+      }));
+    }, indicator);
+    List<VirtualFile> out = new ArrayList<>();
+    for (String p : Samples.best(files, question, limit)) {
+      VirtualFile f = LocalFileSystem.getInstance().findFileByPath(p);
+      if (f != null) out.add(f);
+    }
+    return out;
   }
 
   /** 물어본 매퍼 XML 의 매퍼 인터페이스. 매퍼가 아니면 빈 목록. */
@@ -131,9 +188,57 @@ public final class ChatFlow {
     });
   }
 
-  private void screen(ProgressIndicator indicator, VirtualFile file, Set<String> names, Map<VirtualFile, Set<String>> out, Set<String> broken) {
+  /** 컨트롤러들의 API 를 부르는 화면과 API 파일들. names 에 이름이 나온 메서드의 것부터. */
+  private List<VirtualFile> screens(List<VirtualFile> starts, Map<VirtualFile, Set<String>> out, Set<String> names) {
+    List<CodeFlow.Api> apis = CodeFlow.read(project, () -> {
+      List<CodeFlow.Api> asked = new ArrayList<>();
+      List<CodeFlow.Api> rest = new ArrayList<>();
+      CodeFlow.Run run = new CodeFlow.Run(project);
+      Set<VirtualFile> all = new LinkedHashSet<>(starts);
+      all.addAll(out.keySet());
+      for (VirtualFile f : all) {
+        if (!f.isValid() || !(PsiManager.getInstance(project).findFile(f) instanceof PsiJavaFile java)) continue;
+        for (PsiClass c : java.getClasses()) {
+          if (!run.isController(c)) continue;
+          for (PsiMethod m : c.getMethods()) {
+            String name = m.getName().toLowerCase(Locale.ROOT);
+            if (starts.contains(f) || out.getOrDefault(f, Set.of()).contains(name)) (names.contains(name) ? asked : rest).addAll(run.apisOf(m));
+          }
+        }
+      }
+      asked.addAll(rest);
+      return asked;
+    });
+    if (apis.isEmpty()) return List.of();
+    FrontSource source = FrontSource.read(project);
+    source.prepare();
+    FrontFlow flow = source.flow();
+    Set<String> found = new LinkedHashSet<>();
+    Set<String> scripts = new LinkedHashSet<>();
+    for (CodeFlow.Api api : apis.subList(0, Math.min(apis.size(), MAX_STARTS))) {
+      for (FrontSource.Use u : source.calls(api)) {
+        String p = u.front().file().getPath();
+        if (!SCRIPTS.contains(String.valueOf(u.front().file().getExtension()).toLowerCase(Locale.ROOT))) found.add(p);
+        else scripts.add(p);
+      }
+    }
+    List<String> direct = List.copyOf(found).subList(0, Math.min(found.size(), MAX_SCREENS));
+    List<String> api = List.copyOf(scripts).subList(0, Math.min(scripts.size(), MAX_SCREENS));
+    Set<VirtualFile> list = new LinkedHashSet<>();
+    for (String p : api) list.add(source.front(p).file());
+    for (String p : api) for (String up : flow.screens(p, MAX_USERS)) list.add(source.front(up).file());
+    for (String p : direct) {
+      list.add(source.front(p).file());
+      for (String part : flow.parts(p)) list.add(source.front(part).file());
+      for (String up : flow.screens(p, MAX_USERS)) list.add(source.front(up).file());
+    }
+    return List.copyOf(list);
+  }
+
+  /** 서버를 부르는 것을 하나도 못 찾았으면 false. */
+  private boolean screen(ProgressIndicator indicator, VirtualFile file, Set<String> names, Map<VirtualFile, Set<String>> out, Set<String> broken) {
     FixFind.Traced t = find.trace(indicator, file, FixFind.REACH, false);
-    if (t == null) return;
+    if (t == null) return false;
     List<FixFind.Link> links = new ArrayList<>();
     List<FixFind.Link> unsure = new ArrayList<>();
     for (FixFind.Link l : t.links()) (l.api() != null && l.many() <= MAX_SAME_URL ? links : unsure).add(l);
@@ -161,6 +266,7 @@ public final class ChatFlow {
       if (f != null && SourceFinder.source(f)) out.computeIfAbsent(f, k -> new LinkedHashSet<>()).add(l.name().toLowerCase(Locale.ROOT));
       if (!guess(List.of(l.name(), base(l.path())), out)) broken.add(l.name());
     }
+    return !t.links().isEmpty() || !t.lost().isEmpty();
   }
 
   private static String base(String path) {
@@ -264,6 +370,7 @@ public final class ChatFlow {
       Map<VirtualFile, Set<String>> found = new LinkedHashMap<>();
       if (!file.isValid() || !(PsiManager.getInstance(project).findFile(file) instanceof PsiJavaFile java)) return found;
       List<PsiClass> now = List.of(java.getClasses());
+      for (PsiClass c : now) if (!c.isInterface() && c.getName() != null && !LAYER.matcher(c.getName()).matches() && !c.getName().endsWith("Controller")) carriers(c, file, found);
       for (int step = 0; step < CALLER_STEPS && !now.isEmpty(); step++) {
         Set<PsiClass> types = new LinkedHashSet<>();
         for (PsiClass c : now) {
@@ -293,6 +400,22 @@ public final class ChatFlow {
       }
       return found;
     }));
+  }
+
+  /** DTO 를 받거나 돌려주는 매퍼 · 서비스 · 컨트롤러와 그 메서드들. 여러 업무가 쓰는 DTO 면 같은 업무의 것만. */
+  private void carriers(PsiClass dto, VirtualFile file, Map<VirtualFile, Set<String>> out) {
+    Map<VirtualFile, Set<String>> found = new LinkedHashMap<>();
+    ReferencesSearch.search(dto, GlobalSearchScope.projectScope(project)).forEach(r -> {
+      ProgressManager.checkCanceled();
+      PsiMethod m = PsiTreeUtil.getParentOfType(r.getElement(), PsiMethod.class);
+      PsiClass in = m == null ? null : m.getContainingClass();
+      VirtualFile f = in == null || in.getName() == null ? null : in.getContainingFile().getVirtualFile();
+      if (f == null || f.equals(file) || !SourceFinder.source(f) || !LAYER.matcher(in.getName()).matches() && !in.getName().endsWith("Controller")) return true;
+      found.computeIfAbsent(f, k -> new LinkedHashSet<>()).add(m.getName().toLowerCase(Locale.ROOT));
+      return found.size() < MAX_FILLED;
+    });
+    if (found.size() > MAX_CALLERS) found.keySet().removeIf(f -> !AiParts.sameWork(f.toNioPath(), List.of(file.toNioPath())));
+    found.forEach((f, uses) -> { if (out.size() < MAX_CALLERS) out.put(f, uses); });
   }
 
   /** 메서드가 받고 돌려주는 프로젝트 클래스들(DTO). */

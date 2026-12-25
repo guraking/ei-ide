@@ -439,6 +439,13 @@ public final class SourceFinder {
 
   // ---------------------------------------------------------------- 새 파일
 
+  /** 새 파일의 절대 경로. 프로젝트 폴더 바로 아래의 폴더부터 적었으면 거기에, 아니면 {@link #newPath}. */
+  public @Nullable String place(String path) {
+    String base = project.getBasePath();
+    boolean full = path.startsWith("/") || path.matches("[A-Za-z]:.*") || base == null || !path.contains("/");
+    return full || LocalFileSystem.getInstance().findFileByPath(base + "/" + path.substring(0, path.indexOf('/'))) == null ? newPath(path) : newPath(base + "/" + path);
+  }
+
   /** 새 파일의 절대 경로. 적은 폴더가 실제 폴더와 가장 깊게 맞는 자리에, 폴더를 안 적었으면 이름 끝이 같은 파일(…Dto.java)이 있는 폴더에 둔다. 자리를 못 정하면 null. */
   public @Nullable String newPath(String path) {
     String p = path.replace('\\', '/');
@@ -500,7 +507,8 @@ public final class SourceFinder {
       for (String n : names) {
         for (VirtualFile f : FilenameIndex.getVirtualFilesByName(n, scope)) {
           int same = 0;
-          for (VirtualFile a : near) same = Math.max(same, common(a.getPath(), f.getPath()));
+          // OrderList.vue 를 보고 있으면 ReceiptDto 보다 OrderDto 다.
+          for (VirtualFile a : near) same = Math.max(same, common(a.getPath(), f.getPath()) + (word(a).equals(word(f)) ? f.getPath().length() : 0));
           if (same <= most) continue;
           most = same;
           best = f;
@@ -512,6 +520,9 @@ public final class SourceFinder {
     for (VirtualFile f : near) if (f.getName().endsWith(ext)) return f;
     return null;
   }
+
+  /** 파일 이름의 첫 낱말(OrderList → order). */
+  private static String word(VirtualFile f) { return f.getNameWithoutExtension().split("(?<=[a-z0-9])(?=[A-Z])")[0].toLowerCase(Locale.ROOT); }
 
   private static int common(@NotNull String a, @NotNull String b) {
     int n = 0;
