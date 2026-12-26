@@ -61,6 +61,7 @@ public final class AiNamesCheck {
     for (String ask : List.of("수정해줘 속도 개선", "속도 개선해줘", "성능 튜닝해줘", "에러 고쳐줘", "버그 고쳐줘", "컬럼 추가해줘", "분석해줘", "주석 달아줘", "주석도 달아줘", "필수 체크 추가해줘", "이거 왜 느려?", "쿼리 최적화", "중복 제거해줘", "리팩토링 해줘", "정리 좀 해줘", "원본 그대로 두고 속도만 개선"))
       eq(s.absent(ask).words(), List.of());
     // 하나도 안 나오면 다른 것을 묻는 질문일 수 있다.
+    for (String ask : List.of("주문 목록에서 상세 팝업 열어줘", "주문 등록 화면에 저장 버튼 넣어줘", "주문 목록에 로딩 스피너 넣어줘", "주문 조회 조건 초기화 버튼 추가해줘", "주문 목록 인쇄 기능 넣어줘")) eq(s.absent(ask).words(), List.of());
     eq(s.absent("재고 목록에 유통기한이 지났는지 표시해줘"), new AiSource.Absent(List.of("재고", "유통기한"), true));
     eq(s.absent("주문 목록에 유통기한이 지났는지 표시해줘").all(), false);
 
