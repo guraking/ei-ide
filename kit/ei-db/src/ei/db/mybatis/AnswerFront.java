@@ -48,51 +48,95 @@ final class AnswerFront {
 
   /**
    * fresh 는 새 파일의 코드들, talk 는 질문과 앞 대화. 어느 파일의 것인지 모르거나 원본에 없는 것이 섞였으면 그대로 두고 unplaced 에 적는다.
-   * files 에는 만든 묶음이 시작하는 자리마다 고칠 파일의 경로를 적는다.
+   * files 에는 만든 묶음이 시작하는 자리마다 고칠 파일의 경로를, wholes 에는 살펴본 코드마다 그것이 통째로 다시 쓴 파일의 경로(아니면 null)를 적는다.
    */
-  static String edits(String answer, List<AnswerWhole.Source> sources, Set<String> fresh, String talk, Map<Integer, String> files, List<String> unplaced) {
+  static String edits(String answer, List<AnswerWhole.Source> sources, Set<String> fresh, String talk, Map<Integer, String> files, Map<String, String> wholes, List<String> unplaced) {
     // 새 함수 · import 만 적은 코드를 넣을 수 있는 파일과 그 글: 하나뿐인 화면 파일, 여럿이면 답의 다른 코드가 고친 파일.
     Map<String, String> homes = new LinkedHashMap<>();
     for (AnswerWhole.Source s : sources) if (s.path() != null && FrontCheck.reads(s.name())) homes.putIfAbsent(s.path(), s.text());
     boolean one = homes.size() == 1;
     // 뒤의 코드는 앞의 코드를 넣은 글에서 자리를 찾는다. 둘 다 쓴 import · 선언이 두 번 들어가지 않는다.
     List<AnswerWhole.Source> now = new ArrayList<>(sources);
-    List<String> left = new ArrayList<>();
-    String out = edits(answer, now, fresh, talk, one ? homes : Map.of(), files, unplaced, left);
+    String out = edits(answer, sources, now, fresh, talk, one ? homes : Map.of(), files, wholes, unplaced);
     homes.clear();
     for (int k = 0; k < now.size(); k++) if (now.get(k) != sources.get(k)) homes.put(now.get(k).path(), now.get(k).text());
-    if (one || homes.isEmpty() || unplaced.isEmpty() && left.isEmpty()) return out;
+    if (one || homes.isEmpty() || unplaced.isEmpty()) return out;
     files.clear();
+    wholes.clear();
     unplaced.clear();
-    return edits(answer, new ArrayList<>(sources), fresh, talk, homes, files, unplaced, left);
+    return edits(answer, sources, new ArrayList<>(sources), fresh, talk, homes, files, wholes, unplaced);
   }
 
-  /** left 에는 어느 파일과도 상관없는 코드를 적는다. */
-  private static String edits(String answer, List<AnswerWhole.Source> now, Set<String> fresh, String talk, Map<String, String> homes, Map<Integer, String> files, List<String> unplaced, List<String> left) {
+  private static String edits(String answer, List<AnswerWhole.Source> sources, List<AnswerWhole.Source> now, Set<String> fresh, String talk, Map<String, String> homes, Map<Integer, String> files, Map<String, String> wholes, List<String> unplaced) {
     Matcher m = FENCE.matcher(answer);
     StringBuilder out = new StringBuilder();
     int from = 0;
     int read = 0;
+    // 파일마다 앞의 코드가 넣은 줄과 지운 줄.
+    Map<String, Set<String>> made = new HashMap<>();
+    Map<String, Set<String>> gone = new HashMap<>();
     while (m.find()) {
       String code = m.group(3).stripTrailing();
       String lang = m.group(1).isEmpty() ? "" : AiMarkdown.extension(m.group(1));
       if (!LANGS.contains(lang) || AiEdits.marked(code) || fresh.contains(code) || fresh.contains(m.group(3))) continue;
       for (int[] b : AiEdits.blocks(answer.substring(read, m.start()))) apply(now, null, answer.substring(read + b[0], read + b[1]));
       read = m.end();
-      Fit fit = changes(code, m.group(2), FENCE.matcher(answer.substring(from, m.start())).replaceAll(""), now, homes, talk);
-      if (fit == null) unplaced.add(code);
-      else if (fit.path == null) left.add(code);
-      if (fit == null || fit.all.isEmpty()) continue;
-      out.append(answer, from, m.start());
+      Said said = said(code, m.group(2), FENCE.matcher(answer.substring(from, m.start())).replaceAll(""), FENCE.matcher(answer.substring(0, m.start())).replaceAll(""), now);
+      Fit fit = said.wrong ? null : changes(code, lang.isEmpty(), said, now, homes, wholes, talk);
+      if (fit == null) {
+        if (!said.wrong || !again(code, answer.substring(0, m.start()) + answer.substring(m.end()))) unplaced.add(code);
+        continue;
+      }
+      if (fit.all.isEmpty()) continue;
+      List<AnswerWhole.Source> before = List.copyOf(now);
+      List<String> blocks = new ArrayList<>();
       for (Change c : fit.all) {
-        String block = "<<<<<<< SEARCH\n" + c.was + "\n=======\n" + c.to + "\n>>>>>>> REPLACE";
-        apply(now, fit.path, block);
+        blocks.add("<<<<<<< SEARCH\n" + c.was + "\n=======\n" + c.to + "\n>>>>>>> REPLACE");
+        apply(now, fit.path, blocks.get(blocks.size() - 1));
+      }
+      Set<String> was = lines(text(before, fit.path));
+      Set<String> is = lines(text(now, fit.path));
+      Set<String> added = made.computeIfAbsent(fit.path, x -> new HashSet<>());
+      Set<String> dropped = gone.computeIfAbsent(fit.path, x -> new HashSet<>());
+      // 답이 이미 고친 것을 되돌리는 코드는 넣지 않는다. 원본을 다시 보인 것이면 알리지 않는다.
+      if (!is.containsAll(added) || dropped.stream().anyMatch(l -> is.contains(l) && !was.contains(l))) {
+        for (int k = 0; k < now.size(); k++) now.set(k, before.get(k));
+        if (!flat(text(sources, fit.path)).contains(flat(code))) unplaced.add(code);
+        continue;
+      }
+      for (String l : is) if (!was.contains(l)) added.add(l);
+      // 바꾼 함수는 그대로 둔 줄까지 답이 정한 것이다.
+      for (Change c : fit.all) if (!flat(c.to).contains(flat(c.was))) added.addAll(lines(c.to));
+      added.retainAll(is);
+      for (String l : was) if (!is.contains(l)) dropped.add(l);
+      out.append(answer, from, m.start());
+      for (String block : blocks) {
         files.put(out.length(), fit.path);
         out.append(block).append('\n');
       }
       from = m.end();
     }
     return out.append(answer.substring(from)).toString();
+  }
+
+  private static String text(List<AnswerWhole.Source> sources, String path) {
+    for (AnswerWhole.Source s : sources) if (path.equals(s.path())) return s.text();
+    return "";
+  }
+
+  /** 끝의 쉼표 · 세미콜론을 뺀 줄들. import 는 뒤의 코드가 이름을 더할 수 있어 뺀다. */
+  private static Set<String> lines(String text) {
+    Set<String> out = new HashSet<>();
+    for (String l : IMPORT.matcher(text).replaceAll("").split("\n")) if (!l.isBlank()) out.add(l.strip().replaceAll("[,;]++$", ""));
+    return out;
+  }
+
+  /** 답의 다른 코드가 code 의 함수 · 선언을 다시 썼는가. */
+  private static boolean again(String code, String rest) {
+    if (AiEdits.marked(rest)) return true;
+    Set<String> names = new HashSet<>();
+    for (FrontCheck.Unit u : FrontCheck.units("a.tsx", code)) names.add(u.name());
+    return FENCE.matcher(rest).results().anyMatch(f -> FrontCheck.units("a.tsx", f.group(3)).stream().anyMatch(u -> names.contains(u.name())));
   }
 
   /** 묶음을 path 의 글에 넣는다. path 가 null 이면 들어가는 파일이 하나일 때만 넣는다. */
@@ -113,140 +157,300 @@ final class AnswerFront {
   }
 
   private static final Pattern FILE_NAME = Pattern.compile("(?<![\\w$])(?!(?i:vue|node|next|nuxt|chart|three|moment|day|express|d3)\\.js(?!\\w))[\\w$@~./\\\\\\[\\]-]+\\.(?:vue|svelte|[cm]?[jt]sx?|jspf?|html?)(?!\\w)");
-  /** 파일 이름 뒤의 말이 이러면 고칠 파일이 아니라 견주거나 불러 쓰는 파일이다. */
-  private static final Pattern USED = Pattern.compile("[`*'\")]*\\s*(?:(?:화면|파일|컴포넌트)?\\s*에서 (?:부|불|쓰|사용|호출|가져|받)|처럼|[와과] (?:같|비슷|동일|똑같)|[을를] 참고|[은는을를] (?:따로 |별도로 )?(?:그대로|고칠|수정할|바꿀|변경할))");
-  /** 파일 이름 뒤의 「의 이름」. methods 같은 자리의 이름은 뺀다. */
-  private static final Pattern OWNS = Pattern.compile("[`*'\")]*\\s*의\\s+[`*]*(?!(?:methods|computed|watch|data|setup|script|template|style|props|created|mounted)\\b)([A-Za-z_$][\\w$]*)");
-  /** 파일 이름 앞의 「from」. */
-  private static final Pattern FROM = Pattern.compile("(?i)\\bfrom\\s+[`*'\"(]*$");
+  private static final String CLOSE = "[`*'\")\\]]*+\\s*+(?:(?:파일|화면|컴포넌트|페이지|팝업|모달)(?![가-힣]*\\.))?\\s*+";
+  /** 파일 이름 뒤가 이러면 고칠 파일이 아니라 견주거나 그 파일이 하는 일이다. */
+  private static final Pattern OTHER = Pattern.compile(CLOSE + "(?:[이가와과로]|으로|처럼|보다|까지|부터)(?![가-힣])");
+  /** 파일 이름만 적은 자리의 끝. */
+  private static final Pattern LABEL = Pattern.compile(CLOSE + "(?:$|[:：,(\\[—–-]|\\*/|입니다)");
+  /** 뒤에 적은 파일과 나란히 적은 이름. */
+  private static final Pattern JOINED = Pattern.compile(CLOSE + "(?:[와과,·/]|및)\\s*+[`*'\"(]*+$");
+  /** 「A 에 B 를 …」 의 A. */
+  private static final Pattern INTO = Pattern.compile(CLOSE + "에(?:는|도)?\\s*+[`*'\"(]*+$");
+  /** 확장자 없이 적은 컴포넌트 이름 뒤. */
+  private static final Pattern PLACE = Pattern.compile(CLOSE + "(?:에|의)(?:는|도)?(?![가-힣])");
+  /** 파일 이름 뒤의 「의 이름」. */
+  private static final Pattern OWNS = Pattern.compile(CLOSE + "의\\s+[`*]*([A-Za-z_$][\\w$]*)");
+  /** 파일 이름 앞이 이러면 불러 쓰는 파일이다. */
+  private static final Pattern FROM = Pattern.compile("(?i)\\b(?:from|by|like|with|using|calls?|import)\\s+[`*'\"(]*$");
+  private static final Pattern COMPONENT_NAME = Pattern.compile("(?<![\\w$@~./\\\\<-])[A-Z][a-z0-9]+[A-Z][\\w$]*+(?![./\\\\(-])");
   private static final Pattern NOTE_LINE = Pattern.compile("[ \\t]*(?://|/\\*|<!--|<%--).*");
-  private static final Pattern HEADING = Pattern.compile("[ \\t]*(?:#{1,6}[ \\t].*|\\*\\*[^*]+\\*\\*[ \\t:]*)");
-  private static final Pattern CHANGES = Pattern.compile("고칩|고쳐|수정|추가|넣|바꿉|바꿔|바꾸|변경|작성|(?i:\\b(?:update|add|modify|change|fix|replace)\\b)");
+  private static final Pattern HEADING = Pattern.compile("[ \\t]*(?:(#{1,6})[ \\t].*|\\*\\*[^*]+\\*\\*[ \\t:]*)");
+  private static final int BOLD = 7;
+  private static final String CHANGE = "(?:고치|고칩|고친|고쳐|고칠|수정|추가|넣|바꾸|바꿉|바꿔|바꿀|바꾼|변경|작성|(?i:\\b(?:update|add|modify|change|fix|replace)\\b))";
+  /** 이름 뒤에 먼저 나온 말: 안 고친다(1), 불러 쓰거나 주고받는다(2), 이미 고친(3), 고친다(4). */
+  private static final Pattern VERB = Pattern.compile("(" + CHANGE + "[가-힣]{0,3}\\s?(?:(?:필요|것|곳|내용|부분|점)[가은는이도]?\\s?)?(?:없|않|아니))|((?<![가-힣])(?:부르|부릅|부른|불러|불리|불린|쓰[는도고던이]|쓸|씁|써서|쓴|받|여는|열어|열고|열 때|닫|띄우|띄운|띄울)|호출|사용[하합해할한되]|참고|참조|가져|넘기|넘겨|넘긴|넘길|넘어|전달|보내|보낸|보냅|그대로 ?(?:두|둡|둔|쓰|씁|사용|유지))|((?:수정|추가|변경|작성)[한된]|바꾼|고친|넣은)|" + CHANGE);
+  /** 제목 · 주석에 적은 이름 뒤가 이러면 그 파일이 일으키는 일이다. */
+  private static final Pattern WHEN = Pattern.compile("[가-힣](?:면|때)(?![가-힣])");
+  /** 「A 에서는 다음과 같이 부릅니다」 의 A 는 고칠 파일이다. */
+  private static final Pattern HERE = Pattern.compile(CLOSE + "에서(?:는|도)?\\s+(?:(?:다음|아래)(?:[과와] 같이|처럼)|이렇게)");
+  /** 문장으로 끝난 줄. 아니면 제목처럼 이름만 적은 줄이다. */
+  private static final Pattern TALK = Pattern.compile("(?:다|요|죠|시오|[a-z])[.!?:]*\\s*$");
+  private static final Pattern SENTENCE = Pattern.compile("(?<=[.!?])\\s+");
 
-  /** 답이 말한, 이 코드로 고칠 파일: 코드의 첫 주석, 여는 ``` 줄, 바로 위 문장, 가까운 소제목 차례로 보고, 없으면 더 위에서 고친다고 한 하나뿐인 파일. 짚은 곳이 없으면 null. */
-  private static @Nullable String file(String code, String info, String told, List<AnswerWhole.Source> sources) {
-    List<String> said = new ArrayList<>();
+  /** 넣을 코드가 아니라 보기이거나, 새 파일로 만들 코드라는 말. */
+  private static final Pattern SHOWS = Pattern.compile("예시|예제|예를|사용 ?예|사용법|새(?:로운)? 파일|콘솔에서|테스트 ?(?:코드|용)|(?:쓰|부르|호출하|사용하)려면|다른 (?:화면|컴포넌트|파일)에서(?:는|도)? (?:다음|아래|이렇게)|(?:같이|처럼|이렇게) (?:쓸|부를|호출할|사용할) 수 있(?:습|다|어)|(?i:\\b(?:example|usage|new file)\\b)");
+  /** 고치기 전의 코드나 틀린 코드를 보인다는 말. */
+  private static final Pattern WRONG = Pattern.compile("(?:쓰|하|부르|두|넣으)면 안 ?(?:됩|돼|되)|잘못된 (?:예|코드)|(?:수정|변경|고치기) ?전(?!\\s*/)(?![가-힣])|원래 코드|^\\W*(?:\\d+\\.\\s*)?기존(?: 코드)?\\W*$");
+  /** 받은 화면의 methods 가 아닌 자리에 넣으라는 말: 공통 파일(1), 팝업(2), 다른 컴포넌트(3), 옵션(4). */
+  private static final Pattern AWAY = Pattern.compile("(?:(유틸(?:리티)?|공통(?: ?(?:함수|모듈|스크립트|유틸))?)|(팝업|모달|다이얼로그)|((?:자식|부모|상위|하위) ?컴포넌트)|(?<![\\w$-])`?(computed|watch|filters|getters|mutations|actions)`?)(?: ?(?:파일|컴포넌트|화면|창|모듈|속성|옵션|블록))?(?:\\([^)]*\\))?\\s?에(?:는|도)?(?![가-힣])");
+  private static final Pattern SHARED_FILE = Pattern.compile("(?i)util|common|helper|shared|lib");
+  private static final Pattern POPUP_FILE = Pattern.compile("(?i)pop|modal|dialog|drawer");
+
+  /**
+   * 코드 위의 말에서 읽은 것.
+   *
+   * @param file  이 코드로 고친다고 짚은 파일 이름. 이 파일에 넣을 수 없으면 다른 파일에도 넣지 않는다
+   * @param under 앞에 적은 제목이나 문장이 짚은 파일 이름. 코드만으로 파일을 정할 수 없을 때 쓴다
+   * @param near  바로 위 문장과 가까운 제목
+   * @param all   앞 코드 뒤의 글과 코드의 첫 줄
+   */
+  private record Said(@Nullable String file, @Nullable String under, String near, String all, boolean shows, boolean wrong) {}
+
+  /** told 는 앞에 넣은 코드와 이 코드 사이의 글, above 는 답의 처음부터의 글. */
+  private static Said said(String code, String info, String told, String above, List<AnswerWhole.Source> sources) {
     String first = code.lines().findFirst().orElse("");
-    if (NOTE_LINE.matcher(first).matches() && sources.stream().noneMatch(s -> s.text().contains(first.strip()))) said.add(first);
-    said.add(info);
     List<String> lines = told.lines().filter(l -> !l.isBlank()).toList();
-    List<String> last = lines.isEmpty() ? List.of() : List.of(lines.get(lines.size() - 1).split("(?<=[.!?])\\s+"));
-    if (!last.isEmpty()) said.add(last.get(last.size() - 1));
-    for (int k = lines.size() - 1; k >= 0; k--) if (HEADING.matcher(lines.get(k)).matches()) said.add(lines.get(k));
-    for (String one : said) {
-      Set<String> names = files(one, code);
-      if (names.size() == 1) return names.iterator().next();
+    String line = lines.isEmpty() ? "" : lines.get(lines.size() - 1);
+    String[] last = SENTENCE.split(line);
+    List<String> heads = new ArrayList<>();
+    for (int k = lines.size() - 1; k >= 0; k--) if (HEADING.matcher(lines.get(k)).matches()) heads.add(lines.get(k));
+    String near = last[last.length - 1] + (heads.isEmpty() ? "" : "\n" + heads.get(0));
+    // 코드의 첫 주석, 여는 ``` 줄, 바로 위 문장, 가까운 제목 차례.
+    String file = NOTE_LINE.matcher(first).matches() && sources.stream().noneMatch(s -> s.text().contains(first.strip())) ? only(files(first, true, code, sources)) : null;
+    if (file == null) file = only(files(info, true, code, sources));
+    if (file == null) file = only(files(last[last.length - 1], HEADING.matcher(line).matches() || !TALK.matcher(line).find(), code, sources));
+    for (String h : heads) if (file == null) file = only(files(h, true, code, sources));
+    String under = file == null ? heading(above, code, sources) : null;
+    if (file == null) {
+      Set<String> far = new LinkedHashSet<>();
+      for (String l : lines) if (!HEADING.matcher(l).matches()) for (String one : SENTENCE.split(l)) far.addAll(files(one, false, code, sources));
+      String name = only(far);
+      if (name != null && name.contains(".") && sources.stream().noneMatch(s -> s.path() != null && at(s.path(), name))) file = name;
+      else if (under == null) under = name;
     }
-    // 멀리 적은 이름은 받은 파일이면 자리가 여럿일 때만 쓴다.
-    Set<String> far = new LinkedHashSet<>();
-    for (String l : lines) for (String one : l.split("(?<=[.!?])\\s+")) if (CHANGES.matcher(one).find()) far.addAll(files(one, code));
-    String name = far.size() == 1 ? far.iterator().next() : null;
-    return name == null || sources.stream().anyMatch(s -> s.path() != null && at(s.path(), name)) ? null : name;
+    return new Said(file, under, near, told + "\n" + first, SHOWS.matcher(told).find(), WRONG.matcher(line).find());
   }
 
-  /** 문장이 고친다고 짚은 파일 이름들. */
-  private static Set<String> files(String said, String code) {
+  private static @Nullable String only(Set<String> names) { return names.size() == 1 ? names.iterator().next() : null; }
+
+  /** 이 코드를 감싼 제목 가운데 파일을 짚은 가장 가까운 것의 파일 이름. 같은 단계의 다른 제목이 나왔으면 그 위는 끝난 것이다. */
+  private static @Nullable String heading(String above, String code, List<AnswerWhole.Source> sources) {
+    List<String> lines = above.lines().toList();
+    int level = Integer.MAX_VALUE;
+    for (int k = lines.size() - 1; k >= 0; k--) {
+      Matcher h = HEADING.matcher(lines.get(k));
+      if (!h.matches()) continue;
+      int is = h.group(1) == null ? BOLD : h.group(1).length();
+      if (is >= level) continue;
+      level = is;
+      String name = only(files(lines.get(k), true, code, sources));
+      if (name != null) return name;
+    }
+    return null;
+  }
+
+  /** 글이 고친다고 짚은 파일 이름들. label 은 제목 · 주석처럼 이름만 적는 글이다. 확장자 없는 이름은 파일 이름이 없을 때만 본다. */
+  private static Set<String> files(String said, boolean label, String code, List<AnswerWhole.Source> sources) {
     Set<String> out = new LinkedHashSet<>();
-    for (Matcher m = FILE_NAME.matcher(said); m.find(); ) {
-      Matcher owns = OWNS.matcher(said).region(m.end(), said.length());
-      if (USED.matcher(said).region(m.end(), said.length()).lookingAt() || FROM.matcher(said.substring(0, m.start())).find()) continue;
-      // 「order.js 의 fetchOrders 를 불러」 처럼 이 코드가 정의하지 않은 이름의 파일은 뺀다.
-      if (!owns.lookingAt() || FrontCheck.units(piece(m.group()), code).stream().anyMatch(u -> u.name().equals(owns.group(1)))) out.add(m.group().replace('\\', '/'));
+    List<int[]> at = FILE_NAME.matcher(said).results().map(m -> new int[]{m.start(), m.end()}).toList();
+    boolean next = false;
+    String after = "";
+    for (int k = at.size() - 1; k >= 0; k--) {
+      boolean more = k + 1 < at.size();
+      String name = said.substring(at.get(k)[0], at.get(k)[1]).replace('\\', '/');
+      String rest = said.substring(at.get(k)[1], more ? at.get(k + 1)[0] : said.length());
+      if (more && INTO.matcher(rest).matches()) {
+        next = target(said.substring(at.get(k)[1]), false, false);
+        if (next) out.clear();
+      }
+      else if (!more || !JOINED.matcher(rest).matches()) next = target(rest + after, label, more) && !FROM.matcher(said.substring(0, at.get(k)[0])).find() && !calls(name, rest, code, sources);
+      if (next) out.add(name);
+      // 「A 의 저장도 B 와 같게 고칩니다」 의 고칩니다는 A 의 것이다.
+      after = OTHER.matcher(rest).lookingAt() ? rest + after : "";
+    }
+    if (!at.isEmpty()) return out;
+    for (Matcher m = COMPONENT_NAME.matcher(said); m.find(); ) {
+      String rest = said.substring(m.end());
+      if (sources.stream().anyMatch(s -> declares(s.text(), m.group()) && !s.name().startsWith(m.group() + "."))) continue;
+      if (label && LABEL.matcher(rest).matches() && !said.substring(0, m.start()).matches(".*[A-Za-z가-힣].*")) out.add(m.group() + ANY);
+      else if (PLACE.matcher(rest).lookingAt() && target(rest, false, false)) out.add(m.group());
     }
     return out;
   }
 
-  private static boolean word(String text, String name) { return Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
+  /** 파일 이름 뒤(rest)의 말이 그 파일을 고친다는 것인가. more 면 뒤에 다른 파일 이름이 있다. */
+  private static boolean target(String rest, boolean label, boolean more) {
+    if (OTHER.matcher(rest).lookingAt()) return false;
+    if (HERE.matcher(rest).lookingAt()) return true;
+    Matcher v = VERB.matcher(rest);
+    boolean verb = v.find();
+    if (verb && v.group(1) != null) return false;
+    if (LABEL.matcher(rest.replaceFirst("[.!?]\\s*$", "")).lookingAt()) return true;
+    if (verb) return v.group(2) == null && (v.group(3) == null || !more);
+    return label && !WHEN.matcher(rest).find();
+  }
 
-  /** 넣을 코드가 아니라 보기이거나, 새 파일로 만들 코드라는 말. */
-  private static final Pattern SHOWS = Pattern.compile("예시|예제|예를|사용 ?예|사용법|새(?:로운)? 파일|(?i:\\b(?:example|usage|new file)\\b)");
+  /** 「order.js 의 fetchOrders 응답을 …」 처럼, 그 파일이 내보내는 것을 쓰기만 하는 코드인가. */
+  private static boolean calls(String file, String rest, String code, List<AnswerWhole.Source> sources) {
+    Matcher owns = OWNS.matcher(rest);
+    if (!owns.lookingAt() || !word(code, owns.group(1)) || FrontCheck.units(piece(file), code).stream().anyMatch(u -> u.name().equals(owns.group(1)))) return false;
+    return sources.stream().anyMatch(s -> s.path() != null && at(s.path(), file) && exports(s.text(), owns.group(1)));
+  }
 
-  /** 고칠 파일을 하나로 정할 수 없거나 그 파일에서 자리를 찾지 못하면 null. */
-  private static @Nullable Fit changes(String code, String info, String told, List<AnswerWhole.Source> sources, Map<String, String> homes, String talk) {
+  private static boolean exports(String text, String name) { return Pattern.compile("(?m)^[ \\t]*export\\b[^\\n=(]*(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
+
+  private static boolean word(String text, String name) { return text.contains(name) && Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
+
+  /** 바로 위 문장이 s 가 아닌 곳에 넣으라고 했는가. */
+  private static boolean away(String near, AnswerWhole.Source s, String code) {
+    for (Matcher m = AWAY.matcher(near); m.find(); ) {
+      if (m.group(1) != null && SHARED_FILE.matcher(s.path()).find() || m.group(2) != null && POPUP_FILE.matcher(s.name()).find()) continue;
+      if (m.group(4) != null && FrontCheck.units("a.ts", code).stream().allMatch(u -> u.block() >= 0 || shape(code, u) == Shape.DECLARED)) continue;
+      if (target(near.substring(m.end()).lines().findFirst().orElse(""), false, false)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * code 를 넣을 파일과 바꿀 것들. 파일을 하나로 정할 수 없거나 자리를 찾지 못하면 null.
+   * 파일은 코드로 먼저 정한다: 통째로 다시 쓴 파일, 그 함수 · 블록이 있는 파일. 글이 짚은 파일(file)이 아니면 넣지 않는다.
+   * 어디에도 없는 것은 글이 짚은 파일, 없으면 답의 다른 코드가 고친 파일(homes)에 새로 넣는다. 다른 파일에 있는 이름은 새로 넣지 않는다.
+   */
+  private static @Nullable Fit changes(String code, boolean plain, Said said, List<AnswerWhole.Source> all, Map<String, String> homes, Map<String, String> wholes, String talk) {
+    List<AnswerWhole.Source> sources = new ArrayList<>();
+    for (AnswerWhole.Source s : all) if (s.path() != null && FrontCheck.reads(s.name()) && sources.stream().noneMatch(o -> o.path().equals(s.path()))) sources.add(s);
+    String word = said.file != null ? said.file : said.under;
+    // 확장자 없이 적은 이름이 받은 파일이 아니면 새로 넣지만 않는다.
+    boolean known = word == null || word.contains(".") || sources.stream().anyMatch(s -> at(s.path(), word));
+    String file = known ? said.file : null;
+    String under = known ? said.under : null;
+    List<AnswerWhole.Source> full = sources.stream().filter(s -> (file == null || at(s.path(), file)) && AnswerWhole.wholeFile(s.name(), s.text(), code, talk)).toList();
+    AnswerWhole.Source rewritten = full.isEmpty() ? null : closest(full, code, 1);
+    wholes.put(code.strip(), rewritten == null ? null : rewritten.path());
+    boolean imports = IMPORT.matcher(code).find() && flat(IMPORT.matcher(code).replaceAll("")).isEmpty();
     Map<String, List<Change>> fits = new LinkedHashMap<>();
     // 파일에 있는 것은 하나도 없고 새 함수 · import 만 넣는 것.
     Map<String, List<Change>> adds = new LinkedHashMap<>();
-    Set<String> seen = new LinkedHashSet<>();
-    Set<String> named = new LinkedHashSet<>();
-    String file = file(code, info, told, sources);
-    String head = told + "\n" + code.lines().findFirst().orElse("");
-    boolean imports = IMPORT.matcher(code).find() && flat(IMPORT.matcher(code).replaceAll("")).isEmpty();
     Set<String> done = new LinkedHashSet<>();
-    boolean lost = false;
-    for (AnswerWhole.Source s : sources) {
-      if (s.path() == null || !FrontCheck.reads(s.name()) || !seen.add(s.path())) continue;
-      boolean mine = file == null ? AnswerWhole.mentioned(head, s.name()) : at(s.path(), file);
-      if (mine) named.add(s.path());
+    Set<String> owners = new LinkedHashSet<>();
+    for (AnswerWhole.Source s : rewritten == null ? sources : List.of(rewritten)) {
+      boolean mine = file != null && at(s.path(), file);
       // 어느 파일인지 적은 주석은 넣지 않는다.
       String body = code.replaceAll("(?m)^[ \\t]*(?://|<!--|<%--|/\\*)[^\\n]*" + Pattern.quote(s.name()) + "[^\\n]*\\n", "");
       boolean parts = section(s.name()).matcher(body).find();
       // 통째로 다시 쓴 파일에 없는 함수는 지우거나 이름을 바꾼 것이다. 첫 줄이 다르면 넣을 수 있는 만큼 원본에 넣는다.
-      boolean whole = AnswerWhole.wholeFile(s.name(), s.text(), code, talk);
+      boolean whole = s == rewritten;
       boolean top = whole && AnswerWhole.sameHead(s.text(), code);
-      if (!whole && !parts && AnswerWhole.sameHead(s.text(), code) && unsure(s.name(), s.text(), code, talk)) return null;
-      boolean room = !SHOWS.matcher(told).find() && (file != null ? mine : (mine || homes.containsKey(s.path())) && !(imports && homes.size() > 1 && !uses(homes.get(s.path()), code)));
-      List<Change> c = null;
-      boolean added = false;
-      for (int k = 0; k < (room ? 2 : 1) && c == null; k++) {
-        added = k > 0;
-        c = top && !parts && !all(s.name(), s.text(), body) ? null : parts ? sections(s.name(), s.text(), body, top, added, talk) : members(s.name(), s.text(), body, added);
+      if (!whole && !parts && (file == null || mine) && AnswerWhole.sameHead(s.text(), code) && unsure(s.name(), s.text(), code, talk)) return null;
+      boolean room = known && !said.shows && (file != null ? mine : under != null ? at(s.path(), under) : homes.containsKey(s.path())) && !away(said.near, s, code) && !(imports && homes.size() > 1 && !uses(s.text(), code));
+      List<Change> c = top && !parts && !all(s.name(), s.text(), body) ? null : parts ? sections(s.name(), s.text(), body, top, false, talk) : members(s.name(), s.text(), body, false);
+      if (c != null && !c.isEmpty()) fits.put(s.path(), c);
+      else if (c != null || whole || imports && contains(s.text(), code)) done.add(s.path());
+      else if (room && (c = parts ? sections(s.name(), s.text(), body, top, true, talk) : members(s.name(), s.text(), body, true)) != null) adds.put(s.path(), c);
+      if (defines(s, body, parts, file == null)) owners.add(s.path());
+    }
+    if (file != null) {
+      // 글에 없는 다른 파일의 함수를 조금 고친 것이면 파일을 잘못 적은 것이다.
+      for (AnswerWhole.Source s : sources) {
+        if (!fits.containsKey(s.path()) || at(s.path(), file) || AnswerWhole.mentioned(said.all, s.name())) continue;
+        Set<String> own = own(code);
+        long here = kept(s, own);
+        if (here >= OWN_LINES && here * OWN_SHARE >= own.size() * (OWN_SHARE - 1) && sources.stream().filter(o -> at(o.path(), file)).allMatch(o -> kept(o, own) * CLEAR < here)) return null;
       }
-      if (c != null && !c.isEmpty()) (added ? adds : fits).put(s.path(), c);
-      else if (c != null || whole) done.add(s.path());
-      else lost |= imports ? !contains(s.text(), code) : touches(s, body, parts, mine || room);
+      fits.keySet().removeIf(p -> !at(p, file));
+      done.removeIf(p -> !at(p, file));
     }
-    if (file != null || !named.isEmpty() && fits.size() != 1) {
-      lost |= fits.keySet().retainAll(named) && fits.isEmpty();
-      done.retainAll(named);
+    else if (under != null && fits.size() + done.size() > 1 && (fits.keySet().stream().anyMatch(p -> at(p, under)) || done.stream().anyMatch(p -> at(p, under)))) {
+      fits.keySet().removeIf(p -> !at(p, under));
+      done.removeIf(p -> !at(p, under));
     }
-    if (fits.isEmpty() && done.isEmpty() && !adds.isEmpty()) {
-      String path = adds.keySet().iterator().next();
-      return adds.size() == 1 && (file != null || homes.containsKey(path)) ? new Fit(path, adds.get(path)) : null;
-    }
-    if (fits.size() > 1) nearest(fits.keySet(), sources, code);
+    // 다른 파일에 이미 있는 import 는 이 파일이 그 이름을 쓸 때만 더 넣는다.
+    if (imports && !done.isEmpty()) adds.keySet().removeIf(p -> !uses(text(sources, p), code));
+    if (!done.isEmpty() && (fits.isEmpty() || file == null) && !(imports && !adds.isEmpty())) return new Fit(done.iterator().next(), List.of());
+    if (fits.size() > 1) fits.keySet().retainAll(tie(fits.keySet(), sources, code, said.all));
     if (fits.size() == 1) return new Fit(fits.keySet().iterator().next(), fits.values().iterator().next());
-    return !fits.isEmpty() || done.isEmpty() && lost ? null : new Fit(done.isEmpty() ? null : done.iterator().next(), List.of());
+    if (fits.isEmpty() && adds.size() == 1 && adds.keySet().containsAll(owners)) return new Fit(adds.keySet().iterator().next(), adds.values().iterator().next());
+    // 원본에 그대로 있거나 보기로 적은 것, 코드가 아닌 것은 알리지 않는다.
+    boolean shown = sources.isEmpty() || SHOWS.matcher(said.near).find() || plain && owners.isEmpty() && !code.stripLeading().startsWith("<") || sources.stream().anyMatch(s -> (file == null || at(s.path(), file)) && has(s.text(), code));
+    return fits.isEmpty() && shown ? new Fit(null, List.of()) : null;
   }
 
   /** 이보다 짧은 줄과 태그 이름뿐인 줄은 여러 파일에 있다. */
   private static final int OWN_LINE = 12;
   private static final Pattern BARE = Pattern.compile("</?[\\w-]+(?: (?:setup|scoped|lang=\"\\w+\"))*\\s*/?>");
+  /** 가장 많이 남은 파일의 줄이 다음 파일의 이만큼은 넘어야 그 파일의 블록으로 본다. */
+  private static final int CLEAR = 2;
 
-  /** 원본의 줄이 code 에 남아 있는 파일이 하나뿐이면 paths 에 그것만 남긴다. */
-  private static void nearest(Set<String> paths, List<AnswerWhole.Source> sources, String code) {
-    Set<String> lines = new HashSet<>();
-    for (String l : code.split("\n")) if (l.strip().length() >= OWN_LINE && !BARE.matcher(l.strip()).matches()) lines.add(l.strip());
-    Set<String> near = new HashSet<>();
-    for (AnswerWhole.Source s : sources) if (paths.contains(s.path()) && s.text().lines().anyMatch(l -> lines.contains(l.strip()))) near.add(s.path());
-    if (near.size() == 1) paths.retainAll(near);
+  /** 다른 파일의 코드로 보는 줄 수와 몫: 세 줄 이상이고 네 줄에 세 줄은 그 파일에 있다. */
+  private static final int OWN_LINES = 3;
+  private static final int OWN_SHARE = 4;
+
+  /** code 에서 어느 파일의 것인지 알 수 있는 줄. */
+  private static Set<String> own(String code) { return code.lines().map(String::strip).filter(l -> l.length() >= OWN_LINE && !BARE.matcher(l).matches()).collect(Collectors.toSet()); }
+
+  /** lines 가운데 s 에 남아 있는 줄의 수. */
+  private static long kept(AnswerWhole.Source s, Set<String> lines) { return s.text().lines().map(String::strip).filter(lines::contains).distinct().count(); }
+
+  /** 원본의 줄이 code 에 가장 많이 남아 있는 파일. 다음 파일의 times 배를 넘지 않으면 null. */
+  static @Nullable AnswerWhole.Source closest(List<AnswerWhole.Source> some, String code, int times) {
+    if (some.size() == 1) return some.get(0);
+    Set<String> lines = own(code);
+    AnswerWhole.Source best = null;
+    long most = 0;
+    long second = 0;
+    for (AnswerWhole.Source s : some) {
+      long n = kept(s, lines);
+      if (n > most) best = s;
+      second = Math.max(second, Math.min(n, most));
+      most = Math.max(most, n);
+    }
+    return most > second * times ? best : null;
+  }
+
+  /** 여러 파일에 들어가는 코드의 파일: 그 줄이 남아 있는 파일, 없으면 글에 이름이 나온 하나뿐인 파일. */
+  private static Set<String> tie(Set<String> paths, List<AnswerWhole.Source> sources, String code, String told) {
+    List<AnswerWhole.Source> some = sources.stream().filter(s -> paths.contains(s.path())).toList();
+    AnswerWhole.Source near = closest(some, code, CLEAR);
+    if (near != null) return Set.of(near.path());
+    Set<String> named = new HashSet<>();
+    for (AnswerWhole.Source s : some) if (AnswerWhole.mentioned(told, s.name())) named.add(s.path());
+    return named.size() == 1 ? named : paths;
   }
 
   /** code 의 import 가 text 에 다 있는가. */
   private static boolean contains(String text, String code) { return IMPORT.matcher(code).results().allMatch(i -> has(text, i.group().strip().replaceAll(";$", ""))); }
 
   /** text 가 code 의 import 로 받는 이름을 쓰는가. 화면에는 order-popup 으로도 쓴다. */
-  private static boolean uses(@Nullable String text, String code) {
-    if (text == null) return false;
+  private static boolean uses(String text, String code) {
     String rest = IMPORT.matcher(text).replaceAll("");
     for (Matcher i = IMPORT.matcher(code); i.find(); ) for (String n : read(i.group()).all) if (word(rest, n) || rest.contains("<" + n.replaceAll("(?<=[a-z0-9])(?=[A-Z])", "-").toLowerCase())) return true;
     return false;
   }
 
-  /** 답에 적은 파일 이름이 이 경로인가. index.js 처럼 흔한 이름은 폴더까지 적었으면 바로 위 폴더도 같아야 한다. */
+  /** 제목에 컴포넌트 이름만 적었을 때 붙이는 확장자. */
+  private static final String ANY = ".*";
+
+  /** 답에 적은 파일 이름(확장자가 없으면 컴포넌트 이름)이 이 경로인가. index.js 처럼 흔한 이름은 폴더까지 적었으면 바로 위 폴더도 같아야 한다. */
   private static boolean at(String path, String file) {
     String[] a = path.replace('\\', '/').split("/");
     String[] b = file.split("/");
+    if (!b[b.length - 1].contains(".") || file.endsWith(ANY)) return a[a.length - 1].replaceFirst("\\.[^.]*$", "").equals(b[b.length - 1].replace(ANY, ""));
     if (!a[a.length - 1].equals(b[b.length - 1])) return false;
     return b.length < 2 || a.length < 2 || !b[b.length - 1].startsWith("index.") || !b[b.length - 2].matches("[\\w$-]+") || b[b.length - 2].equals(a[a.length - 2]);
   }
 
-  /** 이 파일을 고치려던 코드인가: 이 파일에 있는 함수 · 선언을 썼거나, 이 파일의 것이 분명한데(named) 함수 · 선언이나 원본에 없는 태그를 썼다. */
-  private static boolean touches(AnswerWhole.Source s, String body, boolean parts, boolean named) {
-    Set<String> names = new LinkedHashSet<>();
-    for (FrontCheck.Unit u : FrontCheck.units(parts ? s.name() : piece(s.name()), body)) names.add(u.name());
-    if (named) return parts || !names.isEmpty() || body.stripLeading().startsWith("<") && !has(s.text(), body);
+  private static final Pattern DECLARATION = Pattern.compile("\\b(?:const|let|var|function|class)\\s++([A-Za-z_$][\\w$]*+)");
+
+  /** code 가 쓴 함수 · 선언이 이 파일에 있는가. deep 이면 함수 안에서 선언한 것도 본다. created 처럼 어느 화면에나 있는 것은 뺀다. */
+  private static boolean defines(AnswerWhole.Source s, String code, boolean parts, boolean deep) {
+    Set<String> names = new HashSet<>();
+    StringBuilder script = new StringBuilder();
+    if (parts) for (Matcher m = section(s.name()).matcher(code); m.find(); ) if (m.group(1).equalsIgnoreCase("script")) script.append(inner(m.group())).append('\n');
+    String text = parts ? script.toString() : code;
+    for (FrontCheck.Unit u : FrontCheck.units(piece(s.name()), text)) if ((u.block() < 0 || !u.key().isEmpty()) && !HOOKS.contains(u.name())) names.add(u.name());
+    if (names.isEmpty()) return false;
     for (FrontCheck.Unit u : FrontCheck.units(s.name(), s.text())) if (names.contains(u.name())) return true;
-    return false;
+    return deep && DECLARATION.matcher(s.text()).results().anyMatch(d -> names.contains(d.group(1)));
   }
 
   /** 답이 빠뜨려도 원본의 여는 태그에서 살리는 것. setup 은 export default 로 고쳐 쓴 답이면 뺀 것이 맞다. */
@@ -423,7 +627,7 @@ final class AnswerFront {
       if (found == null) return null;
       FrontCheck.Unit was = found.isEmpty() ? null : found.get(0);
       String body = body(code, u);
-      boolean elided = AiEdits.elided(text, body) || was != null && AiEdits.omitted(body(text, was), body);
+      boolean elided = was == null ? AiEdits.elided(text, body) : AiEdits.omitted(body(text, was), body);
       // 클래스 · 컴포넌트를 줄여 썼으면 껍데기는 두고 안에 쓴 것만 본다.
       if (was != null && wraps(old, now, was, u, elided, text, body)) continue;
       if (elided) return null;
@@ -451,6 +655,8 @@ final class AnswerFront {
     Map<Integer, FrontCheck.Unit> next = new HashMap<>();
     for (Map.Entry<FrontCheck.Unit, FrontCheck.Unit> e : said.entrySet()) if (e.getValue() != null) next.putIfAbsent(e.getKey().block(), e.getValue());
     boolean options = old.stream().anyMatch(o -> SECTIONS.contains(o.key()));
+    boolean hooks = !PAGE.matcher(name).find() && !components(text, old).isEmpty();
+    Map<Integer, Set<String>> scopes = null;
     for (Map.Entry<FrontCheck.Unit, FrontCheck.Unit> e : said.entrySet()) {
       FrontCheck.Unit u = e.getKey();
       if (e.getValue() != null) {
@@ -464,13 +670,24 @@ final class AnswerFront {
         // methods 를 빠뜨리고 쓴 답이다. created 같은 것만 어디에 넣을지 안다.
         if (HOOKS.contains(u.name())) key = FrontCheck.OPTIONS;
         else if (near == null || !key.isEmpty() || !near.key().equals(METHODS)) {
-          if (!room || !key.isEmpty() || GETTER.matcher(body(code, u)).matches() || renamed(text, code, u, old) || Pattern.compile("(?m)^[ \\t]*['\"]?" + Pattern.quote(u.name()) + "['\"]?\\s*:|\\bthis\\." + Pattern.quote(u.name()) + "(?![\\w$(])").matcher(text).find()) return null;
+          if (!room || !key.isEmpty() || GETTER.matcher(body(code, u)).matches() || Pattern.compile("(?m)^[ \\t]*['\"]?" + Pattern.quote(u.name()) + "['\"]?\\s*:|\\bthis\\." + Pattern.quote(u.name()) + "(?![\\w$(])").matcher(text).find()) return null;
           key = METHODS;
         }
       }
-      boolean beside = near != null && (key.isEmpty() || key.equals(near.key()));
-      if (!beside) near = room && key.isEmpty() ? home(name, text, code, u, old, every) : end(old, key);
-      if (near == null || !fits(code, u, near.place()) || twice(text, near, u.name())) return null;
+      // 파일 맨 위에서는 훅을 쓸 수 없고, 다른 컴포넌트가 만든 이름도 보이지 않는다.
+      boolean inside = near != null && key.isEmpty() && shape(code, u) == Shape.DECLARED;
+      if (inside && scopes == null) scopes = scopes(name, text, old, every);
+      inside = inside && (hooks && near.block() < 0 && HOOK.matcher(u.head()).matches() || hidden(name, body(code, u), near, scopes));
+      if (inside && near.block() >= 0) return null;
+      boolean beside = near != null && !inside && (key.isEmpty() || key.equals(near.key()));
+      if (!beside) near = (room || inside) && key.isEmpty() ? home(name, text, code, u, old, every) : end(old, key);
+      if (near == null || !fits(code, u, near.place()) || twice(text, near, u.name()) || renamed(text, code, u, old)) return null;
+      // 값과, 고친 함수가 부르는 const 함수는 먼저 실행되는 문장보다 위에 있어야 한다.
+      if (beside && shape(code, u) == Shape.DECLARED && !HOISTED.matcher(body(code, u)).matches() && (!function(u) || said.entrySet().stream().anyMatch(o -> o.getValue() != null && word(body(code, o.getKey()), u.name())))) {
+        FrontCheck.Unit value = value(text, code, u, near, every, false);
+        beside = value == near;
+        near = value;
+      }
       (!beside || last.containsKey(u.block()) ? behind : ahead).computeIfAbsent(near, x -> new ArrayList<>()).add(u);
       to.putIfAbsent(near, null);
     }
@@ -508,7 +725,8 @@ final class AnswerFront {
     out.removeIf(c -> c.was.equals(c.to));
     List<Change> imports = imports(text, code);
     if (imports == null) return null;
-    out.addAll(imports);
+    // 첫 import 는 맨 위 선언의 원래 줄로 자리를 찾는다.
+    out.addAll(0, imports);
     return out;
   }
 
@@ -579,12 +797,12 @@ final class AnswerFront {
 
   /** 새 함수 · 선언 u 를 바로 뒤에 둘, 원본의 마지막 함수: script setup · 파일 맨 위 · 하나뿐인 컴포넌트 · 함수가 든 하나뿐인 script 의 것. 자리를 하나로 정할 수 없으면 null. */
   private static @Nullable FrontCheck.Unit home(String name, String text, String code, FrontCheck.Unit u, List<FrontCheck.Unit> old, List<FrontCheck.Unit> every) {
-    boolean function = u.head().equals(FrontCheck.FUNCTION);
+    boolean function = function(u);
     Matcher head = HEAD.matcher(body(code, u));
     boolean exported = head.lookingAt() && !head.group(1).isEmpty();
-    if (shape(code, u) != Shape.DECLARED || old.stream().anyMatch(o -> o.name().equals("setup")) || COMPONENT.matcher(u.name()).matches() || renamed(text, code, u, old) || IMPORT.matcher(text).results().anyMatch(i -> word(i.group(), u.name()))) return null;
+    if (shape(code, u) != Shape.DECLARED || old.stream().anyMatch(o -> o.name().equals("setup")) || COMPONENT.matcher(u.name()).matches() || IMPORT.matcher(text).results().anyMatch(i -> word(i.group(), u.name()))) return null;
     List<FrontCheck.Unit> tops = old.stream().filter(o -> o.block() < 0).toList();
-    List<FrontCheck.Unit> functions = tops.stream().filter(o -> o.head().equals(FrontCheck.FUNCTION)).toList();
+    List<FrontCheck.Unit> functions = tops.stream().filter(AnswerFront::function).toList();
     List<FrontCheck.Unit> all = functions;
     boolean state = false;
     String after = "";
@@ -596,10 +814,13 @@ final class AnswerFront {
       if (exported || state && (scripts.size() != 1 || !SETUP.matcher(tag(text.substring(scripts.get(0)[0]))).find())) return null;
       scripts.removeIf(s -> functions.stream().noneMatch(o -> s[0] < o.from() && o.to() <= s[1]));
       if (scripts.size() != 1) return null;
-      after = text.substring(all.get(all.size() - 1).to(), scripts.get(0)[1]);
+      // style 의 :deep(.a) { 는 함수가 아니다.
+      int[] in = scripts.get(0);
+      all = functions.stream().filter(o -> in[0] < o.from() && o.to() <= in[1]).toList();
+      after = text.substring(all.get(all.size() - 1).to(), in[1]);
     }
     else {
-      List<FrontCheck.Unit> components = tops.stream().filter(o -> COMPONENT.matcher(o.name()).matches() && RUNS.matcher(body(text, o)).find()).toList();
+      List<FrontCheck.Unit> components = components(text, old);
       if (!components.isEmpty()) {
         // 컴포넌트가 하나면 그 안에 바로 든 함수들 뒤.
         int block = exported || components.size() > 1 || components.get(0).name().startsWith("use") ? -1 : FrontCheck.body(name, text, components.get(0).name());
@@ -613,13 +834,96 @@ final class AnswerFront {
     // 이미 return 한 뒤이거나, 뒤에서 만드는 것을 바로 쓰는 값이거나, 앞에서 벌써 쓴 이름이다.
     if (near.block() >= 0 && Pattern.compile("(?m)^" + Pattern.quote(AiEdits.indentAt(text, near.from())) + "return\\b").matcher(text.substring(near.block(), near.from())).find()) return null;
     if (!function && every.stream().anyMatch(o -> o.from() > near.to() && o.block() == near.block() && word(body(code, u), o.name()))) return null;
-    return early(name, text, code, u, near) ? null : near;
+    if (early(name, text, code, u, near)) return null;
+    return function ? near : value(text, code, u, near, every, true);
   }
 
-  /** 원본에 있는 것과 이름만 다른가. 이름을 바꾸라는 요청이면 새로 넣는 것이 아니다. */
+  private static boolean function(FrontCheck.Unit u) { return u.head().equals(FrontCheck.FUNCTION); }
+
+  /** 파일 맨 위의 컴포넌트와 use… 함수. */
+  private static List<FrontCheck.Unit> components(String text, List<FrontCheck.Unit> old) { return old.stream().filter(o -> o.block() < 0 && COMPONENT.matcher(o.name()).matches() && RUNS.matcher(body(text, o)).find()).toList(); }
+
+  private static final Pattern HOOK = Pattern.compile("\\{?use[A-Z].*");
+  /** 함수의 파라미터들. */
+  private static final Pattern PARAMETERS = Pattern.compile("(?<!\\b(?:if|for|while|switch|catch)\\s?)\\(([^()]*+)\\)\\s*+(?::[^{}()=]*+)?(?:=>|\\{)|([\\w$]++)\\s*+=>");
+  /** 기본값 · 타입에 쓰는 말은 이름이 아니다. */
+  private static final Pattern WORD = Pattern.compile("(?<![\\w$])(?!(?:undefined|null|true|false|function|return|new|void|any|unknown|string|number|boolean|object)\\b)[A-Za-z_$][\\w$]*+");
+
+  /** 컴포넌트 · setup 블록이 만든 이름과 파라미터. -1 은 파일 맨 위의 이름과 import. */
+  private static Map<Integer, Set<String>> scopes(String name, String text, List<FrontCheck.Unit> old, List<FrontCheck.Unit> every) {
+    Map<Integer, Set<String>> scopes = new HashMap<>();
+    for (FrontCheck.Unit c : components(text, old)) scopes.put(FrontCheck.body(name, text, c.name()), new HashSet<>());
+    for (FrontCheck.Unit o : every) if (o.sure() && o.place() == FrontCheck.Place.CODE) scopes.computeIfAbsent(o.block(), x -> new HashSet<>()).add(o.name());
+    for (Map.Entry<Integer, Set<String>> b : scopes.entrySet()) {
+      if (b.getKey() < 0) continue;
+      String head = text.substring(Math.max(0, b.getKey() - HEAD_LENGTH), b.getKey() + 1);
+      for (Matcher m = PARAMETERS.matcher(head); m.find(); ) if (head.substring(m.end()).strip().length() <= 1) words(m.group(1) == null ? m.group(2) : m.group(1), b.getValue());
+    }
+    Set<String> top = scopes.computeIfAbsent(-1, x -> new HashSet<>());
+    for (FrontCheck.Unit o : every) if (o.block() < 0) top.add(o.name());
+    for (Matcher i = IMPORT.matcher(text); i.find(); ) top.addAll(read(i.group()).all);
+    return scopes;
+  }
+
+  /** near 옆에서 보이지 않는, 다른 컴포넌트 · setup 이 만든 이름을 쓰는가. */
+  private static boolean hidden(String name, String body, FrontCheck.Unit near, Map<Integer, Set<String>> scopes) {
+    if (scopes.size() == 1) return false;
+    Set<String> seen = new HashSet<>(scopes.get(-1));
+    seen.addAll(scopes.getOrDefault(near.block(), Set.of()));
+    for (FrontCheck.Unit l : FrontCheck.locals(piece(name), body)) seen.add(l.name());
+    for (Matcher m = PARAMETERS.matcher(body); m.find(); ) words(m.group(1) == null ? m.group(2) : m.group(1), seen);
+    for (Matcher m = ASSIGNED.matcher(body); m.find(); ) seen.add(m.group(1));
+    for (Matcher m = DESTRUCTURED.matcher(body); m.find(); ) words(m.group(1), seen);
+    for (Matcher m = ROOT.matcher(QUOTED.matcher(body).replaceAll(" ")); m.find(); ) {
+      String word = m.group();
+      if (!seen.contains(word) && scopes.values().stream().anyMatch(b -> b.contains(word))) return true;
+    }
+    return false;
+  }
+
+  /** 함수의 머리에서 파라미터를 찾아보는 글자 수. */
+  private static final int HEAD_LENGTH = 600;
+  private static final Pattern ASSIGNED = Pattern.compile("([A-Za-z_$][\\w$]*+)\\s*+=(?![=>])");
+  private static final Pattern DESTRUCTURED = Pattern.compile("\\b(?:const|let|var)\\s*+([{\\[][^;]*?[}\\]])\\s*+=");
+  /** 주석과 따옴표 안의 글. */
+  private static final Pattern QUOTED = Pattern.compile("(?s)/\\*.*?\\*/|//[^\\n]*+|'(?:[^'\\\\\\n]|\\\\.)*+'|\"(?:[^\"\\\\\\n]|\\\\.)*+\"");
+  /** 다른 것의 필드가 아닌 이름. */
+  private static final Pattern ROOT = Pattern.compile("(?<![\\w$])(?<!(?<!\\.\\.)\\.)[A-Za-z_$][\\w$]*+(?!\\s*+:(?!:))");
+
+  private static void words(String text, Set<String> to) { for (Matcher m = WORD.matcher(text); m.find(); ) to.add(m.group()); }
+
+  /** 값 u 를 바로 뒤에 둘, near 와 같은 블록의 값들 가운데 실행되는 문장이 나오기 전의 마지막 것. 사이에 문장이 없거나(always 가 아니면) 그 뒤에서 만드는 것을 쓰면 near. */
+  private static FrontCheck.Unit value(String text, String code, FrontCheck.Unit u, FrontCheck.Unit near, List<FrontCheck.Unit> every, boolean always) {
+    List<FrontCheck.Unit> in = every.stream().filter(o -> o.block() == near.block() && o.place() == FrontCheck.Place.CODE && o.to() <= near.from()).sorted(Comparator.comparingInt(FrontCheck.Unit::from)).toList();
+    FrontCheck.Unit at = null;
+    for (FrontCheck.Unit o : in) {
+      if (function(o)) continue;
+      if (at != null && runs(text, at, o, in)) break;
+      at = o;
+    }
+    if (at == null || !always && !runs(text, at, near, in)) return near;
+    int to = at.to();
+    return every.stream().anyMatch(o -> o.from() >= to && o.block() == near.block() && word(body(code, u), o.name())) ? near : at;
+  }
+
+  /** a 와 b 사이에 선언이 아닌 문장이 있는가. */
+  private static boolean runs(String text, FrontCheck.Unit a, FrontCheck.Unit b, List<FrontCheck.Unit> in) {
+    StringBuilder rest = new StringBuilder();
+    int from = a.to();
+    for (FrontCheck.Unit o : in) {
+      if (o.from() < from || o.to() > b.from()) continue;
+      rest.append(text, from, o.from()).append('\n');
+      from = o.to();
+    }
+    if (from < b.from()) rest.append(text, from, b.from());
+    return WORD.matcher(NOTES.matcher(rest).replaceAll("")).find();
+  }
+
+  /** 원본에 있던 함수를 이름만 바꾼 것인가. 답에 옛 이름이 없으면 새로 넣는 것이 아니다. */
   private static boolean renamed(String text, String code, FrontCheck.Unit u, List<FrontCheck.Unit> old) {
+    if (!function(u)) return false;
     String is = bare(body(code, u)).replace(u.name(), "");
-    return old.stream().anyMatch(o -> bare(body(text, o)).replace(o.name(), "").equals(is));
+    return old.stream().anyMatch(o -> !HOOKS.contains(o.name()) && bare(body(text, o)).replace(o.name(), "").equals(is) && !word(code, o.name()));
   }
 
   private static final Pattern SETUP = Pattern.compile("(?i)\\ssetup(?=[\\s>=])");
@@ -697,7 +1001,9 @@ final class AnswerFront {
       String bare = MARK.matcher(l.stripTrailing()).replaceAll("");
       boolean mine = had.contains(plain(bare));
       same |= mine;
-      if (mine || !MARKED.matcher(l.stripTrailing()).matches()) b.append(mine ? bare + "\n" : l);
+      // 여러 줄 주석을 여는 줄만 빼면 나머지가 코드가 된다.
+      boolean open = l.strip().startsWith("/*") && !l.contains("*/");
+      if (mine || open || !MARKED.matcher(l.stripTrailing()).matches()) b.append(mine ? bare + "\n" : l);
     }
     return same ? b.toString() : was + b;
   }
@@ -735,6 +1041,10 @@ final class AnswerFront {
   /** 「A as b」 · 「type A」 로 이 파일에 만드는 이름. */
   private static String made(String name) { return name.replaceFirst("(?s).*\\s", ""); }
 
+  /** import 가 하나도 없는 모듈에서 첫 import 를 바로 위에 둘 곳: 바로 위 주석까지 든 첫 선언. */
+  private static final Pattern FIRST = Pattern.compile("(?m)^(?:(?:/\\*[^*]*+(?:\\*(?!/)[^*]*+)*+\\*/[ \\t]*|//[^\\n]*+)\\n)*+(?:export|const|let|var|async|function|class|interface|type|enum)\\b[^\\n]*+");
+  private static final Pattern MODULE = Pattern.compile("(?m)^export\\b");
+
   /** 원본에 없는 import 들. 같은 파일의 것은 합치고, 같은 이름을 다른 파일에서 가져오면 그 줄을 바꾼다. 놓을 자리가 없으면 null. */
   private static @Nullable List<Change> imports(String text, String code) {
     Map<String, String> lines = new LinkedHashMap<>();
@@ -746,6 +1056,8 @@ final class AnswerFront {
       String one = i.group().strip();
       if (has(text, one.replaceAll(";$", ""))) continue;
       Import in = read(one);
+      // 이 파일이 만드는 이름을 다른 파일에서 가져올 수는 없다.
+      if (in.all.stream().anyMatch(n -> declares(text, n))) return null;
       boolean done = false;
       for (Map.Entry<String, String> e : lines.entrySet()) {
         Import was = read(e.getValue());
@@ -767,8 +1079,10 @@ final class AnswerFront {
     List<Change> out = new ArrayList<>();
     if (!fresh.isEmpty() && lines.isEmpty()) {
       Matcher at = SCRIPT_OPEN.matcher(text);
-      if (!at.find()) return null;
-      out.add(new Change(at.group(), at.group() + "\n" + String.join("\n", fresh)));
+      Matcher first = FIRST.matcher(text);
+      if (at.find()) out.add(new Change(at.group(), at.group() + "\n" + String.join("\n", fresh)));
+      else if (MODULE.matcher(text).find() && first.find()) out.add(new Change(first.group(), String.join("\n", fresh) + "\n\n" + first.group()));
+      else return null;
       fresh.clear();
     }
     lines.forEach((was, now) -> {
@@ -778,6 +1092,8 @@ final class AnswerFront {
     });
     return out;
   }
+
+  private static boolean declares(String text, String name) { return Pattern.compile("(?m)^(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?(?:const|let|var|function\\*?|class)\\s+" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
 
   /** code 의 u 를 indent 만큼 들인 글. 답에서 위에 붙인 「나머지는 그대로」 는 뺀다. */
   private static String moved(String text, String code, FrontCheck.Unit u, String indent) {

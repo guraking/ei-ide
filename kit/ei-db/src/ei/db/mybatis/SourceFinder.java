@@ -439,14 +439,7 @@ public final class SourceFinder {
 
   // ---------------------------------------------------------------- 새 파일
 
-  /** 새 파일의 절대 경로. 프로젝트 폴더 바로 아래의 폴더부터 적었으면 거기에, 아니면 {@link #newPath}. */
-  public @Nullable String place(String path) {
-    String base = project.getBasePath();
-    boolean full = path.startsWith("/") || path.matches("[A-Za-z]:.*") || base == null || !path.contains("/");
-    return full || LocalFileSystem.getInstance().findFileByPath(base + "/" + path.substring(0, path.indexOf('/'))) == null ? newPath(path) : newPath(base + "/" + path);
-  }
-
-  /** 새 파일의 절대 경로. 적은 폴더가 실제 폴더와 가장 깊게 맞는 자리에, 폴더를 안 적었으면 이름 끝이 같은 파일(…Dto.java)이 있는 폴더에 둔다. 자리를 못 정하면 null. */
+  /** 새 파일의 절대 경로. 적은 폴더가 실제 폴더와 가장 깊게 맞는 자리(같으면 프로젝트 폴더)에, 폴더를 안 적었으면 이름 끝이 같은 파일(…Dto.java)이 있는 폴더에 둔다. 자리를 못 정하면 null. */
   public @Nullable String newPath(String path) {
     String p = path.replace('\\', '/');
     String base = project.getBasePath();
@@ -472,8 +465,13 @@ public final class SourceFinder {
       VirtualFile root = ProjectFileIndex.getInstance(project).getContentRootForFile(n);
       if (root != null) for (VirtualFile d = n.getParent(); d != null && !d.equals(root); d = d.getParent()) roots.add(d);
     }
-    String[] dirs = p.substring(0, slash).split("/");
     roots.removeIf(r -> r == null || !r.isInLocalFileSystem());
+    VirtualFile best = deepest(roots, p.substring(0, slash).split("/"));
+    return best == null ? null : best.getPath() + "/" + p;
+  }
+
+  /** dirs 의 폴더가 가장 깊게까지 있는 곳. 같으면 앞의 것. */
+  static @Nullable VirtualFile deepest(List<VirtualFile> roots, String[] dirs) {
     for (VirtualFile r : List.copyOf(roots)) roots.add(above(r, dirs));
     VirtualFile best = null;
     int most = -1;
@@ -488,7 +486,7 @@ public final class SourceFinder {
       most = n;
       best = r;
     }
-    return best == null ? null : best.getPath() + "/" + p;
+    return best;
   }
 
   /** 프로젝트 폴더나, 같은 창에 붙인 다른 폴더의 안인가. */
@@ -499,8 +497,9 @@ public final class SourceFinder {
     return false;
   }
 
-  /** dirs 가 root 자신의 이름부터 적은 것이면(front/src/views, root 는 …/front) 그 이름이 시작되는 폴더, 아니면 root. */
+  /** dirs 가 root 자신의 이름부터 적은 것이면(front/src/views, root 는 …/front) 그 이름이 시작되는 폴더, 아니면 root. 이름이 같은 폴더가 root 안에도 있으면(front/front/src) 안의 것을 적은 것이다. */
   private static VirtualFile above(VirtualFile root, String[] dirs) {
+    if (dirs.length > 1 && root.findChild(dirs[0]) instanceof VirtualFile c && c.findChild(dirs[1]) != null) return root;
     VirtualFile out = root;
     VirtualFile up = root;
     String head = "";

@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** AI 가 고친 화면 파일을 프로젝트의 다른 파일 · 부르는 API 의 DTO 와 견준다. 화면 스레드에서 부르지 않는다. */
@@ -73,11 +74,14 @@ public final class AnswerLinks {
     }
   }
 
-  /** {@link AnswerLoss} 가 path(모르면 빈 글)에서 찾은 lines 에서, 프로젝트가 import 없이 주는 이름을 뺀 것. 화면 스레드에서 부르지 않는다. */
-  public static List<String> unsupplied(Project project, String path, List<String> lines) {
+  /**
+   * {@link AnswerLoss} 가 path(모르면 빈 글)에서 찾은 lines 에서, 프로젝트가 import 없이 주는 이름을 뺀 것. 화면 스레드에서 부르지 않는다.
+   * changed 는 같이 고친, 아직 소스에 없는 글(경로 → 글): 거기서 전역 mixin · prototype 에 더한 이름도 주는 것이다.
+   */
+  public static List<String> unsupplied(Project project, Map<String, String> changed, String path, List<String> lines) {
     if (lines.stream().noneMatch(FrontLinks::single)) return lines;
     try {
-      return FrontLinks.unsupplied(FrontSource.read(project), path, lines);
+      return unsupplied(FrontSource.read(project), changed, path, lines);
     }
     catch (ProcessCanceledException e) {
       throw e;
@@ -86,6 +90,13 @@ public final class AnswerLinks {
       LOG.warn("프로젝트가 주는 이름을 찾지 못했습니다", e);
       return lines;
     }
+  }
+
+  static List<String> unsupplied(FrontFlow.Files now, Map<String, String> changed, String path, List<String> lines) {
+    // 선언 없이 쓰는 이름이 새로 생긴 파일은 프로젝트가 그 이름을 준다는 근거가 아니다.
+    Map<String, String> given = new HashMap<>(changed);
+    given.entrySet().removeIf(e -> !FrontCheck.reads(e.getKey()) || FrontCheck.problems(e.getKey(), Objects.requireNonNullElse(now.text(e.getKey()), ""), e.getValue()).stream().anyMatch(FrontLinks::single));
+    return FrontLinks.unsupplied(given.isEmpty() ? now : FrontLinks.over(now, given), path, lines);
   }
 
   /** path 가 부르는 모든 API 의 DTO 필드. calls 에는 거기까지 이어지는 함수들의 이름을 넣는다. 하나라도 어느 API 인지 · 무엇을 주고받는지 모르면 null. */

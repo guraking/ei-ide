@@ -43,6 +43,12 @@ public final class AnswerNewCheck {
     eq(r.failed(), List.of());
     eq(r.lost(), List.of());
     eq(r.after().get(0).contains("2 AS B"), true);
+
+    // 파일을 통째로 다시 쓴 답: 끼운 글이 없으면 고치기 전 글은 끝 줄바꿈만 다른 원본 전체다.
+    AnswerWhole.Source page = new AnswerWhole.Source("PlantList.vue", "/p/PlantList.vue", VUE + "\n", false);
+    AnswerWhole.Result all = AnswerWhole.of("`PlantList.vue`\n" + code("vue", VUE.replace("<p>{{ nm }}</p>", "<b>{{ nm }}</b>\n  <i>공장</i>")), List.of(page), "");
+    eq(all.pieces().size(), 1);
+    eq(all.after().get(0) != null || all.pieces().get(0).was().stripTrailing().equals(page.text().stripTrailing()), true);
     System.out.println("AnswerNewCheck 통과");
   }
 

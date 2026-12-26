@@ -31,6 +31,9 @@ final class FrontHabits {
   static final String KEY = "key 가 없는 반복: ";
 
   private static final Set<String> REFS = Set.of("ref", "shallowRef", "computed", "toRef", "customRef", "useTemplateRef", "defineModel");
+  /** 필드마다 ref 로 바꾼 객체를 주는 것. */
+  private static final Set<String> REFS_OF = Set.of("storeToRefs", "toRefs");
+  private static final Pattern NAME = Pattern.compile("[\\w$]+");
   /** ref 자신이 가진 것. */
   private static final Set<String> OF_REF = Set.of("value", "effect", "dep");
   private static final Set<String> SETS = Set.of("=", "+=", "-=", "*=", "/=", "++", "--", "??=", "||=", "&&=");
@@ -115,9 +118,11 @@ final class FrontHabits {
     Set<String> refs = new LinkedHashSet<>();
     for (Def x : d.defs) {
       Tok made = d.tok(x.from);
-      if (x.kind != Kind.VARIABLE || x.key != null || !d.tok(x.nameTok - 1).name("const") || !made.name() || !REFS.contains(made.text()) || !alone(d, bound, x.name)) continue;
+      // const { rows } = storeToRefs(store) 의 rows 도 ref 다. ...rest 와 안쪽까지 나눠 받은 것은 아니다.
+      boolean taken = x.key != null && NAME.matcher(x.key).matches() && !d.text.substring(d.tok(x.nameTok).from(), made.from()).contains("...");
+      if (x.kind != Kind.VARIABLE || !d.tok(x.nameTok - 1).name("const") || !made.name() || !(x.key == null ? REFS : taken ? REFS_OF : Set.of()).contains(made.text()) || !alone(d, bound, x.name)) continue;
       Import in = d.imports.get(made.text());
-      if (in == null ? !d.ext.equals("vue") : !in.spec().contains("vue")) continue;
+      if (in == null ? !d.ext.equals("vue") : !in.spec().contains("vue") && !in.spec().equals("pinia")) continue;
       int open = x.from + 1;
       while (open < x.to && !d.tok(open).is("(")) open++;
       if (open < x.to && d.pair[open] == x.to - 1) refs.add(x.name);

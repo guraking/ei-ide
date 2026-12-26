@@ -579,7 +579,7 @@ public final class FrontDoc {
     while (i < limit) {
       Tok t = toks.get(i);
       if (t.is(";") || t.is(",") || t.is(")") || t.is("]") || t.is("}")) return i;
-      int typed = t.is("<") && i > from ? generic(i) : -1;
+      int typed = t.is("<") ? generic(i, from) : -1;
       if (typed > 0) {
         i = typed + 1;
         continue;
@@ -590,9 +590,9 @@ public final class FrontDoc {
     return limit;
   }
 
-  /** 부르는 함수의 타입 파라미터 forwardRef&lt;A, B&gt;( 의 「&gt;」 위치. 그것이 아니면 -1. */
-  private int generic(int at) {
-    if (!tok(at - 1).name() || tok(at - 1).to() != tok(at).from()) return -1;
+  /** from 에서 시작한 식에 든 타입 파라미터 forwardRef&lt;A, B&gt;( · &lt;A, B&gt;(a) =&gt; 의 「&gt;」 위치. 그것이 아니면 -1. */
+  private int generic(int at, int from) {
+    if (at > from && !tok(at - 1).name("async") && (!tok(at - 1).name() || tok(at - 1).to() != tok(at).from())) return -1;
     int depth = 0;
     for (int k = at; k < toks.size() && k < at + MAX_TYPE; k++) {
       Tok t = tok(k);
@@ -1132,6 +1132,18 @@ public final class FrontDoc {
   }
 
   // ---------------------------------------------------------------- 찾기
+
+  /** &lt;style&gt; 안을 같은 길이의 빈칸으로 지운 원문. 스크립트의 문자열에 든 '&lt;style&gt;' 은 그대로 둔다. */
+  String unstyled() {
+    StringBuilder b = new StringBuilder(text);
+    Matcher m = STYLE.matcher(text);
+    for (int at = 0; page && m.find(at); ) {
+      boolean code = inScript(m.start());
+      if (!code) blank(b, m.start(), m.end());
+      at = code ? m.start() + 1 : m.end();
+    }
+    return b.toString();
+  }
 
   boolean inScript(int offset) {
     for (int[] r : scripts) if (offset >= r[0] && offset <= r[1]) return true;

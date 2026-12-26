@@ -93,6 +93,10 @@ public final class FrontCheckCheck {
     supplied();
     templates();
     instances();
+    renamed();
+    taken();
+    styles();
+    generics();
     big();
     System.out.println("FrontCheckCheck 통과");
   }
@@ -348,6 +352,69 @@ public final class FrontCheckCheck {
     eq(FrontCheck.problems("Chk.vue", vue, vue.replace("onChange(e) { }", "onChange(e) { this.params.title = '' }")), List.of("props 를 직접 바꾼다: this.params.title ="));
     eq(FrontCheck.problems("A.jsx", a, a.replace("{rows.length}", "{React.Children.toArray(rows.map((r) => <li>{r}</li>))}")), List.of());
     eq(FrontCheck.problems("A.jsx", a, a.replace("{rows.length}", "{rows.map((r) => <li>{r}</li>)}")), List.of("key 가 없는 반복: rows.map <li>"));
+  }
+
+  /** 없앤 import 를 아직 쓰는 것이 아닌 자리들. */
+  private static void renamed() {
+    String lost = "쓰는데 빠진 import: ";
+    String card = "import { form, title } from './Card.styles'\nexport const Card = () => <form css={form}><b css={title}>a</b></form>\n";
+    eq(FrontCheck.problems("Card.tsx", card, card.replace("{ form,", "{ formStyle,").replace("css={form}", "css={formStyle}")), List.of());
+    eq(FrontCheck.problems("Card.tsx", card, card.replace("{ form,", "{ formStyle,")), List.of(lost + "form"));
+    String page = "import Grid from './Grid'\nexport const Page = () => <Grid />\n";
+    eq(FrontCheck.problems("Page.jsx", page, page.replace("import Grid from './Grid'\n", "")).get(0), lost + "Grid");
+    String was = "<template><order-grid /></template>\n<script>\nimport orderGrid from '@/components/OrderGrid'\nexport default { components: { orderGrid } }\n</script>\n";
+    String now = was.replace("orderGrid", "OrderGrid");
+    eq(FrontCheck.problems("A.vue", was, now), List.of());
+    eq(FrontCheck.problems("A.vue", now, was), List.of());
+    eq(FrontCheck.problems("A.vue", now, now.replace("import OrderGrid from '@/components/OrderGrid'\n", "").replace("{ OrderGrid }", "{ OrderGrid: () => import('@/components/OrderGrid') }")), List.of());
+    eq(FrontCheck.problems("A.vue", now, now.replace("import OrderGrid from '@/components/OrderGrid'\n", "").replace("{ OrderGrid }", "{ }")), List.of(lost + "OrderGrid"));
+    // script setup 의 매크로와 전역 React 의 타입
+    String macro = "<template><p @click=\"emit('a')\">{{ n }}</p></template>\n<script setup>\nimport { ref, defineProps, defineEmits } from 'vue'\ndefineProps({ a: String })\nconst emit = defineEmits(['a'])\nconst n = ref(0)\n</script>\n";
+    eq(FrontCheck.problems("A.vue", macro, macro.replace("{ ref, defineProps, defineEmits }", "{ ref }")), List.of());
+    eq(FrontCheck.problems("A.vue", macro, macro.replace("{ ref, defineProps, defineEmits }", "{ defineProps }")).get(0), lost + "ref");
+    String react = "import React, { useState } from 'react'\ntype Props = { children: React.ReactNode }\nexport const A: React.FC<Props> = ({ children }) => { const [n] = useState(0); return <p>{n}{children}</p> }\n";
+    eq(FrontCheck.problems("A.tsx", react, react.replace("React, ", "")), List.of());
+    for (String use : List.of("export const b = React.memo(A)\n", "export class B extends React.Component {}\n", "export const b = <React.Fragment />\n")) eq(FrontCheck.problems("A.tsx", react + use, (react + use).replace("React, ", "")), List.of(lost + "React"));
+  }
+
+  /** 나눠 받은 ref 를 .value 없이 쓴 것. */
+  private static void taken() {
+    String was = "<template><p>{{ rows.length }}</p></template>\n<script setup>\nimport { toRefs } from 'vue'\nimport { storeToRefs } from 'pinia'\nconst store = useOrderStore()\nconst { rows, total: sum, ...rest } = storeToRefs(store)\nfunction load() { }\n</script>\n";
+    String plain = was.replace(", ...rest", "");
+    eq(FrontCheck.problems("A.vue", plain, plain.replace("load() { }", "load() { if (rows.length === 0 && sum === 0) store.load() }")), List.of(".value 없이 쓴 ref: rows.length, sum ==="));
+    eq(FrontCheck.problems("A.vue", plain.replace("storeToRefs(store)", "toRefs(state)"), plain.replace("storeToRefs(store)", "toRefs(state)").replace("load() { }", "load() { rows.push(1) }")), List.of(".value 없이 쓴 ref: rows.push"));
+    for (String ok : List.of("if (rows.value.length === 0 && sum.value === 0) store.load()", "useTable(rows); store.rows.push(1)", "const has = (rows) => rows.length"))
+      eq(FrontCheck.problems("A.vue", plain, plain.replace("load() { }", "load() { " + ok + " }")), List.of());
+    eq(FrontCheck.problems("A.vue", was, was.replace("load() { }", "load() { rest.page.value = 1 }")), List.of());
+    // 스토어에서 바로 받은 것 · 다른 함수가 준 것
+    for (String from : List.of("store", "useTable(store)")) eq(FrontCheck.problems("A.vue", plain.replace("storeToRefs(store)", from), plain.replace("storeToRefs(store)", from).replace("load() { }", "load() { rows.push(1) }")), List.of());
+  }
+
+  /** 스타일의 :deep(.x) { 는 함수가 아니다. */
+  private static void styles() {
+    String script = "<script setup>\nfunction load() {\n}\nconst save = () => {\n}\n</script>\n";
+    for (String css : List.of(":deep(.el-table) {", "::v-deep(.x) {", "@include mobile() {", "&:not(.c) {", "tr:nth-child(2) {", "div:has(> a) {"))
+      for (String text : List.of(script + "<style lang=\"scss\" scoped>\n" + css + "\n  color: red;\n}\n</style>\n", "<style>\n" + css + "\n}\n</style>\n" + script)) {
+        List<FrontCheck.Unit> all = FrontCheck.units("A.vue", text);
+        eq(all.stream().map(FrontCheck.Unit::name).toList(), List.of("load", "save"));
+        eq(text.substring(all.get(0).from(), all.get(0).to()), "function load() {\n}");
+      }
+    // 인쇄 창에 써 넣는 문자열 안의 <style>
+    String print = "<style>\ntr:not(.a) {\n}\n</style>\n<script>\nfunction fnPrint() {\n  var s = '<style>';\n  if (a) { s += 'td{}'; }\n  s += '</style>';\n}\nfunction fnNext() {\n}\n</script>\n";
+    eq(FrontCheck.units("a.jsp", print).stream().map(FrontCheck.Unit::name).toList(), List.of("fnPrint", "fnNext"));
+  }
+
+  /** 타입 파라미터가 여럿인 화살표 함수도 끝까지가 한 함수다. */
+  private static void generics() {
+    for (String head : List.of("<T, R>(url: string, body: T) =>", "async <T, R>(url: string, body: T): Promise<R> =>", "<T extends Row, K extends keyof T>(a: T, k: K) =>", "<T,>(a: T) =>"))
+      for (String body : List.of(" {\n  const r = go(a)\n  return r\n}", " go(a)")) {
+        String code = "export const post = " + head + body;
+        String text = "import { go } from './go'\n\n" + code + "\n\nexport const next = 1\n";
+        List<FrontCheck.Unit> all = FrontCheck.units("a.ts", text);
+        eq(all.stream().map(FrontCheck.Unit::name).toList(), List.of("post", "next"));
+        eq(text.substring(all.get(0).from(), all.get(0).to()), code);
+      }
+    eq(FrontCheck.units("a.ts", "const a = b < c, d = e > (f)\n").stream().map(FrontCheck.Unit::name).sorted().toList(), List.of("a", "d"));
   }
 
   private static final long LONG_FILE = 5_000_000_000L;

@@ -1,9 +1,11 @@
 package ei.db.front;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -148,43 +150,167 @@ public final class AiEdits {
     return String.join("\n", out);
   }
 
-  /** 「// ... 나머지는 그대로」 처럼 줄여 적은 자리. 자바스크립트의 ...펼침은 주석이 아니라 걸리지 않는다. */
-  private static final Pattern ELIDED = Pattern.compile("(?m)^\\s*(?://|/\\*+|\\*|<!--|\\{/\\*|--|#)\\s*(?:\\.{3}|…|\\(?(?:기존 (?:코드|내용|필드|메서드)들?|(?:나머지|이하|기존)[^\\n]{0,20}?(?:그대로|동일|생략|같음|유지|\\.{3}|…)(?:함|합니다|한다|입니다)?)[ .)]*(?:\\*/}?|-->)?[ \\t]*$).*$");
+  /** 줄 앞이나 여는 괄호 바로 뒤에서 시작하는 주석. 코드 끝에 붙은 주석은 그 줄의 설명이라 보지 않는다. */
+  private static final Pattern NOTE = Pattern.compile("(?m)(?:^|[{(\\[>])[ \\t]*+((?://++|/\\*++(?!/)|<!--|<%--|\\*(?=[ \\t])|#(?=[ \\t])|--(?=[ \\t(\\[.…가-힣]))([^\\n]*+))$");
+  private static final Pattern NOTE_END = Pattern.compile("\\*/}?|--%?>");
+  /** 문자열(주석이 아니다)이나 주석. */
+  private static final Pattern NOTES = Pattern.compile("(?s)\"(?:\\\\.|[^\"\\\\\\n])*+\"|'(?:\\\\.|[^'\\\\\\n])*+'|\\{/\\*.*?\\*/}|/\\*.*?\\*/|<!--.*?-->|<%--.*?--%>|(?<!:)//[^\\n]*+|(?<![^\\s])--(?=[ \\t(\\[.…가-힣])[^\\n]*+");
+  private static final Pattern NAME = Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}_$]*");
+  private static final Set<String> KEYWORDS = Set.of("const", "let", "var", "function", "async", "await", "return", "if", "else", "for", "of", "in", "new", "this", "try", "catch", "finally", "break", "continue");
   /** 줄임표만 있는 줄. */
   private static final Pattern DOTS = Pattern.compile("(?m)^[ \\t]*(\\.{3}|…)[,;]?[ \\t]*$");
-  /** 원래 글에 없던 「나머지는 그대로」 같은 줄임이 있는 답인가. */
+
+  /** 있던 것을 그대로 둔다는 말. */
+  private static final String KEEPS = "동일|같음|같습|생략|중략|그대로|유지|나머지|(?:변경|수정)(?: ?사항| ?내용| ?된 ?것)?[은는이가]? ?(?:없|하지|되지|안 )|\\b(?:existing|unchanged|remaining|omitted|same|no changes?|rest of|keep|as[- ]is)\\b";
+  private static final Pattern KEPT = Pattern.compile("(?i)" + KEEPS);
+  /** 있던 것을 가리키는 말. */
+  private static final String OLD = KEEPS + "|기존|이전|원래|원본|기타|다른|이하|위와|\\b(?:previous|original|other)\\b|\\.{3}|…";
+  private static final Pattern HINT = Pattern.compile("(?i)" + OLD);
+  /** 있던 것을 바꾸거나 없앴다는 말. */
+  private static final Pattern CHANGED = Pattern.compile("(?i)제거|삭제|대신|교체|대체|옮|이동|분리|개선|변경|수정|remov|replac|instead|moved|delet");
+  /** 데이터 · 화면이 아니라 코드를 가리키는 말이거나, 가리키는 것 없이 그대로라는 말뿐이면 바로 아래 줄의 설명이 아니다. */
+  private static final String CODE = "(?:코드|로직|소스|구현|함수|메서드|필드|처리|내용|본문|부분|\\b(?:code|logic|implementation|functions?|methods?)\\b)";
+  private static final Pattern STANDS = Pattern.compile("(?i).*" + CODE + ".*|(?>" + OLD + "|합니다|한다|입니다|둡니다|둔다|둠|않습니다|않음|중간|이후|아래|여기|before|above|as|[위과와은는을를이가도음함됨\\s\\p{P}\\p{S}]++)++");
+  /** 그 말로 끝나는 주석. */
+  private static final Pattern LAST = Pattern.compile("(?i).*(?:" + CODE + "들?|" + KEEPS + ")(?>수행|실행|합니다|한다|입니다|둡니다|둔다|둠|않습니다|않음|[을를은는함음됨\\s\\p{P}\\p{S}]++)*+");
+  /** 원래 글과 견주지 않아도 줄인 것이 분명한 말. */
+  private static final Pattern SURELY = Pattern.compile("(?:\\.{3}|…).*|\\(?(?:나머지|이하).{0,20}?(?:그대로|동일|생략|같음|유지)(?:함|합니다|한다|입니다)?[\\s.)]*|\\(?(?:기존|나머지|이하).{0,20}(?:생략|\\.{3}|…)[\\s.)]*");
+  /** 객체 · 배열을 여는 줄. 그 뒤의 주석은 바로 아래 줄만의 설명이 아니다. */
+  private static final Pattern OPENS = Pattern.compile("(?:[\\[(]|(?:[=:,(\\[]|\\breturn)\\s*\\{)\\s*\\z");
+  private static final Pattern CLOSES = Pattern.compile("[})\\]]|</");
+  /** 줄 수의 곱이 이보다 크면 맞추지 않고 한 덩어리로 견준다. */
+  private static final long MATCHED = 9_000_000;
+
+  /** 주석 한 줄. mark 는 표시까지의 글, said 는 그 안의 말, [from, to) 는 자리. */
+  private record Note(String mark, String said, int from, int to) {}
+
+  /** now 에 새로 적은, 있던 코드를 가리키는 주석들. */
+  private static List<Note> notes(String was, String now) {
+    List<Note> out = new ArrayList<>();
+    for (Matcher m = NOTE.matcher(now); m.find(); ) {
+      String said = m.group(2);
+      int to = m.end();
+      Matcher end = NOTE_END.matcher(said);
+      if (end.find()) {
+        String rest = said.substring(end.end()).strip();
+        if (!rest.isEmpty() && !CLOSES.matcher(rest).lookingAt()) continue;
+        to = m.start(2) + end.end();
+        said = said.substring(0, end.start());
+      }
+      String mark = now.substring(m.start(1), to);
+      if (HINT.matcher(said).find() && (KEPT.matcher(said).find() || !CHANGED.matcher(said).find()) && !was.contains(mark.strip())) out.add(new Note(mark, said.strip(), m.start(1), to));
+    }
+    return out;
+  }
+
+  /** 주석 바로 아래의 코드 줄. 블록이 끝나거나 빈 줄이면 null. code 는 주석을 비운 text. */
+  private static String below(String code, String text, Note n) {
+    for (int from = n.to; from < code.length(); ) {
+      int end = code.indexOf('\n', from);
+      if (end < 0) end = code.length();
+      String line = code.substring(from, end).strip();
+      if (!line.isEmpty()) return CLOSES.matcher(line).lookingAt() ? null : line;
+      if (from > n.to && text.substring(from, end).isBlank()) return null;
+      from = end + 1;
+    }
+    return null;
+  }
+
+  /** 원래 글에 없던 「나머지는 그대로」 같은 줄임이 있는 답인가. 무엇이 없어졌는지는 보지 않는다. */
   public static boolean elided(String before, String after) {
-    Matcher m = ELIDED.matcher(after);
-    while (m.find()) if (!before.contains(m.group().strip())) return true;
+    List<Note> notes = notes(before, after);
+    String code = notes.isEmpty() ? "" : code(after);
+    for (Note n : notes) if (SURELY.matcher(n.said).matches() || STANDS.matcher(n.said).matches() && LAST.matcher(n.said).matches() && below(code, after, n) == null) return true;
     // 줄임표는 펼침(...a)에도 들어 있어 줄째로 견준다.
     return DOTS.matcher(after).find() && !DOTS.matcher(before).find();
   }
 
-  /** 「기존 로직」 「(생략)」 처럼 줄임표 없이 적은 줄임일 수 있는 주석. 코드의 설명일 수도 있는 것은 group 1 이 비었다. */
-  private static final Pattern OMITS = Pattern.compile("(?im)^[ \\t]*(?://|/\\*+|<!--|<%--|\\{/\\*)[ \\t]*\\(?(?:((?:여기에 )?(?:(?:기존|이전|나머지|기타|다른|이하)[^\\n]{0,25}?(?:로직|소스|구현)|(?:기존|나머지|이하) (?:코드|내용|부분))들?|생략|중략|위와 (?:동일|같음)|[^\\n(]{0,25}\\((?:동일|생략)|(?:the )?(?:rest of[^\\n]{0,25}|(?:existing|remaining|other)[^\\n]{0,15} (?:code|logic|implementation)))"
-                                                        + "|(?:the )?(?:existing|remaining|other) [^\\n]{1,25}|(?:기존|이전|나머지|기타|다른)[^\\n]{0,25}?(?:코드|내용|부분|데이터|필드|메서드|함수|상태|변수|설정|옵션|처리|훅|템플릿|테이블|칼럼|컬럼|항목|버튼|영역|화면|라우트|리듀서|속성|파라미터|스타일|조건|목록|[a-z]+)들?)(?:[은는을를]? ?그대로[^\\n]{0,10})?[ .…)]*(?:\\*/}?|--%?>)?[ \\t]*$");
-  /** 객체 · 배열을 여는 줄, 닫는 줄이나 빈 줄. 그 뒤 · 앞의 주석은 바로 아래 코드의 설명이 아니다. */
-  private static final Pattern OPENS = Pattern.compile("(?:[\\[(]|(?:[=:,(\\[]|\\breturn)\\s*\\{)[ \\t]*\\n\\z");
-  private static final Pattern CLOSES = Pattern.compile("\\s*\\z|\\n[ \\t]*(?:\\n|[})\\]]|</)");
-  private static final Pattern NOTES = Pattern.compile("(?s)/\\*.*?\\*/|<!--.*?-->|(?<!:)//[^\\n]*");
-  private static final Pattern NAME = Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}_$]*");
-
-  /** 고친 글이 was 의 코드를 주석으로 대신했는가. elided 가 아닌 것은 was 에 쓰던 낱말이 없어진 때만 그렇게 본다. */
+  /** 고친 글이 was 의 코드를 주석으로 대신했는가: 줄임표를 새로 적었거나, 있던 것을 가리키는 새 주석의 자리에서 was 의 코드가 없어졌다. */
   public static boolean omitted(String was, String now) {
-    if (elided(was, now)) return true;
-    Matcher m = OMITS.matcher(now);
-    while (m.find()) {
-      if (was.contains(m.group().strip())) continue;
-      int line = m.start() == 0 ? 0 : now.lastIndexOf('\n', m.start() - 2) + 1;
-      if (m.group(1) != null || OPENS.matcher(now.substring(line, m.start())).find() || CLOSES.matcher(now).region(m.end(), now.length()).lookingAt()) return !names(now).containsAll(names(was));
+    if (was.isBlank()) return elided(was, now);
+    if (DOTS.matcher(now).find() && !DOTS.matcher(was).find()) return true;
+    List<Note> notes = notes(was, now);
+    if (notes.isEmpty()) return false;
+    String code = code(now);
+    Lines a = Lines.of(code(was));
+    Lines b = Lines.of(code);
+    int[] same = same(a.text, b.text);
+    int line = 0;
+    int read = 0;
+    for (Note n : notes) {
+      for (; read < n.to; read++) if (now.charAt(read) == '\n') line++;
+      if (n.said.startsWith("...") || n.said.startsWith("…")) return true;
+      boolean stands = STANDS.matcher(n.said).matches();
+      String next = below(code, now, n);
+      boolean opens = !stands && next != null && !next.startsWith("...") && OPENS.matcher(now.substring(now.lastIndexOf('\n', now.lastIndexOf('\n', n.from) - 1) + 1, n.from)).find();
+      // 데이터 · 화면을 가리키는 주석이 새로 쓴 줄 위에 있으면 그 줄의 설명이다. 이름이 없어진 줄이 새 줄보다 많을 때만 줄인 것으로 본다.
+      boolean tells = !stands && !opens && next != null && !a.count.containsKey(next);
+      int to = 0;
+      while (to < same.length && b.at.get(to) <= line) to++;
+      int from = to - 1;
+      while (from >= 0 && same[from] < 0) from--;
+      while (to < same.length && same[to] < 0) to++;
+      Set<String> left = new HashSet<>();
+      for (Set<String> l : b.has.subList(from + 1, to)) left.addAll(l);
+      int less = to - from - 1;
+      for (int k = from < 0 ? 0 : same[from] + 1; k < (to < same.length ? same[to] : a.text.size()); k++) {
+        String l = a.text.get(k);
+        Set<String> names = a.has.get(k);
+        long gone = names.stream().filter(x -> !left.contains(x) && b.names.getOrDefault(x, 0) < a.names.get(x)).count();
+        if (gone > 0 && (less-- == 0 || next == null || opens || !tells && gone * 2 >= names.size()) || stands && next == null && b.count.getOrDefault(l, 0) < a.count.get(l)) return true;
+      }
     }
     return false;
   }
 
-  /** 주석 밖의 낱말들. */
-  private static Set<String> names(String text) {
+  /** 이름이 있는 코드 줄들. has 는 줄마다의 이름, at 은 줄 번호, count · names 는 줄과 이름이 나온 횟수. */
+  private record Lines(List<String> text, List<Set<String>> has, List<Integer> at, Map<String, Integer> count, Map<String, Integer> names) {
+    static Lines of(String code) {
+      Lines out = new Lines(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), new HashMap<>());
+      int at = 0;
+      for (String l : code.split("\n", -1)) {
+        String line = l.strip();
+        Set<String> names = line.startsWith("</") ? Set.of() : AiEdits.names(line);
+        if (!names.isEmpty()) {
+          out.text.add(line);
+          out.has.add(names);
+          out.at.add(at);
+          for (String n : names) out.names.merge(n, 1, Integer::sum);
+        }
+        out.count.merge(line, 1, Integer::sum);
+        at++;
+      }
+      return out;
+    }
+  }
+
+  /** b 의 줄마다 짝이 되는 a 의 줄. 없으면 -1. */
+  private static int[] same(List<String> a, List<String> b) {
+    int[] out = new int[b.size()];
+    java.util.Arrays.fill(out, -1);
+    int head = 0;
+    int n = a.size();
+    int m = b.size();
+    while (head < n && head < m && a.get(head).equals(b.get(head))) out[head] = head++;
+    while (n > head && m > head && a.get(n - 1).equals(b.get(m - 1))) out[--m] = --n;
+    if ((long)(n - head) * (m - head) > MATCHED) return out;
+    int[][] most = new int[n - head + 1][m - head + 1];
+    for (int i = n - head - 1; i >= 0; i--) for (int k = m - head - 1; k >= 0; k--) most[i][k] = a.get(head + i).equals(b.get(head + k)) ? most[i + 1][k + 1] + 1 : Math.max(most[i + 1][k], most[i][k + 1]);
+    for (int i = 0, k = 0; i < n - head && k < m - head; ) {
+      if (a.get(head + i).equals(b.get(head + k))) out[head + k++] = head + i++;
+      else if (most[i + 1][k] >= most[i][k + 1]) i++;
+      else k++;
+    }
+    return out;
+  }
+
+  /** 주석을 빈칸으로 바꾼 글. 길이와 줄은 그대로다. */
+  private static String code(String text) { return NOTES.matcher(text).replaceAll(m -> "\"'".indexOf(m.group().charAt(0)) >= 0 ? Matcher.quoteReplacement(m.group()) : m.group().replaceAll("[^\n]", " ")); }
+
+  /** 예약어를 뺀 이름들. */
+  private static Set<String> names(String code) {
     Set<String> out = new HashSet<>();
-    for (Matcher m = NAME.matcher(NOTES.matcher(text).replaceAll(" ")); m.find(); ) out.add(m.group());
+    for (Matcher m = NAME.matcher(code); m.find(); ) if (!KEYWORDS.contains(m.group())) out.add(m.group());
     return out;
   }
 

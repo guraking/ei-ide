@@ -1758,6 +1758,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
     drafts = List.copyOf(all);
   }
 
+  /** 답으로 고쳤거나 새로 만들 파일들의 경로 → 글. */
+  private Map<String, String> pending() {
+    Map<String, String> out = new HashMap<>();
+    for (Draft d : drafts) out.put(d.file.getPath(), d.after);
+    for (AnswerApply.Made m : created) out.put(m.path(), m.code());
+    return out;
+  }
+
   /** 고친 파일이 있으면 답 아래에 「빌드해 보기」 를 단다. 앞 답에서 고치고 아직 적용하지 않은 것도 같이 돌려야 서로 맞는다. */
   private void buildable(AiTranscript.Turn t, String question) {
     List<Draft> edited = drafts;
@@ -1780,7 +1788,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (Draft d : edited) {
       if (!d.file.isValid()) continue;
       String now = MapperFiles.text(d.file);
-      if (!now.equals(d.before) && !now.equals(d.after)) moved.add(d.file.getName());
+      if (!now.equals(d.before) && !now.stripTrailing().equals(d.after.stripTrailing())) moved.add(d.file.getName());
       // 적용한 뒤 사용자가 더 고쳤으면 지금 글을, 적용하지 않았으면 고친 글을 돌린다.
       edits.add(new PlanRun.Edit(d.file.getPath(), d.file, d.file, d.before, now, now.equals(d.before) ? d.after : now));
     }
@@ -1852,7 +1860,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     AnswerWhole.Result r = AnswerWhole.more(originals, was, now);
     for (AnswerWhole.Piece p : r.pieces()) {
       PlanRun.Edit e = changed.get(p.source());
-      shown.put(p.code(), new AiTranscript.Shown(p.was(), e.file(), keep -> AnswerApply.open(project, e.file(), e.now(), e.after(), p.was(), p.code(), keep), null));
+      shown.put(p.code(), new AiTranscript.Shown(p.was(), e.file(), keep -> AnswerApply.open(project, e.file(), e.now(), e.after(), p.was(), p.code(), pending(), keep), null));
     }
     String code = (r.text() + "\n" + text).strip();
     ApplicationManager.getApplication().invokeLater(() -> {
@@ -1943,7 +1951,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       String before = from.now().get(file);
       String after = r.after().get(p.source()) == null ? p.code() + "\n" : r.after().get(p.source());
-      shown.put(p.code(), new AiTranscript.Shown(p.was(), file, keep -> AnswerApply.open(project, file, before, after, p.was(), p.code(), keep), null));
+      shown.put(p.code(), new AiTranscript.Shown(p.was(), file, keep -> AnswerApply.open(project, file, before, after, p.was(), p.code(), pending(), keep), null));
       Draft d = new Draft(file, before, after);
       if (!made.contains(d)) made.add(d);
     }
@@ -1980,10 +1988,21 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private AnswerWhole.Result compared(Talk k, String answer, Originals from, String question, String talk) throws IOException, InterruptedException {
     Map<String, AnswerApply.Made> news = created(k, answer, from);
     AnswerWhole.Result r = AnswerWhole.of(answer, from.sources(), talk, news.keySet());
-    List<String> lost = new ArrayList<>(watched(() -> AnswerLinks.unsupplied(project, "", r.lost())));
+    Map<String, String> mine = new LinkedHashMap<>();
+    for (int n = 0; n < from.sources().size(); n++) if (r.after().get(n) != null && from.sources().get(n).path() != null) mine.put(from.sources().get(n).path(), r.after().get(n));
+    for (AnswerApply.Made m : news.values()) mine.put(m.path(), m.code());
+    // 파일을 통째로 다시 쓴 답도 고친 것이다.
+    for (AnswerWhole.Piece p : r.pieces()) if (p.source() >= 0 && r.after().get(p.source()) == null && p.was().stripTrailing().equals(from.sources().get(p.source()).text().stripTrailing())) mine.putIfAbsent(from.sources().get(p.source()).path(), p.code());
+    mine.remove(null);
+    // 앞 답으로 고쳤지만 아직 파일에 넣지 않은 것도 있는 것이다.
+    Map<String, String> after = new LinkedHashMap<>();
+    for (AnswerApply.Made m : created) if (LocalFileSystem.getInstance().findFileByPath(m.path()) == null) after.put(m.path(), m.code());
+    for (AnswerWhole.Source s : from.sources()) if (s.answer() && s.path() != null) after.put(s.path(), s.text());
+    after.putAll(mine);
+    List<String> lost = new ArrayList<>(watched(() -> AnswerLinks.unsupplied(project, after, "", r.lost())));
     for (AnswerApply.Made m : news.values()) {
       String name = m.path().substring(m.path().lastIndexOf('/') + 1);
-      for (String one : watched(() -> AnswerLinks.unsupplied(project, m.path(), AnswerLoss.of(name, "", m.code())))) lost.add(name + " " + one);
+      for (String one : watched(() -> AnswerLinks.unsupplied(project, after, m.path(), AnswerLoss.of(name, "", m.code())))) lost.add(name + " " + one);
     }
     if (!AiEdits.marked(answer)) {
       for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
@@ -1991,17 +2010,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
         for (String one : whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.lost(project, b.text(), k.current())).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously())) if (!lost.contains(one)) lost.add(one);
       }
     }
-    Map<String, String> mine = new LinkedHashMap<>();
-    for (int n = 0; n < from.sources().size(); n++) if (r.after().get(n) != null && from.sources().get(n).path() != null) mine.put(from.sources().get(n).path(), r.after().get(n));
-    for (AnswerApply.Made m : news.values()) mine.put(m.path(), m.code());
-    // 파일을 통째로 다시 쓴 답도 고친 것이다.
-    for (AnswerWhole.Piece p : r.pieces()) if (p.source() >= 0 && r.after().get(p.source()) == null && p.was().equals(from.sources().get(p.source()).text())) mine.putIfAbsent(from.sources().get(p.source()).path(), p.code());
-    mine.remove(null);
-    // 앞 답으로 고쳤지만 아직 파일에 넣지 않은 것도 있는 것이다.
-    Map<String, String> after = new LinkedHashMap<>();
-    for (AnswerApply.Made m : created) if (LocalFileSystem.getInstance().findFileByPath(m.path()) == null) after.put(m.path(), m.code());
-    for (AnswerWhole.Source s : from.sources()) if (s.answer() && s.path() != null) after.put(s.path(), s.text());
-    after.putAll(mine);
     List<String> written = new ArrayList<>();
     for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (b.code() && !b.lang().isEmpty() && !ei.db.front.FrontCheck.reads("a." + AiMarkdown.extension(b.lang()))) written.add(b.text());
     Map<String, List<String>> links = mine.isEmpty() ? Map.of() : watched(() -> AnswerLinks.of(project, after, mine.keySet(), written, talk, Map.of()));
@@ -2643,7 +2651,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       case REPLACE, KEEP -> {
         boolean keep = how == AiTranscript.Put.KEEP;
         VirtualFile file = shown == null || shown.file() == null ? currentFile() : shown.file();
-        AnswerApply.replace(project, code, shown == null ? "" : shown.was(), file, shown == null || shown.apply() == null ? null : () -> shown.apply().accept(keep), keep,
+        AnswerApply.replace(project, code, shown == null ? "" : shown.was(), file, pending(), shown == null || shown.apply() == null ? null : () -> shown.apply().accept(keep), keep,
                             f -> setStatus(EiDbBundle.message(keep ? "ai.put.kept" : "ai.put.replaced", f.getName())), () -> {
           if (Messages.showYesNoDialog(project, EiDbBundle.message("ai.put.nowhere"), EiDbBundle.message("ai.put.caret"), Messages.getQuestionIcon()) == Messages.YES) atCaret(code);
         });

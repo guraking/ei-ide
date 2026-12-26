@@ -73,16 +73,16 @@ public final class AnswerApply {
 
   private AnswerApply() {}
 
-  /** 파일 전체로 고친 글을 넣는 창을 연다. before 는 고치기 전에 읽은 글이고, 그 뒤에 파일이 바뀌었으면 code 하나만 was 자리에 넣는다. keep 이면 기존 코드를 주석으로 남긴다. */
-  public static void open(Project project, VirtualFile file, String before, String after, String was, String code, boolean keep) {
+  /** 파일 전체로 고친 글을 넣는 창을 연다. before 는 고치기 전에 읽은 글이고, 그 뒤에 파일이 바뀌었으면 code 하나만 was 자리에 넣는다. with 는 같이 고친 파일들의 경로 → 글, keep 이면 기존 코드를 주석으로 남긴다. */
+  public static void open(Project project, VirtualFile file, String before, String after, String was, String code, Map<String, String> with, boolean keep) {
     String now = file.isValid() ? MapperFiles.text(file) : "";
     if (!now.equals(before)) {
       String one = AiEdits.put(now, was, code);
       if (one != null && !one.equals(now)) {
-        open(project, file, now, one, was, code, keep);
+        open(project, file, now, one, was, code, with, keep);
         return;
       }
-      Notify.warning(project, now.equals(after) ? EiDbBundle.message("answerapply.same") : EiDbBundle.message("answerapply.moved", file.getName()));
+      Notify.warning(project, now.stripTrailing().equals(after.stripTrailing()) ? EiDbBundle.message("answerapply.same") : EiDbBundle.message("answerapply.moved", file.getName()));
       return;
     }
     new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
@@ -90,7 +90,7 @@ public final class AnswerApply {
 
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
-        row = answer(project, new Merged(file, before, new AnswerMerge.Result(after, List.of(), List.of(), List.of())), List.of(after), keep);
+        row = answer(project, new Merged(file, before, new AnswerMerge.Result(after, List.of(), List.of(), List.of())), List.of(after), with, keep);
       }
 
       @Override
@@ -109,11 +109,11 @@ public final class AnswerApply {
   }
 
   /** 고친 파일 하나를 살펴본 것. keep 이면 기존 코드를 주석으로 남기고, 남길 수 없으면 null. */
-  private static FixReview.@Nullable Answer answer(Project project, Merged m, List<String> all, boolean keep) {
+  private static FixReview.@Nullable Answer answer(Project project, Merged m, List<String> all, Map<String, String> with, boolean keep) {
     String name = m.file.getName();
     String after = keep ? AnswerKeep.of(name, m.before, m.now.text()) : m.now.text();
     if (after == null) return null;
-    EditState state = state(project, m).calls(project, name, m.before, m.now.text(), all);
+    EditState state = state(project, m, with).calls(project, name, m.before, m.now.text(), all);
     // 주석이 문법을 깼으면 창에서 보게 한다.
     int line = keep && !state.bad() ? EditState.errorLine(project, m.file, after) : 0;
     return new FixReview.Answer(m.file, path(project, m.file), m.before, after, line == 0 ? state : new EditState(EiDbBundle.message("codeflow.new.state.error", line), true));
@@ -127,10 +127,11 @@ public final class AnswerApply {
    *
    * @param was  고치기 전 글. 모르면 빈 글
    * @param file 원본이 든 파일. 모르면 보고 있는 파일
+   * @param with 같이 고친 파일들의 경로 → 글
    * @param all  file 을 알 때 그 파일의 전 · 후 창을 여는 일
    * @param none 원본이 없을 때 할 일
    */
-  public static void replace(Project project, String code, String was, @Nullable VirtualFile file, @Nullable Runnable all, boolean keep, Consumer<VirtualFile> done, Runnable none) {
+  public static void replace(Project project, String code, String was, @Nullable VirtualFile file, Map<String, String> with, @Nullable Runnable all, boolean keep, Consumer<VirtualFile> done, Runnable none) {
     new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
       private Found found;
       private boolean same;
@@ -138,7 +139,7 @@ public final class AnswerApply {
       @Override
       public void run(@NotNull ProgressIndicator indicator) {
         String text = all == null ? "" : ReadAction.compute(() -> file.isValid() ? MapperFiles.text(file) : "");
-        if (all == null || AiEdits.put(text, was, code) != null) found = found(project, code, was, file, keep, indicator);
+        if (all == null || AiEdits.put(text, was, code) != null) found = found(project, code, was, file, with, keep, indicator);
         else same = has(text, was, code);
       }
 
@@ -164,7 +165,7 @@ public final class AnswerApply {
     }.queue();
   }
 
-  private static Found found(Project project, String code, String was, @Nullable VirtualFile file, boolean keep, ProgressIndicator indicator) {
+  private static Found found(Project project, String code, String was, @Nullable VirtualFile file, Map<String, String> with, boolean keep, ProgressIndicator indicator) {
     boolean[] sure = {false};
     List<Merged> all = ReadAction.nonBlocking(() -> {
       Merged put = placed(project, code, was, file);
@@ -184,7 +185,7 @@ public final class AnswerApply {
       boolean same = m.now.text().equals(m.before) && m.now.failed().isEmpty();
       fresh &= !same && !m.now.added().isEmpty() && m.now.changed().isEmpty() && m.now.failed().isEmpty();
       if (same) continue;
-      FixReview.Answer row = answer(project, m, texts, keep);
+      FixReview.Answer row = answer(project, m, texts, with, keep);
       if (row == null) nokeep = m.file.getName();
       else rows.add(row);
     }
@@ -236,7 +237,7 @@ public final class AnswerApply {
     SourceFinder finder = new SourceFinder(project, Map.of(), near);
     AnswerNew.of(answer).forEach((code, said) -> {
       if (!finder.files(said).isEmpty() && (!said.contains("/") || SourceFinder.path(project, finder.files(said).get(0)).endsWith(said))) return;
-      String path = finder.place(said);
+      String path = finder.newPath(said);
       if (path == null || LocalFileSystem.getInstance().findFileByPath(path) != null) return;
       VirtualFile sample = finder.sample(LocalFileSystem.getInstance().findFileByPath(path.substring(0, path.lastIndexOf('/'))), path);
       if (sample == null && !near.isEmpty()) sample = near.get(0);
@@ -271,7 +272,7 @@ public final class AnswerApply {
   /** 기존 코드를 주석으로 남길 수 있는 파일인가. */
   public static boolean keeps(String name) { return AnswerKeep.can(name); }
 
-  private static EditState state(Project project, Merged m) {
+  private static EditState state(Project project, Merged m, Map<String, String> with) {
     List<String> out = new ArrayList<>();
     AnswerMerge.Result r = m.now;
     if (!r.changed().isEmpty()) out.add(EiDbBundle.message("answerapply.changed", String.join(", ", r.changed())));
@@ -281,7 +282,7 @@ public final class AnswerApply {
     int line = EditState.errorLine(project, m.file, r.text());
     if (line > 0) out.add(EiDbBundle.message("codeflow.new.state.error", line));
     if (AiEdits.elided(m.before, r.text())) out.add(EiDbBundle.message("answerapply.elided"));
-    List<String> gone = AnswerLinks.unsupplied(project, m.file.getPath(), AnswerLoss.of(m.file.getName(), m.before, r.text()));
+    List<String> gone = AnswerLinks.unsupplied(project, with, m.file.getPath(), AnswerLoss.of(m.file.getName(), m.before, r.text()));
     if (!gone.isEmpty()) out.add(EiDbBundle.message("ai.lost", String.join(" / ", gone)));
     List<String> lost = m.file.getName().endsWith(".java") ? NewFile.lost(m.before, r.text()) : List.of();
     if (!lost.isEmpty()) out.add(EiDbBundle.message("codeflow.new.state.lost", String.join(", ", lost)));

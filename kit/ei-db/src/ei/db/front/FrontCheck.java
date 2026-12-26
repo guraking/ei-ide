@@ -47,8 +47,12 @@ public final class FrontCheck {
 
   private static final Pattern FILE = Pattern.compile(".*\\.(?:vue|[mc]?[jt]s|[jt]sx|jspf?|html?)");
   /** 'vue' 에서 가져와야 쓸 수 있는 것들. */
-  private static final Set<String> VUE = Set.of("ref", "reactive", "computed", "watch", "watchEffect", "onMounted", "onBeforeMount", "onUnmounted", "onBeforeUnmount", "onUpdated", "onActivated", "onDeactivated",
+  static final Set<String> VUE = Set.of("ref", "reactive", "computed", "watch", "watchEffect", "onMounted", "onBeforeMount", "onUnmounted", "onBeforeUnmount", "onUpdated", "onActivated", "onDeactivated",
                                                 "nextTick", "toRefs", "toRef", "toRaw", "unref", "shallowRef", "shallowReactive", "readonly", "provide", "inject", "defineAsyncComponent", "useSlots", "useAttrs", "markRaw", "h");
+  /** import 하지 않아도 되는 script setup 의 함수들. */
+  private static final Set<String> MACROS = Set.of("defineProps", "defineEmits", "defineExpose", "defineModel", "defineOptions", "defineSlots", "withDefaults");
+  /** @types/react 의 전역 React 가 주지 않는 값들. 대문자로 시작하는 나머지 React.X 는 타입이라 import 가 없어도 된다. */
+  private static final Set<String> REACT_VALUES = Set.of("Component", "PureComponent", "Fragment", "Children", "Suspense", "StrictMode", "Profiler", "Activity", "ViewTransition");
   private static final Pattern TEMPLATE = Pattern.compile("(?s)<template\\b[^>]*>(.*)</template>");
   private static final Pattern FUNCTIONAL = Pattern.compile("<template\\s[^>]*\\bfunctional\\b");
   private static final Pattern MARKUP = Pattern.compile("(?s)<!--.*?-->|<(/?)([A-Za-z][\\w.:-]*)((?:[^>\"'/]++|\"[^\"]*+\"|'[^']*+'|/(?!>))*+)(/?)>");
@@ -88,7 +92,7 @@ public final class FrontCheck {
     Set<String> gone = new LinkedHashSet<>(had);
     gone.removeAll(has);
     Set<String> shown = gone.isEmpty() ? Set.of() : shown(was, now);
-    gone.removeIf(n -> now.imports.containsKey(n) || !used(now, n, shown, was.imports.containsKey(n) || Character.isUpperCase(n.charAt(0))));
+    gone.removeIf(n -> now.imports.containsKey(n) || now.ext.equals("vue") && MACROS.contains(n) || !used(now, n, shown, was.imports.containsKey(n) || Character.isUpperCase(n.charAt(0))));
     Set<String> imports = new LinkedHashSet<>(gone);
     imports.retainAll(was.imports.keySet());
     add(out, LOST_IMPORT, imports);
@@ -241,11 +245,18 @@ public final class FrontCheck {
     // 함수의 파라미터나 지역 변수 · 타입 · 메서드로 다시 만든 이름이면 그것을 쓰는 것이다.
     for (Def x : d.defs) if (takes(x, name) || x.name.equals(name) && x.kind != Kind.PROPERTY && (x.kind != Kind.ASSIGNED || d.tok(x.nameTok - 1).is("."))) return false;
     if (params(d).contains(name) || Pattern.compile("\\b(?:enum|type|interface|class|function|const|let|var|namespace)\\s+(?:(?:[^=;(){}\\n]*,\\s*|[\\[{][^=;]*?)(?<![\\w$]))?" + Pattern.quote(name) + "(?![\\w$])").matcher(d.text).find()) return false;
-    for (int k = 0; k < d.toks.size(); k++) if (d.tok(k).name(name) && !d.attributes.contains(d.tok(k).from()) && !d.tok(k - 1).is(".") && !d.tok(k - 1).is("?.") && !key(d, k) && !passed(d, k) && !syntax(d, k)) return true;
-    if (!d.ext.equals("vue")) return d.tags.stream().anyMatch(t -> tag && t.name().equals(name) || t.name().startsWith(name + ".") || d.page && t.attrs().stream().anyMatch(a -> handler(a) && word(a.value(), name)));
+    for (int k = 0; k < d.toks.size(); k++) if (d.tok(k).name(name) && !d.attributes.contains(d.tok(k).from()) && !d.tok(k - 1).is(".") && !d.tok(k - 1).is("?.") && !key(d, k) && !passed(d, k) && !syntax(d, k) && !typeOnly(d, k)) return true;
+    if (!d.ext.equals("vue")) return d.tags.stream().anyMatch(t -> Character.isUpperCase(name.charAt(0)) && t.name().equals(name) || t.name().startsWith(name + ".") || d.page && t.attrs().stream().anyMatch(a -> handler(a) && word(a.value(), name)));
     String kebab = kebab(name);
-    if (tag) for (Tag t : d.tags) if (t.name().equals(name) || t.name().equals(kebab)) return true;
+    if (tag && !FrontLinks.HTML.contains(name) && !renamed(d, name)) for (Tag t : d.tags) if (t.name().equals(name) || t.name().equals(kebab)) return true;
     return shown.contains(name);
+  }
+
+  /** 화면의 태그가 name 이 아니라, 대소문자만 다르게 가져오거나 components 에 적은 것을 가리키는가. */
+  private static boolean renamed(FrontDoc d, String name) {
+    String flat = FrontFlow.flat(name);
+    return d.imports.keySet().stream().anyMatch(n -> FrontFlow.flat(n).equals(flat))
+           || d.defs.stream().anyMatch(x -> (x.kind != Kind.PROPERTY || x.parent != null && x.parent.name.equals("components")) && FrontFlow.flat(x.name).equals(flat));
   }
 
   private static final Pattern SETUP = Pattern.compile("<script\\s[^>]*\\bsetup\\b");
@@ -418,6 +429,12 @@ public final class FrontCheck {
     if (t.name("type")) return d.tok(k - 1).name("import") || d.tok(k - 1).name("export") || d.tok(k + 1).name() && (d.tok(k + 2).is("=") || d.tok(k + 2).is("<"));
     int open = d.tok(k - 1).is("/") ? k - 2 : k - 1;
     return !d.tags.isEmpty() && Character.isLowerCase(t.text().charAt(0)) && d.tok(open).is("<") && d.tok(k - 1).to() == t.from() && !d.tok(k + 1).is(".");
+  }
+
+  /** 타입스크립트에서 React.FC · React.ReactNode 처럼 전역 React 의 타입을 쓰는 자리인가. */
+  private static boolean typeOnly(FrontDoc d, int k) {
+    String member = d.tok(k + 2).text();
+    return d.tok(k).name("React") && d.ext.matches("tsx?") && d.tok(k + 1).is(".") && d.tok(k + 2).name() && Character.isUpperCase(member.charAt(0)) && !REACT_VALUES.contains(member);
   }
 
   /** { name: 값 } 이나 타입의 { name?: 타입 } 에서 이름 자리인가. */
@@ -613,8 +630,10 @@ public final class FrontCheck {
       int[] at = range(d, x);
       out.add(unit(d, classes, x.name, at[0], at[1], head(d, x), true));
     }
-    List<String> names = AiLinks.methods(text);
-    List<int[]> all = AiLinks.units(text, true);
+    // :deep(.x) { 는 함수가 아니다.
+    String code = d.unstyled();
+    List<String> names = AiLinks.methods(code);
+    List<int[]> all = AiLinks.units(code, true);
     for (int k = 0; k < all.size(); k++) {
       String n = names.get(k);
       int[] at = all.get(k);

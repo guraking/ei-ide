@@ -68,10 +68,12 @@ public final class AnswerLoss {
     if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after) : List.of();
     List<String> out = new ArrayList<>();
     if (AiEdits.omitted(before, after)) out.add(ELIDED);
-    add(out, "없어진 메서드: ", gone(AiLinks.methods(before), AiLinks.methods(after)));
+    List<String> methods = gone(AiLinks.methods(STYLE.matcher(before).replaceAll("")), AiLinks.methods(STYLE.matcher(after).replaceAll("")));
+    if (!methods.isEmpty() && FrontCheck.reads(name) && (paired(after) || !paired(before))) methods.removeAll(kept(name, before, after, methods));
+    add(out, "없어진 메서드: ", methods);
     if (name.endsWith(".java")) add(out, "빠진 어노테이션: ", gone(all(ANNOTATION, before), all(ANNOTATION, after)));
     if (PAGE.matcher(name).find()) {
-      add(out, "빠진 태그 속성: ", gone(attributes(before), attributes(after)));
+      add(out, "빠진 태그 속성: ", gone(attributes(name, before), attributes(name, after)));
       add(out, "빠진 style: ", gone(styles(name, before), styles(name, after)));
     }
     if (FrontCheck.reads(name)) {
@@ -87,7 +89,7 @@ public final class AnswerLoss {
       used.removeIf(n -> count(rest, n) == 0);
       add(out, "쓰는데 빠진 import: ", List.copyOf(used));
     }
-    add(out, "빠진 주석: ", gone(comments(CODE_COMMENT, before), comments(CODE_COMMENT, after)));
+    add(out, "빠진 주석: ", reworded(gone(comments(CODE_COMMENT, before), comments(CODE_COMMENT, after)), comments(CODE_COMMENT, before), comments(CODE_COMMENT, after)));
     return out;
   }
 
@@ -104,15 +106,15 @@ public final class AnswerLoss {
   private static final String UNPAIRED = "괄호 짝이 맞지 않는다";
   /** 그리드 칼럼 · 폼 항목 · 라우터 하나를 가리키는 값. */
   private static final Pattern ENTRY = Pattern.compile("(?<![\\w$-])(?:field|colId|prop|dataIndex|dataField|accessorKey|path)\\s*[:=]\\s*[\"']([^\"'\\n]+)[\"']");
-  /** 이름 있는 함수가 아니라 빠져도 없어진 메서드로 나오지 않는 것: 줄 앞에서 시작하는 onMounted( · watch( · useEffect( · props: { */
-  private static final Pattern RUNS = Pattern.compile("(?m)^[ \\t]*(?:React\\.)?((?:on(?:Before)?(?:(?:Mount|Unmount)(?:ed)?|Updated?)|on(?:De)?[aA]ctivated|watch|watchEffect|useEffect|useLayoutEffect)(?=[(<])|\\$\\(document\\)\\.ready|(?:props|emits|components|mixins|directives|watch|getters)(?=:[ ]*[{\\[]))");
+  /** 이름 있는 함수가 아니라 빠져도 없어진 메서드로 나오지 않는 것: 줄 앞이나 const stop = 뒤에서 시작하는 onMounted( · watch( · useEffect( · props: { */
+  private static final Pattern RUNS = Pattern.compile("(?m)^[ \\t]*(?:(?:const|let)[ ]+[\\w$]+[ ]*=[ ]*)?(?:React\\.)?((?:on(?:Before)?(?:(?:Mount|Unmount)(?:ed)?|Updated?)|on(?:De)?[aA]ctivated|watch|watchEffect|useEffect|useLayoutEffect)(?=[(<])|\\$\\(document\\)\\.ready|(?:props|emits|components|mixins|directives|watch|getters)(?=:[ ]*[{\\[]))");
 
   /** $(function 과 $(() => 는 $(document).ready 와 같은 말이다. */
   private static String ready(String text) { return text.replaceAll("\\$\\((?=function\\b|\\(\\)\\s*=>)", "\\$(document).ready("); }
 
   private static final Pattern TEXT_BLOCK = Pattern.compile("(?s)\"\"\".*?\"\"\"");
 
-  /** 자바 글의 여닫는 괄호 수가 맞는가. */
+  /** 글의 여닫는 괄호 수가 맞는가. */
   static boolean paired(String text) {
     String code = CODE_COMMENT.matcher(TEXT_BLOCK.matcher(text).replaceAll(" ")).replaceAll(" ");
     for (String p : List.of("()", "{}", "[]")) if (code.chars().filter(c -> c == p.charAt(0)).count() != code.chars().filter(c -> c == p.charAt(1)).count()) return false;
@@ -142,15 +144,72 @@ public final class AnswerLoss {
     return out;
   }
 
+  /** gone 가운데 모양만 바꾼 것(짧은 화살표 · debounce(…))과 이름만 바꾼 것. created · data 같은 컴포넌트 옵션은 이름이 곧 뜻이다. */
+  private static Set<String> kept(String name, String before, String after, List<String> gone) {
+    Set<String> out = new LinkedHashSet<>();
+    List<FrontCheck.Unit> was = units(name, before);
+    List<FrontCheck.Unit> now = units(name, after);
+    for (FrontCheck.Unit u : now) if (gone.contains(u.name())) out.add(u.name());
+    Set<String> had = new LinkedHashSet<>();
+    for (FrontCheck.Unit u : was) had.add(u.name());
+    now.removeIf(u -> had.contains(u.name()));
+    Set<String> names = new LinkedHashSet<>(gone);
+    for (FrontCheck.Unit u : now) names.add(u.name());
+    Set<String> bodies = new LinkedHashSet<>();
+    for (FrontCheck.Unit u : now) bodies.add(body(after, u, names));
+    for (FrontCheck.Unit u : was) if (gone.contains(u.name()) && !u.key().equals(FrontCheck.OPTIONS) && bodies.contains(body(before, u, names))) out.add(u.name());
+    return out;
+  }
+
+  private static List<FrontCheck.Unit> units(String name, String text) {
+    List<FrontCheck.Unit> out = new ArrayList<>(FrontCheck.units(name, text));
+    for (FrontCheck.Unit u : FrontCheck.locals(name, text)) if (u.head().equals(FrontCheck.FUNCTION)) out.add(u);
+    return out;
+  }
+
+  /** 주석 · 빈칸과 names 를 뺀 u. */
+  private static String body(String text, FrontCheck.Unit u, Set<String> names) {
+    return IMPORTED.matcher(text.substring(u.from(), u.to()).replaceAll("(?s)/\\*.*?\\*/|(?<!:)//[^\n]*", " ")).replaceAll(m -> names.contains(m.group()) ? "\0" : Matcher.quoteReplacement(m.group())).replaceAll("\\s+", "");
+  }
+
+  /** JSX 의 값 {…} 과 펼침 {...a} 을 비우고 그 안의 글은 뒤에 붙인 글. 값에 중괄호가 겹쳐도 태그를 읽는다. */
+  private static String hollow(String text) {
+    StringBuilder rest = new StringBuilder();
+    Deque<StringBuilder> in = new ArrayDeque<>(List.of(new StringBuilder()));
+    Deque<Integer> open = new ArrayDeque<>(List.of(0));
+    for (int k = 0; k < text.length(); k++) {
+      char c = text.charAt(k);
+      boolean spread = c == '{' && text.startsWith("...", k + 1);
+      if (c == '{' && (spread || k > 0 && text.charAt(k - 1) == '=')) {
+        in.peek().append(spread ? "{...}" : "{}");
+        in.push(new StringBuilder());
+        open.push(0);
+      }
+      else if (c == '}' && open.peek() == 0 && open.size() > 1) {
+        rest.append(in.pop()).append('\n');
+        open.pop();
+      }
+      else {
+        if (c == '{' || c == '}') open.push(open.pop() + (c == '{' ? 1 : -1));
+        in.peek().append(c);
+      }
+    }
+    for (StringBuilder b : in) rest.append(b).append('\n');
+    return rest.toString();
+  }
+
   /** 「&lt;태그 속성&gt;」 과 「&lt;태그&gt;」. script · style 안은 보지 않는다. */
-  private static List<String> attributes(String text) {
-    String page = STYLE.matcher(SCRIPT.matcher(text).replaceAll("$1$3")).replaceAll("$1$3");
+  private static List<String> attributes(String name, String text) {
+    boolean jsx = name.endsWith("x");
+    // useState<Row>( · FC<Props> 의 타입은 태그가 아니다.
+    String page = jsx ? hollow(name.endsWith(".tsx") ? text.replaceAll("(?<=[\\w$])<", " ") : text) : STYLE.matcher(SCRIPT.matcher(text).replaceAll("$1$3")).replaceAll("$1$3");
     List<String> out = new ArrayList<>();
     Matcher m = MARKUP.matcher(page.replaceAll("(?s)<!--.*?-->", " "));
     while (m.find()) {
       out.add("<" + m.group(1) + ">");
       Matcher a = ATTRIBUTE.matcher(m.group(2));
-      while (a.find()) out.add("<" + m.group(1) + " " + a.group(1) + ">");
+      // 반복의 key 는 옮겨 가는 것이라 FrontHabits 가 본다.
+      while (a.find()) if (!jsx || !a.group(1).equals("key")) out.add("<" + m.group(1) + " " + a.group(1) + ">");
     }
     return out;
   }
@@ -188,7 +247,7 @@ public final class AnswerLoss {
     String head = id == null || id.isEmpty() ? "" : id + " ";
     int error = errorLine(before) > 0 ? 0 : errorLine(after);
     if (error > 0) out.add(head + "XML 에러: " + cut(after.split("\n", -1)[Math.min(error, after.split("\n", -1).length) - 1]));
-    if (AiEdits.elided(before, after)) out.add(head + ELIDED);
+    if (AiEdits.omitted(before, after)) out.add(head + ELIDED);
     add(out, head + "빠지거나 바뀐 태그 · 조건: ", gone(tags(before), tags(after), tags(beforeAll), tags(afterAll)));
     add(out, head + "빠진 파라미터: ", gone(params(before), params(after), params(beforeAll), params(afterAll)));
     Set<String> lost = new LinkedHashSet<>();
@@ -216,7 +275,7 @@ public final class AnswerLoss {
     }
     add(out, head + "빠진 칼럼 · 테이블: ", List.copyOf(lost));
     add(out, head + "식이 달라진 칼럼: ", changed);
-    add(out, head + "빠진 주석: ", gone(comments(COMMENT, before), comments(COMMENT, after), comments(COMMENT, beforeAll), comments(COMMENT, afterAll)));
+    add(out, head + "빠진 주석: ", reworded(gone(comments(COMMENT, before), comments(COMMENT, after), comments(COMMENT, beforeAll), comments(COMMENT, afterAll)), comments(COMMENT, before), comments(COMMENT, after)));
     return out;
   }
 
@@ -322,6 +381,12 @@ public final class AnswerLoss {
       for (String line : s.split("\n")) if (line.chars().anyMatch(Character::isLetterOrDigit)) out.add(line.strip().replaceFirst("^\\*+\\s*", ""));
     }
     return out;
+  }
+
+  /** gone 에서 새 주석이 그 말을 담아 더 자세히 쓴 것을 뺀다. */
+  private static List<String> reworded(List<String> gone, List<String> was, List<String> is) {
+    gone.removeIf(s -> is.stream().anyMatch(n -> n.contains(s) && !was.contains(n)));
+    return gone;
   }
 
   /** 바깥 SELECT 와 FROM · WITH 안 SELECT 의 칼럼: 내보내는 이름(대문자) → 식들. */

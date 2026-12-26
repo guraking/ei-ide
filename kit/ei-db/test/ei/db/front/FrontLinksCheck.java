@@ -172,7 +172,7 @@ public class FrontLinksCheck {
     both.put("/w/pub/css/order.css", ".order-wrap .order-head { x: 1 }");
     eq(Map.of(), FrontLinks.problems(project(), both, ""));
     record One(String file, String text, String key) {}
-    for (One o : List.of(new One("ko/item.json", "{ \"item\": { \"count_one\": \"1\", \"count_other\": \"n\" } }", "item.count"), new One("ko/order/list.json", "{ \"title\": \"목록\" }", "order.list.title"), new One("ko.yml", "stock:\n  popup: # 팝업\n    title: 팝업\n", "stock.popup.title"),
+    for (One o : List.of(new One("ko/item.json", "{ \"item\": { \"count_one\": \"1\", \"count_other\": \"n\" } }", "item.count"), new One("ko/order/list.json", "{ \"title\": \"목록\" }", "order.list.title"), new One("ko.json", "{ \"error\": { \"404\": { \"title\": \"없음\" } } }", "error.404.title"), new One("ko.yml", "stock:\n  popup: # 팝업\n    title: 팝업\n", "stock.popup.title"),
                          new One("en.json", "{ \"stock\": { \"popup.title\": \"a\" } }", "stock.popup.title"))) {
       Work w = project();
       w.extras.put("/w/app/src/locales/" + o.file, o.text);
@@ -180,6 +180,8 @@ public class FrontLinksCheck {
     }
     Work w = project().file("/w/app/src/locales/lang/ko/routes/basic.ts", "export default { login: '로그인' }");
     eq(List.of(), changed(w, page, has, has.replace("order.title') }}", "order.title') }}{{ $t('routes.basic.login') }}")));
+    for (String[] o : new String[][]{{"error.404.title", "[]"}, {"error.500.title", "[소스에 없는 다국어 키(지어내지 말고 있는 키나 빈 문자열로): error.500.title]"}, {"menus.0.name", "[]"}})
+      eq(o[1], changed(project().file("/w/app/src/locales/ko.ts", "export default { error: { common: '에러', 404: { title: '없음' } }, menus: [{ name: '주문' }] }"), page, has, has.replace("order.title') }}", "order.title') }}{{ $t('" + o[0] + "') }}")).toString());
     eq(List.of(), changed(project(), page, has, has.replace("order.title') }}", "order.title') }}{{ $t('order.memo') }}") + "<i18n>\n{ \"ko\": { \"order\": { \"memo\": \"메모\" } } }\n</i18n>\n"));
     // 메시지가 DB · 서버에 있는 프로젝트
     String jsp = "<p><spring:message code=\"label.name\"/></p>\n";
@@ -587,6 +589,68 @@ public class FrontLinksCheck {
     eq(List.of(1, 3, 1, 2, 1, 1), java.util.stream.Stream.of(none + "a", none + "a, b, c", "괄호 짝이 맞지 않는다: function f(a, b) {", "자식 컴포넌트가 받지 않는 props: rows (A.vue), total (B.vue)", "key 가 없는 반복: <li v-for=\"(a, b) in c\">", "a").map(FrontLinks::count).toList());
   }
 
+  /** import 를 지운 것: 프로젝트가 저절로 넣는 이름 · 컴포넌트면 맞다. */
+  private static void dropped() {
+    String page = "/w/src/A.vue";
+    String lost = "쓰는데 빠진 import: ";
+    String none = "선언하지 않고 쓰는 이름: ";
+    eq(List.of(), FrontLinks.unsupplied(new Work(), "/w/nuxt.config.ts", List.of(none + "defineNuxtConfig")));
+    String has = "<template><OrderGrid /></template>\n<script setup>\nimport { ref } from 'vue'\nimport OrderGrid from './OrderGrid.vue'\n</script>\n";
+    String auto = "import AutoImport from 'unplugin-auto-import/vite'\nexport default { plugins: [AutoImport({ ";
+    record One(String path, String text, String line, String left) {}
+    for (One o : List.of(new One("/w/vite.config.js", auto + "imports: ['vue', 'vue-router'] })] }\n", lost + "ref, onMounted, onBeforeRouteLeave, dayjs", lost + "dayjs"), new One("/w/vite.config.js", auto + "resolvers: [ElementPlusResolver()] })] }\n", lost + "ref, ElMessage, useOrder", lost + "ref, useOrder"), new One("/w/vite.config.js", auto + "dirs: ['src/composables'] })] }\n", lost + "useOrder", null),
+                         new One("/w/src/types/global.d.ts", "declare global {\n  interface OrderVO { id: string }\n}\n", lost + "OrderVO, StockVO", lost + "StockVO"), new One("/w/nuxt.config.ts", "export default {}\n", lost + "ref, OrderGrid", null), new One("/w2/nuxt.config.ts", "export default {}\n", lost + "ref, OrderGrid", lost + "ref, OrderGrid"), new One("/w/src/B.vue", "<template><p /></template>\n", lost + "ref, OrderGrid", lost + "ref, OrderGrid"),
+                         new One("/w/src/B.vue", "<template><OrderGrid /></template>\n", lost + "OrderGrid", null), new One("/w/src/B.vue", "<template><Search /></template>\n<script setup>\nimport { Search } from '@element-plus/icons-vue'\n</script>\n", lost + "ElInput, Search", lost + "Search"), new One("/w/components.d.ts", "declare module 'vue' {\n  export interface GlobalComponents {\n    OrderGrid: typeof import('./src/OrderGrid.vue')['default']\n  }\n}\n", lost + "OrderGrid", null),
+                         new One("/w/src/main.js", "import * as Icons from '@element-plus/icons-vue'\nimport Base from './Base.vue'\nfor (const [k, c] of Object.entries(Icons)) app.component(k, c)\napp.component('BaseBox', Base)\n", lost + "OrderGrid", lost + "OrderGrid"),
+                         new One("/w/src/main.js", "import * as Icons from '@element-plus/icons-vue'\nimport all from './components'\nfor (const k in Icons) app.component(k, Icons[k])\nall.forEach(c => app.component(c.name, c))\n", lost + "OrderGrid", null))) {
+      Work w = new Work().file(page, has).file("/w/src/OrderGrid.vue", GRID).file("/w/src/Base.vue", GRID).file("/w/src/composables/useOrder.js", "export function useOrder() { return 1 }\n").file("/w/src/C.vue", "<template><base-box /><el-table /></template>\n").file(o.path, o.text);
+      eq(o.left == null ? List.of() : List.of(o.left), FrontLinks.unsupplied(w, page, List.of(o.line)));
+      if (o.path.endsWith("main.js")) eq(o.left == null ? List.of() : List.of(o.left), FrontLinks.unsupplied(w, "", List.of(o.line)));
+    }
+  }
+
+  /** 라이브러리의 컴포넌트를 돌며 모두 등록한 것, Nuxt 가 주는 것. */
+  private static void given() {
+    String page = "/w/app/src/views/A.vue";
+    String bare = "<template><p /></template>\n<script setup>\n</script>\n";
+    String icon = bare.replace("<p />", "<el-button><Search /></el-button>");
+    String none = "import 하지 않았거나 없는 컴포넌트: ";
+    for (String loop : List.of("for (const [key, icon] of Object.entries(Icons)) app.component(key, icon)", "for (const key in Icons) {\n  app.component(Icons[key].name, Icons[key])\n}", "Object.keys(Icons).forEach((k) => app.component(k, Icons[k]))")) {
+      eq(List.of(), changed(project().file("/w/app/src/icons.js", "import * as Icons from '@element-plus/icons-vue'\n" + loop + "\n"), page, bare, icon));
+      // 폴더의 컴포넌트를 등록한 것은 라이브러리의 것이 아니다.
+      eq(List.of(none + "<Search>"), changed(project().file("/w/app/src/icons.js", "import * as Icons from './views'\n" + loop + "\n"), page, bare, icon));
+      // 아이콘과 이름이 같은 화면이 있어도 아이콘일 수 있다.
+      eq(List.of(), changed(project().file("/w/app/src/views/user/Search.vue", GRID).file("/w/app/src/icons.js", "import * as Icons from '@element-plus/icons-vue'\n" + loop + "\n"), page, bare, icon));
+    }
+    String config = "import Components from 'unplugin-vue-components/vite'\n";
+    for (String tag : List.of("OrderGrid", "OrderHead")) eq(tag.equals("OrderGrid") ? List.of(none + "<OrderGrid>") : List.of(), changed(project().file("/w/app/vite.config.js", config).file("/w/app/src/components/OrderHead.vue", GRID), page, bare, bare.replace("<p />", "<" + tag + " />")));
+    Work w = new Work().file("/n/components/order/OrderTable.vue", GRID).file("/n/pages/b.vue", bare);
+    String tags = bare.replace("<p />", "<div><OrderTable /><LazyOrderTable /><UButton /></div>");
+    eq(List.of(none + "<OrderTable>, <LazyOrderTable>, <UButton>"), changed(w, "/n/pages/a.vue", bare, tags));
+    eq(List.of(), changed(w.file("/n/nuxt.config.ts", "export default {}\n"), "/n/pages/a.vue", bare, tags));
+    eq(List.of("자식 컴포넌트가 받지 않는 props: list (OrderTable.vue)"), changed(w, "/n/pages/a.vue", bare, bare.replace("<p />", "<OrderTable :list=\"1\" />")));
+    // 제네릭 메서드 get<T>( 는 getter 가 아니다.
+    w = new Work().file("/r/api.ts", "export const api = {\n  get<T>(url: string): Promise<T> { return call(url) },\n  async post<T>(url: string): Promise<T> { return call(url) },\n  get base() { return '/' },\n}\n");
+    eq(List.of("그 파일이 내보내지 않는 이름: api.put (./api)"), changed(w, "/r/a.ts", "import { api } from './api'\n", "import { api } from './api'\napi.get('/a')\napi.post('/a')\napi.put('/a')\n"));
+    // Emotion 의 css
+    String use = "import Pic from './Pic'\nexport const A = () => <Pic src=\"a\" />\n";
+    for (String[] kid : new String[][]{{"src, className", "[]"}, {"src", "[자식 컴포넌트가 받지 않는 props: css (Pic.tsx)]"}})
+      eq(kid[1], changed(new Work().file("/r/Pic.tsx", "interface Props { src: string }\nconst Pic = ({ " + kid[0] + " }: Props) => <img src={src} />\nexport default Pic\n"), "/r/A.tsx", use, use.replace("src=", "css={css`margin: 0`} src=")).toString());
+  }
+
+  /** 맨 바깥이 Teleport 인 팝업과 그것을 감싼 팝업. */
+  private static void teleports() {
+    String page = "/w/app/src/views/A.vue";
+    String modal = "<template>\n  <Teleport to=\"body\">\n    <div v-if=\"modelValue\" class=\"modal\"><h3>{{ title }}</h3><slot /></div>\n  </Teleport>\n</template>\n<script setup>\ndefineProps({ modelValue: Boolean, title: String })\ndefineEmits(['update:modelValue'])\n</script>\n";
+    String popup = "<template>\n  <BaseModal v-model=\"open\" title=\"공지\">{{ notice }}</BaseModal>\n</template>\n<script setup>\nimport BaseModal from './BaseModal.vue'\nconst open = defineModel()\ndefineProps({ notice: Object })\ndefineEmits(['removed'])\n</script>\n";
+    String has = "<template><div><BaseModal title=\"a\" /><NoticePopup :notice=\"1\" @removed=\"f\" /></div></template>\n<script setup>\nimport BaseModal from './BaseModal.vue'\nimport NoticePopup from './NoticePopup.vue'\nconst f = 1\n</script>\n";
+    Work w = project().file("/w/app/src/views/BaseModal.vue", modal).file("/w/app/src/views/NoticePopup.vue", popup);
+    eq(List.of("자식 컴포넌트가 받지 않는 props: tilte (BaseModal.vue), row (NoticePopup.vue)", "자식 컴포넌트가 알리지 않는 이벤트: @deleted (NoticePopup.vue)"), changed(w, page, has, has.replace("title", "tilte").replace(":notice", ":row").replace("@removed", "@deleted")));
+    eq(List.of(), changed(w, page, has, has.replace("title=\"a\"", "title=\"b\" class=\"modal\" v-model=\"f\" @click=\"f\"").replace(":notice", "title=\"b\" @update:model-value=\"f\" :notice")));
+    // 속성을 손으로 넘기는 것, 같은 이름의 라이브러리 컴포넌트
+    for (String other : List.of(modal.replace("class=", "v-bind=\"$attrs\" class="), modal.replace("<script setup>\n", "<script setup>\nimport { Teleport } from '@ui/portal'\n"))) eq(List.of(), changed(project().file("/w/app/src/views/BaseModal.vue", other).file("/w/app/src/views/NoticePopup.vue", popup), page, has, has.replace("title", "tilte")));
+  }
+
   /** 모듈이 많은 index 를 화면마다 다시 훑지 않는다. */
   private static void barrel() {
     Work w = new Work();
@@ -602,6 +666,16 @@ public class FrontLinksCheck {
     long at = System.nanoTime();
     eq(Map.of(), FrontLinks.problems(w, Map.of("/w/src/Grid.vue", GRID.replace(", title: String", "")), ""));
     eq(true, System.nanoTime() - at < 5_000_000_000L);
+  }
+
+  /** 고치지 않은 화면은 고치기 전에 읽은 것을 다시 쓴다. */
+  private static void unread() {
+    Work w = new Work().file("/j/js/common.js", "function fnA() { alert(1); }\n").file("/j/p7.jsp", "<script src=\"/js/common.js\"></script>\n<script>\nfunction go() { fnA(); }\n</script>\n");
+    FrontFlow was = new FrontFlow(w, List.of());
+    FrontFlow now = new FrontFlow(FrontLinks.over(w, Map.of("/j/js/common.js", "function fnB() {}\n")), List.of(), was);
+    eq(true, now.doc("/j/p7.jsp") == was.doc("/j/p7.jsp"));
+    eq(false, now.doc("/j/js/common.js") == was.doc("/j/js/common.js"));
+    eq(List.of("프로젝트에 없는 함수: gfnFormat"), lines(w, "/j/js/common.js", "function fnA() { alert(gfnFormat(1)); }\n"));
   }
 
   private static void fields() {
@@ -643,6 +717,10 @@ public class FrontLinksCheck {
     typed();
     scripts();
     supplied();
+    dropped();
+    given();
+    teleports();
+    unread();
     barrel();
     fields();
     System.out.println("FrontLinksCheck 통과");

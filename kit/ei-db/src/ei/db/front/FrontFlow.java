@@ -130,6 +130,8 @@ public final class FrontFlow {
   /** 첫 문자열 파라미터를 언제나 API 주소로 볼 함수 이름들(설정). */
   private final Set<String> callNames;
   private final Map<String, FrontDoc> docs = new HashMap<>();
+  /** 몇 파일만 다른 소스를 읽는 것. 글이 같은 파일은 거기서 읽은 것을 쓴다. 없으면 null. */
+  private final FrontFlow base;
   private final Map<String, String> resolved = new HashMap<>();
   private final Map<String, Map<String, Integer>> votes = new HashMap<>();
   private Map<String, List<String>> byName;
@@ -138,9 +140,12 @@ public final class FrontFlow {
   private boolean cut;
   private final Set<Object> active = new HashSet<>();
 
-  public FrontFlow(Files files, Collection<String> callNames) {
+  public FrontFlow(Files files, Collection<String> callNames) { this(files, callNames, null); }
+
+  FrontFlow(Files files, Collection<String> callNames, FrontFlow base) {
     this.files = files;
     this.callNames = new HashSet<>(callNames);
+    this.base = base;
   }
 
   /** 파일을 읽은 것. 없으면 null. */
@@ -148,7 +153,7 @@ public final class FrontFlow {
     if (docs.containsKey(path)) return docs.get(path);
     files.check();
     String text = files.text(path);
-    FrontDoc d = text == null ? null : FrontDoc.of(path, text);
+    FrontDoc d = text == null ? null : base != null && text.equals(base.files.text(path)) ? base.doc(path) : FrontDoc.of(path, text);
     docs.put(path, d);
     return d;
   }
