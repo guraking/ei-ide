@@ -83,6 +83,7 @@ public final class AnswerWholeCheck {
     """;
 
   public static void main(String[] args) {
+    nearest();
     AnswerWhole.Source file = new AnswerWhole.Source("StockMapper.xml", "/p/StockMapper.xml", MAPPER, false);
 
     // 바꿀 곳만 적은 답은 완성된 쿼리가 된다. 같은 줄이 두 쿼리에 있으면 말한 쿼리를 고친다.
@@ -548,6 +549,20 @@ public final class AnswerWholeCheck {
       eq(r.after().get(0), null);
       eq(r.failed().size(), 1);
     }
+  }
+
+  /** 화면이 여럿이어도 template 블록은 그 줄이 남아 있는 화면에, 새 함수는 같은 화면에 넣는다. */
+  private static void nearest() {
+    String list = "<template>\n  <div class=\"order\">\n    <base-grid :rows=\"rows\" row-key=\"orderNo\" />\n  </div>\n</template>\n\n<script setup>\nimport { ref, onMounted } from 'vue'\n\nconst rows = ref([])\n\nasync function search() {\n  rows.value = await load()\n}\n\nonMounted(search)\n</script>\n";
+    String grid = "<template>\n  <table>\n    <slot />\n  </table>\n</template>\n\n<script setup>\ndefineProps(['rows'])\n</script>\n";
+    String answer = "```vue\n" + list.substring(0, list.indexOf("\n\n<script")).replace("    <base-grid", "    <button @click=\"excel\">엑셀</button>\n    <base-grid") + "\n```\n\n```js\nfunction excel() {\n  window.open('/orders/excel')\n}\n```";
+    for (List<AnswerWhole.Source> src : List.of(List.of(front("OrderList.vue", list), front("BaseGrid.vue", grid)), List.of(front("BaseGrid.vue", grid), front("OrderList.vue", list)))) {
+      AnswerWhole.Result r = AnswerWhole.of(answer, src, "엑셀 버튼 추가해줘");
+      eq(r.failed(), List.of());
+      has(r.after().get(src.get(0).name().equals("OrderList.vue") ? 0 : 1), "<button @click=\"excel\">", "function excel() {", "onMounted(search)");
+    }
+    // 어느 화면의 줄도 남아 있지 않으면 되묻는다.
+    eq(AnswerWhole.of("```vue\n<template>\n  <p>안내</p>\n</template>\n```", List.of(front("OrderList.vue", list), front("BaseGrid.vue", grid)), "").failed().size(), 1);
   }
 
   /** 통째로 쓴 답의 빠진 것이 want 하나인가. want 가 null 이면 없어야 한다. */

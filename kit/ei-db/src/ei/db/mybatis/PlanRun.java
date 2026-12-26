@@ -6,12 +6,12 @@ import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressManager;
-import com.intellij.openapi.progress.util.AbstractProgressIndicatorBase;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.diff.Diff;
 import com.intellij.util.diff.FilesTooBigForDiffException;
 import ei.db.DbConfig;
@@ -44,6 +44,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
@@ -676,13 +678,22 @@ public final class PlanRun {
 
   private static EditState tied(EditState s, @Nullable List<String> links) { return links == null || links.isEmpty() ? s : s.doubts(List.of(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", links)))); }
 
+  /** 멈춤을 다시 보는 간격(밀리초). */
+  private static final int STOP_LOOK = 100;
+
   /** 멈추면 바로 그만둔다. */
   private static <T> T watched(Job job, Computable<T> work) {
-    T out = ProgressManager.getInstance().runProcess(work, new AbstractProgressIndicatorBase() {
-      @Override public boolean isCanceled() { return super.isCanceled() || job.stop.getAsBoolean(); }
-    });
     if (job.stop.getAsBoolean()) throw new ProcessCanceledException();
-    return out;
+    EmptyProgressIndicator watch = new EmptyProgressIndicator();
+    ScheduledFuture<?> look = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(() -> {
+      if (job.stop.getAsBoolean()) watch.cancel();
+    }, STOP_LOOK, STOP_LOOK, TimeUnit.MILLISECONDS);
+    try {
+      return ProgressManager.getInstance().runProcess(work, watch);
+    }
+    finally {
+      look.cancel(false);
+    }
   }
 
   private List<String> supplied(Job job, String path, List<String> lines) { return watched(job, () -> AnswerLinks.unsupplied(project, path, lines)); }

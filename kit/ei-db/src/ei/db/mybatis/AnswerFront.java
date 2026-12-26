@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -202,8 +203,22 @@ final class AnswerFront {
       String path = adds.keySet().iterator().next();
       return adds.size() == 1 && (file != null || homes.containsKey(path)) ? new Fit(path, adds.get(path)) : null;
     }
+    if (fits.size() > 1) nearest(fits.keySet(), sources, code);
     if (fits.size() == 1) return new Fit(fits.keySet().iterator().next(), fits.values().iterator().next());
     return !fits.isEmpty() || done.isEmpty() && lost ? null : new Fit(done.isEmpty() ? null : done.iterator().next(), List.of());
+  }
+
+  /** 이보다 짧은 줄과 태그 이름뿐인 줄은 여러 파일에 있다. */
+  private static final int OWN_LINE = 12;
+  private static final Pattern BARE = Pattern.compile("</?[\\w-]+(?: (?:setup|scoped|lang=\"\\w+\"))*\\s*/?>");
+
+  /** 원본의 줄이 code 에 남아 있는 파일이 하나뿐이면 paths 에 그것만 남긴다. */
+  private static void nearest(Set<String> paths, List<AnswerWhole.Source> sources, String code) {
+    Set<String> lines = new HashSet<>();
+    for (String l : code.split("\n")) if (l.strip().length() >= OWN_LINE && !BARE.matcher(l.strip()).matches()) lines.add(l.strip());
+    Set<String> near = new HashSet<>();
+    for (AnswerWhole.Source s : sources) if (paths.contains(s.path()) && s.text().lines().anyMatch(l -> lines.contains(l.strip()))) near.add(s.path());
+    if (near.size() == 1) paths.retainAll(near);
   }
 
   /** code 의 import 가 text 에 다 있는가. */
