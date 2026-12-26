@@ -97,7 +97,7 @@ public final class FrontDoc {
   private static final Pattern STYLE = Pattern.compile("<style\\b[^>]*>.*?</style\\s*>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
   private static final Pattern SCRIPT_SRC = Pattern.compile("(?<![\\w-])src\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", Pattern.CASE_INSENSITIVE);
   /** 코드가 아닌 스크립트(JSON · 화면 템플릿). */
-  private static final Pattern SCRIPT_DATA = Pattern.compile("(?i)\\btype\\s*=\\s*[\"'](?!text/javascript|application/javascript|module|text/babel|text/ecmascript)[^\"']+[\"']");
+  private static final Pattern SCRIPT_DATA = Pattern.compile("(?i)\\btype\\s*=\\s*[\"'](?!text/javascript|application/javascript|module|text/babel|text/jsx|text/tsx|text/typescript|text/ecmascript)[^\"']+[\"']");
   private static final Pattern PAGE_INCLUDE = Pattern.compile("<(?:%@\\s*include\\s+file|jsp:include\\s+page|c:import\\s+url)\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
   /** 주소를 만드는 JSP 태그: c:url · spring:url. */
   private static final Pattern URL_TAG = Pattern.compile("<(?:c|spring|s):url\\s+value\\s*=\\s*(\"([^\"]*)\"|'([^']*)')[^>]*?/?>(?:\\s*</(?:c|spring|s):url>)?");
@@ -125,6 +125,8 @@ public final class FrontDoc {
   final String path;
   final String text;
   final List<Tok> toks = new ArrayList<>();
+  /** 끝까지 닫히지 않아 태그로 읽지 못한 「&lt;」 의 위치. 바깥 태그가 틀릴 때마다 다시 읽지 않는다. */
+  private final Set<Integer> unclosed = new HashSet<>();
   /** 여는 괄호 ↔ 닫는 괄호의 짝. 짝이 없으면 -1. */
   int[] pair;
   /** 토큰을 감싼 가장 안쪽 여는 괄호. 없으면 -1. */
@@ -145,6 +147,12 @@ public final class FrontDoc {
   final List<int[]> scripts = new ArrayList<>();
   final boolean page;
   final String ext;
+  /** JSX 에서 여닫는 짝이 맞지 않는 첫 태그. 맞으면 빈 글. */
+  String unpaired = "";
+  /** JSX 태그의 어트리뷰트 이름들의 위치. */
+  final Set<Integer> attributes = new HashSet<>();
+  /** 페이지에서 스크립트 · 스타일 · 주석을 지운 글. 페이지가 아니면 빈 글. */
+  String markup = "";
   /** 위치를 지키면서 주석 · JSP 식을 바꾼 글. */
   private final String src;
 
@@ -177,7 +185,7 @@ public final class FrontDoc {
         if (s.find()) includes.add(plain(s.group(1) != null ? s.group(1) : s.group(2)));
         if (!SCRIPT_DATA.matcher(head).find()) {
           scripts.add(new int[]{m.start(2), m.end(2)});
-          lex(src, m.start(2), m.end(2), toks);
+          lex(src, m.start(2), m.end(2), toks, null);
         }
         blank(markup, m.start(), m.end());
       }
@@ -186,10 +194,11 @@ public final class FrontDoc {
       Matcher inc = PAGE_INCLUDE.matcher(text);
       while (inc.find()) includes.add(inc.group(1));
       readTags(markup, false);
+      this.markup = markup.toString();
     }
     else {
       scripts.add(new int[]{0, src.length()});
-      lex(src, 0, src.length(), toks);
+      lex(src, 0, src.length(), toks, CLIENT_JSX_EXTS.contains(ext) ? this : null);
       if (CLIENT_JSX_EXTS.contains(ext)) readTags(maskedForTags(), true);
     }
     link();
@@ -248,8 +257,12 @@ public final class FrontDoc {
 
   // ---------------------------------------------------------------- 토큰
 
-  /** s 의 from~to 를 토큰으로 읽어 out 에 넣는다. 닫히지 않은 문자열은 그 줄 끝에서 끝난 것으로 본다. */
-  private static void lex(String s, int from, int to, List<Tok> out) {
+  /** s 의 from~to 를 토큰으로 읽어 out 에 넣는다. 닫히지 않은 문자열은 그 줄 끝에서 끝난 것으로 본다. jsx 는 태그를 쓸 수 있는 파일이면 그 문서, 아니면 null. */
+  private static void lex(String s, int from, int to, List<Tok> out, FrontDoc jsx) { lex(s, from, to, out, jsx, false); }
+
+  /** closing 이면 짝이 없는 「}」 에서 멈춘다. 멈춘 위치를 돌려준다. */
+  private static int lex(String s, int from, int to, List<Tok> out, FrontDoc jsx, boolean closing) {
+    int depth = 0;
     int i = from;
     while (i < to) {
       char c = s.charAt(i);
@@ -294,12 +307,127 @@ public final class FrontDoc {
       else if (c == '/' && regexHere(out)) {
         i = regexEnd(s, i, to, out);
       }
+      else if (c == '<' && jsx != null && !jsx.unclosed.contains(i) && elementHere(s, i, to, out)) {
+        int size = out.size();
+        int end = lexElement(s, i, to, out, jsx);
+        if (end < 0) {
+          // 끝까지 닫히지 않았다. 태그가 아닌 것처럼 읽는다.
+          jsx.unclosed.add(i);
+          out.subList(size, out.size()).clear();
+          out.add(new Tok(Type.PUNCT, "<", i, i + 1, null));
+          end = i + 1;
+        }
+        i = end;
+      }
       else {
+        if (c == '{') depth++;
+        if (c == '}' && depth-- == 0 && closing) return i;
         String p = punct(s, i);
         out.add(new Tok(Type.PUNCT, p, i, i + p.length(), null));
         i += p.length();
       }
     }
+    return to;
+  }
+
+  private static final Pattern GENERIC = Pattern.compile("<\\s*(?:const\\s+)?[A-Za-z_$][\\w$]*\\s*(?:,|=|extends\\s)");
+
+  private static final Pattern TYPED = Pattern.compile("<([A-Z][\\w$]*)>\\(");
+
+  /** 식이 올 자리의 「&lt;이름」 · 「&lt;&gt;」 인가. &lt;T,&gt;(x) =&gt; 와 &lt;T extends X&gt; 는 타입이다. */
+  private static boolean elementHere(String s, int i, int to, List<Tok> out) {
+    if (i + 1 >= to || !Character.isLetter(s.charAt(i + 1)) && s.charAt(i + 1) != '>' && s.charAt(i + 1) != '_') return false;
+    if (!regexHere(out) || GENERIC.matcher(s).region(i, to).lookingAt()) return false;
+    // <T>(rows: T[]) => … 는 타입이다.
+    Matcher type = TYPED.matcher(s).region(i, to);
+    return !type.lookingAt() || s.indexOf("</" + type.group(1), type.end()) >= 0;
+  }
+
+  /** 「&lt;」 에서 시작하는 요소를 토큰으로 읽고 끝난 위치를 돌려준다. 태그 사이의 글은 토큰이 아니다. 끝까지 닫히지 않으면 -1. */
+  private static int lexElement(String s, int from, int to, List<Tok> out, FrontDoc jsx) {
+    List<String> open = new ArrayList<>();
+    int i = from;
+    do {
+      char c = s.charAt(i);
+      if (c == '{') {
+        out.add(new Tok(Type.PUNCT, "{", i, i + 1, null));
+        i = lex(s, i + 1, to, out, jsx, true);
+        if (i >= to) return -1;
+        out.add(new Tok(Type.PUNCT, "}", i, i + 1, null));
+        i++;
+      }
+      else if (c != '<') i++;
+      else {
+        boolean close = i + 1 < to && s.charAt(i + 1) == '/';
+        out.add(new Tok(Type.PUNCT, "<", i, i + 1, null));
+        if (close) out.add(new Tok(Type.PUNCT, "/", i + 1, i + 2, null));
+        int at = i + (close ? 2 : 1);
+        int end = at;
+        while (end < to && tagPart(s.charAt(end))) end++;
+        String name = s.substring(at, end);
+        lex(s, at, end, out, null);
+        i = lexHead(s, end, to, out, jsx);
+        if (i < 0) {
+          if (jsx.unpaired.isEmpty()) jsx.unpaired = "<" + name + ">";
+          return -1;
+        }
+        boolean alone = s.charAt(i - 2) == '/' && !close;
+        if (close) {
+          String last = open.isEmpty() ? "" : open.remove(open.size() - 1);
+          if (!last.equals(name) && jsx.unpaired.isEmpty()) jsx.unpaired = "<" + last + ">";
+        }
+        else if (!alone) open.add(name);
+      }
+    } while (i < to && !open.isEmpty());
+    if (open.isEmpty()) return i;
+    if (jsx.unpaired.isEmpty()) jsx.unpaired = "<" + open.get(open.size() - 1) + ">";
+    return -1;
+  }
+
+  /** 태그 이름 뒤의 속성들을 읽고 「&gt;」 다음 위치를 돌려준다. 없으면 -1. */
+  private static int lexHead(String s, int from, int to, List<Tok> out, FrontDoc jsx) {
+    int types = 0;
+    int i = from;
+    while (i < to) {
+      char c = s.charAt(i);
+      if (c == '"' || c == '\'') {
+        // 속성의 문자열은 여러 줄일 수 있고 \\ 로 벗어나지 않는다.
+        int end = s.indexOf(c, i + 1);
+        if (end < 0 || end >= to) return -1;
+        out.add(new Tok(Type.STRING, s.substring(i + 1, end), i, end + 1, null));
+        i = end + 1;
+      }
+      else if (c == '{') {
+        out.add(new Tok(Type.PUNCT, "{", i, i + 1, null));
+        i = lex(s, i + 1, to, out, jsx, true);
+        if (i >= to) return -1;
+        out.add(new Tok(Type.PUNCT, "}", i, i + 1, null));
+        i++;
+      }
+      else if (s.startsWith("/*", i)) {
+        int end = s.indexOf("*/", i + 2);
+        i = end < 0 ? to : end + 2;
+      }
+      else if (s.startsWith("//", i)) {
+        while (i < to && s.charAt(i) != '\n') i++;
+      }
+      else if (nameStart(c)) {
+        int at = i + 1;
+        while (at < to && namePart(s.charAt(at))) at++;
+        out.add(new Tok(Type.NAME, s.substring(i, at), i, at, null));
+        if (types == 0) jsx.attributes.add(i);
+        i = at;
+      }
+      else if (Character.isWhitespace(c)) i++;
+      else {
+        // <Table<Row> rows={…}> 의 타입 파라미터
+        if (c == '<') types++;
+        out.add(new Tok(Type.PUNCT, String.valueOf(c), i, i + 1, null));
+        i++;
+        if (c == '>' && types-- == 0) return i;
+      }
+    }
+    return -1;
   }
 
   /** JSX 글 안의 「https://…」 는 주석이 아니다. */
@@ -356,9 +484,8 @@ public final class FrontDoc {
       else if (c == '$' && i + 1 < to && s.charAt(i + 1) == '{') {
         if (v.length() > 0) parts.add(plain(v.toString()));
         v.setLength(0);
-        int end = templateExprEnd(s, i + 2, to);
         List<Tok> inner = new ArrayList<>();
-        lex(s, i + 2, end, inner);
+        int end = lex(s, i + 2, to, inner, null, true);
         parts.add(inner);
         i = Math.min(to, end + 1);
       }
@@ -371,23 +498,6 @@ public final class FrontDoc {
     int end = Math.min(to, i + 1);
     out.add(new Tok(Type.TEMPLATE, "", from, end, parts));
     return end;
-  }
-
-  /** 「${」 뒤에서 짝이 맞는 「}」 의 위치. 안쪽 문자열 · 템플릿의 괄호는 세지 않는다. */
-  private static int templateExprEnd(String s, int from, int to) {
-    int depth = 0;
-    int i = from;
-    while (i < to) {
-      char c = s.charAt(i);
-      if (c == '\'' || c == '"') i = lexString(s, i, to, new ArrayList<>());
-      else if (c == '`') i = lexTemplate(s, i, to, new ArrayList<>());
-      else {
-        if (c == '{') depth++;
-        if (c == '}' && depth-- == 0) return i;
-        i++;
-      }
-    }
-    return to;
   }
 
   private static boolean regexHere(List<Tok> out) {
@@ -467,10 +577,29 @@ public final class FrontDoc {
     while (i < limit) {
       Tok t = toks.get(i);
       if (t.is(";") || t.is(",") || t.is(")") || t.is("]") || t.is("}")) return i;
+      int typed = t.is("<") && i > from ? generic(i) : -1;
+      if (typed > 0) {
+        i = typed + 1;
+        continue;
+      }
       if (i > from && newLineBefore(i) && !continues(toks.get(i - 1), t)) return i;
       i = pair[i] > i ? pair[i] + 1 : i + 1;
     }
     return limit;
+  }
+
+  /** 부르는 함수의 타입 파라미터 forwardRef&lt;A, B&gt;( 의 「&gt;」 위치. 그것이 아니면 -1. */
+  private int generic(int at) {
+    if (!tok(at - 1).name() || tok(at - 1).to() != tok(at).from()) return -1;
+    int depth = 0;
+    for (int k = at; k < toks.size() && k < at + 400; k++) {
+      Tok t = tok(k);
+      if (t.is(";") || t.is("&&") || t.is("||") || t.is(")") || t.is("}") || t.is("]")) return -1;
+      if (t.is("<")) depth++;
+      if (t.is(">") && --depth == 0) return tok(k + 1).is("(") ? k : -1;
+      if (pair[k] > k) k = pair[k];
+    }
+    return -1;
   }
 
   private static boolean continues(Tok before, Tok after) {
@@ -620,13 +749,16 @@ public final class FrontDoc {
       int eq = -1;
       int after = (t.is("{") || t.is("[")) && pair[i] > i ? pair[i] + 1 : i + 1;
       if (!t.name() && after == i + 1) return;
-      // 「name: Type = 값」 의 타입을 건너뛴다.
+      // 「name: Type = 값」 의 타입을 건너뛴다. Record<string, string> 의 쉼표는 끝이 아니다.
+      int angle = 0;
       for (int k = after; k < toks.size() && k < after + 200; k++) {
+        if (tok(k).is("<")) angle++;
+        if (tok(k).is(">") && angle > 0) angle--;
         if (tok(k).is("=")) {
           eq = k;
           break;
         }
-        if (tok(k).is(";") || tok(k).is(",") || tok(k).is(")") || tok(k).is("=>") && !tok(after).is(":")) break;
+        if (tok(k).is(";") || tok(k).is(",") && angle == 0 || tok(k).is(")") || tok(k).is("=>") && !tok(after).is(":")) break;
         if (k == after && !tok(k).is(":") && !tok(k).is("!")) break;
         if (pair[k] > k) k = pair[k];
       }
@@ -644,7 +776,9 @@ public final class FrontDoc {
       else {
         // 배열로 받은 것([run, state])은 어느 자리인지와 상관없이 그 값을 만든 식을 가리킨다.
         for (int[] r : split(i + 1, pair[i], ",")) {
+          if (tok(r[0]).is("...")) r[0]++;
           if (tok(r[0]).name()) defs.add(new Def(Kind.VARIABLE, tok(r[0]).text(), r[0], eq + 1, end, false, eq + 1, List.of(), "", false));
+          else if (tok(r[0]).is("{") && pair[r[0]] > 0) for (Map.Entry<String, String> e : keys(r[0]).entrySet()) defs.add(new Def(Kind.VARIABLE, e.getKey(), r[0], eq + 1, end, false, eq + 1, List.of(), "[" + e.getValue() + "]", false));
         }
       }
       if (!tok(end).is(",")) return;
@@ -656,7 +790,18 @@ public final class FrontDoc {
   private Map<String, String> keys(int open) {
     Map<String, String> out = new LinkedHashMap<>();
     for (int[] r : split(open + 1, pair[open], ",")) {
+      if (tok(r[0]).is("...")) r[0]++;
+      // [key]: name
+      int computed = tok(r[0]).is("[") && pair[r[0]] > 0 && tok(pair[r[0]] + 1).is(":") ? pair[r[0]] + 2 : -1;
+      if (computed > 0 && tok(computed).name()) out.put(tok(computed).text(), "[" + tok(computed).text() + "]");
+      // 'aria-label': label
+      if (tok(r[0]).type() == Type.STRING && tok(r[0] + 1).is(":") && tok(r[0] + 2).name()) out.put(tok(r[0] + 2).text(), tok(r[0]).text());
       if (!tok(r[0]).name()) continue;
+      // state: { rows } 의 안쪽 이름은 어디서 왔는지 따라가지 않는다.
+      if (tok(r[0] + 1).is(":") && tok(r[0] + 2).is("{") && pair[r[0] + 2] > 0) {
+        for (Map.Entry<String, String> e : keys(r[0] + 2).entrySet()) out.put(e.getKey(), tok(r[0]).text() + "." + e.getValue());
+        continue;
+      }
       boolean renamed = tok(r[0] + 1).is(":") && tok(r[0] + 2).name();
       out.put(renamed ? tok(r[0] + 2).text() : tok(r[0]).text(), tok(r[0]).text());
     }
@@ -780,7 +925,7 @@ public final class FrontDoc {
     if (tok(i).name() && tok(i + 1).is("=>")) return i + 1;
     int o = i;
     if (tok(o).is("<")) {
-      while (o < to && o < i + 20 && !tok(o).is("(")) o++;
+      while (o < to && o < i + 80 && !tok(o).is("(")) o++;
     }
     if (o >= to || !tok(o).is("(") || pair[o] < 0) return -1;
     int k = pair[o] + 1;
@@ -848,7 +993,7 @@ public final class FrontDoc {
         continue;
       }
       // JSX: 「a <b」 비교나 제네릭 Foo<Bar> 가 아니라 앞이 이름 글자가 아닌 것만.
-      if (!Character.isLetter(c) || jsx && i > 0 && namePart(s.charAt(i - 1))) {
+      if (!Character.isLetter(c) || jsx && (i > 0 && namePart(s.charAt(i - 1)) || GENERIC.matcher(s).region(i, n).lookingAt())) {
         i++;
         continue;
       }
@@ -986,7 +1131,7 @@ public final class FrontDoc {
   /** 짧은 식(어트리뷰트 값)을 이 파일의 스코프에서 따로 읽은 문서. 위치는 0부터다. */
   FrontDoc snippet(Attr a) {
     FrontDoc d = new FrontDoc(path + "#" + a.from(), a.value());
-    lex(d.text, 0, d.text.length(), d.toks);
+    lex(d.text, 0, d.text.length(), d.toks, null);
     d.link();
     d.readDefs();
     d.nest();

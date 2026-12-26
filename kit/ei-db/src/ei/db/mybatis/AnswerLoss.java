@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 public final class AnswerLoss {
   private AnswerLoss() {}
 
-  private static final Pattern CODE_COMMENT = Pattern.compile("\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`[^`]*`|<!--([\\s\\S]*?)-->|/\\*([\\s\\S]*?)\\*/|(?<!:)//([^\\n]*)");
+  private static final Pattern CODE_COMMENT = Pattern.compile("\"(?:\\\\.|[^\"\\\\\\n]++)*+\"|'(?:\\\\.|[^'\\\\\\n]++)*+'|`[^`]*`|<!--([\\s\\S]*?)-->|/\\*([\\s\\S]*?)\\*/|(?<!:)//([^\\n]*)");
   private static final Pattern MARKUP = Pattern.compile("<([A-Za-z][\\w.:-]*)((?:\\s+[^\\s=>/]+(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|\\{[^}]*}))?)*)\\s*/?>");
   private static final Pattern ATTRIBUTE = Pattern.compile("([^\\s=>/\"']+)(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|\\{[^}]*}))?");
   private static final Pattern SCRIPT = Pattern.compile("(?is)(<script\\b[^>]*>)(.*?)(</script>)");

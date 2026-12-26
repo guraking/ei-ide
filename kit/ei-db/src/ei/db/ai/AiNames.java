@@ -17,7 +17,7 @@ public final class AiNames {
   /** TB_ORDER · DUE_DATE 처럼 적은 테이블 · 칼럼 이름. */
   private static final Pattern CAPITALS = Pattern.compile("(?<![\\w$#])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\\w$#])");
   /** 화면이 값을 묶는 자리: {{ }} · ${ } · :속성="" · v-속성="". */
-  private static final Pattern BOUND = Pattern.compile("\\{\\{(.*?)}}|\\$\\{([^}]*)}|\\s(?::|v-)[\\w.:-]+\\s*=\\s*\"([^\"]*)\"", Pattern.DOTALL);
+  private static final Pattern BOUND = Pattern.compile("\\{\\{(.*?)}}|\\$\\{([^}]*)}|\\s(?::|v-)[\\w.:-]+\\s*=\\s*\"([^\"]*)\"|(?<=[>=}\\s])\\{\\s*([\\w$]+(?:\\??\\.[\\w$]+)+)\\s*}", Pattern.DOTALL);
   /** 메서드 부르기가 아닌 .이름 */
   private static final Pattern PROPERTY = Pattern.compile("(?<=[\\w$)\\]?])\\.([A-Za-z_$][\\w$]*)(?![\\w$]|\\s*\\()");
   /** 표 칼럼 정의가 가리키는 필드. */
@@ -49,7 +49,7 @@ public final class AiNames {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = BOUND.matcher(after);
     while (m.find()) {
-      String code = STRING.matcher(m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3)).replaceAll("''");
+      String code = STRING.matcher(m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : m.group(4)).replaceAll("''");
       Matcher p = PROPERTY.matcher(code);
       while (p.find()) out.add(p.group(1));
     }

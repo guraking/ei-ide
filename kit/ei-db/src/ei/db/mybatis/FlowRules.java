@@ -37,6 +37,9 @@ final class FlowRules {
   private static final Pattern TAG = Pattern.compile("<!--.*?-->|<!\\[CDATA\\[|]]>|</?[A-Za-z][^<>]*>", Pattern.DOTALL);
   /** 화면 글로 보지 않는 폴더 이름(받은 라이브러리 · 빌드 결과 · 빌드 출력 복사본). */
   private static final Set<String> FRONT_SKIP_DIRS = Set.of("node_modules", "dist", "bin", "build", "out", "target");
+  /** 소스 폴더 안에서는 출고(out) 같은 업무 이름이다. */
+  private static final Set<String> WORDS = Set.of("bin", "out", "target");
+  private static final Set<String> FRONT_ROOTS = Set.of("src", "webapp", "WebContent", "views", "pages");
   /** 화면 글 낱말 조각을 이루는 글자 밖의 글자로 자른다(빗금 · 따옴표 · 공백 등). */
   private static final Pattern TOKEN_SPLIT = Pattern.compile("[^A-Za-z0-9_.\\-]+");
   /** 낱말 조각으로 미리 거를 수 있는 URL 마디(이 글자만으로 된 것). */
@@ -239,8 +242,10 @@ final class FlowRules {
   /** 콘텐츠 뿌리에서 본 경로(빗금 구분)에 node_modules · dist · bin · build · out · target 폴더가 있으면 true. */
   static boolean skippedFront(String relativePath) {
     String[] parts = relativePath.split("/");
+    boolean inside = false;
     for (int i = 0; i < parts.length - 1; i++) {
-      if (FRONT_SKIP_DIRS.contains(parts[i])) return true;
+      if (FRONT_SKIP_DIRS.contains(parts[i]) && !(inside && WORDS.contains(parts[i]))) return true;
+      inside |= FRONT_ROOTS.contains(parts[i]);
     }
     return false;
   }

@@ -106,9 +106,11 @@ import ei.db.ai.AiThoughts;
 import ei.db.ai.app.WrapFlow;
 import ei.db.console.ConsoleRun;
 import ei.db.front.AiEdits;
+import ei.db.front.FrontLinks;
 import ei.db.front.Plan;
 import ei.db.front.PullLog;
 import ei.db.mybatis.AnswerApply;
+import ei.db.mybatis.AnswerLinks;
 import ei.db.mybatis.AnswerLoss;
 import ei.db.mybatis.AnswerMerge;
 import ei.db.mybatis.AnswerWhole;
@@ -1946,7 +1948,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     List<String> left = new ArrayList<>();
     if (!r.failed().isEmpty()) left.add(EiDbBundle.message("ai.lost.failed", r.failed().size()));
-    if (!r.lost().isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", r.lost())));
+    List<String> wrong = new ArrayList<>(r.lost());
+    wrong.removeIf(l -> !FrontLinks.broken(l));
+    List<String> lost = new ArrayList<>(r.lost());
+    lost.removeAll(wrong);
+    if (!lost.isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", lost)));
+    if (!wrong.isEmpty()) left.add(EiDbBundle.message("ai.links.left", String.join("\n", wrong)));
     return new Fixed(reply, shown, String.join("\n", left), made, all);
   }
 
@@ -1971,6 +1978,31 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (!b.code() || !b.lang().equalsIgnoreCase("java") || !AnswerMerge.applicable(b.lang(), b.text())) continue;
         for (String one : whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.lost(project, b.text(), k.current())).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously())) if (!lost.contains(one)) lost.add(one);
       }
+    }
+    Map<String, String> mine = new LinkedHashMap<>();
+    for (int n = 0; n < from.sources().size(); n++) if (r.after().get(n) != null && from.sources().get(n).path() != null) mine.put(from.sources().get(n).path(), r.after().get(n));
+    for (AnswerApply.Made m : news.values()) mine.put(m.path(), m.code());
+    // 파일을 통째로 다시 쓴 답도 고친 것이다.
+    for (AnswerWhole.Piece p : r.pieces()) if (p.source() >= 0 && r.after().get(p.source()) == null && p.was().equals(from.sources().get(p.source()).text())) mine.putIfAbsent(from.sources().get(p.source()).path(), p.code());
+    mine.remove(null);
+    // 앞 답으로 고쳤지만 아직 파일에 넣지 않은 것도 있는 것이다.
+    Map<String, String> after = new LinkedHashMap<>();
+    for (AnswerApply.Made m : created) if (LocalFileSystem.getInstance().findFileByPath(m.path()) == null) after.put(m.path(), m.code());
+    for (AnswerWhole.Source s : from.sources()) if (s.answer() && s.path() != null) after.put(s.path(), s.text());
+    after.putAll(mine);
+    List<String> written = new ArrayList<>();
+    for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (b.code() && !b.lang().isEmpty() && !ei.db.front.FrontCheck.reads("a." + AiMarkdown.extension(b.lang()))) written.add(b.text());
+    EmptyProgressIndicator watch = new EmptyProgressIndicator();
+    Map<String, List<String>> links;
+    try {
+      links = mine.isEmpty() ? Map.of() : whileNotStopped(() -> ProgressManager.getInstance().runProcess(() -> AnswerLinks.of(project, after, written, talk), watch));
+    }
+    finally {
+      watch.cancel();
+    }
+    for (Map.Entry<String, List<String>> e : links.entrySet()) {
+      if (after.containsKey(e.getKey()) && !mine.containsKey(e.getKey())) continue;
+      for (String one : e.getValue()) lost.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1) + " " + one);
     }
     // 지우라고 한 것은 빠진 것이 아니다.
     if (Plan.removes(question)) lost.removeIf(l -> !AnswerLoss.broken(l));
@@ -2157,7 +2189,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
         broken = "\n[서버 쪽을 찾지 못한 API] " + apis + "\n답에 필요하면 「검색:」 으로 주소나 이름의 일부를 찾아 달라고 한다.\n";
       }
       for (ChatFlow.Stop s : flow.stops()) {
-        attached.add("[이어지는 파일: " + SourceFinder.path(project, s.file()) + "]", s.file().getName(), s.file().toNioPath(), s.text(), s.uses(), AiParts.Rank.FLOW);
+        // 골라낸 규칙들이라 파일을 통째로 보낸 것으로 치지 않는다.
+        if (s.part()) attached.add("[퍼블리싱 스타일 " + SourceFinder.path(project, s.file()) + " 에서 이 화면이 쓰는 class 의 규칙만]", s.file().getName(), null, s.text(), s.uses(), AiParts.Rank.FLOW);
+        else attached.add("[이어지는 파일: " + SourceFinder.path(project, s.file()) + "]", s.file().getName(), s.file().toNioPath(), s.text(), s.uses(), AiParts.Rank.FLOW);
       }
     }
     catch (ProcessCanceledException e) {

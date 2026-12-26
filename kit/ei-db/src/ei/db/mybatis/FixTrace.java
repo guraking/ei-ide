@@ -21,6 +21,7 @@ import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiMethodReferenceExpression;
+import com.intellij.psi.PsiModifierListOwner;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiPrimitiveType;
 import com.intellij.psi.PsiStatement;
@@ -223,12 +224,13 @@ final class FixTrace {
       mapper(mapper, called, depth);
       return;
     }
-    if (!run.inProject(owner)) return;
+    PsiClass source = run.source(owner);
+    if (!run.inProject(source)) return;
     PsiClass self = from.getContainingClass();
-    if (self != null && called.getBody() != null && (owner == self || self.isInheritor(owner, true))) {
-      method(called, Kind.METHOD, depth);
+    if (self != null && run.source(called).getBody() != null && (owner == self || self.isInheritor(owner, true))) {
+      method(run.source(called), Kind.METHOD, depth);
     }
-    else if (LayerRules.isBean(owner.isInterface(), LayerNav.annotationNames(owner))) {
+    else if (LayerRules.isBean(owner.isInterface(), LayerNav.annotationNames(source))) {
       if (depth >= MAX_LEVELS) return;
       for (PsiMethod impl : run.implementations(called)) {
         PsiClass c = impl.getContainingClass();
@@ -353,9 +355,14 @@ final class FixTrace {
     if (type instanceof PsiArrayType a) dtos(a.getComponentType(), side, depth, seen);
     if (type instanceof PsiWildcardType w) dtos(w.getBound(), side, depth, seen);
     if (!(type instanceof PsiClassType t)) return;
-    PsiClass c = t.resolve();
+    PsiClass c = resolved(t);
     if (isDto(c)) dto(c, side, depth, seen);
     for (PsiType p : t.getParameters()) dtos(p, side, depth, seen);
+  }
+
+  private @Nullable PsiClass resolved(PsiClassType t) {
+    PsiClass c = t.resolve();
+    return c == null ? null : run.source(c);
   }
 
   private boolean isDto(@Nullable PsiClass c) {
@@ -404,11 +411,64 @@ final class FixTrace {
   private List<PsiClass> inside(PsiType type, List<PsiClass> out) {
     if (type instanceof PsiArrayType a) return inside(a.getComponentType(), out);
     if (type instanceof PsiClassType t) {
-      PsiClass c = t.resolve();
+      PsiClass c = resolved(t);
       if (isDto(c)) out.add(c);
       for (PsiType p : t.getParameters()) inside(p, out);
     }
     return out;
+  }
+
+  /** 담는 필드를 소스로 알 수 없는 타입들. */
+  private static final Set<String> OPEN = Set.of("Object", "JSONObject", "JSONArray", "JsonNode", "ObjectNode", "ModelAndView", "Model", "HttpServletRequest", "HttpServletResponse", "MultiValueMap");
+
+  /** 컨트롤러 메서드가 화면과 주고받는 모든 필드({@link FixRank#key} → 이름). Map 처럼 무엇이 드는지 모르는 것이 있으면 null. */
+  static @Nullable Map<String, String> fields(Project project, PsiMethod controller) {
+    FixTrace t = new FixTrace(project);
+    Map<String, String> out = new LinkedHashMap<>();
+    for (PsiParameter p : controller.getParameterList().getParameters()) {
+      if (fromScreen(p)) out.put(FixRank.key(p.getName()), p.getName());
+      for (String a : NAMED) for (String attr : List.of("value", "name")) {
+        String given = attribute(p, a, attr);
+        if (given != null) out.put(FixRank.key(given), given);
+      }
+      if (!t.fields(p.getType(), out, new HashSet<>())) return null;
+    }
+    PsiType type = controller.getReturnType();
+    // 글로 돌려주는 JSON 은 무엇이 들었는지 알 수 없다.
+    return type == null || type.equalsToText("java.lang.String") || !t.fields(type, out, new HashSet<>()) ? null : out;
+  }
+
+  /** 화면이 보내는 이름을 적는 어노테이션들. */
+  private static final List<String> NAMED = List.of("RequestParam", "PathVariable", "RequestPart", "ModelAttribute");
+  /** 값 하나이거나, 담은 것의 형식을 파라미터로 적는 라이브러리들. */
+  private static final Pattern KNOWN = Pattern.compile("(?:java|javax|jakarta|org\\.springframework|reactor)\\.(?!.*\\.(?:Page|Slice|PagedModel|EntityModel|RepresentationModel|CollectionModel|ProblemDetail)$).*");
+
+  private boolean fields(PsiType type, Map<String, String> out, Set<PsiClass> seen) {
+    if (type instanceof PsiArrayType a) return fields(a.getComponentType(), out, seen);
+    if (type instanceof PsiWildcardType w) return w.getBound() != null && fields(w.getBound(), out, seen);
+    if (!(type instanceof PsiClassType t)) return true;
+    PsiClass c = resolved(t);
+    if (c == null || c.getName() == null || OPEN.contains(c.getName()) || DtoFields.isMap(c)) return false;
+    for (PsiType p : t.getParameters()) if (!fields(p, out, seen)) return false;
+    if (c instanceof PsiTypeParameter) return false;
+    PsiTypeParameter[] own = c.getTypeParameters();
+    if (own.length != t.getParameters().length) return false;
+    if (c.isEnum()) return true;
+    if (!run.inProject(c)) return c.getQualifiedName() != null && KNOWN.matcher(c.getQualifiedName()).matches();
+    if (!seen.add(c)) return true;
+    if (c.isInterface()) return false;
+    PsiSubstitutor with = PsiSubstitutor.EMPTY;
+    for (int k = 0; k < own.length; k++) with = with.put(own[k], t.getParameters()[k]);
+    for (String n : DtoFields.properties(c)) out.put(FixRank.key(n), n);
+    for (PsiField f : c.getAllFields()) {
+      if (f.hasModifierProperty("static")) continue;
+      String json = attribute(f, "JsonProperty", "value");
+      if (json != null) out.put(FixRank.key(json), json);
+      // ApiResult<T> 의 T data, 상속해서 받은 것도 실제 형식으로 본다.
+      PsiType of = f.getContainingClass() == null ? f.getType() : TypeConversionUtil.getSuperClassSubstitutor(f.getContainingClass(), c, with).substitute(f.getType());
+      if (of == null || !fields(of, out, seen)) return false;
+    }
+    return true;
   }
 
   /** 컨트롤러가 주고받는 값과 상관없는 필드들이면 견주지 않는다. */
@@ -461,7 +521,7 @@ final class FixTrace {
     return first instanceof PsiComment c && !(c instanceof PsiDocComment) ? FrontSpots.firstLine(c.getText().replace("*/", "")) : "";
   }
 
-  private static @Nullable String attribute(PsiField f, String annotation, String attr) {
+  private static @Nullable String attribute(PsiModifierListOwner f, String annotation, String attr) {
     for (PsiAnnotation a : f.getAnnotations()) {
       PsiJavaCodeReferenceElement ref = a.getNameReferenceElement();
       if (ref != null && annotation.equals(ref.getReferenceName())) return text(a.findDeclaredAttributeValue(attr));

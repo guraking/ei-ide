@@ -4,6 +4,7 @@ import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
 import ei.db.front.AiEdits;
 import ei.db.front.FrontCheck;
+import ei.db.front.FrontLinks;
 import ei.db.front.Hunks;
 import org.jetbrains.annotations.Nullable;
 
@@ -42,7 +43,8 @@ public final class AnswerWhole {
    * @param failed 원본에서 자리를 찾지 못한 조각
    */
   public record Result(String text, List<Piece> pieces, List<String> after, List<String> lost, List<String> failed) {
-    public int problems() { return lost.size() + failed.size(); }
+    /** 다시 물을 것의 수. */
+    public int problems() { return (int)lost.stream().filter(l -> !FrontLinks.soft(l)).count() + failed.size(); }
   }
 
   private static final Pattern SQL_HEAD = Pattern.compile("(?im)^\\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE)\\b");
@@ -251,7 +253,7 @@ public final class AnswerWhole {
   static boolean mentioned(String line, String file) {
     int dot = file.lastIndexOf('.');
     String name = dot > 0 ? Pattern.quote(file.substring(0, dot)) + "(?:" + Pattern.quote(file.substring(dot)) + ")?" : Pattern.quote(file);
-    return Pattern.compile("(?<![\\w$])" + name + "(?![\\w$]|\\.(?:java|xml|vue|jsx?|tsx?)(?!\\w))").matcher(line).find();
+    return Pattern.compile("(?<![\\w$])" + name + "(?![\\w$]|\\.(?:java|xml|vue|jspf?|html?|css|scss|less|json|[cm]?[jt]sx?)(?!\\w))").matcher(line).find();
   }
 
   /** SEARCH 에 적은, 빈 줄이 아닌 줄 수. */
@@ -422,7 +424,7 @@ public final class AnswerWhole {
     return MapperDoc.isMapperText(before) ? AnswerLoss.of("pasted.xml", before, after) : AnswerLoss.of(null, before, after, before, after);
   }
 
-  private static boolean wholeFile(String text, String code) {
+  static boolean wholeFile(String text, String code) {
     String a = text.strip().lines().findFirst().orElse("");
     return !a.isEmpty() && a.strip().equals(code.strip().lines().findFirst().orElse("").strip()) && code.length() * 2 >= text.length();
   }
@@ -456,7 +458,12 @@ public final class AnswerWhole {
         }
       }
     }
-    if (!r.lost().isEmpty()) b.append("원본에 있던 것이 빠지거나 달라졌다. 요청에 꼭 필요해서 바꾼 것이 아니면 원본대로 둔다.\n- ").append(String.join("\n- ", r.lost())).append('\n');
+    List<String> lost = new ArrayList<>(r.lost());
+    List<String> wrong = new ArrayList<>(lost);
+    wrong.removeIf(l -> !FrontLinks.broken(l));
+    lost.removeAll(wrong);
+    if (!lost.isEmpty()) b.append("원본에 있던 것이 빠지거나 달라졌다. 요청에 꼭 필요해서 바꾼 것이 아니면 원본대로 둔다.\n- ").append(String.join("\n- ", lost)).append('\n');
+    if (!wrong.isEmpty()) b.append("프로젝트의 소스 · DTO 와 맞지 않는다. 이름을 지어내지 말고 받은 소스에 있는 이름으로 고친다. 새로 필요한 것이면 그 파일도 같이 고친다.\n- ").append(String.join("\n- ", wrong)).append('\n');
     return b.append("원본에서 바꿀 곳만 묶음으로 처음부터 모두 다시 쓴다. 전체를 다시 쓰지 않는다. 설명은 앞 답과 같게 짧게 쓴다. 앞 답에 새 파일이 있었으면 「새 파일: 경로」 와 코드 블록으로 모두 다시 쓴다.\n").append(CHANGE).toString();
   }
 

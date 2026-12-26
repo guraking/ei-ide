@@ -34,6 +34,7 @@ import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.PsiType;
+import com.intellij.psi.PsiTypeParameter;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.SmartPsiElementPointer;
 import com.intellij.psi.search.FilenameIndex;
@@ -102,7 +103,7 @@ final class CodeFlow {
   private static final List<String> TYPE_ATTRS = List.of("parameterType", "resultType", "type", "ofType", "javaType");
   private static final String MINIFIED_SUFFIX = ".min.js";
   /** 화면 글로 보는 파일. */
-  private static final List<String> FRONT_EXTENSIONS = List.of("vue", "js", "ts", "jsx", "tsx", "html", "jsp");
+  private static final List<String> FRONT_EXTENSIONS = List.of("vue", "js", "ts", "jsx", "tsx", "html", "htm", "jsp", "jspf");
 
   /** 나무 마디 수 상한. 넘으면 그 뒤는 모으지 않고 뿌리 설명에 적는다. */
   private static final int MAX_NODES = 3000;
@@ -753,13 +754,14 @@ final class CodeFlow {
           Item mi = add(parent, methodItem(called, nav(call)));
           if (mapper != owner) mi.note += " · " + mapper.getName();
           addStatements(mi, mapper, called.getName());
-        } else if (self != null && called.getBody() != null && inProject(owner) && (owner == self || self.isInheritor(owner, true))) {
+        } else if (self != null && source(called).getBody() != null && inProject(source(owner)) && (owner == self || self.isInheritor(owner, true))) {
+          called = source(called);
           // 같은 클래스의 도우미는 부르는 곳마다 펼친다(여러 서비스 메서드가 같은 도우미를 쓴다). 되부르기는 지금 길에서만 막는다.
           if (inlining.add(called)) {
             down(called, parent, depth + 1);
             inlining.remove(called);
           }
-        } else if (inProject(owner) && LayerRules.isBean(owner.isInterface(), LayerNav.annotationNames(owner))) {
+        } else if (inProject(source(owner)) && LayerRules.isBean(owner.isInterface(), LayerNav.annotationNames(source(owner)))) {
           for (PsiMethod impl : implementations(called)) {
             Item si = add(parent, methodItem(impl, nav(call)));
             if (expanded.add(impl)) down(impl, si, depth + 1);
@@ -789,16 +791,45 @@ final class CodeFlow {
       return f != null && scope.contains(f);
     }
 
+    /** 다른 프로젝트를 jar 로 연결해 쓰는 클래스면, 이 창에 붙인 폴더에 있는 그 소스. 없으면 그대로. */
+    PsiClass source(PsiClass c) {
+      if (inProject(c) || c.getQualifiedName() == null || c instanceof PsiTypeParameter) return c;
+      PsiClass own = JavaPsiFacade.getInstance(project).findClass(c.getQualifiedName(), scope);
+      return own == null ? c : own;
+    }
+
+    /** 위와 같은, 메서드의 소스. 파라미터 수와 타입 이름이 같은 것. */
+    PsiMethod source(PsiMethod m) {
+      PsiClass c = m.getContainingClass();
+      PsiClass own = c == null ? null : source(c);
+      if (own == null || own == c) return m;
+      PsiMethod near = null;
+      for (PsiMethod x : own.findMethodsByName(m.getName(), false)) {
+        PsiParameter[] a = m.getParameterList().getParameters();
+        PsiParameter[] b = x.getParameterList().getParameters();
+        if (a.length != b.length) continue;
+        boolean same = true;
+        for (int k = 0; k < a.length; k++) same &= a[k].getType().getPresentableText().equals(b[k].getType().getPresentableText());
+        if (same) return x;
+        near = near == null ? x : m;
+      }
+      return near == null ? m : near;
+    }
+
     /** 본문이 있으면 그 메서드, 없으면 프로젝트 안 구현(MAX_IMPLS 개까지). 구현이 없으면 그 메서드. */
     Collection<PsiMethod> implementations(PsiMethod called) {
-      if (called.getBody() != null) return List.of(called);
-      List<PsiMethod> found = new ArrayList<>();
-      OverridingMethodsSearch.search(called, scope, true).forEach((Processor<PsiMethod>) impl -> {
-        ProgressManager.checkCanceled();
-        if (impl.getBody() != null) found.add(impl);
-        return found.size() < MAX_IMPLS;
-      });
-      return found.isEmpty() ? List.of(called) : found;
+      PsiMethod own = source(called);
+      if (own.getBody() != null) return List.of(own);
+      Set<PsiMethod> found = new LinkedHashSet<>();
+      // jar 의 인터페이스를 구현한 것은 jar 의 것으로, 소스의 인터페이스를 구현한 것은 소스의 것으로 찾아진다.
+      for (PsiMethod m : new LinkedHashSet<>(List.of(called, own))) {
+        OverridingMethodsSearch.search(m, scope, true).forEach((Processor<PsiMethod>) impl -> {
+          ProgressManager.checkCanceled();
+          if (impl.getBody() != null) found.add(impl);
+          return found.size() < MAX_IMPLS;
+        });
+      }
+      return found.isEmpty() ? List.of(own) : found;
     }
 
     /** 매퍼 메서드 이름의 XML 문장들과 그 문장이 쓰는 표를 parent 아래에 단다(소스 쪽 XML). */

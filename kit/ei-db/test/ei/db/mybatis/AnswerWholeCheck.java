@@ -203,6 +203,69 @@ public final class AnswerWholeCheck {
     eq(r.lost(), List.of());
     r = AnswerWhole.of("```js\nreset() {\n  this.a = 0\n},\nasync load() {\n  this.a = await get()\n},\nclear() {\n  this.a = 1\n},\n```", List.of(opt), "");
     has(r.after().get(0), "  methods: {\n    reset() {\n      this.a = 0\n    },\n\n    /** 조회 */\n    async load() {\n      this.a = await get()\n    },\n\n    clear() {\n      this.a = 1\n    },\n  },");
+    // React: 함수 하나만 쓴 답도 파일 전체에 넣는다. 컴포넌트 안의 함수도.
+    String tsx = "import { useState } from 'react';\n\nexport default function OrderList({ id }: { id: string }) {\n  const [rows, setRows] = useState<Order[]>([]);\n  // 조회\n  const search = async () => {\n    setRows(await list(id));\n  };\n\n  useEffect(() => { search(); }, []);\n  const move = useCallback((no) => {\n    go(no);\n  }, []);\n\n  return <Grid rows={rows} onClick={search} />;\n}\n\nexport function Foot() {\n  return <p>끝</p>;\n}\n";
+    AnswerWhole.Source page2 = new AnswerWhole.Source("OrderList.tsx", "/p/OrderList.tsx", tsx, false);
+    r = AnswerWhole.of("```tsx\nconst search = async () => {\n  setRows((await list(id)) ?? []);\n};\n```", List.of(page2), "");
+    eq(r.after().get(0), tsx.replace("setRows(await list(id));", "setRows((await list(id)) ?? []);"));
+    eq(r.lost(), List.of());
+    r = AnswerWhole.of("```jsx\nexport function Foot() {\n  return (\n    <p className=\"a\">끝</p>\n  );\n}\n```", List.of(page2), "");
+    eq(r.after().get(0), tsx.replace("  return <p>끝</p>;\n", "  return (\n    <p className=\"a\">끝</p>\n  );\n"));
+    r = AnswerWhole.of("```tsx\nconst move = useCallback((no) => {\n  if (no) go(no);\n}, [])\n```", List.of(page2), "");
+    eq(r.after().get(0), tsx.replace("    go(no);\n  }, []);", "    if (no) go(no);\n  }, []);"));
+    // JSP: 스크립트가 여럿이어도 그 함수가 있는 곳에 넣는다.
+    String jsp = "<%@ page contentType=\"text/html\" %>\n<script src=\"${ctx}/js/common.js\"></script>\n<button onclick=\"search()\">조회</button>\n<script>\nvar grid;\n// 조회\nfunction search() {\n  $.ajax({ url: '${ctx}/order/list' });\n}\nfunction excel() {\n  location.href = '<c:url value=\"/excel\"/>';\n}\n</script>\n";
+    AnswerWhole.Source page3 = new AnswerWhole.Source("order.jsp", "/p/order.jsp", jsp, false);
+    String fixed = jsp.replace("'${ctx}/order/list' }", "'${ctx}/order/list', data: $('#f').serialize() }");
+    for (String code : List.of("```js\nfunction search() {\n  $.ajax({ url: '${ctx}/order/list', data: $('#f').serialize() });\n}\n```", "```jsp\n<script>\nfunction search() {\n  $.ajax({ url: '${ctx}/order/list', data: $('#f').serialize() });\n}\n</script>\n```")) {
+      r = AnswerWhole.of(code, List.of(page3), "");
+      eq(r.after().get(0), fixed);
+      eq(r.lost(), List.of());
+      // script 를 들여 쓴 페이지
+      AnswerWhole.Source in = new AnswerWhole.Source("order.jsp", "/p/order.jsp", jsp.replaceAll("(?m)^(?=[<\\w/$} ])", "    "), false);
+      eq(AnswerWhole.of(code, List.of(in), "").after().get(0), fixed.replaceAll("(?m)^(?=[<\\w/$} ])", "    "));
+    }
+
+    // 스크립트 일부만 쓴 답이 블록 전체를 지우지 않는다.
+    String ready = jsp.replace("<script>\nvar grid;", "<script>\n$(function() {\n  initGrid();\n});\n</script>\n<script>\nvar grid;");
+    AnswerWhole.Source page4 = new AnswerWhole.Source("order.jsp", "/p/order.jsp", ready, false);
+    r = AnswerWhole.of("```jsp\n<script>\nfunction print() {\n  window.print();\n}\n</script>\n```", List.of(page4), "");
+    eq(r.after().get(0), null);
+    eq(r.failed().size(), 1);
+    r = AnswerWhole.of("```jsp\n<script src=\"/js/order.js\"></script>\n```", List.of(page4), "");
+    eq(r.after().get(0), null);
+    String setup = "<template>\n  <p>{{ a }}</p>\n</template>\n<script setup>\nimport { ref } from 'vue'\nconst a = ref(1)\nwatch(a, () => save())\nonMounted(load)\nfunction load() {\n  a.value = 2\n}\n</script>\n<style>\n.a { x: 1 }\n.b { x: 1 }\n.c { x: 1 }\n</style>\n";
+    AnswerWhole.Source page5 = new AnswerWhole.Source("S.vue", "/p/S.vue", setup, false);
+    eq(AnswerWhole.of("```vue\n<script setup>\nconst a = ref(1)\nfunction load() {\n  a.value = 3\n}\n</script>\n```", List.of(page5), "").after().get(0), setup.replace("a.value = 2", "a.value = 3"));
+    eq(AnswerWhole.of("```vue\n<style>\n.d { x: 1 }\n</style>\n```", List.of(page5), "").after().get(0), null);
+    // 객체의 마지막 메서드 뒤 · 앞에 넣을 때의 쉼표.
+    AnswerWhole.Source last = new AnswerWhole.Source("m.js", "/p/m.js", "export default {\n  methods: {\n    load() {\n      a()\n    } // 끝\n  }\n}\n", false);
+    r = AnswerWhole.of("```js\nfirst() {\n  z()\n},\nload() {\n  b()\n},\nclear() {\n  c()\n},\nstop() {\n  d()\n}\n```", List.of(last), "");
+    eq(r.after().get(0), "export default {\n  methods: {\n    first() {\n      z()\n    },\n\n    load() {\n      b()\n    }, // 끝\n\n    clear() {\n      c()\n    },\n\n    stop() {\n      d()\n    }\n  }\n}\n");
+    // 객체 안에 function 을, 스크립트에 메서드 모양을 끼우지 않는다.
+    eq(AnswerWhole.of("```js\nload() {\n  b()\n},\nfunction clear() {\n  c()\n}\n```", List.of(last), "").after().get(0), null);
+    AnswerWhole.Source cls = new AnswerWhole.Source("s.js", "/p/s.js", "export class S {\n  static load() {\n    a()\n  }\n}\n", false);
+    eq(AnswerWhole.of("```js\nload() {\n  b()\n}\nclear() {\n  c()\n}\n```", List.of(cls), "").after().get(0), "export class S {\n  static load() {\n    b()\n  }\n\n  clear() {\n    c()\n  }\n}\n");
+    // export 를 빠뜨리거나 더 붙여도 원본대로.
+    AnswerWhole.Source ex = new AnswerWhole.Source("e.js", "/p/e.js", "// 조회\nexport const list = () => {\n  a()\n}\nexport default function One() {\n  return 1\n}\n", false);
+    eq(AnswerWhole.of("```js\nconst list = () => {\n  b()\n}\nfunction One() {\n  return 2\n}\n```", List.of(ex), "").after().get(0), ex.text().replace("a()", "b()").replace("return 1", "return 2"));
+    AnswerWhole.Source ex2 = new AnswerWhole.Source("e.js", "/p/e.js", "function A() {\n  return 1\n}\nexport default A;\n", false);
+    eq(AnswerWhole.of("```js\nexport default function A() {\n  return 2\n}\n```", List.of(ex2), "").after().get(0), ex2.text().replace("return 1", "return 2"));
+    // import 합치기
+    AnswerWhole.Source imp = new AnswerWhole.Source("i.tsx", "/p/i.tsx", "import React from 'react';\nimport http from './http';\nimport type { Row } from './types';\nimport { AxiosError } from 'axios';\nfunction A() {\n  return 1\n}\n", false);
+    eq(AnswerWhole.of("```tsx\nimport React, { useState } from 'react';\nimport http from './http2';\nimport { toRow } from './types';\nimport axios from 'axios';\nfunction A() {\n  return 2\n}\n```", List.of(imp), "").after().get(0),
+       "import React, { useState } from 'react';\nimport { toRow } from './types';\nimport http from './http2';\nimport type { Row } from './types';\nimport axios, { AxiosError } from 'axios';\nfunction A() {\n  return 2\n}\n");
+    // 긴 문자열이 있는 파일
+    String big = "const icon = \"" + "a".repeat(200_000) + "\"\nfunction A() {\n  return 1\n}\n";
+    eq(AnswerWhole.of("```js\nfunction A() {\n  return 2\n}\n```", List.of(new AnswerWhole.Source("b.js", "/p/b.js", big, false)), "").after().get(0), big.replace("return 1", "return 2"));
+    // order.jsp 를 말하면 order.js 가 아니다.
+    eq(AnswerWhole.mentioned("order.jsp 를 고칩니다", "order.js"), false);
+    eq(AnswerWhole.mentioned("order.js 를 고칩니다", "order.js"), true);
+    // 파일을 통째로 쓰면서 이름을 바꾼 함수
+    AnswerWhole.Source full = new AnswerWhole.Source("f.js", "/p/f.js", "import a from './a'\nexport function save() {\n  a(1)\n}\nexport function list() {\n  a(2)\n}\n", false);
+    r = AnswerWhole.of("```js\nimport a from './a'\nexport function saveAll() {\n  a(1)\n}\nexport function list() {\n  a(3)\n}\n```", List.of(full), "");
+    eq(r.pieces().get(0).code().contains("function save()"), false);
+
     // 어느 파일의 함수인지 모르면 끼우지 않고 다시 묻는다.
     AnswerWhole.Source other = new AnswerWhole.Source("B.vue", "/p/B.vue", opt.text().replace("get()", "got()"), false);
     String load = "```js\nasync load() {\n  this.a = 2\n}\n```";

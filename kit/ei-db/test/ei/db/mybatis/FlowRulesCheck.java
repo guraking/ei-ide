@@ -90,6 +90,8 @@ public class FlowRulesCheck {
     eq(FlowRules.hasTable("SELECT * FROM OTHER.TB_USER, TB_USER", "APP", "TB_USER"), true);
 
     eq(FlowRules.skippedFront("src/views/User.vue"), false);
+    eq(FlowRules.skippedFront("src/views/out/OutOrder.vue"), false);
+    eq(FlowRules.skippedFront("out/production/src/a.js"), true);
     eq(FlowRules.skippedFront("node_modules/a/index.js"), true);
     eq(FlowRules.skippedFront("web/dist/app.js"), true);
     eq(FlowRules.skippedFront("bin/static/js/app.js"), true);

@@ -24,6 +24,7 @@ import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
 import ei.db.front.JavacErrors;
 import ei.db.front.NewFile;
+import ei.db.front.FrontLinks;
 import ei.db.front.Hunks;
 import ei.db.front.Plan;
 import org.jetbrains.annotations.Nullable;
@@ -623,7 +624,7 @@ public final class PlanRun {
       for (String n : u.db) if (!strange.contains(n)) strange.add(n);
       strange.addAll(AiSql.foreign(w.after, e.text(), kind(job)));
     }
-    return new Problems(e.failed(), invented, strange, u.source, e.applied() > 0 ? doubts(job, in, w, w.after, e.text()) : List.of(), line(w, e.text()), e.applied() == 0 && e.failed().isEmpty());
+    return new Problems(e.failed(), invented, strange, u.source, e.applied() > 0 ? doubts(job, in, w, w.after, e.text(), now, true) : List.of(), line(w, e.text()), e.applied() == 0 && e.failed().isEmpty());
   }
 
   private static List<String> isFields(Work w, String after) {
@@ -632,10 +633,39 @@ public final class PlanRun {
     return out;
   }
 
-  /** 문법도 컴파일도 맞지만 값이 안 나오게 되는 것들. */
-  private static List<String> doubts(Job job, In in, Work w, String before, String after) {
+  /** 앞의 links 가 본 파일과 글, 그 결과. 같은 글을 물을 때와 보일 때 두 번 본다. */
+  private record Seen(In in, String path, String text, List<String> lines) {}
+  private Seen seen;
+
+  /** 다른 파일 · DTO 와 맞지 않는 곳. 뒤 단계에서 할 일에 나온 것은 빼고, 고친 파일을 쓰는 다른 화면은 마지막 단계에서 본다. */
+  private List<String> links(Job job, In in, Work w, String after, Map<String, Work> now) {
+    if (!FRONT.matcher(w.path).matches()) return List.of();
+    if (seen != null && seen.in == in && seen.path.equals(w.path) && seen.text.equals(after)) return seen.lines;
+    Map<String, String> all = new LinkedHashMap<>();
+    for (Work x : now.values()) if (x.changed()) all.put(x.path, x.after);
+    all.put(w.path, after);
+    StringBuilder later = new StringBuilder();
+    for (In x : job.steps) if (x.index > in.index) later.append(x.step.path).append(' ').append(x.title).append(' ').append(x.task).append('\n');
+    List<String> out = new ArrayList<>();
+    for (Map.Entry<String, List<String>> e : AnswerLinks.of(project, all, job.request).entrySet()) {
+      boolean own = e.getKey().equals(w.path);
+      if (!own && !later.isEmpty()) continue;
+      for (String line : e.getValue()) {
+        String left = FrontLinks.without(line, later.toString());
+        if (left != null) out.add(own ? left : name(e.getKey()) + " " + left);
+      }
+    }
+    seen = new Seen(in, w.path, after, out);
+    return out;
+  }
+
+  /** 문법도 컴파일도 맞지만 값이 안 나오게 되는 것들. ask 면 다시 물을 것만. */
+  private List<String> doubts(Job job, In in, Work w, String before, String after, Map<String, Work> now, boolean ask) {
     List<String> out = new ArrayList<>();
     out.addAll(isFields(w, after));
+    List<String> links = new ArrayList<>(links(job, in, w, after, now));
+    if (ask) links.removeIf(FrontLinks::soft);
+    if (!links.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", links)));
     if (before.isEmpty()) {
       out.addAll(AnswerLoss.of(name(w.path), "", after));
       return out;
@@ -693,7 +723,7 @@ public final class PlanRun {
 
   private EditState look(Job job, In in, Work w, AiEdits.Result e, NewTables tables, Map<String, Work> now) {
     EditState state = EditState.of(name(w.path), w.before, e, line(w, e.text()), tables, List.of());
-    if (e.applied() > 0) state = state.doubts(doubts(job, in, w, w.before, e.text()));
+    if (e.applied() > 0) state = state.doubts(doubts(job, in, w, w.before, e.text(), now, false));
     Unknown u = e.applied() > 0 ? unknown(job, in, w, w.before, e.text(), now) : Unknown.NONE;
     if (!w.path.endsWith(".xml")) return state.absent(u.source);
     List<String> strange = AiSql.foreign(w.before, e.text(), kind(job));
