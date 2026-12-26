@@ -439,8 +439,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       waiting(text);
     }
 
-    /** 답을 마무리하기 전에, 완성된 코드들이 고치기 전에 어땠는지 알린다. */
-    void changed(Map<String, Shown> shown) { this.shown = shown; }
+    /** 답을 마무리하기 전에, 완성된 코드들이 고치기 전에 어땠는지 알린다. 글이 그대로면 다시 그리지 않으므로 이미 다 받은 코드에도 버튼 · 바뀐 줄을 단다. */
+    void changed(Map<String, Shown> shown) {
+      this.shown = shown;
+      for (View v : views) if (!v.open()) v.done();
+    }
 
     /** 받은 답을 다듬은 글로 바꾼다. */
     void settle(String text) {
@@ -897,6 +900,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       boolean fresh = s != null && s.created != null;
       name.setText(s == null ? lang : fresh && s.was.isBlank() ? s.created : mark(editor, fresh ? s.created : lang, s.was));
       links.setVisible(true);
+      links.revalidate();
+      links.repaint();
     }
 
     @Override
