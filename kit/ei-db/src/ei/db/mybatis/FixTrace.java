@@ -7,6 +7,7 @@ import com.intellij.pom.Navigatable;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
+import com.intellij.psi.PsiArrayInitializerMemberValue;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassType;
@@ -24,6 +25,7 @@ import com.intellij.psi.PsiMethodReferenceExpression;
 import com.intellij.psi.PsiModifierListOwner;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiPrimitiveType;
+import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiStatement;
 import com.intellij.psi.PsiSubstitutor;
 import com.intellij.psi.PsiType;
@@ -421,15 +423,15 @@ final class FixTrace {
   /** 담는 필드를 소스로 알 수 없는 타입들. */
   private static final Set<String> OPEN = Set.of("Object", "JSONObject", "JSONArray", "JsonNode", "ObjectNode", "ModelAndView", "Model", "HttpServletRequest", "HttpServletResponse", "MultiValueMap");
 
-  /** 컨트롤러 메서드가 화면과 주고받는 모든 필드({@link FixRank#key} → 이름). Map 처럼 무엇이 드는지 모르는 것이 있으면 null. */
+  /** 컨트롤러 메서드가 화면과 주고받는 모든 필드({@link FixRank#key} → JSON 의 이름, 적은 그대로의 이름 → 그 이름). Map 처럼 무엇이 드는지 모르는 것이 있으면 null. */
   static @Nullable Map<String, String> fields(Project project, PsiMethod controller) {
     FixTrace t = new FixTrace(project);
     Map<String, String> out = new LinkedHashMap<>();
     for (PsiParameter p : controller.getParameterList().getParameters()) {
-      if (fromScreen(p)) out.put(FixRank.key(p.getName()), p.getName());
+      if (fromScreen(p)) put(out, p.getName());
       for (String a : NAMED) for (String attr : List.of("value", "name")) {
         String given = attribute(p, a, attr);
-        if (given != null) out.put(FixRank.key(given), given);
+        if (given != null) put(out, given);
       }
       if (!t.fields(p.getType(), out, new HashSet<>())) return null;
     }
@@ -456,17 +458,63 @@ final class FixTrace {
     if (c.isEnum()) return true;
     if (!run.inProject(c)) return c.getQualifiedName() != null && KNOWN.matcher(c.getQualifiedName()).matches();
     if (!seen.add(c)) return true;
-    if (c.isInterface()) return false;
+    // 상위 클래스를 찾지 못했거나 JSON 의 이름을 다른 규칙으로 바꾸는 DTO 는 필드를 다 알 수 없다.
+    if (c.isInterface() || !whole(c)) return false;
     PsiSubstitutor with = PsiSubstitutor.EMPTY;
     for (int k = 0; k < own.length; k++) with = with.put(own[k], t.getParameters()[k]);
-    for (String n : DtoFields.properties(c)) out.put(FixRank.key(n), n);
+    for (String n : DtoFields.properties(c)) put(out, n);
+    for (PsiMethod m : c.getAllMethods()) if (!named(m, out)) return false;
+    for (PsiRecordComponent r : c.getRecordComponents()) if (!named(r, out)) return false;
     for (PsiField f : c.getAllFields()) {
       if (f.hasModifierProperty("static")) continue;
-      String json = attribute(f, "JsonProperty", "value");
-      if (json != null) out.put(FixRank.key(json), json);
+      if (!named(f, out)) return false;
       // ApiResult<T> 의 T data, 상속해서 받은 것도 실제 형식으로 본다.
       PsiType of = f.getContainingClass() == null ? f.getType() : TypeConversionUtil.getSuperClassSubstitutor(f.getContainingClass(), c, with).substitute(f.getType());
       if (of == null || !fields(of, out, seen)) return false;
+    }
+    return true;
+  }
+
+  /** 이름의 모양까지 견주게, 적은 그대로도 넣는다. 여러 DTO 가 같은 필드를 다르게 적어도 다 남는다. */
+  private static void put(Map<String, String> out, String name) {
+    out.put(FixRank.key(name), name);
+    out.put(name, name);
+  }
+
+  /** JSON 의 이름을 적는 어노테이션과 그 속성들. */
+  private static final Map<String, List<String>> JSON_NAMES = Map.of("JsonProperty", List.of("value"), "JsonGetter", List.of("value"), "JsonSetter", List.of("value"), "JsonAlias", List.of("value"), "SerializedName", List.of("value", "alternate"), "JSONField", List.of("name", "alternateNames"));
+  /** 다른 객체의 필드를 펼치거나, 이름을 규칙으로 바꾸거나, 아무 이름이나 받는 어노테이션. */
+  private static final Set<String> JSON_OPEN = Set.of("JsonUnwrapped", "JsonAnyGetter", "JsonAnySetter", "JsonNaming");
+
+  /** 필드 · 게터 · 세터의 어노테이션에 적은 JSON 이름을 넣는다. 무엇이 드는지 알 수 없으면 false. */
+  private static boolean named(PsiModifierListOwner f, Map<String, String> out) {
+    for (PsiAnnotation a : f.getAnnotations()) {
+      PsiJavaCodeReferenceElement ref = a.getNameReferenceElement();
+      String name = ref == null ? null : ref.getReferenceName();
+      if (name == null) continue;
+      if (JSON_OPEN.contains(name)) return false;
+      for (String attr : JSON_NAMES.getOrDefault(name, List.of())) {
+        PsiAnnotationMemberValue v = a.findDeclaredAttributeValue(attr);
+        if (v == null) continue;
+        for (PsiAnnotationMemberValue one : v instanceof PsiArrayInitializerMemberValue all ? all.getInitializers() : new PsiAnnotationMemberValue[]{v}) {
+          String json = text(one);
+          if (json == null) return false;
+          if (!json.isEmpty()) put(out, json);
+        }
+      }
+    }
+    return true;
+  }
+
+  /** 상위 클래스를 모두 찾았고 JSON 의 이름을 규칙으로 바꾸지 않는가. */
+  private static boolean whole(PsiClass dto) {
+    Set<PsiClass> seen = new HashSet<>();
+    for (PsiClass c = dto; c != null && seen.add(c); c = c.getSuperClass()) {
+      for (PsiClassType t : c.getExtendsListTypes()) if (t.resolve() == null) return false;
+      for (PsiAnnotation a : c.getAnnotations()) {
+        PsiJavaCodeReferenceElement ref = a.getNameReferenceElement();
+        if (ref != null && ref.getReferenceName() != null && JSON_OPEN.contains(ref.getReferenceName())) return false;
+      }
     }
     return true;
   }

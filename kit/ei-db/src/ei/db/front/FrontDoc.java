@@ -93,7 +93,7 @@ public final class FrontDoc {
   private static final Set<String> PAGE_EXTS = Set.of("html", "htm", "jsp", "jspf", "vue");
   private static final Set<String> JSP_EXTS = Set.of("jsp", "jspf");
   private static final Set<String> CLIENT_JSX_EXTS = Set.of("jsx", "tsx", "js");
-  private static final Pattern SCRIPT = Pattern.compile("<script\\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>(.*?)</script\\s*>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
+  private static final Pattern SCRIPT = Pattern.compile("<script\\b((?:[^>\"']++|\"[^\"]*+\"|'[^']*+')*+)>(.*?)</script\\s*>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
   private static final Pattern STYLE = Pattern.compile("<style\\b[^>]*>.*?</style\\s*>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
   private static final Pattern SCRIPT_SRC = Pattern.compile("(?<![\\w-])src\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", Pattern.CASE_INSENSITIVE);
   /** 코드가 아닌 스크립트(JSON · 화면 템플릿). */
@@ -106,6 +106,8 @@ public final class FrontDoc {
   /** 값을 알 수 없는 서버 식: &lt;%= … %&gt; · ${…} · #{…} · 그 밖의 스크립틀릿. */
   private static final Pattern SERVER_EXPR = Pattern.compile("<%=(.*?)%>|<%(?![-@]).*?%>|(?<!\\\\)[$#]\\{([^{}]*)}", Pattern.DOTALL);
   private static final int MAX_NAME = 80;
+  /** 타입 파라미터 하나로 보는 가장 많은 토큰 수. */
+  private static final int MAX_TYPE = 400;
 
   private static final List<String> PUNCTS = List.of(
       ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??=",
@@ -340,7 +342,7 @@ public final class FrontDoc {
     if (!regexHere(out) || GENERIC.matcher(s).region(i, to).lookingAt()) return false;
     // <T>(rows: T[]) => … 는 타입이다.
     Matcher type = TYPED.matcher(s).region(i, to);
-    return !type.lookingAt() || s.indexOf("</" + type.group(1), type.end()) >= 0;
+    return !type.lookingAt() || s.indexOf("</" + type.group(1) + ">", type.end()) >= 0;
   }
 
   /** 「&lt;」 에서 시작하는 요소를 토큰으로 읽고 끝난 위치를 돌려준다. 태그 사이의 글은 토큰이 아니다. 끝까지 닫히지 않으면 -1. */
@@ -582,7 +584,7 @@ public final class FrontDoc {
         i = typed + 1;
         continue;
       }
-      if (i > from && newLineBefore(i) && !continues(toks.get(i - 1), t)) return i;
+      if (i > from && newLineBefore(i) && !continues(i)) return i;
       i = pair[i] > i ? pair[i] + 1 : i + 1;
     }
     return limit;
@@ -592,7 +594,7 @@ public final class FrontDoc {
   private int generic(int at) {
     if (!tok(at - 1).name() || tok(at - 1).to() != tok(at).from()) return -1;
     int depth = 0;
-    for (int k = at; k < toks.size() && k < at + 400; k++) {
+    for (int k = at; k < toks.size() && k < at + MAX_TYPE; k++) {
       Tok t = tok(k);
       if (t.is(";") || t.is("&&") || t.is("||") || t.is(")") || t.is("}") || t.is("]")) return -1;
       if (t.is("<")) depth++;
@@ -602,11 +604,33 @@ public final class FrontDoc {
     return -1;
   }
 
-  private static boolean continues(Tok before, Tok after) {
+  /** 줄이 바뀐 at 이 앞줄의 식에 이어지는가. */
+  private boolean continues(int at) {
+    Tok before = tok(at - 1);
+    Tok after = tok(at);
     if (after.type() == Type.PUNCT && !Set.of("{", "[", "(", "!", "++", "--", "...", "@", "<").contains(after.text())) return true;
     if (after.name() && CONTINUE_NAMES.contains(after.text())) return true;
+    // <Icon ⏎ name="a" 의 속성
+    if (attributes.contains(after.from())) return true;
+    if (before.is(">") && after.name() && closed(at - 1)) return false;
+    // params.id! 처럼 뒤에 붙은 「!」
+    if (before.is("!") && (tok(at - 2).name() || tok(at - 2).is(")") || tok(at - 2).is("]"))) return false;
     if (before.type() == Type.PUNCT) return !Set.of(")", "]", "}", "++", "--").contains(before.text());
     return before.name() && UNFINISHED_NAMES.contains(before.text());
+  }
+
+  /** 비교가 아니라 타입(Ref&lt;Row&gt;)이나 태그(&lt;Icon /&gt; · &lt;/div&gt;)를 닫는 「&gt;」 인가. */
+  private boolean closed(int at) {
+    if (tok(at - 1).is("/")) return true;
+    int depth = 0;
+    for (int k = at; k > 0 && k > at - MAX_TYPE; k--) {
+      Tok t = tok(k);
+      if (t.is(";") || t.is("&&") || t.is("||") || t.is("(") || t.is("{") || t.is("[")) return false;
+      if (t.is(">")) depth++;
+      if (t.is("<") && --depth == 0) return tok(k + 1).is("/") || tok(k - 1).name() && tok(k - 1).to() == t.from();
+      if (pair[k] >= 0 && pair[k] < k) k = pair[k];
+    }
+    return false;
   }
 
   /** from~to 를 맨 바깥의 sep 로 나눈 토큰 범위들. 빈 조각은 뺀다. */
@@ -678,6 +702,8 @@ public final class FrontDoc {
   }
 
   private void readExport(int at) {
+    // export type * from
+    if (tok(at + 1).name("type") && tok(at + 2).is("*")) at++;
     Tok next = tok(at + 1);
     if (next.is("*")) {
       boolean named = tok(at + 2).name("as");
@@ -752,6 +778,8 @@ public final class FrontDoc {
       // 「name: Type = 값」 의 타입을 건너뛴다. Record<string, string> 의 쉼표는 끝이 아니다.
       int angle = 0;
       for (int k = after; k < toks.size() && k < after + 200; k++) {
+        // let timer: number 다음 줄은 다른 문장이다.
+        if (k > after && angle == 0 && newLineBefore(k) && !continues(k)) break;
         if (tok(k).is("<")) angle++;
         if (tok(k).is(">") && angle > 0) angle--;
         if (tok(k).is("=")) {

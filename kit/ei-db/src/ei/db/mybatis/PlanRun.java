@@ -113,6 +113,8 @@ public final class PlanRun {
   public static final class Job {
     private final String request;
     private final List<In> steps = new ArrayList<>();
+    /** 켜 두었지만 이번에는 하지 않는 뒤 단계들. */
+    private final List<In> rest = new ArrayList<>();
     private final List<Plan.Step> all = new ArrayList<>();
     private final List<NewFile> before = new ArrayList<>();
     private final List<VirtualFile> near = new ArrayList<>();
@@ -321,7 +323,7 @@ public final class PlanRun {
       j.all.add(in.plan());
       if (s.file != null) j.near.add(s.file);
       if (s.answer != null) j.before.add(s.answer);
-      if (s.state == State.READY && i <= to) j.steps.add(in);
+      if (s.state == State.READY) (i <= to ? j.steps : j.rest).add(in);
     }
     j.base = new LinkedHashMap<>(works);
     j.last = next(to + 1) < 0;
@@ -359,6 +361,7 @@ public final class PlanRun {
       if (!job.last) return new Outcome("", false, true, false);
       Map<String, EditState> was = Map.copyOf(found);
       Outcome o = built(job, now, found, chat, stop);
+      linked(job, now, found);
       // 빌드해 보고 달라진 파일은 단계에 적힌 것도 바꾼다.
       Map<String, EditState> news = new HashMap<>();
       for (Map.Entry<String, EditState> e : found.entrySet()) if (!e.getValue().equals(was.get(e.getKey()))) news.put(SourceFinder.path(project, e.getKey()), e.getValue());
@@ -637,7 +640,15 @@ public final class PlanRun {
   private record Seen(In in, String path, String text, List<String> lines) {}
   private Seen seen;
 
-  /** 다른 파일 · DTO 와 맞지 않는 곳. 뒤 단계에서 할 일에 나온 것은 빼고, 고친 파일을 쓰는 다른 화면은 마지막 단계에서 본다. */
+  /** in 뒤에 할 단계들. */
+  private static List<In> later(Job job, In in) {
+    List<In> out = new ArrayList<>();
+    for (In x : job.steps) if (x.index > in.index) out.add(x);
+    out.addAll(job.rest);
+    return out;
+  }
+
+  /** 이 단계 때문에 다른 파일 · DTO 와 맞지 않게 된 곳. 뒤 단계에서 할 일에 나온 것은 뺀다. */
   private List<String> links(Job job, In in, Work w, String after, Map<String, Work> now) {
     if (!FRONT.matcher(w.path).matches()) return List.of();
     if (seen != null && seen.in == in && seen.path.equals(w.path) && seen.text.equals(after)) return seen.lines;
@@ -645,11 +656,11 @@ public final class PlanRun {
     for (Work x : now.values()) if (x.changed()) all.put(x.path, x.after);
     all.put(w.path, after);
     StringBuilder later = new StringBuilder();
-    for (In x : job.steps) if (x.index > in.index) later.append(x.step.path).append(' ').append(x.title).append(' ').append(x.task).append('\n');
+    for (In x : later(job, in)) later.append(x.step.path).append(' ').append(x.title).append(' ').append(x.task).append('\n');
     List<String> out = new ArrayList<>();
-    for (Map.Entry<String, List<String>> e : AnswerLinks.of(project, all, job.request).entrySet()) {
+    for (Map.Entry<String, List<String>> e : AnswerLinks.of(project, all, Set.of(w.path), List.of(), job.request).entrySet()) {
       boolean own = e.getKey().equals(w.path);
-      if (!own && !later.isEmpty()) continue;
+      if (!own && later.indexOf(name(e.getKey())) >= 0) continue;
       for (String line : e.getValue()) {
         String left = FrontLinks.without(line, later.toString());
         if (left != null) out.add(own ? left : name(e.getKey()) + " " + left);
@@ -657,6 +668,25 @@ public final class PlanRun {
     }
     seen = new Seen(in, w.path, after, out);
     return out;
+  }
+
+  /** 모든 단계를 마친 뒤에도 서로 맞지 않는 곳을 그 파일에 적는다. 뒤 단계에서 할 것으로 보고 미룬 것도 여기서 본다. */
+  private void linked(Job job, Map<String, Work> now, Map<String, EditState> found) {
+    Map<String, String> all = new LinkedHashMap<>();
+    String last = null;
+    for (Work w : now.values()) if (w.changed()) {
+      all.put(w.path, w.after);
+      if (FRONT.matcher(w.path).matches()) last = w.path;
+    }
+    for (Map.Entry<String, List<String>> e : AnswerLinks.of(project, all, all.keySet(), List.of(), job.request).entrySet()) {
+      boolean own = found.containsKey(e.getKey());
+      String at = own ? e.getKey() : last;
+      EditState s = found.get(at);
+      if (s == null) continue;
+      List<String> left = new ArrayList<>();
+      for (String line : e.getValue()) if (!s.text().contains(line)) left.add(own ? line : name(e.getKey()) + " " + line);
+      if (!left.isEmpty()) found.put(at, s.doubts(List.of(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", left)))));
+    }
   }
 
   /** 문법도 컴파일도 맞지만 값이 안 나오게 되는 것들. ask 면 다시 물을 것만. */
@@ -690,7 +720,7 @@ public final class PlanRun {
     said.add(job.request);
     said.add(before);
     // 뒤 단계에서 만들 이름일 수 있다.
-    for (In later : job.steps) if (later.index > in.index) said.add(later.task);
+    for (In x : later(job, in)) said.add(x.task);
     if (!w.path.endsWith(".xml")) return FRONT.matcher(w.path).matches() ? new Unknown(List.of(), AiNames.unknown(AiNames.bound(before, after), source::has, said)) : Unknown.NONE;
     if (!MapperDoc.isMapperText(after)) return Unknown.NONE;
     List<String> names = new ArrayList<>(MapperSqlScan.fresh(before, after));

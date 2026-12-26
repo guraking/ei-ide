@@ -27,26 +27,24 @@ public final class AnswerLinks {
 
   private static final Logger LOG = Logger.getInstance(AnswerLinks.class);
 
-  public static Map<String, List<String>> of(Project project, Map<String, String> after, String said) { return of(project, after, List.of(), said); }
-
   /**
-   * after 는 고친 · 새로 만든 파일의 경로 → 글(자바 · 매퍼도), written 은 어느 파일인지 모르는 자바 · 매퍼 코드, said 는 사용자가 한 말.
+   * all 은 지금까지 고친 · 새로 만든 파일의 경로 → 글(자바 · 매퍼도), mine 은 그 가운데 이번에 고친 것, written 은 어느 파일인지 모르는 자바 · 매퍼 코드, said 는 사용자가 한 말.
    * 결과는 경로 → 맞지 않는 것들. 견주지 못하면 빈 것.
    */
-  public static Map<String, List<String>> of(Project project, Map<String, String> all, List<String> written, String said) {
-    if (all.keySet().stream().noneMatch(FrontCheck::reads)) return Map.of();
+  public static Map<String, List<String>> of(Project project, Map<String, String> all, Set<String> mine, List<String> written, String said) {
+    if (mine.stream().noneMatch(FrontCheck::reads)) return Map.of();
     try {
       FrontSource source = FrontSource.read(project);
       // 있는데 읽지 않은 파일(빌드 폴더 · 아주 큰 파일)은 무엇이 새것인지 알 수 없다.
       Map<String, String> after = new LinkedHashMap<>(all);
       after.keySet().removeIf(p -> FrontCheck.reads(p) && source.text(p) == null && Files.exists(Path.of(p)));
-      Map<String, List<String>> out = new LinkedHashMap<>(FrontLinks.problems(source, after, said));
+      Map<String, List<String>> out = new LinkedHashMap<>(FrontLinks.problems(source, after, mine, said));
       Map<String, String> fronts = new HashMap<>(after);
       fronts.keySet().removeIf(p -> !FrontCheck.reads(p));
       List<CodeFlow.Api> apis = null;
       for (Map.Entry<String, String> e : fronts.entrySet()) {
         String was = source.text(e.getKey());
-        if (e.getValue().equals(was)) continue;
+        if (!mine.contains(e.getKey()) || e.getValue().equals(was)) continue;
         if (apis == null) apis = CodeFlow.read(project, () -> CodeFlow.apis(project));
         if (apis.isEmpty()) break;
         Set<String> calls = new HashSet<>();

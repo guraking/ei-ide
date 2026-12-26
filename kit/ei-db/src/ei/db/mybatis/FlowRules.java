@@ -39,6 +39,8 @@ final class FlowRules {
   private static final Set<String> FRONT_SKIP_DIRS = Set.of("node_modules", "dist", "bin", "build", "out", "target");
   /** 소스 폴더 안에서는 출고(out) 같은 업무 이름이다. */
   private static final Set<String> WORDS = Set.of("bin", "out", "target");
+  /** 빌드가 out · target 바로 아래에 만드는 폴더. */
+  private static final Set<String> BUILT = Set.of("classes", "test-classes", "generated-sources", "generated-test-sources", "production", "artifacts", "maven-status", "bin/main", "bin/test", "bin/default");
   private static final Set<String> FRONT_ROOTS = Set.of("src", "webapp", "WebContent", "views", "pages");
   /** 화면 글 낱말 조각을 이루는 글자 밖의 글자로 자른다(빗금 · 따옴표 · 공백 등). */
   private static final Pattern TOKEN_SPLIT = Pattern.compile("[^A-Za-z0-9_.\\-]+");
@@ -244,7 +246,7 @@ final class FlowRules {
     String[] parts = relativePath.split("/");
     boolean inside = false;
     for (int i = 0; i < parts.length - 1; i++) {
-      if (FRONT_SKIP_DIRS.contains(parts[i]) && !(inside && WORDS.contains(parts[i]))) return true;
+      if (FRONT_SKIP_DIRS.contains(parts[i]) && !(inside && WORDS.contains(parts[i]) && !BUILT.contains(parts[i + 1]) && !BUILT.contains(parts[i] + "/" + parts[i + 1]))) return true;
       inside |= FRONT_ROOTS.contains(parts[i]);
     }
     return false;

@@ -1995,13 +1995,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     EmptyProgressIndicator watch = new EmptyProgressIndicator();
     Map<String, List<String>> links;
     try {
-      links = mine.isEmpty() ? Map.of() : whileNotStopped(() -> ProgressManager.getInstance().runProcess(() -> AnswerLinks.of(project, after, written, talk), watch));
+      links = mine.isEmpty() ? Map.of() : whileNotStopped(() -> ProgressManager.getInstance().runProcess(() -> AnswerLinks.of(project, after, mine.keySet(), written, talk), watch));
     }
     finally {
       watch.cancel();
     }
     for (Map.Entry<String, List<String>> e : links.entrySet()) {
-      if (after.containsKey(e.getKey()) && !mine.containsKey(e.getKey())) continue;
       for (String one : e.getValue()) lost.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1) + " " + one);
     }
     // 지우라고 한 것은 빠진 것이 아니다.

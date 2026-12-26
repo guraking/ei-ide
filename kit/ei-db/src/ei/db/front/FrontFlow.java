@@ -293,8 +293,9 @@ public final class FrontFlow {
       for (String n : given) if (Pattern.compile("(?<![\\w$])" + Pattern.quote(e.getKey()) + "\\s*\\??\\.\\s*" + Pattern.quote(n) + "(?![\\w$])").matcher(d.text).find()) return true;
     }
     if (path.endsWith(".vue")) {
+      Set<String> tried = new HashSet<>();
       for (Tag t : d.tags) {
-        if (!t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
+        if (!tried.add(t.name()) || !t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
         FrontDoc c = component(d, t.name());
         if (c != null && c.path.equals(path)) return true;
       }
@@ -426,7 +427,7 @@ public final class FrontFlow {
   }
 
   /** 앞에서부터 같은 폴더 수. */
-  private static int common(String a, String b) {
+  static int common(String a, String b) {
     String[] x = a.split("/");
     String[] y = b.split("/");
     int n = 0;
@@ -1154,7 +1155,8 @@ public final class FrontFlow {
       if (!flat(e.getKey()).equals(flat(tag))) continue;
       Target t = lookup(new Scope(d), -1, e.getKey());
       String p = t == null ? path(d.path, e.getValue().spec()) : t.doc.path;
-      return p == null ? null : doc(p);
+      String vue = t != null || p == null ? null : vue(p, e.getValue().name(), new HashSet<>());
+      return p == null ? null : doc(vue == null ? p : vue);
     }
     String own = registered(d.path, tag);
     if (own != null) return doc(own);
@@ -1162,6 +1164,27 @@ public final class FrontFlow {
     for (String suffix : List.of("/" + tag + ".vue", "/" + pascal + ".vue", "/" + pascal + "/index.vue")) {
       String file = nearest(d.path, suffix);
       if (file != null) return doc(file);
+    }
+    return null;
+  }
+
+  /** 파일 p 가 name 으로 다시 내보내는 .vue. 정의가 없는 script setup 화면도 찾는다. 없으면 null. */
+  private String vue(String p, String name, Set<String> seen) {
+    if (p.endsWith(".vue")) return p;
+    FrontDoc d = doc(p);
+    if (d == null || !seen.add(p + "\n" + name)) return null;
+    Import in = d.reexports.get(name);
+    // import Grid from './Grid.vue'; export { Grid } · export default Grid
+    if (in == null) in = d.imports.get(d.exportNames.getOrDefault(name, name));
+    if (in == null && name.equals(FrontDoc.DEFAULT_NAME)) for (Def x : d.defs) if (x.kind == Kind.DEFAULT && x.size() == 1) in = d.imports.get(d.tok(x.from).text());
+    if (in != null) {
+      String to = path(p, in.spec());
+      return to == null ? null : vue(to, in.name(), seen);
+    }
+    for (String spec : d.exportAll) {
+      String to = path(p, spec);
+      String found = to == null || to.endsWith(".vue") ? null : vue(to, name, seen);
+      if (found != null) return found;
     }
     return null;
   }

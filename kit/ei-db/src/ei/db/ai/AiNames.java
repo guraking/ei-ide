@@ -16,13 +16,17 @@ public final class AiNames {
 
   /** TB_ORDER · DUE_DATE 처럼 적은 테이블 · 칼럼 이름. */
   private static final Pattern CAPITALS = Pattern.compile("(?<![\\w$#])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\\w$#])");
-  /** 화면이 값을 묶는 자리: {{ }} · ${ } · :속성="" · v-속성="". */
-  private static final Pattern BOUND = Pattern.compile("\\{\\{(.*?)}}|\\$\\{([^}]*)}|\\s(?::|v-)[\\w.:-]+\\s*=\\s*\"([^\"]*)\"|(?<=[>=}\\s])\\{\\s*([\\w$]+(?:\\??\\.[\\w$]+)+)\\s*}", Pattern.DOTALL);
+  /** 화면이 값을 묶는 자리: {{ }} · ${ } · :속성="" · v-속성="" · JSX 의 { }. JSX 의 이벤트 함수 · 객체 · 코드 블록은 뺀다. */
+  private static final Pattern BOUND = Pattern.compile("\\{\\{(.*?)}}|\\$\\{([^}]*)}|\\s(?::|v-)[\\w.:-]+\\s*=\\s*\"([^\"]*)\"|(?<=[>=}\\s])\\{\\s*([\\w$]++\\??\\.[\\w$?.]*+)\\s*}"
+      + "|(?:(?<!=)>\\s*+|}\\s*+|\\n[ \\t]*+|(?<=[\\w-])=)\\{(?!\\s*(?:[\\w$'\"-]+\\??\\s*[:,]|\\.\\.\\.|(?:async\\b\\s*)?(?:\\([^()]*\\)|[\\w$]+)\\s*=>))(?![^{}]*(?:;|\\b(?:return|const|let|var|throw|await)\\b|(?<![=!<>])=(?![\"'=>])))([^{}]*)(?=})", Pattern.DOTALL);
   /** 메서드 부르기가 아닌 .이름 */
   private static final Pattern PROPERTY = Pattern.compile("(?<=[\\w$)\\]?])\\.([A-Za-z_$][\\w$]*)(?![\\w$]|\\s*\\()");
-  /** 표 칼럼 정의가 가리키는 필드. */
-  private static final Pattern FIELD = Pattern.compile("(?<![\\w$-])(?:field|prop|dataIndex|dataField|accessorKey)\\s*[:=]\\s*[\"']([A-Za-z_$][\\w$]*)[\"']");
-  private static final Pattern STRING = Pattern.compile("'[^'\\n]*'");
+  /** 표 칼럼 정의가 가리키는 필드. item.custName 처럼 적은 것은 마지막 이름. name 은 header · index 와 같이 적은 것만. */
+  private static final Pattern FIELD = Pattern.compile("(?<![\\w$-])(?:field|prop|dataIndex|dataField|accessorKey|fieldName)\\s*[:=]\\s*[\"'](?:[\\w$.]*\\.)?([A-Za-z_$][\\w$]*)[\"']"
+      + "|\\{(?=[^{}]*[{,\\s](?:header|index|fieldName)\\s*:)(?:[^{}]*?[,\\s])?name\\s*:\\s*[\"'](?:[\\w$.]*\\.)?([A-Za-z_$][\\w$]*)[\"']"
+      + "|(?<![\\w$])valueGetter\\s*:\\s*\\(?\\s*([\\w$]++)[^()=]*\\)?\\s*=>\\s*\\3\\??\\.data\\??\\.([A-Za-z_$][\\w$]*)(?!\\s*\\(|[\\w$])");
+  /** 식 안의 글 · 주석 · 태그 사이의 글. */
+  private static final Pattern STRING = Pattern.compile("'[^'\\n]*'|\"[^\"\\n]*\"|/\\*.*?\\*/|(?<=\\w>|\\w >|[/'\"]>)[^<>{}]*(?=</)", Pattern.DOTALL);
   private static final Pattern MAPPER = Pattern.compile("[#$]\\{\\s*([\\w.]+)[^}]*}|\\bproperty\\s*=\\s*\"([\\w.]+)\"");
   /** 자바스크립트에 본래 있는 속성. */
   private static final Set<String> BUILT_IN = Set.of("length", "value", "target", "key", "index", "size", "style", "class", "prototype", "name");
@@ -49,14 +53,19 @@ public final class AiNames {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = BOUND.matcher(after);
     while (m.find()) {
-      String code = STRING.matcher(m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : m.group(4)).replaceAll("''");
+      String code = STRING.matcher(m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3) != null ? m.group(3) : m.group(4) != null ? m.group(4) : m.group(5)).replaceAll("''");
       Matcher p = PROPERTY.matcher(code);
       while (p.find()) out.add(p.group(1));
     }
     m = FIELD.matcher(after);
-    while (m.find()) out.add(m.group(1));
-    out.removeIf(n -> BUILT_IN.contains(n) || word(n).matcher(before).find() || Pattern.compile("(?<![\\w$.\"'])" + Pattern.quote(n) + "\\s*(?:[:=(,}]|\\s(?:in|of)\\s)").matcher(after).find());
+    while (m.find()) out.add(m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(4));
+    out.removeIf(n -> own(n, before, after));
     return out;
+  }
+
+  /** 원래 있던 이름이거나, 그 파일 안에서 만든 이름이거나, 자바스크립트에 본래 있는 속성인가. */
+  public static boolean own(String n, String before, String after) {
+    return BUILT_IN.contains(n) || word(n).matcher(before).find() || Pattern.compile("(?<![\\w$.\"'])" + Pattern.quote(n) + "\\s*(?:[:=(,}]|\\s(?:in|of)\\s)").matcher(after).find();
   }
 
   /** 매퍼가 새로 쓰는 파라미터 · 필드. 매퍼 안에서 이름 붙인 것(foreach 의 item)은 뺀다. */

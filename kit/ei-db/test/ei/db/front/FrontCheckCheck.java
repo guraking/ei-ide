@@ -86,6 +86,10 @@ public final class FrontCheckCheck {
     habits();
     react();
     page();
+    names();
+    options();
+    changes();
+    declarations();
     System.out.println("FrontCheckCheck 통과");
   }
 
@@ -148,6 +152,127 @@ public final class FrontCheckCheck {
     // 페이지에 붙이는 .js 는 다른 파일의 함수를 그냥 쓴다. 모듈은 아니다.
     eq(FrontCheck.problems("order.js", "function a() {}\n", "function a() { fnPaging(1); fn_ajax(CTX_PATH); jQuery('#a'); }\n"), List.of());
     eq(FrontCheck.problems("order.js", "export function a() {}\n", "export function a() { fnPaging(1); }\n"), List.of("선언하지 않고 쓰는 이름: fnPaging"));
+  }
+
+  private static String setup(String page, String script) { return "<template>\n<div>\n" + page + "\n</div>\n</template>\n<script setup lang=\"ts\">\n" + script + "\n</script>\n"; }
+  private static String options(String page, String script) { return "<template>\n<div>\n" + page + "\n</div>\n</template>\n<script>\n" + script + "\n</script>\n"; }
+
+  /** 화면의 식에서 쓰는 이름. */
+  private static void names() {
+    String script = "const rows: any[] = []\nfunction onChange(a: any, b: any) {}";
+    String plain = setup("<i>a</i>", script);
+    // 화살표 함수의 파라미터 · 타입 · 주석은 script 에 없어도 된다.
+    for (String in : List.of("<i @change=\"(v, w) => onChange(v, w)\">a</i>", "<i @change=\"(v: string) => onChange(rows, v)\">a</i>", "<i @change=\"({ row, idx }) => onChange(row, idx)\">a</i>", "<i>{{ rows.filter(z => z.on).length }}</i>",
+                             "<i>{{ `${rows.map((z, i) => z.nm + i).join()}건` }}</i>", "<i @input=\"onChange(($event.target as HTMLInputElement).value, ($event as CustomEvent<Row>).detail)\">a</i>", "<i @change=\"() => {\n // don't reload the grid\n onChange('a', 2)\n}\">a</i>")) eq(FrontCheck.problems("A.vue", plain, setup(in, script)), List.of());
+    eq(FrontCheck.problems("A.vue", plain, setup("<i @change=\"(v) => onSave(v)\">{{ rows.length ? fmt(cnt) : `${sum}건` }}</i>", script)), List.of("script 에 없는데 화면에서 쓰는 이름: onSave, fmt, cnt, sum"));
+    // 다른 파일의 props · composable 로 받은 이름은 알 수 없다.
+    String typed = "import type { CardProps } from './types'\ndefineProps<CardProps>()";
+    eq(FrontCheck.problems("A.vue", setup("<i>a</i>", typed), setup("<i v-if=\"showIcon\">a</i>", typed)), List.of());
+    for (String s : List.of("props: cardProps", "setup() { const page = 1; return { page, ...useTable() } }", "setup() { const table = useTable(); return { ...toRefs(table) } }", "computed: { ...shared }")) {
+      String o = "export default {\n  " + s + ",\n  mounted() { }\n}";
+      eq(FrontCheck.problems("A.vue", options("<i>a</i>", o), options("<i>{{ total }}</i>", o.replace("mounted() { }", "mounted() { this.reload() }"))), List.of());
+    }
+    for (String s : List.of("setup() { const state = reactive({ page: 1 }); return { ...toRefs(state) } }", "computed: { ...mapGetters(['page']) }")) {
+      String o = "export default {\n  " + s + "\n}";
+      eq(FrontCheck.problems("A.vue", options("<i>{{ page }}</i>", o), options("<i>{{ page }} {{ total }}</i>", o)), List.of("script 에 없는데 화면에서 쓰는 이름: total"));
+    }
+    // 변수를 props · data · getter · v-for · 슬롯에서 받게 바꾼 것
+    String grid = "<el-table :data=\"rows\" />";
+    String ref = setup(grid, "import { ref } from 'vue'\nconst rows = ref([])");
+    for (String s : List.of("defineProps({ rows: Array })", "defineProps<{ rows: any[] }>()", "defineProps(['rows'])")) eq(FrontCheck.problems("A.vue", ref, setup(grid, s)), List.of());
+    eq(FrontCheck.problems("A.vue", ref, setup(grid, "defineProps({ list: Array })")), List.of("없앴는데 아직 쓰는 이름: rows"));
+    eq(FrontCheck.problems("A.vue", options(grid, "const rows = [{ id: 1 }]\nexport default {\n  data() { return { rows } }\n}"), options(grid, "export default {\n  data() { return { rows: [{ id: 1 }] } }\n}")), List.of());
+    eq(FrontCheck.problems("A.vue", options("<b>{{ userNm }}</b>", "import { userNm } from './user'\nexport default {\n  data() { return { userNm } }\n}"), options("<b>{{ userNm }}</b>", "import { mapGetters } from 'vuex'\nexport default {\n  computed: { ...mapGetters(['userNm']) }\n}")), List.of());
+    String one = "import { ref } from 'vue'\nconst rows = ref([])\n";
+    for (String in : List.of("<p v-for=\"item in rows\" :key=\"item.id\">{{ item.nm }}</p>", "<base-grid :rows=\"rows\"><template #default=\"{ item }\">{{ item.nm }}</template></base-grid>")) eq(FrontCheck.problems("A.vue", setup("<p>{{ item.nm }}</p>", one + "const item = ref({})"), setup(in, one)), List.of());
+    // props 를 다 알 수 없어도 그 줄을 고치지 않았으면 변수가 없어진 것이다.
+    String card = "import type { CardProps } from './types'\nimport { ref } from 'vue'\n";
+    eq(FrontCheck.problems("A.vue", setup(grid, card + "defineProps<CardProps>()\nconst rows = ref([])"), setup(grid, card + "defineProps<CardProps>()")), List.of("없앴는데 아직 쓰는 이름: rows"));
+    eq(FrontCheck.problems("A.vue", setup(grid, card + "const rows = ref([])"), setup(grid, card + "defineProps<CardProps>()")), List.of());
+    // <form> 은 변수 form 이 아니고, import type 은 변수 type 이 아니다.
+    eq(FrontCheck.problems("A.vue", setup("<form>{{ form.nm }} {{ type }}</form>", "import type { Row } from './row'\nimport { ref } from 'vue'\nconst form = ref({})\nconst type = ref('')"), setup("<form>a</form>", "import type { Row } from './row'\nimport { ref } from 'vue'")), List.of());
+    eq(FrontCheck.problems("A.jsx", "const label = 'a';\nexport const A = () => <label>{label}</label>;\n", "export const A = () => <label>a</label>;\n"), List.of());
+    // 가져와서 내보내던 것을 바로 내보내기
+    eq(FrontCheck.problems("index.ts", "import { isFn } from './shared'\nimport type { Fn } from './shared'\nimport Grid from './Grid.vue'\nexport { isFn, Grid }\nexport type { Fn }\n", "export { isFn } from './shared'\nexport type { Fn } from './shared'\nexport { default as Grid } from './Grid.vue'\n"), List.of());
+    eq(FrontCheck.problems("index.ts", "import { isFn } from './shared'\nexport { isFn }\n", "export { isFn }\n"), List.of("쓰는데 빠진 import: isFn"));
+  }
+
+  /** Options API 의 data · this. */
+  private static void options() {
+    String o = options("<p>{{ page }}</p>", "export default {\n  data() {\n    return {\n      rows: [],\n      page: 1\n    }\n  },\n  created() { },\n  methods: {\n    load() { this.rows = this.page }\n  }\n}");
+    String data = "      rows: [],\n      page: 1\n";
+    // data() 에 새 필드만 적어 예전 필드가 없어진 답
+    eq(FrontCheck.problems("A.vue", o, o.replace(data, "      busy: false\n")), List.of("없앴는데 아직 쓰는 이름: rows, page"));
+    eq(FrontCheck.problems("A.vue", o, o.replace(data, "      ...initial,\n      busy: false\n")), List.of());
+    eq(FrontCheck.problems("A.vue", o, o.replace("      rows: [],\n", "").replace("this.rows = this.page", "this.page = 2")), List.of());
+    eq(FrontCheck.problems("A.vue", o, o.replace("      rows: [],\n", "").replace("  created() { },", "  computed: { rows() { return [] } },")), List.of());
+    eq(FrontCheck.problems("A.vue", o, o.replace(data, "      busy: false\n").replace("  created() { },", "  watch: { page() { this.load() } },")), List.of("없앴는데 아직 쓰는 이름: rows, page"));
+    // created() 에서 넣은 상수 · 함수는 화면에서 쓸 수 있고, 주석은 쓰는 것이 아니다.
+    eq(FrontCheck.problems("A.vue", o, o.replace("created() { }", "created() { this.STATUS = { 1: '접수' } }").replace("{{ page }}", "{{ STATUS[page] }}")), List.of());
+    eq(FrontCheck.problems("A.vue", o, o.replace("created() { }", "created() {\n    // this.reload()\n  }")), List.of());
+    eq(FrontCheck.problems("A.vue", o, o.replace("created() { }", "created() { this.reload() }")), List.of("data · methods 에 없는데 this 로 쓰는 이름: reload"));
+    // 큰 화면도 바로 끝난다.
+    StringBuilder calls = new StringBuilder();
+    for (int k = 0; k < 4000; k++) calls.append("      this.onChange").append(k % 200).append("(1)\n");
+    for (int k = 0; k < 200; k++) calls.append("    },\n    onChange").append(k).append("(v) {\n");
+    String big = o.replace("this.rows = this.page }", "this.rows = this.page\n" + calls + "    }");
+    long at = System.nanoTime();
+    eq(FrontCheck.problems("A.vue", big.replace("{{ page }}", "{{ rows }}"), big), List.of());
+    eq(System.nanoTime() - at < 3_000_000_000L, true);
+  }
+
+  private static final String R = "import { useState } from 'react'\nexport default function Orders({ orders, history, inputRef, fields, ...rest }) {\n  const [rows, setRows] = useState([])\n  const [job, setJob] = useState(null)\n  async function list(id) { return id }\n  function save(o) {\n    //\n  }\n  return <ul onClick={save}>{orders.map(r => <li key={r.id}>{r.nm}</li>)}</ul>\n}\n";
+
+  private static List<String> r(String line) { return FrontCheck.problems("A.jsx", R, R.replace("    //\n", "    " + line + "\n")); }
+
+  private static String o(String line) { return options("<p>{{ no }}</p>", "export default {\n  props: { onDone: Function, member: Object, items: Array },\n  data() { return { no: 0, list: [], wait: null } },\n  methods: {\n    async load() { return 1 },\n    save() {\n      " + line + "\n    }\n  }\n}"); }
+
+  /** ref · state · props 에 바로 넣기, 기다리지 않은 값 담기. */
+  private static void changes() {
+    // 줄 끝의 n++ 는 다음 줄의 이름을 바꾸는 것이 아니다.
+    eq(v("rows.value = res.data", "let n = 0\n  n++\n  rows.value = res.data\n  --n"), List.of());
+    eq(r("let i = 0\n    i++\n    rows.forEach(r => i += r.n)"), List.of());
+    eq(FrontCheck.problems("A.vue", o(""), o("this.no++\n      this.onDone(this.no)")), List.of());
+    eq(v("rows.value = res.data", "++rows"), List.of(".value 없이 쓴 ref: rows ++"));
+    // 블록의 첫 문장
+    for (String s : List.of("function clear() { rows = [] }", "function clear(): void { rows = [] }", "const clear = () => {\n  rows = []\n}", "function clear(a) {\n  if (a) { rows = [] }\n}", "async function clear() {\n  try { rows = [] } finally { }\n}")) eq(v("</script>", s + "\n</script>"), List.of(".value 없이 쓴 ref: rows ="));
+    for (String s : List.of("function clear({ rows = [] }) { return rows }", "const { a, b = 1 } = { a: { rows: 1 } }", "class Box { rows = [] }")) eq(v("</script>", s + "\n</script>"), List.of());
+    eq(r("rows = []"), List.of("state 를 직접 바꾼다: rows ="));
+    // 기다리지 않은 값을 담기
+    for (String s : List.of("setRows(list(1))", "const got = list(1)\n    setRows(got)")) eq(r(s), List.of("await 없이 결과를 쓴 호출: list()"));
+    for (String s : List.of("list(1).then(setRows)", "const got = list(1)\n    got.then(r => setRows(r))", "const a = list(1), b = list(2)\n    Promise.all([a, b]).then(r => setRows(r))", "setJob(list(1))\n    job.then(r => setRows(r))", "return list(1)")) eq(r(s), List.of());
+    for (String s : List.of("this.list = this.load()", "const got = this.load()\n      this.list = got")) eq(FrontCheck.problems("A.vue", o(""), o(s)), List.of("await 없이 결과를 쓴 호출: this.load()"));
+    for (String s : List.of("this.wait = this.load()\n      this.wait.then(() => { this.no = 1 })", "this.load().then(r => { this.list = r })")) eq(FrontCheck.problems("A.vue", o(""), o(s)), List.of());
+    // 받은 값의 안쪽
+    for (String s : List.of("orders.push(o)", "orders.sort()")) eq(r(s), List.of("props 를 직접 바꾼다: " + s.replaceAll("\\(.*", "()")));
+    eq(r("orders[0].nm = 'a'"), List.of("props 를 직접 바꾼다: orders[0].nm ="));
+    for (String s : List.of("history.push('/a')", "inputRef.current = o", "fields.push({})", "rest.nm = 'a'", "const next = [...orders].sort()", "const orders = [o]\n    orders.push(o)", "orders.slice().sort()", "rows.map(orders => { orders.nm = 'a' })")) eq(r(s), List.of());
+    eq(FrontCheck.problems("A.vue", o(""), o("this.member.nm = ''\n      this.items.push(1)")), List.of("props 를 직접 바꾼다: this.member.nm =, this.items.push()"));
+    eq(FrontCheck.problems("A.vue", o(""), o("const next = [...this.items]\n      next.push(this.member.nm)\n      this.items.slice().sort()")), List.of());
+    eq(FrontCheck.problems("A.vue", o(""), o("").replace("<p>", "<input v-model=\"member.nm\"><p>")), List.of("props 를 직접 바꾼다: v-model=\"member.nm\""));
+    eq(FrontCheck.problems("A.vue", o(""), o("").replace("<p>", "<p v-for=\"member in list\" :key=\"member.id\"><input v-model=\"member.nm\"></p><p>")), List.of());
+    // 예전부터 받은 객체를 바로 고치는 파일
+    eq(FrontCheck.problems("A.vue", o("this.member.nm = ''"), o("this.member.nm = ''\n      this.member.no = 1")), List.of());
+    String props = "const props = defineProps({ rows: Array, id: String })";
+    eq(FrontCheck.problems("A.vue", setup("<p>a</p>", props), setup("<p>a</p>", props + "\nfunction f(r) {\n  props.rows.push(r)\n  props.rows[0].nm = ''\n}")), List.of("props 를 직접 바꾼다: props.rows.push(), props.rows[0].nm ="));
+    eq(FrontCheck.problems("A.vue", setup("<p>a</p>", props), setup("<p>a</p>", props + "\nfunction f(r) {\n  const next = [...props.rows].sort()\n  return props.rows.slice().reverse()\n}")), List.of());
+  }
+
+  /** 세미콜론 없는 선언의 끝. */
+  private static void declarations() {
+    String tail = "\n\nconst save = (row: Row) => row\n";
+    for (String head : List.of("const cache = window as Win<Row>", "const row = ref(null) as Ref<Row<string>>", "type Row = z.infer<typeof Schema>")) eq(FrontCheck.units("a.ts", head + tail).stream().map(u -> (head + tail).substring(u.from(), u.to())).filter(t -> t.contains("save")).toList(), List.of(tail.strip()));
+    for (String head : List.of("let timer: number", "let timer: Map<string, Row> | undefined")) eq(FrontCheck.units("a.ts", head + tail).stream().map(FrontCheck.Unit::name).toList(), List.of("save"));
+    String icon = "const icon = <Icon\n  name=\"a\"\n  size={3}\n/>\nconst text = <b>a</b>\nconst n = 1\n";
+    eq(FrontCheck.units("a.jsx", icon).stream().map(u -> icon.substring(u.from(), u.to()).lines().count()).toList(), List.of(4L, 1L, 1L));
+    // 비교와 여러 줄 타입은 다음 줄로 이어진다.
+    for (String one : List.of("const over = rows.length >\n  MAX", "const map: Record<\n  string,\n  Row\n> = {}", "const kind:\n  | 'a'\n  | 'b' = 'a'")) eq(FrontCheck.units("a.ts", one + tail).stream().map(u -> (one + tail).substring(u.from(), u.to())).toList(), List.of(one, tail.strip()));
+    // 제네릭 함수 타입은 태그가 아니다.
+    eq(FrontCheck.problems("A.tsx", "", "type Pick = <T>(rows: T[]) => T\nexport const A = () => (<Table><Row>a</Row></Table>)\n").toString().contains("짝이 맞지 않는다"), false);
+    eq(FrontCheck.problems("A.jsx", "", "export const A = () => (<T>(a)<b>x</T>)\n").toString().contains("태그 짝이 맞지 않는다"), true);
+    eq(FrontDoc.of("index.ts", "export type * from './order'\nexport * as api from './api'\n").exportAll, List.of("./order"));
+    // 「>」 를 빠뜨린 script
+    FrontDoc.of("a.jsp", "<body>\n<script type=\"text/javascript\"\n" + "  total += parseInt(row.qty, 10);\n".repeat(2000) + "</body>");
   }
 
   private static List<String> after(String text) { return FrontCheck.problems("StockList.vue", PAGE, text); }

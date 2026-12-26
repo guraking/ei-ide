@@ -266,6 +266,10 @@ public final class AnswerWholeCheck {
     r = AnswerWhole.of("```js\nimport a from './a'\nexport function saveAll() {\n  a(1)\n}\nexport function list() {\n  a(3)\n}\n```", List.of(full), "");
     eq(r.pieces().get(0).code().contains("function save()"), false);
 
+    // 세미콜론 없는 줄 끝의 「!」 는 다음 줄로 이어지지 않는다.
+    AnswerWhole.Source bang = new AnswerWhole.Source("n.ts", "/p/n.ts", "import p from './p'\nconst id = p.id!\n\nexport function a() {\n  return id\n}\n", false);
+    eq(AnswerWhole.of("```ts\nconst id = p.no!\n```", List.of(bang), "").after().get(0), bang.text().replace("p.id!", "p.no!"));
+
     // 어느 파일의 함수인지 모르면 끼우지 않고 다시 묻는다.
     AnswerWhole.Source other = new AnswerWhole.Source("B.vue", "/p/B.vue", opt.text().replace("get()", "got()"), false);
     String load = "```js\nasync load() {\n  this.a = 2\n}\n```";
@@ -295,7 +299,168 @@ public final class AnswerWholeCheck {
     eq(AnswerWhole.of("StockDto 에 필드를 넣습니다.\n\n" + field, List.of(cond, none), "").failed().size(), 1);
     eq(AnswerWhole.of("필드를 넣습니다.\n\n" + field, List.of(cond, none), "").failed().size(), 0);
 
+    fronts();
     System.out.println("AnswerWholeCheck 통과");
+  }
+
+  /** 화면 조각을 원본에 끼우는 자리. 모르면 끼우지 않고 다시 묻는다. */
+  private static void fronts() {
+    // 줄 앞에 * 이 없는 여러 줄 주석은 닫는 줄까지 그대로다.
+    String note = "import a from './a'\n/*\n  재고 조회\n*/\nexport function list() {\n  return a()\n}\nexport function clear() {\n  return a(0)\n}\n";
+    merged("f.js", note, "export function list() {\n  return a() || []\n}", note.replace("return a()\n", "return a() || []\n"));
+    merged("f.js", note.replace("*/\n", "*/ // eslint\n"), "export function list() {\n  return a() || []\n}", note.replace("*/\n", "*/ // eslint\n").replace("return a()\n", "return a() || []\n"));
+    String doc = "export default {\n  methods: {\n    /**\n     * 재고 조회\n     */\n    async list() {\n      return a()\n    },\n    clear() {\n      return a(0)\n    }\n  }\n}\n";
+    merged("f.js", doc, "async list() {\n  return a() || []\n}", doc.replace("return a()\n", "return a() || []\n"));
+    // 줄 가운데에서 시작하는 메서드
+    String mid = "export default {\n  props: {\n    rows: { default() { return []; } },\n  },\n  methods: {\n    list() {\n      a()\n    },\n  },\n}\n";
+    merged("f.js", mid, "props: {\n  rows: { default() { return [1]; } },\n},\nmethods: {\n  list() {\n    b()\n  },\n},", mid.replace("[]", "[1]").replace("a()", "b()"));
+    merged("f.js", mid, mid.replace("a()", "b()").replace("    rows", "    // 목록\n    rows").replace("props: {\n    // 목록\n", "props: {\n"), mid.replace("a()", "b()"));
+    // 메서드로 쓴 답은 다른 함수 안의 같은 이름 변수와 헷갈리지 않는다.
+    String move = "export default {\n  methods: {\n    down() {\n      const move = (e) => {\n        a(e)\n      }\n      on(move)\n    },\n    move(e) {\n      b(e)\n    },\n  },\n}\n";
+    merged("f.js", move, "move(e) {\n  c(e)\n}", move.replace("b(e)", "c(e)"));
+    asked("f.js", move, "const move = (e) => {\n  c(e)\n}");
+    // 주석이 아주 길어도 된다.
+    String notes = "import x from 'x'\n" + "//  $('#a').val(b)\n".repeat(5000) + "function A() {\n  return 1\n}\n";
+    merged("a.js", notes, "function A() {\n  return 2\n}", notes.replace("return 1", "return 2"));
+
+    // 같은 이름의 지역 변수가 있으면 맨 위의 것이 맞을 때만 바꾼다. 구조 분해로 받은 것은 다른 것이다.
+    String two = "<script setup>\nimport { ref } from 'vue'\nconst rows = ref([])\nconst data = ref()\nasync function search() {\n  const rows = await list()\n  const { data } = await get()\n  apply(rows, data)\n}\n</script>\n";
+    asked("a.vue", two, "const rows = (await list()) ?? []");
+    merged("a.vue", two, "const rows = ref([1])", two.replace("ref([])", "ref([1])"));
+    merged("a.vue", two, "const data = ref({})", two.replace("ref()", "ref({})"));
+    String react = "export const Search = forwardRef(function Search(props, ref) {\n  const onSearch = () => { props.onSearch(q); };\n  return <a ref={ref} onClick={onSearch} />;\n});\nexport const format = (v) => {\n  return v;\n};\n";
+    asked("Search.jsx", react, "const format = (v) => {\n  return v || '';\n};\n\nconst onSearch = () => { props.onSearch(q || ''); };");
+    merged("Search.jsx", react, "const format = (v) => {\n  return v || '';\n};\n\nconst trim = (v) => {\n  return v;\n};", react.replace("  return v;\n};\n", "  return v || '';\n};\n\nconst trim = (v) => {\n  return v;\n};\n"));
+    // 값 없이 만든 변수도 같은 것이다.
+    String bare = "let grid;\nfunction search() {\n  a()\n}\n";
+    merged("a.js", bare, "let grid = null;\nfunction search() {\n  b()\n}", bare.replace("grid;", "grid = null;").replace("a()", "b()"));
+    asked("a.js", "let a = 1, b = 2\nfunction search() {\n  a = 2\n}\n", "let b = 7");
+
+    // 메서드와 이름이 같은 변수가 안에 있어도 메서드 전체를 바꾼다.
+    String text = "<script>\nexport default {\n  computed: {\n    text() {\n      let text = this.template\n      return text\n    },\n    size() {\n      return 1\n    }\n  }\n}\n</script>\n";
+    merged("a.vue", text, "text() {\n  let text = this.template || ''\n  return text\n}", text.replace("this.template", "this.template || ''"));
+
+    // import 없이 쓴 script 는 줄여 쓴 것이다. 통째로 쓴 것이면 lang · setup 을 빠뜨려도 남긴다.
+    String ts = "<script setup lang=\"ts\">\nimport { ref } from 'vue'\nimport { get } from '@/api'\n\nconst rows = ref([])\nasync function search() {\n  rows.value = await get()\n}\n</script>\n\n<template>\n  <p @click=\"search\">{{ rows }}</p>\n</template>\n";
+    String script = ts.substring(0, ts.indexOf("\n<template>")).replace(" lang=\"ts\"", "").replace("await get()", "(await get()) ?? []");
+    merged("b.vue", ts, script.replaceAll("import .*\n", ""), ts.replace("await get()", "(await get()) ?? []"));
+    merged("b.vue", ts, script, ts.replace("await get()", "(await get()) ?? []"));
+    merged("b.vue", ts, script.replace(" setup", ""), ts.replace("await get()", "(await get()) ?? []"));
+
+    // 글꼴을 넣은 style
+    String font = "<style>\n@font-face { src: url(data:font/woff2;base64," + "A".repeat(200_000) + ") }\n.a { x: 1 }\n</style>\n";
+    long start = System.nanoTime();
+    eq(AnswerLoss.of("a.vue", font, font.replace(".a {", ".b {")).toString().contains("빠진 style: .a"), true);
+    eq(System.nanoTime() - start < 5_000_000_000L, true);
+
+    // 놓을 자리의 모양과 다르게 쓴 것은 끼우지 않는다.
+    String vue = "<template>\n  <a @click=\"search\">{{ total }}</a>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { rows: [] }\n  },\n  computed: {\n    total() {\n      return this.rows.length\n    }\n  },\n  created() {\n    this.search()\n  },\n  methods: {\n    async search() {\n      this.rows = await get()\n    },\n    clear() {\n      this.rows = []\n    }\n  }\n}\n</script>\n";
+    String sought = vue.replace("this.rows = await get()", "this.rows = (await get()) || []");
+    merged("O.vue", vue, "async search() {\n  this.rows = (await get()) || []\n}", sought);
+    merged("O.vue", vue, "search: async function () {\n  this.rows = (await get()) || []\n}", sought.replace("async search()", "search: async function ()"));
+    for (String code : List.of("async function search() {\n  this.rows = []\n}", "const search = async () => {\n  this.rows = []\n}")) asked("O.vue", vue, code);
+    asked("b.vue", ts, "async search() {\n  rows.value = []\n}");
+    String cls = "class Form extends Component {\n  constructor(props) {\n    super(props);\n  }\n\n  load() {\n    a();\n  }\n\n  save() {\n    b();\n  }\n\n  render() {\n    return <a onClick={this.save} />;\n  }\n}\n";
+    asked("Form.jsx", cls, "const save = () => {\n  c();\n};");
+    asked("Form.jsx", cls, "function save() {\n  c();\n}");
+    merged("Form.jsx", cls, "save = () => {\n  c();\n}", cls.replace("save() {\n    b();", "save = () => {\n    c();"));
+    String obj = "var Order = {\n    init: function() {\n        a();\n    },\n    search: function() {\n        b();\n    },\n    render: function() {\n        c();\n    }\n};\n";
+    asked("order.js", obj, "Order.search = function() {\n    d();\n};");
+    merged("order.js", obj, "search: function() {\n    d();\n}", obj.replace("b();", "d();"));
+
+    // 새 메서드는 답이 쓴 블록(methods · computed · 맨 바깥)에 넣는다.
+    String mounted = sought.replace("    this.search()\n  },\n", "    this.search()\n  },\n\n  mounted() {\n    this.clear()\n  },\n");
+    merged("O.vue", vue, "export default {\n  methods: {\n    async search() {\n      this.rows = (await get()) || []\n    }\n  },\n  mounted() {\n    this.clear()\n  }\n}", mounted);
+    merged("O.vue", vue, "mounted() {\n  this.clear()\n},\nasync search() {\n  this.rows = (await get()) || []\n}", mounted);
+    String has = vue.replace("rows: [] }", "rows: [], busy: false }").replace("      return this.rows.length\n    }\n", "      return this.rows.length\n    },\n\n    has() {\n      return this.rows.length > 0\n    }\n");
+    merged("O.vue", vue, "data() {\n  return { rows: [], busy: false }\n},\ncomputed: {\n  has() {\n    return this.rows.length > 0\n  }\n}", has);
+    asked("O.vue", vue, "data() {\n  return { rows: [], busy: false }\n},\nexcel() {\n  a()\n}");
+    asked("O.vue", vue, "computed: {\n  search() {\n    return 1\n  }\n}");
+
+    // 컴포넌트 · setup() 안의 변수를 다시 적은 것은 두 번 넣지 않는다.
+    String list = "export default function List() {\n  const columns = [\n    { title: '이름' },\n  ];\n  const [rows, setRows] = useState([]);\n\n  const search = () => {\n    load();\n  };\n\n  return <Table columns={columns} rows={rows} onSearch={search} />;\n}\n";
+    String searched = list.replace("load();", "load(1);");
+    merged("List.jsx", list, "const [rows, setRows] = useState([]);\n\nconst search = () => {\n  load(1);\n};", searched);
+    merged("List.jsx", list, "const columns = [\n  { title: '이름' },\n  { title: '메일' },\n];\n\nconst search = () => {\n  load(1);\n};", searched.replace("'이름' },\n", "'이름' },\n    { title: '메일' },\n"));
+    merged("List.jsx", list, "const [rows, setRows] = useState([]);\nconst [busy, setBusy] = useState(false);\n\nconst search = () => {\n  load(1);\n};", searched.replace("useState([]);\n", "useState([]);\n\n  const [busy, setBusy] = useState(false);\n"));
+    String use = "export function useOrder() {\n  const rows = ref([])\n  const load = async () => {\n    rows.value = await get()\n  }\n  return { rows, load }\n}\n";
+    merged("useOrder.js", use, "const rows = ref([])\n\nconst load = async () => {\n  rows.value = []\n}", use.replace("await get()", "[]"));
+
+    // 다른 파일이라고 적은 코드는 끼우지 않는다.
+    String api = "import request from '@/r'\n\nexport function fetchList(p) {\n  return request('/order', p)\n}\n\nexport function remove(no) {\n  return request('/order/' + no)\n}\n";
+    AnswerWhole.Source order = front("order.js", api);
+    AnswerWhole.Source user = front("user.js", api.replace("order", "user").replace("remove", "drop"));
+    String fetch = "export function fetchList(p) {\n  return request('/user', p || {})\n}";
+    eq(AnswerWhole.of("```js\n// src/api/user.js\n" + fetch + "\n```", List.of(order), "").after().get(0), null);
+    AnswerWhole.Result r = AnswerWhole.of("`src/api/user.js` 에 넣습니다.\n```js\nexport function remove(no) {\n  return request('/user/' + no)\n}\n```", List.of(order, user), "");
+    eq(r.after(), java.util.Arrays.asList(null, null));
+    eq(r.failed().size(), 1);
+    // 코드의 첫 줄에만 파일 이름을 적은 답, 두 파일에 같은 코드를 쓴 답
+    r = AnswerWhole.of("```js\n// src/api/user.js\n" + fetch + "\n```", List.of(order, user), "");
+    eq(r.failed(), List.of());
+    eq(r.after(), java.util.Arrays.asList(null, user.text().replace("'/user', p", "'/user', p || {}")));
+    AnswerWhole.Source a = front("A.vue", ts);
+    AnswerWhole.Source b = front("B.vue", ts.replace("<p ", "<b ").replace("</p>", "</b>"));
+    String same = "```js\nasync function search() {\n  rows.value = []\n}\n```\n";
+    String block = "<<<<<<< SEARCH\n  rows.value = await get()\n=======\n  rows.value = []\n>>>>>>> REPLACE\n";
+    for (String code : List.of(same, block)) {
+      r = AnswerWhole.of("`A.vue`\n" + code + "`B.vue`\n" + code, List.of(a, b), "");
+      eq(r.failed(), List.of());
+      eq(r.after(), List.of(a.text().replace("await get()", "[]"), b.text().replace("await get()", "[]")));
+      // 같은 파일에 되풀이한 것은 한 번만 넣는다.
+      eq(AnswerWhole.of("`A.vue`\n" + code + "`A.vue`\n" + code, List.of(a, b), "").failed(), List.of());
+    }
+
+    // 뒤의 코드는 앞의 코드를 넣은 글에 끼운다.
+    r = AnswerWhole.of("```js\nimport { ref, watch } from 'vue'\nimport day from 'day'\nconst busy = ref(false)\nasync function search() {\n  rows.value = []\n}\n```\n그리고\n```js\nimport { ref, nextTick } from 'vue'\nimport day from 'day'\nconst busy = ref(false)\nconst rows = ref([day()])\n```", List.of(a), "");
+    eq(r.failed(), List.of());
+    eq(r.after().get(0), ts.replace("import { ref } from 'vue'\n", "import { ref, watch, nextTick } from 'vue'\nimport day from 'day'\n").replace("ref([])\n", "ref([day()])\nconst busy = ref(false)\n\n").replace("await get()", "[]"));
+
+    // 클래스 · 컴포넌트 · 객체를 줄여 썼으면 쓴 것만 바꾼다.
+    String saved = cls.replace("b();", "c();");
+    merged("Form.jsx", cls, "class Form extends Component {\n  save() {\n    c();\n  }\n}", saved);
+    merged("Form.jsx", cls, "class Form extends Component {\n  // ... 기존 코드\n  save() {\n    c();\n  }\n  // ... 기존 코드\n}", saved);
+    merged("order.js", obj, "var Order = {\n    // ... 기존 코드\n    search: function() {\n        d();\n    },\n    // ... 기존 코드\n};", obj.replace("b();", "d();"));
+    merged("List.jsx", list, "export default function List() {\n  // ... 기존 코드\n  const search = () => {\n    load(1);\n  };\n  // ... 기존 코드\n}", searched);
+    asked("List.jsx", list, "const search = () => {\n  busy();\n  // ... 기존 코드\n};");
+    merged("O.vue", vue, "<template>\n  <!-- ... 기존 코드 -->\n</template>\n\n" + sought.substring(sought.indexOf("<script>")), sought);
+    asked("O.vue", vue, "<template>\n  <!-- ... 기존 코드 -->\n  <b>1</b>\n</template>");
+
+    // 파일의 첫 줄부터 썼어도 template 이 없으면 통째로 쓴 답이 아니다.
+    String mount = ts.replace("</script>", "onMounted(() => {\n  search()\n})\n</script>");
+    asked("M.vue", mount, mount.substring(0, mount.indexOf("\n<template>")).replace("  search()\n})", "  search(1)\n})").replaceAll("const rows = .*\n", ""));
+    String store = "const state = {\n  list: []\n}\n\nconst mutations = {\n  SET(state, v) {\n    state.list = v\n  }\n}\n\nexport default { state, mutations }\n";
+    merged("store.js", store, "const state = {\n  list: [],\n  total: 0\n}\n\nconst mutations = {\n  SET(state, v) {\n    state.list = v\n  }\n}", store.replace("list: []\n", "list: [],\n  total: 0\n"));
+    // 줄여 쓴 것이나 이어지지 않는 줄은 조용히 버리지 않는다.
+    asked("M.vue", mount, "async function search() {\n  rows.value = []\n}\n\nsearch(1)");
+
+    // 첫 줄 위에 파일 이름 · 새 import 를 더 썼거나 차례를 바꾼, 통째로 쓴 답
+    merged("O.vue", vue, "<!-- O.vue -->\n" + sought, sought);
+    merged("O.vue", vue, sought.substring(sought.indexOf("<script>")) + "\n" + sought.substring(0, sought.indexOf("\n<script>")), sought);
+    String router = "import Vue from 'vue'\nimport Router from 'vue-router'\n\nVue.use(Router)\n\nexport default new Router({\n  routes: [\n    { path: '/', component: Home }\n  ]\n})\n";
+    for (String head : List.of("// src/router/index.js\n", "import Order from '@/Order.vue'\n")) {
+      r = AnswerWhole.of("```js\n" + head + router.replace("Home }", "Home },\n    { path: '/order', component: Order }") + "```", List.of(front("index.js", router)), "");
+      eq(r.failed(), List.of());
+      eq(r.pieces().get(0).source(), 0);
+      has(r.pieces().get(0).code(), "Vue.use(Router)", "path: '/order'");
+    }
+    String jsp = "<%@ page contentType=\"text/html\" %>\n<script>\nfunction search() {\n  a();\n}\n</script>\n<form id=\"frm\">\n  <p>1</p>\n</form>\n";
+    eq(AnswerWhole.of("```jsp\n<%-- o.jsp --%>\n" + jsp.replace("a();", "b();") + "```", List.of(front("o.jsp", jsp)), "").pieces().get(0).source(), 0);
+    asked("o.jsp", jsp, jsp.substring(0, jsp.indexOf("<form")).replace("a();", "b();") + "<!-- ... 기존 코드 -->");
+  }
+
+  private static AnswerWhole.Source front(String name, String text) { return new AnswerWhole.Source(name, "/p/src/api/" + name, text, false); }
+
+  private static void merged(String name, String text, String code, String want) {
+    AnswerWhole.Result r = AnswerWhole.of("```js\n" + code + "\n```", List.of(front(name, text)), "");
+    eq(r.after().get(0), want);
+    eq(r.failed(), List.of());
+  }
+
+  private static void asked(String name, String text, String code) {
+    AnswerWhole.Result r = AnswerWhole.of("```js\n" + code + "\n```", List.of(front(name, text)), "");
+    eq(r.after().get(0), null);
+    eq(r.failed().size(), 1);
   }
 
   private static void eq(Object got, Object want) { if (!java.util.Objects.equals(got, want)) throw new AssertionError("got=" + got + "\nwant=" + want); }

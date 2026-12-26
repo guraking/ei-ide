@@ -212,6 +212,173 @@ public class FrontLinksCheck {
     eq(null, FrontLinks.without("자식 컴포넌트가 받지 않는 props: color (Btn.vue)", "color 를 받게 한다"));
   }
 
+  /** 앞의 답이 고쳐 두고 반영하지 않은 것은 이미 있는 소스로 친다. */
+  private static void drafts() {
+    String grid = "/w/app/src/views/OrderGrid.vue";
+    String other = "/w/app/src/views/Other.vue";
+    Work w = project();
+    Map<String, String> after = new LinkedHashMap<>();
+    after.put(grid, GRID.replace("rows: Array", "list: Array").replace("in rows", "in list"));
+    after.put(other, w.text(other).replace("label=\"a\"", "label=\"b\""));
+    eq(Map.of(), FrontLinks.problems(w, after, Set.of(other), ""));
+    eq(Map.of(LIST, List.of("자식 컴포넌트가 받지 않는 props: rows (OrderGrid.vue)")), FrontLinks.problems(w, after, Set.of(grid), ""));
+    // 앞의 답에서 등록한 키 · 만든 파일은 있는 것이다.
+    after.put("/w/app/src/locales/ko.json", "{ \"order\": { \"title\": \"주문\", \"memo\": \"메모\" } }");
+    after.put("/w/app/src/api/stock.js", "export const a = 1\n");
+    after.put(other, w.text(other).replace("<el-form />", "{{ $t('order.memo') }}<OrderGrid :list=\"[]\" />").replace("<script setup>\n", "<script setup>\nimport OrderGrid from './OrderGrid.vue'\nimport { a } from '@/api/stock'\n"));
+    eq(Map.of(), FrontLinks.problems(w, after, Set.of(other), ""));
+    // 뒤 단계에서 고칠 파일에 있어야 하는 것
+    String later = "src/api/order.js 저장 API 저장하는 함수를 더한다\nsrc/views/OrderGrid.vue 표 건수를 받아 표 아래에 보인다\n";
+    eq(null, FrontLinks.without("그 파일이 내보내지 않는 이름: saveOrder (@/api/order)", later));
+    eq(null, FrontLinks.without("자식 컴포넌트가 받지 않는 props: total (OrderGrid.vue)", later));
+    eq("자식 컴포넌트가 받지 않는 props: total (Btn.vue)", FrontLinks.without("자식 컴포넌트가 받지 않는 props: total (Btn.vue), page (OrderGrid.vue)", later));
+    eq("그 파일이 내보내지 않는 이름: a (./list)", FrontLinks.without("그 파일이 내보내지 않는 이름: a (./list)", "order list 화면"));
+  }
+
+  /** import 경로와 내보낸 이름. */
+  private static void modules() {
+    String page = "/w/app/src/views/A.vue";
+    String bare = "<template><p /></template>\n<script setup>\nimport { h } from 'vue'\n</script>\n";
+    // 별칭이 가리키는 폴더가 프로젝트에 있을 때만 없는 파일이라고 한다.
+    Work w = new Work() {
+      @Override public List<String> aliases(String from, String spec) { return FrontAlias.targets("alias: {\n '@common': resolve('../common/src'),\n '@gen': resolve('../gen'),\n 'vue': 'vue/dist/vue.esm.js'\n}", spec).stream().map(t -> "/w/app/" + t).toList(); }
+    };
+    w.file("/w/common/src/components/Btn.vue", "<template><b /></template>");
+    for (String ok : List.of("import Btn from '@common/components/Btn.vue'", "import a from '@gen/a'", "import Vue from 'vue'", "import x from '@commons/x'")) eq(List.of(), changed(w, page, bare, bare.replace("import { h }", ok + "\nimport { h }")));
+    eq(List.of("없는 파일의 import: @common/components/Paging.vue"), changed(w, page, bare, bare.replace("import { h }", "import P from '@common/components/Paging.vue'\nimport { h }")));
+    // baseUrl: 첫 폴더가 있는 것만, node_modules 에 있으면 라이브러리다.
+    w = new Work() {
+      @Override public List<String> aliases(String from, String spec) { return List.of("/v/src/" + spec); }
+    };
+    w.file("/v/src/components/Modal.js", "export default 1\n").file("/v/src/charts/a.js", "export default 1\n");
+    w.disk.add("/v/node_modules/charts");
+    eq(List.of("없는 파일의 import: components/CartPanel"), changed(w, "/v/src/A.vue", bare, bare.replace("import { h }", "import a from 'components/Modal'\nimport b from 'components/CartPanel'\nimport c from 'lodash/get'\nimport e from 'charts/lib/x'\nimport { h }")));
+    // Nuxt: 설정 없이 쓰는 ~/ · @/
+    w = new Work().file("/n/types/product.ts", "export interface Product { id: string }\n");
+    String nuxt = "<script setup lang=\"ts\">\nimport type { Product } from '~/types/product'\n</script>\n";
+    eq(List.of("없는 파일의 import: ~/types/order, @/types/stock"), changed(w, "/n/pages/index.vue", nuxt, nuxt.replace("import type", "import type { O } from '~/types/order'\nimport type { S } from '@/types/stock'\nimport type")));
+    eq(List.of(), changed(w, "/n/pages/b.vue", bare, bare.replace("import { h }", "import type { O } from '~/types/order'\nimport { h }")));
+    // 다시 내보내기
+    w = new Work().file("/r/api/stock.ts", "export const stockApi = { list() {} }\n");
+    String index = "export * from './stock'\n";
+    eq(List.of(), changed(w, "/r/api/index.ts", index, index + "export { stockApi as api } from './stock'\n"));
+    eq(List.of("없는 파일의 import: ./code, ./order", "그 파일이 내보내지 않는 이름: orderApi (./stock)"), changed(w, "/r/api/index.ts", index, index + "export * from './order'\nexport { a } from './code'\nexport { orderApi } from './stock'\n"));
+    // export default 뿐인 파일을 { } 로 받기
+    w = new Work().file("/r/Dialog.jsx", "export default function Dialog(props) { return <p>{props.open}</p>; }\n").file("/r/Card.jsx", "function Card() { return <p />; }\nexport { Card };\nexport default Card;\n");
+    String a = "export const A = () => <p />;\n";
+    eq(List.of("그 파일이 내보내지 않는 이름: Dialog (./Dialog)"), changed(w, "/r/A.jsx", a, "import { Dialog } from './Dialog';\nimport { Card } from './Card';\nimport { default as D } from './Dialog';\n" + a));
+    // API 객체에 없는 함수
+    String api = "export const stockApi = {\n  list(s: S): Promise<Stock[]> { return get<Stock[]>('/a', { ...s }) },\n  detail: (id: number) => http.delete(`/a/${id}`),\n  async save(s: S) {},\n  keys: ['a']\n}\nstockApi.open = () => 1\n";
+    String use = "import { stockApi } from './stock'\nexport const load = () => stockApi.list()\n";
+    w = new Work().file("/r/stock.ts", api);
+    eq(List.of(), changed(w, "/r/b.ts", use, use.replace("stockApi.list()", "[stockApi.detail(1), stockApi.save(), stockApi.open()]")));
+    eq(List.of("그 파일이 내보내지 않는 이름: stockApi.remove (./stock), stockApi.delete (./stock)"), changed(w, "/r/b.ts", use, use.replace("stockApi.list()", "[stockApi.remove(1), stockApi.delete(1)]")));
+    eq(Map.of("/r/b.ts", List.of("그 파일이 내보내지 않는 이름: stockApi.list (./stock)")), FrontLinks.problems(w.file("/r/b.ts", use), Map.of("/r/stock.ts", api.replace("  list(", "  search(")), ""));
+    for (String more : List.of("stockApi[name] = 1", "Object.assign(stockApi, extra)", "register(stockApi)")) eq(List.of(), changed(new Work().file("/r/stock.ts", api + more + "\n"), "/r/b.ts", use, use.replace("list()", "remove()")));
+    for (String more : List.of("[NAME]: 1,", "async [NAME]() {},", "...base,")) eq(List.of(), changed(new Work().file("/r/stock.ts", api.replace("  async save", "  " + more + "\n  async save")), "/r/b.ts", use, use.replace("list()", "remove()")));
+    // 돌려주는 타입이 Promise 인 함수
+    String late = "<template><p /></template>\n<script setup lang=\"ts\">\nimport { ref } from 'vue'\nimport { stockApi, now } from './stock'\nconst rows = ref([])\nasync function load() {\n  rows.value = await stockApi.list()\n}\n</script>\n";
+    w = new Work().file("/r/stock.ts", api + "export function now(): Promise<number> | number { return cached() }\n");
+    eq(List.of("await 없이 결과를 쓴 호출: stockApi.list()"), changed(w, "/r/L.vue", late, late.replace("await stockApi", "stockApi")));
+    eq(List.of(), changed(w, "/r/L.vue", late, late.replace("await stockApi.list()", "now()")));
+  }
+
+  /** 자식 컴포넌트를 찾는 여러 모양. */
+  private static void kids() {
+    String page = "/w/app/src/views/A.vue";
+    String title = "<template><h2>{{ title }}</h2></template>\n<script setup lang=\"ts\">\ndefineProps<{ title: string }>()\n</script>\n";
+    // 어느 요소에나 붙는 속성
+    eq(List.of(), vue("label=\"조회\"", "label=\"조회\" inert spellcheck=\"false\" inputmode=\"numeric\" translate=\"no\""));
+    // index.ts 로 다시 내보낸 script setup 화면
+    for (String index : List.of("export { default as PageTitle } from './PageTitle.vue'\n", "import PageTitle from './PageTitle.vue'\nexport { PageTitle }\n", "export * from './title'\n")) {
+      Work w = new Work().file("/w/ui/PageTitle.vue", title).file("/w/ui/index.ts", index).file("/w/ui/title.ts", "import T from './PageTitle.vue'\nexport { T as PageTitle }\n");
+      String has = "<template><PageTitle title=\"a\" /></template>\n<script setup>\nimport { PageTitle } from '../ui'\n</script>\n";
+      eq(List.of("자식 컴포넌트가 받지 않는 props: subtitle (PageTitle.vue)"), changed(w, "/w/app/A.vue", has, has.replace("title=\"a\"", "title=\"a\" subtitle=\"b\"")));
+    }
+    // 소문자로 쓴 태그. HTML 의 것은 아니다.
+    Work w = project().file("/w/app/src/views/Pagination.vue", title).file("/w/app/src/views/Table.vue", title);
+    String has = "<template><div><pagination title=\"a\" /><table></table></div></template>\n<script>\nimport Pagination from './Pagination'\nimport Table from './Table'\nexport default { components: { Pagination, Table } }\n</script>\n";
+    eq(List.of("자식 컴포넌트가 받지 않는 props: page-count (Pagination.vue)"), changed(w, page, has, has.replace("<table>", "<table border=\"1\">").replace("title=\"a\"", ":page-count=\"1\"")));
+    // Nuxt 의 폴더 이름을 앞에 붙인 컴포넌트
+    w = new Work().file("/n/components/product/Card.vue", "<template><div>{{ product }}</div></template>\n<script setup>\ndefineProps({ product: Object })\ndefineEmits(['buy'])\n</script>\n");
+    has = "<template><div><ProductCard :product=\"p\" @buy=\"b\" /></div></template>\n<script setup>\nconst p = 1\nconst b = 2\n</script>\n";
+    w.file("/n/pages/b.vue", has);
+    eq(List.of(), changed(w, "/n/pages/a.vue", has, has.replace("<div>", "<div><LazyProductCard :product=\"p\" />")));
+    eq(List.of("자식 컴포넌트가 받지 않는 props: item (Card.vue)", "자식 컴포넌트가 알리지 않는 이벤트: @purchase (Card.vue)"), changed(w, "/n/pages/a.vue", has, has.replace(":product", ":item").replace("@buy", "@purchase")));
+    eq(List.of("import 하지 않았거나 없는 컴포넌트: <ProductFilter>"), changed(w, "/n/pages/a.vue", has, has.replace("<div>", "<div><ProductFilter />")));
+    // 폴더 이름과 앞이 같은 라이브러리 태그
+    w = new Work().file("/n/components/el/Table.vue", "<template><div /></template>\n<script setup>\ndefineProps({ list: Array })\n</script>\n").file("/n/pages/b.vue", "<template><div><el-table /><el-input /></div></template>");
+    eq(List.of(), changed(w, "/n/pages/a.vue", "<template><p /></template>", "<template><el-table :data=\"[]\" /></template>"));
+    // React: 감싼 컴포넌트와 props 로 받는 컴포넌트
+    String use = "import Modal from './Modal';\nexport function A() { return <Modal open={true} title=\"a\">b</Modal>; }\n";
+    for (String modal : List.of("export default function Modal(props) { const { open, title, onClose = () => {} } = props; return <p>{title}{props.children}</p>; }", "const Modal = props => <p title={`${props.title}`}>{props.open}{props.onClose}</p>;\nexport default Modal;",
+                                "const Modal = React.memo(({ open, title, onClose }) => <p>{title}</p>);\nexport default Modal;", "export default forwardRef<HTMLDivElement, Props>(function Modal({ open, title, onClose }, ref) { return <p ref={ref}>{title}</p>; });",
+                                "function Modal({ open, title, onClose }) { return <p>{title}</p>; }\nModal.propTypes = { open: PropTypes.bool, size: PropTypes.string };\nexport default React.memo(Modal);")) {
+      w = new Work().file("/r/Modal.jsx", modal + "\n");
+      eq(List.of("자식 컴포넌트가 받지 않는 props: visible (Modal.jsx)"), changed(w, "/r/A.jsx", use, use.replace("open=", "visible=")));
+      eq(List.of(), changed(w, "/r/A.jsx", use, use.replace("open=", (modal.contains("size") ? "size=\"s\" " : "") + "key=\"k\" onClose={close} open=")));
+    }
+    for (String modal : List.of("export default function Modal(props) { return <Base {...props} title={props.title} />; }", "export default function Modal(props) { const { title, ...rest } = props; return <p {...rest}>{title}</p>; }", "export default function Modal(props) { const s = useModal(props); return <p>{props.title}</p>; }",
+                                "const Modal = memo(({ title, ...rest }) => <p {...rest}>{title}</p>);\nexport default Modal;", "export default connect(map)(Modal);\nfunction Modal({ title }) { return <p>{title}</p>; }", "export default class Modal extends Component { render() { return <p>{this.props.title}</p>; } }"))
+      eq(List.of(), changed(new Work().file("/r/Modal.jsx", modal + "\n"), "/r/A.jsx", use, use.replace("open=", "visible=")));
+    // 다른 파일의 타입에 적고 쓰지 않는 props
+    for (String type : List.of("import { ModalProps } from './types';\n", "import { ModalProps as Base } from './types';\ntype ModalProps = Base & { b: string };\n", "import { ModalProps as Base } from './types';\ninterface ModalProps extends Base { b: string }\n")) {
+      w = new Work().file("/r/types.ts", "export interface ModalProps { open: boolean; title: string; size?: string }\n").file("/r/Modal.tsx", type + "export default function Modal(props: ModalProps) { return <p>{props.open}{props.title}</p>; }\n");
+      eq(List.of(), changed(w, "/r/A.tsx", use, use.replace("open=", "size=\"s\" open=")));
+      eq(List.of("자식 컴포넌트가 받지 않는 props: visible (Modal.tsx)"), changed(w, "/r/A.tsx", use, use.replace("open=", "visible=")));
+    }
+    w = new Work().file("/r/Modal.tsx", "import { ModalProps } from 'antd';\nexport default function Modal({ open, title }: ModalProps) { return <p>{open}{title}</p>; }\n");
+    eq(List.of(), changed(w, "/r/A.tsx", use, use.replace("open=", "size=\"s\" open=")));
+  }
+
+  /** 새 키와 class 를 w 에 있는 것으로 치는가. */
+  private static void names() {
+    String page = "/w/app/src/views/A.vue";
+    String has = "<template><p class=\"wrap\">{{ $t('order.title') }}</p></template>\n<script setup>\n</script>\n";
+    record One(String file, String text, String code, String wrong) {}
+    String ko = "{ \"order\": { \"title\": \"a\", \"save\": \"b\", \"status_A\": \"1\" }, \"stock\": { \"memo\": \"{n}개\", \"popup\": { \"close\": \"x\" } } }";
+    for (One o : List.of(new One("ko.json", ko, "$t('order.status_' + s)", ""), new One("ko.json", ko, "$t('order.remove', '삭제')", ""), new One("ko.json", ko, "t('order.remove', { count: 1, defaultValue: '삭제' })", ""), new One("ko.json", ko, "f.formatMessage({ id: 'order.remove', defaultMessage: '삭제' })", ""),
+                         new One("ko.json", ko, "t('order.save', { count: 1 })", ""), new One("ko.json", ko, "t('order.remove', { count: 1 })", "order.remove"), new One("ko.json", ko, "$t('common.stock.popup.close')", ""),
+                         // 다른 묶음에 있는 이름 · 더 안쪽 이름 · 있는 키의 앞부분
+                         new One("ko.json", ko, "$t('order.memo')", "order.memo"), new One("ko.json", ko, "$t('order.close')", "order.close"), new One("ko.json", "{ \"order.title\": \"a\" }", "$t('order.tit')", "order.tit"), new One("ko.json", "{ \"page\": { \"order\": { \"title\": 1 } } }", "$t('screen.order.title')", "screen.order.title"),
+                         new One("ko.yml", "order:\n  title: a\n  popup: &p\n    save: b\nstock:\n  memo: c\n  popup: *p\n", "$t('order.popup.save') + $t('stock.popup.save')", ""), new One("ko.yml", "order:\n  title: a\nstock:\n  memo: c\n", "$t('order.memo')", "order.memo"),
+                         new One("ko.js", "import order from './orderKo'\nexport default { page: { order, ok: 1 }, order: { title: 'a' } }", "$t('page.order.save')", ""), new One("ko.js", "export default { order: { title: 'a', ...common, close: wrap({ ok: 'b' }) } }", "$t('order.save') + $t('order.close.ok')", ""),
+                         new One("ko.js", "const order = { title: 'a', memo: 'b' }\nexport default { page: { order } }", "$t('page.order.memo')", ""), new One("ko.js", "export default { order: { title: 'a' }, stock: { memo: 'b' } }", "$t('order.memo')", "order.memo"))) {
+      Work w = project().file("/w/app/src/locales/orderKo.js", "export default { save: 'b' }\n");
+      w.extras.remove("/w/app/src/locales/ko.json");
+      if (o.file.endsWith(".js")) w.file("/w/app/src/locales/" + o.file, o.text);
+      else w.extras.put("/w/app/src/locales/" + o.file, o.text);
+      eq(o.wrong.isEmpty() ? List.of() : List.of("소스에 없는 다국어 키(지어내지 말고 있는 키나 빈 문자열로): " + o.wrong), changed(w, page, has, has.replace(" }}", " }}{{ " + o.code + " }}")));
+    }
+    for (One o : List.of(new One("b.scss", ".btn { @each $k, $v in $c { &-#{$k} { x: 1 } } }", "btn-danger", ""), new One("b.less", ".btn { &-@{i} { x: 1 } }", "btn-danger", ""), new One("b.scss", "$ns: 'app';\n.#{$ns}-card { x: 1 }", "app-card", ""), new One("b.less", ".@{ns} { &-item { x: 1 } }", "app-item", ""),
+                         new One("b.scss", ".card { @at-root #{&}-title { x: 1 } }", "card-title", ""), new One("b.scss", "@include b(order) { @include e(title) { x: 1 } }", "order__title", ""), new One("b.scss", "@include b(order) { @include e(title) { x: 1 } }", "order__head", "order__head"),
+                         new One("b.scss", "$ns: 'app';\n.#{$ns}-card { x: 1 }", "app-head", "app-head"), new One("b.scss", ".btn { &-#{$k} { x: 1 } }", "card-danger", "card-danger"))) {
+      Work w = project();
+      w.extras.put("/w/pub/css/a.css", ".wrap { x: 1 }");
+      w.extras.put("/w/app/src/" + o.file, o.text);
+      eq(o.wrong.isEmpty() ? List.of() : List.of("CSS 와 다른 화면 어디에도 없는 class: " + o.wrong), changed(w, page, has, has.replace("</p>", "</p><b class=\"" + o.code + "\">x</b>")));
+    }
+    eq(List.of(), changed(project().file("/w/app/src/main.ts", "import 'uno.css'\n"), page, has, has.replace("</p>", "</p><b class=\"flex gap-2\">x</b>")));
+  }
+
+  /** 큰 화면 · 큰 스타일 · 긴 낱말에도 금방 끝난다. */
+  private static void large() {
+    long at = System.nanoTime();
+    StringBuilder rows = new StringBuilder();
+    for (int k = 0; k < 1000; k++) rows.append("<el-form-item label=\"a\"><el-input v-model=\"f.a").append(k).append("\" /></el-form-item>\n");
+    StringBuilder made = new StringBuilder();
+    for (int k = 0; k < 400; k++) made.append("m").append(k).append("() { this.f.a").append(k).append(" = 1; return this.f },\n");
+    String big = "<template><div>\n" + rows + "</div></template>\n<script>\nexport default { data() { return { f: {} } }, methods: {\n" + made + "} }\n</script>\n";
+    Work w = new Work().file("/w/src/B.vue", "<template><div><img src=\"data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAA".repeat(3000) + "\"><el-input /></div></template>");
+    eq(List.of(), changed(w, "/w/src/A.vue", big, big.replaceFirst("label=\"a\"", "label=\"b\"")));
+    StringBuilder scss = new StringBuilder();
+    for (int k = 0; k < 5000; k++) scss.append(".block").append(k).append(" { &-title { x: 1 } }\n");
+    w.extras.put("/w/a.scss", scss.toString());
+    String has = "<template><p /></template>\n";
+    eq(List.of("CSS 와 다른 화면 어디에도 없는 class: order0-title, order1-title"), changed(w, "/w/src/C.vue", has, has.replace("<p />", "<p class=\"order0-title order1-title\" />")));
+    eq(true, System.nanoTime() - at < 10_000_000_000L);
+  }
+
   private static void react() {
     String list = "/r/src/OrderList.tsx";
     String text = """
@@ -307,6 +474,11 @@ public class FrontLinksCheck {
     words();
     longRules();
     together();
+    drafts();
+    modules();
+    kids();
+    names();
+    large();
     react();
     jsp();
     alias();

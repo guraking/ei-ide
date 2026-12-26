@@ -71,14 +71,18 @@ public final class AnswerWhole {
 
   /** talk 는 질문과 앞 대화. 여러 쿼리에 같은 줄이 있으면 여기나 답에 id 가 나온 쿼리를 고친다. fresh 는 새 파일의 코드들로, 비슷한 원본과 견주지 않는다. */
   public static Result of(String answer, List<Source> sources, String talk, Set<String> fresh) {
-    String said = AnswerFront.edits(answer.replace("\r", ""), sources, fresh);
+    // 코드에서 만든 묶음마다 고칠 파일, 자리를 찾지 못한 코드.
+    Map<Integer, String> files = new HashMap<>();
+    List<String> unplaced = new ArrayList<>();
+    String said = AnswerFront.edits(answer.replace("\r", ""), sources, fresh, files, unplaced);
     List<String> now = new ArrayList<>();
     for (Source s : sources) now.add(s.text());
     List<String> failed = new ArrayList<>();
     // 원본마다 고친 메서드, 메서드 밖을 고친 곳.
     Map<Integer, Set<String>> units = new LinkedHashMap<>();
     Map<Integer, List<Piece>> outside = new LinkedHashMap<>();
-    Set<String> seen = new LinkedHashSet<>();
+    // 묶음마다 이미 넣은 파일.
+    Map<String, Set<String>> seen = new HashMap<>();
     StringBuilder left = new StringBuilder();
     int from = 0;
     int last = -1;
@@ -87,10 +91,20 @@ public final class AnswerWhole {
       left.append(said, from, b[0]);
       int before = from;
       from = b[1];
-      if (!seen.add(block)) continue;
-      int put = place(block, said.substring(before, b[0]), last, sources, now, talk + "\n" + said, units, outside);
+      String told = said.substring(before, b[0]);
+      Set<String> only = new LinkedHashSet<>();
+      if (files.containsKey(b[0])) only.add(files.get(b[0]));
+      // 같은 묶음을 또 썼으면 다른 파일을 말한 때만 넣는다.
+      else if (seen.containsKey(block)) for (Source s : sources) if (s.path() != null && mentioned(told, s.name())) only.add(s.path());
+      if (seen.containsKey(block)) {
+        only.removeAll(seen.get(block));
+        if (only.isEmpty()) continue;
+      }
+      int put = place(block, told, last, only, sources, now, talk + "\n" + said, units, outside);
+      Set<String> done = seen.computeIfAbsent(block, x -> new LinkedHashSet<>());
       if (put >= 0) {
         last = put;
+        if (sources.get(put).path() != null) done.add(sources.get(put).path());
         left.append(HOLE);
       }
       else {
@@ -143,6 +157,7 @@ public final class AnswerWhole {
     }
     for (AiMarkdown.Block b : AiMarkdown.parse(said)) if (b.code() && !AiEdits.marked(b.text()) && !fresh.contains(b.text())) lost.addAll(query(b.text(), sources, pieces));
     if (pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty()) failed.addAll(AnswerFront.loose(said, sources));
+    else failed.addAll(unplaced);
     return new Result(text, pieces, after, List.copyOf(lost), failed);
   }
 
@@ -198,23 +213,23 @@ public final class AnswerWhole {
 
   /**
    * 묶음 하나를 원본에 넣는다. told 는 앞 묶음과 이 묶음 사이의 설명, last 는 앞 묶음을 넣은 원본.
-   * 넣은 원본을, 넣지 못했으면 -1 을 돌려준다.
+   * only 가 비지 않았으면 그 경로의 파일에만 넣는다. 넣은 원본을, 넣지 못했으면 -1 을 돌려준다.
    * 여러 파일에 같은 줄이 있으면 told 에 이름이 나온 파일에만 넣고, 어느 파일인지 모르면 넣지 않는다.
    */
-  private static int place(String block, String told, int last, List<Source> sources, List<String> now, String talk, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
+  private static int place(String block, String told, int last, Set<String> only, List<Source> sources, List<String> now, String talk, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
     // 파일마다 하나(앞 답으로 고친 글이 먼저). 대화에 붙인 글은 path 가 없어 저마다 하나다.
     Map<String, Integer> fits = new LinkedHashMap<>();
     Map<Integer, String> to = new HashMap<>();
     for (int k = 0; k < now.size(); k++) {
       String key = sources.get(k).path() == null ? "#" + k : sources.get(k).path();
-      if (fits.containsKey(key)) continue;
+      if (fits.containsKey(key) || !only.isEmpty() && !only.contains(key)) continue;
       AiEdits.Result r = AiEdits.piece(now.get(k), block);
       String text = r.failed().isEmpty() ? r.text() : within(now.get(k), block, talk);
       if (text == null) continue;
       fits.put(key, k);
       to.put(k, text);
     }
-    int k = choose(block, told, last, sources, List.copyOf(fits.values()));
+    int k = only.size() == 1 && fits.size() == 1 ? fits.values().iterator().next() : choose(block, told, last, sources, List.copyOf(fits.values()));
     if (k < 0) return -1;
     String was = now.get(k);
     if (to.get(k).equals(was)) return k;
@@ -409,7 +424,7 @@ public final class AnswerWhole {
     }
     for (Source s : sources) {
       if (s.answer()) continue;
-      boolean page = s.path() != null && !s.name().endsWith(".xml") && !s.name().endsWith(".java") && wholeFile(s.text(), code);
+      boolean page = s.path() != null && !s.name().endsWith(".xml") && !s.name().endsWith(".java") && wholeFile(s.name(), s.text(), code);
       boolean sql = s.path() == null && SQL_HEAD.matcher(code).find() && AnswerLoss.alike(s.text(), code);
       if (!page && !sql) continue;
       out.addAll(page ? AnswerLoss.of(s.name(), s.text(), code) : raw(s.text(), code));
@@ -424,10 +439,18 @@ public final class AnswerWhole {
     return MapperDoc.isMapperText(before) ? AnswerLoss.of("pasted.xml", before, after) : AnswerLoss.of(null, before, after, before, after);
   }
 
-  static boolean wholeFile(String text, String code) {
-    String a = text.strip().lines().findFirst().orElse("");
-    return !a.isEmpty() && a.strip().equals(code.strip().lines().findFirst().orElse("").strip()) && code.length() * 2 >= text.length();
+  /** 파일을 처음부터 끝까지 다시 쓴 글인가. 첫 줄 위에 파일 이름 · 새 import 를 더 썼거나 template · script 의 차례를 바꾼 것도 받는다. */
+  static boolean wholeFile(String name, String text, String code) {
+    if (code.length() * 2 < text.length() || AiEdits.elided(text, code)) return false;
+    String first = head(text);
+    if (first.isEmpty()) return false;
+    return (sameHead(text, code) || code.lines().anyMatch(l -> l.strip().equals(first)) && AnswerFront.kept(text, code)) && AnswerFront.ends(name, text, code);
   }
+
+  /** 첫 줄이 같은가. */
+  static boolean sameHead(String text, String code) { return head(text).equals(head(code)); }
+
+  private static String head(String text) { return text.strip().lines().findFirst().orElse("").strip(); }
 
   /** 매퍼에서 바뀐 쿼리마다 완성된 글. 매퍼가 아니면 null. */
   static @Nullable List<Hunks.Hunk> statements(String before, String after) {

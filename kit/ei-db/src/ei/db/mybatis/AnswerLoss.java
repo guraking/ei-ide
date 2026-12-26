@@ -39,7 +39,7 @@ public final class AnswerLoss {
   private static final Pattern ATTRIBUTE = Pattern.compile("([^\\s=>/\"']+)(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|\\{[^}]*}))?");
   private static final Pattern SCRIPT = Pattern.compile("(?is)(<script\\b[^>]*>)(.*?)(</script>)");
   private static final Pattern STYLE = Pattern.compile("(?is)(<style\\b[^>]*>)(.*?)(</style>)");
-  private static final Pattern RULE = Pattern.compile("([^{};]+)\\{");
+  private static final Pattern RULE = Pattern.compile("(?<![^{};])([^{};]++)\\{");
   private static final Pattern ANNOTATION = Pattern.compile("(?m)^\\s*(@[A-Z]\\w*)");
   private static final Pattern IMPORT = Pattern.compile("(?m)^\\s*import\\s+[^;\\n]*(?:\\{[^}]*}[^;\\n]*)?");
   private static final Pattern IMPORTED = Pattern.compile("[A-Za-z_$][\\w$]*");
