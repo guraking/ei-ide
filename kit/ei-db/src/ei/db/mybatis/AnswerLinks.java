@@ -29,12 +29,13 @@ public final class AnswerLinks {
 
   /**
    * all 은 지금까지 고친 · 새로 만든 파일의 경로 → 글(자바 · 매퍼도), mine 은 그 가운데 이번에 고친 것, written 은 어느 파일인지 모르는 자바 · 매퍼 코드, said 는 사용자가 한 말.
-   * 결과는 경로 → 맞지 않는 것들. 견주지 못하면 빈 것.
+   * origins 는 고치기 전 글이 지금 소스와 다른(이미 적용한) 파일의 고치기 전 글. 결과는 경로 → 맞지 않는 것들. 견주지 못하면 빈 것.
    */
-  public static Map<String, List<String>> of(Project project, Map<String, String> all, Set<String> mine, List<String> written, String said) {
+  public static Map<String, List<String>> of(Project project, Map<String, String> all, Set<String> mine, List<String> written, String said, Map<String, String> origins) {
     if (mine.stream().noneMatch(FrontCheck::reads)) return Map.of();
     try {
-      FrontSource source = FrontSource.read(project);
+      FrontSource now = FrontSource.read(project);
+      FrontFlow.Files source = origins.isEmpty() ? now : FrontLinks.over(now, origins);
       // 있는데 읽지 않은 파일(빌드 폴더 · 아주 큰 파일)은 무엇이 새것인지 알 수 없다.
       Map<String, String> after = new LinkedHashMap<>(all);
       after.keySet().removeIf(p -> FrontCheck.reads(p) && source.text(p) == null && Files.exists(Path.of(p)));
@@ -48,7 +49,7 @@ public final class AnswerLinks {
         if (apis == null) apis = CodeFlow.read(project, () -> CodeFlow.apis(project));
         if (apis.isEmpty()) break;
         Set<String> calls = new HashSet<>();
-        Map<String, String> known = fields(project, source.flow(FrontLinks.over(source, fronts)), e.getKey(), apis, calls);
+        Map<String, String> known = fields(project, now, FrontLinks.over(source, fronts), e.getKey(), apis, calls);
         if (known == null || known.isEmpty()) continue;
         List<String> made = new ArrayList<>(written);
         after.forEach((p, t) -> {
@@ -72,8 +73,24 @@ public final class AnswerLinks {
     }
   }
 
+  /** {@link AnswerLoss} 가 path(모르면 빈 글)에서 찾은 lines 에서, 프로젝트가 import 없이 주는 이름을 뺀 것. 화면 스레드에서 부르지 않는다. */
+  public static List<String> unsupplied(Project project, String path, List<String> lines) {
+    if (lines.stream().noneMatch(FrontLinks::single)) return lines;
+    try {
+      return FrontLinks.unsupplied(FrontSource.read(project), path, lines);
+    }
+    catch (ProcessCanceledException e) {
+      throw e;
+    }
+    catch (RuntimeException e) {
+      LOG.warn("프로젝트가 주는 이름을 찾지 못했습니다", e);
+      return lines;
+    }
+  }
+
   /** path 가 부르는 모든 API 의 DTO 필드. calls 에는 거기까지 이어지는 함수들의 이름을 넣는다. 하나라도 어느 API 인지 · 무엇을 주고받는지 모르면 null. */
-  private static @Nullable Map<String, String> fields(Project project, FrontFlow flow, String path, List<CodeFlow.Api> apis, Set<String> calls) {
+  private static @Nullable Map<String, String> fields(Project project, FrontSource source, FrontFlow.Files files, String path, List<CodeFlow.Api> apis, Set<String> calls) {
+    FrontFlow flow = source.flow(files);
     FrontFlow.Reach reach = flow.reach(path);
     if (reach == null || reach.found().cut() || !reach.lost().isEmpty()) return null;
     List<UrlMatch.Endpoint> endpoints = new ArrayList<>();
@@ -83,10 +100,13 @@ public final class AnswerLinks {
       for (FrontFlow.Site at : c.trail()) calls.add(at.name());
       List<UrlMatch.Hit> hits = flow.match(c, endpoints).hits();
       if (hits.isEmpty() && c.sure()) return null;
+      FrontFlow.Site at = c.trail().isEmpty() ? null : c.trail().get(c.trail().size() - 1);
+      String text = at == null || c.sure() ? null : files.text(at.path());
+      boolean opened = text != null && FieldNames.opens(text, at.offset());
       for (UrlMatch.Hit h : hits) {
         Map<String, String> one = CodeFlow.read(project, () -> {
           PsiMethod m = apis.get(h.index()).method().getElement();
-          return m == null ? null : FixTrace.fields(project, m);
+          return m == null ? null : FixTrace.fields(project, m, opened);
         });
         if (one == null) return null;
         out.putAll(one);

@@ -150,11 +150,42 @@ public final class AiEdits {
 
   /** 「// ... 나머지는 그대로」 처럼 줄여 적은 자리. 자바스크립트의 ...펼침은 주석이 아니라 걸리지 않는다. */
   private static final Pattern ELIDED = Pattern.compile("(?m)^\\s*(?://|/\\*+|\\*|<!--|\\{/\\*|--|#)\\s*(?:\\.{3}|…|\\(?(?:기존 (?:코드|내용|필드|메서드)들?|(?:나머지|이하|기존)[^\\n]{0,20}?(?:그대로|동일|생략|같음|유지|\\.{3}|…)(?:함|합니다|한다|입니다)?)[ .)]*(?:\\*/}?|-->)?[ \\t]*$).*$");
+  /** 줄임표만 있는 줄. */
+  private static final Pattern DOTS = Pattern.compile("(?m)^[ \\t]*(\\.{3}|…)[,;]?[ \\t]*$");
   /** 원래 글에 없던 「나머지는 그대로」 같은 줄임이 있는 답인가. */
   public static boolean elided(String before, String after) {
     Matcher m = ELIDED.matcher(after);
     while (m.find()) if (!before.contains(m.group().strip())) return true;
+    // 줄임표는 펼침(...a)에도 들어 있어 줄째로 견준다.
+    return DOTS.matcher(after).find() && !DOTS.matcher(before).find();
+  }
+
+  /** 「기존 로직」 「(생략)」 처럼 줄임표 없이 적은 줄임일 수 있는 주석. 코드의 설명일 수도 있는 것은 group 1 이 비었다. */
+  private static final Pattern OMITS = Pattern.compile("(?im)^[ \\t]*(?://|/\\*+|<!--|<%--|\\{/\\*)[ \\t]*\\(?(?:((?:여기에 )?(?:(?:기존|이전|나머지|기타|다른|이하)[^\\n]{0,25}?(?:로직|소스|구현)|(?:기존|나머지|이하) (?:코드|내용|부분))들?|생략|중략|위와 (?:동일|같음)|[^\\n(]{0,25}\\((?:동일|생략)|(?:the )?(?:rest of[^\\n]{0,25}|(?:existing|remaining|other)[^\\n]{0,15} (?:code|logic|implementation)))"
+                                                        + "|(?:the )?(?:existing|remaining|other) [^\\n]{1,25}|(?:기존|이전|나머지|기타|다른)[^\\n]{0,25}?(?:코드|내용|부분|데이터|필드|메서드|함수|상태|변수|설정|옵션|처리|훅|템플릿|테이블|칼럼|컬럼|항목|버튼|영역|화면|라우트|리듀서|속성|파라미터|스타일|조건|목록|[a-z]+)들?)(?:[은는을를]? ?그대로[^\\n]{0,10})?[ .…)]*(?:\\*/}?|--%?>)?[ \\t]*$");
+  /** 객체 · 배열을 여는 줄, 닫는 줄이나 빈 줄. 그 뒤 · 앞의 주석은 바로 아래 코드의 설명이 아니다. */
+  private static final Pattern OPENS = Pattern.compile("(?:[\\[(]|(?:[=:,(\\[]|\\breturn)\\s*\\{)[ \\t]*\\n\\z");
+  private static final Pattern CLOSES = Pattern.compile("\\s*\\z|\\n[ \\t]*(?:\\n|[})\\]]|</)");
+  private static final Pattern NOTES = Pattern.compile("(?s)/\\*.*?\\*/|<!--.*?-->|(?<!:)//[^\\n]*");
+  private static final Pattern NAME = Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}_$]*");
+
+  /** 고친 글이 was 의 코드를 주석으로 대신했는가. elided 가 아닌 것은 was 에 쓰던 낱말이 없어진 때만 그렇게 본다. */
+  public static boolean omitted(String was, String now) {
+    if (elided(was, now)) return true;
+    Matcher m = OMITS.matcher(now);
+    while (m.find()) {
+      if (was.contains(m.group().strip())) continue;
+      int line = m.start() == 0 ? 0 : now.lastIndexOf('\n', m.start() - 2) + 1;
+      if (m.group(1) != null || OPENS.matcher(now.substring(line, m.start())).find() || CLOSES.matcher(now).region(m.end(), now.length()).lookingAt()) return !names(now).containsAll(names(was));
+    }
     return false;
+  }
+
+  /** 주석 밖의 낱말들. */
+  private static Set<String> names(String text) {
+    Set<String> out = new HashSet<>();
+    for (Matcher m = NAME.matcher(NOTES.matcher(text).replaceAll(" ")); m.find(); ) out.add(m.group());
+    return out;
   }
 
   /** 이만큼까지는 정말 지워서 줄어든 것으로 본다. */
@@ -171,7 +202,7 @@ public final class AiEdits {
       lines++;
       if (!now.contains(l.strip())) lost++;
     }
-    if (lost > 0 && elided(text, all)) return true;
+    if (lost > 0 && omitted(text, all)) return true;
     int less = lines - (int)all.lines().filter(l -> !l.isBlank()).count();
     return less > LOST_LINES && less > lines * mayLose;
   }

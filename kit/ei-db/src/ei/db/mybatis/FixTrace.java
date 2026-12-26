@@ -421,10 +421,10 @@ final class FixTrace {
   }
 
   /** 담는 필드를 소스로 알 수 없는 타입들. */
-  private static final Set<String> OPEN = Set.of("Object", "JSONObject", "JSONArray", "JsonNode", "ObjectNode", "ModelAndView", "Model", "HttpServletRequest", "HttpServletResponse", "MultiValueMap");
+  private static final Set<String> OPEN = Set.of("Object", "JSONObject", "JSONArray", "JsonNode", "ObjectNode", "ModelAndView", "Model", "ServletRequest", "HttpServletRequest", "MultipartRequest", "MultipartHttpServletRequest", "WebRequest", "NativeWebRequest", "HttpServletResponse", "InputStream", "Reader", "OutputStream", "Writer", "MultiValueMap");
 
-  /** 컨트롤러 메서드가 화면과 주고받는 모든 필드({@link FixRank#key} → JSON 의 이름, 적은 그대로의 이름 → 그 이름). Map 처럼 무엇이 드는지 모르는 것이 있으면 null. */
-  static @Nullable Map<String, String> fields(Project project, PsiMethod controller) {
+  /** 컨트롤러 메서드가 화면과 주고받는 모든 필드({@link FixRank#key} → JSON 의 이름, 적은 그대로의 이름 → 그 이름). Map 처럼 무엇이 드는지 모르는 것이 있으면 null. opened 는 페이지나 파일을 여는 주소여서, 화면이 보내는 것 가운데 아는 것만 본다. */
+  static @Nullable Map<String, String> fields(Project project, PsiMethod controller, boolean opened) {
     FixTrace t = new FixTrace(project);
     Map<String, String> out = new LinkedHashMap<>();
     for (PsiParameter p : controller.getParameterList().getParameters()) {
@@ -433,11 +433,20 @@ final class FixTrace {
         String given = attribute(p, a, attr);
         if (given != null) put(out, given);
       }
-      if (!t.fields(p.getType(), out, new HashSet<>())) return null;
+      if ((t.text(p.getType(), !LayerNav.annotationNames(p).contains("RequestBody")) || !t.fields(p.getType(), out, new HashSet<>())) && !opened) return null;
     }
+    if (opened) return out;
     PsiType type = controller.getReturnType();
-    // 글로 돌려주는 JSON 은 무엇이 들었는지 알 수 없다.
-    return type == null || type.equalsToText("java.lang.String") || !t.fields(type, out, new HashSet<>()) ? null : out;
+    return type == null || t.text(type, false) || !t.fields(type, out, new HashSet<>()) ? null : out;
+  }
+
+  /** 글로 주고받는 본문인가: String · ResponseEntity&lt;String&gt; · Mono&lt;String&gt;. 그 JSON 에 무엇이 들었는지 알 수 없다. one 이면 String 그대로는 값 하나다. */
+  private boolean text(PsiType type, boolean one) {
+    if (type.equalsToText("java.lang.String")) return !one;
+    if (!(type instanceof PsiClassType t) || t.getParameterCount() != 1) return false;
+    PsiClass c = resolved(t);
+    if (c == null || run.inProject(c) || InheritanceUtil.isInheritor(c, "java.lang.Iterable") || one && !String.valueOf(c.getName()).endsWith("Entity")) return false;
+    return text(t.getParameters()[0], false);
   }
 
   /** 화면이 보내는 이름을 적는 어노테이션들. */

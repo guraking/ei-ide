@@ -450,6 +450,160 @@ public class FrontLinksCheck {
     eq(true, Publish.styles(files, Set.of("ico", "wrap"), 2).get("a.css").contains(".wrap { x: 1 }"));
   }
 
+  /** 맨 바깥이 다른 컴포넌트이거나 HTML 요소인 자식. */
+  private static void roots() {
+    String page = "/w/app/src/views/A.vue";
+    String has = "<template><div><Kid /></div></template>\n<script setup>\nimport Kid from './Kid.vue'\nconst f = 1\n</script>\n";
+    String kid = "<template>\n  %s\n</template>\n<script>\nimport BasePopup from './BasePopup.vue'\nexport default { components: { BasePopup }, props: { member: Object }, emits: ['saved'] }\n</script>\n<i18n>\n{}\n</i18n>\n";
+    String popup = "<template><div>{{ title }}<slot /></div></template>\n<script>\nexport default { props: { visible: Boolean, title: String }, emits: ['close'] }\n</script>\n";
+    String all = "<Kid :member=\"f\" visible title=\"a\" @saved=\"f\" @close=\"f\" @click=\"f\" />";
+    record One(String root, List<String> wrong) {}
+    List<String> both = List.of("자식 컴포넌트가 받지 않는 props: data (Kid.vue)", "자식 컴포넌트가 알리지 않는 이벤트: @save (Kid.vue)");
+    for (One o : List.of(new One("<base-popup :visible=\"true\" title=\"a\"><p /></base-popup>", both), new One("<BasePopup v-if=\"member\" /><a v-else>b</a>", both), new One("<div v-if=\"member\" /><el-dialog v-else />", List.of()), new One("<template v-if=\"member\"><div /></template><template v-else><el-dialog /></template>", List.of()), new One("<BasePopup /><el-dialog />", both), new One("<el-dialog />", List.of()), new One("<BasePopup v-bind=\"$attrs\" />", List.of()), new One("<transition><p /></transition>", List.of()))) {
+      Work w = project().file("/w/app/src/views/BasePopup.vue", popup).file("/w/app/src/views/Kid.vue", kid.formatted(o.root));
+      if (o.wrong == both) eq(List.of(), changed(w, page, has, has.replace("<Kid />", all)));
+      eq(o.wrong, changed(w, page, has, has.replace("<Kid />", "<Kid :data=\"f\" @save=\"f\" />")));
+    }
+    // 고친 자식의 props 를 부모가 아직 옛 이름으로 넘긴다.
+    Work w = project().file("/w/app/src/views/BasePopup.vue", popup).file("/w/app/src/views/Kid.vue", kid.formatted("<base-popup />")).file(page, has.replace("<Kid />", "<Kid :member=\"f\" />"));
+    eq(Map.of(page, List.of("자식 컴포넌트가 받지 않는 props: member (Kid.vue)")), FrontLinks.problems(w, Map.of("/w/app/src/views/Kid.vue", kid.formatted("<base-popup />").replace("member: Object", "user: Object")), ""));
+    // Vue 2 는 이벤트를 안쪽 컴포넌트로 넘기지 않는다.
+    w = new Work().file("/v/main.js", "import Vue from 'vue'\nnew Vue({ el: '#app' })\n").file("/v/Kid.vue", kid.formatted("<el-dialog />"));
+    eq(List.of("자식 컴포넌트가 알리지 않는 이벤트: @save (Kid.vue)"), changed(w, "/v/A.vue", has, has.replace("<Kid />", "<Kid :data=\"f\" @save=\"f\" @saved=\"f\" />")));
+    // 맨 바깥 요소가 받는 속성
+    for (One o : List.of(new One("<button form=\"a\" formnovalidate download=\"b\">c</button>", List.of("download")), new One("<svg fill=\"a\" stroke-width=\"1\" />", List.of()), new One("<img loading=\"lazy\" rows=\"1\">", List.of("rows")), new One("<a download loading=\"b\">c</a>", List.of("loading")), new One("<table border=\"1\" cellspacing=\"0\" data=\"a\" />", List.of("data")), new One("<form action=\"/x\" method=\"post\" novalidate size=\"1\" />", List.of("size")))) {
+      w = project().file("/w/app/src/views/Kid.vue", kid.formatted(o.root));
+      List<String> wrong = o.wrong.stream().map(n -> "자식 컴포넌트가 받지 않는 props: " + n + " (Kid.vue)").toList();
+      eq(wrong, changed(w, page, has, has.replace("<Kid />", o.root.replaceFirst("^<\\w+", "<Kid").replaceFirst("\\s*/?>.*", " />"))));
+    }
+    // ctx 나 ctx.emit 을 받은 함수가 알리는 것
+    for (String setup : List.of("setup(props, ctx) { return useSave(props, ctx) }", "setup(props, context) { return useSave(props, context.emit) }", "setup(props, { emit: fire }) { return { save: () => fire('saved') } }")) {
+      w = project().file("/w/app/src/views/Kid.vue", "<template><div /></template>\n<script>\nexport default { props: { id: String }, " + setup + " }\n</script>\n");
+      eq(List.of(), changed(w, page, has, has.replace("<Kid />", "<Kid id=\"1\" @saved=\"f\" />")));
+    }
+    w = project().file("/w/app/src/views/Kid.vue", "<template><div /></template>\n<script>\nexport default { setup(props, ctx) { ctx.emit('saved', ctx.slots) } }\n</script>\n");
+    eq(List.of("자식 컴포넌트가 알리지 않는 이벤트: @save (Kid.vue)"), changed(w, page, has, has.replace("<Kid />", "<Kid @save=\"f\" />")));
+    // 부모가 먼저 쓰고 있던 새 자식
+    w = project().file(page, has.replace("<Kid />", "<Kid :open=\"f\" :rows=\"f\" />"));
+    String made = "<template><div /></template>\n<script setup>\ndefineProps({ open: Boolean })\n</script>\n";
+    eq(Map.of(page, List.of("자식 컴포넌트가 받지 않는 props: rows (Kid.vue)")), FrontLinks.problems(w, Map.of("/w/app/src/views/Kid.vue", made), ""));
+    eq(Map.of(), FrontLinks.problems(w, Map.of("/w/app/src/views/Kid.vue", made.replace("open:", "rows: Array, open:")), ""));
+  }
+
+  /** 플러그인이 등록하는 라이브러리 컴포넌트의 첫 사용. */
+  private static void libraries() {
+    String page = "/w/src/views/A.vue";
+    String bare = "<template><div><p /></div></template>\n<script setup>\n</script>\n";
+    String main = "import Vue from 'vue'\nimport Editor from 'vue-quill-editor'\nimport Slider from 'vue-awesome-swiper'\nimport Calendar from 'v-calendar'\nimport order from './order'\nVue.use(Editor)\nVue.use(Slider)\nVue.use(Calendar)\nVue.use(order)\n";
+    Work w = new Work().file("/w/src/main.js", main).file("/w/src/order.js", "export default {}\n");
+    eq(List.of("import 하지 않았거나 없는 컴포넌트: <OrderPopup>, <cm-grid>"), changed(w, page, bare, bare.replace("<p />", "<quill-editor /><swiper-slide /><vc-date-picker /><i18n-t /><OrderPopup /><cm-grid />")));
+    // 머리가 없는 라이브러리. 이번 답에서 처음 쓴 태그는 근거가 아니다.
+    String use = "<template><DataTable><Column /></DataTable></template>\n";
+    eq(List.of(), changed(new Work().file("/w/src/B.vue", use), page, bare, bare.replace("<p />", "<InputText />")));
+    eq(List.of("import 하지 않았거나 없는 컴포넌트: <InputText>, <DataTable>, <Column>"), changed(new Work(), page, bare, bare.replace("<p />", "<InputText /><DataTable /><Column />")));
+    w = new Work().file("/w/src/B.vue", use).file("/w/src/main.js", "app.component('DataTable', D)\napp.component('Column', C)\n");
+    eq(List.of("import 하지 않았거나 없는 컴포넌트: <InputText>"), changed(w, page, bare, bare.replace("<p />", "<InputText />")));
+    w = new Work().file("/w/src/components/OrderPopup.vue", bare).file("/w/components.d.ts", "declare module 'vue' {\n  export interface GlobalComponents {\n    OrderPopup: typeof import('./src/components/OrderPopup.vue')['default']\n  }\n}\n");
+    eq(List.of(), changed(w, page, bare, bare.replace("<p />", "<OrderPopup />")));
+  }
+
+  /** 서버를 부르는 함수를 한 번 더 감싼 프로젝트에서 빠진 await. */
+  private static void wrappers() {
+    String page = "/r/A.jsx";
+    String use = "import { fetchOrders } from './orderApi';\nexport default function A() {\n  const load = async () => {\n    const res = await fetchOrders(1);\n    setOrders(res.list);\n  };\n  return <p />;\n}\n";
+    record One(String http, String api, boolean late) {}
+    for (One o : List.of(new One("const client = axios.create({ baseURL: '/api' });\nexport default client;", "import client from './http';\nexport const fetchOrders = (p) => client.get('/orders', { params: p });", true),
+                         new One("export async function get(url) { return (await axios(url)).data; }", "import { get } from './http';\nexport const fetchOrders = (p) => get('/orders');", true),
+                         new One("export function get(url) { return new Promise((ok) => { axios.get(url).then((r) => ok(r.data)); }); }", "import { get } from './http';\nexport function fetchOrders(p) { return get('/orders'); }", true),
+                         new One("const client = axios.create();\nexport const authApi = { list: (url) => client.get(url) };", "import { authApi } from './http';\nexport const fetchOrders = () => authApi.list('/a');", true),
+                         new One("export function get(key) { return cache[key]; }", "import { get } from './http';\nexport const fetchOrders = (p) => get('/orders');", false), new One("export const client = axios.create();", "import { client } from './http';\nexport const fetchOrders = (p) => client.getUri(p);", false), new One("export const client = new Map();", "import { client } from './http';\nexport const fetchOrders = (p) => client.get(p);", false),
+                         new One("export async function get(url) {}", "import { get } from './http';\nexport const fetchOrders = (get) => get('/orders');", false), new One("export const get = (k) => get(k);", "import { get } from './http';\nexport const fetchOrders = (k) => get(k);", false))) {
+      Work w = new Work().file("/r/http.js", o.http + "\n").file("/r/orderApi.js", o.api + "\n");
+      eq(o.late ? List.of("await 없이 결과를 쓴 호출: fetchOrders()") : List.of(), changed(w, page, use, use.replace("await fetch", "fetch")));
+      eq(List.of(), changed(w, page, use, use.replace("fetchOrders(1)", "fetchOrders(2)")));
+    }
+  }
+
+  /** TSX 자식의 본문에 나오기만 하는 이름은 받는 props 가 아니다. */
+  private static void typed() {
+    String use = "import Card from './Card';\nexport function A() { return <Card id=\"a\" />; }\n";
+    String card = "import type { ChangeEvent } from 'react';\n%s\nexport default function Card({ id }: Props) { return <div className=\"card\" onClick={() => go(id)}><input type=\"text\" />{size}</div>; }\n";
+    for (String name : List.of("className", "onClick", "type", "size")) for (String type : List.of("interface Props { id: string; size?: string; onClick(id: string): void; type: 'a'; className?: string }", "type Props = Pick<Base, 'id' | 'size' | 'onClick' | 'type' | 'className'>;\ninterface Base { a: string }", "interface Props extends React.HTMLAttributes<HTMLDivElement> { id: string }", "")) {
+      Work w = new Work().file("/r/Card.tsx", card.formatted(type));
+      eq(List.of(), changed(w, "/r/A.tsx", use, use.replace("id=", name + "=\"b\" id=")));
+      eq(List.of("자식 컴포넌트가 받지 않는 props: " + name + " (Card.tsx)"), changed(w.file("/r/Card.tsx", card.formatted("interface Props { id: string }")), "/r/A.tsx", use, use.replace("id=", name + "=\"b\" id=")));
+    }
+  }
+
+  /** 읽지 않는 스크립트(.min.js · 인터넷)가 만드는 함수. */
+  private static void scripts() {
+    String page = "/j/WEB-INF/order.jsp";
+    String text = "<%@ include file=\"/WEB-INF/head.jsp\" %>\n<script>\nfunction search() {}\n</script>\n";
+    String to = text.replace("{}", "{ swal('조회'); fnSaveAll(); }");
+    Map<String, String> min = new LinkedHashMap<>();
+    Work w = new Work() {
+      @Override public String script(String name) { return min.get(name); }
+    };
+    w.file("/j/WEB-INF/head.jsp", "<script src=\"${ctx}/js/jquery-3.6.0.min.js\"></script>\n<script src=\"${ctx}/js/sweetalert.min.js?v=1\"></script>\n<script src=\"/js/common.js\"></script>\n").file("/j/js/common.js", "function fnPaging() {}\n");
+    // 글을 읽을 수 없으면 어떤 함수가 있는지 모른다.
+    eq(List.of(), changed(w, page, text, to));
+    min.put("sweetalert.min.js", "!function(t){t.swal=function(){}}(window)");
+    eq(List.of("프로젝트에 없는 함수: fnSaveAll"), changed(w, page, text, to));
+    // 그 화면에 붙인 .js
+    w.file("/j/WEB-INF/list.jsp", text.replace("<script>", "<script src=\"${ctx}/js/list.js\"></script>\n<script>"));
+    eq(List.of("프로젝트에 없는 함수: fnSaveAll"), changed(w, "/j/js/list.js", "function a() {}\n", "function a() { swal(1); fnSaveAll(); }\n"));
+    String map = text.replace("head.jsp\" %>", "none.jsp\" %>\n<script src=\"//maps.example.com/api/js?key=1\"></script>");
+    eq(List.of(), changed(w, "/j/WEB-INF/map.jsp", map, map.replace("{}", "{ initMap(1); }")));
+    // Tiles 의 배치 화면
+    w.file("/j/WEB-INF/layout.jsp", "<script src=\"/js/moment.min.js\"></script><tiles:insertAttribute name=\"body\"/>\n");
+    min.put("moment.min.js", "e.numeral=t()");
+    String body = "<script>\nfunction a() {}\n</script>\n";
+    eq(List.of("프로젝트에 없는 함수: fnSaveAll"), changed(w, "/j/WEB-INF/body.jsp", body, body.replace("{}", "{ numeral(1); fnSaveAll(); }")));
+  }
+
+  /** 한 파일만 본 검사의 결과에서 프로젝트가 주는 이름을 뺀다. */
+  private static void supplied() {
+    String page = "/w/src/A.vue";
+    String none = "선언하지 않고 쓰는 이름: ";
+    String no = "import 가 없는 이름: ";
+    String unknown = "script 에 없는데 화면에서 쓰는 이름: ";
+    String data = "data · methods 에 없는데 this 로 쓰는 이름: ";
+    record One(String path, String text, String line, String left) {}
+    for (One o : List.of(new One("/w/auto-imports.d.ts", "export {}\ndeclare global {\n  const ElMessage: typeof import('element-plus/es')['ElMessage']\n}\n", none + "ElMessage, saveOrder", none + "saveOrder"),
+                         new One("/w/src/B.vue", "<script setup>\nconst go = () => showToast('a')\n</script>\n", none + "showToast", null), new One("/w/src/B.vue", "<script setup>\nimport { showToast } from 'vant'\nshowToast('a')\n</script>\n", none + "showToast", none + "showToast"),
+                         new One("/w/src/util.js", "export function showToast(a) { return a }\n", none + "showToast", none + "showToast"), new One("/w/web/a.jsp", "<script>\nsaveOrder(1);\n</script>\n", none + "saveOrder", none + "saveOrder"),
+                         new One("/w/src/B.vue", "<script setup>\nwatch(a, b)\n</script>\n", no + "watch, onMounted", no + "onMounted"),
+                         new One("/w/vite.config.ts", "import AutoImport from 'unplugin-auto-import/vite'\n", none + "useRouter, ElMessageBox, saveOrder", none + "saveOrder"), new One("/w/nuxt.config.ts", "export default {}\n", none + "ref, navigateTo", null),
+                         new One("/w/src/main.js", "Vue.mixin({ methods: { comma(v) { return v }, isAuth: (c) => c } })\nVue.prototype.moment = moment\n", unknown + "comma, isAuth, total", unknown + "total"),
+                         new One("/w/src/main.js", "Vue.prototype.moment = moment\n", data + "moment, search", data + "search"), new One("/w/src/main.js", "const g = app.config.globalProperties\ng.fmt = fmt\nif (g.total === 1) a()\n", unknown + "fmt, total", unknown + "total"),
+                         new One("/w/src/main.js", "Object.assign(app.config.globalProperties, { fmt, isAdmin: 1 })\n", unknown + "fmt, isAdmin", null), new One("/w/src/main.js", "import common from './common'\nimport order from './order'\napp.mixin(common)\n", unknown + "openAlert, saveOrder", unknown + "saveOrder"),
+                         new One("/w/src/B.vue", "<template><p>{{ comma(1) }}</p></template>\n<script>\nexport default { data() { return { total: 1 } }, created() { this.moment() } }\n</script>\n", unknown + "comma, total", unknown + "total"),
+                         new One("/w/src/B.vue", "<template><p>{{ total }}</p></template>\n<script>\nexport default { data() { return { total: 1 } }, created() { this.moment() } }\n</script>\n", data + "moment, total", data + "total"),
+                         new One("/w/src/B.vue", "<template><p /></template>\n", "두 번 선언한 이름: comma", "두 번 선언한 이름: comma"))) {
+      Work w = new Work().file("/w/src/common.js", "export default { methods: { openAlert() {} } }\n").file("/w/src/order.js", "export const saveOrder = 1\n").file(page, "<template />\n").file(o.path, o.text);
+      eq(o.left == null ? List.of() : List.of(o.left), FrontLinks.unsupplied(w, page, List.of(o.line)));
+    }
+    eq(List.of(), FrontLinks.unsupplied(new Work(), page, List.of()));
+    eq(List.of(1, 3, 1, 2, 1, 1), java.util.stream.Stream.of(none + "a", none + "a, b, c", "괄호 짝이 맞지 않는다: function f(a, b) {", "자식 컴포넌트가 받지 않는 props: rows (A.vue), total (B.vue)", "key 가 없는 반복: <li v-for=\"(a, b) in c\">", "a").map(FrontLinks::count).toList());
+  }
+
+  /** 모듈이 많은 index 를 화면마다 다시 훑지 않는다. */
+  private static void barrel() {
+    Work w = new Work();
+    StringBuilder index = new StringBuilder();
+    for (int m = 0; m < 60; m++) {
+      index.append("export * from './m").append(m).append("'\n");
+      StringBuilder b = new StringBuilder();
+      for (int k = 0; k < 25; k++) b.append("export function get").append(m).append("List").append(k).append("(params) {\n  return request({ url: '/api/list', method: 'get', params })\n}\n");
+      w.file("/w/src/api/m" + m + ".js", b.toString());
+    }
+    w.file("/w/src/api/index.js", index.toString()).file("/w/src/Grid.vue", GRID);
+    for (int u = 0; u < 30; u++) w.file("/w/src/P" + u + ".vue", "<template><Grid :rows=\"[]\" /></template>\n<script setup>\nimport Grid from './Grid.vue'\nimport { get" + u + "List1, get" + (59 - u) + "List2, get5List3, get59List24 } from './api'\n</script>\n");
+    long at = System.nanoTime();
+    eq(Map.of(), FrontLinks.problems(w, Map.of("/w/src/Grid.vue", GRID.replace(", title: String", "")), ""));
+    eq(true, System.nanoTime() - at < 5_000_000_000L);
+  }
+
   private static void fields() {
     Map<String, String> dto = Map.of("orderdate", "orderDate", "custname", "custName", "qty", "qty");
     Set<String> calls = Set.of("save", "list");
@@ -483,6 +637,13 @@ public class FrontLinksCheck {
     jsp();
     alias();
     publish();
+    roots();
+    libraries();
+    wrappers();
+    typed();
+    scripts();
+    supplied();
+    barrel();
     fields();
     System.out.println("FrontLinksCheck 통과");
   }

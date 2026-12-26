@@ -13,12 +13,15 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -45,7 +48,7 @@ public final class FieldNames {
   public static List<String> wrong(String path, String before, String after, Map<String, String> known, Collection<String> made, Set<String> calls) {
     FrontDoc d = FrontDoc.of(path, after);
     Given given = given(d, calls);
-    Map<String, Set<Got>> got = d.ext.equals("vue") ? Map.of() : got(d, calls);
+    Map<String, Set<Got>> got = got(d, calls, given.names);
     Set<String> sure = new LinkedHashSet<>(read(d, before, got));
     sure.addAll(taken(d, before, given.names));
     sure.addAll(sent(d, before, calls));
@@ -65,8 +68,8 @@ public final class FieldNames {
       }
       String like = same != null ? same : similar(key, known);
       if (like == null || made.stream().anyMatch(t -> FrontCheck.word(t, n))) continue;
-      // r.statusNm = CODES[r.status] · r['statusNm'] = …: 화면이 만들어 붙인 필드다.
-      if (Pattern.compile("(?:\\.\\s*" + Pattern.quote(n) + "|\\[\\s*['\"]" + Pattern.quote(n) + "['\"]\\s*])\\s*=(?!=)").matcher(after).find()) continue;
+      // r.statusNm = CODES[r.status] · r['statusNm'] = … · this.$set(r, 'statusNm', …): 화면이 만들어 붙인 필드다.
+      if (Pattern.compile("(?:\\.\\s*" + Pattern.quote(n) + "|\\[\\s*['\"]" + Pattern.quote(n) + "['\"]\\s*])\\s*=(?!=)|\\bset\\s*\\([^(),]*+,\\s*['\"]" + Pattern.quote(n) + "['\"]").matcher(after).find()) continue;
       if (sure.contains(n) || !foreign(d, n, given, got)) out.add(n + " → " + like);
     }
     return out;
@@ -129,6 +132,8 @@ public final class FieldNames {
       }
       // memo(forwardRef(({ item }, ref) => …))
       if (component && !x.function && x.kind != Kind.CLASS) for (int k = x.from; k < x.to; k++) {
+        // export default { … } 안의 콜백은 컴포넌트가 아니다.
+        if (d.tok(k).is("{") && d.pair[k] > k) k = d.pair[k];
         Fn f = d.tok(k).is("(") ? function(d, k + 1) : null;
         if (f == null) continue;
         for (int[] p : f.params) names(d, p[0], p[1], out);
@@ -262,6 +267,8 @@ public final class FieldNames {
     if (at < 2 || !d.tok(at).name() || !d.tok(at - 1).is(".") && !d.tok(at - 1).is("?.")) return -1;
     int k = at - 2;
     while (k > 0) {
+      // [...rows].sort(…)
+      if (d.tok(k).is("]") && d.pair[k] > 0 && d.tok(d.pair[k] + 1).is("...") && d.split(d.pair[k] + 1, k, ",").size() == 1) return d.pair[k] + 2;
       if ((d.tok(k).is(")") || d.tok(k).is("]")) && d.pair[k] > 0) k = d.pair[k] - 1;
       else if (d.tok(k).name() && (d.tok(k - 1).is(".") || d.tok(k - 1).is("?.")) && !d.tok(k - 2).name("this")) k -= 2;
       else break;
@@ -348,8 +355,10 @@ public final class FieldNames {
 
   // ---------------------------------------------------------------- API 가 준 행
 
-  /** API 가 준 값을 담은 이름이 통하는 토큰 범위. row 면 목록의 한 건이다. */
-  private record Got(int from, int to, boolean row) {}
+  /** API 가 준 값을 담은 자리(rows · this.rows · rows.value)가 통하는 토큰 범위. row 면 목록의 한 건, state 면 화면의 상태다. */
+  private record Got(int from, int to, boolean row, boolean state) {}
+  /** 화면의 상태 하나: 자리, 그것이 보이는 토큰 범위들, 다시 넣는 값들의 토큰. */
+  private record State(String path, List<int[]> seen, List<Integer> values) {}
   /** 함수 하나의 파라미터들과 본문의 토큰 범위. */
   private record Fn(List<int[]> params, int from, int to) {}
 
@@ -358,6 +367,21 @@ public final class FieldNames {
   private static final Set<String> DONE = Set.of("success", "callback", "onSuccess", "done", "complete");
   private static final Set<String> THEN = Set.of("done", "then", "success");
   private static final Set<String> EACH = Set.of("map", "forEach", "filter", "find", "some", "every", "flatMap");
+  /** 한 건을 첫 파라미터로만 받지 않는 것들과 그 자리. */
+  private static final Map<String, List<Integer>> ITEMS = Map.of("reduce", List.of(1), "sort", List.of(0, 1));
+  private static final Set<String> MAPPED = Set.of("map", "flatMap", "reduce");
+  /** 상태에 값을 더하는 것: rows.push(a) · Object.assign(row, a). */
+  private static final Set<String> ADDS = Set.of("push", "unshift", "splice");
+  private static final Set<String> MERGES = Set.of("assign", "extend");
+  /** 뒤의 괄호가 파라미터가 아닌 것. */
+  private static final Set<String> CONTROL = Set.of("if", "for", "while", "switch", "with");
+  private static final Set<String> EMPTY = Set.of("null", "undefined", "true", "false");
+  /** HTTP 응답 객체의 속성. 응답을 통째로 담은 상태에서도 읽는다. */
+  private static final Set<String> RESPONSE = Set.of("status", "statusText", "headers", "config", "request", "data", "ok");
+  /** 상태의 자리로 보는 가장 많은 마디: state.search.rows. */
+  private static final int MAX_PATH = 3;
+  /** 무엇이 드는지 모르는 값. */
+  private static final int UNKNOWN = -1;
 
   /** at 에서 시작하는 함수(화살표 · function · 메서드). 아니면 null. */
   private static @Nullable Fn function(FrontDoc d, int at) {
@@ -377,7 +401,7 @@ public final class FieldNames {
   }
 
   /** 스크립트에서 API 가 준 값을 담은 이름들: 성공 콜백 · then 의 파라미터, 거기서 꺼낸 변수와 돌며 받은 행. */
-  private static Map<String, Set<Got>> got(FrontDoc d, Set<String> calls) {
+  private static Map<String, Set<Got>> got(FrontDoc d, Set<String> calls, Set<String> given) {
     Map<String, Set<Got>> out = new HashMap<>();
     Map<String, Def> functions = new HashMap<>();
     Map<String, Def> declared = new HashMap<>();
@@ -385,6 +409,7 @@ public final class FieldNames {
       if (x.function) functions.putIfAbsent(x.name, x);
       else if (x.kind == Kind.VARIABLE) declared.putIfAbsent(x.name, x);
     }
+    Collection<State> states = states(d, given, calls);
     boolean more = true;
     for (int round = 0; more && round < MAX_ROUNDS; round++) {
       more = false;
@@ -393,10 +418,15 @@ public final class FieldNames {
         int root = x.from;
         while (d.tok(root).name("await") || d.tok(root).is("(")) root++;
         boolean row = d.tok(x.to - 1).is("]") && !d.tok(root).is("[");
-        if ((api(d, root, calls) < 0 || row) && !has(out, d, root)) continue;
+        if ((api(d, root, calls) < 0 || row) && !has(out, d, root) || changed(d, root, x.to, given, calls)) continue;
         Def first = x.kind == Kind.ASSIGNED ? declared.get(x.name) : x;
         int[] in = first == null && !row ? new int[]{0, d.toks.size()} : block(d, (first == null ? x : first).nameTok);
-        more |= put(out, x.name, new Got(in[0], in[1], row));
+        more |= put(out, x.name, new Got(in[0], in[1], row, false));
+      }
+      for (State s : states) {
+        boolean all = !s.values.isEmpty();
+        for (int v : s.values) all = all && (api(d, v, calls) >= 0 || has(out, d, v));
+        if (all) for (int[] in : s.seen) more |= put(out, s.path, new Got(in[0], in[1], false, true));
       }
       for (int k = 0; k < d.toks.size(); k++) {
         if (!d.tok(k).name()) continue;
@@ -421,15 +451,17 @@ public final class FieldNames {
           int rows = wrapped ? d.pair[k - 2] + 1 : args.get(0)[0];
           if (has(out, d, rows) && (wrapped || args.size() > 1)) more |= give(d, args.get(wrapped ? 0 : 1)[0], 1, true, functions, out);
         }
-        else if (dot && EACH.contains(name) && has(out, d, receiver(d, k))) more |= give(d, args.get(0)[0], 0, true, functions, out);
+        else if (dot && (EACH.contains(name) || ITEMS.containsKey(name)) && has(out, d, receiver(d, k)) && !changed(d, receiver(d, k), k, given, calls)) {
+          for (int i : ITEMS.getOrDefault(name, List.of(0))) more |= give(d, args.get(0)[0], i, true, functions, out);
+        }
         else if (!dot && functions.containsKey(name)) for (int i = 0; i < args.size(); i++) {
           int a = args.get(i)[0];
-          if (has(out, d, a)) more |= give(d, k, i, args.get(i)[1] == a + 1 && row(out, d.tok(a).text(), a), functions, out);
+          if (has(out, d, a)) more |= give(d, k, i, args.get(i)[1] == a + 1 && end(out, d, a, Got::row) >= 0, functions, out);
         }
         else if (name.equals("for")) {
           int item = d.tok(open + 2).name() ? open + 2 : open + 1;
           int body = d.pair[open] + 1;
-          if (d.tok(item + 1).name("of") && has(out, d, item + 2)) more |= put(out, d.tok(item).text(), new Got(item, d.tok(body).is("{") && d.pair[body] > 0 ? d.pair[body] : d.exprEnd(body, d.toks.size()), true));
+          if (d.tok(item + 1).name("of") && has(out, d, item + 2)) more |= put(out, d.tok(item).text(), new Got(item, d.tok(body).is("{") && d.pair[body] > 0 ? d.pair[body] : d.exprEnd(body, d.toks.size()), true, false));
         }
       }
     }
@@ -439,17 +471,140 @@ public final class FieldNames {
   /** at 의 함수(이 파일의 함수 이름일 수도)가 index 번째 파라미터로 API 가 준 값을 받는다. */
   private static boolean give(FrontDoc d, int at, int index, boolean row, Map<String, Def> functions, Map<String, Set<Got>> out) {
     Fn f = function(d, at);
-    if (f != null) return index < f.params.size() && d.tok(f.params.get(index)[0]).name() && put(out, d.tok(f.params.get(index)[0]).text(), new Got(f.from, f.to, row));
+    if (f != null) return index < f.params.size() && d.tok(f.params.get(index)[0]).name() && put(out, d.tok(f.params.get(index)[0]).text(), new Got(f.from, f.to, row, false));
     Def x = d.tok(at).name() ? functions.get(d.tok(at).text()) : null;
-    return x != null && index < x.params.size() && !x.params.get(index).name().isEmpty() && put(out, x.params.get(index).name(), new Got(x.body, x.to, row));
+    return x != null && index < x.params.size() && !x.params.get(index).name().isEmpty() && put(out, x.params.get(index).name(), new Got(x.body, x.to, row, false));
   }
 
   private static boolean put(Map<String, Set<Got>> out, String name, Got g) { return out.computeIfAbsent(name, n -> new HashSet<>()).add(g); }
 
-  private static boolean has(Map<String, Set<Got>> got, FrontDoc d, int at) {
-    if (at < 0 || !d.tok(at).name() || d.tok(at - 1).is(".")) return false;
-    for (Got g : got.getOrDefault(d.tok(at).text(), Set.of())) if (at >= g.from && at < g.to) return true;
+  private static boolean has(Map<String, Set<Got>> got, FrontDoc d, int at) { return end(got, d, at, g -> true) >= 0; }
+
+  /** at 의 이름에서 시작하는 자리(rows · this.rows · rows.value)가 API 가 준 kind 이면 그 마지막 토큰, 아니면 -1. */
+  private static int end(Map<String, Set<Got>> got, FrontDoc d, int at, Predicate<Got> kind) {
+    int k = d.tok(at).name("this") && d.tok(at + 1).is(".") ? at + 2 : at;
+    boolean self = d.tok(k - 1).is(".") && d.tok(k - 2).name("this");
+    if (!d.tok(k).name() || d.tok(k - 1).is(".") && !self) return -1;
+    String path = (self ? "this." : "") + d.tok(k).text();
+    for (int n = 1; ; n++) {
+      for (Got g : got.getOrDefault(path, Set.of())) if (at >= g.from && at < g.to && kind.test(g)) return k;
+      if (n == MAX_PATH || !d.tok(k + 1).is(".") && !d.tok(k + 1).is("?.") || !d.tok(k + 2).name()) return -1;
+      k += 2;
+      path += "." + d.tok(k).text();
+    }
+  }
+
+  /** from~to 의 map 이 밖에서 받은 것으로 다른 모양의 행을 만드는가: rows.map(toRow). */
+  private static boolean changed(FrontDoc d, int from, int to, Set<String> given, Set<String> calls) {
+    for (int k = from; k < to; k++) if (MAPPED.contains(d.tok(k).text()) && d.tok(k - 1).is(".") && d.tok(k + 1).is("(") && uses(d, k + 2, d.pair[k + 1], given, calls)) return true;
     return false;
+  }
+
+  /** 스크립트가 값을 다시 넣는 상태들: this.rows = … · rows.value = … · setRows(…). */
+  private static Collection<State> states(FrontDoc d, Set<String> given, Set<String> calls) {
+    Map<String, List<Integer>> at = new HashMap<>();
+    for (int k = 0; k < d.toks.size(); k++) if (d.tok(k).name()) at.computeIfAbsent(d.tok(k).text(), n -> new ArrayList<>()).add(k);
+    Map<String, State> out = new LinkedHashMap<>();
+    Def first = null;
+    for (Def x : d.defs) {
+      if (x.kind == Kind.ASSIGNED && d.tok(x.nameTok - 1).is(".")) fill(d, x.nameTok, x.from, x.to, at, out, given, calls);
+      if (!useState(d, x)) continue;
+      if (first == null || first.from != x.from) {
+        first = x;
+        continue;
+      }
+      // const [rows, setRows] = useState([])
+      int[] in = block(d, x.nameTok);
+      for (int k : at.get(x.name)) {
+        if (k < in[0] || k >= in[1] || k == x.nameTok || d.tok(k - 1).is(".")) continue;
+        int open = open(d, k);
+        // 다른 곳에 넘긴 setRows 는 무엇을 넣을지 모른다.
+        add(d, first.name, first, open < 0 ? UNKNOWN : open + 1, open < 0 ? UNKNOWN : d.pair[open], at, out, given, calls);
+      }
+    }
+    for (String n : ADDS) for (int k : at.getOrDefault(n, List.of())) {
+      int open = d.tok(k - 1).is(".") ? open(d, k) : -1;
+      List<int[]> args = open < 0 ? List.of() : d.split(open + 1, d.pair[open], ",");
+      // splice(자리, 개수, 넣는 값 …)
+      for (int i = n.equals("splice") ? 2 : 0; i < args.size(); i++) fill(d, k - 2, args.get(i)[0], args.get(i)[1], at, out, given, calls);
+    }
+    for (String n : MERGES) for (int k : at.getOrDefault(n, List.of())) {
+      int open = d.tok(k - 1).is(".") ? open(d, k) : -1;
+      List<int[]> args = open < 0 ? List.of() : d.split(open + 1, d.pair[open], ",");
+      for (int i = 1; i < args.size(); i++) fill(d, args.get(0)[1] - 1, args.get(i)[0], args.get(i)[1], at, out, given, calls);
+    }
+    if (d.ext.equals("vue")) for (Tag t : d.tags) for (Attr a : t.attrs()) {
+      // v-model="rows" · @select="rows = $event": 자식 컴포넌트가 주는 값이다.
+      boolean model = a.name().startsWith("v-model") || a.name().endsWith(".sync");
+      if (model || a.value().contains("$event") || a.value().contains("=>")) for (State s : out.values()) {
+        String name = s.path.replaceFirst("^this\\.", "").replaceFirst("\\.value$", "");
+        if (model ? a.value().strip().equals(name) : a.value().contains(name) && Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "\\s*=(?!=)").matcher(a.value()).find()) s.values.add(UNKNOWN);
+      }
+    }
+    return out.values();
+  }
+
+  private static boolean useState(FrontDoc d, Def x) {
+    return x.kind == Kind.VARIABLE && "".equals(x.key) && d.tok(d.tok(x.from).name("React") ? x.from + 2 : x.from).name("useState");
+  }
+
+  /** last 에서 끝나는 자리(this.rows · rows.value)가 이 파일이 만든 상태면 값 from~to 를 넣는다. */
+  private static void fill(FrontDoc d, int last, int from, int to, Map<String, List<Integer>> at, Map<String, State> out, Set<String> given, Set<String> calls) {
+    int root = last;
+    while (d.tok(root - 1).is(".") && d.tok(root - 2).name() && last - root <= 2 * MAX_PATH) root -= 2;
+    boolean self = d.tok(root).name("this") && root < last;
+    if (self) root += 2;
+    if (!d.tok(root).name() || self != d.tok(root - 1).is(".") || self && !d.ext.equals("vue")) return;
+    Def decl = made(d, d.tok(root).text(), root, self);
+    if (decl == null) return;
+    StringBuilder path = new StringBuilder(self ? "this" : "");
+    for (int k = root; k <= last; k += 2) path.append(path.isEmpty() ? "" : ".").append(d.tok(k).text());
+    add(d, path.toString(), decl, from, to, at, out, given, calls);
+  }
+
+  private static void add(FrontDoc d, String path, Def decl, int from, int to, Map<String, List<Integer>> at, Map<String, State> out, Set<String> given, Set<String> calls) {
+    boolean self = decl.kind == Kind.PROPERTY;
+    State s = out.computeIfAbsent(path + " " + decl.nameTok, n -> new State(path, self ? List.of(new int[]{0, d.toks.size()}) : seen(d, decl, at.get(decl.name)), new ArrayList<>()));
+    if (from < 0 || given.contains(decl.name) || self && uses(d, decl.from, decl.to, given, calls) || uses(d, from, to, given, calls)) {
+      s.values.add(UNKNOWN);
+      return;
+    }
+    Fn f = function(d, from);
+    int k = f == null ? from : f.from;
+    while (d.tok(k).is("(") || d.tok(k).is("[") || d.tok(k).is("...") || d.tok(k).name("await")) k++;
+    boolean literal = k >= to || !d.tok(k).name() || EMPTY.contains(d.tok(k).text());
+    // rows = rows.filter(…) · setRows((prev) => [...prev, row])
+    boolean own = d.tok(k).name(decl.name) || self && d.tok(k).name("this") && d.tok(k + 2).name(decl.name);
+    for (int[] p : f == null ? List.<int[]>of() : f.params) own |= d.tok(p[0]).text().equals(d.tok(k).text());
+    if (!literal && !own) s.values.add(k);
+  }
+
+  /** 선언한 이름이 보이는 토큰 범위들. 안쪽에서 같은 이름의 파라미터 · 변수가 가리는 곳은 뺀다. */
+  private static List<int[]> seen(FrontDoc d, Def decl, List<Integer> at) {
+    int[] in = block(d, decl.nameTok);
+    List<int[]> hidden = new ArrayList<>();
+    for (Def x : d.defs) {
+      if (x.kind == Kind.VARIABLE && x.name.equals(decl.name)) hidden.add(block(d, x.nameTok));
+      if (x.function) for (Param p : x.params) if (p.name().equals(decl.name) || p.keys().containsKey(decl.name)) hidden.add(new int[]{x.from, x.to});
+    }
+    for (int k : at) {
+      int open = k;
+      while (open >= 0 && !d.tok(open).is("(") && (open == k || d.tok(open).is("{") || d.tok(open).is("["))) open = d.outer[open];
+      int from = d.tok(k + 1).is("=>") ? k : open;
+      int arrow = from < 0 ? -1 : d.arrow(from, d.toks.size());
+      int body = arrow > 0 ? arrow + 1 : from < 0 || !d.tok(from).is("(") || d.pair[from] < 0 || CONTROL.contains(d.tok(from - 1).text()) ? -1 : d.pair[from] + 1;
+      if (body > 0 && (arrow > 0 || d.tok(body).is("{"))) hidden.add(new int[]{from, d.tok(body).is("{") && d.pair[body] > 0 ? d.pair[body] : d.exprEnd(body, d.toks.size())});
+    }
+    hidden.sort(Comparator.comparingInt(h -> h[0]));
+    List<int[]> out = new ArrayList<>();
+    int from = in[0];
+    for (int[] h : hidden) {
+      if (h[0] <= in[0] && h[1] >= in[1] || h[1] <= from || h[0] >= in[1]) continue;
+      if (h[0] > from) out.add(new int[]{from, h[0]});
+      from = h[1];
+    }
+    if (from < in[1]) out.add(new int[]{from, in[1]});
+    return out;
   }
 
   private static boolean row(Map<String, Set<Got>> got, String name, int at) {
@@ -469,16 +624,18 @@ public final class FieldNames {
     Set<String> out = new LinkedHashSet<>();
     if (got.isEmpty()) return out;
     for (int k = 0; k < d.toks.size(); k++) {
-      if (!has(got, d, k)) continue;
-      boolean row = row(got, d.tok(k).text(), k);
-      int at = k + 1;
+      int end = end(got, d, k, g -> true);
+      if (end < 0) continue;
+      boolean row = end(got, d, k, Got::row) >= 0;
+      boolean state = end(got, d, k, Got::state) >= 0;
+      int at = end + 1;
       while (true) {
         if (d.tok(at).is("[") && d.pair[at] > 0) {
           row = true;
           at = d.pair[at] + 1;
         }
         else if ((d.tok(at).is(".") || d.tok(at).is("?.")) && d.tok(at + 1).name() && !d.tok(at + 2).is("(")) {
-          if (row) out.add(d.tok(at + 1).text());
+          if (row || state && !RESPONSE.contains(d.tok(at + 1).text())) out.add(d.tok(at + 1).text());
           at += 2;
         }
         else break;
@@ -501,6 +658,18 @@ public final class FieldNames {
     }
     out.removeIf(n -> FrontCheck.word(before, n) || Pattern.compile("(?<![\\w$.])" + Pattern.quote(n) + "\\s*(?::|=(?![=>]))").matcher(d.text).find());
     return out;
+  }
+
+  // ---------------------------------------------------------------- 옮기는 페이지
+
+  private static final String PAGE = "(?:javascript:\\s*)?(?:(?:window|document|self|top|parent|opener)\\.)*";
+  /** 주소를 여는 자리들: href = … · attr('action', …) · open(…). 스크립트는 부르는 이름이나 「=」 부터, 어트리뷰트는 코드의 처음부터 본다. */
+  private static final Pattern OPENS = Pattern.compile("=(?![=>])|(?:attr|prop)\\s*\\(\\s*(?:\\{\\s*)?[\"']?(?:action|href|src)\\b"
+      + "|(?:(?<=window\\.)|(?<![\\w$)\\]]\\.)" + PAGE + ")open\\s*\\(|" + PAGE + "location(?:\\.href)?\\s*=(?!=)|(?:(?<=location\\.)|" + PAGE + "location\\.)(?:assign|replace)\\s*\\(");
+
+  /** text 의 at 에서 부르는 주소가 페이지나 파일을 여는 것인가. 그 결과는 스크립트가 받지 않는다. */
+  public static boolean opens(String text, int at) {
+    return at >= 0 && at <= text.length() && OPENS.matcher(text).region(at, text.length()).useTransparentBounds(true).lookingAt();
   }
 
   // ---------------------------------------------------------------- 보내는 값
@@ -540,7 +709,7 @@ public final class FieldNames {
   }
 
   /** 받은 값을 그대로 돌려주거나 합치는 함수들. */
-  private static final Set<String> WRAPS = Set.of("stringify", "ref", "reactive", "shallowRef", "shallowReactive", "toRaw", "unref", "assign", "extend", "cloneDeep", "structuredClone");
+  private static final Set<String> WRAPS = Set.of("stringify", "useState", "ref", "reactive", "shallowRef", "shallowReactive", "toRaw", "unref", "assign", "extend", "cloneDeep", "structuredClone");
   /** 이 키나 함수가 든 객체는 보내는 값이 아니라 요청 설정이다. 보내는 값은 params · data 에 든다. */
   private static final Set<String> CONFIG = Set.of("url", "method", "headers", "params");
   private static final Set<String> BODY = Set.of("params", "data", "body");
@@ -608,7 +777,7 @@ public final class FieldNames {
       if (variable) in = block(d, x.nameTok);
       if (in == null || at < in[0] || at >= in[1] || in[0] < inner) continue;
       inner = in[0];
-      best = variable && !x.function && x.key == null ? x : null;
+      best = variable && !x.function && (x.key == null || useState(d, x)) ? x : null;
     }
     return best;
   }

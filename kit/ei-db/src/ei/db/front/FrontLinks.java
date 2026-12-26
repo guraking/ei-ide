@@ -60,6 +60,19 @@ public final class FrontLinks {
     return left.isEmpty() ? null : line.substring(0, at + 2) + String.join(", ", left);
   }
 
+  /** 찾은 한 줄에 든 이름 수. f(a, b) 처럼 괄호 안의 쉼표는 세지 않는다. */
+  public static int count(String line) {
+    int out = 1;
+    int depth = 0;
+    for (int k = line.indexOf(": ") + 1; k < line.length(); k++) {
+      char c = line.charAt(k);
+      if (c == '(' || c == '[' || c == '{') depth++;
+      if (c == ')' || c == ']' || c == '}') depth--;
+      if (depth == 0 && line.startsWith(", ", k)) out++;
+    }
+    return out;
+  }
+
   /** 폴더와 확장자를 뗀 파일 이름. */
   private static String file(String path) { return path.substring(path.lastIndexOf('/') + 1).replaceFirst("\\.\\w+$", ""); }
 
@@ -106,7 +119,8 @@ public final class FrontLinks {
     FrontLinks was = new FrontLinks(files, null, Set.of());
     FrontLinks now = new FrontLinks(new Over(files, changed, extras(files, after)), was, changed.keySet());
     Set<String> look = new LinkedHashSet<>(changed.keySet());
-    for (String p : changed.keySet()) if (files.text(p) != null) look.addAll(was.flow.users(p, MAX_USERS));
+    // 새 파일은 먼저 import 해 둔 화면이 있을 수 있다.
+    for (String p : changed.keySet()) look.addAll((files.text(p) != null ? was : now).flow.users(p, MAX_USERS));
     for (String p : look) {
       files.check();
       Map<String, Set<String>> old = files.text(p) == null ? Map.of() : was.of(p, changed.containsKey(p));
@@ -169,10 +183,97 @@ public final class FrontLinks {
     }
     @Override public boolean exists(String path) { return files.exists(path); }
     @Override public Map<String, String> packages() { return files.packages(); }
+    @Override public @Nullable String script(String name) { return files.script(name); }
     @Override public void check() { files.check(); }
   }
 
   private static String parent(String path) { return path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : ""; }
+
+  // ---------------------------------------------------------------- 한 파일만 본 검사의 결과
+
+  /** import 를 저절로 넣는 도구가 주는 이름: Composition API 함수와 Element Plus · Vant 의 것. */
+  private static final Pattern AUTO_NAME = Pattern.compile("(?:use|define|El)[A-Z].*|show\\w*(?:Toast|Dialog|Notify|ImagePreview)");
+  private static final String AUTO_IMPORT = "unplugin-auto-import";
+  private static final Pattern NUXT = Pattern.compile("(?:.*/)?nuxt\\.config\\.[mc]?[jt]s");
+  /** 이름 하나를 다른 파일이 어떻게 쓰는지 이만큼까지만 읽어 본다. */
+  private static final int MAX_SEEN = 10;
+
+  /** 한 파일만 보고 찾아, 프로젝트가 주는 이름일 수 있는 것인가. */
+  public static boolean single(String line) { return line.startsWith(FrontCheck.UNDECLARED) || line.startsWith(FrontCheck.NO_IMPORT) || line.startsWith(FrontCheck.UNKNOWN) || line.startsWith(FrontCheck.NOT_IN_DATA); }
+
+  /** {@link FrontCheck#problems} 가 path 에서 찾은 lines 에서, 프로젝트가 import 없이 주는 이름(자동 import · 전역 등록 · mixin)을 뺀 것. */
+  public static List<String> unsupplied(FrontFlow.Files files, String path, List<String> lines) {
+    List<String> out = new ArrayList<>();
+    for (String line : lines) {
+      if (!single(line)) {
+        out.add(line);
+        continue;
+      }
+      boolean script = line.startsWith(FrontCheck.UNDECLARED) || line.startsWith(FrontCheck.NO_IMPORT);
+      String head = line.substring(0, line.indexOf(": ") + 2);
+      List<String> left = new ArrayList<>();
+      for (String name : line.substring(head.length()).split(", ")) if (!(script ? imported(files, path, name) : registered(files, path, name))) left.add(name);
+      if (!left.isEmpty()) out.add(head + String.join(", ", left));
+    }
+    return out;
+  }
+
+  /** 스크립트에서 import 없이 쓸 수 있는 이름인가. */
+  private static boolean imported(FrontFlow.Files files, String path, String name) {
+    // Nuxt 는 모듈마다 주는 이름이 달라 다 알 수 없다.
+    if (files.all().stream().anyMatch(p -> NUXT.matcher(p).matches()) || AUTO_NAME.matcher(name).matches() && !files.withWord(AUTO_IMPORT).isEmpty()) return true;
+    Pattern global = Pattern.compile("(?m)^[ \\t]*+(?:declare\\s+)?(?:const|let|var|function)\\s+" + Pattern.quote(name) + "(?![\\w$])");
+    Pattern call = Pattern.compile("(?<![\\w$.])" + Pattern.quote(name) + "\\s*[(<]");
+    int seen = 0;
+    for (String p : files.withWord(name)) {
+      String text = p.equals(path) ? null : files.text(p);
+      if (text == null) continue;
+      files.check();
+      if (p.endsWith(".d.ts") ? global.matcher(text).find() : call.matcher(text).find() && seen++ < MAX_SEEN && bare(p, text, name)) return true;
+    }
+    return false;
+  }
+
+  /** 다른 화면 소스가 선언도 import 도 없이 부르는가. JSP 와 거기 붙이는 .js 는 언제나 그런다. */
+  private static boolean bare(String path, String text, String name) {
+    FrontDoc d = FrontDoc.of(path, text);
+    return !FrontCheck.plain(d) && FrontCheck.undeclared(d).contains(name);
+  }
+
+  private static final Pattern MIXIN = Pattern.compile("\\.mixin\\(([^)]*)");
+
+  /** 전역 mixin · prototype · globalProperties 로 모든 화면에 준 이름이거나, 다른 화면도 그렇게 쓰는 이름인가. */
+  private static boolean registered(FrontFlow.Files files, String path, String name) {
+    String n = Pattern.quote(name);
+    Pattern set = Pattern.compile("\\b(?:prototype|globalProperties)(?:\\." + n + "|\\[\\s*['\"]" + n + "['\"]\\s*])\\s*=(?!=)|\\b(?:prototype|globalProperties)\\s*,\\s*(?:['\"]" + n + "['\"]|\\{[^}]*(?<![\\w$])" + n + "(?![\\w$]))");
+    // const g = app.config.globalProperties; g.fmt = …
+    Pattern assigned = Pattern.compile("\\." + n + "\\s*=(?!=)");
+    Pattern custom = Pattern.compile("\\bComponentCustomProperties\\b[^}]*(?<![\\w$])" + n + "\\s*\\??\\s*[:(]");
+    Pattern call = Pattern.compile("(?<![\\w$.])(?:this\\.)?" + n + "(?![\\w$])(?!\\s*[:=])");
+    int seen = 0;
+    for (String p : files.withWord(name)) {
+      String text = p.equals(path) ? null : files.text(p);
+      if (text == null) continue;
+      files.check();
+      if (set.matcher(text).find() || text.contains("globalProperties") && assigned.matcher(text).find() || custom.matcher(text).find()) return true;
+      if (p.endsWith(".vue") && call.matcher(text).find() && seen++ < MAX_SEEN) for (String line : FrontCheck.problems(p, "", text)) {
+        if ((line.startsWith(FrontCheck.UNKNOWN) || line.startsWith(FrontCheck.NOT_IN_DATA)) && List.of(line.substring(line.indexOf(": ") + 2).split(", ")).contains(name)) return true;
+      }
+    }
+    FrontFlow flow = new FrontFlow(files, List.of());
+    for (String p : files.withWord("mixin")) if (!p.endsWith(".vue")) {
+      String text = files.text(p);
+      Matcher m = MIXIN.matcher(String.valueOf(text));
+      while (m.find()) {
+        if (!p.equals(path) && FrontCheck.word(text, name)) return true;
+        for (Map.Entry<String, Import> e : flow.doc(p).imports.entrySet()) {
+          String to = FrontCheck.word(m.group(1), e.getKey()) ? flow.path(p, e.getValue().spec()) : null;
+          if (to != null && FrontCheck.word(files.text(to), name)) return true;
+        }
+      }
+    }
+    return false;
+  }
 
   // ---------------------------------------------------------------- 파일 하나
 
@@ -290,12 +391,13 @@ public final class FrontLinks {
   private boolean given(FrontDoc d, String name, Set<String> seen) {
     if (!seen.add(d.path)) return false;
     boolean main = name.equals(FrontDoc.DEFAULT_NAME);
-    if (COMMON_JS.matcher(d.text).find()) return true;
+    if (common.computeIfAbsent(d.path, p -> COMMON_JS.matcher(d.text).find())) return true;
     if (d.exportNames.containsKey(name) || d.reexports.containsKey(name)) return true;
     if (main) return d.text.contains("export default") || d.text.matches("(?s).*\\bas\\s+default\\b.*");
-    if (Pattern.compile("\\bexport\\b(?!\\s+default\\b)[^;{}=(]*?(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(d.text).find()) return true;
+    boolean told = d.text.contains(name);
+    if (told && Pattern.compile("\\bexport\\b(?!\\s+default\\b)[^;{}=(]*?(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(d.text).find()) return true;
     // export const { a, b } = … · export { a, … } · export const a = 1, b = 2
-    if (Pattern.compile("\\bexport\\s+(?:type\\s+)?(?:(?:const|let|var)\\s*)?[{\\[][^}\\]]*(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(d.text).find()) return true;
+    if (told && Pattern.compile("\\bexport\\s+(?:type\\s+)?(?:(?:const|let|var)\\s*)?[{\\[][^}\\]]*(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(d.text).find()) return true;
     for (Def x : d.defs) if (x.parent == null && x.name.equals(name) && x.kind == Kind.VARIABLE && !d.tok(x.nameTok - 1).name("const") && !d.tok(x.nameTok - 1).name("let") && !d.tok(x.nameTok - 1).name("var")) return true;
     for (String spec : d.exportAll) {
       String p = flow.path(d.path, spec);
@@ -305,6 +407,8 @@ public final class FrontLinks {
     return false;
   }
 
+  /** 파일 → 내보내는 이름을 다 알 수 없는 CommonJS 모양인가. */
+  private final Map<String, Boolean> common = new HashMap<>();
   private static final Pattern COMMON_JS = Pattern.compile("\\bmodule\\.exports\\b|(?<![\\w$.])exports\\.|\\bexport\\s*=|\\bdefine\\s*\\(");
 
   /** api.order( 처럼 쓴 이름이 그 객체 · 파일에 있는가. def 가 null 이면 파일 전체. */
@@ -365,8 +469,13 @@ public final class FrontLinks {
     return out;
   }
 
+  /** 서버를 부르는 함수를 겹쳐 감싼 것을 이만큼까지 따라간다. */
+  private static final int MAX_CALLS = 3;
+
+  private boolean promised(FrontFlow.Target t) { return promised(t, MAX_CALLS); }
+
   /** async 이거나, Promise 를 돌려준다고 적었거나, 서버를 부른 것을 그대로 돌려주는 함수인가. */
-  private boolean promised(FrontFlow.Target t) {
+  private boolean promised(FrontFlow.Target t, int depth) {
     FrontDoc d = t.doc();
     Def f = t.def();
     if (f == null || !f.function) return false;
@@ -375,10 +484,25 @@ public final class FrontLinks {
     if (all.isEmpty()) return false;
     for (int[] r : all) {
       Tok first = d.tok(r[0]);
-      int call = d.tok(r[0] + 1).is(".") && REQUEST.contains(d.tok(r[0] + 2).text()) ? r[0] + 3 : r[0] + 1;
-      if (!first.name() || !SERVER.matcher(first.text()).matches() || !d.tok(call).is("(") && !d.tok(call).is("<") || !d.tok(r[1] - 1).is(")")) return false;
+      boolean client = SERVER.matcher(first.text()).matches();
+      int call = d.tok(r[0] + 1).is(".") && (!client || REQUEST.contains(d.tok(r[0] + 2).text())) ? r[0] + 3 : r[0] + 1;
+      if (first.name("new") && PROMISES.contains(d.tok(r[0] + 1).text()) && d.pair[r[1] - 1] == r[0] + 2) continue;
+      if (!first.name() || !d.tok(call).is("(") && !d.tok(call).is("<") || !d.tok(r[1] - 1).is(")")) return false;
+      if (!client && !server(d, f, first.text(), call > r[0] + 1 ? d.tok(call - 1).text() : "", depth)) return false;
     }
     return true;
+  }
+
+  /** f 안에서 부른 name(…) 이나 name.member(…) 가 axios.create(…) 로 만든 것의 호출이거나, 그 자신이 기다려야 하는 함수인가. */
+  private boolean server(FrontDoc d, Def f, String name, String member, int depth) {
+    if (depth == 0 || f.params.stream().anyMatch(p -> p.name().equals(name) || p.keys().containsKey(name)) || d.defs.stream().anyMatch(x -> x.parent == f && x.name.equals(name))) return false;
+    FrontFlow.Target t = flow.exported(d, name, new HashSet<>());
+    if (t == null || t.def() == null) return false;
+    FrontDoc to = t.doc();
+    int from = t.def().from;
+    if (SERVER.matcher(to.tok(from).text()).matches() && to.tok(from + 1).is(".") && to.tok(from + 2).name("create")) return member.isEmpty() || REQUEST.contains(member);
+    FrontFlow.Target m = member.isEmpty() ? t : flow.member(t, member, 1);
+    return m != null && promised(m, depth - 1);
   }
 
   /** (…): Promise&lt;X&gt; 로 적었는가. Promise&lt;X&gt; | null 은 아니다. */
@@ -414,11 +538,19 @@ public final class FrontLinks {
 
   // ---------------------------------------------------------------- 컴포넌트
 
-  private static final Set<String> BUILT_IN = Set.of("component", "transition", "transitiongroup", "keepalive", "teleport", "suspense", "slot", "template", "routerview", "routerlink", "nuxt", "nuxtlink", "nuxtpage", "nuxtlayout", "clientonly", "fragment");
+  private static final Set<String> BUILT_IN = Set.of("component", "transition", "transitiongroup", "keepalive", "teleport", "suspense", "slot", "template", "routerview", "routerlink", "nuxt", "nuxtlink", "nuxtpage", "nuxtlayout", "clientonly", "fragment", "i18nt", "i18nd", "i18nn");
   /** 받지 않아도 맨 바깥 요소로 넘어가는 HTML 속성. */
   private static final Set<String> NATIVE = Set.of("class", "style", "id", "key", "ref", "is", "slot", "slotscope", "title", "name", "type", "role", "tabindex", "hidden", "disabled", "readonly", "placeholder", "width", "height", "lang", "dir", "for", "href", "src", "alt",
                                                    "target", "rel", "autofocus", "autocomplete", "maxlength", "minlength", "min", "max", "step", "pattern", "required", "checked", "multiple", "accept", "colspan", "rowspan", "draggable", "contenteditable",
                                                    "children", "classname", "dangerouslysetinnerhtml", "bind", "on", "value", "inert", "spellcheck", "inputmode", "enterkeyhint", "translate", "popover", "nonce", "part", "autocapitalize", "accesskey");
+  /** 맨 바깥 요소가 이것일 때 거기로 넘어가 쓰이는 속성. */
+  private static final Map<String, Set<String>> FALLS = Map.ofEntries(
+      Map.entry("button", Set.of("form", "formaction", "formmethod", "formenctype", "formnovalidate", "formtarget", "popovertarget")), Map.entry("a", Set.of("download", "hreflang", "ping", "referrerpolicy")),
+      Map.entry("img", Set.of("loading", "decoding", "srcset", "sizes", "border", "align", "usemap", "crossorigin", "referrerpolicy", "fetchpriority")), Map.entry("form", Set.of("action", "method", "enctype", "novalidate", "acceptcharset")),
+      Map.entry("table", Set.of("border", "cellspacing", "cellpadding", "align", "summary", "bgcolor", "frame", "rules")), Map.entry("tr", Set.of("align", "valign", "bgcolor")), Map.entry("td", Set.of("align", "valign", "bgcolor", "headers", "nowrap")),
+      Map.entry("th", Set.of("align", "valign", "bgcolor", "headers", "nowrap", "scope")), Map.entry("col", Set.of("span", "align")), Map.entry("div", Set.of("align")), Map.entry("p", Set.of("align")), Map.entry("fieldset", Set.of("form")), Map.entry("label", Set.of("form")), Map.entry("ol", Set.of("start", "reversed")),
+      Map.entry("video", Set.of("controls", "autoplay", "loop", "muted", "poster", "preload", "playsinline", "crossorigin")), Map.entry("audio", Set.of("controls", "autoplay", "loop", "muted", "preload", "crossorigin")),
+      Map.entry("iframe", Set.of("loading", "allow", "allowfullscreen", "frameborder", "scrolling", "sandbox", "srcdoc", "referrerpolicy")), Map.entry("details", Set.of("open")), Map.entry("dialog", Set.of("open")));
   /** 컴포넌트 이름과 같아도 HTML 로 그리는 태그. */
   private static final Set<String> HTML = Set.of("a", "abbr", "address", "area", "article", "aside", "audio", "b", "base", "blockquote", "body", "br", "button", "canvas", "caption", "center", "circle", "cite", "code", "col", "colgroup", "data", "datalist", "dd", "defs", "del", "details", "dialog", "div", "dl",
                                                  "dt", "ellipse", "em", "embed", "fieldset", "figcaption", "figure", "filter", "font", "footer", "form", "frame", "g", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html", "i", "iframe", "image", "img", "input", "ins", "kbd", "label",
@@ -451,8 +583,7 @@ public final class FrontLinks {
       Set<String> emits = kid.emits;
       String file = c.path.substring(c.path.lastIndexOf('/') + 1);
       if (!vue) {
-        // 타입 · propTypes 에 적고 쓰지 않는 것도 받는 것이다.
-        for (Attr a : t.attrs()) if (!a.name().equals("key") && !a.name().equals("ref") && !a.name().contains("-") && !props.contains(a.name()) && !(FrontCheck.word(kid.types, a.name()) && (c.ext.equals("tsx") || Pattern.compile("(?<![\\w$])" + Pattern.quote(a.name()) + "\\s*:").matcher(kid.types).find()))) out.get(NO_PROP).add(a.name() + " (" + file + ")");
+        for (Attr a : t.attrs()) if (!a.name().equals("key") && !a.name().equals("ref") && !a.name().contains("-") && !props.contains(a.name()) && !listed(kid.types, a.name())) out.get(NO_PROP).add(a.name() + " (" + file + ")");
         continue;
       }
       for (Attr a : t.attrs()) {
@@ -472,11 +603,46 @@ public final class FrontLinks {
     }
   }
 
-  /** 견줄 수 있는 Vue 자식. 어느 파일인지, 무엇을 받는지 확실하지 않으면 null. */
-  private @Nullable Kid kid(FrontDoc d, String tag) {
+  /** 쓰지 않아도 타입 · propTypes 에 적었으면 받는 것이다: size?: · size(): · Pick&lt;P, 'size'&gt; */
+  private static boolean listed(String types, String name) {
+    String n = Pattern.quote(name);
+    return types.contains(name) && Pattern.compile("(?<![\\w$])" + n + "\\s*\\??\\s*:|['\"]" + n + "['\"]|(?<![\\w$.])" + n + "\\s*\\??\\s*\\([^()]*\\)\\s*:").matcher(types).find();
+  }
+
+  private @Nullable Kid kid(FrontDoc d, String tag) { return kid(d, tag, MAX_WRAPS); }
+
+  /** 견줄 수 있는 Vue 자식. 어느 파일인지, 무엇을 받는지 확실하지 않으면 null. 맨 바깥이 다른 컴포넌트면 그것이 받는 것도 받는다. */
+  private @Nullable Kid kid(FrontDoc d, String tag, int depth) {
     files.check();
     FrontDoc c = certain(d, tag);
-    return c == null || !c.ext.equals("vue") || FrontParts.passes(c) || wraps(c) ? null : new Kid(c, flats(FrontParts.props(c)), flats(FrontParts.emits(c)), "");
+    List<String> roots = c == null || !c.ext.equals("vue") || FrontParts.passes(c) ? List.of() : roots(c);
+    if (roots.isEmpty()) return null;
+    Set<String> props = flats(FrontParts.props(c));
+    Set<String> emits = flats(FrontParts.emits(c));
+    for (String root : roots) {
+      boolean html = HTML.contains(root) && !INPUTS.contains(root);
+      Kid in = html || depth == 0 || BUILT_IN.contains(FrontFlow.flat(root)) || HTML.contains(root) ? null : kid(c, root, depth - 1);
+      props = root.equals("svg") ? null : both(props, html ? FALLS.getOrDefault(root, Set.of()) : in == null ? null : in.props);
+      if (!html && !two()) emits = both(emits, in == null ? null : in.emits);
+    }
+    return props == null && emits == null ? null : new Kid(c, props, emits, "");
+  }
+
+  /** 둘을 더한 것. 하나라도 모르면 null. */
+  private static @Nullable Set<String> both(@Nullable Set<String> a, @Nullable Set<String> b) {
+    if (a == null || b == null) return null;
+    Set<String> out = new HashSet<>(a);
+    out.addAll(b);
+    return out;
+  }
+
+  private static final Pattern NEW_VUE = Pattern.compile("\\bnew\\s+Vue\\s*\\(");
+  private Boolean two;
+
+  /** Vue 2 만 쓰는 프로젝트인가. Vue 2 는 알리지 않은 이벤트를 안쪽으로 넘기지 않는다. */
+  private boolean two() {
+    if (two == null) two = files.withWord("createApp").isEmpty() && files.withWord("Vue").stream().anyMatch(p -> NEW_VUE.matcher(String.valueOf(files.text(p))).find());
+    return two;
   }
 
   private static final Pattern LAZY = Pattern.compile("(?<![\\w$-])([\\w$-]++)['\"]?\\s*[:=]\\s*(?:defineAsyncComponent\\(\\s*)?\\(\\)\\s*=>\\s*import\\(\\s*(?:/\\*[^*]*\\*/\\s*)?['\"]([^'\"]+)['\"]\\s*\\)");
@@ -536,15 +702,24 @@ public final class FrontLinks {
     return best == null ? null : flow.doc(best);
   }
 
+  /** 네이티브 속성 · 이벤트를 다 받는 입력 요소. */
   private static final Set<String> INPUTS = Set.of("input", "textarea", "select");
 
-  /** 맨 바깥이 다른 컴포넌트나 입력 요소인가. 받지 않은 속성과 이벤트가 거기로 넘어간다. */
-  private static boolean wraps(FrontDoc c) {
+  /** 화면의 맨 바깥 태그. v-if · v-else 로 나뉘면 여럿이다. 받지 않은 속성과 이벤트가 거기로 넘어간다. */
+  private static List<String> roots(FrontDoc c) {
+    List<String> out = new ArrayList<>();
+    int end = 0;
+    boolean branch = true;
     for (Tag t : c.tags) {
-      if (t.name().equals("template") || t.name().isEmpty()) continue;
-      return t.name().contains("-") || Character.isUpperCase(t.name().charAt(0)) || INPUTS.contains(t.name()) || t.name().equals("component") || t.name().equals("slot");
+      if (t.name().isEmpty() || t.from() < end) continue;
+      branch |= t.attr("v-else") != null || t.attr("v-else-if") != null;
+      if (t.name().equals("template")) continue;
+      if (!branch) break;
+      branch = false;
+      out.add(t.name());
+      end = t.end();
     }
-    return true;
+    return out;
   }
 
   private static @Nullable Set<String> flats(@Nullable Set<String> names) {
@@ -608,10 +783,18 @@ public final class FrontLinks {
     int first = bare ? at : open + 1;
     int close = bare ? at + 1 : c.pair[open];
     Set<String> props = c.tok(first).is("{") && c.pair[first] > first ? fields(c, first) : c.tok(first).name() ? used(c, c.tok(first).text(), close + 1, to) : null;
+    // 어디에도 없는 타입은 전역으로 선언한 것이라 무엇을 받는지 알 수 없다.
+    int type = (c.tok(first).is("{") ? c.pair[first] : first) + 2;
+    boolean known = !c.tok(type - 1).is(":") || !c.tok(type).name() || c.imports.containsKey(c.tok(type).text()) || STANDARD.contains(c.tok(type).text()) || Pattern.compile("\\b(?:type|interface|class)\\s+" + Pattern.quote(c.tok(type).text()) + "(?![\\w$])").matcher(c.text).find();
     StringBuilder types = new StringBuilder();
-    if (props == null || c.ext.equals("tsx") && !types(c, head, close, types, new HashSet<>())) return null;
+    if (props == null || !known || c.ext.equals("tsx") && !types(c, head, close, types, new HashSet<>())) return null;
     return new Kid(c, props, null, c.ext.equals("tsx") || DECLARED.matcher(c.text).find() ? types.append(c.text).toString() : "");
   }
+
+  /** 선언하지 않아도 있는 타입. */
+  private static final Set<String> STANDARD = Set.of("React", "Readonly", "Partial", "Required", "Pick", "Omit", "Record", "any");
+  /** HTML 요소가 받는 것을 다 받는 React 의 타입. */
+  private static final Pattern ELEMENT_PROPS = Pattern.compile("(?:\\w*HTML|SVG|DOM|Aria)(?:Attributes|Props)|ComponentProps(?:With\\w+)?|IntrinsicElements");
 
   /** from~to 에 적은 타입 가운데 다른 파일에서 가져온 것의 글을 out 에 모은다. 읽을 수 없는 타입이면 false. */
   private boolean types(FrontDoc c, int from, int to, StringBuilder out, Set<String> seen) {
@@ -620,6 +803,7 @@ public final class FrontLinks {
       if (t.is("{") && c.pair[k] > k) k = c.pair[k];
       if (!t.name() || !Character.isUpperCase(t.text().charAt(0)) || !seen.add(t.text())) continue;
       Import in = c.imports.get(t.text());
+      if ((in == null || in.spec().equals("react")) && ELEMENT_PROPS.matcher(t.text()).matches()) return false;
       if (in != null && !in.spec().equals("react")) {
         String p = flow.path(c.path, in.spec());
         FrontDoc of = p == null ? null : flow.doc(p);
@@ -683,7 +867,7 @@ public final class FrontLinks {
     return FrontFlow.flat(file).equals(flat) || Pattern.compile("\\bname\\s*:\\s*['\"]" + Pattern.quote(tag) + "['\"]", Pattern.CASE_INSENSITIVE).matcher(d.text).find();
   }
 
-  /** import 없이 쓴 태그들: 태그(붙임 꼴) → 그렇게 쓴 파일 수. */
+  /** import 없이 쓴 태그들: 태그(el-table 꼴, 대문자로 썼으면 쓴 그대로도) → 그렇게 쓴 파일 수. */
   private Map<String, Integer> free;
 
   private Map<String, Integer> free() {
@@ -708,7 +892,10 @@ public final class FrontLinks {
     while (m.find()) for (int g = 1; g <= m.groupCount(); g++) if (m.group(g) != null) for (String x : m.group(g).split("[^\\w$-]+")) mine.add(FrontFlow.flat(x));
     Set<String> used = new HashSet<>();
     m = TAG.matcher(text);
-    while (m.find()) if (!mine.contains(FrontFlow.flat(m.group(1)))) used.add(prefixed(m.group(1)));
+    while (m.find()) if (!mine.contains(FrontFlow.flat(m.group(1)))) {
+      used.add(prefixed(m.group(1)));
+      if (Character.isUpperCase(m.group(1).charAt(0))) used.add(m.group(1));
+    }
     for (String u : used) free.merge(u, n, (a, b) -> a + b == 0 ? null : a + b);
   }
 
@@ -722,18 +909,57 @@ public final class FrontLinks {
     // 이 태그를 이 파일만 import 없이 쓴다면 새로 쓴 것이다.
     if (free().getOrDefault(key, 0) > 1) return false;
     boolean local = flow.component(d, tag) != null;
-    // import DataTables from 'vue-data-tables'; Vue.use(DataTables)
-    if (!local) for (String p : files.withWord(FrontFlow.pascal(tag))) if (!p.equals(d.path)) return false;
-    if (!local && library(d, key)) return false;
-    for (String p : files.withWord("component")) {
-      String text = files.text(p);
-      if (text != null && Pattern.compile("(?i)\\.component\\(\\s*['\"](?:" + Pattern.quote(tag) + "|" + Pattern.quote(key) + "|" + Pattern.quote(key.replace("-", "")) + ")['\"]").matcher(text).find()) return false;
-      // 폴더의 컴포넌트를 모두 전역으로 등록하는 프로젝트.
-      if (local && text != null && REGISTERS.matcher(text).find()) return false;
-    }
+    // import DataTables from 'vue-data-tables'; Vue.use(DataTables) · components.d.ts 에 적은 것
+    for (String p : files.withWord(FrontFlow.pascal(tag))) if (!p.equals(d.path) && (!local || p.endsWith(".d.ts"))) return false;
+    if (!local && (library(d, key) || plugged(key)) || global(tag)) return false;
+    // 폴더의 컴포넌트를 모두 전역으로 등록하는 프로젝트.
+    if (local) for (String p : files.withWord("component")) if (REGISTERS.matcher(String.valueOf(files.text(p))).find()) return false;
     // import 를 저절로 넣는 프로젝트.
-    if (local) for (Map.Entry<String, Integer> e : free().entrySet()) if (!e.getKey().equals(key) && flow.component(d, e.getKey()) != null) return false;
-    return true;
+    if (local) for (String other : free().keySet()) if (Character.isLowerCase(other.charAt(0)) && !other.equals(key) && flow.component(d, other) != null) return false;
+    return local || !unprefixed(d, tag);
+  }
+
+  /** app.component('이름', …) 로 등록했는가. */
+  private boolean global(String tag) {
+    String key = prefixed(tag);
+    Pattern p = Pattern.compile("(?i)\\.component\\(\\s*['\"](?:" + Pattern.quote(tag) + "|" + Pattern.quote(key) + "|" + Pattern.quote(key.replace("-", "")) + ")['\"]");
+    return files.withWord("component").stream().anyMatch(f -> p.matcher(String.valueOf(files.text(f))).find());
+  }
+
+  private static final Pattern USE = Pattern.compile("\\.use\\(\\s*([A-Za-z_$][\\w$]*)");
+  /** 이보다 짧은 머리는 el- · van- 처럼 라이브러리가 붙인 것이다. */
+  private static final int MIN_WORD = 4;
+  /** app.use(X) 로 넣은 라이브러리들의 패키지 이름(붙임 꼴). */
+  private Set<String> plugins;
+
+  /** app.use 로 넣은 라이브러리의 것인가: vue-awesome-swiper 의 &lt;swiper-slide&gt;. */
+  private boolean plugged(String key) {
+    if (plugins == null) {
+      plugins = new HashSet<>();
+      for (String p : files.withWord("use")) {
+        Matcher m = USE.matcher(String.valueOf(files.text(p)));
+        while (m.find()) {
+          Import in = flow.doc(p).imports.get(m.group(1));
+          if (in != null && flow.path(p, in.spec()) == null) plugins.add(FrontFlow.flat(in.spec().replace("@", "")));
+        }
+      }
+    }
+    String head = key.replaceFirst("^vue-", "").replaceFirst("-.*", "");
+    // 짧은 머리는 패키지 이름의 앞이다: element-ui 의 el, v-calendar 의 vc
+    return plugins.stream().anyMatch(p -> head.length() < MIN_WORD ? p.startsWith(head) : p.contains(head));
+  }
+
+  /** &lt;DataTable&gt; · &lt;Column&gt; 처럼 머리가 없는 라이브러리(PrimeVue · iView)의 태그를 고치기 전부터 둘 넘게 import 없이 쓰는 프로젝트인가. */
+  private boolean unprefixed(FrontDoc d, String tag) {
+    Set<String> heads = new HashSet<>();
+    for (String other : (was == null ? this : was).free().keySet()) {
+      if (!Character.isUpperCase(other.charAt(0)) || prefixed(other).equals(prefixed(tag)) || BUILT_IN.contains(FrontFlow.flat(other))) continue;
+      String key = prefixed(other);
+      String head = key.replaceFirst("-.*", "");
+      if ((head.equals(key) || head.length() >= MIN_WORD) && !heads.contains(head) && foldered(other).isEmpty() && flow.component(d, other) == null && !global(other)) heads.add(head);
+      if (heads.size() > 1) return true;
+    }
+    return false;
   }
 
   /** el- · a- 처럼 앞이 같은 태그를 import 없이 쓰는 프로젝트면 그 라이브러리의 것이다. */
@@ -755,8 +981,6 @@ public final class FrontLinks {
                                                    "decodeURIComponent", "encodeURI", "escape", "unescape", "eval", "submit", "focus", "blur", "scrollTo", "getComputedStyle", "event", "Boolean", "Array", "Object", "url", "jQuery");
 
   private void functions(FrontDoc d, Set<String> out) {
-    // 인터넷에서 읽는 라이브러리의 이름은 알 수 없다.
-    if (d.includes.stream().anyMatch(i -> i.matches("(?i)(?:https?:)?//.*"))) return;
     Set<String> used = FrontCheck.undeclared(d);
     used.removeIf(n -> n.toUpperCase(Locale.ROOT).equals(n));
     for (Tag t : d.tags) for (Attr a : t.attrs()) {
@@ -766,8 +990,20 @@ public final class FrontLinks {
     }
     used.removeIf(n -> n.startsWith("$") || WORDS.contains(n) || FrontCheck.GLOBAL.contains(n) || d.includes.stream().anyMatch(i -> i.toLowerCase(Locale.ROOT).contains(n.toLowerCase(Locale.ROOT))) || d.defs.stream().anyMatch(x -> x.name.equals(n)) || d.text.matches("(?s).*\\bfunction\\s+" + Pattern.quote(n) + "\\b.*"));
     // 다른 파일에 이름이 있으면 그 파일이 만든 것이거나 라이브러리의 것이다.
-    for (String n : used) if (files.withWord(n).stream().allMatch(p -> p.equals(d.path))) out.add(n);
+    used.removeIf(n -> files.withWord(n).stream().anyMatch(p -> !p.equals(d.path)));
+    if (used.isEmpty()) return;
+    for (String file : flow.unread(d)) {
+      if (ON_JQUERY.matcher(file).matches()) continue;
+      // 인터넷이나 다른 서버에서 읽는 라이브러리의 이름은 알 수 없다.
+      String text = files.script(file);
+      if (text == null) return;
+      used.removeIf(n -> FrontCheck.word(text, n));
+    }
+    out.addAll(used);
   }
+
+  /** 전역 함수를 만들지 않고 $ 에 붙는 것. */
+  private static final Pattern ON_JQUERY = Pattern.compile("(?i)(?:jquery|bootstrap)[\\w.-]*");
 
   // ---------------------------------------------------------------- 다국어 키
 

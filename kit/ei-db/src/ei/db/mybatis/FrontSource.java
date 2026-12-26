@@ -69,6 +69,7 @@ final class FrontSource implements FrontFlow.Files {
   private final Map<String, CodeFlow.Front> byPath = new HashMap<>();
   private final Map<String, String> texts = new ConcurrentHashMap<>();
   private final Map<String, List<String>> words = new ConcurrentHashMap<>();
+  private final Map<String, String> scripts = new ConcurrentHashMap<>();
   private final Map<String, List<Config>> configs = new ConcurrentHashMap<>();
   /** 주소의 마지막 글자 마디 → 그 주소를 쓰는 자리들. */
   private volatile Map<String, List<Site>> sites;
@@ -87,6 +88,7 @@ final class FrontSource implements FrontFlow.Files {
     String names = callNames(project);
     if (before != null && same(before.fronts, now) && before.callNames.equals(names)) {
       before.configs.clear();
+      before.scripts.clear();
       before.extras = null;
       before.packages = null;
       return before;
@@ -204,6 +206,16 @@ final class FrontSource implements FrontFlow.Files {
     String head = p.getFileName() + ".";
     String[] near = p.getParent() == null ? null : p.getParent().toFile().list((d, n) -> n.startsWith(head));
     return near != null && near.length > 0;
+  }
+
+  @Override
+  public @Nullable String script(String name) {
+    String text = scripts.computeIfAbsent(name, n -> CodeFlow.read(project, () -> {
+      StringBuilder b = new StringBuilder();
+      for (VirtualFile f : FilenameIndex.getVirtualFilesByName(n, GlobalSearchScope.projectScope(project))) if (!byPath.containsKey(f.getPath())) b.append(LoadTextUtil.loadText(f)).append('\n');
+      return b.toString();
+    }));
+    return text.isEmpty() ? null : text;
   }
 
   @Override

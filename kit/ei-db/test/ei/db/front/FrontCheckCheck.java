@@ -90,6 +90,10 @@ public final class FrontCheckCheck {
     options();
     changes();
     declarations();
+    supplied();
+    templates();
+    instances();
+    big();
     System.out.println("FrontCheckCheck 통과");
   }
 
@@ -273,6 +277,94 @@ public final class FrontCheckCheck {
     eq(FrontDoc.of("index.ts", "export type * from './order'\nexport * as api from './api'\n").exportAll, List.of("./order"));
     // 「>」 를 빠뜨린 script
     FrontDoc.of("a.jsp", "<body>\n<script type=\"text/javascript\"\n" + "  total += parseInt(row.qty, 10);\n".repeat(2000) + "</body>");
+  }
+
+  /** 다른 곳에서 주는 이름: 저절로 import, 웹팩의 require, 다른 것의 필드. */
+  private static void supplied() {
+    String type = "import type { PropType } from 'vue'\nconst page = ref(1)";
+    eq(FrontCheck.problems("A.vue", setup("<p>{{ page }}</p>", type), setup("<p>{{ page }}</p>", type + "\nwatch(page, () => {})")), List.of());
+    String some = "import { nextTick } from 'vue'\nconst page = ref(1)\nnextTick(() => {})";
+    eq(FrontCheck.problems("A.vue", setup("<p>{{ page }}</p>", some), setup("<p>{{ page }}</p>", some + "\nwatch(page, () => {})")), List.of());
+    String nuxt = "const { data } = await useFetch('/api')";
+    eq(FrontCheck.problems("A.vue", setup("<p>{{ data }}</p>", nuxt), setup("<p>{{ data }}</p>", nuxt + "\nconst page = ref(1)\nuseHead({ title: 'a' })\nnavigateTo('/')")), List.of());
+    // 직접 import 하는 파일이면 빠뜨린 것이다.
+    String hand = "import { ref } from 'vue'\nconst page = ref(1)";
+    eq(FrontCheck.problems("A.vue", setup("<p>{{ page }}</p>", hand), setup("<p>{{ page }}</p>", hand + "\nwatch(page, () => {})\nuseRouter()")), List.of("import 가 없는 이름: watch", "선언하지 않고 쓰는 이름: useRouter"));
+    eq(FrontCheck.problems("A.vue", "", setup("<p>{{ page }}</p>", hand + "\nwatch(page, () => {})")), List.of("import 가 없는 이름: watch"));
+    eq(FrontCheck.problems("A.jsx", "", "import { Box } from './box'\nexport const A = () => { const go = useNavigate(); return <Box onClick={go} /> }\n"), List.of("선언하지 않고 쓰는 이름: useNavigate"));
+    String data = "export default { data() { return { type: 'a' } } }";
+    for (String in : List.of("<img :src=\"require('@/assets/logo.png')\">", "<img :src=\"require(`@/assets/${type}.png`)\">")) eq(FrontCheck.problems("A.vue", options("<p>a</p>", data), options("<p>a</p>" + in, data)), List.of());
+    eq(FrontCheck.problems("A.vue", options("<p>a</p>", data), options("<p>a</p><img :src=\"requires('@/a.png')\">", data)), List.of("script 에 없는데 화면에서 쓰는 이름: requires"));
+    // 다른 것의 필드는 화면에서 쓸 수 있는 이름이 아니다.
+    String field = "import { ref } from 'vue'\nconst total = ref(0)\nfunction load(res: any) { total.value = res.totalCount }";
+    eq(FrontCheck.problems("A.vue", setup("<p>{{ total }}</p>", field), setup("<p>{{ total }} {{ totalCount }}</p>", field)), List.of("script 에 없는데 화면에서 쓰는 이름: totalCount"));
+    for (String s : List.of("created() { this.totalCount = 1 }", "created() { const vm = this; vm.totalCount = 1 }", "computed: { ...mapFields(['form.totalCount']) }")) eq(FrontCheck.problems("A.vue", options("<p>a</p>", "export default { " + s + " }"), options("<p>{{ totalCount }}</p>", "export default { " + s + " }")), List.of());
+    eq(FrontCheck.problems("A.vue", setup("<p>a</p>", "const 합계 = 1"), setup("<p>{{ 합계 }}</p>", "const 합계 = 1")), List.of());
+    // JSTL 은 한쪽만 보낸다.
+    String two = "<script>\n<c:choose><c:when test=\"${x eq 'A'}\">function go() { location.href = '/a'; }</c:when><c:otherwise>function go() { }</c:otherwise></c:choose>\n</script>\n";
+    eq(FrontCheck.problems("a.jsp", "<p>a</p>\n", "<p>a</p>\n" + two), List.of());
+    eq(FrontCheck.problems("a.jsp", "<p>a</p>\n", "<p>a</p>\n<script>\n<% if (a) { %>\nfunction go() { return 1; }\n<% } else { %>\nfunction go() { }\n<% } %>\n</script>\n"), List.of());
+    eq(FrontCheck.problems("a.jsp", "<p>a</p>\n", "<p>a</p>\n<script>\nfunction go() { }\n<c:if test=\"${a}\">go();</c:if>\nfunction go() { }\n</script>\n"), List.of("두 번 선언한 이름: go"));
+  }
+
+  /** 화면에서 읽는 자리: {{ i<n }} · v-pre · slot, 화면의 식에서 바꾸는 props. */
+  private static void templates() {
+    String script = "import { ref } from 'vue'\nconst rows = ref([])";
+    String page = setup("<b>a</b>", script);
+    for (String in : List.of("<i v-for=\"(r, i) in rows\" :key=\"i\">{{ i<rows.length-1 ? ',' : '' }}</i>", "<!-- {{ --><i>{{ rows }}</i>", "<p v-pre>{{ userName }} <i :title=\"nm\">a</i></p>", "<slot v-for=\"c in rows\" :name=\"c.key\" />")) eq(FrontCheck.problems("A.vue", page, setup("<b>a</b>" + in, script)), List.of());
+    eq(FrontCheck.problems("A.vue", page, setup("<p v-pre>{{ a }}</p><i>{{ userName }}</i>", script)), List.of("script 에 없는데 화면에서 쓰는 이름: userName"));
+    eq(FrontCheck.problems("A.vue", page, setup("<b>a</b><i>{{ rows<1 }}", script)).toString().contains("태그 짝이 맞지 않는다: <i>"), true);
+    String props = "const props = defineProps({ visible: Boolean, keyword: String, emp: Object, items: Array })\nconst emit = defineEmits(['close'])\nfunction load(a: any) {}";
+    for (String in : List.of("@close=\"visible = false\"", "v-model=\"props.keyword\"", "v-model.trim=\"props.keyword\"", "@click=\"props.keyword = ''\"", "v-model=\"props.emp.nm\"", "@click=\"$props.visible = !visible\"", ":before-close=\"visible = false\""))
+      eq(FrontCheck.problems("A.vue", setup("<b>a</b>", props), setup("<b>a</b><cm-box " + in + " />", props)), List.of("props 를 직접 바꾼다: " + in.replace(".trim", "")));
+    eq(FrontCheck.problems("A.vue", setup("<b>a</b>", props), setup("<b>a</b><cm-box @click=\"() => { visible = false; load(1) }\" />", props)), List.of("props 를 직접 바꾼다: @click=\"visible = false\""));
+    eq(FrontCheck.problems("A.vue", setup("<b>a</b>", props), setup("<b v-for=\"r in items\" :key=\"r\" @click=\"items.push(1); emp.nm = ''\">a</b>", props)), List.of("props 를 직접 바꾼다: items.push(), emp.nm ="));
+    for (String in : List.of("@click=\"emit('close', visible === false)\"", "@change=\"(keyword) => { keyword = 'a'; load(keyword) }\"", "@click=\"load({ visible: false })\"", ":class=\"{ on: visible }\"", "@click=\"$emit('update:keyword', '')\"", "@click=\"load([...items].sort())\""))
+      eq(FrontCheck.problems("A.vue", setup("<b>a</b>", props), setup("<b>a</b><cm-box " + in + " />", props)), List.of());
+    eq(FrontCheck.problems("A.vue", setup("<b>a</b>", props), setup("<b>a</b><cm-box v-model=\"keyword\" @click=\"keyword = ''\" />", props + "\nconst keyword = ref(props.keyword)")).toString().contains("props 를"), false);
+    eq(FrontCheck.problems("A.vue", setup("<b v-for=\"visible in items\" :key=\"visible\">a</b>", props), setup("<b v-for=\"visible in items\" :key=\"visible\" @click=\"visible = 1\">a</b>", props)), List.of());
+    // 예전에도 바꾸던 자리에 다른 문장을 더한 것
+    eq(FrontCheck.problems("A.vue", setup("<b @click=\"visible = false\">a</b>", props), setup("<b @click=\"visible = false; load(1)\">a</b>", props)), List.of());
+    // 펼치기 · 반복 · 번호 · 템플릿 문자열의 .value
+    for (String[] s : new String[][]{{"rows.value = [...rows, 1]", "...rows"}, {"load({ ...rows, a: 1 })", "...rows"}, {"for (const r of rows) load(r)", "of rows"}, {"for (const r in rows) load(r)", "in rows"}, {"const one = rows[0]", "rows[]"}, {"load(`총 ${rows.length}건`)", "rows.length"}, {"load(`총 ${rows}건`)", "${rows}"}, {"load(`a ${`b ${rows.length}`}`)", "rows.length"}})
+      eq(FrontCheck.problems("A.vue", setup("<b>a</b>", script + "\nfunction load(a: any) {}"), setup("<b>a</b>", script + "\nfunction load(a: any) {}\n" + s[0])), List.of(".value 없이 쓴 ref: " + s[1]));
+    for (String s : List.of("rows.value = [...rows.value, 1]", "for (const r of rows.value) load(r)", "const one = rows.value[0]", "type Row = typeof rows['value'][number]", "load(`${rows.value.length}건`)", "load(`${list.map(rows => rows.nm)}`)", "load(`${list.map(r => { const rows = r.a; return rows.length })}`)", "load(css`${rows}`)", "load(`${'rows'}`)", "load(rows)\n[1].forEach(load)", "load([rows])"))
+      eq(FrontCheck.problems("A.vue", setup("<b>a</b>", script + "\nconst list: any[] = []\nfunction load(a: any) {}\nfunction css(a: any, b: any) {}"), setup("<b>a</b>", script + "\nconst list: any[] = []\nfunction load(a: any) {}\nfunction css(a: any, b: any) {}\n" + s)), List.of());
+  }
+
+  /** 그리는 값이 아닌 state 와 그리드의 행, key 를 넣어 주는 toArray. */
+  private static void instances() {
+    String a = "import { useState } from 'react'\nexport function A({ rows }) {\n  //\n  return <ul>{rows.length}</ul>\n}\n";
+    for (String s : List.of("const [history2] = useState(() => new EditHistory())\n  function add() { history2.push(1); history2.pop() }", "const [audio] = useState(() => load())\n  audio.volume = 0.5", "const [audio, setAudio] = useState(() => new Audio('/a.mp3'))\n  audio.volume = 0.5", "const [audio, setAudio] = useState(new Audio('/a.mp3'))\n  audio.volume = 0.5"))
+      eq(FrontCheck.problems("A.jsx", a, a.replace("//", s)).toString().contains("state 를 직접 바꾼다"), false);
+    eq(FrontCheck.problems("A.jsx", a, a.replace("//", "const [list, setList] = useState(new Array(3))\n  function add() { list[0] = 1 }")), List.of("state 를 직접 바꾼다: list[0] ="));
+    String cell = "export const Qty = ({ data, api, node }: ICellRendererParams) => <input value={data.qty} />\n";
+    String set = " onChange={e => { data.qty = e.target.value; api.refreshCells({ rowNodes: [node] }) }}";
+    eq(FrontCheck.problems("Qty.tsx", cell, cell.replace(" />", set + " />")), List.of());
+    eq(FrontCheck.problems("Qty.jsx", cell.replace(": ICellRendererParams", ""), cell.replace(": ICellRendererParams", "").replace(" />", set + " />")), List.of());
+    eq(FrontCheck.problems("Qty.jsx", "export const Qty = ({ data }) => <input value={data.qty} />\n", "export const Qty = ({ data }) => <input value={data.qty} onChange={e => { data.qty = e.target.value }} />\n"), List.of("props 를 직접 바꾼다: data.qty ="));
+    String vue = options("<input :checked=\"params.data.chk\">", "export default {\n  props: ['params'],\n  methods: { onChange(e) { } }\n}");
+    eq(FrontCheck.problems("Chk.vue", vue, vue.replace(":checked", "v-model").replace("onChange(e) { }", "onChange(e) { this.params.data.chk = e.target.checked; this.params.api.refreshCells() }")), List.of());
+    eq(FrontCheck.problems("Chk.vue", vue, vue.replace("onChange(e) { }", "onChange(e) { this.params.title = '' }")), List.of("props 를 직접 바꾼다: this.params.title ="));
+    eq(FrontCheck.problems("A.jsx", a, a.replace("{rows.length}", "{React.Children.toArray(rows.map((r) => <li>{r}</li>))}")), List.of());
+    eq(FrontCheck.problems("A.jsx", a, a.replace("{rows.length}", "{rows.map((r) => <li>{r}</li>)}")), List.of("key 가 없는 반복: rows.map <li>"));
+  }
+
+  private static final long LONG_FILE = 5_000_000_000L;
+
+  /** 5,000줄 파일도 바로 끝난다. */
+  private static void big() {
+    StringBuilder form = new StringBuilder("export default function A({ form, onChange }) {\n  const onSave = () => 1\n  return (\n    <Form>\n");
+    for (int k = 0; k < 900; k++) form.append("      <Item\n        label=\"항목\"\n        name=\"field").append(k).append("\"\n        value={form.field").append(k).append("}\n        onChange={onChange}\n        maxLength={20}\n      />\n");
+    String jsx = "import { Form, Item } from './form'\n" + form + "    </Form>\n  )\n}\n";
+    FrontDoc d = FrontDoc.of("A.jsx", jsx);
+    eq(d.defs.stream().filter(x -> x.kind == FrontDoc.Kind.ASSIGNED && x.name.equals("value")).allMatch(x -> d.text.substring(d.tok(x.from).from(), d.tok(x.to - 1).to()).matches("\\{form\\.field\\d+}")), true);
+    StringBuilder call = new StringBuilder("<script>\n");
+    for (int k = 0; k < 1000; k++) call.append("function fn_save").append(k).append("(a) {\n  gfn_ajax(gfn_trim(a));\n  if (gfn_isNull(a)) { gfn_alert('a'); }\n  gfn_setComma(a);\n}\n");
+    long at = System.nanoTime();
+    eq(FrontCheck.problems("A.jsx", jsx, jsx.replace("() => 1", "() => 2")), List.of());
+    eq(FrontCheck.undeclared(FrontDoc.of("a.jsp", call + "</script>\n")).size(), 5);
+    eq(System.nanoTime() - at < LONG_FILE, true);
   }
 
   private static List<String> after(String text) { return FrontCheck.problems("StockList.vue", PAGE, text); }

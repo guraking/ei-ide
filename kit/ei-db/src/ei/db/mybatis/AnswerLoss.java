@@ -67,7 +67,7 @@ public final class AnswerLoss {
     if (before.isBlank()) return fresh(name, after);
     if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after) : List.of();
     List<String> out = new ArrayList<>();
-    if (AiEdits.elided(before, after)) out.add(ELIDED);
+    if (AiEdits.omitted(before, after)) out.add(ELIDED);
     add(out, "없어진 메서드: ", gone(AiLinks.methods(before), AiLinks.methods(after)));
     if (name.endsWith(".java")) add(out, "빠진 어노테이션: ", gone(all(ANNOTATION, before), all(ANNOTATION, after)));
     if (PAGE.matcher(name).find()) {
@@ -77,6 +77,7 @@ public final class AnswerLoss {
     if (FrontCheck.reads(name)) {
       out.addAll(FrontCheck.problems(name, before, after));
       add(out, "빠진 칼럼 · 항목: ", gone(all(ENTRY, before), all(ENTRY, after)));
+      add(out, "빠진 문장 · 옵션: ", gone(all(RUNS, ready(before)), all(RUNS, ready(after))));
     }
     else {
       if (name.endsWith(".java") && paired(before) && !paired(after)) out.add(UNPAIRED);
@@ -103,10 +104,16 @@ public final class AnswerLoss {
   private static final String UNPAIRED = "괄호 짝이 맞지 않는다";
   /** 그리드 칼럼 · 폼 항목 · 라우터 하나를 가리키는 값. */
   private static final Pattern ENTRY = Pattern.compile("(?<![\\w$-])(?:field|colId|prop|dataIndex|dataField|accessorKey|path)\\s*[:=]\\s*[\"']([^\"'\\n]+)[\"']");
+  /** 이름 있는 함수가 아니라 빠져도 없어진 메서드로 나오지 않는 것: 줄 앞에서 시작하는 onMounted( · watch( · useEffect( · props: { */
+  private static final Pattern RUNS = Pattern.compile("(?m)^[ \\t]*(?:React\\.)?((?:on(?:Before)?(?:(?:Mount|Unmount)(?:ed)?|Updated?)|on(?:De)?[aA]ctivated|watch|watchEffect|useEffect|useLayoutEffect)(?=[(<])|\\$\\(document\\)\\.ready|(?:props|emits|components|mixins|directives|watch|getters)(?=:[ ]*[{\\[]))");
+
+  /** $(function 과 $(() => 는 $(document).ready 와 같은 말이다. */
+  private static String ready(String text) { return text.replaceAll("\\$\\((?=function\\b|\\(\\)\\s*=>)", "\\$(document).ready("); }
+
   private static final Pattern TEXT_BLOCK = Pattern.compile("(?s)\"\"\".*?\"\"\"");
 
   /** 자바 글의 여닫는 괄호 수가 맞는가. */
-  private static boolean paired(String text) {
+  static boolean paired(String text) {
     String code = CODE_COMMENT.matcher(TEXT_BLOCK.matcher(text).replaceAll(" ")).replaceAll(" ");
     for (String p : List.of("()", "{}", "[]")) if (code.chars().filter(c -> c == p.charAt(0)).count() != code.chars().filter(c -> c == p.charAt(1)).count()) return false;
     return true;

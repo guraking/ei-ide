@@ -44,6 +44,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
+import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -1965,13 +1966,24 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.made(project, answer, near)).inSmartMode(project).expireWith(this).executeSynchronously());
   }
 
+  /** 멈추면 하던 일도 그만두게 한다. */
+  private <T> T watched(Computable<T> work) throws IOException, InterruptedException {
+    EmptyProgressIndicator watch = new EmptyProgressIndicator();
+    try {
+      return whileNotStopped(() -> ProgressManager.getInstance().runProcess(work, watch));
+    }
+    finally {
+      watch.cancel();
+    }
+  }
+
   private AnswerWhole.Result compared(Talk k, String answer, Originals from, String question, String talk) throws IOException, InterruptedException {
     Map<String, AnswerApply.Made> news = created(k, answer, from);
     AnswerWhole.Result r = AnswerWhole.of(answer, from.sources(), talk, news.keySet());
-    List<String> lost = new ArrayList<>(r.lost());
+    List<String> lost = new ArrayList<>(watched(() -> AnswerLinks.unsupplied(project, "", r.lost())));
     for (AnswerApply.Made m : news.values()) {
       String name = m.path().substring(m.path().lastIndexOf('/') + 1);
-      for (String one : AnswerLoss.of(name, "", m.code())) lost.add(name + " " + one);
+      for (String one : watched(() -> AnswerLinks.unsupplied(project, m.path(), AnswerLoss.of(name, "", m.code())))) lost.add(name + " " + one);
     }
     if (!AiEdits.marked(answer)) {
       for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
@@ -1992,14 +2004,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     after.putAll(mine);
     List<String> written = new ArrayList<>();
     for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (b.code() && !b.lang().isEmpty() && !ei.db.front.FrontCheck.reads("a." + AiMarkdown.extension(b.lang()))) written.add(b.text());
-    EmptyProgressIndicator watch = new EmptyProgressIndicator();
-    Map<String, List<String>> links;
-    try {
-      links = mine.isEmpty() ? Map.of() : whileNotStopped(() -> ProgressManager.getInstance().runProcess(() -> AnswerLinks.of(project, after, mine.keySet(), written, talk), watch));
-    }
-    finally {
-      watch.cancel();
-    }
+    Map<String, List<String>> links = mine.isEmpty() ? Map.of() : watched(() -> AnswerLinks.of(project, after, mine.keySet(), written, talk, Map.of()));
     for (Map.Entry<String, List<String>> e : links.entrySet()) {
       for (String one : e.getValue()) lost.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1) + " " + one);
     }

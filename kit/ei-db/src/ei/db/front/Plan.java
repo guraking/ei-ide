@@ -298,7 +298,7 @@ public record Plan(List<String> questions, List<Step> steps) {
   }
 
   /** 지우라고 한 일인가. */
-  public static boolean removes(String text) { return Pattern.compile("삭제|제거|빼[고줘기]|뺀다|지우|지운|없애|없앤").matcher(text).find(); }
+  public static boolean removes(String text) { return Pattern.compile("삭제|제거|빼[고줘기]|뺀다|지우|지운|지워|없애|없앤").matcher(text).find(); }
 
   private static final Pattern ADDED = Pattern.compile("(?<![\\w$.])([a-z][\\w$]*)(?:\\s*\\([^)]*\\))?[`'」]?\\s*(?:\\([^)]*\\)\\s*)?(?:필드|메서드|프로퍼티|속성|변수)[을를]?\\s*(?:새로\\s*)?(?:추가|만든|만들|선언|생성)");
 

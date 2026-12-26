@@ -48,6 +48,8 @@ public final class FrontFlow {
     default Map<String, String> extras() { return Map.of(); }
     /** 프로젝트에 소스가 있는 npm 패키지: 이름 → 소스 폴더. */
     default Map<String, String> packages() { return Map.of(); }
+    /** 화면 소스로 읽지 않는 스크립트(.min.js · 아주 큰 파일)의 글. name 은 폴더를 뗀 파일 이름이고, 프로젝트에 없으면 null. */
+    default @org.jetbrains.annotations.Nullable String script(String name) { return null; }
     /** 취소됐으면 예외를 던진다. */
     void check();
   }
@@ -892,6 +894,24 @@ public final class FrontFlow {
         String p = include(x.path, inc);
         if (p != null && seen.add(p) && doc(p) != null) todo.add(doc(p));
       }
+    }
+    return out;
+  }
+
+  private static final Pattern SCRIPT_FILE = Pattern.compile("([^/?]+\\.js)(?![\\w.])");
+  /** Tiles 의 배치 화면. 모든 화면에 자기 스크립트를 붙인다. */
+  private static final String LAYOUT = "insertAttribute";
+
+  /** d 와 같은 페이지에 붙는 스크립트 가운데 화면 소스로 읽지 않은 것(압축한 라이브러리 · 인터넷의 것)의 파일 이름들. */
+  Set<String> unread(FrontDoc d) {
+    String file = d.path.substring(d.path.lastIndexOf('/') + 1);
+    Set<FrontDoc> pages = new LinkedHashSet<>(List.of(d));
+    for (String p : files.withWord(file.replaceFirst("\\.\\w+$", ""))) if (String.valueOf(files.text(p)).contains(file) && doc(p).includes.stream().anyMatch(i -> d.path.equals(include(p, i)))) pages.add(doc(p));
+    for (String p : files.withWord(LAYOUT)) if (doc(p) != null) pages.add(doc(p));
+    Set<String> out = new LinkedHashSet<>();
+    for (FrontDoc page : pages) for (FrontDoc x : pageScripts(page)) for (String inc : x.includes) {
+      Matcher m = SCRIPT_FILE.matcher(inc);
+      if (m.find() ? include(x.path, inc) == null : inc.matches("(?i)(?:https?:)?//.*")) out.add(m.hasMatch() ? m.group(1) : inc);
     }
     return out;
   }

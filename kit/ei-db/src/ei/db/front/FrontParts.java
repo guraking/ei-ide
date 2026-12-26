@@ -7,6 +7,7 @@ import ei.db.front.FrontDoc.Type;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -49,12 +50,22 @@ final class FrontParts {
     Set<String> out = new LinkedHashSet<>();
     for (String m : models(d)) out.add("update:" + m);
     Set<String> callers = new LinkedHashSet<>(Set.of("$emit", "emit"));
-    for (Def x : d.defs) if (x.kind == Kind.VARIABLE && d.tok(x.from).name("defineEmits")) callers.add(x.name);
+    // setup(props, ctx) 의 ctx 와 setup(props, { emit: fire }) 의 fire.
+    String context = "";
+    int body = 0;
+    for (Def x : d.defs) {
+      if (x.kind == Kind.VARIABLE && d.tok(x.from).name("defineEmits")) callers.add(x.name);
+      if (!x.name.equals("setup") || x.params.size() < 2) continue;
+      context = x.params.get(1).name();
+      body = x.body;
+      for (Map.Entry<String, String> e : x.params.get(1).keys().entrySet()) if (e.getValue().equals("emit")) callers.add(e.getKey());
+    }
     boolean told = option(d, "emits") != null;
     boolean handed = false;
     for (int k = 0; k < d.toks.size(); k++) {
-      // useSave(emit): 받은 함수가 무엇을 알리는지 여기서는 모른다.
-      if (d.tok(k).name() && callers.contains(d.tok(k).text()) && (d.tok(k - 1).is("(") || d.tok(k - 1).is(",")) && (d.tok(k + 1).is(")") || d.tok(k + 1).is(","))) handed = true;
+      // useSave(emit) · useSave(ctx.emit) · useSave(ctx): 받은 함수가 무엇을 알리는지 여기서는 모른다.
+      int first = callers.contains(d.tok(k).text()) && d.tok(k - 1).is(".") ? k - 2 : k;
+      if (d.tok(k).name() && (callers.contains(d.tok(k).text()) || k > body && d.tok(k).name(context)) && (d.tok(first - 1).is("(") || d.tok(first - 1).is(",")) && (d.tok(k + 1).is(")") || d.tok(k + 1).is(","))) handed = true;
       if (d.tok(k).name("defineEmits")) {
         told = true;
         Set<String> some = given(d, k + 1, true);

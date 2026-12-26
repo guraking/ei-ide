@@ -5,8 +5,11 @@ import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.openapi.progress.util.AbstractProgressIndicatorBase;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
+import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.util.diff.Diff;
@@ -39,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
@@ -123,6 +127,7 @@ public final class PlanRun {
     private AiParts.Room room = AiParts.Room.BASE;
     private Map<String, Work> base = Map.of();
     private boolean last;
+    private BooleanSupplier stop = () -> false;
 
     private Job(String request, @Nullable DbConfig db) {
       this.request = request;
@@ -158,6 +163,8 @@ public final class PlanRun {
   /** 지금까지 고친 글들(단계마다 바뀐다)과 살펴본 결과(실행이 끝날 때 바뀐다). 화면 스레드에서 바뀐다. */
   private Map<String, Work> works = new LinkedHashMap<>();
   private Map<String, EditState> states = new HashMap<>();
+  /** 고친 파일마다 다른 파일 · DTO 와 맞지 않는 것들. 뒤 단계가 맞춰 고치면 없어지므로 states 와 따로 둔다. */
+  private Map<String, List<String>> ties = new HashMap<>();
   private List<FixReview.Edited> rows = List.of();
   private @Nullable FixReview open;
 
@@ -291,6 +298,7 @@ public final class PlanRun {
     }
     works = base == null ? new LinkedHashMap<>() : new LinkedHashMap<>(base);
     states.keySet().removeIf(p -> !works.containsKey(p));
+    ties.keySet().removeIf(p -> !works.containsKey(p));
     rows = List.of();
     close();
     for (int i = from; i < steps.size(); i++) {
@@ -336,6 +344,10 @@ public final class PlanRun {
     job.room = new AiParts.Room(room.total() - rules.length(), room.more());
     Map<String, Work> now = refreshed(job.base);
     Map<String, EditState> found = new HashMap<>(states);
+    Map<String, List<String>> links = new HashMap<>(ties);
+    Map<String, EditState> was = new HashMap<>();
+    Map<String, List<String>> tied = new HashMap<>();
+    job.stop = stop;
     Outcome out = ran(() -> {
       // 그 사이 사용자가 더한 이름을 없다고 하지 않게 색인을 새로 읽는다.
       AiSource source = AiSourceService.get(project).source();
@@ -351,7 +363,7 @@ public final class PlanRun {
           state(in.step, State.WORKING, EiDbBundle.message("ai.act.working"));
         });
         try {
-          step(job, in, now, found, tables, chat, stop);
+          step(job, in, now, found, links, tables, chat, stop);
         }
         catch (IOException | InterruptedException | RuntimeException e) {
           onScreen(() -> state(in.step, State.READY, ""));
@@ -359,23 +371,29 @@ public final class PlanRun {
         }
       }
       if (!job.last) return new Outcome("", false, true, false);
-      Map<String, EditState> was = Map.copyOf(found);
+      was.putAll(found);
+      tied.putAll(links);
+      // 빌드해 보다가 멈춰도 남게 먼저 견주고, 빌드하며 고쳤으면 다시 견준다.
+      linked(job, now, links);
+      Set<String> texts = Set.copyOf(texts(now));
       Outcome o = built(job, now, found, chat, stop);
-      linked(job, now, found);
-      // 빌드해 보고 달라진 파일은 단계에 적힌 것도 바꾼다.
-      Map<String, EditState> news = new HashMap<>();
-      for (Map.Entry<String, EditState> e : found.entrySet()) if (!e.getValue().equals(was.get(e.getKey()))) news.put(SourceFinder.path(project, e.getKey()), e.getValue());
-      onScreen(() -> {
-        for (Step s : steps) {
-          EditState n = news.get(s.path);
-          if (n != null && (s.state == State.MADE || s.state == State.WARN)) state(s, n.bad() ? State.WARN : State.MADE, n.text());
-        }
-      });
+      if (!texts.equals(Set.copyOf(texts(now)))) linked(job, now, links);
       return o;
     }, stop);
+    // 빌드하거나 견주고 달라진 파일은 단계에 적힌 것도 바꾼다.
+    Map<String, EditState> news = new HashMap<>();
+    if (!was.isEmpty()) for (Map.Entry<String, EditState> e : found.entrySet()) {
+      List<String> left = links.get(e.getKey());
+      if (!e.getValue().equals(was.get(e.getKey())) || !Objects.equals(left, tied.get(e.getKey()))) news.put(SourceFinder.path(project, e.getKey()), tied(e.getValue(), left));
+    }
     onScreen(() -> {
+      for (Step s : steps) {
+        EditState n = news.get(s.path);
+        if (n != null && (s.state == State.MADE || s.state == State.WARN)) state(s, n.bad() ? State.WARN : State.MADE, n.text());
+      }
       works = now;
       states = found;
+      ties = links;
       rows = List.of();
     });
     return out;
@@ -404,7 +422,7 @@ public final class PlanRun {
 
   // ---------------------------------------------------------------- 단계 하나
 
-  private void step(Job job, In in, Map<String, Work> now, Map<String, EditState> found, NewTables tables, Chat chat, BooleanSupplier stop) throws IOException, InterruptedException {
+  private void step(Job job, In in, Map<String, Work> now, Map<String, EditState> found, Map<String, List<String>> links, NewTables tables, Chat chat, BooleanSupplier stop) throws IOException, InterruptedException {
     Map<VirtualFile, String> working = working(now);
     Work w = target(job, in, now, working);
     if (w == null) {
@@ -445,7 +463,7 @@ public final class PlanRun {
     if (p.count() > 0 && !(p.nothing && !fresh && Plan.noNeed(answer))) {
       say(in.step, EiDbBundle.message("ai.act.again"));
       messages.add(AiChat.Message.assistant(answer));
-      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(shown, e.failed(), p.invented, p.strange, p.absent, p.doubts, p.line)));
+      messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(shown, e.failed(), p.invented, p.strange, p.absent, p.said(), p.line)));
       String second = talk(job, in.step, in.removed, messages, working, already, sent, chat, stop);
       AiEdits.Result better = fresh ? result(text, true, true, second, w) : Plan.apply(text, whole, e, second);
       Problems q = problems(job, in, w, better, tables, now);
@@ -458,8 +476,9 @@ public final class PlanRun {
     EditState state = look(job, in, w, e, tables, now);
     now.put(w.path, w.with(e.text()));
     found.put(w.path, state);
+    links.put(w.path, e.applied() > 0 ? links(job, in, w, e.text(), now) : List.of());
     List<String> texts = texts(now);
-    EditState checked = state.calls(project, name(w.path), w.before, e.text(), texts);
+    EditState checked = tied(state, links.get(w.path)).calls(project, name(w.path), w.before, e.text(), texts);
     boolean nothing = e.applied() == 0;
     boolean done = nothing && !fresh && e.failed().isEmpty() && Plan.noNeed(answer);
     NewFile made = nothing ? null : new NewFile(shownPath, answer);
@@ -609,8 +628,19 @@ public final class PlanRun {
   }
 
   /** 답을 넣은 글에서 다시 물어야 할 것들. */
-  private record Problems(List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int line, boolean nothing) {
-    int count() { return failed.size() + invented.size() + strange.size() + absent.size() + doubts.size() + (line > 0 ? 1 : 0) + (nothing ? 1 : 0); }
+  private record Problems(List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, List<String> links, int line, boolean nothing) {
+    int count() {
+      int wrong = 0;
+      for (String l : links) wrong += FrontLinks.count(l);
+      return wrong + failed.size() + invented.size() + strange.size() + absent.size() + doubts.size() + (line > 0 ? 1 : 0) + (nothing ? 1 : 0);
+    }
+
+    /** 다시 물을 때 적을 것들. */
+    List<String> said() {
+      List<String> out = new ArrayList<>(doubts);
+      if (!links.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", links)));
+      return out;
+    }
   }
 
   private Problems problems(Job job, In in, Work w, AiEdits.Result e, NewTables tables, Map<String, Work> now) {
@@ -627,7 +657,9 @@ public final class PlanRun {
       for (String n : u.db) if (!strange.contains(n)) strange.add(n);
       strange.addAll(AiSql.foreign(w.after, e.text(), kind(job)));
     }
-    return new Problems(e.failed(), invented, strange, u.source, e.applied() > 0 ? doubts(job, in, w, w.after, e.text(), now, true) : List.of(), line(w, e.text()), e.applied() == 0 && e.failed().isEmpty());
+    List<String> links = new ArrayList<>(e.applied() > 0 ? links(job, in, w, e.text(), now) : List.of());
+    links.removeIf(FrontLinks::soft);
+    return new Problems(e.failed(), invented, strange, u.source, e.applied() > 0 ? doubts(job, in, w, w.after, e.text()) : List.of(), links, line(w, e.text()), e.applied() == 0 && e.failed().isEmpty());
   }
 
   private static List<String> isFields(Work w, String after) {
@@ -639,6 +671,25 @@ public final class PlanRun {
   /** 앞의 links 가 본 파일과 글, 그 결과. 같은 글을 물을 때와 보일 때 두 번 본다. */
   private record Seen(In in, String path, String text, List<String> lines) {}
   private Seen seen;
+  /** 뒤 단계에서 할 것으로 보고 미룬 것이 있는 파일들. 그 사이 적용했어도 끝에 다시 본다. */
+  private final Set<String> putOff = new HashSet<>();
+
+  private static EditState tied(EditState s, @Nullable List<String> links) { return links == null || links.isEmpty() ? s : s.doubts(List.of(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", links)))); }
+
+  /** 멈추면 바로 그만둔다. */
+  private static <T> T watched(Job job, Computable<T> work) {
+    T out = ProgressManager.getInstance().runProcess(work, new AbstractProgressIndicatorBase() {
+      @Override public boolean isCanceled() { return super.isCanceled() || job.stop.getAsBoolean(); }
+    });
+    if (job.stop.getAsBoolean()) throw new ProcessCanceledException();
+    return out;
+  }
+
+  private List<String> supplied(Job job, String path, List<String> lines) { return watched(job, () -> AnswerLinks.unsupplied(project, path, lines)); }
+
+  private Map<String, List<String>> compared(Job job, Map<String, String> all, Set<String> mine, Map<String, String> origins) {
+    return watched(job, () -> AnswerLinks.of(project, all, mine, List.of(), job.request, origins));
+  }
 
   /** in 뒤에 할 단계들. */
   private static List<In> later(Job job, In in) {
@@ -658,11 +709,15 @@ public final class PlanRun {
     StringBuilder later = new StringBuilder();
     for (In x : later(job, in)) later.append(x.step.path).append(' ').append(x.title).append(' ').append(x.task).append('\n');
     List<String> out = new ArrayList<>();
-    for (Map.Entry<String, List<String>> e : AnswerLinks.of(project, all, Set.of(w.path), List.of(), job.request).entrySet()) {
+    for (Map.Entry<String, List<String>> e : compared(job, all, Set.of(w.path), Map.of()).entrySet()) {
       boolean own = e.getKey().equals(w.path);
-      if (!own && later.indexOf(name(e.getKey())) >= 0) continue;
+      if (!own && later.indexOf(name(e.getKey())) >= 0) {
+        putOff.add(e.getKey());
+        continue;
+      }
       for (String line : e.getValue()) {
         String left = FrontLinks.without(line, later.toString());
+        if (!line.equals(left)) putOff.add(e.getKey());
         if (left != null) out.add(own ? left : name(e.getKey()) + " " + left);
       }
     }
@@ -670,37 +725,40 @@ public final class PlanRun {
     return out;
   }
 
-  /** 모든 단계를 마친 뒤에도 서로 맞지 않는 곳을 그 파일에 적는다. 뒤 단계에서 할 것으로 보고 미룬 것도 여기서 본다. */
-  private void linked(Job job, Map<String, Work> now, Map<String, EditState> found) {
+  /** 모든 단계를 마친 뒤의 파일들이 서로 맞는지 다시 보고 links 를 바꾼다. 뒤 단계에서 할 것으로 보고 미룬 것도 여기서 본다. */
+  private void linked(Job job, Map<String, Work> now, Map<String, List<String>> links) {
     Map<String, String> all = new LinkedHashMap<>();
+    Map<String, String> origins = new HashMap<>();
     String last = null;
-    for (Work w : now.values()) if (w.changed()) {
-      all.put(w.path, w.after);
-      if (FRONT.matcher(w.path).matches()) last = w.path;
+    for (Work w : now.values()) {
+      if (w.changed()) {
+        all.put(w.path, w.after);
+        if (FRONT.matcher(w.path).matches()) last = w.path;
+      }
+      // 이미 적용한 파일은 지금 소스에 들어 있어, 계획을 세울 때의 글과 견준다.
+      else if (putOff.contains(w.path) && w.origin != null && !w.origin.equals(w.after)) {
+        all.put(w.path, w.after);
+        origins.put(w.path, w.origin);
+      }
     }
-    for (Map.Entry<String, List<String>> e : AnswerLinks.of(project, all, all.keySet(), List.of(), job.request).entrySet()) {
-      boolean own = found.containsKey(e.getKey());
-      String at = own ? e.getKey() : last;
-      EditState s = found.get(at);
-      if (s == null) continue;
-      List<String> left = new ArrayList<>();
-      for (String line : e.getValue()) if (!s.text().contains(line)) left.add(own ? line : name(e.getKey()) + " " + line);
-      if (!left.isEmpty()) found.put(at, s.doubts(List.of(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", left)))));
+    if (last == null) return;
+    Map<String, List<String>> left = new HashMap<>();
+    for (Map.Entry<String, List<String>> e : compared(job, all, all.keySet(), origins).entrySet()) {
+      boolean own = all.containsKey(e.getKey()) && !origins.containsKey(e.getKey());
+      for (String line : e.getValue()) left.computeIfAbsent(own ? e.getKey() : last, k -> new ArrayList<>()).add(own ? line : name(e.getKey()) + " " + line);
     }
+    for (Work w : now.values()) links.put(w.path, left.getOrDefault(w.path, List.of()));
   }
 
-  /** 문법도 컴파일도 맞지만 값이 안 나오게 되는 것들. ask 면 다시 물을 것만. */
-  private List<String> doubts(Job job, In in, Work w, String before, String after, Map<String, Work> now, boolean ask) {
+  /** 문법도 컴파일도 맞지만 값이 안 나오게 되는 것들. */
+  private List<String> doubts(Job job, In in, Work w, String before, String after) {
     List<String> out = new ArrayList<>();
     out.addAll(isFields(w, after));
-    List<String> links = new ArrayList<>(links(job, in, w, after, now));
-    if (ask) links.removeIf(FrontLinks::soft);
-    if (!links.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", links)));
     if (before.isEmpty()) {
-      out.addAll(AnswerLoss.of(name(w.path), "", after));
+      out.addAll(supplied(job, w.path, AnswerLoss.of(name(w.path), "", after)));
       return out;
     }
-    List<String> lost = new ArrayList<>(AnswerLoss.of(name(w.path), before, after));
+    List<String> lost = new ArrayList<>(supplied(job, w.path, AnswerLoss.of(name(w.path), before, after)));
     if (FRONT.matcher(w.path).matches()) lost.addAll(AiNames.bound(after, before));
     // 지우라고 한 것은 빠진 것이 아니다. 쿼리는 「칼럼에 씌운 함수를 뺀다」 는 단계가 흔해, 사용자가 쓴 말만 본다.
     if (Plan.removes(w.path.endsWith(".xml") ? job.request : job.request + "\n" + in.task)) lost.removeIf(l -> !AnswerLoss.broken(l));
@@ -753,7 +811,7 @@ public final class PlanRun {
 
   private EditState look(Job job, In in, Work w, AiEdits.Result e, NewTables tables, Map<String, Work> now) {
     EditState state = EditState.of(name(w.path), w.before, e, line(w, e.text()), tables, List.of());
-    if (e.applied() > 0) state = state.doubts(doubts(job, in, w, w.before, e.text(), now, false));
+    if (e.applied() > 0) state = state.doubts(doubts(job, in, w, w.before, e.text()));
     Unknown u = e.applied() > 0 ? unknown(job, in, w, w.before, e.text(), now) : Unknown.NONE;
     if (!w.path.endsWith(".xml")) return state.absent(u.source);
     List<String> strange = AiSql.foreign(w.before, e.text(), kind(job));
@@ -1011,7 +1069,7 @@ public final class PlanRun {
       List<String> texts = texts(works);
       for (Work w : works.values()) {
         if (!w.changed()) continue;
-        EditState s = states.getOrDefault(w.path, new EditState("", false)).calls(project, name(w.path), w.before, w.after, texts);
+        EditState s = tied(states.getOrDefault(w.path, new EditState("", false)), ties.get(w.path)).calls(project, name(w.path), w.before, w.after, texts);
         out.add(new FixReview.Edited(new FixReview.Answer(w.file == null ? w.sample : w.file, SourceFinder.path(project, w.path), w.before, w.after, s, w.file == null ? w.path : null)));
       }
       rows = out;

@@ -44,7 +44,11 @@ public final class AnswerWhole {
    */
   public record Result(String text, List<Piece> pieces, List<String> after, List<String> lost, List<String> failed) {
     /** 다시 물을 것의 수. */
-    public int problems() { return (int)lost.stream().filter(l -> !FrontLinks.soft(l)).count() + failed.size(); }
+    public int problems() {
+      int n = failed.size();
+      for (String l : lost) if (!FrontLinks.soft(l)) n += FrontLinks.count(l);
+      return n;
+    }
   }
 
   private static final Pattern SQL_HEAD = Pattern.compile("(?im)^\\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE)\\b");
@@ -74,7 +78,7 @@ public final class AnswerWhole {
     // 코드에서 만든 묶음마다 고칠 파일, 자리를 찾지 못한 코드.
     Map<Integer, String> files = new HashMap<>();
     List<String> unplaced = new ArrayList<>();
-    String said = AnswerFront.edits(answer.replace("\r", ""), sources, fresh, files, unplaced);
+    String said = AnswerFront.edits(answer.replace("\r", ""), sources, fresh, talk, files, unplaced);
     List<String> now = new ArrayList<>();
     for (Source s : sources) now.add(s.text());
     List<String> failed = new ArrayList<>();
@@ -131,7 +135,7 @@ public final class AnswerWhole {
       for (Piece p : own) made.append(label(s, p)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       if (pieces.isEmpty()) first = k;
       pieces.addAll(own);
-      if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), sources, null));
+      if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), sources, null, talk));
       else if (s.path() == null) lost.addAll(raw(s.text(), now.get(k)));
       else lost.addAll(AnswerLoss.of(s.name(), base.text(), now.get(k)));
     }
@@ -155,7 +159,7 @@ public final class AnswerWhole {
       text = head + "\n\n" + made.toString().strip() + "\n" + (tail.isBlank() ? "" : "\n" + clean(tail));
       text = text.strip();
     }
-    for (AiMarkdown.Block b : AiMarkdown.parse(said)) if (b.code() && !AiEdits.marked(b.text()) && !fresh.contains(b.text())) lost.addAll(query(b.text(), sources, pieces));
+    for (AiMarkdown.Block b : AiMarkdown.parse(said)) if (b.code() && !AiEdits.marked(b.text()) && !fresh.contains(b.text())) lost.addAll(query(b.text(), sources, pieces, talk));
     if (pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty()) failed.addAll(AnswerFront.loose(said, sources));
     else failed.addAll(unplaced);
     return new Result(text, pieces, after, List.copyOf(lost), failed);
@@ -403,7 +407,7 @@ public final class AnswerWhole {
   }
 
   /** 통째로 쓴 쿼리나 화면 파일을 원본과 견준다. pieces 가 있으면 화면에 바뀐 줄을 보이게 원본을 더한다. */
-  private static List<String> query(String code, List<Source> sources, @Nullable List<Piece> pieces) {
+  private static List<String> query(String code, List<Source> sources, @Nullable List<Piece> pieces, String talk) {
     List<String> out = new ArrayList<>();
     Map<String, MapperDoc.Node> said = AnswerMerge.parts(MapperDoc.parse(MapperPart.whole(code, null)));
     if (!said.isEmpty() && code.contains("<")) {
@@ -424,7 +428,7 @@ public final class AnswerWhole {
     }
     for (Source s : sources) {
       if (s.answer()) continue;
-      boolean page = s.path() != null && !s.name().endsWith(".xml") && !s.name().endsWith(".java") && wholeFile(s.name(), s.text(), code);
+      boolean page = s.path() != null && !s.name().endsWith(".xml") && !s.name().endsWith(".java") && wholeFile(s.name(), s.text(), code, talk);
       boolean sql = s.path() == null && SQL_HEAD.matcher(code).find() && AnswerLoss.alike(s.text(), code);
       if (!page && !sql) continue;
       out.addAll(page ? AnswerLoss.of(s.name(), s.text(), code) : raw(s.text(), code));
@@ -440,11 +444,11 @@ public final class AnswerWhole {
   }
 
   /** 파일을 처음부터 끝까지 다시 쓴 글인가. 첫 줄 위에 파일 이름 · 새 import 를 더 썼거나 template · script 의 차례를 바꾼 것도 받는다. */
-  static boolean wholeFile(String name, String text, String code) {
-    if (code.length() * 2 < text.length() || AiEdits.elided(text, code)) return false;
+  static boolean wholeFile(String name, String text, String code, String talk) {
+    if (code.length() * 2 < text.length() || AiEdits.omitted(text, code)) return false;
     String first = head(text);
     if (first.isEmpty()) return false;
-    return (sameHead(text, code) || code.lines().anyMatch(l -> l.strip().equals(first)) && AnswerFront.kept(text, code)) && AnswerFront.ends(name, text, code);
+    return (sameHead(text, code) || code.lines().anyMatch(l -> l.strip().equals(first)) && AnswerFront.kept(text, code)) && AnswerFront.ends(name, text, code, talk);
   }
 
   /** 첫 줄이 같은가. */

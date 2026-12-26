@@ -134,9 +134,57 @@ public final class FieldNamesCheck {
     eq(NONE, FieldNames.wrong("order.js", "", js, dto("orderNo", "dateType", "types"), List.of(), CALLS));
   }
 
+  /** Vue 2 화면의 methods 에 SCR, 마크업에 TPL 자리를 넣은 것. */
+  private static List<String> option(String markup, String script) {
+    String base = "<template><div><p v-for=\"r in rows\">{{ r.orderNo }}</p>TPL</div></template>\n<script>\nimport { getOrders } from '@/api/order'\nimport { toRow, trim } from '@/utils/row'\nexport default {\n  props: { init: Array },\n  data() { return { rows: [], one: {}, view: [], temp: this.init } },\n  methods: {\n    async load() {\n      const res = await getOrders({ orderNo: '1' })\n      this.rows = res.list\n      this.one = res.list[0]\n    },SCR\n  }\n}\n</script>\n";
+    return wrong("a.vue", base.replace("TPL", "").replace("SCR", ""), base.replace("TPL", markup).replace("SCR", script));
+  }
+
+  /** 상태에 담은 API 의 값을 스크립트에서 읽는 것. */
+  private static void states() {
+    for (String x : List.of("this.rows = this.rows.filter(r => r.custNm)", "return this.rows.map(r => r.custNm).join(', ')", "if (!this.one.custNm) return", "return this.rows.reduce((s, r) => s + r.custNm, '')", "return this.rows[0].custNm", "this.rows.forEach(function (r) { a += r.custNm })", "this.rows.splice(i, 1); return this.rows.filter(r => r.custNm)", "for (const r of this.rows) a += r.custNm", "return [...this.rows].sort((a, b) => a.custNm > b.custNm ? 1 : -1)")) {
+      eq(NM, option("", "\n    go() { " + x + " }"));
+      eq(NONE, option("", "\n    go() { " + x.replace("custNm", "custName") + " }"));
+    }
+    // 화면이 붙인 필드, 이름을 바꿔 만든 행, 다른 곳에서 받은 값, 같은 이름의 다른 변수, 응답 자체의 속성
+    for (String x : List.of("this.rows = this.rows.map(r => ({ ...r, custNm: r.custName })); return this.rows.filter(r => r.custNm)", "this.rows.forEach(r => this.$set(r, 'custNm', '')); return this.rows.filter(r => r.custNm)", "this.rows = this.rows.map(toRow); return this.rows.filter(r => r.custNm)", "return this.rows.map(toRow).filter(r => r.custNm)", "this.rows = this.init; return this.rows.filter(r => r.custNm)", "return this.temp.filter(r => r.custNm)", "this.rows.push(this.temp); return this.rows.filter(r => r.custNm)", "Object.assign(this.one, this.view); return this.one.custNm", "const rows = this.view; return rows.filter(r => r.custNm)", "this.one = JSON.parse(localStorage.getItem('a')); return this.one.custNm")) eq(NONE, option("", "\n    go() { " + x + " }"));
+    eq(NONE, option("<x @select=\"one = $event\" />", "\n    go() { return this.one.custNm }"));
+    eq(NONE, option("<x v-model=\"one\" />", "\n    go() { return this.one.custNm }"));
+    eq(NM, option("<p>{{ one.custNm }}</p>", "\n    go() { this.view = this.rows.filter(one => one.qty) }"));
+    for (String x : List.of("const n = computed(() => list.value.filter((r) => r.custNm).length)", "watch(list, () => { if (list.value[0].custNm) go() })", "const state = reactive({ rows: [] })\ngetOrders({}).then((r) => { state.rows = r.list })\nconst n = () => state.rows.filter((r) => r.custNm)")) {
+      eq(NM, vue("", x));
+      eq(NONE, vue("", x.replace("custNm", "custName")));
+    }
+    for (String x : List.of("const pick = (list) => list.filter((r) => r.custNm)", "const go = () => { const list = codes(); return list.filter((r) => r.custNm) }", "const go = function (list: Row[]): Row[] { return list.filter((r) => r.custNm) }", "const reset = (e) => { list.value = e.rows }\nconst n = () => list.value.filter((r) => r.custNm)", "const view = ref([])\nconst n = () => view.value.filter((r) => r.custNm)")) eq(NONE, vue("", x));
+    String react = "import { list } from './api';\nimport { toRow } from './row';\nexport function A({ init }) {\n  const [rows, setRows] = useState([]);\n  const load = async () => { const res = await list({ orderNo: 1 }); setRows(res.list); };\n  X\n  return <ul>{rows.map((r) => <li>{r.orderNo}</li>)}</ul>;\n}\n";
+    for (String x : List.of("const n = rows.reduce((s, r) => s + r.custNm, 0);", "const n = rows.filter((r) => r.custNm);", "const del = () => setRows((prev) => prev.filter((r) => r.qty)); const n = rows.find((r) => r.custNm);", "const n = useMemo(() => [...rows].sort((a, b) => a.custNm - b.custNm), [rows]);")) {
+      eq(NM, react(react, x));
+      eq(NONE, react(react, x.replace("custNm", "custName")));
+    }
+    for (String x : List.of("const n = (rows) => rows.filter((r) => r.custNm);", "useEffect(() => setRows(init), []); const n = rows.filter((r) => r.custNm);", "const back = () => setRows(res.list.map(toRow)); const n = rows.filter((r) => r.custNm);", "const pop = <Pop onSelect={setRows} />; const n = rows.filter((r) => r.custNm);", "const add = () => setRows(rows.map((r) => ({ ...r, custNm: '' }))); const n = rows.filter((r) => r.custNm);", "const all = () => { const rows = codes(); return rows.filter((r) => r.custNm); };")) eq(NONE, react(react, x));
+  }
+
+  /** useState 로 만든 폼을 보내는 것. */
+  private static void stateForms() {
+    String form = "import { save } from './api';\nexport function A({ order }) {\n  const [form, setForm] = useState({ orderNo: order.orderNoX });\n  const [view, setView] = useState({ open: falseY });\n  const go = async () => { await save(form); };\n  return <input value={form.orderNo} />;\n}\n";
+    for (String p : List.of("a.jsx", "a.tsx")) for (String s : List.of(form, form.replace("useState({ orderNo", "useState<Order>({ orderNo"), form.replace("useState(", "React.useState("), form.replace("save(form)", "save({ ...form, qty: 1 })"))) {
+      String before = s.replace("X", "").replace("Y", "");
+      eq(NM, wrong(p, before, s.replace("X", ", custNm: ''").replace("Y", "")));
+      eq(NONE, wrong(p, before, s.replace("X", ", custName: ''").replace("Y", "")));
+      eq(NONE, wrong(p, before, s.replace("X", "").replace("Y", ", custNm: ''")));
+    }
+    eq(NONE, wrong("a.jsx", "", form.replace("X", ", custNm: ''").replace("Y", "").replace("save(form)", "save({ orderNo: form.orderNo, custName: form.custNm })")));
+  }
+
+  /** 페이지를 옮기거나 새 창을 여는 자리와, 값을 받아 쓰는 자리. */
+  private static void opens() {
+    for (String x : List.of("location.href @= '/a.do?no=' + no;", "window.location @= '/a.do'", "document.f.action @= '/a.do';", "$('#f').@attr('action', '/a.do').submit();", "$f.@attr({ action: '/a.do' })", "window.@open('/a.do')", "@open(url, 'p')", "location.@replace('/a.do')", "<a onclick=\"@location.href='/a.do'\">", "<a onclick=\"@window.open('/a.do')\">")) eq(true, FieldNames.opens(x.replace("@", ""), x.indexOf('@')));
+    for (String x : List.of("@gfnCall('/a.do', fn)", "xhr.@open(type, '/a.do')", "$('#a').@data('url', '/a.do')", "$('#a').@load('/a.do')", "<a onclick=\"@fnAjax('/a.do')\">", "@")) eq(false, FieldNames.opens(x.replace("@", ""), x.indexOf('@')));
+  }
+
   /** 닫히지 않은 글 · 빈 글에서 멈추지 않는다. */
   private static void broken() {
-    for (String x : List.of("", "$.ajax({", "save(", "save(a", "list().then(", "for (const x of", "$.each(", "const a = { b: a }; save(a)", "rows.map(({", "<template><p v-for=\"", "useQuery(", "const a = useQuery<")) for (String p : List.of("a.vue", "a.tsx", "a.jsp", "a.js")) {
+    for (String x : List.of("", "$.ajax({", "save(", "save(a", "list().then(", "for (const x of", "$.each(", "const a = { b: a }; save(a)", "rows.map(({", "<template><p v-for=\"", "useQuery(", "const a = useQuery<", "const [a, setA] = useState(", "this.a = ", "a.push(", "Object.assign(", "a.b = [", "[...a].sort(")) for (String p : List.of("a.vue", "a.tsx", "a.jsp", "a.js")) {
       wrong(p, "", x);
       wrong(p, "", "<script>" + x + "</script>");
     }
@@ -151,6 +199,9 @@ public final class FieldNamesCheck {
     forms();
     columns();
     pages();
+    states();
+    stateForms();
+    opens();
     broken();
     System.out.println("FieldNamesCheck 통과");
   }

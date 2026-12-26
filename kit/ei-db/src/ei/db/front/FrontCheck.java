@@ -31,12 +31,12 @@ public final class FrontCheck {
   private static final String BRACKET = "괄호 짝이 맞지 않는다: ";
   private static final String TAG = "태그 짝이 맞지 않는다: ";
   private static final String TWICE = "두 번 선언한 이름: ";
-  private static final String LOST_IMPORT = "쓰는데 빠진 import: ";
-  private static final String GONE = "없앴는데 아직 쓰는 이름: ";
-  private static final String NO_IMPORT = "import 가 없는 이름: ";
-  private static final String UNKNOWN = "script 에 없는데 화면에서 쓰는 이름: ";
-  private static final String UNDECLARED = "선언하지 않고 쓰는 이름: ";
-  private static final String NOT_IN_DATA = "data · methods 에 없는데 this 로 쓰는 이름: ";
+  static final String LOST_IMPORT = "쓰는데 빠진 import: ";
+  static final String GONE = "없앴는데 아직 쓰는 이름: ";
+  static final String NO_IMPORT = "import 가 없는 이름: ";
+  static final String UNKNOWN = "script 에 없는데 화면에서 쓰는 이름: ";
+  static final String UNDECLARED = "선언하지 않고 쓰는 이름: ";
+  static final String NOT_IN_DATA = "data · methods 에 없는데 this 로 쓰는 이름: ";
   private static final List<String> BROKEN = List.of(BRACKET, TAG, TWICE, LOST_IMPORT, GONE, NO_IMPORT, UNKNOWN, UNDECLARED, NOT_IN_DATA,
                                                      FrontHabits.VALUE, FrontHabits.AWAIT, FrontHabits.PROPS, FrontHabits.STATE, FrontHabits.KEY);
 
@@ -55,11 +55,13 @@ public final class FrontCheck {
   private static final Set<String> VOID = Set.of("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr");
   /** 닫지 않아도 되는 태그. */
   private static final Set<String> LOOSE = Set.of("p", "li", "option", "tr", "td", "th", "thead", "tbody", "tfoot", "dt", "dd");
+  /** 화면에서 태그가 아닌 것: 주석과 {{ }}. */
+  private static final Pattern TEXT = Pattern.compile("(?s)<!--.*?-->|\\{\\{.*?}}");
   private static final Pattern MUSTACHE = Pattern.compile("(?s)\\{\\{(.*?)}}");
   private static final Pattern NAME = Pattern.compile("[A-Za-z_$][\\w$]*");
   private static final Set<String> KNOWN = Set.of("true", "false", "null", "undefined", "in", "of", "typeof", "instanceof", "new", "return", "if", "else", "const", "let", "var", "void", "delete", "this", "async", "await", "function", "NaN", "Infinity",
                                                   "Math", "Number", "String", "Date", "Array", "Object", "JSON", "Boolean", "RegExp", "Map", "Set", "Intl", "BigInt", "Error", "Symbol", "console", "parseInt", "parseFloat", "isNaN", "isFinite",
-                                                  "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "as", "any", "string", "number", "boolean", "unknown", "arguments");
+                                                  "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "require", "as", "any", "string", "number", "boolean", "unknown", "arguments");
 
   /** name 은 파일 이름. 한 줄에 한 가지. */
   public static List<String> problems(String name, String before, String after) { return problems(name, before, after, Set.of()); }
@@ -94,24 +96,26 @@ public final class FrontCheck {
     declared.removeAll(imports);
     declared.addAll(dropped(was, now));
     add(out, GONE, declared);
-    Set<String> vue = new LinkedHashSet<>();
-    // 저절로 import 되는 프로젝트면 import 없이 쓰는 것이 맞다.
-    if ((before.isBlank() ? now : was).imports.values().stream().anyMatch(i -> i.spec().equals("vue"))) for (String n : VUE) if (bare(now, n) && !bare(was, n)) vue.add(n);
-    add(out, NO_IMPORT, vue);
     // JSP · HTML 은 붙인 스크립트의 함수를 그냥 쓴다. {@link FrontLinks} 가 프로젝트에서 찾아본다.
     boolean plain = plain(now);
-    // 저절로 import 되는 프로젝트면 새 이름도 다른 파일의 것일 수 있다.
-    if (!plain && VUE.stream().noneMatch(n -> bare(before.isBlank() ? now : was, n))) {
-      Set<String> calls = undeclared(now);
-      calls.removeAll(vue);
-      calls.removeAll(gone);
-      calls.removeIf(n -> word(before, n));
+    boolean blank = before.isBlank();
+    FrontDoc base = blank ? now : was;
+    boolean auto = !plain && VUE.stream().anyMatch(n -> bare(base, n));
+    Set<String> vue = new LinkedHashSet<>();
+    if ((blank || !auto) && byHand(base)) for (String n : VUE) if (bare(now, n) && !bare(was, n)) vue.add(n);
+    Set<String> calls = plain || auto ? new LinkedHashSet<>() : undeclared(now);
+    calls.removeAll(vue);
+    calls.removeAll(gone);
+    calls.removeIf(n -> word(before, n));
+    // 저절로 import 되는 프로젝트면 import 없이 쓰는 것이 맞고, 새 이름도 다른 파일의 것일 수 있다.
+    if (blank || vue.isEmpty() && calls.isEmpty() || undeclared(was).stream().noneMatch(n -> COMPOSABLE.matcher(n).matches())) {
+      add(out, NO_IMPORT, vue);
       add(out, UNDECLARED, calls);
     }
     // 다른 파일에서 받은 이름은 이 파일에 없는 것이 맞다.
     if (name.endsWith(".vue") && !now.scripts.isEmpty() && !FUNCTIONAL.matcher(after).find() && !opaque(now)) {
-      Set<String> fresh = unknown(now, after);
-      fresh.removeAll(unknown(was, before));
+      Set<String> fresh = unknown(now);
+      fresh.removeAll(unknown(was));
       fresh.removeAll(gone);
       fresh.removeAll(declared);
       add(out, UNKNOWN, fresh);
@@ -128,6 +132,12 @@ public final class FrontCheck {
     });
     return out;
   }
+
+  /** use… · define… 처럼 import 를 저절로 넣어 주는 함수들. */
+  private static final Pattern COMPOSABLE = Pattern.compile("(?:use|define)[A-Z].*");
+
+  /** 'vue' 의 함수를 직접 import 하는가. PropType · Ref 같은 타입만 가져온 것은 아니다. */
+  private static boolean byHand(FrontDoc d) { return d.imports.entrySet().stream().anyMatch(i -> i.getValue().spec().equals("vue") && Character.isLowerCase(i.getKey().charAt(0)) && !typed(d, i.getKey())); }
 
   /** 다른 파일의 함수를 import 없이 쓰는 파일인가: JSP · HTML 과, 거기 붙이는 .js. */
   static boolean plain(FrontDoc d) { return d.page ? !d.ext.equals("vue") : d.ext.equals("js") && d.imports.isEmpty() && !MODULE.matcher(d.text).find(); }
@@ -164,7 +174,8 @@ public final class FrontCheck {
     if (!vue && BRANCH.matcher(d.text).find()) return "";
     List<String> open = new ArrayList<>();
     List<Integer> marks = new ArrayList<>();
-    Matcher m = MARKUP.matcher(vue ? t.group(1) : d.markup);
+    // {{ i<n }} 의 「<」 는 태그가 아니다.
+    Matcher m = MARKUP.matcher(vue ? TEXT.matcher(t.group(1)).replaceAll(" ") : d.markup);
     while (m.find()) {
       // HTML 의 태그 이름은 대소문자를 가리지 않는다.
       String name = vue || m.group(2) == null ? m.group(2) : m.group(2).toLowerCase(Locale.ROOT);
@@ -202,9 +213,24 @@ public final class FrontCheck {
       // const Head = function Head() { … }
       if (d.tok(x.nameTok - 1).name("function") && (d.tok(x.nameTok - 2).is("=") || d.tok(x.nameTok - 2).name("async") && d.tok(x.nameTok - 3).is("="))) continue;
       Integer first = seen.putIfAbsent(x.name, x.nameTok);
-      if (first != null && first != x.nameTok || d.imports.containsKey(x.name) && !typed(d, x.name)) out.add(x.name);
+      if (first != null && first != x.nameTok && !apart(d, d.tok(first).from(), d.tok(x.nameTok).from()) || d.imports.containsKey(x.name) && !typed(d, x.name)) out.add(x.name);
     }
     return out;
+  }
+
+  /** 조건을 여닫는 JSTL 태그와 괄호가 든 스크립틀릿. */
+  private static final Pattern SERVER_BRANCH = Pattern.compile("<(/?)c:(?:if|when|otherwise)\\b|<%(?![@=!-])[^%]*[{}]");
+
+  /** JSP 의 두 자리가 서로 다른 조건 안인가. 브라우저는 그중 하나만 받을 수 있다. */
+  private static boolean apart(FrontDoc d, int from, int to) {
+    if (!d.page || d.ext.equals("vue")) return false;
+    int depth = 0;
+    Matcher m = SERVER_BRANCH.matcher(d.text).region(from, to);
+    while (m.find()) {
+      if (m.group(1) == null || !m.group(1).isEmpty() && --depth < 0) return true;
+      if (m.group(1).isEmpty()) depth++;
+    }
+    return depth > 0;
   }
 
   /** 타입만 가져온 import 면 같은 이름의 값을 만들어도 된다. */
@@ -231,7 +257,7 @@ public final class FrontCheck {
     Set<String> props = FrontParts.props(d);
     // 받는 것을 다 알 수 없어도 defineProps 를 고치지 않았으면, 없앤 변수를 props 로 받게 된 것은 아니다.
     if (setup ? props == null && !taken(d).equals(taken(was)) : opaque(d)) return Set.of();
-    Set<String> out = setup && props != null ? roots(d.text) : unknown(d, d.text);
+    Set<String> out = setup && props != null ? roots(d) : unknown(d);
     if (props != null) out.removeAll(props);
     out.removeAll(made(d));
     return out;
@@ -316,7 +342,7 @@ public final class FrontCheck {
       boolean option = x.parent != null && !x.parent.function && x.parent.parent != null && x.parent.parent.kind == Kind.DEFAULT && !x.parent.name.equals("watch");
       if (option || (x.kind == Kind.VARIABLE || x.kind == Kind.FUNCTION) && x.parent == null) out.remove(x.name);
     }
-    Set<String> used = roots(now.text);
+    Set<String> used = roots(now);
     used.removeAll(made(now));
     for (int k = 2; k < now.toks.size(); k++) if (now.tok(k).name() && now.tok(k - 1).is(".") && now.tok(k - 2).name("this")) used.add(now.tok(k).text());
     out.retainAll(used);
@@ -358,10 +384,19 @@ public final class FrontCheck {
     return out;
   }
 
+  /** 선언하는 말 바로 뒤의 이름. const enum A 는 A 도 본다. */
+  private static final Pattern MADE = Pattern.compile("\\b(?:enum|type|interface|class|function|const|let|var|namespace)\\s++(?=([\\p{L}\\p{N}_$]++))");
+
   /** 부르는데 선언도 import 도 없는 함수와, 선언 없이 쓰는 대문자 상수. */
   static Set<String> undeclared(FrontDoc d) {
     Set<String> out = new LinkedHashSet<>();
     Set<String> params = params(d);
+    // 여러 번 불러도 이름마다 한 번만 본다.
+    Set<String> seen = new HashSet<>();
+    // enum · type · declare 로 만든 이름들.
+    Set<String> made = new HashSet<>();
+    Matcher m = MADE.matcher(d.text);
+    while (m.find()) made.add(m.group(1));
     for (int i = 0; i < d.toks.size(); i++) {
       int k = i;
       Tok t = d.tok(k);
@@ -371,9 +406,7 @@ public final class FrontCheck {
       boolean tag = !d.page && d.tok(k - 1).is("<") && Character.isUpperCase(t.text().charAt(0)) && d.tags.stream().anyMatch(x -> x.from() == d.tok(k - 1).from());
       boolean given = d.tok(k - 1).is("{") && d.tok(k - 2).is("=") && d.tok(k + 1).is("}") && !LITERAL_NAMES.contains(t.text());
       if (!call && !tag && !given && (!CONSTANT.matcher(t.text()).matches() || key(d, k) || listed(d, k) || d.outer[k] > 1 && d.tok(d.outer[k] - 2).name("enum"))) continue;
-      if (d.imports.containsKey(t.text()) || d.defs.stream().anyMatch(x -> x.name.equals(t.text()) || takes(x, t.text()))) continue;
-      // enum · type · declare 로 만든 이름이다.
-      if (Pattern.compile("\\b(?:enum|type|interface|class|function|const|let|var|namespace)\\s+" + Pattern.quote(t.text()) + "(?![\\w$])").matcher(d.text).find()) continue;
+      if (!seen.add(t.text()) || made.contains(t.text()) || d.imports.containsKey(t.text()) || d.defs.stream().anyMatch(x -> x.name.equals(t.text()) || takes(x, t.text()))) continue;
       out.add(t.text());
     }
     return out;
@@ -408,7 +441,7 @@ public final class FrontCheck {
   private static Set<String> unset(FrontDoc d, String text) {
     Set<String> out = new LinkedHashSet<>();
     if (!word(text, "default")) return out;
-    Set<String> page = roots(text);
+    Set<String> page = roots(d);
     Set<String> known = new HashSet<>();
     for (int[] s : d.scripts) {
       Matcher m = BARE.matcher(text).region(s[0], s[1]);
@@ -436,14 +469,19 @@ public final class FrontCheck {
 
   static boolean word(String text, String name) { return Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
 
-  /** 화면의 식에서 쓰는데 스크립트 어디에도 글자로 없고 화면에서 만들지도 않은 이름들. */
-  private static Set<String> unknown(FrontDoc d, String text) {
+  /** 스크립트가 만든 것일 수 있는 이름. res.total 의 total 은 아니고, this.total · vm.total · ...total 은 맞다. */
+  private static final Pattern ROOTED = Pattern.compile("(?:(?<![\\p{L}\\p{N}_$.])|(?<=\\.\\.\\.)|(?<=\\b(?:this|_this|self|_self|that|vm)\\.))[\\p{L}_$][\\p{L}\\p{N}_$]*+");
+
+  /** 화면의 식에서 쓰는데 스크립트에 글자로 없거나 다른 것의 필드로만 나오고, 화면에서 만들지도 않은 이름들. */
+  private static Set<String> unknown(FrontDoc d) {
     Set<String> script = new LinkedHashSet<>();
     for (int[] s : d.scripts) {
-      Matcher m = NAME.matcher(text.substring(s[0], s[1]));
+      Matcher m = ROOTED.matcher(d.text.substring(s[0], s[1]));
       while (m.find()) script.add(m.group());
     }
-    Set<String> out = roots(text);
+    // mapFields(['form.total']) 은 total 을 만든다.
+    for (Tok t : d.toks) if (t.type() == Type.STRING) script.addAll(List.of(t.text().split("[^\\w$]+")));
+    Set<String> out = roots(d);
     out.removeIf(n -> n.startsWith("$") || KNOWN.contains(n) || script.contains(n));
     out.removeAll(made(d));
     return out;
@@ -466,11 +504,14 @@ public final class FrontCheck {
   private static final String EACH = "(?s)\\s(?:in|of)\\s.*";
 
   /** 화면의 식({{ }} · :속성 · v- · @이벤트)에 나온, 점 앞의 이름들. */
-  private static Set<String> roots(String text) {
+  private static Set<String> roots(FrontDoc d) {
     Set<String> out = new LinkedHashSet<>();
-    Matcher t = TEMPLATE.matcher(text);
+    StringBuilder page = new StringBuilder(d.text);
+    // v-pre 의 안쪽은 식이 아니다.
+    for (Tag g : d.tags) if (g.attr("v-pre") != null) page.replace(g.from(), g.end(), " ".repeat(g.end() - g.from()));
+    Matcher t = TEMPLATE.matcher(page);
     if (!t.find()) return out;
-    Matcher m = MARKUP.matcher(t.group(1));
+    Matcher m = MARKUP.matcher(TEXT.matcher(t.group(1)).replaceAll(" "));
     while (m.find()) {
       if (m.group(2) == null) continue;
       Matcher a = BINDING.matcher(m.group(3));
@@ -559,7 +600,7 @@ public final class FrontCheck {
   private static final Set<String> ROOTS = Set.of(OPTIONS, "Vue", "createApp");
   /** export default defineComponent({ 처럼 「{」 와 ROOTS 사이에 올 수 있는 토큰 수. */
   private static final int ROOT_TOKENS = 6;
-  private static final String FUNCTION = "()";
+  public static final String FUNCTION = "()";
   private static final Pattern COMPONENT = Pattern.compile("[A-Z].*|use[A-Z].*");
 
   /** 맨 위의 함수 · 변수 · 클래스와, 객체 안의 메서드. 안에 든 것도 따로 나온다. */
@@ -656,7 +697,7 @@ public final class FrontCheck {
   /** 컴포넌트 함수 · setup() 바로 안에 만든 함수. useCallback(() => …) 처럼 감싼 것도. */
   private static boolean inner(FrontDoc d, Def x) {
     Def up = x.parent;
-    if (up == null || up.parent != null && up.parent.kind != Kind.CLASS && !up.name.equals("setup") || !up.function || x.key != null || x.kind != Kind.VARIABLE && x.kind != Kind.FUNCTION) return false;
+    if (up == null || d.outer[x.nameTok] != up.body || up.parent != null && up.parent.kind != Kind.CLASS && !up.name.equals("setup") || !up.function || x.key != null || x.kind != Kind.VARIABLE && x.kind != Kind.FUNCTION) return false;
     for (int k = x.nameTok; !x.function && k < x.to; k++) if (d.tok(k).is("=>") || d.tok(k).name("function")) return true;
     return x.function;
   }
@@ -671,6 +712,41 @@ public final class FrontCheck {
   /** 같은 이름의 선언 안에 든 것인가: const Row = memo(function Row() { … }) */
   private static boolean shadows(Def x) {
     for (Def up = x.parent; up != null; up = up.parent) if (up.name.equals(x.name)) return true;
+    return false;
+  }
+
+  /** 파일 맨 위에 만든 함수 function 의 본문을 여는 「{」 의 자리. 없으면 -1. */
+  public static int body(String name, String text, String function) {
+    FrontDoc d = FrontDoc.of(name, text);
+    for (Def x : d.defs) if (x.function && x.name.equals(function) && (x.parent == null || x.parent.kind == Kind.DEFAULT) && d.tok(x.body).is("{")) return d.tok(x.body).from();
+    return -1;
+  }
+
+  private static final Set<String> BLOCKS = Set.of("if", "for", "while", "switch", "catch", "with");
+
+  /** at 보다 앞에서, 나중에 불리는 함수의 안이 아닌 곳에서 variable 을 쓰는가. */
+  public static boolean early(String name, String text, String variable, int at) {
+    if (text.lastIndexOf(variable, at) < 0) return false;
+    FrontDoc d = FrontDoc.of(name, text);
+    for (int k = 0; k < d.toks.size() && d.tok(k).from() < at; k++) {
+      if (!d.tok(k).name(variable) || d.tok(k - 1).is(".") || d.tok(k - 1).is("?.") || d.tok(k + 1).is(":") && (d.tok(k - 1).is("{") || d.tok(k - 1).is(","))) continue;
+      if (!later(d, k, at)) return true;
+    }
+    return false;
+  }
+
+  /** 토큰 k 가 at 보다 앞에서 끝난 함수의 안인가. */
+  private static boolean later(FrontDoc d, int k, int at) {
+    for (Def x : d.defs) if (x.function && x.body <= k && k < x.to && d.tok(x.to - 1).to() <= at) return true;
+    for (int in = k; in >= 0; in = d.outer[in]) {
+      int open = d.outer[in];
+      for (int n = in - 1; n > open && !d.tok(n).is(",") && !d.tok(n).is(";"); n--) {
+        if (d.tok(n).is("=>")) return true;
+        if (d.pair[n] >= 0 && d.pair[n] < n) n = d.pair[n];
+      }
+      if (open < 0 || !d.tok(open).is("{") || d.pair[open] < 0 || d.tok(d.pair[open]).to() > at) continue;
+      if (d.tok(open - 1).is("=>") || d.tok(open - 1).is(")") && !BLOCKS.contains(d.tok(d.pair[open - 1] - 1).text())) return true;
+    }
     return false;
   }
 

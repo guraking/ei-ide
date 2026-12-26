@@ -43,6 +43,7 @@ import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
+import ei.db.front.FrontLinks;
 import ei.db.front.NewFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -252,6 +253,8 @@ public final class AnswerApply {
       String name = f.path.substring(f.path.lastIndexOf('/') + 1);
       String text = f.code.stripTrailing() + "\n";
       List<String> notes = new ArrayList<>(AnswerLoss.of(name, "", text));
+      // 프로젝트가 주는 이름인지는 답을 받을 때 보고 답 아래에 적었다.
+      notes.removeIf(FrontLinks::single);
       int line = EditState.errorLine(project, name, FileTypeManager.getInstance().getFileTypeByFileName(name), text);
       if (line > 0) notes.add(EiDbBundle.message("codeflow.new.state.error", line));
       rows.add(new FixReview.Edited(new FixReview.Answer(f.sample, SourceFinder.path(project, f.path), "", text, new EditState(String.join(" · ", notes), !notes.isEmpty()), f.path)));
@@ -278,7 +281,7 @@ public final class AnswerApply {
     int line = EditState.errorLine(project, m.file, r.text());
     if (line > 0) out.add(EiDbBundle.message("codeflow.new.state.error", line));
     if (AiEdits.elided(m.before, r.text())) out.add(EiDbBundle.message("answerapply.elided"));
-    List<String> gone = AnswerLoss.of(m.file.getName(), m.before, r.text());
+    List<String> gone = AnswerLinks.unsupplied(project, m.file.getPath(), AnswerLoss.of(m.file.getName(), m.before, r.text()));
     if (!gone.isEmpty()) out.add(EiDbBundle.message("ai.lost", String.join(" / ", gone)));
     List<String> lost = m.file.getName().endsWith(".java") ? NewFile.lost(m.before, r.text()) : List.of();
     if (!lost.isEmpty()) out.add(EiDbBundle.message("codeflow.new.state.lost", String.join(", ", lost)));

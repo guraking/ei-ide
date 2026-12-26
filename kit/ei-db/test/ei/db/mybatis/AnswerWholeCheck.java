@@ -193,8 +193,8 @@ public final class AnswerWholeCheck {
     r = AnswerWhole.of("```js\nimport { ref, computed } from 'vue'\nimport { useStore } from '@/s'\n\n// StockList.vue\nasync function search() {\n  busy.value = true\n  rows.value = (await fetchStock()) ?? []\n  busy.value = false\n}\n\nconst total = computed(() => rows.value.length)\n```", List.of(vue), "");
     eq(r.lost(), List.of());
     has(r.after().get(0), "import { ref, computed } from 'vue'\nimport { useStore } from '@/s'\nimport { fetchStock }", "// 조회\nasync function search() {", "}\n\nconst total = computed(", ".grid { height: 100%; }");
-    r = AnswerWhole.of("```vue\n<template>\n  <!-- 조회 조건 -->\n  <el-button :disabled=\"busy\" @click=\"search\">조회</el-button>\n</template>\n```", List.of(vue), "");
-    has(String.join("\n", r.lost()), "<el-table>", "빠진 칼럼 · 항목: stockNo");
+    r = AnswerWhole.of("```vue\n<template>\n  <!-- 조회 조건 -->\n  <el-button :disabled=\"busy\" @click=\"search\">조회</el-button>\n  <el-table :data=\"rows\">\n  </el-table>\n</template>\n```", List.of(vue), "");
+    has(String.join("\n", r.lost()), "<el-table-column>", "빠진 칼럼 · 항목: stockNo");
     has(r.after().get(0), "async function search()", ".grid");
     // 객체 안의 메서드
     AnswerWhole.Source opt = new AnswerWhole.Source("A.vue", "/p/A.vue", "<template>\n  <p>{{ a }}</p>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { a: 1 }\n  },\n  methods: {\n    /** 조회 */\n    async load() {\n      this.a = await get()\n    },\n  },\n}\n</script>\n", false);
@@ -230,8 +230,8 @@ public final class AnswerWholeCheck {
     String ready = jsp.replace("<script>\nvar grid;", "<script>\n$(function() {\n  initGrid();\n});\n</script>\n<script>\nvar grid;");
     AnswerWhole.Source page4 = new AnswerWhole.Source("order.jsp", "/p/order.jsp", ready, false);
     r = AnswerWhole.of("```jsp\n<script>\nfunction print() {\n  window.print();\n}\n</script>\n```", List.of(page4), "");
-    eq(r.after().get(0), null);
-    eq(r.failed().size(), 1);
+    eq(r.after().get(0), ready.replace("\"/excel\"/>';\n}\n", "\"/excel\"/>';\n}\n\nfunction print() {\n  window.print();\n}\n"));
+    eq(r.failed(), List.of());
     r = AnswerWhole.of("```jsp\n<script src=\"/js/order.js\"></script>\n```", List.of(page4), "");
     eq(r.after().get(0), null);
     String setup = "<template>\n  <p>{{ a }}</p>\n</template>\n<script setup>\nimport { ref } from 'vue'\nconst a = ref(1)\nwatch(a, () => save())\nonMounted(load)\nfunction load() {\n  a.value = 2\n}\n</script>\n<style>\n.a { x: 1 }\n.b { x: 1 }\n.c { x: 1 }\n</style>\n";
@@ -374,7 +374,7 @@ public final class AnswerWholeCheck {
     merged("O.vue", vue, "mounted() {\n  this.clear()\n},\nasync search() {\n  this.rows = (await get()) || []\n}", mounted);
     String has = vue.replace("rows: [] }", "rows: [], busy: false }").replace("      return this.rows.length\n    }\n", "      return this.rows.length\n    },\n\n    has() {\n      return this.rows.length > 0\n    }\n");
     merged("O.vue", vue, "data() {\n  return { rows: [], busy: false }\n},\ncomputed: {\n  has() {\n    return this.rows.length > 0\n  }\n}", has);
-    asked("O.vue", vue, "data() {\n  return { rows: [], busy: false }\n},\nexcel() {\n  a()\n}");
+    merged("O.vue", vue, "data() {\n  return { rows: [], busy: false }\n},\nexcel() {\n  a()\n}", vue.replace("rows: [] }", "rows: [], busy: false }").replace("      this.rows = []\n    }\n", "      this.rows = []\n    },\n\n    excel() {\n      a()\n    }\n"));
     asked("O.vue", vue, "computed: {\n  search() {\n    return 1\n  }\n}");
 
     // 컴포넌트 · setup() 안의 변수를 다시 적은 것은 두 번 넣지 않는다.
@@ -447,6 +447,114 @@ public final class AnswerWholeCheck {
     String jsp = "<%@ page contentType=\"text/html\" %>\n<script>\nfunction search() {\n  a();\n}\n</script>\n<form id=\"frm\">\n  <p>1</p>\n</form>\n";
     eq(AnswerWhole.of("```jsp\n<%-- o.jsp --%>\n" + jsp.replace("a();", "b();") + "```", List.of(front("o.jsp", jsp)), "").pieces().get(0).source(), 0);
     asked("o.jsp", jsp, jsp.substring(0, jsp.indexOf("<form")).replace("a();", "b();") + "<!-- ... 기존 코드 -->");
+    round3();
+  }
+
+  private static final String ORDERS = "<template>\n  <div>\n    <el-input v-model=\"cond.custNm\" />\n    <el-button @click=\"search\">조회</el-button>\n    <el-table :data=\"rows\">\n      <el-table-column prop=\"orderNo\" />\n    </el-table>\n    <order-popup ref=\"popup\" />\n  </div>\n</template>\n\n<script>\nimport { fetchOrders, saveOrder } from '@/api/order'\nimport OrderPopup from './OrderPopup.vue'\n\nexport default {\n  name: 'OrderList',\n  components: { OrderPopup },\n  data() {\n    return {\n      cond: { custNm: '' },\n      rows: []\n    }\n  },\n  methods: {\n    // 조회\n    async search() {\n      const res = await fetchOrders(this.cond)\n      this.rows = res.data\n    },\n    async save(row) {\n      await saveOrder(row)\n      this.$message.success('저장되었습니다.')\n      this.search()\n    }\n  }\n}\n</script>\n";
+  private static final String API = "import request from '@/utils/request'\n\nexport function fetchOrders(params) {\n  return request.get('/order/list', { params })\n}\n\nexport function saveOrder(data) {\n  return request.post('/order/save', data)\n}\n";
+  private static final String STOCK = "<script setup>\nimport { ref, onMounted } from 'vue'\nimport { fetchStock } from '@/api/stock'\n\nconst rows = ref([])\nasync function search() {\n  rows.value = await fetchStock()\n}\nonMounted(() => {\n  search()\n})\n</script>\n\n<template>\n  <p @click=\"search\">{{ rows }}</p>\n</template>\n";
+  private static final String USERS = "import React, { useEffect, useState } from 'react';\n\nexport default function UserList({ deptCd }) {\n  const [rows, setRows] = useState([]);\n\n  const load = async () => {\n    setRows(await list(deptCd));\n  };\n\n  useEffect(() => {\n    load();\n  }, [deptCd]);\n\n  return <ul>{rows.length}</ul>;\n}\n";
+
+  private static void round3() {
+    AnswerWhole.Source orders = front("OrderList.vue", ORDERS), api = front("order.js", API);
+    String search = "async search() {\n  this.rows = (await fetchOrders(this.cond)).data || []\n}";
+    String searched = ORDERS.replace("      const res = await fetchOrders(this.cond)\n      this.rows = res.data\n", "      this.rows = (await fetchOrders(this.cond)).data || []\n");
+
+    // 「기존 로직」 「생략」 「...」 으로 본문을 줄였으면 넣지 않는다. 코드의 설명인 주석은 넣는다.
+    for (String note : List.of("// 기존 로직", "// 기존 조회 로직", "// 나머지 코드", "// (생략)", "// 중략", "// existing code", "// rest of the code", "// 기존 로직은 그대로 둡니다", "/* 기존 로직 */", "...", "…")) asked("OrderList.vue", ORDERS, "async save(row) {\n  if (!row.orderNo) return\n  " + note + "\n}");
+    String state = "const state = {\n  list: [],\n  total: 0\n}\n\nexport default { state }\n";
+    asked("store.js", state, "const state = {\n  // 기존 상태\n  loading: false\n}");
+    merged("store.js", state, "const state = {\n  // 기존 목록\n  list: [],\n  total: 0,\n  loading: false\n}", state.replace("  list: [],\n  total: 0\n", "  // 기존 목록\n  list: [],\n  total: 0,\n  loading: false\n"));
+    String kept = "async save(row) {\n  // 기존 데이터\n  const old = this.rows.find(r => r.orderNo === row.orderNo)\n  if (!old) return\n  await saveOrder({ ...old, ...row })\n}";
+    merged("OrderList.vue", ORDERS, kept, ORDERS.replaceAll("(?s)async save.*?\n    }", java.util.regex.Matcher.quoteReplacement(kept.replace("\n", "\n    "))));
+
+    // import 만 적은 코드는 그 답이 고친 파일에 넣는다.
+    AnswerWhole.Result r = AnswerWhole.of("```js\nimport dayjs from 'dayjs'\n```\n```js\nasync search() {\n  this.rows = (await fetchOrders({ dt: dayjs() })).data\n}\n```", List.of(orders, api), "");
+    has(r.after().get(0), "import dayjs from 'dayjs'\n", "dt: dayjs()");
+    eq(List.of(r.failed(), r.lost()), List.of(List.of(), List.of()));
+    eq(r.after().get(1), null);
+
+    // 설명에 나온 다른 파일 이름은 넣을 파일을 바꾸지 않는다. 고칠 파일이라고 했으면 그 파일에만 넣는다.
+    for (String told : List.of("order 목록이 비었을 때를 처리합니다.", "`order.js` 의 fetchOrders 를 그대로 씁니다. 조회 메서드만 바꿉니다.", "`order.js` 는 고칠 것이 없습니다.\n\n화면의 조회만 바꿉니다.", "`order.js` 의 `fetchOrders` 를 부르도록 조회를 고칩니다.")) {
+      r = AnswerWhole.of(told + "\n```js\n" + search + "\n```", List.of(orders, api), "");
+      eq(r.after(), java.util.Arrays.asList(searched, null));
+      eq(r.failed(), List.of());
+    }
+    String popup = "async save(row) {\n  this.$emit('saved', row)\n  this.visible = false\n}\n```";
+    for (String told : List.of("`OrderPopup.vue` 의 저장 메서드를 고칩니다.\n```js\n", "### 1. OrderPopup.vue 수정\n\n```js\n", "**OrderPopup.vue (자식 컴포넌트)**\n\n```js\n", "저장을 고칩니다.\n```js:src/views/OrderPopup.vue\n", "저장을 고칩니다.\n```js title=\"OrderPopup.vue\"\n", "저장을 고칩니다.\n```js\n// OrderPopup.vue 의 methods\n")) {
+      r = AnswerWhole.of(told + popup, List.of(orders), "");
+      eq(r.after().get(0), null);
+      eq(r.failed().size(), 1);
+    }
+
+    // 통째로 고친 답에서 빠진 onMounted · useEffect · components 를 알린다. 다 있으면 조용하다.
+    lost("StockList.vue", STOCK, STOCK.replace("await fetchStock()", "(await fetchStock()) ?? []").replace("onMounted(() => {\n  search()\n})\n", ""), "빠진 문장 · 옵션: onMounted");
+    lost("StockList.vue", STOCK, STOCK.replace("await fetchStock()", "(await fetchStock()) ?? []").replace("onMounted(() => {\n  search()\n})", "onMounted(search)"), null);
+    lost("UserList.jsx", USERS, USERS.replaceAll("(?s)  useEffect\\(.*?;\n  }.*?\n\n", "").replace("rows.length", "rows.length || 0"), "빠진 문장 · 옵션: useEffect");
+    lost("UserList.jsx", USERS, USERS.replace("rows.length", "rows.length || 0"), null);
+    lost("OrderList.vue", ORDERS, searched.replace("  components: { OrderPopup },\n", ""), "빠진 문장 · 옵션: components");
+    lost("OrderList.vue", ORDERS, searched, null);
+    String page = "<%@ page contentType=\"text/html\" %>\n<script>\n$(function() {\n  fn_search();\n});\nfunction fn_search() {\n  a();\n}\n</script>\n<p>1</p>\n";
+    lost("o.jsp", page, page.replace("a();", "b();").replaceAll("(?s)\\$\\(function.*?\\}\\);\n", ""), "빠진 문장 · 옵션: $(document).ready");
+    lost("o.jsp", page, page.replace("a();", "b();").replace("$(function() {", "$(document).ready(() => {"), null);
+
+    // 새 태그만 적은 template 으로 화면을 덮지 않는다.
+    String excel = "excel() {\n  location.href = '/excel'\n}";
+    asked("OrderList.vue", ORDERS, "<template>\n  <el-button @click=\"excel\">엑셀</el-button>\n</template>\n\n<script>\nexport default {\n  methods: {\n    " + excel.replace("\n", "\n    ") + "\n  }\n}\n</script>");
+    asked("OrderList.vue", ORDERS, "<template>\n  <div>\n    <el-button @click=\"search\">조회</el-button>\n    <!-- 기존 테이블 -->\n  </div>\n</template>");
+
+    // 「수정」 주석은 원본의 주석을 대신하지 않는다.
+    merged("OrderList.vue", ORDERS, "// 수정: 빈 목록 처리\n" + search, searched);
+    merged("OrderList.vue", ORDERS, "// 조회 (수정)\n" + search, searched);
+
+    // 위에서 쓰는 function 을 const 로 바꾸면 만들기 전에 쓰게 된다. 함수 안에서만 쓰면 괜찮다.
+    String arrow = "const search = async () => {\n  rows.value = []\n}";
+    String above = STOCK.replace("async function search() {\n  rows.value = await fetchStock()\n}\nonMounted(() => {\n  search()\n})\n", "onMounted(search)\nasync function search() {\n  rows.value = await fetchStock()\n}\n");
+    asked("StockList.vue", above, arrow);
+    merged("StockList.vue", above.replace("(search)", "(() => search())"), arrow, above.replace("(search)", "(() => search())").replace("async function search() {\n  rows.value = await fetchStock()\n}", arrow));
+
+    // 파일 끝의 함수를 지우라고 했으면 지우고 알린다. 무엇을 지우라는지 모르면 다시 묻는다.
+    String cut = API.substring(0, API.indexOf("\nexport function saveOrder"));
+    r = AnswerWhole.of("```js\n" + cut + "```", List.of(api), "saveOrder 함수 삭제해줘");
+    eq(r.pieces().get(0).code().strip(), cut.strip());
+    eq(r.lost(), List.of("없어진 메서드: saveOrder"));
+    eq(AnswerWhole.of("```js\n" + cut.replace("get(", "post(") + "```", List.of(api), "저장 함수 지워줘").failed().size(), 1);
+    eq(AnswerWhole.of("```js\n" + cut.replace("get(", "post(") + "```", List.of(api), "조회를 post 로 바꿔줘").after().get(0), API.replace("get(", "post("));
+    eq(AnswerWhole.of("```js\n" + cut.replace("get(", "post(") + "```", List.of(api), "삭제 버튼 추가해줘").failed(), List.of());
+
+    // 새 함수만 적은 답은 넣을 자리가 하나뿐이면 그 자리의 마지막 함수 뒤에 넣는다.
+    merged("OrderList.vue", ORDERS, excel, ORDERS.replace("      this.search()\n    }\n", "      this.search()\n    },\n\n    " + excel.replace("\n", "\n    ") + "\n"));
+    String remove = "export function deleteOrder(no) {\n  return request.delete('/order/' + no)\n}";
+    merged("order.js", API, remove, API + "\n" + remove + "\n");
+    String reset = "const reset = () => {\n  rows.value = []\n}";
+    merged("StockList.vue", STOCK, reset, STOCK.replace("fetchStock()\n}\n", "fetchStock()\n}\n\n" + reset + "\n"));
+    String clear = "const clear = () => {\n  setRows([]);\n};";
+    merged("UserList.jsx", USERS, clear, USERS.replace("(deptCd));\n  };\n", "(deptCd));\n  };\n\n  " + clear.replace("\n", "\n  ") + "\n"));
+    String jsp = "<%@ page contentType=\"text/html\" %>\n<script src=\"/a.js\"></script>\n<script>\nfunction search() {\n  a();\n}\n</script>\n<p>1</p>\n";
+    merged("o.jsp", jsp, "function fn_excel() {\n  b();\n}", jsp.replace("  a();\n}\n", "  a();\n}\n\nfunction fn_excel() {\n  b();\n}\n"));
+    r = AnswerWhole.of("`order.js` 에 추가합니다.\n```js\n" + remove + "\n```", List.of(orders, api), "");
+    eq(r.after(), java.util.Arrays.asList(null, API + "\n" + remove + "\n"));
+
+    // 자리를 하나로 정할 수 없으면 넣지 않고 다시 묻는다.
+    asked("OrderList.vue", ORDERS, remove);
+    asked("OrderList.vue", ORDERS, "hasRows() {\n  return this.rows.length > 0\n}");
+    asked("OrderList.vue", ORDERS, "function excel() {\n  a()\n}");
+    asked("Two.jsx", USERS + "\nexport function UserItem({ row }) {\n  return <li>{row.nm}</li>;\n}\n", clear);
+    asked("order.js", API, "export function saveOrders(data) {\n  return request.post('/order/save', data)\n}");
+    asked("o.jsp", jsp.replace("  a();\n}\n", "  a();\n}\n<c:if test=\"${y}\">\nb();\n</c:if>\n"), "function fn_excel() {\n  b();\n}");
+    asked("S.vue", "<script>\nexport default {\n  setup() {\n    const load = () => {\n      a()\n    }\n    return { load }\n  }\n}\n</script>\n", "const reset = () => {\n  b()\n}");
+    for (String told : List.of("", "사용 예시입니다.")) {
+      r = AnswerWhole.of(told + "\n```js\n" + reset + "\n```", told.isEmpty() ? List.of(front("StockList.vue", STOCK), api) : List.of(front("StockList.vue", STOCK)), "");
+      eq(r.after().get(0), null);
+      eq(r.failed().size(), 1);
+    }
+  }
+
+  /** 통째로 쓴 답의 빠진 것이 want 하나인가. want 가 null 이면 없어야 한다. */
+  private static void lost(String name, String text, String code, String want) {
+    AnswerWhole.Result r = AnswerWhole.of("```" + name.substring(name.lastIndexOf('.') + 1) + "\n" + code + "```", List.of(front(name, text)), "");
+    eq(r.failed(), List.of());
+    eq(r.lost(), want == null ? List.of() : List.of(want));
   }
 
   private static AnswerWhole.Source front(String name, String text) { return new AnswerWhole.Source(name, "/p/src/api/" + name, text, false); }

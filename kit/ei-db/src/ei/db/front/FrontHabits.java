@@ -123,7 +123,22 @@ final class FrontHabits {
       if (open < x.to && d.pair[open] == x.to - 1) refs.add(x.name);
     }
     Set<String> out = new LinkedHashSet<>();
+    raw(d, refs, out);
+    return out;
+  }
+
+  /** refs 의 이름을 .value 없이 쓴 곳들. `${ … }` 안도 본다. */
+  private static void raw(FrontDoc d, Set<String> refs, Set<String> out) {
     for (int k = 0; k < d.toks.size() && !refs.isEmpty(); k++) {
+      if (d.tok(k).parts() != null) for (Object p : d.tok(k).parts()) if (p instanceof List<?> l && !l.isEmpty() && l.get(0) instanceof Tok from && l.get(l.size() - 1) instanceof Tok to) {
+        FrontDoc in = FrontDoc.of("a.ts", d.text.substring(from.from(), to.to()));
+        Set<String> some = new LinkedHashSet<>(refs);
+        some.removeAll(bound(in, 0, in.toks.size()));
+        for (Def x : in.defs) if (x.kind == Kind.VARIABLE) some.remove(x.name);
+        // 태그를 붙인 css`${ref}` 는 그 함수가 ref 를 받는다.
+        if (l.size() == 1 && from.name() && some.contains(from.text()) && !(d.tok(k - 1).name() && d.tok(k - 1).to() == d.tok(k).from())) out.add("${" + from.text() + "}");
+        raw(in, some, out);
+      }
       String n = d.tok(k).name() ? d.tok(k).text() : "";
       if (!refs.contains(n) || !plain(d, k)) continue;
       Tok next = d.tok(k + 1);
@@ -133,8 +148,11 @@ final class FrontHabits {
       else if (next.type() == Type.PUNCT && COMPARES.contains(next.text()) && (d.tok(k + 2).type() == Type.NUMBER || d.tok(k + 2).type() == Type.STRING || LITERALS.contains(d.tok(k + 2).text()))) out.add(n + " " + next.text());
       else if (before.is("!") && !next.is(".") && !next.is("?.") && !next.is("!") && !next.is("(") && !next.is("[")) out.add("!" + n);
       else if (before.is("(") && d.tok(k - 2).name("if") && (next.is(")") || next.is("&&") || next.is("||"))) out.add("if (" + n + ")");
+      else if (before.is("...") && !next.is(".") && !next.is("?.") && !next.is("(") && !next.is("[")) out.add("..." + n);
+      else if ((before.name("of") || before.name("in")) && next.is(")") && d.tok(d.outer[k] - 1).name("for")) out.add(before.text() + " " + n);
+      // typeof rows['value'] 는 타입이다.
+      else if (next.is("[") && !d.newLineBefore(k + 1) && !before.name("typeof") && !OF_REF.contains(d.tok(k + 2).text())) out.add(n + "[]");
     }
-    return out;
   }
 
   // ---------------------------------------------------------------- await
@@ -239,17 +257,45 @@ final class FrontHabits {
       else if (inside != null && owned(d, inside)) out.add(inside);
     }
     if (!d.ext.equals("vue") || given == null) return out;
-    Set<String> made = FrontCheck.made(d);
+    holders.add("$props");
+    // 화면에서 props. 없이 써도 받은 것인 이름들.
+    Set<String> open = new LinkedHashSet<>(given);
+    open.removeAll(FrontCheck.made(d));
+    open.removeAll(FrontParts.models(d));
+    for (Def x : d.defs) if (x.kind == Kind.VARIABLE) open.remove(x.name);
     for (Tag t : d.tags) for (Attr a : t.attrs()) {
       String v = a.value().strip();
+      if (a.name().startsWith("@") || a.name().startsWith("v-on:") || a.name().startsWith(":")) {
+        if (given.stream().anyMatch(v::contains)) changed(d, a, given, open, holders, out);
+        continue;
+      }
       if (!a.name().startsWith("v-model")) continue;
       Matcher m = PLACE.matcher(v);
       if (!m.matches()) continue;
-      String name = m.group(1);
+      boolean held = holders.contains(m.group(1)) && v.startsWith(".", m.end(1));
+      String of = held ? v.substring(m.end(1) + 1) : v;
       // v-model="member.name" 도 받은 객체를 바꾼다. member.value 는 ref 다.
-      if (given.contains(name) && !made.contains(name) && !(v.contains(".") && OF_ELEMENT.contains(v.substring(v.lastIndexOf('.') + 1))) && !FrontParts.models(d).contains(name) && d.defs.stream().noneMatch(x -> x.name.equals(name) && x.kind == Kind.VARIABLE)) out.add("v-model=\"" + v + "\"");
+      if ((held ? given : open).contains(of.split("[.\\[]", 2)[0]) && !(of.contains(".") && OF_ELEMENT.contains(of.substring(of.lastIndexOf('.') + 1))) && !row(d, v)) out.add("v-model=\"" + v + "\"");
     }
     return out;
+  }
+
+  /** @close="visible = false" 처럼 화면의 식에서 받은 값을 바꾸는 곳. */
+  private static void changed(FrontDoc d, Attr a, Set<String> given, Set<String> open, Set<String> holders, Set<String> out) {
+    FrontDoc in = d.snippet(a);
+    Set<String> bound = bound(in, 0, in.toks.size());
+    for (int k = 0; k < in.toks.size(); k++) {
+      String n = in.tok(k).name() && plain(in, k) ? in.tok(k).text() : "";
+      if (bound.contains(n)) continue;
+      boolean held = holders.contains(n) && in.tok(k + 1).is(".") && given.contains(in.tok(k + 2).text());
+      if (!held && !open.contains(n)) continue;
+      int at = held ? k + 3 : k + 1;
+      String inside = inside(in, k, at);
+      boolean stepped = stepped(in, k);
+      // 그 문장만 적는다. 옆의 문장을 고친 것은 새로 바꾼 것이 아니다.
+      if (stepped || (held ? sign(in, at) : sets(in, k))) out.add(a.name() + "=\"" + in.text.substring(in.tok(stepped ? k - 1 : k).from(), in.tok((stepped ? at : Math.max(in.exprEnd(at + 1, in.toks.size()), at + 1)) - 1).to()).replaceAll("\\s+", " ") + "\"");
+      else if (inside != null && owned(d, inside)) out.add(inside);
+    }
   }
 
   /** 이름 하나나 이름.이름 · 이름[…] */
@@ -258,7 +304,7 @@ final class FrontHabits {
   /** {@link #props} 의 한 줄이 받은 값의 안쪽을 바꾸는 것인가. */
   static boolean inside(String line) { return INSIDE.matcher(line).matches(); }
 
-  private static final Pattern INSIDE = Pattern.compile("(?s)v-model=\"[\\w$]+[.\\[].*|.* =|.*\\(\\)");
+  private static final Pattern INSIDE = Pattern.compile("(?s)v-model=\"(?:\\$?props\\.)?+[\\w$]+[.\\[].*|.* =|.*\\(\\)");
 
   /** 컴포넌트가 ({ rows }) 로 받은 것의 안쪽을 바꾸는 곳. 안에서 다시 만들거나 다시 넣은 이름은 뺀다. */
   private static void taken(FrontDoc d, Def x, Set<String> out) {
@@ -275,8 +321,17 @@ final class FrontHabits {
     }
   }
 
-  /** 정말 넘겨받은 값을 바꾸는 것인가: 화면 요소 · ref · 라우터가 아니고, push() 는 배열로 쓰는 것이 보일 때만. */
+  /** ag-grid 셀 렌더러 파일인가. */
+  private static final Pattern RENDERER = Pattern.compile("CellRenderer|\\b(?:refreshCells|setDataValue|colDef)\\b");
+  private static final Pattern PARAMS_ROW = Pattern.compile("(?:[\\w$]+\\.)?params\\.(?:data|node)[.\\[]");
+  private static final Pattern ROW = Pattern.compile("(?:[\\w$]+\\.)?(?:data|node)[.\\[]");
+
+  /** ag-grid 가 셀 렌더러에 넘긴 행인가. 그리드의 것이라 바꿔도 된다. */
+  private static boolean row(FrontDoc d, String place) { return PARAMS_ROW.matcher(place).lookingAt() || ROW.matcher(place).lookingAt() && RENDERER.matcher(d.text).find(); }
+
+  /** 정말 넘겨받은 값을 바꾸는 것인가: 화면 요소 · ref · 라우터 · 그리드의 행이 아니고, push() 는 배열로 쓰는 것이 보일 때만. */
   private static boolean owned(FrontDoc d, String inside) {
+    if (row(d, inside)) return false;
     String[] all = inside.replaceAll("\\[[^\\[\\]]*+]", "").split("[^\\w$]+");
     for (String n : all) if (OF_ELEMENT.contains(n)) return false;
     if (inside.endsWith(" =")) return true;
@@ -302,9 +357,18 @@ final class FrontHabits {
   /** useState · useReducer 로 만든 것인가. */
   private static boolean state(FrontDoc d, Def x) { return STATES.contains(d.tok(x.from).text()) || d.tok(x.from + 1).is(".") && STATES.contains(d.tok(x.from + 2).text()); }
 
+  /** setter 를 받지 않았거나 new Audio() 처럼 객체를 만들어 둔 state 인가. 그리는 값이 아니라 메서드로 쓰는 것이다. */
+  private static boolean instance(FrontDoc d, Def x) {
+    if (d.tok(x.nameTok + 1).is("]")) return true;
+    int at = x.from;
+    while (at < x.to && !d.tok(at).is("(")) at++;
+    if (d.tok(at + 1).is("(") && d.tok(at + 2).is(")") && d.tok(at + 3).is("=>")) at += 3;
+    return d.tok(at + 1).name("new") && !d.tok(at + 2).name("Array");
+  }
+
   private static Set<String> states(FrontDoc d, Set<String> bound) {
     Set<String> names = new LinkedHashSet<>();
-    for (Def x : d.defs) if (x.kind == Kind.VARIABLE && "".equals(x.key) && state(d, x) && d.tok(x.nameTok - 1).is("[") && alone(d, bound, x.name)) names.add(x.name);
+    for (Def x : d.defs) if (x.kind == Kind.VARIABLE && "".equals(x.key) && state(d, x) && d.tok(x.nameTok - 1).is("[") && !instance(d, x) && alone(d, bound, x.name)) names.add(x.name);
     Set<String> out = new LinkedHashSet<>();
     for (int k = 0; k < d.toks.size() && !names.isEmpty(); k++) {
       String n = d.tok(k).name() ? d.tok(k).text() : "";
@@ -324,15 +388,17 @@ final class FrontHabits {
     Set<String> out = new LinkedHashSet<>();
     if (d.ext.equals("vue")) {
       for (Tag t : d.tags) {
-        // <template v-for> 의 key 는 안쪽에 있을 수 있다.
+        // <template v-for> 의 key 는 안쪽에 있을 수 있고, <slot> 에는 key 를 쓸 수 없다.
         String each = t.attr("v-for");
-        if (each != null && !t.name().equals("template") && t.attrs().stream().noneMatch(a -> KEYED.matcher(a.name()).matches())) out.add("<" + t.name() + " v-for=\"" + each.strip().replaceAll("\\s+", " ") + "\">");
+        if (each != null && !t.name().equals("template") && !t.name().equals("slot") && t.attrs().stream().noneMatch(a -> KEYED.matcher(a.name()).matches())) out.add("<" + t.name() + " v-for=\"" + each.strip().replaceAll("\\s+", " ") + "\">");
       }
       return out;
     }
     if (d.page || d.tags.isEmpty()) return out;
     for (int k = 1; k < d.toks.size(); k++) {
       if (!d.tok(k).name("map") || !d.tok(k - 1).is(".") || !d.tok(k + 1).is("(") || d.pair[k + 1] < 0 || d.tok(k - 2).name("Children")) continue;
+      // Children.toArray() 는 key 를 넣어 준다.
+      if (d.tok(d.outer[k] - 1).name("toArray")) continue;
       int arrow = d.arrow(k + 2, d.pair[k + 1]);
       if (arrow < 0) continue;
       int at = first(d, arrow + 1, d.pair[k + 1]);

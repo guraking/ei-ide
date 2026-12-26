@@ -854,7 +854,8 @@ public final class FrontDoc {
       if (end > i + 2) defs.add(value(Kind.PROPERTY, t.text(), i, i + 2, end, null));
     }
     else if (t.name() && (next.is("=") || next.is("+="))) {
-      int end = exprEnd(i + 2, toks.size());
+      // JSX 어트리뷰트의 값은 문자열 하나나 { } 하나다.
+      int end = !attributes.contains(t.from()) ? exprEnd(i + 2, toks.size()) : tok(i + 2).is("{") ? pair[i + 2] + 1 : Math.min(i + 3, toks.size());
       if (end > i + 2) defs.add(assigned(i, i + 2, end, next.is("+=")));
     }
     else if (t.name() && next.is(".")) {
