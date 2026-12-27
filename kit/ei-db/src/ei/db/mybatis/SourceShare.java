@@ -65,7 +65,7 @@ public final class SourceShare {
   public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room, List<Path> scope, boolean lines) {
     SourceFinder finder = new SourceFinder(project, working, near);
     SourceFinder.Found found = ReadAction.nonBlocking(() -> finder.find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
-    StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. 충분하면 이제 답하고, 이 소스가 부르는 것까지 봐야 알 수 있으면 다시 달라고 한다.\n");
+    StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. " + (lines ? "이 소스가 부르는 것까지 봐야 하면 다시 달라고 하고, 원인을 읽은 줄로 설명할 수 있으면 「원인:」 과 「고칠 곳:」 을 쓴다.\n" : "충분하면 이제 답하고, 이 소스가 부르는 것까지 봐야 알 수 있으면 다시 달라고 한다.\n"));
     List<Sent> sent = new ArrayList<>();
     List<String> notes = new ArrayList<>(found.notes());
     List<SourceFinder.Source> in = new ArrayList<>();
@@ -91,7 +91,7 @@ public final class SourceShare {
         String where = left < LEAST ? "" : source.lines(word, left, scope);
         if (where.isEmpty()) notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : "그 글자가 든 파일이 없다."));
         else {
-          b.append("[검색: ").append(word).append("]\n").append(where).append('\n');
+          b.append(searched(word)).append(where).append('\n');
           sent.add(new Sent("검색 「" + word + "」", null));
         }
         continue;
@@ -103,12 +103,15 @@ public final class SourceShare {
         notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : "아직 보내지 않은 파일에는 그 글자가 없다."));
         continue;
       }
-      b.append("[검색: ").append(word).append("]\n").append(AiSource.format(hits));
+      b.append(searched(word)).append(AiSource.format(hits));
       for (AiSource.Hit h : hits) sent.add(new Sent(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")", h.path()));
     }
     if (!notes.isEmpty()) b.append("[알림]\n- ").append(String.join("\n- ", notes)).append('\n');
     return new Shared(b.toString(), sent);
   }
+
+  /** 검색 결과의 머리 줄. */
+  public static String searched(String word) { return "[검색: " + word + "]\n"; }
 
   /** names 가운데 프로젝트에 있는데 아직 보내지 않은 파일들. 자리가 모자라면 asked 의 메서드만. 없으면 sent 가 비었다. */
   public static Shared unsent(Project project, List<String> names, Set<String> asked, Collection<VirtualFile> near, Set<String> already, int room, List<Path> scope) {

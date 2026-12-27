@@ -1504,16 +1504,17 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** AI 가 검색하고 읽으며 원인을 찾게 한다. 처음 말한 원인은 한 번 되짚게 한다. msgs 의 마지막은 찾은 원인이다. 답이 멈췄으면 stopped 다. */
   private Reply dig(Talk k) throws IOException, InterruptedException {
     boolean checked = false;
+    int idle = 0;
     for (int round = 0; ; round++) {
       Reply r = reply(k);
       if (r.stopped()) return r;
       k.msgs().add(AiChat.Message.assistant(r.text()));
       List<String> names = Plan.needs(r.text());
-      List<String> searches = Plan.searches(r.text());
+      List<String> searches = new ArrayList<>(Plan.searches(r.text()));
       boolean asks = !names.isEmpty() || !searches.isEmpty();
       int left = k.room().left(k.msgs());
       if (left < SourceShare.LOW) left += k.keep().free(k.msgs(), k.already(), SourceShare.LOW);
-      boolean full = round >= AiDig.ROUNDS || left < SourceShare.LEAST;
+      boolean full = round >= AiDig.ROUNDS || idle >= AiDig.IDLE || left < SourceShare.LEAST;
       if (full) {
         if (!asks) return r;
         k.msgs().add(AiChat.Message.more(SourceShare.ENOUGH + " 지금까지 읽은 것으로 「원인:」 과 「고칠 곳:」 을 쓴다."));
@@ -1530,9 +1531,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
         continue;
       }
       onTurn(t -> t.restart(EiDbBundle.message("ai.need.finding", Plan.wanted(names, searches))));
+      // 앞에 결과가 남아 있는 검색을 되풀이하면 같은 글로 자리를 채우지 않는다.
+      if (searches.removeIf(s -> k.msgs().stream().anyMatch(m -> m.content().contains(SourceShare.searched(s)))) && searches.isEmpty() && names.isEmpty()) {
+        k.msgs().add(AiChat.Message.more(AiDig.AGAIN));
+        idle++;
+        continue;
+      }
       Set<String> had = Set.copyOf(k.already());
       int room = Math.min(left, AiDig.READ);
       SourceShare.Shared more = whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
+      idle = more.sent().isEmpty() ? idle + 1 : 0;
       read(k, more);
       k.msgs().add(AiChat.Message.more(more.text() + (left - more.text().length() < SourceShare.LOW ? SourceShare.NOTE : "")));
       keep(k, more, had);

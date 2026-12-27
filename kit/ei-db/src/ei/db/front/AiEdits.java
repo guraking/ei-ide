@@ -386,6 +386,17 @@ public final class AiEdits {
     return b.append("```\n").toString();
   }
 
+  /** 모든 줄이 「- 바꿀 줄」 「+ 바꾼 줄」 인가. 그대로 넣을 수 있는 코드가 아니다. */
+  public static boolean signed(String code) {
+    boolean plus = false;
+    for (String line : code.split("\n")) {
+      if (line.isBlank()) continue;
+      if (!line.startsWith("- ") && !line.startsWith("+ ")) return false;
+      plus |= line.startsWith("+ ");
+    }
+    return plus;
+  }
+
   /** 고친 묶음을 쓰려던 답인가. 모양이 깨진 것도 센다. */
   public static boolean marked(String answer) { return MARK.matcher(answer).find(); }
 

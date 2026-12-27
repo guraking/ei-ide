@@ -17,6 +17,8 @@ public final class AiDig {
   public static final int READ = 45_000;
   /** 검색 · 읽기를 되풀이하는 수. */
   public static final int ROUNDS = 24;
+  /** 새로 보낸 것이 없는 검색 · 읽기가 이만큼 이어지면 그만 찾게 한다. */
+  public static final int IDLE = 3;
   /** 고른 것 말고 이름만 알리는 후보 수. */
   private static final int OTHERS = 25;
 
@@ -49,6 +51,9 @@ public final class AiDig {
       5. 고칠 방법대로 했을 때 증상이 정말 없어지는가. 저장된 값의 모양(구분자 · 빈칸 · null)까지 맞는가.
       더 봐야 하면 「필요:」 · 「검색:」 으로 달라고 한다. 다 확인했으면 바로잡은 「원인:」 과 「고칠 곳:」 을 처음부터 다시 쓴다.
       """;
+
+  /** 이미 결과를 준 검색만 되풀이했을 때 보내는 글. */
+  public static final String AGAIN = "이미 찾아 준 검색이다. 위의 [검색: …] 결과에서 볼 곳을 골라 「필요: 파일이름.확장자 120~260」 으로 읽는다. 더 볼 것이 없으면 「원인:」 과 「고칠 곳:」 을 쓴다.\n";
 
   /** 원인을 확인한 뒤 답을 쓰게 하는 글. change 면 코드로 고친다. */
   public static String write(String question, boolean change) {
