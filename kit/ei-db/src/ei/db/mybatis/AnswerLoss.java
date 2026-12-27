@@ -1431,7 +1431,7 @@ public final class AnswerLoss {
     return out;
   }
 
-  private static final Pattern COMPARED = Pattern.compile("(?i)(?:[=<>]|\\b(?:IN|EXISTS|ANY|ALL|SOME|AND|OR|ON|NOT|LIKE|BETWEEN))\\s*$");
+  private static final Pattern COMPARED = Pattern.compile("(?i)(?:[=<>]|\\b(?:IN|EXISTS|ANY|(?<!UNION\\s{1,99})ALL|SOME|AND|OR|ON|NOT|LIKE|BETWEEN))\\s*$");
 
   /** 결과로 나가는 SELECT 인가. 칼럼 · 조건 자리의 서브쿼리는 아니다. */
   private static boolean shows(String masked, int[] depth, List<int[]> words, int at) {

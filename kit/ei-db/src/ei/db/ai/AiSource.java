@@ -585,7 +585,11 @@ public final class AiSource {
     for (String block : AiMention.blocks(question)) {
       Matcher m = LIKE.matcher(block);
       while (m.find() && out.size() < LIKE_FILES) {
-        Path best = like(m.group(1), block, except, out);
+        // 파일 · 클래스 이름으로 말한 본보기는 이미 이름으로 골랐다.
+        String last = m.group(1).replaceFirst(".*\\s", "");
+        int at = m.end(1) - last.length();
+        boolean named = at > 0 && block.charAt(at - 1) == '.' || AiMention.joined(last);
+        Path best = named ? null : like(m.group(1), block, except, out);
         if (best != null) out.putIfAbsent(best, busiest(best, AiMention.of(block)));
       }
     }

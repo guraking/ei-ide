@@ -191,9 +191,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final int SOURCE_LIMIT_WITH_FILE = 20_000;
   /** 소스 찾기 낱말로 쓰는 붙인 글(오류 · 충돌)의 앞부분 길이(글자). */
   private static final int SEARCH_HEAD = 6_000;
-  /** 소스 색인을 다시 훑는 간격(바뀐 파일만 다시 읽는다). */
-  private static final Pattern NEW_FEATURE = Pattern.compile("새로(?!\\s*고침)|신규|새 (?:화면|기능|테이블|메뉴|API)|(?:화면|기능|메뉴|페이지|API|CRUD|게시판)(?:을|를|도)?\\s*(?:하나\\s*)?(?:만들|개발|생성)|CRUD");
+  /** 없던 화면 · 기능을 만들어 달라는 말. */
+  private static final String NEW_SCREEN = "(?:새|신규) (?:화면|기능|테이블|메뉴|API)|(?:화면|기능|메뉴|페이지|API|CRUD|게시판)(?:을|를|도)?\\s*(?:하나\\s*)?(?:만들|개발|생성)|CRUD";
+  private static final Pattern NEW_FEATURE = Pattern.compile("새로(?!\\s*고침|\\s*\\S*지\\s*(?:말|않))|신규|" + NEW_SCREEN);
   private static final String PLAN_AGAIN = "계획에 맞지 않는 곳이 있다.";
+  /** 소스 색인을 다시 훑는 간격(바뀐 파일만 다시 읽는다). */
   private static final long SOURCE_REFRESH_MILLIS = 60_000;
   /** 현재 파일이 import 한(같은 패키지에서 쓰는) 파일을 보내는 수. */
   private static final int CLASS_COUNT = 20;
@@ -1141,7 +1143,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         AiSource.Asked files = named(naming, attached);
         // 고칠 파일을 하나하나 적은 질문이면 그 파일들이 먼저다. 이어지는 파일은 AI 가 필요한 만큼 달라고 한다.
         picked = files.certain() && files.files().size() > FLOW_STARTS;
-        if (given == null && (!picked || NEW_FEATURE.matcher(question).find())) broken = flow(AiSource.names(naming), question, attached);
+        if (given == null && (!picked || Pattern.compile(NEW_SCREEN).matcher(question).find())) broken = flow(AiSource.names(naming), question, attached);
         if (given == null) broken += likes(question, attached, explain);
         broken += unclear(files);
       }
@@ -1384,7 +1386,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (checked || left < SourceShare.LEAST) return r;
         checked = true;
         List<String> names = new ArrayList<>(AiGaps.doubted(r.text()));
-        if (k.planning()) for (Plan.Step s : Plan.parse(r.text()).steps()) if (!s.fresh()) names.add(s.path());
+        if (k.planning()) for (Plan.Step s : Plan.parse(r.text()).steps()) if (!s.fresh() && !partly(k, s.path())) names.add(s.path());
         Set<String> had = Set.copyOf(k.already());
         Map<String, List<Path>> unread = k.planning() || k.change() ? called(k, r.text()) : Map.of();
         List<String> all = new ArrayList<>(names);
@@ -1393,6 +1395,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (gap == null || gap.sent().isEmpty()) return r;
         List<String> read = new ArrayList<>();
         for (String name : unread.keySet()) if (gap.text().contains(name)) read.add(name);
+        if (names.isEmpty() && read.isEmpty()) return r;
         // 모른다고 한 것의 소스가 아니라 부르는 함수의 소스만 찾았으면, 답을 다시 쓰지 않고 맞는지만 본다.
         boolean only = !read.isEmpty() && gap.sent().stream().allMatch(s -> s.path() != null && unread.values().stream().flatMap(List::stream).anyMatch(p -> p.toString().replace('\\', '/').endsWith("/" + s.path())));
         if (only && !k.planning()) told = r;
@@ -1421,6 +1424,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
       keep(k, more, had);
       onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
     }
+  }
+
+  /** 질문에 맞는 곳을 골라 이미 보낸 파일인가. 더 볼 곳은 AI 가 줄 범위로 달라고 한다. */
+  private static boolean partly(Talk k, String path) {
+    for (AiChat.Message m : k.msgs()) if (m.role().equals("user") && (m.content().contains(": " + path + "]") || m.content().contains("/" + path + "]"))) return true;
+    return false;
   }
 
   /** 답이 부르는 함수 가운데 프로젝트에 있는데 보내지 않은 것: 이름 → 정의한 파일들. */

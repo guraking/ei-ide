@@ -61,6 +61,7 @@ public final class AiItems {
       while (f.find()) files.add(f.group());
       List<String> left = new ArrayList<>();
       for (String file : files) if (!said.contains(file.toLowerCase(Locale.ROOT).replaceFirst("\\.\\w+$", ""))) left.add(file);
+      if (nothing(i.no(), answer)) continue;
       if (!files.isEmpty()) {
         if (!left.isEmpty()) out.add(new Missing(i, left.size() == files.size() && !told.get(k) ? List.of() : left));
         continue;
@@ -83,7 +84,12 @@ public final class AiItems {
 
   /** 답에 이 번호의 제목이나 「3번」 이 있는가. */
   private static boolean numbered(int no, String answer) {
-    return Pattern.compile("(?m)^[\\s#*>-]*(?:\\*\\*)?(?:\\(?" + no + "\\s*[.)](?!\\d)|" + (char)('①' + no - 1) + ")|(?<![\\d.])" + no + "\\s*번").matcher(answer).find();
+    return Pattern.compile("(?m)^#{1,6}[ *]*" + no + "(?![\\d.])|^[\\s#*>-]*(?:\\*\\*)?(?:\\(?" + no + "\\s*[.)](?!\\d)|" + (char)('①' + no - 1) + ")|(?<![\\d.])" + no + "\\s*번").matcher(answer).find();
+  }
+
+  /** 답이 「3번: 고칠 것 없음」 이라고 했는가. */
+  private static boolean nothing(int no, String answer) {
+    return Pattern.compile("(?m)(?<![\\d.])" + no + "\\s*번[^\\n]{0,40}고칠 것(?:이|은)? 없").matcher(answer).find();
   }
 
   /** 빠진 것들을 한 줄에 하나씩. */

@@ -29,13 +29,13 @@ final class AiMethods {
   private static final Pattern XML_USES = Pattern.compile("\\b(?:refid|resultMap)\\s*=\\s*\"([^\"]+)\"");
   private static final Pattern CALL = Pattern.compile("([\\w$]+)\\s*\\(");
 
-  /** 메서드 하나(문장 하나). from 은 앞에 붙은 주석 · 애너테이션부터, to 는 끝 다음 자리. */
-  record Method(String name, int from, int to) {}
+  /** 메서드 하나(문장 하나). from 은 앞에 붙은 주석 · 애너테이션부터, open 은 몸통의 { 자리(문장이면 -1), to 는 끝 다음 자리. */
+  record Method(String name, int from, int open, int to) {}
 
   /** asked(소문자 이름) 에 든 메서드와 그것이 부르는 메서드를 파일 차례로 limit 글자까지. 물어본 메서드가 없으면 null. */
   static String pick(String text, Set<String> asked, int limit) {
     boolean xml = xml(text);
-    List<Method> all = all(text);
+    List<Method> all = split(text, asked, limit);
     Set<Integer> chosen = new HashSet<>();
     Set<String> called = new HashSet<>();
     int head = all.isEmpty() ? 0 : Math.min(Math.min(HEAD_LIMIT, limit / 4), all.get(0).from());
@@ -78,6 +78,23 @@ final class AiMethods {
   /** 매퍼면 쿼리들, 아니면 메서드들. 파일 차례로. */
   static List<Method> all(String text) { return xml(text) ? statements(text) : methods(text); }
 
+  /** {@link #all} 에서, 화면의 useOrder 처럼 함수들을 통째로 감싼 것은 안의 함수들로 바꾼 것. 안의 것을 물었거나 감싼 것이 limit 글자를 넘을 때만. */
+  static List<Method> split(String text, Set<String> asked, int limit) {
+    List<Method> out = new ArrayList<>();
+    String code = null;
+    for (Method m : all(text)) {
+      boolean fits = m.to() - m.from() <= limit;
+      List<Method> inner = List.of();
+      if (m.open() >= 0 && !(fits && asked.contains(m.name().toLowerCase(Locale.ROOT)))) {
+        if (code == null) code = mask(text);
+        inner = methods(text, code, m.open() + 1, m.to() - 1);
+      }
+      if (inner.isEmpty() || fits && inner.stream().noneMatch(i -> asked.contains(i.name().toLowerCase(Locale.ROOT)))) out.add(m);
+      else out.addAll(inner);
+    }
+    return out;
+  }
+
   private static void gap(StringBuilder b, String text, int from, int to) {
     if (text.substring(from, to).isBlank()) return;
     b.append("\n…(줄 ").append(line(text, from)).append('~').append(line(text, to)).append(" 줄임)\n");
@@ -93,16 +110,17 @@ final class AiMethods {
     List<Method> out = new ArrayList<>();
     // 주석으로 남긴 옛 쿼리는 세지 않는다.
     Matcher m = STATEMENT.matcher(XML_COMMENT.matcher(text).replaceAll(c -> c.group().replaceAll("[^\n]", " ")));
-    while (m.find()) out.add(new Method(m.group(2), m.start(), m.end()));
+    while (m.find()) out.add(new Method(m.group(2), m.start(), -1, m.end()));
     return out;
   }
 
   /** 가장 바깥 메서드들. 메서드 안은 다시 나누지 않는다. */
-  static List<Method> methods(String text) {
-    String code = mask(text);
+  static List<Method> methods(String text) { return methods(text, mask(text), 0, text.length()); }
+
+  private static List<Method> methods(String text, String code, int first, int last) {
     List<Method> out = new ArrayList<>();
-    int start = 0;
-    for (int k = 0; k < code.length(); k++) {
+    int start = first;
+    for (int k = first; k < last; k++) {
       char c = code.charAt(k);
       if (c == ';' || c == '}') start = k + 1;
       if (c != '{') continue;
@@ -112,7 +130,7 @@ final class AiMethods {
       if (name != null && end > 0) {
         int from = start;
         while (from < k && Character.isWhitespace(text.charAt(from))) from++;
-        out.add(new Method(name, from, end + 1));
+        out.add(new Method(name, from, k, end + 1));
         k = end;
         start = end + 1;
       }

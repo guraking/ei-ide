@@ -73,12 +73,15 @@ public final class AiMentionCheck {
     // 「…처럼」 의 본보기.
     Set<Path> own = Set.of(root.resolve("api/src/order/OrderMapper.xml"));
     eq(index.likes("OrderMapper.xml 의 WC_CODE 검색을 4M 목록처럼 INSTR 로 변경", own), Map.of(root.resolve("api/src/part4m/ChangeMapper.xml"), Set.of("searchparam")), "4M 목록처럼");
+    eq(index.likes("OrderMapper.xml 의 WC_CODE 검색을 ChangeMapper.xml처럼 INSTR 로 변경", own), Map.of(), "파일 이름으로 말한 것은 이름으로 고른다");
+    eq(index.likes("OrderMapper.xml 를 4M 목록과 같은 방식으로 WC_CODE 검색", own).keySet(), Set.of(root.resolve("api/src/part4m/ChangeMapper.xml")), "파일 이름 바로 뒤에 말한 본보기");
     eq(index.likes("OrderMapper.xml 은 지금처럼 두고 WC_CODE 만 봐줘", own), Map.of(), "지금처럼은 본보기가 아니다");
 
     fit();
     gaps();
     items();
     replaced();
+    wrapped();
     System.out.println("AiMentionCheck ok");
   }
 
@@ -120,10 +123,25 @@ public final class AiMentionCheck {
     eq(AiItems.of(q).size(), 3, "항목 수");
     eq(AiItems.missing(q, "### 1\n`WorkService.java`\n### 2\n`AMapper.xml` `BMapper.xml`\n### 3\n글"), List.of(), "다 있다");
     eq(AiItems.lines(AiItems.missing(q, "### 1. 삭제\n`WorkService.java`\n### 2. 조회\n`AMapper.xml`")), List.of("2번 「조회 2곳」: BMapper.xml", "3번 「안내 글을 쉽게」"), "빠진 파일과 항목");
+    eq(AiItems.missing(q, "### 1\n`WorkService.java`\n### 3\n글\n\n2번: 고칠 것 없음. 이미 맞다."), List.of(), "고칠 것 없다고 답했다");
     eq(AiItems.missing("이 쿼리 고쳐줘", "a"), List.of(), "번호가 없는 질문");
     eq(AiItems.of("버전 1.8 에서\n2.7 로 올려줘"), List.of(), "버전 숫자는 항목이 아니다");
     eq(AiItems.of("1) A\n2) B").size(), 2, "괄호 번호");
     eq(AiItems.of("① A\n② B").size(), 2, "동그라미 번호");
+  }
+
+  /** 함수들을 통째로 감싼 useOrder 에서 물은 함수만. */
+  private static void wrapped() {
+    StringBuilder b = new StringBuilder("import { ref } from 'vue';\n\nexport const useOrder = () => {\n  const rows = ref([]);\n");
+    for (int k = 0; k < 40; k++) b.append("\n  const other").append(k).append(" = (a) => {\n    rows.value.push(a + ").append(k).append(");\n  };\n");
+    b.append("\n  // 이름을 채운다\n  const fillNames = async (list) => {\n    if (!list.length) return;\n    return trimAll(list);\n  };\n\n  function trimAll(list) {\n    return list.filter((x) => { return x; });\n  }\n\n  return { fillNames };\n};\n");
+    String text = b.toString();
+    String some = AiMethods.pick(text, Set.of("fillnames"), 1_500);
+    check(some != null && some.contains("if (!list.length) return;") && some.contains("function trimAll") && !some.contains("other7 ") && some.contains("줄임"), "감싼 안의 함수\n" + some);
+    check(AiMethods.pick(text, Set.of("useorder"), text.length()).contains("other39"), "감싼 것을 물으면 다 보낸다");
+    check(AiMethods.pick(text, Set.of("useorder"), 1_500) == null, "감싼 것이 자리보다 크면 고르지 않는다");
+    check(AiLines.map(text.replace("  return { fillNames }", "  // " + "-".repeat(6_000) + "\n  return { fillNames }"), "useOrder.js", 4_000).contains("fillNames "), "줄 목록에 안의 함수");
+    eq(AiMethods.split("class A {\n  void save() { run(() -> { a(); }); }\n}\n", Set.of(), 1_000).size(), 1, "작은 메서드는 나누지 않는다");
   }
 
   private static void replaced() {
