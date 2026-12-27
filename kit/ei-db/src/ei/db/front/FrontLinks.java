@@ -209,8 +209,10 @@ public final class FrontLinks {
   /** {@link FrontCheck#problems} 가 path 에서 찾은 lines 에서, 프로젝트가 import 없이 주는 이름(자동 import · 전역 등록 · mixin)을 뺀 것. */
   public static List<String> unsupplied(FrontFlow.Files files, String path, List<String> lines) {
     List<String> out = new ArrayList<>();
+    // 태그는 파일을 모두 읽어 세므로 이름마다 새로 만들지 않는다.
+    FrontLinks links = new FrontLinks(files, null, Set.of());
     // path 를 모르면 어느 프로젝트의 것인지도 모른다.
-    boolean nuxt = NUXT.matcher(path).matches() || nuxt(files).stream().anyMatch(dir -> path.isEmpty() || path.startsWith(dir));
+    boolean nuxt = NUXT.matcher(path).matches() || links.nuxt.stream().anyMatch(dir -> path.isEmpty() || path.startsWith(dir));
     for (String line : lines) {
       if (!single(line)) {
         out.add(line);
@@ -221,7 +223,7 @@ public final class FrontLinks {
       boolean script = lost || line.startsWith(FrontCheck.UNDECLARED) || line.startsWith(FrontCheck.NO_IMPORT);
       String head = line.substring(0, line.indexOf(": ") + 2);
       List<String> left = new ArrayList<>();
-      for (String name : line.substring(head.length()).split(", ")) if (!(script ? imported(files, path, name, lost) || lost && supplied(files, path, name) : registered(files, path, name))) left.add(name);
+      for (String name : line.substring(head.length()).split(", ")) if (!(script ? imported(files, path, name, lost) || lost && links.supplied(path, name) : registered(files, path, name))) left.add(name);
       if (!left.isEmpty()) out.add(head + String.join(", ", left));
     }
     return out;
@@ -231,11 +233,10 @@ public final class FrontLinks {
   private static List<String> nuxt(FrontFlow.Files files) { return files.all().stream().filter(p -> NUXT.matcher(p).matches()).map(p -> p.substring(0, p.lastIndexOf('/') + 1)).toList(); }
 
   /** import 를 없앤 컴포넌트를 프로젝트가 저절로 등록하는가. path 는 모르면 빈 글이다. */
-  private static boolean supplied(FrontFlow.Files files, String path, String name) {
+  private boolean supplied(String path, String name) {
     if (!path.isEmpty() && !path.endsWith(".vue") || !Character.isUpperCase(name.charAt(0))) return false;
-    FrontLinks links = new FrontLinks(files, null, Set.of());
-    FrontDoc d = links.flow.doc(path);
-    return !links.lost(d == null ? FrontDoc.of(path, "") : d, name, true);
+    FrontDoc d = flow.doc(path);
+    return !lost(d == null ? FrontDoc.of(path, "") : d, name, true);
   }
 
   /** 스크립트에서 import 없이 쓸 수 있는 이름인가. lost 는 지금까지 import 해서 썼는가. */
@@ -594,7 +595,7 @@ public final class FrontLinks {
     // 한 파일에서 태그 이름의 뜻은 하나다.
     Map<String, Boolean> absent = new HashMap<>();
     Map<String, Optional<Kid>> kids = new HashMap<>();
-    for (Tag t : d.tags) {
+    for (Tag t : d.deep) {
       boolean named = !t.name().isEmpty() && Character.isUpperCase(t.name().charAt(0));
       if (t.name().contains(".") || t.name().contains(":") || !named && !(vue && (t.name().contains("-") || !HTML.contains(t.name()) && imported.contains(FrontFlow.flat(t.name())))) || BUILT_IN.contains(FrontFlow.flat(t.name()))) continue;
       if (vue && absent.computeIfAbsent(t.name(), n -> !own(d, n) && lost(d, n, false))) {

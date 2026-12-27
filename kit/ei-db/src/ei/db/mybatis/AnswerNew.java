@@ -34,7 +34,8 @@ public final class AnswerNew {
         continue;
       }
       String path = b.closed() ? path(b.text(), above) : null;
-      if (path != null) out.put(b.text(), path);
+      // 그 파일을 import 하는 코드와, 앞에서 이미 쓴 파일을 쓰는 코드는 새 파일이 아니다.
+      if (path != null && !AnswerFront.brings(b.text(), path, List.of()) && out.values().stream().noneMatch(p -> ("/" + p).endsWith("/" + path) || ("/" + path).endsWith("/" + p))) out.put(b.text(), path);
       above = "";
     }
     return out;

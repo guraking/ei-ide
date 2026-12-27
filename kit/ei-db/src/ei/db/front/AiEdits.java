@@ -175,6 +175,8 @@ public final class AiEdits {
   private static final Pattern LAST = Pattern.compile("(?i).*(?:" + CODE + "들?|" + KEEPS + ")(?>수행|실행|합니다|한다|입니다|둡니다|둔다|둠|않습니다|않음|[을를은는함음됨\\s\\p{P}\\p{S}]++)*+");
   /** 원래 글과 견주지 않아도 줄인 것이 분명한 말. */
   private static final Pattern SURELY = Pattern.compile("(?:\\.{3}|…).*|\\(?(?:나머지|이하).{0,20}?(?:그대로|동일|생략|같음|유지)(?:함|합니다|한다|입니다)?[\\s.)]*|\\(?(?:기존|나머지|이하).{0,20}(?:생략|\\.{3}|…)[\\s.)]*");
+  /** 아래 줄의 설명일 수 없게, 그 줄 말고도 있던 것을 가리키는 말. 「검색 조건을 그대로 넘긴다」 · 「다른 조건은 서버에서 처리」 · 「조회 중...」 은 아니다. */
+  private static final Pattern REST = Pattern.compile("(?i)기존|이전|원래|원본|기타|이하|위와|생략|중략|나머지(?![은는])|다른\\s*" + CODE + "|\\b(?:existing|remaining|previous|original|omitted|rest|other|same|keep)\\b|(?<![\\s중다요]|ing)\\s*(?:\\.{3}|…)$");
   /** 객체 · 배열을 여는 줄. 그 뒤의 주석은 바로 아래 줄만의 설명이 아니다. */
   private static final Pattern OPENS = Pattern.compile("(?:[\\[(]|(?:[=:,(\\[]|\\breturn)\\s*\\{)\\s*\\z");
   private static final Pattern CLOSES = Pattern.compile("[})\\]]|</");
@@ -239,12 +241,15 @@ public final class AiEdits {
     int read = 0;
     for (Note n : notes) {
       for (; read < n.to; read++) if (now.charAt(read) == '\n') line++;
+      // 있던 줄을 주석으로 남긴 것이다.
+      if (a.count.containsKey(n.said)) continue;
       if (n.said.startsWith("...") || n.said.startsWith("…")) return true;
       boolean stands = STANDS.matcher(n.said).matches();
       String next = below(code, now, n);
       boolean opens = !stands && next != null && !next.startsWith("...") && OPENS.matcher(now.substring(now.lastIndexOf('\n', now.lastIndexOf('\n', n.from) - 1) + 1, n.from)).find();
-      // 데이터 · 화면을 가리키는 주석이 새로 쓴 줄 위에 있으면 그 줄의 설명이다. 이름이 없어진 줄이 새 줄보다 많을 때만 줄인 것으로 본다.
+      // 데이터 · 화면을 가리키는 주석이 새로 쓴 줄 위에 있으면 그 줄의 설명이다. 이름이 없어진 줄(rest 가 아니면 이름의 절반이 없어진 줄)이 새 줄보다 많을 때만 줄인 것으로 본다.
       boolean tells = !stands && !opens && next != null && !a.count.containsKey(next);
+      boolean rest = REST.matcher(n.said).find() || KEPT.matcher(n.said).find() && LAST.matcher(n.said).matches();
       int to = 0;
       while (to < same.length && b.at.get(to) <= line) to++;
       int from = to - 1;
@@ -257,7 +262,8 @@ public final class AiEdits {
         String l = a.text.get(k);
         Set<String> names = a.has.get(k);
         long gone = names.stream().filter(x -> !left.contains(x) && b.names.getOrDefault(x, 0) < a.names.get(x)).count();
-        if (gone > 0 && (less-- == 0 || next == null || opens || !tells && gone * 2 >= names.size()) || stands && next == null && b.count.getOrDefault(l, 0) < a.count.get(l)) return true;
+        boolean most = gone * 2 >= names.size();
+        if (gone > 0 && (next == null || opens || !tells && most || (rest || most) && less-- <= 0) || stands && next == null && b.count.getOrDefault(l, 0) < a.count.get(l)) return true;
       }
     }
     return false;

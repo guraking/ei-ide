@@ -426,12 +426,19 @@ public final class PlanRun {
         if (works != base || next(0) >= 0) return;
         told(now, states, states, links, tied);
         ties = links;
-        if (!made() || open != null && open.isVisible()) return;
+        if (open != null && open.isVisible() || !left(works, now)) return;
         keepEdits();
         rows = List.of();
       });
       return new Outcome("", false, false, false);
     }, job.stop));
+  }
+
+  /** 지금 소스와 견준 now 에 아직 넣지 않은 것이 남았는가. 남았으면 이미 적용한 파일은 works 에서도 고친 것이 아니게 한다. */
+  static boolean left(Map<String, Work> works, Map<String, Work> now) {
+    if (now.values().stream().noneMatch(Work::changed)) return false;
+    for (Work w : now.values()) if (!w.changed() && w.after.equals(works.get(w.path).after)) works.put(w.path, w);
+    return true;
   }
 
   private interface Doing { Outcome run() throws IOException, InterruptedException; }
@@ -714,7 +721,7 @@ public final class PlanRun {
   /** 앞의 links 가 본 파일과 글, 그 결과. 같은 글을 물을 때와 보일 때 두 번 본다. */
   private record Seen(In in, String path, String text, List<String> lines) {}
   private Seen seen;
-  /** 뒤 단계에서 할 것으로 보고 미룬 것이 있는 파일들. 그 사이 적용했어도 끝에 다시 본다. */
+  /** 뒤 단계에서 할 것으로 보고 미룬 것이 있는 파일들과 그것을 만든 파일들. 그 사이 적용했어도 끝에 다시 본다. */
   private final Set<String> putOff = new HashSet<>();
 
   private static EditState tied(EditState s, @Nullable List<String> links) { return links == null || links.isEmpty() ? s : s.doubts(List.of(EiDbBundle.message("ai.act.doubt.links", String.join(" / ", links)))); }
@@ -768,12 +775,12 @@ public final class PlanRun {
     for (Map.Entry<String, List<String>> e : compared(job, all, Set.of(w.path), Map.of()).entrySet()) {
       boolean own = e.getKey().equals(w.path);
       if (!own && later.indexOf(name(e.getKey())) >= 0) {
-        putOff.add(e.getKey());
+        putOff.addAll(List.of(w.path, e.getKey()));
         continue;
       }
       for (String line : e.getValue()) {
         String left = FrontLinks.without(line, later.toString());
-        if (!line.equals(left)) putOff.add(e.getKey());
+        if (!line.equals(left)) putOff.addAll(List.of(w.path, e.getKey()));
         if (left != null) out.add(own ? left : name(e.getKey()) + " " + left);
       }
     }
@@ -791,7 +798,7 @@ public final class PlanRun {
     for (Map.Entry<String, List<String>> e : compared(job, all, all.keySet(), origins).entrySet()) {
       for (String one : e.getValue()) {
         String line = changed.containsKey(e.getKey()) ? one : name(e.getKey()) + " " + one;
-        String to = changed.containsKey(e.getKey()) ? e.getKey() : cause(line, changed.keySet(), links);
+        String to = changed.containsKey(e.getKey()) ? e.getKey() : cause(e.getKey(), line, changed.keySet(), origins.keySet(), links);
         // 아직 넣지 않은 파일이 없으면 적용한 그 파일의 것이다.
         if (to == null) left.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(one);
         else left.computeIfAbsent(to, k -> new ArrayList<>()).add(line);
@@ -802,13 +809,21 @@ public final class PlanRun {
 
   /** putOff 가운데 이미 적용해 지금 소스에 들어 있는 파일과 견줄, 계획을 세울 때의 글(새 파일이었으면 빈 글). */
   static Map<String, String> origins(Map<String, Work> now, Set<String> putOff) {
-    Map<String, String> out = new HashMap<>();
+    Map<String, String> out = new LinkedHashMap<>();
     for (Work w : now.values()) if (!w.changed() && putOff.contains(w.path) && !w.after.equals(w.origin)) out.put(w.path, w.origin == null ? "" : w.origin);
     return out;
   }
 
   /** 찾은 한 줄의 괄호 안에 적힌 파일. */
   private static final Pattern LINKED = Pattern.compile("\\((?:[^()\\s]*/)?([^()\\s/]+)\\)");
+
+  /** 다른 파일 path 에 난 line 을 적을 파일. path 를 고치지도 적용하지도 않았으면 이미 적용한 파일 때문일 수도 있다. */
+  static @Nullable String cause(String path, String line, Set<String> changed, Set<String> applied, Map<String, List<String>> links) {
+    if (applied.contains(path)) return cause(line, changed, links);
+    Set<String> made = new LinkedHashSet<>(applied);
+    made.addAll(changed);
+    return cause(line, made, links);
+  }
 
   /** 다른 파일에 난 line 을 만든 고친 파일: 앞에서도 그 줄이 적힌 것, 괄호 안에 적힌 것, 마지막으로 고친 화면, 마지막으로 고친 것. 고친 것이 없으면 null. */
   static @Nullable String cause(String line, Set<String> changed, Map<String, List<String>> links) {

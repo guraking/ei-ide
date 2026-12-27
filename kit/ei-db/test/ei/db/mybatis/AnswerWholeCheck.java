@@ -2,6 +2,9 @@ package ei.db.mybatis;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.IntStream;
 
 /** AnswerWhole · AnswerLoss 점검. */
 public final class AnswerWholeCheck {
@@ -238,7 +241,7 @@ public final class AnswerWholeCheck {
     String setup = "<template>\n  <p>{{ a }}</p>\n</template>\n<script setup>\nimport { ref } from 'vue'\nconst a = ref(1)\nwatch(a, () => save())\nonMounted(load)\nfunction load() {\n  a.value = 2\n}\n</script>\n<style>\n.a { x: 1 }\n.b { x: 1 }\n.c { x: 1 }\n</style>\n";
     AnswerWhole.Source page5 = new AnswerWhole.Source("S.vue", "/p/S.vue", setup, false);
     eq(AnswerWhole.of("```vue\n<script setup>\nconst a = ref(1)\nfunction load() {\n  a.value = 3\n}\n</script>\n```", List.of(page5), "").after().get(0), setup.replace("a.value = 2", "a.value = 3"));
-    eq(AnswerWhole.of("```vue\n<style>\n.d { x: 1 }\n</style>\n```", List.of(page5), "").after().get(0), null);
+    eq(AnswerWhole.of("```vue\n<style>\n.d { x: 1 }\n</style>\n```", List.of(page5), "").after().get(0), setup.replace("</style>", "\n.d { x: 1 }\n</style>"));
     // 객체의 마지막 메서드 뒤 · 앞에 넣을 때의 쉼표.
     AnswerWhole.Source last = new AnswerWhole.Source("m.js", "/p/m.js", "export default {\n  methods: {\n    load() {\n      a()\n    } // 끝\n  }\n}\n", false);
     r = AnswerWhole.of("```js\nfirst() {\n  z()\n},\nload() {\n  b()\n},\nclear() {\n  c()\n},\nstop() {\n  d()\n}\n```", List.of(last), "");
@@ -395,8 +398,8 @@ public final class AnswerWholeCheck {
     String fetch = "export function fetchList(p) {\n  return request('/user', p || {})\n}";
     eq(AnswerWhole.of("```js\n// src/api/user.js\n" + fetch + "\n```", List.of(order), "").after().get(0), null);
     AnswerWhole.Result r = AnswerWhole.of("`src/api/user.js` 에 넣습니다.\n```js\nexport function remove(no) {\n  return request('/user/' + no)\n}\n```", List.of(order, user), "");
-    eq(r.after(), java.util.Arrays.asList(null, null));
-    eq(r.failed().size(), 1);
+    eq(r.after().get(0), null);
+    has(r.after().get(1), "export function drop(no) {", "export function remove(no) {\n  return request('/user/' + no)\n}");
     // 코드의 첫 줄에만 파일 이름을 적은 답, 두 파일에 같은 코드를 쓴 답
     r = AnswerWhole.of("```js\n// src/api/user.js\n" + fetch + "\n```", List.of(order, user), "");
     eq(r.failed(), List.of());
@@ -430,7 +433,7 @@ public final class AnswerWholeCheck {
 
     // 파일의 첫 줄부터 썼어도 template 이 없으면 통째로 쓴 답이 아니다.
     String mount = ts.replace("</script>", "onMounted(() => {\n  search()\n})\n</script>");
-    asked("M.vue", mount, mount.substring(0, mount.indexOf("\n<template>")).replace("  search()\n})", "  search(1)\n})").replaceAll("const rows = .*\n", ""));
+    merged("M.vue", mount, mount.substring(0, mount.indexOf("\n<template>")).replace("  search()\n})", "  search(1)\n})").replaceAll("const rows = .*\n", ""), mount.replace("  search()\n})", "  search(1)\n})"));
     String store = "const state = {\n  list: []\n}\n\nconst mutations = {\n  SET(state, v) {\n    state.list = v\n  }\n}\n\nexport default { state, mutations }\n";
     merged("store.js", store, "const state = {\n  list: [],\n  total: 0\n}\n\nconst mutations = {\n  SET(state, v) {\n    state.list = v\n  }\n}", store.replace("list: []\n", "list: [],\n  total: 0\n"));
     // 줄여 쓴 것이나 이어지지 않는 줄은 조용히 버리지 않는다.
@@ -451,6 +454,8 @@ public final class AnswerWholeCheck {
     asked("o.jsp", jsp, jsp.substring(0, jsp.indexOf("<form")).replace("a();", "b();") + "<!-- ... 기존 코드 -->");
     round3();
     round4();
+    everyday();
+    fragments();
   }
 
   private static final String ORDERS = "<template>\n  <div>\n    <el-input v-model=\"cond.custNm\" />\n    <el-button @click=\"search\">조회</el-button>\n    <el-table :data=\"rows\">\n      <el-table-column prop=\"orderNo\" />\n    </el-table>\n    <order-popup ref=\"popup\" />\n  </div>\n</template>\n\n<script>\nimport { fetchOrders, saveOrder } from '@/api/order'\nimport OrderPopup from './OrderPopup.vue'\n\nexport default {\n  name: 'OrderList',\n  components: { OrderPopup },\n  data() {\n    return {\n      cond: { custNm: '' },\n      rows: []\n    }\n  },\n  methods: {\n    // 조회\n    async search() {\n      const res = await fetchOrders(this.cond)\n      this.rows = res.data\n    },\n    async save(row) {\n      await saveOrder(row)\n      this.$message.success('저장되었습니다.')\n      this.search()\n    }\n  }\n}\n</script>\n";
@@ -492,6 +497,11 @@ public final class AnswerWholeCheck {
 
     // 통째로 고친 답에서 빠진 onMounted · useEffect · components 를 알린다. 다 있으면 조용하다.
     lost("StockList.vue", STOCK, STOCK.replace("await fetchStock()", "(await fetchStock()) ?? []").replace("onMounted(() => {\n  search()\n})\n", ""), "빠진 문장 · 옵션: onMounted");
+    // 지운다고 말했거나 새 파일로 옮긴 것은 빠진 것이 아니다. 그 안의 것을 지운다는 말은 아니다.
+    String still = STOCK.replace("onMounted(() => {\n  search()\n})\n", "");
+    for (String told : List.of("`onMounted` 를 지우면 됩니다.", "onMounted 는 필요 없어 제거했습니다.")) eq(AnswerLoss.of("StockList.vue", STOCK, still, told, Set.of()).stream().filter(l -> l.startsWith("빠진 문장")).toList(), List.of());
+    for (String told : List.of("", "onMounted 에서 로딩 표시를 제거합니다.", "onMounted 는 지우지 마세요.")) has(AnswerLoss.of("StockList.vue", STOCK, still, told, Set.of()).toString(), "빠진 문장 · 옵션: onMounted");
+    eq(AnswerLoss.of("StockList.vue", STOCK, still, "", Set.of("import { onMounted } from 'vue'\n\nexport function useStock() {\n  onMounted(() => {\n    search()\n  })\n}\n")).stream().filter(l -> l.startsWith("빠진 문장")).toList(), List.of());
     lost("StockList.vue", STOCK, STOCK.replace("await fetchStock()", "(await fetchStock()) ?? []").replace("onMounted(() => {\n  search()\n})", "onMounted(search)"), null);
     lost("UserList.jsx", USERS, USERS.replaceAll("(?s)  useEffect\\(.*?;\n  }.*?\n\n", "").replace("rows.length", "rows.length || 0"), "빠진 문장 · 옵션: useEffect");
     lost("UserList.jsx", USERS, USERS.replace("rows.length", "rows.length || 0"), null);
@@ -543,14 +553,15 @@ public final class AnswerWholeCheck {
     asked("OrderList.vue", ORDERS, "hasRows() {\n  return this.rows.length > 0\n}");
     asked("OrderList.vue", ORDERS, "function excel() {\n  a()\n}");
     asked("Two.jsx", USERS + "\nexport function UserItem({ row }) {\n  return <li>{row.nm}</li>;\n}\n", clear);
-    asked("order.js", API, "export function saveOrders(data) {\n  return request.post('/order/save', data)\n}");
+    eq(AnswerWhole.of("`saveOrder` 의 이름을 바꿉니다.\n```js\nexport function saveOrders(data) {\n  return request.post('/order/save', data)\n}\n```", List.of(api), "").after().get(0), API.replace("saveOrder(", "saveOrders("));
     asked("o.jsp", jsp.replace("  a();\n}\n", "  a();\n}\n<c:if test=\"${y}\">\nb();\n</c:if>\n"), "function fn_excel() {\n  b();\n}");
     asked("S.vue", "<script>\nexport default {\n  setup() {\n    const load = () => {\n      a()\n    }\n    return { load }\n  }\n}\n</script>\n", "const reset = () => {\n  b()\n}");
-    for (String told : List.of("", "사용 예시입니다.")) {
-      r = AnswerWhole.of(told + "\n```js\n" + reset + "\n```", told.isEmpty() ? List.of(front("StockList.vue", STOCK), api) : List.of(front("StockList.vue", STOCK)), "");
-      eq(r.after().get(0), null);
-      eq(r.failed().size(), 1);
-    }
+    asks("사용 예시입니다.\n```js\n" + reset + "\n```", List.of(front("StockList.vue", STOCK)));
+    asks("```js\nfunction print() {\n  window.print()\n}\n```", List.of(front("StockList.vue", STOCK), api));
+    // this 를 쓰는 새 메서드는 하나뿐인 뷰 화면의 것이다.
+    has(AnswerWhole.of("함수를 추가합니다.\n```js\nopenEmp() {\n  this.$refs.emp.open()\n}\n```", List.of(api, orders), "").after().get(1), "    openEmp() {\n      this.$refs.emp.open()\n    }");
+    // 쓰는 이름이 한 파일에만 있으면 그 파일의 것이다.
+    has(AnswerWhole.of("```js\n" + reset + "\n```", List.of(front("StockList.vue", STOCK), api), "").after().get(0), reset);
   }
 
   /** 파일은 코드로 먼저 정하고, 새 함수 · 값은 실행되는 자리에 넣는다. */
@@ -578,7 +589,7 @@ public final class AnswerWholeCheck {
     // 한 블록만 들어갔으면 넣지 못한 다른 블록을 알린다. 보기로 적은 것은 알리지 않는다.
     AnswerWhole.Source stock = front("StockList.vue", STOCK);
     String clear = "```js\nasync function search() {\n  rows.value = (await fetchStock()) ?? []\n}\n```\n\n";
-    for (String b : List.of("onMounted(() => {\n  cond.plantCd = 'A'\n  search()\n})", "watch(() => props.plantCd, () => search())", "interface Cond {\n  itemNm: string\n}", "router.beforeEach((to) => check(to))")) {
+    for (String b : List.of("document.title = '재고'", "interface Cond {\n  itemNm: string\n}", "router.beforeEach((to) => check(to))")) {
       AnswerWhole.Result r = AnswerWhole.of(clear + "처음 조회도 바꿉니다.\n\n```js\n" + b + "\n```", List.of(stock), "");
       eq(r.failed().size(), 1);
       has(r.after().get(0), "?? []");
@@ -612,15 +623,15 @@ public final class AnswerWholeCheck {
     asks("공통 유틸에 날짜 함수를 추가합니다.\n\n```js\nexport function today() {\n  return new Date()\n}\n```", List.of(api));
     for (String told : List.of("OrderList 컴포넌트에 초기화 메서드를 추가합니다.", "### OrderList", "methods 에 추가합니다.", "초기화 메서드를 추가합니다.")) has(AnswerWhole.of(told + "\n\n" + init, List.of(orders), "").after().get(0), "    reset() {\n");
 
-    // 같은 함수를 또 쓴 원래 코드 · 잘못된 예는 먼저 고친 것을 되돌리지 않는다. 다른 방법이면 알린다.
+    // 같은 함수를 또 쓴 원래 코드 · 잘못된 예는 먼저 고친 것을 되돌리지 않는다. 그 밖에는 뒤에 쓴 것이 맞다.
     String fixed = "```js\n" + search + "\n```\n\n";
     String was = "async search() {\n  const res = await fetchOrders(this.cond)\n  this.rows = res.data\n}";
     for (String second : List.of("참고로 아래처럼 쓰면 안 됩니다.\n\n```js\nsearch() {\n  this.rows = fetchOrders(this.cond)\n}\n```", "원래 코드는 다음과 같았습니다.\n\n```js\n" + was + "\n```", "```js\n" + was + "\n```")) {
       AnswerWhole.Result r = AnswerWhole.of(fixed + second, List.of(orders), "");
       eq(List.of(r.after().get(0), r.failed()), List.of(searched, List.of()));
     }
-    AnswerWhole.Result r = AnswerWhole.of("방법 1:\n\n" + fixed + "방법 2:\n\n```js\nasync search() {\n  this.rows = await this.$store.dispatch('orders', this.cond)\n}\n```", List.of(orders), "");
-    eq(List.of(r.after().get(0), r.failed().size()), List.of(searched, 1));
+    AnswerWhole.Result r = AnswerWhole.of(fixed + "최종 코드입니다.\n\n```js\n" + search.replace("|| []", "?? []") + "\n```", List.of(orders), "");
+    eq(List.of(r.after().get(0), r.failed()), List.of(searched.replace("|| []", "?? []"), List.of()));
 
     // style 의 :deep(…) { 는 함수가 아니다.
     String excel = "function onExcel() {\n  window.open('/excel')\n}";
@@ -638,7 +649,7 @@ public final class AnswerWholeCheck {
     r = AnswerWhole.of("### OrderPopup.vue\n\n```vue\n" + form.replace("this.row = row", "this.row = { ...row }") + "```\n\n### OrderList.vue\n\n```vue\n" + edited + "```", List.of(orders, popup), "");
     eq(List.of(r.pieces().get(0).source(), r.pieces().get(1).source(), r.lost()), List.of(1, 0, List.of()));
 
-    // ref(false) 가 이미 있어도 새 ref(false) 는 이름을 바꾼 것이 아니다. 함수 이름을 바꾸고 옛 함수를 남기지는 않는다.
+    // ref(false) 가 이미 있어도 새 ref(false) 는 이름을 바꾼 것이 아니다. 함수 이름을 바꾼다고 했으면 옛 함수 자리에 넣고, 말없이 부르는 곳만 바꿨으면 묻는다.
     String open = STOCK.replace("const rows = ref([])\n", "const rows = ref([])\nconst open = ref(false)\n");
     merged("StockList.vue", open, "const loading = ref(false)", open.replace("open = ref(false)\n", "open = ref(false)\n\nconst loading = ref(false)\n"));
     String flag = "const excelOpen = ref(false)\n\nconst onExcel = () => {\n  excelOpen.value = true\n}";
@@ -646,7 +657,7 @@ public final class AnswerWholeCheck {
     eq(r.failed(), List.of());
     has(r.after().get(0), "const excelOpen = ref(false)\n", "const onExcel = () => {\n");
     String load = STOCK.replace("onMounted(", "const onOpen = () => {\n  rows.value = []\n}\n\nonMounted(");
-    asked("StockList.vue", load, "async function search() {\n  rows.value = await fetchStock()\n  openPopup()\n}\n\nconst openPopup = () => {\n  rows.value = []\n}");
+    has(AnswerWhole.of("`onOpen` 의 이름을 바꿉니다.\n```js\nasync function search() {\n  rows.value = await fetchStock()\n  openPopup()\n}\n\nconst openPopup = () => {\n  rows.value = []\n}\n```", List.of(front("StockList.vue", load)), "").after().get(0), load.replace("onOpen", "openPopup").replace("fetchStock()\n", "fetchStock()\n  openPopup()\n"));
 
     // 제목 하나 아래의 코드는 모두 그 파일의 것이다. 내보내는 파일이 자기 것을 import 하지 않는다.
     String button = ORDERS.substring(0, ORDERS.indexOf("\n\n<script>")).replace("조회</el-button>\n", "조회</el-button>\n    <el-button @click=\"onExcel\">엑셀</el-button>\n");
@@ -681,6 +692,267 @@ public final class AnswerWholeCheck {
     eq(AnswerLoss.of("StockList.vue", css, css.replace(":deep(.a) {\n  margin: 0;\n}\n", "")).stream().filter(l -> l.contains("메서드")).toList(), List.of());
   }
 
+  private static String js(String code) { return "\n```js\n" + code + "\n```\n"; }
+
+  /** 여러 파일을 준 질문의 답: 어느 파일 어느 자리에 넣는가. 파일과 그 뒤에 있어야 할 글을 차례로 적고, 파일이 없으면 되묻는 답이다. */
+  private static void everyday() {
+    List<AnswerWhole.Source> vue2 = List.of(front("OrderList.vue", ORDERS), front("OrderPopup.vue", """
+      <template>
+        <el-dialog :visible.sync="visible"><el-input v-model="form.memo" /></el-dialog>
+      </template>
+
+      <script>
+      import { saveOrder } from '@/api/order'
+
+      export default {
+        name: 'OrderPopup',
+        data() {
+          return {
+            visible: false,
+            form: { memo: '' }
+          }
+        },
+        methods: {
+          open(row) {
+            this.form = { ...row }
+            this.visible = true
+          },
+          async onSave() {
+            await saveOrder(this.form)
+            this.visible = false
+          }
+        }
+      }
+      </script>
+      """), front("order.js", API));
+    String clear = "onClear() {\n  this.form = { memo: '' }\n}", excel = "onExcel() {\n  window.open('/order/excel?nm=' + this.cond.custNm)\n}", remove = "export function removeOrder(no) {\n  return request.post('/order/remove', { no })\n}";
+    String saved = "async onSave() {\n  if (!this.form.memo) return\n  await saveOrder(this.form)\n  this.visible = false\n}", search = "async search() {\n  const res = await fetchOrders(this.cond)\n  this.rows = res.data || []\n}";
+    String reload = "async reload() {\n  const res = await fetchOrders(this.cond)\n  this.rows = res.data\n}";
+    for (String[] c : new String[][]{
+        // 제목 · 문장보다 코드가 쓰는 이름을 먼저 본다.
+        {"함수를 추가합니다." + js(clear), "OrderPopup.vue", "    },\n\n    onClear() {\n      this.form = { memo: '' }\n    }\n  }"},
+        {"`OrderList.vue` 에서 호출하는 함수입니다." + js(clear), "OrderPopup.vue", "    onClear() {"},
+        {"팝업을 닫은 뒤 쓰는 엑셀 함수입니다." + js(excel), "OrderList.vue", "    },\n\n    onExcel() {"},
+        {"### OrderList.vue\n" + js(excel) + "\n### OrderPopup.vue\n" + js(saved), "OrderList.vue", "    onExcel() {", "OrderPopup.vue", "    async onSave() {\n      if (!this.form.memo) return\n"},
+        {"삭제 API 를 추가하고 `OrderList.vue` 에서 호출합니다." + js(remove) + js("import { fetchOrders, saveOrder, removeOrder } from '@/api/order'") + js("async remove(row) {\n  await removeOrder(row.orderNo)\n  this.search()\n}"),
+          "order.js", "}\n\n" + remove, "OrderList.vue", "import { fetchOrders, saveOrder, removeOrder } from '@/api/order'\n", "OrderList.vue", "    async remove(row) {\n      await removeOrder(row.orderNo)"},
+        // 제목이 짚은 파일과 코드가 쓰는 이름이 다른 파일을 가리키면 묻는다.
+        {"### OrderList.vue\n" + js(clear)},
+        {"공통 함수입니다." + js("function print() {\n  window.print()\n}")},
+        // 고치지 않고 설명만 한 파일은 묶음의 파일을 정하지 않는다.
+        {"팝업(`OrderPopup.vue`)은 이미 `open()` 을 가지고 있어 그대로 부릅니다.\n<<<<<<< SEARCH\n    <el-button @click=\"search\">조회</el-button>\n=======\n    <el-button @click=\"search\">조회</el-button>\n    <el-button @click=\"$refs.popup.open({})\">등록</el-button>\n>>>>>>> REPLACE\n", "OrderList.vue", "open({})\">등록</el-button>\n"},
+        // 화면이 값으로 쓰는 것은 computed 이다. 코드가 앞에 있어도 같다.
+        {"조건이 있을 때만 조회합니다." + js("canSearch() {\n  return this.cond.custNm !== ''\n}") + "\n<<<<<<< SEARCH\n    <el-button @click=\"search\">조회</el-button>\n=======\n    <el-button :disabled=\"!canSearch\" @click=\"search\">조회</el-button>\n>>>>>>> REPLACE\n", "OrderList.vue", "  computed: {\n    canSearch() {\n"},
+        // 글자 안의 빈칸만 고친 것과 주석을 지운 것도 고친 것이다.
+        {"문구를 고칩니다." + js("async save(row) {\n  await saveOrder(row)\n  this.$message.success('저장 되었습니다.')\n  this.search()\n}") + js(excel), "OrderList.vue", "'저장 되었습니다.'", "OrderList.vue", "    onExcel() {"},
+        // 옛 코드라는 제목 아래여도 원본에 없는 줄이 있으면 고친 코드다.
+        {"### 문제 해결\n" + js(search), "OrderList.vue", "      this.rows = res.data || []\n"},
+        // 옛 코드와 보기는 넣지 않고, 같은 것을 또 쓰면 뒤의 것이 맞다.
+        {"### 수정 전\n" + js(search.replace(" || []", "")) + "\n### 수정 후\n" + js(search), "OrderList.vue", "      this.rows = res.data || []\n"},
+        {"먼저 이렇게 고칩니다." + js(search.replace("||", "??")) + "\n최종 코드입니다." + js(search), "OrderList.vue", "      this.rows = res.data || []\n"},
+        {"저장을 고칩니다." + js(saved) + "\n`saveOrder` 는 다음과 같습니다." + js(API.substring(API.indexOf("export function saveOrder")).strip()), "OrderPopup.vue", "      if (!this.form.memo) return\n"},
+        // 옵션 블록이 없으면 methods 앞에 만든다.
+        {"저장할 수 있는지 계산합니다." + js("computed: {\n  canSave() {\n    return !!this.form.memo\n  }\n}"), "OrderPopup.vue", "  },\n  computed: {\n    canSave() {\n      return !!this.form.memo\n    }\n  },\n  methods: {\n"},
+        {"조건이 바뀌면 다시 조회합니다." + js("export default {\n  // ... 기존 코드\n  watch: {\n    'cond.custNm'() {\n      this.search()\n    }\n  }\n}"), "OrderList.vue", "  watch: {\n    'cond.custNm'() {\n      this.search()\n    }\n  },\n  methods: {\n"},
+        {"`data` 를 고칩니다. `OrderList.vue`" + js("data() {\n  return {\n    cond: { custNm: '' },\n    rows: [],\n    filters: {\n      useYn: 'Y'\n    }\n  }\n}"), "OrderList.vue", "      rows: [],\n      filters: {\n        useYn: 'Y'\n      }\n    }\n  },\n  methods: {\n"},
+        // 본문이 같은 새 함수는 더하고, 한 코드에서 부르던 곳까지 새 이름으로 고쳤으면 옛 함수를 지울지 묻는다.
+        {"새로고침을 추가합니다." + js(reload), "OrderList.vue", "    async reload() {", "OrderList.vue", "    async search() {"},
+        {"정리합니다." + js(reload + ",\nasync save(row) {\n  await saveOrder(row)\n  this.$message.success('저장되었습니다.')\n  this.reload()\n}")},
+        // 줄여 쓴 data · components 는 새것만 더하고, 필드 안에서 줄인 것은 묻는다.
+        {"로딩을 더합니다. `OrderList.vue`" + js("data() {\n  return {\n    // 기존 데이터\n    loading: false\n  }\n}"), "OrderList.vue", "      rows: [],\n      loading: false\n    }\n  },\n"},
+        {"엑셀 팝업을 붙입니다." + js("import ExcelPopup from './ExcelPopup.vue'\n\nexport default {\n  components: { OrderPopup, ExcelPopup },\n  // ... 기존 코드\n}"), "OrderList.vue", "import ExcelPopup from './ExcelPopup.vue'\n", "OrderList.vue", "  components: { OrderPopup, ExcelPopup },\n  data() {"},
+        {"조건을 더합니다. `OrderList.vue`" + js("cond: { custNm: '', useYn: 'Y' }"), "OrderList.vue", "      cond: { custNm: '', useYn: 'Y' },\n      rows: []\n"},
+        {"조건을 더합니다. `OrderList.vue`" + js("data() {\n  return {\n    cond: { useYn: 'Y' }\n    // 기존 데이터\n  }\n}")},
+        // 고르라고 적은 둘째 방법은 넣지 않고, 다 고친 뒤 고친 곳만 다시 보인 것은 묻지 않는다.
+        {"### 방법 1\n" + js(search) + "\n### 방법 2\n" + js(search.replace("|| []", "?? []")), "OrderList.vue", "      this.rows = res.data || []\n"},
+        {"조회를 고칩니다." + js(search) + "\n옵션 2개를 만드는 함수도 추가합니다." + js(excel), "OrderList.vue", "      this.rows = res.data || []\n", "OrderList.vue", "    onExcel() {"},
+        {"저장을 고칩니다." + js(saved) + "\n핵심은 이 부분입니다." + js("if (!this.form.memo) return\nawait saveOrder(this.form)"), "OrderPopup.vue", "      if (!this.form.memo) return\n"},
+        // 고친 것 없이 다시 보인 함수는 묻지 않고, 목록 안에 들여 쓴 코드도 넣는다.
+        {"조회를 고칩니다." + js(search) + "\n`order.js` 의 `fetchOrders` 는 그대로 사용합니다." + js(API.substring(API.indexOf("export function fetchOrders"), API.indexOf("\n\nexport function saveOrder"))), "OrderList.vue", "      this.rows = res.data || []\n"},
+        {"1. 조회를 고칩니다.\n\n   ```js\n" + search.indent(3) + "   ```\n", "OrderList.vue", "      this.rows = res.data || []\n    },\n"},
+        // 한 줄에서 숫자만 고친 것도 고친 것이고, 문장의 파일과 코드의 함수가 있는 파일이 다르면 넣지 않거나 함수가 있는 파일에 넣는다.
+        {"`OrderList.vue` 의 조회에 쓰는 함수를 고칩니다." + js("export function fetchOrders(params) {\n  return request.get('/order/list', { params, timeout: 100 })\n}"), "order.js", "{ params, timeout: 100 })\n"},
+        // 스타일은 고르는 이름이 있는 화면에 넣고, 있던 속성이 빠졌으면 묻는다.
+        {"버튼을 고칩니다. `OrderList.vue`\n```css\n.wide {\n  width: 100%;\n}\n```\n", "OrderList.vue", "</script>\n\n<style scoped>\n.wide {\n  width: 100%;\n}\n</style>\n"},
+        {"```diff\n     async search() {\n       const res = await fetchOrders(this.cond)\n-      this.rows = res.data\n+      this.rows = res.data || []\n     },\n```\n", "OrderList.vue", "      this.rows = res.data || []\n    },\n"}})
+      placed(vue2, c);
+
+    List<AnswerWhole.Source> vue3 = List.of(front("StockList.vue", STOCK), front("StockModal.vue", "<script setup>\nimport { reactive } from 'vue'\nimport { saveStock } from '@/api/stock'\n\nconst form = reactive({ qty: 0 })\n\nconst save = async () => {\n  await saveStock(form)\n}\n</script>\n\n<template>\n  <input v-model=\"form.qty\" @change=\"save\" />\n</template>\n"),
+      front("stock.ts", "import http from '@/http'\n\nexport interface Stock {\n  no: string\n  qty: number\n}\n\nexport const stockApi = {\n  list: () => http.get<Stock[]>('/stock'),\n  save: (s: Stock) => http.post('/stock', s)\n}\n"));
+    for (String[] c : new String[][]{
+        {"라우터로 이동합니다." + js("import { useRouter } from 'vue-router'") + js("const router = useRouter()") + js("async function search() {\n  rows.value = await fetchStock()\n  router.push('/stock')\n}"), "StockList.vue", "import { useRouter } from 'vue-router'\n", "StockList.vue", "const router = useRouter()\n", "StockList.vue", "  router.push('/stock')\n"},
+        {"수량이 바뀌면 저장합니다." + js("import { reactive, watch } from 'vue'\n\nwatch(() => form.qty, () => {\n  save()\n})"), "StockModal.vue", "import { reactive, watch } from 'vue'\n", "StockModal.vue", "}\n\nwatch(() => form.qty, () => {\n  save()\n})\n</script>"},
+        {"이렇게 부릅니다." + js("onSearch(() => rows.value)")},
+        {"처음에 하나 더 조회합니다." + js("onMounted(() => {\n  search()\n  search()\n})"), "StockList.vue", "onMounted(() => {\n  search()\n  search()\n})\n</script>"},
+        {"타입에 단위를 추가합니다." + js("export interface Stock {\n  no: string\n  qty: number\n  unit?: string\n}"), "stock.ts", "  qty: number\n  unit?: string\n}\n\nexport const"},
+        {"타입입니다." + js("export interface Stock {\n  no: string\n  unit?: string\n}")},
+        {"삭제 API 를 추가합니다." + js("export const stockApi = {\n  // ... 기존 코드\n  remove: (no: string) => http.delete(`/stock/${no}`)\n}"), "stock.ts", "http.post('/stock', s),\n  remove: (no: string) => http.delete(`/stock/${no}`)\n}\n"},
+        {"삭제 API 를 추가합니다." + js("remove: (no: string) => http.delete(`/stock/${no}`),"), "stock.ts", "http.post('/stock', s),\n  remove: (no: string) => http.delete(`/stock/${no}`)\n}\n"},
+        {"한 번에 읽는 수입니다. `StockList.vue` 에 넣습니다." + js("const PAGE_SIZE = 20"), "StockList.vue", "const PAGE_SIZE = 20\n"},
+        // 화면에 하나뿐인 onMounted · 감시와, 줄여 쓴 타입 · 한 줄 타입.
+        {"처음에 단위도 읽습니다." + js("onMounted(async () => {\n  await search()\n  rows.value.sort()\n})"), "StockList.vue", "onMounted(async () => {\n  await search()\n  rows.value.sort()\n})\n</script>"},
+        {"단위를 추가합니다." + js("export interface Stock {\n  // ... 기존 필드\n  unit?: string\n}"), "stock.ts", "  qty: number\n  unit?: string\n}\n\nexport const"},
+        {"`stock.ts` 에 타입을 추가합니다." + js("export type StockKey = keyof Stock"), "stock.ts", "  qty: number\n}\n\nexport type StockKey = keyof Stock\n\nexport const"},
+        {"목록 주소를 고칩니다." + js("list: () => http.get<Stock[]>('/stock/list'),"), "stock.ts", "  list: () => http.get<Stock[]>('/stock/list'),\n  save:"}})
+      placed(vue3, c);
+
+    List<AnswerWhole.Source> react = List.of(front("UserList.jsx", USERS), front("UserItem.jsx", "import React from 'react';\n\nexport default function UserItem({ row, onToggle }) {\n  const handleClick = () => {\n    onToggle(row);\n  };\n\n  return <li onClick={handleClick}>{row.nm}</li>;\n}\n"));
+    for (String[] c : new String[][]{
+        {"`UserList` 에서 부르는 함수입니다." + js("const handleRemove = () => {\n  onToggle({ ...row, useYn: 'N' });\n};"), "UserItem.jsx", "  };\n\n  const handleRemove = () => {\n    onToggle("},
+        // 두 화면에 다 넣을 수 있는 선언은 다른 코드가 그것을 쓰는 화면에 넣고, 모르면 묻는다.
+        {"컴포넌트 안에서 `navigate` 를 선언합니다." + js("const navigate = useNavigate();") + "\n조회 뒤에 옮깁니다." + js("const load = async () => {\n  setRows(await list(deptCd));\n  navigate('/users');\n};"), "UserList.jsx", "  const navigate = useNavigate();\n", "UserList.jsx", "    navigate('/users');\n"},
+        {"컴포넌트 안에서 `navigate` 를 선언합니다." + js("const navigate = useNavigate();")},
+        {"사용 중인 수입니다." + js("const used = rows.filter((r) => r.useYn === 'Y').length;"), "UserList.jsx", "  };\n\n  const used = rows.filter((r) => r.useYn === 'Y').length;\n"},
+        {"로딩을 넣습니다." + js("const [loading, setLoading] = useState(false);\n\nconst load = async () => {\n  setLoading(true);\n  setRows(await list(deptCd));\n  setLoading(false);\n};"), "UserList.jsx", "useState([]);\n\n  const [loading, setLoading] = useState(false);\n\n  const load = async () => {\n    setLoading(true);\n"},
+        // 줄여 쓴 컴포넌트의 useEffect · return, 태그만 쓴 화면.
+        {"처음 한 번만 읽습니다." + js("useEffect(() => {\n  load();\n}, []);"), "UserList.jsx", "    load();\n  }, []);\n"},
+        {"빈 목록을 처리합니다." + js("export default function UserList({ deptCd }) {\n  // ... 기존 코드\n\n  return <ul>{rows.length || '없음'}</ul>;\n}"), "UserList.jsx", "  return <ul>{rows.length || '없음'}</ul>;\n}\n"},
+        {"굵게 보입니다." + js("return (\n  <li onClick={handleClick}><b>{row.nm}</b></li>\n);"), "UserItem.jsx", "  return (\n    <li onClick={handleClick}><b>{row.nm}</b></li>\n  );\n}\n"}})
+      placed(react, c);
+
+    // 있던 스타일 블록은 속성을 다 썼을 때만 바꾸고, 새 블록은 끝에 더한다.
+    String styled = STOCK + "\n<style lang=\"scss\" scoped>\n.box {\n  margin: 0;\n  padding: 4px;\n}\n.list {\n  color: red;\n}\n</style>\n";
+    for (String fence : List.of("```scss\n%s\n```", "```vue\n<style lang=\"scss\" scoped>\n%s\n</style>\n```")) {
+      AnswerWhole.Result r = AnswerWhole.of(fence.formatted(".box {\n  margin: 0;\n  padding: 8px;\n}\n.on {\n  color: blue;\n}"), List.of(front("StockList.vue", styled)), "");
+      eq(r.failed(), List.of());
+      eq(r.after().get(0), styled.replace("4px", "8px").replace("red;\n}\n", "red;\n}\n\n.on {\n  color: blue;\n}\n"));
+      asks(fence.formatted(".box {\n  padding: 8px;\n}"), List.of(front("StockList.vue", styled)));
+    }
+
+    String form = "<template>\n  <button @click=\"load\">조회</button>\n</template>\n\n<script setup>\nimport { ref } from 'vue'\nimport { useCode } from './useCode'\n\nconst rows = ref([])\nconst cond = ref({ nm: '' })\nconst { codes } = useCode('USE_YN')\n\nasync function load() {\n  rows.value = await list(cond.value)\n}\n\nfunction onReset() {\n  cond.value = { nm: '' }\n}\n</script>\n";
+    List<AnswerWhole.Source> hooks = List.of(front("CodeForm.vue", form), front("useCode.js", "import { ref } from 'vue'\n\nexport function useCode(group) {\n  const codes = ref([])\n  async function loadCodes(size = Number(20)) {\n    codes.value = await fetchCodes(group, size)\n  }\n  return { codes, loadCodes }\n}\n"),
+      front("common.js", "export function comma(v) {\n  return v.toLocaleString()\n}\n"));
+    for (String[] c : new String[][]{
+        // 훅에서 풀어 받는 코드는 훅이 아니라 화면의 것이다.
+        {"공통코드를 다시 읽는 함수도 받습니다." + js("const { codes, loadCodes } = useCode('USE_YN')"), "CodeForm.vue", "const { codes, loadCodes } = useCode('USE_YN')\n"},
+        {"건수를 받아 읽습니다." + js("async function loadCodes(size = Number(50)) {\n  codes.value = await fetchCodes(group, size)\n}"), "useCode.js", "  async function loadCodes(size = Number(50)) {\n"},
+        {"공통 함수를 추가합니다." + js("export function ymd(v) {\n  return v.slice(0, 10)\n}"), "common.js", "}\n\nexport function ymd(v) {\n"},
+        // 언어를 적지 않은 코드 블록과, 두 문장을 한 블록에 쓴 것도 넣는다.
+        {"초기화할 때 다시 조회합니다.\n```\nfunction onReset() {\n  cond.value = { nm: '' }\n  load()\n}\n```\n", "CodeForm.vue", "  cond.value = { nm: '' }\n  load()\n"},
+        // template 은 다 쓰고 script 에는 고친 함수만 쓴 답은 파일을 통째로 쓴 것이 아니다.
+        {"바뀐 부분만 적었습니다.\n```vue\n<template>\n  <button @click=\"load\">조회</button>\n  <button @click=\"onReset\">초기화</button>\n</template>\n\n<script setup>\nfunction onReset() {\n  cond.value = { nm: '' }\n  load()\n}\n</script>\n```\n", "CodeForm.vue", "초기화</button>\n", "CodeForm.vue", "const rows = ref([])\nconst cond = ref({ nm: '' })\n", "CodeForm.vue", "  cond.value = { nm: '' }\n  load()\n}\n</script>"}})
+      placed(hooks, c);
+
+    // 새 파일의 코드 뒤에 쓴 것은 제목 없이도 원본의 것이다.
+    String made = "export function toYmd(v) {\n  return v.slice(0, 10)\n}";
+    AnswerWhole.Result r = AnswerWhole.of("새 파일: `src/utils/date.js`" + js(made) + "\n초기화를 고칩니다." + js("function onReset() {\n  cond.value = { nm: '', ymd: toYmd(now()) }\n}"), hooks, "", Set.of(made, made + "\n"));
+    eq(r.failed(), List.of());
+    has(r.after().get(0), "ymd: toYmd(now()) }\n");
+  }
+
+  private static final String LIST_PAGE = """
+    import React, { useEffect, useState } from 'react';
+
+    export default function OrderPage({ onSelect }) {
+      const [rows, setRows] = useState([]);
+      const [keyword, setKeyword] = useState('');
+
+      const search = async () => {
+        const res = await getOrders(keyword);
+        setRows(res.data);
+      };
+
+      useEffect(() => {
+        search();
+      }, []);
+
+      return (
+        <div className="page">
+          <div className="toolbar">
+            <input value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+            <button onClick={search}>조회</button>
+          </div>
+          <ul>
+            {rows.map((o) => (
+              <li key={o.id} onClick={() => onSelect(o)}>
+                <span>{o.name}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+    """;
+  private static final String ORDER_JSP = """
+    <form id="frm">
+      <input type="text" name="custNm" id="custNm" />
+      <button type="button" id="btnSearch">조회</button>
+    </form>
+    <table id="grid"></table>
+    <script>
+    $(document).ready(function() {
+      $('#btnSearch').click(fnSearch);
+    });
+
+    function fnSearch() {
+      $.get('/order/list', $('#frm').serialize(), function(res) {
+        $('#grid').html(res);
+      });
+    }
+    </script>
+    """;
+
+  /** 바꿀 곳만 적은 조각. 줄마다 파일 · 원본 · 질문 · 답과 옛 글 · 새 글의 짝들. 짝이 없거나 하나 남으면 다시 묻는다. */
+  private static void fragments() {
+    String column = "      <el-table-column prop=\"orderNo\" />\n", button = "    <el-button @click=\"search\">조회</el-button>\n", rows = "      rows: []\n", methods = "  methods: {\n";
+    String tool = "        <button onClick={search}>조회</button>\n", effect = "  useEffect(() => {\n    search();\n  }, []);\n", li = "          <li key={o.id} onClick={() => onSelect(o)}>\n";
+    String save = "      await saveOrder(row)\n", ready = "  $('#btnSearch').click(fnSearch);\n});\n", search = "      const res = await fetchOrders(this.cond)\n      this.rows = res.data\n";
+    for (String[] c : new String[][]{
+      // 태그 조각: 줄을 더한 것, 태그 하나를 고친 것, 여는 태그만 쓴 것, 옛 것과 새 것을 나란히 쓴 것, 지우라고 한 것.
+      {"OrderList.vue", ORDERS, "고객명 칼럼 추가", "표에 추가합니다.\n\n```html\n<el-table :data=\"rows\">\n  <el-table-column prop=\"orderNo\" />\n  <el-table-column prop=\"custNm\" />\n</el-table>\n```", column, column + column.replace("orderNo", "custNm")},
+      {"OrderList.vue", ORDERS, "초기화 버튼", "조회 버튼 옆에 넣습니다.\n\n```html\n<el-button @click=\"search\">조회</el-button>\n<el-button @click=\"reset\">초기화</el-button>\n```\n" + js("reset() {\n  this.cond.custNm = ''\n}"), button, button + button.replace("search", "reset").replace("조회", "초기화"), "      this.search()\n    }\n", "      this.search()\n    },\n\n    reset() {\n      this.cond.custNm = ''\n    }\n"},
+      {"OrderList.vue", ORDERS, "조회 버튼 색", "버튼을 고칩니다.\n\n```html\n<el-button type=\"primary\" @click=\"search\">조회</el-button>\n```", "<el-button @", "<el-button type=\"primary\" @"},
+      {"OrderList.vue", ORDERS, "행을 누르면 저장", "표의 여는 태그를 고칩니다.\n\n```html\n<el-table :data=\"rows\" @row-click=\"save\">\n```", ":data=\"rows\"", ":data=\"rows\" @row-click=\"save\""},
+      {"OrderList.vue", ORDERS, "페이지", "표 아래에 넣습니다.\n\n```html\n</el-table>\n<el-pagination :total=\"rows.length\" />\n```", "    </el-table>\n", "    </el-table>\n    <el-pagination :total=\"rows.length\" />\n"},
+      {"OrderPage.jsx", LIST_PAGE, "초기화 버튼", "버튼 옆에 추가합니다.\n\n```jsx\n<div className=\"toolbar\">\n  <input value={keyword} onChange={(e) => setKeyword(e.target.value)} />\n  <button onClick={search}>조회</button>\n  <button onClick={() => setKeyword('')}>초기화</button>\n</div>\n```", tool, tool + tool.replace("search", "() => setKeyword('')").replace("조회", "초기화")},
+      {"OrderPage.jsx", LIST_PAGE, "금액도 보여줘", "행을 고칩니다.\n\n```jsx\n{rows.map((o) => (\n  <li key={o.id} onClick={() => onSelect(o)}>\n    <span>{o.name}</span>\n    <span>{o.price}</span>\n  </li>\n))}\n```", "            <span>{o.name}</span>\n", "            <span>{o.name}</span>\n            <span>{o.price}</span>\n"},
+      {"OrderPage.jsx", LIST_PAGE, "행 강조", "행을 고칩니다.\n\n```jsx\n<li key={o.id} className=\"row\" onClick={() => onSelect(o)}>\n  <span>{o.name}</span>\n</li>\n```", li, li.replace(" onClick", " className=\"row\" onClick")},
+      {"OrderPage.jsx", LIST_PAGE, "버튼 글", "기존\n\n```jsx\n<button onClick={search}>조회</button>\n```\n\n변경\n\n```jsx\n<button onClick={() => search()}>조회</button>\n```", "onClick={search}", "onClick={() => search()}"},
+      {"OrderPage.jsx", LIST_PAGE, "키워드 칸 빼줘", "입력을 지웁니다.\n\n```jsx\n<div className=\"toolbar\">\n  <button onClick={search}>조회</button>\n</div>\n```"},
+      {"OrderPage.jsx", LIST_PAGE, "링크", "```jsx\n<li key={o.id} onClick={() => onSelect(o)}>\n  <a href=\"#\">보기</a>\n</li>\n```"},
+      {"order.jsp", ORDER_JSP, "초기화 버튼", "폼에 추가합니다.\n\n```html\n<button type=\"button\" id=\"btnSearch\">조회</button>\n<button type=\"button\" id=\"btnReset\">초기화</button>\n```", "조회</button>\n", "조회</button>\n  <button type=\"button\" id=\"btnReset\">초기화</button>\n"},
+      // 옵션 · 초기화 블록에 하나 더 두는 것. 있던 것은 그대로다.
+      {"OrderList.vue", ORDERS, "페이지 번호", "`data` 에 추가합니다.\n" + js("data() {\n  return {\n    page: 1\n  }\n}"), rows, "      rows: [],\n      page: 1\n"},
+      {"OrderList.vue", ORDERS.replace(methods, "  computed: {\n    count() {\n      return this.rows.length\n    }\n  },\n" + methods), "합계", "`computed` 에 추가합니다.\n" + js("computed: {\n  empty() {\n    return !this.count\n  }\n}"), "      return this.rows.length\n    }\n", "      return this.rows.length\n    },\n\n    empty() {\n      return !this.count\n    }\n"},
+      {"OrderPage.jsx", LIST_PAGE, "제목", "`useEffect` 를 하나 더 추가합니다.\n\n```jsx\nuseEffect(() => {\n  document.title = keyword;\n}, [keyword]);\n```", effect, effect + "\n  useEffect(() => {\n    document.title = keyword;\n  }, [keyword]);\n"},
+      {"order.jsp", ORDER_JSP, "엔터", "ready 에 추가합니다.\n" + js("$(document).ready(function() {\n  $('#custNm').focus();\n});"), ready, ready + "\n$(document).ready(function() {\n  $('#custNm').focus();\n});\n"},
+      // 본문을 줄이거나 더할 줄만 쓴 함수로 있던 본문을 지우지 않는다.
+      {"OrderList.vue", ORDERS, "저장 확인", js("async save(row) { ... }")},
+      {"OrderList.vue", ORDERS, "저장 확인", "`save` 에 추가합니다.\n" + js("async save(row) {\n  if (!row.custNm) return\n}")},
+      // 앞의 블록이 넣은 것을 모르고 쓴 뒤의 블록, 「안 되므로」 로 까닭을 적은 고친 코드, 같이 넣는 두 방안.
+      {"OrderList.vue", ORDERS, "로딩과 에러", "로딩을 넣습니다.\n" + js("async search() {\n  this.loading = true\n  const res = await fetchOrders(this.cond)\n  this.rows = res.data\n}") + "\n에러 처리를 넣습니다.\n" + js("async search() {\n  const res = await fetchOrders(this.cond).catch(() => null)\n  this.rows = res.data\n}"), search, "      this.loading = true\n" + search, "다시 묻는다"},
+      {"OrderList.vue", ORDERS, "빈 값", "고객명이 비어 있으면 안 되므로 `save` 에서 먼저 검사합니다.\n" + js("async save(row) {\n  if (!row.custNm) return\n  await saveOrder(row)\n  this.$message.success('저장되었습니다.')\n  this.search()\n}"), save, "      if (!row.custNm) return\n" + save},
+      {"OrderList.vue", ORDERS, "개선", "### 개선 방안 1\n" + js("async search() {\n  const res = await fetchOrders(this.cond)\n  this.rows = res.data || []\n}") + "\n### 개선 방안 2\n" + js("async save(row) {\n  if (!row.custNm) return\n  await saveOrder(row)\n  this.$message.success('저장되었습니다.')\n  this.search()\n}"), "res.data\n", "res.data || []\n", save, "      if (!row.custNm) return\n" + save},
+    }) {
+      String want = c[1];
+      for (int k = 4; k + 1 < c.length; k += 2) {
+        has(want, c[k]);
+        want = want.replaceFirst(java.util.regex.Pattern.quote(c[k]), java.util.regex.Matcher.quoteReplacement(c[k + 1]));
+      }
+      AnswerWhole.Result r = AnswerWhole.of(c[3], List.of(front(c[0], c[1])), c[2]);
+      if (!java.util.Objects.equals(r.after().get(0), want.equals(c[1]) ? null : want)) throw new AssertionError(c[2] + "\n" + r.after().get(0) + "\n---\n" + r.failed());
+      eq(c[3] + r.failed().isEmpty(), c[3] + (c.length % 2 == 0 && c.length > 4));
+    }
+  }
+
+  private static void placed(List<AnswerWhole.Source> sources, String[] want) {
+    AnswerWhole.Result r = AnswerWhole.of(want[0], sources, "");
+    if (want.length == 1) {
+      asks(want[0], sources);
+      return;
+    }
+    if (!r.failed().isEmpty()) throw new AssertionError("되물음: " + r.failed() + "\n" + want[0]);
+    Set<String> files = new TreeSet<>();
+    for (int k = 1; k < want.length; k += 2) {
+      String file = want[k];
+      files.add(file);
+      int at = 0;
+      while (!sources.get(at).name().equals(file)) at++;
+      has(want[0] + "\n=> " + r.after().get(at), want[k + 1]);
+    }
+    eq(IntStream.range(0, sources.size()).filter(k -> r.after().get(k) != null).mapToObj(k -> sources.get(k).name()).sorted().toList(), List.copyOf(files));
+  }
+
   /** 화면이 여럿이어도 template 블록은 그 줄이 남아 있는 화면에, 새 함수는 같은 화면에 넣는다. */
   private static void nearest() {
     String list = "<template>\n  <div class=\"order\">\n    <base-grid :rows=\"rows\" row-key=\"orderNo\" />\n  </div>\n</template>\n\n<script setup>\nimport { ref, onMounted } from 'vue'\n\nconst rows = ref([])\n\nasync function search() {\n  rows.value = await load()\n}\n\nonMounted(search)\n</script>\n";
@@ -691,6 +963,21 @@ public final class AnswerWholeCheck {
       eq(r.failed(), List.of());
       has(r.after().get(src.get(0).name().equals("OrderList.vue") ? 0 : 1), "<button @click=\"excel\">", "function excel() {", "onMounted(search)");
     }
+    // template 만 있는 다른 화면을 통째로 쓴 것이 아니고, import 와 마지막 함수만 쓴 것은 파일을 통째로 쓴 것이 아니다.
+    AnswerWhole.Result only = AnswerWhole.of(answer, List.of(front("Empty.vue", "<template>\n  <div class=\"empty\">\n    <slot />\n  </div>\n</template>\n"), front("OrderList.vue", list)), "");
+    eq(only.failed(), List.of());
+    has(only.after().get(1), "<button @click=\"excel\">", "function excel() {", "onMounted(search)");
+    String api = "import http from '@/http'\n\nexport const list = () => http.get('/a')\n\nexport const save = (d) => {\n  return http.post('/a', d)\n}\n";
+    merged("stock.js", api, api.replace("export const list = () => http.get('/a')\n\n", "").replace("'/a', d", "'/b', d"), api.replace("'/a', d", "'/b', d"));
+    // 이름이 같은 types 파일을 import 하는 api 파일도 제목이 짚은 파일이다.
+    String calls = "import { api } from '@common/lib/api'\nimport type { Notice } from '@/types/notice'\n\nexport const noticeApi = {\n  /** 목록 */\n  list() {\n    return api.get<Notice[]>('/notices')\n  },\n  /** 삭제 */\n  remove(id: number) {\n    return api.delete<void>(`/notices/${id}`)\n  }\n}\n";
+    String types = "export interface Notice {\n  id: number\n  title: string\n}\n\nexport interface NoticeSearch {\n  keyword: string\n  page: number\n}\n";
+    String stat = calls.replace("{ Notice }", "{ Notice, NoticeStat }").replace("  /** 삭제 */", "  /** 통계 */\n  stat() {\n    return api.get<NoticeStat[]>('/notices/stat')\n  },\n  /** 삭제 */");
+    String more = types.replace("\n\nexport interface NoticeSearch", "\n\nexport interface NoticeStat {\n  count: number\n}\n\nexport interface NoticeSearch");
+    AnswerWhole.Result two = AnswerWhole.of("### notice.ts\n```ts\n" + stat + "```\n\n### notice.ts\n```ts\n" + more + "```", List.of(new AnswerWhole.Source("notice.ts", "/p/src/api/notice.ts", calls, false), new AnswerWhole.Source("notice.ts", "/p/src/types/notice.ts", types, false)), "통계 추가해줘");
+    eq(two.failed(), List.of());
+    eq(two.after().get(0).strip(), stat.strip());
+    has(two.pieces().stream().filter(p -> p.source() == 1).map(AnswerWhole.Piece::code).collect(java.util.stream.Collectors.joining()), "interface NoticeStat {");
     // 어느 화면의 줄도 남아 있지 않으면 되묻는다.
     eq(AnswerWhole.of("```vue\n<template>\n  <p>안내</p>\n</template>\n```", List.of(front("OrderList.vue", list), front("BaseGrid.vue", grid)), "").failed().size(), 1);
   }
@@ -702,6 +989,8 @@ public final class AnswerWholeCheck {
       asked("OrderList.vue", ORDERS, "async save(row) {\n  if (!row.orderNo) return\n  " + note + "\n  this.search()\n}");
       asked("OrderList.vue", ORDERS, "async save(row) {\n  " + note + "\n  this.saved = true\n}");
       asked("OrderList.vue", ORDERS, ORDERS.replace("res.data", "res.data || []").replaceAll("(?s)      await saveOrder\\(row\\).*?this\\.search\\(\\)\n", "      " + note + "\n"));
+      asked("StockList.vue", STOCK, "onMounted(() => {\n  " + note + "\n  rows.value = []\n})");
+      asked("OrderList.vue", ORDERS, "data() {\n  return {\n    form: {\n      " + note + "\n      memo: ''\n    }\n  }\n}");
     }
     asked("OrderList.vue", ORDERS, "async save(row) { /* 기존 코드 */ }");
     asked("OrderList.vue", ORDERS, "async save(row) {\n  // 기존 조건 유지\n  this.saved = true\n}");
@@ -746,8 +1035,12 @@ public final class AnswerWholeCheck {
     lost("StockList.vue", STOCK.replace("onMounted(() => {\n  search()\n})", "watch(rows, search)"), STOCK.replace("onMounted(() => {\n  search()\n})", "const stop = watch(rows, search)"), null);
     // 값에 중괄호가 겹친 JSX 태그도 읽는다.
     String page = "export default function Page({ onOpen, form }) {\n  return <Form.Item name=\"nm\" onClick={onOpen}><input {...form.register('nm')} /></Form.Item>;\n}\n";
-    for (String[] to : new String[][]{{"onClick={onOpen}", "onClick={onOpen} style={{ width: 100 }}"}, {"onClick={onOpen}", "onClick={() => { onOpen(); }}"}, {"onClick={onOpen}", "onClick={onOpen} rules={[{ required: true, validator: (r, v) => { if (!v) { return { a: 1 }; } } }]}"}, {"'nm')", "'nm', { required: true })"}}) eq(AnswerLoss.of("Page.jsx", page, page.replace(to[0], to[1])), List.of());
+    for (String[] to : new String[][]{{"onClick={onOpen}", "onClick={onOpen} style={{ width: 100 }}"}, {"onClick={onOpen}", "onDoubleClick={onOpen}"}, {"onClick={onOpen}", "onClick={() => { onOpen(); }}"}, {"onClick={onOpen}", "onClick={onOpen} rules={[{ required: true, validator: (r, v) => { if (!v) { return { a: 1 }; } } }]}"}, {"'nm')", "'nm', { required: true })"}}) eq(AnswerLoss.of("Page.jsx", page, page.replace(to[0], to[1])), List.of());
     has(AnswerLoss.of("Page.jsx", page, page.replace(" onClick={onOpen}", " style={{ width: 100 }}")).toString(), "빠진 태그 속성: <Form.Item onClick>");
+    // 태그를 다른 태그나 반복으로 바꾸고, 속성을 같은 일을 하는 것으로 바꾸고, 함수를 다른 이벤트로 옮긴 것은 빠진 것이 아니다.
+    String tags = "<template>\n  <el-dialog title=\"휴가\" :visible.sync=\"open\" @closed=\"reset\">\n    <input v-model.number=\"amt\" type=\"number\" />\n    <option label=\"연차\" value=\"01\" />\n    <option label=\"반차\" value=\"02\" />\n    <button @click=\"save\">저장</button>\n  </el-dialog>\n</template>\n";
+    for (String[] to : new String[][]{{"title=\"휴가\"", ":title=\"title\""}, {":visible.sync", "v-model:visible"}, {"v-model.number", "v-model"}, {"@closed", "@close"}, {"    <option label=\"연차\" value=\"01\" />\n    <option label=\"반차\" value=\"02\" />\n", "    <option v-for=\"c in codes\" :key=\"c.code\" :label=\"c.name\" :value=\"c.code\" />\n"}, {"<button @click=\"save\">저장</button>", "<icon-button icon=\"save\" />"}}) eq(AnswerLoss.of("A.vue", tags, tags.replace(to[0], to[1])), List.of());
+    for (String[] to : new String[][]{{" @closed=\"reset\"", "", "<el-dialog @closed>"}, {" type=\"number\"", "", "<input type>"}, {"    <button @click=\"save\">저장</button>\n", "", "<button>, <button @click>"}, {"    <option label=\"반차\" value=\"02\" />\n", "", "<option>, <option label>, <option value>"}}) eq(AnswerLoss.of("A.vue", tags, tags.replace(to[0], to[1])), List.of("빠진 태그 속성: " + to[2]));
     eq(AnswerLoss.of("Page.tsx", "const a = useState<Row>(b);\n", "const a = useState<Row | null>(b);\n"), List.of());
     // 더 자세히 쓴 주석은 빠진 것이 아니다.
     eq(AnswerLoss.of("a.js", "/** 저장 */\nfunction a() {}\n", "/** 값을 저장하고 다시 조회한다 */\nfunction a() {}\n"), List.of());

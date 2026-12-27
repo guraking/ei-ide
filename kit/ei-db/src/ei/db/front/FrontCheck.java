@@ -390,7 +390,7 @@ public final class FrontCheck {
       if (d.tok(k - 1).name("for") || d.tok(k - 1).name("await") && d.tok(k - 2).name("for")) for (int n = k + 1; n < end && !d.tok(n).name("of") && !d.tok(n).name("in") && !d.tok(n).is("=") && !d.tok(n).is(";"); n++) {
         if (d.tok(n).name()) out.add(d.tok(n).text());
       }
-      else if (!List.of("if", "while", "switch").contains(d.tok(k - 1).text()) && (d.tok(end + 1).is("=>") || d.tok(end + 1).is("{") || d.tok(end + 1).is(":"))) for (int n = k + 1; n < end; n++) if (d.tok(n).name() && !d.tok(n + 1).is("(")) out.add(d.tok(n).text());
+      else if (!List.of("if", "while", "switch").contains(d.tok(k - 1).text()) && (d.tok(end + 1).is("=>") || d.tok(end + 1).is("{") || d.tok(end + 1).is(":") && !d.tok(k - 1).is("?"))) for (int n = k + 1; n < end; n++) if (d.tok(n).name() && !d.tok(n + 1).is("(")) out.add(d.tok(n).text());
     }
     return out;
   }
@@ -414,7 +414,7 @@ public final class FrontCheck {
       if (!t.name() || params.contains(t.text()) || d.tok(k - 1).is(".") || d.tok(k - 1).is("?.") || d.tok(k - 1).is("#") || KNOWN.contains(t.text()) || GLOBAL.contains(t.text()) || FrontDoc.KEYWORDS.contains(t.text()) || t.text().startsWith("$")) continue;
       boolean call = d.tok(k + 1).is("(") && d.pair[k + 1] > 0 && !d.tok(d.pair[k + 1] + 1).is("{") && !d.tok(d.pair[k + 1] + 1).is(":") && !d.tok(k - 1).name("function") && !d.tok(k - 1).name("new");
       // <Grid · onClick={save}
-      boolean tag = !d.page && d.tok(k - 1).is("<") && Character.isUpperCase(t.text().charAt(0)) && d.tags.stream().anyMatch(x -> x.from() == d.tok(k - 1).from());
+      boolean tag = !d.page && d.tok(k - 1).is("<") && Character.isUpperCase(t.text().charAt(0)) && d.deep.stream().anyMatch(x -> x.from() == d.tok(k - 1).from());
       boolean given = d.tok(k - 1).is("{") && d.tok(k - 2).is("=") && d.tok(k + 1).is("}") && !LITERAL_NAMES.contains(t.text());
       if (!call && !tag && !given && (!CONSTANT.matcher(t.text()).matches() || key(d, k) || listed(d, k) || d.outer[k] > 1 && d.tok(d.outer[k] - 2).name("enum"))) continue;
       if (!seen.add(t.text()) || made.contains(t.text()) || d.imports.containsKey(t.text()) || d.defs.stream().anyMatch(x -> x.name.equals(t.text()) || takes(x, t.text()))) continue;

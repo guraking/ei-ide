@@ -137,9 +137,9 @@ public final class AnswerWhole {
       for (Piece p : own) made.append(label(s, p)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       if (pieces.isEmpty()) first = k;
       pieces.addAll(own);
-      if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), sources, null, wholes, talk));
+      if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), sources, null, wholes, talk, answer, fresh));
       else if (s.path() == null) lost.addAll(raw(s.text(), now.get(k)));
-      else lost.addAll(AnswerLoss.of(s.name(), base.text(), now.get(k)));
+      else lost.addAll(AnswerLoss.of(s.name(), base.text(), now.get(k), talk + "\n" + answer, fresh));
     }
     String text = left.toString().strip();
     if (left.indexOf(HOLE) >= 0) {
@@ -161,9 +161,9 @@ public final class AnswerWhole {
       text = head + "\n\n" + made.toString().strip() + "\n" + (tail.isBlank() ? "" : "\n" + clean(tail));
       text = text.strip();
     }
-    for (AiMarkdown.Block b : AiMarkdown.parse(said)) if (b.code() && !AiEdits.marked(b.text()) && !fresh.contains(b.text())) lost.addAll(query(b.text(), sources, pieces, wholes, talk));
-    if (pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty()) failed.addAll(AnswerFront.loose(said, sources));
-    else failed.addAll(unplaced);
+    for (AiMarkdown.Block b : AiMarkdown.parse(said)) if (b.code() && !AiEdits.marked(b.text()) && !fresh.contains(b.text())) lost.addAll(query(b.text(), sources, pieces, wholes, talk, answer, fresh));
+    List<String> loose = pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty() ? AnswerFront.loose(said, sources) : List.of();
+    failed.addAll(loose.isEmpty() ? unplaced : loose);
     return new Result(text, pieces, after, List.copyOf(lost), failed);
   }
 
@@ -256,7 +256,8 @@ public final class AnswerWhole {
       int found = -1;
       for (int k = 0; k < sources.size(); k++) {
         if (sources.get(k).path() == null || !mentioned(lines.get(n), sources.get(k).name())) continue;
-        other = true;
+        // 고치지 않고 설명만 한 화면 파일은 고칠 파일이 아니다.
+        other |= fits.contains(k) || !FrontCheck.reads(sources.get(k).name()) || AnswerFront.aims(lines.get(n), sources.get(k).path(), block, sources);
         if (fits.contains(k) && named.add(sources.get(k).path())) found = k;
       }
       if (named.size() == 1) return found;
@@ -409,7 +410,7 @@ public final class AnswerWhole {
   }
 
   /** 통째로 쓴 쿼리나 화면 파일을 원본과 견준다. pieces 가 있으면 화면에 바뀐 줄을 보이게 원본을 더한다. wholes 에 없는 코드는 줄이 가장 많이 남은 파일과 견준다. */
-  private static List<String> query(String code, List<Source> sources, @Nullable List<Piece> pieces, Map<String, String> wholes, String talk) {
+  private static List<String> query(String code, List<Source> sources, @Nullable List<Piece> pieces, Map<String, String> wholes, String talk, String answer, Set<String> fresh) {
     List<String> out = new ArrayList<>();
     Map<String, MapperDoc.Node> said = AnswerMerge.parts(MapperDoc.parse(MapperPart.whole(code, null)));
     if (!said.isEmpty() && code.contains("<")) {
@@ -436,7 +437,7 @@ public final class AnswerWhole {
       boolean page = s == file;
       boolean sql = s.path() == null && SQL_HEAD.matcher(code).find() && AnswerLoss.alike(s.text(), code);
       if (!page && !sql) continue;
-      out.addAll(page ? AnswerLoss.of(s.name(), s.text(), code) : raw(s.text(), code));
+      out.addAll(page ? AnswerLoss.of(s.name(), s.text(), code, talk + "\n" + answer, fresh) : raw(s.text(), code));
       if (pieces != null) pieces.add(new Piece(code, s.text().stripTrailing(), page ? sources.indexOf(s) : -1));
       break;
     }

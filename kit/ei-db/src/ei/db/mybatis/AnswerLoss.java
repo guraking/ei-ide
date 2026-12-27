@@ -62,7 +62,10 @@ public final class AnswerLoss {
   private static final int LONG = 120;
 
   /** name 은 파일 이름. */
-  public static List<String> of(String name, String before, String after) {
+  public static List<String> of(String name, String before, String after) { return of(name, before, after, "", Set.of()); }
+
+  /** told 는 질문과 답, fresh 는 답이 새로 만든 파일의 코드들. 지운다고 말했거나 새 파일로 옮긴 문장은 빠진 것이 아니다. */
+  static List<String> of(String name, String before, String after, String told, Set<String> fresh) {
     if (before.equals(after)) return List.of();
     if (before.isBlank()) return fresh(name, after);
     if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after) : List.of();
@@ -73,13 +76,15 @@ public final class AnswerLoss {
     add(out, "없어진 메서드: ", methods);
     if (name.endsWith(".java")) add(out, "빠진 어노테이션: ", gone(all(ANNOTATION, before), all(ANNOTATION, after)));
     if (PAGE.matcher(name).find()) {
-      add(out, "빠진 태그 속성: ", gone(attributes(name, before), attributes(name, after)));
+      add(out, "빠진 태그 속성: ", dropped(name, before, after));
       add(out, "빠진 style: ", gone(styles(name, before), styles(name, after)));
     }
     if (FrontCheck.reads(name)) {
       out.addAll(FrontCheck.problems(name, before, after));
       add(out, "빠진 칼럼 · 항목: ", gone(all(ENTRY, before), all(ENTRY, after)));
-      add(out, "빠진 문장 · 옵션: ", gone(all(RUNS, ready(before)), all(RUNS, ready(after))));
+      List<String> runs = gone(all(RUNS, ready(before)), all(RUNS, ready(after)));
+      runs.removeIf(r -> AnswerFront.drops(told, r) || fresh.stream().anyMatch(f -> moved(r, ready(before), ready(f))));
+      add(out, "빠진 문장 · 옵션: ", runs);
     }
     else {
       if (name.endsWith(".java") && paired(before) && !paired(after)) out.add(UNPAIRED);
@@ -198,21 +203,117 @@ public final class AnswerLoss {
     return rest.toString();
   }
 
-  /** 「&lt;태그 속성&gt;」 과 「&lt;태그&gt;」. script · style 안은 보지 않는다. */
-  private static List<String> attributes(String name, String text) {
-    boolean jsx = name.endsWith("x");
-    // useState<Row>( · FC<Props> 의 타입은 태그가 아니다.
-    String page = jsx ? hollow(name.endsWith(".tsx") ? text.replaceAll("(?<=[\\w$])<", " ") : text) : STYLE.matcher(SCRIPT.matcher(text).replaceAll("$1$3")).replaceAll("$1$3");
-    List<String> out = new ArrayList<>();
-    Matcher m = MARKUP.matcher(page.replaceAll("(?s)<!--.*?-->", " "));
-    while (m.find()) {
-      out.add("<" + m.group(1) + ">");
-      Matcher a = ATTRIBUTE.matcher(m.group(2));
-      // 반복의 key 는 옮겨 가는 것이라 FrontHabits 가 본다.
-      while (a.find()) if (!jsx || !a.group(1).equals("key")) out.add("<" + m.group(1) + " " + a.group(1) + ">");
+  /** from 의 문장 run 에 든 줄이 to 의 같은 문장에도 있는가. */
+  private static boolean moved(String run, String from, String to) {
+    Set<String> lines = inside(run, to);
+    return inside(run, from).stream().anyMatch(lines::contains);
+  }
+
+  /** text 의 문장 run 들에 든 줄. */
+  private static Set<String> inside(String run, String text) {
+    Set<String> out = new LinkedHashSet<>();
+    for (Matcher m = RUNS.matcher(text); m.find(); ) {
+      if (!m.group(1).equals(run)) continue;
+      int depth = 0;
+      int k = m.end();
+      for (; k < text.length() && (depth > 0 || "([{".indexOf(text.charAt(k)) >= 0 || k == m.end()); k++) depth += "([{".indexOf(text.charAt(k)) >= 0 ? 1 : ")]}".indexOf(text.charAt(k)) >= 0 ? -1 : 0;
+      for (String l : text.substring(m.end(), k).split("\n")) if (!l.replaceAll("\\b(?:async|function)\\b|\\W", "").isEmpty()) out.add(l.strip());
     }
     return out;
   }
+
+  /** 태그 하나와 그 속성들(이름, 값). */
+  private record Tag(String name, List<Map.Entry<String, String>> attributes) {}
+
+  /** script · style 밖의 태그들. */
+  private static List<Tag> tags(String name, String text) {
+    boolean jsx = name.endsWith("x");
+    // useState<Row>( · FC<Props> 의 타입은 태그가 아니다.
+    String page = jsx ? hollow(name.endsWith(".tsx") ? text.replaceAll("(?<=[\\w$])<", " ") : text) : STYLE.matcher(SCRIPT.matcher(text).replaceAll("$1$3")).replaceAll("$1$3");
+    List<Tag> out = new ArrayList<>();
+    Matcher m = MARKUP.matcher(page.replaceAll("(?s)<!--.*?-->", " "));
+    while (m.find()) {
+      Tag tag = new Tag(m.group(1), new ArrayList<>());
+      Matcher a = ATTRIBUTE.matcher(m.group(2));
+      // 반복의 key 는 옮겨 가는 것이라 FrontHabits 가 본다.
+      while (a.find()) if (!jsx || !a.group(1).equals("key")) tag.attributes.add(Map.entry(same(a.group(1)), a.group().substring(a.group(1).length()).replaceFirst("\\s*=\\s*", "")));
+      out.add(tag);
+    }
+    return out;
+  }
+
+  /** 같은 일을 하는 속성은 이름이 같다: title · :title · v-bind:title, @click · v-on:click, v-model · v-model.trim, visible.sync · v-model:visible, v-if · v-show. */
+  private static String same(String attribute) {
+    return attribute.replaceFirst("^(?:v-bind)?:(?=.)|^v-model:|^(?=v-model)", "").replaceFirst("^v-on:", "@").replaceFirst("^(?:v-else-if|v-show)$", "v-if").replaceFirst("(?<=^v-model)\\..*|\\.(?:sync|native|trim|number|lazy)$", "");
+  }
+
+  /** 견줄 태그 수의 곱이 이보다 크면 바뀐 곳 전체를 한 곳으로 본다. */
+  private static final int TAG_CELLS = 4_000_000;
+  private static final Pattern LOOP = Pattern.compile("\\bv-for\\b|\\.map\\(|<c:forEach\\b|\\.each\\(|\\{#each\\b");
+
+  /** 「&lt;태그 속성&gt;」 과 「&lt;태그&gt;」 가운데 빠진 것. 다른 태그나 반복으로 바꾼 태그, 같은 태그의 다른 이벤트로 옮긴 함수는 빠진 것이 아니다. */
+  private static List<String> dropped(String name, String before, String after) {
+    List<Tag> was = tags(name, before);
+    List<Tag> is = tags(name, after);
+    Map<String, Integer> left = new LinkedHashMap<>();
+    for (Tag t : was) for (String s : names(t)) left.merge(s, 1, Integer::sum);
+    for (Tag t : is) for (String s : names(t)) left.merge(s, -1, Integer::sum);
+    boolean loop = LOOP.matcher(after).results().count() > LOOP.matcher(before).results().count();
+    int head = 0;
+    while (head < Math.min(was.size(), is.size()) && was.get(head).equals(is.get(head))) head++;
+    int tail = 0;
+    while (tail < Math.min(was.size(), is.size()) - head && was.get(was.size() - 1 - tail).equals(is.get(is.size() - 1 - tail))) tail++;
+    was = was.subList(head, was.size() - tail);
+    is = is.subList(head, is.size() - tail);
+    List<String> out = new ArrayList<>();
+    boolean big = (long)was.size() * is.size() > TAG_CELLS;
+    int[][] same = new int[big ? 1 : was.size() + 1][big ? 1 : is.size() + 1];
+    if (!big) for (int a = was.size() - 1; a >= 0; a--) for (int b = is.size() - 1; b >= 0; b--) same[a][b] = was.get(a).equals(is.get(b)) ? same[a + 1][b + 1] + 1 : Math.max(same[a + 1][b], same[a][b + 1]);
+    int a = 0;
+    int b = 0;
+    int fromA = 0;
+    int fromB = 0;
+    while (!big && a < was.size() && b < is.size()) {
+      if (!was.get(a).equals(is.get(b))) {
+        if (same[a + 1][b] >= same[a][b + 1]) a++; else b++;
+        continue;
+      }
+      replaced(was.subList(fromA, a++), is.subList(fromB, b++), loop, out);
+      fromA = a;
+      fromB = b;
+    }
+    replaced(was.subList(fromA, was.size()), is.subList(fromB, is.size()), loop, out);
+    // 다른 곳으로 옮긴 것은 빠진 것이 아니다.
+    out.removeIf(s -> left.merge(s, -1, Integer::sum) < 0);
+    return out;
+  }
+
+  private static List<String> names(Tag t) {
+    List<String> out = new ArrayList<>(List.of("<" + t.name + ">"));
+    for (Map.Entry<String, String> a : t.attributes) out.add("<" + t.name + " " + a.getKey() + ">");
+    return out;
+  }
+
+  /** 한 곳의 태그 was 를 is 로 바꿨을 때 빠진 것을 out 에 적는다. loop 면 답에 반복이 늘었다. */
+  private static void replaced(List<Tag> was, List<Tag> is, boolean loop, List<String> out) {
+    List<Tag> rest = new ArrayList<>(is);
+    List<Tag> gone = new ArrayList<>();
+    for (Tag t : was) {
+      Tag now = rest.stream().filter(n -> n.name.equals(t.name)).findFirst().orElse(null);
+      if (now == null) {
+        gone.add(t);
+        continue;
+      }
+      rest.remove(now);
+      List<String> lost = names(t);
+      for (String s : names(now)) lost.remove(s);
+      for (Map.Entry<String, String> a : t.attributes) if (event(a.getKey()) && now.attributes.stream().anyMatch(n -> event(n.getKey()) && n.getValue().equals(a.getValue()) && t.attributes.stream().noneMatch(o -> o.getKey().equals(n.getKey())))) lost.remove("<" + t.name + " " + a.getKey() + ">");
+      out.addAll(lost);
+    }
+    for (Tag t : gone) if (!rest.isEmpty()) rest.remove(0); else if (!loop || is.stream().noneMatch(n -> n.name.equals(t.name))) out.addAll(names(t));
+  }
+
+  private static boolean event(String attribute) { return attribute.startsWith("@") || attribute.startsWith("on"); }
 
   private static List<String> styles(String name, String text) {
     StringBuilder css = new StringBuilder(name.endsWith("css") ? text : "");

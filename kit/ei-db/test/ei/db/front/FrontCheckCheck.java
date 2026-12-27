@@ -97,6 +97,7 @@ public final class FrontCheckCheck {
     taken();
     styles();
     generics();
+    inside();
     big();
     System.out.println("FrontCheckCheck 통과");
   }
@@ -418,6 +419,26 @@ public final class FrontCheckCheck {
   }
 
   private static final long LONG_FILE = 5_000_000_000L;
+
+  /** 어트리뷰트의 값 안에 쓴 태그도 자식으로 쓴 태그와 같게 본다. */
+  private static void inside() {
+    String routes = "import { Routes, Route } from 'react-router-dom'\nimport Home from './Home'\nexport default function App() {\n  return <Routes><Route path=\"/\" element={<Home title=\"}\" />} /></Routes>\n}\n";
+    String more = routes.replace("</Routes>", "<Route path=\"/orders\" element={<OrderList />} /></Routes>");
+    eq(FrontCheck.problems("App.jsx", routes, more), List.of("선언하지 않고 쓰는 이름: OrderList"));
+    eq(FrontCheck.problems("App.jsx", routes, "import OrderList from './OrderList'\n" + more), List.of());
+    FrontDoc d = FrontDoc.of("App.jsx", more);
+    eq(d.tags.stream().map(FrontDoc.Tag::name).toList(), List.of("Routes", "Route", "Route"));
+    eq(d.deep.stream().map(FrontDoc.Tag::name).toList(), List.of("Routes", "Route", "Home", "Route", "OrderList"));
+    String pick = "import { Select, Option } from './ui'\nexport const Pick = ({ rows }) => <Select footer={() => rows.map((r) => <Option key={r.id}>{r.nm}</Option>)} />\n";
+    eq(FrontCheck.problems("Pick.jsx", pick, pick.replace(" key={r.id}", "")), List.of("key 가 없는 반복: rows.map <Option>"));
+    eq(FrontCheck.problems("Pick.jsx", pick, pick.replace("r.nm", "r.no")), List.of());
+    FrontDoc vue = FrontDoc.of("A.vue", "<template><Row v-for=\"r in rows\" :key=\"r.id\" :cell=\"a < b ? '<i>' : c\"><b /></Row></template>");
+    eq(vue.deep, vue.tags);
+    // 조건 뒤의 괄호는 파라미터가 아니다.
+    String cond = "import Empty from './Empty'\nexport default function L({ rows }) {\n  return <div>{rows.length ? (<b />) : (<Empty />)}</div>\n}\n";
+    eq(FrontCheck.problems("L.jsx", cond, cond.replace("<b />", "<Grid />")), List.of("선언하지 않고 쓰는 이름: Grid"));
+    eq(FrontCheck.problems("L.jsx", cond, "import Grid from './Grid'\n" + cond.replace("<b />", "<Grid />")), List.of());
+  }
 
   /** 5,000줄 파일도 바로 끝난다. */
   private static void big() {

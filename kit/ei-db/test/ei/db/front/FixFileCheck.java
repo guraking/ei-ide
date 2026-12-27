@@ -98,7 +98,20 @@ public final class FixFileCheck {
     FixFile half = file("Half.xml", head + gap.substring(0, gap.length() * 7 / 10) + save + "\n</mapper>", FixSpot.Kind.UPDATE, save);
     AiEdits.Result r = half.apply("```xml\n" + half.shown() + "\n" + "<!-- 더 -->\n".repeat(800) + "```");
     eq(r.text().equals(half.text()) && r.applied() == 0 && r.failed().size() == 1, true);
+    omitted();
     System.out.println("FixFileCheck 통과");
+  }
+
+  /** 아래 줄을 설명하는 주석은 줄임이 아니고, 없어진 줄을 대신하는 주석은 새 줄 위에 있어도 줄임이다. */
+  private static void omitted() {
+    String load = "async function load() {\n  const params = { ...search.value, page: 1 }\n  const res = await getList(params)\n  rows.value = res.data\n}";
+    String call = "  const res = await getList({ ...search.value, size: 10 })\n  rows.value = res.data\n}";
+    for (String note : List.of("const params = { ...search.value, page: 1 }", "검색 조건을 그대로 넘긴다", "조회 중...", "검색 조건(...search)을 그대로 보낸다")) eq(AiEdits.omitted(load, "async function load() {\n  // " + note + "\n" + call), false);
+    eq(AiEdits.omitted(load, load.replace("  rows.value = res.data\n", "  // rows.value = res.data\n")), false);
+    String fold = "function load() {\n  if (form.value.id) {\n    call({ id: form.value.id, all: 1 })\n  } else {\n    call({ page: 1, all: 1 })\n  }\n}";
+    for (String note : List.of("다른 조건은 서버에서 처리", "id 가 있으면 함께 전달, 나머지는 페이지 조건")) eq(AiEdits.omitted(fold, "function load() {\n  // " + note + "\n  call(form.value, all)\n}"), false);
+    String save = "function save(row) {\n  form.value.no = row.no\n  form.value.qty = row.qty\n  form.value.amt = row.amt\n  send(form.value)\n}";
+    for (String note : List.of("기존 값 유지", "기존 조건", "나머지 필드", "나머지는 그대로", "값 설정은 그대로", "값 매핑 ...", "이하 생략", "다른 필드", "keep the rest", "same as before")) eq(AiEdits.omitted(save, "function save(row) {\n  // " + note + "\n  form.value.use = row.use\n  send(form.value)\n}"), true);
   }
 
   private static String asked(FixFile f) { return FixFile.prompt("이메일", "", "", List.of(f), List.of(), f).user(); }

@@ -74,6 +74,11 @@ public final class PlanRunCheck {
     eq(PlanRun.cause(key, changed, Map.of()), "/p/src/router/index.js");
     eq(PlanRun.cause(key, Set.of("/p/src/ko.json"), Map.of()), "/p/src/ko.json");
     eq(PlanRun.cause(key, Set.of(), Map.of()), null);
+    // 고치지 못한 부모에 난 것은 이미 적용한 자식의 것이고, 적용한 파일에 난 것은 아직 넣지 않은 파일이 있으면 그것의 것이다.
+    eq(PlanRun.cause("/p/src/B.vue", line, Set.of("/p/src/router/index.js"), Set.of("/p/src/Grid.vue"), Map.of()), "/p/src/Grid.vue");
+    eq(PlanRun.cause("/p/src/B.vue", line, Set.of(), Set.of("/p/src/Grid.vue"), Map.of()), "/p/src/Grid.vue");
+    eq(PlanRun.cause("/p/src/B.vue", key, Set.of("/p/src/ko.json"), Set.of("/p/src/B.vue"), Map.of()), "/p/src/ko.json");
+    eq(PlanRun.cause("/p/src/B.vue", key, Set.of(), Set.of("/p/src/B.vue"), Map.of()), null);
   }
 
   private static void told() {
@@ -112,6 +117,20 @@ public final class PlanRunCheck {
     works.put("/p/Draft.vue", new PlanRun.Work("/p/Draft.vue", null, null, null, "", "b"));
     eq(PlanRun.origins(works, works.keySet()), Map.of("/p/A.vue", "a", "/p/New.vue", ""));
     eq(PlanRun.origins(works, Set.of()), Map.of());
+
+    // 모두 적용했으면 남은 것이 없어 적용한 표시를 그대로 둔다. 남은 것이 있으면 적용한 파일은 다시 보이지 않고, 그 사이 다른 글이 된 파일은 그대로 둬 적용할 때 알린다.
+    Map<String, PlanRun.Work> kept = new HashMap<>(Map.of("/p/A.vue", new PlanRun.Work("/p/A.vue", null, null, "a", "a", "b")));
+    Map<String, PlanRun.Work> disk = new HashMap<>(Map.of("/p/A.vue", works.get("/p/A.vue")));
+    eq(PlanRun.left(kept, disk), false);
+    eq(kept.get("/p/A.vue").changed(), true);
+    PlanRun.Work edited = new PlanRun.Work("/p/E.vue", null, null, "a", "a", "b");
+    kept.put("/p/E.vue", edited);
+    disk.put("/p/E.vue", new PlanRun.Work("/p/E.vue", null, null, "a", "c", "c"));
+    kept.put("/p/Draft.vue", works.get("/p/Draft.vue"));
+    disk.put("/p/Draft.vue", works.get("/p/Draft.vue"));
+    eq(PlanRun.left(kept, disk), true);
+    eq(kept.get("/p/A.vue").changed(), false);
+    eq(kept.get("/p/E.vue"), edited);
   }
 
   /** 새 파일은 적은 폴더가 가장 깊게까지 있는 곳에 둔다. 앞의 것이 프로젝트 폴더다. */

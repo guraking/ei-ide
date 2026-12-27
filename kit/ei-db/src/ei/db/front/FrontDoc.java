@@ -2,6 +2,7 @@ package ei.db.front;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -143,6 +144,8 @@ public final class FrontDoc {
   /** 내보내는 이름 → 이 파일 안의 이름(export { a as b }). */
   final Map<String, String> exportNames = new HashMap<>();
   final List<Tag> tags = new ArrayList<>();
+  /** JSX 의 어트리뷰트 값 { … } 안에 쓴 태그까지: element={&lt;Home /&gt;}. */
+  final List<Tag> deep = new ArrayList<>();
   /** 페이지가 붙인 스크립트 · 페이지 경로(script src · include). */
   final List<String> includes = new ArrayList<>();
   /** 스크립트 구간들(원문 위치, 끝은 들어가지 않음). 페이지가 아니면 파일 전체 하나. */
@@ -195,15 +198,17 @@ public final class FrontDoc {
       blankAll(markup, HTML_COMMENT);
       Matcher inc = PAGE_INCLUDE.matcher(text);
       while (inc.find()) includes.add(inc.group(1));
-      readTags(markup, false);
       this.markup = markup.toString();
     }
     else {
       scripts.add(new int[]{0, src.length()});
       lex(src, 0, src.length(), toks, CLIENT_JSX_EXTS.contains(ext) ? this : null);
-      if (CLIENT_JSX_EXTS.contains(ext)) readTags(maskedForTags(), true);
     }
     link();
+    if (page || CLIENT_JSX_EXTS.contains(ext)) readTags(page ? markup : maskedForTags(), 0, src.length(), tags, !page);
+    tags.sort(Comparator.comparingInt(Tag::from));
+    deep.addAll(tags);
+    deep.sort(Comparator.comparingInt(Tag::from));
     readModules();
     readDefs();
     nest();
@@ -1004,10 +1009,10 @@ public final class FrontDoc {
     return b;
   }
 
-  private void readTags(CharSequence s, boolean jsx) {
+  /** s 의 from~n 에 있는 태그를 out 에 넣는다. JSX 어트리뷰트의 값 { … } 안의 것은 deep 에만 넣는다. */
+  private void readTags(CharSequence s, int from, int n, List<Tag> out, boolean jsx) {
     List<Tag> open = new ArrayList<>();
-    int i = 0;
-    int n = s.length();
+    int i = from;
     while (i < n) {
       if (s.charAt(i) != '<' || i + 1 >= n) {
         i++;
@@ -1017,7 +1022,7 @@ public final class FrontDoc {
       if (c == '/') {
         int at = i + 2;
         while (at < n && tagPart(s.charAt(at))) at++;
-        closeTag(open, s.subSequence(i + 2, at).toString(), at + 1);
+        closeTag(open, out, s.subSequence(i + 2, at).toString(), at + 1);
         i = at;
         continue;
       }
@@ -1031,28 +1036,28 @@ public final class FrontDoc {
       String name = s.subSequence(i + 1, at).toString();
       List<Attr> attrs = new ArrayList<>();
       int end = readAttrs(s, at, attrs, jsx);
-      if (end < 0) {
+      if (end < 0 || end > n) {
         i = at;
         continue;
       }
+      if (jsx) for (Attr a : attrs) if (s.charAt(a.from() - 1) == '{') readTags(s, a.from(), a.from() + a.value().length(), deep, true);
       Tag tag = new Tag(name, i, end, end, attrs);
-      if (s.charAt(end - 2) == '/') tags.add(tag);
+      if (s.charAt(end - 2) == '/') out.add(tag);
       else open.add(tag);
       i = end;
     }
-    for (Tag t : open) tags.add(t);
-    tags.sort((a, b) -> Integer.compare(a.from(), b.from()));
+    out.addAll(open);
   }
 
   private static boolean tagPart(char c) { return Character.isLetterOrDigit(c) || c == '-' || c == ':' || c == '.' || c == '_'; }
 
-  private void closeTag(List<Tag> open, String name, int end) {
+  private static void closeTag(List<Tag> open, List<Tag> out, String name, int end) {
     for (int k = open.size() - 1; k >= 0; k--) {
       if (!open.get(k).name().equalsIgnoreCase(name)) continue;
       // 안쪽에 닫지 않은 것(input · br 등)은 여는 태그만으로 끝난 것이다.
-      while (open.size() > k + 1) tags.add(open.remove(open.size() - 1));
+      while (open.size() > k + 1) out.add(open.remove(open.size() - 1));
       Tag t = open.remove(k);
-      tags.add(new Tag(t.name(), t.from(), t.openEnd(), end, t.attrs()));
+      out.add(new Tag(t.name(), t.from(), t.openEnd(), end, t.attrs()));
       return;
     }
   }
@@ -1118,11 +1123,14 @@ public final class FrontDoc {
     return -1;
   }
 
-  private static int skipBraces(CharSequence s, int from) {
+  private int skipBraces(CharSequence s, int from) {
     if (s.charAt(from) == OPEN) {
       int end = indexOf(s, CLOSE, from);
       return end < 0 ? s.length() : end + 1;
     }
+    // JSX 는 문자열에 든 괄호를 세지 않은 짝을 쓴다.
+    int at = tokAt(from);
+    if (at >= 0 && tok(at).from() == from && pair[at] > at) return tok(pair[at]).to();
     int depth = 0;
     for (int i = from; i < s.length(); i++) {
       if (s.charAt(i) == '{') depth++;

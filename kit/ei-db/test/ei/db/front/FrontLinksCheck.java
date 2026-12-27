@@ -313,6 +313,11 @@ public class FrontLinksCheck {
     eq(List.of(), changed(w, "/n/pages/a.vue", "<template><p /></template>", "<template><el-table :data=\"[]\" /></template>"));
     // React: 감싼 컴포넌트와 props 로 받는 컴포넌트
     String use = "import Modal from './Modal';\nexport function A() { return <Modal open={true} title=\"a\">b</Modal>; }\n";
+    // 어트리뷰트의 값 안에 쓴 것도 본다.
+    String at = "import Modal from './Modal';\nimport { Form } from './Form';\nexport function A() { return <Form footer={<Modal open={true} />} render={({ field }) => <Modal {...field} title=\"a\" />} columns={[{ key: 'a', render: (v) => <Modal title={v} /> }]} />; }\n";
+    w = new Work().file("/r/Modal.jsx", "export default function Modal({ open, title }) { return <p>{open}{title}</p>; }\n");
+    eq(List.of("자식 컴포넌트가 받지 않는 props: visible (Modal.jsx), label (Modal.jsx), text (Modal.jsx)"), changed(w, "/r/A.jsx", at, at.replace("open=", "visible=").replace("title=\"a\"", "label=\"a\"").replace("title={v}", "text={v}")));
+    eq(List.of(), changed(w, "/r/A.jsx", at, at.replace("open=", "title=\"b\" open=")));
     for (String modal : List.of("export default function Modal(props) { const { open, title, onClose = () => {} } = props; return <p>{title}{props.children}</p>; }", "const Modal = props => <p title={`${props.title}`}>{props.open}{props.onClose}</p>;\nexport default Modal;",
                                 "const Modal = React.memo(({ open, title, onClose }) => <p>{title}</p>);\nexport default Modal;", "export default forwardRef<HTMLDivElement, Props>(function Modal({ open, title, onClose }, ref) { return <p ref={ref}>{title}</p>; });",
                                 "function Modal({ open, title, onClose }) { return <p>{title}</p>; }\nModal.propTypes = { open: PropTypes.bool, size: PropTypes.string };\nexport default React.memo(Modal);")) {
@@ -607,6 +612,17 @@ public class FrontLinksCheck {
       eq(o.left == null ? List.of() : List.of(o.left), FrontLinks.unsupplied(w, page, List.of(o.line)));
       if (o.path.endsWith("main.js")) eq(o.left == null ? List.of() : List.of(o.left), FrontLinks.unsupplied(w, "", List.of(o.line)));
     }
+    // 빠진 이름이 여럿이어도 프로젝트의 파일은 한 번만 읽어 센다.
+    int[] read = {0};
+    Work many = new Work() {
+      @Override public String text(String path) {
+        if (path.endsWith("/C.vue")) read[0]++;
+        return super.text(path);
+      }
+    };
+    many.file(page, has).file("/w/src/C.vue", "<template><base-box /></template>\n");
+    eq(List.of(lost + "OrderGrid, OrderBox, OrderPopup"), FrontLinks.unsupplied(many, page, List.of(lost + "OrderGrid, OrderBox, OrderPopup")));
+    eq(1, read[0]);
   }
 
   /** 라이브러리의 컴포넌트를 돌며 모두 등록한 것, Nuxt 가 주는 것. */

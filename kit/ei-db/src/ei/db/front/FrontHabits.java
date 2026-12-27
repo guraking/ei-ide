@@ -411,7 +411,7 @@ final class FrontHabits {
       String of = d.tok(k - 2).name() ? d.tok(k - 2).text() + ".map" : "map";
       if (d.tok(at + 1).is(">")) out.add(of + " <>");
       Tag t = null;
-      for (Tag x : d.tags) if (x.from() == d.tok(at).from()) t = x;
+      for (Tag x : d.deep) if (x.from() == d.tok(at).from()) t = x;
       if (t != null && t.attr("key") == null && !d.text.substring(t.from(), t.openEnd()).contains("{...")) out.add(of + " <" + t.name() + ">");
     }
     return out;
